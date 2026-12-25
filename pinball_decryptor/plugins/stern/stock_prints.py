@@ -456,6 +456,29 @@ def card_print(card_path, table=None):
     return None
 
 
+def spike1_card_print(card_path, table=None):
+    """:func:`card_print` for a Spike 1 card, or ``None``.  Its game is on
+    the partition with the big ``image.bin``, not the largest one: the first
+    index a plain walk meets is the system's (``spike-1_2_0.sidx``)."""
+    from . import spike1
+    from .formats import open_card, spike1_linux_partitions
+    table = load_table() if table is None else table
+    try:
+        with open_card(card_path) as f:
+            reader, _game, _image, sidx_path, sidx_node = spike1.locate_assets(
+                f, spike1_linux_partitions(card_path))
+            if not sidx_path:
+                return None
+            manifest = sidx_mod.manifest_files(
+                reader.read_file_bytes(sidx_node))
+            if not manifest:
+                return None
+            return _print_answer(sidx_path.lstrip("/"), _file_nodes(reader),
+                                 manifest, table)
+    except (spike1.Spike1Error, OSError, ValueError):
+        return None
+
+
 #: PAD-2122: a Spike 3 multi-boot card (tools/spike3_emu/mks3multi.py) keeps image 0's games tree in
 #: /games/pad/img0 and only LINKS spk/ to it, so the walk sees no spk/index at the top
 _S3_MULTI_IMG0 = "pad/img0/"

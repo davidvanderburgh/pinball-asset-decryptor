@@ -3,9 +3,10 @@ line, a cancel or the app closing costs nothing that already came in
 (PAD-2443).
 
 The bytes go to ``<name>.part`` with a small ``<name>.part.json`` beside it
-that says which file they are (its size and its SHA-1).  A later press picks
-up from the last byte as long as the server still offers that same file; a
-different one starts over.  The file gets its real name only when it is whole
+that says which file they are (its size and its SHA-1, or the server's own
+change marks where it gives no SHA-1).  A later press picks up from the last
+byte as long as the server still offers that same file; a different one
+starts over.  The file gets its real name only when it is whole
 and its SHA-1 matches.
 
 Nothing here knows whose file it is: *allow(url)* is the maker's own rule for
@@ -58,7 +59,8 @@ class NoRoom(OSError):
     """The drive is too full (or cannot hold a file this big)."""
 
 
-def _request(url, allow, method="GET", first=None, last=None, opener=None):
+def _request(url, allow, method="GET", first=None, last=None, opener=None,
+             same=""):
     if allow is not None and not allow(url):
         raise NotAllowed("PAD does not download from %s" % url)
     # Pinball-Asset-Decryptor/x.y, nothing about the user
@@ -68,6 +70,8 @@ def _request(url, allow, method="GET", first=None, last=None, opener=None):
     if first is not None:
         headers["Range"] = "bytes=%d-%s" % (first, "" if last is None
                                             else last)
+        if same:                # a file that changed comes from its start
+            headers["If-Range"] = same
     resp = (opener or net.urlopen)(
         urllib.request.Request(url, headers=headers, method=method),
         timeout=TIMEOUT)
@@ -89,13 +93,32 @@ def _sha1_of(headers):
 
 
 def ask(url, *, allow=None, opener=None):
-    """``{"size", "sha1"}`` of the file at *url*, without fetching it.
-    *sha1* is ``""`` when the server does not say."""
+    """``{"size", "sha1", "etag", "modified"}`` of the file at *url*, without
+    fetching it.  All but *size* are ``""`` when the server does not say."""
     with _request(url, allow, "HEAD", opener=opener) as r:
         size = int(r.headers.get("Content-Length") or 0)
+        if (r.headers.get("Content-Type") or "").lower().startswith(
+                "text/html"):
+            raise WrongFile("the server answers with a web page, not the "
+                            "file")
         if size <= 0:
             raise WrongFile("the server does not say how big the file is")
-        return {"size": size, "sha1": _sha1_of(r.headers)}
+        etag = (r.headers.get("ETag") or "").strip()
+        return {"size": size, "sha1": _sha1_of(r.headers),
+                "etag": "" if etag.startswith("W/") else etag,
+                "modified": (r.headers.get("Last-Modified") or "").strip()}
+
+
+def _same(note, facts):
+    """True when *note* (a part's) is about the file *facts* describe.  A
+    server that gives nothing to tell two files of one size apart is never
+    trusted to go on with a part."""
+    if note.get("size") != facts["size"]:
+        return False
+    for mark in ("sha1", "etag", "modified"):
+        if facts.get(mark) or note.get(mark):
+            return facts.get(mark) == note.get(mark)
+    return False
 
 
 class _Remote(io.RawIOBase):
@@ -156,8 +179,7 @@ def _note_of(path):
 
 def held(path, facts):
     """Bytes of *path* already in from an earlier try at the same file."""
-    note = _note_of(path)
-    if note.get("size") != facts["size"] or note.get("sha1") != facts["sha1"]:
+    if not _same(_note_of(path), facts):
         return 0
     try:
         n = os.path.getsize(path + PART)
@@ -209,7 +231,9 @@ def fetch(url, path, facts, *, progress=None, cancel=None, allow=None,
     if not done:
         drop(path)
         with open(path + NOTE, "w", encoding="utf-8") as f:
-            json.dump({"size": total, "sha1": facts["sha1"]}, f)
+            json.dump({k: facts.get(k) or "" for k in (
+                "size", "sha1", "etag", "modified")}, f)
+    same = facts.get("etag") or facts.get("modified") or ""
     digest = hashlib.sha1()
     with open(part, "r+b" if done else "wb") as out:
         left = done
@@ -226,7 +250,7 @@ def fetch(url, path, facts, *, progress=None, cancel=None, allow=None,
             got = 0
             try:
                 with _request(url, allow, first=done or None,
-                              opener=opener) as r:
+                              opener=opener, same=same) as r:
                     if done and getattr(r, "status", None) != 206:
                         out.seek(0)     # it sent the file from the start
                         out.truncate()

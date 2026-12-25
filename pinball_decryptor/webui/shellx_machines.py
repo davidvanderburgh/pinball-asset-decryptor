@@ -92,7 +92,7 @@ class MachinesMixin:
         self._mach_reading = False
         self._mach_check_after = False
         self._mach_sends = 0
-        self._stern_get_init()
+        self._maker_get_init()
         if hasattr(self, "_netlook_init"):
             self._netlook_init()
         self.set(machines={"rows": [], "watch": False, "watch_text": "",
@@ -640,6 +640,7 @@ class MachinesMixin:
 
     def _machine_row(self, m, folders):
         from ..core import code_watch, machine_kinds, machines
+        from .shellx_get import can_get
         info = self._release_info(m)
         mfr = m.get("manufacturer") or ""
         found = machines.projects_for(m, folders)
@@ -669,6 +670,8 @@ class MachinesMixin:
                "project_how": found[0][1][0] if found else "",
                "game_projects": [{"folder": f, "name": os.path.basename(f)} for f in same],
                "newer": "", "newer_url": "",
+               # PAD-2446: PAD can download the maker's newer build itself
+               "can_get": can_get(mfr, (info or {}).get("key") or ""),
                # PAD-2208: the card's build as numbers, to compare with an update the machine downloaded
                "version": list((info or {}).get("version") or []),
                # PAD-1585: the game it runs (to find it on the network) and the address remote access reaches it at
@@ -690,6 +693,8 @@ class MachinesMixin:
             if mfr == "stern":
                 from ..plugins.stern.machine_info import watch_key
                 row["spike3"] = not row["card_missing"] and _is_spike3(card)
+                # parity: dispatch, a Spike 1 card has its own era and no network updater
+                row["spike1"] = not row["card_missing"] and _is_spike1(card)
                 newest = code_watch.newest(mfr, watch_key(info["key"], row["spike3"]))
             else:
                 newest = code_watch.newest(mfr, info["key"])
@@ -1215,8 +1220,8 @@ class MachinesMixin:
 
     def _enter(self, mfr_key, card=""):
         """Switch to the machine's manufacturer as a click on its picker card
-        does, in the era of the machine's *card* (Spike 3 for a Spike 3 card,
-        else Spike 2).  False when it is not loaded or a run is on."""
+        does, in the era of the machine's *card* (Spike 3 or Spike 1 for such
+        a card, else Spike 2).  False when it is not loaded or a run is on."""
         if getattr(self, "_mach_open", False):          # PAD-1585: the working view, not the page over it
             self._mach_open = False
             self._machines_set()
@@ -1234,7 +1239,8 @@ class MachinesMixin:
         # PAD-2122: a Spike 3 machine's Update, Write, Extract and Transfer ran the Spike 2 pipelines (its card
         # "not a recognized Stern Spike card image"): the era is the card's own
         # parity: dispatch, only Stern cards have eras, each with its own pipeline
-        era = "spike3" if mfr_key == "stern" and _is_spike3(card) else "spike2"
+        era = "spike2" if mfr_key != "stern" else "spike3" if _is_spike3(card) \
+            else "spike1" if _is_spike1(card) else "spike2"
         if mfr_key == "stern" and getattr(mfr, "current_era", "spike2") != era:
             self.window.set_era(era)
         return True
@@ -1337,8 +1343,8 @@ class MachinesMixin:
         """PAD-1585: Update to <newer build> - this machine's project carried onto the maker's new file by the
         app (app._start_machine_update), told first what can't be carried.  Built, the machine is shown on the
         update and the Write tab is set to put it on the machine: Send to machine (over the network, its
-        settings, audits and high scores stay) or Build / flash SD card.  *raw*: the card image already downloaded
-        from Stern (PAD-2443), else one is picked."""
+        settings, audits and high scores stay) or Build / flash SD card.  *raw*: the maker's file already downloaded
+        (PAD-2443), else one is picked."""
         r = self._row(mid)
         if not r or not r.get("transfer") or r["card_missing"]:
             return False
@@ -1402,7 +1408,8 @@ class MachinesMixin:
             if os.path.isfile(build):
                 self.machines_rebind(mid, build)
             w.select_tab("write")
-            if r.get("shared_move"):
+            # parity: Spike 1 machines have no network updater, so nothing here says Send to machine
+            if r.get("shared_move") or r.get("spike1"):
                 compat.messagebox.showinfo(
                     "Update built",
                     "%s is built:\n    %s\n\nPut it on the machine the way you install any build of yours. The Write "
@@ -1661,6 +1668,17 @@ def _is_spike3(card):
         from ..plugins.stern import spike3
         return bool(spike3.is_spike3_card(card))  # parity: dispatch, each era has its own card detection
     except Exception:                                   # noqa: BLE001 - no card, no plugin: Spike 2 as before
+        return False
+
+
+def _is_spike1(card):
+    """True for a Spike 1 card image at *card* (PAD-2446): its partition table read, never raises."""
+    if not card:
+        return False
+    try:
+        from ..plugins.stern.formats import detect_spike1_game
+        return detect_spike1_game(card) is not None
+    except Exception:                                   # noqa: BLE001 - unreadable: Spike 2 as before
         return False
 
 

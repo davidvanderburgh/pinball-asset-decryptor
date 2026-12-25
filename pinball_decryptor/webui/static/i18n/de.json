@@ -15084,5 +15084,17 @@
 "the machine runs {}": "auf der Maschine läuft {}",
 "{} from Stern to this computer. You pick the card image, or the update for a USB stick.": "{} von Stern auf diesen Computer. Du wählst das Kartenabbild oder das Update für einen USB-Stick.",
 "{} is downloaded. My machines (top bar) puts it on the machine.": "{} ist heruntergeladen. Meine Maschinen (obere Leiste) bringt es auf die Maschine.",
-"{} is still downloading. Let it finish, or cancel it first.": "{} wird noch heruntergeladen. Lass es fertig werden oder brich es zuerst ab."
+"{} is still downloading. Let it finish, or cancel it first.": "{} wird noch heruntergeladen. Lass es fertig werden oder brich es zuerst ab.",
+"Moves this machine's sounds, pictures, clips, text, settings and modes onto {}'s {} and builds it. PAD downloads the new {} from {}, or you pick one you have.": "Überträgt Sounds, Bilder, Clips, Texte, Einstellungen und Modi dieses Geräts auf die Version von {}: {}, und erstellt sie. PAD lädt die neue Datei ({}) von {} herunter, oder Sie wählen eine vorhandene.",
+"Download from {}": "Von {} herunterladen",
+"Download {} from {}…": "{} von {} herunterladen…",
+"Downloads {} {} from {} into a folder you pick.": "Lädt {} {} von {} in einen Ordner Ihrer Wahl herunter.",
+"Use a file I have…": "Eine vorhandene Datei verwenden…",
+"Make USB install stick": "USB-Installationsstick erstellen",
+"Puts this download on a USB stick under the name the machine looks for, and shows the steps at the machine.": "Kopiert diesen Download unter dem Namen, den die Maschine sucht, auf einen USB-Stick und zeigt die Schritte an der Maschine.",
+"Opens the stick writer with this download picked. The machine installs the new version from the stick.": "Öffnet das Schreiben des Sticks mit diesem Download. Die Maschine installiert die neue Version vom Stick.",
+"Asking {} what is out…": "{} wird gefragt, was es gibt…",
+"Pick a folder for the download": "Ordner für den Download wählen",
+"{}'s newest build of {} is {}, and the machine already has it.": "Die neueste Version von {} für {} ist {}, und die Maschine hat sie schon.",
+"{}'s page has no file of {} to download right now.": "Auf der Seite von {} gibt es gerade keine Datei für {} zum Herunterladen."
 }

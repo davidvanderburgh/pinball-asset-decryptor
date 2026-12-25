@@ -11,12 +11,15 @@ on Dutch Pinball's game pages (PAD-2128, My machines).
 
 Each game has a page on dutchpinball.com; TBL's and BOP2's link their zips
 under ``/<code>/software/<version>/``, and AAIW's names its build in text
-(``AAIW v1.05 (Latest``).  Only those are read.  Nothing is downloaded.
+(``AAIW v1.05 (Latest``).  A file comes down only when the owner presses Get
+(:mod:`...core.maker_downloads`); Alice's is on a file-sharing site and never is.
 """
 
 import os
 import re
 import zipfile
+
+from ...core.maker_downloads import address_at, note, versions
 
 HUB = "https://dutchpinball.com/games/"
 _PAGE = HUB + "%s"
@@ -88,13 +91,23 @@ def identify(path):
     return key, (tuple(int(x) for x in m.groups()) if m else ())
 
 
+HOSTS = ("dutchpinball.com", "www.dutchpinball.com",
+         "suite.dutchpinball.com")
+
+
+def parse_code_files(text):
+    """``{game key: (version, [addresses])}``: the newest build of each game
+    the page names.  Alice's page only links a file-sharing site's web page,
+    so that game has a version and no address."""
+    found = {}
+    for m in _LINK.finditer(text or ""):
+        url = address_at(text, m.start())
+        note(found, m.group(1).lower(), (int(m.group(2)), int(m.group(3))),
+             url if url.lower().endswith(".zip") else "")
+    for m in _AAIW_TEXT.finditer(text or ""):
+        note(found, "aaiw", (int(m.group(1)), int(m.group(2))), "")
+    return found
+
+
 def parse_code_page(text):
-    newest = {}
-    found = [(m.group(1).lower(), (int(m.group(2)), int(m.group(3))))
-             for m in _LINK.finditer(text or "")]
-    found += [("aaiw", (int(m.group(1)), int(m.group(2))))
-              for m in _AAIW_TEXT.finditer(text or "")]
-    for key, v in found:
-        if v > newest.get(key, ()):
-            newest[key] = v
-    return newest
+    return versions(parse_code_files(text))

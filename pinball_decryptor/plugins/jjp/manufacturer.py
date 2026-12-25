@@ -639,3 +639,8 @@ _machines.register_kind(
 _code_watch.register_source(
     "jjp", _machine_info.SUPPORT_PAGE, _machine_info.parse_support_page,
     pages=_machine_info.PAGES, page_words="JJP's support pages")
+
+# My machines' Get button (PAD-2446)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("jjp", _machine_info.parse_code_files,
+                          _machine_info.HOSTS)

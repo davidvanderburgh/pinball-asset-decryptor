@@ -422,3 +422,9 @@ _machine_kinds.register(
     "a Chicago Gaming card image", "cgc-img",
     page=_machine_info.PAGE, parse=_machine_info.parse_code_page,
     page_words="Chicago Gaming's code-update page")
+
+# My machines' Get button (PAD-2446)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("cgc", _machine_info.parse_code_files,
+                          _machine_info.HOSTS, holds=".img",
+                          name=_machine_info.image_name)

@@ -4,7 +4,7 @@
 // game runs at its own speed, so its card has Pause and Stop only.
 
 import { html, useState, Card, Button, Field, Select, Note, InfoBadge, call } from "../core/ui.js";
-import { clock, LogSide } from "./mreplay_shared.js";
+import { clock, ClipPart, LogSide } from "./mreplay_shared.js";
 
 const MR_TIP = "Plays a game from your machine again in the emulator. Grab logs on the Network tab brings "
   + "back every switch of the machine's last games. Pick that zip and a game: a free rig boots the same card "
@@ -17,7 +17,9 @@ export function MachineReplay({ s, ns = "emulate" }) {
   const r = s.mreplay || {};
   const spooky = !!r.spooky;
   const run = r.run;
-  const live = run && (run.state === "starting" || run.state === "running");
+  const clip = r.clip;                     // PAD-2469: Save a video
+  const clipping = !!clip && (clip.state === "replay" || clip.state === "draw");
+  const live = clipping || (run && (run.state === "starting" || run.state === "running"));
   const [jump, setJump] = useState("");
   const games = (r.games || []).map((g) => ({ value: String(g.i), label: g.label }));
   const cards = (r.cards || []).map((c) => ({ value: c, label: c.split(/[\\/]/).pop() }));
@@ -49,13 +51,13 @@ export function MachineReplay({ s, ns = "emulate" }) {
           title=${spooky ? "Boots the update on a free rig and plays the machine's game back on it. Sound stays off."
             : "Boots the card on a free rig and plays the machine's game back on it. Sound stays off."}
           onClick=${() => go("mreplay_start")}>Start replay<//>
-        <${Button} size="sm" disabled=${!live} onClick=${() => go("mreplay_stop")}
+        <${Button} size="sm" disabled=${!live || clipping} onClick=${() => go("mreplay_stop")}
           title="Stops feeding the switches. The game is stopped and the rig is free again.">Stop<//>
         ${spooky ? null : html`<${Button} size="sm"
           onClick=${() => call("ui.select_tab", "network").then(() => call("network.timeline_open_emulator"))}
           title="Shows a game the emulator recorded on this computer as a timeline, and plays it back.">Open an emulator game<//>`}
       </div>
-      ${run ? html`<div class="stack">
+      ${run && !clipping ? html`<div class="stack">
         <span class="small">${run.line}${run.slot ? ` (rig ${run.slot})` : ""}</span>
         <span class="small muted">${clock(run.at)} of ${clock(run.length)} · ${run.fed} of ${run.total} switch changes${spooky ? "" : ` · ${run.speed}x`}${run.paused ? " · paused" : ""}</span>
         <div class="row">
@@ -76,6 +78,7 @@ export function MachineReplay({ s, ns = "emulate" }) {
             }}>Jump to<//>
         </div>`}
       </div>` : null}
+      ${clip && r.sel != null ? html`<${ClipPart} c=${clip} ns=${ns} ready=${!!r.card} busy=${live} />` : null}
       ${lv ? html`<div class="stack">
         <${Note} kind=${lv.parted ? "warn" : ""}>${lv.text}<//>
         <div class="row mr-sides">

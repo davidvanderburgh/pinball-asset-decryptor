@@ -207,7 +207,7 @@ def test_the_feeder_stops_when_told(feeder, tmp_path, monkeypatch):
 def test_the_runner_boots_hidden_muted_and_puts_the_rigs_settings_back():
     sh = open(os.path.join(EMU, "jjpreplayrun.sh"), encoding="utf-8").read()
     assert "PAD_HIDDEN=1 PAD_AUDIO=0" in sh and "JJP_PERM_SEED=$REC/perm" in sh
-    assert sh.index("put_back\nexit $rc") > sh.index("jjpreplay.py")
+    assert sh.index("$HERE/jjpreplay.py") < sh.rindex("\nput_back\n") < sh.rindex("exit $rc")
     rg = open(os.path.join(EMU, "run_game.sh"), encoding="utf-8").read()
     assert "JJP_PERM_SEED" in rg and '[ -f "$PERM_SAVE" ] || tar cf' in rg
     assert 'pad_input_trace.log"' in rg          # a replay's trace is its own

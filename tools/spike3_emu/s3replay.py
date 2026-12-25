@@ -259,7 +259,8 @@ def main(argv):
         # paused, the game's clock is held (0x): the speed shown is the one it goes on at
         speed = (resume_k if paused_at is not None else blk.speed()) if speedy else 1.0
         return dict(at=now_rec(), first=first, last=last, speed=speed,
-                    paused=paused_at is not None, fed=fed, missed=0, total=len(edges), jump=jump, done=done)
+                    paused=paused_at is not None, fed=fed, missed=0, total=len(edges), jump=jump, done=done,
+                    mono=time.monotonic())
 
     def freeze():
         nonlocal paused_at, resume_k

@@ -103,6 +103,8 @@ if [ -n "${JJP_MODS_SO:-}" ]; then
     [ -n "${JJP_MODS_SCREEN_PROBE:-}" ] && MODS_ENV="$MODS_ENV; export JJP_MODS_SCREEN_PROBE='$JJP_MODS_SCREEN_PROBE'"
     # proof runs only: log what a lamp_pattern puts (PAD-1508)
     [ -n "${JJP_MODS_TRACE_LAMPS:-}" ] && MODS_ENV="$MODS_ENV; export JJP_MODS_TRACE_LAMPS=1"
+    # PAD-2469: the score as it changes, in the input trace, for a video of a replay
+    [ -n "${JJP_TRACE_SCORES:-}" ] && MODS_ENV="$MODS_ENV; export JJP_TRACE_SCORES=1"
 fi
 # PAD-1985: the model the game comes up as, whatever the key says: JJP_MODEL =
 # se | le | ce.  A lent key is one model's (David's Godfather key is an LE's),

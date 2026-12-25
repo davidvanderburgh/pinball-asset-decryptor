@@ -152,7 +152,7 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `panel` | middle | `middle`, `bottom` or `top` (the game's score panel is at the bottom on most titles), or `none` (no text panel: the mode's picture or video says it) |
 | `panel_at` | the `panel` place | the panel's own box, `x y w h` in percent of the screen (PAD-1515); it takes the place of `middle` / `bottom` / `top`, and `panel = none` still hides the panel and its text |
 | `title_at`, `value_at`, `timer_at` | where the panel puts them | the title's, the total's and the timer's own boxes, `x y w h` in percent of the PANEL (so they move with it). Set, the text is fitted into its box: as tall as the box, narrower when it would overflow its width, centred in it; in the game's font when one is set (scaled to the box), else the built-in font. Unset, the text sits where it always did (the game's font at its own size) |
-| `game_modes` | hold | `hold` (PAD-1348): while this mode runs, no game mode or multiball starts: every start and restart is refused (on Wonka 03.03 proven with the Gobstopper multiball) and the game carries on as if it was not asked. A lit mystery award stays lit for after the mode, and a hole gives the ball back in about 1.5 s (PAD-2445). A few game modes are not Mode objects at all (Wonka's Oompa hurry-up, Wonka Wash Frenzy) and are not held: this mode pauses for them, as `pause` does, and resumes after. Or the older choices for when a game mode or multiball runs: `pause` (timer held, shots not scored, panel hidden, lamps handed back), `end`, or `ignore` (none of these refuse the game's starts) |
+| `game_modes` | hold | `hold` (PAD-1348): while this mode runs, no game mode or multiball starts: every start and restart is refused (on Wonka 03.03 proven with the Gobstopper multiball) and the game carries on as if it was not asked. A lit mystery award stays lit for after the mode, and a hole gives the ball back in about 1.5 s (PAD-2445). The lock lights of the multiballs it refuses go off, and a ramp held up for one comes down (PAD-2447). A few game modes are not Mode objects at all (Wonka's Oompa hurry-up, Wonka Wash Frenzy) and are not held: this mode pauses for them, as `pause` does, and resumes after. Or the older choices for when a game mode or multiball runs: `pause` (timer held, shots not scored, panel hidden, lamps handed back), `end`, or `ignore` (none of these refuse the game's starts) |
 | `hold_multiballs` | yes | with `hold`: `no` lets the game's multiballs start (and pause this mode) |
 | `allow_game_modes` | none | with `hold`: the game's mode globals or classes (e.g. `mtv_mode`, `OompaHurryUp`) that may still start, with whatever they start themselves (Guns N' Roses' `song_mode` and its Rock Meter). With `hold` no ball is locked for a multiball the mode refuses either (PAD-2437): see "Locks while a mode holds the game off" |
 | `multiball` | none | `<balls> [ball save s]` (PAD-1353): 2-6 balls in play, ball save 0-120 s (10 when absent). When the mode starts the game serves balls until that many are in play, and serves back any that drain inside the ball save. One ball (or none) for 2 s, once the ball save and 3 s more have passed, ends the mode (`one ball left`), unless `multiball_until = last_ball`. With `seconds = 0` the mode has no clock: only that, or the ball's end, ends it |
@@ -321,6 +321,24 @@ they were, and a ball that was locked before the mode stays locked.
   lock told to keep more while it runs is told the noted number again.
 - A multiball named in `allow_game_modes` (its class or its global) locks balls as usual.
 
+## Lock lights and ramps while a mode holds the game off (PAD-2447)
+
+While a mode with `game_modes = hold` and `hold_multiballs = yes` runs, the multiballs it refuses show no
+lock lights, and a ramp the game holds up for one of them comes down (Godfather's lift ramp for Sicily).
+When the mode ends they come back as they were.
+
+- The game does this itself for its own wizard modes: each multiball's rule asks
+  `game_any_exclusive_modes_running()`. While your mode runs, the answer to a refused multiball is "yes".
+- Everything else gets the game's own answer, so the bad guy's and the narrow escape's drop targets on
+  Godfather still come back up after a hit.
+- Shots that build up a refused multiball do not count while the mode runs. What the player had is kept.
+- A lock the player earns during the mode is kept, and lights when the mode ends.
+- A multiball named in `allow_game_modes` (its class or its global) keeps its lights and its ramp.
+- Which function belongs to which multiball is read from the game's own names, on every title. The log lists
+  the multiballs: `hold: exclusive gate on 317 function(s) of 7 multiball(s)`. A title without the function
+  logs that its lock lights and ramps stay the game's. Godfather 02.03, Guns N' Roses 03.03 and Wonka 03.03
+  have it.
+
 ## Holes while a mode holds the game off (PAD-2445)
 
 While a mode with `game_modes = hold` runs, a ball in a scoop, a VUK, a lockup or a saucer is kicked
@@ -427,8 +445,9 @@ Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% 
 `"<name>": player 2 handicap +2, difficulty Easy: 26 s (20), shots to finish 4 (5) ...`.
 `mkjjpmodes.level_scale` works it out the same way.
 
-Spooky and Pinball Brothers games have no operator menu for us to add rows to. They get a page
-of their own for the same rows (docs/plans/pad2130_handicap.md).
+Spooky, Pinball Brothers and Stern Spike 1 games have no operator menu for us to add rows to. They
+get a page of their own for the same rows (docs/plans/pad2130_handicap.md). Chicago Gaming and Pedretti
+games have no page: they always play with title.cfg's values.
 
 ## Co-op and teams (PAD-2137)
 
@@ -443,8 +462,8 @@ coop = teams               # the same row, Teams by default
 ```
 
 It is off by default. When on, CUSTOM CODE gets a CO-OP PLAY heading with "Co-op Play" (Off, Co-op,
-Teams). Spooky and Pinball Brothers games get the row on PAD's own settings page (both flippers for 5 s
-in attract). The choice is read when a game starts.
+Teams). Spooky, Pinball Brothers and Stern Spike 1 games get the row on PAD's own settings page (both
+flippers for 5 s in attract). Chicago Gaming and Pedretti games play the way title.cfg says. The choice is read when a game starts.
 
 - **Co-op**: every player is on one side. **Teams**: players 1 and 3 against 2 and 4 (with 3 players,
   1 and 3 against 2).
@@ -1788,6 +1807,13 @@ says why it is not there.
   Try it plays the grown program on the Spike 1 rig for one start.
   `ball_save` is not on WWE WrestleMania (its program has no ball save to
   start).
+  A card with `handicap`, `difficulty` or `coop` in title.cfg gets a settings
+  page on the display (`tools/padvm/s1/s1_page.h`, PAD-2450). In attract, hold
+  both flipper buttons for 5 seconds. The left one goes to the next row, the
+  right one changes the value, and both together save and close it. It also
+  saves and closes after 20 seconds with no press. A game plays with the
+  values it started with. They are kept in `/data/pad_settings.cfg` until the
+  card is written again.
 - **Chicago Gaming.** Ports: `tools/cgc_emu/modes/ports/`, made by
   `mkcgcmodes.py port <extract>` from the remake's Williams ROM. Switches and
   lamps use WPC matrix numbers (11 to 88). Sounds are the game's DCS commands
@@ -1797,6 +1823,9 @@ says why it is not there.
   `launch.sh`. Try it plays them in the Emulate tab. `ball_save`, `start_on`
   and `panel` are not available: the ROM keeps its ball save, ball starts and
   display to itself. Pulp Fiction runs a different program and is left out.
+  `handicap`, `difficulty` and `coop` come from title.cfg. There is no page to
+  change them on the machine, because the library neither draws on the display
+  nor sees the flipper buttons. The same goes for the next two games.
 - **Cactus Canyon** (Chicago Gaming, version 1.1.3 only). Its game program is
   not a ROM in an emulator, so its port is read from the program's own tables
   (`"host": "z5"`). Switches keep their WPC matrix numbers, lamps have the

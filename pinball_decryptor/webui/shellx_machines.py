@@ -639,7 +639,7 @@ class MachinesMixin:
         self._mach_save()
 
     def _machine_row(self, m, folders):
-        from ..core import code_watch, machine_kinds, machines
+        from ..core import code_watch, machine_kinds, machines, maker_downloads
         from .shellx_get import can_get
         info = self._release_info(m)
         mfr = m.get("manufacturer") or ""
@@ -672,6 +672,8 @@ class MachinesMixin:
                "newer": "", "newer_url": "",
                # PAD-2446: PAD can download the maker's newer build itself
                "can_get": can_get(mfr, (info or {}).get("key") or ""),
+               # PAD-2449: its updates mostly hold only what changed: Get, not a project moved onto one
+               "patches": maker_downloads.patches(mfr),
                # PAD-2208: the card's build as numbers, to compare with an update the machine downloaded
                "version": list((info or {}).get("version") or []),
                # PAD-1585: the game it runs (to find it on the network) and the address remote access reaches it at

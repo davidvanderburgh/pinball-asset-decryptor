@@ -604,12 +604,18 @@ class WebWindow:
             "Service Menu JJP": g("jjp_modes") and self.modes_preview_on(mfr),
             # PAD-2370: the settings page the other makers' mode runtimes draw (JJP's rows are in its own menu, above)
             "Service Menu Page": (g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes")
-                                  or g("dp_modes")) and self.modes_preview_on(mfr),
+                                  or g("dp_modes")
+                                  # parity: not cgc_modes or pedretti_modes: our code cannot draw on those games'
+                                  # screens or read their flipper buttons, so they have no such page (PAD-2450)
+                                  or g("spike1_modes")) and self.modes_preview_on(mfr),
             # PAD-2370: the play options kept with a title's modes, on every maker that keeps them there
             "Play Options Title": (g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes")
-                                   or g("ap_modes") or g("dp_modes")) and self.modes_preview_on(mfr),
+                                   or g("ap_modes") or g("dp_modes") or g("spike1_modes") or g("cgc_modes")
+                                   or g("pedretti_modes")) and self.modes_preview_on(mfr),
             # PAD-2372: the practice menu's lines, kept in the same file
             "Start Menu Title": (g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes")
+                                 # parity: not spike1_modes, cgc_modes or pedretti_modes: the rules engine
+                                 # those games run has no practice menu
                                  or g("ap_modes") or g("dp_modes")) and self.modes_preview_on(mfr),
             # PAD-1040: the expression light shows ride it too, and are no part of the mode maker
             # PAD-2139: and the JJP, Spooky, Pinball Brothers and Barrels of Fun titles', kept with the title's modes

@@ -9,8 +9,9 @@ host builds into its runtime (the grown Spike 1 program, the CGC preload).  The 
 names, the numbers and the sums, so the runtime never parses text.
 
 Handicap and difficulty (PAD-2130) and co-op (PAD-2137) are worked out here from ``title.cfg`` with pinHeck's own
-sums (``tools/spooky_emu/modes/pinheck/pinheck.py`` ``level_rows`` / ``coop_style``): like a pinHeck game, these
-hosts have no operator menu of ours, so the game plays what ``title.cfg`` asks for.
+sums (``tools/spooky_emu/modes/pinheck/pinheck.py`` ``level_rows`` / ``coop_style``).  On Chicago Gaming and Pedretti,
+as on a pinHeck game, there is no operator menu of ours and the game plays what ``title.cfg`` asks for.  A Spike 1 game
+draws a settings page for them (``tools/padvm/s1/s1_page.h``), which starts at these values (PAD-2450).
 """
 import importlib.util
 import os
@@ -44,7 +45,8 @@ NOT_HERE = (
     "score_table_picture", "score_table_picture_at", "score_table_at", "score_table_panel_color",
     "score_table_title_color", "score_table_line_color", "score_table_font_title", "score_table_font_line",
     "score_table_every", "score_table_seconds",
-    # parity: operator-menu rows of ours need the game's menu code; these hosts take title.cfg's values as written
+    # parity: rows of ours cannot go in these games' own menus (Spike 1's page has handicap, difficulty and co-op only)
+    # parity: and the core has no practice, competition or saved values for a row to switch
     "setting", "competition", "practice", "saved_progress", "musicmode",
     # parity: no score feed, attract items or online play reach these games' programs
     "online", "attract_item", "attract_every", "attract_champions",

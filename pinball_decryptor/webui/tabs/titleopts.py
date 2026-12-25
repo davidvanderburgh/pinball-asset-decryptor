@@ -1,5 +1,5 @@
 """Play options for the makers whose modes live in the title's mode folder: Jersey Jack, Spooky, Pinball Brothers,
-Barrels of Fun, American Pinball and Dutch Pinball (PAD-2370). Stern's own tab is playopts.py."""
+Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago Gaming and Pedretti (PAD-2370, PAD-2450). Stern's own tab is playopts.py."""
 
 from .base import rpc
 from ..title_tab import TitleTab

@@ -101,7 +101,7 @@ def test_any_dropbox_download_server_but_no_lookalike():
 def test_who_has_nothing_to_get():
     assert "PAD can't download it" in md.why_not("dp", "aaiw") and not shellx_get.can_get("dp", "aaiw")
     assert shellx_get.can_get("dp", "tbl") and not shellx_get.can_get("dp", "")
-    for mfr in ("pb", "pedretti", "williams"):
+    for mfr in ("pedretti", "williams"):
         assert not md.offered(mfr) and md.why_not(mfr, "x") and not shellx_get.can_get(mfr, "x")
 
 

@@ -119,7 +119,7 @@ def test_check_reads_once_with_the_app_user_agent(watch_cfg):
     # once a day
     assert not code_watch.due("stern", now=1000 + 23 * 3600)
     assert code_watch.due("stern", now=1000 + 24 * 3600)
-    assert not code_watch.due("pb", now=1000)             # no page for it (PAD-2128: the site refuses the app)
+    assert not code_watch.due("nobody", now=1000)         # no page for it
 
 
 def test_failed_read_keeps_the_last_answer_and_retries_sooner(watch_cfg):

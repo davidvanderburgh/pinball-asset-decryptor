@@ -113,7 +113,8 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Reads:** `.img` (the raw bootable installer image; Cactus Canyon ships on a microSD master, so image the whole card to `.img`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
   Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
-  Settings, Compare, Emulate, Modes, Video Modes, Network, Visual Pinball
+  Settings, Compare, Emulate, Modes, Video Modes, Network, Play Options,
+  Visual Pinball
 - **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
@@ -306,7 +307,7 @@ Sonic's support was worked out.
 - **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
-  Compare, Modes
+  Compare, Modes, Play Options
 - **Inside the tabs:** Auto-transcribe
 
 - **Auto-name call-outs** writes what each callout says in its comment on
@@ -541,7 +542,7 @@ then work much as they do on Spike 2.
 - **Reads:** Stern's update `.iso` (a raw MBR SD-card image), or a card dump (`.img`/`.bin`/`.raw`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
   Map, Write, Mod Pack, Partition Explorer, Default Settings, Compare,
-  Emulate, Modes, Video Modes, Visual Pinball
+  Emulate, Modes, Video Modes, Service Menu, Play Options, Visual Pinball
 - **Inside the tabs:** Direct SD (read only), Flash, Save card as image,
   Auto-transcribe, Music ID
 

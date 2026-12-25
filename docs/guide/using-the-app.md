@@ -52,11 +52,15 @@ The **?** in the top bar opens the tips for the tab you are on.
     the update for a USB stick. A Stern machine that was only found on your
     network has the button too.
   - Jersey Jack: **Make USB install stick**.
-  - Spooky, Barrels of Fun, American Pinball and Dutch Pinball: **Copy to USB
-    stick**.
+  - Spooky, Barrels of Fun, American Pinball, Dutch Pinball and Pinball
+    Brothers: **Copy to USB stick**.
   - Chicago Gaming: **Build / flash SD card**.
-  - Pinball Brothers and Pedretti have no **Get** button, and neither does
-    Alice's Adventures in Wonderland. Download those from the maker yourself.
+  - Most Pinball Brothers updates hold only the files that changed. If your
+    machine needs an older update first, the app gets that one and tells you.
+    To put such an update on your project, use **Apply Delta** on the
+    **Write** tab.
+  - Pedretti has no **Get** button, and neither does Alice's Adventures in
+    Wonderland. Download those from the maker yourself.
 - **Update to 1.17** shows on a Stern Spike 2 row when newer code is out:
   let the app download the new card image from Stern, or pick one you have,
   and the app carries the machine's whole project onto it: replacements, text, modes, add-ons

@@ -15150,6 +15150,7 @@
 "The words at the top of the menu. {} by default.": "Le texte en haut du menu. {} par défaut.",
 "The line that starts a normal game. {} by default.": "La ligne qui lance une partie normale. {} par défaut.",
 "This game has no start menu": "Ce jeu n'a pas de menu de départ",
+"Custom modes on this game have no practice menu, so there is no start menu to change.": "Les modes personnalisés de ce jeu n'ont pas de menu d'entraînement, il n'y a donc pas de menu de démarrage à modifier.",
 "This game's own board draws its screen, so custom modes can't put a menu on it.": "La carte de ce jeu dessine elle-même son écran, donc les modes personnalisés ne peuvent pas y mettre de menu.",
 "Custom modes don't run on this game yet, so it has no start menu to change.": "Les modes personnalisés ne marchent pas encore sur ce jeu, donc il n'a pas de menu de départ à modifier.",
 "Put the practice menu's lines in order and in folders.": "Classez les lignes du menu d'entraînement et mettez-les dans des dossiers.",

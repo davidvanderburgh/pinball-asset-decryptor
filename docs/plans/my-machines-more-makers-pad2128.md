@@ -16,7 +16,7 @@ of its `manufacturer.py`.
 | Dutch Pinball | dutchpinball.com/games/ + one page per game | `/tbl/` and `/bop2/software/<ver>/` links; AAIW's "AAIW v1.05 (Latest" words |
 | Chicago Gaming | Freshdesk article 12000108289 "How do I update my game with the current code?" | each `<Game> v1.0.4` line |
 | Pedretti | Freshdesk folder 101000449430 (TOTAN Software Updates) | "0.982 -> 0.992" article titles |
-| Pinball Brothers | none | pinballbrothers.com answers the app 403; never worked around |
+| Pinball Brothers | pinballbrothers.freshdesk.com, one folder per game (Predator: one article) | article titles, "Alien - Delta Game UPDATE 4.1.4" (PAD-2449; found 2026-12, the maker's own site had answered 403) |
 
 Nothing is downloaded. Funhouse 2.0 has no check: Pedretti's public articles
 ship the original Funhouse Remake code, not the fh2 kit PAD opens.

@@ -94,10 +94,22 @@ def maker_refusal(offer, have, title, mfr):
     maker = machines.maker(mfr)
     if not offer:
         return "%s's page has no file of %s to download right now." % (maker, title)
+    if offer.get("why"):
+        return offer["why"]
     if have and not machine_kinds.newer(offer["version"], have):
         return "%s's newest build of %s is %s, and the machine already has it." % (
             maker, title, machines.version_words(mfr, offer["version"]))
     return ""
+
+
+def notes(offer, plugin, path, project):
+    """What to know about a downloaded file before it goes anywhere: the maker's own conditions, and for one that
+    holds only what changed, how it gets onto the row's *project*."""
+    said = [offer.get("note") or ""]
+    if project and plugin is not None and plugin.patch_only(path):
+        said.append("This update holds only the files that changed. To put it on your project, open the project and "
+                    "use Apply Delta on the Write tab.")
+    return " ".join(s for s in said if s)
 
 
 def can_get(mfr, key):
@@ -232,7 +244,7 @@ class GetMixin:
                 offer = stern_downloads.look(t["key"])
                 no = refusal(offer, kind, t["have"], t["title"])
             else:
-                offer = maker_downloads.look(mfr, t["key"])
+                offer = maker_downloads.look(mfr, t["key"], have=t["have"])
                 no = maker_refusal(offer, t["have"], t["title"], mfr)
             if no:
                 post(self._sg_step, run, dict(step="failed", words=no))
@@ -249,13 +261,17 @@ class GetMixin:
                 path = os.path.join(folder, names[0]) if names else folder
             else:
                 path = stern_downloads.get_card(got, folder, progress=progress, cancel=cancel.is_set)
-            on, note = [], ""
+            on, note, whole = [], "", True
             if kind != "stick":
                 # parity: Spike 1 machines have no network updater, and a card is all Stern's image goes on
                 on = ((["send"] if t["address"] and not t["spike1"] else []) + ["flash"]) if stern else None
                 if on is None:
                     plugin = next((m for m in self.window.manufacturers if m.key == mfr), None)
                     on, note = puts_on(plugin, path) if plugin is not None else ([], "")
+                    whole = plugin is None or not plugin.patch_only(path)
+                    note = " ".join(n for n in (note, notes(got, plugin, path, bool(t["project"]))) if n)
+            if not whole:       # nothing to move a project's changes onto
+                t = dict(t, project=False)
             post(self._sg_done, run, t, path, then, on, note)
         except big_download.Cancelled:
             post(self._sg_step, run, dict(step="stopped", words=(

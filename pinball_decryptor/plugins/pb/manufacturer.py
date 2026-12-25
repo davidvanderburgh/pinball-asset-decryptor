@@ -199,11 +199,17 @@ class PBManufacturer(Manufacturer):
 
 
 # My machines (PAD-2128): a Pinball Brothers machine is the update or
-# installer it runs.  No code check: the maker's site refuses the app.
+# installer it runs.  PAD-2449: its newer code is on the maker's help desk.
 from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
 from . import machine_info as _machine_info  # noqa: E402
 _machine_kinds.register(
     "pb", "Pinball Brothers", _machine_info.identify, _machine_info.titles(),
     _machine_info.version_words, "update file",
     [("Pinball Brothers updates", "*.upd *.iso")],
-    "a Pinball Brothers .upd update or installer", "pb-file")
+    "a Pinball Brothers .upd update or installer", "pb-file",
+    page=_machine_info.DESK, parse=_machine_info.parse_code_page,
+    pages=_machine_info.PAGES, page_words="Pinball Brothers' help-desk pages",
+    build_of=_machine_info.name_version)
+_maker_downloads.register("pb", hosts=_machine_info.HOSTS,
+                          find=_machine_info.find, patches=True)

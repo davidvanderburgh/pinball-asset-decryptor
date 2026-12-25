@@ -160,8 +160,8 @@ Back navigation), and `detect()` against synthetic filenames.
 | `ubuntu-latest` | apt |
 | `macos-latest` | brew |
 
-The macOS leg runs as two jobs, each with half the test files
-(`PAD_TEST_SHARD=1/2` and `2/2`, split in `tests/conftest.py`): its runner
+The macOS leg runs as three jobs, each with a third of the test files
+(`PAD_TEST_SHARD=1/3` to `3/3`, split in `tests/conftest.py`): its runner
 has 3 cores and the whole suite no longer fits its 90-minute cap.
 On a push to main it runs only for a release commit.
 

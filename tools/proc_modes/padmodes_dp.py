@@ -536,7 +536,7 @@ def make_runtime(game, modes, title, port=""):
 
         def pad_draw(self, timer_only=False):
             try:
-                self.layer = dp_panel(self)
+                self.layer = dp_names(self) or dp_panel(self)
             except Exception:
                 log("panel failed: %s" % traceback.format_exc())
                 self.layer = None
@@ -957,6 +957,22 @@ def _display_size(main):
             if isinstance(w, int) and isinstance(h, int) and w > 0 and h > 0:
                 return w, h
     return 128, 32
+
+
+def dp_names(rt):
+    """PAD-2467: the name of the player whose turn it is, large over "PLAYER 2"; None when none is up."""
+    nm = getattr(_pm()._state.get("feed"), "names", None)
+    if nm is None or not nm.banner:
+        rt.dp_name = None
+        return None
+    if getattr(rt, "dp_name", None) is None or rt.dp_name[0] != nm.banner:
+        names = _fonts()
+        big, small = _pick_font(TITLE_FONT, names, TITLE_FONT), _pick_font(TEXT_FONT, names, TEXT_FONT)
+        if big is None:
+            return None
+        m = {"cfg": {}, "title": nm.banner[1], "total": "PLAYER %d" % nm.banner[0]}
+        rt.dp_name = (nm.banner, dp_placed(rt, m, -1, names, big, small, *_display_size(_state["main"])))
+    return rt.dp_name[1]
 
 
 def dp_panel(rt):

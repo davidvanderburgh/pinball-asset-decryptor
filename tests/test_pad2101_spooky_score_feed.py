@@ -91,13 +91,16 @@ def test_contract_is_sterns_shape():
         assert "Stern" not in text and "Insider" not in text
 
 
+def _nameless(fields):
+    return [f[0] for f in fields if f[0] != "names"]             # PAD-2467: only once names are typed
+
+
 def _keys(src):
     return re.findall(r'\\?"(\w+)\\?":', src[src.index("source") - 2:])
 
 
 def test_godot_and_unity_post_the_contract_fields_in_order():
-    report = [f[0] for f in KF.FIELDS]
-    live = [f[0] for f in KF.LIVE_FIELDS]
+    report, live = _nameless(KF.FIELDS), _nameless(KF.LIVE_FIELDS)     # the names are added by nm_json, when typed
     gd = open(os.path.join(MODES, "godot", "pad_modes.gd"), encoding="utf-8").read()
     cs = open(os.path.join(MODES, "unity", "PadModes.cs"), encoding="utf-8").read()
     gd_report = gd.split("func _feed_report_json()")[1].split("\nfunc ")[0]
@@ -235,12 +238,12 @@ def test_a_two_player_game_posts_live_events_then_its_report(proc, tmp_path):
         assert events == ["game_start", "ball_start", "score", "ball_end", "player_change", "ball_start", "score",
                           "ball_end", "game_end"]
         report = [b for b in got if "event" not in b][0]
-        assert list(report) == [f[0] for f in KF.FIELDS]
+        assert list(report) == _nameless(KF.FIELDS)
         assert report["scores"] == [150000, 80000] and report["players"] == 2 and report["game_number"] == 1
         assert report["game"] == "Rick and Morty 2022.09.02" and report["port"] == "rick_and_morty 2022.09.02"
         assert report["game_type"] == "standard" and report["insider"] is None and report["challenge"] is None
         live = [b for b in got if b.get("event") == "game_end"][0]
-        assert list(live) == [f[0] for f in KF.LIVE_FIELDS] and live["scores"] == [150000, 80000]
+        assert list(live) == _nameless(KF.LIVE_FIELDS) and live["scores"] == [150000, 80000]
         assert [b["seq"] for b in got if "event" in b] == list(range(1, 10))
         assert all(p == "/scores" and ua == "PAD-score-feed" for p, ua, _b in sink.bodies)
         assert "score feed: game 1 posted to %s (HTTP 200)" % sink.url in _log(tmp_path)

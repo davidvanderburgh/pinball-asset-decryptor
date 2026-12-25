@@ -186,6 +186,12 @@ def _plugin(path, fn="offered"):
     return probe
 
 
+def _mode_tool(module):
+    """A tool of the Modes page: Stern's own page has it, and *module* of core/ says which other makers' do (PAD-2485)."""
+    shared = _core(module)
+    return lambda mfr: bool(getattr(mfr.capabilities, "modes", False)) or shared(mfr)
+
+
 def _title_key(what):
     """Co-op, handicaps and the like: a key of the maker's title card (plugins/mode_forms.py)."""
     def probe(mfr):
@@ -258,6 +264,9 @@ CORE_ROWS = [
     ("Phone page", _core("phone_page")),
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
     ("Music modes", _music_modes),
+    ("Cut a mode's video and sounds from a film", _mode_tool("film_modes")),   # PAD-2485 every maker whose modes play files
+    ("Save and load modes as a file", _mode_tool("mode_files")),       # PAD-2485 every maker with modes
+    ("Copy a mode to another game", _mode_tool("mode_files")),         # PAD-2485
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB, PAD-2357 BoF, AP, DP
     ("Game controller", _core("gamepad", "supports")),   # PAD-2464 Stern Spike 2
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
@@ -378,6 +387,9 @@ CANT = [
      "the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514)"),
     ("Get the maker's newer code", {"Pedretti"},
      "Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446)"),
+    ("Cut a mode's video and sounds from a film", {"CGC", "Pedretti", "Spike 1"},
+     "their modes play the game's own sounds and show no pictures or videos, so there is nothing to put a cut in "
+     "(PAD-2485)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
     ("Service Menu", {"CGC", "Pedretti"},

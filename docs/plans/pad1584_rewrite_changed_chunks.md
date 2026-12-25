@@ -1,5 +1,10 @@
 # PAD-1584: a card rewrite sends only the chunks that changed
 
+Since PAD-2457 a chunk that nothing can have changed since it was last read back is
+not read again, before or after the write: see `pad2457_quick_check.md`.  What
+follows is what happens to every other chunk, and to all of them with "Check the
+whole card" ticked.
+
 David's performance ideas, 2026-11-25, idea 2 of 10.  Built on PAD-1576
 (free blocks skipped), PAD-1577 (read-ahead thread) and PAD-1583 (each
 chunk hashed as written, verify reads the card alone).

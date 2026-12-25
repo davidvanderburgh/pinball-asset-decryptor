@@ -21,6 +21,10 @@ Select proper Boot device" on a machine that boots USB in legacy mode (item 119,
   4. Verify   — re-walk the stick: every source file present, same size.
   5. Eject    — flush + OS-eject so it's safe to pull immediately.
 
+A stick this app prepared before (PAD-2457) is not formatted again: a list on
+it (:data:`MANIFEST`) says what each file was copied from, and only the files
+that changed are copied (``UsbStickPreparePipeline._kept_files``).
+
 Per-OS mechanics:
   * Windows — PowerShell storage cmdlets (Clear-Disk/New-Partition/
     Format-Volume) for the format; ``Mount-DiskImage`` for the ISO.  The
@@ -52,6 +56,8 @@ already-mounted ISO contents — the whole Check/Copy/Verify core then runs on
 plain folders with no privileges, devices or images involved.
 """
 
+import contextlib
+import hashlib
 import json
 import os
 import plistlib
@@ -202,6 +208,121 @@ def _iter_files(root):
     for dirpath, _dirs, files in os.walk(root):
         for name in files:
             yield os.path.join(dirpath, name)
+
+
+# ---------------------------------------------------------------------------
+# A stick prepared before (PAD-2457)
+# ---------------------------------------------------------------------------
+
+#: The list this app leaves on a stick it prepared: what each file was copied
+#: from.  Removed before anything on the stick is touched and written last of
+#: all, so a stick left half done has none and is prepared from the start.
+MANIFEST = "pad-stick.json"
+_MANIFEST_KIND = "pad-jjp-stick-1"
+
+
+def _rel_key(rel):
+    return rel.replace(os.sep, "/")
+
+
+def _stamp(path):
+    """``[size, time]`` of a file on the stick.  FAT keeps times to 2 s."""
+    st = os.stat(path)
+    return [st.st_size, int(st.st_mtime) // 2]
+
+
+def _read_manifest(mount_root):
+    """``{file: [size, time, sha256 of what it was copied from]}``, or None for
+    a stick this app did not finish."""
+    try:
+        with open(os.path.join(mount_root, MANIFEST), encoding="utf-8") as f:
+            said = json.load(f)
+        if said["kind"] != _MANIFEST_KIND:
+            return None
+        files = {str(k): [int(v[0]), int(v[1]), str(v[2])]
+                 for k, v in said["files"].items()}
+        # files are removed by these names: none may lead off the stick
+        if any(part in ("", ".", "..") or "\\" in part or ":" in part
+               for key in files for part in key.split("/")):
+            return None
+        return files
+    except (OSError, ValueError, KeyError, TypeError, IndexError,
+            AttributeError):
+        return None
+
+
+def _write_manifest(mount_root, hashes):
+    """*hashes* ``{file: sha256 hex}`` of every file copied.  The files are
+    on the stick itself before the list that vouches for them is."""
+    if hasattr(os, "sync"):
+        os.sync()
+    else:
+        for key in hashes:
+            with open(os.path.join(mount_root, *key.split("/")), "rb+") as f:
+                os.fsync(f.fileno())
+    files = {}
+    for key, digest in hashes.items():
+        path = os.path.join(mount_root, *key.split("/"))
+        files[key] = _stamp(path) + [digest]
+    with open(os.path.join(mount_root, MANIFEST), "w", encoding="utf-8") as f:
+        json.dump({"kind": _MANIFEST_KIND, "files": files}, f)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _untouched(mount_root, listed):
+    """The files of *listed* (:func:`_read_manifest`) that are on the stick as
+    they were left: same size, same time."""
+    out = {}
+    for key, (size, when, digest) in listed.items():
+        try:
+            if _stamp(os.path.join(mount_root, *key.split("/"))) == [size, when]:
+                out[key] = (size, digest)
+        except OSError:
+            continue
+    return out
+
+
+def find_stick_windows(device_path):
+    """Where the stick's own volume (:data:`STICK_LABEL`) is mounted, or None
+    when the drive holds anything else."""
+    rc, out = _ps(
+        "$ErrorActionPreference='Stop'; "
+        "$p=@(Get-Partition -DiskNumber %d); "
+        "if ($p.Count -eq 1 -and $p[0].DriveLetter) { "
+        "$v=Get-Volume -Partition $p[0]; "
+        "if ($v.FileSystem -eq 'FAT32' -and $v.FileSystemLabel -eq '%s') "
+        "{ 'STICK=' + $p[0].DriveLetter } }"
+        % (_disk_number(device_path), STICK_LABEL), timeout=60)
+    m = re.search(r"STICK=([A-Za-z])\s*$", out) if rc == 0 else None
+    return m.group(1) + ":\\" if m else None
+
+
+def find_stick_macos(device_path):
+    rc, info = _run_cmd(["diskutil", "info", "-plist", device_path + "s1"],
+                        timeout=30)
+    if rc != 0:
+        return None
+    said = plistlib.loads(info.encode())
+    if said.get("VolumeName") != STICK_LABEL:
+        return None
+    return said.get("MountPoint") or None
+
+
+def find_stick_linux(device_path):
+    part = _linux_partition_node(device_path)
+    rc, out = _run_cmd(["lsblk", "-J", "-o", "PATH,LABEL,FSTYPE,MOUNTPOINT",
+                        part], timeout=30)
+    if rc != 0:
+        return None
+    vol = json.loads(out)["blockdevices"][0]
+    if vol.get("label") != STICK_LABEL or vol.get("fstype") != "vfat":
+        return None
+    if vol.get("mountpoint"):
+        return vol["mountpoint"]
+    rc, out = _run_cmd(["udisksctl", "mount", "-b", part], timeout=60)
+    m = re.search(r" at (.+?)\.?$", out.strip()) if rc == 0 else None
+    return m.group(1) if m else None
 
 
 def _copy_rank(rel):
@@ -753,10 +874,13 @@ class UsbStickPreparePipeline(BasePipeline):
     """
 
     def __init__(self, iso_path, device_path,
-                 log_cb, phase_cb, progress_cb, done_cb):
+                 log_cb, phase_cb, progress_cb, done_cb, write_all=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.iso_path = iso_path
         self.device_path = device_path
+        #: "Write the whole stick again" (PAD-2457): format it and copy every
+        #: file, whatever is on it
+        self.write_all = bool(write_all)
 
     # -- small indirections so tests can monkeypatch the OS layer ----------
     def _stick_size(self):
@@ -769,6 +893,15 @@ class UsbStickPreparePipeline(BasePipeline):
         except Exception:                               # noqa: BLE001
             pass
         return None
+
+    def _find_stick(self):
+        """Where a stick this app prepared is mounted, or None."""
+        fn = {"win32": find_stick_windows,
+              "darwin": find_stick_macos}.get(sys.platform, find_stick_linux)
+        try:
+            return fn(self.device_path)
+        except Exception:                               # noqa: BLE001
+            return None                 # any doubt: format it, as always
 
     def _format_stick(self):
         fn = {"win32": format_stick_windows,
@@ -791,6 +924,95 @@ class UsbStickPreparePipeline(BasePipeline):
               "darwin": eject_stick_macos}.get(sys.platform,
                                                eject_stick_linux)
         fn(mount_root, self.device_path, self._log)
+
+    @staticmethod
+    def _rel(src, src_root):
+        return _rel_key(os.path.relpath(src, src_root))
+
+    def _fresh_stick(self, premounted, iso_size):
+        """Format the stick; returns where it is mounted."""
+        self._set_phase(1)  # Format stick
+        if premounted:
+            self._log("Target is a folder — skipping the format (test "
+                      "mode).", "info")
+            mount_root = self.device_path
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(mount_root, MANIFEST))
+        else:
+            self._log("Formatting the stick (FAT32, MBR, label %s)..."
+                      % STICK_LABEL, "info")
+            self._set_band(0, 10)
+            self._bp(1, 2, "Formatting…")
+            mount_root = self._format_stick()
+            self._log("Stick formatted, mounted at %s" % mount_root,
+                      "success")
+        self._check_cancel()
+
+        free = shutil.disk_usage(mount_root).free
+        if free < iso_size:
+            raise PipelineError(
+                PHASES[1],
+                "The stick is too small: the installer needs %.1f GB but "
+                "the stick has %.1f GB free. Use a larger stick."
+                % (iso_size / 1e9, free / 1e9))
+        return mount_root
+
+    def _kept_files(self, mount_root, before, files, src_root, hashes):
+        """The files the stick already holds as the ISO has them, each one's
+        hash put in *hashes*.  Empty when the stick has to be prepared from
+        the start: nothing on it can be kept, there is no room for the rest,
+        or NOTHING changed - someone who writes the same ISO again wants the
+        stick written, most likely because it did not work."""
+        there = _untouched(mount_root, before)
+        same = [(p, self._rel(p, src_root)) for p in files]
+        same = [(p, k) for p, k in same
+                if k in there and there[k][0] == os.path.getsize(p)]
+        size = sum(os.path.getsize(p) for p, _k in same)
+        self._set_band(0, 10)
+        read = 0
+        kept = set()
+        for path, key in same:
+            h = hashlib.sha256()
+            with open(path, "rb") as f:
+                while True:
+                    self._check_cancel()
+                    chunk = f.read(_COPY_CHUNK)
+                    if not chunk:
+                        break
+                    h.update(chunk)
+                    read += len(chunk)
+                    self._bp(read, size, "Comparing with the stick")
+            if h.hexdigest() == there[key][1]:
+                kept.add(key)
+                hashes[key] = there[key][1]
+        if len(kept) == len(files) and set(before) == kept:
+            self._log("The stick holds this ISO already, so all of it is "
+                      "written again.", "info")
+            return set()
+        need = sum(os.path.getsize(p) for p in files
+                   if self._rel(p, src_root) not in kept)
+        going = 0
+        for key in set(before) - kept:
+            try:
+                going += os.path.getsize(
+                    os.path.join(mount_root, *key.split("/")))
+            except OSError:
+                pass
+        if not kept or need > shutil.disk_usage(mount_root).free + going:
+            self._log("Not enough of the stick can be kept, so all of it is "
+                      "written again.", "info")
+            return set()
+        return kept
+
+    def _clear_changed(self, mount_root, before, kept):
+        """Take the list off the stick, then the files that changed or that
+        the new ISO no longer has.  Files this app did not put there stay
+        (the boot code's own among them)."""
+        os.remove(os.path.join(mount_root, MANIFEST))
+        for key in sorted(set(before) - kept):
+            path = os.path.join(mount_root, *key.split("/"))
+            if os.path.lexists(path):
+                os.remove(path)
 
     # ----------------------------------------------------------------------
     def _run(self):
@@ -842,30 +1064,20 @@ class UsbStickPreparePipeline(BasePipeline):
                   "raw image).", "info")
         self._check_cancel()
 
-        self._set_phase(1)  # Format stick
-        if premounted:
-            self._log("Target is a folder — skipping the format (test "
-                      "mode).", "info")
-            mount_root = self.device_path
-        else:
-            self._log("Formatting the stick (FAT32, MBR, label %s)..."
-                      % STICK_LABEL, "info")
-            self._set_band(0, 10)
-            self._bp(1, 2, "Formatting…")
-            mount_root = self._format_stick()
-            self._log("Stick formatted, mounted at %s" % mount_root,
-                      "success")
-        self._check_cancel()
+        # A stick prepared before keeps the files that have not changed
+        # (PAD-2457): it is not formatted, only updated.
+        mount_root = None
+        before = None
+        if not self.write_all:
+            found = self.device_path if premounted else self._find_stick()
+            before = _read_manifest(found) if found else None
+            if before is not None:
+                mount_root = found
+                self._log("This stick was prepared by this app before: "
+                          "looking for the files that changed.", "info")
+        if mount_root is None:
+            mount_root = self._fresh_stick(premounted, iso_size)
 
-        free = shutil.disk_usage(mount_root).free
-        if free < iso_size:
-            raise PipelineError(
-                PHASES[1],
-                "The stick is too small: the installer needs %.1f GB but "
-                "the stick has %.1f GB free. Use a larger stick."
-                % (iso_size / 1e9, free / 1e9))
-
-        self._set_phase(2)  # Copy installer files
         if iso_is_dir:
             src_root, unmount = self.iso_path, lambda: None
         else:
@@ -874,30 +1086,58 @@ class UsbStickPreparePipeline(BasePipeline):
         try:
             files = _copy_order(src_root, _iter_files(src_root))
             total = sum(os.path.getsize(p) for p in files)
-            self._log("Copying %d files (%.1f GB) onto the stick, the boot "
-                      "files first..." % (len(files), total / 1e9), "info")
+            hashes = {}
+            kept = (self._kept_files(mount_root, before, files, src_root,
+                                     hashes) if before is not None else set())
+            if before is not None and not kept:
+                mount_root = self._fresh_stick(premounted, iso_size)
+                hashes = {}
+            self._set_phase(2)  # Copy installer files
+            to_copy = total - sum(os.path.getsize(p) for p in files
+                                  if self._rel(p, src_root) in kept)
+            if kept:
+                self._log("Copying %d of %d files (%.1f of %.1f GB): the rest "
+                          "are on the stick already."
+                          % (len(files) - len(kept), len(files),
+                             to_copy / 1e9, total / 1e9), "info")
+                self._clear_changed(mount_root, before, kept)
+            else:
+                self._log("Copying %d files (%.1f GB) onto the stick, the "
+                          "boot files first..." % (len(files), total / 1e9),
+                          "info")
             self._set_band(10, 90)
             # PAD-2347: files, not places on the stick, so the picture
             # follows how much of the copy is done
             card = CardMap(total, emit=self._card_cb)
             card.show()
-            copied = 0
+            done = copied = 0
             for src in files:
                 self._check_cancel()
-                rel = os.path.relpath(src, src_root)
-                dst = os.path.join(mount_root, rel)
+                key = self._rel(src, src_root)
+                if key in kept:
+                    done += os.path.getsize(src)
+                    card.fill_to(done, total, held=True)
+                    continue
+                dst = os.path.join(mount_root, *key.split("/"))
                 os.makedirs(os.path.dirname(dst) or mount_root,
                             exist_ok=True)
+                h = hashlib.sha256()
                 with open(src, "rb") as fin, open(dst, "wb") as fout:
                     while True:
                         chunk = fin.read(_COPY_CHUNK)
                         if not chunk:
                             break
                         fout.write(chunk)
+                        h.update(chunk)
+                        done += len(chunk)
                         copied += len(chunk)
-                        card.fill_to(copied, total)
-                        self._bp(copied, total, "Copying %s" % rel)
+                        card.fill_to(done, total)
+                        self._bp(copied, to_copy, "Copying %s" % key)
                         self._check_cancel()
+                # an even second: what FAT can store, so it reads back the same
+                when = int(time.time()) // 2 * 2
+                os.utime(dst, (when, when))
+                hashes[key] = h.hexdigest()
 
             self._set_phase(3)  # Verify
             self._set_band(90, 98)
@@ -932,6 +1172,10 @@ class UsbStickPreparePipeline(BasePipeline):
         else:
             self._make_bootable(mount_root)
         self._check_cancel()
+        try:
+            _write_manifest(mount_root, hashes)
+        except OSError:
+            pass                # no list: the next write does all of it
 
         self._set_phase(4)  # Eject
         self._set_band(98, 100)

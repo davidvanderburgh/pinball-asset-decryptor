@@ -125,10 +125,10 @@ def test_unrelated_success_never_fires_a_stale_chain(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("key, module, name, kwargs", [
     ("jjp", "pinball_decryptor.plugins.jjp.usbstick",
-     "UsbStickPreparePipeline", {}),
+     "UsbStickPreparePipeline", {"write_all": False}),
     # CGC's factory hands its pipeline the (default) read-back, PAD-217
     ("cgc", "pinball_decryptor.plugins.cgc.manufacturer",
-     "FlashImagePipeline", {"verify": True}),
+     "FlashImagePipeline", {"verify": True, "full_check": False}),
 ])
 def test_a_flash_starts_on_a_brand_with_no_menu_only_write(
         tmp_path, monkeypatch, key, module, name, kwargs):

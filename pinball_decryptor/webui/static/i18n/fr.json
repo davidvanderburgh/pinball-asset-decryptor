@@ -6522,6 +6522,8 @@
 "Skill shot": "Skill shot",
 "Skip conflicts": "Ignorer les conflits",
 "Skip verify is ticked: the {} will NOT be read back afterwards, so a bad write is not caught here.": "Ignorer la vérification est coché : le {} ne sera PAS relu ensuite, donc une mauvaise écriture n'est pas détectée ici.",
+"Check the whole card — reads back all of it, not only what was written": "Vérifier toute la carte : la relit en entier, pas seulement ce qui a été écrit",
+"Write the whole stick again — not only the files that changed": "Réécrire toute la clé USB, pas seulement les fichiers modifiés",
 "Skip verify — about twice as fast, but the card is not checked after writing": "Ignorer la vérification : environ deux fois plus rapide, mais la carte n'est pas contrôlée après l'écriture",
 "Skipped: the slot is left unchanged. Use a simpler picture.": "Ignorée : l'emplacement reste inchangé. Utilisez une image plus simple.",
 "Skull-lock left + top.": "Lock du crâne gauche + haut.",

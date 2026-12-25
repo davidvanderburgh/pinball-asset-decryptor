@@ -3,14 +3,16 @@
 After a write, every chunk's hash is remembered against the card.  The next
 write onto that card writes the chunks the new image changed straight away,
 and READS every other chunk off the card, leaving it alone only when the card
-holds exactly those bytes.  So a stale record costs time, never a wrong
-card, and the full verify still runs after it."""
+holds exactly those bytes.  Since PAD-2457 a chunk nothing can have touched is
+not read at all (``test_pad2457_quick_check.py``); these pin what is compared
+when that is in doubt, or when the whole card is asked for."""
 
 import json
 import os
 
 import pytest
 
+from pinball_decryptor.core import card_mark
 from pinball_decryptor.core import rawdevice as rd
 from tests.test_flash_card_read_errors import _SEC, _menu_case
 from tests.test_stern_flash import _pattern
@@ -22,6 +24,14 @@ _N = 40
 @pytest.fixture(autouse=True)
 def _small_chunks(monkeypatch):
     monkeypatch.setattr(rd, "_FLASH_CHUNK", _CH)
+
+
+def _reader(path):
+    def read(pos, length):
+        with open(path, "rb") as f:
+            f.seek(pos)
+            return f.read(length)
+    return read
 
 
 def _written(monkeypatch, path):
@@ -244,7 +254,11 @@ def test_a_menu_write_sends_only_its_changed_chunks(tmp_path, monkeypatch):
     seen = _written(monkeypatch, str(card))
     n = rd.flash_menu_to_device(img, str(card))
     assert n == 128 * _SEC
-    assert seen and all(128 * _SEC <= p < 144 * _SEC for p, _n in seen)
+    # (and this app's own mark, taken off first and put back last: PAD-2457)
+    mark = card_mark.place(_reader(str(card)))
+    assert {(p, m) for p, m in seen if p < 128 * _SEC} == {(mark, _SEC)}
+    assert any(p >= 128 * _SEC for p, _n in seen)
+    assert all(128 * _SEC <= p < 144 * _SEC for p, _n in seen if p != mark)
     assert open(card, "rb").read()[128 * _SEC:128 * _SEC + 16] == \
         b"A DIFFERENT MENU"
     # and the record now has the menu's new chunks: the whole flash after it
@@ -252,4 +266,4 @@ def test_a_menu_write_sends_only_its_changed_chunks(tmp_path, monkeypatch):
     monkeypatch.setattr(rd, "_FLASH_CHUNK", _CH)
     seen = _written(monkeypatch, str(card))
     _flash(img, str(card))
-    assert seen == []
+    assert {p for p, _n in seen} <= {mark}

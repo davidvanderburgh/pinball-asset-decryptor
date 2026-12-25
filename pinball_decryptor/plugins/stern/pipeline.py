@@ -1214,7 +1214,8 @@ class SternFlashImagePipeline(BasePipeline):
 
     def __init__(self, image_path, device_path,
                  log_cb, phase_cb, progress_cb, done_cb, menu_only=False,
-                 verify=True, keep_data=False, network_from=None, spike3=False):
+                 verify=True, keep_data=False, network_from=None, spike3=False,
+                 full_check=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.image_path = image_path
         #: PAD-2380: a Spike 3 image gets the network options after it is on the card (a copy of it is 62 GB)
@@ -1227,6 +1228,8 @@ class SternFlashImagePipeline(BasePipeline):
         self.device_path = device_path
         #: False = the dialog's "Skip verify" was ticked: no read-back
         self.verify = bool(verify)
+        #: "Check the whole card" (PAD-2457): read all of it back, not only what was written
+        self.full_check = bool(full_check) and self.verify
         #: Write ONLY the boot menu (p2) onto a card this image was already
         #: flashed from - 350 MB instead of the whole image, and it keeps the
         #: machine's own /data and /dump.  See rawdevice.flash_menu_to_device,
@@ -1356,6 +1359,7 @@ class SternFlashImagePipeline(BasePipeline):
                 menu_only=self.menu_only,
                 **card_kw(self._card_cb),
                 **({"keep_data": True} if self.keep_data else {}),
+                **({"full_check": True} if self.full_check else {}),
                 **({"network": self._network} if self._network else {}))
         except NetworkNotKept as e:
             raise PipelineError(

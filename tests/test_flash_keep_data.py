@@ -20,7 +20,7 @@ import pytest
 
 from pinball_decryptor.core import elevated_flash as ef
 from pinball_decryptor.core import rawdevice as rd
-from pinball_decryptor.core import registry
+from pinball_decryptor.core import card_mark, registry
 from tests.test_webui_write import (fake_drives, make_project, point_at,
                                     recorder, wait_for)
 from tests.webui_harness import web_app
@@ -143,7 +143,11 @@ def test_without_the_tick_the_image_data_goes_on_as_before(tmp_path):
     _played(card)
     img = _card(tmp_path / "img.raw")
     rd.flash_image_to_device(img, card, eject=False)
-    assert open(card, "rb").read() == open(img, "rb").read()
+    # all but this app's own mark in the gap before p1 (PAD-2457)
+    raw = open(card, "rb").read()
+    marks = card_mark.find(lambda pos, n: raw[pos:pos + n])
+    assert len(marks) == 1
+    assert card_mark.blank(raw, 0, marks) == open(img, "rb").read()
 
 
 def test_the_data_goes_where_the_image_puts_p5(tmp_path):

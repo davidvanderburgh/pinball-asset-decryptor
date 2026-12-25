@@ -681,6 +681,7 @@ class SternManufacturer(Manufacturer):
     direct_ssd_write_phases = ("Scan", "Re-encode audio", "Write to SD card")
     flash_phases = ("Check card", "Write image", "Verify card", "Flush")
     flash_skip_verify = True
+    flash_full_check = "card"
 
     #: ...and the same four for a MENU-ONLY write, named for what they really
     #: do there: the check is "is this the card this image was flashed from",
@@ -2046,10 +2047,11 @@ class SternManufacturer(Manufacturer):
 
     def make_flash_pipeline(self, image_path, device_path,
                             log_cb, phase_cb, progress_cb, done_cb,
-                            menu_only=False, verify=True, keep_data=False, network_from=None):
+                            menu_only=False, verify=True, keep_data=False, network_from=None,
+                            full_check=False):
         return SternFlashImagePipeline(
             image_path, device_path, log_cb, phase_cb, progress_cb, done_cb,
-            menu_only=menu_only, verify=verify, keep_data=keep_data,
+            menu_only=menu_only, verify=verify, keep_data=keep_data, full_check=full_check,
             network_from=network_from if self.flash_keep_network else None,
             spike3=self._era == "spike3")  # parity: dispatch, a Spike 3 card gets its network options after the flash
 

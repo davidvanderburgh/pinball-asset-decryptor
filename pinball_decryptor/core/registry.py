@@ -574,6 +574,11 @@ class Manufacturer(ABC):
     # read-back doubles the flash time).  A plugin that sets this takes
     # ``verify=`` in ``make_flash_pipeline``; no other plugin is passed it.
     flash_skip_verify: bool = False
+    # A rewrite reads back only what it wrote (PAD-2457), and the dialog offers
+    # the slow, whole way as a tick, off every time it opens.  "card" = "Check
+    # the whole card"; "stick" = "Write the whole stick again"; "" = no tick.
+    # A plugin that sets this takes ``full_check=`` in ``make_flash_pipeline``.
+    flash_full_check: str = ""
     # A second place the flash dialog can put an image (item 123): (key, wording,
     # drive kind) tuples with the brand's usual medium FIRST; empty = no choice
     # offered.  JJP's second is the game's own disk in a dock, installed on this

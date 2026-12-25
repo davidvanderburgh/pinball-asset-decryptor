@@ -304,6 +304,7 @@ class JJPManufacturer(Manufacturer):
     direct_ssd_write_phases = tuple(config.DIRECT_SSD_MOD_PHASES)
     # USB-stick prep flow (the "flash" surface) — see usbstick.py.
     flash_phases = usbstick.PHASES
+    flash_full_check = "stick"
     # Item 123: the same ISO STRAIGHT ONTO THE GAME'S SSD in a dock on this PC - the
     # flash dialog's second place for it.  The install is what the machine's own
     # installer would do, run from here (tools/jjp_emu/mkjjpmulti.py install): no
@@ -538,11 +539,13 @@ class JJPManufacturer(Manufacturer):
                              keep_full_length_paths=keep_full_length_names)
 
     def make_flash_pipeline(self, image_path, device_path,
-                            log_cb, phase_cb, progress_cb, done_cb):
+                            log_cb, phase_cb, progress_cb, done_cb,
+                            full_check=False):
         # NOT a dd write: format the stick FAT32/MBR + copy the ISO's files
         # (the only stick layout a JJP machine can read — see usbstick.py).
         return usbstick.UsbStickPreparePipeline(
-            image_path, device_path, log_cb, phase_cb, progress_cb, done_cb)
+            image_path, device_path, log_cb, phase_cb, progress_cb, done_cb,
+            write_all=full_check)
 
     def make_install_to_disk_pipeline(self, image_path, device_path,
                                       log_cb, phase_cb, progress_cb, done_cb,

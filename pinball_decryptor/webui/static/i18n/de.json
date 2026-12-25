@@ -6522,6 +6522,8 @@
 "Skill shot": "Skill Shot",
 "Skip conflicts": "Konflikte überspringen",
 "Skip verify is ticked: the {} will NOT be read back afterwards, so a bad write is not caught here.": "Verifizieren überspringen ist angehakt: Das {} wird danach NICHT zurückgelesen, ein fehlerhaftes Schreiben wird hier also nicht erkannt.",
+"Check the whole card — reads back all of it, not only what was written": "Die ganze Karte prüfen – liest alles zurück, nicht nur das Geschriebene",
+"Write the whole stick again — not only the files that changed": "Den ganzen Stick neu schreiben – nicht nur die geänderten Dateien",
 "Skip verify — about twice as fast, but the card is not checked after writing": "Prüfung überspringen – etwa doppelt so schnell, aber die Karte wird nach dem Schreiben nicht geprüft",
 "Skipped: the slot is left unchanged. Use a simpler picture.": "Übersprungen: Der Slot bleibt unverändert. Verwenden Sie ein einfacheres Bild.",
 "Skull-lock left + top.": "Totenkopf-Lock links + oben.",

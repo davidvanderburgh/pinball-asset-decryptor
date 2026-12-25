@@ -147,6 +147,7 @@ class CGCManufacturer(Manufacturer):
     write_phases = ("Detect", "Stage partitions", "Patch", "Write image")
     flash_phases = ("Check card", "Write image", "Verify card", "Flush")
     flash_skip_verify = True
+    flash_full_check = "card"
     transcribe_renames = True
     transcribe_phases = ("Load model", "Transcribe", "Rename", "Write CSV")
     # Flash-dialog wording.  CGC installs from a microSD card or a USB drive
@@ -347,10 +348,10 @@ class CGCManufacturer(Manufacturer):
 
     def make_flash_pipeline(self, image_path, device_path,
                             log_cb, phase_cb, progress_cb, done_cb,
-                            verify=True):
+                            verify=True, full_check=False):
         return FlashImagePipeline(
             image_path, device_path, log_cb, phase_cb, progress_cb, done_cb,
-            verify=verify)
+            verify=verify, full_check=full_check)
 
     def make_transcribe_pipeline(self, assets_dir,
                                  log_cb, phase_cb, progress_cb, done_cb,

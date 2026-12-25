@@ -38,6 +38,7 @@ class CardMap:
                 self._due[c] += part
         self._left = list(self._due)
         self._wrote = [False] * n
+        self._unread = [False] * n
         self.cells = [WAITING if due else rest for due in self._due]
         self._linear = 0
 
@@ -60,8 +61,12 @@ class CardMap:
             if self._left[c] <= 0:
                 turn(c)
 
-    def wrote(self, pos, length, held=False):
-        """The chunk at *pos* is on the card (or in the saved image).  *held*: the card had it already."""
+    def wrote(self, pos, length, held=False, unread=False):
+        """The chunk at *pos* is on the card (or in the saved image).  *held*: the card had it already; *unread*: known
+        without reading it (PAD-2457)."""
+        if unread:
+            for c, _part in self._parts(pos, length):
+                self._unread[c] = True
         if not held:
             for c, _part in self._parts(pos, length):
                 self._wrote[c] = True
@@ -71,11 +76,21 @@ class CardMap:
         self._land(pos, length, turn)
         self.show()
 
-    def start_check(self):
-        """The read-back starts: it goes over the same parts again."""
+    def start_check(self, ranges=None):
+        """The read-back starts: over the same parts again, or only over *ranges* (PAD-2457: what was written).  What was
+        compared on the card while writing counts as checked; what was left unread does not."""
         self.phase = "check"
         self.at = 0
         self._left = list(self._due)
+        if ranges is not None:
+            self._left = [0] * len(self._due)
+            for off, length in ranges:
+                for c, part in self._parts(off, length):
+                    self._left[c] += part
+            for c, cell in enumerate(self.cells):
+                if (cell == THERE and self._due[c] and not self._left[c]
+                        and not self._unread[c]):
+                    self.cells[c] = _CHECKED[cell]
         self._linear = 0
         self.show()
 
@@ -93,8 +108,9 @@ class CardMap:
             at, self._linear = self._linear, upto
             step(at, upto - at)
 
-    def fill_to(self, done, total):
-        self._to(done, total, self.wrote)
+    def fill_to(self, done, total, held=False):
+        """*held*: what was done since the last call was there already."""
+        self._to(done, total, lambda pos, length: self.wrote(pos, length, held))
 
     def check_to(self, done, total):
         self._to(done, total, self.checked)

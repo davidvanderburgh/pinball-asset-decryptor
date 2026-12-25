@@ -167,6 +167,13 @@ class FlashDialog:
 
     #: What "Skip verify" says under itself once ticked (PAD-217): the risk,
     #: shown only to someone who asked for it.
+    #: PAD-2457: the slow, whole way, by the plugin's ``flash_full_check``
+    FULL_CHECK_LABELS = {
+        "card": "Check the whole card \u2014 reads back all of it, not only what "
+                "was written",
+        "stick": "Write the whole stick again \u2014 not only the files that "
+                 "changed",
+    }
     SKIP_VERIFY_NOTE = ("\u26a0 Risky: the %s is not read back after "
                         "writing, so a bad %s or card reader can leave one "
                         "that looks fine here but fails on the machine "
@@ -269,6 +276,10 @@ class FlashDialog:
         self.verify_offered = bool(getattr(manufacturer, "flash_skip_verify",
                                            False))
         self.skip_verify = False
+        # PAD-2457: off every time too - a rewrite reads back what it wrote
+        self.full_label = self.FULL_CHECK_LABELS.get(
+            getattr(manufacturer, "flash_full_check", "") or "", "")
+        self.full_check = False
         self.closed = False
         self.build, self.write = self._opening_ticks(initial_choices)
         self.build_path = build_target or ""
@@ -387,6 +398,11 @@ class FlashDialog:
         """True when the write about to start will not be read back."""
         return bool(self.verify_offered and self.skip_verify and self.write
                     and not self.to_disk())
+
+    def checking_all(self):
+        """True when the write about to start does the whole card or stick."""
+        return bool(self.full_label and self.full_check and self.write
+                    and not self.to_disk() and not self.skipping_verify())
 
     def _was_flashed(self, img):
         if self._flashed_fn is None:
@@ -643,6 +659,11 @@ class FlashDialog:
             "skip_verify_note": (
                 self.SKIP_VERIFY_NOTE % (noun, noun, noun)
                 if self.skipping_verify() else ""),
+            "full_offered": bool(self.full_label and not self.to_disk()),
+            "full_label": self.full_label,
+            "full_check": bool(self.full_check
+                               and not self.skipping_verify()),
+            "full_enabled": bool(writing and not self.skipping_verify()),
             "target_label": self.words["target_label"],
             "drives": drives, "drive": sel, "drive_text": self.drive_text,
             "drives_enabled": writing,
@@ -664,6 +685,11 @@ class FlashDialog:
         if key == "skip_verify":
             if self.verify_offered:
                 self.skip_verify = bool(value)
+                self.publish()
+            return
+        if key == "full_check":
+            if self.full_label and not self.skipping_verify():
+                self.full_check = bool(value)
                 self.publish()
             return
         if key == "keep_data":
@@ -1030,6 +1056,8 @@ class FlashDialog:
         skip = {"verify": False} if self.skipping_verify() else {}
         if self.keeping_data():
             skip["keep_data"] = True
+        if self.checking_all():
+            skip["full_check"] = True
         if self.keeping_network():
             skip["keep_network"] = True
         if self.to_disk():

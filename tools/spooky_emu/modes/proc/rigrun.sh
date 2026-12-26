@@ -107,6 +107,9 @@ fi
 cp "$LOG" "$OUT/padmodes.log" 2>/dev/null
 cp "$SPP_RIG/game/$DIR/config/pad_settings.cfg" "$OUT/" 2>/dev/null     # PAD-2130: the operator's page
 cp "$SPP_RIG/padmodes_port.json" "$OUT/" 2>/dev/null
+cp "$SPP_RIG/game/logs/pad_input_trace" "$OUT/" 2>/dev/null         # the game as recorded, and the settings it
+rm -rf "$OUT/pad_game_settings"                                         # began with: for spkreplayrun.sh
+cp -r "$SPP_RIG/game/logs/pad_game_settings" "$OUT/" 2>/dev/null
 tail -40 "$SPP_RIG/game.out" > "$OUT/game_tail.txt" 2>/dev/null
 grep -a -E "Traceback|Error|padmodes" "$SPP_RIG/game.out" 2>/dev/null | tail -20 > "$OUT/game_errors.txt"
 bash "$P/killgame.sh" >/dev/null 2>&1

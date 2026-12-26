@@ -152,7 +152,7 @@ class Inputs:
 
 
 def GameClock(*a, **kw):
-    """The feeder's clock is every rig's (padspeed.py, PAD-2376)."""
+    """The feeder's clock is every rig's (replayclock.py, PAD-2376)."""
     import s3speed
     return s3speed.GameClock(*a, **kw)
 

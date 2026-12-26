@@ -191,8 +191,10 @@ PB_README = ('Logs from a Pinball Brothers machine, collected by Pinball Asset D
 #: console login's profile; its settings, audits and high scores are in Godot's user folder (app_userdata/<program>)
 BOF_GAME = maker_machines.GAME_SH['bof']
 BOF_USER = '/home/pinball/.local/share/godot'
-BOF_LOG_LIST = ('for f in ' + BOF_USER + '/app_userdata/*/logs/*.log /home/pinball/log.txt '
-                '/home/pinball/craze/nohup.out; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+BOF_LOG_LIST = ('for f in ' + BOF_USER + '/app_userdata/*/logs/*.log ' + BOF_USER + '/app_userdata/*/pad/pad_modes.log '
+                + BOF_USER + '/app_userdata/*/pad/pad_input_trace* '
+                '$(find ' + BOF_USER + '/app_userdata/*/pad/pad_game_settings -type f 2>/dev/null) '
+                '/home/pinball/log.txt /home/pinball/craze/nohup.out; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
 BOF_REPORT = r'''
 echo "== when"; date; uptime
 echo "== versions"; echo "game $(''' + BOF_GAME + r''')"; grep PRETTY_NAME /etc/os-release; uname -r; cat /etc/hostname 2>/dev/null
@@ -217,7 +219,8 @@ df -k / 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
 '''
 BOF_README = ('Logs from a Barrels of Fun machine, collected by Pinball Asset Decryptor over remote access.\n\n'
               'report.txt          the machine at that moment: versions, disk space, processes, network\n'
-              'home/pinball/...    the game\'s own logs\n'
+              'home/pinball/...    the game\'s own logs, and the last games PAD\'s modes recorded (pad_input_trace), for a\n'
+              '                    replay on the Emulate tab\n'
               'journal.txt         the system log since the machine was switched on\n'
               'app_userdata.tar    the game\'s settings, audits and high scores\n\n'
               'It names your network and the machine\'s addresses. It holds no password.\n'
@@ -1049,7 +1052,10 @@ SPK_ROLL_BACK = ('cd /; [ -f @OLD@ ] && { ' + SPK_PATHS + '; rm -rf $L; ' + SPK_
 #: /game/local_config, and its logs in /game (log.txt, rotated as log.txt.1 and on, and the X and updater logs)
 AP_GAME = maker_machines.GAME_SH['ap']
 AP_DIR = 'S=$(cat /usr/local/lib/pad/src 2>/dev/null); G=${S%/*}'
-AP_LOG_LIST = ('for f in /game/log.txt* /game/xlog.txt /game/updatelog.txt /game/configure.txt; '
+#: PAD-2376: with what PAD's modes record of each game (its switches, the settings it began with) for a replay, and
+#: the modes' own log
+AP_LOG_LIST = (AP_DIR + '; for f in /game/log.txt* /game/xlog.txt /game/updatelog.txt /game/configure.txt '
+               '/game/logs/pad_input_trace* "$G/pad/padmodes.log" /tmp/pad_modes.log $(find /game/logs/pad_game_settings -type f 2>/dev/null); '
                'do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
 AP_REPORT = r"""
 echo "== when"; date; uptime
@@ -1075,6 +1081,7 @@ df -k /game 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
 AP_README = ('Logs from an American Pinball machine, collected by Pinball Asset Decryptor over remote access.\n\n'
              'report.txt          the machine at that moment: versions, disk space, processes, network\n'
              'game/log.txt...     the game\'s own logs, and the updater\'s\n'
+             'game/logs/pad_...   the last games PAD\'s modes recorded, for a replay on the Emulate tab\n'
              'journal.txt         the system log since the machine was switched on\n'
              'local_config.tar    the game\'s settings, audits and high scores\n\n'
              'It names your network and the machine\'s addresses. It holds no password.\n'
@@ -1088,7 +1095,8 @@ AP_ROLL_BACK = _refill(REFILL_BACK, AP_CONFIG + '; cd "$C"', 'local_config', AP_
 #: high scores in database/; the game's output goes to /home/dp/game/run.log.  PAD's own state is in
 #: /home/dp/.pad/lib (core/maker_machines.py USER_PATHS: the scripts here say /var/lib/pad)
 DP_DIR = 'V=$(cat /home/dp/game/version 2>/dev/null); G=/home/dp/game/$V'
-DP_LOG_LIST = ('for f in /home/dp/game/run.log /home/dp/.local/share/xorg/Xorg.0.log '
+DP_LOG_LIST = (DP_DIR + '; for f in /home/dp/game/run.log /home/dp/game/logs/pad_input_trace* "$G"/pad/vm/padmodes.log '
+               '$(find /home/dp/game/logs/pad_game_settings -type f 2>/dev/null) /home/dp/.local/share/xorg/Xorg.0.log '
                '/home/dp/.local/share/xorg/Xorg.0.log.old; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
 DP_REPORT = r"""
 echo "== when"; date; uptime
@@ -1114,6 +1122,7 @@ df -k /home 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
 DP_README = ('Logs from a Dutch Pinball machine, collected by Pinball Asset Decryptor over remote access.\n\n'
              'report.txt          the machine at that moment: versions, disk space, processes, network\n'
              'game/run.log        the game\'s own output, and the screen\'s logs\n'
+             'game/logs/pad_...   the last games PAD\'s modes recorded, for a replay on the Emulate tab\n'
              'journal.txt         the system log since the machine was switched on\n'
              'database.tar        the game\'s settings, audits and high scores\n\n'
              'It names your network and the machine\'s addresses. It holds no password.\n'

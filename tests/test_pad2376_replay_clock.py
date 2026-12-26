@@ -19,7 +19,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 REPLAY = ROOT / "tools" / "replay"
 sys.path.insert(0, str(REPLAY))
-import padspeed  # noqa: E402
+import replayclock  # noqa: E402
 
 WAITS = ("usleep", "nanosleep", "clock_nanosleep abs", "cond real", "cond mono",
          "cond clockwait", "sem_timedwait", "poll", "select", "epoll", "gettimeofday")
@@ -61,8 +61,8 @@ def _run(waits, block, **kw):
 @linux
 @pytest.mark.parametrize("speed", [1, 2, 4])
 def test_every_wait_takes_its_time_on_the_games_clock(waits, tmp_path, speed):
-    padspeed.make(str(tmp_path / "blk"))
-    padspeed.Block(str(tmp_path / "blk")).request(speed)
+    replayclock.make(str(tmp_path / "blk"))
+    replayclock.Block(str(tmp_path / "blk")).request(speed)
     got = _run(waits, tmp_path / "blk")
     for name in WAITS:
         wall, game = got[name]
@@ -72,16 +72,16 @@ def test_every_wait_takes_its_time_on_the_games_clock(waits, tmp_path, speed):
 
 @linux
 def test_another_program_keeps_real_time(waits, tmp_path):
-    padspeed.make(str(tmp_path / "blk"))
-    padspeed.Block(str(tmp_path / "blk")).request(4)
+    replayclock.make(str(tmp_path / "blk"))
+    replayclock.Block(str(tmp_path / "blk")).request(4)
     wall, game = _run(waits, tmp_path / "blk", exe="/another")["usleep"]
     assert abs(wall - 400) < 90 and abs(game - 400) < 90
 
 
 def _held(waits, block, env):
     """The first wait with a 1.5 s hold inside it: (wall, game)."""
-    padspeed.make(str(block))
-    b = padspeed.Block(str(block))
+    replayclock.make(str(block))
+    b = replayclock.Block(str(block))
     p = subprocess.Popen([str(waits)], env=env, stdout=subprocess.PIPE, text=True)
     time.sleep(0.5)                    # the program starts its first wait at 0.3 s
     b.hold()
@@ -107,8 +107,8 @@ def test_a_short_nap_ends_in_a_hold_only_where_asked(tmp_path):
     subprocess.run(["gcc", "-w", "-o", str(exe), str(src)], check=True)
     n = {}
     for naps in ("0", "1"):
-        padspeed.make(str(tmp_path / "blk"))
-        padspeed.Block(str(tmp_path / "blk")).hold()
+        replayclock.make(str(tmp_path / "blk"))
+        replayclock.Block(str(tmp_path / "blk")).hold()
         p = subprocess.Popen([str(exe)], stdout=subprocess.PIPE, text=True,
                              env=_env(tmp_path / "blk", PAD_SPEED_NAPS=naps))
         time.sleep(1.5)
@@ -138,6 +138,9 @@ class _Block:
     def speed(self):
         return self.k
 
+    def gap(self):
+        return 0
+
     asked = speed
 
 
@@ -146,7 +149,7 @@ class _Rig:
         self.real = 0.0
         self.block = _Block() if block else None
         self.frozen, self.said = [], []
-        self.pace = padspeed.Pace(self.block, lambda: self.pace.now(), freeze=self.frozen.append,
+        self.pace = replayclock.Pace(self.block, lambda: self.pace.now(), freeze=self.frozen.append,
                                   clock=lambda: self.real, say=self.said.append)
 
     def after(self, seconds):
@@ -178,6 +181,27 @@ def test_a_jump_runs_at_4x_to_the_moment_and_never_back():
     assert r.after(2) == 9000                 # back at the speed it had
     r.pace.order("jump", 1000)
     assert r.pace.info()["jump"] is None and "behind" in r.said[-1]
+
+
+def test_a_game_that_cannot_keep_up_runs_slower_and_never_under_1x():
+    r = _Rig()
+    pass_ms = [100]                           # real ms one pass of the game's loop takes
+    r.block.gap = lambda: int(pass_ms[0] * r.block.k)
+    r.pace.order("speed", 4.0)
+    r.after(1)
+    assert r.block.k == 1.0 and "can't keep up with 4x" in r.said[-1]
+    pass_ms[0] = 40
+    for _ in range(10):
+        r.after(.3)
+    assert 1.9 < r.block.k <= 2.1             # 80 ms of the game's time between two passes
+    r.pace.order("pause")
+    r.after(1)
+    r.pace.order("resume")
+    assert r.pace.want == 4.0
+    pass_ms[0] = 5
+    for _ in range(10):
+        r.after(.3)
+    assert r.block.k == 4.0 and sum("keep up" in s for s in r.said) == 1
 
 
 def test_stop_lets_a_held_game_go_on():

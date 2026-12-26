@@ -352,8 +352,10 @@ CANNOT = (                                       # parity: each row says what th
 #: its own and its game has no files
 ATTRACT_ENGINES = ("proc", "freewpc", "unity", "godot")
 ATTRACT_KEYS = ("attract_item", "attract_every")
+#: PAD-2376: the port makers whose recorded games say whose they are (core/machine_replay.py); no maker is Spooky's
+TRACE_MAKERS = ("ap", "bof", "dp", "pb")
 #: what the build writes into the staged title.cfg (never the person's)
-BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version", "saved", "hud_at", "held_game", "held_modes",
+BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version", "trace_maker", "saved", "hud_at", "held_game", "held_modes",
                     "held_multiballs")    # held_*: PAD-2487, saved: PAD-2133, hud_at: PAD-2367
 #: PAD-2367: the JJP keys no other runtime has, each with why: they name parts of JJP's own engine
 JJP_ONLY = {
@@ -1319,6 +1321,8 @@ def title_cfg_text(mode_dir, port, modes=()):
     text += "# written by mkspkmodes.py from the port report\npoints_scale = %d\n" % int(port.get("points_scale") or 1)
     if port.get("game"):        # the input trace's title and version (PAD-1806)
         text += "trace_game = %s\ntrace_version = %s\n" % (port["game"], port.get("version", ""))
+        if port.get("maker") in TRACE_MAKERS:       # PAD-2376: whose rig replays it
+            text += "trace_maker = %s\n" % port["maker"]
     text += "".join("%s\n" % l for l in saved_lines(modes, port))       # PAD-2133
     if hud_at(port):
         text += "hud_at = %s\n" % hud_at(port)                          # PAD-2367

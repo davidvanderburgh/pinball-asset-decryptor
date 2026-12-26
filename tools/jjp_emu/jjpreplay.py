@@ -28,7 +28,7 @@ The state and ctl files are written and read by a side thread, never between two
 
 SPEED, PAUSE AND JUMP (PAD-2376). ../replay/padspeed.c, preloaded into the game by run_game.sh's
 JJP_SPEED=1, runs the game's clock K times the wall's; the feed, its holds and its waits go by that
-clock (padspeed.Pace), so the game sees the machine's game at any speed. --ctl takes lines: speed K,
+clock (replayclock.Pace), so the game sees the machine's game at any speed. --ctl takes lines: speed K,
 pause, resume, jump MS (the record's ms; on at 4x, never back), stop.  --state gets a JSON line of
 where it is, twice a second.
 
@@ -259,7 +259,7 @@ class Fed:
 
 
 def paced(pace):
-    """The feed's clock and sleep on the game's time (padspeed.Pace): seconds of it, and a wait of so many."""
+    """The feed's clock and sleep on the game's time (replayclock.Pace): seconds of it, and a wait of so many."""
     def sleep(s):
         time.sleep(0.05 if pace.paused else max(0.0005, s / max(0.25, pace.speed())))
     return (lambda: pace.now() / 1000.0), sleep
@@ -383,7 +383,7 @@ def main(argv=None):
     if a.dry_run:
         return 0
     import jjpsw
-    import padspeed
+    import replayclock
     shm = jjpsw.SwitchShm()
     shm.inverted = frozenset()              # the trace is electrical already
     st = State(a.state)
@@ -410,10 +410,10 @@ def main(argv=None):
     st.put(True, phase="feeding")
     side = Side(st, a.ctl)
     side.start()
-    block = padspeed.Block(a.speed_block) if a.speed_block else None
+    block = replayclock.Block(a.speed_block) if a.speed_block else None
     if block and not block.ok():
         block = None
-    pace = padspeed.Pace(block, lambda: first, speed=a.speed, clock=time.monotonic,
+    pace = replayclock.Pace(block, lambda: first, speed=a.speed, clock=time.monotonic,
                          say=lambda t: print("jjpreplay: " + t, flush=True))
     side.put(last=int(first + span * 1000), **pace.info())
     fed = feed(shm, trace, edges, first, side, pace=pace)

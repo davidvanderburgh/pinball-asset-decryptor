@@ -45,7 +45,7 @@ bash "$BOF_TOOLS/killgame.sh" >/dev/null 2>&1
 AUDIO=$(rigboard_audio "$VISIBLE" "$AUDIO")
 
 TITLE=$(basename "$PROFILE" .json)
-HOMEDIR=$BOF_HOMES/$TITLE
+HOMEDIR=${BOF_HOME_DIR:-$BOF_HOMES/$TITLE}      # a replay has a home of its own (replayrig.sh, PAD-2376)
 rm -rf "$BOF_RIG"
 mkdir -p "$BOF_RIG/bin" "$BOF_RIG/hw" "$HOMEDIR"
 # The shim is preloaded from this slot's folder, never from the rig's: an
@@ -81,6 +81,12 @@ chown -R "$BOF_USER": "$BOF_RIG" "$HOMEDIR"
 # then each of BOFHW_PLUGINS (':'-separated) and every *.py in
 # $BOF_ROOT/plugins - a folder no PAD update touches, so a link of your own
 # keeps working however the run is started.
+# PAD-2376: a replay's game and boards run on its own clock
+. "$BOF_TOOLS/../replay/clock.sh"
+replay_clock "$BOF_RIG" "$BIN"
+CLOCK_ARGS=()
+[ -n "$CLOCK_PRE" ] && CLOCK_ARGS=(--clock-block "$BOF_RIG/padspeed")
+
 PLUGINS=(--plugin "$BOF_TOOLS/bofvpx.py")
 IFS=: read -ra EXTRA <<< "${BOFHW_PLUGINS:-}"
 for p in "${EXTRA[@]}" "$BOF_ROOT"/plugins/*.py; do
@@ -88,7 +94,7 @@ for p in "${EXTRA[@]}" "$BOF_ROOT"/plugins/*.py; do
 done
 setsid -f runuser -u "$BOF_USER" -- env BOF_SLOT="$BOF_SLOT" BOF_VPX_PORT="${BOF_VPX_PORT:-}" \
     python3 "$BOF_TOOLS/bofhw.py" \
-    --dir "$BOF_RIG/hw" --profile "$PROFILE" --build "$(dirname "$BIN")" "${PLUGINS[@]}" \
+    --dir "$BOF_RIG/hw" --profile "$PROFILE" --build "$(dirname "$BIN")" "${PLUGINS[@]}" "${CLOCK_ARGS[@]}" \
     < /dev/null > "$BOF_RIG/hw/daemon.out" 2>&1
 for _ in $(seq 1 50); do [ -S "$BOF_RIG/hw/ctl.sock" ] && break; sleep 0.1; done
 [ -S "$BOF_RIG/hw/ctl.sock" ] || { echo "run_game.sh: board emulator did not start:" >&2; cat "$BOF_RIG/hw/daemon.out" >&2; exit 3; }
@@ -240,6 +246,8 @@ if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     echo "run_game.sh: video mode folder $BOF_RIG/vm (from $PADVM_DIR)"
 fi
 
+replay_steps "$OVR"
+
 cd "$BOF_RIG" || exit 3
 # shellcheck disable=SC2086
 setsid -f runuser -u "$BOF_USER" -- env -i \
@@ -248,7 +256,7 @@ setsid -f runuser -u "$BOF_USER" -- env -i \
     HOME="$HOMEDIR" USER="$BOF_USER" LANG=C.UTF-8 \
     DISPLAY="$DISP" XDG_RUNTIME_DIR="$BOF_RIG" $AUDIO_ENV "${GL_ENV[@]}" \
     BOFEMU_LOG_DIR="$BOF_RIG" GODOT_SILENCE_ROOT_WARNING=1 \
-    "${MENU_ARGS[@]}" "${VM_ARGS[@]}" "${MODES_ARGS[@]}" LD_PRELOAD="$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so" BOFHW_DEV="$BOF_RIG/hw/dev" BOFHW_SYS="$BOF_RIG/hw/sys" \
+    "${MENU_ARGS[@]}" "${VM_ARGS[@]}" "${MODES_ARGS[@]}" $CLOCK_ENV LD_PRELOAD="$CLOCK_PRE$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so" BOFHW_DEV="$BOF_RIG/hw/dev" BOFHW_SYS="$BOF_RIG/hw/sys" \
     "$BIN" --display-driver x11 --rendering-method gl_compatibility \
         --audio-driver $AUDIO_ARG < /dev/null > "$BOF_RIG/game.log" 2>&1
 for _ in $(seq 1 50); do

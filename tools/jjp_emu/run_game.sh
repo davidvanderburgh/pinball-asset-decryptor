@@ -202,13 +202,13 @@ jjp_nosync() {
 jjp_nosync
 
 # THE GAME'S SPEED (PAD-2376), replays only: JJP_SPEED=1 preloads ../replay/padspeed.so into the game, whose control
-# block is <jail>/tmp/padspeed (../replay/padspeed.py). The other programs of the jail keep the wall's time - the
+# block is <jail>/tmp/padspeed (../replay/replayclock.py). The other programs of the jail keep the wall's time - the
 # licence daemon above all.
 SPEED_ENV=""
 rm -f "$JJP_JAIL/tmp/padspeed"
 if [ "${JJP_SPEED:-0}" = 1 ]; then
     install -m 0755 "$HERE/../replay/padspeed_x86_64.so" "$JJP_JAIL/lib/padspeed.so" \
-        && python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import padspeed; padspeed.make(sys.argv[2])' \
+        && python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import replayclock; replayclock.make(sys.argv[2])' \
             "$HERE/../replay" "$JJP_JAIL/tmp/padspeed" \
         && SPEED_ENV="export PAD_SPEED=/tmp/padspeed PAD_SPEED_NAPS=1 PAD_SPEED_EXE=/game PAD_S3_SPEED_LOG=${PAD_S3_SPEED_LOG:-}"
 fi

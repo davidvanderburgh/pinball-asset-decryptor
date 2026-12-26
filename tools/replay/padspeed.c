@@ -30,7 +30,7 @@
  * timerfd_settime is its own transfer timeouts, not the game's time.
  *
  * THE CONTROL BLOCK is a small file the host maps (PAD_SPEED on the PC's rigs; PAD_S3_SPEED,
- * bound at /run/padspeed by s3run.sh, on Spike 3; padspeed.py reads and writes it):
+ * bound at /run/padspeed by s3run.sh, on Spike 3; replayclock.py reads and writes it):
  *
  *     0  u32  magic "S3SP"
  *     4  u32  speed asked for, x1000 (0 = 1x)          host -> game
@@ -294,7 +294,11 @@ static void warp_poll(void)
     /* On from the first request, even of 1x: a wait the game began before the
      * warp was on is the kernel's, on the real clock, and a hold cannot stop it
      * (the game's 10 s dispatch wait ran out in the first pause that way). */
-    if (!w_on && (raw || pause_total_ms())) w_on = 1;
+    if (!w_on && (raw || pause_total_ms())) {
+        w_on = 1;
+        /* the answer a feeder waits for (replayclock.py's answered()): on the clock, at 1x so far */
+        if (blk && !blk->now) blk->now = w_k;
+    }
     if (req == w_seen) return;
     if (__sync_lock_test_and_set(&w_lock, 1)) return;
     if (req != w_seen) {

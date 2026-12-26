@@ -92,6 +92,14 @@ touch "$BUILD/used"                         # the Cache window's "Last played"
 echo "$VISIBLE" > "$AP_RIG/visible"
 echo "${PAD_TITLE:-}" > "$AP_RIG/title"
 echo "${PAD_LABEL:-PAD} - ${PAD_TITLE:-$(basename "$BUILD")}" > "$AP_RIG/window_title"
+# PAD-2376: a replay's machine settings (AP_SETTINGS=<a folder in local_config's form); config.yaml stays the rig's
+if [ -n "${AP_SETTINGS:-}" ] && [ -d "$AP_SETTINGS" ]; then
+    tar -C "$AP_SETTINGS" --exclude=./config.yaml -cf - . | tar -C "$AP_RIG/local_config" -xf - \
+        && echo "run_game.sh: the settings of $AP_SETTINGS"
+fi
+mkdir -p "$AP_RIG/logs"                     # the runtime's record of each game (pad_input_trace)
+. "$AP_TOOLS/../replay/clock.sh"
+replay_clock "$AP_RIG" "aprun.py|/apiav"
 chown -R "$AP_USER": "$AP_RIG"
 
 if [ $VISIBLE = 1 ]; then
@@ -189,10 +197,11 @@ fi
 # game's Python and runs the folder's padvm_proc.py there (the runtime: buttons, flippers, ball, play, picture,
 # score), from the folder plugins/ap/video_modes.py builds, copied into the rig as the game's user's: $AP_RIG/vm.
 VM_ENV=""
+[ -n "$CLOCK_SO" ] && VM_ENV="LD_PRELOAD=$CLOCK_SO"
 if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     rm -rf "$AP_RIG/vm"; cp -r "$PADVM_DIR" "$AP_RIG/vm"; chown -R "$AP_USER": "$AP_RIG/vm"
     cp -f "${PADVM_SO:-$AP_TOOLS/../padvm/padvm_py.so}" "$AP_RIG/padvm_py.so" && chmod 755 "$AP_RIG/padvm_py.so"
-    VM_ENV="PADVM_DIR=$AP_RIG/vm LD_PRELOAD=$AP_RIG/padvm_py.so"
+    VM_ENV="PADVM_DIR=$AP_RIG/vm LD_PRELOAD=$CLOCK_PRE$AP_RIG/padvm_py.so"
     echo "run_game.sh: video mode folder $AP_RIG/vm (from $PADVM_DIR)"
 fi
 # PAD-2155: PADMODES_DIR=<folder> (the Modes tab's pad/ folder: the runtime and the modes) plays custom modes in the
@@ -207,7 +216,8 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     LDIR=$(dirname "$G/$LAUNCHER")
     rm -rf "$LDIR/pad"; cp -r "$PADMODES_DIR" "$LDIR/pad"; chown -R "$AP_USER": "$LDIR/pad"
     python3 "$AP_TOOLS/../proc_modes/procloader.py" "$G/$LAUNCHER" && chown "$AP_USER": "$G/$LAUNCHER"
-    MODES_ENV="PAD_MODES_LOG=$AP_RIG/padmodes.log"
+    MODES_ENV="PAD_MODES_LOG=$AP_RIG/padmodes.log PAD_INPUT_TRACE=$AP_RIG/logs/pad_input_trace"
+    [ -n "${PAD_TRACE_SCORES:-}" ] && MODES_ENV="$MODES_ENV PAD_TRACE_SCORES=$PAD_TRACE_SCORES"
     # PAD-2492: a mode's video mode on an apiav title is played and drawn in apiav, as its update has it
     if [ -n "$AV" ] && ls "$LDIR/pad/vm/"*.vmcfg >/dev/null 2>&1; then
         PADIN="$GM${LDIR#$G}/pad"
@@ -221,6 +231,12 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     echo "run_game.sh: custom modes in $LDIR/pad (from $PADMODES_DIR)"
 fi
 [ "${PADMODES_PORT:-0}" = 1 ] && MODES_ENV="$MODES_ENV PADMODES_PORT=$AP_RIG/padmodes_port.json"
+if [ -n "$CLOCK_SO" ]; then                 # apiav draws the films: on the same clock, or they part from the game
+    case "$AV_PRELOAD" in
+        *LD_PRELOAD=*) AV_PRELOAD=${AV_PRELOAD/LD_PRELOAD=/LD_PRELOAD=$CLOCK_PRE} ;;
+        *) AV_PRELOAD="LD_PRELOAD=$CLOCK_SO $AV_PRELOAD" ;;
+    esac
+fi
 cat > "$AP_RIG/ns.sh" <<EOF
 mount -t tmpfs -o mode=755 tmpfs /game || exit 1
 mkdir -p "$GM" /game/local_config
@@ -230,7 +246,7 @@ if [ -n "$FONTS" ]; then
     mkdir -p /game/houdini/assets/dmd/fonts
     mount --bind "$FONTS" /game/houdini/assets/dmd/fonts
 fi
-RUN="runuser -u $AP_USER -- env -i PATH=$(dirname "$GPY"):/usr/local/bin:/usr/bin:/bin HOME=$AP_RIG USER=$AP_USER LANG=C.UTF-8 DISPLAY=$DISP $AUDIO_ENV AP_LOG=$AP_RIG/rig.log AP_TITLE_FILE=$AP_RIG/window_title${AP_WIRE_LOG:+ AP_WIRE_LOG=$AP_WIRE_LOG}"
+RUN="runuser -u $AP_USER -- env -i PATH=$(dirname "$GPY"):/usr/local/bin:/usr/bin:/bin HOME=$AP_RIG USER=$AP_USER LANG=C.UTF-8 DISPLAY=$DISP $AUDIO_ENV $CLOCK_ENV AP_LOG=$AP_RIG/rig.log AP_TITLE_FILE=$AP_RIG/window_title${AP_WIRE_LOG:+ AP_WIRE_LOG=$AP_WIRE_LOG}"
 if [ -n "$AV" ]; then
     cd "$GM${ADIR#$G}" || exit 1
     \$RUN $AV_SOUND LD_LIBRARY_PATH=$AP_AV/lib GST_PLUGIN_SYSTEM_PATH=$AP_AV/lib/gstreamer-1.0 \\

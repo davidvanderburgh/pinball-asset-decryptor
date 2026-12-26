@@ -271,6 +271,8 @@ func load_modes() -> void:
 	if FileAccess.file_exists(dir.path_join("title.cfg")):
 		title = parse(FileAccess.get_file_as_string(dir.path_join("title.cfg")))
 	load_levels(title)      # PAD-2130
+	if host == "cooper" and str(title.get("trace_game", "")) != "":
+		trace_key = str(title["trace_game"])      # PAD-2376
 	co_style = title.duplicate()      # PAD-2137: co-op's panel in title.cfg's fonts and colours
 	at_setup(title)         # PAD-2136
 	var files := []
@@ -1800,6 +1802,8 @@ func _voice_poll() -> void:
 
 
 func _process(delta: float) -> void:
+	if beat_path != "":
+		_beat()             # PAD-2376: on a replay's clock only
 	if bt_on:
 		bt_tick()           # PAD-2373
 	snd_tick()          # PAD-2134: ours in place of the game's voice and music
@@ -4740,13 +4744,15 @@ func write_port(scored = null) -> void:
 # each ball's end, the game's end and every 2 s between; past 2 MB it moves to .1 at the next game's start. At the
 # game's end, with a USB stick in (/game/media, where the game itself copies its error log), the
 # trace, the mode log and the settings as the game found them (copied aside as it starts) go on the
-# stick in pad_logs/. pad/modes/no_input_trace
+# stick in pad_logs/. On a Barrels of Fun machine (PAD-2376) it is all in the pad folder of the game's user
+# folder, where Grab logs takes it. pad/modes/no_input_trace
 # turns it off.
 const TRACE_MAX := 2 * 1024 * 1024
 const TRACE_LEAD_MS := 15000
 const TRACE_FLUSH_MS := 2000
 const SETTINGS_AT_START := "/game/logs/pad_game_settings"
-const TRACE_KEY := "looney"          # the rig's name for the title (spktitles.py)
+var trace_key := "looney"            # the rig's name for the title (spktitles.py); BoF: title.cfg's trace_game
+var trace_settings := SETTINGS_AT_START
 const STICK := "/game/media"
 const SETTINGS_DIRS := ["/game/code/config", "/game/audits", "/game/game_settings"]
 var trace_on := false
@@ -4762,9 +4768,39 @@ var trace_flushed_at := 0
 var trace_say := OS.get_environment("PAD_TRACE_SCORES") == "1"     # PAD-2469: every change of the score, for a video of a replay
 
 
+## On a replay's clock (PAD_SPEED, tools/replay/replayclock.py): how far apart the game's frames are, in ms of its own
+## time, for the feeder to slow a game that can't keep up. A long gap counts by its length. Never on a machine.
+var beat_path := OS.get_environment("PAD_SPEED")
+var beat_at := -1
+var beat_sum := 0
+var beat_sq := 0
+
+
+func _beat() -> void:
+	var ms := Time.get_ticks_msec()
+	var gap := ms - beat_at if beat_at >= 0 else 0
+	beat_at = ms
+	if gap <= 0:
+		return
+	beat_sum += gap
+	beat_sq += gap * gap
+	if beat_sum < 500:
+		return
+	var f := FileAccess.open(beat_path, FileAccess.READ_WRITE)
+	if f != null:
+		f.seek(16)
+		f.store_32(beat_sq / beat_sum)
+		f.close()
+	beat_sum = 0
+	beat_sq = 0
+
+
 func _trace_join() -> void:
-	if host == "cooper" and not OS.has_environment("PAD_INPUT_TRACE"):
-		return            # Barrels of Fun: no replay of a machine's games (the trace is Spooky's)
+	if host == "cooper":               # Barrels of Fun: no /game, all of it beside the mode log (PAD-2376)
+		if trace_key == "looney":
+			trace_key = str(_Game.game_title).to_lower().replace(" ", "_")
+		trace_path = here.path_join("pad_input_trace")
+		trace_settings = here.path_join("pad_game_settings")
 	if FileAccess.file_exists(dir.path_join("no_input_trace")):
 		plog("input trace: off (%s/no_input_trace)" % dir)
 		return
@@ -4822,8 +4858,9 @@ func _trace_game_start() -> void:
 	for e in trace_lead:
 		trace_buf.append(e[1])
 	trace_lead.clear()
-	trace_buf.append("[trace] %d ms game %d start at %d - %s %s, switches 0..127, spooky godot" % [
-		ms, trace_game, int(Time.get_unix_time_from_system()), TRACE_KEY, str(_game_version())])
+	trace_buf.append("[trace] %d ms game %d start at %d - %s %s, switches 0..127, %s godot" % [
+		ms, trace_game, int(Time.get_unix_time_from_system()), trace_key, str(_game_version()),
+		"bof" if host == "cooper" else "spooky"])
 	var closed := []
 	var st = _Hw.switch_states
 	for n in (st.keys() if st is Dictionary else range(st.size())):
@@ -4837,11 +4874,11 @@ func _trace_game_start() -> void:
 		sets += " '%s'" % d
 	# a Godot game keeps its settings and audits in user:// (Looney Tunes: app_userdata/GDToons/*.cfg)
 	var user_dir := OS.get_user_data_dir()
-	var user_to := SETTINGS_AT_START.path_join("user").path_join(user_dir.get_file())
+	var user_to := trace_settings.path_join("app_userdata" if host == "cooper" else "user").path_join(user_dir.get_file())
 	OS.create_process("/bin/sh", ["-c", ("rm -rf '%s'; mkdir -p '%s' || exit 0; " +
 		"for s in%s; do [ -d \"$s\" ] && cp -rf \"$s\" '%s/'; done; " +
 		"mkdir -p '%s' && cp -f '%s'/*.cfg '%s/' 2>/dev/null; true") % [
-		SETTINGS_AT_START, SETTINGS_AT_START, sets, SETTINGS_AT_START, user_to, user_dir, user_to]])
+		trace_settings, trace_settings, sets, trace_settings, user_to, user_dir, user_to]])
 
 
 func _trace_ball_end() -> void:
@@ -4864,7 +4901,8 @@ func _trace_game_over(cut := false) -> void:
 	_trace_flush()
 	trace_in_game = false
 	plog("input trace: game %d written, %d ms of writing" % [trace_game, trace_us / 1000])
-	_trace_to_stick()
+	if host == "gdtoons":
+		_trace_to_stick()
 
 
 func _trace_flush() -> void:
@@ -4893,7 +4931,7 @@ func _trace_to_stick() -> void:
 		"cp -f '%s' \"$D/\" 2>/dev/null; cp -f '%s.1' \"$D/\" 2>/dev/null; cp -f '%s' \"$D/pad_modes.log\" 2>/dev/null; " +
 		"rm -rf \"$D/settings\"; [ -d '%s' ] && cp -rf '%s' \"$D/settings\"; " +
 		"printf 'title %s\nversion %s\nruntime godot\n' > \"$D/info.txt\"; sync") % [
-		STICK, dest, trace_path, trace_path, log_path, SETTINGS_AT_START, SETTINGS_AT_START, TRACE_KEY,
+		STICK, dest, trace_path, trace_path, log_path, trace_settings, trace_settings, trace_key,
 		str(_game_version())]
 	var pid := OS.create_process("/bin/sh", ["-c", sh])
 	plog("input trace: to the USB stick (%s), pid %d" % [dest, pid])

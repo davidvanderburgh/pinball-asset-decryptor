@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""padspeed.py - a rig's game speed (PAD-2151 on Spike 3, PAD-2376 for every rig on the PC's own processor).
+"""replayclock.py - a rig's game speed (PAD-2151 on Spike 3, PAD-2376 for every rig on the PC's own processor).
 
-    padspeed.py BLOCK          the speed in effect
-    padspeed.py BLOCK K        ask for K (0.1 to 64; 1 = the game's own), wait until the game has taken it up
+    replayclock.py BLOCK          the speed in effect
+    replayclock.py BLOCK K        ask for K (0.1 to 64; 1 = the game's own), wait until the game has taken it up
 
 padspeed.c, preloaded into the game, runs every clock the game reads and every way it waits K times the wall's. It
-reads the speed asked for from the run's control block, a 16-byte file (PAD_SPEED in the game's environment):
+reads the speed asked for from the run's control block, a small file (PAD_SPEED in the game's environment):
 
     0 magic "S3SP" | 4 speed asked for, x1000 | 8 speed in effect, x1000 | 12 ms the game has been held frozen
+    16 ms of the game's time between two passes of its main loop (PAD's runtime in the game writes it; 0 = not told)
 
 A speed of 1 (0.001x) is HOLD: the game's clock stands still while the game runs on (its timers put by), the way a
 replay pauses. The frozen ms are for a harness that stops the process instead (SIGSTOP): the time it held it, added
@@ -19,16 +20,18 @@ import sys
 import time
 
 MAGIC = 0x50533353
-OFF_REQ, OFF_NOW, OFF_PAUSED = 4, 8, 12
+OFF_REQ, OFF_NOW, OFF_PAUSED, OFF_GAP = 4, 8, 12, 16
 HOLD = 1
 SPEEDS = (0.1, 64.0)
 JUMP_SPEED = 4.0
+GAP_MS = 80.0       # a game further apart than this between two passes sees its switches late and its timers slip
+EASE_S = 0.25       # how often Pace looks
 
 
 def make(path):
     """A new block for a run about to start, 1x asked: any user's game can map it."""
     with open(path, "wb") as f:
-        f.write(struct.pack("<4I", MAGIC, 1000, 0, 0))
+        f.write(struct.pack("<8I", MAGIC, 1000, 0, 0, 0, 0, 0, 0))
     os.chmod(path, 0o666)
     return path
 
@@ -86,6 +89,10 @@ class Block:
         self._put(OFF_REQ, int(round(k * 1000)))
         return k
 
+    def gap(self):
+        """ms of the game's time between two passes of its main loop, 0 when the game does not say."""
+        return self._get(OFF_GAP) or 0
+
     def paused_ms(self):
         return self._get(OFF_PAUSED) or 0
 
@@ -115,11 +122,22 @@ class GameClock:
         self.held = held
 
 
+def seconds(block):
+    """A game's clock for its boards: the real seconds times the speed in effect in *block*, standing still while it
+    is held. Without a block there yet it is the real clock."""
+    game = GameClock(Block(block).speed)
+    return lambda: game.now() / 1000.0
+
+
 class Pace:
     """A replay's time and its orders: the game's ms (now()), and speed, pause, resume, jump and stop (order()).
 
     `block`: the game's control block, or None on a run without the shim, whose speed and jump are refused and whose
-    pause is `freeze(on)` alone. `where()`: the record's ms now, for a jump, which only goes on, never back."""
+    pause is `freeze(on)` alone. `where()`: the record's ms now, for a jump, which only goes on, never back.
+
+    Above 1x the game runs no faster than it can keep up with: at 4x a loop that takes 100 ms of real time looks at its
+    switches every 400 ms of the game's, and a replay fed on time is then played late. step() eases the speed down to
+    where the game's passes are GAP_MS apart (Block.gap()), never under 1x, and up again as it can."""
 
     def __init__(self, block, where, freeze=None, speed=1.0, clock=time.monotonic, say=None):
         self.block = block
@@ -128,6 +146,9 @@ class Pace:
         self.jump = self.back = None
         self.go_on = 1.0                 # the speed a paused game goes on at
         self.paused = False
+        self.want = speed or 1.0         # what was asked for; the game may run slower (step())
+        self.eased, self.look = False, 0.0
+        self.real = clock
         if block:
             # asked at 1x too: it puts every wait the game makes from here on the shim's clock, so a pause can hold it
             block.request(speed or 1.0)
@@ -145,6 +166,7 @@ class Pace:
 
     def _ask(self, k):
         self.clock.now()                 # what has passed went at the old speed
+        self.want = k
         self.block.request(k)
 
     def pause(self, on):
@@ -152,12 +174,12 @@ class Pace:
             return
         if on:
             if self.block:
-                self.go_on = self.block.asked()
+                self.go_on = self.want
                 self.block.hold()
             elif self.freeze:
                 self.freeze(True)
         elif self.block:
-            self.block.request(self.go_on)
+            self._ask(self.go_on)
         elif self.freeze:
             self.freeze(False)
         self.clock.hold(on)
@@ -187,7 +209,7 @@ class Pace:
                 self.say("%d ms is behind; a replay only jumps on" % arg)
             else:
                 if self.jump is None:
-                    self.back = self.go_on if self.paused else self.block.asked()
+                    self.back = self.go_on if self.paused else self.want
                 self.jump = arg
                 self.go_on = JUMP_SPEED
                 if self.paused:
@@ -201,6 +223,25 @@ class Pace:
         """Look at the jump: over once the record has come to its moment."""
         if self.jump is not None and self.where() >= self.jump:
             self._land()
+        self._ease()
+
+    def _ease(self):
+        """Run at what was asked for, or as fast as the game keeps up with."""
+        r = self.real()
+        if not self.block or self.paused or self.want <= 1.0 or r - self.look < EASE_S:
+            return
+        self.look = r
+        gap, k, asked = self.block.gap(), self.block.speed(), self.block.asked()
+        if not gap or not k or abs(k - asked) > 0.01:
+            return
+        best = min(self.want, max(1.0, k * GAP_MS / gap), asked * 1.25)
+        if best < asked * 0.95 or best > asked * 1.05 or (best == self.want != asked):
+            self.clock.now()
+            self.block.request(best)
+        if best < self.want * 0.9 and not self.eased:
+            self.eased = True
+            self.say("the game can't keep up with %gx here (%d ms between two passes); running at %.1fx" %
+                     (self.want, gap, best))
 
     def _land(self):
         self._ask(self.back or 1.0)
@@ -220,7 +261,7 @@ class Pace:
 
 def main(argv, block=None):
     if not argv:
-        print("padspeed.py BLOCK [K]")
+        print("replayclock.py BLOCK [K]")
         return 2
     b = block or Block(argv[0])
     if not b.ok():

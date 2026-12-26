@@ -15,10 +15,11 @@ PY
 mount --bind "$SPP_RIG/game" /game || exit 3
 echo $$ > "$SPP_RIG/ns.pid"
 if [ "${SPP_XVFB:-0}" = 1 ]; then
+    [ -z "${PAD_BOX:-}" ] || mkdir -p "$SPP_RIG/fbx"
     # -noreset with the multi-boot's launcher (PAD-980): its menu is the server's first
     # client, and a server that resets when its last client leaves cut off the game's player
     # connecting just then (XIO fatal IO error) - a cabinet's X session stays up between them
-    Xvfb -nolisten tcp "$DISPLAY" -screen 0 "${SPP_SCREEN}x24" -nocursor ${SPP_MACHINE_LAUNCH:+-noreset} \
+    Xvfb -nolisten tcp "$DISPLAY" -screen 0 "${SPP_SCREEN}x24" -nocursor ${SPP_MACHINE_LAUNCH:+-noreset} ${PAD_BOX:+-fbdir "$SPP_RIG/fbx"} \
         < /dev/null > "$SPP_RIG/xvfb.log" 2>&1 &
     echo $! > "$SPP_RIG/xvfb.pid"
     for _ in $(seq 1 50); do grep -q "@/tmp/.X11-unix/X${DISPLAY#:}\$" /proc/net/unix && break; sleep 0.1; done

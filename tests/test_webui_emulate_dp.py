@@ -144,8 +144,13 @@ def test_start_runs_watch_with_the_image_then_the_update(rig, monkeypatch, tmp_p
     monkeypatch.setattr(common, "rig_off", lambda: False)
     monkeypatch.setattr(tab, "load_audio_ctl", lambda: (1.0, True))
     seen = {}
-    monkeypatch.setattr(core, "rig_cmd_root",
-                        lambda *a, **k: seen.update(args=a, env=k.get("env")) or ["x"])
+
+    def root(*a, **k):                  # (the status is asked as root too)
+        if a[0] == "watch.sh":
+            seen.update(args=a, env=k.get("env"))
+        return ["x"]
+
+    monkeypatch.setattr(core, "rig_cmd_root", root)
     with web_app(tmp_path, mfr="dp") as w:
         svc = _svc(w)
         svc._run_streaming = lambda cmd, timeout=0, on_line=None: 0

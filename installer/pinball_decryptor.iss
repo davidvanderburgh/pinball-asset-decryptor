@@ -255,6 +255,12 @@ Source: "{#ProjectDir}\tools\cgcpf_emu\*"; DestDir: "{app}\tools\cgcpf_emu"; \
 Source: "{#ProjectDir}\tools\pedretti_emu\*"; DestDir: "{app}\tools\pedretti_emu"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log"
+; The container the Emulate tabs start a game in when it can be saved, and the
+; scripts that save and load it (tools/xbox_emu, PAD-2523).  criufix.so is BUILT:
+; it may not join the excludes.
+Source: "{#ProjectDir}\tools\xbox_emu\*"; DestDir: "{app}\tools\xbox_emu"; \
+    Flags: recursesubdirs ignoreversion; \
+    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log"
 ; The video-mode player (tools/padvm, PAD-1677): runs the custom video modes
 ; of Spike 1, AP, BoF, DP, PB and Spooky games.  It carries BUILT files - padvm_fast.so,
 ; padvm_pbio.so, padvm_py.so - so .so must never join the excludes.

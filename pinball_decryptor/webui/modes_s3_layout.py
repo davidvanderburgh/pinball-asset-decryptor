@@ -7,9 +7,6 @@ Every drag is saved into the mode at once (:mod:`..plugins.stern.mode_boxes` has
 import os
 import zlib
 
-import numpy as np
-from PIL import Image
-
 from ..core import screen_layout as SL
 from ..plugins.stern import block_modes as BM
 from ..plugins.stern import code_modes as CM
@@ -78,6 +75,8 @@ def elements(project, slug, form, spec, prof, tmp=""):
         else:
             pic = ""
             if tmp:
+                import numpy as np             # here, not at the top: they slow the app's start (PAD-797)
+                from PIL import Image
                 art = np.asarray(screen["art_rgba"], dtype=np.uint8)
                 pic = os.path.join(tmp, "%s_%08x.png" % (slug, zlib.crc32(art.tobytes())))     # a new picture, a new name
                 if not os.path.isfile(pic):

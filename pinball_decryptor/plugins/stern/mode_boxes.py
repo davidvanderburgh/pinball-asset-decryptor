@@ -9,9 +9,7 @@ a project keeps both and each platform reads its own.
 
 :func:`boxes_of` says where everything is now and :func:`place` moves it; the build and the editor both use them. A
 layout with no box leaves the screen exactly as it was."""
-import numpy as np
-from PIL import Image, ImageDraw
-
+# numpy and PIL load in the functions that use them: the Modes tab imports this module at start (PAD-797)
 from . import mode_assets as MA
 from . import mode_project as MP
 from ...core import screen_layout as SL
@@ -98,6 +96,7 @@ def rgba(colour):
 
 
 def _panel_px(s):
+    import numpy as np
     h, w = np.asarray(s["art_rgba"]).shape[:2]
     k = float(s.get("scale", 1.0))
     return [float(s.get("x", 360.0)), float(s.get("y", 200.0)), w * k, h * k]
@@ -106,6 +105,7 @@ def _panel_px(s):
 def _words_px(s):
     """Where a screen's words are drawn now, pixels: as wide as its picture, as tall as their size, their middle where
     drawn_publish puts it."""
+    import numpy as np
     h, w = np.asarray(s["art_rgba"]).shape[:2]
     k, ws = float(s.get("scale", 1.0)), float(s.get("words_scale", 1.0))
     wx, wy = s["words_at"] if s.get("words_at") is not None else (20.0, h + 50.0)
@@ -136,6 +136,7 @@ def line_box(screen, layout=None):
 
 def _put_words(s, px):
     """*s*'s words centred in *px* (pixels), as tall as it, shrunk when a line is wider than it."""
+    import numpy as np
     h, w = np.asarray(s["art_rgba"]).shape[:2]
     k = float(s.get("scale", 1.0))
     ws = px[3] / WORDS_PX / k
@@ -157,6 +158,7 @@ def place_line(screen, layout):
 
 def _panel(size, colours):
     """The app's panel with no title at *size*: :func:`.mode_assets.panel_art`'s, its corners and edge to its size."""
+    from PIL import Image, ImageDraw
     w, h = size
     f = min(max(min(w / 640.0, h / 160.0), 0.25), 2.0)
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -170,6 +172,7 @@ def _panel(size, colours):
 
 def _title(canvas, px, title, color):
     """*title* centred in *px* on *canvas*, as large as the box takes."""
+    from PIL import Image, ImageDraw
     mask = Image.new("L", canvas.size, 0)
     d = ImageDraw.Draw(mask)
     size = max(6, int(px[3]))
@@ -189,6 +192,8 @@ def _title(canvas, px, title, color):
 def _compose(screen, panel, px, title_px):
     """The panel (or the mode's own picture) at *px* and its title at *title_px* as one picture of the display's part
     they cover: ``(array, x, y)``."""
+    import numpy as np
+    from PIL import Image
     canvas = Image.new("RGBA", (STAGE_W, STAGE_H), (0, 0, 0, 0))
     size = (max(1, int(round(px[2]))), max(1, int(round(px[3]))))
     at = (int(round(px[0])), int(round(px[1])))

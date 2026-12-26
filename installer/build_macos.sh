@@ -376,6 +376,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.rules_sheet" \
     --hidden-import "pinball_decryptor.core.pdf_sheet" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_assets" \
+    --hidden-import "pinball_decryptor.plugins.stern.mode_boxes" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_hud" \
     --hidden-import "pinball_decryptor.plugins.stern.cabinet_buttons" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_meters" \

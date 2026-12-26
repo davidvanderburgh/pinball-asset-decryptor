@@ -522,6 +522,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
             self._footer_now("idle")
         self._poll_on_show()
 
+    def _pad_cmd(self):
+        return jjp.rig_cmd_root("jjpjoy.sh")            # its boards and its window are root's
+
     def on_close(self):
         self._stopped = True
         self._pad_stop()

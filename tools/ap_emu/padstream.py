@@ -93,7 +93,7 @@ def words(text):
 
 
 def is_pop(text):
-    return bool(re.search(r"\b(jets?|pops?|pop ?bumpers?\d*|bumpers?)\b", text)) and "popper" not in text
+    return bool(re.search(r"\b(jets?|pops?|pop ?bumpers?\d*|bumpers?)\b", text)) and not re.search(r"popper|target|rubber|skill", text)
 
 
 def is_sling(text):
@@ -267,6 +267,10 @@ class Tables:
             if a == action:
                 return list(ns), None
         return list(self.map.get(action, ())), None
+
+    def watched(self):
+        """The switches whose closing says what a nameless coil was."""
+        return self.hits["sling"] | self.hits["pop"] | set(self.map.get("left", ())) | set(self.map.get("right", ()))
 
     def describe(self):
         missing = [a for a in HOLDS if a not in self.map] if self.map else []
@@ -525,9 +529,9 @@ def wait_for_game(rig, tables, lines, stream=Stream):
     return None
 
 
-def main(argv, stdin=None, out=None, stream=Stream):
+def main(argv, stdin=None, out=None, stream=Stream, tables=None):
     rig = argv[0] if argv else ""
-    if rig not in ROOTS:
+    if tables is None and rig not in ROOTS:
         sys.exit(__doc__)
     out = out or sys.stdout
     lock = threading.Lock()
@@ -546,7 +550,7 @@ def main(argv, stdin=None, out=None, stream=Stream):
                 pass
 
     lines = Lines((stdin or sys.stdin).fileno())
-    tables = Tables(rig, os.environ.get("PAD_SLOT") or "0")
+    tables = tables or Tables(rig, os.environ.get("PAD_SLOT") or "0")
     watch = wait_for_game(rig, tables, lines, stream)
     if watch is None:
         return 0

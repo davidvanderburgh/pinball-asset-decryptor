@@ -39,10 +39,10 @@ def test_every_emulate_tab_plays_with_a_controller():
     assert set(GP.PLAYS) == set(TABS)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="the commands are wsl.exe's")
 @pytest.mark.parametrize("mfr,rig", RIGS)
 def test_the_helper_runs_beside_the_makers_own_rig(tmp_path, monkeypatch, mfr, rig):
     monkeypatch.setattr(GP, "Reader", Reader)
-    monkeypatch.setattr(sys, "platform", "win32")
     with web_app(tmp_path, mfr=mfr) as w:
         ns = TABS[(mfr, "")][0] if (mfr, "") in TABS else TABS[(mfr, None)][0]
         assert w.window.ctx.store.get(ns, "pad")["on"]

@@ -801,7 +801,31 @@ def _colour_pass(output_path, original_path, assets_dir, log, key_source, vol=No
                             % e) from None
 
 
-def _check_room(reader, grow_jobs, godot, menu, sounds, mplan, mremove):
+def _refused(step, why):
+    """The :class:`PipelineError` for a build too big for its card; the app offers the bigger SD
+    card its *refusal* names."""
+    err = PipelineError(step, why)
+    err.refusal = getattr(why, "refusal", None)
+    return err
+
+
+def _grow_card(output_path, original_path, key_source, log, cancel):
+    """PAD-2509: make the copied card the SD card size the build is for, if that is bigger than
+    its own. A copy that could not be grown is thrown away. Returns the size, or ``None``."""
+    from . import spike3_card_size as S
+    try:
+        size = S.target_for(original_path)
+        if size:
+            S.expand_image(output_path, size, key_source, log, cancel)
+        return size
+    except S.Cancelled:
+        raise _Cancelled() from None
+    except S.CardSizeError as e:
+        _discard(output_path)
+        raise PipelineError("Write card", str(e)) from None
+
+
+def _check_room(reader, grow_jobs, godot, menu, sounds, mplan, mremove, original=None):
     """PAD-2380: refuse a build that can't fit the card, before the card (62 GB) is copied."""
     from . import spike3_modes, spike3_room
     jobs = list(grow_jobs or [])
@@ -816,9 +840,9 @@ def _check_room(reader, grow_jobs, godot, menu, sounds, mplan, mremove):
         return
     why = spike3_room.check_build(
         reader, jobs, mplan.files() if mplan is not None else (),
-        spike3_modes.MODE_DIR if mplan is not None or mremove else "")
+        spike3_modes.MODE_DIR if mplan is not None or mremove else "", original=original)
     if why:
-        raise PipelineError("Encode", why)
+        raise _refused("Encode", why)
 
 
 def write_card(original_path, assets_dir, output_path, log=None,
@@ -982,7 +1006,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 "this project differs from the card it was extracted from.")
         check()
         if _set is None:
-            _check_room(reader, (grow_plan or {}).get("jobs"), godot, menu, sounds, mplan, mremove)
+            _check_room(reader, (grow_plan or {}).get("jobs"), godot, menu, sounds, mplan, mremove,
+                        original_path)
             # the card is copied with the OS's own copy, on a thread of its own
             _write_record(output_path, original_path, complete=False)
             copier = _Copier(original_path, output_path, key_source)
@@ -990,6 +1015,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
         phase(3)  # Write card
         if _set is None:
             copier.wait(log, progress, check)
+            card_size = _grow_card(output_path, original_path, key_source, log, cancel_fn)
             out = spike3_card.open_games(output_path, writable=True,
                                          key_source=key_source)
         else:
@@ -1108,8 +1134,9 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 from . import spike3_room
                 if e.need is None or e.avail is None:
                     raise PipelineError("Write card", str(e)) from None
-                raise PipelineError("Write card", spike3_room.refusal(
-                    e.need, e.avail, sorted(e.items, reverse=True))) from None
+                raise _refused("Write card", spike3_room.refusal(
+                    e.need, e.avail, sorted(e.items, reverse=True), reader=reader,
+                    original=original_path)) from None
             if grown < len(jobs):
                 raise PipelineError(
                     "Write card",
@@ -1128,7 +1155,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 raise PipelineError("Write card", "Modes: %s, so this card is not complete."
                                     % e) from None
         _write_record(output_path, original_path, complete=True,
-                      counts=(n_audio, n_video, n_image, n_text), send_ranges=send_ranges)
+                      counts=(n_audio, n_video, n_image, n_text), send_ranges=send_ranges,
+                      card_size=card_size)
         _stock_words(output_path, original_path, assets_dir, log, key_source,
                      dex_carried=bool(getattr(mplan, "dex_file", "")))
         _colour_pass(output_path, original_path, assets_dir, log, key_source)      # PAD-2149
@@ -1426,7 +1454,8 @@ def written_by_file(reader, written):
     return {p: [[int(a), int(b)] for a, b in engine._merge_ranges(rr)] for p, rr in sorted(out.items())}
 
 
-def _write_record(output_path, original_path, complete, counts=None, send_ranges=None):
+def _write_record(output_path, original_path, complete, counts=None, send_ranges=None,
+                  card_size=None):
     """The build record beside the card (engine.BUILD_MANIFEST_SUFFIX).  Its
     fresh ``build_id`` is what tells the Spike 3 card store this card from
     the last build under the same name (tools/spike3_emu/s3store.py
@@ -1446,6 +1475,8 @@ def _write_record(output_path, original_path, complete, counts=None, send_ranges
         rec["counts"] = dict(zip(("audio", "video", "image", "text"), counts))
     if send_ranges is not None:
         rec["send_ranges"] = send_ranges
+    if card_size:
+        rec["card_size"] = card_size            # PAD-2509: grown for a bigger SD card
     try:
         engine._write_build_manifest(output_path, rec)
     except OSError:
@@ -1589,6 +1620,12 @@ class Spike3WritePipeline(BasePipeline):
                                 "secure SD-card image.")
         # PAD-1531: say who the card lets in over the network, before anything is built
         ssh_card.say_who_gets_in(self.original_path, config, self._log, key_source=self.key_source)
+        try:
+            # PAD-2509: a bigger SD card this card or this computer can't do, said before the work
+            from . import spike3_card_size
+            spike3_card_size.preflight(self.original_path, None)
+        except spike3_card_size.CardSizeError as e:
+            raise PipelineError("Detect", str(e)) from None
         self._check_cancel()
         try:
             counts = write_card(self.original_path, self.assets_dir,
@@ -1604,6 +1641,9 @@ class Spike3WritePipeline(BasePipeline):
             _discard(self.output_path)
             self._check_cancel()
             raise PipelineError("Write card", "Cancelled.")
+        except PipelineError as e:
+            self.card_size_refusal = getattr(e, "refusal", None)
+            raise
         except Spike3KeyError as e:
             raise PipelineError("Stage", str(e))
         except engine.NothingToWrite as e:

@@ -94,6 +94,7 @@ TAB_LABELS = {
     "Emulate Spooky": ("Emulate", "Emulate"),
     "Emulate PB": ("Emulate", "Emulate"),
     "Emulate CGC": ("Emulate", "Emulate"),
+    "Emulate Pedretti": ("Emulate", "Emulate"),
     "Multi-boot": ("Multi-boot", "Multi-boot"),
     "Test Card": ("Test Card", None),
     "Modes": ("Modes", "Modes"),
@@ -129,7 +130,7 @@ FEATURES = [
 DETAIL_FLAGS = {
     # tabs, through the rail's own rules
     "extract", "write", "modpack", "emulate", "emulate_jjp", "emulate_spike1",
-    "emulate_ap", "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb", "emulate_cgc",
+    "emulate_ap", "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb", "emulate_cgc", "emulate_pedretti",
     "multiboot", "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes", "spike1_modes", "cgc_modes", "pedretti_modes", "video_modes",
     "replace_audio", "replace_video", "replace_image", "scenes", "replace_text", "translate",
     "partition_explorer", "settings_editor", "compare", "dmd_shades",

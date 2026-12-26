@@ -60,7 +60,8 @@ def test_the_proc_unity_and_godot_games_play_blocks_and_the_others_do_not_yet(mk
         # Evil Dead's game keeps no running state for its own modes: no "a game mode runs" / played blocks there
         gm = port.get("framework") != "evil_dead"
         assert ("stock" in cat["conds"]) == gm and ("played" in cat["hats"]) == gm, label
-        assert not set(cat["ops"]) & {"menu_open", "menu_close", "flippers", "hud_gauge", "clip"}
+        more = {"menu_open", "menu_close", "flippers", "hud_gauge", "clip", "game_show", "online_add"}      # PAD-2369
+        assert set(cat["ops"]) & more == more - ({"clip"} if label == AC else set()), label    # a text screen
     other = {"engine": "pinball2000", "title": "a game of no runtime here"}
     assert not S.plays_blocks(other)
     assert S.problems({"vars": [], "timers": [], "scripts": []}, {}, other) == [
@@ -124,7 +125,10 @@ def test_the_proof_uses_every_block_the_runtime_offers(mk, proof):
     cat = S.catalogue(port)
     used = {"hats": set(), "ops": set(), "values": set(), "conds": set()}
     blk, two, _nm = proof.programs(port)
-    for prog in (blk, two):
+    # PAD-2369's blocks have a proof of their own
+    newer = _load("pad_proof_pad2369_t2039", os.path.join(MODES, "proc", "proof_pad2369.py")).programs(
+        "a", "b", "c.mp4", own=sorted(port["game_shows"])[0])
+    for prog in (blk, two) + tuple(newer):
         for s in prog["scripts"]:
             used["hats"].add(s["hat"]["kind"])
 

@@ -1525,6 +1525,7 @@ class Spike1WritePipeline(BasePipeline):
         # PAD-2119: a video mode this game cannot take is said before the
         # copy, not after minutes of it
         from . import spike1_video_modes as S1V
+        from ...core.ext4_grow import Ext4GrowError
         try:
             vmode = S1V.plan(self.original_path, self.assets_dir)
         except S1V.Spike1VideoModeError as e:
@@ -1564,6 +1565,12 @@ class Spike1WritePipeline(BasePipeline):
                 except OSError:
                     pass
                 raise PipelineError("Video mode", str(e))
+            except Ext4GrowError as e:                    # PAD-2515
+                try:
+                    os.remove(self.output_path)
+                except OSError:
+                    pass
+                raise PipelineError("Video mode", "Your modes could not be put on the card: %s" % e)
         skipped = ""
         if result["skipped"]:
             skipped = " (%d skipped — see log)" % len(result["skipped"])

@@ -255,7 +255,7 @@ shorter one padded with silence to its length instead.
   and the machine has to hold the main bank and the banks it plays from in
   its memory (see [How much audio fits](#how-much-audio-fits-stern-spike-2)).
   They also share the games partition with videos (see
-  [SD card size](#sd-card-size-stern-spike-2)).
+  [SD card size](#sd-card-size-stern-spike-2-and-spike-3)).
 - **When room runs short**, longer sounds are trimmed to fit, and the log
   names each one. Right-click a song > **Keep this song whole if the bank
   fills up** to fit it first.
@@ -315,7 +315,7 @@ and how to fit a lot of audio on one card.
 | Files in turn or at random, per music mode | 16 in all for each mode's file: the mode's file and 15 more. |
 | One sound | About 20 minutes of stereo (218 MB, the biggest sound bank Stern ships). |
 | Number of sounds | No limit. |
-| All your audio together | The machine's memory (below) and the games partition (see [SD card size](#sd-card-size-stern-spike-2)). |
+| All your audio together | The machine's memory (below) and the games partition (see [SD card size](#sd-card-size-stern-spike-2-and-spike-3)). |
 
 **How long each file plays**
 
@@ -886,6 +886,7 @@ card image with every change since the extract, from every session.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
 - **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.
+  Scores count up there, and each round's winner is shown big when the round is over.
   It has no key and can't change anything.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
@@ -940,16 +941,17 @@ tells you when a job of more than a minute has ended while you were in another
 window, and after each build in the queue. Both can be turned off under
 **Jobs** in the gear menu.
 
-### SD card size (Stern Spike 2)
+### SD card size (Stern Spike 2 and Spike 3)
 
 Videos and lengthened sounds go into the card's games partition, which has
 only the room Stern left: a few hundred MB on a stock 8 GB card.
 
 - **SD card size** builds for a bigger card, and the games partition grows
-  to fill it.
-- **Smaller 16 GB card** builds a 14.82 GB image for cards sold as 16 GB
+  to fill it. Spike 3 cards are 64 GB, and can be built for 128 GB or 256 GB.
+  Flashing a bigger image takes longer.
+- **Smaller 16 GB card** (Spike 2) builds a 14.82 GB image for cards sold as 16 GB
   that hold a little less.
-- **Make the image as small as it can be** cuts the finished image down to
+- **Make the image as small as it can be** (Spike 2) cuts the finished image down to
   what it holds, plus some free room.
 - **A build that won't fit** stops before writing anything and names the
   smallest card size that could take it. PAD asks whether to build it for that

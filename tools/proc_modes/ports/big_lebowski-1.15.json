@@ -610,6 +610,532 @@
   "WizardChallengeHighscoreShow",
   "Zero"
  ],
+ "game_shows": {
+  "ae_apron": "seq_lightshow_ae_apron",
+  "arrowshorizontal": "seq_lightshow_arrowshorizontal",
+  "arrowshorizontalmirror": "seq_lightshow_arrowshorizontalmirror",
+  "attract": "seq_lightshow_attract",
+  "bounce_cross": "seq_lightshow_bounce_cross",
+  "bowling_start": "seq_lightshow_bowling_start",
+  "dudeabides_goals": "seq_lightshow_dudeabides_goals",
+  "dudeabides_phase1bg": "seq_lightshow_dudeabides_phase1bg",
+  "dudeabides_phase1rug": "seq_lightshow_dudeabides_phase1rug",
+  "fade": "seq_lightshow_fade",
+  "flasher_bowlingpin": "seq_lightshow_flasher_bowlingpin",
+  "flasher_leftramp": "seq_lightshow_flasher_leftramp",
+  "mini_centerramp": "seq_lightshow_mini_centerramp",
+  "mini_leftloop": "seq_lightshow_mini_leftloop",
+  "mini_leftramp": "seq_lightshow_mini_leftramp",
+  "mini_rightloop": "seq_lightshow_mini_rightloop",
+  "mini_rightramp": "seq_lightshow_mini_rightramp",
+  "mini_scoop": "seq_lightshow_mini_scoop",
+  "multipliersmb": "seq_lightshow_multipliersmb",
+  "multipliersmb5x": "seq_lightshow_multipliersmb5x",
+  "nihilist_center": "seq_lightshow_nihilist_center",
+  "nihilist_left": "seq_lightshow_nihilist_left",
+  "nihilist_right": "seq_lightshow_nihilist_right",
+  "outwardcircles": "seq_lightshow_outwardcircles",
+  "rugmode2": "seq_lightshow_rugmode2",
+  "skillshot_bowling": "seq_lightshow_skillshot_bowling",
+  "skillshot_rug": "seq_lightshow_skillshot_rug",
+  "swinging_bar": "seq_lightshow_swinging_bar",
+  "swipe_arrow_down": "seq_lightshow_swipe_arrow_down",
+  "swipe_arrow_up": "seq_lightshow_swipe_arrow_up",
+  "swipe_down": "seq_lightshow_swipe_down",
+  "swipe_left": "seq_lightshow_swipe_left",
+  "swipe_right": "seq_lightshow_swipe_right",
+  "swipe_up": "seq_lightshow_swipe_up",
+  "swirl": "seq_lightshow_swirl",
+  "test_rugstart": "seq_lightshow_test_rugstart"
+ },
+ "lamp_gi": [
+  "giBackBowlingLight",
+  "giBowlingRoof",
+  "giFrontBowlingLight",
+  "giJets",
+  "giLeftInlane",
+  "giLeftSlingshot",
+  "giLowerLeft",
+  "giLowerRight",
+  "giMiddleLeft",
+  "giMiddleRight",
+  "giRightInlane",
+  "giRightSlingshot"
+ ],
+ "lamp_xy": {
+  "arrow1": [
+   47,
+   252
+  ],
+  "arrow2": [
+   91,
+   255
+  ],
+  "arrow3": [
+   206,
+   181
+  ],
+  "arrow4": [
+   236,
+   179
+  ],
+  "arrow5": [
+   246,
+   266
+  ],
+  "arrow6": [
+   142,
+   59
+  ],
+  "arrow7": [
+   191,
+   28
+  ],
+  "ball1": [
+   101,
+   298
+  ],
+  "ball2": [
+   119,
+   292
+  ],
+  "ball3": [
+   139,
+   290
+  ],
+  "ball4": [
+   159,
+   292
+  ],
+  "ball5": [
+   178,
+   299
+  ],
+  "bottomParking": [
+   164,
+   50
+  ],
+  "bowling1": [
+   175,
+   77
+  ],
+  "bowling2": [
+   184,
+   82
+  ],
+  "bowling3": [
+   194,
+   87
+  ],
+  "bowling4": [
+   204,
+   92
+  ],
+  "bowling5": [
+   213,
+   97
+  ],
+  "bowling6": [
+   222,
+   103
+  ],
+  "bowling7": [
+   231,
+   108
+  ],
+  "bowlingCrown": [
+   139,
+   306
+  ],
+  "centerNihilist": [
+   191,
+   159
+  ],
+  "character1": [
+   89,
+   286
+  ],
+  "character2": [
+   113,
+   277
+  ],
+  "character3": [
+   139,
+   274
+  ],
+  "character4": [
+   166,
+   277
+  ],
+  "character5": [
+   189,
+   286
+  ],
+  "donny1": [
+   58,
+   274
+  ],
+  "donny2": [
+   61,
+   282
+  ],
+  "donny3": [
+   65,
+   291
+  ],
+  "donny4": [
+   69,
+   299
+  ],
+  "donny5": [
+   72,
+   308
+  ],
+  "flasherBowlingPin": [
+   19,
+   0
+  ],
+  "flasherLeftRamp": [
+   70,
+   173
+  ],
+  "flasherRightRamp": [
+   274,
+   216
+  ],
+  "flasherSaucer": [
+   0,
+   204
+  ],
+  "flasherScoop": [
+   109,
+   130
+  ],
+  "flasherSpinner": [
+   273,
+   129
+  ],
+  "flasherWhiteRussian": [
+   288,
+   318
+  ],
+  "goal1": [
+   93,
+   436
+  ],
+  "goal2": [
+   109,
+   446
+  ],
+  "goal3": [
+   129,
+   451
+  ],
+  "goal4": [
+   149,
+   451
+  ],
+  "goal5": [
+   169,
+   446
+  ],
+  "goal6": [
+   184,
+   436
+  ],
+  "jesus1": [
+   201,
+   204
+  ],
+  "jesus2": [
+   199,
+   213
+  ],
+  "jesus3": [
+   198,
+   222
+  ],
+  "jesus4": [
+   196,
+   231
+  ],
+  "jesus5": [
+   195,
+   240
+  ],
+  "kickback": [
+   12,
+   370
+  ],
+  "launchButton": [
+   300,
+   600
+  ],
+  "leftLightLock": [
+   64,
+   243
+  ],
+  "leftNihilist": [
+   132,
+   160
+  ],
+  "leftParking": [
+   151,
+   40
+  ],
+  "lightKickback": [
+   41,
+   335
+  ],
+  "maude1": [
+   36,
+   43
+  ],
+  "maude2": [
+   64,
+   38
+  ],
+  "maude3": [
+   95,
+   35
+  ],
+  "maude4": [
+   44,
+   129
+  ],
+  "maude5": [
+   73,
+   125
+  ],
+  "modLedDriver1": [
+   6,
+   484
+  ],
+  "modLedDriver11": [
+   256,
+   534
+  ],
+  "modLedDriver2": [
+   276,
+   476
+  ],
+  "modLedDriver3": [
+   36,
+   497
+  ],
+  "modLedDriver5": [
+   24,
+   534
+  ],
+  "modLedDriver7": [
+   69,
+   517
+  ],
+  "modLedDriver9": [
+   216,
+   512
+  ],
+  "mpfScoopBowling": [
+   209,
+   51
+  ],
+  "mpfScoopCar": [
+   218,
+   61
+  ],
+  "rightLightLock": [
+   107,
+   235
+  ],
+  "rightNihilist": [
+   234,
+   247
+  ],
+  "rightParking": [
+   176,
+   40
+  ],
+  "rugArrow": [
+   161,
+   161
+  ],
+  "rugMode1": [
+   161,
+   178
+  ],
+  "rugMode2": [
+   161,
+   193
+  ],
+  "rugMode3": [
+   161,
+   209
+  ],
+  "rugMode4": [
+   161,
+   225
+  ],
+  "rugMode5": [
+   161,
+   241
+  ],
+  "rugMode6": [
+   161,
+   257
+  ],
+  "saucerBowling": [
+   24,
+   281
+  ],
+  "saucerCharacter": [
+   34,
+   294
+  ],
+  "saucerZero": [
+   42,
+   308
+  ],
+  "scoopAbides": [
+   117,
+   169
+  ],
+  "scoopExtraBall": [
+   119,
+   185
+  ],
+  "scoopMystery": [
+   122,
+   200
+  ],
+  "scoopNihilist": [
+   126,
+   221
+  ],
+  "shootAgain": [
+   139,
+   484
+  ],
+  "startButton": [
+   1,
+   594
+  ],
+  "thedude1": [
+   66,
+   258
+  ],
+  "thedude2": [
+   74,
+   265
+  ],
+  "thedude3": [
+   84,
+   269
+  ],
+  "thedude4": [
+   96,
+   269
+  ],
+  "thedude5": [
+   106,
+   264
+  ],
+  "thedude6": [
+   114,
+   256
+  ],
+  "thedude7": [
+   115,
+   247
+  ],
+  "topParking": [
+   164,
+   30
+  ],
+  "walter1": [
+   233,
+   286
+  ],
+  "walter2": [
+   227,
+   294
+  ],
+  "walter3": [
+   222,
+   303
+  ],
+  "walter4": [
+   216,
+   310
+  ],
+  "walter5": [
+   211,
+   319
+  ],
+  "walter6": [
+   206,
+   327
+  ],
+  "whiteRussian1": [
+   239,
+   309
+  ],
+  "whiteRussian2": [
+   239,
+   319
+  ],
+  "whiteRussian3": [
+   239,
+   332
+  ],
+  "whiteRussian4": [
+   239,
+   344
+  ],
+  "wr1": [
+   54,
+   263
+  ],
+  "wr2": [
+   102,
+   243
+  ],
+  "wr3": [
+   204,
+   194
+  ],
+  "wr4": [
+   233,
+   191
+  ],
+  "wr5": [
+   239,
+   277
+  ],
+  "wr6": [
+   156,
+   68
+  ],
+  "wr7": [
+   201,
+   40
+  ],
+  "zero1": [
+   4,
+   387
+  ],
+  "zero2": [
+   31,
+   379
+  ],
+  "zero3": [
+   246,
+   379
+  ],
+  "zero4": [
+   274,
+   387
+  ]
+ },
  "lamps": [
   "walter3",
   "whiteRussian2",

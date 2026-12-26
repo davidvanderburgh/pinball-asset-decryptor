@@ -11,6 +11,7 @@
 #   clock     the same as `mode`'s wait-out-the-clock play (PAD-1290, PAD-1291: 54 shots for 54 presses with allshots.cfg),
 #             reachable by its own name: `coil|mode)` above is the case bash runs for PROOF=mode
 #   stackmb   start the game's own multiball, trigger a `stack no` mode inside it, drain until it starts
+#   parts     (PAD-2505, partsproof.sh) a mode's own sounds, lights and its wait for the game's own multiball
 #   edge      (PAD-1322) the flipper buttons in attract, then in play the trigger, the scoring shots, a slingshot, a
 #             pop bumper and the flipper buttons: with `value switch_edge_log N` in the port, every edge is logged
 #   challenge (PAD-1506) with MENU_PICK (a mode.log regex: the start-menu entry the right flipper steps to before the
@@ -41,6 +42,10 @@ B=/var/tmp/pad-s3/slot$SLOT/bridge.log
 sws() { local list s; IFS='|' read -r -a list <<< "$1"; for s in "${list[@]}"; do $P sw "$SLOT" "$s"; sleep "${2:-2}"; done; }
 plunge() { $P plunge "$SLOT" 2>&1 | tail -1; }
 drain() { $P drain "$SLOT" 2>&1 | tail -1; }
+# startmode.go: ask the runtime for one of the game's own modes ("rule 1", "gmode 4"; armed by s3proof.sh)
+ask() { local p; for p in $(pgrep -x game); do [ "$(readlink /proc/$p/root)" = "/var/tmp/pad-s3/slot$SLOT/root" ] || continue
+    echo "$1" > "/tmp/startall.$SLOT"
+    nsenter -t "$p" -m -- cp "/tmp/startall.$SLOT" "/var/tmp/pad-s3/slot$SLOT/root/connectivity/dump/startmode.go"; return; done; echo "[play] no game process"; }
 
 # PAD-2003: PICK_FROM=eject (PROOF=handicap) - the pick's flipper presses come from a watcher of the bridge's live log,
 # a second after the first ball leaves the trough: Fallout's dumped mode log trails its game by ~14 s, which held this
@@ -277,12 +282,32 @@ practice)   # PAD-2141 (MENU_FOLDER + MENU_PICK: one of the game's own modes und
   for k in $(seq 1 90); do grep -aqE "practice mode: (the )?menu|practice menu" $L && break; sleep 1; done
   sleep 4; shot menu
   grep -aE "practice|start a mode|PRACTICE" $L | grep -av "row found\|armed\|waits in\|a pick is" | cut -c1-200 | tail -24 ;;
+parts)   # PAD-2505 (partsproof.sh): one mode with its own sounds, lights and `stack no`, started once with one ball up, then
+  # asked for inside the game's own multiball (MB_MODES, "rule 1|gmode 4": the first that puts two balls up) and drained
+  started() { grep -ac "PARTS TEST START (" $L; }; ended() { grep -acE "PARTS TEST (END|OVER)" $L; }
+  sleep 4
+  for k in 1 2 3 4 5 6; do $P sw "$SLOT" "$TRIGGER_SW"; sleep 2; [ "$(started)" -gt 0 ] && break; done
+  echo "[play] mode starts: $(started) at $(date +%T)"; sleep 2; sws "$SHOT_SWS" 2
+  for k in $(seq 1 60); do [ "$(ended)" -gt 0 ] && break; sleep 1; done
+  echo "[play] mode ends: $(ended) at $(date +%T)"; sleep 4
+  IFS='|' read -r -a ml <<< "${MB_MODES:-}"
+  for m in "${ml[@]}"; do
+    ask "$m"; sleep 3; echo "[play] $m: $(grep -a 'start a mode:' $L | tail -1 | cut -c1-160)"
+    for k in 1 2 3; do sleep 3; echo "[play] mb plunge $k: $(plunge)"; done; sleep 4
+    for k in 1 2 3; do $P sw "$SLOT" "$TRIGGER_SW"; sleep 2; done
+    grep -aq "PARTS TEST not started (" $L && break
+    [ "$(started)" -gt 1 ] && { echo "[play] the mode started: $m put no two balls up"
+      for k in $(seq 1 60); do [ "$(ended)" -gt 1 ] && break; sleep 1; done; }
+  done
+  echo "[play] held back: $(grep -a 'PARTS TEST not started (' $L | tail -1)"; n=$(started)
+  for round in 1 2 3 4 5 6 7 8; do
+    echo "[play] drain $round: $(drain)"; sleep 8; $P sw "$SLOT" "$TRIGGER_SW"; sleep 3
+    [ "$(started)" -gt "$n" ] && { echo "[play] started after drain $round"; break; }
+  done
+  sleep 12 ;;
 startall)   # PAD-2379 (MODE_LIST="rule 1|gmode 4|...", s3shots.py writes it): every mode of the game's the port lists,
   # started one after another in this one game by its own start (startmode.go), SHOT_SW pressed before and in each
   # MODE_RETRY=1: a mode turned away (a longer one still runs) is asked for once more in a new game
-  ask() { local p; for p in $(pgrep -x game); do [ "$(readlink /proc/$p/root)" = "/var/tmp/pad-s3/slot$SLOT/root" ] || continue
-      echo "$1" > "/tmp/startall.$SLOT"
-      nsenter -t "$p" -m -- cp "/tmp/startall.$SLOT" "/var/tmp/pad-s3/slot$SLOT/root/connectivity/dump/startmode.go"; return; done; echo "[play] no game process"; }
   [ -n "${SHOT_SW:-}" ] && { echo "[play] $SHOT_SW before any mode"; $P sw "$SLOT" "$SHOT_SW"; sleep 3; grep -a "game mode shot sounds: switch" $L | tail -1; }
   IFS='|' read -r -a ml <<< "$MODE_LIST"; ok=0
   start1() { local n0 k; n0=$(grep -ac "start a mode: .* \(not \)\?started" $L); ask "$1"

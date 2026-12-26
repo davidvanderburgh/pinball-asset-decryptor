@@ -472,3 +472,62 @@ def test_a_recovered_tree_has_no_shared_files(tmp_path, monkeypatch):
     assert os.stat(str(root / "spk")).st_mtime_ns == t, "the folder keeps its time"
     assert not list(root.rglob("*.pad-unshare"))
     assert mk.unshare_tree(str(root)) == 0
+
+
+class _Tree:
+    """A reader over {path: link text, or a list of names (a folder)}."""
+
+    def __init__(self, nodes):
+        self.nodes = nodes
+
+    def read_inode(self, p):
+        return {"mode": 0x4000 if isinstance(self.nodes[p], list) else 0xA000, "p": p}
+
+    def read_symlink(self, node):
+        return self.nodes[node["p"]]
+
+
+def _tree_reader(monkeypatch):
+    monkeypatch.setattr(mk, "_ino", lambda r, rel: rel if rel in r.nodes else None)
+    monkeypatch.setattr(mk, "_listdir", lambda r, rel: r.nodes.get(rel, []))
+
+
+def test_a_games_tree_says_which_custom_modes_it_runs(monkeypatch):
+    """PAD-2508: the modes live in the games tree and run when its game link is their hook."""
+    _tree_reader(monkeypatch)
+    hook = mk.MODES_HOOK
+    files = ["game.port", "game.target", "mode.cfg", "mode.so", "mode1.cfg", "padmode.sh", "stock.cfg", "x.assets"]
+    says = "2 mode files, 1 code mode"
+    assert mk.tree_modes(_Tree({"game": hook, "pad/padmode": files})) == says
+    assert mk.tree_modes(_Tree({"game": "/games/" + hook, "pad/padmode": files})) == says
+    # a tree inside a multi-boot card
+    assert mk.tree_modes(_Tree({"pad/img1/game": hook, "pad/img1/pad/padmode": files}), "pad/img1") == says
+    # stock; the hook taken off; a score feed by itself; no game link at all
+    assert mk.tree_modes(_Tree({"game": "fallout_le/game"})) is None
+    assert mk.tree_modes(_Tree({"game": "fallout_le/game", "pad/padmode": files})) is None
+    assert mk.tree_modes(_Tree({"game": hook, "pad/padmode": ["game.port", "mode.so", "stock.cfg"]})) is None
+    assert mk.tree_modes(_Tree({})) is None
+
+
+def test_the_plan_names_the_images_with_modes_and_never_fails_on_one(monkeypatch, capsys):
+    import contextlib
+    _tree_reader(monkeypatch)
+    trees = {"/c/a.raw": {"game": "p/game"},
+             "/c/b.raw": {"game": mk.MODES_HOOK, "pad/padmode": ["mode.so", "mode.cfg"]}}
+
+    @contextlib.contextmanager
+    def reader(path, keyfile=None):
+        if path not in trees:
+            raise mk.Refused("no key for it")
+        yield _Tree(trees[path])
+    monkeypatch.setattr(mk, "card_reader", reader)
+    cards = [SimpleNamespace(path=p) for p in ("/c/a.raw", "/c/b.raw", "/c/bad.raw")]
+    found = mk.card_modes(cards)
+    assert found == [None, "1 mode file, 0 code modes", None]
+    assert "custom modes on bad.raw could not be read" in capsys.readouterr().out
+    mk.report_modes(found)
+    out = capsys.readouterr().out
+    from pinball_decryptor.webui.multiboot_core import parse_plan
+    assert parse_plan(out)["modes"] == {1: "1 mode file, 0 code modes"}
+    mk.report_modes([None, None])
+    assert capsys.readouterr().out == ""

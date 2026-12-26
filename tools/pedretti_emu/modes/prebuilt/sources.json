@@ -1,6 +1,19 @@
 {
  "cgr_title.h": "144548df039671275ce1e9aef20cdf644fc4341dd084715b20a8fd40f8ad20af",
+ "pad_video_modes.c": "98b7c750602d9cc00736e8e8eed8f74babd5c1db14cb2d8b3c752a9335eb0c38",
  "padrules.h": "c0f88ceb3a72d7d549a05a14ab6fae6f55e85505b8b90dad425d67c40d1c25dd",
- "padrules_z5.c": "38c6905540fea1cee7e21ab295214d11a103cb767b5b027b866883f4d558713a",
- "totan_stub.c": "d9a9e6d36b4ed28399ed70cca0da719dc37609c2c530b13711c6c25d9dfb58a6"
+ "padrules_z5.c": "78847e6871d94af88e2649117b6539cea5416d339fb5098e0f8a30debcaae3f4",
+ "totan_stub.c": "d9a9e6d36b4ed28399ed70cca0da719dc37609c2c530b13711c6c25d9dfb58a6",
+ "vm_cgc_runtime.h": "5bbfa0ccd7932cf31ab2a61566c4e8d76506a411b6e1afbd802b9be7c4845d85",
+ "vm_dots.c": "b6b2bd0f02a0690dde856970ee88da96fba8c2e0f65458194b35c1decf9ec1c1",
+ "vm_dots.h": "3c525686af2ebeaef9f3788b9674e4fdd41d276dba63bee51cf9b7b3baeaed50",
+ "vm_dots_tables.h": "b0ffa220328a7e7ca9360dcb92703558a24659ece0d4b4785b29fafeb40204ec",
+ "vm_engine.c": "a6413dd6d8ec3686d3adf5916443c0635642ab9d119702d1c2ef52f8262a2b08",
+ "vm_engine.h": "74e0645ee770947354bf80b1babfec18dc7bf99d8bd52b12966227e6f9644b3c",
+ "vm_kinds2.c": "1d2fec6036c33f449eae5e624b9946cf68c858e219520d31b63eb90038bb8c9a",
+ "vm_pays.h": "7d718df2d0775791b9f9d3fed6fb8e912ab1fd653ca78b1fb802fe4ef2f3e855",
+ "vm_rules.c": "c2d2c23e9f57afecae76a75d7640a6beaedf904e497ef86add1061586a2ba48c",
+ "vm_tables.h": "c3cec1ea0d5235ff7f660ead65484e67075b484430ef51c33ee0176a697e47a2",
+ "vm_total.h": "c748590b5322facd0516e497d7a71a8e0c1dbaebddfe338f2a3e6307b8b62afd",
+ "vmc_title.h": "73d711d9fcdd5dd38f04006071f37c73305b7d8765b6517e340616f81a73c708"
 }

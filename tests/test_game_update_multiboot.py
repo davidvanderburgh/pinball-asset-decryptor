@@ -98,7 +98,7 @@ def test_the_flow_updates_the_projects_image_swaps_the_stock_one_and_updates_the
                           msg_queue=Q(), _cancel_requested=False)
     app._ask_on_ui = lambda title, msg: asked.append((title, msg)) or True
 
-    def run_jobs(jobs, raw, label, after):
+    def run_jobs(jobs, raw, label, after, more=False):
         chains.append(jobs)
         after([(jobs[0], "ok", "1 audio transferred")])
     app._run_update_jobs = run_jobs
@@ -127,7 +127,7 @@ def test_a_no_at_the_question_changes_nothing(tmp_path, monkeypatch):
     started, answered = [], threading.Event()
     app = SimpleNamespace(window=SimpleNamespace(_multiboot_panel=panel, select_tab=lambda t: None),
                           msg_queue=SimpleNamespace(put=lambda m: getattr(m, "fn", lambda: None)()),
-                          _run_update_jobs=lambda *a: started.append(a))
+                          _run_update_jobs=lambda *a, **k: started.append(a))
     app._ask_on_ui = lambda t, m: answered.set() or False
     assert A.App._start_multiboot_update(app, str(tmp_path / "c.raw"), "new.raw")
     assert answered.wait(5)

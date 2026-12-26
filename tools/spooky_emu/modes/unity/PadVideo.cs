@@ -255,6 +255,7 @@ public static class PadVideo {
         outcome = -1; paid = 0;
         // the ball held, the flippers dead, the ball search waiting, the game's music quiet
         if (gateBound) pGate(1);
+        r.VideoTakesFlippers();                  // PAD-2369: a blocks mode's own hold on them, given back first
         flippersOff = Glue.FlippersOff();
         Glue.SearchPause(true);
         muted = Glue.MusicSources().Where(s => s != null && !s.mute).ToList();
@@ -371,6 +372,7 @@ public static class PadVideo {
             long pts = (long)pScore() * vf.PayScale;
             if (pts < vf.PayFloor) pts = vf.PayFloor;
             if (pts > 0) { paid = r.Score(pts); on.Total += paid; }
+            LastScore = pScore(); LastPaid = paid;       // PAD-2369: for the mode's video_done blocks
             Loader.Log("vm " + vf.Slug + ": pays " + paid + " (" + pScore() + " x " + vf.PayScale + (pts == vf.PayFloor && vf.PayFloor > 0 ? ", its floor" : "") + ")");
             string word = o == 1 ? "won" : "lost";
             if (pTotal == null) { var m = on; Finish(r, word, false); r.EndVideo(m, word); return; }
@@ -472,6 +474,7 @@ public static class PadVideo {
     }
 
     // every way a play ends comes here; nothing of it stays behind. outside: a tilt, the ball's end, the game's end
+    public static long LastScore, LastPaid;      // PAD-2369: the last play's
     public static void Finish(PadRuntime r, string why, bool outside) {
         if (on == null) return;
         var m = on;

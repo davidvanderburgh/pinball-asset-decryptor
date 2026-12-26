@@ -22,7 +22,7 @@ import webui_shot  # noqa: E402
 from shot_pad2348 import LAUNCHER, save_gif  # noqa: E402
 
 #: the box each tab keeps its game in
-BOX = {"emulate_ap": "pkg", "emulate_bof": "fun", "emulate_cgc": "file", "emulate_dp": "img", "emulate_jjp": "iso", "emulate_pb": "file",
+BOX = {"emulate_ap": "pkg", "emulate_bof": "fun", "emulate_cgc": "file", "emulate_dp": "img", "emulate_jjp": "iso", "emulate_pb": "file", "emulate_pedretti": "file",
        "emulate_spike1": "card", "emulate_spooky": "file", "emulate": "card"}
 
 
@@ -62,7 +62,7 @@ def main():
         json.dump({"gain": 0.0, "muted": True}, f)
     env = {"PYTHONPATH": site.getusersitepackages(), "PAD_SPACE_KEEPER": "0", "PAD_DISK_GIVEBACK": "0",
            "PAD_UI_NO_RIG": "", "PAD_UI_CAPTURE": "", "PAD_UI_NO_PREREQS": "1", "PAD_SLOT": a.rig, "PAD_TICKET": "",
-           "PAD_LABEL": "PAD-2414", "PAD_HIDDEN": "1", "PAD_AUDIO": "0"}
+           "PAD_LABEL": os.environ.get("PAD_LABEL") or "PAD-2414", "PAD_HIDDEN": "1", "PAD_AUDIO": "0"}
     _proc, url = webui_shot.start_server(settings, scratch, extra_env=env, app_cmd=[sys.executable, launcher])
     api = lambda m, *x: webui_shot.api(url, m, *x)                  # noqa: E731
     state = lambda: webui_shot.state(url).get(a.tab) or {}          # noqa: E731

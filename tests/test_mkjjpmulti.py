@@ -7,6 +7,7 @@ build.json shape.  The ISO work (restore, stage, partclone, xorriso) is
 exercised by the tool's own `selftest` subcommand under WSL as root, and the
 real GNR pair by the item's rig run.
 """
+import time
 import argparse
 import json
 import os
@@ -740,6 +741,32 @@ def test_an_installer_missing_a_line_is_refused_not_guessed(mj, drop, why):
     with pytest.raises(mj.Refused) as e:
         mj.parse_installer(text)
     assert why in str(e.value) and "not run blind" in str(e.value)
+
+
+def test_one_iso_as_both_games_is_unpacked_once(mj, tmp_path, monkeypatch):
+    """PAD-2500: the two games of a multi-boot are read side by side; the same ISO twice was unpacked twice into one
+    folder, and the build ended on a missing sda3.raw.part."""
+    from concurrent.futures import ThreadPoolExecutor
+    import types
+    iso, unpacked = tmp_path / "Sonic-v00.925.iso", []
+    iso.write_bytes(b"iso")
+
+    def restore(pieces, raw, meter, label=""):
+        unpacked.append(raw)
+        time.sleep(0.2)
+        assert not os.path.exists(raw)
+        open(raw, "wb").write(b"root")
+    monkeypatch.setattr(mj, "restore_pieces", restore)
+    monkeypatch.setattr(mj, "piece_paths", lambda *a: [])
+    monkeypatch.setattr(mj, "cache_is_a_root", lambda raw: True)
+    monkeypatch.setattr(mj.jjpstore, "state", lambda i, base: "same" if os.path.isfile(base + "/sda3.raw") else "none")
+    for name in ("touch", "forget", "keep"):
+        monkeypatch.setattr(mj.jjpstore, name, lambda *a, **k: None, raising=False)
+    info = types.SimpleNamespace(piece_bytes=lambda part: 4)
+    with ThreadPoolExecutor(2) as pool:
+        got = [j.result() for j in [pool.submit(mj.cached_root_raw, str(iso), str(tmp_path), "m", info)
+                                    for _ in range(2)]]
+    assert got[0] == got[1] and len(unpacked) == 1
 
 
 def test_a_slot_restored_twice_is_refused(mj):

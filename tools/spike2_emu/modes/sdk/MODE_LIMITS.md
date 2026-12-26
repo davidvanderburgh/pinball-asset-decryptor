@@ -200,7 +200,7 @@ Every build below has played modes in the emulator, and Godzilla Premium/LE 1.16
 
 | Game | Screen, clip, sounds | Countdown | Ball save | Lights | Also |
 |---|---|---|---|---|---|
-| AC/DC Remastered 0.87 (Spike 3) | ✓ | no | ✓ | no | challenges, video modes, never waits |
+| AC/DC Remastered 0.87 (Spike 3) | ✓ | no | ✓ | shots | challenges, video modes, waits for multiballs only |
 | Aerosmith 1.16 | ✓ | no | ✓ | shots | buttons, scoop, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Aerosmith LE 1.15 | ✓ | no | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
 | Aerosmith LE 1.16 | ✓ | no | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
@@ -221,7 +221,7 @@ Every build below has played modes in the emulator, and Godzilla Premium/LE 1.16
 | Dungeons & Dragons Pro 1.11 | ✓ | ✓ | ✓ | all | buttons, magnet, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Elvira 1.13 | ✓ | no | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Fallout LE 0.82 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
-| Fallout LE 0.83 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
+| Fallout LE 0.83 (Spike 3) | ✓ | no | ✓ | shots | challenges, video modes, waits for multiballs only |
 | Foo Fighters LE 1.04 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes |
 | Foo Fighters LE 1.05 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Foo Fighters Pro 1.04 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes |
@@ -260,16 +260,16 @@ Every build below has played modes in the emulator, and Godzilla Premium/LE 1.16
 | Metallica Remastered 1.05 | ✓ | ✓ | ✓ | all | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Pokemon LE 0.82 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
 | Pokemon LE 0.87 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
-| Pokemon LE 0.88 (Spike 3) | no | no | ✓ | no | buttons, mechanisms, shaker, challenges, video modes, never waits |
+| Pokemon LE 0.88 (Spike 3) | ✓ | no | ✓ | shots | buttons, mechanisms, shaker, challenges, video modes, waits for multiballs only |
 | Pokemon Pro 0.87 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
-| Pokemon Pro 0.88 (Spike 3) | no | no | ✓ | no | buttons, mechanisms, shaker, challenges, video modes, never waits |
+| Pokemon Pro 0.88 (Spike 3) | ✓ | no | ✓ | shots | buttons, mechanisms, shaker, challenges, video modes, waits for multiballs only |
 | Rush LE 1.18 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
 | Rush LE 1.19 | ✓ | ✓ | ✓ | shots | buttons, magnet, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Rush Pro 1.19 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Star Wars 2025 LE 0.96 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
-| Star Wars 2025 LE 0.98 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
+| Star Wars 2025 LE 0.98 (Spike 3) | ✓ | no | ✓ | shots | challenges, video modes, waits for multiballs only |
 | Star Wars 2025 Pro 0.84 (Spike 3) | no | no | ✓ | no | challenges, video modes, waits for multiballs only |
-| Star Wars 2025 Pro 0.98 (Spike 3) | no | no | ✓ | no | challenges, video modes, waits for multiballs only |
+| Star Wars 2025 Pro 0.98 (Spike 3) | ✓ | no | ✓ | shots | challenges, video modes, waits for multiballs only |
 | Star Wars ELG 1.10 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, light shows, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Star Wars ELG 1.10 (Spike 3) | ✓ | ✓ | ✓ | shots | mechanisms, light shows, challenges, game mode places, starts on game modes completed, video modes |
 | Star Wars LE 1.30 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
@@ -291,13 +291,13 @@ Every build below has played modes in the emulator, and Godzilla Premium/LE 1.16
 | The Munsters LE 1.28 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | The Munsters Pro 1.28 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Transformers LE 0.96 (Spike 3) | no | no | ✓ | no | challenges, never waits |
-| Transformers LE 1.00 (Spike 3) | no | no | no | no | challenges, never waits |
+| Transformers LE 1.00 (Spike 3) | ✓ | no | no | shots | challenges, waits for multiballs only |
 | Uncanny X-Men LE 0.98 | ✓ | ✓ | ✓ | shots | buttons, magnet, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Uncanny X-Men Pro 0.98 | ✓ | ✓ | ✓ | shots | buttons, magnet, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Venom LE 1.07 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Venom Pro 1.07 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Walking Dead Remastered LE 0.92 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
-| Walking Dead Remastered LE 0.95 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
+| Walking Dead Remastered LE 0.95 (Spike 3) | ✓ | no | ✓ | shots | challenges, video modes, waits for multiballs only |
 
 - **Countdown no:** the game's voice never says a number on its own.
 - **When time is up:** the voice of The Beatles, Deadpool, Elvira, John Wick, Jurassic Park Pin, Led Zeppelin, Star Wars (LE, Pro and ELG), TMNT and Uncanny X-Men has no line saying the time is up, so the game's own call cannot end a mode there; a sound of your own can. The Beatles and Deadpool play every piece of their music themselves, so a mode cannot have music of its own there.

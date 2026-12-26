@@ -66,6 +66,7 @@ PROJECT_FIELDS = (
     ("spooky_emulate_file", "spooky_emulate_file_var", "path", ""),
     ("pb_emulate_file", "pb_emulate_file_var", "path", ""),
     ("cgc_emulate_file", "cgc_emulate_file_var", "path", ""),
+    ("pedretti_emulate_file", "pedretti_emulate_file_var", "path", ""),
     ("compare_a", "compare_a_var", "path", ""),
     ("compare_b", "compare_b_var", "path", ""),
     ("partition_image", "partition_image_var", "path", ""),
@@ -1155,7 +1156,7 @@ class App:
             "emulate_card", "emulate_savestates", "emulate_overrides",
             "jjp_emulate_iso", "spike1_emulate_card",
             "bof_emulate_fun", "spooky_emulate_file",
-            "pb_emulate_file", "cgc_emulate_file") if k in settings}
+            "pb_emulate_file", "cgc_emulate_file", "pedretti_emulate_file") if k in settings}
         mfr = getattr(self, "_current_mfr", None)
         section = (settings.get("manufacturers") or {}).get(
             getattr(mfr, "key", ""), {}) if mfr is not None else {}
@@ -3099,6 +3100,15 @@ class App:
         extras = service('network') if callable(service) else None
         return extras.get('error', '') if extras is not None else ''
 
+    def _refuses_other_game(self, original, assets_dir):
+        """PAD-2515: the build's first check refuses this card as another
+        game's, so there is nothing to ask about it."""
+        try:
+            return bool(self._current_mfr.refuses_other_game(
+                original, assets_dir))
+        except Exception:                               # noqa: BLE001
+            return False
+
     def _start_write(self, chain_flash_device=None, again=False,
                      chain_flash_verify=True, chain_flash_keep_data=False,
                      chain_flash_full_check=False,
@@ -3300,9 +3310,11 @@ class App:
         # card silently drops every mod that was baked into the first one.
         from .core.extract_source import other_card_recorded
         other = other_card_recorded(assets_dir, original)
-        if other and not again and not messagebox.askyesno(
-                OTHER_CARD_TITLE,
-                other_card_message(assets_dir, other, original)):
+        if (other and not again
+                and not self._refuses_other_game(original, assets_dir)
+                and not messagebox.askyesno(
+                    OTHER_CARD_TITLE,
+                    other_card_message(assets_dir, other, original))):
             return
 
         # Simon (2026-12-21): a replacement whose file can't be found stays in the
@@ -3399,6 +3411,7 @@ class App:
             def done_cb(*a, _done=done_cb, **k):
                 carry.close()
                 _done(*a, **k)
+        done_cb = App._noting_project(self, done_cb, assets_dir, output_path)
         self.pipeline = self._current_mfr.make_write_pipeline(
             original, assets_dir, output_path,
             log_cb, phase_cb, progress_cb, done_cb,
@@ -5775,6 +5788,8 @@ class App:
             return False
         raw = os.path.normpath(raw)
         if layout is not None:
+            if card and self._file_is_multiboot(self._current_mfr, card):
+                return self._start_multiboot_update(card, raw, on_multi, self._current_mfr)
             return self._start_file_update(project, card, raw, on_built)
         if card and self._card_is_multiboot(card):
             return self._start_multiboot_update(card, raw, on_multi)
@@ -5884,6 +5899,13 @@ class App:
         from .core import game_update
         return game_update.spike3_multiboot(card)
 
+    @staticmethod
+    def _file_is_multiboot(mfr, path):
+        """True when *path* is a multi-boot of a maker whose multi-boots My machines updates (PAD-2500), by what My
+        machines read of it."""
+        from .webui import multi_games
+        return multi_games.updatable(mfr, path)
+
     def _update_gate(self, projects, raw, new_label, builds=None):
         """The question an update asks after each job's transfer is planned
         and before anything is applied or built (see _run_port_chain's
@@ -5963,10 +5985,11 @@ class App:
         done.wait()
         return bool(box.get("yes"))
 
-    def _run_update_jobs(self, jobs, raw, new_label, after):
+    def _run_update_jobs(self, jobs, raw, new_label, after, more=False):
         """Start the port chain for an update's *jobs* (each naming its own
         ``project``), the question asked per job; *after(results)* on the UI
-        thread at the end."""
+        thread at the end. *more*: a multi-boot is still to be written after
+        them, so their end is a log line, not a box that waits for an OK."""
         gate = self._update_gate({j["workspace"]: j["project"] for j in jobs}, raw, new_label,
                                  builds={j["workspace"]: j.get("build", True) for j in jobs})
         self._record_path_history(write_output=os.path.dirname(jobs[0]["output"]))
@@ -5974,6 +5997,7 @@ class App:
         self._active_mode = "write"
         self._port_active = True
         self._port_words = ("Update", "Updated")
+        self._port_more = more
         self._cancel_requested = False
         self._chain_flash_after_build = None
         self._staging_failures = []
@@ -5982,7 +6006,7 @@ class App:
         threading.Thread(target=self._run_port_chain, args=(jobs[0]["project"], jobs),
                          kwargs={"gate": gate, "after": after}, daemon=True).start()
 
-    def _start_multiboot_update(self, card, raw, on_done=None):
+    def _start_multiboot_update(self, card, raw, on_done=None, mfr=None):
         """PAD-1585: Update on a machine whose card is MULTI-BOOT.  The card is
         read into the Multi-boot tab (its layout, titles, pictures and the
         stores its settings and scores live in), and every row of the new
@@ -5994,8 +6018,12 @@ class App:
         left as it is.  The results go in with Replace image (each row keeps
         its place and its settings and scores) and the card is updated IN
         PLACE (only what changed is written; a compact card's shared files
-        once).  *on_done(card, replaced, plan)* on the UI thread after."""
-        from .core import game_update, mod_port
+        once).  *on_done(card, replaced, plan)* on the UI thread after.
+
+        PAD-2500: *mfr* for a maker whose multi-boot is a file its own updater takes.  Jersey Jack's install ISO is
+        changed in place too; the others are built again into a new folder beside the old file, so every game that
+        stays needs its own file on this computer."""
+        from .core import game_update, mod_port, version_file
         panel = getattr(self.window, "_multiboot_panel", None)
         if panel is None or not hasattr(panel, "load_card"):
             messagebox.showwarning("Update", "The Multi-boot tab is not available, so this multi-boot "
@@ -6003,6 +6031,8 @@ class App:
             return False
         if not panel.load_card(card):
             return False                                # the tab said why
+        backend = panel._backend if mfr is not None else None
+        thing = "multi-boot" if backend is not None else "card"
         try:
             self.window.select_tab("multiboot")
         except Exception:                               # noqa: BLE001
@@ -6027,7 +6057,13 @@ class App:
             from .webui.multiboot_core import is_group
             rows = [(i, r.path, is_group(r)) for i, r in enumerate(panel._rows)]
             try:
-                new_label, plan = game_update.multiboot_plan(rows, raw)
+                if backend is None:
+                    new_label, plan = game_update.multiboot_plan(rows, raw)
+                else:
+                    from .webui.multiboot_core import repeats_allowed
+                    new_label, plan = version_file.multiboot_plan(
+                        mfr, rows, raw, repeats=repeats_allowed(backend), first_installed=backend.first_installed,
+                        one_version=backend.one_version)
             except game_update.UpdateRefused as e:
                 ui(lambda why=str(e): messagebox.showwarning("Update", why))
                 return
@@ -6035,9 +6071,17 @@ class App:
                          or "image %d" % (i + 1)) for i, _p, _g in rows}
             jobs, stock = [], []
             for i, kind, what in plan:
-                if kind == "project":
-                    job = mod_port.plan_ports(what, [raw], os.path.dirname(os.path.abspath(what)))[0]
-                    job.update(workspace=game_update.workspace_for(what, new_label), project=what, row=i)
+                twin = next((j for j in jobs if j["project"] == what), None) if kind == "project" else None
+                if twin is not None and backend is not None:
+                    twin["rows"].append(i)              # the same build twice on it: made once, put in both places
+                elif kind == "project":
+                    folder, where = os.path.dirname(os.path.abspath(what)), game_update.workspace_for(what, new_label)
+                    if backend is None:
+                        job = mod_port.plan_ports(what, [raw], folder)[0]
+                        job["workspace"] = where
+                    else:
+                        job = version_file.port_jobs(mfr, what, [raw], folder, where)[0]
+                    job.update(project=what, row=i, rows=[i])
                     jobs.append(job)
                 elif kind == "stock":
                     stock.append(i)
@@ -6045,12 +6089,17 @@ class App:
             for i, kind, what in plan:
                 lines.append("  %s: %s" % (names[i], {
                     "project": "its project is carried onto %s (%s)" % (new_label, what),
-                    "stock": "becomes Stern's %s as it is%s" % (new_label, (
-                        " (the app has no record of its release to check it is Stern's own: if it carries "
-                        "changes of its own, they are not kept)") if what == "unchecked" else ""),
+                    "stock": "becomes %s%s%s" % ("Stern's " if backend is None else "", new_label, (
+                        " (the app has no record of its release to check it is %s own: if it carries "
+                        "changes of its own, they are not kept)" % ("Stern's" if backend is None else "the maker's"))
+                        if what == "unchecked" else ""),
                 }.get(kind, "stays as it is: " + what)))
             if not jobs and not stock:
-                ui(lambda: messagebox.showinfo("Update", "Nothing on this card is updated:\n\n" + "\n".join(lines)))
+                ui(lambda: messagebox.showinfo("Update", "Nothing on this %s is updated:\n\n%s"
+                                               % (thing, "\n".join(lines))))
+                return
+            if backend is not None:
+                self._ask_file_multiboot(panel, card, raw, new_label, plan, names, lines, jobs, stock, on_done, ui)
                 return
             first = any(i == 0 and kind in ("project", "stock") for i, kind, _w in plan)
             # a release laid out differently does not fit the card's partitions: that one is built again
@@ -6106,12 +6155,97 @@ class App:
                         "card from the tab." % (getattr(panel, "_msg", "") or "the Multi-boot tab refused it"))
 
             if jobs:
-                ui(lambda: self._run_update_jobs(jobs, raw, new_label, finish))
+                ui(lambda: self._run_update_jobs(jobs, raw, new_label, finish, more=True))
             else:
                 ui(lambda: finish([]))
 
         threading.Thread(target=work, daemon=True).start()
         return True
+
+    def _noting_project(self, done_cb, assets_dir, output_path):
+        """*done_cb*, leaving beside a finished build the record of the project it was made from (PAD-2500). A maker
+        whose builds are updated in place writes a fuller one itself."""
+        if getattr(self._current_mfr, "supports_build_update", bool)():
+            return done_cb
+
+        def done(success, *a, **k):
+            if success:
+                from .core import build_record
+                build_record.note_project(output_path, assets_dir)
+            done_cb(success, *a, **k)
+        return done
+
+    def _ask_file_multiboot(self, panel, card, raw, new_label, plan, names, lines, jobs, stock, on_done, ui):
+        """The rest of :meth:`_start_multiboot_update` for the makers whose multi-boot is an install ISO or an update
+        file (worker thread): what stops it, the question, then the projects, the swaps and the new file."""
+        from .core import game_update
+        from .webui.multiboot_core import rebuild_blockers, row_paths
+        backend = panel._backend
+        thing, rebuild = backend.out_noun, not backend.update
+        moved = {i for i, kind, _w in plan if kind in ("project", "stock")}
+        if rebuild:
+            # built again from every game's own file: a file that is gone stops it before anything is asked or made
+            gone = ["  %s: %s" % (names[i], p or "its file was not recorded")
+                    for i, r in enumerate(panel._rows) if i not in moved and not r.keep
+                    for p in row_paths(r) if not p or not os.path.isfile(p)]
+            why = ("The multi-boot is built again from every game's own file, and these are not on this computer:"
+                   "\n\n%s\n\nPut them back, or pick them again with Replace image on the Multi-boot tab."
+                   % "\n".join(gone)) if gone else "\n".join(rebuild_blockers(panel.form()))
+            if why:
+                ui(lambda: messagebox.showwarning("Update", "%s\n\nNothing was changed." % why))
+                return
+            stem = os.path.splitext(os.path.basename(card))[0]
+            folder = game_update.workspace_for(os.path.join(os.path.dirname(os.path.abspath(card)), stem), new_label)
+            how = "a new file is then built in:\n    %s\n\nThe old one stays as it is" % folder
+        else:
+            how = "the %s is then changed in place: only what changed is written" % thing
+        first = ("\n\nInstall %s on the machine before this %s: the first game is the version installed there."
+                 % (new_label, thing)) if backend.first_installed and 0 in moved else ""
+        if not self._ask_on_ui(
+                "Update the multi-boot to %s?" % new_label,
+                "%s is a multi-boot. Its games:\n\n%s\n\nEach game keeps its place in the menu, its title, its picture "
+                "and its settings and high scores, and %s.%s\n\nStart?"
+                % (os.path.basename(card), "\n".join(lines), how, first)):
+            return
+
+        def refused(what):
+            messagebox.showwarning(
+                "Update", "The multi-boot was not updated: %s\n\nNothing in it was written. The updated games are in the "
+                "Multi-boot tab's list; fix what it says there, then build it from the tab."
+                % (what or getattr(panel, "_msg", "") or "the Multi-boot tab refused it"))
+
+        def finish(results):                            # UI thread
+            replaced = {i: j["output"] for j, st, _d in results if st == "ok" for i in j["rows"]}
+            replaced.update((i, raw) for i in stock)
+            failed = [names[i] for j, st, _d in results if st != "ok" for i in j["rows"]]
+            if failed:
+                self.msg_queue.put(LogMsg("Not updated (see above): %s." % ", ".join(failed), "warning"))
+            if not replaced:
+                return
+            for i, path in sorted(replaced.items()):
+                if not panel.replace_image(path, i):
+                    refused(getattr(panel, "_msg", ""))
+                    return
+            if not rebuild:
+                self.msg_queue.put(LogMsg("Updating %s in place: %s." % (
+                    card, ", ".join(names[i] for i in sorted(replaced))), "info"))
+                ok = panel.update_card(after=(lambda: on_done(card, replaced, plan)) if on_done else None)
+            else:
+                # the machine's updater looks for a name of its maker's own, so the version goes on the folder
+                fresh_name = 0 in replaced or backend.name_says_version
+                out = os.path.join(folder, backend.output_name(panel._rows[0].path) if fresh_name
+                                   else os.path.basename(card))
+                os.makedirs(folder, exist_ok=True)
+                self.msg_queue.put(LogMsg("Building %s." % out, "info"))
+                panel._out_var.set(out)
+                ok = panel._build_card(after=(lambda: on_done(out, replaced, plan)) if on_done else None)
+            if not ok:
+                refused("")
+
+        if jobs:
+            ui(lambda: self._run_update_jobs(jobs, raw, new_label, finish, more=True))
+        else:
+            ui(lambda: finish([]))
 
     def _port_targets(self):
         """``(raws, out_dir)`` for the one-click port and What's new (PAD-1388):
@@ -6599,7 +6733,7 @@ class App:
             try:
                 while True:
                     pipe = self._current_mfr.make_write_pipeline(
-                        raw, ws, out, log_cb, phase_cb, progress_cb, step_done)
+                        raw, ws, out, log_cb, phase_cb, progress_cb, App._noting_project(self, step_done, ws, out))
                     try:
                         run_sub(pipe)
                         break
@@ -7889,9 +8023,10 @@ class App:
                 if success:
                     self.window.set_status(done)
                     self.window.append_log(summary, "success")
-                    messagebox.showinfo(
-                        "Port Complete" if verb == "Port"
-                        else "%s: done" % verb, summary)
+                    if not (verb == "Update" and getattr(self, "_port_more", False)):
+                        messagebox.showinfo(
+                            "Port Complete" if verb == "Port"
+                            else "%s: done" % verb, summary)
                 else:
                     self.window.set_status("%s finished with problems" % verb)
                     self.window.append_log(summary, "error")
@@ -8223,7 +8358,7 @@ class App:
 
     def _offer_bigger_card(self, chain_flash=None):
         """A build refused because it doesn't fit the card's games partition
-        (Stern Spike 2, PAD-176) where a bigger SD card size would fit it:
+        (Stern Spike 2, PAD-176; Spike 3, PAD-2509) where a bigger SD card size would fit it:
         ask once, in place of the Write Failed dialog, whether to build for
         that size.  Yes sets the Write tab's SD card size (saved, like the
         user choosing it) and starts the same build again, with the flash it
@@ -8259,8 +8394,8 @@ class App:
         # not a 16 GB choice that would stay saved and grow the next 8 GB one
         choice, said = fits, "%s" % cs.words(fits)
         try:
-            if cs.target_for(self.window.write_upd_var.get().strip(),
-                             fits) is None:
+            if refusal.target_for(self.window.write_upd_var.get().strip(),
+                                  fits) is None:
                 choice, said = "", "the original's own (%s)" % cs.words(fits)
         except (cs.CardSizeError, OSError):
             pass
@@ -9731,6 +9866,13 @@ class App:
                 self._settings["cgc_emulate_file"] = cgc_var.get().strip()
             except Exception:
                 pass
+        # The Pedretti Gaming emulator's update, likewise (PAD-2510).
+        ped_var = getattr(self.window, "pedretti_emulate_file_var", None)
+        if ped_var is not None:
+            try:
+                self._settings["pedretti_emulate_file"] = ped_var.get().strip()
+            except Exception:
+                pass
         # Every per-project field, globally: the fallback for having no
         # project, and the first launch's migration (apply_project_fields).
         try:
@@ -10842,11 +10984,12 @@ class App:
     #: card_size.ENV, spelled out so the setting is applied before (and
     #: without) the Stern plugin being imported.
     _CARD_SIZE_ENV = "PAD_STERN_CARD_SIZE"
-    _CARD_SIZES = ("8G", "16S", "16G", "32G", "64G")
+    #: "128G" / "256G": a Spike 3 card's (spike3_card_size.CHOICES)
+    _CARD_SIZES = ("8G", "16S", "16G", "32G", "64G", "128G", "256G")
 
     @classmethod
     def _norm_card_size(cls, val):
-        """A saved or chosen card size: "8G" / "16S" / "16G" / "32G" / "64G", anything else "".
+        """A saved or chosen card size: one of :attr:`_CARD_SIZES`, anything else "".
         Always "" where a card can't be grown (macOS: no loop devices, and
         the Write tab doesn't offer the option there)."""
         from .webui.tabs.write import card_size_supported

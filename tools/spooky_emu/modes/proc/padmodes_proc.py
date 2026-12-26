@@ -686,6 +686,28 @@ def make_sounds_mode(game):
     return _sounds_class(AdvancedMode)(game)
 
 
+KEYS_PRIORITY = 40000            # above the game's switch monitor (32767), below its tilt (99998)
+
+
+def _keys_class(base):
+    class PadKeys(base):
+        """The buttons a video mode or an open menu takes, before any of the game's modes hears them."""
+
+        def __init__(self, game, rt, video, menu):
+            super(PadKeys, self).__init__(game=game, priority=KEYS_PRIORITY, mode_type=getattr(base, "Manual", 3))
+            self.names = []
+            for what, names, down, up in (("video mode", video, rt.pad_swallow, rt.pad_swallow),
+                                          ("menu", menu, rt.pad_menu_down, rt.pad_menu_up)):
+                for n in names:
+                    try:
+                        self.add_switch_handler(name=n, event_type="active", delay=None, handler=down)
+                        self.add_switch_handler(name=n, event_type="inactive", delay=None, handler=up)
+                        self.names.append(n)
+                    except Exception:
+                        log("%s button %s: no such switch on this game" % (what, n))
+    return PadKeys
+
+
 def _sounds_class(base):
     class PadSounds(base):
         """Shot sounds (a switch, in one of the game's modes or any time) and the flipper buttons' sounds in attract."""
@@ -1043,7 +1065,7 @@ def page_wanted():
     result, spoken scores)."""
     # PAD-2130, PAD-2131, PAD-2132, PAD-2133, PAD-2134, PAD-2164, PAD-2138
     return bool(LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or COMP["on"] or SAVED["on"] or PRACTICE["on"]
-                or IDLE["on"] or SETTINGS["rows"] or snd_rows_on() or ac_any() or TYPES["items"])
+                or IDLE["on"] or SETTINGS["rows"] or snd_rows_on() or ac_any() or TYPES["items"] or TYPES["tables"])
 
 
 def join(game, mode_dir=None):
@@ -1634,14 +1656,15 @@ class PracticeMenu(object):
 # A mode with a game_type line is a line of its own on the menu practice mode uses.  A game started on it starts the mode
 # on each player's first ball; with game_over = yes that ball is the player's last, as in a practice game, but its scores
 # count.  score_table keeps the best mode totals of those games in a file beside the settings, takes a new place's
-# initials after the game, and shows the table in attract.
+# initials after the game, and shows the table in attract.  A mode with a score_table and no game_type keeps the best
+# runs of every game but a practice game (PAD-2491).
 GT_MAX = 9
 ST_IDLE = 20.0                  # no press for this long: the initials are taken as they are
-ST_FIRST = 15.0                 # the first table, this long into attract
+ST_FIRST = 15.0                 # the first table, this long into attract, and at most this long between two tables
 ST_REPEAT, ST_RUN = 0.6, 0.12   # a flipper held this long runs through the letters, one each ST_RUN
 ST_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 <"      # < takes the last letter back
 TYPES = {"items": [], "title": {}, "look": {}, "game": None, "over": False, "had": set(), "tables": [], "best": {},
-         "new": [], "pics": {}, "dir": ""}
+         "new": [], "pics": {}, "dir": ""}      # best: {(mode file, player): total}; new: a player's places, made and not entered
 
 
 def gt_text(key, stock=""):
@@ -1654,15 +1677,16 @@ def load_types(title, modes, d):
                  dir=d)
     for m in modes:
         c = m["cfg"]
-        if not (c.get("game_type") or "").strip() or len(TYPES["items"]) >= GT_MAX:
-            continue
-        TYPES["items"].append(m)
+        if (c.get("game_type") or "").strip():
+            if len(TYPES["items"]) >= GT_MAX:
+                continue
+            TYPES["items"].append(m)
         places = min(10, to_int(c.get("score_table"), 0))
         if places <= 0:
             continue
         path = os.path.join(os.path.dirname(LEVELS["path"] or settings_path(d)),
                             "pad_scores_%s.txt" % os.path.splitext(m["file"])[0])
-        t = {"m": m, "places": places, "rows": [], "every": max(5, to_int(c.get("score_table_every"), 45)),
+        t = {"m": m, "places": places, "rows": [], "lit": -1, "every": max(5, to_int(c.get("score_table_every"), 45)),
              "secs": max(2, to_int(c.get("score_table_seconds"), 8)), "next": 0.0, "path": path}
         if os.path.isfile(path):
             try:
@@ -1671,6 +1695,8 @@ def load_types(title, modes, d):
                 log("score table: %s cannot be read; it starts empty" % path)
         TYPES["tables"].append(t)
     if not TYPES["items"]:
+        if TYPES["tables"]:
+            log("score tables: %d, of the modes' best runs in any game" % len(TYPES["tables"]))
         return
     look = {"panel_color": gt_text("game_type_panel_color", "000000e0"), "title_color": gt_text("game_type_title_color", "ffdc00"),
             "value_color": gt_text("game_type_pick_color", "ffffff"), "timer_color": gt_text("game_type_hint_color", "c8c8c8")}
@@ -1680,6 +1706,27 @@ def load_types(title, modes, d):
         look[k] = gt_text(v)
     TYPES["look"] = look
     log("game types: %d on the menu, %d with a score table" % (len(TYPES["items"]), len(TYPES["tables"])))
+
+
+def st_counts(m):
+    """Whether a run of the mode counts for its table in this game: a game type's in its own game only (PAD-2491)."""
+    if (m["cfg"].get("game_type") or "").strip():
+        return m is TYPES["game"]
+    return PRACTICE["game"] is None and to_int(m["cfg"].get("score_table"), 0) > 0
+
+
+def st_places(best):
+    """{(mode file, player): total} -> [{"p": player, "at": [(table, total, place)]}]: the places left once all the
+    players' totals are in, a player's best place first, so each player is asked for the initials once (PAD-2491)."""
+    out = {}
+    for t in TYPES["tables"]:
+        rows = [list(x) for x in t["rows"]]
+        for f, p in sorted(k for k in best if k[0] == t["m"]["file"]):
+            st_put(rows, best[f, p], (p,), t["places"])
+        for i, (n, who) in enumerate(rows):
+            if isinstance(who, tuple):
+                out.setdefault(who[0], []).append((t, n, i))
+    return [{"p": p, "at": sorted(out[p], key=lambda x: x[2])} for p in sorted(out)]
 
 
 def st_put(rows, total, who, places):
@@ -2552,6 +2599,7 @@ def _page_class(base):
             self.co_until, self.co_drawn = 0.0, None        # PAD-2137: co-op's result in attract
             self.pr_held, self.pr_last, self.pr_chord, self.pr_opening = None, 0.0, False, False   # PAD-2132
             self.st_cur, self.st_until, self.st_in, self.shows = None, 0.0, False, ""        # PAD-2367: a score table
+            self.st_gap = 0.0
             self.st_begin()
             if not (self.left and self.right):
                 log("settings page: no flipper buttons found (left %s, right %s); title.cfg's levels only" % (
@@ -2799,24 +2847,38 @@ def _page_class(base):
             self.st_both, self.st_step = False, 0.0
 
         def st_enter(self, why):
-            """The first place made goes into its table, as typed so far."""
-            t, p, total = TYPES["new"].pop(0)
+            """The first player's places go into their tables, as typed so far."""
+            new = TYPES["new"].pop(0)
             who = self.st_typed.strip() or "---"
-            i = st_put(t["rows"], total, who, t["places"])
-            if i >= 0:
-                log('score table: player %d\'s %d entered as "%s": place %d (%s)' % (p + 1, total, who, i + 1, why))
-                st_save(t)
+            for t, total, _i in new["at"]:
+                i = st_put(t["rows"], total, who, t["places"])
+                if i >= 0:
+                    t["lit"] = i
+                    log('score table: player %d\'s %d entered as "%s": place %d of "%s" (%s)' % (
+                        new["p"] + 1, total, who, i + 1, t["m"]["name"], why))
+                    st_save(t)
             self.st_begin()
             if not TYPES["new"]:
-                self.st_show(t, i)
+                self.st_lit()
+
+        def st_lit(self):
+            """The next table with a new place, once, with that place lit -> whether there was one."""
+            for t in TYPES["tables"]:
+                if t["lit"] >= 0:
+                    i, t["lit"] = t["lit"], -1
+                    self.st_show(t, i)
+                    return True
+            return False
 
         def st_game_start(self):
             while TYPES["new"]:                 # Start was pressed before the initials were in: kept as they are
                 self.st_enter("a new game started")
+            for t in TYPES["tables"]:
+                t["lit"] = -1
             self.st_hide()
 
         def st_up(self):
-            return bool(TYPES["new"]) or self.st_cur is not None
+            return bool(TYPES["new"]) or self.st_cur is not None or any(t["lit"] >= 0 for t in TYPES["tables"])
 
         def st_show(self, t, lit):
             if not t["rows"]:
@@ -2832,6 +2894,7 @@ def _page_class(base):
         def st_hide(self):
             if self.st_cur is not None:
                 self.st_cur["next"] = time.time() + self.st_cur["every"]
+                self.st_gap = time.time() + min(ST_FIRST, self.st_cur["every"])     # the game's own attract, between two
                 self.st_cur = None
             if self.shows:                      # not when another screen of ours has taken its place
                 self.pad_clear()
@@ -2862,9 +2925,14 @@ def _page_class(base):
                 if now >= self.st_until:
                     self.st_hide()
                 return
-            if (at is not None and at.cur >= 0) or st_attract_off():
+            if any(t["lit"] >= 0 for t in TYPES["tables"]):
+                if at is not None:
+                    at.stop("a score table with a new place")
+                self.st_lit()
                 return
-            for t in TYPES["tables"]:
+            if (at is not None and at.cur >= 0) or st_attract_off() or now < self.st_gap:
+                return
+            for t in sorted(TYPES["tables"], key=lambda t: t["next"]):      # the one that has waited longest
                 if now >= t["next"]:
                     t["next"] = now + t["every"]
                     self.st_show(t, -1)
@@ -2896,7 +2964,7 @@ def _page_class(base):
             if now - self.st_last >= ST_IDLE:
                 self.st_enter("%d s with no press" % ST_IDLE)
                 return
-            t, p, total = TYPES["new"][0]
+            p, (t, total, i) = TYPES["new"][0]["p"], TYPES["new"][0]["at"][0]
             c = ST_LETTERS[self.st_at]
             key = (p, total, self.st_typed, c)
             if key == self.st_drawn:
@@ -2906,7 +2974,6 @@ def _page_class(base):
             out += ["-"] * (3 - len(out))
             look = dict((k, v) for k, v in t["m"]["cfg"].items() if k in (
                 "panel_color", "title_color", "value_color", "timer_color", "font_title", "font_value", "font_timer"))
-            i = st_put(list(t["rows"]), total, "", t["places"])
             try:
                 self.pad_show("PLAYER %d - PLACE %d" % (p + 1, i + 1), "  ".join(out), [], look, self.ST_HELP)
                 self.shows = "initials"
@@ -3626,7 +3693,14 @@ def _runtime_class(base):
                                                      "running": _running_modes,
                                                      "side": lambda g: self.pad_side_key(),
                                                      "setting": setting_value,          # PAD-2367
-                                                     "all_played": self.pad_all_got}), modes)
+                                                     "all_played": self.pad_all_got,
+                                                     "online": self.pad_online_add,     # PAD-2369
+                                                     "text_only": lambda: unity_client(self.game) is not None}), modes)
+            # PAD-2369: a blocks mode's gauge, menu and clip over whatever is drawn, and who has the flippers off
+            self.over_layer = self.over_base = self.over_key = None
+            self.block_clip = None          # (mode, its layer, when it goes or 0)
+            self.flips_off, self.flips_video, self.flips_at = False, False, 0.0
+            self.menu_mix = False           # an open menu holds the ball's ejects
             self.blocks.store = SAVED["store"]                         # PAD-2133: None when the row is off
             if self.blocks.clock is not None:                          # PAD-2392: Try it watches: one clock for all
                 globals()["time"] = self.blocks.clock
@@ -3651,12 +3725,9 @@ def _runtime_class(base):
                 for n in ((m.get("vmode") or {}).get("buttons") or ()):
                     if n and n not in vb:
                         vb.append(n)
-            for n in vb:
-                try:
-                    self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.pad_swallow)
-                    self.add_switch_handler(name=n, event_type="inactive", delay=None, handler=self.pad_swallow)
-                except Exception:
-                    log("video mode button %s: no such switch on this game" % n)
+            # PAD-2369: its own mode, above the game's switch monitor (Houdini's, at 32767, adds a player on Start
+            # and stops the press there: ours never heard it)
+            self.pad_keys = _keys_class(base)(self.game, self, vb, self.blocks.menu_buttons())
             log("switch handlers on %s" % (" ".join(seen) or "-"))
             if any(m.get("in_place_of") for m in modes) or self.blocks.claims():
                 self.pad_hook_queue()
@@ -3690,8 +3761,15 @@ def _runtime_class(base):
         # ------------------------------------------------------------ the game's events
         def mode_started(self):
             log("PadRuntime started with the game (mode queue)")
+            self.pad_keys_join()
+
+        def pad_keys_join(self):
+            if self.pad_keys.names and self.pad_keys not in _items(self.game.modes):
+                self.game.modes.add(self.pad_keys)
 
         def mode_stopped(self):
+            if self.pad_keys.names:
+                self.game.modes.remove(self.pad_keys)
             self.pad_stop_all("the game ended")
             self.layer = None                       # PAD-2375: apiav keeps showing what no one takes away
 
@@ -3921,17 +3999,14 @@ def _runtime_class(base):
             P["again"], P["again_at"] = P["game"], time.time() + PR_AGAIN
 
         def st_game_end(self):
-            """PAD-2367: the places the players' best totals make, each asked for its initials once in attract."""
+            """PAD-2367: the places the players' best totals make, each player asked for the initials once in attract."""
+            TYPES["new"] = st_places(TYPES["best"])
+            took = dict(((t["m"]["file"], x["p"]), i) for x in TYPES["new"] for t, _n, i in x["at"])
             for t in TYPES["tables"]:
-                if t["m"] is not TYPES["game"]:
-                    continue
-                for p in sorted(TYPES["best"]):
-                    n = TYPES["best"][p]
-                    i = st_put(list(t["rows"]), n, "", t["places"])
-                    log("score table: player %d's %d %s" % (p + 1, n, 'makes place %d of "%s"' % (i + 1, t["m"]["name"])
-                                                            if i >= 0 else "makes no place"))
-                    if i >= 0:
-                        TYPES["new"].append((t, p, n))
+                for k in sorted(k for k in TYPES["best"] if k[0] == t["m"]["file"]):
+                    log("score table: player %d's %d %s" % (k[1] + 1, TYPES["best"][k], 'makes place %d of "%s"' % (
+                        took[k] + 1, t["m"]["name"]) if k in took else 'makes no place of "%s"' % t["m"]["name"]))
+            TYPES["best"] = {}
             pg = _state.get("page")
             if TYPES["new"] and pg is not None:
                 pg.st_begin()
@@ -3997,6 +4072,12 @@ def _runtime_class(base):
                     continue
                 if fd is not None and fd.online_add(count, n):
                     log('"%s": online %s: %s %+d (now %d)' % (m["name"], when, count, n, fd.counts.get(count, 0)))
+
+        def pad_online_add(self, m, count, n):
+            """PAD-2369: a blocks mode's online_add: *n* more on the score feed's *count*, while the feed is on."""
+            fd = _state.get("feed")
+            if fd is not None and fd.online_add(count, n):
+                log("online co-op: %s adds %d to %s (%d this game)" % (m["name"], n, count, fd.counts.get(count, 0)))
 
         def evt_ball_saved(self):
             self.pad_event("ball_saved")
@@ -4115,8 +4196,115 @@ def _runtime_class(base):
         def pad_swallow(self, sw):
             return True if self.pad_video is not None else None     # True: SwitchStop, the game's modes never see it
 
+        # PAD-2369: an open menu's buttons (True: SwitchStop, the game's modes never see it)
+        def pad_menu_down(self, sw):
+            try:
+                return True if self.blocks.menu_down(sw.name) else None
+            except Exception:
+                log("menu button failed: %s" % traceback.format_exc())
+
+        def pad_menu_up(self, sw):
+            return True if self.blocks.menu_up(sw.name) else None
+
+        def pad_menu_hold(self, m, on):
+            """The ball kept where it is while a menu is up: every eject waits, as with hold_ball."""
+            if on and self.mix.hold_m is None:
+                self.mix.hold(m, True)
+                self.menu_mix = self.mix.hold_m is not None
+            elif not on and self.menu_mix:
+                self.menu_mix = False
+                if self.mix.hold_m is not None:
+                    self.mix.release("the menu closed")
+
+        def pad_flips(self):
+            """The flippers off while a mode's blocks (or a held menu) want them off, and back after; a video mode,
+            the practice menu, a tilt and the ball's end have the last word."""
+            want, now = self.blocks.flippers_off() and self.pad_playing(), time.time()
+            if not want and not self.flips_off:
+                return
+            if self.pad_video is not None:          # it turns them off, and on as it ends
+                self.flips_video = True
+                return
+            try:
+                if want:
+                    again = self.flips_video or (getattr(self.game, "flippers_enabled", None) is True
+                                                 and now - self.flips_at >= 0.25)
+                    if not self.flips_off or again:
+                        self.flips_at = now
+                        self.game.enable_flippers(False)
+                        if not self.flips_off:
+                            log("blocks: the flippers are off")
+                elif self.pad_playing() and not PRACTICE["flip_off"]:
+                    self.game.enable_flippers(True)
+                    log("blocks: the flippers are on")
+            except Exception:
+                log("blocks: the flippers would not switch: %s" % traceback.format_exc())
+            self.flips_off, self.flips_video = want, False
+
+        def pad_block_clip(self, m, name, loop):
+            """A blocks mode's own clip (or picture) over the whole screen; None: off. True when it is up."""
+            self.block_clip = None
+            if name is None or unity_client(self.game) is not None:
+                return False
+            path = os.path.join(m["dir"], name)
+            try:
+                dmd = AV.dmd_of(self.game)
+                if name.lower().endswith((".png", ".jpg", ".jpeg")):
+                    f = dmd.Animation().load(path).frames[0]
+                    W, H = _display_size(self.game)
+                    lay = self._pad_place(dmd, dmd.FrameLayer(opaque=False, frame=f), (0, 0, 100, 100), W, H,
+                                          f.width, f.height, frame=f)
+                    until = 0.0
+                else:
+                    lay = self._pad_movie(dmd, path, loop, (0, 0, 100, 100))
+                    secs = 0 if loop else getattr(dmd, "movie_secs", lambda p: AV.movie_facts(p)[2])(path)
+                    until = time.time() + secs if secs > 0 else 0.0
+            except Exception:
+                log("%s: clip %s failed: %s" % (m["name"], name, traceback.format_exc()))
+                return False
+            self.block_clip = (m, lay, until)
+            return True
+
+        def pad_over(self):
+            """What a blocks mode has over the screen: (its key, the layers), or (None, [])."""
+            b = self.blocks
+            menu, gauge, clip = b.menu_view(), b.gauge, self.block_clip
+            if menu is None and gauge is None and clip is None:
+                return None, []
+            key = (menu, None if gauge is None else (gauge[0]["file"],) + gauge[1:], None if clip is None else id(clip[1]))
+            if key == self.over_key:
+                return key, None
+            layers = [] if clip is None else [clip[1]]
+            for boxes in over_boxes(menu, gauge, _display_size(self.game)[1]):
+                layers.append(self.pad_boxes(boxes))
+            return key, layers
+
+        def pad_boxes(self, boxes):
+            return boxes_layer(self.game, boxes)
+
+        def pad_over_draw(self):
+            """The layers of pad_over on the runtime's own."""
+            key, layers = self.pad_over()
+            if key is None:
+                self.over_key = self.over_layer = self.over_base = None
+                return
+            if layers is None:
+                if self.layer is self.over_base and self.over_layer is not None:
+                    self.layer = self.over_layer
+                    return
+                layers = self.over_parts
+            self.over_key, self.over_parts, self.over_base = key, layers, self.layer
+            W, H = _display_size(self.game)
+            self.layer = self.over_layer = self.pad_dmd().GroupedLayer(
+                W, H, ([self.layer] if self.layer is not None else []) + layers, opaque=False)
+
+        def pad_dmd(self):
+            return AV.dmd_of(self.game)
+
         def pad_switch(self, sw):
             if self.pad_video is not None:          # PAD-1675: the ball is held; the buttons are the video mode's
+                return None
+            if self.blocks.menu_takes(sw.name):     # PAD-2369: it moves the menu
                 return None
             try:
                 if self.pad_playing():
@@ -4575,10 +4763,13 @@ def _runtime_class(base):
         def pad_stop(self, m, why):
             if not m["running"]:
                 return
+            result = None
             if self.pad_video is not None and self.pad_video.m is m:     # PAD-1675: from outside, or its own end
                 play, self.pad_video = self.pad_video, None
                 play.finish(why or "the mode ended", why not in ("won", "lost"))
                 self.pad_show_play(None)
+                if why in ("won", "lost") and m.get("blocks") is not None:       # PAD-2369: played to its end
+                    result = (why == "won",) + tuple(play.result)
             m["running"] = False
             m["ended_at"] = time.time()           # cooldown (PAD-1508)
             ow = m.get("end_why") or why or ""      # PAD-2137: online won / end
@@ -4588,9 +4779,9 @@ def _runtime_class(base):
                 self.pad_online(m, "won")
             self.pad_online(m, "end")
             m["end_why"] = None
-            if m is TYPES["game"]:                # PAD-2367: the player's best total of the game
-                p = m.get("run_player", 0)
-                TYPES["best"][p] = max(TYPES["best"].get(p, 0), int(m["total"]))
+            if st_counts(m):                      # PAD-2367: the player's best run of the game
+                k = (m["file"], m.get("run_player", 0))
+                TYPES["best"][k] = max(TYPES["best"].get(k, 0), int(m["total"]))
             for x in self.pad_modes:              # a mode inside this one ends with it (PAD-1508)
                 if x.get("inside_mode") is m and x["running"]:
                     self.pad_stop(x, "the mode it runs inside ended")
@@ -4598,6 +4789,8 @@ def _runtime_class(base):
                 log("%s: ended (%s), %d shot(s), total %d" % (m["name"], why, m["made"], m["total"]))
                 self.pad_sound(m, "sound_end")
             if m.get("blocks") is not None:
+                if result is not None:
+                    self.blocks.video_done(m, *result)
                 self.blocks.ended(m)
             self.pad_board(m, won)
             self.mix.stopped(m)                    # PAD-2367
@@ -4687,7 +4880,8 @@ def _runtime_class(base):
                 self.ip_tick(now)                           # PAD-2164
                 for m in self.pad_modes:
                     if (m["running"] and m["seconds"] > 0 and not (m.get("mb_served") and m.get("mb_on"))
-                            and not IDLE["paused"]):        # PAD-2164: ours wait with the game's
+                            and not IDLE["paused"]          # PAD-2164: ours wait with the game's
+                            and self.blocks.menu is None):  # PAD-2369: ... and while a menu is up
                         m["left"] -= dt
                         for a in m.get("sound_at", ()):     # PAD-1508: a sound at N seconds left
                             if not a["done"] and a["secs"] < m["seconds"] and m["left"] <= a["secs"]:
@@ -4714,6 +4908,12 @@ def _runtime_class(base):
                             m["prog_until"] = 0.0
                 if self.blocks.modes:                 # PAD-2039
                     self.blocks.tick()
+                    self.pad_flips()                                       # PAD-2369
+                    if self.block_clip is not None and self.block_clip[2] and now >= self.block_clip[2]:
+                        self.blocks.clip_over()
+                    if self.over_key is not None or self.blocks.menu is not None or (
+                            unity_client(self.game) is None and (self.blocks.gauge or self.block_clip)):
+                        self.pad_draw(timer_only=True)
                     if self.panel_key is None and self.shown is not None and self.shown["running"]:
                         self.pad_draw()
                 if self.shown is not None and self.shown["running"] and (
@@ -5197,10 +5397,38 @@ def _runtime_class(base):
                 self.pad_show_play(self.pad_video)
                 return
             try:
+                tcp = unity_client(self.game)
+                if tcp is not None and self.pad_menu_text(tcp):      # PAD-2369
+                    return
+                AV.drawing(self, True)
+                if self.over_layer is not None and self.layer is self.over_layer:
+                    self.layer = self.over_base
                 self._pad_draw(timer_only)
+                if tcp is None:
+                    self.pad_over_draw()
             except Exception:
                 log("panel failed: %s" % traceback.format_exc())
                 self.layer = None
+            finally:
+                AV.drawing(self, False)
+
+        def pad_menu_text(self, tcp):
+            """PAD-2369: a menu on a screen that takes text only (Alice Cooper): its title, then its choices."""
+            menu = self.blocks.menu_view()
+            if menu is None:
+                if self.over_key is not None:
+                    self.over_key = self.panel_key = None
+                return False
+            now = time.time()
+            if menu != self.over_key or now - self.unity_sent >= UNITY_REFRESH:
+                self.over_key = menu
+                title, items, rgb, secs = menu
+                lines = {0: ("%s   %d" % (title, secs), 0xffffff)}
+                for i, (text, on) in enumerate(items):
+                    lines[i + 1] = ("> %s <" % text if on else text, rgb if on else 0x909090)
+                unity_panel(tcp, {"cfg": {}, "title": "", "total": 0}, -1, (False, None, lines))
+                self.unity_sent = now
+            return True
 
         def _pad_draw(self, timer_only):
             m = self.shown
@@ -6479,6 +6707,61 @@ def panel_layer(game, m, secs, scr=None):
     return layer
 
 
+# PAD-2369: a blocks mode's gauge and menu, as boxes both displays draw (padmodes_dp.py has its own boxes_layer): a
+# list a layer, its first item the box it covers; (x, y, w, h, colour, text or None), in percent of the screen
+def over_boxes(menu, gauge, height):
+    out = []
+    if gauge is not None:
+        m, pips, rgb, lit = gauge
+        y = 3 if m["cfg"].get("panel", "middle") == "bottom" else 90
+        step = 40.0 / pips
+        row = [(29, y, 42, 7, (0, 0, 0, 200), None)]
+        for i in range(pips):
+            c = rgb if i < lit else 0x383838
+            row.append((30 + step * i + step * 0.08, y + 1.5, step * 0.84, 4, (c >> 16 & 255, c >> 8 & 255, c & 255, 255), None))
+        out.append(row)
+    if menu is not None:
+        title, items, rgb, secs = menu
+        if height < 200 and len(items) > 4:          # Dutch Pinball's colour DMD: four lines of it can be read
+            at = [on for _t, on in items].index(True)
+            top = max(0, min(at - 2, len(items) - 4))
+            items = items[top:top + 4]
+        lh = 11.0 if height >= 200 else 18.0
+        h = lh * (len(items) + 1) + 4
+        y = max(0.0, (100 - h) / 2)
+        c = (rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
+        box = [(20, y, 60, h, (0, 0, 0, 235), None), (22, y + 2, 48, lh, (255, 255, 255, 255), title),
+               (70, y + 2, 8, lh, c + (255,), "%d" % secs)]
+        for i, (text, on) in enumerate(items):
+            top = y + 2 + lh * (i + 1)
+            if on:
+                box.append((22, top + lh * 0.05, 56, lh * 0.9, tuple(v // 3 for v in c) + (255,), None))
+            box.append((24, top, 52, lh, (c if on else (170, 170, 170)) + (255,), text))
+        out.append(box)
+    return out
+
+
+def boxes_layer(game, boxes):
+    dmd = AV.dmd_of(game)
+    W, H = _display_size(game)
+    x0, y0, w0, h0 = [int(v) for v in (boxes[0][0] * W / 100.0, boxes[0][1] * H / 100.0, boxes[0][2] * W / 100.0,
+                                       boxes[0][3] * H / 100.0)]
+    frame = dmd.Frame(max(8, w0), max(8, h0))
+    for x, y, w, h, c, text in boxes:
+        x, y, w, h = int(x * W / 100.0) - x0, int(y * H / 100.0) - y0, max(1, int(w * W / 100.0)), max(1, int(h * H / 100.0))
+        if text is None:
+            frame.fill_rect(x, y, w, h, c)
+            continue
+        f = _font(game, "")
+        if f is None or not text:
+            continue
+        size, (tw, th) = _fit(f, text, int(w * 0.96), int(h * 0.72))
+        f.draw(frame, text, int(x + (w - tw) / 2), int(y + (h - th) / 2), c[:3], None, font_size=size)
+    layer = dmd.FrameLayer(opaque=False, frame=frame)
+    layer.set_target_position(x0, y0)
+    return layer
+
+
 # ============================================================================ the port report
 def _asset_list(game):
     """config/asset_list.yaml (the game's own list of its sounds and fonts), or {}."""
@@ -6657,7 +6940,7 @@ def unity_client(game):
 
 def unity_names():
     out = []
-    for k in [k for k, _s, _y in UNITY_ROWS] + ["line%d" % i for i in range(7)]:
+    for k in [k for k, _s, _y in UNITY_ROWS] + ["line%d" % i for i in range(8)]:
         out += ["pad_" + k, "pad_" + k + "_b"]
     return out
 

@@ -962,7 +962,10 @@ func _on_tilt(tilted, _times) -> void:
 
 func _stop_all(why: String) -> void:
 	if ball_live and blocks != null:      # PAD-2039: once a ball (ball_ending, then ball_ended)
+		fl_ending = true      # PAD-2369
 		blocks.ball_end()
+		_fl_back(false)
+		fl_ending = false
 	ball_live = false
 	for m in all:
 		_stop(m, why)
@@ -989,6 +992,8 @@ func playing() -> bool:
 
 func _on_switch(sw) -> void:
 	if all.is_empty() or not playing() or video != null:     # PAD-1675: a play's buttons are its own
+		return
+	if blocks != null and blocks.menu_down(_Switches.items[sw].name):      # PAD-2369: an open menu's button
 		return
 	var now := now_ms() / 1000.0
 	if not valid_seen and _is_playfield(_Switches.items[sw].name):
@@ -1476,6 +1481,7 @@ func _start(m: Dictionary) -> void:
 		_multiball(m)
 	shown = m
 	if m.has("vmode") and m["vmode"]["err"] == "" and video == null:     # PAD-1675
+		_fl_back(true)      # PAD-2369: the play takes the flippers from here, and gives them back
 		var p = PadVideo.new()
 		if p.begin(self, m):
 			video = p
@@ -1488,6 +1494,8 @@ func _start(m: Dictionary) -> void:
 
 # PAD-1675: a video mode's play ended by itself, won or lost: the mode ends with it
 func end_video(m: Dictionary, word: String) -> void:
+	if m["blocks"] != null and blocks != null and video != null:      # PAD-2369
+		blocks.video_done(m, word == "won", video.res_score, video.res_paid)
 	_stop(m, word)
 
 
@@ -1656,6 +1664,7 @@ func _process(delta: float) -> void:
 	if blocks != null:      # PAD-2039 (blocks' timers run on the clock, as on the other runtimes)
 		_b_tick()
 		blocks.tick()
+		_over_tick(b_now())      # PAD-2369
 	# PAD-2164: ours wait with the game's. PAD-2367: not while one of ours holds the ball: a game that stops its timers
 	# for a ball in a hole (Winchester) would stop the clock that lets it go
 	if all.is_empty() or (_Game.timers_paused and hb_by == null) or ip_paused:
@@ -4150,6 +4159,226 @@ func b_game_modes() -> Array:
 
 func b_redraw() -> void:
 	draw()
+
+
+# ------------------------------------------------------------ PAD-2369: the blocks' menus, gauge, clips and the rest
+const GSHOW_PRI := 980          # the game's own shows a block starts: over the game's, under our lamps (LED_PRI)
+const OVER_LAYER := 130         # the menu and the gauge, over the panel (128)
+const CLIP_LAYER := 129
+var fl_off := false             # our blocks hold the flippers off
+var fl_were := false            # ... and they were on when we took them
+var fl_at := 0.0
+var fl_ending := false          # the ball is over: the game sets the flippers itself
+var menu_holds := false         # an open menu holds the balls (hb_hold)
+var clip_layer: CanvasLayer = null
+var clip_vp = null              # the clip's player, when it plays once
+var over_layer: CanvasLayer = null
+var over_key := ""
+var gshow_kept := {}            # name -> the game's LightShow object, made once
+
+
+func b_online_add(m: Dictionary, name: String, n: int) -> void:
+	var now = feed_count(name, n)
+	if now != null:
+		plog("\"%s\": online blocks: %s +%d (now %d)" % [m["name"], name, n, now])
+
+
+func b_video_playing() -> bool:
+	return video != null
+
+
+# the flippers as the blocks want them now: off for a menu that holds the ball or a Flippers off block
+func b_flippers() -> void:
+	if _Flippers == null:
+		return
+	var want: bool = blocks != null and blocks.flippers_off() and playing() and video == null
+	if want and not fl_off:
+		fl_off = true
+		fl_were = _Flippers.get("flippers_enabled") == true
+		fl_at = b_now()
+		_Flippers.disable()
+		plog("blocks: the flippers are off")
+	elif fl_off and not want:
+		_fl_back(playing() and not fl_ending)
+
+
+func _fl_back(on: bool) -> void:
+	if not fl_off:
+		return
+	fl_off = false
+	if on and fl_were:
+		_Flippers.enable()
+		plog("blocks: the flippers are on")
+
+
+func b_menu_hold(m: Dictionary, on: bool) -> void:
+	if on:
+		if hb_by == null:
+			hb_hold(m)
+			menu_holds = hb_by != null
+	elif menu_holds:
+		menu_holds = false
+		hb_release("the menu closed")
+
+
+# a video or picture of the mode's own over the whole screen; "" takes it off
+func b_clip(m: Dictionary, file: String, loop: bool) -> void:
+	clip_vp = null
+	if clip_layer != null:
+		for n in clip_layer.get_children():
+			clip_layer.remove_child(n)
+			n.queue_free()
+		clip_layer.visible = false
+	if file == "":
+		return
+	if not FileAccess.file_exists(dir.path_join(file)):
+		plog("%s: clip %s is not in the modes folder" % [m["name"], file])
+		return
+	if clip_layer == null:
+		clip_layer = CanvasLayer.new()
+		clip_layer.layer = CLIP_LAYER
+		add_child(clip_layer)
+	clip_layer.visible = true
+	_over_rect(clip_layer, [0, 0, 100, 100], Color.BLACK)
+	if file.get_extension().to_lower() == "ogv":
+		var vp := _video_node(m, file, [0, 0, 100, 100], loop, [clip_layer, Vector2.ZERO])
+		if not loop:
+			clip_vp = vp
+		return
+	var img := Image.load_from_file(dir.path_join(file))
+	if img == null:
+		plog("%s: clip %s could not be read" % [m["name"], file])
+		return
+	var tr := TextureRect.new()
+	tr.texture = ImageTexture.create_from_image(img)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.size = _screen()
+	clip_layer.add_child(tr)
+
+
+# One of the game's own light shows (assets/lampshows), once -> {on, stop}, or {why} when it cannot play
+func b_game_show(_m: Dictionary, name: String) -> Dictionary:
+	var sh = gshow_kept.get(name)
+	if sh == null:
+		var LS = null
+		for p in ["res://cooper/scripts/objects/lightshow_object.gd", "res://scripts/objects/lightshow_object.gd"]:
+			if LS == null and ResourceLoader.exists(p):
+				LS = load(p)
+		if LS == null:
+			return {"why": "this game has no light show player"}
+		var path := "res://assets/lampshows/%s.gd" % name
+		if not ResourceLoader.exists(path):
+			return {"why": "the game has no show of that name"}
+		var foo = load(path).new()
+		var acts = foo.get("actions")
+		if not (acts is Array) or acts.is_empty():
+			return {"why": "it has no steps"}
+		sh = LS.new(acts, foo.get("all_leds"))
+		if not (foo is RefCounted):
+			foo.free()
+		gshow_kept[name] = sh
+	sh.play(GSHOW_PRI, false, 1)
+	return {"on": func(): return sh.running, "stop": func(): sh.stop()}
+
+
+func _over_rect(into: Node, at: Array, c: Color) -> void:
+	var v := _screen()
+	var r := ColorRect.new()
+	r.color = c
+	r.position = Vector2(v.x * at[0] / 100.0, v.y * at[1] / 100.0)
+	r.size = Vector2(v.x * at[2] / 100.0, v.y * at[3] / 100.0)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	into.add_child(r)
+
+
+func _over_text(f: Font, words: String, at: Array, c: Color) -> void:
+	var v := _screen()
+	var box_size := Vector2(v.x * at[2] / 100.0, v.y * at[3] / 100.0)
+	var l := Label.new()
+	l.text = words
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.clip_text = true
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if f == null:
+		f = ThemeDB.fallback_font
+	var size := int(box_size.y * 0.78)
+	while size > 10 and (f.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > box_size.x
+			or f.get_height(size) > box_size.y):
+		size -= 2
+	l.add_theme_font_override("font", f)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", c)
+	into_over(l, Vector2(v.x * at[0] / 100.0, v.y * at[1] / 100.0), box_size)
+
+
+func into_over(l: Control, at: Vector2, size: Vector2) -> void:
+	over_layer.add_child(l)
+	l.position = at
+	l.size = size
+
+
+static func _rgb(n: int) -> Color:
+	return Color8((n >> 16) & 255, (n >> 8) & 255, n & 255)
+
+
+# the open menu and the gauge, drawn again only when what they show changes
+func _over_draw() -> void:
+	var mv = blocks.menu_view()
+	var g = blocks.gauge
+	if video != null:
+		g = null
+	var key := "" if mv == null and g == null else "%s|%s" % [mv,
+		[g["pips"], g["rgb"], g["lit"], g["m"]["file"]] if g != null else ""]
+	if key == over_key:
+		return
+	over_key = key
+	if over_layer == null:
+		over_layer = CanvasLayer.new()
+		over_layer.layer = OVER_LAYER
+		add_child(over_layer)
+	for n in over_layer.get_children():
+		over_layer.remove_child(n)
+		n.queue_free()
+	if g != null:
+		var y := 3.0 if str(g["m"]["cfg"].get("panel", "middle")) == "bottom" else 90.0
+		_over_rect(over_layer, [29, y, 42, 7], Color8(0, 0, 0, 200))
+		var step: float = 40.0 / float(g["pips"])
+		for i in range(g["pips"]):
+			_over_rect(over_layer, [30 + step * i + step * 0.08, y + 1.5, step * 0.84, 4],
+				_rgb(g["rgb"] if i < g["lit"] else 0x383838))
+	if mv != null:
+		var f: Font = font(str(blocks.menu["m"]["cfg"].get("font_value", "")))
+		var c := _rgb(mv["rgb"])
+		var lh := 11.0
+		var h: float = lh * (mv["rows"].size() + 1) + 4
+		var y := maxf(0.0, (100.0 - h) / 2)
+		_over_rect(over_layer, [20, y, 60, h], Color8(0, 0, 0, 235))
+		_over_text(f, mv["title"], [22, y + 2, 47, lh], Color.WHITE)
+		_over_text(f, str(mv["secs"]), [71, y + 2, 7, lh], c)
+		for i in range(mv["rows"].size()):
+			var top := y + 2 + lh * (i + 1)
+			var row: Array = mv["rows"][i]
+			if row[1]:
+				_over_rect(over_layer, [22, top + lh * 0.05, 56, lh * 0.9], Color(c.r / 3, c.g / 3, c.b / 3))
+			_over_text(f, row[0], [24, top, 52, lh], c if row[1] else Color8(170, 170, 170))
+
+
+func _over_tick(now: float) -> void:
+	if clip_vp != null and not clip_vp.is_playing():
+		clip_vp = null
+		blocks.clip_over()
+	if fl_off:      # the game may switch them on meanwhile (a mode's end, a ball save)
+		if now - fl_at >= 1.0:
+			fl_at = now
+			if _Flippers.get("flippers_enabled") == true:
+				fl_were = true
+				_Flippers.disable()
+		if not blocks.flippers_off() or video != null:
+			b_flippers()
+	elif blocks.flippers_off():      # a video mode is over
+		b_flippers()
+	_over_draw()
 
 
 # held coils let go on time; the lit lamps set again four times a second (the game clears its LED commands at

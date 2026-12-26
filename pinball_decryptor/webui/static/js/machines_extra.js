@@ -6,9 +6,11 @@
 //   StockMachines - the pinball machines PAD can't read (shellx.netlook.stock)
 //   NetPanel    - the router and every other device (shellx.netlook)
 //   CardLine    - the line under a machine's name once its card has been read
-import { html, Roll, useEffect, useRef, useState, Icon, Button, Chip, Spinner, Seg, tip, cx, mediaUrl } from "./core/ui.js";
+import { html, Roll, useEffect, useLayoutEffect, useRef, useState, Icon, Button, Chip, Spinner, Seg, tip, cx, mediaUrl } from "./core/ui.js";
 import { call } from "./core/rpc.js";
 import { useNs } from "./core/store.js";
+import { MoveList } from "./core/movelist.js";
+import { Light } from "./core/lamp.js";
 import { MachineHealth } from "./tabs/machine_health.js";
 
 const hex = (colors, k, dflt) => "#" + String((colors || {})[k] || dflt || "000000").replace(/^#/, "");
@@ -102,7 +104,7 @@ function SdCard({ v }) {
   return html`<div class="md-box">
     <div class="md-box-h"><${Roll}>SD card · ${c.size}${c.label ? " (sold as " + c.label + ")" : ""}<//></div>
     <div class="md-bar" aria-label="The SD card's partitions">
-      ${onCard.map((p) => html`<span key=${p.n} class="md-seg" style=${`flex-grow:${Math.max(p.pct, 0.6)};--c:${partColour(p.n)}`}
+      ${onCard.map((p, i) => html`<span key=${p.n} class="md-seg" style=${`flex-grow:${Math.max(p.pct, 0.6)};--i:${i};--c:${partColour(p.n)}`}
           ...${tip({ head: `Partition ${p.n}: ${p.role}, ${p.size}`, lines: [p.what, p.used ? `${p.used} used, ${p.free} free` : ""] })}>
         ${p.used_pct != null ? html`<i style=${`width:${p.used_pct}%`}></i>` : null}</span>`)}
     </div>
@@ -227,7 +229,7 @@ export function MachSlide({ target, shown, choices, view, sv, on, details, width
       <div class="md-grip" onPointerDown=${grip} title="Drag for a wider or narrower panel"><span></span></div>
       ${t ? html`
         <div class="md-hd">
-          <span class=${cx("mach-dot", on === true && "on", on === false && "off")}></span>
+          <${Light} key=${t.address} on=${on} />
           ${choices && choices.length > 1 ? html`<select class="md-pick" value=${t.address} aria-label="Machine"
               onChange=${(e) => call("shellx.machines_remote", e.currentTarget.value, true, view)}>
               ${choices.map((c) => html`<option value=${c.value} selected=${c.value === t.address}>${c.label}</option>`)}</select>`
@@ -267,12 +269,14 @@ function StockCard({ r }) {
 
 export function StockMachines({ nl }) {
   const rows = (nl && nl.stock) || [];
+  const looking = useRef(false), arrive = looking.current;      // rows that come while the network is looked over were found
+  useLayoutEffect(() => { looking.current = !!(nl && nl.looking); });
   return html`<section class="mach">
     <div class="row" style="align-items:flex-end;gap:10px">
       <div class="grow"><h2 class="h2" style="margin:0">Other pinball machines${nl && nl.looking ? html` <${Spinner} />` : null}</h2>
         <p class="dim small" style="margin:2px 0 0">Stock machines PAD recognizes on your network. PAD can't read their cards. Name one to confirm it.</p></div>
     </div>
-    ${rows.length ? html`<div class="md-stocks">${rows.map((r) => html`<${StockCard} key=${r.mac || r.address} r=${r} />`)}</div>`
+    ${rows.length ? html`<${MoveList} class="md-stocks" arrive=${arrive}>${rows.map((r) => html`<${StockCard} key=${r.mac || r.address} r=${r} />`)}<//>`
       : html`<div class="muted small">${nl && nl.looking ? "Looking over your network…" : "None seen yet. Search my network looks for them."}</div>`}
   </section>`;
 }

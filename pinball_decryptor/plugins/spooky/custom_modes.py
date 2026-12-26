@@ -27,8 +27,10 @@ import re
 import shutil
 import sys
 
+from ...core import block_reasons
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
+from ...core.screen_layout import VIDEO_EXTS
 from .. import game_modes_form as GF   # PAD-2487
 from ..jjp import custom_modes as JM   # PAD-2367: the shared keys' labels and defaults
 
@@ -449,7 +451,20 @@ def read_blocks(label, fn):
 def save_blocks(label, fn, program):
     if mode_kind(label, fn) != "blocks":
         raise ValueError("%s is not made of blocks" % fn)
+    for b in _clip_blocks(program):                     # PAD-2369: as the form's video, in the format the game plays
+        if os.path.isfile(os.path.join(title_dir(label), b["clip"])):
+            b["clip"] = own_file(label, "video_file", b["clip"])
     mk().spk().jb().save(blocks_path(label, fn), program)
+
+
+def _clip_blocks(x):
+    """Every block of a program that plays a video of the mode's own."""
+    if isinstance(x, dict):
+        if x.get("op") == "clip" and isinstance(x.get("clip"), str) and x["clip"].lower().endswith(VIDEO_EXTS):
+            yield x
+        x = list(x.values())
+    for v in x if isinstance(x, list) else ():
+        yield from _clip_blocks(v)
 
 
 def setting_ids(mode):
@@ -467,12 +482,20 @@ def blocks_names(port, folder):
     # PAD-2042: the game's modes a When the game starts one of its modes script can take the place of
     places = [{"id": i, "name": n} for i, n in enumerate(port.get("game_modes") or ())] \
         if "game_mode" in has["hats"] else []
-    return {"kit": "spk", "shots": names_for(port, "switches"), "lamps": lamps,
+    names = {"kit": "spk", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse") + names_for(port, "coil_hold"),
             "holds": names_for(port, "coil_hold"), "played": list(port.get("game_modes") or ()),
             "own_sounds": names_for(port, "sound_file", folder),
-            "own_clips": names_for(port, "video_file", folder) + names_for(port, "picture_file", folder),
+            "own_clips": videos_to_pick(port, folder) + names_for(port, "picture_file", folder),
             "strips": lamp_strips(lamps), "has": has, "places": places}
+    # PAD-2369: a drawn light show's pieces where the lamps have places, the game's own shows by name
+    if "show" in has["ops"]:
+        import importlib
+        names["light"] = importlib.import_module("pinball_decryptor.plugins.stern.block_modes").show_choices()
+    if "game_show" in has["ops"]:
+        names["game_shows"] = [{"name": n, "kind": "game"} for n in sorted(port["game_shows"])]
+    # PAD-2369: each left-out block's reason
+    return block_reasons.explain(names, port, mk().spk()._engine(port), mk().spk().jb())
 
 
 def _safe(fn):
@@ -593,16 +616,50 @@ def key_kind(key):
     return m.KEYS.get(key) or m.TITLE_KEYS.get(key)
 
 
-def own_file(_label, _key, value):
-    """A file picked for a mode's *_key*, as the mode names it.  Here the file itself; a maker whose games play a
-    format of their own makes that from it (plugins/proc_modes.py)."""
-    return value
+def own_file(label, _key, value):
+    """A file picked for a mode's *_key*, as the mode names it: a video in another format than the game plays is made
+    into one it does.  The Big Lebowski's own format is plugins/proc_modes.py's."""
+    return played_video(load_port(label), title_dir(label), value)
+
+
+def played_video(port, folder, value):
+    """*value*, a video in the mode folder *folder*, as a file *port*'s game plays: itself, or one made beside it
+    (PAD-2369: Unity plays only VP8 .webm, Godot only .ogv, P-ROC .mp4)."""
+    exts = mk().media_exts(port, "video_file")
+    if not exts or value.rsplit(".", 1)[-1].lower() in exts:
+        return value
+    from . import video_modes as VM
+    src = os.path.join(folder, value)
+    if not os.path.isfile(src):
+        raise ValueError("%s is not in this game's mode folder" % value)
+    ext, args = VM.CLIP_FORMATS[mk().engine(port)]
+    name, said = "%s.%s" % (os.path.splitext(value)[0], ext), []
+    dst, tmp = os.path.join(folder, name), os.path.join(folder, ".making.%s" % ext)
+    try:
+        if os.path.isfile(dst) and os.path.getmtime(dst) >= os.path.getmtime(src):
+            return name                                        # made before, from this same file
+        if not VM._webm(src, tmp, said.append, args):
+            raise ValueError("%s could not be made into a video this game plays" % value)
+        os.replace(tmp, dst)
+    finally:
+        if os.path.isfile(tmp):
+            os.remove(tmp)
+    return name
 
 
 def videos_to_pick(port, folder):
-    """The videos in the mode folder a mode's form offers: the ones the game plays, or can be given
-    (:func:`own_file`)."""
-    return names_for(port, "video_file", folder)
+    """The videos in the mode folder a mode's form offers: the ones the game plays, then the ones
+    :func:`own_file` makes into one."""
+    from ...core.screen_layout import VIDEO_EXTS
+    got = names_for(port, "video_file", folder)
+    if not mk().media_exts(port, "video_file"):
+        return got
+    have = {os.path.splitext(f)[0].lower() for f in got}
+    try:
+        return sorted(got + [f for f in os.listdir(folder or "") if f.lower().endswith(VIDEO_EXTS) and f not in got
+                             and not f.startswith(".") and os.path.splitext(f)[0].lower() not in have])
+    except OSError:
+        return got
 
 
 def names_for(port, kind, folder=None):

@@ -84,6 +84,7 @@ typedef struct {
     int nonl;                                                     /* PAD-2137: online = <when> <count> <n> [switch] */
     struct { int when, n, sw; char count[24]; } onl[8];           /* when: 0 start, 1 shot, 2 won, 3 end; sw -1 any */
     int b_seconds, b_complete, b_ball_save, b_mb_save, b_start_count;   /* as the file gives them */
+    int vid_out; long vid_score, vid_paid;                        /* PAD-2369: its video mode: 1 won, 0 lost, -1 neither */
     int hold_coil, hold_ms, hold_power, hold_on, hold_sw[PM_SW], nhold_sw;  /* hold_on: 0 shots, 1 start, 2 switches */
     int panel;                                                    /* 0 middle, 1 bottom, 2 top, 3 none */
     uint32_t col[4];                                              /* title, value, timer, box: RRGGBBAA, 0 default */
@@ -2935,6 +2936,8 @@ static void pm_tick(void)
         pm_mode_t *m = i < PM.n ? &PM.m[i] : NULL;
         if (m && m->on) {
             if (won) pts += m->complete_points;
+            m->vid_out = vm_done_out; m->vid_score = vm_done_score; m->vid_paid = pts;    /* PAD-2369 */
+            if (m->b) m->b->vid_over = 1;
             m->total += pts;
             pm_pay(pts);
             if (won) { pm_snd(m, PM_SND_COMPLETE); pm_coil(m->coil[2]); }
@@ -3925,7 +3928,7 @@ static int pm_io(void)
 /* PAD-2367: do the game's coil commands pass our gate (a mode that holds a ball, or its launch), and which board */
 static int pm_gated(void)
 {
-    return PM.on && (PG.on || PG.by_hand);
+    return PM.on && (PG.on || PG.by_hand || PM.fast);       /* PAD-2369: a FAST game's drivers are always learned */
 }
 
 static int pm_fast(void)

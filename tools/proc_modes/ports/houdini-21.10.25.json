@@ -1621,6 +1621,378 @@
   "trunk_close",
   "upper_catapult"
  ],
+ "stock": {
+  "modes": {
+   "Bonus": {
+    "points": true
+   },
+   "BulletCatch": {
+    "points": true,
+    "shots_off": [
+     "keyLane",
+     "leftOrbit",
+     "lowerLeftLoop",
+     "middleOrbit",
+     "ramp",
+     "rightInnerLoop",
+     "rightOrbit",
+     "stageAlley"
+    ]
+   },
+   "CardKing": {
+    "points": true
+   },
+   "Elephant": {
+    "points": true,
+    "shots_off": [
+     "frontOfStage",
+     "leftInlane",
+     "lowerLeftStandup",
+     "lowerRightStandup",
+     "ramp",
+     "stage"
+    ]
+   },
+   "EscapeBeyond": {
+    "points": true,
+    "shots_off": [
+     "leftOutlane",
+     "rightOutlane"
+    ]
+   },
+   "EscapeDeath": {
+    "points": true,
+    "shots_off": [
+     "frontOfStage",
+     "innerLoop",
+     "keyLane",
+     "keyStandup",
+     "leftInlane",
+     "leftOrbit",
+     "leftOutlane",
+     "leftPop",
+     "lowerLeftLoop",
+     "lowerLeftStandup",
+     "lowerRightStandup",
+     "middleOrbit",
+     "miniStand1",
+     "miniStand2",
+     "miniStand3",
+     "miniStand4",
+     "miniStand5",
+     "miniStand6",
+     "ramp",
+     "rightInlane",
+     "rightInnerLoop",
+     "rightOrbit",
+     "rightOutlane",
+     "rightPop",
+     "spinner",
+     "stage",
+     "stageAlley",
+     "stageExit",
+     "standup1",
+     "standup2",
+     "standup3",
+     "standup4",
+     "standup5",
+     "standup6",
+     "topPop",
+     "trunk"
+    ]
+   },
+   "Handcuff": {
+    "points": true,
+    "shots_off": [
+     "keyStandup",
+     "leftPop",
+     "lowerLeftStandup",
+     "lowerRightStandup",
+     "rightPop",
+     "topPop"
+    ]
+   },
+   "HoudiniLetters": {
+    "shots_off": [
+     "stage"
+    ]
+   },
+   "JailEscape": {
+    "points": true,
+    "shots_off": [
+     "innerLoop",
+     "keyLane",
+     "keyStandup",
+     "leftInlane",
+     "lowerLeftLoop",
+     "lowerLeftStandup",
+     "middleOrbit",
+     "ramp",
+     "rightInnerLoop",
+     "rightOrbit",
+     "spinner",
+     "stage",
+     "standup1",
+     "standup2",
+     "standup3",
+     "standup4",
+     "standup5",
+     "standup6"
+    ]
+   },
+   "JailEscapeWizard": {
+    "points": true,
+    "shots_off": [
+     "innerLoop",
+     "keyLane",
+     "keyStandup",
+     "leftInlane",
+     "lowerLeftLoop",
+     "lowerLeftStandup",
+     "middleOrbit",
+     "ramp",
+     "rightInnerLoop",
+     "rightOrbit",
+     "spinner",
+     "stage"
+    ]
+   },
+   "MagicShop": {
+    "points": true,
+    "shots_off": [
+     "leftPop",
+     "rightPop",
+     "spinner",
+     "topPop"
+    ]
+   },
+   "MagicStandups": {
+    "points": true,
+    "shots_off": [
+     "lowerLeftStandup",
+     "lowerRightStandup"
+    ]
+   },
+   "MasterMagician": {
+    "points": true,
+    "shots_off": [
+     "frontOfStage",
+     "keyLane",
+     "keyStandup",
+     "leftInlane",
+     "leftOutlane",
+     "lowerLeftLoop",
+     "middleOrbit",
+     "ramp",
+     "rightInlane",
+     "rightInnerLoop",
+     "rightOrbit",
+     "rightOutlane",
+     "stageAlley"
+    ]
+   },
+   "Metamorph": {
+    "points": true,
+    "shots_off": [
+     "frontOfStage",
+     "lowerLeftStandup",
+     "lowerRightStandup",
+     "middleOrbit",
+     "stage"
+    ]
+   },
+   "MilkcanEscape": {
+    "points": true,
+    "shots_off": [
+     "lowerLeftLoop",
+     "lowerLeftStandup",
+     "lowerRightStandup"
+    ]
+   },
+   "MilkcanMultiplier": {
+    "shots_off": [
+     "leftInlane",
+     "leftOutlane",
+     "lowerLeftLoop"
+    ]
+   },
+   "MovieWizard": {
+    "points": true,
+    "shots_off": [
+     "frontOfStage",
+     "leftInlane",
+     "middleOrbit"
+    ]
+   },
+   "Needles": {
+    "points": true,
+    "shots_off": [
+     "keyStandup",
+     "lowerLeftStandup",
+     "lowerRightStandup"
+    ]
+   },
+   "ReturnFromBeyond": {
+    "points": true,
+    "shots_off": [
+     "frontOfStage",
+     "innerLoop",
+     "keyLane",
+     "keyStandup",
+     "leftInlane",
+     "leftOrbit",
+     "leftOutlane",
+     "leftPop",
+     "lowerLeftLoop",
+     "lowerLeftStandup",
+     "lowerRightStandup",
+     "middleOrbit",
+     "miniStand1",
+     "miniStand2",
+     "miniStand3",
+     "miniStand4",
+     "miniStand5",
+     "miniStand6",
+     "ramp",
+     "rightInlane",
+     "rightInnerLoop",
+     "rightOrbit",
+     "rightOutlane",
+     "rightPop",
+     "spinner",
+     "stage",
+     "stageAlley",
+     "stageExit",
+     "standup1",
+     "standup2",
+     "standup3",
+     "standup4",
+     "standup5",
+     "standup6",
+     "topPop",
+     "trunk"
+    ]
+   },
+   "Seance": {
+    "points": true,
+    "shots_off": [
+     "miniStand1",
+     "miniStand2",
+     "miniStand3",
+     "miniStand4",
+     "miniStand5",
+     "miniStand6"
+    ]
+   },
+   "SecretMissionWizard": {
+    "points": true
+   },
+   "SecretMissions": {
+    "points": true,
+    "shots_off": [
+     "lowerLeftStandup",
+     "lowerRightStandup"
+    ]
+   },
+   "Stage": {
+    "points": true,
+    "shots_off": [
+     "frontOfStage",
+     "keyStandup",
+     "stage"
+    ]
+   },
+   "StraitJacket": {
+    "points": true,
+    "shots_off": [
+     "keyLane",
+     "middleOrbit",
+     "ramp",
+     "rightInnerLoop",
+     "stageAlley"
+    ]
+   },
+   "TrunkMultiball": {
+    "points": true,
+    "shots_off": [
+     "innerLoop",
+     "middleOrbit",
+     "ramp",
+     "rightInnerLoop",
+     "stageAlley",
+     "trunk"
+    ]
+   },
+   "WalkThroughWalls": {
+    "points": true,
+    "shots_off": [
+     "frontOfStage",
+     "keyLane",
+     "lowerLeftStandup",
+     "lowerRightStandup",
+     "middleOrbit",
+     "ramp",
+     "rightInnerLoop",
+     "stageAlley"
+    ]
+   },
+   "WaterTorture": {
+    "points": true,
+    "shots_off": [
+     "frontOfStage",
+     "keyLane",
+     "lowerLeftStandup",
+     "lowerRightStandup",
+     "middleOrbit",
+     "ramp",
+     "stage"
+    ]
+   },
+   "laneHandler": {
+    "points": true,
+    "shots_off": [
+     "leftInlane",
+     "leftOutlane",
+     "rightInlane",
+     "rightOutlane"
+    ]
+   },
+   "skillShot": {
+    "points": true,
+    "shots_off": [
+     "leftInlane",
+     "leftOutlane",
+     "leftPop",
+     "leftSling",
+     "lowerLeftStandup",
+     "miniStand3",
+     "miniStand4",
+     "miniStand5",
+     "rightInlane",
+     "rightPop",
+     "rightSling",
+     "standup1",
+     "standup2",
+     "standup3",
+     "topPop"
+    ]
+   },
+   "switchScoring": {
+    "points": true,
+    "shots_off": [
+     "keyLane",
+     "leftOutlane",
+     "leftPop",
+     "leftSling",
+     "rightOutlane",
+     "rightPop",
+     "rightSling",
+     "stageAlley",
+     "topPop"
+    ]
+   }
+  }
+ },
  "switch_ids": {
   "SD24": 24,
   "TBD55": 55,

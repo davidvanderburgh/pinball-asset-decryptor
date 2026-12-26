@@ -194,6 +194,15 @@ def _mode_tool(module):
     return lambda mfr: bool(getattr(mfr.capabilities, "modes", False)) or shared(mfr)
 
 
+def _own_modes(mfr):
+    """The Modes page edits the game's own modes: Stern's page on a build with the mode runtime, or core/stock_files.py's
+    editor on a maker whose page has its calls."""
+    if mfr.key == "stern":                      # parity: dispatch, Stern's page has an editor of its own
+        return mfr.current_era in ("spike2", "spike3")
+    from pinball_decryptor.core import stock_files
+    return stock_files.offered(mfr.key)
+
+
 def _title_key(what):
     """Co-op, handicaps and the like: a key of the maker's title card (plugins/mode_forms.py)."""
     def probe(mfr):
@@ -455,9 +464,8 @@ CORE_ROWS = [
     ("Handicap", _title_key("handicap")),
     ("Competition", _title_key("competition")),
     ("Saved progress", _cap("modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")),
-    # .stock files on every maker but Stern (tools/jjp_emu/MODES.md)
-    ("Change the game's own modes", lambda m: _on(m, "spike2", "spike3", jjp=True, ap=True, dp=True, spooky=True,
-                                                  pb=True, bof=True)),
+    # PAD-2494: Stern's own page, and the .stock editor every other maker's Modes page shares
+    ("Change the game's own modes", _own_modes),
     # PAD-2492: what a custom mode's file can say (tools/jjp_emu/MODES.md)
     ("Start after the game's modes", _mode_key("start_all")),
     ("Mode sounds by music mode", _mode_key("sound_by_mode")),

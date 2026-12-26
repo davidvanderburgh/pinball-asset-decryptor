@@ -1271,13 +1271,14 @@ def port_report(game):
     lamps = names(getattr(main, "leds", None)) + [n for n in names(getattr(main, "lamps", None))]
     sc = getattr(dp, "SoundController", None)
     sounds = sorted((getattr(getattr(sc, "instance", None), "sounds", None) or {}).keys())
-    modes, types = [], {}
+    modes, types, live = [], {}, []
     for k, mod in sorted(sys.modules.items()):
         if not k.startswith("game.modes") or mod is None:
             continue
         for v in vars(mod).values():
             inst = getattr(v, "instance", None) if isinstance(v, type) else None
             if inst is not None and isinstance(inst, dp.mode.Mode) and type(inst).__name__ not in types:
+                live.append(inst)
                 modes.append(type(inst).__name__)
                 types[type(inst).__name__] = [0, int(getattr(inst, "priority", 0) or 0)]
     modes.sort()
@@ -1289,5 +1290,6 @@ def port_report(game):
         "lamps": lamps, "sounds": sounds, "voice_lines": 0, "sound_paths": {}, "music": [],
         "game_modes": modes, "game_mode_types": types, "fonts": _fonts(), "font_files": {},
         "coils": names(getattr(main, "coils", None)),
+        "stock_scan": _pm().stock_scan(live, dp.mode.Mode, type(main), [s.name for s in sws], ("game", "main", "instance")),
         "running_modes": _pm()._running_modes(main, _state.get("rt") or None),
     }

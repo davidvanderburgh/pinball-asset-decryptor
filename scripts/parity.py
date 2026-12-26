@@ -298,6 +298,7 @@ CORE_ROWS = [
     ("Score feed", _score_feed),
     ("Mode boards", _mode_boards),
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2
+    ("Machine screen", _core("machine_screen")),        # PAD-2503 every maker with remote access but CGC
     ("Phone page", _core("phone_page")),
     ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
@@ -329,6 +330,7 @@ CORE_ROWS = [
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3
+    ("Play times and a PIN", _core("play_times")),     # PAD-2470 Stern Spike 2 and Spike 3
     ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
@@ -436,6 +438,8 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Machine screen", {"CGC"},
+     "the machine's Linux tells only the game itself which picture is on show, so nothing else can read it (PAD-2503)"),
     ("Multi-boot", {"Pedretti"},
      "the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514)"),
     *((row, {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)")

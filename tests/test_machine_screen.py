@@ -27,19 +27,25 @@ def test_geometry_is_the_screen_being_shown():
     # one page, nothing panned
     assert MS.parse_geometry('800,480\n32\n3200\n0,0\nU:800x480p-60\n') == dict(width=800, height=480, bpp=32,
                                                                               stride=3200, pan_y=0)
-    with pytest.raises(MS.ScreenError, match='no /dev/fb0'):
+    with pytest.raises(MS.ScreenError, match='could not be read'):
         MS.parse_geometry('none\n')
     with pytest.raises(MS.ScreenError, match='does not read'):
         MS.parse_geometry('1360,1536\n8\n1360\n0,0\n\n')
 
 
 
-def test_a_spike3_machine_says_why_there_is_no_picture():
-    """PAD-2147: a Spike 3 game draws through KMS; its console framebuffer is never shown as the game."""
-    assert MS.GEOMETRY.index('Spike 3') < MS.GEOMETRY.index('/dev/fb0')
-    with pytest.raises(MS.ScreenError, match='Spike 3') as e:
-        MS.parse_geometry('spike3\n')
-    assert 'graphics chip' in str(e.value)
+def test_a_machine_that_draws_by_kms_never_shows_its_console_as_the_game():
+    """PAD-2147: a Spike 3 game draws through KMS, and its /dev/fb0 is the boot console's."""
+    assert MS.GEOMETRY.index('/sys/class/drm') < MS.GEOMETRY.index('/dev/fb0')
+
+    class Refuses:
+        def open_session(self):
+            raise OSError('no session')
+    m = Machine(geometry='drm\n' + GODZILLA)
+    m.t = Refuses()
+    with pytest.raises(MS.ScreenError, match='could not be read'):
+        MS.capture(m)
+    assert not m.asked
 
 def test_a_page_becomes_a_picture_in_its_own_colours():
     from PIL import Image

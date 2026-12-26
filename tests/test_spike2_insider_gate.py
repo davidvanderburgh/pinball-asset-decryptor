@@ -73,11 +73,13 @@ def test_the_runtime_names_the_gate_and_arms_it_before_anything_else():
                      r"\s*comp_arm\(\);[^\n]*\n\s*cabs_arm\(\);[^\n]*\n"
                      r"\s*feed_arm\(\);[^\n]*\n\s*icn_arm\(\);[^\n]*\n"   # PAD-2389: the notice scores nothing
                      r"\s*quiet_arm\(\);[^\n]*\n"        # PAD-2339: nor do the quiet hours
+                     r"\s*lock_arm\(\);[^\n]*\n"         # PAD-2470: nor do the play times
+                     r"\s*lock_join_arm\(\);[^\n]*\n"    # PAD-2470: a Start after closing time takes no credit
                      r"\s*race_arm\(\);[^\n]*\n"         # PAD-2461: nor does racing the best game
                      r"\s*if \(\(\(clipv_only \|\| sndm_only \|\| pic_only \|\| scnv_only \|\| idle_only \|\| wqr_cfg_only\(\) \|\| hand_cfg_only\(\) \|\| comp_cfg_only\(\)"
-                     r" \|\| \(cabs_only && n_cabs\)\)\s*\|\| feed_cfg_only\(\) \|\| acc_cfg_only\(\) \|\| mset_cfg_only\(\) \|\| smc_cfg_only\(\) \|\| icn_cfg_only\(\)\s*\|\| quiet_cfg_only\(\) \|\| race_cfg_only\(\)\)"   # 2026-12-09: the service menu alone
+                     r" \|\| \(cabs_only && n_cabs\)\)\s*\|\| feed_cfg_only\(\) \|\| acc_cfg_only\(\) \|\| mset_cfg_only\(\) \|\| smc_cfg_only\(\) \|\| icn_cfg_only\(\)\s*\|\| quiet_cfg_only\(\) \|\| lock_cfg_only\(\) \|\| race_cfg_only\(\)\)"   # 2026-12-09: the service menu alone
                      r"\s*&& !attract_wanted\(\) && !coop_wanted\(\) && !rec_wanted\(\) && !msel_wanted\(\)\) \{.*?"
-                     r"if \(\(hand\.on \|\| n_cabs \|\| acc\.on \|\| mgain_any \|\| dex_wanted\(\) \|\| icn\.on \|\| quiet_wanted\(\) \|\| race_wanted\(\)\)\s*&& !hook\(fn\(\"tick\"\), on_hand_tick\)\) \{[^{}]*\}"
+                     r"if \(\(hand\.on \|\| n_cabs \|\| acc\.on \|\| mgain_any \|\| dex_wanted\(\) \|\| icn\.on \|\| quiet_wanted\(\) \|\| lock_wanted\(\) \|\| race_wanted\(\)\)\s*&& !hook\(fn\(\"tick\"\), on_hand_tick\)\) \{[^{}]*\}"
                      r"\s*if \(acc\.on && spk_live\) \{.*?\n        \}\s*return;"   # PAD-1607: Spike 3 ends a ball on the bus
                      r"\s*\}\s*\n\s*if \(!insider_arm\(\)\) \{",
                      src, re.S)

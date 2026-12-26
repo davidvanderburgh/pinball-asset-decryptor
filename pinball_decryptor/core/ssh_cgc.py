@@ -203,6 +203,23 @@ def wanted(config, network, system):
     return files
 
 
+#: PAD-2513: the remote buttons (tools/cgc_emu/cgc_buttons.c), a library of its own beside the game
+BUTTONS_FILES = {'buttons-lib': 'pad_mods/cgc_buttons.so'}
+BUTTONS_MARK = b'PAD: remote buttons (PAD-2513)'
+BUTTONS_REFUSED = ("Remote buttons can't go on Pulp Fiction yet: its game program is built in a way PAD can't check, so "
+                   'PAD leaves its buttons alone.')
+
+
+def buttons_refusal(root):
+    """Why the game in *root* can't have remote buttons, or ''."""
+    system = system_of(root)
+    return '' if system == INIT else BUTTONS_REFUSED if system == UPSTART else REFUSED
+
+
+def buttons_files(root):
+    return {name: '%s/%s' % (root.rstrip('/'), rel) for name, rel in BUTTONS_FILES.items()}
+
+
 #: The score feed (tools/cgc_emu/cgc_feed.c), beside the game: the library its start script loads, and its settings
 FEED_FILES = {'feed-lib': 'pad_mods/cgc_feed.so', 'feed-cfg': 'pad_mods/scorefeed.cfg'}
 FEED_MARK = b'PAD: score feed (PAD-2383)'
@@ -212,20 +229,30 @@ def feed_files(root):
     return {name: '%s/%s' % (root.rstrip('/'), rel) for name, rel in FEED_FILES.items()}
 
 
-def hook_start(text, on, root):
-    """The script that starts the game (bytes, :func:`start_path`) with the line that loads the score feed's library
-    in before the line that starts the game, or with it taken out."""
-    lines = [ln for ln in text.splitlines(True) if FEED_MARK not in ln]
+def _hook_library(text, on, root, lib, mark, what):
+    """The script that starts the game (bytes, :func:`start_path`) with the line that loads the library *lib* in before
+    the line that starts the game, or with it taken out."""
+    lines = [ln for ln in text.splitlines(True) if mark not in ln]
     if not on:
         return b''.join(lines)
     at = next((i for i, ln in enumerate(lines) if ln.lstrip().startswith(b'nice ')
                and (b'$BIN_NAME' in ln or b'$binary_name' in ln)), None)
     if at is None:
-        raise ExtrasError("This game's start-up script (%s) does not start the game the way PAD knows, so the score "
-                          "feed can't go on it." % start_path(root))
-    lib = feed_files(root)['feed-lib'].encode()
-    line = b'[ -f %s ] && export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }%s"   # %s\n' % (lib, lib, FEED_MARK)
+        raise ExtrasError("This game's start-up script (%s) does not start the game the way PAD knows, so %s "
+                          "can't go on it." % (start_path(root), what))
+    lib = lib.encode()
+    line = b'[ -f %s ] && export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }%s"   # %s\n' % (lib, lib, mark)
     return b''.join(lines[:at] + [line] + lines[at:])
+
+
+def hook_start(text, on, root):
+    """The start script with the score feed's library loaded, or not."""
+    return _hook_library(text, on, root, feed_files(root)['feed-lib'], FEED_MARK, 'the score feed')
+
+
+def hook_buttons(text, on, root):
+    """The start script with the remote buttons' library loaded, or not."""
+    return _hook_library(text, on, root, buttons_files(root)['buttons-lib'], BUTTONS_MARK, 'remote buttons')
 
 
 def every_file(system):
@@ -270,8 +297,10 @@ def debugfs_commands(files, staged, gone):
     if not files:
         return lines
     server = 'sshd' in files
-    lines += ['mkdir %s' % d for d in DIRS if server or d not in (SSH_DIR, '/usr/libexec', '/usr/local/bin')]
-    lines += ['mkdir %s' % files[n].rpartition('/')[0] for n in ('feed-lib',) if n in files]
+    beside = [files[n].rpartition('/')[0] for n in ('feed-lib', 'buttons-lib') if n in files]
+    if set(files) - set(FEED_FILES) - set(BUTTONS_FILES):
+        lines += ['mkdir %s' % d for d in DIRS if server or d not in (SSH_DIR, '/usr/libexec', '/usr/local/bin')]
+    lines += ['mkdir %s' % d for d in dict.fromkeys(beside)]
     for name, dest in files.items():
         lines += write_commands(staged[name], dest, mode_of(name), 0, 0)
     if server:
@@ -332,7 +361,7 @@ def read_image(path):
             return None
         r, root = found
         info = dict(platform=PLATFORM, supported=True, reason='', enabled=False, public_keys='', managed=False,
-                    network=False)
+                    network=False, buttons=False, buttons_reason=buttons_refusal(root))
         system = system_of(root)
         if system is None:
             return dict(info, supported=False, reason=REFUSED, refused=True)
@@ -341,6 +370,9 @@ def read_image(path):
         network = hooked and _node(r, BOOT) is not None
         server = network and _node(r, SERVER_FILES['sshd']) is not None
         info.update(network=network, enabled=server, managed=network)
+        if not info['buttons_reason']:
+            info['buttons'] = (_node(r, buttons_files(root)['buttons-lib']) is not None
+                               and BUTTONS_MARK in _read(r, start_path(root)))
         if server:
             info['public_keys'] = _read(r, SERVER_FILES['authorized_keys']).decode('utf-8', 'replace')
         return info

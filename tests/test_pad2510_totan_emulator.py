@@ -151,3 +151,11 @@ def test_the_tab_offers_no_save_states_its_rig_cannot_make():
     tab = EmulatePedrettiTab.__new__(EmulatePedrettiTab)
     tab._kind = "pedretti"
     assert tab._slots_ok() is False
+
+
+def test_a_video_mode_with_no_custom_modes_has_no_colours_to_read():
+    """PAD-2513: the insert colours come with the custom modes' data, and an update may hold a video mode alone: reading
+    them then crashed the game at power-up."""
+    with open(os.path.join(ROOT, "pinball_decryptor", "plugins", "cgc", "padrules_z5.c"), encoding="utf-8") as f:
+        body = f.read().split("static void cgr_recolour(void)", 1)[1].split("\n}", 1)[0]
+    assert 0 < body.index("if (!CGR_DATA) return;") < body.index("CGR_DATA->")

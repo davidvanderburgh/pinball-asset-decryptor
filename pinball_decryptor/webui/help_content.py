@@ -1932,7 +1932,8 @@ HELP_CONTENT = {
             "- **Wi-Fi** makes a machine on Wi-Fi join your network at the first attempt and, with a second tick, on "
             "5 GHz.",
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
-            "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here.",
+            "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here. A "
+            "Chicago Gaming machine has a **Remote buttons** page instead, without the screen.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "

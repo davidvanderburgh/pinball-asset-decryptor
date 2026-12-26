@@ -42,6 +42,10 @@ RULES_HOOKS = ("_Z33sys_game_do_ball_start_processingv=pad_ball_start",
 LED4 = "_Z19sys_led_layer_allocthjPFvP17led_render_data_sPK11led_layer_sxE"
 #: the game's own ball save with its seconds (WWE LE has only the no-argument one: no ball_save key there)
 BALL_SAVE = "_Z29sys_ball_save_start_ball_savettjj"
+#: PAD-2513: the game's "my timers wait this long" call (KISS, WWE, Ghostbusters)
+PAUSE = "_Z36game_pause_timers_from_ball_locationj"
+#: PAD-2513: what each LED is to show, as the node bus's sender (its one reader) asks for it: insert colors
+LED_SENDER, LED_DATA = "_Z43node_board_device_led_send_changed_led_datav", "_Z23get_led_render_data_ptrt"
 PADVM = os.path.join(_REPO, "tools", "padvm")
 #: every request to the node boards, for the health file's coil counts (PAD-1796); hooked where the game has it
 TRANSFER = "_Z23NODEBUS_TransferMessagePKhPh"
@@ -116,7 +120,8 @@ def variant(game_elf):
     if pdi and not (SHOW_PDI in names and PACKED in names):
         raise Spike1VideoModeError("this game program has no DMD packer PAD knows (%s / %s)" % (PACK4, SHOW_PDI))
     return {"score32": SCORE64 not in names, "no_plunger": PLUNGER not in names, "pdi_pack": pdi,
-            "transfer": TRANSFER in names, "led4": LED4 in names, "ball_save": BALL_SAVE in names}
+            "transfer": TRANSFER in names, "led4": LED4 in names, "ball_save": BALL_SAVE in names,
+            "pause": PAUSE in names, "colour": LED_SENDER in names and LED_DATA in names}
 
 
 def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=None, rules=False):
@@ -139,6 +144,8 @@ def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=Non
              "#define S1_VIDEO %d" % int(bool(pack)), "#define S1_RULES %d" % int(bool(rules)),
              "#define S1_LED4 %d" % int(bool((var or {}).get("led4"))),
              "#define S1_BALL_SAVE %d" % int(bool((var or {}).get("ball_save"))),
+             "#define S1_PAUSE %d" % int(bool((var or {}).get("pause"))),
+             "#define S1_COLOUR %d" % int(bool((var or {}).get("colour"))),
              "#define S1_PACK " + (_c_bytes(pack) if pack else "{0}"),
              "#define S1_SET " + (_c_bytes(set_blob) if set_blob else "{0}")]
     return "\n".join(lines) + "\n"
@@ -258,6 +265,8 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
         hooks.append(TRANSFER + "=pad_transfer")
     if rules:
         hooks.extend(RULES_HOOKS)
+        if var.get("colour"):
+            hooks.append("%s:%s=pad_led_data" % (LED_SENDER, LED_DATA))
     try:                                                    # s1grow says what it cannot do by SystemExit
         s1grow.link(objs, game_elf, s1grow.base_for(game_elf, BASE), blob_elf, run=chain.ld,
                     gnu=chain.kind == "gcc", x=chain.x)

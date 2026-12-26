@@ -93,7 +93,7 @@ struct z5_lamp_led { uint8_t col, mask, pad[2]; int32_t x, led; float rgb[3]; ui
 #define Z5_SOUND_LIMIT 0x19f
 static int (*z5_swmap)(int);
 static void (*z5_sound)(uint16_t, uint16_t);
-static const struct z5_lamp_led *z5_lamp_leds;
+static struct z5_lamp_led *z5_lamp_leds;
 static uint8_t *z5_leds;
 static uint8_t *z5_self;
 static uintptr_t z5_flip_at, z5_sleep_at;
@@ -357,6 +357,28 @@ out:
     munmap(m, size);
     return cgr_data != 0 || cgr_video != 0;
 }
+
+/* Insert colours for colour blind players (PAD-2513). The library draws each lamp as its level times the colour in this
+ * table (z5_led_map_wms, every pass), and cgr_lamps lights a mode's lamp from it too: moving the table's colours once,
+ * before the game starts, recolours both. The table is in the program's writable data. A light show that sets an LED
+ * itself, without the table, keeps its own colours. */
+static void cgr_recolour(void)
+{
+    int i, k;
+    if (!CGR_DATA) return;               /* a video mode and no custom modes */
+    for (i = 0; CGR_DATA->colour_blind && i < Z5_LAMP_LEDS; i++) {
+        float *c = z5_lamp_leds[i].rgb, top = 0;
+        uint32_t rgb = 0;
+        for (k = 0; k < 3; k++)
+            if (c[k] > top) top = c[k];
+        if (!(top > 0)) continue;
+        for (k = 0; k < 3; k++)
+            rgb = rgb << 8 | (uint32_t)(c[k] > 0 ? c[k] / top * 255.0f + 0.5f : 0);
+        rgb = pr_cvd(rgb, CGR_DATA->colour_blind);
+        for (k = 0; k < 3; k++)
+            c[k] = (float)(rgb >> (16 - 8 * k) & 0xff) / 255.0f * top;
+    }
+}
 #else
 #include "padrules_data.h"
 #define CGR_DATA (&PR_DATA)
@@ -587,10 +609,11 @@ __attribute__((constructor)) static void cgr_init(void)
          CGR_TAKE(z5_self, uint8_t *, "z5") &&
          CGR_TAKE(z5_swmap, int (*)(int), "z5_io_map_input_wms_to_z5") &&
          CGR_TAKE(z5_leds, uint8_t *, "g_z5_led") &&
-         CGR_TAKE(z5_lamp_leds, const struct z5_lamp_led *, "an_lamp_to_led_map") &&
+         CGR_TAKE(z5_lamp_leds, struct z5_lamp_led *, "an_lamp_to_led_map") &&
          CGR_TAKE(z5_flip_at, uintptr_t, "game_gameloop_post_flip") &&
          CGR_TAKE(z5_sleep_at, uintptr_t, "game_gameloop_post_sleep") &&
          cgr_load_data() && cgr_take_frames();
+    if (ok) cgr_recolour();
 #else
     if (!(m = cgr_exe(&size))) return;
     ok = CGR_TAKE(z5_sw_get, int (*)(int), "z5_sw_get") &&

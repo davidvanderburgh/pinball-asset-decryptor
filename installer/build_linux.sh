@@ -219,6 +219,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_video_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_boot" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_room" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_card_size" \
     --hidden-import "pinball_decryptor.plugins.stern.sidx" \
     --hidden-import "pinball_decryptor.plugins.stern.run_leave_out" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3" \

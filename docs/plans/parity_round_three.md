@@ -21,7 +21,7 @@
 - Pedretti network rows: not proven either way.
 - Build for a bigger SD card on Chicago Gaming, Spooky and Spike 1: not proven either way.
 
-PAD-2508 and PAD-2509 were not merged when this was written. Whichever merges second drops the duplicate row and its `PORTS` entry.
+PAD-2508 and PAD-2509 merged first, so full frame clips and bigger SD cards are ticked on Spike 3 too, each with one row and no `PORTS` entry.
 
 ## Emulator proofs
 
@@ -49,7 +49,7 @@ A received mode only:
 
 - Chicago Gaming and Spike 1 modes play the game's own sounds only, so their received mode has no sound file of its own.
 - Fallout's port cannot hold the game's own modes off, so the mode gives way to them. The log says so.
-- Pedretti did not run: its emulator (PAD-2510) is not on this branch. Its received mode only went through the checker.
+- Pedretti did not run: its emulator (PAD-2510) was not on this branch when the proofs ran. Its received mode only went through the checker.
 
 ## Run them again
 

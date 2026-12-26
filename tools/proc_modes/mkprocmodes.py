@@ -163,12 +163,27 @@ def add_modes(src_zip, dst_zip, files, port, log=print, progress=None, cancelled
             raise Refused("%s has no launcher PAD knows: not an American Pinball game-code package" % said)
         top = (os.path.dirname(launcher) + "/" if "/" in launcher else "") + PAD_DIR + "/"
         infos = src.infolist()
+        # PAD-2492: a mode's video mode on a title whose screen is apiav's: apiav starts with the runtime preloaded, as
+        # plugins/ap/video_modes.py's own package does; one of those that is there already stays, in pad/vm
+        new = {top + rel for rel, _src, _mode in files}
+        native = top + "padvm_pbio.so" in new
+        stale = _ap_video().by_mode_members(src, top + "vm/")
+        names = {i.filename for i in infos}
+        if native and not names & {"apiav", "apiav.pad"}:
+            raise Refused("%s has no apiav (the game's screen program): a video mode has nothing to draw it" %
+                          os.path.basename(stock or src_zip))
         for i, info in enumerate(infos):
             if cancelled():
                 raise Refused("cancelled")
             name = info.filename
-            if name.startswith(top) and not name.startswith(top + "vm/"):
+            if name in new or name in stale:
+                continue
+            if name.startswith(top) and not name.startswith(top + "vm/") and name != top + "padvm_pbio.so":
                 continue                        # an older modes build's pad/: replaced below
+            if native and name == "apiav":
+                if "apiav.pad" not in names:    # the real program, kept behind the starting script
+                    _renamed(src, dst, info, "apiav.pad")
+                continue
             if name in launchers:
                 text = src.read(info).decode("utf-8")
                 rel = os.path.relpath(top[:-1], os.path.dirname(name) or ".").replace(os.sep, "/")
@@ -183,6 +198,13 @@ def add_modes(src_zip, dst_zip, files, port, log=print, progress=None, cancelled
             if progress and i % 200 == 0:
                 progress(i, len(infos))
         now = time.localtime()[:6]
+        if native:
+            data = (_ap_video().APIAV_WRAPPER % {"pad": top[:-1]}).encode("ascii")
+            zi = zipfile.ZipInfo("apiav", now)
+            zi.external_attr, zi.compress_type = 0o100755 << 16, zipfile.ZIP_DEFLATED
+            dst.writestr(zi, data)
+            put["apiav"] = (data, 0o755)
+            log("apiav: starts the game's own (apiav.pad) with the video mode runtime")
         for rel, srcf, mode in files:
             if isinstance(srcf, bytes):
                 data = srcf
@@ -195,6 +217,20 @@ def add_modes(src_zip, dst_zip, files, port, log=print, progress=None, cancelled
             put[top + rel] = (data, mode)
         log("added %s: the runtime and %d mode file(s)" % (top[:-1], sum(1 for f in files if f[0].endswith(".mode"))))
     return put
+
+
+def _renamed(src, dst, info, name):
+    zi = zipfile.ZipInfo(name, info.date_time)
+    zi.external_attr, zi.compress_type = 0o100755 << 16, zipfile.ZIP_DEFLATED
+    with src.open(info) as s, dst.open(zi, "w", force_zip64=True) as d:
+        shutil.copyfileobj(s, d, 1 << 20)
+
+
+def _ap_video():
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
+    from pinball_decryptor.plugins.ap import video_modes
+    return video_modes
 
 
 def build_ap(stock, mode_dir, out, port, log=print, progress=None, cancelled=lambda: False):

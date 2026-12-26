@@ -254,6 +254,7 @@ def cgc_runs(monkeypatch):
     seen = []
     monkeypatch.setattr(core, "rig_available", lambda kind=None: True)
     monkeypatch.setattr(core, "platform_ok", lambda: True)
+    monkeypatch.setattr(core, "in_box", lambda: False)
     monkeypatch.setattr(core, "rig_cmd_root", lambda *a, **k: seen.append((a, k)) or ["true"])
     monkeypatch.setattr(tab.EmulateCGCTab, "_refuse_off", lambda self: False)
     monkeypatch.setattr(tab.EmulateCGCTab, "_run_streaming", lambda self, *a, **k: 1)
@@ -292,6 +293,18 @@ def test_pulp_fiction_says_it_has_no_save_states(cgc_runs, tmp_path):
         w.run(svc._apply, {"wsl": "1"})
         s = w.state("emulate_cgc")
         assert not s["slots_enabled"] and s["slots_sum"] == tab.NO_STATES_PF
+
+
+def test_a_mac_says_it_has_no_save_states(cgc_runs, tmp_path, monkeypatch):
+    """Its container (PAD-2501) has no criu."""
+    from pinball_decryptor.webui import emulate_cgc_core as core
+    from pinball_decryptor.webui.tabs import emulate_cgc as tab
+    monkeypatch.setattr(core, "in_box", lambda: True)
+    with web_app(tmp_path, mfr="cgc") as w:
+        svc = w.window.service("emulate_cgc")
+        w.run(svc._apply, {"wsl": "1", "running": "1", "saves_mtime": "5"})
+        s = w.state("emulate_cgc")
+        assert not s["slots_enabled"] and s["slots_sum"] == tab.NO_STATES_MAC
 
 
 def test_the_spike_1_start_asks_for_the_saved_boot():

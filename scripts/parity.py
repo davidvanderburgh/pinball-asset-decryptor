@@ -201,6 +201,36 @@ def _title_key(what):
     return probe
 
 
+def _mode_key(*keys):
+    """Keys of a mode file (tools/jjp_emu/MODES.md) that some title of the maker takes (PAD-2492)."""
+    def probe(mfr):
+        from pinball_decryptor.plugins import proc_modes
+        from pinball_decryptor.plugins.spooky import custom_modes as SM
+        if mfr.key == "stern":                  # parity: dispatch, Stern's mode runtime has its own file format
+            return mfr.current_era in ("spike2", "spike3")
+        if mfr.key == "jjp":                    # parity: dispatch, the JJP checker lists its keys itself
+            from pinball_decryptor.plugins.jjp import custom_modes as JM
+            return set(keys) <= {k[0] for k in JM.mk().KEYS}
+        if mfr.key in proc_modes.MAKERS:
+            M = proc_modes.maker(mfr.key)
+        elif mfr.key in ("spooky", "pb", "bof"):    # parity: dispatch, the makers with the shared checker
+            M = importlib.import_module("pinball_decryptor.plugins.%s.custom_modes" % mfr.key)
+        else:
+            return False
+        ports = [M.load_port(t["label"]) for t in M.titles()]
+        return any(p and not set(keys) & set(SM.mk().keys_not_here(p)) for p in ports)
+    return probe
+
+
+def _mode_video_mode(mfr):
+    """A video mode that a custom mode starts (PAD-1675, PAD-2492): the makers whose runtime plays one."""
+    if mfr.key == "stern":                      # parity: the video mode engine runs in Spike 2's and Spike 3's runtime
+        return mfr.current_era in ("spike2", "spike3")
+    if mfr.key not in ("jjp", "spooky", "pb", "bof", "ap", "dp"):  # parity: no other runtime can draw a whole screen
+        return False
+    return importlib.util.find_spec("pinball_decryptor.plugins.%s.video_modes" % mfr.key) is not None
+
+
 def _longer_sounds(mfr):
     c = mfr.capabilities
     return bool(c.replace_audio and (mfr.audio_grows() or not mfr.audio_forces_length_match()))
@@ -256,7 +286,7 @@ def _mac_emulator(mfr):
         return False
     if not hasattr(core, "platform_ok"):
         return False
-    with mock.patch.object(core.sys, "platform", "darwin"):
+    with mock.patch.object(sys, "platform", "darwin"):
         return bool(core.platform_ok())
 
 
@@ -269,11 +299,13 @@ CORE_ROWS = [
     ("Score feed", _score_feed),
     ("Mode boards", _mode_boards),
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2
+    ("Machine screen", _core("machine_screen")),        # PAD-2503 every maker with remote access but CGC
     ("Phone page", _core("phone_page")),
     ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
     ("Music modes", _music_modes),
     ("Cut a mode's video and sounds from a film", _mode_tool("film_modes")),   # PAD-2485 every maker whose modes play files
+    ("Place a mode's screen where you want it", _mode_tool("screen_layout")),   # PAD-2507 every maker whose modes draw one
     ("Save and load modes as a file", _mode_tool("mode_files")),       # PAD-2485 every maker with modes
     ("Copy a mode to another game", _mode_tool("mode_files")),         # PAD-2485
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB, PAD-2357 BoF, AP, DP
@@ -300,6 +332,7 @@ CORE_ROWS = [
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3
+    ("Play times and a PIN", _core("play_times")),     # PAD-2470 Stern Spike 2 and Spike 3
     ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
@@ -341,6 +374,12 @@ CORE_ROWS = [
     # .stock files on every maker but Stern (tools/jjp_emu/MODES.md)
     ("Change the game's own modes", lambda m: _on(m, "spike2", "spike3", jjp=True, ap=True, dp=True, spooky=True,
                                                   pb=True, bof=True)),
+    # PAD-2492: what a custom mode's file can say (tools/jjp_emu/MODES.md)
+    ("Start after the game's modes", _mode_key("start_all")),
+    ("Mode sounds by music mode", _mode_key("sound_by_mode")),
+    ("Picture or clip in a mode", _mode_key("picture", "video")),
+    ("Clip at the end of a mode", _mode_key("video_end")),
+    ("Video mode from a custom mode", _mode_video_mode),
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", cgc=True)),
@@ -401,6 +440,13 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Flash", {"AP", "BoF", "DP", "PB", "Pedretti"},
+     "these games update from a USB stick, so there is no card to flash (PAD-2504)"),
+    ("Direct card access", {"Spooky"},
+     "Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update "
+     "from a USB stick (PAD-2504)"),
+    ("Machine screen", {"CGC"},
+     "the machine's Linux tells only the game itself which picture is on show, so nothing else can read it (PAD-2503)"),
     ("Multi-boot", {"Pedretti"},
      "the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514)"),
     *((row, {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)")
@@ -411,6 +457,8 @@ CANT = [
     ("Cut a mode's video and sounds from a film", {"CGC", "Pedretti", "Spike 1"},
      "their modes play the game's own sounds and show no pictures or videos, so there is nothing to put a cut in "
      "(PAD-2485)"),
+    ("Place a mode's screen where you want it", {"CGC", "Pedretti", "Spike 1"},
+     "their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
     ("Service Menu", {"CGC", "Pedretti"},
@@ -462,6 +510,16 @@ CANT = [
                                 "Video source search", "Random clips")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))
 ] + [
+    (row, {"CGC", "Pedretti", "Spike 1"}, why) for row, why in (
+        ("Start after the game's modes", "a mode of ours can't read which of the game's own modes were played there"),
+        ("Mode sounds by music mode", "a mode of ours can only play the game's own sounds there, and there are no music modes"),
+        ("Picture or clip in a mode", "a mode's words are drawn as dots over the game's own display, with no pictures or clips"),
+        ("Clip at the end of a mode", "a mode's words are drawn as dots over the game's own display, with no pictures or clips"))
+] + [
+    ("Video mode from a custom mode", {"Pedretti", "Spike 1"},
+     "a mode of ours can't draw a whole screen or read the flipper buttons there"),
+    ("Video mode from a custom mode", {"CGC"},
+     "one video mode fits on a Chicago Gaming card, and the game's own lit shot or ball hold starts it, not a custom mode"),
     ("Animated pictures", {"JJP", "PB", "Pedretti", "DP", "CGC", "Spike 1"},
      "they play in a layout file of the game, and these games have none"),
     ("See it in the game", {"Spike 1"},

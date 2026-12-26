@@ -165,7 +165,8 @@ def test_the_dialog_says_the_image_hint_when_the_image_wont_fit(tmp_path,
     def hint(path, size, card):
         asked.append((path, size, card))
         return "or do the other thing"
-    mfr = SimpleNamespace(key="stern", flash_noun="SD card", capabilities=None)
+    mfr = SimpleNamespace(key="stern", flash_noun="SD card", capabilities=None,
+                          flash_needs_bytes=lambda _p: 0)
     try:
         dlg = wd.FlashDialog(None, mfr, lambda *a: None,
                              initial_image=str(img), image_size_hint=hint)

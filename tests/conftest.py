@@ -278,6 +278,15 @@ def _private_space_keeper_state(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_mac_box(monkeypatch):
+    """On a Mac runner the AP, BoF, CGC, DP and PB tabs run their rigs in a
+    container (PAD-2501).  Tests of what a tab asks its rig read the Windows
+    commands, on every host; test_macbox.py turns the container on itself."""
+    from pinball_decryptor.webui import macbox
+    monkeypatch.setattr(macbox, "in_box", lambda: False)
+
+
+@pytest.fixture(autouse=True)
 def _isolate_rig_dirs(tmp_path_factory, monkeypatch):
     """Point both emulator rigs at an empty directory, for every test.
 

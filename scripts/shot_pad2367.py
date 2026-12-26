@@ -22,7 +22,7 @@ import webui_shot  # noqa: E402
 IMAGES = os.environ.get("PAD_SHOT_IMAGES") or r"E:\D-drive backup 2026-12-23\Pinball\images"
 MAKERS = {"spooky": ("spk", r"Spooky\code_H78.pkg"), "pb": ("pb", r"Pinball Brothers\pbq0210G.upd"),
           "bof": ("bof", r"BoF\lab.fun"), "ap": ("apm", r"AP\houdini-gamecode_21.10.25.pkg"),
-          "dp": ("dpm", r"Dutch Pinball\TBL-v1.15.zip")}
+          "dp": ("dpm", r"Dutch Pinball\TBL-v1.15.zip"), "jjp": ("jjp", r"JJP\GunsNRoses-v03.03.iso")}
 SCROLL = """(want) => { const all = [...document.querySelectorAll('*')].filter(x => x.children.length === 0);
     for (const w of want) { const e = all.find(x => x.textContent.trim() === w && x.offsetParent);
         if (e) { e.scrollIntoView({block: 'start'}); return w; } } return ''; }"""
@@ -61,6 +61,15 @@ def shoot(out, prefix, maker, at, values, name):
             print(maker, "at", page.evaluate(SCROLL, at), flush=True)
             time.sleep(1)
             page.screenshot(path=os.path.join(out, "%s_%s_%s.png" % (prefix, name, maker)))
+            if os.environ.get("PAD_SHOT_VIDEO"):         # PAD-2492: New video mode by its button, the row it makes, its page
+                page.get_by_text("New video mode", exact=True).click()
+                page.get_by_placeholder("Its name").fill("Dive")
+                page.keyboard.press("Enter")
+                time.sleep(6)
+                page.screenshot(path=os.path.join(out, "%s_%s_%s_editor.png" % (prefix, name, maker)))
+                webui_shot.api(url, "ui.select_tab", "modes")
+                time.sleep(5)
+                page.screenshot(path=os.path.join(out, "%s_%s_%s_row.png" % (prefix, name, maker)))
             browser.close()
     finally:
         proc.terminate()

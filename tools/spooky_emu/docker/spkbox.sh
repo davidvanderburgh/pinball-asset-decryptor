@@ -326,6 +326,15 @@ if [ -n "${PAD_AUDIO_CTL:-}" ]; then
 fi
 
 e=(); while IFS= read -r line; do e+=("$line"); done < <(box_env)
+# TRY IT'S FOLDER (the Modes tab) is COPIED in: it can sit in macOS's temp
+# folder, which colima does not share, and the rig reads it once, at the start.
+if [ -n "${SPK_PAD_OVERLAY:-}" ]; then
+    COPYFILE_DISABLE=1 tar -C "$SPK_PAD_OVERLAY" -cf - . | docker exec -i -u 0 "$NAME" sh -c \
+        "mkdir -p /pad/in/overlay && tar --no-same-owner -xf - -C /pad/in/overlay && chmod -R a+rX /pad/in/overlay" || {
+        echo "[box] the modes in $SPK_PAD_OVERLAY could not be copied into the container" >&2
+        docker rm -f "$NAME" >/dev/null 2>&1; exit 1; }
+    e+=(-e "SPK_PAD_OVERLAY=/pad/in/overlay")
+fi
 docker exec -u 0 ${e[@]+"${e[@]}"} "$NAME" bash "$RIG/watch.sh" "/pad/files/$UPD_BASE"
 rc=$?
 # A start that did not reach attract leaves nothing worth keeping up.

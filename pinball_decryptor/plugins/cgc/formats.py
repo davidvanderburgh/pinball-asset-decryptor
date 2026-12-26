@@ -13,9 +13,17 @@ the card reader) is settled by the game's own folder inside the image
 import os
 import struct
 
+from ...core import rawdevice
 from .games import GAME_DB, asset_subtrees
 
 MBR_MAGIC = b"\x55\xaa"
+
+
+def open_card(path):
+    """*path* open for reading: an image file, or the card in the reader (PAD-2504)."""
+    if rawdevice.is_device_path(path):
+        return rawdevice.RawDeviceFile(path)
+    return open(path, "rb")
 
 
 def is_img_file(path):
@@ -33,7 +41,15 @@ def is_img_file(path):
 
 
 def detect_game(img_path):
-    """Return the game key for a CGC installer `.img`, or None."""
+    """Return the game key for a CGC installer `.img` or a card in the
+    reader, or None.  A card that can't be read raises OSError."""
+    if rawdevice.is_device_path(img_path):
+        with open_card(img_path) as f:      # no permission is not "no game"
+            f.read(512)
+        try:
+            return _read_game_inside(img_path)
+        except Exception:               # noqa: BLE001 - not a card of ours
+            return None
     if not is_img_file(img_path):
         return None
     name = _squash(os.path.basename(img_path))
@@ -105,7 +121,7 @@ def read_mbr_partitions(path):
     (``type == 0``) are omitted.  No support for extended/logical
     partitions -- CGC images don't use them.
     """
-    with open(path, "rb") as f:
+    with open_card(path) as f:
         return parse_mbr(f.read(512), path)
 
 
@@ -207,7 +223,7 @@ def find_card_layout(img_path, game_key=None):
                 (sub, f"{sub}/{info.get('data_dir', '')}".rstrip("/")))
     seen = []
     direct = None
-    with open(img_path, "rb") as f:
+    with open_card(img_path) as f:
         for p in sorted(parts, key=lambda p: p["start_lba"], reverse=True):
             try:
                 r = Ext4Reader(f, p["start_bytes"], p["size_bytes"])

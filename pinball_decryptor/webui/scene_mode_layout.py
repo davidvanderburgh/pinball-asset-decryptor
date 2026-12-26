@@ -309,7 +309,7 @@ class ModeLayoutMixin:
             except MP.ModeProjectError as e:
                 return str(e)
         if prof is not None and getattr(prof, "drawn_screens", False):     # PAD-2152: no HUD scene (Spike 3)
-            return "on this game the app places a mode's screen itself"
+            return "this game has no scene for a mode's screen: open the Modes tab and press Lay out on the screen there"
         if prof is None or not prof.can("screen") or not prof.lcd("hud"):
             return "a mode cannot show a screen of its own on this game"
         parts = {}
@@ -394,6 +394,7 @@ class ModeLayoutMixin:
     def _mlay_put(self, layouts, step=True):
         """Save *layouts* ({part: layout}) into the mode's file, as one undo step."""
         from ..plugins.stern import code_modes as CM
+        from ..plugins.stern import mode_boxes as MX
         from ..plugins.stern import mode_project as MP
         ml = self._mlay
         parts = dict(_parts(ml))
@@ -408,7 +409,8 @@ class ModeLayoutMixin:
             else:
                 spec = CM.load(ml["assets"], ml["slug"])
             for k, v in layouts.items():
-                setattr(spec, LAYOUT_KEY[k], dict(v))
+                old = getattr(spec, LAYOUT_KEY[k], None) or {}       # PAD-2507: Spike 3's boxes beside the numbers stay
+                setattr(spec, LAYOUT_KEY[k], dict({n: b for n, b in old.items() if n in MX.KEYS}, **v))
             if ml["kind"] == "form":
                 MP.save(ml["assets"], ml["slug"], spec)
             else:

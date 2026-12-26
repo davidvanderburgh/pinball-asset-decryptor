@@ -14,12 +14,12 @@ under way.
 | Stern Spike 3 | Windows (WSL2), Linux | a card image and your own OTP key | Clickable playfield | Yes |
 | Stern Spike 1 | Windows (WSL2) | a card image or Stern's update `.iso` | DMD window, switch and LED window | Yes |
 | Jersey Jack | Windows (WSL2) | the game ISO and its purple USB key | Switch matrix on the playfield photo | No |
-| Dutch Pinball | Windows (WSL2) | the disk image | Switch window | No |
-| American Pinball | Windows (WSL2) | the `.pkg` | Clickable playfield | No |
-| Barrels of Fun | Windows (WSL2) | the `.fun` | Switch window on the game's playfield drawing | No |
+| Dutch Pinball | Windows (WSL2), macOS (container) | the disk image | Switch window | No |
+| American Pinball | Windows (WSL2), macOS (container) | the `.pkg` | Clickable playfield | No |
+| Barrels of Fun | Windows (WSL2), macOS (container) | the `.fun` | Switch window on the game's playfield drawing | No |
 | Spooky | Windows (WSL2), macOS (container) | the update file or zip | Clickable playfield | No |
-| Pinball Brothers | Windows (WSL2) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | No |
-| Chicago Gaming | Windows (WSL2) | the installer or card `.img` | Switch and lamp window | Yes (Pulp Fiction: no) |
+| Pinball Brothers | Windows (WSL2), macOS (container) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | No |
+| Chicago Gaming | Windows (WSL2), macOS (container) | the installer or card `.img` | Switch and lamp window | Windows only (Pulp Fiction: no) |
 
 Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers, Spooky and
 Chicago Gaming are described with their manufacturers in [Supported
@@ -298,7 +298,9 @@ black, so restarting WSL won't help.
 - The game runs in a container (Docker Desktop, OrbStack, Rancher Desktop,
   Colima or Podman). Nothing has to be added to Docker's file sharing.
 - The first Start downloads the container (about 570 MB for Stern, 320 MB for
-  Spooky). It happens once, and an app update downloads only the parts that
+  Spooky, and one of about 590 MB shared by American Pinball, Barrels of Fun,
+  Dutch Pinball and Pinball Brothers; Chicago Gaming has its own of the same
+  size). It happens once, and an app update downloads only the parts that
   changed. If the download doesn't work, it is built on your Mac instead.
 - The picture opens in macOS **Screen Sharing** once the game is up (VNC
   password `pinball`). Click a window there to give it the keyboard.
@@ -353,6 +355,8 @@ The differences:
   Loading one also puts back the scores, credits and settings of that moment.
 - **Always a full boot:** Pulp Fiction and multi-boot cards. Pulp Fiction has
   no save states either.
+- **On a Mac** every Chicago Gaming start is a full boot, and there are no save
+  states.
 
 ## Jersey Jack Pinball
 
@@ -389,7 +393,7 @@ emulation. Pick the game ISO, plug in the key and press Start.
 
 ## Dutch Pinball
 
-*Windows via WSL2*
+*Windows via WSL2, macOS in a container*
 
 Plays The Big Lebowski or Alice's Adventures in Wonderland from the
 machine's disk image.

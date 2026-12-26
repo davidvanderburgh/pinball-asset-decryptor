@@ -25,6 +25,7 @@ from pinball_decryptor.webui import rig as _rig
 from .. import compat
 from ...core import rigslot, timesync
 from .. import emulate_bof_core as bof
+from .. import macbox
 from ...plugins.bof.boot_steps import BofBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, load_audio_ctl,
                                   windows_python)
@@ -135,8 +136,8 @@ class EmulateBoFTab(RigTabMixin, TabService):
                     "tools/bof_emu - this install looks incomplete.")
         elif not bof.platform_ok():
             ok = False
-            note = ("The Barrels of Fun emulator runs through WSL, so it is "
-                    "available on Windows only.")
+            note = ("The Barrels of Fun emulator runs on Windows and on "
+                    "a Mac. It does not run on a Linux computer.")
         else:
             note = ""
         self.set(intro=INTRO, fun_tip=FUN_TIP, sound_tip=SOUND_TIP,
@@ -289,6 +290,17 @@ class EmulateBoFTab(RigTabMixin, TabService):
                         % (distro, art.replace("/", "\\"))]
         return cmd
 
+    def _box_window_cmd(self, info):
+        """The same window on a Mac: opened in the container, beside the
+        game.  None when no game is running."""
+        title = (info or {}).get("title")
+        if not title:
+            return None
+        args = ["--title", title, "--slot", info.get("slot") or "0"]
+        if (info.get("art") or "").startswith("/"):
+            args += ["--art", info["art"]]
+        return bof.rig_cmd("playfield", *args)
+
     def _open_switches(self, info=None):
         if rigslot.hidden():
             # a session's app runs hidden: no window on the desktop, this
@@ -296,6 +308,11 @@ class EmulateBoFTab(RigTabMixin, TabService):
             self._log("BoF: a hidden run opens no playfield window "
                       "(PAD_HIDDEN=0 in this app's environment shows it).")
             return False
+        if bof.in_box():
+            if info is None or not info.get("title"):
+                info = self._read_status()
+            return macbox.open_screen(self._log, "BoF", "bof",
+                                      self._box_window_cmd(info))
         if self._sw_proc is not None and self._sw_proc.poll() is None:
             return True              # already open (it keeps itself on top)
         if info is None or not info.get("title"):
@@ -511,6 +528,8 @@ class EmulateBoFTab(RigTabMixin, TabService):
                 self._log("BoF: starting %s (a first start unpacks the build "
                           "- a minute or two; the next is instant)."
                           % os.path.basename(fun))
+                if bof.in_box():
+                    self._log("BoF: " + macbox.FIRST_START)
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
                 rc = self._run_streaming(
                     bof.rig_cmd_root(
@@ -615,7 +634,8 @@ class EmulateBoFTab(RigTabMixin, TabService):
         ready = bool((hw.get("status") or {}).get("hardware_connected"))
         label, hint = bof.state_text(info)
         tone = "ok" if self._last_up and ready else (
-            "warn" if label == "WSL not answering" else "")
+            "warn" if label in ("WSL not answering", "Docker not answering")
+            else "")
         title = info.get("title") if self._last_up else ""
         rss = int(info.get("rss_kb") or 0)
         up = int(info.get("uptime_s") or 0)

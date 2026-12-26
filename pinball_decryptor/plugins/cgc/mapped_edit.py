@@ -61,11 +61,25 @@ class Unsupported(Exception):
 class MappedFile:
     """A stretch of bytes scattered over a file, seen as one file.
 
-    *runs* are ``(offset here, offset in f, length)``.  Read only."""
+    *runs* are ``(offset here, offset in f, length)``.  Read only.  With
+    *holes*, a stretch no run covers is a hole: it reads as zeros, and
+    :meth:`pieces` gives it ``None`` for a place (an older PAD build left
+    such holes in emmc.img where a file was all zeros)."""
 
-    def __init__(self, f, runs, size):
+    def __init__(self, f, runs, size, holes=False):
         self.f = f
-        self.runs = sorted(runs)
+        self.holes = holes
+        if holes:
+            whole_, at = [], 0
+            for off, disk, n in sorted(runs, key=lambda r: r[0]):
+                if off > at:
+                    whole_.append((at, None, off - at))
+                whole_.append((off, disk, n))
+                at = off + n
+            if at < size:
+                whole_.append((at, None, size - at))
+            runs = whole_
+        self.runs = sorted(runs, key=lambda r: r[0])
         self.size = size
         self._starts = [r[0] for r in self.runs]
         self._pos = 0
@@ -85,7 +99,7 @@ class MappedFile:
         while n > 0:
             start, disk, length = self.runs[i]
             take = min(n, start + length - off)
-            yield disk + off - start, take
+            yield (None if disk is None else disk + off - start), take
             off += take
             n -= take
             i += 1
@@ -99,7 +113,7 @@ class MappedFile:
         for disk, n in self.pieces(start, size):
             runs.append((at, disk, n))
             at += n
-        return MappedFile(self.f, runs, size)
+        return MappedFile(self.f, runs, size, self.holes)
 
     def seek(self, off):
         self._pos = off
@@ -108,6 +122,9 @@ class MappedFile:
         n = max(0, min(n, self.size - self._pos))
         out = []
         for disk, take in self.pieces(self._pos, n):
+            if disk is None:
+                out.append(bytes(take))
+                continue
             self.f.seek(disk)
             out.append(self.f.read(take))
         self._pos += n
@@ -440,6 +457,9 @@ class Stage:
         for at, n in _runs_of(take):
             off = at * bs
             for card, length in self.src.pieces(off, n * bs):
+                if card is None:
+                    raise Unsupported("a changed file needs a place its "
+                                      "emmc.img has no room set aside for")
                 out.append((card, off, length))
                 off += length
         return out
@@ -501,6 +521,40 @@ class Delta:
     @property
     def size(self):
         return sum(n for _o, n, _d in self.ranges)
+
+    def put_on(self, card, progress=None):
+        """Write every range onto the open *card* itself (PAD-2504).  Never
+        stops for a Cancel: half of the changes is a card that may not boot."""
+        done, total = 0, self.size
+        try:
+            for (off, n, digest), (_o, _n, chunk) in zip(self.ranges,
+                                                         self._chunks):
+                b = self._bytes(chunk)
+                if hashlib.md5(b).hexdigest() != digest:
+                    raise OSError("the prepared changes were altered while "
+                                  "they were being written")
+                card.seek(off)
+                card.write(b)
+                done += n
+                if progress:
+                    progress(done, total)
+            card.flush()
+        finally:
+            self._close()
+        return total
+
+    def wrong_on(self, card, progress=None):
+        """Read every range back off *card*; the ones that are not what was
+        written, ``[(offset, length)]``."""
+        out, done, total = [], 0, self.size
+        for off, n, digest in self.ranges:
+            card.seek(off)
+            if hashlib.md5(card.read(n)).hexdigest() != digest:
+                out.append((off, n))
+            done += n
+            if progress:
+                progress(done, total)
+        return out
 
     def apply(self, original, output, last=(), progress=None):
         """Write the delta onto the image *output*.

@@ -536,6 +536,11 @@ site  start_menu_open          0x00158bd4 0xd108c3ff 0x9105a3f8
 site  start_menu_count         0x00275720 0xd2800121 0x52800020
 site  start_menu_count_press   0x00275d90 0xd2800120 0xf9005a60
 value start_menu_secs_at       536
+# PAD-2470: this title's Start descriptor has no handler bits: its own code reads the button and calls one of these two
+# handlers (id, how: 1 short, 2 held), the only ways to its game start 0x1f8070 and add a player 0x1f7b60. Play times wraps
+# them, so a Start outside the hours does not begin a game behind the PIN panel
+site  start_press              0x001f8950 0xb0002502 0xf9468442
+site  start_press_2            0x001f8f50 0xb0002502 0xf9468442
 # PAD-2379: the game's own modes (spike3_c_modes, from the game program)
 # gmode_start: starts it. It runs while its flag is up, its process is there, or its byte is set (gmode_on).
 # gmode_light / gmode_lit: what the start asks to be lit first. gmode_arg / gmode_obj: what it is called with

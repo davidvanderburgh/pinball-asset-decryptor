@@ -741,7 +741,7 @@ class App:
         name = os.path.basename(path)
         if mfr is None:
             mfr = self._current_mfr
-            if mfr is None or not mfr.capabilities.flash_image:
+            if mfr is None or not mfr.flash_offered(path):
                 messagebox.showerror(
                     "Open image",
                     "PAD does not recognize %s as a card image of a machine "
@@ -756,6 +756,12 @@ class App:
                 "Open image",
                 "%s is a %s image, and PAD does not write %s cards." % (
                     name, mfr.display, mfr.display))
+            return False
+        if not mfr.flash_offered(path):
+            messagebox.showinfo(
+                "Open image",
+                "%s is for a game that does not run from an SD card, so there "
+                "is no card to write it to." % name)
             return False
         if self._current_mfr is not mfr:
             self._on_manufacturer_change(mfr)
@@ -2868,11 +2874,12 @@ class App:
                         .extract_partition_override_var.get().strip())
 
         if not device_path:
+            noun = self._current_mfr.direct_medium_noun
             messagebox.showwarning(
-                "No SSD selected",
-                "Pick a drive from the Game SSD dropdown.\n\n"
-                "If the dropdown is empty, click Refresh — and make "
-                "sure the SSD is connected.")
+                f"No {noun} selected",
+                f"Pick the {noun} from the list.\n\n"
+                f"If the list is empty, make sure the {noun} is connected, "
+                f"then press Refresh.")
             return
         if not output_path:
             messagebox.showwarning(
@@ -2941,6 +2948,8 @@ class App:
             self._current_mfr, "make_direct_ssd_extract_pipeline",
             (device_path, output_path), dict(
                 partition_override=partition_override,
+                **({"decode_dmd": bool(self.window.decode_dmd_var.get())}
+                   if self._current_mfr.direct_ssd_decode_dmd else {}),
                 **self._collect_asset_filter_kwargs(),
                 **self._collect_extract_category_kwargs(),
                 **self._collect_duration_names_kwargs()),
@@ -3186,7 +3195,7 @@ class App:
             suffix = getattr(self._current_mfr, "write_output_suffix", "")
             if not suffix and getattr(
                     self._current_mfr.capabilities, "flash_image", False):
-                suffix = "-modified"
+                suffix = self._current_mfr.flash_name_suffix
             if suffix:
                 stem, ext = os.path.splitext(build_name)
                 build_name = f"{stem}{suffix}{ext}"
@@ -3534,11 +3543,12 @@ class App:
                         .write_partition_override_var.get().strip())
 
         if not device_path:
+            noun = self._current_mfr.direct_medium_noun
             messagebox.showwarning(
-                "No SSD selected",
-                "Pick a drive from the Game SSD dropdown.\n\n"
-                "If the dropdown is empty, click Refresh — and make "
-                "sure the SSD is connected.")
+                f"No {noun} selected",
+                f"Pick the {noun} from the list.\n\n"
+                f"If the list is empty, make sure the {noun} is connected, "
+                f"then press Refresh.")
             return
         if not assets_dir:
             messagebox.showwarning(
@@ -3574,12 +3584,12 @@ class App:
         # the connected drive with no undo.  The red warning above
         # the panel says this too; one more nag here costs the user
         # nothing and prevents a misclick on the wrong drive.
+        noun = self._current_mfr.direct_medium_noun
         if not messagebox.askyesno(
-            "Write directly to SSD?",
-            f"This will write modified files DIRECTLY to the "
-            f"selected SSD:\n\n  {device_path}\n\n"
-            f"There is no separate output file — changes apply to "
-            f"the drive itself.\n\n"
+            f"Write to the {noun}?",
+            f"This changes the game files on the {noun} itself:"
+            f"\n\n  {device_path}\n\n"
+            f"No image file is made.\n\n"
             f"Proceed?",
         ):
             return
@@ -3610,6 +3620,10 @@ class App:
             (device_path, assets_dir),
             dict(partition_override=partition_override, **ssd_write_kwargs),
             log_cb, phase_cb, progress_cb, done_cb)
+        # PAD-2504: the Default Settings tab's values, where this write takes them
+        self._defaults_baked = False
+        if self._current_mfr.direct_ssd_default_settings:
+            self._hand_default_settings(self.pipeline, assets_dir)
         # DragonRR (2026-12-07, PLAN-progress-bar.md): the line under the bar
         self._wire_pipeline(self.pipeline)
         threading.Thread(

@@ -24,7 +24,8 @@ MODULES = {
 }
 #: the makers whose Write packs the title's folder as it is, untouched examples too
 PACKS_EXAMPLES = ("spooky_modes", "cgc_modes", "pedretti_modes")
-#: the makers whose update cannot hold a mode: Write puts them in a folder the Multi-boot tab puts on a card
+#: the makers with a game whose update cannot hold a mode: Write puts that game's in a folder the Multi-boot tab puts
+#: on a card. A module with a ``route(label)`` says it per title (Barrels of Fun: Labyrinth only).
 CARD_ONLY = ("bof_modes", "dp_modes")
 #: files of a title's folder besides its modes that the runtime plays
 EXTRAS = ("clips.cfg", "sounds.cfg", "scorefeed.cfg", "lights.show", "pad_defaults.seed")
@@ -215,8 +216,11 @@ def goes(mfr, source, project):
     if cap not in CARD_ONLY:
         return "update"
     mod = module(cap)
+    label = label_for(mod, source, project)
+    if hasattr(mod, "route"):
+        return mod.route(label) or "nowhere"
     why = getattr(mod, "build_why", None)
-    return "nowhere" if why and why(label_for(mod, source, project)) else "folder"
+    return "nowhere" if why and why(label) else "folder"
 
 
 def fingerprint(mfr):

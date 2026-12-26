@@ -6,6 +6,7 @@ import { html, useEffect, useState, Modal, Button, Field, Check, Radio, Select, 
          Spinner, tip, cx, call, mediaUrl } from "../core/ui.js";
 import { MoveList } from "../core/movelist.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
+import { LayoutEditor } from "./modes_layout.js";
 
 const STOCK_TIP = "The timers, awards and shots of the modes the game shipped with. Pick a row, type a new value (or pick a shot) and press Set. Changes are saved with this project and put on the card by Write, like the Defaults tab. A timer that is an operator setting is the same number the Defaults tab shows (a machine still on the game's default takes the new one when it boots). A number the game works out in code, or one the game never uses in play, can't be changed here; the row says why. To rename a mode, edit its title on the Text tab.";
 
@@ -637,6 +638,15 @@ function RecordEditor({ rs, draft, setDraft, onCancel, onSave }) {
       <${Button} kind="primary" icon="save" disabled=${!draft.name.trim()} onClick=${onSave}>Save record<//>
     </div>
   </div>`;
+}
+
+// PAD-2507: a Spike 3 mode's screen, laid out on the display (webui/modes_s3_layout.py)
+export function ScreenLayoutDialog({ lay }) {
+  const close = () => call("modes.s3_layout_close");
+  return html`<${Modal} title=${`${lay.name}: its screen`} icon="modes" xwide onClose=${close}
+    footer=${html`<span class="small muted">Saved into the mode as you go.</span><span class="grow"></span><${Button} onClick=${close}>Done<//>`}>
+    <${LayoutEditor} lay=${lay} size=${lay.size} backdrops=${lay.backdrops || []} title="On the display" ns="s3"
+      hint=${lay.hint} onBrowse=${() => call("modes.s3_backdrop_browse")} /><//>`;
 }
 
 export function RecordsDialog({ s, onClose }) {

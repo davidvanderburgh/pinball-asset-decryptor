@@ -161,6 +161,9 @@ pyinstaller \
     `# the playfield window), rigboard.sh - and the Spooky plugin's games.py,` \
     `# read from disk by the rig's python3 for the update files' keys.` \
     --add-data "$ROOT_DIR/tools/spooky_emu:tools/spooky_emu" \
+    `# The container the AP, BoF, CGC, DP and PB rigs run in on a Mac` \
+    `# (PAD-2501, tools/rigbox/rigbox.sh).` \
+    --add-data "$ROOT_DIR/tools/rigbox:tools/rigbox" \
     --add-data "$ROOT_DIR/tools/proc_emu:tools/proc_emu" \
     --add-data "$ROOT_DIR/tools/ap_emu:tools/ap_emu" \
     --add-data "$ROOT_DIR/tools/rigboard.sh:tools" \
@@ -207,6 +210,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.game_history" \
     --hidden-import "pinball_decryptor.plugins.stern.quiet_hours" \
+    --hidden-import "pinball_decryptor.plugins.stern.play_times" \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.stern_downloads" \
@@ -296,6 +300,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.high_scores" \
     --hidden-import "pinball_decryptor.plugins.stern.game_history" \
     --hidden-import "pinball_decryptor.plugins.stern.quiet_hours" \
+    --hidden-import "pinball_decryptor.plugins.stern.play_times" \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.start_menu" \

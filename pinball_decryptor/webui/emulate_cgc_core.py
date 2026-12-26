@@ -40,6 +40,10 @@ SUPPORTED = (
     ("Pulp Fiction", "pulp_fiction", "cgcpf"),
 )
 
+#: What the rig calls each game (tools/cgc_emu/cgctitles.py), for the list of saves.
+RIG_TITLES = {"mm": "Medieval Madness", "afm": "Attack From Mars",
+              "mb": "Monster Bash", "cc": "Cactus Canyon"}
+
 #: Shown on the page while this game is picked or running.
 TITLE_NOTES = {
     "Pulp Fiction": (

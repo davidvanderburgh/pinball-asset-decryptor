@@ -1,3 +1,4 @@
 /* Emulate (Chicago Gaming): the shared Emulate layout and its Cache window,
    plus the supported-games card. */
+@import url("./emulate_ap.css");
 .cgc-games { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }

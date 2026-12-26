@@ -8,12 +8,13 @@
 // window (--browser / --serve) the tab draws them as two cards instead.
 
 import { html, useEffect, useRef, useState, PageHead, Card, Button, PathField, Note, Table,
-  Modal, InfoBadge, openMenu, cx, call } from "../core/ui.js";
+  Modal, openMenu, cx, call } from "../core/ui.js";
 import { BootCard } from "../core/bootsteps.js";
 import { render } from "../vendor/preact-htm.js";
 import { raw } from "../core/rpc.js";
 import { useNs, loadAll, connect } from "../core/store.js";
 import { applyTheme } from "../core/theme.js";
+import { SaveStates, useColWidths } from "../core/savestates.js";
 import { VolumeControl, StateChip, introLines } from "./emulate_jjp_shared.js";
 
 export const css = true;
@@ -290,45 +291,6 @@ export async function mountView(root) {
   connect();
 }
 
-// ------------------------------------------------------------ save states
-// Column widths the user dragged, kept for the session (Tk's Treeview
-// columns kept theirs while the app ran).
-const colWidths = {};
-function useColWidths(key) {
-  const [w, setW] = useState(colWidths[key] || null);
-  return [w, (next) => { colWidths[key] = next; setW(next); }];
-}
-
-function SaveStates({ s }) {
-  const [sel, setSel] = useState(null);
-  const [widths, setWidths] = useColWidths("slots");
-  const rows = s.slots || [];
-  const ok = !!s.slots_enabled;
-  useEffect(() => { if (sel && !rows.some((r) => r.ref === sel)) setSel(null); }, [rows]);
-  const cols = [
-    { key: "slot", label: "Slot", width: "64px", cls: "mono" },
-    { key: "name", label: "Name", width: "minmax(0,1fr)" },
-    { key: "game", label: "Game", width: "96px", cls: "mono" },
-    { key: "size", label: "Size", width: "70px", num: true },
-    { key: "saved", label: "Saved", width: "118px", cls: "dim" },
-  ];
-  return html`<${Card} cls="emu-states"
-    head=${html`<span class="h2">Save states</span><${InfoBadge} text=${(s.tips || {}).states} />`}>
-    <div class="emu-states-row">
-      <${Table} columns=${cols} rows=${rows} rowKey=${(r) => r.ref} selected=${sel}
-        onSelect=${(r) => setSel(r.ref)} cls="emu-slots" resizable widths=${widths} onResize=${setWidths} />
-      <div class="stack emu-slotbtns">
-        <${Button} size="sm" disabled=${!ok} onClick=${() => c("slot_save")}>Save now<//>
-        <${Button} size="sm" kind="primary" disabled=${!ok} onClick=${() => c("slot_load", sel)}>Load<//>
-        <${Button} size="sm" disabled=${!ok} onClick=${() => c("slots_refresh")}>Refresh<//>
-        <${Button} size="sm" disabled=${!ok} onClick=${() => c("slot_rename", sel)}>Rename…<//>
-        <${Button} size="sm" kind="ghost" disabled=${!ok} onClick=${() => c("slot_delete", sel)}>Delete<//>
-      </div>
-    </div>
-    <span class="small muted">${s.slots_sum}</span>
-  <//>`;
-}
-
 // ----------------------------------------------------------------- cache
 function CacheModal({ cache }) {
   const [sel, setSel] = useState(null);
@@ -409,7 +371,7 @@ export default function EmulateSpike1() {
             onBrowse=${() => c("browse")}
             extra=${html`<${Button} kind="ghost" onClick=${() => c("cache_open")}>Cache…<//>`} />
         <//>
-        <${SaveStates} s=${s} />
+        <${SaveStates} ns=${NS} s=${s} />
       </div>
       <div class="stack emu-col">
         <${BootCard} boot=${s.boot} />

@@ -4544,6 +4544,16 @@ HELP_CONTENT = {
                      "SD-card picker and confirm. Windows asks for administrator "
                      "access for that write.", "kind": "warn"},
         ]),
+        ("Changing a multi-boot you already made",
+         "For Barrels of Fun, Dutch Pinball, American Pinball, Pinball Brothers, "
+         "Spooky, Chicago Gaming and Stern Spike 1. Load the file or card, change "
+         "its games or its menu, and press the Build button.\n\n"
+         "- Only a changed game is packed again. A new title or picture takes "
+         "seconds.\n"
+         "- A card is changed directly. If the update stops, don't use the card "
+         "yet: press the button again and it carries on.\n"
+         "- A multi-boot made by an older version of this app gets every game "
+         "written again the first time."),
         ("Size strip and Compact build", [
             "The strip under the table names the Stern SD card size the images "
             "need before anything is written, and re-checks whenever the list "

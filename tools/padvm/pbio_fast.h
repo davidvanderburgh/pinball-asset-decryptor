@@ -21,6 +21,7 @@ static volatile int game_ctl[NDRV];                  /* the game's last TL contr
 static volatile int ours_pending;                    /* "TL:P" replies owed to our own lines */
 static volatile int n_game_tl;
 static int fast_init_done, dl_logged;
+static volatile int flip_off, flip_sw[2] = {-1, -1};    /* PAD-2369: a mode has the flippers off; their buttons */
 
 static void fast_init(void)
 {
@@ -48,6 +49,12 @@ static int fast_blocked(int d)
     if (d >= 0 && d < NDRV && owned(drv_sw[d])) return 1;
     for (int i = 0; i < C.nblock; i++) if (C.block[i] == d) return 1;
     return 0;
+}
+
+/* PAD-2369: driver d is a flipper's: its rule watches a flipper button */
+static int fast_flipper(int d)
+{
+    return d >= 0 && d < NDRV && drv_sw[d] >= 0 && (drv_sw[d] == flip_sw[0] || drv_sw[d] == flip_sw[1]);
 }
 
 /* one line from the board (b, L bytes, no end): 1 to pass it on (maybe rewritten in place), 0 to take it out */
@@ -138,6 +145,7 @@ static void fast_out(char *b, size_t n)
                     if (ok2) {
                         game_ctl[d] = ctl;
                         if (playing && fast_blocked(d) && e - c1 - 1 >= 2) { c1[1] = '0'; c1[2] = '2'; n_game_tl++; }
+                        else if (flip_off && fast_flipper(d) && e - c1 - 1 >= 2) { c1[1] = '0'; c1[2] = '2'; }    /* PAD-2369 */
                         /* PAD-2037: a custom mode's play holds the ball in a hole: the game's kicks of it kept back */
                         else if (playing && play_mode >= 0 && d == play_kick && ctl == 1 && e - c1 - 1 >= 2) {
                             c1[1] = '0'; c1[2] = '2'; n_game_tl++;
@@ -171,12 +179,33 @@ static void fast_drivers(int off)
     for (int d = 0; d < NDRV; d++) {
         /* a driver the game never sent a control for follows its DL: rule (control 00), and goes back to it */
         if (!fast_blocked(d) || (game_ctl[d] < 0 && drv_sw[d] < 0)) continue;
-        int ctl = off ? 2 : (game_ctl[d] < 0 ? 0 : game_ctl[d]);
+        int ctl = off || (flip_off && fast_flipper(d)) ? 2 : (game_ctl[d] < 0 ? 0 : game_ctl[d]);
         snprintf(s, sizeof s, "TL:%X,%02X\r", d, ctl);
         fast_line(s);
         if (k < sizeof said - 12) k += (size_t)snprintf(said + k, sizeof said - k, " %X=%02X", d, ctl);
     }
     say("%s: the play's drivers %s:%s", C.slug, off ? "off" : "back as the game had them", said);
+}
+
+/* PAD-2369: a mode's flippers block: only the flippers' drivers, and back to the game's last control of each. *held*:
+ * a menu has the drivers off, and gives them back itself when it closes. */
+static void fast_flippers(int off, int left, int right, int held)
+{
+    char s[32], said[200] = "";
+    size_t k = 0;
+    fast_init();
+    if (off == flip_off) return;
+    flip_sw[0] = left;
+    flip_sw[1] = right;
+    flip_off = off;
+    for (int d = 0; d < NDRV; d++) {
+        if (!fast_flipper(d) || (!off && (held || (playing && fast_blocked(d))))) continue;
+        int ctl = off ? 2 : (game_ctl[d] < 0 ? 0 : game_ctl[d]);
+        snprintf(s, sizeof s, "TL:%X,%02X\r", d, ctl);
+        fast_line(s);
+        if (k < sizeof said - 12) k += (size_t)snprintf(said + k, sizeof said - k, " %X=%02X", d, ctl);
+    }
+    say("modes: the flippers %s:%s", off ? "off" : "back as the game had them", said);
 }
 
 /* the game has the flippers on: a ball in play */

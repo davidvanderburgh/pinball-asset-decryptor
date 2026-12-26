@@ -101,7 +101,7 @@ def frame(fd):
         kind = {0x36314752: (16, "bgr"), 0x34325258: (32, "bgr"), 0x34325241: (32, "bgr"),
                 0x34324258: (32, "rgb"), 0x34324241: (32, "rgb")}.get(four)
         if not kind:
-            stop("its colours are in a form this app does not read (%x)" % four)
+            stop("its colors are in a form this app does not read (%x)" % four)
         px = kind[0] // 8
         k = max(1, -(-max(w, h) // side))
         m, p = mapped(fd, handles[0], at + pitch * h)

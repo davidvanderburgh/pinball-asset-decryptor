@@ -21,6 +21,9 @@ public class Hook : Mode {
     public override int process_message(Message m) {
         try {
             var r = Loader.Runtime;
+            // PAD-2369: an open menu's buttons: 1 stops the message here, before the game's own modes (ours is the first)
+            if (m.Event == Messages.Event.switch_active && r.MenuHides(m.DataInt, true)) return 1;
+            if (m.Event == Messages.Event.switch_inactive && r.MenuHides(m.DataInt, false)) return 1;
             switch (m.Event) {
                 case Messages.Event.switch_active: r.OnSwitch(m.DataInt); break;
                 case Messages.Event.new_game_started: r.OnNewGame(); break;
@@ -37,6 +40,15 @@ public class Hook : Mode {
 }
 
 public static class Glue {
+
+    // PAD-2369: one of the game's light shows, once -> whether it still plays, and what stops it
+    public static Func<bool> ShowPlay(string name, out Action stop) {
+        BakedLightshow s;
+        if (!Lightshows.bakedLightshows.TryGetValue(name, out s)) throw new Exception("the game has no light show of that name");
+        s.Play(1);
+        stop = s.Stop;
+        return () => s.isPlaying;
+    }
 
     // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs) ----
     static bool flipWas;

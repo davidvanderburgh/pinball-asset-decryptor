@@ -1,0 +1,14 @@
+/* PAD-2473: the winner's moment (moment.js) over the TV page and the phone page. */
+.moment { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+  padding: 0 2vw; background: rgba(8, 9, 10, .72); pointer-events: none; animation: moment-in .25s ease-out; }
+.moment-panel { max-width: 100%; padding: 6px; background: #0c0804; border: 2px solid #4a4d50; border-radius: 6px;
+  box-shadow: 0 0 60px rgba(255, 150, 40, .28); }
+.moment canvas { display: block; }
+.moment-said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.moment .plain canvas { display: none; }
+.moment .plain .moment-said { position: static; width: auto; height: auto; clip-path: none; padding: .6em 1.2em;
+  color: #ffa22b; text-align: center; font-size: clamp(18px, 3vw, 44px); overflow-wrap: anywhere; }
+.moment-said b { display: block; font-weight: 500; }
+.moment-said span { font-size: 1.8em; font-weight: 700; }
+@keyframes moment-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .moment { animation: none; } }

@@ -30,6 +30,18 @@ public class Hook : Mode {
 
 public static class Glue {
 
+    // PAD-2369: one of the game's light shows, once -> whether it still plays, and what stops it.  The game keeps its
+    // lists private; a mode of its own that holds the light shows off (its suppressors) holds off this one too.
+    static object ShowField(string n) { return typeof(lightshow).GetField(n, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).GetValue(null); }
+    public static Func<bool> ShowPlay(string name, out Action stop) {
+        var all = (IDictionary)ShowField("shows");
+        if (!all.Contains(name)) throw new Exception("the game has no light show of that name");
+        var s = all[name];
+        lightshow.play(name);
+        stop = () => lightshow.stop(name);
+        return () => ((IList)ShowField("activeList")).Contains(s);
+    }
+
     // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs) ----
     static bool lowerWas;
     public static bool FlippersOff() { lowerWas = G.lowerPF != null && G.lowerPF.lowerPFActive; G.autoactions.disable_flippers(); return true; }

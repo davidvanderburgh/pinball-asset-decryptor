@@ -624,7 +624,10 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .md-bar { display: flex; gap: 2px; height: 20px; margin: 4px 0 8px; }
 .md-seg { position: relative; flex-basis: 0; min-width: 6px; border-radius: 3px; overflow: hidden; border: 1px solid var(--c);
   background: color-mix(in srgb, var(--c) 30%, transparent); }
-.md-seg i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c); }
+/* PAD-2475: the map fills band by band when it comes up; the same card read again eases from what it showed */
+.md-seg i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c); transform-origin: left; transition: width var(--dur-slow) var(--ease-out);
+  animation: md-fill var(--dur-slow) var(--ease-out) calc(var(--dur-fast) + var(--i) * var(--dur-fast) * .75) backwards; }
+@keyframes md-fill { from { transform: scaleX(0); } }
 .md-parts { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
 .md-part { display: grid; grid-template-columns: 10px 24px minmax(0, 1fr) 64px 84px; gap: 8px; align-items: center; }
 .md-sw { width: 10px; height: 10px; border-radius: 2px; }

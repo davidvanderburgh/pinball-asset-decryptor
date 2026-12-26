@@ -84,7 +84,7 @@ def test_the_app_offers_on_0_83_what_the_rig_proved():
 
 
 def test_the_sound_carriers_are_0_82s_moved_up_40():
-    assert Acc.SPEAK_CARRIERS_A64["fallout_le_0_83_spike3"] == tuple(
+    assert Acc.carrier_calls(MP.profiles()["fallout_le_0_83_spike3"]) == tuple(
         n + 40 for n in Acc.SPEAK_CARRIERS_A64["fallout_le_0_82_spike3"])
 
 

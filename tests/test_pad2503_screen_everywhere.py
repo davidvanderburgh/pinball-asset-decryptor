@@ -298,8 +298,11 @@ def test_the_kms_program_is_python_and_one_shell_word():
 
 
 # ------------------------------------------------------------------------------------------------ in the app
-def test_who_is_offered_the_screen():
+def test_who_is_offered_the_screen(monkeypatch):
     from pinball_decryptor.core import registry
+    registry.load_plugins()
+    stern = next(m for m in registry.all_manufacturers() if m.key == 'stern')
+    monkeypatch.setattr(stern, '_era', 'spike2')         # whatever era the test before this one left it on
     offered = {m.key: MS.offered(m) for m in registry.all_manufacturers()}
     assert all(offered[k] for k in ('stern', 'jjp', 'spooky', 'pb', 'bof', 'ap', 'dp')), offered
     assert not offered['cgc'] and not offered['williams']

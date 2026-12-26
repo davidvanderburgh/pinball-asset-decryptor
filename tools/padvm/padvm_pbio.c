@@ -96,7 +96,8 @@ static int play_kick = -1;                 /* PAD-2037: the coil (FAST driver) t
 static int play_hold = -1;                 /* the switch the ball is held on through the play, -1 none */
 static int play_mode = -1;                 /* PAD-2037: the custom mode that started it, -1 the game itself */
 static volatile int vm_done_mode = -1, vm_done_result;   /* a custom mode's play over: its mode to end (pm_tick) */
-static volatile long vm_done_pts;
+static volatile long vm_done_pts, vm_done_score;
+static volatile int vm_done_out;           /* PAD-2369: 1 won, 0 lost, -1 not played to its end */
 static uint32_t seen_done, seen_start;
 static volatile int n_held_back, n_game_coils;
 static double both_since;
@@ -111,7 +112,7 @@ static int pm_menu_hides(int sw);                    /* PAD-2036: a menu's butto
 static void pm_edge(int sw, int on);
 static void pm_fast_line(const char *s);
 static void pm_tick(void);
-static int pm_io(void);
+static int pm_io(void), pm_gated(void), pm_fast(void);              /* pbmodes.h */
 
 static void our_frame(const uint8_t *f, size_t n)
 {
@@ -271,6 +272,8 @@ static void rules_finish(const char *why, int from_outside)
     if (play_mode >= 0) {                               /* PAD-2037: its custom mode ends with it, won or lost */
         vm_done_pts = pts;
         vm_done_result = S && S->outcome == 1 && (!from_outside || S->over) ? 1 : 2;
+        vm_done_score = S ? (long)S->score : 0;
+        vm_done_out = S && (!from_outside || S->over) ? S->outcome == 1 : -1;
         vm_done_mode = play_mode;
         play_mode = -1;
     }
@@ -366,8 +369,8 @@ HOOK ssize_t read(int fd, void *buf, size_t n)
         ssize_t r = real_read(fd, buf, n);
         if (role != 1 || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
         ph_any_in(fd, buf, r);                           /* PAD-1796: the health counts, video mode or not */
-        if (!C.ok && !pm_io()) return r;
-        size_t k = C.fast ? fast_in(fd, (char *)buf, (size_t)r, n) : board_in(fd, (uint8_t *)buf, (size_t)r);
+        if (!C.ok && !pm_io() && !pm_fast()) return r;
+        size_t k = (C.ok ? C.fast : pm_fast()) ? fast_in(fd, (char *)buf, (size_t)r, n) : board_in(fd, (uint8_t *)buf, (size_t)r);
         rules_tick();
         if (k > 0) return (ssize_t)k;
         /* all of it was ours (an ACK): read on, as if it had never come (a non-blocking port says so) */
@@ -387,9 +390,9 @@ HOOK char *fgets(char *s, int n, FILE *f)
         if (fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
         ph_any_in(fd, s, (long)strlen(s));
         pm_fast_line(s);                                 /* PAD-2032: the modes see every switch line */
-        if (!C.ok || !C.fast) return r;
+        if (C.ok ? !C.fast : !pm_fast()) return r;       /* PAD-2369: the modes' own lines, no video mode installed too */
         int keep = fast_fgets_line(fd, s);
-        rules_tick();
+        if (C.ok) rules_tick();
         if (keep) return r;
     }
 }
@@ -422,8 +425,8 @@ HOOK ssize_t __read_chk(int fd, void *buf, size_t n, size_t buflen)
         ssize_t r = next(fd, buf, n, buflen);
         if (role != 1 || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
         ph_any_in(fd, buf, r);                           /* PAD-1796: the health counts, video mode or not */
-        if (!C.ok && !pm_io()) return r;
-        size_t k = C.fast ? fast_in(fd, (char *)buf, (size_t)r, n) : board_in(fd, (uint8_t *)buf, (size_t)r);
+        if (!C.ok && !pm_io() && !pm_fast()) return r;
+        size_t k = (C.ok ? C.fast : pm_fast()) ? fast_in(fd, (char *)buf, (size_t)r, n) : board_in(fd, (uint8_t *)buf, (size_t)r);
         rules_tick();
         if (k > 0) return (ssize_t)k;
     }
@@ -459,7 +462,6 @@ static void game_out(uint8_t *b, size_t n)
     }
 }
 
-static int pm_gated(void), pm_fast(void);    /* pbmodes.h */
 HOOK ssize_t write(int fd, const void *buf, size_t n)
 {
     if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");

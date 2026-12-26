@@ -190,12 +190,24 @@ static int prh_coop(void);
 /* ------------------------------------------------------------------ the settings page -- */
 
 static int cgr_flipper(int id) { return cgr_sys_sw && cgr_sys_sw(id >> 3, id & 7) != 0; }
+/* The Williams program's own test menu is the ROM's: nothing in emumm tells that it is up. It is worked with the four
+ * buttons inside the coin door (Escape, Down, Up, Enter), so one of them pressed in the last half minute counts as it. */
+static int cgr_door_menu(void)
+{
+    static time_t until;
+    struct timespec t;
+    int i;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    for (i = 4; i < 8; i++)
+        if (cgr_flipper(i)) until = t.tv_sec + 30;
+    return t.tv_sec < until;
+}
 static int cgr_menu_up(void)
 {
     static volatile int *vm;
     static int asked;
     if (!asked) { asked = 1; vm = (volatile int *)dlsym(RTLD_DEFAULT, "pad_vm_playing"); }
-    return (vm && *vm) || !cgr_menu || cgr_menu() || (cgr_errors && cgr_errors());
+    return cgr_door_menu() || (vm && *vm) || !cgr_menu || cgr_menu() || (cgr_errors && cgr_errors());
 }
 #define CGR_PAGE PR_PAGE
 #define CGR_DATA PR_DATA
@@ -215,7 +227,8 @@ static int cgr_closed(int lin) { int v = cgr_pf(lin) != 0; return cgr_is_opto[li
 static void cgr_tick(void)
 {
     uint32_t now = cgr_ms();
-    int lin, players = cgr_players_raw();
+    static int started;
+    int lin, players;
     if (!cgr_ticks++) {
         unsigned k;
         for (k = 0; k < sizeof cgr_optos; k++) if (cgr_optos[k] < CGR_NSW) cgr_is_opto[cgr_optos[k]] = 1;
@@ -227,6 +240,12 @@ static void cgr_tick(void)
         pr_init(&PR_DATA);
         PR_SAY("%d custom modes ready in the game program (Chicago Gaming)", PR_DATA.count);
     }
+    /* The ROM's RAM is kept by a battery: a machine switched off in the middle of a game still has that game's players in
+     * it, in attract mode, until the next one. No game starts before Start (13) is pressed: until then they are put
+     * back to the 0 a finished game leaves. */
+    started |= cgr_closed(13);
+    if (!started && cgr_players_raw()) cgr_ram[CGR_RAM_PLAYERS] = 0;
+    players = cgr_players_raw();
     /* the game, from the ROM's RAM: players 0 -> n a game starts, the player up changing a ball ends */
     if (players && !cgr_in_game) {
         cgr_in_game = 1;
@@ -280,7 +299,7 @@ int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, u
     static int (*real)(int, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t *, int, void *);
     if (!real)
         real = (int (*)(int, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t *, int, void *))dlsym(RTLD_NEXT, "drmModeSetCrtc");
-    cgp_frame(fb);
+    fb = cgp_frame(fd, fb);
     return real ? real(fd, crtc, fb, x, y, conns, n, mode) : -1;
 }
 

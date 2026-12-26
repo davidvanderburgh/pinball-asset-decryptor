@@ -190,6 +190,23 @@ def test_the_page_covers_the_games_dots_and_nothing_else(tmp_path, label):
     assert lcd[:y * 2560] == grey * (y * 1280) and lcd[(y + 32 * pitch) * 2560:] == grey * ((800 - y - 32 * pitch) * 1280)
 
 
+@needs_gcc
+def test_the_page_is_shown_in_a_picture_of_its_own(tmp_path):
+    """The games draw into the picture already on the screen, so the page is never painted into theirs."""
+    rig = Rig(tmp_path)
+    out = rig("frame", OPEN, *["frame"] * 26, SAVE, "show", "frame")
+    assert out[0] == "shown 7 part"                                   # closed: the game's
+    assert out[1:25] == ["shown 7 part"] * 24                         # 800 rows, 32 a frame
+    assert out[25:27] == ["shown 99 whole"] * 2
+    assert out[27] == "closed" and out[28].startswith("shown 7")
+
+
+@needs_gcc
+def test_a_screen_with_no_room_leaves_the_page_off(tmp_path):
+    rig = Rig(tmp_path)
+    assert rig("noroom", OPEN, "frame", "show", "L-", "R-", "t500", OPEN, "show") == ["shown 7 part", "closed", "closed"]
+
+
 @needs_arm
 @pytest.mark.parametrize("label", CGC)
 def test_the_library_compiles_for_the_machine(tmp_path, label):

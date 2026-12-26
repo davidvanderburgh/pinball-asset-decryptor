@@ -2,8 +2,11 @@
  * Arabian Nights (PAD-2519): the machine's side of it, for both libraries (padrules_cgc.c, padrules_z5.c).
  *
  * These games draw their dots as lamps on an LCD, in a picture of 16 bits a pixel they then ask the screen to show
- * (drmModeSetCrtc). The page is painted over the dots' own place in that picture just before it is shown. The game is
- * not stopped and still sees its buttons: with no game on, the flippers do nothing in it.
+ * (drmModeSetCrtc). They draw the next picture's dots into the one they have just had shown, a slice at a time, so a page
+ * painted into the game's own pictures is drawn over while it is on the screen. The page has a picture of its own instead:
+ * what is around the dots is copied from the game's, the page is painted over the dots' place, and the screen is given
+ * that picture for the game's until the page closes. The game is not stopped and still sees its buttons: with no game on,
+ * the flippers start nothing in it.
  *
  * The values are kept beside the game's program, in the folder where it keeps files of its own (samadj.bin, fram.bin).
  *
@@ -105,12 +108,14 @@ static int pgh_write(const char *b, int n)
 #define PG_SNPRINTF snprintf
 #include "padpage.h"
 
+static int cgp_off;                      /* the screen has no room for the page's picture */
+
 /* once a tick, after the rules know whether a game is on */
 static void cgp_tick(int in_game)
 {
     static uint8_t was[2];
     int id[2], i;
-    if (!PG_PAGE.rows) return;
+    if (!PG_PAGE.rows || cgp_off) return;
     id[0] = PG_PAGE.left; id[1] = PG_PAGE.right;
     for (i = 0; i < 2; i++) {
         uint8_t down = (uint8_t)(cgr_flipper(id[i]) != 0);
@@ -128,11 +133,12 @@ static void cgp_tick(int in_game)
 /* ------------------------------------------------------------------ the page on the LCD -- */
 
 /* the 128 x 32 dots over the panel's place, round lamps on black: a dot is CGR_DMD_PITCH pixels, a lamp of the panel's
- * own grid CGR_DMD_CELL (half a dot where the panel is 256 x 64) */
-static void cgp_paint(uint8_t *fb, uint32_t pitch, uint32_t w, uint32_t h)
+ * own grid CGR_DMD_CELL (half a dot where the panel is 256 x 64). Only the rows of dots that changed are painted, all of
+ * them on a new picture: the screen's memory is slow. */
+static void cgp_paint(uint8_t *fb, uint32_t pitch, uint32_t w, uint32_t h, int all)
 {
     static uint16_t dot[16][CGR_DMD_PITCH][CGR_DMD_PITCH];
-    static uint8_t sh[VMD_W * VMD_H];
+    static uint8_t sh[VMD_W * VMD_H], last[VMD_W * VMD_H];
     static int made;
     int r, c, y, x, s;
     if (!made) {                         /* a round lamp, its edge softened: 4 x 4 samples a pixel, radius 0.436 */
@@ -154,7 +160,8 @@ static void cgp_paint(uint8_t *fb, uint32_t pitch, uint32_t w, uint32_t h)
     }
     if ((uint32_t)(CGR_DMD_X + VMD_W * CGR_DMD_PITCH) > w || (uint32_t)(CGR_DMD_Y + VMD_H * CGR_DMD_PITCH) > h) return;
     if (!pg_draw(sh)) return;
-    for (r = 0; r < VMD_H; r++)
+    for (r = 0; r < VMD_H; r++) {
+        if (!all && !memcmp(last + r * VMD_W, sh + r * VMD_W, VMD_W)) continue;
         for (y = 0; y < CGR_DMD_PITCH; y++) {
             int Y = CGR_DMD_Y + r * CGR_DMD_PITCH + y;
             uint16_t *px;
@@ -163,6 +170,55 @@ static void cgp_paint(uint8_t *fb, uint32_t pitch, uint32_t w, uint32_t h)
             for (c = 0; c < VMD_W; c++, px += CGR_DMD_PITCH)
                 memcpy(px, dot[sh[r * VMD_W + c] & 15][y], sizeof dot[0][0]);
         }
+    }
+    memcpy(last, sh, sizeof last);
+}
+
+/* The page's own picture, made the first time the page opens and kept: the same three calls the game makes its own with. */
+#define CGP_MAKE_DUMB 0xC02064B2u        /* DRM_IOCTL_MODE_CREATE_DUMB: { u32 height, width, bpp, flags, handle, pitch; u64 size } */
+#define CGP_MAP_DUMB 0xC01064B3u         /* DRM_IOCTL_MODE_MAP_DUMB: { u32 handle, pad; u64 offset } */
+#define CGP_ROWS 32                      /* rows copied a frame: the whole screen at once would hold the game up */
+static struct { uint8_t *p; uint32_t id, pitch, w, h, row; } cgp_own;
+
+static int cgp_make(int fd, uint32_t w, uint32_t h)
+{
+    typedef int (*ioctl_fn)(int, unsigned long, void *);
+    typedef int (*add_fn)(int, uint32_t, uint32_t, uint8_t, uint8_t, uint32_t, uint32_t, uint32_t *);
+    ioctl_fn ask = (ioctl_fn)dlsym(RTLD_DEFAULT, "drmIoctl");
+    add_fn add = (add_fn)dlsym(RTLD_DEFAULT, "drmModeAddFB");
+    struct { uint32_t h, w, bpp, flags, handle, pitch; uint64_t size; } mk = { h, w, 16, 0, 0, 0, 0 };
+    struct { uint32_t handle, pad; uint64_t offset; } at = { 0, 0, 0 };
+    uint32_t id = 0;
+    void *p;
+    if (!ask || !add || ask(fd, CGP_MAKE_DUMB, &mk) != 0) return 0;
+    at.handle = mk.handle;
+    if (add(fd, w, h, 16, 16, mk.pitch, mk.handle, &id) != 0 || ask(fd, CGP_MAP_DUMB, &at) != 0) return 0;
+    p = mmap(0, (size_t)mk.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)at.offset);
+    if (p == MAP_FAILED) return 0;
+    cgp_own.p = (uint8_t *)p; cgp_own.id = id; cgp_own.pitch = mk.pitch; cgp_own.w = w; cgp_own.h = h;
+    return 1;
+}
+
+/* The game asks for its picture fb, in memory at src, to be shown: the id of the one to show. */
+static uint32_t cgp_show(int fd, uint32_t fb, const uint8_t *src, uint32_t pitch, uint32_t w, uint32_t h)
+{
+    uint32_t n, y;
+    if (!PG.open) { cgp_own.row = 0; return fb; }
+    if (!src || (!cgp_own.p && !cgp_make(fd, w, h)) || cgp_own.w != w || cgp_own.h != h) {
+        cgp_off = 1;
+        pg_close("closed, the screen has no room for it: it stays off until the next start");
+        return fb;
+    }
+    if (cgp_own.row < h) {               /* a new page: the game's picture first, a few rows a frame */
+        n = pitch < cgp_own.pitch ? pitch : cgp_own.pitch;
+        for (y = 0; y < CGP_ROWS && cgp_own.row < h; y++, cgp_own.row++)
+            memcpy(cgp_own.p + (size_t)cgp_own.row * cgp_own.pitch, src + (size_t)cgp_own.row * pitch, n);
+        if (cgp_own.row < h) return fb;
+        cgp_paint(cgp_own.p, cgp_own.pitch, w, h, 1);
+    } else {
+        cgp_paint(cgp_own.p, cgp_own.pitch, w, h, 0);
+    }
+    return cgp_own.id;
 }
 
 #ifndef __aarch64__
@@ -170,7 +226,6 @@ static void cgp_paint(uint8_t *fb, uint32_t pitch, uint32_t w, uint32_t h)
  * and an id for the screen, by calls that all pass here on their way to libdrm and libc. A video mode's library does the
  * same (vm_cgc_runtime.h); each hands the call on to the next. */
 #define CGP_BUFS 16
-#define CGP_MAP_DUMB 0xC01064B3u         /* DRM_IOCTL_MODE_MAP_DUMB: { u32 handle, pad; u64 offset } */
 static struct { uint32_t handle, offset; } cgp_maps[CGP_BUFS];
 static struct { uint32_t offset; uint8_t *p; } cgp_mmaps[CGP_BUFS];
 static struct { uint32_t id, handle, pitch, w, h; } cgp_fbs[CGP_BUFS];
@@ -249,18 +304,17 @@ int drmModeAddFB(int fd, uint32_t w, uint32_t h, uint8_t depth, uint8_t bpp, uin
     return rc;
 }
 
-/* the picture fb is about to be shown */
-static void cgp_frame(uint32_t fb)
+/* the picture fb is about to be shown: the id of the one to show for it */
+static uint32_t cgp_frame(int fd, uint32_t fb)
 {
     int i, j, k;
-    if (!PG.open) return;
+    if (!PG.open) return cgp_show(fd, fb, 0, 0, 0, 0);
     for (i = 0; i < cgp_nfbs; i++)
         for (j = 0; cgp_fbs[i].id == fb && j < cgp_nmaps; j++)
             for (k = 0; cgp_maps[j].handle == cgp_fbs[i].handle && k < cgp_nmmaps; k++)
-                if (cgp_mmaps[k].offset == cgp_maps[j].offset) {
-                    cgp_paint(cgp_mmaps[k].p, cgp_fbs[i].pitch, cgp_fbs[i].w, cgp_fbs[i].h);
-                    return;
-                }
+                if (cgp_mmaps[k].offset == cgp_maps[j].offset)
+                    return cgp_show(fd, fb, cgp_mmaps[k].p, cgp_fbs[i].pitch, cgp_fbs[i].w, cgp_fbs[i].h);
+    return cgp_show(fd, fb, 0, 0, 0, 0);
 }
 #endif
 

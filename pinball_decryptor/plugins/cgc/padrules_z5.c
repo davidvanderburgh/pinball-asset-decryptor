@@ -468,25 +468,24 @@ static cgr_crtc_fn cgr_crtc_real;
 
 /* the picture's memory: z5_video_flip hands over a pointer into its own screen record (the screen's outputs, at +0xcc),
  * whose three pictures, 40 bytes each from +0x10, hold their memory at +0x18 and their id at +0x20 */
-static void cgp_shown(uint32_t fb, const uint32_t *conns)
+static uint32_t cgp_shown(int fd, uint32_t fb, const uint32_t *conns)
 {
     const uint8_t *dev = (const uint8_t *)conns - 0xcc;
     int i;
-    if (!PG.open || !conns) return;
+    if (!PG.open || !conns) return cgp_show(fd, fb, 0, 0, 0, 0);
     for (i = 0; i < 3; i++) {
         const uint8_t *b = dev + 0x10 + 40 * i;
         uint8_t *p = z5_buffer(i);
-        if (p && *(const uint32_t *)(b + 0x20) == fb && *(uint8_t *const *)(b + 0x18) == p) {
-            cgp_paint(p, 1920 * 2, 1920, 1080);
-            return;
-        }
+        if (p && *(const uint32_t *)(b + 0x20) == fb && *(uint8_t *const *)(b + 0x18) == p)
+            return cgp_show(fd, fb, p, 1920 * 2, 1920, 1080);
     }
+    return cgp_show(fd, fb, 0, 0, 0, 0);
 }
 
 static int cgr_crtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, uint32_t *conns, int n, void *mode)
 {
     cgr_take_hook();
-    cgp_shown(fb, conns);
+    fb = cgp_shown(fd, fb, conns);
     return cgr_crtc_real(fd, crtc, fb, x, y, conns, n, mode);
 }
 
@@ -569,7 +568,7 @@ int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, u
     if (!real)
         real = (int (*)(int, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t *, int, void *))dlsym(RTLD_NEXT, "drmModeSetCrtc");
     cgr_take_hook();
-    cgp_frame(fb);
+    fb = cgp_frame(fd, fb);
     return real ? real(fd, crtc, fb, x, y, conns, n, mode) : -1;
 }
 #endif

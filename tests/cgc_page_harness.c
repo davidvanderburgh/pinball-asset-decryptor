@@ -6,6 +6,7 @@
  *   t<ms>      time passes, a tick every 16 ms        L+ L- R+ R-   a flipper button
  *   menu nomenu   the game's own menu is up, or not   game end      a game starts, ends
  *   show       the page: OPEN row value | closed      lv            the values the modes play with, and co-op
+ *   frame      the game shows its picture 7: the picture shown for it (99 = the page's own)   noroom   the page gets none
  *   paint=<file>  the page over a grey 1280 x 800 RGB565 picture
  */
 #define _GNU_SOURCE
@@ -51,7 +52,7 @@ static int prh_coop(void);
 #include "padrules.h"
 #include "padrules_data.h"
 
-static int down[2], menu, in_game;
+static int down[2], menu, in_game, noroom;
 static int cgr_flipper(int id) { return id == PR_PAGE.left ? down[0] : id == PR_PAGE.right ? down[1] : 0; }
 static int cgr_menu_up(void) { return menu; }
 #define CGR_PAGE PR_PAGE
@@ -88,10 +89,20 @@ int main(int argc, char **argv)
             static uint16_t lcd[800][1280];
             FILE *f = fopen(w + 6, "wb");
             for (int i = 0; i < 1280 * 800; i++) lcd[i / 1280][i % 1280] = 0x8410;
-            cgp_paint((uint8_t *)lcd, sizeof lcd[0], 1280, 800);
+            cgp_paint((uint8_t *)lcd, sizeof lcd[0], 1280, 800, 1);
             fwrite(lcd, 1, sizeof lcd, f);
             fclose(f);
-        } else return 2;
+        } else if (!strcmp(w, "frame")) {
+            static uint16_t game[800][1280], own[800][1280];
+            static int n;
+            for (int i = 0; i < 1280 * 800; i++) game[i / 1280][i % 1280] = 0x8410;
+            if (!n++ && !noroom) {
+                cgp_own.p = (uint8_t *)own; cgp_own.id = 99; cgp_own.pitch = sizeof own[0]; cgp_own.w = 1280; cgp_own.h = 800;
+            }
+            printf("shown %u", cgp_show(-1, 7, (uint8_t *)game, sizeof game[0], 1280, 800));
+            printf(" %s\n", own[799][1279] == 0x8410 ? "whole" : "part");
+        } else if (!strcmp(w, "noroom")) noroom = 1;
+        else return 2;
     }
     usleep(20000);                            /* the thread that syncs the file */
     return 0;

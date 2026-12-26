@@ -2150,6 +2150,8 @@ HELP_CONTENT = {
             "To open the page at the machine, hold both flipper buttons for 5 seconds with no game on. The left "
             "flipper goes to the next row, the right flipper changes it, and both together save and close. It also "
             "closes after 20 seconds with no button pressed.",
+            "On Medieval Madness, Attack from Mars and Monster Bash, wait half a minute after using the coin door "
+            "buttons before you open it.",
         ]),
         ("The preview", [
             "Shows the page as this game draws it, one row at a time. **Left flipper** and **Right flipper** work it "

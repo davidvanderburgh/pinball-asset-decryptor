@@ -577,10 +577,12 @@ The log says it: `competition: power on - row was On, now Off`, `competition: ga
 ## Inactivity pauses timers (PAD-2164)
 
 Stern's ALLOW INACTIVITY TO PAUSE TIMERS (PAD-1022, plugins/stern/idle_pause.py) for JJP, Spooky,
-Barrels of Fun, American Pinball, Dutch Pinball and Pinball Brothers. None of their stock games does it.
+Barrels of Fun, American Pinball, Dutch Pinball and Pinball Brothers, and since PAD-2513 for Stern Spike 1, Chicago
+Gaming and Pedretti Gaming. Of their stock games only Game of Thrones and Ghostbusters on Spike 1 do it themselves.
 `idle_pause = on` in title.cfg (the Modes tab's tick box) adds an "Inactivity Pauses Timers" row, Off
 and On, On by default. On JJP it is on CUSTOM CODE under a TIMERS heading. Elsewhere it is on PAD's own
-settings page (both flippers for 5 s in attract).
+settings page (both flippers for 5 s in attract). Chicago Gaming and Pedretti games have no settings page: the choice
+is fixed when the card or update is made.
 
 While the row is On, in one-ball play, 6 seconds with no playfield switch pause the timers. The trough,
 shooter lane, flippers, Start and the cabinet buttons are not play. The next playfield switch lets them
@@ -602,8 +604,20 @@ The game's own timers, per runtime:
   game's delays that are timers by name (timeouts, hurry-ups, ball save). Ejects, scoop checks and
   ball searches run on, so a ball held in a scoop is still let go.
 - pinHeck titles have no row: there is no settings page of PAD's for it.
+- Spike 1: KISS, WWE WrestleMania and Ghostbusters have a call that holds the game's timers for a moment
+  (`game_pause_timers_from_ball_location`), asked again while the pause lasts. Game of Thrones and Ghostbusters also
+  hold theirs by themselves, a setting of the game that is On by default. WrestleMania's, KISS's and Ghostbusters'
+  stop with the last ask, so nothing is left to undo. On Whoa Nellie, Can Crusher and Primus only PAD's mode clocks
+  wait.
+- Chicago Gaming and Pedretti: only PAD's mode clocks wait. The game's own run in the original ROM or in a program
+  with no call for it.
 
-Stern keeps its own: the game's setting, and idle.cfg on Spike 2 (PAD-1022).
+On those three makers one core runs the modes (`tools/padvm/padrules.h`). While it waits, a mode's clock, lamp blink,
+hold and panel all stand still. A coil held by a mode still lets go at its own limit (5 s at most). On Chicago Gaming
+and Pedretti the core can't see how many balls are in play, so a multiball does not let go of the wait by itself: the
+next playfield switch does.
+
+Stern's Spike 2 and Spike 3 keep their own: the game's setting, and idle.cfg on Spike 2 (PAD-1022).
 
 The log says it: `idle_pause: no switch for 6 s - timers paused (...)`,
 `idle_pause: timers resume (a playfield switch)`, `modes: settings page: inactivity pauses timers On`.
@@ -741,6 +755,13 @@ Where it runs:
 - Barrels of Fun: every port. The runtime extends the game's lamp board nodes, so the lamp commands they
   send are remapped, the game's colours and our modes'. The service menu's lamp tests, and the lamp in the
   action button of Dune and Winchester, keep their own colours.
+- Stern Spike 1 and Pedretti (PAD-2513): `colour_blind` only, on the titles with colour inserts: Game of Thrones,
+  KISS, Ghostbusters and WWE WrestleMania on Spike 1, and Tales of the Arabian Nights. On Spike 1 the three LEDs of
+  each RGB insert are recoloured where the node bus reads what to send, so the game's colours and ours change, and
+  the game's own values are never written. On Tales of the Arabian Nights the game's lamp colour table is recoloured
+  as each lamp is set; a light show that sets LEDs directly keeps its colours. There are no spoken scores: these
+  games can't play a sound file of ours. Whoa Nellie, Can Crusher, Primus and the Chicago Gaming remakes have only
+  single-colour inserts, so there is nothing to recolour.
 - American Pinball and Dutch Pinball: every port, as Spooky's P-ROC titles. An LED with one colour is left
   as it is. On The Big Lebowski the words play at the game's own voice volume.
 - Not on pinHeck titles. Their inserts are one colour each and the runtime plays only the game's own
@@ -1935,7 +1956,8 @@ says why it is not there.
   Try it plays the grown program on the Spike 1 rig for one start.
   `ball_save` is not on WWE WrestleMania (its program has no ball save to
   start).
-  A card with `handicap`, `difficulty` or `coop` in title.cfg gets a settings
+  A card with `handicap`, `difficulty`, `coop`, `idle_pause` or
+  `colour_blind` in title.cfg gets a settings
   page on the display (`tools/padvm/s1/s1_page.h`, PAD-2450). In attract, hold
   both flipper buttons for 5 seconds. The left one goes to the next row, the
   right one changes the value, and both together save and close it. It also
@@ -1951,7 +1973,7 @@ says why it is not there.
   `launch.sh`. Try it plays them in the Emulate tab. `ball_save`, `start_on`
   and `panel` are not available: the ROM keeps its ball save, ball starts and
   display to itself. Pulp Fiction runs a different program and is left out.
-  `handicap`, `difficulty` and `coop` come from title.cfg. There is no page to
+  `handicap`, `difficulty`, `coop` and `idle_pause` come from title.cfg. There is no page to
   change them on the machine, because the library neither draws on the display
   nor sees the flipper buttons. The same goes for the next two games.
 - **Cactus Canyon** (Chicago Gaming, version 1.1.3 only). Its game program is

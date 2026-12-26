@@ -39,7 +39,7 @@ def godzilla(tmp_path):
     ("stern", ["feed", "lights", "wifi", "remote", "screen", "phone", "league", "care"]),
     ("jjp", ["remote", "screen", "phone", "league", "care"]), ("spooky", ["remote", "screen", "phone", "league", "care"]), ("bof", ["remote", "screen", "phone", "league", "care"]),
     ("pb", ["remote", "screen", "phone", "league", "care"]), ("ap", ["remote", "screen", "phone", "league", "care"]), ("dp", ["remote", "screen", "phone", "league", "care"]),
-    ("cgc", ["remote", "phone", "league", "care"]), ("williams", [])])
+    ("cgc", ["remote", "screen", "phone", "league", "care"]), ("williams", [])])
 def test_each_maker_lists_the_pages_it_has(tmp_path, mfr, pages):
     with web_app(tmp_path, mfr=mfr) as w:
         w.call("network.open_sub", "")

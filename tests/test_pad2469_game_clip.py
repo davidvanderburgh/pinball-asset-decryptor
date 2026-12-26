@@ -207,6 +207,27 @@ def test_a_capture_becomes_a_video_with_picture_and_sound(tmp_path):
     assert green[1] > 200 and max(off) < 60
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="needs ffmpeg")
+def test_a_picture_with_frames_missing_still_lasts_as_long_as_its_sound(tmp_path):
+    """PAD-2376: a busy PC takes fewer frames, each at its own time, and the last one before the end."""
+    pytest.importorskip("PIL")
+    _spool(tmp_path / "s", secs=3)
+    screen = tmp_path / "s" / "clip_screen.mkv"
+    subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-y", "-f", "lavfi", "-i",         # black, white from 1 s
+                    "color=c=black:s=320x180:r=30:d=2,drawbox=c=white:t=fill:enable='gte(t,1)',"
+                    "select='not(mod(n,10))'", "-fps_mode", "vfr", str(screen)], check=True)
+    out = tmp_path / "v.mp4"
+    GC.compose(str(tmp_path / "s"), _game(TWO), str(out), "Godzilla LE")
+    n = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-count_packets", "-show_entries",
+                        "stream=nb_read_packets", "-of", "csv=p=0", str(out)], capture_output=True, check=True).stdout
+    assert int(n.strip().strip(b",")) == 90
+    (x, y, w, h) = GC.layout((320, 180), (80, 200))[0]
+    for t, lit in ((0.8, False), (1.2, True), (2.8, True)):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(out), "-frames:v", "1", "-f",
+                              "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+        assert (raw[((y + h // 2) * 1920 + x + w // 2) * 3] > 128) == lit, t
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_stopping_leaves_no_video(tmp_path):
     pytest.importorskip("PIL")

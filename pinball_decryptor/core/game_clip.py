@@ -538,13 +538,16 @@ def _pictures(sp, board, title, words, start_ms):
         panel.k = min(1.0, (gw * h / max(1, sp.states.shape[1])) ** 0.5 / 2 / (sp.radius * panel.scale) * 1.3)
     bar = Bar(bar_box, title, words, board.players)
     x, y, w, h = screen
+    # every frame at its own time, one that is missing filled with the one before, and the last held to the sound's end
+    total = int(sp.seconds * sp.fps)
     cmd = [find_ffmpeg(), "-hide_banner", "-loglevel", "error", "-i", sp.screen, "-vf",
-           "scale=%d:%d:flags=lanczos:in_color_matrix=bt709" % (w, h), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+           "fps=%g:start_time=0,tpad=stop_mode=clone:stop_duration=%d,scale=%d:%d:flags=lanczos:in_color_matrix=bt709"
+           % (sp.fps, HOLD_LAST_S if total else 0, w, h), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
                             creationflags=_CREATE_FLAGS)
     n, tick = 0, 0
     try:
-        while True:
+        while not total or n < total:
             raw = proc.stdout.read(w * h * 3)
             if len(raw) < w * h * 3:
                 break
@@ -568,6 +571,8 @@ def _pictures(sp, board, title, words, start_ms):
         raise ClipError("The recorded picture could not be read.")
 
 
+#: the picture's last frame is held this long at most when it ends before the sound
+HOLD_LAST_S = 5
 #: what the bar says; the app hands its own language's
 WORDS = {"ball": "Ball", "player": "Player"}
 

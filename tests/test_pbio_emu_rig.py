@@ -446,7 +446,7 @@ def test_run_game_wires_the_sound_the_window_and_the_renderer():
     # vidprog: the window shim, on the desktop by default, and SDL's
     # software renderer (the chroot's GL is softpipe: ~9 fps)
     # (a video mode's runtime, when one is armed, goes ahead of the shim)
-    assert "LD_PRELOAD=${VM_VID}/usr/lib/pbioshim.so ${VM_VID:+PADVM_DIR=/mnt/log/vm }PBIO_WINDOWED=$WINDOWED" in run
+    assert "LD_PRELOAD=$CLOCK_PRE${VM_VID}/usr/lib/pbioshim.so ${VM_VID:+PADVM_DIR=/mnt/log/vm }PBIO_WINDOWED=$WINDOWED" in run
     assert "WINDOWED=${PBIO_WINDOWED:-$VISIBLE}" in run
     assert "RENDER=${PBIO_RENDER:-software}" in run and "SDL_RENDER_DRIVER=$RENDER" in run
     # the relay is one of the slot's processes: killgame.sh stops it

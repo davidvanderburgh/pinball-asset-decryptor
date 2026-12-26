@@ -14,7 +14,7 @@ from LEAD_MS before the stretch to TAIL_MS after it, and then ends the replay.
             --lamps MODULE    another rig's: a module here with open_lamps() -> the same shape (see StageLamps)
 
 What it leaves in DIR, for core/game_clip.py, every time in seconds since the first picture:
-    clip_screen.mkv   the picture, CLIP_FPS constant, no sound
+    clip_screen.mkv   the picture, no sound: CLIP_FPS a second at most, each frame at its own time
     clip_sound.wav    the sound, starting with the first picture
     clip_lamps.bin    every tick: float32 time, then r g b alpha radius (u8, radius in 1/8) per lamp
     clip_lamps.json   {"base": [w, h], "lamps": [[x, y], ...], "names": [...], "art": file or null}
@@ -142,9 +142,11 @@ class X11Screen:
         self.log = os.path.join(out, "clip_screen.log")
 
     def start(self):
+        # vfr: a frame that could not be taken is left out, for game_clip.py to fill. Filled in here (cfr), a busy PC
+        # had more to encode the further it was behind, and the picture ended seconds before the sound (PAD-2376)
         cmd = ["ffmpeg", "-v", "error", "-progress", "pipe:1", "-stats_period", "0.1", "-y",
                "-f", "x11grab", "-draw_mouse", "0", "-framerate", str(CLIP_FPS), "-video_size", "%dx%d" % self.size,
-               "-i", self.display, "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2", "-fps_mode", "cfr",
+               "-i", self.display, "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2", "-fps_mode", "vfr",
                "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "14",
                "-pix_fmt", "yuv420p", self.out]
         if self.netns:
@@ -154,10 +156,13 @@ class X11Screen:
         seen = []
 
         def follow():
+            frames = 0
             for line in self.enc.stdout:
                 k, _, v = line.strip().partition("=")
-                if k == "frame" and v.isdigit() and int(v) > 0 and not seen:
-                    seen.append(time.monotonic() - (int(v) - 1) / CLIP_FPS)
+                if k == "frame":
+                    frames = int(v) if v.isdigit() else 0
+                elif k == "out_time_us" and frames and not seen and v.lstrip("-").isdigit():
+                    seen.append(time.monotonic() - max(0, int(v)) / 1e6)        # the last frame's own time
         threading.Thread(target=follow, daemon=True).start()
         end = time.monotonic() + 15
         while not seen and self.enc.poll() is None and time.monotonic() < end:

@@ -121,7 +121,7 @@ def frames(buf):
 
 class Board:
     def __init__(self, rig, title=None, pty=True, clock=None):
-        self.clock = clock or time.monotonic     # a replay's game clock (PAD-2376), else the PC's
+        self.clock = clock or (lambda: time.monotonic())     # a replay's game clock (PAD-2376), else the PC's
         self.scaled = clock is not None
         self.replay = False          # the switches come from a machine's record only
         self.rig = rig

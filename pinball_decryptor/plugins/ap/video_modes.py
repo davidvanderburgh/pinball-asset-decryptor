@@ -126,6 +126,14 @@ def find_launcher(names):
     return own[0] if own else None
 
 
+def by_mode_members(z, vm):
+    """The members of ``vm`` (pad/vm/ in the open zip) that the Modes tab's build put there: the video modes its custom
+    modes start (PAD-2492). They stay when a video mode of its own goes in beside them."""
+    names = [n for n in z.namelist() if n.startswith(vm)]
+    slugs = [n[:-len("vmcfg")] for n in names if n.endswith(".vmcfg") and b"\nby mode" in z.read(n)]
+    return {n for n in names if n.startswith(tuple(slugs))} if slugs else set()
+
+
 def write_pkg(vm_dir, src_pkg, out_pkg, log=None):
     """Write ``out_pkg``: the title's own game-code ``src_pkg`` (AES around a zip of /game/<dir>) with the video mode
     the app built in ``vm_dir`` in ``pad/vm`` beside the launcher and the loader (:data:`LOADER`) at the launcher's
@@ -153,9 +161,10 @@ def write_pkg(vm_dir, src_pkg, out_pkg, log=None):
                                       (n.count("/") == 1 and n.endswith("/launcher.py") and
                                        n.split("/")[0] + "/assets/defs/screens.json" in have)}
             native = "apiav" in have or "apiav.pad" in have      # an apiav title: the picture is drawn in apiav
+            ruled = by_mode_members(zin, pad) - {pad + n for n in names}
             with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zout:
                 for info in zin.infolist():
-                    if info.filename.startswith(pad):
+                    if info.filename.startswith(pad) and info.filename not in ruled:
                         continue                                   # an older mode of ours
                     if info.filename in launchers:          # each launcher the machine might start: one mode folder
                         src = zin.read(info).decode("utf-8")

@@ -17,7 +17,8 @@ and a software drawing backend, one native library) and show the frames it draws
                             premultiplied RGBA and its size), each sound and clip by the engine's numbers
     <slug>.a<N>.rgba        each picture and font sheet, atlas N, premultiplied (the library reads them as they are)
     <slug>.s<N>.wav         each sound the engine cues (48 kHz; a bed baked to keep its loop)
-    <slug>.v<N>.webm|mp4    each clip with a file, in the runtime's codec (Unity on Linux: VP8; P-ROC: H.264)
+    <slug>.v<N>.webm|mp4    each clip with a file, in the runtime's codec (Unity on Linux: VP8; P-ROC: H.264; The Big
+                            Lebowski: its own .cdmd; none for American Pinball's apiav games, which show its card)
 
 Which titles take one (``mkspkmodes.VIDEO_RUNTIMES``, the plan's verdict table in docs/plans/video_mode_maker.md): a runtime whose
 glue gives the play the flippers, the switch levels and the ball hold. pinHeck cannot (its display is a separate
@@ -47,9 +48,18 @@ MACHINE = "spooky"
 LEFT = ("left_flipper_button", "leftFlipper", "flipperLwL", "flipper_button_ll")
 RIGHT = ("right_flipper_button", "rightFlipper", "flipperLwR", "flipper_button_lr")
 ACTION = ("action_button", "actionButton", "action")
+#: PAD-2492: the third button of an American Pinball or Dutch Pinball cabinet, in the order the stand-alone video mode
+#: looks for it (plugins/ap/video_modes.py NAMES): Magna-Grab and the diverter button are called ACTION there too
+PROC_ACTION = ("ActionButton", "magnaGrab", "diverter")
+LAUNCH = ("launchButton",)
 START = ("start_button", "startButton", "start")
 #: the screens a Spooky title's game runs on (its cabinet's monitor); the stage is fitted to whatever it is, centred
 SCREENS = ((1920, 1080),)
+#: PAD-2492: American Pinball's, by the start of the game's name; the rest run at 1366 x 768. The Big Lebowski's is its
+#: 272 x 102 dots at five pixels a dot
+AP_SCREENS = (("barry", (1920, 1080)), ("galactic", (1920, 1080)))
+AP_SCREEN = (1366, 768)
+DP_SCREEN = (1360, 510)
 #: words of a switch near a holder that is not where the ball rests (a lock, the trough, a made-it or entry sensor)
 NOT_HOLDERS = ("lock", "trough", "entry", "exit", "good", "made", "opto", "enter")
 
@@ -64,8 +74,19 @@ def _is_bof(label):
     return bool(label) and label in BM.labels()
 
 
+def _proc_key(label):
+    """"ap" or "dp" for an American Pinball or Dutch Pinball title, else "" (PAD-2492)."""
+    from .. import proc_modes as PM
+    return next((k for k in PM.MAKERS if label and any(t["label"] == label for t in PM.maker(k).titles())), "")
+
+
 def _cm(label):
-    """The mode folder functions of the title's maker: Barrels of Fun's games play this runtime too (PAD-2358)."""
+    """The mode folder functions of the title's maker: Barrels of Fun's games play this runtime too (PAD-2358), and
+    American Pinball's and Dutch Pinball's play the P-ROC one (PAD-2492)."""
+    k = _proc_key(label)
+    if k:
+        from .. import proc_modes as PM
+        return PM.maker(k)
     if _is_bof(label):
         from ..bof import custom_modes as BM
         return BM
@@ -114,14 +135,16 @@ def buttons(label):
     """``(left, right, third, word)``: the cabinet's three buttons by switch name, and what the prompts call the third
     (ACTION where the title has an Action button, else START: Halloween and Ultraman have none)."""
     have = _switches(label)
-    act = _pick(ACTION, have)
-    third, word = (act, "ACTION") if act else (_pick(START, have), "START")
+    proc = bool(_proc_key(label))
+    act = _pick(PROC_ACTION if proc else ACTION, have)
+    launch = _pick(LAUNCH, have) if proc else ""
+    third, word = (act, "ACTION") if act else (launch, "LAUNCH") if launch else (_pick(START, have), "START")
     return _pick(LEFT, have), _pick(RIGHT, have), third, word
 
 
 def button_words(label):
     from ...core.video_mode import compiler as C
-    return {} if buttons(label)[3] == "ACTION" else dict(C.START_BUTTON_WORDS)
+    return {"START": dict(C.START_BUTTON_WORDS), "LAUNCH": {"ACTION": "LAUNCH"}}.get(buttons(label)[3], {})
 
 
 def holder_switches(label):
@@ -134,14 +157,32 @@ def holder_switches(label):
                    and not any(w in s.lower() for w in NOT_HOLDERS)), key=rank)
 
 
+def maker_of(label):
+    """``(kind, name)`` of the title's maker: the editor's place, and the machine its cost is counted for."""
+    k = _proc_key(label)
+    if k:
+        return k, {"ap": "American Pinball", "dp": "Dutch Pinball"}[k]
+    return ("bof", "Barrels of Fun") if _is_bof(label) else ("spooky", "Spooky")
+
+
+def screens(label):
+    k = _proc_key(label)
+    if k == "dp":
+        return (DP_SCREEN,)
+    if k == "ap":
+        game = ((_cm(label).load_port(label) or {}).get("title") or label).lower()
+        return (next((wh for w, wh in AP_SCREENS if game.startswith(w)), AP_SCREEN),)
+    return SCREENS
+
+
 def place(label):
     """What the Video modes editor says about a Spooky title: its name, its buttons, the screens it may have."""
     p = _cm(label).load_port(label) or {}
     left, right, third, word = buttons(label)
     ok, why = can_play(label)
-    kind, maker = ("bof", "Barrels of Fun") if _is_bof(label) else ("spooky", "Spooky")
+    kind, maker = maker_of(label)
     return {"kind": kind, "maker": maker, "label": label, "game": _cm(label).display_name(label, p), "button": word,
-            "switch": third, "left": left, "right": right, "screens": [JV.screen(w, h) for w, h in SCREENS],
+            "switch": third, "left": left, "right": right, "screens": [JV.screen(w, h) for w, h in screens(label)],
             "holders": holder_switches(label), "can_run": bool(p.get("can_run_modes", True)) and ok, "why": why}
 
 
@@ -296,6 +337,13 @@ CLIP_FORMATS = {"unity": ("webm", ["-c:v", "libvpx", "-b:v", "2M", "-crf", "10",
 
 
 def clip_format(label):
+    """``(extension, ffmpeg arguments)`` of the runtime's clips. PAD-2492: ("", None) where a play shows a clip's card
+    instead (apiav, whose screen is drawn by a program of its own); The Big Lebowski's are its own ``.cdmd``."""
+    scr = (_cm(label).load_port(label) or {}).get("screen")
+    if scr == "apiav":
+        return "", None
+    if scr == "dp_display_controller":
+        return "cdmd", None
     return CLIP_FORMATS.get(runtime_of(label)[0], CLIP_FORMATS["unity"])
 
 
@@ -316,6 +364,15 @@ def _webm(src, dst, log, args=None):
     except (OSError, subprocess.SubprocessError) as e:
         log("a clip could not be made for the machine (%s): its card stands 2 s there" % e)
     return False
+
+
+def _cdmd(src, dst, log):
+    """A clip as The Big Lebowski plays its own (PAD-2492); True when it was written."""
+    from ..dp import cdmd
+    why = cdmd.attract_clip(src, dst)
+    if why:
+        log("a clip could not be made for the machine (%s): its card stands 2 s there" % why)
+    return not why and os.path.isfile(dst)
 
 
 def build(label, slug, force=False, log=None):
@@ -351,10 +408,11 @@ def build(label, slug, force=False, log=None):
     if not comp.ok:
         raise VideoModeError("video mode %s cannot go on the machine: %s" % (slug, "; ".join(comp.problems[:6])))
     try:
-        pk = PK.pack(folder, doc, MACHINE)
+        kind, maker = maker_of(label)
+        pk = PK.pack(folder, doc, kind if kind in ("ap", "dp") else MACHINE)
         if not pk.report.get("ok", True):
-            raise VideoModeError("video mode %s is over what a Spooky game takes: %s" % (
-                slug, "; ".join(str(p) for p in pk.report.get("problems", [])[:4])))
+            raise VideoModeError("video mode %s is over what a %s game takes: %s" % (
+                slug, maker, "; ".join(str(p) for p in pk.report.get("problems", [])[:4])))
     except VideoModeError:
         raise
     except Exception as e:                                   # noqa: BLE001 - the cost check never breaks a build
@@ -403,14 +461,14 @@ def build(label, slug, force=False, log=None):
     for i, cid in enumerate(comp.names.get("clips") or []):
         rel = str((by_id.get(cid) or {}).get("file") or "")
         src = os.path.join(folder, *rel.split("/")) if rel else ""
-        if src and os.path.isfile(src):
+        if ext and src and os.path.isfile(src):
             fn = "%s.v%d.%s" % (slug, i, ext)
             with open(src, "rb") as f:
                 sig = hashlib.sha1(f.read()).hexdigest()[:16]
             # ".2": an ogv kept before PAD-2289 may be a damaged one (theora_encoder_broken)
             cache = os.path.join(stamp_dir, "clips", "%s.%s%s.%s" % (sig, i, ".2" if ext == "ogv" else "", ext))
             os.makedirs(os.path.dirname(cache), exist_ok=True)
-            if os.path.isfile(cache) or _webm(src, cache, say, cargs):
+            if os.path.isfile(cache) or (_cdmd(src, cache, say) if ext == "cdmd" else _webm(src, cache, say, cargs)):
                 shutil.copyfile(cache, os.path.join(root, fn))
                 lines.append("clip %d %s" % (i, fn))
                 nclip += 1

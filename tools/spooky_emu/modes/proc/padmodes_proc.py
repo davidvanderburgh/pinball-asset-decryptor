@@ -4487,7 +4487,10 @@ def _runtime_class(base):
                     for a in x.get("start_also", ()):
                         a["got"] = 0
                 self.pad_earned(got, why, picked=True)
-            self.blocks.list_open(m, title, [x["title"] or x["name"] for x, _w in items], SELECT_RGB,
+            rows = [x["title"] or x["name"] for x, _w in items]
+            # title.cfg's title is every mode's: rows that read the same say the modes' names
+            rows = [x["name"] if rows.count(r) > 1 else r for r, (x, _w) in zip(rows, items)]
+            self.blocks.list_open(m, title, rows, SELECT_RGB,
                                   m["select_buttons"], SELECT_HELD if held else SELECT_SECONDS, held, done)
 
         def pad_carry(self, m):

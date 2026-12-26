@@ -408,6 +408,16 @@ def test_a_spooky_clip_keeps_sound_score_and_lights_and_leaves_nothing_behind():
         assert "SPK_CLIP" in _read(*rel) and "clip_sound " in _read(*rel)
 
 
+def test_every_makers_rig_asks_the_game_for_the_score_when_a_video_is_made():
+    for maker in ("pb_emu", "pbio_emu", "ap_emu"):                    # their sound settings do not carry CLIP_ENV
+        with open(os.path.join(ROOT, "tools", maker, "run_game.sh"), encoding="utf-8") as f:
+            line = [x for x in f if "PAD_TRACE_SCORES=1" in x and "PAD_CLIP" in x]
+        assert len(line) == 1, maker
+    for maker in ("bof_emu", "dp_emu"):
+        with open(os.path.join(ROOT, "tools", maker, "run_game.sh"), encoding="utf-8") as f:
+            assert "$CLIP_ENV" in f.read(), maker
+
+
 def test_the_video_calls_every_makers_game_by_its_name():
     from types import SimpleNamespace as G
     from pinball_decryptor.webui.emulate_jjp_replay import JJPReplayMixin

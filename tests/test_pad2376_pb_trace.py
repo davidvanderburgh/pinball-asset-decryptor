@@ -127,3 +127,11 @@ def test_a_long_file_is_set_aside_as_a_game_starts(exe, tmp_path):
     run()
     assert (pad / "pad_input_trace.1").stat().st_size == 2 * 1024 * 1024 + 1
     assert len(MRP.games_in((pad / "pad_input_trace").read_text())) == 1
+
+
+def test_a_game_is_recorded_with_no_modes_picked():
+    """A replay without the player's modes still has its scores to compare, and a video its score."""
+    with open(os.path.join(PADVM, "pbmodes.h"), encoding="utf-8") as f:
+        text = f.read()
+    leaves = text[text.index("if (!PM.n && (role == 2"):text.index("%s has no modes")]
+    assert "&& !PT.game[0]" in leaves

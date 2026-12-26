@@ -241,7 +241,7 @@ def test_the_game_loads_nothing_from_the_rigs_own_folder():
             assert not re.search(r"\$\{?(PB_TOOLS|PB_SHIM|HERE)\b", m.group(1)), line
     assert 'cp "$PB_SHIM" "$PB_RIG/pbshim.so"' in src
     # a video mode's runtime goes first, from the slot's folder too
-    assert "LD_PRELOAD=${VM_PRE}$PB_RIG/pbshim.so" in src
+    assert "LD_PRELOAD=$CLOCK_PRE${VM_PRE}$PB_RIG/pbshim.so" in src
     assert 'VM_PRE="$PB_RIG/padvm_pbio.so:"' in src
 
 

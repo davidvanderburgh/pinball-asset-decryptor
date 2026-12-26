@@ -833,7 +833,8 @@ static void pm_init(void)
     fclose(f);
     /* PAD-2120: the feed alone; PAD-2134: vidprog draws the settings page's Music Mode rows, so sounds keep it on */
     if (role != 2 || !pbp_wanted(d))                              /* PAD-2466: the photos alone keep vidprog on too */
-    if (!PM.n && (role == 2 ? !pbs_wanted(d) && !pbn_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d) && !own_wanted())) {
+    if (!PM.n && (role == 2 ? !pbs_wanted(d) && !pbn_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d) && !own_wanted()
+                              && !PT.game[0])) {              /* PAD-2376: a game to record */
         say("modes: %s has no modes", p);
         return;
     }

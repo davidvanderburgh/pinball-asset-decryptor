@@ -155,6 +155,7 @@ if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     cp -f "${PADVM_SO:-$(dirname "$0")/../padvm/padvm_pbio.so}" "$PB_RIG/padvm_pbio.so"; chmod 755 "$PB_RIG/padvm_pbio.so"
     VM_PRE="$PB_RIG/padvm_pbio.so:"
     VM_ENV="PADVM_DIR=$PB_RIG/vm "
+    [ -n "${PAD_CLIP:-}" ] && VM_ENV="${VM_ENV}PAD_TRACE_SCORES=1 "     # the score a video shows
     # PAD-2392: a watched Blocks mode (the Modes tab's Try it) says in here which block runs
     if [ -f "$PB_RIG/vm/watch.id" ]; then
         mkdir -p "$PB_RIG/blk"; chmod 777 "$PB_RIG/blk"; cp -f "$PB_RIG/vm/watch.id" "$PB_RIG/blk/watch.id"

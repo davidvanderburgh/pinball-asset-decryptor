@@ -191,6 +191,7 @@ if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     rm -rf "$PBIO_RIG/vm"; cp -r "$PADVM_DIR" "$PBIO_RIG/vm"; chmod -R a+rwX "$PBIO_RIG/vm"
     cp -f "${PADVM_SO:-$PBIO_TOOLS/../padvm/padvm_pbio.so}" "$PBIO_RIG/padvm_pbio.so"
     VM_PIN="LD_PRELOAD=/mnt/log/padvm_pbio.so PADVM_DIR=/mnt/log/vm "
+    [ -n "${PAD_CLIP:-}" ] && VM_PIN="${VM_PIN}PAD_TRACE_SCORES=1 "     # the score a video shows
     VM_VID="/mnt/log/padvm_pbio.so:"
     # PAD-2392: a watched Blocks mode (the Modes tab's Try it) says in here which block runs
     if [ -f "$PBIO_RIG/vm/watch.id" ]; then

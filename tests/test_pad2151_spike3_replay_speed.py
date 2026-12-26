@@ -93,7 +93,7 @@ def test_the_rig_builds_and_preloads_the_speed_shim():
     assert "s3speed.so" in build and "replay/padspeed.c" in build and "s3speed.so" in launch
     assert "PAD_S3_SPEED=/run/padspeed" in run and "padspeed=$SD/speed" in run
     c = open(os.path.join(S3, "..", "replay", "padspeed.c"), encoding="utf-8").read()
-    assert "if (!w_on && (raw || pause_total_ms())) w_on = 1;" in c      # on from the first request, 1x too
+    assert "if (!w_on && (raw || pause_total_ms())) {\n        w_on = 1;" in c      # on from the first request, 1x too
     assert "speed0 or 1.0" in open(os.path.join(S3, "s3replay.py"), encoding="utf-8").read()
     assert "#define S3SP_HOLD 1u" in c and "if (k == S3SP_HOLD) return 0;" in c
     for fn in ("clock_gettime", "nanosleep", "pthread_cond_timedwait", "timer_settime", "ppoll", "syscall"):

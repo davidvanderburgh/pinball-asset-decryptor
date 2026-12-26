@@ -309,7 +309,6 @@ fi
 [ "${SPK_PADMODES_PORT:-0}" = 1 ] && PADMODES_ENV="$PADMODES_ENV PADMODES_PORT=/game/logs/padmodes_port.json"
 
 # PAD-2376: a machine game's replay runs the game on its own clock (speed, pause, jump)
-. "$SPK_TOOLS/../replay/clock.sh"
 replay_clock "$SPK_RIG" "$(basename "${RUN%% *}")"
 
 cat > "$SPK_RIG/ns.sh" <<EOF

@@ -3251,7 +3251,7 @@ static const char *sg_name(void *v, int stream)
 static int sg_start(void *v, int stream)
 {
     sg_real();
-    if (!stream && sg_ours <= 0) jl_voice(v);        /* PAD-2529: before a swap, so a jackpot of a file of ours is one too */
+    if (!stream) jl_voice(v);                        /* PAD-2529: before a swap, so a jackpot of a file of ours is one too */
     if (stream) ps_stream_start(v);                  /* PAD-2134 */
     else if (sg_ours <= 0) ps_swap(v);               /* PAD-2134: the music mode's file, before it plays */
     pthread_mutex_lock(&sg_mu);
@@ -11367,9 +11367,10 @@ static void jl_voice(void *v)
         nse = n;
         lg("room lights: %d of %d jackpot sounds are in this game", n, jl.n_names);
     }
-    void *smp = sga.get_sample(v);
-    for (int i = 0; smp && i < nse; i++)
-        if (*(void **)(se[i] + (uintptr_t)se_sample_off) == smp) { jl_jackpot(); return; }
+    /* a voice holds its own copy of the sample in some builds: the audio they share says which it is */
+    void *pcm = ps_data(sga.get_sample(v));
+    for (int i = 0; pcm && i < nse; i++)
+        if (se_is_loaded((void *)se[i]) && ps_data(*(void **)(se[i] + (uintptr_t)se_sample_off)) == pcm) { jl_jackpot(); return; }
 }
 #include "jjp_photos.c"                   /* PAD-2466: a photo beside a high score, between games */
 

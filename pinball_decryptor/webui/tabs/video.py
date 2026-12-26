@@ -1151,7 +1151,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, Li
         (:mod:`.screen_time`), then flag their rows (the Length cell). Stern only; a card that cannot
         be read flags nothing."""
         self._screens = {}
-        # parity: screen times are read from the Stern game program
+        # parity: screen times are read from a Spike 2 or Spike 3 game program; no other has a reader
         if self._mfr_key() != "stern" or not scan_dir:
             return
         box = {}

@@ -188,7 +188,7 @@ class ModesMixin:
         # (a game program's mode clips: a Spike 2 card's 32-bit program, and PAD-2000 a
         # Spike 3 card's 64-bit one, read off its games partition)
         caps = getattr(getattr(self, "mfr", None), "capabilities", None)
-        # parity: only Stern has a reader for which game mode plays a clip
+        # parity: which game mode plays a clip is read from a Spike 2 or Spike 3 game program; no other has a reader
         if (self._mfr_key() != "stern" or not project
                 or not getattr(caps, "modes", False)):
             self._m_reset()

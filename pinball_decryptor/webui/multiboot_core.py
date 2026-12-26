@@ -3516,9 +3516,9 @@ FLIP_GUARDS = (20, 60)
 def flip_args(form):
     """mkmulticard's ``--boot-menu`` / ``--flip-guard`` (Simon, 2026-11-22: "Multiboot menu alone ... plus facility
     to reinvoke the flippers ... No menu appears, available only through flippers")."""
-    # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus
+    # parity: the menu can watch a flipper only on Spike 2's node bus; Spike 3's is behind a bridge it can't watch
     if backend_for(form).key != "stern":
-        return []                       # the right flipper reads a Spike 2 node bus; other makers' cards are as they were
+        return []                       # no menu elsewhere can watch the flippers: those cards are as they were
     return (["--boot-menu", str(form.boot_menu or "menu"), "--flip-guard", str(int(form.flip_guard))]
             # Simon (2026-11-27): the service menus' BOOT MENU rows decide, or never
             + (["--menu-rows"] if getattr(form, "menu_rows", False) else ["--no-menu-rows"])
@@ -4718,7 +4718,7 @@ def write_preview_conf(form):
     # menu the right flipper comes back to, so the preview does too
     # (PR #48 review, David: BACK and the right flipper are a choice, each named on the menu) - the preview
     # says the ways back as the card will, so it carries both keys
-    # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus
+    # parity: the menu can watch a flipper only on Spike 2's node bus; Spike 3's is behind a bridge it can't watch
     if be.key == "stern":
         lines.append("back_hold=%d" % max(0, int(form.back_hold)))
         lines.append("boot_menu=%s" % (form.boot_menu or "menu"))
@@ -9933,8 +9933,8 @@ class MultibootPanel:
     def _scores_cell(self, row):
         """PAD-226: 'own' / 'shared' - whose high-score table this image
         plays into on the machine, and PAD-1194's 'own settings' / 'own
-        scores' when only one of the two is its own.  Blank on a JJP card,
-        and on a random card that only stands in front of games other rows
+        scores' when only one of the two is its own.  Blank on a build
+        with no such choice, and on a random card that only stands in front of games other rows
         already hold."""
         if not self._backend.own_stores or (is_group(row) and row.keep):
             return ""

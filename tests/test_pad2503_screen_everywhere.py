@@ -40,6 +40,11 @@ class XServer:
         except (OSError, EOFError):
             pass
 
+    def picture(self, wid, w, h):
+        if wid in self.pixmaps and self.pixmaps[wid][2] == 16:
+            return b'\x00\xf8' * (w * h)
+        return (BLUE if wid == WINDOW else RED) * (w * h)
+
     @staticmethod
     def _read(s, n):
         b = b''
@@ -98,10 +103,7 @@ class XServer:
                 answer(struct.pack('<BB', self.render, 139))
             elif op == 73:
                 wid, _x, _y, iw, ih, _mask = struct.unpack('<IhhHHI', body)
-                if wid in self.pixmaps:
-                    answer(extra=(b'\x00\xf8' if self.pixmaps[wid][2] == 16 else RED) * (iw * ih))
-                else:
-                    answer(extra=(BLUE if wid == WINDOW else RED) * (iw * ih))
+                answer(extra=self.picture(wid, iw, ih))
             elif op == 139 and data == 0:
                 answer(struct.pack('<II', 0, 11))
             elif op == 139 and data == 1:

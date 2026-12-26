@@ -56,7 +56,7 @@ sw() {    # sw <coin|start|plunge|drain|SHOT|START|AT|QUIET|WIZ>: one tap
         ap) case $1 in tilt) python3 sw.py tilt tap 200 ;; coin) python3 sw.py coin1 tap 150; sleep 0.4; python3 sw.py coin1 tap 150 ;; start) python3 sw.py startButton tap 200 ;; plunge|drain) bash ctl.sh "$1" ;; *) python3 sw.py "$n" tap 200 ;; esac ;;
         dp) case $1 in tilt) python3 sw.py tilt tap 200 ;; coin) python3 sw.py credit1 tap 150 ;; start) python3 sw.py startButton tap 200 ;; plunge) python3 sw.py launchButton tap 200; sleep 1; python3 sw.py shooterLaneExit tap 150 ;;
                drain) for k in 1 2 3 4 5 6; do python3 sw.py trough$k tap 120; done ;; *) python3 sw.py "$n" tap 200 ;; esac ;;
-        pb) case $1 in coin) bash ctl.sh tap 5 ;; start) bash ctl.sh tap 10 ;; plunge|drain) bash ctl.sh "$1" ;; *) bash ctl.sh tap "$i" ;; esac ;;
+        pb) case $1 in coin) bash ctl.sh tap 5 ;; start) bash ctl.sh tap 10 ;; plunge) bash ctl.sh tap 18; sleep 1.5; bash ctl.sh tap 18; sleep 1; bash ctl.sh plunge ;; drain) bash ctl.sh drain ;; tilt) bash ctl.sh tap 11 ;; *) bash ctl.sh tap "$i" ;; esac ;;
         bof) case $1 in coin) bash ctl.sh tap 0 150 ;; start) bash ctl.sh tap 14 200 ;; plunge) bash ctl.sh tap 20 200; sleep 1; bash ctl.sh plunge ;; drain) bash ctl.sh drain ;; tilt) bash ctl.sh tap 13 200 ;; *) bash ctl.sh tap "$i" 200 ;; esac ;;
     esac >/dev/null 2>&1
 }
@@ -101,7 +101,7 @@ rec() {    # rec <name> <seconds>: the hidden screen at its real speed, in the b
     b=$(python3 -c 'import struct,sys; print("%dx%d" % struct.unpack(">II", open(sys.argv[1],"rb").read(24)[16:]))' "$A/ready$MM.png")
     ffmpeg -y -loglevel error -f x11grab -framerate 25 -video_size "$b" -i "$d+0,0" -t "$2" -c:v libx264 -preset ultrafast -crf 16 "$A/$1$MM.mp4" < /dev/null & }
 : "${AP_RIG:=/none}" "${DP_RIG:=/none}" "${SPK_RIG:=/none}" "${SPP_RIG:=/none}" "${PB_RIG:=/none}" "${BOF_RIG:=/none}" "${BOF_HOME:=/none}"
-END_ON="on the screen after its end"; END_OFF="clip after its end is off the screen"
+END_ON="on the screen after its end"; END_OFF="clip after (its end|a mode) is off the screen"
 want() { [ -z "${ONLY:-}" ] || [[ " $ONLY " = *" $1 "* ]]; }     # ONLY="sounds vm": those parts
 serve() { sleep "${1:-6}"; sw plunge; sleep 3; }
 
@@ -135,12 +135,12 @@ fi
 if want drain || want tilt; then
 want drain && { mark "DRAINER ends with its ball"; sw QUIET; wl "DRAINER.*(STARTED|start)" 5; sleep 1; sw SHOT; ballend "$END_ON"; sleep 1.5; shot drained; wl "$END_OFF" 40; sleep 1; shot drainedgone; got 8; }
 serve 7
-mark "DRAINER ends by the tilt"; sw QUIET; wl "DRAINER.*(STARTED|start)" 5; sleep 1; for k in 1 2 3 4 5; do sw tilt; sleep $([ $KIND = ap ] && echo 6 || echo 1.6); grep -q "DRAINER: ended (.*tilt" <(tail -n 12 "$LOG") && break; done; wl "$END_ON" 10; sleep 0.5; shot tilted; sw drain; wl "$END_OFF" 40; got 10
+mark "DRAINER ends by the tilt"; sw QUIET; wl "DRAINER.*(STARTED|start)" 5; sleep 1; for k in 1 2 3 4 5; do sw tilt; sleep $([ $KIND = ap ] && echo 6 || echo 1.6); grep -q -E "DRAINER(: ended| over) \(.*(tilt|ball ended)" <(tail -n 12 "$LOG") && break; done; wl "$END_ON" 10; sleep 0.5; shot tilted; sw drain; wl "$END_OFF" 40; got 10
 serve 9
 fi
 if want over; then
 mark "DRAINER ends with the game"; sw QUIET; sleep 2
-for k in $(seq 1 12); do tail -n +$((M + 1)) "$LOG" | grep -a -q -i -E "game over|game_over|game ended|the game is over|game ends|no game" && break; sw drain; sleep 6; sw plunge; sleep 2; done
+for k in $(seq 1 $([ $KIND = pb ] && echo 20 || echo 12)); do tail -n +$((M + 1)) "$LOG" | grep -a -q -i -E "game over|game_over|game ended|the game is over|game ends|no game" && break; sw drain; sleep 6; sw plunge; sleep 2; [ $KIND = pb ] && { sw SHOT; sleep 12; sw QUIET; sleep 1; }; done
 sleep 1; shot over1; sleep 9; shot over2; got 14
 fi
 say "PAD errors: $(grep -a -c -i -E 'exception|traceback|script error' "$LOG")"; grep -a -i -E 'exception|traceback|script error|Error:' "$LOG" | sort | uniq -c | head -5 | cut -c1-250

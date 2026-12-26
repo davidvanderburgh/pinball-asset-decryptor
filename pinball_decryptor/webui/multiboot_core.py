@@ -3088,11 +3088,11 @@ def own_scores_args(form):
     """``--own-scores`` - one store name per GAME ('' = it shares the title's
     store), always spelled out on a Stern card so a tick taken off is taken
     off the card too.  A group's games carry the group card's name, so a
-    random pick among modded images keeps one table between them.  JJP and
-    BOF keep no such store: nothing."""
+    random pick among modded images keeps one table between them.  No choice
+    on the other makers' builds yet: nothing."""
     # PAD-2148: a Spike 3 card too (padselect_s3.sh binds the image's own
     # /data/nv store over the title's)
-    # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
+    # parity: PAD-2500, on JJP, BoF and Spooky the versions share one set; AP, PB and DP always keep them apart
     if backend_for(form).key not in ("stern", "s3"):
         return []
     names = []
@@ -3109,12 +3109,12 @@ def hiscores_args(form):
     names any: then EVERY game gets a group (its own store's name, its own
     table's, or the shared one), so the selector can carry each table from
     the image that played last to the one that boots.  Otherwise all are ''
-    and the card is the one PAD-226 wrote.  JJP and BOF keep no such store.
+    and the card is the one PAD-226 wrote.  The other makers' builds have no such choice.
 
     PAD-2088: a Spike 3 card too.  Its images keep one store for the
     cabinet (settings and audits always shared), so a table is the only
     thing an image can have of its own there."""
-    # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
+    # parity: PAD-2500, on JJP, BoF and Spooky the versions share one set; AP, PB and DP always keep them apart
     if backend_for(form).key not in ("stern", "s3"):
         return []
     trees = list(form_trees(form))
@@ -3477,9 +3477,9 @@ FLIP_GUARDS = (20, 60)
 def flip_args(form):
     """mkmulticard's ``--boot-menu`` / ``--flip-guard`` (Simon, 2026-11-22: "Multiboot menu alone ... plus facility
     to reinvoke the flippers ... No menu appears, available only through flippers")."""
-    # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus
+    # parity: the menu can watch a flipper only on Spike 2's node bus; Spike 3's is behind a bridge it can't watch
     if backend_for(form).key != "stern":
-        return []                       # the right flipper reads a Spike 2 node bus; other makers' cards are as they were
+        return []                       # no menu elsewhere can watch the flippers: those cards are as they were
     return (["--boot-menu", str(form.boot_menu or "menu"), "--flip-guard", str(int(form.flip_guard))]
             # Simon (2026-11-27): the service menus' BOOT MENU rows decide, or never
             + (["--menu-rows"] if getattr(form, "menu_rows", False) else ["--no-menu-rows"])
@@ -4678,7 +4678,7 @@ def write_preview_conf(form):
     # menu the right flipper comes back to, so the preview does too
     # (PR #48 review, David: BACK and the right flipper are a choice, each named on the menu) - the preview
     # says the ways back as the card will, so it carries both keys
-    # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus
+    # parity: the menu can watch a flipper only on Spike 2's node bus; Spike 3's is behind a bridge it can't watch
     if be.key == "stern":
         lines.append("back_hold=%d" % max(0, int(form.back_hold)))
         lines.append("boot_menu=%s" % (form.boot_menu or "menu"))
@@ -9892,10 +9892,10 @@ class MultibootPanel:
     def _scores_cell(self, row):
         """PAD-226: 'own' / 'shared' - whose high-score table this image
         plays into on the machine, and PAD-1194's 'own settings' / 'own
-        scores' when only one of the two is its own.  Blank on a JJP card,
-        and on a random card that only stands in front of games other rows
+        scores' when only one of the two is its own.  Blank on a build
+        with no such choice, and on a random card that only stands in front of games other rows
         already hold."""
-        # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
+        # parity: PAD-2500, on JJP, BoF and Spooky the versions share one set; AP, PB and DP always keep them apart
         if self._backend.key not in ("stern", "s3") or (is_group(row) and row.keep):
             return ""
         settings, scores = row_own_settings(row), row_own_hiscores(row)
@@ -10163,9 +10163,9 @@ class MultibootPanel:
         ticks (:func:`set_row_scores`).  A name is made from the title the
         first time a box is ticked and KEPT after that, so a title edited
         later does not move the image to a new, empty store; untick and it
-        shares again.  A JJP or BOF install keeps no such store; a Spike 3
+        shares again.  The other makers' builds have no such choice; a Spike 3
         card (PAD-2088) only the high-score table."""
-        # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
+        # parity: PAD-2500, on JJP, BoF and Spooky the versions share one set; AP, PB and DP always keep them apart
         if self._backend.key not in ("stern", "s3"):
             return
         set_row_scores(row, bool(self._ed_own_settings.get()) and self._backend.own_settings,

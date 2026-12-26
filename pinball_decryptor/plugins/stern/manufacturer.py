@@ -936,7 +936,7 @@ class SternManufacturer(Manufacturer):
     def video_players(self, assets_dir):
         """Spike 2: the scenes' video players (plugins/stern/video_sizes.py);
         Spike 3 keeps every clip at its slot's size."""
-        # parity: only Spike 2 scenes carry video players to zoom
+        # parity: this reads the players in Spike 2's scene files; nothing reads the ones in Spike 3's Godot scenes yet
         if self._era == "spike3":
             return None
         from . import video_sizes

@@ -664,7 +664,8 @@ def test_share_with_groups_settings_and_tables(tmp_path):
         assert p._rows[3].own_scores == stores[3]
 
 
-def test_an_image_found_running_modes_gets_its_own_scores_once(tmp_path):
+@pytest.mark.parametrize("platform", ["stern", "s3"])
+def test_an_image_found_running_modes_gets_its_own_scores_once(tmp_path, platform):
     """PAD-226: the plan reads the modes off the .raw files; the first time an
     image is seen to carry some it is ticked for its own high scores, the
     table flags a modded image that shares, and an untick is the owner's
@@ -672,6 +673,7 @@ def test_an_image_found_running_modes_gets_its_own_scores_once(tmp_path):
     a = _raw(tmp_path, "a_pro-1_59_0.Release.8G.sdcard.raw")
     b = _raw(tmp_path, "b_pro-1_59_0.Other.8G.sdcard.raw")
     with web_app(tmp_path, mfr="stern") as w:
+        _panel(w).set_platform(platform)
         _add(w, a)
         _add(w, b)
         p = _panel(w)

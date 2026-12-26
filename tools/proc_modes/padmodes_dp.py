@@ -716,6 +716,7 @@ def make_runtime(game, modes, title, port=""):
 
         def mode_started(self):
             log("PadRuntime is in the game's mode queue (priority %d)" % self.priority)
+            self.pad_keys_join()
 
         def mode_stopped(self, status=None):
             self.pad_stop_all("the game's modes were cleared (%s)" % (status,))
@@ -737,9 +738,13 @@ def make_runtime(game, modes, title, port=""):
                 return
             try:
                 self.layer = dp_names(self) or self.dp_layer()
+                self.pad_over_draw()                    # PAD-2369
             except Exception:
                 log("panel failed: %s" % traceback.format_exc())
                 self.layer = None
+
+        def pad_boxes(self, boxes):
+            return dp_over(self, boxes)
 
         def dp_layer(self):
             """What of ours is on the display now (PAD-2492: pictures and clips too), or None.  The same layers are the
@@ -1217,6 +1222,49 @@ def dp_names(rt):
     return rt.dp_name[1]
 
 
+def dp_over(rt, boxes):
+    """PAD-2369: padmodes_proc's over_boxes (a blocks mode's gauge or menu) on this display: the boxes on a surface,
+    the texts in the game's own fonts (their colour is the font's own: the box behind it says which is picked)."""
+    import dp
+    import pygame
+    names = _fonts()
+    w, h = _display_size(_state["main"])
+    box = pygame.Surface((w, h), pygame.SRCALPHA, 32)
+    layers = [dp.FrameLayer(False, box)]
+    for bx, by, bw, bh, c, text in boxes:
+        bx, by, bw, bh = bx * w / 100.0, by * h / 100.0, bw * w / 100.0, bh * h / 100.0
+        if text is None:
+            box.fill(c, [int(bx), int(by), max(1, int(bw)), max(1, int(bh))])
+        elif text:
+            name = _font_for(rt, _pick_font(TEXT_FONT, names, TEXT_FONT), names, text, bw, bh)
+            ink = _font_ink(name)
+            t = dp.TextLayer(int(bx + bw / 2), int(by + (bh - (ink[1] - ink[0])) / 2) - ink[0], _font(rt, name), justify="center")
+            t.set_text(str(text))
+            layers.append(t)
+    return dp.GroupedLayer(w, h, layers)
+
+
+def dp_lines_panel(rt, m, secs, scr):
+    """PAD-2369: the panel of a mode whose blocks write lines, turn the panel off or put a number of theirs in it:
+    the panel in what the lines (four at most) leave of the display, the lines under it."""
+    import dp
+    names = _fonts()
+    big, small = _pick_font(TITLE_FONT, names, TITLE_FONT), _pick_font(TEXT_FONT, names, TEXT_FONT)
+    w, h = _display_size(_state["main"])
+    on, prog, lines = scr
+    rows = [lines[k][0] for k in sorted(lines) if lines[k][0]][:4]
+    layers, top = [], 100 - 17 * len(rows)
+    if on and big is not None:
+        cfg = dict(m["cfg"])
+        if not _pm().place(cfg, "panel_at"):
+            cfg["panel_at"] = "0 0 100 %d" % top
+        layers.append(dp_placed(rt, {"cfg": cfg, "title": m["title"], "total": m["total"] if prog is None else prog},
+                                secs, names, big, small, w, h))
+    if rows:
+        layers.append(dp_over(rt, [(0, top + 17 * i, 100, 17, None, t) for i, t in enumerate(rows)]))
+    return dp.GroupedLayer(w, h, layers) if layers else None
+
+
 def dp_panel(rt):
     """PadRuntime's layer: the running mode's title, points and seconds left, in the game's own fonts; None when
     no mode of ours shows (or its panel is none)."""
@@ -1227,6 +1275,12 @@ def dp_panel(rt):
         return None
     secs = int(max(0.0, m["left"]) + 0.999) if m["seconds"] > 0 else -1
     p = rt.dp_panel
+    scr = rt.blocks.screen(m)
+    if scr[2] or not scr[0] or scr[1] is not None:                        # PAD-2369
+        key = (m["title"], m["total"], secs, scr[0], scr[1], sorted(scr[2].items()))
+        if p is None or p["file"] != ("lines", m["file"]) or p["key"] != key:
+            p = rt.dp_panel = {"file": ("lines", m["file"]), "key": key, "layer": dp_lines_panel(rt, m, secs, scr)}
+        return p["layer"]
     if p is None or p["file"] != m["file"]:
         names = _fonts()
         big = _pick_font(m["cfg"].get("font_title") or m["cfg"].get("font"), names, TITLE_FONT)

@@ -1,6 +1,8 @@
 // PAD-2340: League night on a TV or a phone. Served on its own (core/phone_page.py), with the app's row mover.
 // Everything it says is in NIGHT_TEXT there, which also sends the words in the app's language.
 import { places, glide } from "./listmove.js";
+import { counter } from "./countup.js";
+import { follow, playMoment } from "./moment.js";
 
 const $ = (id) => document.getElementById(id);
 const WORDS = JSON.parse($("words").textContent);
@@ -25,14 +27,24 @@ function node(tag, cls, text) {
   return el;
 }
 
+// ---------------------------------------------------------------- numbers count up to a new value, but not on the first draw
+const COUNT = 1200;
+const countScore = counter({ ms: COUNT, format: (n) => n.toLocaleString(LANG) });
+const countPoints = counter({ ms: COUNT, format: String });
+let opened = false;
+
 // ---------------------------------------------------------------- the standings: a row keeps its element, so it can move
 const rows = new Map();
 
-function setCell(cell, text, flash) {
-  if (cell.textContent === text) return;
-  const had = cell.textContent !== "";
-  cell.textContent = text;
-  if (!flash || !had || STILL.matches) return;
+function setCell(cell, text) {
+  if (cell.textContent !== text) cell.textContent = text;
+}
+
+function setPoints(cell, id, text) {
+  const had = cell.dataset.points;
+  cell.dataset.points = text;
+  countPoints(id, cell, BigInt(Math.floor(Number(text))), text, !opened);       // "10.5": whole points on the way there
+  if (had === undefined || had === text || STILL.matches) return;
   cell.classList.remove("moved");
   void cell.offsetWidth;                  // so the same animation starts again
   cell.classList.add("moved");
@@ -46,6 +58,7 @@ function drawStandings(list) {
   for (const [id, row] of rows) {
     if (!here.has(id)) { row.remove(); rows.delete(id); }
   }
+  countPoints.keep(here);
   for (const p of list) {
     let row = rows.get(p.id);
     if (!row) {
@@ -58,7 +71,7 @@ function drawStandings(list) {
     if (row.className !== class_) row.className = class_;
     setCell(place, p.played ? String(p.place) : "");
     setCell(name, p.name);
-    setCell(points, p.points, true);
+    setPoints(points, p.id, p.points);
     setCell(wins, String(p.wins));
     setCell(played, String(p.played));
   }
@@ -77,7 +90,7 @@ function drawMatches(list) {
   const now = JSON.stringify(list);
   if (now === drawn) return;
   drawn = now;
-  const after = new Map();
+  const after = new Map(), numbers = [];
   $("cards").replaceChildren(...list.map((m) => {
     const card = node("div", "match " + m.state), head = node("div", "machine");
     head.append(node("b", "", m.machine),
@@ -87,13 +100,16 @@ function drawMatches(list) {
       const row = node("div", "player" + (p.up ? " now" : "") + (p.won ? " won" : ""));
       const key = m.id + ":" + p.id, moved = before.has(key) && before.get(key) !== p.score;
       after.set(key, p.score);
-      row.append(node("span", "nth", String(i + 1)), node("span", "who", p.name),
-        node("span", moved ? "score moved" : "score", p.score ? digits(p.score) : "–"),
+      const score = node("span", moved ? "score moved" : "score");
+      numbers.push([key, score, p.score ? BigInt(p.score) : null, p.score ? digits(p.score) : "–"]);
+      row.append(node("span", "nth", String(i + 1)), node("span", "who", p.name), score,
         node("span", "got", p.points ? "+" + p.points : ""));
       card.append(row);
     }
     return card;
   }));
+  countScore.keep(after);
+  for (const [key, el, value, text] of numbers) countScore(key, el, value, text, !opened);
   before = after;
 }
 
@@ -120,7 +136,21 @@ function draw(night) {
   drawStandings(night.standings);
   drawMatches(night.matches);
   say("sits", night.sits.length ? t("Sitting out: {}", night.sits.join(", ")) : "");
+  opened = true;
 }
+
+// A round's last score draws the next round too. The finished one stays up first, with its scores counting up, until its
+// winner's moment is over; the night's winner is not given away before the moment either.
+const show = follow({
+  settle: COUNT + 600,
+  draw,
+  ending: (night, list) => {
+    const round = list.reduce((last, n) => Math.max(last, n.round), 0);
+    draw(!round ? { ...night, winners: [] }
+      : { ...night, state: "on", round, matches: night.last, winners: [], sits: [] });
+  },
+  play: (list) => playMoment(list, { t }),
+});
 
 async function tick() {
   for (let missed = 0; ;) {
@@ -133,7 +163,7 @@ async function tick() {
       } catch { /* said below */ }
       clearTimeout(timer);
       missed = night ? 0 : missed + 1;
-      if (night) draw(night);
+      if (night) show(night);
       if (missed >= 2) {
         say("note", t("Can't reach the app. The page comes back when the app is open and this screen is on the same network."));
         $("main").classList.add("away");

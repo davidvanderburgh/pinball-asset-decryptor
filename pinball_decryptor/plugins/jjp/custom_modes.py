@@ -27,6 +27,7 @@ import re
 import shutil
 import sys
 
+from ...core import block_reasons
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
 from . import block_modes as BM
@@ -653,7 +654,13 @@ def blocks_names(port, folder):
     """What the Blocks editor offers for this title: its switches, lamps, sounds and coils, and
     the game's own modes and multiballs (PAD-1512)."""
     lamps = names_for(port, "lamps")
-    return {"kit": "jjp", "shots": names_for(port, "switches"), "lamps": lamps,
+    # PAD-2369: the drawn light shows' pieces (Spike 2's) and the game's own light shows by name
+    extra = {}
+    if lamps:
+        extra["light"] = BM.sb().show_choices()
+    if (port or {}).get("game_shows"):
+        extra["game_shows"] = [{"name": n, "kind": "game"} for n in port["game_shows"]]
+    names = {**extra, "kit": "jjp", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse"),
             "played": names_for(port, "played"),
             # PAD-2042: the game's modes a When the game starts one of its modes script can take the place of
@@ -662,7 +669,8 @@ def blocks_names(port, folder):
             # PAD-2040: its own files (Play a sound / clip / music blocks) and the lamp rows a light show runs on
             "own_sounds": media_files(folder, "sound_file"),
             "own_clips": media_files(folder, "video_file") + media_files(folder, "picture_file"),
-            "strips": lamp_strips(lamps)}
+            "strips": lamp_strips(lamps), "has": BM.catalogue(port)}
+    return block_reasons.explain(names, port, "jjp", BM)      # PAD-2369: each left-out block's reason
 
 
 def lamp_strips(lamps):
@@ -991,7 +999,7 @@ def runtime_path(iso):
     h = hashlib.sha256()
     h.update(("%s|%d|%d|" % (os.path.normcase(os.path.abspath(iso)), st.st_size, int(st.st_mtime))).encode())
     eng = os.path.join(os.path.dirname(os.path.dirname(tools_dir())), "pinball_decryptor", "core", "video_mode", "engine")
-    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_feed.c", "pad_names.h", "pad_photos.h", "jjp_photos.c", "blk_rt.h", "mode_board.h", "padlayout.h", "buildmods.sh",
+    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_feed.c", "pad_names.h", "pad_photos.h", "jjp_photos.c", "blk_rt.h", "blkshow.h", "mode_board.h", "padlayout.h", "buildmods.sh",
                                                    os.path.join("modes", "sdk", "jjp_mode.h"))]   # PAD-1384: its API too
     srcs += [os.path.join(eng, n) for n in ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c")]
     for src in srcs:                   # PAD-1674: the video mode engine it links

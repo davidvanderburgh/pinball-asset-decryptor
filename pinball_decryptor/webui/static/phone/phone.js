@@ -1,6 +1,7 @@
-// PAD-2292: the phone page. Plain script, no parts from the app: it is served on its own (core/phone_page.py).
+// PAD-2292: the phone page. Served on its own (core/phone_page.py), with the app's number counter and winner's moment.
 // Everything it says is in PAGE_TEXT there, which also sends the words in the app's language.
-"use strict";
+import { counter } from "./countup.js";
+import { follow, playMoment } from "./moment.js";
 
 const $ = (id) => document.getElementById(id);
 const WORDS = JSON.parse($("words").textContent);
@@ -45,7 +46,9 @@ function node(tag, cls, text) {
 
 // ---------------------------------------------------------------- scores
 const digits = (text) => BigInt(text).toLocaleString(LANG);
-let drawn = "", before = [];
+const COUNT = 900;
+const countScore = counter({ ms: COUNT, format: (n) => n.toLocaleString(LANG) });
+let drawn = "", before = [], played = null;              // played: the game the scores before are of
 
 function drawScores(game) {
   const box = $("scores");
@@ -56,6 +59,10 @@ function drawScores(game) {
   const now = JSON.stringify([live, scores, names, game && game.player, game && game.ball, live && minutes >= 2 && minutes]);
   if (now === drawn) return;
   drawn = now;
+  // the scores a game ends with count on from the last ones seen while it was played
+  const same = !!game && game.game === played && before.length === scores.length, first = played === null;
+  if (!same) countScore.keep(new Set());
+  const numbers = [];
   box.replaceChildren(node("h2", "", !scores.length || live ? t("Scores") : t("Last game")));
   if (!scores.length) {
     box.append(node("p", "empty", t("No scores yet. They show here once the machine sends its first game.")));
@@ -65,14 +72,17 @@ function drawScores(game) {
     const row = node("div", up ? "player up" : "player");
     const who = node("div", "who", names[i] || t("Player {}", i + 1));
     if (up) who.append(node("small", "", game.ball ? t("Ball {}", game.ball) : t("Up now")));
-    const moved = live && before[i] !== undefined && before[i] !== score;
-    row.append(who, node("div", moved ? "score moved" : "score", digits(score)));
+    const number = node("div", same && before[i] !== score ? "score moved" : "score");
+    numbers.push([i, number, BigInt(score), digits(score)]);
+    row.append(who, number);
     box.append(row);
   });
   if (live && minutes >= 2) {
     box.append(node("p", "help", t("Last heard from the machine {} min ago", minutes)));
   }
-  before = live ? scores : [];
+  for (const [i, el, value, text] of numbers) countScore(i, el, value, text, first || !same);
+  before = scores;
+  played = game ? game.game : "";
 }
 
 // ---------------------------------------------------------------- a photo for a high score
@@ -189,6 +199,10 @@ function drawChamps(offers) {
     $("champs").prepend(champs.get(offer.id).box);
   }
 }
+
+// ---------------------------------------------------------------- the winner's moment, while League night is on
+const nothing = () => {};
+const league = follow({ settle: COUNT + 300, draw: nothing, ending: nothing, play: (list) => playMoment(list, { t }) });
 
 // ---------------------------------------------------------------- who plays
 const boxes = [1, 2, 3, 4].map((n) => {
@@ -325,6 +339,7 @@ function draw(state) {
   $("buttons").hidden = !state.parts.buttons;
   drawScores(game);
   drawChamps(state.offers);
+  league(state.night);
   drawNames(state.names);
   drawButtons(state.parts.buttons ? state.buttons : []);
   if (!state.parts.screen && watching) screenOff("");

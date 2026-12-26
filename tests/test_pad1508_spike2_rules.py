@@ -87,7 +87,8 @@ def test_runtime_reads_the_rules_with_the_checkers_limits(mm):
     setting = rep.pop("setting")    # PAD-2019: a mode's own rows under CUSTOM CODE; every mode's rows share CC_MAX
     online = int(re.search(r"\} onl\[(\d+)\];", src).group(1))   # PAD-2137: online co-op counts
     assert rep == {"shot_points": limits["SP"], "start_also": limits["ALSO"], "sound_at": limits["AT"],
-                   "progress": limits["ALL"], "online": online, "sound_by_mode": limits["BY"]}     # PAD-1512: progress lines
+                   "progress": limits["ALL"], "online": online,     # PAD-1512: progress lines
+                   "sound_by_mode": limits["BY"]}     # PAD-2492
     assert 0 < setting <= int(re.search(r"#define CC_MAX (\d+)", src).group(1))
     for word in ("solid", "blink", "pulse", "chase"):
         assert '!strcmp(v, "%s")' % word in src

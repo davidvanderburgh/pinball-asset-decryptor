@@ -459,6 +459,7 @@ public class PadRuntime {
         public void Tick() {
             Release(null);
             float now = PadTime.Now;
+            OverTick(now);                       // PAD-2369
             if (now - litAt < 0.25f) return;
             litAt = now;
             foreach (var kv in lit) Glue.LampSet(kv.Key, PadAccess.Ours(kv.Key, Rgb(kv.Value)));   // PAD-2138
@@ -474,7 +475,91 @@ public class PadRuntime {
         public void Duck(IBMode m, int keep) { Mix.BDuck((CMode)m, keep); }
         public long AllPlayed(IBMode m) { return Wizard.Got((CMode)m).Count; }
         public void Redraw() { r.Draw(); }
+
+        // ---- PAD-2369: online counts, the flippers, a menu's ball hold, clips and the game's own light shows
+        public void OnlineAdd(IBMode m, string count, long n) {
+            long now;
+            if (Feed.On != null && Feed.On.Count(count, (int)Math.Min(int.MaxValue, n), out now))
+                Loader.Log("\"" + m.BName + "\": online blocks: " + count + " +" + n + " (now " + now + ")");
+        }
+
+        bool flips, videoWas;                    // the flippers are off for the blocks; a video mode was on
+        float keepAt;
+        // A video mode takes the flippers itself, and gives them back as it found them; at a ball's end they are the game's.
+        public void FlippersYield(bool ballEnds) {
+            if (!flips) return;
+            flips = false;
+            if (!ballEnds) Glue.FlippersOn();
+        }
+        public void Flippers() {
+            bool want = r.Blocks != null && r.Blocks.FlippersOff() && r.Playing() && !PadVideo.Any();
+            if (want == flips) return;
+            flips = want;
+            if (want) Glue.FlippersOff();
+            else if (r.Playing() && !PadVideo.Any() && Practice.Draining == null) Glue.FlippersOn();
+            Loader.Log("blocks: the flippers are " + (want ? "off" : "on"));
+        }
+
+        public bool VideoPlaying() { return PadVideo.Any(); }
+
+        CMode menuHolds;
+        public void MenuHold(IBMode m, bool on) {
+            if (on) { if (!Mix.Holding) { Mix.Hold(r, (CMode)m); if (Mix.Holding) menuHolds = (CMode)m; } }
+            else if (menuHolds != null) { menuHolds = null; Mix.LetGo("the menu closed"); }
+        }
+
+        bool clipOver;
+        public void Clip(IBMode m, string file, bool loop) {
+            clipOver = false;
+            Files.ClipOver(r, (CMode)m, file, loop, () => clipOver = true);
+        }
+
+        class RunShow { public Func<bool> On; public Action Over; }
+        readonly List<RunShow> shows = new List<RunShow>();
+        public Action GameShow(IBMode m, string name, Action over) {
+            Action stop;
+            var on = Glue.ShowPlay(name, out stop);
+            if (!on()) throw new Exception("the game did not play it");
+            var s = new RunShow { On = on, Over = over };
+            shows.Add(s);
+            return () => { shows.Remove(s); if (s.On()) stop(); };
+        }
+
+        readonly BlocksOver screen = new BlocksOver();
+        void OverTick(float now) {
+            foreach (var s in shows.Where(x => !x.On()).ToList()) { shows.Remove(s); s.Over(); }
+            if (clipOver) { clipOver = false; r.Blocks.ClipOver(); }
+            bool v = PadVideo.Any();
+            if (videoWas && !v) Flippers();
+            videoWas = v;
+            if (flips && now >= keepAt) { keepAt = now + 1f; Glue.FlippersKeepOff(); }
+            screen.Tick(r.Blocks);
+        }
     }
+
+    // PAD-2369: an open menu's buttons, asked before anything else sees them; true: the game must not see this one.  A
+    // held menu keeps all three from the game, one that holds nothing only its Action button (the flippers still flip).
+    // Scooby-Doo's and Evil Dead's frameworks tell their modes about a switch and take no answer: there the game hears
+    // the button too, and OnSwitch keeps it from our own shots and starts.
+    readonly HashSet<int> menuHid = new HashSet<int>();
+    int menuAte = -1;
+    public bool MenuHides(int sw, bool down) {
+        if (!HasBlocks) return false;
+        if (!down) return menuHid.Remove(sw);
+        string n = Glue.SwitchName(sw);
+        if (PadVideo.Any() || !Blocks.MenuTakes(n)) return false;
+        try { IdlePause.Saw(sw); } catch (Exception e) { Loader.Log("idle_pause: " + e); }
+        if (Blocks.MenuDown(n)) { menuHid.Add(sw); return true; }
+        menuAte = sw;
+        return false;
+    }
+    bool MenuAte(int sw) {
+        if (menuAte != sw && !MenuHides(sw, true) && menuAte != sw) return false;
+        menuAte = -1;
+        menuHid.Remove(sw);
+        return true;
+    }
+    public void VideoTakesFlippers() { if (bhost != null) bhost.FlippersYield(false); }
 
     static readonly string[] ByModeKeys = { "sound_start", "sound_shot", "sound_complete", "sound_end", "music" };   // PAD-2492
 
@@ -933,6 +1018,7 @@ public class PadRuntime {
     }
 
     public void OnBallEnd(string why) {
+        if (bhost != null) bhost.FlippersYield(true);      // PAD-2369
         if (ballLive) try { PadAccess.BallEnd(Glue.Player(), Glue.PlayerScore()); } catch (Exception) { }   // PAD-2138: spoken scores
         if (ballLive && Feed.On != null) Feed.On.BallEnd();
         if (ballLive && Trace.On != null) Trace.On.BallEnd();
@@ -985,6 +1071,7 @@ public class PadRuntime {
 
     public void OnSwitch(int sw) {
         if (!Playing()) return;
+        if (MenuAte(sw)) return;             // PAD-2369
         try { PadSounds.Shot(sw); } catch (Exception e) { Loader.Log("sounds: " + e); }        // PAD-2134: sounds on shots
         try { IdlePause.Saw(sw); } catch (Exception e) { Loader.Log("idle_pause: " + e); }    // PAD-2164: play
         if (PadVideo.Any()) return;          // PAD-1675: the ball is held; the buttons are the video mode's
@@ -1070,7 +1157,10 @@ public class PadRuntime {
     }
 
     // PAD-1675: a video mode's play ended by itself, won or lost: the mode ends with it
-    public void EndVideo(CMode m, string word) { Stop(m, word); }
+    public void EndVideo(CMode m, string word) {
+        if (HasBlocks && m.Blocks != null) Blocks.VideoDone(m, word == "won", PadVideo.LastScore, PadVideo.LastPaid);      // PAD-2369
+        Stop(m, word);
+    }
 
     // What a hit of sw pays while m runs: the first shot_points line holding it, else points when
     // it is one of the shots; false when it does not score (PAD-1508).
@@ -2728,6 +2818,31 @@ public static class Files {
         else if (PadTime.Now >= endUntil) EndClipOff((int)EndClipMax + " s");
     }
 
+    // PAD-2369: a clip block's clip or picture over everything of the mode's (null: off)
+    static GameObject clipCanvas, clipOn;
+    public static void ClipOver(PadRuntime r, CMode m, string file, bool loop, Action over) {
+        if (clipOn != null) UnityEngine.Object.Destroy(clipOn);
+        clipOn = null;
+        if (file == null) return;
+        if (clipCanvas == null) clipCanvas = Screen("PadModesClip", 30001);
+        var full = new[] { 0, 0, 100, 100 };
+        string e = Path.GetExtension(file).ToLowerInvariant();
+        clipOn = e == ".png" || e == ".jpg" || e == ".jpeg" ? Picture(r, m, file, full, "clip ", clipCanvas.transform)
+                                                            : Video(r, m, file, full, loop, clipCanvas.transform, null, over);
+    }
+
+    internal static GameObject Screen(string name, int order) {
+        var go = new GameObject(name);
+        UnityEngine.Object.DontDestroyOnLoad(go);
+        var c = go.AddComponent<Canvas>();
+        c.renderMode = RenderMode.ScreenSpaceOverlay;
+        c.sortingOrder = order;
+        var sc = go.AddComponent<CanvasScaler>();
+        sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        sc.referenceResolution = new Vector2(1920, 1080);
+        return go;
+    }
+
     // what a mode's picture and clip hang in: the screen, or all of it but the score's place (added to *into*)
     static Transform Under(CMode m, List<GameObject> into, out float[] free) {
         CanvasUp();
@@ -2878,6 +2993,77 @@ public struct Sw {
 
 // The mode's panel: a canvas of ours over the game's screen (sorting order above the game's),
 // the title, the mode's total and its time left, in the game's own TextMeshPro fonts.
+// PAD-2369: a blocks mode's menu and gauge, over its clip: rebuilt only when what they show changes
+public class BlocksOver {
+    GameObject root;
+    string shown = "";
+
+    public void Tick(BPlayer b) {
+        var v = b.MenuView();
+        var g = b.Gauge;
+        string key = v == null ? "" : v.Title + "\n" + v.Rgb + " " + v.Secs + "\n" + string.Join("\n", v.Rows.Select(x => (x.Value ? ">" : " ") + x.Key).ToArray());
+        bool top = g != null && ((CMode)g.M).Get("panel", "middle") == "bottom";
+        if (g != null) key += "\ngauge " + g.Lit + " " + g.Pips + " " + g.Rgb + " " + top;
+        if (key == shown) return;
+        shown = key;
+        if (root == null) {
+            if (key.Length == 0) return;
+            root = Files.Screen("PadModesBlocks", 30002);
+        }
+        foreach (Transform t in root.transform) UnityEngine.Object.Destroy(t.gameObject);
+        if (g != null) {
+            float y = top ? 3f : 90f, step = 40f / g.Pips;
+            Bar(29, y, 42, 7, new Color32(0, 0, 0, 200));
+            for (int i = 0; i < g.Pips; i++) Bar(30 + step * i + step * 0.08f, y + 1.5f, step * 0.84f, 4, Rgb(i < g.Lit ? g.Rgb : 0x383838, 1));
+        }
+        if (v == null) return;
+        const float lh = 11f;
+        float h = lh * (v.Rows.Count + 1) + 4, y0 = Math.Max(0, (100 - h) / 2);
+        Bar(20, y0, 60, h, new Color32(0, 0, 0, 235));
+        Text(v.Title, 22, y0 + 2, 48, lh, new Color32(255, 255, 255, 255));
+        Text(v.Secs.ToString(), 70, y0 + 2, 8, lh, Rgb(v.Rgb, 1));
+        for (int i = 0; i < v.Rows.Count; i++) {
+            float at = y0 + 2 + lh * (i + 1);
+            if (v.Rows[i].Value) Bar(22, at + lh * 0.05f, 56, lh * 0.9f, Rgb(v.Rgb, 3));
+            Text(v.Rows[i].Key, 24, at, 52, lh, v.Rows[i].Value ? Rgb(v.Rgb, 1) : new Color32(170, 170, 170, 255));
+        }
+    }
+
+    static Color32 Rgb(int v, int part) { return new Color32((byte)((v >> 16 & 255) / part), (byte)((v >> 8 & 255) / part), (byte)((v & 255) / part), 255); }
+
+    // a box in percent of the screen, from its top left
+    GameObject Box(float x, float y, float w, float h) {
+        var g = new GameObject("part");
+        g.transform.SetParent(root.transform, false);
+        var rt = g.AddComponent<RectTransform>();
+        rt.anchorMin = new Vector2(x / 100f, 1f - (y + h) / 100f);
+        rt.anchorMax = new Vector2((x + w) / 100f, 1f - y / 100f);
+        rt.offsetMin = rt.offsetMax = Vector2.zero;
+        return g;
+    }
+
+    void Bar(float x, float y, float w, float h, Color32 c) { Box(x, y, w, h).AddComponent<Image>().color = c; }
+
+    void Text(string s, float x, float y, float w, float h, Color32 c) {
+        var t = Box(x, y, w, h).AddComponent<TMPro.TextMeshProUGUI>();
+        t.alignment = TMPro.TextAlignmentOptions.Center;
+        t.enableAutoSizing = true;
+        t.fontSizeMin = 10;
+        t.fontSizeMax = 90;
+        t.enableWordWrapping = false;
+        if (face == null) {
+            face = new Material(t.fontSharedMaterial);        // the game tints its own (Evil Dead's is black, Beetlejuice's blue)
+            if (face.HasProperty("_FaceColor")) face.SetColor("_FaceColor", Color.white);
+            if (face.HasProperty("_FaceTex")) face.SetTexture("_FaceTex", null);
+            if (face.HasProperty("_OutlineWidth")) face.SetFloat("_OutlineWidth", 0f);
+        }
+        t.fontSharedMaterial = face;
+        t.text = "<noparse>" + s + "</noparse>";
+        t.color = c;
+    }
+    static Material face;
+}
+
 public class Panel {
     GameObject root, box;
     Image back;

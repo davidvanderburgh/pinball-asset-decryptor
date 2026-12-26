@@ -626,6 +626,20 @@ class Night:
     def winners(self):
         return [r["name"] for r in self.standings() if r["place"] == 1] if self.state == "done" else []
 
+    def rounds_won(self):
+        """The names with the most points in each finished round, up to the first that is still being played."""
+        out, order = [], [(r["id"], r["name"]) for r in self.standings()]
+        for matches in self.rounds:
+            if any(not m["scores"] for m in matches):
+                break
+            got = {}
+            for m in matches:
+                for p, points in zip(m["players"], self.match_points(m)):
+                    got[p] = got.get(p, 0) + points
+            most = max(got.values(), default=0)
+            out.append([name for p, name in order if p in got and got[p] == most])
+        return out
+
     # ------------------------------------------------------------------------------------------------ what is shown
     def round_now(self):
         """The number of the round being played: the first with a match to play, else the last."""
@@ -653,8 +667,12 @@ class Night:
                              "up": bool(live) and live["player"] == i + 1} for i, p in enumerate(m["players"])]}
 
     def view(self):
-        """The night as a page draws it. Scores are text: a page's numbers lose the last digits of big ones."""
-        return self._view(self._all_rounds())
+        """The night as a page draws it. Scores are text: a page's numbers lose the last digits of big ones.
+
+        ``won`` is :meth:`rounds_won` and ``last`` the matches of the last of those rounds: the score that ends a round draws
+        the next one too, so ``matches`` never holds it."""
+        rounds, won = self._all_rounds(), self.rounds_won()
+        return dict(self._view(rounds), won=won, last=rounds[len(won) - 1] if won else [])
 
     def _all_rounds(self):
         next_up = self.next_up()

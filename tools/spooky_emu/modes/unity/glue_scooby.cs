@@ -37,6 +37,15 @@ public class Hook : Mode {
 
 public static class Glue {
 
+    // PAD-2369: one of the game's light shows, once -> whether it still plays, and what stops it (the game plays one at a time)
+    public static Func<bool> ShowPlay(string name, out Action stop) {
+        var g = Mode.machine;
+        g.play_lightshow(name);
+        var c = g.lightshow_coroutine_ptr;
+        stop = g.stop_lightshow;
+        return () => c != null && g.lightshow_coroutine_ptr == c;
+    }
+
     // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs) ----
     static Warden.Flipper_States flipWas = Warden.Flipper_States.ENABLED;
     // the flippers off through the game's own call (its board's rules cleared); true when they went off

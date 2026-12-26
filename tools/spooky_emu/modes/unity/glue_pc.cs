@@ -41,6 +41,8 @@ public class Hook : Mode {
     public override bool sw_any(int sw, string name, int state) {
         if (PadVideo.Owns(sw)) return false;     // PAD-1675: a play's buttons are its own (Start would add a player)
         if (PadPage.Owns(sw)) return false;      // PAD-2130: the settings page's flipper buttons, while it is open
+        try { if (Loader.Runtime.MenuHides(sw, state == 1)) return false; }      // PAD-2369: an open menu's buttons
+        catch (Exception e) { Loader.Log("menu: " + e); }
         try {
             if (state == 1 && name == "startButton") Glue.StartPressed();
             if (state == 1) Loader.Runtime.OnSwitch(sw);
@@ -58,6 +60,8 @@ public class Hook : Mode {
     // Texas Chainsaw's generated handlers call this (one per switch, the number baked in)
     public static bool Hit(int sw) {
         if (PadVideo.Owns(sw) || PadPage.Owns(sw)) return false;     // PAD-1675, PAD-2130: a play's or the settings page's buttons
+        try { if (Loader.Runtime.MenuHides(sw, true)) return false; }      // PAD-2369: an open menu's buttons
+        catch (Exception e) { Loader.Log("menu: " + e); }
         try { Loader.Runtime.OnSwitch(sw); } catch (Exception e) { Loader.Log("switch: " + e); }
         return true;
     }
@@ -79,6 +83,18 @@ public class Hook : Mode {
 }
 
 public static class Glue {
+
+    // PAD-2369: one of the game's light shows by its file's name, once -> whether it still plays, and what stops it.  A
+    // show of our own made from the file: the game's one may be playing.  The game's manager plays one at a time.
+    static readonly Dictionary<string, global::LightShow> ourShows = new Dictionary<string, global::LightShow>();
+    public static Func<bool> ShowPlay(string name, out Action stop) {
+        global::LightShow s;
+        if (!ourShows.TryGetValue(name, out s)) ourShows[name] = s = new global::LightShow(name);
+        s.reset();
+        s.play();
+        stop = () => lightShowManager.stop_show(s);
+        return () => lightShowManager.shows.Contains(s);
+    }
 
     // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs) ----
 #if TCM

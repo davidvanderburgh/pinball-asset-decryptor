@@ -889,6 +889,7 @@ card image with every change since the extract, from every session.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
 - **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.
+  Scores count up there, and each round's winner is shown big when the round is over.
   It has no key and can't change anything.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.

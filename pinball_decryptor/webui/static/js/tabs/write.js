@@ -115,15 +115,17 @@ function PrimaryButton({ s }) {
     return html`<${Button} kind="danger solid" size="big" icon="stop" title=${T.cancelTip}
       onClick=${() => call("write.primary")}>Cancel<//>`;
   }
-  const label = s.primary_label || (s.flash ? s.flash_label : "Build update");
-  return html`<${Button} kind="primary" size="big" icon=${s.flash ? "sd" : "write"}
+  const flash = s.flash && !s.direct_mode;
+  const label = s.primary_label || (flash ? s.flash_label : "Build update");
+  return html`<${Button} kind="primary" size="big" icon=${flash ? "sd" : "write"}
     disabled=${!!s.primary_disabled}
-    title=${s.running ? T.busyTip : s.flash ? s.flash_tip : undefined}
+    title=${s.running ? T.busyTip : flash ? s.flash_tip : undefined}
     onClick=${() => call("write.primary")}>${label}<//>`;
 }
 
 function primaryNote(s) {
   if (s.cancel) return T.cancelTip;
+  if (s.direct_mode) return "Changes the game files on the " + (s.medium || "card") + " itself. No image file is made.";
   if (s.flash) return "One dialog: build an image, write it onto the " + (s.flash_noun || "card") + ", or both. It reads Cancel while it runs.";
   return "";
 }
@@ -204,7 +206,7 @@ function Destination({ s }) {
       ${s.assets_warning ? html`<span class="k"></span>
         <div class="wr-under"><${Note} kind="err" icon="warn">${unwarn(s.assets_warning)}<//></div>` : null}
       ${s.editable_hint ? html`<span class="k"></span><span class="small muted wr-hint">${s.editable_hint}</span>` : null}
-      ${direct ? html`<span class="k">Game SSD</span><${DriveRow} s=${s} /><${DirectNotes} s=${s} />` : null}
+      ${direct ? html`<span class="k">${!s.medium || s.medium === "SSD" ? "Game SSD" : s.medium[0].toUpperCase() + s.medium.slice(1)}</span><${DriveRow} s=${s} /><${DirectNotes} s=${s} />` : null}
       ${s.version_cap ? html`<span class="k">Update version</span>
         <div class="stack wr-version">
           <div class="row">

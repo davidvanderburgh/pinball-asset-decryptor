@@ -438,6 +438,11 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Flash", {"AP", "BoF", "DP", "PB", "Pedretti"},
+     "these games update from a USB stick, so there is no card to flash (PAD-2504)"),
+    ("Direct card access", {"Spooky"},
+     "Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update "
+     "from a USB stick (PAD-2504)"),
     ("Machine screen", {"CGC"},
      "the machine's Linux tells only the game itself which picture is on show, so nothing else can read it (PAD-2503)"),
     ("Multi-boot", {"Pedretti"},

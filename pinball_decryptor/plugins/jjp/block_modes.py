@@ -329,6 +329,32 @@ def _idle_hat(h):
     return k in IDLE_HATS or (k in ("shot", "switch", "combo", "var_changed") and h.get("when") in ("idle", "any"))
 
 
+def catalogue(port):
+    """{hats, ops, values, conds}: the blocks this title's palette offers (PAD-2369), as PB's and Spooky's do."""
+    port = port or {}
+    out = {"hats": list(HATS), "ops": list(OPS), "values": list(VALUES), "conds": list(CONDS)}
+    st, pl = port.get("stock") or {}, port.get("played") or {}
+
+    def drop(group, *blocks):
+        out[group] = [b for b in out[group] if b not in blocks]
+
+    if not port.get("lamps"):
+        drop("ops", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off", "light_mode", "unlight_mode",
+             "light_show", "light_show_off")
+        drop("conds", "lit", "lamp_fitted")
+    if not any(c.get("pulse") for c in port.get("coils") or ()):
+        drop("ops", "jjp_coil")
+    played = st.get("objects") or pl.get("names") or port.get("proc_modes")
+    if not played:
+        drop("hats", "played")
+        drop("conds", "played")
+        drop("values", "all_played")
+    if not played or port.get("engine") == "proc":      # P-ROC (Wizard of Oz): no Mode class start to hold off
+        drop("hats", "game_mode")
+        drop("ops", "place_pass")
+    return out
+
+
 def problems(program, names=None, marks=None):
     """What stops the program making C++ that does what it says (empty: none).  *names*: the
     title's {switches, lamps, sound, coil_pulse} lists, to check its picks against (and its

@@ -27,6 +27,7 @@ import re
 import shutil
 import sys
 
+from ...core import block_reasons
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
 from ..jjp import custom_modes as JM   # PAD-2367: the shared keys' labels and defaults
@@ -464,12 +465,14 @@ def blocks_names(port, folder):
     # PAD-2042: the game's modes a When the game starts one of its modes script can take the place of
     places = [{"id": i, "name": n} for i, n in enumerate(port.get("game_modes") or ())] \
         if "game_mode" in has["hats"] else []
-    return {"kit": "spk", "shots": names_for(port, "switches"), "lamps": lamps,
+    names = {"kit": "spk", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse") + names_for(port, "coil_hold"),
             "holds": names_for(port, "coil_hold"), "played": list(port.get("game_modes") or ()),
             "own_sounds": names_for(port, "sound_file", folder),
             "own_clips": names_for(port, "video_file", folder) + names_for(port, "picture_file", folder),
             "strips": lamp_strips(lamps), "has": has, "places": places}
+    # PAD-2369: each left-out block's reason
+    return block_reasons.explain(names, port, mk().spk()._engine(port), mk().spk().jb())
 
 
 def _safe(fn):

@@ -27,6 +27,7 @@ import re
 import shutil
 import sys
 
+from ...core import block_reasons
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
 from . import block_modes as BM
@@ -653,7 +654,7 @@ def blocks_names(port, folder):
     """What the Blocks editor offers for this title: its switches, lamps, sounds and coils, and
     the game's own modes and multiballs (PAD-1512)."""
     lamps = names_for(port, "lamps")
-    return {"kit": "jjp", "shots": names_for(port, "switches"), "lamps": lamps,
+    names = {"kit": "jjp", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse"),
             "played": names_for(port, "played"),
             # PAD-2042: the game's modes a When the game starts one of its modes script can take the place of
@@ -662,7 +663,8 @@ def blocks_names(port, folder):
             # PAD-2040: its own files (Play a sound / clip / music blocks) and the lamp rows a light show runs on
             "own_sounds": media_files(folder, "sound_file"),
             "own_clips": media_files(folder, "video_file") + media_files(folder, "picture_file"),
-            "strips": lamp_strips(lamps)}
+            "strips": lamp_strips(lamps), "has": BM.catalogue(port)}
+    return block_reasons.explain(names, port, "jjp", BM)      # PAD-2369: each left-out block's reason
 
 
 def lamp_strips(lamps):

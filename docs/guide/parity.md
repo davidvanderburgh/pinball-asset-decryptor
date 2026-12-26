@@ -232,8 +232,4 @@ Why a cell is · (can't apply there):
 - **See it in the game** (Spike 1): a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it is, without the project's edits.
 - **See it in the game** (CGC): a Chicago Gaming game's modes can only play the game's own sounds, so they can't play a file of your own.
 - **See it in the game** (Pedretti): a Pedretti game's modes can only play the game's own sounds, so they can't play a file of your own.
-
-Ticked, with more on the way:
-
-- **Change the game's own modes** (AP, DP, JJP): still missing an editor in the app, so for now the change is a text file written by hand (PAD-2494).
 <!-- end of parity matrix -->

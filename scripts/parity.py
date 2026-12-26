@@ -529,10 +529,7 @@ PORTS = {
 NOT_YET = [("Room lights", ["Spike 3", "Spike 1", "SAM", "Whitestar"])]     # PAD-2465: Spike 2 only so far
 
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
-PARTLY = [
-    ("Change the game's own modes", ["AP", "DP", "JJP"], "PAD-2494",
-     "an editor in the app, so for now the change is a text file written by hand"),
-]
+PARTLY = []
 
 
 #: rows a few platforms can't take, for a reason found when the feature was ported:
@@ -833,7 +830,8 @@ def page_table(m):
         if ps:
             shared.setdefault((why, ps), []).append(row)
     notes += ["- **%s** (%s): %s." % (", ".join(rows), ", ".join(ps), why) for (why, ps), rows in shared.items()]
-    notes += ["", "Ticked, with more on the way:", ""]
+    if PARTLY:
+        notes += ["", "Ticked, with more on the way:", ""]
     notes += ["- **%s** (%s): still missing %s (%s)." % (row, ", ".join(p for p in plats if p in ps), what, ticket)
               if not what.startswith("it is") else
               "- **%s** (%s): %s (%s)." % (row, ", ".join(p for p in plats if p in ps), what, ticket)

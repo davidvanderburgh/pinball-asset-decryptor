@@ -421,6 +421,48 @@ def _bash_script_luks(loop_off, jobs_exec, image_exec, luks, part_size,
                                else _job_lines(jobs_exec, new_mode=LUKS_NEW_MODE & 0o7777)))
 
 
+#: The copies are flushed to the card each time this many bytes have gone in, and a flush that
+#: fails copies those files again, up to :data:`LAND_TRIES` times (PAD-2509).  A card on a Windows
+#: drive is written through WSL's file share with direct I/O, and one write of a 23 GB delivery was
+#: refused with ENOMEM on a busy computer: ``cp`` had long moved on, only the last ``sync`` said so,
+#: and the whole build was lost.
+LAND_BYTES = 1 << 30
+LAND_TRIES = 3
+#: What a copy may take: half an hour, or longer for a big delivery (a 256 GB card has room for
+#: 195 GB of it) at this many bytes a second.
+SLOWEST_COPY = 8_000_000
+
+
+def _copy_timeout(floor, jobs):
+    """Seconds the copies of *jobs* may take, *floor* at least."""
+    total = 0
+    for _rel, src in jobs:
+        try:
+            total += os.path.getsize(src)
+        except OSError:
+            pass
+    return max(floor, total // SLOWEST_COPY)
+
+
+def _land_lines():
+    """The script's ``land``: flush ``$MP``, and copy again what went in since the last flush
+    when that fails.  syncfs tells an error once, so the flush after the second copy is the
+    second copy's own."""
+    return [
+        "SRC=(); DST=(); held=0",
+        "land() {",
+        "  local t i",
+        "  for t in $(seq %d); do" % LAND_TRIES,
+        '    if sync -f "$MP"; then SRC=(); DST=(); held=0; return 0; fi',
+        "    [ $t -lt %d ] || return 1" % LAND_TRIES,
+        '    echo "PAD_GROW_AGAIN ${#SRC[@]}"',
+        "    sleep $((t * 2))",
+        '    for i in "${!SRC[@]}"; do cp "${SRC[$i]}" "${DST[$i]}"; done',
+        "  done",
+        "}",
+    ]
+
+
 def _job_lines(jobs_exec, new_mode=None):
     """The free-space check, the copies and the done marker, over ``$MP``."""
     lines = [
@@ -443,7 +485,7 @@ def _job_lines(jobs_exec, new_mode=None):
         'if [ "$need" -gt "$avail" ]; then '
         'echo "PAD_GROW_ENOSPC need=$need avail=$avail" >&2; exit 3; fi',
         'echo "PAD_GROW_SPACE need=$need avail=$avail"',
-    ]
+    ] + _land_lines()
     for i, (card_rel, src) in enumerate(jobs_exec):
         tgt = '"$MP"/' + shlex.quote(card_rel)
         made = _makes_dir(card_rel)
@@ -462,7 +504,10 @@ def _job_lines(jobs_exec, new_mode=None):
             lines.append('n=; [ -e %s ] || n=1; cp %s %s; [ -z "$n" ] || chmod %o %s'
                          % (tgt, shlex.quote(src), tgt, new_mode, tgt))
         lines.append('echo "PAD_GROW_OK %d %s"' % (i, shlex.quote(card_rel)))
-    lines += ['sync -f "$MP"', 'echo "PAD_GROW_DONE"']
+        lines.append('SRC+=(%s); DST+=(%s); held=$((held + $(stat -c%%s %s)))'
+                     % (shlex.quote(src), tgt, shlex.quote(src)))
+        lines.append('[ "$held" -lt %d ] || land' % LAND_BYTES)
+    lines += ['land', 'echo "PAD_GROW_DONE"']
     return lines
 
 
@@ -545,7 +590,7 @@ def grow_files(image_path, part_offset, jobs, log=None, cancel=None,
         os.close(fd)
         tmp_exec = ex.to_exec_path(tmp)
         out = ex.run("base64 -d < %s | bash" % shlex.quote(tmp_exec),
-                     timeout=timeout)
+                     timeout=_copy_timeout(timeout, jobs))
     except Exception as e:  # noqa: BLE001 — executor raises CommandError
         text = str(e)
         # Files copied before a mid-run failure DID land (each prints its

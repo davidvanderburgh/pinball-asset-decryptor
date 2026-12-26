@@ -342,3 +342,60 @@ def test_a_card_grows_through_dm_crypt(small_card, monkeypatch):
 def test_a_grow_that_is_cancelled_says_so(small_card):
     with pytest.raises(Z.Cancelled):
         Z.expand_image(small_card.path, "128G", small_card.ks, cancel=lambda: True)
+
+
+# ------------------------------------------------ a big delivery: the copy, flushed as it goes
+
+def _copy_script(tmp_path, jobs, fails):
+    """Run the copies' script over a plain folder, with a ``sync`` that fails *fails* times and
+    spoils what was copied, as a refused write does."""
+    from pinball_decryptor.core import ext4_grow
+    card = tmp_path / "card"
+    (card / "g").mkdir(parents=True)
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "sync").write_text(
+        '#!/bin/bash\nn=$(cat "%s/n" 2>/dev/null || echo 0); echo $((n+1)) > "%s/n"\n'
+        '[ $n -ge %d ] && exit 0\nfor f in "%s"/g/*; do echo spoilt > "$f"; done\nexit 1\n'
+        % (tmp_path, tmp_path, fails, card), newline="\n")
+    (bin_ / "sleep").write_text("#!/bin/bash\n", newline="\n")
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    script = "\n".join(["set -e", "MP=%s" % card] + ext4_grow._job_lines(jobs))
+    env = dict(os.environ, PATH="%s:%s" % (bin_, os.environ["PATH"]))
+    r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+    return r, card, int((tmp_path / "n").read_text())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the script runs in Linux")
+@pytest.mark.parametrize("fails, ok, flushes", [(0, True, 1), (1, True, 2), (2, True, 3), (3, False, 3)])
+def test_a_refused_write_is_copied_again(tmp_path, fails, ok, flushes):
+    jobs = []
+    for n in ("a b", "cd"):
+        (tmp_path / n).write_bytes(n.encode() * 1000)
+        jobs.append(("g/" + n, str(tmp_path / n)))
+    r, card, n = _copy_script(tmp_path, jobs, fails)
+    assert (r.returncode == 0, "PAD_GROW_DONE" in r.stdout, n) == (ok, ok, flushes), r.stderr
+    assert r.stdout.count("PAD_GROW_AGAIN 2") == min(fails, 2)
+    if ok:
+        for rel, src in jobs:
+            assert (card / rel).read_bytes() == open(src, "rb").read()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the script runs in Linux")
+def test_a_big_delivery_is_flushed_as_it_goes(tmp_path, monkeypatch):
+    from pinball_decryptor.core import ext4_grow
+    monkeypatch.setattr(ext4_grow, "LAND_BYTES", 1000)
+    jobs = []
+    for i in range(4):
+        (tmp_path / str(i)).write_bytes(b"x" * 600)
+        jobs.append(("g/%d" % i, str(tmp_path / str(i))))
+    r, _card, n = _copy_script(tmp_path, jobs, 0)
+    assert r.returncode == 0 and n == 3             # after two, after four, and the last word
+
+
+def test_a_big_delivery_has_the_time_it_needs(monkeypatch):
+    from pinball_decryptor.core import ext4_grow
+    monkeypatch.setattr(ext4_grow.os.path, "getsize", lambda p: int(p))
+    assert ext4_grow._copy_timeout(1800, [("g/a", "3000000")]) == 1800
+    assert ext4_grow._copy_timeout(1800, [("g/a", "150000000000"), ("g/b", "45000000000")]) > 6 * 3600

@@ -101,7 +101,9 @@ OPS = ("start_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save
        "menu_open", "menu_close", "words", "hud_text", "hud_counter", "hud_award", "panel",
        "game_sounds", "music_duck", "clip", "sound", "music",
        # PAD-2042
-       "place_pass")
+       "place_pass",
+       # PAD-2369: Spike 2's light shows by place, the game's own shows, the gauge, the panel's number, online counts
+       "show", "game_show", "hud_gauge", "hud_progress", "online_add")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "all_played", "balls", "op",
           "player", "timer_left", "combo_chain", "combo_steps", "menu_pick", "video_result",
           "weapon_mult", "setting")
@@ -130,6 +132,13 @@ STRIPS = 16
 TEXT_MAX = 60
 #: light show effects (jjp_mode.h JM_FX_*)
 FX = {"dark": 0, "fill": 1, "chase": 2, "wave": 3, "rise": 4, "drain": 5, "breathe": 6}
+#: PAD-2036/2369: Spike 2's drawn light shows as every other maker's runtime takes them (tools/jjp_emu/blkshow.h's
+#: BS_* and BS_GI_* in this order), and the gauge's pips
+FX_ORDER = ("burst", "implode", "sweep_up", "sweep_down", "sweep_lr", "sweep_rl", "spin", "rainbow", "strobe",
+            "sparkle", "fire", "pulse", "chase", "fade", "bolts", "spiral_out", "spiral_in", "ripple", "bounce",
+            "fade_in", "solid")
+GI_ORDER = ("keep", "dark", "flash")
+GAUGE_MAX, GAUGE_PIPS, GAUGE_COLOR = 12, 5, "#ff7800"
 VIDEO_RESULTS = {"won": "(long long)jm_video_outcome()", "score": "jm_video_score()", "paid": "jm_video_paid()"}
 #: the stage's text lines the blocks use (16 lines, API 13): words, HUD, award, menu
 LINE_WORDS, LINE_HUD, LINE_COUNTER, LINE_AWARD, LINE_AWARD_SUB, LINE_MENU = 0, 1, 2, 5, 6, 10
@@ -329,6 +338,51 @@ def _idle_hat(h):
     return k in IDLE_HATS or (k in ("shot", "switch", "combo", "var_changed") and h.get("when") in ("idle", "any"))
 
 
+_SB = []
+
+
+def sb():
+    """Spike 2's blocks module (its ready-made light shows and their checks), loaded once and only when asked for."""
+    if not _SB:
+        import importlib
+        import sys
+        if "pinball_decryptor" not in sys.modules:       # loaded by its path (tools/pb_modes/pbblocks.py)
+            repo = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+            if repo not in sys.path:
+                sys.path.append(repo)
+        _SB.append(importlib.import_module("pinball_decryptor.plugins.stern.block_modes"))
+    return _SB[0]
+
+
+def show_key(b):
+    """What a Light show block's table goes by, so the same ready-made or own-named show makes one (None: its own)."""
+    if b.get("show") in sb().SHOWS:
+        return "k:" + b["show"]
+    return "m:" + str(b.get("name") or "").strip().lower() if b.get("show") == "mine" else None
+
+
+def show_table(b, prog):
+    """A Light show block's (repeat, steps); no steps: it runs nothing."""
+    S = sb()
+    return max(0, min(S.REPEAT_MAX, int(S.show_repeat(b, prog)))), S.show_steps(b, prog)
+
+
+def fx_row(st):
+    """One step of a drawn show as its numbers: pattern, ms, colour, second colour, x, y, rate, GI, blend."""
+    S = sb()
+    px, py = (S.PLACES.get(st.get("at", "center")) or S.PLACES["center"])[1:]
+    if st.get("at") == "xy":
+        px, py = _int(st.get("x"), px), _int(st.get("y"), py)
+    return (FX_ORDER.index(st["fx"]), max(S.STEP_MS_MIN, min(S.STEP_MS_MAX, _int(st.get("ms"), 500))),
+            _rgb(st.get("a")), _rgb(st.get("b")), px, py, max(0, min(S.FX_RATE_MAX, _int(st.get("rate"), 0))),
+            GI_ORDER.index(st.get("gi")) if st.get("gi") in GI_ORDER else 0,
+            max(0, min(S.STEP_MS_MAX, _int(st.get("blend"), 0))))
+
+
+def gauge_pips(b):
+    return max(1, min(GAUGE_MAX, _int(b.get("count"), GAUGE_PIPS)))
+
+
 def catalogue(port):
     """{hats, ops, values, conds}: the blocks this title's palette offers (PAD-2369), as PB's and Spooky's do."""
     port = port or {}
@@ -340,8 +394,10 @@ def catalogue(port):
 
     if not port.get("lamps"):
         drop("ops", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off", "light_mode", "unlight_mode",
-             "light_show", "light_show_off")
+             "light_show", "light_show_off", "show")
         drop("conds", "lit", "lamp_fitted")
+    if not port.get("game_shows"):
+        drop("ops", "game_show")
     if not any(c.get("pulse") for c in port.get("coils") or ()):
         drop("ops", "jjp_coil")
     played = st.get("objects") or pl.get("names") or port.get("proc_modes")
@@ -372,6 +428,8 @@ def problems(program, names=None, marks=None):
     if not prog["scripts"]:
         out.append("No scripts yet: start with a When block.")
     out += [BV.problem(v) for v in prog["vars"] if BV.problem(v)]                # PAD-2266
+    if prog.get("shows"):                                                        # PAD-2036/2369
+        sb()._check_shows(prog, {"out": out, "program": prog})
     if len(timer_names) > MAX_TIMERS:
         out.append("A mode has up to %d timers." % MAX_TIMERS)
     for t in timer_names:
@@ -499,6 +557,17 @@ def problems(program, names=None, marks=None):
                     out.append("%s: no lamps picked for the light show" % where)
                 elif "%" in pat and not (0 <= _int(b.get("first"), -1) <= _int(b.get("last"), -1)):
                     out.append("%s: the light show's first lamp comes after its last" % where)
+            if op == "show":                                                        # PAD-2369
+                sb()._check_show(b, where, {"out": out, "program": prog})
+            if op == "game_show" and names.get("kit") == "jjp" and str(b.get("name") or "") not in {
+                    s["name"] for s in names.get("game_shows") or ()}:
+                out.append("%s: this game has no light show of its own called %s" % (where, b.get("name") or "(none)"))
+            if op == "hud_gauge" and not 1 <= _int(b.get("count"), GAUGE_PIPS) <= GAUGE_MAX:
+                out.append("%s: a gauge has 1 to %d pips" % (where, GAUGE_MAX))
+            if op == "online_add":
+                from_sb = sb().online_count_problem(b.get("count"))
+                if from_sb:
+                    out.append("%s adds to an online count: %s" % (where, from_sb))
             if op == "sound":
                 file_ok(b.get("sound"), where, "sound file")
             if op == "music" and b.get("bed"):
@@ -508,7 +577,8 @@ def problems(program, names=None, marks=None):
             if op == "if" and not b.get("cond"):
                 out.append("%s: an If with an empty condition" % where)
             slots = {"score": "points", "add_time": "seconds", "set_time": "seconds", "set": "value", "change": "by",
-                     "set_hits": "value", "score_weapon": "points", "timer_start": "ms", "hud_counter": "value"}
+                     "set_hits": "value", "score_weapon": "points", "timer_start": "ms", "hud_counter": "value",
+                     "hud_gauge": "value", "hud_progress": "value", "online_add": "by"}
             if op in slots and not isinstance(b.get(slots[op]), dict):
                 out.append("%s: %s has an empty slot" % (where, stmt_words(b)))
             if op == "log" and b.get("what") == "data" and not isinstance(b.get("value"), dict):      # PAD-2413
@@ -588,6 +658,7 @@ def stmt_words(b):
     return {"set": "Set a variable", "change": "Change a variable", "score": "Score", "add_time": "Add seconds",
             "set_time": "Set the clock", "set_hits": "Set a switch's hits", "score_weapon": "Score with the weapon",
             "timer_start": "Start a timer", "hud_counter": "Show a counter",
+            "hud_gauge": "Fill the gauge", "hud_progress": "Show on the panel", "online_add": "Add to an online count",
             "place_pass": "Let the game's mode run"}.get(b.get("op"), b.get("op"))
 
 
@@ -704,6 +775,7 @@ class _Gen:
         for k, h in enumerate(self.combos):
             self.combo_at.setdefault(str(h.get("name") or "").strip().lower(), k)
         self.hoff, self.lamps = [], []
+        self.fx, self.fx_at = [], {}                    # PAD-2369: the drawn shows' tables
         self.used = set()
 
         def scan(b, _path):
@@ -716,6 +788,17 @@ class _Gen:
 
     def timer(self, name):
         return self.timers.get(str(name or "").strip().lower())
+
+    def show(self, b):
+        """A Light show block's drawn show -> its table's number (-1: it has no steps)."""
+        key = show_key(b) or "b:%d" % id(b)
+        if key not in self.fx_at:
+            repeat, steps = show_table(b, self.prog)
+            if not steps:
+                return -1
+            self.fx.append((repeat, [fx_row(st) for st in steps]))
+            self.fx_at[key] = len(self.fx) - 1
+        return self.fx_at[key]
 
     def menu(self, name):
         return self.menus.get(str(name or "").strip().lower())
@@ -874,6 +957,18 @@ class _Gen:
                 return [t + "{ static char jb_t[64]; snprintf(jb_t, sizeof jb_t, \"%%s %%lld\", %s, (long long)(%s)); jm_title(jb_t); }"
                         % (_str(b.get("text")), self.val(b.get("value")))]
             return [t + "jm_title(%s);" % _str(b.get("text"))]
+        if op == "show":                                 # PAD-2369
+            k = self.show(b)
+            return [t + "jm_show(jb_fx%d, %d, %d);" % (k, len(self.fx[k][1]), self.fx[k][0])] if k >= 0 else []
+        if op == "game_show":
+            return [t + "jm_game_show(%s);" % _str(b.get("name"))]
+        if op == "hud_gauge":
+            return [t + "jm_gauge(%s, %d, 0x%06x);" % (self.val(b.get("value")), gauge_pips(b),
+                                                      _rgb(b.get("color") or GAUGE_COLOR))]
+        if op == "hud_progress":
+            return [t + "jm_progress(%s);" % self.val(b.get("value"))]
+        if op == "online_add":
+            return [t + "jm_online_add(%s, (long)(%s));" % (_str(b.get("count")), self.val(b.get("by")))]
         if op == "jjp_coil":
             return [t + "jm_coil(%s, %d);" % (_str(b.get("coil")), _int(b.get("ms"), 0))]
         if op == "log" and b.get("what") == "data":      # PAD-2413: "shots = 4", "the mode is lit = yes"
@@ -1122,6 +1217,9 @@ def to_cpp(program, name="", code="", watch=None):
               "static long jb_cat[%d];" % len(combos), "static int jb_chain;   // combos made in a row"]
     if stock:
         L.append("static int jb_stock;   // the game's own modes running now")
+    for k, (_repeat, rows) in enumerate(g.fx):          # PAD-2369
+        L += ["static const struct jm_show_step jb_fx%d[] = {   // fx, ms, colour, second, x, y, rate, GI, blend" % k]
+        L += ["    { %d, %d, 0x%06x, 0x%06x, %d, %d, %d, %d, %d }," % r for r in rows] + ["};"]
     if "line" in g.used or menus:
         L.append(HELPERS["line"])
     if "award" in g.used:

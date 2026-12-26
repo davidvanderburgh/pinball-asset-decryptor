@@ -130,27 +130,10 @@ VARS_MAX, SCRIPTS_MAX, FILES_MAX, STRIP_LAMPS, HELD_MAX, CODE_MAX = 32, 64, 16, 
 SHOWS = 8
 TEXT_MAX = 60
 HOLD_MS = (100, 5000)
-#: PAD-2036: the drawn shows (pbblocks.h's PB_FX_* in this order), the GI's settings, the menus' holds
-FX_ORDER = ("burst", "implode", "sweep_up", "sweep_down", "sweep_lr", "sweep_rl", "spin", "rainbow", "strobe",
-            "sparkle", "fire", "pulse", "chase", "fade", "bolts", "spiral_out", "spiral_in", "ripple", "bounce",
-            "fade_in", "solid")
-GI_ORDER = ("keep", "dark", "flash")
+#: PAD-2036: the menus' holds (the drawn shows' patterns and GI settings: block_modes.py FX_ORDER, GI_ORDER)
 MENU_HOLDS = ("lane", "scoop", "none")
-FX_TABLES, FX_STEPS_ALL, GI_LAMPS, XY_LAMPS, GAUGE_MAX = 24, 256, 64, 320, 12
+FX_TABLES, FX_STEPS_ALL, GI_LAMPS, XY_LAMPS = 24, 256, 64, 320
 _GI_RE = re.compile(r"(^|[^A-Z])GI([^A-Z]|$)")
-
-_SB = []
-
-
-def sb():
-    """Spike 2's blocks module (its ready-made light shows and their checks), loaded once by its path."""
-    if not _SB:
-        import sys
-        if REPO not in sys.path:
-            sys.path.append(REPO)
-        _SB.append(importlib.import_module("pinball_decryptor.plugins.stern.block_modes"))
-    return _SB[0]
-
 
 def is_gi(name):
     """A GI lamp: GI a word of its own in its name."""
@@ -369,15 +352,8 @@ def problems(program, names, port, files=None, marks=None):
                     out.append("%s: the light show number is 1 to %d" % (where, SHOWS))
                 elif b.get("lamps") and not strip_lamps(b, nm):
                     out.append("%s: the light show's lamps are not on %s" % (where, title))
-            if op == "show":
-                ctx = {"out": out, "program": prog}
-                sb()._check_show(b, where, ctx)
             if op == "game_show" and str(b.get("name") or "") not in ((port or {}).get("game_shows") or {}):
                 out.append("%s: %s has no light show of its own called %s" % (where, title, b.get("name") or "(none)"))
-            if op == "hud_gauge" and not 1 <= J._int(b.get("count"), 5) <= GAUGE_MAX:
-                out.append("%s: a gauge has 1 to %d pips" % (where, GAUGE_MAX))
-            if op in ("hud_gauge", "hud_progress") and not isinstance(b.get("value"), dict):
-                out.append("%s: %s has an empty slot" % (where, "Fill the gauge" if op == "hud_gauge" else "Show on the panel"))
             if op == "hud_counter" and not 1 <= J._int(b.get("counter"), 1) <= 3:
                 out.append("%s: a counter is number 1, 2 or 3" % where)
             for v in J._values({k: v for k, v in b.items() if k not in ("then", "else")}):
@@ -393,7 +369,6 @@ def problems(program, names, port, files=None, marks=None):
             J.RM.mark(at, out, *cur.pop())
     out += [p for p in place_problems(prog) if p not in out]     # PAD-2042: the Jersey Jack checks have them too
     if prog.get("shows"):
-        sb()._check_shows(prog, {"out": out, "program": prog})
         if len(prog["shows"]) > FX_TABLES:
             out.append("A mode has up to %d light shows of its own." % FX_TABLES)
     try:
@@ -528,15 +503,14 @@ class _Cfg:
 
     def show_table(self, b):
         """A Light show block's drawn show -> its table's number (the same ready-made or own-named show: one table)."""
-        S = sb()
-        key = ("k:" + b["show"]) if b.get("show") in S.SHOWS else ("m:" + str(b.get("name") or "").strip().lower()) \
-            if b.get("show") == "mine" else None
+        J = self.J
+        key = J.show_key(b)
         if key is not None and key in self._fx_at:
             return self._fx_at[key]
-        steps = S.show_steps(b, self.prog)
+        repeat, steps = J.show_table(b, self.prog)
         if not steps:
             return -1
-        self.fx.append((max(0, min(S.REPEAT_MAX, int(S.show_repeat(b, self.prog)))), steps))
+        self.fx.append((repeat, steps))
         if key is not None:
             self._fx_at[key] = len(self.fx) - 1
         return len(self.fx) - 1
@@ -645,8 +619,7 @@ class _Cfg:
             g = (self.port.get("game_shows") or {}).get(str(b.get("name") or ""))
             return "gshow %d" % g if g is not None else ""
         if op == "hud_gauge":
-            return "gauge %d %d %s" % (max(1, min(GAUGE_MAX, J._int(b.get("count"), 5))),
-                                       J._rgb(b.get("color") or "#ff7800"), self.val(b.get("value")))
+            return "gauge %d %d %s" % (J.gauge_pips(b), J._rgb(b.get("color") or J.GAUGE_COLOR), self.val(b.get("value")))
         if op == "hud_progress":
             return "prog %s" % self.val(b.get("value"))
         if op in ("menu_open", "menu_close"):
@@ -803,7 +776,7 @@ def _fx_lines(g, port):
     """PAD-2036: the drawn shows' tables and the lamps they paint (only when a block runs one)."""
     if not g.fx:
         return []
-    S = sb()
+    J = jb()
     out = []
     xy = (port or {}).get("lamp_xy") or {}
     placed, gi = [], []
@@ -823,20 +796,9 @@ def _fx_lines(g, port):
         out.append("bgi %s" % " ".join("%d" % i for i in gi[:GI_LAMPS]))
     left = FX_STEPS_ALL
     for repeat, steps in g.fx[:FX_TABLES]:
-        steps = steps[:max(0, min(S.SHOW_STEPS, left))]
+        steps = steps[:max(0, min(J.sb().SHOW_STEPS, left))]
         left -= len(steps)
-        parts = []
-        for st in steps:
-            at = st.get("at", "center")
-            px, py = (S.PLACES.get(at) or S.PLACES["center"])[1:]
-            if at == "xy":
-                px, py = jb()._int(st.get("x"), px), jb()._int(st.get("y"), py)
-            parts.append("%d %d %d %d %d %d %d %d %d" % (
-                FX_ORDER.index(st["fx"]), max(S.STEP_MS_MIN, min(S.STEP_MS_MAX, jb()._int(st.get("ms"), 500))),
-                jb()._rgb(st.get("a")), jb()._rgb(st.get("b")), px, py,
-                max(0, min(S.FX_RATE_MAX, jb()._int(st.get("rate"), 0))),
-                GI_ORDER.index(st.get("gi")) if st.get("gi") in GI_ORDER else 0,
-                max(0, min(S.STEP_MS_MAX, jb()._int(st.get("blend"), 0)))))
+        parts = ["%d %d %d %d %d %d %d %d %d" % J.fx_row(st) for st in steps]
         out.append("bfx %d %d %s" % (repeat, len(parts), " ".join(parts)))
     return out
 

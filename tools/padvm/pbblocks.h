@@ -42,6 +42,7 @@
 #define PB_MITEMS 12
 #define PB_LEFFS 8
 
+#include "../jjp_emu/blkshow.h"                                    /* PAD-2369: drawn shows */
 #include "../jjp_emu/blk_rt.h"                                      /* PAD-2392 */
 
 static void pm_start(int i, const char *why);
@@ -83,11 +84,7 @@ enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp
 
 /* PAD-2036: a drawn show's step (Spike 2's struct fx_step): its pattern, ms, two colours 0xRRGGBB (8 bits a channel), the
  * place it centres on (x 0-300, y 0-600), its pace, the GI (0 the game's, 1 dark, 2 flashing), its blend in from the last */
-typedef struct { int fx, ms, x, y, rate, gi, blend; uint32_t a, b; } pb_step_t;
-enum { PB_FX_BURST, PB_FX_IMPLODE, PB_FX_SWEEP_UP, PB_FX_SWEEP_DOWN, PB_FX_SWEEP_LR, PB_FX_SWEEP_RL, PB_FX_SPIN,
-       PB_FX_RAINBOW, PB_FX_STROBE, PB_FX_SPARKLE, PB_FX_FIRE, PB_FX_PULSE, PB_FX_CHASE_RING, PB_FX_FADE_OUT, PB_FX_BOLTS,
-       PB_FX_SPIRAL_OUT, PB_FX_SPIRAL_IN, PB_FX_RIPPLE, PB_FX_BOUNCE, PB_FX_FADE_IN, PB_FX_SOLID, PB_FX_COUNT };
-enum { PB_GI_KEEP, PB_GI_DARK, PB_GI_FLASH };
+typedef bs_step_t pb_step_t;                                       /* PAD-2369: shared with Jersey Jack (blkshow.h) */
 
 typedef struct {
     int l, owner, run;                                            /* run: taken while the mode ran (given back at its end) */
@@ -151,7 +148,7 @@ typedef struct pb_prog {
     pb_step_t step[PB_FXS];
     int nstep, fxt_first[PB_FXT], fxt_n[PB_FXT], fxt_rep[PB_FXT], nfxt;
     int xy_l[PB_XY], xy_x[PB_XY], xy_y[PB_XY], nxy, gi_l[PB_GI], ngi;
-    struct { int on, t, step, left, forever; double t0, step_t0; const pb_step_t *prev; unsigned seed; } fx;
+    bs_run_t fx; int fx_t;                                        /* the show running, its table */
     int leff[PB_LEFFS], nleff;
     struct { int hold, def, secs, n; uint32_t rgb; char title[36], item[PB_MITEMS][32]; } menu[PB_MENUS];
     int nmenu;
@@ -275,7 +272,7 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
                        &st->blend, &off) != 9) break;
             v += off;
             st->a = a; st->b = c;
-            if (st->fx < 0 || st->fx >= PB_FX_COUNT) continue;
+            if (st->fx < 0 || st->fx >= BS_COUNT) continue;
             if (st->ms < 50) st->ms = 50;
             b->nstep++, got++;
         }
@@ -489,157 +486,7 @@ static void pb_show_paint(pb_t *b, int s, double now)
 }
 
 /* ------------------------------------------------------------------------------------------ PAD-2036: drawn shows */
-/* Spike 2's patterns (plugins/stern/block_modes.py _SHOW_C), 8 bits a channel, over the lamps' places; painted 4 bits */
-#define PB_RGB(r, g, b) ((uint32_t)(((r) << 16) | ((g) << 8) | (b)))
-
-static uint32_t fx_mix(uint32_t a, uint32_t b, int f256)
-{
-    int k, out = 0;
-    if (f256 < 0) f256 = 0;
-    if (f256 > 256) f256 = 256;
-    for (k = 0; k < 3; k++) {
-        int ca = (int)((a >> (16 - 8 * k)) & 255u), cb = (int)((b >> (16 - 8 * k)) & 255u);
-        out |= ((ca + (cb - ca) * f256 / 256) & 255) << (16 - 8 * k);
-    }
-    return (uint32_t)out;
-}
-
-static uint32_t fx_scale(uint32_t c, int f256) { return fx_mix(0, c, f256); }
-
-static uint32_t fx_hue(int h)
-{
-    int s = ((h % 1536) + 1536) % 1536, i = s / 256, f = s % 256;
-    switch (i) {
-    case 0: return PB_RGB(255, f, 0);
-    case 1: return PB_RGB(255 - f, 255, 0);
-    case 2: return PB_RGB(0, 255, f);
-    case 3: return PB_RGB(0, 255 - f, 255);
-    case 4: return PB_RGB(f, 0, 255);
-    default: return PB_RGB(255, 0, 255 - f);
-    }
-}
-
-static unsigned fx_rand(pb_t *b)
-{
-    b->fx.seed = b->fx.seed * 1103515245u + 12345u;
-    return (b->fx.seed >> 16) & 0x7fffu;
-}
-
-static int fx_isqrt(int v)
-{
-    int r = 0, bit = 1 << 14;
-    if (v <= 0) return 0;
-    while (bit > v) bit >>= 2;
-    while (bit) {
-        if (v >= r + bit) { v -= r + bit; r = (r >> 1) + bit; } else r >>= 1;
-        bit >>= 2;
-    }
-    return r;
-}
-
-static int fx_angle(int dx, int dy)
-{
-    int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, a;
-    if (!ax && !ay) return 0;
-    a = ax >= ay ? (ay * 192) / (ax ? ax : 1) : 384 - (ax * 192) / (ay ? ay : 1);
-    if (dx < 0) a = 768 - a;
-    if (dy < 0) a = 1536 - a;
-    return a % 1536;
-}
-
-static uint32_t fx_colour(pb_t *b, const pb_step_t *st, int x, int y, int idx, unsigned t)
-{
-    int f = st->ms ? (int)((unsigned long)t * 256u / (unsigned)st->ms) : 256;
-    int dx = x - st->x, dy = y - st->y, d, r, w, v;
-    unsigned rate = st->rate > 0 ? (unsigned)st->rate : 100u;
-    switch (st->fx) {
-    case PB_FX_BURST:
-    case PB_FX_IMPLODE:
-        d = fx_isqrt(dx * dx + dy * dy);
-        r = st->fx == PB_FX_BURST ? f * 700 / 256 : (256 - f) * 700 / 256;
-        w = d - r;
-        if (w > 0 && w < 60) return fx_scale(st->a, 256 - w * 4);
-        if (w <= 0 && w > -140) return fx_mix(st->a, st->b, -w * 256 / 140);
-        return w <= 0 ? st->b : 0;
-    case PB_FX_SWEEP_UP:
-    case PB_FX_SWEEP_DOWN:
-        r = st->fx == PB_FX_SWEEP_UP ? 640 - f * 720 / 256 : f * 720 / 256 - 40;
-        w = st->fx == PB_FX_SWEEP_UP ? y - r : r - y;
-        if (w >= 0 && w < 50) return st->a;
-        if (w >= 50) return fx_mix(st->a, st->b, (w - 50) * 3);
-        return 0;
-    case PB_FX_SWEEP_LR:
-    case PB_FX_SWEEP_RL:
-        r = st->fx == PB_FX_SWEEP_LR ? f * 380 / 256 - 40 : 340 - f * 380 / 256;
-        w = st->fx == PB_FX_SWEEP_LR ? r - x : x - r;
-        if (w >= 0 && w < 30) return st->a;
-        if (w >= 30) return fx_mix(st->a, st->b, (w - 30) * 4);
-        return 0;
-    case PB_FX_SPIN:
-        v = (fx_angle(dx, dy) - (int)(t * 1536u / (rate * 8u))) % 1536;
-        if (v < 0) v += 1536;
-        return v < 160 ? st->a : v < 400 ? fx_mix(st->a, st->b, (v - 160) * 256 / 240) : st->b;
-    case PB_FX_RAINBOW:
-        return fx_hue(fx_angle(dx, dy) + (int)(t * 1536u / (rate * 10u)) + fx_isqrt(dx * dx + dy * dy) * 2);
-    case PB_FX_STROBE:
-        return (t / rate) % 2 ? st->b : st->a;
-    case PB_FX_SPARKLE:
-        return ((fx_rand(b) + (unsigned)idx * 7u) % 100u) < 18u ? st->a : st->b;
-    case PB_FX_FIRE:
-        v = (int)(fx_rand(b) % 90u);
-        w = (600 - y) * 256 / 600;
-        return fx_scale(fx_mix(st->b, st->a, w + v - 45), 150 + v);
-    case PB_FX_PULSE:
-        v = (int)((t % (rate * 2u)) * 512u / (rate * 2u));
-        v = v < 256 ? v : 512 - v;
-        return fx_mix(st->b, st->a, v);
-    case PB_FX_CHASE_RING:
-        v = (fx_angle(dx, dy) * 12 / 1536 + 12 - (int)((t / rate) % 12u)) % 12;
-        return v == 0 ? st->a : v == 1 ? fx_scale(st->a, 110) : st->b;
-    case PB_FX_FADE_OUT:
-        return fx_scale(st->a, 256 - f);
-    case PB_FX_BOLTS:
-        v = (int)((t / rate) % 5u);
-        r = 40 + v * 55 + (int)((unsigned)(y * 13 + v * 71) % 40u) - 20;
-        w = x - r;
-        if (w < 0) w = -w;
-        return w < 18 && (t % rate) < rate * 2 / 3 ? st->a : st->b;
-    case PB_FX_SPIRAL_OUT:
-    case PB_FX_SPIRAL_IN:
-        d = fx_isqrt(dx * dx + dy * dy) + fx_angle(dx, dy) * 140 / 1536;
-        r = st->fx == PB_FX_SPIRAL_OUT ? f * 840 / 256 : (256 - f) * 840 / 256;
-        w = d - r;
-        if (w > 0 && w < 60) return fx_scale(st->a, 256 - w * 4);
-        if (w <= 0 && w > -140) return fx_mix(st->a, st->b, -w * 256 / 140);
-        return w <= 0 ? st->b : 0;
-    case PB_FX_RIPPLE:
-        d = fx_isqrt(dx * dx + dy * dy);
-        v = ((d * 256 / 140 - (int)(t * 256u / rate)) % 256 + 256) % 256;
-        return fx_mix(st->a, st->b, v < 128 ? v * 2 : (256 - v) * 2);
-    case PB_FX_BOUNCE:
-        v = f < 128 ? f * 2 : (256 - f) * 2;
-        r = v * 380 / 256 - 40;
-        w = x - r;
-        if (w < 0) w = -w;
-        if (w < 30) return st->a;
-        return fx_mix(st->a, st->b, (w - 30) * 4);
-    case PB_FX_FADE_IN:
-        return fx_scale(st->a, f);
-    case PB_FX_SOLID:
-        return st->a;
-    }
-    return 0;
-}
-
-static uint32_t fx_blend(pb_t *b, const pb_step_t *st, int x, int y, int idx, unsigned t)
-{
-    uint32_t c = fx_colour(b, st, x, y, idx, t);
-    if (st->blend > 0 && t < (unsigned)st->blend)
-        c = fx_mix(b->fx.prev ? fx_colour(b, b->fx.prev, x, y, idx, (unsigned)b->fx.prev->ms) : 0u, c,
-                   (int)(t * 256u / (unsigned)st->blend));
-    return c;
-}
-
+/* the patterns are blkshow.h's, 8 bits a channel, over the lamps' places; painted 4 bits */
 static uint32_t fx_4bit(uint32_t c)                               /* 8 bits a channel -> the game's 0-15 */
 {
     uint32_t out = 0;
@@ -664,14 +511,8 @@ static void pb_fx_start(pm_mode_t *m, pb_t *b, int t, double now)
 {
     if (t < 0 || t >= b->nfxt || b->fxt_n[t] < 1) return;
     pb_fx_stop(b);
-    b->fx.on = 1;
-    b->fx.t = t;
-    b->fx.step = 0;
-    b->fx.prev = NULL;
-    b->fx.left = b->fxt_rep[t] > 0 ? b->fxt_rep[t] : 1;
-    b->fx.forever = b->fxt_rep[t] <= 0 && m->on;                  /* until the mode ends: only while it runs */
-    b->fx.t0 = b->fx.step_t0 = now;
-    b->fx.seed = (unsigned)(now * 1000.0) | 1u;
+    b->fx_t = t;
+    bs_start(&b->fx, b->fxt_rep[t], m->on, now);                  /* on and on only while the mode runs */
     int took = 0;
     for (int k = 0; k < b->nxy; k++)
         if (pb_held_at(b, b->xy_l[k]) < 0 && pb_take(b, b->xy_l[k], PB_OWN_FX, 0)) took++;
@@ -682,34 +523,24 @@ static void pb_fx_start(pm_mode_t *m, pb_t *b, int t, double now)
 static void pb_fx_tick(pm_mode_t *m, pb_t *b, double now)
 {
     if (!b->fx.on) return;
-    const pb_step_t *steps = &b->step[b->fxt_first[b->fx.t]];
-    int n = b->fxt_n[b->fx.t];
-    while (b->fx.step < n && (now - b->fx.step_t0) * 1000.0 >= steps[b->fx.step].ms) {
-        b->fx.step_t0 += steps[b->fx.step].ms / 1000.0;
-        b->fx.prev = &steps[b->fx.step];
-        b->fx.step++;
-        if (b->fx.step >= n && (b->fx.forever || b->fx.left > 1)) {
-            if (!b->fx.forever) b->fx.left--;
-            b->fx.step = 0;
-        }
-    }
-    if (b->fx.step >= n) {
+    const pb_step_t *steps = &b->step[b->fxt_first[b->fx_t]];
+    unsigned t = 0;
+    if (!bs_tick(&b->fx, steps, b->fxt_n[b->fx_t], now, &t)) {
         pb_fx_stop(b);
         say("modes: %s: drawn light show over, %.0f ms", m->title, (now - b->fx.t0) * 1000.0);
         return;
     }
     const pb_step_t *st = &steps[b->fx.step];
-    unsigned t = (unsigned)((now - b->fx.step_t0) * 1000.0);
     for (int k = 0; k < b->nxy; k++) {
-        uint32_t c = fx_4bit(fx_blend(b, st, b->xy_x[k], b->xy_y[k], k, t));
+        uint32_t c = fx_4bit(bs_now(&b->fx, steps, b->xy_x[k], b->xy_y[k], k, t));
         pb_paint(b->xy_l[k], c ? 1u : 0u, c);
     }
     for (int k = 0; k < b->ngi; k++) {
         int l = b->gi_l[k], at = pb_held_at(b, l);
-        if (st->gi == PB_GI_KEEP) { if (at >= 0 && b->held[at].owner == PB_OWN_FX) pb_give_at(b, at); continue; }
+        if (st->gi == BS_GI_KEEP) { if (at >= 0 && b->held[at].owner == PB_OWN_FX) pb_give_at(b, at); continue; }
         if (at >= 0 && b->held[at].owner != PB_OWN_FX) continue;  /* a block's own lamp stays its */
         if (at < 0 && !pb_take(b, l, PB_OWN_FX, 0)) continue;
-        int lit = st->gi == PB_GI_FLASH && !((t / (unsigned)(st->rate > 0 ? st->rate : 100)) % 2);
+        int lit = bs_gi_lit(st, t);
         pb_paint(l, lit ? 1u : 0u, lit ? 0x0f0f0fu : 0u);
     }
 }

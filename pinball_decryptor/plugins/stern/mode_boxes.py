@@ -9,12 +9,15 @@ a project keeps both and each platform reads its own.
 
 :func:`boxes_of` says where everything is now and :func:`place` moves it; the build and the editor both use them. A
 layout with no box leaves the screen exactly as it was."""
-import numpy as np
-from PIL import Image, ImageDraw
-
 from . import mode_assets as MA
 from . import mode_project as MP
 from ...core import screen_layout as SL
+from ...core.lazy_import import lazy_module
+
+# on first use: they slow the app's start (PAD-797)
+np = lazy_module("numpy")
+Image = lazy_module("PIL.Image")
+ImageDraw = lazy_module("PIL.ImageDraw")
 
 STAGE_W, STAGE_H = SL.GEOMETRY["spike3"]["size"]
 KEYS = ("panel_at", "title_at", "value_at", "timer_at")

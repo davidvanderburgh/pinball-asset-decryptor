@@ -87,7 +87,7 @@ LAYOUT = {
     #       capture_primary)
     "ap": (".pkg", False, [], False, False, False, False),
     "bof": (".fun", False, ["godot"], False, False, False, False),
-    "cgc": (".img", False, [], False, False, False, False),
+    "cgc": (".img", True, [], False, False, False, False),
     "data_east": (".zip", False, [], False, False, True, True),
     "dp": (".zip", True, [], False, False, False, False),
     "jjp": (".iso", True, [], True, True, False, False),

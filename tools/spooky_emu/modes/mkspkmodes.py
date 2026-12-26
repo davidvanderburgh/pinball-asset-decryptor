@@ -2117,6 +2117,11 @@ def main(argv=None):
                 raw = json.load(f)
             p = make_port(raw, a.label, a.title, a.ext, _defaults_from(a.defaults) if a.defaults else None,
                           a.stock)
+            if "game_shows" not in p and os.path.isfile(a.out):     # PAD-2369: proven by hand, so a remade report keeps them
+                with open(a.out, encoding="utf-8") as f:
+                    old = json.load(f)
+                if old.get("game_shows"):
+                    p["game_shows"] = old["game_shows"]
             with open(a.out, "w", encoding="utf-8", newline="\n") as f:
                 json.dump(p, f, indent=1)
                 f.write("\n")

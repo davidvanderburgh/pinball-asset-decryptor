@@ -276,8 +276,9 @@ def test_a_menu_that_holds_nothing_leaves_the_flippers_and_runs_out(monkeypatch)
     assert pl.menu is None and ("online_add", "PICKED", 3) in h.calls
 
 
-def test_an_open_menus_buttons_are_heard_before_the_games_own_modes():
+def test_an_open_menus_buttons_are_heard_before_the_games_own_modes(monkeypatch, tmp_path):
     """Houdini's switch monitor (priority 32767) adds a player on Start and stops the press there."""
+    monkeypatch.setenv("PAD_MODES_LOG", str(tmp_path / "padmodes.log"))
     pm = _load("pad_padmodes_proc_t2369k", "tools", "spooky_emu", "modes", "proc", "padmodes_proc.py")
 
     class Mode(object):
@@ -662,3 +663,28 @@ def test_the_godot_scripts_parse(godot, tmp_path):     # noqa: F811
         got = run(["--headless", "--path", path(str(tmp_path)), "--check-only", "--script", "res://" + name])
         out = got.stdout + got.stderr
         assert "SCRIPT ERROR" not in out and "Parse Error" not in out, name + out[-2000:]
+
+
+def test_the_apps_list_of_online_counts_reads_the_blocks_too(tmp_path):
+    import json
+    from pinball_decryptor.plugins import mode_feed
+
+    class CM(object):
+        def modes_root(self):
+            return str(tmp_path)
+
+        def list_modes(self, label):
+            return [{"file": "1_a.mode"}, {"file": "2_b.mode"}, {"file": "3_c.mode"}]
+
+        def read_mode(self, label, fn):
+            return {"1_a.mode": {"online": "start starts 1"}, "2_b.mode": {"code": "bcode"}}.get(fn, {})
+
+    d = tmp_path / "gf"
+    d.mkdir()
+    add = {"op": "online_add", "count": "ramps", "by": {"k": "num", "v": 1}}
+    (d / "bcode.blocks.json").write_text(json.dumps({"scripts": [{"hat": {"kind": "mode_start"}, "do": [
+        {"op": "if", "cond": {}, "then": [add], "else": [dict(add, count="bad name!")]}]}]}), encoding="utf-8")
+    (d / "3_c.blocks.json").write_text(json.dumps({"scripts": [{"hat": {}, "do": [dict(add, count="vuks")]}]}),
+                                       encoding="utf-8")
+    assert mode_feed.ModeFolderFeed(lambda: CM(), lambda label, port: "1").online_counts("gf") == \
+        ["ramps", "starts", "vuks"]

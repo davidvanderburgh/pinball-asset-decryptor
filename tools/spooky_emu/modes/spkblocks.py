@@ -87,7 +87,7 @@ _PROC_MORE = {"hats": ("var_changed", "menu_pick", "video_done"),
 #: Unity and Godot: the same but "show": the games' lamps have no places in anything they carry
 _UNITY_MORE = dict(_PROC_MORE, ops=tuple(o for o in _PROC_MORE["ops"] if o != "show"))
 ENGINE_HAS = {"proc": {k: _PROC[k] + _PROC_MORE[k] for k in _PROC},
-              "unity": {k: _PROC[k] + _UNITY_MORE[k] for k in _PROC}, 
+              "unity": {k: _PROC[k] + _UNITY_MORE[k] for k in _PROC},
               "godot": {k: _PROC[k] + _UNITY_MORE[k] for k in _PROC}, "pinheck": _PINHECK}
 #: PAD-2133: the runtimes that keep a saved variable over power cycles, in pad_saved.progress.  pinHeck's game board
 #: has no file system: there blk_lines writes a saved variable as kept (bvars 1, no bsave line, so padblocks.c reads

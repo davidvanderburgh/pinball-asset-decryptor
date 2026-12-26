@@ -248,3 +248,42 @@ def test_every_port_passes_both_gates(path, monkeypatch):
     assert spike3_menu.practice_refusal("project", b"") == ""
     assert sound_modes.shot_refusal(prof) == ""
     assert sound_modes.game_modes(prof)
+
+
+def test_a_picked_mode_the_player_has_not_lit_can_start():
+    """PAD-2530: START asks the mode "may I start now?" first and gives up silently on a no (twelve of Star Wars
+    2025's modes). Every title whose modes start that way names the question, asked before the running one."""
+    seen = 0
+    for path in PORTS:
+        with open(path, encoding="utf-8") as f:
+            v = dict(re.findall(r"(?m)^value stock_slot_(start|can|running)\s+(\d+)", f.read()))
+        if not v:
+            continue                                               # a plain-C title: a start function of its own
+        seen += 1
+        assert int(v["can"]) == int(v["start"]) - 1 and v["running"] not in (v["can"], v["start"]), path
+    assert seen == 13
+
+
+def test_the_answer_is_given_for_that_one_start_only():
+    src = pathlib.Path(SDK, "pad_mode_runtime.c").read_text(encoding="utf-8")
+    body = src.split("static int s3rule_start(", 1)[1].split("\n}", 1)[0]
+    asked, way = body.index("can)(obj)"), body.index("if (*wiz64_way())")
+    swap, back = body.index("&s3can_vt[2]"), body.index("(unsigned long)obj = vt;")
+    assert asked < way < swap < body.index("f)(obj)", swap) < back        # another mode in the way: no still stands
+
+
+def test_the_question_is_read_from_the_program():
+    """With PAD_S3_PROGRAMS: the reader finds the same three slots every port names."""
+    from pinball_decryptor.plugins.stern import spike3_rules
+    progs = sorted(glob.glob(os.path.join(os.environ.get("PAD_S3_PROGRAMS", "") or "none", "*.game")))
+    pairs = [(g, p) for g in progs for p in PORTS if os.path.basename(p)[:-5] == os.path.basename(g)[:-5]]
+    if not pairs:
+        pytest.skip("no Spike 3 program (PAD_S3_PROGRAMS)")
+    for game, port in pairs:
+        with open(game, "rb") as f:
+            found = spike3_rules.read(f.read())
+        if found is None:
+            continue
+        with open(port, encoding="utf-8") as f:
+            rows = re.findall(r"(?m)^value stock_slot_(?:start|can|running) .*$", f.read())
+        assert rows == spike3_rules.slot_lines(found), port

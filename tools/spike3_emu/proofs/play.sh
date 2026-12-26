@@ -347,7 +347,7 @@ rules)   # PAD-2506 (rulesproof.sh): RULE_X placed over, counted as completed, R
   sleep 4; touch "/tmp/rules_done.$SLOT" ;;
 startall)   # PAD-2379 (MODE_LIST="rule 1|gmode 4|...", s3shots.py writes it): every mode of the game's the port lists,
   # started one after another in this one game by its own start (startmode.go), SHOT_SW pressed before and in each
-  # MODE_RETRY=1: a mode turned away (a longer one still runs) is asked for once more in a new game
+  # MODE_RETRY=1: a mode turned away (a longer one still runs) or not answered (a video mode is up) is asked for once more in a new game
   [ -n "${SHOT_SW:-}" ] && { echo "[play] $SHOT_SW before any mode"; $P sw "$SLOT" "$SHOT_SW"; sleep 3; grep -a "game mode shot sounds: switch" $L | tail -1; }
   IFS='|' read -r -a ml <<< "$MODE_LIST"; ok=0
   start1() { local n0 k; n0=$(grep -ac "start a mode: .* \(not \)\?started" $L); ask "$1"
@@ -355,7 +355,7 @@ startall)   # PAD-2379 (MODE_LIST="rule 1|gmode 4|...", s3shots.py writes it): e
     ln=$(grep -a "start a mode: .* \(not \)\?started" $L | tail -1); [ "$k" -lt 32 ] || ln="no answer"; }
   for m in "${ml[@]}"; do
     start1 "$m"
-    if [ "${MODE_RETRY:-0}" = 1 ] && echo "$ln" | grep -q "not started"; then
+    if [ "${MODE_RETRY:-0}" = 1 ] && echo "$ln" | grep -q "not started\|no answer"; then
       over() { grep -a "in_game . -> ." $L | tail -1 | grep -q "$1"; }
       for k in $(seq 1 6); do drain > /dev/null; sleep 9; over "1 -> 0" && break; plunge > /dev/null; sleep 20; done   # past the ball save
       for k in $(seq 1 8); do over "0 -> 1" && break

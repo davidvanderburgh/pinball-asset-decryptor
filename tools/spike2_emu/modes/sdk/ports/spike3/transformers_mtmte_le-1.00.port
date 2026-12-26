@@ -625,6 +625,7 @@ value start_menu_secs_at       856
 # PAD-2379: the START and running virtuals of the modes above, for PRACTICE MODE and the sounds on their
 # shots (spike3_rules.slot_lines, from the game program)
 value stock_slot_start  11
+value stock_slot_can  10
 value stock_slot_running  15
 # ---- PAD-2153: the game's own modes for counts-as rows and rules in C (stock_rules64) ----
 # The game's cmode modes, each a static object (rule <id> <vtable word> @<object> <name>); the base class's

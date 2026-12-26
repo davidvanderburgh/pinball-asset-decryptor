@@ -16,6 +16,7 @@ import threading
 from .base import TabService, rpc
 from ...plugins.stern import boot_flip as BF
 from ...plugins.stern import game_history as GH
+from ...plugins.stern import play_times as PT
 from ...plugins.stern import quiet_hours as QH
 from ...plugins.stern import race_best as RB
 from ...plugins.stern import mode_select as MSel
@@ -102,6 +103,7 @@ SETTINGS = (
     *((_k, SB.ROWS[_k][1], SB.ROWS[_k][7]) for _k in SB.ROW_KEYS),   # PAD-2169: the battle's other rows
     ("game_history", "Game History", GH.WHERE),                     # PAD-1790
     ("quiet_hours", "Quiet Hours", QH.WHERE),                       # PAD-2339
+    ("play_times", "Play Times", PT.WHERE),                         # PAD-2470
     ("race_best", "Race Your Best", RB.WHERE),                      # PAD-2461
     ("mode_select", "Practice Mode", MSel.WHERE),                     # PAD-2004
     ("practice_save", "Practice Ball Save", MSel.SAVE_WHERE),         # PAD-2004 round 7
@@ -292,7 +294,7 @@ class ServiceMenuTab(TabService):
             elif key == SM.RACE_KEY:                    # PAD-2461: needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
-            elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.QUIET_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
+            elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.QUIET_KEY, SM.PLAY_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key in SM.SMENU_KEYS:                  # Simon (2026-12-14): the start menu's countdown, the same
@@ -377,6 +379,9 @@ class ServiceMenuTab(TabService):
             if key == SM.QUIET_KEY and row["can"]:      # PAD-2339: its two times and the night volume
                 from ...core import quiet_hours as Q
                 row["quiet"] = dict(Q.load(project), volume_max=Q.VOLUME_MAX)
+            if key == SM.PLAY_KEY and row["can"]:       # PAD-2470: its two times, PIN and minutes a day
+                from ...core import play_times as P
+                row["play"] = dict(P.load(project), minutes_max=P.MINUTES_MAX)
             out.append(row)
         rank = {k: n for n, k in enumerate(mine["order"])}
         out = [r for _n, r in sorted(enumerate(out), key=lambda x: (rank.get(x[1]["key"], len(rank)), x[0]))]
@@ -428,6 +433,22 @@ class ServiceMenuTab(TabService):
             self.publish()
             return False
         self._save(project, SM.load(project), "times and volume of Quiet Hours")
+        return True
+
+    @rpc
+    def set_play_times(self, open_, close, pin, minutes):
+        """PAD-2470: Play Times' two times ("08:00"), its PIN (four digits) and its minutes a day (0: no limit)."""
+        from ...core import play_times as P
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        try:
+            P.save(project, open_, close, pin, minutes)
+        except (TypeError, ValueError):                 # a box left empty, a short PIN: the kept value shows again
+            self.publish()
+            return False
+        self._save(project, SM.load(project), "times and PIN of Play Times")
         return True
 
     def publish(self):
@@ -534,7 +555,7 @@ class ServiceMenuTab(TabService):
         # Simon (2026-12-03, Example layout: "Stand-ins only"): a setting on the map whose feature is off is a stand-in
         # there, not one of the Not used panel's
         unused = [x["key"] for x in rows if not x["on"] and x["key"] not in placed]
-        info = {x["key"]: {k: x.get(k) for k in ("on", "can", "empty", "values", "value", "fixed_ok", "note", "most", "quiet",
+        info = {x["key"]: {k: x.get(k) for k in ("on", "can", "empty", "values", "value", "fixed_ok", "note", "most", "quiet", "play",
                                                  "mosts")}
                 for x in rows}
         for k in placed:

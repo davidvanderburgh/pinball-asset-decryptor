@@ -61,7 +61,7 @@ def test_the_write_carries_it():
     from pinball_decryptor.plugins.stern import mode_write as MW
     src = inspect.getsource(E)
     assert "hist_menu = (_GameHistoryMenu(log) if not _is_spike3(disk_f)" in src
-    assert "online_menu, hist_menu, quiet_menu, race_menu, msel_menu, psave_menu, pidle_menu, *extra_menus," in src
+    assert "online_menu, hist_menu, quiet_menu, play_menu, race_menu, msel_menu, psave_menu, pidle_menu, *extra_menus," in src
     assert "mode_plan.history_file = hist_cfg" in src
     assert 'history_file: str = ""' in inspect.getsource(MW)
     assert 'getattr(result, "history_file", "")' in inspect.getsource(MW)
@@ -103,4 +103,4 @@ def test_the_service_menu_tab_offers_it(project):
     from pinball_decryptor.webui.tabs import svcmenu
     names = dict((k, n) for k, n, _w in svcmenu.SETTINGS)
     assert names["game_history"] == "Game History"
-    assert "elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.QUIET_KEY, SM.MSEL_KEY):" in inspect.getsource(svcmenu.ServiceMenuTab)
+    assert "elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.QUIET_KEY, SM.PLAY_KEY, SM.MSEL_KEY):" in inspect.getsource(svcmenu.ServiceMenuTab)

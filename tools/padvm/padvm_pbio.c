@@ -44,6 +44,7 @@
 #define NSW 128
 #define MAXFD 1024
 #define SHARED_MAGIC 0x50564d31u          /* "PVM1" */
+#define NCUES 32
 
 /* ------------------------------------------------------------------------------------------------ the shared play */
 typedef struct {
@@ -57,6 +58,9 @@ typedef struct {
     char why[96], stop_why[96];
     volatile int32_t over;                 /* vidprog: won or lost, its total up (`outcome`, `score` set): PAD-1849 */
     char slug[100];                        /* pinprog: the video mode asked for (PAD-2037: one of several) */
+    volatile uint32_t alive;               /* vidprog: counts its frames (PAD-2492: is anything there to play it?) */
+    volatile uint32_t cue_seq;             /* vidprog: sound cues given so far; the rules' program plays them */
+    volatile int32_t cues[NCUES];          /* the last ones, cue n at n % NCUES: sound << 8 | op */
 } shared_t;
 static shared_t *S;
 
@@ -610,9 +614,18 @@ static uint32_t shared_buttons(void)
     return in;
 }
 
+static void shared_cue(int snd, int op)
+{
+    S->cues[S->cue_seq % NCUES] = (int32_t)((uint32_t)snd << 8 | (uint32_t)(op & 255));
+    __sync_synchronize();
+    S->cue_seq++;
+}
+
 static void screen_tick(void)
 {
     if (!S) return;
+    play_cue = shared_cue;
+    S->alive++;
     if (S->start_seq != seen_start_v) {
         seen_start_v = S->start_seq;
         seen_stop_v = S->stop_seq;

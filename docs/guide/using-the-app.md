@@ -786,6 +786,12 @@ countdown running. The tab's **?** explains each control.
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
+### Play times and a PIN (Stern Spike 2 and Spike 3)
+
+- **Set the hours the machine can be played.** On the Service menu tab, put Play Times in the menu and pick two times and a PIN of four digits. Then Write.
+- **Switch it on at the machine.** Set PLAY TIMES to On in the operator menu (Off by default). Outside the hours, Start asks for the PIN: the flippers change a digit, Start takes it.
+- **Limit the minutes a day.** Once they are played, a game needs the PIN until the next day. 0 is no limit.
+
 ### Race your best (Stern Spike 2)
 
 - **See how you are doing against the machine's best game.** On the Service menu tab, put Race Your Best in the menu, then Write.
@@ -869,7 +875,7 @@ card image with every change since the extract, from every session.
 - **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed and the game restarts; any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
 - **Wi-Fi start-up** (Network tab, Stern Spike 2) makes a machine on a USB Wi-Fi adapter join your Wi-Fi at the first attempt when it starts, in place of the minutes of failed tries the shipped set-up can take. It is one settings file on the card; the network, password and band stay as they are.
 - **Phone page** (Network tab, every machine with Remote access) puts the machine on your phone: turn it on and scan the code.
-  It shows the scores of the game being played, the machine's screen (Stern Spike 2) and the remote buttons (Stern Spike 2 and Spike 3).
+  It shows the scores of the game being played, the machine's screen (all but Chicago Gaming) and the remote buttons (Stern Spike 2 and Spike 3).
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
@@ -904,6 +910,10 @@ card image with every change since the extract, from every session.
   sort; **Export CSV** saves the list.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the
   game's SSD. The tab's **?** has the steps.
+- **Chicago Gaming** can write straight onto the card in your reader: pick
+  **Write to card** under Destination. No image file is made.
+- **Spooky's pinHeck games** (Rob Zombie, Domino's, The Jetsons and America's
+  Most Haunted) flash the whole SD card from the Write tab.
 
 ### Build queue (every maker)
 

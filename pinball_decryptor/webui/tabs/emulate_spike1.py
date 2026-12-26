@@ -18,7 +18,6 @@ logic) and answers ``emulate_shutdown`` (the app-quit fan-out).
 """
 
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -26,7 +25,6 @@ import threading
 import time
 
 from ...core import payloads, rigdata, rigslot, runtime, timesync
-from ...core import wsl_up as _wsl_up
 from pinball_decryptor.webui import rig as _rig
 from pinball_decryptor.webui import runtime_prompt as _runtime_ui
 from ...plugins.stern.boot_steps import Spike1Boot
@@ -35,6 +33,7 @@ from .. import compat
 from ..emulate_jjp_common import (RigTabMixin, audio_ctl_file, rig_off,
                                   windows_python)
 from ..emulate_jjp_spike1view import DisplayFeed, SwitchModel, ViewWindows
+from ..save_slots import SaveSlotsMixin
 from .base import TabService, rpc
 
 
@@ -83,10 +82,7 @@ _RUNNING_NOTE = ("The game is running and the boards registered — it boots "
                  "to its attract on the DMD, with the switch/LED window "
                  "beside it. Click a switch cell to inject it.")
 
-_SLOT_NAME = re.compile(r"[A-Za-z0-9_.-]+")
-
-
-class EmulateSpike1Tab(RigTabMixin, TabService):
+class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
     ns = "emulate_spike1"
     key = "Emulate Spike1"
     label = "Emulate"
@@ -111,9 +107,7 @@ class EmulateSpike1Tab(RigTabMixin, TabService):
         self._dl_pct = 0
         self._extracting = False
         self._log_tailer = None
-        self._slots_rows = []
-        self._slots_mtime = None
-        self._slots_busy = False
+        self._init_slots()
         self._player = None
         self._player_at = 0.0
         self._io = None
@@ -290,7 +284,8 @@ class EmulateSpike1Tab(RigTabMixin, TabService):
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
                 args = [card] if card else []
                 env = ["PAD_AUDIO=1", "PAD_AUDIO_CTL=" + audio_ctl_file(),
-                       "PAD_AUDIO_SINK=relay", "S1_PIVOT=1"] + rigslot.board_env()
+                       "PAD_AUDIO_SINK=relay", "S1_PIVOT=1",
+                       "PAD_WARM=1"] + rigslot.board_env()
                 # last, so it wins: a session's app runs muted (PAD-309)
                 env += rigslot.quiet_env()
                 if pad:
@@ -881,156 +876,16 @@ class EmulateSpike1Tab(RigTabMixin, TabService):
         return True
 
     # ------------------------------------------------------------------
-    # save states
+    # save states (webui/save_slots.py)
     # ------------------------------------------------------------------
     def _slots_ok(self):
         return sys.platform == "win32" and s1.rig_available()
 
-    @rpc
-    def slots_refresh(self):
-        """Re-read the slots as root, off the loop, and repaint."""
-        if self._slots_busy or not self._slots_ok() or rig_off():
-            return False
-        self._slots_busy = True
-
-        def run():
-            rows, total, free = [], None, None
-            try:
-                out = subprocess.run(
-                    s1.rig_cmd_root("s1slots.sh", "list"),
-                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                    timeout=30, creationflags=_rig.CREATE_FLAGS)
-                for line in out.stdout.decode("utf-8", "replace").splitlines():
-                    p = line.strip().split("|", 5)
-                    if p[0] == "slot" and len(p) >= 6:
-                        rows.append({"ref": p[1], "bytes": p[2], "game": p[3],
-                                     "label": p[4].strip(), "epoch": p[5]})
-                    elif p[0] == "total" and len(p) >= 2:
-                        total = p[1]
-                    elif p[0] == "free" and len(p) >= 2:
-                        free = p[1]
-            except Exception:                              # noqa: BLE001
-                pass
-
-            def apply():
-                self._slots_busy = False
-                self._slots_rows = rows
-                self._slots_paint(total, free)
-
-            self._post(apply)
-
-        threading.Thread(target=run, daemon=True).start()
-        return True
-
-    def _slots_paint(self, total=None, free=None):
-        rows = []
-        for row in self._slots_rows:
-            rows.append({"ref": row["ref"],
-                         "slot": row["ref"].split("/", 1)[-1],
-                         "name": row["label"], "game": row["game"],
-                         "size": s1.fmt_size(row["bytes"]),
-                         "saved": s1.fmt_when(row["epoch"])})
-        if self._slots_rows:
-            n = len(self._slots_rows)
-            text = "%d slot%s — %s on disk" % (n, "" if n == 1 else "s",
-                                                s1.fmt_size(total))
-            if free is not None:
-                text += " · %s free (WSL disk)" % s1.fmt_size(free)
-        else:
-            text = "No save states yet — Save now snapshots the running game."
-        self.set(slots=rows, slots_sum=text)
-
-    def _slot_op(self, cmd_args, doing, then_refresh=True):
-        if self._refuse_off():
-            return
-
-        def run():
-            try:
-                out = subprocess.run(
-                    s1.rig_cmd_root(*cmd_args),
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    timeout=300, creationflags=_rig.CREATE_FLAGS)
-                for line in out.stdout.decode("utf-8",
-                                              "replace").splitlines():
-                    line = line.strip()
-                    if line:
-                        self._log("Spike 1: " + line)
-            except Exception as exc:                       # noqa: BLE001
-                self._log("Spike 1: %s failed: %s" % (doing, exc))
-            if then_refresh:
-                self._post(self.slots_refresh)
-
-        threading.Thread(target=run, daemon=True).start()
+    def _slots_cmd(self, *args):
+        return s1.rig_cmd_root(*args)
 
     def _running(self):
         return int(self._info.get("game_procs") or 0) >= 1
-
-    @rpc
-    def slot_save(self):
-        """Save now: asks for the slot name (Tk's simpledialog.askstring,
-        "quicksave" filled in), checks it, then saves."""
-        if not self._running():
-            compat.messagebox.showinfo(
-                "Save state",
-                "No game is running — start the emulator first, then Save "
-                "now snapshots it mid-play.")
-            return None
-        name = compat.simpledialog.askstring(
-            "Save state", "Slot name (letters, digits, _ . - only):",
-            initialvalue="quicksave")
-        if not name:
-            return None
-        name = name.strip()
-        if not _SLOT_NAME.fullmatch(name):
-            compat.messagebox.showerror(
-                "Save state", "Slot names use letters, digits, _ . - only.")
-            return None
-        self.log("Spike 1: saving the game to slot '%s'…" % name)
-        self._slot_op(("s1savestate.sh", name), "save")
-        return True
-
-    @rpc
-    def slot_load(self, ref=None):
-        if not ref:
-            compat.messagebox.showinfo("Load state", "Pick a slot to load.")
-            return None
-        if not self._running():
-            compat.messagebox.showinfo(
-                "Load state",
-                "The emulator is not running. Start it on the slot's title "
-                "first — Load then swaps the running game for the slot.")
-            return None
-        self.log("Spike 1: loading slot '%s'…" % ref)
-        self._slot_op(("s1restorestate.sh", ref), "load")
-        return True
-
-    @rpc
-    def slot_rename(self, ref=None):
-        """Rename…: asks for the new name with the current one filled in
-        (Tk's simpledialog.askstring; Cancel changes nothing)."""
-        if not ref:
-            compat.messagebox.showinfo("Rename", "Pick a slot to rename.")
-            return None
-        row = next((r for r in self._slots_rows if r["ref"] == ref), None)
-        label = compat.simpledialog.askstring(
-            "Rename slot", "Name for %s:" % ref,
-            initialvalue=(row or {}).get("label", ""))
-        if label is None:
-            return None
-        self._slot_op(("s1slots.sh", "label", ref, label), "rename")
-        return True
-
-    @rpc
-    def slot_delete(self, ref=None):
-        if not ref:
-            compat.messagebox.showinfo("Delete", "Pick a slot to delete.")
-            return None
-        if not compat.messagebox.askyesno(
-                "Delete slot", "Delete the save state %s?\n\n"
-                "This frees its disk space and cannot be undone." % ref):
-            return False
-        self._slot_op(("s1slots.sh", "delete", ref), "delete")
-        return True
 
     # ------------------------------------------------------------------
     # the display and switch cards (the Tk pop-out windows)
@@ -1311,13 +1166,7 @@ class EmulateSpike1Tab(RigTabMixin, TabService):
         else:
             self._stop_player()
 
-        # re-list the save slots when their directory changed, and once on
-        # the first poll so the manager fills without a button press
-        sm = info.get("saves_mtime")
-        # not while WSL is down: listing them would boot it (PAD-1457)
-        if sm != self._slots_mtime and not info.get(_wsl_up.ASLEEP_KEY):
-            self._slots_mtime = sm
-            self.slots_refresh()
+        self._slots_follow(info)
 
         self._footer_from_info()
 

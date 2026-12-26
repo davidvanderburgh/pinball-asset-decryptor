@@ -854,6 +854,18 @@ static void on_coil(int n)
     }
 }
 
+/* $CGC_SERVICE gets one byte per press of a service button (Escape, -, +,
+ * Enter): its size tells cgcwarm.py whether the operator menu, the only place
+ * a setting can change, was used since a boot was saved (PAD-2502). */
+static void service_press(void)
+{
+    const char *p = getenv("CGC_SERVICE");
+    int fd = p ? real_open(p, O_WRONLY | O_CREAT | O_APPEND, 0644) : -1;
+    if (fd < 0) return;
+    if (write(fd, "x", 1) != 1) slog("service press not noted");
+    close(fd);
+}
+
 static void do_line(char *l)
 {
     int a, b, c;
@@ -864,6 +876,7 @@ static void do_line(char *l)
         sw_set(a, b);                   /* closed / open */
     } else if (sscanf(l, "sys %d %d %d", &a, &b, &c) == 3 && set_sys) {
         sys_put(a, b, c);
+        if (a == 0 && b >= 4 && c) service_press();
     } else if (!strcmp(l, "plunge")) {
         if (shooter_ball) {                 /* a stack goes out together */
             in_play += shooter_ball;

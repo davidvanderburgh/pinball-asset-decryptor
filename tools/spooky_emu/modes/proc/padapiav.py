@@ -54,8 +54,14 @@ def current():
     return _JOINED[0][1] if _JOINED else None
 
 
+#: PAD-2492: the stand-in of a framework that has no procgame.dmd at all (dp's: padmodes_dp.py sets it)
+USE = None
+
+
 def dmd_of(game):
-    """procgame's dmd module, or the stand-in on an apiav title."""
+    """procgame's dmd module, or the stand-in on an apiav or dp title."""
+    if USE is not None:
+        return USE
     if on(game) is not None:
         return DMD
     from procgame import dmd

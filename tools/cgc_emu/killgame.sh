@@ -7,11 +7,19 @@
 stop_pid() {        # <pid>: TERM, wait up to 3 s, then KILL
     local p=$1
     [ -n "$p" ] && kill -0 "$p" 2>/dev/null || return 0
+    # the first process of a namespace never sees a TERM; its settings are in
+    # a shared mapping, so nothing is lost
+    cgc_savable "$p" && kill -KILL "$p" 2>/dev/null
     kill -TERM "$p" 2>/dev/null
     kill -CONT "$p" 2>/dev/null         # paused: it takes the TERM once it goes on
     for _ in $(seq 1 30); do kill -0 "$p" 2>/dev/null || return 0; sleep 0.1; done
     kill -KILL "$p" 2>/dev/null
 }
+
+# Stopped seconds after a start from the saved boot (cgcwarm.py has not trusted
+# it again yet): the game was up, so the saved boot is good
+B=$(cgc_boot_dir "$(cat "$CGC_RIG/title" 2>/dev/null)")
+[ -f "$B/record.loading" ] && [ ! -f "$B/record.json" ] && cgc_game_alive && mv "$B/record.loading" "$B/record.json"
 
 stop_pid "$(cgc_game_pid)"
 P=$(cgc_slot_pids); [ -n "$P" ] && kill -TERM $P 2>/dev/null       # together: sound.sh waits for its relay

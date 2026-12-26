@@ -554,7 +554,7 @@ _PR_WHY = (
     (("colour_blind",), "its inserts are one color each"),
     (("online", "attract_item", "attract_every", "attract_champions"),
      "its game has no network connection or attract of PAD's"),
-    (("code",), "a code mode needs a game whose runtime runs PAD's blocks"),
+    (("code",), "a mode there follows its form, with nothing for code to call"),
     (("ball_save",), "its program has no ball save that a mode can start"),
     (BIG_KEYS, "a mode there starts from its own switches and ends with its ball, and lights the lamps it names"),
     (("start_on",), "a mode starts from its start switches, as the game's own ball starts are not seen"),

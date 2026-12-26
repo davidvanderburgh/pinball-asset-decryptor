@@ -463,7 +463,7 @@ const codeKind = (lg) => ({ key: "code", icon: "edit", title: lg.name, badge: "B
   level: 3, levelWords: "A programmer, or an AI agent",
   can: ["Everything the blocks can do, with loops, lists and math of your own",
         "Shots it takes over, growing bonuses, hurry-ups, its own start",
-        "Values kept per player or saved on the machine",
+        lg.key === "pinheck" ? "Values kept per player (whole numbers, until the machine is switched off)" : "Values kept per player or saved on the machine",
         "Every setting of the form as well"],
   cant: ["The block editors: it is edited as text"],
   workIn: lg.builds ? "Starts as a small working mode. Save builds it." : "Starts as a small working mode. The game runs the file as it is." });

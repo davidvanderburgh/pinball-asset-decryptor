@@ -371,6 +371,23 @@ def test_every_language_has_the_same_calls_and_functions():
         assert CM.syntax(os.path.dirname(lg.starter), os.path.splitext(os.path.basename(lg.starter))[0], lg) is None
 
 
+def test_the_guide_lists_every_call_and_its_examples_pass_check(tmp_path):
+    CM = _load("pad_codemodes_t2495", os.path.join(MODES, "codemodes.py"))
+    with open(os.path.join(ROOT, "tools", "jjp_emu", "MODES.md"), encoding="utf-8") as f:
+        part = f.read().split("## A mode's own code on the other makers (PAD-2495)")[1].split("\n## ")[0]
+    table = part.split("### What the code calls")[1].split("### Python")[0]
+    assert CM.calls(CM.LANGS["proc"]) - set(re.findall(r"`(\w+)\(", table)) == set()
+    for key, fence in (("proc", "python"), ("godot", "gdscript"), ("freewpc", "c"), ("unity", "csharp")):
+        lg = CM.LANGS[key]
+        src = re.search(r"```%s\n(.*?)```" % fence, part, re.S).group(1)
+        (tmp_path / ("a" + lg.ext)).write_text(src, encoding="utf-8")
+        assert CM.syntax(str(tmp_path), "a", lg) is None, key
+        assert re.search(r"\bm\s*(?:\.|->)\s*score\(", src)
+        if lg.built and sys.platform.startswith("linux") and shutil.which(CM._TOOLS[key][0]):
+            (tmp_path / "a.mode").write_text("name = A\ncode = a\n", encoding="utf-8")
+            assert CM.build(str(tmp_path), lg, True) == 0, key
+
+
 def test_a_godot_build_carries_the_code(mk, tmp_path):
     src = tmp_path / "src"
     src.mkdir()

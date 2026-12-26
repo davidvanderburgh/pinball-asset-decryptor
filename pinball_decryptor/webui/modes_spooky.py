@@ -400,7 +400,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         else:
             if not self._spk_file:
                 raise ValueError("no mode open")
-            if key not in SM.mk().KEYS:
+            if key == "code" or key not in SM.mk().KEYS:       # PAD-2495: the code page sets code
                 raise ValueError("unknown key %s" % key)
             vals = SM.read_mode(label, self._spk_file)
             if value and SM.key_kind(key) == "video_file":

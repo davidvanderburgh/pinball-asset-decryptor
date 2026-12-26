@@ -109,6 +109,8 @@ def test_the_page_edits_a_modes_code(tmp_path, monkeypatch, mfr, ns, cap, part):
         w.call("modes.%s_new" % ns, "Night Rush", "code")
         w.drain()
         assert st()["kind"] == "code"
+        with pytest.raises(Exception):                      # the code page sets it, never the form
+            w.call("modes.%s_set" % ns, "code", "another")
         got = w.call("modes.%s_code_text" % ns)
         assert "start(" in got["text"] and not got["error"]
         assert w.call("modes.%s_code_save" % ns, got["text"] + "\n(((\n") == {"ok": True}

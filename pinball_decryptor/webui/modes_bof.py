@@ -341,7 +341,7 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
         else:
             if not self._bof_file:
                 raise ValueError("no mode open")
-            if key not in BM.ms().KEYS:
+            if key == "code" or key not in BM.ms().KEYS:       # PAD-2495: the code page sets code
                 raise ValueError("unknown key %s" % key)
             vals = BM.read_mode(label, self._bof_file)
             vals[key] = value

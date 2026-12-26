@@ -46,7 +46,7 @@ GAME_NAMES = {"scooby_doo": "Scooby-Doo", "beetlejuice": "Beetlejuice",
 MAX_MODES = 24
 #: mode keys the form does not show: PAD-1675's video_mode is written by New video mode, and the mode's own page
 #: says what it plays
-NOT_ON_FORM = ("video_mode",)
+NOT_ON_FORM = ("video_mode", "code")
 #: the form's groups: every key of mkspkmodes.KEYS once, but NOT_ON_FORM
 FORM_GROUPS = (
     ("Mode", ("name", "title", "start", "start_count", "starts_on", "select_title", "shots", "points", "seconds", "ends_on", "complete",

@@ -382,7 +382,7 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
         else:
             if not self._pb_file:
                 raise ValueError("no mode open")
-            if key not in PM.ms().KEYS:
+            if key == "code" or key not in PM.ms().KEYS:       # PAD-2495: the code page sets code
                 raise ValueError("unknown key %s" % key)
             vals = PM.read_mode(label, self._pb_file)
             vals[key] = value

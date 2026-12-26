@@ -26,6 +26,8 @@ LANGS = collections.OrderedDict((
                    os.path.join(HERE, "godot", "pad_code.gd"))),
     ("freewpc", Lang("freewpc", "C", ".c", ".so", os.path.join(PB_SDK, "template_mode.c"),
                      os.path.join(PB_SDK, "pad_mode.h"))),
+    ("unity", Lang("unity", "C#", ".cs", ".dll", os.path.join(HERE, "unity", "template_mode.cs"),
+                   os.path.join(HERE, "unity", "PadCode.cs"))),
 ))
 
 
@@ -121,6 +123,8 @@ def calls(lg):
         text = f.read()
     if lg.ext == ".c":
         return set(re.findall(r"\(\*([a-z]\w*)\)\(", text.partition("typedef struct pad_mode")[2]))
+    if lg.ext == ".cs":
+        return set(re.findall(r"(?m)^    public [\w<>\[\]]+ ([a-z]\w*)\(", text.partition("class ModeApi")[2]))
     body = text.partition("class Api")[2]
     return set(re.findall(r"(?m)^(?:    def|\tfunc) ([a-z]\w*)\(", body))
 
@@ -226,7 +230,7 @@ def syntax(mode_dir, code, lg):
     if lg.ext == ".gd":
         src = source(mode_dir, code, lg)
         return _gd_syntax(src) or _unknown_call(_gd_plain(src.replace("\r\n", "\n")), lg)
-    if lg.ext == ".c":                          # the compiler says the rest, when it is built
+    if lg.ext in (".c", ".cs"):                 # the compiler says the rest, when it is built
         return _unknown_call(_c_plain(source(mode_dir, code, lg).replace("\r\n", "\n")), lg)
     if lg.ext != ".py":
         return None
@@ -298,7 +302,10 @@ def files_named(src, lg, have):
 
 # ------------------------------------------------------------------------------------------------- build
 #: a language's compiler, and the packages that carry it
-_TOOLS = {".c": ("gcc", {"apt-get": "gcc", "dnf": "gcc", "pacman": "gcc", "apk": "gcc musl-dev"})}
+_TOOLS = {".c": ("gcc", {"apt-get": "gcc", "dnf": "gcc", "pacman": "gcc", "apk": "gcc musl-dev"}),
+          ".cs": ("mcs", {"apt-get": "mono-mcs", "dnf": "mono-core", "pacman": "mono", "apk": "mono"})}
+#: what C# modes are built against: every title's PadModes.dll has the same ModeCode and ModeApi
+UNITY_API = os.path.join(HERE, "unity", "prebuilt", "scooby_doo", "PadModes.dll")
 
 
 def ensure_tool(lg):
@@ -319,7 +326,9 @@ def ensure_tool(lg):
 
 
 def build_command(tool, src, out, lg):
-    """No C library is linked: what a mode uses of it (strcmp, snprintf) is the game's own, whatever its version."""
+    """C: no C library is linked; what a mode uses of it (strcmp, snprintf) is the game's own, whatever its version."""
+    if lg.ext == ".cs":
+        return [tool, "-nologo", "-target:library", "-r:" + UNITY_API, "-out:" + out, src]
     return [tool, "-shared", "-fPIC", "-O1", "-g1", "-nostdlib", "-fno-stack-protector", "-U_FORTIFY_SOURCE", "-Wall",
             "-Werror=implicit-function-declaration", "-Werror=incompatible-pointer-types", "-Werror=int-conversion",
             "-Wl,-Bsymbolic", "-I", PB_SDK, "-o", out, src]

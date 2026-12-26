@@ -47,6 +47,7 @@ class StandIn : IBlocksHost {
     public double Now() { return BWatch.Clock(SMode.Now); }
     public void Log(string s) { Console.WriteLine(s); }
     public bool Playing() { return BallLive; }
+    public bool HasLamp(string name) { return !name.StartsWith("no "); }
     public bool InGame() { return BallLive; }
     public bool CanStart(IBMode m) { return BallLive; }
     public void Start(IBMode m, string why) { Log(m.BName + ": started by " + why); StartMode((SMode)m); }
@@ -110,20 +111,22 @@ class StandIn : IBlocksHost {
         if (!m.Running) return;
         m.Running = false;
         Log(m.Name + ": ended (" + why + "), " + m.Made + " shot(s), total " + m.Total);
-        if (m.Blk != null) P.Ended(m);
+        if (m.Blk != null) P.Ended(m, why);
     }
 
     public void Switch(string name) {
         if (!BallLive) return;
         if (P.MenuTakes(name)) { Log("BUTTON " + name + (P.MenuDown(name) ? " hidden" : " seen")); View(); return; }     // PAD-2369
         var ran = new HashSet<IBMode>(Modes.Where(x => x.Running).Cast<IBMode>());
-        foreach (var m in Modes)
+        foreach (var m in Modes) {
+            if (m.Running && P.CodeShot(m, name)) continue;      // PAD-2495
             if (m.Running && m.Shots.Contains(name)) {
                 m.Made++;
                 m.Total += Award(m.Points);
                 Log(m.Name + ": shot " + m.Made + " on " + name);
-                if (m.Blk != null) P.AnyShot(m);
+                if (m.Blk != null) P.AnyShot(m, name);
             }
+        }
         P.Switch(name, ran);
     }
 
@@ -166,6 +169,13 @@ static class Program {
             if (k.TryGetValue("shots", out v)) m.Shots = v.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
             string blk = f.Substring(0, f.Length - 5) + ".blk";
             if (File.Exists(blk)) m.Blk = new BProgram(File.ReadAllText(blk), m.Name);
+            if (k.TryGetValue("code", out v)) {                  // PAD-2495
+                try {
+                    var run = new CodeRun(Path.Combine(args[0], v + ".dll"), m.Name, g.Log);
+                    m.Blk = run.Program();
+                    g.Log(m.File + ": code " + run.File + ": " + string.Join(" ", run.Has.ToArray()));
+                } catch (Exception e) { g.Log(m.File + ": FAIL - its code " + v + ".cs cannot be read: " + e.Message); }
+            }
             g.Modes.Add(m);
         }
         g.P = new BPlayer(g, g.Modes.Cast<IBMode>());

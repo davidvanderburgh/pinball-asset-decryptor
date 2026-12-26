@@ -400,3 +400,65 @@ def test_c_code_is_built_and_a_mistake_names_its_line(tmp_path, capsys):
     assert (tmp_path / "good.so").is_file() and not (tmp_path / "bad.so").exists()
     assert not CM.stale(str(tmp_path), "good", lg) and CM.build(str(tmp_path), lg) == 1      # only the bad one again
     assert "good.c" not in capsys.readouterr().out
+
+
+# ============================================================================ C#: Spooky's Unity games
+CS = "using System;\nusing PadModes;\npublic class Mode : ModeCode {\n    int z; string s;\n%s\n}\n"
+CS_MODES = {
+    "rush": """    public override void idle(ModeApi m, string sw) { if (sw == "go" && m.can_start()) m.start(); }
+    public override void start(ModeApi m) { z = 0; m.log("started " + m.seconds_left() + " div " + m.div(7, 0)); }
+    public override bool shot(ModeApi m, string sw) { z++; m.score(500 * z); m.log("hit " + z + " total " + m.total()); if (z == 3) m.end(); return z == 2; }
+    public override void scored(ModeApi m, string sw) { m.log("scored " + sw); }
+    public override void end(ModeApi m, string why) { m.log("over with " + m.total()); }""",
+    "crash": """    public override void always(ModeApi m) { m.log("" + s.Length); }""",
+    "loop": """    public override void idle(ModeApi m, string sw) { if (sw == "spin") while (true) { try { z++; } catch (Exception) { } } }""",
+    "deep": """    int f(int a) { return f(a + 1) + 1; }
+    public override void idle(ModeApi m, string sw) { if (sw == "deep") m.log("" + f(1)); }"""}
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("mcs") or not shutil.which("mono"),
+                    reason="needs Linux mcs and mono")
+def test_csharp_modes_are_built_and_play_from_their_own_code(tmp_path, capsys):
+    import subprocess
+    CM = _load("pad_codemodes_t2495", os.path.join(MODES, "codemodes.py"))
+    lg, u, d = CM.LANGS["unity"], os.path.join(MODES, "unity"), tmp_path / "modes"
+    d.mkdir()
+    for n, body in CS_MODES.items():
+        (d / (n + ".mode")).write_text("name = %s\nseconds = 20\npoints = 100\nshots = ramp\ncode = %s\n" % (n.title(), n), encoding="utf-8")
+        (d / (n + ".cs")).write_text(CS % body, encoding="utf-8")
+    assert CM.build(str(d), lg) == 0, capsys.readouterr().out
+    exe = str(tmp_path / "PadModes.exe")            # as on the game: the runtime is the assembly PadModes
+    subprocess.run(["mcs", "-nologo", "-out:" + exe] + [os.path.join(u, n) for n in ("PadBlocks.cs", "PadCode.cs", "BlocksStandIn.cs")],
+                   check=True, stdout=subprocess.DEVNULL)
+    got = subprocess.run(["mono", exe, str(d), "Game Mode", "go", "ramp", "ramp", "ramp", "wait:1", "spin", "deep", "go", "ramp"],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, timeout=120)
+    said = got.stdout
+    assert got.returncode == 0, said
+    assert "Rush says: started 20 div 0" in said and "Rush says: over with 3100" in said, said     # 500+100, 1000, 1500
+    assert said.count("Rush says: scored ramp") == 2 and "Rush says: hit 2 total 1600" in said, said
+    assert said.count("Crash: crash.cs: always() failed: NullReferenceException") == 5, said
+    assert "Crash: its code crash.cs is switched off until the next power-up: it failed 5 times" in said, said
+    assert "Loop: its code loop.cs is switched off until the next power-up: idle() did not return after 2 s" in said, said
+    assert "Deep: deep.cs: idle() failed: StackOverflowException" in said, said
+    assert said.count("Rush says: started") == 2 and said.count("Rush says: hit 1 ") == 2, said    # the game went on
+
+    with open(str(d / "rush.cs"), "a", encoding="utf-8") as f:
+        f.write("class More { void f(ModeApi m) { m.scroe(5); } }\n")
+    line = (d / "rush.cs").read_text(encoding="utf-8").count("\n")
+    assert CM.build(str(d), lg, True) == 1
+    out = capsys.readouterr().out
+    assert "rush.cs: not built" in out and "rush.cs(%d," % line in out and "crash.cs: built" in out, out
+    assert (d / "crash.dll").is_file() and not (d / "rush.dll").exists()
+
+
+def test_the_unity_check_reads_csharp_and_the_build_carries_it(mk, tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "1_a.mode").write_text("name = A\nseconds = 20\npoints = 5000\ncode = a\n", encoding="utf-8")
+    (src / "a.cs").write_text(CS % "    public override void idle(ModeApi m, string sw) { m.start(); }", encoding="utf-8")
+    (src / "a.dll").write_bytes(b"MZ")
+    mk.stage(str(src), str(tmp_path / "pad"), mk.load_port("scooby_doo-2025.12.01.09"))
+    assert (tmp_path / "pad" / "modes" / "a.dll").read_bytes() == b"MZ"
+    CM = _load("pad_codemodes_t2495", os.path.join(MODES, "codemodes.py"))
+    (src / "a.cs").write_text(CS % "    // m.nope()\n    void f(ModeApi m) { m.hud(\"m.nope()\"); m.scroe(5); }", encoding="utf-8")
+    assert CM.syntax(str(src), "a", CM.LANGS["unity"]).endswith("there is no m.scroe()")

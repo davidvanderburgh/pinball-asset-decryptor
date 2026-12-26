@@ -14,7 +14,7 @@ CODED = ("spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")
 #: a title per language, and what its file ends in
 PAGES = [("ap", "apm", "ap_modes", "houdini"), ("dp", "dpm", "dp_modes", "big_lebowski"),
          ("spooky", "spk", "spooky_modes", "rick_and_morty"),
-         ("spooky", "spk", "spooky_modes", "legends_of_tera"), ("bof", "bof", "bof_modes", "dune"),
+         ("spooky", "spk", "spooky_modes", "legends_of_tera"), ("spooky", "spk", "spooky_modes", "scooby_doo"), ("bof", "bof", "bof_modes", "dune"),
          ("pb", "pb", "pb_modes", "queen")]
 
 

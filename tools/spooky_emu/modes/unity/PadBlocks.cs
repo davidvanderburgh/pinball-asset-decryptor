@@ -59,6 +59,7 @@ public interface IBlocksHost {
     void MenuHold(IBMode m, bool on);   // the ball held while a menu is open
     void Clip(IBMode m, string file, bool loop);          // over the whole screen; null: off
     Action GameShow(IBMode m, string name, Action over);  // -> what stops it; throws when it cannot play
+    bool HasLamp(string name);          // PAD-2495
 }
 
 public class BadProgram : Exception { public BadProgram(string s) : base(s) { } }
@@ -230,6 +231,7 @@ public class BProgram {
     public Dictionary<int, long> SvLast = new Dictionary<int, long>();
     public int NTimers;
     public List<string> Files = new List<string>();
+    public CodeRun Code;                 // PAD-2495: the mode's own code, over a program that is empty
     public List<int> Stock = new List<int>();
     public Dictionary<string, List<string>> Names = new Dictionary<string, List<string>> {
         { "bsw", new List<string>() }, { "blamp", new List<string>() }, { "bcoil", new List<string>() },
@@ -575,7 +577,10 @@ public class BPlayer {
     public const string OwnLamp = "lamp", OwnLit = "lit";
     public const int Shows = 8, LineWords = 0, LineHud = 1, LineAward = 5, LineAwardSub = 6;
     readonly IBlocksHost h;
+    internal IBlocksHost Host { get { return h; } }
     public List<IBMode> Modes;
+    readonly List<IBMode> coded;                                 // PAD-2495: those with code of their own (PadCode.cs)
+    public bool Paused;                                          // PAD-2495: the modes' clocks stand still: no tick()
     public List<IBMode> Every;                                   // PAD-2240: every mode, for startn / endn
     readonly HashSet<string> played = new HashSet<string>();    // "<player>|<game mode>"
     HashSet<string> gmRunning;
@@ -588,13 +593,15 @@ public class BPlayer {
         Every = modes.ToList();
         Modes = Every.Where(m => m.Blocks != null).ToList();
         BWatch.Open(Modes, h);
+        coded = Modes.Where(m => m.Blocks.Code != null).ToList();
+        foreach (var m in coded) m.Blocks.Code.Attach(this, m);
     }
 
     // ------------------------------------------------------------------ PAD-2133: saved progress
     public SavedStore Store;                 // null when the Saved Progress row is off
     public Func<int> PlayerUp;               // the player up (1..), 0 when no game is on; null: h.Player()
 
-    int Up() { return PlayerUp != null ? PlayerUp() : h.Player(); }
+    internal int Up() { return PlayerUp != null ? PlayerUp() : h.Player(); }
 
     // pbblocks.h pb_saved: what each mode's saved variables became is put in the store (a "saved" one as the player's
     // it was read for, a "saved_all" one as everyone's), then, for another player p (0: none up) or after a Clear,
@@ -677,7 +684,7 @@ public class BPlayer {
         foreach (var s in m.Blocks.Scripts.ToList()) if (s.Hat.W == kind) Run(m, s.Body);
     }
 
-    long Val(IBMode m, BVal v) {
+    internal long Val(IBMode m, BVal v) {
         var b = m.Blocks;
         switch (v.W) {
             case "n": return v.N;
@@ -719,7 +726,7 @@ public class BPlayer {
         return 0;
     }
 
-    bool Cond(IBMode m, BCond c) {
+    internal bool Cond(IBMode m, BCond c) {
         var b = m.Blocks;
         switch (c.W) {
             case "cmp": {
@@ -760,7 +767,7 @@ public class BPlayer {
         h.Redraw();
     }
 
-    void Stmt(IBMode m, BStmt s) {
+    internal void Stmt(IBMode m, BStmt s) {
         var b = m.Blocks;
         if (s.W == "at") {
             BWatch w;
@@ -953,6 +960,7 @@ public class BPlayer {
                 break;
             case "gshow": { var n = b.NameOf("bgshow", s.I[0]); if (n != null && !b.Ending) GameShow(m, n); break; }
             case "log": h.Log(m.BName + " says: " + s.T); break;
+            case "code": if (b.Code != null) b.Code.PlaceOf(s.T); break;      // PAD-2495
             case "logn": h.Log(m.BName + " says: " + s.T + " = " + Val(m, s.V)); break;
         }
     }
@@ -1187,14 +1195,15 @@ public class BPlayer {
             if (b.Scripts[i].Hat.W == "every") b.EveryNext[i] = now + b.Scripts[i].Hat.I[0] / 1000.0;
         b.Prog = null; b.PanelOn = true;
         if (b.Lit != null) { b.Lit = null; Give(m, -1, OwnLit, false); }
+        if (b.Code != null) { b.Code.Started(now); b.Code.Start(); }     // PAD-2495
         Hat(m, "start");
     }
 
     // The mode ends: its end scripts, then what it took while it ran goes back.
-    public void Ended(IBMode m) {
+    public void Ended(IBMode m, string why) {
         var b = m.Blocks;
         b.Ending = true;
-        try { Hat(m, "end"); } finally { b.Ending = false; }
+        try { if (b.Code != null) b.Code.End(why ?? "completion"); Hat(m, "end"); } finally { b.Ending = false; }
         foreach (var s in b.Shows.Where(kv => kv.Value.Run).Select(kv => kv.Key).ToList()) b.Shows.Remove(s);
         GameShowsOff(m);
         Give(m, -1, null, true);
@@ -1203,7 +1212,30 @@ public class BPlayer {
         LetGo(m);
     }
 
-    public void AnyShot(IBMode m) { if (m.BRunning) Hat(m, "anyshot"); }
+    public void AnyShot(IBMode m, string name) {
+        if (!m.BRunning) return;
+        if (m.Blocks.Code != null) m.Blocks.Code.Scored(name);
+        Hat(m, "anyshot");
+    }
+
+    // PAD-2495: a hit while m runs, before the form sees it -> whether its code took it.
+    public bool CodeShot(IBMode m, string name) {
+        var b = m.Blocks;
+        if (b == null || b.Code == null) return false;
+        var names = b.Names["bsw"];
+        int sw = names.IndexOf(name);
+        if (sw < 0) { names.Add(name); sw = names.Count - 1; }
+        long x; b.Hits.TryGetValue(sw, out x); b.Hits[sw] = x + 1;
+        return b.Code.Shot(name);
+    }
+
+    void CodeTick(double now, bool inGame) {
+        foreach (var m in coded) {
+            var c = m.Blocks.Code;
+            if (inGame && now >= c.NextAlways) { c.NextAlways = now + 0.095; c.Always(); }
+            if (m.BRunning && !Paused && Menu == null && now >= c.NextTick) { c.NextTick = now + 0.095; c.Tick(); }
+        }
+    }
 
     // A switch made while a ball is in play; ran: the modes that ran before the switch.
     public void Switch(string name, ICollection<IBMode> ran) {
@@ -1211,6 +1243,10 @@ public class BPlayer {
         foreach (var m in Modes) {
             var b = m.Blocks;
             bool was = ran.Contains(m);
+            if (b.Code != null) {                // PAD-2495: its hits while it runs were CodeShot's
+                if (!was && !m.BRunning) b.Code.Idle(name);
+                continue;
+            }
             int sw = b.Names["bsw"].IndexOf(name);
             if (was && sw >= 0) { long x; b.Hits.TryGetValue(sw, out x); b.Hits[sw] = x + 1; }
             foreach (var sc in b.Scripts.ToList()) {
@@ -1247,6 +1283,7 @@ public class BPlayer {
             var b = m.Blocks;
             b.CStep = new int[b.CStep.Length];
             b.Chain = 0;
+            if (b.Code != null) b.Code.Ball("end");
             Hat(m, "ballend");
             LetGo(m);                        // PAD-2369
         }
@@ -1264,8 +1301,9 @@ public class BPlayer {
     public void BallStart() {
         ballDone = false;
         lastBalls = -1;
-        if (gmRunning == null && GmNames().Count > 0) gmRunning = new HashSet<string>();
+        if (gmRunning == null && (coded.Count > 0 || GmNames().Count > 0)) gmRunning = new HashSet<string>();
         Saved(Up());                         // PAD-2133: the ball's player's saved values
+        foreach (var m in coded) m.Blocks.Code.Ball("start");
     }
 
     public void GameStart() {
@@ -1280,6 +1318,7 @@ public class BPlayer {
             b.ClearGame();
         }
         Saved(Up());                         // PAD-2133: everyone's saved values, and player 1's
+        foreach (var m in coded) m.Blocks.Code.Ball("game");
     }
 
     // ------------------------------------------------------------------ in the place of the game's modes (PAD-2042)
@@ -1361,10 +1400,11 @@ public class BPlayer {
         paintedAt = now;
         bool inGame = h.InGame();
         int balls = h.Balls();
-        if (inGame && balls >= 0 && balls < lastBalls) foreach (var m in Modes) Hat(m, "drain");
+        if (inGame && balls >= 0 && balls < lastBalls) foreach (var m in Modes) { if (m.Blocks.Code != null) m.Blocks.Code.Ball("drain"); Hat(m, "drain"); }
         lastBalls = balls;
         if (inGame && now - polled >= 0.1) { polled = now; PollGameModes(); }
         if (placeAfter.Count > 0) PlaceTick(inGame);
+        CodeTick(now, inGame);
         if (Store != null) Saved(Up());      // PAD-2133: a change put in the store; another player up
         MenuTick(now);                       // PAD-2369
         bool up = Up() > 0;
@@ -1412,8 +1452,9 @@ public class BPlayer {
 
     void PollGameModes() {
         var names = GmNames();
-        if (names.Count == 0) return;
-        var on = new HashSet<string>(h.GameModes().Where(names.Contains));
+        if (names.Count == 0 && coded.Count == 0) return;
+        // PAD-2495: code hears of every one of the game's modes
+        var on = new HashSet<string>(h.GameModes().Where(n => coded.Count > 0 || names.Contains(n)));
         if (gmRunning != null) {
             int up = h.Player();
             foreach (var n in on.Where(x => !gmRunning.Contains(x)).OrderBy(x => x, StringComparer.Ordinal).ToList()) {
@@ -1430,6 +1471,7 @@ public class BPlayer {
     }
 
     void PlayedHat(string name, int ended) {
+        foreach (var m in coded) m.Blocks.Code.GameMode(name, ended == 0);
         foreach (var m in Modes)
             foreach (var sc in m.Blocks.Scripts.ToList())
                 if (sc.Hat.W == "played" && m.Blocks.NameOf("bgm", sc.Hat.I[0]) == name && sc.Hat.I[1] == ended) Run(m, sc.Body);

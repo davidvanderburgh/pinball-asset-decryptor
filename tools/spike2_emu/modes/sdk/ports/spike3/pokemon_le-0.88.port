@@ -721,3 +721,88 @@ site  start_menu_open          0x004f05e0 0xd10743ff 0xf9400085
 site  start_menu_count         0x0064bb70 0xd2800121 0x52800020
 site  start_menu_count_press   0x0064c1e0 0xd2800120 0xf9005a60
 value start_menu_secs_at       440
+# PAD-2506: the starts of the game's own modes (spike3_blocks, from the game program)
+# A mode of ours holds these off, runs in the place of one, or waits until some are completed. The audits
+# are the game's own count of each: started, completed.
+site  block_start_20   0x005e4de0 0xa9be53f3 0xaa0003f4
+text  block_name_20    Feature Pikachu
+site  block_start_21   0x005e7030 0xa9be53f3 0xaa0003f4
+text  block_name_21    Feature Squirtle
+site  block_start_22   0x005e8d00 0xa9be53f3 0xaa0003f4
+text  block_name_22    Feature Charmander
+site  block_start_23   0x005ea350 0xa9be53f3 0xaa0003f4
+text  block_name_23    Feature Bulbasaur
+site  block_start_26   0x0054c780 0xa9bd53f3 0xaa0003f3
+text  block_name_26    Story Bulbasaur 1
+value place_audit_started_26  164
+value place_audit_completed_26  165
+site  block_start_27   0x00550640 0xa9bd53f3 0xaa0003f3
+text  block_name_27    Story Bulbasaur 2
+value place_audit_started_27  166
+value place_audit_completed_27  167
+site  block_start_28   0x00554330 0xa9bd53f3 0xaa0003f3
+text  block_name_28    Story Charmander 1
+value place_audit_started_28  176
+value place_audit_completed_28  177
+site  block_start_29   0x005583a0 0xa9bd53f3 0xaa0003f4
+text  block_name_29    Story Charmander 2
+value place_audit_started_29  178
+value place_audit_completed_29  179
+site  block_start_30   0x0055ca20 0xa9bd53f3 0xaa0003f4
+text  block_name_30    Story Pikachu 1
+value place_audit_started_30  172
+value place_audit_completed_30  173
+site  block_start_31   0x0055fe70 0xa9bd53f3 0xaa0003f4
+text  block_name_31    Story Pikachu 2
+value place_audit_started_31  174
+value place_audit_completed_31  175
+site  block_start_32   0x00564410 0xa9bd53f3 0xaa0003f3
+text  block_name_32    Story Squirtle 1
+value place_audit_started_32  168
+value place_audit_completed_32  169
+site  block_start_33   0x00569670 0xa9bd53f3 0xaa0003f3
+text  block_name_33    Story Squirtle 2
+value place_audit_started_33  170
+value place_audit_completed_33  171
+site  block_start_34   0x00570850 0xa9bd53f3 0xaa0003f4
+text  block_name_34    Story Wizard 1
+value place_audit_started_34  193
+value place_audit_completed_34  194
+site  block_start_35   0x0056b5a0 0xf9400003 0xd28ca001
+text  block_name_35    Story Wizard 1 Hurry Up
+site  block_start_36   0x00576180 0xb00164a1 0xf9461c21
+text  block_name_36    Story Wizard 2
+site  block_start_41   0x00533ad0 0xa9bf7bf3 0xaa0003f3
+text  block_name_41    Battle Coast
+value place_audit_started_41  187
+value place_audit_completed_41  188
+site  block_start_42   0x00535910 0xa9bf7bf3 0xaa0003f3
+text  block_name_42    Battle Desert
+value place_audit_started_42  191
+value place_audit_completed_42  192
+site  block_start_43   0x00537720 0xa9bf7bf3 0xaa0003f3
+text  block_name_43    Battle Forest
+value place_audit_completed_43  186
+site  block_start_44   0x005397b0 0xa9bf7bf3 0xaa0003f3
+text  block_name_44    Battle Mountain
+value place_audit_started_44  189
+value place_audit_completed_44  190
+site  block_start_45   0x0051d2e0 0xa9be53f3 0xaa0003f4
+text  block_name_45    Area Catch
+site  block_start_49   0x0053e650 0xa9bd53f3 0xaa0003f3
+text  block_name_49    Battle Wizard
+site  block_start_50   0x00584180 0xa9bd53f3 0xaa0003f4
+text  block_name_50    Team Rocket Wizard
+site  block_start_51   0x00549130 0xa9bf7bf3 0xaa0003f3
+text  block_name_51    Pokemon Master
+# PAD-2506 end
+
+# PAD-2506: the mini-wizards a mode may hand over, by the number of the game's own mode (rule / gmode rows)
+text  wizard_name_1  Battle Wizard
+value wizard_mode_1  49
+text  wizard_name_2  Story Wizard 1
+value wizard_mode_2  34
+text  wizard_name_3  Story Wizard 2
+value wizard_mode_3  36
+text  wizard_name_4  Team Rocket Wizard
+value wizard_mode_4  50

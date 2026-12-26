@@ -675,3 +675,64 @@ data  gmode_lit_16  0x00862658
 # the shooter lane's switch: the ball leaving it starts the mode picked on the BALL line
 value shooter_lane_switch  34
 # PAD-2379 end
+# PAD-2506: the starts of the game's own modes (spike3_blocks, from the game program)
+# A mode of ours holds these off, runs in the place of one, or waits until some are completed. The audits
+# are the game's own count of each: started, completed.
+site  block_start_1    0x001c9550 0xa9bd53f3 0x528004e0
+text  block_name_1     Bicycle Girl
+value place_audit_started_1  238
+value place_audit_completed_1  240
+site  block_start_3    0x00217560 0xa9bd53f3 0xf90017fe
+text  block_name_3     Barn
+value place_audit_started_3  246
+value place_audit_completed_3  249
+site  block_start_4    0x00217eb0 0xa9bd53f3 0xf90017fe
+text  block_name_4     CDC
+value place_audit_started_4  250
+value place_audit_completed_4  253
+site  block_start_5    0x0021d1f0 0xa9bd53f3 0xf90017fe
+text  block_name_5     Riot
+value place_audit_started_5  254
+value place_audit_completed_5  257
+site  block_start_6    0x002217f0 0xa9bd53f3 0xf90017fe
+text  block_name_6     Tunnel
+value place_audit_started_6  258
+value place_audit_completed_6  261
+site  block_start_7    0x0020f400 0xa9bd53f3 0xf90017fe
+text  block_name_7     Arena
+value place_audit_started_7  262
+value place_audit_completed_7  265
+site  block_start_8    0x0025afb0 0xa9bd53f3 0xaa0003f3
+text  block_name_8     Terminus
+value place_audit_started_8  267
+value place_audit_completed_8  269
+site  block_start_9    0x00234570 0xa9be53f3 0xf9000ffe
+text  block_name_9     Prison Attack
+value place_audit_started_9  272
+value place_audit_completed_9  274
+site  block_start_11   0x0024ce40 0xa9bd53f3 0xb00030f3
+text  block_name_11    Siege
+value place_audit_started_11  284
+value place_audit_completed_11  286
+site  block_start_12   0x00266960 0xa9bc53f3 0xf9001ffe
+text  block_name_12    Well Attack
+value place_audit_started_12  288
+value place_audit_completed_12  290
+site  block_start_14   0x001f9af0 0xa9bd53f3 0x528006a0
+text  block_name_14    Horde
+value place_audit_started_14  331
+site  block_start_15   0x002047b0 0xa9bd53f3 0x52800740
+text  block_name_15    Last Man Standing
+value place_audit_started_15  335
+site  block_start_16   0x00270de0 0xa9bf7bf3 0xaa0003f3
+text  block_name_16    All Out War
+value place_audit_started_16  342
+# PAD-2506 end
+
+# PAD-2506: the mini-wizards a mode may hand over, by the number of the game's own mode (rule / gmode rows)
+text  wizard_name_1  Horde
+value wizard_mode_1  14
+text  wizard_name_2  Last Man Standing
+value wizard_mode_2  15
+text  wizard_name_3  Siege
+value wizard_mode_3  11

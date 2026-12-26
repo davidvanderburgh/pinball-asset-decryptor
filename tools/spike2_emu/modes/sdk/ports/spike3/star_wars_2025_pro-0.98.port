@@ -661,3 +661,137 @@ rule 74  0x008b1810 Han 4
 rule 75  0x008afd98 Droids 4
 rule 76  0x008b51d8 Not A Jedi Yet
 rule 77  0x008b6bc0 Ewok Encounter
+# PAD-2506: the starts of the game's own modes (spike3_blocks, from the game program)
+# A mode of ours holds these off, runs in the place of one, or waits until some are completed. The audits
+# are the game's own count of each: started, completed.
+site  block_start_6    0x002f6ba0 0x90002e81 0xf9476421
+text  block_name_6     Never Tell Me The Odds
+value place_audit_started_6  162
+site  block_start_7    0x002c2300 0xa9bc53f3 0xaa0003f3
+text  block_name_7     Escape Bespin
+value place_audit_started_7  161
+site  block_start_10   0x002c8c80 0xa9bd53f3 0xd0fffd41
+text  block_name_10    Hyperspace Loops
+site  block_start_12   0x002ed120 0xa9bb53f3 0xaa0003f3
+text  block_name_12    Death Star Victory
+site  block_start_14   0x002eff90 0xa9bb53f3 0xaa0003f3
+text  block_name_14    Death Star 2 Victory
+site  block_start_18   0x002b9a90 0xa9bd53f3 0x52800034
+text  block_name_18    Character Mission Yoda 1
+site  block_start_19   0x002bb690 0xa9bd53f3 0xa9015bf5
+text  block_name_19    Character Mission Yoda 2
+site  block_start_20   0x002bd180 0x52800061 0xa9bd53f3
+text  block_name_20    Character Mission Yoda 3
+site  block_start_21   0x002b52f0 0x52800021 0xb900c001
+text  block_name_21    Character Mission Luke 1
+site  block_start_22   0x002b5c00 0x52800041 0xb900c001
+text  block_name_22    Character Mission Luke 2
+site  block_start_23   0x002b6520 0x52800061 0xb900c001
+text  block_name_23    Character Mission Luke 3
+site  block_start_25   0x002aed20 0x52800043 0xd2800102
+text  block_name_25    Character Mission Droids 2
+site  block_start_26   0x002af6c0 0x52800063 0xd2800102
+text  block_name_26    Character Mission Droids 3
+site  block_start_27   0x002b1a60 0x52800022 0xb901441f
+text  block_name_27    Character Mission Lando 1
+site  block_start_28   0x002b2380 0x52800042 0xb901441f
+text  block_name_28    Character Mission Lando 2
+site  block_start_29   0x002b2cc0 0x52800062 0xb901441f
+text  block_name_29    Character Mission Lando 3
+site  block_start_30   0x002aff30 0x52800021 0xa9bf7bf3
+text  block_name_30    Character Mission Han 1
+site  block_start_31   0x002b08c0 0x52800041 0xa9bf7bf3
+text  block_name_31    Character Mission Han 2
+site  block_start_32   0x002b11c0 0x52800061 0xa9bf7bf3
+text  block_name_32    Character Mission Han 3
+site  block_start_33   0x002a9770 0xa9bd53f3 0x52800034
+text  block_name_33    Character Mission Chewbacca 1
+site  block_start_34   0x002ab920 0xa9bd53f3 0xa9015bf5
+text  block_name_34    Character Mission Chewbacca 2
+site  block_start_35   0x002ada80 0x52800061 0xa9bd53f3
+text  block_name_35    Character Mission Chewbacca 3
+site  block_start_36   0x002b35b0 0x52800021 0xb900c001
+text  block_name_36    Character Mission Leia 1
+site  block_start_37   0x002b3f90 0x52800041 0xb900c001
+text  block_name_37    Character Mission Leia 2
+site  block_start_38   0x002b4940 0x52800061 0xb900c001
+text  block_name_38    Character Mission Leia 3
+site  block_start_39   0x002b6e50 0x52800021 0xb900c001
+text  block_name_39    Character Mission Obi Wan 1
+site  block_start_40   0x002b76e0 0x52800041 0xb900c001
+text  block_name_40    Character Mission Obi Wan 2
+site  block_start_41   0x002b7fa0 0x52800061 0xb900c001
+text  block_name_41    Character Mission Obi Wan 3
+site  block_start_43   0x002c3c30 0xa9bd53f3 0xaa0003f3
+text  block_name_43    Falcon Cloud City
+site  block_start_44   0x002c4d90 0xa9bd53f3 0xaa0003f3
+text  block_name_44    Falcon Dogfight
+site  block_start_45   0x002c6fa0 0xa9bd53f3 0xaa0003f3
+text  block_name_45    Falcon Lightspeed
+site  block_start_47   0x002c80c0 0xa9bd53f3 0xaa0003f3
+text  block_name_47    Falcon Thats No Moon
+site  block_start_49   0x002e3af0 0xa9bd53f3 0xaa0003f3
+text  block_name_49    Sarlacc Rancor
+site  block_start_50   0x002dfa80 0xa9bd53f3 0xd0fffd22
+text  block_name_50    Sarlacc Jabbas Palace
+site  block_start_51   0x002e1670 0xa9bd53f3 0x90fffd22
+text  block_name_51    Sarlacc Lukes Gift
+site  block_start_52   0x002e69b0 0x90002f01 0xf9476421
+text  block_name_52    Vader Bounty Hunters
+site  block_start_53   0x002e6880 0x90002f01 0xf9476421
+text  block_name_53    Vader Emperors Guidance
+site  block_start_54   0x002e7010 0xf0002ee1 0xf9476421
+text  block_name_54    Vader Emperors Orders
+site  block_start_55   0x002e6c00 0x90002f01 0xf9476421
+text  block_name_55    Vader Family Reunion
+site  block_start_56   0x002e6d40 0x90002f01 0xf9476421
+text  block_name_56    Vader Grand Moff Tarkin
+site  block_start_57   0x002e6750 0x90002f01 0xf9476421
+text  block_name_57    Vader Lack Of Faith
+site  block_start_58   0x002e6ae0 0x90002f01 0xf9476421
+text  block_name_58    Vader Lord Vader Arrives
+site  block_start_59   0x002e6e90 0x90002f01 0xf9476421
+text  block_name_59    Vader Death Star II Plans
+site  block_start_60   0x002de1d0 0xa9bd53f3 0xaa0003f3
+text  block_name_60    Sarlacc Escape
+value place_audit_started_60  159
+value place_audit_completed_60  160
+site  block_start_69   0x002d9ea0 0xa9bf7bf3 0xaa0003f3
+text  block_name_69    Yoda 4
+value place_audit_started_69  163
+value place_audit_completed_69  164
+site  block_start_70   0x002ca6b0 0xa9bf7bf3 0xaa0003f3
+text  block_name_70    Chewie 4
+value place_audit_started_70  165
+value place_audit_completed_70  166
+site  block_start_71   0x002d77e0 0xa9bf7bf3 0xaa0003f3
+text  block_name_71    Obi Wan 4
+value place_audit_started_71  169
+value place_audit_completed_71  170
+site  block_start_72   0x002d4e50 0xa9bf7bf3 0xaa0003f3
+text  block_name_72    Luke 4
+value place_audit_started_72  171
+value place_audit_completed_72  172
+site  block_start_73   0x002cf2f0 0xa9bf7bf3 0xaa0003f3
+text  block_name_73    Lando 4
+value place_audit_started_73  175
+value place_audit_completed_73  176
+site  block_start_74   0x002cc8b0 0xa9bf7bf3 0xaa0003f3
+text  block_name_74    Han 4
+value place_audit_started_74  177
+value place_audit_completed_74  178
+site  block_start_75   0x002bfe60 0xa9bf7bf3 0xaa0003f3
+text  block_name_75    Droids 4
+value place_audit_started_75  173
+value place_audit_completed_75  174
+site  block_start_76   0x002e9700 0xa9bf7bf3 0xaa0003f3
+text  block_name_76    Not A Jedi Yet
+value place_audit_started_76  157
+value place_audit_completed_76  158
+site  block_start_77   0x002fb480 0xa9bf7bf3 0xaa0003f3
+text  block_name_77    Ewok Encounter
+# PAD-2506 end
+
+# PAD-2506: the mini-wizards a mode may hand over, by the number of the game's own mode (rule / gmode rows)
+text  wizard_name_1  Not A Jedi Yet
+value wizard_mode_1  76

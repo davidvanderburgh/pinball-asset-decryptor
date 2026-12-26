@@ -1268,6 +1268,28 @@ def _challenge_cannot(key, label, port=None):
                           "the emulator, so it cannot here yet." % label),)
 
 
+#: PAD-2506: the Spike 3 builds where a mode of ours was seen to hold the game's own modes off in the emulator: a mode of
+#: the game's asked for by its own start while ours ran did not start, and asked for again with ours over it did
+#: (tools/spike3_emu/proofs/rulesproof.sh). The Spike 2 builds need no list: every port's starts were run there.
+HOLD_PROVEN = frozenset({
+    "pokemon_le-0.88/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): rule 32 asked for while ours ran: did not start; asked for again after it: started
+    "fallout_le-0.83/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Find The Target (21) did not start while ours ran, started after it; held off for a whole game of ours
+    "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Soundwave (14) did not start while ours ran, started after it; held off for a whole game of ours
+    "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Oi Mania (5) did not start in a game of ours; started with nothing of ours running
+})
+
+
+def _hold_cannot(key, label, port=None):
+    """PAD-2506: the ``cannot`` entry for keeping the game's own modes from starting on build ``key``, or ()."""
+    if not key.endswith("/spike3") or key in HOLD_PROVEN:    # parity: Spike 2's ports were each proven as they were made
+        return ()
+    if not _game_modes(port):
+        return (("hold", "The app has not found how %s starts its own modes, so a mode of yours cannot hold them off "
+                         "there. It gives way to them instead." % label),)
+    return (("hold", "The app has found how %s starts its own modes but has not yet seen a mode of yours hold them off "
+                     "in the emulator. It gives way to them instead." % label),)
+
+
 #: PAD-710: a mode in the place of one of the game's own modes (the mode file's ``in_place_of``, a blocks mode's When the
 #: game starts one of its modes; MODE_SDK.md "A mode in the place of one of the game's"). The builds where it was seen
 #: in the emulator: the game's START of its mode (called as its rules call it) taken, the mode run in its place, and
@@ -1364,9 +1386,30 @@ PLACE_PROVEN = frozenset({
     "sword_of_rage_le-1.18",         # PAD-714 run fcpp: Sand Worm (0): starts 0 -> 1, won: stopped 0 -> 1, wins 0 -> 1; the game played on
     "turtles_pro-1.58",              # PAD-714 run fcpp: Training Level Two (0): starts 0 -> 1, won: stopped 0 -> 1, wins 0 -> 1; the game played on
     "uncanny_xmen_le-0.97",          # PAD-714 run f2plain: Fastball Special (0): its books: STARTED audit 0 -> 1, COMPLETED audit 0 -> 1; the game played on
+    "pokemon_le-0.88/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): rule 26: ran in its place, STARTED audit 164 and COMPLETED 165 counted
+    "fallout_le-0.83/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Gulper (22): ran in its place, STARTED audit 261 and COMPLETED 262 counted
+    "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Stunt Loop (7): ran in its place, its two audits counted
+    "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Super Loops (3): ran in its place, STARTED audit 217 counted (it keeps no COMPLETED)
 })
 #: PAD-710: what counting as the game's mode needs: the game's own mode framework (mode_framework.py)
 PLACE_COUNT_NEEDS = (("mode_player",), (), ("mode_slot_stop", "mode_stopped_at"))
+
+
+def _seen_running(port, i):
+    """PAD-2506: True when the 64-bit runtime can ask whether the game's mode ``i`` runs (pad_mode_runtime.c's
+    gm_running64): its `rule` row's running virtual on a C++ title, and on a plain-C one the flag, process or byte of
+    the `gmode` row with the same start. Spike 3 only: the 32-bit runtime hooks the modes' stops instead."""
+    if not port or port.get("arch") != "a64":       # parity: Spike 2's runtime sees a mode end by its stop
+        return False
+    if i in port["rule"]:
+        return "stock_slot_running" in port["value"]
+    start = port["site"].get("block_start_%d" % i)
+    for site, at in port["site"].items():
+        n = site[len("gmode_start_"):] if site.startswith("gmode_start_") else ""
+        if n.isdigit() and start and at[0] == start[0]:
+            return any("gmode_%s_%s" % (k, n) in port[kind] for k in ("flag", "proc", "on", "is")
+                       for kind in ("value", "data", "site"))
+    return False
 
 
 def _place_counts(port):
@@ -1405,6 +1448,8 @@ def _places(port):
             c = counts
         elif _plain_books(port, i):
             c = True
+        elif _seen_running(port, i):                 # PAD-2506: Spike 3's modes with no books of their own
+            c = False
         else:
             continue
         if roster and name.startswith("Battle vs"):
@@ -1525,6 +1570,9 @@ DONE_PROVEN = frozenset({
     "uncanny_xmen_pro-0.98",        # PAD-747 sweep: Fastball Special (0) completed - its COMPLETED audit - and a mode file waiting for 1 started on it
     "venom_le-1.07",                # PAD-747 sweep: Riot Mode (12) completed - its stop through its vtable, completed - and a mode file waiting for 1 started on it
     "venom_pro-1.07",               # PAD-747 sweep: Riot Mode (12) completed - its stop through its vtable, completed - and a mode file waiting for 1 started on it
+    "pokemon_le-0.88/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): rule 26 completed (its COMPLETED audit): a mode waiting for 1 started
+    "fallout_le-0.83/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Gulper (22) completed (its COMPLETED audit): a mode waiting for 1 started
+    "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Stunt Loop (7) completed (its COMPLETED audit): a mode waiting for 1 started
 })
 #: PAD-747: the ids of a plain-C build's modes with books and no start (pad_mode_runtime.c's DONE_EXTRA + n), at most
 DONE_EXTRA, DONE_EXTRA_MAX = 128, 128
@@ -1637,6 +1685,8 @@ WITH_PROVEN = frozenset({
     "uncanny_xmen_pro-0.98",         # PAD-1537 rig (plain C): Sentinel Hurry Up (1) - its start seen; a test call cannot run it (it takes the mode's object)
     "venom_le-1.07",                 # PAD-1537 rig: Mini Mode 01 (19) followed twice
     "venom_pro-1.07",                # PAD-1537 rig: Mini Mode 01 (19) followed once, its second START refused by the game
+    "pokemon_le-0.88/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): rule 32: started with it, ended with it as the ball ended
+    "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Oi Mania (5): started with it, ended with it as the ball ended
 })
 
 
@@ -1651,7 +1701,7 @@ def _follows(port):
     done = {i for i, _nm in _done_modes(port)}
     out = []
     for i, name, _on in _game_modes(port):
-        if port["data"].get("block_obj_%d" % i) and counts:
+        if (port["data"].get("block_obj_%d" % i) and counts) or _seen_running(port, i):
             ends = "stop"
         elif i in done:
             ends = "completed"
@@ -2142,7 +2192,7 @@ def _wizard_route(port):
         return 1
     if "wizard_obj_1" in port["data"] and all(n in port["value"] for n in WIZARD_MODE_NEEDS):
         return 2
-    if "wizard_go_1" in port["site"]:
+    if "wizard_go_1" in port["site"] or "wizard_mode_1" in port["value"]:      # PAD-2506: Spike 3 names its modes
         return 3
     return 0
 
@@ -2154,6 +2204,8 @@ def _wizard_whole(port, route, n):
     if route == 2:
         return "wizard_obj_%d" % n in port["data"]
     if route == 3:
+        if "wizard_mode_%d" % n in port["value"]:           # PAD-2506: started and watched as the mode it is
+            return True
         if "wizard_go_%d" % n not in port["site"]:
             return False
         if "wizard_flag_%d" % n in port["value"]:
@@ -2207,6 +2259,8 @@ NO_GAME_WIZARDS = {
     "star_wars_elg": "Jedi Multiball is its only wizard mode",
     # a game of its own (not the 2022 Bond's films): 007 Mode, its three multiballs started, is its only one
     "james_bond_60th_le": "007 Mode is its only wizard mode",
+    # PAD-2506: Spike 3; its program's own modes are multiballs, vaults, features and radio songs, none a wizard
+    "fallout_le": "no wizard mode is in its program yet",
 }
 
 
@@ -3250,6 +3304,9 @@ def read_port(path):
     out["lamp"] = []                      # item mode-leds: [(name, (r, g, b) light ids, shot mask)]
     out["cablamp"] = []                   # PAD-1040: the cabinet's expression lights [(name, (r, g, b), u)]
     out["switch"] = []                    # shots from switches: [(switch id, shot mask, name)]
+    out["rule"] = {}                      # PAD-2506: {id: name} the C++ titles' own modes (`rule <id> <ptr> [@obj] <name>`)
+    from . import mode_runtime
+    out["arch"] = mode_runtime.port_arch(path)
     body = False
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         for raw in f:
@@ -3280,6 +3337,9 @@ def read_port(path):
                 elif key in ("scene", "text"):
                     name, _, words = rest.partition(" ")
                     out[key][name] = words.strip()
+                elif key == "rule":
+                    n, _ptr, name = rest.split(None, 2)
+                    out["rule"][int(n)] = re.sub(r"^@\S+\s+", "", name).strip()
                 elif key == "event":              # item 147: `event <name> <bus id>` or `event <name> site <site>`
                     w = rest.split("#", 1)[0].split()
                     if len(w) >= 3 and w[1] == "site":
@@ -3540,6 +3600,8 @@ def profile_from_port(path):
     cannot += list(_building_cannot(key, label, port))       # PAD-589
     cannot += list(_roster_cannot(key, label, port))         # PAD-589
     cannot += list(_challenge_cannot(key, label, port))      # PAD-615
+    held = () if _hold_cannot(key, label, port) else _game_modes(port)
+    cannot += list(_hold_cannot(key, label, port))           # PAD-2506
     cannot += list(_place_cannot(key, label, port))          # PAD-710
     cannot += list(_done_cannot(key, label, port))           # PAD-747
     cannot += list(_with_cannot(key, label, port))           # PAD-1537
@@ -3590,7 +3652,7 @@ def profile_from_port(path):
         runtime_can=runtime,
         cannot=tuple(cannot),
         insider_gate=all(n in sites for n in INSIDER_GATE_SITES),
-        own_game=own_game_sites(sites) and bool(_game_modes(port)),            # PAD-1400
+        own_game=own_game_sites(sites) and bool(held),                         # PAD-1400
         flippers=all(n in sites for n in FLIPPER_SITES),                       # PAD-1406
         # item 147's events, as pad_mode_runtime.c's events_arm would arm them: a bus event
         # needs hook_dispatch, a site event its site. What each run measured is in the port.
@@ -3605,7 +3667,7 @@ def profile_from_port(path):
         limits=tuple(limits) + (("end_game",) if not callouts.get("time_up") and key in TIME_UP_NONE else ())
         + (("own_music",) if own_music_none(game, version, arch) else ())
         + (("magnet",) if key in MAGNET_GAME_LIMIT and key not in MAGNET_PROVEN else ()),   # PAD-475
-        game_modes=_game_modes(port),
+        game_modes=held,
         game_rules=_game_rules(port),                        # PAD-398
         lamps=_lit_inserts(port) if key in LAMPS_PROVEN else 0,
         inserts=_named_inserts(port) if key in LAMPS_PROVEN else (),       # PAD-503

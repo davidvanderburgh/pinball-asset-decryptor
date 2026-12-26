@@ -719,3 +719,146 @@ gshot 0x1000000               Shot 0x1000000
 gshot 0x400000000             Shot 0x400000000
 gshot 0x2000000000            Shot 0x2000000000
 # ---- PAD-2153 end ----
+# PAD-2506: the starts of the game's own modes (spike3_blocks, from the game program)
+# A mode of ours holds these off, runs in the place of one, or waits until some are completed. The audits
+# are the game's own count of each: started, completed.
+site  block_start_4    0x0031be00 0xa9bf7bf3 0xaa0003f3
+text  block_name_4     Dinobot Wizard P1
+value place_audit_started_4  236
+value place_audit_completed_4  237
+site  block_start_5    0x0035b040 0xa9bb53f3 0xaa0003f3
+text  block_name_5     One Shall Fall
+value place_audit_started_5  228
+value place_audit_completed_5  229
+site  block_start_6    0x003a0ba0 0xf0003483 0xf9474c63
+text  block_name_6     Tech Spec Mania
+value place_audit_started_6  258
+value place_audit_completed_6  259
+site  block_start_7    0x00382ac0 0xa9bd53f3 0xaa0003f3
+text  block_name_7     Stunt Loop
+value place_audit_started_7  260
+value place_audit_completed_7  261
+site  block_start_8    0x003872a0 0xa9bf7bf3 0xaa0003f3
+text  block_name_8     Super Feature
+value place_audit_started_8  262
+value place_audit_completed_8  263
+site  block_start_9    0x00363c00 0xa9b953f3 0xaa0003f4
+text  block_name_9     Rescue Optimus P1
+value place_audit_started_9  250
+value place_audit_completed_9  251
+site  block_start_10   0x00368a00 0xa9b953f3 0xaa0003f3
+text  block_name_10    Rescue Optimus P2
+value place_audit_started_10  252
+value place_audit_completed_10  253
+site  block_start_11   0x0036e340 0xa9b953f3 0xaa0003f3
+text  block_name_11    Rescue Optimus P3
+value place_audit_started_11  254
+value place_audit_completed_11  255
+site  block_start_12   0x00322760 0xa9bd53f3 0xaa0003f3
+text  block_name_12    Dinobot Wizard P2
+value place_audit_started_12  238
+value place_audit_completed_12  239
+site  block_start_13   0x00379060 0xa9bb53f3 0xaa0003f4
+text  block_name_13    Starscream Frenzy
+value place_audit_started_13  246
+value place_audit_completed_13  247
+site  block_start_14   0x00376c50 0xa9bd53f3 0xf0fffa21
+text  block_name_14    Soundwave
+value place_audit_started_14  264
+value place_audit_completed_14  265
+site  block_start_15   0x00309370 0xa9bb53f3 0xaa0003f4
+text  block_name_15    Countdown To Extinction
+value place_audit_started_15  266
+value place_audit_completed_15  267
+site  block_start_16   0x00334d30 0xa9bb53f3 0xaa0003f4
+text  block_name_16    Mission Default
+value place_audit_started_16  268
+value place_audit_completed_16  269
+site  block_start_17   0x00331a40 0xa9ba53f3 0xaa0003f3
+text  block_name_17    Mission Autobot Run
+site  block_start_18   0x003435f0 0xa9ba53f3 0xaa0003f3
+text  block_name_18    Mission Microbots
+site  block_start_19   0x00350830 0xa9ba53f3 0xaa0003f3
+text  block_name_19    Mission Solar Needle
+site  block_start_20   0x0034a7b0 0xa9ba53f3 0xaa0003f3
+text  block_name_20    Mission Prime Target
+site  block_start_21   0x0033bb30 0xa9ba53f3 0xaa0003f3
+text  block_name_21    Mission Golden Lagoon
+site  block_start_22   0x0035f760 0xa9bb53f3 0xaa0003f3
+text  block_name_22    Rescue Hurry Up
+value place_audit_started_22  248
+value place_audit_completed_22  249
+site  block_start_23   0x00373040 0xa9be53f3 0xd29a1201
+text  block_name_23    Soundwave Hurry Up
+value place_audit_started_23  256
+value place_audit_completed_23  257
+site  block_start_24   0x00319360 0xa9bb53f3 0xaa0003f4
+text  block_name_24    Dinobot Slings
+value place_audit_started_24  240
+value place_audit_completed_24  241
+site  block_start_25   0x003165f0 0xa9bb53f3 0xaa0003f4
+text  block_name_25    Dinobot Objectives
+value place_audit_started_25  242
+value place_audit_completed_25  243
+site  block_start_28   0x002caac0 0xa9bb53f3 0xaa0003f4
+text  block_name_28    Challenge Op Vs Meg
+value place_audit_started_28  280
+value place_audit_completed_28  281
+site  block_start_29   0x002c1310 0xa9bb53f3 0xaa0003f3
+text  block_name_29    Challenge Ghost Machine
+value place_audit_started_29  282
+value place_audit_completed_29  283
+site  block_start_30   0x002e20a0 0xa9bb53f3 0xaa0003f4
+text  block_name_30    Challenge The Movie
+value place_audit_started_30  284
+value place_audit_completed_30  285
+site  block_start_31   0x002dbe70 0xa9bb53f3 0x52800233
+text  block_name_31    Challenge Prime Training
+value place_audit_started_31  292
+value place_audit_completed_31  293
+site  block_start_32   0x002e3d50 0xa9bb53f3 0xaa0003f3
+text  block_name_32    Challenge The Movie Autobot City
+value place_audit_started_32  286
+value place_audit_completed_32  287
+site  block_start_33   0x002ec690 0xa9bb53f3 0xaa0003f3
+text  block_name_33    Challenge The Movie Optimus
+value place_audit_started_33  288
+value place_audit_completed_33  289
+site  block_start_34   0x002f7600 0xa9bb53f3 0xaa0003f3
+text  block_name_34    Challenge The Movie Showdown
+value place_audit_started_34  290
+value place_audit_completed_34  291
+site  block_start_35   0x0038c560 0xa9bb53f3 0xaa0003f4
+text  block_name_35    Ultimate Doom
+value place_audit_started_35  294
+value place_audit_completed_35  295
+site  block_start_36   0x00390bc0 0xa9bb53f3 0xaa0003f3
+text  block_name_36    Ultimate Doom Stage 1
+value place_audit_started_36  296
+value place_audit_completed_36  297
+site  block_start_37   0x00396260 0xa9bb53f3 0xaa0003f3
+text  block_name_37    Ultimate Doom Stage 2
+value place_audit_started_37  298
+value place_audit_completed_37  299
+site  block_start_38   0x0039d7a0 0xa9bb53f3 0xaa0003f3
+text  block_name_38    Ultimate Doom Stage 3
+value place_audit_started_38  300
+value place_audit_completed_38  301
+# modes the game counts as completed whose start is not held off (multiballs, songs): only waited for
+text  done_name_0      Transformers Multiball
+value done_audit_0  227
+text  done_name_1      Combiner Multiball
+value done_audit_1  233
+text  done_name_2      Bumblebee Multiball
+value done_audit_2  235
+text  done_name_3      Dinobot Multiball
+value done_audit_3  231
+text  done_name_4      Dinobot Multiball Post
+value done_audit_4  245
+text  done_name_5      Victory Multiball
+value done_audit_5  303
+# PAD-2506 end
+
+# PAD-2506: the mini-wizards a mode may hand over, by the number of the game's own mode (rule / gmode rows)
+text  wizard_name_1  Dinobot Wizard
+value wizard_mode_1  4

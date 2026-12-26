@@ -16,6 +16,7 @@ import subprocess
 import threading
 
 from ..core import gamepad as GP
+from .emulate_tabs import TABS, era_of
 from .tabs.base import rpc
 
 #: a helper that ended while the game still runs is started again after this
@@ -42,6 +43,7 @@ TEXT_FOUND = "Start the emulator to play with it."
 TEXT_WAIT = "Waiting for the game to start…"
 TEXT_LIVE = "Ready to play."
 TEXT_NO_RUMBLE = "Windows gives rumble to Xbox controllers only, so this one plays without it."
+TEXT_STILL = "This game's emulator doesn't say when a coil fires, so nothing rumbles here."
 TEXT_MAC = "Playing with a controller works on Windows and Linux, not on a Mac yet."
 
 
@@ -57,7 +59,7 @@ class GamepadCardMixin:
         self._pad_name, self._pad_rumbles = "", False
         self._pad_held = set()
         self._pad_said = ""
-        self._pad_extra, self._pad_missing = [], []
+        self._pad_extra, self._pad_missing, self._pad_still = [], [], False
         self._pad_lock = threading.RLock()
         self._pad_closed = False
         self._pad_again = None
@@ -70,6 +72,12 @@ class GamepadCardMixin:
     def _pad_rumble_on(self):
         return self._pref("gamepad_rumble", bool) is not False
 
+    def _pad_here(self):
+        """Is the maker on screen this tab's own?  Every tab exists at once, and there is one controller."""
+        mfr = self.mfr
+        tab = TABS.get((mfr.key, era_of(mfr.key, getattr(mfr, "current_era", "")))) if mfr is not None else None
+        return tab is not None and tab[0] == self.ns and GP.supports(mfr)
+
     def _pad_quiet(self):
         """True where no controller is read and nothing is started (tests, captures)."""
         import os
@@ -77,10 +85,13 @@ class GamepadCardMixin:
 
     def _pad_sync(self):
         """Read the controller, and run the helper, exactly while there is something to do with them."""
-        ok = self._pad_on() and GP.offered(self.mfr) and not self._pad_quiet() and not self._pad_closed
+        ok = self._pad_on() and self._pad_here() and GP.offered(self.mfr) and not self._pad_quiet() and not self._pad_closed
         up = bool(getattr(self, "_last_up", False))
         if ok and (up or self.shown()):
             if self._pad_reader is None:
+                want = GP.clean(self._pref("gamepad_map", dict), DEFAULTS)
+                if want != self._pad_map.bindings:      # changed on another maker's tab
+                    self._pad_map = GP.Mapper(want)
                 self._pad_reader = GP.Reader(self._pad_edge, self._pad_found)
                 self._pad_reader.start()
         elif self._pad_reader is not None:
@@ -107,14 +118,21 @@ class GamepadCardMixin:
         if self._pad_proc is not None or self._pad_again is not None:
             return
         try:
-            proc = self._popen(self._cmd(self.PAD_HELPER), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.DEVNULL, bufsize=0)
+            proc = self._pad_open()
         except OSError as e:
             self._pad_said = str(e)
             return
         with self._pad_lock:
             self._pad_proc = proc
         threading.Thread(target=self._pad_listen, args=(proc,), daemon=True, name="gamepad-helper").start()
+
+    def _pad_cmd(self):
+        return self._cmd(self.PAD_HELPER)
+
+    def _pad_open(self):
+        """The helper: a process, or anything with its pipes (a game that runs inside the app has one)."""
+        return self._popen(self._pad_cmd(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, bufsize=0)
 
     def _pad_disconnect(self):
         if self._pad_again is not None:
@@ -177,6 +195,7 @@ class GamepadCardMixin:
                 got = json.loads(rest)
                 self._pad_extra = [(str(a), str(t)) for a, t in got.get("extra", [])]
                 self._pad_missing = [str(a) for a in got.get("missing", [])]
+                self._pad_still = bool(got.get("still"))
             except (ValueError, TypeError, AttributeError):
                 return
         elif word == "SAY":
@@ -255,7 +274,7 @@ class GamepadCardMixin:
         return TEXT_WAIT if getattr(self, "_last_up", False) else TEXT_FOUND
 
     def _pad_paint(self):
-        if not GP.supports(self.mfr):
+        if not self._pad_here():
             self.set(pad=None)
             return
         if not GP.offered(self.mfr):
@@ -265,7 +284,8 @@ class GamepadCardMixin:
         self.set(pad={
             "on": self._pad_on(), "rumble": self._pad_rumble_on(), "name": self._pad_name,
             "live": self._pad_live, "text": self._pad_text(),
-            "note": TEXT_NO_RUMBLE if self._pad_name and not self._pad_rumbles else "",
+            "note": "" if not self._pad_name else TEXT_NO_RUMBLE if not self._pad_rumbles else
+                    TEXT_STILL if self._pad_live and self._pad_still else "",
             "rows": [{"id": c, "label": label, "action": b.get(c, ""), "held": c in self._pad_held}
                      for c, label in GP.CONTROLS],
             "options": self._pad_options(),

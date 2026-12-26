@@ -11678,7 +11678,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         play_menu = (_play_times_job(reader, cancel, log)
                      if not _is_spike3(disk_f) and _SvM_f.PLAY_KEY in _SvM_f.on_keys(assets_dir) else None)
         # PAD-2461: RACE YOUR BEST, when ticked and the game's scores and ball can be read
-        # parity: PAD-2461 ships on Spike 2 first; Spike 3's ball in play is not read yet
+        # parity: dispatch, Spike 3's race your best row is written by spike3_write
         race_menu = (_race_best_job(reader, assets_dir, cancel, log)
                      if not _is_spike3(disk_f) and _SvM_f.RACE_KEY in _SvM_f.on_keys(assets_dir) else None)
         # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked

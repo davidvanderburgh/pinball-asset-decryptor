@@ -6,7 +6,7 @@ mode is compiled as it is for that one (``plugins/cgc/video_modes.py`` compile_f
 there: PAD has no compiler for this machine, so the player is in the library built once for the custom modes
 (``tools/pedretti_emu/modes/mkpedmodes.py``), and the video mode is data inside the game program, ``block`` here.
 
-Funhouse 2.0's update has none of this: its game is a Unity program.
+Funhouse 2.0's update has none of this: its game is Pedretti's own C++ program, which draws with SDL.
 """
 import struct
 

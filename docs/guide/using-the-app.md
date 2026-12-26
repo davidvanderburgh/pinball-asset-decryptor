@@ -792,7 +792,7 @@ countdown running. The tab's **?** explains each control.
 - **Switch it on at the machine.** Set PLAY TIMES to On in the operator menu (Off by default). Outside the hours, Start asks for the PIN: the flippers change a digit, Start takes it.
 - **Limit the minutes a day.** Once they are played, a game needs the PIN until the next day. 0 is no limit.
 
-### Race your best (Stern Spike 2)
+### Race your best (Stern Spike 2 and Spike 3)
 
 - **See how you are doing against the machine's best game.** On the Service menu tab, put Race Your Best in the menu, then Write.
 - **Switch it on at the machine.** Set RACE YOUR BEST to On in the operator menu (Off by default). The first game played becomes the best game.

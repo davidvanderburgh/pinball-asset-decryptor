@@ -27,7 +27,7 @@ GAME_DB = {
         # No GPG passphrase: Bon Jovi ships a signed systemd disk image (DDI),
         # not a GPG-symmetric tarball.  The container is unwrapped natively.
         "container": "ddi",
-        "platform": "Arch Linux (systemd DDI), FAST hardware, Godot 4.7.2",
+        "platform": "Arch Linux (systemd DDI), Barrels of Fun's own network boards, Godot 4.7.2",
     },
 }
 

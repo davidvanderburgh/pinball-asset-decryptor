@@ -202,7 +202,7 @@ need. On Linux both tool columns are plain packages, installed together.
 
 | Manufacturer | Windows | WSL (Ubuntu) / Linux | Other |
 |---|---|---|---|
-| Barrels of Fun | – | gnupg, tar, curl, unzip, xvfb, webp | **GDRE Tools**, only for an old Godot 3 pack. On a Mac, gpg is installed with Homebrew or MacPorts. |
+| Barrels of Fun | – | gnupg, tar, curl, unzip, xvfb, webp, python3-zstandard | **GDRE Tools**, only for an old Godot 3 pack. On a Mac, gpg is installed with Homebrew or MacPorts. |
 | Chicago Gaming Company | ffmpeg *(optional: Cactus Canyon art videos)* | e2fsprogs/debugfs, xxd | `faster-whisper` (installed for you) names callouts. |
 | Jersey Jack Pinball | **WSL2** | partclone, e2fsprogs/debugfs, xorriso, pigz, ffmpeg, python3-zstandard; Emulate adds `xserver-xephyr`, `xdotool` | **The purple JJP USB key** (Emulate only), and [usbipd-win](https://github.com/dorssel/usbipd-win) to hand it to WSL. [Key on another PC](../../tools/jjp_emu/README.md#the-key-on-another-pc-usbip-pad-529). |
 | Pinball Brothers | – | e2fsprogs/debugfs *(only for `.iso` Clonezilla)* | – |

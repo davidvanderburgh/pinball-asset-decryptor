@@ -295,7 +295,7 @@ class Keeper:
         try:
             out = os.popen("ps -eo pid,comm --sort=-pcpu").read()
             pid = next(int(l.split()[0]) for l in out.splitlines()[1:]
-                       if len(l.split()) > 1 and l.split()[1] == "game")
+                       if len(l.split()) > 1 and l.split()[1] in ("game", "gamer"))
             path = "/proc/%d/root/data/s1cpusw.input" % pid
             with open(path, "wb") as f:
                 f.write(data)

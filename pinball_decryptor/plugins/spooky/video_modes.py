@@ -116,6 +116,8 @@ def can_play(label):
     if eng == "pinheck":
         return False, ("its screen is a dot-matrix display run by a chip of its own, which plays the card's videos "
                        "and lines of text: a video mode cannot be drawn on it")
+    if eng == "padrules":       # Alice's Adventures in Wonderland, on Dutch Pinball's page (PAD-2516)
+        return False, "its rules run beside the game program, which keeps the screen: a video mode cannot be drawn on it"
     if p.get("screen") == "unity_player":
         return False, "its screen is a separate player the game sends commands to: a video mode cannot be drawn on it"
     if SM.mk().video_ok(p):              # spkblocks.VIDEO_RUNTIMES: the one table of them

@@ -77,7 +77,7 @@ SPLIT_TIP = ("For a cabinet with a screen per display: the game draws all its "
 SPLIT_BOOT = {"copy": 5, "boot": 65, "techalerts": 80}
 
 INTRO = ("Run a Barrels of Fun game on this PC - Dune, Winchester Mystery "
-         "House or Labyrinth. The game is a native Linux program, so it runs "
+         "House, Labyrinth or Bon Jovi. The game is a native Linux program, so it runs "
          "directly; the emulator stands in for the machine's boards.\n"
          "Pick the machine's .fun update file, or one the Write tab built, to "
          "play a mod before it goes on a USB stick.")
@@ -194,6 +194,7 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, TabService):
         return bof.rig_available()
 
     def on_manufacturer(self, mfr):
+        self._pad_sync()
         if getattr(self, "_visible", False):
             self._schedule_poll()
         else:
@@ -208,8 +209,12 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, TabService):
             self._footer_now("idle")
         self._poll_on_show()
 
+    def _pad_rig(self):
+        return bof, "bof", {}
+
     def on_close(self):
         self._stopped = True
+        self._pad_stop()
         self._cancel_poll()
 
     def fun_path(self):
@@ -531,17 +536,6 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, TabService):
             compat.messagebox.showinfo("Emulate", "There is no file at\n%s"
                                        % fun)
             return
-        # Bon Jovi can't be emulated yet: its .fun is a signed disk image the
-        # rig's decrypt step can't open, and it has no hardware profile.  Say
-        # so up front instead of failing deep in watch.sh.
-        try:
-            from pinball_decryptor.plugins.bof.pipeline import detect_game
-            from pinball_decryptor.plugins.bof.manufacturer import BONJOVI_EMU
-            if detect_game(fun) == "bonjovi":
-                compat.messagebox.showinfo("Emulate", BONJOVI_EMU)
-                return
-        except Exception:
-            pass
         if self._refuse_off():
             return
         self._busy = True

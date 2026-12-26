@@ -82,6 +82,9 @@ def why_not(CM, label):
     if not hasattr(ck, "keys_not_here"):
         return ""
     port = CM.load_port(label) or {}
+    if port.get("engine") == "padrules":    # Alice's Adventures in Wonderland, on Dutch Pinball's page (PAD-2516)
+        # parity: the game program draws its own attract mode, and the rules beside it only have a small message box
+        return "%s draws its attract mode by itself, so your pictures and cards can't go in it." % port["title"]
     if "attract_item" not in ck.keys_not_here(port):
         return ""
     return ck._not_here("attract_item", port, "x") or "This game's runtime cannot show attract items."

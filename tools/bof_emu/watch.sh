@@ -35,14 +35,16 @@ key_for() {     # <title> -> passphrase from BOF_KEYS
 
 echo "== Decrypt =="
 TITLE=${BOF_TITLE:-}
-if [ -z "$TITLE" ]; then
+if python3 "$HERE/bofddi.py" is "$FUN" 2>/dev/null; then
+    TITLE=bonjovi       # the one title that comes as a disk image; it has no passphrase
+elif [ -z "$TITLE" ]; then
     case "$(basename "$FUN" | tr 'A-Z' 'a-z')" in
         dune*) TITLE=dune ;;
         winchester*) TITLE=winchester ;;
         lab*) TITLE=labyrinth ;;
     esac
 fi
-if [ -z "$TITLE" ] || [ -z "$(key_for "$TITLE")" ]; then
+if [ "$TITLE" != bonjovi ] && { [ -z "$TITLE" ] || [ -z "$(key_for "$TITLE")" ]; }; then
     # A renamed build (a mod saved as anything.fun): the title whose
     # passphrase opens it is the title it is.
     TITLE=""

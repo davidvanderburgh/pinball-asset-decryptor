@@ -356,6 +356,31 @@ def is_ddi(path):
         return False
 
 
+def open_root(f):
+    """The machine's root filesystem (an :class:`Erofs`) inside the open ``.fun`` *f*."""
+    payload_off, _payload_len = _find_payload_partition(f)
+
+    def outer_read(off, n):
+        f.seek(payload_off + off)
+        return f.read(n)
+
+    outer = Erofs(outer_read)
+    # The payload EROFS holds the UKI + the inner root image.
+    for name, nid in outer.listdir(outer.inode(outer.root_nid)):
+        if name.endswith("root-x86-64"):
+            return Erofs(outer.file_reader(outer.inode(nid)))
+    raise DdiError("no inner root image (*.img.root-x86-64) in payload")
+
+
+def game_programs(root):
+    """``[(name, inode)]`` of every ``/usr/lib/game/*.x86_64`` in *root*."""
+    game_dir = root.resolve("/usr/lib/game")
+    if game_dir is None:
+        raise DdiError("/usr/lib/game not found in the inner root")
+    return sorted(((n, root.inode(nid)) for n, nid in root.listdir(game_dir)
+                   if n.endswith(".x86_64")), key=lambda p: p[0])
+
+
 def extract_game_binaries(fun_path, out_dir, log_cb=None, progress_cb=None):
     """Extract every ``/usr/lib/game/*.x86_64`` from a BoF DDI ``.fun`` into
     *out_dir*.  Returns the list of written file paths (host paths).
@@ -370,44 +395,17 @@ def extract_game_binaries(fun_path, out_dir, log_cb=None, progress_cb=None):
     long = "\\\\?\\" if os.name == "nt" else ""
     f = open(long + os.path.abspath(fun_path), "rb")
     try:
-        payload_off, _payload_len = _find_payload_partition(f)
-
-        def outer_read(off, n):
-            f.seek(payload_off + off)
-            return f.read(n)
-
-        outer = Erofs(outer_read)
-        # The payload EROFS holds the UKI + the inner root image.
-        root_entry = None
-        for name, nid in outer.listdir(outer.inode(outer.root_nid)):
-            if name in (".", ".."):
-                continue
-            if name.endswith(".img.root-x86-64") or name.endswith("root-x86-64"):
-                root_entry = (name, nid)
-        if root_entry is None:
-            raise DdiError("no inner root image (*.img.root-x86-64) in payload")
-        _log("Found inner root image: %s" % root_entry[0])
-
-        inner_ino = outer.inode(root_entry[1])
-        inner_read = outer.file_reader(inner_ino)
-        inner = Erofs(inner_read)
-
-        game_dir = inner.resolve("/usr/lib/game")
-        if game_dir is None:
-            raise DdiError("/usr/lib/game not found in the inner root")
-
-        bins = [(n, nid) for n, nid in inner.listdir(game_dir)
-                if n.endswith(".x86_64")]
+        inner = open_root(f)
+        bins = game_programs(inner)
         if not bins:
             raise DdiError("no *.x86_64 game binaries under /usr/lib/game")
 
         os.makedirs(out_dir, exist_ok=True)
         written = []
-        total = sum(inner.inode(nid)["size"] for _n, nid in bins)
+        total = sum(ino["size"] for _n, ino in bins)
         done = 0
         chunk = 64 << 20
-        for name, nid in sorted(bins):
-            ino = inner.inode(nid)
+        for name, ino in bins:
             reader = inner.file_reader(ino)
             size = ino["size"]
             dst = os.path.join(out_dir, name)

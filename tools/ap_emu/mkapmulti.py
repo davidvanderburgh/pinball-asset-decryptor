@@ -26,7 +26,6 @@ import os
 import re
 import struct
 import sys
-import time
 import zipfile
 import zlib
 
@@ -36,6 +35,7 @@ for _p in (os.path.join(REPO_ROOT, "tools", "spike2_emu"), REPO_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 import diffmulti                                                    # noqa: E402
+from rawzip import ZipOut                                           # noqa: E402
 from diffmulti import DiffMulti, Entry, Package, PROGRESS, Refused, safe_rel, say   # noqa: E402
 
 BOOT = "pad/boot"
@@ -261,88 +261,6 @@ class PkgWriter:
         self.f.close()
 
 
-class _Info(zipfile.ZipInfo):
-    """A member whose name goes out in the bytes it came in with (a maker's zip may say nothing of its encoding)"""
-    raw_name = None
-
-    def _encodeFilenameFlags(self):
-        return self.raw_name, self.flag_bits
-
-
-def _raw_name(info):
-    return info.orig_filename.encode("utf-8" if info.flag_bits & 0x800 else "cp437")
-
-
-def _no_zip64(extra):
-    """The extra fields without the zip64 one: it is written again when it is needed"""
-    out, i = b"", 0
-    while i + 4 <= len(extra):
-        tag, n = struct.unpack_from("<HH", extra, i)
-        if tag != 1:
-            out += extra[i:i + 4 + n]
-        i += 4 + n
-    return out
-
-
-class ZipOut:
-    """A zip made of other zips' members, moved over still compressed, and a few new ones"""
-
-    def __init__(self, path):
-        self.w = PkgWriter(path)
-        self.infos = []
-
-    def _start(self, name_bytes, flags, src=None):
-        zi = _Info(name_bytes.decode("latin-1"), src.date_time if src else time.localtime()[:6])
-        zi.raw_name, zi.flag_bits, zi.header_offset = name_bytes, flags, self.w.tell()
-        self.infos.append(zi)
-        return zi
-
-    def copy(self, zf, info, name=None):
-        flags = info.flag_bits & 0x800
-        raw = _raw_name(info) if name is None else name.encode("utf-8" if flags else "cp437")
-        zi = self._start(raw, flags, info)
-        for k in ("compress_type", "CRC", "compress_size", "file_size", "external_attr", "internal_attr",
-                  "create_system", "create_version", "extract_version"):
-            setattr(zi, k, getattr(info, k))
-        zi.extra = b"" if len(info.extra) < 4 else _no_zip64(info.extra)
-        self.w.write(zi.FileHeader(None))
-        f = zf.fp
-        f.seek(info.header_offset)
-        head = f.read(30)
-        if head[:4] != b"PK\3\4":
-            raise Refused("%s: damaged at %s" % (zf.pad_name, info.filename))
-        f.seek(info.header_offset + 30 + sum(struct.unpack("<HH", head[26:30])))
-        left = info.compress_size
-        while left:
-            data = f.read(min(CHUNK, left))
-            if not data:
-                raise Refused("%s is cut short at %s" % (zf.pad_name, info.filename))
-            self.w.write(data)
-            left -= len(data)
-            PROGRESS.add(len(data))
-
-    def add(self, name, data, mode):
-        """*data*: bytes, or a file's path"""
-        if not isinstance(data, bytes):
-            with open(data, "rb") as f:
-                data = f.read()
-        zi = self._start(name.encode("ascii"), 0)
-        c = zlib.compressobj(6, zlib.DEFLATED, -15)
-        body = c.compress(data) + c.flush()
-        zi.compress_type, zi.create_system = zipfile.ZIP_DEFLATED, 3
-        zi.CRC, zi.file_size, zi.compress_size = zlib.crc32(data), len(data), len(body)
-        zi.external_attr = (0o100000 | mode) << 16
-        self.w.write(zi.FileHeader(None))
-        self.w.write(body)
-
-    def close(self):
-        """The central directory, by zipfile itself"""
-        z = zipfile.ZipFile(self.w, "w")
-        z.filelist, z.start_dir, z._didModify = self.infos, self.w.tell(), True
-        z.close()
-        self.w.close()
-
-
 def open_zip(path):
     try:
         z = zipfile.ZipFile(PkgReader(path))
@@ -428,9 +346,13 @@ class ApMulti(DiffMulti):
             return 2, None
 
     def check(self, pkgs):
+        if pkgs[0].kept:                        # an update that changes no game: they were checked when it was built
+            return
         first = self.python_of(pkgs[0])
         want = set(self.launchers(pkgs[0]))
         for i, p in enumerate(pkgs[1:], 1):
+            if p.kept:
+                continue
             got = self.python_of(p)
             if got[0] != first[0] or (got[1] and first[1] and got[1] != first[1]):
                 raise Refused("image %d (%s) was made for another Python than %s: the machine has the first game's "
@@ -451,7 +373,7 @@ class ApMulti(DiffMulti):
         return tuple(self.launchers(pkgs[0]))   # the first game's have the menu's lines in them
 
     def packed(self, pkg, d):
-        return sum(pkg.files[r].ref.compress_size for r in d.changed)
+        return 0 if pkg.kept else sum(pkg.files[r].ref.compress_size for r in d.changed)
 
     def menu_files(self, pkgs, slugs):
         y = next(y for y in TITLES[pkgs[0].title].yaml if y in pkgs[0].files)
@@ -480,7 +402,8 @@ class ApMulti(DiffMulti):
         hooked = set(self.launchers(first))
         PROGRESS.start(sum(e.ref.compress_size for r, e in first.files.items() if r not in hooked)
                        + sum(self.packed(p, d) for p, d in zip(pkgs[1:], diffs)), "copying %s" % first.base)
-        z = ZipOut(out)
+        z = ZipOut(PkgWriter(out))
+        old = open_zip(self.old.path) if any(p.kept for p in pkgs) else None
         try:
             for rel, e in first.files.items():
                 if rel in hooked:
@@ -489,6 +412,12 @@ class ApMulti(DiffMulti):
                     z.copy(first.zf, e.ref)
             for p, s, d in zip(pkgs[1:], slugs, diffs):
                 PROGRESS.step("copying the files of %s that differ" % p.base)
+                if p.kept:                      # they are in the multi-boot being updated
+                    top = "%s/files/%s/" % (BOOT, s)
+                    for i in old.infolist():
+                        if safe_rel(i.filename, old.pad_name).startswith(top):
+                            z.copy(old, i)
+                    continue
                 for rel in d.changed:
                     z.copy(p.zf, p.files[rel].ref, "%s/files/%s/%s" % (BOOT, s, rel))
             for rel, (data, mode) in menu.items():
@@ -496,6 +425,9 @@ class ApMulti(DiffMulti):
         except BaseException:
             z.w.f.close()
             raise
+        finally:
+            if old:
+                old.fp.close()
         z.close()
 
     # ------------------------------------------------------------ read back
@@ -527,7 +459,7 @@ class ApMulti(DiffMulti):
     def rewrite(self, path, part, menu):
         zf, files, _menu, _builds = self._split(path)
         PROGRESS.start(sum(i.compress_size for i in files.values()), "copying the games")
-        z = ZipOut(part)
+        z = ZipOut(PkgWriter(part))
         try:
             for i in files.values():
                 z.copy(zf, i)

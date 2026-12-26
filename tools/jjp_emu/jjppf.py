@@ -68,6 +68,8 @@ STOP_REQ_FILE = _LOGD + "/jjp_stop.req"
 #: boots again.  The window stays open through a restart.
 RESTART_REQ_FILE = _LOGD + "/jjp_restart.req"
 RESTARTING_FILE = _LOGD + "/jjp_restarting"
+#: launch, drain and pause from the game controller helper (jjpjoy.py, PAD-2528)
+PAD_PIPE = _LOGD + "/jjp_pad.pipe"
 #: a request or a restart older than this is a dead one: the button comes back
 RESTART_CAP_S = 90
 # How often the page sends what changed.  30 a second or more, so lamp fades
@@ -218,7 +220,8 @@ class App:
 
     def __init__(self, devices, shm, pf_png=None, pulse_ms=120, ball_opts=None,
                  audio_ctl="", clock=None, lock=None, game_pid_file=GAME_PID_FILE,
-                 stop_req=None, restart_req=None, restarting_file=RESTARTING_FILE):
+                 stop_req=None, restart_req=None, restarting_file=RESTARTING_FILE,
+                 pad_pipe=None):
         self.shm = shm
         self.stop_req, self._stopping = stop_req, False
         self.restart_req, self.restarting_file = restart_req, restarting_file
@@ -228,6 +231,7 @@ class App:
                     os.remove(req)      # a last run's, never this one's
                 except OSError:
                     pass
+        self.pad_fd, self._pad_buf = self._open_pad_pipe(pad_pipe), b""
         self.ball_opts = dict(ball_opts or {})
         self.lock = lock or threading.RLock()
         self.clock = clock or Clock(self.lock)
@@ -1042,8 +1046,40 @@ class App:
                 self.host.publish("run", run)
         return f
 
+    # ---- the game controller (jjpjoy.py) ---------------------------------------
+    @staticmethod
+    def _open_pad_pipe(path):
+        """A named pipe the controller's helper writes: it can only be opened while this window reads it."""
+        if not path:
+            return None
+        try:
+            if os.path.lexists(path):
+                os.remove(path)
+            os.mkfifo(path)
+            os.chmod(path, 0o666)
+            return os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        except (OSError, AttributeError) as e:
+            print("jjppf: no controller pipe: %s" % e, flush=True)
+            return None
+
+    def pad_poll(self):
+        if self.pad_fd is None:
+            return
+        try:
+            self._pad_buf += os.read(self.pad_fd, 4096)
+        except OSError:
+            return                      # nothing said
+        *lines, self._pad_buf = self._pad_buf.split(b"\n")
+        for ln in lines:
+            what = ln.decode("ascii", "replace").strip()
+            if what in ("plunge", "drain"):
+                self.ball(what)
+            elif what in ("pause 0", "pause 1"):
+                self.set_pause(what[-1] == "1")
+
     def tick(self):
         with self.lock:
+            self.pad_poll()
             if self.field:
                 self.tick_coils()
             self.tick_shaker()
@@ -1299,7 +1335,7 @@ def main(argv=None):
               ball_opts={"flight_ms": args.flight_ms, "min_gap_ms": args.min_gap_ms,
                          "auto_drain_s": args.auto_drain_s},
               audio_ctl=args.audio_ctl, lock=lock, stop_req=STOP_REQ_FILE,
-              restart_req=RESTART_REQ_FILE)
+              restart_req=RESTART_REQ_FILE, pad_pipe=PAD_PIPE)
     app.devices_path = args.devices
     host = pfweb.WebHost(PAGE_DIR, app, title=TITLE)
     app.host = host

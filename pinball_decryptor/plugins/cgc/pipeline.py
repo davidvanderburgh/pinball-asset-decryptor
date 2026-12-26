@@ -1263,7 +1263,9 @@ class WritePipeline(BasePipeline):
         if sys.platform == "win32" and (changed or self._remote):
             stage = f"/var/tmp/cgc_edit_{os.getpid()}_{os.urandom(4).hex()}"
             carried = self.carry.packed() if self.carry else None
-            need = 1024 + (sum(os.path.getsize(p) for p in changed.values())
+            # a code mod's library is not built yet (_build_mods, later): it is small
+            need = 1024 + (sum(os.path.getsize(p) for p in changed.values()
+                               if os.path.isfile(p))
                            + (os.path.getsize(carried) if carried else 0)
                            ) // (1024 * 1024)
 
@@ -1524,8 +1526,10 @@ class WritePipeline(BasePipeline):
                   "info")
         self._write_modified_files(inner_exec, changed, inner_root)
         try:
+            modes = RA.modes_wanted(game_key, changed)
             written = (RA.apply(self, inner_exec, self._remote, game_key,
-                                changed, inner_root) if self._remote else [])
+                                changed, inner_root, modes)
+                       if self._remote or modes is not None else [])
             self._send = RA.collect_record(self, inner_exec, self._remote,
                                            game_key, changed, inner_root,
                                            written)
@@ -1963,7 +1967,11 @@ class WritePipeline(BasePipeline):
             if os.path.exists(out):
                 os.remove(out)
             incs = []
-            for d in [os.path.dirname(s) for s in sources] + [mods_root]:
+            dirs = [os.path.dirname(s) for s in sources]
+            # a library folder keeps its headers in include/ (the custom modes)
+            dirs += [d for d in (os.path.join(d, "include") for d in dirs)
+                     if os.path.isdir(d)]
+            for d in dirs + [mods_root]:
                 if x(d) not in incs:
                     incs.append(x(d))
             cmd = M.compile_command(M.CROSS_CC, x(out),
@@ -2788,6 +2796,11 @@ class DirectWritePipeline(WritePipeline):
         if self._remote:
             raise PipelineError("Write",
                 "The network settings can't be put on a card directly. "
+                "Nothing was written; the card is unchanged.\n\n"
+                + _BUILD_INSTEAD)
+        if RA.modes_wanted(game_key, changed):
+            raise PipelineError("Write",
+                "Pulp Fiction's custom modes can't be put on a card directly. "
                 "Nothing was written; the card is unchanged.\n\n"
                 + _BUILD_INSTEAD)
         with open_card(device) as f:

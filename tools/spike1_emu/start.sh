@@ -142,19 +142,20 @@ export S1_ERA
 
 # 3a2. Try it from the Modes tab (PAD-2162): S1_PAD_OVERLAY is a folder with the card's game program grown with the
 #     person's modes (game + padvm/).  It is played for this start only: the extraction keeps its stock program as
-#     game.stock, and any start without the overlay puts it back.
-if [ -e "$S1_WORK/game/game" ]; then
+#     <program>.stock, and any start without the overlay puts it back.
+S1_EXE="$S1_WORK/game/$(cat "$S1_WORK/game/.game_exe" 2>/dev/null || echo game)"    # an early card's is gamer
+if [ -e "$S1_EXE" ]; then
     if [ -n "${S1_PAD_OVERLAY:-}" ] && [ -f "$S1_PAD_OVERLAY/game" ]; then
-        [ -f "$S1_WORK/game/game.stock" ] || cp "$S1_WORK/game/game" "$S1_WORK/game/game.stock"
-        cp "$S1_PAD_OVERLAY/game" "$S1_WORK/game/game"; chmod 755 "$S1_WORK/game/game"
+        [ -f "$S1_EXE.stock" ] || cp "$S1_EXE" "$S1_EXE.stock"
+        cp "$S1_PAD_OVERLAY/game" "$S1_EXE"; chmod 755 "$S1_EXE"
         rm -rf "$S1_WORK/game/padvm"
         [ -d "$S1_PAD_OVERLAY/padvm" ] && cp -r "$S1_PAD_OVERLAY/padvm" "$S1_WORK/game/padvm" \
             && chmod -R a+rwX "$S1_WORK/game/padvm"
         export S1_NO_MENU=1         # a multi-boot card: these modes are the first version's, played straight away
         log "Playing the game program with your custom modes."
-    elif [ -f "$S1_WORK/game/game.stock" ]; then
-        cp "$S1_WORK/game/game.stock" "$S1_WORK/game/game"; chmod 755 "$S1_WORK/game/game"
-        rm -rf "$S1_WORK/game/padvm" "$S1_WORK/game/game.stock"
+    elif [ -f "$S1_EXE.stock" ]; then
+        cp "$S1_EXE.stock" "$S1_EXE"; chmod 755 "$S1_EXE"
+        rm -rf "$S1_WORK/game/padvm" "$S1_EXE.stock"
     fi
 fi
 
@@ -250,7 +251,7 @@ _nb=$(S1_WORK="$S1_WORK" bash "$HERE/s1own.sh" nodebus 2>/dev/null)
 [ -n "$_nb" ] && kill -KILL $_nb 2>/dev/null
 pkill -KILL -f s1ball.py 2>/dev/null
 rm -f "$S1_WORK/spi0.cap" "$S1_WORK/ttyS4.cap" "$S1_WORK/ttyS4.slave" \
-      "$S1_WORK/s1sw.input" "$S1_WORK/s1auto.input" "$S1_WORK/s1ball.cmd"
+      "$S1_WORK/s1sw.input" "$S1_WORK/s1auto.input" "$S1_WORK/s1ball.cmd" "$S1_WORK/s1pad.json"
 # S1_NB_LOG: optional path for a per-request/response node-bus log (nodebus.py
 # argv[3]) — every REQ + the exact reply bytes, for debugging node registration.
 # S1_SW_AUTO: second SwitchInput bitmap (the s1ball.py ball-keeper daemon);

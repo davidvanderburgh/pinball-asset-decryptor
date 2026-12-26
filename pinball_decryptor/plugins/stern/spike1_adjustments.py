@@ -264,9 +264,10 @@ class CardLayout(Layout):
 
     def setting_rows(self, project):
         from ...core.extract_source import read_extract_source
-        from . import spike1
+        from . import spike1, spike1_early
         from .formats import detect_spike1_game, spike1_linux_partitions
         card = (read_extract_source(project) or {}).get("input_path") or ""
-        if not os.path.isfile(card) or detect_spike1_game(card) is None:
+        # parity: Stern's first Spike 1 game keeps no settings table
+        if not os.path.isfile(card) or detect_spike1_game(card) is None or spike1_early.is_early(card):
             return None
         return Spike1Adjustments(spike1.read_game_elf(card, spike1_linux_partitions(card))).rows(), []

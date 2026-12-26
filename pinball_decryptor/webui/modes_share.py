@@ -192,8 +192,8 @@ def share(ns, api):
 
     def ask(self, h, opened, shown):
         """``(choices, keep a backup)`` for a load, or None to stop it."""
-        if opened.has_cpp and not compat.messagebox.askyesno(
-                "Load modes", "%s has a mode with its own C++ code. That code runs on your computer in the emulator, and "
+        if opened.has_code and not compat.messagebox.askyesno(
+                "Load modes", "%s has a mode with its own code. That code runs on your computer in the emulator, and "
                 "in your machine. Load it only if you trust whoever made it.\n\nLoad it?" % shown):
             return None
         found = MF.clashes(h, opened)
@@ -307,7 +307,7 @@ def share(ns, api):
             return
         find = re.compile(r"(?<![\w.-])%s(?![\w-]|\.\w)" % re.escape(name))
         for f in os.listdir(h.folder):
-            if f.endswith((".mode", ".cfg", ".json", ".cpp", ".show")):
+            if f.endswith((".mode", ".cfg", ".json", ".cpp", ".py", ".gd", ".cs", ".c", ".show")):
                 try:
                     with open(os.path.join(h.folder, f), encoding="utf-8", errors="replace") as fh:
                         if find.search(fh.read()):

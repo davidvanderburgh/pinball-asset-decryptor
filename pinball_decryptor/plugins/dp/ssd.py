@@ -277,6 +277,9 @@ def extract_from_ssd(device_path, output_dir, executor,
             except OSError:
                 pass
             proc.wait()
+        if subtree == _AAIW_SUBTREE:                    # PAD-2516: custom modes need the game program
+            from .aaiw import keep_program
+            keep_program(executor, mount_point, output_dir)
         progress(3, 3, "Done")
         log(f"Extracted {n_files} asset file(s) from the SSD.", "success")
         return n_files

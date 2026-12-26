@@ -125,6 +125,10 @@ func b_all_played(_m: Dictionary) -> int:
 	return 0
 
 
+func b_has_lamp(name: String) -> bool:      # PAD-2495
+	return name != "noLamp"
+
+
 func b_game_modes() -> Array:
 	return game_modes_on
 
@@ -195,7 +199,7 @@ func stop_mode(m: Dictionary, why: String) -> void:
 	m["running"] = false
 	b_log("%s: ended (%s), %d shot(s), total %d" % [m["name"], why, m["made"], m["total"]])
 	if m["blocks"] != null:
-		P.ended(m)
+		P.ended(m, why)
 
 
 func switch(name: String) -> void:
@@ -209,12 +213,14 @@ func switch(name: String) -> void:
 	for m in modes:
 		ran[m["file"]] = m["running"]
 	for m in modes:
+		if m["running"] and P.shot(m, name):      # PAD-2495
+			continue
 		if m["running"] and name in m["shots"]:
 			m["made"] += 1
 			m["total"] += b_award(m["points"])
 			b_log("%s: shot %d on %s" % [m["name"], m["made"], name])
 			if m["blocks"] != null:
-				P.any_shot(m)
+				P.any_shot(m, name)
 	P.switch(name, ran)
 
 
@@ -258,6 +264,7 @@ func read_mode(path: String) -> Dictionary:
 	var m := {"file": path.get_file(), "running": false, "made": 0, "total": 0, "left": 0.0, "music": "",
 		"music0": "", "blocks": null}
 	m["name"] = k.get("name", m["file"])
+	m["code"] = k.get("code", "")
 	m["title"] = k.get("title", m["name"])
 	m["title0"] = m["title"]
 	m["seconds"] = int(k.get("seconds", "20"))
@@ -290,6 +297,13 @@ func _init() -> void:
 			if m["blocks"]["err"] != "":
 				print("%s: FAIL - its blocks %s cannot be read: %s" % [m["name"], blk.get_file(), m["blocks"]["err"]])
 				m["blocks"] = null
+		if m["code"] != "":                  # PAD-2495: its own code (pad_code.gd, beside pad_blocks.gd)
+			var c = load(args[0].get_base_dir().path_join("pad_code.gd")).new(folder.path_join(m["code"] + ".gd"), m, self)
+			if c.err != "":
+				print("%s: FAIL - its code %s.gd does not play: %s" % [m["name"], m["code"], c.err])
+			else:
+				m["code_run"] = c
+				m["blocks"] = PadBlocks.parse("", m["name"])
 		modes.append(m)
 	P = PadBlocks.new()
 	P.setup(self, modes)

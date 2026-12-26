@@ -22396,7 +22396,7 @@ static int is_switch_hit(const char *name)
 /* ---- PAD-1406: a switch by its NAME, and its level now -------------------------------------------------------------
  * The game builds its switch entries on the heap (the array `data sw_struct` points at, SW_ENT bytes each, indexed by
  * switch id); each names itself through its device pointer (SW_ENT_P2): +16 the name's language row, whose first word
- * is the English name - the same read as hwshim's [sw] dump. SW_ENT_LEVEL is the switch's logical level (1 = active).
+ * is the English name - the same read as hwshim's [sw] dump. SW_ENT_LEVEL is the switch's logical level (1 = active; Spike 3: the wire's).
  * So any build whose port names sw_struct finds "SHOOTER LANE" or "TROUGH 3" with no port value of its own (in any case:
  * Uncanny X-Men names them "Shooter Lane", "Trough 1"). */
 #define SWN_MAX 1024u
@@ -22450,7 +22450,17 @@ static int sw_level(long id)
     if (!ents || id <= 0 || (unsigned long)id >= SWN_MAX) return -1;
     e = ents + (pm_addr)id * SW_ENT;
     if (!maps_has(e, SW_ENT, MAP_R)) return -1;
+#if PM_A64
+    {   /* PAD-2531: Spike 3's table keeps the wire's level (a button at rest is 1); the descriptor's polarity word says
+         * which level is active, as edge64_held reads it. Without it Start read held for a whole game */
+        pm_addr d = *(const pm_addr *)(unsigned long)(e + SW_ENT_P1), at = (pm_addr)pm_port_value("switch_polarity_at", 0x30);
+        if (!d || !maps_has(d + at, 2, MAP_R)) return -1;
+        return (*(const unsigned char *)(unsigned long)(e + SW_ENT_LEVEL) & 1u)
+               == ((*(const unsigned short *)(unsigned long)(d + at) & 4u) ? 1u : 0u);
+    }
+#else
     return *(const unsigned char *)(unsigned long)(e + SW_ENT_LEVEL) ? 1 : 0;
+#endif
 }
 
 /* the trough's switches active now, by name (TROUGH 1..6): -1 = this game names none */
@@ -39274,6 +39284,42 @@ static int s3rule_running(unsigned id)
     return (((unsigned (*)(pm_addr))(unsigned long)f)(obj) & 1u) != 0;
 }
 
+/* PAD-2530: a rule's Start(this), `f`. Start first asks the mode's own "may I start now?" virtual (`value
+ * stock_slot_can`) and returns without a word on a no - and a mode the player has not lit yet always says no (Star
+ * Wars 2025's nine character finales want their character finished first). A mode that is picked is handed over, as a
+ * mini-wizard is, so on a no this one call sees a copy of the mode's vtable that answers yes; the object has its own
+ * again before anything else runs. Never while another of the game's modes is in the way: that no still stands. */
+#define S3CAN_VT 258                                         /* offset-to-top, typeinfo, then up to 256 virtuals */
+static pm_addr s3can_vt[S3CAN_VT];
+static unsigned long s3can_yes(pm_addr obj) { (void)obj; return 1; }
+static const char *wiz64_way(void);
+
+static int s3rule_start(pm_addr obj, pm_addr f, const char **why)
+{
+    long slot = pm_port_value("stock_slot_can", -1);
+    pm_addr can = s3rule_fn(obj, slot), vt = *(const pm_addr *)(unsigned long)obj;
+    unsigned i;
+    if (!can || (((unsigned (*)(pm_addr))(unsigned long)can)(obj) & 1u)) {
+        ((void (*)(pm_addr))(unsigned long)f)(obj);
+        return 1;
+    }
+    if (*wiz64_way()) {
+        *why = "another of the game's modes is running";
+        return 0;
+    }
+    for (i = 0; i < S3CAN_VT && maps_has(vt - 16 + 8ul * i, 8, MAP_R); i++)
+        s3can_vt[i] = ((const pm_addr *)(unsigned long)(vt - 16))[i];
+    if ((long)i <= slot + 2) {
+        *why = "its start is not in the game's code";
+        return 0;
+    }
+    s3can_vt[slot + 2] = (pm_addr)(unsigned long)s3can_yes;
+    *(volatile pm_addr *)(unsigned long)obj = (pm_addr)(unsigned long)&s3can_vt[2];
+    ((void (*)(pm_addr))(unsigned long)f)(obj);
+    *(volatile pm_addr *)(unsigned long)obj = vt;
+    return 1;
+}
+
 /* PAD-2379: a plain-C Spike 3 title's modes (Star Wars the Comic Edition, The Walking Dead, AC/DC), the port's
  * `gmode_*_<n>` rows (plugins/stern/spike3_c_modes.py reads them from the game program):
  *   site  gmode_start_<n>   the mode's start function, called with
@@ -46074,7 +46120,7 @@ static const char *startm_name(const char *route, unsigned n, char *buf, unsigne
     return buf;
 }
 
-/* the start itself: 1 called, 0 refused (why says why) */
+/* the start itself: 1 called, 2 called and not seen running yet (Spike 3: on_startm_tick watches), 0 refused (why says why) */
 static int startm_call(const char *route, unsigned n, const char **why)
 {
     char key[32];
@@ -46087,8 +46133,8 @@ static int startm_call(const char *route, unsigned n, const char **why)
             *why = "its start is not in the game's code";
             return 0;
         }
-        ((void (*)(pm_addr))(unsigned long)f)(obj);          /* Start(this) */
-        return 1;
+        if (!s3rule_start(obj, f, why)) return 0;            /* Start(this) */
+        return s3rule_running(n) == 0 ? 2 : 1;               /* PAD-2530: 2 = called, not seen running yet */
     }
     if (str_eq(route, "gmode")) return gmode_start(n, why);  /* PAD-2379: a plain-C title's */
 #endif
@@ -46190,7 +46236,7 @@ static void on_startm_tick(pm_reg *regs)
     if (!startm.pending) return;
 #if PM_A64
     if (startm.called) {                                      /* PAD-2379: called, not seen running yet */
-        if (gmode_running(startm.n) == 1)
+        if (s3mode_running(startm.n) == 1)
             say("start a mode: %s started (the game's own start, %s %u, player %u)",
                 startm_name(startm.route, startm.n, nm, sizeof nm), startm.route, startm.n, pm_player());
         else if (pm_ms() - startm.at > STARTM_SEEN_MS)
@@ -46230,7 +46276,7 @@ static void on_startm_tick(pm_reg *regs)
             block_who);
         return;
     }
-    if (ok == 2) {                                            /* PAD-2379: a gmode, watched above */
+    if (ok == 2) {                                            /* PAD-2379, PAD-2530: watched above */
         startm.pending = startm.called = 1;
         startm.at = pm_ms();
         return;
@@ -47465,6 +47511,9 @@ static void prc_tick(void)
 static int prc_sw(unsigned id)
 {
     if (!id) return 0;
+#if PM_A64
+    if (id < N_SWITCH_IDS && edge64_rec[id]) return edge64_held(id) > 0;   /* PAD-2531: a press we hide from the game too */
+#endif
     if (edge.records) return switch_held(id) > 0;
     return sw_level((long)id) > 0;
 }

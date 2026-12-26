@@ -72,6 +72,11 @@ PICKED = json.loads("""{"CHAKAs_LOTLJ_V1.0_GNR_LE_3.03": 77, "DialedIn-v02.02": 
  "winchester-2026.04.29": 17}""")
 
 
+#: titles with custom modes but no room lights yet: their names go nowhere, and nobody has looked at them (Alice has a
+#: "growing jackpot").  A title that gets room lights leaves this list and joins PICKED
+NO_LIGHTS = ("AAIW", "FH2", "bonjovi-2026.10.01")
+
+
 def _ports():
     for folder, _dirs, files in os.walk(TOOLS):
         if os.path.basename(folder) != "ports" or "spike2_emu" in folder or "padvm" in folder:
@@ -83,7 +88,8 @@ def _ports():
 
 
 def test_every_titles_jackpot_sounds_are_the_ones_looked_at():
-    assert {n: len(JS.pick(p.get("sounds"))) for n, p in _ports() if JS.pick(p.get("sounds"))} == PICKED
+    got = {n: len(JS.pick(p.get("sounds"))) for n, p in _ports() if n not in NO_LIGHTS}
+    assert {n: c for n, c in got.items() if c} == PICKED
 
 
 # ---- the settings and the machine's lines ----

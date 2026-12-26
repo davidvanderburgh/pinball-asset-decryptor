@@ -96,6 +96,35 @@ def _num(body, key):
     return int(m.group(1)) if m else None
 
 
+#: Bon Jovi's boards in the order their numbers go (bics_main_stem.gd).
+NET_BOARDS = ("BACKBOX", "PLAYFIELD", "CABINET", "MOTION")
+
+
+def net_names(src_dir):
+    """vpx_names for a title on network boards (Bon Jovi): an LED is "<board>.<channel>:<n>",
+    as bofnet.py reports it."""
+    leds, boards = {}, set()
+    for name, body in _items(src_dir + "/autoloads/leds.gd"):
+        m = re.search(r'"board"\s*:\s*BICS\.([A-Z]+)', body)
+        channel, n = _num(body, "channel"), _num(body, "number")
+        if not m or m.group(1) not in NET_BOARDS or channel is None or n is None:
+            continue
+        board = "%d.%d" % (NET_BOARDS.index(m.group(1)), channel)
+        leds.setdefault((board, n), name)
+        boards.add(board)
+    # A coil's message names its channel, which is not in its number, and the flippers have channels
+    # of their own (SET:FLIPPER), so they are left out here.
+    with open(src_dir + "/autoloads/coils.gd", encoding="utf-8", errors="replace") as f:
+        coils, consts = {}, {k: int(v) for k, v in CONST_RE.findall(f.read())}
+    for name, body in _items(src_dir + "/autoloads/coils.gd"):
+        m = re.search(r'"board"\s*:\s*BICS\.([A-Z]+)', body)
+        channel = _num(body, "channel")
+        if m and m.group(1) in NET_BOARDS and channel is not None and not name.startswith("FLIPPER_"):
+            coils["%d.%d" % (NET_BOARDS.index(m.group(1)), channel)] = consts[name]
+    return {"leds": {"%s:%d" % k: leds[k] for k in sorted(leds)}, "led_boards": sorted(boards),
+            "net_coils": coils}
+
+
 def vpx_names(src_dir):
     """What a Visual Pinball link calls the outputs (PAD-1305), from the
     title's own tables: every LED by its leds.gd name ("<board>:<index>",
@@ -196,7 +225,7 @@ def main():
     prof["switches"] = switches
     prof["coils"] = [{k: c[k] for k in ("n", "const", "label") if k in c}
                      for c in coils]
-    prof.update(vpx_names(src_dir))
+    prof.update(net_names(src_dir) if prof.get("boards") == "network" else vpx_names(src_dir))
     with open(out_path, "w", newline="\n") as f:
         json.dump(prof, f, indent=1)
         f.write("\n")

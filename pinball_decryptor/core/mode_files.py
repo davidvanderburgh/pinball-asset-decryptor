@@ -106,6 +106,28 @@ def _check(mod, folder, port):
     return list((getattr(m, "check_modes", None) or m.check)(folder, port)[1])
 
 
+#: PAD-2495: the languages a mode's own code is written in, by its file's ending
+LANGS = {".cpp": "C++", ".py": "Python", ".gd": "GDScript", ".cs": "C#", ".c": "C"}
+
+
+def _code_ext(mod, label):
+    """The ending of the code this title's modes can have, or "" (none)."""
+    if _is_jjp(mod):
+        return ".cpp"
+    from ..plugins import mode_code
+    lang = mode_code.lang(mod, label)
+    return lang.ext if lang else ""
+
+
+def _source(folder, code):
+    """A mode's own code in *folder* -> ``(text, ending)``, or ``(None, "")``."""
+    for ext in LANGS:
+        text = _text(os.path.join(folder, code + ext))
+        if text is not None:
+            return text, ext
+    return None, ""
+
+
 def _is_jjp(mod):
     return hasattr(mod, "_free_code")       # its blocks and C++ sit under a code name, not the mode file's
 
@@ -151,12 +173,12 @@ def same_game(a, b):
 # ============================================================================ one mode, off a folder
 class Bundle:
     """One mode: *fn* its file, *values* its rows (repeated keys a line each), *media* the files it names
-    ``{name: path}``, *program* its blocks, *cpp* its C++, *video* ``(slug, {rel: path})``, *notes* its notes."""
+    ``{name: path}``, *program* its blocks, *cpp* its own code (a file ending in *ext*: C++ on Jersey Jack), *video* ``(slug, {rel: path})``, *notes* its notes."""
 
-    def __init__(self, fn, values, media=None, program=None, cpp=None, video=None, notes=""):
+    def __init__(self, fn, values, media=None, program=None, cpp=None, video=None, notes="", ext=".cpp"):
         self.fn, self.values = fn, collections.OrderedDict(values)
         self.media, self.program, self.cpp = dict(media or {}), program, cpp
-        self.video, self.notes = video, notes
+        self.video, self.notes, self.ext = video, notes, ext or ".cpp"
 
     @property
     def name(self):
@@ -164,7 +186,8 @@ class Bundle:
 
     @property
     def kind(self):
-        return "video" if self.video else "blocks" if self.program is not None else "cpp" if self.cpp else "form"
+        return ("video" if self.video else "blocks" if self.program is not None
+                else ("cpp" if self.ext == ".cpp" else "code") if self.cpp else "form")
 
 
 def _strings(x):
@@ -235,11 +258,11 @@ def read_bundle(mod, folder, fn):
     if not os.path.isfile(path):
         raise ModeFileError("The mode %s is not there any more." % fn)
     values = _helper(mod, "read_cfg")(path)
-    program = cpp = None
+    program, cpp, ext = None, None, ""
     code = values.get("code", "")
     if code and _SLUG.match(code):
         program = _json(os.path.join(folder, code + BLOCKS))
-        cpp = _text(os.path.join(folder, code + ".cpp"))
+        cpp, ext = _source(folder, code)
     if program is None:
         program = _json(os.path.join(folder, fn[:-5] + BLOCKS))
     if program is not None and not isinstance(program, dict):
@@ -266,7 +289,7 @@ def read_bundle(mod, folder, fn):
             for m in find.finditer(t):
                 media[m.group(0)] = os.path.join(folder, m.group(0))
     return Bundle(fn, values, media, program, cpp, video,
-                  mode_notes.read_notes(mode_notes.notes_path(folder, fn)))
+                  mode_notes.read_notes(mode_notes.notes_path(folder, fn)), ext)
 
 
 def signature(b):
@@ -286,7 +309,7 @@ def _files(b, folder):
     """``{name in the folder: path or text}`` of everything the mode is made of."""
     out = {b.fn: os.path.join(folder, b.fn)}
     code = b.values.get("code", "")
-    for rel in ([code + BLOCKS, code + ".cpp"] if code else []) + [b.fn[:-5] + BLOCKS]:
+    for rel in ([code + BLOCKS] + [code + e for e in LANGS] if code else []) + [b.fn[:-5] + BLOCKS]:
         if os.path.isfile(os.path.join(folder, rel)):
             out[rel] = os.path.join(folder, rel)
     out.update(b.media)
@@ -344,8 +367,8 @@ class Opened:
         self.title = title
 
     @property
-    def has_cpp(self):
-        return any(b.kind == "cpp" for b in self.bundles)
+    def has_code(self):
+        return any(b.kind in ("cpp", "code") for b in self.bundles)
 
     def close(self):
         shutil.rmtree(self.scratch, ignore_errors=True)
@@ -377,7 +400,7 @@ def _wanted(rel):
     ext = _ext(rel)
     return title_modes.may_travel(rel) and rel != "title.cfg" and (
         "/" in rel and not rel.endswith((".so", ".exe", ".dll"))
-        or ext in _KIND_OF or rel.endswith((".mode", ".cpp", BLOCKS, ".notes.md")))
+        or ext in _KIND_OF or rel.endswith((".mode", BLOCKS, ".notes.md") + tuple(LANGS)))
 
 
 def open_file(path):
@@ -518,7 +541,7 @@ class _Fit:
                 lines.setdefault(int(m.group("n")) - 1, m.group("msg"))
                 continue
             m = _WHOLE.match(p)
-            if m and m.group("fn") == fn:
+            if m and m.group("fn") == fn and "is not built yet" not in p:   # Check builds it once loaded
                 whole.append(m.group("msg"))
         return lines, whole
 
@@ -530,7 +553,7 @@ class _Fit:
     # ---- the fit
     def run(self):
         rows = [r for r in _rows(self.b.values, self.repeats | _repeats(self.src.mod)) if r[0] not in _MADE + ("video_mode",)]
-        if not _is_jjp(self.dst.mod):
+        if not _is_jjp(self.dst.mod) and not self.b.cpp:
             rows = [r for r in rows if r[0] != "code"]
         rows = self.numbers(self.unknown(rows))
         for _ in range(60):
@@ -742,11 +765,13 @@ def fit(src, dst, bundle, scratch, ffmpeg=None, taken=None):
     values = collections.OrderedDict((k, v if k == "name" else _swap(v, renamed)) for k, v in values.items() if v)
     program = _swap(bundle.program, renamed) if bundle.program is not None else None
     cpp = bundle.cpp if bundle.program is None else None
-    new = Bundle(bundle.fn, values, media, program, _swap(cpp, renamed) if cpp else None, bundle.video, bundle.notes)
+    new = Bundle(bundle.fn, values, media, program, _swap(cpp, renamed) if cpp else None, bundle.video, bundle.notes, bundle.ext)
     if same:
         return Fitted(new, left, [])
-    if cpp and not _is_jjp(dst.mod):
-        left.append("Its own C++ code: only Jersey Jack games run it")
+    takes = _code_ext(dst.mod, dst.label) if cpp else ""
+    if cpp and takes != new.ext:
+        left.append("Its own %s code: %s" % (LANGS[new.ext], "%s runs modes written in %s" % (dst.name, LANGS[takes])
+                                             if takes else "%s can't run a mode's own code" % dst.name))
         new.cpp = None
     f = _Fit(src, dst, new, scratch, ffmpeg)
     f.left = left
@@ -758,6 +783,9 @@ def fit(src, dst, bundle, scratch, ffmpeg=None, taken=None):
         new.values.setdefault("code", new.fn[:-5])
         with open(os.path.join(scratch, new.values["code"] + ".cpp"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(new.cpp or "")
+    elif new.cpp:
+        with open(os.path.join(scratch, new.values["code"] + new.ext), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(new.cpp)
     video = new.values.get("video_mode", "")
     rows = f.run()
     new.values = _values(rows, f.repeats)
@@ -775,7 +803,7 @@ def fit(src, dst, bundle, scratch, ffmpeg=None, taken=None):
                          % (_and(codes), "is only" if len(codes) == 1 else "are only", "it is" if len(codes) == 1
                             else "they are", dst.name))
     if new.cpp:
-        f.fix.append("Its C++ was written for %s: check the names it uses." % src.name)
+        f.fix.append("Its %s was written for %s: check the names it uses." % (LANGS[new.ext], src.name))
     return Fitted(new, f.left, f.fix)
 
 
@@ -813,8 +841,10 @@ def install(home, fitted, fn="", name=""):
                 f.write(s)
         return write
 
-    slug_dir = ""
+    slug_dir, old = "", ""
+    from ..plugins import mode_code
     try:
+        old = mode_code.code_of(mod, label, fn) if fn and not _is_jjp(mod) else ""
         fn = fn or _helper(mod, "_next_file")(label, values["name"])
         for n, src in b.media.items():
             if not os.path.isfile(os.path.join(folder, n)):
@@ -831,17 +861,23 @@ def install(home, fitted, fn="", name=""):
         code = fn[:-5]
         if _is_jjp(mod) and (b.program is not None or b.cpp):
             code = values["code"] = mod._free_code(label, values["name"])
+        elif b.cpp and b.program is None:
+            code = values["code"] = mode_code.free_name(mod, label, values["name"])
         else:
             values.pop("code", None)
         if b.program is not None:
             put(code + BLOCKS, text(json.dumps(b.program, indent=1, ensure_ascii=False)))
         if _is_jjp(mod) and (b.program is not None or b.cpp):
             put(code + ".cpp", text(b.cpp or ""))
+        elif b.cpp and b.program is None:
+            put(code + b.ext, text(b.cpp))
         if b.notes:
             put(os.path.basename(mode_notes.notes_path(folder, fn)), text(b.notes))
         put(fn, lambda p: mod.write_mode(label, fn, values))
         if b.program is not None:
             mod.save_blocks(label, fn, mod.read_blocks(label, fn))
+        if old:
+            mode_code.drop(mod, label, old)                     # the code of the mode it took the place of
         return fn
     except BaseException as e:
         for p in reversed(made):

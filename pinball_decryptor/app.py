@@ -6185,27 +6185,28 @@ class App:
     def _ask_file_multiboot(self, panel, card, raw, new_label, plan, names, lines, jobs, stock, on_done, ui):
         """The rest of :meth:`_start_multiboot_update` for the makers whose multi-boot is an install ISO or an update
         file (worker thread): what stops it, the question, then the projects, the swaps and the new file."""
-        from .core import game_update
-        from .webui.multiboot_core import rebuild_blockers, row_paths
+        from .webui.multiboot_core import row_paths
         backend = panel._backend
-        thing, rebuild = backend.out_noun, not backend.update
+        thing = backend.out_noun
         moved = {i for i, kind, _w in plan if kind in ("project", "stock")}
-        if rebuild:
-            # built again from every game's own file: a file that is gone stops it before anything is asked or made
-            gone = ["  %s: %s" % (names[i], p or "its file was not recorded")
-                    for i, r in enumerate(panel._rows) if i not in moved and not r.keep
-                    for p in row_paths(r) if not p or not os.path.isfile(p)]
-            why = ("The multi-boot is built again from every game's own file, and these are not on this computer:"
-                   "\n\n%s\n\nPut them back, or pick them again with Replace image on the Multi-boot tab."
-                   % "\n".join(gone)) if gone else "\n".join(rebuild_blockers(panel.form()))
-            if why:
-                ui(lambda: messagebox.showwarning("Update", "%s\n\nNothing was changed." % why))
-                return
-            stem = os.path.splitext(os.path.basename(card))[0]
-            folder = game_update.workspace_for(os.path.join(os.path.dirname(os.path.abspath(card)), stem), new_label)
-            how = "a new file is then built in:\n    %s\n\nThe old one stays as it is" % folder
-        else:
-            how = "the %s is then changed in place: only what changed is written" % thing
+        # these makers' other games are kept as their difference from the first one: a new first game needs every
+        # game's own file, and a new other game needs the first one's. Said before the projects are built.
+        # parity: Jersey Jack's and Dutch Pinball's hold each game whole, and Barrels of Fun's gets the first one back
+        need = set()
+        if backend.key in ("ap", "pb", "spooky", "bof"):
+            need = set(range(len(panel._rows))) if 0 in moved else {0} if backend.key != "bof" else set()
+        gone = ["  %s: %s" % (names[i], p or "its file was not recorded")
+                for i, r in enumerate(panel._rows) if i in need - moved and not r.keep
+                for p in row_paths(r) if not p or not os.path.isfile(p)]
+        if gone:
+            ui(lambda: messagebox.showwarning(
+                "Update", "This update needs these games' own files, and they are not on this computer:\n\n%s\n\nPut "
+                "them back, or pick them again with Replace image on the Multi-boot tab.\n\nNothing was changed."
+                % "\n".join(gone)))
+            return
+        how = "the %s is then changed in place: only what changed is written" % thing
+        if backend.name_says_version:
+            how += ". It gets a new name with a new version number"
         first = ("\n\nInstall %s on the machine before this %s: the first game is the version installed there."
                  % (new_label, thing)) if backend.first_installed and 0 in moved else ""
         if not self._ask_on_ui(
@@ -6233,19 +6234,11 @@ class App:
                 if not panel.replace_image(path, i):
                     refused(getattr(panel, "_msg", ""))
                     return
-            if not rebuild:
-                self.msg_queue.put(LogMsg("Updating %s in place: %s." % (
-                    card, ", ".join(names[i] for i in sorted(replaced))), "info"))
-                ok = panel.update_card(after=(lambda: on_done(card, replaced, plan)) if on_done else None)
-            else:
-                # the machine's updater looks for a name of its maker's own, so the version goes on the folder
-                fresh_name = 0 in replaced or backend.name_says_version
-                out = os.path.join(folder, backend.output_name(panel._rows[0].path) if fresh_name
-                                   else os.path.basename(card))
-                os.makedirs(folder, exist_ok=True)
-                self.msg_queue.put(LogMsg("Building %s." % out, "info"))
-                panel._out_var.set(out)
-                ok = panel._build_card(after=(lambda: on_done(out, replaced, plan)) if on_done else None)
+            self.msg_queue.put(LogMsg("Updating %s in place: %s." % (
+                card, ", ".join(names[i] for i in sorted(replaced))), "info"))
+            # an updated Dutch Pinball or Spooky file can have another name
+            ok = panel.update_card(after=(lambda: on_done(getattr(panel, "_loaded_card", "") or card, replaced, plan))
+                                   if on_done else None)
             if not ok:
                 refused("")
 

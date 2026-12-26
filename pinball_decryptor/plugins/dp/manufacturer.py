@@ -3,6 +3,7 @@
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
                               PartitionImages, Prerequisite)
 from ...core.usb_update import UsbUpdate
+from . import alice
 from .formats import delta_info, detect_game
 from .games import GAME_DB
 from .pipeline import (AaiwExtractPipeline, DpDirectSsdExtractPipeline,
@@ -49,8 +50,8 @@ class DutchPinballManufacturer(Manufacturer):
         # PAD-2159: the Text tab.  TBL and Bride of Pinbot 2.0 are Python
         # games in a PyInstaller program; the rows are the lines their code
         # draws, edited in that program (tbl_text).  Most of their words are
-        # pictures, on the Images tab.  AAIW's game is a native program on
-        # its disk image that never comes into the project, so it has none.
+        # pictures, on the Images tab.  AAIW's game is a native program
+        # PAD does not edit the words of, so it has none.
         replace_text=True,
         translate=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
@@ -67,7 +68,8 @@ class DutchPinballManufacturer(Manufacturer):
         # settings live in the update's database_default.db and its default
         # high-score initials in the attract module (plugins/dp/settings.py)
         settings_editor=True,
-        # PAD-2155: custom modes inside the game's procgame (tools/proc_modes)
+        # PAD-2155: custom modes inside the game's procgame (tools/proc_modes); Alice's on the rules engine
+        # (PAD-2516, tools/dp_emu/modes)
         dp_modes=True,
     )
     # PAD-2159: AAIW has no text rows (see replace_text)
@@ -303,6 +305,9 @@ class DutchPinballManufacturer(Manufacturer):
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):
+        if detect_game(original_path) == "aaiw" or alice.is_project(assets_dir):     # PAD-2516
+            return alice.AliceWritePipeline(original_path, assets_dir, output_path,
+                                            log_cb, phase_cb, progress_cb, done_cb)
         return TblWritePipeline(
             original_path, assets_dir, output_path,
             log_cb, phase_cb, progress_cb, done_cb)
@@ -332,10 +337,23 @@ class DutchPinballManufacturer(Manufacturer):
         return ("Extract a Big Lebowski update `.zip` (full or delta), or an "
                 "Alice's Adventures in Wonderland full-image `.img`.")
 
+    def write_output_ext(self):
+        return ".zip"                                   # Alice's too, though its game comes as an .img (PAD-2516)
+
+    def write_name_for(self, original_path, name):
+        if detect_game(original_path or "") != "aaiw":
+            return name
+        return alice.stick_name(name)                   # the machine's updater can't take a space
+
     def usb_update(self, output_path, original_path):
+        if alice.is_update(output_path):
+            return UsbUpdate(
+                output_path, alice.stick_name(output_path), takes=alice.NAME, like="alice-update.zip", alone=True,
+                steps=("Plug the stick into the machine and switch the machine on: it installs the update by itself, "
+                       "and removes the file from the stick.",
+                       "When the game is up, switch the machine off and on once more. Custom modes start then."))
         if detect_game(output_path) != "tbl":
-            return UsbUpdate(output_path, why="This is not a Big Lebowski or Bride of Pinbot update. Alice's Adventures in Wonderland "
-                                              "does not update from a USB stick.")
+            return UsbUpdate(output_path, why="This is not an update PAD built for a Dutch Pinball game.")
         # the machine lists TBL-v<digits.dots>.zip and unpacks its <version>/
         # folder, so the name has to say the version that is inside
         version = delta_info(output_path)[0]

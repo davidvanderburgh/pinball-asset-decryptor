@@ -31,6 +31,8 @@ _LEFT_FILES = frozenset(n.lower() for n in SECRETS + _REMADE + _JUNK)
 _LEFT_DIRS = frozenset(("clips", "sounds", "speak", "build"))
 #: a video mode's folder holds its drawing and assets, and one folder of build output per maker
 _BUILD_DIRS = frozenset(("jjp", "spooky", "pb", "build"))
+#: PAD-2495: what a mode's compiled code (.so, .dll) is built from
+_BUILT_FROM = (".cpp", ".c", ".cs")
 _LEFT_EXTS = (".tmp", ".bak", ".part")
 _VIDEO_DOC = "video_mode.json"
 _TITLE_CFG = "title.cfg"
@@ -150,11 +152,14 @@ def _untouched(home, name):
 
 def _stale_object(folder, name):
     """A compiled mode older than its source: the other PC builds it again."""
-    src = os.path.join(folder, name[:-3] + ".cpp")
-    try:
-        return os.path.getmtime(src) > os.path.getmtime(os.path.join(folder, name)) + 1
-    except OSError:
-        return False
+    stem = os.path.join(folder, os.path.splitext(name)[0])
+    for ext in _BUILT_FROM:
+        try:
+            if os.path.getmtime(stem + ext) > os.path.getmtime(os.path.join(folder, name)) + 1:
+                return True
+        except OSError:
+            pass
+    return False
 
 
 def files_of(home):
@@ -172,7 +177,7 @@ def files_of(home):
             continue
         if os.path.isfile(p):
             if not may_travel(n) or (n == _TITLE_CFG and _untouched(home, n)) or (
-                    n.endswith(".so") and _stale_object(folder, n)):
+                    n.endswith((".so", ".dll")) and _stale_object(folder, n)):
                 continue
             out.append(n)
         elif os.path.isfile(os.path.join(p, _VIDEO_DOC)):
@@ -281,7 +286,7 @@ def _incoming(rec, src):
         p = _path(src, rel)
         if not os.path.isfile(p) or os.path.islink(p):
             continue
-        if rel.endswith(".so"):
+        if rel.endswith((".so", ".dll")):
             with open(p, "rb") as fh:
                 if fh.read(4) != b"\x7fELF":
                     continue
@@ -404,7 +409,8 @@ def put(home, rec, src, replace=False, known=None, backup="", prune=False, group
         res["kept"] = clash
         res["left_out"] = sorted(r for r in out if r not in clash and r.endswith(_MODE_EXTS))
     if home.label != rec.get("label"):                  # built against the other version: this PC builds it again
-        out |= {r for r in incoming if r.endswith(".so") and r[:-3] + ".cpp" in incoming}
+        out |= {r for r in incoming if r.endswith((".so", ".dll"))
+                and any(os.path.splitext(r)[0] + e in incoming for e in _BUILT_FROM)}
 
     def save(rel):
         p = _path(folder, rel)

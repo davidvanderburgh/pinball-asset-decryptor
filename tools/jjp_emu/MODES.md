@@ -1522,6 +1522,173 @@ C++ template, built by the app) ran the same way: the blocks' bonus 250,000
 then 500,000 and their "5 seconds left" script; the template's bonus on five
 shots and +10 s at the fifth.
 
+## A mode's own code on the other makers (PAD-2495)
+
+On Spooky, Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball a mode's own code is in the language the
+game itself is written in. `code = <name>` in the `.mode` file names the file beside it. The `.mode` file still says the
+mode's name, time, screen and sounds, and may say what starts it.
+
+| Games | Language | File | Built? |
+|---|---|---|---|
+| Rick and Morty, Alice Cooper; American Pinball; Dutch Pinball's The Big Lebowski | Python 2.7 | `<name>.py` | no |
+| Looney Tunes; Barrels of Fun | GDScript 3 | `<name>.gd` | no |
+| Pinball Brothers | C | `<name>.c` | yes |
+| Spooky's Unity games | C# | `<name>.cs` | yes |
+| Spooky's Jetsons, Domino's, Rob Zombie | C, whole numbers | `<name>.c` | yes |
+
+Check and Try it build what needs building; the first time, they put the compiler into the app's Linux. By hand:
+`python3 tools/spooky_emu/modes/codemodes.py build <folder> --engine freewpc|unity|pinheck`. Chicago Gaming,
+Pedretti and Stern Spike 1 games and Dutch Pinball's Alice's Adventures in Wonderland have no code modes: their mode
+runtime follows a form and has nothing for code to call.
+
+### What the game calls
+
+Every function is optional. `m` is the mode.
+
+| Function | When |
+|---|---|
+| `start(m)` | the mode has just started |
+| `shot(m, sw)` | a switch was hit while it runs. Return true (1 in C) and the form does not score it |
+| `scored(m, sw)` | one of the form's scoring shots was paid |
+| `tick(m)` | ten times a second while it runs |
+| `end(m, why)` | it is over: its time, the ball, its blocks or its code ended it |
+| `idle(m, sw)` | a switch was hit in a game while it does not run: the place to start it from |
+| `always(m)` | ten times a second while a ball is in play, running or not |
+| `ball(m, what)` | `"game"`, `"start"`, `"drain"` or `"end"` |
+| `game_mode(m, name, started)` | one of the game's own modes started or ended |
+| `place(m, name)` | the game was about to start `name`, one of the names in the list `place_of`: this mode takes its place |
+
+Something has to start the mode: a start rule in the form, or `m.start()` in the code. Names of switches, lamps, coils and
+sounds are the ones the Modes page lists; Check refuses one the game does not have.
+
+### What the code calls
+
+The calls are the same in every language. C writes `m->score(1000)`, the others `m.score(1000)`.
+
+| Call | What it does |
+|---|---|
+| `score(points)`, `total()` | adds points; what the mode has scored this run |
+| `hits(sw)` | a switch's hits this run. With no name: the form's scoring shots |
+| `seconds_left()`, `set_seconds(n)`, `add_seconds(n)` | the mode's clock |
+| `ms()`, `now()` | milliseconds, and seconds, since the game started up |
+| `div(a, b)`, `mod(a, b)` | whole-number division that gives 0 when `b` is 0 |
+| `start()`, `end()`, `running()`, `can_start()` | this mode |
+| `start_mode(file)`, `end_mode(file)` | another of your modes, by its file name without `.mode` |
+| `place_pass()` | in `place()`: the game's own mode runs too |
+| `setting(key)` | one of the mode's own settings |
+| `title(text)`, `hud(text)`, `progress(n)` | the mode's title, the line under it and the number on its panel |
+| `words(text, rgb)`, `award(text, sub, ms)` | big words in the middle until `words("")`; a big message for a moment |
+| `sound(name)`, `file_sound(file)`, `music(file)` | a sound of the game, a sound file beside the mode, its music |
+| `game_sounds(on)`, `music_duck(keep)` | the game's own sounds on or off; how loud the music stays, 0 to 100 |
+| `lamp(name, rgb, flashes)`, `lamp_fade(name, rgb, ms)`, `lamp_off(name)` | one lamp. `rgb` is `0xRRGGBB` |
+| `lights(show, names, effect, rgb, rgb2, ms, size)` | an effect over a list of lamps: dark, fill, chase, wave, rise, drain or breathe. No list switches that show off |
+| `game_show(name)` | one of the game's own light shows |
+| `coil(name, ms)` | pulses a coil |
+| `multiball(balls, save)`, `ball_save(seconds)`, `hold_ball(on)`, `flippers(on)`, `balls()` | the playfield |
+| `player()`, `played(mode)` | who is up, 1 to 4; whether they have played one of the game's modes |
+| `saved_get(key, player, none)`, `saved_put(key, value, player)` | a number kept between games. Player 0 is everyone's |
+| `log(text)` | a line in the log |
+
+### Python
+
+```python
+def idle(m, sw):
+    if sw == "left_ramp" and m.can_start():
+        m.start()
+
+def start(m):
+    m.my.bonus = 0                  # m.my keeps your own values
+
+def shot(m, sw):
+    m.my.bonus += 250000
+    m.score(m.my.bonus)
+    return True
+
+def tick(m):
+    if m.total() >= 5000000:
+        m.end()
+```
+
+The games run Python 2.7, so f-strings and other newer words are refused by Check. A mistake is logged with its line.
+
+### GDScript
+
+```gdscript
+func start(m):
+	m.my.bonus = 0
+
+func shot(m, sw):
+	m.my.bonus += 250000
+	m.score(m.my.bonus)
+	m.hud("%d TO GO" % m.div(5000000 - m.total(), 1000))
+	return true
+```
+
+The game says nothing about a mistake, so read what Check says: it reads the file with the same engine. Dividing a whole
+number by 0 stops the game, so Check asks for `m.div()` and `m.mod()`. A function that never returns stops the game too;
+after that the file stays off until you change it.
+
+### C on Pinball Brothers
+
+```c
+#include "pad_mode.h"
+static long long bonus;
+
+void start(pad_mode *m) { bonus = 0; }
+
+int shot(pad_mode *m, const char *sw)
+{
+    if (!is(sw, "left_ramp")) return 0;     /* is(): capitals and spaces do not matter */
+    bonus += 250000;
+    m->score(bonus);
+    m->hud(m->text("%lld A SHOT", bonus));  /* text() builds a line, as printf does */
+    return 1;
+}
+```
+
+`tools/pb_modes/sdk/pad_mode.h` lists every call. Set your variables again in `start()`: they keep their values between
+runs. Check says the line of a mistake and refuses functions the game does not have.
+
+### C# on Spooky's Unity games
+
+```csharp
+using PadModes;
+
+public class Rush : ModeCode {
+    long bonus;
+
+    public override void start(ModeApi m) { bonus = 0; }
+    public override bool shot(ModeApi m, string sw) {
+        bonus += 250000;
+        m.score(bonus);
+        return true;
+    }
+}
+```
+
+One file plays on every Unity game. A mode with `place()` sets `place_of` in its constructor:
+`public Rush() { place_of = new[] { "name" }; }`. Check says the line and column of a mistake.
+
+### C on Jetsons, Domino's and Rob Zombie
+
+The same header and calls as on Pinball Brothers, with these limits:
+
+- Whole numbers only: no `float` or `double`. `m->text("%.1f", m->now())` works.
+- The variables of all your modes share about 6,000 bytes. A line of text holds about 100 characters, and a light show 64
+  lamps.
+- No C library, except `memset`, `memcpy`, `memmove`, `memcmp`, `strlen` and `strcmp`.
+- Sounds are the three-letter names on the card.
+- `saved_put()` keeps up to 32 values, until the machine is switched off.
+- `game_mode()` gets an empty name: the game does not say which mode it is.
+- Not there: `file_sound`, `music`, `music_duck`, `hold_ball`, `flippers`, `game_show`, `setting`, `played`, `place` and
+  `place_pass`. Check says why for each.
+
+### When the code goes wrong
+
+A function that fails is left there, logged, and the mode goes on. After five failures the code is switched off until the
+next power-up, and the mode goes on by its form. A function that does not return in time is switched off at once. The two
+exceptions are GDScript, above, and Pinball Brothers' C, where the code runs inside the game's own program.
+
 ## A mode's own sounds, music, picture and video (PAD-1352)
 
 The files sit in the mode folder beside the `.mode` files and travel with them
@@ -2042,17 +2209,24 @@ says why it is not there.
   compiles them into `pad_mods/pad_rules.so` and adds its line to
   `launch.sh`. Try it plays them in the Emulate tab. `ball_save`, `start_on`
   and `panel` are not available: the ROM keeps its ball save, ball starts and
-  display to itself. Pulp Fiction runs a different program and is left out.
+  display to itself.
   `handicap`, `difficulty`, `coop` and `idle_pause` come from title.cfg. There is no page to
   change them on the machine, because the library neither draws on the display
   nor sees the flipper buttons. The same goes for the next two games.
-- **Cactus Canyon** (Chicago Gaming, version 1.1.3 only). Its game program is
+- **Cactus Canyon** (Chicago Gaming, versions 1.1.3 and 1.1.7). Its game program is
   not a ROM in an emulator, so its port is read from the program's own tables
   (`"host": "z5"`). Switches keep their WPC matrix numbers, lamps have the
   game's names, and sounds are the game's own numbers (`sound_259`).
   `start_on` works, `ball_save` and `panel` do not. The library's line goes
   into `service.sh`. While a video mode plays, a custom mode waits and then
   goes on with the time it had left.
+- **Pulp Fiction** (Chicago Gaming, versions 1.0.2 and 1.0.4). A game program
+  of its own with no names in it, so `tools/cgc_emu/cgcsyms.py` keeps the
+  addresses for each version and refuses any other. The host is
+  `plugins/cgc/padrules_pf.c`. `start_on` and `ball_save` work, `panel` does
+  not. The coils on offer are the five drop target resets. Sounds are named by
+  bank and number (`ui_210`, `sfx_190`). Write adds the library's line to
+  `/home/ubuntu/startup.sh` on the card.
 - **Tales of the Arabian Nights** (Pedretti Gaming, version 0.992 only). The
   same engine as Cactus Canyon's, on a 64-bit Raspberry Pi, with the same keys.
   Port: `tools/pedretti_emu/modes/ports/TOTAN.json`. Its lamps are colour LEDs,

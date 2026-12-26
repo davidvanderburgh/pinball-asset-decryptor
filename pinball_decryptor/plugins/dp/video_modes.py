@@ -15,7 +15,8 @@ shooter lane, draws over the screen and pays into the player's score. :func:`bui
     block <coil...>  autoFire: the launch coil fires nothing while a play runs
     start <ms>       both flipper buttons held this long with the ball in the lane starts a play
 
-Alice's Adventures in Wonderland takes none: nothing the app writes reaches its program (the plan's verdict).
+Alice's Adventures in Wonderland takes none: Write reaches its program now (alice.py), but no video mode runtime is made
+for it.
 """
 
 from __future__ import annotations

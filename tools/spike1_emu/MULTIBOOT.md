@@ -37,3 +37,10 @@ that was playing; the menu comes back at the next power-up. Anything that fails 
 * The small memory chip on the board (I2C EEPROM) is shared by all versions.
 * Only the first version's system files are used.
 * A stock program PAD has not seen has no host, and is refused by name.
+
+## Changing a finished multi-boot (PAD-2524)
+
+`mks1multi.py update` takes `build`'s flags on a finished card and writes only the files that differ, in place
+on the game partition (root, loop mount). While it runs, build.json has `updating`, the list of games
+being written: `verify` fails, `inject` refuses and the machine should not get the card. The next
+`update` finishes it.

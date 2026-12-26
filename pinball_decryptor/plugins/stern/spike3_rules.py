@@ -10,6 +10,8 @@ rule id. So the port names the table itself, read off THIS program:
 * ``value stock_rule_count <n>``   its length (a rule id at or past it is never read)
 * ``value stock_slot_start <k>``   the START virtual: the slot of ``cmode::Start`` (the function that logs
                                    "cmode::Start() Starting mode %d") in the plain mode's vtable; ``Start(this)``
+* ``value stock_slot_can <k>``     the "may I start now?" virtual START asks first: a mode the player has not lit says
+                                   no, so the runtime answers yes for the one it was asked to start (PAD-2530)
 * ``value stock_slot_running <k>`` the mode's running virtual, ``(this)`` -> its byte for the player up (bit 0)
 * ``rule <id> <vptr> <name>``      every mode the table holds, with the vtable pointer its object carries (the
                                    vtable + 16) - the runtime starts a mode only when the object holds that word
@@ -111,6 +113,26 @@ def _body(prog, f, reach):
             break
         out.append((a, w))
     return out
+
+
+def _can_slot(prog, model, classes, start_slot, running_slot):
+    """The "may I start now?" virtual: the first slot START loads, before the running one's (PAD-2530). Read off the
+    mode classes' own START bodies and what those call; None when none of them asks in that order."""
+    from collections import Counter
+    from . import stock_scan64 as S64
+    memo, score = {}, Counter()
+    for c in classes:
+        v = S64.vslots(prog, model, c)
+        if not v or start_slot >= len(v) or not v[start_slot]:
+            continue
+        near = _start_shape(prog, v[start_slot], memo)[2][:60]
+        far = [h for g in near[:8] for h in _start_shape(prog, g, memo)[2][:20]]
+        for g in [v[start_slot]] + near + far:
+            slots = _start_shape(prog, g, memo)[0]
+            if len(slots) > 1 and slots[1] == running_slot and slots[0] != start_slot:
+                score[slots[0]] += 1
+                break
+    return score.most_common(1)[0][0] if score else None
 
 
 def _reads_running(prog, f):
@@ -239,7 +261,7 @@ def _installed(prog, by_vptr, call):
 
 
 def read(raw):
-    """``{"table", "count", "start_slot", "running_slot", "modes": [(id, vptr, name)], "objs": {id: va}}`` from a
+    """``{"table", "count", "start_slot", "can_slot", "running_slot", "modes": [(id, vptr, name)], "objs": {id: va}}`` from a
     Spike 3 game program's bytes, else None (a plain-C title, or a program the reader cannot place). ``table`` and
     ``count`` are None on a title with no rule table (Fallout, Transformers): its rows name each object instead."""
     from . import stock_scan64 as S64
@@ -252,14 +274,15 @@ def read(raw):
         return None
     objs = C.init_objects(prog, model, fam[0])
     tab = _table(prog, objs)
+    classes = sorted({o["class"] for o in objs if o.get("class") and S.derives(model, o["class"], "cmode")})
     slot = _start_slot(prog, model)
     if slot is not None:
         running = _running_slot(prog, model, slot)
     else:
-        slot, running = _slots_by_shape(prog, model, sorted(
-            {o["class"] for o in objs if o.get("class") and S.derives(model, o["class"], "cmode")})) or (None, None)
+        slot, running = _slots_by_shape(prog, model, classes) or (None, None)
     if slot is None:
         return None
+    can = _can_slot(prog, model, classes, slot, running) if running is not None else None
     fw = set(C.FRAMEWORK)
     by_vptr = {model[c]["vtable"] + 16: c for c in model
                if (model[c] or {}).get("vtable") and S.derives(model, c, "cmode")}
@@ -268,7 +291,8 @@ def read(raw):
         c = o.get("class")
         if c and o.get("ctor_call"):
             c = _installed(prog, by_vptr, o["ctor_call"]) or c
-        if (o.get("id") is None or not o.get("obj") or not c or c in fw or c.endswith("_null")
+        if (not o.get("id")                              # no number, or 0: a base class, never started (PAD-2530)
+                or not o.get("obj") or not c or c in fw or c.endswith("_null")
                 or c == "cmode_generic"):            # the framework's fill-in, not a mode a player picks
             continue
         if not S.derives(model, c, "cmode"):
@@ -282,7 +306,7 @@ def read(raw):
     for i, (rid, vptr, name, obj) in enumerate(modes):            # two of one class: numbered
         if names.count(name) > 1:
             modes[i] = (rid, vptr, "%s %d" % (name, names[:i + 1].count(name)), obj)
-    return {"table": tab and tab[0], "count": tab and tab[1], "start_slot": slot, "running_slot": running,
+    return {"table": tab and tab[0], "count": tab and tab[1], "start_slot": slot, "can_slot": can, "running_slot": running,
             "modes": [m[:3] for m in modes], "objs": {m[0]: m[3] for m in modes}}
 
 
@@ -309,8 +333,10 @@ def port_lines(found):
 
 
 def slot_lines(found):
-    """The two slots alone, for a port that already names its modes (``rule`` rows of the rule menu)."""
+    """The slots alone, for a port that already names its modes (``rule`` rows of the rule menu)."""
     out = ["value stock_slot_start  %d" % found["start_slot"]]
+    if found.get("can_slot") is not None:
+        out.append("value stock_slot_can  %d" % found["can_slot"])
     if found.get("running_slot") is not None:
         out.append("value stock_slot_running  %d" % found["running_slot"])
     return out

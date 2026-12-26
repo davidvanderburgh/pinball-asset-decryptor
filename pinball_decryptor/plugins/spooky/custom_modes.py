@@ -30,6 +30,7 @@ import sys
 from ...core import block_reasons
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
+from .. import mode_code as MCODE   # PAD-2495
 from ...core.screen_layout import VIDEO_EXTS
 from .. import game_modes_form as GF   # PAD-2487
 from .. import mode_rules_form as RF   # PAD-2493
@@ -45,7 +46,7 @@ GAME_NAMES = {"scooby_doo": "Scooby-Doo", "beetlejuice": "Beetlejuice",
 MAX_MODES = 24
 #: mode keys the form does not show: PAD-1675's video_mode is written by New video mode, and the mode's own page
 #: says what it plays
-NOT_ON_FORM = ("video_mode",)
+NOT_ON_FORM = ("video_mode", "code")
 #: the form's groups: every key of mkspkmodes.KEYS once, but NOT_ON_FORM
 FORM_GROUPS = (
     ("Mode", ("name", "title", "start", "start_count", "starts_on", "select_title", "shots", "points", "seconds", "ends_on", "complete",
@@ -319,6 +320,20 @@ def game_of(path):
     return getattr(g, "game_key", "") or ""
 
 
+#: the titles whose game program can't be reached, so no mode can run in it (PAD-2516)
+NO_MODES = {
+    "total_nuclear": "Total Nuclear Annihilation can't take custom modes. Its updates are locked with a key PAD "
+                     "doesn't have.",
+    "americas_most_haunted": "America's Most Haunted can't take custom modes. Its game program is inside the "
+                             "machine's board, and the SD card holds only pictures and sounds.",
+}
+
+
+def no_modes_why(path):
+    """Why the game of update *path* can't take modes at all, or ``""``."""
+    return NO_MODES.get(game_of(path), "") if path else ""
+
+
 def labels_of(game):
     """Every port report's label for *game*."""
     d = ports_dir()
@@ -423,13 +438,14 @@ def list_modes(label):
         v = read_cfg(os.path.join(d, fn))
         kind = mode_kind(label, fn)
         out.append({"file": fn, "name": v.get("name") or fn[:-5], "start": v.get("start", ""),
-                    "starts": mk().start_text(v), "kind": kind, "code": fn[:-5] if kind == "blocks" else ""})
+                    "starts": mk().start_text(v), "kind": kind,
+                    "code": fn[:-5] if kind == "blocks" else v.get("code", "") if kind == "code" else ""})
     return out
 
 
 # ---------------------------------------------------------------------------- PAD-2039: modes made of blocks
 #: how a new mode is made: with blocks (the game's runtime plays the program) or with the form
-HOWS = ("blocks", "form")
+HOWS = ("blocks", "code", "form")
 
 
 def blocks_path(label, fn):
@@ -438,10 +454,11 @@ def blocks_path(label, fn):
 
 
 def mode_kind(label, fn):
-    """blocks (PAD-2039), video (PAD-1675: it plays one of the title's video modes) or form"""
+    """blocks (PAD-2039), video (PAD-1675: it plays one of the title's video modes), code (PAD-2495) or form"""
     if os.path.isfile(blocks_path(label, fn)):
         return "blocks"
-    return "video" if read_cfg(os.path.join(title_dir(label), _safe(fn))).get("video_mode") else "form"
+    v = read_mode(label, fn)
+    return "video" if v.get("video_mode") else "code" if v.get("code") else "form"
 
 
 def plays_blocks(label):
@@ -550,7 +567,7 @@ def _next_file(label, name):
 
 def new_mode(label, name="New Mode", how="form"):
     """A new mode with the title's starter picks (its port report's ``defaults``) -> its file."""
-    if how not in HOWS or (how == "blocks" and not plays_blocks(label)):
+    if how not in HOWS or (how == "blocks" and not plays_blocks(label)) or (how == "code" and MCODE.lang(globals(), label) is None):
         raise ValueError("on this game a mode is made with the form")
     if len(mode_files(label)) >= MAX_MODES:
         raise ValueError("a title takes %d modes; delete one first" % MAX_MODES)
@@ -566,6 +583,9 @@ def new_mode(label, name="New Mode", how="form"):
         v["complete"], v["complete_points"] = "0", "0"      # its blocks decide when it is done
         J = mk().spk().jb()
         J.save(blocks_path(label, fn), J.starter({}, name))
+    if how == "code":                                      # PAD-2495
+        v["complete"], v["complete_points"] = "0", "0"      # its code decides when it is done
+        v["code"] = MCODE.start(globals(), label, name)
     write_mode(label, fn, v)
     return fn
 
@@ -578,6 +598,7 @@ def duplicate_mode(label, fn):
     new = _next_file(label, v["name"])
     if mode_kind(label, fn) == "blocks":
         shutil.copyfile(blocks_path(label, fn), blocks_path(label, new))
+    MCODE.copy(globals(), label, v)                            # PAD-2495
     MN.copy_notes(MN.notes_path(title_dir(label), fn), MN.notes_path(title_dir(label), new))   # PAD-2221
     write_mode(label, new, v)
     MG.add_beside(title_dir(label), fn, new)
@@ -585,9 +606,11 @@ def duplicate_mode(label, fn):
 
 
 def delete_mode(label, fn):
+    code = MCODE.code_of(globals(), label, fn)                 # PAD-2495: its code goes with it
     os.unlink(os.path.join(title_dir(label), _safe(fn)))
     MN.remove_notes(MN.notes_path(title_dir(label), fn))         # PAD-2221: its notes go with it
     MG.drop(title_dir(label), fn)
+    MCODE.drop(globals(), label, code)
     if os.path.isfile(blocks_path(label, fn)):
         os.unlink(blocks_path(label, fn))
 

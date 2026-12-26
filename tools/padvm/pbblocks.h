@@ -158,6 +158,7 @@ typedef struct pb_prog {
     struct { int hold, def, secs, n; uint32_t rgb; char title[36], item[PB_MITEMS][32]; } menu[PB_MENUS];
     int nmenu;
     long long picked[PB_MENUS];
+    struct pc_code *pc;                                                 /* PAD-2495: its own code, no scripts */
     blk_rt watch;                                                       /* PAD-2392: Try it's build only */
     int nwatch;
     char wkey[48];
@@ -165,6 +166,8 @@ typedef struct pb_prog {
 
 static struct {
     int live, up, depth, last_live, ball_done, clip_of;
+    const char *end_why;                                          /* PAD-2495: why the mode ending now ends */
+    int sw;                                                       /* ... and the switch being handled */
     int pass;                                                     /* PAD-2038: a place script let the game's mode run */
     unsigned char played[4][PM_GM];
     /* PAD-2036: the buttons a menu is driven with, and the menu open (menu_i: its mode, -1 none) */
@@ -178,6 +181,16 @@ static struct {
 #define PB_LIST_RGB 0xffd24a
 static struct { char title[40], item[PB_MITEMS][40]; int n, mode[PB_MITEMS]; } PB_L;
 static void sel_closed(int pick);
+
+/* PAD-2495: a mode's own code, pbcode.h */
+struct pc_code;
+static void pc_open(pm_mode_t *m, pb_t *b, const char *name);
+static void pc_hat(int i, int hat);
+static void pc_ball(int i, const char *what);
+static void pc_idle(int i, int sw);
+static void pc_tick(int i, double now, int live);
+static void pc_game_mode(int i, int g, int on);
+static int pc_place(int i, int g);
 
 static void pb_buttons(const char *v) { sscanf(v, "%d %d %d", &PB.btn[0], &PB.btn[1], &PB.btn[2]); }
 
@@ -232,7 +245,8 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
 {
     if (strcmp(k, "bvars") && strcmp(k, "btimers") && strcmp(k, "bfile") && strcmp(k, "bstock") && strcmp(k, "bs")
         && strcmp(k, "bxy") && strcmp(k, "bgi") && strcmp(k, "bfx") && strcmp(k, "bmenu") && strcmp(k, "bbuttons")
-        && strcmp(k, "bsave") && strcmp(k, "bstart") && strcmp(k, "bwatch") && strcmp(k, "bset")) return 0;
+        && strcmp(k, "bsave") && strcmp(k, "bstart") && strcmp(k, "bwatch") && strcmp(k, "bset")
+        && strcmp(k, "bcode")) return 0;
     if (role != 1) return 1;                                     /* vidprog draws what pinprog shares: no program */
     if (!m->b) {
         m->b = calloc(1, sizeof(pb_t));
@@ -259,6 +273,8 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
         if (sscanf(v, "%d %47[A-Za-z0-9_-]", &b->nwatch, b->wkey) != 2) b->nwatch = 0;
     } else if (!strcmp(k, "btimers")) {
         b->ntimers = atoi(v) < 0 ? 0 : atoi(v) > PB_TIMERS ? PB_TIMERS : atoi(v);
+    } else if (!strcmp(k, "bcode")) {                             /* PAD-2495 */
+        pc_open(m, b, v);
     } else if (!strcmp(k, "bfile")) {
         if (b->nfiles < PB_FILES) pm_file(b->file[b->nfiles++], v);
         PM.files = 1;
@@ -402,6 +418,7 @@ static void pb_loaded(pm_mode_t *m)
     b->panel0 = m->panel;
     if (b->nwatch && blk_rt_open(&b->watch, b->wkey, b->nwatch, b->nvars, b->ntimers) && !now_frozen)
         now_frozen = b->watch.f + 14;
+    if (b->pc) return;                                            /* PAD-2495: pc_open said it */
     say("modes: %s: blocks, %d script%s, %d variable%s, %d timer%s, %d file%s of its own", m->title, b->ns,
         b->ns == 1 ? "" : "s", b->nvars, b->nvars == 1 ? "" : "s", b->ntimers, b->ntimers == 1 ? "" : "s",
         b->nfiles, b->nfiles == 1 ? "" : "s");
@@ -869,10 +886,10 @@ static void pb_stmt(pb_x *x, int ex)
     case PBW_STARTM: {
         int up = pb_up();
         if (ex && !m->on && !b->ending && PB.live && up >= 1 && up <= 4 && pm_eligible(i) && pm_may(m, up))
-            pm_earned(i, up, "its blocks", 0);
+            pm_earned(i, up, b->pc ? "its code" : "its blocks", 0);
         return;
     }
-    case PBW_ENDM: if (ex && m->on) pm_end(i, 1, "its blocks"); return;
+    case PBW_ENDM: if (ex && m->on) pm_end(i, 1, b->pc ? "its code" : "its blocks"); return;
     case PBW_STARTN: case PBW_ENDN: {                             /* PAD-2240: another of your modes, by file name */
         const char *s = pb_str(b, pb_tok(x));
         if (!ex) return;
@@ -1165,6 +1182,7 @@ static void pb_hat(int i, int hat)
     pb_t *b = PM.m[i].b;
     if (!b) return;
     for (int s = 0; s < b->ns; s++) if (b->s[s].hat == hat) pb_run(i, s);
+    pc_hat(i, hat);
 }
 
 /* ------------------------------------------------------------------------------------------ the game's moments */
@@ -1249,6 +1267,7 @@ static void pb_switch(int sw, int up, const int *ran)
         pm_mode_t *m = &PM.m[i];
         pb_t *b = m->b;
         if (!b) continue;
+        if (b->pc) { if (!ran[i]) pc_idle(i, sw); continue; }      /* PAD-2495: pc_shot counted it */
         if (ran[i] && sw >= 0 && sw < 256) b->hits[sw]++;
         double now = now_s();
         for (int s = 0; s < b->ns; s++) {
@@ -1298,6 +1317,8 @@ static int pb_place(int g)
                 ran = 1;
                 if (!was && PM.m[i].on) started = i;
             }
+        int was = PM.m[i].on;                                      /* PAD-2495 */
+        if (pc_place(i, g)) { ran = 1; if (!was && PM.m[i].on) started = i; }
     }
     if (!ran) return -1;
     if (!PB.pass) return 1;
@@ -1314,6 +1335,7 @@ static void pb_gm(int g, int on, int up)
         if (!b) continue;
         for (int s = 0; s < b->ns; s++)
             if (b->s[s].hat == PBW_PLAYED && b->s[s].a0 == g && b->s[s].a1 == !on) pb_run(i, s);
+        pc_game_mode(i, g, on);
     }
 }
 
@@ -1400,6 +1422,10 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
     }
     pb_saved(own);                                                 /* PAD-2133: its ball end's changes, its player's */
     if (new_ball) PB.ball_done = 0;
+    for (int i = 0; i < PM.n && g; i++) {                          /* PAD-2495 */
+        if (new_game) pc_ball(i, "game");
+        if (new_ball) pc_ball(i, "start");
+    }
     int lb = PM.live_balls ? *PM.live_balls : 0;
     if (g && PM.live_balls && lb < PB.last_live)
         for (int i = 0; i < PM.n; i++) if (PM.m[i].b) pb_hat(i, PBW_DRAIN);
@@ -1411,6 +1437,7 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
         pb_t *b = m->b;
         if (!b) continue;
         pb_vchg(i, g);
+        pc_tick(i, now, live);
         for (int k = 0; k < b->ntimers; k++)
             if (b->t_end[k] && now >= b->t_end[k]) {
                 b->t_end[k] = 0;

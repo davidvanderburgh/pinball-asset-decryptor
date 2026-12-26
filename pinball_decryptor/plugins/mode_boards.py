@@ -197,7 +197,9 @@ def folder_modes(cm, label):
                     parts["videos"] = _videos(folder, _videos_of(parts["blocks"]))
                     break
             if code and "blocks" not in parts:
-                with open(os.path.join(folder, code + ".cpp"), encoding="utf-8", errors="replace") as f:
+                src = next((p for p in (os.path.join(folder, code + e) for e in (".py", ".gd", ".cs", ".c"))
+                            if os.path.isfile(p)), os.path.join(folder, code + ".cpp"))
+                with open(src, encoding="utf-8", errors="replace") as f:
                     parts["source"] = source_rules(f.read())
             if values.get("video_mode"):
                 parts["video"] = _videos(folder, [values["video_mode"]])

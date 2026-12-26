@@ -20,6 +20,10 @@ def modes_home(tmp_path, monkeypatch):
 
 def test_every_title_plays_one_with_its_own_buttons():
     for label in BM.labels():
+        if label.startswith("bonjovi-"):        # a video mode is not on its network boards (PAD-2516)
+            ok, why = SV.can_play(label)
+            assert not ok and "Bon Jovi" in why
+            continue
         assert SV.can_play(label) == (True, ""), label
         pl = SV.place(label)
         assert pl["kind"] == "bof" and pl["maker"] == "Barrels of Fun", label

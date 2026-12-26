@@ -208,8 +208,8 @@ mode itself is data beside the custom modes (`plugins/pedretti/video_modes.py`):
 With no video mode the data is the custom modes alone, as before. An update
 takes one video mode. Every third ball in the Bazaar eject starts it. The game
 is paused meanwhile, and its own Bazaar award follows when it ends. It pays
-points only: no add-a-ball or extra ball. Funhouse 2.0 is a Unity program with
-no place for the player, so Write says its video modes are left out.
+points only: no add-a-ball or extra ball. Funhouse 2.0's own program has
+no dots for the player to draw in, so Write says its video modes are left out.
 
 **Proving it without a machine.** `tools/pedretti_emu` runs `pp` under
 `qemu-aarch64` on made-up hardware, the same rig the Emulate tab uses (its
@@ -222,3 +222,39 @@ the game held it. That is how the changed default settings were checked
 2.0's `pinterface` was checked the same way under `qemu-arm` in a 32-bit Ubuntu
 userland with a stand-in for its PinSound service. It writes each setting to
 `/tmp/pinsound/eeprom/<number>` as it starts: 92 of 92 on 1.0, 95 of 95 on 1.0.10.
+
+## Custom modes on Funhouse 2.0 (PAD-2516)
+
+The game is `update/pinball/pinterface`, a 32-bit ARM C++ program of Pedretti's
+own. Its rules host is `plugins/pedretti/padrules_fh2.c`, around the same core.
+The port (`tools/pedretti_emu/modes/ports/FH2.json`) covers 1.0 (the full
+update) and 1.0.10 (the patch): a checksum of the program's names and their
+addresses says which is which, and any other version is refused. The Default
+Settings tab's edits do not change that checksum.
+
+**How it gets in.** `mkfh2modes.py` puts the library, the modes and a stub
+behind the program's end, and the first init function goes to the stub. The
+last 48 bytes say where each part is. Write does it to the game program it puts
+in the patch, after the changed file checks and the default settings.
+
+**How it runs.**
+
+- The library finds the game's functions by name in the program's own symbols.
+- Its clock is the program's `write()` calls: every line to the FAST board is
+  one, and the switches are polled all the time. It takes over the program's
+  own import slot for `write`, because 1.0.10's compiler folded the serial
+  class's function into its callers.
+- A mode's coil is a one-pulse `TL:` line. Only the knocker is offered: the
+  others move a ball, Rudy or a bumper, and `DL:` lines are the kickers.
+- A lamp's number on the board is its number in the program less one. Only
+  lamps both versions have are offered.
+- The title and the total use the game's own pop-up.
+- The kit's classic Funhouse is another program, with no modes.
+
+**Not proven.** A mode's start sound is asked for through the game's own player,
+but the rig has no way to hear it.
+
+**Proving it without a machine.** `fh2_rig.py` with `fh2_preload.c` runs the
+program under `qemu-arm` in a Debian armhf folder, with a made-up FAST board.
+It is a test rig only: the kit's PinSound board has its own Linux, which is in
+none of the updates, so the Emulate tab cannot run this game.

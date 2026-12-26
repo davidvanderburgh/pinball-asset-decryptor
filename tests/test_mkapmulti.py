@@ -15,6 +15,7 @@ for _d in ("ap_emu", "spike2_emu"):
     sys.path.insert(0, os.path.join(ROOT, "tools", _d))
 import diffmulti                                                    # noqa: E402
 import mkapmulti as m                                               # noqa: E402
+import rawzip                                                       # noqa: E402
 from pinball_decryptor.plugins.ap import crypto                     # noqa: E402
 
 LAUNCHER = b"#!/usr/bin/env python2\n# -*- coding: latin-1 -*-\nimport sys\nif __name__ == '__main__':\n    print(1)\n"
@@ -208,7 +209,7 @@ def test_a_versions_folder_name_is_its_own_and_steady():
 def test_zip64_offsets_survive(tmp_path):
     """A member past 4 GB carries a zip64 field of its old place: it must not go along"""
     keep = struct.pack("<HH4s", 0x7875, 4, b"abcd")
-    assert m._no_zip64(struct.pack("<HHQ", 1, 8, 5 << 30) + keep) == keep
+    assert rawzip._no_zip64(struct.pack("<HHQ", 1, 8, 5 << 30) + keep) == keep
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the launcher script runs on Linux")

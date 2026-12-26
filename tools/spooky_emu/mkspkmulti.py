@@ -9,6 +9,7 @@ a Barrels of Fun and a Big Lebowski machine show.  tools/spooky_emu/MULTIBOOT.md
     mkspkmulti.py verify  --zip OUT                                       read it back, check it
     mkspkmulti.py inspect --zip OUT [--json] [--media-out DIR]            the menu it carries
     mkspkmulti.py inject  --zip OUT ...                                   a new menu, written over it
+    mkspkmulti.py update  --zip OUT --primary STOCK --extra MOD ...       the builds that changed, and the menu
     mkspkmulti.py media   --primary STOCK --extra MOD --out DIR           the menu's pictures
 
 WHAT IT MAKES: ONE update file of the title's own kind, under the primary's own name (the
@@ -32,10 +33,16 @@ archive's root IS uptest.)  Every image must be the same title, or one of its fa
 and Ultraman: one code base on one cabinet, PAD-997); the primary is the stock build everything
 falls back to.
 
+The tar.gz is made of pieces (packupdate.py): the menu, b0, each d<k> and the tar's end mark are
+gzip members of their own, each saying what is in it.  Every title unpacks with `tar -zxf`, which
+reads them one after another.  So an update takes the pieces of the builds that did not change out
+of the old file as they are, and is what a new build of the same list would be.
+
 Pure Python (tarfile) plus the Spooky plugin's GPG helpers; runs anywhere the tab does.
 """
 import argparse
 import collections
+import gzip
 import hashlib
 import io
 import json
@@ -47,6 +54,7 @@ import tarfile
 import tempfile
 import time
 import zipfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -58,13 +66,14 @@ for _p in (SPIKE2_EMU, BOF_EMU, REPO_ROOT):
 import mkmulticard as mkc                                           # noqa: E402  the shared pure parts
 from mkmulticard import Refused, say, PROGRESS, check_output_path   # noqa: E402
 import mkbofmulti as bof                                            # noqa: E402  the conf writer
+import packupdate as pu                                             # noqa: E402  updating a finished file
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import mkspkproc as sp                                              # noqa: E402  the P-ROC titles
 
 TOOL = "mkspkmulti"
 #: build.json's shape; a reader must accept an older (or missing) one.
-VERSION = "1.0"
+VERSION = "1.1"
 PAD = "pad"
 MAX_IMAGES = 9
 FAT32_MAX = 4 * 1024 ** 3 - 1
@@ -265,6 +274,15 @@ def _spooky():
 
 
 # ============================================================================== the images
+def tar_stream(f):
+    """The open file or pipe *f*, a tar or a tar.gz, as a tarfile read once.  tarfile's own "r|gz" stops
+    at the end of the first gzip piece, and a multi-boot has several"""
+    f = f if hasattr(f, "peek") else io.BufferedReader(f)
+    if f.peek(2)[:2] == b"\x1f\x8b":
+        f = gzip.GzipFile(fileobj=f)
+    return tarfile.open(fileobj=f, mode="r|", bufsize=1 << 18)
+
+
 class SpkUpdate:
     """One Spooky update file: its title, how it is packed, and - read once and cached - every
     member as a build path (uptest/..., assets/...) with its size and sha1."""
@@ -285,6 +303,8 @@ class SpkUpdate:
         self.fmt = gf.format_type
         self.title = TITLES[self.key]
         self.cache_dir = cache_dir
+        self.kept = None
+        self.plain = self.fmt == "plain_tar"
         self._tar = None
         self.size = os.path.getsize(self.path)
         self._index = None
@@ -295,9 +315,14 @@ class SpkUpdate:
         return re.sub(r"[^\w.-]", "_", os.path.basename(self.path))
 
     def cache_key(self):
-        """<name>.<size>.<quick hash>: the same for a re-copy of this update, not for another file"""
+        """<name>.<size>.<quick hash>: the same for a re-copy of this update, not for another file.
+        A plain tar has no checksum at its end, so its time counts too: two builds of Looney Tunes
+        can differ in the middle alone"""
         if self._key is None:
-            self._key = "%s.%d.%s" % (self.stem(), self.size, quick_hash(self.path, self.size))
+            qh = quick_hash(self.path, self.size)
+            if self.plain:
+                qh = hashlib.sha1(("%s %d" % (qh, os.stat(self.path).st_mtime_ns)).encode()).hexdigest()[:12]
+            self._key = "%s.%d.%s" % (self.stem(), self.size, qh)
         return self._key
 
     def _cached(self, cdir, kind):
@@ -376,18 +401,19 @@ class SpkUpdate:
                 if bp is not None:
                     yield r, ti, bp
             return
-        proc = self._gpg_stream()
+        proc, src = self._gpg_stream(), None
         try:
-            src = {"fileobj": proc.stdout} if proc else {"name": self.tar_path(work)}
-            with tarfile.open(mode="r|*", **src) as tf:
+            src = proc.stdout if proc else open(self.tar_path(work), "rb")
+            with tar_stream(src) as tf:
                 for ti in tf:
                     bp = self.build_path(ti.name)
                     if bp is None:
                         continue
                     yield tf, ti, bp
         finally:
+            if src:
+                src.close()
             if proc:
-                proc.stdout.close()
                 proc.kill()
                 proc.wait()
                 shutil.rmtree(proc.pad_home, ignore_errors=True)
@@ -472,20 +498,86 @@ class SpkUpdate:
     def unpacked(self, work):
         return sum(v[1] for v in self.index(work).values())
 
+    def ident(self, work):
+        """One id for everything in the update"""
+        return pu.content_id((p,) + tuple(v) for p, v in self.index(work).items())
 
-def _inputs(a, work):
+
+class KeptUpdate:
+    """A build of the old multi-boot whose own file is not on this computer: it stays as it is"""
+
+    def __init__(self, row, build):
+        self.kept = row
+        self.path = row.get("source") or ""
+        self.key = row.get("title") or build.get("title")
+        self.title, self.game = TITLES[self.key], row.get("game")
+        self.fmt, self.size = build.get("format"), row.get("size") or 0
+        self.plain = self.fmt == "plain_tar"
+
+    def ident(self, work):
+        return None
+
+
+class Old:
+    """The finished multi-boot an update starts from"""
+
+    def __init__(self, u, got):
+        self.u, self.got = u, got
+        self.build = _json(got.get(mkc.BUILD_MANIFEST))
+        self.rows = pu.old_rows(self.build)
+        self.conf = parse_conf(got["images.conf"].decode("utf-8", errors="replace"))
+        self.folders = _folders(got)
+        self.matched = []                   # each new build's build in here, or None
+
+    def row_of(self, path):
+        return next((r for r in self.rows if pu.known(r) and pu.same_path(r.get("source"), path)), None)
+
+    def removed(self, m):
+        return got_removed(self.got).get(self.folders.get(m), [])
+
+
+def _json(data):
+    try:
+        out = json.loads((data or b"{}").decode("utf-8") or "{}", object_pairs_hook=collections.OrderedDict)
+    except ValueError:
+        out = None
+    return out if isinstance(out, dict) else collections.OrderedDict()
+
+
+def _folders(got):
+    """{k: the number of the d<n> folder build k's files are in}, from builds.txt"""
+    return {int(m.group(1)): int(m.group(2)) for m in re.finditer(
+        r"^b(\d+)[ \t]+d(\d+)[ \t]*\r?$", got.get("builds.txt", b"").decode("utf-8", "replace"), re.M)}
+
+
+def got_removed(got):
+    """{n: the files d<n>.removed lists}"""
+    out = {}
+    for name, data in got.items():
+        m = re.match(r"^d(\d+)\.removed$", name)
+        if m:
+            out[int(m.group(1))] = [p for p in data.decode("utf-8").splitlines() if p]
+    return out
+
+
+def _inputs(a, work, old=None):
     if not a.extra:
         raise Refused("a multi-boot needs at least two images: --primary (the stock build) and one --extra")
     if 1 + len(a.extra) > MAX_IMAGES:
         raise Refused("at most %d images in one Spooky multi-boot" % MAX_IMAGES)
     cache = getattr(a, "cache_dir", None)
-    us = [SpkUpdate(a.primary, cache)] + [SpkUpdate(e, cache) for e in a.extra]
+    us = []
+    for p in [a.primary] + list(a.extra):
+        row = old.row_of(p) if old and not os.path.isfile(p) else None
+        us.append(KeptUpdate(row, old.build) if row else SpkUpdate(p, cache))
     for i, u in enumerate(us[1:], 1):
         if u.title["family"] != us[0].title["family"]:
             raise Refused("image %d (%s) is %s, the primary is %s: every build on one machine must be the "
                           "same game (Halloween and Ultraman are the one pair that share a machine)"
                           % (i, os.path.basename(u.path), u.game, us[0].game))
     for u in us:
+        if u.kept:
+            continue
         idx = u.index(work)
         prog = u.title["program"]
         if prog not in idx or idx[prog][0] != "f":
@@ -504,6 +596,40 @@ def diff(base, other):
     # a folder the build lacks takes everything under it: list the folder only
     top = [p for p in removed if not any(p.startswith(q + "/") for q in removed if base[q][0] == "d")]
     return changed, top
+
+
+Diff = collections.namedtuple("Diff", "changed removed size count")
+
+
+def diffs_of(us, work, old=None):
+    """{k: Diff} of every build after the first.  One whose file is not here is as the old multi-boot has it"""
+    out, base = {}, None if us[0].kept else us[0].index(work)
+    for k, u in enumerate(us[1:], 1):
+        if u.kept or us[0].kept:
+            row = old.rows[old.matched[k]]
+            out[k] = Diff(None, old.removed(old.matched[k]), row.get("changed_size") or 0, row.get("files") or 0)
+            continue
+        idx = u.index(work)
+        ch, rm = diff(base, idx)
+        out[k] = Diff(set(ch), rm, sum(idx[p][1] for p in ch), len(ch))
+    return out
+
+
+def folders_of(us, old=None):
+    """The number of each build's d<n> folder: a build that is the same keeps its own"""
+    kept = {k: old.folders.get(m, m) for k, m in enumerate(old.matched) if k and m is not None} if old else {}
+    free = (n for n in range(1, 2 * MAX_IMAGES) if n not in kept.values())
+    return {k: kept[k] if k in kept else next(free) for k in range(1, len(us))}
+
+
+def piece_of(k, u, work, diffs, folders, old=None):
+    """What build k's packed files are: the same key, the same files in the update"""
+    if old and old.matched[0] == 0 and old.matched[k] is not None:
+        return old.rows[old.matched[k]].get("piece")
+    if k == 0:
+        return "b0:" + u.ident(work)[:32]
+    idx = u.index(work)
+    return "d%d:%s" % (folders[k], pu.content_id((p,) + tuple(idx[p]) for p in diffs[k].changed)[:32])
 
 
 def targets_of(us):
@@ -651,10 +777,11 @@ def keys_of_conf(text):
     return [got[k] for k in sorted(got)] if sorted(got) == list(range(len(got))) else []
 
 
-def builds_text(n):
+def builds_text(folders):
+    """*folders*: {k: the number of the d<n> folder build k's files are in}"""
     out = ["# builds.txt - b<k> <its files under pad/> (laid over b0; <files>.removed = what it lacks); "
            "written by mkspkmulti.py"]
-    out += ["b%d d%d" % (k, k) for k in range(1, n)]
+    out += ["b%d d%d" % kv for kv in sorted(folders.items())]
     return "\n".join(out) + "\n"
 
 
@@ -728,7 +855,7 @@ class _Out:
         self.tf.addfile(n, f)
 
 
-def _write_menu(out, a, conf, title, n, manifest, media, media_dir, removed, keys=None):
+def _write_menu(out, a, conf, title, folders, manifest, media, media_dir, removed, keys=None):
     out.data("main.x86_64", open(os.path.join(a.selector_dir, "padselect.sh"), "rb").read(), 0o755)
     pad = PAD + "/"
     for name, (mode, _req) in SELECTOR_FILES.items():
@@ -739,7 +866,7 @@ def _write_menu(out, a, conf, title, n, manifest, media, media_dir, removed, key
             continue                      # an optional file this selector dir lacks
         out.file(pad + name, src, mode)
     out.data(pad + "images.conf", conf.encode("utf-8"))
-    out.data(pad + "builds.txt", builds_text(n).encode("utf-8"))
+    out.data(pad + "builds.txt", builds_text(folders).encode("utf-8"))
     out.data(pad + "spk.conf", spk_conf(title, keys).encode("utf-8"))
     out.data(pad + mkc.BUILD_MANIFEST, (json.dumps(manifest, indent=1) + "\n").encode("utf-8"))
     for k, rm in removed.items():
@@ -748,6 +875,86 @@ def _write_menu(out, a, conf, title, n, manifest, media, media_dir, removed, key
         for name, src in sorted(media["files"].items()):
             out.file(pad + "media/" + name, src)
         out.file(pad + mkc.MEDIA_MANIFEST, os.path.join(media_dir, mkc.MEDIA_MANIFEST))
+
+
+class _Into:
+    """What tarfile writes into: a gzip piece, or the plain tar itself"""
+
+    def __init__(self, w):
+        self.w, self.at = w, 0
+
+    def write(self, data):
+        self.w.write(data)
+        self.at += len(data)
+        return len(data)
+
+    def tell(self):
+        return self.at
+
+
+class _Tar:
+    """The update's tar(.gz), written a piece at a time"""
+
+    def __init__(self, path, gz, flat):
+        self.f, self.flat = open(path, "wb"), flat
+        self.gz = pu.GzOut(self.f) if gz else None
+
+    def piece(self, key):
+        """Where the next piece's members go.  Never close()d: the tar's end mark comes once"""
+        if self.gz:
+            self.gz.begin(key)
+        return _Out(tarfile.open(fileobj=_Into(self.gz or self.f), mode="w"), self.flat)
+
+    def copy(self, piece):
+        with open(piece.path, "rb") as src:
+            if self.gz:
+                self.gz.copy(src, piece.at, piece.size, PROGRESS)
+            else:
+                pu.copy_range(src, piece.at, piece.size, self.f, PROGRESS)
+
+    def finish(self):
+        end = b"\0" * tarfile.RECORDSIZE
+        if self.gz:
+            self.gz.begin("end")
+            self.gz.write(end)
+            self.gz.end()
+        else:
+            self.f.write(end[:tarfile.RECORDSIZE - self.f.tell() % tarfile.RECORDSIZE].ljust(1024, b"\0"))
+
+    def close(self):
+        if self.gz:
+            self.gz.close()
+        self.f.close()
+
+
+Part = collections.namedtuple("Part", "path at size")
+
+
+def _plain_parts(path, flat):
+    """{"b0" or "d<k>": Part} of a finished plain tar, found by its headers alone"""
+    out, start, last = {}, None, None
+    pre = ("" if flat else "uptest/") + PAD + "/"
+    with tarfile.open(path, "r:") as tf:
+        for ti in tf:
+            m = re.match(r"^%s([bd]\d+)(/|$)" % re.escape(pre), ti.name)
+            end = ti.offset_data + (((ti.size + 511) // 512) * 512 if ti.isfile() else 0)
+            if m and m.group(1) != last:
+                last = m.group(1)
+                out[last] = Part(path, ti.offset if start is None else start, 0)
+            if m:
+                out[last] = Part(path, out[last].at, end - out[last].at)
+            # a piece starts with the folders above it
+            start = None if m or not ti.isdir() else ti.offset if start is None else start
+    return out
+
+
+def _parts(old, work):
+    """{piece key: Part}: what of the old multi-boot can be taken over as it is"""
+    tar = old.u.tar_path(work)
+    if not old.u.plain:
+        return {p.key: Part(tar, p.at, p.size) for p in pu.pieces(tar)}
+    by = _plain_parts(tar, old.u.title["flat"])
+    return {r["piece"]: by[r["folder"]] for r in old.rows if r.get("piece") and r.get("folder") in by}
 
 
 def _pack(us0, tar_tmp, out_path):
@@ -765,6 +972,35 @@ def _pack(us0, tar_tmp, out_path):
         raise Refused("cannot pack a %s update" % us0.fmt)
 
 
+def _place(path, write):
+    """write(<path>.part), then in its place"""
+    part = path + ".part"
+    try:
+        write(part)
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.unlink(part)
+
+
+def _manifest(us, work, diffs, folders, old=None):
+    rows = []
+    for k, u in enumerate(us):
+        d = diffs.get(k)
+        row = collections.OrderedDict(u.kept) if u.kept else collections.OrderedDict([
+            ("index", k), ("build", "b%d" % k), ("source", u.path), ("name", os.path.basename(u.path)),
+            ("game", u.game), ("title", u.key), ("size", u.size)])
+        row.update(index=k, build="b%d" % k, files=d.count if d else None,
+                   removed=len(d.removed) if d else None, changed_size=d.size if d else None,
+                   folder="d%d" % folders[k] if k else "b0", piece=piece_of(k, u, work, diffs, folders, old))
+        if not u.kept:
+            row["id"], row["source_id"] = u.ident(work), pu.quick_id(u.path, u.plain)
+        rows.append(row)
+    return collections.OrderedDict([
+        ("tool", TOOL), ("version", VERSION), ("written", time.strftime("%Y-%m-%dT%H:%M:%S")),
+        ("title", us[0].key), ("game", us[0].game), ("format", us[0].fmt), ("images", rows)])
+
+
 def build_update(a):
     work = tempfile.mkdtemp(prefix="spkmulti.", dir=a.workdir or None)
     try:
@@ -773,110 +1009,131 @@ def build_update(a):
         want = os.path.basename(us[0].path)
         if os.path.isdir(out):
             out = os.path.join(out, want)
-        if os.path.basename(out) != want:
-            raise Refused("--out %s: the machine's update menu lists the title's own names, so the "
-                          "multi-boot keeps the primary's (%s) - in another folder" % (os.path.basename(out), want))
+        _check_name(out, want)
         out = os.path.abspath(check_output_path(out, [u.path for u in us], force=a.force))
         check_selector_dir(a.selector_dir, us[0].title)
         media = mkc.plan_media(a.media_dir, len(us)) if a.media_dir else None
-        targets = targets_of(us)
         tdef = default_titles(us)
-        conf = conf_from_args(a, targets, media, [t for t, _s in tdef], [s for _t, s in tdef])
-        base = us[0].index(work)
-        changes, removed = {}, {}
-        for k, u in enumerate(us[1:], 1):
-            ch, rm = diff(base, u.index(work))
-            changes[k] = set(ch)
-            removed[k] = rm
-        manifest = collections.OrderedDict([
-            ("tool", TOOL), ("version", VERSION), ("written", time.strftime("%Y-%m-%dT%H:%M:%S")),
-            ("title", us[0].key), ("game", us[0].game), ("format", us[0].fmt),
-            ("images", [collections.OrderedDict([
-                ("index", i), ("build", t), ("source", u.path), ("name", os.path.basename(u.path)),
-                ("game", u.game),
-                ("size", u.size), ("files", None if i == 0 else len(changes[i])),
-                ("removed", None if i == 0 else len(removed[i]))])
-                for i, (u, t) in enumerate(zip(us, targets))])])
-        if us[0].title["proc"]:
-            _build_proc(a, us, work, out, conf, manifest, media, changes, removed)
-            return 0
-        gz = us[0].fmt != "plain_tar"
-        tar_tmp = os.path.join(work, "multi.tar" + (".gz" if gz else ""))
-        total = us[0].unpacked(work) + sum(sum(u.index(work)[p][1] for p in changes[k])
-                                           for k, u in enumerate(us[1:], 1))
-        PROGRESS.start(max(total, 1), "update")
-        with tarfile.open(tar_tmp, "w:gz" if gz else "w", compresslevel=6) if gz else \
-                tarfile.open(tar_tmp, "w") as tf:
-            o = _Out(tf, us[0].title["flat"])
-            # the menu first: inspect reads it without the rest
-            _write_menu(o, a, conf, us[0].title, len(us), manifest, media, a.media_dir, removed,
-                        [u.key for u in us])
-            for k, u in enumerate(us):
-                PROGRESS.step("build %d (%s)" % (k, os.path.basename(u.path)), 0)
-                n = 0
-                for tf_in, ti, bp in u.members(work):
-                    if k and bp not in changes[k]:
-                        continue
-                    tree = "%s/%s%d/" % (PAD, "b" if k == 0 else "d", k)
-                    dest = tree + bp
-                    if ti.islnk():
-                        # a hard link names another member of the same input: as it now sits
-                        # (a build's link whose target did not change is a whole copy instead)
-                        tgt = u.build_path(ti.linkname)
-                        if k and tgt not in changes[k]:
-                            raise Refused("%s: %s is a hard link to an unchanged file; this builder "
-                                          "cannot carry it" % (os.path.basename(u.path), bp))
-                        o.member(dest, ti, linkname=o.pre + tree + tgt)
-                    elif ti.isfile():
-                        f = tf_in.extractfile(ti)
-                        o.member(dest, ti, _Meter(f))
-                    else:
-                        o.member(dest, ti)
-                    n += 1
-                say("image %d: %s, %d %s -> b%d" % (
-                    k, os.path.basename(u.path), n, "members (whole)" if k == 0 else "changed members", k))
-        PROGRESS.finish()
-        part = out + ".part"
-        try:
-            _pack(us[0], tar_tmp, part)
-            os.replace(part, out)
-        finally:
-            if os.path.exists(part):
-                os.unlink(part)
-        say("wrote %s (%s)" % (out, _gb(os.path.getsize(out))))
-        if os.path.getsize(out) > FAT32_MAX:
-            say("warning: %s is bigger than a FAT32 stick holds in one file (%s): use an exFAT or NTFS "
-                "stick" % (out, _gb(FAT32_MAX)))
-        say("on the machine: install it the way every %s update is installed; the menu shows from the "
-            "next power-up" % us[0].game)
+        conf = conf_from_args(a, targets_of(us), media, [t for t, _s in tdef], [s for _t, s in tdef])
+        _make(a, us, work, out, conf, media, a.media_dir, diffs_of(us, work), folders_of(us))
         return 0
     finally:
         if not getattr(a, "keep_work", False):
             shutil.rmtree(work, ignore_errors=True)
 
 
-def _build_proc(a, us, work, out, conf, manifest, media, changes, removed, stock=None):
+def _check_name(out, want):
+    if os.path.basename(out) != want:
+        raise Refused("--out %s: the machine's update menu lists the title's own names, so the "
+                      "multi-boot keeps the primary's (%s) - in another folder" % (os.path.basename(out), want))
+
+
+def _make(a, us, work, out, conf, media, media_dir, diffs, folders, old=None):
+    """The whole update into *out*.  *old*: the multi-boot whose unchanged builds are taken over"""
+    manifest = _manifest(us, work, diffs, folders, old)
+    removed = {folders[k]: d.removed for k, d in diffs.items()}
+    if us[0].title["proc"]:
+        _build_proc(a, us, work, out, conf, manifest, media, media_dir, diffs, folders, removed, old)
+    else:
+        _build_tar(a, us, work, out, conf, manifest, media, media_dir, diffs, folders, removed, old)
+    say("wrote %s (%s)" % (out, _gb(os.path.getsize(out))))
+    if os.path.getsize(out) > FAT32_MAX:
+        say("warning: %s is bigger than a FAT32 stick holds in one file (%s): use an exFAT or NTFS "
+            "stick" % (out, _gb(FAT32_MAX)))
+    say("on the machine: install it the way every %s update is installed; the menu shows from the "
+        "next power-up" % us[0].game)
+
+
+def _bytes_of(k, u, work, diffs):
+    return diffs[k].size if k else u.unpacked(work)
+
+
+def _build_tar(a, us, work, out, conf, manifest, media, media_dir, diffs, folders, removed, old):
+    gz = us[0].fmt != "plain_tar"
+    tar_tmp = os.path.join(work, "multi.tar" + (".gz" if gz else ""))
+    keys = [r["piece"] for r in manifest["images"]]
+    have = _parts(old, work) if old else {}
+    for k, u in enumerate(us):
+        if u.kept and keys[k] not in have:
+            raise Refused("the files of %s are not in the multi-boot, and its own file is not on this computer. Put "
+                          "that file back first" % (u.path or "a build"))
+    PROGRESS.start(max(sum(have[key].size if key in have else _bytes_of(k, us[k], work, diffs)
+                           for k, key in enumerate(keys)), 1), "update")
+    w = _Tar(tar_tmp, gz, us[0].title["flat"])
+    try:
+        # the menu first: inspect reads it without the rest
+        _write_menu(w.piece("menu"), a, conf, us[0].title, folders, manifest, media, media_dir, removed,
+                    [u.key for u in us])
+        for k, u in enumerate(us):
+            PROGRESS.step("build %d (%s)" % (k, os.path.basename(u.path)), 0)
+            if keys[k] in have:
+                w.copy(have[keys[k]])
+            else:
+                _put_build(w.piece(keys[k]), k, u, work, diffs, folders)
+        w.finish()
+    finally:
+        w.close()
+    PROGRESS.finish()
+    if old:
+        pu.report_reuse(sum(key in have for key in keys), sum(key not in have for key in keys))
+        _drop_layer(old.u, work)
+    _place(out, lambda part: _pack(us[0], tar_tmp, part))
+
+
+def _drop_layer(u, work):
+    """The old update's unpacked copy is read: gone before the new one is signed, which needs its room"""
+    if u._tar and os.path.dirname(os.path.abspath(u._tar)) == os.path.abspath(work):
+        os.unlink(u._tar)
+        u._tar = None
+
+
+def _put_build(o, k, u, work, diffs, folders):
+    """Build k's own files (the first build's: all of them)"""
+    n, tree = 0, "%s/%s/" % (PAD, "d%d" % folders[k] if k else "b0")
+    changed = diffs[k].changed if k else None
+    for tf_in, ti, bp in u.members(work):
+        if k and bp not in changed:
+            continue
+        if ti.islnk():
+            # a hard link names another member of the same input: as it now sits
+            # (a build's link whose target did not change is a whole copy instead)
+            tgt = u.build_path(ti.linkname)
+            if k and tgt not in changed:
+                raise Refused("%s: %s is a hard link to an unchanged file; this builder "
+                              "cannot carry it" % (os.path.basename(u.path), bp))
+            o.member(tree + bp, ti, linkname=o.pre + tree + tgt)
+        else:
+            o.member(tree + bp, ti, _Meter(tf_in.extractfile(ti)) if ti.isfile() else None)
+        n += 1
+    say("image %d: %s, %d %s -> b%d" % (
+        k, os.path.basename(u.path), n, "members (whole)" if k == 0 else "changed members", k))
+
+
+def _build_proc(a, us, work, out, conf, manifest, media, media_dir, diffs, folders, removed, old=None):
     """The P-ROC package (mkspkproc.py): the stock build at the root as it came, the menu,
     the launcher and the other builds' files in PAD_MULTIBOOT/, the marker and the hook;
-    zipped and encrypted with the title's key.  *stock* (inject): the hook files read off
-    the multi-boot being rewritten instead of the stock package."""
+    zipped and encrypted with the title's key.  Every file goes over still compressed."""
     t = us[0].title
     manifest.setdefault("stamp", time.strftime("%Y%m%d%H%M%S"))
-    if stock is None:
-        stock = sp.read_all(us[0], work, {"run-on-update.sh", "xinitrc"})
+    same = [bool(old) and old.matched[0] == 0 and m is not None for m in (old.matched if old else us)]
+    stock = _stock_proc(old.u, old.got, work) if same[0] else sp.read_all(us[0], work, {"run-on-update.sh", "xinitrc"})
     zip_tmp = os.path.join(work, "multi.zip")
-    total = us[0].unpacked(work) + sum(sum(u.index(work)[p][1] for p in changes.get(k, ()))
-                                       for k, u in enumerate(us[1:], 1))
-    PROGRESS.start(max(total, 1), "update")
+    PROGRESS.start(max(sum(r["changed_size"] or 0 for r in manifest["images"])
+                       + (us[0].size if us[0].kept else us[0].unpacked(work)), 1), "update")
     with zipfile.ZipFile(zip_tmp, "w", zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=6) as zf:
         o = sp.ZipOut(zf)
-        try:
-            sp.write_menu(o, a.selector_dir, _font_src(a.selector_dir), conf, t, builds_text(len(us)),
-                          manifest, media, a.media_dir, removed, mkc.BUILD_MANIFEST, mkc.MEDIA_MANIFEST,
-                          stock.get("run-on-update.sh"), stock.get("xinitrc"))
-        except sp.Refused as e:
-            raise Refused(str(e))
+        _proc_menu(o, a.selector_dir, conf, t, folders, manifest, media, media_dir, removed, stock)
+        if any(same):
+            # the builds that are the same, under the names they have already
+            want = {"d%d" % folders[k] for k, yes in enumerate(same) if yes and k}
+            for r, ti, bp in old.u.members(work):
+                folder = _proc_folder(t, bp)
+                if folder in want or (folder == "b0" and same[0]):
+                    o.raw(bp, r, ti)
+                    PROGRESS.add(ti.size)
         for k, u in enumerate(us):
+            if same[k]:
+                continue
             PROGRESS.step("build %d (%s)" % (k, os.path.basename(u.path)), 0)
             n = 0
             for r, ti, bp in u.members(work):
@@ -884,30 +1141,46 @@ def _build_proc(a, us, work, out, conf, manifest, media, changes, removed, stock
                     dest = sp.rename_b0(t, bp)
                     if dest is None:
                         continue
-                elif bp not in changes[k]:
+                elif bp not in diffs[k].changed:
                     continue
                 else:
-                    dest = "%s/d%d/%s" % (sp.PAD_DIR, k, bp)
-                if ti.isfile():
-                    o.member(dest, ti, _Meter(r.extractfile(ti)))
-                else:
-                    o.member(dest, ti)
+                    dest = "%s/d%d/%s" % (sp.PAD_DIR, folders[k], bp)
+                o.raw(dest, r, ti)
+                PROGRESS.add(ti.size)
                 n += 1
             say("image %d: %s, %d %s -> b%d" % (
                 k, os.path.basename(u.path), n, "members (whole, in the game's folder)" if k == 0
                 else "changed members", k))
     PROGRESS.finish()
-    part = out + ".part"
+    if old:
+        pu.report_reuse(sum(same), len(same) - sum(same))
+        _drop_layer(old.u, work)
+    say("encrypting it with %s's key" % us[0].game)
+    _place(out, lambda part: sp.aes_encrypt(zip_tmp, part, us[0].fmt))
+
+
+def _proc_folder(t, bp):
+    """Whose a member of a finished P-ROC package is: "b0", "d<k>", or None for the menu's"""
+    if bp == sp.PAD_DIR or bp.startswith(sp.PAD_DIR + "/"):
+        m = re.match(r"^d\d+(?=/|$)", bp[len(sp.PAD_DIR) + 1:])
+        return m.group(0) if m else None
+    if bp in (sp.MARK, "run-on-update.sh") or (bp == "uptest/main.x86_64" and t["hook"] == "ac"):
+        return None
+    return "b0"
+
+
+def _stock_proc(u, got, work):
+    """The first build's own install files, read off the multi-boot"""
+    return {"run-on-update.sh": got.get("run-on-update.stock.sh"),
+            "xinitrc": sp.read_all(u, work, {"xinitrc"}).get("xinitrc")}
+
+
+def _proc_menu(o, sel, conf, title, folders, man, media, media_dir, removed, stock):
     try:
-        say("encrypting it with %s's key" % us[0].game)
-        sp.aes_encrypt(zip_tmp, part, us[0].fmt)
-        os.replace(part, out)
-    finally:
-        if os.path.exists(part):
-            os.unlink(part)
-    say("wrote %s (%s)" % (out, _gb(os.path.getsize(out))))
-    say("on the machine: install it the way every %s update is installed (the USB stick); the menu "
-        "shows from the next power-up" % us[0].game)
+        sp.write_menu(o, sel, _font_src(sel), conf, title, builds_text(folders), man, media, media_dir, removed,
+                      mkc.BUILD_MANIFEST, mkc.MEDIA_MANIFEST, stock.get("run-on-update.sh"), stock.get("xinitrc"))
+    except sp.Refused as e:
+        raise Refused(str(e))
 
 
 class _Meter:
@@ -938,7 +1211,7 @@ def _menu_of(path, work):
     pre = ("" if u.title["flat"] else "uptest/") + PAD + "/"
     got, builds, start = {}, collections.Counter(), b""
     launcher = ("" if u.title["flat"] else "uptest/") + "main.x86_64"
-    with tarfile.open(tp, "r|*") as tf:
+    with open(tp, "rb") as raw, tar_stream(raw) as tf:
         for ti in tf:
             name = ti.name.lstrip("./") if ti.name.startswith("./") else ti.name
             if name == launcher and ti.isfile():
@@ -1070,7 +1343,8 @@ def inspect_update(path, media_out=None, count=True):
         ("countdown_word", conf.get("countdown_word")), ("footer", conf.get("footer")),
         ("volume", conf["volume"]), ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
         ("theme", conf.get("theme")), ("colors", conf.get("colors") or {}), ("switches", conf["switches"]),
-        ("media_files", media_files), ("media", media_man), ("warnings", warnings)])
+        ("media_files", media_files), ("media", media_man), ("trees", pu.trees(build, mtime=u.plain)),
+        ("warnings", warnings)])
     if media_out:
         os.makedirs(media_out, exist_ok=True)
         for n in media_files:
@@ -1169,7 +1443,7 @@ def verify_update(a):
         pass
     except Refused as e:
         bad.append(str(e))
-    except (tarfile.TarError, zipfile.BadZipFile, OSError, EOFError) as e:
+    except (tarfile.TarError, zipfile.BadZipFile, zlib.error, OSError, EOFError) as e:
         bad.append("the update does not read back: %s" % e)
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -1183,134 +1457,187 @@ def verify_update(a):
 
 
 def inject_update(a):
-    """A new menu for an existing multi-boot update, written over it: every build member copied
-    across as it is, the menu files rewritten from the flags (falling back to its own values)."""
+    """A new menu for an existing multi-boot update, written over it: every build taken over as it
+    is, the menu files rewritten from the flags (falling back to its own values)."""
     path = os.path.abspath(check_output_path(a.zip, [], must_exist=True))
     work = tempfile.mkdtemp(prefix="spkinject.", dir=os.path.dirname(path))
     try:
-        u, got, start, _builds = _menu_of(path, work)
-        old = parse_conf(got["images.conf"].decode("utf-8", errors="replace"))
-        proc = u.title["proc"]
-        targets = [p for p, _t, _s in old["images"]]
-        media_dir = a.media_dir
-        if media_dir is None and mkc.MEDIA_MANIFEST in got:
+        u, got, start, _builds = _menu_first(path, work)
+        return _new_menu(a, Old(u, got), start, path, work)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _menu_kept(a, old, count, work):
+    """The menu's settings *a* does not name, from the menu the file has; -> (its media, their folder)"""
+    media_dir, got = a.media_dir, old.got
+    if media_dir is None and mkc.MEDIA_MANIFEST in got:
+        if old.matched and old.matched != list(range(count)):
+            say("media: the list of games changed, so the pictures and sounds are left out (--media-dir gives new ones)")
+        else:
             media_dir = os.path.join(work, "media_carried")
             os.makedirs(media_dir)
             for n, data in got.items():
                 if n.startswith("media/") or n == mkc.MEDIA_MANIFEST:
                     with open(os.path.join(media_dir, n.split("/", 1)[-1]), "wb") as f:
                         f.write(data)
-        media = mkc.plan_media(media_dir, len(targets)) if media_dir else None
-        for k in ("timeout", "back_hold", "default", "volume", "heading", "text_size", "counter", "countdown_word",
-                  "theme"):
-            if getattr(a, k, None) is None and old.get(k) is not None:
-                setattr(a, k, old[k])
-        if not a.footer_own and a.footer is None and old.get("footer") is not None:
-            a.footer = old["footer"]
-        if not a.color and old.get("colors"):
-            a.color = ["%s=%s" % kv for kv in old["colors"].items()]
-        if a.subtitles is None:
-            a.subtitles = ";".join(s for _p, _t, s in old["images"])
-        conf = conf_from_args(a, targets, media, [t for _p, t, _s in old["images"]],
-                              [s for _p, _t, s in old["images"]])
-        sel = a.selector_dir
-        if sel:
-            check_selector_dir(sel)
-        else:
-            sel = os.path.join(work, "sel")
-            os.makedirs(sel)
-            for name in list(SELECTOR_FILES) + [n for n, _m in sp.SELECTOR_FILES]:
-                if name in got:
-                    with open(os.path.join(sel, name), "wb") as f:
-                        f.write(got[name])
-            with open(os.path.join(sel, "padselect_proc.sh" if proc else "padselect.sh"), "wb") as f:
-                f.write(start)
-        if proc:
-            _inject_proc(a, u, got, work, path, conf, media, media_dir, sel)
-            return 0
-        pre = ("" if u.title["flat"] else "uptest/") + PAD + "/"
-        gz = u.fmt != "plain_tar"
-        tar_tmp = os.path.join(work, "multi.tar" + (".gz" if gz else ""))
-        PROGRESS.start(max(os.path.getsize(path), 1), "inject")
-        with (tarfile.open(tar_tmp, "w:gz", compresslevel=6) if gz else tarfile.open(tar_tmp, "w")) as tf:
-            o = _Out(tf, u.title["flat"])
-            sa = argparse.Namespace(selector_dir=sel)
-            man = json.loads(got.get(mkc.BUILD_MANIFEST, b"{}").decode("utf-8") or "{}",
-                             object_pairs_hook=collections.OrderedDict)
-            man["menu_written"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-            removed = {}
-            for n, data in got.items():
-                m = re.match(r"^d(\d+)\.removed$", n)
-                if m:
-                    removed[int(m.group(1))] = [p for p in data.decode("utf-8").splitlines() if p]
-            # the builds' games as the update named them: a new menu keeps each game's files apart
-            _write_menu(o, sa, conf, u.title, len(targets), man, media, media_dir, removed,
-                        keys_of_conf(got.get("spk.conf", b"").decode("utf-8", errors="replace")))
-            o.dirs.add(pre.rstrip("/"))
-            with tarfile.open(u.tar_path(work), "r|*") as tin:
-                for ti in tin:
-                    # the builds' members as they are; the menu's are written above
-                    if not re.match(r"^%s[bd]\d+/" % re.escape(pre), ti.name):
-                        continue
-                    f = tin.extractfile(ti) if ti.isfile() else None
-                    tf.addfile(ti, _Meter(f) if f else None)
+    for k in ("timeout", "back_hold", "default", "volume", "heading", "text_size", "counter", "countdown_word",
+              "theme"):
+        if getattr(a, k, None) is None and old.conf.get(k) is not None:
+            setattr(a, k, old.conf[k])
+    if not a.footer_own and a.footer is None and old.conf.get("footer") is not None:
+        a.footer = old.conf["footer"]
+    if not a.color and old.conf.get("colors"):
+        a.color = ["%s=%s" % kv for kv in old.conf["colors"].items()]
+    a.default = min(a.default or 0, count - 1)
+    return mkc.plan_media(media_dir, count) if media_dir else None, media_dir
+
+
+def _selector_kept(a, old, start, work):
+    """The folder of the menu's programs: --selector-dir, else the ones the file has"""
+    if a.selector_dir:
+        check_selector_dir(a.selector_dir, old.u.title)
+        return a.selector_dir
+    sel = os.path.join(work, "sel")
+    os.makedirs(sel)
+    names = {n: n for n in list(SELECTOR_FILES) + [n for n, _m in sp.SELECTOR_FILES]}
+    names.update({dest: n for n, dest, _m in sp.OPTIONAL_FILES})
+    for name, to in names.items():
+        if name in old.got:
+            with open(os.path.join(sel, to), "wb") as f:
+                f.write(old.got[name])
+    with open(os.path.join(sel, "padselect_proc.sh" if old.u.title["proc"] else "padselect.sh"), "wb") as f:
+        f.write(start)
+    return sel
+
+
+def _new_menu(a, old, start, path, work):
+    u, got, images = old.u, old.got, old.conf["images"]
+    media, media_dir = _menu_kept(a, old, len(images), work)
+    if a.subtitles is None:
+        a.subtitles = ";".join(s for _p, _t, s in images)
+    conf = conf_from_args(a, [p for p, _t, _s in images], media, [t for _p, t, _s in images],
+                          [s for _p, _t, s in images])
+    sel = _selector_kept(a, old, start, work)
+    man, removed = old.build, got_removed(got)
+    man["menu_written"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    folders = old.folders or {k: k for k in range(1, len(images))}
+    PROGRESS.start(max(os.path.getsize(path), 1), "inject")
+    if u.title["proc"]:
+        zip_tmp = os.path.join(work, "multi.zip")
+        with zipfile.ZipFile(zip_tmp, "w", zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=6) as zf:
+            o = sp.ZipOut(zf)
+            # the same stamp: the builds on the machine stay
+            _proc_menu(o, sel, conf, u.title, folders, man, media, media_dir, removed, _stock_proc(u, got, work))
+            for r, ti, bp in u.members(work):
+                if _proc_folder(u.title, bp):
+                    o.raw(bp, r, ti)
+                    PROGRESS.add(ti.size)
+        _drop_layer(u, work)
         PROGRESS.finish()
-        part = path + ".part"
+        _place(path, lambda part: sp.aes_encrypt(zip_tmp, part, u.fmt))
+    else:
+        tar_tmp = os.path.join(work, "multi.tar" + ("" if u.plain else ".gz"))
+        w = _Tar(tar_tmp, not u.plain, u.title["flat"])
         try:
-            _pack(u, tar_tmp, part)
-            os.replace(part, path)
+            # the builds' games as the update named them: a new menu keeps each game's files apart
+            _write_menu(w.piece("menu"), argparse.Namespace(selector_dir=sel), conf, u.title, folders, man, media,
+                        media_dir, removed, keys_of_conf(got.get("spk.conf", b"").decode("utf-8", errors="replace")))
+            _rest(w, u, work)
         finally:
-            if os.path.exists(part):
-                os.unlink(part)
-        say("the menu of %s is rewritten (%s)" % (path, _gb(os.path.getsize(path))))
+            w.close()
+        _drop_layer(u, work)
+        PROGRESS.finish()
+        _place(path, lambda part: _pack(u, tar_tmp, part))
+    say("the menu of %s is rewritten (%s)" % (path, _gb(os.path.getsize(path))))
+    return 0
+
+
+def _rest(w, u, work):
+    """Everything after the menu, as it is"""
+    tar = u.tar_path(work)
+    if u.plain:
+        at = min((p.at for p in _plain_parts(tar, u.title["flat"]).values()), default=None)
+    else:
+        ps = pu.pieces(tar)
+        at = ps[1].at if len(ps) > 1 and ps[0].key == "menu" else None
+    if at is not None:
+        if w.gz:
+            w.gz.end()
+        w.copy(Part(tar, at, os.path.getsize(tar) - at))
+        return
+    # one gzip stream (made before PAD-2524): packed again, so that the next menu is quick
+    o = w.piece("rest")
+    pre = ("" if u.title["flat"] else "uptest/") + PAD + "/"
+    with open(tar, "rb") as raw, tar_stream(raw) as tin:
+        for ti in tin:
+            if re.match(r"^%s[bd]\d+/" % re.escape(pre), ti.name):
+                o.tf.addfile(ti, _Meter(tin.extractfile(ti)) if ti.isfile() else None)
+    w.finish()
+
+
+# ============================================================================== a changed game
+def update_games(a):
+    """The builds that changed, and the menu, into the finished multi-boot *a.zip*.  What did not change
+    is taken out of it as it is, so the result is what a new build of the same list would be."""
+    sources = [a.primary] + list(a.extra)
+    path = os.path.abspath(check_output_path(a.zip, sources, must_exist=True))
+    out = os.path.abspath(a.out or path)
+    work = tempfile.mkdtemp(prefix="spkupdate.", dir=a.workdir or (None if a.dry_run else os.path.dirname(path)))
+    try:
+        u, got, start, _builds = _menu_first(path, work)
+        old = Old(u, got)
+        us = _inputs(a, work, old)
+        if us[0].key != old.build.get("title"):
+            raise Refused("the first game is now %s and this file is a %s update: build a new one"
+                          % (us[0].game, old.build.get("game")))
+        old.matched = pu.match(old.rows, [x.path for x in us], [x.ident(work) for x in us])
+        if any(m is None for m in old.matched) and us[0].kept:
+            raise Refused("the first game's own file (%s) is not on this computer. A changed game is worked out "
+                          "against it, so put that file back first" % us[0].path)
+        gone = [x for x in us[1:] if x.kept]
+        if old.matched[0] is None and gone:
+            raise Refused("the first game changed, so every other game is worked out again, and %s is not on this "
+                          "computer. Put that file back first" % gone[0].path)
+        if not pu.same_path(out, path):
+            _check_name(out, os.path.basename(us[0].path))
+            check_output_path(out, sources, force=a.force)
+        diffs = diffs_of(us, work, old)
+        sizes = [us[0].size if old.matched[0] is None else 0] + [
+            int(diffs[k].size * x.size / max(x.unpacked(work), 1)) if old.matched[k] is None else 0
+            for k, x in enumerate(us) if k]
+        files = [0 if us[0].kept else len(us[0].index(work))] + [diffs[k].count for k in sorted(diffs)]
+        rows = pu.rows_of([x.path for x in us], old.matched, len(old.rows), files, sizes)
+        peak = (os.path.getsize(path) + sum(sizes) + 3_500_000) * (1 if u.fmt in ("tar_gz", "plain_tar") else 2)
+        if a.dry_run:
+            pu.print_rows(path, "spooky-pack", rows, peak, pu.no_record(old.rows))
+            return 0
+        pu.check_expected(a.expect_bytes, rows)
+        pu.check_room(path, peak)
+        if a.selector_dir:
+            check_selector_dir(a.selector_dir, us[0].title)
+        for i, r in enumerate(rows):
+            say("update: game %d (%s) %s" % (i + 1, os.path.basename(r.source), {
+                "changed": "changed: %d files go in" % r.files, "added": "is new: %d files go in" % r.files,
+                "missing": "stays as it is (its own file is not on this computer)"}.get(r.how, "is the same")))
+        if old.matched == list(range(len(old.rows))):
+            for r, x in zip(old.rows, us):
+                if not x.kept:                  # the same game from another place: that is where it is found next
+                    r.update(source=x.path, name=os.path.basename(x.path), source_id=pu.quick_id(x.path, x.plain))
+            _new_menu(a, old, start, path, work)
+            if not pu.same_path(out, path):
+                os.replace(path, out)
+            return 0
+        media, media_dir = _menu_kept(a, old, len(us), work)
+        a.selector_dir = _selector_kept(a, old, start, work)
+        words = [old.conf["images"][m][1:] if m is not None else t for m, t in zip(old.matched, default_titles(us))]
+        conf = conf_from_args(a, targets_of(us), media, [t for t, _s in words], [s for _t, s in words])
+        _make(a, us, work, out, conf, media, media_dir, diffs, folders_of(us, old), old)
+        if not pu.same_path(out, path):
+            os.unlink(path)
         return 0
     finally:
         shutil.rmtree(work, ignore_errors=True)
-
-
-def _inject_proc(a, u, got, work, path, conf, media, media_dir, sel):
-    """inject for a P-ROC package: every member but the menu's copied across, the menu, the
-    marker (the same stamp: the builds on the machine stay) and the hook written again"""
-    man = json.loads(got.get(mkc.BUILD_MANIFEST, b"{}").decode("utf-8") or "{}",
-                     object_pairs_hook=collections.OrderedDict)
-    man["menu_written"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-    removed = {}
-    for n, data in got.items():
-        m = re.match(r"^d(\d+)\.removed$", n)
-        if m:
-            removed[int(m.group(1))] = [p for p in data.decode("utf-8").splitlines() if p]
-    n_img = len(parse_conf(conf)["images"])
-    stock = {"run-on-update.sh": got.get("run-on-update.stock.sh"),
-             "xinitrc": sp.read_all(u, work, {"xinitrc"}).get("xinitrc")}
-    ours = {sp.MARK, "run-on-update.sh"} | ({"uptest/main.x86_64"} if u.title["hook"] == "ac" else set())
-    pre = sp.PAD_DIR + "/"
-    zip_tmp = os.path.join(work, "multi.zip")
-    PROGRESS.start(max(os.path.getsize(path), 1), "inject")
-    with zipfile.ZipFile(zip_tmp, "w", zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=6) as zf:
-        o = sp.ZipOut(zf)
-        try:
-            sp.write_menu(o, sel, _font_src(sel), conf, u.title, builds_text(n_img), man, media, media_dir,
-                          removed, mkc.BUILD_MANIFEST, mkc.MEDIA_MANIFEST, stock["run-on-update.sh"],
-                          stock["xinitrc"])
-        except sp.Refused as e:
-            raise Refused(str(e))
-        for r, ti, bp in u.members(work):
-            if bp in ours or (bp.startswith(pre) and not re.match(r"^%sd\d+(/|$)" % re.escape(pre), bp)) \
-                    or bp == sp.PAD_DIR:
-                continue
-            if ti.isfile():
-                o.member(bp, ti, _Meter(r.extractfile(ti)))
-            else:
-                o.member(bp, ti)
-    PROGRESS.finish()
-    part = path + ".part"
-    try:
-        sp.aes_encrypt(zip_tmp, part, u.fmt)
-        os.replace(part, path)
-    finally:
-        if os.path.exists(part):
-            os.unlink(part)
-    say("the menu of %s is rewritten (%s)" % (path, _gb(os.path.getsize(path))))
 
 
 # ============================================================================== media
@@ -1407,6 +1734,17 @@ def main(argv=None):
     s.add_argument("--workdir")
     s.add_argument("--cache-dir")
     s.add_argument("--keep-work", action="store_true")
+    s = sub.add_parser("update")
+    s.add_argument("--zip", "--fun", "--update", dest="zip", required=True)
+    s.add_argument("--primary", required=True)
+    s.add_argument("--extra", action="append", default=[], metavar="FILE")
+    s.add_argument("--out", help="the first game's own file name, when that changed: the old file is taken away")
+    s.add_argument("--force", action="store_true")
+    s.add_argument("--default-card", type=int)
+    s.add_argument("--workdir")
+    s.add_argument("--cache-dir")
+    pu.add_update_flags(s)
+    _add_conf_flags(s)
     s = sub.add_parser("verify")
     s.add_argument("--zip", "--fun", "--update", dest="zip", required=True)
     s.add_argument("--primary")
@@ -1447,6 +1785,8 @@ def main(argv=None):
             return build_update(a)
         if a.cmd == "inject":
             return inject_update(a)
+        if a.cmd == "update":
+            return update_games(a)
         if a.cmd == "verify":
             return verify_update(a)
         if a.cmd == "inspect":

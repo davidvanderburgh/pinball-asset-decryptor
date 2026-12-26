@@ -27,7 +27,7 @@ TRANSFORMERS = str(SDK / "ports" / "spike3" / "transformers_mtmte_le-0.96.port")
 # ---- the shipped ports ---------------------------------------------------------------------------------
 @pytest.mark.parametrize("port,n_rules,n_shots,shot,active,lit,field", [
     (FALLOUT, 31, 51, 47, 18, 29, 0x30),
-    (TRANSFORMERS, 36, 40, 42, 17, 28, 0x20),
+    (TRANSFORMERS, 34, 40, 42, 17, 28, 0x20),
 ])
 def test_each_spike3_port_places_its_rules_and_names_the_games_shots(port, n_rules, n_shots, shot, active, lit, field):
     objects = {}

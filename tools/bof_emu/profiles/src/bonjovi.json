@@ -1,0 +1,8 @@
+{
+ "title": "Bon Jovi",
+ "_source": "BonJovi_20261001: autoloads/switches.gd, coils.gd, leds.gd, BICS/cooper/autoload_stems/bics_main_stem.gd (Barrels of Fun's own network boards; no FAST hardware)",
+ "boards": "network",
+ "ports": [],
+ "net_ready": "STOP:COIL ",
+ "net_motors": [[3, 0]]
+}

@@ -78,7 +78,7 @@ def test_every_title_that_takes_places_has_the_editor():
         for t in api.titles():
             port = api.load_port(t["label"])
             takes = "panel_at" in api.title_form(port)
-            assert takes == (port["game"] not in ("dominos", "rob_zombie")), t["label"]
+            assert takes == (port["game"] not in ("dominos", "rob_zombie", "AAIW")), t["label"]
             assert bool(MP.layout(api, t["label"])) == takes, t["label"]
             if takes:
                 form = [k for _g, ks in api.form_groups(port) for k in ks]

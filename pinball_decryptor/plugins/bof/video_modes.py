@@ -45,9 +45,11 @@ def runtime_path():
 
 
 def titles():
-    """Every title a profile exists for (``labyrinth``, ``dune``, ``winchester``)."""
+    """Every title a video mode plays on (``labyrinth``, ``dune``, ``winchester``). Not Bon Jovi (PAD-2516): the
+    runtime reads the buttons and holds the coils on FAST's serial boards, and Bon Jovi's boards are on a network."""
     try:
-        return sorted(n[:-5] for n in os.listdir(profiles_dir()) if n.endswith(".json"))
+        return sorted(n for n in (f[:-5] for f in os.listdir(profiles_dir()) if f.endswith(".json"))
+                      if profile(n).get("boards") != "network")
     except OSError:
         return []
 

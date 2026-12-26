@@ -3,6 +3,7 @@
 
     mkcgcmulti.py plan  --primary STOCK.img --extra RETHEME.img
     mkcgcmulti.py build --primary STOCK.img --extra RETHEME.img --out both.img
+    mkcgcmulti.py update --primary STOCK.img --extra RETHEME2.img --card both.img
     mkcgcmulti.py verify|inspect --card both.img
 
 The card is the first version's own installer card: its data partition holds emmc.img, what the installer copies into
@@ -147,10 +148,11 @@ class CgcMulti(CardMulti):
 
     def check(self, pkgs):
         for p in pkgs:
-            if os.path.basename(p.folder) not in p.files or "service.sh" not in p.files:
+            if os.path.basename(pkgs[0].folder) not in p.files or "service.sh" not in p.files:
                 raise Refused("%s has no game program" % p.base)
         first = pkgs[0]
-        self.start_script(first)
+        if not first.kept:                      # read off the multi-boot, it starts the menu already
+            self.start_script(first)
         code = b"".join(first.reader.read_file_bytes(e.ref) for r, e in first.files.items()
                         if r == os.path.basename(first.folder) or r.endswith("cgc.so"))
         lost = [n.decode() for n in MENU_NEEDS[self.engine(first)] if n not in code]
@@ -160,9 +162,9 @@ class CgcMulti(CardMulti):
 
     # ---------------------------------------------------------------- the room
     def room(self, first):
-        pay = self.payloads[first.path]
+        pay = next(p for p in self.payloads.values() if p.reader is (self.target or first.reader))
         grow = pay.most() - pay.start - pay.bytes
-        return (free_bytes(first.reader) + grow - grow // 50 - SPARE,
+        return (free_bytes(pay.reader) + grow - grow // 50 - SPARE,
                 "free in the machine's copy of the card, its unused end included")
 
     @staticmethod
@@ -190,7 +192,7 @@ class CgcMulti(CardMulti):
                     self.grow_entry(emmc, pay, size)
                 with loop(emmc, pay.start, size) as game:
                     fsck(game, "the game partition")
-                    if size != pay.bytes:
+                    if size != pay.bytes or need > 0:       # also when an update was stopped before it
                         run("resize2fs", game)
                     with mounted(game) as root:
                         yield root
@@ -248,6 +250,8 @@ class CgcMulti(CardMulti):
         boot = os.path.join(root, HOME, self.boot)
         os.chmod(os.path.join(boot, "start.sh"), 0o755)
         os.makedirs(os.path.join(boot, "nv"), exist_ok=True)
+        if first.kept:
+            return
         init = os.path.join(root, first.folder, "init.sh")
         was = os.stat(init)
         with open(init + ".new", "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
@@ -258,7 +262,9 @@ class CgcMulti(CardMulti):
 
     # ---------------------------------------------------------------- read back
     def read_card(self, path):
-        r = Payload(path).reader
+        pay = Payload(path)
+        self.payloads[path, id(pay)] = pay
+        r = pay.reader
         boot = "%s/%s" % (HOME, self.boot)
         ino = lookup(r, boot + "/game")
         game = r.read_file_bytes(r.read_inode(ino)).decode().strip() if ino else "emumm"

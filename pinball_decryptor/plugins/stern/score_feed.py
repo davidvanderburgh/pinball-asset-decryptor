@@ -233,13 +233,28 @@ GAME_TYPES = (
 MAX_TYPES = 8
 
 
+def _wide(game_elf):
+    """Whether *game_elf* is a 64-bit (Spike 3) program."""
+    return bytes(game_elf[:5]) == b"\x7fELF\x02" if game_elf else False
+
+
+def _flag_names(game_elf):
+    """The FG_ name table of a game program, 32-bit or (PAD-2531) 64-bit."""
+    if _wide(game_elf):
+        from . import stock_scan64, stock_scan_c
+        prog = stock_scan64.Program64(bytes(game_elf))
+        prog._ensure()
+        return list(stock_scan_c.name_array(prog, b"FG_") or [])
+    from . import portchallenge as PC
+    return list(PC.flag_names(PC.Elf(game_elf)))
+
+
 def type_lines(game_elf):
     """PAD-1344: ``type <flag> <name>`` lines, one per game-type flag the card's game program names (the FG_ name
     table's index), the strongest first; ``[]`` when it names none or cannot be read (the reports' game_type then
     rests on the port's challenge flag alone, or is null)."""
-    from . import portchallenge as PC
     try:
-        names = list(PC.flag_names(PC.Elf(game_elf))) if game_elf else []
+        names = _flag_names(game_elf) if game_elf else []
     except Exception:                                   # noqa: BLE001 - a build the reader cannot read
         names = []
     out = []
@@ -248,17 +263,17 @@ def type_lines(game_elf):
     return out[:MAX_TYPES]
 
 
-def cfg_text(url, title, game_elf, only, live=False):
+def cfg_text(url, title, game_elf, only, live=False, player=0):
     """``scorefeed.cfg``: the address, the game's name for the reports, the logins' tables when *game_elf* shows them;
     *only* when the card carries no modes (the runtime then arms this and nothing else); *live* (PAD-1575) when the
-    events while a game is played are posted too. No *url*: the game's lines alone, for a card whose modes post to
+    events while a game is played are posted too (*player*: :func:`port_player`'s, for a Spike 3 program). No *url*: the game's lines alone, for a card whose modes post to
     their boards and nothing else (PAD-2293)."""
     why = url_problem(url) if url else ""
     if why:
         raise ScoreFeedError(why)
     title = " ".join((title or "").split())[:63]
     users, types = users_line(game_elf), type_lines(game_elf)
-    players = players_line(game_elf) if live else ""                 # PAD-1575
+    players = players_line(game_elf, player) if live else ""                 # PAD-1575
     return ("# PAD-1204: each game's final scores, posted to the owner's own server\n"
             + ("feed %s\n" % url.strip() if url else "") + ("title %s\n" % title if title else "") + (users + "\n" if users else "")
             + "".join(t + "\n" for t in types) + ("live\n" if live else "") + (players + "\n" if players else "")
@@ -388,14 +403,27 @@ OVERLAY_TIP = ("Saves a small server and an overlay page for OBS (a Browser sour
                "player up, the ball and the modes running. README.md in the folder says how.")
 
 
-def players_line(game_elf):
+def port_player(prof):
+    """The port's ``cur_player`` of the build *prof*, 0 when there is none."""
+    from . import mode_project as MP
+    try:
+        got = MP.read_port(MP.port_path(prof)).get("data", {}).get("cur_player", 0)
+    except Exception:                                   # noqa: BLE001 - no profile, or no port for it
+        return 0
+    return int(got[0] if isinstance(got, (tuple, list)) else got)
+
+
+def players_line(game_elf, player=0):
     """PAD-1575: ``players <player> <count>``: the framework's player-up byte (the ball in play is the next) and its
     count of players' byte, read off a Spike 2 program by co-op's finder (portcoop.player_change: 53 of 53 shipped
-    programs); ``""`` when it does not find them (the runtime then counts the players and balls itself)."""
+    programs). A Spike 3 program needs *player*, its port's ``cur_player`` (PAD-2531, portcoop.lines_a64). ``""`` when it does not find them (the runtime then counts the players and balls itself)."""
     from . import portcoop as PCo
     try:
+        if _wide(game_elf):
+            at = dict(li.split()[1:3] for li in PCo.lines_a64(game_elf, player) if li.startswith("data ")) if player else {}
+            return "players %s %s" % (at["coop_player"], at["coop_players"]) if at else ""
         pc = PCo.player_change(PCo.Elf(game_elf)) if game_elf else None
-    except Exception:                                   # noqa: BLE001 - a Spike 3 or unreadable program
+    except Exception:                                   # noqa: BLE001 - an unreadable program
         pc = None
     return "players 0x%08x 0x%08x" % (pc[1], pc[2]) if pc else ""
 

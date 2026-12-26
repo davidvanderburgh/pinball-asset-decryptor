@@ -1636,6 +1636,7 @@ static void pm_serve(int i)
 #define PS_LOG(...) say("modes: " __VA_ARGS__)
 #include "../jjp_emu/padsaved.h"             /* PAD-2133: saved progress, the store */
 #include "pbblocks.h"
+#include "pbcode.h"                          /* PAD-2495: a mode's own code */
 #include "pbmix.h"                           /* PAD-2367: the ball and the game's sounds */
 #include "pbsounds.h"
 static int pm_music_mode(void) { return PS.n >= 2 ? PS.mode : 1; }   /* PAD-2492 */
@@ -2577,6 +2578,7 @@ static void pm_end(int i, int result, const char *why)
     m->carried = 0;
     if (!carried) pm_lamps_back(m);
     gt_ran(i);                                                    /* PAD-2367 */
+    PB.end_why = why;                                             /* PAD-2495 */
     pb_ended(i);
     px_end(i);                                                    /* PAD-2367 */
     if (!carried) pm_hands_back(m, now);
@@ -2800,8 +2802,9 @@ static void pm_switch(int sw, int up)
 {
     int could[PM_MAX], ran[PM_MAX];
     pm_ball_at(sw, up);                                           /* PAD-2367 */
+    PB.sw = sw;                                                   /* PAD-2495 */
     for (int i = 0; i < PM.n; i++) { could[i] = pm_eligible(i); ran[i] = PM.m[i].on && !PM.m[i].carried; }
-    for (int i = 0; i < PM.n; i++) if (ran[i] && PM.m[i].on) pm_running_switch(i, sw);
+    for (int i = 0; i < PM.n; i++) if (ran[i] && PM.m[i].on && !pc_shot(i, sw) && PM.m[i].on) pm_running_switch(i, sw);
     char why[48];
     for (int i = 0; i < PM.n; i++) {
         pm_mode_t *m = &PM.m[i];
@@ -3867,6 +3870,10 @@ static void pm_draw(SDL_Renderer *r)
     for (int k = 0; k < 8; k++) if (PM.sh->line[k].mode && PM.sh->line[k].s[0]) lines = 1;
     if (PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on || PM.sh->nm_player) lines = 1;   /* PAD-2137: the co-op box */
     int panel = PM.sh->on && PM.sh->panel != 3;
+    if (panel && !PM.sh->panel && PM.sh->line[5].mode && PM.sh->line[5].s[0]) {   /* PAD-2495: an award is in the middle too: it goes first */
+        int w = PM.sh->mode;
+        if (w < 0 || w >= PM.n || PM.m[w].panel_at[2] <= 0) panel = 0;
+    }
     int vend = PM.sh->vend_mode;                                  /* PAD-2492 */
     if (vend < 1 || vend > PM.n || !PM.m[vend - 1].vend[0]) vend = 0;
     if (vend && now_s() >= PM.sh->vend_until) { PM.sh->vend_mode = vend = 0; say("modes: the clip after a mode is off the screen (30 s)"); }

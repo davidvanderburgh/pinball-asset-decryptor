@@ -39,6 +39,7 @@ PORTS = os.path.join(HERE, "ports")
 EXAMPLES = os.path.join(HERE, "examples")
 HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_cgc.c")
 HOST_Z5_C = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_z5.c")
+HOST_PF_C = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_pf.c")
 HOST_PAGE_H = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_page.h")
 MAKER = "cgm"
 LIB = "pad_rules.so"
@@ -56,10 +57,23 @@ CC_ROM = "cc_g11.1_3"
 #: the builds of Cactus Canyon's program that hold their names and ROM nowhere: version -> the port label
 CC_BUILDS = {"1.1.7": "CC117"}
 #: titles that cannot take modes, and why
-LEFT_OUT = {
-    # parity: Pulp Fiction is a new game on CGC's own hardware, with no Williams ROM or RAM map to read
-    "pulp": "Pulp Fiction is not a Williams ROM, so PAD cannot find its switches or scores.",
-}
+LEFT_OUT = {}
+#: Pulp Fiction: a game of its own with no ROM, and no names in its program.  Version -> the port label
+PF_VERSIONS = {"1.0.2": "PF102", "1.0.4": "PF104"}
+PF_NSW, PF_NLAMP = 80, 225
+PF_PULSE = 48                                                # ms: what the game gives each of PF_COILS itself
+PF_TITLE = {"game": "Pulp Fiction", "program": "pin"}
+#: its coils that only stand drop targets up again, each beside the target's own switch in the game's target test
+PF_COILS = {"3_bank_drop_reset": (13, "3-Bank Drop Reset"), "single_drop_right_reset": (15, "Single Drop Right Reset"),
+            "single_drop_left_bottom_reset": (2, "Single Drop Left Bottom Reset"),
+            "single_drop_left_middle_reset": (3, "Single Drop Left Middle Reset"),
+            "single_drop_left_top_reset": (4, "Single Drop Left Top Reset")}
+#: its sound banks: file -> (the number the game knows it by, the name a mode uses).  Music and the test tones are left out
+PF_BANKS = {"pfsndui.bnk": (1, "ui"), "pfsndfx.bnk": (3, "sfx"), "pfspeech.bnk": (4, "speech")}
+PF_NOT_HERE = (
+    # parity: the machine's screen output is only the maker's service monitor, and its score displays are the game's
+    "panel",
+)
 #: keys the CGC host cannot do, with the reason
 HOST_NOT_HERE = (
     # parity: the ROM keeps its ball save to itself: no call to ask it for one
@@ -96,7 +110,7 @@ _HOLD = re.compile(r"(?i)magnet|post|diverter|divert|gate")
 #: optos a ROM does not mark with '*': WPC-95's trough and its flipper optos, read by name
 _OPTO_NAME = re.compile(r"(?i)opto|^trough ball")
 _CABINET = re.compile(r"(?i)\b(start|coin|tilt|slam|flipper|button|buy.?in|launch|door|always closed|trough|"
-                      r"shooter|jam|eos|e\.o\.s)\b")
+                      r"shooter|jam|eos|e\.o\.s|plumb|escape|volume|enter)\b")
 COIL_PULSE = 30
 
 _MOD = {}
@@ -210,7 +224,13 @@ def is_z5(port):
     return (port or {}).get("host") == "z5"
 
 
+def is_pf(port):
+    return (port or {}).get("host") == "pf"
+
+
 def host_not_here(port):
+    if is_pf(port):
+        return PF_NOT_HERE
     return Z5_NOT_HERE if is_z5(port) else HOST_NOT_HERE
 
 
@@ -294,6 +314,63 @@ def _z5_port(t, label, version, prog, rom):
     }
 
 
+def pf_build(path):
+    """The version of the Pulp Fiction program at *path* the modes can run in, "" for anything else."""
+    try:
+        with open(path, "rb") as f:
+            return cgcsyms().pf_version(f.read())
+    except OSError:
+        return ""
+
+
+def pf_sounds(data_dir):
+    """The sounds of Pulp Fiction's banks a mode can play, by name: {"sfx_020": the bank's number << 12 | the id}.
+
+    12: the engine keeps a mode's sound in 16 bits."""
+    out = {}
+    for fn, (bank, name) in PF_BANKS.items():
+        with open(os.path.join(data_dir, fn), "rb") as f:
+            head = f.read(0x288)
+            bufs, events = struct.unpack_from("<I", head, 0x234)[0], struct.unpack_from("<I", head, 0x244)[0]
+            if bufs > 4096 or events > 4096:
+                raise Refused("%s is not a sound bank PAD can read" % fn)
+            f.seek(0x288 + bufs * 0x44)
+            table = f.read(events * 32)
+        for i in range(len(table) // 32):
+            n, commands = struct.unpack_from("<I4xI", table, 32 * i + 8)
+            if commands and n < 0x1000:
+                out["%s_%03d" % (name, n)] = bank << 12 | n
+    return out
+
+
+def _pf_port(game_dir, version, prog):
+    t, b = PF_TITLE, cgcsyms().PF_BUILDS[version]
+    with open(prog, "rb") as f:
+        raw = f.read()
+    elf = s1elf()._Elf(raw)
+    seen, sw = set(), {}
+    for n in range(PF_NSW):
+        at = elf.read_u32(b["switch_names"] + 4 * n)
+        name = ((elf.read_cstr(at) if at else None) or "").strip()
+        if name:
+            sw[_uniq(key(name), seen)] = (n, name)
+    lamps = {"lamp_%d" % n: n for n in range(PF_NLAMP)}
+    snd = pf_sounds(os.path.join(game_dir, "data"))
+    return {
+        "rom": "", "build": version, "title": t["game"], "game": PF_VERSIONS[version], "version": version,
+        "maker": MAKER, "engine": "padrules", "host": "pf", "program": t["program"],
+        "program_sha256": hashlib.sha256(raw).hexdigest(),
+        "switches": list(sw), "switch_ids": {k: v[0] for k, v in sw.items()},
+        "switch_names": {k: v[1] for k, v in sw.items()}, "optos": [],     # the program turns its optos round itself
+        "cabinet_ids": sorted({v[0] for v in sw.values() if _CABINET.search(v[1])}),
+        "coils": list(PF_COILS), "coil_ids": {k: v[0] for k, v in PF_COILS.items()},
+        "coil_names": {k: v[1] for k, v in PF_COILS.items()}, "coil_holds": [],
+        "coil_pulse": {k: PF_PULSE for k in PF_COILS},
+        "lamps": list(lamps), "lamp_ids": lamps, "sounds": list(snd), "sound_ids": snd,
+        "keys_not_here": list(PF_NOT_HERE), "points_scale": 1,
+    }
+
+
 def make_port(game_dir):
     """The port of the remake in the game folder *game_dir* (the folder with ``emumm`` and its data folder)."""
     rom_path, rom_name = find_rom(game_dir)
@@ -303,6 +380,9 @@ def make_port(game_dir):
         build = z5_build(prog)
         if build:
             return _z5_port(t, CC_BUILDS[build], build, prog, None)
+        build = pf_build(prog)
+        if build:
+            return _pf_port(game_dir, build, prog)
         raise Refused("this game folder has no ROM PAD knows")
     if rom_name in LEFT_OUT:
         raise Refused(LEFT_OUT[rom_name])
@@ -371,7 +451,8 @@ def label_for_extract(folder, meta=None):
     rom_name = find_rom(folder)[1]
     if rom_name:
         return label_for_rom(rom_name)
-    return CC_BUILDS.get(z5_build(os.path.join(folder, video_modes().TITLES[CC_ROM]["program"])), "")
+    prog = os.path.join(folder, video_modes().TITLES[CC_ROM]["program"])
+    return CC_BUILDS.get(z5_build(prog), "") or PF_VERSIONS.get(pf_build(prog), "")
 
 
 def keys_not_here(port):
@@ -382,6 +463,8 @@ def keys_not_here(port):
 def runtime_files(port):
     if (port or {}).get("rom") in LEFT_OUT:
         raise Refused(LEFT_OUT[port["rom"]])
+    if is_pf(port):
+        return rules().CORE_H, HOST_PF_C                    # no settings page: PF_NOT_HERE
     return (rules().CORE_H, HOST_Z5_C if is_z5(port) else HOST_C, HOST_PAGE_H) + rules().PAGE_FILES
 
 
@@ -393,7 +476,7 @@ def check_modes(mode_dir, port, blocks=False):
     for m in modes or ():
         for k in host_not_here(port):
             if (m.get(k) or "").strip():
-                problems.append("%s: %s is not on %s" % (m.get("name") or "a mode", k, port["title"] if is_z5(port) else
+                problems.append("%s: %s is not on %s" % (m.get("name") or "a mode", k, port["title"] if is_z5(port) or is_pf(port) else
                                                                "Chicago Gaming remakes"))
     return modes, problems
 
@@ -428,7 +511,18 @@ def dmd_h(dmd):
 def title_h(port):
     """cgr_title.h: the title's program, where it draws its dots and, on a WPC remake, where its ROM keeps the scores
     and its optos."""
+    if is_pf(port):
+        return _pf_title_h(port)
     return _title_h(port) + dmd_h(port["dmd"])
+
+
+def _pf_title_h(port):
+    b = cgcsyms().PF_BUILDS[port["build"]]
+    rows = ["{PF_%s, {%s}}" % (n, ", ".join("0x%02x" % c for c in bytes.fromhex(b["first"][n]))) for n in b["code"]]
+    return ("/* %s - %s (PAD-2516) */\n#define CGR_PROGRAM \"%s\"\n#define CGR_SLUG \"%s\"\n"
+            "#define CGR_MAKER \"Chicago Gaming\"\n" % (GEN_MARK, port["title"], port["program"], port["game"])
+            + "".join("#define PF_%s 0x%xu\n" % kv for kv in (*b["code"].items(), *b["ram"].items()))
+            + "#define PF_CODE { \\\n    %s }\n" % ", \\\n    ".join(rows))
 
 
 def _title_h(port):
@@ -544,6 +638,9 @@ def refresh(assets_dir, mode_dir, port, log=None):
         with open(rom_path, "rb") as f:
             if port.get("rom_sha256") and hashlib.sha256(f.read()).hexdigest() != port["rom_sha256"]:
                 raise Refused("this remake's ROM is not the %s one the modes were made for" % port["title"])
+    if is_pf(port) and pf_build(os.path.join(assets_dir, port["program"])) != port["build"]:
+        raise Refused("this project's program is not %s %s, the one the modes were made for"
+                      % (port["title"], port["version"]))
     if is_z5(port):
         prog = os.path.join(assets_dir, port["program"])
         _z5_program(prog)
@@ -554,7 +651,8 @@ def refresh(assets_dir, mode_dir, port, log=None):
         raise Refused("%s/%s is someone's own mod, not PAD's custom modes" % (MODS_DIR, LIB))
     shutil.rmtree(gen, ignore_errors=True)
     write_lib(mode_dir, port, gen)
-    for script in start_scripts(assets_dir, port):
+    # Pulp Fiction's start script is outside its game folder: the Write puts the line in on the card (ssh_cgc.py)
+    for script in () if is_pf(port) else start_scripts(assets_dir, port):
         set_launch(assets_dir, True, script)
     n = len([fn for fn in os.listdir(mode_dir) if fn.endswith(".mode")])
     say("Custom modes: %d mode file(s) put into the game program's start" % n)
@@ -587,7 +685,12 @@ def examples(port):
               "complete = 6", "complete_points = 1500000"]
     if snd:
         for lines in (first, second):
-            lines.append("sound_start = %s" % snd[min(len(snd) - 1, len(snd) // 3)])
+            # Pulp Fiction's bank of short sounds; elsewhere the names say nothing, so one from the first third
+            lines.append("sound_start = %s" % ("ui_210" if "ui_210" in snd else snd[min(len(snd) - 1, len(snd) // 3)]))
+    if is_pf(port):                                         # it scores in thousands, not millions
+        big = {"points = 250000": "points = 5000", "complete_points = 2000000": "complete_points = 50000",
+               "points = 100000": "points = 2000", "complete_points = 1500000": "complete_points = 30000"}
+        first, second = ([big.get(x, x) for x in lines] for lines in (first, second))
     if is_z5(port):                                         # its lamps have names: the ramps' own arrows
         lamps = [n for n in lamps if re.fullmatch(r"[clr]_ramp_combo", n)]
         first += ["lamps = %s" % " ".join(lamps), "lamp_blink = 4"]

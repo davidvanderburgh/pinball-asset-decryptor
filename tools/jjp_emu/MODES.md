@@ -2027,17 +2027,24 @@ says why it is not there.
   compiles them into `pad_mods/pad_rules.so` and adds its line to
   `launch.sh`. Try it plays them in the Emulate tab. `ball_save`, `start_on`
   and `panel` are not available: the ROM keeps its ball save, ball starts and
-  display to itself. Pulp Fiction runs a different program and is left out.
+  display to itself.
   `handicap`, `difficulty`, `coop` and `idle_pause` come from title.cfg. There is no page to
   change them on the machine, because the library neither draws on the display
   nor sees the flipper buttons. The same goes for the next two games.
-- **Cactus Canyon** (Chicago Gaming, version 1.1.3 only). Its game program is
+- **Cactus Canyon** (Chicago Gaming, versions 1.1.3 and 1.1.7). Its game program is
   not a ROM in an emulator, so its port is read from the program's own tables
   (`"host": "z5"`). Switches keep their WPC matrix numbers, lamps have the
   game's names, and sounds are the game's own numbers (`sound_259`).
   `start_on` works, `ball_save` and `panel` do not. The library's line goes
   into `service.sh`. While a video mode plays, a custom mode waits and then
   goes on with the time it had left.
+- **Pulp Fiction** (Chicago Gaming, versions 1.0.2 and 1.0.4). A game program
+  of its own with no names in it, so `tools/cgc_emu/cgcsyms.py` keeps the
+  addresses for each version and refuses any other. The host is
+  `plugins/cgc/padrules_pf.c`. `start_on` and `ball_save` work, `panel` does
+  not. The coils on offer are the five drop target resets. Sounds are named by
+  bank and number (`ui_210`, `sfx_190`). Write adds the library's line to
+  `/home/ubuntu/startup.sh` on the card.
 - **Tales of the Arabian Nights** (Pedretti Gaming, version 0.992 only). The
   same engine as Cactus Canyon's, on a 64-bit Raspberry Pi, with the same keys.
   Port: `tools/pedretti_emu/modes/ports/TOTAN.json`. Its lamps are colour LEDs,

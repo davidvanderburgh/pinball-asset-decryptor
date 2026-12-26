@@ -630,8 +630,9 @@ int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y,
  * reach the BeagleBone on a GPIO parallel bus: the game drives a chip
  * select and reads eight data pins straight out of /dev/mem, with no gap a
  * helper thread could fill.  So the one routine that reads them each loop
- * (pin 1.0.2: 0x5667c, `void read(uint8_t out[2])`) is sent here instead.
- * The hook is only placed over the exact bytes this build has there. */
+ * (`void read(uint8_t out[2])`, 0x5667c in pin 1.0.2, 0x5a44c in 1.0.4) is
+ * sent here instead.  The hook is only placed over the exact bytes it has
+ * there, so of the two only the running build's is. */
 static void pf_cab_read(uint8_t *out)
 {
     io_open();
@@ -644,6 +645,7 @@ static void pf_cab_read(uint8_t *out)
 struct hook { uint32_t addr; uint8_t orig[8]; void *to; };
 static const struct hook hooks[] = {
     { 0x5667c, {0xaf, 0x4b, 0x2d, 0xe9, 0xf0, 0x0f, 0xa2, 0xb0}, (void *)pf_cab_read },
+    { 0x5a44c, {0xaf, 0x4b, 0x2d, 0xe9, 0xf0, 0x0f, 0xa2, 0xb0}, (void *)pf_cab_read },
 };
 
 __attribute__((constructor)) static void pf_hooks(void)

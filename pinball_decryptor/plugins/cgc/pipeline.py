@@ -1526,8 +1526,10 @@ class WritePipeline(BasePipeline):
                   "info")
         self._write_modified_files(inner_exec, changed, inner_root)
         try:
+            modes = RA.modes_wanted(game_key, changed)
             written = (RA.apply(self, inner_exec, self._remote, game_key,
-                                changed, inner_root) if self._remote else [])
+                                changed, inner_root, modes)
+                       if self._remote or modes is not None else [])
             self._send = RA.collect_record(self, inner_exec, self._remote,
                                            game_key, changed, inner_root,
                                            written)
@@ -2794,6 +2796,11 @@ class DirectWritePipeline(WritePipeline):
         if self._remote:
             raise PipelineError("Write",
                 "The network settings can't be put on a card directly. "
+                "Nothing was written; the card is unchanged.\n\n"
+                + _BUILD_INSTEAD)
+        if RA.modes_wanted(game_key, changed):
+            raise PipelineError("Write",
+                "Pulp Fiction's custom modes can't be put on a card directly. "
                 "Nothing was written; the card is unchanged.\n\n"
                 + _BUILD_INSTEAD)
         with open_card(device) as f:

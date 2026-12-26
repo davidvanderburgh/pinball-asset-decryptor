@@ -6091,18 +6091,19 @@ CGC_MODES_HELP = [
         "some coils. The game's own modes go on as they were.",
     ]),
     ("Which games", [
-        "Medieval Madness, Attack From Mars, Monster Bash and Cactus Canyon 1.1.3. Pulp Fiction and other "
-        "versions of Cactus Canyon can't take modes. The game is the one in the selected project.",
+        "Medieval Madness, Attack From Mars, Monster Bash, Cactus Canyon 1.1.3 and 1.1.7, and Pulp Fiction "
+        "1.0.2 and 1.0.4. Other versions of the last two can't take modes. The game is the one in the selected "
+        "project.",
     ]),
     ("Making a mode", [
         "Your modes are on the left. **New mode** starts one with the form. Switches and coils are picked from "
         "the game's own list.",
-        "Lamps are picked by number, from Lamp 11 to Lamp 88, because the game names none. Cactus Canyon does "
-        "name its lamps, so there you pick them by name. Sounds are the game's own, picked by number.",
+        "Lamps are picked by number, from Lamp 11 to Lamp 88, because the game names none. Cactus Canyon "
+        "and Pulp Fiction do name their lamps, so there you pick them by name. Sounds are the game's own, picked by number.",
         "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
         "what it scores. **Seconds** is how long it runs (0: until the ball ends).",
-        "Ball save and a panel on the display are not on these games. A mode that starts by itself with the "
-        "ball works on Cactus Canyon only. The form leaves out what the game can't do, and **Check** says so if a "
+        "A panel on the display is not on these games. Ball save works on Pulp Fiction only. A mode that starts "
+        "by itself with the ball works on Cactus Canyon and Pulp Fiction. The form leaves out what the game can't do, and **Check** says so if a "
         "mode asks for it.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),

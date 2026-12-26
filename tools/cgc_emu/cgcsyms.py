@@ -81,10 +81,53 @@ BUILDS = {
     },
 }
 
+# Pulp Fiction (a BeagleBone game: Thumb code, stripped in every version), for
+# custom modes only: the rig needs no names there.  version -> the routines the
+# modes call ("code"), what they read ("ram"; SCORE is inside the game's data),
+# the table of switch names, and each routine's first eight bytes.  "code" and
+# "ram" become PF_<name> in padrules_pf.c, which says what each one is.
+PF_BUILDS = {
+    "1.0.2": {
+        "code": {"LOOP": 0x21F60, "SWITCH": 0x72F50, "ADD": 0x23C40,
+                 "SAVE": 0x24E48, "COIL": 0x132C0, "SOUND": 0x11E94},
+        "ram": {"STATE": 0x4503B4, "BALLS": 0x4503E0, "LAMPS": 0x456F34, "SCORE": 0x484},
+        "switch_names": 0xEA584,
+        "first": {"LOOP": "2de9f04383b00120", "SWITCH": "38b50546e4f718fd",
+                  "ADD": "2de9f04f994689b0", "SAVE": "2de9f84304463048",
+                  "COIL": "f8b50123274d0446", "SOUND": "084bdb6d43b13f28"},
+    },
+    "1.0.4": {
+        "code": {"LOOP": 0x246C0, "SWITCH": 0x78944, "ADD": 0x28450,
+                 "SAVE": 0x2743C, "COIL": 0x14D78, "SOUND": 0x1394C},
+        "ram": {"STATE": 0x45AB18, "BALLS": 0x45AB48, "LAMPS": 0x461B3C, "SCORE": 0x484},
+        "switch_names": 0xF4BD0,
+        "first": {"LOOP": "2de9f04383b00120", "SWITCH": "38b50546e2f706ff",
+                  "ADD": "2de9f04f9a4689b0", "SAVE": "2de9f84304463048",
+                  "COIL": "f8b50123274d0446", "SOUND": "084bdb6d43b13f28"},
+    },
+}
+
+
+def pf_version(d):
+    """The version of the Pulp Fiction program *d*, "" for anything else.  A
+    program whose texts or settings PAD has changed is still known."""
+    if len(d) < 52 or d[:6] != b"\x7fELF\x01\x01":
+        return ""
+    phoff, = struct.unpack_from("<I", d, 28)
+    size, n = struct.unpack_from("<HH", d, 42)
+    if size != 32 or phoff + n * 32 > len(d):
+        return ""
+    loads = [h for h in (struct.unpack_from("<8I", d, phoff + 32 * i) for i in range(n)) if h[0] == 1]
+
+    def at(addr):
+        return next((d[h[1] + addr - h[2]:][:8] for h in loads if h[2] <= addr < h[2] + h[4]), b"")
+    return next((v for v, b in PF_BUILDS.items()
+                 if all(at(a) == bytes.fromhex(b["first"][k]) for k, a in b["code"].items())), "")
+
 
 def sections(d):
     """[(name, header)] of an ELF32 little-endian file, [] if it is not one."""
-    if d[:6] != b"\x7fELF\x01\x01":
+    if len(d) < 52 or d[:6] != b"\x7fELF\x01\x01":
         return []
     shoff, = struct.unpack_from("<I", d, 0x20)
     size, n, stri = struct.unpack_from("<HHH", d, 0x2E)
@@ -147,7 +190,8 @@ def with_symbols(d, build):
 def main(argv):
     if len(argv) == 3 and argv[0] == "--is":
         with open(argv[2], "rb") as f:
-            return 0 if (known(f.read()) or {}).get("version") == argv[1] else 1
+            d = f.read()
+        return 0 if argv[1] in ((known(d) or {}).get("version"), pf_version(d)) else 1
     if len(argv) != 1:
         print(__doc__.strip(), file=sys.stderr)
         return 2

@@ -577,10 +577,12 @@ The log says it: `competition: power on - row was On, now Off`, `competition: ga
 ## Inactivity pauses timers (PAD-2164)
 
 Stern's ALLOW INACTIVITY TO PAUSE TIMERS (PAD-1022, plugins/stern/idle_pause.py) for JJP, Spooky,
-Barrels of Fun, American Pinball, Dutch Pinball and Pinball Brothers. None of their stock games does it.
+Barrels of Fun, American Pinball, Dutch Pinball and Pinball Brothers, and since PAD-2513 for Stern Spike 1, Chicago
+Gaming and Pedretti Gaming. Of their stock games only Game of Thrones and Ghostbusters on Spike 1 do it themselves.
 `idle_pause = on` in title.cfg (the Modes tab's tick box) adds an "Inactivity Pauses Timers" row, Off
 and On, On by default. On JJP it is on CUSTOM CODE under a TIMERS heading. Elsewhere it is on PAD's own
-settings page (both flippers for 5 s in attract).
+settings page (both flippers for 5 s in attract). Chicago Gaming and Pedretti games have no settings page: the choice
+is fixed when the card or update is made.
 
 While the row is On, in one-ball play, 6 seconds with no playfield switch pause the timers. The trough,
 shooter lane, flippers, Start and the cabinet buttons are not play. The next playfield switch lets them
@@ -602,8 +604,20 @@ The game's own timers, per runtime:
   game's delays that are timers by name (timeouts, hurry-ups, ball save). Ejects, scoop checks and
   ball searches run on, so a ball held in a scoop is still let go.
 - pinHeck titles have no row: there is no settings page of PAD's for it.
+- Spike 1: KISS, WWE WrestleMania and Ghostbusters have a call that holds the game's timers for a moment
+  (`game_pause_timers_from_ball_location`), asked again while the pause lasts. Game of Thrones and Ghostbusters also
+  hold theirs by themselves, a setting of the game that is On by default. WrestleMania's, KISS's and Ghostbusters'
+  stop with the last ask, so nothing is left to undo. On Whoa Nellie, Can Crusher and Primus only PAD's mode clocks
+  wait.
+- Chicago Gaming and Pedretti: only PAD's mode clocks wait. The game's own run in the original ROM or in a program
+  with no call for it.
 
-Stern keeps its own: the game's setting, and idle.cfg on Spike 2 (PAD-1022).
+On those three makers one core runs the modes (`tools/padvm/padrules.h`). While it waits, a mode's clock, lamp blink,
+hold and panel all stand still. A coil held by a mode still lets go at its own limit (5 s at most). On Chicago Gaming
+and Pedretti the core can't see how many balls are in play, so a multiball does not let go of the wait by itself: the
+next playfield switch does.
+
+Stern's Spike 2 and Spike 3 keep their own: the game's setting, and idle.cfg on Spike 2 (PAD-1022).
 
 The log says it: `idle_pause: no switch for 6 s - timers paused (...)`,
 `idle_pause: timers resume (a playfield switch)`, `modes: settings page: inactivity pauses timers On`.
@@ -741,6 +755,13 @@ Where it runs:
 - Barrels of Fun: every port. The runtime extends the game's lamp board nodes, so the lamp commands they
   send are remapped, the game's colours and our modes'. The service menu's lamp tests, and the lamp in the
   action button of Dune and Winchester, keep their own colours.
+- Stern Spike 1 and Pedretti (PAD-2513): `colour_blind` only, on the titles with colour inserts: Game of Thrones,
+  KISS, Ghostbusters and WWE WrestleMania on Spike 1, and Tales of the Arabian Nights. On Spike 1 the three LEDs of
+  each RGB insert are recoloured where the node bus reads what to send, so the game's colours and ours change, and
+  the game's own values are never written. On Tales of the Arabian Nights the game's lamp colour table is recoloured
+  as each lamp is set; a light show that sets LEDs directly keeps its colours. There are no spoken scores: these
+  games can't play a sound file of ours. Whoa Nellie, Can Crusher, Primus and the Chicago Gaming remakes have only
+  single-colour inserts, so there is nothing to recolour.
 - American Pinball and Dutch Pinball: every port, as Spooky's P-ROC titles. An LED with one colour is left
   as it is. On The Big Lebowski the words play at the game's own voice volume.
 - Not on pinHeck titles. Their inserts are one colour each and the runtime plays only the game's own
@@ -999,7 +1020,7 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
 | `progress_seconds` | 5 | how long the board shows: when a game mode that lit a picture ends, and at a ball's start once one is lit |
 | `game_type` | none | the mode's line on the attract menu (up to 9 a folder): a game started with it picked starts this mode on each player's first ball. It is a start rule of its own |
 | `game_over` | no | `yes`: a game started as this game type ends when the challenge ends, won or lost, and goes back to attract (PAD-1992). Only with `game_type` |
-| `score_table` | 0 (none) | how many places (1 to 10) the challenge's own high score table keeps: challenge totals only, kept across power cycles, shown in attract. Only with `game_type` |
+| `score_table` | 0 (none) | how many places (1 to 10) the challenge's own high score table keeps: challenge totals only, kept across power cycles, shown in attract. On JJP only with `game_type`; elsewhere a mode with no `game_type` has one too (PAD-2491, "The same keys on the other makers" below) |
 | `score_table_title` | the mode's name + HIGH SCORES | the table's heading |
 | `score_table_picture`, `score_table_picture_at` | none, 0 0 100 100 | a picture drawn under the table, and its box |
 | `score_table_at` | 20 8 60 84 | the table's panel, `x y w h` in percent of the screen |
@@ -1226,6 +1247,14 @@ reason, and its row is not on the form.
 | `game_type*`, `game_over` | yes | yes | yes | yes, no `game_over` on Alien 4.1.2 (its flippers cannot be switched off) | no: there is no menu of PAD's in attract |
 | `score_table*` | yes | yes | yes, not Alice Cooper (a mode cannot draw there in attract) | yes | no: nothing a mode writes is kept when the power goes off |
 
+**A score table with no `game_type`** (PAD-2491; Unity, Godot, P-ROC and Pinball Brothers): the table keeps each
+player's best single run of the mode in any game but a practice one. With a `game_type` only the games picked as that
+type count, as on JJP. At the game's end the flippers take one set of initials a player, for all the tables that player
+made a place on (`PLAYER 2 - PLACE 1`, the best of the places as the table ends up); then each table with a new place
+shows once with it lit, also with `attract_champions = off`. In attract two tables have at least 15 s between them. The
+places are in `pad_scores_<mode file>.txt` beside `pad_settings.cfg`. JJP refuses it: its table is a node on the game's
+own list, enabled in a challenge game only.
+
 Refused everywhere but JJP, because they name parts of JJP's own engine: `code`, `sound_files`,
 `music_files` (C++ modes), `sound_like`, `music_like` (settings in its sound list), `game_modes`,
 `hold_multiballs`, `allow_game_modes` (modes elsewhere run beside the game's own and never hold them
@@ -1274,6 +1303,11 @@ took a placed panel, a wizard mode, `multiball_until`, a challenge game, initial
 took the same without the table, which it does not have. The held ball ran
 on Beetlejuice, Rick and Morty, Winchester and Predator. Jetsons and Domino's ran `game_sounds` and the
 launch in the pinHeck emulator.
+
+Tables with no game type proven 2026-12-26 in the emulator (hidden, muted; `scripts/proof_pad2491.sh`): Beetlejuice,
+Looney Tunes, Rick and Morty, Predator, Lebowski, Houdini and Dune. On each, a two-player game filled two modes'
+tables, each player typed initials once, the tables showed in attract and were still there after a restart, and a
+later, lower run went in below. On Beetlejuice a practice game put nothing in the table.
 
 ## A mode's own rules: C++ and blocks (PAD-1384)
 
@@ -1332,6 +1366,42 @@ flippers off and on, every ball held, words, HUD lines, counters and awards on t
 row of numbered lamps (`jm_strip_fx`), its own sounds, music and clips, the game's sounds off and on, and the
 music dip. Each compiles to the calls above (`plugins/jjp/block_modes.py`); a program using none of them
 compiles to the same C++ as before.
+
+**Which blocks each maker's games play (PAD-2369).** The palette shows every block of the list below to every
+maker's modes. A block the game cannot run is greyed, and its tip says why (`pinball_decryptor/core/block_reasons.py`,
+one sentence for each). The lists themselves are `OPS`/`HATS` (`plugins/jjp/block_modes.py`), `pbblocks.py`
+(Pinball Brothers) and `ENGINE_HAS` in `spkblocks.py` (P-ROC, Unity, Godot, pinHeck).
+
+| Block | JJP | Pinball Brothers | P-ROC (Spooky, AP, DP) | Unity (Spooky) | Godot (Looney Tunes, BoF) | pinHeck (old Spooky) |
+|---|---|---|---|---|---|---|
+| When a variable changes | yes | yes | yes | yes | yes | yes |
+| Gauge (1 to 12 pips, one at a time, gone at the mode's end) | yes | yes | yes | yes | yes | yes, as a line of text |
+| Progress number | yes | yes | yes | yes | yes | yes |
+| Menus and the item picked | yes | yes | yes | yes | yes | no: a separate board reads the flipper buttons |
+| Video clip | yes | yes | .mp4 (.cdmd on DP), not Alice Cooper: its screen program takes no video | .webm (VP8) | .ogv | no: nothing is stored beside the program chip |
+| Video mode over, its result, is it playing | yes | yes | yes, not Alice Cooper: no video modes | yes | yes | no: it has no video modes |
+| Flippers off and on | yes | Predator only: the other boards switch every coil or none | yes | yes | yes | no |
+| Light show drawn across the playfield | yes, not Avatar, Harry Potter or Sonic: PAD has found no lamps there | yes | AP and DP, not Legends of Valhalla, Rick and Morty or Alice Cooper: their files carry no lamp places | no: the games carry no lamp places | no: same reason | no: same reason |
+| The game's own light shows | Guns N' Roses | yes | yes | yes | yes | no: none found |
+| Online count | yes | yes | yes | yes | yes | no: no network |
+
+*Lamp places on JJP* are read from the running game's own lamps (measured on Guns N' Roses, The Godfather and
+Wonka). If a game gives none, the show is skipped and the log says so.
+
+*Menu buttons.* While a menu is open the flipper buttons pick from it, and a menu that holds the ball also turns
+the flippers off. Scooby-Doo, Evil Dead and the Godot games still hear those presses, so whatever the game itself
+does on a flipper button (change a lane, turn a page) happens too. The other games do not hear them.
+
+*When a variable changes* does not run for a variable's starting value, its reset at a new mode, ball or game, or a
+saved value being read back.
+
+*The rest of Spike 2's blocks* are not in this list, because each works through a part of Stern's own system:
+`battle`, `building`, `challenge`, `completed`, `device`, `drain_to_one`, `event`, `fade`, `game_wizard`, `gi`,
+`hold`, `kickback`, `let_go`, `light_shot`, `pulse`, `roster_progress`, `scoop_hold`, `shake`, `shake_game`,
+`shield`, `spare_drive`, `spare_switch`, `toy`, `video_play`. Many have a block of this list that does the same
+job: `jjp_lamp_fade` for `fade`, `jjp_coil` for `pulse`, `shake` and `hold`, `hold_ball` for `scoop_hold`.
+
+In C++ (API 19) the same are `jm_show`, `jm_game_show`, `jm_gauge` and `jm_progress` (`modes/sdk/jjp_mode.h`).
 
 **Light shows (API 7, PAD-1973).** The runtime puts a mode's lamps about 125
 times a second, so fades and effects run smoothly without the code doing
@@ -1935,7 +2005,8 @@ says why it is not there.
   Try it plays the grown program on the Spike 1 rig for one start.
   `ball_save` is not on WWE WrestleMania (its program has no ball save to
   start).
-  A card with `handicap`, `difficulty` or `coop` in title.cfg gets a settings
+  A card with `handicap`, `difficulty`, `coop`, `idle_pause` or
+  `colour_blind` in title.cfg gets a settings
   page on the display (`tools/padvm/s1/s1_page.h`, PAD-2450). In attract, hold
   both flipper buttons for 5 seconds. The left one goes to the next row, the
   right one changes the value, and both together save and close it. It also
@@ -1951,7 +2022,7 @@ says why it is not there.
   `launch.sh`. Try it plays them in the Emulate tab. `ball_save`, `start_on`
   and `panel` are not available: the ROM keeps its ball save, ball starts and
   display to itself. Pulp Fiction runs a different program and is left out.
-  `handicap`, `difficulty` and `coop` come from title.cfg. There is no page to
+  `handicap`, `difficulty`, `coop` and `idle_pause` come from title.cfg. There is no page to
   change them on the machine, because the library neither draws on the display
   nor sees the flipper buttons. The same goes for the next two games.
 - **Cactus Canyon** (Chicago Gaming, version 1.1.3 only). Its game program is

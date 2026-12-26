@@ -33,6 +33,7 @@ TABS = {
     ("stern", "spike2"): ("emulate", "emulate_card_var", lambda path: True),
     ("stern", "spike3"): ("emulate", "emulate_card_var", lambda path: True),
     ("stern", "spike1"): ("emulate_spike1", "spike1_emulate_card_var", _ext(".img", ".raw", ".vhd", ".iso")),
+    ("stern", "sam"): ("emulate_sam", "sam_emulate_file_var", _core("sam", "supported_file")),
     ("jjp", ""): ("emulate_jjp", "jjp_emulate_iso_var", _ext(".iso")),
     ("spooky", ""): ("emulate_spooky", "spooky_emulate_file_var", _core("spooky", "supported_file")),
     ("pb", ""): ("emulate_pb", "pb_emulate_file_var", _core("pb", "supported_file")),
@@ -40,6 +41,7 @@ TABS = {
     ("ap", ""): ("emulate_ap", "ap_emulate_pkg_var", _core("ap", "is_pkg")),
     ("dp", ""): ("emulate_dp", "dp_emulate_img_var", _core("dp", "is_image", "is_update")),
     ("cgc", ""): ("emulate_cgc", "cgc_emulate_file_var", _core("cgc", "kinds_to_try")),
+    ("pedretti", ""): ("emulate_pedretti", "pedretti_emulate_file_var", _core("pedretti", "supported_file")),
 }
 
 

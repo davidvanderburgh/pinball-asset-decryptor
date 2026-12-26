@@ -168,7 +168,7 @@ def _lights(elf, rev):
         name = next((m.group(1) for s in rev.get(p, ()) for m in [re.search(r"subtable_index_lt_(\w+)", s)] if m), "")
         k = key(name)
         if k and k not in out and not re.search(r"(^|_)(gi|invalid|unused)(_|$)", k):
-            out[k] = (i, name)
+            out[k] = (i, name, elf.read_vaddr(base + 8 * i + 4, 1)[0])
     return out
 
 
@@ -217,6 +217,7 @@ def make_port(game_path, label):
         "coils": mode_coils, "coil_ids": {k: coils[k][0] for k in mode_coils}, "coil_holds": holds,
         "coil_pulse": {k: COIL_PULSE for k in mode_coils},
         "lamps": list(lamps), "lamp_ids": {k: v[0] for k, v in lamps.items()},
+        "rgb_lamps": [k for k, v in lamps.items() if v[2] == 2],          # three LEDs: its color can be changed
         "sounds": list(snd), "sound_ids": {k: v[0] for k, v in snd.items()},
         "keys_not_here": not_here, "points_scale": 1, "display": [128, 32],
     }
@@ -270,12 +271,13 @@ def page_h(modes, port):
     coop = (False, 0) if bad else coop
     ids = port.get("switch_ids") or {}
     left, right = ids.get("l_flipper_button", -1), ids.get("r_flipper_button", -1)
-    rows = (1 if hc_on else 0) | (2 if df_on else 0) | (4 if coop[0] else 0)
+    idle, cvd = rules().access_values(title, port)
+    rows = (1 if hc_on else 0) | (2 if df_on else 0) | (4 if coop[0] else 0) | (8 if idle else 0) | (16 if cvd else 0)
     if rows and min(left, right) < 0:
         raise Refused("%s's flipper buttons are not known, so its settings page could not be opened"
                       % port.get("title", "this game"))
     takes = sum(1 << i for i, m in enumerate(modes) if (m.get("use_handicap") or "yes").strip().lower() != "no")
-    start = list(hc) + [df, coop[1] if coop[0] else 0]
+    start = list(hc) + [df, coop[1] if coop[0] else 0, idle, cvd]
     return "static const struct s1_page PR_PAGE = {%d, {%s}, %d, %d, 0x%Xu};\n" % (
         rows, ", ".join(str(n) for n in start), left, right, takes)
 

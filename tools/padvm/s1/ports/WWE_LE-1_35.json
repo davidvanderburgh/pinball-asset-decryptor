@@ -309,6 +309,13 @@
  "card_sha256": "1d3610b8dc90fd8c5fc7d5700dbe2d5cd03673ab3c1192273cd6b5dd547cbcf3",
  "program_sha256": "1785f31f000757af073718986f16f74ff19170f55dd861a22c80e67ac39652be",
  "program_size": 5670338,
+ "rgb_lamps": [
+  "left_lane_arrow_lp",
+  "left_ramp_arrow_lp",
+  "left_orbit_arrow_lp",
+  "right_orbit_arrow_lp",
+  "right_ramp_arrow_lp"
+ ],
  "sound_ids": {
   "fx_add_a_player": 83,
   "fx_auto_ball_launch": 144,

@@ -1,10 +1,12 @@
 """Build the official Stern stock fingerprint table (PAD-426).
 
     python scripts/make_stock_prints.py D:\\Pinball\\images\\Stern\\spike2 [--all] [--no-verify]
+    python scripts/make_stock_prints.py D:\\Pinball\\images\\Stern\\spike3
     python scripts/make_stock_prints.py D:\\Pinball\\images\\Stern\\spike2 --add-videos
 
-Reads every official Spike 2 card in the folder (Stern's own file names:
-``<title>-<1_16_0>[_spike2].Release.<size>.sdcard.raw``) and writes
+Reads every official Spike 2 or Spike 3 card in the folder (Stern's own file
+names: ``<title>-<1_16_0>[_spike2].Release.<size>.sdcard.raw`` and
+``<title>-<0_83_0>_spike3.Release.<size>.sdcard-secure.raw``) and adds them to
 ``pinball_decryptor/plugins/stern/data/stock_prints.json.xz``.  Only the
 LATEST Release build of each title is read unless ``--all`` is given (only
 the newest build of each game is supported).  Each card is checked against
@@ -12,7 +14,8 @@ its own validation manifest first -- every file's size, and the bytes of
 every file up to 32 MB (scenes, pictures, program; ``--full-verify`` reads
 the videos and the sound bank too) -- and a card with a ``.pad-build.json``
 beside it is refused, so a card that was written to is not recorded as
-stock.
+stock.  Every other release in the table stays as it is, except an older build
+of a title just read; ``--fresh`` starts from an empty table.
 
 ``--add-videos`` fills in the ``videos`` of a table made before PAD-626
 (which of each release's files are videos) by reading each release's own
@@ -35,8 +38,8 @@ sys.path.insert(0, ROOT)
 
 from pinball_decryptor.plugins.stern import stock_prints as sp  # noqa: E402
 
-_NAME = re.compile(r"^(?P<folder>[a-z0-9_]+?)-(?P<ver>\d+(?:_\d+)+)(?:_spike2)?"
-                   r"\.Release\.\d+G\.sdcard\.raw$")
+_NAME = re.compile(r"^(?P<folder>[a-z0-9_]+?)-(?P<ver>\d+(?:_\d+)+)(?:_spike[23])?"
+                   r"\.Release\.\d+G\.sdcard(?:-secure)?\.raw$")
 
 
 def official_cards(folder, every=False):
@@ -54,6 +57,23 @@ def official_cards(folder, every=False):
     return [p for _v, p in sorted(best.values(), key=lambda t: t[1])]
 
 
+def merged(table, read, every=False):
+    """*table* with the releases *read* in it.  A title keeps one release a
+    board, the one just read, unless *every* build was asked for."""
+    def board(rel):
+        return rel.get("folder"), sp.is_spike3(rel["files"])
+    new = {board(r) for r in read.values()}
+    out = {k: r for k, r in table.items() if every or board(r) not in new}
+    out.update(read)
+    # a game out on both boards under one name: its label says which card
+    for key, rel in out.items():
+        if sp.is_spike3(rel["files"]):
+            plain = sp.folder_name(rel["folder"])
+            rel["name"] = plain + (" (Spike 3)" if key.replace("_spike3", "")
+                                   in out else "")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("folder")
@@ -62,6 +82,8 @@ def main():
     ap.add_argument("--full-verify", action="store_true",
                     help="re-hash the videos and sound bank too (slow)")
     ap.add_argument("--out", default=sp.TABLE_PATH)
+    ap.add_argument("--fresh", action="store_true",
+                    help="drop every release already in the table")
     ap.add_argument("--add-videos", action="store_true",
                     help="only fill in each release's videos (PAD-626)")
     args = ap.parse_args()
@@ -98,9 +120,11 @@ def main():
               % (i + 1, len(cards), base, key, len(rel["files"]),
                  len(rel["pictures"]) // sp.PICTURE_DIGITS, time.time() - t),
               flush=True)
-    sp.save_table(done, args.out)
+    table = merged({} if args.fresh else sp.load_table(args.out), done,
+                   args.all)
+    sp.save_table(table, args.out)
     print("table: %s (%d releases, %d bytes)"
-          % (args.out, len(done), os.path.getsize(args.out)))
+          % (args.out, len(table), os.path.getsize(args.out)))
     if failed:
         print("refused: %s" % ", ".join(failed))
     return 1 if failed else 0
@@ -128,7 +152,7 @@ def add_videos(folder, out):
                 for p in parts:
                     r = img.reader(p.index)
                     found = _walk_partition(r, sniff=False)
-                    if os.path.basename(found["sidx_path"]).lower() == key:
+                    if sp.release_key(found["sidx_path"], sp.is_spike3(rel["files"])) == key:
                         reader = r
                         break
                 if reader is None:

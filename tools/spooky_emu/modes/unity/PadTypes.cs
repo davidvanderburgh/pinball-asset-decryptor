@@ -2,7 +2,8 @@
 //   game_type     a line of the flipper menu (Practice, PadModes.cs): the mode starts on each player's first ball
 //   game_over     yes: the mode is the whole game: one ball a player, the flippers go off when the mode is over
 //   score_table   the best totals of the mode with three initials each, shown in attract; a player who makes a place
-//                 types the initials with the flippers once the game is back in attract
+//                 types the initials with the flippers once the game is back in attract.  On a mode with no game_type
+//                 it keeps the best runs of every game but a practice game (PAD-2491)
 // The places are in pad_scores_<mode>.txt beside the settings page's file.
 using System;
 using System.Collections.Generic;
@@ -20,6 +21,7 @@ public class ScoreTable {
     public int Places;
     public List<KeyValuePair<long, string>> Rows = new List<KeyValuePair<long, string>>();
     public float Every, Secs, Next;
+    public int Lit = -1;                                        // a new place, to be shown once
     public string Path;
 
     // a total into the rows; the older of two equal ones stays above -> its place from 0, or -1
@@ -63,7 +65,7 @@ public static class Types {
     public const float First = 15f, Idle = 20f, Repeat = 0.6f, Step = 0.12f;
     public const string Letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 <";
 
-    class Made { public ScoreTable T; public int Player; public long Total; }
+    class Made { public ScoreTable T; public int Player, Place; public long Total; }
 
     public static readonly List<CMode> All = new List<CMode>();
     public static CMode Game;                                   // the game type being played
@@ -71,12 +73,12 @@ public static class Types {
     static readonly List<ScoreTable> tables = new List<ScoreTable>();
     static Dictionary<string, string> title = new Dictionary<string, string>();
     static readonly HashSet<int> had = new HashSet<int>();      // the players whose first ball started it
-    static readonly Dictionary<int, long> best = new Dictionary<int, long>();
-    static readonly List<Made> made = new List<Made>();         // the places made, their initials to come
+    static readonly Dictionary<ScoreTable, Dictionary<int, long>> best = new Dictionary<ScoreTable, Dictionary<int, long>>();
+    static readonly List<List<Made>> made = new List<List<Made>>();     // a player's places, the initials to come
     static PadRuntime rt;
     static ScoreTable cur;                                      // the table on the screen
     static int lit = -1, at;
-    static float until, lDown = -1f, rDown = -1f, last, step;
+    static float until, gap, lDown = -1f, rDown = -1f, last, step;
     static bool both, inside;
     static string typed = "", drawn = "";
     static Panel panel;
@@ -87,7 +89,8 @@ public static class Types {
 
     public static bool Any { get { return All.Count > 0; } }
     public static bool Entering { get { return made.Count > 0; } }
-    public static bool Up { get { return made.Count > 0 || cur != null; } }
+    public static bool Up { get { return made.Count > 0 || cur != null || tables.Any(x => x.Lit >= 0); } }
+    public static bool Tables { get { return tables.Count > 0; } }
 
     static string Get(string k, string def) { string v; return title.TryGetValue(k, out v) && v.Trim().Length > 0 ? v.Trim() : def; }
     static string Said(string v) { return v.ToLowerInvariant() == "none" ? "" : v; }
@@ -97,8 +100,10 @@ public static class Types {
         rt = r; title = t;
         All.Clear(); tables.Clear();
         foreach (var m in r.All) {
-            if (m.Get("game_type", "").Trim().Length == 0 || All.Count >= Max) continue;
-            All.Add(m);
+            if (Typed(m)) {
+                if (All.Count >= Max) continue;
+                All.Add(m);
+            }
             int places = Math.Min(10, Whole(m.Get("score_table", "0"), 0));
             if (places <= 0) continue;
             var x = new ScoreTable { M = m, Places = places, Every = Math.Max(5, Whole(m.Get("score_table_every", "45"), 45)),
@@ -110,7 +115,10 @@ public static class Types {
             tables.Add(x);
         }
         if (Any) Loader.Log("game types: " + All.Count + " on the menu, " + tables.Count + " with a score table");
+        else if (Tables) Loader.Log("score tables: " + tables.Count + ", of the modes' best runs in any game");
     }
+
+    static bool Typed(CMode m) { return m.Get("game_type", "").Trim().Length > 0; }
 
     static int Whole(string s, int def) {
         int n;
@@ -155,6 +163,7 @@ public static class Types {
     // ------------------------------------------------------------------ the game
     public static void GameStart(CMode pick) {
         while (made.Count > 0) Enter("a new game started");     // Start came before the initials: kept as typed
+        foreach (var t in tables) t.Lit = -1;
         Hide();
         had.Clear(); best.Clear();
         Game = pick;
@@ -174,23 +183,32 @@ public static class Types {
         catch (Exception e) { Loader.Log("game type: extra balls: " + e.Message); }
     }
 
-    // a run of a mode ended: the game type's counts for its player
+    // a run of a mode ended: a game type's counts in its own game only, any other mode's in every game but a practice game
     public static void Ran(CMode m) {
-        if (Game == null || m != Game) return;
+        var t = tables.FirstOrDefault(x => x.M == m);
+        if (t == null || (Typed(m) ? m != Game : Practice.Game != null)) return;
+        Dictionary<int, long> by;
+        if (!best.TryGetValue(t, out by)) best[t] = by = new Dictionary<int, long>();
         long was;
-        best.TryGetValue(m.RunPlayer, out was);
-        best[m.RunPlayer] = Math.Max(was, m.Total);
+        by.TryGetValue(m.RunPlayer, out was);
+        by[m.RunPlayer] = Math.Max(was, m.Total);
     }
 
     public static void GameEnd() {
-        if (Game == null) return;
-        var t = tables.FirstOrDefault(x => x.M == Game);
-        if (t != null)
-            foreach (int p in best.Keys.OrderBy(x => x)) {
-                int i = ScoreTable.Put(t.Rows.ToList(), best[p], "", t.Places);
-                Loader.Log("score table: player " + (p + 1) + "'s " + best[p] + (i >= 0 ? " makes place " + (i + 1) + " of \"" + t.M.Name + "\"" : " makes no place"));
-                if (i >= 0) made.Add(new Made { T = t, Player = p, Total = best[p] });
+        // the places left once all the players' totals are in; a player is asked for the initials once, for all of them
+        var all = new List<Made>();
+        foreach (var t in tables) {
+            Dictionary<int, long> by;
+            if (!best.TryGetValue(t, out by)) continue;
+            var rows = t.Rows.ToList();
+            foreach (var x in by.OrderBy(k => k.Key)) ScoreTable.Put(rows, x.Value, "\n" + x.Key, t.Places);
+            foreach (var x in by.OrderBy(k => k.Key)) {
+                int i = rows.FindIndex(y => y.Value == "\n" + x.Key);
+                Loader.Log("score table: player " + (x.Key + 1) + "'s " + x.Value + (i >= 0 ? " makes place " + (i + 1) : " makes no place") + " of \"" + t.M.Name + "\"");
+                if (i >= 0) all.Add(new Made { T = t, Player = x.Key, Place = i, Total = x.Value });
             }
+        }
+        foreach (var g in all.GroupBy(x => x.Player).OrderBy(g => g.Key)) made.Add(g.OrderBy(x => x.Place).ToList());
         best.Clear();
         Game = null; Over = false;
         Begin();
@@ -199,20 +217,32 @@ public static class Types {
     // ------------------------------------------------------------------ the tables and the initials, in attract
     static void Begin() { typed = ""; at = 0; drawn = ""; lDown = rDown = -1f; both = false; last = Wall(); }
 
-    // the first place made goes into its table, as typed so far
+    // the first player's places go into their tables, as typed so far
     static void Enter(string why) {
         var x = made[0];
         made.RemoveAt(0);
         string who = typed.Trim().Length > 0 ? typed.Trim() : "---";
-        int i = ScoreTable.Put(x.T.Rows, x.Total, who, x.T.Places);
-        if (i >= 0) {
-            Loader.Log("score table: player " + (x.Player + 1) + "'s " + x.Total + " entered as \"" + who + "\": place " + (i + 1) + " (" + why + ")");
-            x.T.Save();
+        foreach (var y in x) {
+            int i = ScoreTable.Put(y.T.Rows, y.Total, who, y.T.Places);
+            if (i < 0) continue;
+            y.T.Lit = i;
+            Loader.Log("score table: player " + (y.Player + 1) + "'s " + y.Total + " entered as \"" + who + "\": place " + (i + 1) + " of \"" + y.T.M.Name + "\" (" + why + ")");
+            y.T.Save();
         }
         Begin();
         if (made.Count > 0) return;
         if (panel != null) panel.Show(false);
-        Show(x.T, i);
+        ShowLit();
+    }
+
+    // the next table with a new place, once, with that place lit -> whether there was one
+    static bool ShowLit() {
+        var t = tables.FirstOrDefault(x => x.Lit >= 0);
+        if (t == null) return false;
+        int i = t.Lit;
+        t.Lit = -1;
+        Show(t, i);
+        return true;
     }
 
     static void Show(ScoreTable t, int mark) {
@@ -230,6 +260,7 @@ public static class Types {
         drawn = "";
         if (cur == null) return;
         cur.Next = Wall() + cur.Every;
+        gap = Wall() + Math.Min(First, cur.Every);              // the game's own attract, between two tables
         if (cur.M.Get("score_table_picture", "").Trim().Length > 0) Picture(null, "", "");
         cur = null;
         sheet.Show(false);
@@ -249,9 +280,10 @@ public static class Types {
         if (!inside) { inside = true; foreach (var t in tables) t.Next = now + First; }
         if (made.Count > 0) { PadAttract.Drop("a player's initials"); Pick(now); return; }
         if (cur != null) { if (now >= until) Hide(); return; }
+        if (tables.Any(x => x.Lit >= 0)) { PadAttract.Drop("a score table with a new place"); ShowLit(); return; }
         string champs = Get("attract_champions", "on").ToLowerInvariant();
-        if (PadAttract.Up || champs == "off" || champs == "no") return;     // off: a table shows only when a place was just made
-        foreach (var t in tables) {
+        if (PadAttract.Up || champs == "off" || champs == "no" || now < gap) return;     // off: a table shows only when a place was just made
+        foreach (var t in tables.OrderBy(x => x.Next).ToList()) {       // the one that has waited longest first
             if (now < t.Next) continue;
             t.Next = now + t.Every;
             Show(t, -1);
@@ -291,7 +323,7 @@ public static class Types {
     }
 
     static void Ask() {
-        var x = made[0];
+        var x = made[0][0];
         string key = x.Player + "|" + typed + "|" + at;
         if (key == drawn) return;
         drawn = key;
@@ -299,7 +331,7 @@ public static class Types {
         foreach (var kv in x.T.M.K) look.K[kv.Key] = kv.Value;
         foreach (var k in new[] { "panel_at", "title_at", "value_at", "timer_at" }) look.K.Remove(k);
         look.K["panel"] = "middle";
-        look.Title = "PLAYER " + (x.Player + 1) + " - PLACE " + (ScoreTable.Put(x.T.Rows.ToList(), x.Total, "", x.T.Places) + 1);
+        look.Title = "PLAYER " + (x.Player + 1) + " - PLACE " + (x.Place + 1);
         var three = new string[3];
         for (int i = 0; i < 3; i++)
             three[i] = i < typed.Length ? typed[i].ToString() : i > typed.Length ? "-" : "[" + (Letters[at] == ' ' ? '_' : Letters[at]) + "]";

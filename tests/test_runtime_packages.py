@@ -154,7 +154,7 @@ COMMAND_PACKAGE = {
 }
 
 #: In the base image, so the Dockerfile never names them: coreutils,
-#: util-linux, debianutils, procps, bash, mount, sed, grep, tar, findutils, gzip.
+#: util-linux, debianutils, procps, bash, mount, sed, grep, tar, findutils.
 #: Checked for real by the image's own selftest in runtime.yml, not assumed.
 FROM_THE_BASE_IMAGE_COMMANDS = {
     "base64", "bash", "cat", "cd", "chroot", "command", "cp", "cut", "dd",

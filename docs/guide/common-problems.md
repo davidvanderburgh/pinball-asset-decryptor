@@ -45,7 +45,7 @@ what happened, with the app's log, after showing you exactly what goes.
 
 | What you see | What to do |
 |---|---|
-| **A build that won't fit** (Stern Spike 2) | It stops before writing anything and names the card size that would take it: pick that under **SD card size** on Write and use a bigger card ([SD card size](using-the-app.md#sd-card-size-stern-spike-2)). |
+| **A build that won't fit** (Stern Spike 2 and Spike 3) | It stops before writing anything and names the card size that would take it: pick that under **SD card size** on Write and use a bigger card ([SD card size](using-the-app.md#sd-card-size-stern-spike-2-and-spike-3)). |
 | A feature says it **needs an image build, not a direct SD write** | Longer sounds, music modes, play in turn and the like need a full image build. Use **Build / flash SD card…** and build the image. |
 | **GAME VALIDATION ERROR** on the machine | A card the app built passes the machine's checks; a file changed by hand on the card afterwards won't. Rebuild from the app, and send a **Report a problem** if it still shows. |
 | **STERN UPDATE NOT INSTALLED** on the machine (Stern) | A card built here does not install Stern updates by itself, so your work is not replaced. To install one anyway (Stern's game then replaces yours), press INSTALL twice in the service menu, or put a file named `stern-update-ok.txt` on the USB stick beside the update. See [Stern updates on a card made with PAD](stern-updates.md). |

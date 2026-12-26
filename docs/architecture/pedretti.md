@@ -199,14 +199,26 @@ test fails when a source moves on without them.
 - `sys_sound_req` obeys the game's sound priorities, so a mode's sound is not
   heard while a more important one plays.
 
-**Proving it without a machine.** `scripts/totan_boot_pad2384.sh` runs `pp`
-under `qemu-aarch64` with a stand-in for its FAST boards and display
-(`scripts/totan_shim_pad2384.c`) and plays a list of switch hits. The log shows
-the score, lamps, coils, sounds and the library's own lines.
+**Video modes (PAD-2510).** The player is Cactus Canyon's
+(`plugins/cgc/vm_cgc_runtime.h`), built into the same `pad_rules.so`. The video
+mode itself is data beside the custom modes (`plugins/pedretti/video_modes.py`):
 
-`BLANK=1` starts it with blank memory, and the play line `<ms> settings` prints
-every setting as the game holds it. That is how the changed default settings were
-checked (PAD-2424): 157 of 157 rows, stock and with every one changed. Funhouse
+    [PRV1, 16 bytes] [the custom modes, or nothing] [PVM1, the video mode]
+
+With no video mode the data is the custom modes alone, as before. An update
+takes one video mode. Every third ball in the Bazaar eject starts it. The game
+is paused meanwhile, and its own Bazaar award follows when it ends. It pays
+points only: no add-a-ball or extra ball. Funhouse 2.0 is a Unity program with
+no place for the player, so Write says its video modes are left out.
+
+**Proving it without a machine.** `tools/pedretti_emu` runs `pp` under
+`qemu-aarch64` on made-up hardware, the same rig the Emulate tab uses (its
+README has the commands). The log shows the score, lamps, coils, sounds and the
+library's own lines.
+
+An earlier stand-in started it with blank memory and printed every setting as
+the game held it. That is how the changed default settings were checked
+(PAD-2424): 157 of 157 rows, stock and with every one changed. Funhouse
 2.0's `pinterface` was checked the same way under `qemu-arm` in a 32-bit Ubuntu
 userland with a stand-in for its PinSound service. It writes each setting to
 `/tmp/pinsound/eeprom/<number>` as it starts: 92 of 92 on 1.0, 95 of 95 on 1.0.10.

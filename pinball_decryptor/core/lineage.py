@@ -109,7 +109,7 @@ def remember_print(card_path, info):
     data[_key(card_path)] = {
         "size": stamp[0], "mtime_ns": stamp[1], "seen": time.time(),
         **{k: info.get(k) for k in ("print", "sidx", "label", "official",
-                                    "manufacturer")}}
+                                    "manufacturer", "board")}}
     _save_cache(data)
 
 
@@ -149,6 +149,27 @@ def register_named(mfr_key, fn):
     _named[mfr_key] = fn
 
 
+_judges = []
+
+
+def register_judge(fn):
+    """*fn(info)* gives a remembered card's answer as the plugin's release
+    table has it now, or ``None`` when the card has to be read again."""
+    if fn not in _judges:
+        _judges.append(fn)
+
+
+def _judge(info):
+    for fn in list(_judges):
+        try:
+            info = fn(info)
+        except Exception:                                 # noqa: BLE001
+            continue
+        if info is None:
+            return None
+    return info
+
+
 def with_build(mfr_key, sidx, path):
     """*sidx*, with the build *path*'s name says when it has none."""
     fn = _named.get(mfr_key)
@@ -170,8 +191,11 @@ def card_print(card_path, measure=False):
     hit = _load_cache().get(_key(card_path))
     if hit and (hit.get("size"), hit.get("mtime_ns")) == stamp \
             and hit.get("print"):
-        return dict(hit, sidx=with_build(hit.get("manufacturer"),
-                                         hit.get("sidx"), card_path))
+        judged = _judge(hit)
+        if judged is not None or not measure:
+            hit = judged or hit
+            return dict(hit, sidx=with_build(hit.get("manufacturer"),
+                                             hit.get("sidx"), card_path))
     if not measure:
         return None
     for fn in list(_printers):
@@ -496,6 +520,20 @@ def _release_of(folder):
     return sidx, False
 
 
+def _label_of(folder):
+    from .extract_source import read_extract_source
+    lin = read_lineage(folder) or {}
+    stock = (read_extract_source(folder) or {}).get("stock")
+    return (lin.get("stock") or {}).get("label") or (
+        stock.get("label") if isinstance(stock, dict) else "") or ""
+
+
+def _same_label(a, b):
+    """One index name can be a game's release on two boards, whose labels
+    differ (PAD-2508); a folder with no label is not held against it."""
+    return not a or not b or a == b
+
+
 def find_official_extract(assets_dir, candidates=()):
     """An extract of the same release as *assets_dir* that was taken from
     the official card, or ``""``.
@@ -509,6 +547,7 @@ def find_official_extract(assets_dir, candidates=()):
     sidx, _official = _release_of(assets_dir)
     if not sidx:
         return ""
+    label = _label_of(assets_dir)
     roots = list(candidates or ())
     parent = os.path.dirname(os.path.normpath(assets_dir))
     try:
@@ -524,7 +563,8 @@ def find_official_extract(assets_dir, candidates=()):
             continue
         seen.add(key)
         got_sidx, official = _release_of(cand)
-        if official and got_sidx == sidx and os.path.isfile(
+        if official and got_sidx == sidx and _same_label(
+                label, _label_of(cand)) and os.path.isfile(
                 os.path.join(cand, ".checksums.md5")):
             return os.path.normpath(cand)
     return ""

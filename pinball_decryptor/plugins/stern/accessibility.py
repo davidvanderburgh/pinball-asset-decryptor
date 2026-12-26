@@ -207,22 +207,16 @@ def is_spike3(prof):
 #: with every playfield switch pressed, the sound log on), longest first. Request 24 (2.52 s on every title: the
 #: framework's own, which Star Wars ELG's Spike 2 census heard played) is never one. The words only swap the carrier's
 #: record while one of them is being said, so a carrier the game plays at another moment still plays its own sound.
+#: PAD-2505: each title's newest build has its carriers in TITLES_A64 now, for the words and the modes' own sounds alike.
 SPEAK_CARRIERS_A64 = {
     "fallout_le_0_82_spike3": (1296, 1290, 1288, 1293, 1294),
-    "fallout_le_0_83_spike3": (1336, 1330, 1328, 1333, 1334),   # PAD-2204: each 0.82's + 40 (the rig census)
     "pokemon_le_0_82_spike3": (416, 442, 578, 471, 526),
     "pokemon_le_0_87_spike3": (469, 495, 633, 524, 581),     # PAD-1727: its census heard 468 and 466, as Pro's
     "pokemon_pro_0_87_spike3": (469, 495, 633, 524, 581),
-    "pokemon_le_0_88_spike3": (495, 492, 521, 659, 550),     # PAD-2016: its census heard 101 requests, of the candidates 494;
-    "pokemon_pro_0_88_spike3": (495, 492, 521, 659, 550),    # 50 (priority 251) is no carrier. The Pro: 103 heard, the LE's five
     "star_wars_2025_le_0_96_spike3": (232, 281, 622, 701, 98),
-    "star_wars_2025_le_0_98_spike3": (233, 282, 624, 703, 99),   # PAD-2204: the rig census (0.96's +1 or +2)
     "star_wars_2025_pro_0_84_spike3": (224, 269, 557, 636, 93),
-    "star_wars_2025_pro_0_98_spike3": (233, 282, 624, 703, 99),   # PAD-2204: the rig census (the LE 0.98's: its code)
     "transformers_mtmte_le_0_96_spike3": (867, 865, 841, 874, 1058),
-    "transformers_mtmte_le_1_00_spike3": (900, 898, 874, 907, 1091),   # PAD-2204: each 0.96's + 33
     "walking_dead_remastered_le_0_92_spike3": (596, 775, 83, 160, 221),
-    "walking_dead_remastered_le_0_95_spike3": (651, 830, 110, 251, 104),   # PAD-2204
 }
 
 

@@ -503,7 +503,7 @@ def test_what_the_page_says_is_sent_along():
     with open(os.path.join(STATIC, "night", "night.js"), encoding="utf-8") as f:
         js = f.read()
     said = set(json.loads('"%s"' % s) for s in re.findall(r'"((?:[^"\\]|\\.)*)"', js))
-    assert {t for t in PP.NIGHT_TEXT if t not in said} == set()
+    assert {t for t in PP.NIGHT_TEXT if t not in said} == set(PP.MOMENT_TEXT)     # static/js/core/moment.js says those
     asked = set(json.loads('"%s"' % s) for s in re.findall(r'\bt\("((?:[^"\\]|\\.)*)"', js))
     assert asked <= set(PP.NIGHT_TEXT)
 

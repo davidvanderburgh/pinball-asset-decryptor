@@ -1,6 +1,7 @@
 """PAD-2484: Emulate on a Showcase game opens its maker's Emulate tab with the game's file picked."""
 
 import os
+import types
 
 import pytest
 
@@ -22,6 +23,7 @@ RUNS = [
     ("dp", "", "f.img", "emulate_dp", "img_path"),
     ("dp", "", "TBL-v1.15.zip", "emulate_dp", "zip_path"),
     ("cgc", "", "AttackFromMars100Installer.img", "emulate_cgc", "file_path"),
+    ("stern", "sam", "sam.bin", "emulate_sam", "file_path"),
 ]
 #: no emulator runs these, so they get no button
 NOT = [("stern", "sam", "a.bin"), ("stern", "whitestar", "a.zip"), ("williams", "", "a.zip"),
@@ -42,6 +44,9 @@ def put(folder, n, maker, era, name):
 def test_every_makers_game_opens_on_its_own_tab(tmp_path, monkeypatch):
     from pinball_decryptor.core import mod_library as ML
     monkeypatch.setattr(ML, "due", lambda *a, **k: False)
+    from pinball_decryptor.plugins.pinmame_classic import sam
+    monkeypatch.setattr(sam, "identify", lambda path: types.SimpleNamespace(runnable=True)
+                        if os.path.basename(path) == "sam.bin" else None)
     with web_app(tmp_path) as w:
         good = [put(tmp_path, n, m, e, f) + (m, e, ns, read) for n, (m, e, f, ns, read) in enumerate(RUNS)]
         bad = [put(tmp_path, 50 + n, *x)[0] for n, x in enumerate(NOT)]

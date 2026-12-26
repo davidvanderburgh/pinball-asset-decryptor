@@ -73,9 +73,14 @@ def table(rig, folder):
     else:
         with open(os.path.join(folder, "names.json")) as f:
             names = json.load(f)
-        with open(os.path.join(folder, "title")) as f:
-            key = f.read().strip()
-        t = wpc_profile(cgctitles.TITLES[key]["title"], names, optos(folder))
+        if rig == "pedretti":           # its shim turns the light beams round itself
+            t = wpc_profile("Tales of the Arabian Nights", names, [])
+            t["cabinet"].pop("launch", None)        # switch 11 is a playfield switch here: a plunger, no button
+            t["cabinet_switches"].remove(11)
+        else:
+            with open(os.path.join(folder, "title")) as f:
+                key = f.read().strip()
+            t = wpc_profile(cgctitles.TITLES[key]["title"], names, optos(folder))
     out = pbswitches.table(t=t)
     out["coin_door"] = next((s["n"] for s in out["switches"] if s["name"] == "coinDoor"), None)
     return out

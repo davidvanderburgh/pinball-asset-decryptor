@@ -14,7 +14,13 @@
  *   ball save  sys_ball_save_start_ball_save(1, 1, seconds * 62, 218), as the game's own; S1_BALL_SAVE 0 where the
  *              title has no such call (WWE LE)
  *   the panel  the mode's title, points and seconds drawn as dots over the game's own frame on the DMD
- *   the page   the operator's handicaps, difficulty and co-op play, in attract (s1_page.h)
+ *   the page   the operator's handicaps, difficulty, co-op play, inactivity pause and insert colors, in attract
+ *              (s1_page.h)
+ *   timers     while the modes' clocks wait for a held ball, game_pause_timers_from_ball_location asks the game to
+ *              hold its own as well (S1_PAUSE: KISS, WWE, Ghostbusters; Game of Thrones and Ghostbusters also do it
+ *              by themselves, an adjustment of theirs that is On by default)
+ *   colors     every RGB insert, the game's and ours, is recolored where the node bus reads what to send
+ *              (pad_led_data, S1_COLOUR): the game's own LED values are never written
  *
  * Switch edges and events arrive on the game's threads; they are queued (one ring a producer) and run on the display
  * thread with the clock, so the rules never run on two threads at once.
@@ -59,6 +65,12 @@ extern unsigned long long g_score_get(void) __asm__("_Z29sys_score_get_player_up
 #if S1_BALL_SAVE
 extern int g_ball_save(unsigned short a, unsigned short b, unsigned c, unsigned d)
     __asm__("_Z29sys_ball_save_start_ball_savettjj");
+#endif
+#if S1_PAUSE                /* the game's timers wait this many 16 ms ticks from now, or longer when they already do */
+extern void g_pause_timers(unsigned ticks) __asm__("_Z36game_pause_timers_from_ball_locationj");
+#endif
+#if S1_COLOUR               /* what an LED is to show, 48 bytes: its level at 10, its fade time at 16 */
+extern const unsigned char *g_led_data(unsigned short led) __asm__("_Z23get_led_render_data_ptrt");
 #endif
 extern void g_ball_start(void) __asm__("_Z33sys_game_do_ball_start_processingv");
 extern void g_endball(void) __asm__("_Z30sys_game_do_endball_processingv");
@@ -113,10 +125,24 @@ static void prh_say(const char *l) { SAY("%s: %s", S1_SLUG, l); }
 struct pr_lrow;
 static const struct pr_lrow *prh_levels(int i);
 static int prh_coop(void);
+static int prh_idle(void);
+static int prh_cvd(void);
+#if S1_PAUSE
+#define PR_HOST_TIMERS
+static void prh_timers(void)                    /* 640 ms at a time, asked for again every 200 */
+{
+    static int64_t last;
+    int64_t now = now_ms();
+    if (last && now - last < 200) return;
+    last = now;
+    g_pause_timers(40);
+}
+#endif
 #include "padrules.h"
 struct s1_page {
-    uint8_t rows;                               /* S1P_HANDICAP | S1P_DIFFICULTY | S1P_COOP */
-    int8_t start[6];                            /* what each row starts at: four handicaps, difficulty 0-4, co-op 0-2 */
+    uint8_t rows;                               /* S1P_HANDICAP | S1P_DIFFICULTY | S1P_COOP | S1P_IDLE_ROW | S1P_CVD */
+    int8_t start[8];                            /* what each row starts at: four handicaps, difficulty 0-4, co-op 0-2,
+                                                   inactivity pause 0-1, insert colors 0-2 */
     int16_t left, right;                        /* the flipper buttons' switches */
     uint32_t takes;                             /* bit i: mode i takes the levels (no use_handicap = no) */
 };
@@ -175,7 +201,7 @@ static int s1r_panel(uint8_t *sh)
     int left = -1, at;
     char pts[32], secs[12], t[24];
     if (!r_ready) return 0;
-    if (!pr_active()) return 0;
+    if (pr_active() < 0) return 0;
     at = pr_panel(&title, &total, &left);
     if (at == PR_PANEL_NONE || !title) return 0;
     vmt_points((long long)total, pts, sizeof pts);
@@ -246,6 +272,46 @@ static void s1r_frame(void)
 void pad_ball_start(void) { g_ball_start(); s1r_event(EV_BALL_START); }
 void pad_endball(void) { s1r_event(EV_BALL_END); g_endball(); }
 void pad_tilt(void) { s1r_event(EV_TILT); g_tilt(); }
+
+#if S1_COLOUR
+/* what the node bus's sender is told an LED shows. It walks every LED, compares each with the last value it sent and
+ * sends the ones that differ, so an RGB insert's three LEDs are worked out from the three the game wants. The game's
+ * own values are read, never written: the copy lives until the sender asks about its next LED (one thread). */
+#define LED_MAX 1024
+static uint8_t led_rgb[LED_MAX];                 /* 1 + the light table index of the RGB insert it is part of */
+static void led_find(void)
+{
+    for (int i = 1; i < 255; i++) {
+        const struct light_entry *e = g_light((unsigned char)i);
+        if (!e || !e->leds || e->type != 2) continue;
+        for (int k = 0; k < 3; k++)
+            if (e->leds[k] < LED_MAX && !led_rgb[e->leds[k]]) led_rgb[e->leds[k]] = (uint8_t)(i + 1);
+    }
+}
+const unsigned char *pad_led_data(unsigned short led)
+{
+    static unsigned char copy[48];
+    static int found;
+    const unsigned char *d = g_led_data(led), *c;
+    const struct light_entry *e;
+    uint32_t rgb = 0;
+    int at = -1;
+    if (!d || !r_ready || !P1.cvd || led >= LED_MAX) return d;
+    if (!found) { led_find(); found = 1; }
+    if (!led_rgb[led]) return d;
+    e = g_light((unsigned char)(led_rgb[led] - 1));
+    for (int k = 0; k < 3; k++) {
+        c = e->leds[k] == led ? d : g_led_data(e->leds[k]);
+        if (!c) return d;
+        if (e->leds[k] == led && at < 0) at = k;
+        rgb = rgb << 8 | c[10];
+    }
+    if (at < 0) return d;
+    memcpy(copy, d, sizeof copy);
+    copy[10] = (unsigned char)(pr_cvd(rgb, P1.cvd) >> (16 - 8 * at));
+    return copy;
+}
+#endif
 
 #else  /* the video mode alone */
 static void s1r_event(int ev) { (void)ev; }

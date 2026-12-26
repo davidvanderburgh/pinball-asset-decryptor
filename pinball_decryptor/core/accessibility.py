@@ -302,8 +302,10 @@ def trim_silence(path, floor=0.02, keep_ms=20):
 
 # ---- the mode-file makers (PAD-2138) --------------------------------------------------------------------------------
 
-#: makers whose mode runtime reads title.cfg's ``colour_blind`` / ``spoken_scores`` (the mode-file format)
-MODE_FILE_MAKERS = ("jjp", "spooky", "pb", "bof", "ap", "dp")
+#: makers whose mode runtime reads title.cfg's ``colour_blind`` / ``spoken_scores`` (the mode-file format).
+#: PAD-2513: Pedretti and Stern Spike 1 take ``colour_blind`` only (no sound files of ours play there)
+# parity: Chicago Gaming's inserts are one color each and its games play only their own sounds
+MODE_FILE_MAKERS = ("jjp", "spooky", "pb", "bof", "ap", "dp", "pedretti")
 #: title.cfg's values for ``colour_blind`` (index = the row's value)
 CVD_CHOICES = ("off",) + PRESET_ORDER
 #: the file name each word ships under in a card's sounds/ folder
@@ -311,10 +313,11 @@ WORD_FILE = "speak_%02d_%s.wav"
 
 
 def offered(mfr):
-    """Whether *mfr*'s current platform can recolour inserts and say scores."""
+    """Whether *mfr*'s current platform can recolour inserts (and, but for Spike 1 and Pedretti, say scores)."""
     key = getattr(mfr, "key", "") if mfr is not None else ""
     if key == "stern":      # parity: each Stern era has its own mode runtime
-        return getattr(mfr, "_era", "") in ("spike2", "spike3")  # parity: Stern's access.cfg rides its mode runtimes
+        # parity: Stern's access.cfg rides its mode runtimes; Spike 1's title.cfg rides padrules.h
+        return getattr(mfr, "_era", "") in ("spike2", "spike3", "spike1")
     return key in MODE_FILE_MAKERS
 
 

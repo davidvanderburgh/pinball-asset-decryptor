@@ -41,7 +41,7 @@ MACHINES = {
             "backend": "jjp"},
     "spooky": {"label": "Spooky", "memory": 96 * MB, "atlas": 4096, "card": 256 * MB, "texel_bytes": 4,
                "backend": "spooky", "card_atlas": "raw"},   # PAD-1675: <slug>.a<N>.rgba, read as they are
-    "dots": {"label": "Dot-matrix screens (CGC, Spike 1)", "memory": 4 * MB, "atlas": 512, "card": 16 * MB,
+    "dots": {"label": "Dot-matrix screens (CGC, Pedretti, Spike 1)", "memory": 4 * MB, "atlas": 512, "card": 16 * MB,
              "texel_bytes": 4, "backend": "dots", "art_scale": 0.125},
     # PAD-1677: the makers with no mode runtime of their own get one each that links the engine and its software
     # drawing backend (vm_host.c); their table is docs/plans/video_mode_other_makers.md, "Budgets"

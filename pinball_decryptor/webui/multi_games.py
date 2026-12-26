@@ -88,6 +88,51 @@ def cached(path, platform):
     return got
 
 
+def updatable(mfr, path):
+    """Whether *path* was read as a multi-boot of a maker whose multi-boots My machines updates (PAD-2500)."""
+    platform = platform_of(mfr, path)
+    be = BACKENDS.get(platform)
+    return bool(be is not None and be.machine_update and cached(path, platform))
+
+
+def release(mfr, path, info):
+    """*info* (the machine's ``release_info``) with the version of the games in the multi-boot *path* (PAD-2500).  The
+    file's own version is no answer: it is the day the multi-boot was built, a number the menu's builder made up, or
+    nothing.  The first game's counts where Update moves every copy of a game; where it moves one, the newest does,
+    or a version kept on purpose would ask for an update for ever."""
+    from ..core import lineage, machine_kinds, machines
+    from .multiboot_core import repeats_allowed
+    platform = platform_of(mfr, path)
+    images = ((cached(path, platform) or {}).get("info") or {}).get("images") or []
+    found = []
+    for im in images:
+        said = str(im.get("game_version") or "")
+        version = machine_kinds.vtuple(said)
+        # parity: only American Pinball letters a second build of one day
+        if mfr == "ap" and len(version) == 3:
+            version += (ord(said[-1].upper()) - 64 if said[-1].isalpha() else 0,)
+        # parity: only Jersey Jack counts in decimals (0.95 is later than 0.926)
+        if mfr == "jjp" and len(version) == 2:
+            from ..plugins.jjp.machine_info import version_of
+            version = version_of(*re.findall(r"\d+", said))
+        if not version:
+            source = im.get("source") or ""
+            drive = re.match(r"/mnt/([a-z])/(.*)", source)
+            if drive and os.name == "nt":
+                source = "%s:/%s" % drive.groups()
+            try:                    # a file named by its owner: what the app kept of it
+                own = machines.release_info(lineage.card_print(source) or {}) or {}
+            except Exception:                           # noqa: BLE001
+                own = {}
+            version = tuple(own.get("version") or ())
+        if version:
+            found.append(version)
+    if not found:
+        return info
+    version = found[0] if repeats_allowed(BACKENDS[platform]) else max(found)
+    return dict(info, version=list(version), build=machines.version_words(mfr, version))
+
+
 def look(path, platform, runner=None):
     """:func:`cached`, reading the file first when it has to.  Raises ``RuntimeError`` when it could not be read
     and :class:`card_preview.Cancelled` when *runner* was told to stop."""

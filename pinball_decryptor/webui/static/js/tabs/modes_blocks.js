@@ -208,6 +208,10 @@ const keepHas = (ch, key, list, name) => {
   const has = ((ch || {}).has || {})[key];
   return has ? list.filter((x) => has.includes(name(x))) : list;
 };
+// PAD-2369: the palette alone also shows the blocks the game cannot run, greyed: ch.off gives each one's reason
+const paletteCh = (ch) => (isJjp(ch) && ch.off ? { ...ch, all: true, has: Object.fromEntries(
+  ["hats", "ops", "values", "conds"].map((g) => [g, [...((ch.has || {})[g] || []), ...Object.keys(ch.off[g] || {})]])) } : ch);
+const offWhy = (ch, group, name) => ((((ch || {}).off || {})[group]) || {})[name] || "";
 const VAR_TESTS = [["is", "becomes"], ["any", "changes"]];   // PAD-2234
 const JJP_WHEN = [["running", "while it runs"], ["idle", "while it is not running"], ["any", "at any time"]];
 // PAD-2133: JJP, Pinball Brothers and Spooky keep saved ones on the machine as Stern does on the card
@@ -283,7 +287,7 @@ function jjpHats(ch, timers = [], menus = [], vars = []) {
     { kind: "combo", shots: [sw, (ch.shots || [])[1] || sw], seconds: 3, when: "running" },
     { kind: "video_done" },
     // PAD-2038/2042: a game whose own mode starts PAD can take (Pinball Brothers, Jersey Jack, Spooky)
-    ...((ch.places || []).length ? [{ kind: "game_mode", mode: ch.places[0].id, name: ch.places[0].name }] : [])];
+    ...((ch.places || []).length || ch.all ? [{ kind: "game_mode", mode: ((ch.places || [])[0] || {}).id, name: ((ch.places || [])[0] || {}).name || "" }] : [])];
 }
 function jjpStmts(ch, vars, prog = {}) {
   const v = (vars[0] || {}).name || "";
@@ -296,11 +300,12 @@ function jjpStmts(ch, vars, prog = {}) {
     ["Mode", [{ op: "start_mode" }, { op: "light_mode", shot: sw, lamp, color: "#ffd000", blink: 2 }, { op: "unlight_mode" },
       { op: "end_mode" }, { op: "add_time", seconds: num(5) }, { op: "set_time", seconds: num(10) },
       { op: "set_time", seconds: num(15), at_least: true }, { op: "multiball", balls: 2, save: 10 }, { op: "ball_save", seconds: 15 },
-      ...((ch.places || []).length ? [{ op: "place_pass" }] : [])]],   // PAD-2038/2042
+      ...((ch.places || []).length || ch.all ? [{ op: "place_pass" }] : [])]],   // PAD-2038/2042
     ["Balls and flippers", [{ op: "flippers", to: "off" }, { op: "flippers", to: "on" },
       { op: "hold_ball", to: "on" }, { op: "hold_ball", to: "off" }]],
     ["Score and variables", [{ op: "score", points: num(1000000) }, { op: "score_weapon", points: num(1000000) },
-      { op: "set", var: v, value: num(0) }, { op: "change", var: v, by: num(1) }, { op: "set_hits", shot: sw, value: num(0) }]],
+      { op: "set", var: v, value: num(0) }, { op: "change", var: v, by: num(1) }, { op: "set_hits", shot: sw, value: num(0) },
+      { op: "online_add", count: "rescued", by: num(1) }]],   // PAD-2369: online co-op, Spike 2's
     ["Timers", [{ op: "timer_start", timer: t, ms: num(5000) }, { op: "timer_stop", timer: t }]],
     ["Menus", [{ op: "menu_open", menu: m }, { op: "menu_close", menu: m }]],
     ["Control", [{ op: "if", cond: null, then: [], else: null }, { op: "if", cond: null, then: [], else: [] }]],
@@ -314,7 +319,7 @@ function jjpStmts(ch, vars, prog = {}) {
       { op: "jjp_lamp_off", lamp }, { op: "lights_off" },
       // PAD-2036: Spike 2's drawn shows and the game's own, on PB
       { op: "show", show: "burst" }, { op: "game_show", name: ((ch.game_shows || [])[0] || {}).name || "" },
-      ...((ch.strips || []).length ? [{ op: "light_show", strip: 0, lamps: st.lamps, first: st.first, last: st.last, fx: "chase",
+      ...((ch.strips || []).length || ch.all ? [{ op: "light_show", strip: 0, lamps: st.lamps, first: st.first, last: st.last, fx: "chase",
         color: "#ffd000", color2: "#000000", ms: 1000, size: 3 }, { op: "light_show_off", strip: 0 }] : [])]],
     ["The game's sounds and coils", [{ op: "jjp_sound", sound: (ch.sounds || [])[0] || "" },
       { op: "game_sounds", which: "none" }, { op: "game_sounds", which: "all" }, { op: "music_duck", keep: 70 },
@@ -428,7 +433,7 @@ function valueTemplates(ch, vars, timers, prog = {}) {
     { k: "scored" }, { k: "total" }, { k: "secs_left" }, { k: "all_played" }, { k: "balls" }, { k: "player" },   // PAD-2040
     { k: "timer_left", timer: ((timers || [])[0] || {}).name || "" }, { k: "combo_chain" }, { k: "combo_steps", combo: comboNames(prog)[0] || "" },
     { k: "menu_pick", menu: ((prog.menus || [])[0] || {}).name || "" }, { k: "video_result", what: "won" }, { k: "weapon_mult" },
-    ...((ch.settings || []).length ? [{ k: "setting", key: ch.settings[0] }] : []),
+    ...((ch.settings || []).length || offWhy(ch, "values", "setting") ? [{ k: "setting", key: (ch.settings || [])[0] || "" }] : []),
     { k: "op", op: "+", a: null, b: null }, { k: "op", op: "&", a: null, b: null }], (v) => v.k);
   return [num(1000), { k: "var", name: (vars[0] || {}).name || "" }, { k: "hits", shot: (ch.shots || [])[0] || "" }, { k: "mode_hits", shot: (ch.shots || [])[0] || "" },
     { k: "scored" }, { k: "total" }, { k: "secs_left" }, { k: "timer_left", timer: ((timers || [])[0] || {}).name || "" },
@@ -1725,6 +1730,7 @@ function machineLacks(t, ch) {
 
 // PAD-395: why a palette block cannot be used on this card's game ("" = it can)
 function whyOff(t, ch) {
+  if (isJjp(ch)) return offWhy(ch, "ops", t.op);   // PAD-2369
   if (t.op === "hold") return ch.mechs_off || "";
   if (t.op === "scoop_hold") return ch.scoop_off || "";
   if (t.op === "let_go") return ch.mechs_off && ch.scoop_off ? ch.mechs_off : "";
@@ -1744,12 +1750,13 @@ export function Palette({ ed }) {
     onDragEnd=${() => { dragging = null; ed.setOver(null); }}
     onClick=${off ? null : onPress} ...${tip(off ? [off, paletteHelp(ed.ch, part, tpl.hat || tpl)].filter(Boolean).join(" ") : paletteTip(ed.ch, part, tpl.hat || tpl))}>${label}</button>`;
   const folds = useFolds(PAL_FOLDS);
+  const ch = paletteCh(ed.ch);
   const groups = [
-    ["When", () => hatTemplates(ed.ch, ed.timers, ed.prog.menus || [], ed.vars).map((h) => piece("bk-hat", isJjp(ed.ch) ? jjpHatLabel(h) : hatLabel(h), { hat: h }, () => ed.addScript(clone(h)), "hat"))],
-    ...stmtTemplates(ed.ch, ed.vars, ed.prog).filter(([_g, items]) => items.length).map(([group, items]) => [group,
+    ["When", () => hatTemplates(ch, ed.timers, ed.prog.menus || [], ed.vars).map((h) => piece("bk-hat", isJjp(ed.ch) ? jjpHatLabel(h) : hatLabel(h), { hat: h }, () => ed.addScript(clone(h)), "hat", offWhy(ch, "hats", h.kind)))],
+    ...stmtTemplates(ch, ed.vars, ed.prog).filter(([_g, items]) => items.length).map(([group, items]) => [group,
       () => items.map((t) => piece("bk-" + (STMT_CLASS[t.op] || "show"), stmtLabel(t), t, () => ed.addToTarget(clone(t)), "stmt", whyOff(t, ed.ch)))]),
-    ["Values", () => valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).map((t) => piece("bk-num", valueTplWord(ed.ch, t), t, null, "value"))],
-    ["Conditions", () => condTemplates(ed.ch).map((t) => piece("bk-bool", COND_WORDS[t.k], t, null, "cond"))],
+    ["Values", () => valueTemplates(ch, ed.vars, ed.timers, ed.prog).map((t) => piece("bk-num", valueTplWord(ed.ch, t), t, null, "value", offWhy(ch, "values", t.k)))],
+    ["Conditions", () => condTemplates(ch).map((t) => piece("bk-bool", COND_WORDS[t.k], t, null, "cond", offWhy(ch, "conds", t.k)))],
   ];
   return html`<div class="bk-palette" aria-label="Blocks">
     <${FoldAll} onAll=${(open) => folds.set(groups.map(([name]) => name), open)} openTip="Opens every group of blocks" shutTip="Folds every group of blocks down to its name" />

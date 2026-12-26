@@ -1278,6 +1278,10 @@ def blocks_names(port, mode_dir=None):
     if mode_dir and os.path.isdir(mode_dir):
         files = sorted(f for f in os.listdir(mode_dir) if os.path.isfile(os.path.join(mode_dir, f)))
     port = port or {}
+    if engine(port) == "freewpc":                    # PAD-2495: a Pinball Brothers port lists them by number
+        return {"switches": list(port.get("switch_ids") or ()), "lamps": list(port.get("lamp_ids") or ()),
+                "sound": list(port.get("sound_ids") or ()), "coil_pulse": list(port.get("coil_ids") or ()), "files": files,
+                "modes": sorted(f[:-5] for f in files if f.endswith(".mode")) if files is not None else None}
     return {"switches": list(port.get("switches") or ()), "lamps": [token(n) for n in port.get("lamps") or ()],
             "sound": list(port.get("sounds") or ()),
             "coil_pulse": [token(n) for n in list(port.get("coils") or ()) + list(port.get("coil_holds") or ())],

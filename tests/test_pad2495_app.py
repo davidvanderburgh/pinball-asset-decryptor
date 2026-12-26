@@ -14,7 +14,8 @@ CODED = ("spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")
 #: a title per language, and what its file ends in
 PAGES = [("ap", "apm", "ap_modes", "houdini"), ("dp", "dpm", "dp_modes", "big_lebowski"),
          ("spooky", "spk", "spooky_modes", "rick_and_morty"),
-         ("spooky", "spk", "spooky_modes", "legends_of_tera"), ("bof", "bof", "bof_modes", "dune")]
+         ("spooky", "spk", "spooky_modes", "legends_of_tera"), ("bof", "bof", "bof_modes", "dune"),
+         ("pb", "pb", "pb_modes", "queen")]
 
 
 def _coded(cap):
@@ -115,5 +116,6 @@ def test_the_page_edits_a_modes_code(tmp_path, monkeypatch, mfr, ns, cap, part):
         assert f in " ".join(st()["check"]["problems"])
         assert w.call("modes.%s_code_save" % ns, got["text"]) == {"ok": True}
         w.drain()
-        assert f not in " ".join(st()["check"]["problems"])
+        left = [x for x in st()["check"]["problems"] if f in x]
+        assert all(lang["builds"] and "is not built yet" in x for x in left), left       # C: built in the app's Linux
         assert "Its code is" in w.call("modes.%s_code_brief" % ns)

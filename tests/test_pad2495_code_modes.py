@@ -3,6 +3,8 @@ Pinball: the checks on it, and each runtime calling it (tools/jjp_emu/MODES.md, 
 import importlib.util
 import os
 import re
+import shutil
+import sys
 
 import pytest
 
@@ -365,7 +367,7 @@ def test_every_language_has_the_same_calls_and_functions():
     want = CM.calls(CM.LANGS["proc"])
     assert len(want) > 40
     for lg in CM.LANGS.values():
-        assert CM.calls(lg) == want, lg.key
+        assert CM.calls(lg) - {"text"} == want, lg.key      # C has text(): the others have their own way to write a number
         assert CM.syntax(os.path.dirname(lg.starter), os.path.splitext(os.path.basename(lg.starter))[0], lg) is None
 
 
@@ -378,3 +380,23 @@ def test_a_godot_build_carries_the_code(mk, tmp_path):
     got = {os.path.relpath(os.path.join(d, f), tmp_path / "pad").replace(os.sep, "/")
            for d, _, fs in os.walk(tmp_path / "pad") for f in fs}
     assert {"pad_modes.gd", "pad_blocks.gd", "pad_code.gd", "modes/a.gd"} <= got, got
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("gcc"), reason="needs Linux gcc")
+def test_c_code_is_built_and_a_mistake_names_its_line(tmp_path, capsys):
+    CM = _load("pad_codemodes_t2495", os.path.join(MODES, "codemodes.py"))
+    lg = CM.LANGS["freewpc"]
+    for n in ("good", "bad"):
+        (tmp_path / ("1_%s.mode" % n)).write_text("name = %s\ncode = %s\n" % (n, n), encoding="utf-8")
+        shutil.copyfile(lg.starter, str(tmp_path / (n + ".c")))
+    assert CM.build(str(tmp_path), lg) == 0
+    with open(str(tmp_path / "bad.c"), "a", encoding="utf-8") as f:
+        f.write("void always(pad_mode *m) { m->scroe(5); }\n")
+    line = open(str(tmp_path / "bad.c"), encoding="utf-8").read().count("\n")
+    capsys.readouterr()
+    assert CM.build(str(tmp_path), lg, True) == 1
+    said = capsys.readouterr().out
+    assert "good.c: built" in said and "bad.c: not built" in said and "bad.c:%d:" % line in said, said
+    assert (tmp_path / "good.so").is_file() and not (tmp_path / "bad.so").exists()
+    assert not CM.stale(str(tmp_path), "good", lg) and CM.build(str(tmp_path), lg) == 1      # only the bad one again
+    assert "good.c" not in capsys.readouterr().out

@@ -8,8 +8,12 @@ import ast
 import collections
 import os
 import re
+import shutil
+import subprocess
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+PB_SDK = os.path.join(HERE, "..", "..", "pb_modes", "sdk")
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 
 #: ext: the source beside the .mode; built: what the game loads (None: the source itself); starter: a new mode's code;
@@ -20,6 +24,8 @@ LANGS = collections.OrderedDict((
                   os.path.join(HERE, "proc", "padcode_proc.py"))),
     ("godot", Lang("godot", "GDScript", ".gd", None, os.path.join(HERE, "godot", "template_mode.gd"),
                    os.path.join(HERE, "godot", "pad_code.gd"))),
+    ("freewpc", Lang("freewpc", "C", ".c", ".so", os.path.join(PB_SDK, "template_mode.c"),
+                     os.path.join(PB_SDK, "pad_mode.h"))),
 ))
 
 
@@ -39,7 +45,7 @@ _CALLS = {"lamp": "lamps", "lamp_off": "lamps", "lamp_fade": "lamps", "coil": "c
 _WHAT = {"lamps": "a lamp", "coil_pulse": "a coil a mode may fire", "sound": "a sound", "switches": "a switch"}
 _CALL = re.compile(r"(?:\b(?:m|pad)\s*(?:\.|->)\s*|\bjm_)(%s)\s*\(\s*(?:\"([^\"\n]*)\"|'([^'\n]*)')" % "|".join(
     sorted(_CALLS, key=len, reverse=True)))
-_SW = re.compile(r"\bsw\s*==\s*(?:\"([^\"\n]*)\"|'([^'\n]*)')|\bjm_is\s*\(\s*sw\s*,\s*\"([^\"\n]*)\"")
+_SW = re.compile(r"\bsw\s*==\s*(?:\"([^\"\n]*)\"|'([^'\n]*)')|\b(?:jm_)?is\s*\(\s*sw\s*,\s*\"([^\"\n]*)\"")
 
 
 def source_path(mode_dir, code, lg):
@@ -63,7 +69,7 @@ def bare(src, lg):
     """The code without its comments (what they mention is not used)."""
     if lg.ext in (".py", ".gd"):
         return re.sub(r"(?m)^\s*#.*$|\s#[^\"'\n]*$", "", src or "")
-    return re.sub(r"/\*.*?\*/", "", re.sub(r"(?m)(?:^|\s)//.*$", "", src or ""), flags=re.S)
+    return _C_TEXT.sub(lambda x: "" if x.group(0)[0] == "/" else x.group(0), src or "")
 
 
 def used(src, lg):
@@ -112,16 +118,19 @@ CALLBACKS = {"start": 1, "shot": 2, "scored": 2, "tick": 1, "end": 2, "idle": 2,
 def calls(lg):
     """The names of every call a mode's code can make (``m.<name>(``), read from the runtime itself."""
     with open(lg.api, encoding="utf-8") as f:
-        body = f.read().partition("class Api")[2]
+        text = f.read()
+    if lg.ext == ".c":
+        return set(re.findall(r"\(\*([a-z]\w*)\)\(", text.partition("typedef struct pad_mode")[2]))
+    body = text.partition("class Api")[2]
     return set(re.findall(r"(?m)^(?:    def|\tfunc) ([a-z]\w*)\(", body))
 
 
 def _unknown_call(text, lg):
     """The first call of m that does not exist, in *text* (no comments or texts in it); or None."""
     have = calls(lg)
-    for x in re.finditer(r"(?<![\w.])m\s*\.\s*(\w+)\s*\(", text):
-        if x.group(1) not in have:
-            return "line %d: there is no m.%s()" % (text.count("\n", 0, x.start(1)) + 1, x.group(1))
+    for x in re.finditer(r"(?<![\w.])m\s*(\.|->)\s*(\w+)\s*\(", text):
+        if x.group(2) not in have:
+            return "line %d: there is no m%s%s()" % (text.count("\n", 0, x.start(1)) + 1, x.group(1), x.group(2))
     return None
 
 
@@ -129,6 +138,14 @@ _GD_TEXT = re.compile(r'''#[^\n]*|[&^r]?(?:"""(?:\\.|[^\\])*?"""|\'\'\'(?:\\.|[^
 _GD_BLOCK = re.compile(r"\s*(?:static\s+)?(if|elif|else|for|while|func|match|class)\b")
 #: what may stand right of a / or %: a number that is not 0, or float(...)
 _GD_SAFE = re.compile(r"\s*(?:float\s*\(|(?=[\d.]*[1-9])(?:0x[\da-fA-F]+|\d[\d_]*\.?\d*|\.\d+)(?![\w.]))")
+
+
+_C_TEXT = re.compile(r'''/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*\'''', re.S)
+
+
+def _c_plain(src):
+    """C with its comments and texts blanked, its lines kept."""
+    return _C_TEXT.sub(lambda x: re.sub(r"[^\n]", " ", x.group(0)), src)
 
 
 def _gd_plain(src):
@@ -209,6 +226,8 @@ def syntax(mode_dir, code, lg):
     if lg.ext == ".gd":
         src = source(mode_dir, code, lg)
         return _gd_syntax(src) or _unknown_call(_gd_plain(src.replace("\r\n", "\n")), lg)
+    if lg.ext == ".c":                          # the compiler says the rest, when it is built
+        return _unknown_call(_c_plain(source(mode_dir, code, lg).replace("\r\n", "\n")), lg)
     if lg.ext != ".py":
         return None
     p = source_path(mode_dir, code, lg)
@@ -269,3 +288,87 @@ def problems(mode_dir, fn, code, lg, names, title):
             else:
                 out.append("%s: %s: %s is not %s on %s" % (fn, f, n, _WHAT[kind], title))
     return out
+
+
+def files_named(src, lg, have):
+    """The files of *have* a text in the code is the name of (a list of tunes, say): they go along with it."""
+    texts = {a or b for a, b in re.findall(r"\"([^\"\n]*)\"|'([^'\n]*)'", bare(src, lg))}
+    return [n for n in have or () if n in texts]
+
+
+# ------------------------------------------------------------------------------------------------- build
+#: a language's compiler, and the packages that carry it
+_TOOLS = {".c": ("gcc", {"apt-get": "gcc", "dnf": "gcc", "pacman": "gcc", "apk": "gcc musl-dev"})}
+
+
+def ensure_tool(lg):
+    """The compiler, put into this Linux when it is not there yet and we may; or None."""
+    tool, packages = _TOOLS[lg.ext]
+    if shutil.which(tool) or not hasattr(os, "geteuid") or os.geteuid() != 0:
+        return shutil.which(tool)
+    for pm, how in (("apt-get", ["install", "-y", "-qq", "--no-install-recommends"]), ("dnf", ["install", "-y", "-q"]),
+                    ("pacman", ["-Sy", "--noconfirm"]), ("apk", ["add", "-q"])):
+        if shutil.which(pm):
+            print("Getting the %s compiler (once)..." % lg.label, flush=True)
+            env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+            if pm == "apt-get":
+                subprocess.run([pm, "update", "-qq"], env=env, stdout=subprocess.DEVNULL)
+            subprocess.run([pm] + how + packages[pm].split(), env=env, stdout=subprocess.DEVNULL)
+            break
+    return shutil.which(tool)
+
+
+def build_command(tool, src, out, lg):
+    """No C library is linked: what a mode uses of it (strcmp, snprintf) is the game's own, whatever its version."""
+    return [tool, "-shared", "-fPIC", "-O1", "-g1", "-nostdlib", "-fno-stack-protector", "-U_FORTIFY_SOURCE", "-Wall",
+            "-Werror=implicit-function-declaration", "-Werror=incompatible-pointer-types", "-Werror=int-conversion",
+            "-Wl,-Bsymbolic", "-I", PB_SDK, "-o", out, src]
+
+
+def build(mode_dir, lg, every=False):
+    """Build the code of *mode_dir*'s modes that changed since -> 0, 1 (a mistake in one) or 2 (no compiler)."""
+    names = []
+    for fn in sorted(os.listdir(mode_dir)):
+        if fn.endswith(".mode"):
+            with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
+                got = re.search(r"(?m)^\s*code\s*=\s*(\w+)\s*(?:#.*)?$", f.read())
+            if got and got.group(1) not in names and os.path.isfile(source_path(mode_dir, got.group(1), lg)):
+                names.append(got.group(1))
+    todo = [n for n in names if every or stale(mode_dir, n, lg)]
+    if not lg.built or not todo:
+        return 0
+    tool = ensure_tool(lg)
+    if not tool:
+        print("There is no %s compiler here (%s), and it could not be installed" % (lg.label, _TOOLS[lg.ext][0]))
+        return 2
+    bad = 0
+    for n in todo:
+        out, tmp = built_path(mode_dir, n, lg), built_path(mode_dir, n, lg) + ".new"
+        r = subprocess.run(build_command(tool, n + lg.ext, os.path.basename(tmp), lg), cwd=mode_dir, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, universal_newlines=True)
+        if r.returncode:
+            bad = 1
+            for p in (tmp, out):
+                if os.path.isfile(p):
+                    os.remove(p)
+            print("%s: not built\n%s" % (n + lg.ext, r.stdout.strip()))
+        else:
+            os.replace(tmp, out)
+            print("%s: built%s" % (n + lg.ext, "\n" + r.stdout.strip() if r.stdout.strip() else ""))
+    return bad
+
+
+def main(argv):
+    import argparse
+    ap = argparse.ArgumentParser(description="Build the code of a folder's modes")
+    ap.add_argument("what", choices=["build"])
+    ap.add_argument("dir")
+    ap.add_argument("--engine", required=True)
+    ap.add_argument("--all", action="store_true", help="the ones that did not change too")
+    a = ap.parse_args(argv)
+    lg = lang(a.engine)
+    return build(a.dir, lg, a.all) if lg else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

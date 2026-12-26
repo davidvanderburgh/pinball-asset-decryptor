@@ -183,3 +183,11 @@ Off. The game starts it: `autoloads/network.gdc` (Labyrinth 2026.01.30, and Dune
 `dhcpcd`, while it shows NETWORK SERVICES STARTING UP. Nothing has started either by the time the menu shows. The
 launcher does not do it instead: the game runs those lines at every start, and what it does when `iwd` and `dhcpcd` are
 running already has not been tried on a machine.
+
+## Changing a finished multi-boot (PAD-2524)
+
+`mkbofmulti.py update --fun OLD.fun` takes `build`'s flags. A game whose content id (`id` in
+build.json) is unchanged keeps its packed delta from the old file, even when its own file is gone.
+The first game can be read back out of the old file, so a changed other game does not need it on
+disk. A changed first game needs every game's own file. The new file is written as `.part` and
+replaces the old one at the end. `--dry-run` lists what would be written.

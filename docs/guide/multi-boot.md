@@ -464,6 +464,26 @@ as the first one (64 GB) and can write it to an SD card.
 - **Run in emulator** boots the card on the Spike 3 emulator, menu first.
 - Building a Spike 3 card needs Windows with WSL2, or Linux.
 
+## Changing a multi-boot you already made
+
+This works for Barrels of Fun, Dutch Pinball, American Pinball, Pinball Brothers,
+Spooky, Chicago Gaming and Stern Spike 1. Load the file or card on the Multi-boot
+tab, change its games or its menu, and press the Build button.
+
+- **Only a changed game is packed again.** The other games are taken over from the
+  file as they are. A new title or picture takes seconds.
+- **A game you didn't change can be missing from this computer.** On American
+  Pinball, Pinball Brothers, Spooky and Barrels of Fun a new first game still needs
+  every game's own file, because the others are stored as their difference from it.
+  On the first three, a change to another game needs the first game's file too.
+- **An update file is replaced only once the new one is finished.** If the update
+  stops, the old file is still there and still works.
+- **A card is changed directly.** If the update stops, don't use the card yet. Press
+  the button again and it carries on.
+- **The Big Lebowski's file gets a new name** with a new version number, because the
+  machine only installs versions it doesn't have yet.
+- A multi-boot made by an older PAD gets every game written again the first time.
+
 ## Building on a Mac
 
 The tab's tools are Linux tools, so on a Mac the app runs them in a Linux

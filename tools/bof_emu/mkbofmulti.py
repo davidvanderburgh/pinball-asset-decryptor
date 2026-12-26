@@ -5,6 +5,7 @@ START boots - drawn by the same menu program a Stern card and a JJP machine show
 
     mkbofmulti.py plan    --primary A.fun --extra B.fun          what it costs, does it fit
     mkbofmulti.py build   --primary A.fun --extra B.fun --out M.fun --selector-dir DIR ...
+    mkbofmulti.py update  --primary A.fun --extra B2.fun --fun M.fun   the games that changed, into a finished one
     mkbofmulti.py verify  --fun M.fun [--quick]                  read it back, rebuild every image
     mkbofmulti.py inspect --fun M.fun [--json] [--media-out DIR] the menu it carries
     mkbofmulti.py media   --primary A.fun --extra B.fun --out DIR ...   the menu's pictures
@@ -53,6 +54,7 @@ Runs on Linux (WSL): gpg, tar, gzip (pigz when there is one).
 """
 import argparse
 import collections
+import gzip
 import hashlib
 import json
 import os
@@ -61,6 +63,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 
@@ -72,11 +75,12 @@ for _p in (SPIKE2_EMU, REPO_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 import mkmulticard as mkc                                           # noqa: E402  the shared pure parts
+import packupdate as pu                                             # noqa: E402
 from mkmulticard import Refused, say, PROGRESS, check_output_path   # noqa: E402
 
 TOOL = "mkbofmulti"
 #: build.json's shape; a reader must accept an older (or missing) one.
-VERSION = "1.0"
+VERSION = "1.1"
 
 # ---- the machine ---------------------------------------------------------------------------------
 HOME = "/home/pinball"
@@ -220,6 +224,15 @@ def split_list(s):
     return [x.strip() for x in s.split(";")] if s else []
 
 
+def file_id(path):
+    """What the .fun *path* is: its bytes"""
+    h = hashlib.sha256()
+    with open(path, "rb", buffering=0) as f:
+        for b in iter(lambda: f.read(CHUNK), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
 # ============================================================================== the .fun
 def title_of_name(path):
     """The title a .fun's NAME says, or None (a renamed file is identified by decrypting)."""
@@ -291,8 +304,10 @@ def unpack(fun, passphrase, dest, meter=None):
 class Unpacked:
     """One .fun, decrypted and unpacked into the cache: its program, its update scripts."""
 
-    def __init__(self, fun, title, root):
-        self.fun = fun
+    kept = None                                 # its row in the old multi-boot, for one whose own file is gone
+
+    def __init__(self, fun, title, root, ident=None):
+        self.fun, self.id = fun, ident
         self.title = title
         self.root = root
         progs = [n for n in os.listdir(root) if n.endswith(".x86_64") and not n.startswith(".")]
@@ -308,6 +323,10 @@ class Unpacked:
         m = re.search(r"(\d{4})(\d{2})(\d{2})", self.program_name)
         self.version = "%s.%s.%s" % m.groups() if m else None
         self.update = os.path.join(root, "update")
+
+    def ident(self):
+        self.id = self.id or file_id(self.fun)
+        return self.id
 
     def members(self):
         """What goes into the multi-boot .fun from this one: every top-level name but the
@@ -895,6 +914,32 @@ def _link_or_copy(src, dst):
         shutil.copy2(src, dst)
 
 
+def _patch_scripts(stage):
+    """The update's own scripts, as image 0 brings them, with the menu's lines in them"""
+    for junk in [n for n in os.listdir(os.path.join(stage, "update")) if n.startswith("._")]:
+        os.unlink(os.path.join(stage, "update", junk))
+    for n, fn in ((".bash_profile", patch_profile), ("update.sh", patch_update_sh),
+                  ("updatecode.sh", patch_updatecode)):
+        p = os.path.join(stage, "update", n)
+        if n == "updatecode.sh" and not os.path.isfile(p):
+            continue                       # an update that does not replace the updater: nothing to guard
+        with open(p, "r", encoding="utf-8", newline="") as f:
+            text = f.read()
+        mode = os.stat(p).st_mode & 0o777
+        os.unlink(p)                       # a hard link to the cache: never written through
+        with open(p, "w", encoding="utf-8", newline="") as f:
+            f.write(fn(text))
+        os.chmod(p, mode)
+
+
+def _stage_member(u, name, stage):
+    src = os.path.join(u.root, name)
+    if os.path.isdir(src):
+        shutil.copytree(src, os.path.join(stage, name), copy_function=_link_or_copy)
+    else:
+        _link_or_copy(src, os.path.join(stage, name))
+
+
 def build_fun(a):
     need_tools("gpg", "tar")
     primary, extras = _inputs(a)
@@ -904,158 +949,227 @@ def build_fun(a):
     check_selector_dir(a.selector_dir)
     cache = a.cache_dir or CACHE_DIR_DEFAULT
     us = unpack_all(primary, extras, cache)
-    u0 = us[0]
-    check_update_dir(u0)
-    a._title = u0.title
+    check_update_dir(us[0])
     media = mkc.plan_media(a.media_dir, len(us)) if a.media_dir else None
     work = os.path.abspath(a.workdir) if a.workdir else os.path.join(cache, "build-" + str(os.getpid()))
     if os.path.isdir(work):
         shutil.rmtree(work)
-    stage = os.path.join(work, "stage")
-    os.makedirs(stage)
+    os.makedirs(work)
     try:
-        # the work: two md5s per extra and image 0's, the deltas, the archive
-        budget = u0.size + sum(u.size * 3 for u in us[1:]) + u0.size
-        PROGRESS.start(budget, "md5")
-        # image 0: the primary's members, as they are, but the two scripts
-        for name in u0.members():
-            src = os.path.join(u0.root, name)
-            if name == "update":
-                shutil.copytree(src, os.path.join(stage, name), copy_function=_link_or_copy)
-            elif os.path.isdir(src):
-                shutil.copytree(src, os.path.join(stage, name), copy_function=_link_or_copy)
-            else:
-                _link_or_copy(src, os.path.join(stage, name))
-        for junk in [n for n in os.listdir(os.path.join(stage, "update")) if n.startswith("._")]:
-            os.unlink(os.path.join(stage, "update", junk))
-        for n, fn in ((".bash_profile", patch_profile), ("update.sh", patch_update_sh),
-                      ("updatecode.sh", patch_updatecode)):
-            p = os.path.join(stage, "update", n)
-            if n == "updatecode.sh" and not os.path.isfile(p):
-                continue                       # an update that does not replace the updater: nothing to guard
-            with open(p, "r", encoding="utf-8", newline="") as f:
-                text = f.read()
-            mode = os.stat(p).st_mode & 0o777
-            os.unlink(p)                       # a hard link to the cache: never written through
-            with open(p, "w", encoding="utf-8", newline="") as f:
-                f.write(fn(text))
-            os.chmod(p, mode)
-        PROGRESS.step("md5 image 0", u0.size)
-        programs = [(0, IMAGE0_FILE, u0.size, md5_file(u0.program, PROGRESS.add), "")]
-        say("image 0: %s %s, md5 %s" % (u0.program_name, _gb(u0.size), programs[0][3]))
-        delta_names = []
-        delta_bytes = 0
-        for i, u in enumerate(us[1:], 1):
-            PROGRESS.step("md5 image %d" % i, u.size)
-            want = md5_file(u.program, PROGRESS.add)
-            ops = delta_ops(u0.program, u.program)
-            dbytes = delta_data_bytes(ops)
-            say("image %d: %s %s, md5 %s; %s differ from image 0 (%d ops)"
-                % (i, u.program_name, _gb(u.size), want, _gb(dbytes), len(ops)))
-            dname = DELTA_FILE % i
-            delta_bytes += dbytes
-            PROGRESS.step("delta image %d" % i, dbytes)
-            write_delta(ops, u0.program, u.program, os.path.join(stage, dname), PROGRESS.add)
-            PROGRESS.step("check image %d" % i, u.size)
-            got, size = apply_delta_md5(u0.program, os.path.join(stage, dname), PROGRESS.add)
-            if got != want or size != u.size:
-                raise Refused("image %d: the delta rebuilds md5 %s (%d bytes), not %s (%d) - nothing written"
-                              % (i, got, size, want, u.size))
-            say("image %d: the delta rebuilds it byte for byte" % i)
-            programs.append((i, EXTRA_FILE % i, u.size, want, dname))
-            delta_names.append(dname)
-        # padselect/
-        pad = os.path.join(stage, PADSELECT)
-        os.makedirs(os.path.join(pad, "media"))
-        for name, (mode, required) in SELECTOR_FILES.items():
-            src = os.path.join(a.selector_dir, name)
-            if name == "font.ttf" and not os.path.isfile(src):
-                # A FONT ALWAYS TRAVELS: nobody has seen what fonts a BOF machine's
-                # Arch image carries, and a menu with no font draws nothing at all
-                src = HOST_FONT
-                if not os.path.isfile(src):
-                    raise Refused("no font.ttf in %s and no %s on this Linux: the menu would have "
-                                  "nothing to draw its words with (apt install fonts-dejavu-core)"
-                                  % (a.selector_dir, HOST_FONT))
-            if os.path.isfile(src):
-                shutil.copyfile(src, os.path.join(pad, name))
-                os.chmod(os.path.join(pad, name), mode)
-        if getattr(a, "video_mode", None):                 # PAD-1677: the app's built video mode -> padselect/vm
-            vm = os.path.join(pad, "vm")
-            shutil.copytree(a.video_mode, vm, ignore=shutil.ignore_patterns("padvm.log", "padvm.shared", "*.start",
-                                                                            "*.replay", "*.inputs", "*.holds", "*.go"))
-            if not any(n.endswith(".vmcfg") for n in os.listdir(vm)):
-                raise Refused("--video-mode %s holds no .vmcfg: not a video mode the app built" % a.video_mode)
-            if not os.path.isfile(os.path.join(pad, "padvm_fast.so")):            # the app's menu dir: ours
-                rt = os.path.join(HERE, "..", "padvm", "padvm_fast.so")
-                if not os.path.isfile(rt):
-                    raise Refused("--video-mode needs padvm_fast.so (tools/padvm) in the selector dir")
-                shutil.copy2(rt, os.path.join(pad, "padvm_fast.so"))
-                os.chmod(os.path.join(pad, "padvm_fast.so"), 0o755)
-            say("video mode: %s in padselect/vm, preloaded into the game" % ", ".join(
-                n[:-6] for n in os.listdir(vm) if n.endswith(".vmcfg")))
-        if getattr(a, "modes", None):                      # PAD-2156: the Modes tab's built folder -> padselect/pad
-            cm = os.path.join(pad, "pad")
-            shutil.copytree(a.modes, cm, ignore=shutil.ignore_patterns("pad_modes.log", "padmodes_port.json"))
-            if not os.path.isfile(os.path.join(cm, "pad_modes.gd")):
-                raise Refused("--modes %s holds no pad_modes.gd: not a modes folder the app built" % a.modes)
-            say("custom modes: %s in padselect/pad, loaded into the game" % ", ".join(
-                sorted(n[:-5] for n in os.listdir(os.path.join(cm, "modes")) if n.endswith(".mode"))
-                if os.path.isdir(os.path.join(cm, "modes")) else ["none"]))
-        conf = conf_from_args(a, [p[1] for p in programs], media,
-                              [os.path.splitext(os.path.basename(u.fun))[0] for u in us])
-        with open(os.path.join(pad, "images.conf"), "w", encoding="utf-8", newline="\n") as f:
-            f.write(conf)
-        with open(os.path.join(pad, PROGRAMS), "w", encoding="utf-8", newline="\n") as f:
-            for idx, name, size, md5, dname in programs:
-                f.write(("%d %s %d %s %s" % (idx, name, size, md5, dname)).rstrip() + "\n")
-        if media:
-            for name, src in media["files"].items():
-                shutil.copyfile(src, os.path.join(pad, "media", name))
-            shutil.copyfile(os.path.join(a.media_dir, mkc.MEDIA_MANIFEST), os.path.join(pad, mkc.MEDIA_MANIFEST))
-        manifest = collections.OrderedDict([
-            ("tool", TOOL), ("version", VERSION), ("written", time.strftime("%Y-%m-%dT%H:%M:%S")),
-            ("title", u0.title),
-            ("images", [collections.OrderedDict([
-                ("index", idx), ("program", name), ("size", size), ("md5", md5), ("delta", dname or None),
-                ("source", us[idx].fun), ("source_program", us[idx].program_name),
-                ("game_version", us[idx].version)]) for idx, name, size, md5, dname in programs])])
-        with open(os.path.join(pad, mkc.BUILD_MANIFEST), "w", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps(manifest, indent=1) + "\n")
-        # the archive: the scripts and the menu first (inspect reads them without the rest),
-        # the deltas, then everything else of image 0, its program last
-        order = ["update", PADSELECT] + delta_names
-        rest = [n for n in sorted(os.listdir(stage)) if n not in order and n != u0.program_name]
-        order += rest + [u0.program_name]
-        PROGRESS.step("archive", u0.size + delta_bytes)
-        pack(stage, order, out, TITLES[u0.title]["passphrase"], PROGRESS)
-        PROGRESS.finish()
-        say("wrote %s (%s)" % (out, _gb(os.path.getsize(out))))
-        if os.path.getsize(out) > FAT32_MAX:
-            say("warning: %s is bigger than a FAT32 stick holds in one file (%s)" % (out, _gb(FAT32_MAX)))
-        say("put it on the stick as %s" % TITLES[u0.title]["fun_name"])
+        _make(a, us, work, out, media, [os.path.splitext(os.path.basename(u.fun))[0] for u in us])
+        say("put it on the stick as %s" % TITLES[us[0].title]["fun_name"])
         return 0
     finally:
         if not a.keep_work:
             shutil.rmtree(work, ignore_errors=True)
 
 
-def pack(stage, order, out, passphrase, meter=None):
-    """tar -c ORDER | gzip | gpg --symmetric AES256 -> OUT (written as OUT.part, renamed).
+def _make(a, us, work, out, media, titles, old=None, delta_of=None):
+    """The multi-boot of *us* -> *out*.  With *old* (an update), a game that is the same is taken out of the finished
+    file as it is packed there.  *delta_of*: the ops of a changed game, where they are already worked out"""
+    u0 = us[0]
+    a._title = u0.title
+    stage = os.path.join(work, "stage")
+    os.makedirs(stage, exist_ok=True)
+    matched = old.matched if old else [None] * len(us)
+    todo = [k for k in range(1, len(us)) if matched[k] is None]
+    # the work: two md5s per new extra and image 0's, the deltas, the archive
+    PROGRESS.start((0 if matched[0] is not None else 2 * u0.size) + sum(us[k].size * 3 for k in todo), "md5")
+    if matched[0] is None or not u0.kept:
+        for name in u0.members():
+            if matched[0] is None or name == "update":
+                _stage_member(u0, name, stage)
+        _patch_scripts(stage)
+    else:
+        shutil.copytree(os.path.join(old.front, "update"), os.path.join(stage, "update"), symlinks=True)
+    if matched[0] is None:
+        PROGRESS.step("md5 image 0", u0.size)
+        rows = [_row(u0, 0, IMAGE0_FILE, md5_file(u0.program, PROGRESS.add), None)]
+        rows[0]["content"] = first_content(u0, rows[0]["md5"])
+        say("image 0: %s %s, md5 %s" % (u0.program_name, _gb(u0.size), rows[0]["md5"]))
+        first = "first " + rows[0]["content"]
+    else:
+        rows, first = [old.row(0, u0, 0, IMAGE0_FILE)], old.pieces[-1]
+    parts = []
+    names = {old.rows[m]["delta"] for m in matched[1:] if m is not None} if old else set()
+    free = (DELTA_FILE % n for n in range(1, 2 * MAX_IMAGES + 1) if DELTA_FILE % n not in names)
+    for i, u in enumerate(us[1:], 1):
+        if matched[i] is not None:
+            rows.append(old.row(matched[i], u, i, EXTRA_FILE % i))
+            parts.append((old.piece(matched[i]), None))
+            continue
+        PROGRESS.step("md5 image %d" % i, u.size)
+        want = md5_file(u.program, PROGRESS.add)
+        base = u0 if u0.program else old.first_program(work)
+        ops = (delta_of or {}).get(i) or delta_ops(base.program, u.program)
+        dbytes = delta_data_bytes(ops)
+        say("image %d: %s %s, md5 %s; %s differ from image 0 (%d ops)"
+            % (i, u.program_name, _gb(u.size), want, _gb(dbytes), len(ops)))
+        dname = next(free)
+        PROGRESS.step("delta image %d" % i, dbytes)
+        write_delta(ops, base.program, u.program, os.path.join(stage, dname), PROGRESS.add)
+        PROGRESS.step("check image %d" % i, u.size)
+        got, size = apply_delta_md5(base.program, os.path.join(stage, dname), PROGRESS.add)
+        if got != want or size != u.size:
+            raise Refused("image %d: the delta rebuilds md5 %s (%d bytes), not %s (%d) - nothing written"
+                          % (i, got, size, want, u.size))
+        say("image %d: the delta rebuilds it byte for byte" % i)
+        rows.append(_row(u, i, EXTRA_FILE % i, want, dname))
+        parts.append((delta_key(rows[0]["md5"], want), [dname]))
+    _write_pad(a, os.path.join(stage, PADSELECT), rows, u0.title, media, titles, old)
+    # the archive: the scripts and the menu first (inspect reads them without the rest),
+    # the deltas, then everything else of image 0, its program last
+    done = ["update", PADSELECT] + [n for _k, ns in parts for n in ns or []]
+    rest = [n for n in sorted(os.listdir(stage)) if n not in done and n != u0.program_name]
+    parts = [("menu", ["update", PADSELECT])] + parts + [
+        (first, None if matched[0] is not None else rest + [u0.program_name])]
+    pack(stage, parts, out, TITLES[u0.title]["passphrase"], PROGRESS, old.packed if old else None)
+    PROGRESS.finish()
+    say("wrote %s (%s)" % (out, _gb(os.path.getsize(out))))
+    if os.path.getsize(out) > FAT32_MAX:
+        say("warning: %s is bigger than a FAT32 stick holds in one file (%s)" % (out, _gb(FAT32_MAX)))
+
+
+def _row(u, idx, name, md5, dname):
+    """One game in build.json.  *id* and *content* tell the next update whether its file is another one"""
+    return collections.OrderedDict([
+        ("index", idx), ("program", name), ("size", u.size), ("md5", md5), ("delta", dname),
+        ("source", u.fun), ("source_program", u.program_name), ("game_version", u.version),
+        ("id", u.ident()), ("content", md5), ("source_id", pu.quick_id(u.fun))])
+
+
+def delta_key(first_md5, md5):
+    return "delta %s %s" % (first_md5, md5)
+
+
+def first_content(u, md5):
+    """What of the first game's update goes into a multi-boot: its program and every file beside it"""
+    out = [(u.program_name, u.size, md5)]
+    for name in u.members():
+        top = os.path.join(u.root, name)
+        for d, _dirs, files in os.walk(top):
+            out += [(os.path.relpath(os.path.join(d, n), u.root).replace(os.sep, "/"),
+                     os.path.getsize(os.path.join(d, n)), md5_file(os.path.join(d, n))) for n in files]
+        if os.path.isfile(top) and name != u.program_name:
+            out.append((name, os.path.getsize(top), md5_file(top)))
+    return pu.content_id(out)
+
+
+def _write_pad(a, pad, rows, title, media, titles, old=None):
+    """padselect/: the menu's programs, its words and pictures, and the record of the games.  An update keeps what
+    it is not given"""
+    os.makedirs(os.path.join(pad, "media"))
+    was = os.path.join(old.front, PADSELECT) if old else None
+    sel = a.selector_dir or was
+    for name, (mode, required) in SELECTOR_FILES.items():
+        src = os.path.join(sel, name)
+        if name == "font.ttf" and not os.path.isfile(src):
+            # A FONT ALWAYS TRAVELS: nobody has seen what fonts a BOF machine's
+            # Arch image carries, and a menu with no font draws nothing at all
+            src = HOST_FONT
+            if not os.path.isfile(src):
+                raise Refused("no font.ttf in %s and no %s on this Linux: the menu would have "
+                              "nothing to draw its words with (apt install fonts-dejavu-core)"
+                              % (sel, HOST_FONT))
+        if os.path.isfile(src):
+            shutil.copyfile(src, os.path.join(pad, name))
+            os.chmod(os.path.join(pad, name), mode)
+    if getattr(a, "video_mode", None):                 # PAD-1677: the app's built video mode -> padselect/vm
+        vm = os.path.join(pad, "vm")
+        shutil.copytree(a.video_mode, vm, ignore=shutil.ignore_patterns("padvm.log", "padvm.shared", "*.start",
+                                                                        "*.replay", "*.inputs", "*.holds", "*.go"))
+        if not any(n.endswith(".vmcfg") for n in os.listdir(vm)):
+            raise Refused("--video-mode %s holds no .vmcfg: not a video mode the app built" % a.video_mode)
+        if not os.path.isfile(os.path.join(pad, "padvm_fast.so")):            # the app's menu dir: ours
+            rt = os.path.join(HERE, "..", "padvm", "padvm_fast.so")
+            if not os.path.isfile(rt):
+                raise Refused("--video-mode needs padvm_fast.so (tools/padvm) in the selector dir")
+            shutil.copy2(rt, os.path.join(pad, "padvm_fast.so"))
+            os.chmod(os.path.join(pad, "padvm_fast.so"), 0o755)
+        say("video mode: %s in padselect/vm, preloaded into the game" % ", ".join(
+            n[:-6] for n in os.listdir(vm) if n.endswith(".vmcfg")))
+    elif was and os.path.isdir(os.path.join(was, "vm")):
+        shutil.copytree(os.path.join(was, "vm"), os.path.join(pad, "vm"))
+        shutil.copy2(os.path.join(was, "padvm_fast.so"), os.path.join(pad, "padvm_fast.so"))
+    if getattr(a, "modes", None):                      # PAD-2156: the Modes tab's built folder -> padselect/pad
+        cm = os.path.join(pad, "pad")
+        shutil.copytree(a.modes, cm, ignore=shutil.ignore_patterns("pad_modes.log", "padmodes_port.json"))
+        if not os.path.isfile(os.path.join(cm, "pad_modes.gd")):
+            raise Refused("--modes %s holds no pad_modes.gd: not a modes folder the app built" % a.modes)
+        say("custom modes: %s in padselect/pad, loaded into the game" % ", ".join(
+            sorted(n[:-5] for n in os.listdir(os.path.join(cm, "modes")) if n.endswith(".mode"))
+            if os.path.isdir(os.path.join(cm, "modes")) else ["none"]))
+    elif was and os.path.isdir(os.path.join(was, "pad")):
+        shutil.copytree(os.path.join(was, "pad"), os.path.join(pad, "pad"))
+    conf = conf_from_args(a, [r["program"] for r in rows], media, titles)
+    with open(os.path.join(pad, "images.conf"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(conf)
+    with open(os.path.join(pad, PROGRAMS), "w", encoding="utf-8", newline="\n") as f:
+        for r in rows:
+            f.write(("%d %s %d %s %s" % (r["index"], r["program"], r["size"], r["md5"], r["delta"] or "")).rstrip()
+                    + "\n")
+    if media:
+        for name, src in media["files"].items():
+            shutil.copyfile(src, os.path.join(pad, "media", name))
+        shutil.copyfile(os.path.join(a.media_dir, mkc.MEDIA_MANIFEST), os.path.join(pad, mkc.MEDIA_MANIFEST))
+    manifest = collections.OrderedDict([
+        ("tool", TOOL), ("version", VERSION), ("written", time.strftime("%Y-%m-%dT%H:%M:%S")),
+        ("title", title), ("images", rows)])
+    with open(os.path.join(pad, mkc.BUILD_MANIFEST), "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(manifest, indent=1) + "\n")
+
+
+# ============================================================================== the archive
+class _Into:
+    """A file tarfile writes to: what goes in is packed into *z* and counted"""
+
+    def __init__(self, z, meter):
+        self.z, self.meter, self.at = z, meter, 0
+
+    def write(self, data):
+        self.at += len(data)
+        if self.meter:
+            self.meter.add(len(data))
+        return self.z.write(data)
+
+    def tell(self):
+        return self.at
+
+
+def _tar(stage, names, z, meter, last):
+    def ours(ti):
+        ti.uid = ti.gid = 0
+        ti.uname = ti.gname = ""
+        ti.mtime = int(ti.mtime)
+        return ti
+    tf = tarfile.open(fileobj=_Into(z, meter), mode="w", format=tarfile.GNU_FORMAT, dereference=True,
+                      copybufsize=CHUNK)
+    for n in names:
+        tf.add(os.path.join(stage, n), n, filter=ours)
+    if last:                                    # the end of the archive: only after its last piece
+        tf.close()
+
+
+def pack(stage, parts, out, passphrase, meter=None, packed=None):
+    """PARTS -> one tar, packed with gzip, locked with gpg (AES256) -> OUT (written as OUT.part, renamed).
+
+    Each part is a gzip piece of its own: (its key, the names under STAGE that go into it), or (a piece of the
+    finished multi-boot PACKED, None), which is taken over as it is.  gzip and tar read the pieces as one file.
 
     gpg writes to a PIPE and this writes the file, 8 MiB at a time: the output is usually on
     a Windows drive seen through WSL, where gpg's own small writes crawled at about a
     megabyte a second (a 3 GB update would have taken an hour)."""
     import threading
     part = out + ".part"
-    z = ["pigz", "-6"] if shutil.which("pigz") else ["gzip", "-6"]
-    tar = subprocess.Popen(["tar", "-c", "-C", stage, "--owner=0", "--group=0", "--numeric-owner",
-                            "--dereference", "--"] + order, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    gz = subprocess.Popen(z + ["-c"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    sizes = [0 if ns is None else sum(os.path.getsize(os.path.join(d, n)) for top in ns for d, _s, fs in
+                                      list(os.walk(os.path.join(stage, top))) + [(stage, [], [top])] for n in fs
+                                      if os.path.isfile(os.path.join(d, n))) for _k, ns in parts]
+    if meter:
+        meter.start(sum(sizes) + sum(k.size for k, ns in parts if ns is None), "archive")
+        meter.step("archive", sum(sizes))
     gpg = subprocess.Popen(["gpg", "--batch", "--yes", "--pinentry-mode", "loopback", "--passphrase", passphrase,
                             "--symmetric", "--cipher-algo", "AES256", "--compress-algo", "none",
-                            "--output", "-"], stdin=gz.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    gz.stdout.close()
+                            "--output", "-"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     wrote = {"err": None}
 
     def drain():
@@ -1072,41 +1186,85 @@ def pack(stage, order, out, passphrase, meter=None):
 
     t = threading.Thread(target=drain, daemon=True)
     t.start()
+    done = False
+    tmp = os.path.join(stage, os.pardir, "piece.gz")
     try:
-        while True:
-            b = tar.stdout.read(CHUNK)
-            if not b:
-                break
-            gz.stdin.write(b)
-            if meter:
-                meter.add(len(b))
-        gz.stdin.close()
+        for n, (key, names) in enumerate(parts):
+            if names is None:
+                with open(packed, "rb") as f:
+                    pu.copy_range(f, key.at, key.size, gpg.stdin, meter)
+                continue
+            with open(tmp, "w+b") as f:
+                z = pu.GzOut(f)
+                try:
+                    z.begin(key)
+                    _tar(stage, names, z, meter, n == len(parts) - 1)
+                    z.end()
+                finally:
+                    z.close()
+                pu.copy_range(f, 0, f.tell(), gpg.stdin)
+            os.unlink(tmp)
+        gpg.stdin.close()
+        done = True
     except BrokenPipeError:
         pass
-    terr = tar.stderr.read().decode(errors="replace")
-    trc, zrc = tar.wait(), gz.wait()
-    gerr = gpg.stderr.read().decode(errors="replace")
-    grc = gpg.wait()
-    t.join()
-    if trc or zrc or grc or wrote["err"]:
-        if os.path.exists(part):
-            os.unlink(part)
-        raise Refused("writing %s failed: tar %d %s / %s %d / gpg %d %s%s"
-                      % (out, trc, terr.strip()[-300:], z[0], zrc, grc, gerr.strip()[-300:],
-                         " / %s" % wrote["err"] if wrote["err"] else ""))
+    finally:
+        if not done:
+            gpg.kill()
+        gerr = gpg.stderr.read().decode(errors="replace")
+        grc = gpg.wait()
+        t.join()
+        if not done or grc or wrote["err"]:
+            if os.path.exists(part):
+                os.unlink(part)
+    if not done or grc or wrote["err"]:
+        raise Refused("writing %s failed: gpg %d %s%s" % (out, grc, gerr.strip()[-300:],
+                                                          " / %s" % wrote["err"] if wrote["err"] else ""))
     os.replace(part, out)
+
+
+def open_packed(fun, passphrase, dest, meter=None):
+    """The .fun without its lock -> DEST, and the pieces it is made of"""
+    g = subprocess.Popen(_gpg_argv(passphrase, fun), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    with open(dest, "wb") as f:
+        while True:
+            b = g.stdout.read(CHUNK)
+            if not b:
+                break
+            f.write(b)
+            if meter:
+                meter(len(b))
+    err = g.stderr.read().decode(errors="replace")
+    if g.wait() != 0:
+        raise Refused("gpg could not decrypt %s: %s" % (fun, err.strip()[-300:]))
+    return pu.pieces(dest)
+
+
+def unpack_piece(packed, piece, dest):
+    os.makedirs(dest, exist_ok=True)
+    t = subprocess.Popen(["tar", "-xz", "--no-same-owner", "-C", dest], stdin=subprocess.PIPE,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        with open(packed, "rb") as f:
+            pu.copy_range(f, piece.at, piece.size, t.stdin)
+        t.stdin.close()
+    except BrokenPipeError:
+        pass
+    err = t.stderr.read().decode(errors="replace")
+    if t.wait() != 0:
+        raise Refused("tar could not unpack the multi-boot: %s" % (err.strip()[-400:] or "exit %d" % t.returncode))
 
 
 # ============================================================================== read back
 def read_front(fun, passphrase, want):
     """The small files at the front of a multi-boot .fun (update/, padselect/) without
     unpacking the programs: stream it, keep members under WANT, stop at the first program."""
-    import tarfile
     g = subprocess.Popen(_gpg_argv(passphrase, fun), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     got = collections.OrderedDict()
     names = []
     try:
-        with tarfile.open(fileobj=g.stdout, mode="r|gz") as tf:
+        # through GzipFile: tarfile's "r|gz" stops at the first gzip piece
+        with gzip.GzipFile(fileobj=g.stdout) as raw, tarfile.open(fileobj=raw, mode="r|") as tf:
             for m in tf:
                 names.append(m.name)
                 top = m.name.split("/", 1)[0]
@@ -1192,7 +1350,7 @@ def inspect_fun(fun, media_out=None):
         ("countdown_word", conf.get("countdown_word")), ("footer", conf.get("footer")),
         ("volume", conf["volume"]), ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
         ("theme", conf.get("theme")), ("colors", conf.get("colors") or {}), ("switches", conf["switches"]),
-        ("media_files", media_files), ("media", media_man), ("warnings", warnings)])
+        ("media_files", media_files), ("media", media_man), ("trees", pu.trees(build)), ("warnings", warnings)])
     if media_out:
         os.makedirs(media_out, exist_ok=True)
         for n in media_files:
@@ -1309,12 +1467,24 @@ def verify_fun(a):
 
 
 # ============================================================================== inject
+def _menu_kept(a, old):
+    """Every flag the tab sends; the multi-boot's own value where one is left off"""
+    for k in ("timeout", "back_hold", "default", "volume", "heading", "text_size", "counter", "countdown_word",
+              "theme"):
+        if getattr(a, k, None) is None and old.get(k) is not None:
+            setattr(a, k, old[k])
+    if not a.footer_own and a.footer is None and old.get("footer") is not None:
+        a.footer = old["footer"]
+    if not a.color and old.get("colors"):
+        a.color = ["%s=%s" % kv for kv in old["colors"].items()]
+
+
 def inject_fun(a):
     """A new menu for an existing multi-boot .fun, written over it: the update unpacked,
     padselect/ rewritten (the conf from the flags, falling back to the update's own values;
     the menu program from --selector-dir when given; the pictures from --media-dir, else
-    the ones it carries), packed and encrypted again.  The programs and the deltas are not
-    touched; minutes, not a rebuild."""
+    the ones it carries), packed and encrypted again.  The games are
+    taken over as they are packed."""
     need_tools("gpg", "tar")
     fun = os.path.abspath(check_output_path(a.fun, [], must_exist=True))
     title, pw = identify(fun)
@@ -1332,9 +1502,14 @@ def inject_fun(a):
         if os.path.isdir(stage):
             shutil.rmtree(stage)
         size = os.path.getsize(fun)
-        PROGRESS.start(size * 3, "unpack")
+        os.makedirs(stage)
+        PROGRESS.start(size, "unpack")
         PROGRESS.step("unpack", size)
-        unpack(fun, pw, stage, PROGRESS.add)
+        packed = os.path.join(work, "packed.tgz")
+        pieces = open_packed(fun, pw, packed, PROGRESS.add)
+        # a file written before PAD-2524 has no pieces: it is unpacked whole, and written in pieces
+        unpack_piece(packed, pieces[0] if pieces else pu.Piece("", 0, os.path.getsize(packed)), stage)
+        PROGRESS.finish()
         pad = os.path.join(stage, PADSELECT)
         programs = [p for p, _t, _s in old["images"]]
         media = None
@@ -1346,15 +1521,7 @@ def inject_fun(a):
             say("media: the update's own set is carried through")
         if media_dir:
             media = mkc.plan_media(media_dir, len(programs))
-        # every flag the tab sends; the update's own value where one is left off
-        for k in ("timeout", "back_hold", "default", "volume", "heading", "text_size", "counter", "countdown_word",
-                  "theme"):
-            if getattr(a, k, None) is None and old.get(k) is not None:
-                setattr(a, k, old[k])
-        if not a.footer_own and a.footer is None and old.get("footer") is not None:
-            a.footer = old["footer"]
-        if not a.color and old.get("colors"):
-            a.color = ["%s=%s" % kv for kv in old["colors"].items()]
+        _menu_kept(a, old)
         if a.subtitles is None:                 # '' is a choice: no subtitles
             a.subtitles = ";".join(s for _p, _t, s in old["images"])
         # the random cards are the update's own (inject rewrites the menu, not which builds
@@ -1393,14 +1560,17 @@ def inject_fun(a):
             man["menu_written"] = time.strftime("%Y-%m-%dT%H:%M:%S")
             with open(bp, "w", encoding="utf-8", newline="\n") as f:
                 f.write(json.dumps(man, indent=1) + "\n")
-        prog = [n for n in os.listdir(stage) if n.endswith(".x86_64") and not n.startswith(".")]
-        if len(prog) != 1:
-            raise Refused("%s carries %d *.x86_64 programs; it is not one this tool wrote" % (fun, len(prog)))
-        deltas = sorted(n for n in os.listdir(stage) if re.match(r"^pad_image\d+\.delta$", n))
-        order = ["update", PADSELECT] + deltas
-        order += [n for n in sorted(os.listdir(stage)) if n not in order and n != prog[0]] + [prog[0]]
-        PROGRESS.step("archive", size * 2)
-        pack(stage, order, fun, pw, PROGRESS)
+        if pieces:
+            parts = [(p, None) for p in pieces[1:]]
+        else:
+            prog = [n for n in os.listdir(stage) if n.endswith(".x86_64") and not n.startswith(".")]
+            if len(prog) != 1:
+                raise Refused("%s carries %d *.x86_64 programs; it is not one this tool wrote" % (fun, len(prog)))
+            deltas = sorted(n for n in os.listdir(stage) if re.match(r"^pad_image\d+\.delta$", n))
+            done = ["update", PADSELECT] + deltas + prog
+            parts = [("delta", [n]) for n in deltas]
+            parts.append(("first", [n for n in sorted(os.listdir(stage)) if n not in done] + prog))
+        pack(stage, [("menu", ["update", PADSELECT])] + parts, fun, pw, PROGRESS, packed)
         PROGRESS.finish()
         say("the menu of %s is rewritten (%s)" % (fun, _gb(os.path.getsize(fun))))
         return 0
@@ -1410,6 +1580,209 @@ def inject_fun(a):
 
 
 # ============================================================================== media
+class KeptUpdate:
+    """A game of the old multi-boot whose own .fun is not on this computer: it stays as it is"""
+
+    def __init__(self, row, title):
+        self.kept, self.fun, self.title = row, row.get("source") or "", title
+        self.program_name, self.version = row.get("source_program"), row.get("game_version")
+        self.size, self.program, self.id = row.get("size") or 0, None, None
+
+
+class SameUpdate(KeptUpdate):
+    """A game of the old multi-boot whose own .fun is the same one: nothing of it is unpacked"""
+
+    def __init__(self, fun, row, title):
+        KeptUpdate.__init__(self, row, title)
+        self.fun = fun
+
+
+class Old:
+    """The finished multi-boot an update starts from"""
+
+    def __init__(self, fun):
+        self.fun = fun
+        self.title, self.pw = identify(fun)
+        got, _names = read_front(fun, self.pw, {PADSELECT})
+        if PADSELECT + "/images.conf" not in got:
+            raise Refused("%s carries no boot menu: build a multi-boot update first" % os.path.basename(fun))
+        self.conf = parse_conf(got[PADSELECT + "/images.conf"].decode("utf-8", errors="replace"))
+        try:
+            self.build = json.loads(got.get(PADSELECT + "/" + mkc.BUILD_MANIFEST, b"{}").decode("utf-8"),
+                                    object_pairs_hook=collections.OrderedDict)
+        except ValueError:
+            self.build = {}
+        self.rows = pu.old_rows(self.build)
+        self.matched, self.first = [], None
+
+    def open(self, work):
+        """Take its lock off, and its scripts and menu out"""
+        self.packed, self.front = os.path.join(work, "packed.tgz"), os.path.join(work, "front")
+        PROGRESS.start(os.path.getsize(self.fun), "unpack")
+        PROGRESS.step("unpack", os.path.getsize(self.fun))
+        self.pieces = open_packed(self.fun, self.pw, self.packed, PROGRESS.add)
+        PROGRESS.finish()
+        if not self.pieces and any(m is not None for m in self.matched):
+            raise Refused("%s is not whole: build it again" % os.path.basename(self.fun))
+        unpack_piece(self.packed, self.pieces[0] if self.pieces else pu.Piece("", 0, os.path.getsize(self.packed)),
+                     self.front)
+
+    def piece(self, m):
+        key = delta_key(self.rows[0]["md5"], self.rows[m]["md5"])
+        for p in self.pieces:
+            if p.key == key:
+                return p
+        raise Refused("the files of %s are not whole in %s: build it again"
+                      % (self.rows[m].get("source_program"), os.path.basename(self.fun)))
+
+    def row(self, m, u, idx, name):
+        """The record of its game *m*, which is number *idx* now.  *u*: where it is found"""
+        r = collections.OrderedDict(self.rows[m], index=idx, program=name)
+        if os.path.isfile(u.fun):
+            r.update(source=u.fun, source_id=pu.quick_id(u.fun), id=u.id or r["id"])
+        return r
+
+    def first_program(self, work):
+        """The first game, out of this file: its own .fun is not on this computer"""
+        if not self.first:
+            root = os.path.join(work, "first")
+            unpack_piece(self.packed, self.pieces[-1], root)
+            shutil.copytree(os.path.join(self.front, "update"), os.path.join(root, "update"), symlinks=True)
+            self.first = Unpacked(self.rows[0].get("source") or self.fun, self.title, root)
+        return self.first
+
+
+def _sources(a, old, cache):
+    """-> the games of the new list, and which of the old file's games each is.  Only a game that is another one is
+    unpacked"""
+    if not a.extra:
+        raise Refused("a multi-boot update needs at least two images: --primary and one --extra")
+    if 1 + len(a.extra) > MAX_IMAGES:
+        raise Refused("at most %d images fit one Barrels of Fun multi-boot update" % MAX_IMAGES)
+    mkc.check_groups(getattr(a, "groups", None), 1 + len(a.extra))
+    us, ids, seen = [], [], {}
+    by_id = {r["id"]: r for r in old.rows if pu.known(r)}
+    for i, path in enumerate(os.path.abspath(p) for p in [a.primary] + list(a.extra)):
+        if not os.path.isfile(path):
+            row = next((r for r in old.rows if pu.known(r) and pu.same_path(r.get("source"), path)), None)
+            if row is None:
+                raise Refused("%s does not exist" % path)
+            us.append(KeptUpdate(row, old.title))
+            ids.append(None)
+            continue
+        ident = seen[path] = seen.get(path) or file_id(path)
+        row, new = by_id.get(ident), ident
+        if row is None:                         # another file; it may hold the same game, locked again
+            u = cached_unpack(path, cache)
+            u.id = ident
+            if u.title != old.title:
+                raise Refused("%s is %s and this file is a %s update: one multi-boot update holds builds of ONE title"
+                              % (os.path.basename(path), TITLES[u.title]["display"], TITLES[old.title]["display"]))
+            md5 = md5_file(u.program)
+            for n, r in enumerate(old.rows):
+                if pu.known(r) and r.get("md5") == md5 and (n == 0) == (i == 0) and (
+                        n or r.get("content") == first_content(u, md5)):
+                    row, new = r, r["id"]
+        if row is not None:
+            u = SameUpdate(path, row, old.title)
+            u.id = ident
+        us.append(u)
+        ids.append(new)
+    old.matched = pu.match(old.rows, [u.fun for u in us], ids)
+    for i, u in enumerate(us):
+        if old.matched[i] is None and u.kept:
+            if not os.path.isfile(u.fun):
+                raise Refused("the first game changed, so every other game is worked out again, and %s is not on this "
+                              "computer. Put that file back first" % u.fun)
+            us[i] = cached_unpack(u.fun, cache)         # the same game, in another place in the list
+            us[i].id = u.id
+    if old.matched[0] is None:
+        gone = [u for u in us[1:] if not os.path.isfile(u.fun)]
+        if gone:
+            raise Refused("the first game changed, so every other game is worked out again, and %s is not on this "
+                          "computer. Put that file back first" % gone[0].fun)
+        old.matched = [None] * len(us)
+        for i, u in enumerate(us):
+            if u.kept:
+                us[i] = cached_unpack(u.fun, cache)
+                us[i].id = u.id
+        check_update_dir(us[0])
+    return us
+
+
+def update_fun(a):
+    """The games that changed, and the menu, into the finished multi-boot *a.fun*.  What did not change is taken out
+    of it as it is packed, so the result is what a new build of the same list would be."""
+    need_tools("gpg", "tar")
+    fun = os.path.abspath(check_output_path(a.fun, [a.primary] + list(a.extra), must_exist=True))
+    cache = a.cache_dir or CACHE_DIR_DEFAULT
+    os.makedirs(cache, exist_ok=True)
+    old = Old(fun)
+    work = os.path.abspath(a.workdir) if a.workdir else tempfile.mkdtemp(prefix="bofupdate.", dir=cache)
+    try:
+        os.makedirs(work, exist_ok=True)
+        us = _sources(a, old, cache)
+        new = [k for k in range(1, len(us)) if old.matched[k] is None]
+        opened = False
+        # another PAD may put other lines in the first game's scripts
+        if us[0].kept and (new or old.build.get("version") != VERSION and os.path.isfile(us[0].fun)):
+            if os.path.isfile(us[0].fun):
+                ident, us[0] = us[0].id, cached_unpack(us[0].fun, cache)
+                us[0].id = ident
+            else:
+                old.open(work)
+                opened = True
+        base = us[0] if us[0].program else old.first_program(work) if new else None
+        ops = {k: delta_ops(base.program, us[k].program) for k in new}
+        sizes = [os.path.getsize(us[0].fun) if old.matched[0] is None else 0] + [
+            delta_data_bytes(ops[k]) if k in ops else 0 for k in range(1, len(us))]
+        rows = pu.rows_of([u.fun for u in us], old.matched, len(old.rows), [1] * len(us), sizes)
+        peak = os.path.getsize(fun) + sum(sizes) + 4_000_000
+        if a.dry_run:
+            pu.print_rows(fun, "bof-fun", rows, peak, pu.no_record(old.rows))
+            return 0
+        pu.check_expected(a.expect_bytes, rows)
+        pu.check_room(fun, peak)
+        pu.check_room(os.path.join(work, "x"), peak)
+        if a.selector_dir:
+            check_selector_dir(a.selector_dir)
+        for i, r in enumerate(rows):
+            say("update: game %d (%s) %s" % (i + 1, os.path.basename(r.source), {
+                "changed": "changed", "added": "is new",
+                "missing": "stays as it is (its own file is not on this computer)"}.get(r.how, "is the same")))
+        if not opened:
+            old.open(work)
+        same_list = old.matched == list(range(len(old.rows)))
+        if a.media_dir is None and os.path.isfile(os.path.join(old.front, PADSELECT, mkc.MEDIA_MANIFEST)):
+            if old.matched != list(range(len(us))) and any(m not in (None, i) for i, m in enumerate(old.matched)):
+                say("media: the list of games changed, so the pictures and sounds are left out (--media-dir gives "
+                    "new ones)")
+            elif len(us) == len(old.rows):
+                a.media_dir = os.path.join(work, "media_carried")
+                shutil.copytree(os.path.join(old.front, PADSELECT, "media"), a.media_dir)
+                shutil.copyfile(os.path.join(old.front, PADSELECT, mkc.MEDIA_MANIFEST),
+                                os.path.join(a.media_dir, mkc.MEDIA_MANIFEST))
+        _menu_kept(a, old.conf)
+        a.default = min(a.default or 0, len(us) - 1)
+        stems = [os.path.splitext(os.path.basename(u.fun))[0] for u in us]
+        was = [old.conf["images"][m] if m is not None else None for m in old.matched]
+        if a.subtitles is None:
+            a.subtitles = ";".join(w[2] if w else "" for w in was)
+        for attr, key in (("own_scores", "scores"), ("hiscores", "hiscores")):
+            if getattr(a, attr, None) is None and any(old.conf[key].values()):
+                setattr(a, attr, ";".join(old.conf[key].get(m, "") if m is not None else "" for m in old.matched))
+        if same_list and not a.groups and a.titles is None:     # only told of the games: the random cards stay
+            a.groups = [dict(g, media=mkc.MEDIA_ROW) for g in old.conf["groups"]]
+            if a.default_card is None:
+                a.default_card = old.conf.get("default_card")
+        media = mkc.plan_media(a.media_dir, len(us)) if a.media_dir else None
+        _make(a, us, work, fun, media, [w[1] if w else t for w, t in zip(was, stems)], old, ops)
+        return 0
+    finally:
+        if not a.keep_work:
+            shutil.rmtree(work, ignore_errors=True)
+
+
 def _bof_sound(spec):
     """'auto' is a sound pulled off a STERN card (through the emulator); a .fun has no such
     catalogue the tools can reach, so it is the built-in synthetic click / chime here - what
@@ -1822,6 +2195,16 @@ def main(argv=None):
     s.add_argument("--workdir")
     s.add_argument("--cache-dir")
     s.add_argument("--keep-work", action="store_true")
+    s = sub.add_parser("update", help="put the games that changed, and the menu, into a finished multi-boot .fun")
+    s.add_argument("--fun", required=True, help="the multi-boot .fun to update")
+    s.add_argument("--primary", required=True)
+    s.add_argument("--extra", action=mkc._OrderedImage, default=[], metavar="FUN")
+    mkc._add_group_flags(s)
+    _add_conf_flags(s)
+    pu.add_update_flags(s)
+    s.add_argument("--workdir")
+    s.add_argument("--cache-dir")
+    s.add_argument("--keep-work", action="store_true")
     s = sub.add_parser("verify", help="read a multi-boot .fun back and rebuild every image")
     s.add_argument("--fun", required=True)
     s.add_argument("--primary", help="(recorded for the tab; the .fun carries everything checked)")
@@ -1864,13 +2247,15 @@ def main(argv=None):
     s.add_argument("--cache-dir")
     a = ap.parse_args(list(sys.argv[1:]) if argv is None else list(argv))
     try:
-        if a.cmd in ("plan", "build"):
+        if a.cmd in ("plan", "build", "update"):
             mkc.resolve_image_args(a)           # a.extra (members included) + a.groups
         if a.cmd == "plan":
             print_plan(make_plan(a))
             return 0
         if a.cmd == "build":
             return build_fun(a)
+        if a.cmd == "update":
+            return update_fun(a)
         if a.cmd == "inject":
             return inject_fun(a)
         if a.cmd == "verify":

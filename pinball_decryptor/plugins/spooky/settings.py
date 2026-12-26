@@ -35,11 +35,13 @@ Spooky's other Unity games (Beetlejuice, Scooby-Doo, Evil Dead, Texas
 Chainsaw) keep their defaults inside the game program, so they have no
 defaults this can change."""
 
+import gzip
 import os
 import re
 import subprocess
 import tarfile
 import tempfile
+import zlib
 
 from ..ap import settings as AP
 from ..bof import settings as BOF
@@ -142,12 +144,13 @@ def _pkg_scores(path, fmt):
              GPG_PASSPHRASES[fmt], "--decrypt", path],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         try:
-            with tarfile.open(fileobj=p.stdout, mode="r|gz") as tf:
+            # through GzipFile: tarfile's "r|gz" stops at the first gzip piece, and a multi-boot has several
+            with gzip.GzipFile(fileobj=p.stdout) as g, tarfile.open(fileobj=g, mode="r|") as tf:
                 for m in tf:
                     if m.name.lstrip("./") == HS_REL and m.isfile():
                         return tf.extractfile(m).read().decode(
                             "utf-8", "replace")
-        except (tarfile.TarError, OSError, EOFError):
+        except (tarfile.TarError, zlib.error, OSError, EOFError):
             pass
         finally:
             p.kill()

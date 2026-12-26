@@ -48,12 +48,13 @@ def test_the_finished_iso_is_read_back_with_the_jersey_jack_tool():
 
 
 def _plan(**kw):
-    t = NS(_loaded_card=OUT, _loaded_trees={"free": 1}, _backend=JJP, _busy=False)
+    t = NS(_loaded_card=OUT, _loaded_trees={"free": 1}, _backend=JJP, _busy=False, _updated_card=lambda f: OUT,
+           _update_label=lambda: "Update this ISO")
     t.__dict__.update(kw.pop("tab", {}))
     a = dict(menu=[], rebuild=["an image was replaced"], stale=[1],
              upd={"bytes": 6500000000, "files": {}}, refused=None, have_card=True, field=OUT)
     a.update(kw)
-    return mt.MultibootPanel._jjp_update_plan(t, **a)
+    return mt.MultibootPanel._file_update_plan(t, form(), **a)
 
 
 def test_the_dialog_offers_the_update_and_says_what_stays():

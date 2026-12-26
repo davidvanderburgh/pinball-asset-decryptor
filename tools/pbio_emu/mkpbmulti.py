@@ -5,7 +5,8 @@ A Pinball Brothers update, pb<something>.upd, is a gzipped tar the machine's S12
 stick (`zcat | tar xf - -U -C /`).  zcat reads gzip members one after another, so a multi-boot update is
 
     etc/pinball.conf, game/padboot/          the menu (one gzip member; `inject` replaces only this one)
-    game/padboot/files/<v>/                  the files of version <v> that differ from the first game's
+    game/padboot/files/<v>/                  the files of version <v> that differ from the first game's (one member
+                                             each, which says what is in it: `update` takes over the ones that stay)
     the first game's own update              byte for byte as the maker made it
 
 with no end-of-archive mark before the last part.  /etc/pinball.conf sends the machine's two start scripts to
@@ -19,6 +20,7 @@ The maker sends whole updates (gigabytes) and part-only ones (the programs and a
 
     mkpbmulti.py plan    --primary pbap141.upd --extra pbap145.upd
     mkpbmulti.py build   --primary A.upd --extra B.upd --selector-dir DIR --out pbap_multi.upd
+    mkpbmulti.py update  --primary A.upd --extra B2.upd --upd pbap_multi.upd
     mkpbmulti.py verify | inspect | inject  --upd pbap_multi.upd
 """
 import collections
@@ -38,6 +40,7 @@ for _p in (os.path.join(REPO_ROOT, "tools", "spike2_emu"), REPO_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 import diffmulti                                                    # noqa: E402
+import packupdate as pu                                             # noqa: E402
 from diffmulti import DiffMulti, Entry, Package, PROGRESS, Refused, safe_rel, say   # noqa: E402
 
 BOOT = "game/padboot"
@@ -79,28 +82,29 @@ class TarOut:
 
     def __init__(self, path):
         self.f = open(path, "wb")
-        self.z = None
+        self.z = pu.GzOut(self.f)
 
-    def member(self, level):
-        self.end()
-        self.z = zlib.compressobj(level, zlib.DEFLATED, 31)
+    def member(self, key, level):
+        self.z.begin(key, level)
 
     def end(self):
-        if self.z:
-            self.f.write(self.z.flush())
-        self.z = None
+        self.z.end()
+
+    def close(self):
+        self.z.close()
+        self.f.close()
 
     def head(self, name, size, mode):
         ti = tarfile.TarInfo(name)
         ti.size, ti.mode, ti.uname, ti.gname = size, mode, "root", "root"
         ti.mtime = int(diffmulti.time.time())
-        self.f.write(self.z.compress(ti.tobuf(tarfile.GNU_FORMAT, "utf-8", "surrogateescape")))
+        self.z.write(ti.tobuf(tarfile.GNU_FORMAT, "utf-8", "surrogateescape"))
 
     def add(self, name, data, mode=0o644):
         """*data*: bytes, or the path of a file"""
         if isinstance(data, bytes):
             self.head(name, len(data), mode)
-            self.f.write(self.z.compress(data))
+            self.z.write(data)
             return self.pad(len(data))
         size = os.path.getsize(data)
         with open(data, "rb") as f:
@@ -113,25 +117,17 @@ class TarOut:
             data = src.read(min(CHUNK, left))
             if not data:
                 raise Refused("%s ended early" % name)
-            self.f.write(self.z.compress(data))
+            self.z.write(data)
             left -= len(data)
         self.pad(size)
 
     def pad(self, size):
         if size % 512:
-            self.f.write(self.z.compress(b"\0" * (512 - size % 512)))
+            self.z.write(b"\0" * (512 - size % 512))
 
-    def raw(self, src, size):
-        """*size* bytes of the open file *src* as they are"""
-        self.end()
-        left = size
-        while left:
-            data = src.read(min(CHUNK, left))
-            if not data:
-                raise Refused("the update ended early")
-            self.f.write(data)
-            PROGRESS.add(len(data))
-            left -= len(data)
+    def raw(self, src, at, size):
+        """*size* bytes of the open file *src* from *at* as they are"""
+        self.z.copy(src, at, size, PROGRESS)
 
 
 class Counted:
@@ -183,6 +179,7 @@ class PbPackage(Package):
     full = True
     over = None                                 # the whole update this part-only one is laid over
     own_files = ()                              # what this update itself holds
+    others = ()                                 # what it holds beside the game's folder: (name, size, digest)
 
 
 class PbMulti(DiffMulti):
@@ -260,12 +257,22 @@ class PbMulti(DiffMulti):
             raise Refused("%s holds a link where a game file should be (%s)" % (base, links[0]))
         p = PbPackage(path, title, TITLES[title].name, version_of(base), files)
         p.own_files = files
+        p.others = [(n, e[0], e[1]) for n, e in names.items() if not n.startswith(root)]
         # a part-only one has the programs and what changed; a whole one all the films and sounds the game plays
         p.full = sum(r.endswith((".mp4", ".ogg", ".wav")) for r in files) >= 20 and p.size > FULL_MIN
         return p
 
+    def content(self, pkg):
+        """The first game's update goes in whole, with what it holds beside the game's folder"""
+        return pu.content_id([(r, e.size, e.digest) for r, e in (pkg.own_files or pkg.files).items()]
+                             + [("/" + n, size, digest) for n, size, digest in pkg.others])
+
     def check(self, pkgs):
+        if pkgs[0].kept:                        # an update that changes no game: they were checked when it was built
+            return
         for i, p in enumerate(pkgs):
+            if p.kept:
+                continue
             lost = [n for n in ("pinprog", "vidprog") if n not in p.files]
             if lost and (p.full or i == 0):
                 raise Refused("image %d (%s) has no %s in it" % (i, p.base, " and no ".join(lost)))
@@ -274,6 +281,8 @@ class PbMulti(DiffMulti):
             raise Refused("%s is a part-only update and %s a whole one: put the whole one first (any card can be the "
                           "one the menu starts on)" % (pkgs[0].base, whole.base))
         for i, p in enumerate(pkgs[1:], 1):
+            if p.kept:
+                continue
             if whole and not p.full:
                 p.files = collections.OrderedDict(whole.files)
                 p.files.update(p.own_files)
@@ -294,7 +303,7 @@ class PbMulti(DiffMulti):
 
     def packed(self, pkg, d):
         """media does not shrink; programs come out at about a third"""
-        return sum(pkg.files[r].size // (1 if r.endswith(SHARED) else 3) for r in d.changed)
+        return 0 if pkg.kept else sum(pkg.files[r].size // (1 if r.endswith(SHARED) else 3) for r in d.changed)
 
     def machine_free(self, pkgs, diffs, total):
         need = sum(d.size + sum(e.size for r, e in p.files.items() if not r.endswith(SHARED))
@@ -324,49 +333,52 @@ class PbMulti(DiffMulti):
     # ------------------------------------------------------------ writing
     @staticmethod
     def add_menu(t, title, menu):
-        t.member(6)
+        t.member("menu", 6)
         t.add(CONF, conf_text(title).encode("ascii"))
         for rel, (data, mode) in menu.items():
             t.add("%s/%s" % (BOOT, rel), data, mode)
         t.end()
 
     def write(self, out, pkgs, slugs, diffs, menu):
-        wanted = collections.OrderedDict()              # source update -> {its member: [names in this one]}
+        have = {p.key: p for p in pu.pieces(self.old.path)} if self.old else {}
+        todo = []                                       # (package, slug, its Diff, its key, its piece in the old file)
         for p, s, d in zip(pkgs[1:], slugs, diffs):
-            for rel in d.changed:
-                src, name = p.files[rel].ref
-                wanted.setdefault(src, {}).setdefault(name, []).append("%s/files/%s/%s" % (BOOT, s, rel))
-        PROGRESS.start(sum(os.path.getsize(s) for s in wanted) + os.path.getsize(pkgs[0].path),
-                       "copying the files that differ")
+            key = self.piece_key(p, s, d)
+            if p.kept and key not in have:
+                raise Refused("the files of %s are not whole in this multi-boot, and its own update is not on this "
+                              "computer: put it back first" % p.base)
+            todo.append((p, s, d, key, have.get(key)))
+        PROGRESS.start(sum(got.size if got else os.path.getsize(p.path) for p, _s, _d, _k, got in todo)
+                       + os.path.getsize(pkgs[0].path), "copying the files that differ")
         t = TarOut(out)
         try:
             self.add_menu(t, pkgs[0].title, menu)
-            for src, names in wanted.items():
-                PROGRESS.step("copying the files of %s that differ" % os.path.basename(src))
-                t.member(1)
-                done = set()
-                for tf, m in walk(src):
-                    if not m.isreg():
-                        continue
-                    name = tar_rel(m.name, src)
-                    to = names.get(name, ())
-                    if not to or name in done:
-                        continue
-                    done.add(name)
-                    if len(to) == 1:
-                        t.stream(to[0], tf.extractfile(m), m.size, m.mode & 0o777 or 0o644)
-                    else:
-                        data = tf.extractfile(m).read()
-                        for n in to:
-                            t.add(n, data, m.mode & 0o777 or 0o644)
-                if set(names) - done:
-                    raise Refused("%s changed while it was read" % os.path.basename(src))
-                t.end()
+            for p, s, d, key, got in todo:
+                PROGRESS.step("copying the files of %s that differ" % p.base)
+                if got:
+                    with open(self.old.path, "rb") as f:
+                        t.raw(f, got.at, got.size)
+                else:
+                    self.add_version(t, p, s, d, key)
             PROGRESS.step("copying %s" % pkgs[0].base)
             with open(pkgs[0].path, "rb") as f:
-                t.raw(f, os.path.getsize(pkgs[0].path))
+                t.raw(f, 0, os.path.getsize(pkgs[0].path))
         finally:
-            t.f.close()
+            t.close()
+
+    @staticmethod
+    def add_version(t, p, slug, d, key):
+        """The files of *p* that differ from the first game's, as one piece.  All are in its own update: what a
+        part-only one takes from the whole one it is laid over is the first game's."""
+        names = {p.files[rel].ref[1]: "%s/files/%s/%s" % (BOOT, slug, rel) for rel in d.changed}
+        t.member(key, 1)
+        for tf, m in walk(p.path):
+            to = names.pop(tar_rel(m.name, p.path), None) if m.isreg() else None
+            if to:
+                t.stream(to, tf.extractfile(m), m.size, m.mode & 0o777 or 0o644)
+        if names:
+            raise Refused("%s changed while it was read" % p.base)
+        t.end()
 
     # ------------------------------------------------------------ read back
     def _menu(self, path):
@@ -397,10 +409,9 @@ class PbMulti(DiffMulti):
         try:
             self.add_menu(t, title, menu)
             with open(path, "rb") as f:
-                f.seek(n)
-                t.raw(f, size)
+                t.raw(f, n, size)
         finally:
-            t.f.close()
+            t.close()
 
     def verify_files(self, path, bad):
         title, _conf, menu, _n = self._menu(path)
@@ -418,8 +429,8 @@ class PbMulti(DiffMulti):
                         got[rel.split("/")[3]] += 1
                     elif rel.startswith("game/%s/" % title):
                         game.add(rel.split("/", 2)[2])
-        except Refused as e:
-            bad.append(str(e))
+        except (Refused, EOFError) as e:
+            bad.append(str(e) or "the file is cut short")
         for s, n in want.items():
             if got[s] != n:
                 bad.append("version %s has %d files in it, not %d" % (s, got[s], n))

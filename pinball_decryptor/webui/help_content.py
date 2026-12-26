@@ -5829,9 +5829,10 @@ BOF_MODES_HELP = [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
         "a mode's start shots.",
         WATCH_TIP,
-        "**Build** writes a folder with the mode runtime and your modes. On Labyrinth, pick that folder as "
-        "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start. "
-        "Dune's and Winchester's machines can't take them yet, so on those games try them in the emulator.",
+        "On Dune and Winchester, the Write tab puts your modes into the update it builds. Install that update "
+        "from a USB stick, like any other. To take the modes out again, install the stock update.",
+        "On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as "
+        "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.",
     ]),
 ]
 

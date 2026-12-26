@@ -445,6 +445,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.portshots" \
     --hidden-import "pinball_decryptor.plugins.stern.portchallenge" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_framework" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_blocks" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_reader" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_scan" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_scan_c" \

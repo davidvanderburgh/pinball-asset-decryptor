@@ -674,9 +674,19 @@ function CommentBox({ anchor, words, onChange, close }) {
 // ------------------------------------------------------------------ values and conditions
 // A slot: empty, it is a hole to drop a value into (or press for a menu); filled, the value's
 // own block, which can hold slots of its own.
+// PAD-2537: a number just put in a slot is ready to type over: its box takes the keys with the whole number highlighted.
+function typeOver(root, path, tpl) {
+  if (tpl.k !== "num" || !root) return;
+  // the second frame: the box is drawn by then, and holds the new number when it took another number's place
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const box = root.querySelector(`[data-bk-slot="${path.join("/")}"] input`);
+    if (box) { box.focus({ preventScroll: true }); box.select(); }
+  }));
+}
 function slotMenu(e, kind, ed, path) {
+  const root = e.currentTarget.closest(".bk-ws, .rc-grid") || document;
   const conds = () => condTemplates(ed.ch).map((t) => ({ label: COND_WORDS[t.k], onClick: () => ed.set(path, t) }));
-  const values = () => valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).map((t) => ({ label: valueTplWord(ed.ch, t), onClick: () => ed.set(path, t) }));
+  const values = () => valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).map((t) => ({ label: valueTplWord(ed.ch, t), onClick: () => { ed.set(path, t); typeOver(root, path, t); } }));
   openMenu(e.currentTarget, kind === "bool" ? conds() : kind === "any" ? [...values(), ...conds()] : values());   // PAD-2413: any = both
 }
 
@@ -1199,7 +1209,7 @@ export function dropZone(ed) {
       dragging = null;
       ed.setOver(null);
       if (!to) return;
-      if (to.slot) { ed.set(to.slot, clone(tpl)); popSlot(zone, to.slot); return; }
+      if (to.slot) { ed.set(to.slot, clone(tpl)); popSlot(zone, to.slot); typeOver(zone, to.slot, tpl); return; }
       const n = tpl.hat ? (ed.prog.scripts || []).length : 0;
       if (tpl.hat) ed.addScript(clone(tpl.hat));
       else ed.addToTarget(clone(tpl));

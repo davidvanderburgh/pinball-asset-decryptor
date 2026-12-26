@@ -305,6 +305,46 @@ parts)   # PAD-2505 (partsproof.sh): one mode with its own sounds, lights and `s
     [ "$(started)" -gt "$n" ] && { echo "[play] started after drain $round"; break; }
   done
   sleep 12 ;;
+rules)   # PAD-2506 (rulesproof.sh): RULE_X placed over, counted as completed, RULE_Y held off, then let through
+  n() { grep -acE "$1" $L; }; ANS="start a mode: .* (not )?started|start a mode: .*(turned away|did not|no answer)"
+  seen() { local k; for k in $(seq 1 "$3"); do [ "$(n "$1")" -gt "$2" ] && return 0; sleep 1; done; return 1; }
+  res() { echo "[rules] $1: $([ "$2" = 0 ] && echo PASS || echo FAIL) $(grep -aE "$3" $L | tail -1 | cut -c1-190)"; }
+  if [ "$RULES" = own ]; then
+    seen "OWN TEST START" 0 30; res "a mode of ours is the game" $? "OWN TEST START"
+    b=$(n "block: "); ask "$RULE_Y"; seen "block: " "$b" 15; res "$RULE_Y held off in our game" $? "block: "
+    sleep 6; [ "$(n "follow: .*\(it runs now\)")" = 0 ]; res "none of the game's modes ran" $? "follow: "
+  elif [ "$RULES" = done ]; then
+    ask "$RULE_X"; seen "start a mode: .* started" 0 15; res "$RULE_X starts" $? "start a mode: .*"
+    for k in $(seq 1 "${DONE_ROUNDS:-6}"); do [ "$(n "DONE TEST START")" -gt 0 ] && break; sws "${DONE_SWS:-$SHOT_SWS}" "${DONE_GAP:-2}"; done
+    for k in 1 2 3; do seen "DONE TEST START" 0 8 && break; drain > /dev/null; done
+    seen "DONE TEST START" 0 2; res "DONE TEST after $RULE_X completed" $? "DONE TEST START"
+  elif [ "$RULES" = wizard ]; then
+    sws "${TRIGGER_SW:-$SHOT_SWS}|$SHOT_SWS" 1; seen "WIZ TEST START" 0 10; res "WIZ TEST starts" $? "WIZ TEST START"
+    # nothing of the game's in its way: it starts at once; else it waits, and the shots go on
+    for k in 1 2 3 4 5; do seen "game wizard .*: started for player" 0 8 && break; sws "$SHOT_SWS" 1; done
+    seen "game wizard .*: started for player" 0 1; res "the game's mini-wizard handed over" $? "game wizard .*player"
+    sleep 12; pgrep -x game > /dev/null; res "the game plays on" $? "game wizard .*player"
+  elif [ "$RULES" = extras ]; then   # the mode's own start, then its shots one by one, then its end
+    sws "${TRIGGER_SW:-$SHOT_SWS}|$SHOT_SWS" 1; seen "EXTRAS TEST START" 0 10; res "EXTRAS TEST starts" $? "EXTRAS TEST START"
+    sleep 6; sws "$SHOT_SWS" 6; seen "EXTRAS TEST (END|OVER)" 0 40; res "EXTRAS TEST ends" $? "EXTRAS TEST (END|OVER)"
+    sleep 8; pgrep -x game > /dev/null; res "the game plays on" $? "EXTRAS TEST (END|OVER)"
+  else
+    w=0; if [ "$RULES" != with ]; then
+    ask "$RULE_X"; seen "PLACE TEST START" 0 15; res "ours in place of $RULE_X" $? "PLACE TEST START"
+    seen "DONE TEST START" 0 25; res "DONE TEST after it completed" $? "DONE TEST START"
+    b=$(n "block: "); w=$(n "WITH TEST START"); ask "$RULE_Y"; seen "block: " "$b" 8; res "$RULE_Y held off while ours runs" $? "block: "
+    sleep 4; [ "$(n "WITH TEST START")" = "$w" ] && [ "$(n "block: ")" -gt "$b" ]; res "$RULE_Y did not start" $? "start a mode: .*"
+    seen "DONE TEST (END|OVER)" 0 25
+    fi
+    sleep 2; ask "$RULE_Y"; seen "WITH TEST START" "$w" 12; res "control: $RULE_Y starts, WITH TEST beside it" $? "WITH TEST START"
+    sleep 5
+    # a mode may end with the ball, or last to its own end: drained past the ball save, up to the game's end
+    for k in $(seq 1 "${WITH_DRAINS:-4}"); do [ "$(n "WITH TEST (END|OVER)")" -gt 0 ] && break
+      if [ "${TILT:-0}" = 1 ]; then for t in 1 2 3 4; do $P sw "$SLOT" "TILT PENDULUM"; sleep 2; done   # a tilted ball is not served back
+      else sws "$EARLY_SWS" 1; sws "$SHOT_SWS" 1; fi; seen "WITH TEST (END|OVER)" 0 "${SAVE_WAIT:-25}" && break; echo "[play] drain $k: $(drain)"; sleep 8; done
+    [ "$(n "WITH TEST (END|OVER)")" -gt 0 ]; res "WITH TEST ends with it" $? "WITH TEST (END|OVER)"
+  fi
+  sleep 4; touch "/tmp/rules_done.$SLOT" ;;
 startall)   # PAD-2379 (MODE_LIST="rule 1|gmode 4|...", s3shots.py writes it): every mode of the game's the port lists,
   # started one after another in this one game by its own start (startmode.go), SHOT_SW pressed before and in each
   # MODE_RETRY=1: a mode turned away (a longer one still runs) is asked for once more in a new game

@@ -211,6 +211,14 @@ def _title_key(what):
     return probe
 
 
+def _holds_modes(mfr):
+    """The game's own modes and multiballs wait while one of ours runs (PAD-2487)."""
+    if mfr.key in ("stern", "jjp"):             # parity: dispatch, each has a runtime of its own that does it
+        return mfr.key == "jjp" or mfr.current_era in ("spike2", "spike3")
+    from pinball_decryptor.plugins import mode_forms
+    return "game_modes" in mode_forms.mode_form(mfr)
+
+
 def _mode_key(*keys):
     """Keys of a mode file (tools/jjp_emu/MODES.md) that some title of the maker takes (PAD-2492)."""
     def probe(mfr):
@@ -245,13 +253,24 @@ def _mode_part(part, *keys):
 
     def probe(mfr):
         if mfr.key != "stern":                  # parity: dispatch, Stern's form has a gate for each part
-            return others(mfr) or (part == "lights" and _rules_lamps(mfr))
+            return bool(keys) and others(mfr) or (part == "lights" and _rules_lamps(mfr))
         if mfr.current_era == "spike1":         # parity: dispatch, the shared rules core lights lamps and waits there
             return part == "stack" or (part == "lights" and _rules_lamps(mfr))
         if mfr.current_era == "spike2":         # parity: dispatch, most Spike 2 builds offer all three
             return others(mfr)
-        return mfr.current_era == "spike3" and all(p.can(part) for p in newest_spike3())  # parity: dispatch
+        return mfr.current_era == "spike3" and all(_settled(p, part) for p in newest_spike3())  # parity: dispatch
     return probe
+
+
+def _settled(profile, part):
+    """Whether a title offers a part of a mode, or its own machine or game has nothing to offer it with (PAD-2506):
+    a voice with no numbers, a machine with no such coil, a game with no mini-wizards."""
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    if profile.can(part) or profile.limit(part):
+        return True
+    if part in MP.HARDWARE_PARTS and part not in MP.MACHINE_HARDWARE.get(profile.game_dir, MP.HARDWARE_PARTS):
+        return True
+    return part == "wizard" and profile.game_dir in MP.NO_GAME_WIZARDS
 
 
 def _rules_lamps(mfr):
@@ -467,8 +486,10 @@ CORE_ROWS = [
     ("Saved progress", _cap("modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")),
     # PAD-2494: Stern's own page, and the .stock editor every other maker's Modes page shares
     ("Change the game's own modes", _own_modes),
+    # Stern: pm_block_game_modes, in the same mode runtime on both; the rest: tools/spooky_emu/modes/game_holds.py
+    ("Hold off the game's own modes", _holds_modes),                            # PAD-2487
     # PAD-2492: what a custom mode's file can say (tools/jjp_emu/MODES.md)
-    ("Start after the game's modes", _mode_key("start_all")),
+    ("Start after the game's modes", _mode_part("done", "start_all")),
     ("Mode sounds by music mode", _mode_key("sound_by_mode")),
     ("Picture or clip in a mode", _mode_key("picture", "video")),
     ("Clip at the end of a mode", _mode_key("video_end")),
@@ -478,6 +499,15 @@ CORE_ROWS = [
     ("A mode's own sounds", _mode_part("own_sound", "sound_start")),
     ("A mode's lights", _mode_part("lights", "lamps")),
     ("Keep a mode and the game's multiball apart", _mode_part("stack", "game_modes")),
+    # PAD-2506: when a mode starts beside the game's own, and what of the machine it may use
+    ("Start in place of a game mode", _mode_part("place", "in_place_of")),
+    ("Start after a number of the game's modes", _mode_part("done", "start_all_count")),
+    ("Run alongside a game mode", _mode_part("with")),
+    ("Hand over the game's own mini-wizard", _mode_part("wizard")),
+    ("Spoken countdown in a mode", _mode_part("countdown")),
+    ("The game's light shows in a mode", _mode_part("shows")),
+    ("Shaker in a mode", _mode_part("shaker")),
+    ("Held coils in a mode", _mode_part("coils", "coil_hold")),
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
@@ -520,7 +550,6 @@ NATIVE = [
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
@@ -547,6 +576,11 @@ CANT = [
     ("Emulator save states", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
+    ("Remote buttons", {"Pedretti"},
+     "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
+     "press to the game (PAD-2373)"),
+    ("Hold off the game's own modes", {"CGC", "Pedretti", "Spike 1"},
+     "our modes there can't see the game's own modes, so they can't keep one from starting (PAD-2487)"),
     ("Room on the card checked before a build starts", {"AP", "PB", "Pedretti", "Spooky"},
      "a build there is an update file that can be any size, so there is no card for it to outgrow (PAD-2515)"),
     ("Flash", {"AP", "BoF", "DP", "PB", "Pedretti"},

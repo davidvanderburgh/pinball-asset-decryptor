@@ -35,7 +35,7 @@ WAYS = {
     'remote_access': ('build', 'send', 'card'),
     'wifi': ('build', 'send', 'card', 'machine'),
     'buttons': ('build', 'send', 'card', 'machine'),
-    'buttons_cgc': ('build', 'send'),                   # PAD-2513: a Chicago Gaming game
+    'buttons_built': ('build', 'send'),                 # PAD-2513: every machine but Stern's
     'score_feed': ('build', 'send'),
     'room_lights': ('build', 'send'),
 }
@@ -45,7 +45,7 @@ WAY_NOTES = {
     'wifi': 'Straight onto a card or the machine puts the Wi-Fi files on; the menu wording without "2.4GHz" is '
             'inside the game program and comes with the next build or Send.',
     'buttons': '',
-    'buttons_cgc': '',
+    'buttons_built': '',
     'score_feed': 'The score feed is part of the code PAD builds into the game, so it needs a build: it cannot be '
                   'put straight onto a card or a machine.',
     'room_lights': 'The machine tells the lights with code PAD builds into the game, so it needs a build.',

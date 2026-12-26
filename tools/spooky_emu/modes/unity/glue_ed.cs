@@ -48,6 +48,14 @@ public static class Glue {
     public static void FlippersOn() { G.autoactions.enable_flippers(); if (lowerWas) G.autoactions.enable_lower_flipper(); }
     public static void FlippersKeepOff() { }
     public static List<string> CoilNames() { return coilControl.coils != null ? coilControl.coils.Keys.ToList() : new List<string>(); }
+    // PAD-2373: a remote button, as the game's loop takes a switch from the board
+    // (cabinet buttons are asked for a second time: the "state" answer comes from here too, as the board
+    // would truthfully say the switch is up)
+    public static void SetSwitch(int n, bool on) {
+        var m = warden.switchMakeString(n, on); G.processMessage(m.Item1, m.Item2);
+        if (!on) return;
+        warden.keystates[n] = 1; G.processMessage("state", n);
+    }
     public static bool SwitchHeld(int n) { return switches.getState(n); }
     // the game's own hold: a mode in its ball search's suppressor list (its video mode does the same)
     public static void SearchPause(bool on) {
@@ -82,7 +90,7 @@ public static class Glue {
     static List<Sw> sw;
     static Dictionary<string, string> paths;
 
-    static ed G { get { return switches.game; } }
+    internal static ed G { get { return switches.game; } }
 
     // ---- PAD-2368: the game's own modes, changed (PadStock.cs)
     static Detour stockScore;

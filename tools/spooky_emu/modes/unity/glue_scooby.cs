@@ -59,6 +59,8 @@ public static class Glue {
     public static List<string> CoilNames() { CoilNum(""); return coilNums.Keys.ToList(); }
     public static void FlippersKeepOff() { if (Warden.flipper_state != Warden.Flipper_States.DISABLED) Warden.disable_flippers(); }
     // a switch's level as the game keeps it (Switches.active, set by the board's switch messages)
+    // PAD-2373: a remote button, as the board's reader sets a switch
+    public static void SetSwitch(int n, bool on) { global::Switches.set_switch(n, on); }
     public static bool SwitchHeld(int n) { var a = global::Switches.active; return a != null && n >= 0 && n < a.Count && a[n]; }
     // the game's ball search held off (Base_mode's own disable_ball_search, mode 9), and given back as it was
     static System.Reflection.FieldInfo searchField;

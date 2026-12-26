@@ -558,12 +558,19 @@ def _ports_with_shaker():
 def test_every_latest_build_with_a_shaker_has_its_lines_and_is_proven():
     """MACHINE_HARDWARE's shaker titles, each at its newest port: the lines the runtime needs for its shape of the
     game's call, and SHAKER_PROVEN (a mode file's shakes seen reach the board in the emulator)."""
-    newest = {}
-    for path in PORTS.glob("*.port"):
-        game, ver = path.stem.rsplit("-", 1)
-        if game not in newest or tuple(map(int, ver.split("."))) > tuple(map(int, newest[game].split("."))):
-            newest[game] = ver
-    want = sorted("%s-%s" % (g, newest[g]) for g, parts in MP.MACHINE_HARDWARE.items() if "shaker" in parts)
+    def shakers(folder):
+        newest = {}
+        for path in folder.glob("*.port"):
+            game, ver = path.stem.rsplit("-", 1)
+            if game not in newest or tuple(map(int, ver.split("."))) > tuple(map(int, newest[game].split("."))):
+                newest[game] = ver
+        return sorted("%s-%s" % (g, v) for g, v in newest.items() if "shaker" in MP.MACHINE_HARDWARE.get(g, ()))
+    spike3 = shakers(PORTS / "spike3")                                   # PAD-2506: all but the Home Edition, which has none
+    assert len(spike3) == 8
+    for key in spike3:
+        assert MP._shaker_lines_found(MP.read_port(str(PORTS / "spike3" / (key + ".port")))), key
+        assert key + "/spike3" in MP.SHAKER_PROVEN, key
+    want = shakers(PORTS)
     assert len(want) == 50          # Godzilla LE (PAD-414), the twenty the ticket named and 28 more titles (PAD-474), D&D LE (PAD-713)
     have = _ports_with_shaker()
     for key in want:

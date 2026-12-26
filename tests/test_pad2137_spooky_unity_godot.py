@@ -114,7 +114,7 @@ def test_unity_game_type_and_online_json(cs):
 
 
 def test_unity_won_rule(cs):
-    st = _body(cs, "    void Stop(CMode m, string why)", "\n    }\n")
+    st = _body(cs, "    internal void Stop(CMode m, string why)", "\n    }\n")
     assert '(why == null && m.Complete > 0 && m.Made >= m.Complete) || why == "won"' in st
     assert 'why.StartsWith("end shot", StringComparison.Ordinal)' in st
     assert '(why == "time ran out" && m.EndShots.Count == 0 && m.Complete <= 0)' in st

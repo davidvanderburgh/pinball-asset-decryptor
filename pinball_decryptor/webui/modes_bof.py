@@ -25,6 +25,7 @@ from . import emulate_bof_core as bof
 from ..plugins import mode_sounds as MSND
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
+from .modes_share import share
 from .modes_places import places   # PAD-2367
 from .tabs.base import rpc
 
@@ -32,7 +33,7 @@ from .tabs.base import rpc
 SETTINGS_KEY = "bof_modes"
 
 
-class BofModesMixin(places("bof", lambda: BM)):
+class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM)):
     _bof_label = ""
     _bof_file = ""
     _bof_build = None
@@ -123,6 +124,7 @@ class BofModesMixin(places("bof", lambda: BM)):
             st["video"] = self._bof_video_state() if st["kind"] == "video" else None
             st["title_cfg"] = dict(BM.read_title(self._bof_label))
             st["music_modes"] = MSND.names_on_form(self)          # PAD-2492: sound_by_mode
+            st["film"] = self._bof_film_state()
             st["folder"] = BM.title_dir(self._bof_label)
             st["names"] = {k: BM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
                                                                            "coil_pulse", "coil_hold", "events",
@@ -234,6 +236,10 @@ class BofModesMixin(places("bof", lambda: BM)):
                   "no_build": BM.build_why(self._bof_label),
                   "try_need": "Pick the game's .fun under Build first",
                   "install_note": BM.install_note(self._bof_label)})
+        if BM.route(self._bof_label) == "update":           # PAD-2498: Write puts them in the update
+            b.update({"iso": card, "out": "", "in_project": True, "head": "Put the modes into the update",
+                      "sub": "the Write tab does it when it builds the update", "button": "Go to Write",
+                      "tip": "Checks the modes and opens the Write tab", "try_need": "Pick the game's .fun first"})
         return b
 
     def _bof_publish(self, **parts):
@@ -404,11 +410,18 @@ class BofModesMixin(places("bof", lambda: BM)):
         if b.get("no_build"):
             raise ValueError(b["no_build"])
         out = b.get("out") or ""
-        if not out:
+        if not out and not b.get("in_project"):
             raise ValueError("Say where the modes folder goes first")
         modes, problems = BM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
+        if b.get("in_project"):
+            msg = "The modes are ready. Write the update to get them onto the machine."
+            self._bof_build = {"lines": [], "done": True, "ok": True, "msg": msg}
+            self.log("Barrels of Fun modes: " + msg, "info")
+            self._bof_publish(build=self._bof_build_state())
+            self.window.select_tab("write")
+            return
         self._bof_running = True
         self._bof_build = {"lines": [], "done": False, "ok": False, "msg": "Writing the folder...",
                            "started": time.time(), "modes": len(modes), "pct": 0}
@@ -463,7 +476,7 @@ class BofModesMixin(places("bof", lambda: BM)):
         label = self._bof_need()
         fun = self._bof_build_state().get("iso") or ""
         if not fun or not os.path.isfile(fun):
-            raise ValueError("Pick the .fun of %s first (under Build)" % BM.display_name(label))
+            raise ValueError("Pick the .fun of %s first" % BM.display_name(label))
         _modes, problems = BM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))

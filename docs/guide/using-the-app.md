@@ -98,6 +98,8 @@ The **?** in the top bar opens the tips for the tab you are on.
 - **Is it the right card?** For a Stern Spike 2 card the page shows what
   the machine shows as it starts: the game's loading screen, or a
   multi-boot card's menu.
+- **A multi-boot from any maker** shows its boot menu and names its games
+  here. The Multi-boot tab loads it, and My machines names the games on its row.
 - **Card details** lists firmware, edition, games, asset counts and
   partitions. **Copy** is for bug reports.
 - **Official release** (Stern Spike 2) says whether the card is Stern's
@@ -406,6 +408,7 @@ original has it.
   - Drag the box on the picture to choose what stays. It has the slot's shape, so there are no black bars. **Whole picture** crops nothing.
   - **In the slot** shows the result, and **Play the part** plays it.
   - The part is saved in the project's `Cut clips` folder. Your own file is not changed.
+- **Draft from a movie…** finds a part of your own movie for every clip, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
 
@@ -534,6 +537,7 @@ tab, and Write puts it on the card. Which of them you see depends on the
 machine, and each tab's **?** explains its own controls.
 
 - **Search by content (Images and Video):** tick it, then type what a picture or clip shows, like *explosion* or a character's name. PAD looks at every picture and clip once, on your computer, and keeps what it learned in the project folder.
+- **Animations on Images:** a picture that is one frame of an animation says which one. **Play animation** shows the original beside yours. Stern, Barrels of Fun, Looney Tunes and American Pinball games have this.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
 - **Fan out on Scenes:** spreads the scene's layers apart so you can see what is under what. Click a layer to pick it, and the scene folds flat again.
@@ -682,6 +686,27 @@ if you have never split a song or used another AI tool). It needs about 6 GB
 of free memory while it works. The subject finder is
 [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) and runs on
 [ONNX Runtime](https://onnxruntime.ai); both have the MIT license.
+
+### Draft from a movie (a first retheme)
+
+On the Video tab, press **Draft from a movie…**. Choose your movie, your songs
+or both, then press **Make the draft**. PAD proposes a part of the movie for
+every clip and a part of a song for every piece of music.
+
+- Each part is as long as the clip it replaces, and has the slot's shape. **Match** says how much it looks like the game's clip: Good, Fair or Weak.
+- The game's clip and yours play side by side. Pick **Keep** or **Drop** for each one. **Another** shows the next best part, and **Change…** opens the movie so you can pick the moment, the length and the crop yourself.
+- The keys K, D and A do the same as **Keep**, **Drop** and **Another**.
+- **Keep these** keeps every row in the list you have not decided on. Show only **Good** first to keep just the good ones.
+- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the songs.
+- Clips you have replaced already are left alone, unless you tick **Also draft what I have replaced already**. Clips with see-through parts get no proposal.
+
+A whole movie takes 10 to 20 minutes, and you can close the window while it
+works. The draft is kept with the project, so you can go on another day. HDR
+movies work too. Movies with copy protection, such as a disc you have not
+ripped, cannot be read.
+
+It all happens on your computer, on the processor, and nothing is uploaded. It
+uses the same picture model as **Search by content**, which downloads once.
 
 ### Edit pixels (small pictures, Sonic's ring displays)
 
@@ -848,6 +873,9 @@ card image with every change since the extract, from every session.
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
+- **Player names** (Phone page, every machine with **Score feed**): type up to four on the phone before a game.
+  The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
+- **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.
 - **League night** (Network tab, machines with **Score feed**) runs a night for 2 or more players.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
@@ -869,6 +897,9 @@ card image with every change since the extract, from every session.
   version, use *Transfer Mods to New Version*.
 - **Picks are converted ahead of time.** While the app is idle it converts
   your picked sounds, clips and pictures, so a build starts sooner.
+- **Your project goes with the build.** A card or update PAD writes carries your settings and custom modes,
+  so extracting it later gives them back. **Minimum**, **Standard** (on by default) and **Full** pick how
+  much goes in. Spike 1, Bon Jovi and Alice can't carry it.
 - **Modified Files** previews what the build packs. Click a header to
   sort; **Export CSV** saves the list.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the

@@ -29,6 +29,7 @@ import { usedShots, formOf } from "./modes_views.js";
 import { LayoutEditor } from "./modes_layout.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
 import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
+import { ShareMenu, FilmButtons, ShareDialogs } from "./modes_share.js";   // PAD-2485
 import { useModeOrder } from "./modes_order.js";   // PAD-2263
 import { WatchStrip } from "./modes_watch.js";   // PAD-2392
 import { useFolders, NewFolderButton } from "./modes_groups.js";   // PAD-2264
@@ -562,6 +563,7 @@ function ModeList({ j, onNew }) {
         <${Button} size="sm" kind="ghost" disabled=${!j.open} onClick=${() => { const place = NS + ":" + j.label, fn = j.open; Promise.resolve(call(R("delete"))).then((gone) => { if (gone) keepFolds(place, fn, []); }); }}>Delete<//>
       </div>
       ${["spk", "pb", "bof", "apm", "dpm"].includes(j.ns) ? html`<div class="row wrap" style="gap:6px;margin-top:6px"><${SpkNewVideo} j=${j} full=${full} /></div>` : null}
+      <div style="margin-top:6px"><${ShareMenu} j=${j} ns=${NS} full=${full} /></div>
       <div style="margin-top:8px"><${Button} size="xs" kind="ghost" icon="folder" title=${j.folder} onClick=${() => call(R("reveal"), "folder")}>Open the mode folder<//></div>
       <${Packs} j=${j} full=${full} />
     </div>
@@ -612,14 +614,16 @@ function FormGroups({ j, have }) {
   const editor = j.layout && j.layout.mode;
   // a group whose every key the title cannot do (Picture and video on Alice Cooper and the pinHeck
   // DMD games, PAD-1469) is not drawn at all
-  return (j.groups || []).filter((g) => g.keys.length).map((g) => html`<div class="jjpm-group" key=${g.title}>
+  const groups = (j.groups || []).filter((g) => g.keys.length);
+  const pic = groups.find((g) => g.keys.includes("video") || g.keys.includes("picture"));   // PAD-2485: the film's buttons go under it
+  return groups.map((g) => html`<div class="jjpm-group" key=${g.title}>
     <div class="jjpm-gt">${g.title}</div>
     ${editor && g.keys.includes("panel_at") ? html`<${ModeLayout} j=${j} screen="mode" title="Its screen"
       hint="Its panel, title, total and timer, and its picture and video, over the game's screen: drag them where you want them." />` : null}
     ${g.keys.filter((k) => !(editor && MODE_PLACES.has(k))).map((k) => html`<${Row} key=${k} k=${k} meta=${meta[k]} value=${f[k]} j=${j} have=${have} />`)}
     ${editor && g.keys.includes("progress_at") ? html`<${ModeLayout} j=${j} screen="progress" title="Its progress board"
       hint="Each progress picture's place: in the shared box, or a box of its own." />` : null}
-  </div>`);
+  </div>${g === (pic || groups[groups.length - 1]) ? html`<${FilmButtons} j=${j} ns=${NS} />` : null}`);
 }
 
 // PAD-1384: the pages of a blocks or C++ mode; a form mode is its Settings. PAD-2221: and every kind's Notes, last.
@@ -946,6 +950,7 @@ export function JjpModes({ s }) {
       </div>` : null}
     ${newMode ? html`<${NewJjpMode} j=${j} onClose=${() => setNewMode(false)} />` : null}
     ${sheet && s.sheet ? html`<${RulesSheetDialog} s=${s} onClose=${() => setSheet(false)} />` : null}
+    <${ShareDialogs} s=${s} ns=${NS} />
   </div>`;
 }
 
@@ -1067,5 +1072,6 @@ function MakerModes({ s, ns }) {
       </div>` : null}
     ${newMode ? html`<${NewJjpMode} j=${j} kinds=${ns === "bof" ? BOF_KINDS : spkLike(ns) ? SPK_KINDS : PB_KINDS} onClose=${() => setNewMode(false)} />` : null}
     ${sheet && s.sheet ? html`<${RulesSheetDialog} s=${s} onClose=${() => setSheet(false)} />` : null}
+    <${ShareDialogs} s=${s} ns=${NS} />
   </div>`;
 }

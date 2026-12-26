@@ -92,7 +92,7 @@ def test_state_after_manufacturer(tmp_path, mfr, era):
                                 or caps.audio_level_at_staging)
         assert s["level_staged"] == caps.audio_level_at_staging
         assert s["adv_full"] == (era == "spike2")
-        assert s["adv_profile"] == (era in ("spike2", "spike3"))
+        assert s["adv_profile"] is True         # PAD-2486: every maker
         assert s["dups_cap"] == (mfr == "cgc")
         forced = mfr in ("jjp", "stern")
         assert s["trim_visible"] == (not forced)
@@ -448,8 +448,8 @@ def test_advanced_dialog_is_loudness_only_off_spike2(tmp_path, era):
         assert w.state("audio")["adv_full"] is False
         data = w.call("audio.advanced_get")
         assert data["full"] is False
-        assert [c["label"] for c in data["loudness"]][1] == \
-            "Keep each replacement's own level"
+        # PAD-2486: full scale here too, and the file's own level
+        assert [c["value"] for c in data["loudness"]] == ["match", "full", "own"]
         # a Spike 2-only lever left on from a Spike 2 card: no marker here
         w.call("audio.advanced_set", dict(data["cfg"], slot_seed=True))
         assert w.state("audio")["adv_marker"] is False
@@ -466,9 +466,9 @@ def test_advanced_dialog_on_spike3_normalizes_and_profiles(tmp_path):
         assert s["adv_full"] is False
         assert s["adv_profile"] is True
         data = w.call("audio.advanced_get")
-        assert data["full"] is False and data["norm"] is True
-        assert [c["label"] for c in data["loudness"]][1] == \
-            "Normalize each replacement to full scale"
+        assert data["full"] is False and data["own"] is False
+        assert [c["label"] for c in data["loudness"]][1:] == [
+            "Normalize each replacement to full scale"]
         w.call("audio.advanced_set", dict(data["cfg"], slot_seed=True))
         assert w.state("audio")["adv_marker"] is False
 

@@ -237,9 +237,9 @@ HELP_CONTENT = {
             {"cards": [
                 {"icon": "gear", "tone": "info", "title": "Whole build",
                  "text": "**Replacement loudness** in Advanced Audio Options: match "
-                         "(default) or full scale (on SAM and Spike 1: keep each "
-                         "replacement's own level), plus a ±12 dB offset. Moves "
-                         "every replacement together."},
+                         "the original (default) or full scale, plus a ±12 dB "
+                         "offset. On most games it can also keep each file's own "
+                         "level. Moves every replacement together."},
                 {"icon": "wave", "tone": "ok", "title": "One clip",
                  "text": "**Loudness for this clip**, beside the Replacement preview. "
                          "Stacks on the build-wide offset; the Level column shows "
@@ -665,6 +665,19 @@ HELP_CONTENT = {
             "- **Use in this slot** saves the part in the project's **Cut clips** folder and "
             "makes it the slot's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a clip…** on the same video again.",
+        ]),
+        ("Draft from a movie", [
+            "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
+            "PAD finds a part of the movie for every clip and a part of a song for every piece of music.",
+            "- Each part is as long as the clip it replaces. **Match** says how much it looks like the game's clip.\n"
+            "- The game's clip and yours play side by side. **Keep** or **Drop** each one, ask for **Another**, or press "
+            "**Change…** to pick the moment yourself.\n"
+            "- On the keyboard, K keeps, D drops and A shows another.\n"
+            "- **Keep these** keeps every row in the list that you have not decided on.\n"
+            "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
+            "them all back.\n"
+            "- A whole movie takes 10 to 20 minutes. You can close the window while it works. The draft is kept with the "
+            "project, so you can go on another day.",
         ]),
         ("Search by content",
          "Tick **Search by content** and the search box also finds clips by what "
@@ -1406,6 +1419,8 @@ HELP_CONTENT = {
          "- Right-click a group to give every frame one replacement, blank the "
          "animation (transparent), clear its picks, or rename it (factory names "
          "like `unnamed_instance_14` say little; yours is kept and searchable).\n"
+         "- **Play animation** shows the whole animation at the game's speed, the "
+         "original beside yours.\n"
          "- **Search** matches a file name or any scene a picture is in (name, your "
          "rename, id or hash), so a hit may not have the words in its file name: "
          "Group by scene shows which scene matched."),
@@ -1920,6 +1935,9 @@ HELP_CONTENT = {
             "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
+            "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
+            "They stay until you change or clear them. The machine needs its score feed set to this computer.",
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
             "feed, and the standings show on a TV or a phone.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
@@ -3211,6 +3229,8 @@ HELP_CONTENT = {
             "over the image's version the way the machine installs it, so you can play "
             "a mod before it goes on a USB stick.\n"
             "- Both files are only read. Later starts are quick.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it stops the copy and "
             "throws the half-copied game away.",
         ]),
@@ -3252,6 +3272,8 @@ HELP_CONTENT = {
             "- The file is only read.\n"
             "- The last two builds are kept, so the same file starts quickly again; a "
             "rebuilt mod is unpacked fresh.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it stops the unpack "
             "(slow on a slow or busy drive) and throws the half copy away.",
         ]),
@@ -3305,6 +3327,8 @@ HELP_CONTENT = {
             "(this emulator is not built for the PC's own WSL distro).\n"
             "- The file is only read. A rebuilt mod is unpacked fresh.\n"
             "- **Cache…** shows what is kept and deletes it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [
@@ -3467,6 +3491,8 @@ HELP_CONTENT = {
             "- First-start unpack: Predator about 5 GB, Alien's restore image about "
             "3.5 GB, a full Alien or ABBA update about 2.5 GB. It is kept, so the same "
             "file starts quickly again; **Cache…** beside Browse… shows and deletes it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it throws a "
             "half-unpacked copy away.",
         ]),
@@ -3527,6 +3553,8 @@ HELP_CONTENT = {
             "Fiction takes about 4 GB, the others under 1 GB. **Cache…** beside Browse… "
             "shows and deletes them.\n"
             "- A card you built plays with your changes in it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [
@@ -5809,9 +5837,10 @@ BOF_MODES_HELP = [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
         "a mode's start shots.",
         WATCH_TIP,
-        "**Build** writes a folder with the mode runtime and your modes. On Labyrinth, pick that folder as "
-        "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start. "
-        "Dune's and Winchester's machines can't take them yet, so on those games try them in the emulator.",
+        "On Dune and Winchester, the Write tab puts your modes into the update it builds. Install that update "
+        "from a USB stick, like any other. To take the modes out again, install the stock update.",
+        "On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as "
+        "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.",
     ]),
 ]
 

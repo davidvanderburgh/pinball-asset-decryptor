@@ -32,8 +32,14 @@ MIN_STOCK_PEAK_DB = 20.0 * math.log10(0.02)
 MAKEUP_DB = 6.0
 
 #: how the build levels a replacement (the Advanced "Replacement loudness" row): match the stock
-#: sound, normalize to full scale (Spike 2) or keep the file's own level (SAM, Spike 1)
+#: sound, normalize to full scale, or keep the file's own level (every maker but Spike 2 and Spike 3,
+#: whose encoder has no such mode)
 MATCH, FULL, OWN = "match", "full", "own"
+#: PAD-2486: saved with the setting since "full" normalizes on every maker (:func:`level_how`)
+HOW_VERSION = 2
+#: the app's mirror of OWN for its builds, beside PAD_STERN_MATCH_LOUDNESS=0 (FULL and OWN alike).
+#: Not a PAD_STERN_ name: a Stern card's build caches are keyed on those, and it never reads this
+OWN_ENV = "PAD_AUDIO_OWN_LEVEL"
 
 #: a file quieter than this (LUFS) is called very quiet; peaks pushed more than SQUASH_DB past the
 #: ceiling are called squashed; a file this far (dB) from the others is called out of balance
@@ -48,11 +54,44 @@ _cache_lock = threading.Lock()
 _I_RE = re.compile(r"^\s*I:\s*(-?[\d.]+|-?inf)\s*LUFS", re.M)
 _PEAK_RE = re.compile(r"^\s*Peak:\s*(-?[\d.]+|-?inf)\s*dBFS", re.M)
 _ASTATS_PEAK_RE = re.compile(r"Peak level dB:\s*(-?[\d.]+|-?inf)")
+_ASTATS_LAST_RE = re.compile(r"Parsed_astats_(\d+) @[^\]]*\]\s*Peak level dB:\s*(-?[\d.]+|-?inf)")
 _ASTATS_COUNT_RE = re.compile(r"Peak count:\s*([\d.]+)")
 _DUR_RE = re.compile(r"Duration:\s*(\d+):(\d+):([\d.]+)")
 _STREAM_RE = re.compile(r"Audio:[^,]*,\s*(\d+)\s*Hz,\s*([^,]+),")
 #: ebur128's blocks are 400 ms: a shorter sound is padded to one, its loudness put back after
 _BLOCK_S = 0.4
+
+
+def normalize_offered(mfr):
+    """Whether *mfr*'s Replacement loudness has "Normalize each replacement to full scale": every
+    maker PAD levels replacements for."""
+    return bool(getattr(mfr.capabilities, "audio_level_offset", False))
+
+
+def level_how(adv, own=True):
+    """PAD-2486: how the saved Advanced Audio Options *adv* level a replacement: MATCH, FULL or OWN.
+    *own* False for Spike 2 and Spike 3, which cannot keep a file's own level and normalize instead.
+    A "full" saved before HOW_VERSION meant "keep each replacement's own level" on the makers that
+    now normalize too, so it still does until the setting is saved again."""
+    adv = adv or {}
+    how = adv.get("loudness")
+    if how not in (FULL, OWN):
+        return MATCH
+    if how == FULL:
+        try:
+            legacy = int(adv.get("loudness_v") or 0) < HOW_VERSION
+        except (TypeError, ValueError):
+            legacy = True
+        if legacy:
+            how = OWN
+    return how if own else FULL
+
+
+def how_from_env():
+    """The same rule as the app mirrors it into the environment for its builds."""
+    if os.environ.get("PAD_STERN_MATCH_LOUDNESS") != "0":
+        return MATCH
+    return OWN if os.environ.get(OWN_ENV) == "1" else FULL
 
 
 def _num(s):
@@ -74,12 +113,17 @@ def parse_ffmpeg(text):
     if m:
         out["rate"] = int(m.group(1))
         lay = m.group(2).strip()
+        n = re.match(r"(\d+)\.(\d+)", lay)          # "5.1(side)"
         out["ch"] = 1 if lay == "mono" else 2 if lay == "stereo" else (
+            int(n.group(1)) + int(n.group(2)) if n else
             int(lay.split()[0]) if lay.split()[0].isdigit() else 2)
     m = _I_RE.findall(text)
     lufs = _num(m[-1]) if m else None
     out["lufs"] = lufs if lufs is not None and lufs > -69.9 else None
     ap = _ASTATS_PEAK_RE.findall(text)
+    by = {int(n): v for n, v in _ASTATS_LAST_RE.findall(text)}
+    if len(by) > 1:         # measured through filters: the peak after them, not the file's own
+        ap = [by[max(by)]]
     out["peak"] = _num(ap[-1]) if ap else None
     if out["peak"] is None:
         m = _PEAK_RE.findall(text)
@@ -116,7 +160,7 @@ def measure(path, chain="", ffmpeg=None):
     def _run(pad):
         af = "astats=measure_perchannel=none:measure_overall=Peak_level+Peak_count"
         if chain:
-            af += "," + chain
+            af += "," + chain + ",astats=measure_perchannel=none:measure_overall=Peak_level"
         if pad:
             af += ",apad=whole_dur=%.3f" % _BLOCK_S
         af += ",ebur128=peak=sample:dualmono=true:framelog=verbose"
@@ -160,7 +204,7 @@ def estimate(stock, rep, clip=0, project=0, how=MATCH):
     not raise it by, matched False when the stock sound is too quiet to match to (the build then
     levels it by its peak)."""
     out = {"est": None, "gain": None, "peak_after": None, "over": 0.0, "capped": 0.0, "matched": True}
-    if not rep or rep.get("lufs") is None or rep.get("peak") is None:
+    if not rep or rep.get("peak") is None or (rep.get("lufs") is None and how == MATCH):
         return out
     total = max(-OFFSET_MAX, min(OFFSET_MAX, (project or 0) + (clip or 0)))
     if how == MATCH:
@@ -178,7 +222,7 @@ def estimate(stock, rep, clip=0, project=0, how=MATCH):
         auto = 0.0
     gain = auto + total
     out["gain"] = gain
-    out["est"] = rep["lufs"] + gain
+    out["est"] = rep["lufs"] + gain if rep.get("lufs") is not None else None
     out["peak_after"] = rep["peak"] + gain
     out["over"] = max(0.0, out["peak_after"] - CEILING_DB)
     return out
@@ -210,6 +254,19 @@ def gain_filter(gain, peak):
     return out
 
 
+def format_filter(rep, channels, rate):
+    """PAD-2486: the ffmpeg filters that put a file measured *rep* in its slot's *channels* and
+    *rate*, or ``""`` when it has them. A fold to mono and a resample both move the peak, so a
+    sound normalized to full scale goes through them before it is measured and gained."""
+    out = []
+    lay = {1: "mono", 2: "stereo"}.get(channels or 0)
+    if lay and rep.get("ch") and rep["ch"] != channels:
+        out.append("aformat=channel_layouts=" + lay)
+    if rate and rep.get("rate") and rep["rate"] != rate:
+        out.append("aresample=%d" % rate)
+    return ",".join(out)
+
+
 def level_to(stock, rep, clip=0, project=0, how=MATCH):
     """PAD-2124: ``(gain dB, the loudness it should land at, how far makeup may raise it)`` for a
     replacement measured *rep* standing in for the stock sound *stock*, by the rule
@@ -217,7 +274,7 @@ def level_to(stock, rep, clip=0, project=0, how=MATCH):
     file: it is staged as it is). Makeup is :data:`MAKEUP_DB` when the limiter has to fold its
     peaks, as the Stern build's limiter raises its drive to make up what folding took off."""
     est = estimate(stock, rep, clip, project, how)
-    if est["gain"] is None:
+    if est["gain"] is None or est["est"] is None:
         return None, None, 0.0
     return est["gain"], est["est"], (MAKEUP_DB if est["over"] > 0 else 0.0)
 

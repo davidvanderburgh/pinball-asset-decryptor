@@ -235,6 +235,9 @@ class WritePipeline(BasePipeline):
                                          lambda: self._cancelled, self.original_pkg)
                 os.replace(temp_zip + ".modes", temp_zip)
                 self._check_cancel()
+            if self.carry is not None:
+                self.carry.member(temp_zip)
+                self._check_cancel()
             self._log("Encrypting with AES-256-CBC...", "info")
             encrypt_aes_pkg(
                 temp_zip, self.output_pkg,

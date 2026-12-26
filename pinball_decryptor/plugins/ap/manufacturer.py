@@ -62,6 +62,7 @@ class AmericanPinballManufacturer(Manufacturer):
         # PAD-2160: the Scenes tab's loading screen and text styles
         # (core/ap_screens.py), and the apiav titles' screens (core/ap_defs.py).
         ap_screens=True,
+        animated_pictures=True,
         # PAD-2140: the Default Settings tab edits the package's
         # game_default_settings / game_default_data templates
         settings_editor=True,
@@ -155,6 +156,10 @@ class AmericanPinballManufacturer(Manufacturer):
     def video_variants_offer(self, assets_dir, rels):
         from .. import mode_extras
         return mode_extras.clips_offer("ap", assets_dir, rels)
+
+    def animation_frames(self, assets_dir):
+        from ...core import ap_flipbooks
+        return ap_flipbooks.frames_of(assets_dir)
 
     def write_install_help(self):
         return ("1. Copy the output .pkg to a USB drive formatted FAT32.\n"

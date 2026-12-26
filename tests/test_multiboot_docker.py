@@ -542,8 +542,8 @@ def test_the_base_is_pinned_so_an_update_can_reuse_it():
     """``debian:bookworm-slim`` moves every few weeks, and every layer above
     a new base is a new download."""
     assert re.search(r"^FROM \S+@sha256:[0-9a-f]{64}$", D.DOCKERFILE, re.M)
-    for rig in ("spike2_emu", "spooky_emu"):
-        with open(os.path.join(REPO, "tools", rig, "docker", "Dockerfile"),
+    for rig in ("spike2_emu/docker", "spooky_emu/docker", "rigbox"):
+        with open(os.path.join(REPO, "tools", rig, "Dockerfile"),
                   encoding="utf-8") as fh:
             assert re.search(r"^FROM \S+@sha256:[0-9a-f]{64}$", fh.read(),
                              re.M), rig
@@ -562,7 +562,8 @@ def test_the_publisher_names_images_as_the_apps_scripts_do():
     assert T.ref(D.REMOTE_NAME) == D.remote_image()
     for name, folder in T.BOXES.items():
         script = {"pad-spike2-emu": "padbox.sh",
-                  "pad-spooky-emu": "spkbox.sh"}[name]
+                  "pad-spooky-emu": "spkbox.sh",
+                  "pad-rigs-emu": "rigbox.sh"}[name]
         with open(os.path.join(REPO, folder, script), encoding="utf-8") as fh:
             body = fh.read()
         assert D.REGISTRY in body and name in body, script

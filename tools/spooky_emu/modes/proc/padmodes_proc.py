@@ -2070,35 +2070,40 @@ def ac_say(p0, p1, scores, why):
 
 def _ac_play(i):
     """Play word i over whatever is playing -> its length in seconds."""
+    return play_voice(ac_word_path(i), i)
+
+
+def play_voice(path, i):
+    """Play the WAV at *path* (kept as *i*) over whatever is playing -> its length in seconds."""
     if AV.current() is not None:
         import wave
-        w = wave.open(ac_word_path(i), "rb")
+        w = wave.open(path, "rb")
         try:
             secs = w.getnframes() / float(w.getframerate())
         finally:
             w.close()
-        AV.current().sound.say(ac_word_path(i))
+        AV.current().sound.say(path)
         return secs
     vol = ACCESS["volume"]
     vol = 1.0 if vol is None else max(0.0, min(1.0, float(vol())))
     try:
         from pygame import mixer
     except ImportError:         # American Pinball: its procgame plays through SDL2's own mixer (PAD-2357)
-        return _ac_play_sdl2(i, vol)
+        return _ac_play_sdl2(path, i, vol)
     s = ACCESS["snd"].get(i)
     if s is None:
-        s = ACCESS["snd"][i] = mixer.Sound(ac_word_path(i))
+        s = ACCESS["snd"][i] = mixer.Sound(path)
     s.set_volume(vol)
     s.play()
     return s.get_length()
 
 
-def _ac_play_sdl2(i, vol):
+def _ac_play_sdl2(path, i, vol):
     from ctypes import byref, c_int, c_ushort
     from sdl2 import sdlmixer as M
     s = ACCESS["snd"].get(i)
     if s is None:
-        s = M.Mix_LoadWAV(ac_word_path(i).encode("utf-8"))
+        s = M.Mix_LoadWAV(path.encode("utf-8"))
         if not s:
             raise RuntimeError("SDL2's mixer did not load it: %s" % M.Mix_GetError())
         ACCESS["snd"][i] = s
@@ -4012,6 +4017,18 @@ def _runtime_class(base):
             self.pr_ball_end()                          # PAD-2132
             self.ip_resume("the ball ended")            # PAD-2164
 
+        def pad_names(self, now):
+            """PAD-2467: the name of the player whose turn it is: on the screen for 3.5 s, and spoken once."""
+            nm = _state["feed"].names
+            if nm is None:
+                return
+            try:
+                if nm.tick(now) or (nm.banner and unity_client(self.game) is not None):
+                    self.pad_draw()
+            except Exception:
+                nm.banner = None
+                log("names: %s" % traceback.format_exc())
+
         def pad_feed(self, what, player=0, ball=0):
             """PAD-2101: the score feed's view of the game (make_feed), when scorefeed.cfg asks for it."""
             fd, bd = _state.get("feed"), _state.get("boards")
@@ -4660,6 +4677,7 @@ def _runtime_class(base):
                 self.last_tick = now
                 if _state.get("feed") is not None:
                     self.pad_feed("tick")
+                    self.pad_names(now)                     # PAD-2467
                 if self.voices:
                     self.pad_watch_voices()
                 self.pad_rules(now)
@@ -5186,6 +5204,22 @@ def _runtime_class(base):
 
         def _pad_draw(self, timer_only):
             m = self.shown
+            nm = getattr(_state.get("feed"), "names", None)
+            if nm is not None and nm.banner:                # PAD-2467: over any panel, for its seconds
+                p, name = nm.banner
+                tcp, now = unity_client(self.game), time.time()
+                if self.panel_key == ("name", p, name) and (tcp is None or now - self.unity_sent < UNITY_REFRESH):
+                    return
+                self.panel_key = ("name", p, name)
+                fake = {"cfg": NAME_PANEL, "title": "PLAYER %d" % p, "total": name}
+                if tcp is not None:
+                    unity_panel(tcp, fake, -1)
+                    self.unity_sent = now
+                else:
+                    self.layer = panel_layer(self.game, fake, -1)
+                return
+            if self.panel_key is not None and self.panel_key[0] == "name":
+                self.panel_key = None
             if self.co_banner_until and (m is None or not m["running"]):
                 if time.time() < self.co_banner_until:      # PAD-2137: the sides' scores at a ball's start
                     if self.panel_key != ("coop",):
@@ -5530,6 +5564,213 @@ def http_post(host, port, path, body, wait, sign=None):
                 pass
 
 
+def http_ask(host, port, method, path, body, wait, head="", most=1500):
+    """(status, why, what a 200 answered - b"" for any other): one HTTP/1.0 request of at most *wait* seconds; an
+    answer longer than *most* bytes is none. PAD-2467: the names come in the answer to a live event."""
+    import socket
+    s, end = None, time.time() + wait
+    try:
+        s = socket.create_connection((host, port), wait)
+        s.sendall(("%s %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: PAD-score-feed\r\n%sConnection: close\r\n%s\r\n" % (
+            method, path, host if port == 80 else "%s:%d" % (host, port), head,
+            "Content-Type: application/json\r\nContent-Length: %d\r\n" % len(body) if method == "POST" else "")
+            ).encode("ascii") + body)
+        got, st, line, at, want = b"", 0, "no HTTP answer", -1, None
+        while len(got) <= most + 2048:
+            s.settimeout(max(0.05, end - time.time()))
+            c = s.recv(8192)
+            got += c
+            if not st and (b"\r\n" in got or not c):
+                line = got.split(b"\r\n")[0].decode("latin-1")
+                parts = line.split()
+                if len(parts) < 2 or not parts[0].startswith("HTTP/") or not parts[1].isdigit():
+                    return 0, "no HTTP answer", b""
+                st = int(parts[1])
+                if st != 200:
+                    return st, line, b""
+            if at < 0 and b"\r\n\r\n" in got:
+                at = got.index(b"\r\n\r\n") + 4
+                m = re.search(r"(?im)^content-length:\s*(\d+)\s*$", got[:at].decode("latin-1").replace("\r", ""))
+                want = int(m.group(1)) if m else None
+            if at >= 0 and want is not None and len(got) - at >= want:
+                return st, line, got[at:at + want] if want <= most else b""
+            if not c:
+                return st, line, got[at:] if at >= 0 and want is None and len(got) - at <= most else b""
+            if time.time() > end:
+                return (st, line, b"") if st else (0, "timed out", b"")
+        return st, line, b""
+    except Exception as e:                              # noqa: BLE001 - said in the log, never raised
+        return 0, str(e) or e.__class__.__name__, b""
+    finally:
+        if s is not None:
+            try:
+                s.close()
+            except Exception:                           # noqa: BLE001
+                pass
+
+
+class Names(object):
+    """PAD-2467: the players' names, typed on the app's phone page. The answer to a live event carries them
+    ({"rev":N,"names":[..],"show":[..],"voice":"/names/voice/N/"}; 204: none are set), and each voice is a WAV fetched
+    from the feed's own server at <voice><player>. At each turn the player's name is on the screen for 3.5 s and
+    spoken once. As pad_mode_runtime.c (Spike 2 and 3) does it: an extra ball is not a new turn, a game whose start
+    the app did not answer has no names, and player 1's turn waits up to 4 s for that answer.
+
+    The feed's thread runs answered() and fetch(); the game's runs the rest, and reads self.got, which is only ever
+    replaced whole."""
+    TURN, BANNER, WAIT, AGAIN, MOST_WAV = 4.0, 3.5, 2.0, 5.0, 400000
+
+    def __init__(self, host, port):
+        self.host, self.port = host, port
+        self.got = None                     # {"rev", "names" (as typed), "show" (plain letters), "voice", "wavs"}
+        self.start_at = 0.0                 # the game_start still to be answered
+        self.last = self.turn = 0           # whose turn it was; the turn being announced
+        self.turn_at = self.banner_at = self.fetch_at = 0.0
+        self.shown = False
+        self.banner = None                  # (player, name) while it is on the screen
+        log("names: shown and spoken when the app has them")
+
+    # -------------------------------------------------------------- the feed's thread
+    @staticmethod
+    def read(body):
+        """The answer as self.got, or None: anything that is not one is no names at all."""
+        try:
+            d = json.loads(body.decode("utf-8"))
+            text = type(u"")
+            rev = int(d["rev"])
+            if rev <= 0 or not isinstance(d["names"], list):
+                return None
+            names = [n.strip()[:24] if isinstance(n, text) else u"" for n in d["names"][:4]]
+            show = d.get("show")
+            show = [n if isinstance(n, text) else u"" for n in show[:4]] if isinstance(show, list) else names
+            show = [str(n.strip()[:24].encode("ascii", "ignore").decode("ascii")) for n in show]
+            show += [""] * (len(names) - len(show))
+            voice = d.get("voice")
+            if not isinstance(voice, text) or not re.match(r"/names/voice/[0-9]+/\Z", voice):
+                voice = ""                  # a path of the app's own, never another address
+            return {"rev": rev, "names": names, "show": show, "voice": str(voice), "wavs": {}} if any(names) else None
+        except Exception:                   # noqa: BLE001 - a server that is not PAD's may answer anything
+            return None
+
+    def forget(self, why):
+        was, self.got, self.start_at = self.got, None, 0.0
+        if was:
+            log("names: gone - %s" % why)
+
+    def answered(self, event, st, body):
+        if not 200 <= st < 300:
+            if event == "game_start":
+                self.forget("the app did not answer when the game started")
+            return
+        new = self.read(body) if st == 200 else None
+        old = self.got
+        if new is None:
+            self.forget("the app has none set")
+            return
+        if old is None or (old["rev"], old["voice"]) != (new["rev"], new["voice"]):
+            if old and old["rev"] == new["rev"]:
+                new["wavs"] = old["wavs"]
+            self.got, self.fetch_at = new, 0.0
+            log("names: %s (revision %d%s)" % (", ".join('"%s"' % n for n in new["show"]), new["rev"],
+                                               ", spoken" if new["voice"] else ""))
+        if event == "game_start":
+            self.start_at = 0.0
+        self.fetch()
+
+    def fetch(self):
+        got = self.got
+        if not got or not got["voice"] or time.time() < self.fetch_at:
+            return
+        for i, n in enumerate(got["names"]):
+            if not n or i + 1 in got["wavs"]:
+                continue
+            st, why, wav = http_ask(self.host, self.port, "GET", "%s%d" % (got["voice"], i + 1), b"", self.WAIT,
+                                    most=self.MOST_WAV)
+            if st == 404:
+                got["wavs"][i + 1] = None                   # this one has no voice
+                continue
+            try:
+                if st != 200:
+                    raise ValueError(why)
+                got["wavs"][i + 1], secs = self.keep(wav, i + 1)
+                log("names: player %d's voice is here, %d ms" % (i + 1, secs * 1000))
+            except Exception as e:                          # noqa: BLE001
+                self.fetch_at = time.time() + self.AGAIN
+                log("names: player %d's voice did not come - %s" % (i + 1, e))
+                return
+
+    @staticmethod
+    def keep(wav, player):
+        """The voice written out for the game's mixer, 3 s of it at most -> (its file, its seconds)."""
+        import struct                       # not the wave module: Dutch Pinball's own Python has none
+        import tempfile
+        fmt = frames = None
+        at = 12 if wav[:4] == b"RIFF" and wav[8:12] == b"WAVE" else len(wav)
+        while at + 8 <= len(wav) and frames is None:
+            kind, size = wav[at:at + 4], struct.unpack("<I", wav[at + 4:at + 8])[0]
+            if kind == b"fmt " and size >= 16:
+                fmt = struct.unpack("<HHIIHH", wav[at + 8:at + 24])
+            elif kind == b"data":
+                frames = wav[at + 8:at + 8 + size]
+            at += 8 + size + (size & 1)
+        if fmt is None or frames is None or fmt[0] != 1 or fmt[1] != 1 or fmt[5] != 16 or not 8000 <= fmt[2] <= 48000:
+            raise ValueError("it is no voice")
+        rate = fmt[2]
+        frames = frames[:rate * 3 * 2]
+        frames = frames[:len(frames) & ~1]
+        if not frames:
+            raise ValueError("it is empty")
+        fd, path = tempfile.mkstemp(".wav", "pad_name%d_" % player)
+        with os.fdopen(fd, "wb") as f:
+            f.write(struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(frames), b"WAVE", b"fmt ", 16, 1, 1, rate,
+                                rate * 2, 2, 16, b"data", len(frames)))
+            f.write(frames)
+        return path, len(frames) / 2.0 / rate
+
+    # -------------------------------------------------------------- the game's thread
+    def game_start(self):
+        self.last = self.turn = 0
+        self.start_at = time.time()
+
+    def ball_start(self, player):
+        if player != self.last and 1 <= player <= 4:
+            self.last = self.turn = player
+            self.turn_at, self.shown = time.time(), False
+
+    def json(self, players):
+        ""","names":[..] for the players of this game; "" when none of them has a name."""
+        got = self.got
+        out = ((got["names"] if got else []) + [u""] * 4)[:max(1, players)]
+        return ',"names":[%s]' % ",".join(_json_str(n) for n in out) if any(out) else ""
+
+    def tick(self, now):
+        """True when what the screen shows has changed."""
+        change = False
+        if self.start_at and now - self.start_at > self.TURN:
+            self.forget("the app did not answer when the game started")
+        if self.turn and now - self.turn_at > self.TURN:
+            self.turn = 0
+        got = self.got
+        if self.turn and not self.start_at:
+            p = self.turn
+            if not got or p > len(got["names"]) or not got["names"][p - 1]:
+                self.turn = 0
+            else:
+                if not self.shown:
+                    self.shown = change = True
+                    self.banner, self.banner_at = (p, got["show"][p - 1] or "PLAYER %d" % p), now
+                    log("names: player %d's turn, %s" % (p, got["show"][p - 1]))
+                if p in got["wavs"] and not ACCESS["q"] and now >= ACCESS["busy_to"]:     # not over a spoken score
+                    self.turn = 0
+                    if got["wavs"][p]:
+                        ACCESS["busy_to"] = now + play_voice(got["wavs"][p], got["wavs"][p])
+                        log("names: player %d's name is spoken, %d ms after their turn came" % (
+                            p, (now - self.turn_at) * 1000))
+        if self.banner and now - self.banner_at >= self.BANNER:
+            self.banner, change = None, True
+        return change
+
+
 class Feed(object):
     TRIES, GAP, WAIT, LIVE_WAIT, LIVE_HOLD, SCORE_GAP = 3, 10.0, 5.0, 1.5, 5.0, 1.0
 
@@ -5548,6 +5789,7 @@ class Feed(object):
         self.score_at, self.hold_until = 0.0, 0.0
         self.t0 = time.time()
         self.queue = []
+        self.names = Names(host, port) if live else None              # PAD-2467
         self.cv = threading.Condition()
         th = threading.Thread(target=self._run, name="pad-score-feed")
         th.daemon = True
@@ -5564,6 +5806,8 @@ class Feed(object):
         self.coop = 0
         self.comp = 0
         self.counts, self.count_order, self.counts_full_said = {}, [], False     # PAD-2137: each game from nothing
+        if self.names:
+            self.names.game_start()
         self._live("game_start")
 
     def ball_start(self, player, ball, scores, players):
@@ -5575,6 +5819,8 @@ class Feed(object):
         if was and player != was:
             self._live("player_change")
         self._live("ball_start")
+        if self.names:
+            self.names.ball_start(player)
 
     def ball_end(self, scores, players):
         if self.in_game:
@@ -5612,6 +5858,9 @@ class Feed(object):
     def _scores(self):
         return "[%s]" % ",".join(str(v) for v in self.scores[:max(1, self.players)])
 
+    def _names(self):
+        return self.names.json(self.players) if self.names else ""
+
     def _time(self):
         t = int(time.time())
         return str(t) if t > 1000000000 else "null"
@@ -5627,10 +5876,10 @@ class Feed(object):
 
     def report_json(self):
         body = ('{"source":"PAD score feed","game":%s,"port":%s,"game_number":%d,"game_type":"%s","challenge":%s,'
-                '"time":%s,"players":%d,"scores":%s,"insider":null}' % (
+                '"time":%s,"players":%d,"scores":%s%s,"insider":null}' % (
                     _json_str(self.title), _json_str(self.port_name), self.games,
                     self.game_type(), _json_str(self.challenge), self._time(),
-                    max(1, self.players), self._scores()))
+                    max(1, self.players), self._scores(), self._names()))
         return online_json(body, self.campaign, self.team, self.machine, self.key,
                            [(k, self.counts[k]) for k in self.count_order])
 
@@ -5655,9 +5904,10 @@ class Feed(object):
     def live_json(self, event):
         self.seq += 1
         return ('{"source":"PAD score feed","event":"%s","seq":%d,"game":%s,"game_number":%d,"ms":%d,"time":%s,'
-                '"players":%d,"player":%d,"ball":%d,"scores":%s}' % (
+                '"players":%d,"player":%d,"ball":%d,"scores":%s%s}' % (
                     event, self.seq, _json_str(self.title), self.games, int((time.time() - self.t0) * 1000),
-                    self._time(), max(1, self.players), max(1, self.player), self.ball, self._scores()))
+                    self._time(), max(1, self.players), max(1, self.player), self.ball, self._scores(),
+                    self._names()))
 
     def _live(self, event):
         if not self.live:
@@ -5690,8 +5940,12 @@ class Feed(object):
                 item = self.queue.pop(0)
             if item[0] == "live":
                 if time.time() < self.hold_until:
+                    if item[1] == "game_start":
+                        self.names.forget("the app cannot be reached")
                     continue
-                st, why = self.post(item[2], self.LIVE_WAIT)
+                st, why, got = http_ask(self.host, self.port, "POST", self.path, item[2].encode("utf-8"),
+                                        self.LIVE_WAIT, "X-PAD-Names: plain\r\n")
+                self.names.answered(item[1], st, got)
                 if not 200 <= st < 300:
                     self.hold_until = time.time() + self.LIVE_HOLD
                     log("score feed: a live event not taken - %s (the next ones wait 5 s)" % why)
@@ -6165,6 +6419,11 @@ def blocks_rows(m, secs, scr):
         text, rgb = lines[k]
         rows.append(("line%d" % k, text, "%06x" % (rgb & 0xffffff)))
     return rows
+
+
+# PAD-2467: a turn's name: small "PLAYER 2" over the name, on a solid box so the game's own words do not show through
+NAME_PANEL = {"title_color": "ffb000", "value_color": "ffffff", "panel_color": "000000",
+              "panel_at": "22 36 56 27", "title_at": "4 9 92 22", "value_at": "4 36 92 54"}
 
 
 def panel_layer(game, m, secs, scr=None):

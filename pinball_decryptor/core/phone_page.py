@@ -8,7 +8,9 @@ computer only. This one answers other devices, so it has these routes and nothin
     POST /p/press                          one coin-door button                      (key)
     POST /p/screen/open, /p/screen/close   a phone starts or stops watching          (key)
     GET  /p/screen?view=..&after=N         the next picture of the screen            (key)
+    POST /p/names                          who plays: up to four names                (key)
     POST /scores                           where a machine's score feed posts        (no key: it can't send one)
+    GET  /names/voice/<rev>/<player>       a player's spoken name, for the machine    (no key: the same)
     GET  /night, /night/night.js, /night/listmove.js, /night/night.css, /night/state
                                            League night's standings (static/night)   (no key: typed in on a TV)
 
@@ -16,12 +18,14 @@ Each page answers only while it is turned on in the app: with the phone page off
 league page shows names, scores and machines, and has no way to change or press anything.
 
 Who gets an answer: devices on a network this computer is on itself, asking by its address (a page elsewhere that
-points a name at this computer is refused). The key is in the link's ``#`` part, which a browser never sends, and
+points a name at this computer is refused). A machine that asks for them (core/player_names.py) gets the players'
+names in the answer to its post. The key is in the link's ``#`` part, which a browser never sends, and
 comes back in a header, so it is in no address, log or history of a router.
 
 What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``watch()``,
 ``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``, ``phone_on()``, ``league_on()``,
-``league_state()``, ``league_text()``, ``score_posted(address, doc)``."""
+``league_state()``, ``league_text()``, ``score_posted(address, doc)``, ``type_names(names)``,
+``names_for(address, game)``, ``voice(rev, player)``."""
 
 import hmac
 import html
@@ -38,7 +42,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import machine_scan, remote_buttons, ssh_card
+from . import machine_scan, player_names, remote_buttons, ssh_card
 
 PORT = 8765
 KEY_HEADER = "X-PAD-Key"
@@ -68,6 +72,8 @@ PAGE_TEXT = (
     "Can't reach the app. The page comes back when the app is open and this phone is on the same network.",
     "Open this page by scanning the code on the app's Phone page.",
     "The button could not be pressed.", "The screen could not be shown.", "Pressed.",
+    "Player names", "Save the names", "Clear", "Saved.", "The names could not be saved.",
+    "The machine shows and says each name when that player's turn starts.",
 )
 #: everything static/night/night.js says
 NIGHT_TEXT = (
@@ -161,6 +167,10 @@ def _scores(value):
     return None if None in out else out
 
 
+def _names(value):
+    return player_names.clean(value) if isinstance(value, list) else []
+
+
 class ScoreBoard:
     """The games as the machines' score feeds tell them: a post without ``event`` is a finished game's report, one
     with it is something that just happened (docs: the SDK's score feed). A post is checked field by field; what
@@ -173,8 +183,9 @@ class ScoreBoard:
         self._lock = threading.Lock()
         self._games = {}                                    # the machine's address -> its game
 
-    def take(self, source, doc):
-        """One post from the machine at *source*. False when it is not a score feed's."""
+    def take(self, source, doc, names=(), asked=False):
+        """One post from the machine at *source*. False when it is not a score feed's. *names*: who plays there now, for
+        a machine that does not send them itself; *asked*: it takes names."""
         if not isinstance(doc, dict) or doc.get("source") != "PAD score feed":
             return False
         scores, event = _scores(doc.get("scores")), doc.get("event")
@@ -185,12 +196,14 @@ class ScoreBoard:
                 while len(self._games) >= self.MOST_MACHINES:
                     del self._games[min(self._games, key=lambda a: self._games[a]["at"])]
                 self._games[source] = dict(game="", number=None, playing=False, players=0, player=0, ball=0,
-                                           scores=[], modes=[], last=[], at=0.0)
+                                           scores=[], modes=[], last=[], at=0.0, names=[], last_names=[], takes=False)
             g = self._games[source]
+            g["takes"] = g["takes"] or asked
+            who = _names(doc.get("names")) or list(names)
             g["at"] = self._clock()
             g["game"] = _words(doc.get("game")) or g["game"]
             if event is None:
-                g["last"] = scores
+                g.update(last=scores, last_names=who)
                 # the report follows the game's end; without the events it is all there is
                 if g["number"] is None or doc.get("game_number") == g["number"]:
                     g.update(playing=False, modes=[], player=0, ball=0)
@@ -204,14 +217,14 @@ class ScoreBoard:
                 value = _whole(doc.get(key), most)
                 if value is not None:
                     g[key] = value
-            g["playing"] = event != "game_end"
+            g["playing"], g["names"] = event != "game_end", who
             mode = _words(doc.get("mode"))
             if event == "mode_start" and mode and mode not in g["modes"]:
                 g["modes"] = (g["modes"] + [mode])[-6:]
             elif event == "mode_end" and mode in g["modes"]:
                 g["modes"].remove(mode)
             elif event == "game_end":
-                g.update(last=g["scores"], modes=[], player=0, ball=0)
+                g.update(last=g["scores"], last_names=who, modes=[], player=0, ball=0)
         return True
 
     def view(self, prefer=""):
@@ -220,13 +233,15 @@ class ScoreBoard:
         with self._lock:
             if not self._games:
                 return None
-            g = self._games.get(prefer) or max(self._games.values(), key=lambda x: x["at"])
+            source = prefer if prefer in self._games else max(self._games, key=lambda a: self._games[a]["at"])
+            g = self._games[source]
             silent = self._clock() - g["at"]
             playing = g["playing"] and silent < GAME_SILENT
             return {"game": g["game"], "playing": playing, "player": g["player"] if playing else 0,
                     "ball": g["ball"] if playing else 0,
                     "scores": [str(v) for v in (g["scores"][:g["players"] or 8] if playing else [])],
                     "modes": list(g["modes"]) if playing else [], "last": [str(v) for v in g["last"]],
+                    "names": list(g["names"] if playing else g["last_names"]), "source": source, "takes": g["takes"],
                     "silent": int(silent)}
 
 
@@ -474,6 +489,14 @@ class _Handler(BaseHTTPRequestHandler):
             return None
         return doc
 
+    def _refuse(self, code):
+        """Turn a post away. Its body is read first: closing with it unread resets the connection, and the sender may
+        never see the answer."""
+        length = self.headers.get("Content-Length") or "0"
+        if re.fullmatch(r"[0-9]{1,9}", length) and int(length) <= MOST_BODY:
+            self.rfile.read(int(length))
+        return self._answer(code)
+
     # ---- the routes
     def do_GET(self):                                       # noqa: N802 - http.server's name
         if not self._allowed():
@@ -481,6 +504,8 @@ class _Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         hub = self.server.hub
         phone, league = hub.phone_on(), hub.league_on()
+        if url.path.startswith(player_names.VOICE_PATH):
+            return self._voice(url.path)
         if url.path == "/" and (phone or league):
             return self._answer(302, extra=[("Location", "/p" if phone else "/night")])
         if url.path.startswith("/night"):
@@ -519,6 +544,11 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(hub.league_state())
         return self._answer(404)
 
+    def _voice(self, path):
+        got = re.fullmatch(r"([0-9]{1,10})/([1-4])", path[len(player_names.VOICE_PATH):])
+        wav = self.server.hub.voice(int(got.group(1)), int(got.group(2))) if got else b""
+        return self._answer(200, wav, "audio/wav") if wav else self._answer(404)
+
     def _frame(self, query):
         viewers, view = self.server.viewers, (query.get("view") or [""])[0]
         after = (query.get("after") or ["0"])[0]
@@ -542,18 +572,26 @@ class _Handler(BaseHTTPRequestHandler):
             doc = self._body()
             if doc is None:
                 return None
-            if not self.server.board.take(self.client_address[0], doc):
+            source, wants = self.client_address[0], self.headers.get(player_names.HEADER)
+            told = self.server.hub.names_for(source, _words(doc.get("game")), wants == player_names.PLAIN)
+            if not self.server.board.take(source, doc, (told or {}).get("names") or (), wants is not None):
                 return self._answer(400)
-            self.server.hub.score_posted(self.client_address[0], doc)
-            return self._answer(204)
-        if path not in ("/p/press", "/p/screen/open", "/p/screen/close") or not self.server.hub.phone_on():
-            return self._answer(404)
+            self.server.hub.score_posted(source, doc)
+            return self._json(told) if told and wants is not None else self._answer(204)
+        if path not in ("/p/names", "/p/press", "/p/screen/open", "/p/screen/close") or not self.server.hub.phone_on():
+            return self._refuse(404)
         if not self._keyed():
-            return self._answer(403)
+            return self._refuse(403)
         doc = self._body()
         if doc is None:
             return None
         self.server.phone_seen(self.client_address[0])
+        if path == "/p/names":
+            names = doc.get("names")
+            if not isinstance(names, list) or len(names) > player_names.MOST_PLAYERS or not all(
+                    isinstance(n, str) for n in names):
+                return self._answer(400)
+            return self._json({"ok": True, "names": self.server.hub.type_names(names)})
         if path == "/p/press":
             name = doc.get("name")
             if not isinstance(name, str) or name not in remote_buttons.BITS:

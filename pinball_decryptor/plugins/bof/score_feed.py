@@ -2,9 +2,10 @@
 thing that happens while it is played, posted to the owner's own server.
 
 As on a Spooky game (:mod:`..spooky.score_feed`) it is kept in the title's mode folder (:func:`.custom_modes.title_dir`)
-and goes with the modes: the modes folder Build writes carries ``scorefeed.cfg`` in its ``modes/``, and Spooky's Godot
-runtime (``pad_modes.gd``), which BoF's games load, posts it.  It reaches a machine only where the modes do
-(:func:`.custom_modes.on_machine`: Labyrinth, through the multi-boot update's Custom modes row)."""
+and goes with the modes: the pad folder carries ``scorefeed.cfg`` in its ``modes/``, and Spooky's Godot runtime
+(``pad_modes.gd``), which BoF's games load, posts it.  It reaches a machine the way the modes do
+(:func:`.custom_modes.route`): in the update Write builds on Dune and Winchester (PAD-2498), through the multi-boot
+update's Custom modes row on Labyrinth."""
 from .. import mode_feed as _MF
 from ..spooky import score_feed as _KF
 from ..stern import score_feed as _SF
@@ -49,6 +50,14 @@ def title_refusal(label):
 # ---- what the Network tab shows for a BoF game -----------------------------------------------------------------------
 NOTE = ("After each game the machine posts the final scores here. It goes on the machine with this game's modes, in "
         "the next multi-boot update you build with them.")
+WRITE_NOTE = "After each game the machine posts the final scores here. It goes on the machine with the next Write."
+
+
+def note(label):
+    """What the Network tab says under a feed that is on: how it gets onto *label*'s machine."""
+    return WRITE_NOTE if _mk().route(label) == "update" else NOTE
+
+
 LIVE_NOTE = _SF.LIVE_NOTE
 LIVE_LABEL = _SF.LIVE_LABEL
 PLACEHOLDER = _SF.PLACEHOLDER
@@ -65,7 +74,8 @@ FIELDS = tuple(
     for n, t, w in _KF.FIELDS)
 SAMPLE = {"source": "PAD score feed", "game": "Labyrinth 2026.01.30", "port": "labyrinth 2026.01.30",
           "game_number": 3, "game_type": "standard", "challenge": None, "time": 1794510083, "players": 2,
-          "scores": [12345670, 9876540], "insider": None}
+          "scores": [12345670, 9876540], "insider": None,
+          "names": ["Ann", "Bob"]}
 LIVE_EVENTS_TEXT = _KF.LIVE_EVENTS_TEXT
 LIVE_FIELDS = _KF.LIVE_FIELDS
 LIVE_SAMPLE = dict(_KF.LIVE_SAMPLE, game="Labyrinth 2026.01.30")

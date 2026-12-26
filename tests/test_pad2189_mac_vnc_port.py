@@ -6,6 +6,7 @@ import os
 import re
 
 from pinball_decryptor.webui import emulate_spooky_core as spooky
+from pinball_decryptor.webui import macbox
 from pinball_decryptor.webui.tabs import emulate
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,6 +42,14 @@ def test_the_spooky_box_has_its_own_port_too():
     port = _default_port(box, "PAD_SPK_VNC_PORT")
     assert port != 5900 and _url_port(spooky.BOX_VNC_URL) == port
     assert port != _url_port(emulate.STERN_BOX_VNC_URL)
+
+
+def test_the_other_makers_boxes_have_ports_of_their_own():
+    """PAD-2501.  test_rigbox.py: these are the ports rigbox.sh publishes."""
+    ports = [_url_port(macbox.vnc_url(m)) for m in macbox.VNC_PORTS]
+    others = {5900, _url_port(emulate.STERN_BOX_VNC_URL),
+              _url_port(spooky.BOX_VNC_URL)}
+    assert len(set(ports)) == 5 and not others & set(ports)
 
 
 def test_the_app_opens_no_vnc_url_on_port_5900():

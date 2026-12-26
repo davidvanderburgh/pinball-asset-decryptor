@@ -123,13 +123,14 @@ in Terminal, then open the app again:
 xattr -dr com.apple.quarantine "/Applications/Pinball Asset Decryptor.app"
 ```
 
-**Docker** is needed on a Mac for two things:
+**Docker** is needed on a Mac for these:
 
 - **Spooky and JJP** Clonezilla extraction, which runs partclone and
   debugfs in a container.
-- **The Stern Emulate tab**, because the game is a Linux program. Its **Set
-  up emulator…** button installs a container engine with Homebrew or
-  MacPorts for you.
+- **The Emulate tabs** (Stern, Spooky, American Pinball, Barrels of Fun,
+  Chicago Gaming, Dutch Pinball and Pinball Brothers), because the games are
+  Linux programs. The Stern tab's **Set up emulator…** button installs a
+  container engine with Homebrew or MacPorts for you.
 
 Docker Desktop, OrbStack, Rancher Desktop, Colima or Podman (with or without
 Podman Desktop) all work. Every other

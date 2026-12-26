@@ -2322,7 +2322,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         note, kind = "", ""
         if on:
             bad = why or JF.url_problem(url)
-            note, kind = (bad, "err") if bad else (JF.NOTE, "")
+            says = getattr(JF, "note", None)                # Barrels of Fun: each title has its own way there
+            note, kind = (bad, "err") if bad else (says(label) if says else JF.NOTE, "")
         live = JF.live_on(label)
         self.set(feed_shown=not why or on, feed_modes=True, feed_on=on, feed_url=url, feed_note=note,
                  feed_note_kind=kind, feed_tip=JF.TIP, feed_url_tip=self.FEED_URL_TIP,
@@ -6295,6 +6296,21 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
     _FILM_TEXT = ("film", "start", "length", "sound_start", "sound_length", "still_at", "crop")
     _FILM_BOOL = ("take_clip", "take_sound", "take_still")
 
+    # PAD-2485: the same dialog cuts for another maker's mode: ``target`` is that maker's page
+    # (webui/modes_share.py), which gets the cut in place of the Stern mode that is open.
+    def film_start(self, form, folder, status, target=None):
+        self._film_close()
+        self._film_seq += 1
+        self._film = {"form": form, "folder": folder, "seq": self._film_seq, "job": None,
+                      "tokens": {}, "target": target}
+        self.set(film=None)
+        self._film_publish(info="", status=status, error=False, preview="", busy=False)
+        if form.film:
+            self.film_probe()
+
+    def _film_apply(self, film, result):
+        (film.get("target") or self.apply_film_cut)(result)
+
     @rpc
     def film_open(self, take):
         """The "From a film" dialog for the open mode, on the film and times it last used."""
@@ -6302,13 +6318,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             return False
         self._save_if_edited()
         form = FCD.FilmCutForm.from_spec(self._spec, take)
-        self._film_seq += 1
-        self._film = {"form": form, "folder": MP.mode_folder(self._open_project, self._slug),
-                      "seq": self._film_seq, "job": None, "tokens": {}}
-        self._film_publish(info="", status="The mode keeps only the cut, never the film.",
-                           error=False, preview="", busy=False)
-        if form.film:
-            self.film_probe()
+        self.film_start(form, MP.mode_folder(self._open_project, self._slug),
+                        "The mode keeps only the cut, never the film.")
         return True
 
     def _film_publish(self, **kw):
@@ -6322,7 +6333,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                     "take_still": f.take_still, "sound_same": f.sound_same,
                     "sound_start": f.sound_start, "sound_length": f.sound_length,
                     "still_at": f.still_at, "max": int(FCD.FC.MAX_SECONDS),
-                    "seq": self._film["seq"]})
+                    "seq": self._film["seq"], "options": getattr(f, "options", None),
+                    "moment": getattr(f, "moment", "")})
         cur.update(kw)
         self.set(film=cur)
 
@@ -6336,6 +6348,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             setattr(f, key, bool(value))
         elif key == "sound_same":
             f.sound_same = bool(value) if isinstance(value, bool) else value == "same"
+        elif key == "moment" and hasattr(f, "set_moment"):
+            f.set_moment(value)
         else:
             return
         self._film_publish()
@@ -6389,6 +6403,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                 setattr(f, key, bool(fields[key]))
         if "sound_same" in fields:
             f.sound_same = bool(fields["sound_same"])
+        if "moment" in fields and hasattr(f, "set_moment"):
+            f.set_moment(fields["moment"])
         f.film = (f.film or "").strip()
 
     @rpc
@@ -6484,7 +6500,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             closed = cur is None or cur.get("job") is not job
             if closed:
                 if ok and value is not None and state == "committing":
-                    self.apply_film_cut(value)
+                    self._film_apply(film, value)
                 return
             cur["job"] = None
             if not ok:
@@ -6493,7 +6509,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             self._film = None
             self.set(film=None)
             if value is not None:
-                self.apply_film_cut(value)
+                self._film_apply(film, value)
         self._film_run("cut", cut, done)
         return True
 

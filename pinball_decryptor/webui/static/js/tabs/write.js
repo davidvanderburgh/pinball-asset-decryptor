@@ -267,13 +267,13 @@ function ProjectCard({ s }) {
   return html`<div class="stack wr-build goto-project-card">
     <div class="row" style="gap:8px;align-items:center">
       <span ...${tip(s.project_card_tip)}>${s.project_card_label}</span>
-      <${Seg} value=${s.project_card_level} options=${s.project_card_levels || []} disabled=${s.running}
+      <${Seg} value=${s.project_card_level} options=${s.project_card_levels || []} disabled=${s.running || s.project_card_off}
         onChange=${(v) => call("write.set_project_level", v)} />
     </div>
-    ${s.project_card_level === "standard" ? html`<${Check} checked=${s.project_card_chars} wrap
+    ${s.project_card_media && s.project_card_level === "standard" ? html`<${Check} checked=${s.project_card_chars} wrap
       label=${s.project_card_chars_label} title=${s.project_card_chars_tip} disabled=${s.running}
       onChange=${(v) => call("write.set_project_chars", v)} />` : null}
-    ${s.project_card_level === "standard" ? html`<${Check} checked=${s.project_card_battle} wrap
+    ${s.project_card_media && s.project_card_level === "standard" ? html`<${Check} checked=${s.project_card_battle} wrap
       label=${s.project_card_battle_label} title=${s.project_card_battle_tip}
       disabled=${s.running || !s.project_card_battle_ok}
       onChange=${(v) => call("write.set_project_battle", v)} />` : null}

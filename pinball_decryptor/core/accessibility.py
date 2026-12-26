@@ -200,13 +200,39 @@ _SAPI = r'''
 Add-Type -AssemblyName System.Speech
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $s.Rate = 1
-foreach ($line in Get-Content -LiteralPath $args[0]) {
+foreach ($line in Get-Content -Encoding UTF8 -LiteralPath $args[0]) {
   $p = $line.Split("`t")
   $s.SetOutputToWaveFile($p[1])
   $s.Speak($p[0])
 }
 $s.SetOutputToNull()
 '''
+
+
+def say_texts(todo, timeout=300):
+    """Speak each ``(text, wav path)`` of *todo* with the computer's own voice (there must be one: :func:`voice`). The
+    texts may be anybody's (a player's name): they go in by file, never as an argument a program could read as an
+    option, and a text is one line."""
+    kind = voice()[0]
+    todo = [(" ".join(text.split()), path) for text, path in todo]
+    with tempfile.TemporaryDirectory(prefix="pad_speak_") as tmp:
+        lst = os.path.join(tmp, "words.txt")
+        if kind == "sapi":
+            ps1 = os.path.join(tmp, "say.ps1")
+            with open(lst, "w", encoding="utf-8") as f:
+                f.write("".join("%s\t%s\n" % one for one in todo))
+            with open(ps1, "w", encoding="utf-8") as f:
+                f.write(_SAPI)
+            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, lst],
+                           check=True, capture_output=True, timeout=timeout,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            return
+        for text, path in todo:
+            with open(lst, "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+            cmd = (["say", "-o", path, "--data-format=LEI16@22050", "-f", lst] if kind == "say"
+                   else [kind, "-w", path, "-f", lst])
+            subprocess.run(cmd, check=True, capture_output=True, timeout=60)
 
 
 def make_words(cache_dir, log=None, timeout=300):
@@ -229,23 +255,7 @@ def make_words(cache_dir, log=None, timeout=300):
     if todo:
         if log:
             log("Spoken scores: making %d spoken number(s) with %s." % (len(todo), how), "info")
-        if kind == "sapi":
-            with tempfile.TemporaryDirectory(prefix="pad_speak_") as tmp:
-                lst, ps1 = os.path.join(tmp, "words.txt"), os.path.join(tmp, "say.ps1")
-                with open(lst, "w", encoding="utf-8") as f:
-                    f.write("".join("%s\t%s\n" % (WORDS[i], p) for i, p in todo))
-                with open(ps1, "w", encoding="utf-8") as f:
-                    f.write(_SAPI)
-                subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, lst],
-                               check=True, capture_output=True, timeout=timeout,
-                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        else:
-            for i, p in todo:
-                if kind == "say":
-                    cmd = ["say", "-o", p, "--data-format=LEI16@22050", WORDS[i]]
-                else:
-                    cmd = [kind, "-w", p, WORDS[i]]
-                subprocess.run(cmd, check=True, capture_output=True, timeout=60)
+        say_texts([(WORDS[i], p) for i, p in todo], timeout)
         bad = [WORDS[i] for i, p in todo if not (os.path.isfile(p) and os.path.getsize(p) > 1000)]
         if bad:
             raise RuntimeError("%s made no sound for: %s" % (how, ", ".join(bad)))

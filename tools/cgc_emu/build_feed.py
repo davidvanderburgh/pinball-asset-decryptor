@@ -14,7 +14,8 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-SOURCES = ("tools/cgc_emu/cgc_feed.c", "tools/jjp_emu/jjp_feed.c", "tools/jjp_emu/mode_board.h")
+SOURCES = ("tools/cgc_emu/cgc_feed.c", "tools/jjp_emu/jjp_feed.c", "tools/jjp_emu/mode_board.h",
+           "tools/jjp_emu/pad_names.h", "tools/cgc_emu/cgc_names.h")
 
 
 def source_hash(root=ROOT):

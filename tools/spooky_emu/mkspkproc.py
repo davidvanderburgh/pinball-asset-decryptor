@@ -186,6 +186,26 @@ def aes_decrypt(pkg, out_zip, fmt):
             raise Refused("%s did not decrypt to a zip (a damaged package?)" % os.path.basename(pkg))
 
 
+def first_name(pkg, fmt):
+    """PAD-2483: the first file name in the package, from its first bytes alone ("" when they are not a
+    zip's).  :func:`write_menu` goes first, so a package with a menu starts with PAD_MULTIBOOT/."""
+    key = _key(fmt)
+    with open(pkg, "rb") as f:
+        f.read(8)
+        iv, head = f.read(16), f.read(4096)
+    head = head[:len(head) // 16 * 16]
+    if _have_crypto():
+        from Crypto.Cipher import AES
+        head = AES.new(key, AES.MODE_CBC, iv).decrypt(head)
+    else:
+        head = subprocess.run(["openssl", "enc", "-d", "-aes-256-cbc", "-nopad", "-K", key.hex(), "-iv", iv.hex()],
+                              input=head, stdout=subprocess.PIPE).stdout
+    if len(head) < 30 or head[:4] != b"PK\x03\x04":
+        return ""
+    n = struct.unpack("<H", head[26:28])[0]
+    return head[30:30 + n].decode("utf-8", "replace")
+
+
 def aes_encrypt(zip_path, out_pkg, fmt):
     key = _key(fmt)
     size = os.path.getsize(zip_path)

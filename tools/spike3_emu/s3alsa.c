@@ -270,6 +270,21 @@ int snd_pcm_hw_params_set_period_size(void *pcm, void *p, unsigned long s, int d
 int snd_pcm_hw_params_set_buffer_size(void *pcm, void *p, unsigned long s)
 { (void)pcm; if (s) ((struct params *)p)->buffer = s; return 0; }
 
+/* PAD-2467: what a card is set to now, and its name: the mode runtime asks before it mixes a voice in */
+int snd_pcm_hw_params_current(void *pcm, void *p)
+{
+    struct pcm *c = pcm;
+    if (!c)
+        return -EBADFD;
+    *(struct params *)p = c->p;
+    return 0;
+}
+
+const char *snd_pcm_name(void *pcm) { return pcm ? ((struct pcm *)pcm)->name : ""; }
+
+int snd_pcm_hw_params_get_format(const void *p, int *v)
+{ *v = ((const struct params *)p)->format; return 0; }
+
 int snd_pcm_hw_params_get_channels(const void *p, unsigned *v)
 { *v = ((const struct params *)p)->channels; return 0; }
 

@@ -328,3 +328,15 @@ def test_a_game_with_no_opencv_keeps_its_own_player(reader, monkeypatch):
     assert PV.movie(dmd, "a.mp4", repeat=True, log=lines.append) == {
         "opaque": False, "hold": True, "repeat": True, "movie_file_path": "a.mp4"}
     assert "the game's own player shows it" in lines[0]
+
+
+def test_a_video_mode_can_be_copied_to_american_and_dutch_pinball():
+    """core/mode_files.py's copy to another game asks the runtime that plays the video modes there."""
+    from types import SimpleNamespace
+
+    from pinball_decryptor.core import mode_files as MF
+    from pinball_decryptor.plugins import proc_modes as PM
+    for kind in ("ap", "dp"):
+        labels = [f[:-5] for f in os.listdir(PM.maker(kind).ports_dir()) if f.endswith(".json")]
+        assert labels and any(MF._plays_video(SimpleNamespace(cap=kind + "_modes", label=x)) for x in labels), kind
+    assert not MF._plays_video(SimpleNamespace(cap="cgc_modes", label="x"))

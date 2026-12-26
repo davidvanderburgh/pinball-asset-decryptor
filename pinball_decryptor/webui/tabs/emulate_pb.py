@@ -41,6 +41,7 @@ from pinball_decryptor.webui import rig as _rig
 from .. import compat
 from ...core import rigslot, runtime, timesync
 from .. import emulate_pb_core as pb
+from .. import macbox
 from .. import runtime_prompt as _runtime_ui
 from ...plugins.pb.boot_steps import PbBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
@@ -128,8 +129,8 @@ class EmulatePBTab(RigTabMixin, TabService):
                     "incomplete.")
         elif not pb.platform_ok():
             ok = False
-            note = ("The Pinball Brothers emulator runs through WSL, so it is "
-                    "available on Windows only.")
+            note = ("The Pinball Brothers emulator runs on Windows and on "
+                    "a Mac. It does not run on a Linux computer.")
         else:
             note = ""
         self.set(intro=INTRO, file_tip=FILE_TIP, volume_tip=VOLUME_TIP,
@@ -282,7 +283,8 @@ class EmulatePBTab(RigTabMixin, TabService):
         """Set up emulator…: install or update the app's own Linux (the
         shared runtime_prompt ladder, with its consent for a replace), then
         run the rig's setup.sh there (the one-time libraries)."""
-        if self._setting_up or rig_off() or not pb.platform_ok():
+        if (self._setting_up or rig_off() or pb.in_box()
+                or not pb.platform_ok()):
             return False
         if self._busy or self._last_up:
             self._log("PB: the game is running - stop it first.")
@@ -534,6 +536,19 @@ class EmulatePBTab(RigTabMixin, TabService):
             cmd += ["--table", table]
         return cmd
 
+    def _box_window_cmd(self, info):
+        """The same window on a Mac: opened in the container, beside the
+        game.  None when no game is running."""
+        table = (info or {}).get("switches_json")
+        if not table:
+            return None
+        kind = info.get("_kind") or self._kind
+        args = ["--slot", info.get("slot") or "0", "--table", table]
+        if kind == "pbio":
+            args += ["--rig", "pbio"]           # Alien's, ABBA's board
+        return pb.rig_cmd("playfield", *args, kind=kind,
+                          env=["PAD_AUDIO_CTL=%s" % audio_ctl_file()])
+
     def _open_switches(self, info=None):
         if rigslot.hidden():
             # a session's app runs hidden: no window on the desktop, this
@@ -541,6 +556,11 @@ class EmulatePBTab(RigTabMixin, TabService):
             self._log("PB: a hidden run opens no playfield window "
                       "(PAD_HIDDEN=0 in this app's environment shows it).")
             return False
+        if pb.in_box():
+            if info is None or not info.get("switches_json"):
+                info = self._read_status()
+            return macbox.open_screen(self._log, "PB", "pb",
+                                      self._box_window_cmd(info))
         if self._sw_proc is not None and self._sw_proc.poll() is None:
             return True
         if info is None or not info.get("switches_json"):
@@ -658,6 +678,8 @@ class EmulatePBTab(RigTabMixin, TabService):
                                                 first))
                 if pb.TITLE_NOTES.get(title):
                     self._log("PB: " + pb.TITLE_NOTES[title])
+                if pb.in_box():
+                    self._log("PB: " + macbox.FIRST_START)
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
                 rc = self._run_streaming(
                     pb.rig_cmd_root("watch.sh", _rig.wsl_path(path),
@@ -748,7 +770,8 @@ class EmulatePBTab(RigTabMixin, TabService):
         ready = up and info.get("attract") == "1"
         label, hint = pb.state_text(info)
         tone = "ok" if ready else (
-            "warn" if label == "WSL not answering" else "")
+            "warn" if label in ("WSL not answering", "Docker not answering")
+            else "")
         rss = int(info.get("rss_kb") or 0)
         secs = int(info.get("uptime_s") or 0)
         name = info.get("title_name") or (

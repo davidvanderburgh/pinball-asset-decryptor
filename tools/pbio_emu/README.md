@@ -140,6 +140,11 @@ few minutes and 3.5 GB; after that a start is ~13 s.  Logs:
 Coins: Alien is set to 6 units a coin, 20 a credit - four coins make a
 credit.  Presses closer than ~1 s apart are debounced away by the game.
 
+## On a Mac (PAD-2501)
+
+The app runs these same scripts in a container there: see
+[tools/rigbox](../rigbox/README.md).
+
 ## What is open
 
 * **ABBA's factory media are not on D:.**  `pbap141.upd` is called full

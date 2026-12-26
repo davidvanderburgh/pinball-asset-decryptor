@@ -347,6 +347,699 @@
   "Attract",
   "Scene"
  ],
+ "game_shows": {
+  "advanceBonusX": "advanceBonusX.lightshow",
+  "attract_groups1": "attract_groups1.lightshow",
+  "battle_intro_cobra": "battle_intro_cobra.lightshow",
+  "battle_intro_draven": "battle_intro_draven.lightshow",
+  "battle_intro_gorilla": "battle_intro_gorilla.lightshow",
+  "battle_intro_trex": "battle_intro_trex.lightshow",
+  "battle_intro_triceratops": "battle_intro_triceratops.lightshow",
+  "battle_targets_hit": "battle_targets_hit.lightshow",
+  "bigKick": "bigKick.lightshow",
+  "car_chaos_loop_jackpot": "car_chaos_loop_jackpot.lightshow",
+  "car_chaos_ramp_jackpot": "car_chaos_ramp_jackpot.lightshow",
+  "car_chaos_super_jackpot": "car_chaos_super_jackpot.lightshow",
+  "car_targets_complete": "car_targets_complete.lightshow",
+  "cobra_intro": "cobra_intro.lightshow",
+  "draven_battle_hit": "draven_battle_hit.lightshow",
+  "draven_car_hit": "draven_car_hit.lightshow",
+  "draven_running": "draven_running.lightshow",
+  "draven_tower_hit": "draven_tower_hit.lightshow",
+  "end_of_ball": "end_of_ball.lightshow",
+  "epic_attention": "epic_attention.lightshow",
+  "experiments": "experiments.lightshow",
+  "gorilla_intro1": "gorilla_intro1.lightshow",
+  "gorilla_intro2": "gorilla_intro2.lightshow",
+  "hero_chaos_earned": "hero_chaos_earned.lightshow",
+  "hero_chaos_earned_v2": "hero_chaos_earned_v2.lightshow",
+  "hero_draven_earned": "hero_draven_earned.lightshow",
+  "hero_draven_earned_v2": "hero_draven_earned_v2.lightshow",
+  "hero_epic_earned": "hero_epic_earned.lightshow",
+  "hero_epic_earned_v2": "hero_epic_earned_v2.lightshow",
+  "hero_multiball_earned": "hero_multiball_earned.lightshow",
+  "hero_multiball_earned_v2": "hero_multiball_earned_v2.lightshow",
+  "hero_redline_earned": "hero_redline_earned.lightshow",
+  "hero_redline_earned_v2": "hero_redline_earned_v2.lightshow",
+  "hw_logo_sweep1": "hw_logo_sweep1.lightshow",
+  "left_ramp_made": "left_ramp_made.lightshow",
+  "legend_mb_running_center": "legend_mb_running_center.lightshow",
+  "legend_mb_running_gi": "legend_mb_running_gi.lightshow",
+  "legend_mb_start": "legend_mb_start.lightshow",
+  "loop_crash_pop_hit": "loop_crash_pop_hit.lightshow",
+  "loop_crash_start": "loop_crash_start.lightshow",
+  "loop_crash_super": "loop_crash_super.lightshow",
+  "patriot": "patriot.lightshow",
+  "performance_champ": "performance_champ.lightshow",
+  "pinwheel": "pinwheel.lightshow",
+  "pinwheel_12_mapped": "pinwheel_12_mapped.lightshow",
+  "pinwheel_12_mapped_fast": "pinwheel_12_mapped_fast.lightshow",
+  "pinwheel_12_mapped_faster": "pinwheel_12_mapped_faster.lightshow",
+  "pinwheel_12_mapped_faster_clockwise": "pinwheel_12_mapped_faster_clockwise.lightshow",
+  "pinwheel_12_mapped_fastest": "pinwheel_12_mapped_fastest.lightshow",
+  "pinwheel_12_mapped_fastest_clockwise": "pinwheel_12_mapped_fastest_clockwise.lightshow",
+  "pinwheel_mapped": "pinwheel_mapped.lightshow",
+  "pinwheel_slow": "pinwheel_slow.lightshow",
+  "pinwheel_v1": "pinwheel_v1.lightshow",
+  "pinwheel_wiper": "pinwheel_wiper.lightshow",
+  "pitlane_hit": "pitlane_hit.lightshow",
+  "pop_hit": "pop_hit.lightshow",
+  "pop_idle": "pop_idle.lightshow",
+  "quick_flash_all": "quick_flash_all.lightshow",
+  "race_start": "race_start.lightshow",
+  "redline_burst": "redline_burst.lightshow",
+  "redline_burst2": "redline_burst2.lightshow",
+  "redline_burst_fast": "redline_burst_fast.lightshow",
+  "redline_burst_med": "redline_burst_med.lightshow",
+  "redline_opening": "redline_opening.lightshow",
+  "redline_running_gi": "redline_running_gi.lightshow",
+  "right_ramp_made": "right_ramp_made.lightshow",
+  "rpm_targets_complete": "rpm_targets_complete.lightshow",
+  "saucer_eject": "saucer_eject.lightshow",
+  "scrolling_checkerboard": "scrolling_checkerboard.lightshow",
+  "skill_shot_award_1": "skill_shot_award_1.lightshow",
+  "skill_shot_award_2": "skill_shot_award_2.lightshow",
+  "skill_shot_award_3": "skill_shot_award_3.lightshow",
+  "skill_shot_ready": "skill_shot_ready.lightshow",
+  "sort_order": "sort_order.lightshow",
+  "tach_burst_mapped": "tach_burst_mapped.lightshow",
+  "template": "template.lightshow",
+  "tilt_warning": "tilt_warning.lightshow",
+  "track_mb_jackpot": "track_mb_jackpot.lightshow",
+  "track_mb_mega_jackpot": "track_mb_mega_jackpot.lightshow",
+  "track_mb_super_jackpot": "track_mb_super_jackpot.lightshow",
+  "track_multiball_start": "track_multiball_start.lightshow",
+  "trex_intro1": "trex_intro1.lightshow",
+  "trex_intro2": "trex_intro2.lightshow",
+  "triceratops_intro1": "triceratops_intro1.lightshow",
+  "triceratops_intro1a": "triceratops_intro1a.lightshow",
+  "triceratops_intro2": "triceratops_intro2.lightshow",
+  "vertical_multicolor_seep": "vertical_multicolor_seep.lightshow",
+  "vlmb_intro": "vlmb_intro.lightshow",
+  "vlmb_intro_v2": "vlmb_intro_v2.lightshow",
+  "vlmb_intro_v3": "vlmb_intro_v3.lightshow",
+  "vlmb_jackpot": "vlmb_jackpot.lightshow",
+  "vuk_eject": "vuk_eject.lightshow"
+ },
+ "lamp_gi": [
+  "giBattle1",
+  "giBattle2",
+  "giBattle3",
+  "giBottomPop1",
+  "giBottomPop2",
+  "giBottomPop3",
+  "giEpic1",
+  "giEpic2",
+  "giEpic3",
+  "giLeft1",
+  "giLeft2",
+  "giLeft3",
+  "giLeft4",
+  "giLeft5",
+  "giLeftFlipper1",
+  "giLeftFlipper2",
+  "giLeftPop1",
+  "giLeftPop2",
+  "giLeftPop3",
+  "giLeftSling1",
+  "giLeftSling2",
+  "giRightFlipper1",
+  "giRightFlipper2",
+  "giRightPop1",
+  "giRightPop2",
+  "giRightPop3",
+  "giRightSling1",
+  "giRightSling2",
+  "giUpperLeft1",
+  "giUpperLeft2",
+  "giUpperLeft3",
+  "giUpperRight1",
+  "giUpperRight2",
+  "giUpperRight3",
+  "giUpperRight4"
+ ],
+ "lamp_xy": {
+  "advanceBonusX": [
+   225,
+   211
+  ],
+  "battle2": [
+   184,
+   301
+  ],
+  "battleA": [
+   131,
+   400
+  ],
+  "battleB": [
+   126,
+   411
+  ],
+  "battleE": [
+   138,
+   344
+  ],
+  "battleL": [
+   139,
+   358
+  ],
+  "battleT1": [
+   135,
+   385
+  ],
+  "battleT2": [
+   138,
+   373
+  ],
+  "bigKick0": [
+   230,
+   280
+  ],
+  "bigKick1": [
+   231,
+   276
+  ],
+  "boost": [
+   227,
+   291
+  ],
+  "boostActive": [
+   196,
+   482
+  ],
+  "buildTrack": [
+   174,
+   255
+  ],
+  "car1": [
+   147,
+   302
+  ],
+  "car2": [
+   171,
+   291
+  ],
+  "car3": [
+   226,
+   261
+  ],
+  "car4": [
+   239,
+   162
+  ],
+  "challenge": [
+   247,
+   394
+  ],
+  "epic1": [
+   233,
+   438
+  ],
+  "epic2": [
+   233,
+   455
+  ],
+  "epic3": [
+   219,
+   455
+  ],
+  "epic4": [
+   219,
+   438
+  ],
+  "epic5": [
+   226,
+   446
+  ],
+  "epicCollect": [
+   260,
+   411
+  ],
+  "epicStart": [
+   260,
+   400
+  ],
+  "extraBall": [
+   189,
+   323
+  ],
+  "giBattle1": [
+   115,
+   383
+  ],
+  "giBattle2": [
+   115,
+   351
+  ],
+  "giBattle3": [
+   116,
+   320
+  ],
+  "giBottomPop1": [
+   183,
+   226
+  ],
+  "giBottomPop2": [
+   175,
+   215
+  ],
+  "giBottomPop3": [
+   196,
+   213
+  ],
+  "giEpic1": [
+   280,
+   400
+  ],
+  "giEpic2": [
+   282,
+   385
+  ],
+  "giEpic3": [
+   289,
+   370
+  ],
+  "giLeft1": [
+   137,
+   264
+  ],
+  "giLeft2": [
+   134,
+   246
+  ],
+  "giLeft3": [
+   128,
+   211
+  ],
+  "giLeft4": [
+   124,
+   176
+  ],
+  "giLeft5": [
+   134,
+   138
+  ],
+  "giLeftFlipper1": [
+   147,
+   529
+  ],
+  "giLeftFlipper2": [
+   133,
+   517
+  ],
+  "giLeftPop1": [
+   159,
+   136
+  ],
+  "giLeftPop2": [
+   148,
+   153
+  ],
+  "giLeftPop3": [
+   164,
+   163
+  ],
+  "giLeftSling1": [
+   150,
+   496
+  ],
+  "giLeftSling2": [
+   140,
+   459
+  ],
+  "giRightFlipper1": [
+   246,
+   530
+  ],
+  "giRightFlipper2": [
+   260,
+   518
+  ],
+  "giRightPop1": [
+   241,
+   192
+  ],
+  "giRightPop2": [
+   243,
+   185
+  ],
+  "giRightPop3": [
+   257,
+   163
+  ],
+  "giRightSling1": [
+   242,
+   496
+  ],
+  "giRightSling2": [
+   253,
+   459
+  ],
+  "giUpperLeft1": [
+   119,
+   109
+  ],
+  "giUpperLeft2": [
+   134,
+   93
+  ],
+  "giUpperLeft3": [
+   179,
+   107
+  ],
+  "giUpperRight1": [
+   276,
+   123
+  ],
+  "giUpperRight2": [
+   297,
+   154
+  ],
+  "giUpperRight3": [
+   293,
+   102
+  ],
+  "giUpperRight4": [
+   276,
+   87
+  ],
+  "hero1_0": [
+   193,
+   407
+  ],
+  "hero1_1": [
+   200,
+   407
+  ],
+  "hero2_0": [
+   170,
+   422
+  ],
+  "hero2_1": [
+   178,
+   422
+  ],
+  "hero3_0": [
+   193,
+   422
+  ],
+  "hero3_1": [
+   200,
+   422
+  ],
+  "hero4_0": [
+   216,
+   422
+  ],
+  "hero4_1": [
+   224,
+   422
+  ],
+  "hero5_0": [
+   193,
+   438
+  ],
+  "hero5_1": [
+   200,
+   438
+  ],
+  "hot1": [
+   174,
+   378
+  ],
+  "hot2": [
+   185,
+   381
+  ],
+  "hot3": [
+   197,
+   378
+  ],
+  "hot4": [
+   208,
+   374
+  ],
+  "hot5": [
+   220,
+   374
+  ],
+  "inline0": [
+   182,
+   290
+  ],
+  "inline1": [
+   181,
+   286
+  ],
+  "leftInlane": [
+   130,
+   446
+  ],
+  "leftLock": [
+   159,
+   205
+  ],
+  "leftLoop0": [
+   154,
+   277
+  ],
+  "leftLoop1": [
+   153,
+   271
+  ],
+  "leftLoop2": [
+   151,
+   265
+  ],
+  "leftOrbit0": [
+   141,
+   319
+  ],
+  "leftOrbit1": [
+   138,
+   313
+  ],
+  "leftOrbit2": [
+   136,
+   307
+  ],
+  "leftOutlane": [
+   113,
+   463
+  ],
+  "leftSuperJackpot": [
+   187,
+   312
+  ],
+  "mystery": [
+   236,
+   412
+  ],
+  "nemesis1": [
+   175,
+   438
+  ],
+  "nemesis2": [
+   175,
+   455
+  ],
+  "nemesis3": [
+   161,
+   455
+  ],
+  "nemesis4": [
+   161,
+   438
+  ],
+  "nemesis5": [
+   168,
+   446
+  ],
+  "pitStop": [
+   121,
+   434
+  ],
+  "pop0": [
+   194,
+   168
+  ],
+  "pop1": [
+   190,
+   165
+  ],
+  "pop2": [
+   190,
+   171
+  ],
+  "race1": [
+   146,
+   331
+  ],
+  "race10": [
+   236,
+   330
+  ],
+  "race11": [
+   164,
+   318
+  ],
+  "race12": [
+   157,
+   356
+  ],
+  "race2": [
+   157,
+   290
+  ],
+  "race3": [
+   243,
+   302
+  ],
+  "race4": [
+   258,
+   323
+  ],
+  "race5": [
+   160,
+   303
+  ],
+  "race6": [
+   151,
+   344
+  ],
+  "race7": [
+   253,
+   337
+  ],
+  "race8": [
+   238,
+   316
+  ],
+  "race9": [
+   248,
+   350
+  ],
+  "rightInlane": [
+   263,
+   446
+  ],
+  "rightLock": [
+   241,
+   402
+  ],
+  "rightLoop0": [
+   266,
+   300
+  ],
+  "rightLoop1": [
+   269,
+   295
+  ],
+  "rightLoop2": [
+   271,
+   289
+  ],
+  "rightOutlane": [
+   281,
+   463
+  ],
+  "rightRamp0": [
+   247,
+   289
+  ],
+  "rightRamp1": [
+   248,
+   283
+  ],
+  "rightRamp2": [
+   249,
+   277
+  ],
+  "rightSuperJackpot": [
+   224,
+   302
+  ],
+  "rpm1": [
+   193,
+   267
+  ],
+  "rpm2": [
+   201,
+   255
+  ],
+  "rpm3": [
+   210,
+   243
+  ],
+  "saucer0": [
+   253,
+   385
+  ],
+  "saucer1": [
+   255,
+   381
+  ],
+  "shootAgain": [
+   197,
+   566
+  ],
+  "skill1": [
+   297,
+   397
+  ],
+  "skill2": [
+   300,
+   278
+  ],
+  "skill3": [
+   286,
+   159
+  ],
+  "special": [
+   222,
+   313
+  ],
+  "tach1": [
+   186,
+   495
+  ],
+  "tach10": [
+   207,
+   495
+  ],
+  "tach2": [
+   182,
+   486
+  ],
+  "tach3": [
+   182,
+   477
+  ],
+  "tach4": [
+   186,
+   469
+  ],
+  "tach5": [
+   193,
+   464
+  ],
+  "tach6": [
+   200,
+   464
+  ],
+  "tach7": [
+   207,
+   469
+  ],
+  "tach8": [
+   211,
+   477
+  ],
+  "tach9": [
+   211,
+   486
+  ]
+ },
  "lamps": [
   "flasher4",
   "giRightPop2",

@@ -68,6 +68,19 @@ def dmd_of(game):
     return dmd
 
 
+def drawing(mode, on):
+    """PAD-2369: between True and False the layer *mode* sets on its way to a finished one stay here. The player would
+    take a clip that is not in every one of them down and start it again, each draw, and falls behind."""
+    d = mode.__dict__
+    d["_pad_drawing"] = on
+    if on:
+        d["_pad_shown"] = d.get("_pad_layer")
+    elif mode.layer is not d.get("_pad_shown"):
+        layer = mode.layer
+        d["_pad_layer"] = d["_pad_shown"]           # what the player shows now: nothing after it is a change too
+        mode.layer = layer
+
+
 def mode_class(game, cls, where):
     """*cls* (one of PAD's modes); on an apiav title its ``layer`` goes to the player each time it is set."""
     p = on(game)
@@ -81,7 +94,8 @@ def mode_class(game, cls, where):
         if layer is None and self.__dict__.get("_pad_layer") is None:
             return
         self.__dict__["_pad_layer"] = layer
-        p.screen.show(where, layer)
+        if not self.__dict__.get("_pad_drawing"):
+            p.screen.show(where, layer)
     cls.layer = property(get, put)
     return cls
 

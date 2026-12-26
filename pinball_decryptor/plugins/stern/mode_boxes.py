@@ -14,8 +14,7 @@ from . import mode_project as MP
 from ...core import screen_layout as SL
 from ...core.lazy_import import lazy_module
 
-# on first use: they slow the app's start (PAD-797)
-np = lazy_module("numpy")
+np = lazy_module("numpy")            # loaded on first use, so the app starts without them (PAD-797)
 Image = lazy_module("PIL.Image")
 ImageDraw = lazy_module("PIL.ImageDraw")
 

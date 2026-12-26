@@ -327,11 +327,8 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
         editor's 300 x 600 picture), all of them RGB; no picture of the playfield."""
         port = (PM.load_port(self._pb_label) or {}) if self._pb_label else {}
         xy = port.get("lamp_xy") or {}
-        return {"art": "", "w": 300, "h": 600, "plain": True, "game": "", "lens": {}, "look": "rgb", "cvd": "",
-                "why": "The game's lamps where they sit on the playfield, read from the game itself." if xy
-                else "This game's lamps have no places, so its light shows can't be drawn.",
-                "inserts": [{"name": n, "x": p[0], "y": p[1], "mono": False, "own": "", "shots": []}
-                            for n, p in sorted(xy.items())]}
+        return MV.lamp_playfield(xy, "The game's lamps where they sit on the playfield, read from the game itself." if xy
+                                 else "This game's lamps have no places, so its light shows can't be drawn.")
 
     @rpc
     def pb_notes_save(self, text, fn=""):

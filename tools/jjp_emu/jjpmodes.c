@@ -75,6 +75,7 @@
 
 #define SDK_VERSION "3"
 #include "blk_rt.h"                  /* PAD-2392: a watched mode says which block runs */
+#include "blkshow.h"                 /* PAD-2369: a light show drawn over the playfield */
 #include "modes/sdk/jjp_mode.h"     /* PAD-1384: a mode's own C++ (code = <name>) */
 
 /* ---- log ------------------------------------------------------------------ */
@@ -350,6 +351,11 @@ typedef struct {
     const struct jm_mode *cm;
     int ncl; struct code_lamp *cl;        /* lamps its code lit (MAX_CODE_LAMPS, made at first use) */
     struct strip *st;                     /* its lamp strips (API 7; MAX_STRIPS, made at first use) */
+    /* PAD-2369 (API 19): its drawn light show, the game's own show it asked for, its gauge, its panel's number */
+    struct { bs_run_t run; bs_step_t *steps; int n, cap, gi_ours; } dr;
+    char gshow[64];                       /* waits for the game's proc thread (starts_tick) */
+    int gauge_n; long long gauge_v; unsigned gauge_rgb;
+    int has_pnum; long long pnum;
     int tick_ms;                          /* tick() every this many ms (jm_tick_rate) */
     char ctitle[64];                      /* jm_title: the panel's title this run */
     long started_at, code_tick_at;
@@ -4518,11 +4524,103 @@ static void strips_release(pm_t *m)
     }
 }
 
+/* ---- a drawn light show (API 19, PAD-2369) -----------------------------------
+ * Spike 2's patterns (blkshow.h) over the lamps by where they sit on the playfield.  A Lamp says where it is itself:
+ * x and y in inches at +0x08 and +0x0c, x from the left edge, y from the flippers' end (DrawnLamps).  Lamps off the
+ * playfield (the cabinet's, the topper's, an RGB lamp nobody placed: 0,0) are not in a show. */
+#define DRAWN_MAX 2048
+#define LAMP_X_OFF 0x08
+#define LAMP_Y_OFF 0x0c
+#define PF_W_IN 20.1f
+#define PF_H_IN 46.0f
+static struct { void *o; short x, y; char gi; } *drawn;       /* x 0-300, y 0-600 (0: the backbox end) */
+static int ndrawn = -1;
+static int gi_name(const char *n)                              /* "lp_gi_jets_1": gi a word of its own */
+{
+    for (const char *p = n; (p = strstr(p, "gi")); p += 2)
+        if ((p == n || p[-1] == '_') && (!p[2] || p[2] == '_' || (p[2] >= '0' && p[2] <= '9'))) return 1;
+    return 0;
+}
+static void cb_drawn(const char *name, uintptr_t addr, size_t size)
+{
+    static uintptr_t vt;
+    if (!vt) { void *v = sym("_ZTV4Lamp"); vt = v ? (uintptr_t)v + 16 : 1; }
+    if (size < LAMP_CHANNEL_OFF + 4 || ndrawn >= DRAWN_MAX || (addr & 7) || *(uintptr_t *)addr != vt || !lamp_fitted((void *)addr)) return;
+    float x = *(float *)(addr + LAMP_X_OFF), y = *(float *)(addr + LAMP_Y_OFF);
+    if (!(x >= 0 && x <= PF_W_IN + 1 && y >= 0 && y <= PF_H_IN + 1) || (x == 0 && y == 0)) return;
+    for (int i = 0; i < ndrawn; i++) if (drawn[i].o == (void *)addr) return;
+    drawn[ndrawn].o = (void *)addr;
+    drawn[ndrawn].x = (short)(x * 300 / PF_W_IN);
+    drawn[ndrawn].y = (short)(y * 600 / PF_H_IN);
+    drawn[ndrawn].gi = (char)gi_name(name);
+    ndrawn++;
+}
+static void drawn_find(void)
+{
+    if (ndrawn >= 0) return;
+    ndrawn = 0;
+    if (!(drawn = calloc(DRAWN_MAX, sizeof *drawn))) return;
+    walk_dynsym(cb_drawn);
+    int gi = 0, x0 = 999, x1 = -1, y0 = 999, y1 = -1;
+    for (int i = 0; i < ndrawn; i++) {
+        gi += drawn[i].gi;
+        if (drawn[i].x < x0) x0 = drawn[i].x;
+        if (drawn[i].x > x1) x1 = drawn[i].x;
+        if (drawn[i].y < y0) y0 = drawn[i].y;
+        if (drawn[i].y > y1) y1 = drawn[i].y;
+    }
+    lg("drawn shows: %d lamps have a place on the playfield (%d of them general lighting), x %d-%d, y %d-%d", ndrawn, gi, x0, x1, y0, y1);
+}
+static void drawn_stop(pm_t *m, const char *why)
+{
+    if (!m->dr.run.on) return;
+    m->dr.run.on = 0;
+    if (our_lb) for (int i = 0; i < ndrawn; i++) if (!drawn[i].gi || m->dr.gi_ours) lamp_give_back(drawn[i].o);
+    m->dr.gi_ours = 0;
+    lg("\"%s\": drawn light show over (%s), %.0f ms", m->name, why, now_ms() - m->dr.run.t0 * 1000.0);
+}
+/* painted before the mode's own lamps and strips, so a lamp a block lights stays the block's */
+static void drawn_show(pm_t *m, long now)
+{
+    unsigned t = 0;
+    if (!m->dr.run.on) return;
+    if (!bs_tick(&m->dr.run, m->dr.steps, m->dr.n, now / 1000.0, &t)) { drawn_stop(m, "its last step"); return; }
+    const bs_step_t *st = &m->dr.steps[m->dr.run.step];
+    int lit = bs_gi_lit(st, t);
+    for (int i = 0; i < ndrawn; i++) {
+        if (drawn[i].gi) {
+            if (st->gi != BS_GI_KEEP) lamp_put(drawn[i].o, lit ? 255 : 0, lit ? 255 : 0, lit ? 255 : 0);
+            else if (m->dr.gi_ours) lamp_give_back(drawn[i].o);
+            continue;
+        }
+        uint32_t c = bs_now(&m->dr.run, m->dr.steps, drawn[i].x, drawn[i].y, i, t);
+        lamp_put(drawn[i].o, (c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff);
+    }
+    m->dr.gi_ours = st->gi != BS_GI_KEEP;
+    static int trace = -1; static long last;             /* proof runs: what it put, five times a second */
+    if (trace < 0) trace = getenv("JJP_MODS_TRACE_LAMPS") != NULL;
+    if (trace && now - last >= 200) {
+        long sum[3] = { 0, 0, 0 }; int on = 0;
+        for (int i = 0; i < ndrawn; i++) if (!drawn[i].gi) {
+            uint32_t c = bs_now(&m->dr.run, m->dr.steps, drawn[i].x, drawn[i].y, i, t);
+            if (c) { on++; sum[0] += drawn[i].x; sum[1] += drawn[i].y; }
+        }
+        last = now;
+        lg("\"%s\" show step %d t %u: %d lit, middle %ld,%ld", m->name, m->dr.run.step, t, on, on ? sum[0] / on : 0, on ? sum[1] / on : 0);
+    }
+}
+/* the mode is over: a show that runs on and on finishes the pass it is in */
+static void drawn_mode_over(pm_t *m)
+{
+    if (m->dr.run.on && m->dr.run.forever) { m->dr.run.forever = 0; m->dr.run.left = 1; }
+}
+
 static void (*upd_soon)(void);
 static void lamps_show(pm_t *m, int on)
 {
     if (!our_lb) return;
     lb_activate(1);
+    drawn_show(m, now_ms());                /* PAD-2369: under all the rest */
     unsigned r = (m->lamp_rgb >> 16) & 0xff, g = (m->lamp_rgb >> 8) & 0xff, b = m->lamp_rgb & 0xff;
     for (int l = 0; l < m->nlamp; l++) {
         if (on) lamp_put(m->lamp[l], r, g, b);
@@ -4579,7 +4677,7 @@ static void lamps_release(pm_t *m)
     for (int l = 0; l < m->ncl; l++) lamp_give_back(m->cl[l].o);
     m->ncl = 0;
     strips_release(m);
-    lb_activate(0);
+    if (!m->dr.run.on) lb_activate(0);      /* PAD-2369: a drawn show finishes its pass (code14_frame paints it) */
 }
 
 /* ---- balls (PAD-1353) -------------------------------------------------------
@@ -5815,6 +5913,44 @@ static int ch_any, nts;                               /* PAD-1992: modes with ga
 static int hk_ch_ball_end(void *a), hk_ts_reset(void *a);
 static int hk_attract(void *a), hk_diag(void *a);
 static void place_tick(int ig);
+/* PAD-2369 (API 19): the game's own light shows, by the name of the function that plays one.  Two shapes, both read off
+ * the games: one with no argument starts its own proc and returns (Wonka's leff_wonkavator_lock()); one with an
+ * argument is the proc's own body (Guns N' Roses' proc_leff_robot_hit(unsigned)), which the runtime starts as the
+ * game does, under an id nothing of the game's has. */
+#define GSHOW_PID 0x7ad000u                          /* + its name's own number: two different shows run side by side */
+static unsigned gshow_pid(const char *n)
+{
+    unsigned h = 5381;
+    while (*n) h = h * 33 + (unsigned char)*n++;
+    return GSHOW_PID + (h & 0xfff);
+}
+static void gshow_tick(void)                         /* mu held, on the game's proc thread */
+{
+    static struct { unsigned id; long t0; char name[64]; } on[16];    /* proof runs: how long each one took */
+    static int trace = -1;
+    if (trace < 0) trace = getenv("JJP_MODS_TRACE_LAMPS") != NULL;
+    for (int i = 0; trace && i < 16; i++)
+        if (on[i].id && !(p_exists && p_exists(on[i].id))) { lg("the game's light show %s over, %ld ms", on[i].name, now_ms() - on[i].t0); on[i].id = 0; }
+    for (int i = 0; i < npm; i++) {
+        char want[64], b[96];
+        if (!pms[i].gshow[0]) continue;
+        snprintf(want, sizeof want, "%s", pms[i].gshow);
+        pms[i].gshow[0] = 0;
+        if (!in_game()) continue;
+        snprintf(b, sizeof b, "_Z%d%sv", (int)strlen(want), want);
+        void *f = sym(b);
+        if (f) { ((void (*)(void))f)(); lg("\"%s\": the game's light show %s", pms[i].name, want); continue; }
+        snprintf(b, sizeof b, "_Z%d%sj", (int)strlen(want), want);
+        f = sym(b);
+        if (!f || !(p_cret || p_create)) { lg("\"%s\": the game has no light show %s", pms[i].name, want); continue; }
+        unsigned id = gshow_pid(want);
+        if (p_exists && p_exists(id)) { lg("\"%s\": %s is still playing", pms[i].name, want); continue; }
+        unsigned h = p_cret ? p_cret(id, (void (*)(unsigned))f, 0) : p_create(id, (void (*)(unsigned))f, 2, 0);
+        lg("\"%s\": the game's light show %s (proc handle %u)", pms[i].name, want, h);
+        for (int k = 0; trace && k < 16; k++)
+            if (!on[k].id) { on[k].id = id; on[k].t0 = now_ms(); snprintf(on[k].name, sizeof on[k].name, "%s", want); break; }
+    }
+}
 static void starts_tick(const char *via, int force)
 {
     static long last;
@@ -5874,6 +6010,7 @@ static void starts_tick(const char *via, int force)
     for (int k = 0; k < npm && update_music_fn; k++)
         if (pms[k].music && music_claimed == k + 1 && !running(&pms[k]) && !music_wanted(&pms[k]) && t - music_asked_at >= 300)
             music_reconsider(pms[k].linger_until ? "its total screen is over" : "mode over");
+    gshow_tick();                 /* PAD-2369: the game's own light shows modes asked for */
     fl_tick();                    /* PAD-2437: the flippers kept off */
     drain_tick();                 /* PAD-2437: an ended challenge's balls: none comes back */
     mbw_tick();                   /* PAD-2070: a ball left in the shooter lane in a mode's multiball */
@@ -6209,6 +6346,8 @@ static int fl_code(const char *who)
 static void code_started(pm_t *m)
 {
     if (our_lb) for (int l = 0; l < m->ncl; l++) lamp_give_back(m->cl[l].o);   /* PAD-2040: lamps its code lit while idle */
+    drawn_stop(m, "the mode starts");              /* PAD-2369 */
+    m->gauge_n = 0; m->has_pnum = 0; m->gshow[0] = 0;
     m->ncl = 0; m->ctitle[0] = 0; m->started_at = m->code_tick_at = now_ms(); m->end_why = NULL;
     m->btn_take = 0;
     if (m->flip_off) { m->flip_off = 0; fl_code(m->name); }
@@ -6634,6 +6773,56 @@ JMAPI void jm_strip_fx(int k, int fx, unsigned rgb, unsigned rgb2, int ms, int s
     s->xf_ms = fx == 1 ? (ms > 0 ? ms : 0) : 200;   /* a fill fades over its ms; the rest fade in quickly */
     if (lamp_trace > 0) lg("\"%s\" code: strip %d effect %d %06x %06x %d ms size %d", m->name, k, fx, s->c1, s->c2, s->ms, s->size);
 }
+/* PAD-2369 (API 19): what Spike 2's Play a light show, Fill the gauge and Show on the panel blocks do. */
+JMAPI int jm_show(const struct jm_show_step *steps, int n, int repeat)
+{
+    pm_t *m = jm("jm_show");
+    if (!m) return 0;
+    drawn_stop(m, "another starts");
+    if (!steps || n < 1) return 0;
+    if (!our_lb) { lg("\"%s\" code: jm_show: no lamps on this game", m->name); return 0; }
+    drawn_find();
+    if (!ndrawn) { lg("\"%s\" code: jm_show: no lamp of this game says where it is", m->name); return 0; }
+    if (n > 64) n = 64;
+    if (n > m->dr.cap) {
+        bs_step_t *p = realloc(m->dr.steps, n * sizeof *p);
+        if (!p) return 0;
+        m->dr.steps = p; m->dr.cap = n;
+    }
+    m->dr.n = 0;
+    for (int i = 0; i < n; i++) {
+        const struct jm_show_step *a = &steps[i];
+        if (a->fx < 0 || a->fx >= BS_COUNT) continue;
+        m->dr.steps[m->dr.n++] = (bs_step_t){ .fx = a->fx, .ms = a->ms < 50 ? 50 : a->ms, .x = a->x, .y = a->y, .rate = a->rate,
+                                              .gi = a->gi, .blend = a->blend, .a = a->rgb, .b = a->rgb2 };
+    }
+    if (!m->dr.n) return 0;
+    bs_start(&m->dr.run, repeat, running(m), now_ms() / 1000.0);
+    lg("\"%s\": drawn light show, %d step(s) over %d lamps, %s", m->name, m->dr.n, ndrawn,
+       m->dr.run.forever ? "until the mode ends" : m->dr.run.left > 1 ? "more than once" : "once");
+    return 1;
+}
+JMAPI void jm_game_show(const char *name)
+{
+    pm_t *m = jm("jm_game_show");
+    if (m && name) snprintf(m->gshow, sizeof m->gshow, "%s", name);
+}
+JMAPI void jm_gauge(long long level, int of, unsigned rgb)
+{
+    pm_t *m = jm("jm_gauge");
+    if (!m) return;
+    of = of < 0 ? 0 : of > 12 ? 12 : of;
+    if (m->gauge_n != of || m->gauge_v != level) lg("\"%s\": gauge %lld of %d", m->name, level, of);
+    m->gauge_v = level; m->gauge_rgb = rgb & 0xffffff; m->gauge_n = of;
+}
+JMAPI void jm_progress(long long value)
+{
+    pm_t *m = jm("jm_progress");
+    if (!m) return;
+    if (!m->has_pnum || m->pnum != value) lg("\"%s\": the panel's number is %lld", m->name, value);
+    m->pnum = value; m->has_pnum = 1;
+}
+
 JMAPI void jm_strip_off(int k)
 {
     pm_t *m = jm("jm_strip_off");
@@ -7922,6 +8111,8 @@ static void mode_over(pm_t *m)
     on_fire(m, 3, NULL);
     code_over(m, m->end_why ? m->end_why : in_game() ? "time" : "ball end");
     code14_over(m);                              /* PAD-2040: flippers, buttons and music back */
+    drawn_mode_over(m);                          /* PAD-2369 */
+    m->gauge_n = 0; m->has_pnum = 0;
     lamps_release(m);
     if (m->vid) { video_stop(m->vid); m->vid = NULL; }
     vend_start(m);                               /* PAD-2492 */
@@ -8078,7 +8269,7 @@ static void per_frame(void)
                 }
             }
         }
-        if (r && m->paused) lamps_release(m);          /* the game mode has the lamps */
+        if (r && m->paused) { drawn_stop(m, "paused"); lamps_release(m); }          /* the game mode has the lamps */
         else if (!r) mode_over(m);          /* lamps are lit from pad_tick_work */
         if (m->stage) {                          /* its code's stage (API 5); after mode_over: its end() may ask it to stay */
             int linger = !r && m->linger_until && now_ms() < m->linger_until;
@@ -8458,6 +8649,18 @@ static void draw_linger(pm_t *m)
     gx_end();
 }
 
+/* PAD-2369: the gauge's pips, filled from the bottom up the right side (as Pinball Brothers' is drawn) */
+static void draw_gauge(pm_t *m, float W, float H)
+{
+    if (m->gauge_n < 1 || !gx.fill_rect) return;
+    float pip = H / 22, gap = pip / 3, x = W - W / 60 - pip, y0 = H * 0.80f;
+    for (int k = 0; k < m->gauge_n; k++) {
+        float y = y0 - k * (pip + gap) - pip;
+        gx.fill_rect(x - 2, y - 2, x + pip + 2, y + pip + 2, col(0x000000c0));
+        gx.fill_rect(x, y, x + pip, y + pip, col(k < m->gauge_v ? (m->gauge_rgb << 8) | 0xff : 0x3c3c3cd0));
+    }
+}
+
 static void draw_screen(pm_t *m)
 {
     if (!gx_begin()) return;
@@ -8466,13 +8669,14 @@ static void draw_screen(pm_t *m)
     if (!h) draw_media(m, W, H);                  /* the mode's video, then its picture, under the panel */
     hud_cover_top(m, W, H, h);
     stage_draw_layers(m, W, H, h, ST_LAYERS);     /* its code's layers (API 5) */
+    draw_gauge(m, W, H);
     if (m->panel == 3 || (m->stage && m->stage->panel_off)) { if (h < ST_LAYERS || !h) stage_draw_text(m, W, H, ST_LAYERS); gx_end(); return; }   /* none: no panel and no text, a box or not */
     float x0, y0, x1, y1;
     panel_box(m, W, H, &x0, &y0, &x1, &y1);
     gx.fill_rect(x0, y0, x1, y1, col(m->panel_rgba));
     char total[48], secs[16];
     {   /* 12,345,678 */
-        char raw[32]; snprintf(raw, sizeof raw, "%lld", m->total);
+        char raw[32]; snprintf(raw, sizeof raw, "%lld", m->has_pnum ? m->pnum : m->total);   /* PAD-2369: jm_progress */
         int L = (int)strlen(raw), o = 0;
         for (int i = 0; i < L; i++) { total[o++] = raw[i]; if ((L - i - 1) % 3 == 0 && i < L - 1) total[o++] = ','; }
         total[o] = 0;
@@ -9499,6 +9703,8 @@ static void code14_lamps_idle(pm_t *m, long t)    /* render thread, under mu */
 {
     if (!our_lb) return;
     lb_activate(1);
+    drawn_show(m, t);
+    if (!m->ncl && !m->dr.run.on) { lb_activate(0); return; }      /* PAD-2369: the show was all there was */
     for (int l = 0; l < m->ncl; l++) {
         unsigned c = code_lamp_now(&m->cl[l], t);
         long half = m->cl[l].blink > 0 ? 500L / m->cl[l].blink : 0;
@@ -9524,7 +9730,7 @@ static void code14_frame(int ig)
         if (ig) m->last_balls = b;
         if (!ig) { if (m->blk.f && m->blk.f[5]) blk_out_of_play(m, t); continue; }
         if (m->cm->always && t - m->always_at >= 100) { m->always_at = t; CODE_CALL(m, always); }
-        if (!running(m) && m->ncl) code14_lamps_idle(m, t);
+        if (!running(m) && (m->ncl || m->dr.run.on)) code14_lamps_idle(m, t);
     }
 }
 
@@ -9539,6 +9745,7 @@ static void code14_ball_end(void)
             CODE_CALL(m, ball, "end");
         }
         m->last_balls = 0;
+        drawn_stop(m, "ball end");                     /* PAD-2369 */
         if (!running(m) && m->ncl) lamps_release(m);   /* lit while idle: the game's again till its code lights them */
     }
 }

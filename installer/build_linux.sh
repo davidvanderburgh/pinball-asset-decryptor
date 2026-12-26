@@ -178,9 +178,9 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.clip_full_frame" \
     --hidden-import "pinball_decryptor.plugins.stern.clip_zoom_list" \
     --hidden-import "pinball_decryptor.plugins.stern.start_menu" \
-    --hidden-import "pinball_decryptor.plugins.stern.mode_boxes" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_boards" \
+    --hidden-import "pinball_decryptor.plugins.stern.mode_boxes" \
     --hidden-import "pinball_decryptor.plugins.stern.flipper_techniques" \
     --hidden-import "pinball_decryptor.plugins.stern.start_screen" \
     --hidden-import "pinball_decryptor.plugins.stern.practice_menu" \

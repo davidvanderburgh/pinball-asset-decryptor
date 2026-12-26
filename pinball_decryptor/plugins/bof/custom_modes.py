@@ -221,6 +221,9 @@ def read_blocks(label, fn):
 def save_blocks(label, fn, program):
     if mode_kind(label, fn) != "blocks":
         raise ValueError("%s is not made of blocks" % fn)
+    for b in SM._clip_blocks(program):                  # PAD-2369: in the format the game plays
+        if os.path.isfile(os.path.join(title_dir(label), b["clip"])):
+            b["clip"] = SM.played_video(load_port(label), title_dir(label), b["clip"])
     _jb().save(blocks_path(label, fn), program)
 
 

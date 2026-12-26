@@ -107,7 +107,7 @@ def test_the_line_the_interpreters_read():
 def test_every_interpreter_knows_the_word():
     unity = _read("tools", "spooky_emu", "modes", "unity", "PadBlocks.cs")
     assert 'case "logn": h.Log(' in unity and 'case "logn": s.T' in unity
-    assert _read("tools", "spooky_emu", "modes", "godot", "pad_blocks.gd").count('"logn"') == 4
+    assert _read("tools", "spooky_emu", "modes", "godot", "pad_blocks.gd").count('"logn"') == 3   # list, reader, runner
     assert _read("tools", "spooky_emu", "modes", "pinheck", "padblocks.c").count("S_LOGN") == 3
     assert "case PBW_LOGN: {" in _read("tools", "padvm", "pbblocks.h")
     for title in os.listdir(os.path.join(ROOT, "tools", "spooky_emu", "modes", "unity", "prebuilt")):

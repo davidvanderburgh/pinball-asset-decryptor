@@ -1333,6 +1333,42 @@ row of numbered lamps (`jm_strip_fx`), its own sounds, music and clips, the game
 music dip. Each compiles to the calls above (`plugins/jjp/block_modes.py`); a program using none of them
 compiles to the same C++ as before.
 
+**Which blocks each maker's games play (PAD-2369).** The palette shows every block of the list below to every
+maker's modes. A block the game cannot run is greyed, and its tip says why (`pinball_decryptor/core/block_reasons.py`,
+one sentence for each). The lists themselves are `OPS`/`HATS` (`plugins/jjp/block_modes.py`), `pbblocks.py`
+(Pinball Brothers) and `ENGINE_HAS` in `spkblocks.py` (P-ROC, Unity, Godot, pinHeck).
+
+| Block | JJP | Pinball Brothers | P-ROC (Spooky, AP, DP) | Unity (Spooky) | Godot (Looney Tunes, BoF) | pinHeck (old Spooky) |
+|---|---|---|---|---|---|---|
+| When a variable changes | yes | yes | yes | yes | yes | yes |
+| Gauge (1 to 12 pips, one at a time, gone at the mode's end) | yes | yes | yes | yes | yes | yes, as a line of text |
+| Progress number | yes | yes | yes | yes | yes | yes |
+| Menus and the item picked | yes | yes | yes | yes | yes | no: a separate board reads the flipper buttons |
+| Video clip | yes | yes | .mp4 (.cdmd on DP), not Alice Cooper: its screen program takes no video | .webm (VP8) | .ogv | no: nothing is stored beside the program chip |
+| Video mode over, its result, is it playing | yes | yes | yes, not Alice Cooper: no video modes | yes | yes | no: it has no video modes |
+| Flippers off and on | yes | Predator only: the other boards switch every coil or none | yes | yes | yes | no |
+| Light show drawn across the playfield | yes, not Avatar, Harry Potter or Sonic: PAD has found no lamps there | yes | AP and DP, not Legends of Valhalla, Rick and Morty or Alice Cooper: their files carry no lamp places | no: the games carry no lamp places | no: same reason | no: same reason |
+| The game's own light shows | Guns N' Roses | yes | yes | yes | yes | no: none found |
+| Online count | yes | yes | yes | yes | yes | no: no network |
+
+*Lamp places on JJP* are read from the running game's own lamps (measured on Guns N' Roses, The Godfather and
+Wonka). If a game gives none, the show is skipped and the log says so.
+
+*Menu buttons.* While a menu is open the flipper buttons pick from it, and a menu that holds the ball also turns
+the flippers off. Scooby-Doo, Evil Dead and the Godot games still hear those presses, so whatever the game itself
+does on a flipper button (change a lane, turn a page) happens too. The other games do not hear them.
+
+*When a variable changes* does not run for a variable's starting value, its reset at a new mode, ball or game, or a
+saved value being read back.
+
+*The rest of Spike 2's blocks* are not in this list, because each works through a part of Stern's own system:
+`battle`, `building`, `challenge`, `completed`, `device`, `drain_to_one`, `event`, `fade`, `game_wizard`, `gi`,
+`hold`, `kickback`, `let_go`, `light_shot`, `pulse`, `roster_progress`, `scoop_hold`, `shake`, `shake_game`,
+`shield`, `spare_drive`, `spare_switch`, `toy`, `video_play`. Many have a block of this list that does the same
+job: `jjp_lamp_fade` for `fade`, `jjp_coil` for `pulse`, `shake` and `hold`, `hold_ball` for `scoop_hold`.
+
+In C++ (API 19) the same are `jm_show`, `jm_game_show`, `jm_gauge` and `jm_progress` (`modes/sdk/jjp_mode.h`).
+
 **Light shows (API 7, PAD-1973).** The runtime puts a mode's lamps about 125
 times a second, so fades and effects run smoothly without the code doing
 anything each frame. The code says what comes next:

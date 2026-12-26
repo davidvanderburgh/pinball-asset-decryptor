@@ -327,7 +327,13 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
 
     @rpc
     def spk_blocks_playfield(self):
-        """PAD-2041: the Playfield page's field: a plain outline, its shots picked from the list beside it."""
+        """PAD-2041: the Playfield page's field: a plain outline, its shots picked from the list beside it. PAD-2369:
+        with the lamps at their places, where the game's files have them (the port's ``lamp_xy``)."""
+        label = getattr(self, "_spk_label", "")
+        xy = ((SM.load_port(label) or {}) if label else {}).get("lamp_xy") or {}
+        if xy:
+            return MV.lamp_playfield(xy, "The game's lamps where they sit on the playfield, read from the game itself. "
+                                     "Pick shots from the list.")
         return MV.plain_playfield("Spooky ports have no lamp or switch places, so pick its shots from the list.")
 
     @rpc

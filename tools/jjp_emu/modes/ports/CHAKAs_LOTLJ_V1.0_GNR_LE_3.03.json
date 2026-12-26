@@ -4559,5 +4559,1437 @@
   },
   "missing": [],
   "can_play": true
+ },
+ "game_shows": [
+  "proc_leff_power_hit",
+  "proc_leff_robot_hit",
+  "proc_leff_uyi1_mode_lose",
+  "proc_leff_uyi1_mode_win"
+ ],
+ "lamp_xy": {
+  "lp_acc_01": [
+   4,
+   0
+  ],
+  "lp_acc_02": [
+   4,
+   9
+  ],
+  "lp_acc_03": [
+   4,
+   17
+  ],
+  "lp_acc_04": [
+   4,
+   26
+  ],
+  "lp_acc_05": [
+   4,
+   34
+  ],
+  "lp_acc_06": [
+   4,
+   43
+  ],
+  "lp_acc_07": [
+   4,
+   51
+  ],
+  "lp_acc_08": [
+   4,
+   60
+  ],
+  "lp_acc_09": [
+   4,
+   68
+  ],
+  "lp_acc_10": [
+   4,
+   77
+  ],
+  "lp_acc_11": [
+   4,
+   86
+  ],
+  "lp_acc_12": [
+   4,
+   94
+  ],
+  "lp_acc_13": [
+   4,
+   103
+  ],
+  "lp_acc_14": [
+   4,
+   111
+  ],
+  "lp_acc_148": [
+   299,
+   0
+  ],
+  "lp_acc_149": [
+   299,
+   9
+  ],
+  "lp_acc_15": [
+   4,
+   120
+  ],
+  "lp_acc_150": [
+   299,
+   17
+  ],
+  "lp_acc_151": [
+   299,
+   26
+  ],
+  "lp_acc_152": [
+   299,
+   34
+  ],
+  "lp_acc_153": [
+   299,
+   43
+  ],
+  "lp_acc_154": [
+   299,
+   51
+  ],
+  "lp_acc_155": [
+   299,
+   60
+  ],
+  "lp_acc_156": [
+   299,
+   68
+  ],
+  "lp_acc_157": [
+   299,
+   77
+  ],
+  "lp_acc_158": [
+   299,
+   86
+  ],
+  "lp_acc_159": [
+   299,
+   94
+  ],
+  "lp_acc_16": [
+   4,
+   128
+  ],
+  "lp_acc_160": [
+   299,
+   103
+  ],
+  "lp_acc_161": [
+   299,
+   111
+  ],
+  "lp_acc_162": [
+   299,
+   120
+  ],
+  "lp_acc_163": [
+   299,
+   128
+  ],
+  "lp_acc_164": [
+   299,
+   137
+  ],
+  "lp_acc_165": [
+   299,
+   145
+  ],
+  "lp_acc_166": [
+   299,
+   154
+  ],
+  "lp_acc_167": [
+   299,
+   163
+  ],
+  "lp_acc_168": [
+   299,
+   171
+  ],
+  "lp_acc_169": [
+   299,
+   180
+  ],
+  "lp_acc_17": [
+   4,
+   137
+  ],
+  "lp_acc_170": [
+   299,
+   188
+  ],
+  "lp_acc_171": [
+   299,
+   197
+  ],
+  "lp_acc_172": [
+   299,
+   205
+  ],
+  "lp_acc_173": [
+   299,
+   214
+  ],
+  "lp_acc_174": [
+   299,
+   223
+  ],
+  "lp_acc_175": [
+   299,
+   231
+  ],
+  "lp_acc_176": [
+   299,
+   240
+  ],
+  "lp_acc_177": [
+   299,
+   248
+  ],
+  "lp_acc_178": [
+   299,
+   257
+  ],
+  "lp_acc_179": [
+   299,
+   265
+  ],
+  "lp_acc_18": [
+   4,
+   145
+  ],
+  "lp_acc_180": [
+   299,
+   274
+  ],
+  "lp_acc_181": [
+   299,
+   282
+  ],
+  "lp_acc_182": [
+   299,
+   291
+  ],
+  "lp_acc_183": [
+   299,
+   300
+  ],
+  "lp_acc_184": [
+   299,
+   308
+  ],
+  "lp_acc_185": [
+   299,
+   317
+  ],
+  "lp_acc_186": [
+   299,
+   325
+  ],
+  "lp_acc_187": [
+   299,
+   334
+  ],
+  "lp_acc_188": [
+   299,
+   342
+  ],
+  "lp_acc_189": [
+   299,
+   351
+  ],
+  "lp_acc_19": [
+   4,
+   154
+  ],
+  "lp_acc_190": [
+   299,
+   359
+  ],
+  "lp_acc_191": [
+   299,
+   368
+  ],
+  "lp_acc_192": [
+   299,
+   377
+  ],
+  "lp_acc_193": [
+   299,
+   385
+  ],
+  "lp_acc_194": [
+   299,
+   394
+  ],
+  "lp_acc_195": [
+   299,
+   402
+  ],
+  "lp_acc_196": [
+   299,
+   411
+  ],
+  "lp_acc_197": [
+   299,
+   419
+  ],
+  "lp_acc_198": [
+   299,
+   428
+  ],
+  "lp_acc_199": [
+   299,
+   436
+  ],
+  "lp_acc_20": [
+   4,
+   163
+  ],
+  "lp_acc_200": [
+   299,
+   445
+  ],
+  "lp_acc_201": [
+   299,
+   454
+  ],
+  "lp_acc_202": [
+   299,
+   462
+  ],
+  "lp_acc_203": [
+   299,
+   471
+  ],
+  "lp_acc_204": [
+   299,
+   479
+  ],
+  "lp_acc_205": [
+   299,
+   488
+  ],
+  "lp_acc_206": [
+   299,
+   496
+  ],
+  "lp_acc_207": [
+   299,
+   505
+  ],
+  "lp_acc_208": [
+   299,
+   514
+  ],
+  "lp_acc_209": [
+   299,
+   522
+  ],
+  "lp_acc_21": [
+   4,
+   171
+  ],
+  "lp_acc_22": [
+   4,
+   180
+  ],
+  "lp_acc_23": [
+   4,
+   188
+  ],
+  "lp_acc_24": [
+   4,
+   197
+  ],
+  "lp_acc_25": [
+   4,
+   205
+  ],
+  "lp_acc_26": [
+   4,
+   214
+  ],
+  "lp_acc_27": [
+   4,
+   223
+  ],
+  "lp_acc_28": [
+   4,
+   231
+  ],
+  "lp_acc_29": [
+   4,
+   240
+  ],
+  "lp_acc_30": [
+   4,
+   248
+  ],
+  "lp_acc_31": [
+   4,
+   257
+  ],
+  "lp_acc_32": [
+   4,
+   265
+  ],
+  "lp_acc_33": [
+   4,
+   274
+  ],
+  "lp_acc_34": [
+   4,
+   282
+  ],
+  "lp_acc_35": [
+   4,
+   291
+  ],
+  "lp_acc_36": [
+   4,
+   300
+  ],
+  "lp_acc_37": [
+   4,
+   308
+  ],
+  "lp_acc_38": [
+   4,
+   317
+  ],
+  "lp_acc_39": [
+   4,
+   325
+  ],
+  "lp_acc_40": [
+   4,
+   334
+  ],
+  "lp_acc_41": [
+   4,
+   342
+  ],
+  "lp_acc_42": [
+   4,
+   351
+  ],
+  "lp_action_button": [
+   148,
+   561
+  ],
+  "lp_album_democracy": [
+   188,
+   424
+  ],
+  "lp_album_destruction": [
+   107,
+   423
+  ],
+  "lp_album_illusion_1": [
+   134,
+   419
+  ],
+  "lp_album_illusion_2": [
+   161,
+   419
+  ],
+  "lp_album_lifetime": [
+   148,
+   434
+  ],
+  "lp_amps": [
+   134,
+   327
+  ],
+  "lp_apron_spotlight": [
+   89,
+   522
+  ],
+  "lp_apron_spotlight_white": [
+   89,
+   522
+  ],
+  "lp_center_loop_arrow": [
+   116,
+   189
+  ],
+  "lp_center_loop_bullet": [
+   119,
+   223
+  ],
+  "lp_center_loop_travel": [
+   113,
+   203
+  ],
+  "lp_center_scoop_arrow": [
+   136,
+   247
+  ],
+  "lp_center_scoop_bullet": [
+   163,
+   254
+  ],
+  "lp_center_scoop_mystery": [
+   161,
+   247
+  ],
+  "lp_center_scoop_start_song": [
+   149,
+   240
+  ],
+  "lp_collect_circle_bass": [
+   134,
+   459
+  ],
+  "lp_collect_circle_drums": [
+   154,
+   450
+  ],
+  "lp_collect_circle_guitar": [
+   142,
+   450
+  ],
+  "lp_collect_circle_hat": [
+   161,
+   459
+  ],
+  "lp_collect_circle_keyboard_left": [
+   142,
+   470
+  ],
+  "lp_collect_circle_keyboard_right": [
+   155,
+   470
+  ],
+  "lp_collect_circle_mic": [
+   148,
+   459
+  ],
+  "lp_coma": [
+   10,
+   412
+  ],
+  "lp_crowd": [
+   163,
+   327
+  ],
+  "lp_extra_ball": [
+   206,
+   89
+  ],
+  "lp_gi_center_scoop_1": [
+   143,
+   206
+  ],
+  "lp_gi_center_scoop_2": [
+   160,
+   206
+  ],
+  "lp_gi_jets_1": [
+   148,
+   127
+  ],
+  "lp_gi_jets_2": [
+   147,
+   95
+  ],
+  "lp_gi_left_flipper_guide_high": [
+   46,
+   477
+  ],
+  "lp_gi_left_flipper_guide_low": [
+   61,
+   490
+  ],
+  "lp_gi_left_loop_1": [
+   22,
+   300
+  ],
+  "lp_gi_left_loop_2": [
+   19,
+   278
+  ],
+  "lp_gi_left_loop_3": [
+   18,
+   157
+  ],
+  "lp_gi_left_loop_4": [
+   28,
+   125
+  ],
+  "lp_gi_left_loop_5": [
+   121,
+   16
+  ],
+  "lp_gi_left_ramp_1": [
+   64,
+   247
+  ],
+  "lp_gi_left_ramp_2": [
+   54,
+   235
+  ],
+  "lp_gi_left_sling": [
+   85,
+   466
+  ],
+  "lp_gi_right_flipper_guide_high": [
+   239,
+   484
+  ],
+  "lp_gi_right_flipper_guide_low": [
+   224,
+   492
+  ],
+  "lp_gi_right_ramp": [
+   248,
+   150
+  ],
+  "lp_gi_right_return_lane_1": [
+   252,
+   443
+  ],
+  "lp_gi_right_return_lane_2": [
+   252,
+   459
+  ],
+  "lp_gi_right_sling": [
+   213,
+   464
+  ],
+  "lp_gi_shooter_lane_exit": [
+   261,
+   378
+  ],
+  "lp_gi_top_lanes_1": [
+   167,
+   56
+  ],
+  "lp_gi_top_lanes_2": [
+   196,
+   55
+  ],
+  "lp_gi_top_lanes_3": [
+   227,
+   55
+  ],
+  "lp_gi_top_lanes_4": [
+   264,
+   55
+  ],
+  "lp_gi_upper_playfield_1": [
+   71,
+   16
+  ],
+  "lp_gi_upper_playfield_2": [
+   24,
+   61
+  ],
+  "lp_gi_upper_playfield_3": [
+   14,
+   106
+  ],
+  "lp_gi_upper_playfield_4": [
+   30,
+   106
+  ],
+  "lp_gi_upper_playfield_5": [
+   126,
+   116
+  ],
+  "lp_gi_upper_right_flipper": [
+   263,
+   343
+  ],
+  "lp_hex_panel_back_a_1": [
+   67,
+   7
+  ],
+  "lp_hex_panel_back_a_2": [
+   70,
+   7
+  ],
+  "lp_hex_panel_back_a_3": [
+   70,
+   7
+  ],
+  "lp_hex_panel_back_a_4": [
+   67,
+   7
+  ],
+  "lp_hex_panel_back_a_5": [
+   64,
+   7
+  ],
+  "lp_hex_panel_back_a_6": [
+   64,
+   7
+  ],
+  "lp_hex_panel_back_b_1": [
+   116,
+   7
+  ],
+  "lp_hex_panel_back_b_2": [
+   109,
+   7
+  ],
+  "lp_hex_panel_back_b_3": [
+   110,
+   7
+  ],
+  "lp_hex_panel_back_b_4": [
+   112,
+   7
+  ],
+  "lp_hex_panel_back_b_5": [
+   113,
+   7
+  ],
+  "lp_hex_panel_back_b_6": [
+   115,
+   7
+  ],
+  "lp_hex_panel_back_c_1": [
+   175,
+   7
+  ],
+  "lp_hex_panel_back_c_2": [
+   178,
+   7
+  ],
+  "lp_hex_panel_back_c_3": [
+   176,
+   7
+  ],
+  "lp_hex_panel_back_c_4": [
+   173,
+   7
+  ],
+  "lp_hex_panel_back_c_5": [
+   172,
+   7
+  ],
+  "lp_hex_panel_back_c_6": [
+   170,
+   7
+  ],
+  "lp_hex_panel_back_d_1": [
+   230,
+   7
+  ],
+  "lp_hex_panel_back_d_2": [
+   231,
+   7
+  ],
+  "lp_hex_panel_back_d_3": [
+   233,
+   7
+  ],
+  "lp_hex_panel_back_d_4": [
+   234,
+   7
+  ],
+  "lp_hex_panel_back_d_5": [
+   236,
+   7
+  ],
+  "lp_hex_panel_back_d_6": [
+   237,
+   7
+  ],
+  "lp_hex_panel_back_e_1": [
+   249,
+   7
+  ],
+  "lp_hex_panel_back_e_2": [
+   251,
+   7
+  ],
+  "lp_hex_panel_back_e_3": [
+   252,
+   7
+  ],
+  "lp_hex_panel_back_e_4": [
+   254,
+   7
+  ],
+  "lp_hex_panel_back_e_5": [
+   246,
+   7
+  ],
+  "lp_hex_panel_back_e_6": [
+   248,
+   7
+  ],
+  "lp_inlane_left_amp_a": [
+   36,
+   390
+  ],
+  "lp_inlane_left_amp_m": [
+   36,
+   400
+  ],
+  "lp_inlane_left_amp_p": [
+   36,
+   413
+  ],
+  "lp_inlane_left_gnr_g": [
+   61,
+   390
+  ],
+  "lp_inlane_left_gnr_n": [
+   61,
+   400
+  ],
+  "lp_inlane_left_gnr_r": [
+   61,
+   413
+  ],
+  "lp_inlane_right_jam_a": [
+   237,
+   400
+  ],
+  "lp_inlane_right_jam_j": [
+   237,
+   387
+  ],
+  "lp_inlane_right_jam_m": [
+   237,
+   413
+  ],
+  "lp_inner_loop_arrow": [
+   67,
+   210
+  ],
+  "lp_inner_loop_bullet": [
+   110,
+   243
+  ],
+  "lp_inner_loop_travel": [
+   85,
+   230
+  ],
+  "lp_jet_bottom": [
+   222,
+   138
+  ],
+  "lp_jet_bottom_insert": [
+   197,
+   141
+  ],
+  "lp_jet_right": [
+   237,
+   90
+  ],
+  "lp_keyboard": [
+   158,
+   267
+  ],
+  "lp_keyboard_key_1": [
+   154,
+   284
+  ],
+  "lp_keyboard_key_2": [
+   164,
+   280
+  ],
+  "lp_keyboard_key_3": [
+   175,
+   277
+  ],
+  "lp_left_loop_arrow": [
+   39,
+   297
+  ],
+  "lp_left_loop_bullet": [
+   52,
+   290
+  ],
+  "lp_left_loop_travel": [
+   46,
+   314
+  ],
+  "lp_left_ramp_arrow_left": [
+   81,
+   331
+  ],
+  "lp_left_ramp_arrow_right": [
+   93,
+   329
+  ],
+  "lp_left_ramp_bullet": [
+   89,
+   340
+  ],
+  "lp_left_ramp_stage": [
+   76,
+   271
+  ],
+  "lp_light_coma": [
+   116,
+   284
+  ],
+  "lp_lights": [
+   134,
+   312
+  ],
+  "lp_lock_left_1": [
+   136,
+   196
+  ],
+  "lp_lock_left_2": [
+   137,
+   183
+  ],
+  "lp_lock_left_3": [
+   137,
+   168
+  ],
+  "lp_lock_right_1": [
+   163,
+   196
+  ],
+  "lp_lock_right_2": [
+   160,
+   183
+  ],
+  "lp_lock_right_3": [
+   160,
+   168
+  ],
+  "lp_make_some_noise": [
+   249,
+   330
+  ],
+  "lp_map_city_01": [
+   54,
+   337
+  ],
+  "lp_map_city_02": [
+   54,
+   352
+  ],
+  "lp_map_city_03": [
+   61,
+   360
+  ],
+  "lp_map_city_04": [
+   66,
+   353
+  ],
+  "lp_map_city_05": [
+   78,
+   347
+  ],
+  "lp_map_city_06": [
+   78,
+   361
+  ],
+  "lp_map_city_07": [
+   93,
+   359
+  ],
+  "lp_map_city_08": [
+   91,
+   369
+  ],
+  "lp_map_city_09": [
+   99,
+   367
+  ],
+  "lp_map_city_10": [
+   93,
+   374
+  ],
+  "lp_map_city_11": [
+   100,
+   352
+  ],
+  "lp_map_city_12": [
+   109,
+   361
+  ],
+  "lp_map_city_13": [
+   103,
+   339
+  ],
+  "lp_map_city_14": [
+   104,
+   329
+  ],
+  "lp_map_city_15": [
+   109,
+   350
+  ],
+  "lp_map_city_16": [
+   112,
+   342
+  ],
+  "lp_map_city_17": [
+   121,
+   369
+  ],
+  "lp_map_city_18": [
+   119,
+   360
+  ],
+  "lp_map_city_19": [
+   118,
+   352
+  ],
+  "lp_map_city_20": [
+   119,
+   346
+  ],
+  "lp_map_city_21": [
+   125,
+   339
+  ],
+  "lp_map_city_22": [
+   131,
+   338
+  ],
+  "lp_map_city_23": [
+   128,
+   351
+  ],
+  "lp_map_city_24": [
+   133,
+   347
+  ],
+  "lp_map_city_25": [
+   139,
+   343
+  ],
+  "lp_map_city_26": [
+   109,
+   383
+  ],
+  "lp_map_city_27": [
+   112,
+   391
+  ],
+  "lp_map_city_28": [
+   112,
+   406
+  ],
+  "lp_map_city_29": [
+   119,
+   403
+  ],
+  "lp_map_city_30": [
+   127,
+   398
+  ],
+  "lp_map_city_31": [
+   133,
+   393
+  ],
+  "lp_map_city_32": [
+   140,
+   376
+  ],
+  "lp_map_city_33": [
+   146,
+   370
+  ],
+  "lp_map_city_34": [
+   146,
+   357
+  ],
+  "lp_map_city_35": [
+   149,
+   346
+  ],
+  "lp_map_city_36": [
+   151,
+   364
+  ],
+  "lp_map_city_37": [
+   155,
+   360
+  ],
+  "lp_map_city_38": [
+   158,
+   364
+  ],
+  "lp_map_city_39": [
+   164,
+   369
+  ],
+  "lp_map_city_40": [
+   167,
+   363
+  ],
+  "lp_map_city_41": [
+   164,
+   360
+  ],
+  "lp_map_city_42": [
+   160,
+   355
+  ],
+  "lp_map_city_43": [
+   163,
+   351
+  ],
+  "lp_map_city_44": [
+   167,
+   355
+  ],
+  "lp_map_city_45": [
+   164,
+   344
+  ],
+  "lp_map_city_46": [
+   172,
+   342
+  ],
+  "lp_map_city_47": [
+   179,
+   363
+  ],
+  "lp_map_city_48": [
+   178,
+   373
+  ],
+  "lp_map_city_49": [
+   188,
+   380
+  ],
+  "lp_map_city_50": [
+   170,
+   406
+  ],
+  "lp_map_city_51": [
+   188,
+   404
+  ],
+  "lp_map_city_52": [
+   212,
+   410
+  ],
+  "lp_map_city_53": [
+   221,
+   413
+  ],
+  "lp_map_city_54": [
+   219,
+   406
+  ],
+  "lp_map_city_55": [
+   224,
+   408
+  ],
+  "lp_map_city_56": [
+   222,
+   399
+  ],
+  "lp_map_city_57": [
+   213,
+   380
+  ],
+  "lp_map_city_58": [
+   210,
+   376
+  ],
+  "lp_map_city_59": [
+   210,
+   369
+  ],
+  "lp_map_city_60": [
+   219,
+   370
+  ],
+  "lp_map_city_61": [
+   218,
+   364
+  ],
+  "lp_map_city_62": [
+   227,
+   355
+  ],
+  "lp_map_city_63": [
+   231,
+   350
+  ],
+  "lp_music_note_01": [
+   193,
+   256
+  ],
+  "lp_music_note_02": [
+   197,
+   250
+  ],
+  "lp_music_note_03": [
+   199,
+   260
+  ],
+  "lp_music_note_04": [
+   203,
+   254
+  ],
+  "lp_music_note_05": [
+   207,
+   249
+  ],
+  "lp_music_note_06": [
+   207,
+   262
+  ],
+  "lp_music_note_07": [
+   213,
+   260
+  ],
+  "lp_music_note_08": [
+   212,
+   254
+  ],
+  "lp_music_note_09": [
+   221,
+   253
+  ],
+  "lp_music_note_10": [
+   222,
+   248
+  ],
+  "lp_music_note_11": [
+   231,
+   247
+  ],
+  "lp_music_note_12": [
+   236,
+   252
+  ],
+  "lp_music_note_13": [
+   243,
+   247
+  ],
+  "lp_music_note_14": [
+   248,
+   252
+  ],
+  "lp_music_note_15": [
+   252,
+   245
+  ],
+  "lp_music_note_16": [
+   255,
+   239
+  ],
+  "lp_outlane_right": [
+   267,
+   425
+  ],
+  "lp_pyro": [
+   163,
+   312
+  ],
+  "lp_pyro_o": [
+   209,
+   179
+  ],
+  "lp_pyro_p": [
+   179,
+   168
+  ],
+  "lp_pyro_r": [
+   203,
+   170
+  ],
+  "lp_pyro_y": [
+   191,
+   166
+  ],
+  "lp_right_loop_arrow": [
+   261,
+   249
+  ],
+  "lp_right_loop_bullet": [
+   254,
+   282
+  ],
+  "lp_right_loop_travel": [
+   258,
+   267
+  ],
+  "lp_right_ramp_arrow": [
+   236,
+   220
+  ],
+  "lp_right_ramp_bullet": [
+   236,
+   235
+  ],
+  "lp_right_ramp_detour": [
+   251,
+   168
+  ],
+  "lp_right_upper_flipper_bullet": [
+   231,
+   342
+  ],
+  "lp_shoot_again": [
+   148,
+   511
+  ],
+  "lp_skill_shot_good": [
+   287,
+   308
+  ],
+  "lp_skill_shot_lame": [
+   287,
+   334
+  ],
+  "lp_skill_shot_rad": [
+   287,
+   295
+  ],
+  "lp_skill_shot_riot": [
+   287,
+   347
+  ],
+  "lp_skill_shot_rock": [
+   287,
+   279
+  ],
+  "lp_skill_shot_weak": [
+   287,
+   321
+  ],
+  "lp_slash_hat": [
+   200,
+   180
+  ],
+  "lp_slash_solo": [
+   173,
+   441
+  ],
+  "lp_speaker_stack_spotlight": [
+   269,
+   335
+  ],
+  "lp_speaker_stack_spotlight_white": [
+   269,
+   335
+  ],
+  "lp_spinner_center_loop": [
+   115,
+   199
+  ],
+  "lp_spinner_center_loop_white": [
+   115,
+   199
+  ],
+  "lp_spinner_left_loop": [
+   45,
+   300
+  ],
+  "lp_spinner_left_loop_white": [
+   45,
+   300
+  ],
+  "lp_spotlight_left_1": [
+   78,
+   26
+  ],
+  "lp_spotlight_left_2_white": [
+   79,
+   26
+  ],
+  "lp_spotlight_right_1": [
+   261,
+   26
+  ],
+  "lp_spotlight_right_2_white": [
+   261,
+   26
+  ],
+  "lp_target_jam": [
+   103,
+   214
+  ],
+  "lp_target_left_ramp_left": [
+   67,
+   323
+  ],
+  "lp_target_left_ramp_right": [
+   107,
+   310
+  ],
+  "lp_target_right_ramp_left": [
+   203,
+   192
+  ],
+  "lp_target_right_ramp_right": [
+   257,
+   218
+  ],
+  "lp_tilt_warning_1": [
+   204,
+   505
+  ],
+  "lp_tilt_warning_2": [
+   251,
+   496
+  ],
+  "lp_top_center_lane_arrow": [
+   201,
+   115
+  ],
+  "lp_top_center_lane_bullet": [
+   199,
+   129
+  ],
+  "lp_top_lanes_a": [
+   181,
+   34
+  ],
+  "lp_top_lanes_l": [
+   243,
+   34
+  ],
+  "lp_top_lanes_x": [
+   210,
+   34
+  ],
+  "lp_tour": [
+   124,
+   441
+  ],
+  "lp_upper_playfield_bass": [
+   54,
+   47
+  ],
+  "lp_upper_playfield_box": [
+   53,
+   69
+  ],
+  "lp_upper_playfield_bullet": [
+   69,
+   64
+  ],
+  "lp_upper_playfield_lights": [
+   76,
+   48
+  ],
+  "lp_upper_playfield_lock": [
+   90,
+   35
+  ],
+  "lp_upper_playfield_unknown": [
+   91,
+   57
+  ]
  }
 }

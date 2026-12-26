@@ -196,8 +196,8 @@ def draw(tmp_path, monkeypatch):
     pg.dmd, dmd.sdl2_displaymanager = dmd, dm
     for n, m in (("procgame", pg), ("procgame.dmd", dmd), ("procgame.dmd.sdl2_displaymanager", dm)):
         monkeypatch.setitem(sys.modules, n, m)
-    monkeypatch.setattr(pm.AV, "USE", None)     # a Dutch Pinball test in this worker leaves its own display there
     monkeypatch.setattr(pm, "_font", lambda game, name: _Font())
+    monkeypatch.setattr(pm.AV, "USE", None)                 # a Dutch Pinball test before this one sets its own
 
     def go(cfg, scr=None):
         m = {"cfg": cfg, "title": "RUSH", "total": 5000}

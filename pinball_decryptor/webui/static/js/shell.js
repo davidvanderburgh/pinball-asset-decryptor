@@ -12,6 +12,7 @@ import { dur, enterPage, keepLeaving, EASE_OUT } from "./core/motion.js";
 import { applyTheme } from "./core/theme.js";
 import { places, glide } from "./core/listmove.js";
 import { MoveList } from "./core/movelist.js";
+import { Light } from "./core/lamp.js";
 import { useRailMark } from "./core/railmark.js";
 import { tabLock } from "./core/locks.js";
 import { setLanguage } from "./core/i18n.js";
@@ -1272,12 +1273,6 @@ const MACH = {
   },
 };
 
-// PAD-1585 (David: "if the game was detected online we'd show a green light next to it"): green when the
-// machine's remote access answers right now, grey when nothing does, none while it is being checked.
-function Light({ on }) {
-  return html`<span class=${cx("mach-dot", on === true && "on", on === false && "off")} aria-hidden="true"></span>`;
-}
-
 // PAD-1632 (David: "I should be able to see the remote access controls here easily (to see the screen, data, etc.
 // like on the remote access screen) without having to make or load a project"): a machine's Remote panel, under
 // its row.  It is the Network tab's own service (the `network` namespace, tabs/network.py) pointed at this
@@ -1469,17 +1464,39 @@ function GetButton({ target, t, stock, busy, menu }) {
 }
 
 // the download itself, and what can be done with it once it is here
+const GETTING = ["look", "download", "unpack", "copy"];
 function MakerGet({ g, running }) {
-  if (!g) return null;
-  const busy = ["look", "download", "unpack", "copy"].includes(g.step);
+  return g ? html`<${GetLine} g=${g} running=${running} />` : null;
+}
+function GetLine({ g, running }) {
+  const busy = GETTING.includes(g.step);
+  // PAD-2475: a download that finishes while it is watched settles: the bar runs full and folds away, the tick draws itself.
+  // What can be done with it is there at once.
+  const step = useRef(g.step), came = useRef(false), bar = useRef(null);
+  const [folded, setFolded] = useState(false);
+  if (step.current !== g.step) {
+    came.current = g.step === "done" && GETTING.includes(step.current) && dur("--dur-slow") > 0;
+    step.current = g.step;
+  }
+  useLayoutEffect(() => {
+    const el = bar.current, ms = dur("--dur-slow");
+    setFolded(false);
+    if (!came.current || !el) return;
+    const gap = parseFloat(getComputedStyle(el.parentElement).rowGap) || 0;
+    const fold = el.animate([{ height: el.offsetHeight + "px", marginBottom: 0, opacity: 1 }, { height: 0, marginBottom: -gap + "px", opacity: 0 }],
+      { duration: ms, delay: 2 * ms, easing: EASE_OUT, fill: "forwards" });
+    fold.onfinish = () => setFolded(true);
+    return () => { fold.onfinish = null; fold.cancel(); };
+  }, [g.step]);
   const head = { look: "Looking for ", download: "Downloading ", unpack: "Unpacking ", copy: "Copying to the stick: ",
     failed: "Didn't get ", stopped: "Stopped: " }[g.step];
   const can = g.can || [];
-  return html`<section class=${cx("mach-row mach-getting", g.step)} aria-live="polite">
-    <span class="sx-logo mach-ic" aria-hidden="true"><${Icon} name=${g.step === "done" ? "check" : g.step === "failed" ? "warn" : "download"} /></span>
+  return html`<section class=${cx("mach-row mach-getting", g.step, came.current && "came")} aria-live="polite">
+    <span class="sx-logo mach-ic" aria-hidden="true">${came.current ? html`<svg class="i mach-tick" viewBox="0 0 24 24"><path pathLength="1" d="M5 12l5 5L20 7" /></svg>`
+      : html`<${Icon} name=${g.step === "done" ? "check" : g.step === "failed" ? "warn" : "download"} />`}</span>
     <div class="stack grow" style="gap:4px;min-width:0">
       <b>${g.step === "done" ? g.label + (g.kind === "stick" ? " is on the USB stick" : " is downloaded") : head + g.label}</b>
-      ${busy ? html`<${Progress} pct=${g.pct || 0} />` : null}
+      ${busy || (came.current && !folded) ? html`<div class="mach-fold" key="bar" ref=${bar}><${Progress} pct=${busy ? g.pct || 0 : 100} /></div>` : null}
       <span class=${cx("small", g.step === "failed" ? "err-ink" : "muted", g.step === "done" && g.kind !== "stick" && "mono mach-got")}>${g.words}</span>
     </div>
     <div class="row mach-acts">
@@ -1621,7 +1638,10 @@ function MyMachines({ shell }) {
   const rows = m.rows || [];
   const net = m.network || [];
   const online = m.online || {};
-  const getting = !!sx.maker_get && ["look", "download", "unpack", "copy"].includes(sx.maker_get.step);
+  const getting = !!sx.maker_get && GETTING.includes(sx.maker_get.step);
+  // PAD-2475: a row slides in when its machine was found while the page was up, not when the page loads its rows
+  const loaded = useRef(false), arrive = loaded.current;
+  useLayoutEffect(() => { loaded.current = !!m.loaded; });
   // Simon (2026-12-13): the machine's details and its SD card slide out on the right; the cards it has read
   const sv = sx.msurvey || {};
   const cards = sv.views || {};
@@ -1706,7 +1726,7 @@ function MyMachines({ shell }) {
       </div>
       ${findLine}
       <div class="mach-sub"><div class="mach-sub-h">${MACH.padHead}</div>
-        ${net.length ? html`<${MoveList} class="mach-list">${found}<//>`
+        ${net.length ? html`<${MoveList} class="mach-list" arrive=${arrive}>${found}<//>`
           : html`<div class="row mach-none"><span class="muted small grow">${MACH.wayNetNone}</span>
               <${Button} size="sm" icon="globe" onClick=${() => call("shellx.machines_go_network")}>Network tab<//></div>`}</div>
       ${!rows.length && net.some((n) => n.known !== false) ? html`<div class="row wrap mach-opts">${watch}${note}</div>` : null}
@@ -1720,7 +1740,7 @@ function MyMachines({ shell }) {
     </div>
     ${rows.length ? html`<section class="mach">
       <div><h2 class="h2" style="margin:0">${MACH.mineHead}</h2><p class="dim small" style="margin:2px 0 0">${MACH.mineText}</p></div>
-      <${MoveList} class="mach-list">${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} />`)}<//>
+      <${MoveList} class="mach-list" arrive=${arrive}>${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} />`)}<//>
       <div class="row wrap mach-opts">
         ${watch}
         <div class="row" style="gap:6px;align-items:center">

@@ -16,8 +16,7 @@ from ..plugins.stern import mode_boxes as MX
 from ..plugins.stern import mode_project as MP
 from .rpc import rpc
 
-# on first use: they slow the app's start (PAD-797)
-np = lazy_module("numpy")
+np = lazy_module("numpy")            # loaded on first use, so the app starts without them (PAD-797)
 Image = lazy_module("PIL.Image")
 
 #: an element's key -> (the mode's setting it is saved in, the box in it)

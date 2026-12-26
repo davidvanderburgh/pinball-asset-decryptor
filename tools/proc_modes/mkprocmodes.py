@@ -466,6 +466,10 @@ def main(argv=None):
             port = make_port(raw, a.label, a.stock)
             os.makedirs(PORTS, exist_ok=True)
             dst = os.path.join(PORTS, a.label + ".json")
+            if os.path.isfile(dst):                      # PAD-2369: lampplaces.py's stay
+                with open(dst, encoding="utf-8") as f:
+                    old = json.load(f)
+                port.update({k: old[k] for k in ("lamp_xy", "lamp_gi", "game_shows") if k in old})
             with open(dst, "w", encoding="utf-8", newline="\n") as f:
                 json.dump(port, f, indent=1, sort_keys=True)
                 f.write("\n")

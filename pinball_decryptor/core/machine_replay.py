@@ -471,8 +471,8 @@ def why_no_games(logs):
                 "machine's USB stick, and no stick was in when the logs were taken. Open the pad_logs folder "
                 "on the stick instead.")
     if logs.maker in LOGGED_MAKERS:
-        return ("These logs have no games in them. PAD's modes record a %s machine's games, and this machine has "
-                "none, or modes from before they did. Put the modes on the machine again, play a game, then grab "
+        return ("These logs have no games in them. On %s machines PAD's modes record the games, and this one "
+                "has no modes, or modes from before they did. Put the modes on the machine again, play a game, then grab "
                 "the logs." % LOGGED_MAKERS[logs.maker]["name"])
     if logs.maker == "cgc":
         return ("These logs have no games in them. Chicago Gaming games don't record the games played where "

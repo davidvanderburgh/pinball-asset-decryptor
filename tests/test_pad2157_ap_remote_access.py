@@ -163,7 +163,7 @@ def test_replay_knows_american_logs(tmp_path):
         z.writestr('local_config.tar', b'')
     logs = machine_replay.read_logs(zpath)
     assert logs.maker == 'ap'
-    assert "American Pinball games don't record the games played" in machine_replay.why_no_games(logs)
+    assert "On American Pinball machines PAD's modes record the games" in machine_replay.why_no_games(logs)
 
 
 @POSIX

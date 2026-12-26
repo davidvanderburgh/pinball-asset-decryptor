@@ -271,6 +271,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_sounds" \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_menu" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_c_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_games" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_keys" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_requests" \

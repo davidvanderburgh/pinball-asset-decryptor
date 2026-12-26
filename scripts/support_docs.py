@@ -139,7 +139,7 @@ DETAIL_FLAGS = {
     "write_version_date", "audio_loop_inject", "audio_keep_length_override",
     "audio_level_offset", "audio_level_at_staging", "decode_dmd",
     "chain_deltas", "identify_card", "extract_categories_extra",
-    "mod_transfer", "video_quality_report", "video_source_search",
+    "mod_transfer", "video_quality_report", "video_source_search", "animated_pictures",
 }
 
 #: README groups, in the order a row lists them

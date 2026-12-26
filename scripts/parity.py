@@ -584,6 +584,8 @@ _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothin
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 _PACKED = ("a build packs the project's own files, or copies the original update straight through, so the game is never "
            "unpacked again (PAD-2525)")
+_READ_ONCE = ("a build packs the project's own files, or reads the original update straight through in about a second, so a "
+              "kept copy would save nothing (PAD-2525)")
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
     ("Emulator save states", {"JJP"},
@@ -684,7 +686,8 @@ CANT = [
      "has no sound long enough to look up"),
     ("Longer replacement sounds", {"SAM"}, "a SAM game file has a fixed size"),
     ("Keep the unpacked game between builds", {"Spike 1", "Spike 2", "Spike 3", "CGC"}, _PATCHED),
-    ("Keep the unpacked game between builds", {"AP", "DP", "Pedretti", "PB", "Spooky"}, _PACKED),
+    ("Keep the unpacked game between builds", {"AP", "DP", "PB", "Spooky"}, _PACKED),
+    ("Keep the unpacked game between builds", {"Pedretti"}, _READ_ONCE),
     ("Keep decoded sounds for the next extract",
      {"AP", "BoF", "CGC", "DP", "JJP", "Pedretti", "PB", "Spooky", "Spike 1"}, _PLAIN),
     ("Keep decoded sounds for the next extract", {"Spike 3"},

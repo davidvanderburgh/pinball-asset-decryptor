@@ -33,26 +33,15 @@ BONJOVI_WHY = ("Bon Jovi ships as a signed disk image, so rebuilding an "
                "physical machine.")
 
 BONJOVI_HELP = (
-    "If you own a Bon Jovi machine and want to help unlock image building and "
-    "emulation, the most useful thing is a full image of the machine's "
+    "If you own a Bon Jovi machine and want to help unlock image building, "
+    "the most useful thing is a full image of the machine's "
     "internal drive (the NVMe), and whether a modified image can be written "
-    "back to it. The same drive image also lets us build the emulator's board "
-    "and switch profile. The game boots without a signature check, so a "
+    "back to it. The game boots without a signature check, so a "
     "modified drive image runs as-is and no vendor key is needed. Rough steps: "
     "boot the machine from a Linux USB stick, image the internal NVMe to an "
     "external drive, and send the image over. Being able to write a test image "
     "back and report whether it boots would confirm the whole path. Get in "
     "touch first and we will walk you through it.")
-
-# Shown when someone tries to emulate Bon Jovi (its .fun is a signed disk
-# image the emulator can't open, and it has no hardware profile yet).
-BONJOVI_EMU = (
-    "Emulation is not available for Bon Jovi yet. Its .fun is a signed disk "
-    "image, not the format the emulator opens, and the emulator also needs a "
-    "board and switch profile for the machine, which we build from a real "
-    "machine. You can still extract its assets to view or reuse. See the Image "
-    "Info window for how you can help.")
-
 
 _GAMES = tuple(sorted(
     (Game(key=k, display=info["display"], manufacturer_key="bof")
@@ -264,7 +253,7 @@ class BOFManufacturer(Manufacturer):
         # directory rewrite takes any size.  VRAM-compressed textures are
         # never decoded, so they never show as slots.
         replace_image=True,
-        # PAD-2156: custom modes on Labyrinth, Dune and Winchester (tools/bof_emu/modes), run by
+        # PAD-2156: custom modes on every title (tools/bof_emu/modes; Bon Jovi's in the emulator only), run by
         # Looney Tunes' Godot mode runtime; on the machine through the Multi-boot card.
         bof_modes=True,
     )
@@ -334,7 +323,9 @@ class BOFManufacturer(Manufacturer):
                                    "(to view or reuse)"),
                 ("Apply edits / build update", "Not available yet, so editing "
                                                "an asset has no effect for now"),
-                ("Emulate", "Not available yet"),
+                ("Emulate", "Works now, on the Emulate tab"),
+                ("Custom modes", "Play in the emulator with Try it on the "
+                                 "Modes tab. They can't go on the machine yet"),
                 ("Why", BONJOVI_WHY),
                 ("How you can help", BONJOVI_HELP),
             ])]

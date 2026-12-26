@@ -19,6 +19,7 @@ RUNS = [
     ("spooky", "", "v1.scooby", "emulate_spooky", "file_path"),
     ("pb", "", "pbpp_predator_game_1_0.upd", "emulate_pb", "file_path"),
     ("bof", "", "lab.fun", "emulate_bof", "fun_path"),
+    ("bof", "", "bon-jovi_2026.10.01.fun", "emulate_bof", "fun_path"),
     ("ap", "", "my mod.pkg", "emulate_ap", "pkg_path"),
     ("dp", "", "f.img", "emulate_dp", "img_path"),
     ("dp", "", "TBL-v1.15.zip", "emulate_dp", "zip_path"),
@@ -27,7 +28,7 @@ RUNS = [
 ]
 #: no emulator runs these, so they get no button
 NOT = [("stern", "sam", "a.bin"), ("stern", "whitestar", "a.zip"), ("williams", "", "a.zip"),
-       ("pedretti", "", "a.zip"), ("bof", "", "bon-jovi_2026.10.01.fun"), ("spooky", "", "tna-gamecode.pkg"),
+       ("pedretti", "", "a.zip"), ("spooky", "", "tna-gamecode.pkg"),
        ("pb", "", "renamed.upd"), ("jjp", "", "a.raw"), ("cgc", "", "a.zip"), ("ap", "", "a.zip")]
 
 

@@ -52,15 +52,16 @@ and [Multi-boot cards](multi-boot.md).
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
   GDRE Tools included. The app reads it natively.
-- **Emulate BoF** plays Dune, Winchester or Labyrinth on this PC, with the
+- **Emulate BoF** plays Dune, Winchester, Labyrinth or Bon Jovi on this PC, with the
   cabinet switches in their own window. On a Mac it runs in a container: see
   [On a Mac](emulate.md#on-a-mac).
 - **Default Settings** changes what a fresh machine starts with, such as
   free play, balls per game and the high-score names, for Labyrinth, Dune
   and Winchester. Bon Jovi's can be read but not changed.
-- **Custom modes** you make on the Modes tab go on the machine. For Dune and
-  Winchester, Write puts them into the update and you install it from a USB
-  stick as usual. For Labyrinth, they go on with a Multi-boot card.
+- **Custom modes** you make on the Modes tab go on Dune and Winchester through
+  Write: install its update from a USB stick as usual. For Labyrinth, they go
+  on with a Multi-boot card. For Bon Jovi, **Try it** plays them in the
+  emulator only.
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
 - **Multi-boot** (Labyrinth): the stock `.fun` and other builds become one
@@ -68,9 +69,9 @@ and [Multi-boot cards](multi-boot.md).
 - **Practice and accessibility:** hold both flipper buttons in attract to play one
   mode as a practice game. Color-blind insert colors and spoken scores are set up
   on the Modes tab, with their rows on the game's settings page.
-- **Bon Jovi is extract-only for now.** Its `.fun` is a vendor-signed disk
-  image, so the app can read every asset but can't build an update or
-  emulate it yet. Image Info says how an owner could help; notes in
+- **Bon Jovi can't be written yet.** Its `.fun` is a vendor-signed disk
+  image, so the app can read every asset and emulate the game, but can't
+  build an update. Image Info says how an owner could help; notes in
   [docs/plans/bonjovi.md](../../docs/plans/bonjovi.md).
 
 ### What Extract does

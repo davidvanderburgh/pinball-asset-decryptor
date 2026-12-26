@@ -80,11 +80,13 @@ chown -R "$BOF_USER": "$BOF_RIG" "$HOMEDIR"
 # $BOF_ROOT/plugins - a folder no PAD update touches, so a link of your own
 # keeps working however the run is started.
 PLUGINS=(--plugin "$BOF_TOOLS/bofvpx.py")
+# Bon Jovi's boards are on a network: this slot's own loopback addresses (bofnet.py).
+NET=127.77.$BOF_SLOT.
 IFS=: read -ra EXTRA <<< "${BOFHW_PLUGINS:-}"
 for p in "${EXTRA[@]}" "$BOF_ROOT"/plugins/*.py; do
     [ -f "$p" ] && PLUGINS+=(--plugin "$p")
 done
-setsid -f runuser -u "$BOF_USER" -- env BOF_SLOT="$BOF_SLOT" BOF_VPX_PORT="${BOF_VPX_PORT:-}" \
+setsid -f runuser -u "$BOF_USER" -- env BOF_SLOT="$BOF_SLOT" BOFHW_NET="$NET" BOF_VPX_PORT="${BOF_VPX_PORT:-}" \
     python3 "$BOF_TOOLS/bofhw.py" \
     --dir "$BOF_RIG/hw" --profile "$PROFILE" --build "$(dirname "$BIN")" "${PLUGINS[@]}" \
     < /dev/null > "$BOF_RIG/hw/daemon.out" 2>&1
@@ -243,7 +245,7 @@ setsid -f runuser -u "$BOF_USER" -- env -i \
     HOME="$HOMEDIR" USER="$BOF_USER" LANG=C.UTF-8 \
     DISPLAY="$DISP" XDG_RUNTIME_DIR="$BOF_RIG" $AUDIO_ENV "${GL_ENV[@]}" \
     BOFEMU_LOG_DIR="$BOF_RIG" GODOT_SILENCE_ROOT_WARNING=1 \
-    "${MENU_ARGS[@]}" "${VM_ARGS[@]}" "${MODES_ARGS[@]}" LD_PRELOAD="$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so" BOFHW_DEV="$BOF_RIG/hw/dev" BOFHW_SYS="$BOF_RIG/hw/sys" \
+    "${MENU_ARGS[@]}" "${VM_ARGS[@]}" "${MODES_ARGS[@]}" LD_PRELOAD="$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so" BOFHW_NET="$NET" BOFHW_DEV="$BOF_RIG/hw/dev" BOFHW_SYS="$BOF_RIG/hw/sys" \
     "$BIN" --display-driver x11 --rendering-method gl_compatibility \
         --audio-driver $AUDIO_ARG < /dev/null > "$BOF_RIG/game.log" 2>&1
 for _ in $(seq 1 50); do

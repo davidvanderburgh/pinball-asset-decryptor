@@ -11,7 +11,8 @@ its port reports and how one is made.
 * a mode folder per title in the app's settings folder (``bof_modes``), seeded from ``examples/<label>``;
 * how they reach the machine (:data:`ROUTES`): on Dune and Winchester Write puts them inside the update's game
   program (:func:`pack_adds`, PAD-2498); on Labyrinth Build writes the pad folder (the runtime and the checked modes),
-  which the Multi-boot tab puts on a card (``mkbofmulti.py --modes``);
+  which the Multi-boot tab puts on a card (``mkbofmulti.py --modes``); Bon Jovi's machine takes signed updates only
+  (:data:`NO_ROUTE`), so its modes play in the emulator;
 * Try it: the .fun in the Emulate BoF tab with that folder loaded (``run_game.sh`` BOF_PAD_OVERLAY).
 """
 import collections
@@ -36,6 +37,9 @@ TRY_ENV = "PAD_BOF_MODES_TRY_DIR"
 #: folder a multi-boot card carries (mkbofmulti.TITLES)
 # parity: dispatch, Labyrinth's older engine and pack keep the multi-boot route its machine is proven with
 ROUTES = {"labyrinth": "folder", "dune": "update", "winchester": "update"}
+#: PAD-2516: a title whose machine can't take them -> why, in the person's words (Try it still plays them)
+NO_ROUTE = {"bonjovi": "Bon Jovi's updates are signed by Barrels of Fun, so PAD can't build one with your modes in it. "
+                       "Try it plays them here in the emulator."}
 HOWS = ("blocks", "form")
 
 
@@ -363,7 +367,10 @@ def build_why(label):
     """Why Build can't make the machine's files for this title, or ""."""
     if on_machine(label):
         return ""
-    t = (load_port(label) or {}).get("title") or "This game"
+    p = load_port(label) or {}
+    if p.get("game") in NO_ROUTE:
+        return NO_ROUTE[p["game"]]
+    t = p.get("title") or "This game"
     return "%s's machine can't take PAD's modes yet. Try them here in the emulator." % t
 
 

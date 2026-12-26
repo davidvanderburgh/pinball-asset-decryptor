@@ -20,14 +20,6 @@ def _ext(*exts):
     return lambda path: path.lower().endswith(exts)
 
 
-def _fun(path):
-    if not path.lower().endswith(".fun"):
-        return False
-    from ..plugins.bof.pipeline import detect_game
-    # parity: Bon Jovi's .fun is a signed disk image the emulator can't open (plugins/bof BONJOVI_EMU)
-    return detect_game(path) != "bonjovi"
-
-
 #: (maker, era) -> (the tab, its file variable on the window, does it take this file)
 TABS = {
     ("stern", "spike2"): ("emulate", "emulate_card_var", lambda path: True),
@@ -37,7 +29,7 @@ TABS = {
     ("jjp", ""): ("emulate_jjp", "jjp_emulate_iso_var", _ext(".iso")),
     ("spooky", ""): ("emulate_spooky", "spooky_emulate_file_var", _core("spooky", "supported_file")),
     ("pb", ""): ("emulate_pb", "pb_emulate_file_var", _core("pb", "supported_file")),
-    ("bof", ""): ("emulate_bof", "bof_emulate_fun_var", _fun),
+    ("bof", ""): ("emulate_bof", "bof_emulate_fun_var", _ext(".fun")),
     ("ap", ""): ("emulate_ap", "ap_emulate_pkg_var", _core("ap", "is_pkg")),
     ("dp", ""): ("emulate_dp", "dp_emulate_img_var", _core("dp", "is_image", "is_update")),
     ("cgc", ""): ("emulate_cgc", "cgc_emulate_file_var", _core("cgc", "kinds_to_try")),

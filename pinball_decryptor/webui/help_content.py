@@ -3279,15 +3279,13 @@ HELP_CONTENT = {
         ("What it runs",
          "Runs the real Barrels of Fun game on this PC, in its own window, through its "
          "hardware check into attract. The game is a native Linux program; the "
-         "emulator answers it as the FAST controller, its lighting boards and (Dune, "
-         "Winchester) BoF's mechanism board would.\n\n"
+         "emulator answers it as the machine's own boards would.\n\n"
          "| Game | Runs here |\n"
          "|---|---|\n"
          "| Dune | Yes |\n"
          "| Winchester Mystery House | Yes |\n"
          "| Labyrinth | Yes |\n"
-         "| Bon Jovi | not yet: its .fun is a signed disk image with no board profile. "
-         "Image Info says how an owner can help. |"),
+         "| Bon Jovi | Yes |"),
         ("Getting started", [
             {"flow": [
                 {"icon": "file", "title": "Pick",
@@ -5972,6 +5970,8 @@ BOF_MODES_HELP = [
         "from a USB stick, like any other. To take the modes out again, install the stock update.",
         "On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as "
         "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.",
+        "On Bon Jovi, your modes play in the emulator only. Its updates are signed by Barrels of Fun, so PAD "
+        "can't build one with your modes in it.",
     ]),
 ]
 

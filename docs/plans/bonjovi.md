@@ -90,14 +90,16 @@ no software-only remote/USB bypass.
 
 ## Emulation
 
-Also not available yet. The Emulate (BoF) tab runs the game on the PC against
-emulated FAST boards, but its decrypt step uses the GPG flow (`watch.sh` with
-`title:passphrase`), which Bon Jovi has no key for, and there is no hardware
-profile (`tools/bof_emu/profiles/bonjovi.json`) describing its boards/switches.
-The tab guards Bon Jovi up front with a clear message (`BONJOVI_EMU`) instead of
-failing deep in `watch.sh`. Wiring it would mean teaching the rig's decrypt the
-DDI unwrap (reuse `ddi_container`) and building a profile from a real machine's
-drive image, which is folded into the same volunteer ask below.
+Works since PAD-2516, custom modes included (Try it only: see Write above for why they can't go on the machine).
+
+- `tools/bof_emu/bofddi.py` unwraps the game program out of the signed image (no passphrase; needs python3-zstandard).
+- The game has no FAST serial boards. Four BICS boards sit on a network and talk plain text over UDP;
+  `tools/bof_emu/bofnet.py` plays all four, and `bofhwshim.so` sends the game's traffic to it.
+- A switch's number is its board's base (1000 to 4000) plus its channel. A coil's number does not hold its channel:
+  `gen_profile.py` writes the map (`net_coils`) from the game's own tables. The flippers have channels of their own.
+- The boards are ready once the game homes its motors and sends `STOP:COIL`. Before that a Start gives a dead game.
+- Coils only pulse, so a mode can't hold one, and video modes are left out (they hold the ball still by keeping the
+  game's coils back, and these boards fire coils by themselves).
 
 ## The realistic path (and the volunteer call-to-action)
 

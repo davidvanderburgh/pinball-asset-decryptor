@@ -204,6 +204,8 @@ def video_ok(port):
     """PAD-1675: True when *port*'s runtime plays video modes (:data:`VIDEO_RUNTIMES`)."""
     if not port or text_screen(port):                          # Alice Cooper: its screen is another program's
         return False
+    if "video_mode" in (port.get("keys_not_here") or ()):      # PAD-2516: Bon Jovi, on the Godot runtime without them
+        return False
     eng = port.get("engine") or "unity"
     build = (port.get("runtime_dll") or "").replace("\\", "/").split("/")[0] if eng == "unity" else eng
     return build in VIDEO_RUNTIMES.get(eng, ())

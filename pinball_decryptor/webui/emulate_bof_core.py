@@ -4,8 +4,8 @@
 A BoF game is a native x86-64 Godot export, so like JJP there is no CPU to
 emulate - and unlike JJP there is no key either: the only thing between the
 game and a PC is the hardware it talks to over USB serial (a FAST Neuron, its
-expansion LED bus, and on Dune and Winchester BoF's own "BICS" board).  The rig
-answers those protocols; see ``docs/plans/bof_emulator.md``.
+expansion LED bus, and on Dune and Winchester BoF's own "BICS" board), or on Bon
+Jovi over a network cable (four BICS boards, ``bofnet.py``).  The rig answers those protocols; see ``docs/plans/bof_emulator.md``.
 
 The tab takes a ``.fun`` - the file the machine itself installs, or one the
 Write tab just built - so a mod can be played before it goes on a USB stick.
@@ -45,9 +45,10 @@ EXIT_TEXT = {
     2: "The .fun could not be read.",
     3: "Not enough free space in the app's Linux to unpack this build.",
     4: "This file is not a Barrels of Fun build the emulator knows "
-       "(Dune, Winchester Mystery House or Labyrinth), or it is damaged.",
+       "(Dune, Winchester Mystery House, Labyrinth or Bon Jovi), or it is damaged.",
     5: "The .fun opened but holds no game program.",
     6: "The game did not start.",
+    7: "Bon Jovi's update needs one more Linux package to unpack. In a terminal: sudo apt install python3-zstandard",
     8: "The game started, then exited during start-up.",
     9: "The game is running but never found its boards.",
     macbox.UNSEEN: macbox.UNSEEN_TEXT,
@@ -110,8 +111,8 @@ def rig_cmd_root(*args, **kw):
 def title_keys():
     """``title:passphrase,...`` for watch.sh, from the BoF plugin's own game
     table - the rig never hard-codes a passphrase.  Only the GPG-symmetric
-    titles have a passphrase; Bon Jovi ships a signed disk image with no key,
-    so it is skipped here."""
+    titles have a passphrase; Bon Jovi ships a signed disk image the rig opens
+    without one (bofddi.py), so it is skipped here."""
     from pinball_decryptor.plugins.bof.games import GAME_DB
     return ",".join("%s:%s" % (k, v["passphrase"])
                     for k, v in sorted(GAME_DB.items())

@@ -16,6 +16,9 @@ and answers the protocols the game's own scripts speak:
         Haunt Handler)
   audio FAST audio board (Labyrinth)  AM: AS: AV: AH: AW: - write-only
 
+Bon Jovi has none of these: its four boards are on the cabinet's own network
+(a profile with "boards": "network" and no ports; bofnet.py).
+
 Nothing here is guessed from FAST documentation: every reply is shaped by the
 parser in the title's fast_stem.gd / bics.gd (decompiled), which is the only
 reader that matters.  See docs/plans/bof_emulator.md.
@@ -203,6 +206,9 @@ class Emulator:
         self.in_trough = sum(1 for n in self.trough if self.switches.get(n))
         self.in_play = 0
         self.observers = []         # (name, observer) from plugins (PAD-1305)
+        self.net = None             # Bon Jovi: network boards, no serial ones (bofnet.py)
+        self.numbers = {profile.get("trough_eject_driver"): "eject",
+                        profile.get("launch_driver"): "launch"}
         self._ball_model = True
         self._obs_errors = {}
 
@@ -244,6 +250,10 @@ class Emulator:
 
     # ---------------------------------------------------------------- setup
     def build(self):
+        if self.profile.get("boards") == "network":
+            import bofnet
+            self.net = bofnet.NetBoards(self)
+            self.net.build()
         dev = os.path.join(self.root, "dev")
         sysroot = os.path.join(self.root, "sys")
         os.makedirs(dev, exist_ok=True)
@@ -303,6 +313,9 @@ class Emulator:
         self.log("SW %d -> %s (%s)" % (n, "active" if active else "inactive",
                                        source))
         self.notify("on_switch", n, active, source)
+        if self.net is not None:
+            self.net.switch_changed(n)
+            return
         bics_sw = self.profile.get("bics_switches", {}).get(str(n))
         if bics_sw:
             # A BICS switch: its own index, and the prefix that means active
@@ -699,7 +712,8 @@ class Emulator:
             if self.timers:
                 timeout = max(0.0, min(timeout, self.timers[0][0] - now))
             plugin_fds = self.plugin_fds()
-            rlist = [srv] + list(by_fd) + list(clients) + list(plugin_fds)
+            boards = self.net.socks if self.net is not None else {}
+            rlist = [srv] + list(by_fd) + list(clients) + list(plugin_fds) + list(boards)
             wlist = [p.master for p in self.ports.values() if p.tx]
             r, w, _ = select.select(rlist, wlist, [], timeout)
             for fd in w:
@@ -712,6 +726,12 @@ class Emulator:
                 except OSError:
                     p.tx = b""
             for fd in r:
+                if fd in boards:
+                    try:
+                        self.net.on_readable(fd)
+                    except Exception as e:      # noqa: BLE001 - as below
+                        self.log("ERROR on a network board: %r" % e)
+                    continue
                 if fd in plugin_fds:
                     name, obs = plugin_fds[fd]
                     try:

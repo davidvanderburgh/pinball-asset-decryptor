@@ -31,6 +31,10 @@ if [ -z "${AV_USER:-}" ]; then
     AV_USER=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 {print $1; exit}')
 fi
 
+# rigboard_unwrap (PAD-2540); this rig posts no run of its own
+if [ -f "$AV_TOOLS/../../rigboard.sh" ]; then . "$AV_TOOLS/../../rigboard.sh"
+else rigboard_unwrap() { :; }; fi
+
 av_pid() { cat "$AV_RIG/$1.pid" 2>/dev/null; }
 av_alive() {
     local p; p=$(av_pid "$1")

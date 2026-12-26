@@ -33,7 +33,10 @@ if [ -n "$ns" ] && [ -r "/proc/$ns/cmdline" ] &&
 fi
 rm -f "$CGC_RIG/ns.pid"
 
-left=$(cgc_slot_pids)
+# the runuser wrappers a pause froze, or they keep the dead game (PAD-2540)
+stuck=; rigboard_unwrap "$CGC_RIG" || stuck=" launcher"
+
+left=$(cgc_slot_pids)$stuck
 if [ -n "$left" ]; then
     echo "killgame.sh: still running:" $left >&2
     exit 1

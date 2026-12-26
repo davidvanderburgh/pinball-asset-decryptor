@@ -26,7 +26,7 @@ if [ -f "$CGC_TOOLS/../rigboard.sh" ]; then
     . "$CGC_TOOLS/../rigboard.sh"
 else
     rigboard_post() { :; }; rigboard_clear() { :; }; rigboard_audio() { echo "${2:-0}"; }
-    rigboard_visible() { echo "${PAD_VISIBLE:-1}"; }
+    rigboard_visible() { echo "${PAD_VISIBLE:-1}"; }; rigboard_unwrap() { :; }
 fi
 
 # The first ordinary account (uid 1000..59999): "pad" in PAD-Runtime.

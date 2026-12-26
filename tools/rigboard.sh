@@ -129,10 +129,10 @@ rigboard_post() {                   # <emu> <slot> <pid> <game> <title> <visible
     # that ran the launcher (tools/bof_emu learned that).
     # A run that LIVES but no longer progresses (PAD-1341) still beats: a
     # zombie passes kill -0, a game blocked in the kernel (D state) keeps its
-    # /proc. So each beat also looks at the run's process tree, and a tree
+    # /proc. So each beat also looks at the run's process tree, and a run
     # that has been D or Z for RIGBOARD_STUCK_BEATS beats running (a minute)
     # puts "state":"D"/"Z" in the record; the dashboard flags the run STUCK.
-    export -f rigboard_tree_state rigboard_set_state
+    export -f rigboard_tree_state rigboard_set_state rigboard_thaw
     setsid -f bash -c '
         f=$1; p=$2; t=$3; k=$4; n=0; was=
         mine() { grep -q "\"pid\":$p," "$f" 2>/dev/null; }
@@ -140,6 +140,7 @@ rigboard_post() {                   # <emu> <slot> <pid> <game> <title> <visible
         alive() { [ -d "/proc/$p" ] || kill -0 "$p" 2>/dev/null; }
         while alive && mine; do
             sleep "$t"
+            rigboard_thaw "$p"
             s=$(rigboard_tree_state "$p")
             if [ -n "$s" ]; then n=$((n + 1)); else n=0; fi
             [ "$n" -ge "$k" ] || s=
@@ -153,18 +154,73 @@ rigboard_post() {                   # <emu> <slot> <pid> <game> <title> <visible
 }
 
 #: D when any process in <pid>'s tree is blocked in the kernel, else Z when
-#: one is a zombie, else nothing. One ps per beat.
+#: the GAME is a zombie, else nothing. A zombie elsewhere in the tree says
+#: nothing: a healthy Godot game never reaps the `sh` it ran once (PAD-2540).
+#: Some runs post a launcher's pid (JJP's bash, Spike 1's emu_root.sh), so a
+#: launcher with nothing but dead children counts as dead too. One ps per beat.
 rigboard_tree_state() {             # <pid>
-    ps -e -o pid=,ppid=,stat= 2>/dev/null | awk -v r="$1" '
-        { par[$1] = $2; st[$1] = substr($3, 1, 1) }
+    ps -e -o pid=,ppid=,stat=,comm= 2>/dev/null | awk -v r="$1" '
+        function dead(p, n,   i, k) {
+            if (st[p] == "Z") return 1
+            if (n > 32 || !kids[p] || cm[p] !~ /^(ba|da)?sh$|^(runuser|su|sudo|setsid|unshare|timeout|env)$/) return 0
+            k = split(kids[p], a_, " ")
+            for (i = 1; i <= k; i++) kid[p, i] = a_[i]
+            for (i = 1; i <= k; i++) if (!dead(kid[p, i], n + 1)) return 0
+            return 1
+        }
+        { par[$1] = $2; st[$1] = substr($3, 1, 1); cm[$1] = $4; kids[$2] = kids[$2] " " $1 }
         END {
             for (p in par) {
                 q = p; n = 0
                 while (q != r && (q + 0) > 1 && n < 64) { q = par[q]; n++ }
-                if (q == r) { if (st[p] == "D") d = 1; else if (st[p] == "Z") z = 1 }
+                if (q == r && st[p] == "D") d = 1
             }
-            if (d) print "D"; else if (z) print "Z"
+            if (d) print "D"; else if ((r in par) && dead(r, 0)) print "Z"
         }'
+}
+
+# THE FROZEN WRAPPER (PAD-2540). Most games start through `runuser`, which
+# does su's job control: when its game is paused (SIGSTOP) it stops ITSELF,
+# and resuming the game does not resume it. From then on it cannot reap: the
+# game ends as a zombie under it and both stay until WSL restarts. Resumed,
+# it reaps the game and exits by itself.
+
+#: A game that ended under a frozen wrapper: let the wrapper reap it. The
+#: beater runs this every beat, so a run that dies with no Stop goes too.
+rigboard_thaw() {                   # <game pid>
+    local s w
+    s=$(ps -o stat=,ppid= -p "$1" 2>/dev/null) || return 0
+    case "$s" in Z*) ;; *) return 0 ;; esac
+    w=${s##* }
+    case "$(ps -o stat=,comm= -p "$w" 2>/dev/null)" in
+        T*runuser) kill -CONT "$w" 2>/dev/null ;;
+    esac
+    return 0
+}
+
+#: The runuser wrappers of the rig in folder <rig dir>, by their command line.
+#: "rig1" is not "rig10": the folder's name has to end there.
+rigboard_wrappers() {               # <rig dir>
+    local p a
+    [ -n "${1:-}" ] || return 0
+    for p in $(pgrep -x runuser); do
+        a=$(tr '\0' ' ' 2>/dev/null < "/proc/$p/cmdline") || continue
+        case "$a " in *"$1"[/\ :]*) echo "$p" ;; esac
+    done
+}
+
+#: From killgame.sh, once the rig's programs are stopped and before it proves
+#: it: whatever wrapper is left goes on, reaps and exits; one that will not
+#: is killed (init then reaps the game). 1 when one is still there.
+rigboard_unwrap() {                 # <rig dir>
+    local w i
+    w=$(rigboard_wrappers "$1"); [ -n "$w" ] || return 0
+    kill -CONT $w 2>/dev/null
+    for i in $(seq 1 20); do w=$(rigboard_wrappers "$1"); [ -n "$w" ] || return 0; sleep 0.1; done
+    kill -KILL $w 2>/dev/null
+    for i in $(seq 1 20); do w=$(rigboard_wrappers "$1"); [ -n "$w" ] || return 0; sleep 0.1; done
+    echo "killgame.sh: launcher still running:" $w >&2
+    return 1
 }
 
 #: The record's "state", set (D/Z) or cleared (empty), in place.

@@ -92,6 +92,10 @@ mv "$T/lc" "$T/game/local_config"
 echo 2.1 > "$B/files/2.0/version"; echo "2.0 tomorrow" > "$B/builds.txt"; menu 1
 check "a new build makes the folder again" '[ "$(cat "$W/version")" = 2.1 ]'
 check "and keeps the settings" '[ "$(cat "$K/2.0/local_config/scores")" = two ]'
+mkdir -p "$B/files/2.2"; echo 2.2 > "$B/files/2.2/version"; : > "$B/removed/2.2.txt"; echo "2.2 today" > "$B/builds.txt"
+echo "2.2 2.1 2.0" > "$B/carry.txt"; sed -i 's/^image=2.0/image=2.2/' "$B/images.conf"; menu 1
+check "an updated version goes on with its own scores" '[ "$(cat "$K/2.2/local_config/scores")" = two ]'
+rm "$B/carry.txt"; sed -i 's/^image=2.2/image=2.0/' "$B/images.conf"
 rm -rf "${B:?}/files"; echo "2.0 later" > "$B/builds.txt"; menu 1
 check "a version that cannot be made: the first game" '[ ! -e "$B/start" ]'
 rm "$B/dpselect"; menu 1

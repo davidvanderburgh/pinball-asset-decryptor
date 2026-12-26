@@ -17,7 +17,7 @@
  * The game folder's nvram is copied to $PADVM_DIR/pad_game_settings at each start: a replay plays on those settings.
  *
  * Off with a file named no_input_trace in $PADVM_DIR. Included by pbmodes.h; needs `tracegame` in padmodes.cfg.
- * tests/test_pad2376_pb_trace.py builds it alone, with PBT_TEST. */
+ * tests/test_pad2376_pb_trace.py builds it alone. */
 #include <sys/stat.h>
 
 #define PBT_LEAD_MS 15000                                          /* edges before the start kept as its lead */
@@ -119,6 +119,7 @@ static void pbt_start(void)
     struct stat st;
     long ms = pbt_ms();
     pthread_mutex_lock(&pbt_mx);
+    if (!PT.f) PT.f = fopen(PT.path, "a");                         /* the size counts what is there from last time */
     if (PT.f && !fstat(fileno(PT.f), &st) && st.st_size > PBT_ROTATE) {     /* the last games, in 4 MB */
         fclose(PT.f); PT.f = NULL;
         snprintf(s, sizeof s, ".1");

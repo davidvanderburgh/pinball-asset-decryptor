@@ -168,7 +168,7 @@ def test_pb_title_lines(title, want):
 def test_pb_rig_preloads_both_programs():
     sh = open(os.path.join(REPO, "tools", "pbio_emu", "run_game.sh"), encoding="utf-8").read()
     assert "${VM_PIN}exec ./pinprog" in sh
-    assert "LD_PRELOAD=${VM_VID}/usr/lib/pbioshim.so" in sh
+    assert "LD_PRELOAD=$CLOCK_PRE${VM_VID}/usr/lib/pbioshim.so" in sh
 
 
 def test_rig_preloads_the_runtime_in_front():

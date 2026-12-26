@@ -28,6 +28,9 @@ CASES = [
     ("bof", "dune", "2026.11.10", "godot", "home/pinball/.local/share/godot/app_userdata/Dune/pad/", "app_userdata",
      "dune.fun", "winchester.fun"),
     ("dp", "big_lebowski", "1.15", "proc", "home/dp/game/logs/", "database", "TBL-v1.15.zip", "TBL-v1.10.zip"),
+    ("pb", "predator", "1.0.1", "fast", "pad/vm/", "nvram", "pbpp_predator_game_1_0_1.upd",
+     "pbpp_predator_game_1_0.upd"),
+    ("pb", "queen", "2.1G", "io", "pad/vm/", "nvram", "pbq0210G.upd", "pbq0200G.upd"),
 ]
 
 

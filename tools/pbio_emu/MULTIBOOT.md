@@ -58,3 +58,8 @@ which writes `pinball.conf` again, brings the menu back.
 Predator (it starts its game another way), two different titles, an update with its own
 `etc/pinball.conf` (a video mode or custom modes), one that is a multi-boot already, a
 damaged file, more than seven versions. Only `.upd` files are taken, not restore images.
+
+## The network at the menu (PAD-2500)
+
+On, wired. `S11vidprog` shows the menu and init goes on past it: `S40network` asks for an address by DHCP a few
+seconds later. Read from the machine's own start-up scripts.

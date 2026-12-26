@@ -108,15 +108,37 @@ class MultibootBackend:
     #: load the machine's sound library, so it streams its mix into a pipe and
     #: the machine's own aplay plays it (padselect_bof.sh, PAD-342).
     sound: bool = True
-    #: the per-image high-score store (PAD-226) is a Spike 2 card's: the column
-    #: is shown (blank) on JJP as it always was, and left off where it means
-    #: nothing at all
+    #: the list's high-scores column: which images keep their own (PAD-226).
+    #: Left off where a maker's games never share a store in the first place
     scores_column: bool = True
-    #: PAD-2088: an image can keep settings and audits of its own (a Spike 2
-    #: card's store per image).  A Spike 3 card cannot: there every image
-    #: shares the cabinet's settings and audits, and only the high-score
-    #: table can be its own
+    #: an image can keep settings and audits of its own, not only a high-score
+    #: table (PAD-2088; Spike 3 too since PAD-2148)
     own_settings: bool = True
+    #: the builder takes --own-scores / --hiscores and the machine's launcher
+    #: puts each image's store in place at boot: Spike 2 and Spike 3 cards, and
+    #: JJP and Barrels of Fun installs (PAD-2500), whose games would otherwise
+    #: share one settings folder.  False where every game has a folder of its
+    #: own already, or keeps scores in a chip or folder of its own
+    own_stores: bool = False
+    #: PAD-2500: My machines' Update swaps this maker's new version into a multi-boot
+    machine_update: bool = False
+    #: every game has to be the same version (Jersey Jack: they share one settings partition)
+    one_version: bool = False
+    #: the first game is the version installed on the machine (Dutch Pinball): its file only says which
+    first_installed: bool = False
+    #: the machine reads the version off the file's name, and wants one it has not got (Dutch Pinball)
+    name_says_version: bool = False
+    #: the builder is told what each game's folder was called before (--was), so an updated game keeps its scores
+    carries_names: bool = False
+    #: ...and there the prices, credits, volume, coil strengths and network
+    #: settings stay the machine's whichever image runs (JJP, BOF)
+    cabinet_values: bool = False
+    #: PAD-2500: who has the machine on the network while the boot menu shows.  "pad": the app adds it when Menu
+    #: settings ask (core/menu_network.py).  "own": the machine's own system starts it before the menu.  "": nobody;
+    #: a Barrels of Fun game turns its Wi-Fi on itself, once it runs
+    menu_network: str = ""
+    #: PAD-2500: every version has a settings and scores folder of its own on the machine without asking
+    keeps_apart: bool = False
     #: 'Run in emulator': JJP and Stern rigs boot a multi-boot image with its
     #: menu; the BOF rig runs one program and has no menu step yet
     emulate: bool = True
@@ -324,7 +346,7 @@ _SPIKE2 = "tools/spike2_emu"
 _JJP = "tools/jjp_emu"
 
 STERN = MultibootBackend(
-    key="stern", label="Stern Spike 2",
+    key="stern", label="Stern Spike 2", own_stores=True, menu_network="pad",
     test_entry=True, test_clips=True, test_sounds=True,
     tool_dir=_SPIKE2, tool=_SPIKE2 + "/mkmulticard.py",
     media_tool=(_SPIKE2 + "/selectmedia.py", "prepare"),
@@ -379,7 +401,7 @@ STERN = MultibootBackend(
 #: draws with jjpselect itself - a native x86-64 binary - so no qemu, no
 #: rootfs, and the font is the one the selector's install put beside it.
 JJP = MultibootBackend(
-    key="jjp", label="Jersey Jack",
+    key="jjp", label="Jersey Jack", machine_update=True, one_version=True, menu_network="own",
     tool_dir=_JJP, tool=_JJP + "/mkjjpmulti.py",
     media_tool=(_JJP + "/mkjjpmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_JJP + "/ensurejjpselect.sh",
@@ -401,7 +423,7 @@ JJP = MultibootBackend(
                   "starts). Tick this with the write above to build and make "
                   "the stick in one step. Installing from the stick wipes the "
                   "machine's settings and scores (JJP's own installer always "
-                  "re-partitions); both images then share one set."),
+                  "re-partitions)."),
     build_flash_text="Build / make stick…",
     overhead_label="Installer, EFI, boot and perm pieces",
     sizes=(("8G", "8 GB"), ("16G", "16 GB"), ("32G", "32 GB"), ("64G", "64 GB")),
@@ -409,6 +431,7 @@ JJP = MultibootBackend(
     total_re=re.compile(r"^iso-size\s+(\d+)"),
     status_checks=(("card", "Install ISO"), ("images", "Images"),
                    ("built", "Built"), ("ready", "Ready for the stick")),
+    own_stores=True, cabinet_values=True,
     max_cards=2, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
     # PAD-2454: mkjjpmulti's update writes a changed game's pieces into the finished ISO, in place
@@ -431,7 +454,7 @@ JJP = MultibootBackend(
 #: file system's 4 GiB, which the plan checks.
 _BOF = "tools/bof_emu"
 BOF = MultibootBackend(
-    key="bof", label="Barrels of Fun", video_mode=True, custom_modes=True,
+    key="bof", label="Barrels of Fun", machine_update=True, video_mode=True, custom_modes=True,
     tool_dir=_BOF, tool=_BOF + "/mkbofmulti.py",
     media_tool=(_BOF + "/mkbofmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_BOF + "/ensurebofselect.sh",
@@ -468,7 +491,7 @@ BOF = MultibootBackend(
     selector_suffix="/bofselect", selector_binary="bofselect",
     preview_native=True, conf_font="/var/tmp/bofselect/font.ttf",
     root_steps=frozenset(),
-    sound=True, scores_column=False, emulate=False, flash=False,
+    sound=True, scores_column=True, own_stores=True, cabinet_values=True, emulate=False, flash=False,
     tab_sub=("Several builds of one game in one update file, with a boot menu "
              "the machine shows on power-up."),
     add_choices=frozenset({"_add_image", "_add_random_over_existing"}),
@@ -483,7 +506,8 @@ BOF = MultibootBackend(
 #: (ensuredpselect.sh), the static menu also drawing the preview.
 _DP = "tools/dp_emu"
 DP = MultibootBackend(
-    key="dp", label="Dutch Pinball", video_mode=True, custom_modes=True,
+    key="dp", label="Dutch Pinball", machine_update=True, first_installed=True, menu_network="own",
+    name_says_version=True, video_mode=True, custom_modes=True,
     tool_dir=_DP, tool=_DP + "/mkdpmulti.py",
     media_tool=(_DP + "/mkdpmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_DP + "/ensuredpselect.sh",
@@ -535,7 +559,7 @@ DP = MultibootBackend(
 #: drawing the preview.
 _SPK = "tools/spooky_emu"
 SPOOKY = MultibootBackend(
-    key="spooky", label="Spooky Pinball",
+    key="spooky", label="Spooky Pinball", machine_update=True, menu_network="own",
     tool_dir=_SPK, tool=_SPK + "/mkspkmulti.py",
     media_tool=(_SPK + "/mkspkmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_SPK + "/ensurespkselect.sh",
@@ -613,7 +637,7 @@ def spooky_game_name(name):
 #: Every version keeps settings and scores of its own.  Nothing needs root.
 _AP = "tools/ap_emu"
 AP = MultibootBackend(
-    key="ap", label="American Pinball",
+    key="ap", label="American Pinball", machine_update=True, carries_names=True, menu_network="own", keeps_apart=True,
     tool_dir=_AP, tool=_AP + "/mkapmulti.py",
     media_tool=(_AP + "/mkapmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_AP + "/ensureapselect.sh",
@@ -659,7 +683,7 @@ AP = MultibootBackend(
 #: settings and scores of its own.  Nothing needs root.
 _PB = "tools/pbio_emu"
 PB = MultibootBackend(
-    key="pb", label="Pinball Brothers",
+    key="pb", label="Pinball Brothers", machine_update=True, carries_names=True, menu_network="own", keeps_apart=True,
     tool_dir=_PB, tool=_PB + "/mkpbmulti.py",
     media_tool=(_PB + "/mkpbmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_PB + "/ensurepbselect.sh",
@@ -713,7 +737,7 @@ AP_GAME_NAMES = {"lov": "Legends of Valhalla", "hotwheels": "Hot Wheels", "okto"
 #: start); the preview draws with a native build of the same menu.
 _S3 = "tools/spike3_emu"
 S3 = MultibootBackend(
-    key="s3", label="Stern Spike 3",
+    key="s3", label="Stern Spike 3", menu_network="pad",
     tool_dir=_S3, tool=_S3 + "/mks3multi.py",
     media_tool=(_S3 + "/mks3multi.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_S3 + "/ensures3select.sh",
@@ -756,7 +780,7 @@ S3 = MultibootBackend(
     preview_native=True, conf_font="/var/tmp/s3select/font.ttf",
     root_steps=frozenset(("selector", "build", "verify", "inject", "update", "extract")),
     # PAD-2148: own_settings - the menu's hook binds an image's own /data/nv store over the title's
-    sound=False, scores_column=True, own_settings=True, emulate=True, flash=True,
+    sound=False, scores_column=True, own_settings=True, own_stores=True, emulate=True, flash=True,
     tab_sub=("Several Spike 3 game images on one SD card, with a boot menu the "
              "machine shows on power-up."),
     add_choices=frozenset({"_add_image"}),
@@ -792,7 +816,7 @@ _DOT_CARD = dict(
     add_choices=frozenset({"_add_image"}))
 _S1 = "tools/spike1_emu"
 S1 = MultibootBackend(
-    key="s1", label="Stern Spike 1",
+    key="s1", label="Stern Spike 1", keeps_apart=True,
     tool_dir=_S1, tool=_S1 + "/mks1multi.py", media_tool=(_S1 + "/mks1multi.py", "media"),
     ensure_tool=_S1 + "/mks1multi.py",
     image_exts=(".iso", ".img", ".raw"),
@@ -809,7 +833,7 @@ S1 = MultibootBackend(
 #: ...AND A CHICAGO GAMING REMAKE'S INSTALLER CARD (PAD-2514, tools/cgc_emu/mkcgcmulti.py)
 _CGC = "tools/cgc_emu"
 CGC = MultibootBackend(
-    key="cgc", label="Chicago Gaming",
+    key="cgc", label="Chicago Gaming", menu_network="own", keeps_apart=True,
     tool_dir=_CGC, tool=_CGC + "/mkcgcmulti.py", media_tool=(_CGC + "/mkcgcmulti.py", "media"),
     ensure_tool=_CGC + "/mkcgcmulti.py",
     image_exts=(".img", ".raw"),

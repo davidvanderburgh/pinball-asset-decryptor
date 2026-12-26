@@ -194,9 +194,13 @@ class MachinesMixin:
         if not many:
             return
         games, art = _card_games(mfr, card)
-        rows = [dict(r, games=games, art=art) if r["card"] == card else r for r in self._mach_last[0]]
+        multi = _file_multi(mfr, card)
+        rows = [dict(r, games=games, art=art, multi=multi or r["multi"]) if r["card"] == card else r
+                for r in self._mach_last[0]]
         self._mach_last = (rows,) + tuple(self._mach_last[1:])
         self._machines_set()
+        if multi and mfr != "stern":    # parity: Stern's version is its first image's, known without reading the games
+            self._machines_refresh()    # PAD-2500: its version, and what is newer, come from the games just read
 
     def _machines_look_done(self):
         self._mach_looking = False
@@ -690,9 +694,12 @@ class MachinesMixin:
 
     def _machine_row(self, m, folders):
         from ..core import code_watch, machine_kinds, machines, maker_downloads
+        from . import multi_games
         from .shellx_get import can_get
         info = self._release_info(m)
         mfr = m.get("manufacturer") or ""
+        if info and mfr != "stern" and _file_multi(mfr, m.get("card") or ""):   # parity: Stern's is its first image's
+            info = multi_games.release(mfr, m["card"], info)
         found = machines.projects_for(m, folders)
         # PAD-1632: no project joined by itself: the known projects of its game are offered to pick from
         same = [] if found else [f for f in machines.game_projects(m, folders) if os.path.isdir(f)]
@@ -729,8 +736,8 @@ class MachinesMixin:
                # PAD-1585: the game it runs (to find it on the network) and the address remote access reaches it at
                "game": (info or {}).get("key") or "", "address": m.get("address") or "",
                # PAD-1585: Update on a multi-boot card updates every image of the game on it
-               # parity: gap, not ported yet: multi-boot Update for other makers' cards
-               "multi": mfr == "stern" and os.path.isfile(card) and _multi(card),
+               # parity: dispatch, a Spike 2 card is read here, another maker's file by what was kept of it
+               "multi": os.path.isfile(card) and (_multi(card) if mfr == "stern" else _file_multi(mfr, card)),
                # PAD-2215: the update the machine was last seen holding (machine_waiting falls back to it)
                "waiting": m.get("waiting") or None}
         # PAD-1632 (David: "I want this icon to be more informative ... if it's a multi-boot show it as such, or
@@ -1413,6 +1420,17 @@ class MachinesMixin:
         def updated(card, replaced, plan):
             if os.path.isfile(card):
                 self.machines_rebind(mid, card)
+            if r.get("shared_move"):
+                # PAD-2500: a maker's own install ISO or update file: nothing here is a card or goes over the network
+                n, where = len(replaced), _same(card, r["card"])
+                compat.messagebox.showinfo(
+                    "Multi-boot updated",
+                    "%s's multi-boot is updated. Games changed: %d. The other games and the menu are as they were. %s\n    %s\n\n"
+                    "Put it on the machine the way you installed the last one. Each game keeps its settings and high "
+                    "scores."
+                    % (r["name"] or "The machine", n,
+                       "The same file is changed:" if where else "The new file is:", card))
+                return
             n = "%d image%s of the game" % (len(replaced), "" if len(replaced) == 1 else "s")
             if _same(card, r["card"]):
                 how = ("%s's card is updated in place: %s replaced, every other image and the menu as they "
@@ -1712,6 +1730,12 @@ def _card_games(mfr, card):
         return games, _art(card) if games else []
     got = multi_games.cached(card, platform) or {}
     return list(got.get("titles") or []), [] if os.environ.get("PAD_UI_NO_ART") else list(got.get("thumbs") or [])
+
+
+def _file_multi(mfr, card):
+    """:func:`_multi` for the other makers' files (PAD-2500), once the page has read the file's games."""
+    from . import multi_games
+    return multi_games.updatable(mfr, card)
 
 
 def _multi(card):

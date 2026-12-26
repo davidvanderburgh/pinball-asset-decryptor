@@ -76,7 +76,9 @@ class Port:
 
 
 class Emulator:
-    def __init__(self, root, profile, log):
+    def __init__(self, root, profile, log, clock=time.monotonic):
+        self.clock = clock          # a replay's game clock (PAD-2376), else the PC's
+        self.replay = False         # the switches come from a machine's record only
         self.root = root
         self.profile = profile
         self.logf = log
@@ -132,11 +134,13 @@ class Emulator:
 
     def after(self, secs, fn, *args):
         self.seq += 1
-        heapq.heappush(self.timers, (time.monotonic() + secs, self.seq, fn, args))
+        heapq.heappush(self.timers, (self.clock() + secs, self.seq, fn, args))
 
     # ------------------------------------------------------------- switches
     def set_switch(self, n, active, source="ctl"):
         active = 1 if active else 0
+        if self.replay and source != "replay":
+            return                  # a ball or a timer of ours: the record says what moved
         if self.switches.get(n, 0) == active:
             return
         self.switches[n] = active
@@ -145,6 +149,12 @@ class Emulator:
         # Events carry the LOGICAL state for every switch: the board applies
         # an opto's inversion itself (its SL: mode 02).
         self.send(NET, "%s:%02X" % ("-L" if active else "/L", n))
+
+    def set_replay(self, on):
+        """A machine's record moves the switches (PAD-2376): no ball model, no orders but its own."""
+        self.replay = on
+        self.ripping.clear()
+        self.log("replay %s" % ("on" if on else "off"))
 
     def sa_reply(self):
         out = []
@@ -411,7 +421,23 @@ class Emulator:
         if not words:
             return
         try:
-            if words[0] == "sw":
+            if self.replay and words[0] in ("sw", "tap", "plunge", "drain", "rip", "reset"):
+                conn.sendall(b"err a replay moves the switches\n")
+            elif words[0] == "replay":
+                self.set_replay(words[1] == "1")
+                conn.sendall(b"ok\n")
+            elif words[0] == "rstate":      # the closed switches of those named (without names: of all of them)
+                closed = {int(n) for n in words[1].split(",")} if words[1] != "-" else set()
+                known = {int(n) for n in words[2].split(",")} if len(words) > 2 else set(self.switches) | closed
+                for n in sorted(known):
+                    self.set_switch(n, n in closed, "replay")
+                conn.sendall(b"ok\n")
+            elif words[0] == "rsw":         # switch and level, in pairs
+                pairs = [int(w) for w in words[1:]]
+                for n, v in zip(pairs[::2], pairs[1::2]):
+                    self.set_switch(n, v, "replay")
+                conn.sendall(b"ok\n")
+            elif words[0] == "sw":
                 self.press(int(words[1], 0), int(words[2]))
                 conn.sendall(b"ok\n")
             elif words[0] == "tap":
@@ -464,7 +490,7 @@ class Emulator:
             f.write(str(os.getpid()))
         self.log("ready")
         while True:
-            now = time.monotonic()
+            now = self.clock()
             while self.timers and self.timers[0][0] <= now:
                 _, _, fn, args = heapq.heappop(self.timers)
                 try:
@@ -474,6 +500,8 @@ class Emulator:
             timeout = 0.05
             if self.timers:
                 timeout = max(0.0, min(timeout, self.timers[0][0] - now))
+                if self.replay:      # the game may run faster than the wall clock
+                    timeout = min(timeout, 0.01)
             rlist = [srv] + list(by_fd) + list(clients)
             wlist = [p.master for p in self.ports.values() if p.tx]
             r, w, _ = select.select(rlist, wlist, [], timeout)
@@ -527,12 +555,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--dir", required=True, help="rig dir (dev/, ctl.sock)")
     ap.add_argument("--title", default="predator", help="pbtitles.py key")
+    ap.add_argument("--clock-block", help="a replay's control block: the boards keep the game's time, not the PC's")
     args = ap.parse_args()
     import pbtitles
     profile = pbtitles.TITLES[args.title]
     os.makedirs(args.dir, exist_ok=True)
     log = open(os.path.join(args.dir, "pbfast.log"), "a")
-    emu = Emulator(args.dir, profile, log)
+    clock = time.monotonic
+    if args.clock_block:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "replay"))
+        import replayclock
+        clock = replayclock.seconds(args.clock_block)
+    emu = Emulator(args.dir, profile, log, clock)
     emu.build()
     try:
         emu.run()

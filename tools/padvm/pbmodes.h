@@ -576,6 +576,8 @@ static int pm_in(const int *l, int n, int v)
 #include "pb_stock.h"                    /* PAD-2368: the game's own modes, .stock files */
 
 /* $PADVM_DIR/padmodes.cfg -> PM; role 1 checks the program and finds the game's places */
+#include "pbtrace.h"                                              /* PAD-2376: the input trace */
+
 static void pm_init(void)
 {
     const char *d = getenv("PADVM_DIR");
@@ -613,6 +615,7 @@ static void pm_init(void)
         else if (!strcmp(k, "text")) sscanf(v, "%lu %llx", &tsize, &thash);
         else if (!strcmp(k, "proto")) PM.fast = !strcmp(v, "fast");
         else if (!strcmp(k, "bps")) PM.bps = atoi(v);
+        else if (!strcmp(k, "tracegame")) snprintf(PT.game, sizeof PT.game, "%s", v);   /* PAD-2376 */
         else if (!strcmp(k, "font")) snprintf(PM.font, sizeof PM.font, "%s", v);
         else if (!strcmp(k, "levels"))                            /* PAD-2130: hc_on h1 h2 h3 h4 df_on df */
             sscanf(v, "%d %d %d %d %d %d %d", &PL.hc_on, &PL.hc[0], &PL.hc[1], &PL.hc[2], &PL.hc[3], &PL.df_on, &PL.df);
@@ -952,6 +955,7 @@ static void pm_init(void)
     pm_shared_map();
     for (int i = 0; i < PM.n; i++) pb_loaded(&PM.m[i]);
     PM.on = 1;
+    if (role == 1) pbt_init(PM.dir, PM.fast ? "fast" : "io");      /* PAD-2376: the input trace */
     pm_place_hook();
     pm_saved_hook();                                              /* PAD-2366 */
     pbh_arm(bias);                                                 /* PAD-2487 */
@@ -2977,6 +2981,7 @@ static void pm_tick(void)
         }
     }
     int g = *PM.in_game, t = *PM.in_tilt, bo = *PM.in_bonus, up = *PM.player_up, bu = *PM.ball_up, pf = *PM.valid_playfield;
+    pbt_tick(g, t, bo, up, bu, pf, pm_player_score);              /* PAD-2376 */
     pl_tick(g);                                                   /* PAD-2130: the operator's page */
     pl_cp_tick();                                                 /* PAD-2131: before the game start below */
     pr_menu_tick(g);                                              /* PAD-2132: the practice menu */

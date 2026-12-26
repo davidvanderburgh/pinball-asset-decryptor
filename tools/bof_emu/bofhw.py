@@ -648,7 +648,7 @@ class Emulator:
                 self.set_replay(words[1] == "1")
                 conn.sendall(b"ok\n")
             elif words[0] == "rstate":      # the closed switches, every other one open
-                closed = {int(n, 0) for n in words[1].split(",")} if len(words) > 1 else set()
+                closed = {int(n, 0) for n in words[1].split(",")} if len(words) > 1 and words[1] != "-" else set()
                 for n in sorted(set(self.switches) | closed):
                     self.set_switch(n, n in closed, "replay")
                 conn.sendall(b"ok\n")

@@ -931,7 +931,7 @@ def _reader(path):
     """FIFO lines: `<switch> close|open|tap [ms]`; `<switch>` is a name or number."""
     while True:
         with open(path) as f:                   # blocks until a writer opens it
-            for line in f:
+            for line in iter(f.readline, ""):  # not `in f`: Python 2 waits for 8 KB of a pipe held open
                 parts = line.split()
                 if parts == ["!state"]:
                     _queue.put(("state", None))     # answered from the game loop

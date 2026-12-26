@@ -810,7 +810,9 @@ def build_jjp_recording(logs, game, dest, iso_wsl, modes=None):
 
 
 def _build_spooky(logs, game, dest, update_wsl, modes_dir):
+    """*update_wsl*: the update, or a list of what goes on in turn (Dutch Pinball: the disk image, then the zips)."""
     import shutil
+    update_wsl, *more = [update_wsl] if isinstance(update_wsl, str) or not update_wsl else update_wsl
     os.makedirs(dest, exist_ok=True)
     nv = dict(logs.settings or {})
     for rel, data in nv.items():
@@ -842,6 +844,8 @@ def _build_spooky(logs, game, dest, update_wsl, modes_dir):
             ("end_ms", game.end_ms), ("scores", list(game.scores)), ("complete", game.complete),
             ("settings", bool(nv))])),
     ])
+    if more:
+        info["updates"] = more
     if modes_dir and os.path.isdir(modes_dir):
         shutil.copytree(modes_dir, os.path.join(dest, "pad"), dirs_exist_ok=True)
         info["modes"] = sorted(os.listdir(modes_dir))

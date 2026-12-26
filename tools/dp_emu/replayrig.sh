@@ -7,7 +7,7 @@ rr_prepare() {
     bash "$AT/killgame.sh" > /dev/null 2>&1
     dp_clear_rig || return 1            # nothing of an older run is read as this one's
     [ -d "$REC/nvram/database" ] && export DP_SETTINGS=$REC/nvram/database
-    [ -d "$REC/pad" ] && export PADMODES_DIR=$REC/pad
+    [ -d "$REC/pad/modes" ] && export PADMODES_DIR=$REC/pad/modes     # this rig takes the folder of mode files
     return 0
 }
 # the disk image, and the updates that go on it in turn (run.json's "updates")

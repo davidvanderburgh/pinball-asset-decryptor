@@ -120,7 +120,10 @@ def frames(buf):
 
 
 class Board:
-    def __init__(self, rig, title=None, pty=True):
+    def __init__(self, rig, title=None, pty=True, clock=None):
+        self.clock = clock or time.monotonic     # a replay's game clock (PAD-2376), else the PC's
+        self.scaled = clock is not None
+        self.replay = False          # the switches come from a machine's record only
         self.rig = rig
         self.title_key = title or os.environ.get("PBIO_TITLE") or "alien"
         self.title = t = pbiotitles.get(self.title_key)
@@ -167,7 +170,7 @@ class Board:
         self.on_at = {}
         self.outq = queue.Queue()
         tg = t.get("tongue")
-        self.tongue = dict(tg, pos=0.0, at=time.monotonic()) if tg else None
+        self.tongue = dict(tg, pos=0.0, at=self.clock()) if tg else None
         self._set_rest()
 
     # -- plumbing -------------------------------------------------------
@@ -200,21 +203,33 @@ class Board:
                 self.say("write failed", e)
 
     def later(self, secs, fn, *a):
+        if self.scaled:
+            threading.Thread(target=self.later_on_clock, args=(secs, fn, a), daemon=True).start()
+            return
         t = threading.Timer(secs, fn, a)
         t.daemon = True
         t.start()
+
+    def later_on_clock(self, secs, fn, a):
+        """*secs* of the game's own time, which may be held or run faster than the PC's."""
+        end = self.clock() + secs
+        while self.clock() < end:
+            time.sleep(0.002)
+        fn(*a)
 
     # -- switches -------------------------------------------------------
     def set_switch(self, sw, on, why="", now=False):
         """A press lasts at least MIN_PRESS_S unless *now* (a key tap from
         a browser is 0 ms; a real button is closed for tens of ms)."""
         wait = 0.0
+        if self.replay and why != "replay":
+            return                   # a ball, a flipper's stroke or the tongue of ours: the record says what moved
         with self.lock:
             on = 1 if on else 0
             if self.state.get(sw, 0) == on:
                 return
             if not on and not now:
-                wait = MIN_PRESS_S - (time.monotonic() - self.on_at.get(sw, 0.0))
+                wait = MIN_PRESS_S - (self.clock() - self.on_at.get(sw, 0.0))
         if wait > 0:
             self.later(wait, self.set_switch, sw, 0, why, True)
             return
@@ -223,7 +238,7 @@ class Board:
                 return
             self.state[sw] = on
             if on:
-                self.on_at[sw] = time.monotonic()
+                self.on_at[sw] = self.clock()
             self.send([0x54, T_SWITCH, sw, on])
         self.say("switch", sw, self.name(sw), "on" if on else "off", why)
         if sw in self.eos:
@@ -287,7 +302,7 @@ class Board:
         tg = self.tongue
         if not tg:
             return
-        now = time.monotonic()
+        now = self.clock()
         if tg["run"] in self.gpio:
             step = tg["rate"] * (now - tg["at"])
             p = tg["pos"] + (step if tg["forward"] in self.gpio else -step)
@@ -408,6 +423,23 @@ class Board:
         if p[0] == "leds":
             return json.dumps({str(k): "%02x%02x%02x" % v
                                for k, v in sorted(self.leds.items())})
+        if p[0] == "replay" and len(p) > 1:
+            self.replay = p[1] == "1"
+            self.ripping.clear()
+            self.say("replay", "on" if self.replay else "off")
+            return json.dumps({"ok": True})
+        if p[0] == "rstate" and len(p) > 1:     # the closed switches of those named (without names: of all of them)
+            closed = {int(n) for n in p[1].split(",")} if p[1] != "-" else set()
+            for n in sorted(int(n) for n in p[2].split(",")) if len(p) > 2 else range(NUM_SWITCHES):
+                self.set_switch(n, n in closed, "replay", True)
+            return json.dumps({"ok": True})
+        if p[0] == "rsw":                        # switch and level, in pairs
+            pairs = [int(w) for w in p[1:]]
+            for n, v in zip(pairs[::2], pairs[1::2]):
+                self.set_switch(n, v, "replay", True)
+            return json.dumps({"ok": True})
+        if self.replay and p[0] in ("sw", "tap", "rip", "plunge", "drain", "reset"):
+            return json.dumps({"err": "a replay moves the switches"})
         if p[0] == "drain":
             b = self.balls_state()
             if b["in_play"] <= 0 and not b["shooter"]:
@@ -522,7 +554,12 @@ class Board:
 
 def main():
     rig = sys.argv[1]
-    b = Board(rig)
+    clock = None
+    if len(sys.argv) > 2:            # a replay's control block: the board keeps the game's time, not the PC's
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "replay"))
+        import replayclock
+        clock = replayclock.seconds(sys.argv[2])
+    b = Board(rig, clock=clock)
     for name, (_, path) in b.slaves.items():
         with open(os.path.join(rig, name + ".tty.tmp"), "w") as f:
             f.write(path + "\n")

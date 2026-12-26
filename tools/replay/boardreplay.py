@@ -60,6 +60,8 @@ BALL_START = "ball_start"        # never an answer: the game puts the ball out, 
 GAME_EVENT = re.compile(r"^\[mode\] (\d+) ms game event (\S+)")
 MODE = re.compile(r"^\[mode\] (\d+) ms (.*)$")
 GAME_START = re.compile(r"^\[trace\] (\d+) ms game \d+ start ")
+GAME_OVER = re.compile(r"^\[trace\] (\d+) ms game \d+ over\b")
+OVER_MS = 5000          # how much longer than the machine's the replayed game may take from the last change to its end
 
 
 def game_events(path):
@@ -114,6 +116,15 @@ def batches(evs, why):
     return out
 
 
+def game_over(path, after):
+    """When the machine's game was over in a record: its first such line after *after* ms, or None (a game cut short)."""
+    try:
+        with open(path, errors="replace") as f:
+            return next((int(m.group(1)) for m in map(GAME_OVER.match, f) if m and int(m.group(1)) >= after), None)
+    except OSError:
+        return None
+
+
 class ModeMirror:
     """The replayed game's mode lines, from its trace to *dest* in mode.log's form (``ms [pad] text``), at most
     every *every* s; *start*: its first game's start on the trace's clock, None before it starts (PAD-1807).
@@ -157,7 +168,12 @@ class GameTrace:
     """The replayed game's own trace, read as it grows: how many of each game event it has logged."""
 
     def __init__(self, path):
-        self.path, self.at, self.seen, self.part = path, 0, {}, ""
+        self.path, self.at, self.seen, self.part, self.over = path, 0, {}, "", False
+
+    def ended(self):
+        """Whether the replayed game is over."""
+        self.has("", 1)
+        return self.over
 
     def has(self, name, n):
         try:
@@ -173,6 +189,8 @@ class GameTrace:
             m = GAME_EVENT.match(line)
             if m:
                 self.seen[m.group(2)] = self.seen.get(m.group(2), 0) + 1
+            elif GAME_OVER.match(line):
+                self.over = True
         return self.seen.get(name, 0) >= n
 
 
@@ -344,6 +362,18 @@ def run(argv, here, connect):
             missed += len(group)
         print("replay: %d ms %s (%+d ms)%s" % (t0, " ".join("%s%d" % ("+" if e[3] else "-", e[2]) for e in group),
                                               lag, "" if ok else " NOT TAKEN"), flush=True)
+    # the ball is home, and the game still counts its bonus and says it is over: that belongs to the replay too
+    over = game_over(path, last)
+    if over is not None and opt("--game-trace"):
+        game = game or GameTrace(opt("--game-trace"))
+        while not game.ended() and pace.now() < over + shift + OVER_MS:
+            if any([pace.order(what, arg) for what, arg in ctl.commands()]):
+                break
+            pace.step()
+            ctl.write(info())
+            pace.wait(200)
+        print("replay: the game is over" if game.over else "replay: the game was not over when the machine's was",
+              flush=True)
     pace.end()
     ctl.write(info(True), True)
     print("replay: done, %d changes, latest %d ms after its time, %d not taken" % (len(evs), late, missed),

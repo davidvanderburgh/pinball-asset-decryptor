@@ -295,3 +295,10 @@ html.bp-1100 .tl-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rl-back, .rl-none { grid-column: 2 / -1; }
 html.bp-760 .rl-look { grid-template-columns: 1fr 7.6rem 34px 4rem; padding: 8px 0; }
 html.bp-760 .rl-look .rl-level { grid-column: 1 / -1; grid-row: 2; }
+
+/* PAD-2466: the photos of the high scores */
+.champ-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 420px; overflow-y: auto; }
+.champ-list li { display: flex; align-items: center; gap: 12px; }
+.champ-list img, .champ-none { width: 56px; height: 56px; border-radius: 6px; flex: none; background: var(--line); }
+.champ-text { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.champ-points { font-variant-numeric: tabular-nums; }

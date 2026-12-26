@@ -427,6 +427,8 @@ class Night:
             return "", None
         game, scores = _words(doc.get("game")), _scores(doc.get("scores"))
         event = doc.get("event")
+        if event == "high_score":                           # PAD-2466: for the photo, says nothing about a match
+            return "", None
         if event is None and scores is None:
             return "", None
         machine = self._machine_of(address, game)

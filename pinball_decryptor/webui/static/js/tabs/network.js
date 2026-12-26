@@ -764,7 +764,28 @@ function PhonePage({ n, s }) {
       <span class="small muted">Anyone with the code can see the page and press the buttons while they are on your
         network, so share it like a key.</span>
     <//>
-    <${PhoneNeeds} n=${n} s=${s} p=${p} />`;
+    <${PhoneNeeds} n=${n} s=${s} p=${p} />
+    <${ChampionPhotos} n=${n} on=${!!(p.on && p.parts && p.parts.photos)} />`;
+}
+
+// PAD-2466: the photos taken on a phone after a high score (core/champion_photos.py)
+function ChampionPhotos({ n, on }) {
+  const list = n.champions || [];
+  if (!on && !list.length) return null;
+  return html`<${Card} cls="net-opt" title="Champion photos">
+      <p class="net-does">After a high score, the phone page offers to take a photo. The machine shows it beside the initials
+        and the score between games, while PAD is open and the phone page is on.</p>
+      ${list.length ? html`<ul class="champ-list">${list.map((c) => html`<li key=${c.id}>
+        ${c.thumb ? html`<img src=${c.thumb} alt="" width="56" height="56" />` : html`<span class="champ-none"></span>`}
+        <div class="champ-text"><b>${[c.initials, c.name].filter(Boolean).join(" · ") || "No initials"}</b>
+          <span class="champ-points">${c.score}</span><span class="small muted">${c.game}</span></div>
+        <${Button} title="Deletes this photo from this computer. The machine stops showing it within a minute."
+          onClick=${() => call("network.champion_remove", c.id)}>Remove<//>
+      </li>`)}</ul>` : html`<span class="small muted">No photos yet. A card written by an
+        older PAD has to be written again first.</span>`}
+      <span class="small muted">Photos stay on this computer and your home network. The machine keeps none when it is
+        switched off.</span>
+    <//>`;
 }
 
 function PhoneNeeds({ n, s, p }) {

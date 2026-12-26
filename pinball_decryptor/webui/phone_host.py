@@ -3,8 +3,10 @@ asks for. The Network tab owns one of these; its rpcs are thin calls into here. 
 the same server, which runs while either of the two is on.
 
 The server's threads call :meth:`state`, :meth:`press`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
-:meth:`page_text`, :meth:`ticked`, :meth:`phone_on`, :meth:`type_names`, :meth:`names_for`, :meth:`voice` and the ``league_`` ones; everything else runs on the UI loop."""
+:meth:`page_text`, :meth:`ticked`, :meth:`phone_on`, :meth:`type_names`, :meth:`names_for`, :meth:`voice`, :meth:`champions`,
+:meth:`champion_picture`, :meth:`photo_taken`, :meth:`photo_skipped` and the ``league_`` ones; everything else runs on the UI loop."""
 
+import base64
 import json
 import os
 import re
@@ -13,7 +15,7 @@ import time
 
 from . import compat
 from .league_host import LeagueHost
-from ..core import config, machine_scan, phone_firewall, phone_page, player_names, qr, remote_buttons
+from ..core import champion_photos, config, machine_scan, phone_firewall, phone_page, player_names, qr, remote_buttons
 from ..core.atomic_file import write_json_atomic
 
 BUSY = "The app is working on your card or machine. Try again when it is done."
@@ -37,6 +39,10 @@ ADDRESS_EVERY, FIREWALL_EVERY = 60.0, 20.0
 def settings_path():
     """A file of its own, not settings.json: it holds the key to the page."""
     return os.path.join(os.path.dirname(config.SETTINGS_FILE), "phone_page.json")
+
+
+def photos_path():
+    return os.path.join(os.path.dirname(config.SETTINGS_FILE), "champion_photos")
 
 
 def _load():
@@ -69,7 +75,11 @@ class PhoneHost:
         self._snap, self._drawn = {}, ("", None)
         self.book = player_names.Book(self.kept["names"])
         self._over = frozenset()                            # the league's matches the phone's names were typed over
+        self.photos = champion_photos.Store(photos_path())
+        self.offers = champion_photos.Offers(self.photos)
+        self._thumbs = {}
         self.league = LeagueHost(net, self)
+        self.publish_photos()
         if self.serving():
             net.ctx.loop.after(1000, self._start)           # it was on when the app closed
 
@@ -274,6 +284,9 @@ class PhoneHost:
         return self._words(phone_page.NIGHT_TEXT)
 
     def score_posted(self, address, doc):
+        server = self.server
+        if self.kept["on"] and server is not None:
+            self.offers.heard(address, doc, server.board.players(address))
         self.net.ctx.loop.post(self.league.take, address, doc)
 
     def key(self):
@@ -318,6 +331,43 @@ class PhoneHost:
         self._save()
         self.league.publish()
 
+    # ---- the photos of the high scores
+    def champions(self, address, game, mode):
+        self.offers.asked(address, mode)
+        return self.photos.listing(game)
+
+    def champion_picture(self, one, w, h, kind):
+        return self.photos.picture(one, w, h, kind)
+
+    def photo_taken(self, offer, data, initials):
+        """A phone sent a photo for the high score *offer*; '' when it is kept, else why not."""
+        entry, why = self.offers.take(offer, data, initials)
+        if entry is not None:
+            self.net.ctx.loop.post(self.publish_photos)
+        return self._translate()(why) if why else ""
+
+    def photo_skipped(self, offer):
+        self.offers.drop(offer)
+
+    def publish_photos(self):
+        """The app's list of photos; it changes rarely, so it is not part of :meth:`publish`."""
+        out, thumbs = [], {}
+        for e in self.photos.all():
+            thumb = self._thumbs.get(e["id"])
+            if thumb is None:
+                jpeg = self.photos.thumb(e["id"])
+                thumb = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii") if jpeg else ""
+            thumbs[e["id"]] = thumb
+            out.append(dict(id=e["id"], game=e["game"], initials=e["initials"], name=e["name"], score=format(e["score"], ","),
+                            thumb=thumb))
+        self._thumbs = thumbs
+        self.net.set(champions=out)
+
+    def remove_photo(self, one):
+        gone = self.photos.remove(one)
+        self.publish_photos()
+        return gone
+
     def _names_state(self, game, say):
         names, league = self._players(game["source"], game["game"]) if game else (self.book.typed, False)
         note = (NOT_HEARD if game is None else NOT_TAKEN if not game["takes"] else LEAGUE_NAMES if league else
@@ -333,6 +383,8 @@ class PhoneHost:
                 game["names"] = who["names"]
             del game["source"], game["takes"]
         return {"title": (game or {}).get("game") or snap["machine"] or say("Pinball machine"), "parts": snap["parts"],
+                "offers": [{"id": o["id"], "initials": o["initials"], "name": o["name"], "player": o["player"], "score": str(o["score"]),
+                            "game": o["game"]} for o in self.offers.waiting()],
                 "scores": game, "names": who, "buttons": [[name, say(label)] for name, label in remote_buttons.LABELS],
                 "note": "" if snap["maker"] else say(NO_MAKER)}
 

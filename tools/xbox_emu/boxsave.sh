@@ -61,12 +61,14 @@ drop() {
         [ "$p" != "$INIT" ] && [ "$(awk '/^PPid/ {print $2}' "/proc/$p/status" 2>/dev/null)" = 0 ] && kill "$p" 2>/dev/null
     done
 }
+EXT=()
+while IFS=$'\t' read -r at _; do EXT+=(--external "mnt[$at]:$(basename "$at")"); done < "$BOX/mounts"
 OK=0
 for _ in 1 2 3 4; do
     drop
     rm -rf "$STAGE/img"; mkdir -p "$STAGE/img"
     LD_PRELOAD=$BOX/pad/tools/xbox_emu/criufix.so nsenter --net="/proc/$INIT/ns/net" "$CRIU" dump -t "$INIT" \
-        -D "$STAGE/img" -v4 -o dump.log --leave-stopped $BOX_CRIU_OPT < /dev/null > /dev/null 2>&1 && { OK=1; break; }
+        -D "$STAGE/img" -v4 -o dump.log --leave-stopped $BOX_CRIU_OPT ${EXT[@]+"${EXT[@]}"} < /dev/null > /dev/null 2>&1 && { OK=1; break; }
     cp "$STAGE/img/dump.log" "$R_ROOT/save$BOX_SLOT.failed.log" 2>/dev/null
     thaw; sleep 1               # a connection half made, most often: try again
 done
@@ -80,9 +82,9 @@ while IFS= read -r c; do
     [ ! -d "$c" ] || python3 "$XBOX_TOOLS/boxtool.py" links "$c" "${HAVE[@]}" >> "$STAGE/links"
 done <<< "$R_CACHE"
 printf '%s\n' "${HAVE[@]#/}" > "$STAGE/dirs"
-for f in boxed rc init.log asound.conf audio.rate; do [ ! -e "$BOX/$f" ] || echo "${BOX#/}/$f"; done >> "$STAGE/dirs"
+for f in boxed mounts rc init.log asound.conf audio.rate; do [ ! -e "$BOX/$f" ] || echo "${BOX#/}/$f"; done >> "$STAGE/dirs"
 cut -f1 "$STAGE/links" | sed 's,^/,,' > "$STAGE/skip"
-tar -C / --anchored --no-wildcards -X "$STAGE/skip" -cf "$STAGE/files.tar" --warning=no-file-ignored \
+tar -C / --xattrs --xattrs-include="trusted.overlay.*" --anchored --no-wildcards -X "$STAGE/skip" -cf "$STAGE/files.tar" --warning=no-file-ignored \
     -T "$STAGE/dirs" 2> "$STAGE/tar.err" ||
     { echo "The game's files could not be saved."; tail -3 "$STAGE/tar.err"; exit 1; }
 thaw

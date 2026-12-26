@@ -26,6 +26,9 @@ if [ "${1:-}" = _in ]; then             # inside the new namespaces, before the 
     mkdir -p "$X"/dev/{pts,shm} "$X/tmp/.X11-unix"
     chmod 1777 "$X/tmp" "$X/tmp/.X11-unix" "$X/dev/shm"
     mount -t devpts -o newinstance,ptmxmode=0666,gid=5,mode=620 devpts "$X/dev/pts"
+    while IFS=$'\t' read -r at img; do    # a game that lives on a disk image of its own
+        mount -o ro,loop,noload "$img" "$X$at" || exit 1
+    done < "$BOX/mounts"
     ln -s pts/ptmx "$X/dev/ptmx"; ln -s /proc/self/fd "$X/dev/fd"
     for n in null:1:3 zero:1:5 full:1:7 random:1:8 urandom:1:9 tty:5:0; do
         IFS=: read -r a b c <<< "$n"; mknod -m 666 "$X/dev/$a" c "$b" "$c"
@@ -81,6 +84,12 @@ for v in $(compgen -e | grep -E '^(PAD|BOF|SPK|SPP|AP|PB|DP|PROC)[A-Z]*_|^PADVM|
     case "$v" in PAD_AUDIO*|PAD_BOARD|PAD_PULSE*) continue ;; esac
     box_path "${!v}"; [ "$IN" = "${!v}" ] || export "$v=$IN"
 done
+
+: > "$BOX/mounts"
+if [ "$R_RIG" = dp ] && [ -f "${ARGS[0]:-}/root.ext4" ]; then       # Alice (run_aaiw.sh)
+    at=$R_ROOT/lower/$(basename "${ARGS[0]}"); mkdir -p "$at"
+    printf '%s\t%s\n' "$at" "${ARGS[0]}/root.ext4" > "$BOX/mounts"
+fi
 
 mkfifo -m 666 "$BOX/audio.fifo"
 python3 "$XBOX_TOOLS/boxtool.py" alsa "$BOX/audio.fifo" "$BOX/asound.conf" || exit 1

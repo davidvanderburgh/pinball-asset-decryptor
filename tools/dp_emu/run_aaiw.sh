@@ -146,6 +146,9 @@ if [ $AUDIO = 1 ] && [ -S /mnt/wslg/PulseServer ]; then
             -f pulse -name "PAD Dutch Pinball" "Alice"
     ' relay "$DP_RIG/rig.log" "$R/tmp/pad_audio" "$DP_USER" "$DP_RIG/audio.pid" \
         < /dev/null > "$DP_RIG/audio.log" 2>&1
+elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
+    touch "$R/tmp/pad_audio" && mount --bind "$PAD_BOX/audio.fifo" "$R/tmp/pad_audio"
+    AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/tmp/pad_audio SDL_DISKAUDIODELAY=0"
 else
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null"
 fi

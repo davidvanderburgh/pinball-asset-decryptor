@@ -40,9 +40,14 @@ while IFS= read -r d; do
 done < "$D/dirs"
 mkdir -p "$BOX"/{root,old,in,board}
 echo $$ > "$BOX/starting"
-tar -C / -xpf "$L/files.tar" || { echo "The game's files could not be put back."; exit 1; }
+tar -C / --xattrs --xattrs-include="trusted.overlay.*" -xpf "$L/files.tar" || { echo "The game's files could not be put back."; exit 1; }
 gone=$(python3 "$XBOX_TOOLS/boxtool.py" relink "$D/links") || { echo "The game's files could not be put back: $gone"; exit 1; }
 rm -f "$L/files.tar"
+EXT=()
+while IFS=$'\t' read -r at img; do
+    [ -f "$img" ] || { echo "The game's files could not be put back: $img is gone."; exit 1; }
+    mkdir -p "$at"; EXT+=(--external "mnt[$(basename "$at")]:$at")
+done < "$BOX/mounts"
 # numbers from the save mean nothing until the game is back
 mkfifo -m 666 "$BOX/audio.fifo"
 box_sound "$AUDIO"
@@ -52,8 +57,9 @@ for _ in 1 2 3 4 5 6 7 8; do
     rm -f "$L/pid"
     if unshare -m -u -n --propagation private bash -c '
         python3 "$1/pad/tools/xbox_emu/boxtool.py" lo; mount --bind / "$1/root" || exit 1
+        while IFS=$(printf "\t") read -r at img; do mount -o ro,loop,noload "$img" "$at" || exit 1; done < "$1/mounts"
         shift; LD_PRELOAD=$LD_PRELOAD_CRIU exec "$@"' _ "$BOX" \
-        "$CRIU" restore -D "$L/img" -v4 -o restore.log -d --pidfile "$L/pid" --root "$BOX/root" $BOX_CRIU_OPT \
+        "$CRIU" restore -D "$L/img" -v4 -o restore.log -d --pidfile "$L/pid" --root "$BOX/root" $BOX_CRIU_OPT ${EXT[@]+"${EXT[@]}"} \
         < /dev/null > /dev/null 2>&1; then OK=1; break; fi
     # a log that grew between the freeze and the copy: back to the length it had
     bad=$(grep -a 'has bad size' "$L/img/restore.log" | tail -1)

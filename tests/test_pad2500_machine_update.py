@@ -194,6 +194,8 @@ def test_which_files_the_page_updates_as_a_multi_boot(monkeypatch):
     ("ap", ["26.07.27B", "mine"], [26, 7, 27, 2], "26.07.27B"),
     ("ap", ["25.08.27", ""], [25, 8, 27, 0], "25.08.27"),
     ("bof", ["2026.01.30", "2026.03.01"], [2026, 1, 30], "2026.01.30"),    # every copy moves: the first one's
+    ("jjp", ["00.926", "00.926"], [0, 926000, 3], "0.926"),     # JJP counts in decimals: 0.95 is later
+    ("jjp", ["03.03", "03.03"], [3, 30000, 2], "3.03"),
     ("pb", ["", ""], [9, 9], "9.9")])                           # nothing says: as the file says
 def test_the_rows_version_is_its_games_not_the_day_the_multi_boot_was_made(monkeypatch, mfr, said, version, words):
     import pinball_decryptor.app  # noqa: F401

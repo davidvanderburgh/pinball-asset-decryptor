@@ -111,6 +111,10 @@ def release(mfr, path, info):
         # parity: only American Pinball letters a second build of one day
         if mfr == "ap" and len(version) == 3:
             version += (ord(said[-1].upper()) - 64 if said[-1].isalpha() else 0,)
+        # parity: only Jersey Jack counts in decimals (0.95 is later than 0.926)
+        if mfr == "jjp" and len(version) == 2:
+            from ..plugins.jjp.machine_info import version_of
+            version = version_of(*re.findall(r"\d+", said))
         if not version:
             source = im.get("source") or ""
             drive = re.match(r"/mnt/([a-z])/(.*)", source)

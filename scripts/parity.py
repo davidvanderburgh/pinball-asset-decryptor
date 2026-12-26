@@ -210,7 +210,7 @@ def _mode_key(*keys):
             return mfr.current_era in ("spike2", "spike3")
         if mfr.key == "jjp":                    # parity: dispatch, the JJP checker lists its keys itself
             from pinball_decryptor.plugins.jjp import custom_modes as JM
-            return set(keys) <= {k[0] for k in JM.mk().KEYS}
+            return set(keys) <= set(JM.mk().KEYS)
         if mfr.key in proc_modes.MAKERS:
             M = proc_modes.maker(mfr.key)
         elif mfr.key in ("spooky", "pb", "bof"):    # parity: dispatch, the makers with the shared checker
@@ -220,6 +220,45 @@ def _mode_key(*keys):
         ports = [M.load_port(t["label"]) for t in M.titles()]
         return any(p and not set(keys) & set(SM.mk().keys_not_here(p)) for p in ports)
     return probe
+
+
+def _mode_part(part, *keys):
+    """A part of a mode (PAD-2505): Stern by the form's own gates, the rest by the mode file's *keys*. On Spike 3 the
+    newest build of EVERY title must offer it, since each part is opened title by title, after an emulator run."""
+    others = _mode_key(*keys)
+
+    def probe(mfr):
+        if mfr.key != "stern":                  # parity: dispatch, Stern's form has a gate for each part
+            return others(mfr) or (part == "lights" and _rules_lamps(mfr))
+        if mfr.current_era == "spike1":         # parity: dispatch, the shared rules core lights lamps and waits there
+            return part == "stack" or (part == "lights" and _rules_lamps(mfr))
+        if mfr.current_era == "spike2":         # parity: dispatch, most Spike 2 builds offer all three
+            return others(mfr)
+        return mfr.current_era == "spike3" and all(p.can(part) for p in newest_spike3())  # parity: dispatch
+    return probe
+
+
+def _rules_lamps(mfr):
+    """Whether the modes of a platform on the shared rules core (core/padrules.py) light the game's lamps."""
+    from pinball_decryptor.plugins import padrules_modes as RM
+    key = {"stern": "s1m", "cgc": "cgm", "pedretti": "pgm"}.get(mfr.key)
+    if key is None:
+        return False
+    M = RM.maker(key)
+    ports = [M.load_port(t["label"]) for t in M.titles()]
+    return any(p and p.get("lamps") and "lamps" not in M.screen_keys_out(p) for p in ports)
+
+
+def newest_spike3():
+    """The mode profile of each Spike 3 title's newest build."""
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    newest = {}
+    for p in MP.profiles().values():
+        if p.arch == "a64":                     # parity: the Spike 3 builds are the ones asked for
+            v = tuple(int(n) for n in p.version.split("."))
+            if p.game_dir not in newest or v > newest[p.game_dir][0]:
+                newest[p.game_dir] = (v, p)
+    return [p for _v, p in newest.values()]
 
 
 def _mode_video_mode(mfr):
@@ -380,6 +419,10 @@ CORE_ROWS = [
     ("Picture or clip in a mode", _mode_key("picture", "video")),
     ("Clip at the end of a mode", _mode_key("video_end")),
     ("Video mode from a custom mode", _mode_video_mode),
+    # PAD-2505: opened title by title on Spike 3
+    ("A mode's own sounds", _mode_part("own_sound", "sound_start")),
+    ("A mode's lights", _mode_part("lights", "lamps")),
+    ("Keep a mode and the game's multiball apart", _mode_part("stack", "game_modes")),
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", cgc=True)),
@@ -513,9 +556,12 @@ CANT = [
     (row, {"CGC", "Pedretti", "Spike 1"}, why) for row, why in (
         ("Start after the game's modes", "a mode of ours can't read which of the game's own modes were played there"),
         ("Mode sounds by music mode", "a mode of ours can only play the game's own sounds there, and there are no music modes"),
+        ("A mode's own sounds", "a mode of ours can only play the game's own sounds there"),
         ("Picture or clip in a mode", "a mode's words are drawn as dots over the game's own display, with no pictures or clips"),
         ("Clip at the end of a mode", "a mode's words are drawn as dots over the game's own display, with no pictures or clips"))
 ] + [
+    ("Keep a mode and the game's multiball apart", {"CGC", "Pedretti"},
+     "a mode of ours can't tell there that the game's multiball is running"),
     ("Video mode from a custom mode", {"Pedretti", "Spike 1"},
      "a mode of ours can't draw a whole screen or read the flipper buttons there"),
     ("Video mode from a custom mode", {"CGC"},

@@ -26,6 +26,8 @@ async function boot() {
   startTicks();
   render(html`<${Shell} />`, root);
   connect();
+  // PAD-2541: the screensaver's clock, fetched once the app has long been up
+  setTimeout(() => import("./arcade/saver.js").then((m) => m.startSaver()).catch(() => { /* no screensaver */ }), 8000);
   // captures and tests: say when the first render has settled
   const settle = Number(new URLSearchParams(location.search).get("settle") || 0);
   if (POLL && settle > 0) {

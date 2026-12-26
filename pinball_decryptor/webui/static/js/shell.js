@@ -421,6 +421,11 @@ export function settingsMenuItems(shell) {
       { label: "Always show button names in the top bar", checked: !!(state.shellx || {}).bar_names,
         onClick: () => call("shellx.top_bar_names", !(state.shellx || {}).bar_names) },
       { label: GS_IN_BAR, checked: gsInBar(state.shellx), onClick: () => call("shellx.getting_started_in_bar", !gsInBar(state.shellx)) },
+      { sep: true },
+      { label: "Screensaver after 10 minutes", checked: (state.shellx || {}).screensaver !== false,
+        title: "Shows a pinball table playing itself when nobody has touched the app for 10 minutes. Any key or the mouse brings the app back. On by default.",
+        onClick: () => call("shellx.screensaver", (state.shellx || {}).screensaver === false) },
+      { label: "Show the screensaver now", checked: false, onClick: () => import("./arcade/saver.js").then((m) => m.showSaver()) },
     ] },
     { label: "Language", submenu: languageItems(shell) },
     { label: "Zoom (" + Math.round(zoom * 100) + "%)", submenu: [
@@ -428,6 +433,8 @@ export function settingsMenuItems(shell) {
       { label: "Zoom out", kbd: MOD + " − / " + MOD + " wheel down", onClick: () => stepZoom(-1) },
       { label: "Actual size", kbd: MOD + " 0", onClick: () => stepZoom(0) },
     ] },
+    { label: "Play pinball…", title: "A small pinball game with a new made-up table every time. The arrow keys are the flippers.",
+      onClick: () => import("./arcade/game.js").then((m) => m.openPinball()) },
     { sep: true },
     ...all.slice(i).map(item),
   ]);

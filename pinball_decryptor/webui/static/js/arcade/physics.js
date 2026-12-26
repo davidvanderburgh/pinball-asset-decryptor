@@ -1,0 +1,215 @@
+// The ball on the made-up table (PAD-2541): a fixed step of 1/240 s, so a table number and the same key presses always
+// play the same. Balls are circles; everything solid is a capsule (table.js). step() gives back what was hit.
+
+import { W, H, BALL, FLIP, LANE_R, RIGHT, segPoint, rng } from "./table.js";
+
+export const STEP = 1 / 240;
+const GRAVITY = 440, DRAG = 0.05, TOP = 1300, SPIN_UP = 19, SPIN_DOWN = 11;
+export const PLUNGER = { x: (RIGHT + LANE_R) / 2, y: 578 - 2 - BALL };
+
+export class Sim {
+  constructor(table) {
+    this.table = table;
+    this.t = 0;
+    this.balls = [];
+    this.rand = rng(table.seed ^ 0x5bd1e995);
+    this.flips = table.flippers.map((f) => ({ ...f, a: f.rest, w: 0, on: false }));
+    this.down = table.targets.map(() => false);          // a target that was hit stays down until its bank is reset
+    this.quiet = {};                                     // when each part may answer again, so one touch counts once
+    this.hold = 0;                                       // the saucer keeps its ball until this time
+    this.spin = table.spinners.map(() => ({ a: 0, w: 0 }));
+    this.walls = [...table.walls, ...table.rails];
+    // the walls by height, so a ball looks at the few beside it
+    this.rows = Array.from({ length: Math.ceil((H + 60) / 30) }, () => []);
+    for (const s of this.walls) {
+      const lo = Math.max(0, Math.floor((Math.min(s.y1, s.y2) - s.r - BALL - 8) / 30));
+      const hi = Math.min(this.rows.length - 1, Math.floor((Math.max(s.y1, s.y2) + s.r + BALL + 8) / 30));
+      for (let i = lo; i <= hi; i++) this.rows[i].push(s);
+    }
+  }
+
+  addBall(x, y, vx = 0, vy = 0) {
+    const b = { x, y, vx, vy, still: 0, ax: x, ay: y, nudges: 0, held: false };
+    this.balls.push(b);
+    return b;
+  }
+  toPlunger() { return this.addBall(PLUNGER.x, PLUNGER.y); }
+  waiting() { return this.balls.find((b) => b.x > RIGHT && b.y > 500 && Math.abs(b.vy) < 40) || null; }
+  plunge(power) {
+    const b = this.waiting();
+    if (!b) return false;
+    b.vy = -(700 + 400 * Math.max(0, Math.min(1, power)));
+    return true;
+  }
+  flip(side, on) { for (const f of this.flips) if (f.side === side) f.on = !!on; }
+
+  // the ball off a surface: n points at the ball, (sx, sy) is how fast the surface itself moves
+  bounce(b, nx, ny, e, sx = 0, sy = 0) {
+    const v = (b.vx - sx) * nx + (b.vy - sy) * ny;
+    if (v >= 0) return 0;
+    b.vx -= (1 + e) * v * nx;
+    b.vy -= (1 + e) * v * ny;
+    return -v;
+  }
+  touch(b, s, pad = 0) {                                 // [normal x, y] when the ball is on the capsule, moved clear of it
+    const [cx, cy, u] = segPoint(b.x, b.y, s);
+    let nx = b.x - cx, ny = b.y - cy;
+    const d = Math.hypot(nx, ny), min = BALL + s.r + pad;
+    if (d >= min) return null;
+    if (d < 1e-6) { nx = 0; ny = -1; } else { nx /= d; ny /= d; }
+    b.x = cx + nx * min; b.y = cy + ny * min;
+    return [nx, ny, u, cx, cy];
+  }
+  once(key, wait) {
+    if ((this.quiet[key] || 0) > this.t) return false;
+    this.quiet[key] = this.t + wait;
+    return true;
+  }
+
+  step() {
+    const T = this.table, out = [];
+    this.t += STEP;
+    for (const f of this.flips) {
+      const goal = f.on ? f.up : f.rest, was = f.a;
+      const by = (f.on ? SPIN_UP : SPIN_DOWN) * STEP;
+      f.a = f.a < goal ? Math.min(goal, f.a + by) : Math.max(goal, f.a - by);
+      f.w = (f.a - was) / STEP;
+    }
+    this.spin.forEach((s) => { s.a += s.w * STEP; s.w *= 1 - 1.4 * STEP; if (Math.abs(s.w) < 0.6) s.w = 0; });
+
+    for (const b of this.balls) {
+      if (b.held) { this.saucer(b, out); continue; }
+      b.vy += GRAVITY * STEP;
+      b.vx *= 1 - DRAG * STEP; b.vy *= 1 - DRAG * STEP;
+      const v = Math.hypot(b.vx, b.vy);
+      if (v > TOP) { b.vx *= TOP / v; b.vy *= TOP / v; }
+      b.x += b.vx * STEP; b.y += b.vy * STEP;
+
+      for (const s of this.rows[Math.max(0, Math.min(this.rows.length - 1, Math.floor(b.y / 30)))]) {
+        const n = this.touch(b, s);
+        if (n) this.bounce(b, n[0], n[1], s.arch ? 0.12 : s.floor ? 0.18 : 0.38);
+      }
+      const g = T.gate;
+      if ((b.x - g.x1) * g.nx + (b.y - g.y1) * g.ny > 0 && b.vx * g.nx + b.vy * g.ny < 0) {
+        const n = this.touch(b, g);
+        if (n) this.bounce(b, n[0], n[1], 0.3);
+      }
+      T.posts.forEach((p, i) => {
+        const n = this.touch(b, { x1: p.x, y1: p.y, x2: p.x, y2: p.y, r: p.r });
+        if (n && this.bounce(b, n[0], n[1], 0.72) > 60 && this.once("post" + i, 0.1)) out.push({ t: "post", i, x: b.x, y: b.y });
+      });
+      T.bumpers.forEach((p, i) => {
+        const n = this.touch(b, { x1: p.x, y1: p.y, x2: p.x, y2: p.y, r: p.r });
+        if (!n) return;
+        this.bounce(b, n[0], n[1], 0.2);
+        const push = 360 + 130 * this.rand() - (b.vx * n[0] + b.vy * n[1]);
+        b.vx += n[0] * push; b.vy += n[1] * push;
+        if (this.once("bumper" + i, 0.05)) out.push({ t: "bumper", i, x: p.x, y: p.y });
+      });
+      T.slings.forEach((s, i) => {
+        const n = this.touch(b, s);
+        if (!n) return;
+        const hard = this.bounce(b, n[0], n[1], 0.35);
+        if (hard > 70 && n[2] > 0.06 && n[2] < 0.94 && n[0] * s.nx + n[1] * s.ny > 0.8 && this.once("sling" + i, 0.12)) {
+          const push = 250 + 90 * this.rand();
+          b.vx += s.nx * push; b.vy += s.ny * push * 0.8;
+          out.push({ t: "sling", i, x: s.x, y: s.y });
+        }
+      });
+      T.targets.forEach((s, i) => {
+        if (this.down[i]) return;
+        const n = this.touch(b, s);
+        if (!n) return;
+        this.bounce(b, n[0], n[1], 0.42);
+        if (n[0] * s.nx + n[1] * s.ny > 0.35) { this.down[i] = true; out.push({ t: "target", i, bank: s.bank, x: b.x, y: b.y }); }
+      });
+      for (const f of this.flips) {
+        const s = flipCap(f), n = this.touch(b, s);
+        if (!n) continue;
+        const rx = n[3] - f.x, ry = n[4] - f.y, w = f.w * (f.side < 0 ? 1 : -1);
+        this.bounce(b, n[0], n[1], f.w ? 0.32 : f.on ? 0.12 : 0.26, -w * ry, w * rx);
+      }
+      T.lanes.forEach((l, i) => {
+        if (Math.abs(b.x - l.x) < l.w / 2 && Math.abs(b.y - l.y) < 6 && this.once("lane" + i, 0.6)) out.push({ t: "lane", i, x: l.x, y: l.y });
+      });
+      T.spinners.forEach((s, i) => {
+        if (Math.abs(b.x - s.x) < s.w / 2 + 2 && Math.abs(b.y - s.y) < 5 && this.once("spin" + i, 0.35)) {
+          this.spin[i].w = Math.max(-46, Math.min(46, -b.vy / 12));
+          out.push({ t: "spinner", i, x: s.x, y: s.y, v: Math.abs(b.vy) });
+        }
+      });
+      for (const side of [0, 1]) {
+        if (Math.abs(b.y - 452) < 6) {
+          const m = side ? 276 - b.x : b.x;
+          if (m > LEFT_OUT[0] && m < LEFT_OUT[1] && this.once("out" + side, 1)) out.push({ t: "out", i: side, x: b.x, y: b.y });
+          if (m > LEFT_IN[0] && m < LEFT_IN[1] && this.once("in" + side, 1)) out.push({ t: "in", i: side, x: b.x, y: b.y });
+        }
+      }
+      const c = T.saucer;
+      if (c && this.hold <= this.t && Math.hypot(b.x - c.x, b.y - c.y) < 8 && Math.hypot(b.vx, b.vy) < 620 && this.once("saucer", 1.4)) {
+        b.held = true; b.x = c.x; b.y = c.y; b.vx = b.vy = 0;
+        this.hold = this.t + 0.9;
+        out.push({ t: "saucer", x: c.x, y: c.y });
+      }
+      this.wake(b, out);
+    }
+    for (let i = this.balls.length; i-- > 0;) {
+      const b = this.balls[i];
+      if (b.y > H + BALL + 4) { this.balls.splice(i, 1); out.push({ t: "drain", x: b.x, y: H, left: this.balls.length }); }
+      else if (!(b.x > -20 && b.x < W + 20 && b.y > -20)) { this.balls.splice(i, 1); out.push({ t: "lost", x: b.x, y: b.y, left: this.balls.length }); }
+    }
+    return out;
+  }
+
+  saucer(b, out) {
+    if (this.hold > this.t) return;
+    const c = this.table.saucer;
+    b.held = false;
+    b.vx = c.dir * (150 + 130 * this.rand()); b.vy = 120 + 120 * this.rand();
+    this.quiet.saucer = this.t + 1.4;
+    out.push({ t: "eject", x: c.x, y: c.y });
+  }
+  // a ball that has not got anywhere for a while is given a push, harder each time; one resting on a raised flipper or
+  // waiting at the plunger is where it should be
+  wake(b, out) {
+    if (Math.hypot(b.x - b.ax, b.y - b.ay) > 14) { b.ax = b.x; b.ay = b.y; b.still = 0; b.nudges = 0; return; }
+    const cradled = b.y > 470 && b.x < RIGHT && this.flips.some((f) => f.on);
+    if (cradled || (b.x > RIGHT && b.y > 500)) { b.still = 0; return; }
+    b.still += STEP;
+    if (b.still < 1.6) return;
+    b.still = 0; b.nudges += 1;
+    b.vx += (this.rand() - 0.5) * 260 * b.nudges; b.vy -= 120 * b.nudges;
+    out.push({ t: "nudge", x: b.x, y: b.y });
+  }
+}
+const LEFT_OUT = [12, 35], LEFT_IN = [35, 60];
+
+export function flipCap(f) {                             // where a flipper is, as a capsule
+  const c = Math.cos(f.a) * f.len, s = Math.sin(f.a) * f.len;
+  return { x1: f.x, y1: f.y, x2: f.x - f.side * c, y2: f.y + s, r: f.r };
+}
+
+// Plays by itself: flips when a ball comes down onto a flipper, a little early or late each time so the shots go all
+// over the table, and lets go again
+export class Player {
+  constructor(sim, seed = 1) { this.sim = sim; this.r = rng(seed * 31 + 7); this.aim = [0.6, 0.6]; this.off = [0, 0]; this.wait = 0; }
+  step() {
+    const S = this.sim;
+    S.flips.forEach((f, i) => {
+      if (f.on) { if (S.t > this.off[i]) S.flip(f.side, false); return; }
+      if (S.t < this.off[i] + 0.12) return;
+      for (const b of S.balls) {
+        const u = (b.x - f.x) * -f.side / (f.len * Math.cos(f.rest));    // 0 at the pivot, 1 at the tip
+        if (u < 0.05 || u > 1.25 || b.vy < -60) continue;
+        const top = f.y + Math.sin(f.rest) * f.len * u - f.r - BALL - 1;  // the ball's height when it lies on the flipper
+        if (b.y < top - Math.max(7, b.vy * 0.022) || b.y > top + 12) continue;
+        if (u < this.aim[i] && b.vy < 260) continue;                       // rolling down it: not far enough yet
+        S.flip(f.side, true);
+        this.off[i] = S.t + 0.13 + 0.1 * this.r();
+        this.aim[i] = 0.35 + 0.6 * this.r();
+        break;
+      }
+    });
+    if (S.waiting()) { this.wait += STEP; if (this.wait > 0.5) { S.plunge(this.r()); this.wait = 0; } } else this.wait = 0;
+  }
+}

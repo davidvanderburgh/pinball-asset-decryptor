@@ -16,7 +16,7 @@ from pinball_decryptor.plugins.stern import sound_modes as SMo
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNTIME = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c")
-LIGHTSHOWS = os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "modes_lightshows.js")
+LIGHTSHOWS = os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "core", "lightfx.js")
 EMU = os.path.join(ROOT, "tools", "spike2_emu")
 
 
@@ -127,7 +127,7 @@ def test_the_copies_carry_the_same_maps():
 @pytest.mark.skipif(not shutil.which("node"), reason="no node")
 def test_the_light_shows_copy_gives_the_same_bytes(tmp_path):
     js = _read(LIGHTSHOWS)
-    body = js[js.index("const CVD_MAP"):js.index("// ------------------------------------------------------------------ the program's shows")]
+    body = js[js.index("const CVD_MAP"):]
     script = tmp_path / "cvd.js"
     script.write_text(body.replace("export function", "function") + "\nconst out = [];\nfor (const p of "
                       "['red_green','blue_yellow']) for (const c of %s) out.push(cvdRemap(c, p));\n"

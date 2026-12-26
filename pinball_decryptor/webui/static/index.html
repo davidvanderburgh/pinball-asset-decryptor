@@ -38,11 +38,20 @@ html, body { margin: 0; height: 100%; background: #15171a; }
   .pb-x { left: calc(50% - 22px); top: calc(50% - 22px); }
   .pb-x[style] { display: none; }
 }
+/* PAD-2541: the table that plays itself (js/arcade), once its worker has drawn it; the ball above is only seen when that
+   takes a while, or where a worker can't draw */
+.pb-x { opacity: 0; animation: pb-x 1.2s linear infinite alternate, pb-late .3s ease .5s forwards; animation-delay: calc(var(--g, 0) * 16ms - 1.2s), .5s; }
+@keyframes pb-late { to { opacity: 1; } }
+#page-boot.lit .pb-x { display: none; }
+#page-boot .arc-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .3s ease; }
+#page-boot.lit .arc-canvas { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .pb-x { animation: none; opacity: 1; } #page-boot .arc-canvas { transition: none; } }
 </style>
 <link rel="stylesheet" href="/static/css/app.css">
 <!-- PAD-2114: the page's saved pad.* keys, put back before main.js runs -->
 <!--pad-prefs-->
 <script type="module" src="/static/js/main.js"></script>
+<script type="module" async src="/static/js/arcade/bootfield.js"></script>
 </head>
 <body>
 <div id="app"></div>

@@ -17,6 +17,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RIG = os.path.join(ROOT, "tools", "spike2_emu")
 JS = os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "modes_lightshows.js")
+LIGHTFX = os.path.join(os.path.dirname(os.path.dirname(JS)), "core", "lightfx.js")
 PORTS = os.path.join(RIG, "modes", "sdk", "ports")
 
 from pinball_decryptor.plugins.stern import insert_colours as IC  # noqa: E402
@@ -70,7 +71,7 @@ NODE = shutil.which("node")
 
 @pytest.mark.skipif(NODE is None, reason="no node")
 def test_the_preview_shows_a_single_colour_insert_at_the_colour_s_brightest_part_in_its_own_colour(tmp_path):
-    src = open(JS, encoding="utf-8").read()
+    src = open(LIGHTFX, encoding="utf-8").read()
     engine = src[src.index("const i32 ="):src.index("// A step as the C's table row holds it")]
     mono = src[src.index("export function monoColour"):]
     mono = mono[:mono.index("\n}\n") + 3]

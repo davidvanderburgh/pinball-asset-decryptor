@@ -1,0 +1,59 @@
+// Runs one made-up table on one canvas (PAD-2541): keeps time, plays the game's fixed steps and draws. The same in the
+// worker (worker.js) and, on a web view without canvases in workers, on the page (field.js).
+
+import { makeTable, TABLES } from "./table.js";
+import { STEP } from "./physics.js";
+import { Game } from "./rules.js";
+import { Painter } from "./draw.js";
+
+export function startArcade(canvas, o, post) {
+  const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame.bind(globalThis) : (f) => setTimeout(() => f(performance.now()), 16);
+  const paint = new Painter(canvas);
+  let { w, h, dpr = 1, mode = "loading", calm = false } = o, dead = false, paused = false, last = 0, owed = 0, told = "", since = 0;
+  let game = null, seed = o.seed;
+  paint.size(w, h, dpr);
+  const deal = (n) => {
+    seed = n || 1 + Math.floor(Math.random() * TABLES);
+    game = new Game(makeTable(seed), mode, calm);
+    seed = game.table.seed; since = 0; told = "";
+    paint.table(game.table);
+  };
+  const say = () => {                                      // what the page shows in words
+    const now = [game.score, game.ball, game.over, game.sim.waiting()].join();
+    if (mode !== "game" || (now === told)) return;
+    told = now;
+    post({ type: "game", seed, name: game.table.name.join(" "), score: game.score, ball: game.ball, over: game.over, wait: !!game.sim.waiting() });
+  };
+  const draw = () => { paint.frame(game); say(); };
+  const loop = (at) => {
+    if (dead) return;
+    const dt = Math.min(0.05, (at - last) / 1000);
+    if (last && at - last < 12) { raf(loop); return; }     // a fast screen: 60 pictures a second are plenty
+    last = at;
+    if (!paused) {
+      owed += Math.max(0, dt);
+      while (owed >= STEP) { game.tick(); owed -= STEP; }
+      since += dt;
+      if (mode === "saver" && since > 90) deal(0);         // a new table now and then
+      draw();
+    }
+    raf(loop);
+  };
+  deal(seed);
+  draw();
+  post({ type: "ready", seed });
+  const frozen = calm && mode !== "game";                  // reduced motion: one lit picture, nothing running
+  if (!frozen) raf(loop);
+  return {
+    message(m) {
+      if (dead) return;
+      if (m.type === "size") { ({ w, h, dpr } = m); paint.size(w, h, dpr); draw(); }
+      else if (m.type === "flip") game.flip(m.side, m.on);
+      else if (m.type === "plunger") game.plunger(m.on);
+      else if (m.type === "pause") { paused = !!m.on; last = 0; if (paused) { game.flip(-1, false); game.flip(1, false); } }
+      else if (m.type === "deal") { deal(m.seed); draw(); }
+      else if (m.type === "stop") dead = true;
+    },
+    get game() { return game; },
+  };
+}

@@ -26,6 +26,7 @@ Every request/response is logged for that analysis.
 Usage:  nodebus.py <slave-path-out-file> <capture-file> [log-file]
 """
 
+import json
 import os
 import struct
 import sys
@@ -538,6 +539,51 @@ def led2_frame(body):
     return list(zip(idx, levels, times))
 
 
+class PadFeel:
+    """What a game controller has to know (webui/gamepad_inapp.py, PAD-2528), in *path*: the coils the boards fire by
+    themselves, each with the switch that fires it, and the last kicks the game sent.
+
+    The state block can say neither: a flipper's, a slingshot's or a pop bumper's fire is the board's own and never on
+    the wire, and a flasher is a coil there like any other. The wire tells them apart: GOT LE 1.37's and Ghostbusters
+    LE 1.17's kicks (the trough, the kickers) are a cmd 0x40 with no hold power, their flashers, their motors and the
+    coin meter all have one.
+
+      cmd 0x41 [idx][pwr] .. [0x40 | switch] at 19   the rule; no power takes it away"""
+
+    KEEP = 32
+    SWITCH_AT = 19
+
+    def __init__(self, path):
+        self.path, self.rules, self.kicks, self.n, self.dirty = path, {}, [], 0, True
+
+    def frame(self, node, body):
+        cmd, data = body[0], body[1:-1]
+        if cmd == 0x41 and len(data) > self.SWITCH_AT:
+            sw, slot = data[self.SWITCH_AT], str(node * 64 + data[0])
+            new = node * 64 + (sw & 0x3F) if data[1] and sw & 0x40 else None
+            if self.rules.get(slot) != new:
+                self.dirty = True
+                if new is None:
+                    del self.rules[slot]
+                else:
+                    self.rules[slot] = new
+        elif cmd == 0x40 and len(data) >= 9 and data[1] and not data[4]:
+            self.n += 1
+            self.kicks = self.kicks[1 - self.KEEP:] + [[self.n, node * 64 + data[0]]]
+            self.dirty = True
+
+    def flush(self):
+        if not self.dirty:
+            return
+        self.dirty = False
+        try:
+            with open(self.path + ".tmp", "w") as f:
+                json.dump({"rules": self.rules, "kicks": self.kicks}, f)
+            os.replace(self.path + ".tmp", self.path)
+        except OSError:
+            pass
+
+
 class DmdFrames:
     """Reads the lamp and coil frames of the DMD-era wire into a HwStateWriter
     (s1early.HwStateWriter, or anything with lamp_level / coil_on / coil_off).
@@ -638,8 +684,9 @@ def main():
         hw = s1early.HwStateWriter(os.path.join(os.path.dirname(capture_file) or ".",
                                                 "s1hw.state"))
         dmd = DmdFrames(hw)
+        pad = PadFeel(os.path.join(os.path.dirname(capture_file) or ".", "s1pad.json"))
     except (OSError, ImportError, AttributeError) as exc:
-        hw = dmd = None
+        hw = dmd = pad = None
         logline("s1hw.state: not written (%s)" % exc)
 
     import time as _t
@@ -898,11 +945,13 @@ def main():
                         handle_traffic(addr, body)
                     elif dmd:
                         dmd.frame(addr & 0x7F, body)
+                        pad.frame(addr & 0x7F, body)
                     logline("REQ addr=0x%02x node=%d cmd=0x%02x data=%s (no reply)"
                             % (addr, addr & 0x7F, cmd if cmd is not None else 0,
                                body.hex()))
             if hw:
                 hw.flush()
+                pad.flush()
     finally:
         if hw:
             hw.flush(force=True)

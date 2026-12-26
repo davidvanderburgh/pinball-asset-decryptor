@@ -305,6 +305,7 @@ class Fpga:
         self.drivers = [None] * pp.DriverCount   # decoded driver dicts
         self.pulse_ends = []                     # heap (t, driver, seq)
         self.driver_seq = [0] * pp.DriverCount
+        self.fires = collections.Counter()              # driver -> times it was switched on
         self.globals_word = 0
         self.groups = {}
         self.manager = {pp.P_ROC_REG_WATCHDOG_ADDR: 0, pp.P_ROC_REG_DIPSWITCH_ADDR: 0}
@@ -500,6 +501,8 @@ class Fpga:
                                              num, self.driver_seq[num]))
             same = False
         if not same:
+            if d["active"] and not d["timeslots"]:      # a lamp's schedule is no coil
+                self.fires[num] += 1
             self.counts["driver_changes"] += 1
             self.log.append({"t": d["since"], "driver": num, "action": describe_driver(d),
                              "by": source})
@@ -695,6 +698,7 @@ class Fpga:
             "closed": [n for n in range(256) if self.closed[n]],
             "active": sorted(active),
             "drivers": self.driver_table(),
+            "fires": {str(n): c for n, c in self.fires.items()},
             "rules": sum(1 for r in self.rules if r and (r["notify"] or r["change"])),
             "leds": len(self.leds),
             "dmd_frames": self.dmd_frames,

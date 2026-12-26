@@ -194,6 +194,7 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, TabService):
         return bof.rig_available()
 
     def on_manufacturer(self, mfr):
+        self._pad_sync()
         if getattr(self, "_visible", False):
             self._schedule_poll()
         else:
@@ -208,8 +209,12 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, TabService):
             self._footer_now("idle")
         self._poll_on_show()
 
+    def _pad_rig(self):
+        return bof, "bof", {}
+
     def on_close(self):
         self._stopped = True
+        self._pad_stop()
         self._cancel_poll()
 
     def fun_path(self):

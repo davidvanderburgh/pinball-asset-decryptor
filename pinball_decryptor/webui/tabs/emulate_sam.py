@@ -14,6 +14,7 @@ import threading
 from .. import compat
 from .. import emulate_sam_core as sam
 from ..emulate_jjp_common import RigTabMixin, rig_off
+from ..gamepad_inapp import SAM_COILS, InApp, SamGame
 from .base import TabService, rpc
 
 INTRO = ("Play a Stern SAM game on this computer, from its code file.\n"
@@ -57,6 +58,7 @@ class EmulateSAMTab(RigTabMixin, TabService):
         self.set(intro=INTRO, file_tip=FILE_TIP, sound_tip=SOUND_TIP, go_label="Start game",
                  go_enabled=True, go_busy=False, up=False, starting=False, game="", hint="",
                  state_label="Not running", tone="", note="", switches=[], trough=[], lane=0, door=False)
+        self._pad_init()
 
     # -- hooks -------------------------------------------------------------
     def _rig_ready(self):
@@ -69,10 +71,12 @@ class EmulateSAMTab(RigTabMixin, TabService):
         self.set(note="" if sam.has_pinmame() else sam.missing_text())
 
     def on_manufacturer(self, mfr):
+        self._pad_sync()
         if not getattr(self, "_visible", False):
             self._restore_default_phases()
 
     def on_show(self):
+        self._pad_sync()
         self._show_own_phases()
         self._reload_volume()
         self._check_pinmame()
@@ -80,9 +84,11 @@ class EmulateSAMTab(RigTabMixin, TabService):
 
     def on_hide(self):
         self._let_go()
+        self._pad_sync()
 
     def on_close(self):
         self._stopped = True
+        self._pad_stop()
 
     def _footer_from_info(self):
         if self._last_up:
@@ -182,6 +188,7 @@ class EmulateSAMTab(RigTabMixin, TabService):
                  switches=rows, trough=d["trough"], lane=d["lane"])
         self._log("SAM: playing %s" % d["title"])
         self._footer_from_info()
+        self._pad_sync()
 
     def _ended(self, why=""):
         self._player = None
@@ -191,6 +198,14 @@ class EmulateSAMTab(RigTabMixin, TabService):
                  state_label="Not running", tone="warn" if why else "", hint=why, door=False)
         self._log("SAM: " + (why or "stopped."))
         self._footer_from_info()
+        self._pad_sync()
+
+    def _pad_open(self):
+        """The player is a child of this app, and only the app has its pipe."""
+        player = self._player
+        if player is None:
+            raise OSError("the game is not running")
+        return InApp(SamGame(player, SamGame.of(player.info)), SAM_COILS)
 
     # -- the page's display and buttons -------------------------------------
     @rpc(loop=False)

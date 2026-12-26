@@ -142,3 +142,12 @@ def test_the_note_names_the_game_that_cannot():
     from pinball_decryptor.webui.tabs import vmodes
     note = next(v.PEDRETTI_NOTE for v in vars(vmodes).values() if hasattr(v, "PEDRETTI_NOTE"))
     assert "Bazaar eject" in note and "Funhouse 2.0" in note
+
+
+def test_the_tab_offers_no_save_states_its_rig_cannot_make():
+    from pinball_decryptor.webui.tabs.emulate_cgc import EmulateCGCTab
+    from pinball_decryptor.webui.tabs.emulate_pedretti import EmulatePedrettiTab
+    assert EmulateCGCTab.SAVE_STATES and not EmulatePedrettiTab.SAVE_STATES
+    tab = EmulatePedrettiTab.__new__(EmulatePedrettiTab)
+    tab._kind = "pedretti"
+    assert tab._slots_ok() is False

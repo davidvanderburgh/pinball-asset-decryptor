@@ -36,6 +36,8 @@ class EmulatePedrettiTab(EmulateCGCTab):
     BROWSE = ("Select a Tales of the Arabian Nights update",
               [("Pedretti Gaming update", "*.zip"), ("All files", "*.*")])
     LOG_PREFIX = "Pedretti: "
+    # parity: tools/pedretti_emu has no script that freezes a running game yet
+    SAVE_STATES = False
 
 
 TAB = EmulatePedrettiTab

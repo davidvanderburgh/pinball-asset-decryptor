@@ -39,6 +39,7 @@ case "$REF" in
 */*) DDIR="$S1_WORK/saves/$REF" ;;
 *)   DDIR="$S1_WORK/saves/$CLABEL/$REF" ;;
 esac
+[ -n "${S1_SLOT_DIR:-}" ] && DDIR=$S1_SLOT_DIR      # s1warm.py's saved boot
 [ -f "$DDIR/restore.env" ] || { echo "[s1restore] no slot at $DDIR"; exit 1; }
 SGAME=$(sed -n 's/^game //p' "$DDIR/restore.env" | head -1)
 if [ -n "$SGAME" ] && [ "$SGAME" != "$CLABEL" ]; then
@@ -67,14 +68,26 @@ fi
 STORE="$(dirname "$DDIR")/.bin"
 
 # --- park the restart loop, then clear every live guest --------------------
+exec 8>"$S1_WORK/.state.lock"; flock 8     # one save or load at a time
+rm -f "$S1_WORK/holdoff.pid"
 touch "$S1_WORK/holdoff"
-sleep 1.2
+# From here on a failure must not leave the emulator with no game at all.
+boot_instead() {
+    rm -f "$S1_WORK/holdoff" "$S1_WORK/holdoff.pid"
+    echo "[s1restore] the game boots from the start instead"
+}
 # OUR guests only (s1own.sh): comm=game is also what the Spike 2 rig calls
 # its guest, and "replace the live guest" must not reach into its run.
-for OLD in $(S1_WORK="$S1_WORK" bash "$HERE/s1own.sh" game 2>/dev/null); do
-    kill -9 "$OLD" 2>/dev/null
-    for _ in 1 2 3 4 5 6 7 8 9 10; do [ -d "/proc/$OLD" ] || break; sleep 0.2; done
-    echo "[s1restore] live guest $OLD replaced"
+# Until the loop says it is parked a boot may still be on its way: look again.
+for _ in $(seq 1 30); do
+    PARKED=0; [ -e "$S1_WORK/holdoff.parked" ] && PARKED=1
+    for OLD in $(S1_WORK="$S1_WORK" bash "$HERE/s1own.sh" game 2>/dev/null); do
+        kill -9 "$OLD" 2>/dev/null
+        for _ in $(seq 1 40); do [ -d "/proc/$OLD" ] || break; sleep 0.05; done
+        echo "[s1restore] live guest $OLD replaced"
+    done
+    [ "$PARKED" = 1 ] && break
+    sleep 0.1
 done
 
 # --- reinstall the slot's binaries when the live tree differs --------------
@@ -110,7 +123,7 @@ while read -r kind a b c; do
     mnt)
         src=$c
         [ "$src" = '@PTY@' ] && src=$NEWPTY
-        [ -n "$src" ] || { echo "[s1restore] empty source for $b"; exit 1; }
+        [ -n "$src" ] || { echo "[s1restore] empty source for $b"; boot_instead; exit 1; }
         REST_EXT+=(--external "mnt[$a]:$src")
         ;;
     tty)
@@ -137,14 +150,14 @@ mount --bind "$R" "$R"
 exec "\$@"
 EOF
 
-[ -n "$TTYFD" ] && { exec 9<>"$TTYFD" || { echo "[s1restore] could not open the pty $TTYFD"; exit 1; }; }
+[ -n "$TTYFD" ] && { exec 9<>"$TTYFD" || { echo "[s1restore] could not open the pty $TTYFD"; boot_instead; exit 1; }; }
 
 do_restore() {
     unshare -m bash "$NSCLEAN" \
         "$CRIU" restore -D "$IDIR" -v4 -o restore.log -d \
             --pidfile "$IDIR/restored.pid" \
             --root "$R" -L "$PLUGDIR" \
-            ${REST_EXT[@]+"${REST_EXT[@]}"} ${INHERIT[@]+"${INHERIT[@]}"}
+            ${REST_EXT[@]+"${REST_EXT[@]}"} ${INHERIT[@]+"${INHERIT[@]}"} 8>&-
 }
 
 # growing-output retry: a quicksaved guest kept appending to its logs after
@@ -159,6 +172,8 @@ for attempt in 1 2 3 4 5 6 7 8; do
             printf 'state %s\n' "$(tr -d '\n' < "$IDIR/s1ball.state")" \
                 >> "$S1_WORK/s1ball.cmd" 2>/dev/null || true
         fi
+        # the loop watches this one and boots when it ends (emu_root.sh)
+        [ -n "$NEWPID" ] && echo "$NEWPID" > "$S1_WORK/holdoff.pid"
         echo "[s1restore] ok - guest pid ${NEWPID:-?} resumed from $SGAME/${DDIR##*/}"
         exit 0
     fi
@@ -172,13 +187,26 @@ for attempt in 1 2 3 4 5 6 7 8; do
             continue
         fi
     fi
+    # emu_root.sh opens up the modes of everything in /dump at each boot, so a
+    # state from an earlier run names a mode its log no longer has (PAD-2502)
+    bad=$(grep -a 'has bad mode' "$IDIR/restore.log" | tail -1)
+    if [ -n "$bad" ]; then
+        f=$(sed -n 's/.*File \(.*\) has bad mode.*/\1/p' <<<"$bad")
+        want=$(sed -n 's/.*expect 0*\([0-7]*\).*/\1/p' <<<"$bad")
+        if [ -n "$f" ] && [ "${#want}" -ge 4 ] && [ -f "$R/$f" ]; then
+            chmod "${want: -4}" "$R/$f"
+            rm -f "$IDIR/restored.pid"
+            continue
+        fi
+    fi
     echo "[s1restore] FAILED:"
     grep -aE 'Error' "$IDIR/restore.log" | tail -10 | sed 's/^/    /'
     # the unpacked copy goes; criu's log (the diagnosis) is kept
     cp -f "$IDIR/restore.log" "$S1_WORK/s1restore.failed.log" 2>/dev/null \
         && echo "[s1restore] criu's full log: $S1_WORK/s1restore.failed.log"
-    echo "[s1restore] the boot loop is parked - rm $S1_WORK/holdoff to boot fresh"
+    boot_instead
     exit 1
 done
-echo "[s1restore] gave up after size retries"
+echo "[s1restore] gave up after 8 tries"
+boot_instead
 exit 1

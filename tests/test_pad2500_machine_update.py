@@ -136,7 +136,7 @@ def _run(monkeypatch, tmp_path, key, paths, plan, yes=True, jobs=None):
              msg_queue=NS(put=lambda m: getattr(m, "fn", lambda: None)()))
     app._ask_file_multiboot = lambda *a: (A.App._ask_file_multiboot(app, *a), over.set())
     app._ask_on_ui = lambda t, m: asked.append((t, m)) or yes
-    app._run_update_jobs = lambda js, raw, label, after: after([(j, "ok", "") for j in js])
+    app._run_update_jobs = lambda js, raw, label, after, more=False: after([(j, "ok", "") for j in js])
     card = str(tmp_path / "old" / "multi.upd")
     assert A.App._start_multiboot_update(app, card, "new.upd", lambda c, rep, _p: done.update(card=c, rep=rep),
                                          NS(key=key, display=key))
@@ -235,3 +235,35 @@ def test_a_downloaded_changes_only_file_goes_on_a_multi_boot(monkeypatch, tmp_pa
     G.GetMixin._sg_work(me, 1, t, "card", str(tmp_path), "update", threading.Event())
     assert (["update"] if said["t"]["project"] else []) == can, said
     assert ("Apply Delta" in said["note"]) == (not multi)
+
+
+def test_one_modded_build_twice_moves_twice_where_the_file_can_hold_it_twice(files, tmp_path):
+    proj = tmp_path / "loud"; proj.mkdir()
+    mod, other, new = files("alien-4.1-loud"), files("alien-4.0-loud"), files("alien-5.0")
+    projects = {mod: str(proj), other: str(proj)}
+    assert _plan([mod, mod], new, projects, one_version=True)[1] == [("project", str(proj))] * 2
+    assert [k for k, _w in _plan([mod, mod], new, projects, repeats=False)[1]] == ["project", "keep"]
+    assert [k for k, _w in _plan([mod, other], new, projects)[1]] == ["project", "keep"]    # two different builds of it
+
+
+def test_a_finished_write_says_which_project_it_was_made_from(files, tmp_path):
+    """Found on a real Legends of Valhalla multi-boot: no maker but Stern and Chicago Gaming left a record, so a modded
+    game was taken for the maker's own and its changes were lost."""
+    from pinball_decryptor.app import App
+    from pinball_decryptor.core import build_record
+    proj = tmp_path / "loud"; proj.mkdir()
+    out, said = files("alien-4.1-loud"), []
+    host = NS(_current_mfr=NS(supports_build_update=lambda: False))
+    App._noting_project(host, lambda *a: said.append(a), str(proj), out)(False, "no")
+    assert build_record.project_of(out) == ""
+    App._noting_project(host, lambda *a: said.append(a), str(proj), out)(True, "built")
+    assert said == [(False, "no"), (True, "built")] and build_record.project_of(out) == str(proj)
+    rows = [(0, out, False), (1, files("alien-4.1"), False)]
+    _l, plan = V.multiboot_plan(MFR, rows, files("alien-5.0"))
+    assert plan == [(0, "project", str(proj)), (1, "stock", "")]
+    with open(out, "ab") as f:                          # another file has taken its name since
+        f.write(b"more")
+    assert build_record.project_of(out) == ""
+    own = NS(_current_mfr=NS(supports_build_update=lambda: True))
+    cb = lambda *a: None                                # noqa: E731
+    assert App._noting_project(own, cb, str(proj), out) is cb

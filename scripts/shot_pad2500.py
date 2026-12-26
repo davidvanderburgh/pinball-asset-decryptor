@@ -108,7 +108,10 @@ def main():
             while time.time() < end:
                 page.wait_for_timeout(2000)
                 box = page.locator("[role=dialog], [role=alertdialog]")
-                seen = box.last.inner_text() if box.count() else ""
+                now = box.last.inner_text() if box.count() else ""
+                if now != seen and now:
+                    print("%.0f s: %s" % (time.time() - t, now), flush=True)
+                seen = now
                 if any(w in seen for w in ("updated", "could not", "Couldn't", "failed", "Nothing was changed", "stopped", "Error")):
                     break
             print("ended after %.0f s:\n%s" % (time.time() - t, seen), flush=True)

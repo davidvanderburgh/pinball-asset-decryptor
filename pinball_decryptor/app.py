@@ -3399,6 +3399,7 @@ class App:
             def done_cb(*a, _done=done_cb, **k):
                 carry.close()
                 _done(*a, **k)
+        done_cb = App._noting_project(self, done_cb, assets_dir, output_path)
         self.pipeline = self._current_mfr.make_write_pipeline(
             original, assets_dir, output_path,
             log_cb, phase_cb, progress_cb, done_cb,
@@ -5972,10 +5973,11 @@ class App:
         done.wait()
         return bool(box.get("yes"))
 
-    def _run_update_jobs(self, jobs, raw, new_label, after):
+    def _run_update_jobs(self, jobs, raw, new_label, after, more=False):
         """Start the port chain for an update's *jobs* (each naming its own
         ``project``), the question asked per job; *after(results)* on the UI
-        thread at the end."""
+        thread at the end. *more*: a multi-boot is still to be written after
+        them, so their end is a log line, not a box that waits for an OK."""
         gate = self._update_gate({j["workspace"]: j["project"] for j in jobs}, raw, new_label,
                                  builds={j["workspace"]: j.get("build", True) for j in jobs})
         self._record_path_history(write_output=os.path.dirname(jobs[0]["output"]))
@@ -5983,6 +5985,7 @@ class App:
         self._active_mode = "write"
         self._port_active = True
         self._port_words = ("Update", "Updated")
+        self._port_more = more
         self._cancel_requested = False
         self._chain_flash_after_build = None
         self._staging_failures = []
@@ -6056,14 +6059,17 @@ class App:
                          or "image %d" % (i + 1)) for i, _p, _g in rows}
             jobs, stock = [], []
             for i, kind, what in plan:
-                if kind == "project":
+                twin = next((j for j in jobs if j["project"] == what), None) if kind == "project" else None
+                if twin is not None and backend is not None:
+                    twin["rows"].append(i)              # the same build twice on it: made once, put in both places
+                elif kind == "project":
                     folder, where = os.path.dirname(os.path.abspath(what)), game_update.workspace_for(what, new_label)
                     if backend is None:
                         job = mod_port.plan_ports(what, [raw], folder)[0]
                         job["workspace"] = where
                     else:
                         job = version_file.port_jobs(mfr, what, [raw], folder, where)[0]
-                    job.update(project=what, row=i)
+                    job.update(project=what, row=i, rows=[i])
                     jobs.append(job)
                 elif kind == "stock":
                     stock.append(i)
@@ -6137,12 +6143,25 @@ class App:
                         "card from the tab." % (getattr(panel, "_msg", "") or "the Multi-boot tab refused it"))
 
             if jobs:
-                ui(lambda: self._run_update_jobs(jobs, raw, new_label, finish))
+                ui(lambda: self._run_update_jobs(jobs, raw, new_label, finish, more=True))
             else:
                 ui(lambda: finish([]))
 
         threading.Thread(target=work, daemon=True).start()
         return True
+
+    def _noting_project(self, done_cb, assets_dir, output_path):
+        """*done_cb*, leaving beside a finished build the record of the project it was made from (PAD-2500). A maker
+        whose builds are updated in place writes a fuller one itself."""
+        if getattr(self._current_mfr, "supports_build_update", bool)():
+            return done_cb
+
+        def done(success, *a, **k):
+            if success:
+                from .core import build_record
+                build_record.note_project(output_path, assets_dir)
+            done_cb(success, *a, **k)
+        return done
 
     def _ask_file_multiboot(self, panel, card, raw, new_label, plan, names, lines, jobs, stock, on_done, ui):
         """The rest of :meth:`_start_multiboot_update` for the makers whose multi-boot is an install ISO or an update
@@ -6184,9 +6203,9 @@ class App:
                 % (what or getattr(panel, "_msg", "") or "the Multi-boot tab refused it"))
 
         def finish(results):                            # UI thread
-            replaced = {j["row"]: j["output"] for j, st, _d in results if st == "ok"}
+            replaced = {i: j["output"] for j, st, _d in results if st == "ok" for i in j["rows"]}
             replaced.update((i, raw) for i in stock)
-            failed = [names[j["row"]] for j, st, _d in results if st != "ok"]
+            failed = [names[i] for j, st, _d in results if st != "ok" for i in j["rows"]]
             if failed:
                 self.msg_queue.put(LogMsg("Not updated (see above): %s." % ", ".join(failed), "warning"))
             if not replaced:
@@ -6212,7 +6231,7 @@ class App:
                 refused("")
 
         if jobs:
-            ui(lambda: self._run_update_jobs(jobs, raw, new_label, finish))
+            ui(lambda: self._run_update_jobs(jobs, raw, new_label, finish, more=True))
         else:
             ui(lambda: finish([]))
 
@@ -6702,7 +6721,7 @@ class App:
             try:
                 while True:
                     pipe = self._current_mfr.make_write_pipeline(
-                        raw, ws, out, log_cb, phase_cb, progress_cb, step_done)
+                        raw, ws, out, log_cb, phase_cb, progress_cb, App._noting_project(self, step_done, ws, out))
                     try:
                         run_sub(pipe)
                         break
@@ -7992,9 +8011,10 @@ class App:
                 if success:
                     self.window.set_status(done)
                     self.window.append_log(summary, "success")
-                    messagebox.showinfo(
-                        "Port Complete" if verb == "Port"
-                        else "%s: done" % verb, summary)
+                    if not (verb == "Update" and getattr(self, "_port_more", False)):
+                        messagebox.showinfo(
+                            "Port Complete" if verb == "Port"
+                            else "%s: done" % verb, summary)
                 else:
                     self.window.set_status("%s finished with problems" % verb)
                     self.window.append_log(summary, "error")

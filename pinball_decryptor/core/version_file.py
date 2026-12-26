@@ -130,7 +130,7 @@ def multiboot_plan(mfr, rows, new_file, project_of=None, repeats=True, first_ins
     the machine (Dutch Pinball), so it is what the row names, never a project's build. *one_version*: every game has
     to be the same version (Jersey Jack), so one that has to stay behind stops them all."""
     if project_of is None:
-        from .extract_source import _build_project as project_of
+        from .build_record import project_of
     name, new = os.path.basename(new_file), identify(mfr, new_file)
     if not new["game"]:
         raise UpdateRefused("%s is not a %s file the app can read." % (name, mfr.display))
@@ -138,10 +138,13 @@ def multiboot_plan(mfr, rows, new_file, project_of=None, repeats=True, first_ins
         raise UpdateRefused("Nothing in %s says which version it is, so the app can't tell which games it is newer "
                             "than. Swap a game by hand with Replace image on the Multi-boot tab." % name)
     changes_only, label_new = mfr.patch_only(new_file), label(new)
-    same_file = os.path.normcase(os.path.abspath(new_file))
+
+    def same_path(p):
+        return os.path.normcase(os.path.abspath(p))
+    same_file = same_path(new_file)
     out, same, projects, plain = {}, 0, {}, []
     primary = next((i for i, _p, group in rows if not group), None)
-    there = any(p and os.path.normcase(os.path.abspath(p)) == same_file for _i, p, group in rows if not group)
+    there = any(p and same_path(p) == same_file for _i, p, group in rows if not group)
     for index, path, group in rows:
         if group:
             out[index] = ("keep", "a random card: it picks between games")
@@ -168,10 +171,12 @@ def multiboot_plan(mfr, rows, new_file, project_of=None, repeats=True, first_ins
             out[index] = ("keep", "made from a project whose folder (%s) is gone" % project)
         elif project and changes_only:
             out[index] = ("keep", "%s holds only the files that changed, and its project needs the full update" % name)
-        elif project and os.path.normcase(project) in projects:
+        elif project and projects.get(os.path.normcase(project), same_path(path)) != same_path(path):
             out[index] = ("keep", "made from the same project as a game above")
-        elif project:
-            projects[os.path.normcase(project)] = index
+        elif project and os.path.normcase(project) in projects and not repeats:
+            out[index] = ("keep", "the same file as a game above, and it can be in it once")
+        elif project:                                   # the same build twice moves twice, from one new build
+            projects[os.path.normcase(project)] = same_path(path)
             out[index] = ("project", project)
         elif _stock_status(path) == "modified":
             out[index] = ("keep", "a modded build made elsewhere: its changes would be lost")

@@ -131,6 +131,8 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `start` | none | switch(es) that start the mode, space separated. A mode needs this or one of the start rules below |
 | `start_count` | 1 | starts needed: start-switch hits, or times a start rule fires (e.g. `start_after = gobstopper_mb` with `start_count = 2`: after the second Gobstopper multiball) |
 | `start_count_reset` | game | `game`: the count carries over between balls and resets at a new game; `ball`: it resets every ball |
+| `starts_on` | shot | what the start does (PAD-2493). `shot` starts the mode. `select` opens a list on the screen of every `select` mode whose start is met: the flippers move through it (up to 12 modes), Start or the Action button picks, and after 10 seconds the highlighted one starts. A ball that lands in a scoop waits there while the list is up. The list closes with no pick when the ball ends, on a tilt, or when another mode of ours starts. It does not open while one runs |
+| `select_title` | CHOOSE A MODE | the heading of that list, up to 32 characters. The first listed mode that sets one names it |
 | `start_on` | none | start on a game event, any of: `ball_start`, `first_ball`, `last_ball`, `valid_playfield` (the first playfield switch of a ball), `ball_saved`, `extra_ball` (one awarded), `multiball_end` |
 | `start_after` | none | start when one of these game modes ends: the game's mode globals (e.g. `mtv_mode`) or Mode classes, or `any` |
 | `start_score` | none | start when the player up's score reaches this, once per player per game |
@@ -141,6 +143,7 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `shots` | `start` | switches that score while it runs |
 | `points` | 1000000 | per scoring shot, through the game's own Mode::score_and_total |
 | `seconds` | 20 | the game's own mode timer |
+| `ends_on` | drain | what ends the mode (PAD-2493). `drain`: its clock, or the ball draining. `clock`: its clock only, so it runs on into the same player's next ball. `event <name>`: that game event too, beside its clock and the drain. `ball_start`, `first_ball` and `last_ball` are refused: a mode can't be running when they happen |
 | `complete` | 0 | scoring shots that complete the mode (0 = it runs to time) |
 | `complete_points` | 0 | added on completion |
 | `sound_start`, `sound_shot`, `sound_complete`, `sound_end` | none | the game's `se_*` sounds, or a sound file of the mode's own in the folder (`.wav`, `.ogg`, `.flac`, `.opus`) |
@@ -162,6 +165,7 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `lamps` | none | `lp_*` lamps (or `ls_*` lamp groups) the mode lights |
 | `lamp_color` | ffffff | rrggbb |
 | `lamp_blink` | 4 | flashes a second; 0 = solid |
+| `light_shots` | off | `<rrggbb> [solid\|blink\|pulse\|chase]`: lights the lamps at every shot that scores while the mode runs (PAD-2493). `blink` when no pattern is named. A lamp also named in `lamps` belongs to the shots. Which lamps sit at a shot comes from `tools/mode_ties`, and a shot with no known lamp is named by the check and stays dark |
 | `font_title`, `font_value`, `font_timer` | none (built-in font) | the game's `font_*` fonts for the title, the mode total and the seconds left |
 | `title_color`, `value_color`, `timer_color` | ffffff, ffdc00, ffffff | rrggbb or rrggbbaa |
 | `panel_color` | 000000b0 | the panel behind the text, rrggbbaa |
@@ -190,6 +194,7 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | Key | Meaning |
 |---|---|
 | `game` | the title's GAMENAME (e.g. `GunsNRoses`). The modes load only into that game: a mode ISO made from a multi-boot ISO hooks root A, which also starts image 1's game |
+| `shot_lamp` | `<switch> <lamp> [<lamp> ...]`, one line a shot: the lamps `light_shots` lights for it, in place of PAD's own for that shot (PAD-2493) |
 | `ingame_state` | the `jjpe_state_get()` value meaning "a ball is in play" (5 on Guns N' Roses). Without it the runtime learns it on the first ball: the state that holds for a second while the game's own ball-in-play flag is set (logged) |
 | `background_modes` | game modes that are always on and must not make a custom mode yield. Without it, the game modes already running two seconds into a ball count as always-on |
 | `game_type_normal`, `game_type_title` | the attract menu's line for a normal game (`NORMAL GAME`) and its heading (`GAME TYPE`) (PAD-1512) |
@@ -1244,6 +1249,9 @@ reason, and its row is not on the form.
 | `video_end`, `video_end_at` | yes | yes | yes, not Alice Cooper (no pictures) | yes | no: the card's videos are played by a chip of its own |
 | `game_type*`, `game_over` | yes | yes | yes | yes, no `game_over` on Alien 4.1.2 (its flippers cannot be switched off) | no: there is no menu of PAD's in attract |
 | `score_table*` | yes | yes | yes, not Alice Cooper (a mode cannot draw there in attract) | yes | no: nothing a mode writes is kept when the power goes off |
+| `starts_on = select`, `select_title` | yes | yes | yes | yes | yes, on the display: three lines on Jetsons, two of 13 characters on Domino's and Rob Zombie. The ball is never held and the flippers still flip. Jetsons' launch button picks; the other two start the highlighted mode after 10 seconds |
+| `ends_on` | yes | yes | yes | yes | yes |
+| `light_shots` | yes | yes | yes | yes | with `shot_lamp` lines: no lamp of these games is known by its shot. The lamps have one color, so the color only sets how bright |
 
 **A score table with no `game_type`** (PAD-2491; Unity, Godot, P-ROC and Pinball Brothers): the table keeps each
 player's best single run of the mode in any game but a practice one. With a `game_type` only the games picked as that
@@ -2055,7 +2063,12 @@ says why it is not there.
 ## How a mode behaves
 
 * A custom mode runs while a ball is in play and ends with the ball, as the
-  game's own modes do (the game stops a mode's run proc at ball end). Start
+  game's own modes do (the game stops a mode's run proc at ball end). One with
+  `ends_on = clock` runs on (PAD-2493): its clock keeps counting between the
+  balls, while its lamps, music and panel go back to the game, and it takes
+  them again at the same player's next ball. It ends when another player
+  comes up or the game is over; a tilt ends only the ball. A multiball it had comes
+  back as one ball. Start
   shots counted toward `start_count` carry over between balls and reset when a
   new game starts (`start_count_reset = ball`: every ball).
 * One custom mode runs at a time. A start shot is refused (and logged as

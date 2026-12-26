@@ -88,6 +88,7 @@ pyinstaller \
     `# (switch maps, title tables). Same list as pinball_decryptor.iss, which` \
     `# tests/test_installer.py holds both scripts to (PAD-2259).` \
     --add-data "$ROOT_DIR/tools/proc_modes:tools/proc_modes" \
+    --add-data "$ROOT_DIR/tools/mode_ties:tools/mode_ties" \
     --add-data "$ROOT_DIR/tools/pb_modes:tools/pb_modes" \
     --add-data "$ROOT_DIR/tools/cgc_emu:tools/cgc_emu" \
     --add-data "$ROOT_DIR/tools/cgcpf_emu:tools/cgcpf_emu" \

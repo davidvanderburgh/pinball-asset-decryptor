@@ -31,6 +31,7 @@ from ...core import block_reasons
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
 from .. import game_modes_form as GF   # PAD-2487
+from .. import mode_rules_form as RF   # PAD-2493
 from . import block_modes as BM
 
 #: the display names of the JJP titles, by GAMENAME (setenv.sh) - a port report carries the
@@ -60,7 +61,7 @@ MAX_MODES = 24
 #: the keys a mode file takes, grouped as the form shows them (every key of
 #: mkjjpmodes.KEYS appears exactly once - tests hold it to that)
 FORM_GROUPS = (
-    ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
+    ("Mode", ("name", "title", "start", "start_count", "starts_on", "select_title", "shots", "points", "seconds", "ends_on", "complete",
               "complete_points", "game_modes", "hold_multiballs", "allow_game_modes",
               "use_handicap")),   # PAD-2130
     # PAD-1354: what else starts it, from the game's own events
@@ -70,7 +71,7 @@ FORM_GROUPS = (
                 "music", "music_like", "sound_by_mode", "game_sounds", "music_duck")),   # PAD-1982
     ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop",
                            "video_end", "video_end_at")),   # PAD-2492
-    ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
+    ("Lamps", ("light_shots", "lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
                 "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at",
                 "hud")),   # PAD-1515: places; PAD-1987: the game's score bar
@@ -98,6 +99,7 @@ NOT_ON_FORM = ("code", "penalty", "inside",   # PAD-1508: JJP cannot take points
                "video_mode", "video_hold")   # PAD-1674: the app writes them (New video mode); its page says where
 #: the runtime's defaults (MODES.md "Mode keys"): what an empty key means
 DEFAULTS = {
+    **RF.DEFAULTS,
     "start_count": "1", "points": "1000000", "seconds": "20", "complete": "0", "complete_points": "0",
     "lamp_color": "ffffff", "lamp_blink": "4", "title_color": "ffffff", "value_color": "ffdc00",
     "timer_color": "ffffff", "panel_color": "000000b0", "panel": "middle", "game_modes": "hold",
@@ -142,6 +144,7 @@ def title_defaults(label):
 
 
 LABELS = {
+    **RF.LABELS,          # PAD-2493
     "name": "Name", "title": "Title on the screen", "start": "Started by", "start_count": "Hits to start",
     "shots": "Scoring shots", "points": "Points a shot", "seconds": "Seconds", "complete": "Shots to complete",
     "complete_points": "Completion bonus", "game_modes": GF.LABELS["game_modes"],
@@ -237,7 +240,7 @@ LABELS = {
     "game_type_picture_at": "Attract menu picture box (x y w h, % of screen)",
 }
 #: title.cfg keys the title settings show (game is fixed by the port report)
-TITLE_FORM = ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
+TITLE_FORM = ("shot_lamp", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
               "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at",
               "game_modes", "hold_multiballs", "ingame_state", "coil_holds", "handicap", "difficulty", "coop", "competition", "practice", "idle_pause", "colour_blind", "spoken_scores", "hud_bar",
               "game_type_normal", "game_type_title", "game_type_hint", "game_type_at",

@@ -341,7 +341,11 @@ def test_multi_boot_puts_it_on_after_the_write_and_before_the_flash():
     assert src.index("self._flash(fresh=") < i < src.index("self.apply_to_card(after=after)")
     step = inspect.getsource(mbc.MultibootPanel._with_menu_network)
     assert 'want["multiboot"]' in step and "MN.has_remote_access(out)" in step
-    assert 'getattr(backend_for(self.form()), "key", "") not in ("stern", "s3")' in step, "Spike 2 and 3 cards only"
+    assert 'getattr(backend_for(self.form()), "menu_network", "") != "pad"' in step, "Spike 2 and 3 cards only"
+    from pinball_decryptor.webui.multiboot_backend import BACKENDS
+    assert {k for k, be in BACKENDS.items() if be.menu_network == "pad"} == {"stern", "s3"}
+    # PAD-2500: a Barrels of Fun game turns its own Wi-Fi on, once it runs; the other makers' systems do it first
+    assert not BACKENDS["bof"].menu_network and BACKENDS["jjp"].menu_network == "own"
     assert "MN.apply_to_build(out, out, want, log=log)" in step
     assert step.index("MN.apply_to_build") < step.index("after()", step.index("def fin"))
     # the drain must keep coming back until it is done: the first real build never said so, nor flashed
@@ -365,7 +369,7 @@ def test_multi_boot_step_runs_then_flashes(tmp_path, monkeypatch):
         _log_sink = lambda self, t: None
         _ui = lambda self, fn: fn()
         _kick_drain = lambda self: None
-    monkeypatch.setattr(mbc, "backend_for", lambda f: type("B", (), {"key": "stern"})())
+    monkeypatch.setattr(mbc, "backend_for", lambda f: type("B", (), {"key": "stern", "menu_network": "pad"})())
     monkeypatch.setattr(mbc.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda s: target()})())
     monkeypatch.setattr(MN, "has_remote_access", lambda p: True)
     monkeypatch.setattr(MN, "apply_to_build", lambda o, d, cfg, log=None: calls.append(("net", cfg["wifi_name"])) or "on")
@@ -389,7 +393,7 @@ def test_the_multi_boot_menu_settings_offer_it():
     assert 'label="Start the network while the menu shows (the card needs remote access)"' in js
     assert 'import { MenuWifi } from "../core/menu_wifi.js";' in js
     panel = open(os.path.join(ROOT, "pinball_decryptor", "webui", "multiboot_panel.py"), encoding="utf-8").read()
-    assert '"menu_network": be.key in ("stern", "s3"),' in panel       # PAD-2147: Spike 3 cards too
+    assert '"menu_network": be.menu_network == "pad",' in panel       # PAD-2147: Spike 3 cards too
     shared = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "core", "menu_wifi.js"),
                   encoding="utf-8").read()
     assert 'call("testcard.scan_wifi", where)' in shared and 'placeholder="network name"' in shared

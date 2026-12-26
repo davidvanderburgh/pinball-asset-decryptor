@@ -15,7 +15,8 @@ root B VERBATIM - JJP's installer already restores a full root there, this tool
 only changes WHICH image.  On the machine, rungame.sh runs the hook
 (padselect.sh, item 115) which shows the menu (jjpselect, item 114) and, for
 image 1, mounts root B and bind-mounts its /jjpe/gen1/<Game> over root A's
-before the game starts.  Perm A is shared, so settings and scores are one set.
+before the game starts.  Perm A is shared, so settings and scores are one set unless
+an image is given its own (--own-scores / --hiscores, PAD-2500: the hook puts them in place).
 The ISO that comes out differs from the stock one in exactly these ways:
 
   /home/partimag/img/sda3.ext4-ptcl-img.gz.a?   image 0's root, re-imaged with the
@@ -728,7 +729,17 @@ def cache_is_a_root(raw):
     return True
 
 
+_CACHE_LOCKS = collections.defaultdict(threading.Lock)      # one per kept game: {cache_base: Lock}
+
+
 def cached_root_raw(iso, cache_dir=None, mnt=None, info=None, meter=None, sure=False):
+    """:func:`_cached_root_raw`, one at a time for one game: a multi-boot can hold the same ISO twice (PAD-2500), and
+    its two games are read side by side, so the second waits for the first's restore and uses it."""
+    with _CACHE_LOCKS[os.path.abspath(cache_base(iso, cache_dir))]:
+        return _cached_root_raw(iso, cache_dir, mnt, info, meter, sure)
+
+
+def _cached_root_raw(iso, cache_dir=None, mnt=None, info=None, meter=None, sure=False):
     """The kept restore of an ISO's sda3 (restored here when absent and `mnt` allows).
 
     A build (`mnt` given) only ever gets a copy known to be THIS ISO's game (jjpstore.py,
@@ -873,10 +884,11 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
                        colors=None, heading=None, text_size=None, counter=None, countdown_word=None,
                        footer=None,
                        jjp_update="refuse", debug_log=False,
-                       keys=None, learn=False):
+                       keys=None, learn=False, scores=None, hiscores=None):
     """images.conf for the JJP hook + selector: the same grammar the Stern builder writes (an
     image line as wide as it needs to be, the global keys after) with JJP's device tokens and
-    its one extra key, jjp_update=."""
+    its one extra key, jjp_update=.  *scores* and *hiscores* are the images that keep their own
+    ({index: name}, PAD-2500); the hook puts them in place, the selector ignores the lines."""
     devices = list(devices)
     if not devices:
         raise Refused("images.conf: no images")
@@ -971,6 +983,7 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
         out.append("# previous one, 1 MB each; JJP's Utilities log dump copies /jjpe/temp/*.log* to a")
         out.append("# stick (the hook's one-line-per-boot /jjpe/temp/padselect.log is always written)")
         out.append("log=%s" % JJP_CARD_LOG)
+    out += mkc.own_store_lines(scores, hiscores, len(devices))
     for line in out:
         if len(line) > mkc.CONF_LINE_MAX:
             raise Refused("images.conf: a line is %d characters; the selector reads at most %d: %r"
@@ -984,7 +997,8 @@ def parse_images_conf(text):
            "text_size": None, "counter": None, "countdown_word": None, "footer": None,
            "font": None,
            "sound_move": None, "sound_confirm": None, "volume": None, "volume_max": None, "media_dir": None,
-           "theme": None, "colors": {}, "jjp_update": None, "log": None, "learn": None, "keys": {}}
+           "theme": None, "colors": {}, "jjp_update": None, "log": None, "learn": None, "keys": {},
+           "scores": {}, "hiscores": {}}
     for raw in (text or "").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -1019,6 +1033,8 @@ def parse_images_conf(text):
             out[key] = val
         elif key in KEY_NAMES:
             out["keys"][key] = check_key_pos(key, val.strip())
+        elif key in ("scores", "hiscores"):
+            mkc.read_own_store_line(out, key, val)
     if not out["images"]:
         raise Refused("images.conf: no image= lines")
     return out
@@ -1098,13 +1114,14 @@ def conf_for_args(devices, args, existing=None, media=None, default_titles=None,
     # learn=1 is carried by an inject (a calibration the operator asked for); the log is
     # not (inject: log off without the flag) except that --learn needs somewhere to write
     learn = bool(getattr(args, "learn", False)) or (ex.get("learn") or "") == "1"
+    scores, hiscores = mkc.own_stores_from_args(args, ex, same_n)
     return render_images_conf(devices, titles, subtitles, default, timeout,
                               PADSELECT_DIR + "/font.ttf" if font else None, rows, move, confirm, volume,
                               theme=theme, colors=colors, heading=heading, text_size=text_size,
                               counter=counter, countdown_word=countdown_word, footer=footer,
                               jjp_update=policy,
                               debug_log=bool(getattr(args, "debug_log", False)) or learn, keys=keys,
-                              learn=learn)
+                              learn=learn, scores=scores, hiscores=hiscores)
 
 
 # ============================================================================= the installer
@@ -2116,6 +2133,7 @@ def inspect_iso(iso, media_out=None):
                 ("art", art or None), ("anim", anim or None), ("music", music or None), ("confirm", confirm or None),
                 ("art_source", m.get("art_source")), ("anim_source", m.get("anim_source")),
                 ("music_source", m.get("music_source")), ("confirm_source", m.get("confirm_source")),
+                ("own_scores", conf["scores"].get(i, "")), ("hiscores", conf["hiscores"].get(i, "")),
                 ("source", src), ("source_exists", bool(src) and os.path.isfile(src)),
                 ("name", b.get("name")), ("game_version", b.get("game_version")), ("gamename", b.get("gamename")),
                 ("game_sha256", b.get("game_sha256")), ("used_bytes", b.get("used_bytes")),
@@ -2167,6 +2185,8 @@ def print_inspect(rep):
               % (im["index"], im["device"], im["title"], im["subtitle"], im["art"], im["anim"], im["music"],
                  im["confirm"], im["pieces"], _gb(im["pieces_bytes"]), im["source"],
                  "" if im["source_exists"] else " (missing)"))
+        if im["own_scores"] or im["hiscores"]:
+            print("        settings=%s high scores=%s" % (im["own_scores"] or "shared", im["hiscores"] or "with its settings"))
     print("default=%s timeout=%s heading=%s volume=%s theme=%s jjp_update=%s log=%s keys=%s"
           % (rep["default"], rep["timeout"], rep["heading"], rep["volume"], rep["theme"], rep["jjp_update"],
              rep["log"] or "off", " ".join("%s=%s" % kv for kv in sorted((rep.get("keys") or {}).items())) or "default"))
@@ -4537,6 +4557,7 @@ def _add_conf_flags(s):
                                               % (VOLUME_MAX, VOLUME_DEFAULT))
     s.add_argument("--theme", help="the menu's colours: one of codeselect/themes.json's names, or custom")
     s.add_argument("--color", action="append", metavar="ROLE=RRGGBB", help="one colour on top of the theme (repeatable)")
+    mkc.add_own_store_flags(s)
     s.add_argument("--conf", help="use this images.conf verbatim instead of generating one")
     s.add_argument("--jjp-update", choices=JJP_UPDATE_POLICIES, dest="jjp_update",
                    help="images.conf jjp_update=: refuse (default) masks JJP's own updater on the machine - it would "

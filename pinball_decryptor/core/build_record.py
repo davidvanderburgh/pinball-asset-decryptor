@@ -54,6 +54,31 @@ def remove(output_path):
         pass
 
 
+def note_project(output_path, project):
+    """Name the project a finished Write built *output_path* from (PAD-2500), for the makers whose Write keeps no record
+    of its own: a multi-boot's Update finds a game's project by it. No "version" in it, so nothing takes it for a build
+    to update in place. Best-effort."""
+    if not (output_path and project and os.path.isfile(_lp(output_path))):
+        return
+    try:
+        write(output_path, {"assets": os.path.abspath(project), "output": file_stamp(output_path)})
+    except OSError:
+        pass
+
+
+def project_of(output_path):
+    """The project folder :func:`note_project` (or a maker's own record) names for *output_path*, or "": none, a build
+    that never finished, or another file has taken its name since."""
+    rec = read(output_path)
+    size = (rec.get("output") or {}).get("size") if isinstance(rec.get("output"), dict) else None
+    try:
+        if rec.get("building") or (size is not None and size != os.path.getsize(_lp(output_path))):
+            return ""
+    except OSError:
+        return ""
+    return str(rec.get("assets") or "")
+
+
 def mark_building(output_path):
     """Lay the stub record down before the first byte is written, so a build
     that dies half way leaves a record that refuses to be updated over.

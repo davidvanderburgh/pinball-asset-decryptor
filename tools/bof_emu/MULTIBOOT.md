@@ -164,3 +164,22 @@ python3 tools/bof_emu/mkbofmulti.py verify --fun multi/lab.fun
 sudo bash tools/bof_emu/machine_sim.sh lab.fun multi/lab.fun      # the machine's own scripts
 make -C tools/spike2_emu/codeselect PLATFORM=bof check              # the menu, the rebuilder, the scripts
 ```
+
+## Own settings and scores (PAD-2500)
+
+`--own-scores "a;;b"` and `--hiscores "a;;b"` give one name per game; an empty
+one means the shared set. They become `scores=N|name` and `hiscores=N|group`
+lines in the menu's conf. The hook makes the named store as a copy of the shared
+one the first time it is picked, and puts it over the shared folder for that boot
+only. Credits (`credit_data*`) and the pricing, coil, servo, network, topper and
+audio sections of `user_settings*.cfg` follow the machine. Score files are
+`user_data*`, `pad_coop.scores` and `pad_scores_*`. An `inject` without the two
+flags keeps the stores the file already has. Test:
+`codeselect/test/padselect_stores_test.sh`.
+
+## The network at the menu (PAD-2500)
+
+Off. The game starts it: `autoloads/network.gdc` (Labyrinth 2026.01.30, and Dune) runs `sudo systemctl start iwd`, then
+`dhcpcd`, while it shows NETWORK SERVICES STARTING UP. Nothing has started either by the time the menu shows. The
+launcher does not do it instead: the game runs those lines at every start, and what it does when `iwd` and `dhcpcd` are
+running already has not been tried on a machine.

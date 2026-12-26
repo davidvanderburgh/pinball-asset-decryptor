@@ -121,6 +121,10 @@ The last row is how much of what could apply each platform has.
 | My machines | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Get the maker's newer code | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Multi-boot games named on My machines | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Multi-boot updated from My machines | ✓ | ✓ | · |  | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Own settings for a game on a multi-boot | ✓ | ✓ | · | ✓ | · | · | ✓ | · | ✓ | · | · | ✓ | ✓ | ✓ | · | · | · |
+| Own high scores for a game on a multi-boot | ✓ | ✓ | · | ✓ | · | · | ✓ | · | ✓ | · | · | ✓ | ✓ | ✓ | · | · | · |
+| Boot menu on the network | ✓ | · | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Boot menu shown on Select card | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | A multi-boot picked on Extract opens in Multi-boot | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Captions |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
@@ -130,21 +134,24 @@ The last row is how much of what could apply each platform has.
 | Saved progress | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Change the game's own modes | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Hold off the game's own modes | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
-| Start after the game's modes | ✓ | ✓ | · | · | · | ✓ |  | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
-| Mode sounds by music mode | ✓ | ✓ | · | · | · | ✓ |  | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
-| Picture or clip in a mode | ✓ | ✓ | · | · | · | ✓ |  | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
-| Clip at the end of a mode | ✓ | ✓ | · | · | · | ✓ |  | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Start after the game's modes | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Mode sounds by music mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Picture or clip in a mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Clip at the end of a mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Video mode from a custom mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| A mode's own sounds | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| A mode's lights | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Keep a mode and the game's multiball apart | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Emulate on a Mac | ✓ | ✓ | · | ✓ | · | ✓ |  |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Emulator save states |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 82% | 83% | 31% | 71% | 17% | 83% | 81% | 51% | 82% | 17% | 86% | 95% | 100% | 61% | 91% | 17% | 38% |
+| **Share of what applies** | 83% | 84% | 31% | 71% | 17% | 84% | 86% | 51% | 83% | 17% | 86% | 95% | 100% | 61% | 91% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 
-- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: A multi-boot picked on Extract opens in Multi-boot, Accessibility, Animated pictures, Attract, Before and after wipe, Boot menu shown on Select card, Build queue, Callouts by voice, Captions, Change the game's own modes, Clip at the end of a mode, Co-op play, Color Profile, Compare projects, Competition, Copy a mode to another game, Cut a mode's video and sounds from a film, Cut out a subject, Direct card access, Draft from a movie, Emulate a Showcase game, Emulate on a Mac, Emulator boot shown as steps, Emulator save states, Emulator starts without a boot after an edit, Expression Lights, Fast multi-boot build and update, Flash, Game controller, Get the maker's newer code, Go back to an earlier state, Handicap, Hold off the game's own modes, Inactivity pauses timers, Keep decoded sounds for the next extract, Keep the unpacked game between builds, League night, Longer replacement sounds, Machine screen, Make a picture, Mode boards, Mode sounds by music mode, Modes, Modes in a mod pack, Multi-boot, Multi-boot games named on My machines, Music modes, My machines, Network, Normalize to full scale, Partition Explorer, Phone page, Picture or clip in a mode, Place a mode's screen where you want it, Play Options, Play Statistics, Play times and a PIN, Player names, Practice mode, Profile vs stock, Project on the card, Quiet hours, Race your best, Random clips, Remote access, Remote buttons, Replace Video, Replay a machine's game, Replay speed and jump, Retheme Map, Room lights, Save and load modes as a file, Save card as image, Saved progress, Scenes, Score feed, Search by content, See it in the game, Service Menu, Share reel, Sharpen with AI, Sharper picture in the emulator, Split a song, Start Menu, Start after the game's modes, Theme video look and music, Themes, Transfer to a new version, Translate, Use part of a clip, Use part of a song, Video Modes, Video mode from a custom mode, Video of a recorded game, Video quality report, Video source search, Voice studio, Watch a Blocks mode run, Write list shows settings, clips and modes.
+- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: A mode's lights, A mode's own sounds, A multi-boot picked on Extract opens in Multi-boot, Accessibility, Animated pictures, Attract, Before and after wipe, Boot menu on the network, Boot menu shown on Select card, Build queue, Callouts by voice, Captions, Change the game's own modes, Clip at the end of a mode, Co-op play, Color Profile, Compare projects, Competition, Copy a mode to another game, Cut a mode's video and sounds from a film, Cut out a subject, Direct card access, Draft from a movie, Emulate a Showcase game, Emulate on a Mac, Emulator boot shown as steps, Emulator save states, Emulator starts without a boot after an edit, Expression Lights, Fast multi-boot build and update, Flash, Game controller, Get the maker's newer code, Go back to an earlier state, Handicap, Hold off the game's own modes, Inactivity pauses timers, Keep a mode and the game's multiball apart, Keep decoded sounds for the next extract, Keep the unpacked game between builds, League night, Longer replacement sounds, Machine screen, Make a picture, Mode boards, Mode sounds by music mode, Modes, Modes in a mod pack, Multi-boot, Multi-boot games named on My machines, Multi-boot updated from My machines, Music modes, My machines, Network, Normalize to full scale, Own high scores for a game on a multi-boot, Own settings for a game on a multi-boot, Partition Explorer, Phone page, Picture or clip in a mode, Place a mode's screen where you want it, Play Options, Play Statistics, Play times and a PIN, Player names, Practice mode, Profile vs stock, Project on the card, Quiet hours, Race your best, Random clips, Remote access, Remote buttons, Replace Video, Replay a machine's game, Replay speed and jump, Retheme Map, Room lights, Save and load modes as a file, Save card as image, Saved progress, Scenes, Score feed, Search by content, See it in the game, Service Menu, Share reel, Sharpen with AI, Sharper picture in the emulator, Split a song, Start Menu, Start after the game's modes, Theme video look and music, Themes, Transfer to a new version, Translate, Use part of a clip, Use part of a song, Video Modes, Video mode from a custom mode, Video of a recorded game, Video quality report, Video source search, Voice studio, Watch a Blocks mode run, Write list shows settings, clips and modes.
 - **Key Server**: only JJP games have a USB key for it to share.
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.
@@ -160,7 +167,10 @@ Why a cell is · (can't apply there):
 - **Direct card access** (Spooky): Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update from a USB stick (PAD-2504).
 - **Machine screen** (CGC): the machine's Linux tells only the game itself which picture is on show, so nothing else can read it (PAD-2503).
 - **Multi-boot** (Pedretti): the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514).
-- **Multi-boot games named on My machines, Boot menu shown on Select card, A multi-boot picked on Extract opens in Multi-boot** (Pedretti): there is no multi-boot for these games to read (PAD-2514).
+- **Multi-boot games named on My machines, Multi-boot updated from My machines, Own settings for a game on a multi-boot, Own high scores for a game on a multi-boot, Boot menu on the network, Boot menu shown on Select card, A multi-boot picked on Extract opens in Multi-boot** (Pedretti): there is no multi-boot for these games to read (PAD-2514).
+- **Own settings for a game on a multi-boot, Own high scores for a game on a multi-boot** (DP): The Big Lebowski hands its one database from version to version, so settings and scores follow the player to every build (PAD-2500).
+- **Own settings for a game on a multi-boot, Own high scores for a game on a multi-boot** (Spooky): builds of one game share its settings and scores, so they follow the player from build to build; Halloween and Ultraman on one machine are kept apart (PAD-2500).
+- **Boot menu on the network** (BoF): the machine's Wi-Fi is turned on by the game itself, so it is off until a game has started (PAD-2500).
 - **Get the maker's newer code** (Pedretti): Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446).
 - **Cut a mode's video and sounds from a film** (CGC, Pedretti, Spike 1): their modes play the game's own sounds and show no pictures or videos, so there is nothing to put a cut in (PAD-2485).
 - **Place a mode's screen where you want it** (CGC, Pedretti, Spike 1): their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507).
@@ -189,7 +199,9 @@ Why a cell is · (can't apply there):
 - **Keep decoded sounds for the next extract** (AP, BoF, CGC, DP, JJP, Pedretti, PB, Spooky, Spike 1): the other makers' sounds take no slow decoding, so there is nothing to keep.
 - **Start after the game's modes** (CGC, Pedretti, Spike 1): a mode of ours can't read which of the game's own modes were played there.
 - **Mode sounds by music mode** (CGC, Pedretti, Spike 1): a mode of ours can only play the game's own sounds there, and there are no music modes.
+- **A mode's own sounds** (CGC, Pedretti, Spike 1): a mode of ours can only play the game's own sounds there.
 - **Picture or clip in a mode, Clip at the end of a mode** (CGC, Pedretti, Spike 1): a mode's words are drawn as dots over the game's own display, with no pictures or clips.
+- **Keep a mode and the game's multiball apart** (CGC, Pedretti): a mode of ours can't tell there that the game's multiball is running.
 - **Video mode from a custom mode** (Pedretti, Spike 1): a mode of ours can't draw a whole screen or read the flipper buttons there.
 - **Video mode from a custom mode** (CGC): one video mode fits on a Chicago Gaming card, and the game's own lit shot or ball hold starts it, not a custom mode.
 - **Animated pictures** (CGC, DP, JJP, Pedretti, PB, Spike 1): they play in a layout file of the game, and these games have none.

@@ -60,7 +60,8 @@ def test_the_head_names_the_program():
 def test_the_app_offers_on_0_95_what_it_offers_on_0_92():
     a = MP.profile_from_port(str(PORTS / ("%s-0.92.port" % TITLE)))
     b = MP.profile_from_port(str(PORTS / ("%s-0.95.port" % TITLE)))
-    assert sorted(dict(a.cannot)) == sorted(dict(b.cannot))
+    # PAD-2505: a mode's own sounds, lights and wait are proven on the newest build
+    assert sorted(set(dict(a.cannot)) - {"own_sound", "lights", "stack"}) == sorted(dict(b.cannot))
     for part in ("ball_save", "multiball", "challenge", "clip"):
         assert b.can(part), dict(b.cannot).get(part)
     assert PC.port_ready(_port("0.95"))

@@ -50,9 +50,15 @@ def test_the_code_lines_are_le_0_98s():
     assert _lines(PRO, "event") == _lines(LE, "event")
 
 
-def test_switches_and_lamps_are_pro_0_84s():
-    for kind in ("switch", "lamp", "cablamp"):
-        assert _lines(OLD, kind) == _lines(PRO, kind), kind
+def test_switches_are_pro_0_84s_and_so_are_the_lamps_but_for_their_numbers():
+    """PAD-2505: 0.98 put 276 topper lights ahead of the inserts, so the lamps are the same under new light numbers"""
+    assert _lines(OLD, "switch") == _lines(PRO, "switch")
+    for kind in ("lamp", "cablamp"):
+        old, new = _lines(OLD, kind), _lines(PRO, kind)
+        assert [ln[:1] + ln[2:] for ln in old] == [ln[:1] + ln[2:] for ln in new], kind
+        for a, b in zip(old, new):
+            a, b = ([int(i) for i in ln[1].split(",")] for ln in (a, b))
+            assert b == [i + 276 if i >= 129 else i for i in a]
 
 
 def test_the_head_names_the_program_and_the_rig_runs_it():
@@ -115,5 +121,5 @@ def test_editions_and_music_mode_on_0_98_not_0_84():
 def test_the_sound_carriers_are_the_rig_census():
     # the census on Pro 0.98 found the LE 0.98's carriers: the two run the one code
     from pinball_decryptor.plugins.stern import accessibility as Acc
-    assert Acc.SPEAK_CARRIERS_A64["star_wars_2025_pro_0_98_spike3"] == (233, 282, 624, 703, 99)
-    assert Acc.SPEAK_CARRIERS_A64["star_wars_2025_pro_0_98_spike3"] == Acc.SPEAK_CARRIERS_A64["star_wars_2025_le_0_98_spike3"]
+    assert Acc.carrier_calls(MP.profiles()["star_wars_2025_pro_0_98_spike3"]) == (233, 282, 624, 703, 99)
+    assert Acc.carrier_calls(MP.profiles()["star_wars_2025_pro_0_98_spike3"]) == Acc.carrier_calls(MP.profiles()["star_wars_2025_le_0_98_spike3"])

@@ -34,6 +34,8 @@
 #                                game runs without CAP_SYS_TIME / SYS_BOOT
 set -u
 . "$(dirname "$0")/pbiopath.sh"
+# PAD_SAVES=1: a run that can be saved, in a container of its own (PAD-2523)
+box_wanted && exec bash "$PBIO_TOOLS/../xbox_emu/box.sh" pbio run_game.sh "$@"
 BUILD=${1:-}; shift 2>/dev/null || true
 VISIBLE=0; AUDIO=0
 while [ $# -gt 0 ]; do
@@ -136,6 +138,11 @@ if [ "$AUDIO" = 1 ]; then
     # open of a FIFO with no reader would block the game's start
     for _ in $(seq 1 50); do grep -q '^.* fifo ' "$PBIO_RIG/pbioaudio.log" 2>/dev/null && break; sleep 0.1; done
     SDLAUDIO=alsa
+elif [ -n "${PAD_BOX:-}" ]; then        # a run that can be saved: into the box's pipe (PAD-2523)
+    mkdir -p "$U/etc"
+    python3 "$PBIO_TOOLS/pbioaudio.py" --fifo /mnt/log/audio.fifo --rig "$PBIO_RIG" --conf "$U/etc/asound.conf"
+    mkfifo -m 666 "$PBIO_RIG/audio.fifo"
+    SDLAUDIO=alsa
 else
     SDLAUDIO=dummy
 fi
@@ -190,18 +197,36 @@ mount -t proc proc $R/proc
 mount -t tmpfs tmpfs $R/tmp
 mount -t tmpfs tmpfs $R/run
 mount -t tmpfs -o mode=755 tmpfs $R/dev
+if [ -n "${PAD_BOX:-}" ]; then
+    # in a container that is saved: device nodes of its own, and the board's
+    # two ports as links into the container's terminals
+    while read -r d a b; do mknod -m 666 $R/dev/\$d c \$a \$b; done <<< "null 1 3
+zero 1 5
+full 1 7
+random 1 8
+urandom 1 9
+tty 5 0"
+else
 for d in null zero random urandom tty full; do touch $R/dev/\$d; mount --bind /dev/\$d $R/dev/\$d; done
+fi
 mkdir -p $R/dev/pts $R/dev/shm $R/mnt/log $R/tmp/.X11-unix
+if [ -n "${PAD_BOX:-}" ]; then
+    mount --bind /dev/pts $R/dev/pts
+    ln -s ${ACM#/dev/} $R/dev/ttyACM0
+    ln -s ${USB#/dev/} $R/dev/ttyUSB0
+else
 touch $R/dev/ttyACM0 $R/dev/ttyUSB0
 mount --bind $ACM $R/dev/ttyACM0
 mount --bind $USB $R/dev/ttyUSB0
+fi
 mount --bind $PBIO_RIG $R/mnt/log
+if [ -n "${PAD_BOX:-}" ]; then mount --bind "${PAD_BOX:-}/audio.fifo" $R/mnt/log/audio.fifo; fi
 mkdir -p $R/game/$DIR/nvram
 mount --bind $NV $R/game/$DIR/nvram
 if [ $VISIBLE = 1 ]; then
     mount --bind /tmp/.X11-unix $R/tmp/.X11-unix
 else
-    Xvfb -nolisten tcp $DISP -screen 0 ${SCREEN}x24 > $PBIO_RIG/xvfb.log 2>&1 &
+    Xvfb -nolisten tcp $DISP -screen 0 ${SCREEN}x24 $(box_fb "$PBIO_RIG") > $PBIO_RIG/xvfb.log 2>&1 &
     echo \$! > $PBIO_RIG/xvfb.pid
     sleep 1
 fi
@@ -226,7 +251,10 @@ wait \$PIN
 kill \$(cat $PBIO_RIG/vidprog.pid 2>/dev/null) 2>/dev/null
 [ -f $PBIO_RIG/xvfb.pid ] && kill \$(cat $PBIO_RIG/xvfb.pid) 2>/dev/null
 EOF
-setsid unshare -m -n --propagation private bash "$PBIO_RIG/inner.sh" pbio_ns \
+# (a container that is saved has namespaces of its own already)
+NS=(unshare -m -n --propagation private)
+[ -z "${PAD_BOX:-}" ] || NS=()
+setsid ${NS[@]+"${NS[@]}"} bash "$PBIO_RIG/inner.sh" pbio_ns \
     > "$PBIO_RIG/inner.log" 2>&1 < /dev/null &
 echo $! > "$PBIO_RIG/ns.pid"
 

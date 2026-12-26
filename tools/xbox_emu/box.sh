@@ -91,6 +91,13 @@ if [ "$R_RIG" = dp ] && [ -f "${ARGS[0]:-}/root.ext4" ]; then       # Alice (run
     printf '%s\t%s\n' "$at" "${ARGS[0]}/root.ext4" > "$BOX/mounts"
 fi
 
+if [ "$R_RIG" = pbio ]; then            # Alien, ABBA, Queen: the machine's own disk, under the updates
+    B=${ARGS[0]:-}; [ -d "$B" ] || B=$R_ROOT/cache/$B
+    while read -r at; do
+        [ -f "${at%/mnt}/root.img" ] && printf '%s\t%s\n' "$at" "${at%/mnt}/root.img"
+    done < "$B/layers" > "$BOX/mounts"
+fi
+
 mkfifo -m 666 "$BOX/audio.fifo"
 python3 "$XBOX_TOOLS/boxtool.py" alsa "$BOX/audio.fifo" "$BOX/asound.conf" || exit 1
 # (three SDLs without ALSA write the pipe themselves, at the game's own rate;

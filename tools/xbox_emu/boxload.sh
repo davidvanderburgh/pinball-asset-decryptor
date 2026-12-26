@@ -57,7 +57,7 @@ for _ in 1 2 3 4 5 6 7 8; do
     rm -f "$L/pid"
     if unshare -m -u -n --propagation private bash -c '
         python3 "$1/pad/tools/xbox_emu/boxtool.py" lo; mount --bind / "$1/root" || exit 1
-        while IFS=$(printf "\t") read -r at img; do mount -o ro,loop,noload "$img" "$at" || exit 1; done < "$1/mounts"
+        while IFS=$(printf "\t") read -r at img; do mountpoint -q "$at" || mount -o ro,loop,noload "$img" "$at" || exit 1; done < "$1/mounts"
         shift; LD_PRELOAD=$LD_PRELOAD_CRIU exec "$@"' _ "$BOX" \
         "$CRIU" restore -D "$L/img" -v4 -o restore.log -d --pidfile "$L/pid" --root "$BOX/root" $BOX_CRIU_OPT ${EXT[@]+"${EXT[@]}"} \
         < /dev/null > /dev/null 2>&1; then OK=1; break; fi

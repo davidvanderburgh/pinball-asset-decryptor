@@ -23,6 +23,8 @@ box_rig() {
              R_RIGS=$R_ROOT/rig$s R_CACHE=$R_ROOT/cache R_TOOLS="ap_emu $common" ;;
         pb) R_ROOT=${PB_ROOT:-/var/tmp/pad_pb} R_NAME="Pinball Brothers"
              R_RIGS=$R_ROOT/rig$s R_CACHE=$R_ROOT/cache R_TOOLS="pb_emu $common" ;;
+        pbio) R_ROOT=${PBIO_ROOT:-/var/tmp/pad_pbio} R_NAME="Pinball Brothers"
+             R_RIGS=$R_ROOT/rig$s R_CACHE=$R_ROOT/cache R_TOOLS="pbio_emu pb_emu/pbswitches.py pb_emu/pbtitles.py jjp_emu/jjpvol.py jjp_emu/jjpslot.py $common" ;;
         dp) R_ROOT=${DP_ROOT:-/var/tmp/pad_dp} R_NAME="Dutch Pinball"
              R_RIGS=$R_ROOT/rig$s R_CACHE=$R_ROOT/cache
              R_TOOLS="dp_emu $common ../pinball_decryptor/core/video_mode/engine/prebuilt" ;;
@@ -36,7 +38,7 @@ box_rig() {
 box_kept() {                # <title>
     case "$R_RIG" in
         bof) echo "$R_ROOT/home/$1" ;;
-        spooky|pb) echo "$R_ROOT/nv$BOX_SLOT/$1" ;;
+        spooky|pb|pbio) echo "$R_ROOT/nv$BOX_SLOT/$1" ;;
         pedretti) echo "$R_ROOT/nv$BOX_SLOT/totan" ;;
     esac
 }

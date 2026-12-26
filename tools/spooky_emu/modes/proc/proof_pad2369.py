@@ -1,4 +1,4 @@
-"""PAD-2369: the emulator proof of the blocks P-ROC games gained: a variable's changes, the gauge, a clip, the flippers,
+"""PAD-2369: the emulator proof of the blocks P-ROC and Unity games gained: a variable's changes, the gauge, a clip, the flippers,
 an online count, a menu, and a video mode's result.
 
     python proof_pad2369.py <port label> <out dir> [spooky|ap|dp [<a light show of the game>]]   -> <out>/pad (the rig's overlay), SWITCHES
@@ -124,7 +124,8 @@ def main(label, out, maker="spooky", own=""):
     shutil.rmtree(os.path.join(out, label), ignore_errors=True)
     pad = cm.stage_try(label, out)
     print("PAD=%s" % pad)
-    print("SWITCHES='%s wait:11 %s %s wait:3 %s wait:12'" % (start, "flipperLwR", cm.mk().spk().menu_buttons(port)[2], vid))
+    _l, right, action = cm.mk().spk().menu_buttons(port)
+    print("SWITCHES='%s wait:11 %s %s wait:3 %s wait:12'" % (start, right, action, vid))
 
 
 def check(path, only=""):

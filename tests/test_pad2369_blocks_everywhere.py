@@ -13,6 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "jjp_emu"))
 
 from pinball_decryptor.plugins.jjp import block_modes as J  # noqa: E402
+from tests.test_pad2039_spooky_blocks import standin  # noqa: E402,F401
 
 JJP_PORTS = os.path.join(ROOT, "tools", "jjp_emu", "modes", "ports")
 
@@ -468,6 +469,69 @@ def test_the_games_own_light_show_is_offered_with_its_names(maker, label, shows)
     assert any(x.startswith("bgshow ") and port["game_shows"][name] in x for x in lines)
     assert any("gshow 0" in x for x in lines)
     assert "game_show" not in S.catalogue(dict(port, game_shows={}))["ops"]
+
+
+UNITY = ("beetlejuice-2026.09.15.11", "evil_dead-2026.07.15", "halloween_78-1.18.1", "scooby_doo-2025.12.01.09",
+         "texas_chainsaw-1.00", "ultraman-1.18")
+
+
+def _proof(monkeypatch, tmp_path, label, capsys):
+    """proof_pad2369.py's two modes staged for *label* -> (the module, the staged mode folder, its switches)."""
+    if not shutil.which("ffmpeg"):
+        pytest.skip("no ffmpeg here")
+    monkeypatch.syspath_prepend(os.path.join(ROOT, "tools", "spooky_emu", "modes", "proc"))
+    import proof_pad2369 as P
+    for k in ("SPOOKY", "AP", "DP"):
+        monkeypatch.setenv("PAD_%s_MODES_DIR" % k, str(tmp_path / "home"))     # put back after the test
+    assert not P.main(label, str(tmp_path))
+    out = capsys.readouterr().out
+    pad = out.split("PAD=")[1].splitlines()[0].strip()
+    return P, os.path.join(pad, "modes"), out.split("SWITCHES='")[1].split("'")[0].split()
+
+
+@pytest.mark.parametrize("label", UNITY)
+def test_the_unity_runtime_plays_the_new_blocks(standin, monkeypatch, tmp_path, capsys, label):     # noqa: F811
+    run, path, exe = standin
+    P, modes, (start, _w, right, action, _w2, vid, _w3) = _proof(monkeypatch, tmp_path, label, capsys)
+    assert os.path.isfile(os.path.join(modes, "clip.webm")) and not os.path.isfile(os.path.join(modes, "clip.mp4"))
+    words = [start, "wait:1", "view", "wait:9", right, "view", action, "wait:3", vid, "video:on", "wait:3",
+             "video:1:4200:1000", "wait:1"]
+    got = run("mono '%s' '%s' GM %s" % (path(str(exe)), path(modes), " ".join("'%s'" % w for w in words)))
+    assert got.returncode == 0, got.stderr
+    text = got.stdout
+    want = P.EXPECT + P.OWN + (
+        "MENU PICK A REWARD | *BIG POINTS | MULTIBALL | EXTRA TIME | ", "GAUGE 1 of 8 ff6000", "NEW: online VUKS +4",
+        "BUTTON %s hidden" % right, "MENU PICK A REWARD | BIG POINTS | *MULTIBALL | EXTRA TIME | ",
+        "won, score 4200, paid 1000", "over, 10")
+    assert [w for w in want if w not in text] == []
+    assert "a block failed" not in text and "does not play" not in text
+    assert text.count("HOLD on") == text.count("HOLD off") == 2
+    assert text.count("FLIPPERS off") == text.count("FLIPPERS on") == 3       # two menus and the block
+    assert text.strip().splitlines()[-1] == "END lamps 0 running 0 score 0"
+
+
+@pytest.mark.parametrize("label", UNITY)
+def test_a_unity_games_own_light_shows_are_offered(label):
+    _B, S = _proc_blocks()
+    from pinball_decryptor.plugins.spooky import custom_modes as M
+    port = M.load_port(label)
+    assert len(port["game_shows"]) >= 90 and "game_show" in S.catalogue(port)["ops"]
+    assert "show" not in S.catalogue(port)["ops"]                              # its lamps have no places
+
+
+def test_a_video_the_game_cannot_play_is_made_into_one_it_can(tmp_path):
+    from pinball_decryptor.plugins.spooky import custom_modes as M
+    if not shutil.which("ffmpeg"):
+        pytest.skip("no ffmpeg here")
+    subprocess.check_call(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=64x36:r=10:d=0.5", str(tmp_path / "a.mov")])
+    port = M.load_port(UNITY[0])
+    assert M.videos_to_pick(port, str(tmp_path)) == ["a.mov"]
+    assert M.played_video(port, str(tmp_path), "a.mov") == "a.webm"
+    assert sorted(os.listdir(tmp_path)) == ["a.mov", "a.webm"]
+    assert M.videos_to_pick(port, str(tmp_path)) == ["a.webm"]                 # the made one, not both
+    assert M.played_video(port, str(tmp_path), "a.webm") == "a.webm"
+    with pytest.raises(ValueError):
+        M.played_video(port, str(tmp_path), "gone.mov")
 
 
 def test_the_games_own_light_show_ends_by_itself_or_with_the_mode():

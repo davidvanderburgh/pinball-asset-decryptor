@@ -81,7 +81,10 @@ _PROC_MORE = {"hats": ("var_changed", "menu_pick", "video_done"),
               "ops": ("online_add", "menu_open", "menu_close", "hud_gauge", "clip", "flippers",
                       "show", "game_show"),
               "values": ("menu_pick", "video_result"), "conds": ("video_playing",)}
-ENGINE_HAS = {"proc": {k: _PROC[k] + _PROC_MORE[k] for k in _PROC}, "unity": _PROC, "godot": _PROC, "pinheck": _PINHECK}
+#: Unity: the same but "show": the games' lamps have no places in anything they carry
+_UNITY_MORE = dict(_PROC_MORE, ops=tuple(o for o in _PROC_MORE["ops"] if o != "show"))
+ENGINE_HAS = {"proc": {k: _PROC[k] + _PROC_MORE[k] for k in _PROC},
+              "unity": {k: _PROC[k] + _UNITY_MORE[k] for k in _PROC}, "godot": _PROC, "pinheck": _PINHECK}
 #: PAD-2133: the runtimes that keep a saved variable over power cycles, in pad_saved.progress.  pinHeck's game board
 #: has no file system: there blk_lines writes a saved variable as kept (bvars 1, no bsave line, so padblocks.c reads
 #: it as it always has) and it lasts until the machine is switched off (notes() says so)
@@ -134,7 +137,8 @@ def menu_buttons(port):
     by = {_key(n if isinstance(n, str) else (n or {}).get("name")): n if isinstance(n, str) else (n or {}).get("name")
           for n in (port or {}).get("switches") or ()}
     got = [next((by[k] for k in want if k in by), None) for want in (
-        ("flipperlwl",), ("flipperlwr",), ("launchball", "launchballbutton", "launchbutton", "actionbutton", "startbutton"))]
+        ("flipperlwl", "left_flipper_button", "leftflipper"), ("flipperlwr", "right_flipper_button", "rightflipper"),
+        ("launchball", "launchballbutton", "launchbutton", "launch_button", "actionbutton", "startbutton"))]
     return None if None in got else got
 
 

@@ -613,16 +613,50 @@ def key_kind(key):
     return m.KEYS.get(key) or m.TITLE_KEYS.get(key)
 
 
-def own_file(_label, _key, value):
-    """A file picked for a mode's *_key*, as the mode names it.  Here the file itself; a maker whose games play a
-    format of their own makes that from it (plugins/proc_modes.py)."""
-    return value
+def own_file(label, _key, value):
+    """A file picked for a mode's *_key*, as the mode names it: a video in another format than the game plays is made
+    into one it does.  The Big Lebowski's own format is plugins/proc_modes.py's."""
+    return played_video(load_port(label), title_dir(label), value)
+
+
+def played_video(port, folder, value):
+    """*value*, a video in the mode folder *folder*, as a file *port*'s game plays: itself, or one made beside it
+    (PAD-2369: Unity plays only VP8 .webm, Godot only .ogv, P-ROC .mp4)."""
+    exts = mk().media_exts(port, "video_file")
+    if not exts or value.rsplit(".", 1)[-1].lower() in exts:
+        return value
+    from . import video_modes as VM
+    src = os.path.join(folder, value)
+    if not os.path.isfile(src):
+        raise ValueError("%s is not in this game's mode folder" % value)
+    ext, args = VM.CLIP_FORMATS[mk().engine(port)]
+    name, said = "%s.%s" % (os.path.splitext(value)[0], ext), []
+    dst, tmp = os.path.join(folder, name), os.path.join(folder, ".making.%s" % ext)
+    try:
+        if os.path.isfile(dst) and os.path.getmtime(dst) >= os.path.getmtime(src):
+            return name                                        # made before, from this same file
+        if not VM._webm(src, tmp, said.append, args):
+            raise ValueError("%s could not be made into a video this game plays" % value)
+        os.replace(tmp, dst)
+    finally:
+        if os.path.isfile(tmp):
+            os.remove(tmp)
+    return name
 
 
 def videos_to_pick(port, folder):
-    """The videos in the mode folder a mode's form offers: the ones the game plays, or can be given
-    (:func:`own_file`)."""
-    return names_for(port, "video_file", folder)
+    """The videos in the mode folder a mode's form offers: the ones the game plays, then the ones
+    :func:`own_file` makes into one."""
+    from ...core.screen_layout import VIDEO_EXTS
+    got = names_for(port, "video_file", folder)
+    if not mk().media_exts(port, "video_file"):
+        return got
+    have = {os.path.splitext(f)[0].lower() for f in got}
+    try:
+        return sorted(got + [f for f in os.listdir(folder or "") if f.lower().endswith(VIDEO_EXTS) and f not in got
+                             and not f.startswith(".") and os.path.splitext(f)[0].lower() not in have])
+    except OSError:
+        return got
 
 
 def names_for(port, kind, folder=None):

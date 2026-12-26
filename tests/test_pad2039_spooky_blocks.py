@@ -60,9 +60,9 @@ def test_the_proc_unity_and_godot_games_play_blocks_and_the_others_do_not_yet(mk
         # Evil Dead's game keeps no running state for its own modes: no "a game mode runs" / played blocks there
         gm = port.get("framework") != "evil_dead"
         assert ("stock" in cat["conds"]) == gm and ("played" in cat["hats"]) == gm, label
-        more = {"menu_open", "menu_close", "flippers", "hud_gauge", "clip"}      # PAD-2369: the P-ROC games so far
-        if label in (RM, AC):
-            assert set(cat["ops"]) & more == more - (set() if label == RM else {"clip"}), label    # a text screen
+        more = {"menu_open", "menu_close", "flippers", "hud_gauge", "clip", "game_show", "online_add"}      # PAD-2369
+        if label not in LOONEY:
+            assert set(cat["ops"]) & more == more - ({"clip"} if label == AC else set()), label    # a text screen
         else:
             assert not set(cat["ops"]) & more
     other = {"engine": "pinball2000", "title": "a game of no runtime here"}

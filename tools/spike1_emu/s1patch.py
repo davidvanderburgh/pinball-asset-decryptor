@@ -232,15 +232,17 @@ def patch_line_frequency(path):
 # the function stubbed above, so a gap in the emulated wave as the game loads
 # raises its "power loss in progress" flag on some boots.  While it is up the
 # lamp sender sends every LED as 0: the whole playfield stays dark (PAD-2513).
-# The flag's getter is the same three instructions on every title.
+# The flag's getter is the same three instructions on every title; only where
+# the flag sits in its struct (the ldrb's offset) differs.
 POWER_LOSS_SYMBOL = "sys_line_status_get_power_loss_in_progress_pdi"
-_POWER_LOSS_STOCK = struct.pack("<3I", 0xE59F3004, 0xE5D30008, 0xE12FFF1E)
+_POWER_LOSS_STOCK = (0xE59F3004, 0xE5D30000, 0xE12FFF1E)
 
 
 def patch_power_loss(path):
     """Make the game's "power loss in progress" getter always answer no.
-    Returns 'patched', 'already', 'absent' (no such function), or raises on
-    code it doesn't know."""
+    Returns 'patched', 'already', 'absent' (no such function), or 'unknown'
+    (code it doesn't know, left alone: the game still boots, so the patches
+    the boot needs must go on)."""
     with open(path, "rb") as f:
         data = bytearray(f.read())
     elf = _Elf(bytes(data))
@@ -250,9 +252,9 @@ def patch_power_loss(path):
     off = _file_offset(elf, cands[0])
     if bytes(data[off:off + len(READY_STUB)]) == READY_STUB:
         return "already"
-    if bytes(data[off:off + len(_POWER_LOSS_STOCK)]) != _POWER_LOSS_STOCK:
-        raise ValueError("unexpected %s body — refusing to patch"
-                         % POWER_LOSS_SYMBOL)
+    ldr, ldrb, ret = struct.unpack_from("<3I", data, off)
+    if (ldr, ldrb & 0xFFFFF000, ret) != _POWER_LOSS_STOCK:
+        return "unknown"
     data[off:off + len(READY_STUB)] = READY_STUB
     with open(path, "wb") as f:
         f.write(data)

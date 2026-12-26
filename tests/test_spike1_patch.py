@@ -236,10 +236,12 @@ def test_line_frequency_repatches_a_wrong_stub(tmp_path):
 _LOSS = "_Z46sys_line_status_get_power_loss_in_progress_pdiv"
 
 
-def test_power_loss_getter_always_answers_no(tmp_path):
+@pytest.mark.parametrize("at_flag", [8, 12])            # 12: WWE
+def test_power_loss_getter_always_answers_no(tmp_path, at_flag):
     # while the game thinks the mains dropped it sends every lamp as 0
     p = tmp_path / "loss.elf"
-    text = struct.pack("<4I", 0xE59F3004, 0xE5D30008, 0xE12FFF1E, 0x531A08)
+    text = struct.pack("<4I", 0xE59F3004, 0xE5D30000 | at_flag, 0xE12FFF1E,
+                       0x531A08)
     p.write_bytes(_mini_elf(text, {_LOSS: 0x8000}))
     was = p.read_bytes()
     assert s1patch.patch_power_loss(str(p)) == "patched"
@@ -250,11 +252,12 @@ def test_power_loss_getter_always_answers_no(tmp_path):
     assert s1patch.patch_power_loss(str(p)) == "already"
 
 
-def test_power_loss_patch_refuses_unknown_code_and_skips_no_symbol(tmp_path):
+def test_power_loss_patch_leaves_unknown_code_alone_and_skips_no_symbol(tmp_path):
     p = tmp_path / "odd.elf"
     p.write_bytes(_mini_elf(b"\0" * 16, {_LOSS: 0x8000}))
-    with pytest.raises(ValueError):
-        s1patch.patch_power_loss(str(p))
+    was = p.read_bytes()
+    assert s1patch.patch_power_loss(str(p)) == "unknown"
+    assert p.read_bytes() == was
     p.write_bytes(_mini_elf(b"\0" * 16, {"_Z5otherv": 0x8000}))
     assert s1patch.patch_power_loss(str(p)) == "absent"
 

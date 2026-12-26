@@ -2182,7 +2182,7 @@ def _dev_name(t, a):
     o = t.off(p) if p else None
     if o is None:
         return None
-    raw = t.b[o:t.b.find(b"\0", o, o + 80)]
+    raw = t.b[o:o + 80].split(b"\0", 1)[0]    # not find(): its -1 copied the rest of a 107 MB program each time
     try:
         name = raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -2225,7 +2225,7 @@ def inserts_a64(t, lamp_group):
     """PAD-1607: the playfield inserts of a 64-bit program as lampmap.inserts' dicts ([] when its tables are not
     read): the lamp records (light_lists: the light ids of each fixture), each light's device off the light table
     (light_devices: the run of light records whose devices are distinct lamps), each device's name, picture and place off the device table. A title with no Spike 2 build of
-    its own gets its `lamp` lines this way; shot ties are not read (shot mask 0)."""
+    its own gets its `lamp` lines this way; the shot ties are written after it, by name and place (s3ties.py)."""
     root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     if root not in sys.path:
         sys.path.insert(0, root)
@@ -2269,21 +2269,27 @@ def inserts_a64(t, lamp_group):
     return out, image
 
 
-def lamp_lines_a64(t, placed):
-    """PAD-1607: the port's `lamp` lines read off the 64-bit program's own tables (inserts_a64), [] when not read"""
+def lamp_lines_a64(t, placed, body=()):
+    """PAD-1607: the port's `lamp` lines read off the 64-bit program's own tables (inserts_a64), [] when not read.
+    *body*: the port's lines so far; its `game` and `switch` lines give each insert its shot (PAD-2505: s3ties.py)"""
+    import s3ties
     root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     if root not in sys.path:
         sys.path.insert(0, root)
     from pinball_decryptor.plugins.stern import lampmap as LM
     ins, image = inserts_a64(t, placed.get("lamp_group"))
+    ins = [i for i in ins or () if i["name"].upper() != "COIN ENABLE"]   # the coin mechanism's own line, not a light
     if not ins:
         return []
+    shots = s3ties.masks(body)
+    ins = [dict(i, shot=shots.get(" ".join(i["name"].upper().split()), 0)) for i in ins]
     return (["# ---- lamps (PAD-1607): read off the 64-bit light table (%d-byte records, a light's device at +%d), "
              "the lamp records and the device table ----" % (LIGHT_REC, LIGHT_DEV),
-             "# %d inserts %s; shot ties not read (shot mask 0)" % (
+             "# %d inserts %s; %s" % (
                  len(ins), "on the %s picture" % image if image else
-                 "drawn on no picture (the device table names none for them)")]
-            + [LM.lamp_line(dict(i, shot=0)) for i in ins])
+                 "drawn on no picture (the device table names none for them)",
+                 s3ties.note(sum(1 for i in ins if i["shot"])))]
+            + [LM.lamp_line(i) for i in ins])
 
 
 # ---- PAD-1328: the cabinet's expression lights on a Spike 3 program --------------------------------------------
@@ -3045,7 +3051,7 @@ def program_lines(tgt, body, placed, missing, scenes=()):
     if out or why:
         out = ["# ---- read off this program by the app's own finders (co-op, messages, phone Wi-Fi, start menu, "
                "scenes) ----"] + out + why
-    lamps = [] if any(l.startswith("lamp ") for l in body) else lamp_lines_a64(tgt, placed)
+    lamps = [] if any(l.startswith("lamp ") for l in body) else lamp_lines_a64(tgt, placed, body)
     return out + ([""] if out and lamps else []) + lamps
 
 

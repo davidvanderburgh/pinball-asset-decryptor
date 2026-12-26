@@ -1417,6 +1417,9 @@ class Manufacturer(ABC):
         not known, and the button is not offered."""
         return None
 
+    #: a clip ``video_players`` doesn't list is shown at its slot's size (True), or at a size PAD can't tell (False)
+    VIDEO_UNLISTED_SLOT_SIZE = True
+
     def video_players(self, assets_dir):
         """``{clip name: (box w, box h, biggest zoom)}`` of the players the
         project's scenes play clips in (the Video tab's Current column), or

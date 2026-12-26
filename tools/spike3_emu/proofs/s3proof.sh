@@ -1,7 +1,7 @@
 # s3proof.sh - one emulator proof run of a Spike 3 port (PAD-1286; the recipe: docs/plans/spike3_modes.md,
 # "The proof pass on a Spike 3 port"). As root in WSL, hidden and muted, on rig slot $SLOT:
 #
-#   [TITLE=<game>] PROOF=ballsave|game|handicap|coophand|mb|coil|mode|clock|census|stackmb|edge|spare|challenge  CARD=<name in D:\Pinball\images\Stern\spike3>  SLOT=88 \
+#   [TITLE=<game>] PROOF=ballsave|game|handicap|coophand|mb|coil|mode|clock|census|stackmb|edge|spare|challenge|parts  CARD=<name in D:\Pinball\images\Stern\spike3>  SLOT=88 \
 #   CFG=save.cfg [CFG2=done.cfg] [SO=<a mode64.so>] [PORT=<a port>] [FILES=<a staged files dir>] TAG=<name> \
 #   OUT=<a Windows dir as /mnt/c/...> bash s3proof.sh
 #
@@ -45,7 +45,7 @@ done
 D=/var/tmp/pad-s3/slot$SLOT/connectivity.up/dump
 rm -f "$D/mode.log"
 # PAD-2379: PROOF=startall asks the runtime for the game's own modes: armed as the Emulate tab does, once the slot is made
-[ "${PROOF:-}" = startall ] && ( for i in $(seq 1 1200); do grep -aqs "start a mode: armed" "$D/mode.log" && break
+case "${PROOF:-}" in startall|parts) true ;; *) false ;; esac && ( for i in $(seq 1 1200); do grep -aqs "start a mode: armed" "$D/mode.log" && break
     [ -d "$D" ] && : > "$D/startmode.on"; sleep 0.1; done ) &
 ( PROOF=${PROOF:-game} bash "$HERE/play.sh" "$SLOT" > "$W/play_$TAG.out" 2>&1 ) &
 env PAD_LABEL=${PAD_LABEL:-PAD-s3proof} PAD_HIDDEN=1 PAD_S3_BALLS_TRACE=1 PAD_S3_NBTRACE=${PAD_S3_NBTRACE:-0} PAD_S3_MODE_SO="$W/mode64.so" \

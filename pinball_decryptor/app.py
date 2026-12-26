@@ -8347,7 +8347,7 @@ class App:
 
     def _offer_bigger_card(self, chain_flash=None):
         """A build refused because it doesn't fit the card's games partition
-        (Stern Spike 2, PAD-176) where a bigger SD card size would fit it:
+        (Stern Spike 2, PAD-176; Spike 3, PAD-2509) where a bigger SD card size would fit it:
         ask once, in place of the Write Failed dialog, whether to build for
         that size.  Yes sets the Write tab's SD card size (saved, like the
         user choosing it) and starts the same build again, with the flash it
@@ -8383,8 +8383,8 @@ class App:
         # not a 16 GB choice that would stay saved and grow the next 8 GB one
         choice, said = fits, "%s" % cs.words(fits)
         try:
-            if cs.target_for(self.window.write_upd_var.get().strip(),
-                             fits) is None:
+            if refusal.target_for(self.window.write_upd_var.get().strip(),
+                                  fits) is None:
                 choice, said = "", "the original's own (%s)" % cs.words(fits)
         except (cs.CardSizeError, OSError):
             pass
@@ -10973,11 +10973,12 @@ class App:
     #: card_size.ENV, spelled out so the setting is applied before (and
     #: without) the Stern plugin being imported.
     _CARD_SIZE_ENV = "PAD_STERN_CARD_SIZE"
-    _CARD_SIZES = ("8G", "16S", "16G", "32G", "64G")
+    #: "128G" / "256G": a Spike 3 card's (spike3_card_size.CHOICES)
+    _CARD_SIZES = ("8G", "16S", "16G", "32G", "64G", "128G", "256G")
 
     @classmethod
     def _norm_card_size(cls, val):
-        """A saved or chosen card size: "8G" / "16S" / "16G" / "32G" / "64G", anything else "".
+        """A saved or chosen card size: one of :attr:`_CARD_SIZES`, anything else "".
         Always "" where a card can't be grown (macOS: no loop devices, and
         the Write tab doesn't offer the option there)."""
         from .webui.tabs.write import card_size_supported

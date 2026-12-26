@@ -484,7 +484,7 @@ decode and re-encode them bit-exact.
 - **Standard games report to Insider Connected** (Spike 2 and Spike 3). Co-op, team, split flipper, practice and ENHANCED games stay on the machine, as does any game where a custom mode starts or a changed shot rule acts. Added Pokemon keep every game there.
 - **The machine says what stays off** in a panel at power-up. Write a card built earlier again to get both.
 - **SD card size** builds for a bigger card when the stock card's free
-  room runs out: see [SD card size](using-the-app.md#sd-card-size-stern-spike-2).
+  room runs out: see [SD card size](using-the-app.md#sd-card-size-stern-spike-2-and-spike-3).
 - **Rebuilds are quick:** a second build onto the same image updates it in
   place, and unchanged sounds come from a cache.
 - **Port + build** puts your mods onto other stock cards (a new version,

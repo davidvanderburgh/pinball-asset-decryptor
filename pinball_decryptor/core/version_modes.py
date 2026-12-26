@@ -96,7 +96,7 @@ def carry(p, replace=False, backup=""):
     if rec is None:                                     # taken away since the plan
         return {"state": "none", "moved": [], "lines": []}
     res = title_modes.put(new, rec, old.folder, replace=replace, backup=backup, groups=title_modes.groups_of(old))
-    # the same PC: the score feed, co-op and board settings hold here too, though they never go to another PC
+    # the same PC: the score feed, co-op, board and room light settings hold here too, though they never go to another PC
     for name in title_modes.SECRETS:
         a, b = os.path.join(old.folder, name), os.path.join(new.folder, name)
         if os.path.isfile(a) and not os.path.exists(b):

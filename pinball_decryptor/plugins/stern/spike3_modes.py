@@ -431,16 +431,29 @@ def feed_wanted(project, real_card=True):
     the engine's Write (``_feed_for_build``) has already said why one is left out."""
     from . import score_feed as SF
     url = SF.wanted(project)
-    if not url or MW.spike3_host_refusal():
-        return "", None
+    prof = _feed_prof(project, real_card) if url else None
+    return (url, prof) if prof is not None else ("", None)
+
+
+def lights_wanted(project, real_card=True):
+    """PAD-2529: ``(settings, profile)`` of the room lights (:mod:`.room_lights`) this Spike 3 build carries, else
+    ``(None, None)``: the same file and the same runtime as the score feed, with it or without it."""
+    from . import room_lights as RL
+    lights = RL.wanted(project)
+    prof = _feed_prof(project, real_card) if lights else None
+    return (lights, prof) if prof is not None else (None, None)
+
+
+def _feed_prof(project, real_card):
+    from . import score_feed as SF
+    if MW.spike3_host_refusal():
+        return None
     if real_card:
         from ...core import ext4_grow
         if not ext4_grow.available()[0]:
-            return "", None
+            return None
     prof = SF.project_title(project, probe=True)
-    if SF.title_refusal(prof):
-        return "", None
-    return url, prof
+    return None if SF.title_refusal(prof) else prof
 
 
 def coop_wanted(project, real_card=True):
@@ -946,6 +959,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     for _line in S3MU.left_out_lines(project):
         log(_line, "warning")
     feed, feed_prof = feed_wanted(project, real_card=real_card)
+    lights, lights_prof = lights_wanted(project, real_card=real_card)      # PAD-2529
+    feed_prof = feed_prof or lights_prof
     coop_prof = coop_wanted(project, real_card=real_card) if coop_ok else None
     hand_prof = hand_wanted(project, real_card=real_card)
     slots, var_prof = variants_wanted(project, real_card=real_card)
@@ -995,7 +1010,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     else:
         modes = MW.project_modes(project)
         code = MW.code_mode_list(project)        # PAD-1295: compiled for the card's 64-bit ARM
-    if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
+    if (not modes and not code and not feed and not lights and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
             and not quiet_setting and not play_setting and not smenu
@@ -1014,7 +1029,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         why = MW.card_refusal(project, real_card=real_card)
         if why:
             modes, code = left(why)
-    if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
+    if (not modes and not code and not feed and not lights and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
             and not quiet_setting and not play_setting and not smenu
@@ -1027,6 +1042,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         if feed:
             log("Score feed: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "the score feed goes on").replace("they were", "it was"), "warning")
+        if lights:
+            log("Room lights: left out of this build: %s." % MULTIBOOT_WORDS.replace(
+                "modes go on", "the room lights go on"), "warning")
         if slots:
             log("Random clips: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "random clips go on"), "warning")
@@ -1081,7 +1099,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                                 coop_prof is not None, log)
     stime, stime_prof = (screen_times_wanted(project, game_raw, log, real_card=real_card) if stime_maybe
                          else ([], None))
-    if (not modes and not code and not feed and not slots and not stime and music is None and coop_prof is None
+    if (not modes and not code and not feed and not lights and not slots and not stime and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
             and not quiet_setting and not play_setting and not smenu
@@ -1249,7 +1267,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             lambda rel: (lambda n: bytes(reader.read_file_bytes(n)) if n is not None else None)(MW.lookup(reader, rel)),
             os.path.join(scratch, "scenes"), live=image_setting, theme=theme_setting,
             only=not (modes or code), log=log, arch="a64")
-    if (not modes and not code and not feed and not slots and not stime and mus is None and coop_prof is None
+    if (not modes and not code and not feed and not lights and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
             and not quiet_setting and not play_setting and not smenu
@@ -1299,7 +1317,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     result = MW.plan(project, hud, bank, game_raw,
                      os.path.join(scratch, "modes"), sound_ok=(False, "a Spike 3 card"), log=log,
                      end_sound=None, own_sounds=used, code_ok=True, arch="a64",
-                     modes_on=bool(modes or code), score_feed=feed, score_feed_prof=feed_prof,
+                     modes_on=bool(modes or code), score_feed=feed, score_feed_prof=feed_prof, room_lights=lights,
                      online_setting=online_setting,                                   # PAD-2142
                      variants=bool(slots), variants_prof=var_prof,
                      screen_times=stime, screen_prof=stime_prof,
@@ -1384,7 +1402,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     lines = [("Score feed: " + l[len("score feed: "):]) if l.startswith("score feed: ") else l
              for l in lines]
     # PAD-1323: and so do the random clips' and the screen times'
-    for low, cap in (("random clips: ", "Random clips: "), ("screen times: ", "Screen times: "),
+    for low, cap in (("room lights: ", "Room lights: "),                                # PAD-2529
+                     ("random clips: ", "Random clips: "), ("screen times: ", "Screen times: "),
                      ("prolonged competition: ", "Prolonged Competition: "),   # PAD-1327
                      ("records: ", "Records on the high scores: "),
                      ("attract items: ", "Attract items: "),                            # PAD-1328

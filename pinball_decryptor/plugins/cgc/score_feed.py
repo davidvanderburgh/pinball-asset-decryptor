@@ -12,6 +12,7 @@ import os
 
 from .. import mode_feed as _MF
 from ..stern import score_feed as _SF
+from ...core import room_lights as RL
 from .games import GAME_DB
 
 LIB = "cgc_feed.so"
@@ -51,10 +52,11 @@ def title_refusal(key):
 
 
 def is_set(project):
-    """True once the project's feed was ever touched: only then does a Write look after it."""
+    """True once the project's feed or its room lights were ever touched: only then does a Write look after them."""
     from ...core import staged_changes
     try:
-        return isinstance(staged_changes.load(project).get(_SF.STAGED_KEY), dict)
+        data = staged_changes.load(project)
+        return any(isinstance(data.get(k), dict) for k in (_SF.STAGED_KEY, RL.STAGED_KEY))
     except Exception:                                       # noqa: BLE001 - an unreadable sidecar: never set
         return False
 
@@ -67,9 +69,13 @@ def wanted(project):
 
 def cfg_text(project, key):
     """``scorefeed.cfg`` for the machine."""
-    lines = ["feed %s" % wanted(project), "title %s" % GAME_DB[key]["display"], "port %s" % SHORT[key]]
-    if live_on(project):
+    from . import room_lights as RLA
+    url, lights = wanted(project), RLA.wanted(project)
+    lines = (["feed %s" % url] if url else []) + ["title %s" % GAME_DB[key]["display"], "port %s" % SHORT[key]]
+    if url and live_on(project):
         lines.append("live")
+    if lights:                                          # PAD-2529: with a feed or without one
+        lines += RL.cfg_lines(lights, RLA.moments(key))
     return "\n".join(lines) + "\n"
 
 

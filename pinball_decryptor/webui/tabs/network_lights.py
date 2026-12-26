@@ -1,6 +1,6 @@
 """PAD-2465: the Network tab's Room lights page: which smart lights the machine tells what to do, and what each moment
-of a game does to them. The rules, addresses and looks are ``core/room_lights.py``'s; the settings are kept in the project
-by the maker's adapter (``plugins/<maker>/room_lights.py``).
+of a game does to them. The rules, addresses and looks are ``core/room_lights.py``'s; the settings are kept by the maker's
+adapter (``plugins/<maker>/room_lights.py``): in the project, or with the title's modes (PAD-2529).
 """
 
 import importlib
@@ -23,16 +23,29 @@ class LightsPage:
             return None
         return importlib.import_module('pinball_decryptor.plugins.%s.room_lights' % self.mfr.key)
 
-    def _lights_missing(self, project, mod):
-        """``(title profile, why the page cannot be used yet)``."""
+    def _lights_at(self, mod):
+        """``(where the settings are kept, the game)`` as *mod* takes them: the project and its title, or the picked
+        card's title label for both; ``""`` when there is nowhere to keep them yet."""
+        if mod.BY_TITLE:
+            modes = self.window.service('modes')
+            try:
+                label = modes._title_feed()[1] or ''
+            except Exception:                               # noqa: BLE001 - no card picked, or no Modes tab
+                label = ''
+            return label, label
+        project = self._project()
+        return (project, mod.game(project)) if project and os.path.isdir(project) else ('', None)
+
+    def _lights_missing(self, project, mod, game):
+        """Why the page cannot be used yet, or ''."""
+        if mod.BY_TITLE:
+            return mod.refusal(game)
         why = self._online_missing(project)
         if why:
-            return None, (why.replace('the Score feed and Online co-op', 'the room lights')
-                          .replace('Score feed and Online co-op', 'Room lights'))
-        from ...plugins.stern import score_feed as SF       # parity: dispatch, only Stern has an adapter so far
-        prof = SF.project_title(project)
-        why = mod.refusal(prof)
-        return prof, 'Room lights cannot be put on cards from this project: %s' % why if why else ''
+            return (why.replace('the Score feed and Online co-op', 'the room lights')
+                    .replace('Score feed and Online co-op', 'Room lights'))
+        why = mod.refusal(game)
+        return 'Room lights cannot be put on cards from this project: %s' % why if why else ''
 
     def _publish_lights(self, note=None, kind=''):
         mod = self._lights_mod()
@@ -41,22 +54,21 @@ class LightsPage:
             return
         if note is not None:
             self._lights_note = (note, kind)
-        project = self._project()
-        if project != getattr(self, '_lights_for', None):   # another project: the last one's answers are not its own
-            self._lights_for, self._light_notes = project, {}
+        where, game = self._lights_at(mod)
+        if where != getattr(self, '_lights_for', None):     # another project: the last one's answers are not its own
+            self._lights_for, self._light_notes = where, {}
             if note is None:
                 self._lights_note = ('', '')
-        prof, missing = self._lights_missing(project, mod)
-        rec = mod.load(project) if project and os.path.isdir(project) else RL.default()
+        missing = self._lights_missing(self._project(), mod, game)
+        rec = mod.load(where) if where else RL.default()
         notes = self._light_notes or {}
-        jackpots = prof is None or mod.knows_jackpots(prof)
+        known = mod.moments(game)
         moments = []
         for key, name, looks, _d in RL.MOMENTS:
-            known = key != 'jackpot' or jackpots
-            moments.append(dict(key=key, name=name, known=known, looks=[[x, RL.LOOK_NAMES[x]] for x in looks],
+            moments.append(dict(key=key, name=name, known=key in known, looks=[[x, RL.LOOK_NAMES[x]] for x in looks],
                                 **rec['looks'][key]))
         self.set(lights=dict(
-            missing=missing, on=rec['on'], max=RL.LIGHTS_MAX, moments=moments,
+            missing=missing, goes='' if missing else mod.goes(game), on=rec['on'], max=RL.LIGHTS_MAX, moments=moments,
             lights=[dict(kind=l['kind'], title=RL.title(l), address=l['address'],
                          entities=', '.join(l.get('entities') or ()), note=notes.get(l['address'], ('', ''))[0],
                          note_kind=notes.get(l['address'], ('', ''))[1]) for l in rec['lights']],
@@ -65,16 +77,19 @@ class LightsPage:
 
     def _lights_change(self, change, note=''):
         """Load the settings, ``change(rec)`` them and keep them; a ValueError is said under the card."""
-        mod, project = self._lights_mod(), self._project()
-        if mod is None or not project or not os.path.isdir(project):
+        mod = self._lights_mod()
+        where = self._lights_at(mod)[0] if mod is not None else ''
+        if not where:
             return False
-        rec = mod.load(project)
+        rec = mod.load(where)
         try:
             change(rec)
         except ValueError as e:
             self._publish_lights(str(e), 'err')
             return False
-        mod.save(project, rec)
+        mod.save(where, rec)
+        if mod.BY_TITLE:                                    # its file is one of the title's: the Write list reads it again
+            self.window.service('modes').title_changed(where)
         self._publish_lights(note, 'ok' if note else '')
         self.refresh_subs()
         return True
@@ -112,8 +127,9 @@ class LightsPage:
     @rpc
     def lights_add(self, kind, address, name='', entities=''):
         """Find a light at an address and put it on the list. Looks on the network, so it works on its own thread."""
-        mod, project = self._lights_mod(), self._project()
-        if mod is None or kind not in RL.KINDS or self.get('lights_busy') or not project or not os.path.isdir(project):
+        mod = self._lights_mod()
+        where = self._lights_at(mod)[0] if mod is not None else ''
+        if not where or kind not in RL.KINDS or self.get('lights_busy'):
             return False
         try:
             if kind == 'ha' and not RL.entity_list(entities):
@@ -137,13 +153,13 @@ class LightsPage:
                 said = (str(e), 'err')
             except RL.LightError as e:                      # it may be off right now: kept, and said
                 said = ('%s It is on the list all the same. Test it again when it is on.' % e, 'err')
-            self.ctx.loop.post(self._light_added, project, light, said)
+            self.ctx.loop.post(self._light_added, where, light, said)
         threading.Thread(target=work, daemon=True, name='pad-room-light-add').start()
         return True
 
-    def _light_added(self, project, light, said):
+    def _light_added(self, where, light, said):
         self.set(lights_busy='')
-        if project != self._project():                      # another project was picked meanwhile
+        if where != self._lights_at(self._lights_mod())[0]:     # another project was picked meanwhile
             self._publish_lights()
             return
         if light is None:
@@ -164,10 +180,11 @@ class LightsPage:
 
     def _lights_run(self, busy, job, done):
         """*job* ``(lights, looks)`` on its own thread, then *done* ``(answer)`` back here."""
-        mod, project = self._lights_mod(), self._project()
-        if mod is None or self.get('lights_busy') or not project:
+        mod = self._lights_mod()
+        where = self._lights_at(mod)[0] if mod is not None else ''
+        if not where or self.get('lights_busy'):
             return False
-        rec = mod.load(project)
+        rec = mod.load(where)
         if not rec['lights']:
             return False
         self.set(lights_busy=busy)
@@ -178,7 +195,7 @@ class LightsPage:
 
             def back():
                 self.set(lights_busy='')
-                if project == self._project():
+                if where == self._lights_at(self._lights_mod())[0]:
                     done(answer)
                 self._publish_lights()
             self.ctx.loop.post(back)
@@ -228,10 +245,9 @@ class LightsPage:
     @rpc
     def lights_automation(self, index):
         """The automation for Home Assistant, for the page to copy."""
-        mod, project = self._lights_mod(), self._project()
-        rec = mod.load(project) if mod is not None and project else RL.default()
+        mod = self._lights_mod()
+        where, game = self._lights_at(mod) if mod is not None else ('', None)
+        rec = mod.load(where) if where else RL.default()
         if not 0 <= int(index) < len(rec['lights']) or rec['lights'][int(index)]['kind'] != 'ha':
             return ''
-        from ...plugins.stern import score_feed as SF       # parity: dispatch, only Stern has an adapter so far
-        prof = SF.project_title(project)
-        return RL.ha_automation(rec['lights'][int(index)], getattr(prof, 'label', '') or '')
+        return RL.ha_automation(rec['lights'][int(index)], mod.name(game))

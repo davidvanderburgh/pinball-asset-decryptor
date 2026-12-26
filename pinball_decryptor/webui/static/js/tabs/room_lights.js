@@ -63,6 +63,13 @@ function AddLight({ r, busy }) {
   </div>`;
 }
 
+// a moment this game's program does not let the machine see
+const UNSEEN = {
+  multiball: "This game does not tell when multiball starts.",
+  jackpot: "This game does not tell when one is scored.",
+  tilt: "This game does not tell when it is tilted.",
+};
+
 function Look({ m, busy, any }) {
   const [level, setLevel] = useState(m.level);
   useEffect(() => setLevel(m.level), [m.level]);
@@ -72,7 +79,7 @@ function Look({ m, busy, any }) {
     <b class="rl-name">${m.name}</b>
     ${m.known ? html`<${Select} sm value=${m.look} label=${m.name} options=${m.looks.map(([value, label]) => ({ value, label }))}
         onChange=${(v) => set({ look: v })} />`
-      : html`<span class="small muted rl-none">This game does not tell when one is scored.</span>`}
+      : html`<span class="small muted rl-none">${UNSEEN[m.key]}</span>`}
     ${lit ? html`<label class="rl-level"><input type="range" min="1" max="100" value=${level} aria-label=${`Brightness: ${m.name}`}
         onInput=${(e) => setLevel(Number(e.target.value))} onChange=${(e) => set({ level: Number(e.target.value) })} />
       <span class="mono small">${level}%</span></label>` : html`<span></span>`}
@@ -92,7 +99,7 @@ export function RoomLights({ n, ways }) {
   const any = r.lights.length > 0;
   return html`<${Card} cls="net-opt goto-room-lights" title="Your lights">
       <p class="net-does">The machine tells the lights itself, so no computer has to be on. It needs to be on the same home network
-        as the lights.</p>
+        as the lights.${r.goes ? ` ${r.goes}` : ""}</p>
       <${Check} checked=${r.on} disabled=${!any} wrap label="The lights follow the game" title=${any ? "" : "Add a light first"}
         onChange=${(v) => call("network.lights_on", v)} />
       ${r.lights.map((l, i) => html`<${Light} key=${l.address} l=${l} i=${i} busy=${busy} />`)}

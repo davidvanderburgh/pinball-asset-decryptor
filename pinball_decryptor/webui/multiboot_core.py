@@ -12408,8 +12408,9 @@ class MultibootPanel:
         scores of its own - custom modes change the scoring, so that is the
         right answer for nearly every such image - and after that the tick is
         the owner's: a later plan never ticks it again."""
-        # parity: custom modes go on Stern Spike 2 and Spike 3 cards only, so no other
-        # maker's card tool has a line to read
+        # parity: only the Stern card tools can give one image a score table of its own
+        # (--own-scores). Most other makers' versions keep their own scores anyway; JJP
+        # and Barrels of Fun versions share one set, with nothing to tick
         if self._backend.key not in ("stern", "s3"):
             return
         form = self.form()

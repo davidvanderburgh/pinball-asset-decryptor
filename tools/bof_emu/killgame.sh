@@ -24,7 +24,9 @@ fi
 stop_pid "$(cat "$BOF_RIG/hw/bofhw.pid" 2>/dev/null)"
 stop_pid "$(cat "$BOF_RIG/xvfb.pid" 2>/dev/null)"
 
+# the runuser wrappers a pause froze, or they keep the dead game (PAD-2540)
 left=0
+rigboard_unwrap "$BOF_RIG" || left=1
 for f in game.pid hw/bofhw.pid xvfb.pid; do
     p=$(cat "$BOF_RIG/$f" 2>/dev/null)
     if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then

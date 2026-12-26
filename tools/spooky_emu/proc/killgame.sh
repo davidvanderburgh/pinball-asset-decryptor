@@ -31,7 +31,9 @@ for p in $(pgrep -f -- "--serve $SPP_RIG/ctl.sock") $(pgrep -f -- "gamekeys.py .
 done
 PAD_SLOT=$SPP_SLOT bash "$SPP_PROC/killgame.sh" >/dev/null 2>&1
 
+# the runuser wrappers a pause froze, or they keep the dead game (PAD-2540)
 left=0
+rigboard_unwrap "$SPP_RIG" || left=1
 for f in game unity ns xvfb; do
     p=$(spp_pid $f)
     if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then

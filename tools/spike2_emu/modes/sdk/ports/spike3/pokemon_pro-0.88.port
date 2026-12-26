@@ -802,3 +802,10 @@ text  wizard_name_3  Story Wizard 2
 value wizard_mode_3  36
 text  wizard_name_4  Team Rocket Wizard
 value wizard_mode_4  50
+
+# ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
+site show_stop_number   0x00751bd0 0xa9bd53f3 0xa9015bf5
+value show_count           162
+
+# ---- PAD-2506: the spoken countdown: request 443 holds ten clips, one..ten, by number (callout_nth) -------------
+callout countdown           443

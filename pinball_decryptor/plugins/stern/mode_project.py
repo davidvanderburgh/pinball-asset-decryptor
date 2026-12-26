@@ -1298,7 +1298,7 @@ def _hold_cannot(key, label, port=None):
     """PAD-2506: the ``cannot`` entry for keeping the game's own modes from starting on build ``key``, or ()."""
     if not key.endswith("/spike3") or key in HOLD_PROVEN:    # parity: Spike 2's ports were each proven as they were made
         return ()
-    if not _game_modes(port):
+    if not port or not _game_modes(port):
         return (("hold", "The app has not found how %s starts its own modes, so a mode of yours cannot hold them off "
                          "there. It gives way to them instead." % label),)
     return (("hold", "The app has found how %s starts its own modes but has not yet seen a mode of yours hold them off "
@@ -2211,6 +2211,7 @@ WIZARDS_PROVEN = frozenset({
     "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Encore
     "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Dinobot Wizard, by its own start
     "pokemon_le-0.88/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Battle Wizard, by its own start
+    "pokemon_pro-0.88/spike3",           # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): the Battle Wizard started for player 1 by its own start (mode 49)
 })
 #: how a mode hands one over: lit for the game's start shot, or started at once
 WIZARD_HOW = ("light", "start")

@@ -1,0 +1,23 @@
+/* Emulate (Stern SAM): the shared emulate pieces come from the JJP tab's sheet. */
+@import url("./emulate_jjp.css");
+
+.sam-play { display: flex; flex-direction: column; gap: 14px; outline: none; border-radius: 10px; }
+.sam-play:focus-visible .sam-screen { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-soft); }
+.sam-screen { background: #0c0602; border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-height: 120px;
+  display: flex; align-items: center; justify-content: center; }
+.sam-screen img { width: 100%; max-width: 900px; height: auto; display: block; image-rendering: pixelated; }
+.sam-screen .emu-wait { color: #a0702c; font-family: var(--mono); font-size: 12.5px; }
+.sam-keys { display: flex; flex-wrap: wrap; gap: 8px; }
+.sam-key { touch-action: none; user-select: none; }
+.sam-key kbd { font-family: var(--mono); font-size: 11px; opacity: .65; margin-left: 6px; }
+.sam-key.on { border-color: var(--accent-line); background: var(--accent-soft); }
+.sam-balls { min-height: 1.3em; }
+.sam-sws { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 8px; }
+.sam-sw { display: flex; gap: 8px; align-items: center; min-width: 0; padding: 4px 8px; border-radius: 6px; text-align: left;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); font: inherit; font-size: 12px; touch-action: none; }
+button.sam-sw { cursor: pointer; }
+.sam-sw.ball { background: none; color: var(--ink-2); }
+.sam-sw .n { font-family: var(--mono); color: var(--ink-3); flex: 0 0 18px; }
+.sam-sw .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sam-sw.on { border-color: #3fae5d; box-shadow: inset 3px 0 0 #3fae5d; }
+.sam-sw.latched { background: var(--accent-soft); }

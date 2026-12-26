@@ -74,7 +74,7 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
 | Stern Spike 3 | 9 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Partition Explorer, Direct SD (read only), Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Plugins, Visual Pinball. Needs your own OTP key, pasted or as a keyfile. Write puts your edits back through the card's own encryption. |
 | Stern Spike 2 | 28 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Partition Explorer, Direct SD, Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Plugins, Visual Pinball. Extract also reads Stern's own `.spk.zip` download. |
 | Stern Spike 1 | 6 | Extract, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Partition Explorer, Direct SD (read only), Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Visual Pinball |
-| Stern SAM | 26 | Extract, PinMAME capture, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Auto-transcribe. Replace Images covers stills, fonts and DMD animation frames. |
+| Stern SAM | 26 | Extract, PinMAME capture, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Auto-transcribe, Emulate. Replace Images covers stills, fonts and DMD animation frames. |
 | Stern Whitestar | 17 | PinMAME capture. Records the DMD animations with sound. |
 | Williams (WPC) | 44 | Extract, PinMAME capture, Auto-transcribe. Extract decodes DMD scenes, animations, fonts and sound from the ROM. |
 

@@ -28,7 +28,7 @@ PROJECT_TABS = ("modes", "defaults", "vmodes", "playopts", "svcmenu",
 #: tabs that work with no project at all
 FREE_TABS = ("card", "extract", "partitions", "compare", "emulate",
              "emulate_jjp", "emulate_spike1", "emulate_ap", "emulate_bof",
-             "emulate_dp", "emulate_spooky", "emulate_pb", "emulate_cgc", "key_server",
+             "emulate_dp", "emulate_spooky", "emulate_pb", "emulate_cgc", "emulate_sam", "key_server",
              "vpx", "network", "plugins", "multiboot", "testcard")
 
 _RUN = r"""

@@ -306,6 +306,7 @@ _CAPTURE_ERAS = ("whitestar", "sam")
 _SAM_CAPS = Capabilities(
     extract=True,
     capture=True,
+    emulate_sam=True,       # PAD-2512: the game plays in PinMAME
     write=True,
     modpack=True,
     mod_transfer=True,

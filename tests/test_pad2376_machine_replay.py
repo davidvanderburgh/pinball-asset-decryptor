@@ -95,3 +95,19 @@ def test_a_machine_that_recorded_nothing_says_what_to_do(tmp_path, case):
 def test_an_old_spooky_line_is_still_spooky():
     game, = MRP.games_in(TRACE.format(maker="spooky", title="looney", version="2025.10.08", runtime="godot"))
     assert (game.maker, game.runtime) == ("spooky", "godot")
+
+
+def test_one_update_named_two_ways_is_offered_once(tmp_path):
+    case = next(c for c in CASES if c[1] == "predator")
+    logs = MRP.read_logs(logs_zip(tmp_path / "logs.zip", case))
+    f = tmp_path / case[6]
+    f.write_bytes(b"x")
+    also = [str(tmp_path) + "/./" + case[6], str(f)]
+    assert MRP.card_candidates(logs, logs.games[0], also) == also[:1]
+
+
+def test_a_replay_that_logged_nothing_is_not_called_a_mismatch():
+    div = dict(machine_lines=22, replay_lines=0, same_lines=0, scores=[],
+               parted=dict(machine_index=0, at_ms=100, machine="x", replay=None))
+    said = MRP.summary(div)
+    assert "no lines from the game, so only the scores are compared" in said and "match for 0" not in said

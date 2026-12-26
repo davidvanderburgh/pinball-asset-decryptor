@@ -524,7 +524,12 @@ def logged_update_candidates(game, also=()):
     want_v = squash(game.version)
     names = {squash(game.title)} | set(UPDATE_NAMES.get(game.title, ()))
     sure, maybe = [], []
-    for p in dict.fromkeys(p for p in also if p and os.path.exists(p)):
+    # one file named two ways ("D:/x/y.upd", "D:/x\\y.upd") is one update
+    one = {}
+    for p in also:
+        if p and os.path.exists(p):
+            one.setdefault(os.path.normcase(os.path.normpath(str(p))), p)
+    for p in one.values():
         if game.maker == "pb":
             if _is_pb_update(game, os.path.basename(str(p))):
                 sure.append(p)
@@ -1122,6 +1127,9 @@ def summary(div):
     elif not div["machine_lines"] and not div["replay_lines"]:
         # PAD-1816: no game events on either side (no mode runtime on the machine, or an old one on both)
         said.append("Neither mode log has lines from the game, so only the scores are compared.")
+    elif not div["replay_lines"] and div["machine_lines"]:
+        # PAD-2376: a runtime with none of the modes can log nothing about the game (Pinball Brothers' does)
+        said.append("The replay's mode log has no lines from the game, so only the scores are compared.")
     elif div["parted"] is not None and not div["machine_lines"]:
         said.append("The machine's mode log has no lines from the game; the replay's has %d, from %.1f s into it."
                     % (div["replay_lines"], div["parted"]["at_ms"] / 1000.0))
@@ -1134,7 +1142,7 @@ def summary(div):
         said.append("The mode logs match for %d of the machine's %d lines, then part %.1f s into the game.%s" % (
             div["parted"]["machine_index"], div["machine_lines"], div["parted"]["at_ms"] / 1000.0,
             _late_words(div["parted"])))
-    if div["parted"] is not None and div["machine_lines"]:
+    if div["parted"] is not None and div["machine_lines"] and div["replay_lines"]:
         said.append("In all, %d of the machine's lines are in the replay." % div["same_lines"])
     pick = div.get("random")
     seed = div.get("seed") or {}

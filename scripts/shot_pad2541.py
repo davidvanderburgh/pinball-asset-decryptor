@@ -24,7 +24,7 @@ VIEW = {"width": 1300, "height": 860}
 def app(scratch, app_dir=None, lang="en"):
     settings = os.path.join(scratch, "s.json")
     with open(settings, "w", encoding="utf-8") as f:
-        json.dump({"disclaimer_accepted": True, "getting_started_at_launch": False, "language": lang}, f)
+        json.dump({"disclaimer_accepted": True, "getting_started_at_launch": False, "ui_language": lang}, f)
     if app_dir:
         webui_shot.REPO = os.path.abspath(app_dir)
     path = os.pathsep.join([webui_shot.REPO, site.getusersitepackages()])
@@ -96,12 +96,12 @@ def gear(page, name=None, sub=None, shot=None):
 
 
 def loading(b, url, out, prefix, film):
-    """The starting screen, held up by keeping main.js back."""
+    """The starting screen, held up as a slow start holds it: the app has not answered the page yet."""
     page = b.new_page(viewport=VIEW)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     held = []
-    page.route("**/js/main.js", lambda r: held.append(r))
+    page.route("**/api/state*", lambda r: held.append(r))
     page.goto(link(url, "motion=1&table=15"), wait_until="commit")
     if prefix == "after":
         page.wait_for_selector("#page-boot.lit", timeout=15000)
@@ -146,7 +146,7 @@ def saver(b, url, out):
     page.wait_for_function(gone, timeout=3000)
     for what, act in (("key", lambda: page.keyboard.press("k")), ("click", lambda: page.mouse.click(300, 300)),
                       ("wheel", lambda: page.mouse.wheel(0, 200))):
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(1500)
         page.evaluate("hits.length = 0")
         page.evaluate(show)
         page.wait_for_function(up)
@@ -224,7 +224,7 @@ def langs(b, url_of, out):
         page = opened(b, url_of(lang), viewport={"width": 1100, "height": 760})
         page.evaluate("import('/static/js/arcade/game.js').then((m) => m.openPinball())")
         page.wait_for_selector(".arc-tip")
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(1500)
         got.append(Image.open(io.BytesIO(page.screenshot())).convert("RGB"))
         print(lang, page.inner_text(".arc-tip"), "|", page.inner_text(".arc-bar").replace("\n", " "),
               "cut:", page.evaluate("[...document.querySelectorAll('.arc-bar span, .arc-bar button')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').length"))
@@ -236,6 +236,7 @@ def langs(b, url_of, out):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("part")
@@ -263,12 +264,21 @@ def main():
             elif a.part == "game":
                 game(b, url, out)
             elif a.part == "webkit":
-                page = opened(b, url)
-                page.evaluate("import('/static/js/arcade/game.js').then((m) => m.openPinball())")
-                page.wait_for_selector(".arc-tip")
-                page.wait_for_timeout(1500)
-                page.screenshot(path=os.path.join(out, "webkit_game.png"))
-                print("webkit: worker drawing:", len(page.workers), "errors:", page.errors)
+                # the second time without drawing in workers, as on a Mac before macOS 13.3
+                for name, before in (("worker", ""), ("page", "delete window.OffscreenCanvas")):
+                    page = b.new_page(viewport=VIEW)
+                    page.errors = []
+                    page.on("pageerror", lambda e, p=page: p.errors.append(str(e)))
+                    if before:
+                        page.add_init_script(before)
+                    page.goto(link(url, "motion=1"))
+                    page.wait_for_function("window.__padReady === true && !document.getElementById('page-boot')", timeout=60000)
+                    page.evaluate("import('/static/js/arcade/game.js').then((m) => m.openPinball())")
+                    page.wait_for_selector(".arc-tip")
+                    page.wait_for_timeout(1500)
+                    page.screenshot(path=os.path.join(out, "webkit_%s.png" % name))
+                    print("webkit, drawn by the", name, "- workers:", len(page.workers), "errors:", page.errors)
+                    page.close()
     finally:
         webui_shot.stop_all()
 

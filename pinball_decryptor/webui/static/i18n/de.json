@@ -14336,6 +14336,7 @@
 "The animation has {} pictures, so the last {} keep the game's own picture.": "Die Animation hat {} Bilder, daher behalten die letzten {} das Bild des Spiels.",
 "There are no pictures in that folder. Put the animation's frames in a folder of their own, numbered in play order (like hit{}.png, hit{}.png).": "In diesem Ordner sind keine Bilder. Legen Sie die Einzelbilder der Animation in einen eigenen Ordner, in Abspielreihenfolge nummeriert (wie hit{}.png, hit{}.png).",
 "This is picture {} of {} in the animation {}, on screen for {}. To change the animation, replace all {} pictures: Replace animation does it in one go.": "Dies ist Bild {} von {} der Animation {}, auf dem Bildschirm für {}. Um die Animation zu ändern, ersetzen Sie alle {} Bilder: Animation ersetzen erledigt das in einem Schritt.",
+"**Play animation** shows the whole animation at the game's speed, the original beside yours.": "**Animation abspielen** zeigt die ganze Animation im Tempo des Spiels, das Original neben deiner.",
 "Play animation": "Animation abspielen",
 "Plays the whole animation here at the game's speed. The Replacement side uses your pictures, and the game's own where you have none.": "Spielt hier die ganze Animation im Tempo des Spiels ab. Die Seite Ersatz nutzt Ihre Bilder, und die des Spiels, wo Sie keine haben.",
 "Another animation shows this picture too, so replacing it changes both.": "Eine weitere Animation zeigt dieses Bild auch, daher ändert ein Ersatz beide.",

@@ -1419,6 +1419,8 @@ HELP_CONTENT = {
          "- Right-click a group to give every frame one replacement, blank the "
          "animation (transparent), clear its picks, or rename it (factory names "
          "like `unnamed_instance_14` say little; yours is kept and searchable).\n"
+         "- **Play animation** shows the whole animation at the game's speed, the "
+         "original beside yours.\n"
          "- **Search** matches a file name or any scene a picture is in (name, your "
          "rename, id or hash), so a hit may not have the words in its file name: "
          "Group by scene shows which scene matched."),

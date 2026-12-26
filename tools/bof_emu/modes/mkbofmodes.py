@@ -244,6 +244,11 @@ def main(argv=None):
                 keep = ("start", "shots", "sound_start", "sound_shot", "sound_complete")
                 d = collections.OrderedDict((k, v) for _n, k, v in rows if k in keep)
             p = make_port(raw, a.label, a.title, d)
+            if "game_shows" not in p and os.path.isfile(a.out):     # PAD-2369: proven by hand, so a remade report keeps them
+                with open(a.out, encoding="utf-8") as f:
+                    old = json.load(f)
+                if old.get("game_shows"):
+                    p["game_shows"] = old["game_shows"]
             with open(a.out, "w", encoding="utf-8", newline="\n") as f:
                 json.dump(p, f, indent=1)
                 f.write("\n")

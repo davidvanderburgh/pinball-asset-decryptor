@@ -6,7 +6,8 @@
 #
 # plays proof_spkblocks.py's story (a game, a ball, the game's mode starting, then the switches: a name is a hit,
 # "drain" a ball draining, "wait:N" N seconds) with the runtime's moments as pad_modes.gd calls them, and prints
-# the mode log, then what was left: "END lamps <n> running <n> score <n>".
+# the mode log, then what was left: "END lamps <n> running <n> score <n>".  PAD-2369: "view" prints the open menu and
+# the gauge, "video:on" a video mode playing, "video:<won 0|1>:<score>:<paid>" its end.
 extends SceneTree
 
 var modes := []
@@ -18,6 +19,8 @@ var score := 0
 var game_modes_on := []
 var lamps := {}
 var held := []      # [[coil, until]]
+var video := false      # PAD-2369
+var later := []         # [[Callable, when]]
 
 
 # ------------------------------------------------------------------ the host pad_blocks.gd calls
@@ -130,6 +133,47 @@ func b_redraw() -> void:
 	pass
 
 
+# PAD-2369
+func b_online_add(m: Dictionary, name: String, n: int) -> void:
+	b_log("%s: online %s +%d" % [m["name"], name, n])
+
+
+func b_flippers() -> void:
+	b_log("FLIPPERS " + ("off" if P.flippers_off() else "on"))
+
+
+func b_video_playing() -> bool:
+	return video
+
+
+func b_menu_hold(_m: Dictionary, on: bool) -> void:
+	b_log("HOLD " + ("on" if on else "off"))
+
+
+func b_clip(_m: Dictionary, file: String, loop: bool) -> void:
+	later.clear()
+	if file != "" and not loop:
+		later.append([P.clip_over, now + 1.0])
+
+
+func b_game_show(_m: Dictionary, name: String) -> Dictionary:
+	if name == "missing":
+		return {"why": "the game has no show of that name"}
+	var till := [now + 1.0]
+	return {"on": func(): return now < till[0], "stop": func(): till[0] = 0.0}
+
+
+func view() -> void:
+	var v = P.menu_view()
+	if v != null:
+		var rows := []
+		for r in v["rows"]:
+			rows.append(("*" if r[1] else "") + r[0])
+		b_log("MENU %s | %s | %d s" % [v["title"], " | ".join(PackedStringArray(rows)), v["secs"]])
+	if P.gauge != null:
+		b_log("GAUGE %d of %d %06x" % [P.gauge["lit"], P.gauge["pips"], P.gauge["rgb"]])
+
+
 # ------------------------------------------------------------------ the stand-in game
 func start_mode(m: Dictionary) -> void:
 	if m["running"]:
@@ -157,6 +201,10 @@ func stop_mode(m: Dictionary, why: String) -> void:
 func switch(name: String) -> void:
 	if not ball_live:
 		return
+	if P.menu_down(name):      # PAD-2369
+		b_log("BUTTON %s" % name)
+		view()
+		return
 	var ran := {}
 	for m in modes:
 		ran[m["file"]] = m["running"]
@@ -180,6 +228,10 @@ func frame(dt: float) -> void:
 		if h[1] <= now:
 			held.erase(h)
 			b_log("let go of %s" % h[0])
+	for k in later.duplicate():      # PAD-2369
+		if k[1] <= now:
+			later.erase(k)
+			k[0].call()
 	P.tick()
 
 
@@ -250,6 +302,19 @@ func _init() -> void:
 	for w in args.slice(3):
 		if w.begins_with("wait:"):
 			wait(float(w.substr(5)))
+			continue
+		if w == "view":                      # PAD-2369
+			view()
+			continue
+		if w.begins_with("video:"):
+			var q := w.split(":")
+			video = q[1] == "on"
+			if not video:
+				for m in modes:
+					if m["running"] and m["blocks"] != null:
+						P.video_done(m, q[1] == "1", int(q[2]), int(q[3]))
+						stop_mode(m, "won" if q[1] == "1" else "lost")
+			wait(0.2)
 			continue
 		if w == "drain":
 			in_play -= 1

@@ -1939,7 +1939,7 @@ HELP_CONTENT = {
             "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
             "They stay until you change or clear them. The machine needs its score feed set to this computer.",
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
-            "feed, and the standings show on a TV or a phone.",
+            "feed, and the standings show on a TV or a phone, with each round's winner shown big when the round is over.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",

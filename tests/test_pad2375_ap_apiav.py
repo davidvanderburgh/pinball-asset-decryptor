@@ -171,6 +171,32 @@ def test_a_clip_is_deleted_when_it_goes(av):
     assert g.av_controller.take() == [{"setAttribute": {"id": v["id"], "deleted": True}}]
 
 
+def test_a_clip_over_a_redrawn_panel_plays_on(av, monkeypatch):
+    """PAD-2369: each draw sets the panel, then the panel with the clip over it. The player is told the last only: taken
+    down and started again every draw, the clip stood on its first frame and the whole screen with it (BBQ Challenge)."""
+    monkeypatch.setattr(av, "movie_facts", lambda p: (640, 360, 2.0))
+    game = _game()
+    cls = av.mode_class(game, type("M", (object,), {}), "runtime")
+    m, dmd = cls(), av.dmd_of(game)
+    clip = dmd.MovieLayer(repeat=True, movie_file_path="/c.mp4")
+    for k in range(4):
+        av.drawing(m, True)
+        m.layer = panel = _box(av)
+        m.layer = dmd.GroupedLayer(1366, 768, [panel, clip])
+        assert not game.av_controller.said
+        av.drawing(m, False)
+        said = game.av_controller.take()
+        assert [list(x)[0] for x in said] == (["Rectangle", "Video"] if k == 0 else []), said
+    av.drawing(m, True)
+    m.layer = panel
+    av.drawing(m, False)
+    assert [x["setAttribute"].get("deleted") for x in game.av_controller.take()] == [True]
+    av.drawing(m, True)                     # the mode ended under an open menu: nothing left to draw
+    m.layer = None
+    av.drawing(m, False)
+    assert [x["setAttribute"].get("enabled") for x in game.av_controller.take()] == [False]
+
+
 def test_setting_a_modes_layer_shows_it(av):
     g = _game()
 

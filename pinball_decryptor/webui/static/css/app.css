@@ -651,11 +651,16 @@ html.still .toast-time { display: none; }
 .mach-newer .i { width: 13px; height: 13px; }
 .w-stack .mach-row { flex-wrap: wrap; }
 /* PAD-2443: Stern's newer build coming down, and what can be done with it */
-.mach-getting { border-color: var(--accent-line); }
+.mach-getting { border-color: var(--accent-line); transition: border-color var(--dur-slow) var(--ease-out); }
 .mach-getting.done { border-color: var(--ok); }
 .mach-getting .mono { overflow-wrap: anywhere; }
 .mach-getting .mach-got { white-space: pre-line; }
 .mach-getting .prog { width: 100%; }
+/* PAD-2475: a download that just finished (shell.js GetLine) */
+.mach-fold { overflow: hidden; }
+.mach-getting.came .mach-ic { color: var(--ok); }
+.mach-tick path { stroke-dasharray: 1; animation: tick-draw calc(var(--dur-slow) * 1.5) var(--ease-out) var(--dur-fast) backwards; }
+.mach-getting.came .mach-acts > * { animation: fade-in var(--dur-slow) var(--ease-out); }
 /* PAD-1585: the page's empty state - what a machine is and the ways to add one */
 .sx-mach-page .inner { gap: 22px; }
 /* PAD-1632: My machines and Getting started are sheets over the app - a panel with an edge on a dimmed backdrop,
@@ -669,9 +674,18 @@ html.bp-1100 .picker.sx-sheet-wrap { padding: 8px; }
 html.bp-1100 .picker .inner.sx-sheet { padding: 16px; border-radius: 12px; }
 .mach-net .mach-ic { color: var(--accent); }
 /* PAD-1585: the online light - green when the machine answers now, grey when nothing does */
-.mach-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; background: var(--line); }
+.mach-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; background: var(--line);
+  transition: background-color var(--dur-slow) var(--ease-out), box-shadow var(--dur-slow) var(--ease-out), opacity var(--dur-slow) var(--ease-out); }
 .mach-dot.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
 .mach-dot.off { background: var(--ink-3, var(--line)); opacity: .6; }
+/* PAD-2475: the machine just came on (core/lamp.js): the lamp flashes bright and its glow spreads, then it burns steady */
+.mach-dot.lit { animation: lamp-on calc(var(--dur-slow) * 2.5) var(--ease-out); }
+@keyframes lamp-on {
+  0% { background: var(--line); box-shadow: 0 0 0 0 transparent; }
+  20% { background: color-mix(in srgb, var(--ok) 45%, #fff); box-shadow: 0 0 0 1px var(--ok), 0 0 10px 3px var(--ok); }
+  70% { box-shadow: 0 0 0 9px transparent, 0 0 6px 2px color-mix(in srgb, var(--ok) 40%, transparent); }
+}
+.mach-row .chip { transition: color var(--dur-slow) var(--ease-out), background-color var(--dur-slow) var(--ease-out), border-color var(--dur-slow) var(--ease-out); }
 /* PAD-1627: a found machine's name is a button (click to name it); the page's Find my machines line */
 .mach-name { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-align: left; }
 .mach-name svg { width: 13px; height: 13px; opacity: .35; }

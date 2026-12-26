@@ -227,9 +227,9 @@ card you start from matters:
   its own settings, audits and high scores already ticked. Give each copy
   its own title so the menu tells them apart.
 - **Copies of one image** take no extra room on the card with **Compact
-  build**. (Spike 2 only: the other
-  platforms keep one set of settings per game, so they take each image
-  once.)
+  build**. (Spike 2 only.) Jersey Jack and Barrels of Fun take the same
+  game twice as well, at its full size. The other platforms take each
+  version once.
 
 Flashing the whole card writes the image's copy over the machine's,
 unless you tick **Keep the SD card's settings, audits and high scores**
@@ -263,6 +263,17 @@ stick…** turns them into one multi-boot install stick.
   can replace only the boot menu or only one game, and keeps the settings
   and scores.
 
+- **Settings and high scores:** the games share them. Tick **Keep its own
+  settings and audits on the machine** or **Keep its own high scores on the
+  machine** (✎ on a game) and that game gets its own, which start as a copy of
+  the shared ones. Volume, prices, credits, coil strengths and network settings
+  are the machine's, whichever game runs.
+- **When a new version comes out,** press **Update to** on the machine's row in
+  **My machines**. The new version is written into the same ISO. The other
+  game and the menu stay.
+- The machine is on the network while the menu shows, a few seconds after
+  power-up.
+
 Both games must be the same game version because they share one settings
 partition. The tab refuses a mismatch and tells you why.
 
@@ -282,7 +293,15 @@ under the game's own name (`lab.fun` for Labyrinth).
 - Every build after the first is stored as its difference from the first, so
   the file stays under FAT32's 4 GB limit. The stock and Sarah code together
   come to about 3.2 GB. The size strip tells you if it won't fit.
-- All the builds share one set of settings and scores.
+- **Settings and high scores:** the builds share them. Tick **Keep its own
+  settings and audits on the machine** or **Keep its own high scores on the
+  machine** (✎ on a build) and that build gets its own, which start as a copy
+  of the shared ones. Credits, volume, prices, coil strengths and network
+  settings are the machine's, whichever build runs.
+- **When a new version comes out,** press **Update to** on the machine's row in **My machines**. It writes a new
+  `.fun` beside the old one, with the new version in it. Your other games, titles, pictures and menu settings stay.
+- The machine is offline while the menu shows. The game turns the Wi-Fi on when
+  it starts.
 - **Back to the menu without switching off:** during a game, hold **EXIT** on
   the coin door for 3 seconds. The machine restarts into the menu.
 - A normal update from a stick is not installed over the menu: the game
@@ -307,6 +326,9 @@ The tab takes the stock version plus more builds of the game, and **Build update
 
 - All the builds share one set of settings and scores, carried over from the version you switched from.
 - If anything goes wrong, the machine starts the stock version.
+- **When a new version comes out,** press **Update to** on the machine's row in **My machines**. It writes a new
+  update beside the old one, with the new version in it. Your other games, titles, pictures and menu settings stay.
+  Install the new stock version on the machine first.
 - To take the menu away, Version Select another version and Delete the menu's version and its builds.
 
 ## American Pinball
@@ -324,6 +346,8 @@ and **Build update…** writes one update, such as `lov-gamecode_multi.pkg`.
   Every other version carries only the files it changes.
 - Each version keeps its own settings and scores. They start as a copy of the first
   version's.
+- **When a new version comes out,** press **Update to** on the machine's row in **My machines**. It writes a new
+  update beside the old one, with the new version in it. Your other games, titles, pictures and menu settings stay.
 - The machine unpacks the update beside the game before it replaces it. The size strip says
   how much free room that takes.
 - Pick full updates. An update that holds only part of a game is refused.
@@ -347,6 +371,8 @@ such as `pbap_multi.upd`.
   changed. Put a whole one first and the small ones are laid over it. A list of small ones
   only is laid over the game already on the machine.
 - A normal update installed later goes into the first version, and the menu stays.
+- **When a new version comes out,** press **Update to** on the machine's row in **My machines**. It writes a new
+  update beside the old one, with the new version in it. Your other games, titles, pictures and menu settings stay.
 - **To take the menu away**, put a text file named `pinball.conf` on an empty USB stick with
   the one line `gamedir=/game/abba` (or `/game/alien`, `/game/queen`), plug it in and switch
   the machine on.
@@ -375,6 +401,8 @@ here, say). Halloween and Ultraman are one machine, so those two can share one m
   anything goes wrong. Every other build carries only the files it changes.
 - Settings and scores follow you from build to build. Halloween and Ultraman on one
   machine each keep their own settings and scores.
+- **When a new version comes out,** press **Update to** on the machine's row in **My machines**. It writes a new
+  update beside the old one, with the new version in it. Your other games, titles, pictures and menu settings stay.
 - Beetlejuice installs an update that is not Spooky's own only in its developer mode, as
   with any Beetlejuice mod.
 - Alice Cooper's Nightmare Castle restarts once by itself after the install; the menu shows

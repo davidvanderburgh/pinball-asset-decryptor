@@ -789,6 +789,42 @@ def video(e, allegro_names=None):
     return out
 
 
+#: PAD-2369: the game's own light shows a mode may play, by GAMENAME: each one was started from a mode on the real game
+#: (proof/pad2369), changed the lamps and ended by itself.  A name the file does not export is left out.
+GAME_SHOWS = {"GunsNRoses": ("proc_leff_power_hit", "proc_leff_robot_hit", "proc_leff_uyi1_mode_lose",
+                             "proc_leff_uyi1_mode_win")}
+#: jjpmodes.c's PF_W_IN / PF_H_IN: the playfield, in the inches a Lamp's place is written in
+PLAYFIELD_IN = (20.1, 46.0)
+
+
+def game_shows(e, game):
+    """GAME_SHOWS of this title that the file has, as the runtime finds them: a plain name or ``name()``."""
+    return [n for n in GAME_SHOWS.get(game or "", ())
+            if n in e.syms or any(s.startswith("_Z%d%s" % (len(n), n)) for s in e.syms)]
+
+
+def lamp_places(devices, lamps):
+    """{lamp: [x, y]} on the editor's 300 x 600 picture, from a running game's device dump (jjp_devices.json): the
+    lamps the game itself gives a place on the playfield."""
+    out, names, (w, h) = collections.OrderedDict(), set(lamps), PLAYFIELD_IN
+    for d in devices.get("lamps") or ():
+        if d.get("placed") and d.get("symbol") in names and 0 <= d["x_in"] <= w + 1 and 0 <= d["y_in"] <= h + 1:
+            out[d["symbol"]] = [round(d["x_in"] * 300 / w), round(d["y_in"] * 600 / h)]
+    return collections.OrderedDict(sorted(out.items()))
+
+
+def add_shows(p, e=None, devices=None, old=None):
+    """The two parts a running game proved, on port *p*: from this run, else as the last report (*old*) has them."""
+    shows = game_shows(e, p.get("game")) if e else (old or {}).get("game_shows")
+    xy = lamp_places(devices, p.get("lamps") or ()) if devices else (old or {}).get("lamp_xy")
+    for key, v in (("game_shows", shows), ("lamp_xy", xy)):
+        if v:
+            p[key] = v
+        else:
+            p.pop(key, None)
+    return p
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("elf")
@@ -802,6 +838,7 @@ def main(argv=None):
     ap.add_argument("--live", help="a running game's mode globals and shot table (jjpstock.py live) to fold in")
     ap.add_argument("--video-into", help="PAD-1674: only the video section, added to this existing port report")
     ap.add_argument("--allegro", nargs="*", help="the root's Allegro libraries, for the video section's Allegro check")
+    ap.add_argument("--devices", help="PAD-2369: a running game's device dump (jjp_devices.json): its lamps' places")
     a = ap.parse_args(argv)
     if a.video_into:
         names = None
@@ -825,6 +862,8 @@ def main(argv=None):
         return 0 if v["can_play"] else 1
     live = json.load(open(a.live)) if a.live else None
     p = port(a.elf, a.gamename, live)
+    old = json.load(open(a.out)) if a.out and os.path.isfile(a.out) else {}
+    add_shows(p, GameElf(a.elf), json.load(open(a.devices)) if a.devices else None, old)
     if a.out:
         with open(a.out, "w", newline="\n") as f:
             json.dump(p, f, indent=1)

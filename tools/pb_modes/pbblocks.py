@@ -29,11 +29,11 @@ steps, painted over the lamps' places on the playfield, the port's ``lamp_xy``),
     bgi <id> ...                 the GI lamps (a word GI in the name): dark, flashing or the game's as a step says
     bfx <repeat> <n> <fx> <ms> <a> <b> <x> <y> <rate> <gi> <blend> ...   one drawn show (its steps), numbered in order
     bmenu <hold> <default> <seconds> <rgb> <n> <title> <item> ...        one menu, numbered in order
-    bbuttons <left> <right> <action>   the buttons a menu is driven with
+    bbuttons <left> <right> <action>   the buttons a menu is driven with, and the flippers block's
 
-What a PB game cannot do is left out of the palette (``catalogue``): video modes started by a block, the flippers,
-holding the ball, the weapon multiplier, the game's sounds on and off and the music's dip (no call in the game for
-them), the mode's settings rows, all its start_all modes played and a lamp being fitted (every PB lamp is).
+What a PB game cannot do is left out of the palette (``catalogue``), each with its reason (core/block_reasons.py): the
+flippers but on a FAST Neuron (the other boards switch every coil at once), the weapon multiplier, and a lamp being
+fitted (every PB lamp is).
 """
 import importlib.util
 import os
@@ -90,7 +90,8 @@ def place_name(h):
 
 #: what PB plays (pbblocks.h)
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "switch", "every", "seconds_left", "played", "ball_end",
-        "drain", "timer_done", "combo", "menu_pick", "game_mode")
+        "drain", "timer_done", "combo", "menu_pick", "game_mode",
+        "var_changed", "video_done")                                    # PAD-2369
 OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
        "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text", "hud_counter",
        "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off", "light_show",
@@ -98,10 +99,14 @@ OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_
        # PAD-2036
        "show", "game_show", "hud_gauge", "hud_progress", "menu_open", "menu_close",
        # PAD-2038
-       "place_pass")
+       "place_pass",
+       # PAD-2369
+       "online_add", "flippers")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
-          "combo_steps", "op", "menu_pick", "setting", "all_played")      # PAD-2367: the last two
-CONDS = ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played")
+          "combo_steps", "op", "menu_pick", "setting", "all_played",      # PAD-2367: the last two
+          "video_result")                                               # PAD-2369
+CONDS = ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played",
+         "video_playing")                                                # PAD-2369
 #: the game's places (the port's addr) a block needs; a game without one is offered no such block
 NEEDS = {"drain": ("live_balls",), "multiball": ("ball_set", "live_balls"), "ball_save": ("save_add",),
          "balls": ("live_balls",), "music": ("music_off", "music_on"), "jjp_lamp_fade": ("lamp_colors",),
@@ -121,7 +126,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "logn",                                      # PAD-2413: a log line of a number: its name, then the value
          "at",                                        # PAD-2392: Try it: this block runs now
          "st", "ap",                                  # PAD-2367: a setting row of the mode's, its start_all modes played
-         "hold", "hear", "duck")                      # PAD-2367: hold_ball, game_sounds, music_duck
+         "hold", "hear", "duck",                      # PAD-2367: hold_ball, game_sounds, music_duck
+         "vchg", "vdone", "vres", "vplay", "onadd", "flip")    # PAD-2369
 ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
@@ -130,27 +136,10 @@ VARS_MAX, SCRIPTS_MAX, FILES_MAX, STRIP_LAMPS, HELD_MAX, CODE_MAX = 32, 64, 16, 
 SHOWS = 8
 TEXT_MAX = 60
 HOLD_MS = (100, 5000)
-#: PAD-2036: the drawn shows (pbblocks.h's PB_FX_* in this order), the GI's settings, the menus' holds
-FX_ORDER = ("burst", "implode", "sweep_up", "sweep_down", "sweep_lr", "sweep_rl", "spin", "rainbow", "strobe",
-            "sparkle", "fire", "pulse", "chase", "fade", "bolts", "spiral_out", "spiral_in", "ripple", "bounce",
-            "fade_in", "solid")
-GI_ORDER = ("keep", "dark", "flash")
+#: PAD-2036: the menus' holds (the drawn shows' patterns and GI settings: block_modes.py FX_ORDER, GI_ORDER)
 MENU_HOLDS = ("lane", "scoop", "none")
-FX_TABLES, FX_STEPS_ALL, GI_LAMPS, XY_LAMPS, GAUGE_MAX = 24, 256, 64, 320, 12
+FX_TABLES, FX_STEPS_ALL, GI_LAMPS, XY_LAMPS = 24, 256, 64, 320
 _GI_RE = re.compile(r"(^|[^A-Z])GI([^A-Z]|$)")
-
-_SB = []
-
-
-def sb():
-    """Spike 2's blocks module (its ready-made light shows and their checks), loaded once by its path."""
-    if not _SB:
-        import sys
-        if REPO not in sys.path:
-            sys.path.append(REPO)
-        _SB.append(importlib.import_module("pinball_decryptor.plugins.stern.block_modes"))
-    return _SB[0]
-
 
 def is_gi(name):
     """A GI lamp: GI a word of its own in its name."""
@@ -185,6 +174,9 @@ def catalogue(port):
         out["ops"] = [o for o in out["ops"] if o != "show"]
     if not (port or {}).get("game_shows"):
         out["ops"] = [o for o in out["ops"] if o != "game_show"]
+    # parity: only a FAST Neuron switches a driver by itself; the other boards' one switch is every coil's (PAD-2369)
+    if (port or {}).get("proto") != "fast" or None in menu_buttons(port):
+        out["ops"] = [o for o in out["ops"] if o != "flippers"]
     if None in menu_buttons(port):
         out["hats"] = [h for h in out["hats"] if h != "menu_pick"]
         out["ops"] = [o for o in out["ops"] if o not in ("menu_open", "menu_close")]
@@ -369,15 +361,8 @@ def problems(program, names, port, files=None, marks=None):
                     out.append("%s: the light show number is 1 to %d" % (where, SHOWS))
                 elif b.get("lamps") and not strip_lamps(b, nm):
                     out.append("%s: the light show's lamps are not on %s" % (where, title))
-            if op == "show":
-                ctx = {"out": out, "program": prog}
-                sb()._check_show(b, where, ctx)
             if op == "game_show" and str(b.get("name") or "") not in ((port or {}).get("game_shows") or {}):
                 out.append("%s: %s has no light show of its own called %s" % (where, title, b.get("name") or "(none)"))
-            if op == "hud_gauge" and not 1 <= J._int(b.get("count"), 5) <= GAUGE_MAX:
-                out.append("%s: a gauge has 1 to %d pips" % (where, GAUGE_MAX))
-            if op in ("hud_gauge", "hud_progress") and not isinstance(b.get("value"), dict):
-                out.append("%s: %s has an empty slot" % (where, "Fill the gauge" if op == "hud_gauge" else "Show on the panel"))
             if op == "hud_counter" and not 1 <= J._int(b.get("counter"), 1) <= 3:
                 out.append("%s: a counter is number 1, 2 or 3" % where)
             for v in J._values({k: v for k, v in b.items() if k not in ("then", "else")}):
@@ -393,7 +378,6 @@ def problems(program, names, port, files=None, marks=None):
             J.RM.mark(at, out, *cur.pop())
     out += [p for p in place_problems(prog) if p not in out]     # PAD-2042: the Jersey Jack checks have them too
     if prog.get("shows"):
-        sb()._check_shows(prog, {"out": out, "program": prog})
         if len(prog["shows"]) > FX_TABLES:
             out.append("A mode has up to %d light shows of its own." % FX_TABLES)
     try:
@@ -472,6 +456,8 @@ class _Cfg:
         if k == "menu_pick":
             mk = self.menus.get(str(v.get("menu") or "").strip().lower())
             return "pk %d" % mk if mk is not None else "n 0"
+        if k == "video_result":                          # PAD-2369
+            return "vres %d" % {"won": 0, "score": 1, "paid": 2}.get(v.get("what"), 0)
         if k == "setting":                               # PAD-2367
             st = self.nm.setting(v.get("key"))
             return "st %d" % st if st is not None else "n 0"
@@ -498,6 +484,8 @@ class _Cfg:
         if k == "stock":
             self.stock = True
             return "stock"
+        if k == "video_playing":                         # PAD-2369
+            return "vplay"
         if k == "played":
             g = self.nm.game_mode(c.get("mode"))
             return "pl %s" % g if g else "f"
@@ -528,15 +516,14 @@ class _Cfg:
 
     def show_table(self, b):
         """A Light show block's drawn show -> its table's number (the same ready-made or own-named show: one table)."""
-        S = sb()
-        key = ("k:" + b["show"]) if b.get("show") in S.SHOWS else ("m:" + str(b.get("name") or "").strip().lower()) \
-            if b.get("show") == "mine" else None
+        J = self.J
+        key = J.show_key(b)
         if key is not None and key in self._fx_at:
             return self._fx_at[key]
-        steps = S.show_steps(b, self.prog)
+        repeat, steps = J.show_table(b, self.prog)
         if not steps:
             return -1
-        self.fx.append((max(0, min(S.REPEAT_MAX, int(S.show_repeat(b, self.prog)))), steps))
+        self.fx.append((repeat, steps))
         if key is not None:
             self._fx_at[key] = len(self.fx) - 1
         return len(self.fx) - 1
@@ -603,6 +590,10 @@ class _Cfg:
                 called = W.log_name(b, W.COND_NAME_MAX)
                 return "if %s 1 log %s 1 log %s" % (self.cond(v), text(called + " = yes"), text(called + " = no"))
             return "logn %s %s" % (text(W.log_name(b)), self.val(v))
+        if op == "online_add":                          # PAD-2369
+            return "onadd %s %s" % (text(str(b.get("count") or "").strip()), self.val(b.get("by")))
+        if op == "flippers":
+            return "flip %d" % (0 if b.get("to") == "off" else 1)
         if op == "log":
             return "log %s" % text(b.get("text"))
         if op == "unlight_mode":
@@ -645,8 +636,7 @@ class _Cfg:
             g = (self.port.get("game_shows") or {}).get(str(b.get("name") or ""))
             return "gshow %d" % g if g is not None else ""
         if op == "hud_gauge":
-            return "gauge %d %d %s" % (max(1, min(GAUGE_MAX, J._int(b.get("count"), 5))),
-                                       J._rgb(b.get("color") or "#ff7800"), self.val(b.get("value")))
+            return "gauge %d %d %s" % (J.gauge_pips(b), J._rgb(b.get("color") or J.GAUGE_COLOR), self.val(b.get("value")))
         if op == "hud_progress":
             return "prog %s" % self.val(b.get("value"))
         if op in ("menu_open", "menu_close"):
@@ -694,6 +684,12 @@ class _Cfg:
             return "ballend"
         if k == "drain":
             return "drain"
+        if k == "video_done":                           # PAD-2369
+            return "vdone"
+        if k == "var_changed":
+            i = self.var.get(h.get("var"))
+            return ("vchg %d %d %d %d" % (i, 1 if h.get("test") == "is" else 0, J._int(h.get("value"), 0), w)
+                    if i is not None else None)
         if k == "timer_done":
             t = self.timers.get(str(h.get("timer") or "").strip().lower())
             return "timer %d" % t if t is not None else None
@@ -803,7 +799,7 @@ def _fx_lines(g, port):
     """PAD-2036: the drawn shows' tables and the lamps they paint (only when a block runs one)."""
     if not g.fx:
         return []
-    S = sb()
+    J = jb()
     out = []
     xy = (port or {}).get("lamp_xy") or {}
     placed, gi = [], []
@@ -823,31 +819,21 @@ def _fx_lines(g, port):
         out.append("bgi %s" % " ".join("%d" % i for i in gi[:GI_LAMPS]))
     left = FX_STEPS_ALL
     for repeat, steps in g.fx[:FX_TABLES]:
-        steps = steps[:max(0, min(S.SHOW_STEPS, left))]
+        steps = steps[:max(0, min(J.sb().SHOW_STEPS, left))]
         left -= len(steps)
-        parts = []
-        for st in steps:
-            at = st.get("at", "center")
-            px, py = (S.PLACES.get(at) or S.PLACES["center"])[1:]
-            if at == "xy":
-                px, py = jb()._int(st.get("x"), px), jb()._int(st.get("y"), py)
-            parts.append("%d %d %d %d %d %d %d %d %d" % (
-                FX_ORDER.index(st["fx"]), max(S.STEP_MS_MIN, min(S.STEP_MS_MAX, jb()._int(st.get("ms"), 500))),
-                jb()._rgb(st.get("a")), jb()._rgb(st.get("b")), px, py,
-                max(0, min(S.FX_RATE_MAX, jb()._int(st.get("rate"), 0))),
-                GI_ORDER.index(st.get("gi")) if st.get("gi") in GI_ORDER else 0,
-                max(0, min(S.STEP_MS_MAX, jb()._int(st.get("blend"), 0)))))
+        parts = ["%d %d %d %d %d %d %d %d %d" % J.fx_row(st) for st in steps]
         out.append("bfx %d %d %s" % (repeat, len(parts), " ".join(parts)))
     return out
 
 
-def _menu_lines(prog, port):
-    """PAD-2036: the program's menus and the buttons that drive them."""
+def _menu_lines(prog, port, buttons=None):
+    """PAD-2036: the program's menus and the buttons that drive them (PAD-2369: a flippers block finds the flippers'
+    drivers by those buttons too). *buttons*: the caller's own three (Spooky's, by their places in its name table)."""
     ms = prog.get("menus") or []
-    if not ms:
+    if not ms and "flippers" not in [o for s in prog["scripts"] for o in _ops(s["do"])]:
         return []
     J = jb()
-    out = ["bbuttons %s" % " ".join("%d" % (-1 if v is None else v) for v in menu_buttons(port))]
+    out = ["bbuttons %s" % " ".join("%d" % (-1 if v is None else v) for v in buttons or menu_buttons(port))]
     for m in ms[:J.MENUS_MAX]:
         items = [i for i in m["items"] if i][:J.MENU_ITEMS_MAX] or ["OK"]
         out.append("bmenu %d %d %d %d %d %s %s" % (

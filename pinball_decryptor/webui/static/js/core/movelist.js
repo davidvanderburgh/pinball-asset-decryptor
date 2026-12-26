@@ -2,6 +2,9 @@
 //
 //   <${MoveList} as="ul" class="lg-list">${rows.map((r) => html`<li key=${r.id}>…</li>`)}<//>
 //
+// With arrive, a new row slides in as something just found (PAD-2475), and so do the rows of a list that wasn't on the page a
+// moment ago.  Pass it only when the page was already showing what it knew: rows that load with the page were not found.
+//
 // Every row needs a key of its own that goes with it when it moves: a key with the row's number in it makes a new row.
 // Not for the virtual Table (rowslide.js), nor for a list that is dragged into order (reorder.js).
 
@@ -17,16 +20,16 @@ const keysOf = (rows, into = []) => {
   return into;
 };
 
-export function MoveList({ as = "div", children, ...rest }) {
+export function MoveList({ as = "div", arrive = false, children, ...rest }) {
   const ref = useRef(null), had = useRef(null), was = useRef(null);
   const keys = keysOf(children).join("\n");
   // the page still shows the old rows while the new ones are being worked out; most redraws change no row's place
   if (ref.current && had.current !== keys && !was.current) was.current = places(ref.current);
   useLayoutEffect(() => {
+    const from = was.current || (arrive && had.current === null ? new Map() : null);
     had.current = keys;
-    const from = was.current;
     was.current = null;
-    if (from && ref.current) glide(from, ref.current, { ms: dur("--dur-slow"), easing: EASE_OUT });
+    if (from && ref.current) glide(from, ref.current, { ms: dur("--dur-slow"), easing: EASE_OUT, arrive });
   }, [keys]);
   return html`<${as} ref=${ref} ...${rest}>${children}<//>`;
 }

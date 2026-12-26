@@ -515,8 +515,15 @@ class JjpModesMixin(share("jjp", lambda: CM)):
 
     @rpc
     def jjp_blocks_playfield(self):
-        """PAD-2041: the Playfield page's field: a plain outline, its shots picked from the list beside it."""
-        return MV.plain_playfield("Jersey Jack ports have no lamp or switch places, so pick its shots from the list.")
+        """PAD-2041: the Playfield page's field: a plain outline, its shots picked from the list beside it.  PAD-2369:
+        with the lamps at their places, where a running game told PAD them (the port's ``lamp_xy``)."""
+        label = getattr(self, "_jjp_label", "")
+        xy = ((CM.load_port(label) or {}) if label else {}).get("lamp_xy") or {}
+        if xy:
+            return MV.lamp_playfield(xy, "The game's lamps where they sit on the playfield, read from the game itself. "
+                                     "Pick shots from the list.")
+        return MV.plain_playfield("PAD doesn't know where this game's lamps sit yet, so its light shows can't be drawn "
+                                  "here. They still play on the machine. Pick shots from the list.")
 
     @rpc
     def jjp_blocks_save(self, fn, program):

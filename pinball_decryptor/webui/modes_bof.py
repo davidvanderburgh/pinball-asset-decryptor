@@ -25,6 +25,7 @@ from . import emulate_bof_core as bof
 from ..plugins import mode_sounds as MSND
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
+from .modes_own import own   # PAD-2494
 from .modes_share import share
 from .modes_places import places   # PAD-2367
 from .tabs.base import rpc
@@ -33,7 +34,7 @@ from .tabs.base import rpc
 SETTINGS_KEY = "bof_modes"
 
 
-class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM)):
+class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bof", lambda: BM)):
     _bof_label = ""
     _bof_file = ""
     _bof_build = None
@@ -97,8 +98,7 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM)):
               "ports_dir": "tools/bof_emu/modes/ports", "blocks_ok": True,
               "intro": "Custom modes that run inside a Barrels of Fun game. Its own switches start them, its own "
                        "scoring pays them, and its own callouts, lamps and coils go with them. A panel over the "
-                       "game's screen shows the mode. The game's own modes go on as they were, unless a mode "
-                       "starts in the place of one.",
+                       "game's screen shows the mode. The game's own modes can be changed too.",
               "build_head": "the folder with the mode runtime and these modes, for the Multi-boot card",
               "build_tip": "Writes the folder: it takes a second",
               "groups": [{"title": g, "keys": list(ks)} for g, ks in BM.form_groups(port) if ks],
@@ -132,6 +132,7 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM)):
                                                                            "sound_file", "picture_file",
                                                                            "video_file")}
             st["check"] = self._bof_check_state()
+            st["own"] = self._bof_own()                              # PAD-2494: the game's own modes
             st["layout"] = self._bof_layout()
             st["sounds"] = self._bof_sounds_state(port)
             st["build"] = self._bof_build_state()

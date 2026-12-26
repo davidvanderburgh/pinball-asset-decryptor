@@ -1663,6 +1663,10 @@ verdict and the measurements are in `docs/plans/pad1674_video_modes_on_jjp.md`.
 
 ## The game's own modes, changed: `.stock` files (PAD-1351)
 
+The Modes page writes these files (PAD-2494): **The game's own modes**, under Your modes, on
+every maker but Stern (`core/stock_files.py`). By hand works too, and the page keeps the
+comments of a file it changes.
+
 A `<name>.stock` file in the mode folder changes one of the GAME's modes: its timer,
 its points and which shots count for it. No game code is patched; the runtime points
 a few slots of that mode's class vtable at its own functions, which call the game's.
@@ -1688,8 +1692,10 @@ shots_add = switch_ramp_right_made:target_tv
 
 Shots are the game's own shot names: on Wonka 03.03 the 41 in
 `modes/ports/Wonka-v03.03.live.json` (`ramp_left`, `loop_center`, `target_tv`,
-`g_target`, ...), or a shot's number. On a title read only statically, the runtime
-logs its shot table on the machine (`jjpmodes.log`, the `shots:` line), and
+`g_target`, ...), or a shot's number. A handler's name works on every title
+(`stock.shot_names` in the port, read off the program): in `shots_off` it is every shot
+that shares the handler, in `shots_add` the first of them. On a title read only
+statically, the runtime logs its shot table on the machine (`jjpmodes.log`, the `shots:` line), and
 `mkjjpmodes.py check` leaves shot names unchecked there. Everything the file does is
 logged with `STOCK`: each award with the game's own figure beside it, each shot let by
 or added, and when the mode starts and ends.

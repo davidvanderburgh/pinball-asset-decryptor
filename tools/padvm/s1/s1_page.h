@@ -25,14 +25,19 @@
 #define S1P_HANDICAP 1              /* PR_PAGE.rows */
 #define S1P_DIFFICULTY 2
 #define S1P_COOP 4
-#define S1P_KEYS 6                  /* hcap1-4, difficulty, coop */
+#define S1P_IDLE_ROW 8
+#define S1P_CVD 16
+#define S1P_KEYS 8                  /* hcap1-4, difficulty, coop, idle_pause, colour_blind */
 
 extern int g_rename(const char *a, const char *b) __asm__("rename");
 
-static const char *const S1P_KEY[S1P_KEYS] = {"hcap1", "hcap2", "hcap3", "hcap4", "difficulty", "coop"};
-static const signed char S1P_LOW[S1P_KEYS] = {-3, -3, -3, -3, 0, 0}, S1P_HIGH[S1P_KEYS] = {3, 3, 3, 3, 4, 2};
+static const char *const S1P_KEY[S1P_KEYS] = {"hcap1", "hcap2", "hcap3", "hcap4", "difficulty", "coop",
+                                              "idle_pause", "colour_blind"};
+static const signed char S1P_LOW[S1P_KEYS] = {-3, -3, -3, -3, 0, 0, 0, 0},
+                         S1P_HIGH[S1P_KEYS] = {3, 3, 3, 3, 4, 2, 1, 2};
 static const char *const S1P_DIFF[5] = {"VERY EASY", "EASY", "MEDIUM", "HARD", "EXTRA HARD"};
 static const char *const S1P_COOPS[3] = {"OFF", "CO-OP", "TEAMS"};
+static const char *const S1P_CVDS[3] = {"OFF", "RED-GREEN", "BLUE-YELLOW"};
 static const char S1P_HINT[] = "L:NEXT R:CHANGE L+R:SAVE";
 
 static struct {
@@ -41,12 +46,15 @@ static struct {
     volatile unsigned char open;
     int64_t held_at, last;                     /* held_at 0: the two buttons are not both held */
     struct pr_lrow lv[PR_MAX_MODES][4];        /* the game's: worked out as it starts */
-    int coop;
+    int coop, idle;
+    volatile int cvd;                          /* read on the node bus's thread too */
 } P1;
 
 static int s1p_on(int k)
 {
-    return PR_PAGE.rows & (k < 4 ? S1P_HANDICAP : k == 4 ? S1P_DIFFICULTY : S1P_COOP);
+    static const unsigned char bit[S1P_KEYS] = {S1P_HANDICAP, S1P_HANDICAP, S1P_HANDICAP, S1P_HANDICAP, S1P_DIFFICULTY,
+                                                S1P_COOP, S1P_IDLE_ROW, S1P_CVD};
+    return PR_PAGE.rows & bit[k];
 }
 static int s1p_rows(void) { int n = 0; for (int k = 0; k < S1P_KEYS; k++) n += s1p_on(k) != 0; return n; }
 static int s1p_key(int row) { for (int k = 0; k < S1P_KEYS; k++) if (s1p_on(k) && !row--) return k; return 0; }
@@ -67,6 +75,8 @@ static void s1p_take(void)
 {
     int levels = PR_PAGE.rows & (S1P_HANDICAP | S1P_DIFFICULTY);
     P1.coop = PR_PAGE.rows & S1P_COOP ? P1.v[5] : PR_DATA.coop;
+    P1.idle = PR_PAGE.rows & S1P_IDLE_ROW ? P1.v[6] : PR_DATA.idle_pause;
+    P1.cvd = PR_PAGE.rows & S1P_CVD ? P1.v[7] : PR_DATA.colour_blind;
     for (int i = 0; levels && i < PR_DATA.count && i < PR_MAX_MODES; i++) {
         const struct pr_mode *m = &PR_DATA.mode[i];
         for (int p = 0; p < 4; p++) {
@@ -80,18 +90,24 @@ static void s1p_take(void)
     }
 }
 
-/* padrules.h asks these two (PR_HOST_LEVELS) */
+/* padrules.h asks these four (PR_HOST_LEVELS) */
 static const struct pr_lrow *prh_levels(int i)
 {
     if (PR_PAGE.rows & (S1P_HANDICAP | S1P_DIFFICULTY)) return &P1.lv[i][prh_player() & 3];
     return PR_DATA.mode[i].levels ? &PR_DATA.mode[i].lv[prh_player() & 3] : 0;
 }
 static int prh_coop(void) { return P1.coop; }
+static int prh_idle(void) { return P1.idle; }
+#if S1_COLOUR
+static int prh_cvd(void) { return 0; }         /* pad_led_data recolors our lamps along with the game's */
+#else
+static int prh_cvd(void) { return P1.cvd; }
+#endif
 
 static void s1p_say(const char *what)
 {
-    SAY("%s: settings page: %s (handicap %d %d %d %d, difficulty %d, co-op %d)", S1_SLUG, what, P1.v[0], P1.v[1],
-        P1.v[2], P1.v[3], P1.v[4], P1.v[5]);
+    SAY("%s: settings page: %s (handicap %d %d %d %d, difficulty %d, co-op %d, idle pause %d, colors %d)", S1_SLUG,
+        what, P1.v[0], P1.v[1], P1.v[2], P1.v[3], P1.v[4], P1.v[5], P1.v[6], P1.v[7]);
 }
 
 /* the file: "key = number" lines. A line that is not one of ours, or a value out of range, is left at its start. */
@@ -126,7 +142,7 @@ static void s1p_load(void)
 
 static void s1p_save(void)
 {
-    char b[160];
+    char b[256];
     int n = 0, fd, changed = 0;
     for (int k = 0; k < S1P_KEYS; k++) changed |= P1.v[k] != P1.kept[k];
     if (!changed) return;
@@ -151,6 +167,8 @@ static void s1p_close(const char *why)
 {
     P1.open = P1.chord = P1.opening = 0;
     P1.held_at = 0;
+    if (PR_PAGE.rows & S1P_IDLE_ROW) P1.idle = P1.v[6];                 /* these two need no new game */
+    if (PR_PAGE.rows & S1P_CVD) P1.cvd = P1.v[7];
     s1p_say(why);
     s1p_save();
 }
@@ -210,12 +228,12 @@ static void s1p_heading(int row, char *b, unsigned cap)
 {
     int k = s1p_key(row);
     if (k < 4) g_snprintf(b, cap, "PLAYER %d HANDICAP", k + 1);
-    else g_snprintf(b, cap, "%s", k == 4 ? "MODE DIFFICULTY" : "CO-OP PLAY");
+    else g_snprintf(b, cap, "%s", k == 4 ? "MODE DIFFICULTY" : k == 5 ? "CO-OP PLAY" : k == 6 ? "INACTIVITY PAUSE" : "COLOR BLIND");
 }
 static void s1p_value(int k, int v, char *b, unsigned cap)
 {
     if (k < 4) g_snprintf(b, cap, v > 0 ? "+%d" : "%d", v);
-    else g_snprintf(b, cap, "%s", k == 4 ? S1P_DIFF[v] : S1P_COOPS[v]);
+    else g_snprintf(b, cap, "%s", k == 4 ? S1P_DIFF[v] : k == 5 ? S1P_COOPS[v] : k == 6 ? (v ? "ON" : "OFF") : S1P_CVDS[v]);
 }
 
 /* the page, the whole panel: 1 when it is open */
@@ -230,7 +248,8 @@ static int s1p_draw(uint8_t *sh)
     g_snprintf(b, sizeof b, "%d/%d", P1.row + 1, s1p_rows());
     r_words(sh, b, VMD_W - 1 - r_width(b, 1), 0, 1, 9);
     s1p_value(k, P1.v[k], b, sizeof b);
-    r_words(sh, b, (VMD_W - r_width(b, 2)) / 2, 9, 2, 15);
+    int big = r_width(b, 2) <= VMD_W - 2 ? 2 : 1;                        /* a value too wide for big letters */
+    r_words(sh, b, (VMD_W - r_width(b, big)) / 2, big == 2 ? 9 : 12, big, 15);
     r_words(sh, S1P_HINT, (VMD_W - r_width(S1P_HINT, 1)) / 2, 25, 1, 7);
     return 1;
 }

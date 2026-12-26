@@ -19,9 +19,10 @@ LOOKS = {
     "freewpc": {"order": ("handicap", "difficulty", "coop", "saved", "comp", "idle", "music", "practice", "access"),
                 "hint": (_ONE,), "choices": 7, "loud_practice": True, "plus_zero": True},
     # PAD-2450: the file with the operator's values is on the game card, so writing the card again starts them over
-    "spike1": {"order": ("handicap", "difficulty", "coop"), "hint": ("L:NEXT R:CHANGE L+R:SAVE",), "dots": True,
-               "heading": "%s  %d/%d", "short": {"difficulty": "MODE DIFFICULTY"}, "capitals": True,
-               "until_card": True},
+    # PAD-2513: no spoken scores there, so the insert colors are its one accessibility row
+    "spike1": {"order": ("handicap", "difficulty", "coop", "idle", "access"), "hint": ("L:NEXT R:CHANGE L+R:SAVE",),
+               "dots": True, "heading": "%s  %d/%d", "capitals": True, "until_card": True, "without": ("spoken",),
+               "short": {"difficulty": "MODE DIFFICULTY", "idle": "INACTIVITY PAUSE"}},
 }
 
 
@@ -82,6 +83,8 @@ def page(MJ, engine, cfg, uses_saved=False, music=()):
     rows = []
     for name in look["order"]:
         for r in _group(MJ, name, cfg, uses_saved, list(music), look):
+            if r["key"] in look.get("without", ()):
+                continue
             values, at = list(r["values"]), r["values"].index(r["default"])
             if look.get("capitals") or name == "practice" and look.get("loud_practice"):
                 values = [v.upper() for v in values]

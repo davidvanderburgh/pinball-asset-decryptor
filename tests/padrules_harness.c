@@ -2,7 +2,7 @@
  * for tests/test_pad2162_padrules.py.  Build: gcc -I<dir with padrules_data.h> -Itools/padvm tests/padrules_harness.c
  *
  * Script lines:  t <ms> (clock, then a tick)   sw <id>   gs  bs  be  tilt  ge   p <player 0..3>   np <players>
- *                b <ball>   balls <n>   busy <0|1>   nosave   panel
+ *                b <ball>   balls <n>   busy <0|1>   nosave   panel   cvd <preset> <rgb hex>
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,8 +26,10 @@ static void prh_hold(int id, int on) { printf("hold %d %d\n", id, on); }
 static void prh_sound(int id) { printf("sound %d\n", id); }
 static int prh_ball_save(int s) { if (h_nosave) return 0; printf("save %d\n", s); return 1; }
 static int prh_busy(void) { return h_busy; }
+static void prh_timers(void) { printf("timers\n"); }
 static void prh_say(const char *line) { printf("say %s\n", line); }
 
+#define PR_HOST_TIMERS
 #include "padrules.h"
 #include "padrules_data.h"
 
@@ -56,6 +58,11 @@ int main(void)
             const char *t = ""; uint32_t total = 0; int left = 0;
             int at = pr_panel(&t, &total, &left);
             printf("panel %d %s %u %d\n", at, t ? t : "", total, left);
+        }
+        else if (!strcmp(cmd, "cvd")) {
+            unsigned rgb = 0;
+            sscanf(line, "%*s %*d %x", &rgb);
+            printf("%06X\n", pr_cvd(rgb, (int)v));
         }
         else if (!strcmp(cmd, "lit")) printf("lit %ld %d\n", v, pr_lamp_state((int)v));
         fflush(stdout);

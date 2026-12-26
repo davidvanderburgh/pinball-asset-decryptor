@@ -252,13 +252,14 @@ Barrels of Fun, American Pinball, Dutch Pinball, Pinball Brothers, Pedretti
 and Spooky games can be saved too, on Windows:
 
 - **Tick Allow save states before you start the game.** It is on by default,
-  except for Spooky.
+  except for Barrels of Fun and Spooky.
 - **The processor draws a game started this way,** not the graphics card. A
   game with heavy 3D graphics runs slower. Untick it for full speed.
 - **Save now** and **Load** are on the tab. A load works with no game
   running as well.
-- **Most saves are 50–550 MB** and take under a minute. Rick and Morty's is
-  about 2 GB and takes two minutes.
+- **Most saves are 50 MB to 1 GB** and take under a minute. Rick and Morty's is
+  about 2 GB and takes two minutes. Predator needs about 11 GB free while it
+  saves, for a file of about 320 MB.
 - Spooky's older DMD games (Rob Zombie, Domino's and The Jetsons) can't be
   saved.
 

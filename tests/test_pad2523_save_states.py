@@ -21,7 +21,7 @@ BASH = shutil.which("bash")
 
 #: maker -> (core module, rigs, ticked to begin with, sound follows live)
 MAKERS = {
-    "bof": ("emulate_bof_core", "bof", True, False),
+    "bof": ("emulate_bof_core", "bof", False, False),
     "spooky": ("emulate_spooky_core", "spooky", False, True),
     "ap": ("emulate_ap_core", "ap", True, True),
     "pb": ("emulate_pb_core", "pb,pbio", True, True),
@@ -216,3 +216,27 @@ rm -rf "$W"
     assert len(re.findall(r"^total\|", o, re.M)) == 1
     assert "label=new name" in o and "gone" in o and "kept" in o
     assert "bad=0" not in o and "rig=2" in o
+
+
+def test_a_saved_dutch_pinball_window_has_its_keys(tmp_path, monkeypatch):
+    """Its rig keeps a key per switch, not a key map like the others."""
+    import json
+    import sys
+    monkeypatch.setattr(sys, "path", [os.path.join(TOOLS, "xbox_emu")] + sys.path)
+    boxview = importlib.import_module("boxview")
+    table = tmp_path / "switches.json"
+    table.write_text(json.dumps({"switches": [
+        {"n": 4, "key": "1"}, {"n": 7, "key": "LShift"},
+        {"n": 8, "key": "LShift"}, {"n": 9, "key": ""}]}))
+    got = {tuple(k["codes"]): k["ns"] for k in boxview.keymap_from_dp(str(table))}
+    assert got == {("Digit1", "Numpad1"): [4], ("ShiftLeft",): [7, 8]}
+
+
+@pytest.mark.skipif(BASH is None, reason="needs bash")
+def test_a_barrels_of_fun_window_is_titled_with_the_games_name():
+    rigs = _read("tools", "xbox_emu", "boxrigs.sh")
+    assert "box_name" in rigs
+    for script in ("box.sh", "boxsave.sh"):
+        assert "$(box_name)" in _read("tools", "xbox_emu", script)
+    dune = _read("tools", "bof_emu", "profiles", "dune.json")
+    assert re.search(r'^ "title": "Dune",$', dune, re.M)

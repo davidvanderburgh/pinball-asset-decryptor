@@ -126,7 +126,7 @@ if [ "$RC" != 0 ]; then
     box_kill
     exit "$RC"
 fi
-NAME=$(box_state title_name); NAME=${PAD_TITLE:-${NAME:-$(box_state title)}}
+NAME=$(box_name); NAME=${PAD_TITLE:-${NAME:-$(box_state title)}}
 rm -f "$BOX/starting"
 [ "$VISIBLE" = 1 ] && box_view "$NAME"
 RIGBOARD_ROOT=$(head -1 <<< "$R_RIGS") rigboard_post "$R_RIG" "$BOX_SLOT" "$(box_pid)" "$(box_state build)" "$NAME" "$VISIBLE" "$AUDIO"

@@ -79,6 +79,11 @@ box_sound() {               # <audio 0|1>
             python3 -u "$PLAYER" "$@" 3>&-; sleep 0.5; done' box_sound "${a[@]}" \
         < /dev/null > "$BOX/sound.log" 2>&1
 }
+box_name() {                # the game's name as people write it, "" if the rig has none
+    [ "$R_RIG" != bof ] || { sed -n 's/^ *"title": *"\([^"]*\)".*/\1/p' \
+        "$XBOX_TOOLS/../bof_emu/profiles/$(box_state title).json" 2>/dev/null | head -1; return; }
+    box_state title_name
+}
 box_view() {                # <title>: the window onto the hidden picture
     [ -f "$BOX/boxed" ] || return 0
     if [ "$R_RIG" = pedretti ]; then        # it draws into a file: its own window shows that

@@ -26,7 +26,7 @@ if [ -z "$INIT" ]; then
     echo "No game is running."; exit 1
 fi
 [ -f "$BOX/rc" ] || { echo "The game is still starting. Save once it is up."; exit 1; }
-KEY=$(box_state title); BUILD=$(box_state build); NAME=$(box_state title_name)
+KEY=$(box_state title); BUILD=$(box_state build); NAME=$(box_name)
 # (American Pinball names its games for people, or not at all)
 [ "$R_RIG" != ap ] || { NAME=$KEY; KEY=${BUILD%%_*}; }
 [ -n "$KEY" ] || { echo "No game is running."; exit 1; }

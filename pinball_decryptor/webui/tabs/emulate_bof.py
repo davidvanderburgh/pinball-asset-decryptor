@@ -122,6 +122,8 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, TabService):
     # save states (webui/box_saves.py)
     SLOTS_LOG = "BoF"
     BOX_RIGS = "bof"
+    #: Dune falls from 50-90 pictures a second to about 20 drawn by the processor
+    SAVES_DEFAULT = False
     SAVES_LIVE_SOUND = False
     _box_core = bof
 

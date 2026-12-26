@@ -12,6 +12,7 @@ It ends with the box.
 """
 import argparse
 import ctypes as C
+import json
 import os
 import re
 import struct
@@ -128,12 +129,29 @@ class Board:
         return ""
 
 
+def keymap_from_dp(table):
+    """Dutch Pinball's table names each switch's own key; one key may hold two
+    switches (a flipper and its upper flipper)."""
+    sys.path.insert(0, os.path.join(TOOLS, "dp_emu"))
+    from dppf import key_codes
+    with open(table, encoding="utf-8") as f:
+        rows = json.load(f)["switches"]
+    ns = {}
+    for s in rows:
+        if s.get("key"):
+            ns.setdefault(s["key"], []).append(s["n"])
+    return [{"codes": key_codes(k), "ns": n, "action": None} for k, n in ns.items() if key_codes(k)]
+
+
 def keymap(rig_name, rig):
     try:
         if rig_name == "bof":
             with open(os.path.join(rig, "title"), encoding="utf-8") as f:
                 return gamekeys.keymap_from_bof(f.read().strip())
-        return gamekeys.keymap_from_table(os.path.join(rig, "switches.json"))
+        table = os.path.join(rig, "switches.json")
+        if rig_name == "dp":
+            return keymap_from_dp(table)
+        return gamekeys.keymap_from_table(table)
     except (OSError, ValueError, KeyError, ImportError) as e:
         print("boxview: no keys: %s" % e, flush=True)
         return []

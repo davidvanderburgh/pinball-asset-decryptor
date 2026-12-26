@@ -614,6 +614,9 @@ CANT = [
     ("See it in the game", {"CGC"},
      "a Chicago Gaming game's modes can only play the game's own sounds, so they can't play a file "
      "of your own"),
+    ("See it in the game", {"Pedretti"},
+     "a Pedretti game's modes can only play the game's own sounds, so they can't play a file of "
+     "your own"),
 ]
 
 

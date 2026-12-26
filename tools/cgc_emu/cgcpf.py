@@ -4,8 +4,8 @@ switch, the lamps the game lights, the coin door, the balls.
 
 It is tools/ap_emu/appf.py's window (the Stern one's page) on these rigs'
 ctl.sh; tools/pb_emu/pbpf.py does the same for Pinball Brothers.  --rig says
-which rig: cgc (tools/cgc_emu, the WPC remakes) or cgcpf (tools/cgcpf_emu,
-Pulp Fiction).
+which rig: cgc (tools/cgc_emu, the WPC remakes), cgcpf (tools/cgcpf_emu,
+Pulp Fiction) or pedretti (tools/pedretti_emu, Tales of the Arabian Nights).
 """
 import argparse
 import json
@@ -19,7 +19,8 @@ sys.path.insert(0, os.path.join(TOOLS, "ap_emu"))
 import appf  # noqa: E402  (the AP window this one is)
 
 GEOM_FILE = os.path.join(os.path.expanduser("~"), ".pad_cgc_switches.json")
-RIGS = {"cgc": HERE, "cgcpf": os.path.join(TOOLS, "cgcpf_emu")}
+RIGS = {"cgc": HERE, "cgcpf": os.path.join(TOOLS, "cgcpf_emu"),
+        "pedretti": os.path.join(TOOLS, "pedretti_emu")}
 
 
 class Rig(appf.Rig):

@@ -66,6 +66,7 @@ PROJECT_FIELDS = (
     ("spooky_emulate_file", "spooky_emulate_file_var", "path", ""),
     ("pb_emulate_file", "pb_emulate_file_var", "path", ""),
     ("cgc_emulate_file", "cgc_emulate_file_var", "path", ""),
+    ("pedretti_emulate_file", "pedretti_emulate_file_var", "path", ""),
     ("compare_a", "compare_a_var", "path", ""),
     ("compare_b", "compare_b_var", "path", ""),
     ("partition_image", "partition_image_var", "path", ""),
@@ -1155,7 +1156,7 @@ class App:
             "emulate_card", "emulate_savestates", "emulate_overrides",
             "jjp_emulate_iso", "spike1_emulate_card",
             "bof_emulate_fun", "spooky_emulate_file",
-            "pb_emulate_file", "cgc_emulate_file") if k in settings}
+            "pb_emulate_file", "cgc_emulate_file", "pedretti_emulate_file") if k in settings}
         mfr = getattr(self, "_current_mfr", None)
         section = (settings.get("manufacturers") or {}).get(
             getattr(mfr, "key", ""), {}) if mfr is not None else {}
@@ -9852,6 +9853,13 @@ class App:
         if cgc_var is not None:
             try:
                 self._settings["cgc_emulate_file"] = cgc_var.get().strip()
+            except Exception:
+                pass
+        # The Pedretti Gaming emulator's update, likewise (PAD-2510).
+        ped_var = getattr(self.window, "pedretti_emulate_file_var", None)
+        if ped_var is not None:
+            try:
+                self._settings["pedretti_emulate_file"] = ped_var.get().strip()
             except Exception:
                 pass
         # Every per-project field, globally: the fallback for having no

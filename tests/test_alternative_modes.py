@@ -206,12 +206,15 @@ def test_the_online_coop_row_compiled(tmp_path):
     R._cc()                                             # skips with no ELF toolchain (Windows, macOS)
     src = _src()
     i = src.index("#define FEED_TYPES ")
-    defs = "\n".join([src[i:src.index("\n", src.index("#define FEED_RANK_CHALLENGE", i))],   # FEED_COUNTS too
+    n = src.index("#define NM_NAME_MAX ")
+    defs = "\n".join([src[n:src.index("\n", n)],
+                      src[i:src.index("\n", src.index("#define FEED_RANK_CHALLENGE", i))],   # FEED_COUNTS too
                       F._struct(src, "feed_report")])
     fns = "\n".join(R._lift(src, sig) for sig in (
         "static int str_eq(const char *a, const char *b)",
         "static int feed_fmt(char *b, unsigned long cap, const char *f, ...)",
         "static unsigned feed_json_str(char *out, unsigned cap, const char *s)",
+        "static int nm_json(char *out, unsigned cap, const char name[4][NM_NAME_MAX], unsigned n)",   # PAD-2467
         "static unsigned feed_json(char *out, unsigned cap, const struct feed_report *r, const char *title,",
         "static int feed_count_name_ok(const char *s)",
         "static int feed_count_add(struct feed_report *r, const char *name, long long n)",

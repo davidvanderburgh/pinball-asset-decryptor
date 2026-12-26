@@ -375,6 +375,7 @@ def test_a_spooky_boards_lights_are_read_from_the_rigs_state(tmp_path):
     assert lamps.tick() == now
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_only_the_lights_that_lit_are_shown_when_nothing_says_where_they_sit(tmp_path):
     spool = tmp_path / "s"
     _spool(spool)

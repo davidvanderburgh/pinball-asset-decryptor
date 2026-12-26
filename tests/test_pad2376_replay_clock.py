@@ -118,6 +118,58 @@ def test_a_short_nap_ends_in_a_hold_only_where_asked(tmp_path):
     assert 10 <= n["1"] <= 40
 
 
+@linux
+def test_no_clock_ever_steps_back(tmp_path):
+    """A Godot game whose raw clock went back a microsecond in a hold never ran
+    another physics tick, so a Barrels of Fun replay was deaf after its first pause."""
+    src = tmp_path / "back.c"
+    src.write_text("""#include <pthread.h>
+#include <stdio.h>
+#include <time.h>
+static int back[12];
+static volatile int over;
+static void *run(void *a)
+{
+    int c = (int)(long)a;
+    struct timespec t;
+    long long was = 0, now;
+    while (!over) {
+        clock_gettime(c, &t);
+        now = t.tv_sec * 1000000000LL + t.tv_nsec;
+        if (now < was) back[c]++;
+        was = now;
+    }
+    return 0;
+}
+int main(void)
+{
+    static const int clks[] = { 0, 1, 4, 5, 6, 7 };
+    pthread_t th[6];
+    int i;
+    for (i = 0; i < 6; i++) pthread_create(&th[i], 0, run, (void *)(long)clks[i]);
+    puts("on"); fflush(stdout);
+    getchar();
+    over = 1;
+    for (i = 0; i < 6; i++) pthread_join(th[i], 0);
+    for (i = 0; i < 6; i++) printf("%d:%d ", clks[i], back[clks[i]]);
+    return 0;
+}
+""")
+    exe = tmp_path / "waitsgame"
+    subprocess.run(["gcc", "-O1", "-w", "-o", str(exe), str(src), "-lpthread"], check=True)
+    replayclock.make(str(tmp_path / "blk"))
+    b = replayclock.Block(str(tmp_path / "blk"))
+    p = subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                         env=_env(tmp_path / "blk"))
+    assert p.stdout.readline() == "on\n"
+    for _ in range(12):
+        for k in (1, 0, 4, 1, 2, 0):
+            b.request(k) if k else b.hold()
+            time.sleep(0.03)
+    out = p.communicate("\n", timeout=30)[0]
+    assert out.split() == ["0:0", "1:0", "4:0", "5:0", "6:0", "7:0"]
+
+
 def test_the_jjp_rig_asks_for_naps():
     sh = (ROOT / "tools" / "jjp_emu" / "run_game.sh").read_text(encoding="utf-8")
     assert "PAD_SPEED_NAPS=1" in sh and "PAD_SPEED_EXE=/game" in sh

@@ -66,6 +66,8 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+int sched_yield(void);
+
 extern int *__errno_location(void);
 extern int prctl(int, unsigned long, unsigned long, unsigned long, unsigned long);
 
@@ -252,29 +254,55 @@ static volatile unsigned w_seen = 1000;    /* the request last acted on */
 
 static void wt_rearm(unsigned was, unsigned now);
 
-static long long warp_off(long long P)
-{
-    unsigned s, k;
-    long long pa, d0;
-    do {
-        s = w_seq;
-        __sync_synchronize();
-        pa = w_pa; d0 = w_d0; k = w_k;
-        __sync_synchronize();
-    } while ((s & 1u) || s != w_seq);
-    return d0 + ((long long)k - 1000LL) * (P - pa) / 1000LL;
-}
-
 static long long warp_P(void)
 {
     return real_clk_us(1) - (long long)pause_total_ms() * 1000LL;
 }
 
+/* The game's MONOTONIC. It never steps back, not by a microsecond: a Godot game
+ * whose frame came out shorter than nothing wrapped its physics timer and never
+ * ticked again (PAD-2376). So the reading is taken inside the sequence, one
+ * older than a change counts as the change, and the +1 covers the nanoseconds
+ * the real clock gave before the warp was on. */
+static long long warp_mono(void)
+{
+    unsigned s, k;
+    long long P, pa, d0;
+    do {
+        s = w_seq;
+        __sync_synchronize();
+        P = warp_P();
+        pa = w_pa; d0 = w_d0; k = w_k;
+        __sync_synchronize();
+    } while ((s & 1u) || s != w_seq);
+    if (P < pa) P = pa;
+    return P + d0 + ((long long)k - 1000LL) * (P - pa) / 1000LL + 1;
+}
+
+/* How far another clock is ahead of MONOTONIC, measured once and kept: two
+ * clocks read one after the other would jitter against each other, and in a
+ * hold that is a clock going back. MONOTONIC is read first, so what the game
+ * was told before is never ahead of what it is told now. */
+static long long clk_ahead(int clk)
+{
+    static long long ahead[12];
+    static volatile int known[12];     /* 1 while it is measured, 2 once it stands */
+    if (known[clk] != 2) {
+        if (__sync_bool_compare_and_swap(&known[clk], 0, 1)) {
+            long long m = real_clk_us(1);
+            ahead[clk] = real_clk_us(clk) - m + 1;
+            __sync_synchronize();
+            known[clk] = 2;
+        } else {
+            while (known[clk] != 2) sched_yield();
+        }
+    }
+    return ahead[clk];
+}
+
 static long long game_clk_us(int clk)
 {
-    long long P = warp_P();
-    if (clk == 1) return P + warp_off(P);
-    return real_clk_us(clk) - (long long)pause_total_ms() * 1000LL + warp_off(P);
+    return clk == 1 ? warp_mono() : warp_mono() + clk_ahead(clk);
 }
 
 static unsigned speed_clamp(unsigned k)
@@ -302,10 +330,13 @@ static void warp_poll(void)
     if (req == w_seen) return;
     if (__sync_lock_test_and_set(&w_lock, 1)) return;
     if (req != w_seen) {
-        long long P = warp_P(), d = warp_off(P);
+        long long P, d;
         unsigned was = w_k;
         w_seq++;
         __sync_synchronize();
+        P = warp_P();
+        if (P < w_pa) P = w_pa;
+        d = w_d0 + ((long long)was - 1000LL) * (P - w_pa) / 1000LL;
         w_pa = P; w_d0 = d; w_k = req;
         __sync_synchronize();
         w_seq++;

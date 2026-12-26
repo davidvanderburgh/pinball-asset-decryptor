@@ -70,7 +70,7 @@ public static class Glue {
     static List<Sw> sw;
     static Dictionary<string, string> paths;
 
-    static ed G { get { return switches.game; } }
+    internal static ed G { get { return switches.game; } }
 
     // ---- PAD-2368: the game's own modes, changed (PadStock.cs)
     static Detour stockScore;

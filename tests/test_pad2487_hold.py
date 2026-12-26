@@ -316,6 +316,11 @@ def _ports():
                 yield os.path.join(ROOT, d, f)
 
 
+#: modes these two make while the game runs, so the port's list (read from the files) has not got them
+RUN_TIME = {"halloween_78": {"wizardMode", "TheNight", "firstkillMode"},
+            "ultraman": {"wizardMode", "UltraBrothers", "Neronga"}}
+
+
 def test_every_held_name_is_one_the_port_has():
     seen, newest = set(), {}
     for f in _ports():      # an older build can lack a mode a newer one has: the runtime skips it (pad_hold.gd)
@@ -331,7 +336,9 @@ def test_every_held_name_is_one_the_port_has():
         seen.add(port["game"])
         if port["game"] in ("legends_of_valhalla", "big_lebowski"):     # the names are its flags, or families
             continue
-        have = set(port.get("game_modes") or ())
+        if port["game"] == "evil_dead":         # its port lists none: they are the titles of its mode classes
+            continue
+        have = {re.sub(r"<[^>]+>", "", n) for n in port.get("game_modes") or ()} | RUN_TIME.get(port["game"], set())
         assert [n for n in GH.names(port) if n not in have and not n.startswith("Film")] == [], f
     assert seen and seen <= set(GH.HOLDS)
 
@@ -356,6 +363,16 @@ def test_the_godot_hold_has_a_door_for_every_name_on_the_lists():
         if game == "legends_of_tera":
             named |= toons
         assert named == set(GH.names({"game": game})), game
+
+
+@pytest.mark.parametrize("game, src", [("halloween_78", "pc"), ("ultraman", "pc"), ("texas_chainsaw", "pc"),
+                                       ("evil_dead", "ed"), ("beetlejuice", "bj"), ("scooby_doo", "scooby")])
+def test_the_unity_hold_has_a_door_for_every_name_on_the_lists(game, src):
+    with open(os.path.join(MODES, "unity", "hold_%s.cs" % src), encoding="utf-8-sig") as f:
+        text = f.read()
+    missing = [n for n in GH.names({"game": game}) if '"%s"' % n not in text and not re.search(
+        r'"[^"\n]*(?:^|, ?|")%s(?:"|, ?)' % re.escape(n), text)]
+    assert missing == []
 
 
 def test_pinheck_holds_all_of_its_modes_or_none():

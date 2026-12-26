@@ -115,6 +115,46 @@ HOLDS = {
         "multiballs": ("championmb", "encore", "hunter", "redmb", "roadie", "stage_set", "wembley"),
         "modes": ("frenzy", "super_pops", "super_spinner", "autograph_hunt", "instrument_jackpot", "magic"),
     },
+    # Halloween's and Ultraman's night and first modes are the same places under names of their own
+    "halloween_78": {
+        "multiballs": ("houseMode", "hedgemode", "middleplayfieldmode", "captureball", "pumpkinMultiball", "wizardMode",
+                       "TheNight"),
+        "modes": ("stalkerMode", "incidentalSelect", "incidentalmode", "bloodStoreMode", "bloodMode",
+                  "drivetheevilback", "firstkillMode"),
+    },
+    "ultraman": {
+        "multiballs": ("houseMode", "hedgemode", "middleplayfieldmode", "captureball", "pumpkinMultiball", "wizardMode",
+                       "UltraBrothers"),
+        "modes": ("stalkerMode", "incidentalSelect", "incidentalmode", "bloodStoreMode", "bloodMode",
+                  "drivetheevilback", "Neronga"),
+    },
+    "evil_dead": {
+        "multiballs": ("Boomstick Multiball", "Cabin Multiball", "Cheryl Multiball", "Henrietta Multiball",
+                       "Deadite Frenzy", "Double Deadites", "Destroy the Book", "Hail to the King",
+                       "Hero from the Sky", "Kandarian Demon", "Midnight Madness"),
+        "modes": ("Evil Awakens", "Hacked to Bits", "It Won't Let Us Leave", "Undying Love", "Chased By Evil",
+                  "Hello Lover", "Give Me Back My Hand", "Evil Ash", "Sanity Laughing", "Mirror Mirror",
+                  "Kitchen Fight", "Delta 88", "Video Mode"),
+    },
+    "texas_chainsaw": {
+        "multiballs": ("hookLockMB", "dinnerMode", "kirkMode", "gasChaseMode", "sallyMode"),
+        "modes": ("characterSelectMode", "cookMode", "familyMode", "franklinMode", "gasStationMode", "grandpaMode",
+                  "graveMode", "hitchhikerMode", "jerryMode", "leatherfaceMode", "mystery", "pamMode", "storeMode",
+                  "woodsChaseMode", "doorMode"),
+    },
+    "beetlejuice": {
+        "multiballs": ("INFERNO ROOM", "IT'S SHOWTIME!", "SINGING IN THE STAIRWELL", "HEAD SHRINK", "DAY-O DINNER",
+                       "NOW SERVING MULTIBALL", "GHOSTS IN SHEETS", "SANDWORM MULTIBALL", "HUNGRY HUNGRY SANDWORMS"),
+        "modes": ("OTHO'S SEANCE", "AS SEEN ON TV", "CHARADES", "GRAVE DIG", "'TIL DEATH", "BEETLE SNAKE",
+                  "MEDDLING REMODELING", "NoFeet", "FlySwat", "MYSTERY AWARD", "SHOOTING GALLERY", "SCARE THE DEETZ",
+                  "GUT PUNCH", "WALK WITH RHYTHM", "SHARP SHOOTER"),
+    },
+    "scooby_doo": {
+        "multiballs": ("CUTLER MULTIBALL", "GANGS ALL HERE", "MYSTERY MACHINE MULTIBALL", "SCOOBY SNACK MULTIBALL"),
+        "modes": ("CHASING CHARLIE", "MINER", "CREEPER", "SPACE KOOK", "ZOMBIE", "CUTLER", "BLACK KNIGHT",
+                  "WOULD HAVE GOTTEN AWAY", "WHERE ARE YOU", "VELMA", "FRED", "SHAGGY", "SCOOBY", "DAPHNE",
+                  "MYSTERY AWARD", "TOPPER VIDEO", "SNOW GHOST", "REDBEARD HENCHMEN"),
+    },
 }
 #: games that hold all of their modes and multiballs or none: their program names none of them
 WHOLE = ("jetsons", "dominos", "rob_zombie")

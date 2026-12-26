@@ -61,6 +61,7 @@ var trace_lamps := false   # PAD-1508 proof runs: what a lamp_pattern puts, in t
 var video = null           # PAD-1675: the video mode playing (pad_video.gd), if one is
 var PadVideo = null
 var stock = null           # PAD-2368: the .stock files (pad_stock.gd), when the build has any
+var hold = null            # PAD-2487: the game's own modes held off while ours run (pad_hold.gd), when the title can
 var PadBlocks = null       # PAD-2039: modes made of blocks (pad_blocks.gd), loaded when a mode has a .blk
 var blocks = null          # its player over every blocks mode
 var clock_was := 0           # PAD-2392: now_ms, which never goes back
@@ -195,6 +196,7 @@ func _ready() -> void:
 	plog("loaded: PadModes runtime %s from %s, engine %s, game %s %s" % [VERSION,
 		get_script().resource_path, Engine.get_version_info().string, _Game.game_title, _game_version()])
 	_health()
+	bt_setup()                                       # PAD-2373: remote buttons
 	_find_fonts()
 	load_modes()
 	_clips_join()                                    # PAD-2135: random clips
@@ -347,7 +349,11 @@ func load_modes() -> void:
 		if blocks.modes.is_empty():
 			blocks = null
 	sv_ready()              # PAD-2133: the Saved Progress row and its store
-	if (blocks != null and blocks.claims()) or all.any(func(x): return not x["in_place"].is_empty()):
+	if FileAccess.file_exists(here.path_join("pad_hold.gd")):      # PAD-2487
+		hold = load(here.path_join("pad_hold.gd")).new()
+		hold.setup(self, title)
+	if (blocks != null and blocks.claims()) or (hold != null and hold.on) \
+			or all.any(func(x): return not x["in_place"].is_empty()):
 		_place_install()
 	var ps = load(here.path_join("pad_stock.gd")) if FileAccess.file_exists(here.path_join("pad_stock.gd")) else null
 	if ps != null and stock == null:      # PAD-2368: the game's own modes, changed
@@ -1045,7 +1051,13 @@ func _blocked(m: Dictionary) -> String:
 			return "inside names no mode of ours"
 		if not p["running"]:
 			return "it runs inside %s, which is not running" % p["name"]
-	return ""
+	var other := _game_mode(m)
+	return "the game's %s is running" % other if other != "" else ""
+
+
+# PAD-2487: the game's own mode m waits for, or "" (game_modes, hold_multiballs, allow_game_modes)
+func _game_mode(m: Dictionary) -> String:
+	return hold.busy(m) if hold != null else ""
 
 
 # start_also (PAD-1508): a hit of one of its lines' switches counts, in any order
@@ -1108,7 +1120,7 @@ func _earned(m: Dictionary, why: String) -> void:
 # PAD-2367: a switch hit: the starts waiting for a ball there. One is only for the player (or team) who earned it.
 func _ball_at(sw) -> void:
 	for m in all:
-		if m["pending"] == "" or m["running"] or not (sw in m["start_at"]):
+		if m["pending"] == "" or m["running"] or not (sw in m["start_at"]) or _game_mode(m) != "":
 			continue
 		var why: String = m["pending"]
 		var side := co_side(_Game.current_player_index)
@@ -1203,7 +1215,8 @@ func _rules() -> void:
 		score = co_side_score(player)
 		player = co_side(player)
 	for m in all:
-		if m["start_score"] > 0 and score >= m["start_score"] and not m["score_fired"].has(player):
+		if m["start_score"] > 0 and score >= m["start_score"] and not m["score_fired"].has(player) \
+				and _game_mode(m) == "":
 			m["score_fired"][player] = true
 			_fire(m, "start_score %d reached (%d%s)" % [m["start_score"], score, ", the team's scores" if co_game != 0 else ""])
 	var extra := _extra_earned()
@@ -1219,9 +1232,14 @@ func _rules() -> void:
 			mb_was = true
 	else:
 		mb_since = 0.0
-		if mb_was and in_play >= 0:
+		if mb_was and in_play >= 0 and not (hold != null and hold.any_multiball()):
 			mb_was = false
 			_event("multiball_end")
+	for m in all:      # PAD-2487: game_modes = end
+		if m["running"] and hold != null and m["game_modes"] == "end":
+			var other := _game_mode(m)
+			if other != "":
+				_stop(m, "the game's %s started" % other)
 	var want := false
 	for m in all:
 		if not m["start_after"].is_empty():
@@ -1432,6 +1450,8 @@ func _start(m: Dictionary) -> void:
 	m["mx_heard"] = m["heard"]
 	m["mx_duck"] = m["duck"]
 	m["started_at"] = now_ms() / 1000.0
+	if hold != null:
+		hold.begin(m)      # PAD-2487
 	if m["hold"]:      # PAD-2367: before anything of the mode's asks for a ball
 		hb_hold(m)
 	mx_tick(0.0)      # the game's sounds go down before the mode's first one plays
@@ -1526,6 +1546,8 @@ func _stop(m: Dictionary, why: String) -> void:
 		video = null
 		p.finish(why if why != "" else "the mode ended", not (why in ["won", "lost"]))
 	m["running"] = false
+	if hold != null:
+		hold.over(m)        # PAD-2487
 	st_ran(m)           # PAD-2367
 	if hb_by == m:
 		hb_release("the mode ended")
@@ -1597,7 +1619,11 @@ func _voice_poll() -> void:
 
 
 func _process(delta: float) -> void:
+	if bt_on:
+		bt_tick()           # PAD-2373
 	snd_tick()          # PAD-2134: ours in place of the game's voice and music
+	if hold != null:
+		hold.tick()         # PAD-2487
 	if ls != null:
 		ls.tick()           # PAD-2358
 	if not clip_players.is_empty():
@@ -4754,13 +4780,17 @@ func place_hold(name) -> bool:
 		var no := _blocked(m)
 		if no != "":
 			plog("%s: the game's %s started as it always does - ours not started (%s)" % [m["name"], key, no])
+			if hold != null:
+				hold.came(k)      # PAD-2487
 			return false
 		plog("%s: the game's %s held off - ours starts in its place" % [m["name"], key])
 		_earned(m, "in the place of %s" % key)
 		return true
-	if blocks == null:
-		return false
-	return blocks.place(key, func(): _place_go(key))
+	if blocks != null and blocks.place(key, func(): _place_go(key)):
+		return true
+	if hold != null:
+		hold.came(k)      # PAD-2487
+	return false
 
 
 # a game mode's name as in_place_of and the game compare it (case and spaces aside)
@@ -7577,3 +7607,119 @@ func ac_tick() -> void:
 			ac_busy_to = now + st.get_length() + AC_GAP
 		if ac_q.is_empty():
 			plog("spoken scores: %d words played" % ac_n)
+
+
+# ================================================================================== PAD-2373: remote buttons
+# The app, over the machine's own remote access, writes "<deadline> [sure] <button> ..." into BT_CTL and the game hears
+# those buttons as pressed until the deadline (uptime in 1/100 s); what it is and why it is safe is told in
+# tools/jjp_emu/pad_buttons.h, whose words this reads.  Off unless modes/buttons.cfg says "remote_buttons = on"; the same
+# file names the game's own switches ("enter = enter", and "door = interlock 0": the door switch, and whether it is
+# active with the door open).
+const BT_CTL := "/dev/shm/pad-buttons"
+const BT_STATE := "/dev/shm/pad-buttons.state"
+const BT_MAX_CS := 300
+const BT_NAMES := ["back", "minus", "plus", "enter", "start", "left", "right"]
+var bt_on := false
+var bt_sw := {}             # the button -> its switch
+var bt_down := {}
+var bt_door := -1           # the door switch, and what it reads with the door open
+var bt_door_open := false
+var bt_no_door := true
+var bt_said := 0
+var bt_known := 0            # when the board had told the game its switches: until then every switch reads 0
+var bt_was := ""
+
+
+func bt_setup() -> void:
+	var cfg := {}
+	var f := FileAccess.open(dir.path_join("buttons.cfg"), FileAccess.READ)
+	if f == null:
+		return
+	while not f.eof_reached():
+		var kv := f.get_line().get_slice("#", 0).split("=")
+		if kv.size() == 2:
+			cfg[kv[0].strip_edges()] = kv[1].strip_edges().split(" ", false)
+	f.close()
+	if " ".join(cfg.get("remote_buttons", PackedStringArray())) != "on":
+		return
+	if not _Hw.has_method("_process_data_received") or not (("working_inbound" if host == "gdtoons" else "incoming_data") in _Hw):
+		plog("remote buttons: off, this game reads its board another way")
+		return
+	var by := {}
+	for n in _Switches.items:
+		by[str(_Switches.items[n].name)] = int(n)
+	for n in BT_NAMES:
+		if cfg.has(n) and cfg[n].size() > 0 and by.has(cfg[n][0]):
+			bt_sw[n] = by[cfg[n][0]]
+	if cfg.has("door") and cfg["door"].size() > 1:
+		bt_no_door = false          # a door the game does not have stays shut
+		bt_door = by.get(cfg["door"][0], -1)
+		bt_door_open = cfg["door"][1] == "1"
+	bt_on = true
+	plog("remote buttons: on, %s, %s" % [" ".join(bt_sw.keys()) if not bt_sw.is_empty() else "no button found",
+		"no door switch" if bt_no_door else "only while the coin door is open"])
+
+
+func bt_door_word(now: int) -> String:
+	if bt_no_door:
+		return "none"
+	if bt_known == 0 and _Hw.switch_states.any(func(v): return bool(v)):
+		bt_known = now
+	if bt_known == 0 or now - bt_known < 100 or bt_door < 0 or bt_door >= _Hw.switch_states.size():
+		return "shut"
+	return "open" if bool(_Hw.switch_states[bt_door]) == bt_door_open else "shut"
+
+
+func bt_wanted(door: String, now: int) -> Array:
+	var f := FileAccess.open(BT_CTL, FileAccess.READ) if FileAccess.file_exists(BT_CTL) else null
+	if f == null:
+		return []
+	var words := f.get_line().left(160).split(" ", false)
+	f.close()
+	if door == "shut" or words.size() < 2 or not words[0].is_valid_int():
+		return []
+	var left := words[0].to_int() - now
+	if left <= 0 or left > BT_MAX_CS or (door == "none" and not words.has("sure")):
+		return []
+	return Array(words.slice(1)).filter(func(w): return bt_sw.has(w))
+
+
+func bt_tick() -> void:
+	var f := FileAccess.open("/proc/uptime", FileAccess.READ)
+	if f == null:
+		return
+	var now := int(f.get_line().get_slice(" ", 0).to_float() * 100.0)
+	f.close()
+	var door := bt_door_word(now)
+	if door != bt_was or now - bt_said >= 100:
+		bt_was = door
+		bt_said = now
+		f = FileAccess.open(BT_STATE + ".new", FileAccess.WRITE)
+		if f != null:           # whole or not at all: a reader never finds half a line
+			f.store_string("pad1 %d %s %s\n" % [now, door, " ".join(bt_sw.keys())])
+			f.close()
+			DirAccess.rename_absolute(BT_STATE + ".new", BT_STATE)
+	var want := bt_wanted(door, now)
+	for n in bt_sw:
+		if want.has(n) != bt_down.has(n):
+			if want.has(n):
+				bt_down[n] = true
+				plog("remote buttons: %s pressed" % n)
+			else:
+				bt_down.erase(n)
+			bt_board(bt_sw[n], want.has(n))
+
+
+# One message from the board, through the game's own reader; what the reader still holds of the real board waits
+func bt_board(sw: int, on: bool) -> void:
+	var held
+	if host == "gdtoons":       # Spooky's Warden: '<', 1 or 0, the switch
+		held = _Hw.working_inbound
+		_Hw.working_inbound = PackedByteArray([60, 1 if on else 0, sw])
+		_Hw._process_data_received()
+		_Hw.working_inbound = held
+	else:                       # Barrels of Fun's FAST board: "-L:05" or "/L:05"; its reader leaves the last line
+		held = _Hw.incoming_data
+		_Hw.incoming_data = ["%s:%02X" % ["-L" if on else "/L", sw], ""]
+		_Hw._process_data_received()
+		_Hw.incoming_data = held

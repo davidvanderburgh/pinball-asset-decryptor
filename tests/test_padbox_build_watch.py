@@ -154,6 +154,8 @@ def _run_start(pull, args="watch.sh 30", env=""):
         "export PAD_BOX_TICK_S=1 PAD_BOX_SILENT_S=3 PAD_BOX_PULL_S=4 PAD_AUDIO=0 BOX_FMT_WAIT=1 HOME=$(mktemp -d) %s" % env,
         'HAVE=$HOME/have; LOG=$HOME/log; : > "$LOG"',
         """trap 'echo "--LOG--"; cat "$LOG"; rm -rf "$HOME"' EXIT""",
+        # a Mac's file-sharing check is not under test: the repo is never inside this HOME
+        'uname() { if [ "$1" = -s ]; then echo Linux; else command uname "$@"; fi; }',
         "docker() {",
         '  echo "DOCKER $*" >> "$LOG"',
         '  case "$1" in',

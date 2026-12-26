@@ -3312,6 +3312,37 @@
   "light_show_1": 252,
   "light_show_2": 253
  },
+ "hold_doors": [
+  ["camp_attack_mb", "ask", "5c158", 9, 5, "4883ec08e87effffff"],
+  ["choppa_mb", "may", "5a2ad", 9, 5, "4883ec08e8ecffffff"],
+  ["fc_mb", "ask", "6983d", 9, 5, "4883ec08e8a9ffffff"],
+  ["hunter_mb", "ask", "5cd9d", 9, 5, "4883ec08e8c9ffffff"],
+  ["jb_mb", "may", "5b20e", 9, 5, "4883ec08e87d7dffff"],
+  ["jungle_mania_mb", "ask", "5e298", 9, 5, "4883ec08e8c9ffffff"],
+  ["mc_mb", "ask", "5eebc", 9, 5, "4883ec08e8c9ffffff"],
+  ["trophy_mb", "ask", "5d538", 9, 5, "4883ec08e8c9ffffff"],
+  ["attack", "ask", "63e10", 9, 5, "4883ec08e8c7fdffff"],
+  ["special_mission", "ask", "578a2", 9, 5, "4883ec08e8f1f8ffff"],
+  ["jungle_encounter", "ask", "5f9c5", 9, 5, "4883ec08e879ffffff"],
+  ["ramp_frenzy", "ask", "68d58", 9, 5, "4883ec08e858a3feff"],
+  ["mystery", "may", "53ba3", 9, 5, "4883ec08e8a1510100"],
+  ["", "again", "2a1ff", 7, -1, "488b4730833802"]
+ ],
+ "hold_running": [
+  ["camp_attack_mb", "5c0c9", "0"],
+  ["choppa_mb", "5a297", "0"],
+  ["fc_mb", "6954d", "0"],
+  ["hunter_mb", "5cd18", "0"],
+  ["jb_mb", "5b30c", "0"],
+  ["jungle_mania_mb", "5e206", "0"],
+  ["mc_mb", "5edc2", "0"],
+  ["trophy_mb", "5d4b4", "0"],
+  ["attack", "63c49", "0"],
+  ["special_mission", "5714b", "0"],
+  ["jungle_encounter", "5f8e8", "0"],
+  ["ramp_frenzy", "68d23", "0"]
+ ],
+ "hold_lamps": "82bc9",
  "stock": {
   "modes": {
    "ambush": {"points": ["691fb"]},

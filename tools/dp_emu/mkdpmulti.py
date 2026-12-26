@@ -55,6 +55,7 @@ MODES_RUNTIME = (("padvm_proc.py", "padvm/padvm_proc.py"), ("padmodes_dp.py", "p
                  ("padvideo_proc.py", "spooky_emu/modes/proc/padvideo_proc.py"),
                  ("padblocks_proc.py", "spooky_emu/modes/proc/padblocks_proc.py"),
                  ("padmix_proc.py", "spooky_emu/modes/proc/padmix_proc.py"),
+                 ("padhold_proc.py", "spooky_emu/modes/proc/padhold_proc.py"),
                  ("padapiav.py", "spooky_emu/modes/proc/padapiav.py"))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 LIBPADVM = os.path.join(REPO_ROOT, "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
@@ -420,7 +421,7 @@ def _write_menu(zout, v, a, conf, builds_txt, manifest, media, media_dir):
     modes = getattr(a, "modes", None)
     if modes:                                              # PAD-2155: custom modes -> pad/vm/modes + the runtime
         if not os.path.isdir(modes) or not (settings_on(modes) or attract_on(modes) or any(
-                n.endswith((".mode", ".stock")) or n in ("scorefeed.cfg", "sounds.cfg", "clips.cfg")
+                n.endswith((".mode", ".stock")) or n in ("scorefeed.cfg", "buttons.cfg", "sounds.cfg", "clips.cfg")
                 for n in os.listdir(modes))):
             raise Refused("--modes %s holds no mode and turns no setting on: not custom modes the app built" % modes)
         tools = os.path.join(HERE, "..")

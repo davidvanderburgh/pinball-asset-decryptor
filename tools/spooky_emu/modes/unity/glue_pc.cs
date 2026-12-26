@@ -100,6 +100,8 @@ public static class Glue {
 #if TCM
     public static bool FlippersOff() { G.flippermode.disable_flippers(); return true; }
     public static void FlippersOn() { G.flippermode.enable_flippers(); }
+    // PAD-2373: a remote button, as the game's loop takes a switch from the board
+    public static void SetSwitch(int n, bool on) { var m = Warden.switchMakeString(n, on); G.processMessage(m.Item1, m.Item2); }
     public static bool SwitchHeld(int n) { return n >= 0 && n < 256 && G.getSwitchState((byte)n) == 1; }
     static bool searchWas = true, searchMine;
     public static void SearchPause(bool on) {
@@ -114,6 +116,11 @@ public static class Glue {
     // Halloween, Ultraman: one call for all four flippers; the game keeps no state of them (on while a ball plays)
     public static bool FlippersOff() { G.disable_flippers(); return true; }
     public static void FlippersOn() { G.enable_flippers(); }
+    // PAD-2373: a remote button, as the game's loop takes a switch from the board
+    public static void SetSwitch(int n, bool on) {
+        Pinotar.keystates[n] = Pinotar.rawkeystates[n] = (byte)(on ? 1 : 0);
+        G.processMessage(new Dictionary<string, int> { { on ? "_active" : "_inactive", n } });
+    }
     public static bool SwitchHeld(int n) {
         var k = Pinotar.keystates;
         return k != null && n >= 0 && n < k.Count && SwitchConfig.getState((byte)n, (byte)k[n]) == 1;
@@ -169,7 +176,7 @@ public static class Glue {
     static List<Sw> sw;
     static Dictionary<string, string> paths;
 
-    static pinballController G {
+    internal static pinballController G {
 #if TCM
         get { return pinAPI.game; }
 #else

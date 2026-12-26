@@ -30,6 +30,7 @@ import sys
 from ...core import block_reasons
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
+from .. import game_modes_form as GF   # PAD-2487
 from . import block_modes as BM
 
 #: the display names of the JJP titles, by GAMENAME (setenv.sh) - a port report carries the
@@ -143,8 +144,8 @@ def title_defaults(label):
 LABELS = {
     "name": "Name", "title": "Title on the screen", "start": "Started by", "start_count": "Hits to start",
     "shots": "Scoring shots", "points": "Points a shot", "seconds": "Seconds", "complete": "Shots to complete",
-    "complete_points": "Completion bonus", "game_modes": "When a game mode runs",
-    "hold_multiballs": "Hold off multiballs too", "allow_game_modes": "Game modes still allowed",
+    "complete_points": "Completion bonus", "game_modes": GF.LABELS["game_modes"],
+    "hold_multiballs": GF.LABELS["hold_multiballs"], "allow_game_modes": GF.LABELS["allow_game_modes"],
     "sound_start": "Start sound", "sound_shot": "Shot sound", "sound_complete": "Completed sound",
     "sound_end": "End sound", "lamps": "Lamps", "lamp_color": "Lamp color", "lamp_blink": "Flashes a second",
     "font_title": "Title font", "font_value": "Total font", "font_timer": "Timer font",
@@ -999,7 +1000,7 @@ def runtime_path(iso):
     h = hashlib.sha256()
     h.update(("%s|%d|%d|" % (os.path.normcase(os.path.abspath(iso)), st.st_size, int(st.st_mtime))).encode())
     eng = os.path.join(os.path.dirname(os.path.dirname(tools_dir())), "pinball_decryptor", "core", "video_mode", "engine")
-    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_feed.c", "pad_names.h", "pad_photos.h", "jjp_photos.c", "blk_rt.h", "blkshow.h", "mode_board.h", "padlayout.h", "buildmods.sh",
+    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_feed.c", "jjp_buttons.c", "pad_buttons.h", "pad_names.h", "pad_photos.h", "jjp_photos.c", "blk_rt.h", "blkshow.h", "mode_board.h", "padlayout.h", "buildmods.sh",
                                                    os.path.join("modes", "sdk", "jjp_mode.h"))]   # PAD-1384: its API too
     srcs += [os.path.join(eng, n) for n in ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c")]
     for src in srcs:                   # PAD-1674: the video mode engine it links

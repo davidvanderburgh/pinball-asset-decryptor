@@ -133,8 +133,10 @@ def sync(key, label, project, log=None, cancel=None):
     """The project's random clips, music modes and sounds into *label*'s mode folder: every Write does it before it
     packs the modes.  A part that fails is said in the log and the rest still goes."""
     log = log or (lambda *a, **k: None)
+    from ..core import title_buttons
     from .stern import clip_variants as CV
     CM = module(key)
+    title_buttons.sync(key + "_modes", CM, label, project, log=log)    # PAD-2373
     clips, sounds = bool(CV.load(project)), MS.any_wanted(project)
     if not label:
         if clips or sounds:

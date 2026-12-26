@@ -424,19 +424,22 @@ def _fake_stock(ph, monkeypatch):
     for a, sig in t["sigs"].items():
         prg[a - ph.H.FLASH:a - ph.H.FLASH + len(sig) // 2] = bytes.fromhex(sig)
     struct.pack_into("<I", prg, t["tick_site"] - ph.H.FLASH, ph.H.jal(t["tick_target"]))
+    for site, start, _refuse, _name in t["hold_calls"]:                 # PAD-2487
+        struct.pack_into("<I", prg, site - ph.H.FLASH, ph.H.jal(start))
     prg = bytes(prg)
     t["sha1"] = hashlib.sha1(prg).hexdigest()
     monkeypatch.setitem(ph.H.HOOKS, "JET_V004", t)
     return prg
 
 
-def test_build_prg_patches_one_call_and_round_trips_to_stock(ph, port, monkeypatch):
+def test_build_prg_patches_the_tick_and_the_held_starts_and_round_trips_to_stock(ph, port, monkeypatch):
     stock = _fake_stock(ph, monkeypatch)
     out = ph.build_prg(stock, [RUSH, SPIN], port)
     t = ph.H.HOOKS["JET_V004"]
     rt, head = ph.runtime("JET_V004")
     diff = [i for i in range(len(stock)) if stock[i] != out[i]]
-    assert diff and all(t["tick_site"] - ph.H.FLASH <= i < t["tick_site"] - ph.H.FLASH + 4 for i in diff)
+    sites = [t["tick_site"]] + [c[0] for c in t["hold_calls"]]           # PAD-2487: and the game's own mode starts
+    assert set(i // 4 * 4 + ph.H.FLASH for i in diff) == set(sites)
     assert ph.H.word(out, t["tick_site"]) == ph.H.jal(head["entry"])
     assert out[t["free_flash"] - ph.H.FLASH:][:len(rt)] == rt
     d = head["data"] - ph.H.FLASH

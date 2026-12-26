@@ -208,9 +208,9 @@ class Hub:
     def state(self):
         return {"title": "Godzilla"}
 
-    def press(self, name):
+    def press(self, name, sure=False):
         self.pressed.append(name)
-        return "" if name != "back" else "no"
+        return ("" if name != "back" else "no"), False
 
     def watch(self):
         self.watching += 1
@@ -277,9 +277,9 @@ def test_the_key_opens_it(served):
     hub, server = served
     assert json.loads(_ask(server, "GET", "/p/state")[1]) == {"title": "Godzilla"}
     assert server.phones() == 1
-    assert json.loads(_ask(server, "POST", "/p/press", {"name": "plus"})[1]) == {"ok": True, "reason": ""}
-    assert json.loads(_ask(server, "POST", "/p/press", {"name": "back"})[1]) == {"ok": False, "reason": "no"}
-    for bad in ({"name": "start"}, {"name": ["plus"]}, {}):
+    assert json.loads(_ask(server, "POST", "/p/press", {"name": "plus"})[1]) == {"ok": True, "reason": "", "ask": False}
+    assert json.loads(_ask(server, "POST", "/p/press", {"name": "back"})[1]) == {"ok": False, "reason": "no", "ask": False}
+    for bad in ({"name": "launch"}, {"name": ["plus"]}, {}):
         assert _ask(server, "POST", "/p/press", bad)[0] == 400
     assert hub.pressed == ["plus", "back"]
     server.forget_phones()
@@ -471,14 +471,15 @@ def test_the_firewall_note_goes_once_a_phone_is_in(app):
 
 def test_what_each_maker_gets(app):
     for mfr, era, parts in (("stern", None, (True, True, True)), ("stern", "spike3", (True, True, True)),
-                            ("jjp", None, (True, True, False)), ("spooky", None, (True, True, False)),
+                            ("jjp", None, (True, True, True)), ("spooky", None, (True, True, True)),
                             ("cgc", None, (True, False, True))):
         with app.open(mfr=mfr, era=era) as w:
             _on(w)
             host = _host(w)
             state = json.loads(_ask(host.server, "GET", "/p/state", key=host.key())[1])
             assert tuple(state["parts"][k] for k in ("scores", "screen", "buttons")) == parts, mfr
-            assert state["scores"] is None and [b[0] for b in state["buttons"]] == [k for k, _l in remote_buttons.LABELS]
+            assert state["scores"] is None and [b[0] for b in state["buttons"]] == [
+                k for k, _l in remote_buttons.by_maker()[mfr]]
 
 
 def _machine(w, address="root@192.168.1.50"):
@@ -496,28 +497,30 @@ def test_a_press_goes_the_way_the_apps_own_does(app, monkeypatch):
             did.append("closed")
     answer = {"ok": True}
     monkeypatch.setattr(remote_send, "connect", lambda address: did.append(address) or M())
-    monkeypatch.setattr(remote_buttons, "press", lambda m, name: did.append(name) or answer)
+    monkeypatch.setattr(remote_buttons, "press", lambda m, name, sure=False: did.append(name) or answer)
     with app.open(mfr="stern") as w:
         _on(w)
         host = _host(w)
 
         def press():
             return json.loads(_ask(host.server, "POST", "/p/press", {"name": "plus"}, key=host.key())[1])
-        assert press() == {"ok": False, "reason": PH.NO_MACHINE}
+        assert press() == {"ok": False, "reason": PH.NO_MACHINE, "ask": False}
         net = _machine(w)
-        assert press() == {"ok": True, "reason": ""} and did == ["root@192.168.1.50", "plus", "closed"]
+        assert press() == {"ok": True, "reason": "", "ask": False} and did == ["root@192.168.1.50", "plus", "closed"]
         w.drain()
         assert not net.get("buttons_busy")
         answer = {"ok": False, "reason": "The coin door is closed.", "need": ""}
-        assert press() == {"ok": False, "reason": "The coin door is closed."}
+        assert press() == {"ok": False, "reason": "The coin door is closed.", "ask": False}
         w.drain()
         w.run(lambda: (net.set(running=True), net.phone.refresh()))
-        assert press() == {"ok": False, "reason": PH.BUSY}
+        assert press() == {"ok": False, "reason": PH.BUSY, "ask": False}
     with app.open(mfr="jjp") as w:
         _on(w)
         _machine(w)
         del did[:]
-        assert _host(w).press("plus") and not did
+        assert _host(w).press("plus") == ("The coin door is closed.", False) and did       # PAD-2373
+        answer = {"ok": False, "reason": remote_buttons.ASK_SURE, "need": "sure"}
+        assert _host(w).press("plus") == (remote_buttons.ASK_SURE, True)
 
 
 # ---- one live view for the app and the phones
@@ -678,7 +681,7 @@ def test_threads_of_a_busy_app_do_not_hold_the_page(app, monkeypatch):
             began = time.monotonic()
             assert _ask(host.server, "GET", "/p/state", key=host.key())[0] == 200
             assert time.monotonic() - began < 3
-            assert host.press("plus") == PH.SLOW and host.watch() == PH.SLOW
+            assert host.press("plus") == (PH.SLOW, False) and host.watch() == PH.SLOW
         finally:
             hold.set()
         w.drain()

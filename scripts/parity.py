@@ -211,6 +211,14 @@ def _title_key(what):
     return probe
 
 
+def _holds_modes(mfr):
+    """The game's own modes and multiballs wait while one of ours runs (PAD-2487)."""
+    if mfr.key in ("stern", "jjp"):             # parity: dispatch, each has a runtime of its own that does it
+        return mfr.key == "jjp" or mfr.current_era in ("spike2", "spike3")
+    from pinball_decryptor.plugins import mode_forms
+    return "game_modes" in mode_forms.mode_form(mfr)
+
+
 def _mode_key(*keys):
     """Keys of a mode file (tools/jjp_emu/MODES.md) that some title of the maker takes (PAD-2492)."""
     def probe(mfr):
@@ -478,6 +486,8 @@ CORE_ROWS = [
     ("Saved progress", _cap("modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")),
     # PAD-2494: Stern's own page, and the .stock editor every other maker's Modes page shares
     ("Change the game's own modes", _own_modes),
+    # Stern: pm_block_game_modes, in the same mode runtime on both; the rest: tools/spooky_emu/modes/game_holds.py
+    ("Hold off the game's own modes", _holds_modes),                            # PAD-2487
     # PAD-2492: what a custom mode's file can say (tools/jjp_emu/MODES.md)
     ("Start after the game's modes", _mode_part("done", "start_all")),
     ("Mode sounds by music mode", _mode_key("sound_by_mode")),
@@ -540,7 +550,6 @@ NATIVE = [
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
@@ -564,6 +573,11 @@ _PACKED = ("a build packs the project's own files, or copies the original update
            "unpacked again (PAD-2525)")
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
+    ("Remote buttons", {"Pedretti"},
+     "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
+     "press to the game (PAD-2373)"),
+    ("Hold off the game's own modes", {"CGC", "Pedretti", "Spike 1"},
+     "our modes there can't see the game's own modes, so they can't keep one from starting (PAD-2487)"),
     ("Room on the card checked before a build starts", {"AP", "PB", "Pedretti", "Spooky"},
      "a build there is an update file that can be any size, so there is no card for it to outgrow (PAD-2515)"),
     ("Flash", {"AP", "BoF", "DP", "PB", "Pedretti"},

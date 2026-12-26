@@ -39,7 +39,7 @@ INTRO = "For a machine connected to your home network, by the same cable or Wi-F
 CGC_INTRO = "For a machine connected to your home network, by a cable from its computer board to your router."
 #: PAD-1587: a JJP machine's Send: the build's changed files go over, no USB stick
 #: PAD-2513: under the remote-buttons tick with no project open (these buttons go on with a build or a Send only)
-CGC_BUTTONS_HINT = 'No project is open. Open one to save this for the installs you build.'
+BUTTONS_HINT = 'No project is open. Open one to save this for the installs you build.'
 JJP_SEND_INTRO = ("Changes go to the machine over your network instead of installing from a USB stick: only the "
                   "files your build changed are copied, and the game restarts on them (a game being played ends). "
                   "Use Send to machine on the Write tab after you change something. Install a build with Remote "
@@ -336,6 +336,8 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             # the reader, which read as "needs a regular card image file, not a device" and greyed the box.  The
             # tick is a choice, not a change: a build, or the two direct routes, check the card they change.
             return dict(supported=True, reason='', enabled=False, unpicked=True, device=True)
+        if remote_buttons.platform_of(self.mfr) == remote_buttons.RUNTIME:
+            return remote_buttons.inspect_source(_maker(self.mfr), self._source(), self._project())
         return remote_buttons.inspect_image(self._source())
 
     #: PAD-1467: the Wi-Fi and remote-buttons ticks with no project open: kept for this session, for the two
@@ -359,7 +361,9 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
     def _publish_buttons(self, project):
         """PAD-1467: the remote-buttons choice and the four buttons (core/remote_buttons.py)."""
         info = self._inspect_buttons()
-        cgc = remote_buttons.platform_of(self.mfr) == remote_buttons.CGC
+        platform = remote_buttons.platform_of(self.mfr)
+        built = remote_buttons.by_install(platform)
+        runtime = platform == remote_buttons.RUNTIME
         on, error = info.get('enabled', False), ''
         try:
             rec = card_extras.load_buttons(project) if os.path.isdir(project) else self._unsaved.get('buttons')
@@ -369,11 +373,12 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             error = str(e)
         self.set(buttons_offered=remote_buttons.offered(self.mfr), buttons_enabled=bool(on), buttons_error=error,
                  buttons_supported=bool(info['supported']), buttons_reason=info['reason'],
-                 buttons_hint=CGC_BUTTONS_HINT if cgc and not os.path.isdir(project or '') else
-                 '' if cgc else self._choice_hint(info, project),
-                 buttons_details=[list(row) for row in remote_buttons.details(remote_buttons.platform_of(self.mfr))],
-                 buttons_now='' if info.get('unpicked') else remote_buttons.describe(info),
-                 buttons_labels=[list(pair) for pair in remote_buttons.LABELS])
+                 buttons_hint=BUTTONS_HINT if built and not os.path.isdir(project or '') else
+                 '' if built else self._choice_hint(info, project),
+                 buttons_details=[list(row) for row in remote_buttons.details(platform, _maker(self.mfr))],
+                 buttons_now='' if info.get('unpicked') or runtime else remote_buttons.describe(info),
+                 buttons_labels=[list(pair) for pair in remote_buttons.labels(platform)],
+                 buttons_runtime=runtime, buttons_door=remote_buttons.DOOR_WORDS.get(_maker(self.mfr), ''))
 
     # ---- PAD-2273: the pages under the tab
     def _subs(self):
@@ -521,8 +526,8 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         self._publish_buttons(project)
         from ...core import network_apply
         ways = {k: network_apply.ways(k) for k in network_apply.WAYS}
-        if remote_buttons.platform_of(self.mfr) == remote_buttons.CGC:
-            ways['buttons'] = network_apply.ways('buttons_cgc')
+        if remote_buttons.by_install(remote_buttons.platform_of(self.mfr)):
+            ways['buttons'] = network_apply.ways('buttons_built')
         self.set(ways=ways, way_notes=dict(network_apply.WAY_NOTES))
         self.set(wifi_offered=wifi_card.offered(self.mfr), wifi_enabled=wifi_on, wifi_error=wifi_error,
                  wifi_supported=bool(wifi['supported']), wifi_reason=wifi['reason'])
@@ -1703,9 +1708,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             from ...core import machine_care
             rows = machine_care.status(m)
             self.ctx.loop.post(lambda: self.set(care_status=[list(r) for r in rows]))
-            # the machine's own kind, not the maker picked in the app: My machines shows this panel for any
-            if machine_care.kind(m) == 'stern':   # parity: remote buttons hook Stern's game program only
-                self._buttons_look(m)
+            self._buttons_look(m)
             return 'Read from the machine at %s.' % time.strftime('%H:%M:%S')
         return self._care('Reading the status', work)
 
@@ -2608,8 +2611,10 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         if go is None:
             return False
 
+        sure = self._is_sure(go[0])
+
         def work():
-            text, kind, need = self._press_run(name, *go)
+            text, kind, need = self._press_run(name, *go, sure=sure)
             self.ctx.loop.post(lambda: self.set(buttons_busy=False, buttons_note=text, buttons_kind=kind,
                                                 buttons_need=need))
         threading.Thread(target=work, daemon=True, name='pad-button-press').start()
@@ -2618,7 +2623,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
     def _press_begin(self, name):
         """``(address, live)`` for :meth:`_press_run`, or None when nothing can be pressed now. One press at a time,
         from here or from a phone (PAD-2292)."""
-        if name not in remote_buttons.BITS or not self.get('address') or self.get('running'):
+        if name not in remote_buttons.ALL_NAMES or not self.get('address') or self.get('running'):
             return None
         if self.get('buttons_busy'):
             return None
@@ -2628,7 +2633,28 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
     def _press_done(self):
         self.set(buttons_busy=False)
 
-    def _press_run(self, name, address, live):
+    #: PAD-2373: (machine, when) someone said it is safe to press the buttons of a game that can't tell if its coin door
+    #: is open. For this machine only, and until its buttons have been left alone for :data:`SURE_FOR` seconds
+    _sure = ('', 0.0)
+    SURE_FOR = 600
+
+    def _is_sure(self, address):
+        who, when = self._sure
+        if not address or who != address or time.monotonic() - when > self.SURE_FOR:
+            return False
+        self._sure = (address, time.monotonic())
+        return True
+
+    @rpc
+    def buttons_sure(self):
+        """The question under the buttons was answered: yes, someone is there and nobody's hand is in the machine."""
+        if not self.get('address') or self.get('buttons_need') != 'sure':
+            return False
+        self._sure = (self.get('address'), time.monotonic())
+        self.set(buttons_note='', buttons_kind='', buttons_need='')
+        return True
+
+    def _press_run(self, name, address, live, sure=False):
         """The press itself, on a worker: ``(what is in the way or '', kind, need)``."""
         from ...core import remote_send
         try:
@@ -2636,7 +2662,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                       else None)
             m = shared or remote_send.connect(address)
             try:
-                res = remote_buttons.press(m, name)
+                res = remote_buttons.press(m, name, sure=sure)
             finally:
                 if shared is None:
                     m.close()
@@ -2656,8 +2682,14 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             st = remote_buttons.status(m)
         except Exception:                               # noqa: BLE001 - the status read is what was asked for
             return
-        self.ctx.loop.post(lambda: self.get('buttons_busy') or self.set(
-            buttons_note=st['reason'], buttons_kind='', buttons_need=st.get('need') or ''))
+
+        def show():
+            if self.get('buttons_busy'):
+                return
+            if st.get('need') == 'sure' and self._sure[0] == self.get('address') and self._is_sure(self._sure[0]):
+                st.update(reason='', need='')
+            self.set(buttons_note=st['reason'], buttons_kind='', buttons_need=st.get('need') or '')
+        self.ctx.loop.post(show)
 
     @rpc
     def buttons_turn_on(self):

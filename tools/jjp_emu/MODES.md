@@ -1254,12 +1254,19 @@ places are in `pad_scores_<mode file>.txt` beside `pad_settings.cfg`. JJP refuse
 own list, enabled in a challenge game only.
 
 Refused everywhere but JJP, because they name parts of JJP's own engine: `code`, `sound_files`,
-`music_files` (C++ modes), `sound_like`, `music_like` (settings in its sound list), `game_modes`,
-`hold_multiballs`, `allow_game_modes` (modes elsewhere run beside the game's own and never hold them
-back) and `video_hold` (a video mode elsewhere holds every ball by itself).
+`music_files` (C++ modes), `sound_like`, `music_like` (settings in its sound list) and `video_hold` (a video mode elsewhere holds every ball by itself).
 
 What differs from JJP:
 
+* **The game's own modes** wait while a mode of ours runs (PAD-2487). `game_modes` is `hold` (the
+  default), `end` or `ignore`; `pause` is JJP's alone. With `hold` no mode, multiball or mystery award
+  of the game's starts while ours runs, a hole gives its ball back, and what the player had earned is
+  still there after. Ours does not start while one of the game's runs either. `hold_multiballs = no`
+  lets the multiballs start, `allow_game_modes` the ones it names (a comma between names that have
+  spaces). Combos, skill shots, songs and extra balls are not modes and carry on. Jetsons, Domino's and
+  Rob Zombie have one mark for "a mode is running", so there it is all of them or none, and only
+  `game_modes` is offered. The names of each title are in `tools/spooky_emu/modes/game_holds.py`. Not
+  on Spike 1, Chicago Gaming and Pedretti: a mode there cannot see the game's own modes.
 * **Places** are percent of the game's screen. On BoF that is the main screen, never both: Dune and
   Labyrinth have a second screen below it, Winchester one beside it. Lebowski draws in the game's
   bitmap fonts, which do not shrink, so a small `panel_at` box makes the title and the total overlap.
@@ -2459,3 +2466,17 @@ import bound (`LD_BIND_NOW`) on the title's own root where it is cached:
 
 Coil holds stay off on every title until its `title.cfg` says `coil_holds = on`: the
 emulator proves what the game was asked to drive, not what a real coil does with it.
+
+## Remote buttons: `buttons.cfg` (PAD-2373)
+
+A `buttons.cfg` beside `title.cfg` with the line `remote_buttons = on` lets the app press the game's buttons over the
+machine's own remote access. Without the file, or with any other value, the runtime never looks for a press. The app
+writes it from the Network tab's box (`core/title_buttons.py`), with the title's own switches for `back`, `minus`,
+`plus`, `enter`, `start`, `left` and `right`, and `door = <switch> <its value with the door open>`. Jersey Jack needs
+none of them.
+
+- `/dev/shm/pad-buttons` is the press: `<release time> [sure] <name> ...`. The time is `/proc/uptime` in hundredths of
+  a second. One that is past, or more than 3 seconds ahead, does nothing.
+- `/dev/shm/pad-buttons.state` is the answer: `pad1 <time> <open|shut|none> <the names this game takes>`.
+- Nothing is pressed while the door is shut. A game with no door switch the runtime can read says `none`, and takes a
+  press only with the word `sure`, which the app adds after asking.

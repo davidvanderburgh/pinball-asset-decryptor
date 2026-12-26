@@ -93,7 +93,8 @@ def test_which_makers_offer_it_and_what_the_note_promises():
     assert mt.scores_note(BACKENDS["stern"]) == mt.SCORES_NOTE
 
 
-@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("dash"), reason="the machine's shells (Linux)")
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("dash"),
+                    reason="the machine's shells (Linux)")
 def test_the_launchers_hand_the_stores_over():
     r = subprocess.run(["bash", os.path.join(SH, "test", "padselect_stores_test.sh")], stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, text=True, timeout=240)

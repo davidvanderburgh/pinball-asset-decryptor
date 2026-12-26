@@ -48,8 +48,8 @@ The last row is how much of what could apply each platform has.
 | Visual Pinball | ✓ | ✓ |  | ✓ |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | PinMAME capture | · | · | ✓ | · | ✓ | · | · | · | · | ✓ | · | · | · | · | ✓ | ✓ | ✓ |
 | Apply Delta | · | · | · | · | · | ✓ | · | · | ✓ | · | · | · | · | · | · | · | · |
-| Direct card access |  |  | · |  | · | ✓ | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
-| Flash |  |  | · | ✓ | · |  | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
+| Direct card access |  |  | · | ✓ | · | ✓ | ✓ |  |  | · | · | ✓ | ✓ | ✓ | · | · | · |
+| Flash | · | · | · | ✓ | · | · | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Save card as image | · | · | · | ✓ | · | · | · | · | · | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Auto-transcribe | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | Music ID | ✓ | · |  | ✓ |  | ✓ | · | · | · |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
@@ -131,7 +131,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 81% | 81% | 31% | 68% | 17% | 82% | 85% | 51% | 81% | 17% | 84% | 94% | 100% | 61% | 88% | 17% | 38% |
+| **Share of what applies** | 82% | 82% | 31% | 69% | 17% | 83% | 85% | 52% | 82% | 17% | 85% | 94% | 100% | 61% | 88% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 
@@ -146,6 +146,8 @@ Why a cell is · (can't apply there):
 - **Bluetooth**: it is another developer's plugin, which only knows Stern's Spike 2 and Spike 3 games.
 - **Plugins**: they are made by another developer for Stern's Spike 2 and Spike 3 games.
 - **Wi-Fi options**: they fix Spike 2's own system and its USB Wi-Fi drivers; no other machine has been measured.
+- **Flash** (AP, BoF, DP, Pedretti, PB): these games update from a USB stick, so there is no card to flash (PAD-2504).
+- **Direct card access** (Spooky): Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update from a USB stick (PAD-2504).
 - **Multi-boot** (Pedretti): the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514).
 - **Multi-boot games named on My machines, Boot menu shown on Select card, A multi-boot picked on Extract opens in Multi-boot** (Pedretti): there is no multi-boot for these games to read (PAD-2514).
 - **Get the maker's newer code** (Pedretti): Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446).

@@ -107,7 +107,7 @@ CASES = [
     ("stern", "", True, True, True, False, True, False, False, False),
     ("stern", "spike1", False, True, True, False, True, False, False, False),
     ("jjp", "", True, True, True, False, False, False, False, True),
-    ("cgc", "", False, True, True, True, False, False, False, True),
+    ("cgc", "", True, True, True, True, False, False, False, True),
     ("dp", "", True, False, True, False, True, False, True, False),
     ("bof", "", False, False, True, False, True, True, False, True),
     ("pb", "", False, False, True, False, False, False, True, True),

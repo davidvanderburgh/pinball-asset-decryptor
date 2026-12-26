@@ -569,6 +569,10 @@ class Manufacturer(ABC):
     # the standalone jjp-decryptor used.
     direct_ssd_extract_phases: Tuple[str, ...] = ()
     direct_ssd_write_phases: Tuple[str, ...] = ()
+    # The direct extract takes ``decode_dmd`` too (the tick box on Extract)
+    direct_ssd_decode_dmd = False
+    # The direct write puts the Default Settings tab's values on the card
+    direct_ssd_default_settings = False
     # Phase labels for the flash-image path (only meaningful when
     # ``capabilities.flash_image`` is True) — a dd-style raw copy of a
     # pre-built image onto a card.

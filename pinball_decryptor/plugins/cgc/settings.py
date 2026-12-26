@@ -21,6 +21,7 @@ import os
 
 from ...core import adj_records as AR
 from ...core import default_settings as DS
+from ...core.rawdevice import is_device_path
 
 WHERE = ("These are the defaults in the game program. A fresh machine, or one "
          "after a factory reset, starts with them. A machine that has saved "
@@ -166,7 +167,7 @@ def _from_card(path):
     if layout["kind"] == "unknown":
         raise CgcSettingsError("The partitions of this card image couldn't "
                                "be read.")
-    with open(path, "rb") as f:
+    with F.open_card(path) as f:
         part = layout["part"]
         r = Ext4Reader(f, part["start_bytes"], part["size_bytes"])
         if layout["kind"] == "installer":
@@ -249,7 +250,7 @@ def bake(source, values, names, log=None, card=None):
     original *card*."""
     n, files = 0, {}
     programs = _from_project(source)
-    if not programs and card and os.path.isfile(card):
+    if not programs and card and (os.path.isfile(card) or is_device_path(card)):
         programs = _from_card(card)[1]
     for rel, data in programs.items():
         mod = _kind(rel, data)

@@ -9,7 +9,8 @@ from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
 from .formats import EMMC_PATHS, detect_game
 from .games import GAME_DB
 from ...core.transcribe import TranscribePipeline
-from .pipeline import ExtractPipeline, FlashImagePipeline, WritePipeline
+from .pipeline import (DirectExtractPipeline, DirectWritePipeline,
+                       ExtractPipeline, FlashImagePipeline, WritePipeline)
 
 
 _GAMES = tuple(sorted(
@@ -84,6 +85,8 @@ class CGCManufacturer(Manufacturer):
         # separate imaging tool (Etcher / Rufus / Win32DiskImager).  Same
         # generic core.rawdevice path Stern uses, with a size guard.
         flash_image=True,
+        # PAD-2504: Extract from, and Write to, the card in the reader
+        direct_ssd=True,
         # PAD-2386: Cactus Canyon is only sold on a card, so the app can save
         # one; and the game sits in an image inside the image (emmc.img),
         # which the Partition Explorer opens as partitions of its own.
@@ -147,6 +150,17 @@ class CGCManufacturer(Manufacturer):
     extract_phases = ("Detect", "Outer image", "Inner image",
                       "Decode game data", "Checksums")
     write_phases = ("Detect", "Stage partitions", "Patch", "Write image")
+    direct_ssd_extract_phases = ("Detect", "Find the game", "Copy files",
+                                 "Decode game data", "Checksums")
+    direct_ssd_write_phases = ("Detect", "Stage partitions", "Patch",
+                               "Write card", "Check card")
+    direct_ssd_decode_dmd = True
+    direct_ssd_default_settings = True
+    extract_iso_label = "From card image"
+    extract_ssd_label = "From card"
+    write_iso_label = "Build card image"
+    write_ssd_label = "Write to card"
+    write_direct_button = "Write to card"
     flash_phases = ("Check card", "Write image", "Verify card", "Flush")
     flash_skip_verify = True
     flash_full_check = "card"
@@ -158,6 +172,9 @@ class CGCManufacturer(Manufacturer):
     direct_medium_noun = "SD card or USB drive"
     direct_target_kind = "sd_card"
     direct_safety_text = (
+        "⚠ Power the machine off before taking the card or drive out, and "
+        "save an image of the original before you write to it.")
+    flash_safety_text = (
         "⚠ This writes the WHOLE drive — pick the right one, it is erased "
         "completely. Power the machine off and keep a backup of the original "
         "card/drive before flashing.")
@@ -348,6 +365,18 @@ class CGCManufacturer(Manufacturer):
         from .pipeline import build_update_reason
         return build_update_reason(original_path, assets_dir, output_path)
 
+    def make_direct_ssd_extract_pipeline(self, device_path, output_dir,
+                                         log_cb, phase_cb, progress_cb,
+                                         done_cb, **kwargs):
+        return DirectExtractPipeline(device_path, output_dir, log_cb,
+                                     phase_cb, progress_cb, done_cb, **kwargs)
+
+    def make_direct_ssd_write_pipeline(self, device_path, assets_dir,
+                                       log_cb, phase_cb, progress_cb,
+                                       done_cb, **kwargs):
+        return DirectWritePipeline(device_path, assets_dir, log_cb, phase_cb,
+                                   progress_cb, done_cb, **kwargs)
+
     def make_flash_pipeline(self, image_path, device_path,
                             log_cb, phase_cb, progress_cb, done_cb,
                             verify=True, full_check=False):
@@ -366,9 +395,8 @@ class CGCManufacturer(Manufacturer):
         return ("Extract a Chicago Gaming Company installer `.img` "
                 "(Medieval Madness Remake, Attack From Mars Remake, "
                 "Monster Bash Remake, Pulp Fiction, Cactus Canyon). "
-                "Cactus Canyon is only sold on a microSD card: press Save "
-                "card as image… to copy yours into a file, then extract "
-                "that. Its original DCS sound ROMs are decoded "
+                "Cactus Canyon is only sold on a microSD card: put it in a "
+                "reader and pick From card. Its original DCS sound ROMs are decoded "
                 "to WAV under dcs_audio/ via DCSExplorer (downloaded on first use). "
                 "Requires WSL2 "
                 "(Windows) / Docker (macOS) with e2fsprogs (debugfs). "

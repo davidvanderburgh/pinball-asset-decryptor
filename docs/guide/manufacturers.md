@@ -123,7 +123,8 @@ per scene, and needs libpinmame too.  You supply the ROMs.
   Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
   Settings, Compare, Emulate, Multi-boot, Modes, Video Modes, Network, Play
   Options, Visual Pinball
-- **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
+- **Inside the tabs:** Direct SD, Flash, Save card as image,
+  Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
 encryption. The app opens all three; you get the game's asset tree.
@@ -405,7 +406,7 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
   Video Modes, Network, Service Menu, Play Options, Start Menu, Expression
   Lights, Visual Pinball
-- **Inside the tabs:** Save card as image, Auto-transcribe, Music ID
+- **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in
   any container (Halloween alone has 242 `.webm`).

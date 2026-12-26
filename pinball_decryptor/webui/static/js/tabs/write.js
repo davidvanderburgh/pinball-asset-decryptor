@@ -204,7 +204,7 @@ function Destination({ s }) {
       ${s.assets_warning ? html`<span class="k"></span>
         <div class="wr-under"><${Note} kind="err" icon="warn">${unwarn(s.assets_warning)}<//></div>` : null}
       ${s.editable_hint ? html`<span class="k"></span><span class="small muted wr-hint">${s.editable_hint}</span>` : null}
-      ${direct ? html`<span class="k">Game SSD</span><${DriveRow} s=${s} /><${DirectNotes} s=${s} />` : null}
+      ${direct ? html`<span class="k">${!s.medium || s.medium === "SSD" ? "Game SSD" : s.medium[0].toUpperCase() + s.medium.slice(1)}</span><${DriveRow} s=${s} /><${DirectNotes} s=${s} />` : null}
       ${s.version_cap ? html`<span class="k">Update version</span>
         <div class="stack wr-version">
           <div class="row">

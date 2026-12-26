@@ -222,6 +222,12 @@ def _mode_key(*keys):
     return probe
 
 
+def _mode_score_table(mfr):
+    """A high-score table of a custom mode's own in ordinary games (PAD-2491)."""
+    # parity: PAD-2491, JJP's runtime puts a table on the game's list in a challenge game only
+    return mfr.key != "jjp" and _mode_key("score_table")(mfr)
+
+
 def _mode_video_mode(mfr):
     """A video mode that a custom mode starts (PAD-1675, PAD-2492): the makers whose runtime plays one."""
     if mfr.key == "stern":                      # parity: the video mode engine runs in Spike 2's and Spike 3's runtime
@@ -379,6 +385,7 @@ CORE_ROWS = [
     ("Mode sounds by music mode", _mode_key("sound_by_mode")),
     ("Picture or clip in a mode", _mode_key("picture", "video")),
     ("Clip at the end of a mode", _mode_key("video_end")),
+    ("High score table for your own modes", _mode_score_table),
     ("Video mode from a custom mode", _mode_video_mode),
     # the emulator
     ("Emulate on a Mac", _mac_emulator),

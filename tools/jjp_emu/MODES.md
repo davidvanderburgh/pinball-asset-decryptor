@@ -999,7 +999,7 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
 | `progress_seconds` | 5 | how long the board shows: when a game mode that lit a picture ends, and at a ball's start once one is lit |
 | `game_type` | none | the mode's line on the attract menu (up to 9 a folder): a game started with it picked starts this mode on each player's first ball. It is a start rule of its own |
 | `game_over` | no | `yes`: a game started as this game type ends when the challenge ends, won or lost, and goes back to attract (PAD-1992). Only with `game_type` |
-| `score_table` | 0 (none) | how many places (1 to 10) the challenge's own high score table keeps: challenge totals only, kept across power cycles, shown in attract. Only with `game_type` |
+| `score_table` | 0 (none) | how many places (1 to 10) the challenge's own high score table keeps: challenge totals only, kept across power cycles, shown in attract. On JJP only with `game_type`; elsewhere a mode with no `game_type` has one too (PAD-2491, "The same keys on the other makers" below) |
 | `score_table_title` | the mode's name + HIGH SCORES | the table's heading |
 | `score_table_picture`, `score_table_picture_at` | none, 0 0 100 100 | a picture drawn under the table, and its box |
 | `score_table_at` | 20 8 60 84 | the table's panel, `x y w h` in percent of the screen |
@@ -1225,6 +1225,14 @@ reason, and its row is not on the form.
 | `video_end`, `video_end_at` | yes | yes | yes, not Alice Cooper (no pictures) | yes | no: the card's videos are played by a chip of its own |
 | `game_type*`, `game_over` | yes | yes | yes | yes, no `game_over` on Alien 4.1.2 (its flippers cannot be switched off) | no: there is no menu of PAD's in attract |
 | `score_table*` | yes | yes | yes, not Alice Cooper (a mode cannot draw there in attract) | yes | no: nothing a mode writes is kept when the power goes off |
+
+**A score table with no `game_type`** (PAD-2491; Unity, Godot, P-ROC and Pinball Brothers): the table keeps each
+player's best single run of the mode in any game but a practice one. With a `game_type` only the games picked as that
+type count, as on JJP. At the game's end the flippers take one set of initials a player, for all the tables that player
+made a place on (`PLAYER 2 - PLACE 1`, the best of the places as the table ends up); then each table with a new place
+shows once with it lit, also with `attract_champions = off`. In attract two tables have at least 15 s between them. The
+places are in `pad_scores_<mode file>.txt` beside `pad_settings.cfg`. JJP refuses it: its table is a node on the game's
+own list, enabled in a challenge game only.
 
 Refused everywhere but JJP, because they name parts of JJP's own engine: `code`, `sound_files`,
 `music_files` (C++ modes), `sound_like`, `music_like` (settings in its sound list), `game_modes`,

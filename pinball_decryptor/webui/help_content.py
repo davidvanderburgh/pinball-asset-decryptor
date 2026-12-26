@@ -5684,7 +5684,11 @@ MODES_MORE_HELP = ("Screen, multiballs and challenge games", [
     "**Video when it ends** plays a clip after the mode, however it ended. It stops early if another of your modes "
     "starts, and the game's own bonus or tilt screen can cover it.",
     "**A challenge game** is a mode the player picks before a game: hold both flippers for 1.5 seconds while the "
-    "game waits for a player. It can end the game when it ends, and keep its own high score table.",
+    "game waits for a player. It can end the game when it ends.",
+    "**A high score table** keeps the best scores of one mode, with the players' initials, after the power goes off "
+    "too. It shows while the game waits for a player. Each player's best run in a game counts, but a practice game "
+    "does not. For a mode the player picks before a game, only those games count. Set the number of places to 0 for "
+    "no table.",
     "The form shows only what the selected game can do.",
 ])
 

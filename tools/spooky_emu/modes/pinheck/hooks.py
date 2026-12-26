@@ -77,6 +77,11 @@ HOOKS = {
         free_flash=0x9D030000, ram=(0xA0010000, 0x800),
         # PAD-1469
         save_timer=0xA00007CC, load_timer=0xA00007D8, ball_queue=0xA0000510, extra_balls=0xA0000728,
+        # PAD-2487: the running game mode's number (0 none; 10 multiball, 0x1E cogs, 0x64 the wizard), and each call
+        # that starts one: (the call, the start, where a held one goes on (0: as if it had run), its name)
+        hold_status=0xA0000616, hold_kind="mode", hold_reads=(),
+        hold_calls=((0x9D012848, 0x9D028DF8, 0x9D012580, "multiball"), (0x9D0222FC, 0x9D02783C, 0, "Cogs"),
+                    (0x9D007238, 0x9D0210D4, 0, "wizard mode")),
         ball_limit=0xA0002914, coil_busy=0xA00022E0, coil_scale=15, lamp_max=8,
         trough=(34, 35), lane=32, balls=2,
         plunge=(5, 10), plunge_power=None,              # PAD-2367: the coil and the pulse the game launches with
@@ -113,6 +118,8 @@ HOOKS = {
         free_flash=0x9D040000, ram=(0xA0010000, 0x800),
         # PAD-1469
         save_timer=0xA00008CC, load_timer=0xA00008D8, ball_queue=0xA0000658, extra_balls=0xA000080C,
+        # PAD-2487: the running mode's number, and the reads of it a mode starts after (the scoop's, the last letter's)
+        hold_status=0xA0000704, hold_kind="mode", hold_reads=(0x9D01270C, 0x9D023A44), hold_calls=(),
         ball_limit=0xA0002735, coil_busy=0xA00021E8, lamp_max=8,
         trough=(1, 2, 3), lane=0, balls=3,
         plunge=(16, 10), plunge_power=0xA0002714,       # PAD-2367: the operator's plunger strength, gp - 0x5AEC
@@ -140,6 +147,8 @@ HOOKS = {
         free_flash=0x9D050000, ram=(0xA0010000, 0x800),
         # PAD-1469
         save_timer=0xA0000384, load_timer=0xA0000390, ball_queue=0xA00009A0, extra_balls=0xA00002D0,
+        # PAD-2487: 1 while a mode may start: every mode of the game's clears it as it starts
+        hold_status=0xA0000957, hold_kind="enable", hold_reads=(), hold_calls=(),
         ball_limit=0xA0002CC1, coil_busy=0xA000249C, lamp_max=8,
         trough=(1, 2, 3, 4, 5, 6, 7), lane=0, balls=None,
         plunge=None, plunge_power=None,                 # no multiball there: its balls are not known
@@ -163,7 +172,9 @@ LINK_KEYS = ("gp", "this", "tick_target", "add_score", "play_sfx", "text_str", "
              # PAD-2137: co-op and teams add up the players' scores
              "players",
              # PAD-2367: a mode's ball in the shooter lane launched as hard as the operator set it (None: a fixed pulse)
-             "plunge_power")
+             "plunge_power",
+             # PAD-2487: the byte the game's own modes are known by (hold_kind says how it reads)
+             "hold_status")
 
 
 class Refused(Exception):

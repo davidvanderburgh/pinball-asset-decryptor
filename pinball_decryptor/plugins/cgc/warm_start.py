@@ -40,7 +40,7 @@ SCORES = {"emumm": (0x16A0, 0x2000), "pin": (0, 0x2000)}
 SCORES_DRIFT = 16
 
 #: Files in the game's folder that are the machine's settings, not the card's.
-MACHINE_FILES = frozenset(("fram.bin", "samadj.bin", "host_clock_offset.bin"))
+MACHINE_FILES = frozenset(("fram.bin", "samadj.bin", "host_clock_offset.bin", "pad_settings.cfg"))
 
 _USB = ("ccdata", "usb.so")
 

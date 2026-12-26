@@ -131,7 +131,15 @@ class Rig:
             "emulator": [[spike1.sha1(p) for p in emu], "the emulator itself changed"],
             "system": [tree_digest(self.root, SYSTEM), "a system file changed"],
             "nv": [nv, "the game's settings or scores changed"],
+            "page": [self.page(), "the settings page's values changed"],
         }
+
+    def page(self):
+        """The settings page's file (tools/padvm/s1/s1_page.h): the frozen game read it as it started."""
+        try:
+            return spike1.sha1(os.path.join(self.root, "data", "pad_settings.cfg"))
+        except OSError:
+            return ""
 
     # -- a start -------------------------------------------------------------
     def open(self):

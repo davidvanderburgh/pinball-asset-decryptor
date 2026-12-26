@@ -102,6 +102,7 @@ def test_the_early_check_refuses_videos_that_can_not_fit(spike3, tmp_path):
 
 def test_the_early_check_offers_the_bigger_sd_card_that_fits(spike3, tmp_path, monkeypatch):
     from pinball_decryptor.plugins.stern import card_size, spike3_card_size
+    monkeypatch.setattr(card_size, "supported", lambda: True)   # a Mac is offered no bigger card
     free = spike3_room.free_bytes(_reader())
     monkeypatch.setattr(spike3_card_size, "room",
                         lambda *a: ("64G", {"64G": free, "128G": free + 10 ** 6}))

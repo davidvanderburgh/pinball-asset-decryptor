@@ -44,14 +44,14 @@ def test_every_title_offers_what_its_runtime_reads(MJ):
             assert got, label
             if engine == "pinheck":
                 assert got == ["handicap", "difficulty", "coop"], label
-            elif engine in ("spike1", "padrules"):          # PAD-2513: the inserts only where the game has color ones
+            elif engine in ("spike1", "cgc", "pedretti"):          # PAD-2513: the inserts only where the game has color ones
                 with open(os.path.join(TS.store(key).ports_dir(), label + ".json"), encoding="utf-8") as f:
                     rgb = bool(json.load(f).get("rgb_lamps"))
                 colour.setdefault(key, set()).add(rgb)
                 assert got == ["handicap", "difficulty", "coop", "idle_pause"] + ["colour_blind"] * rgb, label
             else:
                 assert got == list(TO.KEYS), label
-    assert seen == {"jjp", "unity", "godot", "proc", "pinheck", "freewpc", "spike1", "padrules"}
+    assert seen == {"jjp", "unity", "godot", "proc", "pinheck", "freewpc", "spike1", "cgc", "pedretti"}
     assert colour == {"s1m": {True, False}, "cgm": {False}, "pgm": {True}}
 
 
@@ -105,8 +105,8 @@ def test_each_runtime_draws_what_the_preview_says(MJ):
     godot = _src("tools", "spooky_emu", "modes", "godot", "pad_modes.gd")
     pb = _src("tools", "padvm", "pbmodes.h")
     proc = _src("tools", "spooky_emu", "modes", "proc", "padmodes_proc.py")
-    s1 = _src("tools", "padvm", "s1", "s1_page.h")
-    for engine, text in (("spike1", s1), ("unity", unity), ("godot", godot), ("freewpc", pb), ("proc", proc)):
+    dots = _src("tools", "padvm", "padpage.h")
+    for engine, text in (("spike1", dots), ("cgc", dots), ("pedretti", dots), ("unity", unity), ("godot", godot), ("freewpc", pb), ("proc", proc)):
         for line in MP.LOOKS[engine]["hint"]:
             assert line in text, (engine, line)
 

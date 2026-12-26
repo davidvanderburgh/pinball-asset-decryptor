@@ -1853,5 +1853,15 @@
   "frank_hit"
  ],
  "title": "Monster Bash",
- "version": "mb_106b.bin"
+ "version": "mb_106b.bin",
+ "flippers": [
+  11,
+  9
+ ],
+ "dmd": [
+  0,
+  150,
+  10,
+  10
+ ]
 }

@@ -169,7 +169,7 @@ public static class Glue {
     static List<Sw> sw;
     static Dictionary<string, string> paths;
 
-    static pinballController G {
+    internal static pinballController G {
 #if TCM
         get { return pinAPI.game; }
 #else

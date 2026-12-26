@@ -461,9 +461,8 @@ Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% 
 `"<name>": player 2 handicap +2, difficulty Easy: 26 s (20), shots to finish 4 (5) ...`.
 `mkjjpmodes.level_scale` works it out the same way.
 
-Spooky, Pinball Brothers and Stern Spike 1 games have no operator menu for us to add rows to. They
-get a page of their own for the same rows (docs/plans/pad2130_handicap.md). Chicago Gaming and Pedretti
-games have no page: they always play with title.cfg's values.
+Spooky, Pinball Brothers, Stern Spike 1, Chicago Gaming and Pedretti games have no operator menu for us
+to add rows to. They get a page of their own for the same rows (docs/plans/pad2130_handicap.md).
 
 ## Co-op and teams (PAD-2137)
 
@@ -478,8 +477,8 @@ coop = teams               # the same row, Teams by default
 ```
 
 It is off by default. When on, CUSTOM CODE gets a CO-OP PLAY heading with "Co-op Play" (Off, Co-op,
-Teams). Spooky, Pinball Brothers and Stern Spike 1 games get the row on PAD's own settings page (both
-flippers for 5 s in attract). Chicago Gaming and Pedretti games play the way title.cfg says. The choice is read when a game starts.
+Teams). Spooky, Pinball Brothers, Stern Spike 1, Chicago Gaming and Pedretti games get the row on PAD's
+own settings page (both flippers for 5 s in attract). The choice is read when a game starts.
 
 - **Co-op**: every player is on one side. **Teams**: players 1 and 3 against 2 and 4 (with 3 players,
   1 and 3 against 2).
@@ -581,8 +580,7 @@ Barrels of Fun, American Pinball, Dutch Pinball and Pinball Brothers, and since 
 Gaming and Pedretti Gaming. Of their stock games only Game of Thrones and Ghostbusters on Spike 1 do it themselves.
 `idle_pause = on` in title.cfg (the Modes tab's tick box) adds an "Inactivity Pauses Timers" row, Off
 and On, On by default. On JJP it is on CUSTOM CODE under a TIMERS heading. Elsewhere it is on PAD's own
-settings page (both flippers for 5 s in attract). Chicago Gaming and Pedretti games have no settings page: the choice
-is fixed when the card or update is made.
+settings page (both flippers for 5 s in attract).
 
 While the row is On, in one-ball play, 6 seconds with no playfield switch pause the timers. The trough,
 shooter lane, flippers, Start and the cabinet buttons are not play. The next playfield switch lets them
@@ -759,7 +757,7 @@ Where it runs:
   KISS, Ghostbusters and WWE WrestleMania on Spike 1, and Tales of the Arabian Nights. On Spike 1 the three LEDs of
   each RGB insert are recoloured where the node bus reads what to send, so the game's colours and ours change, and
   the game's own values are never written. On Tales of the Arabian Nights the game's lamp colour table is recoloured
-  as each lamp is set; a light show that sets LEDs directly keeps its colours. There are no spoken scores: these
+  when the game starts and when the settings page changes the row; a light show that sets LEDs directly keeps its colours. There are no spoken scores: these
   games can't play a sound file of ours. Whoa Nellie, Can Crusher, Primus and the Chicago Gaming remakes have only
   single-colour inserts, so there is nothing to recolour.
 - American Pinball and Dutch Pinball: every port, as Spooky's P-ROC titles. An LED with one colour is left
@@ -1256,12 +1254,19 @@ places are in `pad_scores_<mode file>.txt` beside `pad_settings.cfg`. JJP refuse
 own list, enabled in a challenge game only.
 
 Refused everywhere but JJP, because they name parts of JJP's own engine: `code`, `sound_files`,
-`music_files` (C++ modes), `sound_like`, `music_like` (settings in its sound list), `game_modes`,
-`hold_multiballs`, `allow_game_modes` (modes elsewhere run beside the game's own and never hold them
-back) and `video_hold` (a video mode elsewhere holds every ball by itself).
+`music_files` (C++ modes), `sound_like`, `music_like` (settings in its sound list) and `video_hold` (a video mode elsewhere holds every ball by itself).
 
 What differs from JJP:
 
+* **The game's own modes** wait while a mode of ours runs (PAD-2487). `game_modes` is `hold` (the
+  default), `end` or `ignore`; `pause` is JJP's alone. With `hold` no mode, multiball or mystery award
+  of the game's starts while ours runs, a hole gives its ball back, and what the player had earned is
+  still there after. Ours does not start while one of the game's runs either. `hold_multiballs = no`
+  lets the multiballs start, `allow_game_modes` the ones it names (a comma between names that have
+  spaces). Combos, skill shots, songs and extra balls are not modes and carry on. Jetsons, Domino's and
+  Rob Zombie have one mark for "a mode is running", so there it is all of them or none, and only
+  `game_modes` is offered. The names of each title are in `tools/spooky_emu/modes/game_holds.py`. Not
+  on Spike 1, Chicago Gaming and Pedretti: a mode there cannot see the game's own modes.
 * **Places** are percent of the game's screen. On BoF that is the main screen, never both: Dune and
   Labyrinth have a second screen below it, Winchester one beside it. Lebowski draws in the game's
   bitmap fonts, which do not shrink, so a small `panel_at` box makes the title and the total overlap.
@@ -2013,11 +2018,13 @@ says why it is not there.
   start).
   A card with `handicap`, `difficulty`, `coop`, `idle_pause` or
   `colour_blind` in title.cfg gets a settings
-  page on the display (`tools/padvm/s1/s1_page.h`, PAD-2450). In attract, hold
+  page on the display (`tools/padvm/padpage.h`, PAD-2450; Chicago Gaming and
+  Pedretti draw the same one, PAD-2519). In attract, hold
   both flipper buttons for 5 seconds. The left one goes to the next row, the
   right one changes the value, and both together save and close it. It also
   saves and closes after 20 seconds with no press. A game plays with the
-  values it started with. They are kept in `/data/pad_settings.cfg` until the
+  values it started with; the inactivity pause and the insert colours change as
+  the page closes. They are kept in `/data/pad_settings.cfg` until the
   card is written again.
 - **Chicago Gaming.** Ports: `tools/cgc_emu/modes/ports/`, made by
   `mkcgcmodes.py port <extract>` from the remake's Williams ROM. Switches and

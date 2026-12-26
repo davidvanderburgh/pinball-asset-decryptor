@@ -9,10 +9,9 @@ host builds into its runtime (the grown Spike 1 program, the CGC preload).  The 
 names, the numbers and the sums, so the runtime never parses text.
 
 Handicap and difficulty (PAD-2130) and co-op (PAD-2137) are worked out here from ``title.cfg`` with pinHeck's own
-sums (``tools/spooky_emu/modes/pinheck/pinheck.py`` ``level_rows`` / ``coop_style``).  On Chicago Gaming and Pedretti,
-as on a pinHeck game, there is no operator menu of ours and the game plays what ``title.cfg`` asks for.  A Spike 1 game
-draws a settings page for them (``tools/padvm/s1/s1_page.h``), which starts at these values (PAD-2450).  Inactivity
-pauses timers and the insert colours (PAD-2513) go the same way.
+sums (``tools/spooky_emu/modes/pinheck/pinheck.py`` ``level_rows`` / ``coop_style``).  Every host draws a settings page
+for them on the game's display (``tools/padvm/padpage.h``, PAD-2450 and PAD-2519), which starts at these values:
+:func:`page_table` is what it is told.  Inactivity pauses timers and the insert colours (PAD-2513) go the same way.
 """
 import importlib.util
 import os
@@ -21,6 +20,9 @@ import struct
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
+PAGE_H = os.path.join(REPO, "tools", "padvm", "padpage.h")          # the settings page, and the words it draws with
+_ENGINE = os.path.join(REPO, "pinball_decryptor", "core", "video_mode", "engine")
+PAGE_FILES = (PAGE_H, os.path.join(_ENGINE, "vm_total.h"), os.path.join(_ENGINE, "vm_words.h"))
 MAX_MODES = 24
 SW, LAMPS = 8, 24
 
@@ -53,7 +55,7 @@ NOT_HERE = (
     "score_table_picture", "score_table_picture_at", "score_table_at", "score_table_panel_color",
     "score_table_title_color", "score_table_line_color", "score_table_font_title", "score_table_font_line",
     "score_table_every", "score_table_seconds",
-    # parity: rows of ours cannot go in these games' own menus (Spike 1's page holds only the core's own options)
+    # parity: rows of ours cannot go in these games' own menus (the settings page holds only the core's own options)
     # parity: and the core has no practice, competition or saved values for a row to switch
     "setting", "competition", "practice", "saved_progress", "musicmode",
     # parity: no score feed, attract items or online play reach these games' programs
@@ -295,6 +297,34 @@ def data_h(modes, port, title=None, title_max=0, var="PR_DATA"):
                 var, len(modes), coop, _c_str(game.strip()), var, len(cab), var, idle, cvd, len(rest), var))
 
 
+def page_table(modes, port, title=None):
+    """The settings page's table (padrules.h ``struct pr_page``): ``(rows, start, left, right, takes)``, which are the
+    rows title.cfg asks for, what each starts at, the numbers of the two flipper buttons as this host reads them, and
+    which modes take the handicap and the difficulty."""
+    PH = _pinheck()
+    title = title if title is not None else ((modes[0].get("_title") if modes else None) or {})
+    hc_on, hc, df_on, df = PH.levels_of(title)
+    bad, coop = PH._mj().parse_coop(title.get("coop", ""))
+    coop = (False, 0) if bad else coop
+    ids = port.get("switch_ids") or {}
+    left, right = port.get("flippers") or (ids.get("l_flipper_button", -1), ids.get("r_flipper_button", -1))
+    idle, cvd = access_values(title, port)
+    rows = ((1 if hc_on else 0) | (2 if df_on else 0) | (4 if coop[0] else 0) | (8 if idle else 0)
+            | (16 if cvd else 0))
+    if rows and min(left, right) < 0:
+        raise RulesError("%s's flipper buttons are not known, so its settings page could not be opened"
+                         % port.get("title", "this game"))
+    takes = sum(1 << i for i, m in enumerate(modes) if (m.get("use_handicap") or "yes").strip().lower() != "no")
+    return rows, list(hc) + [df, coop[1] if coop[0] else 0, idle, cvd], left, right, takes
+
+
+def page_h(modes, port, title=None):
+    """:func:`page_table` as C, for the end of ``padrules_data.h``."""
+    rows, start, left, right, takes = page_table(modes, port, title)
+    return "static const struct pr_page PR_PAGE = {%d, {%s}, %d, %d, 0x%Xu};\n" % (
+        rows, ", ".join(str(n) for n in start), left, right, takes)
+
+
 # ---------------------------------------------------------------------------- the same data without a compiler
 
 _INIT = re.compile(r'\s*(?:(\.\w+)\s*=|("(?:[^"\\]|\\.)*")|(-?0x[0-9A-Fa-f]+|-?\d+)u?|([{},]))')
@@ -370,7 +400,7 @@ def _fill(C, to, v):
 def data_blob(modes, port, title=None, title_max=0):
     """:func:`data_h`'s data already compiled for a 64-bit little-endian machine, for a game PAD has no compiler for
     (PAD-2384): a header, the places that hold a distance into the data (the library turns them into addresses), and
-    the data.  ``lamp_rgb`` is 0 for a mode that names no colour, so its lamps keep their own."""
+    the data with the settings page's table in it (PAD-2519).  ``lamp_rgb`` is 0 for a mode that names no colour, so its lamps keep their own."""
     text = data_h(modes, port, title, title_max)
     C, Mode, Data = _layout()
     body = text[text.index("= {\n") + 2:]
@@ -401,9 +431,12 @@ def data_blob(modes, port, title=None, title_max=0):
     d.rest = add(struct.pack("<%dh" % len(rest), *rest) or b"\0\0", 2)
     places += [Data.game.offset, Data.mode.offset, Data.cab.offset, Data.rest.offset]
     out[:C.sizeof(Data)] = bytes(d)
+    rows, start, left, right, takes = page_table(modes, port, title)
+    page = struct.pack("<B8bx2hxxI", rows, *start, left, right, takes)
+    page_at = add(page, 4)
     out.extend(bytes(-len(out) % 8))
-    at = (24 + 4 * len(places) + 7) & ~7
-    head = b"PRB1" + struct.pack("<5I", C.sizeof(Data), C.sizeof(Mode), len(places), at, len(out))
+    at = (32 + 4 * len(places) + 7) & ~7
+    head = b"PRB2" + struct.pack("<7I", C.sizeof(Data), C.sizeof(Mode), len(page), page_at, len(places), at, len(out))
     return (head + struct.pack("<%dI" % len(places), *places)).ljust(at, b"\0") + bytes(out)
 
 

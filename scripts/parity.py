@@ -260,6 +260,7 @@ def _mac_emulator(mfr):
 
 
 CORE_ROWS = [
+    ("Build for a bigger SD card", lambda m: _on(m, "spike2", "spike3")),     # PAD-2509
     ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),

@@ -80,6 +80,12 @@ CARD_SIZE_TIP = (
     "gives up 671 MB of its free room for it. Building it takes a couple of "
     "minutes more, because the files at the end of that partition are moved "
     "further in, and each build is made whole from the original.")
+#: PAD-2509: the same control for a Spike 3 card
+CARD_SIZE_TIP_SPIKE3 = (
+    "Gives your replaced videos, sounds and pictures more room. Pick the size "
+    "of the SD card in your machine and the card's games partition grows to "
+    "fill it; everything else on the card stays the same. The built image "
+    "only fits an SD card at least that big, and takes longer to flash.")
 CARD_SIZE_SAME = "Same as the original"
 #: the way back, said under every refusal of an SD card size (the Build /
 #: flash dialog's and app._start_write's)
@@ -92,6 +98,8 @@ CARD_SIZE_WAY_BACK = ("To build it at its own size, choose \"Same as the "
 #: 16 GB card is made smaller for; "64G" is card_size.BIG (no Stern class:
 #: Simon, 2026-12-09, one game bigger than a 32 GB card holds)
 CARD_SIZE_CHOICES = ("8G", "16S", "16G", "32G", "64G")
+#: PAD-2509: a Spike 3 card's (spike3_card_size.CHOICES); Stern's own is 64 GB
+CARD_SIZE_CHOICES_SPIKE3 = ("128G", "256G")
 #: PAD-1235: the probe's "own" for an original laid out the way Stern lays a
 #: card out at no Stern size: one made as small as it can be (card_size
 #: fit_image), which a build can still grow to any bigger size
@@ -311,7 +319,7 @@ def _norm_card_size(val):
     val = val.strip().upper() if isinstance(val, str) else ""
     if not card_size_supported():
         return ""
-    return val if val in CARD_SIZE_CHOICES else ""
+    return val if val in CARD_SIZE_CHOICES + CARD_SIZE_CHOICES_SPIKE3 else ""
 
 
 def _class_words(name):
@@ -332,7 +340,7 @@ def _size_label(name):
 #: "...Release.8G.sdcard.raw"; a build for the smaller 16 GB card is named
 #: "...Release.16G-small.sdcard-modified.raw")
 _NAME_CLASS = re.compile(
-    r"(?<![0-9A-Za-z])(8|16|32|64)G(?:-small)?(?![0-9A-Za-z])")
+    r"(?<![0-9A-Za-z])(8|16|32|64|128|256)G(?:-small)?(?![0-9A-Za-z])")
 #: the token a size takes in a file name, where it isn't the size itself
 _NAME_TOKEN = {"16S": "16G-small"}
 
@@ -503,23 +511,25 @@ def _room_words(room, own, offered):
 # session; a no (or no answer) is asked again after a minute, because the
 # prerequisites strip can mend it, and holds until the new answer is in.
 _GROW_HERE = {"why": None, "at": None, "busy": False}
+#: the same for a Spike 3 card, whose tools differ on a Linux desktop (PAD-2509)
+_GROW_HERE_SPIKE3 = {"why": None, "at": None, "busy": False}
 _GROW_HERE_LOCK = threading.Lock()
 _GROW_HERE_RECHECK = 60.0
 
 
-def _grow_here():
+def _grow_here(spike3=False):
     """"" when this computer can grow a card, the reason it can't, or None
     when that isn't known yet."""
     with _GROW_HERE_LOCK:
-        return _GROW_HERE["why"]
+        return (_GROW_HERE_SPIKE3 if spike3 else _GROW_HERE)["why"]  # parity: dispatch, each era asks its own tools
 
 
-def _ask_grow_here(then=None):
+def _ask_grow_here(then=None, spike3=False):
     """Ask whether this computer can grow a card, on a worker thread, unless
     it can, is being asked, or was asked less than a minute ago.  *then()*
     runs on that thread once the answer is in.  True when it asks."""
+    st = _GROW_HERE_SPIKE3 if spike3 else _GROW_HERE  # parity: dispatch, each era asks its own tools
     with _GROW_HERE_LOCK:
-        st = _GROW_HERE
         if st["busy"] or st["why"] == "" or (
                 st["at"] is not None
                 and time.monotonic() - st["at"] < _GROW_HERE_RECHECK):
@@ -530,7 +540,11 @@ def _ask_grow_here(then=None):
         from ...plugins.stern import card_size as cs
         why = None
         try:
-            cs._E2fs()
+            if spike3:  # parity: dispatch, an encrypted card grows its own way
+                from ...plugins.stern import spike3_card_size
+                spike3_card_size.tools_here()
+            else:
+                cs._E2fs()
             why = ""
         except cs.CardSizeError as e:
             why = (str(e).strip()
@@ -541,9 +555,9 @@ def _ask_grow_here(then=None):
             log.exception("can this computer grow a card")
         with _GROW_HERE_LOCK:
             if why is not None:
-                _GROW_HERE["why"] = why
-            _GROW_HERE["at"] = time.monotonic()
-            _GROW_HERE["busy"] = False
+                st["why"] = why
+            st["at"] = time.monotonic()
+            st["busy"] = False
         if then is not None:
             try:
                 then()
@@ -1329,7 +1343,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
             name = f"{stem}{suffix}{ext}"
         if mfr is not None:
             name = mfr.write_name_for(upd, mfr.force_write_ext(name))
-        # a Stern Spike 2 build for a bigger SD card is named for that card
+        # a Stern build for a bigger SD card is named for that card
         # ("...Release.16G.sdcard-modified.raw"), not the original's
         grown = self._card_build()[0]
         if grown:
@@ -1554,18 +1568,39 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         self._publish_rows()
 
     # ------------------------------------------------------------------
-    # SD card size (Stern Spike 2, plugins/stern/card_size.py)
+    # SD card size (plugins/stern/card_size.py for Spike 2, spike3_card_size.py for Spike 3)
     # ------------------------------------------------------------------
+    def _spike3_sizes(self):
+        """Whether the SD card sizes on offer are a Spike 3 card's."""
+        mfr = self.mfr
+        # parity: dispatch, each era's cards have their own sizes
+        return bool(mfr is not None and mfr.key == "stern"
+                    and getattr(mfr, "current_era", "spike2") == "spike3")
+
+    def _sizes_mod(self):
+        """The module that knows this era's card sizes."""
+        from ...plugins.stern import card_size, spike3_card_size
+        return spike3_card_size if self._spike3_sizes() else card_size
+
+    def _size_choices(self):
+        return CARD_SIZE_CHOICES_SPIKE3 if self._spike3_sizes() else CARD_SIZE_CHOICES
+
     def card_size_choice(self):
         """The SD card size the next build is asked for: "16G" / "32G", or
-        "" for the original's own size (what PAD_STERN_CARD_SIZE mirrors)."""
+        "" for the original's own size.  The setting is one for Spike 2 and
+        Spike 3, so a size saved for the other one is "" here and is kept."""
+        choice = self._card_size_saved()
+        return choice if choice in self._size_choices() else ""
+
+    def _card_size_saved(self):
+        """The setting itself (what PAD_STERN_CARD_SIZE mirrors)."""
         try:
             return _norm_card_size(self.write_card_size_var.get())
         except Exception:                               # noqa: BLE001
             return ""
 
     def _on_card_size_change(self):
-        choice = self.card_size_choice()
+        choice = self._card_size_saved()
         if self.write_card_size_var.get() != choice:
             self.write_card_size_var.set(choice)        # traces back here
             return
@@ -1626,12 +1661,12 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         self._publish_card_size()
 
     def _card_size_applies(self):
-        """A Stern Spike 2 build on a computer that can grow one: the only
-        build card_size.py grows (not on macOS: see card_size_supported)."""
+        """A Stern Spike 2 or Spike 3 build on a computer that can grow one
+        (not on macOS: see card_size_supported)."""
         mfr = self.mfr
-        # parity: only Spike 2 builds can be grown by card_size
+        # parity: a Spike 1 card is its own small layout nothing here grows
         return bool(mfr is not None and mfr.key == "stern"
-                    and getattr(mfr, "current_era", "spike2") == "spike2"
+                    and getattr(mfr, "current_era", "spike2") in ("spike2", "spike3")
                     and self.cap("write") and card_size_supported())
 
     def card_size_problem(self):
@@ -1654,7 +1689,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         path = (self.write_upd_var.get() or "").strip()
         if not path:
             return ""
-        from ...plugins.stern import card_size as cs
+        cs = self._sizes_mod()
         from ...plugins.stern.pipeline import card_class_words
         try:
             grows_to = cs.target_for(path, choice)
@@ -1671,7 +1706,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         old, is asked for again here, off the UI loop, and the control is
         re-published when it comes in."""
         self._ask_grow_here()
-        why = _grow_here()
+        why = _grow_here(self._spike3_sizes())
         if not why:
             return ""
         from ...plugins.stern import card_size as cs
@@ -1688,7 +1723,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
                 loop.post(self._publish_card_size)
             except Exception:                           # noqa: BLE001
                 pass                    # the window has gone
-        return _ask_grow_here(_then)
+        return _ask_grow_here(_then, self._spike3_sizes())
 
     def _build_refusal(self):
         """The Build / flash dialog's first check when its Start builds:
@@ -1713,9 +1748,12 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
             self._publish_card_size()
             return
 
+        sizes = self._sizes_mod()
+        read = getattr(sizes, "probe", _probe_card_size)
+
         def _worker():
             try:
-                probe = _probe_card_size(path)
+                probe = read(path)
             except Exception:                           # noqa: BLE001
                 log.exception("card size probe")
                 probe = None
@@ -1802,7 +1840,8 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         from ...core.longpath import ext as _lp
         from ...plugins.stern import card_size as cs
         from ..write_dialogs import _fmt_size
-        if not self._card_size_applies() or not path:
+        # parity: a Spike 3 card is a 64 GB one, never a 16 GB one
+        if not self._card_size_applies() or self._spike3_sizes() or not path:
             return ""
         if card and card < cs.layout_size(cs.SMALL):
             return ""
@@ -1838,6 +1877,9 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         :func:`_probe_room`), and what the size asked for costs.  The Build
         Image line's default name follows the class."""
         from ...plugins.stern.card_size import CARD_SIZES, SMALL, layout_size
+        sizes = self._sizes_mod()
+        if self._spike3_sizes():
+            layout_size = sizes.CARD_SIZES.get  # noqa: F811
         from ...plugins.stern.pipeline import card_class_words
         from ..write_dialogs import _fmt_size
         probe = self._current_card_probe()
@@ -1848,7 +1890,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         # only the sizes this original CAN be built at (target_for says it
         # changes the card's size for them): a multi-boot store card is laid
         # out like a stock one, and target_for refuses it
-        offered = [c for c in CARD_SIZE_CHOICES
+        offered = [c for c in self._size_choices()
                    if own and why.get(c, none)[0]
                    and not why.get(c, none)[1]]
         builds_at, err, out = why.get(choice, none) if choice else none
@@ -1910,11 +1952,16 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
                              "least %s; flashing it takes longer."
                              % (_fmt_size(out), _fmt_size(out)))
                 else:
+                    times = round(out / size) if size else 0
                     note += (" The built image is %s and needs an SD card of "
-                             "at least %s; flashing it takes longer."
-                             % (_fmt_size(out), _class_words(builds_at)))
+                             "at least %s; flashing it takes %s."
+                             % (_fmt_size(out), _class_words(builds_at),
+                                "about %d times as long" % times
+                                if self._spike3_sizes() and times > 1 else "longer"))
             kind = ""
         self.set(card_size_cap=True,
+                 card_size_tip=(CARD_SIZE_TIP_SPIKE3 if self._spike3_sizes()
+                                else CARD_SIZE_TIP),
                  card_size_options=options, card_size_shown=shown,
                  card_size_note=note, card_size_note_kind=kind)
         self._update_write_filename()

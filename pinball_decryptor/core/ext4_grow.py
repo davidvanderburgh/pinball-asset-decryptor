@@ -354,7 +354,7 @@ _DMPY_EOF = "PAD_DMCRYPT_PY_EOF"
 
 
 def _bash_script_luks(loop_off, jobs_exec, image_exec, luks, part_size,
-                      body=None):
+                      body=None, mount=True):
     """:func:`_bash_script` through dm-crypt (PAD-1186): loop -> a dm-crypt
     mapping of the data segment with the volume key -> mount it -> the same
     copies.  The mapping is made by :mod:`.dmcrypt` (its source travels in
@@ -412,8 +412,10 @@ def _bash_script_luks(loop_off, jobs_exec, image_exec, luks, part_size,
         '{ echo "PAD_GROW_NOCRYPT no dm-crypt" >&2; DM=; exit 5; }'
         % (seg // 512, length, secsz),
         'rm -f "$KF"; KF=',
-        'mount "$NODE" "$MP"',
     ]
+    # PAD-2509: a resize works on the unmounted "$NODE"
+    if mount:
+        lines.append('mount "$NODE" "$MP"')
     # PAD-1272: *body* (lines over the mounted "$MP") in place of the copies
     return "\n".join(lines + (list(body) if body is not None
                                else _job_lines(jobs_exec, new_mode=LUKS_NEW_MODE & 0o7777)))
@@ -576,11 +578,13 @@ def grow_files(image_path, part_offset, jobs, log=None, cancel=None,
     return grown
 
 
-def run_on_luks(image_path, part_offset, body, luks, part_size, timeout=900):
+def run_on_luks(image_path, part_offset, body, luks, part_size, timeout=900,
+                mount=True):
     """PAD-1272: run *body* - shell lines over the mounted volume ``"$MP"`` -
     on the LUKS2 ext4 partition at *part_offset* of *image_path* (a Stern
     Spike 3 card's games partition), through dm-crypt exactly as
-    :func:`grow_files` copies files there.  *body* is ``(to_exec) -> lines``:
+    :func:`grow_files` copies files there.  Without *mount* the volume is only
+    mapped, and *body* works on the device ``"$NODE"``.  *body* is ``(to_exec) -> lines``:
     *to_exec* turns a host path into the Linux's.  Returns the script's
     output.  Raises :class:`Ext4GrowUnavailable` when this system cannot map
     the volume (macOS, native Linux, no dm-crypt or python3), or
@@ -599,7 +603,8 @@ def run_on_luks(image_path, part_offset, body, luks, part_size, timeout=900):
         raise Ext4GrowUnavailable("Can't change files on this card on this "
                                   "system: %s." % reason)
     script = _bash_script_luks(part_offset, (), ex.to_exec_path(image_path),
-                               luks, part_size, body=body(ex.to_exec_path))
+                               luks, part_size, body=body(ex.to_exec_path),
+                               mount=mount)
     import tempfile
     fd, tmp = tempfile.mkstemp(suffix=".b64", prefix="pad_luks_")
     try:
@@ -1602,25 +1607,28 @@ def undo_blocks(paths, bs):
     import struct
     blocks = set()
     for u in paths:
+        # a key block at a time: a grown volume's undo file is gigabytes (PAD-2509)
         with open(u, "rb") as f:
-            d = f.read()
-        if d[:8] != b"E2UNDO02":
-            raise Ext4GrowError("not an undo file: %s" % u)
-        nkeys, _sup, koff, ubs, fbs = struct.unpack_from("<QQQII", d, 8)
-        if ubs != bs or fbs != bs:
-            raise Ext4GrowError("undo block size %d/%d, filesystem %d" % (ubs, fbs, bs))
-        pos, left, per = koff * ubs, nkeys, (ubs - 16) // 16
-        while left > 0:
-            if struct.unpack_from("<I", d, pos)[0] != 0xCADECADE:
-                raise Ext4GrowError("bad key block in %s" % u)
-            n = min(left, per)
-            data = pos + ubs
-            for k in range(n):
-                fsblk, _crc, size = struct.unpack_from("<QII", d, pos + 16 + 16 * k)
-                blocks.update(range(fsblk, fsblk + -(-size // bs)))
-                data += -(-size // ubs) * ubs
-            left -= n
-            pos = data
+            d = f.read(512)
+            if d[:8] != b"E2UNDO02":
+                raise Ext4GrowError("not an undo file: %s" % u)
+            nkeys, _sup, koff, ubs, fbs = struct.unpack_from("<QQQII", d, 8)
+            if ubs != bs or fbs != bs:
+                raise Ext4GrowError("undo block size %d/%d, filesystem %d" % (ubs, fbs, bs))
+            pos, left, per = koff * ubs, nkeys, (ubs - 16) // 16
+            while left > 0:
+                f.seek(pos)
+                d = f.read(ubs)
+                if len(d) < ubs or struct.unpack_from("<I", d, 0)[0] != 0xCADECADE:
+                    raise Ext4GrowError("bad key block in %s" % u)
+                n = min(left, per)
+                data = pos + ubs
+                for k in range(n):
+                    fsblk, _crc, size = struct.unpack_from("<QII", d, 16 + 16 * k)
+                    blocks.update(range(fsblk, fsblk + -(-size // bs)))
+                    data += -(-size // ubs) * ubs
+                left -= n
+                pos = data
     return blocks
 
 
@@ -1646,14 +1654,16 @@ def superblock_epoch(f, part_offset=0):
 
 
 def _luks_local(image_path, part_offset, luks, part_size, make_script, log, timeout,
-                after=None):
+                after=None, resize=False, check=None):
     """Run the bash *make_script(view, z, ex)* returns - its tools pointed at
     ``"$PAD_Z/fs.img"``, an undo file of each writing session and e2fsck's log
     in ``$PAD_Z`` - on a sparse decrypted copy of the volume's metadata, then
     encrypt every block the undo files name back onto the card; *after(view,
     out)* runs last, with the card's view still open (a native write).  *z* is
-    the host folder ``$PAD_Z`` names.  Returns the script's output.  Raises
-    :class:`Ext4GrowUnavailable` when the volume cannot be read this way, or
+    the host folder ``$PAD_Z`` names.  With *resize* the copy is as long as the
+    partition, not the filesystem on it, so the script can grow one to fill the
+    other; *check(out)* may raise before anything is encrypted back.  Returns the
+    script's output.  Raises :class:`Ext4GrowUnavailable` when the volume cannot be read this way, or
     :class:`Ext4GrowError` (the card untouched) when the script or the check fails."""
     from . import ext4_meta
     import glob
@@ -1681,7 +1691,7 @@ def _luks_local(image_path, part_offset, luks, part_size, make_script, log, time
                 "Can't change files on this encrypted card: its games volume is "
                 "not one the app can read this way (%s)." % e) from None
         img = os.path.join(z, "fs.img")
-        _sparse_file(img, size)
+        _sparse_file(img, max(size, view.size) if resize else size)
         nread = 0
         zero = bytes(bs)
         with open(img, "r+b") as o:
@@ -1711,6 +1721,8 @@ def _luks_local(image_path, part_offset, luks, part_size, make_script, log, time
                             shlex.quote(ex.to_exec_path(sfile))), timeout=timeout)
         except Exception as e:  # noqa: BLE001 - executor raises CommandError
             raise Ext4GrowError(str(e)) from e
+        if check is not None:
+            check(out)
         flog = os.path.join(z, "fsck.log")
         fsck = open(flog, encoding="utf-8", errors="replace").read() if os.path.isfile(flog) else ""
         odd = [line for line in fsck.splitlines()
@@ -1783,6 +1795,30 @@ def run_on_luks_debugfs(image_path, part_offset, plan, luks, part_size, log=None
         return _LUKS_PLAN.replace("@EPOCH@", str(int(superblock_epoch(view))))
     out = _luks_local(image_path, part_offset, luks, part_size, make, log, timeout)
     return out + "".join(line + "\n" for line in said)
+
+
+def run_on_luks_device(image_path, part_offset, steps, luks, part_size, log=None,
+                       timeout=5400, check=None):
+    """PAD-2509: run *steps(dev, undo, epoch)* - bash lines that change the UNMOUNTED
+    ext4 *dev* names, as long as its whole partition - on the LUKS2 partition at
+    *part_offset* of *image_path*, by whichever way this system has: dm-crypt, or a
+    copy of the volume's metadata (where *undo* names the folder the steps leave
+    their undo files in; None on the other way).  Returns the output, which
+    *check(output)* judged (on the second way before the card is changed)."""
+    log = log or (lambda *a, **k: None)
+    if luks_userspace():
+        def make(view, _z, _ex):
+            return "\n".join(steps('"$PAD_Z/fs.img"', '"$PAD_Z"', superblock_epoch(view)))
+        return _luks_local(image_path, part_offset, luks, part_size, make, log, timeout,
+                           resize=True, check=check)
+    with _luks_view(image_path, part_offset, luks, part_size, writable=False) as view:
+        epoch = superblock_epoch(view)
+    out = run_on_luks(image_path, part_offset,
+                      lambda _to_exec: ["set +e"] + list(steps('"$NODE"', None, epoch)),
+                      luks, part_size, timeout=timeout, mount=False)
+    if check is not None:
+        check(out)
+    return out
 
 
 def _grow_files_luks(image_path, part_offset, jobs, luks, part_size, log, timeout):

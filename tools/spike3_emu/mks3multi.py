@@ -155,8 +155,10 @@ CONF_HEADER = [
     "# image=<dir>|<title>|<subtitle>[|<art>|<anim>|<music>[|<confirm>]]   index = order (0-based);",
     "# <dir> = the games tree in /games/pad that is bound over /games when it is chosen;",
     "# default = highlight when there is no last choice; timeout = seconds before it boots by itself"]
-#: SD card sizes a Spike 3 card is written to (the cards are 64G images)
-CARD_SIZES = collections.OrderedDict([("64G", 61_924_705_792), ("128G", 124_000_000_000)])
+#: SD card sizes a Spike 3 card is written to (Stern's cards are 64G images; PAD-2509: the Write tab
+#: builds them for the bigger two, and the multi-boot card is as big as its first image)
+CARD_SIZES = collections.OrderedDict([
+    ("64G", 61_924_705_792), ("128G", 124_000_000_000), ("256G", 248_000_000_000)])
 SECTOR = 512
 
 

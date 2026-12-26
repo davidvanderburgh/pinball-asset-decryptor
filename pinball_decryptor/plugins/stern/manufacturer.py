@@ -1738,7 +1738,7 @@ class SternManufacturer(Manufacturer):
         re-encodes can take.  Only when this computer is known to copy whole
         files (:meth:`_copies_whole_known`), and never on a port
         (card_size.size_fixed), which builds each card at its own size."""
-        if self._era == "spike3":  # parity: dispatch, its card is encrypted and never grows
+        if self._era == "spike3":  # parity: dispatch, its encrypted card has its own room check
             return self._spike3_preflight(original_path, assets_dir)
         # parity: gap, not ported yet: build pre-flight card check on Spike 1
         if self._era != "spike2":
@@ -1798,10 +1798,18 @@ class SternManufacturer(Manufacturer):
         return None
 
     def _spike3_preflight(self, original_path, assets_dir):
-        """PAD-2380: the assigned videos, at the fewest bytes each can take, against the room
+        """PAD-2509: the bigger SD card the build is asked for, when this card or this computer
+        can't do it. Then PAD-2380: the assigned videos, at the fewest bytes each can take, against the room
         on a Spike 3 card's games partition. ``None`` when they fit, and when it can't be
         told (no key for this card: the build says that itself). The build measures every
         file it writes before it copies the card (spike3_write._check_room)."""
+        from . import spike3_card_size as _s3cs
+        try:
+            _s3cs.preflight(original_path, None)
+        except _s3cs.CardSizeError as e:
+            return str(e)
+        except OSError:
+            return None  # an unreadable original: the build says so itself
         if not assets_dir:
             return None
         try:
@@ -1817,12 +1825,14 @@ class SternManufacturer(Manufacturer):
                 sure = [(rel, n) for _f, rel, n in clips]
                 # with every unsettled clip at its full size it fits: no probe
                 if not spike3_room.check(
-                        reader, sure + [(rel, n) for _f, rel, _s, _y, n in maybe]):
+                        reader, sure + [(rel, n) for _f, rel, _s, _y, n in maybe],
+                        original=original_path):
                     return None
                 settled = self._settle_floor(maybe)
                 return spike3_room.check(
                     reader, sure + [(rel, n) for _f, rel, n in settled],
-                    at_least=bool(uncounted or len(maybe) > len(settled))) or None
+                    at_least=bool(uncounted or len(maybe) > len(settled)),
+                    original=original_path) or None
             finally:
                 vol.close()
         except Exception:  # noqa: BLE001 - the build's own check decides

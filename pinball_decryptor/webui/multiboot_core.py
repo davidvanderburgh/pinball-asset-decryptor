@@ -8167,7 +8167,8 @@ class MultibootPanel:
         "How full the new card's games partition gets - measured inside the "
         "card images themselves. The first image's games are already there; "
         "every other image costs its own games. The gray band is the menu. The "
-        "card image is the same size as the first one (64 GB).")
+        "card image is the same size as the first one: 64 GB, or bigger if "
+        "you built that one for a bigger SD card on the Write tab.")
     #: ...and on a Spooky Pinball game (PAD-980).
     ABOUT_TIP_SPK = ("Builds ONE update of the game's own kind (a .scooby, a "
                      ".beetlejuice, a .looney, an .ed, a tcm or code .pkg) that "

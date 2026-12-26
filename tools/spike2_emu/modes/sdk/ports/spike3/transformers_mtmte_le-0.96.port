@@ -651,8 +651,6 @@ rule 31  0x0097be90 @0x00aadc20 Challenge Prime Training
 rule 32  0x0097cc28 @0x00aadd38 Challenge the Movie Autobot City
 rule 33  0x0097d358 @0x00aaddc8 Challenge the Movie Optimus
 rule 34  0x0097da88 @0x00aade50 Challenge the Movie Showdown
-rule 1000 0x00989d98 @0x00aad0c8 Transformers
-rule 1001 0x00982008 @0x00aacf98 Mission
 gshot 0x2              @697   Left Sling Flash
 gshot 0x4              @698   Right Sling Flash
 gshot 0x8              @699   Upper Left Sling Flash

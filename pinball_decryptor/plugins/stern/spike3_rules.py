@@ -291,7 +291,8 @@ def read(raw):
         c = o.get("class")
         if c and o.get("ctor_call"):
             c = _installed(prog, by_vptr, o["ctor_call"]) or c
-        if (o.get("id") is None or not o.get("obj") or not c or c in fw or c.endswith("_null")
+        if (not o.get("id")                              # no number, or 0: a base class, never started (PAD-2530)
+                or not o.get("obj") or not c or c in fw or c.endswith("_null")
                 or c == "cmode_generic"):            # the framework's fill-in, not a mode a player picks
             continue
         if not S.derives(model, c, "cmode"):

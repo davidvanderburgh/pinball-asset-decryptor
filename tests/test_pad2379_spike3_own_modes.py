@@ -287,3 +287,16 @@ def test_the_question_is_read_from_the_program():
         with open(port, encoding="utf-8") as f:
             rows = re.findall(r"(?m)^value stock_slot_(?:start|can|running) .*$", f.read())
         assert rows == spike3_rules.slot_lines(found), port
+
+
+def test_only_the_games_numbered_modes_are_offered():
+    """PAD-2530: Transformers' port listed two base classes (mode number 0) the game never builds, so a practice
+    pick of "Mission" did nothing."""
+    from pinball_decryptor.plugins.stern import game_mode_start as G
+    seen = 0
+    for port in [p for p in PORTS if "transformers_mtmte_le-" in p]:
+        names = {row["label"] for row in G.modes_for_port(port)}
+        assert "Transformers Multiball" in names and "Mission Microbots" in names
+        assert not names & {"Transformers", "Mission"}, port.name
+        seen += 1
+    assert seen

@@ -677,8 +677,6 @@ rule 36  0x00a1cb08 @0x00b58fd8 Ultimate Doom Stage 1
 rule 37  0x00a1cf50 @0x00b59068 Ultimate Doom Stage 2
 rule 38  0x00a1d610 @0x00b59140 Ultimate Doom Stage 3
 rule 39  0x00a1e2d0 @0x00b59218 Victory Multiball
-rule 1000 0x00a1e740 @0x00b56bc0 Transformers
-rule 1001 0x00a14dd0 @0x00b56ae0 Mission
 gshot 0x2              @697   Left Sling Flash
 gshot 0x4              @698   Right Sling Flash
 gshot 0x8              @699   Upper Left Sling Flash

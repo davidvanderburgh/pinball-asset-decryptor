@@ -7,16 +7,17 @@ Every drag is saved into the mode at once (:mod:`..plugins.stern.mode_boxes` has
 import os
 import zlib
 
-import numpy as np
-from PIL import Image
-
 from ..core import screen_layout as SL
+from ..core.lazy_import import lazy_module
 from ..plugins.stern import block_modes as BM
 from ..plugins.stern import code_modes as CM
 from ..plugins.stern import mode_assets as MA
 from ..plugins.stern import mode_boxes as MX
 from ..plugins.stern import mode_project as MP
 from .rpc import rpc
+
+np = lazy_module("numpy")            # loaded on first use, so the app starts without them (PAD-797)
+Image = lazy_module("PIL.Image")
 
 #: an element's key -> (the mode's setting it is saved in, the box in it)
 ELEMENTS = {"panel_at": ("screen_layout", "panel_at"), "title_at": ("screen_layout", "title_at"),

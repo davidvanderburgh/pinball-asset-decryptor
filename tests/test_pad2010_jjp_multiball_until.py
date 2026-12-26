@@ -71,7 +71,7 @@ def test_the_runtime_ends_at_one_ball_only_without_last_ball():
     src = _src()
     assert '!strcmp(k, "multiball_until")' in src and '!strcmp(v, "last_ball")' in src
     rule = src[src.index("item 167's rule: one ball (or none) for 2 s"):]
-    rule = rule[:rule.index("if (r && m->paused) lamps_release(m);")]
+    rule = rule[:rule.index("if (r && m->paused) {")]
     # one ball left ends it only under one_ball; last_ball logs it (or the fault) once and plays on
     assert 'if (!m->mb_last) end_mode(m, m->mb_seen2 ? "one ball left" : "no second ball was served");' in rule
     assert "FAULT - no second ball was served; it plays on with one ball" in rule

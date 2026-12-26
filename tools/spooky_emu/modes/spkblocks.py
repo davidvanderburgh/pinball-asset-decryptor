@@ -10,6 +10,7 @@ order), with two differences, because Spooky's runtimes name things where PB's n
     bsw <text> ...       the switches the program names, in order: a switch in a line is its place in this list
     blamp <text> ...     the lamps (LEDs) likewise
     bcoil <text> ...     the coils
+    bgshow <text> ...    the game's own light shows, by what its player opens (PAD-2369)
     bsnd <text> ...      the game's own sounds
     bgm <text> ...       the game's own modes (When a game mode starts or ends, the player has played)
     bset <text> ...      the mode's own setting rows it reads, by key (PAD-2367)
@@ -72,9 +73,22 @@ _PROC = {
 #: their three-letter names (jjp_sound), and its modes are flashed into the game program with no files beside them
 #: and the two values (PAD-2367) it has nothing to read: no settings page, no game modes to have played; nor can it
 #: hold the ball (the ejects are the game's own code) or change the dip under a callout (it never hears one end)
-_PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music", "hold_ball", "music_duck")),
+#: PAD-2369: it hears a variable change, and draws the gauge as a line of its text
+_PINHECK = dict(_PROC, hats=_PROC["hats"] + ("var_changed",),
+                ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music", "hold_ball", "music_duck"))
+                + ("hud_gauge",),
                 values=tuple(v for v in _PROC["values"] if v not in ("setting", "all_played")))
-ENGINE_HAS = {"proc": _PROC, "unity": _PROC, "godot": _PROC, "pinheck": _PINHECK}
+#: PAD-2369: what padblocks_proc.py plays on top of those: variable changes, a video mode's result, online counts, menus,
+#: the gauge, clips and the flippers
+_PROC_MORE = {"hats": ("var_changed", "menu_pick", "video_done"),
+              "ops": ("online_add", "menu_open", "menu_close", "hud_gauge", "clip", "flippers",
+                      "show", "game_show"),
+              "values": ("menu_pick", "video_result"), "conds": ("video_playing",)}
+#: Unity and Godot: the same but "show": the games' lamps have no places in anything they carry
+_UNITY_MORE = dict(_PROC_MORE, ops=tuple(o for o in _PROC_MORE["ops"] if o != "show"))
+ENGINE_HAS = {"proc": {k: _PROC[k] + _PROC_MORE[k] for k in _PROC},
+              "unity": {k: _PROC[k] + _UNITY_MORE[k] for k in _PROC},
+              "godot": {k: _PROC[k] + _UNITY_MORE[k] for k in _PROC}, "pinheck": _PINHECK}
 #: PAD-2133: the runtimes that keep a saved variable over power cycles, in pad_saved.progress.  pinHeck's game board
 #: has no file system: there blk_lines writes a saved variable as kept (bvars 1, no bsave line, so padblocks.c reads
 #: it as it always has) and it lasts until the machine is switched off (notes() says so)
@@ -122,6 +136,26 @@ def plays_blocks(port):
     return _engine(port) in ENGINE_HAS
 
 
+def menu_buttons(port):
+    """PAD-2369: the switches a menu is driven with (left, right, Action: the launch button, else Start), or None."""
+    by = {_key(n if isinstance(n, str) else (n or {}).get("name")): n if isinstance(n, str) else (n or {}).get("name")
+          for n in (port or {}).get("switches") or ()}
+    got = [next((by[k] for k in want if k in by), None) for want in (
+        ("flipperlwl", "left_flipper_button", "leftflipper", "flipper_button_ll"), ("flipperlwr", "right_flipper_button", "rightflipper", "flipper_button_lr"),
+        ("launchball", "launchballbutton", "launchbutton", "launch_button", "actionbutton", "action_button", "action", "launch", "startbutton", "start"))]
+    return None if None in got else got
+
+
+def text_screen(port):
+    """PAD-2369: the game's screen is another program's, which takes a mode's words but no clips (Alice Cooper)."""
+    return (port or {}).get("screen") == "unity_player"
+
+
+def _without(out, **gone):
+    for k, names in gone.items():
+        out[k] = [x for x in out[k] if x not in names]
+
+
 def catalogue(port):
     """{hats, ops, values, conds}: the blocks this game's palette offers (its runtime plays them, the game has what
     they need)."""
@@ -144,7 +178,35 @@ def catalogue(port):
                                                         "light_show", "light_show_off", "light_mode",
                                                         "unlight_mode")]
         out["conds"] = [c for c in out["conds"] if c != "lit"]
+    if not port.get("lamp_xy"):                                                  # PAD-2369
+        _without(out, ops=("show",))
+    if not port.get("game_shows"):
+        _without(out, ops=("game_show",))
+    if menu_buttons(port) is None:                                               # PAD-2369
+        _without(out, hats=("menu_pick",), ops=("menu_open", "menu_close"), values=("menu_pick",))
+    if not port.get("switches") or text_screen(port):
+        _without(out, ops=("clip",))
+    if not port.get("switches") or not video_ok(port):
+        _without(out, hats=("video_done",), values=("video_result",), conds=("video_playing",))
     return out
+
+
+#: PAD-1675: the runtimes that play a video mode (libpadvm.so, the engine drawn in software): engine -> the builds of
+#: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
+#: verdict table (docs/plans/video_mode_maker.md) says why the others do not.
+VIDEO_RUNTIMES = {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78", "ultraman"),
+                  "proc": ("proc",), "godot": ("godot",),
+                  # PAD-2037: Pinball Brothers, its rules' modes (tools/padvm/pbmodes.h) start one in padvm_pbio.so
+                  "freewpc": ("freewpc",)}
+
+
+def video_ok(port):
+    """PAD-1675: True when *port*'s runtime plays video modes (:data:`VIDEO_RUNTIMES`)."""
+    if not port or text_screen(port):                          # Alice Cooper: its screen is another program's
+        return False
+    eng = port.get("engine") or "unity"
+    build = (port.get("runtime_dll") or "").replace("\\", "/").split("/")[0] if eng == "unity" else eng
+    return build in VIDEO_RUNTIMES.get(eng, ())
 
 
 # ============================================================================ names -> places in the name tables
@@ -164,6 +226,7 @@ class _Names(object):
             "coil": {_key(n): n for n in list(port.get("coils") or ()) + list(port.get("coil_holds") or ())},
             "snd": {_key(n): n for n in port.get("sounds") or ()},
             "gm": {_key(n): n for n in port.get("game_modes") or ()},
+            "gs": {_key(n): f for n, f in (port.get("game_shows") or {}).items()},      # PAD-2369
         }
         self.holds = {_key(c) for c in port.get("coil_holds") or ()}
         self.used = {k: [] for k in self.known}
@@ -190,6 +253,9 @@ class _Names(object):
     def sound(self, n):
         return self._at("snd", n)
 
+    def game_show(self, n):
+        return self._at("gs", n)
+
     def game_mode(self, n):
         i = self._at("gm", str(n or "").strip())
         return None if i is None else "%d" % i
@@ -199,9 +265,9 @@ class _Names(object):
 
     def lines(self):
         t = pb().text
-        word = {"sw": "bsw", "lamp": "blamp", "coil": "bcoil", "snd": "bsnd", "gm": "bgm", "set": "bset"}
+        word = {"sw": "bsw", "lamp": "blamp", "coil": "bcoil", "snd": "bsnd", "gm": "bgm", "set": "bset", "gs": "bgshow"}
         return ["%s %s" % (word[k], " ".join(t(n) for n in self.used[k]))
-                for k in ("sw", "lamp", "coil", "snd", "gm", "set")
+                for k in ("sw", "lamp", "coil", "snd", "gm", "set", "gs")
                 if self.used[k]]
 
 
@@ -266,6 +332,9 @@ def _cfg_class():
                     lamp_rgb(b.get("color")), lamp_rgb(b.get("color2") or "#000000"),
                     max(50, J._int(b.get("ms"), 1000)), max(1, J._int(b.get("size"), 3)), len(ids),
                     "".join(" %d" % i for i in ids))
+            if op == "game_show":                   # PAD-2369: the game's own player opens it by its file
+                s = nm.game_show(b.get("name"))
+                return "gshow %d" % s if s is not None else ""
             if op == "jjp_sound":
                 s = nm.sound(b.get("sound"))
                 return "gsnd %d" % s if s is not None else ""
@@ -377,8 +446,35 @@ def blk_lines(program, port, slug="mode", watch=None):
     if g.stock:                       # "a game mode of its own runs": the game's feature modes
         ids = [g.nm.game_mode(n) for n in stock_modes(port)]
         out.append("bstock %s" % " ".join(i for i in ids if i is not None))
+    menus = []
+    if prog.get("menus") and "menu_open" in catalogue(port)["ops"]:              # PAD-2369
+        menus = P._menu_lines(prog, port, [g.nm.switch(n) for n in menu_buttons(port)])
     out += g.nm.lines()
-    return out + scripts
+    return out + _fx_lines(g, port) + menus + scripts
+
+
+#: a drawn show's own lines: the lamps' places, no blocks (they take none of a program's room)
+_FX_LINES = ("bxy ", "bgi ", "bfx ")
+
+
+def _fx_lines(g, port):
+    """PAD-2369: the drawn light shows (only when a block runs one): the lamps by name with their places, the general
+    lighting, a line a show."""
+    if not g.fx:
+        return []
+    P, J = pb(), jb()
+    gi = list(port.get("lamp_gi") or ())
+    xy = sorted((n, at) for n, at in (port.get("lamp_xy") or {}).items() if n not in gi)
+    out = ["bxy %s" % " ".join("%d %d %s" % (at[0], at[1], P.text(n)) for n, at in xy[:P.XY_LAMPS])]
+    if gi:
+        out.append("bgi %s" % " ".join(P.text(n) for n in gi[:P.GI_LAMPS]))
+    left = P.FX_STEPS_ALL
+    for repeat, steps in g.fx[:P.FX_TABLES]:
+        steps = steps[:max(0, min(J.sb().SHOW_STEPS, left))]
+        left -= len(steps)
+        out.append("bfx %d %d %s" % (repeat, len(steps), " ".join(" ".join("%d" % v for v in J.fx_row(st))
+                                                                  for st in steps)))
+    return out
 
 
 def blk_text(program, port, slug="mode", watch=None):
@@ -387,7 +483,7 @@ def blk_text(program, port, slug="mode", watch=None):
 
 def watch_fits(program, port):
     """PAD-2392: whether a watched mode's blocks still fit the runtime's room for a program."""
-    return sum(len(x) for x in blk_lines(program, port, watch="w")) <= CODE_MAX
+    return sum(len(x) for x in blk_lines(program, port, watch="w") if not x.startswith(_FX_LINES)) <= CODE_MAX
 
 
 def watch_names(program):
@@ -471,7 +567,7 @@ def problems(program, names, port, marks=None):
             J.RM.mark(at, out, *cur.pop())
     try:
         lines = blk_lines(prog, port)
-        if sum(len(x) for x in lines) > CODE_MAX:
+        if sum(len(x) for x in lines if not x.startswith(_FX_LINES)) > CODE_MAX:
             out.append("The program is too big for the game's runtime: split it into two modes.")
         if any(len(x.split()) - 1 > NAMES_MAX for x in lines if x.split()[0] in ("bsw", "blamp", "bcoil", "bsnd")):
             out.append("A mode's blocks name up to %d switches, lamps, coils or sounds of each kind." % NAMES_MAX)

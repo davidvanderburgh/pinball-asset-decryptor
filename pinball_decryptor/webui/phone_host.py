@@ -332,9 +332,11 @@ class PhoneHost:
             if game["playing"]:
                 game["names"] = who["names"]
             del game["source"], game["takes"]
+        night = self.league.shown_state if self.league_on() else None       # replaced whole, so one look at it is enough
         return {"title": (game or {}).get("game") or snap["machine"] or say("Pinball machine"), "parts": snap["parts"],
                 "scores": game, "names": who, "buttons": [[name, say(label)] for name, label in remote_buttons.LABELS],
-                "note": "" if snap["maker"] else say(NO_MAKER)}
+                "note": "" if snap["maker"] else say(NO_MAKER),
+                "night": night and {k: night[k] for k in ("state", "won", "winners")}}
 
     def _ask(self, fn, undo):
         """*fn* on the UI loop. Given up after 5 s: then it doesn't run any more, or *undo(what it gave)* does."""

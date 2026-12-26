@@ -471,6 +471,358 @@
   "Match",
   "Tilted"
  ],
+ "game_shows": {
+  "alternating": "alternating.lampshow",
+  "alternating_2": "alternating_2.lampshow",
+  "alternating_fast": "alternating_fast.lampshow",
+  "card_throw_left": "card_throw_left.lampshow",
+  "card_throw_left_v2": "card_throw_left_v2.lampshow",
+  "card_throw_right": "card_throw_right.lampshow",
+  "card_throw_right_v2": "card_throw_right_v2.lampshow",
+  "chain": "chain.lampshow",
+  "close_curtain": "close_curtain.lampshow",
+  "close_curtain_fast": "close_curtain_fast.lampshow",
+  "escape": "escape.lampshow",
+  "film_letter": "film_letter.lampshow",
+  "flash_stage": "flash_stage.lampshow",
+  "houdini_chase": "houdini_chase.lampshow",
+  "houdini_chase2": "houdini_chase2.lampshow",
+  "houdini_chase2_green": "houdini_chase2_green.lampshow",
+  "houdini_chase_green": "houdini_chase_green.lampshow",
+  "houdini_letter": "houdini_letter.lampshow",
+  "houdini_letter_mapped": "houdini_letter_mapped.lampshow",
+  "leftOrbit_sweep": "leftOrbit_sweep.lampshow",
+  "magic_left": "magic_left.lampshow",
+  "magic_right": "magic_right.lampshow",
+  "multicolor_rapid": "multicolor_rapid.lampshow",
+  "multicolor_vertical_swipe": "multicolor_vertical_swipe.lampshow",
+  "multicolor_vertical_swipe_down": "multicolor_vertical_swipe_down.lampshow",
+  "multicolor_vertical_swipe_up_and_down": "multicolor_vertical_swipe_up_and_down.lampshow",
+  "open_curtain_fast": "open_curtain_fast.lampshow",
+  "pinwheel_v2": "pinwheel_v2.lampshow",
+  "pops": "pops.lampshow",
+  "quick_flash_all": "quick_flash_all.lampshow",
+  "quick_flash_all_10": "quick_flash_all_10.lampshow",
+  "ramp_sweep": "ramp_sweep.lampshow",
+  "rgbtest": "rgbtest.lampshow",
+  "serial_test": "serial_test.lampshow",
+  "shaker": "shaker.lampshow",
+  "skill_shot": "skill_shot.lampshow",
+  "spotlight": "spotlight.lampshow",
+  "stage_burst": "stage_burst.lampshow",
+  "stage_encore": "stage_encore.lampshow",
+  "stage_hit": "stage_hit.lampshow",
+  "stage_mode_starting": "stage_mode_starting.lampshow",
+  "stage_mode_starting2": "stage_mode_starting2.lampshow",
+  "stage_open": "stage_open.lampshow",
+  "startButton": "startButton.lampshow",
+  "startButton_wiz": "startButton_wiz.lampshow",
+  "super_skill": "super_skill.lampshow",
+  "super_skill2": "super_skill2.lampshow",
+  "sweep_up": "sweep_up.lampshow",
+  "sweep_up_fast": "sweep_up_fast.lampshow",
+  "wipe_up_green": "wipe_up_green.lampshow",
+  "wipe_up_red": "wipe_up_red.lampshow"
+ },
+ "lamp_gi": [],
+ "lamp_xy": {
+  "escape1": [
+   156,
+   449
+  ],
+  "escape2": [
+   186,
+   445
+  ],
+  "escape3": [
+   210,
+   430
+  ],
+  "escape4": [
+   232,
+   419
+  ],
+  "escape5": [
+   243,
+   395
+  ],
+  "escape_A": [
+   196,
+   178
+  ],
+  "escape_C": [
+   180,
+   218
+  ],
+  "escape_E": [
+   166,
+   257
+  ],
+  "escape_E2": [
+   211,
+   147
+  ],
+  "escape_P": [
+   203,
+   161
+  ],
+  "escape_S": [
+   174,
+   237
+  ],
+  "extraBall": [
+   267,
+   338
+  ],
+  "film1": [
+   68,
+   412
+  ],
+  "film2": [
+   95,
+   417
+  ],
+  "film3": [
+   86,
+   430
+  ],
+  "film4": [
+   97,
+   438
+  ],
+  "film5": [
+   115,
+   454
+  ],
+  "houdini_D": [
+   168,
+   305
+  ],
+  "houdini_I": [
+   186,
+   305
+  ],
+  "houdini_I2": [
+   223,
+   306
+  ],
+  "houdini_N": [
+   203,
+   305
+  ],
+  "houdini_O": [
+   118,
+   305
+  ],
+  "houdini_U": [
+   143,
+   305
+  ],
+  "increaseJackpot": [
+   228,
+   289
+  ],
+  "jail": [
+   188,
+   137
+  ],
+  "keyLane_1": [
+   130,
+   276
+  ],
+  "keyLane_2": [
+   112,
+   207
+  ],
+  "keyLane_3": [
+   93,
+   105
+  ],
+  "leftAddTime": [
+   75,
+   338
+  ],
+  "leftEscapeDeath": [
+   29,
+   505
+  ],
+  "leftEye": [
+   145,
+   393
+  ],
+  "leftInlane": [
+   42,
+   429
+  ],
+  "leftOrbit": [
+   64,
+   316
+  ],
+  "leftOutlane": [
+   20,
+   428
+  ],
+  "lightLock": [
+   85,
+   272
+  ],
+  "lock": [
+   240,
+   258
+  ],
+  "lock1": [
+   113,
+   476
+  ],
+  "lock2": [
+   165,
+   481
+  ],
+  "lock3": [
+   247,
+   410
+  ],
+  "lowerLeftLoop": [
+   47,
+   345
+  ],
+  "lowerLeftStandup": [
+   56,
+   378
+  ],
+  "lowerRightStandup": [
+   283,
+   366
+  ],
+  "lowerVuk": [
+   300,
+   280
+  ],
+  "milkcan_2x": [
+   197,
+   280
+  ],
+  "milkcan_3x": [
+   202,
+   266
+  ],
+  "milkcan_4x": [
+   207,
+   252
+  ],
+  "pops": [
+   115,
+   156
+  ],
+  "ramp": [
+   217,
+   228
+  ],
+  "rightAddTime": [
+   264,
+   277
+  ],
+  "rightEscapeDeath": [
+   274,
+   505
+  ],
+  "rightEye": [
+   171,
+   392
+  ],
+  "rightInlane": [
+   262,
+   429
+  ],
+  "rightInnerLoop": [
+   247,
+   239
+  ],
+  "rightOrbit": [
+   275,
+   257
+  ],
+  "rightOutlane": [
+   287,
+   429
+  ],
+  "seance_A": [
+   148,
+   271
+  ],
+  "seance_C": [
+   240,
+   220
+  ],
+  "seance_E": [
+   115,
+   286
+  ],
+  "seance_E2": [
+   268,
+   234
+  ],
+  "seance_N": [
+   202,
+   211
+  ],
+  "seance_S": [
+   79,
+   299
+  ],
+  "secretMission": [
+   281,
+   324
+  ],
+  "shootAgain": [
+   153,
+   553
+  ],
+  "shop": [
+   190,
+   125
+  ],
+  "spy1": [
+   111,
+   505
+  ],
+  "spy2": [
+   140,
+   501
+  ],
+  "spy3": [
+   167,
+   506
+  ],
+  "spy4": [
+   189,
+   489
+  ],
+  "spy5": [
+   195,
+   470
+  ],
+  "stage": [
+   199,
+   107
+  ],
+  "stage2x": [
+   93,
+   286
+  ],
+  "stageAlley": [
+   76,
+   256
+  ],
+  "startMovie": [
+   234,
+   273
+  ],
+  "startSeance": [
+   289,
+   308
+  ]
+ },
  "lamps": [
   "houdini_H",
   "startMovie",

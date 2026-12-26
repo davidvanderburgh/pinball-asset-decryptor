@@ -52,6 +52,13 @@ public interface IBlocksHost {
     void Duck(IBMode m, int keep);
     long AllPlayed(IBMode m);           // PAD-2367: how many of its start_all modes the player has played
     void Redraw();
+    // PAD-2369
+    void OnlineAdd(IBMode m, string count, long n);
+    void Flippers();                    // BPlayer.FlippersOff() may have changed
+    bool VideoPlaying();                // a video mode plays
+    void MenuHold(IBMode m, bool on);   // the ball held while a menu is open
+    void Clip(IBMode m, string file, bool loop);          // over the whole screen; null: off
+    Action GameShow(IBMode m, string name, Action over);  // -> what stops it; throws when it cannot play
 }
 
 public class BadProgram : Exception { public BadProgram(string s) : base(s) { } }
@@ -70,6 +77,11 @@ public class BStmt {
 }
 public class BHat { public string W; public int[] I = new int[0]; public List<List<int>> Steps; }
 public class BScript { public BHat Hat; public List<BStmt> Body; }
+
+public class BMenu { public int Hold, Sel, Secs, Rgb; public string Title; public List<string> Items; }   // PAD-2369
+public class BMenuOpen { public IBMode M; public int K, Sel; public double Until; public bool Held; public string[] Btn; }
+public class BMenuView { public string Title; public List<KeyValuePair<string, bool>> Rows; public int Rgb, Secs; }
+public class BGauge { public IBMode M; public int Pips, Rgb, Lit; }
 
 public class BHeld { public string Owner; public bool Run; public int Rgb = -1, Blink; public double[] Fade; }
 public class BShow { public int Fx, C1, C2, Ms, Size; public List<int> Ids; public double T0; public bool Run; }
@@ -221,7 +233,16 @@ public class BProgram {
     public List<int> Stock = new List<int>();
     public Dictionary<string, List<string>> Names = new Dictionary<string, List<string>> {
         { "bsw", new List<string>() }, { "blamp", new List<string>() }, { "bcoil", new List<string>() },
-        { "bsnd", new List<string>() }, { "bgm", new List<string>() }, { "bset", new List<string>() } };
+        { "bsnd", new List<string>() }, { "bgm", new List<string>() }, { "bset", new List<string>() },
+        { "bgshow", new List<string>() } };
+    public const int MenusMax = 2, MenuItemsMax = 12, MenuRows = 6, HoldNone = 2;     // PAD-2369
+    public List<BMenu> Menus = new List<BMenu>();
+    public int[] Buttons = new int[0];                  // left, right, Action: places in bsw
+    public bool Watching;                               // a script waits for a variable's change
+    public long[] Last, Picked;                         // each variable at the last look; each menu's last choice
+    public long[] VRes = new long[3];                   // the last video mode: won, score, paid
+    public bool FlipOff;
+    public Dictionary<string, Action> GShows = new Dictionary<string, Action>();
     public List<BScript> Scripts = new List<BScript>();
     public int NCombos;
     public int NWatch;                                  // PAD-2392: a watched build (Try it): how many blocks,
@@ -257,7 +278,8 @@ public class BProgram {
         "logn",                                             // PAD-2413
         "at",                                               // PAD-2392: Try it: this block runs now
         "st", "ap",
-        "hold", "hear", "duck" };                                       // PAD-2367: a setting row of the mode's, its start_all modes played
+        "hold", "hear", "duck",                             // PAD-2367: a setting row of the mode's, its start_all modes played
+        "vchg", "vdone", "vres", "vplay", "onadd", "flip" };            // PAD-2369
 
     public BProgram(string text, string name) {
         Name = name;
@@ -287,6 +309,8 @@ public class BProgram {
                 else if (k == "btimers") NTimers = x.Int();
                 else if (k == "bfile") Files.Add(x.Text());
                 else if (Names.ContainsKey(k)) Names[k] = toks.Skip(1).Select(Untext).ToList();
+                else if (k == "bbuttons") Buttons = new[] { x.Int(), x.Int(), x.Int() };      // PAD-2369
+                else if (k == "bmenu") Menus.Add(ReadMenu(x));
                 else if (k == "bstock") Stock = toks.Skip(1).Select(w => int.Parse(w, CultureInfo.InvariantCulture)).ToList();
                 else if (k == "bs") {
                     var hat = ReadHat(x);
@@ -297,6 +321,8 @@ public class BProgram {
             } catch (BadProgram e) { throw new BadProgram("line " + (n + 1) + ": " + e.Message); }
             catch (FormatException) { throw new BadProgram("line " + (n + 1) + ": not a number"); }
         }
+        if (Menus.Count > MenusMax) throw new BadProgram(Menus.Count + " menus: " + MenusMax + " at most");
+        Watching = Scripts.Any(sc => sc.Hat.W == "vchg");
         NCombos = 1 + Scripts.Where(s => s.Hat.W == "combo").Select(s => s.Hat.I[0]).DefaultIfEmpty(-1).Max();
         ClearGame();
     }
@@ -305,6 +331,7 @@ public class BProgram {
     public void ClearGame() {
         Var = new long[Kept.Count];
         for (int i = 0; i < Var.Length; i++) Var[i] = StartOf(i);
+        Last = (long[])Var.Clone(); Picked = new long[Menus.Count]; VRes = new long[3]; FlipOff = false;     // PAD-2369
         SvP = -9;                                       // PAD-2133: its saved values read again
         TEnd = new double[NTimers];
         CStep = new int[NCombos]; CAt = new double[NCombos]; Chain = 0;
@@ -352,10 +379,21 @@ public class BProgram {
         public string Text() { return Untext(Word()); }
     }
 
+    // bmenu <hold> <default> <seconds> <colour> <n> <title> <item>...
+    static BMenu ReadMenu(Toks x) {
+        var m = new BMenu { Hold = x.Int(), Sel = x.Int(), Secs = Math.Max(3, Math.Min(60, x.Int())), Rgb = x.Int() & 0xffffff };
+        int n = x.Int();
+        if (n < 1 || n > MenuItemsMax) throw new BadProgram("a menu of " + n + " choices");
+        m.Title = x.Text();
+        m.Items = new List<string>();
+        for (int i = 0; i < n; i++) m.Items.Add(x.Text());
+        return m;
+    }
+
     static BVal Val(Toks x) {
         string w = x.Word();
         if (w == "n") return new BVal { W = w, N = x.Long() };
-        if (w == "v" || w == "h" || w == "tl" || w == "cs" || w == "pk" || w == "st") return new BVal { W = w, N = x.Int() };
+        if (w == "v" || w == "h" || w == "tl" || w == "cs" || w == "pk" || w == "st" || w == "vres") return new BVal { W = w, N = x.Int() };
         if (w == "sc" || w == "tot" || w == "sl" || w == "b" || w == "p" || w == "cc" || w == "ap") return new BVal { W = w };
         if (w == "o") { int op = x.Int(); var a = Val(x); var b = Val(x); return new BVal { W = w, Op = op, A = a, B = b }; }
         throw new BadProgram("not a value: " + w);
@@ -366,7 +404,7 @@ public class BProgram {
         if (w == "cmp") { int op = x.Int(); var a = Val(x); var b = Val(x); return new BCond { W = w, Op = op, A = a, B = b }; }
         if (w == "and" || w == "or") { var a = Cond(x); var b = Cond(x); return new BCond { W = w, X = a, Y = b }; }
         if (w == "not") return new BCond { W = w, X = Cond(x) };
-        if (w == "run" || w == "can" || w == "lit" || w == "stock" || w == "f") return new BCond { W = w };
+        if (w == "run" || w == "can" || w == "lit" || w == "stock" || w == "f" || w == "vplay") return new BCond { W = w };
         if (w == "pl") return new BCond { W = w, N = x.Int() };
         throw new BadProgram("not a condition: " + w);
     }
@@ -378,9 +416,10 @@ public class BProgram {
             case "startm": case "endm": case "unlight": case "alloff": case "pass": return s;
             case "addt": case "sett": case "setl": case "score": case "prog": s.V = Val(x); return s;
             case "at": s.I = new long[] { x.Int() }; return s;                 // PAD-2392: block N runs now
-            case "mb": case "coil": s.I = new long[] { x.Int(), x.Int() }; return s;
+            case "mb": case "coil": case "clip": s.I = new long[] { x.Int(), x.Int() }; return s;
             case "tstop": case "showoff": case "save": case "gsnd": case "lampoff": case "panel": case "snd": case "music":
             case "hold": case "hear": case "duck":           // PAD-2367
+            case "mopen": case "mclose": case "gshow": case "flip":      // PAD-2369
                 s.I = new long[] { x.Int() }; return s;
             case "set": case "chg": case "sethits": case "tstart": s.I = new long[] { x.Int() }; s.V = Val(x); return s;
             case "if": s.C = Cond(x); s.Then = Body(x); s.Else = Body(x); return s;
@@ -389,7 +428,8 @@ public class BProgram {
             case "title": case "hud": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); return s;
             case "words": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); s.I = new long[] { x.Int() }; return s;
             case "log": s.T = x.Text(); return s;
-            case "logn": s.T = x.Text(); s.V = Val(x); return s;      // PAD-2413: a number, by its name
+            case "gauge": s.I = new long[] { x.Int(), x.Int() }; s.V = Val(x); return s;      // PAD-2369: pips, colour, how many are lit
+            case "onadd": case "logn": s.T = x.Text(); s.V = Val(x); return s;      // PAD-2413: a number, by its name
             case "startn": case "endn": s.T = x.Text(); return s;     // PAD-2240: another of your modes, by file name
             case "ctr": s.I = new long[] { x.Int() }; s.T = x.Text(); s.V = Val(x); return s;
             case "award": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); s.T2 = x.Text(); s.I = new long[] { x.Int() }; return s;
@@ -415,9 +455,10 @@ public class BProgram {
 
     static BHat ReadHat(Toks x) {
         string w = x.Word();
-        if (w == "start" || w == "end" || w == "anyshot" || w == "ballend" || w == "drain") return new BHat { W = w };
-        if (w == "switch" || w == "every" || w == "left" || w == "timer" || w == "place") return new BHat { W = w, I = new[] { x.Int() } };
+        if (w == "start" || w == "end" || w == "anyshot" || w == "ballend" || w == "drain" || w == "vdone") return new BHat { W = w };
+        if (w == "switch" || w == "every" || w == "left" || w == "timer" || w == "place" || w == "pick") return new BHat { W = w, I = new[] { x.Int() } };
         if (w == "shot" || w == "played") return new BHat { W = w, I = new[] { x.Int(), x.Int() } };
+        if (w == "vchg") return new BHat { W = w, I = new[] { x.Int(), x.Int(), x.Int(), x.Int() } };     // PAD-2369
         if (w == "combo") {
             int c = x.Int(), ms = x.Int(), when = x.Int(), n = x.Int();
             var steps = new List<List<int>>();
@@ -580,7 +621,7 @@ public class BPlayer {
                     if (i >= b.Var.Length) continue;
                     if (b.Reset[i] == BProgram.RSavedAll) b.Var[i] = st.Get(kv.Value, 0, b.StartOf(i));
                     else if (b.Reset[i] == BProgram.RSaved) b.Var[i] = p > 0 ? st.Get(kv.Value, p, b.StartOf(i)) : b.StartOf(i);
-                    b.SvLast[i] = b.Var[i];
+                    b.SvLast[i] = b.Last[i] = b.Var[i];        // PAD-2369: read, not changed
                 }
                 if (p > 0 && p != b.SvP) h.Log("modes: " + m.BName + ": saved progress of player " + p + " read");
                 b.SvP = p; b.SvStamp = st.Stamp;
@@ -649,6 +690,8 @@ public class BPlayer {
             case "p": return h.Player();
             case "st": return h.Setting(m, b.NameOf("bset", v.N));      // PAD-2367
             case "ap": return h.AllPlayed(m);
+            case "pk": return v.N >= 0 && v.N < b.Picked.Length ? b.Picked[v.N] : 0;      // PAD-2369
+            case "vres": return v.N >= 0 && v.N < 3 ? b.VRes[v.N] : 0;
             case "tl": {
                 long k = v.N;
                 if (k < 0 || k >= b.TEnd.Length || b.TEnd[k] == 0) return 0;
@@ -704,6 +747,7 @@ public class BPlayer {
                 if (hit.Count > 0) h.Log(m.BName + ": the game's " + string.Join(", ", hit.ToArray()) + " running");
                 return hit.Count > 0;
             }
+            case "vplay": return h.VideoPlaying();
             case "pl": return played.Contains(h.Player() + "|" + b.NameOf("bgm", c.N));
         }
         return false;
@@ -878,9 +922,181 @@ public class BPlayer {
             case "hold": h.Hold(m, s.I[0] != 0); break;      // PAD-2367
             case "hear": h.Heard(m, s.I[0] != 0); break;
             case "duck": h.Duck(m, (int)s.I[0]); break;
+            // PAD-2369
+            case "onadd": { long v = Val(m, s.V); if (v > 0 && s.T.Length > 0) h.OnlineAdd(m, s.T, v); break; }
+            case "flip": {
+                bool off = s.I[0] == 0 && !b.Ending;
+                if (off == b.FlipOff) break;
+                b.FlipOff = off;
+                h.Log(m.BName + ": the flippers " + (off ? "off" : "back on"));
+                h.Flippers();
+                break;
+            }
+            case "gauge": {
+                if (b.Ending) break;
+                int pips = (int)Math.Max(1, Math.Min(12, s.I[0]));
+                Gauge = new BGauge { M = m, Pips = pips, Rgb = (int)s.I[1] & 0xffffff, Lit = (int)Math.Max(0, Math.Min(pips, Val(m, s.V))) };
+                h.Redraw();
+                break;
+            }
+            case "mopen": if (!b.Ending) MenuOpen(m, (int)s.I[0]); break;
+            case "mclose":
+                if (Menu != null && Menu.M == m && Menu.K == s.I[0]) { h.Log(m.BName + ": menu " + (Menu.K + 1) + " closed"); MenuEnd(); }
+                break;
+            case "clip":
+                if (s.I[0] < 0 || s.I[0] >= b.Files.Count) ClipOff(m);
+                else if (!b.Ending) {
+                    clip = m;
+                    h.Log(m.BName + ": clip " + b.Files[(int)s.I[0]] + " over the screen, " + (s.I[1] != 0 ? "looping" : "once"));
+                    h.Clip(m, b.Files[(int)s.I[0]], s.I[1] != 0);
+                }
+                break;
+            case "gshow": { var n = b.NameOf("bgshow", s.I[0]); if (n != null && !b.Ending) GameShow(m, n); break; }
             case "log": h.Log(m.BName + " says: " + s.T); break;
             case "logn": h.Log(m.BName + " says: " + s.T + " = " + Val(m, s.V)); break;
         }
+    }
+
+    // ------------------------------------------------------------------ PAD-2369: menus, the gauge, clips, the flippers
+    public BMenuOpen Menu;
+    public BGauge Gauge;
+    IBMode clip;
+
+    // The game's own light show, once, from its start; the lamps go back to the game when it is over.
+    void GameShow(IBMode m, string name) {
+        var b = m.Blocks;
+        Action old;
+        if (b.GShows.TryGetValue(name, out old)) { b.GShows.Remove(name); old(); }
+        double t0 = h.Now();
+        Action over = () => {
+            if (b.GShows.Remove(name)) h.Log(m.BName + ": the game's light show " + name + " over, " + (long)((h.Now() - t0) * 1000) + " ms");
+        };
+        try {
+            b.GShows[name] = h.GameShow(m, name, over);
+            h.Log(m.BName + ": the game's light show " + name + " started");
+        } catch (Exception e) { h.Log(m.BName + ": the game's light show " + name + " did not start: " + e.Message); }
+    }
+
+    void GameShowsOff(IBMode m) {
+        var b = m.Blocks;
+        foreach (var kv in b.GShows.ToList()) {
+            b.GShows.Remove(kv.Key);
+            try { kv.Value(); } catch (Exception e) { h.Log(m.BName + ": the game's light show " + kv.Key + ": " + e.Message); }
+            h.Log(m.BName + ": the game's light show " + kv.Key + " stopped");
+        }
+    }
+
+    // What the mode has on the screen, and the flippers, given back.
+    void LetGo(IBMode m) {
+        var b = m.Blocks;
+        if (Menu != null && Menu.M == m) { h.Log(m.BName + ": menu " + (Menu.K + 1) + " closed"); MenuEnd(); }
+        if (Gauge != null && Gauge.M == m) { Gauge = null; h.Redraw(); }
+        ClipOff(m);
+        if (b.FlipOff) { b.FlipOff = false; h.Log(m.BName + ": the flippers back on"); h.Flippers(); }
+    }
+
+    void ClipOff(IBMode m) {
+        if (clip != m || m == null) return;
+        clip = null;
+        h.Clip(m, null, false);
+        h.Log(m.BName + ": the clip off");
+        h.Redraw();
+    }
+
+    // A clip played once has played.
+    public void ClipOver() { ClipOff(clip); }
+
+    // Whether a mode of ours wants the flippers off now.
+    public bool FlippersOff() { return (Menu != null && Menu.Held) || Modes.Any(m => m.Blocks.FlipOff); }
+
+    void MenuOpen(IBMode m, int k) {
+        var b = m.Blocks;
+        if (k < 0 || k >= b.Menus.Count) return;
+        string no = Menu != null ? "another is open" : h.VideoPlaying() ? "a video mode is playing" : !h.Playing() ? "no ball is in play" : null;
+        if (no != null) { h.Log(m.BName + ": menu " + (k + 1) + " not opened: " + no); return; }
+        var btn = b.Buttons.Select(i => b.NameOf("bsw", i)).ToArray();
+        if (btn.Length != 3 || btn.Contains(null)) { h.Log(m.BName + ": no buttons for a menu"); return; }
+        var d = b.Menus[k];
+        bool held = d.Hold != BProgram.HoldNone;
+        Menu = new BMenuOpen { M = m, K = k, Sel = Math.Max(0, Math.Min(d.Items.Count - 1, d.Sel - 1)), Btn = btn, Until = h.Now() + d.Secs, Held = held };
+        h.Log(m.BName + ": menu " + (k + 1) + " \"" + d.Title + "\" open, " + d.Items.Count + " choice(s), " +
+              (held ? "the ball held (the flippers and coils off)" : "the flippers still flip"));
+        if (held) { h.MenuHold(m, true); h.Flippers(); }
+        h.Redraw();
+    }
+
+    void MenuEnd() {
+        var mn = Menu;
+        Menu = null;
+        if (mn.Held) { h.MenuHold(mn.M, false); h.Flippers(); }
+        h.Redraw();
+    }
+
+    void MenuPick() {
+        var mn = Menu;
+        var b = mn.M.Blocks;
+        b.Picked[mn.K] = mn.Sel + 1;
+        h.Log(mn.M.BName + ": menu " + (mn.K + 1) + ": picked " + (mn.Sel + 1) + " \"" + b.Menus[mn.K].Items[mn.Sel] + "\"");
+        MenuEnd();
+        foreach (var sc in b.Scripts.ToList()) if (sc.Hat.W == "pick" && sc.Hat.I[0] == mn.K) Run(mn.M, sc.Body);
+    }
+
+    // A switch that is the open menu's button: no shot, combo or start of ours.
+    public bool MenuTakes(string name) { return Menu != null && Array.IndexOf(Menu.Btn, name) >= 0; }
+
+    // A menu button pressed: true when the game must not see it.
+    public bool MenuDown(string name) {
+        if (!MenuTakes(name)) return false;
+        var mn = Menu;
+        int at = Array.IndexOf(mn.Btn, name);
+        bool hide = at == 2 || mn.Held;
+        if (at == 2) MenuPick();
+        else {
+            int n = mn.M.Blocks.Menus[mn.K].Items.Count;
+            mn.Sel = (mn.Sel + (at == 1 ? 1 : n - 1)) % n;
+            h.Redraw();
+        }
+        return hide;
+    }
+
+    void MenuTick(double now) {
+        if (Menu == null) return;
+        if (h.VideoPlaying()) { h.Log(Menu.M.BName + ": menu " + (Menu.K + 1) + " closed: a video mode plays"); MenuEnd(); }
+        else if (now >= Menu.Until) { h.Log(Menu.M.BName + ": menu " + (Menu.K + 1) + ": the menu's time ran out"); MenuPick(); }
+    }
+
+    // What the open menu shows now, or null.
+    public BMenuView MenuView() {
+        if (Menu == null) return null;
+        var d = Menu.M.Blocks.Menus[Menu.K];
+        int n = d.Items.Count, top = Math.Max(0, Math.Min(Menu.Sel - BProgram.MenuRows / 2, n - BProgram.MenuRows));
+        var v = new BMenuView { Title = d.Title, Rgb = d.Rgb, Secs = (int)Math.Max(0, Math.Ceiling(Menu.Until - h.Now())), Rows = new List<KeyValuePair<string, bool>>() };
+        for (int i = top; i < Math.Min(n, top + BProgram.MenuRows); i++) v.Rows.Add(new KeyValuePair<string, bool>(d.Items[i], i == Menu.Sel));
+        return v;
+    }
+
+    // A video mode of this mode's was played to its end: its result, then the mode's When blocks for it.
+    public void VideoDone(IBMode m, bool won, long score, long paid) {
+        if (m.Blocks == null) return;
+        m.Blocks.VRes = new[] { won ? 1L : 0L, score, paid };
+        h.Log(m.BName + ": its video mode is over: " + (won ? "won" : "lost") + ", score " + score + ", paid " + paid);
+        Hat(m, "vdone");
+    }
+
+    // When a variable changes: every change since the last look, then the scripts.
+    void VarChanges(IBMode m, bool up) {
+        var b = m.Blocks;
+        if (!b.Watching) return;
+        var was = b.Last;
+        b.Last = (long[])b.Var.Clone();
+        if (!up) return;
+        bool run = m.BRunning;
+        var hits = b.Scripts.Where(sc => {
+            var i = sc.Hat.I;
+            return sc.Hat.W == "vchg" && i[0] >= 0 && i[0] < was.Length && was[i[0]] != b.Last[i[0]] &&
+                   (i[1] == 0 || b.Last[i[0]] == i[2]) && When(i[3], run);
+        }).ToList();
+        foreach (var sc in hits) Run(m, sc.Body);
     }
 
     // ------------------------------------------------------------------ lamps
@@ -950,7 +1166,7 @@ public class BPlayer {
     public void Started(IBMode m) {
         var b = m.Blocks;
         double now = h.Now();
-        for (int i = 0; i < b.Var.Length; i++) if (!b.Kept[i]) b.Var[i] = b.StartOf(i);
+        for (int i = 0; i < b.Var.Length; i++) if (!b.Kept[i]) b.Var[i] = b.Last[i] = b.StartOf(i);
         b.Hits.Clear(); b.LeftDone.Clear(); b.EveryNext.Clear();
         for (int i = 0; i < b.Scripts.Count; i++)
             if (b.Scripts[i].Hat.W == "every") b.EveryNext[i] = now + b.Scripts[i].Hat.I[0] / 1000.0;
@@ -965,9 +1181,11 @@ public class BPlayer {
         b.Ending = true;
         try { Hat(m, "end"); } finally { b.Ending = false; }
         foreach (var s in b.Shows.Where(kv => kv.Value.Run).Select(kv => kv.Key).ToList()) b.Shows.Remove(s);
+        GameShowsOff(m);
         Give(m, -1, null, true);
         b.Lines.Clear();
         b.AwardUntil = 0; b.Prog = null; b.PanelOn = true;
+        LetGo(m);
     }
 
     public void AnyShot(IBMode m) { if (m.BRunning) Hat(m, "anyshot"); }
@@ -1015,6 +1233,7 @@ public class BPlayer {
             b.CStep = new int[b.CStep.Length];
             b.Chain = 0;
             Hat(m, "ballend");
+            LetGo(m);                        // PAD-2369
         }
         Saved(Up());
     }
@@ -1041,6 +1260,8 @@ public class BPlayer {
         foreach (var m in Modes) {
             var b = m.Blocks;
             foreach (var k in b.Painted.Keys.ToList()) h.Paint(b.NameOf("blamp", k), -1);
+            GameShowsOff(m);
+            LetGo(m);
             b.ClearGame();
         }
         Saved(Up());                         // PAD-2133: everyone's saved values, and player 1's
@@ -1130,6 +1351,9 @@ public class BPlayer {
         if (inGame && now - polled >= 0.1) { polled = now; PollGameModes(); }
         if (placeAfter.Count > 0) PlaceTick(inGame);
         if (Store != null) Saved(Up());      // PAD-2133: a change put in the store; another player up
+        MenuTick(now);                       // PAD-2369
+        bool up = Up() > 0;
+        foreach (var m in Modes) VarChanges(m, up);
         foreach (var m in Modes) {
             var b = m.Blocks;
             for (int k = 0; k < b.TEnd.Length; k++) {

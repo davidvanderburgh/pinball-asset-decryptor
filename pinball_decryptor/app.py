@@ -66,6 +66,7 @@ PROJECT_FIELDS = (
     ("spooky_emulate_file", "spooky_emulate_file_var", "path", ""),
     ("pb_emulate_file", "pb_emulate_file_var", "path", ""),
     ("cgc_emulate_file", "cgc_emulate_file_var", "path", ""),
+    ("pedretti_emulate_file", "pedretti_emulate_file_var", "path", ""),
     ("compare_a", "compare_a_var", "path", ""),
     ("compare_b", "compare_b_var", "path", ""),
     ("partition_image", "partition_image_var", "path", ""),
@@ -1155,7 +1156,7 @@ class App:
             "emulate_card", "emulate_savestates", "emulate_overrides",
             "jjp_emulate_iso", "spike1_emulate_card",
             "bof_emulate_fun", "spooky_emulate_file",
-            "pb_emulate_file", "cgc_emulate_file") if k in settings}
+            "pb_emulate_file", "cgc_emulate_file", "pedretti_emulate_file") if k in settings}
         mfr = getattr(self, "_current_mfr", None)
         section = (settings.get("manufacturers") or {}).get(
             getattr(mfr, "key", ""), {}) if mfr is not None else {}
@@ -3099,6 +3100,15 @@ class App:
         extras = service('network') if callable(service) else None
         return extras.get('error', '') if extras is not None else ''
 
+    def _refuses_other_game(self, original, assets_dir):
+        """PAD-2515: the build's first check refuses this card as another
+        game's, so there is nothing to ask about it."""
+        try:
+            return bool(self._current_mfr.refuses_other_game(
+                original, assets_dir))
+        except Exception:                               # noqa: BLE001
+            return False
+
     def _start_write(self, chain_flash_device=None, again=False,
                      chain_flash_verify=True, chain_flash_keep_data=False,
                      chain_flash_full_check=False,
@@ -3300,9 +3310,11 @@ class App:
         # card silently drops every mod that was baked into the first one.
         from .core.extract_source import other_card_recorded
         other = other_card_recorded(assets_dir, original)
-        if other and not again and not messagebox.askyesno(
-                OTHER_CARD_TITLE,
-                other_card_message(assets_dir, other, original)):
+        if (other and not again
+                and not self._refuses_other_game(original, assets_dir)
+                and not messagebox.askyesno(
+                    OTHER_CARD_TITLE,
+                    other_card_message(assets_dir, other, original))):
             return
 
         # Simon (2026-12-21): a replacement whose file can't be found stays in the
@@ -8346,7 +8358,7 @@ class App:
 
     def _offer_bigger_card(self, chain_flash=None):
         """A build refused because it doesn't fit the card's games partition
-        (Stern Spike 2, PAD-176) where a bigger SD card size would fit it:
+        (Stern Spike 2, PAD-176; Spike 3, PAD-2509) where a bigger SD card size would fit it:
         ask once, in place of the Write Failed dialog, whether to build for
         that size.  Yes sets the Write tab's SD card size (saved, like the
         user choosing it) and starts the same build again, with the flash it
@@ -8382,8 +8394,8 @@ class App:
         # not a 16 GB choice that would stay saved and grow the next 8 GB one
         choice, said = fits, "%s" % cs.words(fits)
         try:
-            if cs.target_for(self.window.write_upd_var.get().strip(),
-                             fits) is None:
+            if refusal.target_for(self.window.write_upd_var.get().strip(),
+                                  fits) is None:
                 choice, said = "", "the original's own (%s)" % cs.words(fits)
         except (cs.CardSizeError, OSError):
             pass
@@ -9854,6 +9866,13 @@ class App:
                 self._settings["cgc_emulate_file"] = cgc_var.get().strip()
             except Exception:
                 pass
+        # The Pedretti Gaming emulator's update, likewise (PAD-2510).
+        ped_var = getattr(self.window, "pedretti_emulate_file_var", None)
+        if ped_var is not None:
+            try:
+                self._settings["pedretti_emulate_file"] = ped_var.get().strip()
+            except Exception:
+                pass
         # Every per-project field, globally: the fallback for having no
         # project, and the first launch's migration (apply_project_fields).
         try:
@@ -10965,11 +10984,12 @@ class App:
     #: card_size.ENV, spelled out so the setting is applied before (and
     #: without) the Stern plugin being imported.
     _CARD_SIZE_ENV = "PAD_STERN_CARD_SIZE"
-    _CARD_SIZES = ("8G", "16S", "16G", "32G", "64G")
+    #: "128G" / "256G": a Spike 3 card's (spike3_card_size.CHOICES)
+    _CARD_SIZES = ("8G", "16S", "16G", "32G", "64G", "128G", "256G")
 
     @classmethod
     def _norm_card_size(cls, val):
-        """A saved or chosen card size: "8G" / "16S" / "16G" / "32G" / "64G", anything else "".
+        """A saved or chosen card size: one of :attr:`_CARD_SIZES`, anything else "".
         Always "" where a card can't be grown (macOS: no loop devices, and
         the Write tab doesn't offer the option there)."""
         from .webui.tabs.write import card_size_supported

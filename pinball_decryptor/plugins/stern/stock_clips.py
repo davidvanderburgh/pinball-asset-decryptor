@@ -1,4 +1,4 @@
-"""The game's own clips, read off an official Spike 2 card image for the share reel (PAD-2342).
+"""The game's own clips, read off an official Spike 2 or Spike 3 card image for the share reel (PAD-2342).
 
 A custom card's extract has no originals: what it wrote *is* the retheme.  A card image of the official release has them
 at the same paths.  A clip is only handed over when its MD5 is the one the release table has for that path, so a clip off

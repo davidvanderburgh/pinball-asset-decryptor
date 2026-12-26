@@ -53,7 +53,8 @@ def test_a_build_that_fits_says_nothing_and_one_that_does_not_names_the_sizes():
     assert spike3_room.check(r, [(V1, 3000 + free)]) == ""
     why = spike3_room.check(r, [(V1, 3000 + free + 1), (V2, 3001)])
     assert "does not fit the card" in why and V1 in why
-    assert "bigger SD card does not help" in why
+    assert "Use fewer or smaller replacements." in why
+    assert why.refusal.fits is None         # no card of its own given: no bigger one to offer
 
 
 def test_room_an_earlier_builds_modes_give_back_counts():
@@ -95,8 +96,18 @@ def test_the_early_check_refuses_videos_that_can_not_fit(spike3, tmp_path):
     proj = _project(tmp_path, {V1: ("mine.mp4", free + 50000)}, video_no_conversion=True)
     why = spike3.write_preflight("card.raw", assets_dir=str(proj))
     assert why and "does not fit the card" in why and V1 in why
-    # no bigger-SD-card offer goes with it
-    assert getattr(why, "refusal", None) is None
+    # that made-up card can't be grown, so no bigger SD card is offered (PAD-2509)
+    assert why.refusal.fits is None
+
+
+def test_the_early_check_offers_the_bigger_sd_card_that_fits(spike3, tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import card_size, spike3_card_size
+    free = spike3_room.free_bytes(_reader())
+    monkeypatch.setattr(spike3_card_size, "room",
+                        lambda *a: ("64G", {"64G": free, "128G": free + 10 ** 6}))
+    proj = _project(tmp_path, {V1: ("mine.mp4", free + 50000)}, video_no_conversion=True)
+    why = spike3.write_preflight("card.raw", assets_dir=str(proj))
+    assert card_size.bigger_card_offer(why.refusal) == ("64G", "128G")
 
 
 def test_the_early_check_lets_a_build_that_fits_through(spike3, tmp_path):

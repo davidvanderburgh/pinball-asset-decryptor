@@ -371,7 +371,7 @@ public class PadRuntime {
         PadLevels.CompBoot();                        // PAD-2131: a power on: the row Off
         Blocks.Store = PadLevels.Store;
         Blocks.PlayerUp = () => Glue.HasPlayers() ? Glue.Player() + 1 : 0;
-        if (Types.Any || PadLevels.IpOn || PadLevels.CpOn || PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadSounds.Rowed || PadAccess.Any || ModeSetting.All.Count > 0) {      // PAD-2130, PAD-2131, PAD-2132, PAD-2164, PAD-2138: the operator's page, in attract
+        if (Types.Any || Types.Tables || PadLevels.IpOn || PadLevels.CpOn || PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadSounds.Rowed || PadAccess.Any || ModeSetting.All.Count > 0) {      // PAD-2130, PAD-2131, PAD-2132, PAD-2164, PAD-2138: the operator's page, in attract
             try { PadPage.Ready(Title); } catch (Exception e) { Loader.Log("settings page: FAIL - " + e); }
         }
         try { PadAttract.Ready(Title, Dir); } catch (Exception e) { Loader.Log("attract items: FAIL - " + e); }   // PAD-2136

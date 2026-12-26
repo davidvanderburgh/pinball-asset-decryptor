@@ -51,10 +51,12 @@ FORM_GROUPS = (
     # PAD-2367: a mode for a set of the game's own modes, its board, and rows on PAD's settings page
     ("Wizard mode", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds")),
     # PAD-2367: a game that is one mode, picked with the flippers in attract, and its table of best totals
-    ("Challenge game and score table", ("game_over", "score_table", "score_table_title", "score_table_at",
-                                        "score_table_picture", "score_table_picture_at", "score_table_panel_color",
-                                        "score_table_title_color", "score_table_line_color", "score_table_font_title",
-                                        "score_table_font_line", "score_table_every", "score_table_seconds")),
+    ("Challenge game", ("game_over",)),
+    # PAD-2491: with no game type too, of the mode's best runs in any game
+    ("High score table", ("score_table", "score_table_title", "score_table_at", "score_table_picture",
+                          "score_table_picture_at", "score_table_panel_color", "score_table_title_color",
+                          "score_table_line_color", "score_table_font_title", "score_table_font_line",
+                          "score_table_every", "score_table_seconds")),
     ("Operator settings", ("setting",)),
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",

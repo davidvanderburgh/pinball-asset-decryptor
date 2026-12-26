@@ -34,6 +34,7 @@ def sources(name):
              os.path.join(HERE, "pbmix.h"), os.path.join(HERE, "pbgate.h"),   # PAD-2367
              os.path.join(HERE, "pb_stock.h"),      # PAD-2368
              os.path.join(HERE, "pb_hold.h"),       # PAD-2487
+             os.path.join(HERE, "pb_repaint.h"), os.path.join(HERE, "pbtypes.h"), os.path.join(HERE, "pbtypes_draw.h"),
              os.path.join(HERE, "..", "jjp_emu", "lightshow.h"), os.path.join(HERE, "..", "jjp_emu", "jjp_feed.c"),
              os.path.join(HERE, "..", "jjp_emu", "mode_board.h"),   # PAD-2293
              os.path.join(HERE, "..", "jjp_emu", "pad_names.h"),    # PAD-2467

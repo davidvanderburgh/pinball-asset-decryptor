@@ -278,8 +278,8 @@ DOOR_WORDS = {
 def details_runtime(maker):
     """PAD-2373: the same rows for a game that runs PAD's own mode runtime."""
     return (
-        ('Files added', "PAD's mode runtime, in the game's own folder: the same files custom modes use. With no "
-         'custom modes in the build it only does the buttons.', False),
+        ('Files added', "A few small PAD files in the game's own folder. They pass your presses to the game.",
+         False),
         ('What it does', 'For a quarter of a second after you click a button here, the game sees that button as '
          'pressed. It writes only two small files that the machine keeps in memory.', False),
         ('Buttons', 'Back, Minus, Plus, Enter, Start and the two flipper buttons.', False),

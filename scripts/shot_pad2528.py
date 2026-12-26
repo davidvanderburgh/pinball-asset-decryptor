@@ -38,6 +38,7 @@ def main():
     env = {"PYTHONPATH": site.getusersitepackages(), "PAD_FAKE_PAD": padfile, "PAD_FAKE_RUMBLE": padfile + ".rumble"}
     if a.dll:
         env["PAD_XINPUT_DLL"] = os.path.abspath(a.dll)
+        env.update(PAD_UI_CAPTURE="", PAD_UI_NO_RIG="", PAD_HIDDEN="1", PAD_AUDIO="0")      # it reads no pad otherwise
     proc, url = webui_shot.start_server(settings, scratch, extra_env=env)
     errors = []
     from playwright.sync_api import sync_playwright

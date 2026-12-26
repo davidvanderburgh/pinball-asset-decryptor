@@ -13,6 +13,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 from types import SimpleNamespace as NS
 
 import pytest
@@ -399,3 +400,30 @@ def test_a_big_delivery_has_the_time_it_needs(monkeypatch):
     monkeypatch.setattr(ext4_grow.os.path, "getsize", lambda p: int(p))
     assert ext4_grow._copy_timeout(1800, [("g/a", "3000000")]) == 1800
     assert ext4_grow._copy_timeout(1800, [("g/a", "150000000000"), ("g/b", "45000000000")]) > 6 * 3600
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or os.geteuid() != 0
+                    or not shutil.which("dmsetup"), reason="needs root and device-mapper")
+def test_a_mapping_in_use_goes_when_its_last_user_lets_go(tmp_path):
+    from pinball_decryptor.core import dmcrypt
+    img = tmp_path / "img"
+    img.write_bytes(bytes(1 << 20))
+    loop = subprocess.run(["losetup", "--find", "--show", str(img)], check=True,
+                          capture_output=True, text=True).stdout.strip()
+    name = "pad_t2509_%d" % os.getpid()
+
+    def there():
+        return subprocess.run(["dmsetup", "info", name], capture_output=True).returncode == 0
+    try:
+        node = dmcrypt.open_crypt(name, loop, 0, 2048, bytes(range(64)))
+        with open(node, "rb"):
+            assert dmcrypt.close_crypt(name, wait=0) is False and there()
+            assert dmcrypt.close_crypt(name, wait=0, defer=True) is False and there()
+        for _ in range(40):
+            if not there():
+                break
+            time.sleep(0.05)
+        assert not there()
+    finally:
+        subprocess.run(["dmsetup", "remove", name], capture_output=True)
+        subprocess.run(["losetup", "-d", loop], capture_output=True)

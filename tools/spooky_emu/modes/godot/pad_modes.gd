@@ -63,6 +63,7 @@ var PadVideo = null
 var stock = null           # PAD-2368: the .stock files (pad_stock.gd), when the build has any
 var hold = null            # PAD-2487: the game's own modes held off while ours run (pad_hold.gd), when the title can
 var PadBlocks = null       # PAD-2039: modes made of blocks (pad_blocks.gd), loaded when a mode has a .blk
+var PadCode = null         # PAD-2495: a mode's own code (pad_code.gd), loaded when a mode has one
 var blocks = null          # its player over every blocks mode
 var clock_was := 0           # PAD-2392: now_ms, which never goes back
 var frame_at := 0.0
@@ -333,6 +334,7 @@ func load_modes() -> void:
 		m["title0"] = m["title"]     # PAD-2039: a run of a blocks mode starts with its own title and music
 		m["music0"] = m["music"]
 		_load_blocks(fn, m)
+		_load_code(fn, m)
 		if cfg.get("video_mode", "") != "":     # PAD-1675: a video mode (pad_video.gd)
 			if PadVideo == null:
 				PadVideo = load(here.path_join("pad_video.gd"))
@@ -410,6 +412,29 @@ func _load_blocks(fn: String, m: Dictionary) -> void:
 	m["blocks"] = b
 	plog("%s: blocks, %d script(s), %d variable(s), %d timer(s), %d file(s)" % [fn, b["scripts"].size(),
 		b["kept"].size(), b["ntimers"], b["files"].size()])
+
+
+# PAD-2495: a mode with code of its own, <code>.gd beside the .mode file, over an empty blocks program
+func _load_code(fn: String, m: Dictionary) -> void:
+	m["code_run"] = null
+	var code := str(m["cfg"].get("code", "")).strip_edges().get_file()
+	if code == "" or m["blocks"] != null:
+		return
+	if PadBlocks == null:
+		PadBlocks = load(here.path_join("pad_blocks.gd"))
+	if PadCode == null:
+		PadCode = load(here.path_join("pad_code.gd"))
+	if PadBlocks == null or PadCode == null:
+		plog("%s: FAIL - its code %s.gd cannot be read: pad_code.gd or pad_blocks.gd is missing" % [fn, code])
+		return
+	var c = PadCode.new(dir.path_join(code + ".gd"), m, self)
+	if c.err != "":
+		plog("%s: FAIL - its code %s.gd does not play: %s; the mode plays by its form" % [fn, code, c.err])
+		return
+	m["code_run"] = c
+	m["blocks"] = PadBlocks.parse("", m["name"])
+	plog("%s: code %s.gd: %s" % [fn, code, " ".join(PackedStringArray(c.has.keys())) if not c.has.is_empty()
+		else "no function this runtime calls"])
 
 
 # PAD-1424: JJP's start rules (MODES.md "Start rules from the game's hook lists")
@@ -1201,6 +1226,8 @@ func _on_switch(sw) -> void:
 			ran[m["file"]] = m["running"]
 	for m in all:
 		if m["running"]:
+			if blocks != null and blocks.shot(m, _Switches.items[sw].name):      # PAD-2495: its code took it
+				continue
 			_running_switch(m, sw)
 			var value = _value(m, sw)
 			if m["running"] and value != null:
@@ -1741,7 +1768,7 @@ func _shot(m: Dictionary, sw, value: int) -> void:
 		(" of %d" % m["complete"]) if m["complete"] > 0 else "", _Switches.items[sw].name, got, _score()])
 	_online(m, 1, sw)      # PAD-2137: online shot
 	if m["blocks"] != null and blocks != null:      # PAD-2039
-		blocks.any_shot(m)
+		blocks.any_shot(m, _Switches.items[sw].name)
 		if not m["running"]:
 			return
 	if m["shot_every"] == 0 or m["made"] % m["shot_every"] == 0:
@@ -1790,7 +1817,7 @@ func _stop(m: Dictionary, why: String) -> void:
 		plog("%s: ended (%s), %d shot(s), total %d" % [m["name"], why, m["made"], m["total"]])
 		_sound(m, "sound_end")
 	if m["blocks"] != null and blocks != null:      # PAD-2039: its end blocks, then what it took goes back
-		blocks.ended(m)
+		blocks.ended(m, why)
 		_b_release(m)
 	if board_http != null:
 		_board_result(m, won)      # PAD-2293
@@ -1890,6 +1917,7 @@ func _process(delta: float) -> void:
 		wz_draw()      # PAD-2367
 	if blocks != null:      # PAD-2039 (blocks' timers run on the clock, as on the other runtimes)
 		_b_tick()
+		blocks.paused = ip_paused or (_Game.timers_paused and hb_by == null)      # PAD-2495
 		blocks.tick()
 		_over_tick(b_now())      # PAD-2369
 	# PAD-2164: ours wait with the game's. PAD-2367: not while one of ours holds the ball: a game that stops its timers
@@ -4437,6 +4465,10 @@ func b_paint(name, rgb: int) -> void:
 		return
 	b_lit[n] = rgb
 	_led_on(n, [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255])
+
+
+func b_has_lamp(name: String) -> bool:      # PAD-2495
+	return _const_of(_Leds, name.replace(" ", "_")) >= 0
 
 
 func b_game_modes() -> Array:

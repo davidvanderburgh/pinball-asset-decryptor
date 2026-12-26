@@ -44,7 +44,7 @@ def test_the_list_moves_picks_times_out_and_closes(tmp_path):
         pytest.skip("needs Mono's compiler (mcs) and mono")
     (tmp_path / "l.cs").write_text(PROGRAM, encoding="utf-8")
     got = subprocess.run(["mcs", "-nologo", "-main:ListProgram", "-out:" + str(tmp_path / "l.exe"), str(tmp_path / "l.cs"),
-                          os.path.join(UNITY, "PadBlocks.cs"), os.path.join(UNITY, "BlocksStandIn.cs")], capture_output=True, text=True)
+                          os.path.join(UNITY, "PadBlocks.cs"), os.path.join(UNITY, "PadCode.cs"), os.path.join(UNITY, "BlocksStandIn.cs")], capture_output=True, text=True)
     assert got.returncode == 0, got.stdout + got.stderr
     got = subprocess.run(["mono", str(tmp_path / "l.exe")], capture_output=True, text=True, timeout=60)
     assert got.stdout.splitlines() == [

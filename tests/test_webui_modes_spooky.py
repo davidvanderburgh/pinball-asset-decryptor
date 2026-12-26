@@ -85,7 +85,7 @@ def test_the_tab_is_the_spooky_editor_on_a_spooky_update(tmp_path):
         # the form is the keys the Spooky runtime runs, each once
         keys = [k for g in s["groups"] for k in g["keys"]]
         here = set(SM.mk().KEYS) - SM.mk().keys_not_here(SM.mk().load_port(LABEL))   # PAD-1508: penalty is P-ROC's
-        here -= set(SM.NOT_ON_FORM)                    # PAD-1675: New video mode writes video_mode
+        here -= set(SM.NOT_ON_FORM)                    # PAD-1675: New video mode writes video_mode; PAD-2495: the code page writes code
         assert sorted(keys) == sorted(here) and len(keys) == len(set(keys)) and "shot_points" in keys
         assert s["fields"]["panel"]["choices"] == ["middle", "bottom", "top", "none"]
         assert "right_inlane" in s["names"]["switches"] and "daphne_jackpot" in s["names"]["sound"]
@@ -119,7 +119,7 @@ def test_editing_saves_and_checks(tmp_path, monkeypatch):
         w.run(lambda: svc.spk_set("title:panel", "top"))
         assert _spk(w)["title_cfg"]["panel"] == "top" and _spk(w)["title_cfg"]["game"] == "scooby_doo"
         with pytest.raises(Exception):
-            w.run(lambda: svc.spk_set("code", "my_rules"))          # JJP's own C++ modes: not on Spooky
+            w.run(lambda: svc.spk_set("code", "my_rules"))          # PAD-2495: the code page sets it, never the form
         fn = w.run(lambda: svc.spk_new("Ghost Chase"))
         assert _spk(w)["open"] == fn and len(_spk(w)["modes"]) == 3
         from pinball_decryptor.webui import compat

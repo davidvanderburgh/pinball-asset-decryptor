@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 18       /* 18 (PAD-2240): jm_start_mode, jm_end_mode; 17 (PAD-2133): jm_saved_get, jm_saved_put, jm_saved_stamp; 16 (PAD-2137): jm_online_add, jm_online_count, jm_online; 15 (PAD-2042): place_of, place, jm_place_pass; 14 (PAD-2040): always, ball, button, jm_can_start, jm_flippers, jm_buttons, jm_music, jm_now; 13 (PAD-2029): 16 text lines (0-15), was 8; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
+#define JM_API 19       /* 19 (PAD-2369): jm_show, jm_game_show, jm_gauge, jm_progress; 18 (PAD-2240): jm_start_mode, jm_end_mode; 17 (PAD-2133): jm_saved_get, jm_saved_put, jm_saved_stamp; 16 (PAD-2137): jm_online_add, jm_online_count, jm_online; 15 (PAD-2042): place_of, place, jm_place_pass; 14 (PAD-2040): always, ball, button, jm_can_start, jm_flippers, jm_buttons, jm_music, jm_now; 13 (PAD-2029): 16 text lines (0-15), was 8; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -139,6 +139,24 @@ int jm_strip(int strip, const char *pattern, int first, int last);   /* strip 0-
 int jm_strip_add(int strip, const char *name);   /* one more lamp at its end (1: added) */
 void jm_strip_fx(int strip, int fx, unsigned rgb, unsigned rgb2, int ms, int size);   /* its effect from now on, faded in */
 void jm_strip_off(int strip);           /* its lamps back to the game */
+/* API 19 (PAD-2369): a light show drawn over the whole playfield by where each lamp sits, Spike 2's patterns.  Its steps
+ * play in order, `repeat` times (0: until the mode ends); a new show takes the old one's place.  The mode's own lamps
+ * and strips stay on top of it.  1: it plays. */
+enum { JM_SHOW_BURST, JM_SHOW_IMPLODE, JM_SHOW_SWEEP_UP, JM_SHOW_SWEEP_DOWN, JM_SHOW_SWEEP_LR, JM_SHOW_SWEEP_RL, JM_SHOW_SPIN,
+       JM_SHOW_RAINBOW, JM_SHOW_STROBE, JM_SHOW_SPARKLE, JM_SHOW_FIRE, JM_SHOW_PULSE, JM_SHOW_CHASE_RING, JM_SHOW_FADE_OUT,
+       JM_SHOW_BOLTS, JM_SHOW_SPIRAL_OUT, JM_SHOW_SPIRAL_IN, JM_SHOW_RIPPLE, JM_SHOW_BOUNCE, JM_SHOW_FADE_IN, JM_SHOW_SOLID };
+struct jm_show_step {
+    int fx, ms;                         /* JM_SHOW_*, how long (50 ms or more) */
+    unsigned rgb, rgb2;                 /* its two colours, 0xRRGGBB */
+    int x, y;                           /* where it centres: x 0-300 left to right, y 0-600 backbox end to flippers */
+    int rate;                           /* ms: a strobe's flash, a chase's step... */
+    int gi;                             /* the general lighting: 0 the game's, 1 dark, 2 flashing at rate */
+    int blend;                          /* ms it blends in from the step before */
+};
+int jm_show(const struct jm_show_step *steps, int n, int repeat);
+void jm_game_show(const char *name);    /* one of the game's own light shows, by its function's name ("leff_wonkavator_lock"); it ends by itself */
+void jm_gauge(long long level, int of, unsigned rgb);   /* `level` of `of` (1-12) pips lit up the right side; of 0: gone */
+void jm_progress(long long value);      /* the panel shows this number in place of the mode's total, until the mode ends */
 /* -- the game's own modes, this game (PAD-1512) -------------------------------- */
 int jm_player(void);                    /* the player up, 1-8 (0: no game) */
 int jm_played(const char *name);        /* the player up has played that game mode or multiball (global or class) this game */

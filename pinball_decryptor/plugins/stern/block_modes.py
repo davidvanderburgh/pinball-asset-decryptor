@@ -2573,6 +2573,12 @@ def _check_show(b, where, ctx):
     _check_steps(b["steps"], "%s's light show" % where, ctx)
 
 
+def online_count_problem(name):
+    """Why *name* cannot be an online count's (PAD-2369: the other makers' blocks ask here too), or ``""``."""
+    from . import online_coop as _OC
+    return _OC.count_problem(name)
+
+
 def show_steps(b, program=None):
     """The steps a Light show block runs: its ready-made show's, one of the mode's own (PAD-646, ``program``'s
     ``shows`` by the block's ``name``), or its own."""

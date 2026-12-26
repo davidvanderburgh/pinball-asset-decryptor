@@ -319,6 +319,7 @@ class Play(object):
         self.L = None
         self.layer = None
         self.ended = False
+        self.result = (0, 0)          # PAD-2369: its score and what it paid
         self.start_paid = 0           # the start award the play paid: its total counts it, as Stern's
 
     # ------------------------------------------------------------ the screen and the ball, one play at a time
@@ -391,6 +392,7 @@ class Play(object):
         pts = max(score * scale, floor)
         paid = (self.rt.pad_award_points(pts) or 0) if pts > 0 else 0
         self.m["total"] += paid
+        self.result = (score, paid)             # PAD-2369: for the mode's blocks
         self.log("vm %s: pays %d (%d x %d%s)" % (self.v["slug"], paid, score, scale,
                                                  ", its floor" if floor and pts == floor else ""))
         return paid

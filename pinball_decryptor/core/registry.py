@@ -134,6 +134,10 @@ class Capabilities:
     # Emulate tab for Stern SAM (PAD-2512): the game runs in PinMAME, on this
     # computer itself.  See webui/tabs/emulate_sam.py.
     emulate_sam: bool = False
+    # Emulate tab for Pedretti Gaming (PAD-2510): tools/pedretti_emu runs
+    # Tales of the Arabian Nights' 64-bit ARM program from its update zip.
+    # See webui/tabs/emulate_pedretti.py.
+    emulate_pedretti: bool = False
     # Multi-boot tab (item 90): build ONE SD card that carries several
     # complete game images and a boot-time menu (the code selector in
     # tools/spike2_emu/codeselect) - stock code and a custom build on the
@@ -189,7 +193,8 @@ class Capabilities:
     # PAD-2119: the Video Modes tab on a maker with no mode maker of its own, where the video mode engine still
     # delivers: Barrels of Fun, Dutch Pinball and American Pinball (the tab's "Make the machine's files", from the
     # game's own update or package: core/video_mode/deliver.py), Chicago Gaming (its Write builds the project's video
-    # modes into the card: plugins/cgc/video_modes.py) and Stern Spike 1 (its Write grows the game program by one:
+    # modes into the card: plugins/cgc/video_modes.py), Pedretti (its Write puts the project's into the Arabian Nights
+    # update: plugins/pedretti/video_modes.py) and Stern Spike 1 (its Write grows the game program by one:
     # plugins/stern/spike1_video_modes.py). Never ``modes``: that one also gates Stern Spike 2's Attract, Play
     # Options, Service Menu and Expression Lights tabs, and the Modes tab.
     video_modes: bool = False
@@ -773,6 +778,12 @@ class Manufacturer(ABC):
     def write_preflight(self, original_path, assets_dir=None,
                         output_path=None, update=None, prereqs=None):
         return None
+
+    # PAD-2515: does write_preflight refuse this card because it is another
+    # game than the project's?  Then the app does not ask "Build anyway?"
+    # about the card first.  Called on the UI loop: a quick look only.
+    def refuses_other_game(self, original_path, assets_dir):
+        return False
 
     def force_write_ext(self, name):
         """Return *name* guaranteed to end with :meth:`write_output_ext`.
@@ -1414,6 +1425,9 @@ class Manufacturer(ABC):
         for every clip" (core/video_sizes.best_size).  None (the default):
         not known, and the button is not offered."""
         return None
+
+    #: a clip ``video_players`` doesn't list is shown at its slot's size (True), or at a size PAD can't tell (False)
+    VIDEO_UNLISTED_SLOT_SIZE = True
 
     def video_players(self, assets_dir):
         """``{clip name: (box w, box h, biggest zoom)}`` of the players the

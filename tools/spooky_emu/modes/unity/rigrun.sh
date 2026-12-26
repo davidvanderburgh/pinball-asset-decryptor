@@ -105,6 +105,11 @@ if [ $ok = 1 ]; then
                 done ;;
             hold:*) k=${n#*:}; python3 sw.py "${k%%:*}" on; sleep "${k#*:}"; python3 sw.py "${k%%:*}" off ;;
             wait) ;;
+            wait:*) sleep "${n#*:}"; continue ;;
+            rec:*)                   # PAD-2369: rec:<s> - record the screen that long beside the next switches
+                ffmpeg -loglevel error -y -f x11grab -draw_mouse 0 -framerate 20 -video_size 1920x1080 -t "${n#*:}" \
+                    -i "$(cat "$SPK_RIG/display")+0,0" -vf scale=960:-2 -c:v libx264 -preset ultrafast -flush_packets 1 "$OUT/rec.mkv" &
+                continue ;;
             *) python3 sw.py "$n" pulse 200 ;;
         esac
         for sh in $SHOTS; do

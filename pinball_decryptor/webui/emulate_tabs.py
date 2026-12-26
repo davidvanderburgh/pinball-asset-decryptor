@@ -41,6 +41,7 @@ TABS = {
     ("ap", ""): ("emulate_ap", "ap_emulate_pkg_var", _core("ap", "is_pkg")),
     ("dp", ""): ("emulate_dp", "dp_emulate_img_var", _core("dp", "is_image", "is_update")),
     ("cgc", ""): ("emulate_cgc", "cgc_emulate_file_var", _core("cgc", "kinds_to_try")),
+    ("pedretti", ""): ("emulate_pedretti", "pedretti_emulate_file_var", _core("pedretti", "supported_file")),
 }
 
 

@@ -168,13 +168,6 @@ KEYS = collections.OrderedDict([
     ("score_table_font_title", "font"), ("score_table_font_line", "font"),
     ("score_table_every", "int"), ("score_table_seconds", "int"),
 ])
-#: PAD-1675: the runtimes that play a video mode (libpadvm.so, the engine drawn in software): engine -> the builds of
-#: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
-#: verdict table (docs/plans/video_mode_maker.md) says why the others do not.
-VIDEO_RUNTIMES = {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78", "ultraman"),
-                  "proc": ("proc",), "godot": ("godot",),
-                  # PAD-2037: Pinball Brothers, its rules' modes (tools/padvm/pbmodes.h) start one in padvm_pbio.so
-                  "freewpc": ("freewpc",)}
 #: where the library is built (core/video_mode/engine/build.py host)
 LIBPADVM = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
                         "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
@@ -439,12 +432,8 @@ def _int(v):
 
 
 def video_ok(port):
-    """PAD-1675: True when *port*'s runtime plays video modes (:data:`VIDEO_RUNTIMES`)."""
-    if not port or port.get("screen") == "unity_player":       # Alice Cooper: its screen is another program's
-        return False
-    eng = engine(port)
-    build = (port.get("runtime_dll") or "").replace("\\", "/").split("/")[0] if eng == "unity" else eng
-    return build in VIDEO_RUNTIMES.get(eng, ())
+    """PAD-1675: True when *port*'s runtime plays video modes (spkblocks.py's VIDEO_RUNTIMES)."""
+    return spk().video_ok(port)
 
 
 def keys_not_here(port):
@@ -1202,7 +1191,7 @@ def check_modes(mode_dir, port=None, blocks=True):
     asked_by_others(modes, problems)
     problems.extend(MJ.start_needs_problems(modes))
     problems.extend(MJ.inside_problems(modes))
-    problems.extend(MJ.game_type_problems(modes))                                    # PAD-2367
+    problems.extend(MJ.game_type_problems(modes, any_game=True))                                    # PAD-2367
     if engine(port) in ("pinheck", "padrules"):         # PAD-2130/2162: the build works the levels out
         for m in modes:
             m["_title"] = title
@@ -2128,6 +2117,11 @@ def main(argv=None):
                 raw = json.load(f)
             p = make_port(raw, a.label, a.title, a.ext, _defaults_from(a.defaults) if a.defaults else None,
                           a.stock)
+            if "game_shows" not in p and os.path.isfile(a.out):     # PAD-2369: proven by hand, so a remade report keeps them
+                with open(a.out, encoding="utf-8") as f:
+                    old = json.load(f)
+                if old.get("game_shows"):
+                    p["game_shows"] = old["game_shows"]
             with open(a.out, "w", encoding="utf-8", newline="\n") as f:
                 json.dump(p, f, indent=1)
                 f.write("\n")

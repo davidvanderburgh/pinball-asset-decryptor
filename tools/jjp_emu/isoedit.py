@@ -25,6 +25,7 @@ Standard library only; no mount, no root, runs on Windows too.
 """
 import collections
 import concurrent.futures
+import errno
 import hashlib
 import os
 import struct
@@ -401,7 +402,7 @@ class IsoEdit:
         self._f.seek(offset)
         view = memoryview(data)
         while view:
-            view = view[self._f.write(view):]
+            view = view[write_some(self._f, view):]
 
     def _read(self):
         rr = jo = boot = None
@@ -666,6 +667,32 @@ def _pieces_of(jobs):
             yield i, offset + at, src, at, min(CHUNK, size - at)
 
 
+#: how long a read or write the system has no memory for right now is tried again, and in what pieces
+NO_MEMORY_WAIT, SMALL = 120.0, 128 << 10
+
+
+def patiently(call, view, stop=None):
+    """``call(view)``, tried again in small pieces while the system says it has no memory for it (PAD-2500).
+
+    WSL's bridge to a Windows drive needs its buffers in one stretch of memory, and on a busy computer it answers
+    "Cannot allocate memory" for a moment.  One such answer used to end an update half way."""
+    end, pause = time.monotonic() + NO_MEMORY_WAIT, 0.05
+    while True:
+        try:
+            return call(view)
+        except OSError as e:
+            if e.errno != errno.ENOMEM or time.monotonic() > end or (stop is not None and stop.is_set()):
+                raise
+        view = view[:SMALL]
+        time.sleep(pause)
+        pause = min(2.0, pause * 2)
+
+
+def write_some(f, view, stop=None):
+    """How much of *view* the raw file *f* took, waiting out a moment without memory."""
+    return patiently(f.write, view, stop)
+
+
 def run_copies(jobs, out, progress=None, workers=WRITERS):
     """``[(offset in out, Source or bytes)]`` copied by *workers* threads -> their sha256s in
     order.  ``out`` None only reads and hashes.  Ctrl+C stops every thread before it returns.
@@ -695,7 +722,7 @@ def run_copies(jobs, out, progress=None, workers=WRITERS):
                     files[src.path].seek(src.offset + at)
                     view, got = memoryview(buf)[:n], 0
                     while got < n:
-                        k = files[src.path].readinto(view[got:])
+                        k = patiently(files[src.path].readinto, view[got:], stop)
                         if not k:
                             raise IsoError("%s ends too soon" % src.path)
                         got += k
@@ -712,7 +739,7 @@ def run_copies(jobs, out, progress=None, workers=WRITERS):
                     w.seek(to)
                     part = view
                     while part:
-                        part = part[w.write(part):]
+                        part = part[write_some(w, part, stop):]
                 with take:
                     state["done"] += n
         except BaseException:

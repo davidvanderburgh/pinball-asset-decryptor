@@ -167,7 +167,7 @@ def test_the_row_offers_the_update_with_newer_code():
     from pathlib import Path
     js = (Path(__file__).resolve().parents[1] / "pinball_decryptor" / "webui" / "static" / "js"
           / "shell.js").read_text(encoding="utf-8")
-    m = re.search(r'\$\{r\.newer && r\.transfer && !r\.patches \? html`<\$\{Button\}[^`]*disabled=\$\{r\.card_missing \|\| !!r\.update_why\}'
+    m = re.search(r'\$\{r\.newer && r\.transfer && (?:!r\.patches|\(!r\.patches \|\| r\.multi\)) \? html`<\$\{Button\}[^`]*disabled=\$\{r\.card_missing \|\| !!r\.update_why\}'
                   r'[^`]*machines_update[^`]*Update to \$\{r\.newer\}', js)
     assert m, "the Update to <newer> button on the My machines row"
 

@@ -68,7 +68,7 @@ static void gt_menu(SDL_Renderer *r, int W, int H)
 static void gt_sheet(SDL_Renderer *r, int W, int H)
 {
     int k = PM.sh->gt_table - 1, n = PM.sh->gt_nrow, lit = PM.sh->gt_lit;
-    if (k < 0 || k >= GT.n || GT.t[k].places < 1) return;
+    if (k < 0 || k >= GT_ALL || GT.t[k].places < 1) return;
     const struct gt_type *t = &GT.t[k];
     rect_t all = {0, 0, W, H}, box = gt_in(&all, t->at[0], t->at[1], t->at[2], t->at[3]), hd = gt_in(&box, 4, 3, 92, 14);
     gt_picture(r, t->pic, t->pic_at, W, H);
@@ -97,7 +97,7 @@ static void gt_sheet(SDL_Renderer *r, int W, int H)
 static void gt_initials(SDL_Renderer *r, int W, int H)
 {
     int k = PM.sh->gt_ask - 1;
-    if (k < 0 || k >= GT.n) return;
+    if (k < 0 || k >= GT_ALL) return;
     const pm_mode_t *m = &PM.m[GT.t[k].pm];
     rect_t box = {W * 20 / 100, H * 35 / 100, W * 60 / 100, H * 30 / 100};
     rect_t a = gt_in(&box, 2, 6, 96, 25), b = gt_in(&box, 2, 33, 96, 40), c = gt_in(&box, 2, 78, 96, 16);

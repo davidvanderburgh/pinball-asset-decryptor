@@ -45,7 +45,9 @@ def test_backend_lookup_and_what_bof_has():
     assert BOF.ensure_tool == "tools/bof_emu/ensurebofselect.sh"
     assert BOF.card_flag == "--fun" and BOF.image_exts == (".fun",) and BOF.out_ext == ".fun"
     assert not (BOF.compact or BOF.update or BOF.bypass or BOF.extract or BOF.read_card)
-    assert not (BOF.scores_column or BOF.emulate or BOF.flash or BOF.settings_tile)
+    assert not (BOF.emulate or BOF.flash or BOF.settings_tile)
+    # PAD-2500: each image can keep its own settings and scores, but not the cabinet's prices and coils
+    assert BOF.scores_column and BOF.own_stores and BOF.own_settings and BOF.cabinet_values
     # the menu plays sounds through the machine's aplay, and rolls a random card
     assert BOF.sound and BOF.groups
     # four builds per update (a FAT32 file), six cards with the random ones
@@ -92,7 +94,7 @@ def test_build_args_go_to_mkbofmulti():
     assert args[args.index("--back-hold") + 1] == "3"                 # PAD-1309
     assert args[args.index("--media-dir") + 1] == wsl(r"D:\Pinball\multi\media")
     assert "--force" in args and "--heading" in args
-    for not_here in ("--layout", "--bypass-validation", "--machine-volume", "--own-scores", "--workdir"):
+    for not_here in ("--layout", "--bypass-validation", "--machine-volume", "--workdir"):
         assert not_here not in args
     # a form switched over from another platform keeps no other platform's menu dir
     for other in (mt.DEFAULT_SELECTOR_DIR, JJP.selector_default):
@@ -252,7 +254,7 @@ def test_validate_form_caps_and_groups():
     four = bof_form()
     four.images = four.images + [ImageRow(path="D:/x%d/lab.fun" % i) for i in range(2)] + [random_row()]
     assert not [e for e in mt.validate_form(four, sources=False) if "fit" in e or "Random" in e]
-    assert mt.own_scores_args(bof_form()) == []
+    assert mt.own_scores_args(bof_form()) == ["--own-scores", ";"]      # PAD-2500: every image shares
 
 
 # ---------------------------------------------------------------------------- the plan + the strip

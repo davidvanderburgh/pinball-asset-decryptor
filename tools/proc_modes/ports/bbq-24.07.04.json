@@ -481,6 +481,1007 @@
   "Attract",
   "Scene"
  ],
+ "game_shows": {
+  "BbqModeBumpers_intro": "BbqModeBumpers_intro.lightshow",
+  "BbqModeCustom_intro": "BbqModeCustom_intro.lightshow",
+  "BbqModeLanes_intro": "BbqModeLanes_intro.lightshow",
+  "BbqModeOrbits_intro": "BbqModeOrbits_intro.lightshow",
+  "BbqModeRamps_intro": "BbqModeRamps_intro.lightshow",
+  "BbqModeSaucers_intro": "BbqModeSaucers_intro.lightshow",
+  "BbqModeShotSequence_intro": "BbqModeShotSequence_intro.lightshow",
+  "BbqModeStopNScore_intro": "BbqModeStopNScore_intro.lightshow",
+  "BbqModeTargets_intro": "BbqModeTargets_intro.lightshow",
+  "BbqMode_goal": "BbqMode_goal.lightshow",
+  "BbqMode_intro": "BbqMode_intro.lightshow",
+  "attract_6_rwb": "attract_6_rwb.lightshow",
+  "attract_blue_circle": "attract_blue_circle.lightshow",
+  "attract_blue_stripes_vert": "attract_blue_stripes_vert.lightshow",
+  "attract_green_stripes": "attract_green_stripes.lightshow",
+  "attract_purple_stripes": "attract_purple_stripes.lightshow",
+  "attract_red": "attract_red.lightshow",
+  "attract_red_stripes": "attract_red_stripes.lightshow",
+  "attract_red_stripes_reversed_bounce": "attract_red_stripes_reversed_bounce.lightshow",
+  "barry_tribute": "barry_tribute.lightshow",
+  "bbq_pit_1_award_shot": "bbq_pit_1_award_shot.lightshow",
+  "bbq_pit_2_award_shot": "bbq_pit_2_award_shot.lightshow",
+  "bbq_pit_3_award_shot": "bbq_pit_3_award_shot.lightshow",
+  "bbq_pit_4_award_shot": "bbq_pit_4_award_shot.lightshow",
+  "bbq_pit_5_award_shot": "bbq_pit_5_award_shot.lightshow",
+  "bbq_pit_6_award_shot": "bbq_pit_6_award_shot.lightshow",
+  "bbq_pit_completed": "bbq_pit_completed.lightshow",
+  "bottom_lanes_completed": "bottom_lanes_completed.lightshow",
+  "combo_award": "combo_award.lightshow",
+  "dry_hit_fireworks_left": "dry_hit_fireworks_left.lightshow",
+  "dry_hit_fireworks_right": "dry_hit_fireworks_right.lightshow",
+  "eob/bonus_x1": "eob/bonus_x1.lightshow",
+  "eob/bonus_x10": "eob/bonus_x10.lightshow",
+  "eob/bonus_x11": "eob/bonus_x11.lightshow",
+  "eob/bonus_x12": "eob/bonus_x12.lightshow",
+  "eob/bonus_x13": "eob/bonus_x13.lightshow",
+  "eob/bonus_x14": "eob/bonus_x14.lightshow",
+  "eob/bonus_x15": "eob/bonus_x15.lightshow",
+  "eob/bonus_x16": "eob/bonus_x16.lightshow",
+  "eob/bonus_x17": "eob/bonus_x17.lightshow",
+  "eob/bonus_x18": "eob/bonus_x18.lightshow",
+  "eob/bonus_x19": "eob/bonus_x19.lightshow",
+  "eob/bonus_x2": "eob/bonus_x2.lightshow",
+  "eob/bonus_x20": "eob/bonus_x20.lightshow",
+  "eob/bonus_x21": "eob/bonus_x21.lightshow",
+  "eob/bonus_x3": "eob/bonus_x3.lightshow",
+  "eob/bonus_x4": "eob/bonus_x4.lightshow",
+  "eob/bonus_x5": "eob/bonus_x5.lightshow",
+  "eob/bonus_x6": "eob/bonus_x6.lightshow",
+  "eob/bonus_x7": "eob/bonus_x7.lightshow",
+  "eob/bonus_x8": "eob/bonus_x8.lightshow",
+  "eob/bonus_x9": "eob/bonus_x9.lightshow",
+  "fire_1": "fire_1.lightshow",
+  "fire_2": "fire_2.lightshow",
+  "fire_3": "fire_3.lightshow",
+  "fire_4": "fire_4.lightshow",
+  "fire_doused": "fire_doused.lightshow",
+  "fire_running_shots": "fire_running_shots.lightshow",
+  "flaming_gi_bottom_to_top": "flaming_gi_bottom_to_top.lightshow",
+  "frenzy_super": "frenzy_super.lightshow",
+  "game_over": "game_over.lightshow",
+  "grid0": "grid0.lightshow",
+  "grid0_fade": "grid0_fade.lightshow",
+  "grid1": "grid1.lightshow",
+  "grid1_fade": "grid1_fade.lightshow",
+  "grid2": "grid2.lightshow",
+  "grid2_fade": "grid2_fade.lightshow",
+  "grid3": "grid3.lightshow",
+  "grid3_fade": "grid3_fade.lightshow",
+  "grid4": "grid4.lightshow",
+  "grid4_fade": "grid4_fade.lightshow",
+  "grid5": "grid5.lightshow",
+  "grid5_fade": "grid5_fade.lightshow",
+  "grid6": "grid6.lightshow",
+  "grid6_fade": "grid6_fade.lightshow",
+  "grid7": "grid7.lightshow",
+  "grid7_fade": "grid7_fade.lightshow",
+  "grid8": "grid8.lightshow",
+  "grid8_fade": "grid8_fade.lightshow",
+  "grid9": "grid9.lightshow",
+  "grid9_fade": "grid9_fade.lightshow",
+  "gridA": "gridA.lightshow",
+  "gridB": "gridB.lightshow",
+  "gridC": "gridC.lightshow",
+  "gridD": "gridD.lightshow",
+  "gridE": "gridE.lightshow",
+  "gridF": "gridF.lightshow",
+  "gridG": "gridG.lightshow",
+  "gridH": "gridH.lightshow",
+  "gridI": "gridI.lightshow",
+  "gridJ": "gridJ.lightshow",
+  "gridK": "gridK.lightshow",
+  "gridL": "gridL.lightshow",
+  "gridM": "gridM.lightshow",
+  "gridN": "gridN.lightshow",
+  "gridO": "gridO.lightshow",
+  "gridP": "gridP.lightshow",
+  "gridQ": "gridQ.lightshow",
+  "gridR": "gridR.lightshow",
+  "gridS": "gridS.lightshow",
+  "gridT": "gridT.lightshow",
+  "gridU": "gridU.lightshow",
+  "gridV": "gridV.lightshow",
+  "gridW": "gridW.lightshow",
+  "gridX": "gridX.lightshow",
+  "gridY": "gridY.lightshow",
+  "gridZ": "gridZ.lightshow",
+  "hstd_initials": "hstd_initials.lightshow",
+  "jackpot_1": "jackpot_1.lightshow",
+  "left_lock": "left_lock.lightshow",
+  "left_saucer_eject": "left_saucer_eject.lightshow",
+  "left_saucer_jiggle": "left_saucer_jiggle.lightshow",
+  "main_mb_intro": "main_mb_intro.lightshow",
+  "main_mb_intro_1": "main_mb_intro_1.lightshow",
+  "main_mb_intro_2": "main_mb_intro_2.lightshow",
+  "main_mb_intro_3": "main_mb_intro_3.lightshow",
+  "main_mb_intro_4": "main_mb_intro_4.lightshow",
+  "main_mb_intro_5": "main_mb_intro_5.lightshow",
+  "main_mb_outro_1": "main_mb_outro_1.lightshow",
+  "meat_coma_bbq_lit": "meat_coma_bbq_lit.lightshow",
+  "meat_coma_bbq_shot_made": "meat_coma_bbq_shot_made.lightshow",
+  "meat_coma_left_orbit_lit": "meat_coma_left_orbit_lit.lightshow",
+  "meat_coma_left_orbit_shot_made": "meat_coma_left_orbit_shot_made.lightshow",
+  "meat_coma_left_ramp_lit": "meat_coma_left_ramp_lit.lightshow",
+  "meat_coma_left_ramp_shot_made": "meat_coma_left_ramp_shot_made.lightshow",
+  "meat_coma_pit_lit": "meat_coma_pit_lit.lightshow",
+  "meat_coma_pit_shot_made": "meat_coma_pit_shot_made.lightshow",
+  "meat_coma_right_orbit_lit": "meat_coma_right_orbit_lit.lightshow",
+  "meat_coma_right_orbit_shot_made": "meat_coma_right_orbit_shot_made.lightshow",
+  "meat_coma_right_ramp_lit": "meat_coma_right_ramp_lit.lightshow",
+  "meat_coma_right_ramp_shot_made": "meat_coma_right_ramp_shot_made.lightshow",
+  "meat_coma_running": "meat_coma_running.lightshow",
+  "meat_coma_shot_made": "meat_coma_shot_made.lightshow",
+  "mild_hit": "mild_hit.lightshow",
+  "playfield_x_1.5": "playfield_x_1.5.lightshow",
+  "playfield_x_2.0": "playfield_x_2.0.lightshow",
+  "playfield_x_2.5": "playfield_x_2.5.lightshow",
+  "playfield_x_3.0": "playfield_x_3.0.lightshow",
+  "playfield_x_3.5": "playfield_x_3.5.lightshow",
+  "playfield_x_4.0": "playfield_x_4.0.lightshow",
+  "pop_bottom_equp": "pop_bottom_equp.lightshow",
+  "pop_bottom_hit": "pop_bottom_hit.lightshow",
+  "pop_bottom_mega": "pop_bottom_mega.lightshow",
+  "pop_bottom_super": "pop_bottom_super.lightshow",
+  "pop_bottom_ultra": "pop_bottom_ultra.lightshow",
+  "pop_left_equp": "pop_left_equp.lightshow",
+  "pop_left_hit": "pop_left_hit.lightshow",
+  "pop_left_mega": "pop_left_mega.lightshow",
+  "pop_left_super": "pop_left_super.lightshow",
+  "pop_left_ultra": "pop_left_ultra.lightshow",
+  "pop_right_equp": "pop_right_equp.lightshow",
+  "pop_right_hit": "pop_right_hit.lightshow",
+  "pop_right_mega": "pop_right_mega.lightshow",
+  "pop_right_super": "pop_right_super.lightshow",
+  "pop_right_ultra": "pop_right_ultra.lightshow",
+  "recipe_shot_made": "recipe_shot_made.lightshow",
+  "right_lock": "right_lock.lightshow",
+  "right_saucer_eject": "right_saucer_eject.lightshow",
+  "right_saucer_jiggle": "right_saucer_jiggle.lightshow",
+  "skill_award": "skill_award.lightshow",
+  "skill_selected_left_b_target": "skill_selected_left_b_target.lightshow",
+  "skill_selected_left_inlane": "skill_selected_left_inlane.lightshow",
+  "skill_selected_left_outlane": "skill_selected_left_outlane.lightshow",
+  "skill_selected_left_ramp": "skill_selected_left_ramp.lightshow",
+  "skill_selected_left_saucer": "skill_selected_left_saucer.lightshow",
+  "skill_selected_left_targets": "skill_selected_left_targets.lightshow",
+  "skill_selected_middle_b_target": "skill_selected_middle_b_target.lightshow",
+  "skill_selected_right_orbit": "skill_selected_right_orbit.lightshow",
+  "skill_selected_right_q_target": "skill_selected_right_q_target.lightshow",
+  "skill_selected_right_ramp": "skill_selected_right_ramp.lightshow",
+  "skill_selected_right_saucer": "skill_selected_right_saucer.lightshow",
+  "skill_selected_saucers": "skill_selected_saucers.lightshow",
+  "skill_selected_top_saucer": "skill_selected_top_saucer.lightshow",
+  "slingLeft": "slingLeft.lightshow",
+  "slingRight": "slingRight.lightshow",
+  "sns_lanes_completed": "sns_lanes_completed.lightshow",
+  "spicy_hit": "spicy_hit.lightshow",
+  "spicy_target": "spicy_target.lightshow",
+  "spinner_left_hit": "spinner_left_hit.lightshow",
+  "spinner_right_hit": "spinner_right_hit.lightshow",
+  "test_pulsing_gi_white": "test_pulsing_gi_white.lightshow",
+  "test_rainbow_puke": "test_rainbow_puke.lightshow",
+  "tilt": "tilt.lightshow",
+  "tilt_warning": "tilt_warning.lightshow",
+  "top_lanes_completed": "top_lanes_completed.lightshow",
+  "top_saucer_eject": "top_saucer_eject.lightshow"
+ },
+ "lamp_gi": [
+  "giFix",
+  "giGrill",
+  "giLeftBank1",
+  "giLeftBank2",
+  "giLeftBank3",
+  "giLeftBank4",
+  "giLeftInlane1",
+  "giLeftInlane2",
+  "giLeftOrbit1",
+  "giLeftOrbit2",
+  "giLeftRamp1",
+  "giLeftRamp2",
+  "giLeftSaucer",
+  "giLeftSling1",
+  "giLeftSling2",
+  "giPitTargets",
+  "giRightInlane1",
+  "giRightInlane2",
+  "giRightRamp1",
+  "giRightRamp2",
+  "giRightRamp3",
+  "giRightSaucer",
+  "giRightSling1",
+  "giRightSling2",
+  "giRightStand1",
+  "giRightStand2",
+  "giRightStand3",
+  "giShooterLane1",
+  "giShooterLane2",
+  "giTopLane1",
+  "giTopLane2",
+  "giTopLane3",
+  "giTopLane4",
+  "giTopLane5",
+  "giTopLeftGrill",
+  "giTopSaucer1",
+  "giTopSaucer2"
+ ],
+ "lamp_xy": {
+  "backPanel": [
+   136,
+   0
+  ],
+  "bottomLanes1": [
+   94,
+   31
+  ],
+  "bottomLanes2": [
+   119,
+   31
+  ],
+  "bottomLanes3": [
+   144,
+   31
+  ],
+  "bottomLanes4": [
+   168,
+   31
+  ],
+  "bottomPop1": [
+   140,
+   149
+  ],
+  "bottomPop10": [
+   118,
+   155
+  ],
+  "bottomPop11": [
+   124,
+   149
+  ],
+  "bottomPop12": [
+   132,
+   147
+  ],
+  "bottomPop2": [
+   146,
+   155
+  ],
+  "bottomPop3": [
+   148,
+   164
+  ],
+  "bottomPop4": [
+   146,
+   173
+  ],
+  "bottomPop5": [
+   140,
+   178
+  ],
+  "bottomPop6": [
+   132,
+   181
+  ],
+  "bottomPop7": [
+   124,
+   178
+  ],
+  "bottomPop8": [
+   118,
+   173
+  ],
+  "bottomPop9": [
+   116,
+   164
+  ],
+  "bottomPopBottom": [
+   131,
+   164
+  ],
+  "bottomPopBottomWhite": [
+   131,
+   164
+  ],
+  "bottomPopTop": [
+   131,
+   164
+  ],
+  "bottomPopWhite": [
+   131,
+   164
+  ],
+  "centerBank1": [
+   123,
+   229
+  ],
+  "centerBank2": [
+   142,
+   224
+  ],
+  "centerBank3": [
+   159,
+   221
+  ],
+  "centerBankArrow1": [
+   121,
+   251
+  ],
+  "centerBankArrow2": [
+   139,
+   248
+  ],
+  "centerBankArrow3": [
+   156,
+   244
+  ],
+  "challenger1": [
+   147,
+   299
+  ],
+  "challenger2": [
+   191,
+   326
+  ],
+  "challenger3": [
+   191,
+   382
+  ],
+  "challenger4": [
+   146,
+   410
+  ],
+  "challenger5": [
+   101,
+   380
+  ],
+  "challenger6": [
+   101,
+   324
+  ],
+  "challengerCenter": [
+   146,
+   352
+  ],
+  "drop1": [
+   209,
+   159
+  ],
+  "drop2": [
+   216,
+   139
+  ],
+  "drop3": [
+   224,
+   121
+  ],
+  "fix": [
+   75,
+   81
+  ],
+  "flasherLeftBank": [
+   12,
+   335
+  ],
+  "flasherLeftRamp": [
+   31,
+   215
+  ],
+  "flasherRightBank": [
+   278,
+   352
+  ],
+  "flasherRightRamp": [
+   248,
+   168
+  ],
+  "flasherTopLeft": [
+   5,
+   37
+  ],
+  "flasherTopRight": [
+   251,
+   32
+  ],
+  "giFix": [
+   57,
+   64
+  ],
+  "giGrill": [
+   210,
+   69
+  ],
+  "giLeftBank1": [
+   11,
+   411
+  ],
+  "giLeftBank2": [
+   4,
+   366
+  ],
+  "giLeftBank3": [
+   4,
+   357
+  ],
+  "giLeftBank4": [
+   10,
+   313
+  ],
+  "giLeftInlane1": [
+   62,
+   577
+  ],
+  "giLeftInlane2": [
+   42,
+   566
+  ],
+  "giLeftOrbit1": [
+   22,
+   67
+  ],
+  "giLeftOrbit2": [
+   31,
+   32
+  ],
+  "giLeftRamp1": [
+   26,
+   165
+  ],
+  "giLeftRamp2": [
+   22,
+   112
+  ],
+  "giLeftSaucer": [
+   12,
+   223
+  ],
+  "giLeftSling1": [
+   67,
+   536
+  ],
+  "giLeftSling2": [
+   51,
+   490
+  ],
+  "giPitTargets": [
+   138,
+   192
+  ],
+  "giRightInlane1": [
+   206,
+   579
+  ],
+  "giRightInlane2": [
+   224,
+   565
+  ],
+  "giRightRamp1": [
+   266,
+   152
+  ],
+  "giRightRamp2": [
+   244,
+   111
+  ],
+  "giRightRamp3": [
+   262,
+   69
+  ],
+  "giRightSaucer": [
+   280,
+   238
+  ],
+  "giRightSling1": [
+   199,
+   536
+  ],
+  "giRightSling2": [
+   215,
+   491
+  ],
+  "giRightStand1": [
+   282,
+   408
+  ],
+  "giRightStand2": [
+   272,
+   373
+  ],
+  "giRightStand3": [
+   280,
+   336
+  ],
+  "giShooterLane1": [
+   270,
+   569
+  ],
+  "giShooterLane2": [
+   270,
+   543
+  ],
+  "giTopLane1": [
+   76,
+   55
+  ],
+  "giTopLane2": [
+   104,
+   55
+  ],
+  "giTopLane3": [
+   131,
+   55
+  ],
+  "giTopLane4": [
+   159,
+   55
+  ],
+  "giTopLane5": [
+   187,
+   55
+  ],
+  "giTopLeftGrill": [
+   0,
+   0
+  ],
+  "giTopSaucer1": [
+   260,
+   67
+  ],
+  "giTopSaucer2": [
+   300,
+   0
+  ],
+  "grid1": [
+   110,
+   498
+  ],
+  "grid10": [
+   110,
+   554
+  ],
+  "grid11": [
+   132,
+   554
+  ],
+  "grid12": [
+   154,
+   554
+  ],
+  "grid13": [
+   110,
+   573
+  ],
+  "grid14": [
+   132,
+   573
+  ],
+  "grid15": [
+   154,
+   573
+  ],
+  "grid2": [
+   132,
+   498
+  ],
+  "grid3": [
+   154,
+   498
+  ],
+  "grid4": [
+   110,
+   516
+  ],
+  "grid5": [
+   132,
+   516
+  ],
+  "grid6": [
+   154,
+   516
+  ],
+  "grid7": [
+   110,
+   535
+  ],
+  "grid8": [
+   132,
+   535
+  ],
+  "grid9": [
+   154,
+   535
+  ],
+  "grill": [
+   193,
+   83
+  ],
+  "leftBank1": [
+   33,
+   400
+  ],
+  "leftBank2": [
+   33,
+   381
+  ],
+  "leftBank3": [
+   34,
+   362
+  ],
+  "leftBankArrow1": [
+   55,
+   405
+  ],
+  "leftBankArrow2": [
+   55,
+   388
+  ],
+  "leftBankArrow3": [
+   57,
+   369
+  ],
+  "leftInlane": [
+   38,
+   466
+  ],
+  "leftOrbitArrow1": [
+   66,
+   205
+  ],
+  "leftOrbitArrow2": [
+   64,
+   195
+  ],
+  "leftOrbitArrow3": [
+   61,
+   187
+  ],
+  "leftOrbitInsert1": [
+   81,
+   259
+  ],
+  "leftOrbitInsert2": [
+   75,
+   238
+  ],
+  "leftOrbitInsert3": [
+   70,
+   222
+  ],
+  "leftOutlane": [
+   13,
+   466
+  ],
+  "leftPop1": [
+   109,
+   94
+  ],
+  "leftPop10": [
+   86,
+   101
+  ],
+  "leftPop11": [
+   93,
+   94
+  ],
+  "leftPop12": [
+   101,
+   93
+  ],
+  "leftPop2": [
+   114,
+   101
+  ],
+  "leftPop3": [
+   117,
+   110
+  ],
+  "leftPop4": [
+   114,
+   118
+  ],
+  "leftPop5": [
+   109,
+   124
+  ],
+  "leftPop6": [
+   101,
+   127
+  ],
+  "leftPop7": [
+   93,
+   124
+  ],
+  "leftPop8": [
+   86,
+   118
+  ],
+  "leftPop9": [
+   84,
+   110
+  ],
+  "leftPopBottom": [
+   101,
+   110
+  ],
+  "leftPopBottomWhite": [
+   101,
+   110
+  ],
+  "leftPopTop": [
+   101,
+   110
+  ],
+  "leftPopWhite": [
+   101,
+   110
+  ],
+  "leftRampArrow1": [
+   54,
+   288
+  ],
+  "leftRampArrow2": [
+   50,
+   279
+  ],
+  "leftRampArrow3": [
+   48,
+   271
+  ],
+  "leftRampInsert1": [
+   72,
+   338
+  ],
+  "leftRampInsert2": [
+   66,
+   321
+  ],
+  "leftRampInsert3": [
+   58,
+   302
+  ],
+  "leftSaucerArrow1": [
+   31,
+   309
+  ],
+  "leftSaucerArrow2": [
+   25,
+   300
+  ],
+  "leftSaucerArrow3": [
+   20,
+   293
+  ],
+  "leftSaucerInsert1": [
+   57,
+   354
+  ],
+  "leftSaucerInsert2": [
+   49,
+   339
+  ],
+  "leftSaucerInsert3": [
+   39,
+   322
+  ],
+  "leftScoringPost": [
+   86,
+   201
+  ],
+  "rightInlane": [
+   229,
+   465
+  ],
+  "rightOrbitArrow1": [
+   195,
+   196
+  ],
+  "rightOrbitArrow2": [
+   197,
+   188
+  ],
+  "rightOrbitArrow3": [
+   201,
+   178
+  ],
+  "rightOrbitInsert1": [
+   176,
+   250
+  ],
+  "rightOrbitInsert2": [
+   182,
+   232
+  ],
+  "rightOrbitInsert3": [
+   190,
+   212
+  ],
+  "rightOutlane": [
+   252,
+   466
+  ],
+  "rightPop1": [
+   168,
+   93
+  ],
+  "rightPop10": [
+   146,
+   99
+  ],
+  "rightPop11": [
+   152,
+   93
+  ],
+  "rightPop12": [
+   160,
+   91
+  ],
+  "rightPop2": [
+   173,
+   99
+  ],
+  "rightPop3": [
+   176,
+   108
+  ],
+  "rightPop4": [
+   173,
+   116
+  ],
+  "rightPop5": [
+   168,
+   122
+  ],
+  "rightPop6": [
+   160,
+   125
+  ],
+  "rightPop7": [
+   152,
+   122
+  ],
+  "rightPop8": [
+   146,
+   116
+  ],
+  "rightPop9": [
+   144,
+   108
+  ],
+  "rightPopBottom": [
+   160,
+   108
+  ],
+  "rightPopBottomWhite": [
+   160,
+   108
+  ],
+  "rightPopTop": [
+   160,
+   108
+  ],
+  "rightPopWhite": [
+   160,
+   108
+  ],
+  "rightRampArrow1": [
+   219,
+   240
+  ],
+  "rightRampArrow2": [
+   224,
+   232
+  ],
+  "rightRampArrow3": [
+   225,
+   222
+  ],
+  "rightRampInsert1": [
+   208,
+   304
+  ],
+  "rightRampInsert2": [
+   198,
+   289
+  ],
+  "rightRampInsert3": [
+   214,
+   287
+  ],
+  "rightRampInsert4": [
+   202,
+   270
+  ],
+  "rightRampInsert5": [
+   220,
+   270
+  ],
+  "rightRampInsert6": [
+   209,
+   255
+  ],
+  "rightSaucerArrow1": [
+   257,
+   320
+  ],
+  "rightSaucerArrow2": [
+   263,
+   311
+  ],
+  "rightSaucerArrow3": [
+   268,
+   300
+  ],
+  "rightSaucerInsert1": [
+   228,
+   361
+  ],
+  "rightSaucerInsert2": [
+   238,
+   345
+  ],
+  "rightSaucerInsert3": [
+   249,
+   331
+  ],
+  "rightScoringPost": [
+   198,
+   164
+  ],
+  "rightStand1": [
+   242,
+   398
+  ],
+  "rightStand2": [
+   239,
+   383
+  ],
+  "shootAgain": [
+   133,
+   600
+  ],
+  "topLanes1": [
+   94,
+   15
+  ],
+  "topLanes2": [
+   119,
+   15
+  ],
+  "topLanes3": [
+   144,
+   15
+  ],
+  "topLanes4": [
+   168,
+   15
+  ],
+  "topSaucerArrow1": [
+   260,
+   227
+  ],
+  "topSaucerArrow2": [
+   264,
+   217
+  ],
+  "topSaucerArrow3": [
+   269,
+   208
+  ],
+  "topSaucerInsert1": [
+   240,
+   276
+  ],
+  "topSaucerInsert2": [
+   246,
+   259
+  ],
+  "topSaucerInsert3": [
+   254,
+   242
+  ]
+ },
  "lamps": [
   "shootAgain",
   "giLeftInlane1",

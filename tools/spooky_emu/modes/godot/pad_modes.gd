@@ -231,7 +231,7 @@ func _ready() -> void:
 	_Ev.game_ended.connect(co_game_end)
 	if lv_hc_on or lv_df_on or co_on or sv_on:     # PAD-2130: the operator's page, in attract
 		page_setup()
-	elif pr_on or not gt_items.is_empty():      # PAD-2132: practice mode alone; PAD-2367: game types alone
+	elif pr_on or not gt_items.is_empty() or not st_tables.is_empty():      # PAD-2132: practice mode alone; PAD-2367: game types or score tables alone
 		page_setup()
 	elif snd_rows_on():                   # PAD-2134: the music mode rows alone
 		page_setup()
@@ -957,7 +957,10 @@ func _on_tilt(tilted, _times) -> void:
 
 func _stop_all(why: String) -> void:
 	if ball_live and blocks != null:      # PAD-2039: once a ball (ball_ending, then ball_ended)
+		fl_ending = true      # PAD-2369
 		blocks.ball_end()
+		_fl_back(false)
+		fl_ending = false
 	ball_live = false
 	for m in all:
 		_stop(m, why)
@@ -984,6 +987,8 @@ func playing() -> bool:
 
 func _on_switch(sw) -> void:
 	if all.is_empty() or not playing() or video != null:     # PAD-1675: a play's buttons are its own
+		return
+	if blocks != null and blocks.menu_down(_Switches.items[sw].name):      # PAD-2369: an open menu's button
 		return
 	var now := now_ms() / 1000.0
 	if not valid_seen and _is_playfield(_Switches.items[sw].name):
@@ -1457,6 +1462,7 @@ func _start(m: Dictionary) -> void:
 		_multiball(m)
 	shown = m
 	if m.has("vmode") and m["vmode"]["err"] == "" and video == null:     # PAD-1675
+		_fl_back(true)      # PAD-2369: the play takes the flippers from here, and gives them back
 		var p = PadVideo.new()
 		if p.begin(self, m):
 			video = p
@@ -1469,6 +1475,8 @@ func _start(m: Dictionary) -> void:
 
 # PAD-1675: a video mode's play ended by itself, won or lost: the mode ends with it
 func end_video(m: Dictionary, word: String) -> void:
+	if m["blocks"] != null and blocks != null and video != null:      # PAD-2369
+		blocks.video_done(m, word == "won", video.res_score, video.res_paid)
 	_stop(m, word)
 
 
@@ -1633,6 +1641,7 @@ func _process(delta: float) -> void:
 	if blocks != null:      # PAD-2039 (blocks' timers run on the clock, as on the other runtimes)
 		_b_tick()
 		blocks.tick()
+		_over_tick(b_now())      # PAD-2369
 	# PAD-2164: ours wait with the game's. PAD-2367: not while one of ours holds the ball: a game that stops its timers
 	# for a ball in a hole (Winchester) would stop the clock that lets it go
 	if all.is_empty() or (_Game.timers_paused and hb_by == null) or ip_paused:
@@ -3033,10 +3042,11 @@ func pr_game_end() -> void:
 # A mode with a game_type line is a line of its own on the menu practice mode uses (both flippers held in attract).  A
 # game started on it starts the mode on each player's first ball; with game_over = yes that ball is the player's last, as
 # in a practice game, but its scores count.  score_table keeps the best mode totals of those games in a file beside the
-# settings, takes a new place's initials after the game, and shows the table in attract.
+# settings, takes a new place's initials after the game, and shows the table in attract.  A mode with a score_table and
+# no game_type keeps the best runs of every game but a practice game (PAD-2491).
 const GT_MAX := 9
 const ST_IDLE := 20.0       # no press for this long: the initials are taken as they are
-const ST_FIRST := 15.0      # the first table, this long into attract
+const ST_FIRST := 15.0      # the first table, this long into attract, and at most this long between two tables
 const ST_REPEAT := 0.6      # a flipper held this long runs through the letters
 const ST_LETTERS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 <"      # < takes the last letter back
 var gt_items := []          # the modes with a game_type, in file order
@@ -3046,9 +3056,10 @@ var gt_pics := false
 var gt_game = null          # this game's game type
 var gt_over := false        # and it ends with the mode
 var gt_had := []            # the players whose first ball started it
-var st_tables := []         # [{m, places, rows: [[total, initials]], path, every, secs, next}], best first
-var st_best := {}           # player -> best total this game
-var st_new := []            # places made and not entered yet: [[table, player, total]]
+var st_tables := []         # [{m, places, rows: [[total, initials]], path, every, secs, next, lit}], best first
+var st_best := {}           # [mode file, player] -> best total this game
+var st_new := []            # places made and not entered yet, by player: [{p, at: [[table, total, place]]}]
+var st_gap := 0.0           # no other table before this
 var st_typed := ""
 var st_at := 0              # the letter being picked
 var st_last := 0.0
@@ -3076,21 +3087,24 @@ func gt_load(title: Dictionary) -> void:
 	gt_pics = false
 	for m in all:
 		var cfg: Dictionary = m["cfg"]
-		if str(cfg.get("game_type", "")).strip_edges() == "" or gt_items.size() >= GT_MAX:
-			continue
-		gt_items.append(m)
+		if str(cfg.get("game_type", "")).strip_edges() != "":
+			if gt_items.size() >= GT_MAX:
+				continue
+			gt_items.append(m)
 		var places := clampi(str(cfg.get("score_table", "0")).to_int(), 0, 10)
 		if places <= 0:
 			continue
 		var every := str(cfg.get("score_table_every", "45")).to_int()
 		var secs := str(cfg.get("score_table_seconds", "8")).to_int()
-		var t := {"m": m, "places": places, "rows": [], "every": maxi(5, every), "secs": maxi(2, secs), "next": 0.0,
+		var t := {"m": m, "places": places, "rows": [], "every": maxi(5, every), "secs": maxi(2, secs), "next": 0.0, "lit": -1,
 			"path": settings_path.get_base_dir().path_join("pad_scores_%s.txt" % str(m["file"]).get_basename())}
 		if FileAccess.file_exists(t["path"]):
 			t["rows"] = st_parse(FileAccess.get_file_as_string(t["path"]), places)
 		gt_pics = gt_pics or str(cfg.get("score_table_picture", "")) != ""
 		st_tables.append(t)
 	if gt_items.is_empty():
+		if not st_tables.is_empty():
+			plog("score tables: %d, of the modes' best runs in any game" % st_tables.size())
 		return
 	gt_pics = gt_pics or str(title.get("game_type_picture", "")) != ""
 	gt_look = {"panel_color": gt_text("game_type_panel_color", "000000e0"), "panel_at": title.get("game_type_at", ""),
@@ -3134,7 +3148,7 @@ static func st_parse(text: String, places: int) -> Array:
 
 
 # a total into the rows; the older of two equal ones stays above -> its place from 0, or -1
-static func st_put(rows: Array, total: int, who: String, places: int) -> int:
+static func st_put(rows: Array, total: int, who: Variant, places: int) -> int:
 	var i := 0
 	while i < rows.size() and rows[i][0] >= total:
 		i += 1
@@ -3162,34 +3176,59 @@ func st_save(t: Dictionary) -> void:
 			else "NOT saved (%s)" % error_string(err)))
 
 
-# a run of a mode ended: the game type's counts for its player
+# whether a run of the mode counts for its table in this game: a game type's in its own game only (PAD-2491)
+func st_counts(m: Dictionary) -> bool:
+	if str(m["cfg"].get("game_type", "")).strip_edges() != "":
+		return gt_game != null and is_same(m, gt_game)
+	return pr_game == null and str(m["cfg"].get("score_table", "0")).to_int() > 0
+
+
+# a run of a mode ended
 func st_ran(m: Dictionary) -> void:
-	if gt_game != null and is_same(m, gt_game):
-		var p := int(m.get("run_player", 0))
-		st_best[p] = maxi(int(st_best.get(p, 0)), int(m["total"]))
+	if st_counts(m):
+		var k := [str(m["file"]), int(m.get("run_player", 0))]
+		st_best[k] = maxi(int(st_best.get(k, 0)), int(m["total"]))
 
 
 func st_game_start() -> void:
 	while st_new != []:      # Start was pressed before the initials were in: kept as they are
 		st_enter("a new game started")
+	for t in st_tables:
+		t["lit"] = -1
 	st_hide()
 	gt_had = []
 
 
+# the places left once all the players' totals are in; a player is asked for the initials once, for all of them
 func st_game_end() -> void:
-	if gt_game == null:
-		return
+	var by := {}
+	var keys: Array = st_best.keys()
+	keys.sort()
 	for t in st_tables:
-		if not is_same(t["m"], gt_game):
-			continue
-		var who: Array = st_best.keys()
-		who.sort()
-		for p in who:
-			var i := st_put(t["rows"].duplicate(), st_best[p], "", t["places"])
-			plog("score table: player %d's %d %s" % [p + 1, st_best[p],
-				"makes place %d of \"%s\"" % [i + 1, t["m"]["name"]] if i >= 0 else "makes no place"])
+		var rows: Array = t["rows"].duplicate(true)
+		var mine := keys.filter(func(k): return k[0] == str(t["m"]["file"]))
+		for k in mine:
+			st_put(rows, st_best[k], k, t["places"])
+		for k in mine:
+			var i := -1
+			for n in rows.size():
+				if rows[n][1] is Array and rows[n][1][1] == k[1]:
+					i = n
+			plog("score table: player %d's %d %s" % [k[1] + 1, st_best[k],
+				"makes place %d of \"%s\"" % [i + 1, t["m"]["name"]] if i >= 0 else "makes no place of \"%s\"" % t["m"]["name"]])
 			if i >= 0:
-				st_new.append([t, p, st_best[p]])
+				if not by.has(k[1]):
+					by[k[1]] = []
+				by[k[1]].append([t, st_best[k], i])
+	var who: Array = by.keys()
+	who.sort()
+	for p in who:
+		var best := 0      # the player's best place leads: the page shows it
+		for n in by[p].size():
+			if by[p][n][2] < by[p][best][2]:
+				best = n
+		by[p].push_front(by[p].pop_at(best))
+		st_new.append({"p": p, "at": by[p]})
 	st_best = {}
 	st_begin()
 
@@ -3204,22 +3243,35 @@ func st_begin() -> void:
 	st_last = b_now()
 
 
-# the first place made goes into its table, as typed so far
+# the first player's places go into their tables, as typed so far
 func st_enter(why: String) -> void:
-	var x: Array = st_new.pop_front()
-	var t: Dictionary = x[0]
+	var x: Dictionary = st_new.pop_front()
 	var name3 := st_typed.strip_edges() if st_typed.strip_edges() != "" else "---"
-	var i := st_put(t["rows"], x[2], name3, t["places"])
-	if i >= 0:
-		plog("score table: player %d's %d entered as \"%s\": place %d (%s)" % [x[1] + 1, x[2], name3, i + 1, why])
-		st_save(t)
+	for y in x["at"]:
+		var t: Dictionary = y[0]
+		var i := st_put(t["rows"], y[1], name3, t["places"])
+		if i >= 0:
+			t["lit"] = i
+			plog("score table: player %d's %d entered as \"%s\": place %d of \"%s\" (%s)" % [x["p"] + 1, y[1], name3, i + 1, t["m"]["name"], why])
+			st_save(t)
 	st_begin()
 	if st_new == []:
-		st_show(t, i)
+		st_show_lit()
+
+
+# the next table with a new place, once, with that place lit -> whether there was one
+func st_show_lit() -> bool:
+	for t in st_tables:
+		if t["lit"] >= 0:
+			var i: int = t["lit"]
+			t["lit"] = -1
+			st_show(t, i)
+			return true
+	return false
 
 
 func st_up() -> bool:
-	return st_new != [] or st_cur != null
+	return st_new != [] or st_cur != null or st_tables.any(func(t): return t["lit"] >= 0)
 
 
 func st_show(t: Dictionary, lit: int) -> void:
@@ -3236,6 +3288,7 @@ func st_hide() -> void:
 	if st_cur == null:
 		return
 	st_cur["next"] = b_now() + st_cur["every"]
+	st_gap = b_now() + minf(ST_FIRST, st_cur["every"])      # the game's own attract, between two
 	st_cur = null
 	if lines_label != null:
 		lines_label.visible = false
@@ -3266,14 +3319,20 @@ func st_tick() -> void:
 		if now >= st_until:
 			st_hide()
 		return
-	if at_cur >= 0:
+	if st_tables.any(func(t): return t["lit"] >= 0):
+		if at_cur >= 0:
+			at_stop("a score table with a new place")
+		st_show_lit()
 		return
+	if at_cur >= 0 or attract_plain() or now < st_gap:
+		return
+	var due = null      # the one that has waited longest
 	for t in st_tables:
-		if now >= t["next"] and not attract_plain():
-			t["next"] = now + t["every"]
-			st_show(t, -1)
-			if st_cur != null:
-				return
+		if now >= t["next"] and (due == null or t["next"] < due["next"]):
+			due = t
+	if due != null:
+		due["next"] = now + due["every"]
+		st_show(due, -1)
 
 
 # title.cfg attract_champions = off: a table shows only when a place was just made
@@ -3327,9 +3386,10 @@ func st_take() -> void:
 
 
 func st_pick_draw() -> void:
-	var x: Array = st_new[0]
+	var p: int = st_new[0]["p"]
+	var x: Array = st_new[0]["at"][0]
 	var c := ST_LETTERS[st_at]
-	var key := "%s|%s|%s" % [x[1], st_typed, c]
+	var key := "%s|%s|%s" % [p, st_typed, c]
 	if key == st_drawn:
 		return
 	st_drawn = key
@@ -3342,8 +3402,7 @@ func st_pick_draw() -> void:
 	var out := []
 	for i in 3:
 		out.append(st_typed[i] if i < st_typed.length() else "[%s]" % ("_" if c == " " else c) if i == st_typed.length() else "-")
-	var i := st_put(x[0]["rows"].duplicate(), x[2], "", x[0]["places"])
-	labels["title"].text = "PLAYER %d - PLACE %d" % [x[1] + 1, i + 1]
+	labels["title"].text = "PLAYER %d - PLACE %d" % [p + 1, x[2] + 1]
 	labels["value"].text = "  ".join(PackedStringArray(out))
 	labels["timer"].text = "FLIPPERS: CHOOSE   BOTH: TAKE IT"
 	labels["timer"].set_meta("secs", -2)
@@ -4127,6 +4186,226 @@ func b_game_modes() -> Array:
 
 func b_redraw() -> void:
 	draw()
+
+
+# ------------------------------------------------------------ PAD-2369: the blocks' menus, gauge, clips and the rest
+const GSHOW_PRI := 980          # the game's own shows a block starts: over the game's, under our lamps (LED_PRI)
+const OVER_LAYER := 130         # the menu and the gauge, over the panel (128)
+const CLIP_LAYER := 129
+var fl_off := false             # our blocks hold the flippers off
+var fl_were := false            # ... and they were on when we took them
+var fl_at := 0.0
+var fl_ending := false          # the ball is over: the game sets the flippers itself
+var menu_holds := false         # an open menu holds the balls (hb_hold)
+var clip_layer: CanvasLayer = null
+var clip_vp = null              # the clip's player, when it plays once
+var over_layer: CanvasLayer = null
+var over_key := ""
+var gshow_kept := {}            # name -> the game's LightShow object, made once
+
+
+func b_online_add(m: Dictionary, name: String, n: int) -> void:
+	var now = feed_count(name, n)
+	if now != null:
+		plog("\"%s\": online blocks: %s +%d (now %d)" % [m["name"], name, n, now])
+
+
+func b_video_playing() -> bool:
+	return video != null
+
+
+# the flippers as the blocks want them now: off for a menu that holds the ball or a Flippers off block
+func b_flippers() -> void:
+	if _Flippers == null:
+		return
+	var want: bool = blocks != null and blocks.flippers_off() and playing() and video == null
+	if want and not fl_off:
+		fl_off = true
+		fl_were = _Flippers.get("flippers_enabled") == true
+		fl_at = b_now()
+		_Flippers.disable()
+		plog("blocks: the flippers are off")
+	elif fl_off and not want:
+		_fl_back(playing() and not fl_ending)
+
+
+func _fl_back(on: bool) -> void:
+	if not fl_off:
+		return
+	fl_off = false
+	if on and fl_were:
+		_Flippers.enable()
+		plog("blocks: the flippers are on")
+
+
+func b_menu_hold(m: Dictionary, on: bool) -> void:
+	if on:
+		if hb_by == null:
+			hb_hold(m)
+			menu_holds = hb_by != null
+	elif menu_holds:
+		menu_holds = false
+		hb_release("the menu closed")
+
+
+# a video or picture of the mode's own over the whole screen; "" takes it off
+func b_clip(m: Dictionary, file: String, loop: bool) -> void:
+	clip_vp = null
+	if clip_layer != null:
+		for n in clip_layer.get_children():
+			clip_layer.remove_child(n)
+			n.queue_free()
+		clip_layer.visible = false
+	if file == "":
+		return
+	if not FileAccess.file_exists(dir.path_join(file)):
+		plog("%s: clip %s is not in the modes folder" % [m["name"], file])
+		return
+	if clip_layer == null:
+		clip_layer = CanvasLayer.new()
+		clip_layer.layer = CLIP_LAYER
+		add_child(clip_layer)
+	clip_layer.visible = true
+	_over_rect(clip_layer, [0, 0, 100, 100], Color.BLACK)
+	if file.get_extension().to_lower() == "ogv":
+		var vp := _video_node(m, file, [0, 0, 100, 100], loop, [clip_layer, Vector2.ZERO])
+		if not loop:
+			clip_vp = vp
+		return
+	var img := Image.load_from_file(dir.path_join(file))
+	if img == null:
+		plog("%s: clip %s could not be read" % [m["name"], file])
+		return
+	var tr := TextureRect.new()
+	tr.texture = ImageTexture.create_from_image(img)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.size = _screen()
+	clip_layer.add_child(tr)
+
+
+# One of the game's own light shows (assets/lampshows), once -> {on, stop}, or {why} when it cannot play
+func b_game_show(_m: Dictionary, name: String) -> Dictionary:
+	var sh = gshow_kept.get(name)
+	if sh == null:
+		var LS = null
+		for p in ["res://cooper/scripts/objects/lightshow_object.gd", "res://scripts/objects/lightshow_object.gd"]:
+			if LS == null and ResourceLoader.exists(p):
+				LS = load(p)
+		if LS == null:
+			return {"why": "this game has no light show player"}
+		var path := "res://assets/lampshows/%s.gd" % name
+		if not ResourceLoader.exists(path):
+			return {"why": "the game has no show of that name"}
+		var foo = load(path).new()
+		var acts = foo.get("actions")
+		if not (acts is Array) or acts.is_empty():
+			return {"why": "it has no steps"}
+		sh = LS.new(acts, foo.get("all_leds"))
+		if not (foo is RefCounted):
+			foo.free()
+		gshow_kept[name] = sh
+	sh.play(GSHOW_PRI, false, 1)
+	return {"on": func(): return sh.running, "stop": func(): sh.stop()}
+
+
+func _over_rect(into: Node, at: Array, c: Color) -> void:
+	var v := _screen()
+	var r := ColorRect.new()
+	r.color = c
+	r.position = Vector2(v.x * at[0] / 100.0, v.y * at[1] / 100.0)
+	r.size = Vector2(v.x * at[2] / 100.0, v.y * at[3] / 100.0)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	into.add_child(r)
+
+
+func _over_text(f: Font, words: String, at: Array, c: Color) -> void:
+	var v := _screen()
+	var box_size := Vector2(v.x * at[2] / 100.0, v.y * at[3] / 100.0)
+	var l := Label.new()
+	l.text = words
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.clip_text = true
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if f == null:
+		f = ThemeDB.fallback_font
+	var size := int(box_size.y * 0.78)
+	while size > 10 and (f.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > box_size.x
+			or f.get_height(size) > box_size.y):
+		size -= 2
+	l.add_theme_font_override("font", f)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", c)
+	into_over(l, Vector2(v.x * at[0] / 100.0, v.y * at[1] / 100.0), box_size)
+
+
+func into_over(l: Control, at: Vector2, size: Vector2) -> void:
+	over_layer.add_child(l)
+	l.position = at
+	l.size = size
+
+
+static func _rgb(n: int) -> Color:
+	return Color8((n >> 16) & 255, (n >> 8) & 255, n & 255)
+
+
+# the open menu and the gauge, drawn again only when what they show changes
+func _over_draw() -> void:
+	var mv = blocks.menu_view()
+	var g = blocks.gauge
+	if video != null:
+		g = null
+	var key := "" if mv == null and g == null else "%s|%s" % [mv,
+		[g["pips"], g["rgb"], g["lit"], g["m"]["file"]] if g != null else ""]
+	if key == over_key:
+		return
+	over_key = key
+	if over_layer == null:
+		over_layer = CanvasLayer.new()
+		over_layer.layer = OVER_LAYER
+		add_child(over_layer)
+	for n in over_layer.get_children():
+		over_layer.remove_child(n)
+		n.queue_free()
+	if g != null:
+		var y := 3.0 if str(g["m"]["cfg"].get("panel", "middle")) == "bottom" else 90.0
+		_over_rect(over_layer, [29, y, 42, 7], Color8(0, 0, 0, 200))
+		var step: float = 40.0 / float(g["pips"])
+		for i in range(g["pips"]):
+			_over_rect(over_layer, [30 + step * i + step * 0.08, y + 1.5, step * 0.84, 4],
+				_rgb(g["rgb"] if i < g["lit"] else 0x383838))
+	if mv != null:
+		var f: Font = font(str(blocks.menu["m"]["cfg"].get("font_value", "")))
+		var c := _rgb(mv["rgb"])
+		var lh := 11.0
+		var h: float = lh * (mv["rows"].size() + 1) + 4
+		var y := maxf(0.0, (100.0 - h) / 2)
+		_over_rect(over_layer, [20, y, 60, h], Color8(0, 0, 0, 235))
+		_over_text(f, mv["title"], [22, y + 2, 47, lh], Color.WHITE)
+		_over_text(f, str(mv["secs"]), [71, y + 2, 7, lh], c)
+		for i in range(mv["rows"].size()):
+			var top := y + 2 + lh * (i + 1)
+			var row: Array = mv["rows"][i]
+			if row[1]:
+				_over_rect(over_layer, [22, top + lh * 0.05, 56, lh * 0.9], Color(c.r / 3, c.g / 3, c.b / 3))
+			_over_text(f, row[0], [24, top, 52, lh], c if row[1] else Color8(170, 170, 170))
+
+
+func _over_tick(now: float) -> void:
+	if clip_vp != null and not clip_vp.is_playing():
+		clip_vp = null
+		blocks.clip_over()
+	if fl_off:      # the game may switch them on meanwhile (a mode's end, a ball save)
+		if now - fl_at >= 1.0:
+			fl_at = now
+			if _Flippers.get("flippers_enabled") == true:
+				fl_were = true
+				_Flippers.disable()
+		if not blocks.flippers_off() or video != null:
+			b_flippers()
+	elif blocks.flippers_off():      # a video mode is over
+		b_flippers()
+	_over_draw()
 
 
 # held coils let go on time; the lit lamps set again four times a second (the game clears its LED commands at

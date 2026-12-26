@@ -123,7 +123,7 @@ EXPECTED = {
 
 #: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
 #: A ticket that ships comes off this list and out of PORTS.
-SURVEY = {2369, 2373, 2376}
+SURVEY = {2373, 2376}
 
 
 class SurveyTest(unittest.TestCase):

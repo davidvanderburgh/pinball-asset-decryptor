@@ -21,9 +21,10 @@ under way.
 | Spooky | Windows (WSL2), macOS (container) | the update file or zip | Clickable playfield | No |
 | Pinball Brothers | Windows (WSL2), macOS (container) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | No |
 | Chicago Gaming | Windows (WSL2), macOS (container) | the installer or card `.img` | Switch and lamp window | Windows only (Pulp Fiction: no) |
+| Pedretti Gaming (Tales of the Arabian Nights) | Windows (WSL2) | the game's `update.zip` | Switch and lamp lists | No |
 
-Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers, Spooky and
-Chicago Gaming are described with their manufacturers in [Supported
+Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers, Spooky,
+Chicago Gaming and Pedretti Gaming are described with their manufacturers in [Supported
 manufacturers](manufacturers.md).
 
 ## Stern Spike 2

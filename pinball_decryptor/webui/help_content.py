@@ -1934,6 +1934,11 @@ HELP_CONTENT = {
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
             "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here. A "
             "Chicago Gaming machine has a **Remote buttons** page instead, without the screen.",
+            "- **Remote buttons** press the machine's service buttons from this computer or your phone. On Jersey Jack, "
+            "Spooky, Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball games they press Start and "
+            "the flippers too. They are off by default. Tick them, build and install the update, and turn on remote "
+            "access. Open the coin door before you press. If the game can't tell whether its door is open, the app "
+            "asks you first.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "

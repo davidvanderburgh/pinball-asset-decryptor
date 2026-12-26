@@ -2479,3 +2479,17 @@ import bound (`LD_BIND_NOW`) on the title's own root where it is cached:
 
 Coil holds stay off on every title until its `title.cfg` says `coil_holds = on`: the
 emulator proves what the game was asked to drive, not what a real coil does with it.
+
+## Remote buttons: `buttons.cfg` (PAD-2373)
+
+A `buttons.cfg` beside `title.cfg` with the line `remote_buttons = on` lets the app press the game's buttons over the
+machine's own remote access. Without the file, or with any other value, the runtime never looks for a press. The app
+writes it from the Network tab's box (`core/title_buttons.py`), with the title's own switches for `back`, `minus`,
+`plus`, `enter`, `start`, `left` and `right`, and `door = <switch> <its value with the door open>`. Jersey Jack needs
+none of them.
+
+- `/dev/shm/pad-buttons` is the press: `<release time> [sure] <name> ...`. The time is `/proc/uptime` in hundredths of
+  a second. One that is past, or more than 3 seconds ahead, does nothing.
+- `/dev/shm/pad-buttons.state` is the answer: `pad1 <time> <open|shut|none> <the names this game takes>`.
+- Nothing is pressed while the door is shut. A game with no door switch the runtime can read says `none`, and takes a
+  press only with the word `sure`, which the app adds after asking.

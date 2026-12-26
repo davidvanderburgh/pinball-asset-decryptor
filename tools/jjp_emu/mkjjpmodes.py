@@ -257,6 +257,7 @@ def stick(a):
         if problems and not a.force:
             raise Refused("%d problem(s) in %s (--force writes it anyway)" % (len(problems), a.modes))
         if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) \
+                and not os.path.isfile(os.path.join(a.modes, BUTTONS_CFG)) \
                 and not any(f.endswith(".stock") for f in os.listdir(a.modes)) \
                 and not os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) \
                 and not os.path.isfile(os.path.join(a.modes, SOUNDS_CFG)) \
@@ -270,7 +271,8 @@ def stick(a):
             with open(tc, encoding="utf-8") as f:
                 game = next((v for _n, k, v in parse_cfg(f.read()) if k == "game"), "")
         names = ", ".join(m.get("name") or m["file"] for m in modes) or (
-            "the score feed" if os.path.isfile(os.path.join(a.modes, FEED_CFG)) else "random clips")
+            "the score feed" if os.path.isfile(os.path.join(a.modes, FEED_CFG)) else
+            "remote buttons" if os.path.isfile(os.path.join(a.modes, BUTTONS_CFG)) else "random clips")
         versions = content_version(a.modes, getattr(a, "pad_version", None))
     if not re.match(r"^[A-Za-z0-9_.-]*$", game):
         raise Refused("game %r: letters, digits, _ . - only" % game)
@@ -1596,7 +1598,7 @@ def check_modes(mode_dir, port=None):
     problems += attract_file_problems(mode_dir, attract)
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
-    alone = (SEED_FILE, CLIPS_CFG, SOUNDS_CFG, FEED_CFG, LIGHTS_FILE)       # PAD-2359: each goes without a mode too
+    alone = (SEED_FILE, CLIPS_CFG, SOUNDS_CFG, FEED_CFG, BUTTONS_CFG, LIGHTS_FILE)       # PAD-2359: each goes without a mode too
     # ... and so do attract items, the access options and the stock game's own rows (PAD-2438)
     if not files and not stocks and not attract and not stock_rows and not access_on(mode_dir) \
             and not any(os.path.isfile(os.path.join(mode_dir, n)) for n in alone):
@@ -1929,6 +1931,7 @@ def video_problems(mode_dir, fn, m):
 
 
 # ============================================================================= build
+BUTTONS_CFG = "buttons.cfg"                  # PAD-2373: remote buttons, read by jjp_buttons.c
 FEED_CFG = "scorefeed.cfg"                   # PAD-2101: the score feed's address, read by jjp_feed.c
 LIGHTS_FILE = "lights.show"                  # PAD-2139: the light shows, read by jjpmodes.c (pinball_decryptor/plugins/maker_lights.py)
 CLIPS_CFG = "clips.cfg"                      # PAD-2135: random clips (padclips.h), their files in clips/
@@ -1976,7 +1979,7 @@ def folder_files(mode_dir):
     out = []
     for fn in sorted(os.listdir(mode_dir)):
         p = os.path.join(mode_dir, fn)
-        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG, SEED_FILE, LIGHTS_FILE, SHOT_LAMPS_CFG) or media_kind(fn)
+        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG, BUTTONS_CFG, SEED_FILE, LIGHTS_FILE, SHOT_LAMPS_CFG) or media_kind(fn)
                                or (fn == CLIPS_CFG and os.path.isdir(os.path.join(mode_dir, CLIPS_DIR)))
                                or (fn == SOUNDS_CFG and os.path.isdir(os.path.join(mode_dir, SOUNDS_DIR)))):
             out.append((fn, p))

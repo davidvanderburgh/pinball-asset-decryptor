@@ -2418,6 +2418,13 @@ static int runs(const struct slot *M)
     return cfg.seconds || cfg.mball_balls || cfg.wizard[0] || cfg.game_modes == GM_OWN;   /* PAD-1400: the game is its clock */
 }
 
+/* a light show line plays on this game: a named one, or one by its number (PAD-642, PAD-2506) */
+#define NO_SHOWS " - this game's port names no light shows: none plays"
+static int show_plays(const char *show)
+{
+    return show[0] == '#' ? pm_game_show_numbers() > 0 : pm_can(PM_CAN_GAME_SHOWS) != 0;
+}
+
 static void trigger_on_validate(struct slot *M)
 {
     cfg.start_event = cfg.end_event = -1;
@@ -2677,13 +2684,13 @@ static void cfg_parse(struct slot *M, const char *buf, long len)
     }
     if (cfg.show_start[0] || cfg.show_end[0])   /* PAD-418 */
         pm_log("\"%s\": the game's light show \"%s\" at its start, \"%s\" at its end%s", cfg.name, cfg.show_start,
-               cfg.show_end, pm_can(PM_CAN_GAME_SHOWS) ? "" : " - this game's port names no light shows: none plays");
+               cfg.show_end, show_plays(cfg.show_start[0] ? cfg.show_start : cfg.show_end) ? "" : NO_SHOWS);
     if (cfg.cab_show[0])                     /* PAD-1040 */
         pm_log("\"%s\": the card's expression light show \"%s\" while it runs%s", cfg.name, cfg.cab_show,
                pm_cab_count() ? "" : " - this game's port names no cabinet lights: none plays");
     if (cfg.show_hit[0])                     /* PAD-642 */
         pm_log("\"%s\": the game's light show \"%s\" on each shot that scores%s", cfg.name, cfg.show_hit,
-               pm_can(PM_CAN_GAME_SHOWS) ? "" : " - this game's port names no light shows: none plays");
+               show_plays(cfg.show_hit) ? "" : NO_SHOWS);
     params_loaded(M);
     more_loaded(M);                          /* PAD-227 */
 }

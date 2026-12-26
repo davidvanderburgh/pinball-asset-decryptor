@@ -20,6 +20,8 @@ from pinball_decryptor.plugins.stern import stock_reader
 from pinball_decryptor.plugins.stern import editions as Ed
 from pinball_decryptor.plugins.stern import spike3_music as S3MU
 
+from tests.spike3_mode_lines import cannot, carried
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PORTS = ROOT / "tools" / "spike2_emu" / "modes" / "sdk" / "ports" / "spike3"
 TITLES = ROOT / "tools" / "spike3_emu" / "proofs" / "titles"
@@ -35,7 +37,7 @@ CHANGED = {"coop_ball_msg": 1258, "comp_menu_index_msg": 1923, "comp_menu_end_ms
 
 
 def _port(version):
-    return MP.read_port(str(PORTS / ("%s-%s.port" % (TITLE, version))))
+    return carried(MP.read_port(str(PORTS / ("%s-%s.port" % (TITLE, version)))))   # PAD-2506: without its mode start rules
 
 
 def _lines(version, kind):
@@ -79,7 +81,7 @@ def test_the_app_offers_on_1_00_what_it_offers_on_0_96():
     a = MP.profile_from_port(str(PORTS / ("%s-0.96.port" % TITLE)))
     b = MP.profile_from_port(str(PORTS / ("%s-1.00.port" % TITLE)))
     # all but the ball save: 1.00's own save never ran out in the rig, so its control could not end a ball (greyed)
-    assert sorted(set(dict(b.cannot)) - set(dict(a.cannot))) == ["ball_save"]
+    assert sorted(set(cannot(b)) - set(cannot(a))) == ["ball_save"]
     for part in ("multiball", "challenge", "clip"):
         assert b.can(part), dict(b.cannot).get(part)
     assert PC.port_ready(_port("1.00"))

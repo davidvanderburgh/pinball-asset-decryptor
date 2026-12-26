@@ -1047,8 +1047,10 @@ class WritePipeline(_BasePipeline):
         try:
             from . import custom_modes as SM
             from .. import mode_access
+            from ...core import title_buttons
             label = SM.label_for_extract(self.assets_dir, meta)
             if not label:
+                title_buttons.sync("spooky_modes", SM, "", self.assets_dir, log=self.log)
                 return None
             try:                                            # PAD-2135: the Video tab's random clips, beside the modes
                 SM.sync_clips(label, self.assets_dir, log=lambda m, lv="info": self.log(m, lv))
@@ -1058,6 +1060,7 @@ class WritePipeline(_BasePipeline):
                 SM.sync_sounds(label, self.assets_dir, log=lambda m, lv="info": self.log(m, lv))
             except Exception as e:                          # noqa: BLE001 - the rest still goes
                 self.log("Music modes and sounds skipped: %s" % e, "warning")
+            title_buttons.sync("spooky_modes", SM, label, self.assets_dir, log=self.log)   # PAD-2373
             try:                                            # PAD-2370: the spoken scores' words, as the Modes tab's build
                 mode_access.sync(SM.title_dir(label, seed=False), log=self.log)
             except Exception as e:                          # noqa: BLE001 - the rest still goes

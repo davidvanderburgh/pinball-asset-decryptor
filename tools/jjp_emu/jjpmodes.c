@@ -11926,6 +11926,8 @@ static void factory_snapshot_start(void)
     if (pthread_create(&t, NULL, factory_snapshot, (void *)(intptr_t)(time(NULL) - 1)) == 0) pthread_detach(t);
 }
 
+#include "jjp_buttons.c"               /* PAD-2373: remote buttons */
+
 __attribute__((constructor)) static void jjpmodes_init(void)
 {
     /* LD_PRELOAD rides into every child the game starts (its shell scripts,
@@ -11953,6 +11955,7 @@ __attribute__((constructor)) static void jjpmodes_init(void)
     pthread_t t;
     if (pthread_create(&t, NULL, installer, NULL) == 0) pthread_detach(t);
     if (cc_patched && pthread_create(&t, NULL, cc_thread, NULL) == 0) pthread_detach(t);
+    btn_start();                       /* PAD-2373: remote buttons, with or without modes */
     /* PAD-1805: the input trace runs with or without modes */
     if (pthread_create(&t, NULL, tr_thread, NULL) == 0) pthread_detach(t);
 }

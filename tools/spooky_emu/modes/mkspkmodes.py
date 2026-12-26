@@ -1120,7 +1120,7 @@ def check_modes(mode_dir, port=None, blocks=True):
     stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed
     problems.extend(check_stock(mode_dir, port))
     if not files and not stocks and not attract and not MJ.access_on(mode_dir) and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
-                                            for n in (FEED_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG)):   # feed, clips or light shows alone
+                                            for n in (FEED_CFG, BUTTONS_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG)):   # each goes without a mode
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d" % (len(files), MAX_MODES))
@@ -1379,6 +1379,7 @@ def video_problems(mode_dir, slug, port=None):
 #: the Network tab's Score feed (PAD-2101, pinball_decryptor/plugins/mode_feed.py): the runtime posts each game's
 #: scores to the owner's server
 FEED_CFG = "scorefeed.cfg"
+BUTTONS_CFG = "buttons.cfg"        # PAD-2373: the remote buttons' switches (core/remote_buttons.py writes it)
 LIGHTS_FILE = "lights.show"                    # PAD-2139: the light shows (pinball_decryptor/plugins/maker_lights.py)
 #: PAD-2135: random clips (pinball_decryptor/plugins/mode_clips.py): clips.cfg and the extra clips in clips/
 CLIPS_CFG = "clips.cfg"
@@ -1473,6 +1474,8 @@ def pad_files(mode_dir, port, watch=None):
     out.append(("modes/title.cfg", title_cfg_text(mode_dir, port, modes).encode("utf-8"), 0o644))
     if os.path.isfile(os.path.join(mode_dir, FEED_CFG)):      # PAD-2101: the score feed, read beside the modes
         out.append(("modes/" + FEED_CFG, os.path.join(mode_dir, FEED_CFG), 0o644))
+    if os.path.isfile(os.path.join(mode_dir, BUTTONS_CFG)):
+        out.append(("modes/" + BUTTONS_CFG, os.path.join(mode_dir, BUTTONS_CFG), 0o644))
     if os.path.isfile(os.path.join(mode_dir, LIGHTS_FILE)):   # PAD-2139: the title's light shows
         out.append(("modes/" + LIGHTS_FILE, os.path.join(mode_dir, LIGHTS_FILE), 0o644))
     if engine(port) != "pinheck":                        # PAD-2135: random clips, read beside the modes

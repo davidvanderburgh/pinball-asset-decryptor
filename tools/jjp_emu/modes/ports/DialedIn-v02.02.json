@@ -173,6 +173,40 @@
    "set_by": "shot_set_proc_shot_id"
   },
   "shot_handlers": 27,
+  "shot_names": [
+   "2bank",
+   "3bank",
+   "bigkick",
+   "inlane_left_1",
+   "inlane_left_2",
+   "inlane_right",
+   "jet",
+   "jets_standup",
+   "left_ramp_enter",
+   "lockup",
+   "magnet",
+   "moving_target",
+   "orbit_left",
+   "orbit_right",
+   "outlane_left",
+   "outlane_right",
+   "ramp_left",
+   "ramp_left_far",
+   "ramp_right",
+   "scoop",
+   "side_ramp_enter",
+   "sling",
+   "smartbomb",
+   "spider",
+   "subway",
+   "theater",
+   "trapdoor"
+  ],
+  "bases": [
+   "DisasterMode",
+   "MiniMode",
+   "Mode"
+  ],
   "classes": {
    "DisasterMode": {
     "timer": "Mode::set_time",

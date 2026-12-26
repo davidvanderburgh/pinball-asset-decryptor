@@ -3619,6 +3619,276 @@
   "vuk_eject",
   "welcome.sfx"
  ],
+ "stock": {
+  "modes": {
+   "BattleTargets": {
+    "points": true,
+    "shots_off": [
+     "battleA",
+     "battleB",
+     "battleE",
+     "battleL",
+     "battleT1",
+     "battleT2",
+     "leftSpinner",
+     "rightSpinner"
+    ]
+   },
+   "Battles": {
+    "shots_off": [
+     "leftSpinner",
+     "rightSpinner"
+    ]
+   },
+   "BonusSequence": {
+    "points": true
+   },
+   "BoostScoring": {
+    "shots_off": [
+     "bottomPop",
+     "leftPop",
+     "rightPop"
+    ]
+   },
+   "CarChaos": {
+    "points": true
+   },
+   "CarTargets": {
+    "points": true,
+    "shots_off": [
+     "advanceBonusX",
+     "car1",
+     "car2",
+     "car3",
+     "car4"
+    ]
+   },
+   "ChallengeSaucer": {
+    "shots_off": [
+     "dropTarget",
+     "skill1"
+    ]
+   },
+   "CobraBattle": {
+    "points": true
+   },
+   "DravenBattle": {
+    "points": true,
+    "shots_off": [
+     "battleA",
+     "battleB",
+     "battleE",
+     "battleL",
+     "battleT1",
+     "battleT2",
+     "car1",
+     "car2",
+     "car3",
+     "car4"
+    ]
+   },
+   "EpicFeatures": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "car1",
+     "car2",
+     "car3",
+     "car4",
+     "epicCollect",
+     "leftPop",
+     "leftSling",
+     "leftSpinner",
+     "rightPop",
+     "rightSling",
+     "rightSpinner"
+    ]
+   },
+   "EpicLanes": {
+    "shots_off": [
+     "epicCollect",
+     "leftInlane",
+     "leftOutlane",
+     "returnRampExit",
+     "rightInlane",
+     "rightOutlane"
+    ]
+   },
+   "GeneralScoring": {
+    "points": true,
+    "shots_off": [
+     "SD2",
+     "SD28",
+     "SD29",
+     "SD30",
+     "SD31",
+     "advanceBonusX",
+     "battleA",
+     "battleB",
+     "battleE",
+     "battleL",
+     "battleT1",
+     "battleT2",
+     "bigKick",
+     "bottomPop",
+     "car1",
+     "car2",
+     "car3",
+     "car4",
+     "dropTarget",
+     "epicCollect",
+     "inlineDrop1",
+     "inlineDrop2",
+     "inlineDrop3",
+     "leftInlane",
+     "leftLoopEnter",
+     "leftLoopExit",
+     "leftOrbit",
+     "leftOrbitExit",
+     "leftOutlane",
+     "leftPop",
+     "leftSling",
+     "leftSpinner",
+     "pitStop",
+     "returnRampEnter",
+     "returnRampExit",
+     "rightInlane",
+     "rightLoopEnter",
+     "rightLoopExit",
+     "rightOutlane",
+     "rightPop",
+     "rightRampEnter",
+     "rightRampExit",
+     "rightSling",
+     "rightSpinner",
+     "rpm1",
+     "rpm2",
+     "rpm3",
+     "skill1",
+     "skill2",
+     "skill3",
+     "truck2",
+     "truck3"
+    ]
+   },
+   "GorillaBattle": {
+    "points": true,
+    "shots_off": [
+     "car1",
+     "car2",
+     "car3"
+    ]
+   },
+   "HeroCars": {
+    "points": true
+   },
+   "LegendMultiball": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "leftPop",
+     "rightPop"
+    ]
+   },
+   "LoopMultiball": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "leftPop",
+     "rightPop",
+     "skill3"
+    ]
+   },
+   "LoopMultiballQualifying": {
+    "shots_off": [
+     "leftLoopEnter",
+     "rightLoopEnter"
+    ]
+   },
+   "MultiballAddBall": {
+    "shots_off": [
+     "car1",
+     "car2",
+     "car3",
+     "car4"
+    ]
+   },
+   "MysteryAwards": {
+    "points": true
+   },
+   "PitStop": {
+    "shots_off": [
+     "leftOutlane",
+     "pitStop"
+    ]
+   },
+   "Pops": {
+    "shots_off": [
+     "bottomPop",
+     "leftPop",
+     "rightPop"
+    ]
+   },
+   "Redline": {
+    "points": true
+   },
+   "SkillShot": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "leftOrbitExit",
+     "leftPop",
+     "rightInlane",
+     "rightPop",
+     "skill1",
+     "skill2",
+     "skill3"
+    ]
+   },
+   "Spinners": {
+    "shots_off": [
+     "leftSpinner",
+     "rightSpinner"
+    ]
+   },
+   "Tach": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "leftPop",
+     "rightPop",
+     "rpm1",
+     "rpm2",
+     "rpm3"
+    ]
+   },
+   "TrackBuildingDevice": {
+    "points": true,
+    "shots_off": [
+     "inlineDrop1"
+    ]
+   },
+   "TrackMultiball": {
+    "points": true,
+    "shots_off": [
+     "skill1"
+    ]
+   },
+   "Trex": {
+    "points": true,
+    "shots_off": [
+     "leftSpinner",
+     "rightSpinner"
+    ]
+   },
+   "Triceratops": {
+    "points": true
+   },
+   "VictoryLapMultiball": {
+    "points": true
+   }
+  }
+ },
  "switch_ids": {
   "SD2": 2,
   "SD28": 28,

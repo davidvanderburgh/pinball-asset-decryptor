@@ -5210,6 +5210,454 @@
   "vsSkill_shot_01",
   "vsSuperSkill_shot_01"
  ],
+ "stock": {
+  "modes": {
+   "BbqModeBumpers": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "centerBank1",
+     "centerBank2",
+     "centerBank3",
+     "leftPop",
+     "rightPop"
+    ]
+   },
+   "BbqModeCustom": {
+    "points": true,
+    "shots_off": [
+     "centerBank2",
+     "leftBank2",
+     "leftScoringPost",
+     "rightScoringPost"
+    ]
+   },
+   "BbqModeLanes": {
+    "points": true,
+    "shots_off": [
+     "upperLanes1",
+     "upperLanes2",
+     "upperLanes3",
+     "upperLanes4"
+    ]
+   },
+   "BbqModeOrbits": {
+    "points": true
+   },
+   "BbqModeQualifying": {
+    "shots_off": [
+     "bottomPop",
+     "centerBank1",
+     "centerBank2",
+     "centerBank3",
+     "leftBank1",
+     "leftBank2",
+     "leftBank3",
+     "leftOrbit",
+     "leftPop",
+     "leftSling",
+     "rightOrbit",
+     "rightPop",
+     "rightSling",
+     "rightStandup"
+    ]
+   },
+   "BbqModeRamps": {
+    "points": true,
+    "shots_off": [
+     "leftSpinner",
+     "rightSpinner"
+    ]
+   },
+   "BbqModeSaucers": {
+    "points": true
+   },
+   "BbqModeShotSequence": {
+    "points": true,
+    "shots_off": [
+     "leftScoringPost",
+     "rightScoringPost"
+    ]
+   },
+   "BbqModeStopNScore": {
+    "points": true
+   },
+   "BbqModeTargets": {
+    "points": true,
+    "shots_off": [
+     "centerBank1",
+     "centerBank2",
+     "centerBank3",
+     "leftBank1",
+     "leftBank2",
+     "leftBank3"
+    ]
+   },
+   "BbqPit": {
+    "points": true,
+    "shots_off": [
+     "centerBank1",
+     "centerBank2",
+     "centerBank3",
+     "leftBank1",
+     "leftBank2",
+     "leftBank3",
+     "rightStandup"
+    ]
+   },
+   "BbqWizardBarryFinal": {
+    "points": true
+   },
+   "Bonus": {
+    "points": true
+   },
+   "BonusController": {
+    "points": true
+   },
+   "BossChef": {
+    "points": true,
+    "shots_off": [
+     "upperLanes1",
+     "upperLanes2",
+     "upperLanes3",
+     "upperLanes4"
+    ]
+   },
+   "BottomLanes": {
+    "points": true,
+    "shots_off": [
+     "leftInlane",
+     "leftOutlane",
+     "rightInlane",
+     "rightOutlane"
+    ]
+   },
+   "Bumpers": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "leftPop",
+     "leftPopRebound",
+     "leftPopTarget",
+     "rightPop",
+     "rightPopTarget"
+    ]
+   },
+   "CenterBank": {
+    "shots_off": [
+     "centerBank1",
+     "centerBank2",
+     "centerBank3"
+    ]
+   },
+   "Challengers": {
+    "points": true,
+    "shots_off": [
+     "centerBank1",
+     "centerBank2",
+     "centerBank3",
+     "leftBank1",
+     "leftBank2",
+     "leftBank3",
+     "leftScoringPost",
+     "leftSpinner",
+     "rightScoringPost",
+     "rightSpinner"
+    ]
+   },
+   "Combos": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "centerBank1",
+     "centerBank2",
+     "centerBank3",
+     "drop1",
+     "drop2",
+     "drop3",
+     "leftBank1",
+     "leftBank2",
+     "leftBank3",
+     "leftOrbit",
+     "leftOutlane",
+     "leftPop",
+     "leftPopRebound",
+     "leftPopTarget",
+     "leftRampMade",
+     "leftScoringPost",
+     "leftSling",
+     "rightOrbit",
+     "rightOutlane",
+     "rightPop",
+     "rightPopTarget",
+     "rightRampMade",
+     "rightScoringPost",
+     "rightSling",
+     "rightStandup",
+     "upperLanes1",
+     "upperLanes2",
+     "upperLanes3",
+     "upperLanes4",
+     "upperRightRollover"
+    ]
+   },
+   "DropBank": {
+    "points": true,
+    "shots_off": [
+     "drop1",
+     "drop2",
+     "drop3"
+    ]
+   },
+   "FireworkFrenzy": {
+    "points": true,
+    "shots_off": [
+     "upperRightRollover"
+    ]
+   },
+   "Fireworks": {
+    "points": true
+   },
+   "GeneralScoring": {
+    "points": true,
+    "shots_off": [
+     "SD100",
+     "SD32",
+     "SD33",
+     "SD34",
+     "SD35",
+     "SD36",
+     "SD37",
+     "SD38",
+     "SD39",
+     "SD40",
+     "SD41",
+     "SD42",
+     "SD43",
+     "SD44",
+     "SD45",
+     "SD46",
+     "SD47",
+     "SD48",
+     "SD49",
+     "SD50",
+     "SD51",
+     "SD52",
+     "SD53",
+     "SD54",
+     "SD55",
+     "SD56",
+     "SD57",
+     "SD58",
+     "SD59",
+     "SD60",
+     "SD61",
+     "SD62",
+     "SD63",
+     "SD96",
+     "SD97",
+     "SD98",
+     "SD99",
+     "bottomPop",
+     "centerBank1",
+     "centerBank2",
+     "centerBank3",
+     "drop1",
+     "drop2",
+     "drop3",
+     "leftBank1",
+     "leftBank2",
+     "leftBank3",
+     "leftInlane",
+     "leftOrbit",
+     "leftOutlane",
+     "leftPop",
+     "leftPopRebound",
+     "leftPopTarget",
+     "leftRampMade",
+     "leftScoringPost",
+     "leftSling",
+     "leftSpinner",
+     "rightInlane",
+     "rightOrbit",
+     "rightOutlane",
+     "rightPop",
+     "rightPopTarget",
+     "rightRampMade",
+     "rightScoringPost",
+     "rightSling",
+     "rightSpinner",
+     "rightStandup",
+     "upperLanes1",
+     "upperLanes2",
+     "upperLanes3",
+     "upperLanes4",
+     "upperRightRollover"
+    ]
+   },
+   "GlobalEvents": {
+    "points": true,
+    "shots_off": [
+     "leftSling",
+     "rightSling",
+     "rightStandup"
+    ]
+   },
+   "LeftBank": {
+    "shots_off": [
+     "leftBank1",
+     "leftBank2",
+     "leftBank3"
+    ]
+   },
+   "LeftRamp": {
+    "points": true,
+    "shots_off": [
+     "rightInlane"
+    ]
+   },
+   "LeftSaucer": {
+    "points": true
+   },
+   "MainMultiball": {
+    "points": true,
+    "shots_off": [
+     "centerBank1",
+     "centerBank2",
+     "centerBank3",
+     "leftBank1",
+     "leftBank2",
+     "leftBank3"
+    ]
+   },
+   "MainMultiballQualifying": {
+    "points": true
+   },
+   "MeatComaMultiball": {
+    "points": true,
+    "shots_off": [
+     "centerBank1",
+     "centerBank2",
+     "centerBank3",
+     "leftBank1",
+     "leftBank2",
+     "leftBank3"
+    ]
+   },
+   "PerkController": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "leftPop",
+     "rightPop"
+    ]
+   },
+   "RightRamp": {
+    "points": true
+   },
+   "RightSaucer": {
+    "points": true
+   },
+   "ScoringPerks": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "leftPop",
+     "leftScoringPost",
+     "rightPop",
+     "rightScoringPost"
+    ]
+   },
+   "SideDishMultiball": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "centerBank1",
+     "centerBank2",
+     "centerBank3",
+     "drop1",
+     "drop2",
+     "drop3",
+     "leftBank1",
+     "leftBank2",
+     "leftBank3",
+     "leftInlane",
+     "leftOrbit",
+     "leftOutlane",
+     "leftPop",
+     "leftPopRebound",
+     "leftPopTarget",
+     "leftRampMade",
+     "leftScoringPost",
+     "leftSling",
+     "leftSpinner",
+     "rightInlane",
+     "rightOrbit",
+     "rightOutlane",
+     "rightPop",
+     "rightPopTarget",
+     "rightRampMade",
+     "rightScoringPost",
+     "rightSling",
+     "rightSpinner",
+     "rightStandup",
+     "upperLanes1",
+     "upperLanes2",
+     "upperLanes3",
+     "upperLanes4",
+     "upperRightRollover"
+    ]
+   },
+   "SkillShot": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "centerBank1",
+     "centerBank2",
+     "centerBank3",
+     "leftBank1",
+     "leftBank2",
+     "leftBank3",
+     "leftInlane",
+     "leftOutlane",
+     "leftPop",
+     "leftPopRebound",
+     "leftPopTarget",
+     "leftScoringPost",
+     "leftSling",
+     "rightInlane",
+     "rightOrbit",
+     "rightOutlane",
+     "rightPop",
+     "rightPopTarget",
+     "rightSling",
+     "rightStandup",
+     "upperLanes1",
+     "upperLanes2",
+     "upperLanes3",
+     "upperLanes4"
+    ]
+   },
+   "Spinners": {
+    "points": true,
+    "shots_off": [
+     "leftSpinner",
+     "rightSpinner"
+    ]
+   },
+   "TopSaucer": {
+    "points": true
+   },
+   "UpperLanes": {
+    "shots_off": [
+     "upperLanes1",
+     "upperLanes2",
+     "upperLanes3",
+     "upperLanes4"
+    ]
+   }
+  }
+ },
  "switch_ids": {
   "SD100": 100,
   "SD32": 32,

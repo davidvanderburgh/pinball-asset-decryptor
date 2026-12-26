@@ -1939,6 +1939,67 @@
   "wolf1",
   "wolf2"
  ],
+ "stock": {
+  "modes": {
+   "Axe": {
+    "shots_off": [
+     "AinAXE",
+     "CenterRampStandup",
+     "EinAXE",
+     "LeftRampStandup",
+     "LeftSlingShot",
+     "Light",
+     "RightSlingShot",
+     "Ship",
+     "UnderShipStandup",
+     "XinAXE",
+     "berzerker",
+     "bloodtarget",
+     "centerRampEnter",
+     "leftOrbit",
+     "leftOutlane",
+     "leftRampEnter",
+     "leftReturnLane",
+     "rightOrbit",
+     "rightOutlane",
+     "rightRampEnter",
+     "rightReturnLane",
+     "spinner",
+     "upperLoopLeft",
+     "upperLoopRight"
+    ]
+   },
+   "ScoreDisplay": {
+    "points": true,
+    "shots_off": [
+     "AinAXE",
+     "CenterRampStandup",
+     "EinAXE",
+     "LeftRampStandup",
+     "LeftSlingShot",
+     "Light",
+     "RightSlingShot",
+     "Ship",
+     "UnderShipStandup",
+     "XinAXE",
+     "berzerker",
+     "bloodtarget",
+     "centerRampEnter",
+     "leftOrbit",
+     "leftOutlane",
+     "leftRampEnter",
+     "leftReturnLane",
+     "rightOrbit",
+     "rightOutlane",
+     "rightRampEnter",
+     "rightReturnLane",
+     "spinner",
+     "upperLoopLeft",
+     "upperLoopRight"
+    ]
+   }
+  }
+ },
  "switch_ids": {
   "ActionButton": 2,
   "AinAXE": 33,

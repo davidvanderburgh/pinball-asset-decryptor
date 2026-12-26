@@ -259,29 +259,34 @@ def _slot_of(e, vtname, fn):
     return None
 
 
+def type_bases(e, tis, ti):
+    """The typeinfos (addresses in *tis*) the class of typeinfo *ti* is built on.  A single-inheritance typeinfo holds
+    its base at +16; a multiple-inheritance one a count at +20 and {base, offset} pairs from +24."""
+    def word(a):
+        return struct.unpack("<Q", e.read(a, 8))[0]
+
+    b = word(ti + 16)
+    if b in tis:
+        return [b]
+    n = struct.unpack("<I", e.read(ti + 20, 4))[0]
+    if 1 <= n <= 16:
+        return [p for p in (word(ti + 24 + 16 * i) for i in range(n)) if p in tis]
+    return []
+
+
 def derived_classes(e):
     """(Mode classes, MultiballRule classes) as mangled names ("13CandyLaneMode"), found as
     jjpmodes.c finds them in the game - each vtable's typeinfo (word 1), walked up its base
-    chain.  A single-inheritance typeinfo holds its base at +16; a multiple-inheritance one
-    a count at +20 and {base, offset} pairs from +24."""
+    chain."""
     tis = {a: n for n, (a, s) in e.syms.items() if n.startswith("_ZTI")}
 
     def word(a):
         return struct.unpack("<Q", e.read(a, 8))[0]
 
-    def bases(ti):
-        b = word(ti + 16)
-        if b in tis:
-            return [b]
-        n = struct.unpack("<I", e.read(ti + 20, 4))[0]
-        if 1 <= n <= 16:
-            return [p for p in (word(ti + 24 + 16 * i) for i in range(n)) if p in tis]
-        return []
-
     def derives(ti, base, depth=0):
         if ti == base:
             return True
-        return depth < 12 and any(derives(b, base, depth + 1) for b in bases(ti))
+        return depth < 12 and any(derives(b, base, depth + 1) for b in type_bases(e, tis, ti))
 
     ti_mode = e.addr("_ZTI4Mode") if "_ZTI4Mode" in e.syms else None
     ti_mb = e.addr("_ZTI13MultiballRule") if "_ZTI13MultiballRule" in e.syms else None
@@ -461,6 +466,19 @@ SHOT_GET = "_Z21shot_get_proc_shot_idv"
 SHOT_SET = ("_Z21shot_set_proc_shot_id9shot_id_t", "_Z21shot_set_proc_shot_id10_shot_id_e")
 
 
+def shot_names(e):
+    """PAD-2494: the game's shots by their handlers' names (shot_made_<name>), which the runtime takes too: what a
+    title has for names when its live shot table was never read. The flipper buttons' are no shot of a mode's."""
+    names = (re.match(r"^_Z\d+shot_made_(\w+)v$", n) for n in e.syms)
+    return sorted(m.group(1) for m in names if m and not re.match(r"^flipper_(both|left|right)$", m.group(1)))
+
+
+def base_classes(e, modes):
+    """PAD-2494: those of the Mode classes another one is built on (SongMode): the game runs no mode of them."""
+    tis = {a: n for n, (a, s) in e.syms.items() if n.startswith("_ZTI")}
+    return sorted({_demangled_class(tis[b][4:]) for m in modes for b in type_bases(e, tis, e.addr("_ZTI" + m))})
+
+
 def stock(e, live=None):
     """PAD-1351 .stock files, on the file: for each of the title's Mode classes, which of the
     game's own virtuals a .stock key works through - timer (its run_proc slot, then its
@@ -497,6 +515,8 @@ def stock(e, live=None):
             ("set_by", "shot_set_proc_shot_id" if shot_set else "the proc argument (read off shot_get_proc_shot_id)"),
         ])),
         ("shot_handlers", len(shot_made)),
+        ("shot_names", shot_names(e)),
+        ("bases", [c for c in base_classes(e, modes) if c in classes]),
         ("classes", classes),
     ])
     live = live or {}
@@ -801,8 +821,28 @@ def main(argv=None):
     ap.add_argument("--wizard-example", help="write only the wizard example (3_wizard.mode, PAD-1512) here, e.g. modes/wizard_examples/<title>")
     ap.add_argument("--live", help="a running game's mode globals and shot table (jjpstock.py live) to fold in")
     ap.add_argument("--video-into", help="PAD-1674: only the video section, added to this existing port report")
+    ap.add_argument("--stock-into", help="PAD-2494: only the shot names and the base classes of the stock section, added to this existing port report")
     ap.add_argument("--allegro", nargs="*", help="the root's Allegro libraries, for the video section's Allegro check")
     a = ap.parse_args(argv)
+    if a.stock_into:
+        new = stock(GameElf(a.elf))
+        with open(a.stock_into) as f:
+            rep_ = json.load(f, object_pairs_hook=collections.OrderedDict)
+        old, st = rep_["stock"], collections.OrderedDict()
+        if list(old["classes"]) != list(new["classes"]):
+            print("%s is not the game this report is of" % a.elf)
+            return 1
+        for k, v in old.items():
+            if k == "classes":
+                st["shot_names"], st["bases"] = new["shot_names"], new["bases"]
+            if k not in ("shot_names", "bases"):
+                st[k] = v
+        rep_["stock"] = st
+        with open(a.stock_into, "w", newline="\n") as f:
+            json.dump(rep_, f, indent=1)
+            f.write("\n")
+        print("%s: %d shot names, base classes %s" % (os.path.basename(a.stock_into), len(st["shot_names"]), " ".join(st["bases"])))
+        return 0
     if a.video_into:
         names = None
         if a.allegro:

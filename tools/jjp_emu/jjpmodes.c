@@ -1161,6 +1161,7 @@ static void defaults(pm_t *m)
 /* ---- .stock files: the game's own modes, changed (PAD-1351; see below) ----- */
 #define MAX_STOCK 32
 #define MAX_SHOT_IDS 256
+#define MAX_OFF (4 * MAX_LIST)
 #define MAX_SHOT_FNS 192
 #define NEED_TIMER 1
 #define NEED_POINTS 2
@@ -1178,8 +1179,8 @@ typedef struct {
     int seconds;                        /* 0 = the game's own */
     long long points;                   /* 0 = the game's own */
     long points_x;                      /* thousandths; 1000 = the game's own */
-    char off_names[512];
-    int noff, off[MAX_LIST];
+    char off_names[1024];
+    int noff, off[MAX_OFF];             /* shot ids: a name can be several shots */
     int nadd, add_sw[MAX_LIST], add_shot[MAX_LIST];
     char add_name[MAX_LIST][48];
     /* runtime */
@@ -1197,7 +1198,7 @@ static void (*set_shot_fn)(int);
 static unsigned (*proc_handle)(void);
 static void (*proc_setarg)(unsigned, int, long);
 static int shot_arg = -1;
-typedef struct { int id; char name[48]; } shot_t;
+typedef struct { int id; char name[48], fn[48]; } shot_t;     /* fn: its handler's name, which several shots can share */
 static shot_t shots[MAX_SHOT_IDS]; static int nshots;
 
 /* "2" -> 2000, "1.5" -> 1500, "0.25" -> 250 (thousandths; own parser, see num) */
@@ -5342,6 +5343,7 @@ static void read_shot_table(void)
     for (int j = bs; j < bs + bl && nshots < MAX_SHOT_IDS; j++) {
         int id = found ? *(int *)(hit[j] + id_at) : (int)((hit[j] - hit[bs]) / best_gap);
         shots[nshots].id = id;
+        snprintf(shots[nshots].fn, sizeof shots[0].fn, "%s", sfn_name[hfn[j]]);
         snprintf(shots[nshots++].name, sizeof shots[0].name, "%s", sfn_name[hfn[j]]);
     }
     /* one handler for several shots (Wonka: slings, jets, the 3-bank): the
@@ -5378,7 +5380,18 @@ static int shot_by_name(const char *n)
 {
     if (*n >= '0' && *n <= '9') return (int)num(n);
     for (int i = 0; i < nshots; i++) if (!strcmp(shots[i].name, n)) return shots[i].id;
+    for (int i = 0; i < nshots; i++) if (!strcmp(shots[i].fn, n)) return shots[i].id;
     return -1;
+}
+/* every shot a shots_off name means (PAD-2494): the name of a handler several shots share is all of them, so a name
+ * read off the game program works on a title whose shot table was never seen */
+static int shots_by_name(const char *n, int *out, int max)
+{
+    int k = 0;
+    if (*n < '0' || *n > '9')
+        for (int i = 0; i < nshots && k < max; i++) if (!strcmp(shots[i].fn, n)) out[k++] = shots[i].id;
+    if (!k && max > 0 && (out[0] = shot_by_name(n)) >= 0) k = 1;
+    return k;
 }
 static const char *shot_name(int id)
 {
@@ -5509,11 +5522,11 @@ static void stock_resolve(st_t *s)
         }
     s->obj = o;
     /* the shots, now the table is read */
-    char buf[512]; snprintf(buf, sizeof buf, "%s", s->off_names);
-    for (char *t = strtok(buf, " ,\t"); t && s->noff < MAX_LIST; t = strtok(NULL, " ,\t")) {
-        int id = shot_by_name(t);
-        if (id < 0) lg("STOCK %s: no shot called %s in this game (shots_off)", s->file, t);
-        else s->off[s->noff++] = id;
+    char buf[sizeof s->off_names]; snprintf(buf, sizeof buf, "%s", s->off_names);
+    for (char *t = strtok(buf, " ,\t"); t && s->noff < MAX_OFF; t = strtok(NULL, " ,\t")) {
+        int n = shots_by_name(t, s->off + s->noff, MAX_OFF - s->noff);
+        if (!n) lg("STOCK %s: no shot called %s in this game (shots_off)", s->file, t);
+        s->noff += n;
     }
     for (int i = 0; i < s->nadd; i++) {
         s->add_shot[i] = shot_by_name(s->add_name[i]);

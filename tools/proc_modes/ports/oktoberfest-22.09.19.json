@@ -1501,6 +1501,392 @@
   "timer_warning",
   "vuk_arrival"
  ],
+ "stock": {
+  "modes": {
+   "BarDoor": {
+    "shots_off": [
+     "barClosed",
+     "barOpen"
+    ]
+   },
+   "Bartender": {
+    "points": true,
+    "shots_off": [
+     "barHit",
+     "bartender"
+    ]
+   },
+   "BeerBarrelMultiball": {
+    "points": true,
+    "shots_off": [
+     "prostO",
+     "prostP",
+     "prostR",
+     "prostS",
+     "prostT"
+    ]
+   },
+   "BeerBarrelMultiballLocks": {
+    "points": true
+   },
+   "Bonus": {
+    "points": true
+   },
+   "BumperCars": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "leftPop",
+     "leftSling",
+     "rightPop",
+     "rightSling",
+     "upperSling"
+    ]
+   },
+   "Bumpers": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "leftPop",
+     "popExit",
+     "rightPop"
+    ]
+   },
+   "CalorieComa": {
+    "points": true,
+    "shots_off": [
+     "spinner"
+    ]
+   },
+   "Chugging": {
+    "points": true
+   },
+   "DuckDerby": {
+    "points": true,
+    "shots_off": [
+     "duckLeft",
+     "duckPops",
+     "duckRight",
+     "duckUpper"
+    ]
+   },
+   "DuckHunt": {
+    "points": true,
+    "shots_off": [
+     "duckLeft",
+     "duckPops",
+     "duckRight",
+     "duckUpper"
+    ]
+   },
+   "DuckTargets": {
+    "points": true,
+    "shots_off": [
+     "duckLeft",
+     "duckPops",
+     "duckRight",
+     "duckUpper",
+     "skillShot"
+    ]
+   },
+   "FlipperMeister": {
+    "points": true
+   },
+   "FoodStand": {
+    "points": true,
+    "shots_off": [
+     "spinner"
+    ]
+   },
+   "FudFrenzy": {
+    "points": true
+   },
+   "GeneralScoring": {
+    "points": true,
+    "shots_off": [
+     "TBD37",
+     "TBD39",
+     "TBD68",
+     "TBD70",
+     "TBD87",
+     "barClosed",
+     "barHit",
+     "barOpen",
+     "barrel1",
+     "barrel2",
+     "barrel3",
+     "barrelRampEntrance",
+     "bartender",
+     "bartenderHome",
+     "bottomPop",
+     "captive1",
+     "captive2",
+     "captiveStandup",
+     "coaster1",
+     "coaster2",
+     "coaster3",
+     "coasterRampEntrance",
+     "coasterRampMade",
+     "duckLeft",
+     "duckPops",
+     "duckRight",
+     "duckUpper",
+     "festE",
+     "festF",
+     "festS",
+     "festT",
+     "leftInlane",
+     "leftOrbitEnter",
+     "leftOrbitExit",
+     "leftOrbitMade",
+     "leftOutStandup",
+     "leftOutlane",
+     "leftPop",
+     "leftSling",
+     "magnaGrab",
+     "oktoberB",
+     "oktoberE",
+     "oktoberK",
+     "oktoberO",
+     "oktoberO2",
+     "oktoberR",
+     "oktoberT",
+     "popExit",
+     "prostO",
+     "prostP",
+     "prostR",
+     "prostS",
+     "prostT",
+     "rightInlane",
+     "rightOrbitEnter",
+     "rightOrbitMade",
+     "rightOutStandup",
+     "rightOutlane",
+     "rightPop",
+     "rightRampEntrance",
+     "rightRampMade",
+     "rightSling",
+     "skillShot",
+     "spinner",
+     "tapA",
+     "tapP",
+     "tapT",
+     "upperSling"
+    ]
+   },
+   "Juggling": {
+    "points": true
+   },
+   "LastCall": {
+    "points": true,
+    "shots_off": [
+     "festE",
+     "festS",
+     "oktoberB",
+     "oktoberE",
+     "oktoberO",
+     "oktoberO2",
+     "oktoberR",
+     "prostO",
+     "prostR",
+     "prostS"
+    ]
+   },
+   "Looper": {
+    "points": true
+   },
+   "OktoberfestMystery": {
+    "points": true
+   },
+   "OktoberfestTargets": {
+    "points": true,
+    "shots_off": [
+     "festE",
+     "festF",
+     "festS",
+     "festT",
+     "oktoberB",
+     "oktoberE",
+     "oktoberK",
+     "oktoberO",
+     "oktoberO2",
+     "oktoberR",
+     "oktoberT",
+     "skillShot"
+    ]
+   },
+   "Otto": {
+    "shots_off": [
+     "barHit",
+     "barrelRampEntrance",
+     "bartenderHome",
+     "bottomPop",
+     "coaster1",
+     "coasterRampEntrance",
+     "festE",
+     "festF",
+     "festS",
+     "festT",
+     "leftInlane",
+     "leftOrbitEnter",
+     "leftOrbitMade",
+     "leftPop",
+     "leftSling",
+     "oktoberB",
+     "oktoberE",
+     "oktoberK",
+     "oktoberO",
+     "oktoberO2",
+     "oktoberR",
+     "oktoberT",
+     "popExit",
+     "rightInlane",
+     "rightOrbitEnter",
+     "rightOrbitMade",
+     "rightPop",
+     "rightSling"
+    ]
+   },
+   "Outlanes": {
+    "shots_off": [
+     "leftOutStandup",
+     "leftOutlane",
+     "rightOutStandup",
+     "rightOutlane"
+    ]
+   },
+   "ProstTargets": {
+    "points": true,
+    "shots_off": [
+     "prostO",
+     "prostP",
+     "prostR",
+     "prostS",
+     "prostT"
+    ]
+   },
+   "ReEntry": {
+    "points": true
+   },
+   "RingToss": {
+    "points": true,
+    "shots_off": [
+     "festE",
+     "festF",
+     "festS",
+     "festT",
+     "oktoberB",
+     "oktoberE",
+     "oktoberK",
+     "oktoberO",
+     "oktoberO2",
+     "oktoberR",
+     "oktoberT"
+    ]
+   },
+   "RockinExpress": {
+    "points": true,
+    "shots_off": [
+     "spinner"
+    ]
+   },
+   "RollerCoasterMultiball": {
+    "points": true,
+    "shots_off": [
+     "festE",
+     "festF",
+     "festS",
+     "festT",
+     "oktoberB",
+     "oktoberE",
+     "oktoberK",
+     "oktoberO",
+     "oktoberO2",
+     "oktoberR",
+     "oktoberT",
+     "prostO",
+     "prostP",
+     "prostR",
+     "prostS",
+     "prostT"
+    ]
+   },
+   "RollerCoasterMultiballLocks": {
+    "points": true
+   },
+   "Rotor": {
+    "points": true
+   },
+   "SkillShot": {
+    "points": true,
+    "shots_off": [
+     "barHit",
+     "bartender",
+     "leftInlane",
+     "skillShot"
+    ]
+   },
+   "SkySlide": {
+    "points": true,
+    "shots_off": [
+     "upperSling"
+    ]
+   },
+   "SteinRace": {
+    "points": true
+   },
+   "SteinSlinging": {
+    "points": true,
+    "shots_off": [
+     "prostO",
+     "prostP",
+     "prostR",
+     "prostS",
+     "prostT"
+    ]
+   },
+   "SuperStriker": {
+    "points": true
+   },
+   "TapIt": {
+    "points": true,
+    "shots_off": [
+     "magnaGrab"
+    ]
+   },
+   "TapLanes": {
+    "points": true,
+    "shots_off": [
+     "magnaGrab",
+     "tapA",
+     "tapP",
+     "tapT"
+    ]
+   },
+   "TargetShooting": {
+    "points": true,
+    "shots_off": [
+     "prostO",
+     "prostP",
+     "prostR",
+     "prostS",
+     "prostT"
+    ]
+   },
+   "TentLanes": {
+    "shots_off": [
+     "leftInlane",
+     "leftOutlane",
+     "magnaGrab",
+     "rightInlane",
+     "rightOutlane"
+    ]
+   },
+   "Uber": {
+    "points": true
+   }
+  }
+ },
  "switch_ids": {
   "TBD37": 37,
   "TBD39": 39,

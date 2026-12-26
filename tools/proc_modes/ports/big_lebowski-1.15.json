@@ -2108,6 +2108,161 @@
   "zero_clip6",
   "zero_clip6.family"
  ],
+ "stock": {
+  "modes": {
+   "Bonus": {
+    "points": true
+   },
+   "Bowling": {
+    "points": true
+   },
+   "BowlingStartup": {
+    "points": true
+   },
+   "Car": {
+    "shots_off": [
+     "leftParking",
+     "rightParking"
+    ]
+   },
+   "CarMode1": {
+    "points": true,
+    "shots_off": [
+     "rightRampEnter",
+     "rightRampMade"
+    ]
+   },
+   "CarMode2": {
+    "points": true,
+    "shots_off": [
+     "rightRampEnter",
+     "rightRampMade"
+    ]
+   },
+   "CarMode3": {
+    "points": true,
+    "shots_off": [
+     "rightRampEnter",
+     "rightRampMade"
+    ]
+   },
+   "CarStartup": {
+    "points": true
+   },
+   "Donny": {
+    "points": true
+   },
+   "DudeAbidesPhase1": {
+    "points": true
+   },
+   "DudeAbidesPhase2": {
+    "points": true
+   },
+   "GeneralGameplay": {
+    "points": true,
+    "shots_off": [
+     "leftJet",
+     "leftRampEnter",
+     "rightJet",
+     "rightRampEnter",
+     "spinner"
+    ]
+   },
+   "Jesus": {
+    "points": true
+   },
+   "Maude": {
+    "points": true
+   },
+   "Multiball": {
+    "points": true,
+    "shots_off": [
+     "leftRampEnter"
+    ]
+   },
+   "MultiballStartup": {
+    "points": true,
+    "shots_off": [
+     "leftRampEnter"
+    ]
+   },
+   "Mystery": {
+    "points": true,
+    "shots_off": [
+     "spinner"
+    ]
+   },
+   "NihilistShowdown": {
+    "points": true
+   },
+   "Nihilists": {
+    "points": true
+   },
+   "Rug": {
+    "shots_off": [
+     "rugHit"
+    ]
+   },
+   "RugMode6": {
+    "points": true
+   },
+   "RugStartup": {
+    "points": true,
+    "shots_off": [
+     "leftJet",
+     "rightJet"
+    ]
+   },
+   "Shots": {
+    "shots_off": [
+     "centerNihilist",
+     "centerRamp",
+     "leftJet",
+     "leftLightLock",
+     "leftLoop",
+     "leftNihilist",
+     "leftParking",
+     "leftRampMade",
+     "leftSling",
+     "lightKickback",
+     "loopTop",
+     "maude1",
+     "maude2",
+     "maude3",
+     "maude4",
+     "maude5",
+     "mpfRampMade",
+     "rightJet",
+     "rightLightLock",
+     "rightNihilist",
+     "rightParking",
+     "rightRampMade",
+     "rightSling",
+     "rugHit",
+     "rugMade",
+     "whiteRussian1",
+     "whiteRussian2",
+     "whiteRussian3",
+     "whiteRussian4"
+    ]
+   },
+   "Skillshot": {
+    "points": true
+   },
+   "TheDude": {
+    "points": true
+   },
+   "Walter": {
+    "points": true
+   },
+   "WhiteRussians": {
+    "points": true
+   },
+   "Zero": {
+    "points": true
+   }
+  }
+ },
  "switch_ids": {
   "VUK": 34,
   "bowlingEOSL": 28,

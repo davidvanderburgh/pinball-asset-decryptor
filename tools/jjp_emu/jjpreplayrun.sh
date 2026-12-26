@@ -33,7 +33,7 @@ ISO=$(get iso)
 [ -f "$REC/switches.log" ] || { echo "jjpreplayrun: no switches.log in $REC" >&2; exit 2; }
 SO=$(get modes 0); MODDIR=$(get modes 1)
 
-export PAD_HIDDEN=1 PAD_AUDIO=0 PAD_LABEL=${PAD_LABEL:-replay} JJP_ISO=$ISO
+export PAD_HIDDEN=1 PAD_AUDIO=0 PAD_LABEL=${PAD_LABEL:-replay} JJP_ISO=$ISO JJP_SPEED=1
 if [ -n "$SO" ]; then
     [ -f "$SO" ] || { echo "jjpreplayrun: the mode runtime $SO is missing" >&2; exit 2; }
     export JJP_MODS_SO=$SO
@@ -73,7 +73,7 @@ if [ -n "$CLIP" ]; then
     CLIPPER=$!
 fi
 python3 "$HERE/jjpreplay.py" "$REC/switches.log" --log "$JAIL/jjpe/temp/jjpmodes.log" \
-    --state "$STATE" --ctl "$CTL" ${JJP_REPLAY_ARGS:-}
+    --state "$STATE" --ctl "$CTL" --speed-block "$JAIL/tmp/padspeed" ${JJP_REPLAY_ARGS:-}
 rc=$?
 if [ -n "$CLIPPER" ]; then
     # clipcap ends the replay itself (rc 5) when it has the stretch; any other end leaves it nothing to wait for

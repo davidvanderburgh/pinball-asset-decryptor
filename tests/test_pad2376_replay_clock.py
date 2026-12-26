@@ -1,0 +1,199 @@
+"""PAD-2376: the replay clock, tools/replay/padspeed.c. One source is preloaded
+into every maker's game for a replay: its clocks and its timed waits run at the
+speed asked for, stand still in a hold, and leave every other program alone.
+
+The checked-in padspeed_x86_64.so is run here for real on tests/padspeed_waits.c,
+which times a 400 ms wait of every kind on the wall's clock (read past the shim)
+and on the clock the game sees."""
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+REPLAY = ROOT / "tools" / "replay"
+sys.path.insert(0, str(REPLAY))
+import padspeed  # noqa: E402
+
+WAITS = ("usleep", "nanosleep", "clock_nanosleep abs", "cond real", "cond mono",
+         "cond clockwait", "sem_timedwait", "poll", "select", "epoll", "gettimeofday")
+
+linux = pytest.mark.skipif(
+    not sys.platform.startswith("linux") or platform.machine() != "x86_64"
+    or not shutil.which("gcc"), reason="runs the x86-64 shim: Linux with gcc")
+
+
+@pytest.fixture(scope="module")
+def waits(tmp_path_factory):
+    exe = tmp_path_factory.mktemp("w") / "waitsgame"
+    subprocess.run(["gcc", "-O1", "-w", "-o", str(exe), str(ROOT / "tests" / "padspeed_waits.c"),
+                    "-lpthread", "-lrt"], check=True)
+    return exe
+
+
+def _env(block, exe="/waitsgame", **more):
+    return dict(os.environ, LD_PRELOAD=str(REPLAY / "padspeed_x86_64.so"),
+                PAD_SPEED=str(block), PAD_SPEED_EXE=exe, **more)
+
+
+def _table(text):
+    out = {}
+    for line in text.splitlines():
+        name, wall, _, game = line.rsplit(None, 3) if " game " in line else ("", 0, 0, 0)
+        if name:
+            out[name.replace(" wall", "").strip()] = (float(wall), float(game))
+    return out
+
+
+def _run(waits, block, **kw):
+    r = subprocess.run([str(waits)], env=_env(block, **kw), capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0, r.stderr
+    return _table(r.stdout)
+
+
+@linux
+@pytest.mark.parametrize("speed", [1, 2, 4])
+def test_every_wait_takes_its_time_on_the_games_clock(waits, tmp_path, speed):
+    padspeed.make(str(tmp_path / "blk"))
+    padspeed.Block(str(tmp_path / "blk")).request(speed)
+    got = _run(waits, tmp_path / "blk")
+    for name in WAITS:
+        wall, game = got[name]
+        assert abs(game - 400) < 90, (name, wall, game)
+        assert abs(wall - 400 / speed) < 90, (name, wall, game)
+
+
+@linux
+def test_another_program_keeps_real_time(waits, tmp_path):
+    padspeed.make(str(tmp_path / "blk"))
+    padspeed.Block(str(tmp_path / "blk")).request(4)
+    wall, game = _run(waits, tmp_path / "blk", exe="/another")["usleep"]
+    assert abs(wall - 400) < 90 and abs(game - 400) < 90
+
+
+def _held(waits, block, env):
+    """The first wait with a 1.5 s hold inside it: (wall, game)."""
+    padspeed.make(str(block))
+    b = padspeed.Block(str(block))
+    p = subprocess.Popen([str(waits)], env=env, stdout=subprocess.PIPE, text=True)
+    time.sleep(0.5)                    # the program starts its first wait at 0.3 s
+    b.hold()
+    threading.Timer(1.5, lambda: b.request(1)).start()
+    out, _ = p.communicate(timeout=60)
+    return _table(out)["usleep"]
+
+
+@linux
+def test_a_hold_stops_the_games_clock(waits, tmp_path):
+    wall, game = _held(waits, tmp_path / "blk", _env(tmp_path / "blk"))
+    assert wall > 1500 and abs(game - 400) < 90
+
+
+@linux
+def test_a_short_nap_ends_in_a_hold_only_where_asked(tmp_path):
+    """PAD_SPEED_NAPS=1 (Jersey Jack): a thread asleep for seconds in a hold ended
+    the game, so naps of up to 100 ms come back after a slice."""
+    src = tmp_path / "nap.c"
+    src.write_text("#include <unistd.h>\n#include <stdio.h>\nint main(void){int i;"
+                   "for(i=0;i<1000;i++){usleep(10000);printf(\"n\\n\");fflush(stdout);}return 0;}\n")
+    exe = tmp_path / "waitsgame"
+    subprocess.run(["gcc", "-w", "-o", str(exe), str(src)], check=True)
+    n = {}
+    for naps in ("0", "1"):
+        padspeed.make(str(tmp_path / "blk"))
+        padspeed.Block(str(tmp_path / "blk")).hold()
+        p = subprocess.Popen([str(exe)], stdout=subprocess.PIPE, text=True,
+                             env=_env(tmp_path / "blk", PAD_SPEED_NAPS=naps))
+        time.sleep(1.5)
+        p.kill()
+        n[naps] = len(p.communicate()[0].splitlines())
+    assert n["0"] == 0
+    assert 10 <= n["1"] <= 40
+
+
+def test_the_jjp_rig_asks_for_naps():
+    sh = (ROOT / "tools" / "jjp_emu" / "run_game.sh").read_text(encoding="utf-8")
+    assert "PAD_SPEED_NAPS=1" in sh and "PAD_SPEED_EXE=/game" in sh
+
+
+class _Block:
+    """A control block in memory, taken up at once."""
+    def __init__(self):
+        self.k, self.asks = 1.0, []
+
+    def request(self, k):
+        self.k = float(k)
+        self.asks.append(self.k)
+
+    def hold(self):
+        self.request(0)
+
+    def speed(self):
+        return self.k
+
+    asked = speed
+
+
+class _Rig:
+    def __init__(self, block=True):
+        self.real = 0.0
+        self.block = _Block() if block else None
+        self.frozen, self.said = [], []
+        self.pace = padspeed.Pace(self.block, lambda: self.pace.now(), freeze=self.frozen.append,
+                                  clock=lambda: self.real, say=self.said.append)
+
+    def after(self, seconds):
+        self.real += seconds
+        self.pace.step()
+        return round(self.pace.now())
+
+
+def test_pace_follows_the_games_clock_through_speed_and_pause():
+    r = _Rig()
+    assert r.block.asks == [1.0]              # asked for at 1x too: a later pause can hold it
+    assert r.after(2) == 2000
+    r.pace.order("speed", 2.0)
+    assert r.after(2) == 6000
+    r.pace.order("pause")
+    assert r.after(20) == 6000 and r.pace.info()["paused"]
+    r.pace.order("speed", 4.0)                # waits for resume
+    assert r.after(1) == 6000 and r.block.k == 0
+    r.pace.order("resume")
+    assert r.after(1) == 10000
+
+
+def test_a_jump_runs_at_4x_to_the_moment_and_never_back():
+    r = _Rig()
+    r.pace.order("speed", 0.5)
+    r.pace.order("jump", 8000)
+    assert r.pace.info()["jump"] == 8000
+    assert r.after(2) == 8000 and r.pace.info()["jump"] is None
+    assert r.after(2) == 9000                 # back at the speed it had
+    r.pace.order("jump", 1000)
+    assert r.pace.info()["jump"] is None and "behind" in r.said[-1]
+
+
+def test_stop_lets_a_held_game_go_on():
+    r = _Rig()
+    r.pace.order("pause")
+    assert r.pace.order("stop") is True
+    assert r.block.k == 1.0
+
+
+def test_without_the_shim_only_pause_works():
+    r = _Rig(block=False)
+    assert not r.pace.info()["speeds"]
+    r.pace.order("speed", 2.0)
+    r.pace.order("jump", 9000)
+    assert len(r.said) == 2 and r.after(1) == 1000
+    r.pace.order("pause")
+    assert r.after(5) == 1000
+    r.pace.order("resume")
+    assert r.frozen == [True, False] and r.after(1) == 2000

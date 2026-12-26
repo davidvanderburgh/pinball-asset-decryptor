@@ -48,6 +48,17 @@ BLOCKS_MAX = 32768
 #: (padheck.c's struct pad_levels); the blocks section comes after it
 LEVELS_MAGIC = 0x314C4850       # "PHL1"
 LEVEL_PLAYERS = 4
+#: PAD-2495: the modes' own code (padcode.c's struct pc_sec), after the sounds section and before the blocks; its
+#: variables live in the RAM between struct run and the blocks' memory
+CODE_MAGIC = 0x31434850         # "PHC1"
+CODE_FILE = 24
+CODE_ENTRY = 9 * 4 + 4 * 4 + CODE_FILE
+CODE_RAM = (0xA0010880, 0xA0012000)
+CODE_CALLS = ("start", "shot", "scored", "tick", "end", "idle", "always", "ball", "game_mode")
+#: what padcode.c has for the compiler and for a mode's own use
+CODE_HAS = ("__sanitizer_cov_trace_pc", "__ubsan_handle_type_mismatch_v1_abort", "__ubsan_handle_divrem_overflow_abort",
+            "__ubsan_handle_out_of_bounds_abort", "__divdi3", "__moddi3", "__udivdi3", "__umoddi3", "__ashldi3",
+            "__lshrdi3", "__ashrdi3", "memset", "memcpy", "memmove", "memcmp", "strlen", "strcmp")
 LEVELS_SIZE = 4 + 4 + 4 + MAX_MODES + MAX_MODES * LEVEL_PLAYERS * 8
 #: start_on words -> padheck.c's EV_ bits (every one the runtime reads off the game, PAD-1469)
 EVENTS = {"ball_start": 1, "first_ball": 2, "last_ball": 4, "valid_playfield": 8, "ball_saved": 16,
@@ -548,9 +559,162 @@ def pack_blocks(modes, port):
     return out + b"\0" * (-len(out) % 4)
 
 
+def map_symbols(stem, names):
+    """{name: address} of the runtime's functions *names*, from its build's map."""
+    with open(os.path.join(PREBUILT, "padheck_%s.map" % stem), encoding="utf-8", errors="replace") as f:
+        have = {n: int(a, 16) for a, n in re.findall(r"(?m)^\s+(0x[0-9a-f]+)\s+([A-Za-z_]\w*)\s*$", f.read())}
+    return {n: have[n] for n in names if n in have}
+
+
+def _elf(obj, fn):
+    """(sections, symbols) of a compiled mode: a 32-bit little-endian MIPS object file, or Refused."""
+    bad = Refused("%s is not a mode built for this game: build it again" % fn)
+    try:
+        if obj[:6] != b"\x7fELF\x01\x01" or struct.unpack_from("<2H", obj, 16) != (1, 8):
+            raise bad
+        shoff, = struct.unpack_from("<I", obj, 32)
+        size, count, names = struct.unpack_from("<3H", obj, 46)
+        secs = [dict(zip(("name", "type", "flags", "addr", "off", "size", "link", "info", "align", "ent"),
+                         struct.unpack_from("<10I", obj, shoff + k * size))) for k in range(count)]
+
+        def text(base, at):
+            return obj[base + at:obj.index(b"\0", base + at)].decode("ascii", "replace")
+        syms = []
+        for s in secs:
+            s["name"] = text(secs[names]["off"], s["name"])
+            if s["type"] == 2:                      # SHT_SYMTAB
+                for at in range(s["off"], s["off"] + s["size"], 16):
+                    n, value, _size, info, _other, shn = struct.unpack_from("<3I2BH", obj, at)
+                    syms.append((text(secs[s["link"]]["off"], n), value, shn, info >> 4))
+        return secs, syms
+    except (struct.error, IndexError, ValueError):
+        raise bad
+
+
+def link_code(obj, at, ram, has, fn):
+    """PAD-2495: a mode's object file linked to flash address *at*, its variables to RAM address *ram* ->
+    (flash bytes, {function: address}, (its variables' first values' address, their size), bytes of cleared RAM)."""
+    secs, syms = _elf(obj, fn)
+    flash, where, data, bss = bytearray(), {}, [], []
+    for k, s in enumerate(secs):
+        if not s["flags"] & 2 or not s["size"] or s["name"].startswith((".reginfo", ".MIPS", ".eh_frame", ".pdr", ".gnu")):
+            continue
+        if s["type"] == 8:
+            bss.append(k)
+        elif s["flags"] & 1 and not s["name"].startswith((".data.$Lubsan", ".data.rel.ro")):
+            data.append(k)
+        else:
+            flash += b"\0" * (-(at + len(flash)) % max(4, s["align"]))
+            where[k] = at + len(flash)
+            flash += obj[s["off"]:s["off"] + s["size"]]
+    flash += b"\0" * (-(at + len(flash)) % 8)
+    first, r = at + len(flash), ram
+    for k in data:
+        r += -r % max(4, secs[k]["align"])
+        where[k] = r
+        flash += b"\0" * (r - ram - (at + len(flash) - first)) + obj[secs[k]["off"]:secs[k]["off"] + secs[k]["size"]]
+        r += secs[k]["size"]
+    r += -r % 4
+    ndata = r - ram
+    flash += b"\0" * (first + ndata - at - len(flash))
+    for k in bss:
+        r += -r % max(4, secs[k]["align"])
+        where[k] = r
+        r += secs[k]["size"]
+
+    def addr(n):
+        name, value, shn, _bind = syms[n]
+        if shn == 0:
+            if name not in has:
+                if re.match(r"__\w*[sd]f\w*$", name):
+                    raise Refused("%s works with a number with a point (float or double): this game's chip has none. Use "
+                                  "whole numbers" % fn)
+                raise Refused("%s uses %s, which this game does not have" % (fn, name))
+            return has[name]
+        if shn not in where and shn != 0xFFF1:
+            raise Refused("%s cannot be put on this game (%s)" % (fn, name or "a part of it"))
+        return value + (where[shn] if shn != 0xFFF1 else 0)
+
+    def spot(k, off):                               # a section's byte in *flash* (a variable's: its first value)
+        return (where[k] - at if k not in data else first - at + where[k] - ram) + off
+    for s in secs:
+        if s["type"] not in (4, 9) or s["info"] not in where:
+            continue
+        if s["type"] == 4:
+            raise Refused("%s is not a mode built for this game: build it again" % fn)
+        k, rels = s["info"], []
+        for p in range(s["off"], s["off"] + s["size"], 8):
+            off, info = struct.unpack_from("<2I", obj, p)
+            rels.append((spot(k, off), where[k] + off, info & 255, info >> 8))
+        first_words = [struct.unpack_from("<I", flash, p)[0] for p, _a, _t, _n in rels]
+        for j, (p, a, t, n) in enumerate(rels):
+            w = first_words[j]
+            if t == 2:                              # R_MIPS_32
+                w = (w + addr(n)) & 0xFFFFFFFF
+            elif t == 4:                            # R_MIPS_26
+                # a jump inside the file has its place in the instruction; one to a name has 0 there
+                to = addr(n) + ((w & 0x3FFFFFF) << 2)
+                if (to ^ a) >> 28:
+                    raise Refused("%s cannot be put on this game (a jump too far)" % fn)
+                w = w & 0xFC000000 | to >> 2 & 0x3FFFFFF
+            elif t in (5, 6):                       # R_MIPS_HI16, with the next LO16 of the same name; R_MIPS_LO16
+                low = w & 0xFFFF
+                if t == 5:
+                    pair = next((x for x in list(range(j + 1, len(rels))) + list(range(j - 1, -1, -1))
+                                 if rels[x][2] == 6 and rels[x][3] == n), None)
+                    if pair is None:
+                        raise Refused("%s cannot be put on this game (half an address)" % fn)
+                    low = first_words[pair] & 0xFFFF
+                low -= (low & 0x8000) << 1
+                to = addr(n) + low + ((w & 0xFFFF) << 16 if t == 5 else 0)
+                w = w & 0xFFFF0000 | ((to + 0x8000) >> 16 if t == 5 else to) & 0xFFFF
+            elif t not in (0, 37):                  # R_MIPS_NONE, R_MIPS_JALR (a hint)
+                raise Refused("%s cannot be put on this game (relocation %d)" % (fn, t))
+            struct.pack_into("<I", flash, p, w)
+    calls = {name: value + where[shn] for name, value, shn, bind in syms if bind and shn in where and name in CODE_CALLS}
+    return bytes(flash), calls, (first, ndata), r - ram - ndata
+
+
+def pack_code(modes, stem, at):
+    """PAD-2495: the modes' own code (``m["_obj"]``, compiled by codemodes.py) for flash address *at*; empty when no
+    mode has any."""
+    if not any(m.get("_obj") for m in modes):
+        return b""
+    has = map_symbols(stem, CODE_HAS)
+    if len(has) != len(CODE_HAS):
+        raise Refused("the mode runtime for %s is too old for a mode's own code: build it again (build.sh)" % stem)
+    ents, out = b"", b""
+    body, ram = at + 8 + MAX_MODES * CODE_ENTRY, CODE_RAM[0]
+    for i in range(MAX_MODES):
+        m = modes[i] if i < len(modes) else {}
+        if not m.get("_obj"):
+            ents += b"\0" * CODE_ENTRY
+            continue
+        fn = "%s.c" % m["code"]
+        out += b"\0" * (-(body + len(out)) % 16)
+        got, calls, (first, ndata), nbss = link_code(m["_obj"], body + len(out), ram, has, fn)
+        out += got
+        ents += struct.pack("<%dI" % (len(CODE_CALLS) + 4), *([calls.get(c, 0) for c in CODE_CALLS] + [first, ram, ndata, nbss]))
+        ents += m["code"].encode("ascii", "replace")[:CODE_FILE - 1].ljust(CODE_FILE, b"\0")
+        ram += _align(ndata + nbss, 16)
+        if ram > CODE_RAM[1]:
+            raise Refused("%s: the modes' code keeps more in its variables than the %d bytes this game has free: make its "
+                          "arrays smaller" % (fn, CODE_RAM[1] - CODE_RAM[0]))
+    out += b"\0" * (-len(out) % 4)
+    return struct.pack("<2I", CODE_MAGIC, 8 + len(ents) + len(out)) + ents + out
+
+
+def code_blk(port):
+    """The empty blocks program a mode with code has: every name of the game, which its calls look theirs up in."""
+    names = (("bsw", port.get("switches")), ("blamp", port.get("lamps")), ("bcoil", port.get("coils")))
+    return "".join("%s %s\n" % (k, " ".join("'" + re.sub(r"[^\w.-]", lambda c: "%%%02X" % ord(c.group()), str(n), flags=re.A)
+                                            for n in v)) for k, v in names if v)
+
+
 def silences(m):
     """The mode can switch the game's sounds off: game_sounds = none, or a block that does (PAD-2367)."""
-    return (m.get("game_sounds") or "").strip().lower() == "none" or bool(re.search(r"\bhear\b", m.get("_blk") or ""))
+    return (m.get("game_sounds") or "").strip().lower() == "none" or bool(
+        re.search(r"\bhear\b", m.get("_blk") or "") or m.get("_hears"))
 
 
 def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=()):
@@ -570,7 +734,10 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=()):
         title = next((m["_title"] for m in modes if m.get("_title") is not None), {})
     snd = pack_sounds(sounds, port, title) if sounds else b""
     modes = in_music_mode(modes, music_mode(parse_sounds(sounds), title) if sounds else 1)
-    data = pack_data(modes, port, off) + pack_levels(modes, title) + snd + pack_blocks(modes, port)
+    data = pack_data(modes, port, off) + pack_levels(modes, title) + snd
+    data += b"\0" * (-len(data) % 4)
+    data += pack_code(modes, stem, head["data"] + len(data)) if not off else b""
+    data += pack_blocks(modes, port)
     data = with_coop(data, title)
     gates, patches = hold_gates(stock, stem, t, head, head["data"] + len(data)) if modes and not off else (b"", [])
     data += gates

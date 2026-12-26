@@ -32,6 +32,7 @@ from ..plugins.spooky import custom_modes as SM
 from ..plugins import mode_sounds as MSND
 from . import modes_maker_views as MV
 from .modes_places import places   # PAD-2367
+from .modes_code import code   # PAD-2495
 from .modes_own import own   # PAD-2494
 from .modes_share import share
 from .tabs.base import rpc
@@ -43,7 +44,8 @@ SETTINGS_KEY = "spooky_modes"
 WATCHES = True
 
 
-class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own("spk", lambda: SM)):
+class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own("spk", lambda: SM),
+                       code("spk", lambda: SM)):
     _spk_label = ""
     _spk_file = ""
     _spk_build = None
@@ -128,6 +130,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
                 # PAD-2039: New mode offers blocks where the title's runtime plays them
                 st["blocks_ok"] = SM.plays_blocks(self._spk_label)
                 st["blocks"] = self._spk_blocks_state(port) if st["kind"] == "blocks" else None
+                st.update(self._spk_code_parts())                          # PAD-2495: its own code
                 from ..plugins.spooky import video_modes as SV
                 st["video_ok"], st["video_why"] = SV.can_play(self._spk_label)
                 st["video_place"] = SV.place(self._spk_label)
@@ -397,7 +400,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         else:
             if not self._spk_file:
                 raise ValueError("no mode open")
-            if key not in SM.mk().KEYS:
+            if key == "code" or key not in SM.mk().KEYS:       # PAD-2495: the code page sets code
                 raise ValueError("unknown key %s" % key)
             vals = SM.read_mode(label, self._spk_file)
             if value and SM.key_kind(key) == "video_file":
@@ -411,6 +414,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
     @rpc
     def spk_check(self):
         self._spk_publish(check=self._spk_check_state())
+        self._spk_code_build()
 
     @rpc(loop=False)
     def spk_sound_path(self, name):

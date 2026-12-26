@@ -317,11 +317,18 @@ static const struct pad_levels *levels(void)
     return D.magic == DATA_MAGIC && *(const u32 *)at == LV_MAGIC ? (const struct pad_levels *)at : 0;
 }
 
-/* where the blocks section starts: after the levels and the sounds (PAD-2134) when there are any */
-static u32 blk_section(void)
+/* where the code section starts (PAD-2495): after the levels and the sounds (PAD-2134) when there are any */
+static u32 pc_section(void)
 {
     u32 at = after_data() + (levels() ? sizeof(struct pad_levels) : 0);
     return at + (D.magic == DATA_MAGIC && *(const u32 *)at == 0x31534850u /* "PHS1" */ ? ((const u32 *)at)[1] : 0);
+}
+
+/* and the blocks section: after the code, when there is any */
+static u32 blk_section(void)
+{
+    u32 at = pc_section();
+    return at + (D.magic == DATA_MAGIC && *(const u32 *)at == 0x31434850u /* "PHC1" */ ? ((const u32 *)at)[1] : 0);
 }
 
 static int player_up(void)
@@ -438,8 +445,10 @@ static int len_of(const char *s, int max)
 
 /* modes made of blocks (PAD-2039): padblocks.c, #included after the mode logic */
 static void blk_started(int i);
-static void blk_ended(int i);
-static void blk_any_shot(int i);
+static void blk_ended(int i, const char *why);
+static void blk_any_shot(int i, int sw);
+static int pc_shot(int i, int sw);              /* a mode's own code (PAD-2495): padcode.c */
+static void pc_idle(int i, int sw);
 static void blk_switch(int sw, u32 ran, u32 now);
 static void blk_ball_end(void);
 static void blk_ball_start(void);
@@ -1106,7 +1115,7 @@ static void stop(int i, const char *why)
         log3(i, "total ", 1, R.m[i].total, 0);
         sound(i, 3);
     }
-    blk_ended(i);                                   /* its end blocks */
+    blk_ended(i, why);                               /* its end blocks */
     if (R.shown == i) {
         int k;
         R.shown = 0xFF;
@@ -1612,7 +1621,7 @@ static void shot(int i, int sw, u32 now, u32 value)
     if (m->hold_mode == HOLD_ON_SHOTS)
         hold_on(i, now);
     R.shown = i;
-    blk_any_shot(i);                                /* its any-shot blocks (they may end it) */
+    blk_any_shot(i, sw);                               /* its any-shot blocks (they may end it) */
     if (!R.m[i].running) {
         draw(now);
         return;
@@ -1667,6 +1676,11 @@ static void on_switch(int sw, u32 now)
     for (i = 0; i < D.count; i++) {
         const struct pad_mode *m = &D.mode[i];
         if (R.m[i].running) {
+            int took = pc_shot(i, sw);              /* PAD-2495: its own code first; it may end the mode */
+            if (!R.m[i].running) {
+                draw(now);
+                continue;
+            }
             if (R.m[i].mb == 1 && (m->multiball_on[byte] & bit))
                 serve(i, now);
             if (m->add_ball[byte] & bit)
@@ -1676,7 +1690,7 @@ static void on_switch(int sw, u32 now)
             {
                 int scores;
                 u32 v = value_of(i, sw, &scores);
-                if (scores)
+                if (scores && !took)
                     shot(i, sw, now, v);
             }
             if (R.m[i].running && (m->end_shots[byte] & bit)) {
@@ -1693,6 +1707,8 @@ static void on_switch(int sw, u32 now)
                 count_up_as(i, "start switch ", (u32)sw, now, 1, 1);
             else if (also && !R.m[i].running && R.m[i].hits >= m_need(i))
                 count_up_as(i, "start_also met, switch ", (u32)sw, now, 1, 0);
+            if (!R.m[i].running)
+                pc_idle(i, sw);
         }
     }
     blk_switch(sw, ran, now);                       /* the blocks' switch, shot and combo scripts */

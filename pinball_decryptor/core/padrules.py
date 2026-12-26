@@ -60,7 +60,7 @@ NOT_HERE = (
     "setting", "competition", "practice", "saved_progress", "musicmode",
     # parity: no score feed, attract items or online play reach these games' programs
     "online", "attract_item", "attract_every", "attract_champions",
-    # parity: a code mode needs the C++ / blocks runtime of a Spike 2, JJP or Spooky game
+    # parity: these games' mode runtime (tools/padvm/padrules.h) follows a form and has nothing for code to call
     "code",
 )
 

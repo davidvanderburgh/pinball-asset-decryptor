@@ -1075,7 +1075,11 @@ def check(mode_dir, port):
             if len(w) > 1:
                 problems.append("%s: %s %s: %s fires a coil as the game built it, so a time cannot be given; "
                                 "write the coil's name alone" % (m["file"], k, m[k], port.get("title", "this game")))
-    M.asked_by_others(modes, problems)                                   # PAD-2240
+    for m in modes:                                                      # PAD-2495: the files its code names
+        if m.get("_code"):
+            here = [f for f in sorted(os.listdir(mode_dir)) if media_kind(f)]
+            m["_code_files"] = M.CM.files_named(m["_code"], M.CM.lang(ENGINE), here)
+    M.asked_by_others(modes, problems, port)                                   # PAD-2240
     return modes, problems
 
 
@@ -1182,6 +1186,28 @@ def media_name(v):
     return MEDIA_PREFIX + v
 
 
+#: PAD-2495: the title's names beside padmodes.cfg, for the modes' code (pbcode.h pc_names)
+CODE_NAMES = "padcode.names"
+
+
+def code_lines(m, port):
+    """PAD-2495: a mode with code of its own: what it is, the files it plays and the buttons its flippers call needs."""
+    if not m.get("code") or m.get("_blocks"):
+        return []
+    return (["bcode %s" % m["code"],
+             "bbuttons %s" % " ".join("%d" % (-1 if v is None else v) for v in pb().menu_buttons(port))]
+            + ["bfile %s" % media_name(v) for v in m.get("_code_files") or ()])
+
+
+def code_names(port):
+    """PAD-2495: ``<kind> <number> <name>`` for everything a mode's code may name."""
+    out = []
+    for kind, key in (("s", "switch_ids"), ("l", "lamp_ids"), ("c", "coil_ids"), ("g", "sound_ids"), ("h", "game_shows")):
+        out += ["%s %d %s" % (kind, n, name) for name, n in (port.get(key) or {}).items()]
+    out += ["m %s:%s %s" % (v[0][0], v[1], name) for name, v in (port.get("game_mode_addr") or {}).items()]
+    return "".join(x + "\n" for x in out)
+
+
 def media_files(modes):
     """[file name in the mode folder] of every sound, music, picture and video file the modes play."""
     out = []
@@ -1189,6 +1215,9 @@ def media_files(modes):
         for k in ms().MEDIA_KEYS:
             v = (m.get(k) or "").strip()
             if v and media_kind(v) and v not in out:
+                out.append(v)
+        for v in m.get("_code_files") or ():           # PAD-2495
+            if v not in out:
                 out.append(v)
         for v in ms().board_pictures(m):               # PAD-2367: the progress board's
             if v not in out:
@@ -1370,7 +1399,9 @@ def _idle_places(prog, addr):
 
 def saved_lines(modes):
     """PAD-2133: ``saved 1`` (the Saved Progress row, Keep / Clear) when a mode keeps a variable on the machine."""
-    return ["saved 1"] if any(m.get("_blocks") and pb().jb().uses_saved(m["_blocks"]) for m in modes) else []
+    CM = ms().CM
+    return ["saved 1"] if any(m.get("_blocks") and pb().jb().uses_saved(m["_blocks"])
+                              or m.get("_code") and CM.uses_saved(m["_code"], CM.lang(ENGINE)) for m in modes) else []
 
 
 def access_lines(modes, port, title=None):
@@ -1886,6 +1917,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
             elif watch is not None:
                 watch.left_out.append(m.get("name") or m["file"])
             out += pb().cfg_lines(prog, port, pb().files_used(prog), mode_slug(m), key)
+        out += code_lines(m, port)                  # PAD-2495
     return "\n".join(out) + "\n"
 
 
@@ -1898,6 +1930,12 @@ def build_cfg(mode_dir, port, out_dir, watch=None):
     title = read_title(mode_dir)
     for v in media_files(modes) + [it["file"] for it in attract_items(title, port) if it["file"]]:   # PAD-2136
         shutil.copyfile(os.path.join(mode_dir, v), os.path.join(out_dir, media_name(v)))
+    codes = sorted({m["code"] for m in modes if m.get("code") and not m.get("_blocks")})   # PAD-2495
+    for n in codes:
+        shutil.copyfile(os.path.join(mode_dir, n + ".so"), os.path.join(out_dir, n + ".so"))
+    if codes:
+        with open(os.path.join(out_dir, CODE_NAMES), "w", encoding="utf-8", newline="\n") as f:
+            f.write(code_names(port))
     for slug in sorted({m["video_mode"] for m in modes if m.get("video_mode")}):   # PAD-2037: its built files
         for n in ms().video_files(mode_dir, slug):
             shutil.copyfile(os.path.join(mode_dir, n), os.path.join(out_dir, n))

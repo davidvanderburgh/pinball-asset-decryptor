@@ -25,6 +25,7 @@ from . import emulate_bof_core as bof
 from ..plugins import mode_sounds as MSND
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
+from .modes_code import code   # PAD-2495
 from .modes_own import own   # PAD-2494
 from .modes_share import share
 from .modes_places import places   # PAD-2367
@@ -34,7 +35,8 @@ from .tabs.base import rpc
 SETTINGS_KEY = "bof_modes"
 
 
-class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bof", lambda: BM)):
+class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bof", lambda: BM),
+                    code("bof", lambda: BM)):
     _bof_label = ""
     _bof_file = ""
     _bof_build = None
@@ -119,6 +121,7 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
             # PAD-2221: the mode maker's own notes on it, beside it as <name>.notes.md
             st["notes"] = MN.read_notes(MN.notes_path(BM.title_dir(self._bof_label), self._bof_file)) if self._bof_file else ""
             st["blocks"] = self._bof_blocks_state(port) if st["kind"] == "blocks" else None
+            st.update(self._bof_code_parts())                          # PAD-2495: its own code
             from ..plugins.spooky import video_modes as SV            # PAD-2358: the same runtime plays them
             st["video_ok"], st["video_why"] = SV.can_play(self._bof_label)
             st["video_place"] = SV.place(self._bof_label)
@@ -338,7 +341,7 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
         else:
             if not self._bof_file:
                 raise ValueError("no mode open")
-            if key not in BM.ms().KEYS:
+            if key == "code" or key not in BM.ms().KEYS:       # PAD-2495: the code page sets code
                 raise ValueError("unknown key %s" % key)
             vals = BM.read_mode(label, self._bof_file)
             vals[key] = value
@@ -350,6 +353,7 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
     @rpc
     def bof_check(self):
         self._bof_publish(check=self._bof_check_state())
+        self._bof_code_build()
 
     @rpc(loop=False)
     def bof_sound_path(self, name):

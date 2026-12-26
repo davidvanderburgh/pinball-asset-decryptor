@@ -102,7 +102,9 @@ struct bmode {
     char lines[8][B_LINE + 1];
 };
 
+struct pc_glob;
 struct bglob {
+    struct pc_glob *pc;                 /* PAD-2495: padcode.c's, or 0 */
     u32 magic, top, guard_at, checked_at, painted_at;
     struct bmode *bm[MAX_MODES];
     const char *lp, *le, *base;         /* reading: the next word, the line's end, the text */
@@ -1817,6 +1819,8 @@ static void run(int i, const u8 *p)
     BK.run_depth--;
 }
 
+#include "padcode.c"
+
 static void hat(int i, int kind)
 {
     struct bmode *b = BM(i);
@@ -1891,10 +1895,11 @@ static void blk_started(int i)
         give(i, -1, OWN_LIT, 0);
     }
     hat(i, H_START);
+    pc_start(i);
 }
 
 /* the mode ends: its end scripts, then what it took while it ran goes back */
-static void blk_ended(int i)
+static void blk_ended(int i, const char *why)
 {
     struct bmode *b = BK.any ? BM(i) : 0;
     int k;
@@ -1902,6 +1907,7 @@ static void blk_ended(int i)
         return;
     b->ending = 1;
     hat(i, H_END);
+    pc_end(i, why);
     b->ending = 0;
     for (k = 0; k < B_SHOWS; k++)
         if (b->show[k].on && b->show[k].run)
@@ -1913,10 +1919,11 @@ static void blk_ended(int i)
     b->panel_on = 1;
 }
 
-static void blk_any_shot(int i)
+static void blk_any_shot(int i, int sw)
 {
     if (BK.any && BM(i) && R.m[i].running)
         hat(i, H_ANYSHOT);
+    pc_scored(i, sw);
 }
 
 static int in_list(const u8 **pp, int sw)
@@ -1944,7 +1951,7 @@ static void blk_switch(int sw, u32 ran, u32 now)
                 j = k;
                 break;
             }
-        if (was && j >= 0)
+        if (was && j >= 0 && !pc_is(i))             /* its code's: pc_shot counted it */
             b->hits[j]++;
         for (k = 0; k < b->nsc; k++) {
             struct bscript *s = &b->sc[k];
@@ -2012,13 +2019,17 @@ static void blk_ball_end(void)
             b->cstep[k] = 0;
         b->chain = 0;
         hat(i, H_BALLEND);
+        pc_ball(i, "end");
     }
 }
 
 static void blk_ball_start(void)
 {
+    int i;
     BK.ball_done = 0;
     BK.last_balls = -1;
+    for (i = 0; i < D.count; i++)
+        pc_ball(i, "start");
 }
 
 static void blk_game_start(void)
@@ -2028,8 +2039,10 @@ static void blk_game_start(void)
         return;
     BK.ball_done = 0;
     for (i = 0; i < D.count; i++)
-        if (BM(i))
+        if (BM(i)) {
             clear_game(BM(i));
+            pc_ball(i, "game");
+        }
 }
 
 static int b_bit(u32 *bits, int k)
@@ -2086,10 +2099,13 @@ static void blk_tick(u32 now)
     balls = b_balls();
     if ((in_game || BK.was_in_game) && balls >= 0 && balls < BK.last_balls)
         for (i = 0; i < D.count; i++)
-            if (BM(i))
+            if (BM(i)) {
                 hat(i, H_DRAIN);
+                pc_ball(i, "drain");
+            }
     BK.last_balls = balls;
     BK.was_in_game = (u8)in_game;
+    pc_tick(now, in_game);
     for (i = 0; i < D.count && BK.any; i++) {
         struct bmode *b = BM(i);
         if (!b)
@@ -2296,6 +2312,7 @@ static void blk_load(void)
         lb_s(" file(s)");
         lb_end();
     }
+    pc_load();                                      /* PAD-2495: the modes' own code */
     BK.err = 0;
     for (k = BLK_END - BLK_GUARD; k < BLK_END; k += 4)
         *(u32 *)k = 0x5AA5C33Cu;

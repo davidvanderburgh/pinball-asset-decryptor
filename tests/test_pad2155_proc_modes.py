@@ -163,7 +163,7 @@ def test_build_puts_the_loader_and_pad_in_the_pkg(mk, PL, tmp_path):
     launcher = m["houdini.py"].decode()
     assert launcher.startswith("#!/usr/bin/env python\n") and launcher.count(PL.MARK) == 1
     assert m["assets/sound/x.wav"] == b"RIFF"
-    for f in ("pad/padmodes_proc.py", "pad/padblocks_proc.py", "pad/modes/title.cfg", "pad/modes/1_pop_rush.mode"):
+    for f in ("pad/padmodes_proc.py", "pad/padblocks_proc.py", "pad/padcode_proc.py", "pad/modes/title.cfg", "pad/modes/1_pop_rush.mode"):
         assert f in m, f
     # a modes build built again: one loader, the modes replaced
     again = str(tmp_path / "again.pkg")

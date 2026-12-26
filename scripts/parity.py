@@ -492,6 +492,7 @@ CORE_ROWS = [
     ("Handicap", _title_key("handicap")),
     ("Competition", _title_key("competition")),
     ("Saved progress", _cap("modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")),
+    ("Write a mode in code", _mode_key("code")),         # PAD-2495: C on Stern, C++ on JJP, the game's own language elsewhere
     # PAD-2494: Stern's own page, and the .stock editor every other maker's Modes page shares
     ("Change the game's own modes", _own_modes),
     # Stern: pm_block_game_modes, in the same mode runtime on both; the rest: tools/spooky_emu/modes/game_holds.py
@@ -635,6 +636,8 @@ CANT = [
      "(PAD-2508)"),
     ("Place a mode's screen where you want it", {"CGC", "Pedretti", "Spike 1"},
      "their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507)"),
+    ("Write a mode in code", {"CGC", "Pedretti", "Spike 1"},
+     "PAD's mode runtime there follows a form and has nothing for code to call (PAD-2495)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
     ("Accessibility", {"CGC"},

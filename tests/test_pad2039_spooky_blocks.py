@@ -424,7 +424,8 @@ def standin(tmp_path_factory):
     run, path = m
     exe = tmp_path_factory.mktemp("standin") / "standin.exe"
     u = os.path.join(MODES, "unity")
-    got = run("mcs -nologo -out:'%s' '%s' '%s'" % (path(str(exe)), path(os.path.join(u, "PadBlocks.cs")),
+    got = run("mcs -nologo -out:'%s' '%s' '%s' '%s'" % (path(str(exe)), path(os.path.join(u, "PadBlocks.cs")),
+                                                    path(os.path.join(u, "PadCode.cs")),
                                                     path(os.path.join(u, "BlocksStandIn.cs"))))
     assert got.returncode == 0, got.stdout + got.stderr
     return run, path, exe
@@ -451,7 +452,7 @@ def test_the_unity_build_compiles_the_interpreter():
     assert '"$HERE/PadBlocks.cs"' in sh
     cs = _read("tools", "spooky_emu", "modes", "unity", "PadModes.cs")
     for hook in ("Blocks.GameStart()", "Blocks.BallStart()", "Blocks.BallEnd()", "Blocks.Switch(", "Blocks.Started(m)",
-                 "Blocks.AnyShot(m)", "Blocks.Ended(m)", "Blocks.Tick()"):
+                 "Blocks.AnyShot(m, ", "Blocks.Ended(m, ", "Blocks.Tick()"):
         assert hook in cs, hook
 
 
@@ -553,7 +554,7 @@ def test_the_godot_interpreter_reads_the_words_pb_writes(mk):
 def test_pad_modes_gd_calls_the_blocks():
     gd = _read("tools", "spooky_emu", "modes", "godot", "pad_modes.gd")
     for hook in ("blocks.game_start()", "blocks.ball_start()", "blocks.ball_end()", "blocks.switch(",
-                 "blocks.started(m)", "blocks.any_shot(m)", "blocks.ended(m)", "blocks.tick()",
+                 "blocks.started(m)", "blocks.any_shot(m, ", "blocks.ended(m, why)", "blocks.tick()",
                  'load(here.path_join("pad_blocks.gd"))', ": FAIL - its blocks",
                  "blocks, %d script(s), %d variable(s), %d timer(s), %d file(s)"):
         assert hook in gd, hook

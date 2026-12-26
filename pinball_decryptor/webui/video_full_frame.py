@@ -35,7 +35,7 @@ class FullFrameMixin:
     def _full_frame_async(self):
         """Publish the tick for all clips (``None`` hides it): worked out on a worker, the scene file is a big read."""
         folder = self._assets_path()
-        # parity: the crops are labels of the Spike 2 scene's own video player
+        # parity: the crops are labels of a Stern scene's own video player (Spike 2 and 3), no other maker has them
         if self._mfr_key() != "stern" or not folder:
             self._ff_names = frozenset()
             self.set(full_frame=None)

@@ -906,12 +906,14 @@ class SternManufacturer(Manufacturer):
         from . import video_sizes
         return video_sizes.frame_units
 
+    @property
+    def VIDEO_UNLISTED_SLOT_SIZE(self):
+        """Spike 3 also plays clips outside its scenes (a Godot pack's), at a size the scenes don't give (PAD-2508)."""
+        # parity: only Spike 3 games play clips that no scene holds
+        return self._era != "spike3"
+
     def video_players(self, assets_dir):
-        """Spike 2: the scenes' video players (plugins/stern/video_sizes.py);
-        Spike 3 keeps every clip at its slot's size."""
-        # parity: only Spike 2 scenes carry video players to zoom
-        if self._era == "spike3":
-            return None
+        """Spike 2 and Spike 3: the scenes' video players (plugins/stern/video_sizes.py)."""
         from . import video_sizes
         return video_sizes.player_zooms(assets_dir)
 

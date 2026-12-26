@@ -58,6 +58,7 @@ scale into title.cfg for the runtime, and points the game would round are refuse
 import difflib
 import argparse
 import collections
+import gzip
 import importlib.util
 import io
 import json
@@ -1895,7 +1896,8 @@ def build(stock, mode_dir, out, port, log=print, progress=None, cancelled=lambda
         src_path = unwrap(stock, tmp_in, port, log)
         total = os.path.getsize(src_path)
         gz = _gzipped(src_path)
-        with open(src_path, "rb") as raw, tarfile.open(fileobj=raw, mode="r|gz" if gz else "r|") as src, \
+        # gzip.open, not tarfile's "r|gz", which stops at the first gzip piece: a multi-boot has several
+        with (gzip.open if gz else open)(src_path, "rb") as raw, tarfile.open(fileobj=raw, mode="r|") as src, \
                 (tarfile.open(tmp_tar, mode="w:gz", compresslevel=1, format=tarfile.GNU_FORMAT) if gz
                  else tarfile.open(tmp_tar, mode="w", format=tarfile.GNU_FORMAT)) as dst:
             last = 0

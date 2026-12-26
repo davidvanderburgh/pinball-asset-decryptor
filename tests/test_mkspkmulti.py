@@ -44,7 +44,7 @@ def _tar(path, files, mode="w:gz"):
 
 def _members(path, work):
     u = mk.SpkUpdate(path)
-    with tarfile.open(u.tar_path(str(work)), "r|*") as tf:
+    with open(u.tar_path(str(work)), "rb") as raw, mk.tar_stream(raw) as tf:
         out = {}
         for ti in tf:
             out[ti.name] = (ti, tf.extractfile(ti).read() if ti.isfile() else None)

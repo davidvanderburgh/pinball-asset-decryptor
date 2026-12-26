@@ -7,7 +7,11 @@ partition gets one more folder, `pad_boot`: the menu, its list, and every other 
 share is kept once (a hard link), so another version costs only what differs in it. The menu is drawn on the
 machine's dot display, so it shows words: no pictures, no sound, no colours.
 
-plan / verify / inspect read the cards with core/ext4_reader.py and need no rights. build and inject mount the new
+`update` (PAD-2524) changes a finished card where it is: the folders of the games that changed are written again, the
+others stay. The card says in its build.json that it is being updated until all is in, so one that was cut short is
+known, and the next update finishes it. Another first game is another card, so that one is built anew.
+
+plan / verify / inspect read the cards with core/ext4_reader.py and need no rights. build, update and inject mount the
 card's partition, so they run as root on Linux, in a mount namespace of their own: a run that is killed leaves nothing
 mounted.
 """
@@ -24,11 +28,13 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import diffmulti                                                                        # noqa: E402
+import packupdate as pu                                                                 # noqa: E402
 from diffmulti import DiffMulti, Entry, Package, PROGRESS, Refused, STOCK, bof, gb, mkc, say   # noqa: E402
 from pinball_decryptor.core.ext4_reader import Ext4Error, Ext4Reader                    # noqa: E402
 
@@ -108,6 +114,18 @@ class Digests:
         self.dir = folder or os.path.join(tempfile.gettempdir(), "pad-card-digests-%s"
                                           % (os.getuid() if hasattr(os, "getuid") else "u"))
 
+    @staticmethod
+    def read(reader, nodes):
+        got, by_ino = {}, {}
+        for rel, (ino, node) in sorted(nodes.items(), key=lambda kv: kv[1][0]):
+            if ino not in by_ino:
+                h = hashlib.sha1()
+                for _at, chunk in reader.read_file_chunks(node):
+                    h.update(chunk)
+                by_ino[ino] = h.hexdigest()
+            got[rel] = by_ino[ino]
+        return got
+
     def of(self, path, reader, nodes):
         st = os.stat(path)
         key = hashlib.sha1(("1|%s|%d|%d" % (os.path.abspath(path), st.st_size, st.st_mtime_ns))
@@ -120,15 +138,7 @@ class Digests:
                 return got
         except (OSError, ValueError):
             pass
-        got = {}
-        by_ino = {}
-        for rel, (ino, node) in sorted(nodes.items(), key=lambda kv: kv[1][0]):
-            if ino not in by_ino:
-                h = hashlib.sha1()
-                for _at, chunk in reader.read_file_chunks(node):
-                    h.update(chunk)
-                by_ino[ino] = h.hexdigest()
-            got[rel] = by_ino[ino]
+        got = self.read(reader, nodes)
         try:
             os.makedirs(self.dir, mode=0o700, exist_ok=True)
             with open(kept + ".part", "w", encoding="utf-8") as f:
@@ -150,12 +160,19 @@ def run(*argv, ok=(0,)):
 
 @contextlib.contextmanager
 def loop(path, offset=0, size=None):
-    """*path*'s bytes from *offset* as a block device"""
+    """*path*'s bytes from *offset* as a block device.  It is let go at once and kept only by being open here, so a run
+    that is killed leaves none behind."""
     dev = run("losetup", "-f", "--show", "-o", str(offset), *(["--sizelimit", str(size)] if size else []), path)
+    held = os.open(dev, os.O_RDONLY)
     try:
+        run("losetup", "-d", dev)
         yield dev
     finally:
-        run("losetup", "-d", dev)
+        os.close(held)
+        for _ in range(100):                    # some kernels take it apart a moment later
+            if subprocess.run(["losetup", dev], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+                break
+            time.sleep(0.1)
 
 
 @contextlib.contextmanager
@@ -200,6 +217,9 @@ class CardMulti(DiffMulti):
     def __init__(self):
         self.kept = Digests()
         self.opened = {}
+        self.target = None                      # the reader of the card an update writes in
+        self.staying = set()                    # the versions already on it (their places in the list)
+        self.freed = 0                          # what the folders it drops give back
 
     # ---------------------------------------------------------------- what a maker's driver says
     def linkable(self, rel, entry):
@@ -208,7 +228,7 @@ class CardMulti(DiffMulti):
 
     def room(self, first):
         """(bytes the other versions can have, words about where)"""
-        return free_bytes(first.reader) - SPARE, "free in the card's game partition"
+        return free_bytes(self.target or first.reader) - SPARE, "free in the card's game partition"
 
     @contextlib.contextmanager
     def games(self, path, need):
@@ -247,12 +267,60 @@ class CardMulti(DiffMulti):
             self.kept = Digests(a.cache_dir)
         paths = [os.path.abspath(p) for p in [a.primary] + list(a.extra)]
         with concurrent.futures.ThreadPoolExecutor(3) as pool:
-            for path, card in zip(paths, pool.map(self.open_card, paths)):
+            here = [p for p in paths if os.path.isfile(p)]
+            for path, card in zip(here, pool.map(self.open_card, here)):
                 self.opened[path] = card
         return DiffMulti.inputs(self, a)
 
+    def open_or_keep(self, path):
+        """A game whose own card is not on this computer is read off the multi-boot card"""
+        row = self.old.row_of(path) if self.old and not os.path.isfile(path) else None
+        if not row:
+            return self.open(path)
+        reader, boot, first = self.read_card(self.old.path)
+        folder = first if row is self.old.rows[0] else "%s/%s" % (self.place(boot), row["folder"])
+        ino = lookup(reader, folder)
+        if ino is None:
+            raise Refused("%s is not in this multi-boot any more, and its own card is not on this computer"
+                          % os.path.basename(path))
+        nodes, dirs, links = walk(reader, ino)
+        digests = Digests.read(reader, nodes)
+        p = Card(row["source"], self.old.build.get("title"), self.old.build.get("title_name"), row.get("game_version"),
+                 {r: Entry(n["size"], digests[r], n) for r, (_i, n) in nodes.items()}, reader, dirs, links, folder)
+        p.kept = row
+        return p
+
+    def place(self, boot):
+        """The folder the versions' folders sit in, by the menu's"""
+        beside = os.path.dirname(boot)
+        return (beside + "/" if beside else "") + self.versions
+
+    def check_kept(self, pkgs):
+        """Every game can be read, from its own card or from the multi-boot"""
+
+    def diffs(self, pkgs):
+        if self.old and self.old.matched[0] == 0:
+            rows = [self.old.rows[m] if m is not None else None for m in self.old.matched]
+            return [diffmulti.Diff([""] * (r.get("changed") or 0), [""] * (r.get("removed") or 0),
+                                   r.get("changed_size") or 0) if r else diffmulti.diff(pkgs[0], p)
+                    for p, r in zip(pkgs[1:], rows[1:])]
+        return [diffmulti.diff(pkgs[0], p) for p in pkgs[1:]]
+
+    def piece_key(self, pkg, slug, d):
+        return None                                     # nothing on a card is packed
+
+    def content(self, pkg):
+        """Its files with their owners and rights, its folders and its links"""
+        def dress(node):
+            return "%o" % node["mode"], node["uid"], node["gid"]
+        return pu.content_id([(r, e.size, e.digest) + dress(e.ref) for r, e in pkg.files.items()]
+                             + [(r + "/",) + dress(n) for r, n in pkg.dirs.items()]
+                             + [(r, "->", t) for r, t in pkg.links.items()])
+
     def open(self, path):
         path = os.path.abspath(path)
+        if not os.path.isfile(path):
+            raise Refused("%s is not a file" % path)
         if path not in self.opened:
             self.opened[path] = self.open_card(path)
         return self.opened[path]
@@ -283,11 +351,15 @@ class CardMulti(DiffMulti):
     # ---------------------------------------------------------------- what goes where
     def shares(self, pkgs):
         """For each version after the first: the files that need bytes of their own. A file is kept once however many
-        versions have it."""
-        have = {e[:2] for r, e in pkgs[0].files.items() if self.linkable(r, e)}
+        versions have it; one that is on the card already needs nothing."""
+        have = {e[:2] for i, p in enumerate(pkgs) if i == 0 or i in self.staying
+                for r, e in p.files.items() if self.linkable(r, e)}
         out = []
-        for p in pkgs[1:]:
+        for i, p in enumerate(pkgs[1:], 1):
             fresh = []
+            if i in self.staying:
+                out.append(fresh)
+                continue
             for r, e in sorted(p.files.items()):
                 if self.linkable(r, e):
                     if e[:2] in have:
@@ -300,14 +372,17 @@ class CardMulti(DiffMulti):
     def needs(self, pkgs):
         """The bytes each version after the first takes on the card, its folders and the blocks' ends included"""
         out = []
-        for p, fresh in zip(pkgs[1:], self.shares(pkgs)):
+        for i, (p, fresh) in enumerate(zip(pkgs[1:], self.shares(pkgs)), 1):
+            if i in self.staying:
+                out.append(0)
+                continue
             whole = sum(-(-p.files[r].size // 4096) * 4096 for r in fresh)
             out.append(whole + whole // 256 + 4096 * (len(p.dirs) + 4))
         return out
 
     def fit(self, pkgs):
         """The bytes all other versions and the menu take, or Refused with the two numbers"""
-        need = sum(self.needs(pkgs)) + diffmulti.MENU_BYTES
+        need = sum(self.needs(pkgs)) + diffmulti.MENU_BYTES - self.freed
         have, where = self.room(pkgs[0])
         if need > have:
             raise Refused("the other versions need %s and only %s is %s. Fewer versions, or versions that change fewer "
@@ -389,13 +464,91 @@ class CardMulti(DiffMulti):
             self.lay_words(boot, menu)
             self.lay_menu(root, pkgs, slugs)
 
+    # ---------------------------------------------------------------- update
+    def cost(self, path, pkgs, diffs):
+        matched = self.old.matched
+        whole = matched[0] is None
+        if not whole:
+            reader, boot, _first = self.read_card(path)
+            self.target = reader
+            self.staying = {i for i, m in enumerate(matched) if i and m is not None}
+            self.freed = self.gives_back(reader, ["%s/%s" % (self.place(boot), s) for s in self.dropped()])
+        self.fit(pkgs)
+        size = os.path.getsize(pkgs[0].path) if whole else 0
+        return ("whole" if whole else "in-place", [len(pkgs[0].files)] + [len(f) for f in self.shares(pkgs)],
+                [size] + self.needs(pkgs), size)
+
+    def dropped(self):
+        """The folders an update takes off the card: games that changed or went, and what one cut short left"""
+        rows, matched = self.old.rows, self.old.matched
+        stay = {rows[m].get("folder") for m in matched if m is not None}
+        return sorted(({r.get("folder") for r in rows[1:]} | set(self.old.build.get("updating") or ()))
+                      - {None, STOCK} - stay)
+
+    @staticmethod
+    def gives_back(reader, folders):
+        """The bytes free once *folders* are gone: a file another game has too stays"""
+        names, nodes = collections.Counter(), {}
+        for folder in folders:
+            ino = lookup(reader, folder)
+            for i, node in (walk(reader, ino)[0].values() if ino else ()):
+                names[i] += 1
+                nodes[i] = node
+        return sum(-(-n["size"] // 4096) * 4096 for i, n in nodes.items() if names[i] >= n["links"])
+
+    def update(self, a):
+        a.media_dir = None                      # MENU_WORDS
+        return DiffMulti.update(self, a)
+
+    def make(self, out, a, pkgs, slugs, diffs, conf, media, media_dir):
+        if not self.old or self.old.matched[0] is None:
+            return DiffMulti.make(self, out, a, pkgs, slugs, diffs, conf, media, media_dir)
+        menu = self.menu(a.selector_dir, conf, self.manifest(pkgs, slugs, diffs), media, media_dir,
+                         self.menu_files(pkgs, slugs))
+        need, _have, _where = self.fit(pkgs)
+        gone = self.dropped()
+        comes = [(i, p, s) for i, (p, s) in enumerate(zip(pkgs[1:], slugs), 1) if i not in self.staying]
+        _reader, boot, first = self.read_card(out)
+        mark = collections.OrderedDict(self.old.build, updating=sorted({s for _i, _p, s in comes} | set(gone)))
+        mark["images"] = [r if n in self.old.matched else collections.OrderedDict(r, id=pu.LOST, source_id=pu.LOST)
+                          for n, r in enumerate(self.old.rows)]
+        PROGRESS.start(sum(p.files[r].size for p, rels in zip(pkgs[1:], self.shares(pkgs)) for r in rels) or 1,
+                       "updating the card")
+        with self.games(out, need) as root:
+            top, vers = os.path.join(root, boot), os.path.join(root, self.place(boot))
+            self.lay_words(top, {mkc.BUILD_MANIFEST: ((json.dumps(mark, indent=1) + "\n").encode("utf-8"), 0o644)})
+            run("sync", "-f", root)
+            for s in gone:
+                if os.path.lexists(os.path.join(vers, s)):
+                    shutil.rmtree(os.path.join(vers, s))
+            placed = {}
+            for i, p in enumerate(pkgs):
+                if i == 0 or i in self.staying:
+                    where = os.path.join(root, first) if i == 0 else os.path.join(vers, slugs[i - 1])
+                    for r, e in p.files.items():
+                        if self.linkable(r, e):
+                            placed.setdefault(e[:2], os.path.join(where, r))
+            for _i, p, s in comes:
+                PROGRESS.step("adding %s" % p.base)
+                self.lay_version(p, os.path.join(vers, s), placed)
+            done = menu.pop(mkc.BUILD_MANIFEST)
+            self.lay_words(top, menu)
+            self.lay_menu(root, pkgs, slugs)        # after the words, as a build does: it sets what may run
+            run("sync", "-f", root)
+            self.lay_words(top, {mkc.BUILD_MANIFEST: done})     # last: until now the card says it is not finished
+        PROGRESS.finish()
+        say("updated %s where it is: %d of %d games written, the others left as they are"
+            % (out, len(comes), len(pkgs)))
+        say("on the machine: %s" % self.install_words(out))
+
     def lay_words(self, boot, menu):
         for rel, (data, mode) in menu.items():
             out = os.path.join(boot, rel)
             os.makedirs(os.path.dirname(out), exist_ok=True)
             with open(out + ".new", "wb") as f:
                 f.write(data)
-            os.chmod(out + ".new", mode)
+            # a file of the menu already there may be one that runs: it stays so
+            os.chmod(out + ".new", stat.S_IMODE(os.stat(out).st_mode) if os.path.isfile(out) else mode)
             os.replace(out + ".new", out)
 
     def lay_version(self, pkg, dest, placed):
@@ -458,6 +611,8 @@ class CardMulti(DiffMulti):
         bad = [] if facts["hook"] else ["the card does not start the menu"]
         bad += ["%s is not on the card" % s for s in facts["missing"]]
         bad += ["%s has no game program" % s for s in facts["programs"] if s not in facts["missing"]]
+        if (diffmulti._json(got.get(mkc.BUILD_MANIFEST)) or {}).get("updating") is not None:
+            bad.insert(0, pu.UNFINISHED)
         images = bof.parse_conf(got["images.conf"].decode("utf-8", "replace"))["images"]
         if not images or images[0][0] != STOCK:
             bad.append("the first game is not the first in the list")
@@ -501,7 +656,7 @@ class CardMulti(DiffMulti):
     def main(self, argv=None):
         a = self.parser().parse_args(list(sys.argv[1:]) if argv is None else list(argv))
         try:
-            if a.cmd in ("build", "inject"):
+            if a.cmd in ("build", "inject") or a.cmd == "update" and not a.dry_run:
                 own_mounts()
         except Refused as e:
             say("error: %s" % e)

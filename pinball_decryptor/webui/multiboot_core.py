@@ -3730,7 +3730,25 @@ def jjp_update_args(form, card, dry_run=False, expect_bytes=None):
     return args
 
 
-def update_args(form, card, dry_run=False, expect_bytes=None):
+def own_update_args(form, card, dry_run=False, expect_bytes=None, out=""):
+    """PAD-2524: the update every maker's own tool takes: build's command line on the loaded file.  Only a changed
+    game is packed again.  *out*: the file's new name, where its maker's machine needs one."""
+    be = backend_for(form)
+    args = _bof_build_args(replace(form, out=card, force=False))
+    at = args.index("--out")
+    args[1:at + 2] = ["update", be.card_flag, args[at + 1]] + args[2:at]
+    if "--subtitles" not in args:
+        args += ["--subtitles", ";".join(game_titles(form, be.key)[1])]      # cleared ones are cleared
+    if out and _plain(out) != _plain(card):
+        args += ["--out", wsl(out)]
+    if dry_run:
+        args.append("--dry-run")
+    if expect_bytes is not None:
+        args += ["--expect-bytes", str(int(expect_bytes))]
+    return args
+
+
+def update_args(form, card, dry_run=False, expect_bytes=None, out=""):
     """``mkmulticard.py update --card``: ONLY what changed since the card was
     written - into the loaded card, in place (item 93).  The menu flags are
     inject's (every field spelled out); ``--dry-run`` says what it would
@@ -3740,6 +3758,8 @@ def update_args(form, card, dry_run=False, expect_bytes=None):
         return s3_update_args(form, card, dry_run, expect_bytes)
     if backend_for(form).key == "jjp":
         return jjp_update_args(form, card, dry_run, expect_bytes)
+    if own_tool(form):
+        return own_update_args(form, card, dry_run, expect_bytes, out)
     titles, subtitles = game_titles(form)
     args = [MKMULTICARD, "update",
             "--card", wsl(card.strip().strip('"'))] + _image_args(form)
@@ -4985,7 +5005,7 @@ def measure_commands(form, card=None, cwd=None, media_stale=False):
     return cmds
 
 
-def update_commands(form, card, media_dir="", prepare=False, expect_bytes=None, cwd=None):
+def update_commands(form, card, media_dir="", prepare=False, expect_bytes=None, cwd=None, out=""):
     """The in-place update run: the selector (``update`` re-injects the menu
     program, so it needs one), the media when a media field changed, then
     ``update`` AS ROOT (it re-injects the menu, patches the validator and
@@ -4993,9 +5013,10 @@ def update_commands(form, card, media_dir="", prepare=False, expect_bytes=None, 
     cmds = install_selector_commands(form, cwd)
     if prepare:
         cmds += prepare_commands(form, media_dir, cwd)
-    cmds.append(("update", root_command(update_args(form, card, expect_bytes=expect_bytes), cwd)))
+    args = update_args(form, card, expect_bytes=expect_bytes, **({"out": out} if out else {}))
+    cmds.append(("update", step_command("update", args, form, cwd) if own_tool(form) else root_command(args, cwd)))
     # read back with the tool of the maker that wrote it
-    cmds += inspect_commands(card, cwd=cwd, platform=form.platform)
+    cmds += inspect_commands(out or card, cwd=cwd, platform=form.platform)
     return cmds
 
 
@@ -5980,6 +6001,10 @@ def diff_forms(before, after):
     if bool(before.compact) != bool(after.compact):
         # the card's layout is not a menu field: only a build changes it
         rebuild.append("compact layout %s" % ("on" if after.compact else "off"))
+    for field, what in (("video_mode", "another video mode"), ("custom_modes", "other custom modes")):
+        new = (getattr(after, field, "") or "").strip()
+        if new and new != (getattr(before, field, "") or "").strip():
+            rebuild.append(what)        # PAD-2524: packed into the game, not into the menu
     menu = [f for f in MENU_FIELD_ORDER if f in _menu_fields(before, after)]
     return menu, rebuild
 
@@ -6421,11 +6446,12 @@ def card_path_state(field, facts, rows=(), loaded_card="", menu=(),
     # of leaving both writing buttons refusing (see :func:`probe_card_path`).
     if loaded_card and (_plain(loaded_card) == here
                         or (facts or {}).get("loaded")):
-        if platform == "jjp" and rebuild and updatable:
+        in_file = platform == "jjp" or backend_for(platform).update_file
+        if in_file and rebuild and updatable:
             return ("loaded", "The image list changed (%s). %s writes only the changed game and the menu into %s."
                     % ("; ".join(rebuild), backend_for(platform).build_flash_text,
                        os.path.basename(loaded_card) or loaded_card), "fg", True)
-        if platform == "jjp" and menu and not rebuild:
+        if in_file and menu and not rebuild:
             return ("loaded", "The menu changed (%s). %s writes it into %s."
                     % (", ".join(menu), backend_for(platform).build_flash_text,
                        os.path.basename(loaded_card) or loaded_card), "fg", True)
@@ -12348,7 +12374,6 @@ class MultibootPanel:
                 self._write("the size check failed (exit %d) - the sentence "
                             "beside the status line is left blank." % rc)
             self._draw_ahead()
-        # an in-place update exists where the backend has one: Stern's Spike 2 and Spike 3 cards, JJP's ISOs
         if not self._backend.update:
             card = None
         stale = bool(card and self._loaded_form is not None
@@ -13273,7 +13298,12 @@ class MultibootPanel:
         form = self.form()
         menu, rebuild = self._loaded_diff(form)
         prepare = media_specs_changed(self._loaded_form, form)
-        errs = validate_form(form) + self._apply_blockers(form, prepare)
+        be = self._backend
+        # these tools take a game that didn't change out of the old file, so its own file may be gone.
+        # parity: the Spike 3 card's tool compares every game with its own file
+        kept = own_tool(be) and be.key != "s3"
+        thing = "update file" if getattr(be, "update_file", False) else getattr(be, "out_noun", "card")
+        errs = validate_form(form, **({"sources": False} if kept else {})) + self._apply_blockers(form, prepare)
         if errs:
             self._error("\n".join(errs))
             return False
@@ -13285,10 +13315,12 @@ class MultibootPanel:
                 self._error("Cannot create %s: %s" % (media, exc))
                 return False
             form = replace(form, media_dir=media)
+        out = self._updated_card(form)
+        moved = out != self._loaded_card
         run_form = replace(form, allow_version_mismatch=allow_mismatch)
         expect = (self._update_info or {}).get("bytes")
         cmds = update_commands(run_form, self._loaded_card, media, prepare=prepare,
-                               expect_bytes=expect)
+                               expect_bytes=expect, **({"out": out} if moved else {}))
         self._ok("Updating %s%s…" % (self._loaded_card, " (media first)" if prepare else ""))
         name = os.path.basename(self._loaded_card)
 
@@ -13306,7 +13338,9 @@ class MultibootPanel:
                     self._ok("The update was canceled at %s. %s may be half updated: don't make a stick from it "
                              "yet. Press %s again and it carries on."
                              % (failed or "the start", name, self._backend.build_flash_text))
-                elif self.run_cancelled() and self._backend.key == "s3":
+                elif self.run_cancelled() and be.update_file:
+                    self._ok("The update was canceled at %s. %s is as it was." % (failed or "the start", name))
+                elif self.run_cancelled() and be.own_tool:
                     self._ok("The update was canceled at %s. %s may be half updated: don't put it in the "
                              "machine yet. Press %s again and it carries on from what was already written."
                              % (failed or "the start", name, WRITE_BUTTON))
@@ -13333,10 +13367,10 @@ class MultibootPanel:
                         # must not send anybody off to build one.  Nor a
                         # card that is only read-only or held open now.
                         self._error("Cannot update %s: %s" % (name, why))
-                    elif why and self._backend.key == "jjp":
+                    elif why and (be.key == "jjp" or be.update_file):
                         self._update_info = {"refused": why}
-                        self._error("Cannot update %s: %s. To build a new ISO instead, type a new path at '%s'."
-                                    % (name, why.rstrip("."), self._backend.out_label.rstrip(":")))
+                        self._error("Cannot update %s: %s. To build a new %s instead, type a new path at '%s'."
+                                    % (name, why.rstrip("."), be.out_noun, be.out_label.rstrip(":")))
                     elif why:
                         self._update_info = {"refused": why}
                         self._error("Cannot update %s: %s - point 'Card "
@@ -13347,10 +13381,14 @@ class MultibootPanel:
                             texts.get(failed or "update", ""))
                         self._error("Updating the %s failed at %s (exit %d) "
                                     "- %s"
-                                    % ("ISO" if self._backend.key == "jjp" else "card", failed or "the start", rc,
+                                    % (thing, failed or "the start", rc,
                                        checks or "see the tool output."))
                 self._update_edit_status()
                 return
+            if moved:                               # PAD-2524: the file has its new name now
+                self._loaded_card = out
+                self._out_var.set(out)
+                form.out = out
             self._loaded_form = form
             form.kept_menu = sounds_written(form.images, form.kept_menu)
             self._kept_menu = sounds_written(self._rows, self._kept_menu)
@@ -13360,7 +13398,7 @@ class MultibootPanel:
                 self._pv_ready = (media_fingerprint(form), media, True)
             cost = (_gbytes(expect) + " written" if expect else "nothing to copy")
             self._ok("%s updated: %s (%s%s)" % (
-                "ISO" if self._backend.key == "jjp" else "Card", self._loaded_card, cost,
+                thing[:1].upper() + thing[1:], self._loaded_card, cost,
                 ", menu rewritten" if (menu or rebuild) else ""))
             self._update_edit_status()
             if after is not None:
@@ -13429,33 +13467,62 @@ class MultibootPanel:
             menu = list(menu) + ["bypass"]
         return menu, rebuild
 
-    def _jjp_update_plan(self, menu, rebuild, stale, upd, refused, have_card, field):
-        """PAD-2454: :meth:`_write_plan`'s answer for a loaded Jersey Jack ISO
+    def _updated_card(self, form):
+        """Where the loaded multi-boot is once it is updated: the same file, but for the makers whose machine
+        needs another name (:meth:`MultibootBackend.updated_name`)."""
+        def first(f):
+            return (row_paths(f.images[0]) or [""])[0] if f is not None and f.images else ""
+        card = self._loaded_card
+        name = self._backend.updated_name(card, first(self._loaded_form), first(form))
+        return card if name == os.path.basename(card) else os.path.join(os.path.dirname(card), name)
+
+    def _file_update_plan(self, form, menu, rebuild, stale, upd, refused, have_card, field):
+        """:meth:`_write_plan`'s answer for a loaded Jersey Jack ISO (PAD-2454) or update file (PAD-2524)
         whose games changed; None when only the menu did."""
-        name = os.path.basename(self._loaded_card)
+        be, name = self._backend, os.path.basename(self._loaded_card)
         plan = {"have_card": have_card, "out": field, "action": "build", "can_write": False,
-                "default_write": False, "write_label": "Build a new ISO"}
-        where = "To build a new one, type a new path at '%s'." % self._backend.out_label.rstrip(":")
+                "default_write": False, "write_label": "Build a new %s" % be.out_noun}
+        where = "To build a new one, type a new path at '%s'." % be.out_label.rstrip(":")
         if refused:
             return dict(plan, write_detail="%s can't be updated: %s. %s" % (name, refused.rstrip("."), where))
         if self._loaded_trees is None:
             return dict(plan, write_detail="%s holds no list of its games, so it can't be updated. %s" % (name, where))
-        if not (rebuild or stale):
+        # a machine that only installs a version it hasn't got wants a new name for a new menu too
+        if not (rebuild or stale or (menu and be.name_says_version)):
             return None
         what = ["Changed: %s." % "; ".join(rebuild)] if rebuild else []
         if menu:
             what.append("Menu: %s." % "; ".join(menu))
         if upd and upd.get("bytes") is not None:
+            total = max(len(upd["files"]), len(stale), len(form.images))
             games = ["game %d" % (i + 1) for i in stale]
-            what.append("Writes %sthe menu into %s, %s in all. Usually takes about two minutes."
-                        % (games[0] + " and " if len(games) == 1 else "both games and " if games else "",
-                           name, _gbytes(upd["bytes"])))
-            if len(games) < 2:
-                what.append("The other game stays as it is." if games else "Both games stay as they are.")
+            what.append("Writes %sthe menu into %s%s.%s"
+                        % ("both games and " if len(games) == total == 2 else "every game and "
+                           if games and len(games) == total else ", ".join(games) + " and " if games else "",
+                           name, ", %s in all" % _gbytes(upd["bytes"]) if upd["bytes"] or be.key == "jjp" else "",
+                           " Usually takes about two minutes." if be.key == "jjp" else ""))
+            left = total - len(games)
+            if left == 1:
+                what.append("The other game stays as it is.")
+            elif left:
+                what.append("Both games stay as they are." if left == total == 2 else "%s %d games stay as they are."
+                            % ("The other" if games else "All", left))
         else:
             what.append("Working out what has to be written into %s\u2026" % name)
+        if be.name_says_version:
+            what.append("The file gets a new name with a new version number, because the machine only installs "
+                        "versions it doesn't have yet.")
+        else:
+            new = os.path.basename(self._updated_card(form))
+            if new != name:
+                what.append("The file is then called %s, like the first game's own file." % new)
         return dict(plan, action="update", can_write=not self._busy, default_write=True,
-                    write_label="Update this ISO", write_detail=" ".join(what))
+                    write_label=self._update_label(), write_detail=" ".join(what))
+
+    def _update_label(self):
+        be = self._backend
+        return ("Update this ISO" if be.key == "jjp" else "Update this file" if be.update_file
+                else "Update the loaded card in place")
 
     def _write_plan(self):
         """What 'Build / flash card…' would do, for the dialog and its own
@@ -13500,8 +13567,8 @@ class MultibootPanel:
         stale = [i for i, (n, nbytes, action) in ((upd or {}).get("files") or {}).items()
                  if not refused and (nbytes > 0 or action in ("new", "remove", "rename", "sync", "replace"))]
         updatable = editing and self._loaded_trees is not None
-        if editing and self._backend.key == "jjp" and (updatable or rebuild):
-            plan = self._jjp_update_plan(menu, rebuild, stale, upd, refused, have_card, field)
+        if editing and (self._backend.key == "jjp" or self._backend.update_file) and (updatable or rebuild):
+            plan = self._file_update_plan(form, menu, rebuild, stale, upd, refused, have_card, field)
             if plan:
                 return plan
         if editing and updatable and refused:
@@ -13590,10 +13657,7 @@ class MultibootPanel:
             # actually changed, so opening the modal on an untouched card
             # does not offer to re-write it for nothing.
             if menu and self._backend.update_file:
-                detail = ("%s - the builds are untouched; the update is "
-                          "unpacked, its menu rewritten and packed again "
-                          "(a minute or two, not a fresh build)."
-                          % "; ".join(menu))
+                detail = "Changes the menu: %s. The games stay as they are." % "; ".join(menu)
             elif menu and self._backend.key == "jjp":
                 detail = ("Changes the menu: %s. The games stay as they are. Takes under a minute."
                           % "; ".join(menu))
@@ -13614,10 +13678,7 @@ class MultibootPanel:
                 "default_write": bool(menu),
                 "have_card": have_card,
                 "out": field,
-                "write_label": ("Rewrite the menu of the loaded update"
-                                if self._backend.key == "bof"
-                                else "Update this ISO" if self._backend.key == "jjp"
-                                else "Update the loaded card in place"),
+                "write_label": self._update_label(),
                 "write_detail": detail,
             }
         can = bool(self._rows and field) and not self._busy

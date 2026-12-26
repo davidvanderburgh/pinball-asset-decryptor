@@ -125,7 +125,7 @@ The last row is how much of what could apply each platform has.
 | Project on the card | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Modes in a mod pack | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Transfer to a new version | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
-| Fast multi-boot build and update | · | · | · | PAD-2524 | · | · | ✓ | · | · | · | · | ✓ | ✓ | PAD-2524 | · | · | · |
+| Fast multi-boot build and update | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Own scores for a multi-boot game with custom modes | · |  | · | · | · | · |  | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | My machines | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Get the maker's newer code | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
@@ -169,7 +169,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 84% | 83% | 27% | 70% | 14% | 84% | 84% | 59% | 84% | 14% | 86% | 97% | 100% | 61% | 97% | 14% | 33% |
+| **Share of what applies** | 84% | 83% | 27% | 71% | 14% | 84% | 84% | 59% | 84% | 14% | 86% | 97% | 100% | 62% | 97% | 14% | 33% |
 
 Why a cell is · (can't apply there):
 
@@ -234,7 +234,6 @@ Why a cell is · (can't apply there):
 - **Keep the unpacked game between builds** (Pedretti): a build packs the project's own files, or reads the original update straight through in about a second, so a kept copy would save nothing (PAD-2525).
 - **Keep decoded sounds for the next extract** (AP, BoF, CGC, DP, JJP, Pedretti, PB, Spooky, Spike 1): the other makers' sounds take no slow decoding, so there is nothing to keep.
 - **Keep decoded sounds for the next extract** (Spike 3): a Spike 3 game's sounds are plain samples, so there is no slow decoding to save.
-- **Fast multi-boot build and update** (AP, BoF, DP, PB, Spooky): a multi-boot there is one packed update file, made whole each time, with no card or drive to change in place (PAD-2524).
 - **Random clips** (Pedretti): Funhouse 2.0 has clips but runs no modes of ours to pick one, and Tales of the Arabian Nights runs our modes but has no clips.
 - **Fan out** (DP, JJP, Pedretti, PB): there is no layout file to take apart, so these have no Scenes tab.
 - **Build for a bigger SD card** (AP, BoF, DP, JJP, Pedretti, PB): a build there is an update file or a drive image, not an SD card that could run out of room.

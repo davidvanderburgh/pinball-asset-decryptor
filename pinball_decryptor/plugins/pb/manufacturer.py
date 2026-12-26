@@ -136,9 +136,11 @@ class PBManufacturer(Manufacturer):
                 lambda: super(PBManufacturer, self)
                 .extract_videos(image_path, out_dir, **cbs),
                 out_dir, log)
+        import gzip
         import tarfile
         from ...core.image_videos import extract_tar_videos
-        with tarfile.open(image_path, "r|gz") as tf:
+        # through GzipFile: tarfile's "r|gz" stops at the first gzip piece, and a multi-boot has several
+        with gzip.open(image_path) as g, tarfile.open(fileobj=g, mode="r|") as tf:
             return extract_tar_videos(tf, out_dir, log=log,
                                       progress=progress, cancel=cancel)
 

@@ -39,7 +39,7 @@ def test_backend_and_capability(manufacturers_by_key):
     assert SPOOKY.ensure_tool == "tools/spooky_emu/ensurespkselect.sh"
     assert SPOOKY.card_flag == "--update" and SPOOKY.update_file
     assert set(SPOOKY.image_exts) == {".scooby", ".beetlejuice", ".looney", ".ed", ".pkg"}
-    assert not (SPOOKY.groups or SPOOKY.compact or SPOOKY.update or SPOOKY.bypass or SPOOKY.extract
+    assert not (SPOOKY.groups or SPOOKY.compact or SPOOKY.bypass or SPOOKY.extract
                 or SPOOKY.read_card or SPOOKY.scores_column or SPOOKY.emulate or SPOOKY.flash)
     assert SPOOKY.root_steps == frozenset() and SPOOKY.preview_native and SPOOKY.sound
     assert SPOOKY.selector_default == "/var/tmp/spkselect" and SPOOKY.selector_binary == "spkselect"

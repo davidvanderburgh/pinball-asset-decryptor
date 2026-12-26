@@ -1478,7 +1478,8 @@ def feed_into(result, game_elf, scratch, url, only, online_setting=0, lights=Non
         raise ModeWriteError(why)
     try:
         live = bool(url and getattr(result, "project", "")) and SF.live_wanted(result.project)     # PAD-1575
-        text = SF.cfg_text(url, getattr(result.profile, "label", ""), game_elf, only, live=live)
+        text = SF.cfg_text(url, getattr(result.profile, "label", ""), game_elf, only, live=live,
+                           player=SF.port_player(result.profile) if live else 0)
         if lights or live:                          # PAD-2465: how a jackpot is known, and the lights it goes to
             from . import room_lights as RL
             text += "".join(l + "\n" for l in RL.card_lines(lights, game_elf, port=getattr(result, "port", None)))

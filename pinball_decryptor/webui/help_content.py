@@ -2304,7 +2304,7 @@ HELP_CONTENT = {
             "It goes by the machine's own clock and time zone. If the clock was never set, games start as usual. "
             "Forgot the PIN? Turn PLAY TIMES Off in the operator menu.",
         ]),
-        ("Race your best (Stern Spike 2)", [
+        ("Race your best (Stern Spike 2 and Spike 3)", [
             "**Race Your Best** shows how far ahead of or behind the machine's best game you are. Put it in the menu, then "
             "Write. On the machine, set **RACE YOUR BEST** to On in the operator menu (it is Off by default).\n\n"
             "The first game played with it On becomes the best game. In later games a small line on the screen compares you "

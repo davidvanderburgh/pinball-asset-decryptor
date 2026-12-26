@@ -729,7 +729,17 @@ def cache_is_a_root(raw):
     return True
 
 
+_CACHE_LOCKS = collections.defaultdict(threading.Lock)      # one per kept game: {cache_base: Lock}
+
+
 def cached_root_raw(iso, cache_dir=None, mnt=None, info=None, meter=None, sure=False):
+    """:func:`_cached_root_raw`, one at a time for one game: a multi-boot can hold the same ISO twice (PAD-2500), and
+    its two games are read side by side, so the second waits for the first's restore and uses it."""
+    with _CACHE_LOCKS[os.path.abspath(cache_base(iso, cache_dir))]:
+        return _cached_root_raw(iso, cache_dir, mnt, info, meter, sure)
+
+
+def _cached_root_raw(iso, cache_dir=None, mnt=None, info=None, meter=None, sure=False):
     """The kept restore of an ISO's sda3 (restored here when absent and `mnt` allows).
 
     A build (`mnt` given) only ever gets a copy known to be THIS ISO's game (jjpstore.py,

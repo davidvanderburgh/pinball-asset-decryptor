@@ -67,7 +67,9 @@ if [ "$MP" = "/" ]; then WREL=$W; else WREL=${W#"$MP"}; fi
 
 case "${1:-game}" in
 game)
-    for pid in $(pgrep -x game 2>/dev/null); do
+    # "gamer" is an early card's program (Transformers The Pin): binfmt names
+    # the process after the file it runs.
+    for pid in $(pgrep -x 'game|gamer' 2>/dev/null); do
         # A ZOMBIE is nobody's running game, and it would land in the "alive
         # but unreadable" branch below: its mountinfo cannot be read while
         # /proc/<pid> still exists.  PAD-558: a Spike 2 slot run's defunct

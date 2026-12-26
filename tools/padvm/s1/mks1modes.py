@@ -15,6 +15,7 @@ PORTS
   ports/<label>.json, made from the game program itself: its switch map (tools/spike1_emu/switchmaps), the
   coil_table_data names, the light_table_data names and the sound_effect_table_data names, each with the number the
   runtime passes to the game's own call.  examples/<label>/ holds the two starter modes a new title gets.
+  Transformers The Pin, the first Spike 1 program, has its own tables and host (PAD-2516, padvm_s1early.c).
 """
 import argparse
 import collections
@@ -38,14 +39,14 @@ MAKER = "s1m"
 #: the titles' names, by the start of their card names
 NAMES = {"GOT_LE": "Game of Thrones LE", "KISS_LE": "KISS LE", "WN": "Whoa Nellie! Big Juicy Melons",
          "WWE_LE": "WWE WrestleMania LE", "can_crusher": "Can Crusher", "ghostbusters_le": "Ghostbusters LE",
-         "primus": "Primus"}
+         "primus": "Primus", "transformers_pin": "Transformers The Pin"}
 #: Spike 1 titles the rules cannot go on, and why
 LEFT_OUT = {
-    # parity: Transformers is the first Spike 1 framework (SWITCH_IsOn, LAMP_*, SOUND_Play): none of the sys_* switch,
-    # lamp, coil, sound or ball calls the rules hook, and its two alphanumeric displays have no DMD for the panel
-    "transformers_pin": "Transformers runs the first Spike 1 program, which has none of the switch, light, coil, "
-                        "sound or ball calls the modes use, and no dot display for their panel.",
 }
+#: Stern's first Spike 1 program (PAD-2516): its own switch, lamp and sound calls, and the host padvm_s1early.c
+EARLY = "transformers_pin"
+#: what that host leaves out: no dot display, single-colour lamps, and only coils that move the ball
+EARLY_NOT_HERE = ("panel", "lamp_color", "coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")
 #: the game program's calls a key needs; a title without one cannot do the key
 NEEDS = {"ball_save": ("_Z29sys_ball_save_start_ball_savettjj",)}
 #: coils a mode never fires: the ball's own path and the flippers (the game owns them); and the ones it may hold
@@ -192,6 +193,31 @@ def _sounds(elf, rev):
     return out
 
 
+def _early_port(raw, game, ver):
+    """The port of Transformers The Pin's program: plugins/stern/spike1_early.py reads its tables."""
+    _s1v()
+    from pinball_decryptor.plugins.stern import spike1_early as E
+    if not E.is_early_program(s1elf()._Elf(raw).syms):
+        raise Refused("%s's program is not the one PAD knows" % NAMES[game])
+    sw = collections.OrderedDict((key(n), (i, n)) for i, n in sorted(E.switch_table(raw)))
+    named = E.shot_lamps(raw)
+    lamps = collections.OrderedDict((key(named.get(i) or "lamp_%d" % i), i) for i in range(64))
+    snd = collections.OrderedDict()
+    for i, fn in sorted(E.wave_table(raw).items()):
+        snd.setdefault(key(os.path.splitext(fn)[0]), i)
+    return {
+        "title": NAMES[game], "game": game, "version": ver, "maker": MAKER, "engine": "padrules",
+        "program_sha256": hashlib.sha256(raw).hexdigest(), "program_size": len(raw),
+        "switches": list(sw), "switch_ids": {k: v[0] for k, v in sw.items()},
+        "switch_names": {k: v[1].replace("_", " ") for k, v in sw.items()},
+        "cabinet_ids": sorted(v[0] for k, v in sw.items() if k in ("start", "tilt") or "flipper" in k),
+        "coils": [], "coil_ids": {}, "coil_holds": [], "coil_pulse": {},
+        "lamps": list(lamps), "lamp_ids": dict(lamps), "rgb_lamps": [],
+        "sounds": list(snd), "sound_ids": dict(snd),
+        "keys_not_here": sorted(EARLY_NOT_HERE), "points_scale": 1,
+    }
+
+
 def make_port(game_path, label):
     """The port of the Spike 1 program *game_path* for the title *label* (GOT_LE-1_37)."""
     game, ver = split_label(label)
@@ -199,6 +225,8 @@ def make_port(game_path, label):
         raise Refused(LEFT_OUT[game])
     with open(game_path, "rb") as f:
         raw = f.read()
+    if game == EARLY:
+        return _early_port(raw, game, ver)
     elf = s1elf()._Elf(raw)
     for need in ("sys_led_set_led_request", "sys_coil_fire_immediate", "sys_sound_effect_request"):
         if not any(need in s for s in elf.syms):
@@ -246,6 +274,8 @@ def runtime_files(port):
     game = (port or {}).get("game", "")
     if game in LEFT_OUT:
         raise Refused(LEFT_OUT[game])
+    if game == EARLY:
+        return rules().CORE_H, os.path.join(HERE, "padvm_s1early.c")
     return (rules().CORE_H, os.path.join(HERE, "padrules_s1.h"), os.path.join(HERE, "s1_page.h"),
             os.path.join(HERE, "padvm_s1.c"), rules().PAGE_H)
 
@@ -267,7 +297,8 @@ def rules_h(mode_dir, port):
     if problems:
         raise Refused("the modes do not pass the check: " + "; ".join(problems[:6]))
     try:
-        return rules().data_h(modes, rules().checked_port(port)) + rules().page_h(modes, port)
+        data = rules().data_h(modes, rules().checked_port(port))
+        return data if port.get("game") == EARLY else data + rules().page_h(modes, port)       # no display, no page
     except rules().RulesError as e:
         raise Refused(str(e)) from None
 

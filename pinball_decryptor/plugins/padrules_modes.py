@@ -16,6 +16,7 @@ places replaced:
 """
 import importlib.util
 import os
+import re
 
 from ..core.module_copy import copy_of
 from .spooky import custom_modes as _SM
@@ -103,6 +104,7 @@ def _adapt(M, key):
         stem = os.path.splitext(os.path.basename(path or ""))[0].lower()
         if not stem:
             return ""
+        stem = re.sub(r"(?<=\d)\.(?=\d)", "_", stem)        # transformers_pin-1.0.18.iso, as the labels write it
         labels = [t["label"] for t in M.titles()]
         for lb in labels:
             if lb.lower() == stem:

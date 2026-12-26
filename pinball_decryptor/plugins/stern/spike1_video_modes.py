@@ -228,9 +228,14 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
     game_elf = game_elf or os.environ.get("PAD_S1_GAME")
     if not game_elf or not os.path.isfile(game_elf):
         raise Spike1VideoModeError("no Spike 1 game program to grow (%s)" % game_elf)
-    wire = wiring(title)
     if doc is None and not rules:
         raise Spike1VideoModeError("nothing to grow: no video mode and no custom modes")
+    from . import spike1_early
+    if title == spike1_early.KEY:
+        if doc is not None:
+            raise Spike1VideoModeError(NO_DISPLAY)
+        return spike1_early.build(out_dir, title, game_elf, rules, chain, log)
+    wire = wiring(title)
     if doc is not None:
         comp, font_files = VMB.compile_for_machine(folder, doc)
         if not comp.ok:
@@ -281,6 +286,10 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
     return r
 
 
+#: a video mode on Transformers The Pin
+NO_DISPLAY = "Transformers The Pin has no dot display, so it can't play a video mode."
+
+
 def buttons(title):
     w = wiring(title)
     return w["left"], w["right"], w["action"], "START"
@@ -300,6 +309,9 @@ def write_card(card_path, grown_game, log=None):
     parts = spike1_linux_partitions(card_path)
     if not parts:
         raise Spike1VideoModeError("no ext partitions found in the card image")
+    from . import spike1_early
+    if spike1_early.on_early(parts):
+        return spike1_early.write_program(card_path, grown_game, say)
     with open(S1C._lp(card_path), "rb") as disk:
         reader, game_dir, _img, _sp, _sn = S1C.locate_assets(disk, parts)
         part = (reader.base, reader.size)
@@ -381,6 +393,9 @@ def _card_game(card_path):
     parts = spike1_linux_partitions(card_path)
     if not parts:
         raise Spike1VideoModeError("no ext partitions found in the card image")
+    from . import spike1_early
+    if spike1_early.on_early(parts):
+        return spike1_early.card_program(card_path)
     with open(S1C._lp(card_path), "rb") as disk:
         reader, game_dir, _img, _sp, _sn = S1C.locate_assets(disk, parts)
         node = S1C._find_game_elf_node(reader, game_dir)
@@ -421,6 +436,12 @@ def plan(card_path, assets_dir):
     game, game_dir = _card_game(card_path)
     cm = _custom_modes(card_path, game)
     slug, md = pm if pm is not None else ("", "")
+    from . import spike1_early
+    if spike1_early.is_early(card_path):
+        if pm is not None:
+            raise Spike1VideoModeError("%s Move the video mode (%s) out of the project's modes folder to write the card "
+                                       "without it." % (NO_DISPLAY, slug))
+        return {"slug": "", "folder": "", "title": spike1_early.KEY, "modes": cm["label"]}
     title = title_for(card_path, game_dir) or (cm or {}).get("title", "")
     if not title:
         raise Spike1VideoModeError(

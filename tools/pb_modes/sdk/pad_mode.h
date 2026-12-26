@@ -1,5 +1,8 @@
-/* PAD-2495: a mode's own code in C, on Pinball Brothers' games. "code = <name>" in the .mode file names <name>.c beside it;
- * Check and Try it build it into <name>.so, and the game loads that.
+/* PAD-2495: a mode's own code in C, on Pinball Brothers' games and on Spooky's Jetsons, Domino's and Rob Zombie.
+ * "code = <name>" in the .mode file names <name>.c beside it; Check and Try it build it, and the game loads that.
+ *
+ * On the three Spooky games: whole numbers only (no float or double, but m->now() in m->text()), and the variables of all
+ * your modes share about 6,000 bytes. Check names the calls those games have nothing for.
  *
  * The game calls the functions below that your file has; every one is optional. m is the mode: m->score(1000), m->end().
  * The calls are the same ones as in the other games' languages (tools/jjp_emu/MODES.md, "A mode's own code on the other

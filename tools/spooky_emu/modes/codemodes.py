@@ -28,6 +28,8 @@ LANGS = collections.OrderedDict((
                      os.path.join(PB_SDK, "pad_mode.h"))),
     ("unity", Lang("unity", "C#", ".cs", ".dll", os.path.join(HERE, "unity", "template_mode.cs"),
                    os.path.join(HERE, "unity", "PadCode.cs"))),
+    ("pinheck", Lang("pinheck", "C", ".c", ".o", os.path.join(PB_SDK, "template_mode.c"),
+                     os.path.join(PB_SDK, "pad_mode.h"))),
 ))
 
 
@@ -276,6 +278,7 @@ def problems(mode_dir, fn, code, lg, names, title):
     bad = syntax(mode_dir, code, lg)
     if bad:
         out.append("%s: %s: %s" % (fn, f, bad))
+    out += ["%s: %s: %s" % (fn, f, why) for why in not_here(src, lg, title)]
     if stale(mode_dir, code, lg):
         out.append("%s: %s is not built yet, or changed since (Check builds it)" % (fn, f))
     for kind, got in used(src, lg).items():
@@ -294,6 +297,30 @@ def problems(mode_dir, fn, code, lg, names, title):
     return out
 
 
+#: PAD-2495: the calls a pinHeck game cannot carry out, and why (padcode.c logs them and goes on)
+NOT_HERE = {"pinheck": collections.OrderedDict((
+    ("file_sound", "it plays only the sounds on its card: use sound(\"ABC\")"),
+    ("music", "it plays only the music on its card"),
+    ("music_duck", "its sound chip lowers the music by itself"),
+    ("hold_ball", "its own code fires its ejects and its launch, with no way for a mode to stop them"),
+    ("flippers", "its own code runs the flippers"),
+    ("game_show", "its light shows have no names a mode could ask for"),
+    ("setting", "it has no settings page of PAD's: write the value in the code itself"),
+    ("played", "it does not say which of its own modes runs"),
+    ("place_pass", "it does not say which of its own modes runs")))}
+
+
+def not_here(src, lg, title):
+    """The calls and functions in the code that its game cannot carry out -> [reason]."""
+    text = _C_TEXT.sub(" ", src)
+    no = NOT_HERE.get(lg.key) or {}
+    out = ["%s cannot do %s(): %s" % (title, c, why) for c, why in no.items()
+           if re.search(r"\bm\s*->\s*%s\s*\(" % c, text)]
+    if no and re.search(r"\bplace(?:_of)?\b\s*(?:\(|\[|=)", text):
+        out.append("%s cannot do place(): %s" % (title, no["place_pass"]))
+    return out
+
+
 def files_named(src, lg, have):
     """The files of *have* a text in the code is the name of (a list of tunes, say): they go along with it."""
     texts = {a or b for a, b in re.findall(r"\"([^\"\n]*)\"|'([^'\n]*)'", bare(src, lg))}
@@ -302,15 +329,17 @@ def files_named(src, lg, have):
 
 # ------------------------------------------------------------------------------------------------- build
 #: a language's compiler, and the packages that carry it
-_TOOLS = {".c": ("gcc", {"apt-get": "gcc", "dnf": "gcc", "pacman": "gcc", "apk": "gcc musl-dev"}),
-          ".cs": ("mcs", {"apt-get": "mono-mcs", "dnf": "mono-core", "pacman": "mono", "apk": "mono"})}
+_TOOLS = {"freewpc": ("gcc", {"apt-get": "gcc", "dnf": "gcc", "pacman": "gcc", "apk": "gcc musl-dev"}),
+          "pinheck": ("mipsel-linux-gnu-gcc", {"apt-get": "gcc-mipsel-linux-gnu", "dnf": "gcc-mips64-linux-gnu",
+                                               "pacman": "mipsel-linux-gnu-gcc", "apk": "gcc-mipsel-linux-gnu"}),
+          "unity": ("mcs", {"apt-get": "mono-mcs", "dnf": "mono-core", "pacman": "mono", "apk": "mono"})}
 #: what C# modes are built against: every title's PadModes.dll has the same ModeCode and ModeApi
 UNITY_API = os.path.join(HERE, "unity", "prebuilt", "scooby_doo", "PadModes.dll")
 
 
 def ensure_tool(lg):
     """The compiler, put into this Linux when it is not there yet and we may; or None."""
-    tool, packages = _TOOLS[lg.ext]
+    tool, packages = _TOOLS[lg.key]
     if shutil.which(tool) or not hasattr(os, "geteuid") or os.geteuid() != 0:
         return shutil.which(tool)
     for pm, how in (("apt-get", ["install", "-y", "-qq", "--no-install-recommends"]), ("dnf", ["install", "-y", "-q"]),
@@ -329,6 +358,13 @@ def build_command(tool, src, out, lg):
     """C: no C library is linked; what a mode uses of it (strcmp, snprintf) is the game's own, whatever its version."""
     if lg.ext == ".cs":
         return [tool, "-nologo", "-target:library", "-r:" + UNITY_API, "-out:" + out, src]
+    if lg.key == "pinheck":         # pinheck.py links it into the game's program; padcode.c's checks run at each step
+        return [tool, "-march=mips32r2", "-EL", "-Os", "-G0", "-mno-abicalls", "-fno-pic", "-mno-gpopt", "-msoft-float",
+                "-ffreestanding", "-fno-builtin", "-fno-common", "-fno-tree-loop-distribute-patterns",
+                "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections",
+                "-fsanitize-coverage=trace-pc", "-fsanitize=null,alignment,bounds,integer-divide-by-zero",
+                "-fno-sanitize-recover=all", "-Wall", "-Werror=implicit-function-declaration",
+                "-Werror=incompatible-pointer-types", "-Werror=int-conversion", "-I", PB_SDK, "-c", "-o", out, src]
     return [tool, "-shared", "-fPIC", "-O1", "-g1", "-nostdlib", "-fno-stack-protector", "-U_FORTIFY_SOURCE", "-Wall",
             "-Werror=implicit-function-declaration", "-Werror=incompatible-pointer-types", "-Werror=int-conversion",
             "-Wl,-Bsymbolic", "-I", PB_SDK, "-o", out, src]
@@ -348,7 +384,7 @@ def build(mode_dir, lg, every=False):
         return 0
     tool = ensure_tool(lg)
     if not tool:
-        print("There is no %s compiler here (%s), and it could not be installed" % (lg.label, _TOOLS[lg.ext][0]))
+        print("There is no %s compiler here (%s), and it could not be installed" % (lg.label, _TOOLS[lg.key][0]))
         return 2
     bad = 0
     for n in todo:

@@ -1663,6 +1663,14 @@ def build_prg_of(prg, modes, port, mode_dir=None, watch=None):
             m["_blk"] = spk().blk_text(m["_blocks"], port, spk().mode_slug(m.get("file")), key)
             if key:
                 watch.slots[modes.index(m)] = key
+        elif m.get("code"):                             # PAD-2495: its code goes into the program with it
+            try:
+                with open(CM.built_path(mode_dir or "", m["code"], CM.lang("pinheck")), "rb") as f:
+                    m["_obj"] = f.read()
+            except OSError:
+                raise Refused("%s: %s.c is not built yet" % (m["file"], m["code"]))
+            m["_blk"] = ph().code_blk(port)
+            m["_hears"] = "game_sounds" in (m.get("_code") or "game_sounds")
     sounds = _sounds_cfg(mode_dir)
     title = None
     if sounds is not None:

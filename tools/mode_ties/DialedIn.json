@@ -1,0 +1,93 @@
+{
+ "title": "DialedIn",
+ "ties": {
+  "switch_inlane_left_1": [
+   "lp_inlane_left_1"
+  ],
+  "switch_inlane_left_2": [
+   "lp_inlane_left_2"
+  ],
+  "switch_inlane_right": [
+   "lp_inlane_right"
+  ],
+  "switch_jet_left": [
+   "lp_jet_left"
+  ],
+  "switch_jet_right": [
+   "lp_jet_right"
+  ],
+  "switch_magnet_standup": [
+   "lp_standup_magnet"
+  ],
+  "switch_orbit_left_enter": [
+   "lp_orbit_left_arrow_1",
+   "lp_orbit_left_arrow_2"
+  ],
+  "switch_orbit_left_made": [
+   "lp_orbit_left_arrow_1",
+   "lp_orbit_left_arrow_2"
+  ],
+  "switch_orbit_right": [
+   "lp_orbit_right_arrow_1",
+   "lp_orbit_right_arrow_2"
+  ],
+  "switch_outlane_left": [
+   "lp_outlane_left"
+  ],
+  "switch_outlane_right": [
+   "lp_outlane_right"
+  ],
+  "switch_ramp_left_enter": [
+   "lp_ramp_left_arrow_1",
+   "lp_ramp_left_arrow_2"
+  ],
+  "switch_ramp_left_made_far": [
+   "lp_ramp_left_arrow_1",
+   "lp_ramp_left_arrow_2"
+  ],
+  "switch_ramp_left_made_near": [
+   "lp_ramp_left_arrow_1",
+   "lp_ramp_left_arrow_2"
+  ],
+  "switch_ramp_side_enter": [
+   "lp_ramp_side_arrow_1",
+   "lp_ramp_side_arrow_2"
+  ],
+  "switch_scoop": [
+   "lp_scoop"
+  ],
+  "switch_standup_2bank_bottom": [
+   "lp_2_bank"
+  ],
+  "switch_standup_2bank_top": [
+   "lp_2_bank"
+  ],
+  "switch_standup_3bank_bottom": [
+   "lp_3bank_b"
+  ],
+  "switch_standup_3bank_center": [
+   "lp_3bank_c"
+  ],
+  "switch_standup_3bank_top": [
+   "lp_3bank_t"
+  ],
+  "switch_standup_jets": [
+   "lp_standup_jets"
+  ],
+  "switch_standup_smartbomb": [
+   "lp_smartbomb"
+  ],
+  "switch_standup_spider": [
+   "lp_spider"
+  ],
+  "switch_standup_theater_left": [
+   "lp_standup_theater_l"
+  ],
+  "switch_standup_theater_right": [
+   "lp_standup_theater_r"
+  ],
+  "switch_subway_entry": [
+   "lp_subway"
+  ]
+ }
+}

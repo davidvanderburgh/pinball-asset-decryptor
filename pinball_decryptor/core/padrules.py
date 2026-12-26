@@ -40,6 +40,9 @@ NOT_HERE = (
     # parity: the hosts play the game's own sounds by number: no sound files, music, channels or mixing of ours
     "music", "music_files", "sound_files", "sound_channel", "sound_like", "music_like", "game_sounds", "music_duck",
     "sound_by_mode",
+    # parity: the core starts a mode from its own switches, ends it with the ball and lights the lamps it names;
+    # PAD-2493 brought these to the makers whose runtime is a program of ours inside the game
+    "starts_on", "select_title", "ends_on", "light_shots", "shot_lamp",
     # parity: a spoken score is a sound file of ours, which these games have no way to play
     "spoken_scores",
     # parity: the panel is drawn as dots on the game's DMD: no pictures, video, fonts, colours or boxes

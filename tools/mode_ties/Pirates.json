@@ -1,0 +1,21 @@
+{"title": "Pirates", "ties": {
+    "switch_bumper_rollover": ["lp_rollover"],
+    "switch_chest_lane": ["lp_chest_shot_skull", "lp_chest_jackpot"],
+    "switch_inner_loop_enter": ["lp_inner_orbit_skull", "lp_inner_orbit_jackpot"],
+    "switch_l_lane_loop": ["lp_left_lane_skull", "lp_left_lane_jackpot"],
+    "switch_l_lane_spinner": ["lp_left_lane_spinner", "lp_left_lane_skull", "lp_left_lane_jackpot"],
+    "switch_l_orbit_hi": ["lp_left_orbit_skull", "lp_left_orbit_enter_jackpot"],
+    "switch_l_orbit_lo": ["lp_left_orbit_skull", "lp_left_orbit_enter_jackpot"],
+    "switch_l_ramp_enter": ["lp_left_ramp_skull", "lp_left_ramp_jackpot"],
+    "switch_l_ramp_made": ["lp_left_ramp_skull", "lp_left_ramp_jackpot"],
+    "switch_r_orbit_hi": ["lp_right_orbit_jackpot"],
+    "switch_r_orbit_lo": ["lp_right_orbit_jackpot"],
+    "switch_r_ramp_made": ["lp_right_ramp_jackpot"],
+    "switch_su_2x": ["lp_2x"],
+    "switch_su_3x": ["lp_3x"],
+    "switch_su_4x": ["lp_4x"],
+    "switch_su_5x": ["lp_5x"],
+    "switch_su_6x": ["lp_6x"],
+    "switch_su_mystery": ["lp_mystery"],
+    "switch_su_open": ["lp_open"]
+}}

@@ -1,0 +1,159 @@
+{
+ "title": "Dune",
+ "ties": {
+  "drop_bottom": [
+   "DROP_BOTTOM"
+  ],
+  "drop_middle": [
+   "DROP_MIDDLE"
+  ],
+  "drop_top": [
+   "DROP_TOP"
+  ],
+  "harvester": [
+   "HARVESTER1",
+   "HARVESTER2",
+   "HARVESTER3",
+   "HARVESTER4",
+   "HARVESTER5",
+   "HARVESTER6"
+  ],
+  "inlane_left": [
+   "INLANE_LEFT"
+  ],
+  "inlane_right": [
+   "INLANE_RIGHT"
+  ],
+  "orbit_lower_left": [
+   "ORBIT_LEFT_ARROW1",
+   "ORBIT_LEFT_ARROW2",
+   "ORBIT_LEFT_ARROW3"
+  ],
+  "orbit_lower_right": [
+   "ORBIT_RIGHT_ARROW1",
+   "ORBIT_RIGHT_ARROW2",
+   "ORBIT_RIGHT_ARROW3"
+  ],
+  "orbit_upper_right": [
+   "ORBIT_RIGHT_ARROW1",
+   "ORBIT_RIGHT_ARROW2",
+   "ORBIT_RIGHT_ARROW3"
+  ],
+  "outlane_lower_left": [
+   "OUTLANE_LEFT"
+  ],
+  "outlane_right": [
+   "OUTLANE_RIGHT"
+  ],
+  "outlane_upper_left": [
+   "OUTLANE_LEFT"
+  ],
+  "pain_box": [
+   "PAIN_BOX"
+  ],
+  "pit_entry_top": [
+   "PIT_ARROW_TOP"
+  ],
+  "pop_bumper": [
+   "THUMPER_TOP",
+   "THUMPER_MIDDLE",
+   "THUMPER_BOTTOM"
+  ],
+  "ramp_left_enter": [
+   "RAMP_LEFT_ARROW1",
+   "RAMP_LEFT_ARROW2",
+   "RAMP_LEFT_ARROW3"
+  ],
+  "ramp_left_made": [
+   "RAMP_LEFT_ARROW1",
+   "RAMP_LEFT_ARROW2",
+   "RAMP_LEFT_ARROW3"
+  ],
+  "ramp_right_made_bottom": [
+   "RAMP_SIDE_ARROW_BOTTOM_L",
+   "RAMP_SIDE_ARROW_BOTTOM_R",
+   "RAMP_SIDE_ARROW_TOP_L",
+   "RAMP_SIDE_ARROW_TOP_R"
+  ],
+  "ramp_right_made_top": [
+   "RAMP_SIDE_ARROW_BOTTOM_L",
+   "RAMP_SIDE_ARROW_BOTTOM_R",
+   "RAMP_SIDE_ARROW_TOP_L",
+   "RAMP_SIDE_ARROW_TOP_R"
+  ],
+  "ramp_side_enter": [
+   "RAMP_SIDE_ARROW_BOTTOM_L",
+   "RAMP_SIDE_ARROW_BOTTOM_R",
+   "RAMP_SIDE_ARROW_TOP_L",
+   "RAMP_SIDE_ARROW_TOP_R"
+  ],
+  "sand_trap_behind_target": [
+   "SAND_TRAP_TRIANGLE"
+  ],
+  "sand_trap_kicker": [
+   "SAND_TRAP_TRIANGLE"
+  ],
+  "sand_trap_target": [
+   "SAND_TRAP_TRIANGLE"
+  ],
+  "sand_trap_trigger": [
+   "SAND_TRAP_TRIANGLE"
+  ],
+  "scoop": [
+   "SCOOP_ARROW1",
+   "SCOOP_ARROW2",
+   "SCOOP_ARROW3"
+  ],
+  "spinner_center": [
+   "SPINNER_CENTER_L",
+   "SPINNER_CENTER_R"
+  ],
+  "spinner_left": [
+   "SPINNER_LEFT_ARROW1",
+   "SPINNER_LEFT_ARROW2",
+   "SPINNER_LEFT_ARROW3"
+  ],
+  "spinner_right": [
+   "SPINNER_RIGHT_L",
+   "SPINNER_RIGHT_R"
+  ],
+  "target1": [
+   "TARGET1"
+  ],
+  "target2": [
+   "TARGET2"
+  ],
+  "target3": [
+   "TARGET3"
+  ],
+  "target4": [
+   "TARGET4"
+  ],
+  "target5": [
+   "TARGET5"
+  ],
+  "target7": [
+   "TARGET7"
+  ],
+  "worm_enter": [
+   "WORM_ARROW1",
+   "WORM_ARROW2",
+   "WORM_ARROW3"
+  ],
+  "worm_mouth": [
+   "WORM_ARROW1",
+   "WORM_ARROW2",
+   "WORM_ARROW3"
+  ],
+  "worm_one": [
+   "WORM_ARROW1",
+   "WORM_ARROW2",
+   "WORM_ARROW3"
+  ],
+  "worm_zero": [
+   "WORM_ARROW1",
+   "WORM_ARROW2",
+   "WORM_ARROW3"
+  ]
+ }
+}

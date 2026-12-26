@@ -1,0 +1,129 @@
+{
+ "title": "Hot Wheels",
+ "ties": {
+  "advanceBonusX": [
+   "advanceBonusX"
+  ],
+  "battleA": [
+   "battleA"
+  ],
+  "battleB": [
+   "battleB"
+  ],
+  "battleE": [
+   "battleE"
+  ],
+  "battleL": [
+   "battleL"
+  ],
+  "battleT1": [
+   "battleT1"
+  ],
+  "battleT2": [
+   "battleT2"
+  ],
+  "bigKick": [
+   "bigKick0",
+   "bigKick1"
+  ],
+  "car1": [
+   "car1"
+  ],
+  "car2": [
+   "car2"
+  ],
+  "car3": [
+   "car3"
+  ],
+  "car4": [
+   "car4"
+  ],
+  "epicCollect": [
+   "epicCollect"
+  ],
+  "epicStart": [
+   "epicStart"
+  ],
+  "inlineDrop1": [
+   "inline0",
+   "inline1"
+  ],
+  "leftInlane": [
+   "leftInlane"
+  ],
+  "leftLoopEnter": [
+   "leftLoop0",
+   "leftLoop1",
+   "leftLoop2"
+  ],
+  "leftLoopExit": [
+   "leftLoop0",
+   "leftLoop1",
+   "leftLoop2"
+  ],
+  "leftOrbit": [
+   "leftOrbit0",
+   "leftOrbit1",
+   "leftOrbit2"
+  ],
+  "leftOrbitExit": [
+   "leftOrbit0",
+   "leftOrbit1",
+   "leftOrbit2"
+  ],
+  "leftOutlane": [
+   "leftOutlane"
+  ],
+  "pitStop": [
+   "pitStop"
+  ],
+  "rightInlane": [
+   "rightInlane"
+  ],
+  "rightLoopEnter": [
+   "rightLoop0",
+   "rightLoop1",
+   "rightLoop2"
+  ],
+  "rightLoopExit": [
+   "rightLoop0",
+   "rightLoop1",
+   "rightLoop2"
+  ],
+  "rightOutlane": [
+   "rightOutlane"
+  ],
+  "rightRampEnter": [
+   "rightRamp0",
+   "rightRamp1",
+   "rightRamp2"
+  ],
+  "rightRampExit": [
+   "rightRamp0",
+   "rightRamp1",
+   "rightRamp2"
+  ],
+  "rpm1": [
+   "rpm1"
+  ],
+  "rpm2": [
+   "rpm2"
+  ],
+  "rpm3": [
+   "rpm3"
+  ],
+  "saucer": [
+   "saucer0",
+   "saucer1"
+  ],
+  "skill1": [
+   "skill1"
+  ],
+  "skill2": [
+   "skill2"
+  ],
+  "skill3": [
+   "skill3"
+  ]
+ }
+}

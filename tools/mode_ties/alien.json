@@ -1,0 +1,92 @@
+{
+ "title": "Alien",
+ "ties": {
+  "bottom_jet": [
+   "BOTTOM_JET_1",
+   "BOTTOM_JET_2",
+   "BOTTOM_JET_3",
+   "BOTTOM_JET_4",
+   "BOTTOM_JET_5"
+  ],
+  "centre_target_left": [
+   "CENTRE_TARGET_ARROW"
+  ],
+  "centre_target_right": [
+   "CENTRE_TARGET_ARROW"
+  ],
+  "left_eject": [
+   "LEFT_EJECT_SYMBOL"
+  ],
+  "left_jet": [
+   "LEFT_JET_1",
+   "LEFT_JET_2",
+   "LEFT_JET_3",
+   "LEFT_JET_4",
+   "LEFT_JET_5"
+  ],
+  "left_loop_lower": [
+   "LEFT_LOOP_SYMBOL"
+  ],
+  "left_loop_upper": [
+   "LEFT_LOOP_SYMBOL"
+  ],
+  "left_orbit": [
+   "LEFT_ORBIT_ARROW"
+  ],
+  "left_ramp_exit": [
+   "LEFT_RAMP_ARROW"
+  ],
+  "recharge": [
+   "RECHARGE_TARGET",
+   "RECHARGE"
+  ],
+  "right_jet": [
+   "RIGHT_JET_1",
+   "RIGHT_JET_2",
+   "RIGHT_JET_3",
+   "RIGHT_JET_4",
+   "RIGHT_JET_5"
+  ],
+  "right_lane_lower": [
+   "RIGHT_LANE_SYMBOL"
+  ],
+  "right_lane_target": [
+   "RIGHT_LANE_SYMBOL"
+  ],
+  "right_orbit": [
+   "RIGHT_ORBIT_ARROW"
+  ],
+  "right_ramp_made": [
+   "RIGHT_RAMP_ARROW"
+  ],
+  "side_loop": [
+   "SIDE_LOOP_SYMBOL"
+  ],
+  "target_1": [
+   "WEAPON_1_TARGET",
+   "WEAPON_1_INSERT"
+  ],
+  "target_2": [
+   "WEAPON_2_TARGET",
+   "WEAPON_2_INSERT"
+  ],
+  "target_3": [
+   "WEAPON_3_TARGET",
+   "WEAPON_3_INSERT"
+  ],
+  "target_4": [
+   "WEAPON_4_TARGET",
+   "WEAPON_4_INSERT"
+  ],
+  "target_5": [
+   "WEAPON_5_TARGET",
+   "WEAPON_5_INSERT"
+  ],
+  "top_lane_1": [
+   "TOP_LANE_1"
+  ],
+  "top_lane_2": [
+   "TOP_LANE_2"
+  ]
+ }
+}

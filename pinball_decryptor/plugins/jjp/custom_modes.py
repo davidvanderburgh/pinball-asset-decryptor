@@ -837,7 +837,12 @@ def check(label):
         JV.refresh(label)
     except JV.VideoModeError as e:
         first.append(str(e))
-    modes, problems = mk().check_modes(title_dir(label), load_port(label))
+    port = load_port(label)
+    modes, problems = mk().check_modes(title_dir(label), port)
+    try:
+        mk().write_shot_lamps(title_dir(label), modes, port)        # PAD-2493: light_shots' inserts, beside the modes
+    except OSError as e:
+        first.append("the lit shots could not be written: %s" % e)
     return modes, first + list(problems)
 
 

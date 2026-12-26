@@ -1,0 +1,68 @@
+{
+ "title": "Texas Chainsaw Massacre",
+ "ties": {
+  "door_opto": [
+   "door_arrow"
+  ],
+  "drop_target": [
+   "drop_target_arrow"
+  ],
+  "grind_exit": [
+   "grind_lamp"
+  ],
+  "grinder_loaded": [
+   "grind_lamp"
+  ],
+  "hook_1": [
+   "hook_lock",
+   "hook_lock_1"
+  ],
+  "hook_2": [
+   "hook_lock",
+   "hook_lock_2"
+  ],
+  "hook_3": [
+   "hook_lock",
+   "hook_lock_3"
+  ],
+  "left_inlane": [
+   "left_inlane"
+  ],
+  "left_loop": [
+   "loop_left_arrow"
+  ],
+  "left_orbit": [
+   "left_orbit_arrow"
+  ],
+  "left_outlane": [
+   "left_outlane"
+  ],
+  "left_ramp_1": [
+   "left_ramp_arrow"
+  ],
+  "left_ramp_2": [
+   "left_ramp_arrow"
+  ],
+  "rear_door_scoop": [
+   "door_arrow"
+  ],
+  "right_inlane": [
+   "right_inlane"
+  ],
+  "right_loop": [
+   "right_loop_arrow_1"
+  ],
+  "right_orbit": [
+   "right_orbit_arrow"
+  ],
+  "right_outlane": [
+   "right_outlane"
+  ],
+  "right_ramp_1": [
+   "right_ramp_arrow"
+  ],
+  "right_ramp_2": [
+   "right_ramp_arrow"
+  ]
+ }
+}

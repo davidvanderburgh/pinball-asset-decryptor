@@ -116,7 +116,7 @@ EXPECTED = {
     "Saved progress": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Change the game's own modes": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Emulate on a Mac": "Spooky," + _S23,
-    "Emulator save states": _S23 + ",Spike 1",
+    "Emulator save states": _S23 + ",Spike 1,CGC",
     "Replay a machine's game": "JJP,Spooky," + _S23,
     "Replay speed and jump": _S23,
 }

@@ -926,3 +926,18 @@ text shake_rumble           0:2000:3
 # ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
 site show_stop_number   0x00752690 0xa9bd53f3 0xa9015bf5
 value show_count           216
+
+# ---- PAD-2506: held coils a mode may keep up, each by its board address (PAD-420; MODE_SDK.md "Held coils") -------
+# Read from the game program: the up post's own raise is 255 for 128 ms, then 51 for up to 8000 ms. Refused with
+# the game's own AD_UP_POST_DISABLED (288) on.
+value coil_rec_size        0x70
+value magnet_proc          13185
+text held_coils            up_post
+text up_post_label    Up post
+text up_post_drive    9 8 255 128 51 8000
+value up_post_dev     17
+value up_post_off_adj 288
+value up_post_max_ms  8000
+
+# ---- PAD-2506: the spoken countdown: request 1315 holds ten clips, one..ten, by number (callout_nth) ------------
+callout countdown           1315

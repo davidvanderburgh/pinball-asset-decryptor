@@ -245,13 +245,24 @@ def _mode_part(part, *keys):
 
     def probe(mfr):
         if mfr.key != "stern":                  # parity: dispatch, Stern's form has a gate for each part
-            return others(mfr) or (part == "lights" and _rules_lamps(mfr))
+            return bool(keys) and others(mfr) or (part == "lights" and _rules_lamps(mfr))
         if mfr.current_era == "spike1":         # parity: dispatch, the shared rules core lights lamps and waits there
             return part == "stack" or (part == "lights" and _rules_lamps(mfr))
         if mfr.current_era == "spike2":         # parity: dispatch, most Spike 2 builds offer all three
             return others(mfr)
-        return mfr.current_era == "spike3" and all(p.can(part) for p in newest_spike3())  # parity: dispatch
+        return mfr.current_era == "spike3" and all(_settled(p, part) for p in newest_spike3())  # parity: dispatch
     return probe
+
+
+def _settled(profile, part):
+    """Whether a title offers a part of a mode, or its own machine or game has nothing to offer it with (PAD-2506):
+    a voice with no numbers, a machine with no such coil, a game with no mini-wizards."""
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    if profile.can(part) or profile.limit(part):
+        return True
+    if part in MP.HARDWARE_PARTS and part not in MP.MACHINE_HARDWARE.get(profile.game_dir, MP.HARDWARE_PARTS):
+        return True
+    return part == "wizard" and profile.game_dir in MP.NO_GAME_WIZARDS
 
 
 def _rules_lamps(mfr):
@@ -468,7 +479,7 @@ CORE_ROWS = [
     # PAD-2494: Stern's own page, and the .stock editor every other maker's Modes page shares
     ("Change the game's own modes", _own_modes),
     # PAD-2492: what a custom mode's file can say (tools/jjp_emu/MODES.md)
-    ("Start after the game's modes", _mode_key("start_all")),
+    ("Start after the game's modes", _mode_part("done", "start_all")),
     ("Mode sounds by music mode", _mode_key("sound_by_mode")),
     ("Picture or clip in a mode", _mode_key("picture", "video")),
     ("Clip at the end of a mode", _mode_key("video_end")),
@@ -478,6 +489,16 @@ CORE_ROWS = [
     ("A mode's own sounds", _mode_part("own_sound", "sound_start")),
     ("A mode's lights", _mode_part("lights", "lamps")),
     ("Keep a mode and the game's multiball apart", _mode_part("stack", "game_modes")),
+    # PAD-2506: when a mode starts beside the game's own, and what of the machine it may use
+    ("Hold off the game's own modes", _mode_part("hold", "game_modes")),
+    ("Start in place of a game mode", _mode_part("place", "in_place_of")),
+    ("Start after a number of the game's modes", _mode_part("done", "start_all_count")),
+    ("Run alongside a game mode", _mode_part("with")),
+    ("Hand over the game's own mini-wizard", _mode_part("wizard")),
+    ("Spoken countdown in a mode", _mode_part("countdown")),
+    ("The game's light shows in a mode", _mode_part("shows")),
+    ("Shaker in a mode", _mode_part("shaker")),
+    ("Held coils in a mode", _mode_part("coils", "coil_hold")),
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", cgc=True)),

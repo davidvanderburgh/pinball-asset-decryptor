@@ -736,3 +736,7 @@ text  wizard_name_2  Last Man Standing
 value wizard_mode_2  15
 text  wizard_name_3  Siege
 value wizard_mode_3  11
+
+# ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
+site show_stop_number   0x0038e980 0xa9bd53f3 0xa9015bf5
+value show_count           516

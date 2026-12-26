@@ -852,3 +852,31 @@ text shake_long             0:1024:0
 # ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
 site show_stop_number   0x0037bcd0 0xa9bd53f3 0xa9015bf5
 value show_count           262
+
+# ---- PAD-2506: held coils a mode may keep up, each by its board address (PAD-420; MODE_SDK.md "Held coils") -------
+# Read from the game program: the gate class's own hold is 96 after 255 for 64 ms, up to 20000 ms; each ramp
+# diverter pulses 255 for adjustment 305 / 303 ms and holds at adjustment 304 / 302. Refused with the game's own
+# "disabled" adjustment on (306, 300, 301). A mode of ours holds one for 12000 ms at most.
+value coil_rec_size        0x70
+value magnet_proc          13185
+text held_coils            top_gate left_ramp_diverter right_ramp_diverter
+text top_gate_label    Top gate
+text top_gate_drive    10 0 255 64 96 12000
+value top_gate_dev     13
+value top_gate_off_adj 306
+value top_gate_max_ms  12000
+text left_ramp_diverter_label    Left ramp diverter
+text left_ramp_diverter_drive    10 6 255 a303 a302 12000
+value left_ramp_diverter_dev     22
+value left_ramp_diverter_off_adj 300
+value left_ramp_diverter_max_ms  12000
+text right_ramp_diverter_label    Right ramp diverter
+text right_ramp_diverter_drive    10 7 255 a305 a304 12000
+value right_ramp_diverter_dev     23
+value right_ramp_diverter_off_adj 301
+value right_ramp_diverter_max_ms  12000
+
+# PAD-2506: the numbers zero to ten in the game's own voice (request 394, sounds 728..738 in that order, checked by
+# transcribing the clips): its second clip says one
+callout countdown          394
+value countdown_first      1

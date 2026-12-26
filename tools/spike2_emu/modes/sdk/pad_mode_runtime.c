@@ -11618,8 +11618,11 @@ static unsigned wizf_start(int n)
     long id = wiz64_mode(n);
     if (id >= 0) {                                 /* a C++ Start gives no answer: it started once the mode runs */
         const char *why;
-        if (wiz64_plain(id)) return (unsigned)startm_call("gmode", (unsigned)id, &why);
-        return startm_call("rule", (unsigned)id, &why) && wiz64_runs(id) == 1;
+        wizf_starting = n;                         /* Star Wars' Start asks its mode "earned?" first */
+        r = wiz64_plain(id) ? (unsigned)startm_call("gmode", (unsigned)id, &why)
+                            : (unsigned)(startm_call("rule", (unsigned)id, &why) && wiz64_runs(id) == 1);
+        wizf_starting = 0;
+        return r;
     }
 #endif
     pm_snprintf(key, sizeof key, "wizard_arg_%d", n);

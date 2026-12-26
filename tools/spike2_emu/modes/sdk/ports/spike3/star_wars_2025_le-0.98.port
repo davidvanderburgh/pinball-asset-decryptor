@@ -361,7 +361,6 @@ value challenge_record_score_size 8
 # own): a record put in its first row would read as GRAND CHAMPION, so no champion page is named - the dialog says
 # records are not shown in attract here. The page (rig-proven to take the record): # site challenge_pages_0      0x002253f0 0xd104c3ff 0xd0003421
 
-
 # ---- scenes (PAD-1380): a mode's clip, a random clip and an attract item play on video_bank's surface - the
 # game's in-play bank 3a9d7db5 (the play screen's middle video); the framework's 60ed7e50 is not drawn in play
 # (a mode clip there played unseen on the rig) ----
@@ -786,3 +785,29 @@ text  block_name_77    Ewok Encounter
 # PAD-2506: the mini-wizards a mode may hand over, by the number of the game's own mode (rule / gmode rows)
 text  wizard_name_1  Not A Jedi Yet
 value wizard_mode_1  76
+# its Start asks the mode "has the player earned it" first (its virtual slot 29): yes while a mode of ours hands it over
+site wizard_earned_1 0x002fd0e0 0x90002f41 0xf9476421
+
+# ---- PAD-474: the shaker motor, read by shaker_lines.py from the game's own shake routine ----------
+# shake(kind 1..3 (200/384/1024 ms), min level: the operator's power (adjustment 348); a mode's shake is sent as its own are): adjustment 338 (AD_SHAKER_MOTOR), drive 7; 16 constant calls
+site shake              0x0033d010 0xa9be53f3 0x2a0003f4
+site drive_left         0x004c43f0 0xa9be53f3 0x72003c13
+value shake_adj            338
+value shake_drive          7
+value shake_power_adj      348
+text shake_call            drive
+text shake_max_ms          1024 0 0 0
+text shake_setting_ms      0 1024 1024 1024
+text shake_short            0:200:0
+text shake_medium           0:384:0
+text shake_long             0:1024:0
+
+# ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
+site show_stop_number   0x0054fed0 0xa9bd53f3 0xa9015bf5
+value show_count           221
+# the show reel (reelproof.sh, every number once, 2026-12-26): 13 stops the game; the other shows all played
+text show_hangs             13
+
+# PAD-2506: the numbers One to Ten in the game's own voice ("SE SW2025 VO COUNTDOWN", sounds 1576..1585 in that order,
+# checked by transcribing the clips): request 97, variant n-1 says n
+callout countdown 97

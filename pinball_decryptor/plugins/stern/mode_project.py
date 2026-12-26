@@ -434,6 +434,10 @@ MACHINE_HARDWARE = {
     "munsters_pro": ("magnet", "scoop", "coils", "shaker"),
     "rush_le": ("magnet", "scoop", "coils", "shaker"),
     "rush_pro": ("magnet", "scoop", "coils", "shaker"),
+    # PAD-2506: its device table has no gate, diverter or post: ejects, a VUK and the drop targets' coils besides the
+    # flippers and slings; the LE has a magnet, the Pro none
+    "star_wars_2025_le": ("magnet", "scoop", "shaker"),
+    "star_wars_2025_pro": ("scoop", "shaker"),
     "star_wars_elg": ("coils",),
     "star_wars_le": ("scoop", "coils", "shaker"),
     "star_wars_pro": ("scoop", "coils", "shaker"),
@@ -1277,6 +1281,9 @@ HOLD_PROVEN = frozenset({
     "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Soundwave (14) did not start while ours ran, started after it; held off for a whole game of ours
     "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Oi Mania (5) did not start in a game of ours; started with nothing of ours running
     "star_wars_elg-1.10/spike3",         # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 2026-12-26 rulesproof.sh (rig, hidden, muted): Orbits held off, placed, counted, run beside and ended with
+    "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Chewie 4 (70) asked for while ours ran: did not start, held off
+    "pokemon_pro-0.88/spike3",           # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Story Squirtle 1 did not start
+    "star_wars_2025_pro-0.98/spike3",    # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Chewie 4 did not start
 })
 
 
@@ -1391,6 +1398,9 @@ PLACE_PROVEN = frozenset({
     "fallout_le-0.83/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Gulper (22): ran in its place, STARTED audit 261 and COMPLETED 262 counted
     "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Stunt Loop (7): ran in its place, its two audits counted
     "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Super Loops (3): ran in its place, STARTED audit 217 counted (it keeps no COMPLETED)
+    "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Sarlacc Escape (60): ours ran in its place and counted as it
+    "pokemon_pro-0.88/spike3",           # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): ours in place of rule 26
+    "star_wars_2025_pro-0.98/spike3",    # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): ours in place of rule 60
 })
 #: PAD-710: what counting as the game's mode needs: the game's own mode framework (mode_framework.py)
 PLACE_COUNT_NEEDS = (("mode_player",), (), ("mode_slot_stop", "mode_stopped_at"))
@@ -1575,6 +1585,9 @@ DONE_PROVEN = frozenset({
     "fallout_le-0.83/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Gulper (22) completed (its COMPLETED audit): a mode waiting for 1 started
     "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Stunt Loop (7) completed (its COMPLETED audit): a mode waiting for 1 started
     "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Jam Multiball's 21 jackpots, then DONE TEST began
+    "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Sarlacc Escape (60) completed: a mode waiting for it began
+    "pokemon_pro-0.88/spike3",           # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): started after 1 completed
+    "star_wars_2025_pro-0.98/spike3",    # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): started after 1 completed
 })
 #: PAD-747: the ids of a plain-C build's modes with books and no start (pad_mode_runtime.c's DONE_EXTRA + n), at most
 DONE_EXTRA, DONE_EXTRA_MAX = 128, 128
@@ -1690,6 +1703,8 @@ WITH_PROVEN = frozenset({
     "pokemon_le-0.88/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): rule 32: started with it, ended with it as the ball ended
     "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Oi Mania (5): started with it, ended with it as the ball ended
     "star_wars_elg-1.10/spike3",         # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 2026-12-26 rulesproof.sh (rig, hidden, muted): Orbits held off, placed, counted, run beside and ended with
+    "pokemon_pro-0.88/spike3",           # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): beside Story Squirtle 1, ended with it
+    "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): beside Falcon Lightspeed, ended with it
 })
 
 
@@ -1867,6 +1882,7 @@ SHAKER_PROVEN = frozenset({
     "uncanny_xmen_pro-0.98",           # PAD-474 2026-10-09 stock card, PAD_COIL_PROBE=1: node 1 coil 0, setting 4: start 51/255 1000 ms, OFF at the stop (500 ms left); its short shake 23/255 200 ms on a hit; end 23/255 600 ms ran out
     "venom_le-1.07",                   # PAD-474 2026-10-09 stock card, PAD_COIL_PROBE=1: node 1 coil 0, setting 4: start 51/255 1530 ms, OFF at the stop (1037 ms left); its short shake 51/255 200 ms on a hit; end 51/255 600 ms ran out
     "venom_pro-1.07",                  # PAD-474 2026-10-09 stock card, PAD_COIL_PROBE=1: node 1 coil 0, setting 4: start 51/255 1530 ms, OFF at the stop (1036 ms left); its short shake 51/255 200 ms on a hit; end 51/255 600 ms ran out
+    "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 1000 ms at strength 0, the only one it takes
 })
 #: a shake's strength: the game's own power steps, 0 the hardest (its battle hits and jackpots)
 SHAKE_STRENGTHS = {0: "hard", 1: "strong", 2: "medium", 3: "soft"}
@@ -2175,6 +2191,8 @@ WIZARDS_PROVEN = frozenset({
     # Elvira: its rules' own start (v[22]) on the rule object, the rule's +0x32 its own running test reads (sweep p15,
     # PAD-420's NVRAM past Guided Setup); the probe p14 started They Came From Space the same way, 6 balls
     "elvira3-1.13",   # House Party started (+0x32, 4 balls, the House lit up); They Came From Space waited
+    "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Not A Jedi Yet handed over by a shot: started for player 1 by its own start
+    "star_wars_2025_pro-0.98/spike3",    # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Not A Jedi Yet handed over
 })
 #: how a mode hands one over: lit for the game's start shot, or started at once
 WIZARD_HOW = ("light", "start")

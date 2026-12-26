@@ -879,3 +879,21 @@ text shake_rumble           0:2000:2
 # ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
 site show_stop_number   0x006b3360 0xa9bd53f3 0xa9015bf5
 value show_count           327
+
+# ---- PAD-2506: held coils a mode may keep up, each by its board address (PAD-420; MODE_SDK.md "Held coils") -------
+# Read from the game program: the Soundwave diverter's own hold is 255 for 128 ms, then the power of adjustment
+# 377; the Combiner up post's is 255 for 128 ms, then 51 (the game sends it again each 1250 ms). Refused with the
+# game's own "disabled" adjustment on (376, 385). The top diverter is only ever pulsed by the game: left out.
+value coil_rec_size        0x70
+value magnet_proc          13185
+text held_coils            soundwave_diverter combiner_up_post
+text soundwave_diverter_label    Soundwave diverter
+text soundwave_diverter_drive    8 6 255 128 a377 8000
+value soundwave_diverter_dev     8
+value soundwave_diverter_off_adj 376
+value soundwave_diverter_max_ms  8000
+text combiner_up_post_label    Combiner up post
+text combiner_up_post_drive    9 6 255 128 51 8000
+value combiner_up_post_dev     14
+value combiner_up_post_off_adj 385
+value combiner_up_post_max_ms  8000

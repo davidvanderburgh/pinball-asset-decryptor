@@ -63,6 +63,15 @@ def offered(mfr):
     return ssh_card.offered(mfr) and getattr(mfr, 'key', '') != 'cgc'
 
 
+def small_live(mfr):
+    """The most pictures a second of *mfr*'s live view where it is half size (:attr:`LiveView.small`), else 0: for
+    the page's note."""
+    if getattr(mfr, 'key', '') != 'stern':  # parity: dispatch, the other makers' games draw through an X server
+        return X11_RATE
+    # parity: dispatch, a Spike 2 sends its framebuffer whole and a Spike 3 a small copy
+    return DRM_RATE if getattr(mfr, '_era', 'spike2') == 'spike3' else 0
+
+
 def _pair(text):
     nums = [int(n) for n in re.findall(r'\d+', text or '')]
     return (nums + [0, 0])[:2]

@@ -522,7 +522,8 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         self.set(project=project, source=self._source(), supported=bool(info['supported'] and os.path.isdir(project)),
                  reason=info['reason'] if project else 'Select a project folder on the Extract tab first.',
                  enabled=enabled, public_keys=keys, error=error, offered=ssh_card.offered(self.mfr),
-                 known=self._known(), maker=_maker(self.mfr), pad_key=pad_ssh_key.public_line(),
+                 known=self._known(), maker=_maker(self.mfr),
+                 screen_small=machine_screen.small_live(self.mfr), pad_key=pad_ssh_key.public_line(),
                  intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else INTRO,
                  send_intro=SEND_INTROS.get(_maker(self.mfr), SEND_INTRO))
         self._publish_subs()

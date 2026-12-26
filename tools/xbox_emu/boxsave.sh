@@ -79,7 +79,7 @@ while IFS= read -r c; do
     [ ! -d "$c" ] || python3 "$XBOX_TOOLS/boxtool.py" links "$c" "${HAVE[@]}" >> "$STAGE/links"
 done <<< "$R_CACHE"
 printf '%s\n' "${HAVE[@]#/}" > "$STAGE/dirs"
-for f in boxed rc init.log asound.conf; do echo "${BOX#/}/$f"; done >> "$STAGE/dirs"
+for f in boxed rc init.log asound.conf audio.rate; do [ ! -e "$BOX/$f" ] || echo "${BOX#/}/$f"; done >> "$STAGE/dirs"
 cut -f1 "$STAGE/links" | sed 's,^/,,' > "$STAGE/skip"
 tar -C / --anchored --no-wildcards -X "$STAGE/skip" -cf "$STAGE/files.tar" --warning=no-file-ignored \
     -T "$STAGE/dirs" 2> "$STAGE/tar.err" ||

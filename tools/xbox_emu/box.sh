@@ -84,6 +84,8 @@ done
 
 mkfifo -m 666 "$BOX/audio.fifo"
 python3 "$XBOX_TOOLS/boxtool.py" alsa "$BOX/audio.fifo" "$BOX/asound.conf" || exit 1
+# (two SDLs without ALSA write the pipe themselves, at the game's own rate)
+case "$R_RIG $RUN" in "pb "*|"spooky proc/"*) echo 44100 > "$BOX/audio.rate" ;; esac
 box_sound "$AUDIO"
 (cd / && exec setsid -f unshare -m -u -p -n -i -T -f --propagation private \
     bash "$BOX/pad/tools/xbox_emu/box.sh" _in "$BOX" "$BOX/pad/tools/$R_DIR/$RUN" ${ARGS[@]+"${ARGS[@]}"} \

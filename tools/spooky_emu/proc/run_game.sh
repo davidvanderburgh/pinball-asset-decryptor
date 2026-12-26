@@ -191,7 +191,7 @@ if [ "$AUDIO" = 1 ] && [ -S "$SPP_PULSE" ]; then
     echo 'enable-shm = no' > "$SPP_RIG/pulse-client.conf"
     AUDIO_ENV="SDL_AUDIODRIVER=pulse PULSE_SERVER=unix:$SPP_PULSE PULSE_CLIENTCONFIG=$SPP_RIG/pulse-client.conf"
 elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
-    AUDIO_ENV="SDL_AUDIODRIVER=alsa ALSA_CONFIG_PATH=$PAD_BOX/asound.conf"
+    AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=$PAD_BOX/audio.fifo SDL_DISKAUDIODELAY=0"
 else
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
     if [ -n "${SPK_CLIP:-}" ]; then      # PAD-2469: still muted, kept for a video of a replay

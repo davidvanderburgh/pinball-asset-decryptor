@@ -176,12 +176,14 @@ def open_fifo(path):
 
 
 def main(argv=None):
+    global RATE, BYTES_PER_S
     ap = argparse.ArgumentParser(description="the PB I/O-board rig's sound")
     ap.add_argument("--fifo", required=True)
     ap.add_argument("--rig", required=True, help="the slot's folder ($PBIO_RIG)")
     ap.add_argument("--ctl", default="", help="the app's audio_ctl.json, as a WSL path")
     ap.add_argument("--pulse", default="unix:/mnt/wslg/PulseServer")
     ap.add_argument("--name", default="Pinball Brothers")
+    ap.add_argument("--rate", type=int, default=RATE, help="the game's samples per second")
     ap.add_argument("--conf", default="", help="write the chroot's asound.conf here and exit")
     args = ap.parse_args(argv)
     if args.conf:
@@ -189,6 +191,7 @@ def main(argv=None):
             f.write(asound_conf(args.fifo))
         return 0
 
+    RATE, BYTES_PER_S = args.rate, args.rate * FRAME
     fd = open_fifo(args.fifo)
     say("fifo %s (%d Hz, %d ch, s16le)" % (args.fifo, RATE, CHANNELS))
     want, seen_mtime, said = (1.0, False), object(), None

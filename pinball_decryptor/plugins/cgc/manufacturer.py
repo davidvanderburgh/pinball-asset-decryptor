@@ -417,7 +417,11 @@ class CGCManufacturer(Manufacturer):
                 "and so isn't applied to these renders).")
 
     def write_install_help(self):
-        return ("Medieval Madness / Attack From Mars / Monster Bash / Pulp "
+        return ("Card in this computer's reader:\n"
+                "Pick Write to card as the destination. The app changes the "
+                "game on the card itself, so there is no image to flash. Then "
+                "put the card back in the machine and power on.\n\n"
+                "Medieval Madness / Attack From Mars / Monster Bash / Pulp "
                 "Fiction:\n"
                 "Flash the whole output .img to your machine's installer "
                 "medium with Rufus, Etcher, or `dd` (the whole drive/card — "

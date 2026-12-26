@@ -2551,7 +2551,8 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         mfr = self.mfr
         running = bool(self.window._running)
         active = running and self._run_mode == "write"
-        flash = self._flash_offered()
+        # "Write to card" has no image to build or flash: the button is the direct write itself (PAD-2504)
+        flash = self._flash_offered() and not self._is_direct()
         if flash:
             label = (getattr(mfr, "flash_button_text", None)
                      or FLASH_BTN_TEXT)
@@ -2597,7 +2598,8 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
     @rpc
     def primary(self):
         """The one button: Cancel while this side runs, else Build / Apply
-        (plain plugins) or the Build / flash dialog (flash_image plugins)."""
+        (plain plugins, and any direct write) or the Build / flash dialog
+        (flash_image plugins)."""
         mfr = self.mfr
         if mfr is None:
             return False
@@ -2608,7 +2610,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
                 fn()
                 return "cancel"
             return False
-        if self._flash_offered():
+        if self._flash_offered() and not self._is_direct():
             return self._open_flash_dialog()
         if running:
             return False
@@ -2617,11 +2619,16 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
     def _on_write_clicked(self):
         if (not self.window._running
                 and not self._has_pending_write_changes()):
+            if self._is_direct():
+                noun = getattr(self.mfr, "direct_medium_noun", "SSD")
+                text = ("No modified files were detected, so there may be "
+                        "nothing to write to the %s.\n\nWrite anyway?" % noun)
+            else:
+                text = ("No modified files were detected, so this will build a "
+                        "copy of the original image with no changes.\n\nBuild "
+                        "anyway?")
             if not compat.messagebox.askyesno(
-                    "Nothing modified",
-                    "No modified files were detected, so this will build a "
-                    "copy of the original image with no changes.\n\nBuild "
-                    "anyway?", icon="warning"):
+                    "Nothing modified", text, icon="warning"):
                 return False
         fn = self.window.cb.get("on_write")
         if fn is not None:

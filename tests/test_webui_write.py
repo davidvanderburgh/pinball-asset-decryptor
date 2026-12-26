@@ -537,6 +537,32 @@ def test_direct_mode_picks_the_card(tmp_path, monkeypatch):
         assert w.state("write")["direct_mode"] is False
 
 
+@pytest.mark.parametrize("key", ["cgc", "stern", "jjp"])
+def test_direct_mode_button_writes_the_card(tmp_path, monkeypatch, key):
+    """PAD-2504: with "Write to card" picked the main button starts the direct write; it opened the flash
+    dialog for every maker that has both."""
+    fake_drives(monkeypatch)
+    with web_app(tmp_path, mfr=key) as w:
+        svc = w.window.service("write")
+        if not w.state("write")["direct"]:
+            pytest.skip("%s has no direct write here" % key)
+        wrote = recorder(w, "on_write")
+        opened, asked = [], []
+        monkeypatch.setattr(svc, "_open_flash_dialog", lambda *a, **k: opened.append(1) or True)
+        monkeypatch.setattr("pinball_decryptor.webui.compat.messagebox.askyesno",
+                            lambda title, text, **k: asked.append(text) or True)
+        build_label = w.state("write")["primary_label"]
+        w.call("write.set_source", "ssd")
+        assert w.state("write")["primary_label"] == svc.mfr.write_direct_button
+        assert w.call("write.primary") is True
+        assert len(wrote) == 1 and not opened
+        assert "nothing to write to the " + svc.mfr.direct_medium_noun in asked[0]
+        w.call("write.set_source", "iso")
+        assert w.state("write")["primary_label"] == build_label
+        assert w.call("write.primary") is True
+        assert len(wrote) == 1 and opened == [1]
+
+
 # --------------------------------------------------------------- options
 def test_text_grow_toggle_persists_and_mirrors(tmp_path):
     with web_app(tmp_path, mfr="stern") as w:

@@ -115,15 +115,17 @@ function PrimaryButton({ s }) {
     return html`<${Button} kind="danger solid" size="big" icon="stop" title=${T.cancelTip}
       onClick=${() => call("write.primary")}>Cancel<//>`;
   }
-  const label = s.primary_label || (s.flash ? s.flash_label : "Build update");
-  return html`<${Button} kind="primary" size="big" icon=${s.flash ? "sd" : "write"}
+  const flash = s.flash && !s.direct_mode;
+  const label = s.primary_label || (flash ? s.flash_label : "Build update");
+  return html`<${Button} kind="primary" size="big" icon=${flash ? "sd" : "write"}
     disabled=${!!s.primary_disabled}
-    title=${s.running ? T.busyTip : s.flash ? s.flash_tip : undefined}
+    title=${s.running ? T.busyTip : flash ? s.flash_tip : undefined}
     onClick=${() => call("write.primary")}>${label}<//>`;
 }
 
 function primaryNote(s) {
   if (s.cancel) return T.cancelTip;
+  if (s.direct_mode) return "Changes the game files on the " + (s.medium || "card") + " itself. No image file is made.";
   if (s.flash) return "One dialog: build an image, write it onto the " + (s.flash_noun || "card") + ", or both. It reads Cancel while it runs.";
   return "";
 }

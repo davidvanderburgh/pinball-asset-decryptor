@@ -348,7 +348,9 @@ def test_bof_update_carries_a_video_mode():
 def test_dp_update_carries_a_video_mode():
     """mkdpmulti --video-mode puts the mode in pad/vm and keeps it on a menu rewrite; the launcher preloads the door."""
     src = open(os.path.join(REPO, "tools", "dp_emu", "mkdpmulti.py"), encoding="utf-8").read()
-    assert '("padvm_py.so", (0o755, False))' in src and 'pad + "vm/"' in src and "(b" in src and "|vm)/" in src
+    assert '("padvm_py.so", (0o755, False))' in src and 'pad + "vm/"' in src
+    inject = src[src.index("def inject_zip("):src.index("def _build_json(")]
+    assert '_keep_modes(zout, path, v, ["vm/"]' in inject     # PAD-2524: the update and the menu rewrite share it
     assert "holds no .vmcfg" in src
     sh = open(os.path.join(REPO, "tools", "spike2_emu", "codeselect", "padselect_dp.sh"), encoding="utf-8").read()
     i = sh.index('[ -f "$P/padvm_py.so" ] && [ -d "$P/vm" ]')

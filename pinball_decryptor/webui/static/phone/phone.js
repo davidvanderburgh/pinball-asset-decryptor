@@ -185,7 +185,7 @@ async function screenOn() {
 }
 
 // ---------------------------------------------------------------- the coin-door buttons
-let pressing = false;
+let pressing = false, sure = false, words = "";
 
 async function press(button, name) {
   if (pressing) return;
@@ -193,7 +193,11 @@ async function press(button, name) {
   button.classList.add("down");
   let text = t("The button could not be pressed.");
   try {
-    const got = await (await ask("/p/press", { name }, 30000)).json();
+    let got = await (await ask("/p/press", { name, sure }, 30000)).json();
+    if (got.ask && confirm(got.reason)) {        // a game that can't tell if its coin door is open
+      sure = true;
+      got = await (await ask("/p/press", { name, sure }, 30000)).json();
+    }
     text = got.ok ? t("Pressed.") : got.reason || text;
   } catch { /* said below */ }
   pressing = false;
@@ -225,6 +229,11 @@ function draw(state) {
   drawScores(game);
   league(state.night);
   drawNames(state.names);
+  if (state.buttons_words.join() !== words) {
+    words = state.buttons_words.join();
+    sure = false;                              // another machine
+    [$("buttons-title").textContent, $("buttons-note").textContent] = state.buttons_words;
+  }
   drawButtons(state.parts.buttons ? state.buttons : []);
   if (!state.parts.screen && watching) screenOff("");
   say("note", state.note);
@@ -269,8 +278,6 @@ $("names-clear").addEventListener("click", () => { boxes.forEach((box) => { box.
 $("screen-title").textContent = t("Machine screen");
 $("screen-button").textContent = t("Show the screen");
 $("screen-help").textContent = t("The screen takes much of the machine's Wi-Fi, so hide it during a game that matters.");
-$("buttons-title").textContent = t("Coin-door buttons");
-$("buttons-note").textContent = t("Open the coin door first. The buttons work only while it is open.");
 $("screen-button").addEventListener("click", () => (watching ? screenOff("") : screenOn()));
 document.addEventListener("visibilitychange", () => { if (document.hidden && watching) screenOff(""); });
 window.addEventListener("hashchange", () => { key = readKey(); });

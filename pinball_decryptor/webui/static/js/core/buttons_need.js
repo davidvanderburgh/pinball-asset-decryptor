@@ -12,6 +12,8 @@ export function ButtonsNeed({ n, off, size }) {
   if (!text && n.buttons_need !== "install") return null;
   return html`<div class="row wrap net-btn-need" style="gap:6px 10px;align-items:center">
     ${text ? html`<span role=${kind === "err" ? "alert" : "status"} class=${cx("small", kind === "err" ? "err-ink" : kind === "ok" ? "ok-ink" : "muted")}>${text}</span>` : null}
+    ${n.buttons_need === "sure" ? html`<${Button} size=${size} kind="primary" disabled=${off || !!n.buttons_busy}
+      onClick=${() => call("network.buttons_sure")}>Yes, let me press the buttons<//>` : null}
     ${n.buttons_need === "install" ? html`<${Button} size=${size} kind="primary" disabled=${off || !!n.buttons_busy || !!n.direct_busy}
       title="Puts remote buttons on this machine over remote access. The machine restarts (about a minute); a game being played ends."
       onClick=${() => call("network.buttons_turn_on")}>Turn on remote buttons…<//>` : null}

@@ -275,13 +275,14 @@ class WritePipeline(BasePipeline):
         ``self._overlay`` (``[(member, file or None for a folder, mode)]``). They are stamped for the game program
         this build carries, so text and settings written into it stay. ``self._carries`` says what went in,
         ``self._modes_why`` why nothing did."""
-        from ...core import staged_modes
+        from ...core import staged_modes, title_buttons
         from . import custom_modes as CM
         from . import video_modes as PV
         self._overlay, self._carries, self._modes_why = [], "", ""
         self._random_clips(self.original_upd)              # PAD-2135
         try:
             label = staged_modes.label_for(CM, self.original_upd, self.assets_dir)
+            title_buttons.sync("pb_modes", CM, label, self.assets_dir, log=self._log)      # PAD-2373
             if not label or not staged_modes.anything(CM, label):
                 return
             self._log("Adding the custom modes...", "info")

@@ -21,6 +21,7 @@ import webui_shot
 HERE = os.path.dirname(os.path.abspath(__file__))
 #: name -> (maker, the Network page, a phone's view of it)
 SHOTS = {"remote-buttons-jjp": ("jjp", "screen", False), "remote-buttons-spooky": ("spooky", "screen", False),
+         "remote-buttons-question": ("spooky", "screen", False),
          "phone-page-jjp": ("jjp", "phone", True), "phone-page-spooky": ("spooky", "phone", True)}
 
 
@@ -32,7 +33,8 @@ def shoot(a, name, pw):
         json.dump({"disclaimer_accepted": True, "getting_started_at_launch": False, "last_manufacturer": maker}, f)
     project = stand_in(maker, scratch)
     proc, url = webui_shot.start_server(
-        settings, scratch, app_cmd=[sys.executable, os.path.join(HERE, "shot_pad2467_host.py")],
+        settings, scratch, app_cmd=[sys.executable, os.path.join(HERE, "shot_pad2373_host.py" if "question" in name
+                                                   else "shot_pad2467_host.py")],
         extra_env={"PAD2467": json.dumps({"repo": a.repo}), "PYTHONPATH": site.getusersitepackages(),
                    "PAD_UI_NO_RIG": "1", "PAD_UI_NO_PREREQS": "1", "PAD_TITLE_CACHE": os.path.join(scratch, "titles")})
     ask = lambda m, *args: webui_shot.api(url, m, *args)                                                # noqa: E731
@@ -64,7 +66,10 @@ def shoot(a, name, pw):
             page.goto(url)
             page.wait_for_function("window.__padReady === true", timeout=60000)
         time.sleep(3)
-        page.screenshot(path=os.path.join(a.out, "%s_%s.png" % (a.prefix, name)))
+        if "question" in name:
+            page.get_by_role("button", name="Start", exact=True).click()
+            page.get_by_text("let me press the buttons").wait_for()
+        page.screenshot(full_page=on_phone, path=os.path.join(a.out, "%s_%s.png" % (a.prefix, name)))
         print("shot", name, flush=True)
         browser.close()
     finally:

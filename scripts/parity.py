@@ -492,7 +492,6 @@ NATIVE = [
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
@@ -519,6 +518,9 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Remote buttons", {"Pedretti"},
+     "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
+     "press to the game (PAD-2373)"),
     ("Room on the card checked before a build starts", {"AP", "PB", "Pedretti", "Spooky"},
      "a build there is an update file that can be any size, so there is no card for it to outgrow (PAD-2515)"),
     ("Flash", {"AP", "BoF", "DP", "PB", "Pedretti"},

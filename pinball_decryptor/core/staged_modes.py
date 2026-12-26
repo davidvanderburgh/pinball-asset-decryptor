@@ -10,6 +10,8 @@ import importlib
 import os
 import shutil
 
+from . import title_buttons
+
 #: a Modes capability (core/registry.py) -> (the module, its ``maker()`` key or None)
 MODULES = {
     "jjp_modes": ("..plugins.jjp.custom_modes", None),
@@ -172,6 +174,8 @@ def carries(mod, label):
                        ("pad_defaults.seed", "default settings")):
         p = os.path.join(folder, name)
         if os.path.isfile(p) and os.path.getsize(p):
+            if name == "buttons.cfg" and not title_buttons.is_on(p):
+                continue                                # PAD-2373: it says off, for a machine that had them on
             words.append(said)
     return _joined(words + _said(title_extras(mod, label)))
 

@@ -489,7 +489,7 @@ def pending_rows(window, mfr, assets_path, *, grow_on, direct):
         rows.append(('SSH server — invalid configuration', 'system',
                      'Pending (Network tab: fix the keys)', 'pending'))
     rows.extend(wifi_rows(window, assets_path))
-    rows.extend(buttons_rows(window, assets_path))
+    rows.extend(_ssd_left_off(mfr, direct, buttons_rows(window, assets_path, mfr)))
     rows.extend(bluetooth_rows(window, assets_path))
     return rows
 
@@ -516,7 +516,7 @@ def bluetooth_rows(window, assets_path):
                                           else 'off, as shipped'), 'system', 'Pending (Plugins tab)', 'pending')]
 
 
-def buttons_rows(window, assets_path):
+def buttons_rows(window, assets_path, mfr=None):
     """PAD-1467: the project's remote-buttons choice as a Write row, when it differs from the source card's."""
     from ..core import card_extras, remote_buttons
     try:
@@ -525,6 +525,9 @@ def buttons_rows(window, assets_path):
         return [('Remote buttons — invalid configuration', 'system', 'Pending (Network tab)', 'pending')]
     if rec is None:
         return []
+    if remote_buttons.platform_of(mfr) == remote_buttons.RUNTIME:           # PAD-2373
+        return [('Remote buttons — the service buttons, Start and the flippers from this computer', 'system',
+                 'Pending (Network tab)', 'pending')] if rec['enabled'] else []
     source_var = _window_getter(window, 'write_upd_var')
     source = remote_buttons.inspect_image(source_var.get()) if source_var is not None else {}
     if rec['enabled'] == bool(source.get('enabled')):

@@ -72,7 +72,6 @@ PAGE_TEXT = (
     "No scores yet. They show here once the machine sends its first game.",
     "Machine screen", "Show the screen", "Hide the screen", "Connecting to the machine…",
     "The screen takes much of the machine's Wi-Fi, so hide it during a game that matters.",
-    "Coin-door buttons", "Open the coin door first. The buttons work only while it is open.",
     "This link has been replaced. Scan the code on the app's Phone page again.",
     "Can't reach the app. The page comes back when the app is open and this phone is on the same network.",
     "Open this page by scanning the code on the app's Phone page.",
@@ -102,6 +101,15 @@ def parts(mfr):
     """What the page has for *mfr*: ``dict(scores, screen, buttons)``."""
     on = offered(mfr)
     return {"scores": on, "screen": machine_screen.offered(mfr), "buttons": on and remote_buttons.offered(mfr)}
+
+
+def buttons_words(mfr, machine=""):
+    """``(title, help, machine)`` over the page's buttons. The page asks its own question again when they change."""
+    maker = getattr(mfr, "key", "")
+    known = remote_buttons.DOOR_WORDS.get(maker, remote_buttons.DOOR_KNOWN) == remote_buttons.DOOR_KNOWN
+    return ("Machine buttons" if maker in remote_buttons.MAKERS else "Coin-door buttons",
+            "Open the coin door first. The buttons work only while it is open." if known
+            else remote_buttons.DOOR_WORDS[maker], machine)
 
 
 def new_key():
@@ -602,10 +610,10 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "names": self.server.hub.type_names(names)})
         if path == "/p/press":
             name = doc.get("name")
-            if not isinstance(name, str) or name not in remote_buttons.BITS:
+            if not isinstance(name, str) or name not in remote_buttons.ALL_NAMES:
                 return self._answer(400)
-            reason = self.server.hub.press(name)
-            return self._json({"ok": not reason, "reason": reason})
+            reason, asks = self.server.hub.press(name, sure=doc.get("sure") is True)
+            return self._json({"ok": not reason, "reason": reason, "ask": asks})
         if path == "/p/screen/open":
             view, reason = self.server.viewers.open()
             return self._json({"ok": bool(view), "view": view, "reason": reason})

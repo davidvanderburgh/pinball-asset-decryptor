@@ -109,6 +109,7 @@ else
 fi
 echo "$DISP" > "$AP_RIG/display"
 
+AV_SOUND=""
 if [ $AUDIO = 1 ] && [ -S /mnt/wslg/PulseServer ]; then
     # No shared memory with WSLg's PulseAudio: it runs in WSLg's own distro,
     # whose /dev/shm this one cannot see, and the envs' libpulse (no memfd)
@@ -118,6 +119,12 @@ if [ $AUDIO = 1 ] && [ -S /mnt/wslg/PulseServer ]; then
     AUDIO_ENV="SDL_AUDIODRIVER=pulse PULSE_SERVER=unix:/mnt/wslg/PulseServer PULSE_CLIENTCONFIG=$AP_RIG/pulse-client.conf"
 elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
     AUDIO_ENV="SDL_AUDIODRIVER=alsa ALSA_CONFIG_PATH=$PAD_BOX/asound.conf"
+    if [ $AVC = 1 ]; then
+        # an A/V title's sound is apiav's, whose SDL has no ALSA: it writes
+        # the pipe itself (box.sh: at its own rate); the game's Python is mute
+        AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
+        AV_SOUND="SDL_AUDIODRIVER=disk SDL_AUDIO_DRIVER=disk SDL_DISKAUDIOFILE=$PAD_BOX/audio.fifo SDL_AUDIO_DISK_OUTPUT_FILE=$PAD_BOX/audio.fifo SDL_AUDIO_DISK_TIMESCALE=0"
+    fi
 else
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
 fi
@@ -226,7 +233,7 @@ fi
 RUN="runuser -u $AP_USER -- env -i PATH=$(dirname "$GPY"):/usr/local/bin:/usr/bin:/bin HOME=$AP_RIG USER=$AP_USER LANG=C.UTF-8 DISPLAY=$DISP $AUDIO_ENV AP_LOG=$AP_RIG/rig.log AP_TITLE_FILE=$AP_RIG/window_title${AP_WIRE_LOG:+ AP_WIRE_LOG=$AP_WIRE_LOG}"
 if [ -n "$AV" ]; then
     cd "$GM${ADIR#$G}" || exit 1
-    \$RUN LD_LIBRARY_PATH=$AP_AV/lib GST_PLUGIN_SYSTEM_PATH=$AP_AV/lib/gstreamer-1.0 \\
+    \$RUN $AV_SOUND LD_LIBRARY_PATH=$AP_AV/lib GST_PLUGIN_SYSTEM_PATH=$AP_AV/lib/gstreamer-1.0 \\
         GST_REGISTRY=$AP_RIG/gst-registry.bin AP_FIFO=$AP_RIG/input $AV_PRELOAD $AV > "$AP_RIG/apiav.out" 2>&1 &
     sleep 2
 fi

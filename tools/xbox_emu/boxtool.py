@@ -5,8 +5,10 @@
     links <cache> <folder>...   the files of the folders that are hard links
                                 into the cache: "<path>\\t<path in the cache>"
     relink <list>               make those links again; exit 3 names what is gone
+    unrepair <pid>...           take their TCP sockets out of repair mode
     alsa <fifo> <out>           an ALSA configuration that plays into the FIFO
 """
+import ctypes
 import fcntl
 import os
 import socket
@@ -67,6 +69,39 @@ def relink(path):
     return 0
 
 
+def unrepair(pids):
+    """criu --leave-stopped hands a game back with its TCP sockets still in
+    repair mode, where every read fails with EPERM (Hot Wheels' A/V program
+    quit over it).  Switch it off, before the game goes on."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    seen = set()
+    for pid in map(int, pids):
+        try:
+            names = os.listdir("/proc/%d/fd" % pid)
+            pidfd = libc.syscall(434, pid, 0)                   # pidfd_open
+        except OSError:
+            continue
+        for n in names if pidfd >= 0 else ():
+            try:
+                what = os.readlink("/proc/%d/fd/%s" % (pid, n))
+            except OSError:
+                continue
+            if not what.startswith("socket:") or what in seen:
+                continue
+            seen.add(what)
+            fd = libc.syscall(438, pidfd, int(n), 0)            # pidfd_getfd
+            if fd < 0:
+                continue
+            with socket.socket(fileno=fd) as s:
+                if s.family in (socket.AF_INET, socket.AF_INET6) and s.type == socket.SOCK_STREAM:
+                    try:
+                        s.setsockopt(socket.IPPROTO_TCP, 19, 0)     # TCP_REPAIR off
+                    except OSError:
+                        pass            # a listening one was never in it
+        if pidfd >= 0:
+            os.close(pidfd)
+
+
 def alsa(fifo, out):
     sys.path.insert(0, os.path.join(HERE, "..", "pbio_emu"))
     import pbioaudio
@@ -86,6 +121,8 @@ def main(argv):
                 print("%s\t%s" % (p, c))
     elif cmd == "relink":
         return relink(args[0])
+    elif cmd == "unrepair":
+        unrepair(args)
     elif cmd == "alsa":
         alsa(*args)
     else:

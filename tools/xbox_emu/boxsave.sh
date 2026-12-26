@@ -42,6 +42,7 @@ box_say_free $((MEM + MEM / 4 + 700000000)) || { rm -rf "$STAGE"; exit 1; }
 
 thaw() {                    # go on, except what was paused when we came
     local p
+    python3 "$XBOX_TOOLS/boxtool.py" unrepair $(box_procs)
     for p in $(box_procs); do
         case " $PAUSED " in *" $p "*) ;; *) kill -CONT "$p" 2>/dev/null ;; esac
     done
@@ -85,6 +86,8 @@ tar -C / --anchored --no-wildcards -X "$STAGE/skip" -cf "$STAGE/files.tar" --war
     -T "$STAGE/dirs" 2> "$STAGE/tar.err" ||
     { echo "The game's files could not be saved."; tail -3 "$STAGE/tar.err"; exit 1; }
 thaw
+# runuser stops itself when it finds its program stopped: once more for those
+( sleep 0.5; thaw ) &
 # criu's names for files the game holds open but has deleted: in the save now
 for d in "${HAVE[@]}"; do find "$d" -name 'link_remap.*' -delete 2>/dev/null; done
 rm -f "$STAGE/img/dump.log" "$STAGE/tar.err" "$STAGE/skip"

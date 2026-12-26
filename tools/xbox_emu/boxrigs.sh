@@ -51,7 +51,7 @@ box_say_free() {            # <bytes needed>: 0 = that much is free under R_ROOT
 # played only on a run with sound
 box_sound() {               # <audio 0|1>
     local a=(--fifo "$BOX/audio.fifo" --rig "$BOX")
-    [ -s "$BOX/audio.rate" ] && a+=(--rate "$(cat "$BOX/audio.rate")")
+    [ -s "$BOX/audio.rate" ] && a+=(--rate $(cat "$BOX/audio.rate"))
     pkill -f "(box_sound|pbioaudio\.py) --fifo $BOX/audio\.fifo " 2>/dev/null
     if [ "$1" = 1 ]; then
         [ -n "${PAD_AUDIO_CTL:-}" ] && a+=(--ctl "$PAD_AUDIO_CTL")

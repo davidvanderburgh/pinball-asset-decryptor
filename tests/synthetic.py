@@ -629,6 +629,9 @@ def make_ext2_fs(files, fs_blocks=512):
         write_inode(ino, 0x4000 | 0o755, len(data), alloc_blocks(data))
 
     assert next_block[0] <= fs_blocks, "make_ext2_fs: filesystem full"
+    # what a build may still add to it
+    struct.pack_into("<I", img, 1024 + 0x0C, fs_blocks - next_block[0])     # free_blocks_count
+    struct.pack_into("<H", img, 2 * BS + 12, fs_blocks - next_block[0])     # the group's own count
     return bytes(img)
 
 
@@ -815,14 +818,16 @@ def make_spike1_picture_elf(hooks):
 
 
 def make_spike1_card(out_path, game_dir="GAME_LE", game_elf=None,
-                     **image_kwargs):
+                     fs_blocks=1000, **image_kwargs):
     """A complete synthetic Spike 1 card: the fixed MBR/EBR signature with a
     real ext2 filesystem on the first logical partition holding
     ``<game_dir>/image.bin`` (from :func:`make_spike1_image_bin`) and a valid
     ``/spk/index/<game_dir>-0_1.sidx``.  Returns ``(out_path, expected,
     image_bin)`` — enough to run extract_all / write_image / revert_assets
     end to end without a multi-GB fixture.  ``pictures=True`` appends the
-    DMD picture area of :func:`add_spike1_pictures` (PAD-870)."""
+    DMD picture area of :func:`add_spike1_pictures` (PAD-870).
+    *fs_blocks* is the partition in 1 KB blocks: what the files leave of it
+    is the room a build has."""
     pictures = image_kwargs.pop("pictures", False)
     image_bin, expected = make_spike1_image_bin(**image_kwargs)
     if pictures:
@@ -834,7 +839,7 @@ def make_spike1_card(out_path, game_dir="GAME_LE", game_elf=None,
         "%s/image.bin" % game_dir: image_bin,
         "%s/game" % game_dir: game_elf or b"\x7fELF" + b"\x00" * 60,
         "spk/index/%s-0_1.sidx" % game_dir: sidx,
-    })
+    }, fs_blocks=fs_blocks)
     make_spike1_mbr(out_path)
     with open(out_path, "r+b") as f:
         f.seek((16384 + 8) * 512)       # first logical partition

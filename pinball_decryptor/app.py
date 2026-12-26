@@ -3099,6 +3099,15 @@ class App:
         extras = service('network') if callable(service) else None
         return extras.get('error', '') if extras is not None else ''
 
+    def _refuses_other_game(self, original, assets_dir):
+        """PAD-2515: the build's first check refuses this card as another
+        game's, so there is nothing to ask about it."""
+        try:
+            return bool(self._current_mfr.refuses_other_game(
+                original, assets_dir))
+        except Exception:                               # noqa: BLE001
+            return False
+
     def _start_write(self, chain_flash_device=None, again=False,
                      chain_flash_verify=True, chain_flash_keep_data=False,
                      chain_flash_full_check=False,
@@ -3300,9 +3309,11 @@ class App:
         # card silently drops every mod that was baked into the first one.
         from .core.extract_source import other_card_recorded
         other = other_card_recorded(assets_dir, original)
-        if other and not again and not messagebox.askyesno(
-                OTHER_CARD_TITLE,
-                other_card_message(assets_dir, other, original)):
+        if (other and not again
+                and not self._refuses_other_game(original, assets_dir)
+                and not messagebox.askyesno(
+                    OTHER_CARD_TITLE,
+                    other_card_message(assets_dir, other, original))):
             return
 
         # Simon (2026-12-21): a replacement whose file can't be found stays in the

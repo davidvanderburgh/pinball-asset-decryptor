@@ -871,7 +871,9 @@ def test_stern_write_preflight(tmp_path, monkeypatch):
         assert mfr.write_preflight(card) == (
             "This card can't be built for a 16 GB SD card on this computer: "
             "growing the games partition isn't available on macOS yet.")
-        mfr.set_era("spike1")
+        mfr.set_era("spike1")          # PAD-2515: its own check, which knows no card sizes
+        assert "no Spike 1 game" in mfr.write_preflight(card)
+        mfr.set_era("whitestar")
         assert mfr.write_preflight(card) is None
     finally:
         mfr.set_era(era)

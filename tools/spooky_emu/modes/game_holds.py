@@ -94,7 +94,11 @@ HOLDS = {
                   "toon_bull", "toon_barber", "toon_satan", "toon_baseball", "toon_punch", "toon_amuck",
                   "toon_earthquake"),
     },
+    # pinHeck (pinheck/padheck.c): the game's one "a mode is running" mark, so all of them or none (WHOLE)
+    "jetsons": {}, "dominos": {}, "rob_zombie": {},
 }
+#: games that hold all of their modes and multiballs or none: their program names none of them
+WHOLE = ("jetsons", "dominos", "rob_zombie")
 
 #: the three settings (JJP's keys and words)
 KEYS = ("game_modes", "hold_multiballs", "allow_game_modes")
@@ -120,10 +124,19 @@ def offered(port):
     return table(port) is not None
 
 
-def why_not(port):
-    """Why *port*'s game cannot, or None when it can."""
-    if offered(port):
+def not_here(port):
+    """The settings of :data:`KEYS` that *port*'s game has not."""
+    if not offered(port):
+        return KEYS
+    return KEYS[1:] if port["game"] in WHOLE else ()
+
+
+def why_not(port, k="game_modes"):
+    """Why *port*'s game cannot do *k*, or None when it can."""
+    if k not in not_here(port):
         return None
+    if offered(port):
+        return "its program does not tell its modes and multiballs apart, so game_modes holds off all of them"
     p = port or {}
     return WHY_GAME.get(p.get("game")) or WHY_ENGINE.get(p.get("engine")) or WHY
 
@@ -170,7 +183,7 @@ def problem(kind, value, port):
 def cfg_lines(port):
     """The staged title.cfg's lines: the names, with commas between."""
     t = table(port)
-    if not t:
+    if not t:                                       # none, or all by the game's own mark (WHOLE)
         return []
     return ["held_game = %s" % port["game"],
             "held_modes = %s" % ", ".join(t.get("modes", ())),

@@ -495,15 +495,15 @@ def keys_not_here(port):
         out.add("in_place_of")
     if port is not None and port.get("framework") not in START_HOLD_FRAMEWORKS:
         out.add("start_hold")
-    if port is not None and not GH.offered(port):
-        out.update(GH.KEYS)                      # PAD-2487: game_holds.WHY* say why
+    if port is not None:
+        out.update(GH.not_here(port))            # PAD-2487: game_holds.why_not says why
     return out
 
 
 def why_not(k, port):
     """PAD-2367: the reason in :data:`CANNOT` why *port*'s game cannot do *k*, or None."""
     if k in GH.KEYS and port is not None and engine(port) != "padrules":    # parity: _PR_WHY has Spike 1's and Chicago Gaming's reasons
-        return GH.why_not(port)                   # PAD-2487
+        return GH.why_not(port, k)                # PAD-2487
     return next((why for keys, so, why in CANNOT if k in keys and port is not None and so(port)), None)
 
 

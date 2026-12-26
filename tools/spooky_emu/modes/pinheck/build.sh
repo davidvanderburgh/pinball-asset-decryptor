@@ -22,6 +22,7 @@ for k in hooks.LINK_KEYS:
         out.append("--defsym=GAME_%s=0x%X" % (k, t[k]))
 flags = ["-DTEXT_ABI_AMH"] if t.get("text_abi") == "amh" else []
 flags += ["-DPLUNGE_POWER"] if t["plunge_power"] else []
+flags += ["-DHOLD_ENABLE"] if t["hold_kind"] == "enable" else []
 print(" ".join(flags + ["-Wl," + o for o in out]))
 PY
 )

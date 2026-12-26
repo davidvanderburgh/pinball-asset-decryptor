@@ -79,10 +79,11 @@ def runtime(stem):
         b = f.read()
     magic, ver, entry, data, run = struct.unpack_from("<5I", b)
     link = struct.unpack_from("<I", b, 20)[0] if ver >= 2 else 0      # PAD-2134: pad_link_send
+    gate, read = struct.unpack_from("<2I", b, 24) if ver >= 3 else (0, 0)       # PAD-2487
     t = H.HOOKS[stem]
     if magic != HEAD_MAGIC or entry < t["free_flash"] or data != t["free_flash"] + _align(len(b)):
         raise Refused("%s is not a padheck runtime for %s" % (p, stem))
-    return b, dict(version=ver, entry=entry, data=data, run=run, link_send=link)
+    return b, dict(version=ver, entry=entry, data=data, run=run, link_send=link, gate=gate, mode_read=read)
 
 
 def _align(n, a=256):
@@ -312,7 +313,8 @@ def spike2_rules(m, port, fn, place=(0, 0, 0, 0)):
             raise Refused("%s: sound_at %s is not a sound of this game (three letters/digits, SFX/_F?/xxx.wav)" % (fn, snd))
         at.append(struct.pack("<H", min(_int(secs), 0xFFFF)) + snd.encode("ascii").ljust(4, b"\0") + b"\0\0")
     pat = (m.get("lamp_pattern") or "").strip().lower()
-    rules = (1 if (m.get("points_ladder") or "").strip() == "rising" else 0) | \
+    rules = {"end": 32, "ignore": 64}.get((m.get("game_modes") or "").strip().lower(), 0) | \
+            (1 if (m.get("points_ladder") or "").strip() == "rising" else 0) | \
         (2 if (m.get("start_needs") or "").split()[-1:] == ["ball"] else 0) | \
         (4 if (m.get("multiball_until") or "").strip() == "last_ball" else 0) | \
         (8 if _words(m.get("multiball")) and (m.get("auto_launch") or "yes").strip().lower() != "no" else 0) | \
@@ -551,6 +553,8 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=()):
     snd = pack_sounds(sounds, port, title) if sounds else b""
     data = pack_data(modes, port, off) + pack_levels(modes, title) + snd + pack_blocks(modes, port)
     data = with_coop(data, title)
+    gates, patches = hold_gates(stock, stem, t, head, head["data"] + len(data)) if modes and not off else (b"", [])
+    data += gates
     base = t["free_flash"] - H.FLASH
     end = head["data"] - H.FLASH + len(data)
     if base < len(stock) or end > H.FLASH_SIZE:
@@ -568,6 +572,8 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=()):
             raise Refused("%s: no call of the game's link_send found" % stem)
         for a, op in sites:
             struct.pack_into("<I", out, a - H.FLASH, _jump(op, head["link_send"]))
+    for a, w in patches:
+        struct.pack_into("<I", out, a - H.FLASH, w)
     try:
         S.apply(out, own, stem, t["add_score"])
     except ValueError as e:
@@ -584,6 +590,37 @@ SND_ENTS = 48                   # game sounds with a sound of the person's
 SND_SHOTS = 32
 SND_TURN, SND_RANDOM, SND_JUKEBOX = 0, 1, 2
 NAME_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def hold_gates(stock, stem, t, head, at):
+    """PAD-2487: (code, [(address, word)]): the game's own mode starts sent through the runtime, which holds them off
+    while a mode of ours runs.  *at* is where the code goes (word aligned: the packed data is)."""
+    if not (t["hold_calls"] or t["hold_reads"]):
+        return b"", []
+    if not head.get("gate"):
+        raise Refused("the mode runtime for %s is too old to hold the game's modes off: build it again (build.sh)" % stem)
+    patches, code, names = [], b"", b""
+    where = at + 32 * len(t["hold_calls"])              # the names follow the stubs, 8 words each
+    for site, start, refuse, name in t["hold_calls"]:
+        if H.word(stock, site) != H.jal(start):
+            raise Refused("%s: %08X does not call %08X" % (stem, site, start))
+        patches.append((site, H.jal(at + len(code))))
+        n = where + len(names)
+        lui = lambda reg, v: 0x3C000000 | (reg << 16) | (v >> 16)               # noqa: E731
+        ori = lambda reg, v: 0x34000000 | (reg << 21) | (reg << 16) | (v & 0xFFFF)     # noqa: E731
+        code += struct.pack("<8I", lui(24, start), ori(24, start), lui(25, n), ori(25, n), lui(3, refuse),
+                            ori(3, refuse), _jump(2, head["gate"]), 0)
+        names += name.encode("ascii") + b"\0"
+    for site in t["hold_reads"]:
+        if H.word(stock, site) != _status_read(t):
+            raise Refused("%s: %08X does not read the running mode" % (stem, site))
+        patches.append((site, H.jal(head["mode_read"])))
+    return code + names + b"\0" * (-len(names) % 4), patches
+
+
+def _status_read(t):
+    """The word a hold_reads site has in the stock program: lbu $v1, hold_status($gp)."""
+    return 0x93830000 | ((t["hold_status"] - t["gp"]) & 0xFFFF)
 
 
 def _jump(op, target):
@@ -794,6 +831,9 @@ def stock_of(prg):
             if ver >= 2 and link:                       # PAD-2134: the link_send calls put back
                 for a, op in _jumps_to(s, t["size"], link):
                     struct.pack_into("<I", s, a - H.FLASH, _jump(op, t["link_send"]))
+            for a, w in [(c[0], H.jal(c[1])) for c in t["hold_calls"]] + \
+                    [(a, _status_read(t)) for a in t["hold_reads"]]:            # PAD-2487
+                struct.pack_into("<I", s, a - H.FLASH, w)
             return bytes(S.restore(s, stem, t["add_score"]))
     return prg
 

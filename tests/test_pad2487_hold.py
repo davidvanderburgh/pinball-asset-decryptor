@@ -356,3 +356,18 @@ def test_the_godot_hold_has_a_door_for_every_name_on_the_lists():
         if game == "legends_of_tera":
             named |= toons
         assert named == set(GH.names({"game": game})), game
+
+
+def test_pinheck_holds_all_of_its_modes_or_none():
+    ph = _load("pad_pinheck_t2487", os.path.join(MODES, "pinheck", "pinheck.py"))
+    hooks = _load("pad_pinheck_hooks_t2487", os.path.join(MODES, "pinheck", "hooks.py"))
+    ports = [MK.load_port(f) for f in _ports()]
+    ports = [p for p in ports if p["engine"] == "pinheck"]
+    assert sorted(set(p["game"] for p in ports)) == sorted(GH.WHOLE)
+    for port in ports:
+        assert "game_modes" not in MK.keys_not_here(port)
+        for k in ("hold_multiballs", "allow_game_modes"):
+            assert k in MK.keys_not_here(port) and "holds off all of them" in MK.why_not(k, port)
+        t = hooks.HOOKS[port["prg"]]
+        assert t["hold_status"] and t["hold_kind"] == ("enable" if port["game"] == "rob_zombie" else "mode")
+        assert ph.runtime(port["prg"])[1]["gate"]

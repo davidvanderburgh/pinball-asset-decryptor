@@ -776,6 +776,12 @@ class Manufacturer(ABC):
                         output_path=None, update=None, prereqs=None):
         return None
 
+    # PAD-2515: does write_preflight refuse this card because it is another
+    # game than the project's?  Then the app does not ask "Build anyway?"
+    # about the card first.  Called on the UI loop: a quick look only.
+    def refuses_other_game(self, original_path, assets_dir):
+        return False
+
     def force_write_ext(self, name):
         """Return *name* guaranteed to end with :meth:`write_output_ext`.
 

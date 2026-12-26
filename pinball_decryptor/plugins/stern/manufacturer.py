@@ -1789,7 +1789,9 @@ class SternManufacturer(Manufacturer):
         (card_size.size_fixed), which builds each card at its own size."""
         if self._era == "spike3":  # parity: dispatch, its encrypted card has its own room check
             return self._spike3_preflight(original_path, assets_dir)
-        # parity: gap, not ported yet: build pre-flight card check on Spike 1
+        if self._era == "spike1":  # parity: dispatch, its sounds go in one file and its partitions never grow
+            return self._spike1_preflight(original_path, assets_dir, prereqs)
+        # parity: SAM and Whitestar are ROM machines: a build is one file, with no card partition to run out of
         if self._era != "spike2":
             return None
         why = _spike2_spk.not_a_card_words(original_path)     # PAD-1644
@@ -1845,6 +1847,36 @@ class SternManufacturer(Manufacturer):
         except Exception:  # noqa: BLE001 - the build's own pre-flight decides
             return None
         return None
+
+    def refuses_other_game(self, original_path, assets_dir):
+        # parity: another game's card is asked about on the others, Spike 1's numbered sounds would land wrong
+        if self._era != "spike1":
+            return False
+        from . import spike1_room
+        return spike1_room.is_other_game(original_path, assets_dir)
+
+    def _spike1_preflight(self, original_path, assets_dir, prereqs=None):
+        """PAD-2515: a card with no Spike 1 game on it, another game than the project's, or one the
+        project's longer sounds and modes don't fit. ``None`` when it may go on, and when it can't be told.
+        The build checks the converted sounds again before it copies the card (spike1._check_card)."""
+        from . import spike1_room as room, spike1_video_modes
+        from .pipeline import _not_a_card
+        try:
+            sounds, unmeasured = room.assigned_sounds(assets_dir) if assets_dir else ([], 0)
+            try:
+                modes = bool(assets_dir and spike1_video_modes.plan(original_path, assets_dir))
+            except spike1_video_modes.Spike1VideoModeError:
+                modes = False               # the build says why
+            why = room.check(original_path, assets_dir, sounds, modes, at_least=bool(unmeasured))
+            if not why:
+                return None
+            if not room.too_big(why):
+                return _not_a_card(original_path, why)
+            if self._copies_whole_known(prereqs) is False or not room.can_grow():
+                return None                 # nothing goes on longer here: the build cuts the sounds
+            return why
+        except Exception:  # noqa: BLE001 - the build's own check decides
+            return None
 
     def _spike3_preflight(self, original_path, assets_dir):
         """PAD-2509: the bigger SD card the build is asked for, when this card or this computer

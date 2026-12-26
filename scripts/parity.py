@@ -351,6 +351,8 @@ CORE_ROWS = [
     ("Score feed", _score_feed),
     ("Mode boards", _mode_boards),
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2
+    ("Room on the card checked before a build starts",             # PAD-176, PAD-2380, PAD-2515
+     lambda mfr: _on(mfr, "spike2", "spike3", "spike1")),
     ("Machine screen", _core("machine_screen")),        # PAD-2503 every maker with remote access but CGC
     ("Phone page", _core("phone_page")),
     ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
@@ -506,6 +508,8 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Room on the card checked before a build starts", {"AP", "PB", "Pedretti", "Spooky"},
+     "a build there is an update file that can be any size, so there is no card for it to outgrow (PAD-2515)"),
     ("Flash", {"AP", "BoF", "DP", "PB", "Pedretti"},
      "these games update from a USB stick, so there is no card to flash (PAD-2504)"),
     ("Direct card access", {"Spooky"},

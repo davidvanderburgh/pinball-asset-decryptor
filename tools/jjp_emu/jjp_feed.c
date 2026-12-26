@@ -146,6 +146,7 @@ static void feed_word(const char *v, char *out, size_t cap)
 }
 
 /* 1 when the cfg asks for the feed and its address is one the thread can post to, or names a mode board (PAD-2293) */
+#include "jjp_room_lights.h"            /* PAD-2529: room lights, beside the feed or alone */
 static int feed_load_address(void);
 static int feed_load(const char *dir)
 {
@@ -153,7 +154,10 @@ static int feed_load(const char *dir)
     snprintf(path, sizeof path, "%s/" FEED_CFG, dir);
     FILE *f = fopen(path, "r");
     if (!f) return 0;
-    while (fgets(line, sizeof line, f)) {
+    for (int whole = 1, start; fgets(line, sizeof line, f); ) {
+        start = whole;
+        whole = strchr(line, '\n') != NULL;
+        if (!start) continue;                         /* PAD-2529: the rest of a line longer than any of the feed's */
         if (!strncmp(line, "feed ", 5)) feed_word(line + 5, feed.url, sizeof feed.url);
         else if (!strncmp(line, "title ", 6)) feed_word(line + 6, feed.title, sizeof feed.title);
         else if (!strncmp(line, "port ", 5)) feed_word(line + 5, feed.port_name, sizeof feed.port_name);
@@ -172,15 +176,17 @@ static int feed_load(const char *dir)
     for (unsigned b = 0; b < mb.n; b++)
         lg("mode boards: runs of \"%s\" are posted to http://%s:%u as \"%s\"", mb.b[b].mode, mb.b[b].host, mb.b[b].port,
            mb.b[b].machine);
+    jl_load(dir);                                     /* PAD-2529: before the feed says it has no address */
     feed.post = feed_load_address();
     if (!feed.post) { feed.live = 0; *feed.campaign = 0; }
-    return feed.post || mb.n;
+    return rl.n || feed.post || mb.n;
 }
 
 /* 1 when the feed itself is on and can be posted to */
 static int feed_load_address(void)
 {
     if (feed.off) { lg("score feed: off (%s says so)", FEED_CFG); return 0; }
+    if (!*feed.url && rl.n) return 0;                 /* PAD-2529: the lights alone */
     if (!*feed.url) { lg("score feed: off - %s names no address", FEED_CFG); return 0; }
     if (!feed_parse_url(feed.url, feed.host, sizeof feed.host, &feed.port, feed.path, sizeof feed.path)
         || inet_pton(AF_INET, feed.host, &feed.ip) != 1) {
@@ -752,6 +758,7 @@ static void *feed_watch(void *arg)
 
 /* After load_modes: arm it when scorefeed.cfg asks (a card of only this too).  hook_add is jjpmodes.c's; the
  * hook lists are set up by the game's static constructors, so it waits for HookGameStart_'s. */
+static int jl_hk_tilt(void *a) { (void)a; jl_tilt(); return 0; }
 static int feed_hook_ready(const char *hook);
 static int hook_add(const char *hook, void *fn, const char *name);
 static void feed_install(const char *dir)
@@ -783,7 +790,12 @@ static void feed_install(const char *dir)
         if (pthread_create(&t, NULL, feed_watch, NULL) == 0) pthread_detach(t);
     }
     feed.armed = 1;
-    if (!feed.post) { lg("mode boards: armed (no score feed)"); return; }
+    {                                                            /* PAD-2529 */
+        int (*balls)(void) = (int (*)(void))sym("_Z28mb_get_logical_balls_in_playv");
+        if (!balls) balls = (int (*)(void))sym("_Z20mb_get_balls_in_playv");
+        jl_arm(balls, rl.n && hook_add("HookTilt_", (void *)jl_hk_tilt, "pad room lights tilt"));
+    }
+    if (!feed.post) { if (mb.n) lg("mode boards: armed (no score feed)"); return; }
     lg("score feed: armed - each game's final scores are posted to %s%s (game end: %s; players %s)", feed.url,
        feed.live ? ", and each thing that happens while a game is played" : "",
        attract ? "the game's attract hook" : "back to the attract state", feed_num_players ? "counted by the game" : "seen up");

@@ -39,8 +39,11 @@ static int f_state(void) { return g_state; }
 static int f_inplay(void) { return g_inplay; }
 static int g_left = 2;                      /* balls left after this one, for the player up */
 static int f_left(void) { return g_left; }
+static int g_balls = 1;                      /* PAD-2529: balls in play */
+static int f_balls(void) { return g_balls; }
 static void *sym(const char *name)
 {
+    if (!strcmp(name, "_Z28mb_get_logical_balls_in_playv")) return (void *)f_balls;
     if (!strcmp(name, "_Z22score_get_player_scorei")) return (void *)f_score;
     if (!strcmp(name, "_Z23game_flow_get_player_upv")) return (void *)f_up;
     if (!strcmp(name, "_Z25game_flow_get_num_playersv")) return (void *)f_players;
@@ -140,6 +143,13 @@ int main(int argc, char **argv)
             feed_board_result(name, 48, p, pts, won, ms, w[0] == 'n' ? "the player has a handicap" : NULL);
         }
         else if (!strcmp(w, "zero")) memset(g_score, 0, sizeof g_score);
+        else if (!strcmp(w, "balls")) g_balls = (int)a;
+        else if (!strcmp(w, "tilt")) run("HookTilt_");
+        else if (!strcmp(w, "play")) {                      /* a game's sound, by its name */
+            char name[96] = "";
+            sscanf(line, "play %95s", name);
+            if (jl_is_jackpot(name)) jl_jackpot();
+        }
         else if (!strcmp(w, "sleep")) usleep((useconds_t)(a * 1000));
     }
     fclose(f);

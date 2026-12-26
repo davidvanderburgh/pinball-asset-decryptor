@@ -3233,6 +3233,8 @@ static int sg_recent_sample(void *smp)
     for (int k = 0; k < 16; k++) if (sg_recent[k] == smp && t - sg_recent_at[k] < 3000) return 1;
     return 0;
 }
+static void jl_voice(void *v);                  /* PAD-2529: room lights, by the feed below */
+static int jl_wants_sounds(void);
 static void lsh_sound(void *v, int stream);     /* PAD-2139: light shows (jjp_lights.c) */
 static volatile int lsh_ses_ready;              /* PAD-2139: media_loader listed the game's se_ */
 static void *lsh_ptr(void);
@@ -3249,6 +3251,7 @@ static const char *sg_name(void *v, int stream)
 static int sg_start(void *v, int stream)
 {
     sg_real();
+    if (!stream && sg_ours <= 0) jl_voice(v);        /* PAD-2529: before a swap, so a jackpot of a file of ours is one too */
     if (stream) ps_stream_start(v);                  /* PAD-2134 */
     else if (sg_ours <= 0) ps_swap(v);               /* PAD-2134: the music mode's file, before it plays */
     pthread_mutex_lock(&sg_mu);
@@ -4158,6 +4161,7 @@ static void *media_load(void *arg)
     want |= ps_on;                              /* PAD-2134: the music modes' files, the shots' and attract sounds */
     want |= ac_spoken;                          /* PAD-2138: the spoken scores' words */
     want |= nmj_on;                             /* PAD-2467: the players' names, spoken */
+    want |= jl_wants_sounds();                  /* PAD-2529: room lights know a jackpot by its sound */
     if (!want) return NULL;
     al_load_sample_ = sym("al_load_sample");
     se_csi = sym("_ZN11SoundEffect23create_sample_instancesEPKc");
@@ -10162,7 +10166,7 @@ static void watch_only(void)
     attract_state = last_state = state_get();
     lg("no modes to run; logging the game's events only (ball-in-play state %d, now %d)", ingame_state, attract_state);
     watching = 1;
-    if (nmj_on) {                        /* PAD-2467: the names' voices, once the game's sounds are in */
+    if (nmj_on || jl_wants_sounds()) {   /* PAD-2467: the names' voices, once the game's sounds are in; PAD-2529 */
         pthread_t mt;
         if (pthread_create(&mt, NULL, media_loader, NULL) == 0) pthread_detach(mt);
     }
@@ -11348,6 +11352,25 @@ static int feed_hook_ready(const char *hook)
     return list && *(int *)((char *)list + 8) == 0x45;
 }
 #include "jjp_feed.c"                     /* PAD-2101: the score feed */
+
+/* PAD-2529: a voice of the game's starting: is it one of the sounds that say a jackpot?  The se_ are found once, when
+ * media_loader has listed them. */
+static int jl_wants_sounds(void) { return rl.n && jl.n_names; }
+static void jl_voice(void *v)
+{
+    static uintptr_t se[JL_SOUNDS];
+    static int nse = -1;
+    if (!jl.armed || !jl.n_names || !lsh_ses_ready || !sga.get_sample || se_sample_off <= 0) return;
+    if (nse < 0) {
+        int n = 0;
+        for (int i = 0; i < nses && n < JL_SOUNDS; i++) if (jl_is_jackpot(ses[i].name)) se[n++] = ses[i].addr;
+        nse = n;
+        lg("room lights: %d of %d jackpot sounds are in this game", n, jl.n_names);
+    }
+    void *smp = sga.get_sample(v);
+    for (int i = 0; smp && i < nse; i++)
+        if (*(void **)(se[i] + (uintptr_t)se_sample_off) == smp) { jl_jackpot(); return; }
+}
 #include "jjp_photos.c"                   /* PAD-2466: a photo beside a high score, between games */
 
 /* ---- PAD-2467: the players' names --------------------------------------------------------------------------

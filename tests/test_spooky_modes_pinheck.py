@@ -682,3 +682,29 @@ def test_pinheck_refuses_a_mode_whose_balls_wait_for_the_plunge(mk, port):
     assert any("launches a mode's balls itself" in p
                for p in mk.ball_problems("m.mode", dict(multiball="2", auto_launch="no"), port))
     assert not mk.ball_problems("m.mode", dict(multiball="2", auto_launch="yes"), port)
+
+
+def test_a_variable_change_runs_its_blocks_and_draws_the_gauge(ph, mk, port):
+    """PAD-2369: When a variable changes (any change, or to one value) and the gauge, a line of characters."""
+    num = lambda v: {"k": "num", "v": v}                    # noqa: E731
+    prog = {"vars": [{"name": "n", "reset": "mode"}], "timers": [], "scripts": [
+        {"hat": {"kind": "shot", "shot": "switch_20", "when": "idle"}, "do": [{"op": "start_mode"}]},
+        {"hat": {"kind": "any_shot"}, "do": [{"op": "change", "var": "n", "by": num(1)}]},
+        {"hat": {"kind": "var_changed", "var": "n", "test": "any", "value": 0, "when": "running"}, "do": [
+            {"op": "hud_gauge", "value": {"k": "var", "name": "n"}, "count": 6, "color": "#ff6000"}]},
+        {"hat": {"kind": "var_changed", "var": "n", "test": "is", "value": 2, "when": "running"}, "do": [
+            {"op": "log", "text": "two"}]}]}
+    g = _game(ph, port, [_blocks_mode(mk, port, prog)])
+    _ball(g)
+    g.switch(20)
+    g.tick(100)
+    assert "the gauge shows" not in g.log                   # its start value is no change
+    g.switch(10)
+    g.tick(100)
+    assert "BLK: the gauge shows 1 of 6" in g.log and "BLK says: two" not in g.log
+    g.switch(10)
+    g.tick(100)
+    assert "BLK: the gauge shows 2 of 6" in g.log and g.log.count("BLK says: two") == 1
+    g.switch(10)
+    g.tick(100)
+    assert "BLK: the gauge shows 3 of 6" in g.log and g.log.count("BLK says: two") == 1

@@ -230,6 +230,43 @@ else
     bad "8c Halloween again ($(ls "$G" | tr '\n' ' '), owner $(cat "$P/home_owner" 2>&1))"
 fi
 
+# 8d-8g PAD-2500: an update installed over a two-game multi-boot (its pad/ replaces pad/): both games keep their scores.
+# Ultraman's wait in pad/home_ultraman, Halloween's are in /game.  $1 = what the last power cut left
+again() {
+    rm -rf "$T/kept"; cp -a "$T/game" "$T/kept"
+    setup
+    rm -rf "$T/game"; mv "$T/kept" "$T/game"
+    mkdir -p "$S/b0/config" "$S/d1/config"
+    printf 'title=b0 ultraman\ntitle=b1 halloween_78\ntitle=b2 halloween_78\nown=*.config *.json\nseed=highscores.config config/default_highscores.config\n' >> "$S/spk.conf"
+    case "${1:-}" in
+    before) mv "$P" "$P.old" ;;                         # between the two renames
+    after) mv "$P" "$P.old"; mv "$S" "$P" ;;            # the new one is in, the old one's scores are not over yet
+    esac
+    run >/dev/null
+}
+for cut in "" before after; do
+    again $cut
+    if [ "$(started)" = "$P/b1/uptest/main.x86_64 $U -force-glcore" ] && [ "$(cat "$G/highscores.config")" = "h78 scores" ] \
+        && [ "$(cat "$P/home_ultraman/highscores.config" 2>&1)" = "um scores" ] && [ "$(cat "$P/home_owner" 2>&1)" = halloween_78 ] \
+        && [ ! -e "$P.old" ]; then
+        ok "8d installed again${cut:+, power lost $cut the new one was in}: both games keep their scores"
+    else
+        bad "8d installed again ${cut:-whole} (/game '$(cat "$G/highscores.config" 2>&1)', parked '$(cat "$P/home_ultraman/highscores.config" 2>&1)', owner $(cat "$P/home_owner" 2>&1))"
+        mkdir -p "$P/home_ultraman"; echo "um scores" > "$P/home_ultraman/highscores.config"      # the next case starts whole
+        echo "h78 scores" > "$G/highscores.config"; echo halloween_78 > "$P/home_owner"
+    fi
+done
+# never swapped (no home_owner): /game's files are the OLD first game's, whatever the new first game is
+rm -rf "$P/home_ultraman" "$P/home_owner"; echo "um scores" > "$G/highscores.config"
+rm -rf "$T/kept"; cp -a "$T/game" "$T/kept"; setup; rm -rf "$T/game"; mv "$T/kept" "$T/game"
+printf 'title=b0 halloween_78\ntitle=b1 halloween_78\ntitle=b2 ultraman\nown=*.config *.json\n' >> "$S/spk.conf"
+run >/dev/null
+if [ "$(cat "$P/home_ultraman/highscores.config" 2>&1)" = "um scores" ] && [ ! -e "$G/highscores.config" ]; then
+    ok "8e the first game changed: the old first game's scores are still its own"
+else
+    bad "8e the first game changed ($(ls "$G" | tr '\n' ' '), owner $(cat "$P/home_owner" 2>&1))"
+fi
+
 # 9 PAD-1309: padmenu.so beside the menu -> the game starts with it first in LD_PRELOAD and
 #   told its board and the coin door's BACK (spk.conf B=)
 : > "$P/padmenu.so"

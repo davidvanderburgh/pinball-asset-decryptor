@@ -472,6 +472,1143 @@
   "Attract",
   "Scene"
  ],
+ "game_shows": {
+  "AirTargetsCompleted": "AirTargetsCompleted.lightshow",
+  "FlankLeftAward": "FlankLeftAward.lightshow",
+  "FlankLeftAward1": "FlankLeftAward1.lightshow",
+  "FlankLeftAward2": "FlankLeftAward2.lightshow",
+  "FlankLeftAward3": "FlankLeftAward3.lightshow",
+  "FlankLeftComplete": "FlankLeftComplete.lightshow",
+  "FlankRightAward": "FlankRightAward.lightshow",
+  "FlankRightAward1": "FlankRightAward1.lightshow",
+  "FlankRightAward2": "FlankRightAward2.lightshow",
+  "FlankRightAward3": "FlankRightAward3.lightshow",
+  "FlankRightComplete": "FlankRightComplete.lightshow",
+  "GlobeSpin": "GlobeSpin.lightshow",
+  "GlobeSpin2": "GlobeSpin2.lightshow",
+  "PopLeftBankAward": "PopLeftBankAward.lightshow",
+  "PopLeftBankComplete": "PopLeftBankComplete.lightshow",
+  "PopRightBankAward": "PopRightBankAward.lightshow",
+  "PopRightBankComplete": "PopRightBankComplete.lightshow",
+  "RankLanesComplete": "RankLanesComplete.lightshow",
+  "ShieldHit": "ShieldHit.lightshow",
+  "SortOrder": "SortOrder.lightshow",
+  "SpyBot1_active": "SpyBot1_active.lightshow",
+  "SpyBot1_destroyed": "SpyBot1_destroyed.lightshow",
+  "SpyBot2_active": "SpyBot2_active.lightshow",
+  "SpyBot2_destroyed": "SpyBot2_destroyed.lightshow",
+  "SpyBot3_active": "SpyBot3_active.lightshow",
+  "SpyBot3_destroyed": "SpyBot3_destroyed.lightshow",
+  "SpyBot4_active": "SpyBot4_active.lightshow",
+  "SpyBot4_destroyed": "SpyBot4_destroyed.lightshow",
+  "SpyBotTest": "SpyBotTest.lightshow",
+  "TankDestroyed": "TankDestroyed.lightshow",
+  "TankHit": "TankHit.lightshow",
+  "UpperLanesComplete": "UpperLanesComplete.lightshow",
+  "air_strike_running": "air_strike_running.lightshow",
+  "api_logo_retro": "api_logo_retro.lightshow",
+  "attractFeatures": "attractFeatures.lightshow",
+  "attract_auras_blue_2": "attract_auras_blue_2.lightshow",
+  "attract_auras_cyan_2": "attract_auras_cyan_2.lightshow",
+  "attract_auras_green_2": "attract_auras_green_2.lightshow",
+  "attract_auras_red_1": "attract_auras_red_1.lightshow",
+  "attract_auras_red_2": "attract_auras_red_2.lightshow",
+  "attract_quad_1": "attract_quad_1.lightshow",
+  "attract_vasani": "attract_vasani.lightshow",
+  "berriesRampEnter": "berriesRampEnter.lightshow",
+  "berriesRampMake": "berriesRampMake.lightshow",
+  "berriesRampRollback": "berriesRampRollback.lightshow",
+  "bonus": "bonus.lightshow",
+  "bottomPopHit": "bottomPopHit.lightshow",
+  "concat_test1": "concat_test1.lightshow",
+  "flash_all": "flash_all.lightshow",
+  "fusion_both": "fusion_both.lightshow",
+  "fusion_both_running": "fusion_both_running.lightshow",
+  "fusion_left": "fusion_left.lightshow",
+  "fusion_left_running": "fusion_left_running.lightshow",
+  "fusion_right": "fusion_right.lightshow",
+  "fusion_right_running": "fusion_right_running.lightshow",
+  "game_over": "game_over.lightshow",
+  "gi_pulse_blue": "gi_pulse_blue.lightshow",
+  "gi_pulse_green": "gi_pulse_green.lightshow",
+  "gi_pulse_purple": "gi_pulse_purple.lightshow",
+  "gi_pulse_white": "gi_pulse_white.lightshow",
+  "ics_shuffle": "ics_shuffle.lightshow",
+  "leftFlipperGi": "leftFlipperGi.lightshow",
+  "leftPopHit": "leftPopHit.lightshow",
+  "leftVukJackpot": "leftVukJackpot.lightshow",
+  "lock_qualified": "lock_qualified.lightshow",
+  "lock_target_a_hit": "lock_target_a_hit.lightshow",
+  "lock_target_i_hit": "lock_target_i_hit.lightshow",
+  "lock_target_r_hit": "lock_target_r_hit.lightshow",
+  "meltdown": "meltdown.lightshow",
+  "merge_test_average": "merge_test_average.lightshow",
+  "merge_test_recent": "merge_test_recent.lightshow",
+  "merge_test_recent_tank_boom": "merge_test_recent_tank_boom.lightshow",
+  "merge_test_recentblend": "merge_test_recentblend.lightshow",
+  "mission_intro": "mission_intro.lightshow",
+  "mission_intro_Berries": "mission_intro_Berries.lightshow",
+  "mission_intro_Fudge": "mission_intro_Fudge.lightshow",
+  "mission_intro_Sprinkles": "mission_intro_Sprinkles.lightshow",
+  "mission_intro_UdderMadness": "mission_intro_UdderMadness.lightshow",
+  "mission_intro_Walnuts": "mission_intro_Walnuts.lightshow",
+  "neutron1": "neutron1.lightshow",
+  "neutron_explode": "neutron_explode.lightshow",
+  "patriot": "patriot.lightshow",
+  "pinwheel": "pinwheel.lightshow",
+  "planet": "planet.lightshow",
+  "radial_rainbow": "radial_rainbow.lightshow",
+  "rampMade": "rampMade.lightshow",
+  "ramp_divert_left": "ramp_divert_left.lightshow",
+  "ramp_divert_right": "ramp_divert_right.lightshow",
+  "ramp_made_left": "ramp_made_left.lightshow",
+  "ramp_made_right": "ramp_made_right.lightshow",
+  "red_stripes": "red_stripes.lightshow",
+  "rightFlipperGi": "rightFlipperGi.lightshow",
+  "rightPopHit": "rightPopHit.lightshow",
+  "rightVukJackpot": "rightVukJackpot.lightshow",
+  "ringsIdle": "ringsIdle.lightshow",
+  "ringsIdle_V2": "ringsIdle_V2.lightshow",
+  "robot_appear": "robot_appear.lightshow",
+  "robot_talking": "robot_talking.lightshow",
+  "robot_talking_happy": "robot_talking_happy.lightshow",
+  "rwb_explosion": "rwb_explosion.lightshow",
+  "rwb_explosion2": "rwb_explosion2.lightshow",
+  "shieldbar_fill": "shieldbar_fill.lightshow",
+  "shieldbar_fill_hp": "shieldbar_fill_hp.lightshow",
+  "shooter_lane": "shooter_lane.lightshow",
+  "skill_left_lanes_made": "skill_left_lanes_made.lightshow",
+  "skill_right_lanes_made": "skill_right_lanes_made.lightshow",
+  "slingLeft": "slingLeft.lightshow",
+  "slingRight": "slingRight.lightshow",
+  "sprinklesLeftSpinner": "sprinklesLeftSpinner.lightshow",
+  "sprinklesLeftSpinnerMuted": "sprinklesLeftSpinnerMuted.lightshow",
+  "sprinklesRightSpinner": "sprinklesRightSpinner.lightshow",
+  "sprinklesRightSpinnerMuted": "sprinklesRightSpinnerMuted.lightshow",
+  "spyboom1": "spyboom1.lightshow",
+  "spyboom2": "spyboom2.lightshow",
+  "spyboom3": "spyboom3.lightshow",
+  "spyboom4": "spyboom4.lightshow",
+  "sweepLeftOrbit": "sweepLeftOrbit.lightshow",
+  "sweepRamp": "sweepRamp.lightshow",
+  "sweepRightOrbit": "sweepRightOrbit.lightshow",
+  "sweepRightVuk": "sweepRightVuk.lightshow",
+  "sweepUp": "sweepUp.lightshow",
+  "tankFlasher": "tankFlasher.lightshow",
+  "tankHitDamage1": "tankHitDamage1.lightshow",
+  "tankHitDamage2": "tankHitDamage2.lightshow",
+  "tankHitDamage3": "tankHitDamage3.lightshow",
+  "tankHitDamage4": "tankHitDamage4.lightshow",
+  "tank_boom_small": "tank_boom_small.lightshow",
+  "tilt_warning": "tilt_warning.lightshow",
+  "timer_down": "timer_down.lightshow",
+  "timer_up": "timer_up.lightshow",
+  "udderMadness/advanceRankL": "udderMadness/advanceRankL.lightshow",
+  "udderMadness/advanceRankR": "udderMadness/advanceRankR.lightshow",
+  "udderMadness/airA": "udderMadness/airA.lightshow",
+  "udderMadness/airI": "udderMadness/airI.lightshow",
+  "udderMadness/airR": "udderMadness/airR.lightshow",
+  "udderMadness/bottomPop": "udderMadness/bottomPop.lightshow",
+  "udderMadness/cowRebound": "udderMadness/cowRebound.lightshow",
+  "udderMadness/deadEnd": "udderMadness/deadEnd.lightshow",
+  "udderMadness/labA": "udderMadness/labA.lightshow",
+  "udderMadness/labB": "udderMadness/labB.lightshow",
+  "udderMadness/labL": "udderMadness/labL.lightshow",
+  "udderMadness/leftInlane": "udderMadness/leftInlane.lightshow",
+  "udderMadness/leftOrbitEnter": "udderMadness/leftOrbitEnter.lightshow",
+  "udderMadness/leftOrbitExit": "udderMadness/leftOrbitExit.lightshow",
+  "udderMadness/leftOutlane": "udderMadness/leftOutlane.lightshow",
+  "udderMadness/leftPop": "udderMadness/leftPop.lightshow",
+  "udderMadness/leftSling": "udderMadness/leftSling.lightshow",
+  "udderMadness/leftSpinner": "udderMadness/leftSpinner.lightshow",
+  "udderMadness/leftVuk": "udderMadness/leftVuk.lightshow",
+  "udderMadness/popLeftBank1": "udderMadness/popLeftBank1.lightshow",
+  "udderMadness/popLeftBank2": "udderMadness/popLeftBank2.lightshow",
+  "udderMadness/popLeftBank3": "udderMadness/popLeftBank3.lightshow",
+  "udderMadness/popLeftBank4": "udderMadness/popLeftBank4.lightshow",
+  "udderMadness/popRightBank1": "udderMadness/popRightBank1.lightshow",
+  "udderMadness/popRightBank2": "udderMadness/popRightBank2.lightshow",
+  "udderMadness/popRightBank3": "udderMadness/popRightBank3.lightshow",
+  "udderMadness/popRightBank4": "udderMadness/popRightBank4.lightshow",
+  "udderMadness/rampEnter": "udderMadness/rampEnter.lightshow",
+  "udderMadness/rampExit": "udderMadness/rampExit.lightshow",
+  "udderMadness/rampExitLeft": "udderMadness/rampExitLeft.lightshow",
+  "udderMadness/rampExitRight": "udderMadness/rampExitRight.lightshow",
+  "udderMadness/rightInlane": "udderMadness/rightInlane.lightshow",
+  "udderMadness/rightOrbitEnter": "udderMadness/rightOrbitEnter.lightshow",
+  "udderMadness/rightOrbitExit": "udderMadness/rightOrbitExit.lightshow",
+  "udderMadness/rightOutlane": "udderMadness/rightOutlane.lightshow",
+  "udderMadness/rightPop": "udderMadness/rightPop.lightshow",
+  "udderMadness/rightSling": "udderMadness/rightSling.lightshow",
+  "udderMadness/rightSpinner": "udderMadness/rightSpinner.lightshow",
+  "udderMadness/rightVuk": "udderMadness/rightVuk.lightshow",
+  "udderMadness/standLeft1": "udderMadness/standLeft1.lightshow",
+  "udderMadness/standLeft2": "udderMadness/standLeft2.lightshow",
+  "udderMadness/standLeft3": "udderMadness/standLeft3.lightshow",
+  "udderMadness/standRight1": "udderMadness/standRight1.lightshow",
+  "udderMadness/standRight2": "udderMadness/standRight2.lightshow",
+  "udderMadness/standRight3": "udderMadness/standRight3.lightshow",
+  "udderMadness/tank1": "udderMadness/tank1.lightshow",
+  "udderMadness/tank2": "udderMadness/tank2.lightshow",
+  "udderMadness/tank3": "udderMadness/tank3.lightshow",
+  "udderMadness/tank4": "udderMadness/tank4.lightshow",
+  "udderMadness/tank5": "udderMadness/tank5.lightshow",
+  "ufo": "ufo.lightshow",
+  "ufo_arriving": "ufo_arriving.lightshow",
+  "ufo_bongo": "ufo_bongo.lightshow",
+  "ufo_end": "ufo_end.lightshow",
+  "ufo_hit": "ufo_hit.lightshow",
+  "ufo_hit_oom": "ufo_hit_oom.lightshow",
+  "ufo_implode": "ufo_implode.lightshow",
+  "ufo_mothership": "ufo_mothership.lightshow",
+  "ugly": "ugly.lightshow",
+  "zulu_running": "zulu_running.lightshow"
+ },
+ "lamp_gi": [
+  "giLab1",
+  "giLab2",
+  "giLab3",
+  "giLab4",
+  "giLeftFlank1",
+  "giLeftFlank2",
+  "giLeftFlipper1",
+  "giLeftFlipper2",
+  "giLeftOrbit",
+  "giLeftSling1",
+  "giLeftSling2",
+  "giRULanes1",
+  "giRULanes2",
+  "giRULanes3",
+  "giRULanes4",
+  "giRULanes5",
+  "giRULanes6",
+  "giRULanes7",
+  "giRULanes8",
+  "giRamp1",
+  "giRamp2",
+  "giRamp3",
+  "giRightFlank1",
+  "giRightFlank2",
+  "giRightFlipper1",
+  "giRightFlipper2",
+  "giRightSling1",
+  "giRightSling2",
+  "giShooter1",
+  "giShooter2",
+  "giShooter3",
+  "giShooter4",
+  "giShooter5",
+  "giShooter6",
+  "giTopLeft1",
+  "giTopLeft2",
+  "giUpperRight1",
+  "giUpperRight2",
+  "giUpperRight3",
+  "giUpperRight4",
+  "giUpperRight5"
+ ],
+ "lamp_xy": {
+  "accelerator": [
+   133,
+   441
+  ],
+  "advanceRankL": [
+   227,
+   71
+  ],
+  "advanceRankR": [
+   257,
+   71
+  ],
+  "airA": [
+   42,
+   252
+  ],
+  "airI": [
+   85,
+   239
+  ],
+  "airR": [
+   255,
+   229
+  ],
+  "airStrike": [
+   133,
+   421
+  ],
+  "bottomPop1": [
+   112,
+   156
+  ],
+  "bottomPop10": [
+   89,
+   161
+  ],
+  "bottomPop11": [
+   96,
+   156
+  ],
+  "bottomPop12": [
+   104,
+   154
+  ],
+  "bottomPop2": [
+   118,
+   161
+  ],
+  "bottomPop3": [
+   121,
+   168
+  ],
+  "bottomPop4": [
+   118,
+   175
+  ],
+  "bottomPop5": [
+   112,
+   180
+  ],
+  "bottomPop6": [
+   104,
+   183
+  ],
+  "bottomPop7": [
+   96,
+   180
+  ],
+  "bottomPop8": [
+   89,
+   175
+  ],
+  "bottomPop9": [
+   87,
+   168
+  ],
+  "bottomPopBottom": [
+   104,
+   168
+  ],
+  "bottomPopBottomWhite": [
+   104,
+   168
+  ],
+  "bottomPopTop": [
+   104,
+   168
+  ],
+  "bottomPopWhite": [
+   104,
+   168
+  ],
+  "commandRank": [
+   133,
+   375
+  ],
+  "cowABongo": [
+   133,
+   397
+  ],
+  "deadEnd": [
+   150,
+   27
+  ],
+  "defenseShield": [
+   133,
+   505
+  ],
+  "flasher0": [
+   42,
+   0
+  ],
+  "flasher1": [
+   263,
+   0
+  ],
+  "flasher2": [
+   125,
+   248
+  ],
+  "flasher3": [
+   157,
+   248
+  ],
+  "giLab1": [
+   72,
+   67
+  ],
+  "giLab2": [
+   98,
+   67
+  ],
+  "giLab3": [
+   127,
+   67
+  ],
+  "giLab4": [
+   158,
+   67
+  ],
+  "giLeftFlank1": [
+   6,
+   334
+  ],
+  "giLeftFlank2": [
+   6,
+   316
+  ],
+  "giLeftFlipper1": [
+   57,
+   480
+  ],
+  "giLeftFlipper2": [
+   37,
+   467
+  ],
+  "giLeftOrbit": [
+   0,
+   266
+  ],
+  "giLeftSling1": [
+   56,
+   443
+  ],
+  "giLeftSling2": [
+   48,
+   419
+  ],
+  "giRULanes1": [
+   272,
+   187
+  ],
+  "giRULanes2": [
+   272,
+   157
+  ],
+  "giRULanes3": [
+   211,
+   177
+  ],
+  "giRULanes4": [
+   207,
+   135
+  ],
+  "giRULanes5": [
+   187,
+   118
+  ],
+  "giRULanes6": [
+   211,
+   104
+  ],
+  "giRULanes7": [
+   241,
+   104
+  ],
+  "giRULanes8": [
+   271,
+   104
+  ],
+  "giRamp1": [
+   23,
+   198
+  ],
+  "giRamp2": [
+   51,
+   189
+  ],
+  "giRamp3": [
+   31,
+   179
+  ],
+  "giRightFlank1": [
+   270,
+   330
+  ],
+  "giRightFlank2": [
+   270,
+   313
+  ],
+  "giRightFlipper1": [
+   208,
+   480
+  ],
+  "giRightFlipper2": [
+   228,
+   467
+  ],
+  "giRightSling1": [
+   210,
+   443
+  ],
+  "giRightSling2": [
+   217,
+   419
+  ],
+  "giShooter1": [
+   274,
+   490
+  ],
+  "giShooter2": [
+   274,
+   469
+  ],
+  "giShooter3": [
+   274,
+   447
+  ],
+  "giShooter4": [
+   274,
+   425
+  ],
+  "giShooter5": [
+   274,
+   402
+  ],
+  "giShooter6": [
+   274,
+   380
+  ],
+  "giTopLeft1": [
+   0,
+   45
+  ],
+  "giTopLeft2": [
+   26,
+   20
+  ],
+  "giUpperRight1": [
+   181,
+   21
+  ],
+  "giUpperRight2": [
+   204,
+   34
+  ],
+  "giUpperRight3": [
+   248,
+   32
+  ],
+  "giUpperRight4": [
+   291,
+   26
+  ],
+  "giUpperRight5": [
+   291,
+   62
+  ],
+  "globe1": [
+   253,
+   3
+  ],
+  "globe2": [
+   198,
+   3
+  ],
+  "globe3": [
+   207,
+   3
+  ],
+  "globe4": [
+   216,
+   3
+  ],
+  "globe5": [
+   225,
+   3
+  ],
+  "globe6": [
+   235,
+   3
+  ],
+  "globe7": [
+   244,
+   3
+  ],
+  "jackpot": [
+   47,
+   82
+  ],
+  "labA": [
+   113,
+   41
+  ],
+  "labB": [
+   143,
+   41
+  ],
+  "labL": [
+   82,
+   41
+  ],
+  "labOpen": [
+   47,
+   70
+  ],
+  "leftFlankAward1": [
+   64,
+   359
+  ],
+  "leftFlankAward2": [
+   56,
+   345
+  ],
+  "leftFlankAward3": [
+   47,
+   359
+  ],
+  "leftFlipperLane": [
+   93,
+   545
+  ],
+  "leftInlane": [
+   30,
+   383
+  ],
+  "leftOrbit0": [
+   39,
+   281
+  ],
+  "leftOrbit1": [
+   43,
+   287
+  ],
+  "leftOrbit2": [
+   48,
+   292
+  ],
+  "leftOrbitMethane": [
+   68,
+   317
+  ],
+  "leftOrbitX": [
+   58,
+   304
+  ],
+  "leftOutlane": [
+   6,
+   383
+  ],
+  "leftPop1": [
+   76,
+   113
+  ],
+  "leftPop10": [
+   53,
+   119
+  ],
+  "leftPop11": [
+   60,
+   113
+  ],
+  "leftPop12": [
+   68,
+   111
+  ],
+  "leftPop2": [
+   82,
+   119
+  ],
+  "leftPop3": [
+   85,
+   126
+  ],
+  "leftPop4": [
+   82,
+   133
+  ],
+  "leftPop5": [
+   76,
+   138
+  ],
+  "leftPop6": [
+   68,
+   140
+  ],
+  "leftPop7": [
+   60,
+   138
+  ],
+  "leftPop8": [
+   53,
+   133
+  ],
+  "leftPop9": [
+   52,
+   126
+  ],
+  "leftPopBottom": [
+   68,
+   125
+  ],
+  "leftPopBottomWhite": [
+   68,
+   125
+  ],
+  "leftPopTop": [
+   68,
+   125
+  ],
+  "leftPopWhite": [
+   68,
+   125
+  ],
+  "lockLit": [
+   79,
+   330
+  ],
+  "meltdown": [
+   133,
+   463
+  ],
+  "mission1": [
+   167,
+   432
+  ],
+  "mission2": [
+   165,
+   420
+  ],
+  "mission3": [
+   161,
+   403
+  ],
+  "mission4": [
+   157,
+   388
+  ],
+  "mission5": [
+   154,
+   374
+  ],
+  "missionStart": [
+   233,
+   235
+  ],
+  "missionWiz": [
+   149,
+   357
+  ],
+  "overhead": [
+   282,
+   197
+  ],
+  "plunger": [
+   300,
+   600
+  ],
+  "popLeftBank1": [
+   40,
+   147
+  ],
+  "popLeftBank2": [
+   40,
+   132
+  ],
+  "popLeftBank3": [
+   40,
+   117
+  ],
+  "popLeftBank4": [
+   40,
+   102
+  ],
+  "popRightBank1": [
+   157,
+   168
+  ],
+  "popRightBank2": [
+   157,
+   153
+  ],
+  "popRightBank3": [
+   157,
+   138
+  ],
+  "popRightBank4": [
+   157,
+   123
+  ],
+  "ramp0": [
+   63,
+   243
+  ],
+  "ramp1": [
+   66,
+   249
+  ],
+  "ramp2": [
+   68,
+   255
+  ],
+  "rampInsert3": [
+   90,
+   298
+  ],
+  "rampMethane": [
+   83,
+   284
+  ],
+  "rampX": [
+   75,
+   269
+  ],
+  "rightFlankAward1": [
+   212,
+   354
+  ],
+  "rightFlankAward2": [
+   221,
+   341
+  ],
+  "rightFlankAward3": [
+   230,
+   354
+  ],
+  "rightFlipperLane": [
+   172,
+   545
+  ],
+  "rightInlane": [
+   235,
+   383
+  ],
+  "rightOrbit0": [
+   274,
+   229
+  ],
+  "rightOrbit1": [
+   271,
+   235
+  ],
+  "rightOrbit2": [
+   269,
+   240
+  ],
+  "rightOrbitInsert2": [
+   252,
+   269
+  ],
+  "rightOrbitInsert3": [
+   244,
+   283
+  ],
+  "rightOrbitX": [
+   260,
+   254
+  ],
+  "rightOutlane": [
+   260,
+   383
+  ],
+  "rightPop1": [
+   137,
+   108
+  ],
+  "rightPop10": [
+   114,
+   114
+  ],
+  "rightPop11": [
+   121,
+   108
+  ],
+  "rightPop12": [
+   129,
+   107
+  ],
+  "rightPop2": [
+   143,
+   114
+  ],
+  "rightPop3": [
+   145,
+   121
+  ],
+  "rightPop4": [
+   143,
+   128
+  ],
+  "rightPop5": [
+   137,
+   133
+  ],
+  "rightPop6": [
+   129,
+   135
+  ],
+  "rightPop7": [
+   121,
+   133
+  ],
+  "rightPop8": [
+   114,
+   128
+  ],
+  "rightPop9": [
+   112,
+   121
+  ],
+  "rightPopBottom": [
+   129,
+   121
+  ],
+  "rightPopBottomWhite": [
+   129,
+   121
+  ],
+  "rightPopTop": [
+   129,
+   121
+  ],
+  "rightPopWhite": [
+   129,
+   121
+  ],
+  "rightVuk0": [
+   251,
+   175
+  ],
+  "rightVuk1": [
+   249,
+   182
+  ],
+  "rightVuk2": [
+   248,
+   188
+  ],
+  "rightVukMethane": [
+   237,
+   218
+  ],
+  "rightVukX": [
+   242,
+   203
+  ],
+  "ring1": [
+   166,
+   3
+  ],
+  "ring2": [
+   175,
+   3
+  ],
+  "ring3": [
+   184,
+   3
+  ],
+  "ring4": [
+   266,
+   3
+  ],
+  "ring5": [
+   275,
+   3
+  ],
+  "ring6": [
+   284,
+   3
+  ],
+  "robot": [
+   140,
+   236
+  ],
+  "robotFlasherRight": [
+   268,
+   288
+  ],
+  "saucer1": [
+   213,
+   164
+  ],
+  "saucer10": [
+   190,
+   169
+  ],
+  "saucer11": [
+   197,
+   164
+  ],
+  "saucer12": [
+   205,
+   162
+  ],
+  "saucer2": [
+   219,
+   169
+  ],
+  "saucer3": [
+   222,
+   176
+  ],
+  "saucer4": [
+   219,
+   183
+  ],
+  "saucer5": [
+   213,
+   188
+  ],
+  "saucer6": [
+   205,
+   191
+  ],
+  "saucer7": [
+   197,
+   188
+  ],
+  "saucer8": [
+   190,
+   183
+  ],
+  "saucer9": [
+   189,
+   176
+  ],
+  "saucerTop": [
+   205,
+   176
+  ],
+  "saucerWhite": [
+   205,
+   176
+  ],
+  "shield1": [
+   110,
+   289
+  ],
+  "shield2": [
+   125,
+   289
+  ],
+  "shield3": [
+   140,
+   288
+  ],
+  "shield4": [
+   156,
+   289
+  ],
+  "shield5": [
+   172,
+   289
+  ],
+  "shootAgain": [
+   133,
+   496
+  ],
+  "shooter2": [
+   291,
+   600
+  ],
+  "spy1": [
+   29,
+   257
+  ],
+  "spy2": [
+   43,
+   187
+  ],
+  "spy3": [
+   255,
+   157
+  ],
+  "spy4": [
+   282,
+   197
+  ],
+  "standLeft1": [
+   33,
+   347
+  ],
+  "standLeft2": [
+   33,
+   330
+  ],
+  "standLeft3": [
+   33,
+   313
+  ],
+  "standRight1": [
+   244,
+   342
+  ],
+  "standRight2": [
+   244,
+   326
+  ],
+  "standRight3": [
+   244,
+   309
+  ],
+  "tank1": [
+   119,
+   277
+  ],
+  "tank2": [
+   130,
+   276
+  ],
+  "tank3": [
+   140,
+   275
+  ],
+  "tank4": [
+   151,
+   276
+  ],
+  "tank5": [
+   162,
+   277
+  ],
+  "tankBattle1": [
+   98,
+   432
+  ],
+  "tankBattle2": [
+   101,
+   420
+  ],
+  "tankBattle3": [
+   105,
+   403
+  ],
+  "tankBattle4": [
+   108,
+   388
+  ],
+  "tankBattle5": [
+   111,
+   374
+  ],
+  "tankFlasherBack": [
+   140,
+   209
+  ],
+  "tankFlasherLeft": [
+   121,
+   236
+  ],
+  "tankFlasherRight": [
+   157,
+   236
+  ],
+  "tankTurret": [
+   140,
+   256
+  ],
+  "tankWizard": [
+   116,
+   357
+  ],
+  "wizard1": [
+   124,
+   338
+  ],
+  "wizard2": [
+   142,
+   338
+  ]
+ },
  "lamps": [
   "leftFlipperLane",
   "rightFlipperLane",

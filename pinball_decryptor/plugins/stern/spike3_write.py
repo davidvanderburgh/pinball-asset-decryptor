@@ -172,6 +172,22 @@ def _pcm(path, rec, np):
     return a.reshape(-1, rec.channels)
 
 
+def _new_pcm(nr, np):
+    """A :class:`NewRecord`'s PCM: its WAV, or, for a mode's music (*loop_frames*), the WAV made a seamless loop and
+    repeated whole until it is at least that long (:func:`.mode_sounds.loop_wav`, as a Spike 2 card's is)."""
+    if not nr.loop_frames:
+        return _pcm(nr.wav, nr, np)
+    import tempfile
+    from . import mode_sounds as MS
+    with tempfile.TemporaryDirectory(prefix="spike3_loop_") as tmp:
+        tiled = os.path.join(tmp, "loop.wav")
+        try:
+            MS.loop_wav(nr.wav, tiled, nr.loop_frames, edge_ms=MS.BED_EDGE_MS, floor_frames=nr.floor_frames)
+        except MS.ModeSoundError:               # under half a second: there is no loop to make of it
+            return _pcm(nr.wav, nr, np)
+        return _pcm(tiled, nr, np)
+
+
 def _fit_frames(a, frames, np):
     """*a* (frames x ch int16) trimmed / silence-padded to *frames*, with the
     engine's fade at the edges of the real audio."""
@@ -289,7 +305,7 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
         for nr in news:
             if cancel:
                 cancel()
-            a = _pcm(nr.wav, nr, np)
+            a = _new_pcm(nr, np)
             n = max(len(a), 1)
             appended.append((nr, _fit_frames(a, n, np).tobytes(), n))
         if grows or appended:
@@ -486,7 +502,7 @@ def stage_tail(reader, node, adds, out_dir, name):
     trailer = reader.read_range(node, img.md_off + dir_len, 8)
     appended = []
     for nr in adds:
-        a = _pcm(nr.wav, nr, np)
+        a = _new_pcm(nr, np)
         n = max(len(a), 1)
         appended.append((nr, _fit_frames(a, n, np).tobytes(), n))
     bodies, d, tr, h, _moved = _tail(hdr, img, d, trailer, [], appended)
@@ -538,14 +554,20 @@ class NewRecord:
     the key ``flags_lo | param << 32`` - the 8 bytes the game's record lookup
     finds it by (a sound id's descriptor names its recordings by them;
     :func:`.spike3_requests.sound_parts`) - and *param2* (an id, unique per
-    record on every card)."""
+    record on every card).
 
-    def __init__(self, wav, channels, flags_lo, param, param2):
+    PAD-2505: a mode's music is repeated to *loop_frames* at least (0 = as the WAV is), *floor_frames*
+    being the record it stands in for: the game holds a channel for that record's length, and some
+    titles play the new one once and then nothing (Transformers 1.00: a 6 s tune under a 44 s record)."""
+
+    def __init__(self, wav, channels, flags_lo, param, param2, loop_frames=0, floor_frames=0):
         self.wav = wav
         self.channels = int(channels)
         self.flags_lo = int(flags_lo) & 0xFFFFFFFF
         self.param = int(param) & 0xFFFFFFFF
         self.param2 = int(param2) & 0xFFFFFFFF
+        self.loop_frames = int(loop_frames)
+        self.floor_frames = int(floor_frames)
 
     @property
     def key(self):

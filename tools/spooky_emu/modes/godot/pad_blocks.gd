@@ -27,7 +27,8 @@ const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "p
 	"logn",                             # PAD-2413
 	"at",                               # PAD-2392: Try it: this block runs now
 	"st", "ap",
-	"hold", "hear", "duck"]                         # PAD-2367: a setting row of the mode's, its start_all modes played
+	"hold", "hear", "duck",                         # PAD-2367: a setting row of the mode's, its start_all modes played
+	"vchg", "vdone", "vres", "vplay", "onadd", "flip"]     # PAD-2369
 const WHEN_RUNNING := 0
 const WHEN_IDLE := 1
 const WHEN_ANY := 2
@@ -60,6 +61,14 @@ var place_by := {}            # PAD-2042: the game mode's name -> ours that runs
 var place_after := []         # PAD-2042: [{name, go: Callable, m, ball}] the game's modes to start after ours
 var polled := 0.0
 var painted_at := 0.0
+# PAD-2369
+const MENUS_MAX := 2
+const MENU_ITEMS_MAX := 12
+const MENU_ROWS := 6
+const HOLD_NONE := 2
+var menu = null               # the open menu {m, k, sel, until, held, btn}
+var gauge = null              # {m, pips, rgb, lit}
+var clip_by = null            # the mode whose clip is over the screen
 var store = null              # PAD-2133: the SavedStore (saved_store()), when the Saved Progress row is on
 
 
@@ -163,7 +172,7 @@ static func _val(rd: Dictionary):
 		return null
 	if w == "n":
 		return ["n", _int(rd)]
-	if w in ["v", "h", "tl", "cs", "pk", "st"]:
+	if w in ["v", "h", "tl", "cs", "pk", "st", "vres"]:
 		return [w, _int(rd)]
 	if w in ["sc", "tot", "sl", "b", "p", "cc", "ap"]:
 		return [w]
@@ -191,7 +200,7 @@ static func _cond(rd: Dictionary):
 		return [w, x, y]
 	if w == "not":
 		return ["not", _cond(rd)]
-	if w in ["run", "can", "lit", "stock", "f"]:
+	if w in ["run", "can", "lit", "stock", "f", "vplay"]:
 		return [w]
 	if w == "pl":
 		return ["pl", _int(rd)]
@@ -209,11 +218,12 @@ static func _stmt(rd: Dictionary):
 		return [w]
 	if w in ["addt", "sett", "setl", "score", "prog"]:
 		return [w, _val(rd)]
-	if w in ["mb", "coil"]:
+	if w in ["mb", "coil", "clip"]:
 		var a := _int(rd)
 		var c := _int(rd)
 		return [w, a, c]
-	if w in ["tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music", "hold", "hear", "duck"]:
+	if w in ["tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music", "hold", "hear", "duck",
+			"mopen", "mclose", "gshow", "flip"]:
 		return [w, _int(rd)]
 	if w in ["set", "chg", "sethits", "tstart"]:
 		var k := _int(rd)
@@ -247,9 +257,13 @@ static func _stmt(rd: Dictionary):
 		return ["words", t, has, v, _int(rd)]
 	if w == "log":
 		return ["log", _text(rd)]
-	if w == "logn":                     # PAD-2413: a number, by its name
+	if w == "logn" or w == "onadd":     # PAD-2413: a number, by its name
 		var lt = _text(rd)
-		return ["logn", lt, _val(rd)]
+		return [w, lt, _val(rd)]
+	if w == "gauge":                    # PAD-2369: pips, colour, how many are lit
+		var pips := _int(rd)
+		var rgb := _int(rd)
+		return [w, pips, rgb, _val(rd)]
 	if w == "startn" or w == "endn":    # PAD-2240: another of your modes, by its file's name
 		return [w, _text(rd)]
 	if w == "ctr":
@@ -298,10 +312,15 @@ static func _hat(rd: Dictionary):
 	var w := _word(rd)
 	if rd["err"] != "":
 		return null
-	if w in ["start", "end", "anyshot", "ballend", "drain"]:
+	if w in ["start", "end", "anyshot", "ballend", "drain", "vdone"]:
 		return [w]
-	if w in ["switch", "every", "left", "timer", "place"]:
+	if w in ["switch", "every", "left", "timer", "place", "pick"]:
 		return [w, _int(rd)]
+	if w == "vchg":                     # PAD-2369: variable, test (0 any, 1 is), value, when
+		var i := _int(rd)
+		var test := _int(rd)
+		var v := _int(rd)
+		return [w, i, test, v, _int(rd)]
 	if w in ["shot", "played"]:
 		var a := _int(rd)
 		return [w, a, _int(rd)]
@@ -336,7 +355,8 @@ static func _hat(rd: Dictionary):
 static func parse(text: String, name: String = "mode") -> Dictionary:
 	var b := {"name": name, "err": "", "kept": [], "reset": [], "start": [], "skey": {}, "sv_p": -9, "sv_stamp": 0, "sv_last": {},
 		"ntimers": 0, "files": [], "stock": [],
-		"names": {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": [], "bset": []}, "scripts": [], "ncombos": 0}
+		"names": {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": [], "bset": [], "bgshow": []}, "scripts": [], "ncombos": 0,
+		"menus": [], "buttons": [], "watching": false}
 	var n := 0
 	for line in text.replace("\t", " ").split("\n"):
 		n += 1
@@ -378,6 +398,15 @@ static func parse(text: String, name: String = "mode") -> Dictionary:
 			b["ntimers"] = maxi(0, _int(rd))
 		elif head == "bfile":
 			b["files"].append(_text(rd))
+		elif head == "bbuttons":              # PAD-2369: left, right, Action: places in bsw
+			var left := _int(rd)
+			var right := _int(rd)
+			b["buttons"] = [left, right, _int(rd)]
+		elif head == "bmenu":
+			var mn := _menu(rd)
+			if rd["err"] == "" and b["menus"].size() >= MENUS_MAX:
+				rd["err"] = "%d menus at most" % MENUS_MAX
+			b["menus"].append(mn)
 		elif b["names"].has(head):
 			var lst := []
 			for w in rest:
@@ -411,9 +440,25 @@ static func parse(text: String, name: String = "mode") -> Dictionary:
 	for sc in b["scripts"]:
 		if sc[0][0] == "combo":
 			nc = maxi(nc, sc[0][1] + 1)
+		elif sc[0][0] == "vchg":
+			b["watching"] = true
 	b["ncombos"] = nc
 	clear_game(b)
 	return b
+
+
+# PAD-2369: bmenu <hold> <default> <seconds> <colour> <n> <title> <item>...
+static func _menu(rd: Dictionary) -> Dictionary:
+	var m := {"hold": _int(rd), "sel": _int(rd), "secs": clampi(_int(rd), 3, 60), "rgb": _int(rd) & 0xffffff}
+	var n := _int(rd)
+	if rd["err"] == "" and (n < 1 or n > MENU_ITEMS_MAX):
+		rd["err"] = "a menu of %d choices" % n
+	m["title"] = _text(rd)
+	m["items"] = []
+	if rd["err"] == "":
+		for _i in range(n):
+			m["items"].append(_text(rd))
+	return m
 
 
 # PAD-2266: where a variable starts (bstart; none: 0).
@@ -454,6 +499,14 @@ static func clear_game(b: Dictionary) -> void:
 	b["panel_on"] = true
 	b["ending"] = false
 	b["depth"] = 0
+	b["last"] = v.duplicate()       # PAD-2369: each variable at the last look; each menu's last choice
+	var pk := []
+	pk.resize(b["menus"].size())
+	pk.fill(0)
+	b["picked"] = pk
+	b["vres"] = [0, 0, 0]           # the last video mode: won, score, paid
+	b["flip_off"] = false
+	b["gshows"] = {}                # name -> {on: Callable, stop: Callable, t0}
 
 
 static func name_of(b: Dictionary, table: String, i: int):
@@ -526,6 +579,10 @@ func val(m: Dictionary, v) -> int:
 		return host.b_setting(m, name_of(b, "bset", v[1]))
 	if w == "ap":
 		return host.b_all_played(m)
+	if w == "pk":      # PAD-2369
+		return b["picked"][v[1]] if v[1] >= 0 and v[1] < b["picked"].size() else 0
+	if w == "vres":
+		return b["vres"][v[1]] if v[1] >= 0 and v[1] < 3 else 0
 	if w == "cs":
 		return b["cstep"][v[1]] if v[1] >= 0 and v[1] < b["cstep"].size() else 0
 	if w == "o":
@@ -596,6 +653,8 @@ func cond(m: Dictionary, c) -> bool:
 		return bool(m["running"])
 	if w == "can":
 		return not m["running"] and host.b_can_start(m)
+	if w == "vplay":
+		return host.b_video_playing()
 	if w == "lit":
 		return b["lit"] != null
 	if w == "stock":
@@ -800,6 +859,238 @@ func stmt(m: Dictionary, s: Array) -> void:
 		h.b_log("%s says: %s" % [m["name"], s[1]])
 	elif w == "logn":
 		h.b_log("%s says: %s = %d" % [m["name"], s[1], val(m, s[2])])
+	elif w == "onadd":                  # PAD-2369
+		var v := val(m, s[2])
+		if v > 0 and s[1] != "":
+			h.b_online_add(m, s[1], v)
+	elif w == "flip":
+		var off: bool = s[1] == 0 and not b["ending"]
+		if off != b["flip_off"]:
+			b["flip_off"] = off
+			h.b_log("%s: the flippers %s" % [m["name"], "off" if off else "back on"])
+			h.b_flippers()
+	elif w == "gauge":
+		if not b["ending"]:
+			var pips := clampi(s[1], 1, 12)
+			gauge = {"m": m, "pips": pips, "rgb": s[2] & 0xffffff, "lit": clampi(val(m, s[3]), 0, pips)}
+			h.b_redraw()
+	elif w == "mopen":
+		if not b["ending"]:
+			menu_open(m, s[1])
+	elif w == "mclose":
+		if menu != null and is_same(menu["m"], m) and menu["k"] == s[1]:
+			h.b_log("%s: menu %d closed" % [m["name"], s[1] + 1])
+			menu_end()
+	elif w == "clip":
+		if s[1] < 0 or s[1] >= b["files"].size():
+			clip_off(m)
+		elif not b["ending"]:
+			clip_by = m
+			h.b_log("%s: clip %s over the screen, %s" % [m["name"], b["files"][s[1]], "looping" if s[2] != 0 else "once"])
+			h.b_clip(m, b["files"][s[1]], s[2] != 0)
+	elif w == "gshow":
+		var n = name_of(b, "bgshow", s[1])
+		if n != null and not b["ending"]:
+			game_show(m, n)
+
+
+# ------------------------------------------------------------ PAD-2369: menus, the gauge, clips, the flippers
+# The game's own light show, once, from its start; the lamps go back to the game when it is over.
+func game_show(m: Dictionary, name: String) -> void:
+	var b: Dictionary = m["blocks"]
+	if b["gshows"].has(name):
+		var old: Dictionary = b["gshows"][name]
+		b["gshows"].erase(name)
+		old["stop"].call()
+	var got: Dictionary = host.b_game_show(m, name)
+	if got.get("why", "") != "":
+		host.b_log("%s: the game's light show %s did not start: %s" % [m["name"], name, got["why"]])
+		return
+	got["t0"] = host.b_now()
+	b["gshows"][name] = got
+	host.b_log("%s: the game's light show %s started" % [m["name"], name])
+
+
+func game_shows_tick(m: Dictionary, now: float) -> void:
+	var gs: Dictionary = m["blocks"]["gshows"]
+	for name in gs.keys():
+		if not gs[name]["on"].call():
+			host.b_log("%s: the game's light show %s over, %d ms" % [m["name"], name, int((now - gs[name]["t0"]) * 1000.0)])
+			gs.erase(name)
+
+
+func game_shows_off(m: Dictionary) -> void:
+	var gs: Dictionary = m["blocks"]["gshows"]
+	for name in gs.keys():
+		var it: Dictionary = gs[name]
+		gs.erase(name)
+		it["stop"].call()
+		host.b_log("%s: the game's light show %s stopped" % [m["name"], name])
+
+
+# What the mode has on the screen, and the flippers, given back.
+func let_go(m: Dictionary) -> void:
+	var b: Dictionary = m["blocks"]
+	if menu != null and is_same(menu["m"], m):
+		host.b_log("%s: menu %d closed" % [m["name"], menu["k"] + 1])
+		menu_end()
+	if gauge != null and is_same(gauge["m"], m):
+		gauge = null
+		host.b_redraw()
+	clip_off(m)
+	if b["flip_off"]:
+		b["flip_off"] = false
+		host.b_log("%s: the flippers back on" % m["name"])
+		host.b_flippers()
+
+
+func clip_off(m) -> void:
+	if m == null or clip_by == null or not is_same(clip_by, m):
+		return
+	clip_by = null
+	host.b_clip(m, "", false)
+	host.b_log("%s: the clip off" % m["name"])
+	host.b_redraw()
+
+
+# A clip played once has played.
+func clip_over() -> void:
+	clip_off(clip_by)
+
+
+# Whether a mode of ours wants the flippers off now.
+func flippers_off() -> bool:
+	if menu != null and menu["held"]:
+		return true
+	for m in modes:
+		if m["blocks"]["flip_off"]:
+			return true
+	return false
+
+
+func menu_open(m: Dictionary, k: int) -> void:
+	var b: Dictionary = m["blocks"]
+	if k < 0 or k >= b["menus"].size():
+		return
+	var no := ""
+	if menu != null:
+		no = "another is open"
+	elif host.b_video_playing():
+		no = "a video mode is playing"
+	elif not host.b_playing():
+		no = "no ball is in play"
+	if no != "":
+		host.b_log("%s: menu %d not opened: %s" % [m["name"], k + 1, no])
+		return
+	var btn := []
+	for i in b["buttons"]:
+		btn.append(name_of(b, "bsw", i))
+	if btn.size() != 3 or null in btn:
+		host.b_log("%s: no buttons for a menu" % m["name"])
+		return
+	var d: Dictionary = b["menus"][k]
+	var n: int = d["items"].size()
+	var held: bool = d["hold"] != HOLD_NONE
+	menu = {"m": m, "k": k, "sel": clampi(d["sel"] - 1, 0, n - 1), "btn": btn, "until": host.b_now() + d["secs"], "held": held}
+	host.b_log("%s: menu %d \"%s\" open, %d choice(s), %s" % [m["name"], k + 1, d["title"], n,
+		"the ball held (the flippers and coils off)" if held else "the flippers still flip"])
+	if held:
+		host.b_menu_hold(m, true)
+		host.b_flippers()
+	host.b_redraw()
+
+
+func menu_end() -> void:
+	var mn: Dictionary = menu
+	menu = null
+	if mn["held"]:
+		host.b_menu_hold(mn["m"], false)
+		host.b_flippers()
+	host.b_redraw()
+
+
+func menu_pick() -> void:
+	var mn: Dictionary = menu
+	var m: Dictionary = mn["m"]
+	var b: Dictionary = m["blocks"]
+	b["picked"][mn["k"]] = mn["sel"] + 1
+	host.b_log("%s: menu %d: picked %d \"%s\"" % [m["name"], mn["k"] + 1, mn["sel"] + 1, b["menus"][mn["k"]]["items"][mn["sel"]]])
+	menu_end()
+	for sc in b["scripts"]:
+		if sc[0][0] == "pick" and sc[0][1] == mn["k"]:
+			run(m, sc[1])
+
+
+# A switch made while a menu is open: true when it is one of the menu's buttons (no shot, combo or start of ours).
+func menu_down(name: String) -> bool:
+	if menu == null:
+		return false
+	var at: int = menu["btn"].find(name)
+	if at < 0:
+		return false
+	if at == 2:
+		menu_pick()
+	else:
+		var n: int = menu["m"]["blocks"]["menus"][menu["k"]]["items"].size()
+		menu["sel"] = (menu["sel"] + (1 if at == 1 else n - 1)) % n
+		host.b_redraw()
+	return true
+
+
+func menu_tick(now: float) -> void:
+	if menu == null:
+		return
+	if host.b_video_playing():
+		host.b_log("%s: menu %d closed: a video mode plays" % [menu["m"]["name"], menu["k"] + 1])
+		menu_end()
+	elif now >= menu["until"]:
+		host.b_log("%s: menu %d: the menu's time ran out" % [menu["m"]["name"], menu["k"] + 1])
+		menu_pick()
+
+
+# What the open menu shows now, or null: {title, rgb, secs, rows: [[text, chosen], ...]}
+func menu_view():
+	if menu == null:
+		return null
+	var d: Dictionary = menu["m"]["blocks"]["menus"][menu["k"]]
+	var n: int = d["items"].size()
+	var sel: int = menu["sel"]
+	var top := maxi(0, mini(sel - 3, n - MENU_ROWS))
+	var rows := []
+	for i in range(top, mini(n, top + MENU_ROWS)):
+		rows.append([d["items"][i], i == sel])
+	return {"title": d["title"], "rgb": d["rgb"], "secs": maxi(0, ceili(menu["until"] - host.b_now())), "rows": rows}
+
+
+# A video mode of this mode's was played to its end: its result, then the mode's When blocks for it.
+func video_done(m: Dictionary, won: bool, score: int, paid: int) -> void:
+	if m.get("blocks") == null:
+		return
+	m["blocks"]["vres"] = [1 if won else 0, score, paid]
+	host.b_log("%s: its video mode is over: %s, score %d, paid %d" % [m["name"], "won" if won else "lost", score, paid])
+	hat(m, "vdone")
+
+
+# When a variable changes: every change since the last look, then the scripts.
+func var_changes(m: Dictionary, up: bool) -> void:
+	var b: Dictionary = m["blocks"]
+	if not b["watching"]:
+		return
+	var was: Array = b["last"]
+	var v: Array = b["var"].duplicate()
+	b["last"] = v
+	if not up:
+		return
+	var ran: bool = m["running"]
+	var hits := []
+	for sc in b["scripts"]:
+		var hh: Array = sc[0]
+		if hh[0] != "vchg" or hh[1] < 0 or hh[1] >= was.size() or was[hh[1]] == v[hh[1]]:
+			continue
+		if (hh[2] == 0 or v[hh[1]] == hh[3]) and _when(hh[4], ran):
+			hits.append(sc)
+	for sc in hits:
+		run(m, sc[1])
 
 
 # ------------------------------------------------------------ lamps
@@ -896,6 +1187,7 @@ func started(m: Dictionary) -> void:
 	for i in range(b["var"].size()):
 		if not b["kept"][i]:
 			b["var"][i] = start_of(b, i)
+			b["last"][i] = b["var"][i]
 	b["hits"].clear()
 	b["left_done"].clear()
 	b["every_next"] = {}
@@ -926,6 +1218,8 @@ func ended(m: Dictionary) -> void:
 	b["award_until"] = 0.0
 	b["prog"] = null
 	b["panel_on"] = true
+	game_shows_off(m)               # PAD-2369
+	let_go(m)
 
 
 func any_shot(m: Dictionary) -> void:
@@ -1159,6 +1453,7 @@ func saved(p: int) -> void:
 				elif b["reset"][i] == R_SAVED:
 					vr[i] = st.get_value(b["skey"][i], p, start_of(b, i)) if p > 0 else start_of(b, i)
 				b["sv_last"][i] = vr[i]
+				b["last"][i] = vr[i]         # PAD-2369: read, not changed
 			if p > 0 and p != b["sv_p"]:
 				host.b_log("modes: %s: saved progress of player %d read" % [m["name"], p])
 			b["sv_p"] = p
@@ -1187,6 +1482,7 @@ func ball_end() -> void:
 		b["cstep"].fill(0)
 		b["chain"] = 0
 		hat(m, "ballend")
+		let_go(m)                    # PAD-2369
 	saved(_up())
 
 
@@ -1211,6 +1507,8 @@ func game_start() -> void:
 		var b: Dictionary = m["blocks"]
 		for k in b["painted"].keys():
 			host.b_paint(name_of(b, "blamp", k), -1)
+		game_shows_off(m)            # PAD-2369
+		let_go(m)
 		clear_game(b)
 	saved(_up())                 # PAD-2133: everyone's saved values, and player 1's
 
@@ -1274,6 +1572,11 @@ func tick() -> void:
 		for k in b["held"].keys():
 			if b["held"].has(k):
 				paint_one(m, k, b["held"][k], now)
+	menu_tick(now)                   # PAD-2369
+	var up := _up() > 0
+	for m in modes:
+		game_shows_tick(m, now)
+		var_changes(m, up)
 	for m in watched:
 		watch_tick(m)
 

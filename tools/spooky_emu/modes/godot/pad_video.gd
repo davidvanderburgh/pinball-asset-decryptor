@@ -68,6 +68,8 @@ var held_at := -1
 var ended := false
 var tot_at := 0.0               # PAD-1849: the play is over and its total is up since (s), else 0
 var tot_word := ""
+var res_score := 0               # PAD-2369: the play's own score, and all it paid
+var res_paid := 0
 var start_paid := 0              # the start award the play paid: its total counts it, as Stern's
 var tot_box: Control = null
 const TOTAL_MS := 3000
@@ -336,6 +338,8 @@ func _process(_delta: float) -> void:
 			pts = v["pay"][1]
 		var paid: int = rt._award(pts) if pts > 0 else 0
 		m["total"] += paid
+		res_score = int(vm.call("info", 1))      # PAD-2369: for the blocks
+		res_paid = start_paid + paid
 		rt.plog("vm %s: pays %d (%d x %d)" % [v["slug"], paid, vm.call("info", 1), v["pay"][0]])
 		var word := "won" if o == 1 else "lost"
 		_draw()

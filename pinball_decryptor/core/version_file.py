@@ -110,6 +110,97 @@ def check(mfr, project, old_file, new_file):
     return (label(old) if old["game"] else ""), label(new), new["version"]
 
 
+def _stock_status(path):
+    """"official" when *path* is the maker's own release, "modified" when the app has a record of that release and the
+    file is not it, "" when there is no record to tell by."""
+    from . import lineage
+    try:
+        info = lineage.card_print(path, measure=True) or {}
+    except Exception:                                   # noqa: BLE001
+        return ""
+    return "official" if info.get("official") else "modified" if info.get("label") else ""
+
+
+def multiboot_plan(mfr, rows, new_file, project_of=None, repeats=True, first_installed=False, one_version=False):
+    """:func:`.game_update.multiboot_plan` for these makers (PAD-2500): what the new version *new_file* does to each
+    ``(index, path, is_group)`` of a multi-boot file. The same answer: ``(new_label, [(index, kind, what)])``, kind
+    "project" (its project moves onto the new version), "stock" (becomes *new_file*; what "unchecked" when nothing
+    says it was the maker's own) or "keep" (what = why). *repeats*: the maker's file can hold one update twice; where
+    it can't, one plain game at most becomes *new_file*. *first_installed*: the first game is the version installed on
+    the machine (Dutch Pinball), so it is what the row names, never a project's build. *one_version*: every game has
+    to be the same version (Jersey Jack), so one that has to stay behind stops them all."""
+    if project_of is None:
+        from .build_record import project_of
+    name, new = os.path.basename(new_file), identify(mfr, new_file)
+    if not new["game"]:
+        raise UpdateRefused("%s is not a %s file the app can read." % (name, mfr.display))
+    if not new["order"]:
+        raise UpdateRefused("Nothing in %s says which version it is, so the app can't tell which games it is newer "
+                            "than. Swap a game by hand with Replace image on the Multi-boot tab." % name)
+    changes_only, label_new = mfr.patch_only(new_file), label(new)
+
+    def same_path(p):
+        return os.path.normcase(os.path.abspath(p))
+    same_file = same_path(new_file)
+    out, same, projects, plain = {}, 0, {}, []
+    primary = next((i for i, _p, group in rows if not group), None)
+    there = any(p and same_path(p) == same_file for _i, p, group in rows if not group)
+    for index, path, group in rows:
+        if group:
+            out[index] = ("keep", "a random card: it picks between games")
+            continue
+        if not path or not os.path.isfile(path):
+            out[index] = ("keep", "its file (%s) is not on this computer" % (path or "not recorded"))
+            continue
+        project = project_of(path)
+        old = identify(mfr, path, project if project and os.path.isdir(project) else "")
+        if not old["game"]:
+            out[index] = ("keep", "its file (%s) could not be read" % os.path.basename(path))
+            continue
+        if old["game"] != new["game"]:
+            out[index] = ("keep", "another game (%s)" % label(old))
+            continue
+        same += 1
+        if not old["order"]:
+            out[index] = ("keep", "nothing in its file says which version it is")
+        elif old["order"] >= new["order"]:
+            out[index] = ("keep", "already %s" % label(old))
+        elif first_installed and index == primary:
+            plain.append((True, old["order"], -index, path))
+        elif project and not os.path.isdir(project):
+            out[index] = ("keep", "made from a project whose folder (%s) is gone" % project)
+        elif project and changes_only:
+            out[index] = ("keep", "%s holds only the files that changed, and its project needs the full update" % name)
+        elif project and projects.get(os.path.normcase(project), same_path(path)) != same_path(path):
+            out[index] = ("keep", "made from the same project as a game above")
+        elif project and os.path.normcase(project) in projects and not repeats:
+            out[index] = ("keep", "the same file as a game above, and it can be in it once")
+        elif project:                                   # the same build twice moves twice, from one new build
+            projects[os.path.normcase(project)] = same_path(path)
+            out[index] = ("project", project)
+        elif _stock_status(path) == "modified":
+            out[index] = ("keep", "a modded build made elsewhere: its changes would be lost")
+        elif changes_only and index == primary and not mfr.patch_only(path):
+            out[index] = ("keep", "the full game that %s goes on top of" % label_new)
+        else:
+            plain.append((False, old["order"], -index, path))
+    if not same:
+        raise UpdateRefused("No game in this multi-boot is %s: pick the update of one of its games." % label_new)
+    # one file twice: only where the maker's multi-boot can hold it, and the newest of the plain games takes it
+    plain.sort(reverse=True)
+    for n, (_first, _order, minus, path) in enumerate(plain):
+        if not repeats and (there or n):
+            out[-minus] = ("keep", "%s is in this multi-boot already, and can be in it once" % label_new if there else
+                           "only one game can become %s" % label_new)
+        else:
+            out[-minus] = ("stock", "" if _stock_status(path) else "unchecked")
+    behind = [what for kind, what in out.values() if kind == "keep" and what != "already %s" % label_new]
+    if one_version and behind and any(kind != "keep" for kind, _what in out.values()):
+        raise UpdateRefused("Every game on it has to be the same version, and one can't become %s: %s."
+                            % (label_new, behind[0]))
+    return label_new, [(index,) + out[index] for index, _p, _g in rows]
+
+
 def noun(mfr):
     """What this maker calls the file a new version comes as: "install ISO", "update file"..."""
     from . import machines

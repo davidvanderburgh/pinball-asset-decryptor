@@ -462,6 +462,951 @@
   "Attract",
   "Scene"
  ],
+ "lamp_gi": [
+  "giLab1",
+  "giLab2",
+  "giLab3",
+  "giLab4",
+  "giLeftFlank1",
+  "giLeftFlank2",
+  "giLeftFlipper1",
+  "giLeftFlipper2",
+  "giLeftOrbit",
+  "giLeftSling1",
+  "giLeftSling2",
+  "giRULanes1",
+  "giRULanes2",
+  "giRULanes3",
+  "giRULanes4",
+  "giRULanes5",
+  "giRULanes6",
+  "giRULanes7",
+  "giRULanes8",
+  "giRamp1",
+  "giRamp2",
+  "giRamp3",
+  "giRightFlank1",
+  "giRightFlank2",
+  "giRightFlipper1",
+  "giRightFlipper2",
+  "giRightSling1",
+  "giRightSling2",
+  "giShooter1",
+  "giShooter2",
+  "giShooter3",
+  "giShooter4",
+  "giShooter5",
+  "giShooter6",
+  "giTopLeft1",
+  "giTopLeft2",
+  "giUpperRight1",
+  "giUpperRight2",
+  "giUpperRight3",
+  "giUpperRight4",
+  "giUpperRight5"
+ ],
+ "lamp_xy": {
+  "accelerator": [
+   133,
+   441
+  ],
+  "advanceRankL": [
+   227,
+   71
+  ],
+  "advanceRankR": [
+   257,
+   71
+  ],
+  "airA": [
+   42,
+   252
+  ],
+  "airI": [
+   85,
+   239
+  ],
+  "airR": [
+   255,
+   229
+  ],
+  "airStrike": [
+   133,
+   421
+  ],
+  "bottomPop1": [
+   112,
+   156
+  ],
+  "bottomPop10": [
+   89,
+   161
+  ],
+  "bottomPop11": [
+   96,
+   156
+  ],
+  "bottomPop12": [
+   104,
+   154
+  ],
+  "bottomPop2": [
+   118,
+   161
+  ],
+  "bottomPop3": [
+   121,
+   168
+  ],
+  "bottomPop4": [
+   118,
+   175
+  ],
+  "bottomPop5": [
+   112,
+   180
+  ],
+  "bottomPop6": [
+   104,
+   183
+  ],
+  "bottomPop7": [
+   96,
+   180
+  ],
+  "bottomPop8": [
+   89,
+   175
+  ],
+  "bottomPop9": [
+   87,
+   168
+  ],
+  "bottomPopBottom": [
+   104,
+   168
+  ],
+  "bottomPopBottomWhite": [
+   104,
+   168
+  ],
+  "bottomPopTop": [
+   104,
+   168
+  ],
+  "bottomPopWhite": [
+   104,
+   168
+  ],
+  "commandRank": [
+   133,
+   375
+  ],
+  "cowABongo": [
+   133,
+   397
+  ],
+  "deadEnd": [
+   150,
+   27
+  ],
+  "defenseShield": [
+   133,
+   505
+  ],
+  "flasher0": [
+   42,
+   0
+  ],
+  "flasher1": [
+   263,
+   0
+  ],
+  "flasher2": [
+   125,
+   248
+  ],
+  "flasher3": [
+   157,
+   248
+  ],
+  "giLab1": [
+   72,
+   67
+  ],
+  "giLab2": [
+   98,
+   67
+  ],
+  "giLab3": [
+   127,
+   67
+  ],
+  "giLab4": [
+   158,
+   67
+  ],
+  "giLeftFlank1": [
+   6,
+   334
+  ],
+  "giLeftFlank2": [
+   6,
+   316
+  ],
+  "giLeftFlipper1": [
+   57,
+   480
+  ],
+  "giLeftFlipper2": [
+   37,
+   467
+  ],
+  "giLeftOrbit": [
+   0,
+   266
+  ],
+  "giLeftSling1": [
+   56,
+   443
+  ],
+  "giLeftSling2": [
+   48,
+   419
+  ],
+  "giRULanes1": [
+   272,
+   187
+  ],
+  "giRULanes2": [
+   272,
+   157
+  ],
+  "giRULanes3": [
+   211,
+   177
+  ],
+  "giRULanes4": [
+   207,
+   135
+  ],
+  "giRULanes5": [
+   187,
+   118
+  ],
+  "giRULanes6": [
+   211,
+   104
+  ],
+  "giRULanes7": [
+   241,
+   104
+  ],
+  "giRULanes8": [
+   271,
+   104
+  ],
+  "giRamp1": [
+   23,
+   198
+  ],
+  "giRamp2": [
+   51,
+   189
+  ],
+  "giRamp3": [
+   31,
+   179
+  ],
+  "giRightFlank1": [
+   270,
+   330
+  ],
+  "giRightFlank2": [
+   270,
+   313
+  ],
+  "giRightFlipper1": [
+   208,
+   480
+  ],
+  "giRightFlipper2": [
+   228,
+   467
+  ],
+  "giRightSling1": [
+   210,
+   443
+  ],
+  "giRightSling2": [
+   217,
+   419
+  ],
+  "giShooter1": [
+   274,
+   490
+  ],
+  "giShooter2": [
+   274,
+   469
+  ],
+  "giShooter3": [
+   274,
+   447
+  ],
+  "giShooter4": [
+   274,
+   425
+  ],
+  "giShooter5": [
+   274,
+   402
+  ],
+  "giShooter6": [
+   274,
+   380
+  ],
+  "giTopLeft1": [
+   0,
+   45
+  ],
+  "giTopLeft2": [
+   26,
+   20
+  ],
+  "giUpperRight1": [
+   181,
+   21
+  ],
+  "giUpperRight2": [
+   204,
+   34
+  ],
+  "giUpperRight3": [
+   248,
+   32
+  ],
+  "giUpperRight4": [
+   291,
+   26
+  ],
+  "giUpperRight5": [
+   291,
+   62
+  ],
+  "globe1": [
+   253,
+   3
+  ],
+  "globe2": [
+   198,
+   3
+  ],
+  "globe3": [
+   207,
+   3
+  ],
+  "globe4": [
+   216,
+   3
+  ],
+  "globe5": [
+   225,
+   3
+  ],
+  "globe6": [
+   235,
+   3
+  ],
+  "globe7": [
+   244,
+   3
+  ],
+  "jackpot": [
+   47,
+   82
+  ],
+  "labA": [
+   113,
+   41
+  ],
+  "labB": [
+   143,
+   41
+  ],
+  "labL": [
+   82,
+   41
+  ],
+  "labOpen": [
+   47,
+   70
+  ],
+  "leftFlankAward1": [
+   64,
+   359
+  ],
+  "leftFlankAward2": [
+   56,
+   345
+  ],
+  "leftFlankAward3": [
+   47,
+   359
+  ],
+  "leftFlipperLane": [
+   93,
+   545
+  ],
+  "leftInlane": [
+   30,
+   383
+  ],
+  "leftOrbit0": [
+   39,
+   281
+  ],
+  "leftOrbit1": [
+   43,
+   287
+  ],
+  "leftOrbit2": [
+   48,
+   292
+  ],
+  "leftOrbitMethane": [
+   68,
+   317
+  ],
+  "leftOrbitX": [
+   58,
+   304
+  ],
+  "leftOutlane": [
+   6,
+   383
+  ],
+  "leftPop1": [
+   76,
+   113
+  ],
+  "leftPop10": [
+   53,
+   119
+  ],
+  "leftPop11": [
+   60,
+   113
+  ],
+  "leftPop12": [
+   68,
+   111
+  ],
+  "leftPop2": [
+   82,
+   119
+  ],
+  "leftPop3": [
+   85,
+   126
+  ],
+  "leftPop4": [
+   82,
+   133
+  ],
+  "leftPop5": [
+   76,
+   138
+  ],
+  "leftPop6": [
+   68,
+   140
+  ],
+  "leftPop7": [
+   60,
+   138
+  ],
+  "leftPop8": [
+   53,
+   133
+  ],
+  "leftPop9": [
+   52,
+   126
+  ],
+  "leftPopBottom": [
+   68,
+   125
+  ],
+  "leftPopBottomWhite": [
+   68,
+   125
+  ],
+  "leftPopTop": [
+   68,
+   125
+  ],
+  "leftPopWhite": [
+   68,
+   125
+  ],
+  "lockLit": [
+   79,
+   330
+  ],
+  "meltdown": [
+   133,
+   463
+  ],
+  "mission1": [
+   167,
+   432
+  ],
+  "mission2": [
+   165,
+   420
+  ],
+  "mission3": [
+   161,
+   403
+  ],
+  "mission4": [
+   157,
+   388
+  ],
+  "mission5": [
+   154,
+   374
+  ],
+  "missionStart": [
+   233,
+   235
+  ],
+  "missionWiz": [
+   149,
+   357
+  ],
+  "overhead": [
+   282,
+   197
+  ],
+  "plunger": [
+   300,
+   600
+  ],
+  "popLeftBank1": [
+   40,
+   147
+  ],
+  "popLeftBank2": [
+   40,
+   132
+  ],
+  "popLeftBank3": [
+   40,
+   117
+  ],
+  "popLeftBank4": [
+   40,
+   102
+  ],
+  "popRightBank1": [
+   157,
+   168
+  ],
+  "popRightBank2": [
+   157,
+   153
+  ],
+  "popRightBank3": [
+   157,
+   138
+  ],
+  "popRightBank4": [
+   157,
+   123
+  ],
+  "ramp0": [
+   63,
+   243
+  ],
+  "ramp1": [
+   66,
+   249
+  ],
+  "ramp2": [
+   68,
+   255
+  ],
+  "rampInsert3": [
+   90,
+   298
+  ],
+  "rampMethane": [
+   83,
+   284
+  ],
+  "rampX": [
+   75,
+   269
+  ],
+  "rightFlankAward1": [
+   212,
+   354
+  ],
+  "rightFlankAward2": [
+   221,
+   341
+  ],
+  "rightFlankAward3": [
+   230,
+   354
+  ],
+  "rightFlipperLane": [
+   172,
+   545
+  ],
+  "rightInlane": [
+   235,
+   383
+  ],
+  "rightOrbit0": [
+   274,
+   229
+  ],
+  "rightOrbit1": [
+   271,
+   235
+  ],
+  "rightOrbit2": [
+   269,
+   240
+  ],
+  "rightOrbitInsert2": [
+   252,
+   269
+  ],
+  "rightOrbitInsert3": [
+   244,
+   283
+  ],
+  "rightOrbitX": [
+   260,
+   254
+  ],
+  "rightOutlane": [
+   260,
+   383
+  ],
+  "rightPop1": [
+   137,
+   108
+  ],
+  "rightPop10": [
+   114,
+   114
+  ],
+  "rightPop11": [
+   121,
+   108
+  ],
+  "rightPop12": [
+   129,
+   107
+  ],
+  "rightPop2": [
+   143,
+   114
+  ],
+  "rightPop3": [
+   145,
+   121
+  ],
+  "rightPop4": [
+   143,
+   128
+  ],
+  "rightPop5": [
+   137,
+   133
+  ],
+  "rightPop6": [
+   129,
+   135
+  ],
+  "rightPop7": [
+   121,
+   133
+  ],
+  "rightPop8": [
+   114,
+   128
+  ],
+  "rightPop9": [
+   112,
+   121
+  ],
+  "rightPopBottom": [
+   129,
+   121
+  ],
+  "rightPopBottomWhite": [
+   129,
+   121
+  ],
+  "rightPopTop": [
+   129,
+   121
+  ],
+  "rightPopWhite": [
+   129,
+   121
+  ],
+  "rightVuk0": [
+   251,
+   175
+  ],
+  "rightVuk1": [
+   249,
+   182
+  ],
+  "rightVuk2": [
+   248,
+   188
+  ],
+  "rightVukMethane": [
+   237,
+   218
+  ],
+  "rightVukX": [
+   242,
+   203
+  ],
+  "ring1": [
+   166,
+   3
+  ],
+  "ring2": [
+   175,
+   3
+  ],
+  "ring3": [
+   184,
+   3
+  ],
+  "ring4": [
+   266,
+   3
+  ],
+  "ring5": [
+   275,
+   3
+  ],
+  "ring6": [
+   284,
+   3
+  ],
+  "robot": [
+   140,
+   236
+  ],
+  "robotFlasherRight": [
+   268,
+   288
+  ],
+  "saucer1": [
+   213,
+   164
+  ],
+  "saucer10": [
+   190,
+   169
+  ],
+  "saucer11": [
+   197,
+   164
+  ],
+  "saucer12": [
+   205,
+   162
+  ],
+  "saucer2": [
+   219,
+   169
+  ],
+  "saucer3": [
+   222,
+   176
+  ],
+  "saucer4": [
+   219,
+   183
+  ],
+  "saucer5": [
+   213,
+   188
+  ],
+  "saucer6": [
+   205,
+   191
+  ],
+  "saucer7": [
+   197,
+   188
+  ],
+  "saucer8": [
+   190,
+   183
+  ],
+  "saucer9": [
+   189,
+   176
+  ],
+  "saucerTop": [
+   205,
+   176
+  ],
+  "saucerWhite": [
+   205,
+   176
+  ],
+  "shield1": [
+   110,
+   289
+  ],
+  "shield2": [
+   125,
+   289
+  ],
+  "shield3": [
+   140,
+   288
+  ],
+  "shield4": [
+   156,
+   289
+  ],
+  "shield5": [
+   172,
+   289
+  ],
+  "shootAgain": [
+   133,
+   496
+  ],
+  "shooter2": [
+   291,
+   600
+  ],
+  "spy1": [
+   29,
+   257
+  ],
+  "spy2": [
+   43,
+   187
+  ],
+  "spy3": [
+   255,
+   157
+  ],
+  "spy4": [
+   282,
+   197
+  ],
+  "standLeft1": [
+   33,
+   347
+  ],
+  "standLeft2": [
+   33,
+   330
+  ],
+  "standLeft3": [
+   33,
+   313
+  ],
+  "standRight1": [
+   244,
+   342
+  ],
+  "standRight2": [
+   244,
+   326
+  ],
+  "standRight3": [
+   244,
+   309
+  ],
+  "tank1": [
+   119,
+   277
+  ],
+  "tank2": [
+   130,
+   276
+  ],
+  "tank3": [
+   140,
+   275
+  ],
+  "tank4": [
+   151,
+   276
+  ],
+  "tank5": [
+   162,
+   277
+  ],
+  "tankBattle1": [
+   98,
+   432
+  ],
+  "tankBattle2": [
+   101,
+   420
+  ],
+  "tankBattle3": [
+   105,
+   403
+  ],
+  "tankBattle4": [
+   108,
+   388
+  ],
+  "tankBattle5": [
+   111,
+   374
+  ],
+  "tankFlasherBack": [
+   140,
+   209
+  ],
+  "tankFlasherLeft": [
+   121,
+   236
+  ],
+  "tankFlasherRight": [
+   157,
+   236
+  ],
+  "tankTurret": [
+   140,
+   256
+  ],
+  "tankWizard": [
+   116,
+   357
+  ],
+  "wizard1": [
+   124,
+   338
+  ],
+  "wizard2": [
+   142,
+   338
+  ]
+ },
  "lamps": [
   "leftFlipperLane",
   "rightFlipperLane",

@@ -686,6 +686,28 @@ def make_sounds_mode(game):
     return _sounds_class(AdvancedMode)(game)
 
 
+KEYS_PRIORITY = 40000            # above the game's switch monitor (32767), below its tilt (99998)
+
+
+def _keys_class(base):
+    class PadKeys(base):
+        """The buttons a video mode or an open menu takes, before any of the game's modes hears them."""
+
+        def __init__(self, game, rt, video, menu):
+            super(PadKeys, self).__init__(game=game, priority=KEYS_PRIORITY, mode_type=getattr(base, "Manual", 3))
+            self.names = []
+            for what, names, down, up in (("video mode", video, rt.pad_swallow, rt.pad_swallow),
+                                          ("menu", menu, rt.pad_menu_down, rt.pad_menu_up)):
+                for n in names:
+                    try:
+                        self.add_switch_handler(name=n, event_type="active", delay=None, handler=down)
+                        self.add_switch_handler(name=n, event_type="inactive", delay=None, handler=up)
+                        self.names.append(n)
+                    except Exception:
+                        log("%s button %s: no such switch on this game" % (what, n))
+    return PadKeys
+
+
 def _sounds_class(base):
     class PadSounds(base):
         """Shot sounds (a switch, in one of the game's modes or any time) and the flipper buttons' sounds in attract."""
@@ -3658,18 +3680,9 @@ def _runtime_class(base):
                 for n in ((m.get("vmode") or {}).get("buttons") or ()):
                     if n and n not in vb:
                         vb.append(n)
-            for n in vb:
-                try:
-                    self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.pad_swallow)
-                    self.add_switch_handler(name=n, event_type="inactive", delay=None, handler=self.pad_swallow)
-                except Exception:
-                    log("video mode button %s: no such switch on this game" % n)
-            for n in self.blocks.menu_buttons():       # PAD-2369: after pad_switch's own, which asks menu_takes
-                try:
-                    self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.pad_menu_down)
-                    self.add_switch_handler(name=n, event_type="inactive", delay=None, handler=self.pad_menu_up)
-                except Exception:
-                    log("menu button %s: no such switch on this game" % n)
+            # PAD-2369: its own mode, above the game's switch monitor (Houdini's, at 32767, adds a player on Start
+            # and stops the press there: ours never heard it)
+            self.pad_keys = _keys_class(base)(self.game, self, vb, self.blocks.menu_buttons())
             log("switch handlers on %s" % (" ".join(seen) or "-"))
             if any(m.get("in_place_of") for m in modes) or self.blocks.claims():
                 self.pad_hook_queue()
@@ -3703,8 +3716,15 @@ def _runtime_class(base):
         # ------------------------------------------------------------ the game's events
         def mode_started(self):
             log("PadRuntime started with the game (mode queue)")
+            self.pad_keys_join()
+
+        def pad_keys_join(self):
+            if self.pad_keys.names and self.pad_keys not in _items(self.game.modes):
+                self.game.modes.add(self.pad_keys)
 
         def mode_stopped(self):
+            if self.pad_keys.names:
+                self.game.modes.remove(self.pad_keys)
             self.pad_stop_all("the game ended")
             self.layer = None                       # PAD-2375: apiav keeps showing what no one takes away
 
@@ -5338,6 +5358,7 @@ def _runtime_class(base):
                 tcp = unity_client(self.game)
                 if tcp is not None and self.pad_menu_text(tcp):      # PAD-2369
                     return
+                AV.drawing(self, True)
                 if self.over_layer is not None and self.layer is self.over_layer:
                     self.layer = self.over_base
                 self._pad_draw(timer_only)
@@ -5346,6 +5367,8 @@ def _runtime_class(base):
             except Exception:
                 log("panel failed: %s" % traceback.format_exc())
                 self.layer = None
+            finally:
+                AV.drawing(self, False)
 
         def pad_menu_text(self, tcp):
             """PAD-2369: a menu on a screen that takes text only (Alice Cooper): its title, then its choices."""

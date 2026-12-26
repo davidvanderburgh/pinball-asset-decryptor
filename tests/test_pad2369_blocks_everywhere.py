@@ -3,6 +3,8 @@ import glob
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 import pytest
@@ -273,6 +275,38 @@ def test_a_menu_that_holds_nothing_leaves_the_flippers_and_runs_out(monkeypatch)
     assert pl.menu is None and ("online_add", "PICKED", 3) in h.calls
 
 
+def test_an_open_menus_buttons_are_heard_before_the_games_own_modes():
+    """Houdini's switch monitor (priority 32767) adds a player on Start and stops the press there."""
+    pm = _load("pad_padmodes_proc_t2369k", "tools", "spooky_emu", "modes", "proc", "padmodes_proc.py")
+
+    class Mode(object):
+        System, Manual = 0, 3
+
+        def __init__(self, game, priority, mode_type):
+            self.priority, self.mode_type, self.handlers = priority, mode_type, {}
+
+        def add_switch_handler(self, name, event_type, delay, handler):
+            if name == "gone":
+                raise ValueError(name)
+            self.handlers[name, event_type] = handler
+
+    class Rt(object):
+        def pad_swallow(self, sw):
+            return None
+
+        def pad_menu_down(self, sw):
+            return True
+
+        def pad_menu_up(self, sw):
+            return True
+
+    k = pm._keys_class(Mode)(None, Rt(), ["fireButton"], ["startButton", "gone"])
+    assert 32767 < k.priority < 99998
+    assert k.mode_type == Mode.Manual                    # a System mode is added by the game at every reset too
+    assert k.names == ["fireButton", "startButton"]
+    assert k.handlers["startButton", "active"](None) is True and k.handlers["fireButton", "active"](None) is None
+
+
 def test_the_gauge_and_a_clip_leave_with_the_mode():
     p = prog({"op": "hud_gauge", "count": 5, "value": num(9)}, {"op": "clip", "clip": "a.mp4", "where": "loop"})
     pl, h, m = _play(p)
@@ -330,3 +364,118 @@ def test_every_p_roc_game_plays_the_new_blocks_or_says_why():
             for b in getattr(J, attr):
                 if b not in cat[g]:
                     assert R.why("proc", port, b) != R.FALLBACK, (label, b)
+
+
+def test_a_clip_block_on_the_big_lebowski_gets_the_clip_format_it_plays(tmp_path, monkeypatch):
+    """The form makes a picked video into the game's own format; a Blocks mode's clip does the same."""
+    from pinball_decryptor.plugins import proc_modes
+    monkeypatch.setenv("PAD_DP_MODES_DIR", str(tmp_path))
+    M = proc_modes.maker("dp")
+    label = "big_lebowski-1.15"
+    folder = M.title_dir(label)
+    for f in ("win.mp4", "own.cdmd"):
+        open(os.path.join(folder, f), "wb").close()
+    assert {"win.mp4", "own.cdmd"} <= set(M.blocks_names(M.load_port(label), folder)["own_clips"])
+    monkeypatch.setattr(M, "own_file", lambda _label, _key, v: v[:-4] + ".cdmd")
+    monkeypatch.setattr(M, "mode_kind", lambda *_a: "blocks")
+    M.save_blocks(label, "a.mode", prog({"op": "if", "cond": None, "then": [{"op": "clip", "clip": "win.mp4", "where": "full"}]},
+                                        {"op": "clip", "clip": "own.cdmd", "where": "full"},
+                                        {"op": "clip", "clip": "gone.mp4", "where": "full"}))
+    text = _read(M.blocks_path(label, "a.mode"))
+    assert "win.cdmd" in text and "win.mp4" not in text and "own.cdmd" in text and "gone.mp4" in text
+
+
+# ---------------------------------------------------------------- American and Dutch Pinball: drawn light shows
+def _proc_blocks():
+    sys.path.insert(0, os.path.join(ROOT, "tools", "spooky_emu", "modes", "proc"))
+    sys.path.insert(0, os.path.join(ROOT, "tools", "spooky_emu", "modes"))
+    import padblocks_proc
+    import spkblocks
+    return padblocks_proc, spkblocks
+
+
+def _proc_port(maker, label):
+    from pinball_decryptor.plugins import proc_modes
+    return proc_modes.maker(maker).load_port(label)
+
+
+@pytest.mark.parametrize("maker,label,offered", [
+    ("ap", "bbq-24.07.04", True), ("ap", "houdini-21.10.25", True), ("ap", "hot_wheels-21.10.24", True),
+    ("ap", "oktoberfest-22.09.19", True), ("ap", "galactic_tank_force-26.07.27B", True),
+    ("dp", "big_lebowski-1.15", True), ("ap", "legends_of_valhalla-26.08.22", False)])
+def test_a_drawn_show_is_offered_only_where_the_lamps_have_places(maker, label, offered):
+    _B, S = _proc_blocks()
+    port = _proc_port(maker, label)
+    xy = port.get("lamp_xy") or {}
+    assert ("show" in S.catalogue(port)["ops"]) is offered
+    assert set(xy) | set(port.get("lamp_gi") or ()) <= set(port["lamps"])
+    assert all(0 <= x <= 300 and 0 <= y <= 600 for x, y in xy.values())
+    assert not offered or len(set(map(tuple, xy.values()))) > 0.6 * len(xy)        # no pile of never-placed lamps
+
+
+def test_a_drawn_show_takes_the_placed_lamps_and_gives_them_back():
+    B, S = _proc_blocks()
+    port = _proc_port("ap", "bbq-24.07.04")
+    steps = [{"fx": "solid", "ms": 200, "a": "#ff0000", "gi": "dark"}, {"fx": "solid", "ms": 200, "a": "#00ff00"}]
+    lines = S.blk_lines(prog({"op": "show", "show": "own", "steps": steps}), port)
+    assert [x.split()[0] for x in lines if x.startswith(("bxy", "bgi", "bfx"))] == ["bxy", "bgi", "bfx"]
+    b = B.Program("\n".join(lines))
+    gi = port["lamp_gi"]
+    assert len(b.xy) == len([n for n in port["lamp_xy"] if n not in gi]) and len(b.gi) == len(gi)
+    lit, said = {}, []
+
+    class Host(object):
+        def paint(self, name, rgb):
+            lit[name] = rgb
+            if rgb is None:
+                del lit[name]
+
+        def log(self, t):
+            said.append(t)
+    p = B.Player.__new__(B.Player)
+    p.host = Host()
+    m = {"name": "M", "blocks": b, "running": True}
+    t0 = 1000.0
+
+    def at(ms):
+        b.fx.painted = 0.0
+        p.fx_tick(m, t0 + ms / 1000.0)
+        for k, v in list(b.held.items()):
+            p.paint_one(m, k, v, t0)
+    p.fx_start(m, 0, t0)
+    at(100)
+    lamp = b.name_of("blamp", b.xy[0][0])
+    assert lit[lamp] == 0xff0000 and lit[gi[0]] == 0
+    at(300)
+    assert lit[lamp] == 0x00ff00 and gi[0] not in lit      # the second step leaves the general lighting alone
+    at(500)
+    assert not lit and b.fx is None and "drawn light show over" in said[-1]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("gcc"), reason="compiles blkshow.h with gcc")
+def test_the_python_show_paints_what_the_c_one_paints(tmp_path):
+    B, _S = _proc_blocks()
+    cases = [(fx, ms, x, y, idx, t) for fx in range(21) for ms in (400, 1500) for x, y in
+             ((0, 0), (150, 300), (299, 600), (37, 411), (210, 95)) for idx, t in ((0, 0), (5, 133), (9, 260), (2, 399))]
+    (tmp_path / "t.c").write_text('''#include <stdio.h>
+#include "blkshow.h"
+int main(void)
+{
+    int f, m, x, y, i, t;
+    while (scanf("%d %d %d %d %d %d", &f, &m, &x, &y, &i, &t) == 6) {
+        bs_step_t s = {f, m, 140, 320, 90, 0, 0, 0xff8020, 0x1040c0};
+        unsigned seed = 77;
+        printf("%u\\n", bs_colour(&seed, &s, x, y, i, t));
+    }
+    return 0;
+}
+''')
+    subprocess.run(["gcc", "-w", "-I", os.path.join(ROOT, "tools", "jjp_emu"), "-o", str(tmp_path / "t"),
+                    str(tmp_path / "t.c")], check=True)
+    out = subprocess.run([str(tmp_path / "t")], input="\n".join(" ".join(map(str, c)) for c in cases), text=True,
+                         capture_output=True, check=True).stdout.split()
+    assert len(out) == len(cases)
+    for (fx, ms, x, y, idx, t), want in zip(cases, out):
+        d = B.DrawnShow([(fx, ms, 0xff8020, 0x1040c0, 140, 320, 90, 0, 0)], 1, False, 0.0)
+        d.seed = 77
+        assert d.pattern(d.steps[0], x, y, idx, t) == int(want), (fx, ms, x, y, idx, t)

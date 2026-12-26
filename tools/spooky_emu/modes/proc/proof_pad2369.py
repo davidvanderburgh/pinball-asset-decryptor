@@ -14,10 +14,12 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
-EXPECT = ("NEW says: g = 1", "NEW: menu 1 closed", "NEW says: g became 4", "NEW: clip clip.mp4 over the screen, looping", "NEW: the clip off",
+EXPECT = ("NEW says: g = 1", "NEW: menu 1 closed", "NEW says: g became 4", "NEW: clip clip.", "NEW: the clip off",
           "NEW: the flippers off", "NEW: the flippers back on", 'NEW: menu 1 "PICK A REWARD" open, 3 choice(s), the ball held',
           'NEW: menu 1: picked 2 "MULTIBALL"', "NEW says: the item picked from REWARD = 2", "VID: its video mode is over: ", "VID says: its video mode's score = ",
           "VID says: its video mode is playing = yes")
+#: a drawn light show, where the game's lamps have places (American and Dutch Pinball)
+SHOW = ("NEW: drawn light show 1, 3 step(s) over ", "NEW: drawn light show over, 3")
 
 
 def n(v):
@@ -32,7 +34,7 @@ def data(name, v):
     return {"op": "log", "what": "data", "name": name, "value": v}
 
 
-def programs(start, vid, clip):
+def programs(start, vid, clip, show=False):
     g = {"k": "var", "name": "g"}
 
     def ch(value, *do):
@@ -51,6 +53,11 @@ def programs(start, vid, clip):
         ch(5, {"op": "flippers", "to": "on"}, {"op": "menu_open", "menu": "REWARD"}),
         {"hat": {"kind": "menu_pick", "menu": "REWARD"},
          "do": [data("", {"k": "menu_pick", "menu": "REWARD"}), {"op": "end_mode"}]}]}
+    if show:
+        steps = [{"fx": "burst", "ms": 1000, "a": "#ff2000", "b": "#000040", "at": "center", "gi": "dark"},
+                 {"fx": "sweep_up", "ms": 1000, "a": "#ffffff", "b": "#0040ff", "gi": "flash", "rate": 120},
+                 {"fx": "rainbow", "ms": 1000, "a": "#ffffff", "b": "#000000", "rate": 100, "blend": 300}]
+        new["scripts"][1]["do"].append({"op": "show", "show": "own", "steps": steps})
     if clip:
         new["scripts"][4:4] = [ch(2, {"op": "clip", "clip": clip, "where": "loop"}), ch(3, {"op": "clip", "clip": ""})]
     video = {"v": 1, "vars": [], "scripts": [
@@ -89,10 +96,11 @@ def main(label, out, maker="spooky"):
             os.remove(os.path.join(d, f))
     can = maker == "spooky" and vm.can_play(label)[0]    # the same code plays it on the other two makers' games
     text = port.get("screen") == "unity_player"
-    new, video = programs(start, vid, "" if text else "clip.mp4")
+    new, video = programs(start, vid, "" if text else "clip.mp4", bool(port.get("lamp_xy")))
     if not text:
         subprocess.check_call(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2", "-pix_fmt",
                                "yuv420p", "-c:v", "libx264", os.path.join(d, "clip.mp4")])
+        new = json.loads(json.dumps(new).replace("clip.mp4", cm.own_file(label, "video_file", "clip.mp4")))    # Lebowski's: .cdmd
     with open(os.path.join(d, "1_new.mode"), "w", encoding="utf-8", newline="\n") as f:
         f.write("name = NEW\nseconds = 60\npoints = 1000\ncomplete = 0\ncomplete_points = 0\n")
     files = [("1_new.mode", new)]
@@ -118,7 +126,7 @@ def main(label, out, maker="spooky"):
 def check(path, only=""):
     with open(path, encoding="utf-8", errors="replace") as f:
         text = f.read()
-    gone = [e for e in EXPECT if e.startswith(only) and e not in text]
+    gone = [e for e in EXPECT + (SHOW if "drawn light show" in text else ()) if e.startswith(only) and e not in text]
     print("\n".join("MISSING %s" % e for e in gone) or "every line is there")
     return 1 if gone else 0
 

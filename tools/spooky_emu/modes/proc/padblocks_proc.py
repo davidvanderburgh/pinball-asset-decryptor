@@ -27,7 +27,7 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
 #: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
 R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
-OWN_LAMP, OWN_LIT, OWN_SHOW = "lamp", "lit", "show"
+OWN_LAMP, OWN_LIT, OWN_SHOW, OWN_FX = "lamp", "lit", "show", "fx"
 SHOWS = 8
 #: the screen's text lines (as PB's): words, the line under the title, 3 counters, an award and its second line
 LINE_WORDS, LINE_HUD, LINE_AWARD, LINE_AWARD_SUB = 0, 1, 5, 6
@@ -358,7 +358,7 @@ def _stmt(x):
     if w in ("addt", "sett", "setl", "score", "prog"):
         return (w, _val(x))
     if w in ("mb", "coil", "tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music", "hold", "hear",
-             "duck", "mopen", "mclose", "clip", "flip"):          # PAD-2369: the last four
+             "duck", "mopen", "mclose", "clip", "flip", "fx"):    # PAD-2369: the last five
         n = 2 if w in ("mb", "coil", "clip") else 1
         return (w,) + tuple(x.int() for _ in range(n))
     if w in ("set", "chg", "sethits", "tstart"):
@@ -469,6 +469,8 @@ class Program(object):
         self.sv_p, self.sv_stamp, self.sv_last = -9, 0, {}
         self.names = {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": [], "bset": []}
         self.scripts = []
+        self.xy, self.gi, self.fxt = [], [], []   # PAD-2369: (lamp, x, y) of the placed lamps; the general lighting;
+        #                                       the drawn shows: (repeat, [step]), a step fx ms a b x y rate gi blend
         self.menus, self.buttons = [], []     # PAD-2369: bmenu; bbuttons (left, right, action: places in bsw)
         for n, line in enumerate(text.splitlines()):
             toks = line.split()
@@ -500,6 +502,16 @@ class Program(object):
                     self.names[toks[0]] = [untext(w) for w in toks[1:]]
                 elif toks[0] == "bstock":
                     self.stock = [int(w) for w in toks[1:]]
+                elif toks[0] == "bxy":                   # PAD-2369: the lamps' places: <x> <y> <name> each
+                    while x.i < len(x.t):
+                        at = (x.int(), x.int())
+                        self.xy.append((self.lamp_at(x.text()),) + at)
+                elif toks[0] == "bgi":
+                    while x.i < len(x.t):
+                        self.gi.append(self.lamp_at(x.text()))
+                elif toks[0] == "bfx":                   # <repeat> <n>, then n steps of 9 numbers
+                    rep = x.int()
+                    self.fxt.append((rep, [tuple(x.int() for _ in range(9)) for _ in range(x.int())]))
                 elif toks[0] == "bbuttons":              # PAD-2369
                     self.buttons = [x.int() for _ in range(3)]
                 elif toks[0] == "bmenu":
@@ -534,6 +546,7 @@ class Program(object):
         self.cstep, self.cat, self.chain = [0] * self.ncombos, [0.0] * self.ncombos, 0
         self.lit = None                       # (switch, lamp, rgb, blink)
         self.shows = {}                       # s -> {fx, c1, c2, ms, size, ids, t0, run}
+        self.fx = None                        # PAD-2369: the drawn show running (DrawnShow)
         self.held = {}                        # lamp -> {owner, run, rgb, blink, fade}
         self.painted = {}
         self.hits = {}
@@ -556,11 +569,154 @@ class Program(object):
         lst = self.names[table]
         return lst[i] if 0 <= i < len(lst) else None
 
+    def lamp_at(self, name):
+        """PAD-2369: a drawn show's lamp, by name -> its place in the name table (added when no block names it)."""
+        lst = self.names["blamp"]
+        if name not in lst:
+            lst.append(name)
+        return lst.index(name)
+
     def switch_names(self):
         return list(self.names["bsw"])
 
     def any_switch(self):
         return any(h[0] == "switch" for h, _b in self.scripts)
+
+
+# ============================================================================ PAD-2369: a drawn light show
+# tools/jjp_emu/blkshow.h in Python: the same patterns, to the number (tests/test_pad2369_blocks_everywhere.py)
+(FX_BURST, FX_IMPLODE, FX_SWEEP_UP, FX_SWEEP_DOWN, FX_SWEEP_LR, FX_SWEEP_RL, FX_SPIN, FX_RAINBOW, FX_STROBE,
+ FX_SPARKLE, FX_FIRE, FX_PULSE, FX_CHASE_RING, FX_FADE_OUT, FX_BOLTS, FX_SPIRAL_OUT, FX_SPIRAL_IN, FX_RIPPLE,
+ FX_BOUNCE, FX_FADE_IN, FX_SOLID) = range(21)
+
+
+def fx_mix(a, b, f):
+    f = max(0, min(256, f))
+    out = 0
+    for sh in (16, 8, 0):
+        ca, d = (a >> sh) & 255, ((b >> sh) & 255) - ((a >> sh) & 255)
+        out |= (ca + (d * f // 256 if d >= 0 else -(-d * f // 256))) << sh
+    return out
+
+
+def fx_hue(h):
+    i, f = divmod(h % 1536, 256)
+    r, g, b = ((255, f, 0), (255 - f, 255, 0), (0, 255, f), (0, 255 - f, 255), (f, 0, 255), (255, 0, 255 - f))[i]
+    return r << 16 | g << 8 | b
+
+
+def fx_angle(dx, dy):
+    """0-1535 round the circle, in the C's whole numbers."""
+    ax, ay = abs(dx), abs(dy)
+    if not ax and not ay:
+        return 0
+    a = ay * 192 // ax if ax >= ay else 384 - ax * 192 // ay
+    if dx < 0:
+        a = 768 - a
+    if dy < 0:
+        a = 1536 - a
+    return a % 1536
+
+
+def fx_dist(dx, dy):
+    """The C's whole square root, which goes up to 255: the editor's preview and the other makers' shows have it too."""
+    return min(255, int(math.sqrt(dx * dx + dy * dy)))
+
+
+class DrawnShow(object):
+    def __init__(self, steps, rep, running, now):
+        self.steps, self.left, self.forever = steps, max(1, rep), rep <= 0 and bool(running)
+        self.step, self.prev, self.t0, self.step_t0, self.painted = 0, None, now, now, 0.0
+        self.frames = 0
+        self.seed = (int(now * 1000.0) | 1) & 0xffffffff
+
+    def rand(self):
+        self.seed = (self.seed * 1103515245 + 12345) & 0xffffffff
+        return (self.seed >> 16) & 0x7fff
+
+    def tick(self, now):
+        """ms into the step it is at now; None when the show is over."""
+        while self.step < len(self.steps) and (now - self.step_t0) * 1000.0 >= self.steps[self.step][1]:
+            self.prev = self.steps[self.step]
+            self.step_t0 += max(1, self.prev[1]) / 1000.0
+            self.step += 1
+            if self.step >= len(self.steps) and (self.forever or self.left > 1):
+                if not self.forever:
+                    self.left -= 1
+                self.step = 0
+        if self.step >= len(self.steps):
+            return None
+        return int(max(0.0, now - self.step_t0) * 1000.0)
+
+    def gi(self, t):
+        """(the general lighting is the game's own, else whether it is lit now)"""
+        rate, gi = self.steps[self.step][6:8]
+        return gi == 0, gi == 2 and not (t // (rate if rate > 0 else 100)) % 2
+
+    def colour(self, x, y, idx, t):
+        """The colour of a place now: this step's pattern, blended in from the last one's end."""
+        st = self.steps[self.step]
+        c = self.pattern(st, x, y, idx, t)
+        if 0 < st[8] and t < st[8]:
+            c = fx_mix(self.pattern(self.prev, x, y, idx, self.prev[1]) if self.prev else 0, c, t * 256 // st[8])
+        return c
+
+    def pattern(self, st, x, y, idx, t):
+        fx, ms, a, b, cx, cy, rate = st[:7]
+        f = t * 256 // ms if ms else 256
+        dx, dy = x - cx, y - cy
+        rate = rate if rate > 0 else 100
+        if fx in (FX_BURST, FX_IMPLODE, FX_SPIRAL_OUT, FX_SPIRAL_IN):
+            d = fx_dist(dx, dy)
+            reach = 700
+            if fx in (FX_SPIRAL_OUT, FX_SPIRAL_IN):
+                d += fx_angle(dx, dy) * 140 // 1536
+                reach = 840
+            w = d - (f if fx in (FX_BURST, FX_SPIRAL_OUT) else 256 - f) * reach // 256
+            if 0 < w < 60:
+                return fx_mix(0, a, 256 - w * 4)
+            if -140 < w <= 0:
+                return fx_mix(a, b, -w * 256 // 140)
+            return b if w <= 0 else 0
+        if fx in (FX_SWEEP_UP, FX_SWEEP_DOWN):
+            w = y - (640 - f * 720 // 256) if fx == FX_SWEEP_UP else f * 720 // 256 - 40 - y
+            return 0 if w < 0 else a if w < 50 else fx_mix(a, b, (w - 50) * 3)
+        if fx in (FX_SWEEP_LR, FX_SWEEP_RL):
+            w = f * 380 // 256 - 40 - x if fx == FX_SWEEP_LR else x - (340 - f * 380 // 256)
+            return 0 if w < 0 else a if w < 30 else fx_mix(a, b, (w - 30) * 4)
+        if fx == FX_SPIN:
+            v = (fx_angle(dx, dy) - t * 1536 // (rate * 8)) % 1536
+            return a if v < 160 else fx_mix(a, b, (v - 160) * 256 // 240) if v < 400 else b
+        if fx == FX_RAINBOW:
+            return fx_hue(fx_angle(dx, dy) + t * 1536 // (rate * 10) + fx_dist(dx, dy) * 2)
+        if fx == FX_STROBE:
+            return b if (t // rate) % 2 else a
+        if fx == FX_SPARKLE:
+            return a if (self.rand() + idx * 7) % 100 < 18 else b
+        if fx == FX_FIRE:
+            v = self.rand() % 90
+            return fx_mix(0, fx_mix(b, a, (600 - y) * 256 // 600 + v - 45), 150 + v)
+        if fx == FX_PULSE:
+            v = (t % (rate * 2)) * 512 // (rate * 2)
+            return fx_mix(b, a, v if v < 256 else 512 - v)
+        if fx == FX_CHASE_RING:
+            v = (fx_angle(dx, dy) * 12 // 1536 + 12 - (t // rate) % 12) % 12
+            return a if v == 0 else fx_mix(0, a, 110) if v == 1 else b
+        if fx == FX_FADE_OUT:
+            return fx_mix(0, a, 256 - f)
+        if fx == FX_BOLTS:
+            v = (t // rate) % 5
+            w = abs(x - (40 + v * 55 + (y * 13 + v * 71) % 40 - 20))
+            return a if w < 18 and t % rate < rate * 2 // 3 else b
+        if fx == FX_RIPPLE:
+            v = (fx_dist(dx, dy) * 256 // 140 - t * 256 // rate) % 256
+            return fx_mix(a, b, v * 2 if v < 128 else (256 - v) * 2)
+        if fx == FX_BOUNCE:
+            w = abs(x - ((f * 2 if f < 128 else (256 - f) * 2) * 380 // 256 - 40))
+            return a if w < 30 else fx_mix(a, b, (w - 30) * 4)
+        if fx == FX_FADE_IN:
+            return fx_mix(0, a, f)
+        return a if fx == FX_SOLID else 0
 
 
 # ============================================================================ playing it
@@ -845,8 +1001,11 @@ class Player(object):
                 b.lit = None
                 self.give(m, owner=OWN_LIT)
                 h.log("%s no longer lit" % m["name"])
+        elif w == "fx":                       # PAD-2369: a show drawn over the lamps' places
+            self.fx_start(m, s[1], now)
         elif w == "alloff":
             b.shows.clear()
+            b.fx = None
             for k in [k for k, v in b.held.items() if v["owner"] != OWN_LIT]:
                 self.give(m, lamp=k)
             h.log("%s: lights off" % m["name"])
@@ -977,6 +1136,56 @@ class Player(object):
                 if held is not None and held["owner"] == (OWN_SHOW, s):
                     held["rgb"], held["blink"] = c, 0
 
+    # ------------------------------------------------------------ PAD-2369: drawn light shows
+    def fx_stop(self, m):
+        m["blocks"].fx = None
+        self.give(m, owner=OWN_FX)
+
+    def fx_start(self, m, t, now):
+        """The drawn show *t* from its start: the placed lamps no block holds are taken, given back at its end."""
+        b = m["blocks"]
+        if not 0 <= t < len(b.fxt) or not b.fxt[t][1]:
+            return
+        self.fx_stop(m)
+        took = 0
+        for lamp, _x, _y in b.xy:
+            if lamp not in b.held and self.take(m, lamp, OWN_FX, rgb=0, run=False) is not None:
+                took += 1
+        rep, steps = b.fxt[t]
+        b.fx = DrawnShow(steps, rep, m["running"], now)
+        self.host.log("%s: drawn light show %d, %d step(s) over %d placed lamps (%d taken), %s" % (
+            m["name"], t + 1, len(steps), len(b.xy), took,
+            "until the mode ends" if b.fx.forever else "more than once" if b.fx.left > 1 else "once"))
+
+    def fx_tick(self, m, now):
+        b = m["blocks"]
+        fx = b.fx
+        if fx is None or now - fx.painted < 0.035:
+            return
+        fx.painted = now
+        fx.frames += 1
+        t = fx.tick(now)
+        if t is None:
+            self.fx_stop(m)
+            self.host.log("%s: drawn light show over, %.0f ms, painted %d times" % (
+                m["name"], (now - fx.t0) * 1000.0, fx.frames - 1))
+            return
+        for k, (lamp, x, y) in enumerate(b.xy):
+            held = b.held.get(lamp)
+            c = fx.colour(x, y, k, t)
+            if held is not None and held["owner"] == OWN_FX:
+                held["rgb"] = c
+        keep, lit = fx.gi(t)
+        for lamp in b.gi:
+            held = b.held.get(lamp)
+            if keep:
+                if held is not None and held["owner"] == OWN_FX:
+                    self.give(m, lamp=lamp)
+            elif held is None:
+                self.take(m, lamp, OWN_FX, rgb=0xffffff if lit else 0, run=False)
+            elif held["owner"] == OWN_FX:
+                held["rgb"] = 0xffffff if lit else 0
+
     # ------------------------------------------------------------ the runtime's moments
     def started(self, m):
         """The mode starts: what was its last run starts again, then its start scripts."""
@@ -1005,6 +1214,8 @@ class Player(object):
             b.ending = False
         for s in [s for s, w in b.shows.items() if w["run"]]:
             del b.shows[s]
+        if b.fx is not None:                  # PAD-2369: it finishes the pass it is in
+            b.fx.forever, b.fx.left = False, (1 if b.fx.forever else b.fx.left)
         self.give(m, run_only=True)
         if b.lines:
             b.lines.clear()
@@ -1344,6 +1555,7 @@ class Player(object):
             if b.lit is not None and not m["running"] and in_game and b.lit[1] not in b.held:
                 self.take(m, b.lit[1], OWN_LIT, rgb=b.lit[2], blink=b.lit[3], run=False)
             self.paint_shows(m, now)
+            self.fx_tick(m, now)               # PAD-2369
             for k, v in list(b.held.items()):
                 self.paint_one(m, k, v, now)
         for m, w in self.watched:             # PAD-2392

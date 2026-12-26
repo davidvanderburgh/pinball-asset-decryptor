@@ -77,7 +77,8 @@ _PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "
 #: PAD-2369: what padblocks_proc.py plays on top of those: variable changes, a video mode's result, online counts, menus,
 #: the gauge, clips and the flippers
 _PROC_MORE = {"hats": ("var_changed", "menu_pick", "video_done"),
-              "ops": ("online_add", "menu_open", "menu_close", "hud_gauge", "clip", "flippers"),
+              "ops": ("online_add", "menu_open", "menu_close", "hud_gauge", "clip", "flippers",
+                      "show"),
               "values": ("menu_pick", "video_result"), "conds": ("video_playing",)}
 ENGINE_HAS = {"proc": {k: _PROC[k] + _PROC_MORE[k] for k in _PROC}, "unity": _PROC, "godot": _PROC, "pinheck": _PINHECK}
 #: PAD-2133: the runtimes that keep a saved variable over power cycles, in pad_saved.progress.  pinHeck's game board
@@ -168,6 +169,8 @@ def catalogue(port):
                                                         "light_show", "light_show_off", "light_mode",
                                                         "unlight_mode")]
         out["conds"] = [c for c in out["conds"] if c != "lit"]
+    if not port.get("lamp_xy"):                                                  # PAD-2369
+        _without(out, ops=("show",))
     if menu_buttons(port) is None:                                               # PAD-2369
         _without(out, hats=("menu_pick",), ops=("menu_open", "menu_close"), values=("menu_pick",))
     if not port.get("switches") or text_screen(port):
@@ -429,7 +432,31 @@ def blk_lines(program, port, slug="mode", watch=None):
     if prog.get("menus") and "menu_open" in catalogue(port)["ops"]:              # PAD-2369
         menus = P._menu_lines(prog, port, [g.nm.switch(n) for n in menu_buttons(port)])
     out += g.nm.lines()
-    return out + menus + scripts
+    return out + _fx_lines(g, port) + menus + scripts
+
+
+#: a drawn show's own lines: the lamps' places, no blocks (they take none of a program's room)
+_FX_LINES = ("bxy ", "bgi ", "bfx ")
+
+
+def _fx_lines(g, port):
+    """PAD-2369: the drawn light shows (only when a block runs one): the lamps by name with their places, the general
+    lighting, a line a show."""
+    if not g.fx:
+        return []
+    P, J = pb(), jb()
+    gi = list(port.get("lamp_gi") or ())
+    xy = sorted((n, at) for n, at in (port.get("lamp_xy") or {}).items() if n not in gi)
+    out = ["bxy %s" % " ".join("%d %d %s" % (at[0], at[1], P.text(n)) for n, at in xy[:P.XY_LAMPS])]
+    if gi:
+        out.append("bgi %s" % " ".join(P.text(n) for n in gi[:P.GI_LAMPS]))
+    left = P.FX_STEPS_ALL
+    for repeat, steps in g.fx[:P.FX_TABLES]:
+        steps = steps[:max(0, min(J.sb().SHOW_STEPS, left))]
+        left -= len(steps)
+        out.append("bfx %d %d %s" % (repeat, len(steps), " ".join(" ".join("%d" % v for v in J.fx_row(st))
+                                                                  for st in steps)))
+    return out
 
 
 def blk_text(program, port, slug="mode", watch=None):
@@ -438,7 +465,7 @@ def blk_text(program, port, slug="mode", watch=None):
 
 def watch_fits(program, port):
     """PAD-2392: whether a watched mode's blocks still fit the runtime's room for a program."""
-    return sum(len(x) for x in blk_lines(program, port, watch="w")) <= CODE_MAX
+    return sum(len(x) for x in blk_lines(program, port, watch="w") if not x.startswith(_FX_LINES)) <= CODE_MAX
 
 
 def watch_names(program):
@@ -522,7 +549,7 @@ def problems(program, names, port, marks=None):
             J.RM.mark(at, out, *cur.pop())
     try:
         lines = blk_lines(prog, port)
-        if sum(len(x) for x in lines) > CODE_MAX:
+        if sum(len(x) for x in lines if not x.startswith(_FX_LINES)) > CODE_MAX:
             out.append("The program is too big for the game's runtime: split it into two modes.")
         if any(len(x.split()) - 1 > NAMES_MAX for x in lines if x.split()[0] in ("bsw", "blamp", "bcoil", "bsnd")):
             out.append("A mode's blocks name up to %d switches, lamps, coils or sounds of each kind." % NAMES_MAX)

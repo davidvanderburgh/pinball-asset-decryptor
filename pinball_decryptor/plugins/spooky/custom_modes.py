@@ -30,6 +30,7 @@ import sys
 from ...core import block_reasons
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
+from ...core.screen_layout import VIDEO_EXTS
 from ..jjp import custom_modes as JM   # PAD-2367: the shared keys' labels and defaults
 
 #: the title names, by the plugin's game key
@@ -447,7 +448,20 @@ def read_blocks(label, fn):
 def save_blocks(label, fn, program):
     if mode_kind(label, fn) != "blocks":
         raise ValueError("%s is not made of blocks" % fn)
+    for b in _clip_blocks(program):                     # PAD-2369: as the form's video, in the format the game plays
+        if os.path.isfile(os.path.join(title_dir(label), b["clip"])):
+            b["clip"] = own_file(label, "video_file", b["clip"])
     mk().spk().jb().save(blocks_path(label, fn), program)
+
+
+def _clip_blocks(x):
+    """Every block of a program that plays a video of the mode's own."""
+    if isinstance(x, dict):
+        if x.get("op") == "clip" and isinstance(x.get("clip"), str) and x["clip"].lower().endswith(VIDEO_EXTS):
+            yield x
+        x = list(x.values())
+    for v in x if isinstance(x, list) else ():
+        yield from _clip_blocks(v)
 
 
 def setting_ids(mode):
@@ -469,8 +483,14 @@ def blocks_names(port, folder):
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse") + names_for(port, "coil_hold"),
             "holds": names_for(port, "coil_hold"), "played": list(port.get("game_modes") or ()),
             "own_sounds": names_for(port, "sound_file", folder),
-            "own_clips": names_for(port, "video_file", folder) + names_for(port, "picture_file", folder),
+            "own_clips": videos_to_pick(port, folder) + names_for(port, "picture_file", folder),
             "strips": lamp_strips(lamps), "has": has, "places": places}
+    # PAD-2369: a drawn light show's pieces where the lamps have places, the game's own shows by name
+    if "show" in has["ops"]:
+        import importlib
+        names["light"] = importlib.import_module("pinball_decryptor.plugins.stern.block_modes").show_choices()
+    if "game_show" in has["ops"]:
+        names["game_shows"] = [{"name": n, "kind": "game"} for n in sorted(port["game_shows"])]
     # PAD-2369: each left-out block's reason
     return block_reasons.explain(names, port, mk().spk()._engine(port), mk().spk().jb())
 

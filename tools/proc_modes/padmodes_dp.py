@@ -667,6 +667,7 @@ def make_runtime(game, modes, title, port=""):
 
         def mode_started(self):
             log("PadRuntime is in the game's mode queue (priority %d)" % self.priority)
+            self.pad_keys_join()
 
         def mode_stopped(self, status=None):
             self.pad_stop_all("the game's modes were cleared (%s)" % (status,))

@@ -816,7 +816,7 @@ OPTIONS = {
     "practice_idle": "Practice auto quit", "battle": "Split Flipper Battle", "battle_idle": "Split Flipper Battle auto quit",
     "insider": "Insider Connected", "own_clips": "Added clips", "start_menu": "Start menu settings",
     "practice_menu": "Start menu layout", "flipper_techniques": "Flipper Techniques",
-    "quiet_hours": "Quiet hours", "caption_look": "Caption look"}
+    "quiet_hours": "Quiet hours", "play_times": "Play times", "caption_look": "Caption look"}
 #: options that hold sound or clip numbers, which another game version gives to other ones
 _NUMBERED = ("audio_profiles", "own_clips")
 _NUMBER = re.compile(r"^(audio|video|images)/[^/]")

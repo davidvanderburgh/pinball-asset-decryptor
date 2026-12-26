@@ -665,6 +665,8 @@ class ModePlan:
     flip_file: str = ""
     history_file: str = ""                     # PAD-1790: history.cfg, GAME HISTORY's value word for the runtime
     quiet_file: str = ""                       # PAD-2339: quiet.cfg, the QUIET HOURS row, its times and volume
+    playtimes_file: str = ""                   # PAD-2470: playtimes.cfg, the PLAY TIMES row, its times and PIN
+    playtimes_gfx: str = ""                    # and the PIN panel's letters
     race_file: str = ""                        # PAD-2461: race.cfg, the RACE YOUR BEST row; race.padgfx is beside it
     startmenu_file: str = ""                   # Simon (2026-12-14): startmenu.cfg, the start menu's timing
     modeselect_file: str = ""                  # PAD-2004: modeselect.cfg, MODE SELECT's row and modes for the runtime
@@ -3388,8 +3390,9 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, "dex.cfg")
             shutil.copyfile(result.dex_file, dst)
             extras.append(dst)
-        for src in (getattr(result, "icnotice_file", ""), getattr(result, "icnotice_gfx", "")):
-            if src:                                    # PAD-2389: icnotice.cfg and its font set
+        for src in (getattr(result, "icnotice_file", ""), getattr(result, "icnotice_gfx", ""),
+                    getattr(result, "playtimes_file", ""), getattr(result, "playtimes_gfx", "")):
+            if src:                                    # PAD-2389: icnotice.cfg and its font set; PAD-2470: playtimes.cfg
                 dst = os.path.join(out_dir, os.path.basename(src))
                 shutil.copyfile(src, dst)
                 extras.append(dst)

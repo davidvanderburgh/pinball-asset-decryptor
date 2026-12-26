@@ -2281,6 +2281,18 @@ HELP_CONTENT = {
             "It goes by the machine's own clock and time zone. If the clock was never set, the machine plays at its "
             "normal volume.",
         ]),
+        ("Play times and a PIN", [
+            "**Play Times** sets the hours the machine can be played. Pick the two times and a PIN of four digits "
+            "beside it, put it in the menu, then Write. On the machine, set **PLAY TIMES** to On in the operator menu (it "
+            "is Off by default).\n\n"
+            "Outside the hours, pressing Start asks for the PIN on the screen. The flippers change a digit and Start "
+            "takes it. The right PIN starts one game. A game already going when the hours end plays on, but nobody can "
+            "join it.\n\n"
+            "**Minutes a day** is an option. Once that many minutes are played, a game needs the PIN until the next "
+            "day. 0 is no limit, and games started with the PIN don't count.\n\n"
+            "It goes by the machine's own clock and time zone. If the clock was never set, games start as usual. "
+            "Forgot the PIN? Turn PLAY TIMES Off in the operator menu.",
+        ]),
         ("Race your best (Stern Spike 2)", [
             "**Race Your Best** shows how far ahead of or behind the machine's best game you are. Put it in the menu, then "
             "Write. On the machine, set **RACE YOUR BEST** to On in the operator menu (it is Off by default).\n\n"
@@ -5829,9 +5841,10 @@ BOF_MODES_HELP = [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
         "a mode's start shots.",
         WATCH_TIP,
-        "**Build** writes a folder with the mode runtime and your modes. On Labyrinth, pick that folder as "
-        "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start. "
-        "Dune's and Winchester's machines can't take them yet, so on those games try them in the emulator.",
+        "On Dune and Winchester, the Write tab puts your modes into the update it builds. Install that update "
+        "from a USB stick, like any other. To take the modes out again, install the stock update.",
+        "On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as "
+        "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.",
     ]),
 ]
 

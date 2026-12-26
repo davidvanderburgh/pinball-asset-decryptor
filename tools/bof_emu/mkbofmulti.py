@@ -160,7 +160,7 @@ TITLES = collections.OrderedDict([
 ])
 #: titles a BOF .fun can be, and why they are not offered yet
 NOT_YET = {
-    "dune": "Dune's updater is a Python script with an md5 rule of its own; it has not been read for a menu yet",
+    "dune": "Dune's updater takes one game program and nothing else, so there is no place for a menu",
     "winchester": "Winchester's update carries no startup scripts to put a menu into",
     "bonjovi": "Bon Jovi's update is a signed disk image, which cannot be rebuilt",
 }

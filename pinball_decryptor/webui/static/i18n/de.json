@@ -15743,6 +15743,8 @@
 "{} answers: {} LEDs, WLED {}.": "{} antwortet: {} LEDs, WLED {}.",
 "{} is already on the list.": "{} steht schon auf der Liste.",
 "{} is not a full address. It has four numbers, like {}.": "{} ist keine vollständige Adresse. Sie besteht aus vier Zahlen, etwa {}.",
+"**Minutes a day** is an option. Once that many minutes are played, a game needs the PIN until the next day. {} is no limit, and games started with the PIN don't count.": "**Minuten pro Tag** ist eine Option. Sind so viele Minuten gespielt, braucht ein Spiel bis zum nächsten Tag die PIN. {} heißt keine Grenze, und mit der PIN gestartete Spiele zählen nicht mit.",
+"**Play Times** sets the hours the machine can be played. Pick the two times and a PIN of four digits beside it, put it in the menu, then Write. On the machine, set **PLAY TIMES** to On in the operator menu (it is Off by default).": "**Play Times** legt fest, zu welchen Zeiten an der Maschine gespielt werden kann. Wählen Sie daneben die beiden Uhrzeiten und eine vierstellige PIN, nehmen Sie die Zeile ins Menü auf und klicken Sie auf Write. Stellen Sie dann an der Maschine im Betreibermenü **PLAY TIMES** auf On (standardmäßig Off).",
 "Save, load and copy": "Speichern, laden und kopieren",
 "Save modes to a file, load them from one, or copy the open mode to another game": "Speichert Modi in eine Datei, lädt sie daraus oder kopiert den offenen Modus in ein anderes Spiel",
 "Copy this mode to another game…": "Diesen Modus in ein anderes Spiel kopieren…",
@@ -15773,5 +15775,16 @@
 "This game can't show a mode's own picture.": "Dieses Spiel kann kein eigenes Bild eines Modus zeigen.",
 "This game can't show a mode's own video.": "Dieses Spiel kann kein eigenes Video eines Modus zeigen.",
 "{} is made of blocks, and {} can't play a mode made of blocks.": "{} besteht aus Blöcken, und {} kann keinen Modus aus Blöcken spielen.",
-"{} takes {} modes, and has them all. Delete one first.": "{} nimmt {} Modi auf und hat schon alle. Lösche zuerst einen."
+"{} takes {} modes, and has them all. Delete one first.": "{} nimmt {} Modi auf und hat schon alle. Lösche zuerst einen.",
+"Write puts the mode runtime and these modes into the game's update. Install it from a USB stick, like any update. To take the modes out again, install the stock update.": "Schreiben setzt die Modus-Laufzeit und diese Modi in das Update des Spiels. Installieren Sie es wie jedes Update von einem USB-Stick. Um die Modi wieder zu entfernen, installieren Sie das Original-Update.",
+"After each game the machine posts the final scores here. It goes on the machine with the next Write.": "Nach jedem Spiel sendet die Maschine die Endstände hierher. Die Funktion kommt mit dem nächsten Schreiben auf die Maschine.",
+"Put the modes into the update": "Die Modi in das Update setzen",
+"the Write tab does it when it builds the update": "der Tab Schreiben macht das beim Erstellen des Updates",
+"Go to Write": "Zu Schreiben",
+"Checks the modes and opens the Write tab": "Prüft die Modi und öffnet den Tab Schreiben",
+"Pick the game's .fun first": "Wählen Sie zuerst die .fun-Datei des Spiels",
+"Pick the .fun of {} first": "Wählen Sie zuerst die .fun-Datei von {}",
+"The modes are ready. Write the update to get them onto the machine.": "Die Modi sind fertig. Schreiben Sie das Update, um sie auf die Maschine zu bringen.",
+"On Dune and Winchester, the Write tab puts your modes into the update it builds. Install that update from a USB stick, like any other. To take the modes out again, install the stock update.": "Bei Dune und Winchester setzt der Tab Schreiben Ihre Modi in das Update, das er erstellt. Installieren Sie dieses Update wie jedes andere von einem USB-Stick. Um die Modi wieder zu entfernen, installieren Sie das Original-Update.",
+"On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as **Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.": "Bei Labyrinth schreibt **Erstellen** einen Ordner mit der Modus-Laufzeit und Ihren Modi. Wählen Sie diesen Ordner als **Eigene Modi** auf dem Tab Multi-Boot und schreiben Sie die Karte: Das Spiel spielt sie ab dem nächsten Start."
 }

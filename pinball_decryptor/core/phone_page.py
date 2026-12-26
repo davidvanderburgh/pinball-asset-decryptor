@@ -42,7 +42,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import machine_scan, player_names, remote_buttons, ssh_card
+from . import machine_scan, machine_screen, player_names, remote_buttons, ssh_card
 
 PORT = 8765
 KEY_HEADER = "X-PAD-Key"
@@ -96,9 +96,7 @@ def offered(mfr):
 def parts(mfr):
     """What the page has for *mfr*: ``dict(scores, screen, buttons)``."""
     on = offered(mfr)
-    # parity: only a Spike 2 machine's screen can be read over the network (core/machine_screen.py NO_SCREEN_S3)
-    screen = on and getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "spike2") == "spike2"
-    return {"scores": on, "screen": screen, "buttons": on and remote_buttons.offered(mfr)}
+    return {"scores": on, "screen": machine_screen.offered(mfr), "buttons": on and remote_buttons.offered(mfr)}
 
 
 def new_key():

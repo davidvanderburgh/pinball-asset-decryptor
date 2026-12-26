@@ -74,7 +74,7 @@ The last row is how much of what could apply each platform has.
 | Save and load modes as a file | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Copy a mode to another game | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Practice mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
-| Game controller | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ |  | ✓ | ✓ | ✓ | · | · |
+| Game controller | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Inactivity pauses timers | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | · | · |
 | Accessibility | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Sharpen with AI | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
@@ -169,7 +169,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 84% | 83% | 27% | 71% | 14% | 85% | 85% | 60% | 85% | 14% | 86% | 97% | 100% | 62% | 97% | 14% | 33% |
+| **Share of what applies** | 84% | 83% | 27% | 71% | 14% | 85% | 85% | 60% | 85% | 14% | 86% | 98% | 100% | 62% | 97% | 14% | 33% |
 
 Why a cell is · (can't apply there):
 

@@ -47,7 +47,7 @@ RUMBLE_MIN_S = 0.08     # shorter than this and the motor never gets going
 
 #: (maker, era) whose emulator a controller plays: all with an Emulate tab (webui/emulate_tabs.py)
 PLAYS = frozenset({
-    ("stern", "spike2"), ("stern", "spike1"), ("stern", "sam"), ("jjp", ""), ("spooky", ""), ("pb", ""),
+    ("stern", "spike2"), ("stern", "spike3"), ("stern", "spike1"), ("stern", "sam"), ("jjp", ""), ("spooky", ""), ("pb", ""),
     ("bof", ""), ("ap", ""), ("dp", ""), ("cgc", ""), ("pedretti", ""),
 })
 

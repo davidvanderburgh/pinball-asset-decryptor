@@ -174,3 +174,74 @@ def test_a_spike_1_game_is_played_through_the_switch_panels_model():
     h.stdin.close()
     h.wait(1)
     assert io.closed[-1] == {addr(1, 2)}            # the controller's are let go, the key is still down
+
+
+# ---------------------------------------------------------------- Spike 3
+def test_a_spike3_run_has_the_helper_on_its_own_slot(tmp_path, monkeypatch):
+    monkeypatch.setattr(emulate_core, "_s3_argv", lambda *a: list(a))
+    with web_app(tmp_path, "stern", monkeypatch) as w:
+        svc = w.window.service("emulate")
+        svc._s3_slot = 4
+        assert svc._pad_cmd() == ["--pad", 4]
+        svc._s3_slot = None
+        assert "padjoy.sh" in " ".join(str(a) for a in svc._pad_cmd())
+
+
+def test_a_spike3_slots_coils_are_under_the_titles_own_name(tmp_path, monkeypatch):
+    sys.path.insert(0, os.path.join(ROOT, "tools", "spike2_emu"))
+    import padjoy as J
+    monkeypatch.setattr(J.s3ballask, "spike3_dir", lambda: str(tmp_path))
+    monkeypatch.setenv("PAD_TABLES", str(tmp_path))
+    monkeypatch.setenv("PAD_GAME", "game")
+    for title, name in (("game", "switch_list.txt"), ("pokemon_le", "switch_list.txt"), ("pokemon_le", "device_xy.txt")):
+        (tmp_path / title).mkdir(exist_ok=True)
+        (tmp_path / title / name).write_text("")
+    coils, switches = J.Tables(binds="none")._paths()
+    assert (os.path.basename(os.path.dirname(coils)), os.path.basename(os.path.dirname(switches))) == ("pokemon_le", "game")
+
+
+# ---------------------------------------------------------------- pinHeck
+class Pipe:
+    def __init__(self):
+        self.said = []
+
+    def write(self, data):
+        self.said.append(data.decode().strip())
+
+    def flush(self):
+        pass
+
+
+def test_a_pinheck_game_is_played_down_its_windows_pipe():
+    proc, fired = types.SimpleNamespace(stdin=Pipe(), poll=lambda: None), collections.deque(["OLD"])
+    h = I.InApp(I.PinheckGame(proc, fired), I.PinheckFeel)
+    got = _lines(h.stdout)
+    _until(lambda: len(got) == 2)
+    missing = json.loads(got[1][8:])["missing"]
+    assert {"lsling", "rsling", "pop"} <= set(missing) and not {"launch", "drain", "pause", "start", "left"} & set(missing)
+    for ln in ("do start 1", "do start 0", "do launch 1", "do launch 0", "do pause 1", "do pause 0", "do left 1"):
+        h.write(ln.encode() + b"\n")
+    _until(lambda: "pad sw lflip 1" in proc.stdin.said)
+    fired.extend(["LFLIP HIGH", "LFLIP LOW", "BTTM POP", "BALL STOP"])
+    _until(lambda: len(got) == 4)
+    assert [ln.split()[1] for ln in got[2:]] == ["flipper", "pop"]
+    h.close()
+    h.wait(3)
+    said = proc.stdin.said                  # a release may come late: every press is held long enough to be seen
+    assert said[0] == "pad watch" and said[-1] == "pad sw lflip 0"
+    assert sorted(said) == sorted(["pad watch", "pad sw start 1", "pad sw start 0", "pad launch", "pad pause",
+                                   "pad sw lflip 1", "pad sw lflip 0"])
+
+
+def test_the_pinheck_window_does_what_the_controller_says():
+    window = pytest.importorskip("tools.pinheck_emu.window")
+    did = []
+    m = types.SimpleNamespace(game={"launch": 2}, paused=False, hits=collections.deque(), drain=lambda: did.append("drain"),
+                              press=lambda s: did.append(("press", s)), release=lambda s: did.append(("release", s)),
+                              tap=lambda s, ms: did.append(("tap", s)), plunge=lambda: did.append("plunge"))
+    app = types.SimpleNamespace(machine=m, telling=True)
+    for ln in ("pad sw start 1\n", "pad sw start 0\n", "pad launch\n", "pad drain\n", "pad pause\n", "\n", "x\n", "pad\n"):
+        window.pad_line(app, ln)
+    m.game = {"launch": None}               # Domino's: a hand plunger
+    window.pad_line(app, "pad launch\n")
+    assert did == [("press", "start"), ("release", "start"), ("tap", "launch"), "drain", "plunge"] and m.paused

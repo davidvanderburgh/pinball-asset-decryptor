@@ -1,7 +1,7 @@
-"""A controller's helper for a game this app runs itself (PAD-2528): Stern SAM and Spike 1.
+"""A controller's helper for a game this app runs itself (PAD-2528): Stern SAM, Spike 1 and Spooky's pinHeck games.
 
 Every other maker's helper is a process beside the game (tools/ap_emu/padstream.py, tools/spike2_emu/padjoy.py).
-These two games have no such place, but the app holds their switches already, so the helper is this: the same lines on
+These games have no such place, but the app holds their switches already, so the helper is this: the same lines on
 the same pipes (``stdin.write``, ``stdout.readline``, ``wait``, ``kill``), read by a thread instead of a process.  What
 a press means by the switch names, and what each coil feels like, is padstream.py's own code.
 
@@ -130,7 +130,9 @@ class InApp:
         self._table = table
         self.tables.use(table)
         d = self.tables.describe()
-        d["missing"] = [a for a in d["missing"] if a not in ("launch", "drain")] + ["pause"]
+        d["missing"] = [a for a in d["missing"] if a not in ("launch", "drain", "pause")]
+        if not hasattr(self.game, "pause"):
+            d["missing"].append("pause")
         self._say("ACTIONS " + json.dumps(d))
 
     def _line(self, line):
@@ -145,7 +147,10 @@ class InApp:
             if level:                           # a coin drops through its switch
                 self.presses.do(action, 1)
                 self.presses.do(action, 0)
-        elif action != "pause":
+        elif action == "pause":
+            if level and hasattr(self.game, "pause"):
+                self.game.pause()
+        else:
             self.presses.do(action, level)
 
     def _run(self):
@@ -280,3 +285,60 @@ class Spike1Game:
         fresh = [] if self.on is None else sorted(on - self.on)
         self.on = on
         return fresh
+
+
+# ---------------------------------------------------------------- pinHeck
+#: Spooky's pinHeck board has its buttons on fixed inputs, by tools/pinheck_emu/board.py's names; the games' own
+#: switch test numbers the playfield but does not name it, so there are no slingshots or pops to press
+PH_KEYS = {-1: ("start", "start"), -2: ("coin", "coin"), -3: ("tilt", "tilt"), -4: ("lflip", "left"),
+           -5: ("rflip", "right"), -6: ("enter", "select"), -7: ("menu", "back")}
+
+
+class PinheckFeel:
+    """The coils' names (tools/pinheck_emu/games.py) as ``Feel``'s table."""
+
+    @staticmethod
+    def get(coil):
+        if "SHAKER" in coil:
+            return "sling"
+        if re.search(r"\bPOP\b", coil):
+            return "pop"
+        return None if coil == "BALL STOP" else rules().kind_of(coil)
+
+
+class PinheckGame:
+    """A Jetsons, Domino's or Rob Zombie in its window (tools/pinheck_emu/window.py), down the window's own pipe."""
+
+    def __init__(self, proc, fired):
+        self.proc, self.fired = proc, fired
+        self.fired.clear()
+        self._tell("watch")
+
+    def _tell(self, text):
+        try:
+            self.proc.stdin.write(("pad %s\n" % text).encode("ascii"))
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            pass                                # the window closed: alive() says so
+
+    def table(self):
+        return {"switches": [{"n": n, "name": name, "group": "Cabinet"} for n, (name, _a) in PH_KEYS.items()],
+                "roles": {action: [n] for n, (_name, action) in PH_KEYS.items()}}
+
+    def alive(self):
+        return self.proc.poll() is None
+
+    def send(self, n, down):
+        self._tell("sw %s %d" % (PH_KEYS[n][0], down))
+
+    def ball(self, what):
+        self._tell(what)
+
+    def pause(self):
+        self._tell("pause")
+
+    def coils(self):
+        out = []
+        while self.fired:
+            out.append(self.fired.popleft())
+        return out

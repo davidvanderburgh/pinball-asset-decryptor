@@ -718,6 +718,12 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
     def on_hide(self):
         self._pad_sync()
 
+    def _pad_cmd(self):
+        """The controller helper: on the slot a Spike 3 run is on, else this app's own rig."""
+        if self._s3_slot is not None:   # parity: dispatch, each era has its own rig
+            return rig.spike3_pad_cmd(self._s3_slot)
+        return super()._pad_cmd()
+
     def on_close(self):
         self._stopped = True
         self._pad_stop()

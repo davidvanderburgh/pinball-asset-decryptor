@@ -25,6 +25,7 @@ Exports ``spooky_emulate_file_var`` (the run logic persists it per project)
 and answers ``emulate_shutdown`` (the app-quit fan-out).
 """
 
+import collections
 import os
 import subprocess
 import sys
@@ -35,6 +36,7 @@ from pinball_decryptor.webui import rig as _rig
 from .. import compat
 from ...core import rigslot, timesync
 from .. import emulate_spooky_core as spk
+from .. import gamepad_inapp
 from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
@@ -119,6 +121,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
         #: a pinHeck DMD game's window (tools/pinheck_emu/window.py): the
         #: game runs in it, so while it is open that game is the run
         self._ph_proc = None
+        self._ph_coils = collections.deque(maxlen=40)   # fired since the controller last looked
         self._ph_title = ""
         self._ph_t0 = 0.0
         #: the Cache window: open?, its entries by name, the selection
@@ -171,6 +174,12 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
 
     def _pad_rig(self):
         return spk, "spooky", {}
+
+    def _pad_open(self):
+        if self._pinheck_up():          # its window is this app's own child: no rig to run a helper beside
+            return gamepad_inapp.InApp(gamepad_inapp.PinheckGame(self._ph_proc, self._ph_coils),
+                                       gamepad_inapp.PinheckFeel)
+        return super()._pad_open()
 
     def on_close(self):
         self._stopped = True
@@ -670,7 +679,12 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
         the start's steps, and a pipe nobody empties would stop the game."""
         last = ""
         for raw in iter(proc.stdout.readline, b""):
-            last = raw.decode("utf-8", "replace").strip() or last
+            line = raw.decode("utf-8", "replace").strip()
+            if line.startswith("pad coil "):
+                if proc is self._ph_proc:
+                    self._ph_coils.append(line[9:])
+                continue
+            last = line or last
             self._post(self._pinheck_line, proc, last)
         self._post(self._pinheck_ended, proc, last)
 

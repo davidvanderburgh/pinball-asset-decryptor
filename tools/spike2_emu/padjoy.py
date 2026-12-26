@@ -56,6 +56,7 @@ import keybinds   # noqa: E402
 import padlink    # noqa: E402
 import padpath    # noqa: E402
 import padsw      # noqa: E402
+import s3ballask  # noqa: E402
 import swkeys     # noqa: E402
 from joyfeel import AGAIN_S, FEEL, HELD_S, Lines, Presses, kind_of, parse   # noqa: E402
 
@@ -97,6 +98,11 @@ def wires(path):
     return out
 
 
+def spike3_title():
+    """The title a Spike 3 slot built its coil table for (s3pf.py), or None."""
+    return next(iter(gameinfo.tables_installed()), None) if s3ballask.spike3_dir() else None
+
+
 class Tables:
     """This title's keys, coils and switches, read again when a file changes."""
 
@@ -109,7 +115,9 @@ class Tables:
     def _paths(self):
         if self.tables:
             return [os.path.join(self.tables, n) for n in ("device_xy.txt", "switch_list.txt")]
-        return [gameinfo.table(n) or "" for n in ("device_xy.txt", "switch_list.txt")]
+        # a Spike 3 slot is asked for as "game" (its switch list); its coils are under the title's own name
+        names = {"device_xy.txt": spike3_title()}
+        return [gameinfo.table(n, names.get(n)) or "" for n in ("device_xy.txt", "switch_list.txt")]
 
     def refresh(self):
         """True when anything changed."""

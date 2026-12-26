@@ -25,6 +25,8 @@ from ..core import wsl_up as _wsl_up
 _TOOLS = pathlib.Path(__file__).resolve().parents[2] / "tools"
 _DIRS = {"cgc": ("PAD_CGC_EMU_DIR", str(_TOOLS / "cgc_emu")),
          "cgcpf": ("PAD_CGCPF_EMU_DIR", str(_TOOLS / "cgcpf_emu"))}
+#: the rigs behind the tab, in the order its Cache window reads them
+KINDS = ("cgc", "cgcpf")
 
 POLL_MS = 2000
 POLL_IDLE_MS = 10000
@@ -116,6 +118,11 @@ def kinds_to_try(path):
     return ["cgc", "cgcpf"] if formats.is_img_file(path or "") else []
 
 
+def refusal(_path):
+    """What the tab says about a file no rig is offered."""
+    return EXIT_TEXT[NOT_THIS_RIG]
+
+
 def note_for(name):
     """The page's note about a game, by its name or status.sh's title_name."""
     return TITLE_NOTES.get((name or "").replace(" (CGC)", ""), "")
@@ -128,6 +135,11 @@ def exit_text(rc):
 def rig_dir(kind="cgc"):
     env, default = _DIRS[kind]
     return os.environ.get(env) or default
+
+
+def playfield_script():
+    """The switch window's program."""
+    return os.path.join(rig_dir("cgc"), "cgcpf.py")
 
 
 #: what each rig must have, by script

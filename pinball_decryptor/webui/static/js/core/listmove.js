@@ -31,15 +31,22 @@ export function places(box) {
 }
 
 // Bring the rows from where they were (places()) to where they are.  A row that wasn't there fades in.  A list that shares
-// no row with the one before is another list: nothing moves.
-export function glide(was, box, { ms, easing }) {
+// no row with the one before is another list: nothing moves.  With arrive (PAD-2475) a new row has just been found: it slides
+// in from the left, one after the other, in an empty list too.
+export const ARRIVE_X = -24, ARRIVE_GAP = 60;         // px, and ms from one new row to the next
+export function glide(was, box, { ms, easing, arrive = false }) {
   const rows = [...box.children].filter((row) => row.offsetParent);
-  if (!ms || !rows.some((row) => was.has(row))) return 0;
-  let moved = 0;
+  if (!ms || (!arrive && !rows.some((row) => was.has(row)))) return 0;
+  let moved = 0, came = 0;
   const now = rows.map((row) => spot(row, box));             // all read before anything is written
   rows.forEach((row, i) => {
     const from = was.get(row), old = running.get(row);
     if (old) { old.anim.cancel(); running.delete(row); }
+    if (!from && arrive) {
+      row.animate([{ opacity: 0, transform: `translateX(${ARRIVE_X}px)` }, { opacity: 1, transform: "none" }],
+        { duration: ms, easing, delay: ARRIVE_GAP * came++, fill: "backwards" });
+      return;
+    }
     if (!from) {
       row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing });
       return;

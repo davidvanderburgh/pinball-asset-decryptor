@@ -7,8 +7,11 @@ update index, which a built card keeps (a shared Heisei 1.96 card reads as
 Godzilla LE 1.16).  A revision extracted as if it were stock then shows up as
 conflicts later (PAD-421).  The table answers the question from the bytes:
 
-* One entry per official Spike 2 release, keyed by the card's own
+* One entry per official release, keyed by the card's own
   ``/spk/index/<title>-<version>.sidx`` name (``godzilla_le-1_16_0.sidx``).
+  A Spike 3 release's key has ``_spike3`` on the end of that name
+  (PAD-2508): Stern gives a game that is out on both boards ONE index name
+  (``star_wars_elg-1_10_0.sidx``) and two different sets of files.
 * ``files``: every file Stern's validation manifest indexes, with its size and
   the first 16 hex digits of its MD5 -- taken from the official card's own
   ``.sidx`` and checked against the bytes on that card when the table was
@@ -25,7 +28,7 @@ conflicts later (PAD-421).  The table answers the question from the bytes:
 Hashes only: nothing of Stern's ships in the table.
 
 Checking a card is a manifest read, not a hash of the card: every Spike 2
-card carries a ``.sidx`` whose records Stern's ``spk`` re-validates at boot,
+and Spike 3 card carries a ``.sidx`` whose records Stern's ``spk`` re-validates at boot,
 and every PAD build rewrites the records of the files it changed (see
 :mod:`.sidx`), so a card that boots has a manifest that tells the truth about
 its files.  Diffing it against the official one costs one directory walk plus
@@ -99,12 +102,40 @@ def save_table(releases, path=None):
                                 preset=9 | lzma.PRESET_EXTREME))
 
 
-def release_for(sidx_name, table=None):
-    """The official release named by the card's ``.sidx``, or ``None``."""
+def is_spike3(paths):
+    """Do the card-relative *paths* belong to a Spike 3 card?  Its title folder
+    holds the program and its sounds in ``spike3/``; no Spike 2 card has one."""
+    return any(p.lstrip("/").split("/", 2)[1:2] == ["spike3"] for p in paths)
+
+
+def release_key(sidx_name, spike3=False):
+    """The table's key for a card whose release index is *sidx_name*."""
+    name = os.path.basename(sidx_name or "").lower()
+    stem, ext = os.path.splitext(name)
+    # parity: dispatch, one index name can be a release on each board
+    if spike3 and not stem.endswith("_spike3"):
+        return stem + "_spike3" + ext
+    return name
+
+
+def release_for(sidx_name, table=None, paths=()):
+    """The official release named by the card's ``.sidx``, or ``None``.
+    *paths*: the files the card holds (or its manifest lists), which say
+    whether it is the Spike 2 or the Spike 3 release of that name."""
     if not sidx_name:
         return None
     table = load_table() if table is None else table
-    return table.get(os.path.basename(sidx_name).lower())
+    return table.get(release_key(sidx_name, is_spike3(paths)))  # parity: dispatch, a release is keyed by its board
+
+
+def releases_named(sidx_name, table=None):
+    """Every release *sidx_name* can mean: the Spike 2 one, the Spike 3 one,
+    or both."""
+    if not sidx_name:
+        return []
+    table = load_table() if table is None else table
+    keys = dict.fromkeys((release_key(sidx_name), release_key(sidx_name, True)))
+    return [table[k] for k in keys if k in table]
 
 
 def picture_set(release):
@@ -187,7 +218,7 @@ VERIFY_MAX = 32 << 20
 
 def make_release(card_path, verify=True, log=None, cancel=None,
                  verify_max=VERIFY_MAX):
-    """Read one official card into a table entry ``(sidx_name, release)``.
+    """Read one official card into a table entry ``(key, release)``.
 
     With *verify* every indexed file up to *verify_max* bytes (all of them
     when it is ``None``) is read and hashed, and a single one whose bytes
@@ -253,7 +284,7 @@ def make_release(card_path, verify=True, log=None, cancel=None,
         "pictures": "".join(sorted(pictures)),
         "videos": videos,
     }
-    return probe["sidx_name"].lower(), release
+    return release_key(probe["sidx_name"], is_spike3(files)), release  # parity: dispatch, a release is keyed by its board
 
 
 # ---------------------------------------------------------------------------
@@ -484,6 +515,14 @@ def spike1_card_print(card_path, table=None):
 _S3_MULTI_IMG0 = "pad/img0/"
 
 
+def _image0_path(path):
+    """A path as the card's first game has it, wherever a Spike 3 multi-boot
+    card keeps that game."""
+    path = path.lstrip("/")
+    return path[len(_S3_MULTI_IMG0):] if path.startswith(_S3_MULTI_IMG0) \
+        else path
+
+
 def _spike3_multi_img0(nodes):
     """*nodes* as they are, or, for a Spike 3 multi-boot card's games partition (no ``spk/index`` of its own,
     image 0's under ``pad/img0/``), image 0's tree as if it were the card's: the machine's first game, as a
@@ -496,12 +535,45 @@ def _spike3_multi_img0(nodes):
     return {p[n:]: nd for p, nd in nodes.items() if p.startswith(_S3_MULTI_IMG0)}
 
 
+_judged = {}
+
+
+def judge_print(info):
+    """A remembered :func:`card_print` answer, judged by the table shipped
+    NOW (PAD-2508): a card measured before the table knew its release was
+    remembered as no official one.  ``None`` when the answer can't be told
+    without the card: its index names a release on both boards and the answer
+    is older than the ``board`` record."""
+    if info.get("official") or not info.get("sidx"):
+        return info
+    table = load_table()
+    key = (id(table), info["sidx"], info.get("print"), info.get("board"))
+    if key not in _judged:
+        board = info.get("board")
+        named = releases_named(info["sidx"], table) if not board else [
+            r for r in [table.get(release_key(info["sidx"],
+                                              board == "spike3"))] if r]  # parity: dispatch, a release is keyed by its board
+        if not named:
+            return info
+        hit = next((r for r in named if info.get("print") ==
+                    release_print(info["sidx"], r)), None)
+        if hit is None and len(named) > 1:
+            _judged[key] = None
+        else:
+            rel = hit or (named[0] if named else None)
+            _judged[key] = {"official": hit is not None,
+                            "label": release_label(rel) if rel else ""}
+    got = _judged[key]
+    return None if got is None else dict(info, **got)
+
+
 def _print_answer(sidx_path, nodes, manifest, table):
     sidx_name = os.path.basename(sidx_path).lower()
-    release = release_for(sidx_name, table)
+    release = release_for(sidx_name, table, manifest)
     paths = set(manifest) | set((release or {}).get("files") or {})
     pr = print_of(sidx_name, _print_files(nodes, manifest, paths))
     return {"print": pr, "sidx": sidx_name,
+            "board": "spike3" if is_spike3(manifest) else "spike2",  # parity: dispatch, a release is keyed by its board
             "label": release_label(release) if release else "",
             "official": bool(release) and pr == release_print(sidx_name,
                                                               release)}
@@ -571,14 +643,14 @@ def check_walked(reader, found, table=None, deep=False, cancel=None):
                            "it can't be checked against the official "
                            "release.", sidx_name)
     table = load_table() if table is None else table
-    release = release_for(sidx_name, table)
+    release = release_for(sidx_name, table, manifest)
     if release is None:
         out = _unreadable("%s is not a release PAD has an official record "
                           "of, so it can't be checked against stock."
                           % sidx_name, sidx_name)
         out["status"] = "unknown"
         return out
-    nodes = _file_nodes(reader)
+    nodes = _spike3_multi_img0(_file_nodes(reader))
     files, stale = card_files(reader, manifest,
                               set(manifest) | set(release.get("files") or {}),
                               deep=deep, cancel=cancel, nodes=nodes)
@@ -588,7 +660,8 @@ def check_walked(reader, found, table=None, deep=False, cancel=None):
         return reader.read_file_bytes(nodes[rel])
 
     label = release_label(release)
-    diff = diff_manifest(release, files, found.get("video_paths") or (),
+    videos = [_image0_path(v) for v in found.get("video_paths") or ()]
+    diff = diff_manifest(release, files, videos,
                          radium_reader=read_radium)
     status = "official" if not diff["changed"] else "modified"
     text = describe(status, label, diff)
@@ -602,7 +675,8 @@ def check_walked(reader, found, table=None, deep=False, cancel=None):
                 "(by the card's manifest and file sizes)." % label)
     return {"status": status, "label": label, "diff": diff,
             "sidx": sidx_name, "stale": stale, "deep": bool(deep),
-            "text": text, "print": printed["print"]}
+            "text": text, "print": printed["print"],
+            "board": printed["board"]}
 
 
 def _plural(n, word):
@@ -648,7 +722,7 @@ def describe(status, label, diff):
 # ---------------------------------------------------------------------------
 
 def project_pictures(assets_dir):
-    """``(game_folder, digests)`` for the radium pictures a Spike 2 extract
+    """``(game_folder, digests)`` for the radium pictures a Spike extract
     named by their digest (``images/scene_textures/radium_images.txt``), or
     ``None`` when the project has no such manifest."""
     path = os.path.join(assets_dir, "images", "scene_textures",
@@ -690,14 +764,16 @@ def check_project(assets_dir, table=None):
     the official release doesn't have came off a modified card.
 
     Returns ``{"status", "label", "text"}`` -- ``status`` ``"official"``,
-    ``"modified"`` or ``"unknown"`` (nothing to go on: not a Spike 2 extract,
+    ``"modified"`` or ``"unknown"`` (nothing to go on: not a Spike extract,
     or a release PAD has no record of)."""
     from ...core.extract_source import read_extract_source
     unknown = {"status": "unknown", "label": "", "text": ""}
     rec = read_extract_source(assets_dir) or {}
     stamped = rec.get("stock")
+    table = load_table() if table is None else table
     if isinstance(stamped, dict) and stamped.get("status") in (
-            "official", "modified"):
+            "official", "modified") and not _other_boards(
+                assets_dir, stamped, rec, table):
         return {"status": stamped["status"],
                 "label": stamped.get("label") or "",
                 "text": stamped.get("text") or ""}
@@ -705,14 +781,14 @@ def check_project(assets_dir, table=None):
     if got is None or not got[0] or not got[1]:
         return unknown
     folder, pics = got
-    table = load_table() if table is None else table
     version = rec.get("card_version") or ""
-    release = release_for(sidx_for(folder, version), table) if version         else None
+    release = _the_projects(assets_dir, releases_named(
+        sidx_for(folder, version), table), rec) if version else None
     if release is None:
         # No version stamp: only an exact match can be named.
-        release = next((r for r in table.values()
-                        if r.get("folder") == folder
-                        and pics <= picture_set(r)), None)
+        release = _the_projects(assets_dir, [
+            r for r in table.values() if r.get("folder") == folder
+            and pics <= picture_set(r)], rec)
         if release is None:
             return unknown
     label = release_label(release)
@@ -730,6 +806,38 @@ def check_project(assets_dir, table=None):
 # What a project's extract holds that the official card doesn't (PAD-427)
 # ---------------------------------------------------------------------------
 
+def _the_projects(assets_dir, releases, rec=None):
+    """The one of *releases* the project at *assets_dir* is an extract of, or
+    ``None`` for an empty list.  Two only when Stern gave a game's Spike 2 and
+    Spike 3 release one name: the one more of the project's files came from
+    (their paths and sizes on the card, and its pictures' digests), and on a
+    tie the board the extracted card's file name says."""
+    if len(releases) < 2:
+        return releases[0] if releases else None
+    rows = [(c, s) for m in ("video/manifest.txt", "images/manifest.txt")
+            for _o, c, s in _manifest_rows(assets_dir, m)]
+    pics = (project_pictures(assets_dir) or ("", set()))[1]
+    named3 = "_spike3" in str((rec or {}).get("input_name") or "").lower()
+
+    def fit(rel):
+        files = rel.get("files") or {}
+        n = sum(1 for c, s in rows
+                if c in files and s in (None, int(files[c][0])))
+        return (n + len(pics & picture_set(rel)), is_spike3(files) == named3)  # parity: dispatch, a release is keyed by its board
+    return max(releases, key=fit)
+
+
+def _other_boards(assets_dir, stamped, rec, table):
+    """Was the project's stock stamp measured against the other board's
+    release of the same name?  (Before PAD-2508 the Spike 3 Star Wars Home
+    Edition card was held against the Spike 2 one, and read as modified.)"""
+    named = releases_named(stamped.get("sidx"), table)
+    if len(named) < 2 or stamped.get("status") != "modified":
+        return False
+    mine = _the_projects(assets_dir, named, rec)
+    return stamped.get("label") != release_label(mine)
+
+
 def project_release(assets_dir, table=None):
     """``(sidx_name, release)`` the project at *assets_dir* is of, or
     ``(None, None)``: its lineage's release, else the extract's stock
@@ -746,7 +854,7 @@ def project_release(assets_dir, table=None):
     if got and got[0] and rec.get("card_version"):
         names.append(sidx_for(got[0], rec["card_version"]))
     for name in names:
-        release = release_for(name, table)
+        release = _the_projects(assets_dir, releases_named(name, table), rec)
         if release is not None:
             return os.path.basename(name).lower(), release
     # No version recorded (an extract older than the stamps, or a custom
@@ -760,11 +868,12 @@ def project_release(assets_dir, table=None):
          if "/" in card), "")
     from ...core.extract_source import version_hint_from_name
     hint = (version_hint_from_name(rec.get("input_name")) or "").split(" ")[0]
-    for name, release in table.items():
-        if folder and release.get("folder") == folder and (
-                not hint or hint == release.get("version")):
-            return name, release
-    return None, None
+    of_title = [r for r in table.values()
+                if folder and r.get("folder") == folder
+                and (not hint or hint == r.get("version"))]
+    release = _the_projects(assets_dir, of_title, rec)
+    return next(((n, r) for n, r in table.items() if r is release),
+                (None, None))
 
 
 def _manifest_rows(assets_dir, rel_manifest):

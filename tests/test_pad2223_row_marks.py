@@ -94,7 +94,7 @@ def test_jjp_pb_and_spooky_problems_name_their_rows():
         {"op": "score", "points": {"k": "num", "v": 5}}, {"op": "menu_open", "menu": "x"}]}]}
     marks = []
     assert mk.spk().problems(sprog, mk.blocks_names(sp, ""), sp, marks=marks) == [m["text"] for m in marks]
-    assert len(marks) == 2 and all(m["paths"] == [["scripts", 0, "do", 1]] for m in marks)
+    assert len(marks) == 1 and all(m["paths"] == [["scripts", 0, "do", 1]] for m in marks)
 
 
 def test_the_blocks_page_sends_the_marks(tmp_path, preview_on):  # noqa: F811

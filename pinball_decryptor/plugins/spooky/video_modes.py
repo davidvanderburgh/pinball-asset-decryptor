@@ -20,7 +20,7 @@ and a software drawing backend, one native library) and show the frames it draws
     <slug>.v<N>.webm|mp4    each clip with a file, in the runtime's codec (Unity on Linux: VP8; P-ROC: H.264; The Big
                             Lebowski: its own .cdmd; none for American Pinball's apiav games, which show its card)
 
-Which titles take one (``mkspkmodes.VIDEO_RUNTIMES``, the plan's verdict table in docs/plans/video_mode_maker.md): a runtime whose
+Which titles take one (``spkblocks.VIDEO_RUNTIMES``, the plan's verdict table in docs/plans/video_mode_maker.md): a runtime whose
 glue gives the play the flippers, the switch levels and the ball hold. pinHeck cannot (its display is a separate
 Propeller chip that plays named card videos and text lines: nothing can be drawn on it from the game's program), nor
 Alice Cooper (its screen is a separate Unity player the game sends commands to).
@@ -118,7 +118,7 @@ def can_play(label):
                        "and lines of text: a video mode cannot be drawn on it")
     if p.get("screen") == "unity_player":
         return False, "its screen is a separate player the game sends commands to: a video mode cannot be drawn on it"
-    if SM.mk().video_ok(p):              # mkspkmodes.VIDEO_RUNTIMES: the one table of them
+    if SM.mk().video_ok(p):              # spkblocks.VIDEO_RUNTIMES: the one table of them
         return True, ""
     return False, "video modes are not on %s yet" % (p.get("title") or label)
 

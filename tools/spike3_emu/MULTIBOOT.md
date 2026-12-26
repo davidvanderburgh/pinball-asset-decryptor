@@ -43,7 +43,8 @@ The builder writes beside the card the usual `.pad-build.json` with a fresh
 without it the check reads every file.
 
 A card holds as many images as fit in image 0's games partition (35.4 GB; Fallout
-LE is 11.2 GB, Pokemon LE 2.3 GB), up to nine. `plan` measures each card's used
+LE is 11.2 GB, Pokemon LE 2.3 GB), up to nine. The card is as big as image 0: one built for a
+128 GB or 256 GB SD card on the Write tab gives the multi-boot card that much more room. `plan` measures each card's used
 bytes from its ext4 superblock through PAD's own decryptor, needing no root.
 
 ## On the machine

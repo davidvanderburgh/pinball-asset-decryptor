@@ -5496,5 +5496,1575 @@
   },
   "missing": [],
   "can_play": true
+ },
+ "lamp_xy": {
+  "lp_action_button": [
+   132,
+   599
+  ],
+  "lp_bad_guy_1_1": [
+   122,
+   149
+  ],
+  "lp_bad_guy_1_2": [
+   134,
+   148
+  ],
+  "lp_bad_guy_2_1": [
+   144,
+   160
+  ],
+  "lp_bad_guy_2_2": [
+   155,
+   160
+  ],
+  "lp_bad_guy_3_1": [
+   138,
+   182
+  ],
+  "lp_bad_guy_3_2": [
+   149,
+   181
+  ],
+  "lp_bad_guy_4_1": [
+   113,
+   184
+  ],
+  "lp_bad_guy_4_2": [
+   124,
+   183
+  ],
+  "lp_bad_guy_5_1": [
+   103,
+   163
+  ],
+  "lp_bad_guy_5_2": [
+   114,
+   163
+  ],
+  "lp_bad_guy_arrow_1": [
+   125,
+   116
+  ],
+  "lp_bad_guy_arrow_2": [
+   125,
+   120
+  ],
+  "lp_bad_guy_circle": [
+   129,
+   159
+  ],
+  "lp_bad_guy_disc_1": [
+   121,
+   79
+  ],
+  "lp_bad_guy_disc_2": [
+   112,
+   51
+  ],
+  "lp_bad_guy_disc_3": [
+   142,
+   61
+  ],
+  "lp_bad_guy_shield_1": [
+   127,
+   138
+  ],
+  "lp_bad_guy_shield_2": [
+   149,
+   150
+  ],
+  "lp_bad_guy_shield_3": [
+   143,
+   171
+  ],
+  "lp_bad_guy_shield_4": [
+   118,
+   172
+  ],
+  "lp_bad_guy_shield_5": [
+   108,
+   153
+  ],
+  "lp_behind_scoop": [
+   49,
+   220
+  ],
+  "lp_bumper_3bank_1": [
+   251,
+   325
+  ],
+  "lp_bumper_3bank_2": [
+   254,
+   337
+  ],
+  "lp_bumper_3bank_3": [
+   250,
+   350
+  ],
+  "lp_bumper_3bank_arrow_1": [
+   241,
+   360
+  ],
+  "lp_bumper_3bank_arrow_2": [
+   234,
+   367
+  ],
+  "lp_bumper_arrow_1": [
+   200,
+   341
+  ],
+  "lp_bumper_arrow_2": [
+   197,
+   343
+  ],
+  "lp_bumper_arrow_3": [
+   194,
+   344
+  ],
+  "lp_bumper_target": [
+   207,
+   366
+  ],
+  "lp_fountain_center": [
+   226,
+   337
+  ],
+  "lp_fountain_circle_1": [
+   227,
+   333
+  ],
+  "lp_fountain_circle_2": [
+   231,
+   335
+  ],
+  "lp_fountain_circle_3": [
+   231,
+   340
+  ],
+  "lp_fountain_circle_4": [
+   227,
+   342
+  ],
+  "lp_fountain_circle_5": [
+   224,
+   341
+  ],
+  "lp_fountain_circle_6": [
+   221,
+   338
+  ],
+  "lp_fountain_circle_7": [
+   223,
+   334
+  ],
+  "lp_fountain_left_1": [
+   217,
+   333
+  ],
+  "lp_fountain_left_2": [
+   216,
+   339
+  ],
+  "lp_fountain_left_3": [
+   219,
+   344
+  ],
+  "lp_fountain_left_4": [
+   225,
+   346
+  ],
+  "lp_fountain_right_1": [
+   226,
+   329
+  ],
+  "lp_fountain_right_2": [
+   232,
+   331
+  ],
+  "lp_fountain_right_3": [
+   236,
+   337
+  ],
+  "lp_fountain_right_4": [
+   235,
+   341
+  ],
+  "lp_gangster_gun": [
+   137,
+   82
+  ],
+  "lp_gi_bad_guy_l": [
+   99,
+   103
+  ],
+  "lp_gi_bumper_targets": [
+   269,
+   312
+  ],
+  "lp_gi_compound_right_1": [
+   264,
+   231
+  ],
+  "lp_gi_compound_right_2": [
+   260,
+   245
+  ],
+  "lp_gi_compound_right_3": [
+   250,
+   258
+  ],
+  "lp_gi_compound_top": [
+   244,
+   172
+  ],
+  "lp_gi_l_3bank_1": [
+   16,
+   274
+  ],
+  "lp_gi_l_3bank_2": [
+   15,
+   299
+  ],
+  "lp_gi_l_apron_1": [
+   58,
+   520
+  ],
+  "lp_gi_l_apron_1_w": [
+   51,
+   526
+  ],
+  "lp_gi_l_apron_2": [
+   72,
+   529
+  ],
+  "lp_gi_l_apron_2_w": [
+   66,
+   534
+  ],
+  "lp_gi_l_apron_3": [
+   86,
+   536
+  ],
+  "lp_gi_l_apron_3_w": [
+   66,
+   536
+  ],
+  "lp_gi_l_lane_guide_1": [
+   45,
+   477
+  ],
+  "lp_gi_l_lane_guide_2": [
+   58,
+   484
+  ],
+  "lp_gi_l_sling": [
+   63,
+   453
+  ],
+  "lp_gi_r_apron_1": [
+   183,
+   545
+  ],
+  "lp_gi_r_apron_1_w": [
+   188,
+   547
+  ],
+  "lp_gi_r_apron_2": [
+   198,
+   538
+  ],
+  "lp_gi_r_apron_2_w": [
+   202,
+   540
+  ],
+  "lp_gi_r_apron_3": [
+   211,
+   529
+  ],
+  "lp_gi_r_apron_3_w": [
+   219,
+   534
+  ],
+  "lp_gi_r_lane_divider": [
+   243,
+   428
+  ],
+  "lp_gi_r_lane_guide_1": [
+   210,
+   483
+  ],
+  "lp_gi_r_lane_guide_2": [
+   235,
+   468
+  ],
+  "lp_gi_r_sling": [
+   204,
+   453
+  ],
+  "lp_gi_ul_corner": [
+   20,
+   11
+  ],
+  "lp_gi_ul_flipper_1": [
+   64,
+   166
+  ],
+  "lp_gi_ul_flipper_2": [
+   49,
+   208
+  ],
+  "lp_gi_ul_sling_1": [
+   18,
+   331
+  ],
+  "lp_gi_ul_sling_2": [
+   20,
+   372
+  ],
+  "lp_gi_upper_target_1": [
+   148,
+   92
+  ],
+  "lp_gi_upper_target_2": [
+   192,
+   73
+  ],
+  "lp_gi_upper_target_3": [
+   231,
+   94
+  ],
+  "lp_gi_ur_corner": [
+   287,
+   11
+  ],
+  "lp_hideout_sign": [
+   227,
+   131
+  ],
+  "lp_hideout_sign_w": [
+   215,
+   137
+  ],
+  "lp_l_3bank_1": [
+   43,
+   283
+  ],
+  "lp_l_3bank_2": [
+   43,
+   298
+  ],
+  "lp_l_3bank_3": [
+   43,
+   313
+  ],
+  "lp_l_flasher_1": [
+   16,
+   299
+  ],
+  "lp_l_flasher_1_w": [
+   16,
+   293
+  ],
+  "lp_l_flasher_2": [
+   31,
+   299
+  ],
+  "lp_l_flasher_2_w": [
+   31,
+   295
+  ],
+  "lp_l_flasher_3": [
+   31,
+   296
+  ],
+  "lp_l_flasher_3_w": [
+   30,
+   294
+  ],
+  "lp_l_inlane": [
+   40,
+   411
+  ],
+  "lp_l_inlane_sensor": [
+   39,
+   449
+  ],
+  "lp_l_lane_divider_1": [
+   28,
+   449
+  ],
+  "lp_l_lane_divider_2": [
+   28,
+   441
+  ],
+  "lp_l_lane_divider_3": [
+   28,
+   433
+  ],
+  "lp_l_lane_divider_4": [
+   28,
+   425
+  ],
+  "lp_l_orbit_arrow_1_1": [
+   33,
+   227
+  ],
+  "lp_l_orbit_arrow_1_2": [
+   35,
+   235
+  ],
+  "lp_l_orbit_arrow_2_1": [
+   39,
+   250
+  ],
+  "lp_l_orbit_arrow_2_2": [
+   42,
+   258
+  ],
+  "lp_l_orbit_square": [
+   44,
+   270
+  ],
+  "lp_l_outlane": [
+   18,
+   411
+  ],
+  "lp_l_rail_01": [
+   4,
+   7
+  ],
+  "lp_l_rail_02": [
+   4,
+   15
+  ],
+  "lp_l_rail_03": [
+   4,
+   24
+  ],
+  "lp_l_rail_04": [
+   4,
+   33
+  ],
+  "lp_l_rail_05": [
+   4,
+   42
+  ],
+  "lp_l_rail_06": [
+   4,
+   51
+  ],
+  "lp_l_rail_07": [
+   4,
+   59
+  ],
+  "lp_l_rail_08": [
+   4,
+   68
+  ],
+  "lp_l_rail_09": [
+   4,
+   77
+  ],
+  "lp_l_rail_10": [
+   4,
+   86
+  ],
+  "lp_l_rail_11": [
+   4,
+   95
+  ],
+  "lp_l_rail_12": [
+   4,
+   104
+  ],
+  "lp_l_rail_13": [
+   4,
+   112
+  ],
+  "lp_l_rail_14": [
+   4,
+   121
+  ],
+  "lp_l_rail_15": [
+   4,
+   130
+  ],
+  "lp_l_rail_16": [
+   4,
+   139
+  ],
+  "lp_l_rail_17": [
+   4,
+   148
+  ],
+  "lp_l_rail_18": [
+   4,
+   156
+  ],
+  "lp_l_rail_19": [
+   4,
+   165
+  ],
+  "lp_l_rail_20": [
+   4,
+   174
+  ],
+  "lp_l_rail_21": [
+   4,
+   183
+  ],
+  "lp_l_rail_22": [
+   4,
+   192
+  ],
+  "lp_l_rail_23": [
+   4,
+   201
+  ],
+  "lp_l_rail_24": [
+   4,
+   209
+  ],
+  "lp_l_rail_25": [
+   4,
+   218
+  ],
+  "lp_l_rail_26": [
+   4,
+   227
+  ],
+  "lp_l_rail_27": [
+   4,
+   236
+  ],
+  "lp_l_rail_28": [
+   4,
+   245
+  ],
+  "lp_l_rail_29": [
+   4,
+   253
+  ],
+  "lp_l_rail_30": [
+   4,
+   262
+  ],
+  "lp_l_rail_31": [
+   4,
+   271
+  ],
+  "lp_l_rail_32": [
+   4,
+   280
+  ],
+  "lp_l_rail_33": [
+   4,
+   289
+  ],
+  "lp_l_rail_34": [
+   4,
+   298
+  ],
+  "lp_l_rail_35": [
+   4,
+   306
+  ],
+  "lp_l_rail_36": [
+   4,
+   315
+  ],
+  "lp_l_rail_37": [
+   4,
+   324
+  ],
+  "lp_l_rail_38": [
+   4,
+   333
+  ],
+  "lp_l_rail_39": [
+   4,
+   342
+  ],
+  "lp_l_rail_40": [
+   4,
+   351
+  ],
+  "lp_l_rail_41": [
+   4,
+   359
+  ],
+  "lp_l_rail_42": [
+   4,
+   368
+  ],
+  "lp_l_rail_43": [
+   4,
+   377
+  ],
+  "lp_l_rail_44": [
+   4,
+   386
+  ],
+  "lp_l_rail_45": [
+   4,
+   395
+  ],
+  "lp_l_rail_46": [
+   4,
+   403
+  ],
+  "lp_l_rail_47": [
+   4,
+   412
+  ],
+  "lp_l_rail_48": [
+   4,
+   421
+  ],
+  "lp_l_rail_49": [
+   4,
+   430
+  ],
+  "lp_l_rail_50": [
+   4,
+   439
+  ],
+  "lp_l_rail_51": [
+   4,
+   448
+  ],
+  "lp_l_rail_52": [
+   4,
+   456
+  ],
+  "lp_l_rail_53": [
+   4,
+   465
+  ],
+  "lp_l_rail_54": [
+   4,
+   474
+  ],
+  "lp_l_rail_55": [
+   4,
+   483
+  ],
+  "lp_l_rail_56": [
+   4,
+   492
+  ],
+  "lp_l_rail_57": [
+   4,
+   500
+  ],
+  "lp_l_rail_58": [
+   4,
+   509
+  ],
+  "lp_l_rail_59": [
+   4,
+   518
+  ],
+  "lp_l_rail_60": [
+   4,
+   527
+  ],
+  "lp_l_rail_61": [
+   4,
+   536
+  ],
+  "lp_l_rail_62": [
+   4,
+   545
+  ],
+  "lp_l_ramp_arrow_1_1": [
+   88,
+   146
+  ],
+  "lp_l_ramp_arrow_1_2": [
+   90,
+   155
+  ],
+  "lp_l_ramp_arrow_2_1": [
+   92,
+   167
+  ],
+  "lp_l_ramp_arrow_2_2": [
+   94,
+   177
+  ],
+  "lp_l_ramp_square": [
+   96,
+   189
+  ],
+  "lp_liberty": [
+   20,
+   14
+  ],
+  "lp_map_1": [
+   162,
+   205
+  ],
+  "lp_map_10": [
+   166,
+   244
+  ],
+  "lp_map_11": [
+   129,
+   246
+  ],
+  "lp_map_12": [
+   147,
+   247
+  ],
+  "lp_map_13": [
+   155,
+   252
+  ],
+  "lp_map_14": [
+   142,
+   259
+  ],
+  "lp_map_15": [
+   168,
+   260
+  ],
+  "lp_map_16": [
+   126,
+   263
+  ],
+  "lp_map_17": [
+   120,
+   273
+  ],
+  "lp_map_2": [
+   150,
+   216
+  ],
+  "lp_map_3": [
+   157,
+   217
+  ],
+  "lp_map_4": [
+   152,
+   225
+  ],
+  "lp_map_5": [
+   144,
+   228
+  ],
+  "lp_map_6": [
+   141,
+   236
+  ],
+  "lp_map_7": [
+   140,
+   242
+  ],
+  "lp_map_8": [
+   153,
+   235
+  ],
+  "lp_map_9": [
+   168,
+   233
+  ],
+  "lp_r_3bank_1": [
+   190,
+   186
+  ],
+  "lp_r_3bank_2": [
+   187,
+   200
+  ],
+  "lp_r_3bank_3": [
+   183,
+   215
+  ],
+  "lp_r_drop_target_arrow": [
+   241,
+   380
+  ],
+  "lp_r_flasher_1": [
+   197,
+   201
+  ],
+  "lp_r_flasher_1_w": [
+   197,
+   201
+  ],
+  "lp_r_flasher_2": [
+   203,
+   204
+  ],
+  "lp_r_flasher_2_w": [
+   203,
+   204
+  ],
+  "lp_r_flasher_3": [
+   203,
+   196
+  ],
+  "lp_r_flasher_3_w": [
+   203,
+   196
+  ],
+  "lp_r_inlane": [
+   227,
+   411
+  ],
+  "lp_r_inlane_target_top_1": [
+   232,
+   398
+  ],
+  "lp_r_inlane_target_top_2": [
+   228,
+   390
+  ],
+  "lp_r_inlane_x2": [
+   191,
+   478
+  ],
+  "lp_r_inlane_x5": [
+   207,
+   468
+  ],
+  "lp_r_orbit_arrow_1_1": [
+   168,
+   85
+  ],
+  "lp_r_orbit_arrow_1_2": [
+   166,
+   94
+  ],
+  "lp_r_orbit_arrow_2_1": [
+   164,
+   105
+  ],
+  "lp_r_orbit_arrow_2_2": [
+   161,
+   116
+  ],
+  "lp_r_orbit_square": [
+   159,
+   125
+  ],
+  "lp_r_outlane": [
+   264,
+   411
+  ],
+  "lp_r_rail_01": [
+   297,
+   7
+  ],
+  "lp_r_rail_02": [
+   297,
+   15
+  ],
+  "lp_r_rail_03": [
+   297,
+   24
+  ],
+  "lp_r_rail_04": [
+   297,
+   33
+  ],
+  "lp_r_rail_05": [
+   297,
+   42
+  ],
+  "lp_r_rail_06": [
+   297,
+   51
+  ],
+  "lp_r_rail_07": [
+   297,
+   59
+  ],
+  "lp_r_rail_08": [
+   297,
+   68
+  ],
+  "lp_r_rail_09": [
+   297,
+   77
+  ],
+  "lp_r_rail_10": [
+   297,
+   86
+  ],
+  "lp_r_rail_11": [
+   297,
+   95
+  ],
+  "lp_r_rail_12": [
+   297,
+   104
+  ],
+  "lp_r_rail_13": [
+   297,
+   112
+  ],
+  "lp_r_rail_14": [
+   297,
+   121
+  ],
+  "lp_r_rail_15": [
+   297,
+   130
+  ],
+  "lp_r_rail_16": [
+   297,
+   139
+  ],
+  "lp_r_rail_17": [
+   297,
+   148
+  ],
+  "lp_r_rail_18": [
+   297,
+   156
+  ],
+  "lp_r_rail_19": [
+   297,
+   165
+  ],
+  "lp_r_rail_20": [
+   297,
+   174
+  ],
+  "lp_r_rail_21": [
+   297,
+   183
+  ],
+  "lp_r_rail_22": [
+   297,
+   192
+  ],
+  "lp_r_rail_23": [
+   297,
+   201
+  ],
+  "lp_r_rail_24": [
+   297,
+   209
+  ],
+  "lp_r_rail_25": [
+   297,
+   218
+  ],
+  "lp_r_rail_26": [
+   297,
+   227
+  ],
+  "lp_r_rail_27": [
+   297,
+   236
+  ],
+  "lp_r_rail_28": [
+   297,
+   245
+  ],
+  "lp_r_rail_29": [
+   297,
+   253
+  ],
+  "lp_r_rail_30": [
+   297,
+   262
+  ],
+  "lp_r_rail_31": [
+   297,
+   271
+  ],
+  "lp_r_rail_32": [
+   297,
+   280
+  ],
+  "lp_r_rail_33": [
+   297,
+   289
+  ],
+  "lp_r_rail_34": [
+   297,
+   298
+  ],
+  "lp_r_rail_35": [
+   297,
+   306
+  ],
+  "lp_r_rail_36": [
+   297,
+   315
+  ],
+  "lp_r_rail_37": [
+   297,
+   324
+  ],
+  "lp_r_rail_38": [
+   297,
+   333
+  ],
+  "lp_r_rail_39": [
+   297,
+   342
+  ],
+  "lp_r_rail_40": [
+   297,
+   351
+  ],
+  "lp_r_rail_41": [
+   297,
+   359
+  ],
+  "lp_r_rail_42": [
+   297,
+   368
+  ],
+  "lp_r_rail_43": [
+   297,
+   377
+  ],
+  "lp_r_rail_44": [
+   297,
+   386
+  ],
+  "lp_r_rail_45": [
+   297,
+   395
+  ],
+  "lp_r_rail_46": [
+   297,
+   403
+  ],
+  "lp_r_rail_47": [
+   297,
+   412
+  ],
+  "lp_r_rail_48": [
+   297,
+   421
+  ],
+  "lp_r_rail_49": [
+   297,
+   430
+  ],
+  "lp_r_rail_50": [
+   297,
+   439
+  ],
+  "lp_r_rail_51": [
+   297,
+   448
+  ],
+  "lp_r_rail_52": [
+   297,
+   456
+  ],
+  "lp_r_rail_53": [
+   297,
+   465
+  ],
+  "lp_r_rail_54": [
+   297,
+   474
+  ],
+  "lp_r_rail_55": [
+   297,
+   483
+  ],
+  "lp_r_rail_56": [
+   297,
+   492
+  ],
+  "lp_r_rail_57": [
+   297,
+   500
+  ],
+  "lp_r_rail_58": [
+   297,
+   509
+  ],
+  "lp_r_rail_59": [
+   297,
+   518
+  ],
+  "lp_r_rail_60": [
+   297,
+   527
+  ],
+  "lp_r_rail_61": [
+   297,
+   536
+  ],
+  "lp_r_rail_62": [
+   297,
+   545
+  ],
+  "lp_r_ramp_arrow_1_1": [
+   194,
+   125
+  ],
+  "lp_r_ramp_arrow_1_2": [
+   192,
+   136
+  ],
+  "lp_r_ramp_arrow_2_1": [
+   188,
+   149
+  ],
+  "lp_r_ramp_arrow_2_2": [
+   186,
+   159
+  ],
+  "lp_scoop_arrow_1_1": [
+   93,
+   250
+  ],
+  "lp_scoop_arrow_1_2": [
+   103,
+   254
+  ],
+  "lp_scoop_arrow_2_1": [
+   93,
+   260
+  ],
+  "lp_scoop_arrow_2_2": [
+   103,
+   267
+  ],
+  "lp_scoop_arrow_3_1": [
+   91,
+   272
+  ],
+  "lp_scoop_arrow_3_2": [
+   97,
+   280
+  ],
+  "lp_shoot_again": [
+   133,
+   523
+  ],
+  "lp_spotlight_lower_left_rgb": [
+   28,
+   319
+  ],
+  "lp_spotlight_lower_left_w": [
+   28,
+   319
+  ],
+  "lp_spotlight_lower_rt_rgb": [
+   244,
+   412
+  ],
+  "lp_spotlight_lower_rt_w": [
+   244,
+   412
+  ],
+  "lp_spotlight_upper_left_rgb": [
+   18,
+   261
+  ],
+  "lp_spotlight_upper_left_w": [
+   16,
+   262
+  ],
+  "lp_spotlight_upper_rt_rgb": [
+   227,
+   131
+  ],
+  "lp_spotlight_upper_rt_w": [
+   215,
+   137
+  ],
+  "lp_subway_arrow_1_1": [
+   237,
+   126
+  ],
+  "lp_subway_arrow_1_2": [
+   227,
+   131
+  ],
+  "lp_subway_arrow_2_1": [
+   215,
+   137
+  ],
+  "lp_subway_arrow_2_2": [
+   204,
+   142
+  ],
+  "lp_tilt_warning_1": [
+   221,
+   502
+  ],
+  "lp_tilt_warning_2": [
+   240,
+   490
+  ],
+  "lp_u_flasher_1": [
+   58,
+   136
+  ],
+  "lp_u_flasher_1b": [
+   59,
+   139
+  ],
+  "lp_u_flasher_2": [
+   62,
+   133
+  ],
+  "lp_u_flasher_2b": [
+   68,
+   134
+  ],
+  "lp_u_flasher_3": [
+   67,
+   130
+  ],
+  "lp_u_flasher_3b": [
+   65,
+   137
+  ],
+  "lp_ul_sling_arrow_1": [
+   41,
+   366
+  ],
+  "lp_ul_sling_arrow_2": [
+   45,
+   371
+  ],
+  "lp_ul_sling_arrow_3": [
+   49,
+   376
+  ],
+  "lp_upper_flipper_arrow_1": [
+   88,
+   235
+  ],
+  "lp_upper_flipper_arrow_2": [
+   95,
+   242
+  ],
+  "lp_upper_loop_arrow_1_1": [
+   229,
+   158
+  ],
+  "lp_upper_loop_arrow_1_2": [
+   219,
+   162
+  ],
+  "lp_upper_loop_arrow_2_1": [
+   200,
+   168
+  ],
+  "lp_upper_loop_arrow_2_2": [
+   189,
+   171
+  ],
+  "lp_upper_target_1": [
+   144,
+   119
+  ],
+  "lp_upper_target_2": [
+   179,
+   122
+  ],
+  "lp_upper_target_3": [
+   209,
+   128
+  ],
+  "lp_upper_target_4": [
+   215,
+   150
+  ],
+  "lp_uturn_entry_arrow_1": [
+   224,
+   272
+  ],
+  "lp_uturn_entry_arrow_2": [
+   220,
+   281
+  ],
+  "lp_uturn_entry_rect_1": [
+   200,
+   301
+  ],
+  "lp_uturn_entry_rect_2": [
+   207,
+   304
+  ],
+  "lp_uturn_entry_rect_3": [
+   215,
+   307
+  ],
+  "lp_uturn_entry_square": [
+   214,
+   292
+  ],
+  "lp_uturn_sensor_left_hi": [
+   221,
+   200
+  ],
+  "lp_uturn_sensor_left_lo": [
+   216,
+   213
+  ],
+  "lp_uturn_sensor_right_hi": [
+   243,
+   240
+  ],
+  "lp_uturn_sensor_right_lo": [
+   238,
+   253
+  ],
+  "lp_uturn_target_arrow_1_1": [
+   205,
+   238
+  ],
+  "lp_uturn_target_arrow_1_2": [
+   199,
+   249
+  ],
+  "lp_uturn_target_arrow_2_1": [
+   193,
+   260
+  ],
+  "lp_uturn_target_arrow_2_2": [
+   188,
+   269
+  ],
+  "lp_weapon_1": [
+   65,
+   333
+  ],
+  "lp_weapon_10": [
+   123,
+   330
+  ],
+  "lp_weapon_2": [
+   76,
+   325
+  ],
+  "lp_weapon_3": [
+   89,
+   319
+  ],
+  "lp_weapon_4": [
+   102,
+   316
+  ],
+  "lp_weapon_5": [
+   117,
+   315
+  ],
+  "lp_weapon_6": [
+   72,
+   347
+  ],
+  "lp_weapon_7": [
+   86,
+   346
+  ],
+  "lp_weapon_8": [
+   100,
+   343
+  ],
+  "lp_weapon_9": [
+   112,
+   338
+  ],
+  "lp_weapon_center_1": [
+   86,
+   334
+  ],
+  "lp_weapon_center_2": [
+   94,
+   331
+  ],
+  "lp_weapon_center_3": [
+   102,
+   328
+  ],
+  "lp_win_10_1": [
+   120,
+   437
+  ],
+  "lp_win_10_2": [
+   113,
+   445
+  ],
+  "lp_win_10_3": [
+   108,
+   451
+  ],
+  "lp_win_11_1": [
+   109,
+   434
+  ],
+  "lp_win_11_2": [
+   101,
+   439
+  ],
+  "lp_win_12_1": [
+   111,
+   424
+  ],
+  "lp_win_12_2": [
+   101,
+   426
+  ],
+  "lp_win_12_3": [
+   93,
+   427
+  ],
+  "lp_win_13_1": [
+   106,
+   416
+  ],
+  "lp_win_13_2": [
+   96,
+   414
+  ],
+  "lp_win_14_1": [
+   115,
+   410
+  ],
+  "lp_win_14_2": [
+   105,
+   404
+  ],
+  "lp_win_14_3": [
+   99,
+   399
+  ],
+  "lp_win_15_1": [
+   118,
+   400
+  ],
+  "lp_win_15_2": [
+   113,
+   393
+  ],
+  "lp_win_16_1": [
+   130,
+   402
+  ],
+  "lp_win_16_2": [
+   128,
+   392
+  ],
+  "lp_win_16_3": [
+   127,
+   384
+  ],
+  "lp_win_1_1": [
+   140,
+   397
+  ],
+  "lp_win_1_2": [
+   141,
+   388
+  ],
+  "lp_win_2_1": [
+   146,
+   405
+  ],
+  "lp_win_2_2": [
+   153,
+   397
+  ],
+  "lp_win_2_3": [
+   158,
+   391
+  ],
+  "lp_win_3_1": [
+   157,
+   408
+  ],
+  "lp_win_3_2": [
+   166,
+   403
+  ],
+  "lp_win_4_1": [
+   155,
+   418
+  ],
+  "lp_win_4_2": [
+   167,
+   416
+  ],
+  "lp_win_4_3": [
+   175,
+   415
+  ],
+  "lp_win_5_1": [
+   161,
+   426
+  ],
+  "lp_win_5_2": [
+   171,
+   428
+  ],
+  "lp_win_6_1": [
+   151,
+   432
+  ],
+  "lp_win_6_2": [
+   161,
+   438
+  ],
+  "lp_win_6_3": [
+   168,
+   442
+  ],
+  "lp_win_7_1": [
+   148,
+   442
+  ],
+  "lp_win_7_2": [
+   154,
+   449
+  ],
+  "lp_win_8_1": [
+   137,
+   440
+  ],
+  "lp_win_8_2": [
+   139,
+   451
+  ],
+  "lp_win_8_3": [
+   140,
+   458
+  ],
+  "lp_win_9_1": [
+   127,
+   445
+  ],
+  "lp_win_9_2": [
+   125,
+   454
+  ],
+  "lp_win_center_1": [
+   133,
+   414
+  ],
+  "lp_win_center_2": [
+   126,
+   421
+  ],
+  "lp_win_center_3": [
+   133,
+   421
+  ],
+  "lp_win_center_4": [
+   141,
+   421
+  ],
+  "lp_win_center_5": [
+   133,
+   428
+  ]
  }
 }

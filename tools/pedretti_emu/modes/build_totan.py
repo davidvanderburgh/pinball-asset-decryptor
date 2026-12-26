@@ -2,8 +2,9 @@
 """build_totan.py - build what a Tales of the Arabian Nights Write puts in the game program (PAD-2384).
 
 The app has no compiler for the machine's 64-bit Raspberry Pi, so the two pieces are built here, once, and kept in
-``prebuilt/``: ``pad_rules.so`` (plugins/cgc/padrules_z5.c around tools/padvm/padrules.h) and ``totan_stub.bin`` (the
-code that starts it, totan_stub.c).  A project's modes are data (core/padrules.py data_blob), so neither changes with
+``prebuilt/``: ``pad_rules.so`` (plugins/cgc/padrules_z5.c around tools/padvm/padrules.h, and the video mode player,
+plugins/cgc/vm_cgc_runtime.h) and ``totan_stub.bin`` (the
+code that starts it, totan_stub.c).  A project's modes and its video mode are data (mkpedmodes.py data), so neither changes with
 them.  Run it again after changing any of the sources: ``sources.json`` keeps their checksums and a test compares them.
 
 Needs ``pip install ziglang``.  Every glibc from 2.34 on can load the library; the machine has 2.36.
@@ -53,7 +54,7 @@ def main():
         lib = os.path.join(tmp, MK.LIB)
         zig("-target", "aarch64-linux-gnu.2.34", "-shared", "-fPIC", "-O2", "-Wall", "-Wno-unused-function",
             "-fvisibility=hidden", "-I" + os.path.join(tmp, "include"), "-o", lib, os.path.join(tmp, "pad_rules.c"),
-            "-ldl", "-lpthread")
+            os.path.join(tmp, "pad_video_modes.c"), "-ldl", "-lpthread")
         script, elf = os.path.join(tmp, "stub.ld"), os.path.join(tmp, "stub.elf")
         with open(script, "w", encoding="ascii") as f:
             f.write(LD)

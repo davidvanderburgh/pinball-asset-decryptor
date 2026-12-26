@@ -151,7 +151,7 @@ def test_setting_persists_and_mirrors_the_env(tmp_path):
         w.call("ui.set", "write", "card_size", "64G")
         assert os.environ.get(ENV) == "64G"
         # anything else reads as the original's size
-        w.call("ui.set", "write", "card_size", "128G")
+        w.call("ui.set", "write", "card_size", "512G")
         assert win.write_card_size_var.get() == ""
         assert win.card_size_choice() == ""
         assert ENV not in os.environ
@@ -378,7 +378,7 @@ def test_a_multi_boot_card_asked_for_a_size_says_why_not(tmp_path,
 def test_help_has_the_tip():
     from pinball_decryptor.webui.help_content import HELP_CONTENT
     titles = {t: b for t, b in HELP_CONTENT["Write"]}
-    body = titles["SD card size (Stern Spike 2)"]
+    body = titles["SD card size (Stern Spike 2 and Spike 3)"]
     assert "games partition" in body
     assert "macOS" in body
     assert "Pinball Browser" not in body
@@ -477,7 +477,9 @@ def test_a_longer_original_file_gives_the_real_built_size(tmp_path):
     ("j.Release.16G.sdcard.raw", "32G", "j.Release.32G.sdcard.raw"),
     ("a_8G_b_8G.raw", "16G", "a_8G_b_16G.raw"),
     ("custom-modified.raw", "16G", "custom-modified.raw"),
-    ("card-128G.raw", "16G", "card-128G.raw"),
+    ("card-128G.raw", "16G", "card-16G.raw"),           # PAD-2509: a Spike 3 size
+    ("f.Release.64G.sdcard-secure.raw", "128G", "f.Release.128G.sdcard-secure.raw"),
+    ("card-512G.raw", "16G", "card-512G.raw"),
     ("x.8GB.raw", "16G", "x.8GB.raw"),
 ])
 def test_name_for_class(name, cls, want):
@@ -1323,3 +1325,34 @@ def test_port_builds_are_made_at_each_cards_own_size(monkeypatch, saved):
     assert os.environ.get(ENV) == (saved or None)
     logs = [m.text for m in _drain(a.msg_queue) if isinstance(m, LogMsg)]
     assert any("16 GB" in t for t in logs) is bool(saved)
+
+
+# ------------------------------------------------------------- Spike 3 (PAD-2509)
+def test_a_spike3_card_has_its_own_sizes(tmp_path, monkeypatch):
+    from pinball_decryptor.core.registry import get_manufacturer, load_plugins
+    from pinball_decryptor.plugins.stern import spike3_card_size as s3
+    from tests.test_pad2509_spike3_card_size import _card
+    monkeypatch.setattr(s3, "supported", lambda: True)
+    monkeypatch.setattr(s3, "tools_here", lambda: None)
+    monkeypatch.setattr(write_mod, "_GROW_HERE_SPIKE3", {"why": None, "at": None, "busy": False})
+    load_plugins()
+    mfr = get_manufacturer("stern")
+    era = mfr.current_era
+    card = _card(tmp_path / "fallout.Release.64G.sdcard-secure.raw")
+    try:
+        with web_app(tmp_path, mfr="stern", settings={"card_size": "16G"}) as w:
+            mfr.set_era("spike3")
+            point_at(w, card)
+            assert wait_for(w, lambda: w.state("write")["card_size_cap"])
+            s = w.state("write")
+            assert "128G" in json.dumps(s["card_size_options"])
+            assert "16G" not in json.dumps(s["card_size_options"])
+            # a size saved for Spike 2 is this card's own, and stays saved
+            assert w.window.card_size_choice() == ""
+            assert w.app._settings.get("card_size") == "16G"
+            w.call("ui.set", "write", "card_size", "128G")
+            assert os.environ.get(ENV) == "128G" and w.window.card_size_choice() == "128G"
+            assert s3.target_for(card) == "128G"
+            assert wait_for(w, lambda: "123.85 GB" in w.state("write")["card_size_note"])
+    finally:
+        mfr.set_era(era)

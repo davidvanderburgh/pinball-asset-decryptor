@@ -63,7 +63,7 @@ def test_the_settings_page_gets_music_mode_and_loudness_rows():
 def test_the_runtime_ticks_watches_and_hears_shots():
     m = _src("PadModes.cs")
     assert "PadSounds.Ready(this)" in m and "PadSounds.Tick()" in m and "PadSounds.Shot(sw)" in m
-    assert m.index("if (!Playing()) return;\n        try { PadSounds.Shot(sw); }") > 0
+    assert m.index("if (!Playing()) return;\n        if (MenuAte(sw)) return;             // PAD-2369\n        try { PadSounds.Shot(sw); }") > 0
     s = _src("PadSounds.cs")
     # the voice and music channels and every other source of the game, listed again every 2 s
     assert "Glue.VoiceChannel()" in s and "Glue.MusicSources()" in s and "FindObjectsOfType<AudioSource>()" in s

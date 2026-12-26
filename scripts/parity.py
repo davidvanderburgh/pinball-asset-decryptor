@@ -210,7 +210,7 @@ def _mode_key(*keys):
             return mfr.current_era in ("spike2", "spike3")
         if mfr.key == "jjp":                    # parity: dispatch, the JJP checker lists its keys itself
             from pinball_decryptor.plugins.jjp import custom_modes as JM
-            return set(keys) <= {k[0] for k in JM.mk().KEYS}
+            return set(keys) <= set(JM.mk().KEYS)
         if mfr.key in proc_modes.MAKERS:
             M = proc_modes.maker(mfr.key)
         elif mfr.key in ("spooky", "pb", "bof"):    # parity: dispatch, the makers with the shared checker
@@ -220,6 +220,45 @@ def _mode_key(*keys):
         ports = [M.load_port(t["label"]) for t in M.titles()]
         return any(p and not set(keys) & set(SM.mk().keys_not_here(p)) for p in ports)
     return probe
+
+
+def _mode_part(part, *keys):
+    """A part of a mode (PAD-2505): Stern by the form's own gates, the rest by the mode file's *keys*. On Spike 3 the
+    newest build of EVERY title must offer it, since each part is opened title by title, after an emulator run."""
+    others = _mode_key(*keys)
+
+    def probe(mfr):
+        if mfr.key != "stern":                  # parity: dispatch, Stern's form has a gate for each part
+            return others(mfr) or (part == "lights" and _rules_lamps(mfr))
+        if mfr.current_era == "spike1":         # parity: dispatch, the shared rules core lights lamps and waits there
+            return part == "stack" or (part == "lights" and _rules_lamps(mfr))
+        if mfr.current_era == "spike2":         # parity: dispatch, most Spike 2 builds offer all three
+            return others(mfr)
+        return mfr.current_era == "spike3" and all(p.can(part) for p in newest_spike3())  # parity: dispatch
+    return probe
+
+
+def _rules_lamps(mfr):
+    """Whether the modes of a platform on the shared rules core (core/padrules.py) light the game's lamps."""
+    from pinball_decryptor.plugins import padrules_modes as RM
+    key = {"stern": "s1m", "cgc": "cgm", "pedretti": "pgm"}.get(mfr.key)
+    if key is None:
+        return False
+    M = RM.maker(key)
+    ports = [M.load_port(t["label"]) for t in M.titles()]
+    return any(p and p.get("lamps") and "lamps" not in M.screen_keys_out(p) for p in ports)
+
+
+def newest_spike3():
+    """The mode profile of each Spike 3 title's newest build."""
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    newest = {}
+    for p in MP.profiles().values():
+        if p.arch == "a64":                     # parity: the Spike 3 builds are the ones asked for
+            v = tuple(int(n) for n in p.version.split("."))
+            if p.game_dir not in newest or v > newest[p.game_dir][0]:
+                newest[p.game_dir] = (v, p)
+    return [p for _v, p in newest.values()]
 
 
 def _mode_video_mode(mfr):
@@ -269,6 +308,18 @@ def _multi_boot(mfr):
     return bool(mfr.capabilities.multiboot) and multiboot_platform(mfr) in BACKENDS
 
 
+def _boot_menu(mfr, probe):
+    """*probe* of the platform's own Multi-boot backend (webui/multiboot_backend.py)."""
+    from pinball_decryptor.webui.multiboot_backend import BACKENDS
+    from pinball_decryptor.webui.tabs.multiboot import multiboot_platform
+    return _multi_boot(mfr) and bool(probe(BACKENDS[multiboot_platform(mfr)]))
+
+
+def _multi_boot_update(mfr):
+    """Update on a multi-boot's row of My machines: Stern's cards (PAD-1585, PAD-2408), the others' files (PAD-2500)."""
+    return _on(mfr, "spike2", "spike3") or _boot_menu(mfr, lambda be: be.machine_update)
+
+
 def _newer_code(mfr):
     """Get <newer build> on My machines (PAD-2443, PAD-2446)."""
     from pinball_decryptor.core import maker_downloads
@@ -291,6 +342,7 @@ def _mac_emulator(mfr):
 
 
 CORE_ROWS = [
+    ("Build for a bigger SD card", lambda m: _on(m, "spike2", "spike3")),     # PAD-2509
     ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
@@ -350,6 +402,8 @@ CORE_ROWS = [
     ("Video quality report", _cap("video_quality_report")),
     ("Video source search", _cap("video_source_search")),
     ("Random clips", _random_clips),
+    ("Full frame clips", lambda m: _on(m, "spike2", "spike3")),        # PAD-2440 Spike 2, PAD-2508 Spike 3
+    ("Clips sized as the game shows them", lambda m: _on(m, "spike2", "spike3")),        # PAD-2508 Spike 3
     ("Theme video look and music", lambda m: _on(m, "spike2", "spike3")),
     ("Godot projects", lambda m: any(c[0] == "godot" for c in m.capabilities.extract_categories or ())),
     # building and moving a project
@@ -362,9 +416,16 @@ CORE_ROWS = [
     ("Modes in a mod pack", _core("modpack", "packs_modes")),
     ("Transfer to a new version", _cap("mod_transfer")),
     ("Fast multi-boot build and update", lambda m: _on(m, "spike2")),           # PAD-2329
+    ("Own scores for a multi-boot game with custom modes", lambda m: _on(m, "spike2", "spike3")),        # PAD-226, PAD-2508 Spike 3
     ("My machines", _my_machines),
     ("Get the maker's newer code", _newer_code),                                # PAD-2443, PAD-2446
     ("Multi-boot games named on My machines", lambda m: _multi_boot(m) and _my_machines(m)),    # PAD-2483
+    ("Multi-boot updated from My machines", _multi_boot_update),                # PAD-2500
+    ("Own settings for a game on a multi-boot",                                 # PAD-2500
+     lambda m: _boot_menu(m, lambda be: be.keeps_apart or (be.own_stores and be.own_settings))),
+    ("Own high scores for a game on a multi-boot",                              # PAD-2500
+     lambda m: _boot_menu(m, lambda be: be.keeps_apart or be.own_stores)),
+    ("Boot menu on the network", lambda m: _boot_menu(m, lambda be: be.menu_network)),      # PAD-2500
     ("Boot menu shown on Select card", _multi_boot),                            # PAD-2483
     ("A multi-boot picked on Extract opens in Multi-boot", _multi_boot),        # PAD-2483
     # what a game gains
@@ -382,6 +443,10 @@ CORE_ROWS = [
     ("Picture or clip in a mode", _mode_key("picture", "video")),
     ("Clip at the end of a mode", _mode_key("video_end")),
     ("Video mode from a custom mode", _mode_video_mode),
+    # PAD-2505: opened title by title on Spike 3
+    ("A mode's own sounds", _mode_part("own_sound", "sound_start")),
+    ("A mode's lights", _mode_part("lights", "lamps")),
+    ("Keep a mode and the game's multiball apart", _mode_part("stack", "game_modes")),
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", cgc=True)),
@@ -399,6 +464,8 @@ NATIVE = [
     ("Insider Connected notice", {"Spike 2", "Spike 3"},
      "only Stern Spike 2 and Spike 3 games have Insider Connected"),
     ("Godot projects", {"BoF", "Spooky", "Spike 3"}, "the other makers' games are not made with Godot"),
+    ("Full frame clips", {"Spike 2", "Spike 3"},
+     "the crop it takes off is a setting of the video player in Stern's own scenes (PAD-2508)"),
     ("Split Flipper Battle", {"Spike 2", "Spike 3"}, "it is a mode of Stern's own mode runtime"),
     ("Bluetooth", {"Spike 2", "Spike 3"},
      "it is another developer's plugin, which only knows Stern's Spike 2 and Spike 3 games"),
@@ -428,9 +495,8 @@ NOT_YET = [("Room lights", ["Spike 3", "Spike 1", "SAM", "Whitestar"])]     # PA
 
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = [
-    ("Modes", _OTHERS, "PAD-2369", "some of the blocks of the Blocks editor"),
     ("Play Statistics", ["Spike 2", "Spike 3"], "PAD-2394", "numbers for each player"),
-    ("Share reel", _OTHERS + ["Pedretti", "Spike 3"], "PAD-2407", "a check on real games of these makers"),
+    ("Share reel", _OTHERS + ["Pedretti"], "PAD-2407", "a check on real games of these makers"),
     ("League night", _OTHERS + ["Spike 3"], "PAD-2412", "a check on real games of these makers"),
 ]
 
@@ -454,13 +520,30 @@ CANT = [
     ("Multi-boot", {"Pedretti"},
      "the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514)"),
     *((row, {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)")
-      for row in ("Multi-boot games named on My machines", "Boot menu shown on Select card",
+      for row in ("Multi-boot games named on My machines", "Multi-boot updated from My machines",
+                  "Own settings for a game on a multi-boot", "Own high scores for a game on a multi-boot",
+                  "Boot menu on the network", "Boot menu shown on Select card",
                   "A multi-boot picked on Extract opens in Multi-boot")),
+    *((row, {"DP"}, "The Big Lebowski hands its one database from version to version, so settings and scores follow "
+                    "the player to every build (PAD-2500)")
+      for row in ("Own settings for a game on a multi-boot", "Own high scores for a game on a multi-boot")),
+    *((row, {"Spooky"}, "builds of one game share its settings and scores, so they follow the player from build to "
+                        "build; Halloween and Ultraman on one machine are kept apart (PAD-2500)")
+      for row in ("Own settings for a game on a multi-boot", "Own high scores for a game on a multi-boot")),
+    ("Boot menu on the network", {"BoF"},
+     "the machine's Wi-Fi is turned on by the game itself, so it is off until a game has started (PAD-2500)"),
     ("Get the maker's newer code", {"Pedretti"},
      "Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446)"),
     ("Cut a mode's video and sounds from a film", {"CGC", "Pedretti", "Spike 1"},
      "their modes play the game's own sounds and show no pictures or videos, so there is nothing to put a cut in "
      "(PAD-2485)"),
+    ("Own scores for a multi-boot game with custom modes", {"Pedretti"},
+     "there is no multi-boot for these games to read (PAD-2514)"),
+    ("Own scores for a multi-boot game with custom modes", {"AP", "CGC", "DP", "PB", "Spike 1", "Spooky"},
+     "every version on their multi-boots keeps scores of its own already (PAD-2508)"),
+    ("Clips sized as the game shows them", {"JJP", "PB", "Pedretti", "DP"},
+     "these games draw their screens in code, so there is no layout file that says how big a clip is shown "
+     "(PAD-2508)"),
     ("Place a mode's screen where you want it", {"CGC", "Pedretti", "Spike 1"},
      "their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
@@ -511,15 +594,18 @@ CANT = [
      {"AP", "BoF", "CGC", "DP", "JJP", "Pedretti", "PB", "Spooky", "Spike 1"}, _PLAIN),
 ] + [
     (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Share reel", "Video quality report",
-                                "Video source search", "Random clips")
+                                "Video source search", "Random clips", "Clips sized as the game shows them")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))
 ] + [
     (row, {"CGC", "Pedretti", "Spike 1"}, why) for row, why in (
         ("Start after the game's modes", "a mode of ours can't read which of the game's own modes were played there"),
         ("Mode sounds by music mode", "a mode of ours can only play the game's own sounds there, and there are no music modes"),
+        ("A mode's own sounds", "a mode of ours can only play the game's own sounds there"),
         ("Picture or clip in a mode", "a mode's words are drawn as dots over the game's own display, with no pictures or clips"),
         ("Clip at the end of a mode", "a mode's words are drawn as dots over the game's own display, with no pictures or clips"))
 ] + [
+    ("Keep a mode and the game's multiball apart", {"CGC", "Pedretti"},
+     "a mode of ours can't tell there that the game's multiball is running"),
     ("Video mode from a custom mode", {"Pedretti", "Spike 1"},
      "a mode of ours can't draw a whole screen or read the flipper buttons there"),
     ("Video mode from a custom mode", {"CGC"},
@@ -532,6 +618,9 @@ CANT = [
     ("See it in the game", {"CGC"},
      "a Chicago Gaming game's modes can only play the game's own sounds, so they can't play a file "
      "of your own"),
+    ("See it in the game", {"Pedretti"},
+     "a Pedretti game's modes can only play the game's own sounds, so they can't play a file of "
+     "your own"),
 ]
 
 

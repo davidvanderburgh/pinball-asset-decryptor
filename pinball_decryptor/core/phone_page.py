@@ -61,6 +61,11 @@ GAME_SILENT = 20 * 60.0
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "webui", "static", "phone")
 NIGHT = os.path.join(os.path.dirname(STATIC), "night")
 
+#: what static/js/core/moment.js says, on both pages
+MOMENT_TEXT = ("Round {} winner", "Round {} winners", "Winner of the night", "Winners of the night")
+#: the app's own files that a page loads too, and the kind of each
+_JS = "text/javascript; charset=utf-8"
+SHARED = {"listmove.js": _JS, "countup.js": _JS, "dots.js": _JS, "moment.js": _JS, "moment.css": "text/css; charset=utf-8"}
 #: everything static/phone/phone.js says, translated here into the app's language and sent along with the page
 PAGE_TEXT = (
     "Scores", "Player {}", "Ball {}", "Up now", "Last game", "Last heard from the machine {} min ago",
@@ -74,14 +79,14 @@ PAGE_TEXT = (
     "The button could not be pressed.", "The screen could not be shown.", "Pressed.",
     "Player names", "Save the names", "Clear", "Saved.", "The names could not be saved.",
     "The machine shows and says each name when that player's turn starts.",
-)
+) + MOMENT_TEXT
 #: everything static/night/night.js says
 NIGHT_TEXT = (
     "Round {} of {}", "Standings", "Player", "Points", "Wins", "Games", "This round", "Last round", "Playing now", "Up now",
     "Waiting for players", "Done", "Ball {}", "Sitting out: {}", "Winner: {}", "Winners: {}", "Final standings",
     "The night has not started yet.",
     "Can't reach the app. The page comes back when the app is open and this screen is on the same network.",
-)
+) + MOMENT_TEXT
 TOO_MANY = "%d phones are watching the screen already. Hide it on one of them first." % MOST_VIEWERS
 
 _CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; "
@@ -516,6 +521,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._answer(200, _file("phone.js"), "text/javascript; charset=utf-8")
         if url.path == "/p/phone.css":
             return self._answer(200, _file("phone.css"), "text/css; charset=utf-8")
+        if url.path.startswith("/p/") and url.path[len("/p/"):] in SHARED:
+            return self._shared(url.path[len("/p/"):])
         if url.path not in ("/p/state", "/p/screen"):
             return self._answer(404)
         if not self._keyed():
@@ -527,14 +534,17 @@ class _Handler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    def _shared(self, name):
+        return self._answer(200, _file(name, os.path.join(STATIC, "..", "js", "core")), SHARED[name])
+
     def _night(self, path):
         hub = self.server.hub
         if path == "/night":
             return self._answer(200, page(hub.league_text(), "night.html", NIGHT), "text/html; charset=utf-8")
         if path == "/night/night.js":
             return self._answer(200, _file("night.js", NIGHT), "text/javascript; charset=utf-8")
-        if path == "/night/listmove.js":            # the app's own: rows change places the same way on the TV
-            return self._answer(200, _file("listmove.js", os.path.join(STATIC, "..", "js", "core")), "text/javascript; charset=utf-8")
+        if path[len("/night/"):] in SHARED:
+            return self._shared(path[len("/night/"):])
         if path == "/night/night.css":
             return self._answer(200, _file("night.css", NIGHT), "text/css; charset=utf-8")
         if path == "/night/state":

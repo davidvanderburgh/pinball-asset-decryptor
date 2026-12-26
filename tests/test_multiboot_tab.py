@@ -3501,10 +3501,13 @@ def test_a_random_cards_games_share_the_cards_store(tmp_path):
     assert names[:2] == ["", ""] and set(names[2:]) == {"jukebox"}
 
 
-def test_a_jjp_card_has_no_score_stores(tmp_path):
+def test_only_makers_whose_games_share_a_store_are_sent_one(tmp_path):
+    """PAD-2500: a JJP install names each image's store; a Big Lebowski's versions have folders of their own."""
     form = _form(tmp_path, 2, platform="jjp")
     form.images[1].own_scores = "x"
-    assert multiboot_core.own_scores_args(form) == []
+    assert multiboot_core.own_scores_args(form) == ["--own-scores", ";x"]
+    form.platform = "dp"
+    assert multiboot_core.own_scores_args(form) == [] and multiboot_core.hiscores_args(form) == []
 
 
 def test_own_scores_come_back_off_the_card_and_are_a_menu_change(tmp_path):
@@ -3696,9 +3699,9 @@ def test_default_output_is_the_projects_with_one_open(tmp_path):
         == os.path.normpath(str(a / "multi" / "lab.fun"))
 
 
-def test_one_image_listed_twice_is_a_menu_on_stern_only(tmp_path):
+def test_one_image_listed_twice_is_a_menu_where_copies_keep_their_own_scores(tmp_path):
     """PAD-1498: the same .raw twice is a card on Spike 2 (each copy its own
-    settings and high scores), and the status row says so; elsewhere it is
+    settings and high scores), and on JJP and BOF (PAD-2500); the status row says so; elsewhere it is
     refused, by the form and by the status row alike."""
     form = _form(tmp_path, 2)
     form.images.append(ImageRow(path=form.images[0].path, title="IMG 0 AGAIN",
@@ -3711,7 +3714,8 @@ def test_one_image_listed_twice_is_a_menu_on_stern_only(tmp_path):
     st = {c[0]: c for c in status_checks(form.images, ("missing", "x", "gray", False), "",
                                          repeats=False)}
     assert st["images"][2] == "bad" and "listed twice" in st["images"][3]
-    form.platform = "jjp"
+    assert all(multiboot_core.repeats_allowed(multiboot_core.backend_for(k)) for k in ("jjp", "bof"))
+    form.platform = "dp"
     assert any("Image 2 is listed twice" in e for e in validate_form(form))
 
 

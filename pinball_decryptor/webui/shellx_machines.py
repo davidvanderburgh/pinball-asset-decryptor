@@ -89,6 +89,7 @@ class MachinesMixin:
         # Simon (2026-12-13): the Remote panel is a slide-out showing "details" or the "boot" screen of the card
         self._mach_remote_view = "boot"          # Simon (2026-12-13): "default to boot screen ... more relevant to a modder"
         self._mach_looked_once = False
+        self._mach_loaded = False       # PAD-2475: the rows were read once: one that comes later was added or found
         self._mach_builds_read = set()  # PAD-2443: addresses whose running build was read since they came on
         self._mach_reading = False
         self._mach_check_after = False
@@ -96,7 +97,7 @@ class MachinesMixin:
         self._maker_get_init()
         if hasattr(self, "_netlook_init"):
             self._netlook_init()
-        self.set(machines={"rows": [], "watch": False, "watch_text": "",
+        self.set(machines={"rows": [], "loaded": False, "watch": False, "watch_text": "",
                            "checking": False, "open": False, "network": [], "newer_count": 0,
                            "online": {}, "finding": False, "find_pct": 0, "find_note": "",
                            "find_kind": "", "remote": "", "buttons": []})
@@ -152,6 +153,7 @@ class MachinesMixin:
         for r in rows:
             r["announces"] = says.get(r.get("address"))
         self._mach_last = (rows, on, unlinked)
+        self._mach_loaded = True
         self._machines_set()
         if self._mach_open:
             self._machines_probe()
@@ -227,7 +229,7 @@ class MachinesMixin:
         rows, on, unlinked = self._mach_last
         rows = machine_waiting(rows, getattr(self, "_survey", {}))
         settings = self._mach_settings() or {}
-        self.set(machines={"rows": rows, "watch": on,
+        self.set(machines={"rows": rows, "loaded": self._mach_loaded, "watch": on,
                            "watch_text": self._watch_text(rows, on, unlinked),
                            "checking": self._mach_checking,
                            "open": bool(self._mach_open), "network": unlinked,
@@ -405,7 +407,9 @@ class MachinesMixin:
         self._mach_find = {"pct": 100, "kind": "err" if err else ("ok" if ours else ""),
                            "note": ("Couldn't look over the network: %s" % err) if err
                            else find_words(ours, moved, before, _network_machines())}
-        self._mach_online = {}
+        # PAD-2475: a light keeps its last answer until the check after the refresh gives a new one, so the lights
+        # that were on don't all go out and light again; what was known about an address a machine left is dropped
+        self._mach_online = {a: on for a, on in self._mach_online.items() if a not in moved}
         self._machines_refresh()
         # Simon (2026-12-13): the sweep filled the neighbour table: the machines PAD can't read are looked for too
         if hasattr(self, "_netlook_run") and not os.environ.get("PAD_UI_CAPTURE"):
@@ -460,7 +464,6 @@ class MachinesMixin:
         self._mach_announcing = False
         self.window.append_log(text, kind)
         self.window.toast(text, kind, ms=9000)
-        self._mach_online = {}
         self._machines_refresh()
 
     @rpc

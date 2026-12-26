@@ -230,7 +230,8 @@ Why a cell is · (can't apply there):
 - **Music ID** (Pedretti): the online song database knew none of Funhouse 2.0's music, and Tales of the Arabian Nights has no sound long enough to look up.
 - **Longer replacement sounds** (SAM): a SAM game file has a fixed size.
 - **Keep the unpacked game between builds** (CGC, Spike 3, Spike 2, Spike 1): Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked.
-- **Keep the unpacked game between builds** (AP, DP, Pedretti, PB, Spooky): a build packs the project's own files, or copies the original update straight through, so the game is never unpacked again (PAD-2525).
+- **Keep the unpacked game between builds** (AP, DP, PB, Spooky): a build packs the project's own files, or copies the original update straight through, so the game is never unpacked again (PAD-2525).
+- **Keep the unpacked game between builds** (Pedretti): a build packs the project's own files, or reads the original update straight through in about a second, so a kept copy would save nothing (PAD-2525).
 - **Keep decoded sounds for the next extract** (AP, BoF, CGC, DP, JJP, Pedretti, PB, Spooky, Spike 1): the other makers' sounds take no slow decoding, so there is nothing to keep.
 - **Keep decoded sounds for the next extract** (Spike 3): a Spike 3 game's sounds are plain samples, so there is no slow decoding to save.
 - **Fast multi-boot build and update** (AP, BoF, DP, PB, Spooky): a multi-boot there is one packed update file, made whole each time, with no card or drive to change in place (PAD-2524).

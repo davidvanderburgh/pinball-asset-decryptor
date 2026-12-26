@@ -6120,29 +6120,33 @@ CGC_MODES_HELP = [
 ]
 
 
-#: PAD-2384: the Modes tab on Tales of the Arabian Nights (webui/modes_proc.py)
+#: PAD-2384, PAD-2516: the Modes tab on Pedretti's two games (webui/modes_proc.py)
 PEDRETTI_MODES_HELP = [
     ("What it's for", [
-        "Make modes of your own for Tales of the Arabian Nights. A mode runs inside the game program. The game's "
+        "Make modes of your own for Tales of the Arabian Nights or Funhouse 2.0. A mode runs inside the game program. The game's "
         "own switches start it, and its shots add points to the game's own score. It can light lamps and fire "
         "some coils. The game's own modes go on as they were.",
     ]),
     ("Which games", [
-        "Tales of the Arabian Nights Remake, version 0.992. Other versions can't take modes, and neither can "
-        "Funhouse 2.0.",
+        "Tales of the Arabian Nights Remake, version 0.992.",
+        "Funhouse 2.0, versions 1.0 and 1.0.10. The modes run in the 2.0 game, not in the classic one.",
+        "Other versions can't take modes.",
     ]),
     ("Making a mode", [
         "Your modes are on the left. **New mode** starts one with the form. Switches, lamps and coils are picked "
-        "by name. Sounds are the game's own, picked by number.",
+        "by name. Sounds are the game's own, picked from a list.",
         "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
         "what it scores. **Seconds** is how long it runs (0: until the ball ends).",
-        "A mode's sound doesn't play while the game plays a more important one.",
-        "Ball save and a panel on the display are not on this game. The form leaves them out, and **Check** says "
-        "so if a mode asks for one.",
+        "On Tales of the Arabian Nights a mode's sound doesn't play while the game plays a more important one.",
+        "On Funhouse 2.0 the mode's title shows on the game's screen when it starts, with its seconds, and again "
+        "when it ends, with its total. A mode can also save the ball.",
+        "Tales of the Arabian Nights has no ball save and no panel on the display. The form leaves them out, and "
+        "**Check** says so if a mode asks for one.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
     ("Putting them on the machine", [
         "The Write tab puts your modes into the update it builds. Install that update from a USB drive.",
+        "**Try it** runs Tales of the Arabian Nights in the emulator. The emulator can't run Funhouse 2.0.",
         "To take the modes out, delete them and write the update again, or install the official update.",
     ]),
 ]

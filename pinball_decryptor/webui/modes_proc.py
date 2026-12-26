@@ -37,8 +37,8 @@ MAKERS = {
     "cgm": ("cgm", "CgModesMixin", "Chicago Gaming", "emulate_cgc", ("Chicago Gaming card images", "*.img"),
             "Custom modes that run inside a Chicago Gaming remake's game program: started by its switches, adding "
             "points to the game's own score and lighting its lamps. The game's own modes go on as they were."),
-    "pgm": ("pgm", "PgModesMixin", "Pedretti Gaming", "emulate_pedretti", ("Pedretti Gaming updates", "*.zip"),
-            "Custom modes that run inside Tales of the Arabian Nights: started by its switches, adding points to the "
+    "pgm": ("pgm", "PgModesMixin", "Pedretti Gaming", "emulate_pedretti", ("Pedretti Gaming updates", "*.zip;*.code"),
+            "Custom modes that run inside a Pedretti Gaming game: started by its switches, adding points to the "
             "game's own score and lighting its lamps. The game's own modes go on as they were."),
 }
 #: maker key -> the capability that turns its tab on (the P-ROC makers' is ``<key>_modes``)
@@ -50,7 +50,8 @@ NO_CARD = {
             "are for.", "Select card"),
     "cgm": ("No project selected", "Open the Chicago Gaming project to make modes for. Its game is the one these "
             "modes are for.", "Open project"),
-    "pgm": ("No project selected", "Open the Tales of the Arabian Nights project to make modes for.", "Open project"),
+    "pgm": ("No project selected", "Open the Tales of the Arabian Nights or Funhouse 2.0 project to "
+            "make modes for.", "Open project"),
 }
 
 
@@ -198,6 +199,8 @@ def _pedretti(cls, SM):
                   "try_sub": "these modes in the emulator, without writing an update",
                   "try_note": "It starts the update picked on the Emulate tab. Start a game there and make a mode's "
                               "start shots: its points go on the score, and you hear its sounds and see its lamps."})
+        if self._pgm_label == "FH2":  # parity: its sound board's own Linux is not in its updates
+            b["no_try"] = True
         return b
 
     def build(self):
@@ -210,7 +213,8 @@ def _pedretti(cls, SM):
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
         mk = SM.mk()
         try:
-            mk.check_program(os.path.join(project, *mk.PP.split("/")), SM.load_port(label))
+            port = SM.load_port(label)
+            mk.check_program(os.path.join(project, *port["program"].split("/")), port)
         except (mk.Refused, OSError) as e:
             raise ValueError(str(e)) from None
         msg = "The modes are ready. Write the update to get them onto the machine."
@@ -225,6 +229,9 @@ def _pedretti(cls, SM):
         from . import emulate_pedretti_core as ped
         label = self._pgm_need()
         name = SM.display_name(label)
+        if label == "FH2":      # parity: its sound board's own Linux is not in its updates
+            raise ValueError("The emulator can't run Funhouse 2.0, so its modes can't be tried here. "
+                             "Write puts them into the update")
         emu = self.window.service("emulate_pedretti")
         if emu is None or not hasattr(emu, "launch_file"):
             raise ValueError("the Emulate tab is not in this app")

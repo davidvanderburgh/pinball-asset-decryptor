@@ -218,7 +218,7 @@ Why a cell is · (can't apply there):
 - **Keep decoded sounds for the next extract** (AP, BoF, CGC, DP, JJP, Pedretti, PB, Spooky, Spike 1): the other makers' sounds take no slow decoding, so there is nothing to keep.
 - **Keep decoded sounds for the next extract** (Spike 3): a Spike 3 game's sounds are plain samples, so there is no slow decoding to save.
 - **Fast multi-boot build and update** (AP, BoF, DP, PB, Spooky): a multi-boot there is one packed update file, made whole each time, with no card or drive to change in place (PAD-2524).
-- **Random clips** (Pedretti): Funhouse 2.0 has clips but runs no modes of ours to pick one, and Tales of the Arabian Nights runs our modes but has no clips.
+- **Random clips** (Pedretti): a mode on Funhouse 2.0 has no way to start one of the game's clips, and Tales of the Arabian Nights has no clips.
 - **Fan out** (DP, JJP, Pedretti, PB): there is no layout file to take apart, so these have no Scenes tab.
 - **Build for a bigger SD card** (AP, BoF, DP, JJP, Pedretti, PB): a build there is an update file or a drive image, not an SD card that could run out of room.
 - **Start after the game's modes** (CGC, Pedretti, Spike 1): a mode of ours can't read which of the game's own modes were played there.

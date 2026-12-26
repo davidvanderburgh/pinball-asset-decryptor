@@ -516,6 +516,7 @@
   "lamp_224"
  ],
  "maker": "cgm",
+ "no_page": true,
  "optos": [],
  "points_scale": 1,
  "program": "pin",

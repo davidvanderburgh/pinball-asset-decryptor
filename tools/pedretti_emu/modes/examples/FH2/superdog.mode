@@ -1,0 +1,12 @@
+name = Superdog Rush
+title = SUPERDOG RUSH
+start = steps_superdog
+start_count = 1
+shots = top_superdog_target center_superdog_target bottom_superdog_target
+points = 250000
+seconds = 25
+complete = 6
+complete_points = 3000000
+coil_start = knocker
+lamps = superdog_lamp
+lamp_blink = 4

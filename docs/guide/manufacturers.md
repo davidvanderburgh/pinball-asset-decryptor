@@ -555,7 +555,7 @@ then work much as they do on Spike 2.
 
 ## Stern Pinball (Spike 1)
 
-- **Games:** 6 (WWE WrestleMania, KISS, Whoa Nellie!, Game of Thrones, Spider-Man VE, Ghostbusters)
+- **Games:** 7 (WWE WrestleMania, KISS, Whoa Nellie!, Game of Thrones, Spider-Man VE, Ghostbusters)
 - **Reads:** Stern's update `.iso` (a raw MBR SD-card image), or a card dump (`.img`/`.bin`/`.raw`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
   Map, Write, Mod Pack, Partition Explorer, Default Settings, Compare,

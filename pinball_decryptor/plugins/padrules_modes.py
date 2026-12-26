@@ -34,7 +34,7 @@ MAKERS = {
     # so is a Pedretti one (PAD-2384): its update is written on the Write tab, with the modes inside the game program
     "pgm": {"name": "Pedretti Gaming", "folder": "pgm_modes", "env": "PAD_PGM_MODES_DIR",
             "tools": ("pedretti_emu", "modes"), "module": "mkpedmodes.py", "library": r"D:\Pinball\images\Pedretti",
-            "cap": "pedretti_modes", "cards": (".zip",)},
+            "cap": "pedretti_modes", "cards": (".zip", ".code")},
 }
 
 _MODS = {}

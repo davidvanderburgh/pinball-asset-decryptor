@@ -215,6 +215,7 @@ def _early_port(raw, game, ver):
         "lamps": list(lamps), "lamp_ids": dict(lamps), "rgb_lamps": [],
         "sounds": list(snd), "sound_ids": dict(snd),
         "keys_not_here": sorted(EARLY_NOT_HERE), "points_scale": 1,
+        "no_page": True,                # no dot display to draw the settings page on
     }
 
 

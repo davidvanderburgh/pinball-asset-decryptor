@@ -51,9 +51,11 @@ def engine(key, label):
     "freewpc"; a Jersey Jack title's says how it is hooked). The titles PAD's rules engine runs all say "padrules"
     there; here each maker's says which host it is, as the settings page's values are not kept alike on them all."""
     host = {"s1m": "spike1", "cgm": "cgc", "pgm": "pedretti"}.get(key)
-    if host:
+    port = store(key).load_port(label) or {}
+    # parity: the libraries of Pulp Fiction, Funhouse 2.0 and Transformers draw no settings page, so "padrules" (a host without one)
+    if host and not port.get("no_page"):
         return host
-    return (store(key).load_port(label) or {}).get("engine") or ""
+    return port.get("engine") or ""
 
 
 def uses_saved(key, label):

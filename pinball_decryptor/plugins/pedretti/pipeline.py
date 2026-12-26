@@ -208,6 +208,7 @@ class _Assets:
         self.infos = {}         # rel -> the installed member's TarInfo
         self.unchecked = []     # changed files the game doesn't check
         self.settings = 0       # default settings put in the program
+        self.modes = 0          # custom modes put in the program (PAD-2516)
 
 
 class WritePipeline(BasePipeline):
@@ -232,6 +233,30 @@ class WritePipeline(BasePipeline):
             if os.path.isfile(path) and md5_file(path) != md5:
                 changed[rel.replace("\\", "/")] = path
         return changed
+
+    def _modes(self):
+        """The project's custom modes: ``(maker module, folder, port)``, or
+        None with none made (PAD-2516)."""
+        from .. import padrules_modes as RM
+        M = RM.maker("pgm")
+        label = M.label_for_extract(self.assets_dir)
+        if not label:
+            return None
+        mk, folder = M.mk(), M.title_dir(label, seed=False)
+        return (mk, folder, M.load_port(label)) if mk.has_modes(folder) \
+            else None
+
+    def _put_modes(self, modes, program):
+        """(how many, the game program *program* with the modes in it)."""
+        mk, folder, port = modes
+        try:
+            out = mk.embed(program, mk.data(folder, port), port)
+        except (mk.Refused, OSError) as e:
+            raise PipelineError("Scan", f"{e}. Nothing was written.")
+        n = len([f for f in os.listdir(folder) if f.endswith(".mode")])
+        self._log(f"  {n} custom mode(s) put into the game program",
+                  "success")
+        return n, out
 
     def _run(self):
         self._set_phase(0)
@@ -266,21 +291,23 @@ class WritePipeline(BasePipeline):
         from ..cgc.video_modes import video_slugs
         slugs = video_slugs(self.assets_dir)
         if slugs:
-            # parity: Funhouse 2.0 is a Unity program with no place for the player
+            # parity: Funhouse 2.0's own program draws with SDL; the player draws into a z5 game's dots
             self._log("Funhouse 2.0 can't play video modes, so these are left "
                       f"out of the update: {', '.join(slugs)}", "warning")
         settings = not DS.is_empty(self.default_settings)
-        if not by_pack and not assets and not settings:
+        modes = self._modes()
+        if not by_pack and not assets and not settings and not modes:
             raise PipelineError("Scan",
                 "Nothing has been changed, so there is nothing to put in "
-                "an update. Swap a sound, clip or picture, or change a "
-                "default setting first.")
+                "an update. Swap a sound, clip or picture, change a default "
+                "setting or make a mode first.")
         for stem, sounds in by_pack.items():
             self._log(f"  {stem}: {len(sounds)} changed sound(s)", "info")
             for inner in list(sounds)[:25]:
                 self._log(f"    {inner}", "info")
-        plan = self._plan_assets(assets) if assets or settings else None
-        if plan and not plan.settings and not assets:
+        plan = (self._plan_assets(assets, modes)
+                if assets or settings or modes else None)
+        if plan and not plan.settings and not assets and not modes:
             if not by_pack:
                 raise PipelineError("Scan",
                     "No default setting was changed, so there is nothing to "
@@ -319,10 +346,14 @@ class WritePipeline(BasePipeline):
                 lines.append(f"Changed pictures: {len(plan.files) - clips}")
             if plan.settings:
                 lines.append(f"Default settings: {plan.settings}")
+            if plan.modes:
+                lines.append(f"Custom modes: {plan.modes}")
         holds = ("It holds only the changed sound pack"
                  if not plan else
                  "It holds only the changed files, and the game program "
                  "with their new checks written in" if plan.files else
+                 "It holds only what you changed, and the game program with "
+                 "your modes written in" if plan.modes else
                  "It holds only what you changed, and the game program with "
                  "the new default settings written in")
         prog = (f"\n\nThe game program is the one from "
@@ -372,7 +403,7 @@ class WritePipeline(BasePipeline):
         return updates_beside(self.original_code,
                               (self.output_code, self.output_code + ".part"))
 
-    def _plan_assets(self, files):
+    def _plan_assets(self, files, modes=None):
         plan = _Assets()
         plan.files = dict(files)
         for rel in files:
@@ -387,7 +418,7 @@ class WritePipeline(BasePipeline):
         if program is None:
             raise PipelineError("Scan",
                 "This update holds no game program, so changed clips, "
-                "pictures and default settings can't go in. Extract the "
+                "pictures, default settings and modes can't go in. Extract the "
                 "full update (pinball-fh2-10.code) and change them there.")
         base_hashes = assetcheck.hashes(program[1])
         plan.program_from = os.path.basename(self.original_code)
@@ -459,6 +490,8 @@ class WritePipeline(BasePipeline):
                   "info")
         from . import settings
         plan.settings, patched = settings.put(PROGRAM, patched, self)
+        if modes:                   # last: they go behind the program's end
+            plan.modes, patched = self._put_modes(modes, patched)
         plan.program = (program[0], patched)
         plan.dirs = dirs
         plan.infos = {name: m for name, (m, _) in infos.items()}

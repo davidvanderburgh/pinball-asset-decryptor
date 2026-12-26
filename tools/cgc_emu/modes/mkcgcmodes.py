@@ -365,6 +365,7 @@ def _pf_port(game_dir, version, prog):
         "cabinet_ids": sorted({v[0] for v in sw.values() if _CABINET.search(v[1])}),
         "coils": list(PF_COILS), "coil_ids": {k: v[0] for k, v in PF_COILS.items()},
         "coil_names": {k: v[1] for k, v in PF_COILS.items()}, "coil_holds": [],
+        "no_page": True,                # padrules_pf.c draws no settings page
         "coil_pulse": {k: PF_PULSE for k in PF_COILS},
         "lamps": list(lamps), "lamp_ids": lamps, "sounds": list(snd), "sound_ids": snd,
         "keys_not_here": list(PF_NOT_HERE), "points_scale": 1,

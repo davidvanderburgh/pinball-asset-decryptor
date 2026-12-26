@@ -76,9 +76,9 @@ class PedrettiManufacturer(Manufacturer):
         # parity: Funhouse 2.0 is left out, its program needs the PinSound board's own Linux, which its updates lack
         emulate_pedretti=True,
         # PAD-2510: Write puts the project's video mode into TOTAN Remake's game program (video_modes.py).
-        # parity: Funhouse 2.0 is left out, its game is a Unity program with no place for the player
+        # parity: Funhouse 2.0 is left out, its own program draws with SDL and the player needs a z5 game's dots
         video_modes=True,
-        pedretti_modes=True)  # parity: TOTAN Remake's own rules host; Funhouse 2.0 is another program and is left out
+        pedretti_modes=True)  # TOTAN Remake and Funhouse 2.0 (PAD-2516), each its own rules host
     input_spec = InputSpec(
         label="Pedretti Gaming update files",
         extensions=(".code", ".zip"),

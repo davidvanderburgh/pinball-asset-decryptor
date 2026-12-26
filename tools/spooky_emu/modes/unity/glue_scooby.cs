@@ -344,6 +344,27 @@ public static class Glue {
             b.ballsave_timer.refresh(0.0);
     }
 
+    // ---- the champions' photos (PAD-2466): the game's own high scores, the players' last scores, whether its attract
+    // or its initials entry is up, the letters put in so far and the names it gives when none are
+    public static readonly string[] HouseNames = { "SCOOBY", "FRED", "DAPHNE", "SHAGGY", "VELMA", "SD", "NR", "FJ", "VD", "DB" };
+    static readonly FieldInfo typedIn = typeof(Enter_initials_mode).GetField("initials", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+    // a new score is in the table at once, under the player's character until its initials are finished
+    public static bool HighScores(List<KeyValuePair<string, long>> into) {
+        if (Mode.machine == null || Mode.machine.settings == null || Mode.machine.settings.high_scores == null) return false;
+        foreach (var s in Mode.machine.settings.high_scores) into.Add(new KeyValuePair<string, long>(s.name, s.value));
+        return true;
+    }
+    public static List<long> FinalScores() {
+        return HasPlayers() ? Mode.machine.game.players.Select(p => p.score).ToList() : new List<long>();
+    }
+    static T Its<T>() where T : Mode { return Modes.modes == null ? null : Modes.modes.Values.OfType<T>().FirstOrDefault(); }
+    public static bool AttractUp() { var m = Its<Attract_mode>(); return m != null && m.active; }
+    public static bool EntryUp() { var m = Its<Enter_initials_mode>(); return m != null && m.active && !m.initials_are_finalized; }
+    public static string Typed() {
+        var a = typedIn == null ? null : typedIn.GetValue(Its<Enter_initials_mode>()) as char[];
+        return a == null ? "" : new string(a);
+    }
+
     public static long PlayerScore() { return HasPlayers() ? Mode.machine.game.player().score : 0; }
     public static void Award(long ask) { hook.score_points(ask, Tags); }
     public static string ScoreNote() { return "score_points(base bonus), score_multiplier " + Mode.machine.game.score_multiplier; }

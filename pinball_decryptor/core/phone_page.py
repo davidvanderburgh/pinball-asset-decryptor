@@ -9,8 +9,12 @@ computer only. This one answers other devices, so it has these routes and nothin
     POST /p/screen/open, /p/screen/close   a phone starts or stops watching          (key)
     GET  /p/screen?view=..&after=N         the next picture of the screen            (key)
     POST /p/names                          who plays: up to four names                (key)
+    POST /p/photo                          a player's photo for a high score         (key)
+    POST /p/photo/skip                     no photo for that one                     (key)
     POST /scores                           where a machine's score feed posts        (no key: it can't send one)
     GET  /names/voice/<rev>/<player>       a player's spoken name, for the machine    (no key: the same)
+    GET  /champions?game=..&scores=..      the photos a machine shows in attract     (no key: the same)
+    GET  /champions/<id>/<W>x<H>.<kind>    one of them, drawn for its screen         (no key: the same)
     GET  /night, /night/night.js, /night/listmove.js, /night/night.css, /night/state
                                            League night's standings (static/night)   (no key: typed in on a TV)
 
@@ -25,7 +29,8 @@ comes back in a header, so it is in no address, log or history of a router.
 What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``watch()``,
 ``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``, ``phone_on()``, ``league_on()``,
 ``league_state()``, ``league_text()``, ``score_posted(address, doc)``, ``type_names(names)``,
-``names_for(address, game)``, ``voice(rev, player)``."""
+``names_for(address, game)``, ``voice(rev, player)``, ``champions(address, game, mode)``,
+``champion_picture(id, w, h, kind)``, ``photo_taken(offer, jpeg, initials)``, ``photo_skipped(offer)``."""
 
 import hmac
 import html
@@ -40,12 +45,14 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import machine_scan, machine_screen, player_names, remote_buttons, ssh_card
+from . import champion_photos, machine_scan, machine_screen, player_names, remote_buttons, ssh_card
 
 PORT = 8765
 KEY_HEADER = "X-PAD-Key"
+#: with a photo: which high score it is for, and the initials typed on the phone (percent-encoded)
+OFFER_HEADER, INITIALS_HEADER = "X-PAD-Offer", "X-PAD-Initials"
 #: a machine's report is under 1 KB
 MOST_BODY = 16 * 1024
 MOST_CONNECTIONS = 64
@@ -79,6 +86,9 @@ PAGE_TEXT = (
     "The button could not be pressed.", "The screen could not be shown.", "Pressed.",
     "Player names", "Save the names", "Clear", "Saved.", "The names could not be saved.",
     "The machine shows and says each name when that player's turn starts.",
+    "New high score", "Take a photo", "Take another", "Use this photo", "No photo", "Your initials", "Sending the photo…",
+    "Sent. The machine shows it between games.", "The photo could not be sent.", "That photo could not be opened.",
+    "The machine shows your photo beside your score between games. It stays on your home network.",
 ) + MOMENT_TEXT
 #: everything static/night/night.js says
 NIGHT_TEXT = (
@@ -99,9 +109,10 @@ def offered(mfr):
 
 
 def parts(mfr):
-    """What the page has for *mfr*: ``dict(scores, screen, buttons)``."""
+    """What the page has for *mfr*: ``dict(scores, screen, buttons, photos)``."""
     on = offered(mfr)
-    return {"scores": on, "screen": machine_screen.offered(mfr), "buttons": on and remote_buttons.offered(mfr)}
+    return {"scores": on, "screen": machine_screen.offered(mfr), "buttons": on and remote_buttons.offered(mfr),
+            "photos": champion_photos.offered(mfr)}
 
 
 def new_key():
@@ -192,6 +203,8 @@ class ScoreBoard:
         if not isinstance(doc, dict) or doc.get("source") != "PAD score feed":
             return False
         scores, event = _scores(doc.get("scores")), doc.get("event")
+        if event == "high_score":                           # initials put in after the game: nobody plays
+            return True
         if event is None and scores is None:
             return False
         with self._lock:
@@ -229,6 +242,12 @@ class ScoreBoard:
             elif event == "game_end":
                 g.update(last=g["scores"], last_names=who, modes=[], player=0, ball=0)
         return True
+
+    def players(self, source):
+        """The names in the game the machine at *source* plays or played last."""
+        with self._lock:
+            g = self._games.get(source)
+            return list(g["names"] if g["playing"] else g["last_names"]) if g else []
 
     def view(self, prefer=""):
         """What the page draws, or None before the first post: the game of the machine at *prefer* when it has
@@ -492,6 +511,22 @@ class _Handler(BaseHTTPRequestHandler):
             return None
         return doc
 
+    def _photo(self):
+        """The posted JPEG, or None after answering why not."""
+        length = self.headers.get("Content-Length") or "0"
+        if not re.fullmatch(r"[0-9]{1,9}", length) or self.headers.get("Transfer-Encoding"):
+            self._answer(400)
+        elif self.headers.get("Content-Type") != "image/jpeg":
+            self._answer(415)
+        elif int(length) > champion_photos.MOST_BYTES:
+            self._answer(413)
+        else:
+            data = self.rfile.read(int(length))
+            if len(data) == int(length):
+                return data
+            self._answer(400)
+        return None
+
     def _refuse(self, code):
         """Turn a post away. Its body is read first: closing with it unread resets the connection, and the sender may
         never see the answer."""
@@ -509,6 +544,8 @@ class _Handler(BaseHTTPRequestHandler):
         phone, league = hub.phone_on(), hub.league_on()
         if url.path.startswith(player_names.VOICE_PATH):
             return self._voice(url.path)
+        if url.path.startswith(champion_photos.PATH):
+            return self._champions(url) if phone else self._answer(404)
         if url.path == "/" and (phone or league):
             return self._answer(302, extra=[("Location", "/p" if phone else "/night")])
         if url.path.startswith("/night"):
@@ -557,6 +594,19 @@ class _Handler(BaseHTTPRequestHandler):
         wav = self.server.hub.voice(int(got.group(1)), int(got.group(2))) if got else b""
         return self._answer(200, wav, "audio/wav") if wav else self._answer(404)
 
+    def _champions(self, url):
+        hub = self.server.hub
+        if url.path == champion_photos.PATH:
+            query = parse_qs(url.query)
+            game = _words((query.get("game") or [""])[0])
+            if not game:
+                return self._answer(400)
+            told = hub.champions(self.client_address[0], game, (query.get("scores") or [""])[0])
+            return self._answer(200, told, "text/plain; charset=us-ascii")
+        got = re.fullmatch(r"/([0-9a-f]{12})/([0-9]{1,4})x([0-9]{1,4})\.([a-z]{3,6})", url.path[len(champion_photos.PATH):])
+        one = hub.champion_picture(got.group(1), int(got.group(2)), int(got.group(3)), got.group(4)) if got else b""
+        return self._answer(200, one, champion_photos.KINDS[got.group(4)]) if one else self._answer(404)
+
     def _frame(self, query):
         viewers, view = self.server.viewers, (query.get("view") or [""])[0]
         after = (query.get("after") or ["0"])[0]
@@ -586,10 +636,18 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._answer(400)
             self.server.hub.score_posted(source, doc)
             return self._json(told) if told and wants is not None else self._answer(204)
-        if path not in ("/p/names", "/p/press", "/p/screen/open", "/p/screen/close") or not self.server.hub.phone_on():
+        if path not in ("/p/names", "/p/press", "/p/photo", "/p/photo/skip", "/p/screen/open", "/p/screen/close") or not self.server.hub.phone_on():
             return self._refuse(404)
         if not self._keyed():
             return self._refuse(403)
+        if path == "/p/photo":
+            data = self._photo()
+            if data is None:
+                return None
+            self.server.phone_seen(self.client_address[0])
+            reason = self.server.hub.photo_taken(self.headers.get(OFFER_HEADER) or "", data,
+                                                 unquote(self.headers.get(INITIALS_HEADER) or ""))
+            return self._json({"ok": not reason, "reason": reason})
         doc = self._body()
         if doc is None:
             return None
@@ -600,6 +658,9 @@ class _Handler(BaseHTTPRequestHandler):
                     isinstance(n, str) for n in names):
                 return self._answer(400)
             return self._json({"ok": True, "names": self.server.hub.type_names(names)})
+        if path == "/p/photo/skip":
+            self.server.hub.photo_skipped(str(doc.get("offer") or ""))
+            return self._json({"ok": True})
         if path == "/p/press":
             name = doc.get("name")
             if not isinstance(name, str) or name not in remote_buttons.BITS:

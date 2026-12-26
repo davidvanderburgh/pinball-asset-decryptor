@@ -259,6 +259,23 @@ public static class Glue {
         return "#" + n;
     }
 
+    // ---- the champions' photos (PAD-2466): the game's own high scores, the players' last scores, whether its attract
+    // or its initials entry is up, the letters put in so far and the names it gives when none are
+    public static readonly string[] HouseNames = { "ASH", "CHERYL", "SCOTT", "SHELLY", "LINDA", "ED", "ANNIE" };
+    static readonly FieldInfo typedIn = typeof(highscoreMode).GetField("initials", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+    public static bool HighScores(List<KeyValuePair<string, long>> into) {
+        if (highscoreHandler.highScoreTable == null) return false;
+        foreach (var s in highscoreHandler.highScoreTable) into.Add(new KeyValuePair<string, long>(s.playerName, s.theScore));
+        return true;
+    }
+    public static List<long> FinalScores() { return HasPlayers() ? G.players.Select(p => (long)p.score).ToList() : new List<long>(); }
+    public static bool AttractUp() { var g = G; return g != null && g.attractmode != null && g.attractmode.modeStarted; }
+    public static bool EntryUp() { var g = G; return g != null && g.highscoreMode != null && g.highscoreMode.modeStarted; }
+    public static string Typed() {
+        var a = typedIn == null ? null : typedIn.GetValue(G.highscoreMode) as string[];
+        return a == null ? "" : string.Concat(a);
+    }
+
     public static bool HasPlayers() { var g = G; return g != null && g.players != null && g.players.Count > 0; }
     // PAD-2137: the players in the game (co-op's team score and banner)
     public static int NumPlayers() { return HasPlayers() ? G.players.Count : 0; }

@@ -72,7 +72,7 @@ ROM_WHY = "a ROM machine"
 
 #: features a ROM machine can still have: they work on its ROM images here
 ROM_ROWS = {"Extract", "Replace Audio", "Replace Images", "Replace Text", "Write", "Copy an update to a USB stick",
-            "Mod Pack", "Compare", "Emulate", "Visual Pinball",
+            "Mod Pack", "Compare", "Emulate", "Emulate on a Mac", "Emulate a Showcase game", "Visual Pinball",
             "PinMAME capture", "Auto-transcribe", "Music ID", "Default Settings"}
 
 # ---------------------------------------------------------------- rows
@@ -342,6 +342,10 @@ def _newer_code(mfr):
 
 def _mac_emulator(mfr):
     """The Emulate tab works on a Mac: each tab's own platform check, asked as on a Mac."""
+    if mfr.capabilities.emulate_sam:            # PinMAME runs on the Mac itself, no Docker
+        from pinball_decryptor.webui import emulate_sam_core
+        with mock.patch.object(sys, "platform", "darwin"):
+            return emulate_sam_core.platform_ok()
     if mfr.key == "stern":                      # parity: dispatch, Stern's tab sets up Docker on a Mac
         from pinball_decryptor.webui.tabs.emulate import EmulateTab
         return bool(mfr.capabilities.emulate) and hasattr(EmulateTab, "_setup_fix_darwin")
@@ -570,6 +574,17 @@ CANT = [
     ("Service Menu", {"CGC", "Pedretti"},
      "our modes can't draw on the display or see the flipper buttons there, so a page to change "
      "settings on the machine isn't possible; the Play options tab sets them before a Write (PAD-2450)"),
+    ("Accessibility", {"CGC"},
+     "the inserts on these remakes light in one color each, so there is no color to swap, and modes there can't play "
+     "a spoken score"),
+    ("Attract", {"CGC", "Pedretti", "Spike 1"},
+     "a mode of ours only runs while a ball is in play there, so it can't add a screen between games"),
+    ("Practice mode", {"CGC", "Pedretti", "Spike 1"},
+     "a practice game stops after its one mode, and our modes can't end a ball or a game there"),
+    ("Competition", {"CGC", "Pedretti", "Spike 1"},
+     "our modes can't switch the game's own random awards to a fixed order there"),
+    ("Saved progress", {"CGC", "Pedretti", "Spike 1"},
+     "our modes can't tell which player is signed in there, so there is nobody to save progress for"),
     ("Partition Explorer", {"AP"},
      "an American Pinball update is a set of loose files, with no disk image to look inside"),
     ("Partition Explorer", {"Pedretti"},

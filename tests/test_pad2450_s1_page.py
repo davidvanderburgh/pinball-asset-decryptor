@@ -18,6 +18,8 @@ GOT, GB = "GOT_LE-1_37", "ghostbusters_le-1_17"
 needs_gcc = pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("gcc"),
                                reason="needs gcc on Linux")
 ALL = "handicap = 0 1 0 0\ndifficulty = medium\ncoop = on\n"
+FULL = {"handicap": "0 1 0 0", "difficulty": "medium", "coop": "on", "idle_pause": "on", "colour_blind": "red_green"}
+EVERY = "".join("%s = %s\n" % kv for kv in FULL.items())
 MODES = {"a": "name = A\nstart = {sw}\nstart_count = 4\nshots = {sw}\nseconds = 25\ncomplete = 4\nball_save = 10\n",
          "b": "name = B\nstart = {sw}\nshots = {sw}\nseconds = 40\nuse_handicap = no\n"}
 OPEN = ["L+", "R+", "t5100", "L-", "R-", "t50"]
@@ -79,8 +81,8 @@ def test_it_opens_after_five_seconds_and_only_between_games(tmp_path):
 
 @needs_gcc
 def test_the_rows_are_the_previews_rows(tmp_path):
-    rig = Rig(tmp_path)
-    page = MP.page(TS.checker(), "spike1", {"handicap": "0 1 0 0", "difficulty": "medium", "coop": "on"})
+    rig = Rig(tmp_path, EVERY)
+    page = MP.page(TS.checker(), "spike1", FULL)
     want = ["OPEN %s = %s" % (r["heading"], r["values"][r["at"]]) for r in page["rows"]]
     words = [OPEN, "show"]
     for _ in range(len(want) - 1):
@@ -157,8 +159,8 @@ def test_only_the_ticked_rows_show_and_count(tmp_path):
 @needs_gcc
 def test_the_words_fit_the_dots(tmp_path):
     """Each row drawn: the title and the hint clear of each other and inside the 128 x 32 dots."""
-    rig, dump = Rig(tmp_path), tmp_path / "f.bin"
-    page = MP.page(TS.checker(), "spike1", {"handicap": "0 1 0 0", "difficulty": "medium", "coop": "on"})
+    rig, dump = Rig(tmp_path, EVERY), tmp_path / "f.bin"
+    page = MP.page(TS.checker(), "spike1", FULL)
     for i, row in enumerate(page["rows"]):
         for n in range(len(row["values"])):
             assert rig(OPEN, *[NEXT] * i, *[CHANGE] * n, "dump=%s" % dump) == ["drew 1"]
@@ -171,6 +173,27 @@ def test_the_words_fit_the_dots(tmp_path):
     assert rig("dump=%s" % dump) == ["drew 0"]
 
 
+@needs_gcc
+def test_the_pause_and_the_insert_colors_follow_the_page(tmp_path):
+    """PAD-2513: both start as title.cfg says, change on the machine and are saved."""
+    from pinball_decryptor.core import accessibility as AC
+    rig = Rig(tmp_path, "idle_pause = on\ncolour_blind = red_green\n")
+    assert rig("access", OPEN, "show", NEXT, "show") == [
+        "idle 1 cvd 1 timers 0", "OPEN INACTIVITY PAUSE  1/2 = ON", "OPEN COLOR BLIND  2/2 = RED-GREEN"]
+    for rgb in (0xFF0000, 0x00FF00, 0x0000FF, 0xFFAA00, 0x204080, 0xFFFFFF, 0):
+        assert rig("t50", "led=%06X" % rgb) == ["led %06X white 77 fade 9 kept 1" % AC.remap(rgb, "red_green")]
+    assert rig(OPEN, CHANGE, NEXT, CHANGE, SAVE, "access", "led=FF0000") == [
+        "idle 0 cvd 2 timers 0", "led %06X white 77 fade 9 kept 1" % AC.remap(0xFF0000, "blue_yellow")]
+    assert "idle_pause = 0" in rig.saved.read_text() and "colour_blind = 2" in rig.saved.read_text()
+    assert rig("access", OPEN, NEXT, CHANGE, SAVE, "led=FF0000") == ["idle 0 cvd 2 timers 0",
+                                                                    "led FF0000 white 77 fade 9 kept 1"]
+
+
+@needs_gcc
+def test_without_the_options_nothing_is_recolored_or_paused(tmp_path):
+    assert Rig(tmp_path, "")("access", "led=FF0000") == ["idle 0 cvd 0 timers 0", "led FF0000 white 77 fade 9 kept 1"]
+
+
 # ---------------------------------------------------------------- the build
 def test_every_spike1_title_gets_its_table(tmp_path):
     SM = TS.store("s1m")
@@ -180,8 +203,8 @@ def test_every_spike1_title_gets_its_table(tmp_path):
         assert ids["l_flipper_button"] != ids["r_flipper_button"], t["label"]
         got = _mk().page_h([{"_title": {"handicap": "2 0 -1", "difficulty": "hard", "coop": "teams"}},
                             {"use_handicap": "no"}], port)
-        assert "{7, {2, 0, -1, 0, 3, 2}, %d, %d, 0x1u}" % (ids["l_flipper_button"], ids["r_flipper_button"]) in got
-    assert "{0, {0, 0, 0, 0, 2, 0}" in _mk().page_h([{"_title": {}}], port)
+        assert "{7, {2, 0, -1, 0, 3, 2, 0, 0}, %d, %d, 0x1u}" % (ids["l_flipper_button"], ids["r_flipper_button"]) in got
+    assert "{0, {0, 0, 0, 0, 2, 0, 0, 0}" in _mk().page_h([{"_title": {}}], port)
 
 
 def test_a_title_without_known_buttons_is_refused():
@@ -239,7 +262,8 @@ def test_the_tabs_edit_title_cfg(tmp_path, monkeypatch, key, mfr, era):
             w.run(w.window.service(ns).publish)
             st = w.state(ns)
             assert st["label"] == label and not st["error"]
-            assert [o["key"] for o in st["options"]] == ["handicap", "difficulty", "coop"]
+            assert [o["key"] for o in st["options"]] == [
+                "handicap", "difficulty", "coop", "idle_pause"] + ["colour_blind"] * (key != "cgm")
             assert st["has_page"] == (key == "s1m")
             assert w.call(ns + ".set_option", "handicap", "2 0 -1")
             assert SM.read_title(label)["handicap"] == "2 0 -1"

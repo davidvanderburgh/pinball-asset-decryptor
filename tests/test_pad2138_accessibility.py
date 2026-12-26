@@ -33,10 +33,11 @@ def test_offered():
     class M:
         def __init__(self, key, era=""):
             self.key, self._era = key, era
-    for k in ("jjp", "spooky", "pb", "bof", "ap", "dp"):
+    for k in ("jjp", "spooky", "pb", "bof", "ap", "dp", "pedretti"):
         assert AC.offered(M(k))
     assert AC.offered(M("stern", "spike2")) and AC.offered(M("stern", "spike3"))
-    assert not AC.offered(M("stern", "spike1")) and not AC.offered(M("williams"))
+    assert AC.offered(M("stern", "spike1"))                                     # PAD-2513
+    assert not AC.offered(M("cgc")) and not AC.offered(M("williams"))
 
 
 def test_checker_words_match_core():

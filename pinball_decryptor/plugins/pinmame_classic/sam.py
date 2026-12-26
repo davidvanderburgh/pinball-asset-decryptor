@@ -84,7 +84,9 @@ def _match(crc, size, name, member):
         key, rs = hit
         return SamMatch(key, rs, member, True,
                         SAM_GAME_DB[key]["romsets"][rs][3])
-    fam = _family_key(name)
+    # A changed file can have any name, and Stern's own names don't always start
+    # the way PinMAME's do ("IND_V2-1_A.BIN"); no two titles share a size.
+    fam = _family_key(name) or next((key for key, _rs in _BY_SIZE.get(size, ())), None)
     if fam is None:
         return None
     # A version PinMAME has no dump of (a newer update, or a patched file).
@@ -97,7 +99,11 @@ def _match(crc, size, name, member):
 
     def rank(rs):
         num = re.search(r"_(\d+)", rs)
-        return (rs in base, int(num.group(1)) if num else 0, -len(rs))
+        num = num.group(1) if num else ""
+        # Stern writes 156LE where PinMAME writes 156h
+        limited = rs.endswith("h") == bool(re.search(r"\d(le|h)|le_?\d", base))
+        return (len(rs) if rs in base else 0, bool(num) and num in re.sub(r"\D", "", base), limited,
+                int(num or 0), -len(rs))
 
     same = [rs for key, rs in _BY_SIZE.get(size, ()) if key == fam]
     rs = max(same, key=rank) if same else ""

@@ -26,6 +26,9 @@
  *   int prh_busy(void)                 1 while a game multiball or game mode runs (0 when it cannot tell)
  *   void prh_say(const char *line)     a log line (without a newline)
  *
+ *   void prh_timers(void)              only with PR_HOST_TIMERS: called at every tick while the modes' clocks wait:
+ *                                      the game's own timers wait a moment longer
+ *
  * and may define PR_SNPRINTF (default snprintf).  It calls pr_switch(id) on each closing edge, pr_tick() often (every
  * frame or every ms), and pr_game_start / pr_ball_start / pr_ball_end / pr_tilt / pr_game_end on the game's own
  * events.  pr_panel() says what to draw; pr_lamp_state(id) is for a host that asks per lamp instead of being told.
@@ -105,8 +108,14 @@ struct pr_data {
     uint8_t n_cab;                      /* the cabinet's switches (buttons, coin door, tilt): any other is the
                                            playfield, for valid_playfield */
     const int16_t *cab;
+    uint8_t idle_pause, colour_blind;   /* title.cfg (PAD-2513): 1 the clocks wait with the ball; PR_CVD_* */
+    uint8_t n_rest;                     /* playfield switches a ball rests on or a flipper works (trough, shooter lane, */
+    const int16_t *rest;                /* flipper opto): no play, so they neither hold up the wait nor end it */
 };
-#define PR_MAGIC 0x31524450u            /* "PDR1" */
+#define PR_MAGIC 0x32524450u            /* "PDR2" */
+#define PR_IDLE_MS 6000                 /* core/idle_pause.py SECONDS */
+#define PR_CVD_RED_GREEN 1
+#define PR_CVD_BLUE_YELLOW 2
 
 /* ------------------------------------------------------------------ the state */
 struct pr_mst {                         /* one mode's progress for one side */
@@ -127,6 +136,8 @@ static struct {
     uint8_t pulses_this_minute;
     struct pr_mst st[4][PR_MAX_MODES];
     uint64_t co_total;
+    uint32_t play_ms, idle_at;          /* the last sign of play; when the clocks stopped (idle) */
+    uint8_t idle;
 } PR;
 
 #define PRD (PR.d->mode)
@@ -143,7 +154,9 @@ static int pr_in(const struct pr_sw *s, int id)
 
 /* PAD-2450: a host whose operator can change them at the machine (Spike 1's settings page) answers these itself:
  *   static const struct pr_lrow *prh_levels(int i)   mode i's values for the player up, 0 = as the mode is written
- *   static int prh_coop(void)                        PR_COOP_* for the game being played */
+ *   static int prh_coop(void)                        PR_COOP_* for the game being played
+ *   static int prh_idle(void)                        1: the clocks wait while the ball does
+ *   static int prh_cvd(void)                         PR_CVD_*, 0 the colours as they are */
 #ifndef PR_HOST_LEVELS
 static const struct pr_lrow *prh_levels(int i)
 {
@@ -151,7 +164,85 @@ static const struct pr_lrow *prh_levels(int i)
     return m->levels ? &m->lv[prh_player() & 3] : 0;
 }
 static int prh_coop(void) { return PR.d->coop; }
+static int prh_idle(void) { return PR.d->idle_pause; }
+static int prh_cvd(void) { return PR.d->colour_blind; }
 #endif
+#ifndef PR_HOST_TIMERS
+static void prh_timers(void) {}         /* the game's own timers: this host cannot hold them */
+#endif
+
+/* ------------------------------------------------------------------ inactivity pauses timers (PAD-2513) */
+/* the modes' clock: it stands still while they wait. A hold coil's limit runs on prh_ms, never on this. */
+static uint32_t pr_now(void) { return PR.idle ? PR.idle_at : prh_ms(); }
+
+static void pr_idle_off(const char *why)
+{
+    uint32_t waited;
+    if (!PR.idle)
+        return;
+    waited = prh_ms() - PR.idle_at;
+    PR.idle = 0;
+    PR.started += waited;
+    if (PR.ends_at) {
+        PR.ends_at += waited;
+        PR.ends_at += !PR.ends_at;                      /* 0 is "no time" */
+    }
+    PR_SAY("idle_pause: timers resume (%s)", why);
+}
+
+static void pr_idle_tick(uint32_t ms)
+{
+    if (prh_busy()) {
+        PR.play_ms = ms;
+        pr_idle_off("a multiball");
+    } else if (!PR.idle && prh_idle() && ms - PR.play_ms >= PR_IDLE_MS) {
+        PR.idle_at = ms;
+        PR.idle = 1;
+        PR_SAY("idle_pause: no switch for %d s - timers paused (%s)", PR_IDLE_MS / 1000, PRD[PR.active].name);
+    }
+    if (PR.idle)
+        prh_timers();
+}
+
+/* ------------------------------------------------------------------ insert colours for colour blind players (PAD-2513) */
+/* core/accessibility.py remap(), as tools/jjp_emu/jjp_access.c has it: the hue moves, how bright and how full it is stay */
+static uint32_t pr_cvd(uint32_t rgb, int preset)
+{
+    static const short map[2][9][2] = {
+        { {0, -50}, {250, 1050}, {500, 1550}, {1200, 1900}, {1800, 2100}, {2400, 2600}, {2750, 3350}, {3000, 3400}, {3600, 3550} },
+        { {0, 0}, {250, 250}, {500, 400}, {1200, 1350}, {1800, 2000}, {2400, 2300}, {2750, 2900}, {3000, 3050}, {3600, 3600} } };
+    int c[3] = {(int)(rgb >> 16 & 255u), (int)(rgb >> 8 & 255u), (int)(rgb & 255u)}, r = c[0], g = c[1], b = c[2];
+    int mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    int d = mx - mn, h, o, f, rise, fall;
+    if (preset < PR_CVD_RED_GREEN || preset > PR_CVD_BLUE_YELLOW || !d)
+        return rgb & 0xffffffu;
+    h = mx == r ? 600 * (g - b) / d : mx == g ? 600 * (b - r) / d + 1200 : 600 * (r - g) / d + 2400;
+    h = (h % 3600 + 3600) % 3600;
+    o = h;
+    for (int i = 0; i < 8; i++) {
+        const short *a = map[preset - 1][i], *z = map[preset - 1][i + 1];
+        if (a[0] <= h && h < z[0]) {
+            int dd = ((z[1] - a[1]) % 3600 + 3600) % 3600;
+            if (dd > 1800)
+                dd -= 3600;
+            o = a[1] + dd * (h - a[0]) / (z[0] - a[0]);
+            break;
+        }
+    }
+    o = (o % 3600 + 3600) % 3600;
+    f = o % 600;
+    rise = mn + d * f / 600;
+    fall = mx - d * f / 600;
+    switch (o / 600) {
+    case 0: r = mx; g = rise; b = mn; break;
+    case 1: r = fall; g = mx; b = mn; break;
+    case 2: r = mn; g = mx; b = rise; break;
+    case 3: r = mn; g = fall; b = mx; break;
+    case 4: r = rise; g = mn; b = mx; break;
+    default: r = mx; g = mn; b = fall; break;
+    }
+    return (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b;
+}
 
 static int pr_side_of(int player)
 {
@@ -260,7 +351,7 @@ static void pr_lamps_tick(uint32_t now)
         int on = pr_lit(m, k, now);
         if (PR.lamp_last[k] != on) {
             PR.lamp_last[k] = (int8_t)on;
-            prh_lamp(m->lamps[k], on, m->lamp_rgb);
+            prh_lamp(m->lamps[k], on, pr_cvd(m->lamp_rgb, prh_cvd()));
         }
     }
 }
@@ -273,7 +364,7 @@ static int pr_lamp_state(int id)
     const struct pr_mode *m = &PRD[PR.active];
     for (int k = 0; k < m->n_lamps; k++)
         if (m->lamps[k] == id)
-            return pr_lit(m, k, prh_ms());
+            return pr_lit(m, k, pr_now());
     return -1;
 }
 
@@ -284,6 +375,7 @@ static void pr_stop(const char *why)
     if (i < 0)
         return;
     const struct pr_mode *m = &PRD[i];
+    pr_idle_off(why);
     pr_hold_off(why);
     pr_lamps_release();
     PR.st[PR.side][i].ended_at = prh_ms() ? prh_ms() : 1;
@@ -299,7 +391,7 @@ static void pr_start(int i, const char *how)
     struct pr_mst *s = &PR.st[PR.side = pr_side_of(prh_player())][i];
     uint32_t now = prh_ms(), secs = pr_seconds(i);
     PR.active = i;
-    PR.started = now;
+    PR.started = PR.play_ms = now;
     PR.ends_at = secs ? now + secs * 1000 : 0;
     PR.total = 0;
     PR.made = 0;
@@ -438,9 +530,15 @@ static void pr_switch(int sw)
 {
     if (!PR.d || !PR.in_game || !prh_ball())
         return;
-    int cab = 0;
+    int cab = 0, rest = 0;
     for (int k = 0; k < PR.d->n_cab; k++)
         cab |= PR.d->cab[k] == sw;
+    for (int k = 0; k < PR.d->n_rest; k++)
+        rest |= PR.d->rest[k] == sw;
+    if (!cab && !rest) {
+        PR.play_ms = prh_ms();
+        pr_idle_off("a playfield switch");
+    }
     if (!cab)
         pr_playfield();
     int was = PR.active;
@@ -514,6 +612,8 @@ static void pr_tick(void)
     const struct pr_mode *m = &PRD[PR.active];
     if (PR.holding && (int32_t)(now - PR.hold_until) >= 0)
         pr_hold_off("time");
+    pr_idle_tick(now);
+    now = pr_now();
     if (PR.ends_at) {
         uint32_t left = (int32_t)(PR.ends_at - now) > 0 ? (PR.ends_at - now + 999) / 1000 : 0;
         for (int k = 0; k < m->n_at && k < 8; k++)
@@ -586,7 +686,7 @@ static int pr_panel(const char **title, uint32_t *total, int *secs_left)
     if (!PR.d || PR.active < 0 || PRD[PR.active].panel == PR_PANEL_NONE)
         return 0;
     const struct pr_mode *m = &PRD[PR.active];
-    uint32_t now = prh_ms();
+    uint32_t now = pr_now();
     *title = m->title;
     *total = PR.total;
     *secs_left = PR.ends_at ? ((int32_t)(PR.ends_at - now) > 0 ? (int)((PR.ends_at - now + 999) / 1000) : 0) : -1;

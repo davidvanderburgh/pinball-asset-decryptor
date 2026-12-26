@@ -237,7 +237,7 @@ not a delta, so the pictures before one are plain ones too: 3 more on CSI,
 | DMD animations as data | **built** (PAD-584, below) | -- |
 | Text / messages | plain ASCII in the code area, 5 languages; same-length edits only | small |
 | Default settings | the adjustment names are plain; their defaults are in the code's tables, as on Spike 1 | medium |
-| Emulate | PinMAME runs every title PAD can identify; a play tab with switches would build on the capture | medium |
+| Emulate | done (PAD-2512): the Emulate tab plays the game in PinMAME, with its display, switches and sound | - |
 
 So SAM is now at Spike 1's level for audio (Extract, Replace, Write,
 Revert, Mod Pack).  To reach BoF / JJP completeness the next steps are, in

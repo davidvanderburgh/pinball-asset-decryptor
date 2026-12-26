@@ -27,9 +27,10 @@ def _src(*parts):
 
 def test_core_offers_it_to_the_mode_file_makers():
     assert I.SECONDS == 6 == MJ.IDLE_SECONDS
-    for k in ("jjp", "spooky", "pb", "bof", "ap", "dp"):
+    for k in ("jjp", "spooky", "pb", "bof", "ap", "dp", "cgc", "pedretti"):
         assert I.offered(SimpleNamespace(key=k)), k
     assert I.offered(SimpleNamespace(key="stern", _era="spike2"))
+    assert I.offered(SimpleNamespace(key="stern", _era="spike1"))                # PAD-2513
     assert not I.offered(SimpleNamespace(key="stern", _era="spike3"))
     assert not I.offered(None)
 
@@ -65,7 +66,7 @@ def test_jjp_declares_the_row_with_on_by_default():
 def test_pinheck_is_left_out_with_a_reason():
     import mkspkmodes as M
     assert "pinheck" not in M.IDLE_ENGINES
-    for e in ("proc", "freewpc", "unity", "godot"):
+    for e in ("proc", "freewpc", "unity", "godot", "padrules"):
         assert e in M.IDLE_ENGINES
     assert "idle_pause" in M.keys_not_here({"engine": "pinheck"})
     assert "idle_pause" not in M.keys_not_here({"engine": "godot"})

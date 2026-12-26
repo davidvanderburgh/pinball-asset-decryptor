@@ -1262,6 +1262,7 @@ const MACH = {
   projectHow: { linked: "picked by you (More > Choose its project…)", holds: "the project folder this card image is in" },
   screenTip: "One picture of what the machine's screen shows right now. It only reads the screen: the game goes on.",
   liveTip: "The machine's screen, a few frames a second, with no sound. For setting up and troubleshooting: it takes most of the machine's Wi-Fi while it runs, so not during a game that matters. It stops when you leave this page, and by itself after 30 minutes.",
+  buttonsCgcTip: "The machine's coin-door service buttons, pressed from here. They work only while the coin door is open.",
   buttonsTip: "The machine's coin-door service buttons, pressed from here. They work only while the coin door is open. A card without remote buttons gets them from here.",
   logsTip: "One zip: the system and kernel logs, PAD's mode log, the connectivity logs and a report of the machine's state. It names your network and the machine's addresses; it holds no password. If a game is being played, it waits for the game to end, so the whole game is in the logs.",
   followTip: "PAD's mode log on the machine, its last lines read every two seconds until you stop.",
@@ -1331,7 +1332,8 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
   const mine = n.address === address;
   const off = on !== true || !mine || !!n.running;
   const careOff = off || !!n.care_busy;
-  const jjp = mfr === "jjp";
+  const jjp = mfr === "jjp" || mfr === "cgc";   // no screen view, mode log, recorded games or health
+  const cgc = mfr === "cgc";
   const token = encodeURIComponent(new URLSearchParams(location.search).get("t") || "");
   const said = (text, kind) => text ? html`<span class=${cx("small", kind === "err" ? "err-ink" : kind === "ok" ? "ok-ink" : "muted")}>${text}</span>` : null;
   const status = mine ? (n.care_status || []) : [];
@@ -1360,6 +1362,11 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
       ${mine ? html`<${ButtonsNeed} n=${n} off=${off} size="sm" />` : null}
     </div>`}
     <div class="mach-remote-col">
+      ${cgc && (buttons || []).length ? html`<div class="row wrap mach-remote-btns" ...${tip(MACH.buttonsCgcTip)}>
+        <span class="muted small">Service buttons</span>
+        ${buttons.map(([key, label]) => html`<${Button} size="sm" key=${key} disabled=${off || n.buttons_busy} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
+      </div>
+      ${mine ? html`<${ButtonsNeed} n=${n} off=${off} size="sm" />` : null}` : null}
       <div class="row mach-remote-bar">
         <span class="mach-h grow">Status</span>
         <${Button} size="sm" icon="refresh" disabled=${careOff} busy=${reading} done=${n.care_kind === "ok"} onClick=${() => call("network.machine_status")}>${reading ? "Reading…" : "Read again"}<//>

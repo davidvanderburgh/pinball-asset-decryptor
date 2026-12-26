@@ -231,6 +231,37 @@ def test_line_frequency_repatches_a_wrong_stub(tmp_path):
     assert p.read_bytes()[0x1000:0x1000 + 16] == s1patch.STUB_1ARG
 
 
+# --- the mains power-loss flag (PAD-2513) -------------------------------------
+
+_LOSS = "_Z46sys_line_status_get_power_loss_in_progress_pdiv"
+
+
+@pytest.mark.parametrize("at_flag", [8, 12])            # 12: WWE
+def test_power_loss_getter_always_answers_no(tmp_path, at_flag):
+    # while the game thinks the mains dropped it sends every lamp as 0
+    p = tmp_path / "loss.elf"
+    text = struct.pack("<4I", 0xE59F3004, 0xE5D30000 | at_flag, 0xE12FFF1E,
+                       0x531A08)
+    p.write_bytes(_mini_elf(text, {_LOSS: 0x8000}))
+    was = p.read_bytes()
+    assert s1patch.patch_power_loss(str(p)) == "patched"
+    now = p.read_bytes()
+    at = was.index(text)
+    assert now[at:at + 8] == struct.pack("<2I", 0xE3A00000, 0xE12FFF1E)
+    assert now[:at] + now[at + 8:] == was[:at] + was[at + 8:]
+    assert s1patch.patch_power_loss(str(p)) == "already"
+
+
+def test_power_loss_patch_leaves_unknown_code_alone_and_skips_no_symbol(tmp_path):
+    p = tmp_path / "odd.elf"
+    p.write_bytes(_mini_elf(b"\0" * 16, {_LOSS: 0x8000}))
+    was = p.read_bytes()
+    assert s1patch.patch_power_loss(str(p)) == "unknown"
+    assert p.read_bytes() == was
+    p.write_bytes(_mini_elf(b"\0" * 16, {"_Z5otherv": 0x8000}))
+    assert s1patch.patch_power_loss(str(p)) == "absent"
+
+
 # ------------------------------------------ early era: the rate assert -----
 # amp_set_sample_rate (the 2012 home models) asserts on a DAC-rate read-back
 # the passthrough cannot deliver; the patch turns its `bne <assert>` into a nop.

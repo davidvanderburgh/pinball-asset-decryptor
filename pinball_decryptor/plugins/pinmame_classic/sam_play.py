@@ -1,0 +1,661 @@
+"""Plays one Stern SAM game in PinMAME, in a process of its own (PAD-2512).
+
+The Emulate tab starts this as ``--sam-play <game file> --dir <folder>`` and talks to
+it over its pipes, one JSON object a line.  A process of its own because libpinmame
+runs one game per process (a capture may be running in the app) and a crash in it
+must not take the app along.
+
+In (stdin): ``{"do": "key", "key": "start", "down": true}`` for the buttons PinMAME
+reads itself (:data:`KEYS`), ``{"do": "switch", "n": 84, "down": true}`` for any other
+switch, ``{"do": "launch"}``, ``{"do": "drain"}``, ``{"do": "quit"}``.  A closed stdin
+quits too, so an app that dies leaves no game running.
+
+Out (stdout): ``ready`` (the title, its version and switch names), ``frame`` (the
+display, one brightness byte a dot, base64), ``state`` (closed switches and where the
+balls are), ``coil``, ``level`` (how loud the game and the speakers were), ``say`` (a
+line for the log) and ``error``.
+"""
+
+import argparse
+import array
+import base64
+import collections
+import ctypes
+import json
+import os
+import queue
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+#: the buttons PinMAME's SAM driver reads from the keyboard on every tick (so setting
+#: their switches does nothing), as PinMAME key codes: src/wpc/sam.c, SAM_COMPORTS
+KEYS = {
+    "start": 27, "tournament": 28, "coin": 29, "coin2": 30, "coin3": 31, "coin4": 32,
+    "back": 33, "minus": 34, "plus": 35, "select": 26,
+    "door": 78, "tilt": 75, "slam": 77,
+}
+LEFT_FLIPPER, RIGHT_FLIPPER = 84, 82
+
+#: the same two coils on every SAM game (the coil names in 24 of 24 ROMs)
+COIL_KICKER, COIL_AUTO_LAUNCH = 1, 2
+COILS = 32
+
+#: a press shorter than this can fall between two of the game's looks at its switches
+MIN_HOLD = 0.12
+
+#: The Avengers checks its mechanisms for about 40 s after power-up, and Indiana Jones
+#: loads its Ark for about 12: both ignore Start until then, so an early press is
+#: pressed again
+START_AGAIN = 4.0
+START_UNTIL = 75.0
+#: a Start the game takes kicks a ball in under a second; later than this it is waiting
+START_SLOW = 2.0
+
+
+class Balls:
+    """Where the balls are.  *put(switch, closed)* sets a switch in the game.
+
+    *behind* is how many more wait behind a full trough, where no switch sees them.
+    *catch()* may take a kicked ball before it reaches the lane (see :class:`Ark`)."""
+
+    def __init__(self, trough, lane, put, now=time.monotonic, behind=0, catch=None):
+        self.trough, self.lane, self._put, self._now = tuple(trough), lane, put, now
+        self.behind, self._catch = behind, catch
+        self.home = len(self.trough)        # balls on the trough's switches
+        self.in_lane = False
+        self.in_play = 0
+        self._lane_at = None                # when the kicked ball reaches the lane
+
+    def fill(self):
+        for n in self.trough:
+            self._put(n, 1)
+
+    def kick(self):
+        """The trough's kicker fired: a ball goes to the shooter lane."""
+        if self.in_lane or self._lane_at is not None or not self.home:
+            return False
+        if self.behind:
+            self.behind -= 1                # rolls into the gap: every switch stays closed
+        else:
+            self.home -= 1
+            # the ones behind roll down to the kicker, so the far switch opens
+            self._put(self.trough[self.home], 0)
+        self._lane_at = self._now() + 0.2
+        return True
+
+    def tick(self):
+        if self._lane_at is not None and self._now() >= self._lane_at:
+            self._lane_at = None
+            if self._catch is not None and self._catch():
+                return
+            self.in_lane = True
+            self._put(self.lane, 1)
+
+    def launch(self):
+        if not self.in_lane:
+            return False
+        self.in_lane = False
+        self._put(self.lane, 0)
+        self.in_play += 1
+        return True
+
+    def drain(self):
+        if not self.in_play:
+            return False
+        self.in_play -= 1
+        if self.home == len(self.trough):
+            self.behind += 1
+            return True
+        self._put(self.trough[self.home], 1)
+        self.home += 1
+        return True
+
+    def as_dict(self):
+        return {"home": self.home + self.behind, "lane": self.in_lane, "play": self.in_play}
+
+
+class Motor:
+    """A toy that goes round while its coil is on, closing a switch at each end."""
+
+    TURN = 2.0                              # seconds for once round
+
+    def __init__(self, first, second, put):
+        self.ends, self._put = (first, second), put
+        self._at = 0.0                      # 0 and 1 are the first end, 0.5 the second
+        self._closed = None
+
+    def tick(self, on, seconds):
+        """Move on; True when it has just come to its first end."""
+        if on:
+            self._at = (self._at + seconds / self.TURN) % 1.0
+        end = (self.ends[0] if self._at < 0.35 or self._at > 0.95
+               else self.ends[1] if 0.45 < self._at < 0.85 else None)
+        if end == self._closed:
+            return False
+        was, self._closed = self._closed, end
+        if was is not None:
+            self._put(was, 0)
+        if end is not None:
+            self._put(end, 1)
+        return on and end == self.ends[0]
+
+
+class Ark:
+    """Indiana Jones' Ark, which holds four of its eight balls.
+
+    At power-up the game lowers the Ark and kicks four balls up into it, opening a
+    diverter with each kick.  It takes no Start before it has counted them past the
+    Ark's opto, and gives up on them if its motors never reach their switches.  The
+    balls come out when the Ark goes up."""
+
+    HOLDS = 4
+    COIL_DIVERTER, COIL_ARK = 7, 27
+    #: coil -> its two end switches
+    MOTORS = {COIL_ARK: ("ARK MOTOR (UP)", "ARK MOTOR (DN)"),
+              6: ("TEMPLE MOTOR (UP)", "TEMPLE MOTOR (DN)"),
+              30: ("SWORDSMAN-BACK", "SWORDSMAN-FORWARD")}
+    OPTO = "ARK ENTER (OPTO)"
+
+    @classmethod
+    def of(cls, names, put, now=time.monotonic):
+        """The Ark of a game with these switch names, or None for any other game."""
+        n = {name: number for number, name in names.items()}
+        if all(x in n for x in (cls.OPTO, *(e for ends in cls.MOTORS.values() for e in ends))):
+            return cls(n, put, now)
+        return None
+
+    def __init__(self, n, put, now):
+        self._put, self._now = put, now
+        self.opto = n[self.OPTO]
+        self.motors = {c: Motor(n[a], n[b], put) for c, (a, b) in self.MOTORS.items()}
+        self.held = 0
+        self._diverted = self._passed = None
+        self._last = now()
+
+    def diverter(self):
+        self._diverted = self._now()
+
+    def catch(self):
+        """A kicked ball comes by: True when the open diverter sends it into the Ark."""
+        if self._diverted is None or self._now() - self._diverted > 0.6 or self.held >= self.HOLDS:
+            return False
+        self.held += 1
+        self._put(self.opto, 1)
+        self._passed = self._now() + 0.25
+        return True
+
+    def tick(self, coils):
+        """Move with the *coils* that are on; how many balls came out."""
+        now = self._now()
+        seconds, self._last = now - self._last, now
+        if self._passed is not None and now >= self._passed:
+            self._passed = None
+            self._put(self.opto, 0)
+        out = 0
+        for coil, motor in self.motors.items():
+            if motor.tick(coil in coils, seconds) and coil == self.COIL_ARK:
+                out, self.held = self.held, 0
+        return out
+
+
+class Held:
+    """Buttons held down, each for at least :data:`MIN_HOLD`.  *put(what, down)*."""
+
+    def __init__(self, put, now=time.monotonic):
+        self._put, self._now = put, now
+        self._since = {}
+        self._due = {}
+
+    def press(self, what):
+        self._due.pop(what, None)
+        if what not in self._since:
+            self._since[what] = self._now()
+            self._put(what, 1)
+
+    def release(self, what):
+        if what in self._since:
+            self._due[what] = max(self._now(), self._since[what] + MIN_HOLD)
+
+    def tick(self):
+        now = self._now()
+        for what in [w for w, at in self._due.items() if now >= at]:
+            del self._due[what], self._since[what]
+            self._put(what, 0)
+
+
+class Sound:
+    """The game's PCM to the speakers, at the app's Volume and Mute.
+
+    The speakers are only opened while the sound is on.  ``peaks()`` says how loud the
+    game was and how loud what went out was, so a muted run can still show that the
+    game has sound."""
+
+    BEHIND = 0.25                           # seconds queued before the oldest is dropped
+    CUSHION = 0.09
+
+    def __init__(self, ctl="", muted=False, say=lambda text: None):
+        self.ctl, self.never, self.say = ctl, muted, say
+        self.rate, self.channels = 48000, 2
+        self.gain, self.muted = 1.0, True
+        self._seen = None
+        self._queue = bytearray()
+        self._lock = threading.Lock()
+        self._stream = self._pipe = None
+        self._playing = False
+        self._failed = False
+        self._game = self._out = 0
+
+    # -- what the app's knob says
+    def poll(self):
+        """Read Volume and Mute, and open or close the speakers to match."""
+        if self.never:
+            return
+        gain, muted = self.gain, self.muted
+        try:
+            seen = os.stat(self.ctl).st_mtime_ns if self.ctl else 0
+        except OSError:
+            seen = 0
+        if seen != self._seen:
+            self._seen = seen
+            gain, muted = 1.0, False
+            if seen:
+                try:
+                    with open(self.ctl, encoding="utf-8") as f:
+                        d = json.load(f)
+                    gain = max(0.0, min(1.0, float(d.get("gain", 1.0))))
+                    muted = bool(d.get("muted"))
+                except (OSError, ValueError, TypeError, AttributeError):
+                    self._seen = None       # caught mid-write: read it again
+                    gain, muted = self.gain, self.muted
+        self.gain, self.muted = gain, muted
+        if muted or gain <= 0:
+            self.close()
+        elif not self._on() and not self._failed:
+            self._open()
+
+    def _on(self):
+        return self._stream is not None or self._pipe is not None
+
+    def _open(self):
+        try:
+            import sounddevice as sd
+            device = None
+            for api in sd.query_hostapis():
+                if "WASAPI" in api["name"] and api["default_output_device"] >= 0:
+                    device = api["default_output_device"]
+            extra = sd.WasapiSettings(auto_convert=True) if device is not None else None
+            stream = sd.RawOutputStream(samplerate=self.rate, channels=self.channels, dtype="int16",
+                                        device=device, latency=0.06, extra_settings=extra,
+                                        callback=self._fill)
+            stream.start()
+            self._stream = stream
+            return
+        except Exception as e:              # noqa: BLE001 - no module, no device: try the next way
+            why = e
+        for cmd in (["pacat", "--raw", "--format=s16le", "--latency-msec=80",
+                     "--rate=%d" % self.rate, "--channels=%d" % self.channels],
+                    ["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(self.rate),
+                     "-c", str(self.channels), "-"]):
+            if sys.platform.startswith("linux") and shutil.which(cmd[0]):
+                try:
+                    self._pipe = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                                  stderr=subprocess.DEVNULL)
+                    threading.Thread(target=self._feed_pipe, args=(self._pipe,), daemon=True).start()
+                    return
+                except OSError as e:
+                    why = e
+        self._failed = True
+        self.say("No sound: the speakers couldn't be opened (%s)." % why)
+
+    def close(self):
+        stream, self._stream = self._stream, None
+        pipe, self._pipe = self._pipe, None
+        self._playing = False
+        with self._lock:
+            self._queue.clear()
+        if stream is not None:
+            try:
+                stream.abort()
+                stream.close()
+            except Exception:               # noqa: BLE001 - an unplugged device
+                pass
+        if pipe is not None:
+            pipe.kill()
+            pipe.wait()
+
+    # -- the PCM
+    def _bytes(self, seconds):
+        return int(self.rate * seconds) * self.channels * 2
+
+    def add(self, pcm):
+        """One buffer from the game (signed 16-bit)."""
+        a = array.array("h", pcm)
+        top = max(max(a), -min(a)) if a else 0
+        self._game = max(self._game, top)
+        if not self._on():
+            return
+        if self.gain < 1.0:
+            g = self.gain
+            pcm = array.array("h", [int(x * g) for x in a]).tobytes()
+            top = int(top * g)
+        self._out = max(self._out, top)
+        with self._lock:
+            self._queue += pcm
+            if len(self._queue) > self._bytes(self.BEHIND):     # late sound stays late: catch up
+                del self._queue[:len(self._queue) - self._bytes(self.CUSHION)]
+
+    def _take(self, n):
+        with self._lock:
+            if not self._playing and len(self._queue) < self._bytes(self.CUSHION):
+                return b""
+            chunk = bytes(self._queue[:n])
+            del self._queue[:n]
+        self._playing = len(chunk) == n     # ran dry: gather a cushion again
+        return chunk
+
+    def _fill(self, out, frames, _time, _status):
+        chunk = self._take(len(out))
+        out[:len(chunk)] = chunk
+        out[len(chunk):] = b"\0" * (len(out) - len(chunk))
+
+    def _feed_pipe(self, pipe):
+        try:
+            while self._pipe is pipe:
+                chunk = self._take(self._bytes(0.02))
+                if chunk:
+                    pipe.stdin.write(chunk)
+                    pipe.stdin.flush()
+                else:
+                    time.sleep(0.005)
+        except (OSError, ValueError):
+            pass
+
+    def peaks(self):
+        got = self._game, self._out
+        self._game = self._out = 0
+        return got
+
+
+class Game:
+    """One running game: PinMAME, the ball model and the buttons."""
+
+    def __init__(self, lib, switches, send, sound, now=time.monotonic):
+        self.lib, self.send, self.sound, self._now = lib, send, sound, now
+        self.map = switches
+        self.keys = set()                   # PinMAME key codes held now
+        self.wanted = {}                    # switch -> closed, as last set
+        self.ark = Ark.of(switches.names, self._switch, now)
+        self.balls = Balls(switches.trough, switches.lane, self._switch, now,
+                           *((Ark.HOLDS, self.ark.catch) if self.ark else ()))
+        self.held = Held(self._hold, now)
+        self.coils = collections.deque()    # fired, not handled yet (PinMAME's thread adds)
+        self.frame = None
+        self._sent = self._sent_state = None
+        self.began = now()
+        self.kicked = False
+        self._start_at = None               # a Start press waiting for the game to take it
+        self._start_first = 0.0             # when it was first pressed
+        self._t = {}
+
+    def _switch(self, n, closed):
+        self.wanted[n] = closed
+        self.lib.PinmameSetSwitch(n, closed)
+
+    def _keep_switches(self):
+        """PinMAME opens every switch while it starts, which on a busy computer can come
+        after the balls were put in the trough: the game would then look for them."""
+        for n, closed in self.wanted.items():
+            if n <= 64 and bool(self.lib.PinmameGetSwitch(n)) != bool(closed):
+                self.lib.PinmameSetSwitch(n, closed)
+
+    def _hold(self, what, down):
+        kind, n = what
+        if kind == "switch":
+            self._switch(n, down)
+        elif down:
+            self.keys.add(n)
+        else:
+            self.keys.discard(n)
+
+    def _every(self, what, seconds):
+        now = self._now()
+        if now - self._t.get(what, -1e9) < seconds:
+            return False
+        self._t[what] = now
+        return True
+
+    def command(self, d):
+        """One line from the app; False means quit."""
+        do = d.get("do")
+        if do == "quit":
+            return False
+        if do == "key" and d.get("key") in KEYS:
+            what = ("key", KEYS[d["key"]])
+            (self.held.press if d.get("down") else self.held.release)(what)
+            if d["key"] == "start" and d.get("down") and not self.kicked:
+                if self._start_at is None:
+                    self._start_first = self._now()
+                self._start_at = self._now()
+        elif do == "switch":
+            what = ("switch", int(d.get("n") or 0))
+            if 0 < what[1] < 100:
+                (self.held.press if d.get("down") else self.held.release)(what)
+        elif do == "launch":
+            self.balls.launch()
+        elif do == "drain":
+            self.balls.drain()
+        return True
+
+    def _start_again(self):
+        """Press an early Start again until the game takes it (see START_AGAIN)."""
+        if self._start_at is None:
+            return
+        now = self._now()
+        if self.kicked or now - self.began > START_UNTIL:
+            self._start_at = None
+        elif now - self._start_at >= START_AGAIN:
+            self._start_at = now
+            what = ("key", KEYS["start"])
+            self.held.press(what)
+            self.held.release(what)
+
+    def step(self):
+        # PinMAME only reports a coil's change to someone who asks for its state
+        on = {n for n in range(1, COILS + 1) if self.lib.PinmameGetSolenoid(n)}
+        while self.coils:
+            n = self.coils.popleft()
+            self.send({"t": "coil", "n": n})
+            if n == COIL_KICKER:
+                # a kick with no Start just before it is the game looking for a ball
+                if self._start_at is not None and self._now() - self._start_at < START_SLOW:
+                    self.kicked = True
+                self.balls.kick()
+            elif n == COIL_AUTO_LAUNCH:
+                self.balls.launch()
+            elif self.ark and n == Ark.COIL_DIVERTER:
+                self.ark.diverter()
+        if self.ark:
+            self.balls.in_play += self.ark.tick(on)
+        self.balls.tick()
+        if self._every("switches", 0.1):
+            self._keep_switches()
+        self._start_again()
+        self.held.tick()
+        if self.frame is not None and self.frame != self._sent and self._every("frame", 0.025):
+            w, h, dots = self._sent = self.frame
+            self.send({"t": "frame", "w": w, "h": h, "dots": base64.b64encode(dots).decode("ascii")})
+        if self._every("state", 0.05):
+            state = {"t": "state",
+                     "closed": [n for n in range(1, 65) if self.lib.PinmameGetSwitch(n)]
+                     # PinMAME takes the flipper switches but never reports them
+                     + [n for n in (RIGHT_FLIPPER, LEFT_FLIPPER) if self.wanted.get(n)],
+                     "balls": dict(self.balls.as_dict(), held=self.ark.held if self.ark else 0),
+                     "waiting": self._start_at is not None and self._now() - self._start_first > START_SLOW}
+            if state != self._sent_state:
+                self._sent_state = state
+                self.send(state)
+        if self._every("sound", 0.25):
+            self.sound.poll()
+        if self._every("level", 1.0):
+            game, out = self.sound.peaks()
+            self.send({"t": "level", "game": game, "out": out})
+
+
+def _callbacks(P, game, sound, state):
+    """PinMAME's callbacks.  They run on its own thread; keep them short."""
+    def shown(_index, data, layout, _u):
+        lay = layout.contents
+        # The Wheel of Fortune has a second, smaller display: the big one is the game's
+        if data and lay.width >= 128:
+            game.frame = lay.width, lay.height, ctypes.string_at(data, lay.width * lay.height)
+
+    def audio(info, _u):
+        sound.rate, sound.channels = int(round(info.contents.sampleRate)), info.contents.channels
+        return info.contents.samplesPerFrame
+
+    def pcm(buf, frames, _u):
+        sound.add(ctypes.string_at(buf, frames * sound.channels * 2))
+        return frames
+
+    def coil(s, _u):
+        if s.contents.state:
+            game.coils.append(s.contents.solNo)
+
+    return {
+        "cb_OnStateUpdated": P.PinmameOnStateUpdatedCallback(lambda s, _u: state.append(s)),
+        "cb_OnDisplayAvailable": P.PinmameOnDisplayAvailableCallback(lambda *_a: None),
+        "cb_OnDisplayUpdated": P.PinmameOnDisplayUpdatedCallback(shown),
+        "cb_OnAudioAvailable": P.PinmameOnAudioAvailableCallback(audio),
+        "cb_OnAudioUpdated": P.PinmameOnAudioUpdatedCallback(pcm),
+        "cb_OnMechAvailable": P.PinmameOnMechAvailableCallback(lambda *_a: None),
+        "cb_OnMechUpdated": P.PinmameOnMechUpdatedCallback(lambda *_a: None),
+        "cb_OnSolenoidUpdated": P.PinmameOnSolenoidUpdatedCallback(coil),
+        "cb_OnConsoleDataUpdated": P.PinmameOnConsoleDataUpdatedCallback(lambda *_a: None),
+        "fn_IsKeyPressed": P.PinmameIsKeyPressedFunction(lambda k, _u: 1 if k in game.keys else 0),
+        "cb_OnLogMessage": P.PinmameOnLogMessageCallback(lambda *_a: None),
+        "cb_OnSoundCommand": P.PinmameOnSoundCommandCallback(lambda *_a: None),
+    }
+
+
+def _own_pipes():
+    """(lines in, lines out) on copies of stdin and stdout, with the originals pointed at
+    nothing: PinMAME prints to stdout, and on Windows a DLL that looks at stdin while
+    another thread waits on it hangs."""
+    src, dst = os.dup(0), os.dup(1)
+    null = os.open(os.devnull, os.O_RDWR)
+    os.dup2(null, 0)
+    os.dup2(null, 1)
+    return os.fdopen(src, "r", encoding="utf-8"), os.fdopen(dst, "w", encoding="utf-8", newline="\n")
+
+
+def _commands(lines, q):
+    try:
+        for line in lines:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(d, dict):
+                q.put(d)
+    except (OSError, ValueError):
+        pass
+    q.put({"do": "quit"})
+
+
+def play(path, folder, ctl, muted, lines, out):
+    from ..williams import pinmame_capture as P
+    from . import sam, sam_switches
+
+    def send(d):
+        out.write(json.dumps(d) + "\n")
+        out.flush()
+
+    def fail(text):
+        send({"t": "error", "text": text})
+        return 1
+
+    match = sam.identify(path)
+    if match is None:
+        return fail("This isn't a Stern SAM game file.")
+    if not match.runnable:
+        return fail("PinMAME can't run this version of %s." % match.title)
+    if not P.has_libpinmame():
+        return fail("PinMAME isn't installed.")
+    for d in ("roms", "nvram", "cfg"):
+        os.makedirs(os.path.join(folder, d), exist_ok=True)
+    staged = sam.stage(path, match, os.path.join(folder, "roms"))
+    import zipfile
+    with zipfile.ZipFile(staged) as zf:
+        switches = sam_switches.read(zf.read(zf.namelist()[0]))
+
+    cap = P.PinmameCapture()
+    cap._load()
+    lib = cap._lib
+    for name in ("PinmameGetSolenoid", "PinmameGetSwitch"):
+        fn = getattr(lib, name)
+        fn.argtypes, fn.restype = [ctypes.c_int], ctypes.c_int
+    sound = Sound(ctl, muted, lambda text: send({"t": "say", "text": text}))
+    game = Game(lib, switches, send, sound)
+    states = []
+    cfg = P.PinmameConfig()
+    cfg.audioFormat, cfg.sampleRate = 0, 48000
+    cfg.vpmPath = os.path.join(folder, "").encode("utf-8")
+    calls = _callbacks(P, game, sound, states)          # kept: PinMAME calls into them
+    for name, cb in calls.items():
+        setattr(cfg, name, cb)
+    cap._apply_config(cfg)
+    rc = lib.PinmameRun(match.romset.encode("ascii"))
+    if rc:
+        return fail("PinMAME wouldn't start the game (code %d)." % rc)
+    send({"t": "ready", "title": match.title, "exact": match.exact,
+          "names": {str(n): name for n, name in switches.names.items()},
+          "trough": list(switches.trough), "lane": switches.lane, "read": switches.read})
+    q = queue.Queue()
+    threading.Thread(target=_commands, args=(lines, q), daemon=True).start()
+    time.sleep(0.3)
+    game.began = time.monotonic()
+    game.balls.fill()
+    try:
+        while True:
+            while True:
+                try:
+                    d = q.get_nowait()
+                except queue.Empty:
+                    break
+                if not game.command(d):
+                    return 0
+            if states and states[-1] == 0:
+                return fail("The game stopped by itself.")
+            game.step()
+            time.sleep(0.004)
+    except OSError:                                     # the app went away
+        return 0
+    finally:
+        sound.close()
+        # saves the machine's settings and scores; it can hang, so not for ever
+        end = threading.Thread(target=lib.PinmameStop, daemon=True)
+        end.start()
+        end.join(4)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="--sam-play")
+    ap.add_argument("game")
+    ap.add_argument("--dir", required=True)
+    ap.add_argument("--ctl", default="")
+    ap.add_argument("--muted", action="store_true")
+    a = ap.parse_args(argv)
+    lines, out = _own_pipes()
+    rc = 1
+    try:
+        rc = play(a.game, a.dir, a.ctl, a.muted, lines, out)
+    except Exception as e:                              # noqa: BLE001
+        try:
+            out.write(json.dumps({"t": "error", "text": "The game couldn't start: %s" % e}) + "\n")
+            out.flush()
+        except (OSError, ValueError):
+            pass
+    os._exit(rc)                                        # PinMAME's threads outlive its Stop

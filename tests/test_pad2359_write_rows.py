@@ -34,8 +34,9 @@ def _status(mfr, mod, label):
     """The row says where the mode ends up: in the update, in a folder for a Multi-boot card, or nowhere yet."""
     if mfr.key == "dp":
         return write_scan.PENDING_MODE_FOLDER
-    if mfr.key == "bof":
-        return write_scan.PENDING_MODE if mod.route(label) == "update" else write_scan.PENDING_MODE_FOLDER
+    if mfr.key == "bof":            # PAD-2516: Bon Jovi's signed updates leave no way onto the machine
+        return {"update": write_scan.PENDING_MODE, "folder": write_scan.PENDING_MODE_FOLDER,
+                "": write_scan.PENDING_MODE_OFF}[mod.route(label)]
     return write_scan.PENDING_MODE
 
 

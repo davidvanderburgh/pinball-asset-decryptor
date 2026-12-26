@@ -202,7 +202,7 @@ def test_a_project_export_carries_them(cap, pcs, tmp_path):
 
 #: the Spike 1 cards with modes, by the names Stern gives them
 SPIKE1_CARDS = ("GOT_LE-1_37", "KISS_LE-1_41_0", "WN-1_55", "WWE_LE-1_35", "can_crusher-1_01_0", "ghostbusters_le-1_17",
-                "primus-1_03_0")
+                "primus-1_03_0", "transformers_pin-1_0_18")
 
 
 @pytest.mark.parametrize("card", SPIKE1_CARDS)

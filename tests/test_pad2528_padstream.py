@@ -185,7 +185,7 @@ def test_the_board_arms_and_disarms_its_rules(board):
 
 
 def test_american_pinballs_pause_is_seen_by_every_window(tmp_path, monkeypatch):
-    if not hasattr(os, "fork"):
+    if not os.path.isdir("/proc/self"):         # apctl runs in Linux (on a Mac in the box) and reads /proc
         pytest.skip("signals and /proc")
     import subprocess
     import apctl

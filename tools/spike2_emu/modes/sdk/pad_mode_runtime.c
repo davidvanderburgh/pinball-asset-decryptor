@@ -11515,6 +11515,7 @@ static long wiz64_mode(int n)
 #if PM_A64
 static int s3rule_running(unsigned id);
 static int gmode_running(unsigned n);
+static long gmode_value(const char *what, unsigned n);
 static pm_addr gmode_at(const char *what, unsigned n, int code);
 
 static struct stock_rule *stock_rule(unsigned id);
@@ -11874,9 +11875,12 @@ static int wizf_can_tell(int n)
     char key[28];
     unsigned run;
 #if PM_A64
-    if (wiz64_mode(n) >= 0)        /* a rule's object is built later than this: its row and the running slot do */
-        return wiz64_plain(wiz64_mode(n)) ? gmode_running((unsigned)wiz64_mode(n)) >= 0
-             : stock_rule((unsigned)wiz64_mode(n)) != 0 && pm_port_value("stock_slot_running", -1) >= 0;
+    if (wiz64_mode(n) >= 0) {      /* a rule's object is built later than this: its row and the running slot do */
+        unsigned id = (unsigned)wiz64_mode(n);
+        if (!wiz64_plain((long)id)) return stock_rule(id) != 0 && pm_port_value("stock_slot_running", -1) >= 0;
+        if (gmode_value("flag", id) >= 0) return data("game_flags") != 0;    /* the bitmap itself is made later still */
+        return gmode_running(id) >= 0;
+    }
 #endif
     pm_snprintf(key, sizeof key, "wizard_flag_%d", n);
     if (pm_port_value(key, -1) >= 0) return data("game_flags") != 0;

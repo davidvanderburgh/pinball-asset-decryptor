@@ -879,6 +879,8 @@ text shake_rumble           0:2000:2
 # ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
 site show_stop_number   0x006b3360 0xa9bd53f3 0xa9015bf5
 value show_count           327
+# the show reel (reelproof.sh, every number once, 2026-12-26): these stop the game; the other shows all played
+text show_hangs             14 21 302
 
 # ---- PAD-2506: held coils a mode may keep up, each by its board address (PAD-420; MODE_SDK.md "Held coils") -------
 # Read from the game program: the Soundwave diverter's own hold is 255 for 128 ms, then the power of adjustment

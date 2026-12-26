@@ -1895,6 +1895,9 @@ SHAKER_PROVEN = frozenset({
     "venom_le-1.07",                   # PAD-474 2026-10-09 stock card, PAD_COIL_PROBE=1: node 1 coil 0, setting 4: start 51/255 1530 ms, OFF at the stop (1037 ms left); its short shake 51/255 200 ms on a hit; end 51/255 600 ms ran out
     "venom_pro-1.07",                  # PAD-474 2026-10-09 stock card, PAD_COIL_PROBE=1: node 1 coil 0, setting 4: start 51/255 1530 ms, OFF at the stop (1036 ms left); its short shake 51/255 200 ms on a hit; end 51/255 600 ms ran out
     "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 1000 ms at strength 0, the only one it takes
+    "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 1 s at its start and 0.3 s on its shots
+    "walking_dead_remastered_le-0.95/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 1 s at its start and 0.3 s on its shots
+    "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 1 s medium at its start, 0.3 s strong on its shots
 })
 #: a shake's strength: the game's own power steps, 0 the hardest (its battle hits and jackpots)
 SHAKE_STRENGTHS = {0: "hard", 1: "strong", 2: "medium", 3: "soft"}
@@ -2207,6 +2210,7 @@ WIZARDS_PROVEN = frozenset({
     "star_wars_2025_pro-0.98/spike3",    # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Not A Jedi Yet handed over
     "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Encore
     "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Dinobot Wizard, by its own start
+    "pokemon_le-0.88/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Battle Wizard, by its own start
 })
 #: how a mode hands one over: lit for the game's start shot, or started at once
 WIZARD_HOW = ("light", "start")
@@ -2609,6 +2613,10 @@ HELD_COILS_PROVEN = frozenset({
     ("metallica_spike-1.04", "loop_up_post"),    # PAD-420 2026-10-08 coil_job_c (stock card, hidden, muted): node 11 coil 2, 170 for 32 ms then 68 (the game's own, its cdevice_loop_diverter's - device 22; the coins dropped one at a time, 1 s apart - Metallica counted 3 of 8 dropped 0.7 s apart), at most 1032 ms; held 1030 ms to its end; a mode stop 0.7 s in sent the game's OFF; no abort
     ("turtles_le-1.59", "pizza_magnet"),         # PAD-420 2026-10-08 coil_job_c (stock card, hidden, muted): node 9 coil 6, 255 for 1200 ms then 128 (the game's own; the coins dropped one at a time and the title's NVRAM fresh - its earlier runs on the slot's own NVRAM never got a second game); held 2000 ms to its end; a mode stop 0.7 s in sent the game's OFF; no abort
     ("fallout_le-0.83/spike3", "up_post"),     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): held 3 s as one command
+    ("ac_dc_remastered-0.87/spike3", "top_gate"), ("ac_dc_remastered-0.87/spike3", "left_ramp_div"),      # as above
+    ("ac_dc_remastered-0.87/spike3", "right_ramp_div"),
+    ("walking_dead_remastered_le-0.95/spike3", "prison_doors"),
+    ("walking_dead_remastered_le-0.95/spike3", "bicycle_ramp"),
 })
 
 

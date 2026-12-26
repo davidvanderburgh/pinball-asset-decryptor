@@ -564,8 +564,7 @@ function MachineScreen({ n }) {
   const token = encodeURIComponent(new URLSearchParams(location.search).get("t") || "");
   return html`<${Card} cls="net-opt" title="Machine screen">
     <p class="net-does">See what your machine's own screen shows right now, from here. It only reads the screen:
-      the game keeps running and nothing on the machine is changed. It needs remote access on the machine's card,
-      like Send to machine.</p>
+      the game keeps running and nothing on the machine is changed. It needs remote access on the machine.</p>
     <div class="row">
       <${Button} kind=${n.screen_live ? "" : "primary"} disabled=${busy || n.screen_live || !n.address} busy=${n.screen_busy} done=${n.screen_kind === "ok"}
         onClick=${() => call("network.capture_screen")}>${n.screen_busy ? "Capturing…" : "Capture the screen"}<//>
@@ -594,9 +593,12 @@ function MachineScreen({ n }) {
         the coin door is open, as the real ones do (that is also when the machine's coil power is off). With Live
         view running a press is immediate; without it each takes a second or two.</span>
       ` : null}
-    <span class="small muted">Live view shows a few frames a second, up to about 5 on 5 GHz Wi-Fi (measured on a Godzilla LE; less
+    ${n.screen_small ? html`<span class="small muted">Live view shows up to ${n.screen_small} pictures a second at half size, with no
+      sound. Save picture keeps a full-size one. It uses the machine's network and a little of its processor, so
+      do not leave it on during a game that matters. It stops when you leave this tab, and by itself after 30
+      minutes.</span>` : html`<span class="small muted">Live view shows a few frames a second, up to about 5 on 5 GHz Wi-Fi (measured on a Godzilla LE; less
       on 2.4 GHz), with no sound. It is for setting up and troubleshooting: while it runs it takes most of the machine's Wi-Fi and some of its processor, so do not leave it on during a game that matters. The pictures of the screen cross your home network on a plain connection, as
-      Send to machine's big files do. It stops when you leave this tab, and by itself after 30 minutes.</span>
+      Send to machine's big files do. It stops when you leave this tab, and by itself after 30 minutes.</span>`}
   <//>`;
 }
 
@@ -772,10 +774,12 @@ function PhoneNeeds({ n, s, p }) {
     <p class="net-does">The machine sends its scores to this computer during a game, and the page shows them.</p>
     <${ScoresHere} n=${n} s=${s} p=${p} off="Turn on the phone page first."
       missing="This game has no score feed yet, so the page shows no scores." />
-    ${parts.screen || parts.buttons ? html`<div class="lbl">${parts.screen ? "Screen and buttons" : "Buttons"}</div>
+    ${parts.screen || parts.buttons ? html`<div class="lbl">${!parts.screen ? "Buttons" : parts.buttons ? "Screen and buttons" : "Screen"}</div>
       ${n.address ? null : html`<p class="net-does">Find your machine on the Remote access page first.</p>`}
       <p class="net-does">${parts.screen
-        ? "The page shows the machine's own screen when you ask for it. The buttons need Remote buttons on the card, and they work with the coin door open."
+        ? (parts.buttons
+          ? "The page shows the machine's own screen when you ask for it. The buttons need Remote buttons on the card, and they work with the coin door open."
+          : "The page shows the machine's own screen when you ask for it.")
         : "The buttons need Remote buttons on the card, and they work with the coin door open."}</p>` : null}
   <//>`;
 }
@@ -806,7 +810,8 @@ const settingsSub = (s) => s.feed_modes
   ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
   : "What the machine does on your network by itself. Saved with this project and put on the card when you write it";
 const remoteSub = (n) => byInstall(n)
-  ? "Reach the machine from this computer over your network: send changes, look after it. Set it up once, with an install"
+  ? (isCgc(n) ? "Reach the machine from this computer over your network: send changes, look after it. Set it up once, with an install"
+    : "Reach the machine from this computer over your network: send changes, see its screen, look after it. Set it up once, with an install")
   : "Reach the machine from this computer over your network: send changes, see its screen, look after it. Set it up once, on the card";
 
 const SUB_HEAD = {
@@ -818,7 +823,7 @@ const SUB_HEAD = {
   remote: ["Remote access", (n) => byInstall(n)
     ? "Reach the machine from this computer and send it your changes. Set it up once, with an install."
     : "Reach the machine from this computer and send it your changes. Set it up once, on the card."],
-  screen: ["Machine screen", () => "The machine's screen on this computer, over your network. It needs remote access on the machine's card."],
+  screen: ["Machine screen", () => "The machine's screen on this computer, over your network. It needs remote access on the machine."],
   phone: ["Phone page", () => "A page for your phone with your machine on it. It works on your home network only."],
   league: ["League night", () => "Players, rounds and standings, with the scores sent by the machines on your home network."],
   care: ["Machine care", () => "Look after the machine from this computer, over your network. It needs remote access on the machine."],
@@ -833,8 +838,7 @@ function Overview({ n, s }) {
     <${SubTiles} tab="network" subs=${list} does=${isCgc(n) ? CGC_DOES : SUB_DOES} />
   </section>` : null;
   return html`
-    ${n.offered === false ? html`<${Note}>Remote access works on Stern Spike 2 and Spike 3 cards and Jersey Jack
-      Pinball installs only.<//>` : null}
+    ${n.offered === false ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
     ${group("Network settings", settingsSub(s), settings)}
     ${group("Remote access", remoteSub(n), remote)}`;
 }

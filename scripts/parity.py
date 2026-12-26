@@ -268,6 +268,7 @@ CORE_ROWS = [
     ("Score feed", _score_feed),
     ("Mode boards", _mode_boards),
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2
+    ("Machine screen", _core("machine_screen")),        # PAD-2503 every maker with remote access but CGC
     ("Phone page", _core("phone_page")),
     ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
@@ -401,6 +402,8 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Machine screen", {"CGC"},
+     "the machine's Linux tells only the game itself which picture is on show, so nothing else can read it (PAD-2503)"),
     ("Multi-boot", {"Pedretti"},
      "the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514)"),
     *((row, {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)")

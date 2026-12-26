@@ -875,7 +875,7 @@ card image with every change since the extract, from every session.
 - **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed and the game restarts; any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
 - **Wi-Fi start-up** (Network tab, Stern Spike 2) makes a machine on a USB Wi-Fi adapter join your Wi-Fi at the first attempt when it starts, in place of the minutes of failed tries the shipped set-up can take. It is one settings file on the card; the network, password and band stay as they are.
 - **Phone page** (Network tab, every machine with Remote access) puts the machine on your phone: turn it on and scan the code.
-  It shows the scores of the game being played, the machine's screen (Stern Spike 2) and the remote buttons (Stern Spike 2 and Spike 3).
+  It shows the scores of the game being played, the machine's screen (all but Chicago Gaming) and the remote buttons (Stern Spike 2 and Spike 3).
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.

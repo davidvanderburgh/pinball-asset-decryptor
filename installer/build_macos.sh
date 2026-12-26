@@ -220,6 +220,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.start_menu" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_boards" \
+    --hidden-import "pinball_decryptor.plugins.stern.mode_boxes" \
     --hidden-import "pinball_decryptor.plugins.stern.flipper_techniques" \
     --hidden-import "pinball_decryptor.plugins.stern.start_screen" \
     --hidden-import "pinball_decryptor.plugins.stern.practice_menu" \
@@ -255,6 +256,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_text" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_video_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_boot" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike1_room" \
     --hidden-import "pinball_decryptor.plugins.stern.sidx" \
     --hidden-import "pinball_decryptor.plugins.stern.run_leave_out" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3" \

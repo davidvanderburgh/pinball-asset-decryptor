@@ -22,10 +22,9 @@ Everything that knows the rig's layout lives here, as the BoF tab's does in
 
 import os
 import pathlib
-import sys
 
 from pinball_decryptor.core import rigslot, runtime
-from pinball_decryptor.webui import rig as _rig
+from pinball_decryptor.webui import macbox, rig as _rig
 from ..core import wsl_up as _wsl_up
 
 #: The rig ships next to this package.  ``PAD_AP_EMU_DIR`` moves it.
@@ -53,6 +52,7 @@ EXIT_TEXT = {
     8: "The game started, then exited during start-up.",
     9: "Hot Wheels, Galactic Tank Force and Barry-O's BBQ Challenge run one "
        "at a time, and another one is already running.",
+    macbox.UNSEEN: macbox.UNSEEN_TEXT,
 }
 
 
@@ -70,10 +70,16 @@ def rig_available():
 
 
 def platform_ok():
-    """watch.sh runs as root (it gives each game its own /game), and only
-    WSL gives the app a root without a password prompt - so Windows only.
-    A function, so tests stub THIS rather than faking ``sys.platform``."""
-    return sys.platform == "win32"
+    """watch.sh runs as root: in WSL, and in the Mac's container
+    (``webui/macbox.py``, PAD-2501).  A function, not an inline test, so tests
+    stub THIS rather than faking ``sys.platform``."""
+    return macbox.platform_ok()
+
+
+def in_box():
+    """Does this machine run the rig in the container (macOS)?  Its own
+    function for the same reason as :func:`platform_ok`."""
+    return macbox.in_box()
 
 
 def can_run():
@@ -99,10 +105,15 @@ def _rig_kw(kw):
 
 
 def rig_cmd(*args, **kw):
+    if in_box():
+        return macbox.box_cmd(rig_dir(), *args, env=_rig_kw(kw)["env"])
     return _rig.rig_cmd(rig_dir(), *args, **_rig_kw(kw))
 
 
 def rig_cmd_root(*args, **kw):
+    """As root - in the Mac's container every script already is."""
+    if in_box():
+        return rig_cmd(*args, **kw)
     return _rig.rig_cmd_root(rig_dir(), *args, **_rig_kw(kw))
 
 
@@ -141,6 +152,8 @@ def state_text(info):
     if info.get(_wsl_up.ASLEEP_KEY):
         return _wsl_up.ASLEEP_STATE
     if info.get("wsl") != "1":
+        if in_box():
+            return macbox.NO_DOCKER
         return ("WSL not answering",
                 "The game runs inside WSL, the app's Linux.")
     if info.get("running") == "1":
@@ -174,6 +187,8 @@ def setup_notice(info, rt_state, can_install=True):
     rig ran in people's own distros for years).  This rig was only ever
     proven in the app's own Linux, and a PC without it ran the game in the
     default distro, where the switch window never opened (PAD-295)."""
+    if in_box():
+        return "", False      # the first Start gets the container and all of it
     if rt_state == "foreign":
         from . import runtime_prompt
         return runtime_prompt.notice("foreign", ""), False

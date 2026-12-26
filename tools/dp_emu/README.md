@@ -145,6 +145,11 @@ overlay over it, then chroots into that as the ordinary user.
 * Stop leaves nothing: games, displays, relays, chroot mounts (PAD-Runtime's
   own `/dev`, `/proc`, `/sys` untouched).
 
+## On a Mac (PAD-2501)
+
+The app runs these same scripts in a container there: see
+[tools/rigbox](../rigbox/README.md).
+
 ## What is open
 
 * **Bride of Pinbot 2.0** (`BOP2-v1.21.zip`) is a WINDOWS build of the same

@@ -93,6 +93,11 @@ screen). Nothing else in the program draws for players: the GPIO bus only
 reads the cabinet, and the program imports no call that could send on its
 network socket (it only asks the interface for its IP and MAC).
 
+## On a Mac (PAD-2501)
+
+The app runs these same scripts in a container there: see
+[tools/rigbox](../rigbox/README.md).
+
 ## Not done yet
 
 * **Drop targets, the briefcase motor, the saucers** are not modelled: the

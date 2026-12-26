@@ -27,7 +27,8 @@ and [Multi-boot cards](multi-boot.md).
   a small header, and a single static key decrypts every title from 2020
   to 2024. Write re-zips the changed tree and encrypts it the same way.
 - **Emulate AP** plays a title from its `.pkg` on this PC (Legends of
-  Valhalla first), with a virtual playfield of lights and switches.
+  Valhalla first), with a virtual playfield of lights and switches. On a Mac
+  it runs in a container: see [On a Mac](emulate.md#on-a-mac).
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
 - **Practice and accessibility:** hold both flipper buttons in attract to play one
@@ -51,7 +52,8 @@ and [Multi-boot cards](multi-boot.md).
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
   GDRE Tools included. The app reads it natively.
 - **Emulate BoF** plays Dune, Winchester or Labyrinth on this PC, with the
-  cabinet switches in their own window.
+  cabinet switches in their own window. On a Mac it runs in a container: see
+  [On a Mac](emulate.md#on-a-mac).
 - **Default Settings** changes what a fresh machine starts with, such as
   free play, balls per game and the high-score names, for Labyrinth, Dune
   and Winchester. Bon Jovi's can be read but not changed.
@@ -380,7 +382,8 @@ write the update again, or install the official update.
 
 **Emulate PB** plays Predator, Alien, ABBA and Queen from their update
 files on this PC, with a virtual playfield. Alien and Queen can also start
-from their restore `.iso`.
+from their restore `.iso`. On a Mac it runs in a container: see
+[On a Mac](emulate.md#on-a-mac).
 
 ## Sega (Whitestar DMD)
 

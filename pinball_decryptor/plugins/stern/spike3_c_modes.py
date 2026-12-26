@@ -10,8 +10,8 @@ and a game flag or a process that is there while it runs. What each has, and whe
   object's byte per player (All Out War);
 * what it is called with: its one object where it has one; a jackpot value where the caller passes one.
 
-The rows (:func:`port_lines`) are the runtime's ``gmode`` route (pad_mode_runtime.c). They are not ``block_*`` rows:
-the runtime hooks every ``block_start_<n>`` a port places, to keep that mode from starting.
+The rows (:func:`port_lines`) are the runtime's ``gmode`` route (pad_mode_runtime.c). The starts a mode
+of ours holds off or takes the place of are the ``block_*`` rows beside them (``spike3_blocks``, PAD-2506).
 
 AC/DC's songs are a table the game fills at boot: ``tools/spike3_emu/acdc_songs.py`` reads that one.
 """

@@ -19,6 +19,8 @@ from pinball_decryptor.plugins.stern import mode_project as MP
 from pinball_decryptor.plugins.stern import prolonged_comp as PC
 from pinball_decryptor.plugins.stern import spike3_games as G
 
+from tests.spike3_mode_lines import cannot, carried
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PORTS = ROOT / "tools" / "spike2_emu" / "modes" / "sdk" / "ports" / "spike3"
 TITLES = ROOT / "tools" / "spike3_emu" / "proofs" / "titles"
@@ -30,7 +32,7 @@ PRO_ONLY = {"Psyduck target"}
 
 
 def _port(name):
-    return MP.read_port(str(PORTS / (name + ".port")))
+    return carried(MP.read_port(str(PORTS / (name + ".port"))))   # PAD-2506: without its mode start rules
 
 
 def _switch_names(port):
@@ -86,7 +88,7 @@ def test_the_head_names_the_program():
 def test_the_app_offers_on_the_pro_what_it_offers_on_the_le():
     a = MP.profile_from_port(str(PORTS / (LE + ".port")))
     b = MP.profile_from_port(str(PORTS / (PRO + ".port")))
-    assert sorted(dict(a.cannot)) == sorted(dict(b.cannot))
+    assert sorted(cannot(a)) == sorted(cannot(b))
     for part in ("ball_save", "multiball", "challenge", "clip"):
         assert b.can(part), dict(b.cannot).get(part)
     assert PC.port_ready(_port(PRO))

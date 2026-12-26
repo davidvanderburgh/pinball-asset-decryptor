@@ -56,7 +56,8 @@ def test_a_plain_c_title_sees_an_end_only_when_completed():
 
 def test_every_proven_build_has_a_mode_to_follow():
     for key in MP.WITH_PROVEN:
-        path = os.path.join(PORTS, key + ".port")
+        name, _, spike3 = key.partition("/")                  # PAD-2506: a Spike 3 build is "<name>/spike3"
+        path = os.path.join(PORTS, spike3, name + ".port")
         assert os.path.isfile(path), key
         assert MP._follows(MP.read_port(path)), key
 

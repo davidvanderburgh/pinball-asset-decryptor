@@ -132,7 +132,7 @@ class SpookyModesMixin(places("spk", lambda: SM)):
                 st["title_cfg"] = dict(SM.read_title(self._spk_label))
                 st["folder"] = SM.title_dir(self._spk_label)
                 st["names"] = {k: SM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps", "coil_pulse",
-                                                                       "coil_hold", "events", "after", "played", "sound_or_file",
+                                                                       "coil_hold", "events", "after", "held", "played", "sound_or_file",
                                                                        "sound_file", "picture_file", "video_file")}
                 st["check"] = self._spk_check_state()
                 st["layout"] = self._spk_layout()
@@ -213,8 +213,8 @@ class SpookyModesMixin(places("spk", lambda: SM)):
         for k in list(SM.mk().KEYS) + [t for t in SM.mk().TITLE_KEYS if t != "game"]:
             kind = SM.key_kind(k)
             choices = list(kind) if isinstance(kind, tuple) else []
-            out[k] = {"label": SM.LABELS.get(k, k), "kind": "choice" if choices else kind,
-                      "choices": choices, "default": SM.DEFAULTS.get(k, "")}
+            out[k] = SM.GF.field(k, {"label": SM.LABELS.get(k, k), "kind": "choice" if choices else kind,
+                      "choices": choices, "default": SM.DEFAULTS.get(k, "")})
         return out
 
     def _spk_check_state(self):

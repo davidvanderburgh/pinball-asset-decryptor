@@ -194,6 +194,14 @@ def _title_key(what):
     return probe
 
 
+def _holds_modes(mfr):
+    """The game's own modes and multiballs wait while one of ours runs (PAD-2487)."""
+    if mfr.key in ("stern", "jjp"):             # parity: dispatch, each has a runtime of its own that does it
+        return mfr.key == "jjp" or mfr.current_era in ("spike2", "spike3")
+    from pinball_decryptor.plugins import mode_forms
+    return "game_modes" in mode_forms.mode_form(mfr)
+
+
 def _longer_sounds(mfr):
     c = mfr.capabilities
     return bool(c.replace_audio and (mfr.audio_grows() or not mfr.audio_forces_length_match()))
@@ -316,6 +324,8 @@ CORE_ROWS = [
     # .stock files on every maker but Stern (tools/jjp_emu/MODES.md)
     ("Change the game's own modes", lambda m: _on(m, "spike2", "spike3", jjp=True, ap=True, dp=True, spooky=True,
                                                   pb=True, bof=True)),
+    # Stern: pm_block_game_modes, in the same mode runtime on both; the rest: tools/spooky_emu/modes/game_holds.py
+    ("Hold off the game's own modes", _holds_modes),                            # PAD-2487
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3")),
@@ -374,6 +384,8 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Hold off the game's own modes", {"CGC", "Pedretti", "Spike 1"},
+     "our modes there can't see the game's own modes, so they can't keep one from starting (PAD-2487)"),
     ("Multi-boot", {"Pedretti"},
      "the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514)"),
     ("Get the maker's newer code", {"Pedretti"},

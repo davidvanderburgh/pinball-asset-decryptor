@@ -235,8 +235,8 @@ class JjpModesMixin:
             if k == "game_modes" and port.get("engine") == "proc":
                 # PAD-1365: no Mode class to hold off (The Wizard of Oz): a game mode pauses ours
                 choices, default = [c for c in choices if c != "hold"], "pause"
-            out[k] = {"label": CM.LABELS.get(k, k), "kind": "choice" if choices else kind,
-                      "choices": choices, "default": default}
+            out[k] = CM.GF.field(k, {"label": CM.LABELS.get(k, k), "kind": "choice" if choices else kind,
+                                     "choices": choices, "default": default}, hold=port.get("engine") != "proc")
         return out
 
     def _jjp_blocks_state(self, port):

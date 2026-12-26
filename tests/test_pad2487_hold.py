@@ -457,3 +457,51 @@ def test_what_a_pinball_brothers_mode_holds(pbm):
     assert of(allow_game_modes="frenzy")[1] == all_ - {"frenzy"}
     assert of(game_modes="end") == (all_, set(), True)
     assert of(game_modes="ignore") == (set(), set(), False)
+
+
+# ------------------------------------------------------------------ the Modes tab's rows
+def _tabs():
+    from pinball_decryptor.plugins import padrules_modes, proc_modes
+    from pinball_decryptor.plugins.bof import custom_modes as bof
+    from pinball_decryptor.plugins.pb import custom_modes as pb
+    from pinball_decryptor.plugins.spooky import custom_modes as spooky
+    ours = [spooky, pb, bof, proc_modes.maker("ap"), proc_modes.maker("dp")]
+    return ours, [padrules_modes.maker(k) for k in padrules_modes.MAKERS]
+
+
+def _rows(tab, port):
+    from pinball_decryptor.plugins import game_modes_form as GF
+    return tuple(k for _g, ks in tab.form_groups(port) for k in ks if k in GF.KEYS)
+
+
+def test_every_title_offers_the_rows_its_game_can_honour():
+    from pinball_decryptor.plugins import game_modes_form as GF
+    ours, blind = _tabs()
+    for tab in ours:
+        for t in tab.titles():
+            port = tab.load_port(t["label"])
+            whole = t["label"].split("-")[0] in GH.WHOLE
+            assert _rows(tab, port) == (GF.KEYS[:1] if whole else GF.KEYS), t["label"]
+            assert bool(tab.names_for(port, "held")) != whole, t["label"]
+    for tab in blind:                                   # these can't see the game's own modes
+        for t in tab.titles():
+            assert _rows(tab, tab.load_port(t["label"])) == (), t["label"]
+
+
+def test_the_rows_have_plain_words_for_every_choice():
+    from pinball_decryptor.plugins import game_modes_form as GF
+    meta = {"label": "x", "kind": "hold_policy", "choices": [], "default": "hold"}
+    f = GF.field("game_modes", meta)
+    assert f["kind"] == "choice" and f["choices"] == ["hold", "end", "ignore"]
+    assert all(c in f["words"] for c in f["choices"] + ["pause"])
+    assert GF.field("game_modes", meta, hold=False)["help"] == GF.HELP_NO_HOLD
+    assert GF.field("allow_game_modes", meta)["kind"] == "held_names"
+    assert GF.field("points", meta) is meta
+
+
+def test_the_parity_table_ticks_the_makers_that_hold():
+    parity = _load("pad_parity_t2487", os.path.join(ROOT, "scripts", "parity.py"))
+    assert any(row[0] == "Hold off the game's own modes" for row in parity.CORE_ROWS)
+    with open(os.path.join(ROOT, "docs", "guide", "parity.md"), encoding="utf-8") as f:
+        text = f.read()
+    assert "**Hold off the game's own modes** (CGC, Pedretti, Spike 1)" in text

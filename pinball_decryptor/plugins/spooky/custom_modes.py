@@ -29,6 +29,7 @@ import sys
 
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
+from .. import game_modes_form as GF   # PAD-2487
 from ..jjp import custom_modes as JM   # PAD-2367: the shared keys' labels and defaults
 
 #: the title names, by the plugin's game key
@@ -45,7 +46,7 @@ NOT_ON_FORM = ("video_mode",)
 #: the form's groups: every key of mkspkmodes.KEYS once, but NOT_ON_FORM
 FORM_GROUPS = (
     ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
-              "complete_points", "use_handicap")),     # PAD-2130
+              "complete_points", "use_handicap") + GF.KEYS),     # PAD-2130, PAD-2487
     # PAD-1424: JJP's start rules, lamps, balls and coils (the JJP form's groups)
     ("Starts", ("start_hold", "start_on", "start_after", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once", "start_at", "game_type")),
@@ -126,6 +127,7 @@ DEFAULTS = {
     "idle_pause": "off",   # PAD-2164
     "colour_blind": "off", "spoken_scores": "off",   # PAD-2138
     # PAD-2367: JJP's game types and score tables mean the same here
+    **GF.DEFAULTS,
     **{k: v for k, v in JM.DEFAULTS.items() if k.startswith(("game_type", "game_over", "score_table"))},
 }
 LABELS = {
@@ -140,6 +142,7 @@ LABELS = {
     "multiball": "Multiball", "multiball_on": "Multiball balls come on",
     "add_ball": "Add a ball on", "ball_save": "Ball save",
     # PAD-2367: JJP's keys
+    **GF.LABELS,
     **{k: v for k, v in JM.LABELS.items() if k.startswith(("game_type", "game_over", "score_table"))},
     "auto_launch": "Launch balls by itself", "hold_ball": "Hold the ball when it starts",
     "game_sounds": "The game's own sounds while it runs", "hud": "Keep the game's score on show",
@@ -609,6 +612,8 @@ def names_for(port, kind, folder=None):
         return names_for(port, "sound_file", folder) + list(port.get("sounds") or ())
     if kind == "events":
         return [e for e in mk().MJ.START_EVENTS if e in (port.get("start_events") or mk().MJ.START_EVENTS)]
+    if kind == "held":                 # PAD-2487: the game's modes a mode of ours holds off
+        return list(mk().GH.names(port))
     if kind == "played":               # PAD-2367: start_all
         return list(dict.fromkeys(port.get("game_modes") or ()))
     if kind == "after":

@@ -755,6 +755,7 @@ class Daemon:
         self.logf = log
         self.hosts = {}         # sock -> Parser
         self.host = None        # the connection events go to (the newest)
+        self.unread, self.queued = False, 0      # a replayed change the game may not have read (host_read)
         self.ctls = {}          # sock -> partial line
         self.running = True
 
@@ -801,7 +802,12 @@ class Daemon:
                     num = int(n)
                     f.set_switch(num, v not in ("0", "off"))
                     out.append("%d %s" % (num, "closed" if f.closed[num] else "open"))
+                self.flush_events()
+                self.unread, self.queued = self.host is not None, 0
                 return "ok " + ", ".join(out)
+            if cmd == "read":
+                # whether the game has read the last rsw off its board yet (PAD-2376)
+                return json.dumps({"read": self.host_read()})
             if cmd in ("sw", "closed") and len(args) == 2:
                 num = f.machine.resolve(args[0])
                 on = args[1] in ("1", "on", "true", "closed", "active")
@@ -963,6 +969,17 @@ class Daemon:
             self.host.sendall(data)
         except OSError:
             self.drop_host(self.host)
+
+    def host_read(self):
+        """Whether the game has read what it was last sent: its side of the socket was empty, or shorter than at
+        the last look (a reader takes all there is)."""
+        if self.unread and self.host is not None:
+            import fcntl
+            import termios
+            n = struct.unpack("i", fcntl.ioctl(self.host, termios.TIOCOUTQ, b"\0" * 4))[0]
+            self.unread = bool(n) and n >= self.queued
+            self.queued = n if self.unread else 0
+        return not (self.unread and self.host is not None)
 
     def on_ctl_sock(self, s):
         try:

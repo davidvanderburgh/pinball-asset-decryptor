@@ -36,6 +36,7 @@ are copied as they come to mode.live.log beside the state, in mode.log's form, a
 replayed game's start less the machine's, both on their trace's clock) says how they line up: the card shows both
 mode logs while the game plays (PAD-1807).
 """
+import json
 import os
 import re
 import sys
@@ -50,6 +51,7 @@ import swreplay  # noqa: E402  (its reading of a record and its control file; pa
 LEAD_MS = swreplay.MACHINE_LEAD_MS
 KEEP_LEAD_MS = swreplay.MACHINE_KEEP_LEAD_MS
 CAUSE_MS = 250          # a change this soon after a game event of the machine's: the game's own doing
+READ_MS = 150           # a change read within this is in time: the ones after it do not move
 WAIT_MS = 4000          # the longest a change waits for the replayed game to do the same
 COIN_GAP_MS = 200       # the record's earlier coin changes go in this far apart, before the lead-in
 COIN_SETTLE_MS = 3000   # and the last of them this long before it: Halloween takes no Start while a coin counts in
@@ -144,6 +146,37 @@ class Ejects:
     def fed(self, group):
         if self.at and any(e[2] == self.shooter and e[3] for e in group):
             self.used = self.count()
+
+
+class Reads:
+    """Whether the replayed game has read the last change off its board. A game that falls behind (Rick and Morty as
+    a ball starts at 4x) reads several at once: a trough opening and the shooter lane closing in one pass was no ball
+    served, and its drain ended nothing. The next change waits for the read and keeps its spacing from it. A board
+    that cannot tell answers no ``read``: nothing waits."""
+
+    def __init__(self, rig):
+        self.rig, self.since = rig, None
+        self.known = self.done() is not None
+
+    def done(self):
+        try:
+            return bool(json.loads(self.rig.ask("read"))["read"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None
+
+    def fed(self, now):
+        if self.known:
+            self.since, self.real = now, time.monotonic()
+
+    def late(self, now):
+        """None while the game still has to read the change; else how late it did, in the game's ms (0 = in time)."""
+        if self.since is None:
+            return 0
+        waited = now - self.since
+        if self.done() is False and not (waited >= WAIT_MS and time.monotonic() - self.real >= WAIT_MS / 1000.0):
+            return None
+        self.since = None
+        return int(waited) if waited > READ_MS else 0
 
 
 def batches(evs, why):
@@ -336,7 +369,7 @@ def run(argv, here, connect):
         print("replay: %d changes the machine's game made itself wait for the replayed game to do the same" %
               sum(1 for w in why if w), flush=True)
 
-    kicks = Ejects(rig, evs)
+    kicks, reads = Ejects(rig, evs), Reads(rig)
     block = replayclock.Block(opt("--clock")) if opt("--clock") else None
     if block and not block.answered():
         print("replay: the game is not on the replay's clock; it keeps its own speed", flush=True)
@@ -373,7 +406,14 @@ def run(argv, here, connect):
             pace.step()
             ctl.write(info())
             now = pace.now()
-            if not pace.paused and now >= t:
+            behind = 0 if pace.paused else reads.late(now)
+            if behind:
+                shift, t = shift + behind, t + behind
+                if mirror is not None and mirror.start is not None:
+                    mirror.step(True)
+                    mirror.late += behind
+                print("replay: the game read the last change %d ms late; the rest wait with it" % behind, flush=True)
+            if not pace.paused and behind is not None and now >= t:
                 held = None
                 if game is not None and cause is not None and not game.has(*cause):
                     held = "%s (%d)" % cause
@@ -391,7 +431,7 @@ def run(argv, here, connect):
                     if game is not None and not os.path.exists(game.path):
                         game = None
                     break
-            pace.wait(t - now)
+            pace.wait(t - now if behind is not None else min(20, max(1, t - now)))
         if waited is not None:
             shift += now - waited        # the record's clock waited with it
             if mirror is not None and mirror.start is not None:
@@ -411,6 +451,7 @@ def run(argv, here, connect):
             return 1
         fed += len(group)
         kicks.fed(group)
+        reads.fed(pace.now())
         ok = "ok" in reply and "err" not in reply
         if not ok:
             missed += len(group)

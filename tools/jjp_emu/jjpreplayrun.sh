@@ -49,7 +49,7 @@ if [ -n "$CLIP" ]; then
     S2=$HERE/../spike2_emu
     rm -rf "$SPOOL"; mkdir -p "$SPOOL"; : > "$SPOOL/ctl"
     STATE=$SPOOL/state CTL=$SPOOL/ctl
-    export JJP_MAIN_MODE=${JJP_MAIN_MODE:-1360x768}      # as display.sh
+    export JJP_MAIN_MODE=${JJP_MAIN_MODE:-1360x768} JJP_NESTED=${JJP_NESTED:-:1}      # as display.sh
     export JJP_AUDIO_CAPTURE=/jjpe/temp/pad_audio.fifo JJP_AUDIO_KEEP=$SPOOL/sound JJP_TRACE_SCORES=1
 fi
 

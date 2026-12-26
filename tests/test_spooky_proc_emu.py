@@ -505,3 +505,15 @@ def test_no_table_yet_means_no_lights_and_asks_again(tmp_path):
     assert ad.command("state")["lights"] == {}
     (tmp_path / "switches.json").write_text(json.dumps({"leds": {"flasher": [4, 81, 81, 81]}}))
     assert ad.command("state")["lights"] == {"flasher": [40, 40, 40]}
+
+
+def test_a_replay_passes_every_change_of_one_moment(tmp_path):
+    # PAD-2376: only the first pair went through, and the board still said ok.
+    board = FakeBoard()
+    ask = board.ask
+    board.ask = lambda line: (board.sent.append(line), "ok")[1] if line.startswith("rsw") else (
+        '{"read": false}' if line == "read" else ask(line))
+    a = sppctl.Adapter(board, str(tmp_path))
+    assert a.command("rsw 51 0 11 0") == {"ok": True}
+    assert board.sent[-1] == "rsw 51 0 11 0"
+    assert a.command("read") == {"read": False}

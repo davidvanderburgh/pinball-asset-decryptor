@@ -61,3 +61,44 @@ def test_both_boards_count_the_games_ejects():
         with open(os.path.join(root, "tools", rel), encoding="utf-8") as f:
             text = f.read()
         assert "self.ejects += 1" in text and 'words[0] == "ejects"' in text, rel
+
+
+class _Board:
+    """A board whose game reads its switches only every so often: here when the test says so."""
+
+    def __init__(self, tells=True):
+        self.read, self.tells = True, tells
+
+    def ask(self, line):
+        assert line == "read"
+        return '{"read": %s}' % str(self.read).lower() if self.tells else "err unknown command\n"
+
+
+def test_the_next_change_waits_until_the_game_has_read_the_last():
+    board = _Board()
+    reads = boardreplay.Reads(board)
+    assert reads.late(0) == 0                       # nothing fed yet
+    reads.fed(1000)
+    board.read = False
+    assert reads.late(1020) is None and reads.late(1900) is None
+    board.read = True
+    assert reads.late(1950) == 950                  # the changes after it move by this much
+    assert reads.late(1960) == 0
+    reads.fed(2000)
+    assert reads.late(2000 + boardreplay.READ_MS) == 0      # in time: nothing moves
+
+
+def test_a_change_the_game_never_reads_is_given_up_on_both_clocks():
+    board = _Board()
+    reads = boardreplay.Reads(board)
+    reads.fed(0)
+    board.read = False
+    assert reads.late(boardreplay.WAIT_MS + 1) is None       # 4x: the game's four seconds are one real one
+    reads.real -= boardreplay.WAIT_MS / 1000.0 + 1
+    assert reads.late(boardreplay.WAIT_MS + 1) > 0
+
+
+def test_a_board_that_cannot_tell_what_was_read_holds_nothing():
+    reads = boardreplay.Reads(_Board(tells=False))
+    reads.fed(0)
+    assert reads.late(5) == 0

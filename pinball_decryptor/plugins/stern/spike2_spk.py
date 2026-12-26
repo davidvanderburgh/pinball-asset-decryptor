@@ -402,7 +402,7 @@ class Spike2SpkExtractPipeline(BasePipeline):
         from ...core.staged_originals import discard as discard_snapshots
 
         self._set_phase(0)  # Detect
-        # parity: .spk update packages only exist for Spike 2
+        # parity: dispatch, this reads Spike 2's SquashFS .spk; Spike 3's .spk is encrypted and has its own reader
         if not is_spike2_spk(self.input_path):
             raise PipelineError("Detect",
                                 "Not a Stern Spike 2 update package (.spk).")

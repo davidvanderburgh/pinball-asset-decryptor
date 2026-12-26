@@ -33,6 +33,7 @@ import { ShareMenu, FilmButtons, ShareDialogs } from "./modes_share.js";   // PA
 import { useModeOrder } from "./modes_order.js";   // PAD-2263
 import { WatchStrip } from "./modes_watch.js";   // PAD-2392
 import { useFolders, NewFolderButton } from "./modes_groups.js";   // PAD-2264
+import { useOwnPick, OwnModes, OwnEditor } from "./modes_own.js";   // PAD-2494
 
 // PAD-1417: the page serves Spooky too (webui/modes_spooky.py): its calls go to modes.<ns>_*, the
 // namespace of the page on screen (JjpModes: jjp, SpookyModes: spk)
@@ -335,6 +336,7 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   const m = meta || {};
   const key = prefix + k;
   const names = j.names || {};
+  const word = (c) => (m.words || {})[c] || c;       // a choice in plain words, where the row has them
   let input;
   if (BALL_COIL.has(m.kind)) input = html`<${BallCoil} k=${key} kind=${m.kind} value=${value} j=${j} />`;
   else if (m.kind === "sound_by_mode") {
@@ -347,7 +349,10 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   else if (m.kind === "events") input = html`<${NamePick} k=${key} value=${value} names=${names.events || []} multi title="The game's own events (its hook lists)" />`;
   else if (m.kind === "after") input = html`<${NamePick} k=${key} value=${value} names=${names.after || []} multi title="The game's own modes (a global or a class), or any" />`;
   else if (m.kind === "played") input = html`<${NamePick} k=${key} value=${value} names=${names.played || []} multi comma title="The game's own modes and multiballs a player must have played (PAD-1512)" />`;
-  else if (m.kind === "in_place") input = html`<${NamePick} k=${key} value=${value} names=${names.in_place || (names.after || []).filter((n) => n !== "any")} multi comma title="The game's own modes this one starts instead of" />`;
+  else if (m.kind === "held_names") {          // PAD-2487: the game's modes let through while ours runs
+    const held = names.held || (names.after || []).filter((n) => n !== "any");
+    input = html`<${NamePick} k=${key} value=${value} names=${held} multi comma=${held.some((n) => n.includes(" "))} title="The game's own modes and multiballs" />`;
+  } else if (m.kind === "in_place") input = html`<${NamePick} k=${key} value=${value} names=${names.in_place || (names.after || []).filter((n) => n !== "any")} multi comma title="The game's own modes this one starts instead of" />`;
   else if (m.kind === "sound") input = html`<${NamePick} k=${key} value=${value} names=${names.sound} sound have=${have} title="The game's sounds" inherit=${inherit} />`;
   else if (m.kind === "sound_or_file") input = html`<${NamePick} k=${key} value=${value} names=${names.sound_or_file} sound have=${have} title="The game's sounds, or a sound file of yours in this game's mode folder" inherit=${inherit} />`;
   else if (m.kind === "sound_file" || m.kind === "picture_file" || m.kind === "video_file") input = html`<${NamePick} k=${key} value=${value} names=${names[m.kind] || []} title="A file of yours in this game's mode folder (Open the mode folder, put it there, then pick it)" inherit=${inherit} />`;
@@ -362,10 +367,10 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   else if (m.kind === "colour_blind") input = html`<${ColourBlind} value=${value} put=${(x) => set(key, x)} />`;
   else if (m.kind === "spoken_scores") input = html`<${SpokenScores} value=${value} put=${(x) => set(key, x)} />`;
   else if (m.kind === "choice") input = html`<${Select} sm value=${value || ""} onChange=${(v) => set(key, v)}
-      options=${[{ value: "", label: inherit ? `(every mode: ${inherit})` : `(default: ${m.default})` }].concat(m.choices.map((c) => ({ value: c, label: c })))} />`;
+      options=${[{ value: "", label: inherit ? `(every mode: ${word(inherit)})` : `(default: ${word(m.default)})` }].concat(m.choices.map((c) => ({ value: c, label: word(c) })))} />`;
   else input = html`<${Field} sm value=${value || ""} width=${m.kind === "int" ? 140 : 320} placeholder=${inherit ? "every mode: " + inherit : (m.default ? "default " + m.default : "")}
       type=${m.kind === "int" ? "number" : "text"} inputCls=${m.kind === "int" ? "num" : ""} onChange=${() => {}} onCommit=${(v) => set(key, v)} />`;
-  return html`<div class="jjpm-row" data-key=${k}><span class="jjpm-lbl">${m.label || k}</span><div class="jjpm-in">${input}</div></div>`;
+  return html`<div class="jjpm-row" data-key=${k}><span class="jjpm-lbl" ...${m.help ? tip(m.help) : {}}>${m.label || k}</span><div class="jjpm-in">${input}</div></div>`;
 }
 
 // ------------------------------------------------------------------ the three ways (PAD-1384)
@@ -542,7 +547,7 @@ function SheetButton({ j, onOpen }) {
     title="A printable sheet of these modes for the cabinet: how each one starts, its stages and how it ends. Save it as a PDF or a web page.">Rules sheet…<//>`;
 }
 
-function ModeList({ j, onNew }) {
+function ModeList({ j, onNew, own }) {
   const ord = useModeOrder(j.label ? `${NS}:${j.label}` : "", j.modes || [], (m) => m.file, j.open, j.mode_groups);   // PAD-2263
   const modes = ord.rows;
   const full = modes.length >= (j.max || 24);
@@ -551,7 +556,7 @@ function ModeList({ j, onNew }) {
   return html`<section class="card jjpm-list-card">
     <div class="hd"><span class="h2">Your modes</span><span class="muted small">${modes.length} of ${j.max}</span><span class="sp"></span>${ord.button}</div>
     <div class="bd" ...${dir.boxProps}>
-      ${dir.list((m) => html`<div class=${cx("jjpm-mode", m.file === j.open && "on")} key=${m.file} onClick=${() => call(R("open"), m.file)} ...${dir.rowProps(m.file)}>
+      ${dir.list((m) => html`<div class=${cx("jjpm-mode", m.file === j.open && !own.row && "on")} key=${m.file} onClick=${() => { own.pick(""); call(R("open"), m.file); }} ...${dir.rowProps(m.file)}>
         <div class="grow"><div class="row nw" style="gap:6px"><span class="grow ellip">${m.name}</span>${KIND_PILL[m.kind]
           ? html`<span class=${cx("pill", KIND_PILL[m.kind][2])} title=${KIND_PILL[m.kind][1]}>${KIND_PILL[m.kind][0]}</span>` : null}</div>
           <div class="small muted mono">${m.starts || m.start || "nothing starts it yet"}</div></div></div>`)}
@@ -919,6 +924,7 @@ export function JjpModes({ s }) {
   const j = s.jjp || {};
   const [newMode, setNewMode] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const own = useOwnPick(j);   // PAD-2494
   const titles = j.titles || [];
   const have = new Set(((j.sounds || {}).have) || []);
   // PAD-1412: the game is the selected card's, no picker
@@ -926,7 +932,7 @@ export function JjpModes({ s }) {
   const selectCard = () => call("ui.select_tab", "card");
   return html`<div class="page modes-page jjpm-page">
     <div class="pagehead"><div class="grow"><h1 class="h1">Modes</h1>
-      <p>Custom modes that run inside a Jersey Jack game: started by its switches or its own events, timed by its mode timer, scored by its scoring, lit with its lamps and drawn in its fonts. The game's own modes go on as they were.</p></div>
+      <p>Custom modes that run inside a Jersey Jack game: started by its switches or its own events, timed by its mode timer, scored by its scoring, lit with its lamps and drawn in its fonts. The game's own modes wait until yours ends, and can be changed too.</p></div>
       ${j.label ? html`<div class="actions">${j.can_run ? html`<${SheetButton} j=${j} onOpen=${() => setSheet(true)} />` : null}<span class="jjpm-game" ...${tip({ head: "The selected card's game", lines: [j.card_name || ""] })}>${(j.title || {}).name || j.label}</span></div>` : null}
     </div>
     ${!titles.length ? html`<${Empty} icon="modes" title="No games">No port reports were found in tools/jjp_emu/modes/ports.<//>` : null}
@@ -938,9 +944,12 @@ export function JjpModes({ s }) {
     ${j.can_run ? html`
       <${SoundsRow} j=${j} />
       <div class="jjpm-body">
-        <${ModeList} j=${j} onNew=${() => setNewMode(true)} />
+        <div class="jjpm-side">
+          <${ModeList} j=${j} own=${own} onNew=${() => setNewMode(true)} />
+          <${OwnModes} j=${j} own=${own} />
+        </div>
         <div class="jjpm-main">
-          <${Editor} j=${j} have=${have} />
+          ${own.row ? html`<${OwnEditor} j=${j} own=${own} ns=${NS} Pick=${NamePick} />` : html`<${Editor} j=${j} have=${have} />`}
           <${TitleSettings} j=${j} have=${have} />
           <${CheckCard} j=${j} />
           <${JjpTryCard} j=${j} />
@@ -1039,6 +1048,7 @@ function MakerModes({ s, ns }) {
   const j = s[ns] || {};
   const [newMode, setNewMode] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const own = useOwnPick(j);   // PAD-2494
   const maker = j.maker || "Spooky";
   const titles = j.titles || [];
   const have = new Set(((j.sounds || {}).have) || []);
@@ -1049,7 +1059,7 @@ function MakerModes({ s, ns }) {
   const scale = j.points_scale > 1 ? ` The game multiplies its own awards by ${j.points_scale} inside; the points set here are what the player gets.` : "";
   return html`<div class="page modes-page jjpm-page">
     <div class="pagehead"><div class="grow"><h1 class="h1">Modes</h1>
-      <p>${j.intro || "Custom modes that run inside a Spooky game: started by its switches, scored by its own scoring, announced with its own callouts and shown on a panel in its fonts. The game's own modes go on as they were."}${scale}</p></div>
+      <p>${j.intro || "Custom modes that run inside a Spooky game: started by its switches, scored by its own scoring, announced with its own callouts and shown on a panel in its fonts. The game's own modes wait until yours ends, and can be changed too."}${scale}</p></div>
       ${j.label ? html`<div class="actions">${j.can_run ? html`<${SheetButton} j=${j} onOpen=${() => setSheet(true)} />` : null}<span class="jjpm-game" ...${tip({ head: "The selected update's game", lines: [j.card_name || ""] })}>${(j.title || {}).name || j.label}</span></div>` : null}
     </div>
     ${!titles.length ? html`<${Empty} icon="modes" title="No games">No port reports were found in ${j.ports_dir || "tools/spooky_emu/modes/ports"}.<//>` : null}
@@ -1061,9 +1071,12 @@ function MakerModes({ s, ns }) {
     ${j.can_run ? html`
       ${ns === "pgm" ? null : html`<${SoundsRow} j=${j} />`}
       <div class="jjpm-body">
-        <${ModeList} j=${j} onNew=${() => (ns === "pb" || (spkLike(ns) && j.blocks_ok) ? setNewMode(true) : call(R("new"), "New Mode", "form"))} />
+        <div class="jjpm-side">
+          <${ModeList} j=${j} own=${own} onNew=${() => (ns === "pb" || (spkLike(ns) && j.blocks_ok) ? setNewMode(true) : call(R("new"), "New Mode", "form"))} />
+          <${OwnModes} j=${j} own=${own} />
+        </div>
         <div class="jjpm-main">
-          <${Editor} j=${j} have=${have} />
+          ${own.row ? html`<${OwnEditor} j=${j} own=${own} ns=${NS} Pick=${NamePick} />` : html`<${Editor} j=${j} have=${have} />`}
           <${TitleSettings} j=${j} have=${have} />
           <${CheckCard} j=${j} />
           ${(j.build || {}).no_try ? null : html`<${SpookyTryCard} j=${j} />`}

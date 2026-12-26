@@ -1,5 +1,5 @@
-// Service menu (PAD-2370) for Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball and Stern
-// Spike 1: the settings page our mode runtime draws, one row at a time as the machine shows it, and which rows are on it. The two
+// Service menu (PAD-2370) for Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern
+// Spike 1, Chicago Gaming and Pedretti: the settings page our mode runtime draws, one row at a time as the machine shows it, and which rows are on it. The two
 // flipper buttons under the screen work the preview only. Python half: webui/tabs/pagemenu.py (core/machine_page.py).
 import { html, useState, PageHead, Card, Button, Check, Note, Empty, call, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";

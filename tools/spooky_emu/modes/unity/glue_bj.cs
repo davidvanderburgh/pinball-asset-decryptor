@@ -314,6 +314,27 @@ public static class Glue {
 
     public static void BallSaveOff(int secs) { }       // the game's timed save runs out by itself
 
+    // ---- the champions' photos (PAD-2466): the game's own high scores, the players' last scores, whether its attract
+    // or its initials entry is up, the letters put in so far and the names it gives when none are
+    public static readonly string[] HouseNames = { "LYDIA", "OTHO", "ADAM", "BARB", "JUNO" };
+    static readonly FieldInfo typedIn = typeof(Enter_initials_mode).GetField("initials", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+    // a new score is in the table at once, with an empty name until its initials are finished
+    public static bool HighScores(List<KeyValuePair<string, long>> into) {
+        if (Scores.high_scores == null) return false;
+        foreach (var s in Scores.high_scores) into.Add(new KeyValuePair<string, long>(s.name, s.score));
+        return true;
+    }
+    public static List<long> FinalScores() {
+        return HasPlayers() ? Machine.game.players.Select(p => p.score).ToList() : new List<long>();
+    }
+    static T Its<T>() where T : Mode { return Modes.modes == null ? null : Modes.modes.Values.OfType<T>().FirstOrDefault(); }
+    public static bool AttractUp() { var m = Its<Attract_mode>(); return m != null && m.active; }
+    public static bool EntryUp() { var m = Its<Enter_initials_mode>(); return m != null && m.active && !m.initials_are_finalized; }
+    public static string Typed() {
+        var a = typedIn == null ? null : typedIn.GetValue(Its<Enter_initials_mode>()) as List<char>;
+        return a == null ? "" : new string(a.ToArray());
+    }
+
     public static long PlayerScore() { return HasPlayers() ? Machine.game.currentPlayer.score : 0; }
     public static void Award(long ask) { hook.ScorePoints(ask, null, 0); }
     public static string ScoreNote() { return "Mode.ScorePoints(points, no switch, 0 digits)"; }

@@ -11,6 +11,10 @@ and [Multi-boot cards](multi-boot.md).
 
 - **Save, load and copy:** one mode, or all of a game's modes, goes into one file with the files it uses. Loading keeps the modes already there.
 - **Copy to another game:** keeps what the other game can use and lists what it left out.
+- **Change the game's own modes:** on Jersey Jack, American Pinball, Dutch Pinball, Barrels of Fun, Spooky and Pinball Brothers, the Modes tab lists them under yours. Pick one to change what that mode can change.
+- **Game modes wait for yours:** on those makers, the game's own modes and
+  multiballs wait while your mode runs and can start again when it ends. Yours
+  pauses for the few that cannot wait, and the mode's form can change all this.
 - **Cut from a video:** makes a mode's clip, sound or picture from a video file. The Big Lebowski and Alice Cooper take sound only.
 
 ## American Pinball
@@ -124,8 +128,8 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Reads:** `.img` (the raw bootable installer image; Cactus Canyon ships on a microSD master, so image the whole card to `.img`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
   Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
-  Settings, Compare, Emulate, Multi-boot, Modes, Video Modes, Network, Play
-  Options, Visual Pinball
+  Settings, Compare, Emulate, Multi-boot, Modes, Video Modes, Network,
+  Service Menu, Play Options, Visual Pinball
 - **Inside the tabs:** Direct SD, Flash, Save card as image,
   Auto-transcribe, Music ID
 
@@ -322,7 +326,7 @@ Sonic's support was worked out.
 - **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
-  Compare, Emulate, Modes, Video Modes, Play Options
+  Compare, Emulate, Modes, Video Modes, Service Menu, Play Options
 - **Inside the tabs:** Auto-transcribe
 
 - **Auto-name call-outs** writes what each callout says in its comment on

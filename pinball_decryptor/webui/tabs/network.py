@@ -2448,6 +2448,16 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
     def phone_scores(self):
         return self.phone.send_scores_here()
 
+    @rpc
+    def champion_remove(self, one):
+        """Delete a high score's photo; the machine stops showing it at its next look."""
+        if not compat.messagebox.askyesno("Remove the photo", "Delete this photo? It can't be brought back.", icon="warning"):
+            return False
+        gone = self.phone.remove_photo(one)
+        if not gone and self.phone.photos.all():
+            self.log("The photo could not be removed. Try again.", "error")
+        return gone
+
     # ------------------------------------------------------------------ PAD-2340: league night (webui/league_host.py)
     @rpc
     def league_do(self, what, *args):

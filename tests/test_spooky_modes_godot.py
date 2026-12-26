@@ -171,7 +171,7 @@ def test_stage_is_the_try_it_folder(tmp_path, folder, port, mk):
     names = sorted(os.path.relpath(os.path.join(d, f), pad).replace("\\", "/")
                    for d, _s, fs in os.walk(pad) for f in fs)
     assert names == ["README.txt", "modes/1_carrot_chase.mode", "modes/2_spinner_frenzy.mode",
-                     "modes/title.cfg", "pad_modes.gd", "padvm.gdextension", "padvm_gd.so"]
+                     "modes/title.cfg", "pad_hold.gd", "pad_modes.gd", "padvm.gdextension", "padvm_gd.so"]
 
 
 def test_health_counts_load_with_the_runtime_whether_or_not_a_mode_plays():

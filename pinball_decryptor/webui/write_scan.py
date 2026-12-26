@@ -863,7 +863,7 @@ def own_clip_rows(mfr, assets_path, *, direct):
     """PAD-444: each mode the Video tab gave a clip of its own, and each one put back on its
     shared clip, as a row; a Direct-SD write says it leaves them out (a mode's own clip is a
     file the card never had)."""
-    # parity: only Stern's Video tab gives a game mode its own clip
+    # parity: a game mode's own clip is written into Spike 2 and Spike 3 cards only
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:

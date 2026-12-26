@@ -33,7 +33,7 @@ MAX_MODES = 24
 #: coil holds
 FORM_GROUPS = (
     ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
-              "complete_points", "use_handicap")),     # PAD-2130
+              "complete_points", "use_handicap") + SM.GF.KEYS),     # PAD-2130, PAD-2487
     ("Starts", ("start_on", "start_after", "in_place_of", "inside", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once", "start_at", "game_type")),
     ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music",
@@ -463,7 +463,7 @@ def names_for(port, kind, folder=None):
         return list(port.get("start_events") or ())
     if kind == "in_place":                            # PAD-2038: the game's modes a mode may take the place of
         return mk().pb().places(port)
-    if kind in ("font", "coil_hold", "after", "played", "sound_or_file", "sound_file", "picture_file", "video_file"):
+    if kind in ("font", "coil_hold", "after", "held", "played", "sound_or_file", "sound_file", "picture_file", "video_file"):
         return SM.names_for(port, kind, folder)       # PAD-2034: the port's fonts, hold coils, game modes; media files
     return []
 

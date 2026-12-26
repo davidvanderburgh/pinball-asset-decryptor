@@ -186,10 +186,12 @@ static void log_raw(const char *who, const char *fmt, va_list ap)
 }
 
 static const char *layer_log_name(const struct pm_mode *m);   /* PAD-1401: the layers section */
+static int log_hush;                                /* PAD-2466: the photos' loads, all day long: the first few are said */
 void pm_log(const char *fmt, ...)
 {
     va_list ap;
     const char *ln = layer_log_name(current);
+    if (log_hush) return;                           /* PAD-2466 */
     hl_log_note();                                  /* PAD-1789: the mode's log lines a minute */
     va_start(ap, fmt);
     log_raw(ln ? ln : current && current->name ? current->name : "mode", fmt, ap);
@@ -13324,6 +13326,7 @@ static void rand_arm(void);
 static int sv_trace_owner(unsigned p, char *out, unsigned cap);   /* PAD-1824: saved progress, with its code */
 static void sv_trace_store(unsigned ms);
 static void trace_edge(unsigned id, unsigned closed);
+static volatile unsigned ph_presses;             /* PAD-2466: switches closed, in a game or not */
 static void in_tick(void);                     /* PAD-1656: the buttons section */
 static void sg_tick(void);                     /* PAD-1656: the same section */
 static void hl_tick_begin(void);               /* PAD-1789: the health numbers, at the end of this file */
@@ -24142,6 +24145,7 @@ static unsigned trace_starts, trace_overs, trace_balls, trace_edges, trace_bytes
 static void trace_edge(unsigned id, unsigned closed)  /* the drain's thread: a few stores, no call but the clock */
 {
     unsigned h = trace_head;
+    if (closed) ph_presses++;                 /* PAD-2466: somebody is at the machine */
     if (!trace_on) return;
     if (h - trace_tail >= TRACE_RING) { trace_lost++; return; }
     trace_ring[h & (TRACE_RING - 1)].ms = (unsigned)pm_ms();
@@ -24360,6 +24364,7 @@ static void who_mark(unsigned p, unsigned from, const char *name)
 }
 
 static void who_names(int start);           /* PAD-2467: the names typed on the phone */
+static void ph_high(unsigned p, const char *name, unsigned long long score);   /* PAD-2466: a high score, for its photo */
 
 static void who_logins(int start)
 {
@@ -24422,6 +24427,7 @@ static void who_scores(int after)
             if (who_final[p] == v && !(done & 1u << p)) {
                 done |= 1u << p;
                 who_mark(p, 1, name);
+                ph_high(p, name, v);          /* PAD-2466 */
                 say("play statistics: player %u's high score is under %s", p, name);
                 break;
             }
@@ -24429,10 +24435,11 @@ static void who_scores(int after)
     if (done && rec_flush) rec_flush();
 }
 
-static void who_arm(void)
+/* photos: asked for by the photos of high scores (PAD-2466), which need no recorder */
+static void who_arm(int photos)
 {
     long at = pm_port_value("challenge_record_score_at", 72), size = pm_port_value("challenge_record_score_size", 8);
-    if (!dlsym((void *)0, "pad_rec_version")) return;    /* no recorder: nobody to tell */
+    if (who_on || (!photos && !dlsym((void *)0, "pad_rec_version"))) return;    /* no recorder: nobody to tell */
     if (at < 32 || size < 1 || size > 8 || at + size > (long)CHG_REC_SIZE) return;
     if (!data("challenge_scores_table") || !fn("challenge_score_entry") || !scores_wrap_arm()) return;
     who_score_at = (unsigned)at;
@@ -24648,7 +24655,7 @@ static void trace_arm(void)
     say("input trace: every switch edge of a game goes to %s, written at each ball's end (a game starts %s, "
         "ends %s)", TRACE_FILE, pm_event("game_start") >= 0 ? "at its game_start event" : "when a player is up",
         pm_event("game_over") >= 0 ? "at its game_over event" : "when no player is up");
-    who_arm();                                /* PAD-2341: whose game it is */
+    who_arm(0);                               /* PAD-2341: whose game it is */
     chip_arm();                               /* PAD-1808: the NVRAM chip, for the replay's boot */
     rnd_arm();                                /* PAD-1825: the game's random draws, seeded per game */
 }
@@ -35141,6 +35148,8 @@ static void nm_answer(const char *resp, unsigned len, int status, unsigned seq);
 static void nm_no_answer(unsigned seq);
 static void nm_tick(int in_game);
 static void nm_arm(void);
+static void ph_tick(int in_game);           /* PAD-2466: the photos of high scores (the names' neighbours) */
+static void ph_arm(void);
 
 /* The report as JSON into out (NUL-terminated); its length, or 0 when it does not fit. `when` is the machine's clock in
  * Unix seconds (0: never set). (tests lift it verbatim) */
@@ -36544,6 +36553,7 @@ static void on_feed_tick(pm_reg *regs)
         if (t_us > 1000ul) lv.over_ms++;
         nm_tick(in_game);                               /* PAD-2467: whose turn it is, shown and spoken */
     }
+    ph_tick(in_game);                                   /* PAD-2466: a high score's photo, between games */
 }
 
 /* PAD-2293: a run of a mode ended (pad_mode.h pm_board_result) - kept as the player's best of this game when the mode is
@@ -36735,6 +36745,7 @@ static void feed_arm(void)
     if (rl.n || lv.wanted) jackpot_arm();               /* PAD-2465 */
     lights_arm();
     if (!feed.post) return;                             /* PAD-2293: no feed, nothing more to say */
+    ph_arm();                                           /* PAD-2466 */
     if (lv.wanted) {                                    /* PAD-1575: the events while a game is played */
         static const char *const ev[LV_KINDS] = { 0, "game_start", "ball_start", "ball_end", "multiball_start",
                                                   "multiball_end", "bonus_start", "bonus_end", "tilt" };
@@ -49983,6 +49994,16 @@ static struct gfx_list *nm_take(void)
     return nm_lists[nm_front].n_v > 6 ? &nm_lists[nm_front] : 0;
 }
 
+/* PAD-2466: the photo of a high score, shown between games: its own too, under all of ours */
+static struct gfx_list ph_lists[3];
+static volatile unsigned ph_ready = 1;
+static unsigned ph_back, ph_front = 2;
+static struct gfx_list *ph_take(void)
+{
+    if (ph_ready & GFX_FRESH) ph_front = __sync_lock_test_and_set(&ph_ready, ph_front) & 3u;
+    return ph_lists[ph_front].n_v > 6 ? &ph_lists[ph_front] : 0;
+}
+
 /* the list being built: quads in call order, sorted by depth at pm_gfx_end */
 struct gfx_q { float depth; unsigned short seq, pic; unsigned char add; };
 static struct gfx_q gfx_q[GFX_QUADS], gfx_qt[GFX_QUADS];
@@ -50770,9 +50791,9 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
 }
 
 /* L: the modes' list, drawn when `mine`; over it R, the race's (PAD-2461), C, the caption's, and N, the turn banner's
-   (PAD-2467), or 0 */
+   (PAD-2467), or 0; under them all P, a high score's photo (PAD-2466), or 0 */
 static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struct gfx_list *R, struct gfx_list *C,
-                      struct gfx_list *N)
+                      struct gfx_list *N, struct gfx_list *P)
 {
     int prog, abuf, fb, vp[4], vao, unit, tex0, w = 0, h = 0;
 #if PM_A64
@@ -50781,7 +50802,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
     int bsr, bdr, bsa, bda, ber = GX_FUNC_ADD, bea = GX_FUNC_ADD;
     unsigned char cm[4] = { 1, 1, 1, 1 }, blend, cull, depth, sc, st, a2c, scov;
     unsigned long sent;
-    int draw = mine || R || C || N;
+    int draw = mine || R || C || N || P;
     gx.GetIntegerv(GX_CURRENT_PROGRAM, &prog);
     gx.GetIntegerv(GX_ARRAY_BUFFER_BINDING, &abuf);
     gx.GetIntegerv(GX_FRAMEBUFFER_BINDING, &fb);
@@ -50842,6 +50863,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
                 gx.BlendFuncSeparate(GX_ONE, GX_ONE_MINUS_SRC_ALPHA, GX_ZERO, GX_ONE);
                 if (gx.BlendEquationSeparate) gx.BlendEquationSeparate(GX_FUNC_ADD, GX_FUNC_ADD);
                 gx.UseProgram(gx_prog);
+                if (P) gfx_draw(P, w, h);                     /* PAD-2466 */
                 if (mine) gfx_draw(L, w, h);
                 if (mine && (R || C))                         /* PAD-2337: a glowing quad may have left its blend */
                     gx.BlendFuncSeparate(GX_ONE, GX_ONE_MINUS_SRC_ALPHA, GX_ZERO, GX_ONE);
@@ -50880,7 +50902,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
 
 static unsigned gfx_swap(void *dpy, void *surf)
 {
-    struct gfx_list *L, *R, *C, *N;
+    struct gfx_list *L, *R, *C, *N, *P;
     int s, work = 0;
     gfx_swaps++;
     if (gfx_ready & GFX_FRESH) {                              /* the tick handed over a newer list: take it */
@@ -50891,16 +50913,18 @@ static unsigned gfx_swap(void *dpy, void *surf)
     R = race_take();
     C = cap_take();
     N = nm_take();
+    P = ph_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
 #if PM_A64
     work |= gfx_streams_fresh();
 #endif
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N || P)) {
         unsigned long long t = gfx_now_us(), dt;
         int mine = L->n_v > 6 || L->cover;
-        gfx_frame(dpy, surf, L, mine, R, C, N);
-        if (mine || R || C || N) {
-            unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0) + (N ? N->quads : 0);
+        gfx_frame(dpy, surf, L, mine, R, C, N, P);
+        if (mine || R || C || N || P) {
+            unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0) + (N ? N->quads : 0)
+                         + (P ? P->quads : 0);
             gfx_drawn++;
             gfx_quads_sum += q;
             if (q > gfx_quads_max) gfx_quads_max = q;
@@ -51067,7 +51091,7 @@ static void flip_forget(void)
 
 static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *data)
 {
-    struct gfx_list *L, *R, *C, *N;
+    struct gfx_list *L, *R, *C, *N, *P;
     int s, work = 0, held = 0;
     flip_drm_fb *f;
     if (crtc != flip_main_crtc && fx.GetFB && (f = fx.GetFB(fd, fb))) {   /* which screen is the game's main one */
@@ -51095,9 +51119,10 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
     R = race_take();
     C = cap_take();
     N = nm_take();
+    P = ph_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
     for (s = 0; s < FLIP_FBS; s++) held |= flip_fb[s].fb != 0;
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N || held)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N || P || held)) {
         unsigned long long t = gfx_now_us(), dt;
         int mine = L->n_v > 6 || L->cover;
         if (!fx.CurrentContext()) {
@@ -51106,9 +51131,10 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
         }
         flip_cur_fd = fd;
         flip_cur_fb = fb;
-        gfx_frame(0, 0, L, mine, R, C, N);
-        if (mine || R || C || N) {
-            unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0) + (N ? N->quads : 0);
+        gfx_frame(0, 0, L, mine, R, C, N, P);
+        if (mine || R || C || N || P) {
+            unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0) + (N ? N->quads : 0)
+                         + (P ? P->quads : 0);
             gfx_drawn++;
             gfx_quads_sum += q;
             if (q > gfx_quads_max) gfx_quads_max = q;
@@ -54837,6 +54863,501 @@ static void nm_arm(void)
     if (now && nm_hw_rate && nm_hw_ch && nm_hw_format && hl_next_writei) nm_hw_now = now;
     say("names: %s", nm_hw_now ? "shown and spoken when the app has them"
                                : "shown when the app has them; not spoken, the game's sound writes were not found");
+}
+
+/* ---- PAD-2466: a photo beside a high score ----------------------------------------------------------------------------
+ * The app's phone page offers a photo after a high score and draws one finished picture of it: the photo, the initials
+ * and the score. Between games the runtime asks the app which photos there are ("GET /champions" beside the feed's own
+ * address, every PH_LIST_MS), fetches one at a time as a picture set, and shows it over the game's attract mode for
+ * PH_SHOW_MS now and then, the newest first. Any switch, a game or a photo removed in the app takes it off. Nothing is
+ * kept on the card. An app without the page answers 404: nothing is shown and nothing sent.
+ *   GET /champions?game=<title>&scores=table|ask -> "PADPHOTOS1 <rev> <count>\n", then an id a line, newest first
+ *   GET /champions/<id>/1360x768.padgfx         -> a set with one picture, "photo"
+ *   POST to the feed's address, once the app has answered:
+ *     {"source":"PAD score feed","v":1,"event":"high_score","game":..,"game_number":..,"player":..,"initials":..,"score":..}
+ * "table": the runtime reads the game's own high scores and says whose is new; "ask": this port cannot, and the phone
+ * asks for the initials after a good game. */
+#define PH_LIST_MS      15000ul     /* the list is asked for this often */
+#define PH_SHOW_MS      7000ul
+#define PH_EVERY_MS     45000ul     /* from the start of one to the start of the next */
+#define PH_QUIET_MS     15000ul     /* no switch for this long before one is shown */
+#define PH_FADE_MS      450ul
+#define PH_WAIT_MS      6000ul      /* nothing heard for this long: given up (the app may have to draw the picture) */
+#define PH_HOLD_MS      600000ul    /* a high score waits this long for the app */
+#define PH_IDS          64
+#define PH_ID           12
+#define PH_BODY_MAX     (8u << 20)
+#define PH_FILE         "champion photo"
+enum { PH_NONE, PH_LIST, PH_PICTURE, PH_SAY };
+struct ph_new { char name[24]; unsigned p; unsigned long long score; unsigned long ms; };
+static struct {
+    int on, app;                            /* the app answered the list last time */
+    char ids[PH_IDS][PH_ID + 1], rev[24];
+    unsigned n, next;                       /* ids[next] is shown next */
+    int heard;                              /* a list came before: an id not on it is a new photo */
+    unsigned long list_ms, show_ms, due_ms, press_ms, drawn_ms, attract_ms, quit_ms;
+    unsigned presses, shows;
+    int set, up;                            /* the set held, and a list handed over with it */
+    char id[PH_ID + 1], bad[PH_ID + 1];     /* the set's photo; one that could not be loaded */
+    /* the fetch */
+    int state, what, fd;
+    unsigned long ms, retry_ms;
+    char req[1024], head[4096], want_id[PH_ID + 1];
+    unsigned len, sent, got, at, want;
+    unsigned char *map;
+    /* the new high scores: the game's thread puts them in, the tick posts them */
+    struct ph_new hs[4];
+    volatile unsigned hs_in, hs_out;
+    unsigned tries;
+} ph = { .fd = -1 };
+
+static void ph_high(unsigned p, const char *name, unsigned long long score)
+{
+    struct ph_new *h = &ph.hs[ph.hs_in & 3u];
+    if (!ph.on || ph.hs_in - ph.hs_out >= 4) return;
+    str_copy(h->name, sizeof h->name, name, sizeof h->name);
+    h->p = p;
+    h->score = score;
+    h->ms = pm_ms();
+    __sync_synchronize();
+    ph.hs_in++;
+}
+
+/* s as it stands in an address: letters, digits and -._~ alone, the rest as %XX. (tests lift it verbatim) */
+static unsigned ph_escape(char *out, unsigned cap, const char *s)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    unsigned n = 0;
+    unsigned char c;
+    for (; (c = (unsigned char)*s) != 0; s++) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_'
+            || c == '~') {
+            if (n + 2 > cap) break;
+            out[n++] = (char)c;
+        } else {
+            if (n + 4 > cap) break;
+            out[n++] = '%';
+            out[n++] = hex[c >> 4];
+            out[n++] = hex[c & 15u];
+        }
+    }
+    if (cap) out[n] = 0;
+    return n;
+}
+
+/* The app's list into rev and ids (at most most of them); how many, or -1 when it is no list of ours. (tests lift it
+ * verbatim) */
+static int ph_read(const char *b, unsigned len, char *rev, unsigned rev_cap, char ids[][13], unsigned most)
+{
+    static const char magic[] = "PADPHOTOS1 ";
+    unsigned i, k, n = 0;
+    for (i = 0; magic[i]; i++) if (i >= len || b[i] != magic[i]) return -1;
+    for (k = 0; i < len && b[i] != ' ' && b[i] != '\n'; i++) if (k + 1 < rev_cap) rev[k++] = b[i];
+    rev[k] = 0;
+    while (i < len && b[i] != '\n') i++;
+    for (i++; i + 12 <= len && n < most; i++) {
+        for (k = 0; k < 12 && ((b[i + k] >= '0' && b[i + k] <= '9') || (b[i + k] >= 'a' && b[i + k] <= 'f')); k++)
+            ids[n][k] = b[i + k];
+        if (k == 12 && (i + 12 == len || b[i + 12] == '\n' || b[i + 12] == '\r')) ids[n++][12] = 0;
+        for (i += k; i < len && b[i] != '\n'; i++) ;
+    }
+    return (int)n;
+}
+
+static void ph_close(void)
+{
+    if (ph.fd >= 0) close(ph.fd);
+    ph.fd = -1;
+    if (ph.map) munmap(ph.map, ph.want);
+    ph.map = 0;
+    ph.state = FEED_IDLE;
+}
+
+/* the picture's list, a (0 to 1) there; a < 0: none. 0 when a mode is building its own: the next tick */
+static int ph_draw(float a)
+{
+    const struct pm_mode *was = current;
+    struct gfx_list *L;
+    unsigned n_v = 6, n_b = 0;
+    int pic;
+    if (gfx_open) return 0;
+    current = &drawn_owner;
+    if (a >= 0 && (pic = pm_gfx_picture(ph.set, "photo")) != 0 && pm_gfx_begin()) {
+        struct pm_quad q = { 0 };
+        pm_gfx_box(-40.0f, -40.0f, 1440.0f, 848.0f, 0x000000u, a, 0);     /* a screen a little wider than the picture */
+        q.pic = pic;
+        q.alpha = a;
+        q.depth = 1;
+        pm_gfx_quad(&q);
+        gfx_open = 0;
+        n_v = gfx_emit(&ph_lists[ph_back], &n_b);
+    }
+    current = was;
+    L = &ph_lists[ph_back];
+    L->n_v = n_v;
+    L->n_b = n_b;
+    L->quads = (n_v - 6) / 6;
+    L->cover = 0;
+    L->stage_w = 1360;
+    L->stage_h = 768;
+    __sync_synchronize();
+    ph_back = __sync_lock_test_and_set(&ph_ready, ph_back | GFX_FRESH) & 3u;
+    ph.up = n_v > 6;
+    return 1;
+}
+
+static void ph_free(void)
+{
+    const struct pm_mode *was = current;
+    if (!ph.set) return;
+    current = &drawn_owner;
+    pm_gfx_free(ph.set);
+    current = was;
+    ph.set = 0;
+    ph.id[0] = 0;
+}
+
+/* off the screen now; the next photo's turn after this one's */
+static void ph_off(unsigned long now)
+{
+    if (!ph.show_ms) return;
+    ph.show_ms = 0;
+    ph.quit_ms = now ? now : 1;             /* the list goes at the next chance to build one */
+}
+
+static int ph_has(const char *id)
+{
+    unsigned k;
+    for (k = 0; k < ph.n; k++) if (str_eq(ph.ids[k], id)) return (int)k;
+    return -1;
+}
+
+/* no app, or its page is off: nothing of it stays up */
+static void ph_gone(unsigned long now, const char *why)
+{
+    if (ph.app || ph.n) say("photos: none now - %s", why);
+    ph.app = 0;
+    ph.n = ph.next = 0;
+    ph.heard = 0;
+    ph_off(now);
+}
+
+static void ph_failed(const char *why)
+{
+    unsigned long now = pm_ms();
+    int what = ph.what;
+    ph_close();
+    ph.retry_ms = now + (what == PH_LIST ? PH_LIST_MS : 3000ul);
+    if (what == PH_LIST) {
+        ph.list_ms = now;
+        ph_gone(now, why);
+    } else if (what == PH_PICTURE) {
+        if (++ph.tries >= 3) {
+            say("photos: %s could not be fetched - %s", ph.want_id, why);
+            str_copy(ph.bad, sizeof ph.bad, ph.want_id, sizeof ph.want_id);
+            ph.tries = 0;
+        }
+    } else if (++ph.tries >= 3) {
+        say("photos: a high score could not be sent - %s", why);
+        ph.hs_out++;
+        ph.tries = 0;
+    }
+}
+
+/* the list as the app has it now */
+static void ph_listed(const char *b, unsigned len, unsigned long now)
+{
+    static char ids[PH_IDS][PH_ID + 1];
+    char rev[24];
+    int n = ph_read(b, len, rev, sizeof rev, ids, PH_IDS), k, fresh = -1;
+    if (n < 0) { ph_failed("the answer is no list of photos"); return; }
+    if (!ph.app) say("photos: the app has %d for this game%s", n, who_on ? "; new high scores are told to it"
+                                                                         : "; the phone asks for the initials");
+    ph.app = 1;
+    if (ph.heard && str_eq(rev, ph.rev)) return;
+    if (ph.heard)
+        for (k = n; k-- > 0; ) if (ph_has(ids[k]) < 0) fresh = k;
+    __builtin_memcpy(ph.ids, ids, sizeof ids);
+    ph.n = (unsigned)n;
+    str_copy(ph.rev, sizeof ph.rev, rev, sizeof rev);
+    ph.heard = 1;
+    if (fresh >= 0) {                       /* just taken: it is shown next, and soon */
+        ph.next = (unsigned)fresh;
+        ph.due_ms = now;
+        say("photos: a new one, %s", ph.ids[fresh]);
+    } else if (ph.next >= ph.n) ph.next = 0;
+    if (ph.id[0] && ph_has(ph.id) < 0) {
+        say("photos: %s was removed", ph.id);
+        if (ph.show_ms) ph_off(now);
+    }
+}
+
+/* the whole picture is here: a set of ours is made of it, as of a file read ahead */
+static void ph_got(void)
+{
+    static unsigned loads;
+    const struct pm_mode *was = current;
+    int a;
+    for (a = 0; a < GFX_AHEAD && gfx_ahead[a].state != GFX_AHEAD_FREE; a++) ;
+    if (a == GFX_AHEAD) { ph_failed("a mode is loading its pictures"); return; }
+    current = &drawn_owner;
+    gfx_ahead[a].owner = current;
+    pm_snprintf(gfx_ahead[a].file, sizeof gfx_ahead[a].file, "%s", PH_FILE);
+    pm_snprintf(gfx_ahead[a].path, sizeof gfx_ahead[a].path, "photo %s", ph.want_id);
+    gfx_ahead[a].map = ph.map;              /* the set lets go of it */
+    gfx_ahead[a].len = (long)ph.want;
+    gfx_ahead[a].t0 = ph.ms;
+    ph.map = 0;
+    __sync_synchronize();
+    gfx_ahead[a].state = GFX_AHEAD_READ;
+    log_hush = loads++ >= 4;
+    ph.set = pm_gfx_load(PH_FILE);
+    log_hush = 0;
+    if (!ph.set && gfx_ahead[a].state == GFX_AHEAD_READ && gfx_ahead[a].owner == current) {
+        munmap(gfx_ahead[a].map, (unsigned long)gfx_ahead[a].len);        /* no set free for it: not looked at */
+        gfx_ahead[a].map = 0;
+        gfx_ahead[a].state = GFX_AHEAD_FREE;
+    }
+    current = was;
+    if (!ph.set) { ph_failed("the picture could not be loaded"); return; }
+    str_copy(ph.id, sizeof ph.id, ph.want_id, sizeof ph.want_id);
+    ph.tries = 0;
+    ph_close();
+}
+
+/* what is asked for next; 0: nothing now */
+static int ph_ask(int attract, unsigned long now)
+{
+    char t[320], who[64], body[640];
+    const struct ph_new *h;
+    int m;
+    while (ph.hs_in != ph.hs_out && now - ph.hs[ph.hs_out & 3u].ms > PH_HOLD_MS) ph.hs_out++;
+    if (ph.app && ph.hs_in != ph.hs_out) {
+        h = &ph.hs[ph.hs_out & 3u];
+        feed_json_str(t, sizeof t, feed.title);
+        feed_json_str(who, sizeof who, h->name);
+        m = feed_fmt(body, sizeof body, "\x7b\"source\":\"PAD score feed\",\"v\":1,\"event\":\"high_score\",\"game\":\"%s\","
+                     "\"game_number\":%u,\"player\":%u,\"initials\":\"%s\",\"score\":%llu\x7d", t,
+                     feed.number + !feed.reported, h->p, who,
+                     h->score);
+        ph.what = PH_SAY;
+        if (m <= 0 || (unsigned)m >= sizeof body) { ph.hs_out++; return 0; }
+        m = feed_fmt(ph.req, sizeof ph.req, "POST %s HTTP/1.0\r\nHost: %s:%u\r\nUser-Agent: PAD-score-feed\r\n"
+                     "Content-Type: application/json\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s", feed.path,
+                     feed.host, feed.port, (unsigned)m, body);
+    } else if (attract && (!ph.list_ms || now - ph.list_ms >= PH_LIST_MS)) {
+        ph.what = PH_LIST;
+        ph_escape(t, sizeof t, feed.title);
+        m = feed_fmt(ph.req, sizeof ph.req, "GET /champions?game=%s&scores=%s HTTP/1.0\r\nHost: %s:%u\r\n"
+                     "User-Agent: PAD-score-feed\r\nConnection: close\r\n\r\n", t, who_on ? "table" : "ask", feed.host,
+                     feed.port);
+    } else if (attract && ph.app && ph.n && !ph.set && !ph.quit_ms && (long)(ph.due_ms - now) < 6000) {
+        if (str_eq(ph.ids[ph.next], ph.bad)) {
+            if (ph.n < 2) return 0;
+            ph.next = (ph.next + 1) % ph.n;
+            ph.bad[0] = 0;
+        }
+        ph.what = PH_PICTURE;
+        str_copy(ph.want_id, sizeof ph.want_id, ph.ids[ph.next], sizeof ph.want_id);
+        m = feed_fmt(ph.req, sizeof ph.req, "GET /champions/%s/1360x768.padgfx HTTP/1.0\r\nHost: %s:%u\r\n"
+                     "User-Agent: PAD-score-feed\r\nConnection: close\r\n\r\n", ph.want_id, feed.host, feed.port);
+    } else return 0;
+    if (m <= 0 || (unsigned)m >= sizeof ph.req) { ph.on = 0; return 0; }
+    ph.len = (unsigned)m;
+    return 1;
+}
+
+/* one step of what is being asked: never waits (as nm_fetch_step) */
+static void ph_step(int attract)
+{
+    unsigned char sa[16];
+    unsigned long now = pm_ms();
+    unsigned k, n, room;
+    long got;
+    int e;
+    switch (ph.state) {
+    case FEED_IDLE:
+        if (ph.retry_ms && (long)(now - ph.retry_ms) < 0) return;
+        ph.retry_ms = 0;
+        if (!ph_ask(attract, now)) return;
+        ph.sent = ph.got = ph.at = ph.want = 0;
+        ph.fd = socket(2 /* AF_INET */, 1 | 0x800 | 0x80000 /* SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC */, 0);
+        if (ph.fd < 0) { ph_failed("no socket"); return; }
+        ph.state = FEED_CONNECTING;
+        ph.ms = now;
+        /* fall through - the first connect */
+    case FEED_CONNECTING:
+        for (k = 0; k < 16; k++) sa[k] = 0;
+        sa[0] = 2;
+        sa[2] = (unsigned char)(feed.port >> 8);
+        sa[3] = (unsigned char)(feed.port & 255u);
+        for (k = 0; k < 4; k++) sa[4 + k] = feed.ip[k];
+        if (connect(ph.fd, sa, 16) != 0) {
+            e = feed_errno();
+            if (e == FEED_EINPROGRESS || e == FEED_EALREADY || e == FEED_EINTR) {
+                if (now - ph.ms >= PH_WAIT_MS) ph_failed("the app did not answer");
+                return;
+            }
+            if (e != FEED_EISCONN) { ph_failed("the app could not be reached"); return; }
+        }
+        ph.state = FEED_SENDING;
+        ph.ms = now;
+        /* fall through */
+    case FEED_SENDING:
+        while (ph.sent < ph.len) {
+            got = send(ph.fd, ph.req + ph.sent, (unsigned long)(ph.len - ph.sent), 0x4000 | 0x40);
+            if (got > 0) { ph.sent += (unsigned)got; continue; }
+            e = feed_errno();
+            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR) && now - ph.ms < PH_WAIT_MS) return;
+            ph_failed("the app hung up");
+            return;
+        }
+        ph.state = FEED_READING;
+        ph.ms = now;
+        /* fall through */
+    case FEED_READING:
+        for (n = 0; n < 65536; n += (unsigned)got) {        /* 64 KB a tick at most */
+            if (ph.map) {
+                if (ph.got >= ph.want) break;
+                room = ph.want - ph.got;
+                got = read(ph.fd, ph.map + ph.got, room > 16384 ? 16384 : room);
+            } else {
+                room = (unsigned)sizeof ph.head - 1 - ph.got;
+                if (!room) break;
+                got = read(ph.fd, ph.head + ph.got, room);
+            }
+            if (got < 0) {
+                e = feed_errno();
+                if (e != FEED_EAGAIN && e != FEED_EINTR) { ph_failed("the connection broke"); return; }
+                if (now - ph.ms >= PH_WAIT_MS) ph_failed("the app did not answer");
+                return;
+            }
+            if (!got) break;
+            ph.got += (unsigned)got;
+            ph.ms = now;
+            if (ph.map || ph.what != PH_PICTURE || (ph.at = nm_body(ph.head, ph.got, &ph.want)) == 0) continue;
+            if (feed_status(ph.head, ph.got) != 200) break;
+            if (ph.want == ~0u || ph.want < 24 || ph.want > PH_BODY_MAX) { ph_failed("it is no picture"); return; }
+            ph.map = (unsigned char *)mmap(0, ph.want, 3, 0x22, -1, 0);   /* PROT_READ|WRITE, MAP_PRIVATE|ANONYMOUS */
+            if (ph.map == (unsigned char *)-1) { ph.map = 0; ph_failed("no room for the picture"); return; }
+            k = ph.got - ph.at;
+            if (k > ph.want) k = ph.want;
+            __builtin_memcpy(ph.map, ph.head + ph.at, k);
+            ph.got = k;
+        }
+        if (n >= 65536) return;                             /* more next tick */
+        if (ph.map) {
+            if (ph.got < ph.want) ph_failed("half a picture");
+            else ph_got();
+            return;
+        }
+        ph.head[ph.got] = 0;
+        e = feed_status(ph.head, ph.got);
+        if (ph.what == PH_SAY) {
+            if (e < 200 || e > 299) { ph_failed("the app did not take it"); return; }
+            say("photos: player %u's high score, %s, is told to the app", ph.hs[ph.hs_out & 3u].p,
+                ph.hs[ph.hs_out & 3u].name);
+            ph.hs_out++;
+            ph.tries = 0;
+            ph_close();
+            return;
+        }
+        if (ph.what == PH_PICTURE) {                        /* removed between the list and now */
+            if (e == 404) ph.list_ms = ph.tries = 0;
+            ph_failed(e == 404 ? "it was removed" : "half an answer");
+            return;
+        }
+        if (e != 200) { ph_failed(e == 404 ? "the app's phone page is off" : "the app gave no list"); return; }
+        ph.at = nm_body(ph.head, ph.got, &ph.want);
+        if (!ph.at) { ph_failed("half an answer"); return; }
+        ph.list_ms = now;
+        ph_close();
+        ph_listed(ph.head + ph.at, ph.got - ph.at, now);
+        return;
+    }
+}
+
+/* 1 while the game shows its attract mode and nothing else: no game, no MATCH, no initials being entered, no menu */
+static int ph_attract(int in_game, unsigned long now)
+{
+    unsigned mask;
+#if PM_A64
+    pm_addr at = edge.mode_mask ? edge64.mask : 0;
+#else
+    unsigned at = edge.mode_mask;
+#endif
+    if (in_game || pm_in_game() || chg_scores_running || acode.active || icn_live || lock_live) return 0;
+    if (att.menu_ms && (long)(now - att.menu_ms) < ATT_MENU_MS) return 0;             /* the game's start menu */
+    if (!at) return 1;                      /* a port with no mode mask: out of a game, and no switch for a while */
+    mask = *(const unsigned short *)(unsigned long)at;
+    return (mask & (unsigned)pm_port_value("mode_mask_attract", 0x10))
+           && !(mask & (unsigned)pm_port_value("mode_mask_game_end", 0x88));
+}
+
+static void ph_tick(int in_game)
+{
+    static unsigned ticks_seen;
+    unsigned long now = pm_ms(), gone;
+    int attract, quiet, k;
+    float a = 1.0f;
+    if (!ph.on) return;
+    attract = ph_attract(in_game, now);
+    if (ph.presses != ph_presses) {
+        ph.presses = ph_presses;
+        ph.press_ms = now;
+        ph_off(now);
+    }
+    if (!attract) {
+        ph.attract_ms = 0;
+        ph_off(now);
+    } else if (!ph.attract_ms) {
+        ph.attract_ms = now ? now : 1;
+        ph.due_ms = now;                    /* the first one soon after the game is over */
+    }
+    ph_step(attract);
+    if (ph.set) {
+        if (gfx_tick_n == ticks_seen) gfx_tick();           /* a card with nothing else that draws has nobody to call it */
+        ticks_seen = gfx_tick_n;
+    }
+    if (ph.quit_ms) {
+        if (ph.up && !ph_draw(-1.0f)) return;
+        if (now - ph.quit_ms < 200) return;                 /* the frame being drawn still has it */
+        ph.quit_ms = 0;
+        k = ph_has(ph.id);
+        if (k >= 0 && ph.n && (unsigned)k == ph.next && ph.shows) ph.next = (ph.next + 1) % ph.n;
+        if (!ph.n || k < 0 || !str_eq(ph.ids[ph.next], ph.id)) ph_free();
+        return;
+    }
+    if (ph.show_ms) {
+        gone = now - ph.show_ms;
+        if (gone >= PH_SHOW_MS) { ph_off(now); return; }
+        if (gone < PH_FADE_MS) a = (float)(gone + 15u) / (float)(PH_FADE_MS + 15);
+        else if (gone > PH_SHOW_MS - PH_FADE_MS) a = (float)(PH_SHOW_MS - gone) / (float)PH_FADE_MS;
+        else if (ph.drawn_ms >= ph.show_ms && ph.drawn_ms - ph.show_ms >= PH_FADE_MS) return;     /* whole, and drawn so */
+        if (now - ph.drawn_ms >= 15 && ph_draw(a > 1.0f ? 1.0f : a)) ph.drawn_ms = now;
+        return;
+    }
+    if (ph.set && (!attract || ph_has(ph.id) < 0 || !str_eq(ph.ids[ph.next], ph.id))) {
+        if (!attract && !in_game) return;                   /* a menu for a moment: kept */
+        ph_free();
+        return;
+    }
+    quiet = !ph.press_ms || now - ph.press_ms >= PH_QUIET_MS;
+    if (!attract || !quiet || !ph.set || gfx_glass || (long)(now - ph.due_ms) < 0 || !pm_gfx_ready(ph.set)) return;
+    ph.show_ms = now ? now : 1;
+    ph.drawn_ms = 0;
+    ph.due_ms = now + PH_EVERY_MS;
+    if (ph.shows++ < 20) say("photos: %s is shown (%u of %u)", ph.id, ph.next + 1, ph.n);
+}
+
+static void ph_arm(void)
+{
+    if (!str_eq(feed.path, "/scores")) return;              /* somebody's own server, not the app */
+    who_arm(1);
+    ph.on = 1;
+    ph.presses = ph_presses;
+    say("photos: a high score's photo is shown between games when the app has one (%s)", who_on
+        ? "the game's own high scores are read" : "the phone asks for the initials: this port's high scores are not read");
 }
 
 

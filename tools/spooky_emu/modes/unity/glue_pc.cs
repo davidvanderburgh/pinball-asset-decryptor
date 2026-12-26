@@ -176,7 +176,7 @@ public static class Glue {
     static List<Sw> sw;
     static Dictionary<string, string> paths;
 
-    static pinballController G {
+    internal static pinballController G {
 #if TCM
         get { return pinAPI.game; }
 #else
@@ -443,6 +443,34 @@ public static class Glue {
     }
 
     public static bool HasPlayers() { var g = G; return g != null && g.players != null && g.players.Count > 0; }
+
+    // ---- the champions' photos (PAD-2466): the game's own high scores, the players' last scores, whether its attract
+    // or its initials entry is up, the letters put in so far and the names it gives when none are
+    public static List<long> FinalScores() { return HasPlayers() ? G.players.Select(p => (long)p.score).ToList() : new List<long>(); }
+    public static bool AttractUp() { var g = G; return g != null && g.attractmode != null && g.attractmode.modestarted; }
+    public static bool EntryUp() { var g = G; return g != null && g.highscoremode != null && g.highscoremode.modeStarted; }
+#if TCM
+    public static readonly string[] HouseNames = { "FRANK", "SALLY", "PAM", "JERRY", "KIRK" };
+    static readonly FieldInfo typedIn = typeof(highscoreMode).GetField("initials", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+    public static bool HighScores(List<KeyValuePair<string, long>> into) {
+        if (highscoreHandler.top_scores == null) return false;
+        foreach (var s in highscoreHandler.top_scores) into.Add(new KeyValuePair<string, long>(s.theName, s.theScore));
+        return true;
+    }
+    public static string Typed() {
+        var a = typedIn == null ? null : typedIn.GetValue(G.highscoremode) as string[];
+        return a == null ? "" : string.Concat(a);
+    }
+#else
+    public static readonly string[] HouseNames = { "EKS", "RUS" };
+    // a new score is in the table at once, with no name until its initials are finished
+    public static bool HighScores(List<KeyValuePair<string, long>> into) {
+        if (highscoreHandler.classic_scores == null) return false;
+        foreach (var s in highscoreHandler.classic_scores) into.Add(new KeyValuePair<string, long>(s.name, s._score));
+        return true;
+    }
+    public static string Typed() { var m = G.highscoremode; return m.init_0 + m.init_1 + m.init_2; }
+#endif
 
     // PAD-2137: the players in the game (co-op's team score and banner)
     public static int NumPlayers() { return HasPlayers() ? G.players.Count : 0; }

@@ -60,6 +60,7 @@ extern u8 GAME_this[];
 extern volatile u8 GAME_data_out[16];
 extern volatile u8 GAME_switch_ram[8];
 extern volatile u32 GAME_millis;
+extern volatile u8 GAME_hold_status;            /* PAD-2487: hooks.py's hold */
 extern volatile u32 GAME_score_array[5];
 extern volatile u8 GAME_player, GAME_ball, GAME_ball_active, GAME_tilt, GAME_phase;
 /* PAD-1469: the game's balls, coils and lamps (hooks.py) */
@@ -106,6 +107,9 @@ extern volatile u8 GAME_players;             /* PAD-2137: the players in this ga
 #define RULE_LAST_BALL 4
 #define RULE_LAUNCH 8           /* a multiball mode's ball left in the shooter lane is launched */
 #define RULE_QUIET 16           /* game_sounds = none */
+#define PAD_GM_HOLD 8            /* where gm_hold is in struct run */
+#define RULE_GM_END 32          /* PAD-2487: game_modes = end; neither bit: hold */
+#define RULE_GM_IGNORE 64       /* game_modes = ignore */
 /* pad_mode.placed (PAD-2367): the texts have places of their own; the timer is apart from the total */
 #define PLACED_ANY 1
 #define PLACED_TIMER 2
@@ -182,6 +186,8 @@ typedef char pad_levels_is_804[sizeof(struct pad_levels) == 804 ? 1 : -1];
 #define SND_RECENT 5            /* the jukebox: none of the last five songs again */
 struct run {
     u32 magic, last_ms;
+    u8 gm_hold, gm_ours, gm_seen, gm_told; /* PAD-2487: 0xEE while a mode of ours holds the game's own off (at
+                                       PAD_GM_HOLD: pad_mode_read); we cleared the game's "may start" byte */
     u8 prev[8];
     u8 live, active, player, ball, tilted, shown, drawn_lines;
     u32 drawn_ms, drawn_key;
@@ -979,6 +985,70 @@ static void add_ball(int i, int sw, u32 now)
 }
 
 /* ------------------------------------------------------------------ the mode logic */
+/* PAD-2487: the game's own modes and multiballs. Jetsons and Domino's keep the running one's number in one
+   byte (0: none); Rob Zombie keeps a "may a mode start" byte, 0 while one runs (HOLD_ENABLE) - and through the
+   skill shot, so there 0 is a mode only once the byte has been 1 on this ball (gm_seen). */
+static int game_mode_on(void)
+{
+#ifdef HOLD_ENABLE
+    return !GAME_hold_status && !R.gm_ours && R.gm_seen;
+#else
+    return GAME_hold_status != 0;
+#endif
+}
+
+static void gm_set(void)
+{
+    int i, on = 0;
+    for (i = 0; i < D.count; i++)
+        if (R.m[i].running && !(D.mode[i].rules & (RULE_GM_END | RULE_GM_IGNORE)))
+            on = 1;
+    if (!R.live || !GAME_ball_active)
+        on = 0;                             /* the ball is over: the game's own end of ball reads its real state */
+    if (!on != !R.gm_hold)
+        log3(-1, on ? "the game's own modes and multiballs held off" : "the game's own modes may start again", 0, 0, 0);
+    if (!on)
+        R.gm_told = 0;
+    R.gm_hold = on ? 0xEE : 0;
+#ifdef HOLD_ENABLE
+    if (R.live && GAME_hold_status)
+        R.gm_seen = 1;
+    if (on && GAME_hold_status) {
+        GAME_hold_status = 0;
+        R.gm_ours = 1;
+    } else if (!on && R.gm_ours) {
+        GAME_hold_status = 1;
+        R.gm_ours = 0;
+    }
+#endif
+}
+
+/* a start of the game's own reached its gate: 1 holds it off */
+int pad_gate_ask(const char *name);
+int pad_gate_ask(const char *name)
+{
+    if (R.magic != RUN_MAGIC || !R.gm_hold)
+        return 0;
+    if (R.gm_told != (u8)(((u32)name >> 2) | 0x80))         /* once, not each ms the ball waits there */
+        log3(-1, "held off: the game's ", 0, 0, name);
+    R.gm_told = (u8)(((u32)name >> 2) | 0x80);
+    return 1;
+}
+
+/* pinheck.py's stub for each call of a start: t8 the start, t9 its name, v1 where a held one goes on (0: back to
+   the caller, as if the start had run). A held one gives v0 = 1. */
+__asm__(".section .text\n.set push\n.set noreorder\n.globl pad_gate\npad_gate:\n"
+        "addiu $sp,$sp,-48\nsw $ra,44($sp)\nsw $a0,16($sp)\nsw $a1,20($sp)\nsw $a2,24($sp)\nsw $a3,28($sp)\n"
+        "sw $t8,32($sp)\nsw $v1,36($sp)\njal pad_gate_ask\nmove $a0,$t9\n"
+        "lw $ra,44($sp)\nlw $a0,16($sp)\nlw $a1,20($sp)\nlw $a2,24($sp)\nlw $a3,28($sp)\n"
+        "lw $t8,32($sp)\nlw $v1,36($sp)\nbnez $v0,1f\naddiu $sp,$sp,48\njr $t8\nnop\n"
+        "1: bnez $v1,2f\nnop\njr $ra\nnop\n2: jr $v1\nmove $v1,$zero\n"
+        /* a read of the running mode's number just before a start: 0 reads as another mode's while we hold */
+        ".globl pad_mode_read\npad_mode_read:\nlui $v1,%hi(GAME_hold_status)\nlbu $v1,%lo(GAME_hold_status)($v1)\n"
+        "bnez $v1,3f\nlui $v1,%hi(PAD_RUN+8)\nlbu $v1,%lo(PAD_RUN+8)($v1)\njr $ra\nnop\n"
+        "3: lui $v1,%hi(GAME_hold_status)\nlbu $v1,%lo(GAME_hold_status)($v1)\njr $ra\nnop\n.set pop\n");
+extern void pad_gate(void), pad_mode_read(void);
+
 static void stop(int i, const char *why)
 {
     u32 now = GAME_millis;
@@ -1350,6 +1420,8 @@ static const char *blocked(int i, u32 now)
     }
     if (m->inside && (m->inside - 1 >= D.count || !R.m[m->inside - 1].running))
         return "the mode it runs inside is not running";
+    if (!(m->rules & RULE_GM_IGNORE) && game_mode_on())
+        return "one of the game's own modes is running";
     return 0;
 }
 
@@ -1640,6 +1712,7 @@ static void track(void)
         R.ball = GAME_ball;
         R.live = GAME_ball_active && !tilted;
         R.co_seen = 0;
+        R.gm_seen = 0;
         log3(-1, "ball ", 1, GAME_ball, R.live ? " started" : " (not live)");
         if (R.live) {
             new_ball();
@@ -1702,7 +1775,8 @@ static void events(u32 now)
             p = co_up();
             sc = co_total(p);
         }
-        if (m->start_score && !R.m[i].running && !(R.m[i].score_done & (1 << p)) && sc >= m->start_score) {
+        if (m->start_score && !R.m[i].running && !(R.m[i].score_done & (1 << p)) && sc >= m->start_score &&
+            ((m->rules & RULE_GM_IGNORE) || !game_mode_on())) {      /* PAD-2487: due, it waits for the game's mode */
             R.m[i].score_done |= (u8)(1 << p);
             count_up(i, R.co ? "start_score reached by the team's total " : "start_score reached ", sc, now);
         }
@@ -1806,12 +1880,15 @@ static void tick(void)
         }
         if (R.m[i].ends_at && now >= R.m[i].ends_at)
             stop(i, "time ran out)");
+        else if ((D.mode[i].rules & RULE_GM_END) && game_mode_on())
+            stop(i, "one of the game's own modes started)");
         else
             serve_tick(i, now);
     }
     launch_tick(now);
     blk_tick(now);
     hold_tick(now);
+    gm_set();
     lamps(now);
     if (R.shown != 0xFF && R.m[R.shown].running && now - R.drawn_ms >= 100)
         draw(now);                          /* the time left: sent when it changes */
@@ -1820,6 +1897,9 @@ static void tick(void)
 }
 
 #include "padblocks.c"
+
+/* PAD-2487: where pad_mode_read finds R.gm_hold */
+typedef char gm_hold_at[__builtin_offsetof(struct run, gm_hold) == PAD_GM_HOLD ? 1 : -1];
 
 /* every variable fits the RAM hooks.py gives the runtime (ram: 0x800 bytes) */
 typedef char pad_run_fits[sizeof(struct run) <= 0x800 ? 1 : -1];
@@ -1840,7 +1920,8 @@ struct head {
     const struct pad_data *data;
     struct run *run;
     void (*link_send)(void *, int);
+    void (*gate)(void), (*mode_read)(void);         /* version 3, PAD-2487 */
 };
 const struct head PAD_HEAD __attribute__((section(".head"), used)) = {
-    0x48444150u /* "PADH" */, 2, pad_entry, &PAD_DATA, &PAD_RUN, pad_link_send,
+    0x48444150u /* "PADH" */, 3, pad_entry, &PAD_DATA, &PAD_RUN, pad_link_send, pad_gate, pad_mode_read,
 };

@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 
 import pytest
@@ -282,8 +283,8 @@ def _lift(src, name):
 @pytest.fixture(scope="module")
 def machine(tmp_path_factory):
     cc = shutil.which("gcc")
-    if not cc or os.name == "nt":
-        pytest.skip("needs gcc")
+    if not cc or not sys.platform.startswith("linux"):
+        pytest.skip("needs gcc on Linux: the header has the machine's own Linux socket numbers")
     d = tmp_path_factory.mktemp("rl")
     with open(os.path.join(SDK, "pad_mode_runtime.c"), encoding="utf-8") as f:
         src = f.read()

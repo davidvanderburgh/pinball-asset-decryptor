@@ -45,6 +45,7 @@ from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..core import space_keeper
+from ..core import stock_files   # PAD-2494
 from ..plugins.jjp import custom_modes as CM
 from ..plugins.jjp import score_feed as JSF
 from ..plugins.jjp import machinestick as MS
@@ -54,6 +55,7 @@ from . import emulate_jjp_core as jjpc
 from ..plugins import mode_sounds as MSND
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
+from .modes_own import own   # PAD-2494
 from .modes_share import share
 from .tabs.base import rpc
 
@@ -68,6 +70,11 @@ NO_GAME_ON_MAC = ("Jersey Jack games do not run in the app on a Mac: they need t
 
 
 
+def _has_stock(label):
+    """PAD-2494: some of the title's own modes are changed (``.stock`` files): enough to go without a mode."""
+    return bool(stock_files.files(CM.title_dir(label, seed=False)))
+
+
 def _has_lights(label):
     """PAD-2139: the title has light shows of its own (its mode folder's lights.show)."""
     from ..plugins import maker_lights as ML
@@ -76,7 +83,7 @@ def _has_lights(label):
     except Exception:                                       # noqa: BLE001 - no folder: none
         return False
 
-class JjpModesMixin(share("jjp", lambda: CM)):
+class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
     _jjp_label = ""
     _jjp_file = ""
     _jjp_proc = None
@@ -215,6 +222,7 @@ class JjpModesMixin(share("jjp", lambda: CM)):
                     "switches", "lamps", "sound", "font", "events", "after", "played",
                     "sound_or_file", "sound_file", "picture_file", "video_file", "coil_pulse", "coil_hold")}
                 st["check"] = self._jjp_check_state()
+                st["own"] = self._jjp_own()                              # PAD-2494: the game's own modes
                 st["layout"] = self._jjp_layout()
                 st["screens"] = self._jjp_screens_state()
                 st["sounds"] = self._jjp_sounds_state(port)
@@ -239,8 +247,8 @@ class JjpModesMixin(share("jjp", lambda: CM)):
             if k == "game_modes" and port.get("engine") == "proc":
                 # PAD-1365: no Mode class to hold off (The Wizard of Oz): a game mode pauses ours
                 choices, default = [c for c in choices if c != "hold"], "pause"
-            out[k] = {"label": CM.LABELS.get(k, k), "kind": "choice" if choices else kind,
-                      "choices": choices, "default": default}
+            out[k] = CM.GF.field(k, {"label": CM.LABELS.get(k, k), "kind": "choice" if choices else kind,
+                                     "choices": choices, "default": default}, hold=port.get("engine") != "proc")
         return out
 
     def _jjp_blocks_state(self, port):
@@ -939,7 +947,7 @@ class JjpModesMixin(share("jjp", lambda: CM)):
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
         from ..plugins import mode_clips as _MC
-        if not modes and not JSF.wanted(label) and not seeded and not _has_lights(label) \
+        if not modes and not _has_stock(label) and not JSF.wanted(label) and not seeded and not _has_lights(label) \
                 and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows: each alone goes too
             raise ValueError("Make a mode or a light show first. Or turn on the score feed on the Network tab, or add random clips on the Video tab and Write the card")
         if (self._jjp_code or {}).get("running") or CM.code_stale(label):
@@ -1348,7 +1356,7 @@ class JjpModesMixin(share("jjp", lambda: CM)):
             if problems:
                 raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
             from ..plugins import mode_clips as _MC
-            if not modes and not JSF.wanted(label) and not seeded and not _has_lights(label) \
+            if not modes and not _has_stock(label) and not JSF.wanted(label) and not seeded and not _has_lights(label) \
                     and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows: each alone goes too
                 raise ValueError("Make a mode or a light show first. Or turn on the score feed on the Network tab, or add random clips on the Video tab and Write the card")
             iso = s["iso"]

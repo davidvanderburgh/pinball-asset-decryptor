@@ -38,6 +38,7 @@ static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
 #define lg say
 #define sym(n) ((void *)0)
 #include "../jjp_emu/jjp_feed.c"
+#include "../jjp_emu/pad_photos.h"                                /* PAD-2466: a photo beside a high score */
 #undef sym
 #undef lg
 

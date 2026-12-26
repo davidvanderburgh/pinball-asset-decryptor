@@ -25,6 +25,7 @@ from . import emulate_pb_core as pbc
 from ..plugins import mode_sounds as MSND
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
+from .modes_own import own   # PAD-2494
 from .modes_share import share
 from .modes_places import places   # PAD-2367
 from .tabs.base import rpc
@@ -33,7 +34,7 @@ from .tabs.base import rpc
 SETTINGS_KEY = "pb_modes"
 
 
-class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM)):
+class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", lambda: PM)):
     _pb_label = ""
     _pb_file = ""
     _pb_build = None
@@ -97,8 +98,8 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM)):
               "ports_dir": "tools/pb_modes/ports",
               "intro": "Custom modes that run inside a Pinball Brothers game. Its own switches start them, its own "
                        "scoring pays them, and its own sounds, lamps and coils go with them. A panel over the "
-                       "game's screen shows the mode. The game's own modes go on as they were, unless a mode "
-                       "starts in the place of one.",
+                       "game's screen shows the mode. "
+                       "The game's own modes wait until yours ends, and can be changed too.",
               "build_head": "a small update with the mode runtime and these modes, installed after the stock one",
               "build_tip": "Writes the small update: it takes a second or two",
               "groups": [{"title": g, "keys": list(ks)} for g, ks in PM.form_groups(port) if ks],
@@ -129,10 +130,11 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM)):
             st["folder"] = PM.title_dir(self._pb_label)
             st["names"] = {k: PM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
                                                                            "coil_pulse", "coil_hold", "events",
-                                                                           "after", "played", "in_place", "sound_or_file",
+                                                                           "after", "held", "played", "in_place", "sound_or_file",
                                                                            "sound_file",
                                                                            "picture_file", "video_file")}
             st["check"] = self._pb_check_state()
+            st["own"] = self._pb_own()                              # PAD-2494: the game's own modes
             st["layout"] = self._pb_layout()
             st["sounds"] = self._pb_sounds_state(port)
             st["build"] = self._pb_build_state()
@@ -228,8 +230,8 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM)):
         for k in keys:
             kind = PM.key_kind(k)
             choices = list(kind) if isinstance(kind, tuple) else []
-            out[k] = {"label": PM.LABELS.get(k, k), "kind": "choice" if choices else kind,
-                      "choices": choices, "default": PM.DEFAULTS.get(k, "")}
+            out[k] = PM.SM.GF.field(k, {"label": PM.LABELS.get(k, k), "kind": "choice" if choices else kind,
+                      "choices": choices, "default": PM.DEFAULTS.get(k, "")})
         return out
 
     def _pb_check_state(self):

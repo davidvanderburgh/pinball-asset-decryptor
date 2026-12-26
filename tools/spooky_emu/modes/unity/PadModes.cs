@@ -232,6 +232,10 @@ public class CMode : IBMode {
     public bool MbLast, MbTold;                  // PAD-2367: multiball_until = last_ball, and said so this run
     public List<string> AllOf = new List<string>();              // PAD-2367: start_all, how many of them, and per side the ones played
     public int AllNeed, BoardSecs = 5;
+    public bool AllWait;                         // PAD-2487: they are played, and one of the game's own modes still runs
+    public string GameModes = "hold";            // PAD-2487, PadHold.cs: game_modes, hold_multiballs, allow_game_modes
+    public bool HoldMultiballs = true;
+    public HashSet<string> AllowModes = new HashSet<string>(), HeldTold = new HashSet<string>();
     public Dictionary<int, List<string>> AllGot = new Dictionary<int, List<string>>();
     public List<BoardPic> Board = new List<BoardPic>();          // the progress board: its pictures, the lit mode, until when
     public string BoardLit = "";
@@ -343,6 +347,7 @@ public class PadRuntime {
         PadButtons.Load(Dir);      // PAD-2373: the remote buttons, modes or none
         Feed.Make(Dir);            // PAD-2101: the score feed, modes or none
         Boards.Make(Dir);          // PAD-2293: the mode boards, with a feed or without
+        Photos.Make();             // PAD-2466: the champions' photos, with a feed
         if (!Directory.Exists(Dir)) { Loader.Log("no mode folder " + Dir + ": no custom modes"); return; }
         if (System.IO.File.Exists(Path.Combine(Dir, "off"))) { Loader.Log(Dir + "/off is there: custom modes are off"); return; }
         PadStock.Load(Dir);             // PAD-2368: the game's own modes, changed (PadStock.cs)
@@ -447,6 +452,7 @@ public class PadRuntime {
             try { Loader.Log("in the place of the game's modes: " + Glue.Place(this)); }
             catch (Exception e) { Loader.Log("in the place of the game's modes cannot work: " + e.Message); }
         }
+        try { PadHold.Load(this, Title); } catch (Exception e) { Loader.Log("the game's own modes: FAIL - " + e); }   // PAD-2487
     }
 
     // ------------------------------------------------------------------ PAD-2039: modes made of blocks
@@ -954,6 +960,8 @@ public class PadRuntime {
             if (m.InsideMode == null) return "inside names no mode of ours";
             if (!m.InsideMode.Running) return "it runs inside " + m.InsideMode.Name + ", which is not running";
         }
+        string own = PadHold.Waits(m);           // PAD-2487
+        if (own != null) return "the game's " + own + " is running";
         return null;
     }
 
@@ -1002,7 +1010,7 @@ public class PadRuntime {
     // PAD-2367: a switch hit: the starts waiting for a ball there. One is only for the player (or team) who earned it.
     void BallAt(int sw) {
         foreach (var m in All) {
-            if (m.Pending == null || m.Running || !m.StartAt.Contains(sw)) continue;
+            if (m.Pending == null || m.Running || !m.StartAt.Contains(sw) || PadHold.Waits(m) != null) continue;
             string why = m.Pending, who = Coop.Game != 0 ? "side " : "player ";
             int side = Coop.Side(Glue.Player());
             m.Pending = null;
@@ -1059,7 +1067,7 @@ public class PadRuntime {
         long score = Glue.PlayerScore();
         if (Coop.Game != 0) { score = Coop.SideScore(player, score); player = Coop.Side(player); }   // PAD-2137: the side's
         foreach (var m in All)
-            if (m.StartScore > 0 && score >= m.StartScore && !m.ScoreFired.Contains(player)) {
+            if (m.StartScore > 0 && score >= m.StartScore && !m.ScoreFired.Contains(player) && PadHold.Waits(m) == null) {
                 m.ScoreFired.Add(player);
                 Fire(m, "start_score " + m.StartScore + " reached (" + score + (Coop.Game != 0 ? ", the team's scores" : "") + ")");
             }
@@ -1074,7 +1082,7 @@ public class PadRuntime {
             if (now - mbSince >= 0.5f) mbWas = true;
         } else {
             mbSince = 0f;
-            if (mbWas && inPlay >= 0) { mbWas = false; GameEvent("multiball_end"); }
+            if (mbWas && inPlay >= 0 && !PadHold.Multiball()) { mbWas = false; GameEvent("multiball_end"); }
         }
         if (Wiz != null) Wiz.Look();             // PAD-2367
         if (!All.Any(m => m.StartAfter.Count > 0)) return;
@@ -1095,6 +1103,7 @@ public class PadRuntime {
         ballLive = false;
         IdlePause.Release("the ball ended");     // PAD-2164: the game's timers back as they were
         foreach (var m in All) Stop(m, why);
+        PadHold.Tick(true);                      // PAD-2487
         Practice.BallEnd();                      // PAD-2132: the flippers back on
     }
 
@@ -1118,6 +1127,7 @@ public class PadRuntime {
         ballLive = false;
         IdlePause.Release("the game ended");     // PAD-2164
         foreach (var m in All) Stop(m, "the game ended");
+        PadHold.Tick(true);                      // PAD-2487
     }
 
     // For the titles that do not announce a game or a ball (Evil Dead), or announce them with
@@ -1136,7 +1146,7 @@ public class PadRuntime {
         tActive = active; tTilted = tilted;
     }
 
-    bool Playing() { return ballLive && Glue.HasPlayers(); }
+    internal bool Playing() { return ballLive && Glue.HasPlayers(); }
 
     public void OnSwitch(int sw) {
         if (!Playing()) return;
@@ -1174,6 +1184,7 @@ public class PadRuntime {
         foreach (var a in m.StartAlso) a.Got = 0;
         foreach (var a in m.SoundAt) a.Done = false;
         m.Running = true;
+        PadHold.Started(m);                      // PAD-2487
         m.Made = 0;
         m.Total = 0;
         ApplyLevels(m);                          // PAD-2130: the player up's handicap and the difficulty
@@ -1264,7 +1275,7 @@ public class PadRuntime {
         Draw();
     }
 
-    void Stop(CMode m, string why) {
+    internal void Stop(CMode m, string why) {
         if (!m.Running) return;
         if (PadVideo.Playing(m)) PadVideo.Finish(this, why ?? "the mode ended", true);   // PAD-1675: from outside
         m.Running = false;
@@ -1317,11 +1328,13 @@ public class PadRuntime {
         if (Feed.On != null) Feed.On.Poll();           // PAD-2101: the scores, for the score feed
         if (PlayerNames.On != null) try { PlayerNames.On.Tick(); } catch (Exception e) { Loader.Log("names: " + e); }   // PAD-2467
         if (Boards.On != null) Boards.On.Read();       // PAD-2293
+        if (Photos.On != null) try { Photos.On.Tick(); } catch (Exception e) { Loader.Log("photos: " + e); Photos.On = null; }   // PAD-2466
         if (placeEarly.Count > 0 && now - placeEarlyAt > 2f) PlaceEarly(false);    // PAD-2042
         try { PadVideo.Tick(this); } catch (Exception e) { Loader.Log("video mode: " + e); }   // PAD-1675
         // the port report's points scale, 2 s into a ball: Texas Chainsaw sets its playfield
         // multiplier in its own ball-started event, after the ball number this saw change
         if (ballLive && now - ballAt > 2f) Port.Measure(this);
+        try { PadHold.Tick(false); } catch (Exception e) { Loader.Log("the game's own modes: " + e); }   // PAD-2487
         Rules(now);
         if (Wiz != null) try { Wiz.Draw(Playing()); } catch (Exception e) { Loader.Log("progress board: " + e.Message); }   // PAD-2367
         Files.Poll();
@@ -1970,6 +1983,8 @@ public class Wizard {
         var was = running;
         running = now;
         if (was == null) return;
+        foreach (var m in r.All)                 // PAD-2487: the game's mode it waited for is over
+            if (m.AllWait && PadHold.Waits(m) == null) Check(m);
         foreach (var m in r.All)
             if (m.BoardLit.Length > 0 && was.Contains(m.BoardLit) && !now.Contains(m.BoardLit)) {
                 string k = m.BoardLit;
@@ -1994,6 +2009,7 @@ public class Wizard {
     void Check(CMode m) {
         if (m.Running || m.Pending != null || Got(m).Count < m.AllNeed) return;
         string no = r.Blocked(m);
+        m.AllWait = no != null && PadHold.Waits(m) != null;
         if (no != null) { Loader.Log(m.Name + ": its start_all modes are played - not started (" + no + ")"); return; }
         r.Earned(m, Got(m).Count + " of its " + m.AllOf.Count + " start_all modes played");
     }
@@ -2724,7 +2740,7 @@ public static class PadAttract {
             return;
         }
         if (Practice.IsOpen || Types.Up) { nextAt = Math.Max(nextAt, t + 5f); return; }     // PAD-2367
-        if (t < nextAt || Coop.Up) return;          // PAD-2137: co-op's result and records first
+        if (t < nextAt || Coop.Up || Photos.Up) return;          // PAD-2137: co-op's result and records first; PAD-2466
         for (int i = 0; i < items.Count; i++) if (Begin(i, t)) return;
         nextAt = t + every;
     }
@@ -3779,6 +3795,11 @@ public class Feed {
     readonly long[] scores = new long[4];
     int games, seq, players, player, ball;
     bool inGame;
+    public string Host { get { return host; } }                // PAD-2466: the photos ask the same app
+    public string PostPath { get { return path; } }
+    public string Title { get { return title; } }
+    public int TcpPort { get { return tcpPort; } }
+    public int Games { get { return games; } }
     string challenge;
     long scoreAt = -ScoreGapMs, holdUntil;
     // PAD-2137: online co-op (scorefeed.cfg's online / team / machine / key lines) and this game's online counts
@@ -4553,6 +4574,388 @@ public class Boards {
                 if (!again) break;
                 System.Threading.Thread.Sleep(GapMs);
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the champions' photos (PAD-2466)
+// The app keeps a photo of whoever set a high score, taken on a phone on its page.  Between games this asks it for the
+// title's photos every 15 s and shows them one at a time, as whole pictures it made for this screen; the game's own new
+// high scores are told to it so the phone can offer to take one.  Protocol: core/champion_photos.py.
+// The asking and what a high score is, with nothing of Unity in it; every request on its own thread.
+public class PhotoApp {
+    public const int ListMs = 15000, WaitMs = 6000, RetryMs = 3000, HoldMs = 600000, MostIds = 64, MostBytes = 8 << 20;
+    static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    public static long Ms() { return clock.ElapsedMilliseconds; }
+
+    public class Got { public string Id; public byte[] Data; }
+    class Said { public string Body, Label; public long At; }
+    readonly string host, path, title, size;
+    readonly int port;
+    readonly bool table;
+    readonly object gate = new object();
+    readonly List<Said> says = new List<Said>();
+    readonly HashSet<string> bad = new HashSet<string>();
+    List<string> ids = new List<string>();
+    string rev = "", fresh, want;
+    Got got;
+    bool app, heard, between;
+    long listAt = -ListMs, sayAt, picAt;
+    int sayTries, picTries;
+
+    public PhotoApp(string host, int port, string path, string title, bool table, string size) {
+        this.host = host; this.port = port; this.path = path; this.title = title; this.table = table; this.size = size;
+        new System.Threading.Thread(Run) { IsBackground = true, Name = "pad-photos" }.Start();
+    }
+
+    // ---- main thread: never waits for the network
+    // the photos the app has now, newest first (never changed in place); just: one it did not have before, once
+    public List<string> Ids(out string just) { lock (gate) { just = fresh; fresh = null; return ids; } }
+    // nothing is asked while a game is played
+    public void Between(bool on) { lock (gate) { if (on == between) return; between = on; System.Threading.Monitor.Pulse(gate); } }
+    // the picture wanted next, null for none; its bytes once they are here, once
+    public Got Want(string id) {
+        lock (gate) {
+            if (id != want) { want = id; got = null; picTries = 0; picAt = 0; System.Threading.Monitor.Pulse(gate); }
+            var g = got;
+            got = null;
+            if (g != null) want = null;
+            return g;
+        }
+    }
+    public bool Bad(string id) { lock (gate) return bad.Contains(id); }
+    public void SetBad(string id) { lock (gate) bad.Add(id); }
+
+    public void Say(int number, int player, string initials, long score) {
+        string body = "{\"source\":\"PAD score feed\",\"v\":1,\"event\":\"high_score\",\"game\":" + Feed.Str(title) +
+            ",\"game_number\":" + number + ",\"player\":" + player + ",\"initials\":" + Feed.Str(initials) + ",\"score\":" + score + "}";
+        lock (gate) {
+            if (says.Count >= 8) says.RemoveAt(0);
+            says.Add(new Said { Body = body, Label = "player " + player + "'s high score, " + initials + ",", At = Ms() });
+            System.Threading.Monitor.Pulse(gate);
+        }
+    }
+
+    // "PADPHOTOS1 <rev> <count>", then an id a line; null when it is no such list
+    public static List<string> Read(byte[] b, out string rev) {
+        rev = "";
+        if (b == null) return null;
+        var ln = Encoding.ASCII.GetString(b).Split('\n');
+        var h = ln[0].Trim().Split(' ');
+        int n;
+        if (h.Length != 3 || h[0] != "PADPHOTOS1" || h[1].Length == 0 || !int.TryParse(h[2], NumberStyles.None,
+            CultureInfo.InvariantCulture, out n) || n > 100000) return null;
+        var r = new List<string>();
+        for (int i = 1; i < ln.Length && r.Count < Math.Min(n, MostIds); i++) {
+            string id = ln[i].Trim();
+            if (id.Length == 0) continue;
+            if (id.Length != 12 || !id.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return null;
+            r.Add(id);
+        }
+        if (r.Count < Math.Min(n, MostIds)) return null;           // half a list
+        rev = h[1];
+        return r;
+    }
+
+    public static string Clean(string name) { return (name ?? "").Trim(' ', '_', '\0'); }
+
+    // A row of the game's table that was not in it before the game, with a name the player put in, at the score a player
+    // finished with: {player from 1, name, score}.  house: names the game gives by itself; one of those counts only when
+    // its first letters were seen going in (typed).  done: the players already told
+    public static List<KeyValuePair<int, KeyValuePair<string, long>>> Fresh(List<KeyValuePair<string, long>> before,
+            List<KeyValuePair<string, long>> now, IList<long> finals, ICollection<string> house, ICollection<string> typed,
+            ICollection<int> done) {
+        var res = new List<KeyValuePair<int, KeyValuePair<string, long>>>();
+        var old = new List<KeyValuePair<string, long>>(before);
+        foreach (var row in now) {
+            int at = old.FindIndex(o => o.Value == row.Value && Clean(o.Key) == Clean(row.Key));
+            if (at >= 0) { old.RemoveAt(at); continue; }
+            string name = Clean(row.Key);
+            if (name.Length == 0 || row.Value <= 0) continue;
+            if (house.Contains(name) && !typed.Any(t => t.Length > 0 && t.Length < name.Length &&
+                t.Length >= Math.Min(2, name.Length - 1) && name.StartsWith(t, StringComparison.Ordinal))) continue;
+            for (int i = 0; i < finals.Count; i++) {
+                int p = i + 1;
+                if (finals[i] != row.Value || done.Contains(p) || res.Any(r => r.Key == p)) continue;
+                res.Add(new KeyValuePair<int, KeyValuePair<string, long>>(p, new KeyValuePair<string, long>(name, row.Value)));
+                break;
+            }
+        }
+        return res;
+    }
+
+    // ---- its own thread
+    void Run() {
+        while (true) {
+            try {
+                Said say = null;
+                string pic = null;
+                bool list = false;
+                lock (gate) {
+                    long t = Ms();
+                    if (says.Count > 0 && t - says[0].At > HoldMs) {
+                        says.RemoveAt(0); sayTries = 0;
+                        Loader.Log("photos: a high score could not be sent - the app was not there");
+                    }
+                    if (app && says.Count > 0 && t >= sayAt) say = says[0];
+                    else if (between && t - listAt >= ListMs) list = true;
+                    else if (between && app && want != null && got == null && t >= picAt) pic = want;
+                    else { System.Threading.Monitor.Wait(gate, 250); continue; }
+                }
+                if (say != null) Tell(say);
+                else if (list) List();
+                else Picture(pic);
+            } catch (System.Threading.ThreadAbortException) { return;      // the game closes
+            } catch (Exception e) {
+                Loader.Log("photos: " + e.Message);
+                System.Threading.Thread.Sleep(ListMs);
+            }
+        }
+    }
+
+    // no app, or its page is off: nothing of it stays up
+    void Gone(string why) {
+        bool was;
+        lock (gate) { was = app || ids.Count > 0; app = heard = false; rev = ""; ids = new List<string>(); fresh = want = null; got = null; }
+        if (was) Loader.Log("photos: none now - " + why);
+    }
+
+    static string Why(int code, string why) {
+        return code != 0 ? "the app did not take it (" + why + ")" : why.StartsWith("no HTTP", StringComparison.Ordinal) ?
+            "the app did not answer" : "the app could not be reached";
+    }
+
+    void List() {
+        byte[] b; string why, r;
+        int code = Feed.Ask(host, port, "/champions?game=" + Uri.EscapeDataString(title) + "&scores=" + (table ? "table" : "ask"),
+                            null, WaitMs, "", 8192, out b, out why);
+        lock (gate) listAt = Ms();
+        if (code != 200) { Gone(code == 404 ? "the app's phone page is off" : code != 0 ? "the app gave no list" : Why(0, why)); return; }
+        var now = Read(b, out r);
+        if (now == null) { Gone("the answer is no list of photos"); return; }
+        bool first; string just = null;
+        lock (gate) {
+            first = !app;
+            app = true;
+            if (heard && r == rev) return;
+            if (heard) just = now.FirstOrDefault(i => !ids.Contains(i));
+            if (just != null) fresh = just;
+            bad.RemoveWhere(i => !now.Contains(i));
+            ids = now; rev = r; heard = true;
+        }
+        if (first) Loader.Log("photos: the app has " + now.Count + " for this game" + (table ? "; new high scores are told to it" :
+                              "; the phone asks for the initials"));
+        if (just != null) Loader.Log("photos: a new one, " + just);
+    }
+
+    void Picture(string id) {
+        byte[] b; string why;
+        int code = Feed.Ask(host, port, "/champions/" + id + "/" + size + ".jpg", null, WaitMs, "", MostBytes, out b, out why);
+        bool failed = false;
+        lock (gate) {
+            if (id != want) return;                                // another is wanted by now
+            if (code == 200 && b.Length > 0) { got = new Got { Id = id, Data = b }; return; }
+            picAt = Ms() + RetryMs;
+            if (code == 404) { listAt = -ListMs; picTries = 0; }   // removed between the list and now
+            else if (++picTries >= 3) { bad.Add(id); want = null; failed = true; }
+        }
+        if (failed) Loader.Log("photos: " + id + " could not be fetched - " + (code == 200 ? "half a picture" : Why(code, why)));
+    }
+
+    void Tell(Said it) {
+        string why;
+        int code = Feed.Post(host, port, path, it.Body, WaitMs, null, out why);
+        bool ok = code >= 200 && code < 300;
+        lock (gate) {
+            sayAt = Ms() + RetryMs;
+            if (code == 0 && ++sayTries < 3) return;
+            if (code == 0) { app = heard = false; sayTries = 0; listAt = Ms(); return; }     // away: kept until it answers again
+            if (!ok && ++sayTries < 3) return;
+            says.Remove(it); sayTries = 0;
+        }
+        Loader.Log(ok ? "photos: " + it.Label + " is told to the app" : "photos: a high score could not be sent - " + Why(code, why));
+    }
+}
+
+// The photo on the screen, and the game's own table (Glue.HighScores), on the main thread
+public class Photos {
+    const int ShowMs = 7000, EveryMs = 45000, QuietMs = 15000, FadeMs = 450, TableMs = 30000;
+    public static Photos On;
+    public static bool Up { get { return On != null && On.showAt >= 0; } }
+    PhotoApp app;
+    readonly List<int> buttons = new List<int>();
+    readonly HashSet<int> down = new HashSet<int>();
+    bool ready, wasAttract, inGame, practice, watch;
+    long readyAt = -1, dueAt, quietAt = -QuietMs, showAt = -1, readAt, endAt;
+    int turn, shows, number;
+    string have, next;                       // the photo whose picture is made; the one just taken, shown before the others
+    Texture2D tex;
+    GameObject root;
+    CanvasGroup fade;
+    // the table before the game, the players' scores, what was typed, who was told
+    List<KeyValuePair<string, long>> before = new List<KeyValuePair<string, long>>();
+    readonly List<KeyValuePair<string, long>> now = new List<KeyValuePair<string, long>>();
+    List<long> finals = new List<long>();
+    readonly HashSet<string> typed = new HashSet<string>();
+    readonly HashSet<int> told = new HashSet<int>();
+
+    public static void Make() {
+        if (Feed.On == null || Feed.On.PostPath != "/scores") return;       // no feed, or somebody's own server
+        On = new Photos();
+    }
+
+    static bool Read(List<KeyValuePair<string, long>> into) {
+        into.Clear();
+        try { return Glue.HighScores(into) && into.Count > 0; } catch (Exception) { return false; }
+    }
+
+    // once the game's table is there (or will not be)
+    bool Arm(long t) {
+        if (readyAt < 0) {
+            readyAt = t;
+            foreach (var s in Glue.Switches()) {
+                string low = ((s.Sym ?? "") + " " + (s.Label ?? "")).ToLowerInvariant();
+                if (low.Contains("eos") || low.Contains("sling")) continue;
+                if (new[] { "flipper", "button", "start", "action", "launch", "service", "menu", "enter", "select", "volume", "door",
+                            "exit", "coin" }.Any(x => low.Contains(x)) && !buttons.Contains(s.Num)) buttons.Add(s.Num);
+            }
+            foreach (int b in buttons) if (Glue.SwitchHeld(b)) down.Add(b);
+        }
+        bool table = Read(now);
+        if (!table && t - readyAt < TableMs) return false;
+        int w = Math.Max(128, Math.Min(1920, Screen.width)), h = Math.Max(32, Math.Min(1080, Screen.height));
+        app = new PhotoApp(Feed.On.Host, Feed.On.TcpPort, Feed.On.PostPath, Feed.On.Title, table, w + "x" + h);
+        Loader.Log("photos: a high score's photo is shown between games when the app has one (" + (table ?
+            "the game's own high scores are read" : "the phone asks for the initials: the game's high scores could not be read") +
+            "); " + w + "x" + h + ", " + buttons.Count + " buttons take one down");
+        before = new List<KeyValuePair<string, long>>(now);
+        ready = true;
+        return true;
+    }
+
+    public void Tick() {
+        long t = PhotoApp.Ms();
+        if (!ready && !Arm(t)) return;
+        Scores(t);
+        bool press = false;
+        foreach (int b in buttons)
+            if (Glue.SwitchHeld(b)) { if (down.Add(b)) press = true; } else down.Remove(b);
+        if (press) quietAt = t;
+        app.Between(PadRuntime.Attract);
+        string just;
+        var ids = app.Ids(out just);
+        if (just != null) { next = just; dueAt = t; }
+        bool attract = PadRuntime.Attract && Glue.AttractUp() && !Glue.EntryUp();
+        if (attract && !wasAttract) dueAt = t;                          // the first one soon after the game is over
+        wasAttract = attract;
+        if (showAt >= 0) {
+            long gone = t - showAt;
+            if (!ids.Contains(have)) { Loader.Log("photos: " + have + " was removed"); Off(); }
+            else if (!attract || press || Busy()) Off();
+            else if (gone >= ShowMs) Off();
+            else fade.alpha = gone < FadeMs ? (float)gone / FadeMs : gone > ShowMs - FadeMs ? (float)(ShowMs - gone) / FadeMs : 1f;
+            return;
+        }
+        if (next != null && !ids.Contains(next)) next = null;
+        if (have != null && !ids.Contains(have)) Free();
+        string id = next;
+        if (id != null && app.Bad(id)) id = next = null;
+        for (int k = 0; id == null && k < ids.Count; k++) {
+            if (turn >= ids.Count) turn = 0;
+            if (app.Bad(ids[turn])) turn++;
+            else id = ids[turn];
+        }
+        if (id == null || !attract) { app.Want(null); return; }
+        if (have != id) {
+            if (dueAt - t > WaitAhead) { app.Want(null); return; }
+            var g = app.Want(id);
+            if (g == null || g.Id != id) return;
+            Free();
+            tex = new Texture2D(2, 2);
+            if (!ImageConversion.LoadImage(tex, g.Data)) {
+                Free();
+                app.SetBad(id);
+                Loader.Log("photos: " + id + " could not be fetched - it is no picture");
+                return;
+            }
+            have = id;
+        }
+        if (t < dueAt || t - quietAt < QuietMs || Busy()) return;
+        Show(t, id, ids);
+    }
+    const int WaitAhead = 6000;
+
+    static bool Busy() {
+        return PadVideo.Any() || PadPage.IsOpen || Practice.IsOpen || Types.Up || Coop.Up || PadAttract.Up;
+    }
+
+    void Show(long t, string id, List<string> ids) {
+        root = new GameObject("PadPhoto");
+        UnityEngine.Object.DontDestroyOnLoad(root);
+        var c = root.AddComponent<Canvas>();
+        c.renderMode = RenderMode.ScreenSpaceOverlay;
+        c.sortingOrder = 29999;                                         // over the game's attract, under the app's own pages
+        fade = root.AddComponent<CanvasGroup>();
+        fade.alpha = 0f;
+        Child("black").gameObject.AddComponent<Image>().color = Color.black;
+        var img = Child("picture").gameObject.AddComponent<RawImage>();
+        img.texture = tex;
+        Files.Place(img.rectTransform, new[] { 0, 0, 100, 100 }, tex.width, tex.height);
+        showAt = t;
+        dueAt = t + EveryMs;
+        int at = ids.IndexOf(id);
+        turn = (at + 1) % ids.Count;
+        next = null;
+        if (shows++ < 20) Loader.Log("photos: " + id + " is shown (" + (at + 1) + " of " + ids.Count + ")");
+    }
+
+    RectTransform Child(string n) {
+        var g = new GameObject(n);
+        g.transform.SetParent(root.transform, false);
+        var rt = g.AddComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+        rt.offsetMin = rt.offsetMax = Vector2.zero;
+        return rt;
+    }
+
+    void Off() {
+        showAt = -1;
+        if (root != null) { root.SetActive(false); UnityEngine.Object.Destroy(root); }
+        root = null; fade = null;
+    }
+
+    void Free() {
+        if (tex != null) UnityEngine.Object.Destroy(tex);
+        tex = null; have = null;
+    }
+
+    // The game's table before a game and after it.  A practice game's scores are nobody's
+    void Scores(long t) {
+        bool play = !PadRuntime.Attract;
+        if (play && !inGame) {
+            Read(now);
+            before = new List<KeyValuePair<string, long>>(now);
+            told.Clear(); typed.Clear(); finals.Clear();
+            practice = watch = false;
+        }
+        if (!play && inGame) { watch = !practice; endAt = t; number = Feed.On.Games; }
+        inGame = play;
+        if (play && Practice.Game != null) practice = true;
+        if (watch && t - endAt > PhotoApp.HoldMs) watch = false;
+        if (!play && !watch) return;
+        bool entry = watch && Glue.EntryUp();
+        if (entry) {
+            string s = new string((Glue.Typed() ?? "").Where(char.IsLetterOrDigit).ToArray());
+            if (s.Length > 0 && s.Length < 8 && typed.Count < 256) typed.Add(s);
+        }
+        if (t - readAt < 500) return;
+        readAt = t;
+        var f = Glue.FinalScores();
+        if (f.Count > 0) finals = f;
+        if (!watch || entry || !Read(now)) return;
+        foreach (var r in PhotoApp.Fresh(before, now, finals, Glue.HouseNames, typed, told)) {
+            told.Add(r.Key);
+            app.Say(number, r.Key, r.Value.Key, r.Value.Value);
         }
     }
 }

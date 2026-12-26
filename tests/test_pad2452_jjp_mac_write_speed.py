@@ -239,7 +239,7 @@ def test_an_original_is_read_with_one_call_and_only_once(tmp_path):
 
 
 # ------------------------------------------------------- the volume and what is in it
-@pytest.mark.skipif(sys.platform == "win32", reason="the container's own script")
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the Linux container's own script")
 def test_the_sweep_leaves_only_the_kept_games(tmp_path):
     import time
     def game(name, age=0, sidecar=True):

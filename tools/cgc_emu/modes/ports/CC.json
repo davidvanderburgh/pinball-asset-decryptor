@@ -1919,5 +1919,15 @@
   "l_standup_bot"
  ],
  "title": "Cactus Canyon",
- "version": "cc_g11.1_3"
+ "version": "cc_g11.1_3",
+ "flippers": [
+  132,
+  130
+ ],
+ "dmd": [
+  0,
+  150,
+  10,
+  5
+ ]
 }

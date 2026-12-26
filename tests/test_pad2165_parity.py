@@ -98,15 +98,20 @@ EXPECTED = {
     "Random clips": "JJP,PB,Spooky,BoF,DP," + _S23,
     "Theme video look and music": _S23,
     "Godot projects": "BoF,Spooky,Spike 3",
+    "Full frame clips": _S23,
+    "Best size for every clip": "Spike 2",
+    "Build for a bigger SD card": _S23,
+    "Editions": _S23,
+    "Fan out": "AP,BoF,Spooky," + _S23,
     "Build queue": _TWELVE,
     "Write list shows settings, clips and modes": _FORMS,
     "Copy an update to a USB stick": "SAM,AP,BoF,DP,JJP,Pedretti,PB,Spooky",
-    "Keep the unpacked game between builds": "JJP",
-    "Keep decoded sounds for the next extract": "Spike 2",
+    "Keep the unpacked game between builds": "JJP,BoF",       # PAD-2409
+    "Keep decoded sounds for the next extract": "Spike 2,SAM",       # PAD-2390
     "Project on the card": _S23 + ",AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky",
     "Modes in a mod pack": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 1," + _S23,       # PAD-2363
     "Transfer to a new version": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,SAM,Spike 1," + _S23,       # PAD-2364
-    "Fast multi-boot build and update": "Spike 2",
+    "Fast multi-boot build and update": "JJP," + _S23,       # PAD-2408, PAD-2454
     "My machines": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 1," + _S23,
     "Get the maker's newer code": "AP,BoF,CGC,DP,JJP,PB,Spooky,Spike 1," + _S23,       # PAD-2446, PAD-2449
     "Captions": _S23,
@@ -160,6 +165,44 @@ class SurveyTest(unittest.TestCase):
         for row, ps, _t, _w in parity.PARTLY:
             for p in ps:
                 self.assertEqual(self.cells[row][p], "on", (row, p))
+
+    def test_no_ticket_here_has_shipped(self):
+        """PAD-2517: PAD-2390, 2408 and 2409 shipped and the page went on naming them for days."""
+        done = parity.shipped()
+        if done is None:
+            self.skipTest("no git history to read")
+        self.assertEqual(parity.stale(done), [], "shipped: update its row, and take it out of PORTS or PARTLY")
+
+    def test_a_shipped_ticket_left_behind_is_found(self):
+        def git(*args):
+            return {"rev-parse --is-shallow-repository": "false\n",
+                    "rev-parse --abbrev-ref HEAD": "ticket/PAD-3\n"}.get(
+                        " ".join(args), "PAD-1: merge ticket branch\nPAD-2: merge ticket branch, again\n")
+        with mock.patch.object(parity, "_git", git), \
+                mock.patch.dict(parity.PORTS, {"Remote buttons": [("PAD-1", ["Spooky"]), ("PAD-9", ["JJP"])]}), \
+                mock.patch.object(parity, "PARTLY", [("Modes", ["DP"], "PAD-3", "x")]):
+            self.assertEqual(parity.shipped(), {"PAD-1", "PAD-2", "PAD-3"})
+            self.assertEqual(parity.stale(), [("Remote buttons", "PAD-1"), ("Modes", "PAD-3")])
+        for shallow in ("true\n", ""):
+            with mock.patch.object(parity, "_git", lambda *a, _s=shallow: _s):
+                self.assertIsNone(parity.shipped())
+                self.assertEqual(parity.stale(), [])
+
+    def test_fan_out_is_wherever_scenes_is(self):
+        self.assertEqual({p for p, c in self.cells["Fan out"].items() if c == "on"},
+                         {p for p, c in self.cells["Scenes"].items() if c == "on"})
+
+    def test_american_and_dutch_pinball_play_video_modes(self):
+        """PAD-2517: the page once said they had none, by a stand-in only the rules makers need."""
+        from pinball_decryptor.plugins import proc_modes
+        from pinball_decryptor.plugins.spooky import video_modes as SV
+        from pinball_decryptor.webui import modes_proc
+        for key, label in (("ap", "houdini-"), ("dp", "big_lebowski-")):
+            self.assertNotIn("SV = _NoVideo", modes_proc._rewrite(modes_proc._source(), key))
+            for t in proc_modes.maker(key).titles():
+                if t["label"].startswith(label):
+                    self.assertEqual(SV.can_play(t["label"]), (True, ""), t["label"])
+        self.assertIn("SV = _NoVideo", modes_proc._rewrite(modes_proc._source(), "s1m"))
 
     def test_one_row_per_feature(self):
         names = [r["row"].lower() for r in self.m["rows"]]

@@ -40,6 +40,7 @@ ENGINE = os.path.join(REPO, "pinball_decryptor", "core", "video_mode", "engine")
 ENGINE_FILES = ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c", "vm_pays.h", "vm_dots.c",
                 "vm_dots.h", "vm_dots_tables.h", "vm_total.h")
 HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_z5.c")
+HOST_PAGE_H = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_page.h")
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
 STUB_C = os.path.join(HERE, "totan_stub.c")
 LIB, STUB = "pad_rules.so", "totan_stub.bin"
@@ -51,12 +52,17 @@ GEN_MARK = "written by tools/pedretti_emu/modes/mkpedmodes.py"
 NOT_HERE = (
     # parity: the game starts its ball save only as part of its own ball start, with no call to ask it for one
     "ball_save",
-    # parity: the display is the game's own; a custom mode does not draw on it (a video mode does, PAD-2510)
+    # parity: during a game the display is the game's own: the library draws only the settings page, in attract
+    # (a video mode does draw on it, PAD-2510)
     "panel",
 )
 #: light-beam switches, which read 1 while nothing is in the beam, and the one that is always closed: counted
 #: straight through the switch table (9 = WPC 11).  Read from the running game: it only starts with these turned round
 OPTOS = (20, 25, 26, 27, 28, 29, 30, 31, 46)
+#: the flipper buttons (F4 and F2), Williams numbers counted straight through, as the game's own switch test takes them
+FLIPPERS = (0x84, 0x82)
+#: where the game draws its dots on the 1920 x 1080 LCD: left, top (above the screen's edge), pixels a dot, pixels a lamp
+DMD = (64, -3, 14, 7)
 SOLENOIDS = 16                                   # above these are holds, motors and flashers with other drivers
 #: the video mode (PAD-2510): the hole that holds the ball meanwhile and every which ball in it starts one, the
 #: buttons (the game's own numbers: a matrix switch is (column - 1) * 8 + row + 8, so Start, 13, is 11; a flipper
@@ -239,6 +245,7 @@ def make_port(pp, version):
         "lamp_names": {k: v[1] for k, v in lamps.items()},
         "sounds": list(snd), "sound_ids": snd,
         "keys_not_here": list(NOT_HERE), "points_scale": 1, "display": [128, 32],
+        "flippers": list(FLIPPERS),
         "rgb_lamps": list(lamps),                            # PAD-2513: every lamp here lights a full color LED
     }
 
@@ -279,7 +286,7 @@ def check_program(path, port):
 
 
 def runtime_files(port=None):
-    return CORE_H, HOST_C
+    return (CORE_H, HOST_C, HOST_PAGE_H) + rules().PAGE_FILES
 
 
 # ============================================================================ the check
@@ -326,7 +333,8 @@ def _rules_data(mode_dir, port):
 def title_h():
     return ("/* %s - %s (PAD-2384) */\n#define CGR_PROGRAM \"%s\"\n#define CGR_SLUG \"%s\"\n"
             "#define CGR_MAKER \"%s\"\n#define CGR_OPTOS { %s }\n" % (
-                GEN_MARK, GAME, PROGRAM.rsplit("/", 1)[-1], LABEL, MAKER, ", ".join(str(n) for n in OPTOS)))
+                GEN_MARK, GAME, PROGRAM.rsplit("/", 1)[-1], LABEL, MAKER, ", ".join(str(n) for n in OPTOS))
+            + cg().dmd_h(DMD))
 
 
 def video_title_h():
@@ -349,9 +357,10 @@ def write_sources(out_dir):
     """The library's sources as build_totan.py compiles them."""
     inc = os.path.join(out_dir, "include")
     os.makedirs(inc, exist_ok=True)
-    engine = [(os.path.join(ENGINE, fn), os.path.join(inc, fn)) for fn in ENGINE_FILES]
-    for src, dst in [(HOST_C, os.path.join(out_dir, "pad_rules.c")), (CORE_H, os.path.join(inc, "padrules.h")),
-                     (VIDEO_H, os.path.join(inc, "vm_cgc_runtime.h"))] + engine:
+    engine = [os.path.join(ENGINE, fn) for fn in ENGINE_FILES]
+    core_h, host_c, *page = runtime_files()
+    for src, dst in [(host_c, os.path.join(out_dir, "pad_rules.c"))] + [
+            (p, os.path.join(inc, os.path.basename(p))) for p in (core_h, *page, VIDEO_H, *engine)]:
         with open(src, encoding="utf-8") as f, open(dst, "w", encoding="utf-8", newline="\n") as g:
             g.write(f.read())
     for path, text in ((os.path.join(inc, "cgr_title.h"), title_h()),
@@ -365,7 +374,7 @@ def source_sums():
     """What prebuilt/ was made from: ``{name: checksum}``, line ends left out of it."""
     out = {k: hashlib.sha256(t.encode()).hexdigest() for k, t in (
         ("cgr_title.h", title_h()), ("vmc_title.h", video_title_h()), ("pad_video_modes.c", VIDEO_C))}
-    for p in [HOST_C, CORE_H, STUB_C, VIDEO_H] + [os.path.join(ENGINE, fn) for fn in ENGINE_FILES]:
+    for p in [*runtime_files(), STUB_C, VIDEO_H] + [os.path.join(ENGINE, fn) for fn in ENGINE_FILES]:
         with open(p, "rb") as f:
             out[os.path.basename(p)] = hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
     return out

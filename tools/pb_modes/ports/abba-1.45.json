@@ -2859,6 +2859,37 @@
   "mb_final_challenge_end": 71,
   "up_to_down_final_challenge": 72
  },
+ "hold_doors": [
+  ["final_challenge_mb", "ask", "43627c", 9, -1, "4883ec08b800000000"],
+  ["voyage_mb", "ask", "43535d", 9, 5, "4883ec08e8552effff"],
+  ["helicopter_mb", "may", "42bb5f", 6, -1, "55534883ec08"],
+  ["stugan_mb", "may", "42b32b", 7, 2, "833dea63070000"],
+  ["stugan_mb", "ask", "42b341", 5, -1, "b800000000"],
+  ["super_trooper_mb", "start", "42c544", 9, -1, "4883ec18b800000000"],
+  ["disco_frenzy", "start", "43469a", 9, 5, "4883ec38e8363dffff"],
+  ["song_mode", "ask", "42fb18", 6, 2, "8b05fe1c0700"],
+  ["mc1", "ask", "43f2fd", 7, 3, "538b1d5c260600"],
+  ["mc2", "ask", "43f6af", 7, 3, "538b1dae220600"],
+  ["mc3", "ask", "43fac2", 7, 3, "538b1d9f1e0600"],
+  ["mc4", "ask", "44019b", 7, 3, "538b1dca170600"],
+  ["chance", "ask", "4322ca", 6, -1, "55534883ec08"],
+  ["hurry_up_band_member", "start", "42a977", 14, 6, "4883ec18c7054b6d070000000000"]
+ ],
+ "hold_running": [
+  ["final_challenge_mb", "43626e", "0"],
+  ["voyage_mb", "43534f", "0"],
+  ["helicopter_mb", "42bb37", "0"],
+  ["stugan_mb", "42b301", "0"],
+  ["super_trooper_mb", "42c33b", "0"],
+  ["disco_frenzy", "4343ab", "0"],
+  ["song_mode", "42f54e", "0"],
+  ["mc1", "43f2e0", "0"],
+  ["mc2", "43f692", "0"],
+  ["mc3", "43faa5", "0"],
+  ["mc4", "4400d2", "0"],
+  ["hurry_up_band_member", "42a970", "0"]
+ ],
+ "hold_lamps": "441438",
  "stock": {
   "modes": {
    "agnetha_drops": {"points": ["42fb50", "42fc06", "42fca3", "42fcbc", "42fd05", "42fe73", "42fe9f", "42fecc"], "shots_off": ["note_drop_target_left", "note_drop_target_middle", "note_drop_target_right"]},

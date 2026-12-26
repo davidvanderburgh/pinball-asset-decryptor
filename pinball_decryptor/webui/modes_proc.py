@@ -25,12 +25,12 @@ from .tabs.base import rpc                     # noqa: F401
 MAKERS = {
     "ap": ("apm", "ApModesMixin", "American Pinball", "emulate_ap", ("American Pinball game code", "*.pkg"),
            "Custom modes that run inside an American Pinball game: started by its switches, scored by its own "
-           "scoring, announced with its own callouts and shown on a panel in its fonts. The game's own modes "
-           "go on as they were."),
+           "scoring, announced with its own callouts and shown on a panel in its fonts. "
+           "The game's own modes wait until yours ends, and can be changed too."),
     "dp": ("dpm", "DpModesMixin", "Dutch Pinball", "emulate_dp", ("Dutch Pinball updates", "*.zip"),
            "Custom modes that run inside a Dutch Pinball game: started by its switches, scored by its own "
-           "scoring, announced with its own callouts and shown on a panel in its fonts. The game's own modes "
-           "go on as they were."),
+           "scoring, announced with its own callouts and shown on a panel in its fonts. "
+           "The game's own modes wait until yours ends, and can be changed too."),
     "s1m": ("s1m", "S1ModesMixin", "Stern Spike 1", "emulate_spike1", ("Spike 1 card images", "*.iso"),
             "Custom modes that run inside a Stern Spike 1 game: started by its switches, scored by its own scoring "
             "and driving its own lamps and coils. The game's own modes go on as they were."),

@@ -33,10 +33,13 @@ def sources(name):
              os.path.join(HERE, "pb_feed.h"), os.path.join(HERE, "pb_names.h"), os.path.join(HERE, "pb_lights.h"), os.path.join(HERE, "pbsounds.h"),
              os.path.join(HERE, "pbmix.h"), os.path.join(HERE, "pbgate.h"),   # PAD-2367
              os.path.join(HERE, "pb_stock.h"),      # PAD-2368
+             os.path.join(HERE, "pb_hold.h"),       # PAD-2487
+             os.path.join(HERE, "pb_repaint.h"), os.path.join(HERE, "pbtypes.h"), os.path.join(HERE, "pbtypes_draw.h"),
              os.path.join(HERE, "..", "jjp_emu", "lightshow.h"), os.path.join(HERE, "..", "jjp_emu", "jjp_feed.c"),
              os.path.join(HERE, "..", "jjp_emu", "mode_board.h"),   # PAD-2293
              os.path.join(HERE, "..", "jjp_emu", "pad_names.h"),    # PAD-2467
              os.path.join(HERE, "pb_buttons.h"), os.path.join(HERE, "..", "jjp_emu", "pad_buttons.h"),   # PAD-2373
+             os.path.join(HERE, "..", "jjp_emu", "pad_photos.h"), os.path.join(HERE, "pb_photos.h"),   # PAD-2466
              os.path.join(HERE, "..", "jjp_emu", "padclips.h"),
              os.path.join(HERE, "..", "jjp_emu", "blk_rt.h"),       # PAD-2392
              os.path.join(HERE, "..", "jjp_emu", "blkshow.h"),      # PAD-2369

@@ -4120,6 +4120,31 @@
   "topper_tube_dance": 123,
   "hypersleep_release": 124
  },
+ "hold_doors": [
+  ["mission", "ask", "42e06f", 9, 5, "4883ec08e8c1fdffff"],
+  ["all_out_war", "ask", "436d9f", 9, 5, "4883ec08e878ffffff"],
+  ["sentry_mb", "ask", "4361ed", 9, 5, "4883ec08e8e0feffff"],
+  ["ambush", "may", "434f1a", 9, 5, "4883ec08e8531e0000"],
+  ["hypersleep_mb", "may", "433ed8", 9, 5, "4883ec08e84574ffff"],
+  ["newt", "may", "42f706", 9, 5, "4883ec08e817bcffff"],
+  ["newt", "may", "42f104", 9, 5, "4883ec08e8697c0000"],
+  ["rescue", "may", "4300b9", 9, 5, "4883ec08e8986c0000"],
+  ["double_scoring", "may", "433dac", 5, -1, "b801000000"],
+  ["double_scoring", "start", "433dd8", 9, 5, "4883ec08e8e4ffffff"],
+  ["mother", "may", "444548", 9, 5, "4883ec08e89c1cffff"],
+  ["", "again", "403faf", 7, -1, "488b4730833802"]
+ ],
+ "hold_running": [
+  ["mission", "42deaa", "0"],
+  ["all_out_war", "436d4f", "0"],
+  ["sentry_mb", "4362e0", "0"],
+  ["ambush", "434f72", "0"],
+  ["hypersleep_mb", "433f43", "0"],
+  ["newt", "42f13c", "0"],
+  ["rescue", "430127", "0"],
+  ["double_scoring", "433db2", "0"]
+ ],
+ "hold_lamps": "445f44",
  "stock": {
   "modes": {
    "acid": {"points": ["431a4e", "431a7d"], "shots_off": ["recharge"]},

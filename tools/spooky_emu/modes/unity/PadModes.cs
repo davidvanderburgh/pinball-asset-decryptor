@@ -86,6 +86,75 @@ public sealed class Detour {
 }
 
 // Unity's clock without what a watched run (PAD-2392: Try it, Pause) stood still: a machine's is Unity's own.
+// PAD-2373: remote buttons.  The app, over the machine's own remote access, writes "<deadline> sure <button> ..." into
+// Ctl and the game hears those buttons as pressed until the deadline (uptime in 1/100 s); what it is and why it is safe
+// is told in tools/jjp_emu/pad_buttons.h, whose words this reads.  Off unless modes/buttons.cfg says "remote_buttons = on";
+// the same file names the game's own switches ("enter = 91").  These cabinets have no coin door switch, so every press
+// must say "sure": the app asks first whether somebody is at the machine.
+public static class PadButtons {
+    const string Ctl = "/dev/shm/pad-buttons", State = "/dev/shm/pad-buttons.state";
+    const int MaxCs = 300;
+    static readonly string[] Names = { "back", "minus", "plus", "enter", "start", "left", "right" };
+    static readonly Dictionary<string, string> cfg = new Dictionary<string, string>();
+    static readonly Dictionary<string, int> sw = new Dictionary<string, int>();
+    static readonly HashSet<string> down = new HashSet<string>();
+    static long said;
+    public static bool On;
+
+    public static void Load(string dir) {
+        string p = Path.Combine(dir, "buttons.cfg");
+        if (!System.IO.File.Exists(p)) return;
+        foreach (string line in System.IO.File.ReadAllLines(p)) {
+            var kv = line.Split('#')[0].Split('=');
+            if (kv.Length == 2) cfg[kv[0].Trim()] = kv[1].Trim();
+        }
+        string on;
+        On = cfg.TryGetValue("remote_buttons", out on) && on == "on";
+        if (!On) return;
+        foreach (string n in Names) {
+            string w; int num;
+            if (!cfg.TryGetValue(n, out w)) continue;
+            if (!int.TryParse(w, out num)) num = PadRuntime.FindSwitch(w);
+            if (num >= 0) sw[n] = num;
+        }
+        Loader.Log("remote buttons: on, " + (sw.Count > 0 ? Have() : "no button found") + ", no door switch");
+    }
+
+    static string Have() { return string.Join(" ", Names.Where(n => sw.ContainsKey(n)).ToArray()); }
+
+    static string[] Wanted(long now) {
+        string[] none = new string[0];
+        if (!System.IO.File.Exists(Ctl)) return none;
+        string text;
+        try { text = System.IO.File.ReadAllText(Ctl); } catch (Exception) { return none; }
+        var w = text.Split('\n')[0].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        long until;
+        if (w.Length < 3 || w[1] != "sure" || !long.TryParse(w[0], out until) || until <= now || until - now > MaxCs) return none;
+        return w;
+    }
+
+    public static void Tick() {
+        double up;
+        if (!double.TryParse(System.IO.File.ReadAllText("/proc/uptime").Split(' ')[0], System.Globalization.NumberStyles.Float,
+                             System.Globalization.CultureInfo.InvariantCulture, out up)) return;
+        long now = (long)(up * 100);
+        if (now - said >= 100 || now < said) {
+            said = now;
+            System.IO.File.WriteAllText(State, "pad1 " + now + " none " + Have() + "\n");
+        }
+        var want = Wanted(now);
+        foreach (var kv in sw) {
+            bool on = Array.IndexOf(want, kv.Key) >= 1;
+            if (on == down.Contains(kv.Key)) continue;
+            // one of our own holds only what it pressed; a game still settling the last change is asked again next frame
+            if (Glue.SwitchHeld(kv.Value) != on) Glue.SetSwitch(kv.Value, on);
+            if (!on && Glue.SwitchHeld(kv.Value)) continue;
+            if (on) { down.Add(kv.Key); Loader.Log("remote buttons: " + kv.Key + " pressed"); }
+            else down.Remove(kv.Key);
+        }
+    }
+}
+
 public static class PadTime {
     public static float Now { get { return (float)BWatch.Clock(Time.unscaledTime); } }
 }
@@ -271,6 +340,7 @@ public class PadRuntime {
         Dir = Environment.GetEnvironmentVariable("PADMODES_DIR");
         if (string.IsNullOrEmpty(Dir))
             Dir = Path.Combine(Path.GetDirectoryName(typeof(Loader).Assembly.Location) ?? ".", "modes");
+        PadButtons.Load(Dir);      // PAD-2373: the remote buttons, modes or none
         Feed.Make(Dir);            // PAD-2101: the score feed, modes or none
         Boards.Make(Dir);          // PAD-2293: the mode boards, with a feed or without
         if (!Directory.Exists(Dir)) { Loader.Log("no mode folder " + Dir + ": no custom modes"); return; }
@@ -1234,6 +1304,7 @@ public class PadRuntime {
 
     public void Frame() {
         float now = PadTime.Now;
+        if (PadButtons.On) try { PadButtons.Tick(); } catch (Exception e) { Loader.Log("remote buttons: " + e); }   // PAD-2373
         try { PadPage.Tick(); } catch (Exception e) { Loader.Log("settings page: " + e); }   // PAD-2130
         try { Practice.Tick(this); } catch (Exception e) { Loader.Log("practice: " + e); }    // PAD-2132
         try { IdlePause.Tick(this, Playing()); } catch (Exception e) { Loader.Log("idle_pause: " + e); }   // PAD-2164

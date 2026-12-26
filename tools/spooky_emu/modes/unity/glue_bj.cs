@@ -60,6 +60,8 @@ public static class Glue {
         return typeof(Coils).GetFields(BindingFlags.Static | BindingFlags.Public).Where(f => f.FieldType == typeof(Coil)).Select(f => f.Name).ToList();
     }
     public static void FlippersKeepOff() { if (Warden.flippers_are_enabled) Warden.disable_flippers(); }
+    // PAD-2373: a remote button, as the board's own answer sets one of these switches
+    public static void SetSwitch(int n, bool on) { global::Switches.actually_set_hw_switch_state(n, on); }
     public static bool SwitchHeld(int n) { var s = global::Switches.get_switch_by_number(n); return s != null && s.isActive; }
     const int SearchKey = 1675001;          // our request in the game's own list of ball search holds
     public static void SearchPause(bool on) {

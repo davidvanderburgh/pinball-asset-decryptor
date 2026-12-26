@@ -34,7 +34,7 @@ _MENU_HEAD_MID, _MENU_HEAD_H = 0.055, 40.0 / 768      # the built-in font 5 time
 _MENU_LINES_TOP, _MENU_LINES_IN = 0.118, 5.4
 _MENU_HINT_UP, _MENU_HINT_H = 0.065, 20.0 / 768        # 2.5 times its 8 px
 
-MODE_KEYS = ("panel_at", "title_at", "value_at", "timer_at", "picture_at", "video_at")
+MODE_KEYS = ("panel_at", "title_at", "value_at", "timer_at", "picture_at", "video_at", "video_end_at")
 MENU_KEYS = ("game_type_at", "game_type_title_at", "game_type_lines_at", "game_type_hint_at",
              "game_type_picture_at")
 #: every key the editor writes (progress lines' own boxes go in their progress line)
@@ -197,14 +197,17 @@ def mode_screen(form, title, folder="", scope="mode", defaults=None, geo=None):
     defaults = defaults or {}
     places = geo["panels"] if geo else PANEL_PLACES
     els = []
-    for key, fkey, kind, label in (("video_at", "video", "video", "Video"), ("picture_at", "picture", "picture", "Picture")):
+    for key, fkey, kind, label in (("video_at", "video", "video", "Video"), ("picture_at", "picture", "picture", "Picture"),
+                                   ("video_end_at", "video_end", "video", "End video")):
         f = (form.get(fkey) or "").strip()
         if scope != "mode" or not f:
             continue
         v, where = _get(form, title, key, scope)
         b = parse_box(v)
+        # PAD-2492: the end video takes the video's place until it has its own
+        else_at = parse_box(_get(form, title, "video_at", scope)[0]) if key == "video_end_at" else None
         els.append({"key": key, "kind": kind, "label": label, "parent": "", "set": bool(b), "where": where,
-                    "box": b or [0.0, 0.0, 100.0, 100.0], "file": _join(folder, f), "name": f})
+                    "box": b or else_at or [0.0, 0.0, 100.0, 100.0], "file": _join(folder, f), "name": f})
     word, wword = _get(form, title, "panel", scope)
     word = word or "middle"
     v, where = _get(form, title, "panel_at", scope)

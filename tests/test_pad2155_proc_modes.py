@@ -237,7 +237,7 @@ def test_the_tab_on_an_ap_game(_env, tmp_path, monkeypatch):
         s = w.state("modes")["apm"]
         assert s["on"] and s["ns"] == "apm" and s["maker"] == "American Pinball" and s["label"] == LABEL
         assert s["can_run"] and [m["name"] for m in s["modes"]] == ["Pop Rush", "Sling Spell"]
-        assert s["check"]["ok"] and not s["video_ok"]
+        assert s["check"]["ok"] and s["video_ok"]
         assert not (w.state("modes").get("spk") or {}).get("on")
         assert "spinner" in s["names"]["switches"] and "LetTheShowBegin" in s["names"]["sound"]
         assert s["build"]["iso"] == str(pkg) and os.path.basename(s["build"]["out"]) == pkg.name

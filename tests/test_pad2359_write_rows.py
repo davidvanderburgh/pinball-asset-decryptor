@@ -130,8 +130,8 @@ def test_write_to_ssd_rows_say_they_are_left_off(manufacturers_by_key, key):
     assert write_scan._ssd_left_off(mfr, False, rows) == rows
     assert write_scan._ssd_left_off(mfr, True, rows) == [
         ("My Mode  —  1.mode", "mode", write_scan.PENDING_SSD_OFF, "pending")]
-    stern = manufacturers_by_key["stern"]
-    assert write_scan._ssd_left_off(stern, True, rows) == rows
+    for whole in ("stern", "cgc"):          # their card writes carry everything (PAD-2504)
+        assert write_scan._ssd_left_off(manufacturers_by_key[whole], True, rows) == rows
 
 
 # ---- American Pinball: the loader and pad/ into the package's zip ---------------------------------------------------

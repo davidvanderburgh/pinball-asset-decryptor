@@ -1192,6 +1192,10 @@ def media_files(modes):
         for v in ms().board_pictures(m):               # PAD-2367: the progress board's
             if v not in out:
                 out.append(v)
+        for x in _lines(m, "sound_by_mode"):           # PAD-2492
+            w = x.split(None, 2)
+            if len(w) == 3 and media_kind(w[2]) and w[2] not in out:
+                out.append(w[2])
         for _secs, v in sound_marks(m):                # PAD-2366
             if media_kind(v) and v not in out:
                 out.append(v)
@@ -1216,6 +1220,9 @@ def lamp_rgb(h):
 def _lines(m, key):
     """A key written on several lines (shot_points, start_also, sound_at) -> its lines."""
     return [x.strip() for x in (m.get(key) or "").split("\n") if x.strip()]
+
+
+BY_MODE_WHICH = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music")   # pbmodes.h PM_SND_*, PM_BY_MUSIC
 
 
 def sound_marks(m):
@@ -1712,11 +1719,19 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
         if (m.get("sound_channel") or "fanfare") != "fanfare":
             out.append("sound_channel %d" % SOUND_CHANNELS.get(m["sound_channel"], 0))
         out += rule_lines(m, modes, port)           # PAD-2366
-        for k in ("music", "picture", "video"):
+        for x in _lines(m, "sound_by_mode"):        # PAD-2492: pbmodes.h's by_mode
+            w = x.split(None, 2)
+            if len(w) == 3 and w[1] in BY_MODE_WHICH:
+                which = BY_MODE_WHICH.index(w[1])
+                if w[2] in snd and w[1] != "music":
+                    out.append("by_mode %d %d %d" % (_whole(w[0], 0), which, snd[w[2]]))
+                elif media_kind(w[2]) == "sound_file":
+                    out.append("by_mode %d %d -1 %s" % (_whole(w[0], 0), which, media_name(w[2])))
+        for k in ("music", "picture", "video", "video_end"):
             v = (m.get(k) or "").strip()
             if v:
                 out.append("%s %s" % (k, media_name(v)))
-        for k in ("picture_at", "video_at", "panel_at", "title_at", "value_at", "timer_at"):    # PAD-2367: the last four
+        for k in ("picture_at", "video_at", "video_end_at", "panel_at", "title_at", "value_at", "timer_at"):    # PAD-2367: the last four
             w = [_whole(x, -1) for x in (m.get(k) or "").split()]
             if len(w) == 4 and all(0 <= x <= 100 for x in w):
                 out.append("%s %s" % (k, " ".join(str(x) for x in w)))

@@ -174,7 +174,7 @@ def test_spooky_round_trip_p3_zip_installs_onto_sd_card(manufacturers_by_key,
     r2 = _run_write(sp, z, extracted, out)
     assert r2.success, r2.summary
     log = r2.log_text()
-    assert "Format the game's SD card" in log
+    assert "Click Build / flash SD card" in log
     assert "Never replace single files on the card" in log
     assert "USB" not in log and "USB" not in r2.summary
     assert "SD card" in r2.summary

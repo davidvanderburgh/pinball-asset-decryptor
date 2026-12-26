@@ -5488,8 +5488,8 @@ PREVIEW_HELP["modes"]["Video Modes"] += [
         "- **Barrels of Fun and The Big Lebowski:** **Make the machine's files…** takes the game's update and makes "
         "the mode's folder. Pick that folder in the Video mode row of the Multi-boot tab, and the multi-boot "
         "update carries the mode.\n"
-        "- **A mode of your own on Barrels of Fun:** **New video mode** on the Modes tab makes a mode that plays "
-        "one. The game holds the ball while it plays, and Write puts it on with your other modes.\n"
+        "- **A mode of your own on Barrels of Fun, American Pinball or The Big Lebowski:** **New video mode** on "
+        "the Modes tab makes a mode that plays one. The game holds the ball while it plays, and Write puts it on with your other modes.\n"
         "- **American Pinball:** **Make the machine's files…** takes the game's code package and makes the same "
         "package with the mode in it.\n"
         "- **Pinball Brothers:** **Make the machine's files…** takes the game's update and makes a small update the "
@@ -5613,7 +5613,11 @@ JJP_MODES_HELP = [
         "- **Scoring shots**, **Points a shot**, **Seconds**, **Shots to complete** and "
         "**Completion bonus**: how it plays.\n"
         "- **Sounds**, **Lamps** and **Screen**: what it plays, lights and shows. "
-        "Leave one empty for the game's default.\n\n"
+        "Leave one empty for the game's default.\n"
+        "- **Sounds in other music modes**: a different sound or song in each music mode the game has. A mode keeps "
+        "the ones it started with.\n"
+        "- **Video when it ends**: a clip after the mode, however it ended. It stops early if another of your modes "
+        "starts.\n\n"
         "**Every mode of this game** holds defaults for all of them (the fonts, the "
         "colours, where the panel sits).",
     ]),
@@ -5667,6 +5671,10 @@ MODES_MORE_HELP = ("Screen, multiballs and challenge games", [
     "until the last ball drains. A ball the mode adds is launched for the player unless you turn that off.",
     "**A wizard mode** starts once the player has played the game modes you name. A picture board can show which "
     "ones are done.",
+    "**Sounds in other music modes** gives a mode a different sound or song in each music mode the game has. A mode "
+    "keeps the ones it started with.",
+    "**Video when it ends** plays a clip after the mode, however it ended. It stops early if another of your modes "
+    "starts, and the game's own bonus or tilt screen can cover it.",
     "**A challenge game** is a mode the player picks before a game: hold both flippers for 1.5 seconds while the "
     "game waits for a player. It can end the game when it ends, and keep its own high score table.",
     "The form shows only what the selected game can do.",

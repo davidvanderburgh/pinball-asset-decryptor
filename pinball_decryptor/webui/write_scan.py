@@ -660,7 +660,8 @@ def _ssd_left_off(mfr, direct, rows):
     Pinball: that write knows files, not which game version the drive holds)."""
     if not direct or not getattr(getattr(mfr, "capabilities", None), "direct_ssd", False):
         return rows
-    if getattr(mfr, "key", "") == "stern":              # parity: Stern's card write carries all of these
+    # parity: Stern's and Chicago Gaming's card writes carry all of these
+    if getattr(mfr, "key", "") in ("stern", "cgc"):
         return rows
     return [(what, kind, PENDING_SSD_OFF, tag) for what, kind, _status, tag in rows]
 

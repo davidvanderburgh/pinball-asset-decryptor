@@ -200,6 +200,36 @@ def _title_key(what):
     return probe
 
 
+def _mode_key(*keys):
+    """Keys of a mode file (tools/jjp_emu/MODES.md) that some title of the maker takes (PAD-2492)."""
+    def probe(mfr):
+        from pinball_decryptor.plugins import proc_modes
+        from pinball_decryptor.plugins.spooky import custom_modes as SM
+        if mfr.key == "stern":                  # parity: dispatch, Stern's mode runtime has its own file format
+            return mfr.current_era in ("spike2", "spike3")
+        if mfr.key == "jjp":                    # parity: dispatch, the JJP checker lists its keys itself
+            from pinball_decryptor.plugins.jjp import custom_modes as JM
+            return set(keys) <= {k[0] for k in JM.mk().KEYS}
+        if mfr.key in proc_modes.MAKERS:
+            M = proc_modes.maker(mfr.key)
+        elif mfr.key in ("spooky", "pb", "bof"):    # parity: dispatch, the makers with the shared checker
+            M = importlib.import_module("pinball_decryptor.plugins.%s.custom_modes" % mfr.key)
+        else:
+            return False
+        ports = [M.load_port(t["label"]) for t in M.titles()]
+        return any(p and not set(keys) & set(SM.mk().keys_not_here(p)) for p in ports)
+    return probe
+
+
+def _mode_video_mode(mfr):
+    """A video mode that a custom mode starts (PAD-1675, PAD-2492): the makers whose runtime plays one."""
+    if mfr.key == "stern":                      # parity: the video mode engine runs in Spike 2's and Spike 3's runtime
+        return mfr.current_era in ("spike2", "spike3")
+    if mfr.key not in ("jjp", "spooky", "pb", "bof", "ap", "dp"):  # parity: no other runtime can draw a whole screen
+        return False
+    return importlib.util.find_spec("pinball_decryptor.plugins.%s.video_modes" % mfr.key) is not None
+
+
 def _longer_sounds(mfr):
     c = mfr.capabilities
     return bool(c.replace_audio and (mfr.audio_grows() or not mfr.audio_forces_length_match()))
@@ -343,6 +373,12 @@ CORE_ROWS = [
     # .stock files on every maker but Stern (tools/jjp_emu/MODES.md)
     ("Change the game's own modes", lambda m: _on(m, "spike2", "spike3", jjp=True, ap=True, dp=True, spooky=True,
                                                   pb=True, bof=True)),
+    # PAD-2492: what a custom mode's file can say (tools/jjp_emu/MODES.md)
+    ("Start after the game's modes", _mode_key("start_all")),
+    ("Mode sounds by music mode", _mode_key("sound_by_mode")),
+    ("Picture or clip in a mode", _mode_key("picture", "video")),
+    ("Clip at the end of a mode", _mode_key("video_end")),
+    ("Video mode from a custom mode", _mode_video_mode),
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3")),
@@ -403,6 +439,11 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Flash", {"AP", "BoF", "DP", "PB", "Pedretti"},
+     "these games update from a USB stick, so there is no card to flash (PAD-2504)"),
+    ("Direct card access", {"Spooky"},
+     "Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update "
+     "from a USB stick (PAD-2504)"),
     ("Machine screen", {"CGC"},
      "the machine's Linux tells only the game itself which picture is on show, so nothing else can read it (PAD-2503)"),
     ("Multi-boot", {"Pedretti"},
@@ -468,6 +509,16 @@ CANT = [
                                 "Video source search", "Random clips")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))
 ] + [
+    (row, {"CGC", "Pedretti", "Spike 1"}, why) for row, why in (
+        ("Start after the game's modes", "a mode of ours can't read which of the game's own modes were played there"),
+        ("Mode sounds by music mode", "a mode of ours can only play the game's own sounds there, and there are no music modes"),
+        ("Picture or clip in a mode", "a mode's words are drawn as dots over the game's own display, with no pictures or clips"),
+        ("Clip at the end of a mode", "a mode's words are drawn as dots over the game's own display, with no pictures or clips"))
+] + [
+    ("Video mode from a custom mode", {"Pedretti", "Spike 1"},
+     "a mode of ours can't draw a whole screen or read the flipper buttons there"),
+    ("Video mode from a custom mode", {"CGC"},
+     "one video mode fits on a Chicago Gaming card, and the game's own lit shot or ball hold starts it, not a custom mode"),
     ("Animated pictures", {"JJP", "PB", "Pedretti", "DP", "CGC", "Spike 1"},
      "they play in a layout file of the game, and these games have none"),
     ("See it in the game", {"Spike 1"},

@@ -370,6 +370,8 @@ KEYS = collections.OrderedDict([
     ("sound_channel", ("fanfare", "fx", "speech", "music")), ("sound_like", "sound"), ("music_like", "sound"),
     ("music", "sound_or_file"), ("picture", "picture_file"), ("picture_at", "box"),
     ("video", "video_file"), ("video_at", "box"), ("video_loop", ("yes", "no")),
+    # PAD-2492: a clip after the mode has ended, and other sounds in the operator's music modes 2 to 8
+    ("video_end", "video_file"), ("video_end_at", "box"), ("sound_by_mode", "sound_by_mode"),
     ("lamps", "lamps"), ("lamp_color", "rgb"),
     ("lamp_blink", "int"), ("font_title", "font"), ("font_value", "font"), ("font_timer", "font"),
     ("title_color", "rgba"), ("value_color", "rgba"), ("timer_color", "rgba"), ("panel_color", "rgba"),
@@ -427,7 +429,8 @@ KEYS = collections.OrderedDict([
     ("online", "online"),
 ])
 #: keys a mode file may give on several lines, and how many lines the runtime takes (PAD-1508)
-REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "progress": 32, "setting": 16, "online": 8}
+REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "progress": 32, "setting": 16, "online": 8,
+              "sound_by_mode": 16}
 #: title.cfg keys given on several lines (PAD-1515)
 TITLE_REPEATABLE = ("screen_move", "screen_hide", "stock_setting", "attract_item", "practice_row")
 #: start_on words -> the game's Hook<...>::list each one needs (jjpmodes.c EVENTS)
@@ -1247,6 +1250,8 @@ def check_value(kind, v, port=None):
         return None if v in kind else "must be one of %s" % ", ".join(kind)
     if kind == "int":
         return None if _INT.match(v) else "must be a whole number"
+    if kind == "sound_by_mode":   # PAD-2492
+        return by_mode_value_problem(v, lambda k, s: check_value(k, s, port))
     if kind == "sound_files":     # PAD-1948: sound files of the mode folder its code plays (jm_sound)
         if len(words) > 48:
             return "takes up to 48 files"
@@ -1356,9 +1361,48 @@ def _whole(v, default=0):
     return int(v) if _INT.match(v) else default
 
 
+#: PAD-2492: the sounds a sound_by_mode line may change, and the highest music mode (1 is the plain keys' own)
+BY_MODE_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music")
+BY_MODE_MAX = 8
+
+
+def parse_by_mode(v):
+    """A sound_by_mode value, ``<music mode> <which sound> <file or game sound>`` -> (mode, key, sound), or None."""
+    w = (v or "").split(None, 2)
+    if len(w) < 3 or not _INT.match(w[0]) or not 2 <= int(w[0]) <= BY_MODE_MAX or w[1] not in BY_MODE_KEYS:
+        return None
+    return int(w[0]), w[1], w[2].strip()
+
+
+def by_mode_lines(m):
+    """[(music mode, key, sound)] of a mode's sound_by_mode lines (PAD-2492)."""
+    return [r for r in (parse_by_mode(x) for x in (m.get("sound_by_mode") or "").split("\n")) if r]
+
+
+def by_mode_value_problem(v, check):
+    """What is wrong with a sound_by_mode value, or None. *check(kind, sound)* is the title's own sound check."""
+    r = parse_by_mode(v)
+    if r is None:
+        return "must be <music mode, 2 to %d> <%s> <file or game sound>" % (BY_MODE_MAX, " or ".join(BY_MODE_KEYS))
+    p = check("sound_file" if r[1] == "music" and not r[2].startswith("se_") else "sound_or_file", r[2])
+    return "%s %s" % (r[1], p) if p else None
+
+
+def by_mode_problems(fn, m, mode_dir=None):
+    """PAD-2492: the same sound given twice for one music mode, and files that are not there."""
+    out, seen = [], set()
+    for mode, key, snd in by_mode_lines(m):
+        if (mode, key) in seen:
+            out.append("%s: sound_by_mode gives %s twice for music mode %d" % (fn, key, mode))
+        seen.add((mode, key))
+        if mode_dir and is_sound_file(snd) and "/" not in snd and not os.path.isfile(os.path.join(mode_dir, snd)):
+            out.append("%s: sound_by_mode %d %s = %s, but there is no %s in the mode folder" % (fn, mode, key, snd, snd))
+    return out
+
+
 def spike2_rule_problems(fn, m, mode_dir=None):
     """PAD-1508: what Spike 2's rules need of the rest of a mode file."""
-    out = []
+    out = by_mode_problems(fn, m, mode_dir)              # PAD-2492
     for line in (m.get("sound_at") or "").split("\n"):
         w = line.split(None, 1)
         if mode_dir and len(w) == 2 and is_sound_file(w[1].strip()) and not os.path.isfile(os.path.join(mode_dir, w[1].strip())):
@@ -1563,9 +1607,10 @@ def check_modes(mode_dir, port=None):
                 m[k] = m[k] + "\n" + v   # every line, newline-joined (PAD-1508)
                 continue
             m[k] = v
-        for k in ("sound_start", "sound_shot", "sound_end", "sound_complete", "music", "picture", "video", "progress_picture"):
+        for k in ("sound_start", "sound_shot", "sound_end", "sound_complete", "music", "picture", "video", "video_end",
+                  "progress_picture"):
             v = m.get(k, "")
-            if v and (k in ("music", "picture", "video", "progress_picture") or is_sound_file(v)) and media_kind(v) \
+            if v and (k in ("music", "picture", "video", "video_end", "progress_picture") or is_sound_file(v)) and media_kind(v) \
                     and "/" not in v and not os.path.isfile(os.path.join(mode_dir, v)):
                 problems.append("%s: %s = %s, but there is no %s in the mode folder" % (fn, k, v, v))
         for key in ("sound_files", "music_files"):     # PAD-2040: music_files, its code's other music (jm_music)

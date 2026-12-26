@@ -54,7 +54,7 @@ FORM_RULES = frozenset("""
 #: ``video_mode`` are file names (what is in the files counts instead).
 KEY_LOOKS = frozenset("""
     name title sound_start sound_shot sound_end sound_complete sound_channel sound_like music_like music picture
-    picture_at video video_at video_loop lamps lamp_color lamp_blink font_title font_value font_timer title_color
+    picture_at video video_at video_loop video_end video_end_at sound_by_mode lamps lamp_color lamp_blink font_title font_value font_timer title_color
     value_color timer_color panel_color panel panel_at title_at value_at timer_at game_sounds music_duck hud sound_at
     sound_files music_files sound_shot_every lamp_pattern progress progress_picture progress_at progress_seconds
     score_table score_table_title score_table_picture score_table_picture_at score_table_at score_table_panel_color

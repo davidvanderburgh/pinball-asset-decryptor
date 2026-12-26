@@ -25,6 +25,9 @@
 #   C  power-up: RIGHT, START -> image 1 is the game, its size recorded
 #   D  power-up: LEFT, START -> back to image 0, image 1 untouched
 #   E  power-up, no button: the countdown boots the remembered choice
+#   S  (a multi-boot whose image 1 keeps its own settings and scores, PAD-2500) each game finds its own again at
+#      every power-up, the price follows the machine, and NEXT=<a later multi-boot .fun> installed over it, as an
+#      update of the multi-boot is, changes neither
 #   F  the stock .fun installed again: the menu, its files and the hook are gone
 set -u
 STOCK=${1:?stock .fun}
@@ -154,6 +157,32 @@ boot C2 22 14 >/dev/null
 boot E
 check "E no button: the countdown boots the remembered image 1" "game_is pad_image1.bin"
 check "E ...from the menu's own countdown" "grep -q 'countdown expired' $P/bofselect.log"
+# S (PAD-2500) - own settings and scores, and an updated multi-boot over the old one ----------
+if grep -q '^scores=1|' $P/images.conf; then
+    U=$H/.local/share/godot/app_userdata/GDCraze
+    played() {       # played <score> <balls> <price> - what a game leaves behind in its folder
+        echo "$1" > $U/user_data.dat
+        printf '[gameplay]\nballs=%s\n\n[pricing]\nprice=%s\n' "$2" "$3" > $U/user_settings.cfg
+    }
+    finds() { [ "$(cat $U/user_data.dat)" = "$1" ] && grep -qx "balls=$2" $U/user_settings.cfg && grep -qx "price=$3" $U/user_settings.cfg; }
+    mkdir -p $U
+    played house-100 3 1
+    boot S1
+    check "S image 1 starts with a copy of the machine's settings and scores" "game_is pad_image1.bin && finds house-100 3 1"
+    played own-200 5 2
+    boot S2 15 14
+    check "S image 0 has its own score and balls, and the new price" "game_is GDCraze.x86_64 && finds house-100 3 2"
+    program0() { md5sum < $H/extracted/decrypt/GDCraze.x86_64; stat -c %Y $H/extracted/decrypt/GDCraze.x86_64; }
+    WAS0=$(program0)        # and its date: BoF's versions are dates, and a build can differ in nothing else
+    usb_install "${NEXT:-$MULTI}"
+    [ -z "${NEXT:-}" ] || check "S the later multi-boot brought image 0's new program and left image 1's" \
+        "[ \"\$(program0)\" != \"$WAS0\" ] && [ \"\$(md5sum < $H/extracted/decrypt/pad_image1.bin | cut -d' ' -f1)\" = \"$IMG1_MD5\" ]"
+    boot S3 22 14
+    check "S after it image 1 still has its own score and balls" "game_is pad_image1.bin && finds own-200 5 2"
+    boot S4 15 14
+    check "S ...and image 0 still has its own" "game_is GDCraze.x86_64 && finds house-100 3 2"
+    grep 'scores:' $P/padselect.log | sed 's/^/   padselect.log: /'
+fi
 # G (PAD-1585) - the update guard: a normal update over the menu is refused ----------------
 # H (PAD-1677) ---------------------------------------------------------------------
 # a multi-boot update carrying a video mode (mkbofmulti --video-mode): the game is started with the runtime preloaded

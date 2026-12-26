@@ -1290,7 +1290,7 @@ class VideoModesTab(VmMachineMixin, TabService):
     #: PAD-1761: the machine a manufacturer's project is made for (Stern by its Spike generation; the dot-matrix
     #: machines are one). JJP and Spooky titles come in as a place and name theirs there.
     _HOME = {"stern": {"spike2": "spike2", "spike3": "spike3", "spike1": "dots", "sam": "dots", "whitestar": "dots"},
-             "cgc": "dots", "bof": "bof", "pb": "pb", "dp": "dp", "ap": "ap"}
+             "cgc": "dots", "pedretti": "dots", "bof": "bof", "pb": "pb", "dp": "dp", "ap": "ap"}
 
     def _home_machine(self):
         """The one machine the tab works for, off the manufacturer (and era) picked in the header; "" when it can't
@@ -1305,9 +1305,16 @@ class VideoModesTab(VmMachineMixin, TabService):
     WRITE_NOTE = ("Write builds the video mode into the card. A card takes one video mode: the first in the "
                   "project, by name.")
 
+    PEDRETTI_NOTE = ("Write builds the video mode into the update for Tales of the Arabian Nights. An update takes one "
+                     "video mode: the first in the project, by name. Every third ball in the Bazaar eject starts it. "
+                     "Funhouse 2.0 cannot play video modes.")
+
     def _write_note(self):
         mfr = getattr(self.window, "current_mfr", None)
         key = getattr(mfr, "key", "") or ""
+        # parity: dispatch, one of its two games plays video modes (PAD-2510)
+        if key == "pedretti":
+            return self.PEDRETTI_NOTE
         # parity: dispatch, only Spike 1 and Chicago Gaming need this write note
         if key == "cgc" or (key == "stern" and (getattr(mfr, "current_era", "") or "") == "spike1"):
             return self.WRITE_NOTE

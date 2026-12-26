@@ -403,13 +403,13 @@ def test_same_build_container_names_the_card_that_is_not_stern(
     release = {"files": {"turtles_pro/image.bin": [
         len(bank), hashlib.md5(bank).hexdigest()[:stock_prints.FILE_DIGITS]]}}
     monkeypatch.setattr(stock_prints, "release_for",
-                        lambda name, table=None: release)
+                        lambda name, table=None, paths=(): release)
     snd = _named(dict(compare_cards(a, b))["Sounds"])
     assert "both are build 1.58.0" in snd["Container bytes"]
     assert ("image B's sounds were replaced (A's are Stern's)"
             in snd["Container bytes"])
     monkeypatch.setattr(stock_prints, "release_for",
-                        lambda name, table=None: None)
+                        lambda name, table=None, paths=(): None)
     snd = _named(dict(compare_cards(a, b))["Sounds"])
     assert "one card's sounds were replaced" in snd["Container bytes"]
 

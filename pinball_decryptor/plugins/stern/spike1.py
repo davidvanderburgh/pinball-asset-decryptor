@@ -827,11 +827,34 @@ def _load_wav(path):
     return a.reshape(-1, ch), rate
 
 
+def resampled_len(n, src_rate, dst_rate):
+    """How many frames :func:`_resample` makes of *n*."""
+    if src_rate == dst_rate or not n:
+        return n
+    return max(1, int(round(n * dst_rate / src_rate)))
+
+
+def body_refs(master):
+    """``{body offset: how many tracks of the card's sounds play it}``."""
+    refs = {}
+    for r in master["records"]:
+        for t in r["tracks"]:
+            refs[t[0]] = refs.get(t[0], 0) + 1
+    return refs
+
+
+def length_is_fixed(rec, track, refs):
+    """Must a replacement for this *track* of *rec* keep the original's length?  Yes for one layer of a sound that plays
+    several bodies at once (layered music: the layers must stay the same length to stay in time), and for a body two
+    sounds share (both would change).  *refs*: :func:`body_refs`."""
+    return len(rec["tracks"]) > 1 or refs.get(rec["tracks"][track][0], 0) > 1
+
+
 def _resample(a, src_rate, dst_rate):
     import numpy as np
     if src_rate == dst_rate or not len(a):
         return a
-    n_out = max(1, int(round(len(a) * dst_rate / src_rate)))
+    n_out = resampled_len(len(a), src_rate, dst_rate)
     x = np.arange(n_out, dtype=np.float64) * (src_rate / dst_rate)
     i0 = np.minimum(x.astype(np.int64), len(a) - 1)
     i1 = np.minimum(i0 + 1, len(a) - 1)
@@ -1030,6 +1053,9 @@ def write_image(original_path, assets_dir, output_path, log=None,
             "and no edited text — the build will be an unmodified copy of "
             "the original image", "warning")
 
+    grow = _grow_check(assets_dir)
+    _check_card(original_path, assets_dir, changed, grow, video_mode, log)
+
     # Everything from the copy on owns the output file: on cancel or error
     # remove it, so no multi-GB partial/unpatched copy is left looking like
     # a finished build.  (Before the copy nothing has been written, so an
@@ -1037,13 +1063,25 @@ def write_image(original_path, assets_dir, output_path, log=None,
     try:
         return _write_image_inner(original_path, output_path, changed, gains,
                                   log, progress, cancel, phase, text_edits,
-                                  pictures, grow=_grow_check(assets_dir))
+                                  pictures, grow=grow)
     except BaseException:
         try:
             os.remove(_lp(output_path))
         except OSError:
             pass
         raise
+
+
+def _check_card(card, assets_dir, changed, grow, modes, log):
+    """PAD-2515: refuse a card of another game, or one the build does not fit, before it is copied."""
+    from . import spike1_room as R
+    why = R.check(card, assets_dir, R.staged_sounds(changed, grow), modes=modes)
+    if why and R.too_big(why) and not R.can_grow():
+        # nothing can go on longer here, so nothing is too big
+        log("  note: this computer can't add longer sounds to a card, so they are cut to the original's length")
+        return
+    if why:
+        raise Spike1Error(why)
 
 
 def _grow_check(assets_dir):
@@ -1151,10 +1189,7 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
         writes = []          # [(disk_offset, bytes)]
         body_seen = {}       # body_off -> idx that patched it
         longer = []          # PAD-2161: bodies that go in at their own length
-        body_refs = {}       # body_off -> how many tracks point at it
-        for r in master["records"]:
-            for t in r["tracks"]:
-                body_refs[t[0]] = body_refs.get(t[0], 0) + 1
+        refs = body_refs(master)
         patched = 0
         skipped = []
         items = sorted(changed.items())
@@ -1179,14 +1214,10 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
                 rep, rep_rate = _load_wav(wav_path)
                 rep = _mix_channels(_resample(rep, rep_rate, rate), ch)
                 # PAD-2161: a replacement plays at its own length unless the
-                # project cuts it.  Not for one layer of a sound that plays
-                # several bodies at once (layered music: the layers must
-                # stay the same length to stay in time), nor for a body two
-                # sounds share (both would change).
+                # project cuts it or the card needs it kept.
                 own = (grow is not None and len(rep) != frames
                        and grow(wav_path))
-                if own and (len(rec["tracks"]) > 1
-                            or body_refs.get(body_off, 0) > 1):
+                if own and length_is_fixed(rec, track, refs):
                     log("  note: %s keeps the original's length: it is one "
                         "layer of a sound that plays several at once, or "
                         "another sound uses the same audio" % name)

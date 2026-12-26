@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""cgcview.py --rig cgc|cgcpf --slot N [--title T] - the game's picture in a
-window, for both Chicago Gaming rigs.
+"""cgcview.py --rig cgc|cgcpf|pedretti --slot N [--title T] - the game's picture in a
+window, for both Chicago Gaming rigs and Pedretti's.
 
 The game draws into a file (cgcshim.so's $CGC_RIG/fb, pfshim.so's io/fb.bin);
 this shows that file, and gives the window the switch window's keys
@@ -29,7 +29,8 @@ import cgcboard  # noqa: E402
 import gamekeys  # noqa: E402
 
 KILL = {"cgc": os.path.join(HERE, "killgame.sh"),
-        "cgcpf": os.path.join(TOOLS, "cgcpf_emu", "killgame.sh")}
+        "cgcpf": os.path.join(TOOLS, "cgcpf_emu", "killgame.sh"),
+        "pedretti": os.path.join(TOOLS, "pedretti_emu", "killgame.sh")}
 #: SDL scancode -> the browser's KeyboardEvent.code (the keymap's names)
 SCANCODES = {40: "Enter", 41: "Escape", 42: "Backspace", 43: "Tab", 44: "Space", 45: "Minus",
              46: "Equal", 72: "Pause", 79: "ArrowRight", 80: "ArrowLeft", 81: "ArrowDown",

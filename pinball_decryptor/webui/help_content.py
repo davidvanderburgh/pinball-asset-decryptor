@@ -2535,8 +2535,8 @@ HELP_CONTENT = {
          "from the extract baseline, from every session, not just today's.\n\n"
          "- Sounds are re-encoded; videos, pictures and text are patched in, on most "
          "games at the same size, so the build drops in for the original.\n"
-         "- On Stern Spike 2, videos and lengthened sounds go on at full size, in the "
-         "free room on the games partition ([SD card size](#sd-card-size-stern-spike-2)).\n"
+         "- On Stern Spike 2 and Spike 3, videos and lengthened sounds go on at full size, in the "
+         "free room on the games partition ([SD card size](#sd-card-size-stern-spike-2-and-spike-3)).\n"
          "- **Modified Files** is only a preview; no need to wait for its scan."),
         ("Building again",
          "A rebuild onto this app's own untouched build **updates it in place**: only "
@@ -2562,7 +2562,7 @@ HELP_CONTENT = {
          "your changes, the other games and the menu are copied as they were. To "
          "change another game, build its own image and put it on from the Multi-boot "
          "tab (point its row at your build, update in place)."),
-        ("SD card size (Stern Spike 2)",
+        ("SD card size (Stern Spike 2 and Spike 3)",
          "Videos and grown sounds go onto the card's **games partition**, which has only "
          "the room Stern left: a few hundred MB on a stock 8 GB card.\n\n"
          "If your machine's SD card is bigger, pick its size under **SD card size**, "
@@ -2576,7 +2576,14 @@ HELP_CONTENT = {
          "- Only bigger sizes are offered, and one smaller: see below. Multi-boot cards "
          "are sized on the Multi-boot tab. Not on macOS yet. A direct write and Port + "
          "build keep each card's own size.\n\n"
-         "### Smaller 16 GB card\n"
+         "### Spike 3\n"
+         "Stern's Spike 3 cards are all 64 GB. Build for a 128 GB or 256 GB card to give "
+         "the games partition about 62 GB or 186 GB more.\n\n"
+         "- Flashing takes about two or four times as long, because the whole image is "
+         "written, empty room included.\n"
+         "- The first image on a Spike 3 multi-boot card sets that card's size, so build "
+         "that one for the bigger card to fit more games.\n\n"
+         "### Smaller 16 GB card (Spike 2)\n"
          "Stern's 16 GB image (James Bond 1.06, Jaws, Rush...) is 15.49 GB, and some "
          "SD cards sold as 16 GB hold a little less, so it won't fit them. **Smaller "
          "16 GB card** builds a 14.82 GB image instead: the games partition gives up "
@@ -2586,13 +2593,13 @@ HELP_CONTENT = {
          "- Each build is made whole from the original, never updated in place.\n"
          "- The Build / flash dialog points at it when a 16 GB image won't fit the "
          "SD card you picked.\n\n"
-         "### 64 GB card\n"
+         "### 64 GB card (Spike 2)\n"
          "For a project too big for Stern's 32 GB card, mostly video. **64 GB card** "
          "builds a 60.72 GB image, which fits any SD card sold as 64 GB. Stern ships "
          "no 64 GB Spike 2 card: this is the 32 GB card with a games partition 30 GB "
          "bigger.\n\n"
          "A build too big for 32 GB says so and offers this size.\n\n"
-         "### Make the image as small as it can be\n"
+         "### Make the image as small as it can be (Spike 2)\n"
          "A finished image still carries all the free room on its games partition: "
          "gigabytes on a card built for a bigger SD card. Tick **Make the image as "
          "small as it can be**, under SD card size, and once everything is on the "
@@ -3599,6 +3606,53 @@ HELP_CONTENT = {
         ("Good to know",
          "- After you change sounds but not their length, the next **Start** begins from "
          "the last boot. Pulp Fiction, multi-boot cards and Macs always boot in full.\n"
+         "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
+         "in its service menu.\n"
+         "- **Stop** ends the game and closes the playfield; so does closing the "
+         "game's window.\n"
+         "- The game keeps its settings and high scores between runs, as a machine does."),
+    ],
+    "Emulate Pedretti": [
+        ("What it runs",
+         "Runs the real Pedretti Gaming game on this PC, in its own window. The emulator "
+         "stands in for the machine's boards, with the balls in the trough.\n\n"
+         "| Game | Runs here |\n"
+         "|---|---|\n"
+         "| Tales of the Arabian Nights | Yes |\n"
+         "| Funhouse 2.0 | No: it is built for a different computer |"),
+        ("Getting started", [
+            "Pick the game's update (`update.zip`): the one from Pedretti Gaming, or one "
+            "you built with this app. The file is only read.",
+            {"flow": [
+                {"icon": "file", "title": "Pick", "text": "the game's `update.zip`"},
+                {"icon": "play", "title": "Start",
+                 "text": "it unpacks the first time, then loads in seconds"}]},
+            "- The unpacked game is kept, so the same file starts quickly again. "
+            "**Cache…** beside Browse… shows and deletes them.\n"
+            "- An update you built plays with your changes in it.\n"
+            "- While a game is starting, **Start** is **Cancel**.",
+        ]),
+        ("Playing", [
+            "The virtual playfield opens beside the game. The switches and lamps are "
+            "lists, because the game ships no playfield picture.",
+            {"flow": [
+                {"icon": "play", "title": "Start", "text": "Start serves a ball"},
+                {"icon": "up", "title": "Plunge", "text": "F fires it into play"},
+                {"icon": "grip", "title": "Hit", "text": "press the switches it would hit"},
+                {"icon": "down", "title": "Drain", "text": "D sends it back to the trough"}]},
+            "- There is no ball physics. Hold a switch with the mouse; hold the right "
+            "button on one to rip it (a spinner spinning).\n"
+            "- Closed the playfield? **Playfield window** brings it back.\n\n"
+            "### Keys (playfield or game window focused)\n"
+            "| Key | Does |\n"
+            "|---|---|\n"
+            "| Arrow keys | flippers |\n"
+            "| 1 | Start |\n"
+            "| 5 | coin |\n"
+            "| F / D | plunge / drain |\n"
+            "| Pause or F9 | freeze the game |",
+        ]),
+        ("Good to know",
          "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
          "in its service menu.\n"
          "- **Stop** ends the game and closes the playfield; so does closing the "
@@ -5684,7 +5738,11 @@ MODES_MORE_HELP = ("Screen, multiballs and challenge games", [
     "**Video when it ends** plays a clip after the mode, however it ended. It stops early if another of your modes "
     "starts, and the game's own bonus or tilt screen can cover it.",
     "**A challenge game** is a mode the player picks before a game: hold both flippers for 1.5 seconds while the "
-    "game waits for a player. It can end the game when it ends, and keep its own high score table.",
+    "game waits for a player. It can end the game when it ends.",
+    "**A high score table** keeps the best scores of one mode, with the players' initials, after the power goes off "
+    "too. It shows while the game waits for a player. Each player's best run in a game counts, but a practice game "
+    "does not. For a mode the player picks before a game, only those games count. Set the number of places to 0 for "
+    "no table.",
     "The form shows only what the selected game can do.",
 ])
 

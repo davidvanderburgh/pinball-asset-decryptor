@@ -17,6 +17,12 @@
  * two of its game loop's hooks (vmc_z5_loop, vmc_z5_post_sleep: the game's tasks stand still, its 1 ms IRQ still ends
  * every coil pulse) with its flippers off by its own sys_flippers_off, and drawn the same way at drmModeSetCrtc.
  *
+ * Pedretti's Tales of the Arabian Nights (VMC_ENGINE_Z5_A64, PAD-2510) is that engine built for a 64-bit Raspberry Pi.
+ * The app has no compiler for it, so one library is built once (tools/pedretti_emu/modes/build_totan.py) and holds the
+ * custom modes too (padrules_z5.c, which opens it: vmc_ped_start, and calls it once a frame: vmc_ped_frame). There the
+ * project's video mode is data (struct vmc_block, written by plugins/pedretti/video_modes.py), the program exports its
+ * names, and the picture going out is found in the program's own list of them instead of by wrapping libdrm.
+ *
  * What lights one (VMC_LIGHT_EVERY): Medieval Madness's own video mode (below); the other three have none to take over
  * (Attack From Mars's SAUCER ATTACK is a random scoop award played on the spot), so every VMC_LIGHT_EVERYth ball a
  * player puts in the title's hold, counted from the game's start, starts one.
@@ -103,6 +109,9 @@ static int vmc_replay, vmc_nhold, vmc_held;
 #ifndef VMC_ENGINE_Z5
 #define VMC_ENGINE_Z5 0                 /* 1: Cactus Canyon's pin (CGC's own engine), 0: emumm (a 6809 and the ROM) */
 #endif
+#ifndef VMC_ENGINE_Z5_A64
+#define VMC_ENGINE_Z5_A64 0             /* 1: with VMC_ENGINE_Z5, Pedretti's 64-bit pp */
+#endif
 #ifndef VMC_LIGHT_EVERY
 #define VMC_LIGHT_EVERY 0               /* 0: the game's own video mode lights ours; N: every Nth ball in the hold */
 #endif
@@ -110,6 +119,28 @@ static int vmc_replay, vmc_nhold, vmc_held;
 #define VMC_DMD_CELL VMC_DMD_PITCH      /* one lamp of the remake's grid: 5 on Cactus Canyon's 256 x 64 panel */
 #endif
 #define VMC_MAX_PLAYERS 4
+
+#if VMC_ENGINE_Z5_A64
+/* the project's video mode, as data: this, then the bands (phase, rows: two int32 each), the pays, the pack, the dots
+ * picture set, each from a multiple of 16 (plugins/pedretti/video_modes.py block()) */
+struct vmc_block { char mark[4]; uint32_t len; int32_t band_top; uint32_t nbands, npays, pack_len, set_len, spare;
+                   char slug[64], title[64]; };
+static const struct vmc_block *vmc_blk;
+static const int32_t *vmc_blk_bands, *vmc_blk_pays;
+static const uint8_t *vmc_blk_pack, *vmc_blk_set;
+#define VMC_SLUG (vmc_blk->slug)
+#define VMC_TITLE (vmc_blk->title)
+#define VMC_BAND_TOP (vmc_blk->band_top)
+#define VMC_NPAYS ((int)vmc_blk->npays)
+#define VMC_PAYS vmc_blk_pays
+#define VMC_PACK vmc_blk_pack
+#define VMC_PACK_LEN (vmc_blk->pack_len)
+#define VMC_SET vmc_blk_set
+#define VMC_SET_LEN (vmc_blk->set_len)
+#else
+#define VMC_PACK_LEN ((uint32_t)sizeof VMC_PACK)
+#define VMC_SET_LEN ((uint32_t)sizeof VMC_SET)
+#endif
 
 /* the program's own functions and memory, found by name */
 typedef int (*vmc_int_fn)(void);
@@ -121,24 +152,48 @@ static vmc_int_fn vmc_spi_errors, vmc_menu_active;
 #if VMC_ENGINE_Z5
 typedef uint32_t (*vmc_nvr_fn)(int, int);
 typedef uint8_t *(*vmc_ptr_fn)(void);
-static vmc_pf_fn vmc_sw_get;            /* z5_sw_get(input): the logical state the game reads, 1 = active */
+#if VMC_ENGINE_Z5_A64
+typedef uintptr_t vmc_word;
+static vmc_pf_fn vmc_swmap_fn, vmc_flip_get; /* a WPC linear number to its input; a flipper button by its own number */
+typedef uint8_t *(*vmc_buf_fn)(int);
+static vmc_buf_fn vmc_buffer;           /* drm_get_buffer(0..2): the memory of a screen picture */
+static uint8_t *vmc_z5;
+#define VMC_Z5_HOOKS (0x60000 + 28848)  /* in "z5": the three hooks */
+#define VMC_Z5_FLIPS 0x6a
+#define VMC_Z5_TILT 0x16c
+#else
+typedef uint32_t vmc_word;
 static int32_t *vmc_swmap;              /* z5_sw_wms_to_cgc_map[WPC linear number]: the input, -1 for none */
+#define VMC_Z5_FLIPS 0x4e
+#define VMC_Z5_TILT 0x11c
+#endif
+#define VMC_Z5_OVER (VMC_Z5_TILT + 1)
+#define VMC_Z5_UP (VMC_Z5_TILT + 3)
+static vmc_pf_fn vmc_sw_get;            /* z5_sw_get(input): the logical state the game reads, 1 = active */
 static vmc_nvr_fn vmc_nvram_read;       /* nvram_read(0x44, 1): the players in this game */
 static vmc_ptr_fn vmc_scores;           /* NVP_get_scores(): 16 bytes a player, the score an int64 first */
 static vmc_void_fn vmc_flips_off, vmc_flips_on, vmc_irq, vmc_zero_cross;
 static vmc_loop_fn vmc_real_loop, vmc_real_post_sleep;
-static uint32_t *vmc_hooks;             /* z5_gameloop's hooks: game_gameloop, ..._post_flip, ..._post_sleep */
-static uint32_t vmc_loop_fn_at, vmc_flip_fn_at, vmc_sleep_fn_at;
+static vmc_word *vmc_hooks;             /* z5_gameloop's hooks: game_gameloop, ..._post_flip, ..._post_sleep */
+static vmc_word vmc_loop_fn_at, vmc_flip_fn_at, vmc_sleep_fn_at;
 static uint8_t *vmc_sysv;               /* "sys": the game's state (+0x4e flippers on, +0x11c tilt, +0x11d game over,
-                                           +0x11f player up, +0x112 the task loop's heartbeat: below) */
+                                           +0x11f player up, +0x112 the task loop's heartbeat: below; VMC_Z5_*) */
 static int vmc_flips_were_on;
 /* sys_exec (the game's task loop) zeroes sys+0x112 every pass; its 1 ms IRQ adds one every 8 ms and, at 128 (about a
  * second), calls fatal(ER_EXEC_LOCKUP_DETECTED_BY_IRQ, 8074) - so a play that holds the tasks still beats it itself */
+#if VMC_ENGINE_Z5_A64
+#define VMC_Z5_EXEC_ALIVE 0x162
+#else
 #define VMC_Z5_EXEC_ALIVE 0x112
+#endif
 /* the switch edges its IRQ debounces for the task loop to act on, measured against sw_logical (one byte a column, the
  * ninth the cabinet: Start, the flipper buttons). While a play runs they are dropped: Start is our Action button, and a
  * press the game acted on after the play would add a player (found on the rig: 2 players became 3) */
+#if VMC_ENGINE_Z5_A64
+#define VMC_Z5_SW_BYTES 8                /* no ninth here */
+#else
 #define VMC_Z5_SW_BYTES 9
+#endif
 static uint8_t *vmc_sw_edges[3];        /* sw_1_hit, sw_valid_hit, sw_return */
 #else
 static vmc_sys_fn vmc_get_sys;
@@ -148,12 +203,14 @@ static uint8_t *vmc_ram;                /* CPU1Memory: the 6809's address space 
 static unsigned vmc_count[VMC_MAX_PLAYERS + 1];   /* balls settled in the hold this game, a player (VMC_LIGHT_EVERY) */
 static int vmc_settled;
 
+#if !VMC_ENGINE_Z5_A64
 /* the frame buffers, followed from libdrm's calls */
 static int vmc_drm_fd = -1;
 static struct { uint32_t handle; uint64_t offset; } vmc_maps[VMC_BUFS];
 static struct { uint64_t offset; uint8_t *p; } vmc_mmaps[VMC_BUFS];
 static struct { uint32_t id, handle, pitch, w, h; } vmc_fbs[VMC_BUFS];
 static int vmc_nmaps, vmc_nmmaps, vmc_nfbs;
+#endif
 
 static void vmc_log(const char *fmt, ...)
 {
@@ -180,6 +237,9 @@ static int vmc_exists(const char *path) { struct stat st; return stat(path, &st)
 
 /* ------------------------------------------------------------------ the program's symbols -- */
 
+#if VMC_ENGINE_Z5_A64
+static uintptr_t vmc_sym(const char *want) { return (uintptr_t)dlsym(RTLD_DEFAULT, want); }     /* pp exports its own */
+#else
 static uint32_t vmc_sym(const char *want)
 {
     int fd = open("/proc/self/exe", O_RDONLY);
@@ -231,6 +291,7 @@ static int vmc_patch(uint32_t a, void *fn)
     __builtin___clear_cache((char *)p, (char *)p + 12);
     return 1;
 }
+#endif
 
 /* ------------------------------------------------------------------ the game, read and paid -- */
 
@@ -245,12 +306,12 @@ static int vmc_players(void)
 
 static int vmc_in_game(void)
 {
-    return vmc_sysv && !vmc_sysv[0x11d] && !vmc_sysv[0x11c] && vmc_players();
+    return vmc_sysv && !vmc_sysv[VMC_Z5_OVER] && !vmc_sysv[VMC_Z5_TILT] && vmc_players();
 }
 
 static int vmc_player_up(void)
 {
-    int up = vmc_sysv ? vmc_sysv[0x11f] : 1, n = vmc_players();
+    int up = vmc_sysv ? vmc_sysv[VMC_Z5_UP] : 1, n = vmc_players();
     return up >= 1 && up <= n ? up : 1;
 }
 
@@ -269,8 +330,15 @@ static void vmc_pay(uint64_t points, int player)
 /* a switch by its WPC number as pin reads it (the WPC linear numbering: matrix 11..88 = 9..72, flippers 0x81..) */
 static int vmc_switch(int linear)
 {
+#if VMC_ENGINE_Z5_A64
+    int in;
+    if (linear > 0x80) return vmc_flip_get(linear) != 0;               /* the game's own test of a flipper button */
+    in = vmc_swmap_fn(linear);
+    return in >= 0 && in <= 0x50 && vmc_sw_get(in) == 1;
+#else
     int32_t in = vmc_swmap && linear > 0 && linear < 0x100 ? vmc_swmap[linear] : -1;
     return in >= 0 && in <= 0x60 && vmc_sw_get ? vmc_sw_get(in) == 1 : 0;
+#endif
 }
 
 static int vmc_in_hold(void) { return vmc_switch(VMC_HOLD_LINEAR); }
@@ -310,6 +378,23 @@ static void vmc_z5_post_sleep(int a)
         memset(vmc_sw_edges[i], 0, VMC_Z5_SW_BYTES);
 }
 
+#if VMC_ENGINE_Z5_A64
+/* the three hooks are at a fixed place in "z5"; the middle one tells that they are filled in, and that this is the
+ * program the place was read from. Taken before the custom modes take the last one: theirs then calls ours. */
+static int vmc_take_freeze(void)
+{
+    vmc_word *w = (vmc_word *)(void *)(vmc_z5 + VMC_Z5_HOOKS);
+    if (vmc_hooks) return 1;
+    if (w[1] != vmc_flip_fn_at || w[0] != vmc_loop_fn_at || w[2] != vmc_sleep_fn_at) return 0;
+    vmc_hooks = w;
+    vmc_real_loop = (vmc_loop_fn)w[0];
+    vmc_real_post_sleep = (vmc_loop_fn)w[2];
+    w[0] = (vmc_word)vmc_z5_loop;
+    w[2] = (vmc_word)vmc_z5_post_sleep;
+    vmc_log("vm %s: the game's loop is ours to pause", VMC_SLUG);
+    return 1;
+}
+#else
 /* outside pin's own memory: another library's wrapper round a hook (the custom modes', padrules_z5.c) */
 static int vmc_foreign(const uint8_t *m, uint32_t a)
 {
@@ -359,11 +444,12 @@ static int vmc_take_freeze(void)
     vmc_log("vm %s: the game's loop is ours to pause (its hooks at %p)", VMC_SLUG, (void *)vmc_hooks);
     return 1;
 }
+#endif
 
 /* the flippers off for the play (the game's own sys_flippers_off), back on after it if they were */
 static void vmc_freeze_begin(void)
 {
-    vmc_flips_were_on = vmc_sysv && vmc_sysv[0x4e];
+    vmc_flips_were_on = vmc_sysv && vmc_sysv[VMC_Z5_FLIPS];
     vmc_flips_off();
 }
 
@@ -462,21 +548,29 @@ static void vmc_events(void)
 
 /* ------------------------------------------------------------------ a play -- */
 
+/* a file of the proof's: /tmp/pad_vm/<slug><ext> */
+static const char *vmc_file(const char *ext)
+{
+    static char path[160];
+    snprintf(path, sizeof path, VMC_DIR "/%s%s", VMC_SLUG, ext);
+    return path;
+}
+
 static void vmc_read_replay(void)
 {
     FILE *f;
     vmc_replay = 0; vmc_nrec = 0; vmc_nhold = 0; vmc_held = 0;
-    if (vmc_exists(VMC_DIR "/" VMC_SLUG ".replay") && (f = fopen(VMC_DIR "/" VMC_SLUG ".inputs", "rb"))) {
+    if (vmc_exists(vmc_file(".replay")) && (f = fopen(vmc_file(".inputs"), "rb"))) {
         vmc_nrec = fread(vmc_rec, 1, sizeof vmc_rec, f);
         fclose(f);
         vmc_replay = 1;
     }
-    if ((f = fopen(VMC_DIR "/" VMC_SLUG ".holds", "r"))) {
+    if ((f = fopen(vmc_file(".holds"), "r"))) {
         unsigned long s;
         while (vmc_nhold < VMC_HOLDS_MAX && fscanf(f, "%lu", &s) == 1) vmc_hold[vmc_nhold++] = s;
         fclose(f);
     }
-    unlink(VMC_DIR "/" VMC_SLUG ".go");
+    unlink(vmc_file(".go"));
 }
 
 static void vmc_start(const char *why)
@@ -518,8 +612,8 @@ static int vmc_holding(void)
     for (i = 0; i < vmc_nhold; i++)
         if (vmc_hold[i] == vmc_steps) {
             if (!vmc_held) { vmc_held = 1; vmc_log("vm %s: held at step %lu", VMC_SLUG, vmc_steps); }
-            if (!vmc_exists(VMC_DIR "/" VMC_SLUG ".go")) return 1;
-            unlink(VMC_DIR "/" VMC_SLUG ".go");
+            if (!vmc_exists(vmc_file(".go"))) return 1;
+            unlink(vmc_file(".go"));
             vmc_hold[i] = (unsigned long)-1;
             vmc_held = 0;
             vmc_t0 = vmc_ms() - vmc_steps * 1000ul / 60ul;
@@ -620,6 +714,7 @@ static void vmc_paint(uint8_t *fb, uint32_t pitch, uint32_t w, uint32_t h)
         for (c = 0; c < VMD_W; c++) {
             const uint8_t *d = vmc_dots + (r * VMD_W + c) * 3;
             for (y = 0; y < VMC_DMD_PITCH; y++) {
+                if (VMC_DMD_Y + r * VMC_DMD_PITCH + y < 0) continue;   /* a panel that starts above the screen's top */
                 uint16_t *row = (uint16_t *)(fb + (size_t)(VMC_DMD_Y + r * VMC_DMD_PITCH + y) * pitch) + VMC_DMD_X + c * VMC_DMD_PITCH;
                 for (x = 0; x < VMC_DMD_PITCH; x++) {
                     unsigned m = mask[y][x], R = d[0] * m / 255, G = d[1] * m / 255, B = d[2] * m / 255;
@@ -629,6 +724,30 @@ static void vmc_paint(uint8_t *fb, uint32_t pitch, uint32_t w, uint32_t h)
         }
 }
 
+#if VMC_ENGINE_Z5_A64
+/* pp's list of its three pictures (drm_flip): conns is a field of it, at +0xcc; a picture is 40 bytes from +0x10, its
+ * memory at +0x18 and libdrm's number for it at +0x20 */
+static void vmc_ped_frame_paint(uint32_t fb, const uint32_t *conns)
+{
+    const uint8_t *dev = (const uint8_t *)conns - 0xcc;
+    int i;
+    for (i = 0; conns && i < 3; i++) {
+        const uint8_t *b = dev + 0x10 + 40 * i;
+        uint8_t *p = vmc_buffer(i);
+        if (p && *(const uint32_t *)(b + 0x20) == fb && *(uint8_t *const *)(b + 0x18) == p) {
+            vmc_paint(p, VMC_FB_W * 2, VMC_FB_W, VMC_FB_H);
+            return;
+        }
+    }
+}
+
+void vmc_ped_frame(uint32_t fb, const uint32_t *conns)
+{
+    if (!vmc_ready) return;
+    vmc_frame();
+    if (vmc_on) vmc_ped_frame_paint(fb, conns);
+}
+#else
 static uint8_t *vmc_fb_ptr(uint32_t fb_id, uint32_t *pitch, uint32_t *w, uint32_t *h)
 {
     int i, j, k;
@@ -736,6 +855,7 @@ int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, u
     }
     return real ? real(fd, crtc, fb, x, y, conns, n, mode) : -1;
 }
+#endif
 
 #if !VMC_ENGINE_Z5
 /* CGC's own "freeze the game?" (sam_dmd_need_override): its menu or an error screen, and now a video mode */
@@ -747,11 +867,17 @@ static int vmc_need_override(void)
 
 /* ------------------------------------------------------------------ at load -- */
 
+#if VMC_ENGINE_Z5_A64
+#define VMC_NONE 0
+#else
+#define VMC_NONE                        /* the constructor returns nothing */
+#endif
+
 static void vmc_load_set(void)
 {
     const uint8_t *b = VMC_SET;
     unsigned n, k;
-    if (sizeof VMC_SET < 8 || memcmp(b, "VMDS", 4)) return;
+    if (VMC_SET_LEN < 8 || memcmp(b, "VMDS", 4)) return;
     n = (unsigned)(b[6] | b[7] << 8);
     for (k = 0; k < n; k++) {
         const uint8_t *r = b + 8 + 12 * k;
@@ -771,21 +897,38 @@ static int vmc_glue(void)
     vmc_spi_errors = (vmc_int_fn)(uintptr_t)vmc_sym("z5_spi_need_show_errors");
     vmc_menu_active = (vmc_int_fn)(uintptr_t)vmc_sym("z5_need_override");
     vmc_sw_get = (vmc_pf_fn)(uintptr_t)vmc_sym("z5_sw_get");
+#if VMC_ENGINE_Z5_A64
+    vmc_swmap_fn = (vmc_pf_fn)vmc_sym("z5_io_map_input_wms_to_z5");
+    vmc_flip_get = (vmc_pf_fn)vmc_sym("sys_switch_active_test");
+    vmc_buffer = (vmc_buf_fn)vmc_sym("drm_get_buffer");
+    vmc_z5 = (uint8_t *)vmc_sym("z5");
+    vmc_nvram_read = (vmc_nvr_fn)vmc_sym("z5_nvram_read");
+    vmc_zero_cross = (vmc_void_fn)vmc_sym("z5_asic_fake_zero_cross");
+#else
     vmc_swmap = (int32_t *)(uintptr_t)vmc_sym("z5_sw_wms_to_cgc_map");
     vmc_nvram_read = (vmc_nvr_fn)(uintptr_t)vmc_sym("nvram_read");
+    vmc_zero_cross = (vmc_void_fn)(uintptr_t)vmc_sym("cgc_asic_fake_zero_cross");
+#endif
     vmc_scores = (vmc_ptr_fn)(uintptr_t)vmc_sym("NVP_get_scores");
     vmc_flips_off = (vmc_void_fn)(uintptr_t)vmc_sym("sys_flippers_off");
     vmc_flips_on = (vmc_void_fn)(uintptr_t)vmc_sym("sys_flippers_on");
     vmc_irq = (vmc_void_fn)(uintptr_t)vmc_sym("sys_irq_handler");
-    vmc_zero_cross = (vmc_void_fn)(uintptr_t)vmc_sym("cgc_asic_fake_zero_cross");
     vmc_sysv = (uint8_t *)(uintptr_t)vmc_sym("sys");
     vmc_sw_edges[0] = (uint8_t *)(uintptr_t)vmc_sym("sw_1_hit");
     vmc_sw_edges[1] = (uint8_t *)(uintptr_t)vmc_sym("sw_valid_hit");
     vmc_sw_edges[2] = (uint8_t *)(uintptr_t)vmc_sym("sw_return");
+#if VMC_ENGINE_Z5_A64
+    vmc_loop_fn_at = vmc_sym("game_gameloop");
+    vmc_flip_fn_at = vmc_sym("game_gameloop_post_flip");
+    vmc_sleep_fn_at = vmc_sym("game_gameloop_post_sleep");
+    if (!vmc_swmap_fn || !vmc_flip_get || !vmc_buffer || !vmc_z5) return 0;     /* and it has no page of SPI errors */
+#else
     vmc_loop_fn_at = vmc_sym("game_gameloop") | 1;
     vmc_flip_fn_at = vmc_sym("game_gameloop_post_flip") | 1;
     vmc_sleep_fn_at = vmc_sym("game_gameloop_post_sleep") | 1;
-    return vmc_spi_errors && vmc_menu_active && vmc_sw_get && vmc_swmap && vmc_nvram_read && vmc_scores && vmc_flips_off &&
+    if (!vmc_swmap || !vmc_spi_errors) return 0;
+#endif
+    return vmc_menu_active && vmc_sw_get && vmc_nvram_read && vmc_scores && vmc_flips_off &&
            vmc_flips_on && vmc_irq && vmc_zero_cross && vmc_sysv && vmc_sw_edges[0] && vmc_sw_edges[1] &&
            vmc_sw_edges[2] && vmc_loop_fn_at > 1 && vmc_flip_fn_at > 1 &&
            vmc_sleep_fn_at > 1;
@@ -799,6 +942,7 @@ static int vmc_glue(void)
 #endif
 }
 
+#if !VMC_ENGINE_Z5_A64   /* the counts and records are laid out for the Chicago Gaming programs */
 /* ------------------------------------------------------------------ PAD-1796: health counts, crash records --
  * The machine's own program, every start: switch edges and coil fires counted (padvm_health.h, shared with the other
  * makers' runtimes) and written every 60 s to pad_health.log in the game's own folder (the program's: it outlives a
@@ -996,6 +1140,32 @@ static void vmc_health(const char *exe)
     vmc_log("health: counting %d switches and %d coils", VMC_PH_NIDS, VMC_PH_NSOL);
 }
 
+#endif
+
+#if VMC_ENGINE_Z5_A64
+/* the block's parts, each checked to lie in it; the block stays where it is for as long as the program runs */
+static int vmc_take_block(const uint8_t *b, size_t len)
+{
+    const struct vmc_block *k = (const struct vmc_block *)b;
+    size_t at = sizeof *k;
+    if (len < sizeof *k || memcmp(k->mark, "PVM1", 4) || k->len > len || k->slug[63] || k->title[63] ||
+        k->nbands > 1024 || k->npays > 65536 || k->pack_len > len || k->set_len > len) return 0;
+#define VMC_PART(var, type, bytes) (var = (type)(b + at), at += ((size_t)(bytes) + 15) & ~(size_t)15)
+    VMC_PART(vmc_blk_bands, const int32_t *, k->nbands * 8);
+    VMC_PART(vmc_blk_pays, const int32_t *, k->npays * 4);
+    VMC_PART(vmc_blk_pack, const uint8_t *, k->pack_len);
+    VMC_PART(vmc_blk_set, const uint8_t *, k->set_len);
+    if (at > len) return 0;
+    vmc_blk = k;
+    return 1;
+}
+
+int vmc_ped_start(const uint8_t *block, size_t len)
+{
+    uint32_t k;
+    int err;
+    if (!vmc_take_block(block, len)) { vmc_log("vm: the video mode in this program cannot be read: it stays off"); return 0; }
+#else
 __attribute__((constructor)) static void vmc_init(void)
 {
     char exe[256];
@@ -1007,17 +1177,24 @@ __attribute__((constructor)) static void vmc_init(void)
     exe[n] = 0;
     if (!strstr(exe, VMC_PROGRAM)) return;                  /* the start script's nice, and anything else: nothing */
     vmc_health(exe);                                        /* PAD-1796: whatever the mode does */
+#endif
     if (!vmc_glue()) {
         vmc_log("vm %s: this program is not the remake it was built for (a name is missing): the video mode stays off", VMC_SLUG);
-        return;
+        return VMC_NONE;
     }
-    err = vm_load(&vmc_e, VMC_PACK, (uint32_t)sizeof VMC_PACK);
-    if (err) { vmc_log("vm %s: the pack did not load (%d at %d): the video mode stays off", VMC_SLUG, err, vmc_e.err_at); return; }
+    err = vm_load(&vmc_e, VMC_PACK, VMC_PACK_LEN);
+    if (err) { vmc_log("vm %s: the pack did not load (%d at %d): the video mode stays off", VMC_SLUG, err, vmc_e.err_at); return VMC_NONE; }
     vmc_load_set();
     if (!vm_pays_load(&vmc_pt, VMC_PAYS, VMC_NPAYS)) vm_pays_load(&vmc_pt, 0, 0);
     vm_dots_cfg_init(&vmc_cfg, VMC_BAND_TOP, VMD_COLOUR, 0);
+#if VMC_ENGINE_Z5_A64
+    for (k = 0; k < vmc_blk->nbands; k++)
+        if (vmc_blk_bands[2 * k] >= 0 && vmc_blk_bands[2 * k] < VM_MAX_PHASES)
+            vmc_cfg.band_phase[vmc_blk_bands[2 * k]] = vmc_blk_bands[2 * k + 1];
+#else
     for (k = 0; k < sizeof bands / sizeof bands[0]; k++)
         if (bands[k][0] >= 0 && bands[k][0] < VM_MAX_PHASES) vmc_cfg.band_phase[bands[k][0]] = bands[k][1];
+#endif
 #if !VMC_ENGINE_Z5
     if (!vmc_patch(vmc_sym("sam_dmd_need_override"), (void *)vmc_need_override)) {
         vmc_log("vm %s: could not take CGC's freeze: off", VMC_SLUG);
@@ -1026,7 +1203,10 @@ __attribute__((constructor)) static void vmc_init(void)
 #endif
     vmc_ready = 1;
     vmc_log("vm %s: ready on %s - %s, %u bytes of pack, %u bytes of dots pictures", VMC_SLUG, VMC_GAME, VMC_TITLE,
-            (unsigned)sizeof VMC_PACK, (unsigned)sizeof VMC_SET);
+            (unsigned)VMC_PACK_LEN, (unsigned)VMC_SET_LEN);
+#if VMC_ENGINE_Z5_A64
+    return 1;
+#endif
 }
 
 #endif

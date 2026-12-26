@@ -8,6 +8,9 @@ Spike 3 builds"):
         requests of ONE sound id whose recording is mono, 1.5-2.6 s and named by no other request, longest first
         (request 24, the framework's own, never): ``<request>\t<sound id>\t<record>\t<seconds>\t<channels>``. A
         build with too few of them (AC/DC Remastered, PAD-2378) gives its stereo ones after the mono
+    python s3carriers.py music <card folder | game program> [image.bin] > music.tsv
+        PAD-2505: the same for a mode's own music (``mode_sounds.TITLES_A64``): requests of ONE stereo recording of
+        8 s or more, longest first, whose recording no other request plays (one swap would take both)
     python s3carriers.py pick cands.tsv <mode.log> [...]
         the candidates the census's sound log (``<ms> [pad] sound <request> <n>`` lines, s3soundcensus.sh) never
         heard, longest first; the first five are the build's carriers
@@ -24,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "..")))
 
 MIN_S, MAX_S = 1.5, 2.6
+MUSIC_S = 8.0                     # a mode's music carrier: a song, not a sting
 WANTED = 5                        # a build's carriers
 NEVER = {24}                      # the framework's own 2.52 s request: Star Wars ELG's Spike 2 census heard it played
 SOUND_LINE = re.compile(r"\[pad\] sound (\d+) \d+")
@@ -50,9 +54,10 @@ def _takes_priority(prog, table, reg, req):
     return prog.raw[o + size - 4] <= 9 and prog.raw[o + size - 1] == 0
 
 
-def candidates(prog_path, image_path):
+def candidates(prog_path, image_path, music=False):
     """``[(request, sid, record, seconds, channels)]``: the mono ones longest first, then, when they are fewer than
-    :data:`WANTED`, the stereo ones the same way (the words are written in their carrier's channels)."""
+    :data:`WANTED`, the stereo ones the same way (the words are written in their carrier's channels). *music*: a
+    mode's music carriers instead (:data:`MUSIC_S` or longer, stereo, the record theirs alone)."""
     from pinball_decryptor.plugins.stern import spike3_requests as Q
     from pinball_decryptor.plugins.stern.info import container_counts
     from pinball_decryptor.plugins.stern.spike3_sound import ImageSound
@@ -69,12 +74,20 @@ def candidates(prog_path, image_path):
     for req, sids in enumerate(lists):
         for s in set(sids):
             named[s] = named.get(s, 0) + 1
+    plays = {}                                          # record: the requests that can play it
+    for req, sids in enumerate(lists):
+        for idx in {i for s in set(sids) for i in (parts.get(s) or ())}:
+            plays.setdefault(idx, set()).add(req)
     out = []
     for req, sids in enumerate(lists):
         if req in NEVER or len(sids) != 1 or named.get(sids[0]) != 1 or not _takes_priority(prog, table, reg, req):
             continue
         idx = (parts.get(sids[0]) or [None])[0]
         r = recs.get(idx)
+        if music:
+            if r is not None and r.channels == 2 and r.duration_s >= MUSIC_S and plays.get(idx) == {req}:
+                out.append((req, sids[0], idx, r.duration_s, r.channels))
+            continue
         if r is None or r.channels not in (1, 2) or not MIN_S <= r.duration_s <= MAX_S:
             continue
         out.append((req, sids[0], idx, r.duration_s, r.channels))
@@ -95,8 +108,8 @@ def heard(logs):
 
 
 def main(argv):
-    if len(argv) >= 2 and argv[0] == "cands":
-        for c in candidates(*_paths(argv[1], argv[2] if len(argv) > 2 else None)):
+    if len(argv) >= 2 and argv[0] in ("cands", "music"):
+        for c in candidates(*_paths(argv[1], argv[2] if len(argv) > 2 else None), music=argv[0] == "music"):
             print("%d\t%d\t%d\t%.3f\t%d" % c)
         return 0
     if len(argv) >= 3 and argv[0] == "pick":

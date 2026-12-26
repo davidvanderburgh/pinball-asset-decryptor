@@ -1082,6 +1082,16 @@ class WontFit(CardSizeError):
     an early refusal couldn't be sized before they are converted: *fits* is
     then only the smallest size that could hold the build, and said so."""
 
+    #: The sizes this refusal speaks of (``{class: bytes}``) and the ones a
+    #: user is offered; a Spike 3 card has its own (spike3_card_size).
+    SIZES = LAYOUT_SIZES
+    OFFERED = SUGGESTED
+
+    @staticmethod
+    def target_for(original_path, size):
+        """The size a build of *original_path* for *size* comes out at (:func:`target_for`)."""
+        return target_for(original_path, size)
+
     def __init__(self, need, avail, items=(), fits=None, fits_room=None,
                  largest=None, largest_room=None, at=None, fixed=False,
                  early=False, uncounted=0, current=None):
@@ -1189,16 +1199,16 @@ def bigger_card_offer(refusal):
     cur, fits = refusal.current, refusal.fits
     # the 64 GB card (BIG) too: a build too big for Stern's 32 GB card is
     # offered it in one click like any other size that fits
-    if fits not in SUGGESTED:
+    if fits not in refusal.OFFERED:
         return None
     if cur is None:
         # PAD-1235: measured at its own size, which is no Stern size (a card
         # made as small as it can be: only such a card has room at bigger
         # sizes without a size of its own)
         return None, fits
-    if cur not in LAYOUT_SIZES:
+    if cur not in refusal.SIZES:
         return None
-    if LAYOUT_SIZES[fits] <= LAYOUT_SIZES[cur]:
+    if refusal.SIZES[fits] <= refusal.SIZES[cur]:
         return None
     return cur, fits
 
@@ -1216,10 +1226,11 @@ def port_grow(refusal, tried=()):
     if not isinstance(refusal, WontFit) or not supported():
         return None
     fits = refusal.fits
-    if fits not in LAYOUT_SIZES or fits in tried:
+    sizes = refusal.SIZES
+    if fits not in sizes or fits in tried:
         return None
     cur = refusal.current
-    if cur in LAYOUT_SIZES and LAYOUT_SIZES[fits] <= LAYOUT_SIZES[cur]:
+    if cur in sizes and sizes[fits] <= sizes[cur]:
         return None
     return fits
 
@@ -1333,11 +1344,7 @@ class _E2fs:
     def _resize(self, image_path, offset, size, new_size, epoch, timeout,
                 force=False):
         img = self.ex.to_exec_path(image_path)
-        env = ["export RESIZE2FS_FORCE_ITABLE_INIT=1"]
-        if epoch:
-            env.append("export E2FSCK_TIME=%d E2FSPROGS_FAKE_TIME=%d"
-                       % (int(epoch), int(epoch)))
-        script = "\n".join(env + [
+        script = "\n".join([
             "IMG=%s" % shlex.quote(img),
             # a loop left attached to this image by a killed earlier run would
             # keep the file open (and busy) through the whole build
@@ -1347,37 +1354,79 @@ class _E2fs:
             '{ echo "PAD_E2 loop 1 $L"; exit 0; }' % (int(offset), int(size)),
             'trap \'losetup -d "$L" 2>/dev/null\' EXIT',
             'echo "PAD_E2 loop 0"',
-            # resize2fs will not grow a filesystem mounted since its last full
-            # check (every stock p3 has been); -p fixes only what is safe to
-            # fix unattended, and 1 means it did
-            'e2fsck -fp "$L" > /tmp/pad_e2.$$ 2>&1; r=$?',
-            'sed "s/^/PAD_OUT fsck /" /tmp/pad_e2.$$; echo "PAD_E2 fsck $r"',
-            '[ $r -le 1 ] || exit 0',
-            'resize2fs %s"$L" %ds > /tmp/pad_e2.$$ 2>&1; r=$?'
-            % ("-f " if force else "", int(new_size) // SECTOR),
-            'sed "s/^/PAD_OUT resize /" /tmp/pad_e2.$$; echo "PAD_E2 resize $r"',
-            '[ $r -eq 0 ] || exit 0',
-            'e2fsck -fn "$L" > /tmp/pad_e2.$$ 2>&1; r=$?',
-            'sed "s/^/PAD_OUT check /" /tmp/pad_e2.$$; echo "PAD_E2 check $r"',
-            'rm -f /tmp/pad_e2.$$',
-        ])
-        out = _run_script(self.ex, script, timeout)
-        res, text = {}, {}
-        for line in out.splitlines():
-            if line.startswith("PAD_OUT "):
-                _t, step, rest = (line.split(" ", 2) + [""])[:3]
-                text.setdefault(step, []).append(rest)
-            elif line.startswith("PAD_E2 "):
-                bits = line.split(" ", 3)
-                try:
-                    rc = int(bits[2])
-                except (IndexError, ValueError):
-                    rc = -1
-                res[bits[1]] = (rc, "\n".join(text.get(bits[1], []))
-                                or (bits[3] if len(bits) > 3 else ""))
-        if not res:
-            res["loop"] = (-1, out[-2000:])
-        return res
+        ] + resize_steps('"$L"', new_size, epoch, force=force))
+        return parse_steps(_run_script(self.ex, script, timeout))
+
+
+def resize_steps(dev, new_size, epoch=None, force=False, undo=None):
+    """The bash lines that check, resize and re-check the ext4 on the device
+    (or bare filesystem file) *dev*, a shell word, to *new_size* bytes: one
+    recipe for a Spike 2 card's plain partition and a Spike 3 card's encrypted
+    one (PAD-2509, through its decrypted mapping).  *epoch*: see
+    :meth:`_E2fs.grow`.  *undo*: a folder (a shell word) that gets an
+    e2fsprogs undo file of each writing step.  :func:`parse_steps` reads what
+    they print, :func:`check_steps` judges it."""
+    env = ["export RESIZE2FS_FORCE_ITABLE_INIT=1"]
+    if epoch:
+        env.append("export E2FSCK_TIME=%d E2FSPROGS_FAKE_TIME=%d"
+                   % (int(epoch), int(epoch)))
+
+    def z(name):
+        return "-z %s/%s.undo " % (undo, name) if undo else ""
+    return env + [
+        # resize2fs will not grow a filesystem mounted since its last full
+        # check (every stock p3 has been); -p fixes only what is safe to
+        # fix unattended, and 1 means it did
+        'e2fsck -fp %s%s > /tmp/pad_e2.$$ 2>&1; r=$?' % (z("a"), dev),
+        'sed "s/^/PAD_OUT fsck /" /tmp/pad_e2.$$; echo "PAD_E2 fsck $r"',
+        '[ $r -le 1 ] || exit 0',
+        'resize2fs %s%s%s %ds > /tmp/pad_e2.$$ 2>&1; r=$?'
+        % ("-f " if force else "", z("b"), dev, int(new_size) // SECTOR),
+        'sed "s/^/PAD_OUT resize /" /tmp/pad_e2.$$; echo "PAD_E2 resize $r"',
+        '[ $r -eq 0 ] || exit 0',
+        'e2fsck -fn %s > /tmp/pad_e2.$$ 2>&1; r=$?' % dev,
+        'sed "s/^/PAD_OUT check /" /tmp/pad_e2.$$; echo "PAD_E2 check $r"',
+        'rm -f /tmp/pad_e2.$$',
+    ]
+
+
+def parse_steps(out):
+    """``{step: (rc, output)}`` from what :func:`resize_steps` printed."""
+    res, text = {}, {}
+    for line in out.splitlines():
+        if line.startswith("PAD_OUT "):
+            _t, step, rest = (line.split(" ", 2) + [""])[:3]
+            text.setdefault(step, []).append(rest)
+        elif line.startswith("PAD_E2 "):
+            bits = line.split(" ", 3)
+            try:
+                rc = int(bits[2])
+            except (IndexError, ValueError):
+                rc = -1
+            res[bits[1]] = (rc, "\n".join(text.get(bits[1], []))
+                            or (bits[3] if len(bits) > 3 else ""))
+    if not res:
+        res["loop"] = (-1, out[-2000:])
+    return res
+
+
+def check_steps(res):
+    """Raise :class:`CardSizeError` unless every step of a grow
+    (:func:`parse_steps`) ran and passed."""
+    for step, what, ok in (
+            ("loop", "the card image could not be attached as a disk",
+             lambda rc: rc == 0),
+            ("fsck", "the games partition failed its check before growing",
+             lambda rc: rc in (0, 1)),
+            ("resize", "the games partition could not be grown",
+             lambda rc: rc == 0),
+            ("check", "the grown games partition did not check clean",
+             lambda rc: rc == 0)):
+        rc, out = res.get(step, (None, ""))
+        if rc is None or not ok(rc):
+            raise CardSizeError("%s (%s):\n%s" % (
+                what, "did not run" if rc is None else "exit %d" % rc,
+                (out or "")[-2000:]))
 
 
 def _run_script(ex, script, timeout):
@@ -1612,20 +1661,7 @@ def expand_image(path, target, log=None, cancel=None, epoch=None):
         raise Cancelled("cancelled")
     res = e2.grow(path, P3_START * SECTOR, new.p3_count * SECTOR,
                   epoch=epoch)
-    for step, what, ok in (
-            ("loop", "the card image could not be attached as a disk",
-             lambda rc: rc == 0),
-            ("fsck", "the games partition failed its check before growing",
-             lambda rc: rc in (0, 1)),
-            ("resize", "the games partition could not be grown",
-             lambda rc: rc == 0),
-            ("check", "the grown games partition did not check clean",
-             lambda rc: rc == 0)):
-        rc, out = res.get(step, (None, ""))
-        if rc is None or not ok(rc):
-            raise CardSizeError("%s (%s):\n%s" % (
-                what, "did not run" if rc is None else "exit %d" % rc,
-                (out or "")[-2000:]))
+    check_steps(res)
     # Defence in depth: nothing past the games partition may have moved.
     if os.path.getsize(_lp(path)) != new.size:
         raise CardSizeError("the card image changed size while its games "

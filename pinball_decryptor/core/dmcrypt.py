@@ -42,6 +42,8 @@ _DEV_CREATE, _DEV_REMOVE, _DEV_SUSPEND, _TABLE_LOAD = 3, 4, 6, 9
 _EXISTS_FLAG = 1 << 2
 #: DM_READONLY_FLAG: the table maps a read-only device (a ``losetup -r`` loop)
 _READONLY_FLAG = 1 << 0
+#: DM_DEFERRED_REMOVE: a mapping in use goes by itself when its last user closes it
+_DEFERRED_REMOVE = 1 << 17
 
 CONTROL = "/dev/mapper/control"
 
@@ -124,9 +126,11 @@ def open_crypt(name, device, offset_sectors, length_sectors, key,
     return node
 
 
-def close_crypt(name, node_dir="/dev/mapper", wait=2):
+def close_crypt(name, node_dir="/dev/mapper", wait=2, defer=False):
     """Remove the mapping *name* (and its node); quiet when it is gone. One that is busy (udev looks at a new one
-    for a moment) is tried again for *wait* seconds."""
+    for a moment) is tried again for *wait* seconds. *defer*: one still busy then is left for Linux to remove when
+    its last user lets go (an emulator started while the card was mounted holds a copy of the mount until it ends;
+    the mapping, and the card file under it, stayed open for good after that: PAD-2509)."""
     try:
         os.unlink(os.path.join(node_dir, name))
     except OSError:
@@ -138,6 +142,11 @@ def close_crypt(name, node_dir="/dev/mapper", wait=2):
             return True
         except OSError as e:
             if e.errno != errno.EBUSY or time.monotonic() > end:
+                if defer and e.errno == errno.EBUSY:
+                    try:
+                        _call(_DEV_REMOVE, _header(name, _DM_SIZE, flags=_DEFERRED_REMOVE))
+                    except OSError:
+                        pass
                 return False
             time.sleep(0.05)
 
@@ -152,7 +161,7 @@ def main(argv):
                          sector_size=sector))
         return 0
     if len(argv) == 2 and argv[0] == "close":
-        return 0 if close_crypt(argv[1]) else 1
+        return 0 if close_crypt(argv[1], defer=True) else 1
     sys.stderr.write(__doc__)
     return 2
 

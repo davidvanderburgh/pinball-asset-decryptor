@@ -123,7 +123,7 @@ def _video(cap):
         from ..plugins.pb import video_modes as VM
     elif cap in ("spooky_modes", "bof_modes", "ap_modes", "dp_modes"):     # PAD-2492: the last two
         from ..plugins.spooky import video_modes as VM
-    else:                                   # parity: the other makers' modes run inside the game program, on its dots: no video modes
+    else:                                   # parity: the other makers' custom modes run inside the game program and cannot start a video mode
         return None
     return VM
 

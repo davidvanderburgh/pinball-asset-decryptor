@@ -71,6 +71,33 @@ static class Main_ {
         Glue.Players = 1; Practice.GameStart(r);
         Say("type " + (Types.Game == null ? "" : Types.Game.Name) + " practice " + (Practice.Game == null ? "" : Practice.Game.Name));
     }
+    // PAD-2491: score tables with no game type anywhere
+    static void Play(string practice, params object[] runs) {
+        Glue.Players = 2; Practice.GameStart(r);
+        if (practice.Length > 0) Practice.Game = r.All.First(x => x.Name == practice);
+        for (int i = 0; i < runs.Length; i += 3) {
+            var m = r.All.First(x => x.Name == (string)runs[i]);
+            Glue.P = (int)runs[i + 1]; r.StartMode(m); r.Stop(m, (int)runs[i + 2]);
+        }
+        Practice.GameEnd(); Glue.Players = 0; Frame();
+    }
+    static void Tables() {
+        r.All.Clear();
+        M("hunt", "score_table", "2", "score_table_seconds", "2");
+        M("dive", "score_table", "3", "score_table_seconds", "2");
+        M("none");
+        Types.Load(r, new Dictionary<string, string> { { "attract_champions", "off" } }, ".");
+        Say("any " + Types.Any + " tables " + Types.Tables);
+        Play("", "hunt", 0, 5000, "hunt", 0, 3000, "dive", 0, 800, "none", 0, 9999, "hunt", 1, 60, "dive", 1, 900);
+        Say("ask " + Panel.Now); for (int i = 0; i < 3; i++) Tap(true, true); Frame();
+        Say("ask " + Panel.Now); for (int i = 0; i < 3; i++) Tap(true, true);
+        Thread.Sleep(2100); Frame(); Frame(); Say("up " + Types.Up);
+        Thread.Sleep(2100); Frame(); Say("up " + Types.Up);
+        Play("hunt", "hunt", 0, 9000); Say("practice " + Types.Entering); Practice.Game = null;
+        Play("", "hunt", 0, 5600, "hunt", 1, 8000, "hunt", 0, 70); Say("ask " + Panel.Now);
+        for (int i = 0; i < 3; i++) Tap(true, true); Frame(); Say("ask " + Panel.Now);
+        for (int i = 0; i < 3; i++) Tap(true, true); Frame(); Say("asking " + Types.Entering);
+    }
     static void Main(string[] a) {
         var final = M("final", "game_type", "FINAL BATTLE", "game_over", "yes", "score_table", "2", "score_table_seconds", "2", "score_table_picture", "t.png");
         var rush = M("rush", "game_type", "RUSH GAME", "score_table", "3", "score_table_seconds", "2");
@@ -79,6 +106,7 @@ static class Main_ {
         PadLevels.PrOn = a[1] != "alone";
         Types.Load(r, title, a[0]);
         if (a[1] == "folders") { Folders(); return; }
+        if (a[1] == "tables") { Directory.SetCurrentDirectory(a[0]); Tables(); return; }
         Menu(1); Say("one " + Panel.Now);
         Tap(false, true); Say("two " + Panel.Now);
         Tap(false, true); Say("three " + Panel.Now);
@@ -150,8 +178,8 @@ def test_a_challenge_game_from_the_menu_to_the_score_table(play, tmp_path):
     # each player's ball is the last, no extra ball, no ball save; the game's own ball count is put back
     assert say[10] == "did noextra last off nosave on last off nosave on undo ", out
     ask = " / FLIPPERS: CHOOSE   BOTH: TAKE IT"
-    assert say[11:16] == ["ask PLAYER 1 - PLACE 1 / [A]  -  -" + ask, "b PLAYER 1 - PLACE 1 / B  [B]  -" + ask,
-                          "a PLAYER 1 - PLACE 1 / B  A  [A]" + ask, "back one PLAYER 1 - PLACE 1 / B  [<]  -" + ask,
+    assert say[11:16] == ["ask PLAYER 1 - PLACE 2 / [A]  -  -" + ask, "b PLAYER 1 - PLACE 2 / B  [B]  -" + ask,
+                          "a PLAYER 1 - PLACE 2 / B  A  [A]" + ask, "back one PLAYER 1 - PLACE 2 / B  [<]  -" + ask,
                           "second PLAYER 2 - PLACE 1 / [A]  -  -" + ask], out
     assert (tmp_path / "pad_scores_final.txt").read_text().splitlines()[1:] == ["6000 A", "5000 BAA"]
     assert "PICTURE menu.png" in out and out.count("STARTS final") == 2
@@ -160,6 +188,18 @@ def test_a_challenge_game_from_the_menu_to_the_score_table(play, tmp_path):
     assert "TABLE AAA=700 lit 0" in out and out.rstrip().splitlines()[-2] == "TABLE off"
     # the next power on reads the places back
     assert "PLAYER 1 - PLACE" in play(tmp_path, "alone")
+
+
+def test_tables_of_modes_in_an_ordinary_game(play, tmp_path):
+    """PAD-2491: no game_type: both modes keep their best runs, a player types the initials once for all the places."""
+    out = play(tmp_path, "tables")
+    say = [x[4:].replace(" / FLIPPERS: CHOOSE   BOTH: TAKE IT", "") for x in out.splitlines() if x.startswith("SAY ")]
+    assert say == ["any False tables True", "ask PLAYER 1 - PLACE 1 / [A]  -  -", "ask PLAYER 2 - PLACE 1 / [A]  -  -",
+                   "up True", "up False", "practice False", "ask PLAYER 1 - PLACE 2 / [A]  -  -",
+                   "ask PLAYER 2 - PLACE 1 / [A]  -  -", "asking False"], out
+    shown = [x for x in out.splitlines() if x.startswith("TABLE ") and x != "TABLE off"]
+    assert shown[:2] == ["TABLE AAA=5000,AAA=60 lit 1", "TABLE AAA=900,AAA=800 lit 0"], out
+    assert (tmp_path / "pad_scores_hunt.txt").read_text().splitlines()[1:] == ["8000 AAA", "5600 AAA"]
 
 
 def test_practice_shares_the_menu(play, tmp_path):

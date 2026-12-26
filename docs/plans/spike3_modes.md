@@ -2136,3 +2136,29 @@ Rig proof (2026-12-24, stock 0.87 card, slots 6 to 10, hidden and muted):
 | switch shots | one hit a press, the slingshots and pops (0x2400) too |
 | spare switch and coil | 8:21 read as the shot twice; 10:1 fired, held 1 s and let go |
 | video mode | 15/15. The control 14/15: a Start added a player as it should, and the busy rig ran two Action presses into one |
+
+## A mode's own sounds, lights and wait on every title (PAD-2505)
+
+The form offers "own sounds", "lights" and "wait for the game's multiball" on each Spike 3 title's newest build. The
+older builds still say they are not proven there: every port has its ties, only the newest builds were run.
+
+- **Calls** ride the requests the spoken scores ride (the rig census heard none of them). **Music** rides one of four
+  requests per title that play one long stereo recording and that the census did not hear either
+  (`s3carriers.py music` lists them).
+- **A mode's music is repeated in the file.** The game holds the channel for the length of the record it replaces, then
+  goes silent: Transformers played a 6 second tune once. The stage writes the tune end to end past both that length and
+  the mode's own time (`mode_sounds.bed_min_frames`, `loop_wav`).
+- **Which insert belongs to which shot** is read from names and places (`s3ties.py`) and written in the port's `lamp`
+  lines. An insert that fits two shots is tied to none (Star Wars 2025's eight arrows sit between shots).
+- **An I/O group is a place in the game's own list of its boards**, not a board number: `[2, 4, 7, 14, 0, 1, 8, 9, ...]`.
+  Groups 7 and 8 are boards 8 and 9 on every title; Fallout's group 10, its flashers, is board 12.
+- **COIN ENABLE is not a light.** It is the coin mechanism's own line, in Fallout's (and Aerosmith 1.16's) lamp table; a
+  mode that pulsed every insert switched it on and off. The ports leave it out.
+
+`tools/spike3_emu/proofs/partsproof.sh` proves all three in one run: a mode with four test tones, every insert pulsing
+green and three shots blinking pink, started with one ball up, then asked for while the game's own multiball runs, then
+again after it. The tones are read from the captured sound, the lights from the node boards' own bytes.
+
+Star Wars Pro 0.98's port had been given Pro 0.84's light numbers. 0.98 put 276 topper lights ahead of the inserts, as
+the LE did, so every insert and side-blade light was 276 too low and a mode lit the cabinet instead of the playfield.
+The lines are now read off 0.98's own light table; every other Spike 3 port was checked against its program and matched.

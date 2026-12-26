@@ -92,7 +92,15 @@ def test_each_machine_says_what_a_slot_can_take(manufacturers_by_key):
     assert stern.VIDEO_BIGGER_RISK is None
     assert stern.video_size_limit("", "video/x.mp4", _slot()) == ((1920, 1088), None, False)
     assert stern.video_size_limit("", "video/x.mp4", _slot("hevc")) == ((4096, 2160), None, False)
-    assert stern.video_players("") is None                  # Spike 3's scenes are not measured
+    assert stern.video_players("") == {}                    # Spike 3's scenes are read too (PAD-2508)
+    from pinball_decryptor.core import video_sizes as core_vz
+    held = {"x": (1360, 768, 1.412)}
+    f = core_vz.facts(stern, "", "video/x.mp4", _slot(), held)
+    assert f.measured and f.player == held["x"]
+    f = core_vz.facts(stern, "", "video/pack.mp4", _slot(), held)
+    assert not f.measured and f.player is None              # a clip no scene plays: PAD can't tell
+    stern.set_era("spike2")
+    assert core_vz.facts(stern, "", "video/pack.mp4", _slot(), held).measured
     stern.set_era("spike2")
     jjp = manufacturers_by_key["jjp"]
     assert jjp.video_size_limit("", "video/a.webm", _slot()) == ((1920, 1080), None, False)

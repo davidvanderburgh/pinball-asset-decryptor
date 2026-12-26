@@ -826,14 +826,14 @@ def _fx_lines(g, port):
     return out
 
 
-def _menu_lines(prog, port):
+def _menu_lines(prog, port, buttons=None):
     """PAD-2036: the program's menus and the buttons that drive them (PAD-2369: a flippers block finds the flippers'
-    drivers by those buttons too)."""
+    drivers by those buttons too). *buttons*: the caller's own three (Spooky's, by their places in its name table)."""
     ms = prog.get("menus") or []
     if not ms and "flippers" not in [o for s in prog["scripts"] for o in _ops(s["do"])]:
         return []
     J = jb()
-    out = ["bbuttons %s" % " ".join("%d" % (-1 if v is None else v) for v in menu_buttons(port))]
+    out = ["bbuttons %s" % " ".join("%d" % (-1 if v is None else v) for v in buttons or menu_buttons(port))]
     for m in ms[:J.MENUS_MAX]:
         items = [i for i in m["items"] if i][:J.MENU_ITEMS_MAX] or ["OK"]
         out.append("bmenu %d %d %d %d %d %s %s" % (

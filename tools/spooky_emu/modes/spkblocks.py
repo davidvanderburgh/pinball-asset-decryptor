@@ -74,7 +74,12 @@ _PROC = {
 #: hold the ball (the ejects are the game's own code) or change the dip under a callout (it never hears one end)
 _PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music", "hold_ball", "music_duck")),
                 values=tuple(v for v in _PROC["values"] if v not in ("setting", "all_played")))
-ENGINE_HAS = {"proc": _PROC, "unity": _PROC, "godot": _PROC, "pinheck": _PINHECK}
+#: PAD-2369: what padblocks_proc.py plays on top of those: variable changes, a video mode's result, online counts, menus,
+#: the gauge, clips and the flippers
+_PROC_MORE = {"hats": ("var_changed", "menu_pick", "video_done"),
+              "ops": ("online_add", "menu_open", "menu_close", "hud_gauge", "clip", "flippers"),
+              "values": ("menu_pick", "video_result"), "conds": ("video_playing",)}
+ENGINE_HAS = {"proc": {k: _PROC[k] + _PROC_MORE[k] for k in _PROC}, "unity": _PROC, "godot": _PROC, "pinheck": _PINHECK}
 #: PAD-2133: the runtimes that keep a saved variable over power cycles, in pad_saved.progress.  pinHeck's game board
 #: has no file system: there blk_lines writes a saved variable as kept (bvars 1, no bsave line, so padblocks.c reads
 #: it as it always has) and it lasts until the machine is switched off (notes() says so)
@@ -122,6 +127,25 @@ def plays_blocks(port):
     return _engine(port) in ENGINE_HAS
 
 
+def menu_buttons(port):
+    """PAD-2369: the switches a menu is driven with (left, right, Action: the launch button, else Start), or None."""
+    by = {_key(n if isinstance(n, str) else (n or {}).get("name")): n if isinstance(n, str) else (n or {}).get("name")
+          for n in (port or {}).get("switches") or ()}
+    got = [next((by[k] for k in want if k in by), None) for want in (
+        ("flipperlwl",), ("flipperlwr",), ("launchball", "launchballbutton", "launchbutton", "actionbutton", "startbutton"))]
+    return None if None in got else got
+
+
+def text_screen(port):
+    """PAD-2369: the game's screen is another program's, which takes a mode's words but no clips (Alice Cooper)."""
+    return (port or {}).get("screen") == "unity_player"
+
+
+def _without(out, **gone):
+    for k, names in gone.items():
+        out[k] = [x for x in out[k] if x not in names]
+
+
 def catalogue(port):
     """{hats, ops, values, conds}: the blocks this game's palette offers (its runtime plays them, the game has what
     they need)."""
@@ -144,7 +168,31 @@ def catalogue(port):
                                                         "light_show", "light_show_off", "light_mode",
                                                         "unlight_mode")]
         out["conds"] = [c for c in out["conds"] if c != "lit"]
+    if menu_buttons(port) is None:                                               # PAD-2369
+        _without(out, hats=("menu_pick",), ops=("menu_open", "menu_close"), values=("menu_pick",))
+    if not port.get("switches") or text_screen(port):
+        _without(out, ops=("clip",))
+    if not port.get("switches") or not video_ok(port):
+        _without(out, hats=("video_done",), values=("video_result",), conds=("video_playing",))
     return out
+
+
+#: PAD-1675: the runtimes that play a video mode (libpadvm.so, the engine drawn in software): engine -> the builds of
+#: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
+#: verdict table (docs/plans/video_mode_maker.md) says why the others do not.
+VIDEO_RUNTIMES = {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78", "ultraman"),
+                  "proc": ("proc",), "godot": ("godot",),
+                  # PAD-2037: Pinball Brothers, its rules' modes (tools/padvm/pbmodes.h) start one in padvm_pbio.so
+                  "freewpc": ("freewpc",)}
+
+
+def video_ok(port):
+    """PAD-1675: True when *port*'s runtime plays video modes (:data:`VIDEO_RUNTIMES`)."""
+    if not port or text_screen(port):                          # Alice Cooper: its screen is another program's
+        return False
+    eng = port.get("engine") or "unity"
+    build = (port.get("runtime_dll") or "").replace("\\", "/").split("/")[0] if eng == "unity" else eng
+    return build in VIDEO_RUNTIMES.get(eng, ())
 
 
 # ============================================================================ names -> places in the name tables
@@ -377,8 +425,11 @@ def blk_lines(program, port, slug="mode", watch=None):
     if g.stock:                       # "a game mode of its own runs": the game's feature modes
         ids = [g.nm.game_mode(n) for n in stock_modes(port)]
         out.append("bstock %s" % " ".join(i for i in ids if i is not None))
+    menus = []
+    if prog.get("menus") and "menu_open" in catalogue(port)["ops"]:              # PAD-2369
+        menus = P._menu_lines(prog, port, [g.nm.switch(n) for n in menu_buttons(port)])
     out += g.nm.lines()
-    return out + scripts
+    return out + menus + scripts
 
 
 def blk_text(program, port, slug="mode", watch=None):

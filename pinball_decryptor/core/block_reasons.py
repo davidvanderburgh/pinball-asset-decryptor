@@ -48,6 +48,9 @@ ENGINE_WHY = {
     "pb": {
         "flippers": "This game's board can only switch every coil off at once, not just the flippers.",
     },
+    "proc": {
+        "clip": "This game's screen is drawn by a program of its own that takes a mode's words but no video.",
+    },
     "pinheck": {
         "menu_open": _CABINET, "menu_close": _CABINET, "menu_pick": _CABINET,
         "clip": _FLASH, "sound": _FLASH, "music": _FLASH,

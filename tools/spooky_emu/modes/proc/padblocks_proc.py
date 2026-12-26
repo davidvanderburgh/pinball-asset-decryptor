@@ -22,7 +22,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "startn", "endn",                    # PAD-2240
          "logn",                              # PAD-2413
          "at",                                # PAD-2392: Try it: this block runs now
-         "st", "ap", "hold", "hear", "duck")   # PAD-2367: a setting row, start_all's modes played; the ball, the game's sounds
+         "st", "ap", "hold", "hear", "duck",  # PAD-2367: a setting row, start_all's modes played; the ball, the game's sounds
+         "vchg", "vdone", "vres", "vplay", "onadd", "flip")    # PAD-2369
 #: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
 R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
@@ -30,6 +31,10 @@ OWN_LAMP, OWN_LIT, OWN_SHOW = "lamp", "lit", "show"
 SHOWS = 8
 #: the screen's text lines (as PB's): words, the line under the title, 3 counters, an award and its second line
 LINE_WORDS, LINE_HUD, LINE_AWARD, LINE_AWARD_SUB = 0, 1, 5, 6
+#: PAD-2369: the gauge's line where the screen takes text only (Alice Cooper's Unity player)
+LINE_GAUGE = 7
+#: a menu's choices on the screen at a time, and what a held one does (pbblocks.py MENU_HOLDS: lane, scoop, none)
+MENU_ROWS, HOLD_NONE = 6, 2
 
 
 class BadProgram(ValueError):
@@ -315,7 +320,7 @@ def _val(x):
     w = x.word()
     if w == "n":
         return ("n", x.int())
-    if w in ("v", "h", "tl", "cs", "pk", "st"):
+    if w in ("v", "h", "tl", "cs", "pk", "st", "vres"):
         return (w, x.int())
     if w in ("sc", "tot", "sl", "b", "p", "cc", "ap"):
         return (w,)
@@ -332,7 +337,7 @@ def _cond(x):
         return (w, _cond(x), _cond(x))
     if w == "not":
         return ("not", _cond(x))
-    if w in ("run", "can", "lit", "stock", "f"):
+    if w in ("run", "can", "lit", "stock", "f", "vplay"):
         return (w,)
     if w == "pl":
         return ("pl", x.int())
@@ -353,8 +358,8 @@ def _stmt(x):
     if w in ("addt", "sett", "setl", "score", "prog"):
         return (w, _val(x))
     if w in ("mb", "coil", "tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music", "hold", "hear",
-             "duck"):
-        n = 2 if w in ("mb", "coil") else 1
+             "duck", "mopen", "mclose", "clip", "flip"):          # PAD-2369: the last four
+        n = 2 if w in ("mb", "coil", "clip") else 1
         return (w,) + tuple(x.int() for _ in range(n))
     if w in ("set", "chg", "sethits", "tstart"):
         return (w, x.int(), _val(x))
@@ -376,9 +381,11 @@ def _stmt(x):
         return ("words", t, has, v, x.int())
     if w == "log":
         return ("log", x.text())
-    if w == "logn":                           # PAD-2413: a number, by its name
+    if w in ("logn", "onadd"):                # PAD-2413: a number, by its name; PAD-2369: an online count
         t = x.text()
-        return ("logn", t, _val(x))
+        return (w, t, _val(x))
+    if w == "gauge":                          # PAD-2369: pips, colour, how many are lit
+        return ("gauge", x.int(), x.int(), _val(x))
     if w in ("startn", "endn"):               # PAD-2240: another of your modes, by its file's name
         return (w, x.text())
     if w == "ctr":
@@ -402,9 +409,11 @@ def _body(x):
 
 def _hat(x):
     w = x.word()
-    if w in ("start", "end", "anyshot", "ballend", "drain"):
+    if w in ("start", "end", "anyshot", "ballend", "drain", "vdone"):
         return (w,)
-    if w in ("switch", "every", "left", "timer", "place"):
+    if w == "vchg":                           # PAD-2369: variable, 0 any change / 1 became, the value, when
+        return (w, x.int(), x.int(), x.int(), x.int())
+    if w in ("switch", "every", "left", "timer", "place", "pick"):
         return (w, x.int())
     if w in ("shot", "played"):
         return (w, x.int(), x.int())
@@ -460,6 +469,7 @@ class Program(object):
         self.sv_p, self.sv_stamp, self.sv_last = -9, 0, {}
         self.names = {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": [], "bset": []}
         self.scripts = []
+        self.menus, self.buttons = [], []     # PAD-2369: bmenu; bbuttons (left, right, action: places in bsw)
         for n, line in enumerate(text.splitlines()):
             toks = line.split()
             if not toks or toks[0].startswith("#"):
@@ -490,6 +500,13 @@ class Program(object):
                     self.names[toks[0]] = [untext(w) for w in toks[1:]]
                 elif toks[0] == "bstock":
                     self.stock = [int(w) for w in toks[1:]]
+                elif toks[0] == "bbuttons":              # PAD-2369
+                    self.buttons = [x.int() for _ in range(3)]
+                elif toks[0] == "bmenu":
+                    hold, sel, secs, rgb, k = [x.int() for _ in range(5)]
+                    title = x.text()
+                    self.menus.append({"hold": hold, "sel": sel, "secs": secs, "rgb": rgb, "title": title,
+                                       "items": [x.text() for _ in range(k)]})
                 elif toks[0] == "bs":
                     hat = _hat(x)
                     body = _body(x)
@@ -500,6 +517,7 @@ class Program(object):
                     raise BadProgram("an unknown line %r" % toks[0])
             except BadProgram as e:
                 raise BadProgram("line %d: %s" % (n + 1, e))
+        self.watching = any(h[0] == "vchg" for h, _b in self.scripts)      # PAD-2369
         self.ncombos = 1 + max([h[1] for h, _b in self.scripts if h[0] == "combo"] or [-1])
         self.clear_game()
 
@@ -527,6 +545,12 @@ class Program(object):
         self.panel_on = True
         self.ending = False
         self.depth = 0
+        # PAD-2369: the variables as the last look found them, each menu's last pick, the last video mode's result
+        # (won, score, paid), and whether this mode has the flippers off
+        self.last = list(self.var)
+        self.picked = [0] * len(self.menus)
+        self.vres = (0, 0, 0)
+        self.flip_off = False
 
     def name_of(self, table, i):
         lst = self.names[table]
@@ -558,6 +582,11 @@ class Player(object):
         self.place_after = []                 # PAD-2042: (game mode, its add, our mode, ball_no) to start after ours
         self.place_by = {}                    # PAD-2042: the game mode's name -> ours that runs in its place
         self.store = None                     # PAD-2133: the SavedStore, when the Saved Progress row is on
+        # PAD-2369: one of each on the screen at a time, whoever's it is
+        self.menu = None                      # {m, k, sel, until, held}
+        self.gauge = None                     # (mode, pips, rgb, lit)
+        self.clip = None                      # (mode, its file)
+        self.swallowed = set()                # buttons the game never saw go down: nor does it see them come up
         self.watched = []                     # PAD-2392: (mode, its Watched), Try it's build in the emulator only
         self.clock = None                     # ... and then the clock the modes keep
         folder = os.environ.get("PAD_BLK_DIR")
@@ -630,6 +659,10 @@ class Player(object):
             return b.chain
         if w == "cs":
             return b.cstep[v[1]] if 0 <= v[1] < len(b.cstep) else 0
+        if w == "pk":                         # PAD-2369
+            return b.picked[v[1]] if 0 <= v[1] < len(b.picked) else 0
+        if w == "vres":
+            return b.vres[v[1]] if 0 <= v[1] < 3 else 0
         if w == "st":                         # PAD-2367
             return self.host.setting(m, b.name_of("bset", v[1]))
         if w == "ap":
@@ -658,6 +691,8 @@ class Player(object):
             return not m["running"] and self.host.can_start(m)
         if w == "lit":
             return b.lit is not None
+        if w == "vplay":                      # PAD-2369
+            return self.host.video_playing()
         if w == "stock":
             on = self.host.game_modes()
             hit = sorted(n for n in (b.name_of("bgm", g) for g in b.stock) if n in on)
@@ -742,6 +777,35 @@ class Player(object):
                 b.var[s[1]] = v if w == "set" else b.var[s[1]] + v
         elif w == "if":
             self.run(m, s[2] if self.cond(m, s[1]) else s[3])
+        elif w == "onadd":                     # PAD-2369
+            v = self.val(m, s[2])
+            if v > 0 and s[1]:
+                h.online_add(m, s[1], v)
+        elif w == "flip":
+            off = s[1] == 0 and not b.ending
+            if off != b.flip_off:
+                b.flip_off = off
+                h.log("%s: the flippers %s" % (m["name"], "off" if off else "back on"))
+                h.flippers()
+        elif w == "gauge":
+            pips = max(1, min(12, s[1]))
+            if not b.ending:
+                self.gauge = (m, pips, s[2] & 0xffffff, max(0, min(pips, self.val(m, s[3]))))
+                h.redraw()
+        elif w == "mopen":
+            if not b.ending:
+                self.menu_open(m, s[1])
+        elif w == "mclose":
+            if self.menu is not None and self.menu["m"] is m and self.menu["k"] == s[1]:
+                h.log("%s: menu %d closed" % (m["name"], s[1] + 1))
+                self.menu_end()
+        elif w == "clip":
+            if not 0 <= s[1] < len(b.files):
+                self.clip_off(m)
+            elif not b.ending and h.clip(m, b.files[s[1]], bool(s[2])):
+                self.clip = (m, b.files[s[1]])
+                h.log("%s: clip %s over the screen, %s" % (m["name"], b.files[s[1]], "looping" if s[2] else "once"))
+                h.redraw()
         elif w == "hold":                      # PAD-2367
             h.hold(m, s[1])
         elif w == "hear":
@@ -919,6 +983,9 @@ class Player(object):
         b = m["blocks"]
         now = time.time()
         b.var = [v if b.kept[i] else b.start_of(i) for i, v in enumerate(b.var)]
+        for i, k in enumerate(b.kept):        # PAD-2369: starting over is no change
+            if not k:
+                b.last[i] = b.var[i]
         b.hits.clear()
         b.left_done.clear()
         b.every_next = dict((i, now + h[1] / 1000.0) for i, (h, _b) in enumerate(b.scripts) if h[0] == "every")
@@ -942,6 +1009,164 @@ class Player(object):
         if b.lines:
             b.lines.clear()
         b.award_until, b.prog, b.panel_on = 0.0, None, True
+        self.let_go(m)
+
+    # ------------------------------------------------------------ PAD-2369: menus, the gauge, clips, the flippers
+    def let_go(self, m):
+        """What the mode has on the screen, and the flippers, given back."""
+        b = m["blocks"]
+        if self.menu is not None and self.menu["m"] is m:
+            self.host.log("%s: menu %d closed" % (m["name"], self.menu["k"] + 1))
+            self.menu_end()
+        if self.gauge is not None and self.gauge[0] is m:
+            self.gauge = None
+            self.host.redraw()
+        self.clip_off(m)
+        if b.flip_off:
+            b.flip_off = False
+            self.host.log("%s: the flippers back on" % m["name"])
+            self.host.flippers()
+
+    def clip_off(self, m):
+        if self.clip is not None and self.clip[0] is m:
+            self.clip = None
+            self.host.clip(m, None, False)
+            self.host.log("%s: the clip off" % m["name"])
+            self.host.redraw()
+
+    def clip_over(self):
+        """A clip played once has played."""
+        if self.clip is not None:
+            self.clip_off(self.clip[0])
+
+    def flippers_off(self):
+        """Whether a mode of ours wants the flippers off now."""
+        return bool(self.menu is not None and self.menu["held"]) or any(m["blocks"].flip_off for m in self.modes)
+
+    def menu_buttons(self):
+        """Every button a menu of ours reads, once each."""
+        out = []
+        for m in self.modes:
+            b = m["blocks"]
+            for i in b.buttons if b.menus else ():
+                n = b.name_of("bsw", i)
+                if n and n not in out:
+                    out.append(n)
+        return out
+
+    def menu_open(self, m, k):
+        b, h = m["blocks"], self.host
+        if not 0 <= k < len(b.menus) or not b.menus[k]["items"]:
+            return
+        if self.menu is not None:
+            return h.log("%s: menu %d not opened: another is open" % (m["name"], k + 1))
+        if not h.playing() or h.video_playing():
+            return h.log("%s: menu %d not opened: %s" % (
+                m["name"], k + 1, "a video mode is playing" if h.video_playing() else "no ball is in play"))
+        btn = [b.name_of("bsw", i) for i in b.buttons]
+        if len(btn) != 3 or None in btn:
+            return h.log("%s: no buttons for a menu" % m["name"])
+        mn = b.menus[k]
+        held = mn["hold"] != HOLD_NONE
+        self.menu = {"m": m, "k": k, "sel": max(0, min(len(mn["items"]) - 1, mn["sel"] - 1)), "btn": btn,
+                     "until": time.time() + mn["secs"], "held": held}
+        h.log('%s: menu %d "%s" open, %d choice(s), %s' % (
+            m["name"], k + 1, mn["title"], len(mn["items"]),
+            "the ball held (the flippers and coils off)" if held else "the flippers still flip"))
+        if held:
+            h.menu_hold(m, True)
+            h.flippers()
+        h.redraw()
+
+    def menu_end(self):
+        mn, self.menu = self.menu, None
+        if mn["held"]:
+            self.host.menu_hold(mn["m"], False)
+            self.host.flippers()
+        self.host.redraw()
+
+    def menu_pick(self):
+        mn = self.menu
+        m, k = mn["m"], mn["k"]
+        b = m["blocks"]
+        b.picked[k] = mn["sel"] + 1
+        self.host.log('%s: menu %d: picked %d "%s"' % (m["name"], k + 1, mn["sel"] + 1, b.menus[k]["items"][mn["sel"]]))
+        self.menu_end()
+        for h, body in b.scripts:
+            if h[0] == "pick" and h[1] == k:
+                self.run(m, body)
+
+    def menu_takes(self, name):
+        """A switch that is the open menu's button: no shot, combo or start of ours."""
+        return self.menu is not None and name in self.menu["btn"]
+
+    def menu_down(self, name):
+        """A menu button pressed: True when the game must not see it."""
+        mn = self.menu
+        if mn is None or name not in mn["btn"]:
+            return False
+        at = mn["btn"].index(name)
+        hide = at == 2 or mn["held"]
+        if hide:
+            self.swallowed.add(name)
+        if at == 2:
+            self.menu_pick()
+        else:
+            n = len(mn["m"]["blocks"].menus[mn["k"]]["items"])
+            mn["sel"] = (mn["sel"] + (1 if at else n - 1)) % n
+            self.host.redraw()
+        return hide
+
+    def menu_up(self, name):
+        if name not in self.swallowed:
+            return False
+        self.swallowed.discard(name)
+        return True
+
+    def menu_tick(self, now):
+        mn = self.menu
+        if mn is None:
+            return
+        if self.host.video_playing():
+            self.host.log("%s: menu %d closed: a video mode plays" % (mn["m"]["name"], mn["k"] + 1))
+            self.menu_end()
+        elif now >= mn["until"]:
+            self.host.log("%s: menu %d: the menu's time ran out" % (mn["m"]["name"], mn["k"] + 1))
+            self.menu_pick()
+
+    def menu_view(self):
+        """(title, [(choice, whether it is the one picked now)], colour, seconds left) of the open menu, or None."""
+        mn = self.menu
+        if mn is None:
+            return None
+        d = mn["m"]["blocks"].menus[mn["k"]]
+        n, sel = len(d["items"]), mn["sel"]
+        top = max(0, min(sel - MENU_ROWS // 2, n - MENU_ROWS))
+        return (d["title"], tuple((d["items"][i], i == sel) for i in range(top, min(n, top + MENU_ROWS))),
+                d["rgb"], max(0, int(math.ceil(mn["until"] - time.time()))))
+
+    def video_done(self, m, won, score, paid):
+        """A video mode of this mode's was played to its end: its result, then the mode's When blocks for it."""
+        b = m["blocks"]
+        b.vres = (1 if won else 0, int(score), int(paid))
+        self.host.log("%s: its video mode is over: %s, score %d, paid %d" % (
+            m["name"], "won" if won else "lost", b.vres[1], b.vres[2]))
+        self.hat(m, "vdone")
+
+    def var_changes(self, m, up):
+        """When a variable changes: every change since the last look, then the scripts."""
+        b = m["blocks"]
+        if not b.watching:
+            return
+        was, b.last = b.last, list(b.var)
+        if not up:
+            return
+        run = bool(m["running"])
+        hits = [body for h, body in b.scripts
+                if h[0] == "vchg" and 0 <= h[1] < len(was) and was[h[1]] != b.last[h[1]]
+                and (not h[2] or b.last[h[1]] == h[3]) and _when(h[4], run)]
+        for body in hits:
+            self.run(m, body)
 
     def any_shot(self, m):
         if m["running"]:
@@ -1014,7 +1239,7 @@ class Player(object):
                         b.var[i] = st.get(k, 0, b.start_of(i))
                     elif b.reset[i] == R_SAVED:
                         b.var[i] = st.get(k, p, b.start_of(i)) if p > 0 else b.start_of(i)
-                    b.sv_last[i] = b.var[i]
+                    b.sv_last[i] = b.last[i] = b.var[i]     # PAD-2369: read, not changed
                 if p > 0 and p != b.sv_p:
                     self.host.log("modes: %s: saved progress of player %d read" % (m["name"], p))
                 b.sv_p, b.sv_stamp = p, st.stamp()
@@ -1040,6 +1265,7 @@ class Player(object):
             b.cstep = [0] * len(b.cstep)
             b.chain = 0
             self.hat(m, "ballend")
+            self.let_go(m)                     # PAD-2369
         self.saved(self.host.player_up())
 
     def ball_start(self):
@@ -1060,6 +1286,7 @@ class Player(object):
             b = m["blocks"]
             for k in list(b.painted):
                 self.host.paint(b.name_of("blamp", k), None)
+            self.let_go(m)
             b.clear_game()
         self.saved(self.host.player_up())      # PAD-2133: everyone's saved values, and player 1's
 
@@ -1082,6 +1309,10 @@ class Player(object):
             self.place_tick(in_game)
         if self.store is not None:             # PAD-2133: a change put in the store; another player up
             self.saved(h.player_up())
+        self.menu_tick(now)                    # PAD-2369
+        up = h.player_up() > 0
+        for m in self.modes:
+            self.var_changes(m, up)
         for m in self.modes:
             b = m["blocks"]
             for k, end in enumerate(b.t_end):
@@ -1213,7 +1444,11 @@ class Player(object):
         b = m.get("blocks")
         if b is None:
             return True, None, {}
-        return b.panel_on, b.prog, dict(b.lines)
+        lines = dict(b.lines)
+        if self.gauge is not None and self.gauge[0] is m and self.host.text_only():       # PAD-2369
+            _m, pips, rgb, lit = self.gauge
+            lines[LINE_GAUGE] = (" ".join("O" * lit + "-" * (pips - lit)), rgb)
+        return b.panel_on, b.prog, lines
 
 
 def _when(when, ran):
@@ -1374,3 +1609,22 @@ class Host(object):
 
     def redraw(self):
         self.rt.panel_key = None
+
+    # ------------------------------------------------------------ PAD-2369
+    def online_add(self, m, count, n):
+        self.fn["online"](m, count, n)
+
+    def video_playing(self):
+        return self.rt.pad_video is not None
+
+    def flippers(self):
+        self.rt.pad_flips()
+
+    def menu_hold(self, m, on):
+        self.rt.pad_menu_hold(m, on)
+
+    def clip(self, m, name, loop):
+        return self.rt.pad_block_clip(m, name, loop)
+
+    def text_only(self):
+        return self.fn["text_only"]()

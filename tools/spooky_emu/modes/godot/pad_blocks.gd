@@ -27,7 +27,8 @@ const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "p
 	"logn",                             # PAD-2413
 	"at",                               # PAD-2392: Try it: this block runs now
 	"st", "ap",
-	"hold", "hear", "duck"]                         # PAD-2367: a setting row of the mode's, its start_all modes played
+	"hold", "hear", "duck",                         # PAD-2367: a setting row of the mode's, its start_all modes played
+	"vchg", "vdone", "vres", "vplay", "onadd", "flip"]     # PAD-2369
 const WHEN_RUNNING := 0
 const WHEN_IDLE := 1
 const WHEN_ANY := 2

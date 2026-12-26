@@ -168,13 +168,6 @@ KEYS = collections.OrderedDict([
     ("score_table_font_title", "font"), ("score_table_font_line", "font"),
     ("score_table_every", "int"), ("score_table_seconds", "int"),
 ])
-#: PAD-1675: the runtimes that play a video mode (libpadvm.so, the engine drawn in software): engine -> the builds of
-#: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
-#: verdict table (docs/plans/video_mode_maker.md) says why the others do not.
-VIDEO_RUNTIMES = {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78", "ultraman"),
-                  "proc": ("proc",), "godot": ("godot",),
-                  # PAD-2037: Pinball Brothers, its rules' modes (tools/padvm/pbmodes.h) start one in padvm_pbio.so
-                  "freewpc": ("freewpc",)}
 #: where the library is built (core/video_mode/engine/build.py host)
 LIBPADVM = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
                         "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
@@ -439,12 +432,8 @@ def _int(v):
 
 
 def video_ok(port):
-    """PAD-1675: True when *port*'s runtime plays video modes (:data:`VIDEO_RUNTIMES`)."""
-    if not port or port.get("screen") == "unity_player":       # Alice Cooper: its screen is another program's
-        return False
-    eng = engine(port)
-    build = (port.get("runtime_dll") or "").replace("\\", "/").split("/")[0] if eng == "unity" else eng
-    return build in VIDEO_RUNTIMES.get(eng, ())
+    """PAD-1675: True when *port*'s runtime plays video modes (spkblocks.py's VIDEO_RUNTIMES)."""
+    return spk().video_ok(port)
 
 
 def keys_not_here(port):

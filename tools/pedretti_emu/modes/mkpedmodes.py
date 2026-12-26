@@ -32,6 +32,7 @@ PORTS = os.path.join(HERE, "ports")
 EXAMPLES = os.path.join(HERE, "examples")
 PREBUILT = os.path.join(HERE, "prebuilt")
 HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_z5.c")
+HOST_PAGE_H = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_page.h")
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
 STUB_C = os.path.join(HERE, "totan_stub.c")
 LIB, STUB = "pad_rules.so", "totan_stub.bin"
@@ -43,12 +44,16 @@ GEN_MARK = "written by tools/pedretti_emu/modes/mkpedmodes.py"
 NOT_HERE = (
     # parity: the game starts its ball save only as part of its own ball start, with no call to ask it for one
     "ball_save",
-    # parity: the display is the game's own; the library does not draw on it
+    # parity: during a game the display is the game's own: the library draws only the settings page, in attract
     "panel",
 )
 #: light-beam switches, which read 1 while nothing is in the beam, and the one that is always closed: counted
 #: straight through the switch table (9 = WPC 11).  Read from the running game: it only starts with these turned round
 OPTOS = (20, 25, 26, 27, 28, 29, 30, 31, 46)
+#: the flipper buttons (F4 and F2), Williams numbers counted straight through, as the game's own switch test takes them
+FLIPPERS = (0x84, 0x82)
+#: where the game draws its dots on the 1920 x 1080 LCD: left, top (above the screen's edge), pixels a dot, pixels a lamp
+DMD = (64, -3, 14, 7)
 SOLENOIDS = 16                                   # above these are holds, motors and flashers with other drivers
 TAIL = struct.Struct("<5Q8s")
 MARK = b"PADRULES"
@@ -223,6 +228,7 @@ def make_port(pp, version):
         "lamp_names": {k: v[1] for k, v in lamps.items()},
         "sounds": list(snd), "sound_ids": snd,
         "keys_not_here": list(NOT_HERE), "points_scale": 1, "display": [128, 32],
+        "flippers": list(FLIPPERS),
     }
 
 
@@ -262,7 +268,7 @@ def check_program(path, port):
 
 
 def runtime_files(port=None):
-    return CORE_H, HOST_C
+    return (CORE_H, HOST_C, HOST_PAGE_H) + rules().PAGE_FILES
 
 
 # ============================================================================ the check
@@ -296,14 +302,17 @@ def data(mode_dir, port):
 def title_h():
     return ("/* %s - %s (PAD-2384) */\n#define CGR_PROGRAM \"%s\"\n#define CGR_SLUG \"%s\"\n"
             "#define CGR_MAKER \"%s\"\n#define CGR_OPTOS { %s }\n" % (
-                GEN_MARK, GAME, PROGRAM.rsplit("/", 1)[-1], LABEL, MAKER, ", ".join(str(n) for n in OPTOS)))
+                GEN_MARK, GAME, PROGRAM.rsplit("/", 1)[-1], LABEL, MAKER, ", ".join(str(n) for n in OPTOS))
+            + cg().dmd_h(DMD))
 
 
 def write_sources(out_dir):
     """The library's sources as build_totan.py compiles them."""
     inc = os.path.join(out_dir, "include")
     os.makedirs(inc, exist_ok=True)
-    for src, dst in ((HOST_C, os.path.join(out_dir, "pad_rules.c")), (CORE_H, os.path.join(inc, "padrules.h"))):
+    core_h, host_c, *page = runtime_files()
+    for src, dst in [(host_c, os.path.join(out_dir, "pad_rules.c"))] + [
+            (p, os.path.join(inc, os.path.basename(p))) for p in (core_h, *page)]:
         with open(src, encoding="utf-8") as f, open(dst, "w", encoding="utf-8", newline="\n") as g:
             g.write(f.read())
     with open(os.path.join(inc, "cgr_title.h"), "w", encoding="utf-8", newline="\n") as f:
@@ -313,7 +322,7 @@ def write_sources(out_dir):
 def source_sums():
     """What prebuilt/ was made from: ``{name: checksum}``, line ends left out of it."""
     out = {"cgr_title.h": hashlib.sha256(title_h().encode()).hexdigest()}
-    for p in (HOST_C, CORE_H, STUB_C):
+    for p in runtime_files() + (STUB_C,):
         with open(p, "rb") as f:
             out[os.path.basename(p)] = hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
     return out

@@ -2179,5 +2179,15 @@
   "r_troll_up"
  ],
  "title": "Medieval Madness",
- "version": "mm_10.rom"
+ "version": "mm_10.rom",
+ "flippers": [
+  11,
+  9
+ ],
+ "dmd": [
+  0,
+  150,
+  10,
+  10
+ ]
 }

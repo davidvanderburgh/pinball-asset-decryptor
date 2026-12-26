@@ -55,7 +55,7 @@ class Rig:
                             "-o", self.exe, os.path.join(ROOT, "tests", "s1_page_harness.c")],
                            capture_output=True, text=True)
         assert r.returncode == 0, r.stderr[-3000:]
-        assert "s1_page.h" not in r.stderr, r.stderr[-3000:]            # no warnings from our page
+        assert "page.h" not in r.stderr, r.stderr[-3000:]            # no warnings from our page
 
     def __call__(self, *words):
         flat = [w for x in words for w in (x if isinstance(x, list) else [x])]
@@ -173,32 +173,35 @@ def test_the_words_fit_the_dots(tmp_path):
 
 # ---------------------------------------------------------------- the build
 def test_every_spike1_title_gets_its_table(tmp_path):
+    from pinball_decryptor.core import padrules
     SM = TS.store("s1m")
     for t in SM.titles():
         port = _mk().load_port(t["label"])
         ids = port["switch_ids"]
         assert ids["l_flipper_button"] != ids["r_flipper_button"], t["label"]
-        got = _mk().page_h([{"_title": {"handicap": "2 0 -1", "difficulty": "hard", "coop": "teams"}},
+        got = padrules.page_h([{"_title": {"handicap": "2 0 -1", "difficulty": "hard", "coop": "teams"}},
                             {"use_handicap": "no"}], port)
         assert "{7, {2, 0, -1, 0, 3, 2}, %d, %d, 0x1u}" % (ids["l_flipper_button"], ids["r_flipper_button"]) in got
-    assert "{0, {0, 0, 0, 0, 2, 0}" in _mk().page_h([{"_title": {}}], port)
+    assert "{0, {0, 0, 0, 0, 2, 0}" in padrules.page_h([{"_title": {}}], port)
 
 
 def test_a_title_without_known_buttons_is_refused():
+    from pinball_decryptor.core import padrules
     port = {"title": "X", "switch_ids": {}}
-    with pytest.raises(_mk().Refused, match="flipper buttons"):
-        _mk().page_h([{"_title": {"coop": "on"}}], port)
-    assert "PR_PAGE" in _mk().page_h([{"_title": {}}], port)                # no rows: no page to open
+    with pytest.raises(padrules.RulesError, match="flipper buttons"):
+        padrules.page_h([{"_title": {"coop": "on"}}], port)
+    assert "PR_PAGE" in padrules.page_h([{"_title": {}}], port)                # no rows: no page to open
 
 
 def test_the_program_is_stale_when_the_page_changes():
     port = _mk().load_port(GOT)
-    assert any(p.endswith("s1_page.h") for p in _mk().runtime_files(port))
+    files = [os.path.basename(p) for p in _mk().runtime_files(port)]
+    assert "s1_page.h" in files and "padpage.h" in files
 
 
 @pytest.mark.parametrize("key", ["cgm", "pgm"])
 def test_the_others_play_what_title_cfg_says(key):
-    """Chicago Gaming and Pedretti have no page: the numbers ride in the build, a row a player."""
+    """Chicago Gaming and Pedretti: the numbers ride in the build, a row a player."""
     from pinball_decryptor.core import padrules
     SM = TS.store(key)
     port = SM.load_port(SM.titles()[0]["label"])
@@ -207,7 +210,6 @@ def test_the_others_play_what_title_cfg_says(key):
     plain = padrules.data_h([dict(mode, _title={})], port)
     asked = padrules.data_h([dict(mode, _title={"handicap": "3 0 0 0", "coop": "teams"})], port)
     assert plain != asked and "26" in asked
-    assert "PR_PAGE" not in asked
 
 
 # ---------------------------------------------------------------- the app
@@ -228,28 +230,27 @@ def test_the_tabs_edit_title_cfg(tmp_path, monkeypatch, key, mfr, era):
     SM, label, card = _card(tmp_path, key)
     with web_app(tmp_path, mfr=mfr, era=era) as w:
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
-        assert tabs["titleopts"]["visible"] and tabs["pagemenu"]["visible"] == (key == "s1m")
+        assert tabs["titleopts"]["visible"] and tabs["pagemenu"]["visible"]
         assert not tabs["playopts"]["visible"] and not tabs["svcmenu"]["visible"]
         modes = w.window.service("modes")
         w.run(w.window.service("titleopts").publish)
         st = w.state("titleopts")
         assert st["label"] == "" and ("project" in st["none_why"]) == (key != "s1m")
         monkeypatch.setattr(modes, "_%s_card" % key, lambda: card)
-        for ns in ["titleopts"] + ["pagemenu"] * (key == "s1m"):
+        for ns in ("titleopts", "pagemenu"):
             w.run(w.window.service(ns).publish)
             st = w.state(ns)
             assert st["label"] == label and not st["error"]
             assert [o["key"] for o in st["options"]] == ["handicap", "difficulty", "coop"]
-            assert st["has_page"] == (key == "s1m")
+            assert st["has_page"]
             assert w.call(ns + ".set_option", "handicap", "2 0 -1")
             assert SM.read_title(label)["handicap"] == "2 0 -1"
             assert not w.call(ns + ".set_option", "handicap", "12") and w.state(ns)["error"]
-        if key == "s1m":
-            page = w.state("pagemenu")["page"]
-            assert page["dots"] and not page["more"] and page["hint"] == ["L:NEXT R:CHANGE L+R:SAVE"]
-            assert [(r["heading"], r["values"][r["at"]]) for r in page["rows"]][:2] == [
-                ("PLAYER 1 HANDICAP  1/4", "+2"), ("PLAYER 2 HANDICAP  2/4", "0")]
-            assert w.state("pagemenu")["until_card"]
+        page = w.state("pagemenu")["page"]
+        assert page["dots"] and not page["more"] and page["hint"] == ["L:NEXT R:CHANGE L+R:SAVE"]
+        assert [(r["heading"], r["values"][r["at"]]) for r in page["rows"]][:2] == [
+            ("PLAYER 1 HANDICAP  1/4", "+2"), ("PLAYER 2 HANDICAP  2/4", "0")]
+        assert w.state("pagemenu")["until_card"] == (key != "pgm")       # Pedretti's update leaves the file alone
 
 
 @pytest.mark.parametrize("era", ["spike2", "spike3"])
@@ -264,7 +265,7 @@ def test_the_newer_stern_games_keep_their_own_tabs(tmp_path, monkeypatch, era):
 
 
 def test_the_preview_words_are_the_machines():
-    page = _src("tools", "padvm", "s1", "s1_page.h")
-    assert 'S1P_HINT[] = "%s"' % MP.LOOKS["spike1"]["hint"][0] in page
-    for v in re.findall(r'"([A-Z -]+)"', re.search(r"S1P_DIFF\[5\] = \{(.*?)\}", page).group(1)):
+    page = _src("tools", "padvm", "padpage.h")
+    assert 'PG_HINT[] = "%s"' % MP.LOOKS["spike1"]["hint"][0] in page
+    for v in re.findall(r'"([A-Z -]+)"', re.search(r"PG_DIFF\[5\] = \{(.*?)\}", page).group(1)):
         assert v.lower().replace(" ", "_") in TS.checker().DIFFICULTY_KEYS

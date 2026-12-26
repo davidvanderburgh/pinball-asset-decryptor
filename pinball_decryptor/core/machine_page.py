@@ -4,12 +4,16 @@ With no game on, both flipper buttons held 5 seconds open it. It shows one row a
 and its number, the value, and how to work it. The rows come from the same makers the build uses (mkjjpmodes.py, *MJ*);
 what differs per runtime is the order of the rows, how a few values are spelled and whether the choices show as a list.
 The sources: tools/spooky_emu/modes/unity/PadModes.cs (Rows), godot/pad_modes.gd and proc/padmodes_proc.py (page_rows),
-tools/padvm/pbmodes.h (pl_kind, pl_show), tools/padvm/s1/s1_page.h (Stern Spike 1's 128 x 32 dots: short names)."""
+tools/padvm/pbmodes.h (pl_kind, pl_show), tools/padvm/padpage.h (128 x 32 dots, short names: Stern Spike 1, Chicago
+Gaming and Pedretti)."""
 
 LOUD = 12                                            # a music mode's loudness: -12 dB to +12 dB
 _ONE = "LEFT: NEXT   RIGHT: CHANGE   BOTH: SAVE"
 _TWO = ("LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE", "BOTH FLIPPERS: SAVE AND CLOSE")
 _SPOOKY = ("handicap", "difficulty", "coop", "comp", "idle", "saved", "practice")
+
+_DOTS = {"order": ("handicap", "difficulty", "coop"), "hint": ("L:NEXT R:CHANGE L+R:SAVE",), "dots": True,
+         "heading": "%s  %d/%d", "short": {"difficulty": "MODE DIFFICULTY"}, "capitals": True}
 
 #: runtime -> the rows' order, the hint lines, whether it lists the choices, and what it spells its own way
 LOOKS = {
@@ -18,10 +22,11 @@ LOOKS = {
     "godot": {"order": _SPOOKY + ("access", "music"), "hint": (_ONE,)},
     "freewpc": {"order": ("handicap", "difficulty", "coop", "saved", "comp", "idle", "music", "practice", "access"),
                 "hint": (_ONE,), "choices": 7, "loud_practice": True, "plus_zero": True},
-    # PAD-2450: the file with the operator's values is on the game card, so writing the card again starts them over
-    "spike1": {"order": ("handicap", "difficulty", "coop"), "hint": ("L:NEXT R:CHANGE L+R:SAVE",), "dots": True,
-               "heading": "%s  %d/%d", "short": {"difficulty": "MODE DIFFICULTY"}, "capitals": True,
-               "until_card": True},
+    # PAD-2450, PAD-2519: the file with the operator's values is on the game card, so writing the card again starts
+    # them over. Pedretti's update goes on from a USB drive and leaves the file alone
+    "spike1": dict(_DOTS, until_card=True),
+    "cgc": dict(_DOTS, until_card=True),
+    "pedretti": _DOTS,
 }
 
 

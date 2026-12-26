@@ -114,12 +114,6 @@ struct pr_lrow;
 static const struct pr_lrow *prh_levels(int i);
 static int prh_coop(void);
 #include "padrules.h"
-struct s1_page {
-    uint8_t rows;                               /* S1P_HANDICAP | S1P_DIFFICULTY | S1P_COOP */
-    int8_t start[6];                            /* what each row starts at: four handicaps, difficulty 0-4, co-op 0-2 */
-    int16_t left, right;                        /* the flipper buttons' switches */
-    uint32_t takes;                             /* bit i: mode i takes the levels (no use_handicap = no) */
-};
 #include "padrules_data.h"
 
 /* ---- the queues: switch edges (the node bus's thread) and the game's events (its processes) ---- */
@@ -158,7 +152,7 @@ static void s1r_inputs(int node, const unsigned char *was, const unsigned char *
 static int s1r_keeps(int node, const unsigned char *b, unsigned char *copy)
 {
     int id[2] = {PR_PAGE.left, PR_PAGE.right}, any = 0;
-    if (!P1.open) return 0;
+    if (!PG.open) return 0;
     for (int k = 0; k < 2; k++) any |= id[k] >= 0 && id[k] >> 6 == node;
     if (!any) return 0;
     memcpy(copy, b, 8);
@@ -209,10 +203,10 @@ static int s1r_page(uint8_t *sh)
     while (rq_fl_out != rq_fl_in) {
         int v = rq_fl[rq_fl_out % RQ];
         rq_fl_out = rq_fl_out + 1;
-        s1p_button(v >> 1, v & 1);
+        pg_button(v >> 1, v & 1);
     }
-    s1p_tick(in_game || playing);
-    return s1p_draw(sh);
+    pg_tick(in_game || playing);
+    return pg_draw(sh);
 }
 
 /* the game drawing a new picture: the queues, then the clock */
@@ -220,7 +214,7 @@ static void s1r_frame(void)
 {
     int v;
     if (!r_ready) {
-        s1p_init();
+        pg_init();
         pr_init(&PR_DATA);
         r_ready = 1;
         SAY("%s: %d custom modes ready in the game program (Spike 1)", S1_SLUG, PR_DATA.count);
@@ -228,7 +222,7 @@ static void s1r_frame(void)
     while (rq_ev_out != rq_ev_in) {
         v = rq_ev[rq_ev_out % RQ];
         rq_ev_out = rq_ev_out + 1;
-        if (v == EV_GAME_START) { s1p_game_start(); pr_game_start(); }
+        if (v == EV_GAME_START) { pg_game_start(); pr_game_start(); }
         else if (v == EV_BALL_START) pr_ball_start();
         else if (v == EV_BALL_END) pr_ball_end();
         else if (v == EV_TILT) pr_tilt();

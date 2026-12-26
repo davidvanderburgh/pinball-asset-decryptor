@@ -1254,5 +1254,9 @@
   "mini_standup_r"
  ],
  "title": "Tales of the Arabian Nights",
- "version": "0.992"
+ "version": "0.992",
+ "flippers": [
+  132,
+  130
+ ]
 }

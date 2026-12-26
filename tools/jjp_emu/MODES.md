@@ -461,9 +461,8 @@ Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% 
 `"<name>": player 2 handicap +2, difficulty Easy: 26 s (20), shots to finish 4 (5) ...`.
 `mkjjpmodes.level_scale` works it out the same way.
 
-Spooky, Pinball Brothers and Stern Spike 1 games have no operator menu for us to add rows to. They
-get a page of their own for the same rows (docs/plans/pad2130_handicap.md). Chicago Gaming and Pedretti
-games have no page: they always play with title.cfg's values.
+Spooky, Pinball Brothers, Stern Spike 1, Chicago Gaming and Pedretti games have no operator menu for us
+to add rows to. They get a page of their own for the same rows (docs/plans/pad2130_handicap.md).
 
 ## Co-op and teams (PAD-2137)
 
@@ -478,8 +477,8 @@ coop = teams               # the same row, Teams by default
 ```
 
 It is off by default. When on, CUSTOM CODE gets a CO-OP PLAY heading with "Co-op Play" (Off, Co-op,
-Teams). Spooky, Pinball Brothers and Stern Spike 1 games get the row on PAD's own settings page (both
-flippers for 5 s in attract). Chicago Gaming and Pedretti games play the way title.cfg says. The choice is read when a game starts.
+Teams). Spooky, Pinball Brothers, Stern Spike 1, Chicago Gaming and Pedretti games get the row on PAD's
+own settings page (both flippers for 5 s in attract). The choice is read when a game starts.
 
 - **Co-op**: every player is on one side. **Teams**: players 1 and 3 against 2 and 4 (with 3 players,
   1 and 3 against 2).

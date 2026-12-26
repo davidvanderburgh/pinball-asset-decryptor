@@ -169,6 +169,7 @@ class Rig:
         except OSError:
             visits = 0
         return {"adjustments": digest("samadj.bin"), "clock": digest("host_clock_offset.bin"),
+                "page": digest("pad_settings.cfg"),
                 "service": visits}
 
     # -- a start -------------------------------------------------------------

@@ -43,7 +43,7 @@ The last row is how much of what could apply each platform has.
 | Start Menu | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Network | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Plugins | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
-| Service Menu | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Service Menu | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Expression Lights | · | ✓ | · |  | · | · | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Visual Pinball | ✓ | ✓ |  | ✓ |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | PinMAME capture | · | · | ✓ | · | ✓ | · | · | · | · | ✓ | · | · | · | · | ✓ | ✓ | ✓ |
@@ -163,7 +163,6 @@ Why a cell is · (can't apply there):
 - **Cut a mode's video and sounds from a film** (CGC, Pedretti, Spike 1): their modes play the game's own sounds and show no pictures or videos, so there is nothing to put a cut in (PAD-2485).
 - **Place a mode's screen where you want it** (CGC, Pedretti, Spike 1): their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507).
 - **Watch a Blocks mode run** (CGC, Pedretti, Spike 1): their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427).
-- **Service Menu** (CGC, Pedretti): our modes can't draw on the display or see the flipper buttons there, so a page to change settings on the machine isn't possible; the Play options tab sets them before a Write (PAD-2450).
 - **Partition Explorer** (AP): an American Pinball update is a set of loose files, with no disk image to look inside.
 - **Partition Explorer** (Pedretti): a Funhouse 2.0 update is a plain zip, with no disk image to look inside.
 - **Save card as image** (DP, JJP): the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy.

@@ -41,11 +41,11 @@ def test_every_title_offers_what_its_runtime_reads(MJ):
             seen.add("jjp" if key == "jjp" else engine)
             got = [o["key"] for o in TO.offered(MJ, form, {}, has)]
             assert got, label
-            if engine in ("pinheck", "spike1", "padrules"):
+            if engine in ("pinheck", "spike1", "cgc", "pedretti"):
                 assert got == ["handicap", "difficulty", "coop"], label
             else:
                 assert got == list(TO.KEYS), label
-    assert seen == {"jjp", "unity", "godot", "proc", "pinheck", "freewpc", "spike1", "padrules"}
+    assert seen == {"jjp", "unity", "godot", "proc", "pinheck", "freewpc", "spike1", "cgc", "pedretti"}
 
 
 def test_an_option_is_set_checked_and_dropped(MJ):
@@ -98,8 +98,8 @@ def test_each_runtime_draws_what_the_preview_says(MJ):
     godot = _src("tools", "spooky_emu", "modes", "godot", "pad_modes.gd")
     pb = _src("tools", "padvm", "pbmodes.h")
     proc = _src("tools", "spooky_emu", "modes", "proc", "padmodes_proc.py")
-    s1 = _src("tools", "padvm", "s1", "s1_page.h")
-    for engine, text in (("spike1", s1), ("unity", unity), ("godot", godot), ("freewpc", pb), ("proc", proc)):
+    dots = _src("tools", "padvm", "padpage.h")
+    for engine, text in (("spike1", dots), ("cgc", dots), ("pedretti", dots), ("unity", unity), ("godot", godot), ("freewpc", pb), ("proc", proc)):
         for line in MP.LOOKS[engine]["hint"]:
             assert line in text, (engine, line)
 

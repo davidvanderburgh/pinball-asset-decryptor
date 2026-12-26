@@ -91,10 +91,10 @@ int main(int argc, char **argv)
         else if (w[0] == 'p') up = atoi(w + 1);
         else if (!strcmp(w, "show")) {
             char h[32], v[32];
-            if (!P1.open) { puts("closed"); continue; }
-            s1p_heading(P1.row, h, sizeof h);
-            s1p_value(s1p_key(P1.row), P1.v[s1p_key(P1.row)], v, sizeof v);
-            printf("OPEN %s  %d/%d = %s\n", h, P1.row + 1, s1p_rows(), v);
+            if (!PG.open) { puts("closed"); continue; }
+            pg_heading(PG.row, h, sizeof h);
+            pg_value(pg_key(PG.row), PG.v[pg_key(PG.row)], v, sizeof v);
+            printf("OPEN %s  %d/%d = %s\n", h, PG.row + 1, pg_rows(), v);
         } else if (!strcmp(w, "lv")) {
             for (int i = 0; i < PR_DATA.count; i++) {
                 const struct pr_lrow *r = pr_lrow(i);

@@ -1,0 +1,236 @@
+/* padpage.h - the settings page of our own on a pinball machine's 128 x 32 dot display (PAD-2450, PAD-2519).
+ *
+ * The page's rules and its picture, for every machine whose program carries custom modes: Stern Spike 1 (s1/s1_page.h),
+ * the Chicago Gaming remakes and Pedretti's TOTAN (plugins/cgc/padrules_page.h). With no game on, both flipper buttons
+ * held 5 seconds open it; it shows one row at a time:
+ *
+ *   PLAYER 1 HANDICAP     1/6        the row and its number
+ *             +1                     the value, big
+ *   L:NEXT R:CHANGE L+R:SAVE         how to work it
+ *
+ * The left flipper goes to the next row, the right one changes the value, both together save and close, and so do 20
+ * seconds with no press. The rows are the ones title.cfg asks for (struct pr_page, made by core/padrules.py page_of);
+ * core/machine_page.py draws the same page in the app. The values count from the next game: a game plays with the ones
+ * it started with.
+ *
+ * The machine's side is a few hooks, all to be there before the include:
+ *   PG_PAGE, PG_DATA                     the struct pr_page and the struct pr_data
+ *   PG_NOW()                             int64_t, ms on a clock that never goes back and is never 0
+ *   PG_SLUG, PG_LOG(fmt, ...)            the name in the log, and a line for it
+ *   PG_SNPRINTF                          snprintf
+ *   int pgh_read(char *b, int cap)       the settings file: bytes read, -1 = there is none
+ *   int pgh_write(const char *b, int n)  the settings file, whole or not at all: 1 = it is written
+ * and vm_words.h (r_box, r_words, r_width) with padrules.h.
+ */
+#ifndef PADPAGE_H
+#define PADPAGE_H
+
+#define PG_HOLD 5000                /* ms both buttons are held to open it */
+#define PG_IDLE 20000               /* ms with no press before it closes */
+#define PG_HANDICAP 1               /* struct pr_page.rows */
+#define PG_DIFFICULTY 2
+#define PG_COOP 4
+#define PG_KEYS 6                   /* hcap1-4, difficulty, coop */
+
+static const char *const PG_KEY[PG_KEYS] = {"hcap1", "hcap2", "hcap3", "hcap4", "difficulty", "coop"};
+static const signed char PG_LOW[PG_KEYS] = {-3, -3, -3, -3, 0, 0}, PG_HIGH[PG_KEYS] = {3, 3, 3, 3, 4, 2};
+static const char *const PG_DIFF[5] = {"VERY EASY", "EASY", "MEDIUM", "HARD", "EXTRA HARD"};
+static const char *const PG_COOPS[3] = {"OFF", "CO-OP", "TEAMS"};
+static const char PG_HINT[] = "L:NEXT R:CHANGE L+R:SAVE";
+
+static struct {
+    signed char v[PG_KEYS], kept[PG_KEYS];   /* the page's values; the ones in the file (or the starting ones) */
+    unsigned char row, chord, opening, down[2];
+    volatile unsigned char open;
+    int64_t held_at, last;                     /* held_at 0: the two buttons are not both held */
+    struct pr_lrow lv[PR_MAX_MODES][4];        /* the game's: worked out as it starts */
+    int coop;
+} PG;
+
+static int pg_on(int k)
+{
+    return PG_PAGE.rows & (k < 4 ? PG_HANDICAP : k == 4 ? PG_DIFFICULTY : PG_COOP);
+}
+static int pg_rows(void) { int n = 0; for (int k = 0; k < PG_KEYS; k++) n += pg_on(k) != 0; return n; }
+static int pg_key(int row) { for (int k = 0; k < PG_KEYS; k++) if (pg_on(k) && !row--) return k; return 0; }
+
+/* mkjjpmodes.level_scale: seconds, or a count of shots, at a handicap level and a difficulty */
+static unsigned pg_scale(unsigned n, int hcap, int diff, int count, unsigned cap)
+{
+    static const unsigned char H[7] = {70, 80, 90, 100, 110, 120, 130}, D[5] = {125, 110, 100, 90, 75};
+    unsigned h = H[hcap + 3], d = D[diff], r;
+    if (!n) return 0;
+    if (count) { h = 200 - h; d = 200 - d; }
+    r = (unsigned)(((unsigned long long)n * h * d + 5000u) / 10000u);
+    return r < 1 ? 1 : r > cap ? cap : r;
+}
+
+/* the values the coming game plays with (pinheck.py level_rows) */
+static void pg_take(void)
+{
+    int levels = PG_PAGE.rows & (PG_HANDICAP | PG_DIFFICULTY);
+    PG.coop = PG_PAGE.rows & PG_COOP ? PG.v[5] : PG_DATA.coop;
+    for (int i = 0; levels && i < PG_DATA.count && i < PR_MAX_MODES; i++) {
+        const struct pr_mode *m = &PG_DATA.mode[i];
+        for (int p = 0; p < 4; p++) {
+            int takes = PG_PAGE.takes >> i & 1, h = takes && pg_on(p) ? PG.v[p] : 0, d = takes && pg_on(4) ? PG.v[4] : 2;
+            struct pr_lrow *r = &PG.lv[i][p];
+            r->seconds = (uint16_t)pg_scale(m->seconds, h, d, 0, 0xFFFF);
+            r->complete = (uint16_t)pg_scale(m->complete, h, d, 1, 0xFFFF);
+            r->start_count = m->start_count <= 1 ? m->start_count : (uint16_t)pg_scale(m->start_count, h, d, 1, 0xFFFF);
+            r->ball_save = (uint8_t)pg_scale(m->ball_save, h, d, 0, 120);
+        }
+    }
+}
+
+/* padrules.h asks these two (PR_HOST_LEVELS) */
+static const struct pr_lrow *prh_levels(int i)
+{
+    if (PG_PAGE.rows & (PG_HANDICAP | PG_DIFFICULTY)) return &PG.lv[i][prh_player() & 3];
+    return PG_DATA.mode[i].levels ? &PG_DATA.mode[i].lv[prh_player() & 3] : 0;
+}
+static int prh_coop(void) { return PG.coop; }
+
+static void pg_say(const char *what)
+{
+    PG_LOG("%s: settings page: %s (handicap %d %d %d %d, difficulty %d, co-op %d)", PG_SLUG, what, PG.v[0], PG.v[1],
+        PG.v[2], PG.v[3], PG.v[4], PG.v[5]);
+}
+
+/* the file: "key = number" lines. A line that is not one of ours, or a value out of range, is left at its start. */
+static void pg_load(void)
+{
+    char b[512];
+    int n = pgh_read(b, (int)sizeof b - 1);
+    if (n <= 0) return;
+    b[n] = 0;
+    for (const char *s = b; *s; ) {
+        for (int k = 0; k < PG_KEYS; k++) {
+            int i = 0, neg, v = 0, digits = 0;
+            while (PG_KEY[k][i] && s[i] == PG_KEY[k][i]) i++;
+            if (PG_KEY[k][i]) continue;
+            while (s[i] == ' ') i++;
+            if (s[i++] != '=') continue;
+            while (s[i] == ' ') i++;
+            neg = s[i] == '-';
+            i += neg;
+            while (s[i] >= '0' && s[i] <= '9' && digits < 4) { v = v * 10 + (s[i++] - '0'); digits++; }
+            if (neg) v = -v;
+            if (digits && (s[i] == '\n' || s[i] == '\r' || !s[i]) && pg_on(k) && v >= PG_LOW[k] && v <= PG_HIGH[k])
+                PG.v[k] = PG.kept[k] = (signed char)v;
+        }
+        while (*s && *s != '\n') s++;
+        if (*s) s++;
+    }
+    pg_say("the saved values");
+}
+
+static void pg_save(void)
+{
+    char b[160];
+    int n = 0, changed = 0;
+    for (int k = 0; k < PG_KEYS; k++) changed |= PG.v[k] != PG.kept[k];
+    if (!changed) return;
+    for (int k = 0; k < PG_KEYS; k++)
+        if (pg_on(k)) n += PG_SNPRINTF(b + n, sizeof b - (unsigned)n, "%s = %d\n", PG_KEY[k], PG.v[k]);
+    if (!pgh_write(b, n)) { pg_say("could NOT save"); return; }
+    for (int k = 0; k < PG_KEYS; k++) PG.kept[k] = PG.v[k];
+    pg_say("saved");
+}
+
+static void pg_init(void)
+{
+    for (int k = 0; k < PG_KEYS; k++) PG.v[k] = PG.kept[k] = PG_PAGE.start[k];
+    if (PG_PAGE.rows) pg_load();
+    pg_take();
+}
+
+static void pg_close(const char *why)
+{
+    PG.open = PG.chord = PG.opening = 0;
+    PG.held_at = 0;
+    pg_say(why);
+    pg_save();
+}
+
+/* a game starts and takes the page's values (pg_tick closes an open page) */
+static void pg_game_start(void)
+{
+    pg_take();
+    if (PG_PAGE.rows) pg_say("this game plays with");
+}
+
+/* a flipper button's edge, in the order they came: which 0 left, 1 right */
+static void pg_button(int which, int down)
+{
+    int64_t now = PG_NOW();
+    PG.down[which] = (unsigned char)down;
+    if (PG.down[0] && PG.down[1]) PG.chord = 1; else PG.held_at = 0;
+    if (!PG.open) { if (!PG.down[0] && !PG.down[1]) PG.chord = 0; return; }
+    PG.last = now;
+    if (down) return;                                       /* a press acts when it is let go */
+    if (PG.chord || PG.opening) {
+        if (PG.down[0] || PG.down[1]) return;
+        if (PG.opening) PG.opening = PG.chord = 0;
+        else pg_close("closed, both flippers");
+        return;
+    }
+    if (which == 0) PG.row = (unsigned char)((PG.row + 1) % pg_rows());
+    else {
+        int k = pg_key(PG.row);
+        PG.v[k] = PG.v[k] >= PG_HIGH[k] ? PG_LOW[k] : (signed char)(PG.v[k] + 1);
+    }
+}
+
+/* every frame, after the buttons' edges */
+static void pg_tick(int playing_game)
+{
+    int64_t now;
+    if (!PG_PAGE.rows) return;
+    now = PG_NOW();
+    if (PG.open) {
+        if (playing_game) pg_close("closed, a game started");
+        else if (!PG.down[0] && !PG.down[1] && now - PG.last >= PG_IDLE) pg_close("closed, 20 seconds with no press");
+        return;
+    }
+    if (playing_game || !PG.down[0] || !PG.down[1]) { PG.held_at = 0; return; }
+    if (!PG.held_at) PG.held_at = now;
+    else if (now - PG.held_at >= PG_HOLD) {
+        PG.open = PG.opening = 1;
+        PG.row = 0;
+        PG.last = now;
+        PG.held_at = 0;
+        pg_say("open");
+    }
+}
+
+static void pg_heading(int row, char *b, unsigned cap)
+{
+    int k = pg_key(row);
+    if (k < 4) PG_SNPRINTF(b, cap, "PLAYER %d HANDICAP", k + 1);
+    else PG_SNPRINTF(b, cap, "%s", k == 4 ? "MODE DIFFICULTY" : "CO-OP PLAY");
+}
+static void pg_value(int k, int v, char *b, unsigned cap)
+{
+    if (k < 4) PG_SNPRINTF(b, cap, v > 0 ? "+%d" : "%d", v);
+    else PG_SNPRINTF(b, cap, "%s", k == 4 ? PG_DIFF[v] : PG_COOPS[v]);
+}
+
+/* the page, the whole panel: 1 when it is open */
+static int pg_draw(uint8_t *sh)
+{
+    char b[32];
+    int k = pg_key(PG.row);
+    if (!PG.open) return 0;
+    r_box(sh, 0, VMD_H, 0);
+    pg_heading(PG.row, b, sizeof b);
+    r_words(sh, b, 1, 0, 1, 9);
+    PG_SNPRINTF(b, sizeof b, "%d/%d", PG.row + 1, pg_rows());
+    r_words(sh, b, VMD_W - 1 - r_width(b, 1), 0, 1, 9);
+    pg_value(k, PG.v[k], b, sizeof b);
+    r_words(sh, b, (VMD_W - r_width(b, 2)) / 2, 9, 2, 15);
+    r_words(sh, PG_HINT, (VMD_W - r_width(PG_HINT, 1)) / 2, 25, 1, 7);
+    return 1;
+}
+
+#endif

@@ -108,6 +108,13 @@ struct pr_data {
 };
 #define PR_MAGIC 0x31524450u            /* "PDR1" */
 
+struct pr_page {                        /* the settings page's rows (padpage.h), from title.cfg */
+    uint8_t rows;                       /* PG_HANDICAP | PG_DIFFICULTY | PG_COOP; 0 = no page */
+    int8_t start[6];                    /* what each row starts at: four handicaps, difficulty 0-4, co-op 0-2 */
+    int16_t left, right;                /* the flipper buttons, by the machine's own numbers */
+    uint32_t takes;                     /* bit i: mode i takes the levels (no use_handicap = no) */
+};
+
 /* ------------------------------------------------------------------ the state */
 struct pr_mst {                         /* one mode's progress for one side */
     uint16_t hits, ran_ball, ran_game;
@@ -141,7 +148,7 @@ static int pr_in(const struct pr_sw *s, int id)
     return 0;
 }
 
-/* PAD-2450: a host whose operator can change them at the machine (Spike 1's settings page) answers these itself:
+/* PAD-2450: a host whose operator can change them at the machine (the settings page, padpage.h) answers these itself:
  *   static const struct pr_lrow *prh_levels(int i)   mode i's values for the player up, 0 = as the mode is written
  *   static int prh_coop(void)                        PR_COOP_* for the game being played */
 #ifndef PR_HOST_LEVELS

@@ -53,8 +53,7 @@ class TitleTab(TabService):
                 from ..core import staged_modes
                 cfg, MJ = SM.read_title(label), title_store.checker()
                 engine = title_store.engine(maker, label)
-                # parity: no page on pinHeck (its own board draws the screen), nor on Chicago Gaming and Pedretti
-                # (our code cannot draw on their screen or read their flipper buttons)
+                # parity: no page on pinHeck (its own board draws the screen)
                 has = maker == "jjp" or machine_page.has_page(engine)
                 got = {"options": title_options.offered(MJ, title_store.form(maker, label), cfg, has),
                        "has_page": has, "until_card": machine_page.until_card(engine), "modes": len(staged_modes.staged(

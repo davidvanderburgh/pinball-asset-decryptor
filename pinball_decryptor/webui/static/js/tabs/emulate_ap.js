@@ -8,6 +8,7 @@
 import { html, PageHead, Card, Button, PathField, Chip, Note, Modal, Table, call } from "../core/ui.js";
 import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
+import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
 import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
 
@@ -85,6 +86,7 @@ export default function EmulateAP() {
         <//>
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
         ${s.save_states ? html`<${SaveStates} ns="emulate_ap" s=${s} />` : null}
+        <${GamepadCard} ns="emulate_ap" s=${s} />
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns="emulate_ap" s=${s} />

@@ -117,7 +117,8 @@ def test_offered_on_spike_2_and_never_on_a_mac(monkeypatch):
     s2 = types.SimpleNamespace(key="stern", _era="spike2")
     monkeypatch.setattr(sys, "platform", "win32")
     assert GP.offered(s2)
-    for other in (types.SimpleNamespace(key="stern", _era="spike3"), types.SimpleNamespace(key="jjp"), None):
+    assert GP.offered(types.SimpleNamespace(key="jjp"))
+    for other in (types.SimpleNamespace(key="stern", _era="sold"), types.SimpleNamespace(key="williams"), None):
         assert not GP.offered(other)
     monkeypatch.setattr(sys, "platform", "darwin")
     assert GP.supports(s2) and not GP.offered(s2)
@@ -482,8 +483,8 @@ def test_helper_that_ends_is_started_again(card, monkeypatch):
     assert len(c.made) == 2
 
 
-@pytest.mark.parametrize("mfr,era", [("stern", "spike3"), ("jjp", None)])
-def test_no_card_elsewhere(tmp_path, mfr, era):
+@pytest.mark.parametrize("mfr,era", [("jjp", None), ("bof", None)])
+def test_only_the_tab_on_screen_has_a_card(tmp_path, mfr, era):
     with web_app(tmp_path, mfr=mfr, era=era) as w:
         assert not w.window.ctx.store.get("emulate", "pad")
 

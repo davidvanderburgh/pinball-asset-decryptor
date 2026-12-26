@@ -41,8 +41,6 @@ turn a toy, a post held up) shake nothing.
 import json
 import os
 import queue
-import re
-import select
 import subprocess
 import sys
 import threading
@@ -58,15 +56,14 @@ import keybinds   # noqa: E402
 import padlink    # noqa: E402
 import padpath    # noqa: E402
 import padsw      # noqa: E402
+import s3ballask  # noqa: E402
 import swkeys     # noqa: E402
+from joyfeel import AGAIN_S, FEEL, HELD_S, Lines, Presses, kind_of, parse   # noqa: E402
 
 padsw.set_source("j")   # joypad; PAD_SW_SRC overrides
 
 LOOK_S = 0.002
 TABLES_S = 1.0          # how often the title's tables are looked at for a change
-AGAIN_S = 0.08          # one hit seen twice: the rule's switch, then the counter
-HELD_S = 0.4            # a coil the game keeps re-firing to hold it is one hit
-
 #: action -> (the padbinds keys it holds, the cabinet button's name).
 #: A flipper button closes the upper flipper's switch too, as pressing the
 #: machine's all the way does; the upper one alone is there for who wants it.
@@ -83,27 +80,6 @@ HOLDS = {
 BALL = {"coin": "coin", "launch": "plunge", "drain": "drain"}
 #: keys that are no shot of their own in the extra list
 KNOWN_KEYS = {k for keys, _cab in HOLDS.values() for k in keys} | {"5", "F"}
-
-#: kind -> (low motor, high motor, ms)
-FEEL = {"flipper": (0.15, 0.35, 80), "sling": (0.9, 0.5, 120), "pop": (0.6, 0.6, 90), "kick": (0.5, 0.4, 100)}
-#: outputs that are switched or turned, not fired at a ball
-QUIET = re.compile(r"METER|DISPENSER|ENABLE|LOCKOUT|MAGNET|MOTOR|SERVO|STEPPER|POST|DIVERTER|GATE|LAMP|LIGHT|FLASH|LED\b"
-                   r"|RELAY|HEAD (UP|DOWN)")
-
-
-def kind_of(name):
-    """What a coil feels like, or None for one that is no hit."""
-    n = (name or "").upper()
-    if "SHAKER" in n:
-        return None                       # follows its drive, see Shaker
-    if re.search(r"SLINGSHOT|\bSLING\b", n):
-        return "sling"
-    if "FLIP" in n:
-        return "flipper"
-    if "BUMPER" in n:
-        return "pop"
-    return None if not n or n == "?" or QUIET.search(n) else "kick"
-
 
 def wires(path):
     """{(node, bit): switch id} from a switch_list.txt."""
@@ -122,6 +98,11 @@ def wires(path):
     return out
 
 
+def spike3_title():
+    """The title a Spike 3 slot built its coil table for (s3pf.py), or None."""
+    return next(iter(gameinfo.tables_installed()), None) if s3ballask.spike3_dir() else None
+
+
 class Tables:
     """This title's keys, coils and switches, read again when a file changes."""
 
@@ -134,7 +115,9 @@ class Tables:
     def _paths(self):
         if self.tables:
             return [os.path.join(self.tables, n) for n in ("device_xy.txt", "switch_list.txt")]
-        return [gameinfo.table(n) or "" for n in ("device_xy.txt", "switch_list.txt")]
+        # a Spike 3 slot is asked for as "game" (its switch list); its coils are under the title's own name
+        names = {"device_xy.txt": spike3_title()}
+        return [gameinfo.table(n, names.get(n)) or "" for n in ("device_xy.txt", "switch_list.txt")]
 
     def refresh(self):
         """True when anything changed."""
@@ -182,34 +165,6 @@ class Tables:
     def describe(self):
         missing = [a for a in HOLDS if self.holds(a) == ([], None)] if self.rows else []
         return {"extra": [list(s) for s in self.shots()], "missing": missing}
-
-
-class Presses:
-    """Actions to switches. Two actions may hold one switch (the left flipper
-    and the upper left one): it opens when the last lets go. What a press closed
-    is what its release opens, whatever the tables say by then."""
-
-    def __init__(self, hold, tables):
-        self.hold, self.tables = hold, tables
-        self.down = {}                  # action -> its edges' (kind, what)
-        self.count = {}
-
-    def do(self, action, level):
-        if level:
-            if action in self.down:
-                return
-            ids, cab = self.tables.holds(action)
-            what = [("sw", i) for i in ids] + ([("cab", cab)] if cab else [])
-            self.down[action] = what
-            for w in what:
-                self.count[w] = self.count.get(w, 0) + 1
-                if self.count[w] == 1:
-                    self.hold.handle(w + (1,))
-        else:
-            for w in self.down.pop(action, []):
-                self.count[w] -= 1
-                if self.count[w] == 0:
-                    self.hold.handle(w + (0,))
 
 
 class Shaker:
@@ -309,32 +264,6 @@ class Balls:
                 text = "%s: %s" % (verb, e)
             for ln in (text or "").splitlines()[:1]:
                 self.say("SAY " + ln.strip())
-
-
-def parse(line):
-    """("action", level) of a `do` line, or None. An action's label may have
-    spaces, so the level is the last word."""
-    p = line.strip().split(" ")
-    if len(p) < 3 or p[0] != "do" or p[-1] not in ("0", "1"):
-        return None
-    return " ".join(p[1:-1]), int(p[-1])
-
-
-class Lines:
-    """Whole lines off a pipe, without ever waiting longer than asked."""
-
-    def __init__(self, fd):
-        self.fd, self.buf, self.eof = fd, b"", False
-
-    def get(self, wait):
-        r, _w, _x = select.select([self.fd], [], [], wait)
-        if r:
-            chunk = os.read(self.fd, 4096)
-            if not chunk:
-                self.eof = True
-            self.buf += chunk
-        *whole, self.buf = self.buf.split(b"\n")
-        return [w.decode("utf-8", "replace") for w in whole]
 
 
 def open_blocks(lines):

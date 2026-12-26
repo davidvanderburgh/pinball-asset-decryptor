@@ -218,3 +218,11 @@ and Halloween's kept.
 On, wired. The base images of Looney Tunes and Beetlejuice (2026.04.10) start `networking.service`, whose
 `/etc/network/interfaces` has `allow-hotplug enp1s0` with DHCP; Beetlejuice has NetworkManager too. Rick and Morty has
 no network of its own, menu or not; PAD's remote access gives it DHCP at start-up. The others' images were not read.
+
+## Changing a finished multi-boot (PAD-2524)
+
+`mkspkmulti.py update` takes `build`'s flags. The tarball is one gzip member per piece, each with its
+content name and size in an extra field (`PD`), so an unchanged piece is copied without unpacking
+it. Python's `tarfile` in `r|gz` mode stops at such a header: read it with `r:gz`, or a `GzipFile`
+and `r|`. `inject` and `update` share the code. A changed game needs the first game's own file, and
+a changed first game needs every game's.

@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 import pytest
@@ -185,7 +186,8 @@ def test_every_rig_the_tabs_name_is_in_the_scripts_table():
                        if f.endswith("path.sh")), rig
 
 
-@pytest.mark.skipif(not BASH, reason="no bash")
+@pytest.mark.skipif(not BASH or sys.platform == "darwin",
+                    reason="the rig's scripts run on Linux: they speak GNU sed/du/df")
 def test_two_rigs_make_one_list():
     t = TOOLS.replace("\\", "/")
     head = 'T="%s"\n' % t

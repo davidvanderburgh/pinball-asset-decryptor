@@ -135,7 +135,15 @@ class Adapter:
         return {"up": True, "switches": made, "balls": self.balls(sw, st.get("balls")),
                 "lights": self.lights(), "paused": self.paused(), "connected": bool(st.get("host")),
                 "board": st.get("board"), "drivers": st.get("drivers"),
-                "counts": st.get("counts")}
+                "counts": st.get("counts"), "coils": {"fires": self.fires(st.get("fires") or {})}}
+
+    def fires(self, counts):
+        """{coil: times it fired}, under the yaml's names (PAD-2528: the controller's rumble)."""
+        try:
+            named = {str(n): name for name, n in self._json("coils").items() if n is not None}
+        except (ValueError, AttributeError):
+            named = {}
+        return {named[n]: c for n, c in counts.items() if n in named} if named else dict(counts)
 
     # -- requests -------------------------------------------------------
     def _ok(self, line):

@@ -3,6 +3,7 @@
 
     mks1multi.py plan  --primary STOCK.iso --extra RETHEME.iso
     mks1multi.py build --primary STOCK.iso --extra RETHEME.iso --out both.img
+    mks1multi.py update --primary STOCK.iso --extra RETHEME2.iso --card both.img
     mks1multi.py verify|inspect --card both.img
 
 The card is the first version's own. Its games partition gets /games/pad_boot: the menu host (the title's stock program
@@ -96,6 +97,9 @@ class S1Multi(CardMulti):
                 dst.write(src.read())
         os.chmod(os.path.join(boot, "game"), 0o755)
         # the host reads the game's own data files, by their names in its folder
+        for name in os.listdir(boot):           # a card being updated has the last donor's names
+            if os.path.islink(os.path.join(boot, name)):
+                os.unlink(os.path.join(boot, name))
         for name in sorted({r.split("/")[0] for r in list(donor.files) + list(donor.links)} - {"game"}):
             os.symlink("%s/%s" % (where, name), os.path.join(boot, name))
         link = os.path.join(root, "game")

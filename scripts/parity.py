@@ -74,7 +74,7 @@ ROM_WHY = "a ROM machine"
 #: features a ROM machine can still have: they work on its ROM images here
 ROM_ROWS = {"Extract", "Replace Audio", "Replace Images", "Replace Text", "Write", "Copy an update to a USB stick",
             "Mod Pack", "Compare", "Emulate", "Emulate on a Mac", "Emulate a Showcase game", "Visual Pinball",
-            "PinMAME capture", "Auto-transcribe", "Music ID", "Default Settings"}
+            "PinMAME capture", "Auto-transcribe", "Music ID", "Default Settings", "Game controller"}
 
 # ---------------------------------------------------------------- rows
 
@@ -351,7 +351,8 @@ def _multi_boot(mfr):
 
 
 def _quick_multi_boot(mfr):
-    """A multi-boot changed in place: the builder's own ``update`` (PAD-2329 Spike 2, PAD-2408 Spike 3, PAD-2454 JJP)."""
+    """A multi-boot changed in place: the builder's own ``update`` (PAD-2329 Spike 2, PAD-2408 Spike 3, PAD-2454 JJP,
+    PAD-2524 the others)."""
     from pinball_decryptor.webui.multiboot_backend import BACKENDS
     from pinball_decryptor.webui.tabs.multiboot import multiboot_platform
     return _multi_boot(mfr) and bool(BACKENDS[multiboot_platform(mfr)].update)
@@ -417,7 +418,7 @@ CORE_ROWS = [
     ("Save and load modes as a file", _mode_tool("mode_files")),       # PAD-2485 every maker with modes
     ("Copy a mode to another game", _mode_tool("mode_files")),         # PAD-2485
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB, PAD-2357 BoF, AP, DP
-    ("Game controller", _core("gamepad", "supports")),   # PAD-2464 Stern Spike 2
+    ("Game controller", _core("gamepad", "supports")),   # PAD-2464 Stern Spike 2, PAD-2528 the rest
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
     ("Accessibility", _core("accessibility")),  # PAD-1589 Stern, PAD-1607 Spike 3, PAD-2138 JJP, Spooky, PB,
                                                 # PAD-2357 BoF, AP, DP
@@ -567,7 +568,6 @@ PORTS = {
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
-    "Fast multi-boot build and update": [("PAD-2524", ["CGC", "Spike 1"])],
 }
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead
@@ -585,8 +585,11 @@ _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothin
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 _PACKED = ("a build packs the project's own files, or copies the original update straight through, so the game is never "
            "unpacked again (PAD-2525)")
+_READ_ONCE = ("a build packs the project's own files, or reads the original update straight through in about a second, so a "
+              "kept copy would save nothing (PAD-2525)")
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
+    ("Game controller", ROM - {"SAM"}, "the app has no Emulate tab for these games, so there is nothing to play"),
     ("Emulator save states", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
@@ -687,14 +690,12 @@ CANT = [
      "has no sound long enough to look up"),
     ("Longer replacement sounds", {"SAM"}, "a SAM game file has a fixed size"),
     ("Keep the unpacked game between builds", {"Spike 1", "Spike 2", "Spike 3", "CGC"}, _PATCHED),
-    ("Keep the unpacked game between builds", {"AP", "DP", "Pedretti", "PB", "Spooky"}, _PACKED),
+    ("Keep the unpacked game between builds", {"AP", "DP", "PB", "Spooky"}, _PACKED),
+    ("Keep the unpacked game between builds", {"Pedretti"}, _READ_ONCE),
     ("Keep decoded sounds for the next extract",
      {"AP", "BoF", "CGC", "DP", "JJP", "Pedretti", "PB", "Spooky", "Spike 1"}, _PLAIN),
     ("Keep decoded sounds for the next extract", {"Spike 3"},
      "a Spike 3 game's sounds are plain samples, so there is no slow decoding to save"),
-    ("Fast multi-boot build and update", {"AP", "BoF", "DP", "PB", "Spooky"},
-     "a multi-boot there is one packed update file, made whole each time, with no card or drive to change in place "
-     "(PAD-2524)"),
     ("Fast multi-boot build and update", {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)"),
     ("Random clips", {"Pedretti"},
      "Funhouse 2.0 has clips but runs no modes of ours to pick one, and Tales of the Arabian Nights runs our modes "

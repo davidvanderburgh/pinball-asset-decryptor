@@ -2,6 +2,7 @@
 // webui/tabs/emulate_jjp.py (the Tk panel was gui/jjp_emulate_tab.py).
 
 import { html, PageHead, Card, Button, PathField, Field, Seg, Chip, Note, Select, InfoBadge, call, tip } from "../core/ui.js";
+import { GamepadCard } from "../core/gamepad_card.js";
 import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
@@ -150,6 +151,7 @@ export default function EmulateJJP() {
             ${cells.map((c) => html`<span class="k">${c.label}</span><span class="mono v">${c.value}</span>`)}
           </div>
         <//>
+        <${GamepadCard} ns="emulate_jjp" s=${s} />
       </div>
     </div>
   </div>`;

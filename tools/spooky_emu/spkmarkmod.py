@@ -54,7 +54,7 @@ def main(argv):
         gz = u.fmt != "plain_tar"
         tmp = os.path.join(work, "mod.tar" + (".gz" if gz else ""))
         name = "PAD_MULTIBOOT_MARK" if u.title["flat"] else "uptest/PAD_MULTIBOOT_MARK"
-        with tarfile.open(u.tar_path(work), "r|*") as tin, \
+        with open(u.tar_path(work), "rb") as raw, mk.tar_stream(raw) as tin, \
                 (tarfile.open(tmp, "w:gz", compresslevel=1) if gz else tarfile.open(tmp, "w")) as tout:
             for ti in tin:
                 tout.addfile(ti, tin.extractfile(ti) if ti.isfile() else None)

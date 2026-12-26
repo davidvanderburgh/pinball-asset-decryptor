@@ -126,7 +126,6 @@ class _Panel:
 def _run(monkeypatch, tmp_path, key, paths, plan, yes=True, jobs=None):
     from pinball_decryptor import app as A
     monkeypatch.setattr(mt, "is_group", lambda r: False)
-    monkeypatch.setattr(mt, "rebuild_blockers", lambda form: [])
     monkeypatch.setattr(V, "multiboot_plan", lambda *a, **k: ("Alien 5.0", plan))
     over, said, asked, done = threading.Event(), [], [], {}
     for how in ("showwarning", "showinfo", "showerror"):
@@ -145,31 +144,30 @@ def _run(monkeypatch, tmp_path, key, paths, plan, yes=True, jobs=None):
 
 
 @pytest.mark.parametrize("key", MAKERS)
-def test_the_new_file_is_built_beside_the_old_one_and_jersey_jacks_changes_in_place(files, tmp_path, monkeypatch, key):
+def test_the_multi_boot_changes_in_place(files, tmp_path, monkeypatch, key):
     paths = [files("queen-2.0"), files("alien-4.1")]
     did, asked, said, done, card = _run(monkeypatch, tmp_path, key, paths, [(0, "keep", "another game"), (1, "stock", "")])
     assert not said and asked[0][0] == "Update the multi-boot to Alien 5.0?"
     assert "settings and high scores" in asked[0][1] and "GAME 0: stays as it is: another game" in asked[0][1]
     assert did[0] == ("swap", 1, "new.upd") and done["rep"] == {1: "new.upd"}
-    if key == "jjp":
-        assert did[1:] == [("in place",)] and done["card"] == card and "in place" in asked[0][1]
-        return
-    out = did[1][1]
-    assert did[2] == ("build",) and done["card"] == out
-    assert os.path.dirname(out) == os.path.join(os.path.dirname(card), "multi (Alien 5.0)") and os.path.isdir(os.path.dirname(out))
+    assert did[1:] == [("in place",)] and done["card"] == card and "in place" in asked[0][1]
     # Lebowski's own number is in the name, and has to be a higher one each time
-    assert (os.path.basename(out) == "multi.upd") == (key != "dp")
-    assert os.path.dirname(out) in asked[0][1]
+    assert ("a new version number" in asked[0][1]) == (key == "dp")
 
 
-def test_a_game_that_stays_but_whose_file_is_gone_stops_it_before_the_question(files, tmp_path, monkeypatch):
-    gone = str(tmp_path / "queen-2.0")
-    plan = [(0, "keep", "x"), (1, "stock", "")]
-    did, asked, said, done, _c = _run(monkeypatch, tmp_path, "bof", [gone, files("alien-4.1")], plan)
-    assert not did and not asked and not done and gone in said[0] and "Nothing was changed" in said[0]
-    # an install ISO is changed where it is: the game that stays is already in it
-    did, asked, said, done, _c = _run(monkeypatch, tmp_path, "jjp", [gone, files("alien-4.1")], plan)
-    assert not said and did[-1] == ("in place",)
+def test_a_game_whose_own_file_the_update_needs_stops_it_before_the_question(files, tmp_path, monkeypatch):
+    """AP, PB and Spooky keep the other games as their difference from the first one (PAD-2524)."""
+    gone, new_first, new_other = str(tmp_path / "queen-2.0"), [(0, "stock", ""), (1, "keep", "x")], \
+        [(0, "keep", "x"), (1, "stock", "")]
+    for key, plan, stops in (("spooky", new_first, True), ("spooky", new_other, True), ("ap", new_other, True),
+                             ("bof", new_first, True), ("bof", new_other, False), ("dp", new_first, False),
+                             ("jjp", new_other, False)):
+        paths = [files("alien-4.1"), gone] if plan is new_first else [gone, files("alien-4.1")]
+        did, asked, said, done, _c = _run(monkeypatch, tmp_path, key, paths, plan)
+        if stops:
+            assert not did and not asked and not done and gone in said[0] and "Nothing was changed" in said[0]
+        else:
+            assert not said and did[-1] == ("in place",)
 
 
 def test_no_leaves_everything_alone(files, tmp_path, monkeypatch):

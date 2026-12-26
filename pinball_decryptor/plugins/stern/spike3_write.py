@@ -994,8 +994,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
                     raise PipelineError("Write card", str(e)) from None
                 if full_job is not None:
                     _full_frame_music(mplan, full_job)
-                for rel, src in own_jobs:
-                    jobs = [j for j in jobs if j[0].lstrip("/") != rel.lstrip("/")] + [(rel, src)]
+                for rel, own_src in own_jobs:
+                    jobs = [j for j in jobs if j[0].lstrip("/") != rel.lstrip("/")] + [(rel, own_src)]
             for p in sounds:
                 if p.staged:
                     jobs.append((p.card_path.lstrip("/"), p.staged))

@@ -6228,12 +6228,21 @@ class PhApiav(object):
 
 
 class PhUnity(object):
-    """The photo on Alice Cooper: its Unity player loads the file and puts it in front of everything.  The game clears
-    that screen as its own modes come and go (tcpclient.unload_assets), so the photo is sent again right after."""
-    size = 1366, 768
+    """The photo on Alice Cooper: its Unity player puts it in front of everything.  The player shows only pictures its
+    own list names (config/asset_list.json), so PAD's install adds KEYS to it with FILE, which is read each time it is
+    shown; it draws a picture's dot as one of its units and cannot stretch it.  The game clears that screen as its own
+    modes come and go (tcpclient.unload_assets), so the photo is sent again right after.
+
+    The player has no answer to the client's remove_image (REMOVE_IMAGE_BY_NAME is not among its commands).  What it does:
+    an APPEND_IMAGE that carries a name first destroys the picture of that name, and UPDATE_IMAGE moves one.  So a photo is
+    put up under the one name while it replaces the other (a picture destroyed is still found until the frame ends, so one
+    name would not do), and is taken off by moving it off the screen."""
+    size = 684, 384                                         # UNITY_W, UNITY_H
+    KEYS, FILE = ("pad_photo_a", "pad_photo_b"), "/dev/shm/pad_photo.jpg"       # as mkspkmodes.PHOTO_ENTRIES has them
+    LIST = os.path.join(os.path.dirname(_HERE), "config", "asset_list.json")
 
     def __init__(self, mode):
-        self.tcp, self.path = unity_client(mode.game), None
+        self.tcp, self.path, self.now = unity_client(mode.game), None, 0
         clear = self.tcp.unload_assets
 
         def unload_assets(*a, **k):
@@ -6244,19 +6253,39 @@ class PhUnity(object):
         self.tcp.unload_assets = unload_assets
 
     def send(self):
-        self.tcp.append_image(self.path, UNITY_W // 2, UNITY_H // 2, UNITY_DEPTH - 100, UNITY_LAYER)
+        old, self.now = self.now, 1 - self.now
+        line = "||{'cmd':'APPEND_IMAGE','name':'%s','layer':'%s','image':'%s','x':'%d','y':'%d','depth':'%d'}" % (
+            self.KEYS[old], UNITY_LAYER, self.KEYS[self.now], UNITY_W // 2, UNITY_H // 2, UNITY_DEPTH - 100)
+        self.tcp.server.send(line.ljust(self.tcp.BUFFER_SIZE, "#"))
 
     def up(self, data):
-        self.path = ph_file(data)
+        with open(self.LIST, "rb") as f:
+            if ('"%s"' % self.KEYS[0]).encode("ascii") not in f.read():
+                raise ValueError("the game's list of pictures has no %s: put the modes on the machine again" % self.KEYS[0])
+        with open(self.FILE + ".new", "wb") as f:
+            f.write(data)
+        os.chmod(self.FILE + ".new", 0o644)
+        os.rename(self.FILE + ".new", self.FILE)
+        self.path = self.FILE
         self.send()
 
     def show(self, part):
         pass
 
     def off(self):
-        path, self.path = self.path, None
-        self.tcp.remove_image(path)
-        ph_drop(path, 3.0)
+        if self.path is None:                                   # it never went up
+            return
+        self.path = None
+        for k in self.KEYS:
+            self.tcp.update_image(k, -10 * UNITY_W, UNITY_H // 2, UNITY_LAYER)
+        import threading
+        t = threading.Timer(3.0, self.forget)                   # the player may still be reading it
+        t.daemon = True
+        t.start()
+
+    def forget(self):
+        if self.path is None:                                   # no other photo went up meanwhile
+            ph_drop(self.FILE)
 
 
 def make_photos(game, fd, base=None, screen=None):

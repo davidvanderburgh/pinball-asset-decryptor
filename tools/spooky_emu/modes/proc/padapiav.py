@@ -13,6 +13,7 @@ parts of procgame padmodes_proc.py uses there:
 
 What the player does was measured on all three titles' own players (PAD-2375):
   - Hot Wheels' older one ignores a Rectangle's ``alpha``; a colour of eight digits (RRGGBBAA) is see-through on all.
+  - A colour ending in 00, which should be invisible, is drawn solid (BBQ's): such a box is not sent at all.
   - Deleting an Image there takes the file's texture away from every other Image of the file.  So nothing but a clip is
     ever deleted: an object no longer needed is hidden (``enabled``) and used again.
   - width and height stretch an Image, a Video or a Rectangle; a Text's x, y are the top left of its line.
@@ -488,6 +489,8 @@ class Screen(object):
     def show(self, owner, layer):
         out, left, now = [], list(self.shown.get(owner, ())), []
         for i, p in enumerate(layer.prims() if layer is not None else ()):
+            if p["kind"] == "Rectangle" and len(p["color"]) > 3 and not p["color"][3]:
+                continue                                 # nothing to see, and the player draws opacity 00 solid
             want, same = self.attrs(p, out), (p["kind"], p.get("path"))
             want["z"], want["enabled"] = Z.get(owner, Z["runtime"]) + i, True
             o = self.take(left, same) or self.take(self.free.get(same, []), same)

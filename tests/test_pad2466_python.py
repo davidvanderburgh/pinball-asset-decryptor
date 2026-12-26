@@ -375,3 +375,102 @@ def test_dutch_pinball_gives_its_own_scores_and_attract(monkeypatch):
     assert not dp._attract_runs()
     monkeypatch.delitem(sys.modules, "game.modes.attract")
     assert dp._attract_runs() is False
+
+
+# ---------------------------------------------------------------- pictures a player of the game's draws
+MODES = os.path.join(os.path.dirname(os.path.dirname(PROC)))
+
+
+def _alice(proc, tmp_path, entry=True):
+    sys.path.insert(0, MODES)
+    try:
+        mk = _load(os.path.join(MODES, "mkspkmodes.py"), "mkspkmodes_photos")
+    finally:
+        sys.path.remove(MODES)
+    text = '[\r\n  {\r\n    "key": "missing",\r\n    "file": "missing.png"\r\n  }\r\n]'
+    listed = tmp_path / "asset_list.json"
+    listed.write_text(mk.patch_asset_list(text)[0] if entry else text)
+    sent = []
+    tcp = types.SimpleNamespace(BUFFER_SIZE=255, server=types.SimpleNamespace(send=sent.append),
+                                update_image=lambda *a: sent.append(("move",) + a), unload_assets=lambda: sent.append(("clear",)))
+    return mk, text, listed, tcp, sent
+
+
+def test_alice_coopers_picture_list_gets_the_photos_entries(proc, tmp_path):
+    mk, text, _l, _t, _s = _alice(proc, tmp_path)
+    port = {"engine": "proc", "load": "pinproc_class", "screen": "unity_player"}
+    new, n = mk.patch_file("config/asset_list.json", text.encode(), port)
+    got = json.loads(new.decode())
+    assert n == 1 and [x["key"] for x in got] == ["missing"] + list(proc.PhUnity.KEYS) and got[1]["file"] == got[2]["file"]
+    assert proc.PhUnity.size == (proc.UNITY_W, proc.UNITY_H)   # the player cannot stretch a picture
+    # from the game's assets/dmd the entry is the very file the runtime writes
+    assert os.path.normpath("/game/code/assets/dmd/" + got[1]["file"]).replace("\\", "/") == proc.PhUnity.FILE
+    assert mk.patch_file("config/asset_list.json", new, port) == (new, 0)             # built again
+    assert "asset_list.json" in mk.patched_names(port)
+    other = dict(port, screen="dmd")
+    assert mk.patch_file("config/asset_list.json", text.encode(), other) == (text.encode(), 0)
+    assert "asset_list.json" not in mk.patched_names(other)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a rename over a file and /dev/shm: the machine's side")
+def test_alice_cooper_shows_the_photo_and_leaves_no_copy(proc, tmp_path, monkeypatch):
+    _mk, _x, listed, tcp, sent = _alice(proc, tmp_path)
+    monkeypatch.setattr(proc, "unity_client", lambda g: tcp)
+    monkeypatch.setattr(proc.PhUnity, "LIST", str(listed))
+    monkeypatch.setattr(proc.PhUnity, "FILE", str(tmp_path / "pad_photo.jpg"))
+    s = proc.PhUnity(types.SimpleNamespace(game=None))
+    s.up(b"one")
+    assert (tmp_path / "pad_photo.jpg").read_bytes() == b"one"
+
+    def up():                                                 # the player's screen, when the clearing leaves the photo there
+        on = {}
+        for x in sent:
+            if isinstance(x, str):
+                assert len(x) == 255 and x.startswith("||{")
+                p = json.loads(x[2:].rstrip("#").replace("'", '"'))
+                assert p["cmd"] == "APPEND_IMAGE" and p["image"] != p["name"]
+                on.pop(p["name"], None)
+                on[p["image"]] = int(p["x"])
+            elif x[0] == "move" and x[1] in on:
+                on[x[1]] = x[2]
+        return [k for k, x in on.items() if -342 < x < 684 + 342]
+    assert len(up()) == 1
+    tcp.unload_assets()                                       # the game clears its screen: the photo is sent again
+    tcp.unload_assets()
+    assert sum(isinstance(x, str) for x in sent) == 3 and len(up()) == 1
+    s.off()
+    assert up() == []
+    s.up(b"two")
+    s.forget()                                                # the first one's clean-up, after the second went up
+    assert (tmp_path / "pad_photo.jpg").read_bytes() == b"two"
+    s.off()
+    s.forget()
+    assert not (tmp_path / "pad_photo.jpg").exists()
+
+
+def test_alice_cooper_without_the_entry_says_so(proc, tmp_path, monkeypatch):
+    _mk, _x, listed, tcp, sent = _alice(proc, tmp_path, entry=False)
+    monkeypatch.setattr(proc, "unity_client", lambda g: tcp)
+    monkeypatch.setattr(proc.PhUnity, "LIST", str(listed))
+    s = proc.PhUnity(types.SimpleNamespace(game=None))
+    with pytest.raises(ValueError, match="put the modes on the machine again"):
+        s.up(b"one")
+    s.off()
+    assert sent == []
+
+
+def test_a_box_that_cannot_be_seen_is_not_sent_to_american_pinballs_player():
+    """BBQ's player draws a colour ending in 00 solid: the photo's fade ended in a black screen."""
+    av = _load(os.path.join(os.path.dirname(PROC), "padapiav.py"), "padapiav_photos")
+    sent = []
+    screen = av.Screen(sent.extend)
+
+    def box(alpha):
+        return types.SimpleNamespace(prims=lambda: [{"kind": "Rectangle", "x": 0, "y": 0, "w": 9, "h": 9, "color": (0, 0, 0, alpha)}])
+    screen.show("photos", box(255))
+    screen.show("photos", box(16))
+    screen.show("photos", box(0))
+    assert sent[0]["Rectangle"]["fillColor"] == "000000FF" and sent[1]["setAttribute"]["fillColor"] == "00000010"
+    assert sent[2]["setAttribute"] == {"id": sent[0]["Rectangle"]["id"], "enabled": False}
+    screen.show("photos", box(8))                              # fading out: the same box, back
+    assert sent[3]["setAttribute"] == {"id": sent[0]["Rectangle"]["id"], "enabled": True, "fillColor": "00000008"}

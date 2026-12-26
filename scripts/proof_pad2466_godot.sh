@@ -72,6 +72,8 @@ trap 'off > /dev/null 2>&1' EXIT
 # the game's own high scores are set aside: it starts with its defaults
 mkdir -p "$O/scores"; [ -d "$HOMES" ] && (cd "$HOMES" && find . -name 'user_data*.cfg' -exec cp -a --parents {} "$O/scores/" \; -delete)
 shot() { bash "$T/shot.sh" "$O/$1.png" > /dev/null 2>&1; }
+# what the picture itself shows, whatever the log says
+seen() { python3 "$W/scripts/proof_pad2466_seen.py" "$O/$1.png" "$2"; }
 shown() { grep -acE 'photos: [0-9a-f]+ is shown' "$LOG"; }
 wl() { local i; for i in $(seq $(($2 * 4))); do grep -qaE "$1" "$LOG" 2>/dev/null && return 0; sleep 0.25; done; return 1; }
 next_shown() { local i; for i in $(seq $(($2 * 4))); do [ "$(shown)" -gt "$1" ] && return 0; sleep 0.25; done; return 1; }
@@ -112,10 +114,12 @@ next_shown 0 150 || no "the photo never came up"
 for i in 1 2 3 4 5 6 7 8; do shot "film_$i"; done
 say "$(grep -a 'photos:' "$LOG" | tail -1 | cut -c1-120)"
 k=$(shown); next_shown "$k" 60 || no "it did not come back"; sleep 1; shot photo; tap "$LEFT"; sleep 0.4; shot flipper
+seen photo yes || no "the log says the photo is shown, the screen does not show it"
+seen flipper no || { sleep 1; shot flipper; seen flipper no; } || no "the flipper did not take the photo off"
 t0=$(date +%s); k=$(shown); next_shown "$k" 90 || no "it did not come back after the flipper"
 say "back $(($(date +%s) - t0)) s after the flipper"; sleep 1; touch "$O/remove"
 wl 'photos: .* was removed' 40 || no "the removed photo stayed"
-shot removed; k=$(shown); next_shown "$k" 60 && no "a removed photo was shown"
+shot removed; seen removed no || no "the removed photo is still on the screen"; k=$(shown); next_shown "$k" 60 && no "a removed photo was shown"
 kill $SRV; wl 'photos: none now' 40 || no "the app went and nothing was said"; sleep 35
 say "lines after the app went: $(grep -a 'photos:' "$LOG" | sed -n '/none now/,$p' | wc -l)"
 grep -a "photos:" "$LOG" | cut -c1-140 | tail -12

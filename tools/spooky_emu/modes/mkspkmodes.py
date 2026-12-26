@@ -1495,6 +1495,23 @@ def patch_config_yaml(text):
     return body, 1
 
 
+#: Alice Cooper's Unity player shows only the pictures its list names, and reads one's file each time it shows it: the
+#: entries PAD's champion photos go through, two names of one file (padmodes_proc.PhUnity writes it and says why two; up
+#: to / from assets/dmd, wherever that is)
+ASSET_LIST = "config/asset_list.json"
+PHOTO_KEYS = "pad_photo_a", "pad_photo_b"
+PHOTO_ENTRIES = ['{"key": "%s", "file": "%sdev/shm/pad_photo.jpg"}' % (k, "../" * 12) for k in PHOTO_KEYS]
+
+
+def patch_asset_list(text):
+    """The Unity player's picture list with PAD's entries at its end -> (text, changed); already there: left alone."""
+    end = text.rstrip()
+    if not end.endswith("]") or '"%s"' % PHOTO_KEYS[0] in text:
+        return text, 0
+    body = end[:-1].rstrip()
+    return body + ("" if body.endswith("[") else ",") + "\n  " + ",\n  ".join(PHOTO_ENTRIES) + "\n]\n", 1
+
+
 def launch_files(port):
     """The launch files whose game line a modes build rewrites: a preload Unity title's; none on
     a dllmap one (patched_names: its Mono config) or on Godot."""
@@ -1670,6 +1687,9 @@ def patch_file(rel, data, port):
         if _norm(rel.replace("\\", "/")) == CONFIG_YAML:          # the game folder's own, not config/*
             text, n = patch_config_yaml(data.decode("utf-8", "surrogateescape"))
             return text.encode("utf-8", "surrogateescape"), n
+        if port.get("screen") == "unity_player" and _norm(rel.replace("\\", "/")) == ASSET_LIST:
+            text, n = patch_asset_list(data.decode("utf-8", "surrogateescape"))
+            return text.encode("utf-8", "surrogateescape"), n
         return data, 0
     if load == "preload" and base in LAUNCH_FILES:
         text, n = patch_launch(data.decode("utf-8", "surrogateescape"))
@@ -1683,7 +1703,7 @@ def patch_file(rel, data, port):
 def patched_names(port):
     """The base names of the files patch_file may change (for a scan by name)."""
     if engine(port) == "proc":
-        return (CONFIG_YAML,)
+        return (CONFIG_YAML,) + ((os.path.basename(ASSET_LIST),) if port.get("screen") == "unity_player" else ())
     if engine(port) != "unity":
         return ()                                   # Godot: override.cfg, nothing patched
     return LAUNCH_FILES if load_of(port) == "preload" else (os.path.basename(MONO_CONFIG),)
@@ -1971,19 +1991,21 @@ def build_zip(stock, mode_dir, out, port, log=print, progress=None, cancelled=la
                 raise Refused("%s has no %s: not %s's game code" % (os.path.basename(stock), marker,
                                                                     port.get("title", "this title")))
             n, last = len(src.infolist()), 0
+            names_patched = patched_names(port)
             for i, info in enumerate(src.infolist()):
                 if cancelled():
                     raise Refused("cancelled")
                 name = info.filename
                 if name == PAD_DIR or name.startswith(PAD_DIR + "/"):
                     continue                        # an old modes build's pad/: replaced below
-                if name == CONFIG_YAML:
+                if name == CONFIG_YAML or os.path.basename(name) in names_patched:
                     data, k = patch_file(name, src.read(info), port)
                     patched += k
                     zi = zipfile.ZipInfo(name, info.date_time)
                     zi.external_attr, zi.compress_type = info.external_attr, zipfile.ZIP_DEFLATED
                     dst.writestr(zi, data)
-                    log("%s: %s (procgame loads the runtime as the board's class)" % (name, PINPROC_LINE))
+                    if name == CONFIG_YAML:
+                        log("%s: %s (procgame loads the runtime as the board's class)" % (name, PINPROC_LINE))
                     continue
                 _raw_copy(src.fp, dst, info)
                 if progress and i - last > 200:

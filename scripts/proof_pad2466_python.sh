@@ -79,6 +79,8 @@ sw() {                                      # coin|plunge|drain
 }
 press() { local i; for i in $(seq "$2"); do tap "$1" 90; sleep "${GAP:-0.7}"; done; }
 shot() { bash "$SHOT" "$O/$1.png" > /dev/null 2>&1; }
+# what the picture itself shows, whatever the log says
+seen() { python3 "$W/scripts/proof_pad2466_seen.py" "$O/$1.png" "$2"; }
 shown() { grep -acE 'photos: [0-9a-f]+ is shown' "$LOG"; }
 wl() { local i; for i in $(seq $(($2 * 4))); do grep -qaE "$1" "$LOG" 2>/dev/null && return 0; sleep 0.25; done; return 1; }
 next_shown() { local i; for i in $(seq $(($2 * 4))); do [ "$(shown)" -gt "$1" ] && return 0; sleep 0.25; done; return 1; }
@@ -128,10 +130,12 @@ fi
 next_shown 0 200 || no "the photo never came up"
 for i in 1 2 3 4 5 6; do shot "film_$i"; done
 k=$(shown); next_shown "$k" 90 || no "it did not come back"; sleep 1; shot photo; tap $LEFT; sleep 0.6; shot flipper
+seen photo yes || no "the log says the photo is shown, the screen does not show it"
+seen flipper no || { sleep 1; shot flipper; seen flipper no; } || no "the flipper did not take the photo off"
 t0=$(date +%s); k=$(shown); next_shown "$k" 90 || no "it did not come back after the flipper"
 say "back $(($(date +%s) - t0)) s after the flipper"; sleep 1; touch "$O/remove"
 wl 'photos: .* was removed' 40 || no "the removed photo stayed"
-sleep 1; shot removed; k=$(shown); next_shown "$k" 60 && no "a removed photo was shown"
+sleep 1; shot removed; seen removed no || no "the removed photo is still on the screen"; k=$(shown); next_shown "$k" 60 && no "a removed photo was shown"
 kill $SRV; sleep 50
 grep -a "photos:" "$LOG" | cut -c1-170 | tail -14
 say "tracebacks $(grep -ac Traceback "$LOG")"

@@ -1454,6 +1454,8 @@ def pad_files(mode_dir, port, watch=None):
             out.append(("lightshow.gd", os.path.join(GODOT, "lightshow.gd"), 0o644))
         if GH.offered(port):                           # PAD-2487: the game's own modes held off
             out.append(("pad_hold.gd", os.path.join(GODOT, "pad_hold.gd"), 0o644))
+        if os.path.isfile(os.path.join(mode_dir, FEED_CFG)):      # PAD-2529: room lights, whose lines are in that file
+            out.append(("pad_lights.gd", os.path.join(GODOT, "pad_lights.gd"), 0o644))
         if stock_files(mode_dir, port):                # PAD-2368: the game's own modes, changed
             out += [("pad_stock.gd", os.path.join(GODOT, "pad_stock.gd"), 0o644),
                     ("stock.json", json.dumps(stock_wraps(mode_dir, port), indent=1).encode("utf-8"), 0o644)]

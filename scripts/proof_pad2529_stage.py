@@ -36,12 +36,14 @@ def overlay(maker, label, out, cfg, jp, mb):
     problems = (mk.check if hasattr(mk, "check") else mk.check_modes)(md, port)[1]
     if problems:
         sys.exit("\n".join(problems))
-    where = md
+    folders = [md]                  # before the stage: it ships the lights' engine only beside this file
     if maker != "dp":               # DP: run_game.sh takes the modes folder and lays the runtime beside it
-        mk.stage(md, pad, port)
-        where = os.path.join(pad, "modes")
-    with open(os.path.join(where, "scorefeed.cfg"), "w", newline="\n", encoding="utf-8") as f:
-        f.write(text)
+        folders.append(os.path.join(pad, "modes"))
+    for where in folders:
+        if where != md:
+            mk.stage(md, pad, port)
+        with open(os.path.join(where, "scorefeed.cfg"), "w", newline="\n", encoding="utf-8") as f:
+            f.write(text)
     print("overlay ok, the jackpot sound: %s" % (sound or "none"))
 
 

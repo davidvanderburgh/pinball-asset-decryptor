@@ -222,6 +222,7 @@ func _ready() -> void:
 	# no ball-saved signal: a one-ball save plays the game's ball_save clip (trough.save_balls)
 	if _Ev.has_signal("quick_clip"):
 		_Ev.quick_clip.connect(_on_quick_clip)
+	_rl_join()         # PAD-2529: room lights, with a feed or without
 	_feed_join()       # PAD-2101: the score feed, modes or none
 	ph_join()          # PAD-2466: the photos of the high score players
 	_board_join()      # PAD-2293: the mode boards, with a feed or without
@@ -1802,6 +1803,8 @@ func _voice_poll() -> void:
 func _process(delta: float) -> void:
 	if bt_on:
 		bt_tick()           # PAD-2373
+	if rl != null:
+		rl.tick()           # PAD-2529: before ours takes the place of a game's sound
 	snd_tick()          # PAD-2134: ours in place of the game's voice and music
 	if hold != null:
 		hold.tick()         # PAD-2487
@@ -5287,6 +5290,29 @@ var feed_machine := ""
 var feed_key := ""
 var feed_counts := []          # [[name, n]] in the order first counted
 var feed_counts_full_said := false
+
+
+# PAD-2529: room lights (pad_lights.gd, staged with a scorefeed.cfg)
+var rl = null
+
+
+func _rl_join() -> void:
+	var p := dir.path_join("scorefeed.cfg")
+	var src := here.path_join("pad_lights.gd")
+	if not FileAccess.file_exists(p) or not FileAccess.file_exists(src):
+		return
+	rl = load(src).new()
+	if not rl.setup(self, p, _Audio):
+		rl = null
+		return
+	_Ev.game_started.connect(rl.game)
+	_Ev.game_ended.connect(rl.over)
+	if host == "gdtoons":
+		_Ev.tilt_warning.connect(func(tilted, _times):
+			if tilted:
+				rl.tilt())
+	else:
+		_Ev.game_tilted.connect(rl.tilt)
 
 
 func _feed_join() -> void:

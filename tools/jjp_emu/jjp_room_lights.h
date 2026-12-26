@@ -60,6 +60,7 @@ static struct {
     int loaded, n_names, armed;
     char names[JL_SOUNDS][JL_NAME];
     int (*balls)(void);                 /* balls in play, or NULL */
+    const char *counts;                 /* how a host that says jl_jackpot itself knows one, or NULL */
     unsigned jackpots, tilts;           /* counted by the game's threads, taken by ours */
 } jl;
 static pthread_mutex_t jl_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -143,5 +144,5 @@ static void jl_arm(int (*balls)(void), int sees_tilt)
     pthread_detach(th);
     jl.armed = 1;
     lg("room lights: armed - %u light(s); multiball %s, tilt %s, jackpot %s", rl.n, balls ? "known" : "not known",
-       sees_tilt ? "known" : "not known", jl.n_names ? "by the game's own sounds" : "not known");
+       sees_tilt ? "known" : "not known", jl.counts ? jl.counts : jl.n_names ? "by the game's own sounds" : "not known");
 }

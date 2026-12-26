@@ -15,7 +15,7 @@ done
 [ -n "$S" ] && [ "$S" != 0 ] || { echo "no free rig"; exit 1; }
 export PAD_SLOT=$S PAD_LABEL=$WHO PAD_HIDDEN=1 PAD_VISIBLE=0 PAD_AUDIO=0 SPK_PAD_OVERLAY=$ST/pad PADMODES_DIR=$ST/pad
 case $KIND in
-    unity) T=$W/tools/spooky_emu; UPD=${UPD:-$IM/Spooky/code_H78.pkg}; . "$T/spkpath.sh"; LOG=$SPK_RIG/logs/padunity.log ;;
+    unity) T=$W/tools/spooky_emu; LABEL=${LABEL:-halloween_78-1.18.1}; UPD=${UPD:-$IM/Spooky/code_H78.pkg}; . "$T/spkpath.sh"; LOG=$SPK_RIG/logs/padunity.log ;;
     godot) T=$W/tools/spooky_emu; UPD=${UPD:-$IM/Spooky/2025.10.08.looney}; . "$T/spkpath.sh"; LOG=$SPK_RIG/tmp/pad_modes.log ;;
     rm)  T=$W/tools/spooky_emu; UPD="$IM/Spooky/rm-gamecode-20220902.pkg"; . "$T/spkpath.sh"; . "$T/proc/sppath.sh"
          LOG=$SPP_RIG/game/RickAndMorty/pad/padmodes.log; NSF=$SPP_RIG/ns.pid ;;
@@ -23,7 +23,7 @@ case $KIND in
     dp)  T=$W/tools/dp_emu; UPD="$IM/Dutch Pinball/TBL-v1.15.zip"; . "$T/dppath.sh"; LOG=$DP_RIG/vm/padmodes.log
          export PADMODES_DIR=$ST/modes
          # only its size and date are read: the cached copy is what runs, and without one this stops
-         IMG=/mnt/d/Pinball/TBL/justin_img/TBL_justin_113_v10.img
+         IMG="/mnt/e/D-drive backup 2026-12-23/Pinball/TBL/justin_img/TBL_justin_113_v10.img"
          [ "$(cat "$DP_CACHE/TBL_justin_113_v10/source")" = "$IMG $(stat -c '%s %Y' "$IMG")" ] || { echo "the image is not cached"; exit 4; } ;;
     bof) T=$W/tools/bof_emu; . "$T/bofpath.sh"; LOG=$BOF_RIG/pad/pad_modes.log; BT=${BT:-dune}; UPD="$IM/BoF/$BT.fun"
          BP=$(ls "$T/modes/ports/$BT"-*.json | tail -1); export BOF_TITLE=$BT BOF_PAD_OVERLAY=$ST/pad ;;
@@ -37,13 +37,16 @@ off() {
 }
 trap 'off > /dev/null 2>&1; echo RUN-DONE' EXIT
 say() { echo "[$(date +%T)] $*"; }
+portn() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); s=d["switch_ids"]
+print(s[sys.argv[2]] if isinstance(s, dict) else s[d["switches"].index(sys.argv[2])])' "$W/tools/spooky_emu/modes/ports/$LABEL.json" "$1"; }
 bofn() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["switch_ids"][sys.argv[2]])' "$BP" "$1"; }
 sw() {           # sw coin|start|plunge|drain|tilt|<a switch>
     cd "$T"; case $KIND-$1 in
         rm-coin) bash proc/sw.sh tap coin1 150 ;; rm-start) bash proc/sw.sh tap startButton 200 ;;
         rm-plunge) bash proc/sw.sh tap launchBall 200 ;; rm-drain) bash proc/sw.sh drain ;;
         rm-*) bash proc/sw.sh tap "$1" 150 ;;
-        unity-*|godot-*) python3 sw.py "$1" ;;
+        unity-coin|unity-start|unity-plunge|unity-drain|unity-tilt|godot-*) python3 sw.py "$1" ;;
+        unity-*) python3 sw.py "$(portn "$1")" pulse 600 ;;     # long enough for a game drawn in software; its board knows the port's switches by number only
         ap-coin) python3 sw.py coin1 tap 150; sleep 0.5; python3 sw.py coin1 tap 150 ;;
         ap-start|dp-start) python3 sw.py startButton tap 200 ;;
         ap-plunge|ap-drain) bash ctl.sh "$1" ;;
@@ -82,9 +85,11 @@ say "balls drain until one is left"
 for k in 1 2 3 4; do sw drain; sleep 5; tail -4 "$O/clocked.log" | grep -qa "light 1 shows its playing" && break; done
 for b in 1 2 3 4 5 6; do
     has "light 1 - game over" && break
-    say tilt; for k in 1 2 3 4; do sw tilt; sleep "${TILT_GAP:-1.6}"; done; sleep 4
+    sw plunge; sleep 5            # a ball still in the lane cannot tilt; Houdini and Lebowski want the bob still for 3 s first
+    [ $KIND = dp ] && { for w in leftSling rightSling leftJet rightJet spinner; do sw $w; sleep .4; done; sleep 1; }      # Lebowski does not tilt a ball that has scored nothing
+    say tilt; for k in 1 2 3 4; do sw tilt; sleep "${TILT_GAP:-$([[ $KIND = [ad]p ]] && echo 4.5 || echo 1.6)}"; done; sleep 4
     for k in 1 2 3 4 5; do sw drain; sleep 3; has "light 1 - game over" && break; done
-    sleep 4; sw plunge; sleep 4
+    sleep $([ $KIND = unity ] && echo 14 || echo 4); sw plunge; sleep 4      # Halloween counts its bonus first
 done
 until_has "light 1 - game over" 20 || say "the game did not end"
 sleep 5

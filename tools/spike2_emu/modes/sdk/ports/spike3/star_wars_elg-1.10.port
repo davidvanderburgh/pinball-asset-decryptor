@@ -581,3 +581,5 @@ value shooter_lane_switch  53
 # ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
 site show_stop_number   0x00315b70 0xa9bd53f3 0xa9015bf5
 value show_count           128
+# the show reel (reelproof.sh, every number once, 2026-12-26): 13 and 77 stop the game; the other shows all played
+text show_hangs             13 77

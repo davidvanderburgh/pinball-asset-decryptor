@@ -154,18 +154,18 @@ The last row is how much of what could apply each platform has.
 | Hold off the game's own modes | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Start in place of a game mode | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Start after a number of the game's modes | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Run alongside a game mode |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
-| Hand over the game's own mini-wizard |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
-| Spoken countdown in a mode |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
-| The game's light shows in a mode |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
-| Shaker in a mode |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
-| Held coils in a mode | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ |  | ✓ |  | · | · | · |
+| Run alongside a game mode |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Hand over the game's own mini-wizard |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Spoken countdown in a mode |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| The game's light shows in a mode |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Shaker in a mode |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Held coils in a mode | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Emulate on a Mac | ✓ | ✓ |  | ✓ |  | ✓ |  |  | ✓ |  | ✓ | ✓ | ✓ |  | ✓ |  |  |
 | Emulator save states |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 81% | 81% | 27% | 69% | 14% | 82% | 82% | 56% | 82% | 14% | 84% | 93% | 100% | 60% | 97% | 14% | 33% |
+| **Share of what applies** | 81% | 81% | 27% | 69% | 14% | 82% | 82% | 56% | 82% | 14% | 84% | 97% | 100% | 60% | 97% | 14% | 33% |
 
 Why a cell is · (can't apply there):
 

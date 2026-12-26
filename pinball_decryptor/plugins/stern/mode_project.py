@@ -1717,6 +1717,7 @@ WITH_PROVEN = frozenset({
     "walking_dead_remastered_le-0.95/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Riot, ended with it
     "fallout_le-0.83/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): rule 9, Radaway Hurry Up, start and end
     "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): WITH TEST beside Soundwave Hurry Up, ended with it
+    "star_wars_2025_pro-0.98/spike3",    # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Falcon Lightspeed (45) - started with it, ended with it as the turn ended
 })
 
 
@@ -1898,6 +1899,8 @@ SHAKER_PROVEN = frozenset({
     "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 1 s at its start and 0.3 s on its shots
     "walking_dead_remastered_le-0.95/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 1 s at its start and 0.3 s on its shots
     "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 1 s medium at its start, 0.3 s strong on its shots
+    "star_wars_2025_pro-0.98/spike3",    # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 300 ms at the one strength, on each shot, through the game's own shake
+    "fallout_le-0.83/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 200 ms at 0 and 1000 ms at 3, through the game's own shake
 })
 #: a shake's strength: the game's own power steps, 0 the hardest (its battle hits and jackpots)
 SHAKE_STRENGTHS = {0: "hard", 1: "strong", 2: "medium", 3: "soft"}
@@ -2212,6 +2215,7 @@ WIZARDS_PROVEN = frozenset({
     "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Dinobot Wizard, by its own start
     "pokemon_le-0.88/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Battle Wizard, by its own start
     "pokemon_pro-0.88/spike3",           # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): the Battle Wizard started for player 1 by its own start (mode 49)
+    "walking_dead_remastered_le-0.95/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Horde started for player 1 by its own start (mode 14)
 })
 #: how a mode hands one over: lit for the game's start shot, or started at once
 WIZARD_HOW = ("light", "start")
@@ -2618,6 +2622,7 @@ HELD_COILS_PROVEN = frozenset({
     ("ac_dc_remastered-0.87/spike3", "right_ramp_div"),
     ("walking_dead_remastered_le-0.95/spike3", "prison_doors"),
     ("walking_dead_remastered_le-0.95/spike3", "bicycle_ramp"),
+    ("transformers_mtmte_le-1.00/spike3", "soundwave_div"), ("transformers_mtmte_le-1.00/spike3", "combiner_post"),
 })
 
 

@@ -37,6 +37,7 @@ PORTS = os.path.join(HERE, "ports")
 EXAMPLES = os.path.join(HERE, "examples")
 HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_cgc.c")
 HOST_Z5_C = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_z5.c")
+HOST_PAGE_H = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_page.h")
 MAKER = "cgm"
 LIB = "pad_rules.so"
 MODS_DIR = "pad_mods"
@@ -58,21 +59,21 @@ HOST_NOT_HERE = (
     "ball_save",
     # parity: the host sees a game start, end and player change, not each ball, so ball events are not exact
     "start_on",
-    # parity: the DMD is the ROM's own; the host does not draw on it
+    # parity: during a game the DMD is the ROM's own: the host draws only the settings page, in attract
     "panel",
 )
 #: the same on the z5 engine (Cactus Canyon), whose program says when each ball starts and ends
 Z5_NOT_HERE = (
     # parity: the game starts its ball save only as part of its own ball start, with no call to ask it for one
     "ball_save",
-    # parity: the DMD is the game's own; the host does not draw on it
+    # parity: during a game the DMD is the game's own: the host draws only the settings page, in attract
     "panel",
 )
 NEEDS = ("emu_getPF_Sw", "emuio", "CPU1Memory")
 #: what padrules_z5.c calls and reads in the program, by name
 Z5_NEEDS = ("z5_sw_get", "z5_lamp_override", "z5_wmsio_sol_assert", "sys_sound_req", "nvram_read", "sys_get_adj_b",
             "NVP_get_scores", "sys", "z5_sw_wms_to_cgc_map", "z5_lp_wms_to_cgc_map", "game_gameloop",
-            "game_gameloop_post_flip", "game_gameloop_post_sleep")
+            "game_gameloop_post_flip", "game_gameloop_post_sleep", "z5_need_override", "z5_spi_need_show_errors")
 #: the names the port is made from, in the program
 Z5_TABLES = ("hook_switch_english", "hook_lamp_english", "hook_lamp_table", "hook_coil_english", "cc_coil_test",
              "hook_sound_table_start", "hook_sound_table")
@@ -263,6 +264,7 @@ def _z5_port(t, rom_name, prog, rom):
         "lamp_names": {k: v[1] for k, v in lamps.items()},
         "sounds": list(snd), "sound_ids": snd,
         "keys_not_here": list(Z5_NOT_HERE), "points_scale": 1, "display": [128, 32],
+        "flippers": flippers(t), "dmd": list(t["dmd"]),
     }
 
 
@@ -315,6 +317,7 @@ def make_port(game_dir):
         "ram": {"score": t["ram_score"], "score_bytes": t["score_bytes"], "score_stride": t["score_stride"],
                 "players": t["ram_players"], "up": t["ram_up"]},
         "keys_not_here": list(HOST_NOT_HERE) + (list(SOUND_KEYS) if no_sound else []), "points_scale": 1, "display": [128, 32],
+        "flippers": flippers(t), "dmd": list(t["dmd"]),
     }
 
 
@@ -340,7 +343,7 @@ def keys_not_here(port):
 def runtime_files(port):
     if (port or {}).get("rom") in LEFT_OUT:
         raise Refused(LEFT_OUT[port["rom"]])
-    return (rules().CORE_H, HOST_Z5_C if is_z5(port) else HOST_C)
+    return (rules().CORE_H, HOST_Z5_C if is_z5(port) else HOST_C, HOST_PAGE_H) + rules().PAGE_FILES
 
 
 # ============================================================================ check and build
@@ -364,13 +367,32 @@ def rules_h(mode_dir, port):
     if problems:
         raise Refused("the modes do not pass the check: " + "; ".join(problems[:6]))
     try:
-        return rules().data_h(modes, rules().checked_port(port))
+        p = rules().checked_port(port)
+        return rules().data_h(modes, p) + rules().page_h(modes, p)
     except rules().RulesError as e:
         raise Refused(str(e)) from None
 
 
+def flippers(t):
+    """The two flipper buttons of title *t* (video_modes.TITLES) as its rules library reads them: a Williams number
+    counted straight through, or a WPC remake's bank and bit in one."""
+    if "left_sw" in t:
+        return [video_modes().wpc_linear(t[k]) for k in ("left_sw", "right_sw")]
+    return [bank * 8 + bit for bank, bit in (t["left"], t["right"])]
+
+
+def dmd_h(dmd):
+    """Where the game draws its dots on the LCD: left, top, pixels a dot, pixels a lamp."""
+    return "".join("#define CGR_DMD_%s %d\n" % kv for kv in zip(("X", "Y", "PITCH", "CELL"), dmd))
+
+
 def title_h(port):
-    """cgr_title.h: the title's program and, on a WPC remake, where its ROM keeps the scores and its optos."""
+    """cgr_title.h: the title's program, where it draws its dots and, on a WPC remake, where its ROM keeps the scores
+    and its optos."""
+    return _title_h(port) + dmd_h(port["dmd"])
+
+
+def _title_h(port):
     if is_z5(port):
         return ("/* %s - %s (PAD-2384) */\n#define CGR_PROGRAM \"%s\"\n#define CGR_SLUG \"%s\"\n"
                 "#define CGR_MAKER \"Chicago Gaming\"\n" % (GEN_MARK, port["title"], port["program"], port["game"]))
@@ -387,7 +409,7 @@ def title_h(port):
 def write_lib(mode_dir, port, out_dir):
     """The library's sources in *out_dir* (a ``pad_rules.so`` folder: pad_rules.c + include/), for mods.py."""
     data = rules_h(mode_dir, port)
-    core_h, host_c = runtime_files(port)
+    core_h, host_c, *page = runtime_files(port)
     inc = os.path.join(out_dir, "include")
     os.makedirs(inc, exist_ok=True)
     with open(host_c, encoding="utf-8") as f:
@@ -396,6 +418,7 @@ def write_lib(mode_dir, port, out_dir):
              os.path.join(inc, "padrules.h"): open(core_h, encoding="utf-8").read(),
              os.path.join(inc, "padrules_data.h"): data,
              os.path.join(inc, "cgr_title.h"): title_h(port)}
+    files.update((os.path.join(inc, os.path.basename(p)), open(p, encoding="utf-8").read()) for p in page)
     for p, text in files.items():
         with open(p, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)

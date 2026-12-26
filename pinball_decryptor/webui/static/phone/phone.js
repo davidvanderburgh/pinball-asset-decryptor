@@ -85,6 +85,121 @@ function drawScores(game) {
   played = game ? game.game : "";
 }
 
+// ---------------------------------------------------------------- a photo for a high score
+// A plain http page gets no camera of its own (browsers want https), so the phone's camera app takes it.
+const champs = new Map();                 // offer id -> its card, so a photo being looked at is not redrawn away
+
+async function smaller(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const by = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * by));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * by));
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    return await new Promise((done, no) => canvas.toBlob((b) => (b ? done(b) : no(new Error("empty"))), "image/jpeg", 0.86));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function champCard(offer) {
+  const box = node("section", "champ"), said = node("p", "help"), row = node("div", "champ-row");
+  const who = [offer.initials, offer.name || (offer.player ? t("Player {}", offer.player) : "")].filter(Boolean).join(" · ");
+  const img = node("img"), take = node("label", "button take"), file = node("input"), label = node("span", "", t("Take a photo"));
+  const send = node("button", "send", t("Use this photo")), skip = node("button", "skip", t("No photo"));
+  const initials = node("input", "initials");
+  const card = { box, sent: false };
+  let photo = null, url = "", busy = false;
+  said.setAttribute("role", "status");
+  said.textContent = t("The machine shows your photo beside your score between games. It stays on your home network.");
+  Object.assign(file, { type: "file", accept: "image/*" });
+  file.setAttribute("capture", "user");
+  take.append(label, file);
+  send.type = skip.type = "button";
+  img.alt = "";
+  img.hidden = send.hidden = true;
+  Object.assign(initials, { type: "text", maxLength: 11, spellcheck: false, autocomplete: "off", placeholder: t("Your initials") });
+  initials.setAttribute("autocapitalize", "characters");
+  initials.setAttribute("aria-label", t("Your initials"));
+  row.append(send, take, skip);
+  box.append(node("h2", "", t("New high score")), node("div", "champ-score", digits(offer.score)));
+  if (who) box.append(node("div", "champ-who", who));
+  box.append(img);
+  if (!offer.initials) box.append(initials);
+  box.append(row, said);
+
+  file.addEventListener("change", async () => {
+    const picked = file.files[0];
+    file.value = "";
+    if (!picked || busy) return;
+    try {
+      photo = await smaller(picked);
+    } catch {
+      said.textContent = t("That photo could not be opened.");
+      return;
+    }
+    if (url) URL.revokeObjectURL(url);
+    img.src = url = URL.createObjectURL(photo);
+    img.hidden = send.hidden = false;
+    box.classList.add("ready");
+    label.textContent = t("Take another");
+  });
+  send.addEventListener("click", async () => {
+    if (busy || !photo) return;
+    busy = send.disabled = skip.disabled = file.disabled = true;
+    said.textContent = t("Sending the photo…");
+    let text = t("The photo could not be sent.");
+    try {
+      const res = await fetch("/p/photo", { method: "POST", cache: "no-store", body: photo, headers: {
+        "X-PAD-Key": key, "Content-Type": "image/jpeg", "X-PAD-Offer": offer.id,
+        "X-PAD-Initials": encodeURIComponent(initials.value) } });
+      const got = await res.json();
+      if (got.ok) {
+        card.sent = true;
+        img.remove();
+        row.remove();
+        initials.remove();
+        URL.revokeObjectURL(url);
+        box.classList.add("sent");
+        said.textContent = t("Sent. The machine shows it between games.");
+        setTimeout(() => { champs.delete(offer.id); box.remove(); }, 8000);
+        return;
+      }
+      text = got.reason || text;
+    } catch { /* said below */ }
+    busy = send.disabled = skip.disabled = file.disabled = false;
+    said.textContent = text;
+  });
+  skip.addEventListener("click", () => {
+    if (busy) return;
+    busy = true;
+    if (url) URL.revokeObjectURL(url);
+    box.remove();
+    ask("/p/photo/skip", { offer: offer.id }).catch(() => {});
+  });
+  card.idle = () => !busy && !photo;
+  return card;
+}
+
+function drawChamps(offers) {
+  const here = new Set(offers.map((o) => o.id));
+  for (const [id, card] of champs) {      // another phone took it; one with a photo in hand says so when it is sent
+    if (!here.has(id) && !card.sent && (card.idle() || !card.box.isConnected)) {
+      champs.delete(id);
+      card.box.remove();
+    }
+  }
+  for (const offer of [...offers].reverse()) {
+    if (champs.has(offer.id)) continue;
+    champs.set(offer.id, champCard(offer));
+    $("champs").prepend(champs.get(offer.id).box);
+  }
+}
+
 // ---------------------------------------------------------------- the winner's moment, while League night is on
 const nothing = () => {};
 const league = follow({ settle: COUNT + 300, draw: nothing, ending: nothing, play: (list) => playMoment(list, { t }) });
@@ -223,6 +338,7 @@ function draw(state) {
   $("screen").hidden = !state.parts.screen;
   $("buttons").hidden = !state.parts.buttons;
   drawScores(game);
+  drawChamps(state.offers);
   league(state.night);
   drawNames(state.names);
   drawButtons(state.parts.buttons ? state.buttons : []);

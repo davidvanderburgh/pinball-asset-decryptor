@@ -48,10 +48,11 @@ def form(key, label):
 
 def engine(key, label):
     """The mode runtime title *label* runs, as its port report names it ("unity", "godot", "proc", "pinheck",
-    "freewpc"; a Jersey Jack title's says how it is hooked). The titles PAD's rules engine runs all say "padrules";
-    a Spike 1 game's is "spike1" here, as only its host draws on the display and sees the flipper buttons."""
-    if key == "s1m":
-        return "spike1"
+    "freewpc"; a Jersey Jack title's says how it is hooked). The titles PAD's rules engine runs all say "padrules"
+    there; here each maker's says which host it is, as the settings page's values are not kept alike on them all."""
+    host = {"s1m": "spike1", "cgm": "cgc", "pgm": "pedretti"}.get(key)
+    if host:
+        return host
     return (store(key).load_port(label) or {}).get("engine") or ""
 
 

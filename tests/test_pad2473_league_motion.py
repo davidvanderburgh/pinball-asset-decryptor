@@ -266,7 +266,7 @@ class PhoneToo(LeagueHub):
     """The phone page's state carries the night too."""
     def state(self):
         view = self.night.view()
-        return {"title": "Godzilla", "parts": {"screen": False, "buttons": False}, "scores": None, "buttons": [], "note": "",
+        return {"title": "Godzilla", "parts": {"screen": False, "buttons": False}, "scores": None, "offers": [], "buttons": [], "note": "",
                 "names": {"names": [], "from": "", "game": ""}, "night": {k: view[k] for k in ("state", "won", "winners")}}
 
     def page_text(self):

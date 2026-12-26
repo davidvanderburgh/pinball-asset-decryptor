@@ -96,7 +96,9 @@ mkdir -p "$NV"
 keep_files() {      # <game folder> <kept folder> [<the kept folder, as the game sees it>]
     local f v=${3:-$2}
     mkdir -p "$2"
-    for f in samadj.bin host_clock_offset.bin; do
+    # the custom modes' settings page writes this one, on a game that had none
+    [ -f "$2/pad_settings.cfg" ] || [ -f "$1/pad_settings.cfg" ] || : > "$2/pad_settings.cfg"
+    for f in samadj.bin host_clock_offset.bin pad_settings.cfg; do
         [ -f "$2/$f" ] || { [ -f "$1/$f" ] && cp "$1/$f" "$2/$f"; }
         rm -f "$1/$f"
         [ -f "$2/$f" ] && ln -s "$v/$f" "$1/$f"
@@ -185,7 +187,7 @@ if [ -n "$LOAD" ]; then                 # the files the frozen game has open, as
     # this save was made, the last boot kept no longer fits it
     [ $WARMLOAD = 1 ] || cmp -s "$LOAD/nv/service" "$NV/service" ||
         { [ ! -e "$LOAD/nv/service" ] && [ ! -e "$NV/service" ]; } || printf x >> "$NV/service"
-    [ $WARMLOAD = 1 ] || for f in fram.bin samadj.bin host_clock_offset.bin; do
+    [ $WARMLOAD = 1 ] || for f in fram.bin samadj.bin host_clock_offset.bin pad_settings.cfg; do
         [ -f "$LOAD/nv/$f" ] && cp "$LOAD/nv/$f" "$NV/$f"
     done
     chown -R "$CGC_USER": "$CGC_RIG" "$NV"

@@ -89,6 +89,19 @@ if [ -n "${SPK_PAD_OVERLAY:-}" ] && [ -f "$SPK_PAD_OVERLAY/padmodes_proc.py" ] &
     grep -v '^[[:space:]]*pinproc_class[[:space:]]*:' "$G/config.yaml" > "$SPP_RIG/config.yaml.pad"
     printf '\n# PAD custom modes (pad/padmodes_proc.py)\npinproc_class: pad.padmodes_proc.PinPROC\n' >> "$SPP_RIG/config.yaml.pad"
     rm -f "$G/config.yaml"; mv "$SPP_RIG/config.yaml.pad" "$G/config.yaml"
+    # Alice Cooper: its Unity player's picture list gets PAD's entry, as a PAD update's has it (PAD-2466)
+    if [ -f "$G/config/asset_list.json" ]; then
+        python3 - "$(cd "$(dirname "$0")/../modes" && pwd)" "$G/config/asset_list.json" <<'PY'
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import mkspkmodes
+p = sys.argv[2]
+text = mkspkmodes.patch_asset_list(open(p, "rb").read().decode("utf-8"))[0]
+with open(p + ".pad", "wb") as f:
+    f.write(text.encode("utf-8"))
+os.replace(p + ".pad", p)
+PY
+    fi
     echo "run_game.sh: Try it: $SPK_PAD_OVERLAY as pad/, config.yaml loads pad.padmodes_proc"
 fi
 # PAD-2392: a watched Try it (watch.id beside the modes): its Blocks modes keep their files in $SPP_RIG/blk

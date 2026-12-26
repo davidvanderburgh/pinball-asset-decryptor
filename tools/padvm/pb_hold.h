@@ -35,7 +35,7 @@ static struct {
     uint32_t told;                                                /* ... and said in this run */
 } PH;
 
-static int ph_hexbytes(const char *s, uint8_t *b, int n)
+static int pbh_hexbytes(const char *s, uint8_t *b, int n)
 {
     int k = 0;
     unsigned x;
@@ -43,7 +43,7 @@ static int ph_hexbytes(const char *s, uint8_t *b, int n)
     return k;
 }
 
-static int ph_cfg(const char *k, const char *v)
+static int pbh_cfg(const char *k, const char *v)
 {
     unsigned long a, b;
     int i, l, f;
@@ -52,7 +52,7 @@ static int ph_cfg(const char *k, const char *v)
         if (PH.n < PH_NAMES && sscanf(v, "%d %31[^\n]", &PH.multi[PH.n], PH.name[PH.n]) == 2) PH.n++;
     } else if (!strcmp(k, "door")) {
         if (PH.nd < PH_DOORS && sscanf(v, "%c %d %lx %d %d %63s", &c, &i, &a, &l, &f, hex) == 6
-            && l >= 5 && l <= 24 && f + 4 <= l && i < PH_NAMES && ph_hexbytes(hex, PH.d[PH.nd].was, l) == l) {
+            && l >= 5 && l <= 24 && f + 4 <= l && i < PH_NAMES && pbh_hexbytes(hex, PH.d[PH.nd].was, l) == l) {
             PH.d[PH.nd].kind = c; PH.d[PH.nd].name = i; PH.d[PH.nd].at = a; PH.d[PH.nd].len = l; PH.d[PH.nd].fix = f;
             PH.nd++;
         }
@@ -72,7 +72,7 @@ static int ph_cfg(const char *k, const char *v)
 
 /* a door is asked, on the small stack of one of the game's own tasks: v what the game answers (1 for a start), ops its
  * first argument. -> v, or 0: not now */
-__attribute__((target("general-regs-only"), noinline)) static int ph_door(int v, int i, uintptr_t ops)
+__attribute__((target("general-regs-only"), noinline)) static int pbh_door(int v, int i, uintptr_t ops)
 {
     uint32_t held = PH.held;
     int n = PH.d[i].name, kind = PH.d[i].kind;
@@ -86,14 +86,14 @@ __attribute__((target("general-regs-only"), noinline)) static int ph_door(int v,
     return 0;
 }
 
-static uint32_t ph_all(void) { return PH.n >= 32 ? 0xffffffffu : (1u << PH.n) - 1; }
+static uint32_t pbh_all(void) { return PH.n >= 32 ? 0xffffffffu : (1u << PH.n) - 1; }
 
 /* one of ours started or ended: what is held from now */
-static void ph_update(void)
+static void pbh_update(void)
 {
     uint32_t held = 0, was = PH.held;
     if (!PH.armed) return;
-    for (int i = 0; i < PM.n; i++) if (PM.m[i].on) held |= PM.m[i].holds & ph_all();
+    for (int i = 0; i < PM.n; i++) if (PM.m[i].on) held |= PM.m[i].holds & pbh_all();
     if (held == was) return;
     if (!held) PH.told = PH.hit = 0;
     PH.held = held;
@@ -101,7 +101,7 @@ static void ph_update(void)
 }
 
 /* the name of a game mode that runs and m minds, NULL when there is none */
-static const char *ph_busy(const pm_mode_t *m)
+static const char *pbh_busy(const pm_mode_t *m)
 {
     if (!m->minds) return NULL;
     for (int k = 0; k < PH.nr; k++) {
@@ -113,7 +113,7 @@ static const char *ph_busy(const pm_mode_t *m)
 }
 
 /* each tick: say what was held off, and end a mode that yields to the game's */
-static void ph_tick(void)
+static void pbh_tick(void)
 {
     uint32_t hit = PH.hit & ~PH.told;
     const char *who = "";
@@ -130,7 +130,7 @@ static void ph_tick(void)
         if (hit >> n & 1) say("modes: %s: the game's %s held off", who, PH.name[n]);
     PH.told |= hit;
     for (int i = 0; i < PM.n; i++) {
-        const char *g = PM.m[i].on && PM.m[i].yields ? ph_busy(&PM.m[i]) : NULL;
+        const char *g = PM.m[i].on && PM.m[i].yields ? pbh_busy(&PM.m[i]) : NULL;
         char why[80];
         if (!g) continue;
         snprintf(why, sizeof why, "the game's %s runs", g);
@@ -138,29 +138,29 @@ static void ph_tick(void)
     }
 }
 
-static uint8_t *ph_put(uint8_t *j, const char *hex) { return j + ph_hexbytes(hex, j, PH_STUB); }
-static uint8_t *ph_rel(uint8_t *j, uintptr_t to)
+static uint8_t *pbh_put(uint8_t *j, const char *hex) { return j + pbh_hexbytes(hex, j, PH_STUB); }
+static uint8_t *pbh_rel(uint8_t *j, uintptr_t to)
 {
     int32_t rel = (int32_t)((intptr_t)to - (intptr_t)(j + 4));
     memcpy(j, &rel, 4);
     return j + 4;
 }
 
-/* the call to ph_door(v, i, ops): rdi and v are as the stub left them; -> its answer in eax */
-static uint8_t *ph_ask(uint8_t *j, int i)
+/* the call to pbh_door(v, i, ops): rdi and v are as the stub left them; -> its answer in eax */
+static uint8_t *pbh_ask(uint8_t *j, int i)
 {
-    uint64_t a = (uint64_t)(uintptr_t)ph_door;
+    uint64_t a = (uint64_t)(uintptr_t)pbh_door;
     int32_t n = i;
-    j = ph_put(j, "4889fa" "89c7" "be");                          /* mov rdx, rdi; mov edi, eax; mov esi, i */
+    j = pbh_put(j, "4889fa" "89c7" "be");                          /* mov rdx, rdi; mov edi, eax; mov esi, i */
     memcpy(j, &n, 4); j += 4;
-    j = ph_put(j, "49bb"); memcpy(j, &a, 8); j += 8;              /* movabs r11, ph_door */
-    return ph_put(j, "41ffd3");                                   /* call r11 */
+    j = pbh_put(j, "49bb"); memcpy(j, &a, 8); j += 8;              /* movabs r11, pbh_door */
+    return pbh_put(j, "41ffd3");                                   /* call r11 */
 }
 
 static const char PH_PUSH[] = "51" "52" "56" "57" "4150" "4151" "4152" "4153";     /* rcx rdx rsi rdi r8 r9 r10 r11 */
 static const char PH_POP[] = "415b" "415a" "4159" "4158" "5f" "5e" "5a" "59";
 
-static void ph_stub(uint8_t *s, int i)
+static void pbh_stub(uint8_t *s, int i)
 {
     uint8_t *t = s + 80, *j;                                      /* t: the bytes the jump covers, then on into the rest */
     int l = PH.d[i].len, f = PH.d[i].fix;
@@ -173,40 +173,40 @@ static void ph_stub(uint8_t *s, int i)
         memcpy(t + f, &rel, 4);
     }
     t[l] = 0xe9;
-    ph_rel(t + l + 1, at + (uintptr_t)l);
+    pbh_rel(t + l + 1, at + (uintptr_t)l);
     if (PH.d[i].kind == 'a' || PH.d[i].kind == 'm') {             /* the game's answer first, then ours over it */
-        j = ph_put(s, "4883ec08" "e8");
-        j = ph_rel(j, (uintptr_t)t);
-        j = ph_put(j, PH_PUSH);
-        j = ph_ask(j, i);
-        j = ph_put(j, PH_POP);
-        ph_put(j, "4883c408" "c3");
+        j = pbh_put(s, "4883ec08" "e8");
+        j = pbh_rel(j, (uintptr_t)t);
+        j = pbh_put(j, PH_PUSH);
+        j = pbh_ask(j, i);
+        j = pbh_put(j, PH_POP);
+        pbh_put(j, "4883c408" "c3");
     } else if (PH.d[i].kind == 'b' || PH.d[i].kind == 'n') {      /* the call goes where it went, or is answered here */
         int32_t rel;
         memcpy(&rel, PH.d[i].was + 1, 4);
-        j = ph_put(s, "50");
-        j = ph_put(j, PH_PUSH);
-        j = ph_put(j, "b801000000");
-        j = ph_ask(j, i);
-        j = ph_put(j, "85c0");
-        j = ph_put(j, PH_POP);
-        j = ph_put(j, "58" "0f85");
-        j = ph_rel(j, at + 5 + (uintptr_t)(intptr_t)rel);
-        ph_put(j, PH.d[i].kind == 'b' ? "b801000000" "c3" : "b800000000" "c3");
+        j = pbh_put(s, "50");
+        j = pbh_put(j, PH_PUSH);
+        j = pbh_put(j, "b801000000");
+        j = pbh_ask(j, i);
+        j = pbh_put(j, "85c0");
+        j = pbh_put(j, PH_POP);
+        j = pbh_put(j, "58" "0f85");
+        j = pbh_rel(j, at + 5 + (uintptr_t)(intptr_t)rel);
+        pbh_put(j, PH.d[i].kind == 'b' ? "b801000000" "c3" : "b800000000" "c3");
     } else {                                                      /* the start is skipped, or goes ahead */
-        j = ph_put(s, "50");
-        j = ph_put(j, PH_PUSH);
-        j = ph_put(j, "b801000000");
-        j = ph_ask(j, i);
-        j = ph_put(j, "85c0");                                    /* test eax, eax: the pops leave the flags */
-        j = ph_put(j, PH_POP);
-        j = ph_put(j, "58" "0f85");                               /* pop rax; jnz the function */
-        j = ph_rel(j, (uintptr_t)t);
-        ph_put(j, "c3");
+        j = pbh_put(s, "50");
+        j = pbh_put(j, PH_PUSH);
+        j = pbh_put(j, "b801000000");
+        j = pbh_ask(j, i);
+        j = pbh_put(j, "85c0");                                    /* test eax, eax: the pops leave the flags */
+        j = pbh_put(j, PH_POP);
+        j = pbh_put(j, "58" "0f85");                               /* pop rax; jnz the function */
+        j = pbh_rel(j, (uintptr_t)t);
+        pbh_put(j, "c3");
     }
 }
 
-static void ph_arm(uintptr_t bias)
+static void pbh_arm(uintptr_t bias)
 {
     int want = 0;
     for (int i = 0; i < PM.n; i++) want |= PM.m[i].holds || PM.m[i].minds;
@@ -229,7 +229,7 @@ static void ph_arm(uintptr_t bias)
     size_t room = ((size_t)PH.nd * PH_STUB + (size_t)pg - 1) & ~(size_t)(pg - 1);
     uint8_t *t = pm_near_page(lo, hi, (long)room);
     if (t == MAP_FAILED) { say("modes: no room near the game's code: its own modes are not held off"); return; }
-    for (int i = 0; i < PH.nd; i++) ph_stub(t + i * PH_STUB, i);
+    for (int i = 0; i < PH.nd; i++) pbh_stub(t + i * PH_STUB, i);
     uintptr_t p0 = lo & ~(uintptr_t)(pg - 1), p1 = (hi + 24 + (uintptr_t)pg - 1) & ~(uintptr_t)(pg - 1);
     if (mprotect(t, room, PROT_READ | PROT_EXEC) || mprotect((void *)p0, p1 - p0, PROT_READ | PROT_WRITE | PROT_EXEC)) {
         say("modes: the game's code cannot be changed (%s): its own modes are not held off", strerror(errno));
@@ -237,7 +237,7 @@ static void ph_arm(uintptr_t bias)
     }
     for (int i = 0; i < PH.nd; i++) {
         uint8_t *p = (uint8_t *)PH.d[i].at;
-        ph_rel(p + 1, (uintptr_t)(t + i * PH_STUB));
+        pbh_rel(p + 1, (uintptr_t)(t + i * PH_STUB));
         p[0] = PH.d[i].kind == 'b' || PH.d[i].kind == 'n' ? 0xe8 : 0xe9;
     }
     mprotect((void *)p0, p1 - p0, PROT_READ | PROT_EXEC);

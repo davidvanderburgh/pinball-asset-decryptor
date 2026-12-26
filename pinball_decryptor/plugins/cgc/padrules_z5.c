@@ -34,6 +34,8 @@
  *   - the app builds it once: the project's modes are data at the end of pp (core/padrules.py data_blob);
  *   - the video mode player (vm_cgc_runtime.h) is in the same library, and the project's video mode in the same data
  *     (PAD-2510): this file starts it and calls it once a frame.
+ *
+ * The operator's settings page (PAD-2519) is padrules_page.h: worked from the same tick, painted as a frame is shown.
  */
 #include <dlfcn.h>
 #include <elf.h>
@@ -85,6 +87,7 @@ static uint32_t (*z5_nvram_read)(int, int);
 static int (*z5_get_adj_b)(int, uint8_t *);
 static uint8_t *(*z5_scores)(void);
 static volatile uint8_t *z5_sys;
+static int (*z5_menu)(void);             /* z5_need_override: the maker's own menu is up */
 #ifdef __aarch64__
 struct z5_lamp_led { uint8_t col, mask, pad[2]; int32_t x, led; float rgb[3]; uint8_t more[32]; };      /* 56 bytes */
 #define Z5_LAMP_LEDS 73
@@ -92,6 +95,8 @@ struct z5_lamp_led { uint8_t col, mask, pad[2]; int32_t x, led; float rgb[3]; ui
 #define Z5_POINTERS (0x60000 + 28848)    /* in "z5": the three loop pointers */
 #define Z5_SOUND_LIMIT 0x19f
 static int (*z5_swmap)(int);
+static int (*z5_active)(int);            /* a flipper button by its Williams number: the game's own test of it */
+static uint8_t *(*z5_buffer)(int);       /* drm_get_buffer(0..2): the memory of a screen picture */
 static void (*z5_sound)(uint16_t, uint16_t);
 static struct z5_lamp_led *z5_lamp_leds;
 static uint8_t *z5_leds;
@@ -101,6 +106,7 @@ static uintptr_t z5_flip_at, z5_sleep_at;
 static void (*z5_lamp_override)(int, int);
 static int (*z5_sound_req)(int);
 static int32_t *z5_swmap, *z5_lpmap;
+static int (*z5_errors)(void);           /* the maker's page of board errors is up */
 static uint32_t z5_flip_at, z5_sleep_at, z5_loop_at;
 #endif
 static z5_loop_fn cgr_real;
@@ -297,13 +303,21 @@ static void prh_say(const char *l)
     cgr_log(line);
 }
 
+#define PR_HOST_LEVELS                   /* the settings page's values (padpage.h) */
+struct pr_lrow;
+static const struct pr_lrow *prh_levels(int i);
+static int prh_coop(void);
+static int prh_idle(void);
+static int prh_cvd(void);
 #include "padrules.h"
 #ifdef __aarch64__
 /* the modes' data, at the end of the program's file: core/padrules.py data_blob() and tools/pedretti_emu/modes write it */
 struct cgr_tail { uint64_t stock, lib_at, lib_len, data_at, data_len; char mark[8]; };
-struct cgr_blob { char mark[4]; uint32_t size_data, size_mode, relocs, at, len; uint32_t reloc[]; };
+struct cgr_blob { char mark[4]; uint32_t size_data, size_mode, size_page, page, relocs, at, len; uint32_t reloc[]; };
 static const struct pr_data *cgr_data;
-#define CGR_DATA cgr_data
+static struct pr_page cgr_page;
+#define CGR_DATA (*cgr_data)
+#define CGR_PAGE cgr_page
 
 /* with a video mode the data is this, the modes' data from +16 (none: 0 long), then the video mode's from the next
  * multiple of 16; without one it is the modes' data alone */
@@ -337,7 +351,8 @@ static int cgr_load_data(void)
     }
     if (t.data_len < sizeof *b) goto out;
     b = (const struct cgr_blob *)(m + t.data_at);
-    if (memcmp(b->mark, "PRB1", 4) || b->size_data != sizeof(struct pr_data) || b->size_mode != sizeof(struct pr_mode) ||
+    if (memcmp(b->mark, "PRB2", 4) || b->size_data != sizeof(struct pr_data) || b->size_mode != sizeof(struct pr_mode) ||
+        b->size_page != sizeof cgr_page || b->page > b->len || b->len - b->page < sizeof cgr_page ||
         b->at > t.data_len || b->len > t.data_len - b->at || b->relocs > (b->at - sizeof *b) / 4 || b->len < sizeof(struct pr_data)) goto out;
     if (!(d = malloc(b->len))) goto out;
     memcpy(d, (const uint8_t *)b + b->at, b->len);
@@ -349,6 +364,7 @@ static int cgr_load_data(void)
         v += (uint64_t)(uintptr_t)d;
         memcpy(d + b->reloc[i], &v, 8);
     }
+    memcpy(&cgr_page, d + b->page, sizeof cgr_page);
     cgr_data = (const struct pr_data *)d;
     goto out;
 bad:
@@ -357,31 +373,10 @@ out:
     munmap(m, size);
     return cgr_data != 0 || cgr_video != 0;
 }
-
-/* Insert colours for colour blind players (PAD-2513). The library draws each lamp as its level times the colour in this
- * table (z5_led_map_wms, every pass), and cgr_lamps lights a mode's lamp from it too: moving the table's colours once,
- * before the game starts, recolours both. The table is in the program's writable data. A light show that sets an LED
- * itself, without the table, keeps its own colours. */
-static void cgr_recolour(void)
-{
-    int i, k;
-    if (!CGR_DATA) return;               /* a video mode and no custom modes */
-    for (i = 0; CGR_DATA->colour_blind && i < Z5_LAMP_LEDS; i++) {
-        float *c = z5_lamp_leds[i].rgb, top = 0;
-        uint32_t rgb = 0;
-        for (k = 0; k < 3; k++)
-            if (c[k] > top) top = c[k];
-        if (!(top > 0)) continue;
-        for (k = 0; k < 3; k++)
-            rgb = rgb << 8 | (uint32_t)(c[k] > 0 ? c[k] / top * 255.0f + 0.5f : 0);
-        rgb = pr_cvd(rgb, CGR_DATA->colour_blind);
-        for (k = 0; k < 3; k++)
-            c[k] = (float)(rgb >> (16 - 8 * k) & 0xff) / 255.0f * top;
-    }
-}
 #else
 #include "padrules_data.h"
-#define CGR_DATA (&PR_DATA)
+#define CGR_DATA PR_DATA
+#define CGR_PAGE PR_PAGE
 #endif
 
 /* ------------------------------------------------------------------ one tick on the game's thread -- */
@@ -401,6 +396,49 @@ static int cgr_closed(int lin)
 #else
 static int cgr_closed(int lin) { int i = z5_swmap[lin]; return i >= 0 && i <= 0x60 && z5_sw_get(i) == 1; }
 #endif
+
+/* ------------------------------------------------------------------ the settings page -- */
+
+static volatile int *cgr_vm_playing;     /* a video mode has the game paused */
+#ifdef __aarch64__
+static int cgr_flipper(int id) { return z5_active(id) != 0; }
+static int cgr_menu_up(void) { return (cgr_vm_playing && *cgr_vm_playing) || z5_menu() != 0; }
+#else
+static int cgr_flipper(int id) { return cgr_closed(id); }
+static int cgr_menu_up(void) { return (cgr_vm_playing && *cgr_vm_playing) || z5_menu() || z5_errors(); }
+#endif
+#include "padrules_page.h"
+
+#ifdef __aarch64__
+/* Insert colours for colour blind players (PAD-2513). The library draws each lamp as its level times the colour in this
+ * table (z5_led_map_wms, every pass), and cgr_lamps lights a mode's lamp from it too: moving the table's colours
+ * recolours both. The operator can change the choice on the settings page, so the game's own colours are kept and every
+ * change is worked out from them. The table is in the program's writable data. A light show that sets an LED itself,
+ * without the table, keeps its own colours. */
+static void cgr_recolour(void)
+{
+    static float stock[Z5_LAMP_LEDS][3];
+    static int now;                      /* what the table shows: PR_CVD_*, the game's own colours at first */
+    int i, k, want = PG.cvd;
+    if (want == now) return;
+    for (i = 0; !now && i < Z5_LAMP_LEDS; i++) memcpy(stock[i], z5_lamp_leds[i].rgb, sizeof stock[i]);
+    now = want;
+    for (i = 0; i < Z5_LAMP_LEDS; i++) {
+        float *c = z5_lamp_leds[i].rgb, top = 0;
+        uint32_t rgb = 0;
+        memcpy(c, stock[i], sizeof stock[i]);
+        for (k = 0; k < 3; k++)
+            if (c[k] > top) top = c[k];
+        if (!want || !(top > 0)) continue;
+        for (k = 0; k < 3; k++)
+            rgb = rgb << 8 | (uint32_t)(c[k] > 0 ? c[k] / top * 255.0f + 0.5f : 0);
+        rgb = pr_cvd(rgb, want);
+        for (k = 0; k < 3; k++)
+            c[k] = (float)(rgb >> (16 - 8 * k) & 0xff) / 255.0f * top;
+    }
+}
+#endif
+
 static int cgr_wpc(int lin) { return ((lin - 9) / 8 + 1) * 10 + (lin - 9) % 8 + 1; }      /* 9 -> 11 .. 72 -> 88 */
 static void cgr_seed(void) { int l; for (l = 9; l < CGR_NLIN; l++) cgr_sw_was[l] = (uint8_t)cgr_closed(l); }
 
@@ -413,24 +451,28 @@ static void cgr_tick(void)
 {
     static uint32_t last;
     static int begun, frozen, up_was, tilt_was;
-    static volatile int *vm_playing;
     uint32_t t = cgr_mono(), gap = t - last;
     int lin, players;
 
     if (!begun) {
         begun = 1; gap = 0;
 #ifdef __aarch64__
-        vm_playing = &pad_vm_playing;
+        cgr_vm_playing = &pad_vm_playing;
 #else
-        vm_playing = (volatile int *)dlsym(RTLD_DEFAULT, "pad_vm_playing");
+        cgr_vm_playing = (volatile int *)dlsym(RTLD_DEFAULT, "pad_vm_playing");
 #endif
         memset(cgr_lamp_own, -1, sizeof cgr_lamp_own);
         cgr_seed();
-        pr_init(CGR_DATA);
-        PR_SAY("%d custom modes ready in the game program (" CGR_MAKER ")", CGR_DATA->count);
+        pg_init();
+        pr_init(&CGR_DATA);
+        PR_SAY("%d custom modes ready in the game program (" CGR_MAKER ")", CGR_DATA.count);
     }
     last = t;
-    if (vm_playing && *vm_playing) {     /* a video mode has the game paused: let go of everything and wait */
+    cgp_tick(cgr_in_game);
+#ifdef __aarch64__
+    cgr_recolour();
+#endif
+    if (cgr_vm_playing && *cgr_vm_playing) {     /* a video mode has the game paused: let go of everything and wait */
         if (!frozen) cgr_outputs(0);
         frozen = 1;
         return;
@@ -442,6 +484,7 @@ static void cgr_tick(void)
     players = z5_sys[Z5_GAME_OVER] ? 0 : cgr_players_raw();
     if (players && !cgr_in_game) {
         cgr_in_game = 1; cgr_live = 0;
+        pg_game_start();
         pr_game_start();
     } else if (!players && cgr_in_game) {
         cgr_ball_over();
@@ -489,10 +532,28 @@ static void cgr_take_hook(void)
 
 typedef int (*cgr_crtc_fn)(int, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t *, int, void *);
 static cgr_crtc_fn cgr_crtc_real;
+
+/* the picture's memory: z5_video_flip hands over a pointer into its own screen record (the screen's outputs, at +0xcc),
+ * whose three pictures, 40 bytes each from +0x10, hold their memory at +0x18 and their id at +0x20 */
+static uint32_t cgp_shown(int fd, uint32_t fb, const uint32_t *conns)
+{
+    const uint8_t *dev = (const uint8_t *)conns - 0xcc;
+    int i;
+    if (!PG.open || !conns) return cgp_show(fd, fb, 0, 0, 0, 0);
+    for (i = 0; i < 3; i++) {
+        const uint8_t *b = dev + 0x10 + 40 * i;
+        uint8_t *p = z5_buffer(i);
+        if (p && *(const uint32_t *)(b + 0x20) == fb && *(uint8_t *const *)(b + 0x18) == p)
+            return cgp_show(fd, fb, p, 1920 * 2, 1920, 1080);
+    }
+    return cgp_show(fd, fb, 0, 0, 0, 0);
+}
+
 static int cgr_crtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, uint32_t *conns, int n, void *mode)
 {
     vmc_ped_frame(fb, conns);            /* first: it takes its hooks before the modes take theirs */
     cgr_take_hook();
+    fb = cgp_shown(fd, fb, conns);
     return cgr_crtc_real(fd, crtc, fb, x, y, conns, n, mode);
 }
 
@@ -575,6 +636,7 @@ int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, u
     if (!real)
         real = (int (*)(int, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t *, int, void *))dlsym(RTLD_NEXT, "drmModeSetCrtc");
     cgr_take_hook();
+    fb = cgp_frame(fd, fb);
     return real ? real(fd, crtc, fb, x, y, conns, n, mode) : -1;
 }
 #endif
@@ -612,8 +674,10 @@ __attribute__((constructor)) static void cgr_init(void)
          CGR_TAKE(z5_lamp_leds, struct z5_lamp_led *, "an_lamp_to_led_map") &&
          CGR_TAKE(z5_flip_at, uintptr_t, "game_gameloop_post_flip") &&
          CGR_TAKE(z5_sleep_at, uintptr_t, "game_gameloop_post_sleep") &&
+         CGR_TAKE(z5_menu, int (*)(void), "z5_need_override") &&
+         CGR_TAKE(z5_active, int (*)(int), "sys_switch_active_test") &&
+         CGR_TAKE(z5_buffer, uint8_t *(*)(int), "drm_get_buffer") &&
          cgr_load_data() && cgr_take_frames();
-    if (ok) cgr_recolour();
 #else
     if (!(m = cgr_exe(&size))) return;
     ok = CGR_TAKE(z5_sw_get, int (*)(int), "z5_sw_get") &&
@@ -626,6 +690,8 @@ __attribute__((constructor)) static void cgr_init(void)
          CGR_TAKE(z5_sys, volatile uint8_t *, "sys") &&
          CGR_TAKE(z5_swmap, int32_t *, "z5_sw_wms_to_cgc_map") &&
          CGR_TAKE(z5_lpmap, int32_t *, "z5_lp_wms_to_cgc_map") &&
+         CGR_TAKE(z5_menu, int (*)(void), "z5_need_override") &&
+         CGR_TAKE(z5_errors, int (*)(void), "z5_spi_need_show_errors") &&
          CGR_TAKE(z5_loop_at, uint32_t, "game_gameloop") &&
          CGR_TAKE(z5_flip_at, uint32_t, "game_gameloop_post_flip") &&
          CGR_TAKE(z5_sleep_at, uint32_t, "game_gameloop_post_sleep");

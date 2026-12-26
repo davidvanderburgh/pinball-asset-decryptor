@@ -223,6 +223,19 @@ def test_other_settings_or_a_changed_text_boot_and_say_so(rig, capsys):
     assert "Booting: a text or a sound's length changed." in capsys.readouterr().out
 
 
+def test_the_settings_pages_file_is_part_of_the_boot(rig, monkeypatch, capsys):
+    """PAD-2519: the frozen game holds the page's values, so other ones need a boot."""
+    monkeypatch.setattr(rig.m.Rig, "facts", lambda self, nv: {"nv": [nv, "x"], "page": [self.page(), "the page changed"]})
+    r = rig.card(settings=b"FIRST")
+    assert r.page() == ""
+    rig.saved(r)
+    with open(os.path.join(r.root, "data", "pad_settings.cfg"), "w") as f:
+        f.write("hcap1 = 2\n")
+    assert r.open() == 1 and "Booting: the page changed" in capsys.readouterr().out
+    rig.saved(r)
+    assert r.open() == 0
+
+
 def test_a_boot_that_could_not_be_saved_leaves_nothing(rig, monkeypatch, capsys):
     r = rig.card(settings=b"FIRST")
     rig.saved(r)

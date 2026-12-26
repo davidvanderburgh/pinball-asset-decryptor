@@ -1939,6 +1939,8 @@ HELP_CONTENT = {
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
             "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
             "They stay until you change or clear them. The machine needs its score feed set to this computer.",
+            "- **Champion photos**: after a high score, the phone page offers to take a photo, and the machine "
+            "shows it between games. Not on Chicago Gaming machines.\n"
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
             "feed, and the standings show on a TV or a phone, with each round's winner shown big when the round is over.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
@@ -2151,6 +2153,8 @@ HELP_CONTENT = {
             "To open the page at the machine, hold both flipper buttons for 5 seconds with no game on. The left "
             "flipper goes to the next row, the right flipper changes it, and both together save and close. It also "
             "closes after 20 seconds with no button pressed.",
+            "On Medieval Madness, Attack from Mars and Monster Bash, wait half a minute after using the coin door "
+            "buttons before you open it.",
         ]),
         ("The preview", [
             "Shows the page as this game draws it, one row at a time. **Left flipper** and **Right flipper** work it "
@@ -2159,8 +2163,9 @@ HELP_CONTENT = {
         ("The rows", [
             "Tick a row to put it on the page and pick what it starts at. A value the operator has saved at the "
             "machine stays, even if you change where the row starts.",
-            "On a Stern Spike 1 game a change counts from the next game, and saved values last until you write the card "
-            "again.",
+            "On Stern Spike 1, Chicago Gaming and Pedretti games a change counts from the next game. "
+            "**Inactivity Pauses Timers** and **Color Blind** change as soon as the page closes.",
+            "On Stern Spike 1 and Chicago Gaming games saved values last until you write the card again.",
             "**Saved Progress** and **Music Mode** appear by themselves when your modes use them, on the games that have "
             "them.",
         ]),
@@ -2203,9 +2208,9 @@ HELP_CONTENT = {
         ("What the operator sees", [
             "Each option you tick adds its rows to the machine's settings page, so the operator can change it later. "
             "A value saved at the machine stays, even if you change where it starts here.",
-            "On a Stern Spike 1 game a saved value lasts until you write the card again.",
-            "Chicago Gaming and Pedretti games, and Spooky's Rob Zombie, Jetsons and Domino's, have no settings page. "
-            "Their options stay as you set them here until you update the machine again.",
+            "On Stern Spike 1 and Chicago Gaming games a saved value lasts until you write the card again.",
+            "Spooky's Rob Zombie, Jetsons and Domino's have no settings page. Their options stay as you set them here "
+            "until you update the machine again.",
         ]),
     ],
     # Simon (2026-12-14): the menu both flipper buttons open in attract (2026-12-16: renamed Start Menu)

@@ -222,6 +222,7 @@ func _ready() -> void:
 	if _Ev.has_signal("quick_clip"):
 		_Ev.quick_clip.connect(_on_quick_clip)
 	_feed_join()       # PAD-2101: the score feed, modes or none
+	ph_join()          # PAD-2466: the photos of the high score players
 	_board_join()      # PAD-2293: the mode boards, with a feed or without
 	_Ev.ball_ending.connect(pr_ball_end)      # PAD-2132: practice mode, the flippers back on
 	_Ev.ball_ended.connect(pr_ball_end)
@@ -1643,6 +1644,8 @@ func _process(delta: float) -> void:
 		at_tick()
 	if feed_http != null:
 		_feed_tick()
+	if ph_http != null:
+		ph_tick()           # PAD-2466
 	if board_http != null:
 		_board_tick()
 	if not place_early.is_empty() and Time.get_ticks_msec() - place_early_at > 2000:     # PAD-2042
@@ -6078,6 +6081,396 @@ func at_tick() -> void:
 		if at_begin(i, t):
 			return
 	at_next = t + at_every
+
+# ------------------------------------------------------------------ PAD-2466: photos of the high score players
+# Taken on the app's phone page after a high score.  Between games the feed's own server is asked every 15 s which
+# photos it has for this game (/champions); one is fetched, finished, at the size of the main screen and shown 7 s:
+# the first soon after the game is over, a new one at once, then the next every 45 s.  A press, a game or a photo
+# removed in the app takes it off, and none comes for 15 s after a press.  Kept in memory only.  An app without them,
+# or none at all, is one line in the log and nothing on the screen.  As pad_mode_runtime.c (Spike 2 and 3) does it.
+# The game's own high scores (Data.classic_scores) say who got one: the game puts the new score in at the end of the
+# game with no name, and the name once it is entered - or one of its own if none is, and that is not sent.
+const PH_LIST_MS := 15000
+const PH_SHOW_MS := 7000
+const PH_EVERY_MS := 45000
+const PH_QUIET_MS := 15000
+const PH_FADE_MS := 450
+const PH_AHEAD_MS := 6000          # a picture is fetched this long before its turn
+const PH_HOLD_MS := 600000         # a high score waits this long for the app
+const PH_IDS := 64
+var ph_http: HTTPRequest = null
+var ph_base := ""                  # http://host:port
+var ph_data = null                 # the game's Data autoload; null: its high scores are not read
+var ph_app := false                # the app answered the last list
+var ph_heard := false
+var ph_rev := ""
+var ph_ids := []
+var ph_next := 0
+var ph_what := ""                  # what is being asked: "list", "picture", "say"; "": nothing
+var ph_want := ""                  # the picture asked for
+var ph_bad := ""                   # one that could not be fetched: passed over once
+var ph_tries := 0
+var ph_retry_at := 0
+var ph_list_at := 0                # the last list; 0: ask now
+var ph_task := -1                  # the picture being unpacked, on a thread of its own
+var ph_image: Image = null
+var ph_id := ""                    # the photo that is ready
+var ph_tex: Texture2D = null
+var ph_attract_at := 0
+var ph_due := 0
+var ph_press_at := 0
+var ph_show_at := 0                # 0: none on the screen
+var ph_shows := 0
+var ph_layer: CanvasLayer = null
+var ph_root: ColorRect = null
+var ph_rect: TextureRect = null
+var ph_said := []                  # high scores to tell: [player, name, score, game number, ms]
+var ph_was := []                   # the game's high scores before the game: [name, score]
+var ph_told := []                  # this game's players whose high score is known
+var ph_name := ""                  # the name being entered now
+var ph_typed := true               # false: the game put one of its own there
+
+
+func ph_join() -> void:
+	if feed_http == null:
+		return
+	var rest := feed_url.substr(7)
+	var cut := rest.find("/")
+	if cut < 0 or rest.substr(cut) != "/scores":      # another program's server: it has no photos
+		return
+	ph_base = "http://" + rest.substr(0, cut)
+	var d = get_node_or_null("/root/Data")
+	if d != null and "classic_scores" in d and d.classic_scores is Dictionary and "all_modes" in _Modes and \
+			_Modes.all_modes.has("high_score_entry"):
+		ph_data = d
+	ph_http = HTTPRequest.new()
+	ph_http.use_threads = true
+	ph_http.body_size_limit = 8 << 20
+	add_child(ph_http)
+	ph_http.request_completed.connect(_ph_got)
+	_Hw.sw_active.connect(_ph_press)
+	_Ev.game_started.connect(ph_game_start)
+	plog("photos: a high score's photo is shown between games when the app has one (%s)" % (
+		"the game's own high scores are read" if ph_data != null else
+		"the phone asks for the initials: this game's high scores are not read"))
+
+
+func _ph_press(_sw) -> void:
+	ph_press_at = Time.get_ticks_msec()
+	ph_off()
+
+
+# The list's text -> [rev, [id, ..]], or null: it is no list
+static func ph_read(text: String):
+	var lines := text.replace("\r", "").split("\n")
+	var head := lines[0].split(" ")
+	if head.size() != 3 or head[0] != "PADPHOTOS1" or not head[2].is_valid_int():
+		return null
+	var ids := []
+	for i in range(1, lines.size()):
+		var one := lines[i]
+		if one.length() == 12 and one.is_valid_hex_number() and ids.size() < PH_IDS:
+			ids.append(one)
+	return [head[1], ids]
+
+
+# The high scores of *now* that were not in *was* and have a name, each with the player who has that score and is not
+# in *told*: [[player, name, score], ..].  Both lists are [[name, score], ..].
+static func ph_new(was: Array, now: Array, scores: Array, told: Array) -> Array:
+	var old := was.duplicate()
+	var out := []
+	for e in now:
+		if e in old:
+			old.erase(e)
+			continue
+		if str(e[0]).strip_edges() == "":           # still being entered
+			continue
+		for n in scores.size():
+			if int(scores[n]) == int(e[1]) and int(e[1]) > 0 and not (n + 1) in told and \
+					not out.any(func(o): return o[0] == n + 1):
+				out.append([n + 1, e[0], e[1]])
+				break
+	return out
+
+
+# true if *now* is *was* with a letter more or one less, as a player enters a name
+static func ph_step(was: String, now: String) -> bool:
+	return now == "" or now == was or now == was.left(-1) or (now.length() == was.length() + 1 and now.begins_with(was))
+
+
+func ph_table() -> Array:
+	var out := []
+	for k in ph_data.classic_scores:
+		var e = ph_data.classic_scores[k]
+		out.append([str(e.get("inits", "")), int(e.get("score", 0))])
+	return out
+
+
+func ph_game_start() -> void:
+	ph_off()
+	ph_told = []
+	ph_name = ""
+	ph_typed = true
+	if ph_data != null:
+		ph_was = ph_table()
+
+
+# While the names are entered: each new one is kept to be told
+func ph_watch() -> void:
+	var hs = _Modes.get_node_or_null("high_score_entry")
+	if hs == null:
+		ph_name = ""
+		return
+	var typed := str(hs.get("initials"))
+	if typed != ph_name:
+		ph_typed = ph_step(ph_name, typed)
+		ph_name = typed
+	if pr_game != null:                              # PAD-2132: a practice game's scores do not count
+		return
+	var scores := []
+	for p in _Game.players:
+		scores.append(int(p.data.score))
+	for e in ph_new(ph_was, ph_table(), scores, ph_told):
+		ph_told.append(e[0])
+		ph_was.append([e[1], e[2]])
+		if e[1] != ph_name or not ph_typed:
+			plog("photos: player %d entered no name - the high score is not told to the app" % e[0])
+			continue
+		ph_said.append([e[0], e[1], e[2], feed_games, Time.get_ticks_msec()])
+		if ph_said.size() > 4:
+			ph_said.pop_front()
+
+
+# The game's attract mode and nothing else: no game, no initials being entered, no menu
+func ph_attract() -> bool:
+	return _attract() and not page_open and not pr_open and _Modes.has_node("attract") and \
+		not _Modes.has_node("service_menu")
+
+
+func ph_tick() -> void:
+	var now := Time.get_ticks_msec()
+	if game_on and ph_data != null:
+		ph_watch()
+	var attract := ph_attract()
+	if not attract:
+		ph_attract_at = 0
+		ph_off()
+	elif ph_attract_at == 0:
+		ph_attract_at = maxi(1, now)
+		ph_due = now                                 # the first one soon after the game is over
+	if ph_task >= 0:
+		if WorkerThreadPool.is_task_completed(ph_task):
+			WorkerThreadPool.wait_for_task_completion(ph_task)
+			ph_task = -1
+			_ph_unpacked()
+	elif ph_what == "" and now >= ph_retry_at:
+		ph_ask(attract, now)
+	if ph_show_at > 0:
+		var gone := now - ph_show_at
+		if gone >= PH_SHOW_MS:
+			ph_off()
+		else:
+			ph_root.modulate.a = clampf(minf(gone, PH_SHOW_MS - gone) / float(PH_FADE_MS), 0.0, 1.0)
+		return
+	if ph_tex == null:
+		return
+	if ph_ids.is_empty() or ph_ids[ph_next] != ph_id or game_on:
+		ph_free()
+		return
+	if not attract or now < ph_due or (ph_press_at > 0 and now - ph_press_at < PH_QUIET_MS):
+		return
+	if at_cur >= 0 or co_until > 0.0 or st_up():     # the owner's own picture, co-op's result or a score table first
+		return
+	ph_show(now)
+
+
+func ph_show(now: int) -> void:
+	if ph_layer == null:
+		ph_layer = CanvasLayer.new()
+		ph_layer.layer = 127                         # over the game's attract, as the attract items are
+		add_child(ph_layer)
+		ph_root = ColorRect.new()
+		ph_root.color = Color.BLACK
+		ph_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ph_layer.add_child(ph_root)
+		ph_rect = TextureRect.new()
+		ph_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ph_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ph_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ph_root.add_child(ph_rect)
+	ph_root.size = _screen()                         # the main screen only: a second one goes on as it is
+	ph_rect.size = ph_root.size
+	ph_rect.texture = ph_tex
+	ph_root.modulate.a = 0.0
+	ph_layer.visible = true
+	ph_show_at = maxi(1, now)
+	ph_due = now + PH_EVERY_MS
+	ph_shows += 1
+	if ph_shows <= 20:
+		plog("photos: %s is shown (%d of %d)" % [ph_id, ph_next + 1, ph_ids.size()])
+
+
+# Off the screen now; the next photo's turn after this one's
+func ph_off() -> void:
+	if ph_show_at == 0:
+		return
+	ph_show_at = 0
+	ph_layer.visible = false
+	if not ph_ids.is_empty() and ph_ids[ph_next] == ph_id:
+		ph_next = (ph_next + 1) % ph_ids.size()
+	if ph_ids.is_empty() or ph_ids[ph_next] != ph_id:
+		ph_free()
+
+
+func ph_free() -> void:
+	ph_tex = null
+	ph_id = ""
+	if ph_rect != null:
+		ph_rect.texture = null
+
+
+func ph_ask(attract: bool, now: int) -> void:
+	while not ph_said.is_empty() and now - ph_said[0][4] > PH_HOLD_MS:
+		ph_said.pop_front()
+	var heads := PackedStringArray(["User-Agent: PAD-score-feed"])
+	var url := ""
+	var body := ""
+	if ph_app and not ph_said.is_empty():
+		var h: Array = ph_said[0]
+		ph_what = "say"
+		url = feed_url
+		heads.append("Content-Type: application/json")
+		body = ('{"source":"PAD score feed","v":1,"event":"high_score","game":%s,"game_number":%d,"player":%d,' +
+			'"initials":%s,"score":%d}') % [JSON.stringify(feed_title), h[3], h[0], JSON.stringify(h[1]), h[2]]
+	elif attract and (ph_list_at == 0 or now - ph_list_at >= PH_LIST_MS):
+		ph_what = "list"
+		url = "%s/champions?game=%s&scores=%s" % [ph_base, feed_title.uri_encode(), "table" if ph_data != null else "ask"]
+	elif attract and not ph_ids.is_empty() and ph_tex == null and ph_due - now < PH_AHEAD_MS:
+		if ph_ids[ph_next] == ph_bad:
+			if ph_ids.size() < 2:
+				return
+			ph_next = (ph_next + 1) % ph_ids.size()
+			ph_bad = ""
+		ph_what = "picture"
+		ph_want = ph_ids[ph_next]
+		var size := _screen()
+		url = "%s/champions/%s/%dx%d.jpg" % [ph_base, ph_want, clampi(int(size.x), 128, 1920), clampi(int(size.y), 32, 1080)]
+	else:
+		return
+	ph_http.timeout = 20.0 if ph_what == "picture" else 6.0
+	if ph_http.request(url, heads, HTTPClient.METHOD_POST if body != "" else HTTPClient.METHOD_GET, body) != OK:
+		_ph_failed("it could not be asked")
+
+
+func _ph_failed(why: String) -> void:
+	var now := Time.get_ticks_msec()
+	var what := ph_what
+	ph_what = ""
+	ph_retry_at = now + 3000
+	if what == "list":
+		ph_list_at = maxi(1, now)
+		ph_retry_at = now + PH_LIST_MS
+		if ph_app:
+			plog("photos: none now - %s" % why)
+		ph_app = false
+		ph_heard = false
+		ph_ids = []
+		ph_next = 0
+		ph_off()
+		ph_free()
+		return
+	ph_tries += 1
+	if ph_tries < 3:
+		return
+	ph_tries = 0
+	if what == "picture":
+		plog("photos: %s could not be fetched - %s" % [ph_want, why])
+		ph_bad = ph_want
+	else:
+		plog("photos: a high score could not be sent - %s" % why)
+		ph_said.pop_front()
+
+
+func _ph_got(result: int, code: int, _headers, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS:
+		_ph_failed("the app did not answer")
+	elif ph_what == "say":
+		if code < 200 or code > 299:
+			_ph_failed("the app did not take it")
+			return
+		var h: Array = ph_said.pop_front()
+		plog("photos: player %d's high score, %s, is told to the app" % [h[0], h[1]])
+		ph_what = ""
+		ph_tries = 0
+	elif ph_what == "picture":
+		if code != 200:
+			if code == 404:                          # removed between the list and now
+				ph_list_at = 0
+				ph_tries = 0
+			_ph_failed("it was removed" if code == 404 else "HTTP %d" % code)
+			return
+		ph_image = Image.new()
+		ph_task = WorkerThreadPool.add_task(_ph_unpack.bind(ph_image, body))
+	elif code != 200:
+		_ph_failed("the app's phone page is off" if code == 404 else "the app gave no list")
+	else:
+		var got = ph_read(body.get_string_from_ascii())
+		if got == null:
+			_ph_failed("the answer is no list of photos")
+			return
+		ph_what = ""
+		ph_list_at = maxi(1, Time.get_ticks_msec())
+		ph_listed(got[0], got[1])
+
+
+static func _ph_unpack(im: Image, body: PackedByteArray) -> void:
+	im.load_jpg_from_buffer(body)
+
+
+func _ph_unpacked() -> void:
+	var im := ph_image
+	ph_image = null
+	if im.is_empty():
+		_ph_failed("the picture could not be loaded")
+		return
+	ph_what = ""
+	ph_tries = 0
+	if ph_ids.is_empty() or ph_ids[ph_next] != ph_want:
+		return
+	ph_id = ph_want
+	ph_tex = ImageTexture.create_from_image(im)
+
+
+# The list as the app has it now
+func ph_listed(rev: String, ids: Array) -> void:
+	if not ph_app:
+		plog("photos: the app has %d for this game; %s" % [ids.size(),
+			"new high scores are told to it" if ph_data != null else "the phone asks for the initials"])
+	ph_app = true
+	if ph_heard and rev == ph_rev:
+		return
+	var fresh := -1
+	if ph_heard:
+		for k in ids.size():
+			if not ids[k] in ph_ids:
+				fresh = k
+				break
+	var at: String = ph_ids[ph_next] if not ph_ids.is_empty() else ""
+	ph_ids = ids
+	ph_rev = rev
+	ph_heard = true
+	ph_next = maxi(0, ids.find(at))
+	if ph_id != "" and not ph_id in ids:
+		plog("photos: %s was removed" % ph_id)
+		ph_off()
+		ph_free()
+	if fresh >= 0:                                   # just taken: it is shown next, and soon
+		ph_off()
+		ph_next = fresh
+		ph_due = Time.get_ticks_msec()
+		plog("photos: a new one, %s" % ids[fresh])
+
+
 # ---------------------------------------------------------------------------------------------- random clips (PAD-2135)
 # Stern's random clips on a Godot game: one of the game's clips plays one of several at random, the game's own among
 # them, and none again until all have played.  The app's Write puts the extras (converted to .ogv) in modes/clips/

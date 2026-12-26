@@ -38,6 +38,7 @@ def sources(name):
              os.path.join(HERE, "..", "jjp_emu", "lightshow.h"), os.path.join(HERE, "..", "jjp_emu", "jjp_feed.c"),
              os.path.join(HERE, "..", "jjp_emu", "mode_board.h"),   # PAD-2293
              os.path.join(HERE, "..", "jjp_emu", "pad_names.h"),    # PAD-2467
+             os.path.join(HERE, "..", "jjp_emu", "pad_photos.h"), os.path.join(HERE, "pb_photos.h"),   # PAD-2466
              os.path.join(HERE, "..", "jjp_emu", "padclips.h"),
              os.path.join(HERE, "..", "jjp_emu", "blk_rt.h"),       # PAD-2392
              os.path.join(HERE, "..", "jjp_emu", "blkshow.h"),      # PAD-2369

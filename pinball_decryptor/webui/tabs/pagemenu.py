@@ -1,5 +1,6 @@
-"""Service menu for Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball and Stern Spike 1
-(PAD-2370, PAD-2450): the settings page our mode runtime draws on the machine, as that machine draws it, and which rows are on it.
+"""Service menu for Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago
+Gaming and Pedretti (PAD-2370, PAD-2450, PAD-2519): the settings page our mode runtime draws on the machine, as that
+machine draws it, and which rows are on it.
 
 None of these games lets us add rows to its own service menu, so the rows are on a page of ours (both flipper buttons
 held for 5 seconds with no game on). core/machine_page.py lays it out; Stern's tab is svcmenu.py, JJP's jjpmenu.py."""
@@ -18,9 +19,8 @@ class ServiceMenuPageTab(TitleTab):
     label = "Service menu"
     group = "Make"
     icon = "list"
-    # parity: JJP's rows go in its own operator menu; on Chicago Gaming and Pedretti our code cannot draw on the game's
-    # screen or read its flipper buttons, so there is no page to set up
-    MAKERS = tuple(m for m in title_store.MAKERS if m not in ("jjp", "cgm", "pgm"))
+    # parity: JJP's rows go in its own operator menu (jjpmenu.py)
+    MAKERS = tuple(m for m in title_store.MAKERS if m != "jjp")
 
     def __init__(self, window):
         super().__init__(window)

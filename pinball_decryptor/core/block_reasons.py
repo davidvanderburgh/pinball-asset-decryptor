@@ -45,6 +45,9 @@ LAMP_BLOCKS = ("jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off", "light
                "light_show_off", "show", "lit", "lamp_fitted")
 #: the reason that is the runtime's
 ENGINE_WHY = {
+    "pb": {
+        "flippers": "This game's board can only switch every coil off at once, not just the flippers.",
+    },
     "pinheck": {
         "menu_open": _CABINET, "menu_close": _CABINET, "menu_pick": _CABINET,
         "clip": _FLASH, "sound": _FLASH, "music": _FLASH,

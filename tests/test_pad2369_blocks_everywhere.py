@@ -93,3 +93,44 @@ def test_the_light_shows_page_draws_jersey_jacks_lamps():
     tab._jjp_label = label
     pf = tab.jjp_blocks_playfield()
     assert len(pf["inserts"]) > 300 and pf["why"].endswith("from the list.")
+
+
+# ------------------------------------------------------------ Pinball Brothers
+sys.path.insert(0, os.path.join(ROOT, "tools", "pb_modes"))
+import pbblocks as PBB  # noqa: E402
+
+
+def _pb(name):
+    with open(os.path.join(ROOT, "tools", "pb_modes", "ports", name + ".json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _var_prog(*do):
+    return {"v": 1, "vars": [{"name": "g", "reset": "mode"}], "scripts": [
+        {"hat": {"kind": "var_changed", "var": "g", "test": "is", "value": 3, "when": "any"}, "do": list(do)}]}
+
+
+def test_a_pinball_brothers_flippers_block_writes_the_flipper_buttons_without_a_menu():
+    """Predator's runtime finds the flippers' drivers by their buttons: with none written it switched nothing off."""
+    port = _pb("predator-1.0.1")
+    lines = PBB.cfg_lines(_var_prog({"op": "flippers", "to": "off"},
+                                    {"op": "online_add", "count": "VUKS", "by": {"k": "var", "n": "g"}}), port, [])
+    left, right, _a = PBB.menu_buttons(port)
+    assert left is not None and right is not None
+    assert any(ln.startswith("bbuttons %d %d " % (left, right)) for ln in lines), lines
+    bs = [ln for ln in lines if ln.startswith("bs ")][0]
+    assert bs.startswith("bs vchg 0 1 3 ") and " flip 0" in bs and " onadd 'VUKS " in bs, bs
+    assert not any(ln.startswith("bbuttons") for ln in PBB.cfg_lines(_var_prog({"op": "log", "text": "x"}), port, []))
+
+
+def test_the_flippers_block_is_only_where_the_board_has_a_flipper_line():
+    for p in glob.glob(os.path.join(ROOT, "tools", "pb_modes", "ports", "*.json")):
+        name = os.path.basename(p)[:-5]
+        port = _pb(name)
+        assert ("flippers" in PBB.catalogue(port)["ops"]) == (port["proto"] == "fast"), name
+
+
+def test_pinball_brothers_words_are_in_the_same_order_in_the_c():
+    got = re.search(r"PB_W\[\][^{]*\{(.*?)\};", _read("tools", "padvm", "pbblocks.h"), re.S).group(1)
+    got = re.findall(r'"([^"]+)"', got)
+    assert got[-len(PBB.WORDS):] == list(PBB.WORDS) or got == list(PBB.WORDS)

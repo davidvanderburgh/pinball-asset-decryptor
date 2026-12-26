@@ -29,11 +29,11 @@ steps, painted over the lamps' places on the playfield, the port's ``lamp_xy``),
     bgi <id> ...                 the GI lamps (a word GI in the name): dark, flashing or the game's as a step says
     bfx <repeat> <n> <fx> <ms> <a> <b> <x> <y> <rate> <gi> <blend> ...   one drawn show (its steps), numbered in order
     bmenu <hold> <default> <seconds> <rgb> <n> <title> <item> ...        one menu, numbered in order
-    bbuttons <left> <right> <action>   the buttons a menu is driven with
+    bbuttons <left> <right> <action>   the buttons a menu is driven with, and the flippers block's
 
-What a PB game cannot do is left out of the palette (``catalogue``): video modes started by a block, the flippers,
-holding the ball, the weapon multiplier, the game's sounds on and off and the music's dip (no call in the game for
-them), the mode's settings rows, all its start_all modes played and a lamp being fitted (every PB lamp is).
+What a PB game cannot do is left out of the palette (``catalogue``), each with its reason (core/block_reasons.py): the
+flippers but on a FAST Neuron (the other boards switch every coil at once), the weapon multiplier, and a lamp being
+fitted (every PB lamp is).
 """
 import importlib.util
 import os
@@ -90,7 +90,8 @@ def place_name(h):
 
 #: what PB plays (pbblocks.h)
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "switch", "every", "seconds_left", "played", "ball_end",
-        "drain", "timer_done", "combo", "menu_pick", "game_mode")
+        "drain", "timer_done", "combo", "menu_pick", "game_mode",
+        "var_changed", "video_done")                                    # PAD-2369
 OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
        "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text", "hud_counter",
        "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off", "light_show",
@@ -98,10 +99,14 @@ OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_
        # PAD-2036
        "show", "game_show", "hud_gauge", "hud_progress", "menu_open", "menu_close",
        # PAD-2038
-       "place_pass")
+       "place_pass",
+       # PAD-2369
+       "online_add", "flippers")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
-          "combo_steps", "op", "menu_pick", "setting", "all_played")      # PAD-2367: the last two
-CONDS = ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played")
+          "combo_steps", "op", "menu_pick", "setting", "all_played",      # PAD-2367: the last two
+          "video_result")                                               # PAD-2369
+CONDS = ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played",
+         "video_playing")                                                # PAD-2369
 #: the game's places (the port's addr) a block needs; a game without one is offered no such block
 NEEDS = {"drain": ("live_balls",), "multiball": ("ball_set", "live_balls"), "ball_save": ("save_add",),
          "balls": ("live_balls",), "music": ("music_off", "music_on"), "jjp_lamp_fade": ("lamp_colors",),
@@ -121,7 +126,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "logn",                                      # PAD-2413: a log line of a number: its name, then the value
          "at",                                        # PAD-2392: Try it: this block runs now
          "st", "ap",                                  # PAD-2367: a setting row of the mode's, its start_all modes played
-         "hold", "hear", "duck")                      # PAD-2367: hold_ball, game_sounds, music_duck
+         "hold", "hear", "duck",                      # PAD-2367: hold_ball, game_sounds, music_duck
+         "vchg", "vdone", "vres", "vplay", "onadd", "flip")    # PAD-2369
 ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
@@ -168,6 +174,9 @@ def catalogue(port):
         out["ops"] = [o for o in out["ops"] if o != "show"]
     if not (port or {}).get("game_shows"):
         out["ops"] = [o for o in out["ops"] if o != "game_show"]
+    # parity: only a FAST Neuron switches a driver by itself; the other boards' one switch is every coil's (PAD-2369)
+    if (port or {}).get("proto") != "fast" or None in menu_buttons(port):
+        out["ops"] = [o for o in out["ops"] if o != "flippers"]
     if None in menu_buttons(port):
         out["hats"] = [h for h in out["hats"] if h != "menu_pick"]
         out["ops"] = [o for o in out["ops"] if o not in ("menu_open", "menu_close")]
@@ -447,6 +456,8 @@ class _Cfg:
         if k == "menu_pick":
             mk = self.menus.get(str(v.get("menu") or "").strip().lower())
             return "pk %d" % mk if mk is not None else "n 0"
+        if k == "video_result":                          # PAD-2369
+            return "vres %d" % {"won": 0, "score": 1, "paid": 2}.get(v.get("what"), 0)
         if k == "setting":                               # PAD-2367
             st = self.nm.setting(v.get("key"))
             return "st %d" % st if st is not None else "n 0"
@@ -473,6 +484,8 @@ class _Cfg:
         if k == "stock":
             self.stock = True
             return "stock"
+        if k == "video_playing":                         # PAD-2369
+            return "vplay"
         if k == "played":
             g = self.nm.game_mode(c.get("mode"))
             return "pl %s" % g if g else "f"
@@ -577,6 +590,10 @@ class _Cfg:
                 called = W.log_name(b, W.COND_NAME_MAX)
                 return "if %s 1 log %s 1 log %s" % (self.cond(v), text(called + " = yes"), text(called + " = no"))
             return "logn %s %s" % (text(W.log_name(b)), self.val(v))
+        if op == "online_add":                          # PAD-2369
+            return "onadd %s %s" % (text(str(b.get("count") or "").strip()), self.val(b.get("by")))
+        if op == "flippers":
+            return "flip %d" % (0 if b.get("to") == "off" else 1)
         if op == "log":
             return "log %s" % text(b.get("text"))
         if op == "unlight_mode":
@@ -667,6 +684,12 @@ class _Cfg:
             return "ballend"
         if k == "drain":
             return "drain"
+        if k == "video_done":                           # PAD-2369
+            return "vdone"
+        if k == "var_changed":
+            i = self.var.get(h.get("var"))
+            return ("vchg %d %d %d %d" % (i, 1 if h.get("test") == "is" else 0, J._int(h.get("value"), 0), w)
+                    if i is not None else None)
         if k == "timer_done":
             t = self.timers.get(str(h.get("timer") or "").strip().lower())
             return "timer %d" % t if t is not None else None
@@ -804,9 +827,10 @@ def _fx_lines(g, port):
 
 
 def _menu_lines(prog, port):
-    """PAD-2036: the program's menus and the buttons that drive them."""
+    """PAD-2036: the program's menus and the buttons that drive them (PAD-2369: a flippers block finds the flippers'
+    drivers by those buttons too)."""
     ms = prog.get("menus") or []
-    if not ms:
+    if not ms and "flippers" not in [o for s in prog["scripts"] for o in _ops(s["do"])]:
         return []
     J = jb()
     out = ["bbuttons %s" % " ".join("%d" % (-1 if v is None else v) for v in menu_buttons(port))]

@@ -60,7 +60,8 @@ static const char *const PB_W[] = {
     "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
     "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
     "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-    "startn", "endn", "logn", "at", "st", "ap", "hold", "hear", "duck", NULL};
+    "startn", "endn", "logn", "at", "st", "ap", "hold", "hear", "duck",
+    "vchg", "vdone", "vres", "vplay", "onadd", "flip", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -77,6 +78,8 @@ enum {
     PBW_AT,                                                       /* PAD-2392: Try it: this block runs now */
     PBW_ST, PBW_AP,                                               /* PAD-2367: a setting row, start_all modes played */
     PBW_HOLD, PBW_HEAR, PBW_DUCK,                                 /* PAD-2367: hold_ball, game_sounds, music_duck */
+    PBW_VCHG, PBW_VDONE, PBW_VRES, PBW_VPLAY,                     /* PAD-2369: a variable changed, its video mode */
+    PBW_ONADD, PBW_FLIP,                                          /* PAD-2369: an online count, the flippers */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
@@ -101,7 +104,7 @@ typedef struct {
 } pb_show_t;
 
 typedef struct {
-    int hat, a0, a1, body, end;                                   /* the When word, its numbers, where the body is */
+    int hat, a0, a1, a2, a3, body, end;                            /* the When word, its numbers, where the body is */
 } pb_script_t;
 
 typedef struct {
@@ -123,6 +126,8 @@ typedef struct pb_prog {
     int nsaved, sv_p;                                                   /* ... how many; whose values it holds (-9: none) */
     unsigned sv_stamp;                                                  /* ... the store's clear count then */
     long long sv_last[PB_VARS];                                         /* ... each one's value as read or put */
+    long long vlast[PB_VARS];                                           /* PAD-2369: as the last tick saw them (vchg) */
+    int vknown, vid_over, flip_off;                                     /* PAD-2369: vlast taken, a play just over, flippers */
     int start[PB_VARS];                                                 /* PAD-2266: where each starts (bstart) */
     char file[PB_FILES][PM_PATH];
     void *chunk[PB_FILES];
@@ -334,6 +339,10 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
         switch (s->hat) {
         case PBW_SHOT: case PBW_PLAYED: s->a0 = (int)pb_tok(&x); s->a1 = (int)pb_tok(&x); break;
         case PBW_SWITCH: case PBW_EVERY: case PBW_LEFT: case PBW_TIMER: case PBW_PICK: s->a0 = (int)pb_tok(&x); break;
+        case PBW_VCHG:                                            /* PAD-2369: vchg <var> <test> <value> <when> */
+            s->a0 = (int)pb_tok(&x); s->a1 = (int)pb_tok(&x); s->a2 = (int)pb_tok(&x); s->a3 = (int)pb_tok(&x);
+            if (s->a0 < 0 || s->a0 >= PB_VARS) x.bad = 1;
+            break;
         case PBW_PLACE:                                           /* PAD-2038: place t:<hex> */
             s->a0 = (int)pb_tok(&x);
             if (s->a0 >= 0 && s->a0 < PM.ngm) PM.gm[s->a0].claimed = 1; else x.bad = 1;
@@ -358,7 +367,8 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
             if (!x.bad) b->ncb++;
             break;
         }
-        case PBW_START: case PBW_END: case PBW_ANYSHOT: case PBW_BALLEND: case PBW_DRAIN: break;
+        case PBW_START: case PBW_END: case PBW_ANYSHOT: case PBW_BALLEND: case PBW_DRAIN:
+        case PBW_VDONE: break;
         default: x.bad = 1;
         }
         s->body = x.pc;
@@ -561,6 +571,17 @@ static int pb_eligible_beside(int j, int i)
 
 static void pb_run(int i, int s);
 
+/* PAD-2369: the flippers off while any mode has them off (a FAST Neuron: a line for each driver; the other boards'
+ * one switch is every coil's, so their editor has no such block) */
+static void pb_flips(void)
+{
+    int off = 0;
+    for (int i = 0; i < PM.n; i++) if (PM.m[i].b && PM.m[i].b->flip_off) off = 1;
+    if (!PM.fast) return;
+    if (PB.menu_held && !C.ok) off = 1;                            /* a menu with no video mode installed: only these */
+    fast_flippers(off, PB.btn[0], PB.btn[1], PB.menu_held && C.ok);
+}
+
 static void pb_menu_share(void)
 {
     if (!PM.sh) return;
@@ -590,7 +611,7 @@ static void pb_menu_open(int i, int k, double now)
     PB.menu_last = now;
     PB.menu_held = b->menu[k].hold != 2 && !playing;              /* not while a video mode has the coils */
     PB.menu_i = i;
-    if (PB.menu_held) coils(0);
+    if (PB.menu_held) { if (PM.fast && !C.ok) pb_flips(); else coils(0); }
     pb_menu_share();
     say("modes: %s: menu %d \"%s\" open, %d choice(s), %s", PM.m[i].title, k + 1, b->menu[k].title, b->menu[k].n,
         PB.menu_held ? "the ball held (the flippers and coils off)" : "the flippers still flip");
@@ -601,8 +622,9 @@ static void pb_menu_close(int pick)
 {
     int i = PB.menu_i, k = PB.menu_k;
     if (i < 0) return;
-    if (PB.menu_held) coils(1);
+    int back = PB.menu_held;
     PB.menu_held = 0;
+    if (back) { if (PM.fast && !C.ok) pb_flips(); else coils(1); }
     PB.menu_i = -1;
     pb_menu_share();
     pb_t *b = PM.m[i].b;
@@ -729,6 +751,9 @@ static long long pb_val(pb_x *x)
     case PBW_ST: k = pb_tok(x); return k >= 0 && k < b->nset ? ms_value(&PM.m[x->i], b->setk[k]) : 0;   /* PAD-2367 */
     case PBW_AP: return pw_count(&PM.m[x->i], *PM.player_up);
     case PBW_PK: k = pb_tok(x); return k >= 0 && k < PB_MENUS ? b->picked[k] : 0;
+    case PBW_VRES:                                                /* PAD-2369: 0 won, 1 its score, 2 what it paid */
+        k = pb_tok(x);
+        return k == 0 ? m->vid_out == 1 : k == 1 ? m->vid_score : k == 2 ? m->vid_paid : 0;
     case PBW_SC: return m->hits;
     case PBW_TOT: return m->total;
     case PBW_SL: { if (!m->on || !m->clock) return 0; int s = (int)(m->t_end - now_s() + 0.999); return s < 0 ? 0 : s; }
@@ -784,6 +809,7 @@ static int pb_cond(pb_x *x)
     case PBW_RUN: return m->on;
     case PBW_CAN: { int up = pb_up(); return up >= 1 && up <= 4 && pm_eligible(x->i) && pm_may(m, up); }
     case PBW_LIT: return b->lit;
+    case PBW_VPLAY: return playing != 0;
     case PBW_STOCK: for (int k = 0; k < b->nstock; k++) if (pb_gm_on(b->stock[k])) return 1; return 0;
     case PBW_PL: { long long g = pb_tok(x); int up = pb_up();
                    return g >= 0 && g < PM_GM && up >= 1 && up <= 4 && PB.played[up - 1][g]; }
@@ -911,6 +937,18 @@ static void pb_stmt(pb_x *x, int ex)
     case PBW_HOLD: { int on = (int)pb_tok(x); if (ex) px_hold(i, on); return; }                               /* PAD-2367 */
     case PBW_HEAR: { int all = (int)pb_tok(x); if (ex) { m->heard = all ? 7 : 0; px_apply(); } return; }
     case PBW_DUCK: { int keep = (int)pb_tok(x); if (ex) { m->duck = keep; px_apply(); } return; }
+    case PBW_ONADD: {                                             /* PAD-2369: onadd <count> <by> */
+        const char *s = pb_str(b, pb_tok(x));
+        long long v = pb_val(x);
+        if (ex && v > 0 && feed_online_add(s, (long)v))
+            say("online co-op: %s adds %lld to %s (%lld this game)", m->title, v, s, feed_online_count(s));
+        return;
+    }
+    case PBW_FLIP: {                                              /* PAD-2369: flip 0 off, 1 on again */
+        int on = (int)pb_tok(x);
+        if (ex) { b->flip_off = !on && !b->ending; pb_flips(); }
+        return;
+    }
     case PBW_LOGN: {
         const char *s = pb_str(b, pb_tok(x));
         long long v = pb_val(x);
@@ -1080,6 +1118,29 @@ static void pb_run(int i, int s)
     PB.depth--;
 }
 
+/* PAD-2369: the variables' values as they are now: the changes the vchg scripts see are from here */
+static void pb_vsync(pb_t *b)
+{
+    memcpy(b->vlast, b->var, sizeof b->vlast);
+    b->vknown = 1;
+}
+
+/* the variables that changed since the last tick, all looked at before any script runs */
+static void pb_vchg(int i, int g)
+{
+    pm_mode_t *m = &PM.m[i];
+    pb_t *b = m->b;
+    unsigned char run[PB_SCRIPTS];
+    if (!g || !b->vknown) { pb_vsync(b); return; }
+    for (int s = 0; s < b->ns; s++) {
+        pb_script_t *h = &b->s[s];
+        run[s] = h->hat == PBW_VCHG && b->var[h->a0] != b->vlast[h->a0] && (!h->a1 || b->var[h->a0] == h->a2)
+                 && (h->a3 == 2 || (h->a3 == 0) == !!m->on);
+    }
+    pb_vsync(b);
+    for (int s = 0; s < b->ns; s++) if (run[s]) pb_run(i, s);
+}
+
 static void pb_hat(int i, int hat)
 {
     pb_t *b = PM.m[i].b;
@@ -1100,6 +1161,8 @@ static void pb_reset_run(int i)
     memset(b->left_done, 0, sizeof b->left_done);
     for (int s = 0; s < b->ns; s++) b->every_next[s] = b->s[s].hat == PBW_EVERY ? now + b->s[s].a0 / 1000.0 : 0;
     memset(b->picked, 0, sizeof b->picked);
+    pb_vsync(b);
+    m->vid_out = -1; m->vid_score = m->vid_paid = 0;
     b->nleff = 0;
     m->has_prog = 0;
     snprintf(m->title, sizeof m->title, "%s", b->title0);
@@ -1121,8 +1184,10 @@ static void pb_ended(int i)
     pb_t *b = m->b;
     if (!b) return;
     b->ending = 1;
+    if (b->vid_over) { b->vid_over = 0; if (m->vid_out >= 0) pb_hat(i, PBW_VDONE); }    /* PAD-2369 */
     pb_hat(i, PBW_END);
     b->ending = 0;
+    if (b->flip_off) { b->flip_off = 0; pb_flips(); }
     for (int s = 0; s < PB_SHOWS; s++) if (b->show[s].on && b->show[s].run) { b->show[s].on = 0; pb_give(b, PB_OWN_SHOW + s, 0, -1); }
     pb_give(b, -1, 1, -1);
     if (b->fx.on && b->fx.forever) { b->fx.forever = 0; b->fx.left = 1; }    /* it finishes the pass it is in */
@@ -1254,7 +1319,7 @@ static void pb_saved(int p)
             if (b->kept[k] < 2 || !b->skey[k][0]) continue;
             if (b->kept[k] == 3 || p > 0) b->var[k] = ps_get(b->skey[k], b->kept[k] == 3 ? 0 : p, b->start[k]);
             else b->var[k] = b->start[k];
-            b->sv_last[k] = b->var[k];
+            b->sv_last[k] = b->vlast[k] = b->var[k];
         }
         if (p > 0 && (b->sv_p != p || b->sv_stamp != ps_stamp()))
             say("modes: %s: saved progress of player %d read", PM.m[i].title, p);
@@ -1273,6 +1338,8 @@ static void pb_clear_game(void)
         pb_t *b = PM.m[i].b;
         if (!b) continue;
         for (int k = 0; k < PB_VARS; k++) b->var[k] = b->start[k];
+        pb_vsync(b);
+        if (b->flip_off) { b->flip_off = 0; pb_flips(); }
         b->sv_p = -9;                                              /* PAD-2133: its saved values read again */
         memset(b->t_end, 0, sizeof b->t_end);
         memset(b->cstep, 0, sizeof b->cstep);
@@ -1324,6 +1391,7 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
         pm_mode_t *m = &PM.m[i];
         pb_t *b = m->b;
         if (!b) continue;
+        pb_vchg(i, g);
         for (int k = 0; k < b->ntimers; k++)
             if (b->t_end[k] && now >= b->t_end[k]) {
                 b->t_end[k] = 0;

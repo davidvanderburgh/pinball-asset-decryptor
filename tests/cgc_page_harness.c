@@ -49,6 +49,8 @@ static void cgr_log(const char *l) { fprintf(stderr, "%s\n", l); }
 struct pr_lrow;
 static const struct pr_lrow *prh_levels(int i);
 static int prh_coop(void);
+static int prh_idle(void);
+static int prh_cvd(void);
 #include "padrules.h"
 #include "padrules_data.h"
 
@@ -85,7 +87,8 @@ int main(int argc, char **argv)
             if (r) printf("lv %d %d %d %d\n", r->seconds, r->complete, r->start_count, r->ball_save);
             else puts("lv as written");
             printf("coop %d\n", prh_coop());
-        } else if (!strncmp(w, "paint=", 6)) {
+        } else if (!strcmp(w, "idle")) printf("idle %d cvd %d\n", prh_idle(), prh_cvd());
+        else if (!strncmp(w, "paint=", 6)) {
             static uint16_t lcd[800][1280];
             FILE *f = fopen(w + 6, "wb");
             for (int i = 0; i < 1280 * 800; i++) lcd[i / 1280][i % 1280] = 0x8410;

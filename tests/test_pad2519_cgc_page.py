@@ -81,9 +81,9 @@ def test_pedrettis_data_file_carries_the_page(tmp_path):
     blob = R.data_blob(modes, port)
     assert blob[:4] == b"PRB2"
     size, at, places, body = struct.unpack_from("<4I", blob, 12)
-    assert size == 16
-    page = struct.unpack_from("<B6bx2hI", blob, body + at)
-    assert page == (7, 1, 0, 0, -2, 2, 1, *port["flippers"], 1)
+    assert size == 20
+    page = struct.unpack_from("<B8bx2hxxI", blob, body + at)
+    assert page == (7, 1, 0, 0, -2, 2, 1, 0, 0, *port["flippers"], 1)
 
 
 def test_a_title_without_known_buttons_is_refused(tmp_path):
@@ -134,6 +134,58 @@ def test_the_rows_are_the_previews_rows(tmp_path):
         words += [NEXT, "show"]
     assert rig(*words) == want
     assert rig(*words, NEXT, "show")[-1] == want[0]
+
+
+def test_the_pause_and_the_colours_get_their_rows(tmp_path):
+    """PAD-2513's two options are rows here too. A remake's inserts light in one color each: no color row there."""
+    title = ALL + "idle_pause = on\ncolour_blind = blue_yellow\n"
+    for label, rows, start in (("MM", 15, [1, 0]), ("TOTAN", 31, [1, 2])):
+        d, port = _folder(tmp_path, label, title)
+        got = R.page_table([{}], port, R.mk()._title_of(d))
+        assert got[0] == rows and got[1] == [1, 0, 0, -2, 2, 1] + start, label
+    for engine, last in (("cgc", ["Inactivity Pause"]), ("pedretti", ["Inactivity Pause", "Color Blind"])):
+        page = MP.page(TS.checker(), engine, {"handicap": "1 0 0 -2", "idle_pause": "on", "colour_blind": "blue_yellow"})
+        assert [r["heading"].split("  ")[0] for r in page["rows"]][4:] == [x.upper() for x in last]
+
+
+@needs_gcc
+def test_the_pause_changes_as_the_page_closes(tmp_path):
+    rig = Rig(tmp_path, title="idle_pause = on\n")
+    assert rig("idle", OPEN, "show", CHANGE, "idle", SAVE, "idle") == [
+        "idle 1 cvd 0", "OPEN INACTIVITY PAUSE  1/1 = ON", "idle 1 cvd 0", "idle 0 cvd 0"]
+    assert rig.saved.read_text() == "idle_pause = 0\n"
+    assert rig("idle") == ["idle 0 cvd 0"]                                   # after a restart
+
+
+@needs_gcc
+def test_pedrettis_colours_change_and_come_back(tmp_path):
+    """The color row recolors the game's lamp table from the game's own colors every time, and Off puts them back."""
+    body = _src("pinball_decryptor", "plugins", "cgc", "padrules_z5.c").split("static void cgr_recolour(void)", 1)[1]
+    core = _src("tools", "padvm", "padrules.h")
+    at = core.index("static uint32_t pr_cvd(")
+    (tmp_path / "t.c").write_text("""#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#define Z5_LAMP_LEDS 3
+static struct { int cvd; } PG;
+static struct { float rgb[3]; } z5_lamp_leds[3] = {{{0.5f, 0, 0}}, {{0, 1, 0}}, {{0, 0, 0}}};
+""" + "".join(ln + "\n" for ln in core.splitlines() if ln.startswith("#define PR_CVD")) + core[at:core.index("\n}", at) + 3]
+        + "static void cgr_recolour(void)" + body.split("\n}", 1)[0] + """\n}
+int main(void) {
+    int seq[] = {0, 1, 2, 1, 0}, s, i;
+    for (s = 0; s < 5; s++) {
+        PG.cvd = seq[s]; cgr_recolour(); cgr_recolour();
+        for (i = 0; i < 3; i++) printf("%.3f,%.3f,%.3f ", z5_lamp_leds[i].rgb[0], z5_lamp_leds[i].rgb[1], z5_lamp_leds[i].rgb[2]);
+        puts("");
+    }
+    return 0;
+}
+""", encoding="utf-8")
+    r = subprocess.run(["gcc", "-Wall", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    off, one, two, again, back = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True).stdout.splitlines()
+    assert off == back == "0.500,0.000,0.000 0.000,1.000,0.000 0.000,0.000,0.000 "
+    assert one == again and len({off, one, two}) == 3
 
 
 @needs_gcc

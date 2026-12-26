@@ -1107,7 +1107,11 @@ class WritePipeline(BasePipeline):
         # source before the long copy, so an unknown card stops at once.
         self._layout = _card_layout(self.original_img, game_key)
         try:
-            RA.check_root(self._remote, self._layout.get("root"))
+            # an installer card does not say its folder; most titles only have
+            # one, and RA.apply checks again once the partition is read
+            subs = asset_subtrees(info)
+            RA.check_root(self._remote, self._layout.get("root")
+                          or (subs[0] if len(subs) == 1 else None))
         except RA.RemoteAccessError as e:
             raise PipelineError("Write", f"{e} Nothing was written; the "
                                 f"original image is unchanged.")

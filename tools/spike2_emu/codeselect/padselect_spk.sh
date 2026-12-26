@@ -58,19 +58,49 @@ LOG=$P/padselect.log
 ME=$(basename "$SELF")
 
 # ---- 0. a fresh install: uptest/pad -> /game/pad (one rename: the same file system) ----
-moved=""
+# The old pad/ holds the settings and scores of the game that is not in /game just now
+# (home_<title>, and home_owner says whose /game's are): they go over before it is deleted,
+# home_owner last, so a power cut anywhere in here is finished by the next start.
+moved=""; carried=""
+take_old() {    # $P.old's scores into $P, then $P.old goes
+    local d t
+    [ -d "$P.old" ] && [ -d "$P" ] || return 0
+    for d in "$P.old"/home_*; do
+        [ -d "$d" ] && [ ! -e "$P/${d##*/}" ] || continue
+        mv -T "$d" "$P/${d##*/}" || { carried="cannot carry ${d##*/} over: it stays in $P.old"; return 1; }
+        carried="$carried ${d##*/}"
+    done
+    if [ ! -e "$P/home_owner" ]; then
+        if [ -f "$P.old/home_owner" ]; then cp "$P.old/home_owner" "$P/home_owner.new"
+        else        # it never swapped: /game's files are the OLD build 0's game's
+            t=$(sed -n 's/^title=b0 //p' "$P.old/spk.conf" 2>/dev/null | tr -d '\r' | tail -1)
+            [ -z "$t" ] || echo "$t" > "$P/home_owner.new"
+        fi
+        [ ! -e "$P/home_owner.new" ] || mv -f "$P/home_owner.new" "$P/home_owner" || return 1
+    fi
+    sync
+    rm -rf "${P:?}.old"
+}
 if [ -d "$TOP/pad" ] && [ ! -L "$TOP/pad" ]; then
     mkdir -p "$(dirname "$P")" 2>/dev/null
-    rm -rf "$P.old"
-    { [ ! -e "$P" ] || mv -T "$P" "$P.old"; } && mv -T "$TOP/pad" "$P" && moved=1
-    if [ -n "$moved" ]; then rm -rf "$P.old"; sync
-    else P=$TOP/pad                 # cannot move it: run it where it is
+    # an install before this one was cut short: $P has the newest scores, $P.old what never went over
+    if [ -e "$P.old" ] && [ -e "$P" ]; then take_old; fi
+    if [ ! -e "$P.old" ] || [ ! -e "$P" ]; then
+        { [ ! -e "$P" ] || mv -T "$P" "$P.old"; } && mv -T "$TOP/pad" "$P" && moved=1
     fi
+    if [ -n "$moved" ]; then take_old; sync
+    else                            # cannot move it: run it where it is
+        [ -e "$P" ] || [ ! -e "$P.old" ] || mv -T "$P.old" "$P"
+        P=$TOP/pad
+    fi
+else
+    take_old
 fi
 [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1" 2>/dev/null
 { exec 3>>"$LOG"; } 2>/dev/null || exec 3>/dev/null
 say() { echo "$(date '+%F %T') $*" >&3; }
 say "start ($*) in $TOP, home $P${moved:+ (moved there from the update)}"
+[ -z "$carried" ] || say "settings and scores from the menu before this one: $carried"
 ARGS=("$@")
 
 conf() {        # conf <key> <default>: the last <key>= line of spk.conf

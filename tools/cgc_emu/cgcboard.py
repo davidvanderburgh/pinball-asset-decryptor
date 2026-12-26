@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""cgcboard.py - talk to a running Chicago Gaming rig, both kinds:
+"""cgcboard.py - talk to a running Chicago Gaming or Pedretti rig:
 
   --rig cgc     the WPC remakes (tools/cgc_emu: Medieval Madness, Attack From
                 Mars, Monster Bash, Cactus Canyon), through cgcshim.so's
                 control FIFO and its state file
   --rig cgcpf   Pulp Fiction (tools/cgcpf_emu), through pfshim.so's io.bin
+  --rig pedretti   Tales of the Arabian Nights Remake (tools/pedretti_emu), whose
+                totan_shim.so speaks the first one's words, with coloured lamps
 
   cgcboard.py [--rig R] [--slot N] <request...> | --stream
 
@@ -275,6 +277,19 @@ class Wpc(Board):
                 "frames": int(raw.get("frames") or 0)}
 
 
+class Totan(Wpc):
+    """tools/pedretti_emu: the same pipe and files, and every lamp has its colour."""
+
+    def state(self):
+        out = super().state()
+        rgb, names, out["lights"] = self.raw().get("rgb", ""), self.names.get("lamps") or {}, {}
+        for i in range(len(rgb) // 6):
+            n = "%d%d" % (i // 8 + 1, i % 8 + 1)
+            if n in names or not names:
+                out["lights"]["%s %s" % ((n, names[n]) if names else ("Lamp", n))] = list(bytes.fromhex(rgb[6 * i:6 * i + 6]))
+        return out
+
+
 class PulpFiction(Board):
     """tools/cgcpf_emu: the switches and the game's packets in io.bin."""
 
@@ -357,7 +372,8 @@ class PulpFiction(Board):
 
 #: --rig -> (the board, the environment variable of its root, the root)
 RIGS = {"cgc": (Wpc, "CGC_ROOT", "/var/tmp/pad_cgc"),
-        "cgcpf": (PulpFiction, "CGCPF_ROOT", "/var/tmp/pad_cgcpf")}
+        "cgcpf": (PulpFiction, "CGCPF_ROOT", "/var/tmp/pad_cgcpf"),
+        "pedretti": (Totan, "PED_ROOT", "/var/tmp/pad_pedretti")}
 
 
 def rig_dir(rig, slot):

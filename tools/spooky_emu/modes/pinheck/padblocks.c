@@ -37,7 +37,7 @@ struct phb {
 
 /* the words */
 enum { H_START = 1, H_END, H_ANYSHOT, H_BALLEND, H_DRAIN, H_SWITCH, H_EVERY, H_LEFT, H_TIMER, H_SHOT, H_PLAYED,
-       H_COMBO };
+       H_COMBO, H_VCHG };                   /* PAD-2369: last, a variable changed */
 enum { V_N = 1, V_V, V_H, V_TL, V_CS, V_PK, V_SC, V_TOT, V_SL, V_B, V_P, V_CC, V_O };
 enum { C_CMP = 1, C_AND, C_OR, C_NOT, C_RUN, C_CAN, C_LIT, C_STOCK, C_F, C_PL };
 enum { S_STARTM = 1, S_ENDM, S_UNLIGHT, S_ALLOFF, S_PASS, S_ADDT, S_SETT, S_SETL, S_SCORE, S_PROG, S_MB, S_COIL,
@@ -46,7 +46,8 @@ enum { S_STARTM = 1, S_ENDM, S_UNLIGHT, S_ALLOFF, S_PASS, S_ADDT, S_SETT, S_SETL
        S_STARTN, S_ENDN,                   /* PAD-2240: last, so the others keep their numbers */
        S_LOGN,                             /* PAD-2413 */
        S_AT,                               /* PAD-2392: Try it: this block runs now */
-       S_HEAR };                           /* PAD-2367: the game's sounds on (1) or off (0) */
+       S_HEAR,                             /* PAD-2367: the game's sounds on (1) or off (0) */
+       S_GAUGE };                          /* PAD-2369: a gauge, drawn as a line of characters */
 #define WHEN_RUNNING 0
 #define WHEN_IDLE 1
 #define WHEN_ANY 2
@@ -57,10 +58,12 @@ enum { S_STARTM = 1, S_ENDM, S_UNLIGHT, S_ALLOFF, S_PASS, S_ADDT, S_SETT, S_SETL
 #define LINE_HUD 1
 #define LINE_AWARD 5
 #define LINE_AWARD_SUB 6
+#define LINE_GAUGE 7                    /* PAD-2369 */
+#define PIPS_MAX 12                     /* one character each: AMH's lines hold 13 */
 
 struct bscript {
-    u8 hat, when, pad[2];
-    int a, b;                           /* switch / ms / s / timer / combo and its ms */
+    u8 hat, when, test, pad;            /* test: H_VCHG 0 any change, 1 became b */
+    int a, b;                           /* switch / ms / s / timer / combo and its ms / variable and value */
     u32 steps, body;                    /* places in the code */
 };
 
@@ -84,7 +87,7 @@ struct bmode {
     int start[B_VARS];                  /* bstart: where each variable starts (PAD-2266) */
     const char **sw_name, **lamp_name, **coil_name, **snd_name;     /* their text words in flash */
     short *sw_id, *lamp_id, *coil_id;   /* the game's numbers (-1: not the game's) */
-    int *var, *hits;
+    int *var, *hits, *last;             /* last: the variables at the last look (PAD-2369) */
     u32 *t_end, *cat, *every_next;
     u8 *cstep;
     int chain;
@@ -96,7 +99,7 @@ struct bmode {
     u32 lit_rgb, lit_blink, award_until;
     int prog;
     char title[B_LINE + 1];
-    char lines[7][B_LINE + 1];
+    char lines[8][B_LINE + 1];
 };
 
 struct bglob {
@@ -528,6 +531,11 @@ static void p_stmt(void)
     } else if (is(w, n, "hear")) {                          /* PAD-2367 */
         emit(S_HEAR);
         p_int_out();
+    } else if (is(w, n, "gauge")) {                         /* PAD-2369: pips, its colour, how many are lit */
+        emit(S_GAUGE);
+        p_int_out();
+        p_int_out();
+        p_val();
     } else if (is(w, n, "ctr")) {
         emit(S_CTR);
         p_int_out();
@@ -631,6 +639,12 @@ static void p_hat(struct bscript *s, const u8 *code)
             for (j = 0; j < m && !BK.err; j++)
                 p_int_out();
         }
+    } else if (is(w, n, "vchg")) {                          /* PAD-2369: variable, test, value, when */
+        s->hat = H_VCHG;
+        s->a = p_int();
+        s->test = (u8)p_int();
+        s->b = p_int();
+        s->when = (u8)p_int();
     } else {
         fail("a When block this runtime does not play: ", w, n, 0);
     }
@@ -759,6 +773,7 @@ static struct bmode *parse(const char *text)
             }
             s->hat = 0;
             s->when = WHEN_ANY;
+            s->test = 0;
             s->a = s->b = 0;
             s->steps = 0;
             p_hat(s, b->code);
@@ -817,6 +832,7 @@ static struct bmode *parse(const char *text)
     for (k = 0; k < nsc; k++) {
         b->sc[k].hat = BK.tmp[k].hat;
         b->sc[k].when = BK.tmp[k].when;
+        b->sc[k].test = BK.tmp[k].test;
         b->sc[k].a = BK.tmp[k].a;
         b->sc[k].b = BK.tmp[k].b;
         b->sc[k].steps = BK.tmp[k].steps;
@@ -842,6 +858,7 @@ static struct bmode *parse(const char *text)
     b->lamp_id = (short *)alloc(2 * (u32)cnt[1] + 4);
     b->coil_id = (short *)alloc(2 * (u32)cnt[2] + 4);
     b->var = (int *)alloc(4 * (u32)b->nvars + 4);
+    b->last = (int *)alloc(4 * (u32)b->nvars + 4);
     b->hits = (int *)alloc(4 * (u32)cnt[0] + 4);
     b->t_end = (u32 *)alloc(4 * (u32)b->ntimers + 4);
     b->cat = (u32 *)alloc(4 * (u32)ncombos + 4);
@@ -1621,6 +1638,26 @@ static const u8 *stmt(int i, const u8 *p)
         lb_end();
         break;
     }
+    case S_GAUGE: {                             /* PAD-2369: "****----"; its colour: the DMD has one */
+        int pips = rd(&p);
+        rd(&p);
+        v = val(i, &p);
+        if (b->ending)
+            break;
+        pips = pips < 1 ? 1 : pips > PIPS_MAX ? PIPS_MAX : pips;
+        v = v < 0 ? 0 : v > pips ? pips : v;
+        for (k = 0; k < pips; k++)
+            t[k] = k < v ? '*' : '-';
+        t[k] = 0;
+        set_line(b, LINE_GAUGE, t);
+        lb_mode(i);
+        lb_s("the gauge shows ");
+        lb_n(v);
+        lb_s(" of ");
+        lb_n(pips);
+        lb_end();
+        break;
+    }
     case S_HEAR:
         k = rd(&p);
         quiet_set(i, !k);
@@ -1799,7 +1836,7 @@ static void clear_game(struct bmode *b)
 {
     int k;
     for (k = 0; k < b->nvars; k++)
-        b->var[k] = b->start[k];
+        b->last[k] = b->var[k] = b->start[k];
     for (k = 0; k < b->ntimers; k++)
         b->t_end[k] = 0;
     for (k = 0; k < b->ncombos; k++) {
@@ -1839,7 +1876,7 @@ static void blk_started(int i)
         return;
     for (k = 0; k < b->nvars; k++)
         if (!(b->kept & (1u << k)))
-            b->var[k] = b->start[k];
+            b->last[k] = b->var[k] = b->start[k];       /* starting again is no change */
     for (k = 0; k < b->nsw; k++)
         b->hits[k] = 0;
     b->left_done[0] = b->left_done[1] = 0;
@@ -2001,6 +2038,30 @@ static int b_bit(u32 *bits, int k)
 }
 
 /* every 20 ms: drains, timers, combos' time, every and seconds-left scripts, the award's time, the lamps */
+/* When a variable changes: every change since the last look, then the scripts (PAD-2369) */
+static void blk_changes(int i, int in_game)
+{
+    struct bmode *b = BM(i);
+    u32 hit[2] = {0, 0}, moved = 0;
+    int k, ran = R.m[i].running;
+    for (k = 0; k < b->nvars; k++)
+        if (b->last[k] != b->var[k]) {
+            b->last[k] = b->var[k];
+            moved |= 1u << k;
+        }
+    if (!moved || !in_game)
+        return;
+    for (k = 0; k < b->nsc; k++) {
+        struct bscript *s = &b->sc[k];
+        if (s->hat == H_VCHG && s->a >= 0 && s->a < b->nvars && (moved & (1u << s->a)) &&
+            (!s->test || b->last[s->a] == s->b) && when_ok(s->when, ran))
+            hit[k >> 5] |= 1u << (k & 31);
+    }
+    for (k = 0; k < b->nsc; k++)
+        if (hit[k >> 5] & (1u << (k & 31)))
+            run(i, b->code + b->sc[k].body);
+}
+
 static void blk_tick(u32 now)
 {
     int i, k, in_game, balls;
@@ -2068,6 +2129,7 @@ static void blk_tick(u32 now)
                     run(i, b->code + s->body);
                 }
             }
+        blk_changes(i, in_game);
         if (b->award_until && now >= b->award_until) {
             b->award_until = 0;
             b->lines_on &= (u8)~((1 << LINE_AWARD) | (1 << LINE_AWARD_SUB));
@@ -2120,16 +2182,16 @@ static int screen_line(char *out, const char *s)
 
 #ifndef TEXT_ABI_AMH
 /* the blocks' own lines to show with the mode (at most 3), in order: the award, its second line, the
-   words, the line under the title, the counters */
+   gauge, the words, the line under the title, the counters */
 static int blk_extras(int i, const char **s)
 {
-    static const u8 order[7] = {LINE_AWARD, LINE_AWARD_SUB, LINE_WORDS, LINE_HUD, 2, 3, 4};
+    static const u8 order[8] = {LINE_AWARD, LINE_AWARD_SUB, LINE_GAUGE, LINE_WORDS, LINE_HUD, 2, 3, 4};
     struct bmode *b;
     int k, n = 0;
     if (!BK.any || !BM(i))
         return 0;
     b = BM(i);
-    for (k = 0; k < 7 && n < 3; k++)
+    for (k = 0; k < 8 && n < 3; k++)
         if (b->lines_on & (1 << order[k]))
             s[n++] = b->lines[order[k]];
     return n;
@@ -2139,9 +2201,9 @@ static int blk_extras(int i, const char **s)
    time, each for 2 s */
 static int blk_page(int i, u32 now, const char **a, const char **b2)
 {
-    static const u8 order[5] = {LINE_WORDS, LINE_HUD, 2, 3, 4};
+    static const u8 order[6] = {LINE_GAUGE, LINE_WORDS, LINE_HUD, 2, 3, 4};
     struct bmode *b;
-    const char *got[5];
+    const char *got[6];
     int k, n = 0, pages, page;
     if (!BK.any || !BM(i))
         return 0;
@@ -2151,7 +2213,7 @@ static int blk_page(int i, u32 now, const char **a, const char **b2)
         *b2 = (b->lines_on & (1 << LINE_AWARD_SUB)) ? b->lines[LINE_AWARD_SUB] : "";
         return 1;
     }
-    for (k = 0; k < 5; k++)
+    for (k = 0; k < 6; k++)
         if (b->lines_on & (1 << order[k]))
             got[n++] = b->lines[order[k]];
     if (!n)

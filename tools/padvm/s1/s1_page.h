@@ -36,6 +36,9 @@ static int pgh_write(const char *b, int n)
 #define PG_SLUG S1_SLUG
 #define PG_LOG SAY
 #define PG_SNPRINTF g_snprintf
+#if S1_COLOUR
+#define PG_RECOLOURS                    /* pad_led_data recolors our lamps along with the game's */
+#endif
 #include "padpage.h"
 
 #endif

@@ -12,8 +12,10 @@ _ONE = "LEFT: NEXT   RIGHT: CHANGE   BOTH: SAVE"
 _TWO = ("LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE", "BOTH FLIPPERS: SAVE AND CLOSE")
 _SPOOKY = ("handicap", "difficulty", "coop", "comp", "idle", "saved", "practice")
 
-_DOTS = {"order": ("handicap", "difficulty", "coop"), "hint": ("L:NEXT R:CHANGE L+R:SAVE",), "dots": True,
-         "heading": "%s  %d/%d", "short": {"difficulty": "MODE DIFFICULTY"}, "capitals": True}
+# PAD-2513: no spoken scores there, so the insert colors are its one accessibility row
+_DOTS = {"order": ("handicap", "difficulty", "coop", "idle", "access"), "hint": ("L:NEXT R:CHANGE L+R:SAVE",),
+         "dots": True, "heading": "%s  %d/%d", "capitals": True, "without": ("spoken",),
+         "short": {"difficulty": "MODE DIFFICULTY", "idle": "INACTIVITY PAUSE"}}
 
 #: runtime -> the rows' order, the hint lines, whether it lists the choices, and what it spells its own way
 LOOKS = {
@@ -25,7 +27,8 @@ LOOKS = {
     # PAD-2450, PAD-2519: the file with the operator's values is on the game card, so writing the card again starts
     # them over. Pedretti's update goes on from a USB drive and leaves the file alone
     "spike1": dict(_DOTS, until_card=True),
-    "cgc": dict(_DOTS, until_card=True),
+    # its inserts light in one color each, so there is no color row
+    "cgc": dict(_DOTS, until_card=True, order=_DOTS["order"][:-1]),
     "pedretti": _DOTS,
 }
 
@@ -87,6 +90,8 @@ def page(MJ, engine, cfg, uses_saved=False, music=()):
     rows = []
     for name in look["order"]:
         for r in _group(MJ, name, cfg, uses_saved, list(music), look):
+            if r["key"] in look.get("without", ()):
+                continue
             values, at = list(r["values"]), r["values"].index(r["default"])
             if look.get("capitals") or name == "practice" and look.get("loud_practice"):
                 values = [v.upper() for v in values]

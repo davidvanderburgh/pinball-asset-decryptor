@@ -236,7 +236,6 @@ event game_over      0x47
 # ---- PAD-420: the inserts, read from this build's own program (lampmap.port_lines); none tied to a shot ----
 lamp 1            0              BACKBOX GI  # lamp 1, I/O group 4 index 0, at 0,0
 lamp 2            0              QR SCANNER BACKLIGHT  # lamp 2, I/O group 2 index 0, at 0,0
-lamp 3            0              COIN ENABLE  # lamp 3, I/O group 5 index 0, at 0,0
 lamp 90           0              COIN DOOR GI  # lamp 4, I/O group 5 index 1, at 0,0
 lamp 4            0              START BUTTON  # lamp 5, I/O group 5 index 2, at 0,0
 lamp 5            0              TOURNAMENT START  # lamp 6, I/O group 5 index 3, at 0,0

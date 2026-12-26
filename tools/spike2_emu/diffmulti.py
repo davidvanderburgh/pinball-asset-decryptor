@@ -34,6 +34,7 @@ import mkbofmulti as bof                                            # noqa: E402
 
 VERSION = "1.0"                                 # build.json's shape; a reader must accept an older (or missing) one
 STOCK = "stock"                                 # the first game's card
+CARRY = "carry.txt"                             # an updated version -> the versions its settings and scores come from
 FAT32_MAX = 4 * 1024 ** 3 - 1
 USB_SIZES = collections.OrderedDict([("8G", 7_700_000_000), ("16G", 15_400_000_000),
                                      ("32G", 30_900_000_000), ("64G", 61_800_000_000)])
@@ -85,17 +86,49 @@ def diff(first, other, own=lambda rel: False, always=()):
     return Diff(changed, removed, sum(other.files[r].size for r in changed))
 
 
-def slugs_of(packages):
+def _slug_base(p):
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", p.version or "").strip(".-_")[:40] or "game"
+
+
+def slugs_of(packages, was=None):
     """A folder name for each version after the first, from its version: the same package gives the same name in every
-    build, so a version keeps its settings when the multi-boot is built again"""
-    out, used = [], {STOCK}
-    for p in packages[1:]:
-        s = re.sub(r"[^A-Za-z0-9._-]+", "-", p.version or "").strip(".-_")[:40] or "game"
+    build, so a version keeps its settings when the multi-boot is built again.
+
+    *was* ({index: [name, older names ...]}, --was) is what each game was called in the multi-boot this one replaces.
+    A game whose version has not moved keeps that very name (of two games of one version the second is "2.0-2", and
+    must not become "2.0" when the first one is updated), and no other game may take it."""
+    was = was or {}
+    out, used, held = [], {STOCK}, {}
+    for i, p in enumerate(packages[1:], 1):
+        old = (was.get(i) or [""])[0]
+        base = _slug_base(p)
+        if old and re.match(re.escape(base) + r"(-[0-9]+)?$", old, re.I) and old.lower() not in used:
+            held[i] = old
+            used.add(old.lower())
+    used |= {n.lower() for names in was.values() for n in names}
+    for i, p in enumerate(packages[1:], 1):
+        if i in held:
+            out.append(held[i])
+            continue
+        s = _slug_base(p)
         base, n = s, 2
         while s.lower() in used:
             s, n = "%s-%d" % (base, n), n + 1
         used.add(s.lower())
         out.append(s)
+    return out
+
+
+def parse_was(values):
+    """--was N=NAME[,OLDER ...] -> {N: [names]}: names no launcher would take as a folder are left out"""
+    out = {}
+    for v in values or ():
+        n, _eq, names = v.partition("=")
+        if not n.isdigit():
+            raise Refused("--was %s: want <image number>=<name>" % v)
+        names = [x for x in names.split(",") if x != STOCK and SLUG_RE.match(x)]
+        if names:
+            out[int(n)] = names
     return out
 
 
@@ -107,6 +140,7 @@ class DiffMulti:
     selector_files = collections.OrderedDict()
     conf_header = []
     doc = ""
+    was = {}                                    # --was: what each game was called in the multi-boot this one replaces
     one_file = True                             # the output is a file on a USB stick (a card image is not)
 
     # ---------------------------------------------------------------- what a maker's driver says
@@ -120,7 +154,7 @@ class DiffMulti:
         return False
 
     def slugs(self, pkgs):
-        return slugs_of(pkgs)
+        return slugs_of(pkgs, self.was)
 
     def always(self, pkgs):
         return ()
@@ -169,6 +203,7 @@ class DiffMulti:
                 raise Refused("image %d (%s) is %s, and the first game is %s: every game of one machine must be the "
                               "same title" % (i, p.base, p.name, pkgs[0].name))
         self.check(pkgs)
+        self.was = parse_was(getattr(a, "was", None))
         slugs = self.slugs(pkgs)
         always = self.always(pkgs)
         diffs = [diff(pkgs[0], p, self.own, always) for p in pkgs[1:]]
@@ -324,6 +359,11 @@ class DiffMulti:
                              + "".join("%s %s\n" % (s, stamp) for s in slugs)).encode("utf-8")
         for s, d in zip(slugs, diffs):
             out["removed/%s.txt" % s] = "".join(r + "\n" for r in d.removed).encode("utf-8")
+        carry = [(s, [n for n in self.was.get(i, ()) if n != s]) for i, s in enumerate(slugs, 1)]
+        if any(old for _s, old in carry):
+            out[CARRY] = ("# carry.txt - <version's folder> <what it was called before, newest first>: its settings and "
+                          "scores start as a copy of that one's; written by %s.py\n" % self.tool
+                          + "".join("%s %s\n" % (s, " ".join(old)) for s, old in carry if old)).encode("utf-8")
         return out
 
     # ---------------------------------------------------------------- read back
@@ -334,6 +374,8 @@ class DiffMulti:
         build, media_man = _json(got.get(mkc.BUILD_MANIFEST)) or {}, _json(got.get(mkc.MEDIA_MANIFEST))
         by_index = {b.get("index"): b for b in build.get("images", [])}
         rows = media_man.get("images") if isinstance(media_man, dict) else None
+        carry = {w[0]: w[1:] for w in (ln.split() for ln in got.get(CARRY, b"").decode("utf-8").splitlines())
+                 if len(w) > 1 and w[0] != "#"}
         warnings, images = [], []
         for i, ((folder, t, s), (art, anim, music, confirm)) in enumerate(zip(conf["images"], conf["media"])):
             b = by_index.get(i, {})
@@ -349,7 +391,8 @@ class DiffMulti:
                    for k in ("art_source", "anim_source", "music_source", "confirm_source")]
                 + [("source", src), ("source_exists", there), ("name", os.path.basename(src) if src else None),
                    ("version", b.get("game_version")), ("game_version", b.get("game_version")),
-                   ("size", b.get("size")), ("md5", None), ("delta", None)]))
+                   ("size", b.get("size")), ("md5", None), ("delta", None),
+                   ("was", [folder] + carry.get(folder, []) if folder != STOCK else [])]))
         media_files = sorted(n.split("/", 1)[1] for n in got if n.startswith("media/"))
         hook = self.hooked(facts)
         rep = collections.OrderedDict([
@@ -534,6 +577,8 @@ class DiffMulti:
             return s
         cmd("plan", True, "--media-dir", "--out")
         s = cmd("build", True)
+        s.add_argument("--was", action="append", metavar="N=NAME[,OLDER]",
+                       help="image N's folder in the multi-boot this one replaces: its settings and scores go on")
         s.add_argument("--out", required=True)
         s.add_argument("--force", action="store_true")
         self._conf_flags(s)

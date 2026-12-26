@@ -168,13 +168,6 @@ KEYS = collections.OrderedDict([
     ("score_table_font_title", "font"), ("score_table_font_line", "font"),
     ("score_table_every", "int"), ("score_table_seconds", "int"),
 ])
-#: PAD-1675: the runtimes that play a video mode (libpadvm.so, the engine drawn in software): engine -> the builds of
-#: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
-#: verdict table (docs/plans/video_mode_maker.md) says why the others do not.
-VIDEO_RUNTIMES = {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78", "ultraman"),
-                  "proc": ("proc",), "godot": ("godot",),
-                  # PAD-2037: Pinball Brothers, its rules' modes (tools/padvm/pbmodes.h) start one in padvm_pbio.so
-                  "freewpc": ("freewpc",)}
 #: where the library is built (core/video_mode/engine/build.py host)
 LIBPADVM = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
                         "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
@@ -197,8 +190,9 @@ COOP_ENGINES = ("proc", "freewpc", "unity", "godot", "pinheck", "padrules")
 ONLINE_ENGINES = ("proc", "freewpc", "unity", "godot")
 #: PAD-2131: engines whose runtime has the Prolonged Competition row (title.cfg's competition) on PAD's page
 COMP_ENGINES = ("proc", "freewpc", "unity", "godot")
-#: PAD-2164: engines whose runtime has the Inactivity Pauses Timers row (title.cfg's idle_pause) on PAD's page
-IDLE_ENGINES = ("proc", "freewpc", "unity", "godot")
+#: PAD-2164: engines whose runtime has the Inactivity Pauses Timers row (title.cfg's idle_pause) on PAD's page.
+#: PAD-2513: padrules' core waits too (Spike 1's page has the row; Chicago Gaming and Pedretti take title.cfg's value)
+IDLE_ENGINES = ("proc", "freewpc", "unity", "godot", "padrules")
 #: PAD-2132: engines whose runtime plays practice games (title.cfg's practice). pinHeck's game has no menu of PAD's to
 #: pick a mode on and no settings page for the rows (its levels and co-op come fixed from title.cfg)
 PRACTICE_ENGINES = ("proc", "freewpc", "unity", "godot")
@@ -439,12 +433,8 @@ def _int(v):
 
 
 def video_ok(port):
-    """PAD-1675: True when *port*'s runtime plays video modes (:data:`VIDEO_RUNTIMES`)."""
-    if not port or port.get("screen") == "unity_player":       # Alice Cooper: its screen is another program's
-        return False
-    eng = engine(port)
-    build = (port.get("runtime_dll") or "").replace("\\", "/").split("/")[0] if eng == "unity" else eng
-    return build in VIDEO_RUNTIMES.get(eng, ())
+    """PAD-1675: True when *port*'s runtime plays video modes (spkblocks.py's VIDEO_RUNTIMES)."""
+    return spk().video_ok(port)
 
 
 def keys_not_here(port):
@@ -470,6 +460,8 @@ def keys_not_here(port):
         out.update(PRACTICE_MENU_KEYS)           # PAD-2372
     if port is not None and engine(port) not in ACCESS_ENGINES:  # parity: pinHeck's lamps are mono and it plays only its own sounds
         out.update(ACCESS_KEYS)                  # PAD-2138
+        if engine(port) == "padrules" and port.get("rgb_lamps"):   # parity: only a game with color inserts has any to recolor
+            out.discard("colour_blind")          # PAD-2513
     if port is not None and engine(port) not in ONLINE_ENGINES:
         out.add("online")
     if port is not None and (engine(port) not in ATTRACT_ENGINES or port.get("screen") == "unity_player"):
@@ -519,9 +511,13 @@ _PR_WHY = (
      "the game's own program runs its balls, so a mode cannot add, hold or serve one"),
     (("penalty",), "a mode can only add points"),
     (("music", "music_files", "sound_files", "sound_by_mode", "sound_channel", "sound_like", "music_like", "game_sounds",
-      "music_duck"), "a mode plays the game's own sounds by number, with no sound files or music of its own"),
-    (("setting", "competition", "practice", "saved_progress", "musicmode"),
-     "the game's operator menu has no rows of PAD's, so the modes take title.cfg's values as written"),
+      "music_duck", "spoken_scores"),
+     "a mode plays the game's own sounds by number, with no sound files or music of its own"),
+    (("setting", "competition", "musicmode"), "the game's own operator menu cannot take rows of the app's"),
+    (("practice",) + PRACTICE_MENU_KEYS,
+     "a mode there starts only during a game a player started, so there is no game of one mode to pick"),
+    (("saved_progress",), "a mode there keeps its progress for one game only, with no place to save it on the machine"),
+    (("colour_blind",), "its inserts are one color each"),
     (("online", "attract_item", "attract_every", "attract_champions"),
      "its game has no network connection or attract of PAD's"),
     (("code",), "a code mode needs a game whose runtime runs PAD's blocks"),
@@ -559,14 +555,18 @@ def _not_here(k, port, v=""):
     if k == "practice" or k in PRACTICE_MENU_KEYS:    # PAD-2132, PAD-2372
         if (v or "").strip().lower() in ("off", "no", ""):
             return None
+        if engine(port) == "padrules":            # PAD-2513
+            return _pr_not_here(k, port.get("title", "this game"))
         return ("practice is not on %s: its game has no menu of the app's to pick a mode on and no settings page "
                 "for the practice rows" % port.get("title", "this game"))
     if k in ACCESS_KEYS:                          # PAD-2138
         if (v or "").strip().lower() in ("off", "no", ""):
             return None
+        if engine(port) == "padrules":            # PAD-2513
+            return _pr_not_here(k, port.get("title", "this game"))
         return ("%s is not on %s: its inserts are one color each, it plays only its own sounds, and it has no settings "
                 "page for the rows" % (k, port.get("title", "this game")))
-    if k == "musicmode" and engine(port) != "pinheck":  # parity: the others pick it on the MUSIC MODE menu row
+    if k == "musicmode" and engine(port) not in ("pinheck", "padrules"):  # parity: the others pick it on the MUSIC MODE menu row
         return ("musicmode is for the pinHeck games only: %s picks its music mode on the MUSIC MODE row of the "
                 "operator menu" % port.get("title", "this game"))
     if k == "online" and engine(port) == "pinheck":
@@ -1202,7 +1202,7 @@ def check_modes(mode_dir, port=None, blocks=True):
     asked_by_others(modes, problems)
     problems.extend(MJ.start_needs_problems(modes))
     problems.extend(MJ.inside_problems(modes))
-    problems.extend(MJ.game_type_problems(modes))                                    # PAD-2367
+    problems.extend(MJ.game_type_problems(modes, any_game=True))                                    # PAD-2367
     if engine(port) in ("pinheck", "padrules"):         # PAD-2130/2162: the build works the levels out
         for m in modes:
             m["_title"] = title
@@ -2128,6 +2128,11 @@ def main(argv=None):
                 raw = json.load(f)
             p = make_port(raw, a.label, a.title, a.ext, _defaults_from(a.defaults) if a.defaults else None,
                           a.stock)
+            if "game_shows" not in p and os.path.isfile(a.out):     # PAD-2369: proven by hand, so a remade report keeps them
+                with open(a.out, encoding="utf-8") as f:
+                    old = json.load(f)
+                if old.get("game_shows"):
+                    p["game_shows"] = old["game_shows"]
             with open(a.out, "w", encoding="utf-8", newline="\n") as f:
                 json.dump(p, f, indent=1)
                 f.write("\n")

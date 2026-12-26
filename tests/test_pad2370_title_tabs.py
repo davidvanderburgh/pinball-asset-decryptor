@@ -1,5 +1,6 @@
 """PAD-2370: the Play options and Service menu tabs of the makers whose modes sit in the title's mode folder."""
 
+import json
 import os
 import re
 
@@ -33,7 +34,7 @@ def _ports(key):
 
 # ---------------------------------------------------------------- the options
 def test_every_title_offers_what_its_runtime_reads(MJ):
-    seen = set()
+    seen, colour = set(), {}
     for key in TS.MAKERS:
         for label in _ports(key):
             form, engine = TS.form(key, label), TS.engine(key, label)
@@ -41,11 +42,17 @@ def test_every_title_offers_what_its_runtime_reads(MJ):
             seen.add("jjp" if key == "jjp" else engine)
             got = [o["key"] for o in TO.offered(MJ, form, {}, has)]
             assert got, label
-            if engine in ("pinheck", "spike1", "cgc", "pedretti"):
+            if engine == "pinheck":
                 assert got == ["handicap", "difficulty", "coop"], label
+            elif engine in ("spike1", "cgc", "pedretti"):          # PAD-2513: the inserts only where the game has color ones
+                with open(os.path.join(TS.store(key).ports_dir(), label + ".json"), encoding="utf-8") as f:
+                    rgb = bool(json.load(f).get("rgb_lamps"))
+                colour.setdefault(key, set()).add(rgb)
+                assert got == ["handicap", "difficulty", "coop", "idle_pause"] + ["colour_blind"] * rgb, label
             else:
                 assert got == list(TO.KEYS), label
     assert seen == {"jjp", "unity", "godot", "proc", "pinheck", "freewpc", "spike1", "cgc", "pedretti"}
+    assert colour == {"s1m": {True, False}, "cgm": {False}, "pgm": {True}}
 
 
 def test_an_option_is_set_checked_and_dropped(MJ):

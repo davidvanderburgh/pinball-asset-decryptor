@@ -155,8 +155,10 @@ CONF_HEADER = [
     "# image=<dir>|<title>|<subtitle>[|<art>|<anim>|<music>[|<confirm>]]   index = order (0-based);",
     "# <dir> = the games tree in /games/pad that is bound over /games when it is chosen;",
     "# default = highlight when there is no last choice; timeout = seconds before it boots by itself"]
-#: SD card sizes a Spike 3 card is written to (the cards are 64G images)
-CARD_SIZES = collections.OrderedDict([("64G", 61_924_705_792), ("128G", 124_000_000_000)])
+#: SD card sizes a Spike 3 card is written to (Stern's cards are 64G images; PAD-2509: the Write tab
+#: builds them for the bigger two, and the multi-boot card is as big as its first image)
+CARD_SIZES = collections.OrderedDict([
+    ("64G", 61_924_705_792), ("128G", 124_000_000_000), ("256G", 248_000_000_000)])
 SECTOR = 512
 
 
@@ -324,6 +326,51 @@ def print_plan(plan):
         if ok and best is None:
             best = k
     print("card: %s" % (best or "none: the images do not fit in one games partition"))
+
+
+# ============================================================================== custom modes (PAD-2508)
+def tree_modes(r, rel=""):
+    """What custom modes the games tree at *rel* on reader *r* runs, as Spike 2's card tool says
+    it (:func:`mkc.mode_summary`), or None when it runs none. A Spike 3 card keeps them in the
+    tree itself (``pad/padmode``), and they run when its ``game`` link is their hook. A score
+    feed by itself puts the runtime there too, but it has no mode in it."""
+    top = rel.strip("/") + "/" if rel.strip("/") else ""
+    ino = _ino(r, top + "game")
+    node = r.read_inode(ino) if ino is not None else None
+    if node is None or (node["mode"] & 0xF000) != 0xA000:
+        return None
+    if (r.read_symlink(node) or "").strip() not in (MODES_HOOK, "/games/" + MODES_HOOK):
+        return None
+    names = _listdir(r, top + PAD + "/padmode")
+    says = mkc.mode_summary(names)
+    return says if mkc.carries_modes(names) and says != mkc.mode_summary([]) else None
+
+
+def card_modes(cards, keyfile=None):
+    """:func:`tree_modes` of each source card. A card that can't be read for it says so and
+    counts as one with no modes: this is a notice, never a reason to refuse a build."""
+    out = []
+    for c in cards:
+        try:
+            with card_reader(c.path, keyfile) as r:
+                out.append(tree_modes(r))
+        except Exception as e:
+            say("custom modes on %s could not be read (%s: %s)"
+                % (os.path.basename(c.path), type(e).__name__, e))
+            out.append(None)
+    return out
+
+
+def report_modes(found):
+    """The ``== custom modes`` block of plan, build and update: a line per image that has modes
+    of its own. The app reads the ``modes image N:`` lines, as it does Spike 2's."""
+    if not any(found):
+        return
+    print("== custom modes")
+    for i, says in enumerate(found):
+        if says:
+            print("modes image %d: %s (in its own games tree, /games/pad/img%d)" % (i, says, i))
+    print("every other image boots with no custom modes")
 
 
 # ============================================================================== editions (PAD-1325)
@@ -1831,6 +1878,7 @@ def build_card(a):
            "build_id": build_id, "layout": plan["layout"],
            "images": [source_record(c, i) for i, c in enumerate(cards)]}
     print_plan(plan)
+    report_modes(card_modes(cards, a.keyfile))
     # THE LOOP DEVICE STAYS ON THE LINUX SIDE: the build maps the card through
     # a loop device, and one over a file on a Windows drive (/mnt/<drive>, 9p)
     # is the one place this tool must never put one (the JJP builder's rule).
@@ -2518,6 +2566,10 @@ def inspect_card(a):
                 with open(os.path.join(a.media_out, mkc.MEDIA_MANIFEST), "w", encoding="utf-8") as f:
                     json.dump(media_man, f, indent=1)
         cut_short = build.get("updating") or _ino(r, PAD + "/" + MOVES) is not None
+        modes = {}
+        for prog, _t, _s in conf["images"]:
+            with contextlib.suppress(Exception):
+                modes[prog] = tree_modes(r, PAD + "/" + prog)
     recs = {b.get("dir"): b for b in build.get("images") or [] if isinstance(b, dict)}
     groups, own = conf_hiscores(text), conf_scores(text)
     warnings, images, trees = [], [], []
@@ -2542,7 +2594,7 @@ def inspect_card(a):
             ("music_source", msrc("music_source")), ("confirm_source", msrc("confirm_source")),
             ("source", src), ("source_exists", exists), ("card", b.get("card")),
             ("name", b.get("title")), ("version", b.get("version")), ("game_version", b.get("version")),
-            ("own_scores", own.get(i, "")), ("hiscores", groups.get(i, "")),
+            ("own_scores", own.get(i, "")), ("hiscores", groups.get(i, "")), ("modes", modes.get(prog)),
             ("size", b.get("tree_bytes") or b.get("bytes"))]))
         trees.append(collections.OrderedDict([
             ("index", i), ("device", prog), ("files", b.get("files")), ("tree_bytes", b.get("tree_bytes")),
@@ -2857,6 +2909,7 @@ def update_card(a):
     for x, c in zip(u["acts"], cards):
         x["path"] = c.path
     print_update_rows(card, u, old_dirs, a.layout)
+    report_modes(card_modes(cards, a.keyfile))
     if a.expect_bytes is not None and int(a.expect_bytes) != u["size"]:
         raise Refused("a source changed since the size was shown: the update now writes %s, not %s - "
                       "check the size again" % (_gb(u["size"]), _gb(int(a.expect_bytes))))
@@ -3371,7 +3424,9 @@ def main(argv=None):
 
 def _run_cmd(a):
     if a.cmd == "plan":
-        print_plan(make_plan(a))
+        plan = make_plan(a)
+        print_plan(plan)
+        report_modes(card_modes(plan["cards"], a.keyfile))
         return 0
     if a.cmd == "conf":
         cards = _inputs(a)

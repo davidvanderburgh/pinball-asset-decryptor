@@ -35,11 +35,16 @@ OPTIONS = (
 KEYS = tuple(o["key"] for o in OPTIONS)
 #: what ticking an option's row writes
 TICKED = {"colour_blind": "red_green"}
-#: a title whose runtime has no settings page (pinHeck, Chicago Gaming, Pedretti): the option is fixed when the update is made
+#: a title whose runtime has no settings page (pinHeck): the option is fixed when the update is made
 FIXED = {
     "handicap": "Makes custom modes easier or harder for each player. Plus is easier, minus is harder.",
     "coop": "Makes games of 2 to 4 players a team game: everyone together, or players 1 and 3 against 2 and 4.",
+    "idle_pause": "Holds your custom modes' timers when nobody hits a switch for 6 seconds. They run again when the "
+                  "ball is played. The game's own timers keep running.",
 }
+#: runtimes that cannot hold the game's own timers, only the custom modes' (FIXED's words for the pause)
+# parity: these programs have no call that holds the game's own timers (PAD-2513)
+OWN_TIMERS_ONLY = ("cgc", "pedretti")
 
 
 def problem(MJ, key, value):
@@ -56,16 +61,18 @@ def is_on(MJ, key, value):
     return str(value or "").strip().lower() not in ("", "off", "no")
 
 
-def offered(MJ, form, title_cfg, page=True):
+def offered(MJ, form, title_cfg, page=True, engine=""):
     """The options a title takes, in this file's order: ``[{key, name, does, rows, starts, value, on, problem,
-    ticked}]``. *form*: the title.cfg keys its maker's runtime reads; *page*: whether its machine has the page."""
+    ticked}]``. *form*: the title.cfg keys its maker's runtime reads; *page*: whether its machine has the page;
+    *engine*: its mode runtime."""
     out = []
     for o in OPTIONS:
         k = o["key"]
         if k not in form:
             continue
         v = str(title_cfg.get(k) or "").strip()
-        out.append({"key": k, "name": o["name"], "does": o["does"] if page else FIXED.get(k, o["does"]),
+        plain = not page or (k == "idle_pause" and engine in OWN_TIMERS_ONLY)
+        out.append({"key": k, "name": o["name"], "does": FIXED.get(k, o["does"]) if plain else o["does"],
                     "rows": o["rows"] if page else "", "starts": o.get("starts", ""), "value": v,
                     "on": is_on(MJ, k, v), "problem": problem(MJ, k, v), "ticked": TICKED.get(k, "on")})
     return out

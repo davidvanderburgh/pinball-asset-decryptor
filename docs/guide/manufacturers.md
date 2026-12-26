@@ -322,7 +322,7 @@ Sonic's support was worked out.
 - **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
-  Compare, Modes, Service Menu, Play Options
+  Compare, Emulate, Modes, Video Modes, Service Menu, Play Options
 - **Inside the tabs:** Auto-transcribe
 
 - **Auto-name call-outs** writes what each callout says in its comment on
@@ -484,7 +484,7 @@ decode and re-encode them bit-exact.
 - **Standard games report to Insider Connected** (Spike 2 and Spike 3). Co-op, team, split flipper, practice and ENHANCED games stay on the machine, as does any game where a custom mode starts or a changed shot rule acts. Added Pokemon keep every game there.
 - **The machine says what stays off** in a panel at power-up. Write a card built earlier again to get both.
 - **SD card size** builds for a bigger card when the stock card's free
-  room runs out: see [SD card size](using-the-app.md#sd-card-size-stern-spike-2).
+  room runs out: see [SD card size](using-the-app.md#sd-card-size-stern-spike-2-and-spike-3).
 - **Rebuilds are quick:** a second build onto the same image updates it in
   place, and unchanged sounds come from a cache.
 - **Port + build** puts your mods onto other stock cards (a new version,
@@ -629,7 +629,7 @@ needed, so a PC with WSL but no distro can emulate.
 - **Reads:** the code update as Stern ships it for the USB stick: the `.bin` (The Walking Dead 1.05: `.ebi`), the `.zip` it comes in, or a MAME romset zip
 - **Writes:** a copy of that `.bin` with your sounds, pictures and animation frames in, for the game's USB update
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
-  Map, Write, Mod Pack, Default Settings, Compare
+  Map, Write, Mod Pack, Default Settings, Compare, Emulate
 - **Inside the tabs:** PinMAME capture, Auto-transcribe, Music ID
 
 | Extracted | Count on TRON | Replace notes |

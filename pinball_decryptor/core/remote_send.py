@@ -4432,6 +4432,10 @@ def _has_boot_menu(target):
     return _menu_conf(target)[1] is not None and not is_test_card(target)
 
 
+#: a Spike 3 card's /games, its last partition
+SPIKE3_GAMES_PART = 6
+
+
 def check_layout(target, machine_layout, replace_ok=False):
     """Refuse an image the machine's card can't take file by file: those need the card written.
 
@@ -4440,9 +4444,12 @@ def check_layout(target, machine_layout, replace_ok=False):
     copied whole (the boot partition) must be the same size; the system and game partitions are synced file by file
     into the machine's own, whose free space the Send checks; any other partition the Send syncs (a multi-boot
     card's game images) must be at least as big on the machine; partitions the Send doesn't touch (the extended
-    one, /data, /dump) may be anywhere.  Other platforms keep the exact layout."""
+    one, /data, /dump) may be anywhere.  Other platforms keep the exact layout, but for the length of a Spike 3 card's
+    games partition (PAD-2509): it is the last one and synced file by file, so a card or an image built for a bigger
+    SD card differs only there."""
     bad = []
     spike2 = getattr(target, "platform", "") == "stern-spike2"
+    spike3 = getattr(target, "platform", "") == "stern-spike3"
     synced = set(getattr(target, "parts", {}).values())
     raw = set(getattr(target, "raw", {}) or ())
     for num, (start, sectors, ptype) in sorted(target.layout.items()):
@@ -4450,7 +4457,8 @@ def check_layout(target, machine_layout, replace_ok=False):
         if have is None:
             bad.append("partition %d is missing" % num)
         elif not spike2:  # parity: dispatch, each era has its own card layout check
-            if have[0] != start or (ptype not in EXTENDED_TYPES and have[1] != sectors):
+            grows = spike3 and num == SPIKE3_GAMES_PART
+            if have[0] != start or (ptype not in EXTENDED_TYPES and have[1] != sectors and not grows):
                 bad.append("partition %d is placed or sized differently" % num)
         elif num in raw:
             if have[1] != sectors:

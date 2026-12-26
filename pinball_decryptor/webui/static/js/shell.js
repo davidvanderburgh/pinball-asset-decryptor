@@ -12,6 +12,7 @@ import { dur, enterPage, keepLeaving, EASE_OUT } from "./core/motion.js";
 import { applyTheme } from "./core/theme.js";
 import { places, glide } from "./core/listmove.js";
 import { MoveList } from "./core/movelist.js";
+import { Light } from "./core/lamp.js";
 import { useRailMark } from "./core/railmark.js";
 import { tabLock } from "./core/locks.js";
 import { setLanguage } from "./core/i18n.js";
@@ -1203,10 +1204,13 @@ const MACH = {
   add: "Pick the file a machine runs: its SD card image, install ISO or update file. Stern, Jersey Jack, Barrels of Fun, Spooky, American Pinball, Dutch Pinball, Chicago Gaming, Pinball Brothers and Pedretti files all work. PAD reads which game and build it is. Nothing in the file changes.",
   watch: { head: "Check for new game code", lines: ["Off by default. Ticked, PAD reads the public game-code page of each machine's maker once a day and shows here when its game has a newer build.", "Nothing is downloaded until you press Get.", "Only the makers you have a machine of here."] },
   newer: (r) => ({ head: r.maker + " has " + r.title + " " + r.build_next + " out", lines: ["This machine's " + r.noun + " is " + r.build + ". Click to open " + r.page_words.replace(/pages$/, "page") + ".",
-    r.patches ? "Get " + r.build_next + " downloads it. If the machine needs an older update first, PAD gets that one and says so."
+    r.patches && !r.multi ? "Get " + r.build_next + " downloads it. If the machine needs an older update first, PAD gets that one and says so."
+      : r.multi && r.shared_move ? "Update to " + r.build_next + " swaps the new version into this multi-boot."
       : r.transfer && r.shared_move ? "Once you have the new " + r.noun + ": Update to " + r.build_next + " moves this project's changes onto it and builds it."
       : r.transfer ? "Update to " + r.build_next + " downloads the new card image, carries this project's changes onto it and builds the update." : "Once you have the new " + r.noun + ": export this project's Mod Pack, extract the new one and import the pack into it."] }),
-  update: (r) => r.shared_move ? { head: "Update to " + r.newer, lines: ["Moves this machine's sounds, pictures, clips, text, settings and modes onto " + r.maker + "'s " + r.newer + " and builds it. " + (r.can_get ? "PAD downloads the new " + r.noun + " from " + r.maker + ", or you pick one you have." : "Download the new " + r.noun + " from " + r.maker + " first, then pick it here."), "Before anything is built, PAD lists what does not fit the new version and asks you.", "The finished build is then set on the Write tab, ready to put on the machine."] } : ({ head: "Update to " + r.newer, lines: [r.multi ? "Updates every image of this game on the multi-boot card to " + r.maker + "'s " + r.newer + " card image, in place. The other games stay as they are. Each image keeps the changes in its PAD project, and " + r.maker + "'s own image is swapped for the new one. An image built elsewhere, that PAD has no project of, stays as it is. PAD downloads the new image from " + r.maker + ", or you pick one you have." : "Carries this machine's project onto " + r.maker + "'s " + r.newer + " card image and builds the update. PAD downloads the new image from " + r.maker + ", or you pick one you have.", "Before anything is built it says what can't be carried, and you choose.", "Then Send to machine or Build / flash SD card puts it on the machine, keeping its settings, audits and high scores."] }),
+  // PAD-2500: a multi-boot of a maker whose new version is an install ISO or an update file
+  updateMulti: (r) => ({ head: "Update to " + r.newer, lines: ["Updates this game in the multi-boot to " + r.newer + ". The other games stay as they are, and each game keeps its settings and high scores.", "A game made from a PAD project gets its changes moved onto " + r.newer + ". " + r.maker + "'s own version is swapped for the new one.", (r.can_get ? "PAD downloads the new version, or you pick one you have." : "Download the new " + r.noun + " from " + r.maker + " first, then pick it here.") + " PAD lists what it will do and asks before it starts."] }),
+  update: (r) => r.shared_move && r.multi ? MACH.updateMulti(r) : r.shared_move ? { head: "Update to " + r.newer, lines: ["Moves this machine's sounds, pictures, clips, text, settings and modes onto " + r.maker + "'s " + r.newer + " and builds it. " + (r.can_get ? "PAD downloads the new " + r.noun + " from " + r.maker + ", or you pick one you have." : "Download the new " + r.noun + " from " + r.maker + " first, then pick it here."), "Before anything is built, PAD lists what does not fit the new version and asks you.", "The finished build is then set on the Write tab, ready to put on the machine."] } : ({ head: "Update to " + r.newer, lines: [r.multi ? "Updates every image of this game on the multi-boot card to " + r.maker + "'s " + r.newer + " card image, in place. The other games stay as they are. Each image keeps the changes in its PAD project, and " + r.maker + "'s own image is swapped for the new one. An image built elsewhere, that PAD has no project of, stays as it is. PAD downloads the new image from " + r.maker + ", or you pick one you have." : "Carries this machine's project onto " + r.maker + "'s " + r.newer + " card image and builds the update. PAD downloads the new image from " + r.maker + ", or you pick one you have.", "Before anything is built it says what can't be carried, and you choose.", "Then Send to machine or Build / flash SD card puts it on the machine, keeping its settings, audits and high scores."] }),
   // PAD-2443: the maker's newer build, downloaded here
   get: (t) => ({ head: "Get " + t.newer, lines: ["Downloads " + (t.title || "the game") + " " + t.newer + " from Stern to this computer. You pick the card image, or the update for a USB stick.", "Afterwards you choose what to do with it. Nothing changes on the machine until then."] }),
   check: { head: "Check now", lines: ["Reads the makers' game-code pages now, and asks each machine that is on which build it runs. Nothing is downloaded."] },
@@ -1258,6 +1262,7 @@ const MACH = {
   projectHow: { linked: "picked by you (More > Choose its project…)", holds: "the project folder this card image is in" },
   screenTip: "One picture of what the machine's screen shows right now. It only reads the screen: the game goes on.",
   liveTip: "The machine's screen, a few frames a second, with no sound. For setting up and troubleshooting: it takes most of the machine's Wi-Fi while it runs, so not during a game that matters. It stops when you leave this page, and by itself after 30 minutes.",
+  buttonsCgcTip: "The machine's coin-door service buttons, pressed from here. They work only while the coin door is open.",
   buttonsTip: "The machine's coin-door service buttons, pressed from here. They work only while the coin door is open. A card without remote buttons gets them from here.",
   logsTip: "One zip: the system and kernel logs, PAD's mode log, the connectivity logs and a report of the machine's state. It names your network and the machine's addresses; it holds no password. If a game is being played, it waits for the game to end, so the whole game is in the logs.",
   followTip: "PAD's mode log on the machine, its last lines read every two seconds until you stop.",
@@ -1271,12 +1276,6 @@ const MACH = {
     return all + " machine" + (all === 1 ? "" : "s") + (linked.length ? (checked ? ", " + (on === 0 ? "none" : on) + " on right now" : ", checking which are on…") : "") + (newer ? " · newer game code is out for " + newer : "") + ".";
   },
 };
-
-// PAD-1585 (David: "if the game was detected online we'd show a green light next to it"): green when the
-// machine's remote access answers right now, grey when nothing does, none while it is being checked.
-function Light({ on }) {
-  return html`<span class=${cx("mach-dot", on === true && "on", on === false && "off")} aria-hidden="true"></span>`;
-}
 
 // PAD-1632 (David: "I should be able to see the remote access controls here easily (to see the screen, data, etc.
 // like on the remote access screen) without having to make or load a project"): a machine's Remote panel, under
@@ -1333,7 +1332,8 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
   const mine = n.address === address;
   const off = on !== true || !mine || !!n.running;
   const careOff = off || !!n.care_busy;
-  const jjp = mfr === "jjp";
+  const jjp = mfr === "jjp" || mfr === "cgc";   // no screen view, mode log, recorded games or health
+  const cgc = mfr === "cgc";
   const token = encodeURIComponent(new URLSearchParams(location.search).get("t") || "");
   const said = (text, kind) => text ? html`<span class=${cx("small", kind === "err" ? "err-ink" : kind === "ok" ? "ok-ink" : "muted")}>${text}</span>` : null;
   const status = mine ? (n.care_status || []) : [];
@@ -1362,6 +1362,11 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
       ${mine ? html`<${ButtonsNeed} n=${n} off=${off} size="sm" />` : null}
     </div>`}
     <div class="mach-remote-col">
+      ${cgc && (buttons || []).length ? html`<div class="row wrap mach-remote-btns" ...${tip(MACH.buttonsCgcTip)}>
+        <span class="muted small">Service buttons</span>
+        ${buttons.map(([key, label]) => html`<${Button} size="sm" key=${key} disabled=${off || n.buttons_busy} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
+      </div>
+      ${mine ? html`<${ButtonsNeed} n=${n} off=${off} size="sm" />` : null}` : null}
       <div class="row mach-remote-bar">
         <span class="mach-h grow">Status</span>
         <${Button} size="sm" icon="refresh" disabled=${careOff} busy=${reading} done=${n.care_kind === "ok"} onClick=${() => call("network.machine_status")}>${reading ? "Reading…" : "Read again"}<//>
@@ -1469,17 +1474,39 @@ function GetButton({ target, t, stock, busy, menu }) {
 }
 
 // the download itself, and what can be done with it once it is here
+const GETTING = ["look", "download", "unpack", "copy"];
 function MakerGet({ g, running }) {
-  if (!g) return null;
-  const busy = ["look", "download", "unpack", "copy"].includes(g.step);
+  return g ? html`<${GetLine} g=${g} running=${running} />` : null;
+}
+function GetLine({ g, running }) {
+  const busy = GETTING.includes(g.step);
+  // PAD-2475: a download that finishes while it is watched settles: the bar runs full and folds away, the tick draws itself.
+  // What can be done with it is there at once.
+  const step = useRef(g.step), came = useRef(false), bar = useRef(null);
+  const [folded, setFolded] = useState(false);
+  if (step.current !== g.step) {
+    came.current = g.step === "done" && GETTING.includes(step.current) && dur("--dur-slow") > 0;
+    step.current = g.step;
+  }
+  useLayoutEffect(() => {
+    const el = bar.current, ms = dur("--dur-slow");
+    setFolded(false);
+    if (!came.current || !el) return;
+    const gap = parseFloat(getComputedStyle(el.parentElement).rowGap) || 0;
+    const fold = el.animate([{ height: el.offsetHeight + "px", marginBottom: 0, opacity: 1 }, { height: 0, marginBottom: -gap + "px", opacity: 0 }],
+      { duration: ms, delay: 2 * ms, easing: EASE_OUT, fill: "forwards" });
+    fold.onfinish = () => setFolded(true);
+    return () => { fold.onfinish = null; fold.cancel(); };
+  }, [g.step]);
   const head = { look: "Looking for ", download: "Downloading ", unpack: "Unpacking ", copy: "Copying to the stick: ",
     failed: "Didn't get ", stopped: "Stopped: " }[g.step];
   const can = g.can || [];
-  return html`<section class=${cx("mach-row mach-getting", g.step)} aria-live="polite">
-    <span class="sx-logo mach-ic" aria-hidden="true"><${Icon} name=${g.step === "done" ? "check" : g.step === "failed" ? "warn" : "download"} /></span>
+  return html`<section class=${cx("mach-row mach-getting", g.step, came.current && "came")} aria-live="polite">
+    <span class="sx-logo mach-ic" aria-hidden="true">${came.current ? html`<svg class="i mach-tick" viewBox="0 0 24 24"><path pathLength="1" d="M5 12l5 5L20 7" /></svg>`
+      : html`<${Icon} name=${g.step === "done" ? "check" : g.step === "failed" ? "warn" : "download"} />`}</span>
     <div class="stack grow" style="gap:4px;min-width:0">
       <b>${g.step === "done" ? g.label + (g.kind === "stick" ? " is on the USB stick" : " is downloaded") : head + g.label}</b>
-      ${busy ? html`<${Progress} pct=${g.pct || 0} />` : null}
+      ${busy || (came.current && !folded) ? html`<div class="mach-fold" key="bar" ref=${bar}><${Progress} pct=${busy ? g.pct || 0 : 100} /></div>` : null}
       <span class=${cx("small", g.step === "failed" ? "err-ink" : "muted", g.step === "done" && g.kind !== "stick" && "mono mach-got")}>${g.words}</span>
     </div>
     <div class="row mach-acts">
@@ -1559,8 +1586,8 @@ function MachineRow({ r, on, remote, view, card, getting }) {
       ${proj ? html`<${Button} size="sm" icon="folder" onClick=${() => call("shellx.machines_open_project", r.id)}>Open project<//>`
         : picks.length ? html`<${Button} size="sm" icon="folder" iconRight="down" title=${MACH.pickProject(r)} onClick=${pickProject}>Open project<//>`
         : html`<${Button} size="sm" icon="extract" disabled=${r.card_missing} title=${MACH.noProject(r)} onClick=${() => call("shellx.machines_extract", r.id)}>Extract<//>`}
-      ${r.newer && r.can_get && (r.update_why || !r.transfer || r.patches) ? html`<${GetButton} menu=${stern} target=${r.id} t=${r} stock=${r.lineage === "Stock" || (r.spike1 && !r.lineage)} busy=${getting} />` : null}
-      ${r.newer && r.transfer && !r.patches ? html`<${Button} size="sm" kind=${r.update_why ? "" : "primary"} icon="star" iconRight=${r.can_get ? "down" : null} disabled=${r.card_missing || !!r.update_why} title=${r.update_why ? { head: "Update to " + r.newer, lines: [r.update_why] } : MACH.update(r)} onClick=${r.can_get ? updateMenu : () => call("shellx.machines_update", r.id)}>Update to ${r.newer}<//>` : null}
+      ${r.newer && r.can_get && (r.update_why || !r.transfer || (r.patches && !r.multi)) ? html`<${GetButton} menu=${stern} target=${r.id} t=${r} stock=${r.lineage === "Stock" || (r.spike1 && !r.lineage)} busy=${getting} />` : null}
+      ${r.newer && r.transfer && (!r.patches || r.multi) ? html`<${Button} size="sm" kind=${r.update_why ? "" : "primary"} icon="star" iconRight=${r.can_get ? "down" : null} disabled=${r.card_missing || !!r.update_why} title=${r.update_why ? { head: "Update to " + r.newer, lines: [r.update_why] } : MACH.update(r)} onClick=${r.can_get ? updateMenu : () => call("shellx.machines_update", r.id)}>Update to ${r.newer}<//>` : null}
       <${Button} size="sm" kind=${r.newer && proj && !r.transfer ? "primary" : ""} icon="modpack" disabled=${!proj} title=${r.transfer ? r.shared_move ? MACH.sharedTransfer : MACH.transfer : MACH.modpack} onClick=${() => call("shellx.machines_transfer", r.id)}>${r.transfer ? "Transfer Mods" : "Mod Pack"}<//>
       <${Button} size="sm" icon="write" disabled=${!proj} onClick=${() => call("shellx.machines_write", r.id)}>Write<//>
       <${Button} size="sm" kind="ghost" icon="more" title="More" onClick=${more} />
@@ -1621,7 +1648,10 @@ function MyMachines({ shell }) {
   const rows = m.rows || [];
   const net = m.network || [];
   const online = m.online || {};
-  const getting = !!sx.maker_get && ["look", "download", "unpack", "copy"].includes(sx.maker_get.step);
+  const getting = !!sx.maker_get && GETTING.includes(sx.maker_get.step);
+  // PAD-2475: a row slides in when its machine was found while the page was up, not when the page loads its rows
+  const loaded = useRef(false), arrive = loaded.current;
+  useLayoutEffect(() => { loaded.current = !!m.loaded; });
   // Simon (2026-12-13): the machine's details and its SD card slide out on the right; the cards it has read
   const sv = sx.msurvey || {};
   const cards = sv.views || {};
@@ -1706,7 +1736,7 @@ function MyMachines({ shell }) {
       </div>
       ${findLine}
       <div class="mach-sub"><div class="mach-sub-h">${MACH.padHead}</div>
-        ${net.length ? html`<${MoveList} class="mach-list">${found}<//>`
+        ${net.length ? html`<${MoveList} class="mach-list" arrive=${arrive}>${found}<//>`
           : html`<div class="row mach-none"><span class="muted small grow">${MACH.wayNetNone}</span>
               <${Button} size="sm" icon="globe" onClick=${() => call("shellx.machines_go_network")}>Network tab<//></div>`}</div>
       ${!rows.length && net.some((n) => n.known !== false) ? html`<div class="row wrap mach-opts">${watch}${note}</div>` : null}
@@ -1720,7 +1750,7 @@ function MyMachines({ shell }) {
     </div>
     ${rows.length ? html`<section class="mach">
       <div><h2 class="h2" style="margin:0">${MACH.mineHead}</h2><p class="dim small" style="margin:2px 0 0">${MACH.mineText}</p></div>
-      <${MoveList} class="mach-list">${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} />`)}<//>
+      <${MoveList} class="mach-list" arrive=${arrive}>${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} />`)}<//>
       <div class="row wrap mach-opts">
         ${watch}
         <div class="row" style="gap:6px;align-items:center">

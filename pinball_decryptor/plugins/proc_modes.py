@@ -140,23 +140,13 @@ def _adapt(M, key):
             out |= {"picture", "picture_at", "video", "video_at", "video_loop", "video_end", "video_end_at"}
         return out
 
-    def videos_to_pick(port, folder):
-        """The Big Lebowski's clips and the videos :func:`own_file` makes one of (PAD-2492)."""
-        got = M.names_for(port, "video_file", folder)
-        if (port or {}).get("screen") != "dp_display_controller":
-            return got
-        from ..core.screen_layout import VIDEO_EXTS
-        have = {os.path.splitext(f)[0].lower() for f in got}
-        try:
-            return sorted(got + [f for f in os.listdir(folder or "") if f.lower().endswith(VIDEO_EXTS)
-                                 and os.path.splitext(f)[0].lower() not in have])
-        except OSError:
-            return got
-
     def own_file(label, _key, value):
         """The Big Lebowski plays only its own clip format: a video picked for a mode is made into one beside it
         (plugins/dp/cdmd.py), and the mode names that (PAD-2492)."""
-        if (M.load_port(label) or {}).get("screen") != "dp_display_controller" or value.lower().endswith(".cdmd"):
+        port = M.load_port(label) or {}
+        if port.get("screen") != "dp_display_controller":
+            return M.played_video(port, M.title_dir(label), value)
+        if value.lower().endswith(".cdmd"):
             return value
         from .dp import cdmd
         src = os.path.join(M.title_dir(label), value)
@@ -198,7 +188,7 @@ def _adapt(M, key):
     for name, fn in (("tools_dir", tools_dir_), ("modes_root", modes_root), ("mk", mk), ("titles", titles),
                      ("labels_of", labels_of), ("version_of", version_of), ("label_for_card", label_for_card),
                      ("label_for_name", label_for_name),
-                     ("screen_keys_out", screen_keys_out), ("videos_to_pick", videos_to_pick),
+                     ("screen_keys_out", screen_keys_out),
                      ("own_file", own_file), ("install_note", install_note),
                      ("loads_how", loads_how),
                      ("label_for_extract", label_for_extract), ("default_out", default_out)):

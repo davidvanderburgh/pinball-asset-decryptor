@@ -168,7 +168,7 @@ def _lights(elf, rev):
         name = next((m.group(1) for s in rev.get(p, ()) for m in [re.search(r"subtable_index_lt_(\w+)", s)] if m), "")
         k = key(name)
         if k and k not in out and not re.search(r"(^|_)(gi|invalid|unused)(_|$)", k):
-            out[k] = (i, name)
+            out[k] = (i, name, elf.read_vaddr(base + 8 * i + 4, 1)[0])
     return out
 
 
@@ -217,6 +217,7 @@ def make_port(game_path, label):
         "coils": mode_coils, "coil_ids": {k: coils[k][0] for k in mode_coils}, "coil_holds": holds,
         "coil_pulse": {k: COIL_PULSE for k in mode_coils},
         "lamps": list(lamps), "lamp_ids": {k: v[0] for k, v in lamps.items()},
+        "rgb_lamps": [k for k, v in lamps.items() if v[2] == 2],          # three LEDs: its color can be changed
         "sounds": list(snd), "sound_ids": {k: v[0] for k, v in snd.items()},
         "keys_not_here": not_here, "points_scale": 1, "display": [128, 32],
     }

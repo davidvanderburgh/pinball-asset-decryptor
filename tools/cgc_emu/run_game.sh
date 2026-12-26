@@ -221,6 +221,8 @@ fi
 # PAD-2383: the score feed's library (cgc_feed.c) reads its settings and writes its log here
 [ -n "${PAD_FEED_DIR:-}" ] && ENVS="$ENVS PAD_FEED_DIR=$PAD_FEED_DIR"
 [ -n "${PAD_FEED_LOG:-}" ] && ENVS="$ENVS PAD_FEED_LOG=$PAD_FEED_LOG"
+# PAD-2513: the remote buttons' library (cgc_buttons.c) keeps its two files in this rig's folder, not in this PC's /dev
+ENVS="$ENVS PAD_BUTTONS_DIR=${PAD_BUTTONS_DIR:-$CGC_RIG/tmp}"
 [ "${CGC_STRACE:-0}" = 1 ] && ENVS="$ENVS QEMU_STRACE=1"
 # ns.sh: a private /tmp for the game's z4.log, then the game.  Detached
 # whole (setsid -f, stdin closed): a child of runuser dies with the wsl.exe

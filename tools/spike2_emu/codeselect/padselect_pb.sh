@@ -129,8 +129,16 @@ make_build() {  # make_build <version> <the rest of its line in builds.txt>
         ! -name '*.mp3' ! -name '*.ttf' | while IFS= read -r f; do
         cp -p "$f" "$f.padcopy" && mv -f "$f.padcopy" "$f" || exit 1
     done || return 1
-    # its own settings: the ones it has, or a copy of the first game's
-    from=$STOCK/nvram; [ -d "$W/nvram" ] && from=$W/nvram
+    # its own settings: the ones it has, or a copy of those it had as an older version (carry.txt), or of the first game's
+    from=$STOCK/nvram
+    if [ -d "$W/nvram" ]; then from=$W/nvram
+    else
+        for old in $(awk -v v="$1" '$1 == v { $1 = ""; print }' "$B/carry.txt" 2>/dev/null); do
+            good_name "$old" && [ -d "$GAMES/$T-$old/nvram" ] || continue
+            from=$GAMES/$T-$old/nvram; say "$1: its settings and scores come from $old"
+            break
+        done
+    fi
     if [ -d "$from" ]; then cp -RpL "$from" "$part/nvram" 2>>"$LOG" || return 1
     else mkdir "$part/nvram" || return 1; fi        # the game saves nothing without the folder
     echo "$stamp" > "$part/.pad_build" || return 1

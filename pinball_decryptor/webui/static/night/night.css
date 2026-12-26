@@ -45,7 +45,7 @@ td.points { color: var(--ink); font-weight: 700; font-size: 1.15em; }
 .player.now { background: #33291a; }
 .nth { color: var(--dim); font-variant-numeric: tabular-nums; }
 .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.score { font-weight: 700; font-variant-numeric: tabular-nums; }
+.score { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .now .score, .won .score { color: var(--accent); }
 .got { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
 #sits { color: var(--dim); margin-top: .7em; }

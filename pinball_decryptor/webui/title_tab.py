@@ -15,6 +15,8 @@ NONE_PROJECT = "Open this game's project first. These options are kept with that
 NONE_TITLE = "The app can't add custom modes to this game yet, and these options go on the machine with them."
 #: the options that go on the machine with no custom mode (core/staged_modes.title_extras)
 ALONE = ("colour_blind", "spoken_scores")
+#: the makers whose build carries the runtime only with a custom mode in it (tools/padvm/padrules.h), so nothing goes alone
+WITH_MODES = ("s1m", "cgm", "pgm")
 NEED_MODE = "Goes on the machine together with a custom mode of your own. Make or change one on the Modes tab."
 
 
@@ -55,11 +57,12 @@ class TitleTab(TabService):
                 engine = title_store.engine(maker, label)
                 # parity: no page on pinHeck (its own board draws the screen)
                 has = maker == "jjp" or machine_page.has_page(engine)
-                got = {"options": title_options.offered(MJ, title_store.form(maker, label), cfg, has),
+                got = {"options": title_options.offered(MJ, title_store.form(maker, label), cfg, has, engine),
                        "has_page": has, "until_card": machine_page.until_card(engine), "modes": len(staged_modes.staged(
                            SM, label, examples=title_store.cap(maker) in staged_modes.PACKS_EXAMPLES))}
                 for o in got["options"]:                    # a build with no mode in it carries only these two
-                    o["note"] = "" if got["modes"] or not o["on"] or o["key"] in ALONE else NEED_MODE
+                    alone = o["key"] in ALONE and maker not in WITH_MODES
+                    o["note"] = "" if got["modes"] or not o["on"] or alone else NEED_MODE
                 got.update(self.extra(maker, SM, label, cfg, engine))
             except Exception as e:                          # noqa: BLE001 - the tab says it instead of staying blank
                 error = error or "Could not read this game's options: %s" % e

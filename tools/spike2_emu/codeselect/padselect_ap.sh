@@ -245,11 +245,18 @@ case "$known" in *" $v "*) ;; *) first_game "$v is no version here" ;; esac
 [ -d "$LC" ] || first_game "no $LC: $v would have nowhere to keep its settings"
 if [ ! -d "$KEEP/$v/local_config" ]; then
     rm -rf "${KEEP:?}/${v:?}/local_config.partial"
-    { mkdir -p "$KEEP/$v" && cp -a "$LC" "$KEEP/$v/local_config.partial" \
+    # an updated version goes on with what it had as the older one (carry.txt), a new one with the first game's
+    from=$LC; whose="the first game's"
+    for old in $(awk -v v="$v" '$1 == v { $1 = ""; print }' "$B/carry.txt" 2>/dev/null); do
+        good_name "$old" && [ -d "$KEEP/$old/local_config" ] || continue
+        from=$KEEP/$old/local_config; whose="$old's"
+        break
+    done
+    { mkdir -p "$KEEP/$v" && cp -a "$from" "$KEEP/$v/local_config.partial" \
         && mv "$KEEP/$v/local_config.partial" "$KEEP/$v/local_config"; } \
         || first_game "cannot make $v's own settings"
     sync
-    say "$v: its settings start as a copy of the first game's"
+    say "$v: its settings start as a copy of $whose"
 fi
 "$UNSHARE" -m --propagation slave true 2>&3 || first_game "this machine cannot run $v beside the first game"
 # what the first game's launcher does next, before another version takes its place: PAD's remote access follows the

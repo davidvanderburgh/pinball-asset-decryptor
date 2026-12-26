@@ -11,7 +11,7 @@ names, the numbers and the sums, so the runtime never parses text.
 Handicap and difficulty (PAD-2130) and co-op (PAD-2137) are worked out here from ``title.cfg`` with pinHeck's own
 sums (``tools/spooky_emu/modes/pinheck/pinheck.py`` ``level_rows`` / ``coop_style``).  Every host draws a settings page
 for them on the game's display (``tools/padvm/padpage.h``, PAD-2450 and PAD-2519), which starts at these values:
-:func:`page_table` is what it is told.
+:func:`page_table` is what it is told.  Inactivity pauses timers and the insert colours (PAD-2513) go the same way.
 """
 import importlib.util
 import os
@@ -42,6 +42,8 @@ NOT_HERE = (
     # parity: the hosts play the game's own sounds by number: no sound files, music, channels or mixing of ours
     "music", "music_files", "sound_files", "sound_channel", "sound_like", "music_like", "game_sounds", "music_duck",
     "sound_by_mode",
+    # parity: a spoken score is a sound file of ours, which these games have no way to play
+    "spoken_scores",
     # parity: the panel is drawn as dots on the game's DMD: no pictures, video, fonts, colours or boxes
     "picture", "picture_at", "video", "video_at", "video_loop", "video_end", "video_end_at",
     "font_title", "font_value", "font_timer",
@@ -50,7 +52,7 @@ NOT_HERE = (
     "score_table_picture", "score_table_picture_at", "score_table_at", "score_table_panel_color",
     "score_table_title_color", "score_table_line_color", "score_table_font_title", "score_table_font_line",
     "score_table_every", "score_table_seconds",
-    # parity: rows of ours cannot go in these games' own menus (the settings page has handicap, difficulty and co-op only)
+    # parity: rows of ours cannot go in these games' own menus (the settings page holds only the core's own options)
     # parity: and the core has no practice, competition or saved values for a row to switch
     "setting", "competition", "practice", "saved_progress", "musicmode",
     # parity: no score feed, attract items or online play reach these games' programs
@@ -141,6 +143,25 @@ def _rgb(v):
         return int(v[:6], 16) if len(v) >= 6 else 0xFFFFFF
     except ValueError:
         return 0xFFFFFF
+
+
+#: switches a ball rests on or a flipper works, by their names in every port: no play, so the clocks may wait while one
+#: closes (PAD-2513).  A port's ``cabinet_ids`` stay as they are: they also say what makes a playfield valid.
+_REST = re.compile(r"^(trough(_.*|\d*)|shooter_(lane|exit)|plunger.*|outhole.*|[lr]_flip_(opto|prox))$")
+
+
+def rest_ids(port):
+    """The port's switches that are no play and not in its ``cabinet_ids`` (:data:`_REST`)."""
+    cab = {int(n) for n in port.get("cabinet_ids") or ()}
+    return sorted({n for k, n in _ids(port, "switch").items() if _REST.match(k)} - cab)
+
+
+def access_values(title, port):
+    """(idle pause 0/1, insert colours 0..2) as title.cfg asks and this game can do."""
+    MJ, out = _pinheck()._mj(), set(port.get("keys_not_here") or ())
+    idle = 1 if "idle_pause" not in out and MJ.idle_on(title) else 0
+    bad, cvd = MJ.parse_colour_blind(title.get("colour_blind", ""))
+    return idle, 0 if bad or "colour_blind" in out or not port.get("rgb_lamps") else cvd
 
 
 PATTERNS = {"": 0, "solid": 0, "blink": 1, "pulse": 2, "chase": 3}
@@ -260,14 +281,17 @@ def data_h(modes, port, title=None, title_max=0, var="PR_DATA"):
     body = ",\n".join(mode_c(m, port, names, title, title_max) for m in modes)
     cab = [int(n) for n in port.get("cabinet_ids") or ()]
     coop = _pinheck().coop_style(title)
+    idle, cvd = access_values(title, port)
+    rest = rest_ids(port)
     game = "%s %s" % (port.get("title", ""), port.get("version", ""))
     return ("/* padrules_data.h - written by pinball_decryptor/core/padrules.py (PAD-2162): %d mode(s) for %s */\n"
             "static const struct pr_mode %s_MODES[%d] = {\n%s\n};\n"
             "static const int16_t %s_CAB[%d] = {%s};\n"
-            "static const struct pr_data %s = {PR_MAGIC, %d, %d, %s, %s_MODES, %d, %s_CAB};\n" % (
+            "static const int16_t %s_REST[%d] = {%s};\n"
+            "static const struct pr_data %s = {PR_MAGIC, %d, %d, %s, %s_MODES, %d, %s_CAB, %d, %d, %d, %s_REST};\n" % (
                 len(modes), game.strip(), var, max(1, len(modes)), body or "    {0}", var, max(1, len(cab)),
-                ", ".join(str(c) for c in cab) or "0", var, len(modes), coop, _c_str(game.strip()), var, len(cab),
-                var))
+                ", ".join(str(c) for c in cab) or "0", var, max(1, len(rest)), ", ".join(map(str, rest)) or "0",
+                var, len(modes), coop, _c_str(game.strip()), var, len(cab), var, idle, cvd, len(rest), var))
 
 
 def page_table(modes, port, title=None):
@@ -281,12 +305,14 @@ def page_table(modes, port, title=None):
     coop = (False, 0) if bad else coop
     ids = port.get("switch_ids") or {}
     left, right = port.get("flippers") or (ids.get("l_flipper_button", -1), ids.get("r_flipper_button", -1))
-    rows = (1 if hc_on else 0) | (2 if df_on else 0) | (4 if coop[0] else 0)
+    idle, cvd = access_values(title, port)
+    rows = ((1 if hc_on else 0) | (2 if df_on else 0) | (4 if coop[0] else 0) | (8 if idle else 0)
+            | (16 if cvd else 0))
     if rows and min(left, right) < 0:
         raise RulesError("%s's flipper buttons are not known, so its settings page could not be opened"
                          % port.get("title", "this game"))
     takes = sum(1 << i for i, m in enumerate(modes) if (m.get("use_handicap") or "yes").strip().lower() != "no")
-    return rows, list(hc) + [df, coop[1] if coop[0] else 0], left, right, takes
+    return rows, list(hc) + [df, coop[1] if coop[0] else 0, idle, cvd], left, right, takes
 
 
 def page_h(modes, port, title=None):
@@ -346,7 +372,8 @@ def _layout():
         ("shot_every n_at n_sp n_also", U8), ("at", at * 8), ("sp", sp * 8), ("also", also * 3),
         ("n_lamps pattern blink ball_save", U8), ("lamps", I16 * LAMPS), ("lamp_rgb", U32), ("coil", I16 * 3),
         ("coil_ms", U16 * 3), ("hold_coil", I16), ("hold_ms", U16), ("hold_mode levels", U8), ("lv", lrow * 4))
-    data = struct_of("pr_data", ("magic", U32), ("count coop", U8), ("game mode", U64), ("n_cab", U8), ("cab", U64))
+    data = struct_of("pr_data", ("magic", U32), ("count coop", U8), ("game mode", U64), ("n_cab", U8), ("cab", U64),
+                     ("idle_pause colour_blind n_rest", U8), ("rest", U64))
     return C, mode, data
 
 
@@ -375,8 +402,9 @@ def data_blob(modes, port, title=None, title_max=0):
     C, Mode, Data = _layout()
     body = text[text.index("= {\n") + 2:]
     rows = _c_value(body)[0] if modes else []
-    cab = [int(n) for n in port.get("cabinet_ids") or ()]
+    cab, rest = [int(n) for n in port.get("cabinet_ids") or ()], rest_ids(port)
     coop = int(re.search(r"\{PR_MAGIC, \d+, (\d+)", text).group(1))
+    idle, cvd = (int(n) for n in re.search(r"_CAB, (\d+), (\d+), \d+, \w+_REST\};", text).groups())
     out, places = bytearray(C.sizeof(Data) + C.sizeof(Mode) * len(modes)), []
 
     def add(raw, align=1):
@@ -393,13 +421,15 @@ def data_blob(modes, port, title=None, title_max=0):
         _fill(C, st, row)
         out[at:at + C.sizeof(Mode)] = bytes(st)
         places += [at + Mode.name.offset, at + Mode.title.offset]
-    d = Data(magic=0x31524450, count=len(modes), coop=coop, mode=C.sizeof(Data), n_cab=len(cab))
+    d = Data(magic=0x32524450, count=len(modes), coop=coop, mode=C.sizeof(Data), n_cab=len(cab), idle_pause=idle,
+             colour_blind=cvd, n_rest=len(rest))
     d.game = add(("%s %s" % (port.get("title", ""), port.get("version", ""))).strip().encode("utf-8") + b"\0")
     d.cab = add(struct.pack("<%dh" % len(cab), *cab) or b"\0\0", 2)
-    places += [Data.game.offset, Data.mode.offset, Data.cab.offset]
+    d.rest = add(struct.pack("<%dh" % len(rest), *rest) or b"\0\0", 2)
+    places += [Data.game.offset, Data.mode.offset, Data.cab.offset, Data.rest.offset]
     out[:C.sizeof(Data)] = bytes(d)
     rows, start, left, right, takes = page_table(modes, port, title)
-    page = struct.pack("<B6bx2hI", rows, *start, left, right, takes)
+    page = struct.pack("<B8bx2hxxI", rows, *start, left, right, takes)
     page_at = add(page, 4)
     out.extend(bytes(-len(out) % 8))
     at = (32 + 4 * len(places) + 7) & ~7

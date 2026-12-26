@@ -185,3 +185,89 @@ def test_coop_shares_the_progress(tmp_path):
     assert "PR_DATA = {PR_MAGIC, 1, 1," in h
     out = _run(tmp_path, h, "np 2\ngs\nbs\nt 1000\nsw 20\nbe\np 1\nbs\nt 2000\nsw 21\n")
     assert "sound 101" in out                                                   # P1's lane + P2's lane = 2
+
+
+# ---- PAD-2513: inactivity pauses timers, insert colors ----
+
+COLOUR = dict(PORT, rgb_lamps=["ramp_arrow"], switches=PORT["switches"] + ["trough_1"],
+              switch_ids=dict(PORT["switch_ids"], trough_1=30))
+GO = "gs\nbs\nt 1000\nsw 20\nsw 21\nt 1100\n"                 # Rush runs from 1000 with 20 s
+PAUSED, RESUMED = "timers paused (Rush)", "idle_pause: timers resume"
+
+
+def _idle(tmp_path, script, title="idle_pause = on\n", port=COLOUR, **modes):
+    d = _dir(tmp_path, title=TITLE + title, **(modes or {"rush": RUSH}))
+    got, problems = padrules.check(d, port)
+    assert not problems, problems
+    return _run(tmp_path, padrules.data_h(got, port), script)
+
+
+def _ticks(a, b, step=100):
+    return "".join("t %d\n" % t for t in range(a, b, step))
+
+
+def _left(out):
+    return [int(ln.split()[-1]) for ln in out if ln.startswith("panel ")]
+
+
+@needs_gcc
+def test_the_clocks_wait_after_six_seconds_and_run_on(tmp_path):
+    out = _idle(tmp_path, GO + _ticks(1100, 6900) + "panel\n" + _ticks(6900, 60000) + "panel\nsw 10\nt 60100\npanel\n"
+                + _ticks(60100, 64000) + "panel\n")
+    said = [ln for ln in out if "idle_pause" in ln]
+    assert len(said) == 2 and PAUSED in said[0] and RESUMED in said[1], said
+    before, waiting, after, later = _left(out)
+    assert waiting == after and before - waiting <= 1 and later == after - 4, _left(out)
+    assert "award 250000" in out and "timers" in out                       # the shot counts; the host's own timers held
+    assert out.index("timers") > out.index(said[0]) and "timers" not in out[out.index(said[1]):]
+
+
+@needs_gcc
+def test_off_means_the_time_runs_out(tmp_path):
+    out = _idle(tmp_path, GO + _ticks(1100, 22000), title="")
+    assert not any("idle_pause" in ln for ln in out) and "timers" not in out
+    assert any("time" in ln or "ended" in ln for ln in out if ln.startswith("say")), out[-4:]
+
+
+@needs_gcc
+@pytest.mark.parametrize("does,ends", [("sw 30", False), ("sw 1", False), ("sw 12", True), ("busy 1", True)])
+def test_what_lets_the_clocks_run_again(tmp_path, does, ends):
+    """A trough or cabinet switch is no play; a playfield switch and a multiball are."""
+    out = _idle(tmp_path, GO + _ticks(1100, 9000) + does + "\n" + _ticks(9000, 9500))
+    assert any(PAUSED in ln for ln in out) and any(RESUMED in ln for ln in out) == ends
+
+
+@needs_gcc
+def test_a_ball_end_a_tilt_and_a_game_end_still_end_the_mode(tmp_path):
+    for i, does in enumerate(("be", "tilt", "ge")):
+        (tmp_path / does).mkdir()
+        out = _idle(tmp_path / does, GO + _ticks(1100, 9000) + does + "\nt 9100\nlit 40\npanel\n")
+        assert any(PAUSED in ln for ln in out) and _left(out)[-1] == 0, (does, out[-6:])
+        assert "lit 40 1" not in out
+
+
+@needs_gcc
+def test_the_insert_colors_are_the_apps_own(tmp_path):
+    from pinball_decryptor.core import accessibility as AC
+    import random
+    rnd = random.Random(2513)
+    rgbs = [0, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x808080] + [rnd.randrange(1 << 24) for _ in range(600)]
+    asked = [(p, c) for p in (0, 1, 2, 3) for c in rgbs]
+    out = _idle(tmp_path, "".join("cvd %d %06X\n" % x for x in asked))
+    names = ("",) + AC.PRESET_ORDER + ("",)
+    assert [ln for ln in out if len(ln) == 6] == ["%06X" % AC.remap(c, names[p]) for p, c in asked]
+
+
+@needs_gcc
+def test_a_modes_lamp_lights_in_the_moved_color(tmp_path):
+    from pinball_decryptor.core import accessibility as AC
+    out = _idle(tmp_path, GO, title="colour_blind = blue_yellow\n")
+    assert "lamp 40 1 %06X" % AC.remap(0xFF0000, "blue_yellow") in out
+    assert "lamp 40 1 FF0000" in _idle(tmp_path / "off", GO, title="")
+
+
+def test_a_game_with_one_color_inserts_is_not_asked_for_colors(tmp_path):
+    got, _p = padrules.check(_dir(tmp_path, title=TITLE + "colour_blind = red_green\nidle_pause = on\n", rush=RUSH), PORT)
+    assert padrules.access_values({"colour_blind": "red_green", "idle_pause": "on"}, PORT) == (1, 0)
+    assert padrules.access_values({"colour_blind": "red_green", "idle_pause": "on"}, COLOUR) == (1, 1)
+    assert padrules.rest_ids(COLOUR) == [30]

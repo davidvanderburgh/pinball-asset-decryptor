@@ -46,7 +46,7 @@ import stat
 import struct
 from pathlib import Path
 
-from . import card_extras, ssh_card
+from . import card_extras, ssh_card, ssh_cgc
 from .card_extras import ExtrasError
 from .executor import create_executor
 from ..plugins.stern.ext4 import Ext4Reader, Ext4Error
@@ -56,6 +56,8 @@ SHIM = RESOURCES / 'pad-buttons.so'
 SHIM_SHA256 = '4a8862ffe22cc4f419f522413dd67a62e8ec90f84a6925b5e3eda464d98a1a46'
 SO = '/usr/local/bin/pad-buttons.so'
 SPIKE2, SPIKE3 = 'stern-spike2', 'stern-spike3'
+#: PAD-2513: a Chicago Gaming remake (tools/cgc_emu/cgc_buttons.c, put on by plugins/cgc/remote_access.py)
+CGC = 'cgc'
 #: PAD-2147: the shim built for a Spike 3 machine's 64-bit ARM (build.sh a64); on the card it has the same name
 SHIM64 = RESOURCES / 'pad-buttons64.so'
 SHIM64_SHA256 = '203e2d108459482bc20cf301a50bafab56c553abd577909f96a72a91fa787683'
@@ -70,6 +72,12 @@ LABELS = (('back', 'Back'), ('minus', '−'), ('plus', '+'), ('enter', 'Enter'))
 DOOR_BIT, DOOR_OPEN = 23, 1
 BITS_S3 = {'enter': 0, 'plus': 1, 'minus': 2, 'back': 3}           # PAD-2147: Spike 3's cabinet word
 DOOR_BIT_S3 = 15
+#: PAD-2513: a Chicago Gaming game has no cabinet word: these are the shim's own, and its files are in /dev, which that
+#: system keeps in memory (its /run can be on the board's storage)
+BITS_CGC = {'back': 4, 'minus': 5, 'plus': 6, 'enter': 7}
+DOOR_BIT_CGC = 8
+CTL_CGC = '/dev/pad-buttons'
+STATE_CGC = '/dev/pad-buttons.state'
 HOLD_CS = 15                                   # a press: 0.15 s, what a finger's was on the machine (15 to 19)
 
 # ---- /etc/init.d/game_monitor: the same blocks as tools/spike2_emu/modehook.py (a test holds them equal) ----
@@ -237,15 +245,32 @@ DETAILS_S3 = (
 ) + DETAILS[3:]
 
 
+#: PAD-2513: the same rows for a Chicago Gaming game
+DETAILS_CGC = (
+    ('File added', 'pad_mods/cgc_buttons.so in the game\'s folder (owner root, permissions 755; 10 KB)', True),
+    ('File changed', "service.sh, the script that starts the game: one line loads that file with it", True),
+    ('What the file does', 'The game reads its coin-door buttons many times a second. The file lets that happen and '
+     'then, for 0.15 s after you click a button here, shows the game that button as pressed. It writes only two small '
+     'files that the machine keeps in memory, and never touches the game program on the card.', False),
+) + DETAILS[3:-1] + (
+    ('To undo', 'Untick it, then Write or Send again: the file and its line are taken off.', False),
+)
+
+
 def details(platform=SPIKE2):
-    return DETAILS_S3 if platform == SPIKE3 else DETAILS
+    return {SPIKE3: DETAILS_S3, CGC: DETAILS_CGC}.get(platform, DETAILS)
+
+
+def platform_of(mfr):
+    """Which set of buttons *mfr*'s current platform has, or '' for one that has none."""
+    # parity: PAD-2373 (each game program needs a library of its own: these three have one)
+    return {('stern', 'spike2'): SPIKE2, ('stern', 'spike3'): SPIKE3, ('cgc', ''): CGC}.get(
+        (getattr(mfr, 'key', ''), getattr(mfr, '_era', '') if getattr(mfr, 'key', '') == 'stern' else ''), '')
 
 
 def offered(mfr):
-    """Whether *mfr*'s current platform could ever take the option (Stern Spike 2 or Spike 3)."""
-    # parity: the button shim hooks Stern's own game program (Spike 2 and Spike 3)
-    return bool(mfr is not None and getattr(mfr, 'key', '') == 'stern'
-                and getattr(mfr, '_era', '') in ('spike2', 'spike3'))
+    """Whether *mfr*'s current platform could ever take the option (Stern Spike 2 or Spike 3, Chicago Gaming)."""
+    return mfr is not None and bool(platform_of(mfr))
 
 
 def shim_bytes(platform=SPIKE2):
@@ -481,6 +506,10 @@ def inspect_image(path, *, allow_pending=False, key_source=None):
     at *path*.  A Spike 3 card (PAD-2147) needs the user's key to be looked into."""
     platform = ''
     try:
+        cgc = ssh_cgc.read_image(path) if os.path.isfile(path or '') else None
+        if cgc is not None:                             # PAD-2513
+            reason = cgc['reason'] or cgc.get('buttons_reason', '')
+            return {'supported': not reason, 'reason': reason, 'enabled': bool(cgc.get('buttons')), 'platform': CGC}
         ssh_card._regular(path, allow_pending=allow_pending)
         with open(path, 'rb') as f:
             parts = ssh_card._partitions(f)
@@ -511,6 +540,8 @@ def inspect_image(path, *, allow_pending=False, key_source=None):
 def describe(info):
     if not info.get('supported'):
         return ''
+    if info.get('platform') == CGC and info.get('enabled'):
+        return 'cgc_buttons.so loaded with the game'
     return 'pad-buttons.so loaded with the game' if info.get('enabled') else 'no remote buttons (as shipped)'
 
 
@@ -748,20 +779,29 @@ def apply_to_build(original, output, config, log=None, cancel=None, key_source=N
 
 # ------------------------------------------------------------------ on the machine, over remote access
 #: what the app asks before it offers a press: is the shim in the running game, and is the door open
-STATUS = ('read u _ < /proc/uptime; echo "up ${u%%.*}${u#*.}"; [ -f %s ] && echo "card on" || echo "card off"; '
+STATUS = ('read u _ < /proc/uptime; echo "up ${u%%.*}${u#*.}"; '
+          # PAD-2513: a Chicago Gaming machine names its own start script in this file (core/ssh_cgc.py)
+          'if [ -f %s ]; then s=$(sed -n 2p %s); echo "plat cgc"; '
+          'case "$s" in */service.sh) grep -q "%s" "$s" && echo "card on" || echo "card off";; *) echo "card never";; esac; '
+          'cat %s 2>/dev/null || echo none; exit 0; fi; '
+          '[ -f %s ] && echo "card on" || echo "card off"; '
           '[ -d /games/spike3 ] && echo "plat spike3"; '
-          'cat %s 2>/dev/null || echo none' % (SO, STATE))
+          'cat %s 2>/dev/null || echo none'
+          % (ssh_cgc.GAME_FILE, ssh_cgc.GAME_FILE, ssh_cgc.BUTTONS_MARK.decode(), STATE_CGC, SO, STATE))
 
 
 def bits(platform=SPIKE2):
     """``(button bits, coin-door bit)`` of *platform*'s cabinet word."""
-    return (BITS_S3, DOOR_BIT_S3) if platform == SPIKE3 else (BITS, DOOR_BIT)
+    return {SPIKE3: (BITS_S3, DOOR_BIT_S3), CGC: (BITS_CGC, DOOR_BIT_CGC)}.get(platform, (BITS, DOOR_BIT))
 
 #: PAD-1634 (David, of "This machine's card has no remote buttons (or its game is not running). Tick Remote buttons
 #: below and write the card, or Send to machine.": "the red text here doesn't make sense in this context"): what
 #: is in the way is said as ONE thing, with no pointer at a control of some other page; ``need`` names it, and the
 #: page offers the step that fits right under the buttons ('install': Turn on remote buttons).
 NOT_ON_CARD = "Remote buttons are not on this machine's card yet."
+#: PAD-2513: a Chicago Gaming machine takes them with a Write or a Send only
+NOT_ON_CGC = ("Remote buttons are not on this machine yet. Tick Remote buttons on the Network tab for this machine's "
+              'project, then Write or Send.')
 NOT_ANSWERING = ("Remote buttons are on this machine's card, but its game is not answering them. If the machine "
                  'has just started, give it a minute.')
 DOOR_CLOSED = 'The coin door is closed: open it and the buttons work, as the real ones do.'
@@ -769,22 +809,27 @@ DOOR_CLOSED = 'The coin door is closed: open it and the buttons work, as the rea
 
 def parse_status(text):
     """``dict(ready, door_open, reason, need)`` from :data:`STATUS`'s answer.  ``need`` is what is in the way:
-    ``'install'`` (the card has no remote buttons), ``'wait'`` (it has, the game is not answering them),
+    ``'install'`` (the card has no remote buttons), ``'build'`` (the same, where only a Write or Send puts them on), ``'wait'`` (it has, the game is not answering them),
     ``'door'`` (the coin door is closed) or ``''``."""
-    up, state, card, platform = None, None, None, SPIKE2
+    up, state, card, never, platform = None, None, None, False, SPIKE2
     for line in (text or '').splitlines():
         a = line.split()
         if a == ['plat', 'spike3']:
             platform = SPIKE3
+        elif a == ['plat', 'cgc']:
+            platform = CGC
         elif len(a) == 2 and a[0] == 'up' and a[1].isdigit():
             up = int(a[1])
         elif len(a) == 2 and a[0] == 'card':
-            card = a[1] == 'on'
+            card, never = a[1] == 'on', a[1] == 'never'
         elif len(a) == 2 and a[0].isdigit() and len(a[1]) == 16:
             state = a
     if state is None or up is None or up - int(state[0]) > 300:
         if card:
             return dict(ready=False, door_open=False, reason=NOT_ANSWERING, need='wait', platform=platform)
+        if platform == CGC:
+            return dict(ready=False, door_open=False, reason=ssh_cgc.BUTTONS_REFUSED if never else NOT_ON_CGC,
+                        need='build', platform=platform)
         return dict(ready=False, door_open=False, reason=NOT_ON_CARD, need='install', platform=platform)
     try:
         word = bytes.fromhex(state[1])
@@ -810,7 +855,7 @@ def press_script(names, hold_cs=HOLD_CS, platform=SPIKE2):
         mask |= 1 << where[name]
     hold = max(5, min(int(hold_cs), 250))
     return ('read u _ < /proc/uptime; u=${u%%.*}${u#*.}; echo "%x $((u + %d)) %d %d" > %s'
-            % (mask, hold, door_bit, DOOR_OPEN, CTL))
+            % (mask, hold, door_bit, DOOR_OPEN, CTL_CGC if platform == CGC else CTL))
 
 
 def status(machine):

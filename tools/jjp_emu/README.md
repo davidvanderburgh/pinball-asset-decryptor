@@ -496,7 +496,8 @@ one guarded line in `rungame.sh` after `runonce.sh`); image 1 goes into root B
 byte for byte; a copy of JJP's own installer on the stick, `/jjp/pad_install.sh`,
 restores root B from the second image's pieces (`sda5.ext4-ptcl-img.gz.a?`)
 instead of from a second copy of the first, and both boot configs name that
-copy. Perm A is shared, so settings and scores are one set. The design and its
+copy. Perm A is shared, so settings and scores are one set unless an image keeps its
+own (`--own-scores`, `--hiscores`; MULTIBOOT.md). The design and its
 invariants are the old jjp multiboot plan notes; the mechanics are in the tool's
 own docstring; the hook is `tools/spike2_emu/codeselect/padselect.sh` (item
 115) and the selector `make PLATFORM=jjp` there (item 114).

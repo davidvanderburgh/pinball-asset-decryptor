@@ -184,6 +184,8 @@ static void prh_say(const char *l)
 struct pr_lrow;
 static const struct pr_lrow *prh_levels(int i);
 static int prh_coop(void);
+static int prh_idle(void);
+static int prh_cvd(void);
 #include "padrules.h"
 #include "padrules_data.h"
 

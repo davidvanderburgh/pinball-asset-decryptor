@@ -253,13 +253,47 @@ def set_launch(assets_dir, on, script=LAUNCH):
     return True
 
 
-def refresh(assets_dir, log=None):
-    """Build the project's video mode for the card (above), or clear what an earlier build left when it has none.
-    Returns the slug built, or "". Raises :class:`CGCVideoModeError` naming what stops it."""
+def compile_first(assets_dir, slugs, say, where="on a card"):
+    """The project's first video mode, compiled for a dots display: what goes in the card, whatever carries it there
+    (Pedretti's write too, PAD-2510: *where* says so). Raises :class:`CGCVideoModeError` naming what stops it."""
     from ...core.video_mode import document as D
     from ...core.video_mode import dots as DT
     from ...core.video_mode import pack as PK
     from ...core.video_mode import pays as PAYS
+    from ..stern import video_mode_build as VMB
+    slug = slugs[0]
+    if len(slugs) > 1:
+        say("Video modes: only one goes %s. %s is in, %s left out." % (where, slug, ", ".join(slugs[1:])), "warning")
+    md = os.path.join(assets_dir, MODES_DIR, slug)
+    try:
+        doc = D.load(os.path.join(md, DOC_FILE))
+    except Exception as e:                                   # noqa: BLE001 - the person's words for any broken file
+        raise CGCVideoModeError("video mode %s: its video_mode.json does not load (%s)" % (slug, e)) from None
+    comp, font_files = VMB.compile_for_machine(md, doc)
+    if not comp.ok:
+        raise CGCVideoModeError("video mode %s cannot go %s: %s" % (slug, where, "; ".join(comp.problems[:6])))
+    try:
+        pk = PK.pack(md, doc, "dots")
+        if not pk.report.get("ok", True):
+            raise CGCVideoModeError("video mode %s is over a dot-matrix machine's budget: %s" % (
+                slug, "; ".join(str(p) for p in pk.report.get("problems", [])[:4])))
+    except CGCVideoModeError:
+        raise
+    except Exception as e:                                   # noqa: BLE001 - the cost check never breaks a build
+        say("Video mode %s: its cost could not be checked (%s) - built without it." % (slug, e), "warning")
+    pays = PAYS.compile_pays(doc)
+    if pays.problems:
+        raise CGCVideoModeError("video mode %s cannot go %s: what it pays %s" % (
+            slug, where, "; ".join(w for _p, w in pays.problems[:4])))
+    pset = DT.picture_set(VMB.pictures(md, doc, comp, font_files))
+    blob = DT.set_blob(pset)
+    return {"slug": slug, "title": doc.get("title") or slug, "pack": comp.pack, "set": blob, "pictures": len(pset),
+            "pays": pays, "band_top": DT.band_top(doc), "bands": DT.phase_bands(doc, comp.names.get("phases"))}
+
+
+def refresh(assets_dir, log=None):
+    """Build the project's video mode for the card (above), or clear what an earlier build left when it has none.
+    Returns the slug built, or "". Raises :class:`CGCVideoModeError` naming what stops it."""
     from ..stern import video_mode_build as VMB
     say = log or (lambda *a, **k: None)
     gen = os.path.join(assets_dir, *GEN_DIR.split("/"))
@@ -275,33 +309,8 @@ def refresh(assets_dir, log=None):
         raise CGCVideoModeError(
             "Video modes play on %s so far; this card's game (%s) is not mapped yet." % (
                 _and(mapped_games()), rom or "no Williams ROM found"))
-    slug = slugs[0]
-    if len(slugs) > 1:
-        say("Video modes: one plays on a card; %s goes on, %s left off." % (slug, ", ".join(slugs[1:])), "warning")
-    md = os.path.join(assets_dir, MODES_DIR, slug)
-    try:
-        doc = D.load(os.path.join(md, DOC_FILE))
-    except Exception as e:                                   # noqa: BLE001 - the person's words for any broken file
-        raise CGCVideoModeError("video mode %s: its video_mode.json does not load (%s)" % (slug, e)) from None
-    comp, font_files = VMB.compile_for_machine(md, doc)
-    if not comp.ok:
-        raise CGCVideoModeError("video mode %s cannot go on a card: %s" % (slug, "; ".join(comp.problems[:6])))
-    try:
-        pk = PK.pack(md, doc, "dots")
-        if not pk.report.get("ok", True):
-            raise CGCVideoModeError("video mode %s is over a dot-matrix machine's budget: %s" % (
-                slug, "; ".join(str(p) for p in pk.report.get("problems", [])[:4])))
-    except CGCVideoModeError:
-        raise
-    except Exception as e:                                   # noqa: BLE001 - the cost check never breaks a build
-        say("Video mode %s: its cost could not be checked (%s) - built without it." % (slug, e), "warning")
-    pays = PAYS.compile_pays(doc)
-    if pays.problems:
-        raise CGCVideoModeError("video mode %s cannot go on a card: what it pays %s" % (
-            slug, "; ".join(w for _p, w in pays.problems[:4])))
-    pset = DT.picture_set(VMB.pictures(md, doc, comp, font_files))
-    blob = DT.set_blob(pset)
-    title = doc.get("title") or slug
+    m = compile_first(assets_dir, slugs, say)
+    slug, title = m["slug"], m["title"]
     if os.path.isdir(gen):
         shutil.rmtree(gen)
     eng = VMB.engine_dir()
@@ -312,12 +321,11 @@ def refresh(assets_dir, log=None):
     # PAD-1796: the health counts and crash records, the same C as the other makers' runtimes
     shutil.copyfile(HEALTH_H, os.path.join(gen, "include", "padvm_health.h"))
     _write(os.path.join(gen, "include", "vmc_data.h"),
-           data_text(slug, title, t, comp.pack, blob, DT.band_top(doc), DT.phase_bands(doc, comp.names.get("phases")),
-                     pays))
+           data_text(slug, title, t, m["pack"], m["set"], m["band_top"], m["bands"], m["pays"]))
     _write(os.path.join(gen, "pad_video_modes.c"), SOURCE)
     _write(os.path.join(gen, "include", "build.json"), json.dumps(
-        {"slug": slug, "game": t["game"], "rom": rom, "pack_bytes": len(comp.pack), "dots_set_bytes": len(blob),
-         "pictures": len(pset)}, indent=1) + "\n")
+        {"slug": slug, "game": t["game"], "rom": rom, "pack_bytes": len(m["pack"]),
+         "dots_set_bytes": len(m["set"]), "pictures": m["pictures"]}, indent=1) + "\n")
     for script in launch_scripts(assets_dir, t):
         set_launch(assets_dir, True, script)
     if t.get("lit"):
@@ -325,7 +333,7 @@ def refresh(assets_dir, log=None):
     else:
         when = "on %s" % lit_rule(t)
     say("Video mode %s: built for %s (%d bytes of pack, %d pictures as dots, %d bytes); it starts %s." % (
-        slug, t["game"], len(comp.pack), len(pset), len(blob), when), "info")
+        slug, t["game"], len(m["pack"]), m["pictures"], len(m["set"]), when), "info")
     return slug
 
 

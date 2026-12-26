@@ -12,6 +12,7 @@ import { useNs } from "../core/store.js";
 import { SaveStates } from "../core/savestates.js";
 import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
 import { CacheModal } from "./emulate_ap.js";
+import { MachineReplay } from "./emulate_mreplay.js";
 
 export const css = true;
 
@@ -52,6 +53,7 @@ export default function EmulatePB() {
         ${s.title_note ? html`<${Note} kind="info">${s.title_note}<//>` : null}
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
         ${s.save_states ? html`<${SaveStates} ns="emulate_pb" s=${s} />` : null}
+        ${s.mreplay && s.rig_ok ? html`<${MachineReplay} s=${s} ns="emulate_pb" />` : null}
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns="emulate_pb" s=${s} />

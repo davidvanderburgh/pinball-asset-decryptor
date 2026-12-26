@@ -13,9 +13,12 @@ control file and state file. PAD-2151: the game's clock there runs at the replay
 offers the same speeds and jump as for a Spike 2 game.
 
 The Emulate Spooky tab has the same card (PAD-1806, :class:`SpookyMachineReplayMixin`): the logs are the pad_logs
-folder PAD's Spooky runtime puts on the machine's USB stick, the replay boots the update the machine ran
-(tools/spooky_emu/spkreplayrun.sh, spkreplay.py) and, as a Spooky game runs at its own speed, it pauses and stops
-but has no speeds and no jump.
+folder PAD's Spooky runtime puts on the machine's USB stick, and the replay boots the update the machine ran
+(tools/spooky_emu/spkreplayrun.sh, spkreplay.py).
+
+PAD-2376: American Pinball, Barrels of Fun, Dutch Pinball and Pinball Brothers have it too
+(emulate_replay_makers.py, on tools/replay/replayrun.sh). Every maker's replay runs on the replay's clock
+(tools/replay/padspeed.c), so every card has the speeds, Pause and Jump.
 
 State: the ``mreplay`` key of the tab's namespace, one dict.
 """
@@ -34,7 +37,7 @@ from ..plugins.stern import mode_tryit as MT
 from .emulate_clip import ClipMixin
 from .tabs.base import rpc
 
-#: the speeds the card offers (a Spike 2 or Spike 3 game's replay; PAD-2151 brought them to Spike 3)
+#: the speeds the card offers
 SPEEDS = (0.5, 1.0, 2.0, 4.0)
 #: PAD-1804: a game played on a Spike 3 machine is replayed by the Spike 3 rig's script, beside the Spike 2 rig's
 S3_REPLAY = "../spike3_emu/s3replay.sh"
@@ -206,16 +209,33 @@ def report(rec, out, trace_name="pad_input_trace", mode_name="mode.log", convert
 
 def offered(mfr):
     """Whether *mfr*'s Emulate tab can replay a game recorded on a machine."""
-    # parity: PAD-2376 the other makers' Emulate tabs have no replay card yet
+    # parity: PAD's modes record the games, and only these makers' and eras' modes do (scripts/parity.py CANT)
     if getattr(mfr, "key", "") == "stern":
         return getattr(mfr, "current_era", "") in ("spike2", "spike3")
-    return getattr(mfr, "key", "") in ("jjp", "spooky")
+    return getattr(mfr, "key", "") in ("jjp", "spooky") + tuple(MRP.LOGGED_MAKERS)
 
 
 def speeds_offered(mfr):
     """Whether that replay can run faster, or jump to a moment of the game."""
-    # parity: PAD-2376 a JJP or Spooky game replays at its own speed
-    return offered(mfr) and getattr(mfr, "key", "") == "stern"
+    return offered(mfr)
+
+
+def maker_of(logs):
+    """The maker key of *logs* (:func:`machine_replay.read_logs`)."""
+    maker = getattr(logs, "maker", "") or ""
+    if maker == "jjp" or maker in MRP.LOGGED_MAKERS:
+        return maker
+    return "spooky" if MRP.is_spooky(logs) else "stern"
+
+
+def wrong_maker(logs, key):
+    """What the card of the *key* tab says about *logs* of another maker's machine, or ""."""
+    maker = maker_of(logs)
+    if maker == key:
+        return ""
+    name = {"jjp": "Jersey Jack", "spooky": "Spooky", "stern": "Stern"}.get(maker) or MRP.LOGGED_MAKERS[maker]["name"]
+    return ("These logs are from %s %s machine. Pick %s at the top, then replay them on its Emulate tab."
+            % ("an" if name[0] in "AEIOU" else "a", name, name))
 
 
 class MachineReplayMixin(ClipMixin):
@@ -233,16 +253,13 @@ class MachineReplayMixin(ClipMixin):
         self._clip_init()
         self._mr_push()
 
-    #: a Spooky game's card: no speeds, no jump (SpookyMachineReplayMixin)
-    _MR_SPOOKY = False
+    #: whose games this card plays, and what they boot from, for the card's words: a "card" image, an "update" file
+    #: with the logs from Grab logs, or an update with the logs from a "usb" stick (Spooky)
+    _MR_MAKER, _MR_KIND = "stern", "card"
 
     def _mr_push(self, **kw):
         self._mr.update(kw)
-        # A Spooky game (PAD-1806) runs at its own speed; its card says so itself. A Spike 3 game's clock follows the
-        # replay's speed (PAD-2151), as a Spike 2 game's does.
-        fixed = self._MR_SPOOKY
-        self.set(mreplay=dict(self._mr, speeds=[] if fixed else list(SPEEDS), jump=not fixed,
-                              spooky=self._MR_SPOOKY))
+        self.set(mreplay=dict(self._mr, speeds=list(SPEEDS), kind=self._MR_KIND))
 
     def _mr_ask(self):
         return self.window.ask_open("emulate_machine_logs", "Pick the logs zip from the machine",
@@ -275,9 +292,9 @@ class MachineReplayMixin(ClipMixin):
     def _mr_read(self, path, logs, why):
         if path != self._mr["zip"]:
             return
-        if logs is not None and logs.maker == "jjp":         # PAD-1805
-            logs, why = None, ("These logs are from a Jersey Jack machine. Pick Jersey Jack at the top, then "
-                               "replay them on its Emulate tab.")
+        other = wrong_maker(logs, self._MR_MAKER) if logs is not None else ""
+        if other:
+            logs, why = None, other
         self._mr_logs = logs
         games = [dict(i=g.index, label=g.label()) for g in (logs.games if logs else [])]
         self._mr_push(games=games, why=why, busy=False)
@@ -354,7 +371,7 @@ class MachineReplayMixin(ClipMixin):
         try:
             os.makedirs(out, exist_ok=True)
             stage, modes = self._mr_stage(g, os.path.join(base, "stage"))
-            MRP.build_recording(self._mr_logs, g, rec, _wsl(self._mr["card"]), modes_dir=stage)
+            MRP.build_recording(self._mr_logs, g, rec, self._mr_boots(self._mr["card"]), modes_dir=stage)
         except (OSError, ValueError, MRP.ReplayError) as e:
             self._mr_push(why="The replay could not be set up: %s" % e)
             return False
@@ -371,7 +388,7 @@ class MachineReplayMixin(ClipMixin):
             self._mr_push(why="The replay could not start: %s" % e)
             return False
         self._mr_push(modes=modes, report=None, live=None, why="",
-                      run=dict(state="starting", line="Taking a free rig and booting the card…", slot=None,
+                      run=dict(state="starting", line="Taking a free rig and booting the game…", slot=None,
                                at=0, length=max(1, (g.end_ms - g.start_ms) // 1000), speed=1.0, paused=False,
                                fed=0, total=g.edges))
         proc = self._mr_proc
@@ -386,6 +403,10 @@ class MachineReplayMixin(ClipMixin):
         threading.Thread(target=read, daemon=True).start()
         self._after(POLL_MS, self._mr_poll, proc)
         return True
+
+    def _mr_boots(self, card):
+        """What the rig boots for *card*, as the rig sees it: one path, or a list of the files that go on in turn."""
+        return _wsl(card)
 
     def _mr_stage(self, g, dest):
         return modes_stage(g, dest)
@@ -570,31 +591,16 @@ def spooky_modes_stage(update, dest, try_base=None):
     return dest, "Runs PAD's mode runtime without your modes. Use Try it on the Modes tab first to compare the modes too."
 
 
-class SpookyMachineReplayMixin(MachineReplayMixin):
-    """The card on the Emulate Spooky tab (PAD-1806). Needs ``set``, ``window``, ``_post`` and the tab's update
-    file (``spooky_emulate_file_var``)."""
+class UpdateReplayMixin(MachineReplayMixin):
+    """The card of a game that boots from its update file, not from a card image: Spooky's, and
+    emulate_replay_makers.py's. Needs ``set``, ``window``, ``_post`` and ``_card``."""
 
-    _CLIP_LEAD = 1.0        # a Spooky game runs at its own speed
-
-    _MR_SPOOKY = True
     _STEPS = ((r"waiting for attract", "Booting the update; the record starts once the game is in attract."),
               (r"handing the game the record", "Replaying the machine's switches."),
               (r"the glass at the end", "Replay over; stopping the game."),
               (r"done \(rig", "Done."),
               (r"did not start", "The game did not start on the rig."),
               (r"no rig of its own", "No rig is free. Stop a run on another rig and try again."))
-
-    @staticmethod
-    def _clip_name(g):
-        from . import emulate_spooky_core as spk
-        return next((name for name, key, _files in spk.SUPPORTED if key == g.title), g.title)
-
-    def _mr_ask(self):
-        return self.window.ask_open("emulate_machine_logs", "Pick the logs from the machine's USB stick",
-                                    [("USB stick logs", "info.txt pad_input_trace *.zip"), ("All files", "*.*")])
-
-    def _card(self):
-        return (self.spooky_emulate_file_var.get() or "").strip().strip('"')
 
     def _mr_also(self, g):
         update = self._card()
@@ -608,7 +614,37 @@ class SpookyMachineReplayMixin(MachineReplayMixin):
 
     def _mr_no_card(self, g):
         return ("Pick the %s %s update file above first: the replay needs the update the machine ran."
-                % (g.title, g.version))
+                % (self._clip_name(g), g.version))
+
+    def _after(self, ms, fn, *args):
+        return self.ctx.loop.after(ms, fn, *args)
+
+    def _thread(self, fn):
+        threading.Thread(target=fn, daemon=True).start()
+
+    def _popen(self, cmd, **kw):
+        from . import rig
+        kw.setdefault("creationflags", rig.CREATE_FLAGS)
+        return subprocess.Popen(cmd, **kw)
+
+
+class SpookyMachineReplayMixin(UpdateReplayMixin):
+    """The card on the Emulate Spooky tab (PAD-1806). Needs ``set``, ``window``, ``_post`` and the tab's update
+    file (``spooky_emulate_file_var``)."""
+
+    _MR_MAKER, _MR_KIND = "spooky", "usb"
+
+    @staticmethod
+    def _clip_name(g):
+        from . import emulate_spooky_core as spk
+        return next((name for name, key, _files in spk.SUPPORTED if key == g.title), g.title)
+
+    def _mr_ask(self):
+        return self.window.ask_open("emulate_machine_logs", "Pick the logs from the machine's USB stick",
+                                    [("USB stick logs", "info.txt pad_input_trace *.zip"), ("All files", "*.*")])
+
+    def _card(self):
+        return (self.spooky_emulate_file_var.get() or "").strip().strip('"')
 
     def _mr_stage(self, g, dest):
         try_base = None
@@ -621,14 +657,3 @@ class SpookyMachineReplayMixin(MachineReplayMixin):
         from . import emulate_spooky_core as spk
         return spk.rig_cmd_root("spkreplayrun.sh", _wsl(rec), *self._mr_mode(), "--after", "8", "--out", _wsl(out),
                                 "--who", "PAD-replay", "--", "--ctl", _wsl(ctl), "--state", _wsl(state))
-
-    def _after(self, ms, fn, *args):
-        return self.ctx.loop.after(ms, fn, *args)
-
-    def _thread(self, fn):
-        threading.Thread(target=fn, daemon=True).start()
-
-    def _popen(self, cmd, **kw):
-        from . import rig
-        kw.setdefault("creationflags", rig.CREATE_FLAGS)
-        return subprocess.Popen(cmd, **kw)

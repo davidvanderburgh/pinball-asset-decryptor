@@ -67,7 +67,7 @@ if [ -n "$CLIP" ]; then
     : >> "$OUT/ctl"
     bash "$S2/cliprelay.sh" $$ "$OUT/ctl" "$CTL" "$STATE" "$OUT/state.json" &
     RELAY=$!
-    JJP_PF_PNG=${JJP_PF_PNG:-$JJP_BASE/pf_image.png} python3 -u "$S2/clipcap.py" --out "$SPOOL" --state "$STATE" --ctl "$CTL" \
+    JJP_PF_PNG=${JJP_PF_PNG:-$JJP_BASE/pf_image.png} python3 -u "$S2/clipcap.py" --out "$SPOOL" --state "$STATE" --ctl "$CTL" --jump \
         --from "${CLIP%%:*}" --to "${CLIP##*:}" --x11 "$JJP_NESTED" --x11-size "$JJP_MAIN_MODE" \
         --pcm "$SPOOL/sound.*.wav" --pcm-fmt "$SPOOL/sound.fmt" --lamps "$HERE/jjpcliplamps" > "$OUT/clip.log" 2>&1 &
     CLIPPER=$!

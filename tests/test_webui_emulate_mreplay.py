@@ -102,7 +102,7 @@ def test_spooky_card_replays_a_stick_game(tmp_path, monkeypatch):
     with web_app(tmp_path, mfr="spooky") as w:
         svc = w.window.service(ns)
         st = lambda: w.state(ns).get("mreplay") or {}               # noqa: E731
-        assert st()["spooky"] is True and st()["speeds"] == []
+        assert st()["kind"] == "usb" and st()["speeds"] == [0.5, 1.0, 2.0, 4.0]
         w.run(lambda: svc.spooky_emulate_file_var.set(str(upd)))
         monkeypatch.setattr("pinball_decryptor.webui.emulate_replay.replay_dir", lambda: str(tmp_path / "replays"))
         monkeypatch.setattr(svc, "_mr_stage", lambda g, dest: (None, "runtime alone"))

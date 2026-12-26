@@ -160,7 +160,7 @@ def test_the_emulate_card_replays_a_spike3_game_on_its_rig(tmp_path, monkeypatch
         w.call(NS + ".mreplay_select", 0)
         r = _mr(w)
         # PAD-2151: a Spike 3 game's replay has the speeds and the jump a Spike 2 one has
-        assert r["platform"] == "spike3" and r["speeds"] == [0.5, 1.0, 2.0, 4.0] and r["jump"] is True
+        assert r["platform"] == "spike3" and r["speeds"] == [0.5, 1.0, 2.0, 4.0] and r["kind"] == "card"
         assert r["card"] == str(card)
         assert w.call(NS + ".mreplay_start") is True
         cmd = " ".join(str(c) for c in cmds[0])

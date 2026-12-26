@@ -33,6 +33,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, load_audio_ctl,
                                   windows_python,
                                   share_distro)
 from ..box_saves import BoxSavesMixin
+from ..emulate_replay_makers import DPMachineReplayMixin
 from .base import TabService, rpc
 
 INTRO = ("Run a Dutch Pinball game on this PC - The Big Lebowski or Alice's "
@@ -72,7 +73,7 @@ CELLS = (
 )
 
 
-class EmulateDPTab(BoxSavesMixin, RigTabMixin, TabService):
+class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService):
     ns = "emulate_dp"
     key = "Emulate DP"
     label = "Emulate"
@@ -116,6 +117,7 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, TabService):
         else:
             note = ""
         self._init_box_saves()
+        self._mr_init()     # PAD-2376: Replay a machine game (emulate_replay_makers.py)
         self.set(intro=INTRO, img_tip=IMG_TIP, zip_tip=ZIP_TIP,
                  sound_tip=SOUND_TIP, switches_tip=SWITCHES_TIP,
                  platform=sys.platform, rig_ok=ok,

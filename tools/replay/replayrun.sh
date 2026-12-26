@@ -123,7 +123,7 @@ if [ -n "$CLIP" ]; then
         RELAY=$!
     fi
     rr_clip
-    python3 -u "$S2/clipcap.py" --out "$SPOOL" --state "$SPOOL/state" --ctl "$SPOOL/ctl" \
+    python3 -u "$S2/clipcap.py" --out "$SPOOL" --state "$SPOOL/state" --ctl "$SPOOL/ctl" --jump \
         --from "${CLIP%%:*}" --to "${CLIP##*:}" ${CLIPARGS[@]+"${CLIPARGS[@]}"} > "$OUT/clip.log" 2>&1 &
     CLIPPER=$!
 fi

@@ -36,6 +36,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
 from ..box_saves import BoxSavesMixin
+from ..emulate_replay_makers import APMachineReplayMixin
 from .base import TabService, rpc
 
 INTRO = ("Run an American Pinball game on this PC - Houdini, Oktoberfest, "
@@ -71,7 +72,7 @@ CELLS = (
 )
 
 
-class EmulateAPTab(BoxSavesMixin, RigTabMixin, TabService):
+class EmulateAPTab(BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService):
     ns = "emulate_ap"
     key = "Emulate AP"
     label = "Emulate"
@@ -115,6 +116,7 @@ class EmulateAPTab(BoxSavesMixin, RigTabMixin, TabService):
         else:
             note = ""
         self._init_box_saves()
+        self._mr_init()     # PAD-2376: Replay a machine game (emulate_replay_makers.py)
         self.set(intro=INTRO, pkg_tip=PKG_TIP, volume_tip=VOLUME_TIP,
                  switches_tip=SWITCHES_TIP, platform=sys.platform, rig_ok=ok,
                  go_label="Start", go_enabled=ok, busy=False, go_busy=False,

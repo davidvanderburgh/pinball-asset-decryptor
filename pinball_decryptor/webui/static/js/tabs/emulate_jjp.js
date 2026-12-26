@@ -5,14 +5,14 @@ import { html, PageHead, Card, Button, PathField, Field, Seg, Chip, Note, Select
 import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
-import { clock, ClipPart, LogSide } from "./mreplay_shared.js";
+import { clock, ClipPart, LogSide, RunControls, speedText } from "./mreplay_shared.js";
 
 export const css = true;
 
 // ------------------------------------------- replay a machine game (PAD-1805)
 const MR_TIP = "Plays a game from your machine again on this PC. Grab logs on the Network tab brings back "
   + "every switch of the machine's last games. Pick that zip and a game: the rig starts the same game version "
-  + "with the machine's settings and gets each switch at the moment it happened. It runs at normal speed.";
+  + "with the machine's settings and gets each switch at the moment it happened.";
 
 function MachineReplay({ s }) {
   const r = s.mreplay || {};
@@ -51,7 +51,8 @@ function MachineReplay({ s }) {
       </div>
       ${run && !clipping ? html`<div class="stack">
         <span class="small">${run.line}</span>
-        <span class="small muted">${clock(run.at)} of ${clock(run.length)} · ${run.fed} of ${run.total} switch changes</span>
+        <span class="small muted">${clock(run.at)} of ${clock(run.length)} · ${run.fed} of ${run.total} switch changes${speedText(run)}${run.paused ? " · paused" : ""}</span>
+        <${RunControls} r=${r} go=${(what, ...a) => call(`emulate_jjp.${what}`, ...a)} />
       </div>` : null}
       ${clip && r.sel != null ? html`<${ClipPart} c=${clip} ns="emulate_jjp" ready=${!!r.iso} busy=${live} />` : null}
       ${rep ? html`<div class="stack">

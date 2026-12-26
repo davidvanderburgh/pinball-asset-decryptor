@@ -154,7 +154,7 @@ if [ -n "$CLIP" ]; then
     NS=()
     [ -n "$PROC" ] && NS=(--netns "$(cat "$PRIG/game.pid")")
     SPK_LAMPS_RIG=$RIG SPK_LAMPS_PROC=$PROC SPP_ROOT=$PROOT python3 -u "$S2/clipcap.py" --out "$SPOOL" \
-        --state "$SPOOL/state" --ctl "$SPOOL/ctl" --from "${CLIP%%:*}" --to "${CLIP##*:}" \
+        --state "$SPOOL/state" --ctl "$SPOOL/ctl" --jump --from "${CLIP%%:*}" --to "${CLIP##*:}" \
         --x11 "$(cat "$RIG/display")" --x11-size "$(cat "$RIG/window")" ${NS[@]+"${NS[@]}"} \
         --pcm "$SPOOL/sound.*.wav" --pcm-fmt "$SPOOL/sound.fmt" --lamps "$T/spkcliplamps" > "$OUT/clip.log" 2>&1 &
     CLIPPER=$!

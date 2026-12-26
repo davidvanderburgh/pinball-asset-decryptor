@@ -87,9 +87,9 @@ def test_the_app_offers_on_0_98_what_the_rig_proved():
 
 
 def test_the_sound_carriers_are_the_rig_census():
-    assert Acc.SPEAK_CARRIERS_A64["star_wars_2025_le_0_98_spike3"] == (233, 282, 624, 703, 99)
+    assert Acc.carrier_calls(MP.profiles()["star_wars_2025_le_0_98_spike3"]) == (233, 282, 624, 703, 99)
     old = Acc.SPEAK_CARRIERS_A64["star_wars_2025_le_0_96_spike3"]
-    assert all(0 < n - o <= 2 for n, o in zip(Acc.SPEAK_CARRIERS_A64["star_wars_2025_le_0_98_spike3"], old))
+    assert all(0 < n - o <= 2 for n, o in zip(Acc.carrier_calls(MP.profiles()["star_wars_2025_le_0_98_spike3"]), old))
 
 
 def _program():

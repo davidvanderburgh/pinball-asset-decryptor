@@ -324,6 +324,8 @@ def own_sounds(project, modes, reader, game_raw, prof, log=None, code=()):
         log("Modes: the modes' own sounds are not put on this card: %s." % e, "warning")
         return [], {}
 
+    from . import mode_sounds as MS
+    seconds = {slug: getattr(spec, "seconds", 0) for slug, spec in modes}
     used, adds, taken, p2s = [], [], [], []
     mine = {}                           # slug -> carriers this mode already took (distinct within one)
     for e in wanted:
@@ -344,7 +346,8 @@ def own_sounds(project, modes, reader, game_raw, prof, log=None, code=()):
         taken.append((flags, param))
         p2 = W.free_param2(img.records, ("%s|%s|%d" % (e["slug"], e["key"], req)).encode(), p2s)
         p2s.append(p2)
-        nr = W.NewRecord(e["wav"], rec.channels, flags, param, p2)
+        loop = MS.bed_min_frames(seconds.get(e["slug"], 0), rec.frames) if e.get("music") else 0
+        nr = W.NewRecord(e["wav"], rec.channels, flags, param, p2, loop, rec.frames)
         adds.append(nr)
         mine.setdefault(e["slug"], []).append(req)
         u = {"slug": e["slug"], "name": e["name"], "key": e["key"], "request": req,

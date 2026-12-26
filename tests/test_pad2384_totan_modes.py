@@ -229,13 +229,30 @@ def test_the_button_checks_and_goes_to_write(project, port, monkeypatch):
     assert shown == ["bad"]
 
 
-def test_there_is_no_try_it():
-    from pinball_decryptor.webui import modes_proc
-    with pytest.raises(ValueError, match="no emulator"):
-        modes_proc.PgModesMixin.pgm_try(types.SimpleNamespace())
-    js = os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "modes_jjp.js")
-    with open(js, encoding="utf-8") as f:
-        assert "(j.build || {}).no_try ? null" in f.read()
+def test_try_it_plays_the_projects_program_with_the_modes_in(project, port, monkeypatch, tmp_path):
+    """PAD-2510: Try it hands the picked update to the Emulate tab, with a folder holding its program with the modes."""
+    from pinball_decryptor.webui import emulate_pedretti_core as core, modes_proc
+    _go, tab, shown = _tab(project, monkeypatch)
+    _add_modes()
+    started, picked = [], [""]
+    tab._pgm_try_base = lambda: str(tmp_path / "try")
+    tab.window.service = lambda key: types.SimpleNamespace(
+        key=key, file_path=lambda: picked[0], launch_file=lambda f, mods_dir: started.append((f, mods_dir)) or True)
+    go = lambda: modes_proc.PgModesMixin.pgm_try(tab)                                       # noqa: E731
+    with pytest.raises(ValueError, match="Pick the update"):
+        go()
+    picked[0] = str(tmp_path / "update.zip")
+    (tmp_path / "update.zip").write_bytes(b"x")
+    with pytest.raises(ValueError, match="another file"):
+        go()
+    monkeypatch.setattr(core, "supported_file", lambda p: True)
+    before = (project / "update" / "pp").read_bytes()
+    assert go() is True and shown == ["emulate_pedretti"]
+    assert started == [(picked[0], str(tmp_path / "try"))]
+    made = (tmp_path / "try" / "pp").read_bytes()
+    assert made.endswith(MK.MARK) and b"SHOT RUSH" in made
+    assert (project / "update" / "pp").read_bytes() == before
+    assert "no_try" not in open(modes_proc.__file__, encoding="utf-8").read()
 
 
 def test_the_help_and_the_install_note_are_this_games():

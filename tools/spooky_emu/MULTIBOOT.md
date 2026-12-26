@@ -212,3 +212,9 @@ Halloween's own code on the Ultraman board to its attract (Compass International
 Ultraman's seven /game files kept in pad/home_ultraman and Halloween's scores seeded from its
 build; the countdown booted it again; LEFT + START booted Ultraman with its own files back
 and Halloween's kept.
+
+## The network at the menu (PAD-2500)
+
+On, wired. The base images of Looney Tunes and Beetlejuice (2026.04.10) start `networking.service`, whose
+`/etc/network/interfaces` has `allow-hotplug enp1s0` with DHCP; Beetlejuice has NetworkManager too. Rick and Morty has
+no network of its own, menu or not; PAD's remote access gives it DHCP at start-up. The others' images were not read.

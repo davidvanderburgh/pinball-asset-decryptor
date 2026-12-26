@@ -164,7 +164,7 @@ def test_the_size_tip_does_not_overpromise():
     """Longer sounds are trimmed, videos are refused before the encode, an
     update that won't fit is built whole, and what can't be sized ahead can
     still stop the copy: the tip says each, and not "instead of failing"."""
-    tip = dict(HELP_CONTENT["Write"])["SD card size (Stern Spike 2)"]
+    tip = dict(HELP_CONTENT["Write"])["SD card size (Stern Spike 2 and Spike 3)"]
     assert "instead of failing at the end" not in tip
     assert "Longer sounds are trimmed" in tip
     assert "built from the original instead" in tip
@@ -177,7 +177,7 @@ def test_help_never_says_a_refused_build_encoded_nothing():
     it had to; only the card image is sure to be untouched, and the help
     says a video still to be converted is counted once it is."""
     size = plain(render(dict(HELP_CONTENT["Replace Video"])["Size limits"]))
-    tip = dict(HELP_CONTENT["Write"])["SD card size (Stern Spike 2)"]
+    tip = dict(HELP_CONTENT["Write"])["SD card size (Stern Spike 2 and Spike 3)"]
     for text in (size, tip):
         assert "before anything is encoded" not in text
         assert "efore anything is written to the card image" in text

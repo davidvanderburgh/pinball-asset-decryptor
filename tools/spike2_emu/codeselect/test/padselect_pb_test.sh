@@ -98,6 +98,10 @@ tests() {
     mkdir -p "$B/files/3.0"; cp "$B/files/2.0/"*prog "$B/files/3.0/"; echo "3.0 x" > "$B/builds.txt"
     sed -i 's/^image=2.0/image=3.0/' "$B/images.conf"; start 1
     check "a version taken out leaves only its settings" '[ "$(ls "$W")" = nvram ] && [ "$(cat "$W/nvram/scores")" = two ] && [ -x "$M/game/demo-3.0/pinprog" ]'
+    cp -r "$B/files/3.0" "$B/files/4.0"; echo three > "$M/game/demo-3.0/nvram/scores"
+    echo "4.0 x" > "$B/builds.txt"; echo "4.0 3.5 3.0" > "$B/carry.txt"; sed -i 's/^image=3.0/image=4.0/' "$B/images.conf"; start 1
+    check "an updated version goes on with its own scores" '[ "$(cat "$M/game/demo-4.0/nvram/scores")" = three ]'
+    rm "$B/carry.txt"
     rm -rf "${B:?}/files"; echo "3.0 later" > "$B/builds.txt"; start 1
     check "a version that cannot be made: the first game" '[ "$(out)" = "vidprog 1.0 -2 one;pinprog 1.0 -o log one;" ]'
     rm "$B/dpselect"; start 1

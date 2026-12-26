@@ -316,6 +316,25 @@ TITLES_A64 = {
     # scores' words were all in the captured sound, each on its carrier.
     ("ac_dc_remastered", "0.87"): Carriers(key_mask=0, calls=(324, 332, 423, 355, 385), music=(107,),
                                            status="census", swap=True),
+    # PAD-2505: the calls are the ones the spoken scores ride (accessibility.SPEAK_CARRIERS_A64 had them until now). The
+    # music: a request of one stereo sound that no other request names, over 8 s, at the priority the game's own music
+    # has, longest first (s3carriers.py music). None was heard in the title's rig census (attract and a game with every
+    # playfield switch pressed). Proven 2026-12-26 (rig, hidden, muted, partsproof.sh): a mode's start, shot and end
+    # tones, and its music from the mode's start to its end, were in the captured sound.
+    ("fallout_le", "0.83"): Carriers(key_mask=0, calls=(1336, 1330, 1328, 1333, 1334), music=(829, 826, 825, 828),
+                                    status="census", swap=True),
+    ("pokemon_le", "0.88"): Carriers(key_mask=0, calls=(495, 492, 521, 659, 550), music=(93, 99, 95, 115),
+                                    status="census", swap=True),
+    ("pokemon_pro", "0.88"): Carriers(key_mask=0, calls=(495, 492, 521, 659, 550), music=(93, 99, 95, 115),
+                                     status="census", swap=True),
+    ("star_wars_2025_le", "0.98"): Carriers(key_mask=0, calls=(233, 282, 624, 703, 99), music=(446, 447, 420, 418),
+                                           status="census", swap=True),
+    ("star_wars_2025_pro", "0.98"): Carriers(key_mask=0, calls=(233, 282, 624, 703, 99), music=(446, 447, 420, 418),
+                                            status="census", swap=True),
+    ("transformers_mtmte_le", "1.00"): Carriers(key_mask=0, calls=(900, 898, 874, 907, 1091), music=(508, 512, 509, 514),
+                                               status="census", swap=True),
+    ("walking_dead_remastered_le", "0.95"): Carriers(key_mask=0, calls=(651, 830, 110, 251, 104), music=(164, 103, 133, 128),
+                                                    status="census", swap=True),
 }
 
 

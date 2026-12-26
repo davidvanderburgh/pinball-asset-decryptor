@@ -16048,5 +16048,9 @@
 "these modes in the emulator, without writing an update": "diese Modi im Emulator, ohne ein Update zu schreiben",
 "Pick the game's update (`update.zip`): the one from Pedretti Gaming, or one you built with this app. The file is only read.": "Wählen Sie das Update des Spiels (`update.zip`): das von Pedretti Gaming oder eines, das Sie mit dieser App erstellt haben. Die Datei wird nur gelesen.",
 "The unpacked game is kept, so the same file starts quickly again. **Cache…** beside Browse… shows and deletes them.": "Das entpackte Spiel bleibt erhalten, damit dieselbe Datei wieder schnell startet. **Cache…** neben Durchsuchen… zeigt und löscht sie.",
-"the game's `update.zip`": "die `update.zip` des Spiels"
+"the game's `update.zip`": "die `update.zip` des Spiels",
+"**Allow save states**, ticked before you start a game, lets you save the running game and load it later. Windows only.\n- **Save now** and **Load** are on the tab.\n- The processor draws a game started this way, so 3D graphics run slower. Untick it for full speed.": "**Speicherstände erlauben**: Vor dem Start angehakt, kannst du das laufende Spiel speichern und später laden. Nur unter Windows.\n- **Jetzt speichern** und **Laden** sind auf dem Tab.\n- Ein so gestartetes Spiel wird vom Prozessor gezeichnet, deshalb läuft 3D-Grafik langsamer. Für volle Geschwindigkeit den Haken entfernen.",
+"- On by default.": "- Standardmäßig an.",
+"- Off by default. A game split over several screens can't be saved.": "- Standardmäßig aus. Ein auf mehrere Bildschirme geteiltes Spiel kann nicht gespeichert werden.",
+"- Off by default. Rob Zombie, Domino's and The Jetsons can't be saved.": "- Standardmäßig aus. Rob Zombie, Domino's und The Jetsons können nicht gespeichert werden."
 }

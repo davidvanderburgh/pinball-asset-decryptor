@@ -6367,3 +6367,26 @@ GENERAL_CONTENT = [
      "The progress dots and log at the bottom follow every job. Right-click the log "
      "to copy text for a bug report."),
 ]
+
+
+# Save states on the six PC-program emulators (PAD-2523).
+_BOX_SAVES = (
+    "**Allow save states**, ticked before you start a game, lets you save the "
+    "running game and load it later. Windows only.\n"
+    "- **Save now** and **Load** are on the tab.\n"
+    "- The processor draws a game started this way, so 3D graphics run slower. "
+    "Untick it for full speed.")
+_BOX_SAVES_NOTES = {
+    "Emulate DP": "- On by default.",
+    "Emulate AP": "- On by default.",
+    "Emulate PB": "- On by default.",
+    "Emulate Pedretti": "- On by default.",
+    "Emulate BoF": "- Off by default. A game split over several screens can't "
+                   "be saved.",
+    "Emulate Spooky": "- Off by default. Rob Zombie, Domino's and The Jetsons "
+                      "can't be saved.",
+}
+for _key, _note in _BOX_SAVES_NOTES.items():
+    _at = next((i for i, s in enumerate(HELP_CONTENT[_key])
+                if s[0] == "Good to know"), len(HELP_CONTENT[_key]))
+    HELP_CONTENT[_key].insert(_at, ("Save states", [_BOX_SAVES, _note]))

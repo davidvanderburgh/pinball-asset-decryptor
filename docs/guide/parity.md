@@ -165,11 +165,11 @@ The last row is how much of what could apply each platform has.
 | Shaker in a mode |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Held coils in a mode | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Emulate on a Mac | ✓ | ✓ |  | ✓ |  | ✓ |  |  | ✓ |  | ✓ | ✓ | ✓ |  | ✓ |  |  |
-| Emulator save states |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
+| Emulator save states | ✓ | ✓ | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 83% | 82% | 27% | 70% | 14% | 83% | 83% | 57% | 83% | 14% | 85% | 97% | 100% | 61% | 97% | 14% | 33% |
+| **Share of what applies** | 84% | 83% | 27% | 70% | 14% | 84% | 84% | 59% | 84% | 14% | 86% | 97% | 100% | 61% | 97% | 14% | 33% |
 
 Why a cell is · (can't apply there):
 
@@ -187,6 +187,7 @@ Why a cell is · (can't apply there):
 - **Editions**: it is an EDITION row in the service menu of Stern's own Spike 2 and Spike 3 games.
 - **Best size for every clip**: it works out how much video memory a clip takes, and only the video chip in Spike 2 machines has been measured.
 - **Wi-Fi options**: they fix Spike 2's own system and its USB Wi-Fi drivers; no other machine has been measured.
+- **Emulator save states** (JJP): the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live licence from its USB key, so a running game can't be frozen (PAD-2523).
 - **Remote buttons** (Pedretti): their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a press to the game (PAD-2373).
 - **Hold off the game's own modes** (CGC, Pedretti, Spike 1): our modes there can't see the game's own modes, so they can't keep one from starting (PAD-2487).
 - **Room on the card checked before a build starts** (AP, Pedretti, PB, Spooky): a build there is an update file that can be any size, so there is no card for it to outgrow (PAD-2515).

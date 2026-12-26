@@ -88,6 +88,18 @@ def scale(data, gain, muted):
     return a.tobytes()
 
 
+def from_float(data):
+    """32-bit float samples (-1..1) as 16-bit ones, both little-endian."""
+    a = array.array("f")
+    a.frombytes(data)
+    if sys.byteorder != "little":
+        a.byteswap()
+    out = array.array("h", [int(max(-1.0, min(1.0, s)) * 32767) for s in a])
+    if sys.byteorder != "little":
+        out.byteswap()
+    return out.tobytes()
+
+
 def levels(data):
     """(peak, rms) of 16-bit samples, 0..32768."""
     a = array.array("h")
@@ -176,12 +188,16 @@ def open_fifo(path):
 
 
 def main(argv=None):
+    global RATE, BYTES_PER_S
     ap = argparse.ArgumentParser(description="the PB I/O-board rig's sound")
     ap.add_argument("--fifo", required=True)
     ap.add_argument("--rig", required=True, help="the slot's folder ($PBIO_RIG)")
     ap.add_argument("--ctl", default="", help="the app's audio_ctl.json, as a WSL path")
     ap.add_argument("--pulse", default="unix:/mnt/wslg/PulseServer")
     ap.add_argument("--name", default="Pinball Brothers")
+    ap.add_argument("--rate", type=int, default=RATE, help="the game's samples per second")
+    ap.add_argument("--float", action="store_true", dest="floats",
+                    help="the game writes 32-bit float samples, not 16-bit ones")
     ap.add_argument("--conf", default="", help="write the chroot's asound.conf here and exit")
     args = ap.parse_args(argv)
     if args.conf:
@@ -189,6 +205,7 @@ def main(argv=None):
             f.write(asound_conf(args.fifo))
         return 0
 
+    RATE, BYTES_PER_S = args.rate, args.rate * FRAME
     fd = open_fifo(args.fifo)
     say("fifo %s (%d Hz, %d ch, s16le)" % (args.fifo, RATE, CHANNELS))
     want, seen_mtime, said = (1.0, False), object(), None
@@ -197,7 +214,7 @@ def main(argv=None):
     stat_t, peak, rms_max, nbytes, written = time.monotonic(), 0, 0, 0, 0
     started = time.monotonic()
     clock = time.monotonic()               # the drain-only pace
-    buf = b""
+    buf = raw = b""
     while True:
         now = time.monotonic()
         if now >= t_check:
@@ -227,6 +244,10 @@ def main(argv=None):
             if e.errno == errno.EINTR:
                 continue
             raise
+        if args.floats:
+            raw += data
+            whole = len(raw) - len(raw) % 4
+            data, raw = from_float(raw[:whole]), raw[whole:]
         buf += data
         if len(buf) < CHUNK and pulse is not None:
             continue

@@ -5,7 +5,7 @@
 in_use() {          # <name>: a running rig, any slot, plays it
     local r p
     for r in "$PED_ROOT"/rig*/; do
-        p=$(cat "$r/game.pid" 2>/dev/null)
+        p=$(box_game_pid "$r")
         [ -n "$p" ] && kill -0 "$p" 2>/dev/null &&
             [ "$(basename "$(cat "$r/build" 2>/dev/null)")" = "$1" ] && return 0
     done

@@ -3,6 +3,7 @@
 # hidden display, and PROVE they stopped.  Exit 0 when nothing of the slot is
 # left running.
 . "$(dirname "$0")/pbpath.sh"
+box_kill                    # a game that can be saved: its whole container (PAD-2523)
 
 stop_pid() {        # <pid>: TERM, wait up to 3 s, then KILL
     local p=$1

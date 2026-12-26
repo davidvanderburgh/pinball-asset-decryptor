@@ -1,6 +1,6 @@
 // Emulate (Pinball Brothers): run a Pinball Brothers game on this PC from its
-// update file - Predator, Alien and ABBA (two rigs behind one page; Queen is
-// named as not yet, with the reason).  Python half: webui/tabs/emulate_pb.py.  Laid out as the American Pinball tab is
+// update file - Predator, Alien, ABBA and Queen (two rigs behind one page).
+// Python half: webui/tabs/emulate_pb.py.  Laid out as the American Pinball tab is
 // (the template every maker's Emulate tab follows): the setup notice, the
 // game file with Cache…, Start / Playfield window / Volume, and the status.
 // The virtual playfield is AP's window (tools/pb_emu/pbpf.py ->
@@ -9,6 +9,7 @@
 import { html, PageHead, Card, Button, PathField, Chip, Note, call } from "../core/ui.js";
 import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
+import { SaveStates } from "../core/savestates.js";
 import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
 import { CacheModal } from "./emulate_ap.js";
 
@@ -50,6 +51,7 @@ export default function EmulatePB() {
         <//>
         ${s.title_note ? html`<${Note} kind="info">${s.title_note}<//>` : null}
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
+        ${s.save_states ? html`<${SaveStates} ns="emulate_pb" s=${s} />` : null}
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns="emulate_pb" s=${s} />

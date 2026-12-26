@@ -523,7 +523,8 @@ CORE_ROWS = [
     ("Held coils in a mode", _mode_part("coils", "coil_hold")),
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
-    ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", cgc=True)),
+    ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
+                                         dp=True, pedretti=True, cgc=True)),
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
     ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it
@@ -585,6 +586,9 @@ _PACKED = ("a build packs the project's own files, or copies the original update
            "unpacked again (PAD-2525)")
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
+    ("Emulator save states", {"JJP"},
+     "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
+     "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
     ("Remote buttons", {"Pedretti"},
      "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
      "press to the game (PAD-2373)"),

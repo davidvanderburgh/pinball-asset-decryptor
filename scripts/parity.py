@@ -308,6 +308,18 @@ def _multi_boot(mfr):
     return bool(mfr.capabilities.multiboot) and multiboot_platform(mfr) in BACKENDS
 
 
+def _boot_menu(mfr, probe):
+    """*probe* of the platform's own Multi-boot backend (webui/multiboot_backend.py)."""
+    from pinball_decryptor.webui.multiboot_backend import BACKENDS
+    from pinball_decryptor.webui.tabs.multiboot import multiboot_platform
+    return _multi_boot(mfr) and bool(probe(BACKENDS[multiboot_platform(mfr)]))
+
+
+def _multi_boot_update(mfr):
+    """Update on a multi-boot's row of My machines: Stern's cards (PAD-1585, PAD-2408), the others' files (PAD-2500)."""
+    return _on(mfr, "spike2", "spike3") or _boot_menu(mfr, lambda be: be.machine_update)
+
+
 def _newer_code(mfr):
     """Get <newer build> on My machines (PAD-2443, PAD-2446)."""
     from pinball_decryptor.core import maker_downloads
@@ -402,6 +414,12 @@ CORE_ROWS = [
     ("My machines", _my_machines),
     ("Get the maker's newer code", _newer_code),                                # PAD-2443, PAD-2446
     ("Multi-boot games named on My machines", lambda m: _multi_boot(m) and _my_machines(m)),    # PAD-2483
+    ("Multi-boot updated from My machines", _multi_boot_update),                # PAD-2500
+    ("Own settings for a game on a multi-boot",                                 # PAD-2500
+     lambda m: _boot_menu(m, lambda be: be.keeps_apart or (be.own_stores and be.own_settings))),
+    ("Own high scores for a game on a multi-boot",                              # PAD-2500
+     lambda m: _boot_menu(m, lambda be: be.keeps_apart or be.own_stores)),
+    ("Boot menu on the network", lambda m: _boot_menu(m, lambda be: be.menu_network)),      # PAD-2500
     ("Boot menu shown on Select card", _multi_boot),                            # PAD-2483
     ("A multi-boot picked on Extract opens in Multi-boot", _multi_boot),        # PAD-2483
     # what a game gains
@@ -469,7 +487,6 @@ NOT_YET = [("Room lights", ["Spike 3", "Spike 1", "SAM", "Whitestar"])]     # PA
 
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = [
-    ("Modes", _OTHERS, "PAD-2369", "some of the blocks of the Blocks editor"),
     ("Play Statistics", ["Spike 2", "Spike 3"], "PAD-2394", "numbers for each player"),
     ("Share reel", _OTHERS + ["Pedretti", "Spike 3"], "PAD-2407", "a check on real games of these makers"),
     ("League night", _OTHERS + ["Spike 3"], "PAD-2412", "a check on real games of these makers"),
@@ -493,8 +510,18 @@ CANT = [
     ("Multi-boot", {"Pedretti"},
      "the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514)"),
     *((row, {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)")
-      for row in ("Multi-boot games named on My machines", "Boot menu shown on Select card",
+      for row in ("Multi-boot games named on My machines", "Multi-boot updated from My machines",
+                  "Own settings for a game on a multi-boot", "Own high scores for a game on a multi-boot",
+                  "Boot menu on the network", "Boot menu shown on Select card",
                   "A multi-boot picked on Extract opens in Multi-boot")),
+    *((row, {"DP"}, "The Big Lebowski hands its one database from version to version, so settings and scores follow "
+                    "the player to every build (PAD-2500)")
+      for row in ("Own settings for a game on a multi-boot", "Own high scores for a game on a multi-boot")),
+    *((row, {"Spooky"}, "builds of one game share its settings and scores, so they follow the player from build to "
+                        "build; Halloween and Ultraman on one machine are kept apart (PAD-2500)")
+      for row in ("Own settings for a game on a multi-boot", "Own high scores for a game on a multi-boot")),
+    ("Boot menu on the network", {"BoF"},
+     "the machine's Wi-Fi is turned on by the game itself, so it is off until a game has started (PAD-2500)"),
     ("Get the maker's newer code", {"Pedretti"},
      "Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446)"),
     ("Cut a mode's video and sounds from a film", {"CGC", "Pedretti", "Spike 1"},

@@ -405,6 +405,55 @@ def check_scores_name(name, where="scores"):
     return name
 
 
+def own_store_lines(scores, hiscores, n):
+    """The scores= and hiscores= lines of a conf holding *n* images: {index: name} each, in index
+    order; none at all when every image shares (PAD-226, PAD-1194)."""
+    out = []
+    for key, names in (("scores", scores), ("hiscores", hiscores)):
+        for i, name in sorted((names or {}).items()):
+            if not 0 <= int(i) < n:
+                raise Refused("%s: image %d is not on the card (%d images)" % (key, int(i), n))
+            if name:
+                out.append("%s=%d|%s" % (key, int(i), check_scores_name(name, key)))
+    return out
+
+
+def read_own_store_line(conf, key, val):
+    """One scores= / hiscores= line into *conf*[key] = {index: name}; a line the launcher would
+    refuse is dropped, as the launcher drops it (that image shares)."""
+    idx, _sep, name = val.partition("|")
+    try:
+        conf[key][int(idx.strip())] = check_scores_name(name, key)
+    except (ValueError, Refused):
+        pass
+
+
+def own_stores_from_args(args, existing=None, same_n=True):
+    """(scores, hiscores) from --own-scores / --hiscores.  A flag that is given is the whole answer
+    ('' for an image = it shares); without it an existing conf of the same shape keeps its own."""
+    got = []
+    for attr, flag, key in (("own_scores", "--own-scores", "scores"), ("hiscores", "--hiscores", "hiscores")):
+        v = getattr(args, attr, None)
+        if v is not None:
+            got.append({i: check_scores_name(x, flag) for i, x in enumerate(v.split(";")) if x.strip()})
+        else:
+            got.append(dict((existing or {}).get(key) or {}) if same_n else {})
+    return tuple(got)
+
+
+def add_own_store_flags(s):
+    """--own-scores and --hiscores for a builder whose machines share one settings folder (PAD-2500)."""
+    s.add_argument("--own-scores", metavar="NAMES",
+                   help="';'-separated, one per image: a store name gives that image settings, audits and high "
+                        "scores of its own on the machine, '' leaves it sharing. Images given the same name "
+                        "share that store. Prices, credits, volume and coil strengths stay the machine's. "
+                        "Kept from an existing build when absent; --own-scores '' makes every image share")
+    s.add_argument("--hiscores", metavar="NAMES",
+                   help="';'-separated, one per image: the high-score table it plays into, apart from where its "
+                        "settings are. Images given the same name share one table. Kept from an existing build "
+                        "when absent; --hiscores '' clears them all")
+
+
 def scores_name_for(title):
     """A store name made from an image's menu title ('TMNT 1987' -> 'tmnt-1987')."""
     slug = re.sub(r"[^a-z0-9]+", "-", (title or "").lower()).strip("-")[:48]
@@ -2282,18 +2331,9 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
         out.append("footer=%s" % conf_footer(footer))
     # IMAGES WITH THEIR OWN HIGH SCORES (PAD-226): {index: name}, one line each, in index
     # order; none at all on a card whose images all share (byte for byte what it was)
-    for i, name in sorted((scores or {}).items()):
-        if not 0 <= int(i) < len(devices):
-            raise Refused("scores: image %d is not on the card (%d images)" % (int(i), len(devices)))
-        if name:
-            out.append("scores=%d|%s" % (int(i), check_scores_name(name)))
-    # WHOSE HIGH-SCORE TABLE EACH IMAGE PLAYS INTO (PAD-1194): {index: group}, apart from where its
-    # settings are; none at all on a card where every image's scores go with its settings
-    for i, name in sorted((hiscores or {}).items()):
-        if not 0 <= int(i) < len(devices):
-            raise Refused("hiscores: image %d is not on the card (%d images)" % (int(i), len(devices)))
-        if name:
-            out.append("hiscores=%d|%s" % (int(i), check_scores_name(name, "hiscores")))
+    # ...and WHOSE HIGH-SCORE TABLE EACH IMAGE PLAYS INTO (PAD-1194): {index: group}, apart from
+    # where its settings are; none at all where every image's scores go with its settings
+    out += own_store_lines(scores, hiscores, len(devices))
     # PAD-307: what each adjustable image's game was built with, in index order; none at all on a
     # card with no such image (byte for byte what it was)
     for i, col in sorted((colours or {}).items()):
@@ -2479,20 +2519,9 @@ def parse_images_conf(text):
             # "the selector's own wording", and only the absent one can follow the
             # buttons the machine has
             conf["footer"] = val.strip()
-        elif key == "scores":
-            # PAD-226: dropped (the image shares) when select.sh would refuse it too
-            idx, _sep, name = val.partition("|")
-            try:
-                conf["scores"][int(idx.strip())] = check_scores_name(name)
-            except (ValueError, Refused):
-                pass
-        elif key == "hiscores":
-            # PAD-1194: dropped (its scores go with its settings) when select.sh would refuse it too
-            idx, _sep, name = val.partition("|")
-            try:
-                conf["hiscores"][int(idx.strip())] = check_scores_name(name, "hiscores")
-            except (ValueError, Refused):
-                pass
+        elif key in ("scores", "hiscores"):
+            # PAD-226, PAD-1194: dropped (the image shares) when select.sh would refuse it too
+            read_own_store_line(conf, key, val)
         elif key == "color_profile":
             # PAD-307: BEFORE the color_<role> theme keys below.  A line the selector would drop
             # is dropped here too (that image is then not adjustable)
@@ -4783,17 +4812,8 @@ def conf_for_plan(plan, args, existing=None, media=None, colours=None):
         subtitles = [s for (_d, _t, s) in ex["images"]][:n] if same_n else []
     # PAD-226: --own-scores is the whole answer when given ('' for an image = it shares, all
     # empty = every image shares again); without it a card of the same shape keeps its own
-    own = getattr(args, "own_scores", None)
-    if own is not None:
-        scores = {i: check_scores_name(x, "--own-scores") for i, x in enumerate(own.split(";")) if x.strip()}
-    else:
-        scores = dict(ex.get("scores") or {}) if same_n else {}
     # PAD-1194: --hiscores likewise - one high-score group per image, apart from its store
-    hs = getattr(args, "hiscores", None)
-    if hs is not None:
-        hiscores = {i: check_scores_name(x, "--hiscores") for i, x in enumerate(hs.split(";")) if x.strip()}
-    else:
-        hiscores = dict(ex.get("hiscores") or {}) if same_n else {}
+    scores, hiscores = own_stores_from_args(args, ex, same_n)
     default = args.default if getattr(args, "default", None) is not None else (ex["default"] if ex["default"] is not None else 0)
     timeout = args.timeout if getattr(args, "timeout", None) is not None else (ex["timeout"] if ex["timeout"] is not None else 15)
     back_hold = getattr(args, "back_hold", None)

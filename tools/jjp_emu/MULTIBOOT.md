@@ -12,7 +12,8 @@ Image 0's root goes into JJP's root A with the menu staged into it; image 1's
 root goes into root B byte for byte; the stick's own installer, copied to
 `/jjp/pad_install.sh` and patched on two lines, restores root B from the
 second image's pieces. grub never changes and the machine always boots A, so
-perm A (settings, audits, scores) is one set for both. On every boot root A's
+perm A (settings, audits, scores) is one set for both, unless an image keeps
+its own (`--own-scores` / `--hiscores`, see "Own settings and scores"). On every boot root A's
 `rungame.sh` runs `padselect.sh` after `runonce.sh`: fewer than two images,
 nothing; otherwise JJP's updater is masked (it would write root B and boot
 it), `jjpselect` draws the menu on the X server the machine already started
@@ -463,3 +464,19 @@ rig proof of 2026-09-15 on the item 123 disk: a copy of the GNR multi ISO inject
 with new titles, `--menu-only`, then `--image 1 --from` the LOTLJ ISO, then the VM
 boot showing the new titles (the old task queue item 124).
 
+## Own settings and scores (PAD-2500)
+
+`--own-scores "a;;b"` and `--hiscores "a;;b"` give one name per image; an empty
+one means the shared set. They become `scores=N|name` and `hiscores=N|group`
+lines in `images.conf`. The launcher makes the named store on the machine's
+settings partition as a copy of the shared one the first time it is picked, and
+puts it over the shared folder for that boot only. Machine values (volume,
+prices, credits, coil strengths, network) follow the machine: the sections of
+the game's own `info/adj_info.json` decide which rows those are. With
+`--hiscores` the score table follows the group and the settings follow
+`--own-scores`. Test: `codeselect/test/padselect_stores_test.sh`.
+
+## The network at the menu (PAD-2500)
+
+On, from the machine's own system. NetworkManager starts with it, wired and saved Wi-Fi, and does not wait for a
+login, so the machine can be reached while the menu shows. The link may still be coming up in the first seconds.

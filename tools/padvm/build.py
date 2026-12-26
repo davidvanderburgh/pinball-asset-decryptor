@@ -38,6 +38,7 @@ def sources(name):
              os.path.join(HERE, "..", "jjp_emu", "pad_names.h"),    # PAD-2467
              os.path.join(HERE, "..", "jjp_emu", "padclips.h"),
              os.path.join(HERE, "..", "jjp_emu", "blk_rt.h"),       # PAD-2392
+             os.path.join(HERE, "..", "jjp_emu", "blkshow.h"),      # PAD-2369
              os.path.join(HERE, "..", "jjp_emu", "padlayout.h"),    # PAD-2372
              os.path.join(HERE, "..", "jjp_emu", "padsaved.h")] if name == "pbio" else []   # PAD-2133
     if name in ("fast", "pbio"):

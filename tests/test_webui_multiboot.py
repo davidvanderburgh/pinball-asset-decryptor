@@ -2112,11 +2112,11 @@ def test_the_same_image_twice_on_a_stern_card_keeps_its_own_store(tmp_path):
 
 
 def test_the_same_build_twice_is_refused_where_copies_cannot_be_kept_apart(tmp_path):
-    a = _raw(tmp_path, "one.fun")
-    with web_app(tmp_path, mfr="bof") as w:
+    a = _raw(tmp_path, "one.zip")
+    with web_app(tmp_path, mfr="dp") as w:
         _add(w, a)
         _add(w, a)
         s = _st(w)
         assert len(s["rows"]) == 1
-        assert "one.fun is already on the update" in s["message"]
+        assert "one.zip is already on the update" in s["message"]
         assert "cannot keep two copies of one game apart" in s["message"]

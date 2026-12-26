@@ -53,3 +53,8 @@ Its name is `<title>-gamecode_<something>.pkg` with no spaces: the updater looks
 Part-only packages, two different titles, versions made for another Python than the first's,
 a version that starts another way, a game with no flipper or START switch in its list, an
 update that is a multi-boot already, a damaged or foreign file, more than seven versions.
+
+## The network at the menu (PAD-2500)
+
+On, wired, when the machine has `/game/.network`: `xinitrc` runs `netup` before it starts the launcher. Without that
+file the machine has no network with a single game either. Read from the machine's own start-up scripts.

@@ -42,6 +42,7 @@
 #define PB_MITEMS 12
 #define PB_LEFFS 8
 
+#include "../jjp_emu/blkshow.h"                                    /* PAD-2369: drawn shows */
 #include "../jjp_emu/blk_rt.h"                                      /* PAD-2392 */
 
 static void pm_start(int i, const char *why);
@@ -59,7 +60,8 @@ static const char *const PB_W[] = {
     "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
     "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
     "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-    "startn", "endn", "logn", "at", "st", "ap", "hold", "hear", "duck", NULL};
+    "startn", "endn", "logn", "at", "st", "ap", "hold", "hear", "duck",
+    "vchg", "vdone", "vres", "vplay", "onadd", "flip", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -76,6 +78,8 @@ enum {
     PBW_AT,                                                       /* PAD-2392: Try it: this block runs now */
     PBW_ST, PBW_AP,                                               /* PAD-2367: a setting row, start_all modes played */
     PBW_HOLD, PBW_HEAR, PBW_DUCK,                                 /* PAD-2367: hold_ball, game_sounds, music_duck */
+    PBW_VCHG, PBW_VDONE, PBW_VRES, PBW_VPLAY,                     /* PAD-2369: a variable changed, its video mode */
+    PBW_ONADD, PBW_FLIP,                                          /* PAD-2369: an online count, the flippers */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
@@ -83,11 +87,7 @@ enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp
 
 /* PAD-2036: a drawn show's step (Spike 2's struct fx_step): its pattern, ms, two colours 0xRRGGBB (8 bits a channel), the
  * place it centres on (x 0-300, y 0-600), its pace, the GI (0 the game's, 1 dark, 2 flashing), its blend in from the last */
-typedef struct { int fx, ms, x, y, rate, gi, blend; uint32_t a, b; } pb_step_t;
-enum { PB_FX_BURST, PB_FX_IMPLODE, PB_FX_SWEEP_UP, PB_FX_SWEEP_DOWN, PB_FX_SWEEP_LR, PB_FX_SWEEP_RL, PB_FX_SPIN,
-       PB_FX_RAINBOW, PB_FX_STROBE, PB_FX_SPARKLE, PB_FX_FIRE, PB_FX_PULSE, PB_FX_CHASE_RING, PB_FX_FADE_OUT, PB_FX_BOLTS,
-       PB_FX_SPIRAL_OUT, PB_FX_SPIRAL_IN, PB_FX_RIPPLE, PB_FX_BOUNCE, PB_FX_FADE_IN, PB_FX_SOLID, PB_FX_COUNT };
-enum { PB_GI_KEEP, PB_GI_DARK, PB_GI_FLASH };
+typedef bs_step_t pb_step_t;                                       /* PAD-2369: shared with Jersey Jack (blkshow.h) */
 
 typedef struct {
     int l, owner, run;                                            /* run: taken while the mode ran (given back at its end) */
@@ -104,7 +104,7 @@ typedef struct {
 } pb_show_t;
 
 typedef struct {
-    int hat, a0, a1, body, end;                                   /* the When word, its numbers, where the body is */
+    int hat, a0, a1, a2, a3, body, end;                            /* the When word, its numbers, where the body is */
 } pb_script_t;
 
 typedef struct {
@@ -126,6 +126,8 @@ typedef struct pb_prog {
     int nsaved, sv_p;                                                   /* ... how many; whose values it holds (-9: none) */
     unsigned sv_stamp;                                                  /* ... the store's clear count then */
     long long sv_last[PB_VARS];                                         /* ... each one's value as read or put */
+    long long vlast[PB_VARS];                                           /* PAD-2369: as the last tick saw them (vchg) */
+    int vknown, vid_over, flip_off;                                     /* PAD-2369: vlast taken, a play just over, flippers */
     int start[PB_VARS];                                                 /* PAD-2266: where each starts (bstart) */
     char file[PB_FILES][PM_PATH];
     void *chunk[PB_FILES];
@@ -151,7 +153,7 @@ typedef struct pb_prog {
     pb_step_t step[PB_FXS];
     int nstep, fxt_first[PB_FXT], fxt_n[PB_FXT], fxt_rep[PB_FXT], nfxt;
     int xy_l[PB_XY], xy_x[PB_XY], xy_y[PB_XY], nxy, gi_l[PB_GI], ngi;
-    struct { int on, t, step, left, forever; double t0, step_t0; const pb_step_t *prev; unsigned seed; } fx;
+    bs_run_t fx; int fx_t;                                        /* the show running, its table */
     int leff[PB_LEFFS], nleff;
     struct { int hold, def, secs, n; uint32_t rgb; char title[36], item[PB_MITEMS][32]; } menu[PB_MENUS];
     int nmenu;
@@ -275,7 +277,7 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
                        &st->blend, &off) != 9) break;
             v += off;
             st->a = a; st->b = c;
-            if (st->fx < 0 || st->fx >= PB_FX_COUNT) continue;
+            if (st->fx < 0 || st->fx >= BS_COUNT) continue;
             if (st->ms < 50) st->ms = 50;
             b->nstep++, got++;
         }
@@ -337,6 +339,10 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
         switch (s->hat) {
         case PBW_SHOT: case PBW_PLAYED: s->a0 = (int)pb_tok(&x); s->a1 = (int)pb_tok(&x); break;
         case PBW_SWITCH: case PBW_EVERY: case PBW_LEFT: case PBW_TIMER: case PBW_PICK: s->a0 = (int)pb_tok(&x); break;
+        case PBW_VCHG:                                            /* PAD-2369: vchg <var> <test> <value> <when> */
+            s->a0 = (int)pb_tok(&x); s->a1 = (int)pb_tok(&x); s->a2 = (int)pb_tok(&x); s->a3 = (int)pb_tok(&x);
+            if (s->a0 < 0 || s->a0 >= PB_VARS) x.bad = 1;
+            break;
         case PBW_PLACE:                                           /* PAD-2038: place t:<hex> */
             s->a0 = (int)pb_tok(&x);
             if (s->a0 >= 0 && s->a0 < PM.ngm) PM.gm[s->a0].claimed = 1; else x.bad = 1;
@@ -361,7 +367,8 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
             if (!x.bad) b->ncb++;
             break;
         }
-        case PBW_START: case PBW_END: case PBW_ANYSHOT: case PBW_BALLEND: case PBW_DRAIN: break;
+        case PBW_START: case PBW_END: case PBW_ANYSHOT: case PBW_BALLEND: case PBW_DRAIN:
+        case PBW_VDONE: break;
         default: x.bad = 1;
         }
         s->body = x.pc;
@@ -489,157 +496,7 @@ static void pb_show_paint(pb_t *b, int s, double now)
 }
 
 /* ------------------------------------------------------------------------------------------ PAD-2036: drawn shows */
-/* Spike 2's patterns (plugins/stern/block_modes.py _SHOW_C), 8 bits a channel, over the lamps' places; painted 4 bits */
-#define PB_RGB(r, g, b) ((uint32_t)(((r) << 16) | ((g) << 8) | (b)))
-
-static uint32_t fx_mix(uint32_t a, uint32_t b, int f256)
-{
-    int k, out = 0;
-    if (f256 < 0) f256 = 0;
-    if (f256 > 256) f256 = 256;
-    for (k = 0; k < 3; k++) {
-        int ca = (int)((a >> (16 - 8 * k)) & 255u), cb = (int)((b >> (16 - 8 * k)) & 255u);
-        out |= ((ca + (cb - ca) * f256 / 256) & 255) << (16 - 8 * k);
-    }
-    return (uint32_t)out;
-}
-
-static uint32_t fx_scale(uint32_t c, int f256) { return fx_mix(0, c, f256); }
-
-static uint32_t fx_hue(int h)
-{
-    int s = ((h % 1536) + 1536) % 1536, i = s / 256, f = s % 256;
-    switch (i) {
-    case 0: return PB_RGB(255, f, 0);
-    case 1: return PB_RGB(255 - f, 255, 0);
-    case 2: return PB_RGB(0, 255, f);
-    case 3: return PB_RGB(0, 255 - f, 255);
-    case 4: return PB_RGB(f, 0, 255);
-    default: return PB_RGB(255, 0, 255 - f);
-    }
-}
-
-static unsigned fx_rand(pb_t *b)
-{
-    b->fx.seed = b->fx.seed * 1103515245u + 12345u;
-    return (b->fx.seed >> 16) & 0x7fffu;
-}
-
-static int fx_isqrt(int v)
-{
-    int r = 0, bit = 1 << 14;
-    if (v <= 0) return 0;
-    while (bit > v) bit >>= 2;
-    while (bit) {
-        if (v >= r + bit) { v -= r + bit; r = (r >> 1) + bit; } else r >>= 1;
-        bit >>= 2;
-    }
-    return r;
-}
-
-static int fx_angle(int dx, int dy)
-{
-    int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, a;
-    if (!ax && !ay) return 0;
-    a = ax >= ay ? (ay * 192) / (ax ? ax : 1) : 384 - (ax * 192) / (ay ? ay : 1);
-    if (dx < 0) a = 768 - a;
-    if (dy < 0) a = 1536 - a;
-    return a % 1536;
-}
-
-static uint32_t fx_colour(pb_t *b, const pb_step_t *st, int x, int y, int idx, unsigned t)
-{
-    int f = st->ms ? (int)((unsigned long)t * 256u / (unsigned)st->ms) : 256;
-    int dx = x - st->x, dy = y - st->y, d, r, w, v;
-    unsigned rate = st->rate > 0 ? (unsigned)st->rate : 100u;
-    switch (st->fx) {
-    case PB_FX_BURST:
-    case PB_FX_IMPLODE:
-        d = fx_isqrt(dx * dx + dy * dy);
-        r = st->fx == PB_FX_BURST ? f * 700 / 256 : (256 - f) * 700 / 256;
-        w = d - r;
-        if (w > 0 && w < 60) return fx_scale(st->a, 256 - w * 4);
-        if (w <= 0 && w > -140) return fx_mix(st->a, st->b, -w * 256 / 140);
-        return w <= 0 ? st->b : 0;
-    case PB_FX_SWEEP_UP:
-    case PB_FX_SWEEP_DOWN:
-        r = st->fx == PB_FX_SWEEP_UP ? 640 - f * 720 / 256 : f * 720 / 256 - 40;
-        w = st->fx == PB_FX_SWEEP_UP ? y - r : r - y;
-        if (w >= 0 && w < 50) return st->a;
-        if (w >= 50) return fx_mix(st->a, st->b, (w - 50) * 3);
-        return 0;
-    case PB_FX_SWEEP_LR:
-    case PB_FX_SWEEP_RL:
-        r = st->fx == PB_FX_SWEEP_LR ? f * 380 / 256 - 40 : 340 - f * 380 / 256;
-        w = st->fx == PB_FX_SWEEP_LR ? r - x : x - r;
-        if (w >= 0 && w < 30) return st->a;
-        if (w >= 30) return fx_mix(st->a, st->b, (w - 30) * 4);
-        return 0;
-    case PB_FX_SPIN:
-        v = (fx_angle(dx, dy) - (int)(t * 1536u / (rate * 8u))) % 1536;
-        if (v < 0) v += 1536;
-        return v < 160 ? st->a : v < 400 ? fx_mix(st->a, st->b, (v - 160) * 256 / 240) : st->b;
-    case PB_FX_RAINBOW:
-        return fx_hue(fx_angle(dx, dy) + (int)(t * 1536u / (rate * 10u)) + fx_isqrt(dx * dx + dy * dy) * 2);
-    case PB_FX_STROBE:
-        return (t / rate) % 2 ? st->b : st->a;
-    case PB_FX_SPARKLE:
-        return ((fx_rand(b) + (unsigned)idx * 7u) % 100u) < 18u ? st->a : st->b;
-    case PB_FX_FIRE:
-        v = (int)(fx_rand(b) % 90u);
-        w = (600 - y) * 256 / 600;
-        return fx_scale(fx_mix(st->b, st->a, w + v - 45), 150 + v);
-    case PB_FX_PULSE:
-        v = (int)((t % (rate * 2u)) * 512u / (rate * 2u));
-        v = v < 256 ? v : 512 - v;
-        return fx_mix(st->b, st->a, v);
-    case PB_FX_CHASE_RING:
-        v = (fx_angle(dx, dy) * 12 / 1536 + 12 - (int)((t / rate) % 12u)) % 12;
-        return v == 0 ? st->a : v == 1 ? fx_scale(st->a, 110) : st->b;
-    case PB_FX_FADE_OUT:
-        return fx_scale(st->a, 256 - f);
-    case PB_FX_BOLTS:
-        v = (int)((t / rate) % 5u);
-        r = 40 + v * 55 + (int)((unsigned)(y * 13 + v * 71) % 40u) - 20;
-        w = x - r;
-        if (w < 0) w = -w;
-        return w < 18 && (t % rate) < rate * 2 / 3 ? st->a : st->b;
-    case PB_FX_SPIRAL_OUT:
-    case PB_FX_SPIRAL_IN:
-        d = fx_isqrt(dx * dx + dy * dy) + fx_angle(dx, dy) * 140 / 1536;
-        r = st->fx == PB_FX_SPIRAL_OUT ? f * 840 / 256 : (256 - f) * 840 / 256;
-        w = d - r;
-        if (w > 0 && w < 60) return fx_scale(st->a, 256 - w * 4);
-        if (w <= 0 && w > -140) return fx_mix(st->a, st->b, -w * 256 / 140);
-        return w <= 0 ? st->b : 0;
-    case PB_FX_RIPPLE:
-        d = fx_isqrt(dx * dx + dy * dy);
-        v = ((d * 256 / 140 - (int)(t * 256u / rate)) % 256 + 256) % 256;
-        return fx_mix(st->a, st->b, v < 128 ? v * 2 : (256 - v) * 2);
-    case PB_FX_BOUNCE:
-        v = f < 128 ? f * 2 : (256 - f) * 2;
-        r = v * 380 / 256 - 40;
-        w = x - r;
-        if (w < 0) w = -w;
-        if (w < 30) return st->a;
-        return fx_mix(st->a, st->b, (w - 30) * 4);
-    case PB_FX_FADE_IN:
-        return fx_scale(st->a, f);
-    case PB_FX_SOLID:
-        return st->a;
-    }
-    return 0;
-}
-
-static uint32_t fx_blend(pb_t *b, const pb_step_t *st, int x, int y, int idx, unsigned t)
-{
-    uint32_t c = fx_colour(b, st, x, y, idx, t);
-    if (st->blend > 0 && t < (unsigned)st->blend)
-        c = fx_mix(b->fx.prev ? fx_colour(b, b->fx.prev, x, y, idx, (unsigned)b->fx.prev->ms) : 0u, c,
-                   (int)(t * 256u / (unsigned)st->blend));
-    return c;
-}
-
+/* the patterns are blkshow.h's, 8 bits a channel, over the lamps' places; painted 4 bits */
 static uint32_t fx_4bit(uint32_t c)                               /* 8 bits a channel -> the game's 0-15 */
 {
     uint32_t out = 0;
@@ -664,14 +521,8 @@ static void pb_fx_start(pm_mode_t *m, pb_t *b, int t, double now)
 {
     if (t < 0 || t >= b->nfxt || b->fxt_n[t] < 1) return;
     pb_fx_stop(b);
-    b->fx.on = 1;
-    b->fx.t = t;
-    b->fx.step = 0;
-    b->fx.prev = NULL;
-    b->fx.left = b->fxt_rep[t] > 0 ? b->fxt_rep[t] : 1;
-    b->fx.forever = b->fxt_rep[t] <= 0 && m->on;                  /* until the mode ends: only while it runs */
-    b->fx.t0 = b->fx.step_t0 = now;
-    b->fx.seed = (unsigned)(now * 1000.0) | 1u;
+    b->fx_t = t;
+    bs_start(&b->fx, b->fxt_rep[t], m->on, now);                  /* on and on only while the mode runs */
     int took = 0;
     for (int k = 0; k < b->nxy; k++)
         if (pb_held_at(b, b->xy_l[k]) < 0 && pb_take(b, b->xy_l[k], PB_OWN_FX, 0)) took++;
@@ -682,34 +533,24 @@ static void pb_fx_start(pm_mode_t *m, pb_t *b, int t, double now)
 static void pb_fx_tick(pm_mode_t *m, pb_t *b, double now)
 {
     if (!b->fx.on) return;
-    const pb_step_t *steps = &b->step[b->fxt_first[b->fx.t]];
-    int n = b->fxt_n[b->fx.t];
-    while (b->fx.step < n && (now - b->fx.step_t0) * 1000.0 >= steps[b->fx.step].ms) {
-        b->fx.step_t0 += steps[b->fx.step].ms / 1000.0;
-        b->fx.prev = &steps[b->fx.step];
-        b->fx.step++;
-        if (b->fx.step >= n && (b->fx.forever || b->fx.left > 1)) {
-            if (!b->fx.forever) b->fx.left--;
-            b->fx.step = 0;
-        }
-    }
-    if (b->fx.step >= n) {
+    const pb_step_t *steps = &b->step[b->fxt_first[b->fx_t]];
+    unsigned t = 0;
+    if (!bs_tick(&b->fx, steps, b->fxt_n[b->fx_t], now, &t)) {
         pb_fx_stop(b);
         say("modes: %s: drawn light show over, %.0f ms", m->title, (now - b->fx.t0) * 1000.0);
         return;
     }
     const pb_step_t *st = &steps[b->fx.step];
-    unsigned t = (unsigned)((now - b->fx.step_t0) * 1000.0);
     for (int k = 0; k < b->nxy; k++) {
-        uint32_t c = fx_4bit(fx_blend(b, st, b->xy_x[k], b->xy_y[k], k, t));
+        uint32_t c = fx_4bit(bs_now(&b->fx, steps, b->xy_x[k], b->xy_y[k], k, t));
         pb_paint(b->xy_l[k], c ? 1u : 0u, c);
     }
     for (int k = 0; k < b->ngi; k++) {
         int l = b->gi_l[k], at = pb_held_at(b, l);
-        if (st->gi == PB_GI_KEEP) { if (at >= 0 && b->held[at].owner == PB_OWN_FX) pb_give_at(b, at); continue; }
+        if (st->gi == BS_GI_KEEP) { if (at >= 0 && b->held[at].owner == PB_OWN_FX) pb_give_at(b, at); continue; }
         if (at >= 0 && b->held[at].owner != PB_OWN_FX) continue;  /* a block's own lamp stays its */
         if (at < 0 && !pb_take(b, l, PB_OWN_FX, 0)) continue;
-        int lit = st->gi == PB_GI_FLASH && !((t / (unsigned)(st->rate > 0 ? st->rate : 100)) % 2);
+        int lit = bs_gi_lit(st, t);
         pb_paint(l, lit ? 1u : 0u, lit ? 0x0f0f0fu : 0u);
     }
 }
@@ -729,6 +570,17 @@ static int pb_eligible_beside(int j, int i)
 }
 
 static void pb_run(int i, int s);
+
+/* PAD-2369: the flippers off while any mode has them off (a FAST Neuron: a line for each driver; the other boards'
+ * one switch is every coil's, so their editor has no such block) */
+static void pb_flips(void)
+{
+    int off = 0;
+    for (int i = 0; i < PM.n; i++) if (PM.m[i].b && PM.m[i].b->flip_off) off = 1;
+    if (!PM.fast) return;
+    if (PB.menu_held && !C.ok) off = 1;                            /* a menu with no video mode installed: only these */
+    fast_flippers(off, PB.btn[0], PB.btn[1], PB.menu_held && C.ok);
+}
 
 static void pb_menu_share(void)
 {
@@ -759,7 +611,7 @@ static void pb_menu_open(int i, int k, double now)
     PB.menu_last = now;
     PB.menu_held = b->menu[k].hold != 2 && !playing;              /* not while a video mode has the coils */
     PB.menu_i = i;
-    if (PB.menu_held) coils(0);
+    if (PB.menu_held) { if (PM.fast && !C.ok) pb_flips(); else coils(0); }
     pb_menu_share();
     say("modes: %s: menu %d \"%s\" open, %d choice(s), %s", PM.m[i].title, k + 1, b->menu[k].title, b->menu[k].n,
         PB.menu_held ? "the ball held (the flippers and coils off)" : "the flippers still flip");
@@ -770,8 +622,9 @@ static void pb_menu_close(int pick)
 {
     int i = PB.menu_i, k = PB.menu_k;
     if (i < 0) return;
-    if (PB.menu_held) coils(1);
+    int back = PB.menu_held;
     PB.menu_held = 0;
+    if (back) { if (PM.fast && !C.ok) pb_flips(); else coils(1); }
     PB.menu_i = -1;
     pb_menu_share();
     pb_t *b = PM.m[i].b;
@@ -898,6 +751,9 @@ static long long pb_val(pb_x *x)
     case PBW_ST: k = pb_tok(x); return k >= 0 && k < b->nset ? ms_value(&PM.m[x->i], b->setk[k]) : 0;   /* PAD-2367 */
     case PBW_AP: return pw_count(&PM.m[x->i], *PM.player_up);
     case PBW_PK: k = pb_tok(x); return k >= 0 && k < PB_MENUS ? b->picked[k] : 0;
+    case PBW_VRES:                                                /* PAD-2369: 0 won, 1 its score, 2 what it paid */
+        k = pb_tok(x);
+        return k == 0 ? m->vid_out == 1 : k == 1 ? m->vid_score : k == 2 ? m->vid_paid : 0;
     case PBW_SC: return m->hits;
     case PBW_TOT: return m->total;
     case PBW_SL: { if (!m->on || !m->clock) return 0; int s = (int)(m->t_end - now_s() + 0.999); return s < 0 ? 0 : s; }
@@ -953,6 +809,7 @@ static int pb_cond(pb_x *x)
     case PBW_RUN: return m->on;
     case PBW_CAN: { int up = pb_up(); return up >= 1 && up <= 4 && pm_eligible(x->i) && pm_may(m, up); }
     case PBW_LIT: return b->lit;
+    case PBW_VPLAY: return playing != 0;
     case PBW_STOCK: for (int k = 0; k < b->nstock; k++) if (pb_gm_on(b->stock[k])) return 1; return 0;
     case PBW_PL: { long long g = pb_tok(x); int up = pb_up();
                    return g >= 0 && g < PM_GM && up >= 1 && up <= 4 && PB.played[up - 1][g]; }
@@ -1080,6 +937,18 @@ static void pb_stmt(pb_x *x, int ex)
     case PBW_HOLD: { int on = (int)pb_tok(x); if (ex) px_hold(i, on); return; }                               /* PAD-2367 */
     case PBW_HEAR: { int all = (int)pb_tok(x); if (ex) { m->heard = all ? 7 : 0; px_apply(); } return; }
     case PBW_DUCK: { int keep = (int)pb_tok(x); if (ex) { m->duck = keep; px_apply(); } return; }
+    case PBW_ONADD: {                                             /* PAD-2369: onadd <count> <by> */
+        const char *s = pb_str(b, pb_tok(x));
+        long long v = pb_val(x);
+        if (ex && v > 0 && feed_online_add(s, (long)v))
+            say("online co-op: %s adds %lld to %s (%lld this game)", m->title, v, s, feed_online_count(s));
+        return;
+    }
+    case PBW_FLIP: {                                              /* PAD-2369: flip 0 off, 1 on again */
+        int on = (int)pb_tok(x);
+        if (ex) { b->flip_off = !on && !b->ending; pb_flips(); }
+        return;
+    }
     case PBW_LOGN: {
         const char *s = pb_str(b, pb_tok(x));
         long long v = pb_val(x);
@@ -1249,6 +1118,29 @@ static void pb_run(int i, int s)
     PB.depth--;
 }
 
+/* PAD-2369: the variables' values as they are now: the changes the vchg scripts see are from here */
+static void pb_vsync(pb_t *b)
+{
+    memcpy(b->vlast, b->var, sizeof b->vlast);
+    b->vknown = 1;
+}
+
+/* the variables that changed since the last tick, all looked at before any script runs */
+static void pb_vchg(int i, int g)
+{
+    pm_mode_t *m = &PM.m[i];
+    pb_t *b = m->b;
+    unsigned char run[PB_SCRIPTS];
+    if (!g || !b->vknown) { pb_vsync(b); return; }
+    for (int s = 0; s < b->ns; s++) {
+        pb_script_t *h = &b->s[s];
+        run[s] = h->hat == PBW_VCHG && b->var[h->a0] != b->vlast[h->a0] && (!h->a1 || b->var[h->a0] == h->a2)
+                 && (h->a3 == 2 || (h->a3 == 0) == !!m->on);
+    }
+    pb_vsync(b);
+    for (int s = 0; s < b->ns; s++) if (run[s]) pb_run(i, s);
+}
+
 static void pb_hat(int i, int hat)
 {
     pb_t *b = PM.m[i].b;
@@ -1269,6 +1161,8 @@ static void pb_reset_run(int i)
     memset(b->left_done, 0, sizeof b->left_done);
     for (int s = 0; s < b->ns; s++) b->every_next[s] = b->s[s].hat == PBW_EVERY ? now + b->s[s].a0 / 1000.0 : 0;
     memset(b->picked, 0, sizeof b->picked);
+    pb_vsync(b);
+    m->vid_out = -1; m->vid_score = m->vid_paid = 0;
     b->nleff = 0;
     m->has_prog = 0;
     snprintf(m->title, sizeof m->title, "%s", b->title0);
@@ -1290,8 +1184,10 @@ static void pb_ended(int i)
     pb_t *b = m->b;
     if (!b) return;
     b->ending = 1;
+    if (b->vid_over) { b->vid_over = 0; if (m->vid_out >= 0) pb_hat(i, PBW_VDONE); }    /* PAD-2369 */
     pb_hat(i, PBW_END);
     b->ending = 0;
+    if (b->flip_off) { b->flip_off = 0; pb_flips(); }
     for (int s = 0; s < PB_SHOWS; s++) if (b->show[s].on && b->show[s].run) { b->show[s].on = 0; pb_give(b, PB_OWN_SHOW + s, 0, -1); }
     pb_give(b, -1, 1, -1);
     if (b->fx.on && b->fx.forever) { b->fx.forever = 0; b->fx.left = 1; }    /* it finishes the pass it is in */
@@ -1423,7 +1319,7 @@ static void pb_saved(int p)
             if (b->kept[k] < 2 || !b->skey[k][0]) continue;
             if (b->kept[k] == 3 || p > 0) b->var[k] = ps_get(b->skey[k], b->kept[k] == 3 ? 0 : p, b->start[k]);
             else b->var[k] = b->start[k];
-            b->sv_last[k] = b->var[k];
+            b->sv_last[k] = b->vlast[k] = b->var[k];
         }
         if (p > 0 && (b->sv_p != p || b->sv_stamp != ps_stamp()))
             say("modes: %s: saved progress of player %d read", PM.m[i].title, p);
@@ -1442,6 +1338,8 @@ static void pb_clear_game(void)
         pb_t *b = PM.m[i].b;
         if (!b) continue;
         for (int k = 0; k < PB_VARS; k++) b->var[k] = b->start[k];
+        pb_vsync(b);
+        if (b->flip_off) { b->flip_off = 0; pb_flips(); }
         b->sv_p = -9;                                              /* PAD-2133: its saved values read again */
         memset(b->t_end, 0, sizeof b->t_end);
         memset(b->cstep, 0, sizeof b->cstep);
@@ -1493,6 +1391,7 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
         pm_mode_t *m = &PM.m[i];
         pb_t *b = m->b;
         if (!b) continue;
+        pb_vchg(i, g);
         for (int k = 0; k < b->ntimers; k++)
             if (b->t_end[k] && now >= b->t_end[k]) {
                 b->t_end[k] = 0;

@@ -15724,5 +15724,16 @@
 "{} It is on the list all the same. Test it again when it is on.": "{} Es steht trotzdem auf der Liste. Testen Sie es erneut, wenn es an ist.",
 "{} answers: {} LEDs, WLED {}.": "{} antwortet: {} LEDs, WLED {}.",
 "{} is already on the list.": "{} steht schon auf der Liste.",
-"{} is not a full address. It has four numbers, like {}.": "{} ist keine vollständige Adresse. Sie besteht aus vier Zahlen, etwa {}."
+"{} is not a full address. It has four numbers, like {}.": "{} ist keine vollständige Adresse. Sie besteht aus vier Zahlen, etwa {}.",
+"Write puts the mode runtime and these modes into the game's update. Install it from a USB stick, like any update. To take the modes out again, install the stock update.": "Schreiben setzt die Modus-Laufzeit und diese Modi in das Update des Spiels. Installieren Sie es wie jedes Update von einem USB-Stick. Um die Modi wieder zu entfernen, installieren Sie das Original-Update.",
+"After each game the machine posts the final scores here. It goes on the machine with the next Write.": "Nach jedem Spiel sendet die Maschine die Endstände hierher. Die Funktion kommt mit dem nächsten Schreiben auf die Maschine.",
+"Put the modes into the update": "Die Modi in das Update setzen",
+"the Write tab does it when it builds the update": "der Tab Schreiben macht das beim Erstellen des Updates",
+"Go to Write": "Zu Schreiben",
+"Checks the modes and opens the Write tab": "Prüft die Modi und öffnet den Tab Schreiben",
+"Pick the game's .fun first": "Wählen Sie zuerst die .fun-Datei des Spiels",
+"Pick the .fun of {} first": "Wählen Sie zuerst die .fun-Datei von {}",
+"The modes are ready. Write the update to get them onto the machine.": "Die Modi sind fertig. Schreiben Sie das Update, um sie auf die Maschine zu bringen.",
+"On Dune and Winchester, the Write tab puts your modes into the update it builds. Install that update from a USB stick, like any other. To take the modes out again, install the stock update.": "Bei Dune und Winchester setzt der Tab Schreiben Ihre Modi in das Update, das er erstellt. Installieren Sie dieses Update wie jedes andere von einem USB-Stick. Um die Modi wieder zu entfernen, installieren Sie das Original-Update.",
+"On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as **Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.": "Bei Labyrinth schreibt **Erstellen** einen Ordner mit der Modus-Laufzeit und Ihren Modi. Wählen Sie diesen Ordner als **Eigene Modi** auf dem Tab Multi-Boot und schreiben Sie die Karte: Das Spiel spielt sie ab dem nächsten Start."
 }

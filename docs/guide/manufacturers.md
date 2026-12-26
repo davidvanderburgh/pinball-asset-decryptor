@@ -49,6 +49,9 @@ and [Multi-boot cards](multi-boot.md).
 - **Default Settings** changes what a fresh machine starts with, such as
   free play, balls per game and the high-score names, for Labyrinth, Dune
   and Winchester. Bon Jovi's can be read but not changed.
+- **Custom modes** you make on the Modes tab go on the machine. For Dune and
+  Winchester, Write puts them into the update and you install it from a USB
+  stick as usual. For Labyrinth, they go on with a Multi-boot card.
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
 - **Multi-boot** (Labyrinth): the stock `.fun` and other builds become one

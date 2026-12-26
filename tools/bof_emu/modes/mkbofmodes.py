@@ -12,8 +12,11 @@ how one is made.
 How it gets into the game: the runtime is one more autoload, named by an ``override.cfg`` beside
 GDCraze.x86_64 (``[autoload] PadModes="*<pad>/pad_modes.gd"``), which the game's engine reads at
 start after its own project settings - as on Looney Tunes. On the emulator rig
-(``tools/bof_emu/run_game.sh``) BOF_PAD_OVERLAY=<pad folder> does that; on the machine the
-multi-boot card does (``mkbofmulti.py --modes <pad folder>``).
+(``tools/bof_emu/run_game.sh``) BOF_PAD_OVERLAY=<pad folder> does that; on a Labyrinth machine the
+multi-boot card does (``mkbofmulti.py --modes <pad folder>``). A Dune or Winchester update brings
+the machine nothing but its one game program, so there everything goes inside that program's pack
+(PAD-2498, :func:`pack_adds`): the engine reads ``res://override.cfg`` too, and it names
+``pad_boot.gd``, which copies the pad/ folder to ``user://pad`` and starts the runtime from there.
 
   mkbofmodes.py check <mode dir> --port <label>        the modes' problems (exit 1 if any)
   mkbofmodes.py stage <mode dir> <pad dir> --port <label>   the pad/ folder (runtime + modes)
@@ -22,6 +25,7 @@ multi-boot card does (``mkbofmulti.py --modes <pad folder>``).
 """
 import argparse
 import collections
+import hashlib
 import importlib.util
 import json
 import os
@@ -34,6 +38,10 @@ EXAMPLES = os.path.join(HERE, "examples")
 SPK_MODES = os.path.join(os.path.dirname(os.path.dirname(HERE)), "spooky_emu", "modes")
 #: what the runtime is read as on the machine and the rig: the pad/ folder's runtime
 RUNTIME = "pad_modes.gd"
+#: PAD-2498: inside a game program's pack: our folder, the script that starts it, and the engine's settings file
+PACK_DIR = "pad"
+BOOT = "pad_boot.gd"
+OVERRIDE = "override.cfg"
 
 _MS = []
 
@@ -83,6 +91,51 @@ def stage(mode_dir, pad_dir, port, watch=None):
 def override_text(pad_dir_on_machine):
     """The [autoload] part of override.cfg that loads the runtime from *pad_dir_on_machine*."""
     return '[autoload]\n\nPadModes="*%s/%s"\n' % (pad_dir_on_machine.rstrip("/"), RUNTIME)
+
+
+# ---------------------------------------------------------------------------- inside the game program (PAD-2498)
+def pack_adds(pad_dir):
+    """``{path in the pack: bytes}`` that puts the staged *pad_dir* into a game program: its files under pad/, their
+    list with sizes, a stamp of them all, and pad_boot.gd. override.cfg is the packer's (:func:`merge_override`), as
+    the game program may have one already."""
+    files = {}
+    for d, _dirs, names in os.walk(pad_dir):
+        for n in names:
+            p = os.path.join(d, n)
+            with open(p, "rb") as f:
+                files[os.path.relpath(p, pad_dir).replace(os.sep, "/")] = f.read()
+    rels = sorted(files)
+    stamp = hashlib.sha256()
+    for r in rels:
+        stamp.update(("%d %s\n" % (len(files[r]), r)).encode("utf-8"))
+        stamp.update(files[r])
+    with open(os.path.join(HERE, BOOT), "rb") as f:
+        boot = f.read().replace(b"\r\n", b"\n")
+    out = {"%s/%s" % (PACK_DIR, r): files[r] for r in rels}
+    out[PACK_DIR + "/files.txt"] = "".join("%d %s\n" % (len(files[r]), r) for r in rels).encode("utf-8")
+    out[PACK_DIR + "/stamp.txt"] = stamp.hexdigest().encode("ascii")
+    out["%s/%s" % (PACK_DIR, BOOT)] = boot
+    return out
+
+
+def merge_override(text, modes=True):
+    """The pack's override.cfg *text* ("" for none) with our autoload line in it, or (*modes* False) taken out.
+    Everything else in it stays; "" when nothing is left."""
+    line = 'PadModes="*res://%s/%s"' % (PACK_DIR, BOOT)
+    rows = [r for r in text.replace("\r\n", "\n").split("\n") if not re.match(r"\s*PadModes\s*=", r)]
+    at = next((i for i, r in enumerate(rows) if r.strip() == "[autoload]"), None)
+    if modes:
+        if at is None:
+            rows = rows + [""] if any(r.strip() for r in rows) else []
+            rows += ["[autoload]", "", line]
+        else:
+            rows.insert(at + 2 if rows[at + 1:at + 2] == [""] else at + 1, line)
+    elif at is not None:
+        end = next((i for i in range(at + 1, len(rows)) if rows[i].strip().startswith("[")), len(rows))
+        if not any(r.strip() for r in rows[at + 1:end]):
+            del rows[at:end]
+    body = "\n".join(rows).strip("\n")
+    return body + "\n" if body.strip() else ""
 
 
 # ---------------------------------------------------------------------------- the port report

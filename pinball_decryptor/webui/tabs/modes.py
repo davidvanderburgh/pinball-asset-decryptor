@@ -2322,7 +2322,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         note, kind = "", ""
         if on:
             bad = why or JF.url_problem(url)
-            note, kind = (bad, "err") if bad else (JF.NOTE, "")
+            says = getattr(JF, "note", None)                # Barrels of Fun: each title has its own way there
+            note, kind = (bad, "err") if bad else (says(label) if says else JF.NOTE, "")
         live = JF.live_on(label)
         self.set(feed_shown=not why or on, feed_modes=True, feed_on=on, feed_url=url, feed_note=note,
                  feed_note_kind=kind, feed_tip=JF.TIP, feed_url_tip=self.FEED_URL_TIP,

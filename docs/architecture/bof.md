@@ -242,6 +242,23 @@ carries one hook block that runs the menu (`bofselect`: the framebuffer, the FAS
 Neuron's `SA:` levels) and hard-links the chosen program to `craze/GDCraze.x86_64`.
 Labyrinth only: Dune's and Winchester's updaters differ and are refused by name.
 
+## Custom modes in a Dune or Winchester update (PAD-2498)
+
+Labyrinth's modes travel on its multi-boot card. A Dune or Winchester update brings the machine one game program and
+nothing else, so there the modes go inside that program's pack, with an ordinary Write.
+
+- **What the updaters check.** Dune's (`updated_updatecode`, Python) wants exactly one `*.x86_64` whose md5 is the
+  first word of the update's `md5` file, and copies it over `craze/game.x86_64`. Winchester's update has no script of
+  its own; the network updater inside its game wants a program named `GD*.x86_64`. Write keeps the program's name and
+  makes `md5` again, so both rules hold.
+- **What goes in** (`mkbofmodes.pack_adds`): `pad/` with the mode runtime and the checked modes, `pad/files.txt` (sizes),
+  `pad/stamp.txt` (sha256 of it all) and `pad/pad_boot.gd`. `override.cfg` in the pack names `pad_boot.gd` as an
+  autoload; Godot reads it at start.
+- **At start** `pad_boot.gd` copies the files to `user://pad` when the stamp or a size differs, then loads the same
+  `pad_modes.gd` the other routes use. Anything that goes wrong prints one `PADBOOT:` line and the game starts stock.
+- **Again and undo.** Writing over a build that has modes replaces them, or takes them out when none are staged.
+  Installing the stock update takes them all out: nothing outside the program starts them.
+
 ## Mod Pack / delta / direct-SSD
 
 - **Mod Pack:** supported (`modpack=True`). `export_mod_pack()` ([pipeline.py:318](../../pinball_decryptor/plugins/bof/pipeline.py#L318)) zips only files whose current MD5 differs from the `.checksums.md5` baseline; `import_mod_pack()` ([pipeline.py:360](../../pinball_decryptor/plugins/bof/pipeline.py#L360)) extracts a mod-pack zip over the assets folder.

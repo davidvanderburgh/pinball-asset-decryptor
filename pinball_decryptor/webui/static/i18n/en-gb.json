@@ -753,6 +753,7 @@
 "The themes file ({}) could not be read: the menu keeps its default colors.": "The themes file ({}) could not be read: the menu keeps its default colours.",
 "The title card's words, over the panel color with a sweep in the title color. Empty uses the mode's name.": "The title card's words, over the panel colour with a sweep in the title colour. Empty uses the mode's name.",
 "The update was canceled at {}. The card's menu may be half written - {} again to finish it.": "The update was cancelled at {}. The card's menu may be half written - {} again to finish it.",
+"The update was canceled at {}. {} is as it was.": "The update was cancelled at {}. {} is as it was.",
 "The update was canceled at {}. {} may be half updated - press {} again: it carries on from what was already written, and the images that were there still boot.": "The update was cancelled at {}. {} may be half updated - press {} again: it carries on from what was already written, and the images that were there still boot.",
 "The update was canceled at {}. {} may be half updated: don't make a stick from it yet. Press {} again and it carries on.": "The update was cancelled at {}. {} may be half updated: don't make a stick from it yet. Press {} again and it carries on.",
 "The update was canceled at {}. {} may be half updated: don't put it in the machine yet. Press {} again and it carries on from what was already written.": "The update was cancelled at {}. {} may be half updated: don't put it in the machine yet. Press {} again and it carries on from what was already written.",

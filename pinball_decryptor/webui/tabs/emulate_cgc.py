@@ -30,11 +30,13 @@ from pinball_decryptor.webui import rig as _rig
 from .. import compat
 from ...core import rigslot, runtime, timesync
 from .. import emulate_cgc_core as cgc
+from .. import macbox
 from .. import runtime_prompt as _runtime_ui
 from ...plugins.cgc.boot_steps import CgcBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
+from ..save_slots import SaveSlotsMixin
 from .base import TabService, rpc
 
 INTRO = ("Run a Chicago Gaming game on this PC. Supported: %s. The emulator "
@@ -54,6 +56,20 @@ SWITCHES_TIP = ("Opens the virtual playfield: every switch and lamp, the "
                 "keyboard, the service buttons, the balls (Plunge, Drain, "
                 "Reset balls), Pause and the volume.")
 
+STATES_TIP = ("A save state keeps the running game as it is, mid-ball too, and goes "
+              "back to it later.\n\n"
+              "• Save now stops the game for a second or two and writes "
+              "up to 200 MB.\n"
+              "• Load puts the saved game in place of the running one, or "
+              "starts it when none is running. Scores, credits and "
+              "adjustments go back to what they were at the save.\n"
+              "• Saves stay on disk until you delete them. A save needs its "
+              "game's card to be unpacked still: if you deleted it in the "
+              "Cache window, start that card once first.")
+
+NO_STATES_PF = "Pulp Fiction can't be saved: its emulator has no save states."
+NO_STATES_MAC = "Save states work on Windows only. On a Mac the game can't be saved."
+
 #: The status grid (label, key into the values _apply computes) - AP's,
 #: with the board's ball count.
 CELLS = (
@@ -67,7 +83,7 @@ CELLS = (
 )
 
 
-class EmulateCGCTab(RigTabMixin, TabService):
+class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
     ns = "emulate_cgc"
     key = "Emulate CGC"
     label = "Emulate"
@@ -76,6 +92,11 @@ class EmulateCGCTab(RigTabMixin, TabService):
     exports = ("cgc_emulate_file_var",)
 
     LOG_PREFIX = "CGC: "
+    SLOTS_LOG = "CGC"
+    SLOTS_LIST = "cgcslots.sh"
+    SLOTS_SAVE = "cgcsavestate.sh"
+    SLOTS_LOAD = "cgcrestorestate.sh"
+    SLOTS_LOAD_NEEDS_GAME = False
     PHASES = cgc.PHASES
     POLL_MS = cgc.POLL_MS
     POLL_IDLE_MS = cgc.POLL_IDLE_MS
@@ -91,6 +112,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
         self._starting = False
         self._cancelling = False
         self._setting_up = False
+        self._init_slots()
         #: Try it's folder of mode libraries, for the next start only
         self._mods_dir = ""
         #: the virtual playfield (cgcpf.py), when this app opened one
@@ -106,8 +128,8 @@ class EmulateCGCTab(RigTabMixin, TabService):
                     "incomplete.")
         elif not cgc.platform_ok():
             ok = False
-            note = ("The Chicago Gaming emulator runs through WSL, so it is "
-                    "available on Windows only.")
+            note = ("The Chicago Gaming emulator runs on Windows and on "
+                    "a Mac. It does not run on a Linux computer.")
         else:
             note = ""
         self.set(intro=INTRO, file_tip=FILE_TIP, volume_tip=VOLUME_TIP,
@@ -121,7 +143,12 @@ class EmulateCGCTab(RigTabMixin, TabService):
                         for lbl, k in CELLS],
                  note=note, up=False, ready=False, game="", cache=None,
                  setup_msg="", setup_btn=False, setup_label=cgc.SETUP_LABEL,
-                 setup_enabled=True)
+                 setup_enabled=True,
+                 tips={"states": STATES_TIP}, slots=[],
+                 slots_enabled=ok and not cgc.in_box(),
+                 slots_game_width="130px",
+                 slots_sum="" if not ok else NO_STATES_MAC if cgc.in_box()
+                 else "The saves appear once the app's Linux answers.")
         self._start_polling()
 
     # ------------------------------------------------------------------
@@ -261,7 +288,8 @@ class EmulateCGCTab(RigTabMixin, TabService):
     def setup(self):
         """Set up emulator…: install or update the app's own Linux (the
         shared runtime_prompt ladder, with its consent for a replace)."""
-        if self._setting_up or rig_off() or not cgc.platform_ok():
+        if (self._setting_up or rig_off() or cgc.in_box()
+                or not cgc.platform_ok()):
             return False
         if self._busy or self._last_up:
             self._log("CGC: the game is running - stop it first.")
@@ -488,6 +516,17 @@ class EmulateCGCTab(RigTabMixin, TabService):
             cmd += ["--table", table]
         return cmd
 
+    def _box_window_cmd(self, info):
+        """The same window on a Mac: opened in the container, beside the
+        game.  None when no game is running."""
+        table = (info or {}).get("switches_json")
+        if not table:
+            return None
+        kind = info.get("_kind") or self._kind
+        return cgc.rig_cmd("playfield", "--slot", info.get("slot") or "0",
+                           "--rig", kind, "--table", table, kind=kind,
+                           env=["PAD_AUDIO_CTL=%s" % audio_ctl_file()])
+
     def _open_switches(self, info=None):
         if rigslot.hidden():
             # a session's app runs hidden: no window on the desktop, this
@@ -495,6 +534,11 @@ class EmulateCGCTab(RigTabMixin, TabService):
             self._log("CGC: a hidden run opens no playfield window "
                       "(PAD_HIDDEN=0 in this app's environment shows it).")
             return False
+        if cgc.in_box():
+            if info is None or not info.get("switches_json"):
+                info = self._read_status()
+            return macbox.open_screen(self._log, "CGC", "cgc",
+                                      self._box_window_cmd(info))
         if self._sw_proc is not None and self._sw_proc.poll() is None:
             return True
         if info is None or not info.get("switches_json"):
@@ -554,6 +598,57 @@ class EmulateCGCTab(RigTabMixin, TabService):
         kw["starting"] = self._starting
         self.set(**kw)
 
+    def _game_env(self, title=""):
+        """The window, the sound and the rig board's name of a game this tab
+        puts up, by a start or by a loaded save."""
+        env = ["PAD_VISIBLE=1", "PAD_AUDIO=1",
+               "PAD_AUDIO_CTL=%s" % _rig.wsl_path(audio_ctl_file())]
+        # the rig board names the run by its title (PAD-296)
+        if title:
+            env.append("PAD_TITLE=%s" % title)
+        return env + rigslot.board_env() + rigslot.quiet_env()
+
+    # ------------------------------------------------------------------
+    # save states (webui/save_slots.py)
+    # ------------------------------------------------------------------
+    def _slots_ok(self):
+        # parity: Pulp Fiction's rig (cgcpf) runs as another user in a chroot, which criu does not freeze
+        # parity: the Mac's container (tools/rigbox) has no criu
+        return self._kind != "cgcpf" and not cgc.in_box() and cgc.can_run()
+
+    def _slots_cmd(self, *args):
+        ref = args[1] if args[0] == self.SLOTS_LOAD else ""
+        env = self._game_env(self._slot_game(ref.split("/", 1)[0])) if ref \
+            else rigslot.board_env()
+        return cgc.rig_cmd_root(*args, kind="cgc", env=env)
+
+    def _running(self):
+        return self._last_up
+
+    def _slot_game(self, game):
+        return cgc.RIG_TITLES.get(game, game)
+
+    def _slot_load(self, ref):
+        """The saved game takes the place of the running one: a start of its
+        own, so Start waits for it and the playfield window opens again."""
+        if self._busy or self._refuse_off():
+            return
+        self._busy = True
+        self._go_busy = True
+        self._set_go("Loading…", False)
+        self._close_switches()
+
+        def work():
+            try:
+                if self._slot_run((self.SLOTS_LOAD, ref), "load") == 0:
+                    self._started_here = True
+                    self._open_switches()
+            finally:
+                self._release()
+
+        threading.Thread(target=work, daemon=True,
+                         name="pad-cgc-load").start()
+
     def _start_async(self):
         # for this start only, also when it is refused below
         mods, self._mods_dir = self._mods_dir, ""
@@ -587,19 +682,20 @@ class EmulateCGCTab(RigTabMixin, TabService):
         self._boot_begin(CgcBoot)
         self._set_go("Cancel", True)
 
-        env = ["PAD_VISIBLE=1", "PAD_AUDIO=1",
-               "PAD_AUDIO_CTL=%s" % _rig.wsl_path(audio_ctl_file())]
-        # the rig board names the run by its title (PAD-296)
-        env += (["PAD_TITLE=%s" % title] + rigslot.board_env()
-                + rigslot.quiet_env())
+        env = self._game_env(title)
+        env.append("PAD_WARM=1")         # PAD-2502: from the last boot, when it fits
         if mods and os.path.isdir(mods):                # the Modes tab's Try it
             env.append("PAD_MODS=%s" % _rig.wsl_path(mods))
 
         def work():
             try:
-                self._log("CGC: starting %s (a first start unpacks the game; "
-                          "then it loads in under a minute)."
-                          % os.path.basename(path))
+                self._log(("CGC: starting %s (a first start unpacks the game; "
+                           "then it loads in under a minute)." if cgc.in_box()
+                           else "CGC: starting %s (a first start unpacks the "
+                           "game and boots it; later starts take a few "
+                           "seconds).") % os.path.basename(path))
+                if cgc.in_box():
+                    self._log("CGC: " + macbox.FIRST_START)
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
                 for kind in kinds:
                     self._kind = kind
@@ -705,14 +801,16 @@ class EmulateCGCTab(RigTabMixin, TabService):
         self._last_up = info.get("running") == "1"
         if was_up and not self._last_up:
             # the game ended (it quit, or was stopped elsewhere): so does its
-            # window
-            self._started_here = False
-            self._close_switches()
+            # window (while a save loads, the game is only being swapped)
+            if not self._busy:
+                self._started_here = False
+                self._close_switches()
         up = self._last_up
         ready = up and info.get("attract") == "1"
         label, hint = cgc.state_text(info)
         tone = "ok" if ready else (
-            "warn" if label == "WSL not answering" else "")
+            "warn" if label in ("WSL not answering", "Docker not answering")
+            else "")
         rss = int(info.get("rss_kb") or 0)
         secs = int(info.get("uptime_s") or 0)
         name = info.get("title_name") or (
@@ -746,8 +844,11 @@ class EmulateCGCTab(RigTabMixin, TabService):
                          for lbl, k in CELLS],
                   note="" if cgc.can_run() else self.get("note"),
                   up=up, ready=ready, game=name if up else "",
+                  slots_enabled=self._slots_ok(),
                   title_note=cgc.note_for(
                       name if up else cgc.title_of(self.file_path())))
+        if cgc.can_run() and not kw["slots_enabled"]:
+            kw["slots_sum"] = NO_STATES_MAC if cgc.in_box() else NO_STATES_PF
         if not self._busy:
             kw["go_label"] = "Stop" if up else "Start"
             kw["go_enabled"] = cgc.can_run()
@@ -756,6 +857,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
         kw["go_busy"] = self._go_busy
         kw["starting"] = self._starting
         self.set(**kw)
+        self._slots_follow(info)
 
     # ------------------------------------------------------------------
     # app quit

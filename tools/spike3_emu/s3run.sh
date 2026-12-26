@@ -498,6 +498,8 @@ if [ "$BUS" = 1 ]; then
         BUSPIDS="$!"
     fi
     [ "$WINDOW" = 1 ] && export PAD_S3_PADLED="$SD/dump/padled" PAD_S3_SWTRACE=${PAD_S3_SWTRACE:-1}
+    # PAD-2469: PAD_S3_LAMPS=1 keeps the lamps (and builds the playfield's tables, below) in a run with no window
+    [ "${PAD_S3_LAMPS:-0}" = 1 ] && mkdir -p "$SD/dump" && export PAD_S3_PADLED="$SD/dump/padled"
     python3 "$S/s3bridge.py" "$SD" "$GT/spike3/netbridge/netbridge.elf" "$GPROG" > "$SD/s3bridge.out" 2>&1 &
     BUSPIDS="$BUSPIDS $!"
     # the video decoder (stage 5): s3vid.so hands the game's HEVC/H.264
@@ -536,6 +538,12 @@ if [ "$BUS" = 1 ]; then
     # pressed. s3press.py watches the frame dumps and presses BACK + SELECT
     # (the coin-door buttons on the SPI chain) whenever it comes up, pruning
     # old dumps as it goes. PAD_S3_AUTOGUIDE=0 leaves the screen alone.
+    if [ "${PAD_S3_LAMPS:-0}" = 1 ] && [ "$WINDOW" != 1 ]; then
+        TITLE=$(basename "$(dirname "$GPROG")")
+        for i in $(seq 1 50); do [ -s "$SD/tables/game/switch_list.txt" ] && break; sleep 0.1; done
+        python3 "$S/s3pf.py" "$GPROG" "$TREE" "$TITLE" "$SD/tables/$TITLE" \
+            "$SD/tables/game/switch_list.txt" 2>&1 | sed 's/^/[s3run] /'
+    fi
     if [ "$WINDOW" = 1 ]; then
         for i in $(seq 1 50); do [ -s "$SD/dump/padsw" ] && break; sleep 0.1; done
         chmod 666 "$SD/dump/padsw" 2>/dev/null
@@ -929,7 +937,7 @@ rm -f "$SD/connectivity.up/dump/pad_replay_seed"
 # read from the file, nobody hears it.
 if [ "${PAD_S3_AUDIO_OUT:-0}" = 1 ] && [ -n "$PRELOAD" ]; then
     rm -f "$SD"/connectivity.up/dump/pcm.*
-    PRELOAD="$PRELOAD PAD_S3_AUDIO_OUT=/connectivity/dump/pcm"
+    PRELOAD="$PRELOAD PAD_S3_AUDIO_OUT=/connectivity/dump/pcm PAD_S3_AUDIO_FMT=/connectivity/dump/pcm.fmt"
     echo "[s3run] sound: muted, the PCM kept in $SD/connectivity.up/dump/pcm.<card>"
 fi
 # The audio amp talks over /dev/i2c-10 with the Linux i2c-dev ioctls, which

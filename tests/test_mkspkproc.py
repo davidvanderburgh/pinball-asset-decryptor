@@ -241,3 +241,12 @@ def test_a_recopied_update_keeps_one_unpacked_copy_and_reads_it(tmp_path, sel, m
     assert calls == [], "the second build decrypted an update it had kept"
     assert sorted(os.listdir(cache)) == first
     assert sorted(_members(one, tmp_path / "w1")) == sorted(_members(two, tmp_path / "w2"))
+
+
+def test_a_look_at_an_ordinary_package_reads_its_first_name_only(tmp_path, monkeypatch):
+    """PAD-2483: a stock package is known from its first bytes, not decrypted whole"""
+    stock, _mod = _rm(tmp_path)
+    assert sp.first_name(stock, "rm_pkg") == "RMGame.pyc"
+    monkeypatch.setattr(mk, "_menu_of", lambda *a: pytest.fail("decrypted whole"))
+    with pytest.raises(mk.Refused, match="not a multi-boot"):
+        mk.inspect_update(stock, count=False)

@@ -367,6 +367,11 @@ class Capabilities:
     # bar and the text styles in the card's asset lists
     # (core/ap_screens.py).
     ap_screens: bool = False
+    # PAD-2499: the game's animations are runs of single pictures the app can
+    # put in order (animation_frames): the Images tab says which picture of
+    # which animation one is, plays it, and replaces all of it in one go.
+    # Off where animations are video, code or a maker's own packed format.
+    animated_pictures: bool = False
     # The pictures are shades of one color (Stern SAM's 16-shade DMD,
     # PAD-583): there is nothing for a color profile to do and no scenes to
     # lay them out in, so the Scenes and Color Profile tabs and the Images
@@ -564,6 +569,10 @@ class Manufacturer(ABC):
     # the standalone jjp-decryptor used.
     direct_ssd_extract_phases: Tuple[str, ...] = ()
     direct_ssd_write_phases: Tuple[str, ...] = ()
+    # The direct extract takes ``decode_dmd`` too (the tick box on Extract)
+    direct_ssd_decode_dmd = False
+    # The direct write puts the Default Settings tab's values on the card
+    direct_ssd_default_settings = False
     # Phase labels for the flash-image path (only meaningful when
     # ``capabilities.flash_image`` is True) — a dd-style raw copy of a
     # pre-built image onto a card.
@@ -1113,6 +1122,22 @@ class Manufacturer(ABC):
             f"{self.display} does not implement a Direct-SSD "
             f"write pipeline.")
 
+    #: what a build's File Name gets after its stem on a plugin that flashes and pins no ``write_output_suffix``
+    flash_name_suffix = "-modified"
+    #: what Build makes, for the Write page's subtitle; None = "an image" where it can be flashed, else "an update"
+    write_build_noun = None
+
+    def flash_offered(self, image_path):
+        """Whether *image_path* (the Original on the Write tab, or a file picked to write) goes onto a card or
+        stick with Build / flash (PAD-2504).  A maker whose games do not all run from one answers per file; the
+        file may be "" or missing.  Called on the UI loop, so it must be quick."""
+        return bool(self.capabilities.flash_image)
+
+    def flash_needs_bytes(self, image_path):
+        """The smallest card *image_path* fits, where that is not the file's own size (an update PAD makes a
+        card from); 0 = the file's size."""
+        return 0
+
     def make_flash_pipeline(self, image_path, device_path,
                             log_cb, phase_cb, progress_cb, done_cb):
         """Build the flash-image pipeline (raw-copy a pre-built image onto a card).
@@ -1433,6 +1458,14 @@ class Manufacturer(ABC):
         """
         return None
 
+    def animation_frames(self, assets_dir):
+        """``{rel: core.flipbooks.Frame}``: every picture of the project that
+        is one frame of an animation, for the Images tab (PAD-2499).  Called
+        often, so it caches; the first call may read the whole project and is
+        made off the UI thread.  Default: none.
+        """
+        return {}
+
     def decoded_image_dirs(self, assets_dir):
         """Top-level folders of *assets_dir* whose pictures Extract decodes
         out of a packed file, so the checksum baseline has no entry for them.
@@ -1552,14 +1585,22 @@ class Manufacturer(ABC):
         """Optional 'How to install' text shown beneath the Write button."""
         return None
 
+    @property
+    def updates_from_usb(self) -> bool:
+        """True when the machines update from a file on a USB stick, which
+        puts "Copy to USB stick" on the Write tab.  A maker that overrides
+        :meth:`usb_update` has it; one whose eras differ (Stern) says which
+        era does (PAD-2511)."""
+        return type(self).usb_update is not Manufacturer.usb_update
+
     def usb_update(self, output_path, original_path):
         """How the update built at *output_path* goes onto a USB stick for
         the machine: a :class:`~..core.usb_update.UsbUpdate` (PAD-2365).
 
         *original_path* is the update the project came from ("" when there is
-        none).  A maker whose machines update from a stick overrides this,
-        which is what puts "Copy to USB stick" on its Write tab; an update
-        that can't go on one comes back with ``why`` set.
+        none).  A maker whose machines update from a stick overrides this
+        (see :attr:`updates_from_usb`); an update that can't go on one comes
+        back with ``why`` set, and None means there is nothing to offer.
         """
         return None
 

@@ -56,7 +56,20 @@ sounds from** points at the title's extract folder: a game's `se_X` is the
 extract's `X.wav` (2,690 of Wonka's 2,723 match). A mode's own sound, music,
 picture and video files go in that folder (**Open the mode folder**); the sound
 keys then offer them beside the game's sounds, and the **Picture and video** group
-and the music key pick from them (PAD-1352). **Build** runs `mkjjpmodes.py
+and the music key pick from them (PAD-1352).
+
+**Save, load and copy** (PAD-2485, every maker's Modes page but Stern's, which has its own):
+a mode or all of a title's modes go into one `.zip` with the files they name, their blocks,
+C++, notes and folders, and load back beside the modes already there. **Copy this mode to
+another game** does the same between two titles, of any two makers: every key the other
+runtime reads is kept, a switch, lamp or sound it has no equal of is dropped and listed, and
+a clip is converted to the format that game plays. `core/mode_files.py` does all of it.
+**Cut from a video** on the form makes a clip, a sound or a picture from a video file, in the
+title's own format (`core/film_modes.py`: webm on JJP and Spooky's Unity games, ogv on Legends
+of Tera and BoF, mp4 on PB, AP and Rick and Morty; sound only on The Big Lebowski and Alice
+Cooper). The cut lands in the mode folder as `filmcut_*`.
+
+**Build** runs `mkjjpmodes.py
 build` as root in the app's Linux on the stock ISO it finds beside the Select card
 pick (or `D:\Pinball\images\JJP`), with its scratch in
 `/var/tmp/pad_jjpmodes_work`; Cancel stops it inside Linux, where it unmounts and
@@ -131,6 +144,7 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `complete` | 0 | scoring shots that complete the mode (0 = it runs to time) |
 | `complete_points` | 0 | added on completion |
 | `sound_start`, `sound_shot`, `sound_complete`, `sound_end` | none | the game's `se_*` sounds, or a sound file of the mode's own in the folder (`.wav`, `.ogg`, `.flac`, `.opus`) |
+| `sound_by_mode` | none | `<music mode> <key> <sound>`, again and again, up to 16 (PAD-2492): in that music mode (2 to 8, in the order of the Audio tab's list) the mode plays this sound in place of its own `sound_start`, `sound_shot`, `sound_complete`, `sound_end` or `music`, e.g. `sound_by_mode = 2 music rock.ogg`. A sound or song with no line plays as it always does. Picked as the mode starts |
 | `sound_channel` | fanfare | the game channel the mode's own sound files play on: `fanfare`, `fx`, `speech` or `music` (its volume and ducking) |
 | `sound_like`, `music_like` | none | a game `se_*` whose settings (channel, gain, play mode) the mode's own sounds or music take, instead of the channel's first |
 | `music` | none | a music file of the mode's own (`.ogg`, `.wav`...), or one of the game's own sounds (`se_*`, PAD-1948: music the game loads and never plays, as Godfather's `se_BG_WizardMode_KissTheRing`): the game's music while the mode runs, the game's own music back after. It plays from the start to the very end: through the mode's own multiball (only another of the game's modes or multiballs, as `game_modes` says, takes it away), the end the code asks for, and a total screen `jm_linger` keeps up (PAD-1971) |
@@ -143,6 +157,8 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `video` | none | a video of the mode's own (`.webm` VP8/VP9, the game's own clip format; `.mkv`, `.mp4` H.264 also play), silent, drawn under the picture |
 | `video_at` | 0 0 100 100 | where, as `picture_at` |
 | `video_loop` | yes | `no` plays it once and keeps its last frame |
+| `video_end` | none | a second video, played once when the mode is over, however it ended (PAD-2492); silent. It goes at its end, after 30 seconds, or when another of your modes starts |
+| `video_end_at` | as `video_at` | where, as `picture_at` |
 | `lamps` | none | `lp_*` lamps (or `ls_*` lamp groups) the mode lights |
 | `lamp_color` | ffffff | rrggbb |
 | `lamp_blink` | 4 | flashes a second; 0 = solid |
@@ -755,7 +771,7 @@ Runtimes:
 - Barrels of Fun (PAD-2358): the Godot runtime Looney Tunes uses, `pad_modes.gd`: `png`, `jpg` and `ogv`.
 - American Pinball (PAD-2358, PAD-2375): the P-ROC runtime, `padmodes_proc.py`: `png`, `jpg` and `mp4`. Hot Wheels,
   Galactic Tank Force and BBQ Challenge draw through the maker's own player, apiav; `padapiav.py` sends it our screen.
-  `music_duck` and `video_mode` are refused there: the player does not say when a callout ends, and takes no drawn frames.
+  `music_duck` is refused there: the player does not say when a callout ends.
 - Dutch Pinball's The Big Lebowski (PAD-2358): `padmodes_dp.py`: `png`, and `cdmd`, the game's own clip format, which
   the app makes from any clip up to 120 seconds long.
 
@@ -1201,10 +1217,12 @@ reason, and its row is not on the form.
 | `start_at` | yes | yes | yes | yes | yes |
 | `game_sounds` | yes | yes | yes | yes | yes. A sound already playing finishes |
 | `music_duck` | yes | yes | yes | yes | no: the sound chip dips the music by itself and never says when a callout ends |
-| `hud` | yes | yes | yes, not Alice Cooper or Lebowski (a mode has no picture there) | yes | no: a mode never covers the score |
+| `hud` | yes | yes | yes, not Alice Cooper (a mode has no picture there) | yes | no: a mode never covers the score |
 | `hold_ball` | yes | yes | yes | yes | no: the game fires its ejects with no way for a mode to stop them |
 | `setting` | yes | yes | yes | yes | no: there is no settings page of PAD's |
-| `start_all`, `progress*` | yes, not Evil Dead (it keeps all its modes in one list for the whole game, so nothing says when one starts) | yes | yes, no board on Alice Cooper or Lebowski (no pictures) | yes | no: the game has no modes a mode could count |
+| `start_all`, `progress*` | yes, not Evil Dead (it keeps all its modes in one list for the whole game, so nothing says when one starts) | yes | yes, no board on Alice Cooper (no pictures) | yes | no: the game has no modes a mode could count |
+| `sound_by_mode` | yes | yes | yes | yes | the build bakes in the music mode picked, with the sounds on the card only |
+| `video_end`, `video_end_at` | yes | yes | yes, not Alice Cooper (no pictures) | yes | no: the card's videos are played by a chip of its own |
 | `game_type*`, `game_over` | yes | yes | yes | yes, no `game_over` on Alien 4.1.2 (its flippers cannot be switched off) | no: there is no menu of PAD's in attract |
 | `score_table*` | yes | yes | yes, not Alice Cooper (a mode cannot draw there in attract) | yes | no: nothing a mode writes is kept when the power goes off |
 
@@ -1250,6 +1268,12 @@ What differs from JJP:
   is kept as it is. Then the table shows with the new place lit.
 * **The table** is `pad_scores_<mode file>.txt` beside the settings file. `attract_champions = off`
   keeps the tables out of attract; a table still shows once after a new place.
+* **`video_end`** (PAD-2492) can be hidden by a screen of the game's own drawn over everything. On Rick and
+  Morty the end-of-ball bonus covers it. On P-ROC it waits off screen while another of your modes runs.
+* **`video_mode`** on American Pinball and Dutch Pinball (PAD-2492) plays as on Rick and Morty. The third
+  button is the game's Action button, or Launch on Lebowski, or Start on Houdini, Barry O's BBQ and Hot Wheels.
+* **Lebowski's clips** are `.cdmd` files, as the game's own are. The app makes them from a video of up to
+  120 seconds. A `picture` is a PNG.
 
 Proven 2026-12-24 in the emulator (hidden, muted; `scripts/proof_pad2367.sh`): Beetlejuice, Halloween 78,
 Ultraman, Looney Tunes, Rick and Morty, Dune, Labyrinth, Winchester, Houdini, Lebowski and Predator. Each

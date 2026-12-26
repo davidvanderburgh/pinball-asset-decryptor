@@ -1164,9 +1164,13 @@ static int ftq_live;
 /* PAD-2389: the power-up notice that Insider Connected is off (section "THE INSIDER NOTICE"), while it shows */
 static const struct pm_mode icn_owner = { "insider notice", 0, 0, 0, 0, 0 };
 static int icn_live;
+/* PAD-2470: the play times' PIN panel, while it shows */
+static const struct pm_mode lock_owner = { "play times", 0, 0, 0, 0, 0 };
+static int lock_live;
 static int runs_now(const struct pm_mode *m)
 {
     return m && (m == running || m == &drawn_owner || (m == &ftq_owner && ftq_live) || (m == &icn_owner && icn_live)
+                 || (m == &lock_owner && lock_live)
                  || layer_of(m) >= 0);
 }
 /* any mode of ours is running */
@@ -13329,6 +13333,7 @@ static void dex_slots(void);                    /* PAD-2177: catchable species (
 static int dex_pools_on;                         /* PAD-2422: the encounter pools are the card's */
 static int dex_wanted(void);                    /* PAD-2177: dex.cfg has species for the first tick */
 static void insider_tick(void);                 /* PAD-2422: the Insider Connected gate */
+static void lock_tick(void);                    /* PAD-2470: PLAY TIMES and its PIN, below */
 static void icn_tick(void);                     /* PAD-2389: the power-up notice that Insider Connected is off */
 
 static void on_tick(pm_reg *r)
@@ -13378,6 +13383,7 @@ static void on_tick(pm_reg *r)
     race_tick();                              /* PAD-2461: after the modes', whose screens it keeps off */
     insider_tick();                           /* PAD-2422: after the modes', so a mode that ended is over */
     icn_tick();                               /* PAD-2389: before gfx_tick, which takes an ended notice down */
+    lock_tick();                              /* PAD-2470: the play times and their PIN panel, the same */
     gfx_tick();                               /* PAD-1655: a drawing mode's end takes its pictures off the glass */
     flist_stale();                            /* Simon (2026-12-13): the practice list's held BACK and its end */
     own_text_stale();                         /* Simon (2026-12-15): the game's own entries' words back */
@@ -23642,7 +23648,7 @@ static void btn_edge(unsigned id, unsigned level, unsigned polarity);
 static struct { pm_addr mask; long reg, id_at, level_at, desc_via, flags_at, polarity_at, bit_at, board_at; } edge64;
 static volatile pm_addr edge64_rec[N_SWITCH_IDS];   /* each switch's record, as its edges passed */
 #endif
-#define EDGE_HIDES 4
+#define EDGE_HIDES 8
 static struct { volatile unsigned id; pm_addr at; unsigned short bits; volatile unsigned char held; } edge_hid[EDGE_HIDES];
 static volatile int edge_hid_n;              /* the slots in use so far (a free one's id is 0) */
 /* PAD-2378: a title whose ball starts with a choice of its own on the flippers and Action (AC/DC Remastered's songs;
@@ -23650,6 +23656,11 @@ static volatile int edge_hid_n;              /* the slots in use so far (a free 
  * button whose press closed it or was held through its close: hidden until let go, so the game never sees half of it */
 static struct { volatile int on; volatile unsigned eat; unsigned id[3], start; } hand_hide;
 static int switch_held(unsigned id);
+static int lock_on(void);                    /* PAD-2470: the play times, below */
+static void lock_edge(unsigned id, int press);
+#if !PM_A64
+static int lock_edge_before(unsigned id, int press);
+#endif
 static int hand_hides(unsigned id)
 {
     unsigned k;
@@ -23806,7 +23817,7 @@ static void on_switch_edge(pm_reg *r)
 {
     static volatile int said, bad;
     unsigned id = r[0], lr = r[5], base, rec, st, level, desc, flags, pol, mask;
-    int hit, playing;
+    int hit, playing, took = 0;
     if (bad || lr <= edge.drain || lr > edge.drain_end) return;    /* not from the drain: not an edge */
     if (!id || id >= N_SWITCH_IDS || (edge.count && id >= *(const unsigned *)(unsigned long)edge.count)) return;
     base = *(const unsigned *)(unsigned long)edge.records;
@@ -23838,7 +23849,12 @@ static void on_switch_edge(pm_reg *r)
     else frame_edge_alone(id, level, flags, pol);          /* PAD-2078: a folder of MODE CHALLENGE, no co-op */
     if (msel_live) msel_edge(id, level, flags, pol);       /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide || hand_hide.on || hand_hide.eat)  /* PAD-1051: a press the game is not to see */
+    lock_edge(id, (level & 1u) == ((pol & 4u) ? 1u : 0u));   /* PAD-2470: Start outside the play times, its PIN */
+#if !PM_A64
+    took = edge.level_before && lock_edge_before(id, (level & 1u) == ((pol & 4u) ? 1u : 0u));
+#endif
+    if (!took && (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide || hand_hide.on
+        || hand_hide.eat || lock_on()))  /* PAD-1051: a press the game is not to see */
         edge_hide_edge(id, base, desc, (volatile unsigned char *)(unsigned long)(st + (unsigned)edge.level_at),
                        (pol & 4u) ? 1u : 0u, (level & 1u) == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -23953,7 +23969,9 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     else frame_edge_alone(id, level, flags, pol);          /* PAD-2078: a folder of MODE CHALLENGE, no co-op */
     if (msel_live) msel_edge(id, level, flags, pol);       /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide || hand_hide.on || hand_hide.eat)  /* PAD-1673: Spike 2's hider, 64-bit */
+    lock_edge(id, level == ((pol & 4u) ? 1u : 0u));   /* PAD-2470: Start outside the play times, its PIN */
+    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide || hand_hide.on || hand_hide.eat
+        || lock_on())  /* PAD-1673: Spike 2's hider, 64-bit */
         edge_hide_edge(id, 0, desc, (volatile unsigned char *)(rec + (pm_addr)edge64.level_at), (pol & 4u) ? 1u : 0u,
                        level == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -24341,6 +24359,8 @@ static void who_mark(unsigned p, unsigned from, const char *name)
     rec_event(0x60 /* MARK */, 16, p, from, (unsigned)pm_ms());
 }
 
+static void who_names(int start);           /* PAD-2467: the names typed on the phone */
+
 static void who_logins(int start)
 {
     char o[36];
@@ -24351,6 +24371,7 @@ static void who_logins(int start)
         str_copy(who_had[p], sizeof who_had[p], o, sizeof o);
         who_mark(p, 0, o);
     }
+    who_names(start);
 }
 
 /* the records of HIGHEST SCORES (category 1): entry n's record, or 0 past the last one */
@@ -25025,9 +25046,13 @@ static int sg_ball_waits(void)
 static pm_reg (*sg_add_game)(pm_reg, pm_reg, pm_reg, pm_reg);
 static pm_reg (*sg_launch_game)(pm_reg, pm_reg, pm_reg, pm_reg);
 
+static int lock_wanted(void);
+static int lock_holds_add(void);               /* PAD-2470: nor does a player join after closing time */
+
 static int sg_holds_add(void)
 {
     static unsigned said;
+    if (lock_holds_add()) return 1;
     if (og.owner && og.no_join && pm_in_game()) {           /* PAD-2200: the whole game's mode takes no more players */
         static unsigned nj;
         if (nj < 8 && ++nj) say("own game: %s - the game's add a player held back (a Start in its game)", og.who);
@@ -28867,9 +28892,12 @@ static int coop_unserved(void)
 }
 
 static int sty_menu_owns_action(void);   /* PAD-1449 round 4, above */
+static int lock_hides(unsigned id);           /* PAD-2470 */
+static int lock_refuses(void);
 static int coop_hides(unsigned id)
 {
     int w;
+    if (lock_hides(id)) return 1;               /* PAD-2470: no game now, or the PIN panel has the buttons */
     if (id && id == frame_eat_id) return 1;     /* PAD-1715: a folder of MODE CHALLENGE took it */
     if (id && id == coop_action && sty_menu_owns_action()) return 1;   /* PAD-1449 round 4: the start menu's Action is
                                                                      * the style step's */
@@ -32516,6 +32544,7 @@ static unsigned coop_start_game_wrap(unsigned r0, unsigned r1, unsigned r2, unsi
     if (!frame_go_holds(~0ul, frame_go_ms ? pm_ms() - (frame_go_ms & ~1ul) : ~0ul, 0ul))   /* 2026-12-24: begun on the
                                                                * menu, a login between - its pick is this game's */
     challenge_frame_stale();                                  /* PAD-1715: no pick left behind */
+    if (lock_refuses()) return 0;                             /* PAD-2470: outside the play times */
     if (sty_menu_held()) return 0;                            /* PAD-1449 round 4: the menu's Action is the step's */
     sty_menu_begin();                                         /* PAD-1449 round 4: the menu's pick, no wait */
     lb.a[0] = r0; lb.a[1] = r1; lb.a[2] = r2; lb.a[3] = r3;
@@ -32988,15 +33017,21 @@ static int coop_wanted(void)
 }
 
 /* at the gate, after co-op's (which wraps the add itself when it is on) */
-static void sg_arm(void)
+static void sg_add_hook(void)
 {
-    struct site *a = site("coop_add_player"), *l = site("ball_launch");
-    int k, holds = 0, fires = 0;
-    if (!n_in) return;
-    if (a && a->ok && fn("coop_add_player") && !coop.on
+    struct site *a = site("coop_add_player");
+    if (a && a->ok && fn("coop_add_player") && !coop.on && !sg_add_game
         && !(sg_add_game = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap(fn("coop_add_player"),
                                                                                          (void *)sg_add_wrap)))
         say("screen game: the game's add a player could not be wrapped - a Start may add one");
+}
+
+static void sg_arm(void)
+{
+    struct site *l = site("ball_launch");
+    int k, holds = 0, fires = 0;
+    if (n_in || lock_wanted()) sg_add_hook();  /* PAD-2470: no player joins after closing time */
+    if (!n_in) return;
     if (l && l->ok && fn("ball_launch")
         && !(sg_launch_game = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap(fn("ball_launch"),
                                                                                             (void *)sg_launch_wrap)))
@@ -33806,6 +33841,7 @@ static void hand_tick(void)
 }
 
 static int icn_wanted(void);                    /* PAD-2389 */
+static int lock_wanted(void);                   /* PAD-2470 */
 
 /* the tick of a card of handicaps and nothing else (on_tick calls hand_tick on any other) */
 static void on_hand_tick(pm_reg *r)
@@ -33827,7 +33863,8 @@ static void on_hand_tick(pm_reg *r)
     quiet_tick();                               /* PAD-2339: an "only" card's quiet hours */
     race_tick();                                /* PAD-2461: an "only" card's race against the best game */
     if (icn_wanted()) icn_tick();               /* PAD-2389: Offline Insider's power-up notice, before gfx_tick */
-    if (icn_wanted() || cap_live || race_wanted()) gfx_tick();   /* PAD-2389, PAD-2337, PAD-2461: their drawing */
+    lock_tick();                                /* PAD-2470: an "only" card's play times, before gfx_tick */
+    if (icn_wanted() || lock_wanted() || cap_live || race_wanted()) gfx_tick();   /* PAD-2389, PAD-2337, PAD-2461: their drawing */
     hl_tick_end();
 }
 
@@ -34732,7 +34769,7 @@ static void comp_arm(void)
 #define FEED_TIMEOUT_MS 5000ul
 #define FEED_RETRY_MS   10000ul
 #define FEED_QUEUE      8
-#define FEED_JSON_MAX   1792                     /* PAD-1479: room for the online fields and 8 counts */
+#define FEED_JSON_MAX   2624                     /* PAD-1479: room for the online fields and 8 counts; PAD-2467: the names */
 #define FEED_REQ_MAX    (FEED_JSON_MAX + 384)
 #define FEED_HOST_MAX   96
 #define FEED_PATH_MAX   160
@@ -34756,6 +34793,7 @@ enum { FEED_IDLE, FEED_WAIT, FEED_CONNECTING, FEED_SENDING, FEED_READING };
 #define FEED_TYPES      8                        /* PAD-1344: scorefeed.cfg's type lines */
 #define FEED_COUNTS     8                        /* PAD-1479: the online counts one game's report carries */
 #define FEED_NAME_MAX   24                       /* ... a count's name, with its NUL */
+#define NM_NAME_MAX     100                      /* PAD-2467: a player's name: 24 characters of up to 4 bytes, with the NUL */
 #define FEED_WORD_MAX   32                       /* PAD-1479: campaign, team, machine, with the NUL */
 #define FEED_KEY_MAX    48                       /* ... the campaign's join key */
 #define FEED_RANK_STANDARD  1                    /* a game type's rank: 0 unknown, 1 standard, then the type lines' */
@@ -34768,6 +34806,7 @@ struct feed_report {
     uint64_t scores[4];
     unsigned char ids[4][16];
     unsigned char has_id[4];
+    char names[4][NM_NAME_MAX];                 /* PAD-2467: "" = none typed */
     /* PAD-1479: online co-op - the campaign this machine plays in (campaign[0] 0: not online), and the game's counts */
     char campaign[FEED_WORD_MAX], team[FEED_WORD_MAX], machine[FEED_WORD_MAX], key[FEED_KEY_MAX];
     unsigned n_counts;
@@ -34889,6 +34928,220 @@ static unsigned feed_json_str(char *out, unsigned cap, const char *s)
     return n;
 }
 
+/* ---- PAD-2467: the players' names -----------------------------------------------------------------------------------
+ * Typed on the app's phone page (or a league match's players), carried back in the app's answer to a live event that
+ * has the header X-PAD-Names: {"rev":N,"names":[..],"show":[..],"voice":"/names/voice/N/"}. "show" is each name in
+ * letters the card's font has ("" = none of it: the banner says PLAYER N alone); "voice" is there once the computer has
+ * spoken them, a WAV for each player at that path + 1 to 4. A 204 is an app with no names: the last ones go. */
+#define NM_VOICE_MAX 48
+struct nm_set {
+    unsigned rev;                               /* 0: no names */
+    char name[4][NM_NAME_MAX], show[4][NM_NAME_MAX];
+    char voice[NM_VOICE_MAX];                   /* "" until they are spoken */
+};
+
+static const char *nm_ws(const char *p, const char *end)
+{
+    while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) p++;
+    return p;
+}
+
+/* The JSON string at p into out (0: passed over): the byte after it, or 0 - not a string, cut short, longer than
+ * cap, with an escape other than \" \\ \/ (kept ones only), a control character or broken UTF-8. */
+static const char *nm_str(const char *p, const char *end, char *out, unsigned cap)
+{
+    unsigned n = 0, more = 0;
+    if (p >= end || *p != '"') return 0;
+    for (p++; p < end; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (more) {
+            if ((c & 0xc0) != 0x80) return 0;
+            more--;
+        } else if (c == '"') {
+            if (out) out[n] = 0;
+            return p + 1;
+        } else if (c < 0x20 || c == 0x7f) return 0;
+        else if (c == '\\') {
+            if (++p >= end) return 0;
+            c = (unsigned char)*p;
+            if (out && c != '"' && c != '\\' && c != '/') return 0;
+        } else if (c >= 0x80) {
+            if (c >= 0xc2 && c <= 0xdf) more = 1;
+            else if (c >= 0xe0 && c <= 0xef) more = 2;
+            else if (c >= 0xf0 && c <= 0xf4) more = 3;
+            else return 0;
+        }
+        if (out) {
+            if (n + 1 >= cap) return 0;
+            out[n++] = (char)c;
+        }
+    }
+    return 0;
+}
+
+/* any JSON value passed over: the byte after it, or 0 */
+static const char *nm_skip(const char *p, const char *end)
+{
+    unsigned depth = 0;
+    for (;;) {
+        p = nm_ws(p, end);
+        if (p >= end) return 0;
+        if (*p == '"') {
+            if (!(p = nm_str(p, end, 0, 0))) return 0;
+        } else if (*p == '[' || *p == 0x7b) {
+            depth++;
+            p++;
+            continue;
+        } else if (*p == ']' || *p == 0x7d) {
+            if (!depth) return 0;
+            depth--;
+            p++;
+        } else if (*p == ',' || *p == ':') {
+            if (!depth) return 0;
+            p++;
+            continue;
+        } else {
+            const char *was = p;
+            while (p < end && *p != ',' && *p != ']' && *p != 0x7d && *p != '"' && *p > ' ') p++;
+            if (p == was) return 0;                     /* a byte that starts nothing: never stand still on it */
+        }
+        if (!depth) return p;
+    }
+}
+
+/* a list of up to four strings into out */
+static const char *nm_list(const char *p, const char *end, char out[4][NM_NAME_MAX])
+{
+    unsigned n = 0;
+    if (p >= end || *p != '[') return 0;
+    p = nm_ws(p + 1, end);
+    if (p < end && *p == ']') return p + 1;
+    for (;;) {
+        if (n == 4 || !(p = nm_str(nm_ws(p, end), end, out[n++], NM_NAME_MAX))) return 0;
+        p = nm_ws(p, end);
+        if (p >= end) return 0;
+        if (*p == ']') return p + 1;
+        if (*p++ != ',') return 0;
+    }
+}
+
+/* The app's answer into *o: 1, or 0 when it is not one (*o then holds no names). (tests lift these verbatim) */
+static int nm_read(const char *body, unsigned len, struct nm_set *o)
+{
+    const char *p = body, *end = body + len, *q;
+    char key[16];
+    unsigned long rev = 0;
+    unsigned i, any = 0;
+    o->rev = 0;
+    o->voice[0] = 0;
+    for (i = 0; i < 4; i++) o->name[i][0] = o->show[i][0] = 0;
+    p = nm_ws(p, end);
+    if (p >= end || *p++ != 0x7b) return 0;
+    for (;;) {
+        p = nm_ws(p, end);
+        if (!(q = nm_str(p, end, key, sizeof key))) {       /* a key of another kind: too long to be ours */
+            key[0] = 0;
+            if (!(q = nm_str(p, end, 0, 0))) return 0;
+        }
+        p = nm_ws(q, end);
+        if (p >= end || *p++ != ':') return 0;
+        p = nm_ws(p, end);
+        if (str_eq(key, "rev")) {
+            for (rev = 0; p < end && *p >= '0' && *p <= '9'; p++)
+                if ((rev = rev * 10 + (unsigned long)(*p - '0')) > 0x7ffffffful) return 0;
+        } else if (str_eq(key, "names")) p = nm_list(p, end, o->name);
+        else if (str_eq(key, "show")) p = nm_list(p, end, o->show);
+        else if (str_eq(key, "voice")) p = nm_str(p, end, o->voice, sizeof o->voice);
+        else p = nm_skip(p, end);
+        if (!p) return 0;
+        p = nm_ws(p, end);
+        if (p >= end) return 0;
+        if (*p == 0x7d) break;
+        if (*p++ != ',') return 0;
+    }
+    for (i = 0; i < 4; i++) any |= (unsigned char)o->name[i][0];
+    if (!rev || !any) return 0;
+    if (o->voice[0]) {                                      /* a path of the app's own, never another address */
+        if (!str_starts(o->voice, "/names/voice/")) o->voice[0] = 0;
+        for (i = 13; o->voice[0] && o->voice[i]; i++)
+            if (o->voice[i] != '/' && (o->voice[i] < '0' || o->voice[i] > '9')) o->voice[0] = 0;
+    }
+    o->rev = (unsigned)rev;
+    return 1;
+}
+
+/* An HTTP answer's body: where it starts in resp (0: its headers are not all here), and in *want how long the headers
+ * say it is (~0u: they do not say). (tests lift it verbatim) */
+static unsigned nm_body(const char *resp, unsigned len, unsigned *want)
+{
+    static const char h[] = "content-length:";
+    unsigned i, k;
+    *want = ~0u;
+    for (i = 0; i + 3 < len; i++) {
+        if (resp[i] != '\r' || resp[i + 1] != '\n') continue;
+        if (resp[i + 2] == '\r' && resp[i + 3] == '\n') return i + 4;
+        for (k = 0; h[k] && i + 2 + k < len && (resp[i + 2 + k] | (h[k] >= 'a' ? 0x20 : 0)) == h[k]; k++) ;
+        if (h[k]) continue;
+        for (k += i + 2; k < len && resp[k] == ' '; k++) ;
+        if (k >= len || resp[k] < '0' || resp[k] > '9') continue;
+        for (*want = 0; k < len && resp[k] >= '0' && resp[k] <= '9' && *want < 100000000u; k++)
+            *want = *want * 10 + (unsigned)(resp[k] - '0');
+    }
+    return 0;
+}
+
+/* 1 when what is here of a live event's answer is all there is to wait for: any status but 200 is its first line, and
+ * so is a 200 whose body is no names of ours (none, too long, or of no said length). (tests lift it verbatim) */
+static int nm_whole(const char *resp, unsigned len, unsigned cap)
+{
+    unsigned at, want;
+    if (len < 12) return 0;
+    if (resp[9] != '2' || resp[10] != '0' || resp[11] != '0') return 1;
+    at = nm_body(resp, len, &want);
+    return at && (want == ~0u || want >= cap || at + want >= cap || len >= at + want);
+}
+
+/* `"names":["Ann","",..],` for the first n players into out: its length, 0 when none of them has a name, -1 when it does
+ * not fit. (tests lift it verbatim) */
+static int nm_json(char *out, unsigned cap, const char name[4][NM_NAME_MAX], unsigned n)
+{
+    char t[2 * NM_NAME_MAX];
+    unsigned p, k = 0, any = 0;
+    int m;
+    for (p = 0; p < n && p < 4; p++) any |= (unsigned char)name[p][0];
+    if (!any) return 0;
+    for (p = 0; p < n && p < 4; p++) {
+        feed_json_str(t, sizeof t, name[p]);
+        m = feed_fmt(out + k, cap - k, p ? ",\"%s\"" : "\"names\":[\"%s\"", t);
+        if (m <= 0 || (unsigned)m >= cap - k) return -1;
+        k += (unsigned)m;
+    }
+    if (k + 3 >= cap) return -1;
+    out[k++] = ']';
+    out[k++] = ',';
+    out[k] = 0;
+    return (int)k;
+}
+
+/* what the machine holds; the rest of it (the fetch, the turn, the banner, the voice) is further down */
+static struct {
+    int on;                                     /* the live events ask for names */
+    struct nm_set s;
+    unsigned start_seq;                         /* the game_start whose answer says whether names still hold (0: none) */
+    unsigned long start_ms;
+    unsigned last_p;                            /* whose turn it was at the last tick (0: a game to come) */
+    unsigned turn;                              /* the turn being announced, 0 none */
+    unsigned long turn_ms;
+    int shown, spoken;
+    unsigned long ban_ms, drawn_ms;             /* the banner on the glass since (0: none), and its last list */
+    unsigned ban_p;
+    char ban[NM_NAME_MAX];
+} nm;
+static void nm_answer(const char *resp, unsigned len, int status, unsigned seq);
+static void nm_no_answer(unsigned seq);
+static void nm_tick(int in_game);
+static void nm_arm(void);
+
 /* The report as JSON into out (NUL-terminated); its length, or 0 when it does not fit. `when` is the machine's clock in
  * Unix seconds (0: never set). (tests lift it verbatim) */
 static unsigned feed_json(char *out, unsigned cap, const struct feed_report *r, const char *title, const char *port_name,
@@ -34946,6 +35199,11 @@ static unsigned feed_json(char *out, unsigned cap, const struct feed_report *r, 
     }
     if (n + 3 >= cap) return 0;
     out[n++] = ']';
+    out[n++] = ',';                             /* PAD-2467: the names, where any is typed */
+    m = nm_json(out + n, cap - n, r->names, r->players);
+    if (m < 0) return 0;
+    n += (unsigned)m;
+    n--;                                        /* the comma: what follows brings its own */
     /* PAD-1479: online co-op - which campaign, team and machine, the join key, and the game's counts */
     if (r->campaign[0]) {
         char tm[2 * FEED_WORD_MAX], mc[2 * FEED_WORD_MAX], ky[2 * FEED_KEY_MAX];
@@ -35310,6 +35568,7 @@ static void feed_snapshot(struct feed_report *r)
     for (p = 0; p < 4; p++) {
         r->scores[p] = p < r->players ? pm_score(p + 1) : 0;
         r->has_id[p] = (unsigned char)(p < r->players && feed_login(p + 1, r->ids[p]));
+        str_copy(r->names[p], sizeof r->names[p], nm.s.name[p], sizeof nm.s.name[p]);       /* PAD-2467 */
     }
 }
 
@@ -35485,7 +35744,7 @@ static void feed_type_sample(void)
  * says the first drop of an outage, the recovery, and at each game's end how many were posted and dropped and the
  * longest the live work took on one tick. */
 #define LIVE_QUEUE      24
-#define LIVE_JSON_MAX   640
+#define LIVE_JSON_MAX   1472                    /* PAD-2467: with four names of 24 characters */
 #define LIVE_REQ_MAX    (LIVE_JSON_MAX + 384)
 #define LIVE_RING       64
 #define LIVE_SCORE_MS   1000ul
@@ -35501,6 +35760,7 @@ struct live_event {                             /* what one event says (tests li
     uint64_t scores[4];
     unsigned long ms;
     long when;
+    const char (*names)[NM_NAME_MAX];           /* PAD-2467: the four, or 0 */
 };
 
 /* One live event as JSON into out: its length, or 0 when it does not fit. (tests lift it verbatim: its braces are
@@ -35527,12 +35787,18 @@ static unsigned live_json(char *out, unsigned cap, const struct live_event *e, c
         if (m <= 0 || (unsigned)m >= cap - n) return 0;
         n += (unsigned)m;
     }
+    if (n + 3 >= cap) return 0;
+    out[n++] = ']';
+    out[n++] = ',';
+    m = e->names ? nm_json(out + n, cap - n, e->names, e->players) : 0;
+    if (m < 0) return 0;
+    n += (unsigned)m - 1;                       /* over the last comma */
     if (e->mode) {
         feed_json_str(md, sizeof md, e->mode);
         feed_json_str(t, sizeof t, e->kind ? e->kind : "");
-        m = feed_fmt(out + n, cap - n, "],\"mode\":\"%s\",\"kind\":\"%s\"\x7d", md, t);
+        m = feed_fmt(out + n, cap - n, ",\"mode\":\"%s\",\"kind\":\"%s\"\x7d", md, t);
     } else
-        m = feed_fmt(out + n, cap - n, "]\x7d");
+        m = feed_fmt(out + n, cap - n, "\x7d");
     if (m <= 0 || (unsigned)m >= cap - n) return 0;
     return n + (unsigned)m;
 }
@@ -35601,7 +35867,8 @@ static struct {
     unsigned long state_ms, tick_us, max_us;
     unsigned long ticks, sum_us, over_ms, noise_us;   /* this game's ticks: the live work's sum, > 1 ms, the clock's noise */
     unsigned req_len, req_sent, resp_len, posted, game_posted, game_dropped, outage_dropped;
-    char req[LIVE_REQ_MAX], resp[32];
+    unsigned req_seq;                           /* the event being posted */
+    char req[LIVE_REQ_MAX], resp[1536];         /* PAD-2467: the answer can bring the players' names */
 } lv;
 
 static unsigned long live_us(void)
@@ -35661,6 +35928,7 @@ static void live_emit_as(const char *event, const char *mode, const char *kind, 
     }
     e.ms = pm_ms();
     e.when = now.s > 1500000000l ? now.s : 0;
+    e.names = (const char (*)[NM_NAME_MAX])nm.s.name;
     len = live_json(body, sizeof body, &e, feed.title);
     live_q_push(&lv.q, body, len, e.seq, score, merge);
 }
@@ -35773,6 +36041,9 @@ static void live_ring(int to_next_game)
             lv.ended = 0;
             lv.score_ms = pm_ms();
             live_emit("game_start", 0, 0);
+            nm.start_seq = lv.seq;                      /* PAD-2467: its answer says whose game it is */
+            nm.start_ms = pm_ms();
+            nm.last_p = 0;
             break;
         case LV_BALL:
             lv.ended = 0;                               /* a game the bus did not announce (the first after boot) */
@@ -35868,6 +36139,7 @@ static void live_close(void)
 static void live_post_done(const char *why)
 {
     live_close();
+    if (why) nm_no_answer(lv.req_seq);
     if (!why) {
         lv.posted++;
         if (lv.outage)
@@ -35910,12 +36182,13 @@ static void live_send_step(void)
     case FEED_IDLE:
         if (lv.q.tail == lv.q.head) return;
         i = lv.q.tail++ % LIVE_QUEUE;                   /* out of the queue: a full queue never drops the one posted */
+        lv.req_seq = lv.q.seq[i];
         m = feed.port == 80 ? feed_fmt(lv.req, sizeof lv.req, "POST %s HTTP/1.0\r\nHost: %s\r\n", feed.path, feed.host)
                             : feed_fmt(lv.req, sizeof lv.req, "POST %s HTTP/1.0\r\nHost: %s:%u\r\n", feed.path,
                                        feed.host, feed.port);
         if (m > 0 && (unsigned)m < sizeof lv.req) {
             int w = feed_fmt(lv.req + m, sizeof lv.req - (unsigned)m, "User-Agent: PAD-score-feed\r\nContent-Type: "
-                             "application/json\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s", lv.q.len[i],
+                             "application/json\r\nX-PAD-Names: 1\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s", lv.q.len[i],
                              lv.q.body[i]);
             m = w > 0 && (unsigned)w < sizeof lv.req - (unsigned)m ? m + w : 0;
         } else
@@ -35978,7 +36251,7 @@ static void live_send_step(void)
             got = read(lv.fd, lv.resp + lv.resp_len, sizeof lv.resp - 1 - lv.resp_len);
             if (got > 0) {
                 lv.resp_len += (unsigned)got;
-                if (lv.resp_len >= 12) break;
+                if (nm_whole(lv.resp, lv.resp_len, sizeof lv.resp)) break;
                 continue;
             }
             e = feed_errno();
@@ -35987,6 +36260,7 @@ static void live_send_step(void)
         }
         lv.resp[lv.resp_len] = 0;
         lv.status = feed_status(lv.resp, lv.resp_len);
+        if (lv.status >= 200 && lv.status < 300) nm_answer(lv.resp, lv.resp_len, lv.status, lv.req_seq);
         live_post_done(lv.status >= 200 && lv.status < 300 ? 0 : lv.status ? "the server refused it"
                        : lv.resp_len ? "the server's answer is not HTTP" : "the server sent no answer");
         return;
@@ -36268,6 +36542,7 @@ static void on_feed_tick(pm_reg *regs)
         lv.ticks++;
         lv.sum_us += t_us;
         if (t_us > 1000ul) lv.over_ms++;
+        nm_tick(in_game);                               /* PAD-2467: whose turn it is, shown and spoken */
     }
 }
 
@@ -36481,6 +36756,7 @@ static void feed_arm(void)
             feed.only ? "are not followed (a card with no modes)" : "where the runtime follows their starts");
         say("score feed: live - the players and each ball %s", lv.player_at ? "read off the game's own bytes"
             : "counted from the ball starts");
+        nm_arm();                                       /* PAD-2467 */
     }
     if (feed.cur.campaign[0])                           /* PAD-1479 */
         say("online co-op: campaign \"%s\", team \"%s\", machine \"%s\"%s - each game's report names them, with "
@@ -48762,6 +49038,523 @@ static void icn_tick(void)
     say("insider notice: over (%s), %lu ms on the glass", why, icn.seen);
 }
 
+/* ---- PAD-2470: PLAY TIMES - the hours the machine can be played, and a PIN to start a game outside them ------------
+ * The service menu's PLAY TIMES row (Off / On, Off by default; menu_settings.PLAY_TIMES). On, a game can be started
+ * from `open` up to `close` by the machine's own clock (they may pass midnight; the same time twice = all day), and for
+ * no more than `minutes` a day in all (0 = no such limit). Outside that a Start press in attract is kept from the game
+ * and a panel asks for the PIN: the flippers change a digit, Start takes it. The Start press that takes the last digit
+ * of the right PIN is the game's again, so it begins the game.
+ *   - Only starting is locked. A game in play goes on to its end, but Start is kept from it meanwhile (held, it would
+ *     begin the next game).
+ *   - A game begun with the PIN does not use up the day's minutes. The PIN counts for that one game, or LOCK_PASS_MS.
+ *   - A machine whose clock was never set is never locked.
+ *   - Where the port knows the game's start (`site coop_start_game`), that refuses too, whichever button asked.
+ * Which edges are hidden: coop_hides (lock_hides), as every hider's. The oldest drains (switch_level_before) take the
+ * new level and post the game's handler after our hook, so there the post is wrapped (lock_post_arm).
+ *
+ * playtimes.cfg beside the runtime (plugins/stern/play_times.py): row, open, close (minutes after midnight), pin,
+ * minutes, clock (the game's local time), gfx <font set>, sw_start / sw_left / sw_right / sw_action / sw_door, only.
+ * The minutes used today are kept in LOCK_FILE: "<yyyymmdd> <seconds>". */
+#define LOCK_FILE     "/dump/pad_play_time"
+#define LOCK_IDLE_MS  15000ul                /* no button for this long closes the panel */
+#define LOCK_PASS_MS  120000ul               /* the right PIN waits this long for its game */
+#define LOCK_WRONG_MS 2500ul
+#define LOCK_SAVE_S   60u
+#if PM_A64
+static const char *const LOCK_CFGS[] = { "/games/pad/padmode/playtimes.cfg", "/dump/playtimes.cfg" };
+#else
+static const char *const LOCK_CFGS[] = { "/usr/local/padmode/playtimes.cfg", "/dump/playtimes.cfg" };
+#endif
+enum { LOCK_NO, LOCK_HOURS, LOCK_USED };     /* why a game cannot be started now */
+static struct {
+    pm_addr row;
+    int only, edges, open, close, pin, minutes, told_clock;
+    int (*clock)(void *, int);
+    unsigned sw_start, sw_left, sw_right, sw_action, sw_door;
+    char gfx[64];
+    volatile int why;                        /* LOCK_*, looked at once a second */
+    volatile int pass, played;               /* the PIN was right; its game has begun */
+    volatile int asking, at, digit[4], wrong;
+    volatile unsigned long pass_ms, press_ms, wrong_ms;
+    volatile unsigned rev;                   /* the panel changed */
+    unsigned drawn, day, used, saved;        /* rev on the glass; yyyymmdd, seconds used, seconds in the file */
+    unsigned long looked, counted, over_ms;
+    int door_shut, said_draw, set, fnt;      /* the panel's pictures and font, while it is open */
+    unsigned char hid[N_SWITCH_IDS];         /* an old drain: this switch's press was hidden, its release is too */
+    volatile unsigned drop;                  /* the switch whose next post there is refused (0 none) */
+} lock;
+
+static int lock_wanted(void) { return lock.row != 0; }
+static int lock_cfg_only(void) { return lock.row && lock.only; }
+static int lock_on(void) { return lock.edges && ((lock.why && !lock.pass) || lock.asking); }
+
+/* why no game can be started at minute `m` of the day with `used` seconds played (tests lift it verbatim) */
+static int lock_why(int m, int open, int close, unsigned used, int minutes)
+{
+    int in = open == close || (open < close ? m >= open && m < close : m >= open || m < close);
+    if (!in) return LOCK_HOURS;
+    return minutes > 0 && used >= (unsigned)minutes * 60u ? LOCK_USED : LOCK_NO;
+}
+
+/* a digit one down or up, round the ends (tests lift it verbatim) */
+static int lock_step(int digit, int by) { return (digit + 10 + by) % 10; }
+
+/* 1 in attract, 2 while a game ends (its initials, its match), 0 else */
+static int lock_attract(void)
+{
+    pm_addr a = data("mode_mask");
+    unsigned mask = a ? *(volatile const unsigned short *)(unsigned long)a : 0u;
+    if (mask & (unsigned)pm_port_value("mode_mask_game_end", 0x88)) return 2;
+    return (mask & (unsigned)pm_port_value("mode_mask_attract", 0x10)) && !pm_in_game();
+}
+
+static int lock_hides(unsigned id)
+{
+    int at;
+    if (!id || !lock_on()) return 0;
+    if (lock.asking && (id == lock.sw_start || id == lock.sw_left || id == lock.sw_right || id == lock.sw_action))
+        return 1;
+    if (lock.pass || !lock.why || (id != lock.sw_start && id != lock.sw_action)) return 0;
+    at = lock_attract();
+    return at == 1 || (id == lock.sw_start && at == 0);
+}
+
+/* the game's own start, refused (coop_start_game_wrap) */
+static int lock_refuses(void)
+{
+    if (!lock.edges || !lock.why || lock.pass) return 0;
+    say("play times: a game start refused - %s", lock.why == LOCK_HOURS ? "outside the hours" : "today's minutes are used");
+    return 1;
+}
+
+/* no player joins a running game while the machine is locked: some games hear Start from a cabinet button table of
+ * their own as well, past the switch drain (Godzilla's 0x366fdc) */
+static int lock_holds_add(void)
+{
+    static int said;
+    if (!lock.edges || !lock.why || lock.pass || !pm_in_game()) return 0;
+    if (said < 8 && ++said) say("play times: no player is added after closing time");
+    return 1;
+}
+
+/* A Start in a running game asks "may another player join?" first, then takes the credit, then adds the player
+ * (Godzilla LE 1.17: 0x3dd660, 0x3ec6f8, 0x3dd69c). Refusing only the last one costs the player a credit, so the
+ * question is what we answer. It has no site of its own: on all 53 Spike 2 and 9 Spike 3 builds read it is the short
+ * function 15 (64-bit: 16) words before `site coop_add_player`, and opens by reading the same "most players" setting
+ * through the same getter. All of that is checked here; anything else is left alone (sg_add_wrap still refuses). */
+static pm_reg (*lock_join_game)(pm_reg, pm_reg, pm_reg, pm_reg);
+
+static pm_reg lock_join_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
+{
+    return lock_holds_add() ? 0u : lock_join_game(r0, r1, r2, r3);
+}
+
+/* the words of the question's opening and of the add's (its second word from the port: the first may be hooked) */
+static int lock_join_is(const unsigned *q, const unsigned *add, unsigned add_w1, int wide)
+{
+    unsigned a, b;
+    if (wide) {                               /* mov w0, #id ; str x30, [sp, #-16]! ; bl get  ..  bl get at add + 5 */
+        if (q[0] != add_w1 || (q[0] & 0xFFE0001Fu) != 0x52800000u || q[1] != 0xF81F0FFEu) return 0;
+        if ((q[2] >> 26) != 0x25u || (add[5] >> 26) != 0x25u) return 0;
+        a = q[2] + (unsigned)(&q[2] - q);
+        b = add[5] + (unsigned)(&add[5] - q);
+        return !((a ^ b) & 0x03FFFFFFu);
+    }
+    if (q[0] != 0xE92D4008u || q[1] != add_w1 || (q[1] & 0xFFFFF000u) != 0xE3A00000u) return 0;
+    if ((q[2] >> 24) != 0xEBu || (add[2] >> 24) != 0xEBu) return 0;
+    a = q[2] + (unsigned)(&q[2] - q);         /* push {r3, lr} ; mov r0, #id ; bl get  ..  bl get at add + 2 */
+    b = add[2] + (unsigned)(&add[2] - q);
+    return !((a ^ b) & 0x00FFFFFFu);
+}
+
+#if PM_A64   /* parity: only a Spike 3 title reads Start past its drain's handler bits (Star Wars ELG 1.10) */
+/* A title may give Start no handler bits at all: its own code reads the button and calls one of its Start handlers, so
+ * nothing the hider holds back stops it, and the game began behind the PIN panel. Its port names those handlers (`site
+ * start_press`, `start_press_2`); a Start hidden from the game does not reach them. */
+static pm_reg (*lock_start_game[2])(pm_reg, pm_reg, pm_reg, pm_reg);
+
+static int lock_eats_start(void)
+{
+    static int said;
+    if (!lock_hides(lock.sw_start)) return 0;
+    if (said < 8 && ++said) say("play times: a Start kept from the game's own Start handler");
+    return 1;
+}
+
+static pm_reg lock_start_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
+{
+    return lock_eats_start() ? 0u : lock_start_game[0](r0, r1, r2, r3);
+}
+
+static pm_reg lock_start_wrap_2(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
+{
+    return lock_eats_start() ? 0u : lock_start_game[1](r0, r1, r2, r3);
+}
+
+static void lock_start_arm(void)
+{
+    static const char *const name[2] = { "start_press", "start_press_2" };
+    static void *const wrap[2] = { (void *)lock_start_wrap, (void *)lock_start_wrap_2 };
+    int k;
+    for (k = 0; k < 2; k++) {
+        struct site *a = site(name[k]);
+        if (!a || !a->ok || lock_start_game[k]) continue;
+        lock_start_game[k] = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap(a->addr, wrap[k]);
+        say("play times: the game's Start handler %s (%s)", lock_start_game[k] ? "is wrapped" : "could not be wrapped",
+            name[k]);
+    }
+}
+#endif
+
+static void lock_join_arm(void)
+{
+    struct site *a = site("coop_add_player");
+    int wide = sizeof(void *) == 8;
+    const unsigned *add, *q;
+#if PM_A64
+    if (lock.row) lock_start_arm();
+#endif
+    if (!lock.row || lock_join_game || !a || !a->ok) return;
+    add = (const unsigned *)(unsigned long)a->addr;
+    q = add - (wide ? 16 : 15);
+    if (lock_join_is(q, add, a->w1, wide))
+        lock_join_game = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))
+            hook_wrap(a->addr - (wide ? 64 : 60), (void *)lock_join_wrap);
+    say("play times: %s", lock_join_game ? "a Start in a game after closing time takes no credit"
+                                         : "the game's \"may a player join\" could not be wrapped");
+}
+
+static void lock_ask(int on, const char *why)
+{
+    int k;
+    for (k = 0; k < 4; k++) lock.digit[k] = 0;
+    lock.at = 0;
+    lock.wrong = 0;
+    lock.asking = on;
+    lock.rev++;
+    say("play times: the PIN panel %s (%s)", on ? "opens" : "closes", why);
+}
+
+/* an edge of the drain's, before the hiders look at it: `press` to its pressed level */
+static void lock_edge(unsigned id, int press)
+{
+    unsigned long now;
+    int k, v = 0;
+    if (!press || !id || !lock.edges) return;
+    if (id != lock.sw_start && id != lock.sw_left && id != lock.sw_right && id != lock.sw_action) return;
+    now = pm_ms();
+    if (!lock.asking) {
+        if ((id == lock.sw_start || id == lock.sw_action) && lock.why && !lock.pass && lock_attract() == 1
+            && !(lock.door_shut && lock.sw_door && !switch_held(lock.sw_door))) {
+            lock.press_ms = now;
+            lock_ask(1, id == lock.sw_start ? "Start" : "Action");
+        }
+        return;
+    }
+    lock.press_ms = now;
+    if (id == lock.sw_action) return;
+    lock.wrong = 0;
+    lock.rev++;
+    if (id != lock.sw_start) {
+        lock.digit[lock.at] = lock_step(lock.digit[lock.at], id == lock.sw_left ? -1 : 1);
+        return;
+    }
+    if (lock.at < 3) { lock.at++; return; }
+    for (k = 0; k < 4; k++) v = v * 10 + lock.digit[k];
+    if (v == lock.pin) {
+        lock.played = 0;
+        lock.pass_ms = now;
+        lock.pass = 1;                       /* before the hiders: this very press is the game's Start */
+        lock_ask(0, "the PIN is right: one game");
+        return;
+    }
+    lock_ask(1, "again: wrong PIN");
+    lock.wrong = 1;
+    lock.wrong_ms = now;
+}
+
+static void lock_as(int on)
+{
+    static const struct pm_mode *was;
+    if (on) { was = current; current = &lock_owner; }
+    else current = was;
+}
+
+static unsigned lock_len(const char *s) { unsigned n = 0; while (s[n]) n++; return n; }
+
+static void lock_time_text(char *out, unsigned cap, const char *a, int m, const char *b)
+{
+    char t[6];
+    t[0] = (char)('0' + m / 600); t[1] = (char)('0' + m / 60 % 10); t[2] = ':';
+    t[3] = (char)('0' + m % 60 / 10); t[4] = (char)('0' + m % 10); t[5] = 0;
+    str_copy(out, cap, a, cap - 1);
+    str_copy(out + lock_len(out), cap - lock_len(out), t, cap - lock_len(out) - 1);
+    str_copy(out + lock_len(out), cap - lock_len(out), b, cap - lock_len(out) - 1);
+}
+
+static void lock_draw(void)
+{
+    char when[64], d[2] = { 0, 0 };
+    int fnt, k, at = lock.at, drew = 0;
+    float x;
+    if (lock.why == LOCK_USED && lock.open == lock.close)
+        str_copy(when, sizeof when, "You can play again tomorrow", sizeof when - 1);
+    else if (lock.why == LOCK_USED)
+        lock_time_text(when, sizeof when, "You can play again tomorrow at ", lock.open, "");
+    else
+        lock_time_text(when, sizeof when, "You can play again at ", lock.open, "");
+    lock_as(1);
+    lock_live = 1;
+    if (!lock.set) {                             /* once an opening: every load is another set held */
+        lock.set = pm_gfx_load(lock.gfx);
+        lock.fnt = lock.set ? pm_gfx_font(lock.set, 0) : 0;
+    }
+    fnt = lock.fnt;
+    if (fnt && pm_gfx_begin()) {
+        pm_gfx_box(240.0f, 170.0f, 880.0f, 440.0f, 0xffc828u, 1.0f, 0);
+        pm_gfx_box(244.0f, 174.0f, 872.0f, 432.0f, 0x10141cu, 1.0f, 1);
+        pm_gfx_text(fnt, lock.why == LOCK_USED ? "Today's play time is used up" : "Play time is over", 680.0f, 196.0f, 56.0f,
+                    PM_ALIGN_CENTER, 0xffc828u, 1.0f, 2);
+        pm_gfx_text(fnt, when, 680.0f, 270.0f, 34.0f, PM_ALIGN_CENTER, 0xffffffu, 1.0f, 2);
+        pm_gfx_text(fnt, lock.wrong ? "Wrong PIN. Try again." : "Enter the PIN to play now", 680.0f, 326.0f, 34.0f,
+                    PM_ALIGN_CENTER, lock.wrong ? 0xff6050u : 0xb8d8ffu, 1.0f, 2);
+        for (k = 0; k < 4; k++) {
+            x = 680.0f + ((float)k - 1.5f) * 120.0f;
+            pm_gfx_box(x - 48.0f, 388.0f, 96.0f, 120.0f, k == at ? 0xffc828u : 0x4a566au, 1.0f, 2);
+            pm_gfx_box(x - 43.0f, 393.0f, 86.0f, 110.0f, 0x1c2432u, 1.0f, 3);
+            if (k == at) {
+                d[0] = (char)('0' + lock.digit[k]);
+                pm_gfx_text(fnt, d, x, 404.0f, 80.0f, PM_ALIGN_CENTER, 0xffffffu, 1.0f, 4);
+            } else if (k < at)
+                pm_gfx_box(x - 11.0f, 437.0f, 22.0f, 22.0f, 0xffffffu, 1.0f, 4);
+        }
+        pm_gfx_text(fnt, at < 3 ? "Flippers: change the number     Start: next" : "Flippers: change the number     Start: play",
+                    680.0f, 544.0f, 30.0f, PM_ALIGN_CENTER, 0xb8d8ffu, 1.0f, 2);
+        pm_gfx_end();
+        drew = 1;
+    }
+    lock_as(0);
+    if (!drew) {
+        lock_live = lock.set = lock.fnt = 0;
+        if (!lock.said_draw++) say("play times: the PIN panel cannot be drawn on this game - the PIN still works");
+    }
+}
+
+static void lock_save(void)
+{
+    static const char tmp[] = LOCK_FILE ".new";
+    char s[32], r[12];
+    unsigned v[2], n = 0, i, k;
+    int fd, ok;
+    v[0] = lock.day; v[1] = lock.used;
+    for (i = 0; i < 2; i++) {
+        unsigned x = v[i];
+        for (k = 0; k == 0 || x; x /= 10) r[k++] = (char)('0' + x % 10);
+        while (k) s[n++] = r[--k];
+        s[n++] = i ? '\n' : ' ';
+    }
+    lock.saved = lock.used;
+    unlink(tmp);
+    fd = open(tmp, O_WRONLY | O_CREAT, 0644);
+    ok = fd >= 0 && write(fd, s, n) == (long)n;
+    if (fd >= 0) ok = close(fd) == 0 && ok;
+    if (!(ok && rename(tmp, LOCK_FILE) == 0)) say("play times: %s cannot be written", LOCK_FILE);
+}
+
+static void lock_read(void)
+{
+    char s[40];
+    const char *p = s;
+    int ok = 0;
+    long n = pm_read_file(LOCK_FILE, s, sizeof s - 1);
+    if (n <= 0) return;
+    s[n] = 0;
+    lock.day = (unsigned)number(&p, &ok);
+    if (ok) lock.used = lock.saved = (unsigned)number(&p, &ok);
+    if (!ok) lock.day = lock.used = lock.saved = 0;
+}
+
+/* once a second: the row, the clock, the day's minutes; what the PIN gave ends with its game */
+static void lock_look(unsigned long now)
+{
+    unsigned char t[16] = { 0 };             /* u16 year, wday, month, day, hour, minute, second */
+    int on = *(volatile const unsigned *)(unsigned long)lock.row == 1, at = lock_attract(), m, why = LOCK_NO;
+    int playing = !at && pm_player() > 0;
+    unsigned day;
+    unsigned long ms = now - lock.counted;
+    lock.counted = now;
+    if (lock.pass) {
+        if (playing) lock.played = 1;
+        if (lock.played ? at != 0 : at == 1 && now - lock.pass_ms >= LOCK_PASS_MS) {
+            lock.pass = 0;
+            say("play times: the PIN's %s", lock.played ? "game is over" : "time is up, no game was started");
+        }
+    }
+    if (on && lock.clock(t, 0) && t[5] <= 23 && t[6] <= 59) {
+        m = t[5] * 60 + t[6];
+        day = ((unsigned)t[0] | (unsigned)t[1] << 8) * 10000u + t[3] * 100u + t[4];
+        if (day != lock.day) { lock.day = day; lock.used = lock.saved = 0; lock.over_ms = 0; }
+        if (lock.minutes > 0) {
+            if (playing && !lock.pass) {
+                lock.over_ms += ms > 3000u ? 1000u : ms;
+                lock.used += (unsigned)(lock.over_ms / 1000u);
+                lock.over_ms %= 1000u;
+            }
+            if (lock.used != lock.saved && (!playing || lock.used - lock.saved >= LOCK_SAVE_S)) lock_save();
+        }
+        why = lock_why(m, lock.open, lock.close, lock.used, lock.minutes);
+    } else if (on && !lock.told_clock) {
+        lock.told_clock = 1;
+        say("play times: the machine's clock is not set - games start as usual");
+    }
+    if (why != lock.why) {
+        lock.why = why;
+        lock.rev++;
+        say("play times: %s", why == LOCK_HOURS ? "outside the hours - a game needs the PIN"
+            : why == LOCK_USED ? "today's minutes are used - a game needs the PIN" : "games start as usual");
+    }
+}
+
+/* every tick, before gfx_tick (which takes the closed panel down) */
+static void lock_tick(void)
+{
+    unsigned long now;
+    if (!lock.row) return;
+    now = pm_ms();
+    if (!lock.looked || now - lock.looked >= 1000u) {
+        if (!lock.looked) lock.counted = now;
+        lock.looked = now | 1u;
+        lock_look(now);
+    }
+    if (lock.sw_door) {
+        if (switch_held(lock.sw_door)) lock.door_shut = 1;
+        else if (lock.door_shut && lock.asking) lock_ask(0, "the coin door is open");
+    }
+    if (lock.asking) {
+        if (!lock.why) lock_ask(0, "games start as usual now");
+        else if (now - lock.press_ms >= LOCK_IDLE_MS && (long)(now - lock.press_ms) > 0) lock_ask(0, "no button");
+        else if (lock.wrong && now - lock.wrong_ms >= LOCK_WRONG_MS && (long)(now - lock.wrong_ms) > 0) {
+            lock.wrong = 0;
+            lock.rev++;
+        }
+    }
+    if (!lock.asking) { lock_live = lock.set = lock.fnt = 0; return; }
+    if (lock.rev != lock.drawn || (lock_live && gfx_drawer != &lock_owner)) {
+        lock.drawn = lock.rev;
+        lock_draw();
+    }
+}
+
+#if !PM_A64
+/* The oldest drains (Batman 1.13's 0x345fa0, `switch_level_before`): bl switch_edge, then eight words on the new level
+ * is stored, then `bl` posts the game's handler with r0 = the switch, whose 0 the drain takes for "not posted". So a
+ * hidden press, and its release, are only not posted. The stored level stays true: the drain compares the next edge
+ * with it, and took the release of a press put back to "released" for a second press. */
+static unsigned (*lock_post)(unsigned, unsigned, unsigned, unsigned, unsigned);
+static unsigned lock_post_wrap(unsigned id, unsigned r1, unsigned r2, unsigned r3, unsigned s0)
+{
+    if (id && id == lock.drop) {
+        lock.drop = 0;
+        return 0;
+    }
+    return lock_post(id, r1, r2, r3, s0);
+}
+
+static int lock_post_arm(unsigned edge_at)
+{
+    unsigned a, at = 0;
+    if (lock_post) return 1;
+    for (a = edge.drain; a + 48u <= edge.drain_end; a += 4) {
+        const unsigned *w = (const unsigned *)(unsigned long)a;
+        if ((w[0] & 0xff000000u) != 0xeb000000u || bl_target(a, w[0]) != edge_at) continue;
+        if ((w[8] & 0xfff00fffu) != (0xe5c00000u | (unsigned)edge.level_at)) continue;      /* strb rX, [rY, #level_at] */
+        if ((w[10] & 0xff000000u) != 0xeb000000u || w[11] != 0xe3500000u) continue;         /* bl post; cmp r0, #0 */
+        if (at) return 0;
+        at = a + 40u;
+    }
+    if (!at) return 0;
+    lock_post = (unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned))(unsigned long)hook_call(
+        at, (void *)lock_post_wrap);
+    return lock_post != 0;
+}
+
+/* from on_switch_edge on such a drain: 1 = the game's handler is not posted for this edge */
+static int lock_edge_before(unsigned id, int press)
+{
+    int hide = press ? lock_post && lock_hides(id) : lock.hid[id];
+    lock.hid[id] = (unsigned char)(press && hide);
+    if (hide) lock.drop = id;
+    else if (lock.drop == id) lock.drop = 0;
+    return hide;
+}
+#endif
+
+static void lock_arm(void)
+{
+    char raw[1024];
+    long n = -1, i, start = 0;
+    unsigned k;
+    struct site *e = site("switch_edge");
+    const char *why = 0;
+    pm_addr row = 0;
+    lock.open = lock.close = lock.pin = -1;
+    for (k = 0; k < sizeof LOCK_CFGS / sizeof LOCK_CFGS[0] && n < 0; k++)
+        n = pm_read_file(LOCK_CFGS[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    for (i = 0; i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            const char *l = raw + start, *p = l;
+            int ok = 0;
+            unsigned long v;
+            raw[i] = 0;
+            start = i + 1;
+            if (str_eq(l, "only")) { lock.only = 1; continue; }
+            if (str_starts(l, "gfx ")) { str_copy(lock.gfx, sizeof lock.gfx, l + 4, sizeof lock.gfx - 1); continue; }
+            while (*p && *p != ' ' && *p != '\t') p++;
+            v = (unsigned long)number(&p, &ok);
+            if (!ok) continue;
+            if (str_starts(l, "row ") || str_starts(l, "row\t")) row = v ? setting_addr((pm_addr)v) : 0;
+            else if (str_starts(l, "open ")) lock.open = (int)v;
+            else if (str_starts(l, "close ")) lock.close = (int)v;
+            else if (str_starts(l, "pin ")) lock.pin = (int)v;
+            else if (str_starts(l, "minutes ")) lock.minutes = (int)v;
+            else if (str_starts(l, "clock ")) lock.clock = v ? (int (*)(void *, int))(v + game_base) : 0;
+            else if (str_starts(l, "sw_start ")) lock.sw_start = (unsigned)v;
+            else if (str_starts(l, "sw_left ")) lock.sw_left = (unsigned)v;
+            else if (str_starts(l, "sw_right ")) lock.sw_right = (unsigned)v;
+            else if (str_starts(l, "sw_action ")) lock.sw_action = (unsigned)v;
+            else if (str_starts(l, "sw_door ")) lock.sw_door = (unsigned)v;
+        }
+    if (!row || !maps_has(row, sizeof(unsigned), MAP_R)) {
+        say("play times: no PLAY TIMES row - games start as usual");
+        return;
+    }
+    if (lock.open < 0 || lock.open > 1439 || lock.close < 0 || lock.close > 1439 || lock.pin < 0 || lock.pin > 9999
+        || lock.minutes < 0 || lock.minutes > 1440 || !lock.sw_start || !lock.sw_left || !lock.sw_right || !lock.gfx[0]
+        || !lock.clock || !maps_has((unsigned long)lock.clock, 8, MAP_R)) {
+        say("play times: playtimes.cfg has no usable times, PIN, buttons or clock - games start as usual");
+        return;
+    }
+    if (!e || !e->ok || !edge_arm(&why) || !edge_hook(e)) {
+        say("play times: off (%s) - games start as usual", why ? why : "the switch drain cannot be hooked");
+        return;
+    }
+#if !PM_A64
+    if (edge.level_before && !lock_post_arm(e->addr)) {
+        say("play times: off (this game's switch drain is not the one known) - games start as usual");
+        return;
+    }
+    if (sg_hook()) say("play times: the game's own start is refused too while the machine is locked");
+#endif
+    lock.edges = 1;
+    lock_read();
+    lock.row = row;
+    say("play times: armed - %02d:%02d to %02d:%02d, %d minutes a day (0 = no limit, %u s used on %u), buttons %u / %u / %u, "
+        "Action %u, coin door %u, when the service menu's PLAY TIMES is On", lock.open / 60, lock.open % 60,
+        lock.close / 60, lock.close % 60, lock.minutes, lock.used, lock.day, lock.sw_left, lock.sw_right, lock.sw_start,
+        lock.sw_action, lock.sw_door);
+}
+
 /* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The
  * runtime deletes it first (so a crash in that game still leaves the next start with PAD's modes) and hooks
  * nothing in that run of the game. */
@@ -48822,13 +49615,16 @@ static void pad_mode_start(void)
     feed_arm();                               /* PAD-1204: nor does the score feed (it only reads the scores) */
     icn_arm();                                /* PAD-2389: nor does saying that Insider Connected is off */
     quiet_arm();                              /* PAD-2339: nor do the quiet hours (after mset_arm: their row may be shared) */
+    lock_arm();                               /* PAD-2470: nor do the play times (after mset_arm, as the quiet hours) */
+    lock_join_arm();                          /* before co-op wraps the add a player next to it */
     race_arm();                               /* PAD-2461: nor does racing the best game (it only reads the scores) */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
          || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only()
-         || quiet_cfg_only() || race_cfg_only())
+         || quiet_cfg_only() || lock_cfg_only() || race_cfg_only())
         && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
-        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
+        if (lock_wanted()) sg_add_hook();     /* PAD-2470: no player joins after closing time */
+        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
             idle_only ? "inactivity pausing timers " : "", wqr_cfg_only() ? "phone Wi-Fi QR codes " : "",
@@ -48837,17 +49633,19 @@ static void pad_mode_start(void)
             feed_cfg_only() ? "score feed " : "", acc_cfg_only() ? "accessibility " : "",
             mset_cfg_only() ? "service menu settings " : "", smc_cfg_only() ? "start menu countdown " : "",
             icn_cfg_only() ? "Offline Insider's notice " : "", quiet_cfg_only() ? "quiet hours " : "",
+            lock_cfg_only() ? "play times " : "",
             race_cfg_only() ? "race your best " : "",
             clipv_only ? "clips.cfg" : sndm_only ? "sounds.cfg" : pic_only ? "picture.cfg" : scnv_only ? "scenes.cfg" : idle_only ? "idle.cfg"
             : wqr_cfg_only() ? "wifiqr.cfg"
             : hand_cfg_only() ? "handicap.cfg" : comp_cfg_only() ? "comp.cfg" : feed_cfg_only() ? "scorefeed.cfg"
             : acc_cfg_only() ? "access.cfg" : mset_cfg_only() ? "settings.cfg" : smc_cfg_only() ? "startmenu.cfg"
             : icn_cfg_only() ? "icnotice.cfg" : quiet_cfg_only() ? "quiet.cfg" : race_cfg_only() ? "race.cfg"
+            : lock_cfg_only() ? "playtimes.cfg"
             : "cabshow.cfg");
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */
-        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on || quiet_wanted() || race_wanted())
+        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on || quiet_wanted() || lock_wanted() || race_wanted())
             && !hook(fn("tick"), on_hand_tick)) {
             if (dex_wanted()) say("species: none added or made catchable - the game's tick could not be hooked");
             hand.on = 0;
@@ -48886,7 +49684,8 @@ static void pad_mode_start(void)
         return;
     }
     if (!insider_arm()) {                     /* no score gate, no modes: see insider_arm */
-        if ((dex_wanted() || icn.on || quiet_wanted() || race_wanted()) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
+        if (lock_wanted()) sg_add_hook();
+        if ((dex_wanted() || icn.on || quiet_wanted() || lock_wanted() || race_wanted()) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
                                                                 * the pools already pick, still get their names */
             say("species: none added or made catchable - the game's tick could not be hooked");
         return;
@@ -49173,6 +49972,16 @@ static struct gfx_list *race_take(void)
     return race_list[race_front].n_v > 6 ? &race_list[race_front] : 0;
 }
 static int gfx_glass;                            /* the list handed over last has pictures, or covers the game's */
+
+/* PAD-2467: the banner that says whose turn it is has its own too, drawn last of all */
+static struct gfx_list nm_lists[3];
+static volatile unsigned nm_ready = 1;
+static unsigned nm_back, nm_front = 2;
+static struct gfx_list *nm_take(void)
+{
+    if (nm_ready & GFX_FRESH) nm_front = __sync_lock_test_and_set(&nm_ready, nm_front) & 3u;
+    return nm_lists[nm_front].n_v > 6 ? &nm_lists[nm_front] : 0;
+}
 
 /* the list being built: quads in call order, sorted by depth at pm_gfx_end */
 struct gfx_q { float depth; unsigned short seq, pic; unsigned char add; };
@@ -49960,8 +50769,10 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
     if (calls > gfx_calls_max) gfx_calls_max = calls;
 }
 
-/* L: the modes' list, drawn when `mine`; over it R, the race's (PAD-2461), and C, the caption's, or 0 */
-static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struct gfx_list *R, struct gfx_list *C)
+/* L: the modes' list, drawn when `mine`; over it R, the race's (PAD-2461), C, the caption's, and N, the turn banner's
+   (PAD-2467), or 0 */
+static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struct gfx_list *R, struct gfx_list *C,
+                      struct gfx_list *N)
 {
     int prog, abuf, fb, vp[4], vao, unit, tex0, w = 0, h = 0;
 #if PM_A64
@@ -49970,7 +50781,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
     int bsr, bdr, bsa, bda, ber = GX_FUNC_ADD, bea = GX_FUNC_ADD;
     unsigned char cm[4] = { 1, 1, 1, 1 }, blend, cull, depth, sc, st, a2c, scov;
     unsigned long sent;
-    int draw = mine || R || C;
+    int draw = mine || R || C || N;
     gx.GetIntegerv(GX_CURRENT_PROGRAM, &prog);
     gx.GetIntegerv(GX_ARRAY_BUFFER_BINDING, &abuf);
     gx.GetIntegerv(GX_FRAMEBUFFER_BINDING, &fb);
@@ -50036,6 +50847,10 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
                     gx.BlendFuncSeparate(GX_ONE, GX_ONE_MINUS_SRC_ALPHA, GX_ZERO, GX_ONE);
                 if (R) gfx_draw(R, w, h);
                 if (C) gfx_draw(C, w, h);
+                if (N) {                                      /* PAD-2467 */
+                    if (mine || R || C) gx.BlendFuncSeparate(GX_ONE, GX_ONE_MINUS_SRC_ALPHA, GX_ZERO, GX_ONE);
+                    gfx_draw(N, w, h);
+                }
             }
         }
     }
@@ -50065,7 +50880,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
 
 static unsigned gfx_swap(void *dpy, void *surf)
 {
-    struct gfx_list *L, *R, *C;
+    struct gfx_list *L, *R, *C, *N;
     int s, work = 0;
     gfx_swaps++;
     if (gfx_ready & GFX_FRESH) {                              /* the tick handed over a newer list: take it */
@@ -50075,16 +50890,17 @@ static unsigned gfx_swap(void *dpy, void *surf)
     L = &gfx_list[gfx_front];
     R = race_take();
     C = cap_take();
+    N = nm_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
 #if PM_A64
     work |= gfx_streams_fresh();
 #endif
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N)) {
         unsigned long long t = gfx_now_us(), dt;
         int mine = L->n_v > 6 || L->cover;
-        gfx_frame(dpy, surf, L, mine, R, C);
-        if (mine || R || C) {
-            unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0);
+        gfx_frame(dpy, surf, L, mine, R, C, N);
+        if (mine || R || C || N) {
+            unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0) + (N ? N->quads : 0);
             gfx_drawn++;
             gfx_quads_sum += q;
             if (q > gfx_quads_max) gfx_quads_max = q;
@@ -50251,7 +51067,7 @@ static void flip_forget(void)
 
 static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *data)
 {
-    struct gfx_list *L, *R, *C;
+    struct gfx_list *L, *R, *C, *N;
     int s, work = 0, held = 0;
     flip_drm_fb *f;
     if (crtc != flip_main_crtc && fx.GetFB && (f = fx.GetFB(fd, fb))) {   /* which screen is the game's main one */
@@ -50278,9 +51094,10 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
     L = &gfx_list[gfx_front];
     R = race_take();
     C = cap_take();
+    N = nm_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
     for (s = 0; s < FLIP_FBS; s++) held |= flip_fb[s].fb != 0;
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || held)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N || held)) {
         unsigned long long t = gfx_now_us(), dt;
         int mine = L->n_v > 6 || L->cover;
         if (!fx.CurrentContext()) {
@@ -50289,9 +51106,9 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
         }
         flip_cur_fd = fd;
         flip_cur_fb = fb;
-        gfx_frame(0, 0, L, mine, R, C);
-        if (mine || R || C) {
-            unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0);
+        gfx_frame(0, 0, L, mine, R, C, N);
+        if (mine || R || C || N) {
+            unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0) + (N ? N->quads : 0);
             gfx_drawn++;
             gfx_quads_sum += q;
             if (q > gfx_quads_max) gfx_quads_max = q;
@@ -50334,10 +51151,12 @@ static void gfx_drop(int s, const char *why)
         say("gfx: %s's pictures (%s) let go - %s", mode_name(gfx_set[s].owner, "a mode"), gfx_set[s].file, why);
 }
 
+static unsigned gfx_tick_n;                      /* PAD-2467: whoever draws looks whether a tick of the card's calls it */
 static void gfx_tick(void)
 {
     unsigned long now;
     int s;
+    gfx_tick_n++;
     if (gfx_armed <= 0) return;
     for (s = 0; s < GFX_SETS; s++) {
         int st = gfx_set[s].state;
@@ -52052,6 +52871,10 @@ static void race_arm(void)
  * scene's child is. A name may say its picture's own (`<name>=<picture>`): a set's names are 23 bytes at most, and
  * screens alike share one picture. `drawn_words <words>` gives the screen before it the words it is built with (a
  * meter's label, a mode's name), as a scene's text is.
+ * PAD-2507: a second line of words ON a screen (a mode's timer, where its layout puts it): `drawn_text <screen> <name>
+ * <middle x> <middle y> <size> <widest> [#rrggbb]`, tenths of a pixel on the screen's picture. It has no picture; it is
+ * found as the words "<screen>.<name>", starts blank and is drawn while its screen is shown. A `drawn` line's last
+ * number, after its colour, is the widest its own words may be: a longer line is drawn smaller.
  * PAD-2142: `drawn_video` lines (drawn_video_add) play a video streamed whole from its film file. */
 #define DRAWN_MAX       1024                   /* PAD-2152: a mode's 4 meters are 84 pictures, its fades 16 a step */
 #define DRAWN_SETS      2
@@ -52065,6 +52888,7 @@ static struct drawn_scr {
     float sx, sy;                              /* a layer's own stretch (a fade's few pixels over the glass) */
     float store;                               /* PAD-2015: the picture's size in the set over the card's (<= 1) */
     int pic, shown, set, parent;               /* parent: the screen a layer is on, -1 a screen */
+    float size, fit;                           /* PAD-2507: a line of words on a screen (size > 0), and the widest */
     unsigned w, h, rgb;
     char words[96];
 } drawn[DRAWN_MAX];
@@ -52174,6 +52998,8 @@ static void drawn_add(const char *line)
     d->store = drawn_num(&p) / 1000.0f;        /* optional: a big set keeps its cards smaller, drawn back up here */
     if (d->store <= 0 || d->store > 1) d->store = 1;
     d->rgb = drawn_colour(&p);                 /* PAD-2152: optional, the words' colour */
+    d->fit = drawn_num(&p) / 10.0f;            /* PAD-2507: optional, the widest they may be (0: any) */
+    d->size = 0;
     d->sx = d->sy = 1;
     d->pic = d->shown = 0;
     d->set = drawn_adding;
@@ -52182,19 +53008,53 @@ static void drawn_add(const char *line)
     drawn_n++;
 }
 
+/* the screen a `drawn_layer` / `drawn_text` line is on, named before it in this set; -1 none (said) */
+static int drawn_on(const char **p)
+{
+    char of[64];
+    int i;
+    if (drawn_n >= DRAWN_MAX) { say("drawn screens: more than %d - the rest left out", DRAWN_MAX); return -1; }
+    if (!drawn_word(p, of, sizeof of)) return -1;
+    for (i = drawn_n - 1; i >= 0 && !(drawn[i].parent < 0 && drawn[i].set == drawn_adding && str_eq(drawn[i].name, of));
+         i--) ;
+    if (i < 0) say("drawn screens: a layer of %s, which no line before it names - left out", of);
+    return i;
+}
+
+/* PAD-2507: `drawn_text <screen> <name> <middle x> <middle y> <size> <widest> [#rrggbb]` */
+static void drawn_text_add(const char *line)
+{
+    struct drawn_scr *d;
+    const char *p = line;
+    int i = drawn_on(&p), k;
+    if (i < 0) return;
+    d = &drawn[drawn_n];
+    if (!drawn_word(&p, d->name, sizeof d->name)) return;
+    d->pic_name[0] = d->words[0] = 0;
+    d->x = drawn_num(&p) / 10.0f;
+    d->y = drawn_num(&p) / 10.0f;
+    d->size = drawn_num(&p) / 10.0f;
+    d->fit = drawn_num(&p) / 10.0f;
+    d->rgb = drawn_colour(&p);
+    if (d->size <= 0) return;
+    for (k = 0; k < 4; k++) d->src[k] = 0;
+    d->wx = d->wy = d->ws = 0;
+    d->sx = d->sy = d->scale = d->store = 1;
+    d->pic = 0;
+    d->shown = 1;
+    d->set = drawn_adding;
+    d->parent = i;
+    drawn_n++;
+}
+
 /* PAD-2152: `drawn_layer <screen> <name> <x> <y> <scale x x1000> <scale y x1000>` - a picture on a screen's (the
  * screen named before it, in this set) */
 static void drawn_layer_add(const char *line)
 {
     struct drawn_scr *d;
-    char of[64];
     const char *p = line;
-    int i, k;
-    if (drawn_n >= DRAWN_MAX) { say("drawn screens: more than %d - the rest left out", DRAWN_MAX); return; }
-    if (!drawn_word(&p, of, sizeof of)) return;
-    for (i = drawn_n - 1; i >= 0 && !(drawn[i].parent < 0 && drawn[i].set == drawn_adding && str_eq(drawn[i].name, of));
-         i--) ;
-    if (i < 0) { say("drawn screens: a layer of %s, which no line before it names - left out", of); return; }
+    int i = drawn_on(&p), k;
+    if (i < 0) return;
     d = &drawn[drawn_n];
     if (!drawn_word(&p, d->name, sizeof d->name)) return;
     drawn_pic_split(d);
@@ -52206,6 +53066,7 @@ static void drawn_layer_add(const char *line)
     if (d->sx <= 0) d->sx = 1;
     if (d->sy <= 0) d->sy = 1;
     d->wx = d->wy = d->ws = 0;
+    d->size = d->fit = 0;
     d->scale = d->store = 1;
     d->rgb = 0;
     d->pic = 0;
@@ -52312,7 +53173,7 @@ static int drawn_load(int s)
     }
     g->font = pm_gfx_font(g->set, 0);
     for (i = 0; i < drawn_n; i++) {
-        if (drawn[i].set != s) continue;
+        if (drawn[i].set != s || drawn[i].size > 0) continue;   /* PAD-2507: a line of words has no picture */
         of++;
         drawn[i].pic = pm_gfx_picture(g->set, drawn[i].pic_name[0] ? drawn[i].pic_name : drawn[i].name);
         if (drawn[i].pic) pm_gfx_picture_size(drawn[i].pic, &drawn[i].w, &drawn[i].h), got++;
@@ -52385,6 +53246,11 @@ static void *drawn_node(const char *where, const char *path, int words)
             continue;
         }
         if (!drawn[i].pic) continue;
+        if (path[k] == '.') {                  /* PAD-2507: a line of words of its own on this screen */
+            int j;
+            for (j = i + 1; j < drawn_n; j++)
+                if (drawn[j].parent == i && drawn[j].size > 0 && str_eq(drawn[j].name, path + k + 1)) return drawn[j].words;
+        }
         if (path[k] == '.' || (path[k] == '_' && str_eq(path + k, "_Words")))
             return drawn[i].ws > 0 ? (void *)drawn[i].words : 0;
     }
@@ -52407,6 +53273,16 @@ static int drawn_loaded_any(void)
     for (s = 0; s < DRAWN_SETS; s++)
         if (dset[s].state == 2) return 1;
     return 0;
+}
+
+/* a line of words centred on (x, y), made smaller when it is wider than *fit* (0: as wide as it is) */
+static void drawn_line(const struct drawn_scr *d, float x, float y, float size, float fit, float depth)
+{
+    int font = dset[d->set].font;
+    float w = fit > 0 ? pm_gfx_text_width(font, d->words, size) : 0;
+    if (w > fit && w > 0) size *= fit / w;     /* PAD-2507 */
+    pm_gfx_text(font, d->words, x, y - size * 0.54f, size, PM_ALIGN_CENTER, d->rgb ? d->rgb & 0xffffffu : DRAWN_WORDS_RGB, 1,
+                depth);
 }
 
 static void drawn_publish(void)
@@ -52472,6 +53348,13 @@ static void drawn_publish(void)
     for (i = 0; i < drawn_n; i++) {
         struct drawn_scr *d = &drawn[i];
         struct pm_quad q = { 0 };
+        if (d->size > 0) {                     /* PAD-2507: its timer, over the screen it is on */
+            const struct drawn_scr *o = &drawn[d->parent];
+            if (d->shown && o->shown && o->pic && d->words[0] && dset[d->set].font)
+                drawn_line(d, o->x + d->x * o->scale, o->y + d->y * o->scale, d->size * o->scale, d->fit * o->scale,
+                           (float)d->parent + 0.5f);
+            continue;
+        }
         if (!d->shown || !d->pic) continue;
         if (d->parent >= 0) {                  /* PAD-2152: a layer, on its screen's picture while that is shown */
             const struct drawn_scr *o = &drawn[d->parent];
@@ -52499,12 +53382,9 @@ static void drawn_publish(void)
         q.alpha = 1;
         q.depth = (float)i;
         pm_gfx_quad(&q);
-        if (d->ws > 0 && d->words[0] && dset[d->set].font) {
-            float size = DRAWN_WORDS_PX * d->ws * d->scale;
-            pm_gfx_text(dset[d->set].font, d->words, d->x + (d->wx + d->w / d->store * d->ws / 2) * d->scale,
-                        d->y + d->wy * d->scale - size * 0.54f, size, PM_ALIGN_CENTER,
-                        d->rgb ? d->rgb & 0xffffffu : DRAWN_WORDS_RGB, 1, (float)i + 0.5f);
-        }
+        if (d->ws > 0 && d->words[0] && dset[d->set].font)
+            drawn_line(d, d->x + (d->wx + d->w / d->store * d->ws / 2) * d->scale, d->y + d->wy * d->scale,
+                       DRAWN_WORDS_PX * d->ws * d->scale, d->fit * d->scale, (float)i + 0.5f);
     }
     pm_gfx_end();
     for (i = 0; i < DRAWN_SETS; i++)           /* a picture not on the GPU yet is left out: drawn again when it is */
@@ -52533,7 +53413,7 @@ static int drawn_set_text(void *text, const char *words)
     for (k = 0; words[k] && k + 1 < sizeof d->words; k++) ;
     if (!words[k] && str_eq(d->words, words)) return 1;
     str_copy(d->words, sizeof d->words, words, sizeof d->words);
-    if (d->shown) drawn_publish();
+    if (d->shown && (d->parent < 0 || drawn[d->parent].shown)) drawn_publish();
     return 1;
 }
 
@@ -52640,6 +53520,7 @@ static void drawn_modes_arm(void)
             raw[i] = 0;
             start = i + 1;
             if (str_starts(s, "drawn_layer ")) drawn_layer_add(s + 12);
+            else if (str_starts(s, "drawn_text ")) drawn_text_add(s + 11);   /* PAD-2507 */
             else if (str_starts(s, "drawn_words ") && drawn_n > before && drawn[drawn_n - 1].parent < 0)
                 str_copy(drawn[drawn_n - 1].words, sizeof drawn[0].words, s + 12, sizeof drawn[0].words);
             else if (str_starts(s, "drawn ")) drawn_add(s + 6);
@@ -52932,9 +53813,14 @@ static void hl_xrun_note(void *pcm, long r)
     }
 }
 
+static volatile int nm_snd;                      /* PAD-2467: the voice saying a player's name; NM_SND_* */
+enum { NM_SND_NONE, NM_SND_ASKED, NM_SND_PLAYS, NM_SND_OVER, NM_SND_LATE, NM_SND_CARD };
+static long nm_write(void *pcm, const void *buf, unsigned long n);
+
 static long hl_writei(void *pcm, const void *buf, unsigned long n)
 {
-    long r = hl_next_writei(pcm, buf, n);
+    int voice = nm_snd == NM_SND_ASKED || nm_snd == NM_SND_PLAYS;
+    long r = voice ? nm_write(pcm, buf, n) : hl_next_writei(pcm, buf, n);
     hl_xrun_note(pcm, r);
     return r;
 }
@@ -53486,6 +54372,473 @@ static void hl_arm(void)
         hl_next_flip ? "timed at drmModePageFlip" : hl_next_swap ? "timed at eglSwapBuffers" : "not timed (no slot)",
         hl_next_writei || hl_next_avail ? "counted at snd_pcm_writei/avail" : "not counted (no slot)");
 }
+
+/* ---- PAD-2467: the players' names, shown and spoken at each turn -------------------------------------------------------
+ * The names and their reader are with the live events (nm_read); here: the WAVs fetched from the app, the turn, the
+ * banner over the game's picture and the voice mixed into what the game writes to its sound card. */
+#define NM_TURN_MS   4000                       /* a turn older than this is no longer announced */
+#define NM_BAN_MS    3500                       /* the banner, its fades included */
+#define NM_IN_MS     200
+#define NM_OUT_MS    300
+#define NM_RATE      22050u                     /* the voices are 16-bit mono at this rate */
+#define NM_SAMPLES   (3u * NM_RATE)
+#define NM_WAV_SHORTS (NM_SAMPLES + 2048u)      /* with the answer's headers */
+
+static short nm_wav[4][NM_WAV_SHORTS];
+static unsigned nm_wav_n[4];                    /* samples */
+static int nm_wav_st[4];                        /* 0 to fetch, 1 here, 2 none to be had */
+static struct {
+    int state, fd;                              /* FEED_*: idle, connecting, sending, reading */
+    unsigned k, sent, len, got, tries[4];
+    unsigned long ms, retry_ms;
+    char req[256];
+} nmf;
+
+/* the voice on its way to the sound card: the tick asks (nm_snd ASKED), the sound thread does the rest */
+static struct {
+    const short *v;
+    unsigned vn, gen;
+    unsigned long ask_ms, first_ms;
+} nm_v;
+static const char *(*nm_pcm_name)(void *);
+static int (*nm_hw_now)(void *, void *);
+static int (*nm_hw_rate)(const void *, unsigned *, int *);
+static int (*nm_hw_ch)(const void *, unsigned *);
+static int (*nm_hw_format)(const void *, int *);
+
+/* a WAV's samples: how many, their first byte in *at; 0 when it is not 16-bit mono at NM_RATE. (tests lift it) */
+static unsigned nm_wave(const unsigned char *b, unsigned len, unsigned *at)
+{
+    unsigned i = 12, n, ok = 0;
+    if (len < 12 || b[0] != 'R' || b[1] != 'I' || b[2] != 'F' || b[3] != 'F' || b[8] != 'W' || b[9] != 'A' ||
+        b[10] != 'V' || b[11] != 'E')
+        return 0;
+    while (len - i >= 8) {
+        const unsigned char *c = b + i;
+        n = (unsigned)c[4] | (unsigned)c[5] << 8 | (unsigned)c[6] << 16 | (unsigned)c[7] << 24;
+        i += 8;
+        if (c[0] == 'd' && c[1] == 'a' && c[2] == 't' && c[3] == 'a') {
+            if (n > len - i) n = len - i;
+            *at = i;
+            n /= 2;
+            return !ok ? 0 : n > NM_SAMPLES ? NM_SAMPLES : n;
+        }
+        if (n > len - i) return 0;
+        if (c[0] == 'f' && c[1] == 'm' && c[2] == 't' && n >= 16)
+            ok = c[8] == 1 && !c[9] && c[10] == 1 && !c[11] && c[22] == 16 && !c[23] &&
+                 ((unsigned)c[12] | (unsigned)c[13] << 8 | (unsigned)c[14] << 16 | (unsigned)c[15] << 24) == NM_RATE;
+        n += n & 1;
+        if (n > len - i) return 0;
+        i += n;
+    }
+    return 0;
+}
+
+/* how many frames of a card at `rate` a voice of vn samples lasts. (tests lift it) */
+static unsigned nm_frames(unsigned vn, unsigned rate) { return vn * (rate / 50u) / 441u; }
+
+/* The game's frames with the voice over them: out = in at 45% while the voice speaks (down in 50 ms, up in 150 ms) plus
+ * the voice in the first two channels. `done`: the frames of it already played - the same place again gives the same
+ * sound, so what a card did not take can be asked for again. (tests lift it verbatim) */
+static void nm_blend(short *out, const short *in, unsigned frames, unsigned ch, unsigned rate, const short *v, unsigned vn,
+                     unsigned done)
+{
+    unsigned step = (NM_RATE << 16) / rate, down = rate / 20u, up = rate * 3u / 20u, all = nm_frames(vn, rate), f, c;
+    for (f = 0; f < frames; f++) {
+        unsigned t = done + f, d = 256;                     /* d: how far down the game's sound is, of 256 */
+        unsigned long long pos = (unsigned long long)t * step;
+        unsigned i = (unsigned)(pos >> 16);
+        int part = (int)((pos & 0xffffu) >> 1), a = 0, b = 0, say_it, gain;
+        if (t < down) d = t * 256u / down;
+        if (t >= all) d = t - all < up ? 256u - (t - all) * 256u / up : 0;
+        if (t < all && i < vn) {
+            a = v[i];
+            b = i + 1 < vn ? v[i + 1] : 0;
+        }
+        say_it = (a + (b - a) * part / 32768) * 7 / 8;
+        gain = 256 - (int)(d * 141u / 256u);
+        for (c = 0; c < ch; c++) {
+            int x = in[f * ch + c] * gain / 256 + (c < 2 ? say_it : 0);
+            out[f * ch + c] = (short)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
+        }
+    }
+}
+
+/* on the game's sound thread: its write with the voice in it. Everything but the speakers' card goes by untouched, and
+ * so does the sound when the card is of a kind the voice cannot be mixed for. */
+static long nm_write(void *pcm, const void *buf, unsigned long n)
+{
+    static short mix[32768];
+    static struct { void *pcm; unsigned gen, rate, ch, done; } card;
+    static int busy;
+    static unsigned long long hw[256];
+    const char *name = nm_pcm_name ? nm_pcm_name(pcm) : 0;
+    long r;
+    for (; name && *name; name++)                           /* Spike 2's other card: the backbox centre speaker */
+        if (str_starts(name, "center")) return hl_next_writei(pcm, buf, n);
+    if (__sync_lock_test_and_set(&busy, 1)) return hl_next_writei(pcm, buf, n);
+    if (nm_snd == NM_SND_ASKED && card.gen != nm_v.gen) {
+        int format = 0, dir = 0;
+        card.pcm = pcm;
+        card.gen = nm_v.gen;
+        card.rate = card.ch = card.done = 0;
+        if (pm_ms() - nm_v.ask_ms > 3000) nm_snd = NM_SND_LATE;
+        else if (nm_hw_now(pcm, hw) < 0 || nm_hw_rate(hw, &card.rate, &dir) < 0 || nm_hw_ch(hw, &card.ch) < 0 ||
+                 nm_hw_format(hw, &format) < 0 || format != 2 /* S16_LE */ || card.rate < 8000 || card.rate > 192000 ||
+                 !card.ch || card.ch > 8)
+            nm_snd = NM_SND_CARD;
+        else {
+            nm_v.first_ms = pm_ms();
+            __sync_bool_compare_and_swap(&nm_snd, NM_SND_ASKED, NM_SND_PLAYS);
+        }
+    }
+    if (nm_snd != NM_SND_PLAYS || card.pcm != pcm || card.gen != nm_v.gen || !n || n > 32768u / card.ch) {
+        r = hl_next_writei(pcm, buf, n);
+    } else {
+        nm_blend(mix, (const short *)buf, (unsigned)n, card.ch, card.rate, nm_v.v, nm_v.vn, card.done);
+        r = hl_next_writei(pcm, mix, n);
+        if (r > 0) card.done += (unsigned)r;
+        if (card.done >= nm_frames(nm_v.vn, card.rate) + card.rate * 3u / 20u)
+            __sync_bool_compare_and_swap(&nm_snd, NM_SND_PLAYS, NM_SND_OVER);
+    }
+    __sync_lock_release(&busy);
+    return r;
+}
+
+static void nmf_close(void)
+{
+    if (nmf.state != FEED_IDLE) close(nmf.fd);
+    nmf.state = FEED_IDLE;
+}
+
+static void nm_voices_new(void)                 /* other names: their voices are to fetch, the last ones are over */
+{
+    unsigned k;
+    nm_snd = NM_SND_NONE;
+    nmf_close();
+    nmf.retry_ms = 0;
+    for (k = 0; k < 4; k++) nm_wav_st[k] = 0, nmf.tries[k] = 0;
+}
+
+static void nm_forget(const char *why)
+{
+    if (!nm.s.rev) return;
+    say("names: gone - %s", why);
+    nm.s.rev = 0;
+    nm.s.voice[0] = 0;
+    nm.s.name[0][0] = nm.s.name[1][0] = nm.s.name[2][0] = nm.s.name[3][0] = 0;
+    nm_voices_new();
+}
+
+/* the app's answer to live event `seq` */
+static void nm_answer(const char *resp, unsigned len, int status, unsigned seq)
+{
+    static struct nm_set got;
+    unsigned at, want;
+    if (!nm.on) return;
+    if (seq == nm.start_seq) nm.start_seq = 0;
+    at = nm_body(resp, len, &want);
+    if (status == 204 || !at || !nm_read(resp + at, len - at, &got)) {
+        nm_forget("the app has none now");
+        return;
+    }
+    if (got.rev == nm.s.rev) {
+        if (got.voice[0] && !nm.s.voice[0]) str_copy(nm.s.voice, sizeof nm.s.voice, got.voice, sizeof got.voice);
+        return;
+    }
+    nm.s = got;
+    nm_voices_new();
+    say("names: \"%s\" \"%s\" \"%s\" \"%s\" (revision %u%s)", got.name[0], got.name[1], got.name[2], got.name[3], got.rev,
+        got.voice[0] ? ", spoken" : "");
+}
+
+/* the post of event `seq` failed. A game that starts with the app out of reach has nobody's names: they may be the last
+ * game's */
+static void nm_no_answer(unsigned seq)
+{
+    if (!nm.on || !nm.start_seq || seq != nm.start_seq) return;
+    nm.start_seq = 0;
+    nm_forget("the app did not answer when the game started");
+}
+
+static void nmf_failed(const char *why)
+{
+    nmf_close();
+    if (++nmf.tries[nmf.k] < 3) {
+        nmf.retry_ms = pm_ms() + 1000;
+        return;
+    }
+    nm_wav_st[nmf.k] = 2;
+    say("names: player %u's voice could not be fetched - %s", nmf.k + 1, why);
+}
+
+/* one step of fetching the voices, one player's at a time: never waits (as live_send_step) */
+static void nm_fetch_step(void)
+{
+    unsigned char sa[16], *b;
+    unsigned long now = pm_ms();
+    unsigned k, at, want, n, room, first;
+    long got;
+    int e, m;
+    if (!nm.s.rev || !nm.s.voice[0]) return;
+    b = (unsigned char *)nm_wav[nmf.k];
+    switch (nmf.state) {
+    case FEED_IDLE:
+        if (nmf.retry_ms && (long)(now - nmf.retry_ms) < 0) return;
+        nmf.retry_ms = 0;
+        first = nm.last_p ? nm.last_p - 1 : 0;              /* whose turn it is first */
+        for (k = 0; k < 4; k++) {
+            nmf.k = (first + k) & 3u;
+            if (nm.s.name[nmf.k][0] && !nm_wav_st[nmf.k]) break;
+        }
+        if (k == 4) return;
+        m = feed_fmt(nmf.req, sizeof nmf.req, "GET %s%u HTTP/1.0\r\nHost: %s:%u\r\nUser-Agent: PAD-score-feed\r\n"
+                     "Connection: close\r\n\r\n", nm.s.voice, nmf.k + 1, feed.host, feed.port);
+        if (m <= 0 || (unsigned)m >= sizeof nmf.req) { nm_wav_st[nmf.k] = 2; return; }
+        nmf.len = (unsigned)m;
+        nmf.sent = nmf.got = 0;
+        nmf.fd = socket(2 /* AF_INET */, 1 | 0x800 | 0x80000 /* SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC */, 0);
+        if (nmf.fd < 0) { nmf_failed("no socket"); return; }
+        nmf.state = FEED_CONNECTING;
+        nmf.ms = now;
+        /* fall through - the first connect */
+    case FEED_CONNECTING:
+        for (k = 0; k < 16; k++) sa[k] = 0;
+        sa[0] = 2;
+        sa[2] = (unsigned char)(feed.port >> 8);
+        sa[3] = (unsigned char)(feed.port & 255u);
+        for (k = 0; k < 4; k++) sa[4 + k] = feed.ip[k];
+        if (connect(nmf.fd, sa, 16) != 0) {
+            e = feed_errno();
+            if (e == FEED_EINPROGRESS || e == FEED_EALREADY || e == FEED_EINTR) {
+                if (now - nmf.ms >= LIVE_TIMEOUT_MS) nmf_failed("the app did not answer");
+                return;
+            }
+            if (e != FEED_EISCONN) { nmf_failed("the connection failed"); return; }
+        }
+        nmf.state = FEED_SENDING;
+        nmf.ms = now;
+        /* fall through */
+    case FEED_SENDING:
+        while (nmf.sent < nmf.len) {
+            got = send(nmf.fd, nmf.req + nmf.sent, (unsigned long)(nmf.len - nmf.sent), 0x4000 | 0x40);
+            if (got > 0) { nmf.sent += (unsigned)got; continue; }
+            e = feed_errno();
+            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR) && now - nmf.ms < LIVE_TIMEOUT_MS) return;
+            nmf_failed("the app hung up");
+            return;
+        }
+        nmf.state = FEED_READING;
+        nmf.ms = now;
+        /* fall through */
+    case FEED_READING:
+        b = (unsigned char *)nm_wav[nmf.k];
+        for (n = 0;;) {                                     /* 64 KB a tick at most */
+            at = nm_body((const char *)b, nmf.got < 1024 ? nmf.got : 1024, &want);
+            if (at && want != ~0u && nmf.got >= at + want) break;
+            if (n >= 65536) return;
+            room = (unsigned)sizeof nm_wav[0] - nmf.got;
+            if (!room) break;
+            got = read(nmf.fd, b + nmf.got, room > 16384 ? 16384 : room);
+            if (got > 0) { nmf.got += (unsigned)got; n += (unsigned)got; continue; }
+            e = feed_errno();
+            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR)) {
+                if (now - nmf.ms < LIVE_TIMEOUT_MS) return;
+                nmf_failed("the app stopped sending");
+                return;
+            }
+            if (got < 0) { nmf_failed("the connection broke"); return; }
+            break;
+        }
+        e = feed_status((const char *)b, nmf.got);
+        if (e == 404) {                                     /* this one has no voice */
+            nmf_close();
+            nm_wav_st[nmf.k] = 2;
+            return;
+        }
+        if (e != 200 || !at || (want != ~0u && nmf.got < at + want)) { nmf_failed("half an answer"); return; }
+        n = nm_wave(b + at, nmf.got - at, &room);
+        if (!n) { nmf_failed("it is no voice"); return; }
+        for (k = 0; k < n * 2; k++) b[k] = b[at + room + k];
+        nm_wav_n[nmf.k] = n;
+        nm_wav_st[nmf.k] = 1;
+        nmf_close();
+        say("names: player %u's voice is here, %u ms", nmf.k + 1, n / (NM_RATE / 1000u));
+        return;
+    }
+}
+
+/* the banner's list, a (0 to 1) there; a < 0: none. 0 when a mode is building its own: the next tick */
+static int nm_draw(float a)
+{
+    const struct pm_mode *was = current;
+    struct gfx_list *L;
+    unsigned n_v = 6, n_b = 0;
+    char who[16];
+    if (gfx_open) return 0;
+    current = &drawn_owner;
+    if (a >= 0 && pm_gfx_begin()) {
+        int font = cap.font_big;
+        float size = 92.0f, w, lw, wide;
+        feed_fmt(who, sizeof who, "PLAYER %u", nm.ban_p);
+        w = pm_gfx_text_width(font, nm.ban[0] ? nm.ban : who, size);
+        if (w > 1080.0f) {
+            size *= 1080.0f / w;
+            if (size < 40.0f) size = 40.0f;
+            w = 1080.0f;
+        }
+        lw = nm.ban[0] ? pm_gfx_text_width(font, who, 44.0f) : 0;
+        wide = (w > lw ? w : lw) + 120.0f;
+        if (wide < 480.0f) wide = 480.0f;
+        pm_gfx_box(680.0f - wide / 2, 250.0f, wide, 196.0f, 0x000000u, 0.8f * a, 0);
+        pm_gfx_box(680.0f - wide / 2, 250.0f, wide, 5.0f, 0xffb000u, a, 1);
+        pm_gfx_box(680.0f - wide / 2, 441.0f, wide, 5.0f, 0xffb000u, a, 1);
+        if (nm.ban[0]) {
+            pm_gfx_text(font, who, 680.0f, 266.0f, 44.0f, PM_ALIGN_CENTER, 0xffb000u, a, 2);
+            pm_gfx_text(font, nm.ban, 680.0f, 368.0f - size * 0.55f, size, PM_ALIGN_CENTER, 0xffffffu, a, 2);
+        } else
+            pm_gfx_text(font, who, 680.0f, 348.0f - size * 0.55f, size, PM_ALIGN_CENTER, 0xffffffu, a, 2);
+        gfx_open = 0;
+        n_v = gfx_emit(&nm_lists[nm_back], &n_b);
+    }
+    current = was;
+    L = &nm_lists[nm_back];
+    L->n_v = n_v;
+    L->n_b = n_b;
+    L->quads = (n_v - 6) / 6;
+    L->cover = 0;
+    L->stage_w = 1360;
+    L->stage_h = 768;
+    __sync_synchronize();
+    nm_back = __sync_lock_test_and_set(&nm_ready, nm_back | GFX_FRESH) & 3u;
+    return 1;
+}
+
+static void nm_banner_tick(unsigned long now)
+{
+    unsigned long gone;
+    float a = 1.0f;
+    if (!nm.ban_ms) return;
+    gone = now - nm.ban_ms;
+    if (gone >= NM_BAN_MS) {
+        if (nm_draw(-1.0f)) nm.ban_ms = 0;
+        return;
+    }
+    if (gone < NM_IN_MS) a = (float)(gone + 15u) / (float)(NM_IN_MS + 15);
+    else if (gone > NM_BAN_MS - NM_OUT_MS) a = (float)(NM_BAN_MS - gone) / (float)NM_OUT_MS;
+    else if (nm.drawn_ms - nm.ban_ms >= NM_IN_MS && nm.drawn_ms >= nm.ban_ms) return;   /* whole, and drawn so */
+    if (now - nm.drawn_ms >= 15 && nm_draw(a)) nm.drawn_ms = now;
+}
+
+/* what became of the voice, for the log (the sound thread writes none) */
+static void nm_voice_tick(void)
+{
+    static int heard;
+    int st = nm_snd;
+    if ((st == NM_SND_PLAYS || st == NM_SND_OVER) && !heard) {        /* over already: a short voice in one write */
+        heard = 1;
+        say("names: player %u's name is spoken, %lu ms after it was asked for", nm.last_p, nm_v.first_ms - nm_v.ask_ms);
+    } else if (st == NM_SND_LATE || st == NM_SND_CARD || (st == NM_SND_ASKED && pm_ms() - nm_v.ask_ms > 3000)) {
+        say(st == NM_SND_CARD ? "names: not spoken - the sound card's format is not one the voice can be mixed into"
+                              : "names: not spoken - the game played no sound for 3 s");
+        __sync_bool_compare_and_swap(&nm_snd, st, NM_SND_NONE);
+    }
+    if (st == NM_SND_OVER) nm_snd = NM_SND_NONE;
+    if (st != NM_SND_PLAYS) heard = 0;
+}
+
+static void nm_tick(int in_game)
+{
+    static unsigned ticks_seen;
+    unsigned long now = pm_ms();
+    unsigned p = pm_player(), k;
+    if (!nm.on) return;
+    if (nm.start_seq && now - nm.start_ms > NM_TURN_MS) {
+        nm.start_seq = 0;
+        nm_forget("the app did not answer when the game started");
+    }
+    nm_fetch_step();
+    if (feed.reported && !in_game) nm.last_p = 0;
+    if (in_game && p >= 1 && p <= 4 && p != nm.last_p) {
+        nm.last_p = nm.turn = p;
+        nm.turn_ms = now;
+        nm.shown = nm.spoken = 0;
+    }
+    if (nm.s.rev || nm.ban_ms) {
+        cap_font_ready();                                   /* read and sent to GL before it is needed */
+        if (gfx_tick_n == ticks_seen) gfx_tick();           /* a card with nothing else that draws has nobody to call it */
+        ticks_seen = gfx_tick_n;
+    }
+    if (nm.turn && now - nm.turn_ms > NM_TURN_MS) nm.turn = 0;
+    if (nm.turn && !nm.start_seq) {
+        k = nm.turn - 1;
+        if (!nm.s.rev || !nm.s.name[k][0]) nm.turn = 0;
+        else {
+            if (!nm.shown && cap.state < 0) nm.shown = 1;   /* no letters on this card: spoken only */
+            if (!nm.shown && cap.state == 2) {
+                nm.shown = 1;
+                nm.ban_ms = now ? now : 1;              /* never a moment ahead of now: its age would wrap */
+                nm.drawn_ms = 0;
+                nm.ban_p = nm.turn;
+                str_copy(nm.ban, sizeof nm.ban, nm.s.show[k], sizeof nm.s.show[k]);
+                say("names: player %u's turn, %s", nm.turn, nm.s.name[k]);
+            }
+            if (!nm.spoken && (nm_wav_st[k] == 2 || !nm_hw_now)) nm.spoken = 1;
+            if (!nm.spoken && nm_wav_st[k] == 1 && spk.i >= spk.n) {      /* not over a score being read out */
+                nm.spoken = 1;
+                nm_snd = NM_SND_NONE;
+                __sync_synchronize();
+                nm_v.v = nm_wav[k];
+                nm_v.vn = nm_wav_n[k];
+                nm_v.ask_ms = now;
+                nm_v.gen++;
+                __sync_synchronize();
+                nm_snd = NM_SND_ASKED;
+            }
+            if (nm.shown && nm.spoken) nm.turn = 0;
+        }
+    }
+    nm_banner_tick(now);
+    nm_voice_tick();
+}
+
+/* the names in the game's record: a player's, when their turn comes (a mark of a login's kind, from 2 = typed) */
+static void who_names(int start)
+{
+    static char had[5][NM_NAME_MAX];
+    unsigned p;
+    if (start) for (p = 1; p <= 4; p++) had[p][0] = 0;
+    p = pm_player();
+    if (nm.start_seq || p < 1 || p > 4 || !nm.s.name[p - 1][0] || str_eq(nm.s.name[p - 1], had[p])) return;
+    str_copy(had[p], sizeof had[p], nm.s.name[p - 1], sizeof had[p]);
+    who_mark(p, 2, had[p]);
+}
+
+static void *nm_lib(const char *sym)
+{
+    void *f = dlsym((void *)0 /* RTLD_DEFAULT */, sym), *h;
+    if (f) return f;
+    h = dlopen("libasound.so.2", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+    return h ? dlsym(h, sym) : 0;
+}
+
+static void nm_arm(void)
+{
+    int (*now)(void *, void *) = (int (*)(void *, void *))nm_lib("snd_pcm_hw_params_current");
+    nm.on = 1;
+    if (!acc.cap_font[0]) str_copy(acc.cap_font, sizeof acc.cap_font, "captions.padgfx", 16);
+    nm_pcm_name = (const char *(*)(void *))nm_lib("snd_pcm_name");
+    nm_hw_rate = (int (*)(const void *, unsigned *, int *))nm_lib("snd_pcm_hw_params_get_rate");
+    nm_hw_ch = (int (*)(const void *, unsigned *))nm_lib("snd_pcm_hw_params_get_channels");
+    nm_hw_format = (int (*)(const void *, int *))nm_lib("snd_pcm_hw_params_get_format");
+    if (!hl_next_writei)                                    /* the health log is off: the names need the write themselves */
+        hl_next_writei = (long (*)(void *, const void *, unsigned long))hl_slot("snd_pcm_writei", "libasound.so.2",
+                                                                                (void *)hl_writei);
+    if (now && nm_hw_rate && nm_hw_ch && nm_hw_format && hl_next_writei) nm_hw_now = now;
+    say("names: %s", nm_hw_now ? "shown and spoken when the app has them"
+                               : "shown when the app has them; not spoken, the game's sound writes were not found");
+}
+
 
 /* PAD-1789: the game's tick, timed - how long since the last one, and how long ours took */
 static void on_tick_timed(pm_reg *r)

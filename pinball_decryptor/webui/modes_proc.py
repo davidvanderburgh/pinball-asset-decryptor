@@ -10,7 +10,7 @@ The mixins are made from modes_spooky.py's own source with its ``spk`` names ren
 namespace (``apm`` / ``dpm``: state key, ``modes.apm_*`` calls) and its module the maker's
 (plugins/proc_modes.maker), so a fix to the Spooky page reaches these too.  What differs from
 Spooky is only words and places: the capability (``ap_modes`` / ``dp_modes``), the settings key, the
-Emulate tab, and no video modes yet.
+Emulate tab.  The Spike 1, Chicago Gaming and Pedretti pages (PAD-2162) also have no video modes.
 """
 import os
 import re
@@ -55,11 +55,12 @@ NO_CARD = {
 
 
 class _NoVideo:
-    """Stands in for plugins/spooky/video_modes: these makers get no video modes yet."""
+    """Stands in for plugins/spooky/video_modes on the makers whose rules run inside the game program: their
+    screen is the game's dots, which a custom mode cannot take over (tools/padrules)."""
 
     @staticmethod
     def can_play(_label):
-        return False, "video modes are not made for this maker's games yet"
+        return False, "a custom mode cannot start a video mode on this game"
 
     @staticmethod
     def place(_label):
@@ -74,7 +75,9 @@ def _source():
 def _rewrite(src, key):
     ns, cls, name, emu, (ftype, fpat), _intro = MAKERS[key]
     src = src.replace("from ..plugins.spooky import custom_modes as SM\n", "")
-    src = re.sub(r"from \.\.plugins\.spooky import video_modes as SV", "SV = _NoVideo", src)
+    if key in _RM.MAKERS:       # parity: rules inside the game program cannot take the dots over for a play
+        src = re.sub(r"from \.\.plugins\.spooky import video_modes as SV", "SV = _NoVideo", src)
+    src = src.replace("vm.use_spooky(label)", "vm.use_maker(%r, label)" % key)
     src = src.replace('"maker": "Spooky"', '"maker": MAKER_NAME, "intro": INTRO, "no_card": NO_CARD_WORDS')
     src = src.replace('("Spooky updates", "*.*")', repr((ftype, fpat)))
     src = src.replace("Spooky ports have no lamp or switch places", "These ports have no lamp or switch places")

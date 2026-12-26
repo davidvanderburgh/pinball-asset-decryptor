@@ -1038,6 +1038,32 @@ def hud_spec(program, slug=""):
     return out
 
 
+def _runs_clock(program):
+    return bool(program["seconds"]) and program["game_modes"] != "own_game"
+
+
+def has_clock(project, slug):
+    """The mode is made of blocks and has a clock (PAD-2507: so its screen can show the seconds left)."""
+    if not is_blocks(project, slug):
+        return False
+    try:
+        return _runs_clock(normalize(load(project, slug)))
+    except (OSError, ValueError):
+        return False
+
+
+def shows_timer(project, slug, program):
+    """PAD-2507: its screen's layout has a place for its timer (``timer_at``, Spike 3) and the mode has a clock."""
+    if not (program["screen"] and _runs_clock(program)):
+        return False
+    from . import code_modes as CM
+    from . import mode_boxes as MX
+    try:
+        return "timer_at" in MX.clean_boxes(CM.load(project, slug).screen_layout)
+    except (OSError, ValueError):
+        return False
+
+
 def save(project, slug, program):
     """Write the program and the C it makes, the C first so a mode is never left with blocks
     that disagree with its C. Returns the C file's path."""
@@ -1047,7 +1073,7 @@ def save(project, slug, program):
     src = os.path.join(folder, slug + ".c")
     if uses_kit(program):
         _copy_kit(folder)
-    _write(src, to_c(program, slug))
+    _write(src, to_c(program, slug, timer=shows_timer(project, slug, program)))
     text = json.dumps(program, indent=2) + "\n"
     _write(blocks_path(project, slug), text)
     _sync_assets(project, slug, program)
@@ -1069,7 +1095,7 @@ def refresh(project):
             continue
         try:
             program = load(project, slug)
-            text = to_c(program, slug)
+            text = to_c(program, slug, timer=shows_timer(project, slug, program))
         except Exception:                               # noqa: BLE001 - never a build broken by this
             continue
         try:
@@ -3453,8 +3479,9 @@ def _probe_lines(g):
                 "    blk_tick_end();", "}", ""]
 
 
-def to_c(program, slug, probes=False):
-    """The C a program makes: one mode for the Mode SDK, in the template's shape. ``probes`` (PAD-2338): Try it's
+def to_c(program, slug, probes=False, timer=False):
+    """The C a program makes: one mode for the Mode SDK, in the template's shape. ``timer`` (:func:`shows_timer`): it
+    writes the seconds left into its screen's timer. ``probes`` (PAD-2338): Try it's
     build, which says which block runs and can stop at one (sdk/blk_watch.h); never a card's."""
     program = normalize(program)
     g = _Gen(program, slug, probes)
@@ -5099,6 +5126,24 @@ def to_c(program, slug, probes=False):
         L.append("    }")
     L.append("}")
     L.append("")
+    if timer:
+        from . import mode_boxes as MX
+        L.append("/* PAD-2507: the seconds left, where the mode's layout put them on its screen (Spike 3) */")
+        L.append("static void timer_words(void)")
+        L.append("{")
+        L.append("    static void *words;")
+        L.append("    static unsigned said;")
+        L.append("    unsigned s = secs_left();")
+        L.append("    char line[12];")
+        L.append("    if (!screen) return;")
+        L.append('    if (!words && !(words = pm_text("hud", "%s"))) return;' % MX.timer_path(slug))
+        L.append("    if (s == said) return;")
+        L.append("    said = s;")
+        L.append("    line[0] = 0;")
+        L.append('    if (s) pm_snprintf(line, sizeof line, "%u", s);')
+        L.append("    pm_set_text(words, line);")
+        L.append("}")
+        L.append("")
     L.append("static void on_tick(void)")
     L.append("{")
     L.append("    unsigned seconds = 0;")
@@ -5109,6 +5154,8 @@ def to_c(program, slug, probes=False):
     if spare_inputs:
         L.append("    spare_ask();                      /* PAD-826: the spare switches' shot bits */")
     L.append("    find_screen();")
+    if timer:
+        L.append("    timer_words();")
     L.append("    if (drain_hold && !pm_ball_end_holding()) {   /* PAD-622: the game's end of ball goes on: so does its TOTAL */")
     L.append("        drain_hold = drain_long = 0;")
     L.append("        end_now(\"ball ended\");")

@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import wave
 
 from .checksums import CUT_SONGS_DIR
@@ -138,6 +139,9 @@ def save(song, start, end, project, source):
 
 
 # --------------------------------------------------------- what each cut came from
+_index_lock = threading.Lock()  # a draft saves several cuts at once
+
+
 def _index(folder):
     try:
         with open(os.path.join(folder, INDEX), encoding="utf-8") as f:
@@ -163,12 +167,13 @@ def remember(project, path, source, start, end, **more):
         inside = os.pardir
     if not inside.startswith(os.pardir):                        # it moves along with the project
         source = inside.replace(os.sep, "/")
-    cuts = {k: v for k, v in _index(folder).items() if os.path.isfile(os.path.join(folder, k))}
-    cuts[os.path.basename(path)] = {"source": source, "stamp": stamp, "start": start, "end": end, **more}
-    tmp = os.path.join(folder, INDEX + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"cuts": cuts}, f, indent=1, ensure_ascii=False)
-    os.replace(tmp, os.path.join(folder, INDEX))
+    with _index_lock:
+        cuts = {k: v for k, v in _index(folder).items() if os.path.isfile(os.path.join(folder, k))}
+        cuts[os.path.basename(path)] = {"source": source, "stamp": stamp, "start": start, "end": end, **more}
+        tmp = os.path.join(folder, INDEX + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"cuts": cuts}, f, indent=1, ensure_ascii=False)
+        os.replace(tmp, os.path.join(folder, INDEX))
 
 
 def recall(project, folder, path):

@@ -102,9 +102,9 @@ def test_replayrun_does_not_feed_without_a_game_in_attract():
 def test_replayrun_leaves_guided_setup_while_waiting_for_attract():
     """status.sh says techalerts under Guided Setup on some boots: the wait itself has to leave the menu."""
     src = _text("tools", "spike2_emu", "replayrun.sh")
-    loop = src[src.index("T0=$(date +%s) NEXT=30"):src.index('if [ -z "${ATTRACT:-}" ]; then')]
+    loop = src[src.index("UP0=$(date +%s) NEXT=30"):src.index('if [ -z "${ATTRACT:-}" ]; then')]
     assert "job_guided_setup 2" in loop and "state=attract" in loop
-    assert src.index('. "$RIG/rigjob.sh"') < src.index("T0=$(date +%s) NEXT=30")
+    assert src.index('. "$RIG/rigjob.sh"') < src.index("UP0=$(date +%s) NEXT=30")
 
 
 def test_replayrun_stops_the_feed_through_the_control_file_swreplay_reads():

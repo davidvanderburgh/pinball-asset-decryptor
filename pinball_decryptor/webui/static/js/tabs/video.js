@@ -26,6 +26,7 @@ import { useClipScrub } from "../core/clipscrub.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 import { ClipCutModal } from "./clip_cut.js";
 import { CutoutModal, CUTOUT_CLIP_TIP } from "./cutout.js";
+import { DRAFT_TIP, FilmDraftModal } from "./film_draft.js";
 
 export const css = true;
 
@@ -1523,6 +1524,8 @@ export default function VideoTab() {
       <${Button} icon="compare" cls="vid-cmp-open" onClick=${() => openCompare(compareRels())} disabled=${!currentRel}
         title=${T.compare}>Compare<//>
       <${Button} drop icon="folder" onClick=${() => call("video.replace_from_folder")} disabled=${running} title=${T.folder}>Replace from folder…<//>
+      ${s.film_drafts ? html`<${Button} icon="video" cls="vid-draft" disabled=${running} onClick=${() => call("video.draft_open", proxyFormat())} title=${DRAFT_TIP}>${
+        s.film_draft && (s.film_draft.step === "work" || s.film_draft.step === "use") ? `Drafting: ${s.film_draft.pct}%` : "Draft from a movie…"}<//>` : null}
       ${s.best_supported ? html`<${Button} kind="ghost" icon="star" onClick=${() => call("video.best_open")} title=${(s.words || {}).best_btn_tip || T.best}>${(s.words || {}).best_tick === false ? "Find source files…" : "Best quality…"}<//>` : null}
       ${s.best_size ? html`<${Button} kind="ghost" icon="video" cls="vid-bestsize" disabled=${running} onClick=${() => call("video.best_sizes")} title=${T.bestSize}>Best size for every clip<//>` : null}
       <${Button} kind="ghost" icon="more" label="More"
@@ -1647,6 +1650,8 @@ export default function VideoTab() {
     ${q.open ? html`<${QualityWindow} q=${q} w=${s.words || {}} />` : null}
     ${best.open ? html`<${BestWindow} b=${best} w=${s.words || {}} />` : null}
     ${s.cutout && s.cutout.open ? html`<${CutoutModal} c=${s.cutout} ns="video" />` : null}
+    ${s.film_draft && s.film_draft.open ? html`<${FilmDraftModal} d=${s.film_draft} rows=${s.fd_rows} songs=${s.fd_songs} left=${s.fd_left} keep=${s.fd_keep || {}}
+      files=${s.fd_files} proxyFormat=${proxyFormat} />` : null}
     ${s.clip_cut ? html`<${ClipCutModal} key=${s.clip_cut.rel} v=${s.clip_cut} plays=${enginePlays} proxyFormat=${proxyFormat} />` : null}
   </div>`);
 }

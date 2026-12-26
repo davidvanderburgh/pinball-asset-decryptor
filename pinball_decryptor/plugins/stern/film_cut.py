@@ -36,7 +36,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import re
 import subprocess
 import wave
 from dataclasses import dataclass
@@ -48,6 +47,7 @@ from ...core.lazy_import import lazy_module
 np = lazy_module("numpy")
 
 from ...core import audio as _audio
+from ...core.film_picture import BAR_POINTS, inside_bars
 from . import mode_assets as MA
 
 MAX_SECONDS = 30.0
@@ -280,53 +280,12 @@ def _replace(tmp, out):
 
 
 # ---- black bars burned into the film ------------------------------------------------------
-#: MEASURED 2026-09-17 with this function over all 35 films of the collection: all seven
-#: 1920x1080 frames carry the picture inside black bars burned into the frame (1964 and
-#: 1969 1920x800 at y=140, 1965 1920x784 at y=148, 1967 1920x790 at y=148, 1974 1918x806
-#: at 2,130, 1975 1920x746 at y=170, 1985 1916x1034 at 2,22); 1954 (1488x1080) has 4 px
-#: side edges and 1973, 2001 and 2002 (1920x824) 4 px top edges; the other 24 (1440x1080,
-#: and 1920x792 to 1920x1040) none. "Fill the frame" on a barred film would fill it with
-#: the film's own bars, so the picture is found first.
-BAR_POINTS = (0.1, 0.3, 0.5, 0.7, 0.9)     # where in the film to look, as fractions
-
-
 def detect_picture(film, ffmpeg=None, duration=None, points=BAR_POINTS, seconds=1.0):
     """The picture inside black bars burned into ``film``, as ``(w, h, x, y)``, or None when
-    the film has no bars (or they cannot be told apart). cropdetect runs for ``seconds`` at
-    each point and the boxes are UNITED: bars are the same all film long, and a dark scene
-    only ever makes one sample's box smaller."""
+    the film has no bars (:func:`pinball_decryptor.core.film_picture.inside_bars`)."""
     ff = _ffmpeg(ffmpeg)
     info = probe(film)
-    duration = duration or info.duration
-    fw, fh = info.width, info.height
-    if not (fw and fh):
-        return None
-    boxes = []
-    for p in points:
-        at = max(0.0, min(duration * p, duration - seconds)) if duration else 0.0
-        try:
-            r = subprocess.run([ff, "-v", "info", "-nostdin", "-ss", _secs(at), "-i", film,
-                                "-map", "0:V:0", "-t", _secs(seconds), "-an", "-sn", "-dn",
-                                "-vf", "cropdetect=limit=24:round=2:reset=0", "-f", "null", "-"],
-                               capture_output=True, timeout=120, stdin=subprocess.DEVNULL,
-                               creationflags=_NO_WINDOW)
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        found = re.findall(rb"crop=(\d+):(\d+):(\d+):(\d+)", r.stderr)
-        if found:
-            w, h, x, y = (int(v) for v in found[-1])
-            if w > 0 and h > 0:
-                boxes.append((x, y, x + w, y + h))
-    if not boxes:
-        return None
-    x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
-    x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
-    w, h = (x1 - x0) // 2 * 2, (y1 - y0) // 2 * 2
-    if w >= fw - 4 and h >= fh - 4:
-        return None                                  # no bars
-    if w < fw * 0.5 or h < fh * 0.5:
-        return None                                  # too much to be bars: a dark film, not a frame
-    return (w, h, x0, y0)
+    return inside_bars(ff, film, (info.width, info.height), duration or info.duration, points, seconds)
 
 
 def _picture_crop(picture):
@@ -353,13 +312,19 @@ def frame_filter(size, crop, picture=None):
     return _picture_crop(picture) + "scale=iw*sar:ih," + vf + ",setsar=1"
 
 
-def cut_clip(film, start, length, out, ffmpeg=None, size=CLIP_SIZE, crop="letterbox", picture=None):
+def cut_clip(film, start, length, out, ffmpeg=None, size=CLIP_SIZE, crop="letterbox", picture=None,
+             encode=None):
     """``length`` seconds of ``film`` from ``start`` as a clip the bank plays, at ``out``.
-    ``picture`` is the film's own picture inside burned-in bars (:func:`detect_picture`)."""
+    ``picture`` is the film's own picture inside burned-in bars (:func:`detect_picture`).
+    ``encode`` is ``(ffmpeg arguments, container)`` for another maker's game (PAD-2485,
+    core/film_modes.encode); None makes the clip Spike 2 plays."""
     _check(film, start, length, out)
     ff = _ffmpeg(ffmpeg)
     tmp = out + ".part"
     head, tail = MA._encode_args(ff, tmp)
+    if encode is not None:
+        args, container = encode
+        tail = list(args) + ["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact", "-f", container, tmp]
     cmd = (head + ["-nostdin", "-ss", _secs(start), "-i", film, "-t", _secs(length),
                    "-map", "0:V:0", "-sn", "-dn", "-vf",
                    frame_filter(size, crop, picture) + ",fps=%d" % MA.FPS] + tail)

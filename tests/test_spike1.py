@@ -289,6 +289,7 @@ def test_synth_card_write_patches_and_refreshes_sidx(tmp_path, monkeypatch):
         w.writeframes(newpcm.tobytes())
     # loudness match off -> the patched body must be byte-exact
     monkeypatch.setenv("PAD_STERN_MATCH_LOUDNESS", "0")
+    monkeypatch.setenv("PAD_AUDIO_OWN_LEVEL", "1")
     out_card = str(tmp_path / "out.iso")
     res = spike1.write_image(card, out_dir, out_card)
     assert res == {"audio": 1, "text": 0, "images": 0, "skipped": []}
@@ -342,6 +343,7 @@ def _write_longer(tmp_path, monkeypatch, frames):
         w.setframerate(44100)
         w.writeframes(newpcm.tobytes())
     monkeypatch.setenv("PAD_STERN_MATCH_LOUDNESS", "0")
+    monkeypatch.setenv("PAD_AUDIO_OWN_LEVEL", "1")
     out_card = str(tmp_path / "out.iso")
     res = spike1.write_image(card, out_dir, out_card)
     with open(out_card, "rb") as f:
@@ -409,6 +411,7 @@ def test_synth_card_write_skips_bad_wav(tmp_path, monkeypatch):
         w.setframerate(22050)
         w.writeframes(np.full(120, 99, dtype="<i2").tobytes())
     monkeypatch.setenv("PAD_STERN_MATCH_LOUDNESS", "0")
+    monkeypatch.setenv("PAD_AUDIO_OWN_LEVEL", "1")
     out_card = str(tmp_path / "out.iso")
     res = spike1.write_image(card, out_dir, out_card)
     assert res["audio"] == 1
@@ -533,7 +536,7 @@ def test_match_level_extra_db_and_match_off():
     assert abs(rms(plus6) / rms(rep) - 10 ** (6 / 20)) < 0.01
     # match off: only the offset applies, whatever the original's level
     loud_orig = orig * 20
-    off = spike1._match_level(rep, loud_orig, extra_db=0.0, match=False)
+    off = spike1._match_level(rep, loud_orig, extra_db=0.0, how="own")
     assert abs(rms(off) - rms(rep)) < 1.0
 
 

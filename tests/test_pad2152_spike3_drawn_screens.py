@@ -184,8 +184,8 @@ def test_a_layer_belongs_to_the_screen_its_line_names():
     assert "for (k = 0; k < 4; k++) d->src[k]" in body and "d->parent = i;" in body
 
 
-def test_lay_out_on_the_screen_says_the_app_places_it_on_a_drawn_title(tmp_path):
-    """No HUD scene to open the editor on: the session says so plainly, and the page greys the button."""
+def test_the_scenes_editor_sends_a_drawn_title_to_the_modes_tab(tmp_path):
+    """No HUD scene to open the Scenes editor on: the Modes tab has the editor for it (PAD-2507)."""
     import json
     from pinball_decryptor.plugins.stern import block_modes as BM
     from pinball_decryptor.webui import scene_mode_layout as SML
@@ -199,9 +199,7 @@ def test_lay_out_on_the_screen_says_the_app_places_it_on_a_drawn_title(tmp_path)
     p.update({"screen": True})
     BM.save(project, slug, BM.normalize(p))
     got = SML.ModeLayoutMixin._mlay_build(object.__new__(SML.ModeLayoutMixin), project, slug)
-    assert got == "on this game the app places a mode's screen itself"
+    assert got.startswith("this game has no scene for a mode's screen")
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     py = open(os.path.join(here, "pinball_decryptor", "webui", "tabs", "modes.py"), encoding="utf-8").read()
-    js = open(os.path.join(here, "pinball_decryptor", "webui", "static", "js", "tabs", "modes.js"), encoding="utf-8").read()
     assert '"drawn_screens": bool(getattr(p, "drawn_screens", False))' in py
-    assert js.count("(s.profile || {}).drawn_screens ? DRAWN_PLACED") == 2

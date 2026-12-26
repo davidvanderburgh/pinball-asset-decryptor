@@ -9,9 +9,10 @@ its port reports and how one is made.
 * the titles: every port report in ``tools/bof_emu/modes/ports`` (each read off one build by the runtime itself);
 * the selected .fun's title (plugins/bof/pipeline.detect_game, the newest port of that game);
 * a mode folder per title in the app's settings folder (``bof_modes``), seeded from ``examples/<label>``;
-* Build: the pad folder (the runtime and the checked modes), which the Multi-boot tab puts on a Labyrinth card
-  (``mkbofmulti.py --modes``); Try it: the .fun in the Emulate BoF tab with that folder loaded
-  (``run_game.sh`` BOF_PAD_OVERLAY).
+* how they reach the machine (:data:`ROUTES`): on Dune and Winchester Write puts them inside the update's game
+  program (:func:`pack_adds`, PAD-2498); on Labyrinth Build writes the pad folder (the runtime and the checked modes),
+  which the Multi-boot tab puts on a card (``mkbofmulti.py --modes``);
+* Try it: the .fun in the Emulate BoF tab with that folder loaded (``run_game.sh`` BOF_PAD_OVERLAY).
 """
 import collections
 import importlib.util
@@ -31,8 +32,10 @@ DEFAULTS = SM.DEFAULTS
 LABELS = SM.LABELS
 LIBRARY = r"D:\Pinball\images\BoF"
 TRY_ENV = "PAD_BOF_MODES_TRY_DIR"
-#: the titles whose machine takes PAD's modes today: the multi-boot card (mkbofmulti.TITLES)
-ON_MACHINE = ("labyrinth",)
+#: how a title's machine takes PAD's modes: "update", inside the game program Write builds, or "folder", the pad
+#: folder a multi-boot card carries (mkbofmulti.TITLES)
+# parity: dispatch, Labyrinth's older engine and pack keep the multi-boot route its machine is proven with
+ROUTES = {"labyrinth": "folder", "dune": "update", "winchester": "update"}
 HOWS = ("blocks", "form")
 
 
@@ -156,8 +159,13 @@ def label_for_extract(folder, meta=None):
     return mode_extras.label_for_project("bof", folder)
 
 
+def route(label):
+    """How *label*'s machine takes the modes: "update", "folder" (:data:`ROUTES`) or "" (it can't)."""
+    return ROUTES.get((load_port(label) or {}).get("game"), "")
+
+
 def on_machine(label):
-    return (load_port(label) or {}).get("game") in ON_MACHINE
+    return bool(route(label))
 
 
 # ============================================================================ a title's folder
@@ -360,6 +368,9 @@ def install_note(label):
     why = build_why(label)
     if why:
         return why
+    if route(label) == "update":
+        return ("Write puts the mode runtime and these modes into the game's update. Install it from a USB stick, like "
+                "any update. To take the modes out again, install the stock update.")
     return ("Build writes a folder with the mode runtime and these modes. To put them on the machine, pick that "
             "folder as Custom modes on the Multi-boot tab and write the card. The game plays them from its next "
             "start.")
@@ -370,10 +381,17 @@ def build(label, out, log=None, folder=None):
     why = build_why(label)
     if why:
         raise ValueError(why)
+    if route(label) == "update":
+        raise ValueError("Write puts this game's modes into its update.")
     p = stage(label, out, folder=folder)
     if log:
         log("Modes checked: %s written" % p)
     return p
+
+
+def pack_adds(label, scratch, folder=None):
+    """PAD-2498: ``{path in the game program's pack: bytes}`` for the checked modes of *label*, staged in *scratch*."""
+    return mk().pack_adds(stage(label, os.path.join(scratch, "pad"), folder=folder))
 
 
 def stock_folders(card):

@@ -871,10 +871,18 @@ _MATCH_MIN_ORIG_PEAK = 0.02    # orig quieter than 2% of range: not a reference
 _MATCH_GAIN_DB_MAX = 12.0      # user offset clamp (build-wide + per-clip)
 
 
-def _match_loudness_enabled():
-    """`PAD_STERN_MATCH_LOUDNESS=0` (Advanced audio options) turns the
-    loudness match off — same lever as the Spike 2 build."""
-    return os.environ.get("PAD_STERN_MATCH_LOUDNESS") != "0"
+def _level_how(log=None):
+    """How the build levels a replacement (Advanced audio options):
+    ``core.audio_balance``'s MATCH, FULL or OWN.  *log*, when given, is told
+    when it is not the default match."""
+    from ...core import audio_balance as AB
+    how = AB.how_from_env()
+    if log and how != AB.MATCH:
+        log("Replacement loudness: normalized to full scale (Advanced audio "
+            "options)" if how == AB.FULL else
+            "Loudness match: off, each replacement keeps its own level "
+            "(Advanced audio options)")
+    return how
 
 
 def _build_gain_db():
@@ -886,7 +894,7 @@ def _build_gain_db():
     return max(min(ov, _MATCH_GAIN_DB_MAX), -_MATCH_GAIN_DB_MAX)
 
 
-def _match_level(rep, orig, extra_db=0.0, match=True, rate=_BASE_RATE):
+def _match_level(rep, orig, extra_db=0.0, how="match", rate=_BASE_RATE):
     """Gain *rep* (float, frames x channels) to *orig*'s loudness (+
     *extra_db*), soft-limiting the peaks instead of hard-clipping or backing
     the whole gain off.
@@ -899,8 +907,9 @@ def _match_level(rep, orig, extra_db=0.0, match=True, rate=_BASE_RATE):
     the Spike 2 engine).  A sound too quiet for the meter's gate falls back to
     the plain RMS match.
 
-    ``match=False`` (the Advanced-options "loudness match off" lever) applies
-    only the dB offset.  A near-silent original is no reference — the
+    *how* is :func:`_level_how`'s: ``"full"`` normalizes to the ceiling the
+    Spike 2 build does (PAD-2486), a cut from there plain and a boost
+    soft-limited; ``"own"`` applies only the dB offset.  A near-silent original is no reference — the
     replacement keeps its own level rather than being crushed to silence or
     amplified into its noise floor (mirrors the Spike 2 engine).
     """
@@ -921,7 +930,14 @@ def _match_level(rep, orig, extra_db=0.0, match=True, rate=_BASE_RATE):
             out[over] = np.sign(out[over]) * soft
         return np.clip(out, -limit, limit)
 
-    if match and len(rep) and len(orig):
+    if how == "full":
+        from ...core.audio_balance import CEILING_DB
+        r_peak = float(np.max(np.abs(rep))) if len(rep) else 0.0
+        if r_peak <= 0.0:
+            return rep
+        gain = 10.0 ** (CEILING_DB / 20.0) * limit / r_peak
+        return drive(gain * off) if extra_db > 0 else rep * (gain * off)
+    if how == "match" and len(rep) and len(orig):
         orig = np.asarray(orig, np.float64)
         o_peak = float(np.max(np.abs(orig)))
         r_peak = float(np.max(np.abs(rep)))
@@ -1097,11 +1113,9 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
     check = cancel or (lambda: False)
 
     build_db = _build_gain_db()
-    match_on = _match_loudness_enabled()
+    how = _level_how(log)
     if build_db:
         log("Build-wide loudness offset: %+.1f dB" % build_db)
-    if not match_on:
-        log("Loudness match: off (Advanced audio options)")
     preview_dir = os.environ.get("PAD_STERN_PREVIEW_DIR")
 
     # ---- copy original -> output --------------------------------------
@@ -1183,14 +1197,13 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
                 orig_raw = imap.read(disk, body_off + 8, 2 * ch * frames)
                 orig = np.frombuffer(orig_raw, dtype="<i2") \
                     .astype(np.float32).reshape(-1, ch)
-                if match_on and not orig.any():
+                if how == "match" and not orig.any():
                     log("  note: %s replaces a silent slot — the original "
                         "gives no level reference, keeping the replacement's "
                         "own level" % name)
                 total_db = max(min(build_db + gains.get((idx, track), 0.0),
                                    _MATCH_GAIN_DB_MAX), -_MATCH_GAIN_DB_MAX)
-                rep = _match_level(rep, orig, total_db, match=match_on,
-                                   rate=rate)
+                rep = _match_level(rep, orig, total_db, how=how, rate=rate)
             except Spike1Cancelled:
                 raise
             except Exception as e:

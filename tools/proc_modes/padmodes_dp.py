@@ -44,6 +44,8 @@ import traceback
 _HERE = os.path.dirname(os.path.abspath(__file__))
 #: above the game's modes (its own go up to a few thousand), below a video mode of padvm's (100000)
 PRIORITY = 90000
+#: the game draws its display this many times a second, a clip's frame each time (its files say no speed)
+CLIP_FPS = 30.0
 _state = {"pid": None, "pm": None, "rt": None, "failed": False, "proto": None, "main": None}
 
 
@@ -126,6 +128,58 @@ class DpSound(object):
     def register_sound(self, key, path, is_voice=False):
         self._sc().register_sound(key, path, False)
 
+    # PAD-2492: a mode's own music.  The game's songs are Sounds too ("music_..."), started and queued by its rules, so
+    # they go on without a sound while ours plays and are as loud as before after it.
+    music = {}          # key -> the file
+    hushed = []         # (the game's Sound, its volume)
+    hushers = []        # who wants them quiet: a mode's music, a video mode
+    bed = None
+
+    def hush(self, who, on):
+        if on:
+            if who not in self.hushers:
+                self.hushers.append(who)
+            if not self.hushed:
+                for key, sounds in list(self.sounds.items()):
+                    if key.startswith("music_"):
+                        for s in sounds:
+                            self.hushed.append((s, s.get_volume()))
+                            s.set_volume(0.0)
+            return
+        if who in self.hushers:
+            self.hushers.remove(who)
+        if not self.hushers:
+            for s, was in self.hushed:
+                s.set_volume(was)
+            del self.hushed[:]
+
+    def register_music(self, key, path):
+        self.music[key] = path
+
+    def loop(self, path):
+        """The file over and over at the game's music volume, until the sound it gives is stopped (None: muted)."""
+        import dp
+        sc = self._sc()
+        if sc is None or getattr(dp.Main.instance, "mute", False):
+            return None
+        s = _our_sound(path)
+        ch = s.play(loops=-1)
+        if ch is not None:
+            sc.set_channel_volume(ch, getattr(sc, "get_music_volume", sc.get_sfx_volume)())
+        return s
+
+    def play_music(self, key, loops=-1):
+        if self.bed is not None:
+            self.bed.stop()
+        self.hush("music", True)
+        self.bed = self.loop(self.music[key])
+
+    def stop_music(self):
+        if self.bed is not None:
+            self.bed.stop()
+            self.bed = None
+        self.hush("music", False)
+
 
 class DpGame(object):
     """dp.main.Main as procgame's GameController: every name of the game's, and score(points), sound, game_tilted."""
@@ -141,6 +195,14 @@ class DpGame(object):
 
     def __setattr__(self, name, value):
         setattr(self.main, name, value)
+
+    @property
+    def display_width(self):
+        return _display_size(self.main)[0]
+
+    @property
+    def display_height(self):
+        return _display_size(self.main)[1]
 
     def current_player(self):
         return self.main.current_player()
@@ -453,6 +515,81 @@ def _text_fonts(want):
     return out or names[:1]
 
 
+def _load_picture(path):
+    """A picture file as a true-colour surface (smoothscale takes nothing less)."""
+    import pygame
+    pic = pygame.image.load(path)
+    if pic.get_bitsize() < 24:
+        pic = pic.convert_alpha() if pygame.display.get_surface() else pic.convert(32)
+    return pic
+
+
+# PAD-2492: the parts of procgame.dmd that padmodes_proc.py draws a mode's pictures and clips with, over dp's layers.
+# dp scales a layer itself (scale_x, scale_y) and its frames are pygame surfaces.
+class DpFrame(object):
+    """A picture, with procgame's names; scaled once, before it is shown."""
+
+    def __init__(self, picture):
+        import pygame
+        self.width, self.height = picture.get_size()
+        # the game asks a full-screen picture for its alpha channel, and dies on one without
+        self.surface, self.layer = pygame.Surface((self.width, self.height), pygame.SRCALPHA, 32), None
+        self.surface.blit(picture, (0, 0))
+
+    def scale(self, _new, w, h):
+        import pygame
+        self.surface = pygame.transform.smoothscale(self.surface, (int(w), int(h)))
+        self.width, self.height = int(w), int(h)
+        if self.layer is not None:
+            self.layer.frame = self.surface
+
+
+class DpAnimation(object):
+    """procgame's Animation, for the one thing asked of it: a picture file as its first frame."""
+
+    def load(self, path):
+        self.frames = [DpFrame(_load_picture(path))]
+        return self
+
+
+class DpDmd(object):
+    Animation = DpAnimation
+
+    @staticmethod
+    def FrameLayer(opaque=False, frame=None):
+        import dp
+        frame.layer = dp.FrameLayer(opaque, frame.surface)
+        return frame.layer
+
+    @staticmethod
+    def GroupedLayer(w, h, layers=None, opaque=False):
+        import dp
+        g = dp.GroupedLayer(w, h, list(layers or ()))
+        g.opaque = opaque
+        return g
+
+    @staticmethod
+    def MovieLayer(opaque=False, hold=True, repeat=False, movie_file_path=""):
+        import dp
+        anim = dp.Animation().load(movie_file_path)
+        v = dp.AnimatedLayer(anim)
+        v.hold, v.repeat = hold and not repeat, repeat
+        v.reset_last_frame()            # the constructor leaves it at 0: one frame, then black for good
+        v.get_width, v.get_height = (lambda: anim.width), (lambda: anim.height)
+        return v
+
+    @staticmethod
+    def fit_layer(v, w, h):
+        a = v.animation
+        v.scale_x, v.scale_y = float(w) / a.width, float(h) / a.height
+        return v
+
+    @staticmethod
+    def movie_secs(path):
+        import dp
+        return len(dp.Animation().load(path).frames) / CLIP_FPS
+
+
 def make_attract(g, at):
     """The Attract tab's items over dp's Mode, drawn as dp layers."""
     pm = _pm()
@@ -489,12 +626,10 @@ def make_attract(g, at):
                 self.clip = top
                 layers.append(top)
             else:
-                pic = pygame.image.load(path)
+                pic = _load_picture(path)
                 pw, ph = pic.get_size()
                 k = min(float(w) / pw, float(h) / ph)
                 size = max(1, int(round(pw * k))), max(1, int(round(ph * k)))
-                if pic.get_bitsize() < 24:                      # smoothscale takes true colour only
-                    pic = pic.convert_alpha() if pygame.display.get_surface() else pic.convert(32)
                 black.blit(pygame.transform.smoothscale(pic, size), ((w - size[0]) // 2, (h - size[1]) // 2))
             layer = dp.GroupedLayer(w, h, layers)
             layer.opaque = True
@@ -524,8 +659,10 @@ def make_runtime(game, modes, title, port=""):
     pm = _pm()
 
     class DpRuntime(pm._runtime_class(_base())):
+        PLAY = pm.PV.DpPlay             # PAD-2492: a video mode, on the game's full-resolution layer
+
         def __init__(self, *a, **k):
-            self.dp_panel = None
+            self.dp_panel = self.dp_group = self.fullres_layer = None
             super(DpRuntime, self).__init__(*a, **k)
 
         def mode_started(self):
@@ -534,12 +671,48 @@ def make_runtime(game, modes, title, port=""):
         def mode_stopped(self, status=None):
             self.pad_stop_all("the game's modes were cleared (%s)" % (status,))
 
+        def pad_show_play(self, play):
+            self.layer = play.layer if play is not None else None
+            self.fullres_layer = play.fullres if play is not None else None
+
+        def pad_dmd(self):
+            return DpDmd
+
+        def pad_music_loop(self, path):
+            """The file over and over at the game's music volume, until the sound it gives is stopped (None: muted)."""
+            return self.game.sound.loop(path)
+
         def pad_draw(self, timer_only=False):
+            if self.pad_video is not None:
+                self.pad_show_play(self.pad_video)
+                return
             try:
-                self.layer = dp_panel(self)
+                self.layer = dp_names(self) or self.dp_layer()
             except Exception:
                 log("panel failed: %s" % traceback.format_exc())
                 self.layer = None
+
+        def dp_layer(self):
+            """What of ours is on the display now (PAD-2492: pictures and clips too), or None.  The same layers are the
+            same group, as a new one each time would have to be composed again."""
+            m = self.shown
+            up = m is not None and m["running"]
+            if up:
+                parts = list(m.get("media_layers") or ()) + [dp_panel(self)]
+            elif self.end_clip is not None:
+                parts = [self.end_clip[1]]
+            else:
+                dp_panel(self)
+                board = self.pad_board_up()
+                parts = [self.pad_board_layer(board)] if board is not None else []
+            parts = [p for p in parts if p is not None]
+            if len(parts) < 2:
+                self.dp_group = None
+                return parts[0] if parts else None
+            if self.dp_group is None or self.dp_group[0] != parts:
+                w, h = _display_size(_state["main"])
+                self.dp_group = (parts, DpDmd.GroupedLayer(w, h, parts))
+            return self.dp_group[1]
 
         def pr_flippers_on(self):
             """Nothing: the game turns its flippers on itself as a ball starts, and leaves them as they are when a
@@ -566,6 +739,7 @@ def _join(main):
     _state["main"] = main
     g = DpGame(main)
     pm._state["game"] = g
+    pm.AV.USE = DpDmd                               # PAD-2492
     modes, title = pm.load_modes(g, pm.MODE_DIR)
     try:
         _stock(g, main)
@@ -694,7 +868,9 @@ def make_page(g):
                 y, h = 21 + 77 * i / n, 77 / n * 0.92
                 texts += [((">%d." if i == lit else "%d.") % (i + 1), look["font_value"], (2, y, 14, h)),
                           (who, look["font_value"], (18, y, 26, h)), (pm.commas(total), look["font_value"], (46, y, 52, h))]
-            self.layer = dp_boxes(self, pm.place(look, "panel_at"), texts)
+            self.layer = self.pad_under(dp_boxes(self, pm.place(look, "panel_at"), texts), t["m"].get("dir") or
+                                        pm.TYPES["dir"], t["m"]["cfg"].get("score_table_picture"),
+                                        t["m"]["cfg"].get("score_table_picture_at"))
 
         def pad_clear(self):
             self.layer = None
@@ -957,6 +1133,33 @@ def _display_size(main):
             if isinstance(w, int) and isinstance(h, int) and w > 0 and h > 0:
                 return w, h
     return 128, 32
+
+
+#: the name's box over the middle of the screen, where the game counts the score, and the two texts in it
+NAME_PANEL = {"panel_at": "14 6 72 68", "value_at": "3 6 94 28", "title_at": "3 38 94 58"}
+
+
+def dp_names(rt):
+    """PAD-2467: "PLAYER 2" over the player's name, large, on a solid box; None when none is up."""
+    import dp
+    import pygame
+    nm = getattr(_pm()._state.get("feed"), "names", None)
+    if nm is None or not nm.banner:
+        rt.dp_name = None
+        return None
+    if getattr(rt, "dp_name", None) is None or rt.dp_name[0] != nm.banner:
+        names = _fonts()
+        big, small = _pick_font(TITLE_FONT, names, TITLE_FONT), _pick_font(TEXT_FONT, names, TEXT_FONT)
+        if big is None:
+            return None
+        m = {"cfg": NAME_PANEL, "title": nm.banner[1], "total": "PLAYER %d" % nm.banner[0]}
+        w, h = _display_size(_state["main"])
+        box = pygame.Surface((w, h), pygame.SRCALPHA, 32)
+        at = _pm().place(NAME_PANEL, "panel_at")
+        box.fill((0, 0, 0, 255), [int(a * b / 100.0) for a, b in zip(at, (w, h, w, h))])
+        rt.dp_name = (nm.banner, dp.GroupedLayer(w, h, [dp.FrameLayer(False, box),
+                                                        dp_placed(rt, m, -1, names, big, small, w, h)]))
+    return rt.dp_name[1]
 
 
 def dp_panel(rt):

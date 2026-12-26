@@ -5,7 +5,9 @@ import logging
 import os
 import queue
 import re
+import shutil
 import sys
+import tempfile
 import threading
 import time
 
@@ -739,7 +741,7 @@ class App:
         name = os.path.basename(path)
         if mfr is None:
             mfr = self._current_mfr
-            if mfr is None or not mfr.capabilities.flash_image:
+            if mfr is None or not mfr.flash_offered(path):
                 messagebox.showerror(
                     "Open image",
                     "PAD does not recognize %s as a card image of a machine "
@@ -754,6 +756,12 @@ class App:
                 "Open image",
                 "%s is a %s image, and PAD does not write %s cards." % (
                     name, mfr.display, mfr.display))
+            return False
+        if not mfr.flash_offered(path):
+            messagebox.showinfo(
+                "Open image",
+                "%s is for a game that does not run from an SD card, so there "
+                "is no card to write it to." % name)
             return False
         if self._current_mfr is not mfr:
             self._on_manufacturer_change(mfr)
@@ -2268,6 +2276,7 @@ class App:
 
         # Simon (2026-12-04): a card PAD wrote can carry the project it was built from (project_on_card): restore
         # it, or extract the card as it is
+        self._carried_asked = hydrating
         restore = {} if hydrating else self._card_project_restore(in_path)
         if restore is None:
             return
@@ -2397,6 +2406,9 @@ class App:
                 chained_done_cb, output_path)
             feed, chained_done_cb = self._extract_feed(
                 output_path, chained_done_cb, restore)
+            again = {}
+            chained_done_cb = self._wrap_done_for_carried(
+                chained_done_cb, in_path, output_path, restore, again)
             extra_kwargs = self._collect_asset_filter_kwargs()
             extra_kwargs.update(self._collect_extract_category_kwargs())
             extra_kwargs.update(self._collect_duration_names_kwargs())
@@ -2427,8 +2439,12 @@ class App:
                     log_cb, phase_cb, progress_cb, chained_done_cb,
                     dev_capture=True)
             else:
+                again["make"] = lambda src, done, m=self._current_mfr: m.make_extract_pipeline(
+                    src, output_path, log_cb, phase_cb, progress_cb, done, **extra_kwargs)
                 self.pipeline = self._current_mfr.make_extract_pipeline(
-                    in_path, output_path,
+                    # PAD-2482: a whole project goes back over the original it was made from
+                    restore["stock"] if restore.get("carried") and restore.get("stock") else in_path,
+                    output_path,
                     log_cb, phase_cb, progress_cb, chained_done_cb,
                     **extra_kwargs,
                 )
@@ -2449,8 +2465,9 @@ class App:
         itself" - when the card *in_path* carries the project it was built from, ask whether to restore it. Returns
         ``{}`` (extract the card as it is), ``None`` (cancelled) or ``{"stock": path}`` / ``{"original_out": path}``:
         the card to extract instead (the official image picked, or where the original is made again)."""
-        if not str(getattr(self._current_mfr, "key", "")).startswith("stern"):
-            return {}
+        from .core import project_carrier as PC
+        if not PC.is_stern(self._current_mfr):
+            return self._carried_restore(in_path)
         try:
             from .plugins.stern import project_on_card as POC
             man = POC.card_manifest(in_path)
@@ -2514,6 +2531,170 @@ class App:
                 % (os.path.basename(picked), name))
             return None
         return {"stock": picked}
+
+    # -- PAD-2482: the project in another maker's card or update (core/project_carrier) --------
+    def _carried_restore(self, in_path):
+        """:meth:`_card_project_restore` for every maker but Stern: ``{}``, None (cancelled), or ``{"carried": True}``
+        with ``"stock"``, the original to extract, for a whole project."""
+        from .core import project_carrier as PC
+        mfr = self._current_mfr
+        man = PC.peek(mfr, in_path) if PC.offered(mfr) else None
+        if not isinstance(man, dict):
+            return {}                                   # none, or only the decrypt can tell: asked after it
+        self._carried_asked = True
+        choice = self._ask_carried(man, PC.where(mfr))
+        if not choice:
+            return None if choice is None else {}
+        if man.get("kind") == "settings":
+            return {"carried": True}
+        stock = self._ask_carried_original(man, in_path, PC.where(mfr))
+        return {"carried": True, "stock": stock} if stock else None
+
+    @staticmethod
+    def _ask_carried(man, to, after=False):
+        """Whether to put the project *man* back. *after*: the Extract is already done, so there is no Cancel."""
+        by = "made with PAD %s%s" % (man.get("app", "?"), " on %s" % man["made"] if man.get("made") else "")
+        ask = messagebox.askyesno if after else messagebox.askyesnocancel
+        cancel = "" if after else "\n\nCancel: don't extract."
+        if man.get("kind") == "settings":
+            return ask(
+                "Restore the project's settings?",
+                "PAD wrote this %s, and it carries the settings and custom modes of its project (%s).\n\n"
+                "Yes: put them back, so the project can be changed and written again.\n\n"
+                "No: only the game's files.%s" % (to, by, cancel), icon="question")
+        return ask(
+            "Restore the whole project?",
+            "PAD wrote this %s, and it carries the project it was built from (%s).\n\n"
+            "Yes: restore the project: its settings, edits, picked files and custom modes. PAD extracts the "
+            "original it was built from, then puts the project back.\n\n"
+            "No: extract this %s as it is, without its project.%s" % (to, by, to, cancel), icon="question")
+
+    def _ask_carried_original(self, man, in_path, to):
+        """The original a whole project was built from: the file of that name and size beside *in_path*, else the one
+        picked. None when none was."""
+        orig = man.get("original") or {}
+        name = os.path.basename(str(orig.get("name") or "").replace("\\", "/"))
+        size = orig.get("size")
+        beside = os.path.join(os.path.dirname(in_path), name) if name else ""
+        if (beside and size and os.path.isfile(beside) and os.path.getsize(beside) == size
+                and os.path.normcase(os.path.abspath(beside)) != os.path.normcase(os.path.abspath(in_path))):
+            return beside
+        shown = name or "the original file"
+        messagebox.showinfo(
+            "Pick the original",
+            "PAD needs the original this %s was built from: %s.\n\nPick that file next." % (to, shown))
+        picked = self.window.ask_open("extract_input", "Pick the original (%s)" % shown)
+        if not picked:
+            return None
+        picked = picked[0] if isinstance(picked, (list, tuple)) else picked
+        if size and os.path.getsize(picked) != size:
+            messagebox.showerror(
+                "Not the original",
+                "%s is not the file this project was built from (its size is different).\n\nPick %s."
+                % (os.path.basename(picked), shown))
+            return None
+        return picked
+
+    def _on_ui_wait(self, fn):
+        """*fn()* on the UI thread, from a worker that waits for what it returns."""
+        box, done = {}, threading.Event()
+
+        def _q():
+            try:
+                box["got"] = fn()
+            finally:
+                done.set()
+        self.msg_queue.put(UiCallMsg(_q))
+        done.wait()
+        return box.get("got")
+
+    def _wrap_done_for_carried(self, done_cb, in_path, output_path, restore, again):
+        """The project the card or update *in_path* carries, put back once its Extract is done. An encrypted update is
+        asked about here: only the decrypt could tell that it carries one. *again*: ``make(src, done)``, this same
+        Extract of another file."""
+        from .core import project_carrier as PC
+        mfr = self._current_mfr
+        if PC.is_stern(mfr) or not PC.offered(mfr):
+            return done_cb
+        asked, to = self._carried_asked, PC.where(mfr)
+        stash = PC.stash_path(output_path)
+
+        def log(text, level="info"):
+            self.msg_queue.put(LogMsg(text, level))
+
+        def bring(path, source):
+            man = PC.bring_back(mfr, path, output_path, source, log=log)
+            return "\nThe project's settings are restored." if man.get("kind") == "settings" \
+                else "\nThe project is restored."
+
+        def late():
+            """``(success, what to add to the summary)`` for the project the decrypt found."""
+            man = PC.peek(mfr, stash)
+            if not isinstance(man, dict) or not self._on_ui_wait(lambda: self._ask_carried(man, to, after=True)):
+                return True, ""
+            if man.get("kind") == "settings":
+                return True, bring(stash, in_path)
+            stock = self._on_ui_wait(lambda: self._ask_carried_original(man, in_path, to))
+            if not stock:
+                log("The project was not restored: it needs the original it was built from.", "warning")
+                return True, ""
+            from .core.checksums import read_baseline_any
+            with tempfile.TemporaryDirectory(prefix="pad_project_") as tmp:
+                kept = os.path.join(tmp, PC.NAME)
+                shutil.copyfile(stash, kept)
+                first, got = set(read_baseline_any(output_path) or ()), []
+                log("Extracting %s, the original the project was built from..." % os.path.basename(stock))
+                pipe = again["make"](stock, lambda ok, text="", *a, **k: got.append((ok, text)))
+                self.pipeline = pipe
+                self._on_ui_wait(lambda: self._wire_pipeline(pipe))
+                pipe.run()
+                if not got or not got[0][0]:
+                    return False, got[0][1] if got else "The original could not be extracted."
+                root = os.path.abspath(output_path)
+                for rel in first - set(read_baseline_any(output_path) or ()):
+                    old = os.path.abspath(os.path.join(root, *rel.split("/")))
+                    if old.startswith(root + os.sep) and os.path.isfile(old):
+                        os.remove(old)                  # only the built one had it
+                said = bring(kept, stock)
+            self._last_extract_io = (stock, output_path)
+            if mfr.capabilities.write:
+                self._on_ui_wait(lambda: self.window.write_upd_var.set(stock))
+            return True, said
+
+        def wrapped(success, summary="", *args, **kwargs):
+            try:
+                if success and not self._cancel_requested:
+                    if restore.get("carried"):
+                        summary += bring(in_path, restore.get("stock") or in_path)
+                    elif not asked and os.path.isfile(stash):
+                        ok, said = late()
+                        success, summary = ok, (summary + said if ok else said)
+            except Exception as e:                      # noqa: BLE001 - the game's files are there either way
+                log("The project could not be restored: %s" % e, "error")
+                summary += "\nThe project it carries could not be restored: %s" % e
+            finally:
+                PC.drop_stash(output_path)
+            done_cb(success, summary, *args, **kwargs)
+        return wrapped
+
+    def _carrier_for(self, original, assets_dir):
+        """What a Write of another maker's puts in its card or update for PAD, or None."""
+        from .core import project_carrier as PC
+        mfr = self._current_mfr
+        if PC.is_stern(mfr) or not PC.offered(mfr):
+            return None
+
+        def log(text, level="info"):
+            self.msg_queue.put(LogMsg(text, level))
+        try:
+            game = mfr.detect(original)
+        except Exception:                               # noqa: BLE001
+            game = None
+        why = PC.cannot(mfr, getattr(game, "key", ""))
+        if why:
+            log("The project was not put in the %s for PAD: %s." % (PC.where(mfr), why))
+            return None
+        return PC.Carrier(assets_dir, mfr, source=original, log=log)
 
     @staticmethod
     def _extract_both_folder(parent, image_path, other_path):
@@ -2693,11 +2874,12 @@ class App:
                         .extract_partition_override_var.get().strip())
 
         if not device_path:
+            noun = self._current_mfr.direct_medium_noun
             messagebox.showwarning(
-                "No SSD selected",
-                "Pick a drive from the Game SSD dropdown.\n\n"
-                "If the dropdown is empty, click Refresh — and make "
-                "sure the SSD is connected.")
+                f"No {noun} selected",
+                f"Pick the {noun} from the list.\n\n"
+                f"If the list is empty, make sure the {noun} is connected, "
+                f"then press Refresh.")
             return
         if not output_path:
             messagebox.showwarning(
@@ -2766,6 +2948,8 @@ class App:
             self._current_mfr, "make_direct_ssd_extract_pipeline",
             (device_path, output_path), dict(
                 partition_override=partition_override,
+                **({"decode_dmd": bool(self.window.decode_dmd_var.get())}
+                   if self._current_mfr.direct_ssd_decode_dmd else {}),
                 **self._collect_asset_filter_kwargs(),
                 **self._collect_extract_category_kwargs(),
                 **self._collect_duration_names_kwargs()),
@@ -3011,7 +3195,7 @@ class App:
             suffix = getattr(self._current_mfr, "write_output_suffix", "")
             if not suffix and getattr(
                     self._current_mfr.capabilities, "flash_image", False):
-                suffix = "-modified"
+                suffix = self._current_mfr.flash_name_suffix
             if suffix:
                 stem, ext = os.path.splitext(build_name)
                 build_name = f"{stem}{suffix}{ext}"
@@ -3210,11 +3394,18 @@ class App:
         self._last_build_output = output_path
         self._custom_game_build = (assets_dir, output_path)     # PAD-2287, for _job_done
         self._space_refusal = None
+        carry = self._carrier_for(original, assets_dir)         # PAD-2482
+        if carry is not None:
+            def done_cb(*a, _done=done_cb, **k):
+                carry.close()
+                _done(*a, **k)
         self.pipeline = self._current_mfr.make_write_pipeline(
             original, assets_dir, output_path,
             log_cb, phase_cb, progress_cb, done_cb,
             **write_kwargs,
         )
+        if carry is not None:
+            self.pipeline.carry = carry
         # PAD-2140: another maker's default settings ride inside its build
         self._hand_default_settings(self.pipeline, assets_dir)
         # DragonRR (2026-12-07, PLAN-progress-bar.md): the line under the bar
@@ -3352,11 +3543,12 @@ class App:
                         .write_partition_override_var.get().strip())
 
         if not device_path:
+            noun = self._current_mfr.direct_medium_noun
             messagebox.showwarning(
-                "No SSD selected",
-                "Pick a drive from the Game SSD dropdown.\n\n"
-                "If the dropdown is empty, click Refresh — and make "
-                "sure the SSD is connected.")
+                f"No {noun} selected",
+                f"Pick the {noun} from the list.\n\n"
+                f"If the list is empty, make sure the {noun} is connected, "
+                f"then press Refresh.")
             return
         if not assets_dir:
             messagebox.showwarning(
@@ -3392,12 +3584,12 @@ class App:
         # the connected drive with no undo.  The red warning above
         # the panel says this too; one more nag here costs the user
         # nothing and prevents a misclick on the wrong drive.
+        noun = self._current_mfr.direct_medium_noun
         if not messagebox.askyesno(
-            "Write directly to SSD?",
-            f"This will write modified files DIRECTLY to the "
-            f"selected SSD:\n\n  {device_path}\n\n"
-            f"There is no separate output file — changes apply to "
-            f"the drive itself.\n\n"
+            f"Write to the {noun}?",
+            f"This changes the game files on the {noun} itself:"
+            f"\n\n  {device_path}\n\n"
+            f"No image file is made.\n\n"
             f"Proceed?",
         ):
             return
@@ -3428,6 +3620,10 @@ class App:
             (device_path, assets_dir),
             dict(partition_override=partition_override, **ssd_write_kwargs),
             log_cb, phase_cb, progress_cb, done_cb)
+        # PAD-2504: the Default Settings tab's values, where this write takes them
+        self._defaults_baked = False
+        if self._current_mfr.direct_ssd_default_settings:
+            self._hand_default_settings(self.pipeline, assets_dir)
         # DragonRR (2026-12-07, PLAN-progress-bar.md): the line under the bar
         self._wire_pipeline(self.pipeline)
         threading.Thread(
@@ -6949,7 +7145,8 @@ class App:
     def _audio_level_rule(self):
         """PAD-2124: how staging levels replacements, from the Advanced Audio
         Options' Replacement loudness row: ``{"how", "project"}``, "how" the
-        match to the stock sound (the default) or the file's own level."""
+        match to the stock sound (the default), full scale or the file's own
+        level."""
         from .core import audio_balance as AB
         d = dict(self._AUDIO_ADV_DEFAULTS)
         d.update(self._settings.get("audio_advanced") or {})
@@ -6957,7 +7154,7 @@ class App:
             ldb = int(d.get("loudness_db") or 0)
         except (TypeError, ValueError):
             ldb = 0
-        return {"how": AB.MATCH if d.get("loudness", "match") == "match" else AB.OWN,
+        return {"how": AB.level_how(d),
                 "project": max(min(ldb, AB.OFFSET_MAX), -AB.OFFSET_MAX)}
 
     def _stage_pending_video(self, assets_dir, cancel_cb=None,
@@ -10578,8 +10775,12 @@ class App:
         # Replacement loudness.  "match" (the engine baseline) leaves the var
         # unset so spawned encode workers and headless callers, which never go
         # through this dialog, keep building what they always built.
-        setenv("PAD_STERN_MATCH_LOUDNESS",
-               "0" if d.get("loudness") == "full" else None)
+        # PAD-2486: "own" is the makers' that can keep a file's own level; a
+        # Spike 2 or Spike 3 build reads the first var alone and normalizes.
+        from .core import audio_balance as AB
+        how = AB.level_how(d)
+        setenv("PAD_STERN_MATCH_LOUDNESS", None if how == AB.MATCH else "0")
+        setenv(AB.OWN_ENV, "1" if how == AB.OWN else None)
         try:
             ldb = int(d.get("loudness_db") or 0)
         except (TypeError, ValueError):
@@ -10762,7 +10963,7 @@ class App:
     def _on_audio_profile_request(self, assets_dir):
         """Audio tab -> "Profile vs stock": characterize every sound in the
         extract folder and compare replacements against their stock originals
-        (engine.audio_profile_report), on a worker thread.
+        (core.audio_profile), on a worker thread.
 
         Drives the main progress bar per sound and logs an unmistakable
         completion line — a big extract over a NAS runs for a minute-plus and
@@ -10773,6 +10974,7 @@ class App:
                 "first.", "warning"))
             return
 
+        mfr = self._current_mfr
         # Runs on the UI loop (button command), so touching the button
         # directly here is safe; the worker re-enables it via UiCallMsg.
         btn = getattr(self.window, "_audio_profile_btn", None)
@@ -10792,9 +10994,8 @@ class App:
         def _run():
             t0 = time.monotonic()
             try:
-                from .plugins.stern import engine as stern_engine
-                stern_engine.audio_profile_report(
-                    assets_dir, _log, progress=_progress)
+                from .core import audio_profile
+                audio_profile.run(mfr, assets_dir, _log, progress=_progress)
                 _log("Profile vs stock finished in %.1f s." %
                      (time.monotonic() - t0), "success")
             except Exception as e:

@@ -21,6 +21,7 @@ from ...core.ext4_grow import LOOP_PROBE, with_bundled_debugfs
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
                               PartitionImages, Prerequisite)
 from ...core.transcribe import TranscribePipeline
+from ...core.usb_update import UsbUpdate
 from ...core.musicid import MusicIdPipeline
 from ..pinmame_classic import capture as _wscapture
 from ..pinmame_classic.formats import detect_game as _ws_detect
@@ -81,6 +82,19 @@ def _rom_file(path):
         return os.path.getsize(path) <= _sam.MAX_BIN_SIZE
     except OSError:
         return False
+
+
+def _sam_update_name(path):
+    """The name a SAM update has on the USB stick: the file's own, or the one
+    inside a zip; "" when there is none (PAD-2511)."""
+    if path and path.lower().endswith(".zip"):
+        m = _sam_identify(path)
+        path = m.member if m else ""
+    stem, ext = os.path.splitext(os.path.basename(path or ""))
+    if not stem:
+        return ""
+    # a romset's .ebi is the same bytes; the game's own backups end in .BIN
+    return stem + (ext if ext.lower() == ".bin" else ".bin")
 
 
 def _sam_info(path):
@@ -199,6 +213,7 @@ _SPIKE3_CAPS = Capabilities(
     replace_video=True,
     replace_image=True,
     scenes=True,
+    animated_pictures=True,
     replace_text=True,
     translate=True,
     # PAD-1090: the Emulate tab runs a Spike 3 card on the Spike 3 rig
@@ -555,6 +570,7 @@ class SternManufacturer(Manufacturer):
         replace_image=True,
         # ...laid out in the card's scene trees: the Scenes tab
         scenes=True,
+        animated_pictures=True,
         # Flash a pre-built SD-card image (.img/.raw) straight onto a card from
         # the GUI — a dd-style whole-image write, so users no longer need a
         # separate imaging tool (and the built-in size guard refuses an image
@@ -856,6 +872,29 @@ class SternManufacturer(Manufacturer):
     def current_era(self):
         return self._era
 
+    # USB stick (PAD-2511) ------------------------------------------------
+    @property
+    def updates_from_usb(self):
+        # parity: a Spike build is a whole card and a Whitestar game is ROM chips; only SAM's is a USB update file
+        return self._era == "sam"
+
+    def usb_update(self, output_path, original_path):
+        """A SAM build is the game's own USB update.  The steps are the
+        game's: every SAM code (24 games, 2006-2015) carries the same
+        screens, from "SET DIP-SWITCH #8 TO 'ON'" to "UPDATE COMPLETE!".
+        The player picks the file by name, so it keeps Stern's own."""
+        if (not self.updates_from_usb or output_path.lower().endswith(".zip")
+                or not _rom_file(output_path)):
+            return None                 # a card My machines downloaded, say
+        name = _sam_update_name(original_path) or _sam_update_name(output_path)
+        return UsbUpdate(
+            output_path, name, picked=True,
+            steps=("Turn the game off. In the backbox, set DIP switch 8 on the CPU board to ON, then turn the game on.",
+                   "With the UPDT icon lit, press SELECT in the coin door, then plug the stick into the game's USB port.",
+                   "Find %s with the < and > buttons and press SELECT." % name,
+                   "Leave the game on until it says UPDATE COMPLETE!",
+                   "Take the stick out, set DIP switch 8 back to OFF, then turn the game off and on."))
+
     def video_codecs(self):
         """The codecs the machine's video player decodes (webui
         video_helpers.machine_codecs): Spike 2's i.MX6 VPU plays H.264;
@@ -1141,6 +1180,10 @@ class SternManufacturer(Manufacturer):
                     "to the nearest shade (transparent stays transparent).  "
                     "Build the game file on the Write tab.")
         return ""
+
+    def animation_frames(self, assets_dir):
+        from . import flipbooks
+        return flipbooks.frames_of(assets_dir)
 
     def image_slot_dirs(self, assets_dir):
         # SAM: the pictures Write puts back (images/), and the decoded

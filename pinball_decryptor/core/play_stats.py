@@ -13,9 +13,10 @@ switches and their names.
   after, and two balls up one ramp, both come out right.  A made visit just BEFORE the entrance is a ball coming back
   out of a loop shot from its other end, which is no miss.
 
-- **Who** played: the runtime names a player by their Insider login or by the initials they entered for a high score
-  (``MARK_PLAYER``).  Each switch, ball and score belongs to the player who was up.  Initials seen in the same seat as a
-  login are that login's in every other game too.  The owner can give anyone a name, or say who played a game; that is
+- **Who** played: the runtime names a player by their Insider login, by the initials they entered for a high score or by
+  the name typed for them on the phone page (``MARK_PLAYER``).  Each switch, ball and score belongs to the player who was
+  up.  Initials seen in the same seat as a login are that login's in every other game too, and so are initials that only
+  ever went with one typed name, and it with them.  The owner can give anyone a name, or say who played a game; that is
   kept in ``players.json``, on this computer only.
 
 The numbers of each game are kept in ``play_stats.json`` beside the history's index, so the page opens without
@@ -483,7 +484,21 @@ def _keep_book(mid, book):
 def _seat_key(who, linked):
     login, initials = who[0], who[1].upper()
     login = login or linked.get(initials, "")
-    return "login:" + login if login else "initials:" + initials if initials else ""
+    return ("login:" + login if login else "initials:" + initials if initials else
+            "name:" + who[2].casefold() if who[2] else "")
+
+
+def _typed(games):
+    """``{initials: name}`` for the initials that always came with one typed name, and that name with them.  A name left
+    over from the last game's players goes with somebody else's initials too, and then neither says who the other is."""
+    pairs, words = set(), {}
+    for g in games:
+        for _, initials, name in g["who"].values():
+            if initials and name:
+                pairs.add((initials.upper(), name.casefold()))
+                words[name.casefold()] = name
+    names, initials = collections.Counter(n for _, n in pairs), collections.Counter(i for i, _ in pairs)
+    return {i: words[n] for i, n in pairs if names[n] == initials[i] == 1}
 
 
 def _seats(mid, games):
@@ -499,11 +514,12 @@ def _seats(mid, games):
                 if name or initials and not said.get(login, ("", 0))[1]:
                     said[login] = (name or initials.upper(), bool(name))
     linked = {i: next(iter(ls)) for i, ls in logins.items() if i and len(ls) == 1}
-    order = []
+    typed, order = _typed(games), []
     for g in games:
         g["seats"], g["keys"] = [], []
         for p in range(1, g["players"] + 1):
-            key = _seat_key(g["who"].get(str(p), ["", "", ""]), linked)
+            who = g["who"].get(str(p), ["", "", ""])
+            key = _seat_key(who, linked)
             name = book["names"].get(key, "")
             hand = book["seats"].get("%d/%d" % (g["id"], p), "")
             if hand:
@@ -514,6 +530,8 @@ def _seats(mid, games):
                     if what not in said and what not in order:
                         order.append(what)
                     what = said[what][0] if what in said else "Insider player %d" % (order.index(what) + 1)
+                else:
+                    what = who[2] or typed.get(what, what)
                 name = what
             g["seats"].append((name.casefold(), name))
             g["keys"].append(key)

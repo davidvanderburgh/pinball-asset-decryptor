@@ -6972,6 +6972,10 @@ def runtime_cfg(spec, slug, sound_key=None, own_sounds=None, own_sound_ms=None):
             "screen_text    %s" % names["screen_text"],
             "restore_after  %d" % int(spec.restore_after),
         ]
+        from . import mode_boxes as MX
+        if (p.drawn_screens and MX.clean_boxes(spec.screen_layout).get("timer_at")
+                and MX.has_clock("", slug, spec)):              # PAD-2507: its seconds left, where they were put
+            lines.append("screen_timer   %s" % MX.timer_path(slug))
     if spec.clip != "none" and p.can("clip"):
         lines.append("%-14s %s" % ("clip_start" if spec.clip_when == "start" else "clip_end", names["clip"]))
     if spec.lights and p.can("lights") and p.light_route == "inserts":

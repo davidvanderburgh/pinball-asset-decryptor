@@ -1,5 +1,5 @@
 // Select card tab (PAD-224): pick the card image (or the card in a reader)
-// the app works on, see it (its boot screen, or a multi-boot card's menu)
+// the app works on, see it (its boot screen, or any maker's multi-boot menu)
 // and what it says about itself, and see which tabs work on it straight away
 // and which need it extracted first.  The picker is the Extract tab's input,
 // so the page renders the extract namespace and calls extract.* for it; the
@@ -145,15 +145,17 @@ function Glass({ p }) {
   const [what, about] = {
     menu: ["Boot menu", "what the machine shows at power-up, the default game highlighted"],
     splash: ["Loading screen", "what the game shows while it starts up"],
+    game: ["Game picture", "a game on this multi-boot"],
     boot: ["Boot screen", "the Stern logo the machine shows while it starts; this game has no splash of its own"],
   }[p.kind] || ["", ""];
   return html`<figure class="c-figure">
     <div class=${cx("c-glass", on && "on")} style=${`aspect-ratio: ${ratio}`}>
       ${src ? html`<img key=${src} src=${src} alt=${"The card's " + what.toLowerCase()} onLoad=${() => setLit(src)} />` : null}
-      ${on ? null : html`<${Booting} stage=${p.stage} sub=${p.games ? `Multi-boot card · ${p.games} games` : ""} />`}
+      ${on ? null : html`<${Booting} stage=${p.stage} sub=${p.games ? `Multi-boot · ${p.games} games` : ""} />`}
     </div>
     ${on ? html`<figcaption class="small">
         <span class="c-cap-t">${what}</span><span class="dim"> · ${about}</span>
+        ${p.titles ? html`<div class="dim">${p.titles.length} games: ${p.titles.join(", ")}</div>` : null}
         ${p.note ? html`<div class="warn-ink c-cap-note">${p.note}</div>` : null}
       </figcaption>` : null}
   </figure>`;

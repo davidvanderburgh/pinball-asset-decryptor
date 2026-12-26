@@ -1044,22 +1044,33 @@ def _image_size(path):
     return got or None
 
 
+def _dict_blocks(text):
+    """The ``{...}`` items of the list *text* starts in, each whole with what is inside it."""
+    out, depth, start = [], 0, 0
+    for m in re.finditer(r'"(?:[^"\\]|\\.)*"|[\[\]{}]', text):
+        c = m.group(0)
+        if c in "{[":
+            if depth == 0:
+                start = m.start()
+            depth += 1
+        elif c in "}]":
+            depth -= 1
+            if depth < 0:
+                break
+            if depth == 0 and c == "}":
+                out.append(text[start:m.end()])
+    return out
+
+
 def _first_frame(text, anim, resolve):
     """The first frame's picture of animation *anim* in a SpriteFrames body."""
     m = re.search(r'animations\s*=\s*\[', text)
     if not m:
         return None
-    body = text[m.end():]
-    blocks = re.split(r'\}\s*,\s*\{', body)
-    pick = None
-    for b in blocks:
-        nm = re.search(r'"name":\s*&?"([^"]*)"', b)
-        if nm and nm.group(1) == anim:
-            pick = b
-            break
-    for b in ([pick] if pick else []) + blocks:
-        r = re.search(r'"texture":\s*ExtResource\("([^"]+)"\)', b)
-        if r:
+    blocks = _dict_blocks(text[m.end():])
+    named = [b for b in blocks if (re.search(r'"name":\s*&?"([^"]*)"', b) or [None, None])[1] == anim]
+    for b in named[:1] + blocks:
+        for r in re.finditer(r'"texture":\s*ExtResource\("([^"]+)"\)', b):
             got = resolve(r.group(1))
             if got:
                 return got

@@ -197,6 +197,11 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     rm -rf "$LDIR/pad"; cp -r "$PADMODES_DIR" "$LDIR/pad"; chown -R "$AP_USER": "$LDIR/pad"
     python3 "$AP_TOOLS/../proc_modes/procloader.py" "$G/$LAUNCHER" && chown "$AP_USER": "$G/$LAUNCHER"
     MODES_ENV="PAD_MODES_LOG=$AP_RIG/padmodes.log"
+    # PAD-2492: a mode's video mode on an apiav title is played and drawn in apiav, as its update has it
+    if [ -n "$AV" ] && ls "$LDIR/pad/vm/"*.vmcfg >/dev/null 2>&1; then
+        PADIN="$GM${LDIR#$G}/pad"
+        AV_PRELOAD="LD_PRELOAD=$PADIN/padvm_pbio.so${AV_PRELOAD:+:${AV_PRELOAD#LD_PRELOAD=}} PADVM_DIR=$PADIN/vm"
+    fi
     if [ -f "$PADMODES_DIR/watch.id" ]; then
         mkdir -p "$AP_RIG/blk"; chmod 777 "$AP_RIG/blk"
         cp "$PADMODES_DIR/watch.id" "$AP_RIG/blk/watch.id"

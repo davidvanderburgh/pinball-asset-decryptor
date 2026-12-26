@@ -34,6 +34,8 @@
 #define PM_GM 48
 #define PM_CALLS 64                      /* PAD-2038: the game's calls to its two mode starts */
 #define PM_PATH 160
+#define PM_BY 16                       /* PAD-2492: sounds of a music mode's */
+#define PM_VEND_MAX 30.0               /* PAD-2492: the longest the clip after a mode stays up, seconds */
 #include "../jjp_emu/padlayout.h"          /* PAD-2372: the practice menu's order, folders and names */
 #include "pbrules.h"                     /* PAD-2366: Spike 2's newer rules, what each means */
 #define PM_MAGIC 0x504d4438u             /* "PMD8": PAD-2372's longer menu lines (PMD7: PAD-2134's music mode rows (PMD6: PAD-2137's co-op box;
@@ -60,6 +62,11 @@ typedef struct {
     int snd_ch;                                                   /* 0 fanfare, 1 fx, 2 speech, 3 music */
     char music[PM_PATH], picture[PM_PATH], video[PM_PATH];
     int pic_at[4], vid_at[4], video_loop;                         /* x y w h, percent of the screen */
+    char vend[PM_PATH];                                           /* PAD-2492: the clip after the mode has ended */
+    int vend_at[4];                                               /* w 0: at vid_at */
+    struct { int mode, which, snd; char file[PM_PATH]; void *chunk; } by[PM_BY];   /* PAD-2492: a sound of a music mode's */
+    int music_blk;                                                /* PAD-2492: a block has set the music */
+    int nby, by_now[5];                                           /* the ones of the music mode it started in, -1 none */
     int panel_at[4], txt_at[3][4];                                /* PAD-2367: the panel (% of the screen), its texts (% of the panel); w 0 unset */
     char font[3][PM_PATH];                                        /* title, value, timer: "" the panel's */
     int lamps[PM_LAMPS], nlamps, lamp_mode, has_rgb;
@@ -114,7 +121,7 @@ typedef struct {
 } pm_mode_t;
 
 enum { PM_EV_BALL = 1, PM_EV_FIRST = 2, PM_EV_PLAYFIELD = 4 };       /* 8 and up: pbrules.h's PMR_EV_* */
-enum { PM_SND_START, PM_SND_SHOT, PM_SND_COMPLETE, PM_SND_END };
+enum { PM_SND_START, PM_SND_SHOT, PM_SND_COMPLETE, PM_SND_END, PM_BY_MUSIC };
 
 typedef struct {
     uint32_t magic;
@@ -127,6 +134,9 @@ typedef struct {
     volatile int32_t mode;                 /* the mode the panel shows */
     volatile uint32_t running;             /* a bit a running mode */
     volatile uint32_t runs[PM_MAX];        /* each mode's starts: a new one starts its video again */
+    volatile int32_t vend_mode;            /* PAD-2492: the mode (+ 1) whose end clip plays, 0 none */
+    volatile uint32_t vend_runs;
+    volatile double vend_until;
     /* PAD-2035, a Blocks mode's: words (0), screen text (1), counters (2-4), an award and its line under (5, 6) */
     struct { char s[64]; uint32_t rgb; volatile int32_t mode; } line[8];     /* mode: the mode's index + 1, 0 none */
     char clip[PM_PATH];                    /* a clip over the whole screen */
@@ -155,6 +165,9 @@ typedef struct {
     struct { volatile int64_t v; char who[4]; } gt_row[10];
     volatile int32_t gt_ask;               /* a player types initials for this table + 1 */
     char gt_whose[48], gt_who[32];
+    /* PAD-2467, after the rest too: whose turn it is, by name (pb_names.h): the player, 0 none; how much of it is there */
+    volatile int32_t nm_player, nm_a;
+    char nm_name[100];
 } pm_shared_t;
 
 typedef struct { int kind; uintptr_t ops; int was, claimed; } pm_gm_t;  /* kind 't' timed mode, 'm' multiball;
@@ -522,6 +535,8 @@ static void pbl_id(const char *v);
 static void pbl_load(void);
 static void pbl_tick(void);
 static void pb_feed_arm(const char *dir);
+static int pbn_wanted(const char *dir);                           /* PAD-2467: the players' names (pb_names.h) */
+static void pbn_arm(const char *dir);
 static int feed_board_result(const char *name, size_t cap, int player, long long points, int won, long ms, const char *no);
 static int feed_count_name_ok(const char *s);                     /* PAD-2137: jjp_feed.c's, via pb_feed.h */
 static int pbs_wanted(const char *dir);                           /* PAD-2134: music modes and sounds (pbsounds.h) */
@@ -645,6 +660,7 @@ static void pm_init(void)
             m->heard0 = -1; m->duck0 = -2;                        /* PAD-2367: no say */
             for (int i = 0; i < 4; i++) { m->snd[i] = -1; m->pic_at[i] = m->vid_at[i] = i < 2 ? 0 : 100; }
             for (int i = 0; i < 3; i++) m->coil[i] = -1;
+            for (int i = 0; i < 5; i++) m->by_now[i] = -1;        /* PAD-2492 */
             m->vhold = -1;
         } else if (!m) continue;
         else if (!strcmp(k, "title")) snprintf(m->title, sizeof m->title, "%s", v);
@@ -710,6 +726,17 @@ static void pm_init(void)
         else if (!strcmp(k, "music")) pm_file(m->music, v);
         else if (!strcmp(k, "picture")) pm_file(m->picture, v);
         else if (!strcmp(k, "video")) pm_file(m->video, v);
+        else if (!strcmp(k, "video_end")) pm_file(m->vend, v);       /* PAD-2492 */
+        else if (!strcmp(k, "video_end_at")) pm_box(m->vend_at, v);
+        else if (!strcmp(k, "by_mode")) {                             /* PAD-2492: <music mode> <0-4> <sound, -1> [file] */
+            int bm = 0, bw = -1, bs = -1, off = 0;
+            if (m->nby < PM_BY && sscanf(v, "%d %d %d %n", &bm, &bw, &bs, &off) >= 3 && bm >= 2 && bw >= 0 && bw <= PM_BY_MUSIC
+                && (bs >= 0 || (off && v[off]))) {
+                m->by[m->nby].mode = bm; m->by[m->nby].which = bw; m->by[m->nby].snd = bs;
+                if (bs < 0) { pm_file(m->by[m->nby].file, v + off); if (bw != PM_BY_MUSIC) PM.files = 1; }
+                m->nby++;
+            }
+        }
         else if (!strcmp(k, "picture_at")) pm_box(m->pic_at, v);
         else if (!strcmp(k, "panel_at")) pm_box(m->panel_at, v);     /* PAD-2367 */
         else if (!strcmp(k, "title_at")) pm_box(m->txt_at[0], v);
@@ -763,10 +790,11 @@ static void pm_init(void)
     free(ln);
     fclose(f);
     /* PAD-2120: the feed alone; PAD-2134: vidprog draws the settings page's Music Mode rows, so sounds keep it on */
-    if (!PM.n && (role == 2 ? !pbs_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d) && !own_wanted())) {
+    if (!PM.n && (role == 2 ? !pbs_wanted(d) && !pbn_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d) && !own_wanted())) {
         say("modes: %s has no modes", p);
         return;
     }
+    if (role == 1 && pbn_wanted(d)) PM.files = 1;                 /* PAD-2467: our mixer channel, for the names */
     for (int i = 0; i < PM.n; i++) {                              /* PAD-2130: each start scales from these */
         pm_mode_t *b = &PM.m[i];
         b->b_seconds = b->seconds; b->b_complete = b->complete; b->b_ball_save = b->ball_save;
@@ -882,6 +910,7 @@ static void pm_init(void)
     pm_saved_hook();                                              /* PAD-2366 */
     ph_arm(bias);                                                 /* PAD-2487 */
     own_arm(bias);                                                /* PAD-2368 */
+    pbn_arm(d);
     pb_feed_arm(d);                                               /* PAD-2120: the score feed, when scorefeed.cfg asks */
     pbl_load();                                                   /* PAD-2139: the light shows, when lights.show is here */
     say("modes: %d mode%s for this game (%s board)%s", PM.n, PM.n == 1 ? "" : "s", PM.fast ? "a FAST" : "PB's I/O",
@@ -900,6 +929,7 @@ static long pm_player_score(int up)
 }
 
 #include "pb_feed.h"                                              /* PAD-2120: the score feed */
+static void pbn_tick(void), pbn_draw(SDL_Renderer *r, int W, int H);   /* PAD-2467 */
 #include "pb_lights.h"                                            /* PAD-2139: the light shows */
 
 static void pm_pay(long pts)
@@ -1147,8 +1177,37 @@ static void px_ours(int sol);
 static void px_hold(int i, int on);
 static void px_apply(void);
 
+/* PAD-2492: the sounds of the operator's music mode, as the mode starts */
+static int pm_music_mode(void);
+static void pm_by_pick(pm_mode_t *m)
+{
+    int now = pm_music_mode();
+    for (int w = 0; w <= PM_BY_MUSIC; w++) m->by_now[w] = -1;
+    for (int k = 0; k < m->nby; k++)
+        if (now >= 2 && m->by[k].mode == now) {
+            m->by_now[m->by[k].which] = k;
+            if (m->by[k].snd >= 0) say("modes: %s: music mode %d: its sound %d is %d", m->title, now, m->by[k].which, m->by[k].snd);
+            else say("modes: %s: music mode %d: its sound %d is %s", m->title, now, m->by[k].which, m->by[k].file);
+        }
+}
+
+/* the mode's own music: a block's, else its music mode's, else the mode's */
+static const char *pm_music_file(const pm_mode_t *m)
+{
+    int k = m->by_now[PM_BY_MUSIC];
+    return k >= 0 && !m->music_blk ? m->by[k].file : m->music;
+}
+
 static void pm_snd(pm_mode_t *m, int which)
 {
+    int b = m->by_now[which];                                     /* PAD-2492 */
+    if (b >= 0) {
+        if (m->by[b].snd >= 0) {
+            pm_game_sound(m->by[b].snd);
+            say("modes: sound %d", m->by[b].snd);
+        } else pm_sound_file(m, m->by[b].file, &m->by[b].chunk);
+        return;
+    }
     if (m->snd[which] >= 0) {
         pm_game_sound(m->snd[which]);
         say("modes: sound %d", m->snd[which]);
@@ -1182,7 +1241,7 @@ static void pm_music_play(int i)
     if (!PM.music_off || !PM.music_on) { say("modes: no music (the cfg has no place for the game's music switch)"); return; }
     if (!pm_mix()) return;
     char p[700];
-    pm_path(p, sizeof p, m->music);
+    pm_path(p, sizeof p, pm_music_file(m));
     void *mus = mx.LoadMUS(p);
     if (!mus) { say("modes: cannot load the music %s (%s)", p, mx.GetError()); return; }
     if (PM.music_of < 0) PM.music_off();                          /* the game's own music stops, and stays stopped */
@@ -1191,7 +1250,7 @@ static void pm_music_play(int i)
     pm_mus = mus;
     int rc = mx.PlayMusic(mus, -1);
     PM.music_of = i;
-    say("modes: music %s %s", m->music, rc == 0 ? "playing, looped" : mx.GetError());
+    say("modes: music %s %s", pm_music_file(m), rc == 0 ? "playing, looped" : mx.GetError());
 }
 
 /* the newest running mode with music of its own plays it, else the game's own music comes back */
@@ -1199,7 +1258,7 @@ static void pm_music_next(void)
 {
     int best = -1;
     for (int j = 0; j < PM.n; j++)
-        if (PM.m[j].on && PM.m[j].music[0] && (best < 0 || PM.m[j].order > PM.m[best].order)) best = j;
+        if (PM.m[j].on && pm_music_file(&PM.m[j])[0] && (best < 0 || PM.m[j].order > PM.m[best].order)) best = j;
     if (best >= 0) { pm_music_play(best); return; }
     if (PM.music_of < 0) return;
     mx.HaltMusic();
@@ -1527,6 +1586,7 @@ static void pm_serve(int i)
 #include "pbblocks.h"
 #include "pbmix.h"                           /* PAD-2367: the ball and the game's sounds */
 #include "pbsounds.h"
+static int pm_music_mode(void) { return PS.n >= 2 ? PS.mode : 1; }   /* PAD-2492 */
 
 /* ------------------------------------------------------- PAD-2130: handicap, difficulty and the operator's page */
 #define PL_HOLD 5.0
@@ -2389,6 +2449,8 @@ static void pm_start(int i, const char *why)
     say("modes: %s started (%s)%s", m->title, why, m->inside >= 0 ? ", inside another" : "");
     ph_update();                                                  /* PAD-2487 */
     px_begin(i);                                                  /* PAD-2367 */
+    if (PM.sh) PM.sh->vend_mode = 0;                              /* PAD-2492: the last mode's end clip goes */
+    pm_by_pick(m);
     pm_snd(m, PM_SND_START);
     pm_online(i, 0, -1);                                          /* PAD-2137 */
     pm_coil(m->coil[0]);
@@ -2402,7 +2464,7 @@ static void pm_start(int i, const char *why)
         }
         pm_lamp_paint(m, k, now, 1);
     }
-    if (m->music[0]) pm_music_play(i);
+    if (pm_music_file(m)[0]) pm_music_play(i);
     if (m->ball_save > 0) {
         if (PM.save_add) {
             pm_save_add(m, m->ball_save);
@@ -2500,6 +2562,12 @@ static void pm_end(int i, int result, const char *why)
     feed_board_result(m->name, sizeof m->name, m->run_up, m->total, won, (long)((now - m->run_t0) * 1000.0),   /* PAD-2293 */
                       pl_hc(m->run_up) ? "the player has a handicap" : PL.df_on && !PL.cp_game && PL.df != 2
                       ? "Custom Mode Difficulty is not Medium" : CO.game && CO.players >= 2 ? "it is a co-op game" : NULL);
+    if (PM.sh && m->vend[0]) {                                    /* PAD-2492 */
+        PM.sh->vend_until = now + PM_VEND_MAX;
+        PM.sh->vend_runs++;
+        PM.sh->vend_mode = i + 1;
+        say("modes: %s: video %s on the screen after its end", m->title, m->vend);
+    }
     if (PM.sh) {
         int next = pm_newest();
         if (next >= 0) pm_panel(next);
@@ -3010,6 +3078,7 @@ static void pm_tick(void)
     } else if (PM.sh && PM.sh->on == 2 && now >= PM.shown_until) { PM.sh->on = 0; PM.sh->seq++; }
     ac_tick(g, !ball_end ? 0 : now_end ? up : PM.last_up, now_end ? bu : PM.last_ball);   /* PAD-2138 */
     pb_feed_tick(g, t, bo, up, bu, pf);                            /* PAD-2120: the score feed */
+    pbn_tick();                                                    /* PAD-2467 */
     co_tick(g, up);                                                /* PAD-2137 */
     /* PAD-2133: the game over ends a ball only when it reached play: Queen puts up a ball past the last (ball 6 of a
      * 5-ball game) as the game ends, and that one is never played */
@@ -3365,9 +3434,10 @@ static struct {
     void (*mini_unref)(void *);
     int (*seek)(void *, int, int, int64_t);
 } gs;
-static struct { void *pipe, *sink; SDL_Texture *t; int w, h; uint32_t runs; } pm_vid[PM_MAX + 2];   /* + a Blocks clip,
+static struct { void *pipe, *sink; SDL_Texture *t; int w, h; uint32_t runs; } pm_vid[PM_MAX + 3];   /* + a Blocks clip,
                                                                                                     an attract clip */
 #define PA_SLOT (PM_MAX + 1)
+#define PV_SLOT (PM_MAX + 2)                                       /* PAD-2492: the clip after a mode */
 
 static int pm_gst(void)
 {
@@ -3394,6 +3464,8 @@ static void pm_video_stop(int i)
     if (pm_vid[i].t) sdl.DestroyTexture(pm_vid[i].t);
     memset(&pm_vid[i], 0, sizeof pm_vid[i]);
 }
+
+static int pv_hud;                                                /* PAD-2492: the end clip's mode keeps the score in sight */
 
 /* slot i: mode i's video, or (PM_MAX) a Blocks mode's clip over the screen; runs moves: from its start again */
 static void pm_video(SDL_Renderer *r, int i, const char *file, const int *at, int loop, uint32_t runs, int W, int H)
@@ -3436,7 +3508,7 @@ static void pm_video(SDL_Renderer *r, int i, const char *file, const int *at, in
         gs.seek(pm_vid[i].pipe, 3 /* GST_FORMAT_TIME */, 1 | 4 /* FLUSH | KEY_UNIT */, 0);
     if (pm_vid[i].t) {
         rect_t d = pm_fit(at, W, H, pm_vid[i].w, pm_vid[i].h);
-        pm_hud(r, i < PM_MAX && PM.m[i].hud, W, H);
+        pm_hud(r, i < PM_MAX ? PM.m[i].hud : i == PV_SLOT && pv_hud, W, H);
         sdl.RenderCopy(r, pm_vid[i].t, NULL, &d);
         sdl.RenderSetClipRect(r, NULL);
     }
@@ -3721,13 +3793,15 @@ static void pw_draw(SDL_Renderer *r, int W, int H)
     }
 }
 
+#include "pb_names.h"                                             /* PAD-2467: the players' names */
+
 static int pm_drew;                                              /* PAD-2367: the last frame had something of ours */
 
 /* PAD-2367: something of ours is on the screen, is due there, or has just left it (pb_repaint.h) */
 static int pm_up(void)
 {
-    return pm_drew || PM.sh->on || PM.sh->clip_on || PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on || PM.sh->board
-        || PM.sh->gt_table || PM.sh->gt_ask;
+    return pm_drew || PM.sh->on || PM.sh->clip_on || PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on || PM.sh->board || PM.sh->nm_player
+        || PM.sh->gt_table || PM.sh->gt_ask || PM.sh->vend_mode;
 }
 
 static void pm_draw(SDL_Renderer *r)
@@ -3746,10 +3820,14 @@ static void pm_draw(SDL_Renderer *r)
     if (pm_vid[PM_MAX].pipe && !PM.sh->clip_on) pm_video_stop(PM_MAX);
     int lines = PM.sh->clip_on;
     for (int k = 0; k < 8; k++) if (PM.sh->line[k].mode && PM.sh->line[k].s[0]) lines = 1;
-    if (PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on) lines = 1;   /* PAD-2137: the co-op box */
+    if (PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on || PM.sh->nm_player) lines = 1;   /* PAD-2137: the co-op box */
     int panel = PM.sh->on && PM.sh->panel != 3;
+    int vend = PM.sh->vend_mode;                                  /* PAD-2492 */
+    if (vend < 1 || vend > PM.n || !PM.m[vend - 1].vend[0]) vend = 0;
+    if (vend && now_s() >= PM.sh->vend_until) { PM.sh->vend_mode = vend = 0; say("modes: the clip after a mode is off the screen (30 s)"); }
+    if (!vend && pm_vid[PV_SLOT].pipe) pm_video_stop(PV_SLOT);
     int board = PM.sh->board;                                     /* PAD-2367 */
-    if (!media && !panel && !lines && !at_up && !board && !table && !ask) return;
+    if (!media && !panel && !lines && !at_up && !board && !table && !ask && !vend) return;
     if (!pt_ok) pt_ok = pm_text_bind();
     if (pt_ok < 0) return;
     int W = 0, H = 0;
@@ -3775,6 +3853,15 @@ static void pm_draw(SDL_Renderer *r)
     if (board) pw_draw(r, W, H);
     if (table) gt_sheet(r, W, H);
     if (ask) gt_initials(r, W, H);
+    if (vend) {                                                   /* PAD-2492: under the modes' own */
+        const pm_mode_t *vm = &PM.m[vend - 1];
+        pv_hud = vm->hud;
+        pm_video(r, PV_SLOT, vm->vend, vm->vend_at[2] > 0 ? vm->vend_at : vm->vid_at, 0, PM.sh->vend_runs, W, H);
+        if (pm_vid[PV_SLOT].sink ? gs.is_eos(pm_vid[PV_SLOT].sink) : gs.ok < 0 || !pm_vid[PV_SLOT].pipe) {
+            say("modes: the clip after a mode is off the screen (it has played)");
+            PM.sh->vend_mode = 0;
+        }
+    }
     for (int i = 0; i < PM.n; i++)                                 /* video under */
         if ((run & (1u << i)) && PM.m[i].video[0])
             pm_video(r, i, PM.m[i].video, PM.m[i].vid_at, PM.m[i].video_loop, PM.sh->runs[i], W, H);
@@ -3822,6 +3909,7 @@ static void pm_draw(SDL_Renderer *r)
         }
     }
     if (lines) pm_block_lines(r, W, H);
+    pbn_draw(r, W, H);                                            /* PAD-2467 */
     pt.SetDrawColor(r, c0, c1, c2, c3);
     pt.SetDrawBlend(r, blend);
     sdl.RenderSetScale(r, sx, sy);

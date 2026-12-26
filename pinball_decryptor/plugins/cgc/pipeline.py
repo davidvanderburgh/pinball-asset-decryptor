@@ -19,6 +19,7 @@ All ext4-aware work happens in the executor (WSL on Windows, native on
 Linux, Docker on macOS) since Python has no in-tree ext4 writer.
 """
 
+import hashlib
 import json
 import os
 import posixpath
@@ -41,14 +42,18 @@ from ...core.extract_feed import NO_FEED
 from ...core.executor import CommandError, create_executor, run_code
 from ...core.card_map import card_kw
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.project_carrier import NAME as CARRIED
 from ...core.elevated_flash import flash_image_with_privileges
 from ...core.rawdevice import (SKIP_VERIFY_LOG, FlashCancelled, FlashError,
-                              format_size, is_device_path)
+                              RawDeviceFile, _disk_offline_for_write,
+                              _locked_volumes, format_size, is_device_path,
+                              system_disk_refusal)
 from ...core.staged_originals import ORIG_DIR
 from ...core.transcribe import CALLOUTS_CSV
 from ..williams import wpc_extract
 from .formats import (detect_game, find_card_layout, find_data_partition,
-                      find_game_partition, is_img_file, read_mbr_partitions)
+                      find_game_partition, is_img_file, open_card,
+                      read_mbr_partitions)
 from .games import GAME_DB, asset_subtrees
 from . import mapped_edit as ME
 from . import mods as M
@@ -435,6 +440,10 @@ class ExtractPipeline(BasePipeline):
             except Exception:
                 pass
 
+        self._finish(info, game_key, direct)
+
+    def _finish(self, info, game_key, direct):
+        """Phases 3 and 4, once the game's files are in the project folder."""
         # Decode game data (phase 3) -- per-title post-step:
         #   * Pulp Fiction: explode each `.bnk` JPS sound bank into its
         #     constituent WAVs + manifest.json so users can hear and
@@ -1006,7 +1015,14 @@ class WritePipeline(BasePipeline):
                 shutil.rmtree(self._defaults_dir, ignore_errors=True)
                 self._defaults_dir = None
 
-    def _run_build(self):
+    def _say_no_changes(self):
+        self._log(
+            "  No modified files found -- output will be a byte-for-byte "
+            "copy of the original .img (useful as a smoke test).", "info")
+
+    def _collect(self):
+        """Phase 0: ``(info, game key, changed files, mods to compile)`` of
+        this project, and which kind of card the source is."""
         self._set_phase(0)
         self._log("Detecting game...", "info")
         game_key = detect_game(self.original_img)
@@ -1071,9 +1087,7 @@ class WritePipeline(BasePipeline):
             self._log("  No modified files found: only the network settings "
                       "change.", "info")
         elif not changed:
-            self._log(
-                "  No modified files found -- output will be a byte-for-byte "
-                "copy of the original .img (useful as a smoke test).", "info")
+            self._say_no_changes()
         else:
             self._log(f"  {len(changed)} modified file(s):", "info")
             for rel in sorted(changed)[:25]:
@@ -1098,6 +1112,10 @@ class WritePipeline(BasePipeline):
             raise PipelineError("Write", f"{e} Nothing was written; the "
                                 f"original image is unchanged.")
 
+        return info, game_key, changed, mod_plan
+
+    def _run_build(self):
+        info, game_key, changed, mod_plan = self._collect()
         if self.update_from and self.update is not False:
             self._copy_last_build()
         same_file = (os.path.abspath(self.original_img)
@@ -1240,8 +1258,10 @@ class WritePipeline(BasePipeline):
         executor = self.executor
         if sys.platform == "win32" and (changed or self._remote):
             stage = f"/var/tmp/cgc_edit_{os.getpid()}_{os.urandom(4).hex()}"
-            need = 1024 + sum(os.path.getsize(p)
-                              for p in changed.values()) // (1024 * 1024)
+            carried = self.carry.packed() if self.carry else None
+            need = 1024 + (sum(os.path.getsize(p) for p in changed.values())
+                           + (os.path.getsize(carried) if carried else 0)
+                           ) // (1024 * 1024)
 
             def drop():
                 try:
@@ -1294,7 +1314,12 @@ class WritePipeline(BasePipeline):
                                        "installer data partition "
                                        f"({_part_name(self._layout)})")
             emmc = self._map_emmc(p3)
-            parts.append((p3.path, p3.changes(p3.scan())))
+            tidied = p3.scan()
+            # PAD-2482: beside emmc.img, never inside it - the machine copies
+            # emmc.img whole onto its own drive
+            self._carry_onto(self._stage_path(tools, p3.path),
+                             "installer data partition")
+            parts.append((p3.path, p3.changes(tidied)))
             try:
                 part = _parse_mbr_for_linux(emmc.read_at(446, 64).hex())
             except ValueError as e:
@@ -1319,6 +1344,10 @@ class WritePipeline(BasePipeline):
         self._log("Working out what changes on the card...", "info")
         parts.append((game.path, game.changes(tidied, self._written_inodes)))
         return ME.Delta(parts, self._check_cancel)
+
+    #: work with an emmc.img that has holes.  A build has a longer way round
+    #: that fills them; a card written in place has not.
+    _EMMC_HOLES = False
 
     def _map_emmc(self, p3):
         """The card's ``emmc.img`` as it lies on it: a :class:`mapped_edit.MappedFile`
@@ -1354,7 +1383,7 @@ class WritePipeline(BasePipeline):
             for disk, length in p3.src.pieces(off, n):
                 pieces.append((at, disk, length))
                 at += length
-        return ME.MappedFile(p3.src.f, pieces, size)
+        return ME.MappedFile(p3.src.f, pieces, size, self._EMMC_HOLES)
 
     def _write_delta(self, delta, last, stock, game_key, modified):
         """Phase 3: the output, whole or updated, its check and its record."""
@@ -1427,6 +1456,50 @@ class WritePipeline(BasePipeline):
             self._log(f"The build's record could not be written ({e}), so "
                       f"the next build starts from the original.", "warning")
 
+    def _carry_onto(self, part_exec, check=""):
+        """Put the project for PAD in the top folder of the partition at
+        *part_exec*, in place of an earlier build's (PAD-2482).  *check* names
+        the partition when nothing after this checks its filesystem.  A project
+        that can't go on is said in the log; the build is as good without."""
+        if self.carry is None:
+            return
+        img = shlex.quote(part_exec)
+        at = "/" + CARRIED
+
+        def dbg(command, write=False, timeout=60):
+            return self.executor.run(
+                f"debugfs {'-w ' if write else ''}-R {shlex.quote(command)} "
+                f"{img} 2>&1", timeout=timeout)
+        touched = False
+        if re.search(r"\bInode:\s*\d+", self._inner_stat(part_exec, at)):
+            dbg(f"rm {at}", True)
+            touched = True
+        stats = dbg("stats")
+        free = re.search(r"^Free blocks:\s*(\d+)", stats, re.M)
+        bsize = re.search(r"^Block size:\s*(\d+)", stats, re.M)
+        if not (free and bsize):
+            self._log("The project was not put on the card for PAD: its free "
+                      "space could not be read.", "warning")
+            return
+        path = self.carry.packed(room=max(
+            0, int(free.group(1)) * int(bsize.group(1)) - CC_BANK_HEADROOM))
+        if path:
+            touched = True
+            src = _quote_dbg(self.executor.to_exec_path(path))
+            dbg(f"write {src} {at}", True, 1800)
+            said = self._inner_stat(part_exec, at)
+            size = re.search(r"\bSize:\s*(\d+)", said)
+            if not size or int(size.group(1)) != os.path.getsize(path):
+                dbg(f"rm {at}", True)
+                self._log("The project was not put on the card for PAD: it "
+                          "did not land whole.", "warning")
+            else:
+                node = re.search(r"\bInode:\s*(\d+)", said)
+                if node and self._written_inodes is not None:
+                    self._written_inodes.add(int(node.group(1)))
+        if touched and check:
+            self._verify_partition_fs(part_exec, check)
+
     def _edit_game_partition(self, inner_exec, info, game_key, changed,
                              mod_plan):
         """Phase 2: put every changed file into the game partition staged at
@@ -1455,6 +1528,9 @@ class WritePipeline(BasePipeline):
         except RA.RemoteAccessError as e:
             raise PipelineError("Write", f"{e} The build was stopped; the "
                                 f"original image is unchanged.")
+
+        if self._layout["kind"] == "direct":
+            self._carry_onto(inner_exec)                # PAD-2482
 
         # The mods were just written with debugfs -w, which exits 0 even
         # when it damages the filesystem it is editing, and this is the one
@@ -1628,6 +1704,7 @@ class WritePipeline(BasePipeline):
                 # installer's `dcfldd if=/data/emmc.img` copy trips over as a
                 # "SHELL ERROR", so check presence + exact byte size here.
                 self._verify_repacked_emmc(p3_exec, emmc_exec, emmc_path)
+                self._carry_onto(p3_exec)               # PAD-2482
 
                 # Guard the unguarded debugfs re-pack: a P3 ext4 that ends up
                 # short or inconsistent makes the machine hang mounting /data at
@@ -2520,6 +2597,360 @@ class WritePipeline(BasePipeline):
 # ---------------------------------------------------------------------------
 # Flash-image pipeline
 # ---------------------------------------------------------------------------
+
+def _open_game(f, layout):
+    """``(reader, inode)`` of the game folder on the open card *f*, read in
+    place: no copy of the card is made and no Linux tool runs (PAD-2504)."""
+    from ..stern.ext4 import Ext4Error
+    from .formats import _ext4_lookup, game_partition_of
+    part = layout["part"]
+    if not f.size:
+        raise PipelineError("Detect", "The card's size couldn't be read. Try "
+                            "another reader.")
+    src = ME.whole(f, f.size).part(part["start_bytes"], part["size_bytes"])
+    try:
+        if layout["kind"] != "direct":
+            outer = ME.Ext4Reader(src, 0, src.size)
+            ino = _ext4_lookup(outer, layout.get("emmc_path")
+                               or EMMC_INNER_PATH)
+            if not ino:
+                raise ValueError("its installer has no emmc.img")
+            node = outer.read_inode(ino)
+            if any(u for *_r, u in outer._runs_flagged(node)):
+                raise ValueError("part of its emmc.img was never written")
+            pieces = []
+            for at, off, n in outer.mapped_ranges(node):
+                for disk, length in src.pieces(off, n):
+                    pieces.append((at, disk, length))
+                    at += length
+            emmc = ME.MappedFile(f, pieces, node["size"], holes=True)
+            game = game_partition_of(emmc.read_at(0, 512))
+            src = emmc.part(game["start_bytes"], game["size_bytes"])
+        reader = ME.Ext4Reader(src, 0, src.size)
+        for root in ([layout["root"]] if layout.get("root")
+                     else asset_subtrees(layout["info"])):
+            if _ext4_lookup(reader, f"{root}/{layout['info']['data_dir']}"):
+                return reader, _ext4_lookup(reader, root)
+    except (Ext4Error, ME.Unsupported, ValueError, KeyError, TypeError,
+            struct.error) as e:
+        raise PipelineError("Detect", f"This card can't be read in place: "
+                            f"{e}. Press Save card as image... and use the "
+                            f"saved file instead.")
+    raise PipelineError("Detect", f"This card has no "
+                        f"{layout['info']['display']} game folder. It may be "
+                        f"damaged.")
+
+
+def _card_game(device_path):
+    """The game key of the card in the reader, or a plain refusal."""
+    if not is_device_path(device_path):
+        raise PipelineError("Detect", "Pick the card in the reader, not a "
+                            "file.")
+    try:
+        key = detect_game(device_path)
+    except OSError as e:
+        raise PipelineError("Detect", f"The card couldn't be read: {e}\n\n"
+                            f"Check that it is pushed in, then press Refresh "
+                            f"and pick it again.")
+    if key is None:
+        raise PipelineError("Detect",
+            "No Chicago Gaming game found on this card.\n\n"
+            "PAD reads Medieval Madness, Attack From Mars, Monster Bash, "
+            "Pulp Fiction and Cactus Canyon. Check that you picked the right "
+            "drive.")
+    return key
+
+
+class DirectExtractPipeline(ExtractPipeline):
+    """PAD-2504: Extract from the card in the reader.  The card is only read,
+    and only the game's own folder of it (some 300 to 600 MB)."""
+
+    def __init__(self, device_path, output_dir,
+                 log_cb, phase_cb, progress_cb, done_cb,
+                 partition_override=None, decode_dmd=False, **_kwargs):
+        super().__init__(device_path, output_dir, log_cb, phase_cb,
+                         progress_cb, done_cb, decode_dmd=decode_dmd)
+
+    def _run(self):
+        self._set_phase(0)
+        self._log("Detecting the game on the card...", "info")
+        game_key = _card_game(self.img_path)
+        info = GAME_DB[game_key]
+        self._log(f"Game detected: {info['display']}", "success")
+        self._check_cancel()
+        os.makedirs(self.output_dir, exist_ok=True)
+        self.feed.begin()
+        layout = dict(_card_layout(self.img_path, game_key), info=info)
+        self._set_phase(1)
+        self._log("Finding the game's files on the card...", "info")
+        with open_card(self.img_path) as f:
+            reader, root = _open_game(f, layout)
+            entries = list(reader.iter_tree(root))
+            files = [(rel, node) for rel, kind, _i, node in entries
+                     if kind == "file"]
+            total = sum(node["size"] for _r, node in files)
+            self._log(f"  {len(files)} file(s), {total / 1024 ** 2:.0f} MB.",
+                      "info")
+            self._set_phase(2)
+            self._log("Copying the game's files off the card...", "info")
+            self._copy_files(reader, entries, files, total,
+                             # as the image Extract: with sounds still to be
+                             # decoded, the tabs open once those are there
+                             NO_FEED if self.decode_dmd or game_key in
+                             ("pulp_fiction", "cactus_canyon") else self.feed)
+        self._check_cancel()
+        self._finish(info, game_key, layout["kind"] == "direct")
+
+    def _copy_files(self, reader, entries, files, total, feed):
+        for rel, kind, _ino, _node in entries:
+            if kind == "dir":
+                os.makedirs(os.path.join(self.output_dir, *rel.split("/")),
+                            exist_ok=True)
+        def host(rel):
+            return rel.replace("/", os.sep)
+        feed.plan((host(rel), node["size"]) for rel, node in files)
+        done = 0
+        for rel, node in feed.in_order(files, rel=lambda e: host(e[0])):
+            self._check_cancel()
+            dst = os.path.join(self.output_dir, *rel.split("/"))
+            if os.path.exists(dst):
+                self._log(f"  Skipping (exists in output): {rel}", "info")
+                feed.landed(host(rel))
+            else:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                part = dst + ".pad-part"    # a stopped copy is no game file
+                try:
+                    reader.extract_file(node, part)
+                    if os.path.getsize(part) != node["size"]:
+                        raise PipelineError("Extract",
+                            f"{rel} did not come off the card whole. Try the "
+                            f"card in another reader.")
+                    os.replace(part, dst)
+                finally:
+                    if os.path.exists(part):
+                        os.remove(part)
+                feed.landed(host(rel), final=True)
+            done += node["size"]
+            self._progress(done, max(total, 1), rel)
+
+
+#: files the machine itself writes in the game's folder: a card that has been
+#: in a machine keeps its own unless the project changed them
+_MACHINE_FILES = {"fram.bin", "sam_fram.bin", "samadj.bin",
+                  "host_clock_offset.bin", "test_clock.txt"}
+#: the programs a card's game version is told by
+_GAME_PROGRAMS = ("emumm", "pin")
+_BUILD_INSTEAD = ("Choose Build card image on the Write tab, then Flash the "
+                  "image to the card.")
+
+
+class DirectWritePipeline(WritePipeline):
+    """PAD-2504: put the project on the card in the reader.
+
+    The same work as a build, on the same stand-ins, but the changed bytes go
+    onto the card itself and are read back.  The card's own game files are
+    compared with the project first, so what an earlier Write put there and
+    the project has since dropped goes back to the game's own, and what is
+    right already is not written again.  Everything is worked out and checked
+    before the first byte is written; from there Cancel waits for the end."""
+
+    _EMMC_HOLES = True
+
+    def __init__(self, device_path, assets_dir,
+                 log_cb, phase_cb, progress_cb, done_cb,
+                 partition_override=None, **_kwargs):
+        super().__init__(device_path, assets_dir, None, log_cb, phase_cb,
+                         progress_cb, done_cb, update=False)
+        self.carry = None
+
+    def _say_no_changes(self):
+        self._log("  No modified files found in the project.", "info")
+
+    def _run(self):
+        try:
+            super()._run()
+        except PipelineError as e:
+            raise PipelineError(e.phase, re.sub(
+                r"\b(the|The) original image is unchanged",
+                r"\1 card is unchanged", e.message)) from e
+
+    def _run_build(self):
+        device = self.original_img
+        why = system_disk_refusal(device)
+        if why:
+            raise PipelineError("Detect", why)
+        _card_game(device)
+        info, game_key, changed, mod_plan = self._collect()
+        if self._remote:
+            raise PipelineError("Write",
+                "The network settings can't be put on a card directly. "
+                "Nothing was written; the card is unchanged.\n\n"
+                + _BUILD_INSTEAD)
+        with open_card(device) as f:
+            size, first = f.size, f.read(512)
+            self._match_card(f, info, game_key, changed, mod_plan)
+            if not changed:
+                self._log("The card already matches the project.", "success")
+                self._done(True, f"This {info['display']} card already "
+                                 f"matches your project. Nothing was written.")
+                return
+            executor = self.executor
+            work, drop_work = self._edit_folder(changed)
+            try:
+                try:
+                    delta = self._plan_delta(f, size, work, info, game_key,
+                                             changed, mod_plan)
+                except ME.Unsupported as e:
+                    raise PipelineError("Write",
+                        f"This card can't be changed in place: {e}. Nothing "
+                        f"was written; the card is unchanged.\n\n"
+                        + _BUILD_INSTEAD)
+                finally:
+                    self.executor = executor
+                    self._card_reader = None
+                self._check_cancel()
+                f.close()
+                self._put_on_card(delta, size, first)
+            finally:
+                drop_work()
+        self._log("Done.", "success")
+        self._done(True,
+            f"{info['display']}: {len(changed)} file(s) written to the card "
+            f"and read back.\n\n" + (
+                "Put the card in the machine with the power off, then switch "
+                "it on." if self._layout["kind"] == "direct" else
+                "Put the card in the machine with the power off, switch it "
+                "on, and follow the installer on the screen."))
+
+    def _match_card(self, f, info, game_key, changed, mod_plan):
+        """Make *changed* what this card needs to match the project."""
+        self._log("Comparing the card with the project...", "info")
+        reader, root = _open_game(f, dict(self._layout, info=info))
+        on_card = {rel: node for rel, kind, _i, node in reader.iter_tree(root)
+                   if kind == "file"}
+        baseline = {rel.replace("\\", "/"): md5 for rel, md5 in
+                    read_checksums(self.assets_dir).items()}
+        if not any(rel.startswith(info["data_dir"] + "/") for rel in baseline):
+            raise PipelineError("Detect",
+                f"This card holds {info['display']}, and the project is of "
+                f"another game. Nothing was written.")
+        hashes = _Hashes(self.assets_dir)
+        total = sum(node["size"] for rel, node in on_card.items()
+                    if rel in baseline or rel in changed)
+        done, back, same = 0, [], []
+        seen_program = False
+        for rel, node in sorted(on_card.items()):
+            if rel not in baseline and rel not in changed:
+                continue
+            self._check_cancel()
+            digest = hashlib.md5()
+            for _at, data in reader.read_file_chunks(node):
+                digest.update(data)
+                done += len(data)
+                self._progress(done, max(total, 1), rel)
+            has = digest.hexdigest()
+            stock = baseline.get(rel)
+            if rel in mod_plan:
+                continue                    # not compiled yet: always written
+            mine = changed.get(rel)
+            wanted = (stock if mine is None else hashes(mine)
+                      if mine.startswith(self.assets_dir) else md5_file(mine))
+            if rel in _GAME_PROGRAMS and stock:
+                seen_program = True
+                if has not in (stock, wanted) and not self._is_ours(
+                        reader, node, rel, mine):
+                    raise PipelineError("Detect",
+                        f"This card holds a different version of "
+                        f"{info['display']} than the project. Nothing was "
+                        f"written.\n\nExtract this card to a new project, or: "
+                        + _BUILD_INSTEAD)
+            if has == wanted:
+                if mine is not None:
+                    same.append(rel)
+                    del changed[rel]
+                continue
+            if mine is not None:
+                continue
+            own = os.path.join(self.assets_dir, *rel.split("/"))
+            if not os.path.isfile(own):
+                own = _find_renamed_sibling(self.assets_dir, rel)
+            name = rel.rsplit("/", 1)[-1]
+            if name in _MACHINE_FILES or not own:
+                continue
+            if (rel.startswith(info["data_dir"] + "/")
+                    or rel in _GAME_PROGRAMS or _is_program(own)):
+                back.append(rel)
+                changed[rel] = own
+        if not seen_program:
+            raise PipelineError("Detect",
+                "PAD can't tell whether this card holds the project's version "
+                "of the game. Nothing was written.\n\n" + _BUILD_INSTEAD)
+        if same:
+            self._log(f"  {len(same)} changed file(s) are on the card "
+                      f"already.", "info")
+        if back:
+            self._log(f"  {len(back)} file(s) from an earlier Write go back "
+                      f"to the project's copy:", "info")
+            for rel in back[:25]:
+                self._log(f"    {rel}", "info")
+
+    def _is_ours(self, reader, node, rel, mine):
+        """Whether the card's program is the project's with only the settings
+        or text in it changed: those are written in place, a few KB at most.
+        ``emumm`` never carries any."""
+        if rel != "pin":
+            return False
+        own = mine or os.path.join(self.assets_dir, rel)
+        if not os.path.isfile(own) or os.path.getsize(own) != node["size"]:
+            return False
+        other = 0
+        with open(own, "rb") as f:
+            for at, data in reader.read_file_chunks(node):
+                f.seek(at)
+                ref = f.read(len(data))
+                if ref != data:
+                    other += sum(a != b for a, b in zip(ref, data))
+        return other <= node["size"] // 50
+
+    def _put_on_card(self, delta, size, first):
+        """Phases 3 and 4: the changed bytes onto the card, and a check."""
+        device, mb = self.original_img, 1024 * 1024
+        def moved(what):
+            return lambda d, t: self._progress(
+                d, max(t, 1), f"{what} {d / mb:.0f} of {t / mb:.0f} MB")
+        self._set_phase(3)
+        self._log(f"Writing {delta.size / mb:.1f} MB of changes to the card. "
+                  f"Leave it in the reader.", "info")
+        started = False
+        try:
+            with _disk_offline_for_write(device, self._log), \
+                    _locked_volumes(device, self._log):
+                with RawDeviceFile(device, writable=True) as card:
+                    if card.size != size or card.read(512) != first:
+                        raise PipelineError("Write",
+                            "The card in the reader was swapped. Nothing was "
+                            "written.")
+                    started = True
+                    delta.put_on(card, moved("Written"))
+                self._set_phase(4)
+                self._log("Reading the changes back...", "info")
+                with RawDeviceFile(device) as card:
+                    wrong = delta.wrong_on(card, moved("Checked"))
+        except (OSError, ValueError) as e:
+            if not started:
+                raise PipelineError("Write", f"The card couldn't be opened "
+                                    f"for writing: {e}\n\nNothing was "
+                                    f"written.")
+            raise PipelineError("Write",
+                f"The card stopped taking the changes: {e}\n\nIt holds only "
+                f"part of them and may not start. {_BUILD_INSTEAD}")
+        if wrong:
+            raise PipelineError("Verify",
+                f"{len(wrong)} place(s) on the card don't read back as "
+                f"written, so it may not start. The card may be worn out: use "
+                f"another one. {_BUILD_INSTEAD}")
+        self._log("Every change reads back right.", "success")
+
 
 class FlashImagePipeline(BasePipeline):
     """Flash a built CGC installer ``.img`` straight onto a card / USB drive.

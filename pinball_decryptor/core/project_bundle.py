@@ -525,6 +525,7 @@ SETTINGS_CARRY = frozenset({
 SETTINGS_PART = {
     "video_color_slots": lambda k: isinstance(k, str) and k.startswith("@") and k.endswith(":theme video"),
     "video_color_profiles": lambda k: isinstance(k, str) and k.startswith("@") and k.endswith(":theme video"),
+    "play_times": lambda k: k != "pin",         # PAD-2470: the owner's PIN stays private
 }
 #: Simon (2026-12-21: "a test that fails whenever a new setting is added without saying whether a Standard card
 #: carries it"): every project setting a settings bundle does NOT carry, and why. tests/test_standard_carry.py fails
@@ -552,9 +553,17 @@ SETTINGS_LEFT = {
     "mode_boards": "private: the boards this machine joined, with the secret each one takes its scores by",
     "pokemon_pools": "written into the game program itself; not proven safe to write a second time over a card "
                      "already written with them",
-    "jukebox_music": "the game songs a jukebox off Stern plays in place of: only Stern cards carry their settings",
-    "totan_remake": "a Pedretti setting: only Stern cards carry their settings",
+    "jukebox_music": "the game songs a jukebox off Stern plays in place of: a Stern card has none, the other makers' "
+                     "carry it (SETTINGS_ELSEWHERE)",
+    "totan_remake": "not a setting: the name PAD knows a Pedretti game by",
 }
+#: PAD-2482: off Stern an Extract reads none of these back, so the bundle carries them too, with the sounds and clips
+#: they name in the form the machine plays (``fn(project) -> (values, [(rel, path)], how many files stayed out)``)
+SETTINGS_ELSEWHERE = {
+    ("sound_modes", "jukebox", "jukebox_music"): "pinball_decryptor.plugins.mode_sounds:for_card",
+    ("video_variants",): "pinball_decryptor.plugins.mode_clips:for_card",
+}
+_ELSEWHERE_KEYS = frozenset(k for keys in SETTINGS_ELSEWHERE for k in keys)
 #: the project folders a settings bundle carries (the lights' recordings: no picture, clip or sound)
 SETTINGS_DIRS = ("cab_rec",)
 #: the co-op characters' pictures, clips and sounds (plugins/stern/coop_play.PICTURE_DIR): only when the author ticks
@@ -573,7 +582,12 @@ SETTINGS_TRIM = {
 }
 
 
-def assemble_settings(project, out_dir, log=None, dirs=SETTINGS_DIRS):
+def carries_files(manifest):
+    """Whether a settings bundle holds any file beside the settings themselves."""
+    return any(e.get("rel") != ".staged_changes.json" for e in manifest.get("files") or ())
+
+
+def assemble_settings(project, out_dir, log=None, dirs=SETTINGS_DIRS, elsewhere=False, where="card"):
     """Make the settings bundle of *project* in *out_dir* (made empty first): the carried settings and definition
     folders, every path in them pointed into the project (``@project/<rel>``) or dropped (``@missing``), never a file
     from outside the project. Returns the manifest. Raises :class:`BundleError` when personal details would go in."""
@@ -587,12 +601,22 @@ def assemble_settings(project, out_dir, log=None, dirs=SETTINGS_DIRS):
     files = []
     side_path = os.path.join(project, ".staged_changes.json")
     carried = []
+    not_made = 0
     data = {}
     if os.path.isfile(side_path):
         with open(side_path, encoding="utf-8") as f:
             data = json.load(f)
         handed = []
         keep = settings_only(data if isinstance(data, dict) else {}, project, handed)
+        if elsewhere and isinstance(data, dict):
+            import importlib
+            for keys, ref in SETTINGS_ELSEWHERE.items():
+                if any(data.get(k) for k in keys):
+                    mod, fn = ref.split(":")
+                    values, more, lost = getattr(importlib.import_module(mod), fn)(project)
+                    keep.update({k: v for k, v in values.items() if k in keys and v})
+                    handed.extend(more)
+                    not_made += lost
         carried = sorted(keep)
         files.append(pieces.add_bytes(json.dumps(_rewrite(keep, outside), indent=1, sort_keys=True,
                                                  ensure_ascii=False).encode("utf-8"), ".staged_changes.json"))
@@ -613,16 +637,16 @@ def assemble_settings(project, out_dir, log=None, dirs=SETTINGS_DIRS):
     from .. import __version__
     manifest = {"format": FORMAT, "kind": "settings", "app": __version__, "made": time.strftime("%Y-%m-%d"),
                 "files": files, "outside": [], "undo": None, "settings": carried,
-                "left_out": left_out(data if isinstance(data, dict) else {}, project, dirs, outside.dropped)}
+                "left_out": left_out(data if isinstance(data, dict) else {}, project, dirs, outside.dropped, not_made)}
     _write_json(os.path.join(out_dir, MANIFEST), manifest)
     why = privacy_problems(out_dir)
     if why:
         raise BundleError("The settings were not put on the card: %s" % why)
     if outside.dropped:
-        log("Settings for the card: %d file(s) the settings name are not on the card and were left out (%s)."
-            % (len(outside.dropped), ", ".join(sorted(outside.dropped)[:5])), "info")
-    log("Settings for the card: %d setting(s) and %d file(s), %s."
-        % (len(carried), len(files) - (1 if carried else 0), _size_words(pieces.total)), "info")
+        log("Settings for the %s: %d file(s) the settings name are not on the %s and were left out (%s)."
+            % (where, len(outside.dropped), where, ", ".join(sorted(outside.dropped)[:5])), "info")
+    log("Settings for the %s: %d setting(s) and %d file(s), %s."
+        % (where, len(carried), len(files) - (1 if carried else 0), _size_words(pieces.total)), "info")
     return manifest
 
 
@@ -643,7 +667,7 @@ def _has_files(project, top):
     return False
 
 
-def left_out(data, project, dirs, dropped=()):
+def left_out(data, project, dirs, dropped=(), not_made=0):
     """What *project*'s settings bundle could not carry, as the sentences an Extract of the card says: settings never
     carried (:data:`LEFT_SAY`), the co-op characters' and the battle's own files when they were not ticked in, and
     files the settings name from outside the project."""
@@ -657,6 +681,8 @@ def left_out(data, project, dirs, dropped=()):
                    "no music)")
     if dropped:                                         # a count only: the card never carries the author's file names
         out.append("%d file(s) the settings name from outside the project" % len(dropped))
+    if not_made:
+        out.append("%d added sound(s) or clip(s) that could not be converted" % not_made)
     return out
 
 
@@ -750,7 +776,7 @@ class _NoOutside:
         return "@missing"
 
 
-def restore_settings(bundle_dir, project, log=None):
+def restore_settings(bundle_dir, project, log=None, elsewhere=False, where="card"):
     """Lay the settings bundle in *bundle_dir* over *project*, freshly extracted from the card that carried it: the
     carried settings go over the extract's own (the extract's own stay for every key the bundle does not carry), the
     definition folders go back, every ``@project`` path is pointed at this computer's copy (a path to a file the card
@@ -786,17 +812,17 @@ def restore_settings(bundle_dir, project, log=None):
         for k, v in side.items():
             if k in SETTINGS_PART and isinstance(v, dict):
                 v = {kk: vv for kk, vv in v.items() if SETTINGS_PART[k](kk)}
-            elif k not in SETTINGS_CARRY:
+            elif k not in SETTINGS_CARRY and not (elsewhere and k in _ELSEWHERE_KEYS):
                 continue                                # a card can come from anyone: only what a bundle carries
             data[k] = merge_setting(k, data.get(k), v)
             n += 1
         staged_changes.save(project, data)
-    log("Restored the card's settings: %d setting(s) and %d file(s)." % (n, n_files), "info")
+    log("Restored the %s's settings: %d setting(s) and %d file(s)." % (where, n, n_files), "info")
     left = [w for w in (man.get("left_out") or []) if isinstance(w, str)]
     if left:
         # Simon (2026-12-21): say what the card could not bring back
-        log("This card was written with its settings only (Standard), so these did not come back: %s."
-            % "; ".join(left), "warning")
+        log("This %s was written with its settings only (Standard), so these did not come back: %s."
+            % (where, "; ".join(left)), "warning")
     return n
 
 

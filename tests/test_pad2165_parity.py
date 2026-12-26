@@ -91,7 +91,7 @@ EXPECTED = {
     "Use part of a song": _TWELVE,
     "Longer replacement sounds": _TWELVE.replace(",SAM", ""),
     "Before and after wipe": _TWELVE,
-    "Animated pictures": _S23,
+    "Animated pictures": "AP,BoF,Spooky," + _S23,
     "Video quality report": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
     "Video source search": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
     "Partition Explorer": "BoF,CGC,DP,JJP,PB,Spooky," + _S23 + ",Spike 1",
@@ -100,10 +100,10 @@ EXPECTED = {
     "Godot projects": "BoF,Spooky,Spike 3",
     "Build queue": _TWELVE,
     "Write list shows settings, clips and modes": _FORMS,
-    "Copy an update to a USB stick": "AP,BoF,DP,JJP,Pedretti,PB,Spooky",
+    "Copy an update to a USB stick": "SAM,AP,BoF,DP,JJP,Pedretti,PB,Spooky",
     "Keep the unpacked game between builds": "JJP",
     "Keep decoded sounds for the next extract": "Spike 2",
-    "Project on the card": _S23,
+    "Project on the card": _S23 + ",AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky",
     "Modes in a mod pack": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 1," + _S23,       # PAD-2363
     "Transfer to a new version": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,SAM,Spike 1," + _S23,       # PAD-2364
     "Fast multi-boot build and update": "Spike 2",
@@ -115,8 +115,8 @@ EXPECTED = {
     "Competition": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Saved progress": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Change the game's own modes": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
-    "Emulate on a Mac": "Spooky," + _S23,
-    "Emulator save states": _S23 + ",Spike 1",
+    "Emulate on a Mac": "Spooky,AP,BoF,CGC,DP,PB," + _S23,
+    "Emulator save states": _S23 + ",Spike 1,CGC",
     "Replay a machine's game": "JJP,Spooky," + _S23,
     "Replay speed and jump": _S23,
 }

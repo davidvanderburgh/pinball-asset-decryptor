@@ -139,7 +139,7 @@ DETAIL_FLAGS = {
     "write_version_date", "audio_loop_inject", "audio_keep_length_override",
     "audio_level_offset", "audio_level_at_staging", "decode_dmd",
     "chain_deltas", "identify_card", "extract_categories_extra",
-    "mod_transfer", "video_quality_report", "video_source_search",
+    "mod_transfer", "video_quality_report", "video_source_search", "animated_pictures",
 }
 
 #: README groups, in the order a row lists them
@@ -179,7 +179,7 @@ def feature_names(mfr):
         if not getattr(caps, flag, False):
             continue
         if flag == "direct_ssd":
-            noun = "SD" if getattr(mfr, "direct_medium_noun", "SSD") == "SD card" else "SSD"
+            noun = "SD" if getattr(mfr, "direct_medium_noun", "SSD").startswith("SD card") else "SSD"
             label = "Direct " + noun
             if getattr(mfr, "direct_ssd_write", True) is False:
                 label += " (read only)"

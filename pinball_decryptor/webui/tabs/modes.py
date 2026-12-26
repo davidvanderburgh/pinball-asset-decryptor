@@ -48,6 +48,8 @@ from ..modes_sheet import RulesSheetMixin     # PAD-664
 from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
 from ..modes_blockwatch import BlockWatchMixin   # PAD-2338
+from .. import modes_s3_layout as S3L
+from ..modes_s3_layout import S3LayoutMixin   # PAD-2507: a Spike 3 mode's screen laid out
 from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
 from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky game
 from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
@@ -265,7 +267,7 @@ def _show_name(sh, reading, num):
 
 
 class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
-               RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
+               S3LayoutMixin, RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
     label = "Modes"
@@ -2322,7 +2324,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         note, kind = "", ""
         if on:
             bad = why or JF.url_problem(url)
-            note, kind = (bad, "err") if bad else (JF.NOTE, "")
+            says = getattr(JF, "note", None)                # Barrels of Fun: each title has its own way there
+            note, kind = (bad, "err") if bad else (says(label) if says else JF.NOTE, "")
         live = JF.live_on(label)
         self.set(feed_shown=not why or on, feed_modes=True, feed_on=on, feed_url=url, feed_note=note,
                  feed_note_kind=kind, feed_tip=JF.TIP, feed_url_tip=self.FEED_URL_TIP,
@@ -3092,7 +3095,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._set_editor_state(True)
         self._dirty = False
         self.set(save_state="saved", code=None, game_mode=None,
-                 screen_laid_out=bool(MA.clean_layout(spec.screen_layout)))
+                 screen_laid_out=self._laid_out(spec))
         self._publish_notes(slug)
         self._after_change()
 
@@ -4815,12 +4818,18 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
     def lay_out_screen(self, slug=None):
         """PAD-323: "Lay out on the screen…" - the Scenes editor on the title's HUD scene with
         this mode's screen in it, to move, size and put under the HUD's own pictures; the
-        layout is saved into the mode (``screen_layout``)."""
+        layout is saved into the mode (``screen_layout``). PAD-2507: a game whose modes' screens
+        the runtime draws (Spike 3) has no such scene; its own editor opens on this page."""
         project = self.project()
         slug = slug or self._code_slug or self._slug
         if not project or not slug:
             return False
         self._save_if_edited()
+        if getattr(self._profile, "drawn_screens", False):
+            ok, why = self._s3_open(slug)
+            if not ok:
+                compat.messagebox.showinfo("Lay out on the screen", "The screen cannot be laid out: %s." % why)
+            return ok
         text = self.window.service("text")
         scenes = getattr(text, "scenes", None)
         if scenes is None:
@@ -4831,6 +4840,12 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             compat.messagebox.showinfo("Lay out on the screen", "The screen cannot be laid out "
                                        "in the Scenes editor: %s." % why)
         return ok
+
+    def _laid_out(self, spec):
+        """The person placed the mode's screen (on a drawn screen its boxes count, else its numbers)."""
+        if getattr(self._profile, "drawn_screens", False):
+            return S3L.is_set(spec)
+        return bool(MA.clean_layout(spec.screen_layout))
 
     def layout_changed(self, slug):
         """The Scenes editor saved mode *slug*'s ``screen_layout`` into its file: the mode
@@ -4846,7 +4861,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             self._spec.screen_layout = dict(got.screen_layout or {})
             if slug in self._found:
                 self._found[slug].screen_layout = dict(got.screen_layout or {})
-            self.set(screen_laid_out=bool(MA.clean_layout(got.screen_layout)))
+            self.set(screen_laid_out=self._laid_out(got))
         elif self._code_slug == slug:
             self._show_code(slug)
 
@@ -5438,7 +5453,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                 name=spec.name, seconds=spec.seconds, screen=bool(spec.screen),
                 screen_art=spec.screen_art, words_on_art=bool(spec.words_on_art),
                 panel_color=spec.panel_color, title_color=spec.title_color, clip=spec.clip,
-                laid_out=bool(MA.clean_layout(spec.screen_layout)),
+                laid_out=self._laid_out(spec),
                 music=spec.music, calls=calls, clips=clips, hud=dict(spec.hud or {}), files=files, describe=words,
                 summary=self._code_words_one(spec),
                 game_modes=self._code_game_modes(spec),                       # PAD-363
@@ -6295,6 +6310,21 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
     _FILM_TEXT = ("film", "start", "length", "sound_start", "sound_length", "still_at", "crop")
     _FILM_BOOL = ("take_clip", "take_sound", "take_still")
 
+    # PAD-2485: the same dialog cuts for another maker's mode: ``target`` is that maker's page
+    # (webui/modes_share.py), which gets the cut in place of the Stern mode that is open.
+    def film_start(self, form, folder, status, target=None):
+        self._film_close()
+        self._film_seq += 1
+        self._film = {"form": form, "folder": folder, "seq": self._film_seq, "job": None,
+                      "tokens": {}, "target": target}
+        self.set(film=None)
+        self._film_publish(info="", status=status, error=False, preview="", busy=False)
+        if form.film:
+            self.film_probe()
+
+    def _film_apply(self, film, result):
+        (film.get("target") or self.apply_film_cut)(result)
+
     @rpc
     def film_open(self, take):
         """The "From a film" dialog for the open mode, on the film and times it last used."""
@@ -6302,13 +6332,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             return False
         self._save_if_edited()
         form = FCD.FilmCutForm.from_spec(self._spec, take)
-        self._film_seq += 1
-        self._film = {"form": form, "folder": MP.mode_folder(self._open_project, self._slug),
-                      "seq": self._film_seq, "job": None, "tokens": {}}
-        self._film_publish(info="", status="The mode keeps only the cut, never the film.",
-                           error=False, preview="", busy=False)
-        if form.film:
-            self.film_probe()
+        self.film_start(form, MP.mode_folder(self._open_project, self._slug),
+                        "The mode keeps only the cut, never the film.")
         return True
 
     def _film_publish(self, **kw):
@@ -6322,7 +6347,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                     "take_still": f.take_still, "sound_same": f.sound_same,
                     "sound_start": f.sound_start, "sound_length": f.sound_length,
                     "still_at": f.still_at, "max": int(FCD.FC.MAX_SECONDS),
-                    "seq": self._film["seq"]})
+                    "seq": self._film["seq"], "options": getattr(f, "options", None),
+                    "moment": getattr(f, "moment", "")})
         cur.update(kw)
         self.set(film=cur)
 
@@ -6336,6 +6362,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             setattr(f, key, bool(value))
         elif key == "sound_same":
             f.sound_same = bool(value) if isinstance(value, bool) else value == "same"
+        elif key == "moment" and hasattr(f, "set_moment"):
+            f.set_moment(value)
         else:
             return
         self._film_publish()
@@ -6389,6 +6417,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                 setattr(f, key, bool(fields[key]))
         if "sound_same" in fields:
             f.sound_same = bool(fields["sound_same"])
+        if "moment" in fields and hasattr(f, "set_moment"):
+            f.set_moment(fields["moment"])
         f.film = (f.film or "").strip()
 
     @rpc
@@ -6484,7 +6514,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             closed = cur is None or cur.get("job") is not job
             if closed:
                 if ok and value is not None and state == "committing":
-                    self.apply_film_cut(value)
+                    self._film_apply(film, value)
                 return
             cur["job"] = None
             if not ok:
@@ -6493,7 +6523,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             self._film = None
             self.set(film=None)
             if value is not None:
-                self.apply_film_cut(value)
+                self._film_apply(film, value)
         self._film_run("cut", cut, done)
         return True
 

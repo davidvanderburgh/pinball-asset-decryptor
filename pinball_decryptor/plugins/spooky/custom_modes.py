@@ -51,8 +51,9 @@ FORM_GROUPS = (
     ("Starts", ("start_hold", "start_on", "start_after", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once", "start_at", "game_type")),
     ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music",
-                "game_sounds", "music_duck")),            # PAD-2367
-    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop", "hud")),
+                "sound_by_mode", "game_sounds", "music_duck")),            # PAD-2367
+    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop",
+                           "video_end", "video_end_at", "hud")),   # PAD-2492
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
                 "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at")),   # PAD-2367: places
@@ -93,7 +94,8 @@ def screen_keys_out(port):
     (mkspkmodes.keys_not_here)."""
     out = set(mk().keys_not_here(port))
     if (port or {}).get("screen") == "unity_player":
-        out |= set(mk().UNITY_SCREEN_NOT) | {"picture", "picture_at", "video", "video_at", "video_loop"}
+        out |= set(mk().UNITY_SCREEN_NOT) | {"picture", "picture_at", "video", "video_at", "video_loop",
+                                                  "video_end", "video_end_at"}
     return out
 
 
@@ -114,7 +116,7 @@ DEFAULTS = {
     "start_count": "1", "points": "1000000", "seconds": "20", "complete": "0", "complete_points": "0",
     "title_color": "ffffff", "value_color": "ffdc00", "timer_color": "ffffff", "panel_color": "000000b0",
     "panel": "middle", "sound_channel": "fanfare", "picture_at": "0 0 100 100", "video_at": "0 0 100 100",
-    "video_loop": "yes", "lamp_color": "ffffff", "lamp_blink": "4", "coil_hold_on": "shots", "coil_holds": "off",
+    "video_loop": "yes", "video_end_at": "as the video", "lamp_color": "ffffff", "lamp_blink": "4", "coil_hold_on": "shots", "coil_holds": "off",
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
     "start_hold": "no", "multiball_until": "one_ball",
     "progress_at": "0 0 100 100", "progress_seconds": "5",   # PAD-2367
@@ -181,6 +183,8 @@ LABELS = {
     "sound_channel": "Channel for our sound files", "music": "Music (a file of ours)",
     "picture": "Picture (a file of ours)", "picture_at": "Picture box (x y w h, % of screen)",
     "video": "Video (a file of ours)", "video_at": "Video box (x y w h, % of screen)", "video_loop": "Video loops",
+    "video_end": "Video when it ends (a file of ours)", "video_end_at": "End video box (x y w h, % of screen)",
+    "sound_by_mode": "Sounds in other music modes",            # PAD-2492
     # PAD-1508
     "shot_points": "Points per shot (one a line: switches points)", "points_ladder": "Each shot pays",
     "end_shots": "Shots that end it", "penalty": "Shots that take points (one a line: switches points)",
@@ -587,6 +591,18 @@ def is_pinheck(label):
 def key_kind(key):
     m = mk()
     return m.KEYS.get(key) or m.TITLE_KEYS.get(key)
+
+
+def own_file(_label, _key, value):
+    """A file picked for a mode's *_key*, as the mode names it.  Here the file itself; a maker whose games play a
+    format of their own makes that from it (plugins/proc_modes.py)."""
+    return value
+
+
+def videos_to_pick(port, folder):
+    """The videos in the mode folder a mode's form offers: the ones the game plays, or can be given
+    (:func:`own_file`)."""
+    return names_for(port, "video_file", folder)
 
 
 def names_for(port, kind, folder=None):

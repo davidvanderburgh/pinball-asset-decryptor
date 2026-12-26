@@ -567,7 +567,7 @@ def build(project, stock_hud, stock_bank, out_dir, ffmpeg=None, only=None, code=
     # file is still written, below)
     own = [(slug, spec) for slug, spec in found if not spec.game_wizard]
     # the screens, all in one pass over the stock HUD scene
-    screens = [with_layout(form_screen(project, slug, spec), spec.screen_layout)
+    screens = [laid_out(form_screen(project, slug, spec), project, slug, spec, prof)
                for slug, spec in own if spec.screen and prof.can("screen")]
     screens += _code_screens(project, code, prof)
     from . import coop_play as CP                      # PAD-1031: the co-op pick's screens, in the same pass
@@ -873,7 +873,9 @@ def layout_problems(layout):
         return ["its screen layout is not a set of numbers"]
     out = []
     given = {k for k, v in layout.items() if v is not None}
-    for k in sorted(given):
+    from . import mode_boxes as MX                     # PAD-2507: Spike 3's boxes, beside the numbers
+    out += MX.problems(layout)
+    for k in sorted(given - set(MX.KEYS)):
         if k not in _LAYOUT_SPAN:
             out.append("its screen layout has %r, which is not one of %s" % (k, ", ".join(LAYOUT_KEYS)))
         elif not _layout_value_ok(k, layout[k]):
@@ -915,6 +917,26 @@ def with_layout(screen, layout):
     if "words_x" in lay:
         out["words_at"] = (lay["words_x"], lay["words_y"])
     return out
+
+
+def laid_out(screen, project, slug, spec, prof):
+    """A mode's *screen* where its ``screen_layout`` puts it: its numbers, and on a title the runtime draws screens on
+    (Spike 3, PAD-2507) its boxes (:mod:`.mode_boxes`)."""
+    layout = getattr(spec, "screen_layout", None)
+    out = with_layout(screen, layout)
+    if not prof.drawn_screens:
+        return out
+    from . import mode_boxes as MX
+    return MX.place(out, layout, MX.panel_of(spec), MX.timer_name(slug) if MX.has_clock(project, slug, spec) else "")
+
+
+def line_laid_out(screen, layout, prof):
+    """As :func:`laid_out`, for a line of words alone (``info_layout``, ``points_layout``)."""
+    out = with_layout(screen, layout)
+    if not prof.drawn_screens:
+        return out
+    from . import mode_boxes as MX
+    return MX.place_line(out, layout)
 
 
 def screen_place(art, words_at=None):
@@ -961,10 +983,10 @@ def code_words_at(art):
 def _code_screens(project, code, prof):
     """The screens of the project's code modes (:func:`code_screen`, laid out as each one's
     ``screen_layout`` says), for :func:`build`'s one pass over the HUD scene."""
-    out = [with_layout(code_screen(project, slug, spec), getattr(spec, "screen_layout", None))
+    out = [laid_out(code_screen(project, slug, spec), project, slug, spec, prof)
            for slug, spec in code or () if spec.screen and prof.can("screen")]
     # PAD-547: a mode's info line, a screen of its own wherever the title's port puts one
-    out += [with_layout(info_screen(MP.asset_names(slug), prof), getattr(spec, "info_layout", None))
+    out += [line_laid_out(info_screen(MP.asset_names(slug), prof), getattr(spec, "info_layout", None), prof)
             for slug, spec in code or () if getattr(spec, "info_line", False) and prof.can("screen")]
     # PAD-1405: its bar meters and its screen fades, screens of their own (mode_meters.py)
     if prof.can("screen"):
@@ -977,7 +999,7 @@ def _code_screens(project, code, prof):
     out += [s for slug, spec in code or ()
             if spec.screen and getattr(spec, "screen_style", "") == "words" and prof.can("screen")
             for s in total_screens(MP.asset_names(slug), prof)
-            + [with_layout(points_screen(MP.asset_names(slug), prof), getattr(spec, "points_layout", None))]]
+            + [line_laid_out(points_screen(MP.asset_names(slug), prof), getattr(spec, "points_layout", None), prof)]]
     # PAD-1404: its menus, last: drawn over every other screen of the modes'
     if prof.can("screen"):
         from . import mode_menus as MN

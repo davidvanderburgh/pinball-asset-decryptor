@@ -161,6 +161,9 @@ pyinstaller \
     `# the playfield window), rigboard.sh - and the Spooky plugin's games.py,` \
     `# read from disk by the rig's python3 for the update files' keys.` \
     --add-data "$ROOT_DIR/tools/spooky_emu:tools/spooky_emu" \
+    `# The container the AP, BoF, CGC, DP and PB rigs run in on a Mac` \
+    `# (PAD-2501, tools/rigbox/rigbox.sh).` \
+    --add-data "$ROOT_DIR/tools/rigbox:tools/rigbox" \
     --add-data "$ROOT_DIR/tools/proc_emu:tools/proc_emu" \
     --add-data "$ROOT_DIR/tools/ap_emu:tools/ap_emu" \
     --add-data "$ROOT_DIR/tools/rigboard.sh:tools" \
@@ -207,6 +210,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.game_history" \
     --hidden-import "pinball_decryptor.plugins.stern.quiet_hours" \
+    --hidden-import "pinball_decryptor.plugins.stern.play_times" \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.stern_downloads" \
@@ -261,12 +265,14 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_write" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_modes" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_c_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_room" \
     --hidden-import "pinball_decryptor.plugins.stern.pokemon_dex" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_music" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_sounds" \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_menu" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_c_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_games" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_keys" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_requests" \
@@ -294,6 +300,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.high_scores" \
     --hidden-import "pinball_decryptor.plugins.stern.game_history" \
     --hidden-import "pinball_decryptor.plugins.stern.quiet_hours" \
+    --hidden-import "pinball_decryptor.plugins.stern.play_times" \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.start_menu" \
@@ -466,6 +473,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.theme_readback" \
     --hidden-import "pinball_decryptor.plugins.stern.theme_file" \
     --hidden-import "pinball_decryptor.plugins.stern.warm_start" \
+    --hidden-import "pinball_decryptor.plugins.stern.warm_start1" \
     --hidden-import "pinball_decryptor.plugins.stern.warm_start3" \
     --hidden-import "pinball_decryptor.plugins.stern.boot_steps" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
@@ -501,6 +509,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_write" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_modes" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_c_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_room" \
     --hidden-import "pinball_decryptor.plugins.stern.pokemon_dex" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_music" \

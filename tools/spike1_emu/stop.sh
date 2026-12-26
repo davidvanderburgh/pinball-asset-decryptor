@@ -38,6 +38,7 @@ killours game
 # would have taken its node bus out from under a live run).
 killours nodebus
 pkill -KILL -f s1ball.py     2>/dev/null
+pkill -KILL -f s1warm.py     2>/dev/null
 pkill -KILL -f "s1dmd.py"    2>/dev/null
 pkill -KILL -f "s1view.py"   2>/dev/null
 # the speaker chain (start.sh 6a): playaudio.sh's own trap takes the Windows

@@ -237,9 +237,9 @@ HELP_CONTENT = {
             {"cards": [
                 {"icon": "gear", "tone": "info", "title": "Whole build",
                  "text": "**Replacement loudness** in Advanced Audio Options: match "
-                         "(default) or full scale (on SAM and Spike 1: keep each "
-                         "replacement's own level), plus a ±12 dB offset. Moves "
-                         "every replacement together."},
+                         "the original (default) or full scale, plus a ±12 dB "
+                         "offset. On most games it can also keep each file's own "
+                         "level. Moves every replacement together."},
                 {"icon": "wave", "tone": "ok", "title": "One clip",
                  "text": "**Loudness for this clip**, beside the Replacement preview. "
                          "Stacks on the build-wide offset; the Level column shows "
@@ -665,6 +665,19 @@ HELP_CONTENT = {
             "- **Use in this slot** saves the part in the project's **Cut clips** folder and "
             "makes it the slot's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a clip…** on the same video again.",
+        ]),
+        ("Draft from a movie", [
+            "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
+            "PAD finds a part of the movie for every clip and a part of a song for every piece of music.",
+            "- Each part is as long as the clip it replaces. **Match** says how much it looks like the game's clip.\n"
+            "- The game's clip and yours play side by side. **Keep** or **Drop** each one, ask for **Another**, or press "
+            "**Change…** to pick the moment yourself.\n"
+            "- On the keyboard, K keeps, D drops and A shows another.\n"
+            "- **Keep these** keeps every row in the list that you have not decided on.\n"
+            "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
+            "them all back.\n"
+            "- A whole movie takes 10 to 20 minutes. You can close the window while it works. The draft is kept with the "
+            "project, so you can go on another day.",
         ]),
         ("Search by content",
          "Tick **Search by content** and the search box also finds clips by what "
@@ -1406,6 +1419,8 @@ HELP_CONTENT = {
          "- Right-click a group to give every frame one replacement, blank the "
          "animation (transparent), clear its picks, or rename it (factory names "
          "like `unnamed_instance_14` say little; yours is kept and searchable).\n"
+         "- **Play animation** shows the whole animation at the game's speed, the "
+         "original beside yours.\n"
          "- **Search** matches a file name or any scene a picture is in (name, your "
          "rename, id or hash), so a hit may not have the words in its file name: "
          "Group by scene shows which scene matched."),
@@ -1920,6 +1935,9 @@ HELP_CONTENT = {
             "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
+            "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
+            "They stay until you change or clear them. The machine needs its score feed set to this computer.",
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
             "feed, and the standings show on a TV or a phone.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
@@ -2262,6 +2280,18 @@ HELP_CONTENT = {
             "switched on in the middle of them. Headphones are not turned down.\n\n"
             "It goes by the machine's own clock and time zone. If the clock was never set, the machine plays at its "
             "normal volume.",
+        ]),
+        ("Play times and a PIN", [
+            "**Play Times** sets the hours the machine can be played. Pick the two times and a PIN of four digits "
+            "beside it, put it in the menu, then Write. On the machine, set **PLAY TIMES** to On in the operator menu (it "
+            "is Off by default).\n\n"
+            "Outside the hours, pressing Start asks for the PIN on the screen. The flippers change a digit and Start "
+            "takes it. The right PIN starts one game. A game already going when the hours end plays on, but nobody can "
+            "join it.\n\n"
+            "**Minutes a day** is an option. Once that many minutes are played, a game needs the PIN until the next "
+            "day. 0 is no limit, and games started with the PIN don't count.\n\n"
+            "It goes by the machine's own clock and time zone. If the clock was never set, games start as usual. "
+            "Forgot the PIN? Turn PLAY TIMES Off in the operator menu.",
         ]),
         ("Race your best (Stern Spike 2)", [
             "**Race Your Best** shows how far ahead of or behind the machine's best game you are. Put it in the menu, then "
@@ -3104,6 +3134,8 @@ HELP_CONTENT = {
          "game's own volume is on the coin door, as on the machine.\n"
          "- The operator adjustments baked into the card are on the **Default "
          "Settings** tab, which works without the emulator.\n"
+         "- After you change pictures, or sounds of the same length, the next **Start** "
+         "begins from the last boot. Other changes need a full boot, and the log says why.\n"
          "- **Restart WSL…** clears a wedged emulator (a frozen window, a game that "
          "will not stop). It closes **all** WSL sessions and takes about 15 seconds; "
          "your card and settings are untouched."),
@@ -3211,6 +3243,8 @@ HELP_CONTENT = {
             "over the image's version the way the machine installs it, so you can play "
             "a mod before it goes on a USB stick.\n"
             "- Both files are only read. Later starts are quick.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it stops the copy and "
             "throws the half-copied game away.",
         ]),
@@ -3252,6 +3286,8 @@ HELP_CONTENT = {
             "- The file is only read.\n"
             "- The last two builds are kept, so the same file starts quickly again; a "
             "rebuilt mod is unpacked fresh.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it stops the unpack "
             "(slow on a slow or busy drive) and throws the half copy away.",
         ]),
@@ -3305,6 +3341,8 @@ HELP_CONTENT = {
             "(this emulator is not built for the PC's own WSL distro).\n"
             "- The file is only read. A rebuilt mod is unpacked fresh.\n"
             "- **Cache…** shows what is kept and deletes it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [
@@ -3467,6 +3505,8 @@ HELP_CONTENT = {
             "- First-start unpack: Predator about 5 GB, Alien's restore image about "
             "3.5 GB, a full Alien or ABBA update about 2.5 GB. It is kept, so the same "
             "file starts quickly again; **Cache…** beside Browse… shows and deletes it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it throws a "
             "half-unpacked copy away.",
         ]),
@@ -3527,6 +3567,8 @@ HELP_CONTENT = {
             "Fiction takes about 4 GB, the others under 1 GB. **Cache…** beside Browse… "
             "shows and deletes them.\n"
             "- A card you built plays with your changes in it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [
@@ -3550,7 +3592,13 @@ HELP_CONTENT = {
             "| F / D | plunge / drain |\n"
             "| Pause or F9 | freeze the game |",
         ]),
+        ("Save states", [
+            "**Save states** keeps the running game as it is and goes back to it later. "
+            "It works on Windows, for every game but Pulp Fiction.",
+        ]),
         ("Good to know",
+         "- After you change sounds but not their length, the next **Start** begins from "
+         "the last boot. Pulp Fiction, multi-boot cards and Macs always boot in full.\n"
          "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
          "in its service menu.\n"
          "- **Stop** ends the game and closes the playfield; so does closing the "
@@ -5448,8 +5496,8 @@ PREVIEW_HELP["modes"]["Video Modes"] += [
         "- **Barrels of Fun and The Big Lebowski:** **Make the machine's files…** takes the game's update and makes "
         "the mode's folder. Pick that folder in the Video mode row of the Multi-boot tab, and the multi-boot "
         "update carries the mode.\n"
-        "- **A mode of your own on Barrels of Fun:** **New video mode** on the Modes tab makes a mode that plays "
-        "one. The game holds the ball while it plays, and Write puts it on with your other modes.\n"
+        "- **A mode of your own on Barrels of Fun, American Pinball or The Big Lebowski:** **New video mode** on "
+        "the Modes tab makes a mode that plays one. The game holds the ball while it plays, and Write puts it on with your other modes.\n"
         "- **American Pinball:** **Make the machine's files…** takes the game's code package and makes the same "
         "package with the mode in it.\n"
         "- **Pinball Brothers:** **Make the machine's files…** takes the game's update and makes a small update the "
@@ -5573,7 +5621,11 @@ JJP_MODES_HELP = [
         "- **Scoring shots**, **Points a shot**, **Seconds**, **Shots to complete** and "
         "**Completion bonus**: how it plays.\n"
         "- **Sounds**, **Lamps** and **Screen**: what it plays, lights and shows. "
-        "Leave one empty for the game's default.\n\n"
+        "Leave one empty for the game's default.\n"
+        "- **Sounds in other music modes**: a different sound or song in each music mode the game has. A mode keeps "
+        "the ones it started with.\n"
+        "- **Video when it ends**: a clip after the mode, however it ended. It stops early if another of your modes "
+        "starts.\n\n"
         "**Every mode of this game** holds defaults for all of them (the fonts, the "
         "colours, where the panel sits).",
     ]),
@@ -5627,6 +5679,10 @@ MODES_MORE_HELP = ("Screen, multiballs and challenge games", [
     "until the last ball drains. A ball the mode adds is launched for the player unless you turn that off.",
     "**A wizard mode** starts once the player has played the game modes you name. A picture board can show which "
     "ones are done.",
+    "**Sounds in other music modes** gives a mode a different sound or song in each music mode the game has. A mode "
+    "keeps the ones it started with.",
+    "**Video when it ends** plays a clip after the mode, however it ended. It stops early if another of your modes "
+    "starts, and the game's own bonus or tilt screen can cover it.",
     "**A challenge game** is a mode the player picks before a game: hold both flippers for 1.5 seconds while the "
     "game waits for a player. It can end the game when it ends, and keep its own high score table.",
     "The form shows only what the selected game can do.",
@@ -5804,9 +5860,10 @@ BOF_MODES_HELP = [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
         "a mode's start shots.",
         WATCH_TIP,
-        "**Build** writes a folder with the mode runtime and your modes. On Labyrinth, pick that folder as "
-        "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start. "
-        "Dune's and Winchester's machines can't take them yet, so on those games try them in the emulator.",
+        "On Dune and Winchester, the Write tab puts your modes into the update it builds. Install that update "
+        "from a USB stick, like any other. To take the modes out again, install the stock update.",
+        "On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as "
+        "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.",
     ]),
 ]
 

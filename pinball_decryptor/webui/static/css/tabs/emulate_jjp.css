@@ -27,6 +27,7 @@ html.bp-1020 .emu-vol input[type=range] { width: 90px; }
 .emu-mreplay .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .mr-sides { align-items: stretch !important; }
 .mr-log { flex: 1 1 0; min-width: 0; }
+.mr-clip { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line, #ccc); }
 .mr-lines { max-height: 260px; overflow: auto; border: 1px solid var(--line, #ccc); border-radius: 6px; padding: 4px 6px; }
 .mr-line { white-space: nowrap; }
 .mr-part { background: var(--warn-bg, rgba(255,170,0,.22)); }
@@ -46,3 +47,9 @@ html.bp-1020 .emu-vol input[type=range] { width: 90px; }
 .emu-keytext { font-size: 13px; }
 .emu-keybadge.ok .emu-keytext { color: var(--ink); }
 .emu-keybadge.bad .emu-keytext { color: var(--err); }
+
+/* the Save states card (js/core/savestates.js) */
+.emu-states-row { display: flex; gap: 12px; min-width: 0; }
+.emu-slots { flex: 1 1 auto; height: 150px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-width: 0; }
+.emu-slotbtns { flex: 0 0 auto; gap: 6px; }
+.emu-slotbtns .btn { min-width: 92px; }

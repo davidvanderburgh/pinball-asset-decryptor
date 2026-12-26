@@ -30,12 +30,13 @@ def sources(name):
         return [os.path.join(HERE, RUNTIMES[name][0]), os.path.join(HERE, "padvm_health.h")]
     extra = [os.path.join(HERE, "pbio_fast.h"), os.path.join(HERE, "pbmodes.h"), os.path.join(HERE, "pbblocks.h"),
              os.path.join(HERE, "pbrules.h"),   # PAD-2366
-             os.path.join(HERE, "pb_feed.h"), os.path.join(HERE, "pb_lights.h"), os.path.join(HERE, "pbsounds.h"),
+             os.path.join(HERE, "pb_feed.h"), os.path.join(HERE, "pb_names.h"), os.path.join(HERE, "pb_lights.h"), os.path.join(HERE, "pbsounds.h"),
              os.path.join(HERE, "pbmix.h"), os.path.join(HERE, "pbgate.h"),   # PAD-2367
              os.path.join(HERE, "pb_stock.h"),      # PAD-2368
              os.path.join(HERE, "pb_hold.h"),       # PAD-2487
              os.path.join(HERE, "..", "jjp_emu", "lightshow.h"), os.path.join(HERE, "..", "jjp_emu", "jjp_feed.c"),
              os.path.join(HERE, "..", "jjp_emu", "mode_board.h"),   # PAD-2293
+             os.path.join(HERE, "..", "jjp_emu", "pad_names.h"),    # PAD-2467
              os.path.join(HERE, "..", "jjp_emu", "padclips.h"),
              os.path.join(HERE, "..", "jjp_emu", "blk_rt.h"),       # PAD-2392
              os.path.join(HERE, "..", "jjp_emu", "padlayout.h"),    # PAD-2372

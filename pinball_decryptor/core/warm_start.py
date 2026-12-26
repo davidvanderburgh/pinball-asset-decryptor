@@ -7,8 +7,8 @@ what a boot would be made of NOW, and :func:`decide` compares the two: "load"
 when nothing the game read while booting has changed, "boot" otherwise.
 
 This module knows no maker.  A platform's own adapter
-(``plugins/stern/warm_start.py`` for Spike 2, ``warm_start3.py`` for Spike 3) says which kind each file is
-and does the reading; here is only the rule.  Standard library alone: the rig
+(``plugins/stern/warm_start.py`` for Spike 2, ``warm_start3.py`` for Spike 3, ``warm_start1.py`` for
+Spike 1, ``plugins/cgc/warm_start.py`` for Chicago Gaming) says which kind each file is and does the reading; here is only the rule.  Standard library alone: the rig
 runs it with whatever Python its Linux has.
 
 Anything not known to be safe is a boot.  A wrong "boot" costs the seconds a

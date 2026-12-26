@@ -66,8 +66,9 @@ FORM_GROUPS = (
     ("Starts", ("start_on", "start_after", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once", "start_at")),
     ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "sound_like",
-                "music", "music_like", "game_sounds", "music_duck")),   # PAD-1982
-    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
+                "music", "music_like", "sound_by_mode", "game_sounds", "music_duck")),   # PAD-1982
+    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop",
+                           "video_end", "video_end_at")),   # PAD-2492
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
                 "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at",
@@ -100,7 +101,7 @@ DEFAULTS = {
     "lamp_color": "ffffff", "lamp_blink": "4", "title_color": "ffffff", "value_color": "ffdc00",
     "timer_color": "ffffff", "panel_color": "000000b0", "panel": "middle", "game_modes": "hold",
     "hold_multiballs": "yes", "sound_channel": "fanfare", "picture_at": "0 0 100 100",
-    "video_at": "0 0 100 100", "video_loop": "yes",
+    "video_at": "0 0 100 100", "video_loop": "yes", "video_end_at": "as the video",
     "coil_hold_on": "shots", "coil_holds": "off",
     "use_handicap": "yes", "handicap": "off", "difficulty": "off",   # PAD-2130
     "coop": "off",   # PAD-2137
@@ -162,6 +163,8 @@ LABELS = {
     "music": "Music (a file of ours, or one of the game's sounds)", "music_like": "Our music set like",
     "picture": "Picture (a file of ours)", "picture_at": "Picture box (x y w h, % of screen)",
     "video": "Video (a file of ours)", "video_at": "Video box (x y w h, % of screen)", "video_loop": "Video loops",
+    "video_end": "Video when it ends (a file of ours)", "video_end_at": "End video box (x y w h, % of screen)",
+    "sound_by_mode": "Sounds in other music modes",            # PAD-2492
     "game": "Game", "ingame_state": "Ball-in-play state", "background_modes": "Always-on game modes",
     "multiball": "Multiball", "multiball_on": "Multiball balls come on",
     "add_ball": "Add a ball on", "ball_save": "Ball save",
@@ -989,7 +992,7 @@ def runtime_path(iso):
     h = hashlib.sha256()
     h.update(("%s|%d|%d|" % (os.path.normcase(os.path.abspath(iso)), st.st_size, int(st.st_mtime))).encode())
     eng = os.path.join(os.path.dirname(os.path.dirname(tools_dir())), "pinball_decryptor", "core", "video_mode", "engine")
-    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_feed.c", "blk_rt.h", "mode_board.h", "padlayout.h", "buildmods.sh",
+    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_feed.c", "pad_names.h", "blk_rt.h", "mode_board.h", "padlayout.h", "buildmods.sh",
                                                    os.path.join("modes", "sdk", "jjp_mode.h"))]   # PAD-1384: its API too
     srcs += [os.path.join(eng, n) for n in ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c")]
     for src in srcs:                   # PAD-1674: the video mode engine it links

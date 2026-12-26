@@ -66,7 +66,7 @@ def test_the_helper_hands_it_to_the_write(tmp_path, monkeypatch, asked):
 def test_who_offers_it():
     assert {m.key: m.flash_full_check for m in FLASHERS
             if m.flash_full_check} == {
-        "stern": "card", "cgc": "card", "jjp": "stick"}
+        "stern": "card", "cgc": "card", "spooky": "card", "jjp": "stick"}
 
 
 @pytest.mark.parametrize("key, module, name, kwargs, arg, passed", [

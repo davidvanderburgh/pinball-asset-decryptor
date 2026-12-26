@@ -6,6 +6,7 @@ import { html, useEffect, useState, Modal, Button, Field, Check, Radio, Select, 
          Spinner, tip, cx, call, mediaUrl } from "../core/ui.js";
 import { MoveList } from "../core/movelist.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
+import { LayoutEditor } from "./modes_layout.js";
 
 const STOCK_TIP = "The timers, awards and shots of the modes the game shipped with. Pick a row, type a new value (or pick a shot) and press Set. Changes are saved with this project and put on the card by Write, like the Defaults tab. A timer that is an operator setting is the same number the Defaults tab shows (a machine still on the game's default takes the new one when it boots). A number the game works out in code, or one the game never uses in play, can't be changed here; the row says why. To rename a mode, edit its title on the Text tab.";
 
@@ -63,7 +64,7 @@ export function StockDialog({ s, onClose }) {
 // ------------------------------------------------------------------ the film cutter
 const FILM_TIP = "Cut this mode's clip, its sound or its screen's picture from a video file of your own (a film, an episode, anything): pick the video, a start time and a length (up to 30 seconds), and whether to keep its letterbox or fill the frame. The mode keeps only the cut (clip.mp4, end.wav, art.png), never the video.";
 const FILM_KEYS = ["film", "start", "length", "crop", "take_clip", "take_sound", "take_still",
-                   "sound_same", "sound_start", "sound_length", "still_at"];
+                   "sound_same", "sound_start", "sound_length", "still_at", "moment"];
 const pick = (film) => { const o = {}; for (const k of FILM_KEYS) o[k] = film[k]; return o; };
 
 // The dialog keeps its own copy of the fields and hands them over with each action, as the
@@ -74,6 +75,8 @@ export function FilmDialog({ film }) {
   useEffect(() => { setV((o) => Object.assign({}, o, { film: film.film })); }, [film.film]);
   const put = (k) => (x) => setV((o) => Object.assign({}, o, { [k]: x }));
   const busy = !!film.busy;
+  const o = film.options;   // PAD-2485: another maker's title: what it can take, and the moments its sound can be for
+  const off = (take) => (o && !o.takes[take].ok ? o.takes[take].why : "");
   const close = () => call("modes.film_close");
   return html`<${Modal} title="Cut from a video" icon="film" wide onClose=${close}
     footer=${html`<span class="grow"></span>
@@ -105,10 +108,13 @@ export function FilmDialog({ film }) {
 
       <label class="lbl">Take</label>
       <div class="row wrap">
-        <${Check} label="The clip" checked=${v.take_clip} onChange=${put("take_clip")} />
-        <${Check} label="The sound" checked=${v.take_sound} onChange=${put("take_sound")} />
-        <${Check} label="A picture" checked=${v.take_still} onChange=${put("take_still")} />
+        <${Check} label="The clip" disabled=${!!off("clip")} title=${off("clip")} checked=${v.take_clip} onChange=${put("take_clip")} />
+        <${Check} label="The sound" disabled=${!!off("sound")} title=${off("sound")} checked=${v.take_sound} onChange=${put("take_sound")} />
+        <${Check} label="A picture" disabled=${!!off("still")} title=${off("still")} checked=${v.take_still} onChange=${put("take_still")} />
       </div>
+
+      ${o && o.moments.length ? html`<label class="lbl">Sound plays</label>
+      <div class="row"><${Select} value=${v.moment} options=${o.moments} disabled=${!v.take_sound} onChange=${put("moment")} /></div>` : null}
 
       <label class="lbl">Sound</label>
       <div class="row wrap">
@@ -632,6 +638,15 @@ function RecordEditor({ rs, draft, setDraft, onCancel, onSave }) {
       <${Button} kind="primary" icon="save" disabled=${!draft.name.trim()} onClick=${onSave}>Save record<//>
     </div>
   </div>`;
+}
+
+// PAD-2507: a Spike 3 mode's screen, laid out on the display (webui/modes_s3_layout.py)
+export function ScreenLayoutDialog({ lay }) {
+  const close = () => call("modes.s3_layout_close");
+  return html`<${Modal} title=${`${lay.name}: its screen`} icon="modes" xwide onClose=${close}
+    footer=${html`<span class="small muted">Saved into the mode as you go.</span><span class="grow"></span><${Button} onClick=${close}>Done<//>`}>
+    <${LayoutEditor} lay=${lay} size=${lay.size} backdrops=${lay.backdrops || []} title="On the display" ns="s3"
+      hint=${lay.hint} onBrowse=${() => call("modes.s3_backdrop_browse")} /><//>`;
 }
 
 export function RecordsDialog({ s, onClose }) {

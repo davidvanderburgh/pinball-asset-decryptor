@@ -281,6 +281,26 @@ function QuietTimes({ quiet: q }) {
   </div>`;
 }
 
+// PAD-2470: Play Times' two times, its PIN and its minutes a day, set here and not on the machine: where Quiet Hours' are
+function PlayTimes({ play: p }) {
+  const hold = (e) => e.stopPropagation();
+  const put = (part) => call("svcmenu.set_play_times", ...["open", "close", "pin", "minutes"].map((n) => (n in part ? part[n] : p[n])));
+  const time = (n, label) => html`<input class="mm-val" type="time" value=${p[n]} aria-label=${label}
+      title=${label} onClick=${hold} onMouseDown=${hold} onChange=${(e) => put({ [n]: e.target.value })} />`;
+  // a PIN that is not four digits goes back to the kept one
+  const pin = (e) => { if (/^[0-9]{4}$/.test(e.target.value)) put({ pin: e.target.value }); else e.target.value = p.pin; };
+  return html`<div class="mm-quiet mm-play">
+    ${time("open", "When games can start without the PIN")} to ${time("close", "When a game starts to need the PIN")}
+    <span class="mm-play-pin">PIN <input class="mm-val" type="text" inputmode="numeric" maxlength="4" autocomplete="off" value=${p.pin} aria-label="PIN to start a game outside the play times"
+      title="Four digits, entered on the machine with the flipper buttons and Start. The right PIN starts one game."
+      onClick=${hold} onMouseDown=${hold} onChange=${pin} /></span>
+    <span class="mm-quiet-vol">up to <input class="mm-val" type="number" min="0" max=${p.minutes_max} step="5" value=${String(p.minutes)} aria-label="Minutes of play a day without the PIN"
+      title="Minutes of play a day before a game needs the PIN. 0: no daily limit."
+      onClick=${hold} onMouseDown=${hold} onChange=${(e) => put({ minutes: e.target.value })} /> min a day${p.minutes ? "" : " (no limit)"}</span>
+    ${p.open === p.close && html`<span class="mm-quiet-same">${p.minutes ? "Same two times: only the daily limit counts" : "Same two times: never asks for the PIN"}</span>`}
+  </div>`;
+}
+
 function Rows({ s, menu }) {
   const where = {};
   for (const p of (menu && menu.pages) || []) {
@@ -313,6 +333,7 @@ function Rows({ s, menu }) {
         </div>
         <span class="small muted">${placed ? `On ${placed}.${x.on && x.note ? " " + x.note : ""}` : why ? `Not on the card: ${why}.` : x.note}</span>
         ${x.quiet && x.on ? html`<${QuietTimes} quiet=${x.quiet} />` : null}
+        ${x.play && x.on ? html`<${PlayTimes} play=${x.play} />` : null}
       </div>`;
     })}
     ${menu ? html`<p class="small muted sm-count">${menu.sub_pages
@@ -765,7 +786,8 @@ function MenuMap({ lay, onOpen }) {
   let y = 0;
   const tiles = [], nodeY = {}, rootY = {}, bands = [];
   // PAD-2339: Quiet Hours' tile is taller, with its times and volume under its name
-  const tallOf = (k) => { const q = (info[k] || {}).quiet; return !q ? M.tileH : q.start === q.end ? 104 : 86; };
+  // PAD-2470: and Play Times' with its times, PIN and minutes
+  const tallOf = (k) => { const p = (info[k] || {}).play; if (p) return p.open === p.close ? 130 : 112; const q = (info[k] || {}).quiet; return !q ? M.tileH : q.start === q.end ? 104 : 86; };
   const putTiles = (keys, to) => { for (const k of keys) { tiles.push({ k, to, y, h: tallOf(k) }); y += M.row + tallOf(k) - M.tileH; } };
   const centre = (top) => top + (y - top - (M.row - M.tileH)) / 2 - M.pageH / 2;
   for (const r of ROOTS) {
@@ -999,6 +1021,7 @@ function MenuMap({ lay, onOpen }) {
     if (it.quiet && to !== "unused") {
       return html`${start}<${QuietTimes} quiet=${it.quiet} />`;
     }
+    if (it.play && to !== "unused") return html`${start}<${PlayTimes} play=${it.play} />`;     // PAD-2470
     // PAD-2068 (DoomWalrus666): the most the row offers on the machine, picked here (Practice Ball Save's seconds)
     if (!(it.mosts || []).length) return start;
     return html`${start}<select class="mm-val mm-most" value=${String(it.most)} disabled=${to === "unused"}

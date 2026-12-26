@@ -11674,6 +11674,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # parity: dispatch, Spike 3's quiet hours row is written by spike3_write
         quiet_menu = (_quiet_hours_job(reader, cancel, log)
                       if not _is_spike3(disk_f) and _SvM_f.QUIET_KEY in _SvM_f.on_keys(assets_dir) else None)
+        # PAD-2470: PLAY TIMES, when ticked and the game's clock and buttons can be read
+        # parity: dispatch, Spike 3's play times row is written by spike3_write
+        play_menu = (_play_times_job(reader, cancel, log)
+                     if not _is_spike3(disk_f) and _SvM_f.PLAY_KEY in _SvM_f.on_keys(assets_dir) else None)
         # PAD-2461: RACE YOUR BEST, when ticked and the game's scores and ball can be read
         # parity: PAD-2461 ships on Spike 2 first; Spike 3's ball in play is not read yet
         race_menu = (_race_best_job(reader, assets_dir, cancel, log)
@@ -11704,7 +11708,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                                           saved_menu,
                                                                           video_menu, bidle_menu, *battle_menus,
                                                                           flip_menu, show_menu,
-                                                                          timer_menu, hist_menu, quiet_menu, race_menu, msel_menu, psave_menu, pidle_menu)
+                                                                          timer_menu, hist_menu, quiet_menu, play_menu, race_menu, msel_menu, psave_menu, pidle_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
                     online_menu = _ph
@@ -11728,7 +11732,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                               diff_menu, hand_menu,
                                               theme_menu, image_menu, saved_menu, video_menu, bidle_menu, *battle_menus,
                                               cvd_menu, spk_menu, cap_menu, *look_menus, flip_menu,
-                                              show_menu, timer_menu, online_menu, hist_menu, quiet_menu, race_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
+                                              show_menu, timer_menu, online_menu, hist_menu, quiet_menu, play_menu, race_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
                                               *smenu_menus, *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
@@ -11749,6 +11753,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         flip_cfg = ""
         hist_cfg = ""
         quiet_cfg = ""                          # PAD-2339: QUIET HOURS' quiet.cfg
+        play_cfg = play_gfx = ""                # PAD-2470: PLAY TIMES' playtimes.cfg and its letters
         race_cfg = ""                           # PAD-2461: RACE YOUR BEST's race.cfg
         smenu_cfg = ""                          # Simon (2026-12-14): the start menu's startmenu.cfg
         msel_cfg = ""                           # PAD-2004: MODE SELECT's modeselect.cfg
@@ -11804,6 +11809,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 hist_cfg = _game_history_cfg(hist_menu, grow_work)
             if quiet_menu is not None and quiet_menu.ok:
                 quiet_cfg = _quiet_hours_cfg(quiet_menu, grow_work, assets_dir)   # PAD-2339
+            if play_menu is not None and play_menu.ok:
+                play_cfg, play_gfx = _play_times_cfg(play_menu, grow_work, assets_dir)   # PAD-2470
             if race_menu is not None and race_menu.ok:
                 race_cfg = _race_best_cfg(race_menu, grow_work, log)              # PAD-2461
             if msel_menu is not None and msel_menu.ok:
@@ -12207,7 +12214,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (bank_plan is not None and bank_plan.retired
                 and not (_modes_on or _clips_on or sound_modes_cfg or picture_cfg
                          or _attract_on or _coop_on or _idle_on or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on
-                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg or quiet_cfg or race_cfg
+                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg
                          or msel_cfg or smenu_cfg)):
             # PAD-1235: the earlier Write's runtime files would stay and play the
             # banks this build took the place of
@@ -12220,7 +12227,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (_modes_on or _clips_on or sound_modes_cfg or picture_cfg or _attract_on or _coop_on or _idle_on
                 or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg
                 or _scenes_on
-                or flip_cfg or hist_cfg or quiet_cfg or race_cfg or msel_cfg or smenu_cfg):
+                or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or msel_cfg or smenu_cfg):
             t0 = time.monotonic()
             if progress:
                 _step("features")
@@ -12248,7 +12255,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # BOOT MENU FLIPPER (or shared rows) with no other feature: none of the features names the
                 # game, so the card's own title does (the first Write of the row alone stopped here)
                 _menu_prof = None
-                if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or race_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
+                if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
                     from .clip_variants import project_title as _CV_pt
                     _menu_prof = _CV_pt(assets_dir, probe=True)
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
@@ -12349,7 +12356,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     battle_idle_setting=bidle_setting,                 # PAD-2078 round 6: BATTLE AUTO QUIT
                     battle_row_settings=battle_row_settings,           # PAD-2169: the battle's other rows
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
-                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or race_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
+                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
                     # PAD-723: a random clip in another of the title's bank scenes
                     read_card=lambda _rel: (lambda _n: bytes(reader.read_file_bytes(_n))
@@ -12372,6 +12379,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     with open(_lp(quiet_cfg), "a", encoding="utf-8", newline="\n") as _sf:
                         _sf.write("only\n")
                 mode_plan.quiet_file = quiet_cfg
+                if play_cfg and not (mode_list or code_list):   # PAD-2470: as quiet hours, above
+                    with open(_lp(play_cfg), "a", encoding="utf-8", newline="\n") as _sf:
+                        _sf.write("only\n")
+                mode_plan.playtimes_file, mode_plan.playtimes_gfx = play_cfg, play_gfx
                 if race_cfg and not (mode_list or code_list):
                     # PAD-2461: and so does a card whose only change of ours is the race against the best game
                     with open(_lp(race_cfg), "a", encoding="utf-8", newline="\n") as _sf:
@@ -12855,7 +12866,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
                 # Simon (2026-12-09): the service menu's own settings (settings.cfg: sub-pages, MORE SETTINGS)
                 # PAD-2339: and the quiet hours' and the start menu countdown's rows, which keep Insider Connected too
-                "service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "race_file", "startmenu_file")),
+                "service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "playtimes_file", "race_file", "startmenu_file")),
                 # (Simon, 2026-12-16: and the themes with a video look or music of their own)
                 "themes": ([scenes_sets["names"][n - 1] for n in sorted(
                     {n for per in (scenes_sets.get("scenes") or {}).values() for n in per}
@@ -15533,6 +15544,48 @@ def _quiet_hours_job(reader, cancel, log):
         return None
 
 
+class _PlayTimesMenu(_MusicModeMenu):
+    """PAD-2470: PLAY TIMES Off / On in the game's own service menu (:mod:`.play_times`), ticked on the Service menu
+    tab. On, a game outside the project's hours or past its minutes a day needs the PIN. Off to start with."""
+
+    KEY = "play_times"
+
+    def __init__(self, log, facts=None):
+        from . import play_times as _PT
+        super().__init__(_PT.MENU_VALUES, _PT.MENU_NAMES, log)
+        self.facts = facts                       # the game's clock function and its buttons
+
+    def wanted(self):
+        from . import play_times as _PT
+        return self.KEY, self.count, (), {"default": _PT.MENU_DEFAULT, "help_text": _PT.MENU_HELP,
+                                          "onoff": True}         # stored 0 / 1, shown Off / On
+
+    def done(self):
+        self.ok = True
+        self.log("Play times: PLAY TIMES is in the operator menu (%s), Off by default. On: a game outside the project's "
+                 "play times needs the PIN." % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Play times: PLAY TIMES could not be added to the operator menu (%s), so this card has no play "
+                 "times." % self.why, "warning")
+
+
+def _play_times_job(reader, cancel, log):
+    """PAD-2470: the PLAY TIMES row's job, or None (said in the log) for a game whose clock or buttons cannot be read."""
+    from . import play_times as _PT
+    _path, node = _game_program_path(reader, cancel)
+    try:
+        if node is None:
+            raise ValueError("the game's program was not found on this card")
+        return _PlayTimesMenu(log, _PT.facts(reader.read_file_bytes(node)))
+    except ValueError as exc:
+        _PlayTimesMenu(log).fail(exc)
+        return None
+
+
 class _RaceBestMenu(_MusicModeMenu):
     """PAD-2461: RACE YOUR BEST Off / On in the game's own service menu (:mod:`.race_best`), ticked on the Service menu
     tab. On, each game shows how far ahead of or behind the machine's best game it is. Off to start with."""
@@ -16037,6 +16090,13 @@ def _quiet_hours_cfg(menu, work, project):
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
         f.write(_QH.cfg_text(menu.setting.live, _Q.load(project), *menu.facts))
     return path
+
+
+def _play_times_cfg(menu, work, project):
+    """PAD-2470: PLAY TIMES' ``playtimes.cfg`` and its letters in *work* (:func:`.play_times.write`), their paths."""
+    from ...core import play_times as _P
+    from . import play_times as _PT
+    return _PT.write(_lp(work), menu.setting.live, _P.load(project), menu.facts)
 
 
 def _race_best_cfg(menu, work, log):
@@ -22081,86 +22141,18 @@ def _lowpass(samples, cutoff_hz, np, fs=44100.0):
 # REPLACED sound is compared against its pristine .orig snapshot (or, without
 # one, the stock population median) with plain-language flags.
 
-def _wav_profile(path, np):
-    """Waveform metrics for one WAV: duration, levels, edges, spectrum."""
-    import math
-    s = _load_wav(path, False, np)
-    n = len(s)
-    if n == 0:
-        return None
-    x = s.astype(np.float64)
-    peak = float(np.abs(x).max())
-    rms = float(np.sqrt((x ** 2).mean()))
-    dbfs = lambda v: -120.0 if v <= 0 else 20.0 * math.log10(v / 32768.0)
-
-    def first_above(frac):
-        i = np.flatnonzero(np.abs(x) >= frac * peak)
-        return (i[0] / 44.1) if len(i) else -1.0          # ms
-
-    def last_above(frac):
-        i = np.flatnonzero(np.abs(x) >= frac * peak)
-        return ((n - 1 - i[-1]) / 44.1) if len(i) else -1.0
-
-    # Whole-file spectrum (these are short callouts; decimate very long files
-    # to keep the FFT cheap).
-    xs = x if n <= 2 ** 21 else x[:: (n // 2 ** 20)]
-    S = np.abs(np.fft.rfft(xs * np.hanning(len(xs)))) ** 2
-    f = np.fft.rfftfreq(len(xs), 1 / 44100.0)
-    tot = max(float(S.sum()), 1e-9)
-    return {
-        "dur_s": round(n / 44100.0, 4),
-        "peak_dbfs": round(dbfs(peak), 1),
-        "rms_dbfs": round(dbfs(rms), 1),
-        "dc_counts": int(round(float(x.mean()))),
-        "lead5_ms": round(first_above(0.05), 1),
-        "lead50_ms": round(first_above(0.50), 1),
-        "tail5_ms": round(last_above(0.05), 1),
-        "centroid_hz": int((S * f).sum() / tot),
-        "pct_gt4k": round(float(S[f > 4000].sum()) / tot * 100.0, 1),
-        "pct_gt8k": round(float(S[f > 8000].sum()) / tot * 100.0, 1),
-    }
-
-
-_PROFILE_FIELDS = ["dur_s", "peak_dbfs", "rms_dbfs", "dc_counts", "lead5_ms",
-                   "lead50_ms", "tail5_ms", "centroid_hz", "pct_gt4k",
-                   "pct_gt8k"]
-
-
-def _profile_flags(rep, ref):
-    """Plain-language deviations of a replacement profile vs its reference."""
-    flags = []
-    if ref["lead5_ms"] >= 0 and rep["lead5_ms"] >= 0:
-        if rep["lead5_ms"] < 10.0 and ref["lead5_ms"] - rep["lead5_ms"] > 10.0:
-            flags.append("starts much hotter than stock (lead-in %.0fms vs "
-                         "%.0fms)" % (rep["lead5_ms"], ref["lead5_ms"]))
-    if rep["centroid_hz"] > max(2 * ref["centroid_hz"], 1500):
-        flags.append("much brighter than stock (centroid %dHz vs %dHz)"
-                     % (rep["centroid_hz"], ref["centroid_hz"]))
-    if rep["pct_gt8k"] > ref["pct_gt8k"] + 5.0:
-        flags.append("treble-heavy vs stock (%.1f%% vs %.1f%% above 8kHz)"
-                     % (rep["pct_gt8k"], ref["pct_gt8k"]))
-    if rep["peak_dbfs"] > ref["peak_dbfs"] + 6.0:
-        flags.append("much hotter peak than stock (%.1f vs %.1f dBFS)"
-                     % (rep["peak_dbfs"], ref["peak_dbfs"]))
-    if abs(rep["dc_counts"]) > 100:
-        flags.append("carries a DC offset (%+d counts)" % rep["dc_counts"])
-    return flags
-
-
 def audio_profile_report(assets_dir, log, progress=None):
-    """Characterize every ``idxNNNN.wav`` under *assets_dir* and write
+    """Characterize every ``idxNNNN.wav`` under *assets_dir* (measured and
+    compared by ``core.audio_profile``, every maker's since PAD-2486) and write
     ``audio_profile.csv`` beside the extract baseline.
 
     Returns ``(csv_path, n_sounds, n_replaced, n_flagged)``.  Replaced sounds
     (bytes differ from ``.checksums.md5``) are compared against their pristine
     ``.orig`` snapshot when one exists, else against the median profile of the
     unchanged (stock) population."""
-    import csv
-    import statistics
-
     import numpy as np
 
-    from ...core import staged_originals
+    from ...core import audio_profile, staged_originals
     from ...core.checksums import read_checksums
 
     baseline = read_checksums(assets_dir)
@@ -22199,64 +22191,20 @@ def audio_profile_report(assets_dir, log, progress=None):
         if prev is None or (changed and not prev[1]):
             by_idx[idx] = (path, changed)
 
-    rows = []
-    stock_profiles = []
-    n_rep = 0
-    items = sorted(by_idx.items())
-    for i, ((folder, idx), (path, changed)) in enumerate(items):
-        if progress:
-            progress(i, len(items), os.path.basename(path))
-        try:
-            prof = _wav_profile(path, np)
-        except Exception as e:
-            log("idx%04d: could not profile (%s)" % (idx, e), "warning")
-            continue
-        if prof is None:
-            continue
-        ref = None
-        if changed:
-            n_rep += 1
-            rel = rel_by_idx.get((folder, idx))
-            snap = staged_originals.snapshot_path(assets_dir, rel) if rel else None
-            if snap:
-                try:
-                    ref = _wav_profile(snap, np)
-                except Exception:
-                    ref = None
-        else:
-            stock_profiles.append(prof)
-        rows.append({"idx": idx, "file": os.path.basename(path) if folder in ("", "audio")
-                     else folder + "/" + os.path.basename(path),
-                     "status": "replaced" if changed else "stock",
-                     "prof": prof, "ref": ref})
-
-    # Population median as the fallback reference for snapshot-less edits.
-    pop_ref = None
-    if stock_profiles:
-        pop_ref = {k: statistics.median(p[k] for p in stock_profiles)
-                   for k in _PROFILE_FIELDS}
-
-    csv_path = os.path.join(assets_dir, "audio_profile.csv")
-    n_flagged = 0
-    with open(csv_path, "w", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh)
-        w.writerow(["idx", "file", "status"] + _PROFILE_FIELDS
-                   + ["stock_" + k for k in _PROFILE_FIELDS] + ["flags"])
-        for r in rows:
-            ref = r["ref"] or (pop_ref if r["status"] == "replaced" else None)
-            flags = _profile_flags(r["prof"], ref) if ref else []
-            if flags:
-                n_flagged += 1
-                log("idx%04d %s: %s" % (r["idx"], r["file"],
-                                        "; ".join(flags)), "warning")
-            w.writerow(["idx%04d" % r["idx"], r["file"], r["status"]]
-                       + [r["prof"][k] for k in _PROFILE_FIELDS]
-                       + [(r["ref"] or {}).get(k, "") for k in _PROFILE_FIELDS]
-                       + ["; ".join(flags)])
-    log("Audio profile written: %s (%d sounds, %d replaced, %d flagged)."
-        % (csv_path, len(rows), n_rep, n_flagged),
-        "success" if not n_flagged else "warning")
-    return csv_path, len(rows), n_rep, n_flagged
+    items = []
+    for (folder, idx), (path, changed) in sorted(by_idx.items()):
+        rel = rel_by_idx.get((folder, idx)) if changed else None
+        name = os.path.basename(path)
+        if folder not in ("", "audio"):
+            name = folder + "/" + name
+        items.append({
+            "key": "idx%04d" % idx, "name": "idx%04d %s" % (idx, name),
+            "file": name, "path": path, "changed": changed,
+            "snap": staged_originals.snapshot_path(assets_dir, rel) if rel
+            else None})
+    return audio_profile.report(
+        assets_dir, items, log, progress,
+        read=lambda p: (_load_wav(p, False, np), 44100))
 
 
 class _BodyOverlay:

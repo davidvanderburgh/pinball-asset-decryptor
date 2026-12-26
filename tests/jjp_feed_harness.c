@@ -6,6 +6,7 @@
  *   start | ball <player> | players <n> | score <player> <points> | scorehook | ballend | attract | diag | zero | left <n>
  *   | sleep <ms> | noattract (before anything: the title has no attract list, so the state says it) | state <n>
  *   | inplay <0|1> | result <player> <points> <won> <ms> <mode> (PAD-2293: a mode ended) | nocount <the same>
+ *   | names <1|plain> (before anything, PAD-2467: this host shows and speaks the names; what it would is on stdout)
  * At its end it waits till every report and event was sent (or 40 s).  Log lines go to stderr. */
 #define _GNU_SOURCE
 #include <pthread.h>
@@ -74,6 +75,30 @@ static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
 
 #include "../tools/jjp_emu/jjp_feed.c"
 
+/* PAD-2467: a host's frame loop and its voice loader */
+static int voice_here(int player, unsigned rev, const unsigned char *wav, unsigned len)
+{
+    unsigned at = 0, n = nm_wave(wav, len, &at);
+    printf("HERE %d %u %u\n", player, rev, n); fflush(stdout);
+    return n != 0;
+}
+static volatile int g_busy;
+static void *frames(void *x)
+{
+    int on = 0;
+    for (;;) {
+        struct names_do d;
+        names_step(g_busy, &d);
+        if (d.player && d.player != on) printf("BANNER %d %s\n", d.player, d.name);
+        if (!d.player && on) printf("BANNER off\n");
+        on = d.player;
+        if (d.speak) printf("VOICE %d %u\n", d.speak, d.rev);
+        fflush(stdout);
+        usleep(16000);
+    }
+    return x;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3) return 2;
@@ -87,6 +112,16 @@ int main(int argc, char **argv)
         if (n < 1 || w[0] == '#') continue;
         if (!strcmp(w, "noattract")) { no_attract = 1; continue; }
         if (!strcmp(w, "type")) { sscanf(line, "type %31s %63[^\n]", g_type, g_chal); continue; }
+        if (!strcmp(w, "names")) {
+            pthread_t t;
+            static char ask[32];
+            sscanf(line, "names %31s", ask);
+            names_on(ask, 1, 1);
+            names_voice_here = voice_here;
+            pthread_create(&t, NULL, frames, NULL);
+            continue;
+        }
+        if (!strcmp(w, "busy")) { g_busy = (int)a; continue; }
         if (!installed) { feed_install(argv[1]); installed = 1; if (!feed.armed) return 3; }
         if (!strcmp(w, "start")) { memset(g_score, 0, sizeof g_score); g_up = 1; g_players = 1; g_state = 5; run("HookGameStart_"); }
         else if (!strcmp(w, "players")) g_players = (int)a;

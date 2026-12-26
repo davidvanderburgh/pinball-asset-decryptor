@@ -81,7 +81,7 @@ if [ "$WHICH" != guest ]; then
     # -lEGL / -lX11 fail to link. libxcb comes in via libX11's DT_NEEDED.
     # padglhost.c declares every EGL/GLES/X11 entry point it uses itself, so
     # this needs the runtime libraries and no -dev packages at all.
-    gcc -std=gnu17 -O2 -Wall -Werror=implicit-function-declaration -I$PAD_STAGE \
+    gcc -std=gnu17 -O2 -pthread -Wall -Werror=implicit-function-declaration -I$PAD_STAGE \
       -o "$PAD_GLHOST_BIN" \
       "$PAD_STAGE/padglhost.c" -l:libEGL.so.1 -l:libX11.so.6
 

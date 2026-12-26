@@ -7,6 +7,12 @@ reads. The README has the short table; this page has the detail. How
 each tab works is in [Using the app](using-the-app.md), [Emulate](emulate.md)
 and [Multi-boot cards](multi-boot.md).
 
+## Mode tools on every maker
+
+- **Save, load and copy:** one mode, or all of a game's modes, goes into one file with the files it uses. Loading keeps the modes already there.
+- **Copy to another game:** keeps what the other game can use and lists what it left out.
+- **Cut from a video:** makes a mode's clip, sound or picture from a video file. The Big Lebowski and Alice Cooper take sound only.
+
 ## American Pinball
 
 - **Games:** 6 (Houdini, Oktoberfest, Hot Wheels, Legends of Valhalla, Galactic Tank Force, Barry-O's BBQ)
@@ -21,7 +27,8 @@ and [Multi-boot cards](multi-boot.md).
   a small header, and a single static key decrypts every title from 2020
   to 2024. Write re-zips the changed tree and encrypts it the same way.
 - **Emulate AP** plays a title from its `.pkg` on this PC (Legends of
-  Valhalla first), with a virtual playfield of lights and switches.
+  Valhalla first), with a virtual playfield of lights and switches. On a Mac
+  it runs in a container: see [On a Mac](emulate.md#on-a-mac).
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
 - **Practice and accessibility:** hold both flipper buttons in attract to play one
@@ -45,10 +52,14 @@ and [Multi-boot cards](multi-boot.md).
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
   GDRE Tools included. The app reads it natively.
 - **Emulate BoF** plays Dune, Winchester or Labyrinth on this PC, with the
-  cabinet switches in their own window.
+  cabinet switches in their own window. On a Mac it runs in a container: see
+  [On a Mac](emulate.md#on-a-mac).
 - **Default Settings** changes what a fresh machine starts with, such as
   free play, balls per game and the high-score names, for Labyrinth, Dune
   and Winchester. Bon Jovi's can be read but not changed.
+- **Custom modes** you make on the Modes tab go on the machine. For Dune and
+  Winchester, Write puts them into the update and you install it from a USB
+  stick as usual. For Labyrinth, they go on with a Multi-boot card.
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
 - **Multi-boot** (Labyrinth): the stock `.fun` and other builds become one
@@ -115,7 +126,8 @@ per scene, and needs libpinmame too.  You supply the ROMs.
   Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
   Settings, Compare, Emulate, Multi-boot, Modes, Video Modes, Network, Play
   Options, Visual Pinball
-- **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
+- **Inside the tabs:** Direct SD, Flash, Save card as image,
+  Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
 encryption. The app opens all three; you get the game's asset tree.
@@ -374,7 +386,8 @@ write the update again, or install the official update.
 
 **Emulate PB** plays Predator, Alien, ABBA and Queen from their update
 files on this PC, with a virtual playfield. Alien and Queen can also start
-from their restore `.iso`.
+from their restore `.iso`. On a Mac it runs in a container: see
+[On a Mac](emulate.md#on-a-mac).
 
 ## Sega (Whitestar DMD)
 
@@ -396,7 +409,7 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
   Video Modes, Network, Service Menu, Play Options, Start Menu, Expression
   Lights, Visual Pinball
-- **Inside the tabs:** Save card as image, Auto-transcribe, Music ID
+- **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in
   any container (Halloween alone has 242 `.webm`).
@@ -627,6 +640,8 @@ needed, so a PC with WSL but no distro can emulate.
 
 - **Write** keeps the `.bin` the same size and fixes its checksums, so it
   installs from the game's update screen like Stern's own.
+- **Copy to USB stick…** on the Write tab puts the built `.bin` on a stick
+  under Stern's own file name, and lists the DIP switch 8 steps to install it.
 - **All four sound-engine generations** work (24 titles, World Poker Tour
   to The Walking Dead); each was proven playing in PinMAME.
 - **No animation frames** on the 2006-2008 titles (World Poker Tour,

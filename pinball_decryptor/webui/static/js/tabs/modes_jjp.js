@@ -29,6 +29,7 @@ import { usedShots, formOf } from "./modes_views.js";
 import { LayoutEditor } from "./modes_layout.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
 import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
+import { ShareMenu, FilmButtons, ShareDialogs } from "./modes_share.js";   // PAD-2485
 import { useModeOrder } from "./modes_order.js";   // PAD-2263
 import { WatchStrip } from "./modes_watch.js";   // PAD-2392
 import { useFolders, NewFolderButton } from "./modes_groups.js";   // PAD-2264
@@ -293,6 +294,40 @@ function Lines({ k, kind, value }) {
     onBlur=${(e) => { if (e.target.value !== (value || "")) set(k, e.target.value); }}>${value || ""}</textarea>`;
 }
 
+// sound_by_mode (PAD-2492): <music mode> <which sound> <sound or file>, one a line; music mode 1 is the rows above
+const BY_MODE = [["sound_start", "Start sound"], ["sound_shot", "Shot sound"], ["sound_complete", "Completed sound"],
+  ["sound_end", "End sound"], ["music", "Music"]];
+function ByMode({ k, value, j, have }) {
+  const names = j.names || {}, modes = j.music_modes || [];
+  const saved = (value || "").split("\n").map((l) => { const w = words(l); return [w[0] || "", w[1] || "", w.slice(2).join(" ")]; }).filter((r) => r[0]);
+  const [fresh, setFresh] = useState(null);        // the row being added: a line needs its sound before it counts
+  useEffect(() => setFresh(null), [j.open]);
+  const save = (rows) => set(k, rows.map((r) => r.join(" ")).join("\n"));
+  const put = (i, r) => {
+    if (i < saved.length) { save(r ? saved.map((x, n) => (n === i ? r : x)) : saved.filter((_x, n) => n !== i)); return; }
+    if (r && r[2]) { setFresh(null); save(saved.concat([r])); } else setFresh(r);
+  };
+  const top = Math.max(modes.length, 2, ...saved.map((r) => parseInt(r[0], 10) || 0));
+  const modeOpts = Array.from({ length: top - 1 }, (_x, n) => ({ value: String(n + 2), label: modes[n + 1] || "Music mode " + (n + 2) }));
+  const add = () => {
+    const taken = new Set(saved.map((r) => r[0] + " " + r[1]));
+    for (const m of modeOpts) for (const [s] of BY_MODE) if (!taken.has(m.value + " " + s)) { setFresh([m.value, s, ""]); return; }
+  };
+  return html`<div class="col jjpm-bymode" style="gap:6px">
+    ${saved.concat(fresh ? [fresh] : []).map((r, i) => html`<div class="row wrap jjpm-parts" key=${i}>
+      <${Select} sm value=${r[0]} options=${modeOpts} onChange=${(v) => put(i, [v, r[1], r[2]])} />
+      <${Select} sm value=${r[1]} options=${BY_MODE.map(([v, label]) => ({ value: v, label }))}
+        onChange=${(v) => put(i, [r[0], v, v === "music" && !(names.sound_file || []).includes(r[2]) ? "" : r[2]])} />
+      <${NamePick} k=${k} value=${r[2]} names=${r[1] === "music" ? names.sound_file : names.sound_or_file} sound have=${have}
+        title=${r[1] === "music" ? "The sound files of yours in this game's mode folder" : "The game's sounds, or a sound file of yours in this game's mode folder"}
+        onSet=${(v) => put(i, v ? [r[0], r[1], v] : null)} />
+      ${r[2] ? null : html`<button type="button" class="jjpm-x" ...${tip("Take it out")} onClick=${() => put(i, null)}>×</button>`}
+    </div>`)}
+    <div><${Button} size="xs" disabled=${!!fresh || saved.length >= 16} title="Give this mode another sound or song in one of your music modes. The rows above play in every other one."
+      onClick=${add}>Add a sound<//></div>
+  </div>`;
+}
+
 // one key of a mode (or of title.cfg: prefix "title:")
 function Row({ k, prefix = "", meta, value, j, have }) {
   // an empty key of a mode takes Every mode of this game's value, else the runtime's default
@@ -303,7 +338,11 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   const word = (c) => (m.words || {})[c] || c;       // a choice in plain words, where the row has them
   let input;
   if (BALL_COIL.has(m.kind)) input = html`<${BallCoil} k=${key} kind=${m.kind} value=${value} j=${j} />`;
-  else if (LINES[m.kind]) input = html`<${Lines} k=${key} kind=${m.kind} value=${value} />`;
+  else if (m.kind === "sound_by_mode") {
+    // only a project with music modes of its own has another one to give a sound to
+    if (!value && (j.music_modes || []).length < 2) return null;
+    input = html`<${ByMode} k=${key} value=${value} j=${j} have=${have} />`;
+  } else if (LINES[m.kind]) input = html`<${Lines} k=${key} kind=${m.kind} value=${value} />`;
   else if (m.kind === "switches") input = html`<${NamePick} k=${key} value=${value} names=${names.switches} multi title="The game's switches" />`;
   else if (m.kind === "lamps") input = html`<${NamePick} k=${key} value=${value} names=${names.lamps} multi title="The game's lamps (lp_) and lamp groups (ls_)" />`;
   else if (m.kind === "events") input = html`<${NamePick} k=${key} value=${value} names=${names.events || []} multi title="The game's own events (its hook lists)" />`;
@@ -432,7 +471,7 @@ function NewJjpMode({ j, onClose, kinds = JJP_KINDS }) {
       : ["It starts from this game's starter picks.", "Fill in the boxes: every name is picked from the game's own."],
     video: ["It opens on the Video modes tab: add phases, pictures and sounds there, and play it with the keyboard.",
             "It starts when a ball goes into " + (((j.video_place || {}).holders || [])[0] || "a VUK or scoop") + ", held there while it plays; its Settings page changes what starts it.",
-            "Its third button is this cabinet's " + ((j.video_place || {}).button === "START" ? "Start button (there is no Action button)" : "Action button") + ", and its prompts say so."],
+            "Its third button is this cabinet's " + ({ START: "Start button (there is no Action button)", LAUNCH: "Launch button" }[(j.video_place || {}).button] || "Action button") + ", and its prompts say so."],
   }[kind] || [];
   const footer = !k ? html`<span class="grow"></span><${Button} onClick=${onClose}>Cancel<//>`
     : html`<${Button} kind="ghost" icon="left" onClick=${() => setKind("")}>Back<//><span class="grow"></span>
@@ -470,7 +509,7 @@ function SpkNewVideo({ j, full }) {
   if (!open) {
     return html`<${Button} size="sm" icon="play" disabled=${full}
       title=${full ? "A game takes 24 custom modes" : "A short video game on the screen, played with the flipper buttons and " +
-        ((j.video_place || {}).button === "START" ? "Start" : "Action") + " while the ball is held"}
+        ({ START: "Start", LAUNCH: "Launch" }[(j.video_place || {}).button] || "Action") + " while the ball is held"}
       onClick=${() => setOpen(true)}>New video mode<//>`;
   }
   return html`<div class="row nw" style="gap:6px;width:100%">
@@ -527,7 +566,8 @@ function ModeList({ j, onNew }) {
         <${Button} size="sm" disabled=${!j.open || full} onClick=${() => call(R("duplicate"))}>Duplicate<//>
         <${Button} size="sm" kind="ghost" disabled=${!j.open} onClick=${() => { const place = NS + ":" + j.label, fn = j.open; Promise.resolve(call(R("delete"))).then((gone) => { if (gone) keepFolds(place, fn, []); }); }}>Delete<//>
       </div>
-      ${j.ns === "spk" || j.ns === "pb" || j.ns === "bof" ? html`<div class="row wrap" style="gap:6px;margin-top:6px"><${SpkNewVideo} j=${j} full=${full} /></div>` : null}
+      ${["spk", "pb", "bof", "apm", "dpm"].includes(j.ns) ? html`<div class="row wrap" style="gap:6px;margin-top:6px"><${SpkNewVideo} j=${j} full=${full} /></div>` : null}
+      <div style="margin-top:6px"><${ShareMenu} j=${j} ns=${NS} full=${full} /></div>
       <div style="margin-top:8px"><${Button} size="xs" kind="ghost" icon="folder" title=${j.folder} onClick=${() => call(R("reveal"), "folder")}>Open the mode folder<//></div>
       <${Packs} j=${j} full=${full} />
     </div>
@@ -536,7 +576,7 @@ function ModeList({ j, onNew }) {
 }
 
 // PAD-1515: the places the layout editor sets are not form rows: the editor shows their numbers
-const MODE_PLACES = new Set(["panel", "panel_at", "title_at", "value_at", "timer_at", "picture_at", "video_at", "progress_at"]);
+const MODE_PLACES = new Set(["panel", "panel_at", "title_at", "value_at", "timer_at", "picture_at", "video_at", "video_end_at", "progress_at"]);
 const TITLE_PLACES = new Set(["panel", "panel_at", "title_at", "value_at", "timer_at", "game_type_at", "game_type_picture_at",
   "game_type_title_at", "game_type_lines_at", "game_type_hint_at", "screen_move", "screen_hide"]);
 
@@ -578,14 +618,16 @@ function FormGroups({ j, have }) {
   const editor = j.layout && j.layout.mode;
   // a group whose every key the title cannot do (Picture and video on Alice Cooper and the pinHeck
   // DMD games, PAD-1469) is not drawn at all
-  return (j.groups || []).filter((g) => g.keys.length).map((g) => html`<div class="jjpm-group" key=${g.title}>
+  const groups = (j.groups || []).filter((g) => g.keys.length);
+  const pic = groups.find((g) => g.keys.includes("video") || g.keys.includes("picture"));   // PAD-2485: the film's buttons go under it
+  return groups.map((g) => html`<div class="jjpm-group" key=${g.title}>
     <div class="jjpm-gt">${g.title}</div>
     ${editor && g.keys.includes("panel_at") ? html`<${ModeLayout} j=${j} screen="mode" title="Its screen"
       hint="Its panel, title, total and timer, and its picture and video, over the game's screen: drag them where you want them." />` : null}
     ${g.keys.filter((k) => !(editor && MODE_PLACES.has(k))).map((k) => html`<${Row} key=${k} k=${k} meta=${meta[k]} value=${f[k]} j=${j} have=${have} />`)}
     ${editor && g.keys.includes("progress_at") ? html`<${ModeLayout} j=${j} screen="progress" title="Its progress board"
       hint="Each progress picture's place: in the shared box, or a box of its own." />` : null}
-  </div>`);
+  </div>${g === (pic || groups[groups.length - 1]) ? html`<${FilmButtons} j=${j} ns=${NS} />` : null}`);
 }
 
 // PAD-1384: the pages of a blocks or C++ mode; a form mode is its Settings. PAD-2221: and every kind's Notes, last.
@@ -651,14 +693,14 @@ function JjpVideo({ j }) {
     </div>
     <div class="jjpm-vm-facts">
       <div><span class="jjpm-lbl">Buttons</span><span>Left flipper, right flipper and ${pl.button === "START"
-        ? html`<b>Start</b> <span class="muted">(this cabinet has no Action button: the prompts say START)</span>` : html`<b>Action</b>`}</span></div>
+        ? html`<b>Start</b> <span class="muted">(this cabinet has no Action button: the prompts say START)</span>` : html`<b>${pl.button === "LAUNCH" ? "Launch" : "Action"}</b>`}</span></div>
       <div><span class="jjpm-lbl">The ball</span><span>Held where it went in (${(j.form || {}).start || "its start switch"}), the flippers off, until the game is won or lost${(j.form || {}).video_hold
         ? html` <span class="muted">(held in ${j.form.video_hold})</span>` : null}</span></div>
       <div><span class="jjpm-lbl">Screens</span><span>Made on 1360×768; drawn on ${screens || "the game's screen"} at one scale, centered</span></div>
       <div><span class="jjpm-lbl">Built</span><span>${b ? html`${b.pictures} pictures, ${b.sounds} sounds, ${b.clips} clips, ${Math.round((b.pack_bytes || 0) / 1024)} KB of game: goes on the game with ${spkLike(j.ns) ? "Build, Write or Try it" : j.ns === "pb" ? "the custom modes, in the same update" : "Build or the stick"}`
         : html`<span class="muted">not yet: Check builds it</span>`}</span></div>
       ${j.ns === "pb" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the game's own screen program, frame by frame, in place of its screen until the play ends</span></div>` : null}
-      ${j.ns === "spk" || j.ns === "bof" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the engine itself, frame by frame, over the game's screen (the same game the editor plays)</span></div>` : null}
+      ${["spk", "bof", "apm", "dpm"].includes(j.ns) ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the engine itself, frame by frame, over the game's screen (the same game the editor plays)</span></div>` : null}
     </div>
   </div>`;
 }
@@ -912,6 +954,7 @@ export function JjpModes({ s }) {
       </div>` : null}
     ${newMode ? html`<${NewJjpMode} j=${j} onClose=${() => setNewMode(false)} />` : null}
     ${sheet && s.sheet ? html`<${RulesSheetDialog} s=${s} onClose=${() => setSheet(false)} />` : null}
+    <${ShareDialogs} s=${s} ns=${NS} />
   </div>`;
 }
 
@@ -1033,5 +1076,6 @@ function MakerModes({ s, ns }) {
       </div>` : null}
     ${newMode ? html`<${NewJjpMode} j=${j} kinds=${ns === "bof" ? BOF_KINDS : spkLike(ns) ? SPK_KINDS : PB_KINDS} onClose=${() => setNewMode(false)} />` : null}
     ${sheet && s.sheet ? html`<${RulesSheetDialog} s=${s} onClose=${() => setSheet(false)} />` : null}
+    <${ShareDialogs} s=${s} ns=${NS} />
   </div>`;
 }

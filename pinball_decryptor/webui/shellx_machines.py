@@ -76,6 +76,7 @@ class MachinesMixin:
 
     def _machines_init(self):
         self._mach_token = 0
+        self._mach_looking, self._mach_unread = False, set()    # PAD-2483: cards being read for their games
         self._mach_checking = False
         self._mach_open = False
         self._mach_last = ([], False, [])
@@ -154,6 +155,51 @@ class MachinesMixin:
         self._machines_set()
         if self._mach_open:
             self._machines_probe()
+            self._machines_look()
+
+    def _machines_look(self):
+        """PAD-2483: read the games on the rows' cards that nobody has read yet, one file at a time, while the page
+        is open; each row takes its names and pictures as they come."""
+        from . import card_preview, multi_games
+        if self._mach_looking or card_preview.rig_off():
+            return
+        want = [(r["mfr"], r["card"]) for r in self._mach_last[0]
+                if r["card"] and not r["card_missing"] and not r["games"] and r["card"] not in self._mach_unread]
+        if not want:
+            return
+        self._mach_looking = True
+
+        def work():
+            try:
+                for mfr, card in want:
+                    if not self._mach_open:
+                        break
+                    got = {}
+                    platform = multi_games.platform_of(mfr, card)
+                    if platform not in ("", "stern"):   # parity: dispatch, a Spike 2 card was read with its row
+                        try:
+                            got = multi_games.look(card, platform)
+                        except Exception as e:          # noqa: BLE001 - the row keeps its plain icon
+                            log.info("no games read from %s: %s", card, e)
+                    self.ctx.loop.post(self._machines_looked, mfr, card, bool(got))
+            finally:
+                self.ctx.loop.post(self._machines_look_done)
+
+        threading.Thread(target=work, name="pad-machine-games", daemon=True).start()
+
+    def _machines_looked(self, mfr, card, many):
+        self._mach_unread.add(card)     # asked: not again until the page opens again
+        if not many:
+            return
+        games, art = _card_games(mfr, card)
+        rows = [dict(r, games=games, art=art) if r["card"] == card else r for r in self._mach_last[0]]
+        self._mach_last = (rows,) + tuple(self._mach_last[1:])
+        self._machines_set()
+
+    def _machines_look_done(self):
+        self._mach_looking = False
+        if self._mach_open:
+            self._machines_look()       # a machine added meanwhile
 
     def _mach_remember_waiting(self, address, shown):
         """PAD-2215: a card read of the machine at *address* keeps the update it holds (or that it holds none) on
@@ -528,6 +574,7 @@ class MachinesMixin:
     def machines_open(self):
         """My machines' own page; Getting started closes (one page over the app at a time)."""
         self._mach_open = True
+        self._mach_unread.clear()
         if getattr(self, "_gs_open", False):
             self.getting_started_close()
         if getattr(self, "_games_open", False):
@@ -685,9 +732,7 @@ class MachinesMixin:
                "waiting": m.get("waiting") or None}
         # PAD-1632 (David: "I want this icon to be more informative ... if it's a multi-boot show it as such, or
         # if it's a single game, show its splash screen"): the games on the card, and a small picture of each
-        # parity: gap, not ported yet: game list and pictures on other makers' machine cards
-        row["games"] = _games(card) if mfr == "stern" and not row["card_missing"] else []
-        row["art"] = _art(card) if row["games"] else []
+        row["games"], row["art"] = _card_games(mfr, card) if not row["card_missing"] else ([], [])
         row.update(self._backup_fields(m))
         if info and code_watch.has_source(mfr):
             # PAD-2443: Stern numbers a title's Spike 3 builds apart from its Spike 2 ones
@@ -1651,6 +1696,19 @@ def _art(card):
         return []
     from . import card_preview
     return card_preview.thumbs(card)
+
+
+def _card_games(mfr, card):
+    """``(names, small pictures)`` of the games on the card.  A Spike 2 card is read here; any other maker's file
+    only says what webui/multi_games.py has kept, since reading it takes seconds (PAD-2483:
+    :meth:`MachinesMixin._machines_look` reads it while the page is open)."""
+    from . import multi_games
+    platform = multi_games.platform_of(mfr, card)
+    if platform == "stern":     # parity: dispatch, a Spike 2 card is read straight off its partitions
+        games = _games(card)
+        return games, _art(card) if games else []
+    got = multi_games.cached(card, platform) or {}
+    return list(got.get("titles") or []), [] if os.environ.get("PAD_UI_NO_ART") else list(got.get("thumbs") or [])
 
 
 def _multi(card):

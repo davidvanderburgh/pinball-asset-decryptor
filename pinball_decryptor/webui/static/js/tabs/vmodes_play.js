@@ -860,7 +860,7 @@ const T = {
 export function VideoModePlayer({ s, onClose, startCard }) {
   // PAD-1674: on a JJP title with no Action button its third button is Start (the prompts say START); the player's own
   // play-again button, Start on a Stern cabinet, is then called Again so the two never share a name
-  const third = s.place && s.place.button === "START" ? "Start" : "Action";
+  const third = { START: "Start", LAUNCH: "Launch" }[(s.place || {}).button] || "Action";
   const again = third === "Start" ? "Again" : "Start";
   const [info, setInfo] = useState(null);
   const [err, setErr] = useState("");

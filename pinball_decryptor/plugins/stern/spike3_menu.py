@@ -225,8 +225,18 @@ def quiet_refusal(raw):
     return ""
 
 
+def play_rows(project, raw=None):
+    """PAD-2470: PLAY TIMES when the Service menu tab ticks it; with the game program *raw*, only where the game's clock
+    and buttons can be found in it (:func:`.play_times.refusal` says why not)."""
+    from . import play_times as PT, service_menu as SvM
+    if SvM.PLAY_KEY not in SvM.on_keys(project) or raw is not None and PT.refusal(raw):
+        return []
+    return [(MS.PLAY_TIMES, PT.MENU_VALUES, (), {"default": PT.MENU_DEFAULT, "help_text": PT.MENU_HELP,
+                                                 "onoff": True})]           # stored 0 / 1, as the runtime reads it
+
+
 def quiet_no_port(project):
-    """Why nothing on *project*'s card would act on the QUIET HOURS row, "" when the runtime goes on it: the plan needs
+    """Why nothing on *project*'s card would act on the QUIET HOURS or PLAY TIMES row, "" when the runtime goes on it: the plan needs
     the build's port, and without one the row would sit in the menu doing nothing."""
     from .clip_variants import project_title
     if project_title(project, probe=True) is None:
@@ -354,6 +364,7 @@ def more_rows(project, raw=None):
             + ([_video_row()] if video_row_asked(project) else [])
             + ([_history_row()] if history_row_asked(project) else [])
             + quiet_rows(project, raw)
+            + play_rows(project, raw)
             + practice_rows(project, raw)
             + start_rows(project, raw)
             + battle_rows(project)
@@ -533,6 +544,8 @@ _LEFT = {
                       "its games; Machine care turns that off."),
     MS.QUIET_HOURS: ("Quiet hours: QUIET HOURS could not be added to the operator menu (%s), so this card has no quiet "
                      "hours."),                                                     # PAD-2415
+    MS.PLAY_TIMES: ("Play times: PLAY TIMES could not be added to the operator menu (%s), so this card has no play "
+                    "times."),                                                      # PAD-2470
     MS.MODE_SELECT: ("Practice mode: PRACTICE MODE could not be added to the operator menu (%s), so the card has no "
                      "practice mode."),
     MS.PRACTICE_SAVE: ("Practice mode: PRACTICE BALL SAVE could not be added to the operator menu (%s), so practice "
@@ -565,6 +578,7 @@ _DOES = {
                      "stops recording.",
     MS.QUIET_HOURS: "Off by default. On: the machine turns itself down between the two times you picked, with the "
                     "knocker and shaker off.",
+    MS.PLAY_TIMES: "Off by default. On: a game outside the play times you picked needs the PIN.",
     MS.MODE_SELECT: "On by default. On: the start menu can begin any of the game's modes, and a practice game sends "
                     "nothing to Insider Connected. Off: the start menu has no Practice entry.",
     MS.PRACTICE_SAVE: "Off by default. It adds seconds to the ball save of each practice ball.",
@@ -676,6 +690,14 @@ def plan(project, reader, work, log=None, image_names=(), theme_names=()):
         if why:
             left(why, [MS.QUIET_HOURS])
             wanted = [w for w in wanted if w[0] != MS.QUIET_HOURS]
+            if not wanted:
+                return None
+    if MS.PLAY_TIMES in [w[0] for w in wanted]:         # PAD-2470: only where the clock and the buttons are found
+        from . import play_times as PT
+        why = PT.refusal(raw) or quiet_no_port(project)
+        if why:
+            left(why, [MS.PLAY_TIMES])
+            wanted = [w for w in wanted if w[0] != MS.PLAY_TIMES]
             if not wanted:
                 return None
     asked = {w[0] for w in wanted} & {MS.CUSTOM_MENUS, MS.MENU_COUNTDOWN}

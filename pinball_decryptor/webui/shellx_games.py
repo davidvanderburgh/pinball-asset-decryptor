@@ -12,7 +12,7 @@ import logging
 import os
 import threading
 
-from . import compat
+from . import compat, emulate_tabs
 from .rpc import rpc
 from .shellx_common import reveal_in_file_manager
 
@@ -21,7 +21,8 @@ log = logging.getLogger(__name__)
 #: settings.json: the name a creator registered their last game under
 CREATOR_SETTING = "custom_game_creator"
 
-_IMAGE_TYPES = [("Games and card images", "*.padgame *.raw *.img *.iso *.bin *.upd *.fun *.pkg"),
+_IMAGE_TYPES = [("Games and card images", "*.padgame *.raw *.img *.iso *.bin *.upd *.fun *.pkg "
+                "*.zip *.prg *.beetlejuice *.scooby *.ed *.looney"),
                 ("All files", "*.*")]
 
 
@@ -56,14 +57,13 @@ class GamesMixin:
         mfr = self._games_mfr(g["maker"])
         image = g.get("image") or ""
         here = bool(image) and os.path.isfile(image)
-        caps = getattr(mfr, "capabilities", None)
         return {"id": g["id"], "title": g["title"], "creator": g["creator"], "version": g["version"],
                 "about": g["about"] or listed.get("about", ""), "page": g["page"] or listed.get("page", ""),
                 "maker": getattr(mfr, "display", g["maker"]), "base": g["base"],
                 "mine": bool(g.get("mine")), "image": image, "here": here,
-                "flash": here and bool(getattr(caps, "flash_image", False)),
-                # parity: gap, the other makers' Emulate tabs pick their game in their own ways
-                "emulate": here and g["maker"] == "stern" and g["era"] in ("", "spike2"),
+                "flash": here and mfr is not None and mfr.flash_offered(image),
+                "emulate": here and mfr is not None
+                and emulate_tabs.place(g["maker"], g["era"], image) is not None,
                 "dots": g.get("dots")}
 
     def _games_publish(self):
@@ -240,25 +240,25 @@ class GamesMixin:
 
     @rpc
     def games_emulate(self, gid):
-        """Emulate: the Emulate tab, with the game's image picked."""
+        """Emulate: its maker's Emulate tab, with the game's file picked."""
         g = self._games_find(gid)
         if not g or not os.path.isfile(g.get("image") or ""):
             return False
-        app, mfr = self.app, self._games_mfr("stern")
-        # parity: gap, the other makers' Emulate tabs pick their game in their own ways
-        if mfr is None or g["maker"] != "stern":
+        app, mfr = self.app, self._games_mfr(g["maker"])
+        place = emulate_tabs.place(g["maker"], g["era"], g["image"])
+        if mfr is None or place is None:
             return False
+        tab, era = place
         if self.window._running:
             compat.messagebox.showinfo("Busy", "Finish or cancel the current operation first.")
             return False
         if app._current_mfr is not mfr:
             app._on_manufacturer_change(mfr)
-        # parity: dispatch, the Emulate button is offered on Spike 2 images only, so their era is picked
-        if getattr(mfr, "current_era", "") != "spike2":
-            self.window.set_era("spike2")
-        self.window.emulate_card_var.set(g["image"])
+        if era and getattr(mfr, "current_era", "") != era:
+            self.window.set_era(era)
+        emulate_tabs.pick(self.window, g["maker"], era, g["image"])
         self.games_close()
-        self.window.select_tab("emulate")
+        self.window.select_tab(tab)
         return True
 
     @rpc

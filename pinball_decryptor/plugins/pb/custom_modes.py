@@ -36,8 +36,9 @@ FORM_GROUPS = (
     ("Starts", ("start_on", "start_after", "in_place_of", "inside", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once", "start_at", "game_type")),
     ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music",
-                "game_sounds", "music_duck")),            # PAD-2367
-    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop", "hud")),
+                "sound_by_mode", "game_sounds", "music_duck")),            # PAD-2367
+    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop",
+                           "video_end", "video_end_at", "hud")),   # PAD-2492
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
                 "panel_color", "panel_at", "title_at", "value_at", "timer_at")),   # PAD-2367: places

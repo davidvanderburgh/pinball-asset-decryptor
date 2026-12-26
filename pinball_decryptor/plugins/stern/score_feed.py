@@ -285,6 +285,8 @@ FIELDS = (
     ("insider", "array of strings or null",
      "each player's Insider Connected account id (8-4-4-4-12 hex, the same every game); null for a player who was "
      "not logged in"),
+    ("names", "array of strings", "only when names were typed on the phone page: each player's, player 1 first "
+     "(\"\" for one without a name)"),
     # PAD-1479: online co-op - only when the card plays in a campaign (the Network tab's Online co-op)
     ("campaign", "string", "online co-op only: the campaign the machine plays in"),
     ("team", "string", "online co-op only: the machine's team in it (\"\" when the campaign has none)"),
@@ -298,6 +300,7 @@ FIELDS = (
 SAMPLE = {"source": "PAD score feed", "game": "Godzilla Premium/LE 1.16", "port": "godzilla_le 1.16",
           "game_number": 3, "game_type": "challenge", "challenge": "King of the Monsters", "time": 1794510083, "players": 2, "scores": [123456780, 98765430],
           "insider": ["3f2a9c1e-5b7d-4e20-8a61-0c9d2b4f7e13", None],
+          "names": ["Ann", "Bob"],
           "campaign": "Kaiju War", "team": "Team Godzilla", "machine": "Dave's basement", "key": "monster-island",
           "counts": {"cities_saved": 2}}
 #: what the server answers, and what the machine does when it does not
@@ -365,16 +368,19 @@ LIVE_FIELDS = (
     ("player", "integer", "the player up, 1 to 4 (0 between games)"),
     ("ball", "integer", "that player's ball: 1, 2, 3... (an extra ball counts on)"),
     ("scores", "array of integers", "every player's score now, player 1 first"),
+    ("names", "array of strings", "only when names were typed on the phone page: each player's, player 1 first "
+     "(\"\" for one without a name)"),
     ("mode", "string", 'mode_start and mode_end only: the mode\'s name ("Multiball" and "Bonus" for those)'),
     ("kind", "string", 'mode_start and mode_end only: "card" (a mode of your card), "game" (one of the game\'s own '
      'modes, on a card with modes), "multiball" or "bonus"'),
 )
 LIVE_SAMPLE = {"source": "PAD score feed", "event": "mode_start", "seq": 42, "game": "Godzilla Premium/LE 1.16",
                "game_number": 3, "ms": 812345, "time": 1794510083, "players": 2, "player": 2, "ball": 1,
-               "scores": [12345670, 2210500], "mode": "Multiball", "kind": "multiball"}
+               "scores": [12345670, 2210500], "names": ["Ann", "Bob"], "mode": "Multiball", "kind": "multiball"}
 LIVE_ANSWER = ("Live events are posted one at a time, the same way, and never tried again: answer with a 2xx status "
                "within 1.5 s. One not taken is dropped and the next ones wait 5 s, so a slow or absent server never "
-               "holds the game; seq shows the gap. A post without \"event\" is the game's report, as above.")
+               "holds the game; seq shows the gap. A post without \"event\" is the game's report, as above. The body is only "
+               "read for the players' names, which PAD's own phone page sends; answer 204 when you have none.")
 #: the sample overlay the tab saves (tools/spike2_emu/modes/sdk/examples/score_feed_overlay)
 OVERLAY_FILES = ("overlay_server.py", "overlay.html", "README.md")
 OVERLAY_TIP = ("Saves a small server and an overlay page for OBS (a Browser source) or any browser on a second "

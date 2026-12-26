@@ -115,14 +115,14 @@ def test_which_card_names_which_title(tmp_path):
     assert BM.label_for_card(str(other)) == ""
 
 
-def test_only_labyrinth_takes_modes_to_the_machine(monkeypatch):
+def test_every_title_takes_modes_to_the_machine(monkeypatch):
     real = BM.load_port
     monkeypatch.setattr(BM, "load_port", lambda label: {"game": "labyrinth", "title": "Labyrinth"}
                         if label.startswith("labyrinth") else real(label))
-    assert BM.on_machine("labyrinth-2026.01.30") and not BM.on_machine(WIN)
-    assert BM.build_why("labyrinth-2026.01.30") == ""
-    why = BM.build_why(WIN)
-    assert why == "Winchester Mystery House's machine can't take PAD's modes yet. Try them here in the emulator."
+    assert BM.on_machine("labyrinth-2026.01.30") and BM.on_machine(WIN)
+    assert BM.route("labyrinth-2026.01.30") == "folder" and BM.route(WIN) == "update"
+    assert BM.build_why("labyrinth-2026.01.30") == BM.build_why(WIN) == ""
+    assert "install the stock update" in BM.install_note(WIN)
     assert "Custom modes" in BM.install_note("labyrinth-2026.01.30")
 
 
@@ -190,8 +190,8 @@ def test_the_tab_opens_the_selected_games_title(tmp_path, modes_home):
     assert st["check"]["ok"] and st["video_ok"] is True
     assert "skillshot" in st["names"]["in_place"]
     b = st["build"]
-    assert b["iso"] == str(fun) and b["iso_label"] == "Game update" and b["out_label"] == "Modes folder"
-    assert b["no_build"] == BM.build_why(WIN)
+    assert b["iso"] == str(fun) and b["in_project"] and b["button"] == "Go to Write"
+    assert b["no_build"] == ""
     t.bof_set("points", "750000")
     assert t.state["bof"]["form"]["points"] == "750000"
     with pytest.raises(ValueError):
@@ -286,12 +286,12 @@ def test_only_safe_coils_are_offered_and_held():
 
 
 # ---------------------------------------------------------------------------- the score feed
-def test_the_score_feed_goes_with_labyrinths_modes(tmp_path, modes_home):
+def test_the_score_feed_goes_with_the_modes(tmp_path, modes_home):
     from pinball_decryptor.plugins.bof import score_feed as BF
     lab = "labyrinth-2026.01.30"
     assert BF.title_refusal("") == BF.NO_TITLE
-    assert BF.title_refusal(WIN) == "Winchester Mystery House's machine can't take PAD's files yet, so it can't send " \
-                                    "a score feed."
+    assert BF.title_refusal(WIN) == ""
+    assert BF.note(WIN) != BF.note(lab) and "Multi-boot" not in BF.note(WIN)
     assert BF.title_refusal(lab) == ""
     BF.save(lab, True, "http://192.168.1.50:8080/scores")
     BF.save_live(lab, True)

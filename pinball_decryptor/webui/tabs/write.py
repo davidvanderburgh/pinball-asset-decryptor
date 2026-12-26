@@ -154,6 +154,42 @@ PROJECT_FULL_SPIKE3 = (
     "Restoring it later needs the card image it was built from.\n"
     "Not for a public release: anyone who has the card gets your original files.\n"
     "It needs room on the card. When there is not enough, the card carries the settings only and the log says so.")
+#: PAD-2482: the other makers, whose Write makes an update file or (CGC) a whole card. Off Stern the original is
+#: never kept inside, so a whole project needs it again
+PROJECT_UPDATE_LABEL = "Put in the update for PAD"
+PROJECT_UPDATE_TIP = ("What PAD puts in the update beside the game, so that extracting the update later gives more "
+                      "back.\n"
+                      "Your file locations, your name and this computer's name are never included.")
+PROJECT_UPDATE_LEVELS = (
+    ("minimum", "Minimum",
+     "Only what the game needs.\n"
+     "Extracting the update later gives its pictures, videos and sounds back, but not its settings or custom modes."),
+    ("standard", "Standard",
+     "The project's settings and custom modes too, but not the files you picked.\n"
+     "Extracting the update later puts them back, so it can be changed and written again.\n"
+     "On by default."),
+    ("full", "Full",
+     "The whole project, for your own backup or your team: its settings, custom modes, edits and the files you "
+     "picked, as they were before PAD fitted them.\n"
+     "Restoring it later needs the original update it was built from.\n"
+     "Not for a public release: anyone who has the update gets your original files.\n"
+     "It makes the update bigger by the size of those files."),
+)
+PROJECT_OTHER_CARD_LEVELS = (
+    ("minimum", "Minimum",
+     "Only what the game needs.\n"
+     "Extracting the card later gives its pictures, videos and sounds back, but not its settings or custom modes."),
+    ("standard", "Standard",
+     "The project's settings and custom modes too, but not the files you picked.\n"
+     "Extracting the card later puts them back, so it can be changed and written again.\n"
+     "On by default."),
+    ("full", "Full",
+     "The whole project, for your own backup or your team: its settings, custom modes, edits and the files you "
+     "picked, as they were before PAD fitted them.\n"
+     "Restoring it later needs the original card image it was built from.\n"
+     "Not for a public release: anyone who has the card gets your original files.\n"
+     "It needs room on the card. When there is not enough, only the settings go on and the log says so."),
+)
 PROJECT_CHARS_LABEL = "With the co-op characters' pictures, clips and sounds"
 PROJECT_CHARS_TIP = ("Standard also carries the co-op characters' pictures, clips and sounds, as you picked them, so "
                     "co-op can be written again exactly.\n"
@@ -726,7 +762,6 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         medium = getattr(mfr, "direct_medium_noun", "SSD")
         has_replace = (g("replace_audio") or g("replace_video")
                        or g("replace_image") or g("replace_text"))
-        flash = g("flash_image")
         try:
             install = mfr.write_install_help() if g("write") else None
         except Exception:                               # noqa: BLE001
@@ -749,11 +784,6 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
                 % (medium, medium, medium, medium)),
             medium=medium,
             original_label=original_label,
-            # what Build makes, for the page subtitle: the flash plugins
-            # build a whole card/stick image, the rest an update package
-            # (their button reads "Build update")
-            build_noun="an image" if flash else "an update",
-            flash=flash,
             flash_label=(getattr(mfr, "flash_button_text", None)
                          or FLASH_BTN_TEXT),
             flash_tip=(getattr(mfr, "flash_button_tip", None)
@@ -762,9 +792,6 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
                         or medium),
             revert_cap=bool(has_replace
                             and self.window.cb.get("on_revert_all")),
-            diagnose=bool(flash and getattr(mfr, "diagnose_card", None)),
-            # PAD-1397: a Spike 2 / Spike 3 card with remote access can take a build over the network
-            send_cap=bool(flash and self._send_offered(mfr)),
             send_tip=SEND_TIP,
             editable_hint=(EDITABLE_HINT if mfr.key == "bof" and g("write")
                            else ""),
@@ -782,7 +809,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
             text_grow_label=TEXT_GROW_LABEL, text_grow_tip=TEXT_GROW_TIP,
             export_tip=EXPORT_TIP,
             platform=sys.platform,
-        )
+            **self._flash_values())
         self.set(**values)
         # a previous manufacturer's windows must not survive under this one
         self._return_tab = None
@@ -813,6 +840,27 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         self._publish_picture()
         self._publish_project_card()
         self._sync_buttons()
+
+    def _flash_offered(self):
+        """Whether the Original is something Build / flash writes: a Spooky game may or may not run from a card
+        (PAD-2504)."""
+        mfr = self.mfr
+        return bool(mfr is not None and mfr.flash_offered(self.write_upd_var.get().strip()))
+
+    def _flash_values(self):
+        """The page's values that go by the Original as well as by the maker."""
+        mfr = self.mfr
+        flash = self._flash_offered()
+        return dict(
+            # what Build makes, for the page subtitle: the flash plugins
+            # build a whole card/stick image, the rest an update package
+            # (their button reads "Build update")
+            build_noun=(getattr(mfr, "write_build_noun", None)
+                        or ("an image" if flash else "an update")),
+            flash=flash,
+            diagnose=bool(flash and getattr(mfr, "diagnose_card", None)),
+            # PAD-1397: a Spike 2 / Spike 3 card with remote access can take a build over the network
+            send_cap=bool(flash and self._send_offered(mfr)))
 
     @staticmethod
     def _admin_note_text(mfr):
@@ -955,11 +1003,17 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
     # Original / detect badge
     # ------------------------------------------------------------------
     def _on_upd(self):
+        if self.mfr is not None:
+            self.set(**self._flash_values())
+            self._sync_buttons()
         self._update_write_badge()
         self._maybe_default_write_output()
         self._update_write_filename()
         self._refresh_card_size()
         self._maybe_rescan_write_preview()
+
+    #: the title the Original file is, once it is known
+    _write_game = ""
 
     def _update_write_badge(self):
         """main_window._set_badge(mode="write"), with the detection (it reads
@@ -967,6 +1021,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         self._badge_seq += 1
         seq = self._badge_seq
         self._suggested_mfr = None
+        self._write_game = ""
         path = (self.write_upd_var.get() or "").strip()
         mfr = self.mfr
         if not path or mfr is None or not os.path.isfile(path):
@@ -999,6 +1054,8 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         if seq != self._badge_seq or mfr is not self.mfr:
             return
         text, switch = "", False
+        self._write_game = getattr(game, "key", "") or ""
+        self._publish_project_card()                    # some titles cannot carry the project (PAD-2482)
         if game:
             caps = mfr.capabilities
             if getattr(game, "key", None) == "bonjovi":
@@ -1244,9 +1301,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         existing card image straight onto an SD card: coming in only to
         burn a .raw needs no extract and no project (David, 2026-09-26).
         Elsewhere Write builds from an extract, the table's default."""
-        mfr = self.mfr
-        if mfr is not None and getattr(mfr.capabilities, "flash_image",
-                                       False):
+        if self._flash_offered():
             return "none"
         return None
 
@@ -1281,7 +1336,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         suffix = getattr(mfr, "write_output_suffix", "") if mfr else ""
         if (not suffix and mfr is not None
                 and getattr(mfr.capabilities, "flash_image", False)):
-            suffix = "-modified"
+            suffix = mfr.flash_name_suffix
         if suffix:
             stem, ext = os.path.splitext(name)
             name = f"{stem}{suffix}{ext}"
@@ -2061,9 +2116,23 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         """Simon (2026-12-04/05): what goes on the card for PAD - Minimum / Standard / Full (Stern Spike 2 image builds;
         PAD-2146: Spike 3 too)."""
         mfr = self.mfr
+        from ...core import project_carrier as PC
         from ...plugins.stern import project_on_card as POC
-        if mfr is None or not POC.offered(mfr) or not self.cap("write") or self._is_direct():
+        if mfr is None or not PC.offered(mfr) or not self.cap("write") or self._is_direct():
             self.set(project_card_cap=False)
+            return
+        if not PC.is_stern(mfr):                        # PAD-2482
+            assets = self._info_assets_dir()
+            update = PC.where(mfr) == "update"
+            why = PC.cannot(mfr, self._write_game)
+            self.set(project_card_cap=True, project_card_media=False, project_card_off=bool(why),
+                     project_card_level="minimum" if why else PC.level(assets) if assets else PC.DEFAULT_LEVEL,
+                     project_card_note="Not for this game: %s." % why if why else "",
+                     project_card_label=PROJECT_UPDATE_LABEL if update else PROJECT_CARD_LABEL,
+                     project_card_tip=PROJECT_UPDATE_TIP if update else PROJECT_CARD_TIP,
+                     project_card_levels=[
+                         {"value": v, "label": label, "title": tip} for v, label, tip in
+                         (PROJECT_UPDATE_LEVELS if update else PROJECT_OTHER_CARD_LEVELS)])
             return
         era = getattr(mfr, "current_era", "spike2")
         assets = self._info_assets_dir()
@@ -2079,7 +2148,8 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         coop = bool(assets) and POC.coop_media(assets)
         from ...plugins.stern import split_battle as SB
         has_battle = bool(assets) and SB.is_on(assets)
-        self.set(project_card_cap=True, project_card_level=lvl, project_card_note=note,
+        self.set(project_card_cap=True, project_card_media=True, project_card_off=False,
+                 project_card_level=lvl, project_card_note=note,
                  project_card_chars=coop, project_card_chars_label=PROJECT_CHARS_LABEL,
                  project_card_chars_tip=PROJECT_CHARS_TIP,
                  # Simon (2026-12-21): shown greyed while the project has no battle
@@ -2096,12 +2166,13 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
     def set_project_level(self, lvl):
         """Simon (2026-12-05): Minimum / Standard / Full for this project."""
         from ...core import history_log
-        from ...plugins.stern import project_on_card as POC
+        from ...core import project_carrier as POC
         if self.window._running or lvl not in POC.LEVELS:
             return False
+        named = PROJECT_UPDATE_LABEL if POC.where(self.mfr) == "update" else PROJECT_CARD_LABEL
         assets = self._info_assets_dir()
         if not assets:
-            compat.messagebox.showinfo(PROJECT_CARD_LABEL, "Set the project folder on the Extract tab first.")
+            compat.messagebox.showinfo(named, "Set the project folder on the Extract tab first.")
             self._publish_project_card()
             return False
         was = POC.level(assets)
@@ -2109,7 +2180,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         hist = history_log.diff_scalar("write  put on the card for PAD", was, lvl)
         history_log.record(assets, [hist] if hist else [])
         name = dict((v, label) for v, label, _t in PROJECT_LEVELS)[lvl]
-        self.log("Put on the card for PAD: %s." % name, "info")
+        self.log("%s: %s." % (named, name), "info")
         self._publish_project_card()
         return True
 
@@ -2480,8 +2551,8 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         mfr = self.mfr
         running = bool(self.window._running)
         active = running and self._run_mode == "write"
-        flash = bool(mfr is not None
-                     and getattr(mfr.capabilities, "flash_image", False))
+        # "Write to card" has no image to build or flash: the button is the direct write itself (PAD-2504)
+        flash = self._flash_offered() and not self._is_direct()
         if flash:
             label = (getattr(mfr, "flash_button_text", None)
                      or FLASH_BTN_TEXT)
@@ -2527,7 +2598,8 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
     @rpc
     def primary(self):
         """The one button: Cancel while this side runs, else Build / Apply
-        (plain plugins) or the Build / flash dialog (flash_image plugins)."""
+        (plain plugins, and any direct write) or the Build / flash dialog
+        (flash_image plugins)."""
         mfr = self.mfr
         if mfr is None:
             return False
@@ -2538,7 +2610,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
                 fn()
                 return "cancel"
             return False
-        if getattr(mfr.capabilities, "flash_image", False):
+        if self._flash_offered() and not self._is_direct():
             return self._open_flash_dialog()
         if running:
             return False
@@ -2547,11 +2619,16 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
     def _on_write_clicked(self):
         if (not self.window._running
                 and not self._has_pending_write_changes()):
+            if self._is_direct():
+                noun = getattr(self.mfr, "direct_medium_noun", "SSD")
+                text = ("No modified files were detected, so there may be "
+                        "nothing to write to the %s.\n\nWrite anyway?" % noun)
+            else:
+                text = ("No modified files were detected, so this will build a "
+                        "copy of the original image with no changes.\n\nBuild "
+                        "anyway?")
             if not compat.messagebox.askyesno(
-                    "Nothing modified",
-                    "No modified files were detected, so this will build a "
-                    "copy of the original image with no changes.\n\nBuild "
-                    "anyway?", icon="warning"):
+                    "Nothing modified", text, icon="warning"):
                 return False
         fn = self.window.cb.get("on_write")
         if fn is not None:
@@ -2688,7 +2765,8 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
             on_build_flash=self.window.cb.get("on_build_flash"),
             build_target=target, can_build=can_build,
             cannot_build_reason=reason,
-            build_size=build_size,
+            # PAD-2504: a pinHeck update's card is bigger than the update
+            build_size=build_size or mfr.flash_needs_bytes(orig) or None,
             build_size_hint=(
                 "or pick a smaller SD card size on the Write tab" if smaller
                 else self._small_card_hint(build_size)),

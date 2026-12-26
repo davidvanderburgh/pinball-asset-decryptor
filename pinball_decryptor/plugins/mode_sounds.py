@@ -282,6 +282,17 @@ def _mode_names(modes):
     return names
 
 
+def names_on_form(page):
+    """The music modes a mode's form offers sounds for (PAD-2492): the open project's, their names in order, mode 1
+    the game's own; [] when it has one set of sounds only.  *page* is the Modes tab (its ``project()``)."""
+    from .stern import sound_modes as SM
+    try:
+        names = _mode_names(SM.load(page.project()))
+    except Exception:                                   # noqa: BLE001 - no project open: nothing to offer
+        return []
+    return names if len(names) > 1 else []
+
+
 def plan(project):
     """What the project asks of the machine: ``(modes, box, marks)`` (:class:`.stern.sound_modes.Modes`, the
     :class:`.stern.jukebox.Jukebox`, the game sounds marked as songs)."""

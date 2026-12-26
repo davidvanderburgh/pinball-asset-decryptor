@@ -18,9 +18,16 @@ play is vmrun's END line.
 
 Proofs: <slug>.replay (``seed N level N offset N``), <slug>.inputs (one byte a step) and <slug>.holds (step numbers) in
 the mode folder replay a recording instead of the buttons, held at each listed step until <slug>.go names it.
+
+PAD-2492: Dutch Pinball's and American Pinball's games play it too. DpPlay draws on The Big Lebowski's full-resolution
+layer (its dots are 272 x 102, the screen behind them is not) and plays its clips as the game's own .cdmd. ApiavPlay is for
+the American Pinball games whose screen is a program of its own (apiav): the engine and the drawing run there
+(tools/padvm/padvm_pbio.c preloaded into it), the ball, the buttons, the sounds and the score stay here.
 """
 import ctypes
+import mmap
 import os
+import struct
 import time
 import traceback
 
@@ -88,6 +95,106 @@ def library(pad_dir):
     except OSError as e:
         _LIB[1] = "%s: %s" % (p, e)
     return _LIB[0]
+
+
+#: one clip step decodes at most this many frames: a slow machine shows the clip slower, never the game
+CLIP_CATCH_UP = 4
+
+
+def own_movie(dmd, path, repeat=False, opaque=False):
+    """A MovieLayer for procgame.dmd that reads the file itself.  The game's own plays every movie through one child
+    process (Rick and Morty's NXPVideoController); a clip of ours opened as the game opens one of its own (TILT) kills
+    that child and the game waits on it for good (PAD-2492).  Raises where the game has no OpenCV or no SDL2 screen."""
+    import cv2
+    import sdl2
+    import sdl2.ext
+    from procgame.dmd.sdl2_displaymanager import sdl2_DisplayManager
+    prop = lambda new, old: getattr(cv2, new) if hasattr(cv2, new) else getattr(cv2.cv, old)
+    cap = cv2.VideoCapture(path)
+    w = int(cap.get(prop("CAP_PROP_FRAME_WIDTH", "CV_CAP_PROP_FRAME_WIDTH")))
+    h = int(cap.get(prop("CAP_PROP_FRAME_HEIGHT", "CV_CAP_PROP_FRAME_HEIGHT")))
+    rate = float(cap.get(prop("CAP_PROP_FPS", "CV_CAP_PROP_FPS")) or 0)
+    count = int(cap.get(prop("CAP_PROP_FRAME_COUNT", "CV_CAP_PROP_FRAME_COUNT")) or 0)
+    if not cap.isOpened() or w < 1 or h < 1:
+        raise IOError("%s does not open" % os.path.basename(path))
+    if not 1.0 <= rate <= 240.0:
+        rate = 30.0
+    dm = sdl2_DisplayManager.inst()
+    tr = getattr(dm, "texture_renderer", None)
+    ren = getattr(tr, "sdlrenderer", None) or getattr(tr, "renderer", None) or tr
+    tex = sdl2.SDL_CreateTexture(ren, sdl2.SDL_PIXELFORMAT_BGR24, sdl2.SDL_TEXTUREACCESS_STREAMING, w, h)
+    if not tex:
+        raise RuntimeError("SDL_CreateTexture: %s" % sdl2.SDL_GetError())
+
+    class OwnMovie(dmd.Layer):
+        def __init__(self):
+            dmd.Layer.__init__(self, opaque)
+            self.cap, self.width, self.height, self.fps = cap, w, h, rate
+            self.hold, self.repeat, self.frame_count = True, repeat, count
+            self.duration = count / rate
+            self.frame_pointer, self.since, self.listeners, self.over = 0, None, [], False
+            self.frame = dmd.Frame(w, h)
+            self.frame.pySurface = sdl2.ext.TextureSprite(tex.contents if hasattr(tex, "contents") else tex)
+
+        def get_width(self):
+            return self.width
+
+        def get_height(self):
+            return self.height
+
+        def add_frame_listener(self, _index, fn, *_args):
+            """Only the end is told (-1)."""
+            self.listeners.append(fn)
+
+        def reset(self):
+            """The game resets a layer it takes off and on: a clip goes on where it is."""
+
+        def ended(self):
+            if self.repeat and self.frame_pointer:      # read again from its first frame
+                self.cap.release()
+                self.cap = cv2.VideoCapture(path)
+                self.frame_pointer, self.since = 0, time.time()
+                return
+            self.over, self.frame_count = True, max(1, self.frame_pointer)
+            self.cap.release()
+            for fn in self.listeners:
+                fn()
+
+        def next_frame(self):
+            now = time.time()
+            if self.since is None:
+                self.since = now
+            if not self.over:
+                behind = int((now - self.since) * self.fps) + 1 - self.frame_pointer
+                if behind > CLIP_CATCH_UP:
+                    self.since += (behind - CLIP_CATCH_UP) / self.fps
+                    behind = CLIP_CATCH_UP
+                got = False
+                for _ in range(behind):
+                    if not self.cap.grab():
+                        self.ended()
+                        break
+                    got = True
+                    self.frame_pointer += 1
+                if got and not self.over and self.frame_pointer:
+                    ok, px = self.cap.retrieve()
+                    if ok:
+                        sdl2.SDL_UpdateTexture(tex, None, px.ctypes.data_as(ctypes.c_void_p), int(px.strides[0]))
+            return self.frame
+    return OwnMovie()
+
+
+def movie(dmd, path, repeat=False, opaque=False, log=None):
+    """A clip of ours on *dmd*'s screen: our own reader on a game with the real procgame.dmd, else the stand-in's
+    (padapiav.py and padmodes_dp.py have fit_layer) or the game's MovieLayer."""
+    if not hasattr(dmd, "fit_layer"):
+        try:
+            return own_movie(dmd, path, repeat, opaque)
+        except Exception:
+            if log is not None:
+                log("clip %s: the game's own player shows it (%s)" % (
+                    os.path.basename(path), traceback.format_exc().strip().splitlines()[-1]))
+    return dmd.MovieLayer(opaque=opaque, hold=True, repeat=repeat, movie_file_path=path)
 
 
 class Gate(object):
@@ -194,6 +301,14 @@ class Gate(object):
             return False
 
 
+def play_class(rt):
+    """The Play for the game the runtime *rt* is in."""
+    own = getattr(rt, "PLAY", None)
+    if own is not None:
+        return own
+    return ApiavPlay if getattr(rt.pad_snd(), "pad_apiav", False) else Play
+
+
 class Play(object):
     """One play of a video mode; the runtime keeps one at a time."""
 
@@ -203,10 +318,88 @@ class Play(object):
         self.v = m["vmode"]
         self.L = None
         self.layer = None
+        self.ended = False
+        self.start_paid = 0           # the start award the play paid: its total counts it, as Stern's
+
+    # ------------------------------------------------------------ the screen and the ball, one play at a time
+    def taken(self):
+        """The game's other video mode (tools/padvm/padvm_proc.py: both flipper buttons at the plunger) is playing."""
+        if getattr(self.game, "pad_vm_owner", None) != "rules":
+            return False
+        self.log("%s: not started: the game's other video mode is playing" % self.m["name"])
+        return True
+
+    def hold(self):
+        """The ball held, the flippers dead, the ball search waiting; the start award paid."""
+        g, v = self.game, self.v
+        try:
+            g.pad_vm_owner = "mode"
+        except Exception:
+            pass
+        self.gate = Gate(g, self.log, (self.m.get("start") or [""])[0])
+        try:
+            self.gate.open()
+        except Exception:
+            self.log("vm %s: the coil gate failed: %s" % (v["slug"], traceback.format_exc()))
+        self.flippers_off = False
+        try:
+            self.flippers_were = self.flippers_state()
+            g.enable_flippers(False)
+            self.flippers_off = True
+        except Exception:
+            self.log("vm %s: enable_flippers(False) failed: %s" % (v["slug"], traceback.format_exc()))
+        self.search(True)
+        if v["pay"][2] > 0:
+            got = self.rt.pad_award_points(v["pay"][2])
+            self.start_paid = got or 0
+            self.m["total"] += got
+
+    def flippers_state(self):
+        """What the flippers go back to after the play."""
+        return True
+
+    def release(self, outside, why):
+        """The gate open, the ball kicked out, the flippers and the ball search back: what the kick did, in words."""
+        try:
+            most = self.gate.most()
+            self.gate.close()
+            if most:
+                coil = self.gate.holder_coil()
+                kick = "; the game asked to fire %s while it held" % ", ".join("%s x%d" % kv for kv in most[:4])
+                kick += ("; %s fired now (the ball kicked out)" % coil) if self.gate.kick(coil) else "; the kick did not go"
+            else:
+                kick = "; the game asked to fire nothing while it held"
+        except Exception:
+            kick = "; the gate: %s" % traceback.format_exc().splitlines()[-1]
+        tilt = outside and "tilt" in why
+        if self.flippers_off and not tilt:
+            try:
+                self.game.enable_flippers(self.flippers_were)
+            except Exception:
+                pass
+        self.search(False)
+        try:
+            self.game.pad_vm_owner = None
+        except Exception:
+            pass
+        return "%s; flippers %s" % (kick, "were never off" if not self.flippers_off else "left to the game" if tilt
+                                    else "back" if self.flippers_were else "off, as they were")
+
+    def pay(self, score):
+        """The play's own score paid into the game's: its scale, and never under its floor."""
+        scale, floor = self.v["pay"][:2]
+        pts = max(score * scale, floor)
+        paid = (self.rt.pad_award_points(pts) or 0) if pts > 0 else 0
+        self.m["total"] += paid
+        self.log("vm %s: pays %d (%d x %d%s)" % (self.v["slug"], paid, score, scale,
+                                                 ", its floor" if floor and pts == floor else ""))
+        return paid
 
     # ------------------------------------------------------------ begin
     def begin(self):
-        v, g = self.v, self.game
+        v = self.v
+        if self.taken():
+            return False
         pad = os.path.dirname(self.m["dir"].rstrip("/"))
         L = library(pad)
         if L is None:
@@ -255,30 +448,12 @@ class Play(object):
         self.last_in, self.nchg = 0, 0
         self.clip, self.clip_step, self.clip_done, self.clip_layer = -1, 0, False, None
         self.last_sub = -1
-        self.ended = False
         self.tot_at = 0.0             # PAD-1849: the play is over and its total is up since (time.time()), else 0
         self.tot_pts = 0
         self.tot_a = -1
         self.tot_word = ""
-        self.start_paid = 0           # the start award the play paid: its total counts it, as Stern's
-        # the ball held, the flippers dead, the ball search waiting
-        self.gate = Gate(g, self.log, (self.m.get("start") or [""])[0])
-        try:
-            self.gate.open()
-        except Exception:
-            self.log("vm %s: the coil gate failed: %s" % (v["slug"], traceback.format_exc()))
-        self.flippers_off = False
-        try:
-            g.enable_flippers(False)
-            self.flippers_off = True
-        except Exception:
-            self.log("vm %s: enable_flippers(False) failed: %s" % (v["slug"], traceback.format_exc()))
-        self.search(True)
-        if v["pay"][2] > 0:
-            got = self.rt.pad_award_points(v["pay"][2])
-            self.start_paid = got or 0
-            self.m["total"] += got
-        self.make_layer()
+        self.make_layer()             # first: nothing is held yet if the screen fails
+        self.hold()
         self.log("vm %s: begins - %s, seed %d level %d, %d of %d picture sheet(s); ball %s; flippers %s; buttons %s; %s; "
                  "frame %dx%d on a %dx%d display" % (
                      v["slug"], v["title"], seed, level, ok, len(v["pics"]),
@@ -415,13 +590,7 @@ class Play(object):
                 v["slug"], self.steps, self.behind, self.frames, self.draw_ms / self.frames if self.frames else 0.0))
         if not more:
             o = L.pvm_outcome()
-            pts = L.pvm_score() * v["pay"][0]
-            if pts < v["pay"][1]:
-                pts = v["pay"][1]
-            paid = self.rt.pad_award_points(pts) if pts > 0 else 0
-            self.m["total"] += paid
-            self.log("vm %s: pays %d (%d x %d%s)" % (v["slug"], paid, L.pvm_score(), v["pay"][0],
-                                                   ", its floor" if pts == v["pay"][1] and v["pay"][1] else ""))
+            paid = self.pay(L.pvm_score())
             word = "won" if o == 1 else "lost"
             if not hasattr(L, "pvm_total"):
                 self.finish(word, False)
@@ -433,8 +602,17 @@ class Play(object):
         self.draw()
         return None
 
-    def draw(self):
+    def upload(self, px):
+        """libpadvm's finished frame onto our layer."""
         import sdl2
+        sdl2.SDL_UpdateTexture(self.tex, None, ctypes.cast(px, ctypes.c_void_p), self.fw * 4)
+
+    def free_layer(self):
+        import sdl2
+        self.frame.pySurface = self.frame_own
+        sdl2.SDL_DestroyTexture(self.tex)
+
+    def draw(self):
         L = self.L
         sn = L.pvm_step_no()
         if self.tot_at:                # the band fading in: the same list again, a frame a fade
@@ -449,7 +627,7 @@ class Play(object):
         step = ctypes.c_uint32()
         px = L.pvm_take(ctypes.byref(step))
         if px and self.clip_layer is None:
-            sdl2.SDL_UpdateTexture(self.tex, None, ctypes.cast(px, ctypes.c_void_p), self.fw * 4)
+            self.upload(px)
             self.frames += 1
             ms = L.pvm_draw_ms()
             self.draw_ms += ms
@@ -460,27 +638,35 @@ class Play(object):
             self.layer = self.stage_layer
 
     def cues(self):
-        L, v = self.L, self.v
+        L = self.L
         buf = (ctypes.c_int32 * 64)()
         n = L.pvm_cues(buf, 16)
         for i in range(n):
             snd, op = buf[4 * i], buf[4 * i + 1]
-            did = "NOT on this machine"
-            try:
-                if op == 0 and snd in v["sounds"]:
-                    key = self.rt.pad_register_file(self.m, v["sounds"][snd][1])
-                    self.game.sound.play(key)
-                    did = "played"
-                elif op == 1 and snd in v["sounds"]:
-                    key = self.rt.pad_register_file(self.m, v["sounds"][snd][1], music=True)
-                    self.game.sound.play_music(key, loops=-1)
-                    did = "the music"
-                elif op == 2:
-                    self.game.sound.stop_music()
-                    did = "quiet"
-            except Exception:
-                did = "failed: %s" % traceback.format_exc().splitlines()[-1]
-            self.log("vm sound: step %d: cue %d op %d -> %s" % (L.pvm_step_no() - 1, snd, op, did))
+            self.log("vm sound: step %d: cue %d op %d -> %s" % (L.pvm_step_no() - 1, snd, op, self.cue(snd, op)))
+
+    def cue(self, snd, op):
+        """One sound cue of the engine's (op 0 a sound, 1 the music, 2 quiet): what was done, in words."""
+        have = self.v["sounds"].get(snd)
+        try:
+            if op == 0 and have:
+                self.rt.pad_snd().play(self.rt.pad_register_file(self.m, have[1]))
+                return "played"
+            if op == 1 and have:
+                self.music(have[1])
+                return "the music"
+            if op == 2:
+                self.quiet()
+                return "quiet"
+        except Exception:
+            return "failed: %s" % traceback.format_exc().splitlines()[-1]
+        return "NOT on this machine"
+
+    def music(self, name):
+        self.rt.pad_snd().play_music(self.rt.pad_register_file(self.m, name, music=True), loops=-1)
+
+    def quiet(self):
+        self.rt.pad_snd().stop_music()
 
     def events(self):
         L, v = self.L, self.v
@@ -515,7 +701,7 @@ class Play(object):
     def play_clip(self, f):
         from procgame import dmd
         try:
-            ml = dmd.MovieLayer(opaque=True, hold=True, repeat=False, movie_file_path=os.path.join(self.m["dir"], f))
+            ml = movie(dmd, os.path.join(self.m["dir"], f), opaque=True, log=self.log)
             play = self
 
             def ended(*a, **k):
@@ -569,40 +755,221 @@ class Play(object):
         if self.ended:
             return
         self.ended = True
-        L, v, g = self.L, self.v, self.game
+        L, v = self.L, self.v
         h = L.pvm_hash()
         self.log("vm %s: END steps=%d hash=%016x outcome=%d score=%d (%s)" % (v["slug"], L.pvm_step_no(), h,
                                                                               L.pvm_outcome(), L.pvm_score(), why))
-        kick = ""
-        try:
-            most = self.gate.most()
-            self.gate.close()
-            if most:
-                coil = self.gate.holder_coil()
-                kick = "; the game asked to fire %s while it held" % ", ".join("%s x%d" % kv for kv in most[:4])
-                kick += ("; %s fired now (the ball kicked out)" % coil) if self.gate.kick(coil) else "; the kick did not go"
-            else:
-                kick = "; the game asked to fire nothing while it held"
-        except Exception:
-            kick = "; the gate: %s" % traceback.format_exc().splitlines()[-1]
-        tilt = outside and "tilt" in why
-        if self.flippers_off and not tilt:
-            try:
-                g.enable_flippers(True)
-            except Exception:
-                pass
-        self.search(False)
+        kick = self.release(outside, why)
         self.stop_clip()
         self.layer = None
         try:
-            import sdl2
-            self.frame.pySurface = self.frame_own
-            sdl2.SDL_DestroyTexture(self.tex)
+            self.free_layer()
         except Exception:
             pass
         L.pvm_free()
-        self.log("vm %s: ended - %s%s; flippers %s; %d frames drawn, %.2f ms a frame on average (%.2f the most) on the "
+        self.log("vm %s: ended - %s%s; %d frames drawn, %.2f ms a frame on average (%.2f the most) on the "
                  "drawing thread; %.1f s" % (v["slug"], why, kick,
-                                            "were never off" if not self.flippers_off else "left to the game" if tilt else "back",
                                             self.frames, self.draw_ms / self.frames if self.frames else 0.0,
                                             self.draw_max, time.time() - self.began))
+
+
+# ------------------------------------------------------------ PAD-2492: The Big Lebowski
+class DpPlay(Play):
+    """A play in Dutch Pinball's game (tools/proc_modes/padmodes_dp.py gives it to the runtime as PLAY).  The game shows
+    a mode's ``fullres_layer`` over its dots at the screen's own size: our frame goes there.  ``layer`` is its dots: a
+    clip, which the game plays as it plays its own."""
+    fullres = None
+
+    def flippers_state(self):       # off until the ball is launched: the game's own to turn on then
+        return bool(getattr(self.game, "flippers_enabled", True))
+
+    def make_layer(self):
+        import dp
+        import pygame
+        self.dw, self.dh = [int(x) for x in dp.Display.instance.get_scaled_size()]
+        self.fw, self.fh = self.dw, self.dh
+        self.stage_full = dp.FrameLayer(False, pygame.Surface((self.fw, self.fh), pygame.SRCALPHA, 32))
+        self.stage_layer = None
+        self.fullres = self.stage_full
+        self.bed, self.bed_file = None, ""
+
+    def upload(self, px):
+        import pygame
+        self.stage_full.frame = pygame.image.frombuffer(ctypes.string_at(px, self.fw * self.fh * 4), (self.fw, self.fh),
+                                                        "RGBA")
+
+    def free_layer(self):
+        self.fullres = None
+        self.quiet()
+        self.game_music(True)
+
+    def play_clip(self, f):
+        D = self.rt.pad_dmd()
+        path = os.path.join(self.m["dir"], f)
+        try:
+            self.clip_len = D.movie_secs(path)
+            self.clip_layer = D.MovieLayer(opaque=True, hold=True, repeat=False, movie_file_path=path)
+            self.clip_movie, self.clip_t0 = self.clip_layer, time.time()
+            self.layer, self.fullres = self.clip_layer, None
+        except Exception:
+            self.log("vm clip %s: %s" % (f, traceback.format_exc().splitlines()[-1]))
+            self.clip_layer = None
+
+    def stop_clip(self):
+        self.clip_layer = None
+        self.layer, self.fullres = None, self.stage_full
+
+    def clip_tick(self):
+        if self.clip_layer is not None and time.time() - self.clip_t0 > self.clip_len:
+            self.clip_done = True
+
+    def game_music(self, on):
+        """The game's own songs silent under ours, then back as loud as they were."""
+        self.rt.pad_snd().hush("video mode", not on)
+
+    def music(self, name):
+        self.quiet()
+        self.game_music(False)
+        self.bed = self.rt.pad_music_loop(os.path.join(self.m["dir"], name))
+
+    def quiet(self):
+        if self.bed is not None:
+            self.bed.stop()
+            self.bed = None
+        self.game_music(False)
+
+
+# ------------------------------------------------------------ PAD-2492: American Pinball's games with apiav
+class NativeLink(object):
+    """``vm/padvm.shared``, tools/padvm/padvm_pbio.c's shared_t: the play as apiav (the engine, the drawing) and the
+    game's Python (the ball, the buttons, the sounds, the score) both see it.  Only our own fields are ever written."""
+    MAGIC = 0x50564d31
+    SIZE = 1100
+    START, STOP, DONE, OUTCOME, SCORE, LV, PRESSES = 4, 8, 12, 16, 20, 24, 152
+    WHY, STOP_WHY, OVER, SLUG, ALIVE, CUE_SEQ, CUES, NCUES = 664, 760, 856, 860, 960, 964, 968, 32
+
+    def __init__(self, vm_dir):
+        fd = os.open(os.path.join(vm_dir, "padvm.shared"), os.O_RDWR | os.O_CREAT, 0o666)
+        try:
+            if os.fstat(fd).st_size < self.SIZE:
+                os.ftruncate(fd, self.SIZE)
+            self.m = mmap.mmap(fd, self.SIZE)
+        finally:
+            os.close(fd)
+        if self.u32(0) != self.MAGIC:
+            self.m[:self.SIZE] = b"\0" * self.SIZE
+            self.put(0, self.MAGIC)
+
+    def u32(self, at):
+        return struct.unpack_from("<I", self.m, at)[0]
+
+    def i32(self, at):
+        return struct.unpack_from("<i", self.m, at)[0]
+
+    def put(self, at, n):
+        struct.pack_into("<I", self.m, at, n & 0xffffffff)
+
+    def text(self, at, size, s):
+        self.m[at:at + size] = s.encode("utf-8")[:size - 1].ljust(size, b"\0")
+
+    def start(self, slug, why):
+        self.text(self.SLUG, 100, slug)
+        self.text(self.WHY, 96, why)
+        self.put(self.OVER, 0)
+        self.put(self.START, self.u32(self.START) + 1)          # last: apiav looks at this one
+
+    def stop(self, why):
+        self.text(self.STOP_WHY, 96, why)
+        self.put(self.STOP, self.u32(self.STOP) + 1)
+
+    def button(self, slot, down, was):
+        self.m[self.LV + slot:self.LV + slot + 1] = b"\1" if down else b"\0"
+        if down and not was:
+            self.put(self.PRESSES + 4 * slot, self.u32(self.PRESSES + 4 * slot) + 1)
+
+    def close(self):
+        self.m.close()
+
+
+class ApiavPlay(Play):
+    """A play whose engine and picture are in apiav: this side holds the ball, sends the buttons, plays the sounds the
+    engine asks for and pays."""
+    NO_ANSWER = 5.0                 # apiav draws all the time: this long with no frame of its = it has no runtime
+
+    def begin(self):
+        v = self.v
+        if self.taken():
+            return False
+        vm = os.path.join(os.path.dirname(self.m["dir"].rstrip("/")), "vm")
+        if not os.path.isfile(os.path.join(vm, v["slug"] + ".vmcfg")):
+            self.log("%s: not started: %s is not in %s" % (self.m["name"], v["slug"], vm))
+            return False
+        S = self.S = NativeLink(vm)
+        self.btn = [n or "" for n in v["buttons"]]
+        self.was = self.buttons()
+        self.search_t = self.began = time.time()
+        self.alive, self.alive_t = S.u32(S.ALIVE), self.began
+        self.done, self.cue_at, self.paid = S.u32(S.DONE), S.u32(S.CUE_SEQ), False
+        self.hold()
+        self.send(self.was, self.was)
+        S.start(v["slug"], self.m["name"])
+        self.log("vm %s: begins in the game's screen program - %s; ball %s; flippers %s; buttons %s" % (
+            v["slug"], v["title"], "held (the game's coil calls held back)" if self.gate.on else "NOT held",
+            "off" if self.flippers_off else "LIVE", " ".join(b or "-" for b in self.btn)))
+        return True
+
+    def send(self, now, was):
+        for slot, bit in enumerate((IN_LEFT, IN_RIGHT, IN_ACTION)):
+            self.S.button(slot, bool(now & bit), bool(was & bit))
+
+    def tick(self):
+        if self.ended:
+            return None
+        S, now, b = self.S, time.time(), self.buttons()
+        self.send(b, self.was)
+        self.was = b
+        if now - self.search_t >= 2.0:
+            self.search_t = now
+            self.search(True)
+        self.cues()
+        alive = S.u32(S.ALIVE)
+        if alive != self.alive:
+            self.alive, self.alive_t = alive, now
+        elif now - self.alive_t > self.NO_ANSWER:
+            self.finish("the game's screen program does not answer", True)
+            return "lost"
+        if S.u32(S.OVER) and not self.paid:         # its total is on the screen now: the points with it
+            self.paid = True
+            self.pay(S.i32(S.SCORE))
+        if S.u32(S.DONE) != self.done:
+            word = "won" if S.i32(S.OUTCOME) == 1 else "lost"
+            self.finish(word if S.i32(S.OUTCOME) >= 0 else "the video mode could not play", False)
+            return word
+        return None
+
+    def cues(self):
+        S = self.S
+        seq = S.u32(S.CUE_SEQ)
+        self.cue_at = max(self.cue_at, seq - S.NCUES)
+        while self.cue_at < seq:
+            c = S.i32(S.CUES + 4 * (self.cue_at % S.NCUES))
+            self.cue_at += 1
+            self.log("vm sound: cue %d op %d -> %s" % (c >> 8, c & 255, self.cue(c >> 8, c & 255)))
+
+    def clip_tick(self):
+        """A clip shows its card here (padvm_play.h)."""
+
+    def finish(self, why, outside):
+        if self.ended:
+            return
+        self.ended = True
+        S = self.S
+        if S.u32(S.DONE) == self.done:              # apiav still has it on the screen
+            S.stop(why)
+        if S.u32(S.OVER) and not self.paid:
+            self.paid = True
+            self.pay(S.i32(S.SCORE))
+        self.send(0, 0)
+        kick = self.release(outside, why)
+        self.log("vm %s: ended - %s%s; %.1f s" % (self.v["slug"], why, kick, time.time() - self.began))
+        S.close()

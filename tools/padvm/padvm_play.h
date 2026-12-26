@@ -20,6 +20,7 @@ int pvm_load(const uint8_t *pack, uint32_t len);
 void pvm_start(uint32_t seed, int32_t level);
 int pvm_step(uint32_t input);
 int pvm_events(int32_t *out, int cap);
+int pvm_cues(int32_t *out, int cap);
 uint32_t pvm_step_no(void);
 uint64_t pvm_hash(void);
 int32_t pvm_score(void);
@@ -429,6 +430,16 @@ static void events(void)
     }
 }
 
+/* PAD-2492: where the step's sound cues go (sound, op: 0 play, 1 music, 2 quiet), or NULL: nobody plays them */
+static void (*play_cue)(int snd, int op);
+
+static void cues(void)
+{
+    int32_t c[16 * 4];
+    int n = play_cue ? pvm_cues(c, 16) : 0;
+    for (int k = 0; k < n; k++) play_cue(c[k * 4], c[k * 4 + 1]);
+}
+
 /* the engine stepped as wall time passed (60 a second, at most 4 a call), the buttons from `buttons` (the cabinet's,
  * held or tapped since the last step). 1 while it plays; 0 when the engine ended; -1 out of replayed buttons. */
 static int play_step(uint32_t (*buttons)(void))
@@ -452,6 +463,7 @@ static int play_step(uint32_t (*buttons)(void))
         }
         more = pvm_step(in);
         P.steps++;
+        cues();
         events();
     }
     if (!P.held && (long)P.steps + 4 < due) P.t0 = now - P.steps / 60.0;     /* a stall: not owed */

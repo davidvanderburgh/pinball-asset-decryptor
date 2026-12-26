@@ -34,7 +34,8 @@ TITLES = ("pokemon_le", "pokemon_pro")
 #: PAD-2074 gave 0.88 (the latest build) the Pikachu post, the Meowth balloon and the shaker; 0.87 stays as it was
 ADDED = ("shake", "drive_left", "meowth_balloon_", "pikachu_post_", "coil_rec_size", "magnet_proc",
          "wifi_qr_store")                     # PAD-2143: the phone Wi-Fi QR line, placed on 0.88 only
-ADDED_PARTS = ("coils", "shaker")
+ADDED_PARTS = ("coils", "shaker",
+               "own_sound", "lights", "stack")   # PAD-2505: proven on each title's newest build
 
 
 def _ours(names):
@@ -154,7 +155,7 @@ def test_the_spoken_scores_carriers_of_0_88():
     """PAD-2016: the census (s3soundcensus.sh) heard 494 of the candidates on both 0.88 builds: the LE and Pro share
     five carriers. Request 50 is not one: its record is priority 251 (the runtime cannot lower it for the words)."""
     from pinball_decryptor.plugins.stern import accessibility as AC
-    le, pro = (AC.SPEAK_CARRIERS_A64["%s_0_88_spike3" % t] for t in TITLES)
+    le, pro = (AC.carrier_calls(MP.profiles()["%s_0_88_spike3" % t]) for t in TITLES)
     assert le == pro == (495, 492, 521, 659, 550)
     assert AC.carrier_calls(MP.profiles()["pokemon_le_0_88_spike3"]) == le
 
@@ -169,6 +170,6 @@ def test_every_carrier_takes_the_runtimes_priority(title):
     reg = next(a for a, t in prog.rel.items() if t == _port(title + "-0.88")["data"]["sound_requests"]
                and prog.u64(a + 16) == 32)
     table = prog.rel[reg]
-    for req in AC.SPEAK_CARRIERS_A64["%s_0_88_spike3" % title]:
+    for req in AC.carrier_calls(MP.profiles()["%s_0_88_spike3" % title]):
         assert s3carriers._takes_priority(prog, table, reg, req), req
     assert not s3carriers._takes_priority(prog, table, reg, 50)

@@ -12688,6 +12688,373 @@
   "service_switch_edge",
   "service_test_tone"
  ],
+ "stock": {
+  "modes": {
+   "AirStrikeMultiball": {
+    "points": true,
+    "shots_off": [
+     "airA",
+     "airI",
+     "airR",
+     "cow"
+    ]
+   },
+   "AirStrikeQualifying": {
+    "points": true,
+    "shots_off": [
+     "airA",
+     "airI",
+     "airR"
+    ]
+   },
+   "Bonus": {
+    "points": true
+   },
+   "CowABongo": {
+    "points": true,
+    "shots_off": [
+     "cow"
+    ]
+   },
+   "FlankTargets": {
+    "points": true,
+    "shots_off": [
+     "standLeft1",
+     "standLeft2",
+     "standLeft3",
+     "standRight1",
+     "standRight2",
+     "standRight3"
+    ]
+   },
+   "FlyingSaucer": {
+    "points": true,
+    "shots_off": [
+     "cow",
+     "cowRebound"
+    ]
+   },
+   "GeneralScoring": {
+    "points": true,
+    "shots_off": [
+     "TBD21",
+     "TBD39",
+     "TBD63",
+     "TBD90",
+     "TBD91",
+     "TBD92",
+     "TBD93",
+     "TBD94",
+     "TBD95",
+     "TBD96",
+     "advanceRankL",
+     "advanceRankR",
+     "airA",
+     "airI",
+     "airR",
+     "bottomPop",
+     "cow",
+     "cowRebound",
+     "deadEnd",
+     "diverter",
+     "labA",
+     "labB",
+     "labL",
+     "leftInlane",
+     "leftOrbitEnter",
+     "leftOrbitExit",
+     "leftOutlane",
+     "leftPop",
+     "leftSling",
+     "leftSpinner",
+     "popLeftBank1",
+     "popLeftBank2",
+     "popLeftBank3",
+     "popLeftBank4",
+     "popRightBank1",
+     "popRightBank2",
+     "popRightBank3",
+     "popRightBank4",
+     "rampEnter",
+     "rampExit",
+     "rampExitLeft",
+     "rampExitRight",
+     "rightInlane",
+     "rightOrbitEnter",
+     "rightOrbitExit",
+     "rightOutlane",
+     "rightPop",
+     "rightSling",
+     "rightSpinner",
+     "robotUp",
+     "standLeft1",
+     "standLeft2",
+     "standLeft3",
+     "standRight1",
+     "standRight2",
+     "standRight3",
+     "tank1",
+     "tank2",
+     "tank3",
+     "tank4",
+     "tank5",
+     "tankHome",
+     "ufoHome"
+    ]
+   },
+   "GlobalEvents": {
+    "points": true,
+    "shots_off": [
+     "leftOutlane",
+     "leftSling",
+     "leftSpinner",
+     "rightOutlane",
+     "rightSling",
+     "rightSpinner"
+    ]
+   },
+   "IceCreamSocial": {
+    "points": true
+   },
+   "Lab": {
+    "points": true
+   },
+   "Meltdown": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "leftPop",
+     "rightPop"
+    ]
+   },
+   "MissileStrike": {
+    "points": true,
+    "shots_off": [
+     "leftOutlane",
+     "rightOutlane"
+    ]
+   },
+   "MissionBerries": {
+    "points": true,
+    "shots_off": [
+     "leftSpinner",
+     "rampExit",
+     "rightSpinner"
+    ]
+   },
+   "MissionFudge": {
+    "points": true,
+    "shots_off": [
+     "leftSpinner",
+     "rightSpinner"
+    ]
+   },
+   "MissionIceCream": {
+    "points": true,
+    "shots_off": [
+     "cow",
+     "leftSpinner",
+     "rightSpinner"
+    ]
+   },
+   "MissionQualifying": {
+    "shots_off": [
+     "leftInlane",
+     "rightInlane",
+     "rightSpinner"
+    ]
+   },
+   "MissionSprinkles": {
+    "points": true,
+    "shots_off": [
+     "leftSpinner",
+     "rightSpinner"
+    ]
+   },
+   "MissionUdderMadness": {
+    "points": true,
+    "shots_off": [
+     "advanceRankL",
+     "advanceRankR",
+     "airA",
+     "airI",
+     "airR",
+     "bottomPop",
+     "cow",
+     "cowRebound",
+     "deadEnd",
+     "labA",
+     "labB",
+     "labL",
+     "leftInlane",
+     "leftOrbitEnter",
+     "leftOrbitExit",
+     "leftOutlane",
+     "leftPop",
+     "leftSling",
+     "leftSpinner",
+     "popLeftBank1",
+     "popLeftBank2",
+     "popLeftBank3",
+     "popLeftBank4",
+     "popRightBank1",
+     "popRightBank2",
+     "popRightBank3",
+     "popRightBank4",
+     "rampEnter",
+     "rampExit",
+     "rampExitLeft",
+     "rampExitRight",
+     "rightInlane",
+     "rightOrbitEnter",
+     "rightOrbitExit",
+     "rightOutlane",
+     "rightPop",
+     "rightSling",
+     "rightSpinner",
+     "standLeft1",
+     "standLeft2",
+     "standLeft3",
+     "standRight1",
+     "standRight2",
+     "standRight3",
+     "tank1",
+     "tank2",
+     "tank3",
+     "tank4",
+     "tank5"
+    ]
+   },
+   "MissionWalnuts": {
+    "points": true,
+    "shots_off": [
+     "leftSpinner",
+     "rightSpinner"
+    ]
+   },
+   "NeutronBomb": {
+    "points": true,
+    "shots_off": [
+     "deadEnd"
+    ]
+   },
+   "PopLeftBank": {
+    "points": true,
+    "shots_off": [
+     "popLeftBank1",
+     "popLeftBank2",
+     "popLeftBank3",
+     "popLeftBank4"
+    ]
+   },
+   "PopRightBank": {
+    "points": true,
+    "shots_off": [
+     "popRightBank1",
+     "popRightBank2",
+     "popRightBank3",
+     "popRightBank4"
+    ]
+   },
+   "Pops": {
+    "points": true,
+    "shots_off": [
+     "bottomPop",
+     "leftPop",
+     "rightPop"
+    ]
+   },
+   "Ramp": {
+    "shots_off": [
+     "diverter",
+     "leftInlane",
+     "rampEnter",
+     "rampExitLeft",
+     "rampExitRight",
+     "rightInlane"
+    ]
+   },
+   "Rank": {
+    "points": true,
+    "shots_off": [
+     "advanceRankL",
+     "advanceRankR"
+    ]
+   },
+   "SkillShot": {
+    "points": true,
+    "shots_off": [
+     "advanceRankL",
+     "advanceRankR",
+     "bottomPop",
+     "cow",
+     "cowRebound",
+     "labA",
+     "labB",
+     "labL",
+     "leftOrbitExit",
+     "leftPop",
+     "rampExitLeft",
+     "rightOrbitExit",
+     "rightPop"
+    ]
+   },
+   "Spinners": {
+    "points": true,
+    "shots_off": [
+     "leftSpinner",
+     "rightSpinner"
+    ]
+   },
+   "TankBattles": {
+    "points": true,
+    "shots_off": [
+     "deadEnd"
+    ]
+   },
+   "TankMech": {
+    "shots_off": [
+     "robotUp",
+     "tankHome"
+    ]
+   },
+   "TankTargets": {
+    "shots_off": [
+     "tank1",
+     "tank2",
+     "tank3",
+     "tank4",
+     "tank5"
+    ]
+   },
+   "TankZulu": {
+    "shots_off": [
+     "bottomPop",
+     "cow",
+     "leftPop",
+     "rightPop",
+     "tank1",
+     "tank2",
+     "tank3",
+     "tank4",
+     "tank5"
+    ]
+   },
+   "UfoMech": {
+    "shots_off": [
+     "ufoHome"
+    ]
+   },
+   "UpperLanes": {
+    "points": true,
+    "shots_off": [
+     "labA",
+     "labB",
+     "labL"
+    ]
+   }
+  }
+ },
  "switch_ids": {
   "TBD21": 38,
   "TBD39": 39,

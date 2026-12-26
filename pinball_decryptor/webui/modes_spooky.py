@@ -32,6 +32,7 @@ from ..plugins.spooky import custom_modes as SM
 from ..plugins import mode_sounds as MSND
 from . import modes_maker_views as MV
 from .modes_places import places   # PAD-2367
+from .modes_own import own   # PAD-2494
 from .modes_share import share
 from .tabs.base import rpc
 
@@ -42,7 +43,7 @@ SETTINGS_KEY = "spooky_modes"
 WATCHES = True
 
 
-class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM)):
+class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own("spk", lambda: SM)):
     _spk_label = ""
     _spk_file = ""
     _spk_build = None
@@ -140,6 +141,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM)):
                                                                        "sound_file", "picture_file")}
                 st["names"]["video_file"] = SM.videos_to_pick(port, st["folder"])
                 st["check"] = self._spk_check_state()
+                st["own"] = self._spk_own()                              # PAD-2494: the game's own modes
                 st["layout"] = self._spk_layout()
                 st["sounds"] = self._spk_sounds_state(port)
                 st["build"] = self._spk_build_state()

@@ -7,6 +7,8 @@
  *                    L+ L- R+ R-  a flipper button's switch
  *   game end   a game starts, ends                     p<n>         player n up
  *   show       the page: OPEN row value | closed       lv           the values the modes play with, and co-op
+ *   access     the idle pause, the insert colors and how often the game's timers were asked to wait
+ *   led=<rgb>  an RGB insert the game lights in this color: what the node bus is told
  *   sees       what the game sees of the two buttons   dump=<file>  the display's shades, a byte a dot
  */
 #include <stdint.h>
@@ -21,6 +23,8 @@
 #define S1_LED4 0
 #define S1_SCORE32 0
 #define S1_BALL_SAVE 1
+#define S1_PAUSE 1
+#define S1_COLOUR 1
 #define S1_SLUG "test"
 extern int g_open(const char *p, int fl, ...) __asm__("open");
 extern int g_read(int fd, void *b, unsigned long n) __asm__("read");
@@ -49,7 +53,14 @@ struct led_layer_s *g_layer_alloc(unsigned short s, unsigned char p, unsigned x,
 void g_leda(unsigned short l, struct led_layer_s *y, unsigned char a, unsigned char b, unsigned char c)
 { (void)l; (void)y; (void)a; (void)b; (void)c; }
 void g_alpha(unsigned short l, struct led_layer_s *y, unsigned char a) { (void)l; (void)y; (void)a; }
-const struct light_entry *g_light(unsigned char n) { (void)n; return 0; }
+/* light 7 is an RGB insert on LEDs 30 (green), 31 (red), 32 (blue); light 8 a white one on LED 33 */
+static const uint16_t rgb_leds[3] = {31, 30, 32}, white_led[1] = {33};
+static const struct light_entry rgb_light = {rgb_leds, 2}, white_light = {white_led, 0};
+const struct light_entry *g_light(unsigned char n) { return n == 7 ? &rgb_light : n == 8 ? &white_light : 0; }
+static unsigned char led_now[64][48];
+const unsigned char *g_led_data(unsigned short led) { return led_now[led]; }
+static int timer_calls;
+void g_pause_timers(unsigned ticks) { timer_calls += ticks == 40; }
 unsigned g_fire(unsigned char c, unsigned short ms, void *a, void *b, void *d, int e)
 { (void)c; (void)ms; (void)a; (void)b; (void)d; (void)e; return 0; }
 void g_coil_on(unsigned char c) { (void)c; }
@@ -102,6 +113,15 @@ int main(int argc, char **argv)
                 else printf("lv %d: as written\n", i);
             }
             printf("coop %d side %d\n", prh_coop(), pr_side_of(1));
+        } else if (!strcmp(w, "access")) {
+            printf("idle %d cvd %d timers %d\n", prh_idle(), P1.cvd, timer_calls);
+        } else if (!strncmp(w, "led=", 4)) {      /* the insert set to a color: what the sender is told, and what stays */
+            unsigned rgb = (unsigned)strtoul(w + 4, 0, 16), got = 0;
+            led_now[31][10] = (unsigned char)(rgb >> 16); led_now[30][10] = (unsigned char)(rgb >> 8);
+            led_now[32][10] = (unsigned char)rgb; led_now[33][10] = 77; led_now[31][16] = 9;
+            got = pad_led_data(31)[10]; got = got << 8 | pad_led_data(30)[10]; got = got << 8 | pad_led_data(32)[10];
+            printf("led %06X white %d fade %d kept %d\n", got, pad_led_data(33)[10], pad_led_data(31)[16],
+                   led_now[31][10] == rgb >> 16 && led_now[30][10] == (rgb >> 8 & 255) && led_now[32][10] == (rgb & 255));
         } else if (!strcmp(w, "sees")) {
             unsigned char c[8];
             int n = PR_PAGE.left >> 6, i = PR_PAGE.left & 63, own = s1r_keeps(n, node[n], c);

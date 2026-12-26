@@ -38,6 +38,8 @@ INTRO = "For a machine connected to your home network, by the same cable or Wi-F
 #: PAD-2383: a Chicago Gaming machine has a network socket on its computer board and no Wi-Fi
 CGC_INTRO = "For a machine connected to your home network, by a cable from its computer board to your router."
 #: PAD-1587: a JJP machine's Send: the build's changed files go over, no USB stick
+#: PAD-2513: under the remote-buttons tick with no project open (these buttons go on with a build or a Send only)
+CGC_BUTTONS_HINT = 'No project is open. Open one to save this for the installs you build.'
 JJP_SEND_INTRO = ("Changes go to the machine over your network instead of installing from a USB stick: only the "
                   "files your build changed are copied, and the game restarts on them (a game being played ends). "
                   "Use Send to machine on the Write tab after you change something. Install a build with Remote "
@@ -357,6 +359,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
     def _publish_buttons(self, project):
         """PAD-1467: the remote-buttons choice and the four buttons (core/remote_buttons.py)."""
         info = self._inspect_buttons()
+        cgc = remote_buttons.platform_of(self.mfr) == remote_buttons.CGC
         on, error = info.get('enabled', False), ''
         try:
             rec = card_extras.load_buttons(project) if os.path.isdir(project) else self._unsaved.get('buttons')
@@ -366,10 +369,9 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             error = str(e)
         self.set(buttons_offered=remote_buttons.offered(self.mfr), buttons_enabled=bool(on), buttons_error=error,
                  buttons_supported=bool(info['supported']), buttons_reason=info['reason'],
-                 buttons_hint=self._choice_hint(info, project),
-                 buttons_details=[list(row) for row in remote_buttons.details(
-                     # parity: dispatch, Spike 2 and Spike 3 have their own remote button sets
-                     remote_buttons.SPIKE3 if getattr(self.mfr, '_era', '') == 'spike3' else remote_buttons.SPIKE2)],
+                 buttons_hint=CGC_BUTTONS_HINT if cgc and not os.path.isdir(project or '') else
+                 '' if cgc else self._choice_hint(info, project),
+                 buttons_details=[list(row) for row in remote_buttons.details(remote_buttons.platform_of(self.mfr))],
                  buttons_now='' if info.get('unpicked') else remote_buttons.describe(info),
                  buttons_labels=[list(pair) for pair in remote_buttons.LABELS])
 
@@ -411,9 +413,12 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                 # PAD-1531: Build for sharing leaves remote access off, whatever this project's own tick says
                 row['on'] = bool(self.get('enabled')) and not self.get('share')
             elif key == 'screen':
+                buttons = remote_buttons.offered(self.mfr)
                 if not machine_screen.offered(self.mfr):
-                    continue
-                if remote_buttons.offered(self.mfr):
+                    if not buttons:
+                        continue
+                    row.update(label='Remote buttons', icon='pad')      # PAD-2513: a page with the buttons alone
+                if buttons:
                     row.update(on=bool(self.get('buttons_enabled')), what='Remote buttons')
             elif key == 'phone':
                 row.update(on=bool((self.get('phone') or {}).get('on')), note='')
@@ -515,8 +520,10 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                                     note=wifi_card.ADAPTER_NOTE))
         self._publish_buttons(project)
         from ...core import network_apply
-        self.set(ways={k: network_apply.ways(k) for k in network_apply.WAYS},
-                 way_notes=dict(network_apply.WAY_NOTES))
+        ways = {k: network_apply.ways(k) for k in network_apply.WAYS}
+        if remote_buttons.platform_of(self.mfr) == remote_buttons.CGC:
+            ways['buttons'] = network_apply.ways('buttons_cgc')
+        self.set(ways=ways, way_notes=dict(network_apply.WAY_NOTES))
         self.set(wifi_offered=wifi_card.offered(self.mfr), wifi_enabled=wifi_on, wifi_error=wifi_error,
                  wifi_supported=bool(wifi['supported']), wifi_reason=wifi['reason'])
         self.set(project=project, source=self._source(), supported=bool(info['supported'] and os.path.isdir(project)),

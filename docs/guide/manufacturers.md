@@ -11,6 +11,7 @@ and [Multi-boot cards](multi-boot.md).
 
 - **Save, load and copy:** one mode, or all of a game's modes, goes into one file with the files it uses. Loading keeps the modes already there.
 - **Copy to another game:** keeps what the other game can use and lists what it left out.
+- **Change the game's own modes:** on Jersey Jack, American Pinball, Dutch Pinball, Barrels of Fun, Spooky and Pinball Brothers, the Modes tab lists them under yours. Pick one to change what that mode can change.
 - **Cut from a video:** makes a mode's clip, sound or picture from a video file. The Big Lebowski and Alice Cooper take sound only.
 
 ## American Pinball
@@ -629,7 +630,7 @@ needed, so a PC with WSL but no distro can emulate.
 - **Reads:** the code update as Stern ships it for the USB stick: the `.bin` (The Walking Dead 1.05: `.ebi`), the `.zip` it comes in, or a MAME romset zip
 - **Writes:** a copy of that `.bin` with your sounds, pictures and animation frames in, for the game's USB update
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
-  Map, Write, Mod Pack, Default Settings, Compare
+  Map, Write, Mod Pack, Default Settings, Compare, Emulate
 - **Inside the tabs:** PinMAME capture, Auto-transcribe, Music ID
 
 | Extracted | Count on TRON | Replace notes |

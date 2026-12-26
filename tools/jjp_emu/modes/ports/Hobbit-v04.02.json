@@ -185,6 +185,43 @@
    "set_by": "shot_set_proc_shot_id"
   },
   "shot_handlers": 31,
+  "shot_names": [
+   "beorn",
+   "captive_ball",
+   "drop_target",
+   "dwarf_target",
+   "goblin",
+   "inlane",
+   "jet",
+   "jet_exit",
+   "jet_rubber",
+   "lock_rollover",
+   "mystery_standup",
+   "orbit_left",
+   "orbit_left_looping",
+   "orbit_right",
+   "orbit_right_looping",
+   "orbit_tunnel",
+   "orc",
+   "outlane_left",
+   "outlane_right",
+   "ramp_left",
+   "ramp_left_looping",
+   "ramp_right",
+   "ramp_right_looping",
+   "shire",
+   "shire_right",
+   "sling",
+   "spider",
+   "spinner",
+   "vuk_left",
+   "vuk_right",
+   "warg"
+  ],
+  "bases": [
+   "BookMode",
+   "Mode"
+  ],
   "classes": {
    "BMAmbush": {
     "timer": "Mode::set_time",

@@ -239,6 +239,7 @@ def make_port(pp, version):
         "lamp_names": {k: v[1] for k, v in lamps.items()},
         "sounds": list(snd), "sound_ids": snd,
         "keys_not_here": list(NOT_HERE), "points_scale": 1, "display": [128, 32],
+        "rgb_lamps": list(lamps),                            # PAD-2513: every lamp here lights a full color LED
     }
 
 

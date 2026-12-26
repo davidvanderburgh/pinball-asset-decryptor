@@ -1932,7 +1932,8 @@ HELP_CONTENT = {
             "- **Wi-Fi** makes a machine on Wi-Fi join your network at the first attempt and, with a second tick, on "
             "5 GHz.",
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
-            "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here.",
+            "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here. A "
+            "Chicago Gaming machine has a **Remote buttons** page instead, without the screen.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
@@ -3551,6 +3552,50 @@ HELP_CONTENT = {
          "- **Stop** ends the game and closes the playfield.\n"
          "- The game keeps its settings, audits and high scores between runs, as a "
          "machine does."),
+    ],
+    "Emulate SAM": [
+        ("What it runs",
+         "Plays a Stern game from 2006 to 2014 on this PC, from its code file. The "
+         "display is on the tab, the sound comes from your speakers.\n\n"
+         "The games run in PinMAME. If it isn't on this computer, the tab says how to "
+         "get it."),
+        ("Getting started", [
+            "Pick the game's code file (`.bin`): one from Stern, or one you built with "
+            "this app. The file is only read.",
+            {"flow": [
+                {"icon": "file", "title": "Pick", "text": "the game's `.bin`"},
+                {"icon": "play", "title": "Start game",
+                 "text": "the display lights up in a few seconds"}]},
+            "- A file you built plays with your changes in it.\n"
+            "- Some games check themselves first, The Avengers for about 40 seconds. You can press Start "
+            "early: the app presses it again until the game takes it.",
+        ]),
+        ("Playing", [
+            {"flow": [
+                {"icon": "play", "title": "Start", "text": "add coins, then Start serves a ball"},
+                {"icon": "up", "title": "Launch", "text": "F sends it into play"},
+                {"icon": "grip", "title": "Hit", "text": "press the switches it would hit"},
+                {"icon": "down", "title": "Drain", "text": "B sends it back to the trough"}]},
+            "- There is no ball physics. Hold a switch with the mouse. Right-click keeps "
+            "it closed.\n\n"
+            "### Keys (click the display first)\n"
+            "| Key | Does |\n"
+            "|---|---|\n"
+            "| Left / Right | flippers |\n"
+            "| Up | both flippers |\n"
+            "| 5 | coin |\n"
+            "| 1 | Start |\n"
+            "| F / B | launch / drain |\n"
+            "| T | tilt |\n"
+            "| C | open or shut the coin door |\n"
+            "| Enter | service menu, and pick a line |\n"
+            "| - / + | move in the service menu |\n"
+            "| Backspace | back out of it |",
+        ]),
+        ("Good to know",
+         "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
+         "in its service menu.\n"
+         "- The game keeps its settings and high scores between runs, as a machine does."),
     ],
     "Emulate CGC": [
         ("What it runs",
@@ -5641,6 +5686,25 @@ def _jjp_modes_games():
             "another game's modes.") if names else ""
 
 
+def _own_modes_help(points="", more="", jjp=False):
+    """The section on changing the game's own modes (PAD-2494), for every maker whose Modes tab lists them; *points*
+    and *more* are what differs on that maker's games."""
+    out = ["The game's own modes are listed under yours. Pick one to change it. The change is saved at once, and "
+           "**Put back to the game's own** undoes it. Only the things that mode can change are shown.",
+           ("**Points** multiplies what the mode scores (0.5 is half), or makes each of its awards one set amount. "
+            + points).strip()]
+    if jjp:
+        out.append("**Time** sets how many seconds the mode runs.")
+    out.append("**Shots that don't count** are shots the mode ignores. The game's other modes still get them.")
+    if jjp:
+        out.append("**Extra shots** lets another switch make one of the mode's shots while the mode runs.")
+    if more:
+        out.append(more)
+    out.append("Each changed mode is a **.stock** file in the mode folder. Try it and Build take them along, with or "
+               "without modes of your own.")
+    return ("Changing the game's own modes", out)
+
+
 #: PAD-1350: the Modes tab on a Jersey Jack game (webui/modes_jjp.py) - a different editor
 #: from Stern's mode maker, so its own tips
 JJP_MODES_HELP = [
@@ -5649,8 +5713,8 @@ JJP_MODES_HELP = [
         "game's own code: a switch of the game's or one of its own events starts it, "
         "the game's mode timer "
         "times it, its shots score through the game's scoring, it lights the game's "
-        "lamps and draws its panel in the game's fonts. The game's own modes go on as "
-        "they were. While yours runs it holds off the game's own mode and multiball "
+        "lamps and draws its panel in the game's fonts. The game's own modes can be changed "
+        "too. While yours runs it holds off the game's own mode and multiball "
         "starts, and pauses for the few it cannot hold; **When a game mode runs** can "
         "make it pause, end or carry on instead.",
     ]),
@@ -5683,6 +5747,7 @@ JJP_MODES_HELP = [
         "**Every mode of this game** holds defaults for all of them (the fonts, the "
         "colours, where the panel sits).",
     ]),
+    _own_modes_help(jjp=True),
     ("Hearing the sounds", [
         "Extract the game once (the Extract tab) and point **Hear sounds from** at "
         "that folder: every sound the game's list names and the folder holds gets a "
@@ -5770,7 +5835,7 @@ PB_MODES_HELP = [
         "Make modes of your own for a Pinball Brothers game. A mode runs inside the game. The game's own "
         "switches start it, and its shots score through the game's own scoring. The game's own sounds, lamps "
         "and coils go with it. A panel over the game's screen shows its title, its total and its time left. "
-        "The game's own modes go on as they were.",
+        "The game's own modes can be changed too.",
     ]),
     ("Which games", lambda: _pb_modes_games()),
     ("Making a mode", [
@@ -5785,14 +5850,7 @@ PB_MODES_HELP = [
         "shot, or when the mode is completed.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
-    ("Changing the game's own modes", [
-        "A **.stock** file in the mode folder changes one of the game's own modes. **Open the mode folder** "
-        "to add one. Its `mode =` line names the game's mode, and the other lines say what changes. "
-        "**Check** lists the names it can be when the one in the file is wrong.",
-        "`points_x = 2` doubles what that mode scores (1.5 and 0.5 work too). `points = 5000` makes each of its "
-        "awards 5,000 points. The player gets that number: the game does not multiply it again. Awards come out in whole tens.",
-        "`shots_off =` names switches that no longer count for that mode. The game's other modes still get them.",
-    ]),
+    _own_modes_help(points="The player gets that number: the game does not multiply it again. Awards come out in whole tens."),
     MODES_MORE_HELP,
     ("Trying and building", [
         "**Try it** starts the stock update in the Emulate PB tab with your modes in it. Start a game there and "
@@ -5828,7 +5886,7 @@ def _proc_modes_help(key):
             "Make modes of your own for a %s game. A mode runs inside the game. The game's own switches start "
             "it, and its shots score through the game's own scoring. The game's own sounds announce it. A panel "
             "in the game's fonts shows its title, its total and its time left over the game's screen. The "
-            "game's own modes go on as they were." % name,
+            "game's own modes can be changed too." % name,
         ]),
         ("Which games", lambda: _proc_modes_games(key)),
         ("Making a mode", [
@@ -5844,15 +5902,7 @@ def _proc_modes_help(key):
             "is no panel: the mode plays and scores without one.",
             "**Check** runs after every change and lists anything the game would not take.",
         ]),
-        ("Changing the game's own modes", [
-            "A **.stock** file in the mode folder changes one of the game's own modes. **Open the mode folder** "
-            "to add one. Its `mode =` line names the game's mode, and the other lines say what changes.",
-            "`points_x = 2` doubles everything that mode scores (1.5 and 0.5 work too). `points = 5000` makes "
-            "each of its awards 5,000 points.",
-            "`shots_off = spinner` stops that mode scoring those switches. The game's other modes still score "
-            "them.",
-            "**Check** lists a mode or switch name the game does not have.",
-        ]),
+        _own_modes_help(),
         ("Difficulty and handicap", [
             "A `difficulty =` line in the folder's **title.cfg** makes every mode's time longer or shorter. The "
             "levels are very_easy, easy, medium, hard and extra_hard. Medium keeps the times as written.",
@@ -5885,7 +5935,7 @@ BOF_MODES_HELP = [
         "Make modes of your own for a Barrels of Fun game. A mode runs inside the game. The game's own "
         "switches start it, and its shots score through the game's own scoring. The game's own callouts, lamps "
         "and coils go with it. A panel over the game's screen shows its title, its total and its time left. "
-        "The game's own modes go on as they were.",
+        "The game's own modes can be changed too.",
     ]),
     ("Which games", lambda: _bof_modes_games()),
     ("Making a mode", [
@@ -5902,14 +5952,7 @@ BOF_MODES_HELP = [
         "diverter on is off until **Coil holds on this title** in Every mode of this game is on.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
-    ("Changing the game's own modes", [
-        "A **.stock** file in the mode folder changes one of the game's own modes. **Open the mode folder** "
-        "to add one. Its `mode =` line names the game's mode, and the other lines say what changes. "
-        "**Check** lists the names it can be when the one in the file is wrong.",
-        "`points_x = 2` doubles what that mode scores (1.5 and 0.5 work too). `points = 5000` makes each of its "
-        "awards 5,000 points. The game's own multipliers still apply.",
-        "`shots_off =` names switches that no longer count for that mode. The game's other modes still get them.",
-    ]),
+    _own_modes_help(points="The game's own multipliers still apply."),
     MODES_MORE_HELP,
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
@@ -5930,7 +5973,7 @@ SPOOKY_MODES_HELP = [
         "game's own switches start it, its shots score through the game's own scoring, "
         "the game's own callouts announce it, and a panel in the game's fonts shows its "
         "title, its total and its time left over the game's screen. The game's own modes "
-        "go on as they were.",
+        "can be changed too.",
     ]),
     ("Which games", lambda: _spooky_modes_games()),
     ("Making a mode", [
@@ -5948,14 +5991,8 @@ SPOOKY_MODES_HELP = [
         "points, as for its own awards.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
-    ("Changing the game's own modes", [
-        "A **.stock** file in the mode folder changes one of the game's own modes. **Open the mode folder** "
-        "to add one. Its `mode =` line names the game's mode, and the other lines say what changes. "
-        "**Check** lists the names it can be when the one in the file is wrong.",
-        "`points_x = 2` doubles what that mode scores (1.5 and 0.5 work too). `points = 5000` makes each of its "
-        "awards 5,000 points. The game's own multipliers still apply. Domino's pays a fixed number as it is.",
-        "`shots_off =` names switches that no longer count for that mode. The game's other modes still get them. Domino's, Rob Zombie and Jetsons take the points lines only.",
-    ]),
+    _own_modes_help(points="The game's own multipliers still apply. Domino's pays a fixed number as it is.",
+                    more="Domino's, Rob Zombie and Jetsons can change the points only."),
     ("Starts, lamps, balls, coils and your own files", [
         "**Starts** begins a mode on a game event (a ball starting, the first or last ball, the "
         "ball's first playfield switch, a ball save, an extra ball, a multiball ending), after one "

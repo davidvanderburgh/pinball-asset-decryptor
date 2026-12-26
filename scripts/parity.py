@@ -39,6 +39,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 from unittest import mock
 
@@ -72,7 +73,7 @@ ROM_WHY = "a ROM machine"
 
 #: features a ROM machine can still have: they work on its ROM images here
 ROM_ROWS = {"Extract", "Replace Audio", "Replace Images", "Replace Text", "Write", "Copy an update to a USB stick",
-            "Mod Pack", "Compare", "Emulate", "Visual Pinball",
+            "Mod Pack", "Compare", "Emulate", "Emulate on a Mac", "Emulate a Showcase game", "Visual Pinball",
             "PinMAME capture", "Auto-transcribe", "Music ID", "Default Settings"}
 
 # ---------------------------------------------------------------- rows
@@ -191,6 +192,15 @@ def _mode_tool(module):
     """A tool of the Modes page: Stern's own page has it, and *module* of core/ says which other makers' do (PAD-2485)."""
     shared = _core(module)
     return lambda mfr: bool(getattr(mfr.capabilities, "modes", False)) or shared(mfr)
+
+
+def _own_modes(mfr):
+    """The Modes page edits the game's own modes: Stern's page on a build with the mode runtime, or core/stock_files.py's
+    editor on a maker whose page has its calls."""
+    if mfr.key == "stern":                      # parity: dispatch, Stern's page has an editor of its own
+        return mfr.current_era in ("spike2", "spike3")
+    from pinball_decryptor.core import stock_files
+    return stock_files.offered(mfr.key)
 
 
 def _title_key(what):
@@ -314,6 +324,13 @@ def _multi_boot(mfr):
     return bool(mfr.capabilities.multiboot) and multiboot_platform(mfr) in BACKENDS
 
 
+def _quick_multi_boot(mfr):
+    """A multi-boot changed in place: the builder's own ``update`` (PAD-2329 Spike 2, PAD-2408 Spike 3, PAD-2454 JJP)."""
+    from pinball_decryptor.webui.multiboot_backend import BACKENDS
+    from pinball_decryptor.webui.tabs.multiboot import multiboot_platform
+    return _multi_boot(mfr) and bool(BACKENDS[multiboot_platform(mfr)].update)
+
+
 def _boot_menu(mfr, probe):
     """*probe* of the platform's own Multi-boot backend (webui/multiboot_backend.py)."""
     from pinball_decryptor.webui.multiboot_backend import BACKENDS
@@ -334,6 +351,10 @@ def _newer_code(mfr):
 
 def _mac_emulator(mfr):
     """The Emulate tab works on a Mac: each tab's own platform check, asked as on a Mac."""
+    if mfr.capabilities.emulate_sam:            # PinMAME runs on the Mac itself, no Docker
+        from pinball_decryptor.webui import emulate_sam_core
+        with mock.patch.object(sys, "platform", "darwin"):
+            return emulate_sam_core.platform_ok()
     if mfr.key == "stern":                      # parity: dispatch, Stern's tab sets up Docker on a Mac
         from pinball_decryptor.webui.tabs.emulate import EmulateTab
         return bool(mfr.capabilities.emulate) and hasattr(EmulateTab, "_setup_fix_darwin")
@@ -410,19 +431,22 @@ CORE_ROWS = [
     ("Video source search", _cap("video_source_search")),
     ("Random clips", _random_clips),
     ("Full frame clips", lambda m: _on(m, "spike2", "spike3")),        # PAD-2440 Spike 2, PAD-2508 Spike 3
+    ("Best size for every clip", lambda m: m.video_frame_cost() is not None),
     ("Clips sized as the game shows them", lambda m: _on(m, "spike2", "spike3")),        # PAD-2508 Spike 3
     ("Theme video look and music", lambda m: _on(m, "spike2", "spike3")),
+    ("Fan out", _cap("scenes", "godot_scenes", "ap_screens")),                  # PAD-2354, wherever Scenes shows
     ("Godot projects", lambda m: any(c[0] == "godot" for c in m.capabilities.extract_categories or ())),
     # building and moving a project
     ("Build queue", _cap("write")),
     ("Write list shows settings, clips and modes", _write_list),
     ("Copy an update to a USB stick", _usb_stick),   # PAD-2365
-    ("Keep the unpacked game between builds", lambda m: _on(m, jjp=True)),      # PAD-2328
-    ("Keep decoded sounds for the next extract", lambda m: _on(m, "spike2")),   # PAD-2326
+    ("Editions", lambda m: _on(m, "spike2", "spike3")),                         # PAD-1325 Spike 3
+    ("Keep the unpacked game between builds", lambda m: _on(m, jjp=True, bof=True)),    # PAD-2328, PAD-2409 BoF
+    ("Keep decoded sounds for the next extract", lambda m: _on(m, "spike2", "sam")),    # PAD-2326, PAD-2390 SAM
     ("Project on the card", _core("project_carrier")),
     ("Modes in a mod pack", _core("modpack", "packs_modes")),
     ("Transfer to a new version", _cap("mod_transfer")),
-    ("Fast multi-boot build and update", lambda m: _on(m, "spike2")),           # PAD-2329
+    ("Fast multi-boot build and update", _quick_multi_boot),
     ("Own scores for a multi-boot game with custom modes", lambda m: _on(m, "spike2", "spike3")),        # PAD-226, PAD-2508 Spike 3
     ("My machines", _my_machines),
     ("Get the maker's newer code", _newer_code),                                # PAD-2443, PAD-2446
@@ -441,9 +465,8 @@ CORE_ROWS = [
     ("Handicap", _title_key("handicap")),
     ("Competition", _title_key("competition")),
     ("Saved progress", _cap("modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")),
-    # .stock files on every maker but Stern (tools/jjp_emu/MODES.md)
-    ("Change the game's own modes", lambda m: _on(m, "spike2", "spike3", jjp=True, ap=True, dp=True, spooky=True,
-                                                  pb=True, bof=True)),
+    # PAD-2494: Stern's own page, and the .stock editor every other maker's Modes page shares
+    ("Change the game's own modes", _own_modes),
     # PAD-2492: what a custom mode's file can say (tools/jjp_emu/MODES.md)
     ("Start after the game's modes", _mode_key("start_all")),
     ("Mode sounds by music mode", _mode_key("sound_by_mode")),
@@ -479,13 +502,20 @@ NATIVE = [
      "it is another developer's plugin, which only knows Stern's Spike 2 and Spike 3 games"),
     ("Plugins", {"Spike 2", "Spike 3"},
      "they are made by another developer for Stern's Spike 2 and Spike 3 games"),
+    ("Editions", {"Spike 2", "Spike 3"},
+     "it is an EDITION row in the service menu of Stern's own Spike 2 and Spike 3 games"),
+    ("Best size for every clip", {"Spike 2"},
+     "it works out how much video memory a clip takes, and only the video chip in Spike 2 machines has been measured"),
     ("Wi-Fi options", {"Spike 2"},
      "they fix Spike 2's own system and its USB Wi-Fi drivers; no other machine has been measured"),
 ]
 
 #: open tickets that port a feature to more platforms: row -> [(ticket, [platforms])].
-#: The matrix shows the ticket in the cells it covers. When the ticket ships,
-#: its cells turn into "on" by themselves and the entry here can go.
+#: The matrix shows the ticket in the cells it covers. A row that asks the code
+#: (_core, _cap, _plugin ...) turns "on" by itself when the ticket ships. A row
+#: that lists its platforms by hand (_on) does not: the ticket that ships it adds
+#: them to the row. Either way the ticket takes its entry off here and off PARTLY;
+#: stale() finds the ones that did not, and a test fails on them.
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
@@ -493,20 +523,14 @@ PORTS = {
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
-    "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
-    "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
-    "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],
+    "Fast multi-boot build and update": [("PAD-2524", ["CGC", "Spike 1"])],
 }
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead
 NOT_YET = [("Room lights", ["Spike 3", "Spike 1", "SAM", "Whitestar"])]     # PAD-2465: Spike 2 only so far
 
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
-PARTLY = [
-    ("Play Statistics", ["Spike 2", "Spike 3"], "PAD-2394", "numbers for each player"),
-    ("Share reel", _OTHERS + ["Pedretti"], "PAD-2407", "a check on real games of these makers"),
-    ("League night", _OTHERS + ["Spike 3"], "PAD-2412", "a check on real games of these makers"),
-]
+PARTLY = []
 
 
 #: rows a few platforms can't take, for a reason found when the feature was ported:
@@ -515,6 +539,9 @@ _CGC_SCREEN = "a Chicago Gaming card holds no video or layout files, the game dr
 _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts or colors to change"
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
+_PACKED = ("a build packs the project's own files, or copies the original update straight through, so the game is never "
+           "unpacked again (PAD-2525)")
+_NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
     ("Room on the card checked before a build starts", {"AP", "PB", "Pedretti", "Spooky"},
      "a build there is an update file that can be any size, so there is no card for it to outgrow (PAD-2515)"),
@@ -559,6 +586,17 @@ CANT = [
     ("Service Menu", {"CGC", "Pedretti"},
      "our modes can't draw on the display or see the flipper buttons there, so a page to change "
      "settings on the machine isn't possible; the Play options tab sets them before a Write (PAD-2450)"),
+    ("Accessibility", {"CGC"},
+     "the inserts on these remakes light in one color each, so there is no color to swap, and modes there can't play "
+     "a spoken score"),
+    ("Attract", {"CGC", "Pedretti", "Spike 1"},
+     "a mode of ours only runs while a ball is in play there, so it can't add a screen between games"),
+    ("Practice mode", {"CGC", "Pedretti", "Spike 1"},
+     "a practice game stops after its one mode, and our modes can't end a ball or a game there"),
+    ("Competition", {"CGC", "Pedretti", "Spike 1"},
+     "our modes can't switch the game's own random awards to a fixed order there"),
+    ("Saved progress", {"CGC", "Pedretti", "Spike 1"},
+     "our modes can't tell which player is signed in there, so there is nobody to save progress for"),
     ("Partition Explorer", {"AP"},
      "an American Pinball update is a set of loose files, with no disk image to look inside"),
     ("Partition Explorer", {"Pedretti"},
@@ -598,11 +636,25 @@ CANT = [
      "has no sound long enough to look up"),
     ("Longer replacement sounds", {"SAM"}, "a SAM game file has a fixed size"),
     ("Keep the unpacked game between builds", {"Spike 1", "Spike 2", "Spike 3", "CGC"}, _PATCHED),
+    ("Keep the unpacked game between builds", {"AP", "DP", "Pedretti", "PB", "Spooky"}, _PACKED),
     ("Keep decoded sounds for the next extract",
      {"AP", "BoF", "CGC", "DP", "JJP", "Pedretti", "PB", "Spooky", "Spike 1"}, _PLAIN),
+    ("Keep decoded sounds for the next extract", {"Spike 3"},
+     "a Spike 3 game's sounds are plain samples, so there is no slow decoding to save"),
+    ("Fast multi-boot build and update", {"AP", "BoF", "DP", "PB", "Spooky"},
+     "a multi-boot there is one packed update file, made whole each time, with no card or drive to change in place "
+     "(PAD-2524)"),
+    ("Fast multi-boot build and update", {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)"),
+    ("Random clips", {"Pedretti"},
+     "Funhouse 2.0 has clips but runs no modes of ours to pick one, and Tales of the Arabian Nights runs our modes "
+     "but has no clips"),
+    ("Fan out", {"JJP", "PB", "Pedretti", "DP"}, "there is no layout file to take apart, so these have no Scenes tab"),
+    ("Build for a bigger SD card", {"AP", "BoF", "DP", "JJP", "PB", "Pedretti"}, _NO_CARD),
 ] + [
     (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Share reel", "Video quality report",
-                                "Video source search", "Random clips", "Clips sized as the game shows them")
+                                "Video source search", "Random clips", "Use part of a clip", "Draft from a movie",
+                                "Full frame clips", "Best size for every clip",
+                                "Clips sized as the game shows them", "Fan out")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))
 ] + [
     (row, {"CGC", "Pedretti", "Spike 1"}, why) for row, why in (
@@ -715,6 +767,35 @@ def gaps(m=None):
     return out
 
 
+def _git(*args):
+    try:
+        out = subprocess.run(["git", "-C", ROOT] + list(args), capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout if out.returncode == 0 else ""
+
+
+def shipped():
+    """The tickets this copy of the code holds, from git: each is merged as "PAD-n: merge ticket branch", and the one
+    whose own branch this is counts too (it is about to ship).  None without the history to tell (no git, or a
+    shallow clone, as on CI)."""
+    if _git("rev-parse", "--is-shallow-repository").strip() != "false":
+        return None
+    log = _git("log", "--format=%s", "--grep=^PAD-[0-9]*: merge ticket branch")
+    out = set(re.findall(r"^(PAD-\d+): merge ticket branch", log, re.M))
+    return out | set(re.findall(r"^ticket/(PAD-\d+)$", _git("rev-parse", "--abbrev-ref", "HEAD").strip()))
+
+
+def stale(done=None):
+    """[(row, ticket)] of PORTS and PARTLY whose ticket has shipped: the row's own check, or its platforms, was not
+    updated, or the entry was left behind."""
+    done = shipped() if done is None else done
+    named = [(row, t) for row, entries in PORTS.items() for t, _ps in entries]
+    named += [(row, t) for row, _ps, t, _w in PARTLY]
+    return [(row, t) for row, t in named if t in (done or ())]
+
+
 # ---------------------------------------------------------------- the page
 
 _BEGIN = "<!-- parity matrix: made by scripts/parity.py, do not edit by hand -->\n"
@@ -750,7 +831,8 @@ def page_table(m):
         if ps:
             shared.setdefault((why, ps), []).append(row)
     notes += ["- **%s** (%s): %s." % (", ".join(rows), ", ".join(ps), why) for (why, ps), rows in shared.items()]
-    notes += ["", "Ticked, with more on the way:", ""]
+    if PARTLY:
+        notes += ["", "Ticked, with more on the way:", ""]
     notes += ["- **%s** (%s): still missing %s (%s)." % (row, ", ".join(p for p in plats if p in ps), what, ticket)
               if not what.startswith("it is") else
               "- **%s** (%s): %s (%s)." % (row, ", ".join(p for p in plats if p in ps), what, ticket)
@@ -873,6 +955,9 @@ def main(argv):
     bad = unmarked()
     for f, n, line, _m in bad:
         print("no parity marker: %s:%d  %s" % (f, n, line[:80]))
+    old = stale()
+    for row, t in old:
+        print("%s has shipped but is still in PORTS or PARTLY: %s" % (t, row))
     new = drift()
     if new is not None:
         if "--write" in argv:
@@ -882,7 +967,7 @@ def main(argv):
         else:
             print("out of date:", os.path.relpath(PAGE, ROOT))
             return 1
-    return 1 if bad else 0
+    return 1 if bad or old else 0
 
 
 if __name__ == "__main__":

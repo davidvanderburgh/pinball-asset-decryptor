@@ -53,6 +53,7 @@ import re
 import sys
 import time
 import traceback
+import types as _types
 
 VERSION = "1"
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -7426,6 +7427,129 @@ def _display_size(game):
     return int(w or 1280), int(h or 720)
 
 
+# ---------------------------------------------------------------- what a .stock file can change (PAD-2494)
+#: the libraries under the game's own modules: their classes are no game's modes
+STOCK_FRAMEWORK = ("procgame", "ApiLib", "dp", "pinproc")
+
+
+def _attr_loads(code):
+    """[(owner, name)] of every attribute *code* reads, nested functions too: ("game", "score") for self.game.score,
+    (None, "score") when the owner is a call's result or an item."""
+    out, prev = [], None
+    if sys.version_info[0] < 3:                          # a frozen game may ship no dis: 2.7's own opcode numbers
+        co, i, ext = bytearray(code.co_code), 0, 0
+        while i < len(co):
+            op, arg = co[i], None
+            i += 1
+            if op >= 90:
+                arg = co[i] | co[i + 1] << 8 | ext
+                i += 2
+            if op == 145:                                # EXTENDED_ARG
+                ext = arg << 16
+                continue
+            ext = 0
+            if op == 106:                                # LOAD_ATTR
+                out.append((prev, code.co_names[arg]))
+                prev = code.co_names[arg]
+            elif op == 124:                              # LOAD_FAST
+                prev = code.co_varnames[arg]
+            elif op in (101, 116):                       # LOAD_NAME, LOAD_GLOBAL
+                prev = code.co_names[arg]
+            elif op == 136:                              # LOAD_DEREF
+                prev = (code.co_cellvars + code.co_freevars)[arg]
+            else:
+                prev = None
+    else:
+        import dis
+        for ins in dis.get_instructions(code):
+            v = ins.argval[-1] if isinstance(ins.argval, tuple) and ins.argval else ins.argval
+            v = v if isinstance(v, str) else None
+            if ins.opname in ("LOAD_ATTR", "LOAD_METHOD"):
+                out.append((prev, v))
+                prev = v
+            elif ins.opname.startswith(("LOAD_FAST", "LOAD_GLOBAL", "LOAD_NAME", "LOAD_DEREF")):
+                prev = v
+            elif ins.opname not in ("CACHE", "EXTENDED_ARG", "NOP"):
+                prev = None
+    for c in code.co_consts:
+        if hasattr(c, "co_code"):
+            out.extend(_attr_loads(c))
+    return out
+
+
+def _codes(cls):
+    """[(name, code)] of the functions *cls* itself defines."""
+    out = []
+    for n, v in list(vars(cls).items()):
+        if isinstance(v, (staticmethod, classmethod)):
+            v = v.__get__(None, cls)
+        elif isinstance(v, property):
+            v = v.fget
+        v = getattr(v, "__func__", v) if isinstance(v, _types.MethodType) else v
+        if isinstance(v, _types.FunctionType):            # nothing else: a game's own object may raise at any getattr
+            out.append((n, v.__code__))
+    return out
+
+
+def _consts(code):
+    out = set()
+    for c in code.co_consts:
+        if hasattr(c, "co_code"):
+            out |= _consts(c)
+        elif isinstance(c, tuple):
+            out |= set(x for x in c if isinstance(x, str))
+        elif isinstance(c, str):
+            out.add(c)
+    return out
+
+
+def _framework(cls):
+    return (getattr(cls, "__module__", "") or "").split(".")[0] in STOCK_FRAMEWORK
+
+
+def stock_scan(live, base, game_cls, switches, owners=("game",)):
+    """{mode class: {"scores": True or False, "switches": [names]}} for the modes *live* (instances): what install_stock
+    can change on each.  A mode scores when its own code calls the game's score, or a method of the game or of a
+    library class of its own that does (the award is the mode's either way: _award_mode).  Its switches are the ones
+    it has handlers for now, and the ones its code names where it adds handlers."""
+    def scoring(classes, start):
+        """The methods of *classes* that reach the score call through each other."""
+        names, codes = set(start), [c for k in classes if k is not object for c in _codes(k)]
+        while True:
+            more = set(n for n, c in codes if n not in names and any(
+                a in names and o == "self" or a == "score" and o in owners for o, a in _attr_loads(c)))
+            if not more:
+                return names
+            names |= more
+
+    by_game = scoring(game_cls.__mro__, ("score",))
+    out = {}
+    for m in live:
+        cls = type(m)
+        own = [k for k in cls.__mro__ if k is not object and k is not base and not _framework(k)]
+        lib = [k for k in cls.__mro__ if k is not object and _framework(k)]
+        by_lib = scoring(lib, ("score",) if callable(getattr(cls, "score", None)) else ())
+        scores, sws = False, set()
+        for k in own:
+            for _n, code in _codes(k):
+                loads = _attr_loads(code)
+                scores = scores or any(
+                    o in owners and a in by_game and (o != "instance" or a == "score") or o == "self" and a in by_lib
+                    for o, a in loads)          # "instance": a singleton (dp's Main.instance), any class can have one
+                if any(a == "add_switch_handler" for _o, a in loads):
+                    sws |= _consts(code) & set(switches)
+        for h in getattr(m, "_Mode__accepted_switches", None) or ():
+            n = h.get("name") if isinstance(h, dict) else getattr(h, "name", None)
+            if n is None and isinstance(h, (tuple, list)) and h:
+                n = h[0]
+            if n in switches:
+                sws.add(n)
+        e = out.setdefault(cls.__name__, {"scores": False, "switches": []})
+        e["scores"] = e["scores"] or scores
+        e["switches"] = sorted(set(e["switches"]) | sws)
+    return out
+
+
 def port_report(game):
     labels = _machine_switches(game)
     sws = sorted(_items(game.switches), key=_switch_order)
@@ -7458,11 +7582,12 @@ def port_report(game):
         fonts = av.defs.font_names
         font_files = dict((k, [os.path.basename(av.fonts[k].path), None]) for k in fonts)
         paths = av.defs.sound_paths()
-    modes, types = [], {}
+    modes, types, live = [], {}, []
     for t, lst in sorted((getattr(game, "known_modes", {}) or {}).items()):
         for ref in lst:
             m = ref()
             if m is not None and type(m).__name__ != "PadRuntime":
+                live.append(m)
                 modes.append(type(m).__name__)
                 types[type(m).__name__] = [int(t), int(m.priority)]
     return {
@@ -7476,6 +7601,7 @@ def port_report(game):
         "lamps": lamps, "sounds": voice + effects, "voice_lines": len(voice), "sound_paths": paths,
         "music": sorted(k for k in (getattr(snd, "music", None) or {}) if k),
         "game_modes": modes, "game_mode_types": types, "fonts": fonts, "font_files": font_files,
+        "stock_scan": stock_scan(live, _mode_base(), type(game), sw),
         "coils": sorted(c.name for c in _items(getattr(game, "coils", None) or [])),
     }
 

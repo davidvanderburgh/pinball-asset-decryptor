@@ -80,3 +80,38 @@ def test_an_updated_version_names_its_older_folders_newest_first(two, sel, tmp_p
     os.makedirs(tmp_path / "same")
     rc, same = build((two[0], new), sel, tmp_path / "same", "--was", "1=" + ",".join(third_was))
     assert rc == 0 and _carry(same) == _carry(third)
+
+
+def test_a_moment_without_memory_does_not_end_an_iso_update(tmp_path, monkeypatch):
+    """WSL's bridge to a Windows drive answers ENOMEM for a moment on a busy computer: the copy waits and goes on in
+    smaller pieces, any other error still ends it at once, and so does one that lasts."""
+    import errno
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "jjp_emu"))
+    import isoedit
+    monkeypatch.setattr(isoedit.time, "sleep", lambda _s: None)
+
+    class Busy:
+        def __init__(self, code, times):
+            self.code, self.times, self.took = code, times, b""
+
+        def write(self, view):
+            if self.times:
+                self.times -= 1
+                raise OSError(self.code, "no")
+            self.took += bytes(view)
+            return len(view)
+
+    data = os.urandom(isoedit.SMALL * 3 + 5)
+    f, view = Busy(errno.ENOMEM, 4), memoryview(data)
+    first = isoedit.write_some(f, view)
+    assert first == isoedit.SMALL
+    view = view[first:]
+    while view:
+        view = view[isoedit.write_some(f, view):]
+    assert f.took == data
+    with pytest.raises(OSError):
+        isoedit.write_some(Busy(errno.EIO, 1), memoryview(data))
+    monkeypatch.setattr(isoedit, "NO_MEMORY_WAIT", -1.0)
+    with pytest.raises(OSError):
+        isoedit.write_some(Busy(errno.ENOMEM, 1), memoryview(data))

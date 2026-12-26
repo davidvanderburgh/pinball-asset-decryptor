@@ -26,13 +26,13 @@ for i in 1 2 3; do sleep 1.2; shot "attract$i"; done; say "the kept photo is sho
 for i in 1 2 3 4; do P coin "$N" 4; sleep 1; done
 for i in 1 2 3; do P sw "$N" "START BUTTON" 200; sleep 5; grep -qa "in_game . -> 1" "$D/mode.log" && break; done; was=$(count "is shown")
 for b in 1 2 3 4 5 6 7 8; do
-    grep -qa 'high score is under' "$D/mode.log" && { sleep 25; break; }
+    grep -qa 'high score is under' "$D/mode.log" && break
     P sw "$N" "$AS" 200; sleep 6; [ "$b" = 1 ] && { echo 1 > "/proc/$G/root/connectivity/dump/mode.start"; sleep 3; }
     for i in 1 2 3 4 5; do P sw "$N" "LEFT SLINGSHOT" 100; sleep 1; done; shot "play$b"
     for t in 1 2 3; do sleep 8; P drain "$N"; done; sleep 8
     grep -q '"photo": *{' "$OUT/server.jsonl" && break
     grep -a "game: in_game" "$D/mode.log" | tail -1 | grep -q "1 -> 0" && for i in $(seq 14); do grep -qa 'high score is under' "$D/mode.log" && break; P sw "$N" "START BUTTON" 200; sleep 3; done
 done
-sleep 10; grep -q '"photo": *{' "$OUT/server.jsonl" || end "no photo was asked for after $b balls"
+for i in $(seq 60); do grep -q '"photo": *{' "$OUT/server.jsonl" && break; sleep 1; done; grep -q '"photo": *{' "$OUT/server.jsonl" || end "no photo was asked for after $b balls"
 upto "is shown" "$was" 90 || end "the new photo never came up"
 for i in 1 2 3; do sleep 1.2; shot "new$i"; done; end "the new photo is shown"

@@ -112,7 +112,7 @@ function champCard(offer) {
   send.type = skip.type = "button";
   img.alt = "";
   img.hidden = send.hidden = true;
-  Object.assign(initials, { type: "text", maxLength: 10, spellcheck: false, autocomplete: "off", placeholder: t("Your initials") });
+  Object.assign(initials, { type: "text", maxLength: 11, spellcheck: false, autocomplete: "off", placeholder: t("Your initials") });
   initials.setAttribute("autocapitalize", "characters");
   initials.setAttribute("aria-label", t("Your initials"));
   row.append(send, take, skip);

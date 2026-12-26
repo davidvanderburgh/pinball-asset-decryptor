@@ -100,7 +100,7 @@ EXPECTED = {
     "Godot projects": "BoF,Spooky,Spike 3",
     "Build queue": _TWELVE,
     "Write list shows settings, clips and modes": _FORMS,
-    "Copy an update to a USB stick": "AP,BoF,DP,JJP,Pedretti,PB,Spooky",
+    "Copy an update to a USB stick": "SAM,AP,BoF,DP,JJP,Pedretti,PB,Spooky",
     "Keep the unpacked game between builds": "JJP",
     "Keep decoded sounds for the next extract": "Spike 2",
     "Project on the card": _S23 + ",AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky",

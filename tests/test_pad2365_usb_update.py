@@ -267,3 +267,95 @@ def test_the_window_copies_a_build(tmp_path, stick, monkeypatch):
 def test_no_button_where_machines_do_not_update_from_a_stick(tmp_path):
     with web_app(tmp_path, mfr="stern") as w:
         assert w.state("write")["usb_cap"] is False
+
+
+# ----------------------------------------------------------- Stern SAM (PAD-2511)
+@pytest.fixture
+def stern():
+    from pinball_decryptor.core.registry import get_manufacturer
+    mfr = get_manufacturer("stern")
+    yield mfr
+    mfr.set_era("")
+
+
+@pytest.mark.parametrize("built, original, place", [
+    ("MTL170-modified.BIN", "MTL170.BIN", "MTL170.BIN"),
+    ("mine.bin", "sman_261a.bin", "sman_261a.bin"),
+    ("mine.bin", "mtl_170.ebi", "mtl_170.bin"),
+    ("STLE0161.bin", "", "STLE0161.bin"),
+])
+def test_a_sam_build_goes_on_under_sterns_name(tmp_path, stern, built, original, place):
+    stern.set_era("sam")
+    (tmp_path / built).write_bytes(b"x")
+    assert usb_update.offered(stern)
+    plan = stern.usb_update(str(tmp_path / built), str(tmp_path / original) if original else "")
+    assert not plan.why and plan.place == place and plan.fs == ("FAT32",) and not plan.unpack
+    said = " ".join(plan.steps)
+    assert place in said and "DIP switch 8" in said and "UPDATE COMPLETE!" in said
+
+
+def test_a_sam_zip_original_gives_the_name_inside_it(tmp_path, stern, monkeypatch):
+    from pinball_decryptor.plugins.pinmame_classic import sam
+    monkeypatch.setattr(sam, "MIN_BIN_SIZE", 1)
+    z = tmp_path / "mtl_170.zip"
+    with zipfile.ZipFile(z, "w") as f:
+        f.writestr("readme.txt", b"x")
+        f.writestr("update/MTL170.BIN", b"x" * 100)
+    built = tmp_path / "mtl_170-modified.bin"
+    built.write_bytes(b"x")
+    stern.set_era("sam")
+    monkeypatch.setattr("pinball_decryptor.plugins.stern.manufacturer._sam_identify",
+                        lambda p: sam.SamMatch("metallica", "mtl_170", "update/MTL170.BIN", True, "Metallica"))
+    assert stern.usb_update(str(built), str(z)).name == "MTL170.BIN"
+
+
+@pytest.mark.parametrize("era", ["spike2", "spike1", "spike3", "whitestar"])
+def test_the_other_stern_eras_have_no_stick_copy(tmp_path, stern, era):
+    from pinball_decryptor.webui import shellx_get
+    built = tmp_path / "game.bin"
+    built.write_bytes(b"x")
+    stern.set_era(era)
+    assert not usb_update.offered(stern) and stern.usb_update(str(built), "") is None
+    assert shellx_get.puts_on(stern, str(built)) == ([], "")
+
+
+def test_a_spike_card_is_not_offered_while_sam_is_picked(tmp_path, stern):
+    """My machines asks the same plugin, whatever era the window last had."""
+    from pinball_decryptor.webui import shellx_get
+    stern.set_era("sam")
+    for name in ("primus-1_03_0.zip", "jaws_le-1_01_0.raw", "turtles.spk"):
+        (tmp_path / name).write_bytes(b"x")
+        assert shellx_get.puts_on(stern, str(tmp_path / name)) == ([], "")
+
+
+def test_the_button_follows_the_stern_era(tmp_path, stick, monkeypatch):
+    monkeypatch.setattr(usb_sticks, "list_sticks", lambda: [stick])
+    original = tmp_path / "MTL170.BIN"
+    original.write_bytes(b"x")
+    out = tmp_path / "out"
+    out.mkdir()
+    with web_app(tmp_path, mfr="stern") as w:
+        assert w.state("write")["usb_cap"] is False
+        w.call("ui.set_era", "sam")
+        w.drain()
+        assert w.state("write")["usb_cap"] is True
+        w.call("ui.set", "extract", "input", str(original))
+        w.call("ui.set", "write", "output", str(out))
+        w.call("ui.set", "write", "filename", "loud.bin")
+        w.drain()
+        svc = w.window.service("write")
+        build = svc._target_write_path()
+        with open(build, "wb") as f:
+            f.write(os.urandom(100000))
+        w.run(svc._sync_buttons)
+        assert w.run(svc.usb_open) is True
+        d = w.state("write")["usb_dlg"]
+        assert d["place"] == "MTL170.BIN" and d["picked"]
+        assert w.run(svc.usb_copy) is True
+        _wait(w, lambda: w.state("write")["usb_dlg"]["phase"] == "done")
+        with open(os.path.join(stick.path, "MTL170.BIN"), "rb") as a, open(build, "rb") as b:
+            assert a.read() == b.read()
+        w.run(svc.usb_close)
+        w.call("ui.set_era", "spike2")
+        w.drain()
+        assert w.state("write")["usb_cap"] is False

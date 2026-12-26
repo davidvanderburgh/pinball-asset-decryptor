@@ -5732,6 +5732,15 @@ def _own_modes_help(points="", more="", jjp=False):
     return ("Changing the game's own modes", out)
 
 
+#: PAD-2495: a mode written in the game's own language (webui/modes_code.py)
+CODE_MODES_HELP = ("Writing a mode in code", [
+    "Where the game can run your own code, **New mode** also offers its language: Python, GDScript, C or C#.\n\n"
+    "- It starts as a small working mode. Edit it here, or press **Copy for an AI agent** and paste that to "
+    "your agent.\n"
+    "- Saving checks the code. Where the game needs it built, saving builds it too.\n"
+    "- Its Settings page is still the form: how it starts, its shots, seconds, sounds, lamps and panel.",
+])
+
 #: PAD-1350: the Modes tab on a Jersey Jack game (webui/modes_jjp.py) - a different editor
 #: from Stern's mode maker, so its own tips
 JJP_MODES_HELP = [
@@ -6193,14 +6202,14 @@ def sections_for(tab_name, mfr=None):
     if tab_name == "Modes" and getattr(caps, "jjp_modes", False) and not getattr(caps, "modes", False):
         return _render_sections(JJP_MODES_HELP)
     if tab_name == "Modes" and getattr(caps, "spooky_modes", False) and not getattr(caps, "modes", False):
-        return _render_sections(SPOOKY_MODES_HELP)
+        return _render_sections(SPOOKY_MODES_HELP + [CODE_MODES_HELP])
     if tab_name == "Modes" and getattr(caps, "pb_modes", False) and not getattr(caps, "modes", False):
-        return _render_sections(PB_MODES_HELP)
+        return _render_sections(PB_MODES_HELP + [CODE_MODES_HELP])
     for key in ("ap", "dp"):                            # PAD-2155
         if tab_name == "Modes" and getattr(caps, key + "_modes", False) and not getattr(caps, "modes", False):
-            return _render_sections(_proc_modes_help(key))
+            return _render_sections(_proc_modes_help(key) + [CODE_MODES_HELP])
     if tab_name == "Modes" and getattr(caps, "bof_modes", False) and not getattr(caps, "modes", False):
-        return _render_sections(BOF_MODES_HELP)
+        return _render_sections(BOF_MODES_HELP + [CODE_MODES_HELP])
     if tab_name == "Modes" and getattr(caps, "spike1_modes", False) and not getattr(caps, "modes", False):
         return _render_sections(S1_MODES_HELP)           # PAD-2162
     if tab_name == "Modes" and getattr(caps, "cgc_modes", False) and not getattr(caps, "modes", False):

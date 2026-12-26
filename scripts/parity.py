@@ -74,7 +74,7 @@ ROM_WHY = "a ROM machine"
 #: features a ROM machine can still have: they work on its ROM images here
 ROM_ROWS = {"Extract", "Replace Audio", "Replace Images", "Replace Text", "Write", "Copy an update to a USB stick",
             "Mod Pack", "Compare", "Emulate", "Emulate on a Mac", "Emulate a Showcase game", "Visual Pinball",
-            "PinMAME capture", "Auto-transcribe", "Music ID", "Default Settings"}
+            "PinMAME capture", "Auto-transcribe", "Music ID", "Default Settings", "Game controller"}
 
 # ---------------------------------------------------------------- rows
 
@@ -418,7 +418,7 @@ CORE_ROWS = [
     ("Save and load modes as a file", _mode_tool("mode_files")),       # PAD-2485 every maker with modes
     ("Copy a mode to another game", _mode_tool("mode_files")),         # PAD-2485
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB, PAD-2357 BoF, AP, DP
-    ("Game controller", _core("gamepad", "supports")),   # PAD-2464 Stern Spike 2
+    ("Game controller", _core("gamepad", "supports")),   # PAD-2464 Stern Spike 2, PAD-2528 the rest
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
     ("Accessibility", _core("accessibility")),  # PAD-1589 Stern, PAD-1607 Spike 3, PAD-2138 JJP, Spooky, PB,
                                                 # PAD-2357 BoF, AP, DP
@@ -588,6 +588,7 @@ _READ_ONCE = ("a build packs the project's own files, or reads the original upda
               "kept copy would save nothing (PAD-2525)")
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
+    ("Game controller", ROM - {"SAM"}, "the app has no Emulate tab for these games, so there is nothing to play"),
     ("Emulator save states", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),

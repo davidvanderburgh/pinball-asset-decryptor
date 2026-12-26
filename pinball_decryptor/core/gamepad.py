@@ -45,6 +45,13 @@ PROBE_S = 2.0           # none is: asking an empty XInput slot is slow, so ask s
 RUMBLE_MIN_S = 0.08     # shorter than this and the motor never gets going
 
 
+#: (maker, era) whose emulator a controller plays: all with an Emulate tab (webui/emulate_tabs.py)
+PLAYS = frozenset({
+    ("stern", "spike2"), ("stern", "spike3"), ("stern", "spike1"), ("stern", "sam"), ("jjp", ""), ("spooky", ""), ("pb", ""),
+    ("bof", ""), ("ap", ""), ("dp", ""), ("cgc", ""), ("pedretti", ""),
+})
+
+
 def offered(mfr):
     """Whether *mfr*'s Emulate tab can be played with a controller here."""
     if sys.platform not in ("win32", "linux"):
@@ -53,10 +60,10 @@ def offered(mfr):
 
 
 def supports(mfr):
-    """The platform half of :func:`offered`: this maker has a key map for it."""
+    """The platform half of :func:`offered`: this maker's emulator takes a controller's presses."""
     key = getattr(mfr, "key", "") if mfr is not None else ""
-    # parity: every other maker's emulator needs its own switch map and rumble source (tools/spike2_emu/padjoy.py)
-    return key == "stern" and getattr(mfr, "_era", "") == "spike2"
+    era = getattr(mfr, "current_era", "") or getattr(mfr, "_era", "")
+    return (key, era if key == "stern" else "") in PLAYS    # parity: dispatch, only Stern has eras
 
 
 class Trigger:

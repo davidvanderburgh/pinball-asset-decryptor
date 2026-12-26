@@ -47,7 +47,8 @@ class Ctl:
         self.shooter = None
         self.held = set()
         self.pressed_at = {}
-        self.paused = False
+        self.paused = False         # by this process
+        self.pause_file = os.path.join(self.rig, "paused")
         self.ripping = set()
         try:
             with open(os.path.join(self.rig, "switches.json"), encoding="utf-8") as f:
@@ -120,16 +121,40 @@ class Ctl:
 
     def pause(self, on):
         sig = signal.SIGSTOP if on else signal.SIGCONT
-        n = 0
+        n, stopped = 0, []
         for p in self.slot_pids():
             try:
                 os.kill(p, sig)
                 n += 1
+                stopped.append(p)
             except OSError:
                 pass
         if n:
             self.paused = bool(on)
+            try:
+                with open(self.pause_file, "w") as f:
+                    f.write(" ".join(map(str, stopped)) if on else "")
+            except OSError:
+                pass
         return n > 0
+
+    def frozen(self):
+        """Is the game stopped, by this process or another one (a controller
+        and a window each have their own)? The pids pause() stopped, looked
+        up again, so a file left by a killed game says nothing."""
+        try:
+            with open(self.pause_file) as f:
+                pids = f.read().split()
+        except OSError:
+            return False
+        for p in pids:
+            try:
+                with open("/proc/%s/stat" % p) as f:
+                    if f.read().rsplit(")", 1)[-1].split()[0] == "T":
+                        return True
+            except (OSError, IndexError):
+                pass
+        return False
 
     def _hold(self, n, on):
         if on:
@@ -152,10 +177,11 @@ class Ctl:
         if cmd == "state":
             on = self.active() | self.held
             # a frozen game reads nothing: it is up while it is paused
-            return {"up": self.paused or self.up(), "held": sorted(self.held),
+            frozen = self.frozen()
+            return {"up": frozen or self.up(), "held": sorted(self.held),
                     "switches": {str(n): 1 for n in sorted(on)},
                     "lights": self.lights(), "coils": self.coils(),
-                    "paused": self.paused}
+                    "paused": frozen}
         if cmd == "drain":
             return {"ok": self.send("!drain")}
         if cmd == "reset":

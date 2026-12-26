@@ -199,6 +199,7 @@ _SPIKE3_CAPS = Capabilities(
     replace_video=True,
     replace_image=True,
     scenes=True,
+    animated_pictures=True,
     replace_text=True,
     translate=True,
     # PAD-1090: the Emulate tab runs a Spike 3 card on the Spike 3 rig
@@ -555,6 +556,7 @@ class SternManufacturer(Manufacturer):
         replace_image=True,
         # ...laid out in the card's scene trees: the Scenes tab
         scenes=True,
+        animated_pictures=True,
         # Flash a pre-built SD-card image (.img/.raw) straight onto a card from
         # the GUI — a dd-style whole-image write, so users no longer need a
         # separate imaging tool (and the built-in size guard refuses an image
@@ -1141,6 +1143,10 @@ class SternManufacturer(Manufacturer):
                     "to the nearest shade (transparent stays transparent).  "
                     "Build the game file on the Write tab.")
         return ""
+
+    def animation_frames(self, assets_dir):
+        from . import flipbooks
+        return flipbooks.frames_of(assets_dir)
 
     def image_slot_dirs(self, assets_dir):
         # SAM: the pictures Write puts back (images/), and the decoded

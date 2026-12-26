@@ -16,6 +16,9 @@ pick.
   card's default game highlighted.  That is WSL and qemu and takes seconds,
   so it runs on the tab's worker, and a card it cannot draw (a card in the
   reader, a machine with no rig) falls back to the primary game's splash, saying why.
+* Another maker's multi-boot (PAD-2483): its boot menu too, through that maker's builder and menu program; the
+  games on it come from :mod:`.multi_games`, and its first game's own picture stands in when the menu can't be
+  drawn.  Spike 1 and Chicago Gaming menus are words on dots, drawn here with no Linux at all.
 
 Nothing here writes to the card.  Results are cached per card file (path,
 size, mtime) under the temp folder, so picking the same card again is
@@ -25,6 +28,7 @@ instant.
 import hashlib
 import os
 import subprocess
+import sys
 import tempfile
 
 #: The file the machine draws while it boots, preferred over any other
@@ -252,6 +256,21 @@ THUMBS_MAX = 3
 THUMB_W = 256
 
 
+def save_thumb(picture, out_dir, i):
+    """The small copy of *picture* (a file or its path) that a row of My machines shows, as ``thumb<i>.jpg`` in
+    *out_dir*: its file name, or "" for a picture PIL cannot read."""
+    from PIL import Image
+    try:
+        with Image.open(picture) as im:
+            im = im.convert("RGB")
+            im.thumbnail((THUMB_W, THUMB_W))
+            name = "thumb%d.jpg" % i
+            im.save(os.path.join(out_dir, name), "JPEG", quality=82)
+            return name
+    except Exception:                                   # noqa: BLE001
+        return ""
+
+
 def thumbs(path, out_dir=None):
     """PAD-1632: small pictures of the splash of each game image on the card *path* (at most
     :data:`THUMBS_MAX`), for the card's row on My machines: ``[file, ...]``, ``""`` for an image with no splash.
@@ -271,21 +290,10 @@ def thumbs(path, out_dir=None):
                 touch(out_dir)
                 return got
         import io
-        from PIL import Image
         os.makedirs(out_dir, exist_ok=True)
         names = []
         for i, one in enumerate(all_splash_bytes(path, limit=THUMBS_MAX)):
-            name = ""
-            if one is not None:
-                try:
-                    with Image.open(io.BytesIO(one[0])) as im:
-                        im = im.convert("RGB")
-                        im.thumbnail((THUMB_W, THUMB_W))
-                        name = "thumb%d.jpg" % i
-                        im.save(os.path.join(out_dir, name), "JPEG", quality=82)
-                except Exception:                       # noqa: BLE001 - a picture PIL cannot read
-                    name = ""
-            names.append(name)
+            names.append(save_thumb(io.BytesIO(one[0]), out_dir, i) if one is not None else "")
         with open(mark, "w", encoding="utf-8") as f:
             f.write("\n".join(names) if names else ".")
         return [os.path.join(out_dir, n) if n else "" for n in names]
@@ -347,6 +355,14 @@ class Cancelled(Exception):
     pass
 
 
+class StepFailed(RuntimeError):
+    """A tool step's non-zero exit: its ``code`` and everything it printed (``text``)."""
+
+    def __init__(self, message, code, text):
+        super().__init__(message)
+        self.code, self.text = code, text
+
+
 class Runner:
     """Runs tool steps one at a time, and can be told to stop: a newer pick
     kills the step in flight rather than waiting for it."""
@@ -364,8 +380,8 @@ class Runner:
             except Exception:                           # noqa: BLE001
                 pass
 
-    def run(self, label, argv):
-        """``stdout+stderr`` text of *argv*; raises ``RuntimeError`` naming
+    def run(self, label, argv, timeout=STEP_TIMEOUT_S):
+        """``stdout+stderr`` text of *argv*; raises :class:`StepFailed` naming
         the step (and its last lines) on a non-zero exit."""
         from . import rig as _rig
         if self.cancelled:
@@ -375,12 +391,11 @@ class Runner:
                                 creationflags=_rig.CREATE_FLAGS)
         self._proc = proc
         try:
-            out, _ = proc.communicate(timeout=STEP_TIMEOUT_S)
+            out, _ = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.communicate()
-            raise RuntimeError("%s took longer than %d s" % (label,
-                                                             STEP_TIMEOUT_S))
+            raise RuntimeError("%s took longer than %d s" % (label, timeout))
         finally:
             self._proc = None
         if self.cancelled:
@@ -388,19 +403,14 @@ class Runner:
         text = out.decode("utf-8", "replace")
         if proc.returncode != 0:
             tail = [ln.strip() for ln in text.splitlines() if ln.strip()][-2:]
-            raise RuntimeError("%s failed (exit %d)%s" % (
-                label, proc.returncode, ": " + " / ".join(tail) if tail else ""))
+            raise StepFailed("%s failed (exit %d)%s" % (
+                label, proc.returncode, ": " + " / ".join(tail) if tail else ""), proc.returncode, text)
         return text
 
 
-def menu_png(path, out_dir, runner):
-    """``{src, w, h}`` for the multi-boot card's menu as the machine first
-    draws it (the default game highlighted), rendered into *out_dir*.
-
-    The Multi-boot tab's own steps, in its own order (see
-    ``MultibootPanel.load_card`` and ``_render_frames``); the card's media
-    is drawn as it is, so there is no prepare step."""
-    from PIL import Image
+def tool_steps(path, out_dir, runner):
+    """``run(label, argv)`` for the tool steps that read *path* and write into *out_dir*: *runner*'s own, through
+    the app's Linux toolbox on a Mac.  Raises ``RuntimeError`` when that toolbox is not there to use."""
     from . import multiboot_core as mt
     mac = mt._mac
     if mac.enabled():
@@ -412,33 +422,79 @@ def menu_png(path, out_dir, runner):
                                or "the app's Linux toolbox did not start")
         mac.settle_reads_quietly((path,))
 
-    def run(label, argv):
-        return runner.run(label, mac.remap_argv(argv) if mac.enabled() else argv)
+    def run(label, argv, timeout=STEP_TIMEOUT_S):
+        return runner.run(label, mac.remap_argv(argv) if mac.enabled() else argv, timeout)
+    return run
+
+
+#: The orange a dot-matrix display glows in, and how big a dot is drawn
+DOT_RGB = (255, 122, 20)
+DOT_PX = 8
+
+
+def _dots_png(form, row, dst):
+    """The boot menu of a machine with a dot-matrix display, dot for dot (PAD-2514), as a picture at *dst*."""
+    from PIL import Image, ImageDraw
+    from . import dot_menu
+    from . import multiboot_core as mt
+    im = form.images[row]
+    rows = dot_menu.draw(mt.plain_title(im, row), (im.subtitle or "").strip(), form.heading,
+                         int(form.timeout), len(form.images))
+    pic = Image.new("RGB", (len(rows[0]) * DOT_PX, len(rows) * DOT_PX), (10, 6, 4))
+    draw = ImageDraw.Draw(pic)
+    for y, line in enumerate(rows):
+        for x, shade in enumerate(line):
+            lit = 0.09 + 0.91 * int(shade, 16) / 15
+            draw.ellipse((x * DOT_PX + 1, y * DOT_PX + 1, (x + 1) * DOT_PX - 2, (y + 1) * DOT_PX - 2),
+                         fill=tuple(int(c * lit) for c in DOT_RGB))
+    pic.save(dst)
+    return {"src": dst, "w": pic.width, "h": pic.height}
+
+
+def menu_png(path, out_dir, runner, platform="stern", info=None):
+    """``{src, w, h}`` for the multi-boot card's menu as the machine first
+    draws it (the default game highlighted), rendered into *out_dir*.
+
+    The Multi-boot tab's own steps, in its own order (see
+    ``MultibootPanel.load_card`` and ``_render_frames``); the card's media
+    is drawn as it is, so there is no prepare step.  *info* is the report
+    :mod:`.multi_games` already has, its media in ``<out_dir>/media``."""
+    from PIL import Image
+    from . import multiboot_core as mt
+    be = mt.backend_for(platform)
+    if not be.words_only and "selector" in be.root_steps and sys.platform.startswith("linux") and os.geteuid():
+        # picking a card must never bring up a password box
+        raise RuntimeError("drawing it needs your password, so only the Multi-boot tab draws it")
+    run = None if be.words_only else tool_steps(path, out_dir, runner)
     media = os.path.join(out_dir, "media")
     conf = os.path.join(out_dir, "images.conf")
     ppm = os.path.join(out_dir, "menu.ppm")
     os.makedirs(media, exist_ok=True)
-    text = run("Reading the menu", mt.wsl_command(
-        mt.inspect_args(path, media, as_json=True)))
-    info = mt.parse_inspect(text)
+    if info is None:
+        text = run("Reading the menu", mt.wsl_command(
+            mt.inspect_args(path, media, as_json=True, platform=platform)))
+        info = mt.parse_inspect(text)
     if not isinstance(info, dict):
         raise RuntimeError("the card's menu could not be read")
     form, _warnings = mt.form_from_inspect(info, path, media,
-                                           mt.DEFAULT_SELECTOR_DIR)
+                                           be.selector_default, platform=platform)
     if len(form.images) < 2:
         raise RuntimeError("the card has no boot menu")
+    row = min(max(int(form.default), 0), len(form.images) - 1)
+    dst = os.path.join(out_dir, "menu.png")
+    if be.words_only:
+        return _dots_png(form, row, dst)
     with open(conf, "w", encoding="utf-8", newline="\n") as f:
         f.write(mt.write_preview_conf(form))
-    text = run("Finding the menu program", mt.ensure_selector_args(
-        form, card=mt.selector_card(form, path)))
+    argv = mt.ensure_selector_args(form, card=mt.selector_card(form, path))
+    # a step that runs as root is worked out just before it runs (mt.root_shell_line)
+    text = run("Finding the menu program", argv({}) if callable(argv) else argv)
     binary = mt.parse_selector_path(text)
     if not binary:
         raise RuntimeError("the menu program could not be found or built")
-    row = min(max(int(form.default), 0), len(form.images) - 1)
     run("Drawing the menu", mt.wsl_command(mt.preview_snapshot_args(
         binary, conf, media, ppm, mt.preview_highlight(form, row), 0,
-        mt.rootfs_for(form.selector_dir)), exe=None))
-    dst = os.path.join(out_dir, "menu.png")
+        mt.rootfs_for(form.selector_dir), platform=platform), exe=None))
     with Image.open(ppm) as im:
         im.save(dst)
         w, h = im.size

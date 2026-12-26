@@ -215,6 +215,7 @@ class BOFManufacturer(Manufacturer):
         translate=True,
         # PAD-2160: the Scenes tab lays out the Godot project's scenes
         godot_scenes=True,
+        animated_pictures=True,
         # Default Settings tab (PAD-2356): the factory settings and high-score
         # names in the game's own scripts (plugins/bof/settings.py)
         settings_editor=True,
@@ -410,6 +411,11 @@ class BOFManufacturer(Manufacturer):
     def video_variants_offer(self, assets_dir, rels):
         from .. import mode_extras
         return mode_extras.clips_offer("bof", assets_dir, rels)
+
+    def animation_frames(self, assets_dir):
+        from ...core import godot_flipbooks
+        from .source_converter import EDITABLE_DIR_NAME, picture_stem
+        return godot_flipbooks.frames_of(assets_dir, "pck", "pck/%s/images" % EDITABLE_DIR_NAME, picture_stem)
 
     def image_slot_dirs(self, assets_dir):
         """The Images tab lists the editable folder's pictures only: the

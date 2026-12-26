@@ -53,6 +53,7 @@ from ..core import screen_layout as SL
 from . import emulate_jjp_core as jjpc
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
+from .modes_share import share
 from .tabs.base import rpc
 
 #: app settings key: {"iso": {label: path}, "out": {label: path},
@@ -74,7 +75,7 @@ def _has_lights(label):
     except Exception:                                       # noqa: BLE001 - no folder: none
         return False
 
-class JjpModesMixin:
+class JjpModesMixin(share("jjp", lambda: CM)):
     _jjp_label = ""
     _jjp_file = ""
     _jjp_proc = None
@@ -206,6 +207,7 @@ class JjpModesMixin:
                 st["code"] = self._jjp_code_state()
                 st["api"] = CM.api_header()
                 st["title_cfg"] = dict(CM.read_title(self._jjp_label))
+                st["film"] = self._jjp_film_state()
                 st["folder"] = CM.title_dir(self._jjp_label)
                 st["names"] = {k: CM.names_for(port, k, st["folder"]) for k in (
                     "switches", "lamps", "sound", "font", "events", "after", "played",

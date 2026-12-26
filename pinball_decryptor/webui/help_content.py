@@ -237,9 +237,9 @@ HELP_CONTENT = {
             {"cards": [
                 {"icon": "gear", "tone": "info", "title": "Whole build",
                  "text": "**Replacement loudness** in Advanced Audio Options: match "
-                         "(default) or full scale (on SAM and Spike 1: keep each "
-                         "replacement's own level), plus a ±12 dB offset. Moves "
-                         "every replacement together."},
+                         "the original (default) or full scale, plus a ±12 dB "
+                         "offset. On most games it can also keep each file's own "
+                         "level. Moves every replacement together."},
                 {"icon": "wave", "tone": "ok", "title": "One clip",
                  "text": "**Loudness for this clip**, beside the Replacement preview. "
                          "Stacks on the build-wide offset; the Level column shows "
@@ -1419,6 +1419,8 @@ HELP_CONTENT = {
          "- Right-click a group to give every frame one replacement, blank the "
          "animation (transparent), clear its picks, or rename it (factory names "
          "like `unnamed_instance_14` say little; yours is kept and searchable).\n"
+         "- **Play animation** shows the whole animation at the game's speed, the "
+         "original beside yours.\n"
          "- **Search** matches a file name or any scene a picture is in (name, your "
          "rename, id or hash), so a hit may not have the words in its file name: "
          "Group by scene shows which scene matched."),
@@ -3227,6 +3229,8 @@ HELP_CONTENT = {
             "over the image's version the way the machine installs it, so you can play "
             "a mod before it goes on a USB stick.\n"
             "- Both files are only read. Later starts are quick.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it stops the copy and "
             "throws the half-copied game away.",
         ]),
@@ -3268,6 +3272,8 @@ HELP_CONTENT = {
             "- The file is only read.\n"
             "- The last two builds are kept, so the same file starts quickly again; a "
             "rebuilt mod is unpacked fresh.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it stops the unpack "
             "(slow on a slow or busy drive) and throws the half copy away.",
         ]),
@@ -3321,6 +3327,8 @@ HELP_CONTENT = {
             "(this emulator is not built for the PC's own WSL distro).\n"
             "- The file is only read. A rebuilt mod is unpacked fresh.\n"
             "- **Cache…** shows what is kept and deletes it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [
@@ -3483,6 +3491,8 @@ HELP_CONTENT = {
             "- First-start unpack: Predator about 5 GB, Alien's restore image about "
             "3.5 GB, a full Alien or ABBA update about 2.5 GB. It is kept, so the same "
             "file starts quickly again; **Cache…** beside Browse… shows and deletes it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it throws a "
             "half-unpacked copy away.",
         ]),
@@ -3543,6 +3553,8 @@ HELP_CONTENT = {
             "Fiction takes about 4 GB, the others under 1 GB. **Cache…** beside Browse… "
             "shows and deletes them.\n"
             "- A card you built plays with your changes in it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [

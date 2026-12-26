@@ -24,6 +24,7 @@ from ..plugins.bof import custom_modes as BM
 from . import emulate_bof_core as bof
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
+from .modes_share import share
 from .modes_places import places   # PAD-2367
 from .tabs.base import rpc
 
@@ -31,7 +32,7 @@ from .tabs.base import rpc
 SETTINGS_KEY = "bof_modes"
 
 
-class BofModesMixin(places("bof", lambda: BM)):
+class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM)):
     _bof_label = ""
     _bof_file = ""
     _bof_build = None
@@ -121,6 +122,7 @@ class BofModesMixin(places("bof", lambda: BM)):
             st["video_place"] = SV.place(self._bof_label)
             st["video"] = self._bof_video_state() if st["kind"] == "video" else None
             st["title_cfg"] = dict(BM.read_title(self._bof_label))
+            st["film"] = self._bof_film_state()
             st["folder"] = BM.title_dir(self._bof_label)
             st["names"] = {k: BM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
                                                                            "coil_pulse", "coil_hold", "events",

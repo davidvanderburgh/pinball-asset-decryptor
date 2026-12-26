@@ -648,6 +648,12 @@ def _output_rel(name, new_ext):
     return f"{sub}/{out_name}" if sub else out_name
 
 
+def picture_stem(imported):
+    """The editable picture's file name, without its extension, of the texture Godot imported as *imported*
+    (``foo.png-<md5>``)."""
+    return os.path.splitext(os.path.basename(_output_rel(imported + ".ctex", ".png")))[0]
+
+
 def convert_imported_tree(pck_dir, source_dir, log_cb=None, progress_cb=None,
                           feed=NO_FEED, feed_sub="", cancel_cb=None):
     """Walk ``pck_dir`` for every imported asset and decode each into a

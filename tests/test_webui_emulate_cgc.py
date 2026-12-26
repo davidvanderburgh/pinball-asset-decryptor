@@ -203,7 +203,7 @@ def test_try_its_modes_are_for_one_start(starts, tmp_path):
 
 def test_every_exit_code_of_the_scripts_has_words():
     from pinball_decryptor.webui import emulate_cgc_core as core
-    assert set(core.EXIT_TEXT) == {3, 4, 5, 6, 7, 8, 9}
+    assert set(core.EXIT_TEXT) == {3, 4, 5, 6, 7, 8, 9, 21}
     assert core.exit_text(1) == ""
 
 

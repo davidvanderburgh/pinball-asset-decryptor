@@ -715,6 +715,15 @@ class WritePipeline(_BasePipeline):
             return
         self._baked = self._baked_defaults(format_type)
         total_changes += len(self._baked)
+        # PAD-2499: the project is built out of the main.x86_64 on disk, so what the asset
+        # folders change in that file goes in first; built before it, the rebuilt program
+        # was the one packed and those pictures never reached the machine.
+        # (With nothing changed there, a picture an earlier build put in still has to come out.)
+        from .godot_project import PROJECT_DIR
+        if ((total_changes or self.pad_modes or self.pad_extras
+             or os.path.isdir(os.path.join(self.assets_dir, PROJECT_DIR)))
+                and not self._write_assets(changed, added, removed, total_changes)):
+            return
         work = None
         try:
             work = self._godot_programs(format_type)
@@ -723,11 +732,40 @@ class WritePipeline(_BasePipeline):
                              f"update: {e}")
             return
         try:
-            self._write_rest(meta, format_type, game_name, ext, changed,
-                             added, removed, total_changes)
+            self._write_rest(meta, format_type, game_name, ext, changed, added,
+                             total_changes)
         finally:
             if work:
                 shutil.rmtree(work, ignore_errors=True)
+
+    def _write_assets(self, changed, added, removed, total_changes):
+        """Put the changed sounds and pictures into the game files; False when the run ended here."""
+        if total_changes:
+            self.log(f"Changes detected: {len(changed)} modified, "
+                     f"{len(added)} added, {len(removed)} removed", "success")
+        for f in changed[:10]:
+            self.log(f"  Modified: {f}")
+        for f in added[:10]:
+            self.log(f"  Added: {f}")
+        for f in removed[:10]:
+            self.log(f"  Removed: {f}")
+        if total_changes > 30:
+            self.log(f"  ... and {total_changes - 30} more")
+
+        if self.cancelled:
+            self.done(False, "Canceled")
+            return False
+
+        self._process_audio(changed)
+        if self.cancelled:
+            self.done(False, "Canceled")
+            return False
+        if not self._process_textures(changed):
+            return False
+        if self.cancelled:
+            self.done(False, "Canceled")
+            return False
+        return True
 
     def _godot_programs(self, format_type):
         """PAD-2125: rebuild main.x86_64 from the Godot project's changed
@@ -752,7 +790,7 @@ class WritePipeline(_BasePipeline):
         return work
 
     def _write_rest(self, meta, format_type, game_name, ext, changed, added,
-                    removed, total_changes):
+                    total_changes):
         if self.programs:
             self.log("Godot project: main.x86_64 rebuilt with your changes.",
                      "success")
@@ -771,27 +809,6 @@ class WritePipeline(_BasePipeline):
                 "folder and try again.")
             return
 
-        self.log(f"Changes detected: {len(changed)} modified, "
-                 f"{len(added)} added, {len(removed)} removed", "success")
-        for f in changed[:10]:
-            self.log(f"  Modified: {f}")
-        for f in added[:10]:
-            self.log(f"  Added: {f}")
-        for f in removed[:10]:
-            self.log(f"  Removed: {f}")
-        if total_changes > 30:
-            self.log(f"  ... and {total_changes - 30} more")
-
-        if self.cancelled:
-            self.done(False, "Canceled")
-            return
-
-        self._process_audio(changed)
-        if self.cancelled:
-            self.done(False, "Canceled")
-            return
-        if not self._process_textures(changed):
-            return
         if self.cancelled:
             self.done(False, "Canceled")
             return

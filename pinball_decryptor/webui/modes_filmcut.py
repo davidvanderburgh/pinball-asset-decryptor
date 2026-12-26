@@ -61,6 +61,11 @@ class FilmCutForm:
         self.still_at = still_at
         self.channels = channels             # a mode's own sound record is mono
         self.frame = tuple(frame)            # PAD-562: the clip's size, the shape the game shows it
+        # PAD-2485: what another maker's game plays: the files' names, the clip's encoder
+        # (a call given ffmpeg: core/film_modes.encode) and a sound that must run in a circle
+        self.names = {"clip": CLIP_NAME, "sound": SOUND_NAME, "still": ART_NAME}
+        self.encode = None
+        self.loop = False
         # what the film is, found once per file; SHARED by every snapshot of this form, and
         # the lock makes a second worker wait for the first one's answer instead of
         # probing the same film again
@@ -218,20 +223,23 @@ class FilmCutForm:
         result = {"mode_folder": mode_folder}
         if "clip" in spans:
             start, length = spans["clip"]
-            FC.cut_clip(film, start, length, os.path.join(mode_folder, CLIP_NAME), ffmpeg, size=self.frame,
-                        crop=self.crop, picture=picture)
-            result.update(clip_file=CLIP_NAME, clip_source=film, clip_from=start, clip_length=length,
+            name = self.names["clip"]
+            FC.cut_clip(film, start, length, os.path.join(mode_folder, name), ffmpeg, size=self.frame,
+                        crop=self.crop, picture=picture, encode=self.encode(ffmpeg) if self.encode else None)
+            result.update(clip_file=name, clip_source=film, clip_from=start, clip_length=length,
                           clip_crop=self.crop)
         if "sound" in spans:
             start, length = spans["sound"]
-            cut = FC.cut_sound(film, start, length, os.path.join(mode_folder, SOUND_NAME), ffmpeg,
-                               channels=self.channels)
-            result.update(end_sound=SOUND_NAME, sound_source=film, sound_from=start, sound_length=length,
+            name = self.names["sound"]
+            cut = (FC.cut_loop if self.loop else FC.cut_sound)(film, start, length, os.path.join(mode_folder, name),
+                                                               ffmpeg, channels=self.channels)
+            result.update(end_sound=name, sound_source=film, sound_from=start, sound_length=length,
                           sound_gain_db=round(cut.gain_db, 1), sound_limited=cut.limited)
         if "still" in spans:
-            FC.grab_still(film, spans["still"], os.path.join(mode_folder, ART_NAME), ffmpeg, crop=self.crop,
+            name = self.names["still"]
+            FC.grab_still(film, spans["still"], os.path.join(mode_folder, name), ffmpeg, crop=self.crop,
                           picture=picture)
-            result.update(screen_art=ART_NAME, art_source=film, art_from=spans["still"], art_crop=self.crop)
+            result.update(screen_art=name, art_source=film, art_from=spans["still"], art_crop=self.crop)
         result["summary"] = describe(result)
         return result
 

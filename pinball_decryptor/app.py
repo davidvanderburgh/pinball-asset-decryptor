@@ -7131,7 +7131,8 @@ class App:
     def _audio_level_rule(self):
         """PAD-2124: how staging levels replacements, from the Advanced Audio
         Options' Replacement loudness row: ``{"how", "project"}``, "how" the
-        match to the stock sound (the default) or the file's own level."""
+        match to the stock sound (the default), full scale or the file's own
+        level."""
         from .core import audio_balance as AB
         d = dict(self._AUDIO_ADV_DEFAULTS)
         d.update(self._settings.get("audio_advanced") or {})
@@ -7139,7 +7140,7 @@ class App:
             ldb = int(d.get("loudness_db") or 0)
         except (TypeError, ValueError):
             ldb = 0
-        return {"how": AB.MATCH if d.get("loudness", "match") == "match" else AB.OWN,
+        return {"how": AB.level_how(d),
                 "project": max(min(ldb, AB.OFFSET_MAX), -AB.OFFSET_MAX)}
 
     def _stage_pending_video(self, assets_dir, cancel_cb=None,
@@ -10760,8 +10761,12 @@ class App:
         # Replacement loudness.  "match" (the engine baseline) leaves the var
         # unset so spawned encode workers and headless callers, which never go
         # through this dialog, keep building what they always built.
-        setenv("PAD_STERN_MATCH_LOUDNESS",
-               "0" if d.get("loudness") == "full" else None)
+        # PAD-2486: "own" is the makers' that can keep a file's own level; a
+        # Spike 2 or Spike 3 build reads the first var alone and normalizes.
+        from .core import audio_balance as AB
+        how = AB.level_how(d)
+        setenv("PAD_STERN_MATCH_LOUDNESS", None if how == AB.MATCH else "0")
+        setenv(AB.OWN_ENV, "1" if how == AB.OWN else None)
         try:
             ldb = int(d.get("loudness_db") or 0)
         except (TypeError, ValueError):
@@ -10944,7 +10949,7 @@ class App:
     def _on_audio_profile_request(self, assets_dir):
         """Audio tab -> "Profile vs stock": characterize every sound in the
         extract folder and compare replacements against their stock originals
-        (engine.audio_profile_report), on a worker thread.
+        (core.audio_profile), on a worker thread.
 
         Drives the main progress bar per sound and logs an unmistakable
         completion line — a big extract over a NAS runs for a minute-plus and
@@ -10955,6 +10960,7 @@ class App:
                 "first.", "warning"))
             return
 
+        mfr = self._current_mfr
         # Runs on the UI loop (button command), so touching the button
         # directly here is safe; the worker re-enables it via UiCallMsg.
         btn = getattr(self.window, "_audio_profile_btn", None)
@@ -10974,9 +10980,8 @@ class App:
         def _run():
             t0 = time.monotonic()
             try:
-                from .plugins.stern import engine as stern_engine
-                stern_engine.audio_profile_report(
-                    assets_dir, _log, progress=_progress)
+                from .core import audio_profile
+                audio_profile.run(mfr, assets_dir, _log, progress=_progress)
                 _log("Profile vs stock finished in %.1f s." %
                      (time.monotonic() - t0), "success")
             except Exception as e:

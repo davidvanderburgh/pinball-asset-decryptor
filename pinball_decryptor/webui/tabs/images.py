@@ -16,6 +16,7 @@ it touched.  The filter / sort / grouping rules are the Tk tab's own, run here.
 
 import base64
 import csv
+import hashlib
 import logging
 import os
 import queue as queue_mod
@@ -413,6 +414,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         self._turns = {}        # PAD-534: {(scan dir, rel): scene_turns}
         self._turns_busy = set()
         self._scan_id = 0
+        self._frames_busy = False       # the scan's thread is still reading the animations (PAD-2499)
         self._scan_dir = ""
         self._scan_dir_prev = ""
         self._scan_t0 = None
@@ -503,6 +505,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
                                          False))
         self._mfr_key = getattr(mfr, "key", "") or ""
         self._scan_id += 1
+        self._frames_busy = False
         self._change_scan_id += 1
         self._slots = []
         self._by_rel = {}
@@ -617,6 +620,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         from ...core.image_slots import scan_image_slots
         assets_path = self._assets_dir()
         self._scan_id += 1
+        self._frames_busy = False
         scan_id = self._scan_id
         if not assets_path or not os.path.isdir(assets_path):
             self._slots = []
@@ -662,7 +666,14 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
                 return
             self.ctx.loop.post(self._populate_image_after_scan, slots,
                                scan_id, assets_path, groups, occ, where)
+            try:
+                if mfr:
+                    mfr.animation_frames(assets_path)
+            except Exception:                            # noqa: BLE001
+                log.exception("animations of %s", assets_path)
+            self.ctx.loop.post(self._frames_ready, scan_id)
 
+        self._frames_busy = True
         if not quiet:
             self._set_scanning(True)
         threading.Thread(target=_work, daemon=True,
@@ -690,6 +701,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
     def cancel_scan(self):
         """Tk _cancel_scan."""
         self._scan_id += 1
+        self._frames_busy = False
         if self._scan_t0 is not None:
             self.log("%s scan canceled after %.1f s."
                      % (SCAN_LABEL, time.monotonic() - self._scan_t0))
@@ -2698,8 +2710,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         hdr = hdr_main + (("  ·  " + note) if note else "")
         scenes = self._scene_note(rel) if slot else ""
         rep_file = self._rep_pane_path(rel)
-        shown_rep = (self._sh_shown(rel, rep_file)      # PAD-2290
-                     if rep_file and rep_file == self._sh_pick(rel) else rep_file)
+        shown_rep = self._shown_rep(rel, rep_file)
         empty = (self._rep_pane_empty_text(
             rel, "(no replacement assigned — double-click the row to pick "
                  "one)") if slot else "")
@@ -2722,6 +2733,10 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
             "ver": self._preview_ver})
         self.publish_look()
         self._sh_publish()
+
+    def _shown_rep(self, rel, rep_file):
+        """The file the Replacement pane draws for *rep_file*: its sharpened copy, where there is one (PAD-2290)."""
+        return self._sh_shown(rel, rep_file) if rep_file and rep_file == self._sh_pick(rel) else rep_file
 
     # -- PAD-2290: "Sharpen with AI" (webui/sharpen_ui.py) -----------------
     _sh_word = "picture"
@@ -2828,23 +2843,67 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
 
     def _frame_of(self, rel):
         """PAD-2211: the animation frame (:class:`flipbooks.Frame`) picture *rel* is, or None."""
-        if not rel or not self._scan_dir:
+        if not rel or not self._scan_dir or self._frames_busy or not self.mfr:
             return None
         try:
-            from ...plugins.stern import flipbooks
-            return flipbooks.frames_of(self._scan_dir).get(rel)
+            return self.mfr.animation_frames(self._scan_dir).get(rel)
         except Exception:                                # noqa: BLE001
             log.exception("animation frames of %s", rel)
             return None
 
     def _anim_row(self, rel):
-        """``{text, count}`` for a picture that is one frame of an animation (Franken Pinball, PAD-2211: one
+        """``{text, also, count, plays}`` for a picture that is one frame of an animation (Franken Pinball, PAD-2211: one
         frame of the owlbear's hit, on screen for 1/15 of a second, "still never shows"), or None."""
         fr = self._frame_of(rel)
         if fr is None:
             return None
-        from ...plugins.stern import flipbooks
-        return {"text": flipbooks.frame_words(fr), "count": fr.count}
+        from ...core import flipbooks
+        return {"text": flipbooks.frame_words(fr), "also": flipbooks.also_words(fr), "count": fr.count, "plays": bool(fr.play)}
+
+    def _frames_ready(self, scan_id):
+        """The project's animations are known (the scan's thread read them, PAD-2499): say it of the open picture."""
+        if self._scan_id != scan_id:
+            return
+        self._frames_busy = False
+        if self._frame_of(self._current_rel) is not None:
+            self._render_preview(self._current_rel)
+
+    @rpc
+    def anim_play(self, rel):
+        """What Play steps through for the animation picture *rel* is in, or None: ``pics`` (each picture's
+        original, its replacement or "", and its place in ``area``) and ``steps`` ``[[picture, ms], ...]``."""
+        from ...core import flipbooks
+        from ...core.image import open_picture
+        fr = self._frame_of(rel)
+        if fr is None or not fr.play:
+            return None
+
+        def _file(path):
+            try:
+                return [path, str(os.stat(path).st_mtime_ns)] if path else None
+            except OSError:
+                return None
+        files, sizes = {}, {}
+        for r in fr.rels:
+            if r not in self._by_rel:
+                continue
+            orig = self._orig_pane_path(r)[0] or self._by_rel[r].abs_path
+            try:
+                with open_picture(orig) as im:
+                    sizes[r] = im.size
+            except Exception:                            # noqa: BLE001
+                continue
+            files[r] = (_file(orig), _file(self._shown_rep(r, self._rep_pane_path(r))))
+        if not files:
+            return None
+        boxes = fr.boxes or flipbooks.centred_boxes(sizes)
+        x0, y0 = (min(boxes[r][i] for r in files) for i in (0, 1))
+        x1, y1 = (max(boxes[r][i] + boxes[r][i + 2] for r in files) for i in (0, 1))
+        index = {r: i for i, r in enumerate(files)}
+        return {"loop": bool(fr.loop), "area": [x1 - x0, y1 - y0],
+                "pics": [{"orig": o, "rep": p, "box": [boxes[r][0] - x0, boxes[r][1] - y0, boxes[r][2], boxes[r][3]]}
+                         for r, (o, p) in files.items()],
+                "steps": [[index[r], round(s * 1000.0, 3)] for r, s in fr.play if r in index]}
 
     def _keep_row(self, rel):
         """Tk _image_refresh_keep_row: ``{on, text}`` or None (hidden). With theme 2 or later picked: that theme's own
@@ -3343,8 +3402,8 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
     def from_animation(self, rel):
         """Put a folder of numbered pictures into every frame of the animation picture *rel* is in, in play order
         (names sorted so frame2 comes before frame10), each fitted into its frame keeping its shape."""
+        from ...core import flipbooks
         from ...core.image import REPLACEMENT_EXTS, open_picture
-        from ...plugins.stern import flipbooks
         if self._is_running():
             return 0
         fr = self._frame_of(rel)
@@ -3388,10 +3447,12 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         if not compat.messagebox.askyesno(title, "\n\n".join(lines)):
             return 0
         sizes = {}
-        for r in rels[:len(use)]:
+        for r in rels:
             with open_picture(self._by_rel[r].abs_path) as im:
                 sizes[r] = im.size
-        safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", fr.name) or "animation"
+        # two animations can have one name ("default"): the first picture's path tells their folders apart
+        safe = "%s-%s" % (re.sub(r"[^A-Za-z0-9_.-]+", "_", fr.name).strip(".") or "animation",
+                          hashlib.md5(fr.rels[0].encode("utf-8")).hexdigest()[:6])
         out_dir = os.path.join(self._scan_dir, ".animation_picks", safe)
         try:
             fitted = flipbooks.fit_frames([os.path.join(folder, n) for n in use],

@@ -34,10 +34,9 @@ import ntpath
 import os
 import pathlib
 import re
-import sys
 
 from pinball_decryptor.core import rigslot, runtime
-from pinball_decryptor.webui import rig as _rig
+from pinball_decryptor.webui import macbox, rig as _rig
 from ..core import wsl_up as _wsl_up
 
 #: The rigs ship next to this package.  ``PAD_PB_EMU_DIR`` moves Predator's,
@@ -90,6 +89,7 @@ EXIT_TEXT = {
     6: "The game did not reach attract mode.",
     7: "The emulator's one-time setup did not finish (it downloads about "
        "700 MB) - check the connection and press Start again.",
+    macbox.UNSEEN: macbox.UNSEEN_TEXT,
 }
 PBIO_EXIT_TEXT = {
     3: "Not enough free space in the app's Linux to unpack this game "
@@ -106,6 +106,7 @@ PBIO_EXIT_TEXT = {
        "(clonezilla-live-queen20d.iso) beside them: it holds Queen's "
        "pictures, videos and sound.",
     6: "The game did not reach attract mode.",
+    macbox.UNSEEN: macbox.UNSEEN_TEXT,
 }
 
 SETUP_LABEL = "Set up emulator…"
@@ -192,11 +193,16 @@ def rig_available(kind=None):
 
 
 def platform_ok():
-    """watch.sh runs as root, and only WSL gives the app a root without a
-    password prompt (``webui/rig.rig_cmd_root``) - so Windows only.  A
-    function, not an inline test, so tests stub THIS rather than faking
-    ``sys.platform``."""
-    return sys.platform == "win32"
+    """watch.sh runs as root: in WSL, and in the Mac's container
+    (``webui/macbox.py``, PAD-2501).  A function, not an inline test, so tests
+    stub THIS rather than faking ``sys.platform``."""
+    return macbox.platform_ok()
+
+
+def in_box():
+    """Does this machine run the rig in the container (macOS)?  Its own
+    function for the same reason as :func:`platform_ok`."""
+    return macbox.in_box()
 
 
 def can_run():
@@ -228,10 +234,15 @@ def rig_cmd(*args, **kw):
     """A rig script's command line: Predator's rig, or ``kind="pbio"`` for
     Alien's and ABBA's."""
     d, kw = _rig_kw(kw)
+    if in_box():
+        return macbox.box_cmd(d, *args, env=kw["env"])
     return _rig.rig_cmd(d, *args, **kw)
 
 
 def rig_cmd_root(*args, **kw):
+    """As root - in the Mac's container every script already is."""
+    if in_box():
+        return rig_cmd(*args, **kw)
     d, kw = _rig_kw(kw)
     return _rig.rig_cmd_root(d, *args, **kw)
 
@@ -253,6 +264,8 @@ def state_text(info):
     if info.get(_wsl_up.ASLEEP_KEY):
         return _wsl_up.ASLEEP_STATE
     if info.get("wsl") != "1":
+        if in_box():
+            return macbox.NO_DOCKER
         return ("WSL not answering",
                 "The game runs inside WSL, the app's Linux.")
     if info.get("running") == "1":
@@ -278,6 +291,8 @@ def setup_notice(info, rt_state, can_install=True):
     nothing is known yet).  Only Predator's rig has libraries to download
     (its status says ``ready=``); Alien's and ABBA's run on the machine's
     own, restored from its image."""
+    if in_box():
+        return "", False      # the first Start gets the container and all of it
     if rt_state == "foreign":
         from . import runtime_prompt
         return runtime_prompt.notice("foreign", ""), False

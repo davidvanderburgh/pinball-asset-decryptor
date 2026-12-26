@@ -153,8 +153,9 @@ def _time_machine(mfr):
 
 
 def _warm_start(mfr):
-    from pinball_decryptor.plugins.stern import warm_start
-    return warm_start.offered(mfr)
+    from pinball_decryptor.plugins.cgc import warm_start as cgc
+    from pinball_decryptor.plugins.stern import warm_start as stern
+    return stern.offered(mfr) or cgc.offered(mfr)
 
 
 def _race_best(mfr):
@@ -318,7 +319,7 @@ CORE_ROWS = [
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
-    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2, PAD-2381 Spike 3
+    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Spike 2, PAD-2381 Spike 3, PAD-2502 Spike 1 + CGC
     ("Sharper picture in the emulator", lambda m: _on(m, "spike2")),         # PAD-2526
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
@@ -381,7 +382,7 @@ CORE_ROWS = [
     ("Video mode from a custom mode", _mode_video_mode),
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
-    ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3")),
+    ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", cgc=True)),
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
     ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it

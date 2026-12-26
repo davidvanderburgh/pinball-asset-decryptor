@@ -153,3 +153,16 @@ the format-agnostic hardware-state model in
 `pinball_decryptor/plugins/stern/spike1_emulate.py` (`HardwareState` /
 `StateBlock` / `SwitchInput`), which the rig's node-bus decoder fills on a
 live run.
+
+## The saved boot (PAD-2502)
+
+`s1warm.py` keeps one state per title after a boot
+(`$S1_WORK/saves/.boot/<title>`) and starts the next run from it when
+`core/warm_start.py` allows. What a boot is made of is in
+`plugins/stern/warm_start1.py`. `PAD_WARM=1` turns it on; the app does. The game
+loop waits (`$S1_WORK/holdoff`) while the state goes in, and boots when it does
+not. Needs `S1_PIVOT=1` and criu, like the save slots.
+
+A running game reads its pictures, the picture table and the sound samples from
+`image.bin` each time, so a card with 10,005 moved pictures starts from the
+stock card's saved boot and shows them.

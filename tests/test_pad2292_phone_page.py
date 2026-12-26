@@ -469,7 +469,7 @@ def test_the_firewall_note_goes_once_a_phone_is_in(app):
 def test_what_each_maker_gets(app):
     for mfr, era, parts in (("stern", None, (True, True, True)), ("stern", "spike3", (True, True, True)),
                             ("jjp", None, (True, True, False)), ("spooky", None, (True, True, False)),
-                            ("cgc", None, (True, False, False))):
+                            ("cgc", None, (True, False, True))):
         with app.open(mfr=mfr, era=era) as w:
             _on(w)
             host = _host(w)

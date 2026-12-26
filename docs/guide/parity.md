@@ -57,7 +57,7 @@ The last row is how much of what could apply each platform has.
 | Remote access | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Bluetooth | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Wi-Fi options | · | · | · | · | · | · | · | · | · | · | · | · | ✓ | · | · | · | · |
-| Remote buttons | PAD-2373 | PAD-2373 | · |  | · | PAD-2373 | PAD-2373 |  | PAD-2373 | · | PAD-2373 | ✓ | ✓ |  | · | · | · |
+| Remote buttons | PAD-2373 | PAD-2373 | · | ✓ | · | PAD-2373 | PAD-2373 |  | PAD-2373 | · | PAD-2373 | ✓ | ✓ |  | · | · | · |
 | Score feed | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Mode boards | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Room lights |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
@@ -139,7 +139,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 82% | 83% | 31% | 70% | 17% | 83% | 81% | 53% | 82% | 17% | 86% | 95% | 100% | 62% | 91% | 17% | 38% |
+| **Share of what applies** | 82% | 83% | 31% | 71% | 17% | 83% | 81% | 53% | 82% | 17% | 86% | 95% | 100% | 62% | 91% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 

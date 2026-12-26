@@ -220,6 +220,22 @@ player 2); `docs/plans/pad1695_cgc_video_modes_other_remakes.md` has their maps,
 AFM's ball saves every early drain: a player's ball is ended on the rig by tilting it (`sw.py tap 14 120` four times,
 then `sw.py drain`).
 
+## Remote buttons (PAD-2513)
+
+`cgc_buttons.c` lets the app press the coin-door service buttons (Back, Minus, Plus, Enter) over remote access. It is
+a library loaded with the game (`service.sh` gets one `LD_PRELOAD` line, `core/ssh_cgc.py hook_buttons`). It hooks the
+one function that turns the wheel of the game: `Exec6809` on Medieval Madness, Attack from Mars and Monster Bash,
+`z5_gpio_xfer` on Cactus Canyon 1.13. After the board has been read it adds the asked-for press to what the game sees.
+
+- `/dev/pad-buttons`: one line, `<mask hex> <until, 1/100 s of uptime> <door bit> <door value>`. Bits 4 to 7 are
+  Back, Minus, Plus, Enter and bit 8 is the coin door (1 is open). A press longer than 3 s is ignored.
+- `/dev/pad-buttons.state`: the buttons as the game sees them, written twice a second.
+- Both live in `/dev` because that is memory on these systems, and nothing is written if it isn't.
+  `PAD_BUTTONS_DIR` moves them (the rig uses the game folder's `tmp`).
+
+Pulp Fiction (no symbols in its program) and Cactus Canyon 1.1.7 are left alone. Build it with
+`python tools/cgc_emu/build_buttons.py <sysroot>` and commit the `.so` and the `.sha256` together.
+
 ## On a Mac (PAD-2501)
 
 The app runs these same scripts in a container there: see

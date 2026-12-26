@@ -31,11 +31,13 @@ class RemoteAccessError(Exception):
 
 
 def plan(assets_dir):
-    """``dict(config, network, feed)`` of what this project asks for, or None when it asks for nothing (the system then
+    """``dict(config, network, feed, buttons)`` of what this project asks for, or None when it asks for nothing (the system then
     stays exactly as the card has it).  *config* is None when remote access was never set, *feed* when the score feed
-    never was; a feed turned off is ``""``, one that is on is its ``scorefeed.cfg``."""
+    never was; a feed turned off is ``""``, one that is on is its ``scorefeed.cfg``.
+    *buttons* (PAD-2513) is the remote buttons' tick, None when it was never set."""
     try:
         config = card_extras.configuration(assets_dir)
+        buttons = card_extras.load_buttons(assets_dir)
     except Exception as e:                              # noqa: BLE001 - a broken record is the user's to fix
         raise RemoteAccessError('The project\'s remote access setting could not be read: %s' % e) from None
     if config is not None:
@@ -55,9 +57,9 @@ def plan(assets_dir):
             raise RemoteAccessError("The score feed is on, but this folder has no Chicago Gaming game PAD knows. Turn "
                                     'the score feed off on the Network tab, or extract the card again.')
         feed = score_feed.cfg_text(assets_dir, key)
-    if config is None and feed is None:
+    if config is None and feed is None and buttons is None:
         return None
-    return dict(config=config, network=network, feed=feed)
+    return dict(config=config, network=network, feed=feed, buttons=None if buttons is None else bool(buttons['enabled']))
 
 
 def asks_for_network(want):
@@ -69,6 +71,15 @@ def check_root(want, root):
     if root and asks_for_network(want) and ssh_cgc.system_of(root) is None:
         raise RemoteAccessError(ssh_cgc.REFUSED + ' To build this card, turn Remote access off on the Network tab '
                                 'and the score feed off too.')
+    if root and want and want.get('buttons') and ssh_cgc.buttons_refusal(root):
+        raise RemoteAccessError(ssh_cgc.buttons_refusal(root) + ' To build this card, turn Remote buttons off on the '
+                                'Network tab.')
+
+
+def buttons_library():
+    """The bytes of the prebuilt remote-buttons library (tools/cgc_emu/build_buttons.py)."""
+    with open(os.path.join(score_feed.tools_dir(), 'cgc_buttons.so'), 'rb') as f:
+        return f.read()
 
 
 # --------------------------------------------------------------------------------------------- debugfs
@@ -173,7 +184,7 @@ def _make_room(pipeline, fs, need):
 
 def apply(pipeline, inner_exec, want, game_key, changed, root):
     """Put what the project asks for on the partition (or take it off), check it, and return the paths written."""
-    config, network, feed = want['config'], want['network'], want['feed']
+    config, network, feed, buttons = want['config'], want['network'], want['feed'], want.get('buttons')
     system = ssh_cgc.system_of(root)
     if system is None:
         check_root(want, root)
@@ -201,6 +212,16 @@ def apply(pipeline, inner_exec, want, game_key, changed, root):
             if feed:
                 files = dict(files, **ssh_cgc.feed_files(root))
                 data['feed-lib'], data['feed-cfg'] = score_feed.library(), feed.encode('utf-8')
+        if buttons is not None and not ssh_cgc.buttons_refusal(root):
+            gone.update(ssh_cgc.buttons_files(root))
+            start = ssh_cgc.start_path(root)
+            had = scripts.get(start) or _script_text(pipeline, fs, inner_exec, changed, root, start)
+            now = ssh_cgc.hook_buttons(had, buttons, root)
+            if now != had:
+                scripts[start] = now
+            if buttons:
+                files = dict(files, **ssh_cgc.buttons_files(root))
+                data['buttons-lib'] = buttons_library()
         if files:
             _make_room(pipeline, fs, sum(len(b) + 8192 for b in data.values()))
         staged = {name: fs.stage('f-' + name, b) for name, b in data.items()}
@@ -225,6 +246,9 @@ def apply(pipeline, inner_exec, want, game_key, changed, root):
     if feed:
         pipeline._log('Score feed on: after each game the machine posts the scores to %s.'
                       % feed.split('\n')[0].partition(' ')[2], 'success')
+    if 'buttons-lib' in files:
+        pipeline._log('Remote buttons on: Back, Minus, Plus and Enter can be pressed from this computer while the coin '
+                      'door is open.' + ('' if 'sshd' in files else ' They need Remote access on too.'), 'success')
     return sorted(files.values()) + sorted(scripts)
 
 
@@ -270,7 +294,8 @@ def collect_record(pipeline, inner_exec, want, game_key, changed, root, written)
     sources = {'%s/%s' % (root.rstrip('/'), rel): host for rel, host in changed.items()}
     fs = _Fs(pipeline, inner_exec)
     try:
-        # the script that starts the game always goes along: a Send then takes a feed off that an earlier one put on
+        # the script that starts the game always goes along: a Send then takes a feed or the remote buttons off that an
+        # earlier one put on
         start = ssh_cgc.start_path(root)
         written = set(written)
         paths = sorted(set(sources) | written | {start})

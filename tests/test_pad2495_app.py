@@ -13,7 +13,8 @@ from tests.webui_harness import web_app
 CODED = ("spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")
 #: a title per language, and what its file ends in
 PAGES = [("ap", "apm", "ap_modes", "houdini"), ("dp", "dpm", "dp_modes", "big_lebowski"),
-         ("spooky", "spk", "spooky_modes", "rick_and_morty")]
+         ("spooky", "spk", "spooky_modes", "rick_and_morty"),
+         ("spooky", "spk", "spooky_modes", "legends_of_tera"), ("bof", "bof", "bof_modes", "dune")]
 
 
 def _coded(cap):
@@ -107,11 +108,12 @@ def test_the_page_edits_a_modes_code(tmp_path, monkeypatch, mfr, ns, cap, part):
         w.drain()
         assert st()["kind"] == "code"
         got = w.call("modes.%s_code_text" % ns)
-        assert "def start(m)" in got["text"] and not got["error"]
-        assert w.call("modes.%s_code_save" % ns, got["text"] + "\ndef tick(m)\n    pass\n") == {"ok": True}
+        assert "start(" in got["text"] and not got["error"]
+        assert w.call("modes.%s_code_save" % ns, got["text"] + "\n(((\n") == {"ok": True}
         w.drain()
-        assert "night_rush.py" in " ".join(st()["check"]["problems"])
+        f = "night_rush" + lang["ext"]
+        assert f in " ".join(st()["check"]["problems"])
         assert w.call("modes.%s_code_save" % ns, got["text"]) == {"ok": True}
         w.drain()
-        assert "night_rush.py" not in " ".join(st()["check"]["problems"])
+        assert f not in " ".join(st()["check"]["problems"])
         assert "Its code is" in w.call("modes.%s_code_brief" % ns)

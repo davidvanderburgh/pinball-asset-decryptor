@@ -18,6 +18,8 @@ Lang = collections.namedtuple("Lang", "key label ext built starter api")
 LANGS = collections.OrderedDict((
     ("proc", Lang("proc", "Python", ".py", None, os.path.join(HERE, "proc", "template_mode.py"),
                   os.path.join(HERE, "proc", "padcode_proc.py"))),
+    ("godot", Lang("godot", "GDScript", ".gd", None, os.path.join(HERE, "godot", "template_mode.gd"),
+                   os.path.join(HERE, "godot", "pad_code.gd"))),
 ))
 
 
@@ -103,8 +105,110 @@ _TOO_NEW = [(getattr(ast, t), w) for t, w in (
     ("TryStar", "except*")) if hasattr(ast, t)]
 
 
+#: a mode's functions, and how many values the game hands each
+CALLBACKS = {"start": 1, "shot": 2, "scored": 2, "tick": 1, "end": 2, "idle": 2, "always": 1, "ball": 2, "game_mode": 3, "place": 2}
+
+
+def calls(lg):
+    """The names of every call a mode's code can make (``m.<name>(``), read from the runtime itself."""
+    with open(lg.api, encoding="utf-8") as f:
+        body = f.read().partition("class Api")[2]
+    return set(re.findall(r"(?m)^(?:    def|\tfunc) ([a-z]\w*)\(", body))
+
+
+def _unknown_call(text, lg):
+    """The first call of m that does not exist, in *text* (no comments or texts in it); or None."""
+    have = calls(lg)
+    for x in re.finditer(r"(?<![\w.])m\s*\.\s*(\w+)\s*\(", text):
+        if x.group(1) not in have:
+            return "line %d: there is no m.%s()" % (text.count("\n", 0, x.start(1)) + 1, x.group(1))
+    return None
+
+
+_GD_TEXT = re.compile(r'''#[^\n]*|[&^r]?(?:"""(?:\\.|[^\\])*?"""|\'\'\'(?:\\.|[^\\])*?\'\'\'|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')''', re.S)
+_GD_BLOCK = re.compile(r"\s*(?:static\s+)?(if|elif|else|for|while|func|match|class)\b")
+#: what may stand right of a / or %: a number that is not 0, or float(...)
+_GD_SAFE = re.compile(r"\s*(?:float\s*\(|(?=[\d.]*[1-9])(?:0x[\da-fA-F]+|\d[\d_]*\.?\d*|\.\d+)(?![\w.]))")
+
+
+def _gd_plain(src):
+    """GDScript with its comments blanked and each text made a "" of the same length, its lines kept."""
+    def blank(x):
+        t = x.group(0)
+        if t[0] == "#":
+            return " " * len(t)
+        return '"' + re.sub(r"[^\n]", "_", t[1:-1]) + '"'
+    return _GD_TEXT.sub(blank, src)
+
+
+def _gd_syntax(src):
+    """The mistakes this app can see in GDScript. The game's Godot is a release build: it tells nobody about them."""
+    text = _gd_plain(src.replace("\r\n", "\n"))
+    pairs, depth, whole, first = {")": "(", "]": "[", "}": "{"}, [], "", 1
+    tabs = None
+    for no, line in enumerate(text.split("\n"), 1):
+        if not depth and not whole and line.strip():
+            lead = line[:len(line) - len(line.lstrip())]
+            if lead:
+                if tabs is None:
+                    tabs = lead[0] == "\t"
+                if (" " in lead) if tabs else ("\t" in lead):
+                    return "line %d: starts with %s, and the lines above it with %s" % (
+                        no, *(("spaces", "tabs") if tabs else ("tabs", "spaces")))
+        if not whole:
+            first = no
+        bits = re.sub(r'"_*"', "", line)
+        if '"' in bits or "'" in bits:
+            return "line %d: a text is not closed" % no
+        for ch in line:
+            if ch in "([{":
+                depth.append((ch, no))
+            elif ch in ")]}":
+                if not depth or depth[-1][0] != pairs[ch]:
+                    return "line %d: a %s too many" % (no, ch)
+                depth.pop()
+        whole += line.rstrip().rstrip("\\") + " "
+        if depth or line.rstrip().endswith("\\"):
+            continue
+        head = _GD_BLOCK.match(whole)
+        if head and not _gd_colon(whole):
+            return "line %d: there is no : after the %s" % (first, head.group(1))
+        whole = ""
+    if depth:
+        return "line %d: a %s is never closed" % (depth[-1][1], depth[-1][0])
+    for x in re.finditer(r"[/%]=?", text):
+        no = text.count("\n", 0, x.start()) + 1
+        if _GD_SAFE.match(text, x.end()) or x.group(0)[0] == "%" and re.search(r'"\s*\)?\s*$', text[:x.start()]):
+            continue
+        by = re.match(r"\s*([\w.]*)", text[x.end():]).group(1) or "b"
+        if x.group(0)[0] == "/":
+            return "line %d: a 0 in %s would stop the whole game. Write m.div(a, %s), or / float(%s)" % (no, by, by, by)
+        return "line %d: a 0 in %s would stop the whole game. Write m.mod(a, %s) (to fill in a text, put it right before the %%)" % (
+            no, by, by)
+    for x in re.finditer(r"(?m)^func\s+(\w+)\s*\(([^)]*)\)", text):
+        need = [a for a in x.group(2).split(",") if a.strip() and "=" not in a]
+        if len(need) > CALLBACKS.get(x.group(1), 99):
+            return "line %d: %s() is handed %d value%s, not %d" % (
+                text.count("\n", 0, x.start()) + 1, x.group(1), CALLBACKS[x.group(1)],
+                "s" * (CALLBACKS[x.group(1)] != 1), len(need))
+    return None
+
+
+def _gd_colon(whole):
+    """Whether a whole line that opens a block has its : (outside brackets)."""
+    depth = 0
+    for i, ch in enumerate(whole):
+        depth += (ch in "([{") - (ch in ")]}")
+        if ch == ":" and depth == 0 and whole[i + 1:i + 2] != "=":
+            return True
+    return False
+
+
 def syntax(mode_dir, code, lg):
     """What the language says is wrong with it, where this app can tell without building it; or None."""
+    if lg.ext == ".gd":
+        src = source(mode_dir, code, lg)
+        return _gd_syntax(src) or _unknown_call(_gd_plain(src.replace("\r\n", "\n")), lg)
     if lg.ext != ".py":
         return None
     p = source_path(mode_dir, code, lg)
@@ -126,6 +230,11 @@ def syntax(mode_dir, code, lg):
             what = "raise ... from"
         if what:
             return "line %d: the game's Python is 2.7, and it does not have %s" % (getattr(n, "lineno", 1), what)
+    have = calls(lg)
+    for n in ast.walk(tree):
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
+                and n.func.value.id == "m" and n.func.attr not in have):
+            return "line %d: there is no m.%s()" % (n.lineno, n.func.attr)
     return None
 
 

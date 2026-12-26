@@ -200,6 +200,14 @@ class Api(object):
         return int(time.time() * 1000)
 
     # -- the mode
+    def div(self, a, b):
+        """a divided by b, whole; 0 when b is 0."""
+        return int(a) // int(b) if int(b) else 0
+
+    def mod(self, a, b):
+        """What is left over of a divided by b; 0 when b is 0."""
+        return int(a) % int(b) if int(b) else 0
+
     def start(self):
         """From idle(), always() or place(): start it, if a start rule could."""
         self._do("startm")

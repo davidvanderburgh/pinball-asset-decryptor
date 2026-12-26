@@ -553,7 +553,7 @@ def test_the_godot_interpreter_reads_the_words_pb_writes(mk):
 def test_pad_modes_gd_calls_the_blocks():
     gd = _read("tools", "spooky_emu", "modes", "godot", "pad_modes.gd")
     for hook in ("blocks.game_start()", "blocks.ball_start()", "blocks.ball_end()", "blocks.switch(",
-                 "blocks.started(m)", "blocks.any_shot(m)", "blocks.ended(m)", "blocks.tick()",
+                 "blocks.started(m)", "blocks.any_shot(m, ", "blocks.ended(m, why)", "blocks.tick()",
                  'load(here.path_join("pad_blocks.gd"))', ": FAIL - its blocks",
                  "blocks, %d script(s), %d variable(s), %d timer(s), %d file(s)"):
         assert hook in gd, hook

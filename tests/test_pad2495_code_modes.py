@@ -81,7 +81,7 @@ def idle(m, sw):
 
 
 def shot(m, sw):
-    return m.nothing_like_it()
+    return m.my.nothing_like_it()
 '''
 LOOPS = '''
 def idle(m, sw):
@@ -234,4 +234,147 @@ def test_the_build_carries_the_code_and_its_files(mk, tmp_path):
 def test_the_python_runtime_is_python_2(mk):
     CM = mk.CM
     for f in ("padcode_proc.py", "template_mode.py", "padblocks_proc.py"):
-        assert CM.syntax(os.path.join(MODES, "proc"), f[:-3], CM.LANGS["proc"]) is None, f
+        got = CM.syntax(os.path.join(MODES, "proc"), f[:-3], CM.LANGS["proc"])
+        assert got is None or "there is no m." in got, f      # an m of the runtime's own is not a mode's
+
+
+# ============================================================================ GDScript: Looney Tunes and Barrels of Fun
+GD = os.path.join(MODES, "godot")
+GD_RUSH = '''
+var ticks := 0
+
+
+func idle(m, sw):
+    if sw == "leftInlane" and m.can_start():
+        m.start()
+
+func start(m):
+    m.my.n = 0
+    m.words("GO")
+    m.lamp("leftRampTriangle", 0x00ff40)
+    m.log("started %d %s %d %d" % [m.div(7, 2) * 10, m.running(), m.div(7, m.my.n), m.mod(7, m.my.n)])
+
+func shot(m, sw):
+    if sw == "rightInlane":
+        m.my.n += 1
+        m.score(7777777)
+        m.add_seconds(30)
+        m.log("hits %d left %d total %d" % [m.hits("rightInlane"), m.seconds_left(), m.total()])
+        return true
+
+func scored(m, sw):
+    m.log("scored " + sw)
+
+func tick(m):
+    ticks += 1
+    if m.my.n == 2:
+        m.end()
+
+func end(m, why):
+    m.log("over: %s after %d" % [why, ticks])
+
+func always(m):
+    m.my.always = m.my.get("always", 0) + 1
+
+func ball(m, what):
+    m.log("ball %s" % what)
+
+func game_mode(m, name, started):
+    m.log("game mode %s %s %d" % [name, started, m.my.always])
+'''
+GD_START = "func idle(m, sw):\n    if sw == \"leftOutlane\":\n        m.start()\n\n"
+godot = T.godot
+
+
+@pytest.fixture
+def gd(godot, tmp_path):
+    """play({file: text}, switches...) -> what the stand-in game said."""
+    (run, path), proj = godot
+    n = [0]
+
+    def play(files, *switches):
+        n[0] += 1
+        d = tmp_path / ("modes%d" % n[0])
+        d.mkdir()
+        for f, t in files.items():
+            (d / f).write_text(t.replace("    ", "\t") if f.endswith(".gd") else t, encoding="utf-8", newline="\n")
+        got = run(["--headless", "--path", path(str(proj)), "--script", path(os.path.join(GD, "BlocksStandIn.gd")), "--",
+                   path(os.path.join(GD, "pad_blocks.gd")), path(str(d)), "ACME"] + list(switches))
+        return got.stdout + got.stderr
+    return play
+
+
+def test_a_gdscript_mode_plays_from_its_own_code(gd):
+    said = gd({"1_rush.mode": FORM % ("Rush", "rush"), "rush.gd": GD_RUSH},
+              "leftInlane", "wait:1", "rightInlane", "leftRampMake", "wait:0.3", "rightInlane", "wait:0.3")
+    assert "Rush: started by its code" in said, said
+    assert "Rush says: started 30 true 0 0" in said, said
+    assert re.search(r"Rush says: hits 1 left 4\d total 7777777", said), said
+    assert said.count("Rush: shot ") == 1 and "Rush says: scored leftRampMake" in said, said     # its code took the others
+    assert re.search(r"Rush says: game mode ACME true \d", said), said
+    assert re.search(r"Rush says: over: its code after \d+", said), said
+    assert "Rush: ended (its code), 1 shot(s), total 15556554" in said, said
+    assert re.findall(r"Rush says: ball (\w+)", said)[:2] == ["game", "start"], said
+    assert "SCRIPT ERROR" not in said and "Parse Error" not in said, said
+
+
+def test_gdscript_that_goes_wrong_is_switched_off_and_the_form_goes_on(gd):
+    said = gd({"1_bad.mode": FORM % ("Bad", "bad"), "bad.gd": GD_START + "func shot(m, sw):\n    m.lamp(\"noLamp\", 1)\n",
+               "2_slow.mode": FORM % ("Slow", "slow"),
+               "slow.gd": GD_START + "func start(m):\n    var t = Time.get_ticks_msec()\n    while Time.get_ticks_msec() - t < 2300:\n        pass\n",
+               "3_torn.mode": FORM % ("Torn", "torn"), "torn.gd": "func shot(m, sw\n"},
+              "leftOutlane", *["rightInlane"] * 7)
+    assert "Bad: its code bad.gd is switched off until the next power-up: 5 calls of it were wrong" in said, said
+    assert said.count("noLamp") == 5 and said.count("Bad: shot ") == 7, said
+    assert re.search(r"Slow: its code slow.gd is switched off until the next power-up: idle\(\) took 2\d\d\d ms", said), said
+    assert "Torn: FAIL - its code torn.gd does not play: Godot cannot read it" in said, said
+
+
+def test_gdscript_that_never_returns_ends_the_game_once(gd):
+    import uuid
+    files = {"1_loop.mode": FORM % ("Loop", "loop"),
+             "loop.gd": "# %s\nfunc idle(m, sw):\n    while true:\n        pass\n" % uuid.uuid4()}
+    first = gd(files, "leftOutlane", "view", "rightInlane")
+    assert "Loop: started" not in first and "Loop: ended" not in first
+    again = gd(files, "leftOutlane")
+    assert "Loop: FAIL - its code loop.gd does not play: one of its functions never returned" in again, again
+
+
+@pytest.mark.parametrize("code,why", [
+    ("func shot(m, sw):\n    m.score(5 / hits)", "line 2: a 0 in hits would stop the whole game. Write m.div(a, hits)"),
+    ("func tick(m):\n    x %= n", "line 2: a 0 in n would stop the whole game. Write m.mod(a, n)"),
+    ("func tick(m):\n    m.score(5 / 0)", "line 2: a 0 in 0 would"),
+    ("func shot(m, sw):\n    m.scroe(5)", "line 2: there is no m.scroe()"),
+    ("func shot(m, sw)\n    m.score(5)", "line 1: there is no : after the func"),
+    ("func shot(m, sw):\n    if sw == \"a:b\"\n        pass", "line 2: there is no : after the if"),
+    ("func shot(m, sw):\n    m.score((5)", "line 2: a ( is never closed"),
+    ("func shot(m, sw):\n    m.hud(\"a)", "line 2: a text is not closed"),
+    ("func tick(m, a, b):\n    pass", "line 1: tick() is handed 1 value, not 3"),
+    ("func tick(m):\n    pass\n  pass", "line 3: starts with spaces, and the lines above it with tabs"),
+    ("func tick(m):\n    m.score(5 / 2 + 7 % 3 / 2.5 / float(x))\n    m.hud(\"%d / %d\" % [1, 2]) # a / b", None),
+    ("var x := {\n    a = 1,\n}\nfunc tick(m):\n    var a: int = 5 if x else 3\n    if a: pass", None)])
+def test_the_check_reads_gdscript(mk, tmp_path, code, why):
+    CM = mk.codemodes if hasattr(mk, "codemodes") else _load("pad_codemodes_t2495", os.path.join(MODES, "codemodes.py"))
+    (tmp_path / "a.gd").write_text(code.replace("    ", "\t"), encoding="utf-8")
+    got = CM.syntax(str(tmp_path), "a", CM.LANGS["godot"])
+    assert got is None if why is None else got.startswith(why), got
+
+
+def test_every_language_has_the_same_calls_and_functions():
+    CM = _load("pad_codemodes_t2495", os.path.join(MODES, "codemodes.py"))
+    want = CM.calls(CM.LANGS["proc"])
+    assert len(want) > 40
+    for lg in CM.LANGS.values():
+        assert CM.calls(lg) == want, lg.key
+        assert CM.syntax(os.path.dirname(lg.starter), os.path.splitext(os.path.basename(lg.starter))[0], lg) is None
+
+
+def test_a_godot_build_carries_the_code(mk, tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "1_a.mode").write_text("name = A\nseconds = 20\npoints = 5000\ncode = a\n", encoding="utf-8")
+    (src / "a.gd").write_text("func idle(m, sw):\n\tm.start()\n", encoding="utf-8")
+    mk.stage(str(src), str(tmp_path / "pad"), mk.load_port("legends_of_tera-2025.10.08"))
+    got = {os.path.relpath(os.path.join(d, f), tmp_path / "pad").replace(os.sep, "/")
+           for d, _, fs in os.walk(tmp_path / "pad") for f in fs}
+    assert {"pad_modes.gd", "pad_blocks.gd", "pad_code.gd", "modes/a.gd"} <= got, got

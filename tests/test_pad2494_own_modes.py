@@ -191,3 +191,12 @@ def test_changed_modes_go_without_a_custom_mode(tmp_path, monkeypatch):
     assert not M._has_stock("Any")
     (tmp_path / "a.stock").write_text("mode = cl_mode\npoints = 5\n")
     assert M._has_stock("Any")
+
+
+def test_the_chaka_guns_n_roses_lists_the_modes_of_the_game_it_is_built_on():
+    from pinball_decryptor.core import stock_files
+    from pinball_decryptor.plugins.jjp import custom_modes as CM
+    a, b = (CM.load_port(n) for n in ("GunsNRoses-v03.03", "CHAKAs_LOTLJ_V1.0_GNR_LE_3.03"))
+    for key in ("exported_symbols", "mode_classes", "mode_vtable", "hooks", "switches"):
+        assert a[key] == b[key], key            # the same game program, so its modes are the same
+    assert len(stock_files.own_modes(b)) == 31 and stock_files.own_modes(a) == stock_files.own_modes(b)

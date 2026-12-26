@@ -21,6 +21,8 @@
 # The app runs watch.sh, which prepares the build and calls this.
 set -u
 . "$(dirname "$0")/dppath.sh"
+# PAD_SAVES=1: a run that can be saved, in a container of its own (PAD-2523)
+box_wanted && exec bash "$DP_TOOLS/../xbox_emu/box.sh" dp run_game.sh "$@"
 BUILD=${1:-}; shift 2>/dev/null || true
 VER=""; VISIBLE=0; AUDIO=0
 while [ $# -gt 0 ]; do
@@ -89,7 +91,7 @@ if [ $VISIBLE = 1 ]; then
 else
     WIN_ENV=""
     DISP=$DP_DISPLAY
-    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 1920x1080x24 -noreset \
+    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 1920x1080x24 -noreset $(box_fb "$DP_RIG") \
         < /dev/null > "$DP_RIG/xvfb.log" 2>&1
     dp_wait_display "$DISP" || { echo "run: the hidden display $DISP did not come up" >&2; cat "$DP_RIG/xvfb.log" >&2; exit 3; }
     pgrep -xf "Xvfb -nolisten tcp $DISP .*" | head -1 > "$DP_RIG/xvfb.pid"
@@ -98,6 +100,8 @@ echo "$DISP" > "$DP_RIG/display"
 
 if [ $AUDIO = 1 ] && [ -S /mnt/wslg/PulseServer ]; then
     AUDIO_ENV="SDL_AUDIODRIVER=pulse PULSE_SERVER=unix:/mnt/wslg/PulseServer"
+elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
+    AUDIO_ENV="SDL_AUDIODRIVER=alsa ALSA_CONFIG_PATH=$PAD_BOX/asound.conf"
 else
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
 fi
@@ -128,7 +132,7 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     [ -n "$VM_ENV" ] || { rm -rf "$DP_RIG/vm"; mkdir -p "$DP_RIG/vm"; }
     _T="$DP_TOOLS/.."
     cp -f "$_T/padvm/padvm_proc.py" "$_T/proc_modes/padmodes_dp.py" "$_T/spooky_emu/modes/proc/padmodes_proc.py" \
-        "$_T/spooky_emu/modes/proc/padvideo_proc.py" "$_T/spooky_emu/modes/proc/padblocks_proc.py" "$_T/spooky_emu/modes/proc/padmix_proc.py" "$_T/spooky_emu/modes/proc/padapiav.py" "$DP_RIG/vm/"
+        "$_T/spooky_emu/modes/proc/padvideo_proc.py" "$_T/spooky_emu/modes/proc/padblocks_proc.py" "$_T/spooky_emu/modes/proc/padmix_proc.py" "$_T/spooky_emu/modes/proc/padhold_proc.py" "$_T/spooky_emu/modes/proc/padapiav.py" "$DP_RIG/vm/"
     # PAD-2492: a mode's video mode: the engine it plays in
     ls "$PADMODES_DIR"/*.vmcfg >/dev/null 2>&1 &&
         cp -f "$_T/../pinball_decryptor/core/video_mode/engine/prebuilt/libpadvm.so" "$DP_RIG/vm/"

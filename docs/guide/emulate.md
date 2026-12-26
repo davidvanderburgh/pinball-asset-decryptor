@@ -15,13 +15,13 @@ under way.
 | Stern Spike 1 | Windows (WSL2) | a card image or Stern's update `.iso` | DMD window, switch and LED window | Yes |
 | Stern SAM | Windows, Linux, macOS | the game's `.bin` and PinMAME | Display and switches on the tab | No |
 | Jersey Jack | Windows (WSL2) | the game ISO and its purple USB key | Switch matrix on the playfield photo | No |
-| Dutch Pinball | Windows (WSL2), macOS (container) | the disk image | Switch window | No |
-| American Pinball | Windows (WSL2), macOS (container) | the `.pkg` | Clickable playfield | No |
-| Barrels of Fun | Windows (WSL2), macOS (container) | the `.fun` | Switch window on the game's playfield drawing | No |
-| Spooky | Windows (WSL2), macOS (container) | the update file or zip | Clickable playfield | No |
-| Pinball Brothers | Windows (WSL2), macOS (container) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | No |
+| Dutch Pinball | Windows (WSL2), macOS (container) | the disk image | Switch window | Windows only |
+| American Pinball | Windows (WSL2), macOS (container) | the `.pkg` | Clickable playfield | Windows only |
+| Barrels of Fun | Windows (WSL2), macOS (container) | the `.fun` | Switch window on the game's playfield drawing | Windows only |
+| Spooky | Windows (WSL2), macOS (container) | the update file or zip | Clickable playfield | Windows only (DMD games: no) |
+| Pinball Brothers | Windows (WSL2), macOS (container) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | Windows only |
 | Chicago Gaming | Windows (WSL2), macOS (container) | the installer or card `.img` | Switch and lamp window | Windows only (Pulp Fiction: no) |
-| Pedretti Gaming (Tales of the Arabian Nights) | Windows (WSL2) | the game's `update.zip` | Switch and lamp lists | No |
+| Pedretti Gaming (Tales of the Arabian Nights) | Windows (WSL2) | the game's `update.zip` | Switch and lamp lists | Windows only |
 
 Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers, Spooky,
 Chicago Gaming and Pedretti Gaming are described with their manufacturers in [Supported
@@ -247,6 +247,23 @@ session.
   A run whose Linux will not let criu work (a container without the rights
   below) starts without save states and the log says why.
 - **On a Mac** the emulator's container brings both. Docker Desktop cannot freeze a running game, so there a run starts without save states and the log says why; colima, which **Set up emulator…** installs, can.
+
+Barrels of Fun, American Pinball, Dutch Pinball, Pinball Brothers, Pedretti
+and Spooky games can be saved too, on Windows:
+
+- **Tick Allow save states before you start the game.** It is on by default,
+  except for Barrels of Fun and Spooky.
+- **The processor draws a game started this way,** not the graphics card. A
+  game with heavy 3D graphics runs slower. Untick it for full speed.
+- **Save now** and **Load** are on the tab. A load works with no game
+  running as well.
+- **Most saves are 50 MB to 1 GB** and take under a minute. Rick and Morty's is
+  about 2 GB and takes two minutes. Predator needs about 11 GB free while it
+  saves, for a file of about 320 MB.
+- A Barrels of Fun game with **Show each display on its own screen** ticked
+  can't be saved.
+- Spooky's older DMD games (Rob Zombie, Domino's and The Jetsons) can't be
+  saved.
 
 ### Sound and windows
 

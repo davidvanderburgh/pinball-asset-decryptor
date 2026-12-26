@@ -1,0 +1,111 @@
+{
+ "title": "GunsNRoses",
+ "ties": {
+  "switch_bumper_bot": [
+   "lp_jet_bottom"
+  ],
+  "switch_bumper_left": [
+   "lp_jet_left"
+  ],
+  "switch_bumper_right": [
+   "lp_jet_right"
+  ],
+  "switch_coma_lockup": [
+   "lp_coma_lockup"
+  ],
+  "switch_inlane_left_left": [
+   "lp_inlane_left_amp_a",
+   "lp_inlane_left_amp_m",
+   "lp_inlane_left_amp_p"
+  ],
+  "switch_inlane_left_right": [
+   "lp_inlane_left_gnr_g",
+   "lp_inlane_left_gnr_n",
+   "lp_inlane_left_gnr_r"
+  ],
+  "switch_inlane_right": [
+   "lp_inlane_right_jam_j",
+   "lp_inlane_right_jam_a",
+   "lp_inlane_right_jam_m"
+  ],
+  "switch_keyboard_insert_1": [
+   "lp_keyboard_key_1"
+  ],
+  "switch_keyboard_insert_2": [
+   "lp_keyboard_key_2"
+  ],
+  "switch_keyboard_insert_3": [
+   "lp_keyboard_key_3"
+  ],
+  "switch_lane_top_center": [
+   "lp_top_lanes_x"
+  ],
+  "switch_lane_top_left": [
+   "lp_top_lanes_a"
+  ],
+  "switch_lane_top_right": [
+   "lp_top_lanes_l"
+  ],
+  "switch_left_ramp_enter": [
+   "lp_left_ramp_arrow_left",
+   "lp_left_ramp_arrow_right"
+  ],
+  "switch_loop_inner_enter": [
+   "lp_inner_loop_arrow"
+  ],
+  "switch_loop_inner_made": [
+   "lp_inner_loop_arrow"
+  ],
+  "switch_orbit_left_hi": [
+   "lp_left_loop_arrow"
+  ],
+  "switch_orbit_right_hi": [
+   "lp_right_loop_arrow"
+  ],
+  "switch_orbit_right_lo": [
+   "lp_right_loop_arrow"
+  ],
+  "switch_outlane_right": [
+   "lp_outlane_right"
+  ],
+  "switch_prox_ramp_right_made": [
+   "lp_right_ramp_arrow"
+  ],
+  "switch_ramp_left_made": [
+   "lp_left_ramp_arrow_left",
+   "lp_left_ramp_arrow_right"
+  ],
+  "switch_right_ramp_enter": [
+   "lp_right_ramp_arrow"
+  ],
+  "switch_spinner_center": [
+   "lp_spinner_center_loop",
+   "lp_spinner_center_loop_white"
+  ],
+  "switch_spinner_orbit_left": [
+   "lp_spinner_left_loop",
+   "lp_spinner_left_loop_white"
+  ],
+  "switch_target_coma": [
+   "lp_light_coma"
+  ],
+  "switch_target_jam": [
+   "lp_target_jam"
+  ],
+  "switch_target_ramp_left_left": [
+   "lp_target_left_ramp_left"
+  ],
+  "switch_target_ramp_left_right": [
+   "lp_target_left_ramp_right"
+  ],
+  "switch_target_ramp_right_left": [
+   "lp_target_right_ramp_left"
+  ],
+  "switch_target_ramp_right_right": [
+   "lp_target_right_ramp_right"
+  ],
+  "switch_vuk_center_scoop": [
+   "lp_center_scoop_arrow"
+  ]
+ }
+}

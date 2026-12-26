@@ -41,3 +41,10 @@ finished at the next power-up. `boot/test_fram.c` cuts the power at every write 
 * Pulp Fiction and Cactus Canyon 1.1.7 are refused: other programs, with no place found for the menu.
 * Only the first version's system files are used.
 * Chicago Gaming's next installer card replaces everything, the menu too.
+
+## Changing a finished multi-boot (PAD-2524)
+
+`mkcgcmulti.py update` takes `build`'s flags on a finished card and writes only the files that differ, in place
+on the game partition (root, loop mount). While it runs, build.json has `updating`, the list of games
+being written: `verify` fails, `inject` refuses and the machine should not get the card. The next
+`update` finishes it.

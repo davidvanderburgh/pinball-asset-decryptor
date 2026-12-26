@@ -1,0 +1,15 @@
+{"title": "Alice Cooper's Nightmare Castle",
+ "ties": {
+  "chopOpto": ["InsertChopLock"],
+  "hellTarget1": ["InsertHellTarget1"],
+  "hellTarget2": ["InsertHellTarget2"],
+  "hellTarget3": ["InsertHellTarget3"],
+  "hurryup": ["InseetCollectHurryup"],
+  "increaseMultiplier": ["InsertIncreaseMultiplier"],
+  "leftRampOpto": ["arrowLeftRamp"],
+  "outsideLeftOrbit": ["InsertLeftOuterOrbit"],
+  "rightOuterOrbit": ["InsertRightOuterOrbit"],
+  "rightRampOpto": ["InsertRightRamp"],
+  "spinner": ["spinnerLight"],
+  "target2": ["InsertExtraBall"]
+ }}

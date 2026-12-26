@@ -23,6 +23,8 @@ from pinball_decryptor.plugins.stern import editions as Ed
 from pinball_decryptor.plugins.stern import spike3_music as S3MU
 from pinball_decryptor.plugins.stern import accessibility as Acc
 
+from tests.spike3_mode_lines import carried
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PORTS = ROOT / "tools" / "spike2_emu" / "modes" / "sdk" / "ports" / "spike3"
 TITLES = ROOT / "tools" / "spike3_emu" / "proofs" / "titles"
@@ -40,7 +42,7 @@ CHANGED = {"coop_ball_msg": 1256, "comp_menu_frame_list_at": 440, "comp_menu_fra
 
 
 def _port(version):
-    return MP.read_port(str(PORTS / ("%s-%s.port" % (TITLE, version))))
+    return carried(MP.read_port(str(PORTS / ("%s-%s.port" % (TITLE, version)))))   # PAD-2506: without its mode start rules
 
 
 def _lines(version, kind):

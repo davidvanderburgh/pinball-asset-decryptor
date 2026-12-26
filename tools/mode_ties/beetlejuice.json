@@ -1,0 +1,65 @@
+{
+ "title": "Beetlejuice",
+ "ties": {
+  "bottom_pop_bumper": [
+   "BOTTOM POP"
+  ],
+  "camera_target_left": [
+   "CAMERA TARGET LEFT"
+  ],
+  "camera_target_right": [
+   "CAMERA TARGET RIGHT"
+  ],
+  "extra_ball_target": [
+   "EXTRA BALL TARGET"
+  ],
+  "handbook": [
+   "HANDBOOK"
+  ],
+  "juno_scoop": [
+   "JUNO SCOOP ARROW"
+  ],
+  "left_inlane": [
+   "LEFT INLANE LIGHT CAMERA"
+  ],
+  "left_orbit": [
+   "LEFT ORBIT ARROW"
+  ],
+  "left_outlane": [
+   "LEFT OUTLANE BALL SAVE"
+  ],
+  "left_ramp": [
+   "LEFT RAMP ARROW"
+  ],
+  "middle_pop_bumper": [
+   "MIDDLE POP"
+  ],
+  "mystery_scoop": [
+   "MYSTERY"
+  ],
+  "now_serving_target_left": [
+   "NOW SERVING TARGET LEFT"
+  ],
+  "now_serving_target_right": [
+   "NOW SERVING TARGET RIGHT"
+  ],
+  "right_inlane": [
+   "RIGHT INLANE LIGHT CAMERA"
+  ],
+  "right_orbit": [
+   "RIGHT ORBIT ARROW"
+  ],
+  "right_outlane": [
+   "RIGHT OUTLANE BRIDGE OUT"
+  ],
+  "right_ramp": [
+   "RIGHT RAMP ARROW"
+  ],
+  "spinner": [
+   "SPINNER ARROW"
+  ],
+  "top_pop_bumper": [
+   "TOP POP"
+  ]
+ }
+}

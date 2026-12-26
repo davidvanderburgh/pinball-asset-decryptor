@@ -128,9 +128,9 @@ def test_a_press_uses_the_librarys_own_bits_file_and_door():
 def test_the_offer():
     assert B.platform_of(Maker("cgc")) == B.CGC and B.offered(Maker("cgc"))
     assert B.platform_of(Maker("stern", "spike2")) == B.SPIKE2 and B.platform_of(Maker("stern", "spike3")) == B.SPIKE3
-    assert not B.offered(Maker("stern", "spike1")) and not B.offered(Maker("jjp")) and not B.offered(None)
+    assert B.platform_of(Maker("jjp")) == B.RUNTIME and not B.offered(Maker("stern", "spike1")) and not B.offered(None)
     assert any("cgc_buttons.so" in r[1] for r in B.details(B.CGC))
-    assert network_apply.ways("buttons_cgc") != network_apply.ways("buttons")
+    assert network_apply.ways("buttons_built") != network_apply.ways("buttons")
 
 
 def test_the_network_tab_has_a_page_of_buttons_without_the_screen(tmp_path):
@@ -143,7 +143,7 @@ def test_the_network_tab_has_a_page_of_buttons_without_the_screen(tmp_path):
         page = next(x for x in st["subs"] if x["key"] == "screen")
         assert page["label"] == "Remote buttons" and not page["on"]
         assert st["buttons_offered"] and st["buttons_supported"]
-        assert st["ways"]["buttons"] == network_apply.ways("buttons_cgc")
+        assert st["ways"]["buttons"] == network_apply.ways("buttons_built")
         assert w.call("network.configure_buttons", True, str(project))
         assert card_extras.load_buttons(str(project)) == {"enabled": True}
         assert next(x for x in w.state("network")["subs"] if x["key"] == "screen")["on"]

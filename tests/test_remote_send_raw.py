@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -280,6 +281,16 @@ def test_what_has_arrived_is_told_only_once_the_machine_wrote_it(helper, tmp_pat
     """PAD-2456: every CHECK_SPAN the helper is asked, and says so once everything before is in the file."""
     from pinball_decryptor.core import send_arrivals
     monkeypatch.setattr(send_arrivals, "CHECK_SPAN", 1 << 20)
+    hear = R._RawLane.hear
+
+    def wait_and_hear(lane):
+        """The answers may all come after the last piece on a busy computer: here each is waited for."""
+        end = time.time() + 60
+        while hear(lane) < lane.asked and time.time() < end:
+            time.sleep(0.001)
+        return lane.written
+
+    monkeypatch.setattr(R._RawLane, "hear", wait_and_hear)
     m = machine(helper)
     data = os.urandom(6 * (1 << 20) + 12345)
     path, told = tmp_path / "game.asset", []

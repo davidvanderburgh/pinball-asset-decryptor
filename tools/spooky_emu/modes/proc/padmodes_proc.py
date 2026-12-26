@@ -103,6 +103,21 @@ except (ImportError, ValueError):
             _spec = importlib.util.spec_from_file_location("padmix_proc", _pm)
             MX = importlib.util.module_from_spec(_spec)
             _spec.loader.exec_module(MX)
+try:                                    # PAD-2487: the game's own modes held off (padhold_proc.py)
+    from . import padhold_proc as HO
+except (ImportError, ValueError):
+    try:
+        import padhold_proc as HO
+    except ImportError:
+        _ph = os.path.join(_HERE, "padhold_proc.py")
+        if sys.version_info[0] < 3:
+            import imp
+            HO = imp.load_source("padhold_proc", _ph)
+        else:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("padhold_proc", _ph)
+            HO = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(HO)
 try:                                    # PAD-2375: American Pinball's titles whose screen and sound are apiav's (padapiav.py)
     from . import padapiav as AV
 except (ImportError, ValueError):
@@ -3458,6 +3473,7 @@ def spike2_rules(game, fn, m, cfg):
     m.update(runs_game=0, ended_at=0.0)
     # PAD-1508 (run 2): a mode inside another of ours, and a mode in a game mode's place
     m["inside"], m["inside_mode"] = (cfg.get("inside") or "").strip(), None
+    m["hold_cfg"] = dict((k, cfg.get(k)) for k in ("game_modes", "hold_multiballs", "allow_game_modes"))  # PAD-2487
     m["in_place_of"] = set(w.lower() for w in (cfg.get("in_place_of") or "").replace(",", " ").split())
     if any((m["shot_points"], m["penalty"], m["ladder_rising"], m["end_shots"], m["start_max"], m["cooldown"],
             m["start_also"], m["needs"], m["sound_at"], m["shot_every"], m["lamp_pattern"])):
@@ -3498,8 +3514,31 @@ def wizard_rules(fn, m, cfg):
             if m["progress"] or m["prog_pic"] else "none"))
 
 
+SELECT_SECONDS, SELECT_HELD, SELECT_MAX = 10, 9, 12      # Stern's (tools/spike2_emu/modes/sdk/mode_file.c)
+SELECT_RGB = 0xffd24a
+
+
+def ends_and_select(game, fn, m, cfg):
+    """PAD-2493: what ends the mode, the list it is picked from, and its scoring shots' lamps. The last ones are lines
+    PAD writes from light_shots and starts_on (tools/mode_ties/ties.py)."""
+    w = (cfg.get("ends_on") or "drain").lower().split()
+    m["ends_on"], m["end_event"] = w[0], (w[1] if w[0] == "event" and len(w) > 1 else None)
+    m["select"] = (cfg.get("starts_on") or "shot").strip().lower() == "select"
+    m["select_title"] = (cfg.get("select_title") or "").strip()[:32]
+    btn = switches(game, fn, "select_buttons", cfg.get("select_buttons", ""))
+    m["select_buttons"] = btn if len(btn) == 3 else []
+    m["select_hold"] = switches(game, fn, "select_hold", cfg.get("select_hold", ""))
+    m["shot_lamps"] = cfg.get("shot_lamps", "").replace(",", " ").split()
+    m["shot_lamp_color"] = (cfg.get("shot_lamp_color") or "ffffff").lstrip("#")[:6].lower()
+    m["shot_lamp_pattern"] = (cfg.get("shot_lamp_pattern") or "blink").strip().lower()
+    m["carried"] = False
+    if m["select"] and not m["select_buttons"]:
+        log("mode %s: starts_on = select: no buttons for the list, so its start shot starts it" % fn)
+
+
 def lamps_coils_balls(game, fn, m, cfg):
     """PAD-1424: lamps on the game's LED controller, its coils, its balls (MODES.md "Balls and coils")."""
+    ends_and_select(game, fn, m, cfg)
     m["lamps"] = [w for w in cfg.get("lamps", "").replace(",", " ").split()]
     m["lamp_color"] = (cfg.get("lamp_color") or "ffffff").lstrip("#")[:6].lower()
     m["lamp_blink"] = max(0, min(10, to_int(cfg.get("lamp_blink"), 4)))
@@ -3733,9 +3772,15 @@ def _runtime_class(base):
                         vb.append(n)
             # PAD-2369: its own mode, above the game's switch monitor (Houdini's, at 32767, adds a player on Start
             # and stops the press there: ours never heard it)
-            self.pad_keys = _keys_class(base)(self.game, self, vb, self.blocks.menu_buttons())
+            self.sel_want = []              # PAD-2493: the modes whose start was just earned and that are picked from a list
+            mb = self.blocks.menu_buttons()
+            for m in modes:
+                mb += [n for n in (m.get("select_buttons") or ()) if m.get("select") and n not in mb]
+            self.pad_keys = _keys_class(base)(self.game, self, vb, mb)
             log("switch handlers on %s" % (" ".join(seen) or "-"))
-            if any(m.get("in_place_of") for m in modes) or self.blocks.claims():
+            self.holds = HO.Holds(self, title, _running_modes, log)      # PAD-2487
+            self.holds.install()
+            if any(m.get("in_place_of") for m in modes) or self.blocks.claims() or self.holds.on:
                 self.pad_hook_queue()
 
         def pad_hook_queue(self):
@@ -3756,6 +3801,11 @@ def _runtime_class(base):
                         return None
                 except Exception:
                     log("in_place_of failed: %s" % traceback.format_exc())
+                try:
+                    if mode is not rt and rt.holds.refuse_add(mode):        # PAD-2487: held off
+                        return None
+                except Exception:
+                    log("hold: the mode queue: %s" % traceback.format_exc())
                 return orig(mode, *a, **k)
             add.pad_hooked = True
             try:
@@ -3831,6 +3881,7 @@ def _runtime_class(base):
             self.extra_seen = -1
             self.pad_side_turn()                    # PAD-2137: the side up's progress
             self.blocks.ball_start()
+            self.pad_carry_on()
             for m in self.pad_modes:
                 m["ran_ball"], m["combo_at"] = False, 0
                 if m.get("reset_ball"):
@@ -4092,7 +4143,7 @@ def _runtime_class(base):
             self.pad_feed("ball_end")
             self.pad_trace_ball()
             self.blocks.ball_end()
-            self.pad_stop_all("the ball ended")
+            self.pad_stop_all("the ball ended", ball=True)
             self.pr_ball_end()                          # PAD-2132
             self.ip_resume("the ball ended")            # PAD-2164
 
@@ -4100,7 +4151,7 @@ def _runtime_class(base):
             self.pad_feed("ball_end")
             self.pad_trace_ball()
             self.blocks.ball_end()
-            self.pad_stop_all("the ball ended (tilt)")
+            self.pad_stop_all("the ball ended (tilt)", ball=True)
             self.pr_ball_end()                          # PAD-2132
             self.ip_resume("the ball ended")            # PAD-2164
 
@@ -4166,7 +4217,7 @@ def _runtime_class(base):
                 log("input trace: the ball's end: %s" % traceback.format_exc())
 
         def evt_tilt(self, slam=None):
-            self.pad_stop_all("slam tilt" if slam else "tilt")
+            self.pad_stop_all("slam tilt" if slam else "tilt", ball=not slam)
 
         def evt_game_ending(self):
             self.ip_resume("the game ended")            # PAD-2164
@@ -4341,12 +4392,22 @@ def _runtime_class(base):
                             self.pad_fire(m, "start_also met on %s" % sw.name, switch=True, count=False)
                     if self.blocks.modes:            # PAD-2039: shot, switch and combo blocks, the lit switch
                         self.blocks.switch(sw.name, ran)
+                    if self.sel_want:
+                        self.pad_select(sw.name)
             except Exception:
                 log("switch %s failed: %s" % (getattr(sw, "name", sw), traceback.format_exc()))
             return None             # SwitchContinue: the game's own modes still see the switch
 
         # ------------------------------------------------------------ start rules (PAD-1424)
-        def pad_blocked(self, m):
+        def pad_takes_place(self, name):
+            """PAD-2487: whether a mode of ours that may start now does so in the place of the game's *name*."""
+            n = name.lower()
+            if any(n in m.get("in_place_of", ()) and not m["running"] and not self.pad_blocked(m, busy=False)
+                   for m in self.pad_modes):
+                return True
+            return self.blocks.takes_place(n)
+
+        def pad_blocked(self, m, busy=True):
             """Why m may not start (or count toward a start) now, or None: start_once, and
             Spike 2's start_max, cooldown and start_needs (PAD-1508)."""
             if m.get("once") == "ball" and m.get("ran_ball"):
@@ -4371,6 +4432,10 @@ def _runtime_class(base):
                     return "inside names no mode of ours"
                 if not p["running"]:
                     return "it runs inside %s, which is not running" % p["name"]
+            if busy:                               # PAD-2487
+                n = self.holds.busy(m)
+                if n:
+                    return "the game's %s is running" % n
             return None
 
         def pad_in_place(self, mode):
@@ -4382,12 +4447,12 @@ def _runtime_class(base):
                     continue
                 if not self.pad_playing():
                     return False
-                no = self.pad_blocked(m)
+                no = self.pad_blocked(m, busy=False)
                 if no:
                     log("%s: the game's %s started as it always does - ours not started (%s)" % (m["name"], type(mode).__name__, no))
                     return False
                 log("%s: the game's %s held off - ours starts in its place" % (m["name"], type(mode).__name__))
-                self.pad_earned(m, "in the place of %s" % type(mode).__name__)
+                self.pad_earned(m, "in the place of %s" % type(mode).__name__, picked=True)
                 return True
             return False
 
@@ -4424,8 +4489,85 @@ def _runtime_class(base):
                     return
                 self.pad_earned(m, why)
 
-        def pad_earned(self, m, why):
+        def pad_select(self, name=None):
+            """PAD-2493: starts_on = select: the modes whose start was just earned (by a hit of *name*), in a list to
+            pick from. One that cannot open leaves their counts met: the next hit asks again."""
+            want, self.sel_want = self.sel_want, []
+            items = []
+            for m, why in want:
+                no = "it is running" if m["running"] else "it waits for its ball" if m.get("pending") else self.pad_blocked(m)
+                if no:
+                    log("mode list: %s is not listed: %s" % (m["name"], no))
+                elif len(items) < SELECT_MAX:
+                    items.append((m, why))
+            if not items:
+                return
+            busy = next((m["name"] for m in self.pad_modes if m["running"]), None)
+            no = ("a menu is up" if self.blocks.menu is not None else "a video mode plays" if self.pad_video is not None
+                  else "no ball is in play" if not self.pad_playing() else "%s is running" % busy if busy else None)
+            if no:
+                log("mode list: not opened (%s): %s" % (no, ", ".join(m["name"] for m, _w in items)))
+                return
+            m = items[0][0]
+            held = name in m["select_hold"] and _balls_in_play(self.game) <= 1
+            title = next((x["select_title"] for x, _w in items if x["select_title"]), "CHOOSE A MODE")
+            log('mode list: "%s" open on %s: %s (%s)' % (title, name or "-", ", ".join(x["name"] for x, _w in items),
+                                                       "the ball held, the flippers off" if held else "the flippers still flip"))
+
+            def done(at):
+                got, why = items[at]
+                log("mode list: %s picked" % got["name"])
+                for x, _w in items:
+                    x["hits"] = 0
+                    for a in x.get("start_also", ()):
+                        a["got"] = 0
+                self.pad_earned(got, why, picked=True)
+            rows = [x["title"] or x["name"] for x, _w in items]
+            # title.cfg's title is every mode's: rows that read the same say the modes' names
+            rows = [x["name"] if rows.count(r) > 1 else r for r, (x, _w) in zip(rows, items)]
+            self.blocks.list_open(m, title, rows, SELECT_RGB,
+                                  m["select_buttons"], SELECT_HELD if held else SELECT_SECONDS, held, done)
+
+        def pad_carry(self, m):
+            """PAD-2493: ends_on = clock: the ball is over and m is not. Its clock runs on; its lights, music, picture
+            and panel leave the bonus to the game and come back with the player's next ball."""
+            m["carried"] = True
+            m["mb_served"] = False                  # it comes back with one ball
+            if m.get("ball_save") and not m.get("mb_balls"):
+                self.pad_ball_save_off(m)
+            if self.blocks.menu is not None and self.blocks.menu["m"] is m:
+                self.blocks.menu_end()
+            self.mix.stopped(m)
+            self.pad_lamps(m, False)
+            self.pad_music(m, False)
+            self.pad_media(m, False)
+            self.pad_unhold(m)
+            log("%s: the ball ended and it runs on, %d s left (ends_on = clock)" % (m["name"], int(m["left"] + 0.999)))
+
+        def pad_carry_on(self):
+            """The next ball: a mode carried over goes on, or ends with another player up."""
+            for m in self.pad_modes:
+                if not m["carried"]:
+                    continue
+                up = _player_index(self.game)
+                if up != m["run_player"]:
+                    self.pad_stop(m, "player %d is up" % (up + 1))
+                    continue
+                m["carried"] = False
+                log("%s: goes on in the new ball, %d s left" % (m["name"], int(m["left"] + 0.999)))
+                self.mix.sound_tick(time.time())
+                self.pad_music(m, True)
+                self.pad_media(m, True)
+                self.pad_lamps(m, True)
+                self.shown = m
+                self.pad_draw()
+
+        def pad_earned(self, m, why, picked=False):
             """PAD-2367: m's start is earned: it starts now, or with start_at when a ball next hits one of its switches."""
+            if m.get("select") and m.get("select_buttons") and not picked:       # PAD-2493: once every mode has had its look
+                if not any(x is m for x, _w in self.sel_want):
+                    self.sel_want.append((m, why))
+                return
             if not m.get("start_at"):
                 self.pad_start(m)
                 return
@@ -4447,6 +4589,11 @@ def _runtime_class(base):
                 if side != up:
                     log("%s: start (%s) dropped: %s earned it, %s is up" % (m["name"], why, _who(side), _who(up)))
                     continue
+                n = self.holds.busy(m)                             # PAD-2487: it goes on waiting
+                if n:
+                    m["pending"] = why
+                    log("%s: a ball on %s - it waits on: the game's %s is running" % (m["name"], name, n))
+                    continue
                 log("%s: a ball on %s - it starts here" % (m["name"], name))
                 self.pad_start(m)
 
@@ -4454,8 +4601,11 @@ def _runtime_class(base):
             """start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball,
             multiball_end."""
             log("game event %s" % ev)
+            over = [m for m in self.pad_modes if m["running"] and m.get("end_event") == ev]        # PAD-2493
+            for m in over:
+                self.pad_stop(m, "game event %s" % ev)
             for m in self.pad_modes:
-                if ev in m.get("start_on", ()):
+                if m not in over and ev in m.get("start_on", ()):
                     self.pad_fire(m, "start_on %s" % ev)
 
         def pad_combo(self, m, name, now):
@@ -4485,7 +4635,8 @@ def _runtime_class(base):
             if COOP["game"]:
                 self.pad_coop_scores()
             for m in self.pad_modes:
-                if m.get("start_score", 0) > 0 and score >= m["start_score"] and player not in m["score_fired"]:
+                if m.get("start_score", 0) > 0 and score >= m["start_score"] and player not in m["score_fired"] \
+                        and not self.holds.busy(m):
                     m["score_fired"].add(player)
                     self.pad_fire(m, "start_score %d reached (%d%s)" % (
                         m["start_score"], score, (", side %d's total" % self.pad_side()) if COOP["game"] else ""))
@@ -4502,9 +4653,14 @@ def _runtime_class(base):
                     self.mb_was = True
             else:
                 self.mb_since = 0.0
-                if self.mb_was and in_play >= 0:
+                if self.mb_was and in_play >= 0 and not self.holds.any_multiball():
                     self.mb_was = False
                     self.pad_event("multiball_end")
+            for m in self.pad_modes:                                   # PAD-2487
+                if m["running"] and m["game_modes"] == "end":
+                    n = self.holds.busy(m)
+                    if n:
+                        self.pad_stop(m, "the game's %s started" % n)
             wizards = any(m.get("all") for m in self.pad_modes)        # PAD-2367
             if not wizards and not any(m.get("start_after") for m in self.pad_modes):
                 return
@@ -4533,6 +4689,9 @@ def _runtime_class(base):
                     if m.get("prog_lit") == name:
                         m["prog_lit"] = None
                         self.pad_prog_board(m, "%s ended" % name)
+            if was - running:                                          # PAD-2487: one that waited for the game's to end
+                for m in self.pad_modes:
+                    self.pad_all_check(m)
             side = self.pad_side_key()
             for name in sorted(running - was):
                 for m in self.pad_modes:
@@ -4609,8 +4768,11 @@ def _runtime_class(base):
         def pad_start(self, m):
             if m.get("all") and self.pad_all_got(m) >= m["all_need"]:      # PAD-2367: they start again from none
                 m["all_got"][self.pad_side_key()] = set()
+            self.blocks.list_close("%s starts" % m["name"])            # PAD-2493
+            m["carried"] = False
             m["hits"], m["running"], m["made"], m["total"] = 0, True, 0, 0
             m["pending"], m["mb_told"] = None, False                   # PAD-2367
+            self.holds.begin(m)                                        # PAD-2487
             m["combo_at"], m["ran_ball"], m["ran_game"] = 0, True, True
             m["runs_game"] = m.get("runs_game", 0) + 1
             for a in m.get("start_also", ()):
@@ -4776,7 +4938,8 @@ def _runtime_class(base):
                 self.pad_show_play(None)
                 if why in ("won", "lost") and m.get("blocks") is not None:       # PAD-2369: played to its end
                     result = (why == "won",) + tuple(play.result)
-            m["running"] = False
+            m["running"] = m["carried"] = False
+            self.holds.over(m)                    # PAD-2487
             m["ended_at"] = time.time()           # cooldown (PAD-1508)
             ow = m.get("end_why") or why or ""      # PAD-2137: online won / end
             won = (ow in ("completion", "won") or ow.startswith("end shot") or
@@ -4808,7 +4971,7 @@ def _runtime_class(base):
             if m.get("ball_save") and not m.get("mb_balls"):
                 self.pad_ball_save_off(m)
             if self.shown is m:
-                self.shown = next((x for x in self.pad_modes if x["running"]), None)
+                self.shown = next((x for x in self.pad_modes if x["running"] and not x["carried"]), None)
             self.pad_draw()
 
         def pad_board(self, m, won):
@@ -4824,10 +4987,23 @@ def _runtime_class(base):
             except Exception:
                 log("mode boards: %s" % traceback.format_exc())
 
-        def pad_stop_all(self, why):
+        def pad_stop_all(self, why, ball=False):
+            """Every mode of ours ends; with *ball* (a ball is over, the game is not) one with ends_on = clock runs on."""
             self.ball_live = False
+            self.sel_want = []
+            self.blocks.list_close(why)
             for m in self.pad_modes:
+                if ball and m["carried"]:
+                    continue
+                if (ball and m["running"] and m["ends_on"] == "clock" and m["seconds"] > 0 and m["left"] > 0
+                        and (self.pad_video is None or self.pad_video.m is not m)):
+                    self.pad_carry(m)
+                    if self.shown is m:
+                        self.shown = None
+                    continue
                 self.pad_stop(m, why)
+            if ball and any(m["carried"] for m in self.pad_modes):
+                self.pad_draw()
 
         # ------------------------------------------------------------ inactivity pauses timers (PAD-2164)
         def ip_tick(self, now):
@@ -4896,7 +5072,7 @@ def _runtime_class(base):
                                 self.pad_sound(m, "sound_at", a["sound"])
                         if m["left"] <= 0:
                             self.pad_stop(m, "time ran out")
-                    if m["running"]:
+                    if m["running"] and not m["carried"]:
                         self.pad_balls_tick(m, now)
                         self.pad_lamps_tick(m, now)
                     held = m.get("held")
@@ -4912,6 +5088,12 @@ def _runtime_class(base):
                     for m in self.pad_modes:
                         if m.get("prog_until") and now >= m["prog_until"]:
                             m["prog_until"] = 0.0
+                if self.sel_want:                     # PAD-2493: earned by a score, an event or a mode of the game's
+                    self.pad_select()
+                if not self.blocks.modes and (self.blocks.menu is not None or self.flips_off or self.over_key is not None):
+                    self.blocks.menu_tick(now)        # PAD-2493: the mode list, with no mode made of blocks
+                    self.pad_flips()
+                    self.pad_draw(timer_only=True)
                 if self.blocks.modes:                 # PAD-2039
                     self.blocks.tick()
                     self.pad_flips()                                       # PAD-2369
@@ -4952,8 +5134,16 @@ def _runtime_class(base):
 
         def pad_lamps(self, m, on):
             """Our colour on the mode's lamps, above the game's own (its LED controller at our
-            priority), blinking lamp_blink times a second; handed back when it ends."""
-            names = m.get("lamps") or []
+            priority), blinking lamp_blink times a second; handed back when it ends. PAD-2493: the scoring shots'
+            lamps are a second group with a colour and pattern of its own, and a lamp in both is the shots'."""
+            m["lamps_on"] = []
+            shots = m.get("shot_lamps") or []
+            taken = set(_norm(n) for n in shots)
+            self.pad_lamp_group(m, on, [n for n in m.get("lamps") or [] if _norm(n) not in taken], m["lamp_color"],
+                                m["lamp_blink"], m.get("lamp_pattern"))
+            self.pad_lamp_group(m, on, shots, m.get("shot_lamp_color"), 4, m.get("shot_lamp_pattern"))
+
+        def pad_lamp_group(self, m, on, names, color, blink, pattern):
             if not names:
                 return
             g = self.game
@@ -4964,9 +5154,9 @@ def _runtime_class(base):
                     led = _item(getattr(g, "leds", None), n)
                     lamp = None if led is not None else _item(getattr(g, "lamps", None), n)
                     if led is not None and ctl is not None:
-                        pat = m.get("lamp_pattern") or ("blink" if m["lamp_blink"] > 0 else "solid")
+                        pat = pattern or ("blink" if blink > 0 else "solid")
                         if on and pat in ("pulse", "chase"):
-                            c, rate = m["lamp_color"], m["lamp_blink"] or 4
+                            c, rate = color, blink or 4
                             if pat == "pulse":     # PAD-1508: the colour rising and falling
                                 half = int(500 / rate)
                                 script = [{"color": c, "time": half, "fade": True},
@@ -4977,7 +5167,7 @@ def _runtime_class(base):
                                           for i in range(len(names))]
                             ctl.run_script(led.name, script, priority=PRIORITY, repeat=True, blend=False)
                         elif on:
-                            c, b = m["lamp_color"], (0 if pat == "solid" else m["lamp_blink"] or 4)
+                            c, b = color, (0 if pat == "solid" else blink or 4)
                             if b > 0:
                                 half = int(500 / b)
                                 ctl.run_script(led.name, [{"color": c, "time": half, "fade": False},
@@ -4993,13 +5183,13 @@ def _runtime_class(base):
                             ctl.disable(led.name, priority=PRIORITY)
                         done.append(led.name)
                     elif lamp is not None:
-                        pat = m.get("lamp_pattern") or ("blink" if m["lamp_blink"] > 0 else "solid")
+                        pat = pattern or ("blink" if blink > 0 else "solid")
                         if on and pat == "chase" and len(names) > 1:      # PAD-1508: a slot of 32 each
                             at, k = names.index(n), len(names)
                             bits = sum(1 << b for b in range(32) if b * k // 32 == at)
                             lamp.schedule(schedule=bits, cycle_seconds=0, now=True)
-                        elif on and pat != "solid" and m["lamp_blink"] > 0:
-                            lamp.schedule(schedule=0x0f0f0f0f if m["lamp_blink"] >= 4 else 0x00ff00ff,
+                        elif on and pat != "solid" and blink > 0:
+                            lamp.schedule(schedule=0x0f0f0f0f if blink >= 4 else 0x00ff00ff,
                                           cycle_seconds=0, now=True)
                         elif on:
                             lamp.enable()
@@ -5016,9 +5206,11 @@ def _runtime_class(base):
                 except Exception:
                     pass
             if done:
-                log("%s: lamps %s %s%s" % (m["name"], " ".join(done), "lit #" + m["lamp_color"] if on else "handed back",
-                                          (", %d flashes a second" % m["lamp_blink"]) if on and m["lamp_blink"] else ""))
-            m["lamps_on"] = done if on else []
+                log("%s: lamps %s %s%s" % (m["name"], " ".join(done), "lit #" + color if on else "handed back",
+                                          (", %s" % pattern) if on and pattern else
+                                          (", %d flashes a second" % blink) if on and blink else ""))
+            if on:
+                m["lamps_on"] = m["lamps_on"] + done
 
         def pad_lamps_tick(self, m, now):
             return None                   # the game's controller keeps ours: nothing to re-assert

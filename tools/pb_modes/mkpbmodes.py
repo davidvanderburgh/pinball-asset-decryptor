@@ -33,6 +33,7 @@ CFG = "padmodes.cfg"
 #: the Network tab's Score feed (PAD-2120, pinball_decryptor/plugins/pb/score_feed.py): the runtime posts each game's
 #: scores to the owner's server
 FEED_CFG = "scorefeed.cfg"
+BUTTONS_CFG = "buttons.cfg"        # PAD-2373: the remote buttons' switches, read by padvm/pb_buttons.h
 LIGHTS_FILE = "lights.show"                    # PAD-2139: the light shows (pinball_decryptor/plugins/maker_lights.py)
 
 _MS = []
@@ -1518,6 +1519,76 @@ def setting_rows(modes, title):
     return lines, at
 
 
+def list_buttons(modes, port):
+    """PAD-2493: the buttons the list of modes is driven with, when a mode is picked from one."""
+    btn = pb().menu_buttons(port)
+    if None in btn or not any(ms().MJ.TIES.is_select(m) for m in modes):
+        return []
+    return ["select_buttons %s" % " ".join(str(b) for b in btn)]
+
+
+#: PAD-2493: ends_on's events, as pbmodes.h's PM_EV_* / pbrules.h's PMR_EV_*
+EV_BITS = {"ball_start": 1, "first_ball": 2, "valid_playfield": 4, "last_ball": 8, "ball_saved": 16, "extra_ball": 32,
+           "multiball_end": 64}
+
+
+def big_rule_lines(m, port):
+    """PAD-2493: one mode's ends_on, light_shots and starts_on = select, as pbmodes.h reads them."""
+    T, out = ms().MJ.TIES, []
+    kind, ev = (T.parse_ends_on(m.get("ends_on")) + ("",))[1:3]
+    if kind in ("clock", "event"):
+        out.append("ends_on %d %d" % (1 if kind == "clock" else 2, EV_BITS.get(ev, 0)))
+    _p, rgb, pat = T.parse_light_shots(m.get("light_shots"))
+    lamps = _ids(" ".join(T.lit(m, port)[0]), port["lamp_ids"], False) if rgb else []
+    if lamps:
+        out += ["shot_lamps %s" % " ".join(lamps[:24]), "shot_lamp_mode %d" % (1 if pat == "solid" else blink_mode(4)),
+                "shot_lamp_rgb %x" % lamp_rgb(rgb.lstrip("#"))]
+        if pat in ("pulse", "chase"):
+            out.append("shot_lamp_pattern %s 4" % pat)
+    if T.is_select(m):
+        out.append("select 1")
+        if (m.get("select_title") or "").strip():
+            out.append("select_title %s" % m["select_title"].strip()[:39])
+        hold = _ids(" ".join(s for s in (m.get("start") or "").split() if T.rests(s)), port["switch_ids"], True)
+        if hold:
+            out.append("select_hold %s" % " ".join(hold[:16]))
+    return out
+
+
+def hold_lines(port):
+    """PAD-2487: the doors the game's own modes start through, as pb_hold.h reads them.  A name's number is its place in
+    game_holds' list, multiballs first."""
+    GH = ms().GH
+    if not GH.offered(port):
+        return []
+    names, many = GH.names(port), len(GH.table(port)["multiballs"])
+    at = {n: i for i, n in enumerate(names)}
+    out = ["holdname %d %s" % (i < many, n) for i, n in enumerate(names)]
+    for name, kind, va, n, fix, code in port["hold_doors"]:
+        out.append("door %s %d %s %d %d %s" % ({"ask": "a", "may": "m", "start": "s", "again": "r", "busy": "b", "no": "n"}[kind],
+                                               at.get(name, -1), va, n, fix, code))
+    out += ["holdrun %d %s %s" % (at[n], fn, arg) for n, fn, arg in port["hold_running"]]
+    out += ["holdops %d %s" % (at[n], va) for n, (kind, va) in sorted((port.get("game_mode_addr") or {}).items())
+            if n in at and kind != "timed"]
+    return out + ["holdlamps %s" % port["hold_lamps"]]
+
+
+def hold_of(m, port):
+    """PAD-2487: which of them mode *m* minds, and what it does about them."""
+    GH = ms().GH
+    how = (m.get("game_modes") or "hold").strip().lower()
+    if not GH.offered(port) or how == "ignore":
+        return []
+    names, many = GH.names(port), len(GH.table(port)["multiballs"])
+    free = {GH.key(n) for n in GH.split(m.get("allow_game_modes"), port)}
+    if (m.get("hold_multiballs") or "yes").strip().lower() == "no":
+        free |= {GH.key(n) for n in names[:many]}
+    mask = sum(1 << i for i, n in enumerate(names) if GH.key(n) not in free)
+    if not mask:
+        return []
+    return ["minds %x" % mask, "yields 1" if how == "end" else "holds %x" % mask]
+
+
 def wizard_lines(m, port):
     """PAD-2367: start_all and its progress board as pbmodes.h reads them."""
     M, out = ms(), []
@@ -1669,6 +1740,8 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
     rows, row_at = setting_rows(modes, title)       # PAD-2367
     out += rows
     out += menu_lines(modes, title)                 # PAD-2367
+    out += hold_lines(port)                         # PAD-2487
+    out += list_buttons(modes, port)                # PAD-2493
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
@@ -1677,6 +1750,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
         if (m.get("use_handicap") or "yes").strip().lower() == "no":
             out.append("hc_off 1")
         out += type_lines(m)                        # PAD-2367
+        out += hold_of(m, port)                     # PAD-2487
         out += online_lines(m, port)                # PAD-2137
         parent = (m.get("inside") or "").strip()
         if parent in index and parent != m.get("name"):
@@ -1751,6 +1825,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
             rgb = (m.get("lamp_color") or "").strip().lstrip("#")
             if re.match(r"^[0-9A-Fa-f]{6}$", rgb):
                 out.append("lamp_rgb %x" % lamp_rgb(rgb))
+        out += big_rule_lines(m, port)              # PAD-2493
         mb = (m.get("multiball") or "").split()
         if mb:
             out.append("multiball %d %d" % (_whole(mb[0], 2), _whole(mb[1], 10) if len(mb) > 1 else 10))
@@ -1829,6 +1904,9 @@ def build_cfg(mode_dir, port, out_dir, watch=None):
     feed = os.path.join(mode_dir, FEED_CFG)
     if os.path.isfile(feed):                        # PAD-2120: the score feed, read beside padmodes.cfg (pb_feed.h)
         shutil.copyfile(feed, os.path.join(out_dir, FEED_CFG))
+    buttons = os.path.join(mode_dir, BUTTONS_CFG)
+    if os.path.isfile(buttons):
+        shutil.copyfile(buttons, os.path.join(out_dir, BUTTONS_CFG))
     shows = os.path.join(mode_dir, LIGHTS_FILE)
     if os.path.isfile(shows):                       # PAD-2139: the title's light shows, read beside padmodes.cfg
         shutil.copyfile(shows, os.path.join(out_dir, LIGHTS_FILE))

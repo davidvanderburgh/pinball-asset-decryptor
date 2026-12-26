@@ -18,6 +18,8 @@ import pytest
 from pinball_decryptor.plugins.stern import mode_project as MP
 from pinball_decryptor.plugins.stern import prolonged_comp as PC
 
+from tests.spike3_mode_lines import cannot, carried
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PORTS = ROOT / "tools" / "spike2_emu" / "modes" / "sdk" / "ports" / "spike3"
 RUNTIME = ROOT / "tools" / "spike2_emu" / "modes" / "sdk" / "pad_mode_runtime.c"
@@ -43,7 +45,7 @@ def _ours(names):
 
 
 def _port(name):
-    return MP.read_port(str(PORTS / (name + ".port")))
+    return carried(MP.read_port(str(PORTS / (name + ".port"))))   # PAD-2506: without its mode start rules
 
 
 @pytest.mark.parametrize("title", TITLES)
@@ -70,7 +72,7 @@ def test_the_head_names_the_program(title):
 def test_the_app_offers_on_0_88_what_it_offers_on_0_87(title):
     a = MP.profile_from_port(str(PORTS / (title + "-0.87.port")))
     b = MP.profile_from_port(str(PORTS / (title + "-0.88.port")))
-    assert sorted(set(dict(a.cannot)) - set(ADDED_PARTS)) == sorted(dict(b.cannot))
+    assert sorted(set(cannot(a)) - set(ADDED_PARTS)) == sorted(cannot(b))
     for part in ("ball_save", "multiball", "challenge", "clip"):
         assert b.can(part), dict(b.cannot).get(part)
     assert PC.port_ready(_port(title + "-0.88"))

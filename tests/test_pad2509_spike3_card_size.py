@@ -183,7 +183,8 @@ def test_a_computer_without_the_tools_is_refused_before_the_copy(tmp_path, monke
 GB = 10 ** 9
 
 
-def test_the_refusal_offers_the_smallest_size_that_fits():
+def test_the_refusal_offers_the_smallest_size_that_fits(monkeypatch):
+    monkeypatch.setattr(cs, "supported", lambda: True)          # a Mac is offered no bigger card
     room = {"64G": 20 * GB, "128G": 80 * GB, "256G": 200 * GB}
     why = Z.wont_fit(30 * GB, 20 * GB, [(30 * GB, "a.mp4")], room, current="64G")
     assert why.fits == "128G" and cs.bigger_card_offer(why) == ("64G", "128G")
@@ -368,7 +369,7 @@ def _copy_script(tmp_path, jobs, fails):
     return r, card, int((tmp_path / "n").read_text())
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the script runs in Linux")
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the script runs in Linux")
 @pytest.mark.parametrize("fails, ok, flushes", [(0, True, 1), (1, True, 2), (2, True, 3), (3, False, 3)])
 def test_a_refused_write_is_copied_again(tmp_path, fails, ok, flushes):
     jobs = []
@@ -383,7 +384,7 @@ def test_a_refused_write_is_copied_again(tmp_path, fails, ok, flushes):
             assert (card / rel).read_bytes() == open(src, "rb").read()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the script runs in Linux")
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the script runs in Linux")
 def test_a_big_delivery_is_flushed_as_it_goes(tmp_path, monkeypatch):
     from pinball_decryptor.core import ext4_grow
     monkeypatch.setattr(ext4_grow, "LAND_BYTES", 1000)

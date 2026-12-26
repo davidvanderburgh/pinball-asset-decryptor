@@ -161,3 +161,10 @@ Every failure ends on the newest stock folder, exactly as the machine would boot
 
 On. The machine image (TBL 1.13) starts `NetworkManager`, `sshd` and `avahi-daemon` in `multi-user.target`, wired and
 saved Wi-Fi, apart from the login that shows the menu.
+
+## Changing a finished multi-boot (PAD-2524)
+
+`mkdpmulti.py update --zip OLD --out TBL-v9.NNNN.zip` takes `build`'s flags. An unchanged game's
+packed members are copied from the old zip, even when its own file is gone. `--out` is needed
+because the machine only offers versions it does not have, and reads the version off the name. The
+old zip is removed once the new one is complete. A dry run needs no `--out`.

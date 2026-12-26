@@ -341,6 +341,7 @@ def test_a_late_answer_does_not_open_a_tab_that_was_left(tmp_path, tools, monkey
 def test_another_maker_does_not_wait_for_the_size_check(tmp_path, tools, monkeypatch):
     """The size check reads every byte of the games; a read of the next file
     waited behind it, a minute and more, on "Reading the card"."""
+    monkeypatch.setattr("pinball_decryptor.webui.multiboot_docker.enabled", lambda: False)   # no container on a Mac
     with web_app(tmp_path, mfr="bof") as w:
         panel, said, ran = w.window._multiboot_panel, [], []
         monkeypatch.setattr("pinball_decryptor.webui.multiboot_panel.no_rig", lambda: False)

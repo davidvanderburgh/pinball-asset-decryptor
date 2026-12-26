@@ -12,6 +12,7 @@ if bof_game_alive; then
     P=$(bof_game_pid)
     echo "running=1"
     echo "title=$(cat "$BOF_RIG/title" 2>/dev/null)"
+    echo "build=$(basename "$(dirname "$(cat "$BOF_RIG/binary" 2>/dev/null)")")"
     echo "pid=$P"
     echo "rss_kb=$(awk '/^VmRSS/ {print $2}' "/proc/$P/status" 2>/dev/null)"
     echo "uptime_s=$(ps -o etimes= -p "$P" 2>/dev/null | tr -d ' ')"

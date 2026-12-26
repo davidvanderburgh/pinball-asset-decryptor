@@ -38,6 +38,7 @@ from .. import emulate_spooky_core as spk
 from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
+from ..box_saves import BoxSavesMixin
 from .base import TabService, rpc
 from ..emulate_replay import SpookyMachineReplayMixin
 from ...plugins.spooky.boot_steps import PinheckBoot, SpookyBoot
@@ -79,7 +80,7 @@ CELLS = (
 )
 
 
-class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
+class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, TabService):
     ns = "emulate_spooky"
     key = "Emulate Spooky"
     label = "Emulate"
@@ -92,6 +93,19 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
     POLL_MS = spk.POLL_MS
     POLL_IDLE_MS = spk.POLL_IDLE_MS
     POLL_FIRST_MS = spk.POLL_FIRST_MS
+
+    # save states (webui/box_saves.py)
+    SLOTS_LOG = "Spooky"
+    BOX_RIGS = "spooky"
+    #: off: its Unity games are too heavy for the processor to draw at full speed
+    SAVES_DEFAULT = False
+    _box_core = spk
+
+    def _cannot_save(self):
+        # (the pinHeck games are a window of this PC's own Python: nothing for criu to freeze)
+        return ("The DMD games can't be saved: they run in a window of their own, "
+                "without the emulator that keeps save states."
+                if self._pinheck_up() else super()._cannot_save())
 
     def __init__(self, window):
         super().__init__(window)
@@ -121,6 +135,7 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
                     "Linux container on macOS, so it is not available here.")
         else:
             note = ""
+        self._init_box_saves()
         self.set(intro=INTRO, file_tip=FILE_TIP, volume_tip=VOLUME_TIP,
                  switches_tip=SWITCHES_TIP, supported=spk.supported_names(),
                  platform=sys.platform, rig_ok=ok,
@@ -425,7 +440,8 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
         try:
             self._sw_proc = subprocess.Popen(
                 cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, creationflags=_rig.CREATE_FLAGS)
+                stderr=subprocess.DEVNULL, creationflags=_rig.CREATE_FLAGS,
+                env=self._window_env())
             return True
         except Exception as exc:                           # noqa: BLE001
             self._sw_proc = None
@@ -576,7 +592,7 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
                         env=["PAD_VISIBLE=1", "PAD_AUDIO=1",
                              "PAD_AUDIO_CTL=%s" % _rig.wsl_path(audio_ctl_file()),
                              "PAD_TITLE=%s" % spk.title_of(path)]
-                        + overlay
+                        + overlay + self._saves_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800)
                 if self._cancelling:
@@ -739,9 +755,10 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
     # ------------------------------------------------------------------
     def _read_status(self):
         if self._pinheck_up():
+            self._boxed = False
             return self._pinheck_info()
         self._ph_proc = None
-        return self._run_status(spk.rig_cmd("status.sh"))
+        return self._box_status()
 
     def _footer_from_info(self):
         if self._last_up:
@@ -790,10 +807,13 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
         kw["go_busy"] = self._go_busy
         kw["starting"] = self._starting
         self.set(**kw)
+        self._slots_follow(info)
+
 
     # ------------------------------------------------------------------
     # app quit
     # ------------------------------------------------------------------
+
     def emulate_shutdown(self):
         """App-quit hook: stop the game this app started (bounded), and
         nothing else - a run it merely saw is somebody else's."""

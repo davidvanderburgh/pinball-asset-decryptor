@@ -1263,6 +1263,7 @@ const MACH = {
   screenTip: "One picture of what the machine's screen shows right now. It only reads the screen: the game goes on.",
   liveTip: "The machine's screen, a few frames a second, with no sound. For setting up and troubleshooting: it takes most of the machine's Wi-Fi while it runs, so not during a game that matters. It stops when you leave this page, and by itself after 30 minutes.",
   buttonsCgcTip: "The machine's coin-door service buttons, pressed from here. They work only while the coin door is open.",
+  buttonsMoreTip: "The machine's service buttons, Start and flipper buttons, pressed from here. They need Remote buttons in the install on the machine.",
   buttonsTip: "The machine's coin-door service buttons, pressed from here. They work only while the coin door is open. A card without remote buttons gets them from here.",
   logsTip: "One zip: the system and kernel logs, PAD's mode log, the connectivity logs and a report of the machine's state. It names your network and the machine's addresses; it holds no password. If a game is being played, it waits for the game to end, so the whole game is in the logs.",
   followTip: "PAD's mode log on the machine, its last lines read every two seconds until you stop.",
@@ -1355,14 +1356,14 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
         : shot ? html`<img class="mach-screen" alt="The machine's screen" src=${mediaUrl(n.screen_path) + "&v=" + (n.screen_seq || 0)} />`
         : html`<div class="mach-screen mach-screen-none"><${Icon} name="image" /><span>${on === true ? "Capture or Live view shows " + name + "'s screen here." : on === false ? name + " is not answering right now." : "Checking whether " + name + " is on…"}</span></div>`}
       ${mine ? said(n.screen_note, n.screen_kind) : null}
-      ${(buttons || []).length ? html`<div class="row wrap mach-remote-btns" ...${tip(MACH.buttonsTip)}>
+      ${(buttons || []).length ? html`<div class="row wrap mach-remote-btns" ...${tip(mfr === "stern" ? MACH.buttonsTip : MACH.buttonsMoreTip)}>
         <span class="muted small">Service buttons</span>
         ${buttons.map(([key, label]) => html`<${Button} size="sm" key=${key} disabled=${off || n.buttons_busy} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
       </div>` : null}
       ${mine ? html`<${ButtonsNeed} n=${n} off=${off} size="sm" />` : null}
     </div>`}
     <div class="mach-remote-col">
-      ${cgc && (buttons || []).length ? html`<div class="row wrap mach-remote-btns" ...${tip(MACH.buttonsCgcTip)}>
+      ${jjp && (buttons || []).length ? html`<div class="row wrap mach-remote-btns" ...${tip(cgc ? MACH.buttonsCgcTip : MACH.buttonsMoreTip)}>
         <span class="muted small">Service buttons</span>
         ${buttons.map(([key, label]) => html`<${Button} size="sm" key=${key} disabled=${off || n.buttons_busy} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
       </div>
@@ -1672,7 +1673,7 @@ function MyMachines({ shell }) {
     : choices.find((a) => online[a] === true) || choices[0] || "";
   const shown = target || (shownAddr ? asTarget(shownAddr) : null);
   const details = target ? html`<${MachineRemote} address=${target.address} name=${target.name} mfr=${target.mfr} on=${online[target.address]}
-    buttons=${target.mfr === "stern" ? m.buttons : []} />` : null;
+    buttons=${(m.buttons || {})[target.mfr] || []} />` : null;
   const found = net.map((n) => html`<div class=${cx("mach-item", m.remote === n.address && "open")} data-addr=${n.address} key=${n.address}><div class="mach-row mach-net">
     <span class="sx-logo mach-ic" aria-hidden="true"><${Icon} name="globe" /></span>
     <div class="stack grow" style="gap:2px;min-width:0">

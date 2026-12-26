@@ -257,7 +257,8 @@ class PhoneHost:
         net = self.net
         mfr, address = net.mfr, net.get("address") or ""
         host = address.rsplit("@", 1)[-1].split(":", 1)[0]
-        self._snap = dict(parts=phone_page.parts(mfr), running=bool(net.get("running")), host=host, maker=bool(mfr),
+        labels = remote_buttons.labels(remote_buttons.platform_of(mfr) if mfr else "")
+        self._snap = dict(parts=phone_page.parts(mfr), labels=labels, words=phone_page.buttons_words(mfr, host), running=bool(net.get("running")), host=host, maker=bool(mfr),
                           machine=net.get("machine_game") or "")
         live = self._live
         if live is not None:
@@ -386,7 +387,8 @@ class PhoneHost:
         return {"title": (game or {}).get("game") or snap["machine"] or say("Pinball machine"), "parts": snap["parts"],
                 "offers": [{"id": o["id"], "initials": o["initials"], "name": o["name"], "player": o["player"], "score": str(o["score"]),
                             "game": o["game"]} for o in self.offers.waiting()],
-                "scores": game, "names": who, "buttons": [[name, say(label)] for name, label in remote_buttons.LABELS],
+                "scores": game, "names": who, "buttons": [[name, say(label)] for name, label in snap["labels"]],
+                "buttons_words": [say(w) for w in snap["words"][:2]] + [snap["words"][2]],
                 "note": "" if snap["maker"] else say(NO_MAKER),
                 "night": night and {k: night[k] for k in ("state", "won", "winners")}}
 
@@ -409,24 +411,25 @@ class PhoneHost:
             loop.post(late)
             raise
 
-    def press(self, name):
-        """Press one button for a phone; '' when the machine took it, else why not."""
+    def press(self, name, sure=False):
+        """Press one button for a phone: ``(reason, ask)``. The reason is '' when the machine took it. *ask* is True when
+        it is a question the phone has to answer first (then it asks again with *sure*)."""
         net, say = self.net, self._translate()
         if not self._snap["parts"]["buttons"]:
-            return say(remote_buttons.NOT_ON_CARD)
+            return say(remote_buttons.NOT_ON_CARD), False
         if not self._snap["host"]:
-            return say(NO_MACHINE)
+            return say(NO_MACHINE), False
         try:
             go = self._ask(lambda: net._press_begin(name), lambda go: go and net._press_done())
         except Exception:                                   # noqa: BLE001 - the app is closing, or stuck
-            return say(SLOW)
+            return say(SLOW), False
         if go is None:
-            return say(BUSY)
+            return say(BUSY), False
         try:
-            text, _kind, _need = net._press_run(name, *go)
+            text, _kind, need = net._press_run(name, *go, sure=sure)
         finally:
             net.ctx.loop.post(net._press_done)
-        return say(text)
+        return say(text), need == "sure"
 
     # ---- the machine's screen: one live view, shared with the app's own Machine screen page
     def watch(self):

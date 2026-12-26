@@ -173,7 +173,7 @@ def test_form_leaves_out_what_the_screen_cannot_show(sm):
     screen = dict(sm.form_groups(ac))["Screen"]
     assert screen == ("panel", "title_color", "value_color", "timer_color",
                       "panel_at", "title_at", "value_at", "timer_at")
-    assert sm.title_form(ac) == screen + ("lamp_color", "lamp_blink", "coil_holds",
+    assert sm.title_form(ac) == screen + ("lamp_color", "lamp_blink", "shot_lamp", "coil_holds",
                                           "handicap", "difficulty", "coop", "competition", "practice", "idle_pause",
                                           "colour_blind", "spoken_scores", "setting") + tuple(
                                               k for k in sm.TITLE_FORM if k.startswith("game_type_")

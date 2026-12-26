@@ -67,7 +67,7 @@ public static class Mix {
     // the running mode that started last and asks for something of its own; null: the game's own ways
     static CMode Asked(PadRuntime r, Func<CMode, bool> asks) {
         CMode best = null;
-        foreach (var m in r.All) if (m.Running && asks(m) && (best == null || m.StartedAt >= best.StartedAt)) best = m;
+        foreach (var m in r.All) if (m.Running && !m.Carried && asks(m) && (best == null || m.StartedAt >= best.StartedAt)) best = m;
         return best;
     }
 

@@ -2,6 +2,7 @@
 # killgame.sh - stop this slot's game, boards and hidden display, and PROVE
 # they stopped.  Exit 0 when nothing of the slot is left running, 1 otherwise.
 . "$(dirname "$0")/bofpath.sh"
+box_kill                    # a game that can be saved: its whole container (PAD-2523)
 
 stop_pid() {        # <pid>: TERM, wait up to 3 s, then KILL
     local p=$1

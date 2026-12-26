@@ -1,0 +1,156 @@
+{
+ "title": "Godfather",
+ "ties": {
+  "switch_bumper_target_1": [
+   "lp_bumper_3bank_arrow_1",
+   "lp_bumper_3bank_arrow_2"
+  ],
+  "switch_bumper_target_2": [
+   "lp_bumper_3bank_arrow_1",
+   "lp_bumper_3bank_arrow_2"
+  ],
+  "switch_bumper_target_3": [
+   "lp_bumper_3bank_arrow_1",
+   "lp_bumper_3bank_arrow_2"
+  ],
+  "switch_jet_bumper_target": [
+   "lp_bumper_target"
+  ],
+  "switch_l_3bank_1": [
+   "lp_l_3bank_1"
+  ],
+  "switch_l_3bank_2": [
+   "lp_l_3bank_2"
+  ],
+  "switch_l_3bank_3": [
+   "lp_l_3bank_3"
+  ],
+  "switch_l_inlane_sensor": [
+   "lp_l_inlane_sensor",
+   "lp_l_inlane"
+  ],
+  "switch_l_orbit_hi": [
+   "lp_l_orbit_arrow_1_1",
+   "lp_l_orbit_arrow_1_2",
+   "lp_l_orbit_arrow_2_1",
+   "lp_l_orbit_arrow_2_2"
+  ],
+  "switch_l_orbit_spinner": [
+   "lp_l_orbit_arrow_1_1",
+   "lp_l_orbit_arrow_1_2",
+   "lp_l_orbit_arrow_2_1",
+   "lp_l_orbit_arrow_2_2"
+  ],
+  "switch_l_outlane": [
+   "lp_l_outlane"
+  ],
+  "switch_l_ramp_enter": [
+   "lp_l_ramp_arrow_1_1",
+   "lp_l_ramp_arrow_1_2",
+   "lp_l_ramp_arrow_2_1",
+   "lp_l_ramp_arrow_2_2"
+  ],
+  "switch_l_ramp_made": [
+   "lp_l_ramp_arrow_1_1",
+   "lp_l_ramp_arrow_1_2",
+   "lp_l_ramp_arrow_2_1",
+   "lp_l_ramp_arrow_2_2"
+  ],
+  "switch_r_3bank_1": [
+   "lp_r_3bank_1"
+  ],
+  "switch_r_3bank_2": [
+   "lp_r_3bank_2"
+  ],
+  "switch_r_3bank_3": [
+   "lp_r_3bank_3"
+  ],
+  "switch_r_drop_target": [
+   "lp_r_drop_target_arrow"
+  ],
+  "switch_r_inlane": [
+   "lp_r_inlane"
+  ],
+  "switch_r_inlane_target_hi": [
+   "lp_r_inlane_target_top_1",
+   "lp_r_inlane_target_top_2"
+  ],
+  "switch_r_orbit_hi": [
+   "lp_r_orbit_arrow_1_1",
+   "lp_r_orbit_arrow_1_2",
+   "lp_r_orbit_arrow_2_1",
+   "lp_r_orbit_arrow_2_2"
+  ],
+  "switch_r_orbit_spinner": [
+   "lp_r_orbit_arrow_1_1",
+   "lp_r_orbit_arrow_1_2",
+   "lp_r_orbit_arrow_2_1",
+   "lp_r_orbit_arrow_2_2"
+  ],
+  "switch_r_outlane": [
+   "lp_r_outlane"
+  ],
+  "switch_r_ramp_enter": [
+   "lp_r_ramp_arrow_1_1",
+   "lp_r_ramp_arrow_1_2",
+   "lp_r_ramp_arrow_2_1",
+   "lp_r_ramp_arrow_2_2"
+  ],
+  "switch_scoop": [
+   "lp_scoop_arrow_1_1",
+   "lp_scoop_arrow_1_2",
+   "lp_scoop_arrow_2_1",
+   "lp_scoop_arrow_2_2",
+   "lp_scoop_arrow_3_1",
+   "lp_scoop_arrow_3_2"
+  ],
+  "switch_subway": [
+   "lp_subway_arrow_1_1",
+   "lp_subway_arrow_1_2",
+   "lp_subway_arrow_2_1",
+   "lp_subway_arrow_2_2"
+  ],
+  "switch_u_loop_ramp_enter": [
+   "lp_upper_loop_arrow_1_1",
+   "lp_upper_loop_arrow_1_2",
+   "lp_upper_loop_arrow_2_1",
+   "lp_upper_loop_arrow_2_2"
+  ],
+  "switch_u_loop_ramp_made": [
+   "lp_upper_loop_arrow_1_1",
+   "lp_upper_loop_arrow_1_2",
+   "lp_upper_loop_arrow_2_1",
+   "lp_upper_loop_arrow_2_2"
+  ],
+  "switch_u_target_1": [
+   "lp_upper_target_1"
+  ],
+  "switch_u_target_2": [
+   "lp_upper_target_2"
+  ],
+  "switch_u_target_3": [
+   "lp_upper_target_3"
+  ],
+  "switch_u_target_4": [
+   "lp_upper_target_4"
+  ],
+  "switch_uturn_left_hi": [
+   "lp_uturn_sensor_left_hi"
+  ],
+  "switch_uturn_left_lo": [
+   "lp_uturn_sensor_left_lo"
+  ],
+  "switch_uturn_right_hi": [
+   "lp_uturn_sensor_right_hi"
+  ],
+  "switch_uturn_right_lo": [
+   "lp_uturn_sensor_right_lo"
+  ],
+  "switch_uturn_target": [
+   "lp_uturn_target_arrow_1_1",
+   "lp_uturn_target_arrow_1_2",
+   "lp_uturn_target_arrow_2_1",
+   "lp_uturn_target_arrow_2_2"
+  ]
+ }
+}

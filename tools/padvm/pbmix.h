@@ -92,11 +92,11 @@ static void px_apply(void)
 {
     int best = -1;
     for (int i = 0; i < PM.n; i++)
-        if (PM.m[i].on && PM.m[i].heard >= 0 && (best < 0 || PM.m[i].order > PM.m[best].order)) best = i;
+        if (PM.m[i].on && !PM.m[i].carried && PM.m[i].heard >= 0 && (best < 0 || PM.m[i].order > PM.m[best].order)) best = i;
     int heard = best < 0 ? PX_ALL : PM.m[best].heard;
     best = -1;
     for (int i = 0; i < PM.n; i++)
-        if (PM.m[i].on && PM.m[i].duck >= -1 && (best < 0 || PM.m[i].order > PM.m[best].order)) best = i;
+        if (PM.m[i].on && !PM.m[i].carried && PM.m[i].duck >= -1 && (best < 0 || PM.m[i].order > PM.m[best].order)) best = i;
     int share = best < 0 ? -1 : PM.m[best].duck;
     if (heard != PX.heard) say("modes: the game's sounds heard:%s%s%s", heard & PX_FX ? " fx and fanfares" : "",
                                heard & PX_SPEECH ? " speech" : "", heard ? "" : " none");
@@ -172,7 +172,7 @@ static void px_tick(double now, int live)
     ps_put_music();
     int want = 0, hand = 0;
     for (int i = 0; i < PM.n; i++)
-        if (PM.m[i].on && PM.m[i].mb_balls >= 2) { if (PM.m[i].by_hand) hand = 1; else want = 1; }
+        if (PM.m[i].on && !PM.m[i].one_ball && PM.m[i].mb_balls >= 2) { if (PM.m[i].by_hand) hand = 1; else want = 1; }
     if (PR.whole && PR.finished) want = 1;                        /* a game type's ball drains: from the lane too */
     PG.by_hand = hand && !want;
     int in = live && PG.lane >= 0 && PG.lv[PG.lane];

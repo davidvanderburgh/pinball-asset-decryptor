@@ -1934,6 +1934,11 @@ HELP_CONTENT = {
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
             "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here. A "
             "Chicago Gaming machine has a **Remote buttons** page instead, without the screen.",
+            "- **Remote buttons** press the machine's service buttons from this computer or your phone. On Jersey Jack, "
+            "Spooky, Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball games they press Start and "
+            "the flippers too. They are off by default. Tick them, build and install the update, and turn on remote "
+            "access. Open the coin door before you press. If the game can't tell whether its door is open, the app "
+            "asks you first.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
@@ -4537,6 +4542,16 @@ HELP_CONTENT = {
                      "SD-card picker and confirm. Windows asks for administrator "
                      "access for that write.", "kind": "warn"},
         ]),
+        ("Changing a multi-boot you already made",
+         "For Barrels of Fun, Dutch Pinball, American Pinball, Pinball Brothers, "
+         "Spooky, Chicago Gaming and Stern Spike 1. Load the file or card, change "
+         "its games or its menu, and press the Build button.\n\n"
+         "- Only a changed game is packed again. A new title or picture takes "
+         "seconds.\n"
+         "- A card is changed directly. If the update stops, don't use the card "
+         "yet: press the button again and it carries on.\n"
+         "- A multi-boot made by an older version of this app gets every game "
+         "written again the first time."),
         ("Size strip and Compact build", [
             "The strip under the table names the Stern SD card size the images "
             "need before anything is written, and re-checks whenever the list "
@@ -5716,10 +5731,10 @@ JJP_MODES_HELP = [
         "game's own code: a switch of the game's or one of its own events starts it, "
         "the game's mode timer "
         "times it, its shots score through the game's scoring, it lights the game's "
-        "lamps and draws its panel in the game's fonts. The game's own modes can be changed "
-        "too. While yours runs it holds off the game's own mode and multiball "
-        "starts, and pauses for the few it cannot hold; **When a game mode runs** can "
-        "make it pause, end or carry on instead.",
+        "lamps and draws its panel in the game's fonts. The game's own modes and "
+        "multiballs wait while yours runs and can start again when it ends. Yours pauses "
+        "for the few that cannot wait. The row **The game's own modes** on the form can make "
+        "yours pause, end or carry on instead. The game's own modes can be changed too.",
     ]),
     ("Which games", lambda: _jjp_modes_games()),
     ("Making a mode", [
@@ -5796,6 +5811,13 @@ JJP_MODES_HELP = [
 
 #: PAD-2367: said on the Modes help of every maker whose modes run beside the game's own
 MODES_MORE_HELP = ("Screen, multiballs and challenge games", [
+    "**Its shot** can open a list instead of starting the mode. Give two or more modes the same start shot and pick "
+    "**Opens a list to pick a mode from** on each. The flippers move through the list, and Start or the Action button "
+    "picks. With no pick in 10 seconds, the highlighted mode starts.",
+    "**Ends on** says what ends a mode. **Its clock only** lets it run on into the same player's next ball. It can also "
+    "end when something happens in the game, such as a ball saved.",
+    "**Light the shots that score** lights the lamps at the mode's scoring shots while it runs, in a color and pattern "
+    "you pick.",
     "**The text panel** and its title, total and time can each have a place of their own on the screen.",
     "**Multiball mode ends at** says whether a mode with its own multiball ends when one ball is left, or plays on "
     "until the last ball drains. A ball the mode adds is launched for the player unless you turn that off.",
@@ -5838,6 +5860,8 @@ PB_MODES_HELP = [
         "Make modes of your own for a Pinball Brothers game. A mode runs inside the game. The game's own "
         "switches start it, and its shots score through the game's own scoring. The game's own sounds, lamps "
         "and coils go with it. A panel over the game's screen shows its title, its total and its time left. "
+        "The game's own modes and multiballs wait while yours runs and can start again when it ends. "
+        "The row **The game's own modes** on the form changes that. "
         "The game's own modes can be changed too.",
     ]),
     ("Which games", lambda: _pb_modes_games()),
@@ -5891,8 +5915,15 @@ def _proc_modes_help(key):
         ("What it's for", [
             "Make modes of your own for a %s game. A mode runs inside the game. The game's own switches start "
             "it, and its shots score through the game's own scoring. The game's own sounds announce it. A panel "
-            "shows its title, its total and its time left over the game's screen. The game's own modes can be "
-            "changed too%s." % (name, "" if key == "ap" else ", on The Big Lebowski"),
+            "%sshows its title, its total and its time left over the game's screen. " % (
+                name, "in the game's fonts " if key == "ap" else "") + (
+                "The game's own modes and multiballs wait while yours runs and can start again when it ends. "
+                "The row **The game's own modes** on the form changes that. "
+                "The game's own modes can be changed too." if key == "ap" else
+                "On The Big Lebowski, the game's own modes and multiballs wait while yours runs and can start again "
+                "when it ends. The row **The game's own modes** on the form changes that. The Big Lebowski's own "
+                "modes can be changed too. On Alice's Adventures in Wonderland, the game's own modes go on as they "
+                "were."),
         ]),
         ("Which games", lambda: _proc_modes_games(key)),
         ("Making a mode", [
@@ -5943,7 +5974,9 @@ BOF_MODES_HELP = [
         "Make modes of your own for a Barrels of Fun game. A mode runs inside the game. The game's own "
         "switches start it, and its shots score through the game's own scoring. The game's own callouts, lamps "
         "and coils go with it. A panel over the game's screen shows its title, its total and its time left. "
-        "The game's own modes can be changed too.",
+        "The game's own modes and multiballs wait while yours runs and can start again when it ends. "
+        "The row **The game's own modes** on the form changes that. "
+        "The game's own modes can be changed too. On Bon Jovi, they go on as they were.",
     ]),
     ("Which games", lambda: _bof_modes_games()),
     ("Making a mode", [
@@ -5982,8 +6015,10 @@ SPOOKY_MODES_HELP = [
         "Make modes of your own for a Spooky game. A mode runs inside the game: the "
         "game's own switches start it, its shots score through the game's own scoring, "
         "the game's own callouts announce it, and a panel in the game's fonts shows its "
-        "title, its total and its time left over the game's screen. The game's own modes "
-        "can be changed too.",
+        "title, its total and its time left over the game's screen. "
+        "The game's own modes and multiballs wait while yours runs and can start again when it ends. "
+        "The row **The game's own modes** on the form changes that. "
+        "The game's own modes can be changed too.",
     ]),
     ("Which games", lambda: _spooky_modes_games()),
     ("Making a mode", [
@@ -6357,3 +6392,26 @@ GENERAL_CONTENT = [
      "The progress dots and log at the bottom follow every job. Right-click the log "
      "to copy text for a bug report."),
 ]
+
+
+# Save states on the six PC-program emulators (PAD-2523).
+_BOX_SAVES = (
+    "**Allow save states**, ticked before you start a game, lets you save the "
+    "running game and load it later. Windows only.\n"
+    "- **Save now** and **Load** are on the tab.\n"
+    "- The processor draws a game started this way, so 3D graphics run slower. "
+    "Untick it for full speed.")
+_BOX_SAVES_NOTES = {
+    "Emulate DP": "- On by default.",
+    "Emulate AP": "- On by default.",
+    "Emulate PB": "- On by default.",
+    "Emulate Pedretti": "- On by default.",
+    "Emulate BoF": "- Off by default. A game split over several screens can't "
+                   "be saved.",
+    "Emulate Spooky": "- Off by default. Rob Zombie, Domino's and The Jetsons "
+                      "can't be saved.",
+}
+for _key, _note in _BOX_SAVES_NOTES.items():
+    _at = next((i for i, s in enumerate(HELP_CONTENT[_key])
+                if s[0] == "Good to know"), len(HELP_CONTENT[_key]))
+    HELP_CONTENT[_key].insert(_at, ("Save states", [_BOX_SAVES, _note]))

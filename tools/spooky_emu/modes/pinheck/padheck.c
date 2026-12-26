@@ -60,6 +60,7 @@ extern u8 GAME_this[];
 extern volatile u8 GAME_data_out[16];
 extern volatile u8 GAME_switch_ram[8];
 extern volatile u32 GAME_millis;
+extern volatile u8 GAME_hold_status;            /* PAD-2487: hooks.py's hold */
 extern volatile u32 GAME_score_array[5];
 extern volatile u8 GAME_player, GAME_ball, GAME_ball_active, GAME_tilt, GAME_phase;
 /* PAD-1469: the game's balls, coils and lamps (hooks.py) */
@@ -68,6 +69,7 @@ extern volatile u32 GAME_coil_busy[24];     /* fireCoil's off times: non-zero wh
 extern volatile u8 GAME_lamp_ram[64];        /* 0..8 a lamp, refilled by houseKeeping every ms */
 extern volatile u32 GAME_save_timer;         /* the ball save, ms left */
 extern volatile u32 GAME_load_timer;         /* non-zero from a ball's load until it is in the lane */
+extern volatile u16 GAME_cabinet;     /* PAD-2493: the cabinet buttons, a bit each, 1 = pressed */
 extern volatile u16 GAME_ball_queue;         /* balls the game still has to load and launch */
 #ifdef PLUNGE_POWER
 extern volatile u16 GAME_plunge_power;       /* PAD-2367: the operator's plunger strength */
@@ -106,11 +108,17 @@ extern volatile u8 GAME_players;             /* PAD-2137: the players in this ga
 #define RULE_LAST_BALL 4
 #define RULE_LAUNCH 8           /* a multiball mode's ball left in the shooter lane is launched */
 #define RULE_QUIET 16           /* game_sounds = none */
+#define PAD_GM_HOLD 8            /* where gm_hold is in struct run */
+#define RULE_GM_END 32          /* PAD-2487: game_modes = end; neither bit: hold */
+#define RULE_GM_IGNORE 64       /* game_modes = ignore */
 /* pad_mode.placed (PAD-2367): the texts have places of their own; the timer is apart from the total */
 #define PLACED_ANY 1
 #define PLACED_TIMER 2
 
-struct pad_mode {               /* 352 bytes, written by pinheck.py (pack_mode) */
+#define ENDS_CLOCK 1            /* pad_mode.ends_on (PAD-2493) */
+#define ENDS_EVENT 2
+
+struct pad_mode {               /* 384 bytes, written by pinheck.py (pack_mode) */
     char title[16];             /* the panel's title, NUL-padded */
     u8 start[8], shots[8];      /* switch bitmaps, as GAME_switch_ram */
     u16 start_count, seconds, complete;
@@ -139,8 +147,13 @@ struct pad_mode {               /* 352 bytes, written by pinheck.py (pack_mode) 
     struct { u8 sw[8]; u8 count, pad[3]; } also[3]; /* start_also: these switches, this many hits */
     struct { u16 secs; char sound[4]; u8 pad[2]; } at[8];   /* sound_at: at this many seconds left */
     u8 start_at[8];                                /* PAD-2367: an earned start waits for a ball on one of these */
+    /* PAD-2493 */
+    u8 ends_on, ends_ev, shot_level, shot_pat;      /* 0 drain, ENDS_; the EV_ bit; light_shots: 0..8, PAT_ */
+    u8 shot_lamps[8];                              /* the lamps of the shots that score */
+    u8 select, pad2[3];                            /* starts_on = select */
+    char select_title[16];                         /* the mode list's title */
 };
-typedef char pad_mode_is_352[sizeof(struct pad_mode) == 352 ? 1 : -1];
+typedef char pad_mode_is_384[sizeof(struct pad_mode) == 384 ? 1 : -1];
 #define RULE_RISING 1           /* points_ladder = rising */
 #define RULE_NEEDS_BALL 2       /* start_needs ... ball (else game) */
 #define PAT_AUTO 0              /* lamp_pattern: blink at lamp_blink, solid at 0 (before PAD-1508) */
@@ -160,7 +173,7 @@ struct pad_data {
     struct pad_mode mode[MAX_MODES];
 };
 
-#define DATA_MAGIC 0x334D4850u  /* "PHM3" (PAD-1508: 352-byte modes) */
+#define DATA_MAGIC 0x344D4850u  /* "PHM4" (PAD-2493: 384-byte modes) */
 extern const struct pad_data PAD_DATA;
 
 /* PAD-2130: title.cfg's handicap and difficulty, worked out by the build (pinheck.py pack_levels) for
@@ -179,9 +192,12 @@ typedef char pad_levels_is_804[sizeof(struct pad_levels) == 804 ? 1 : -1];
 
 /* ------------------------------------------------------------------ our variables */
 #define SND_ENTS 48             /* PAD-2134: game sounds with a sound of the person's (pinheck.py SND_ENTS) */
+#define SEL_MAX 12              /* PAD-2493: modes on the list at most */
 #define SND_RECENT 5            /* the jukebox: none of the last five songs again */
 struct run {
     u32 magic, last_ms;
+    u8 gm_hold, gm_ours, gm_seen, gm_told; /* PAD-2487: 0xEE while a mode of ours holds the game's own off (at
+                                       PAD_GM_HOLD: pad_mode_read); we cleared the game's "may start" byte */
     u8 prev[8];
     u8 live, active, player, ball, tilted, shown, drawn_lines;
     u32 drawn_ms, drawn_key;
@@ -197,7 +213,9 @@ struct run {
         u8 running, combo_i, score_done, once, mb, added, want, came;
         u16 hits, made;
         u32 total, ends_at, combo_ms, mb_until, one_since, save_until, game_save_until;
-        u8 runs, at_done, got[3], pad[3];          /* PAD-1508: starts this game, sound_at, start_also */
+        u8 runs, at_done, got[3], pad;             /* PAD-1508: starts this game, sound_at, start_also */
+        u8 told;                                    /* last_ball said how it goes on */
+        u8 carry;                                   /* PAD-2493: running on between balls: its player, 0 not */
         u32 ended_at;                               /* when it last ended (cooldown), 0: not this game */
     } m[MAX_MODES];
     /* PAD-2137: co-op play and teams, the style title.cfg's coop packs in PAD_DATA.pad1 (no menu here) */
@@ -217,10 +235,14 @@ struct run {
         u8 prev[8], turn[SND_ENTS], last[SND_ENTS], recent[SND_RECENT], seen;
     } snd;
     u8 pend[MAX_MODES];             /* PAD-2367: the side whose earned start waits for start_at, 0 none */
-    u8 told[MAX_MODES], drawn_to;   /* last_ball said how it goes on; the last line the panel uses */
+    u8 drawn_to;                    /* the last line the panel uses */
     u8 own_snd, lane_n;             /* PAD-2367: the sound going out is a mode's; launches tried */
     u32 quiet, lane_next;           /* the modes whose run has the game's sounds off, a bit each; when the ball in
                                        the shooter lane is launched next (0: none there) */
+    /* PAD-2493 */
+    u32 sel_want, sel_until;        /* starts just earned for the mode list, a bit each; the open list's end */
+    u8 sel_n, sel_i, sel_mode[SEL_MAX];     /* the list (sel_n 0: not up), the highlighted one */
+    u16 sel_prev;                   /* the cabinet buttons a tick ago */
 };
 
 #define RUN_MAGIC 0x32444150u   /* "PAD2" */
@@ -508,6 +530,8 @@ static void undraw(void)
 }
 
 static int co_text(u32 now);
+static void sel_text(u32 now);
+static void sel_consider(u32 now);
 
 #ifndef TEXT_ABI_AMH
 /* PAD-2367: s with its middle at column c of a line that was cleared */
@@ -536,7 +560,11 @@ static void draw(u32 now)
     int nx, xl, k, lt, lv, ld, lo, hi, vn;          /* PAD-2367: the texts' lines, the panel's first and last */
     u8 mask = 0;
 #endif
-    if (i == 0xFF || !R.m[i].running || D.mode[i].panel == PANEL_NONE || !blk_panel_on(i)) {
+    if (R.sel_n) {
+        sel_text(now);                              /* PAD-2493: the list of modes */
+        return;
+    }
+    if (i == 0xFF || !R.m[i].running || R.m[i].carry || D.mode[i].panel == PANEL_NONE || !blk_panel_on(i)) {
         if (R.co_show && co_text(now))
             return;                                 /* PAD-2137: the team score or the result */
         undraw();
@@ -887,8 +915,8 @@ static void serve_tick(int i, u32 now)
     if (!R.m[i].came && now >= R.m[i].mb_until + 20000) {
         if (!(D.mode[i].rules & RULE_LAST_BALL)) {
             stop(i, "the balls did not come)");
-        } else if (!R.told[i]) {                    /* PAD-2367 */
-            R.told[i] = 1;
+        } else if (!R.m[i].told) {                    /* PAD-2367 */
+            R.m[i].told = 1;
             log3(i, "FAULT - no second ball was served; it plays on", 0, 0, 0);
         }
         return;
@@ -899,8 +927,8 @@ static void serve_tick(int i, u32 now)
                 R.m[i].one_since = now ? now : 1;
             else if (now - R.m[i].one_since >= 2000 && !(D.mode[i].rules & RULE_LAST_BALL))
                 stop(i, "one ball left)");
-            else if (now - R.m[i].one_since >= 2000 && !R.told[i]) {    /* PAD-2367: the ball's end ends it */
-                R.told[i] = 1;
+            else if (now - R.m[i].one_since >= 2000 && !R.m[i].told) {    /* PAD-2367: the ball's end ends it */
+                R.m[i].told = 1;
                 log3(i, "one ball left: it plays on to the last ball", 0, 0, 0);
             }
         } else {
@@ -979,6 +1007,85 @@ static void add_ball(int i, int sw, u32 now)
 }
 
 /* ------------------------------------------------------------------ the mode logic */
+/* PAD-2487: the game's own modes and multiballs. Jetsons and Domino's keep the running one's number in one
+   byte (0: none); Rob Zombie keeps a "may a mode start" byte, 0 while one runs (HOLD_ENABLE) - and through the
+   skill shot, so there 0 is a mode only once the byte has been 1 on this ball (gm_seen). */
+static int game_mode_on(void)
+{
+#ifdef HOLD_ENABLE
+    return !GAME_hold_status && !R.gm_ours && R.gm_seen;
+#else
+    return GAME_hold_status != 0;
+#endif
+}
+
+static void gm_set(void)
+{
+    int i, on = 0;
+    for (i = 0; i < D.count; i++)
+        if (R.m[i].running && !R.m[i].carry && !(D.mode[i].rules & (RULE_GM_END | RULE_GM_IGNORE)))
+            on = 1;
+    if (!R.live || !GAME_ball_active)
+        on = 0;                             /* the ball is over: the game's own end of ball reads its real state */
+    if (!on != !R.gm_hold)
+        log3(-1, on ? "the game's own modes and multiballs held off" : "the game's own modes may start again", 0, 0, 0);
+    if (!on)
+        R.gm_told = 0;
+    R.gm_hold = on ? 0xEE : 0;
+#ifdef HOLD_ENABLE
+    if (R.live && GAME_hold_status)
+        R.gm_seen = 1;
+    if (on && GAME_hold_status) {
+        GAME_hold_status = 0;
+        R.gm_ours = 1;
+    } else if (!on && R.gm_ours) {
+        GAME_hold_status = 1;
+        R.gm_ours = 0;
+    }
+#endif
+}
+
+/* a start of the game's own reached its gate: 1 holds it off */
+int pad_gate_ask(const char *name);
+int pad_gate_ask(const char *name)
+{
+    if (R.magic != RUN_MAGIC || !R.gm_hold)
+        return 0;
+    if (R.gm_told != (u8)(((u32)name >> 2) | 0x80))         /* once, not each ms the ball waits there */
+        log3(-1, "held off: the game's ", 0, 0, name);
+    R.gm_told = (u8)(((u32)name >> 2) | 0x80);
+    return 1;
+}
+
+/* pinheck.py's stub for each call of a start: t8 the start, t9 its name, v1 where a held one goes on (0: back to
+   the caller, as if the start had run). A held one gives v0 = 1. */
+__asm__(".section .text\n.set push\n.set noreorder\n.globl pad_gate\npad_gate:\n"
+        "addiu $sp,$sp,-48\nsw $ra,44($sp)\nsw $a0,16($sp)\nsw $a1,20($sp)\nsw $a2,24($sp)\nsw $a3,28($sp)\n"
+        "sw $t8,32($sp)\nsw $v1,36($sp)\njal pad_gate_ask\nmove $a0,$t9\n"
+        "lw $ra,44($sp)\nlw $a0,16($sp)\nlw $a1,20($sp)\nlw $a2,24($sp)\nlw $a3,28($sp)\n"
+        "lw $t8,32($sp)\nlw $v1,36($sp)\nbnez $v0,1f\naddiu $sp,$sp,48\njr $t8\nnop\n"
+        "1: bnez $v1,2f\nnop\njr $ra\nnop\n2: jr $v1\nmove $v1,$zero\n"
+        /* a read of the running mode's number just before a start: 0 reads as another mode's while we hold */
+        ".globl pad_mode_read\npad_mode_read:\nlui $v1,%hi(GAME_hold_status)\nlbu $v1,%lo(GAME_hold_status)($v1)\n"
+        "bnez $v1,3f\nlui $v1,%hi(PAD_RUN+8)\nlbu $v1,%lo(PAD_RUN+8)($v1)\njr $ra\nnop\n"
+        "3: lui $v1,%hi(GAME_hold_status)\nlbu $v1,%lo(GAME_hold_status)($v1)\njr $ra\nnop\n.set pop\n");
+extern void pad_gate(void), pad_mode_read(void);
+
+/* what a mode's run took from the game: its ball save, its balls, its held coil */
+static void give_back(int i, u32 now)
+{
+    if (R.m[i].save_until > now && GAME_save_timer <= R.m[i].save_until - now + 20) {
+        /* our ball save ends with the mode: the game's own save gets what it had left */
+        u32 left = R.m[i].game_save_until > now ? R.m[i].game_save_until - now : 0;
+        GAME_save_timer = left;
+        R.prev_save = left;
+    }
+    R.m[i].save_until = 0;
+    R.m[i].mb = 0;
+    if (R.hold_coil != NO_COIL && R.hold_owner == i)
+        hold_off(" (the mode ended)");
+}
+
 static void stop(int i, const char *why)
 {
     u32 now = GAME_millis;
@@ -992,16 +1099,8 @@ static void stop(int i, const char *why)
             if (D.mode[k].inside == i + 1 && R.m[k].running)
                 stop(k, "the mode it runs inside ended)");
     }
-    if (R.m[i].save_until > now && GAME_save_timer <= R.m[i].save_until - now + 20) {
-        /* our ball save ends with the mode: the game's own save gets what it had left */
-        u32 left = R.m[i].game_save_until > now ? R.m[i].game_save_until - now : 0;
-        GAME_save_timer = left;
-        R.prev_save = left;
-    }
-    R.m[i].save_until = 0;
-    R.m[i].mb = 0;
-    if (R.hold_coil != NO_COIL && R.hold_owner == i)
-        hold_off(" (the mode ended)");
+    give_back(i, now);
+    R.m[i].carry = 0;
     if (why) {
         log3(i, "ended (", 0, 0, why);
         log3(i, "total ", 1, R.m[i].total, 0);
@@ -1292,7 +1391,7 @@ static void start(int i, u32 now)
 {
     const struct pad_mode *m = &D.mode[i];
     R.m[i].running = 1;
-    R.pend[i] = R.told[i] = 0;                      /* PAD-2367 */
+    R.pend[i] = R.m[i].told = 0;                      /* PAD-2367 */
     quiet_set(i, m->rules & RULE_QUIET);
     R.m[i].hits = 0;
     R.m[i].made = 0;
@@ -1350,13 +1449,15 @@ static const char *blocked(int i, u32 now)
     }
     if (m->inside && (m->inside - 1 >= D.count || !R.m[m->inside - 1].running))
         return "the mode it runs inside is not running";
+    if (!(m->rules & RULE_GM_IGNORE) && game_mode_on())
+        return "one of the game's own modes is running";
     return 0;
 }
 
 /* a start switch hit or a start rule fired: it counts toward start_count; a switch start also
    waits for its start_also lines */
 /* PAD-2367: mode i's start is earned: now, or with start_at when a ball next hits one of its switches */
-static void earned(int i, u32 now)
+static void earned_now(int i, u32 now)
 {
     if (!any_bits(D.mode[i].start_at)) {
         start(i, now);
@@ -1367,6 +1468,21 @@ static void earned(int i, u32 now)
     R.pend[i] = (u8)co_up();
     R.m[i].hits = R.m[i].got[0] = R.m[i].got[1] = R.m[i].got[2] = 0;
     log3(i, "start earned: waits for a ball on start_at", 0, 0, 0);
+}
+
+#include "padrules.c"
+
+/* PAD-2493: with starts_on = select the start goes on the list of modes, which opens when every mode had its look */
+static void earned(int i, u32 now)
+{
+    if (!D.mode[i].select) {
+        earned_now(i, now);
+        return;
+    }
+    if (R.sel_n || (R.sel_want & (1u << i)))
+        return;
+    R.sel_want |= 1u << i;
+    log3(i, "start earned: it goes on the mode list", 0, 0, 0);
 }
 
 /* PAD-2367: a ball on sw: the starts waiting for it there, each only for the side that earned it */
@@ -1463,14 +1579,22 @@ static void raise_ev(int ev, u32 now)
 {
     static const char *const name[7] = {"ball_start", "first_ball", "last_ball", "valid_playfield",
                                         "ball_saved", "extra_ball", "multiball_end"};
+    u32 ended = 0;
     int i, k;
     for (k = 0; k < 6; k++)
         if (ev & (1 << k))
             break;
     log3(-1, "event ", 0, 0, name[k]);
+    for (i = 0; i < D.count; i++)                   /* PAD-2493: ends_on = event; one that ends does not start on it */
+        if (R.m[i].running && D.mode[i].ends_on == ENDS_EVENT && (D.mode[i].ends_ev & ev)) {
+            ended |= 1u << i;
+            stop(i, "its end event)");
+            draw(now);
+        }
     for (i = 0; i < D.count; i++)
-        if (!R.m[i].running && (D.mode[i].start_on & ev))
+        if (!R.m[i].running && (D.mode[i].start_on & ev) && !(ended & (1u << i)))
             count_up(i, "start_on event ", (u32)k, now);
+    sel_consider(now);
 }
 
 static void shot(int i, int sw, u32 now, u32 value)
@@ -1572,6 +1696,7 @@ static void on_switch(int sw, u32 now)
         }
     }
     blk_switch(sw, ran, now);                       /* the blocks' switch, shot and combo scripts */
+    sel_consider(now);                              /* PAD-2493 */
 }
 
 /* a new ball: start counts (start_count_reset = ball) and start_once ball reset; its ball events
@@ -1579,6 +1704,7 @@ static void on_switch(int sw, u32 now)
 static void new_ball(void)
 {
     int i;
+    carry_next();                                   /* PAD-2493: before the side's progress is swapped */
     co_turn();                                      /* PAD-2137: teams, the side up's own progress */
     for (i = 0; i < D.count; i++) {
         if (D.mode[i].flags & F_RESET_BALL)
@@ -1634,12 +1760,13 @@ static void track(void)
     if (active && (GAME_player != R.player || GAME_ball != R.ball)) {
         if (R.live) {
             blk_ball_end();
-            stop_all("the ball ended)");
+            ball_over("the ball ended)");
         }
         R.player = GAME_player;
         R.ball = GAME_ball;
         R.live = GAME_ball_active && !tilted;
         R.co_seen = 0;
+        R.gm_seen = 0;
         log3(-1, "ball ", 1, GAME_ball, R.live ? " started" : " (not live)");
         if (R.live) {
             new_ball();
@@ -1654,12 +1781,12 @@ static void track(void)
     if (R.live && tilted && !R.tilted) {
         blk_ball_end();
         R.live = 0;
-        stop_all("tilt)");
+        ball_over("tilt)");
     }
     if (R.live && !GAME_ball_active) {
         blk_ball_end();
         R.live = 0;
-        stop_all("the ball ended)");
+        ball_over("the ball ended)");
     }
     R.active = active;
     R.tilted = tilted;
@@ -1702,45 +1829,55 @@ static void events(u32 now)
             p = co_up();
             sc = co_total(p);
         }
-        if (m->start_score && !R.m[i].running && !(R.m[i].score_done & (1 << p)) && sc >= m->start_score) {
+        if (m->start_score && !R.m[i].running && !(R.m[i].score_done & (1 << p)) && sc >= m->start_score &&
+            ((m->rules & RULE_GM_IGNORE) || !game_mode_on())) {      /* PAD-2487: due, it waits for the game's mode */
             R.m[i].score_done |= (u8)(1 << p);
             count_up(i, R.co ? "start_score reached by the team's total " : "start_score reached ", sc, now);
         }
     }
 }
 
+/* one group of lamps in one pattern. PAD-1508: solid / blink / pulse (the level rising and falling) / chase (one
+   lamp at a time, lowest number first), rate times a second; not: lamps left alone (another group's) */
+static void lamp_group(const u8 *map, const u8 *not, u8 full, u8 pat, u32 rate, u32 now)
+{
+    int n, lit = 0, on = -1, count = 0;
+    u8 level = full;
+    if (pat == PAT_BLINK && ((now / (500u / rate)) & 1))
+        level = 0;
+    if (pat == PAT_PULSE) {
+        u32 per = 1000u / rate, ph = now % per;
+        level = (u8)((ph < per / 2 ? ph : per - ph) * 2u * full / per);
+    }
+    if (pat == PAT_CHASE) {
+        for (n = 0; n < 64; n++)
+            if (bit_of(map, n))
+                count++;
+        on = (int)((now / (1000u / rate)) % (u32)(count ? count : 1));
+    }
+    for (n = 0; n < 64; n++)
+        if (bit_of(map, n)) {
+            if (!not || !bit_of(not, n))
+                GAME_lamp_ram[n] = (on < 0 || lit == on) ? level : 0;
+            lit++;
+        }
+}
+
 /* the mode's lamps over the game's: after houseKeeping filled the table for this ms */
 static void lamps(u32 now)
 {
-    int i, n;
+    int i;
     for (i = 0; i < D.count; i++) {
         const struct pad_mode *m = &D.mode[i];
-        u8 level = m->lamp_level, pat = m->pattern;
-        u32 rate = m->lamp_blink ? m->lamp_blink : 4;
-        int lit = 0, on = -1, count = 0;
-        if (!R.m[i].running || !any_bits(m->lamps))
+        u8 pat = m->pattern;
+        if (!R.m[i].running || R.m[i].carry)
             continue;
-        /* PAD-1508: lamp_pattern solid / blink / pulse (the level rising and falling) / chase (one
-           lamp at a time, lowest number first), lamp_blink its rate */
         if (pat == PAT_AUTO)
             pat = m->lamp_blink ? PAT_BLINK : PAT_SOLID;
-        if (pat == PAT_BLINK && ((now / (500u / rate)) & 1))
-            level = 0;
-        if (pat == PAT_PULSE) {
-            u32 per = 1000u / rate, ph = now % per;
-            level = (u8)((ph < per / 2 ? ph : per - ph) * 2u * m->lamp_level / per);
-        }
-        if (pat == PAT_CHASE) {
-            for (n = 0; n < 64; n++)
-                if (bit_of(m->lamps, n))
-                    count++;
-            on = (int)((now / (1000u / rate)) % (u32)(count ? count : 1));
-        }
-        for (n = 0; n < 64; n++)
-            if (bit_of(m->lamps, n)) {
-                GAME_lamp_ram[n] = (on < 0 || lit == on) ? level : 0;
-                lit++;
-            }
+        if (any_bits(m->lamps))
+            lamp_group(m->lamps, m->shot_lamps, m->lamp_level, pat, m->lamp_blink ? m->lamp_blink : 4, now);
+        if (any_bits(m->shot_lamps))                /* PAD-2493: the shots that score */
+            lamp_group(m->shot_lamps, 0, m->shot_level, m->shot_pat, 4, now);
     }
     blk_lamps();                                    /* the lamps a blocks mode holds, over those */
 }
@@ -1806,12 +1943,17 @@ static void tick(void)
         }
         if (R.m[i].ends_at && now >= R.m[i].ends_at)
             stop(i, "time ran out)");
+        else if (!R.m[i].carry && (D.mode[i].rules & RULE_GM_END) && game_mode_on())
+            stop(i, "one of the game's own modes started)");
         else
             serve_tick(i, now);
     }
+    sel_consider(now);                              /* PAD-2493: earned by a score, not by a switch */
+    sel_tick(now);
     launch_tick(now);
     blk_tick(now);
     hold_tick(now);
+    gm_set();
     lamps(now);
     if (R.shown != 0xFF && R.m[R.shown].running && now - R.drawn_ms >= 100)
         draw(now);                          /* the time left: sent when it changes */
@@ -1820,6 +1962,9 @@ static void tick(void)
 }
 
 #include "padblocks.c"
+
+/* PAD-2487: where pad_mode_read finds R.gm_hold */
+typedef char gm_hold_at[__builtin_offsetof(struct run, gm_hold) == PAD_GM_HOLD ? 1 : -1];
 
 /* every variable fits the RAM hooks.py gives the runtime (ram: 0x800 bytes) */
 typedef char pad_run_fits[sizeof(struct run) <= 0x800 ? 1 : -1];
@@ -1840,7 +1985,8 @@ struct head {
     const struct pad_data *data;
     struct run *run;
     void (*link_send)(void *, int);
+    void (*gate)(void), (*mode_read)(void);         /* version 3, PAD-2487 */
 };
 const struct head PAD_HEAD __attribute__((section(".head"), used)) = {
-    0x48444150u /* "PADH" */, 2, pad_entry, &PAD_DATA, &PAD_RUN, pad_link_send,
+    0x48444150u /* "PADH" */, 3, pad_entry, &PAD_DATA, &PAD_RUN, pad_link_send, pad_gate, pad_mode_read,
 };

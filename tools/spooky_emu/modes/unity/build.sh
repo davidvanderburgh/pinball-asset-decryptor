@@ -28,6 +28,7 @@ case $FW in
     ed)     GLUE=glue_ed.cs;     DEF= ;;
     *) echo "build.sh: unknown framework $FW" >&2; exit 2 ;;
 esac
+HOLD=hold_${GLUE#glue_}        # PAD-2487: where the game starts its own modes
 mkdir -p "$OUT"
 gcc -shared -fPIC -O2 -Wall -o "$OUT/padunity.so" "$HERE/padunity.c" -ldl -lpthread
 # the dllmap variant: NEEDED libMonoPosixHelper.so, linked against a stub of that name
@@ -45,5 +46,5 @@ for d in "$MAN"/*.dll; do
 done
 rm -f "$OUT/PadModes.dll"
 mcs -nologo -target:library -nostdlib -noconfig $DEF -r:"$MAN/mscorlib.dll" $refs \
-    -out:"$OUT/PadModes.dll" "$HERE/PadModes.cs" "$HERE/PadBlocks.cs" "$HERE/PadVideo.cs" "$HERE/PadLights.cs" "$HERE/PadSounds.cs" "$HERE/PadAccess.cs" "$HERE/PadMix.cs" "$HERE/PadStock.cs" "$HERE/PadTypes.cs" "$HERE/$GLUE" 2>&1 | grep -v 'warning CS' || true
+    -out:"$OUT/PadModes.dll" "$HERE/PadModes.cs" "$HERE/PadBlocks.cs" "$HERE/PadVideo.cs" "$HERE/PadLights.cs" "$HERE/PadSounds.cs" "$HERE/PadAccess.cs" "$HERE/PadMix.cs" "$HERE/PadStock.cs" "$HERE/PadTypes.cs" "$HERE/PadHold.cs" "$HERE/$GLUE" "$HERE/$HOLD" 2>&1 | grep -v 'warning CS' || true
 ls -l "$OUT/padunity.so" "$OUT/padunity_dllmap.so" "$OUT/PadModes.dll"

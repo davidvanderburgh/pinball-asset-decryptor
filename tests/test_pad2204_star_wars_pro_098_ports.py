@@ -18,6 +18,8 @@ from pinball_decryptor.plugins.stern import mode_project as MP
 from pinball_decryptor.plugins.stern import prolonged_comp as PC
 from pinball_decryptor.plugins.stern import stock_reader
 
+from tests.spike3_mode_lines import carried
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PORTS = ROOT / "tools" / "spike2_emu" / "modes" / "sdk" / "ports" / "spike3"
 TITLES = ROOT / "tools" / "spike3_emu" / "proofs" / "titles"
@@ -27,7 +29,7 @@ SHA1 = "7baea3b49f598d860abc983a94f43393e987bdbb"
 
 
 def _read(name):
-    return MP.read_port(str(PORTS / name))
+    return carried(MP.read_port(str(PORTS / name)))   # PAD-2506: without its mode start rules
 
 
 def _lines(name, kind):

@@ -70,7 +70,10 @@ PROFILE_BLOCK = """%(mark)s, added by Pinball Asset Decryptor: the remote access
 [ -f %(boot)s ] && sudo -n /bin/sh %(boot)s >/dev/null 2>&1
 pad_startgame() {
   while :; do
-    while [ -e %(hold)s ]; do sleep 1; done
+    if [ -e %(hold)s ]; then
+      while [ -e %(hold)s ]; do sleep 1; done
+      [ -f %(boot)s ] && sudo -n /bin/sh %(boot)s >/dev/null 2>&1    # what the Send changed there
+    fi
     ./startgame
     pad_r=$?
     [ -e %(hold)s ] || return $pad_r
@@ -91,8 +94,24 @@ esac
 pad_ro() { sync; [ -n "$ro" ] && mount -o remount,ro / 2>/dev/null; return 0; }
 """
 
+#: PAD-2373: Labyrinth's remote buttons (core/title_buttons.py puts ``padssh/pad`` in the update).  Godot reads
+#: override.cfg beside the program and loads one more script from it; a file somebody else made is left alone.
+OVERRIDE = '/home/pinball/craze/override.cfg'
+_OVERRIDE_MARK = 'PAD remote buttons (PAD-2373)'
+_BUTTONS_OFF = "grep -qs '%s' %s && rm -f %s" % (_OVERRIDE_MARK, OVERRIDE, OVERRIDE)
+BUTTONS = r"""# remote buttons, when the update carries them switched on
+if grep -qs '^remote_buttons = on' "$S/pad/modes/buttons.cfg" && [ -f "$S/pad/pad_modes.gd" ]; then
+  if [ ! -e %(file)s ] || grep -qs '%(mark)s' %(file)s; then
+    printf '; %(mark)s\n[autoload]\n\nPadModes="*%%s/pad/pad_modes.gd"\n' "$S" > %(file)s && chmod 644 %(file)s
+    chmod 777 "$S/pad" "$S/pad/modes"
+  fi
+else
+  %(off)s
+fi""" % dict(file=OVERRIDE, mark=_OVERRIDE_MARK, off=_BUTTONS_OFF)
+
 BOOT_ON = _COMMON % dict(what="PAD remote access (key-only SSH, port 22), put on by a game update built with Pinball "
                                "Asset Decryptor.\n# Run as root by the game's login profile at each start-up.") + r"""
+%(buttons)s
 p=$(cat /var/run/pad-sshd.pid 2>/dev/null)
 if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then pad_ro; exit 0; fi
 pad_put() {
@@ -118,13 +137,14 @@ fi
 %(sshd)s start
 pad_ro
 exit 0
-""" % dict(ssh_dir=SSH_DIR, stock=ROOT_MODE.rsplit('/', 1)[0], dropbear=FILES['dropbear'],
+""" % dict(buttons=BUTTONS, ssh_dir=SSH_DIR, stock=ROOT_MODE.rsplit('/', 1)[0], dropbear=FILES['dropbear'],
            dropbearkey=FILES['dropbearkey'], sftp=FILES['sftp-server'], sshd=FILES['sshd'],
            keys=FILES['authorized_keys'], root_mode=ROOT_MODE)
 
 BOOT_OFF = _COMMON % dict(what="PAD remote access was turned off by a game update built with Pinball Asset "
                                 "Decryptor:\n# the machine's own SSH server comes back, PAD's goes, and so does "
                                 "this script.") + r"""
+%(buttons)s
 [ -x %(sshd)s ] && %(sshd)s stop
 if [ -f %(root_mode)s ]; then
   m=$(cat %(root_mode)s)
@@ -141,7 +161,7 @@ fi
 rm -rf "$S"
 pad_ro
 exit 0
-""" % dict(sshd=FILES['sshd'], root_mode=ROOT_MODE, files=' '.join(v for _k, v in sorted(FILES.items())))
+""" % dict(buttons=_BUTTONS_OFF, sshd=FILES['sshd'], root_mode=ROOT_MODE, files=' '.join(v for _k, v in sorted(FILES.items())))
 
 
 def start_script():
@@ -176,7 +196,8 @@ def members(config):
     if not config.get('enabled'):
         return [('pad-boot', BOOT_OFF.encode('ascii'), 0o755)]
     return [(name,) + payload(name, config)
-            for name in ('dropbear', 'dropbearkey', 'sftp-server', 'sshd', 'authorized_keys', 'pad-boot')]
+            for name in ('dropbear', 'dropbearkey', 'sftp-server', 'sshd', 'authorized_keys', 'pad-boot')
+            ] + list(config.get('files') or ())                                     # PAD-2373: core/title_buttons.py
 
 
 def installed(config):

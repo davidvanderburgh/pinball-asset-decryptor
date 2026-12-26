@@ -100,7 +100,7 @@ def test_build_points_every_link_send_call_at_the_runtime(ph, port, monkeypatch)
     stock = _stock(ph, monkeypatch)
     t, sites = ph.H.HOOKS["JET_V004"], SITES
     rt, head = ph.runtime("JET_V004")
-    assert head["version"] == 2 and head["link_send"] > t["free_flash"]
+    assert head["version"] == 3 and head["link_send"] > t["free_flash"] and head["gate"] > t["free_flash"]      # PAD-2487
     plain = ph.build_prg(stock, [RUSH], port)
     assert all(ph.H.word(plain, a) == ph._jump(op, t["link_send"]) for a, op in sites)   # no sounds: as it was
     out = ph.build_prg(stock, [], port, title={}, sounds=CFG)

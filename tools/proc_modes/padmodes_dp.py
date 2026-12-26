@@ -11,7 +11,7 @@ game's two processes; padvm_proc.py calls install() here when this file is besid
 the Multi-boot update's pad/vm (tools/dp_emu/mkdpmulti.py --modes), on the rig $DP_RIG/vm (run_game.sh PADMODES_DIR):
 
     pad/padvm_py.so
-    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padmix_proc.py  padapiav.py
+    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padmix_proc.py  padhold_proc.py  padapiav.py
     pad/vm/modes/title.cfg  pad/vm/modes/*.mode  (and the modes' own sound and picture files)
 
   THE RULES' PROCESS (MainProcess): at the game's first tick (dp.main.Main.tick) the mode files are read and
@@ -50,7 +50,7 @@ _state = {"pid": None, "pm": None, "rt": None, "failed": False, "proto": None, "
 
 
 def _pm():
-    """padmodes_proc.py beside this file (it finds padvideo_proc, padblocks_proc, padmix_proc and padapiav beside itself)."""
+    """padmodes_proc.py beside this file (it finds padvideo_proc, padblocks_proc, padmix_proc, padhold_proc and padapiav beside itself)."""
     if _state["pm"] is None:
         m = sys.modules.get("padmodes_proc")
         if m is None:

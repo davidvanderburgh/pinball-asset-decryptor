@@ -40,7 +40,7 @@ def test_backend_and_capability(manufacturers_by_key):
     assert DP.ensure_tool == "tools/dp_emu/ensuredpselect.sh"
     assert DP.card_flag == "--zip" and DP.image_exts == (".zip",) and DP.out_ext == ".zip"
     assert DP.update_file and BOF.update_file and not (STERN.update_file or JJP.update_file)
-    assert not (DP.groups or DP.compact or DP.update or DP.bypass or DP.extract or DP.read_card)
+    assert not (DP.groups or DP.compact or DP.bypass or DP.extract or DP.read_card)
     assert not (DP.scores_column or DP.emulate or DP.flash or DP.settings_tile or DP.attract_clip)
     assert DP.root_steps == frozenset() and DP.preview_native and DP.sound
     assert DP.add_choices == frozenset({"_add_image"})

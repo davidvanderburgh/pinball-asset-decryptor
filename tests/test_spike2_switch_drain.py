@@ -62,6 +62,9 @@ static struct { int live, hide; unsigned sw[3]; } acode;   /* PAD-1746's attract
 static volatile unsigned hl_sw;                          /* PAD-1789's health numbers, not under test here */
 static void trace_edge(unsigned id, unsigned closed) { (void)id; (void)closed; }   /* PAD-1786's input trace, not under test here */
 static unsigned frame_eat_id;                           /* PAD-2078: a folder's Action, not under test here */
+static int lock_on(void) { return 0; }                  /* PAD-2470's play times, not under test here */
+static void lock_edge(unsigned id, int press) { (void)id; (void)press; }
+static int lock_edge_before(unsigned id, int press) { (void)id; (void)press; return 0; }
 @EDGE@
 static void btn_edge(unsigned id, unsigned level, unsigned polarity) {}   /* PAD-1403's, not under test here */
 static void att_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity, unsigned mask) {}

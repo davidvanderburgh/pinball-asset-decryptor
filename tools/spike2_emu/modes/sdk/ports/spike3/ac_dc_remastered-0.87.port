@@ -761,3 +761,124 @@ data  gmode_left_10  0x045ea558
 # the shooter lane's switch: the ball leaving it starts the mode picked on the BALL line
 value shooter_lane_switch  36
 # PAD-2379 end
+# PAD-2506: the starts of the game's own modes (spike3_blocks, from the game program)
+# A mode of ours holds these off, runs in the place of one, or waits until some are completed. The audits
+# are the game's own count of each: started, completed.
+site  block_start_1    0x0029f6a0 0x528004e0 0xa9bf7bf3
+text  block_name_1     Super Combos
+value place_audit_started_1  212
+site  block_start_2    0x002a0c00 0x52800500 0xa9bf7bf3
+text  block_name_2     Super Lanes
+value place_audit_started_2  213
+site  block_start_3    0x002a42b0 0x52800520 0xa9bf7bf3
+text  block_name_3     Super Loops
+value place_audit_started_3  217
+site  block_start_4    0x002a6b10 0x52800540 0xf81f0ffe
+text  block_name_4     Super Targets
+value place_audit_started_4  218
+site  block_start_5    0x00297c50 0x90000001 0xa9be53f3
+text  block_name_5     Oi Mania
+value place_audit_started_5  344
+site  block_start_6    0x0029b970 0x90000001 0xa9be53f3
+text  block_name_6     Thunder Ramps
+value place_audit_started_6  338
+site  block_start_7    0x002945c0 0xf0ffffe1 0xa9be53f3
+text  block_name_7     High Voltage
+value place_audit_started_7  342
+# modes the game counts as completed whose start is not held off (multiballs, songs): only waited for
+text  done_name_0      Tour Multiball
+value done_audit_0  352
+text  done_name_1      Jam Multiball
+value done_audit_1  359
+text  done_name_2      Album Multiball
+value done_audit_2  366
+text  done_name_3      You Shook Me All Night Long
+value done_audit_3  305
+text  done_name_4      Highway To Hell
+value done_audit_4  265
+text  done_name_5      Rock 'n' Roll Train
+value done_audit_5  281
+text  done_name_6      Whole Lotta Rosie
+value done_audit_6  301
+text  done_name_7      Hells Bells
+value done_audit_7  261
+text  done_name_8      Thunderstruck
+value done_audit_8  289
+text  done_name_9      Back In Black
+value done_audit_9  237
+text  done_name_10     War Machine
+value done_audit_10  297
+text  done_name_11     For Those About To Rock
+value done_audit_11  245
+text  done_name_12     TNT
+value done_audit_12  293
+text  done_name_13     Hell Ain't A Bad Place To Be
+value done_audit_13  257
+text  done_name_14     Let There Be Rock
+value done_audit_14  273
+text  done_name_15     Shoot To Thrill
+value done_audit_15  285
+text  done_name_16     Dirty Deeds Done Dirt Cheap
+value done_audit_16  241
+text  done_name_17     If You Want Blood
+value done_audit_17  268
+text  done_name_18     Girls Got Rhythm
+value done_audit_18  249
+text  done_name_19     Live Wire
+value done_audit_19  277
+text  done_name_20     Have A Drink On Me
+value done_audit_20  253
+# PAD-2506 end
+
+# PAD-2506: the mini-wizards a mode may hand over, by the number of the game's own mode (rule / gmode rows)
+text  wizard_name_1  Encore
+value wizard_mode_1  29
+
+# ---- PAD-474: the shaker motor, read by shaker_lines.py from the game's own shake routine ----------
+# shake(kind 1..3 (128/384/1024 ms), min level: the operator's power (adjustment 313, 1..5 = 18/23/28/36/51 /255); a mode's shake is sent as its own are): adjustment 312 (AD_SHAKER_MOTOR), drive 7; 43 constant calls
+site shake              0x002fec50 0xa9be53f3 0x2a0003f4
+site drive_left         0x0039fb00 0xa9be53f3 0x72003c13
+value shake_adj            312
+value shake_drive          7
+value shake_power_adj      313
+text shake_call            drive
+text shake_power_steps     18 23 28 36 51
+text shake_max_ms          1024 0 0 0
+text shake_setting_ms      0 1024 1024 1024
+text shake_tap              0:128:0
+text shake_medium           0:384:0
+text shake_long             0:1024:0
+
+# ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
+site show_stop_number   0x0037bcd0 0xa9bd53f3 0xa9015bf5
+value show_count           262
+# the show reel (reelproof.sh, every number once, 2026-12-26): these stop the game; the other shows all played
+text show_hangs             13 149
+
+# ---- PAD-2506: held coils a mode may keep up, each by its board address (PAD-420; MODE_SDK.md "Held coils") -------
+# Read from the game program: the gate class's own hold is 96 after 255 for 64 ms, up to 20000 ms; each ramp
+# diverter pulses 255 for adjustment 305 / 303 ms and holds at adjustment 304 / 302. Refused with the game's own
+# "disabled" adjustment on (306, 300, 301). A mode of ours holds one for 12000 ms at most.
+value coil_rec_size        0x70
+value magnet_proc          13185
+text held_coils            top_gate left_ramp_div right_ramp_div
+text top_gate_label    Top gate
+text top_gate_drive    10 0 255 64 96 12000
+value top_gate_dev     13
+value top_gate_off_adj 306
+value top_gate_max_ms  12000
+text left_ramp_div_label    Left ramp diverter
+text left_ramp_div_drive    10 6 255 a303 a302 12000
+value left_ramp_div_dev     22
+value left_ramp_div_off_adj 300
+value left_ramp_div_max_ms  12000
+text right_ramp_div_label    Right ramp diverter
+text right_ramp_div_drive    10 7 255 a305 a304 12000
+value right_ramp_div_dev     23
+value right_ramp_div_off_adj 301
+value right_ramp_div_max_ms  12000
+
+# PAD-2506: the numbers zero to ten in the game's own voice (request 394, sounds 728..738 in that order, checked by
+# transcribing the clips): its second clip says one
+callout countdown          394
+value countdown_first      1

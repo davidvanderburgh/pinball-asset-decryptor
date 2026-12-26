@@ -12,6 +12,7 @@
 import { html, PageHead, Card, Button, PathField, Chip, Note, call } from "../core/ui.js";
 import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
+import { SaveStates } from "../core/savestates.js";
 import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
 import { CacheModal } from "./emulate_ap.js";
 import { MachineReplay } from "./emulate_mreplay.js";
@@ -49,6 +50,7 @@ export default function EmulateSpooky() {
           <span class="small muted">${s.file_tip}</span>
         <//>
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
+        ${s.save_states ? html`<${SaveStates} ns="emulate_spooky" s=${s} />` : null}
         ${s.mreplay ? html`<${MachineReplay} s=${s} ns="emulate_spooky" />` : null}
       </div>
       <div class="stack emu-col">

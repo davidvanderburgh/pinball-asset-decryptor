@@ -33,9 +33,14 @@ import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tarfile
 import time
 import zipfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "spike2_emu"))
+
+import rawzip                                                       # noqa: E402  members, still packed
 
 PAD_DIR = "PAD_MULTIBOOT"
 MARK = "PAD_MULTIBOOT_LIVE"
@@ -312,6 +317,13 @@ class ZipOut:
         self._dir(rel)
         with open(src, "rb") as f, self.zf.open(self._info(rel, mode), "w", force_zip64=True) as d:
             shutil.copyfileobj(f, d, 1 << 20)
+
+    def raw(self, rel, r, ti):
+        """A member of another package under a new name; a file goes over still compressed"""
+        if not ti.isfile() or not rawzip.raw(ti.pad_zinfo):
+            return self.member(rel, ti, r.extractfile(ti) if ti.isfile() else None)
+        self._dir(rel)
+        rawzip.copy_into(self.zf, r.zf, ti.pad_zinfo, rel, ti.mode or 0o644)
 
     def member(self, rel, ti, f=None, linkname=None):
         self._dir(rel)

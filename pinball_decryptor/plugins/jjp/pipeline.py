@@ -6954,12 +6954,13 @@ class StandaloneModPipeline(ModPipeline):
         """Bring the title's mode folder up to date with the project, as the Modes tab does before a build. Sets
         ``_title_label`` when it has something to put on the machine."""
         from ...core import default_settings as DS
-        from ...core import staged_modes
+        from ...core import staged_modes, title_buttons
         from .. import mode_access
         from . import custom_modes as CM
         from . import settings as JS
         self._random_clips()
         label = CM.label_for_card(self.image_path)
+        title_buttons.sync("jjp_modes", CM, label, self.assets_folder, log=self.log)       # PAD-2373
         want = self.default_settings
         if not label:
             if not DS.is_empty(want or DS.EMPTY):

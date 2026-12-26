@@ -1,0 +1,74 @@
+{
+ "title": "Predator",
+ "ties": {
+  "left_crypt_spinner": [
+   "LEFT_CRYPT_ARROW_1"
+  ],
+  "left_orbit_made": [
+   "MODE_ARROW_LEFT_ORBIT"
+  ],
+  "left_orbit_spinner": [
+   "MODE_ARROW_LEFT_ORBIT"
+  ],
+  "left_pop_bumper": [
+   "BUMPER_LEFT_1",
+   "BUMPER_LEFT_2",
+   "BUMPER_LEFT_3",
+   "BUMPER_LEFT_4",
+   "BUMPER_LEFT_5"
+  ],
+  "left_ramp_entry": [
+   "MODE_ARROW_LEFT_RAMP"
+  ],
+  "left_ramp_made": [
+   "MODE_ARROW_LEFT_RAMP"
+  ],
+  "lower_right_standup": [
+   "RIGHT_STANDUP_TARGET",
+   "RIGHT_STANDUP_LIGHT"
+  ],
+  "reverso_ramp_left": [
+   "MODE_ARROW_LEFT_REVERSO"
+  ],
+  "reverso_ramp_right": [
+   "MODE_ARROW_RIGHT_REVERSO"
+  ],
+  "right_crypt_spinner": [
+   "RIGHT_CRYPT_ARROW_1"
+  ],
+  "right_orbit_bottom": [
+   "MODE_ARROW_RIGHT_ORBIT"
+  ],
+  "right_orbit_made": [
+   "MODE_ARROW_RIGHT_ORBIT"
+  ],
+  "right_orbit_top": [
+   "MODE_ARROW_RIGHT_ORBIT"
+  ],
+  "right_pop_bumper": [
+   "BUMPER_RIGHT_1",
+   "BUMPER_RIGHT_2",
+   "BUMPER_RIGHT_3",
+   "BUMPER_RIGHT_4",
+   "BUMPER_RIGHT_5"
+  ],
+  "right_ramp_entry": [
+   "MODE_ARROW_RIGHT_RAMP"
+  ],
+  "right_ramp_exit_lock_1": [
+   "MODE_ARROW_RIGHT_RAMP"
+  ],
+  "right_ramp_exit_lock_2": [
+   "MODE_ARROW_RIGHT_RAMP"
+  ],
+  "right_ramp_first_exit": [
+   "MODE_ARROW_RIGHT_RAMP"
+  ],
+  "right_ramp_in_transit": [
+   "MODE_ARROW_RIGHT_RAMP"
+  ],
+  "top_bank_2": [
+   "TOP_DROP_CENTER"
+  ]
+ }
+}

@@ -35,6 +35,7 @@ from ...plugins.ap.boot_steps import ApBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
+from ..box_saves import BoxSavesMixin
 from .base import TabService, rpc
 
 INTRO = ("Run an American Pinball game on this PC - Houdini, Oktoberfest, "
@@ -70,7 +71,7 @@ CELLS = (
 )
 
 
-class EmulateAPTab(RigTabMixin, TabService):
+class EmulateAPTab(BoxSavesMixin, RigTabMixin, TabService):
     ns = "emulate_ap"
     key = "Emulate AP"
     label = "Emulate"
@@ -83,6 +84,11 @@ class EmulateAPTab(RigTabMixin, TabService):
     POLL_MS = ap.POLL_MS
     POLL_IDLE_MS = ap.POLL_IDLE_MS
     POLL_FIRST_MS = ap.POLL_FIRST_MS
+
+    # save states (webui/box_saves.py)
+    SLOTS_LOG = "AP"
+    BOX_RIGS = "ap"
+    _box_core = ap
 
     def __init__(self, window):
         super().__init__(window)
@@ -108,6 +114,7 @@ class EmulateAPTab(RigTabMixin, TabService):
                     "a Mac. It does not run on a Linux computer.")
         else:
             note = ""
+        self._init_box_saves()
         self.set(intro=INTRO, pkg_tip=PKG_TIP, volume_tip=VOLUME_TIP,
                  switches_tip=SWITCHES_TIP, platform=sys.platform, rig_ok=ok,
                  go_label="Start", go_enabled=ok, busy=False, go_busy=False,
@@ -532,7 +539,8 @@ class EmulateAPTab(RigTabMixin, TabService):
         try:
             self._sw_proc = subprocess.Popen(
                 cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                stderr=err, creationflags=_rig.CREATE_FLAGS)
+                stderr=err, creationflags=_rig.CREATE_FLAGS,
+                env=self._window_env())
         except Exception as exc:                           # noqa: BLE001
             self._sw_proc = None
             self._log("AP: could not open the switch window: %s" % exc)
@@ -659,7 +667,8 @@ class EmulateAPTab(RigTabMixin, TabService):
                              "PAD_AUDIO_CTL=%s" % _rig.wsl_path(audio_ctl_file()),
                              "PAD_LABEL=PAD",
                              "PAD_TITLE=%s" % title] + rigslot.board_env()
-                             + rigslot.quiet_env() + overlay),
+                             + rigslot.quiet_env() + overlay
+                             + self._saves_env()),
                     timeout=3600)
                 if self._cancelling:
                     self._started_here = False
@@ -713,7 +722,7 @@ class EmulateAPTab(RigTabMixin, TabService):
     # polling
     # ------------------------------------------------------------------
     def _read_status(self):
-        info = self._run_status(ap.rig_cmd("status.sh"))
+        info = self._box_status()
         # the app's own Linux, for the setup notice: on this worker, since a
         # cold answer costs wsl.exe calls (cached after that)
         try:
@@ -784,10 +793,13 @@ class EmulateAPTab(RigTabMixin, TabService):
         kw["go_busy"] = self._go_busy
         kw["starting"] = self._starting
         self.set(**kw)
+        self._slots_follow(info)
+
 
     # ------------------------------------------------------------------
     # app quit
     # ------------------------------------------------------------------
+
     def emulate_shutdown(self):
         """App-quit hook: stop the game this app started (bounded), and
         nothing else - a run it merely saw is somebody else's."""

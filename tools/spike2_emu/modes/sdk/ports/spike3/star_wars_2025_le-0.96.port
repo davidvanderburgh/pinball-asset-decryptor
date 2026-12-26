@@ -589,6 +589,7 @@ value start_menu_secs_at       824
 data  stock_rule_table  0x008b90e0
 value stock_rule_count  77
 value stock_slot_start  30
+value stock_slot_can  29
 value stock_slot_running  35
 rule 6   0x0089bd30 Never Tell Me The Odds
 rule 7   0x008954e0 Escape Bespin

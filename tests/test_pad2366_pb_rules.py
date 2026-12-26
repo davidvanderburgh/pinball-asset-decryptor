@@ -136,4 +136,5 @@ def test_a_chase_paints_its_dark_lamps_black():
     paint = src[src.index("static void pm_lamp_paint("):]
     paint = paint[:paint.index("\n}")]
     assert "PMR_CHASE && !mode && PM.lamp_colors) { mode = 1; rgb = 0; }" in paint
-    assert "m->r.pat == PMR_CHASE) && PM.lamp_colors) ac_put(0, m->lamps[k], m->saved_rgb[k])" in src   # given back
+    with open(os.path.join(PADVM, "pbselect.h"), encoding="utf-8") as f:
+        assert "pat == PMR_CHASE) && PM.lamp_colors) ac_put(0, l, m->saved_rgb[k])" in f.read()      # given back

@@ -931,7 +931,7 @@ func game_shows_off(m: Dictionary) -> void:
 # What the mode has on the screen, and the flippers, given back.
 func let_go(m: Dictionary) -> void:
 	var b: Dictionary = m["blocks"]
-	if menu != null and is_same(menu["m"], m):
+	if menu != null and is_same(menu["m"], m) and menu["k"] >= 0:
 		host.b_log("%s: menu %d closed" % [m["name"], menu["k"] + 1])
 		menu_end()
 	if gauge != null and is_same(gauge["m"], m):
@@ -1000,6 +1000,26 @@ func menu_open(m: Dictionary, k: int) -> void:
 	host.b_redraw()
 
 
+# PAD-2493: the list a start shot opens (starts_on = select). It is no mode's: k is -1, and done gets the place picked.
+func list_open(m: Dictionary, title: String, items: Array, rgb: int, btn: Array, secs: float, held: bool, done: Callable) -> void:
+	menu = {"m": m, "k": -1, "sel": 0, "btn": btn, "until": host.b_now() + secs, "held": held,
+		"d": {"title": title, "items": items, "rgb": rgb}, "done": done}
+	if held:
+		host.b_menu_hold(m, true)
+		host.b_flippers()
+	host.b_redraw()
+
+
+func list_close(why: String) -> void:
+	if menu != null and menu["k"] < 0:
+		host.b_log("mode list: closed, nothing picked (%s)" % why)
+		menu_end()
+
+
+func menu_of(mn: Dictionary) -> Dictionary:
+	return mn["d"] if mn["k"] < 0 else mn["m"]["blocks"]["menus"][mn["k"]]
+
+
 func menu_end() -> void:
 	var mn: Dictionary = menu
 	menu = null
@@ -1011,6 +1031,10 @@ func menu_end() -> void:
 
 func menu_pick() -> void:
 	var mn: Dictionary = menu
+	if mn["k"] < 0:
+		menu_end()
+		mn["done"].call(mn["sel"])
+		return
 	var m: Dictionary = mn["m"]
 	var b: Dictionary = m["blocks"]
 	b["picked"][mn["k"]] = mn["sel"] + 1
@@ -1031,7 +1055,7 @@ func menu_down(name: String) -> bool:
 	if at == 2:
 		menu_pick()
 	else:
-		var n: int = menu["m"]["blocks"]["menus"][menu["k"]]["items"].size()
+		var n: int = menu_of(menu)["items"].size()
 		menu["sel"] = (menu["sel"] + (1 if at == 1 else n - 1)) % n
 		host.b_redraw()
 	return true
@@ -1040,11 +1064,12 @@ func menu_down(name: String) -> bool:
 func menu_tick(now: float) -> void:
 	if menu == null:
 		return
+	var what: String = "mode list" if menu["k"] < 0 else "%s: menu %d" % [menu["m"]["name"], menu["k"] + 1]
 	if host.b_video_playing():
-		host.b_log("%s: menu %d closed: a video mode plays" % [menu["m"]["name"], menu["k"] + 1])
+		host.b_log("%s closed: a video mode plays" % what)
 		menu_end()
 	elif now >= menu["until"]:
-		host.b_log("%s: menu %d: the menu's time ran out" % [menu["m"]["name"], menu["k"] + 1])
+		host.b_log("%s: the menu's time ran out" % what)
 		menu_pick()
 
 
@@ -1052,7 +1077,7 @@ func menu_tick(now: float) -> void:
 func menu_view():
 	if menu == null:
 		return null
-	var d: Dictionary = menu["m"]["blocks"]["menus"][menu["k"]]
+	var d: Dictionary = menu_of(menu)
 	var n: int = d["items"].size()
 	var sel: int = menu["sel"]
 	var top := maxi(0, mini(sel - 3, n - MENU_ROWS))

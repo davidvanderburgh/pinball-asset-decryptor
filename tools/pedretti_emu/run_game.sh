@@ -16,6 +16,8 @@
 # PAD_MODS=<folder>: its `pp` is played instead of the build's (Try it).
 set -u
 . "$(dirname "$0")/pedpath.sh"
+# PAD_SAVES=1: a run that can be saved, in a container of its own (PAD-2523)
+box_wanted && exec bash "$PED_TOOLS/../xbox_emu/box.sh" pedretti run_game.sh "$@"
 BUILD= VISIBLE=0 AUDIO=0
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -76,6 +78,9 @@ SOUND=
 if [ "$AUDIO" = 1 ]; then
     mkfifo "$PED_RIG/audio.fifo"
     SOUND=/pad/audio.fifo
+elif [ -n "${PAD_BOX:-}" ]; then         # a run that can be saved: into the box's pipe (PAD-2523)
+    : > "$PED_RIG/audio.fifo"
+    SOUND=/pad/audio.fifo
 elif [ -n "${PED_AUDIO_FILE:-}" ]; then
     : > "$PED_RIG/audio.raw"
     ln -sf "$PED_RIG/audio.raw" "$PED_AUDIO_FILE"
@@ -96,10 +101,13 @@ R=$R
 for n in null zero random urandom; do mount --bind /dev/\$n \$R/dev/\$n || exit 1; done
 mount --bind $PED_NV \$R/home/pi/pp || exit 1
 mount --bind $PED_RIG \$R/pad || exit 1
+${PAD_BOX:+mount --bind "$PAD_BOX/audio.fifo" \$R/pad/audio.fifo || exit 1}
 mount -t proc proc \$R/proc || exit 1
 exec python3 "$PED_TOOLS/jail.py" \$R $(id -u "$PED_USER") $(id -g "$PED_USER") $PED_RIG "$SOUND"
 EOF
-setsid -f unshare -m -n --propagation private bash "$PED_RIG/ns.sh" < /dev/null > "$PED_RIG/game.out" 2>&1
+NS="unshare -m -n --propagation private"
+[ -z "${PAD_BOX:-}" ] || NS=        # its container is namespace enough
+setsid -f $NS bash "$PED_RIG/ns.sh" < /dev/null > "$PED_RIG/game.out" 2>&1
 for _ in $(seq 1 50); do
     p=$(ped_find_game)
     [ -n "$p" ] && { echo "$p" > "$PED_RIG/game.pid"; break; }

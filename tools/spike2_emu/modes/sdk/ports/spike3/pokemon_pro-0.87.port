@@ -624,6 +624,7 @@ data plunger_device      0x03329992
 data  stock_rule_table  0x03222a90
 value stock_rule_count  52
 value stock_slot_start  50
+value stock_slot_can  49
 value stock_slot_running  54
 rule 10  0x03161d08 Team Rocket Multiball 1
 rule 20  0x03168fb0 Feature Pikachu

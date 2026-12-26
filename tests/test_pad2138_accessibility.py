@@ -251,10 +251,10 @@ def test_pb_writer_lines():
 
 
 def test_pb_runtime_rows_and_hooks():
-    h = _src("tools", "padvm", "pbmodes.h")
+    h = _src("tools", "padvm", "pbmodes.h") + _src("tools", "padvm", "pbselect.h")
     for s in ('"COLOR BLIND"', '"SPOKEN SCORES"', '"colour_blind = %s\\n"', '"spoken_scores = %s\\n"',
               'strcmp(k, "access")', "speak/speak_%02d_%s.wav", "Mix_Playing", "ac_tick(g, ", "ac_put(0, l, rgb)",
-              "m->saved_rgb[k] = ac_orig(0,"):
+              "m->saved_rgb[k] = ac_orig(0, l)"):
         assert s in h, s
     words = h[h.index("ac_word[AC_WORDS] = {"):].split("}", 1)[0]
     assert [w.strip(' "') for w in words.split("{", 1)[1].split(",")] == list(AC.WORDS)

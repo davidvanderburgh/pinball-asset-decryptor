@@ -367,7 +367,7 @@ def test_pack_mode_parity_layout(ph, port):
                           multiball="2 7", multiball_on="switch_9", add_ball="switch_8 2", ball_save="12",
                           coil_start="KNOCKER", coil_shot="SHAKER 40", coil_hold="SHAKER 900 6",
                           coil_hold_on="start"), port)
-    assert len(b) == ph.MODE_SIZE == 352 and b[39] == 1 | 2       # flags: reset ball, once ball (PAD-1508: 352)
+    assert len(b) == ph.MODE_SIZE == 384 and b[39] == 1 | 2       # flags: reset ball, once ball (PAD-2493: 384)
     assert b[64] == 1 and b[71] == 0x80                    # lamps 0 and 63
     assert b[72 + 1] == 1 << 1 and b[80 + 1] == 1          # multiball_on 9, add_ball 8
     score, ev, level, blink, cn = struct.unpack_from("<IBBBB", b, 96)
@@ -424,19 +424,22 @@ def _fake_stock(ph, monkeypatch):
     for a, sig in t["sigs"].items():
         prg[a - ph.H.FLASH:a - ph.H.FLASH + len(sig) // 2] = bytes.fromhex(sig)
     struct.pack_into("<I", prg, t["tick_site"] - ph.H.FLASH, ph.H.jal(t["tick_target"]))
+    for site, start, _refuse, _name in t["hold_calls"]:                 # PAD-2487
+        struct.pack_into("<I", prg, site - ph.H.FLASH, ph.H.jal(start))
     prg = bytes(prg)
     t["sha1"] = hashlib.sha1(prg).hexdigest()
     monkeypatch.setitem(ph.H.HOOKS, "JET_V004", t)
     return prg
 
 
-def test_build_prg_patches_one_call_and_round_trips_to_stock(ph, port, monkeypatch):
+def test_build_prg_patches_the_tick_and_the_held_starts_and_round_trips_to_stock(ph, port, monkeypatch):
     stock = _fake_stock(ph, monkeypatch)
     out = ph.build_prg(stock, [RUSH, SPIN], port)
     t = ph.H.HOOKS["JET_V004"]
     rt, head = ph.runtime("JET_V004")
     diff = [i for i in range(len(stock)) if stock[i] != out[i]]
-    assert diff and all(t["tick_site"] - ph.H.FLASH <= i < t["tick_site"] - ph.H.FLASH + 4 for i in diff)
+    sites = [t["tick_site"]] + [c[0] for c in t["hold_calls"]]           # PAD-2487: and the game's own mode starts
+    assert set(i // 4 * 4 + ph.H.FLASH for i in diff) == set(sites)
     assert ph.H.word(out, t["tick_site"]) == ph.H.jal(head["entry"])
     assert out[t["free_flash"] - ph.H.FLASH:][:len(rt)] == rt
     d = head["data"] - ph.H.FLASH
@@ -523,7 +526,7 @@ def test_modes_tab_form_and_install_note_for_jetsons():
     groups, title_keys = SM.form_groups(port), SM.title_form(port)
     keys = {k for _g, ks in groups for k in ks}
     assert "panel" in keys and not keys & {"font_title", "title_color", "panel_color"}
-    assert title_keys == ("panel", "panel_at", "title_at", "value_at", "timer_at", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty", "coop")   # PAD-1469, PAD-2130
+    assert title_keys == ("panel", "panel_at", "title_at", "value_at", "timer_at", "lamp_color", "lamp_blink", "shot_lamp", "coil_holds", "handicap", "difficulty", "coop")   # PAD-1469, PAD-2130
     assert "UPDATE CODE" in SM.install_note("jetsons-V004")
     t = next(t for t in SM.titles() if t["label"] == "jetsons-V004")
     assert t["can_run"] and t["name"] == "Jetsons V004"

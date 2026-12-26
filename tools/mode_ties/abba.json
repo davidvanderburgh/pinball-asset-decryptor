@@ -1,0 +1,110 @@
+{
+ "title": "ABBA",
+ "ties": {
+  "abba_a1_pop_bumper": [
+   "POP_BUMPER_A1_1",
+   "POP_BUMPER_A1_2",
+   "POP_BUMPER_A1_3",
+   "POP_BUMPER_A1_4",
+   "POP_BUMPER_A1_5"
+  ],
+  "abba_a2_pop_bumper": [
+   "POP_BUMPER_A2_1",
+   "POP_BUMPER_A2_2",
+   "POP_BUMPER_A2_3",
+   "POP_BUMPER_A2_4",
+   "POP_BUMPER_A2_5"
+  ],
+  "abba_b1_pop_bumper": [
+   "POP_BUMPER_B1_1",
+   "POP_BUMPER_B1_2",
+   "POP_BUMPER_B1_3",
+   "POP_BUMPER_B1_4",
+   "POP_BUMPER_B1_5"
+  ],
+  "abba_b2_pop_bumper": [
+   "POP_BUMPER_B2_1",
+   "POP_BUMPER_B2_2",
+   "POP_BUMPER_B2_3",
+   "POP_BUMPER_B2_4",
+   "POP_BUMPER_B2_5"
+  ],
+  "captive_target": [
+   "CAPTIVE_BALL_TRIANGLE"
+  ],
+  "chance_target_left": [
+   "CHANCE_STANDUP_1"
+  ],
+  "chance_target_middle": [
+   "CHANCE_STANDUP_2"
+  ],
+  "chance_target_right": [
+   "CHANCE_STANDUP_3"
+  ],
+  "disco_spinner": [
+   "DISCO_1",
+   "DISCO_2"
+  ],
+  "heli_e_target": [
+   "HELI_STANDUP_E",
+   "HELI_E"
+  ],
+  "heli_h_target": [
+   "HELI_STANDUP_H",
+   "HELI_H"
+  ],
+  "heli_i_target": [
+   "HELI_STANDUP_I",
+   "HELI_I"
+  ],
+  "heli_l_target": [
+   "HELI_STANDUP_L",
+   "HELI_L"
+  ],
+  "hotel_target": [
+   "HOTEL_STANDUP"
+  ],
+  "key_drop_target_middle": [
+   "STUGAN_KEY_MIDDLE"
+  ],
+  "left_inlane_tour_o": [
+   "TOUR_O"
+  ],
+  "left_orbit_top": [
+   "LEFT_ORBIT_ARROW"
+  ],
+  "left_outlane_tour_t": [
+   "TOUR_T"
+  ],
+  "left_ramp_enter": [
+   "LEFT_RAMP_ARROW"
+  ],
+  "left_ramp_made": [
+   "LEFT_RAMP_ARROW"
+  ],
+  "note_drop_target_middle": [
+   "NOTES_DROP_MIDDLE"
+  ],
+  "right_inlane_tour_u": [
+   "TOUR_U"
+  ],
+  "right_orbit_top": [
+   "RIGHT_ORBIT_ARROW"
+  ],
+  "right_outlane_tour_r": [
+   "TOUR_R"
+  ],
+  "right_ramp_enter": [
+   "RIGHT_RAMP_ARROW"
+  ],
+  "right_ramp_made": [
+   "RIGHT_RAMP_ARROW"
+  ],
+  "top_lane_left": [
+   "BONUS_LEFT"
+  ],
+  "top_lane_right": [
+   "BONUS_RIGHT"
+  ]
+ }
+}

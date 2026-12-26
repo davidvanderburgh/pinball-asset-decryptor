@@ -579,6 +579,10 @@ function MachineButtons({ n }) {
   <//>`;
 }
 
+// PAD-2373: the other makers' games take Start and the flippers too, and some can't tell if their coin door is open
+const RUNTIME_BUTTONS = "the machine's service buttons, Start and flipper buttons";
+const takesMore = (n) => !!n.buttons_runtime;
+
 function MachineScreen({ n }) {
   const busy = n.running || n.checking || n.scanning || n.screen_busy;
   const token = encodeURIComponent(new URLSearchParams(location.search).get("t") || "");
@@ -605,9 +609,8 @@ function MachineScreen({ n }) {
     <${Said} text=${n.screen_note} kind=${n.screen_kind} />
     ${n.buttons_offered ? html`<div class="lbl">Remote buttons</div>
       <${ServiceButtons} n=${n} />
-      <span class="small muted">The machine's coin-door service buttons, pressed from here: they work only while
-        the coin door is open, as the real ones do (that is also when the machine's coil power is off). With Live
-        view running a press is immediate; without it each takes a second or two.</span>
+      <span class="small muted">${takesMore(n) ? n.buttons_door
+        : "They work only while the coin door is open, as the real ones do. That is also when the machine's coil power is off."} With Live view running a press is immediate; without it each takes a second or two.</span>
       ` : null}
     ${n.screen_small ? html`<span class="small muted">Live view shows up to ${n.screen_small} pictures a second at half size, with no
       sound. Save picture keeps a full-size one. It uses the machine's network and a little of its processor, so
@@ -621,9 +624,12 @@ function MachineScreen({ n }) {
 // PAD-1467: the remote-buttons choice, with the other things a card can carry (the buttons themselves are under
 // the machine's screen)
 function RemoteButtonsOption({ n }) {
-  const cgc = isCgc(n);
+  const cgc = isCgc(n) || takesMore(n);                  // on with an install only
   return html`<${Card} cls="net-opt" title=${cgc ? "Remote buttons in the installs you build" : "Remote buttons on the cards you write"}>
-    <p class="net-does">${cgc
+    <p class="net-does">${takesMore(n)
+      ? "Lets you press " + RUNTIME_BUTTONS + " from this computer. They go on with the next install you build or send. "
+        + "Remote access has to be on as well: the presses travel over it. " + n.buttons_door + " Off by default."
+      : cgc
       ? "Lets you press the machine's coin-door service buttons (Back, Minus, Plus, Enter) from this computer. They go on "
         + "with the next install you build or send. Remote access has to be on as well: the presses travel over it."
       : `Lets you press the machine's coin-door service buttons (Back, Minus, Plus, Enter) from this
@@ -819,7 +825,8 @@ function PhoneNeeds({ n, s, p }) {
       ${n.address ? null : html`<p class="net-does">Find your machine on the Remote access page first.</p>`}
       <p class="net-does">${parts.screen
         ? (parts.buttons
-          ? "The page shows the machine's own screen when you ask for it. The buttons need Remote buttons on the card, and they work with the coin door open."
+          ? (takesMore(n) ? "The page shows the machine's own screen when you ask for it. The buttons need Remote buttons in the install on the machine. " + n.buttons_door
+            : "The page shows the machine's own screen when you ask for it. The buttons need Remote buttons on the card, and they work with the coin door open.")
           : "The page shows the machine's own screen when you ask for it.")
         : "The buttons need Remote buttons on the card, and they work with the coin door open."}</p>` : null}
   <//>`;

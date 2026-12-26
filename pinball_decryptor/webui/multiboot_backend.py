@@ -14,7 +14,7 @@ the three card sizes it offers, the ``.sdcard.raw`` default name, the words
 menu on a different medium: two install ISOs in, one ISO out
 (``tools/jjp_emu/mkjjpmulti.py``), a FAT32 USB stick rather than an SD card,
 ``rootA``/``rootB`` for the devices, a natively built ``jjpselect`` that
-draws the preview without qemu, and no in-place update, no validator bypass,
+draws the preview without qemu, and no validator bypass,
 no random groups and no compact layout - the A/B slots hold exactly two.
 
 Everything here is DATA or a pure function of a path.  The tab's command
@@ -307,6 +307,22 @@ class MultibootBackend:
         head, _, tail = b.partition(".")
         return head, tail
 
+    def updated_name(self, card, was, now):
+        """What *card* is called once it is updated: its own name nearly always.  A Dutch Pinball machine only
+        installs a version it hasn't got, and reads it off the name, so that file gets a new one.  A Spooky file
+        has its first game's own name (*was*), so it follows when that game's file is another one (*now*)."""
+        name = os.path.basename(card)
+        if self.name_says_version:
+            number = int(re.sub(r"\D", "", self.output_name(now)[-8:]))
+            while "TBL-v9.%04d.zip" % number == name or os.path.exists(
+                    os.path.join(os.path.dirname(card), "TBL-v9.%04d.zip" % number)):
+                number = number % 9999 + 1
+            return "TBL-v9.%04d.zip" % number
+        # parity: only a Spooky machine asks for its games' own file names
+        if self.key == "spooky" and was and now and name == os.path.basename(was):
+            return os.path.basename(now)
+        return name
+
     def output_name(self, primary):
         """The default output's file name for a primary image.  A BOF update
         keeps its title's own name (lab.fun) - the machine's updater looks
@@ -486,7 +502,7 @@ BOF = MultibootBackend(
     max_cards=6, groups=True, compact=False, machine_volume=False,
     # the attract clip is the build's own, out of its .fun (mkbofmulti.py media)
     volume_default=50, volume_max=100, attract_clip=True,
-    update=False, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=False, read_card=False,
     selector_default="/var/tmp/bofselect",
     selector_suffix="/bofselect", selector_binary="bofselect",
     preview_native=True, conf_font="/var/tmp/bofselect/font.ttf",
@@ -539,7 +555,7 @@ DP = MultibootBackend(
     max_cards=7, groups=False, compact=False, machine_volume=False,
     # a TBL update has no clip or still the tools can take: 'auto' is none
     volume_default=50, volume_max=100, attract_clip=False,
-    update=False, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=False, read_card=False,
     selector_default="/var/tmp/dpselect",
     selector_suffix="/dpselect", selector_binary="dpselect",
     preview_native=True, conf_font="/var/tmp/dpselect/font.ttf",
@@ -589,7 +605,7 @@ SPOOKY = MultibootBackend(
                    ("built", "Built"), ("ready", "Ready for the stick")),
     max_cards=9, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
-    update=False, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=False, read_card=False,
     selector_default="/var/tmp/spkselect",
     selector_suffix="/spkselect", selector_binary="spkselect",
     preview_native=True, conf_font="/var/tmp/spkselect/font.ttf",
@@ -665,7 +681,7 @@ AP = MultibootBackend(
                    ("built", "Built"), ("ready", "Ready for the stick")),
     max_cards=7, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
-    update=False, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=False, read_card=False,
     selector_default="/var/tmp/apselect",
     selector_suffix="/apselect", selector_binary="dpselect",
     preview_native=True, conf_font="/var/tmp/apselect/font.ttf",
@@ -711,7 +727,7 @@ PB = MultibootBackend(
                    ("built", "Built"), ("ready", "Ready for the stick")),
     max_cards=7, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
-    update=False, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=False, read_card=False,
     selector_default="/var/tmp/pbselect",
     selector_suffix="/pbselect", selector_binary="dpselect",
     preview_native=True, conf_font="/var/tmp/pbselect/font.ttf",
@@ -809,10 +825,10 @@ _DOT_CARD = dict(
                    ("built", "Built"), ("ready", "Ready to flash")),
     max_cards=7, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
-    update=False, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=False, read_card=False,
     selector_src=_SPIKE2 + "/codeselect",
     selector_default="", selector_suffix="", selector_binary="", preview_native=True, conf_font="",
-    root_steps=frozenset(("build", "inject")),
+    root_steps=frozenset(("build", "inject", "update")),
     sound=False, scores_column=False, own_settings=False, emulate=True, flash=True,
     add_choices=frozenset({"_add_image"}))
 _S1 = "tools/spike1_emu"

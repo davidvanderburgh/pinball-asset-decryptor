@@ -148,8 +148,8 @@ def trees(build, dirty=(), mtime=False):
         except OSError:
             changed = None
         images.append({"index": i, "source_changed": changed})
-    known = bool(images) and all(r.get("id") for r in old_rows(build))
-    return collections.OrderedDict([("recorded", known or bool(dirty)), ("written", (build or {}).get("written")),
+    # a file made before PAD-2524 has no ids: its update writes every game again
+    return collections.OrderedDict([("recorded", bool(images) or bool(dirty)), ("written", (build or {}).get("written")),
                                     ("free_bytes", None), ("synced", []), ("dirty", list(dirty)), ("images", images)])
 
 

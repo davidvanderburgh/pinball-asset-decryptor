@@ -324,6 +324,10 @@ rules)   # PAD-2506 (rulesproof.sh): RULE_X placed over, counted as completed, R
     for k in 1 2 3 4 5; do seen "game wizard .*: started for player" 0 8 && break; sws "$SHOT_SWS" 1; done
     seen "game wizard .*: started for player" 0 1; res "the game's mini-wizard handed over" $? "game wizard .*player"
     sleep 12; pgrep -x game > /dev/null; res "the game plays on" $? "game wizard .*player"
+  elif [ "$RULES" = extras ]; then   # the mode's own start, then its shots one by one, then its end
+    sws "${TRIGGER_SW:-$SHOT_SWS}|$SHOT_SWS" 1; seen "EXTRAS TEST START" 0 10; res "EXTRAS TEST starts" $? "EXTRAS TEST START"
+    sleep 6; sws "$SHOT_SWS" 6; seen "EXTRAS TEST (END|OVER)" 0 40; res "EXTRAS TEST ends" $? "EXTRAS TEST (END|OVER)"
+    sleep 8; pgrep -x game > /dev/null; res "the game plays on" $? "EXTRAS TEST (END|OVER)"
   else
     w=0; if [ "$RULES" != with ]; then
     ask "$RULE_X"; seen "PLACE TEST START" 0 15; res "ours in place of $RULE_X" $? "PLACE TEST START"
@@ -336,7 +340,8 @@ rules)   # PAD-2506 (rulesproof.sh): RULE_X placed over, counted as completed, R
     sleep 5
     # a mode may end with the ball, or last to its own end: drained past the ball save, up to the game's end
     for k in $(seq 1 "${WITH_DRAINS:-4}"); do [ "$(n "WITH TEST (END|OVER)")" -gt 0 ] && break
-      sws "$EARLY_SWS" 1; sws "$SHOT_SWS" 1; seen "WITH TEST (END|OVER)" 0 "${SAVE_WAIT:-25}" && break; echo "[play] drain $k: $(drain)"; sleep 8; done
+      if [ "${TILT:-0}" = 1 ]; then for t in 1 2 3 4; do $P sw "$SLOT" "TILT PENDULUM"; sleep 2; done   # a tilted ball is not served back
+      else sws "$EARLY_SWS" 1; sws "$SHOT_SWS" 1; fi; seen "WITH TEST (END|OVER)" 0 "${SAVE_WAIT:-25}" && break; echo "[play] drain $k: $(drain)"; sleep 8; done
     [ "$(n "WITH TEST (END|OVER)")" -gt 0 ]; res "WITH TEST ends with it" $? "WITH TEST (END|OVER)"
   fi
   sleep 4; touch "/tmp/rules_done.$SLOT" ;;

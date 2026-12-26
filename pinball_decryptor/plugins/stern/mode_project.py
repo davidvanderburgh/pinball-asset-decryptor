@@ -1276,6 +1276,7 @@ HOLD_PROVEN = frozenset({
     "fallout_le-0.83/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Find The Target (21) did not start while ours ran, started after it; held off for a whole game of ours
     "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Soundwave (14) did not start while ours ran, started after it; held off for a whole game of ours
     "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Oi Mania (5) did not start in a game of ours; started with nothing of ours running
+    "star_wars_elg-1.10/spike3",         # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 2026-12-26 rulesproof.sh (rig, hidden, muted): Orbits held off, placed, counted, run beside and ended with
 })
 
 
@@ -1688,6 +1689,7 @@ WITH_PROVEN = frozenset({
     "venom_pro-1.07",                # PAD-1537 rig: Mini Mode 01 (19) followed once, its second START refused by the game
     "pokemon_le-0.88/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): rule 32: started with it, ended with it as the ball ended
     "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Oi Mania (5): started with it, ended with it as the ball ended
+    "star_wars_elg-1.10/spike3",         # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 2026-12-26 rulesproof.sh (rig, hidden, muted): Orbits held off, placed, counted, run beside and ended with
 })
 
 

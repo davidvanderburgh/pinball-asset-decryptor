@@ -33,15 +33,25 @@
 # once the menu is up; the rest is then waited for in the background
 # (--after-menu).  CGC_NO_MENU=1, or a Try it (PAD_MODS), plays the first version
 # at once, on settings of its own.
+# SAVE STATES (PAD-2502): with criu here the game runs in a root of its own
+# (cgcpath.sh, cgc_root_mounts), which cgcsavestate.sh can freeze.  --load <folder>
+# puts such a state back instead of booting (cgcrestorestate.sh unpacks one and
+# asks for it).  PAD_WARM=1 (the app's Launch) keeps the state of the game as its
+# last boot reached attract, and starts from that when the card's edits allow it
+# (cgcwarm.py).  A multi-boot card, and a run with a developer's CGC_PRELOAD,
+# CGC_AUDIO_FILE, CGC_STRACE or score feed, runs as it always did: no saving.
+# CGC_SILENT_PIPE=1: the sound goes through the pipe as in an audible run, to a
+# reader that throws it away (silence.py), so a state of a hidden run is the same.
 # Switches: sw.py.  Picture: shot.sh.  Stop: killgame.sh.
 set -u
 . "$(dirname "$0")/cgcpath.sh"
-BUILD= VISIBLE=0 AUDIO=0 AFTER_MENU=0
+BUILD= VISIBLE=0 AUDIO=0 AFTER_MENU=0 LOAD=
 while [ $# -gt 0 ]; do
     case "$1" in
         --visible) VISIBLE=1 ;;
         --audio) AUDIO=1 ;;
         --after-menu) AFTER_MENU=1 ;;
+        --load) LOAD=${2:-}; shift ;;
         -*) echo "run_game.sh: unknown option $1" >&2; exit 2 ;;
         *) BUILD=$1 ;;
     esac
@@ -67,6 +77,12 @@ MULTI=0
 G=$CGC_RIG/home/$PROG
 NV=$CGC_ROOT/nv$CGC_SLOT/$TITLE
 [ $MULTI = 1 ] && NV=$CGC_ROOT/nv$CGC_SLOT/$(basename "$BUILD").multi
+SAVE=0
+[ $MULTI = 0 ] && [ -n "$CGC_CRIU" ] && [ -x /usr/bin/setpriv ] && case "$CGC_QEMU" in /usr/*) SAVE=1 ;; esac
+[ -n "${CGC_PRELOAD:-}${PAD_FEED_DIR:-}${PAD_FEED_LOG:-}${CGC_AUDIO_FILE:-}" ] || [ "${CGC_STRACE:-0}" = 1 ] && SAVE=0
+[ $SAVE = 0 ] && [ -n "$LOAD" ] && { echo "run_game.sh: saves are off for this run" >&2; exit 2; }
+# as the game sees its own folders
+[ $SAVE = 1 ] && V_BUILD=$I_BUILD V_RIG=$I_RIG V_NV=$I_NV || V_BUILD=$BUILD V_RIG=$CGC_RIG V_NV=$NV
 NAME=${PAD_TITLE:-$(python3 "$CGC_TOOLS/cgctitles.py" get "$TITLE" title)}
 if [ $AFTER_MENU = 0 ]; then            # ---- to the end of the launch
 
@@ -75,18 +91,18 @@ bash "$CGC_TOOLS/killgame.sh" >/dev/null 2>&1
 rm -rf "$CGC_RIG"
 mkdir -p "$CGC_RIG/home" "$CGC_RIG/tmp"
 cp -al "$(realpath "$BUILD/$PROG")" "$G"
-[ "${CGC_FRESH:-0}" = 1 ] && rm -rf "$NV"
+[ "${CGC_FRESH:-0}" = 1 ] && rm -rf "$NV" "$(cgc_boot_dir "$TITLE")"
 mkdir -p "$NV"
-keep_files() {      # <game folder> <kept folder>
-    local f
+keep_files() {      # <game folder> <kept folder> [<the kept folder, as the game sees it>]
+    local f v=${3:-$2}
     mkdir -p "$2"
     for f in samadj.bin host_clock_offset.bin; do
         [ -f "$2/$f" ] || { [ -f "$1/$f" ] && cp "$1/$f" "$2/$f"; }
         rm -f "$1/$f"
-        [ -f "$2/$f" ] && ln -s "$2/$f" "$1/$f"
+        [ -f "$2/$f" ] && ln -s "$v/$f" "$1/$f"
     done
 }
-keep_files "$G" "$NV"
+keep_files "$G" "$NV" "$V_NV"
 if [ $MULTI = 1 ]; then
     B=$CGC_RIG/home/pad_boot
     cp -al "$(realpath "$BUILD/pad_boot")" "$B"
@@ -146,24 +162,55 @@ echo "$BUILD" > "$CGC_RIG/build"
 echo "$TITLE" > "$CGC_RIG/title"
 touch "$(realpath "$BUILD")/.used"
 python3 "$CGC_TOOLS/cgcswitches.py" "$CGC_RIG" || echo "run_game.sh: no switch table" >&2
-[ "$AUDIO" = 1 ] && mkfifo "$CGC_RIG/audio.fifo"
 chown -R "$CGC_USER": "$CGC_RIG" "$NV"
 chmod 1777 "$CGC_RIG/tmp"
 
-ENVS="PATH=/usr/bin:/bin HOME=$CGC_RIG/home USER=$CGC_USER LANG=C \
-CGC_MARK=$CGC_RIG CGC_FB=$CGC_RIG/fb CGC_CTL=$CGC_RIG/ctl CGC_STATE=$CGC_RIG/state \
-CGC_EVENTS=$CGC_RIG/events CGC_LOG=$CGC_RIG/shim.log CGC_NV=$NV/fram.bin \
-CGC_TRACE=${CGC_TRACE:-0}"
+# The last boot's state, or the one asked for, in place of a boot
+SOUND=dummy; [ "$AUDIO" = 1 ] || [ "${CGC_SILENT_PIPE:-0}" = 1 ] && SOUND=pipe
+WARM=0 WARMLOAD=0
+warm_env() { env CGC_RIG="$CGC_RIG" CGC_SLOT="$CGC_SLOT" CGC_SAVES="$CGC_SAVES" CGC_QEMU="$CGC_QEMU" \
+    CGC_SHIM="$CGC_SHIM" CGC_USER="$CGC_USER" "$@"; }
+warm() { warm_env python3 "$CGC_TOOLS/cgcwarm.py" "$1" "$BUILD" "$TITLE" "$NV" $SOUND; }
+warm_behind() { warm_env setsid -f python3 "$CGC_TOOLS/cgcwarm.py" "$1" "$BUILD" "$TITLE" "$NV" $SOUND < /dev/null > /dev/null 2>&1; }
+if [ $SAVE = 1 ] && [ "${PAD_WARM:-0}" = 1 ] && [ -z "$LOAD" ] && [ -z "${PAD_MODS:-}" ] && [ -z "${CGC_BALLS:-}" ]; then
+    WARM=1
+    [ -f "$NV/.attract" ] && [ "${PAD_WARM_FAILED:-0}" = 0 ] && warm open &&
+        WARMLOAD=1 LOAD=$CGC_RIG.load
+fi
+if [ -n "$LOAD" ]; then                 # the files the frozen game has open, as they were
+    tar -C "$CGC_RIG" -xf "$LOAD/rigfiles.tar" || exit 1
+    SOUND=$(sed -n 's/^sound //p' "$LOAD/restore.env")
+    [ "$SOUND" = pipe ] && [ ! -p "$CGC_RIG/audio.fifo" ] && mkfifo "$CGC_RIG/audio.fifo"
+    # The settings memory comes back too.  When the service menu was used since
+    # this save was made, the last boot kept no longer fits it
+    [ $WARMLOAD = 1 ] || cmp -s "$LOAD/nv/service" "$NV/service" ||
+        { [ ! -e "$LOAD/nv/service" ] && [ ! -e "$NV/service" ]; } || printf x >> "$NV/service"
+    [ $WARMLOAD = 1 ] || for f in fram.bin samadj.bin host_clock_offset.bin; do
+        [ -f "$LOAD/nv/$f" ] && cp "$LOAD/nv/$f" "$NV/$f"
+    done
+    chown -R "$CGC_USER": "$CGC_RIG" "$NV"
+    [ "$SOUND" = pipe ] || AUDIO=0      # it was saved without a sound output
+elif [ "$SOUND" = pipe ] && [ ! -p "$CGC_RIG/audio.fifo" ]; then
+    mkfifo "$CGC_RIG/audio.fifo"; chown "$CGC_USER": "$CGC_RIG/audio.fifo"
+fi
+
+ENVS="PATH=/usr/bin:/bin HOME=$V_RIG/home USER=$CGC_USER LANG=C \
+CGC_MARK=$CGC_RIG CGC_FB=$V_RIG/fb CGC_CTL=$V_RIG/ctl CGC_STATE=$V_RIG/state \
+CGC_EVENTS=$V_RIG/events CGC_LOG=$V_RIG/shim.log CGC_NV=$V_NV/fram.bin \
+CGC_SERVICE=$V_NV/service CGC_TRACE=${CGC_TRACE:-0}"
 # CGC_AUDIO_FILE=<path>: the game's mixed sound goes to that file instead of
 # nowhere (SDL's disk driver: raw PCM, still muted), for proofs of what it
 # plays (PAD-2095).  CGC_STRACE=1: qemu logs the program's system calls to
 # game.out (which files it opens).
 if [ "$AUDIO" = 1 ]; then
     # the pipe paces the game (no delay of SDL's own): its reader comes first
-    ENVS="$ENVS SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=$CGC_RIG/audio.fifo SDL_DISKAUDIODELAY=0"
+    ENVS="$ENVS SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=$V_RIG/audio.fifo SDL_DISKAUDIODELAY=0"
     CGC_MARK=$CGC_RIG setsid -f bash "$CGC_TOOLS/../cgc_emu/sound.sh" "$CGC_RIG/audio.fifo" "$CGC_RIG" \
         "$NAME" "${PAD_AUDIO_CTL:-}" < /dev/null > "$CGC_RIG/audio.log" 2>&1
     for _ in $(seq 1 50); do grep -q ' fifo ' "$CGC_RIG/audio.log" && break; sleep 0.1; done
+elif [ "$SOUND" = pipe ]; then          # nobody is to hear it, but the game waits for a reader
+    ENVS="$ENVS SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=$V_RIG/audio.fifo SDL_DISKAUDIODELAY=0"
+    CGC_MARK=$CGC_RIG setsid -f python3 "$CGC_TOOLS/silence.py" "$CGC_RIG" < /dev/null > "$CGC_RIG/audio.log" 2>&1
 elif [ -n "${CGC_AUDIO_FILE:-}" ]; then
     ENVS="$ENVS SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=$CGC_AUDIO_FILE SDL_DISKAUDIODELAY=${CGC_AUDIO_DELAY:-21}"
 else
@@ -198,6 +245,22 @@ echo \$\$ > $CGC_RIG/ns.pid
 mount --bind $CGC_RIG/tmp /tmp || exit 1
 CGC_MARK=$CGC_RIG PAD_BOOT_RIG=$CGC_RIG/boot.sh exec dash $B/start.sh
 EOF
+elif [ $SAVE = 1 ]; then
+    # the game is the first process of a namespace of its own, and nothing it
+    # has open lies outside its root: what criu needs to freeze it
+    { cgc_root_script "$CGC_RIG/root"
+      cgc_root_mounts "$BUILD" "$NV" | while read -r in out; do
+          echo "mount --bind \"$out\" .$in || exit 97"
+      done
+      cat <<EOF
+mount -t proc proc proc || exit 97
+for fd in 3 4 5 6 7 8 9 10 11 12; do eval "exec \$fd>&-"; done
+pivot_root . old && cd / && umount -l /old && cd $V_RIG/home/$PROG || exit 97
+exec setpriv --reuid $(id -u "$CGC_USER") --regid $(id -g "$CGC_USER") --clear-groups env -i $ENVS CGC_BALLS="$(cat "$CGC_RIG/balls")" \
+    $CGC_QEMU -L $V_BUILD/sysroot -E LD_PRELOAD=${CGC_PRELOAD:+${CGC_PRELOAD//$CGC_RIG/$V_RIG}:}$V_RIG/cgcshim.so ./$PROG \
+    < /dev/null > $V_RIG/game.out 2>&1
+EOF
+    } > "$CGC_RIG/ns.sh"
 else
 cat > "$CGC_RIG/ns.sh" <<EOF
 echo \$\$ > $CGC_RIG/ns.pid
@@ -207,8 +270,29 @@ exec $LAUNCH \
     $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=${CGC_PRELOAD:+$CGC_PRELOAD:}$CGC_RIG/cgcshim.so ./$PROG
 EOF
 fi
-setsid -f unshare -m --propagation private bash "$CGC_RIG/ns.sh" \
-    < /dev/null > "$CGC_RIG/game.out" 2>&1
+launch() {
+    if [ $SAVE = 1 ]; then
+        touch "$CGC_RIG/game.out"; chown "$CGC_USER": "$CGC_RIG/game.out"
+        setsid -f unshare -m -p -T -f --propagation private setsid bash "$CGC_RIG/ns.sh" \
+            < /dev/null > "$CGC_RIG/ns.out" 2>&1
+    else
+        setsid -f unshare -m --propagation private bash "$CGC_RIG/ns.sh" \
+            < /dev/null > "$CGC_RIG/game.out" 2>&1
+    fi
+}
+if [ -n "$LOAD" ]; then
+    if ! bash "$CGC_TOOLS/cgcthaw.sh" "$LOAD" "$BUILD" "$NV"; then
+        [ $WARMLOAD = 1 ] || exit 1
+        # the boot it should have saved: from scratch, nothing of the state kept
+        echo "Booting: the saved boot would not load."
+        rm -rf "$CGC_RIG.load"
+        exec env PAD_WARM_FAILED=1 bash "$CGC_TOOLS/run_game.sh" "$BUILD" \
+            $([ "$VISIBLE" = 1 ] && echo --visible) $([ "$AUDIO" = 1 ] && echo --audio)
+    fi
+else
+    launch
+    [ $WARM = 1 ] && warm_behind look
+fi
 for _ in $(seq 1 50); do
     p=$(cgc_find_game)
     # the menu's program ends and the version's follows: start.sh's shell is there for both
@@ -216,10 +300,26 @@ for _ in $(seq 1 50); do
     [ -n "$p" ] && { echo "$p" > "$CGC_RIG/game.pid"; break; }
     sleep 0.1
 done
-cgc_game_alive || { echo "run_game.sh: the game did not start:" >&2; cat "$CGC_RIG/game.out" "$CGC_RIG/shim.log" >&2 2>/dev/null; exit 1; }
+cgc_game_alive || { echo "run_game.sh: the game did not start:" >&2; cat "$CGC_RIG/ns.out" "$CGC_RIG/game.out" "$CGC_RIG/shim.log" >&2 2>/dev/null; exit 1; }
 [ "$VISIBLE" = 1 ] && DISPLAY=${CGC_DISPLAY:-:0} CGC_MARK=$CGC_RIG setsid -f \
     python3 -u "$CGC_TOOLS/cgcview.py" --rig cgc --slot "$CGC_SLOT" --title "$NAME" \
     < /dev/null > "$CGC_RIG/view.log" 2>&1
+
+if [ -n "$LOAD" ]; then                 # running again: its frames go on
+    f0=$(sed -n 's/^frames //p' "$CGC_RIG/state" 2>/dev/null) ok=0
+    for _ in $(seq 1 100); do
+        f=$(sed -n 's/^frames //p' "$CGC_RIG/state" 2>/dev/null)
+        [ -n "$f" ] && [ "$f" -gt $((${f0:-0} + 5)) ] && { ok=1; break; }
+        cgc_game_alive || break
+        sleep 0.1
+    done
+    [ $ok = 1 ] || { echo "run_game.sh: the state came back but the game stands still" >&2; exit 1; }
+    [ $WARMLOAD = 1 ] && warm_behind loaded
+    rm -rf "$CGC_RIG.load"
+    echo "Ready: $(basename "$BUILD"), slot $CGC_SLOT"
+    rigboard_post cgc "$CGC_SLOT" "$(cgc_game_pid)" "$(basename "$BUILD")" "$NAME" "$VISIBLE" "$AUDIO"
+    exit 0
+fi
 
 fi                                      # ---- the end of the launch
 FRESH=0; [ -f "$NV/.attract" ] || FRESH=1
@@ -299,6 +399,9 @@ if [ $up = 1 ] && [ -n "$READY_FRAMES" ]; then
 fi
 if [ $up = 1 ]; then
     touch "$NV/.attract"
+    # before anybody plays: a press made while it is being saved would be in it
+    [ $AFTER_MENU = 0 ] && [ $WARM = 1 ] && [ $FRESH = 0 ] &&
+        warm keep
     echo "Ready: $(basename "$BUILD"), slot $CGC_SLOT"
     rigboard_post cgc "$CGC_SLOT" "$(cgc_game_pid)" "$(basename "$BUILD")" \
         "$NAME" "$VISIBLE" "$AUDIO"

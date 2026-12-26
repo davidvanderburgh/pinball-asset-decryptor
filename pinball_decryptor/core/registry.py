@@ -1588,14 +1588,22 @@ class Manufacturer(ABC):
         """Optional 'How to install' text shown beneath the Write button."""
         return None
 
+    @property
+    def updates_from_usb(self) -> bool:
+        """True when the machines update from a file on a USB stick, which
+        puts "Copy to USB stick" on the Write tab.  A maker that overrides
+        :meth:`usb_update` has it; one whose eras differ (Stern) says which
+        era does (PAD-2511)."""
+        return type(self).usb_update is not Manufacturer.usb_update
+
     def usb_update(self, output_path, original_path):
         """How the update built at *output_path* goes onto a USB stick for
         the machine: a :class:`~..core.usb_update.UsbUpdate` (PAD-2365).
 
         *original_path* is the update the project came from ("" when there is
-        none).  A maker whose machines update from a stick overrides this,
-        which is what puts "Copy to USB stick" on its Write tab; an update
-        that can't go on one comes back with ``why`` set.
+        none).  A maker whose machines update from a stick overrides this
+        (see :attr:`updates_from_usb`); an update that can't go on one comes
+        back with ``why`` set, and None means there is nothing to offer.
         """
         return None
 

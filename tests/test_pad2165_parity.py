@@ -100,7 +100,7 @@ EXPECTED = {
     "Godot projects": "BoF,Spooky,Spike 3",
     "Build queue": _TWELVE,
     "Write list shows settings, clips and modes": _FORMS,
-    "Copy an update to a USB stick": "AP,BoF,DP,JJP,Pedretti,PB,Spooky",
+    "Copy an update to a USB stick": "SAM,AP,BoF,DP,JJP,Pedretti,PB,Spooky",
     "Keep the unpacked game between builds": "JJP",
     "Keep decoded sounds for the next extract": "Spike 2",
     "Project on the card": _S23 + ",AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky",
@@ -116,7 +116,7 @@ EXPECTED = {
     "Saved progress": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Change the game's own modes": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Emulate on a Mac": "Spooky,AP,BoF,CGC,DP,PB,SAM," + _S23,
-    "Emulator save states": _S23 + ",Spike 1",
+    "Emulator save states": _S23 + ",Spike 1,CGC",
     "Replay a machine's game": "JJP,Spooky," + _S23,
     "Replay speed and jump": _S23,
 }

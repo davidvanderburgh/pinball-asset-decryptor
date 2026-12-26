@@ -15867,5 +15867,14 @@
 "{} in play": "{} en jeu",
 "{} in the Ark": "{} dans l'Arche",
 "{} in the shooter lane": "{} dans le couloir de lancement",
-"{} in the trough": "{} en réserve"
+"{} in the trough": "{} en réserve",
+"Turn the game off. In the backbox, set DIP switch 8 on the CPU board to ON, then turn the game on.": "Éteignez la machine. Dans le fronton, mettez l'interrupteur DIP 8 de la carte CPU sur ON, puis rallumez la machine.",
+"With the UPDT icon lit, press SELECT in the coin door, then plug the stick into the game's USB port.": "Quand l'icône UPDT est allumée, appuyez sur SELECT dans la porte à monnaie, puis branchez la clé sur le port USB de la machine.",
+"Find {} with the < and > buttons and press SELECT.": "Cherchez {} avec les boutons < et >, puis appuyez sur SELECT.",
+"You pick this file at the machine. It goes on the stick itself, not in a folder.": "Vous choisissez ce fichier sur la machine. Il va directement sur la clé, pas dans un dossier.",
+"Leave the game on until it says UPDATE COMPLETE!": "Laissez la machine allumée jusqu'à ce qu'elle affiche UPDATE COMPLETE!",
+"Take the stick out, set DIP switch 8 back to OFF, then turn the game off and on.": "Retirez la clé, remettez l'interrupteur DIP 8 sur OFF, puis éteignez et rallumez la machine.",
+"**Save states** keeps the running game as it is and goes back to it later. It works on Windows, for every game but Pulp Fiction.": "**Save states** garde la partie en cours telle quelle et permet d'y revenir plus tard. Cela marche sous Windows, pour tous les jeux sauf Pulp Fiction.",
+"After you change pictures, or sounds of the same length, the next **Start** begins from the last boot. Other changes need a full boot, and the log says why.": "Après un changement d'images, ou de sons de même durée, le prochain **Start** repart du dernier démarrage. Les autres changements demandent un démarrage complet, et le journal dit pourquoi.",
+"After you change sounds but not their length, the next **Start** begins from the last boot. Pulp Fiction, multi-boot cards and Macs always boot in full.": "Après un changement de sons sans changer leur durée, le prochain **Start** repart du dernier démarrage. Pulp Fiction, les cartes multiboot et les Mac démarrent toujours entièrement."
 }

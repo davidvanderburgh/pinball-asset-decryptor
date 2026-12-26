@@ -640,6 +640,8 @@ needed, so a PC with WSL but no distro can emulate.
 
 - **Write** keeps the `.bin` the same size and fixes its checksums, so it
   installs from the game's update screen like Stern's own.
+- **Copy to USB stick…** on the Write tab puts the built `.bin` on a stick
+  under Stern's own file name, and lists the DIP switch 8 steps to install it.
 - **All four sound-engine generations** work (24 titles, World Poker Tour
   to The Walking Dead); each was proven playing in PinMAME.
 - **No animation frames** on the 2006-2008 titles (World Poker Tour,

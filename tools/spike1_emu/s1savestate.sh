@@ -67,7 +67,8 @@ if [ ! -e "$PLUGDIR/s1criu.so" ] || [ "$HERE/s1criu.c" -nt "$PLUGDIR/s1criu.so" 
         || { echo "[s1save] could not compile the criu plugin"; exit 2; }
 fi
 
-PID=$(ps -eo pid,comm | awk '$2=="game"{print $1; exit}')
+# OUR guest (s1own.sh): a Spike 2 rig calls its guest "game" too
+PID=$(S1_WORK="$S1_WORK" bash "$HERE/s1own.sh" game 2>/dev/null | head -1)
 [ -n "$PID" ] || { echo "[s1save] no game is running - start one with S1_PIVOT=1 first"; exit 1; }
 GROOT=$(readlink "/proc/$PID/root" 2>/dev/null)
 if [ "$GROOT" != "/" ]; then
@@ -86,6 +87,9 @@ GSAVES="$S1_WORK/saves/$CLABEL"
 DDIR="$GSAVES/$SLOT"
 # Dump into a staging dir; it becomes the slot only once the dump is good.
 STAGE="$GSAVES/.new.$SLOT"
+# S1_SLOT_DIR: the folder to save into instead (s1warm.py's saved boot)
+[ -n "${S1_SLOT_DIR:-}" ] && { DDIR=$S1_SLOT_DIR; STAGE="$DDIR.new"; }
+exec 8>"$S1_WORK/.state.lock"; flock 8     # one save or load at a time
 rm -rf "$STAGE"; mkdir -p "$STAGE" || { echo "[s1save] cannot create $STAGE"; exit 1; }
 PACK=0
 [ "${S1_SAVE_NOPACK:-0}" = 0 ] && command -v zstd >/dev/null 2>&1 && PACK=1

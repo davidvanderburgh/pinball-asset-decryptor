@@ -198,6 +198,7 @@ def test_american_pinballs_pause_is_seen_by_every_window(tmp_path, monkeypatch):
         for _ in range(100):
             if other.frozen():
                 break
+            time.sleep(0.02)
         st = other.run(["state"])
         assert st["paused"] is True and st["up"] is True
         mine.pause(False)

@@ -974,7 +974,8 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         model, io = self._model, self._io
         if model is None or io is None:
             raise OSError("the game is still starting")
-        return InApp(Spike1Game(model, io, lambda: self._model is model and self._last_up))
+        game = Spike1Game(model, io, lambda: self._model is model and self._last_up)
+        return InApp(game, game)
 
     def _with_model(self, fn, *args):
         model = self._model

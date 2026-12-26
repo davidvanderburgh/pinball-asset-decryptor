@@ -1,5 +1,6 @@
 """PAD-2528: the Game controller card on every maker's Emulate tab - each one beside its own rig, one at a time."""
 import collections
+import importlib.util
 import json
 import os
 import sys
@@ -19,6 +20,9 @@ from pinball_decryptor.webui.emulate_tabs import TABS                           
 from test_pad2464_gamepad import web_app                                         # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_spec = importlib.util.spec_from_file_location("nodebus", os.path.join(ROOT, "tools", "spike1_emu", "nodebus.py"))
+nodebus = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(nodebus)
 RIGS = [("ap", "ap"), ("bof", "bof"), ("dp", "dp"), ("spooky", "spooky"), ("cgc", "cgc"), ("pb", "pb"),
         ("pedretti", "pedretti")]
 
@@ -136,7 +140,7 @@ def test_the_sam_helper_ends_with_the_game():
 
 class S1IO:
     def __init__(self):
-        self.closed, self.cmds, self.coils = [], [], [0] * 64
+        self.closed, self.cmds, self.coils, self.pad = [], [], [0] * 64, None
 
     def write_injected(self, slots, _seq):
         self.closed.append(set(slots))
@@ -147,6 +151,9 @@ class S1IO:
 
     def read_state(self):
         return types.SimpleNamespace(coils=list(self.coils))
+
+    def read_pad(self):
+        return self.pad
 
     def read_switch_names(self):
         return {(1, 0): "L. FLIPPER BUTTON", (1, 1): "R. FLIPPER BUTTON", (1, 2): "START BUTTON", (8, 3): "LEFT SLINGSHOT",
@@ -174,6 +181,53 @@ def test_a_spike_1_game_is_played_through_the_switch_panels_model():
     h.stdin.close()
     h.wait(1)
     assert io.closed[-1] == {addr(1, 2)}            # the controller's are let go, the key is still down
+
+
+def _frame(cmd, text):
+    return bytes([cmd]) + bytes.fromhex(text) + b"\0"
+
+
+def test_the_spike_1_wire_says_which_coils_kick_and_which_the_boards_fire(tmp_path):
+    """Frames of Ghostbusters LE 1.17: the right flipper's rule, the trough, two flashers, the coin meter."""
+    pad = nodebus.PadFeel(str(tmp_path / "s1pad.json"))
+    read = lambda: json.loads((tmp_path / "s1pad.json").read_text())
+    pad.frame(8, _frame(0x41, "00ff00001e00000000000000000000000000005800005f0000000000000000050000"))
+    pad.frame(8, _frame(0x40, "01ff00000000000000"))
+    pad.frame(8, _frame(0x40, "03ff0200ff02000000"))
+    pad.frame(9, _frame(0x40, "04ff0000ff00000000"))
+    pad.frame(1, _frame(0x40, "02ff0000ff00000000"))
+    pad.flush()
+    assert read() == {"rules": {str(addr(8, 0)): addr(8, 24)}, "kicks": [[1, addr(8, 1)]]}
+    pad.frame(8, _frame(0x41, "00" + "00" * 33))        # the ball is over: the flippers go dead
+    for _ in range(40):
+        pad.frame(8, _frame(0x40, "01ff00000000000000"))
+    pad.flush()
+    assert read()["rules"] == {} and len(read()["kicks"]) == pad.KEEP and read()["kicks"][-1][0] == 41
+
+
+def test_a_spike_1_flipper_is_felt_while_the_board_has_it_armed():
+    io = S1IO()
+    io.pad = {"rules": {}, "kicks": [[5, 70]]}
+    model = SwitchModel(io, after=lambda ms, fn: None, on_change=lambda **k: None)
+    game = I.Spike1Game(model, io, lambda: True)
+    h = I.InApp(game, game)
+    got = _lines(h.stdout)
+    _until(lambda: len(got) == 2)
+    time.sleep(0.1)
+    h.stdin.write(b"do left 1\ndo left 0\n")
+    _until(lambda: len(io.closed) >= 2)
+    time.sleep(0.1)
+    assert len(got) == 2                            # no ball: the flippers are dead, and the old kick is not told again
+    io.pad = {"rules": {str(addr(1, 8)): addr(1, 0), str(addr(8, 9)): addr(8, 3)}, "kicks": [[5, 70], [6, 71]]}
+    _until(lambda: len(got) == 3)
+    assert got[2].startswith("R kick")
+    h.stdin.write(b"do left 1\n")
+    _until(lambda: len(got) == 4)
+    assert got[3].startswith("R flipper")
+    h.stdin.write(b"do lsling 1\n")
+    _until(lambda: len(got) == 5)
+    assert got[4].startswith("R sling")
+    h.stdin.close()
 
 
 # ---------------------------------------------------------------- Spike 3
@@ -245,3 +299,12 @@ def test_the_pinheck_window_does_what_the_controller_says():
     m.game = {"launch": None}               # Domino's: a hand plunger
     window.pad_line(app, "pad launch\n")
     assert did == [("press", "start"), ("release", "start"), ("tap", "launch"), "drain", "plunge"] and m.paused
+
+
+def test_every_makers_emulate_help_tells_about_the_controller():
+    from pinball_decryptor.webui.help_content import HELP_CONTENT
+    for tab, sections in HELP_CONTENT.items():
+        if tab == "Emulate" or tab.startswith("Emulate "):
+            told = [body for title, body in sections if title == "Play with a game controller"]
+            assert len(told) == 1, tab
+            assert ("**Rumble**" in told[0][0]) == (tab != "Emulate DP")

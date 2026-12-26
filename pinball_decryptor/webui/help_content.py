@@ -4785,6 +4785,13 @@ HELP_CONTENT = {
     ],
 }
 
+# PAD-2528: the Game controller card is on every maker's Emulate tab, so its section is in every maker's help
+_CONTROLLER = next(s for s in HELP_CONTENT["Emulate"] if s[0] == "Play with a game controller")
+for _tab in [t for t in HELP_CONTENT if t.startswith("Emulate ")]:
+    HELP_CONTENT[_tab].append(_CONTROLLER)
+# Dutch Pinball's emulator does not say when a coil fires, so nothing rumbles there
+HELP_CONTENT["Emulate DP"][-1] = (_CONTROLLER[0], [_CONTROLLER[1][0].rsplit("\n- **Rumble**", 1)[0]])
+
 # The Image Info WINDOW (the "Info" button beside the Extract / Write image
 # pickers) — not a notebook tab, so it lives outside the per-tab dict and is
 # appended to the tabs its launch buttons sit on (see _CONTENT_EXTRAS).

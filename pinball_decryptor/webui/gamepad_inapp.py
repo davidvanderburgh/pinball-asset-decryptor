@@ -250,6 +250,12 @@ class Spike1Game:
     def __init__(self, model, io, live):
         self.model, self.io, self.live = model, io, live
         self.on, self.due = None, 0.0
+        self.rules, self.flips = {}, set()      # armed coil -> its switch; the switches of the flipper buttons
+        self.seen, self.fired = None, []
+
+    def get(self, coil):
+        """The kind of a coil, for Feel: a flipper is the coil a flipper button's switch fires."""
+        return "flipper" if self.rules.get(coil) in self.flips else "kick"
 
     def table(self):
         names, rows = self.model.pad_names()
@@ -257,6 +263,10 @@ class Spike1Game:
         roles = {S1_ACTIONS[k]: [slot] for k, slot in rows.items() if k in S1_ACTIONS}
         if "upleft" in roles:
             roles["left"] = roles.get("left", []) + roles["upleft"]
+        action = [n for n, name in names if "ACTION BUTTON" in str(name).upper()]
+        if action:
+            roles["action"] = action[:1]
+        self.flips = {n for what in ("left", "right") for n in roles.get(what, ())}
         sws = [{"n": n, "name": name, "group": "Playfield"} for n, name in names]
         if not early:                           # the home models have no service buttons
             roles.update({what: [n] for n, what in S1_KEYS.items()})
@@ -272,19 +282,30 @@ class Spike1Game:
                 self.io.append_ball_cmd("svc " + S1_KEYS[n])
         else:
             self.model.pad_hold(n, down)
+            if down:                            # the board fires these itself and tells nobody
+                self.fired += [coil for coil, sw in self.rules.items() if sw == n]
 
     def ball(self, what):
         self.io.append_ball_cmd({"launch": "plunge"}.get(what, what))
 
     def coils(self):
+        out, self.fired = self.fired, []
         now = time.monotonic()
         if now < self.due:
-            return []
+            return out
         self.due = now + self.STATE_S
-        on = {i for i, v in enumerate(self.io.read_state().coils) if v}
-        fresh = [] if self.on is None else sorted(on - self.on)
-        self.on = on
-        return fresh
+        pad = self.io.read_pad()
+        if pad is None:                         # a home model: its coils as the panel shows them
+            on = {i for i, v in enumerate(self.io.read_state().coils) if v}
+            out += [] if self.on is None else sorted(on - self.on)
+            self.on = on
+            return out
+        self.rules = {int(coil): sw for coil, sw in pad["rules"].items()}
+        last = max((n for n, _coil in pad["kicks"]), default=0)
+        if self.seen is not None and last >= self.seen:     # less: the game was started again
+            out += [coil for n, coil in pad["kicks"] if n > self.seen]
+        self.seen = last
+        return out
 
 
 # ---------------------------------------------------------------- pinHeck

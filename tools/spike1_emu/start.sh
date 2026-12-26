@@ -250,7 +250,7 @@ _nb=$(S1_WORK="$S1_WORK" bash "$HERE/s1own.sh" nodebus 2>/dev/null)
 [ -n "$_nb" ] && kill -KILL $_nb 2>/dev/null
 pkill -KILL -f s1ball.py 2>/dev/null
 rm -f "$S1_WORK/spi0.cap" "$S1_WORK/ttyS4.cap" "$S1_WORK/ttyS4.slave" \
-      "$S1_WORK/s1sw.input" "$S1_WORK/s1auto.input" "$S1_WORK/s1ball.cmd"
+      "$S1_WORK/s1sw.input" "$S1_WORK/s1auto.input" "$S1_WORK/s1ball.cmd" "$S1_WORK/s1pad.json"
 # S1_NB_LOG: optional path for a per-request/response node-bus log (nodebus.py
 # argv[3]) — every REQ + the exact reply bytes, for debugging node registration.
 # S1_SW_AUTO: second SwitchInput bitmap (the s1ball.py ball-keeper daemon);

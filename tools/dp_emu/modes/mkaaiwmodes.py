@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""mkaaiwmodes.py - custom modes on Dutch Pinball's Alice's Adventures in Wonderland (PAD-2516): port, check and build.
+
+The game program ``/opt/pinterface`` is a 64-bit x86 C++ program without names.  PAD has no compiler for the machine, so
+the modes' library (``plugins/dp/padrules_aaiw.c``) is built once (``build_aaiw.py``) and a project's modes are packed
+as data (``core/padrules.py`` data_blob) at its end, with a 48-byte tail that says where they are.
+
+The machine's update puts two files in ``/opt``: that library, and the machine's own ``run.sh`` with the library
+preloaded on the lines that start the game.  The game program itself is not touched.  Every place in the program is one
+exact build's (:data:`PLACES`), so the library adds up the program's code and stays off in any other version.
+
+  mkaaiwmodes.py port <pinterface> <parts log> <audio folder> [--examples]
+  mkaaiwmodes.py check <mode dir>
+  mkaaiwmodes.py library <mode dir> <out .so>
+"""
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+PORTS = os.path.join(HERE, "ports")
+EXAMPLES = os.path.join(HERE, "examples")
+PREBUILT = os.path.join(HERE, "prebuilt")
+HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "dp", "padrules_aaiw.c")
+CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
+LABEL, GAME, MAKER = "AAIW", "Alice's Adventures in Wonderland", "Dutch Pinball"
+VERSIONS = ("1.05",)
+#: where a project keeps the machine's own program and start script (plugins/dp/aaiw.py puts them there)
+PROGRAM, RUN_SH = "opt/pinterface", "opt/run.sh"
+#: the library on the machine, beside the program
+LIB, ON_CARD = "aaiw_rules.so", "pad_rules.so"
+TAIL = struct.Struct("<5Q8s")
+MARK = b"PADRULES"
+START = b"./pinterface >>"
+PRELOAD = b"LD_PRELOAD=/opt/" + ON_CARD.encode() + b" "
+
+#: 1.05's places in the program, as the library's title file names them
+PLACES = {
+    "PLAYERS": 0x184ea0, "STATE": 0x17f2a8, "SWITCHES": 0x17f3b0, "TROUGH": 0x17ed20, "TIMERS": 0x17ee40,
+    "LAMP0": 0x183c70, "ADD": 0x123a50, "SCORE": 0x59740, "TIMER": 0x1234a0,
+    "SAVE_ON": 0x1380d0, "FIRE": 0x1149f0, "COLOUR": 0x121cd0,
+    "MODE": 0x122660, "SETTING": 0x11bd80,
+}
+NLAMPS, NSWITCHES, SET_BALLS = 110, 96, 0x21
+#: coils a mode may fire: the knocker and the shaker.  The rest move a ball, a toy or a bumper
+COILS = {"knocker": (0x183680, "Knocker"), "shaker": (0x183820, "Shaker")}
+#: mode keys this game's library cannot do
+NOT_HERE = ()
+
+_MOD = {}
+
+
+def _load(name, path):
+    if _MOD.get(name) is None:
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _MOD[name] = mod
+    return _MOD[name]
+
+
+def rules():
+    return _load("pad_padrules_aaiw", os.path.join(REPO, "pinball_decryptor", "core", "padrules.py"))
+
+
+def ms():
+    return rules().mk()
+
+
+class Refused(Exception):
+    """Modes that cannot go on this game, in words for the person."""
+
+
+# ============================================================================ the program
+
+
+def code_sum(raw):
+    """The sum of a 64-bit x86 program's code, as the library makes it (FNV-1a, 64 bits)."""
+    try:
+        if raw[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", raw, 18)[0] != 62:
+            raise ValueError
+        phoff, = struct.unpack_from("<Q", raw, 32)
+        size, count = struct.unpack_from("<HH", raw, 54)
+        h = 0xcbf29ce484222325
+        for i in range(count):
+            kind, flags, off, _va, _pa, n = struct.unpack_from("<IIQQQQ", raw, phoff + i * size)
+            if kind == 1 and flags & 1:
+                for b in raw[off:off + n]:
+                    h = (h ^ b) * 0x100000001b3 & 0xffffffffffffffff
+        return h
+    except (struct.error, ValueError):
+        raise Refused("this project has no Alice game program PAD can read") from None
+
+
+def check_program(path, port):
+    """Refused when the game program at *path* is not the version the modes are made for."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError:
+        raise Refused("this project does not have the machine's game program. Extract the image again") from None
+    if hashlib.sha256(raw).hexdigest() not in port["code_sha256"]:
+        raise Refused("this is a version of the game PAD cannot put custom modes in. They need version %s"
+                      % " or ".join(port["versions"]))
+
+
+def run_sh(raw, modes=True):
+    """The machine's start script *raw* with the library on the lines that start the game; without *modes*, the stock
+    script again."""
+    stock = raw.replace(PRELOAD, b"")
+    if stock.count(START) != 2:
+        raise Refused("the machine's start script is not the one PAD knows")
+    return stock.replace(START, PRELOAD + START) if modes else stock
+
+
+# ============================================================================ the port
+
+
+def nice(name):
+    """A part's name as a person reads it: the program numbers some, and writes others with underscores."""
+    name = re.sub(r"^\d\d ", "", re.sub(r"[^\x20-\x7e]", "", name)).replace("_", " ")
+    name = name.replace("-Insert", " Insert").replace("MPF", "Mini Playfield").replace("VUK", "Up-Kicker")
+    name = name.replace("Volume +", "Volume Up").replace("Volume -", "Volume Down")
+    return re.sub(r"\s+", " ", name).strip()
+
+
+def key(name):
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "x"
+
+
+def _uniq(k, seen):
+    out, n = k, 2
+    while out in seen:
+        out, n = "%s_%d" % (k, n), n + 1
+    seen.add(out)
+    return out
+
+
+def parts(log):
+    """``{table: {place: name}}`` out of a rig run's rules.log, made with a trace build of the library."""
+    out = {}
+    with open(log, encoding="utf-8", errors="replace") as f:
+        for m in re.finditer(r"^(Switches|Lamps) (\d+) id -?\d+ name (.*?) w$", f.read(), re.M):
+            out.setdefault(m.group(1), {})[int(m.group(2))] = m.group(3)
+    return out
+
+
+def sounds(audio):
+    """``{key: file on the machine}``: the sound files in the game's *audio* folder."""
+    out = {}
+    for d, dirs, files in os.walk(audio):
+        dirs.sort()
+        for fn in sorted(files):
+            if fn.lower().endswith(".wav"):
+                rel = os.path.relpath(os.path.join(d, fn), audio).replace(os.sep, "/")
+                out[_uniq(key(fn[:-4]), out.keys() | set())] = "assets/alice/audio/" + rel
+    return out
+
+
+CABINET = r"(?i)flipper|start button|^tilt|coin|menu|right save|left save|trough|shooter lane"
+
+
+def make_port(program, log, audio):
+    with open(program, "rb") as f:
+        raw = f.read()
+    t = parts(log)
+    seen, sw, cab, flip = set(), {}, [], []
+    for n, name in sorted(t["Switches"].items()):
+        name = nice(name)
+        if not name or name == "-":
+            continue
+        k = _uniq(key(name), seen)
+        sw[k] = (n, name)
+        if re.search(CABINET, name) and "Trough" not in name:
+            cab.append(n)
+        if name.endswith(" Flipper"):
+            flip.append(n)
+    seen, lamps = set(), {}
+    for n, name in sorted(t["Lamps"].items()):
+        lamps[_uniq(key(nice(name)), seen)] = (n, nice(name))
+    snd = sounds(audio)
+    return {
+        "title": GAME, "game": LABEL, "version": " and ".join(VERSIONS), "versions": list(VERSIONS), "maker": MAKER,
+        "engine": "padrules", "host": "aaiw", "program": PROGRAM,
+        "code_sha256": [hashlib.sha256(raw).hexdigest()], "code_sum": "0x%x" % code_sum(raw),
+        "switches": list(sw), "switch_ids": {k: v[0] for k, v in sw.items()},
+        "switch_names": {k: v[1] for k, v in sw.items()}, "optos": [], "cabinet_ids": cab,
+        "coils": list(COILS), "coil_ids": {k: i for i, k in enumerate(COILS)},
+        "coil_names": {k: v[1] for k, v in COILS.items()}, "coil_holds": [], "coil_pulse": {k: 30 for k in COILS},
+        "no_page": True,                # padrules_aaiw.c draws no settings page
+        "lamps": list(lamps), "lamp_ids": {k: v[0] for k, v in lamps.items()},
+        "lamp_names": {k: v[1] for k, v in lamps.items()}, "rgb_lamps": list(lamps),
+        "sounds": list(snd), "sound_ids": {k: i for i, k in enumerate(snd)}, "sound_files": list(snd.values()),
+        "keys_not_here": list(NOT_HERE), "points_scale": 1, "flippers": flip,
+    }
+
+
+def ports():
+    return sorted(fn[:-5] for fn in os.listdir(PORTS) if fn.endswith(".json")) if os.path.isdir(PORTS) else []
+
+
+def load_port(label_or_path=LABEL):
+    path = label_or_path if os.path.isfile(label_or_path or "") else os.path.join(PORTS, "%s.json" % label_or_path)
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def runtime_files(port=None):
+    return (CORE_H, HOST_C)
+
+
+def title_h(port=None):
+    port = port or load_port()
+    rows = [("SUM", port["code_sum"] + "ull"), *(("%s" % k, "0x%x" % v) for k, v in PLACES.items()),
+            ("LAMPS", NLAMPS), ("NSW", NSWITCHES), ("SET_BALLS", "0x%x" % SET_BALLS),
+            ("COILS", ", ".join("0x%x" % v[0] for v in COILS.values())),
+            ("FONT", '"/opt/assets/alice/fonts/text.ttf"')]
+    return "/* %s %s: written by mkaaiwmodes.py (PAD-2516) */\n%s\n#define AAIW_SOUNDS \\\n%s\n" % (
+        GAME, port["version"], "\n".join("#define AAIW_%s %s" % r for r in rows),
+        ", \\\n".join('    "/opt/%s"' % f for f in port["sound_files"]) or '""')
+
+
+def source_sums():
+    """What the prebuilt library was made from: ``{name: checksum}``, line ends left out of it."""
+    out = {"aaiw_title.h": hashlib.sha256(title_h().encode()).hexdigest()}
+    for p in runtime_files():
+        with open(p, "rb") as f:
+            out[os.path.basename(p)] = hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
+    return out
+
+
+# ============================================================================ the project
+
+
+def label_for_extract(folder, meta=None):
+    """The title of a project folder, by the game program in it (an older project has only its sounds and pictures)."""
+    folder = folder or ""
+    if os.path.isfile(os.path.join(folder, *PROGRAM.split("/"))):
+        return LABEL
+    return LABEL if os.path.isdir(os.path.join(folder, "audio", "mu")) and \
+        os.path.isdir(os.path.join(folder, "fonts")) else ""
+
+
+def keys_not_here(port):
+    return sorted(set(ms().keys_not_here(port)) | set(rules().NOT_HERE) | set(NOT_HERE))
+
+
+def install_note(label=LABEL):
+    return ("Put the update zip on a USB stick, plug it into the machine and switch the machine on. When the update is "
+            "done, switch it off and on once more: the modes start then. To take them out, delete them and write the "
+            "update again.")
+
+
+def loads_how(label=LABEL):
+    return "the update adds them beside the game program"
+
+
+def check_modes(mode_dir, port, blocks=False):
+    return rules().check(mode_dir, port)
+
+
+check = check_modes
+
+
+def has_modes(mode_dir):
+    return bool(mode_dir) and os.path.isdir(mode_dir) and any(fn.endswith(".mode") for fn in os.listdir(mode_dir))
+
+
+def data(mode_dir, port):
+    """What the library reads: the modes' data, for a 64-bit program."""
+    modes, problems = check_modes(mode_dir, port)
+    if problems:
+        raise Refused("the modes do not pass the check: " + "; ".join(problems[:6]))
+    r = rules()
+    try:
+        return r.data_blob(modes, r.checked_port(port), bits=64)
+    except r.RulesError as e:
+        raise Refused(str(e)) from None
+
+
+def _prebuilt(name):
+    try:
+        with open(os.path.join(PREBUILT, name), "rb") as f:
+            return f.read()
+    except OSError:
+        raise Refused("this copy of PAD is missing a part of its custom modes (%s). Install PAD again" % name) from None
+
+
+def library(mode_dir, port, lib=None):
+    """The library's bytes with the modes of *mode_dir* at its end."""
+    blob, lib = data(mode_dir, port), lib or _prebuilt(LIB)
+    at = len(lib) + -len(lib) % 16
+    return lib.ljust(at, b"\0") + blob + bytes(-len(blob) % 16) + TAIL.pack(len(lib), 0, len(lib), at, len(blob), MARK)
+
+
+# ============================================================================ starter modes
+
+
+def examples(port):
+    """Two starter modes: a timed bumper mode started from the inlanes, and one about Alice's two target banks."""
+    return {
+        "teaparty.mode": "\n".join((
+            "name = Tea Party", "title = TEA PARTY", "start = inlane_left_rollover inlane_right_rollover",
+            "start_count = 2", "shots = pop_bumper_top pop_bumper_left pop_bumper_right", "points = 10000",
+            "seconds = 25", "complete = 10", "complete_points = 250000", "coil_start = knocker", "ball_save = 10",
+            "sound_start = %s" % next((s for s in port["sounds"] if "tea_time" in s), port["sounds"][0]),
+            "lamps = %s" % " ".join(_lamps(port, r"bumper|jet|pop", 3)), "lamp_color = ff00ff", "lamp_blink = 4", "")),
+        "eatme.mode": "\n".join((
+            "name = Eat Me", "title = EAT ME", "start = left_loop_rollover", "start_count = 1",
+            "shots = three_target_bank_eat two_target_bank_me", "points = 25000", "seconds = 20", "complete = 5",
+            "complete_points = 300000", "lamps = %s" % " ".join(_lamps(port, r"^cat_", 4)),
+            "lamp_pattern = chase", "")),
+        "title.cfg": "game = %s\n" % port["game"]}
+
+
+def _lamps(port, pattern, most):
+    found = [k for k in port["lamps"] if re.search(pattern, k)]
+    return (found or port["lamps"])[:most]
+
+
+def write_examples(label, port):
+    d = os.path.join(EXAMPLES, label)
+    os.makedirs(d, exist_ok=True)
+    for fn, text in examples(port).items():
+        with open(os.path.join(d, fn), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    return d
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("port")
+    for n in ("pinterface", "parts", "audio"):
+        p.add_argument(n)
+    p.add_argument("--examples", action="store_true")
+    c = sub.add_parser("check")
+    c.add_argument("mode_dir")
+    e = sub.add_parser("library")
+    e.add_argument("mode_dir")
+    e.add_argument("out")
+    e.add_argument("--lib", help="another build of the library (a trace one)")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "port":
+            port = make_port(a.pinterface, a.parts, a.audio)
+            os.makedirs(PORTS, exist_ok=True)
+            with open(os.path.join(PORTS, LABEL + ".json"), "w", encoding="utf-8", newline="\n") as f:
+                json.dump(port, f, indent=1, sort_keys=True)
+                f.write("\n")
+            print("%s: %d switches, %d lamps, %d sounds" % (LABEL, len(port["switches"]), len(port["lamps"]),
+                                                           len(port["sounds"])))
+            if a.examples:
+                print(write_examples(LABEL, port))
+        elif a.cmd == "check":
+            modes, problems = check_modes(a.mode_dir, load_port())
+            print("%d mode(s)" % len(modes or ()))
+            for pr in problems:
+                print("  " + pr)
+            return 1 if problems else 0
+        else:
+            lib = None
+            if a.lib:
+                with open(a.lib, "rb") as f:
+                    lib = f.read()
+            with open(a.out, "wb") as f:
+                f.write(library(a.mode_dir, load_port(), lib))
+    except Refused as ex:
+        print("refused: %s" % ex)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

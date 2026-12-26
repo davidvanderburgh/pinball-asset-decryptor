@@ -214,7 +214,7 @@ static int fh_load_data(void)
 static void fh_screen(void)
 {
     static char title[80], line[40];
-    static uint32_t total, until;
+    static uint32_t until;
     static int showing;                  /* a mode's panel was there on the last tick */
     const char *t;
     uint32_t now_total;
@@ -225,17 +225,15 @@ static void fh_screen(void)
         if (secs > 0) snprintf(line, sizeof line, "%d SECONDS", secs);
         else line[0] = 0;
     } else if (!on && showing) {
-        unsigned k = total;
+        unsigned k = PR.total;           /* the last shot's points in it */
         if (k >= 1000000) snprintf(line, sizeof line, "TOTAL %u,%03u,%03u", k / 1000000, k / 1000 % 1000, k % 1000);
         else if (k >= 1000) snprintf(line, sizeof line, "TOTAL %u,%03u", k / 1000, k % 1000);
         else snprintf(line, sizeof line, "TOTAL %u", k);
     } else {
-        if (on) total = now_total;
         if (until && (int32_t)(fh_now - until) >= 0) { until = 0; fh_popup_off(); }
         return;
     }
     showing = on != 0;
-    if (on) total = now_total;
     if (!fh_in_game) return;
     a = fh_text(title);
     b = fh_text(line);

@@ -1,0 +1,15 @@
+name = Tea Party
+title = TEA PARTY
+start = inlane_left_rollover inlane_right_rollover
+start_count = 2
+shots = pop_bumper_top pop_bumper_left pop_bumper_right
+points = 10000
+seconds = 25
+complete = 10
+complete_points = 250000
+coil_start = knocker
+ball_save = 10
+sound_start = vo_madhatter_tea_time
+lamps = jet_right jet_top jet_left
+lamp_color = ff00ff
+lamp_blink = 4

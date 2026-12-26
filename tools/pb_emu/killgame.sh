@@ -9,6 +9,7 @@ stop_pid() {        # <pid>: TERM, wait up to 3 s, then KILL
     local p=$1
     [ -n "$p" ] && kill -0 "$p" 2>/dev/null || return 0
     kill -TERM "$p" 2>/dev/null
+    kill -CONT "$p" 2>/dev/null         # paused: it takes the TERM once it goes on
     for _ in $(seq 1 30); do kill -0 "$p" 2>/dev/null || return 0; sleep 0.1; done
     kill -KILL "$p" 2>/dev/null
 }
@@ -27,7 +28,10 @@ if [ -n "$ns" ] && tr '\0' ' ' < "/proc/$ns/cmdline" 2>/dev/null | grep -q "$PB_
 fi
 rm -f "$PB_RIG/ns.pid"
 
-left=$(pb_slot_pids)
+# the runuser wrappers a pause froze, or they keep the dead game (PAD-2540)
+stuck=; rigboard_unwrap "$PB_RIG" || stuck=" launcher"
+
+left=$(pb_slot_pids)$stuck
 xp=$(cat "$PB_RIG/xvfb.pid" 2>/dev/null)
 if [ -n "$xp" ] && kill -0 "$xp" 2>/dev/null; then left="$left xvfb:$xp"; fi
 if [ -n "$left" ]; then

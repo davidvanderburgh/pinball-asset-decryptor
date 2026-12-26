@@ -191,13 +191,13 @@ def test_a_zombie_run_is_flagged_stuck():
     zombie passes kill -0), so the beater says so in the record."""
     rc, out, err = _sh(r"""
 command -v setsid >/dev/null && command -v ps >/dev/null && [ -d /proc/self ] || { echo SKIP; exit 0; }
-sh -c 'sleep 0.1 & exec sleep 30' & P=$!
-sleep 30 & OK=$!
+bash -c 'sleep 0.1 & kill -STOP $$' & P=$!        # frozen, its game dead under it
+sh -c 'sleep 0.1 & exec sleep 30' & OK=$!        # alive, never reaps a helper (PAD-2540)
 RIGBOARD_BEAT_S=0.2 RIGBOARD_STUCK_BEATS=3 rigboard_post jjp 0 "$P" GunsNRoses "" 0 0
 RIGBOARD_BEAT_S=0.2 RIGBOARD_STUCK_BEATS=3 rigboard_post spike3 1 "$OK" star_wars_le "" 0 0
 for _ in $(seq 1 60); do grep -q '"state":"Z"' "$B/jjp-0.run" && break; sleep 0.1; done
 cat "$B/jjp-0.run" "$B/spike3-1.run"
-kill $P $OK
+kill -KILL $P $OK
 """)
     assert rc == 0, err
     if out.strip() == "SKIP":
@@ -205,6 +205,77 @@ kill $P $OK
     stuck, fine = (json.loads(l) for l in out.splitlines()[:2])
     assert stuck["state"] == "Z" and stuck["emu"] == "jjp"
     assert "state" not in fine
+
+
+# A stand-in for runuser: it stops itself when its child is stopped and is not
+# resumed with it (su's job control). The real one needs root.
+WRAPPER = r"""
+command -v setsid >/dev/null && command -v ps >/dev/null && command -v pgrep >/dev/null \
+    && command -v python3 >/dev/null && [ -d /proc/self/fd ] || { echo SKIP; exit 0; }
+W=$(mktemp -d)
+cat > "$W/w.py" <<'EOF'
+import ctypes, os, signal, subprocess, sys
+ctypes.CDLL(None).prctl(15, b"runuser", 0, 0, 0)
+p = subprocess.Popen(["sleep", "60"])
+print(p.pid, flush=True)
+while True:
+    _, s = os.waitpid(p.pid, os.WUNTRACED)
+    if not os.WIFSTOPPED(s):
+        break
+    os.kill(os.getpid(), signal.SIGSTOP)
+    os.kill(p.pid, signal.SIGCONT)
+EOF
+start() {   # <rig dir>: G = the game, its wrapper frozen by a pause
+    setsid -f python3 "$W/w.py" "HOME=$1" > "$W/pid" 2>/dev/null < /dev/null
+    for _ in $(seq 1 50); do [ -s "$W/pid" ] && break; sleep 0.1; done
+    G=$(cat "$W/pid"); : > "$W/pid"
+    kill -STOP $G; sleep 0.3; kill -CONT $G; sleep 0.2
+}
+"""
+
+
+def _wrapped(body):
+    rc, out, err = _sh(WRAPPER + body)
+    if out.strip() == "SKIP":
+        pytest.skip("needs setsid, ps, pgrep, python3 and /proc")
+    assert rc == 0, err
+    return out.split()
+
+
+@needs_bash
+def test_a_stop_ends_the_wrapper_a_pause_froze():
+    """PAD-2540: runuser stays stopped after a pause, with its killed game a
+    zombie under it. And rig1's Stop leaves rig10's alone."""
+    assert _wrapped(r"""
+start "$W/rig10"; OTHER=$G
+start "$W/rig1"; kill -KILL $G; sleep 0.2
+ps -o stat= -p $G | cut -c1
+rigboard_wrappers "$W/rig1" | wc -l
+rigboard_unwrap "$W/rig1"; echo $?
+[ -d /proc/$G ] && echo left || echo gone
+rigboard_wrappers "$W/rig10" | wc -l
+kill -KILL $OTHER; rigboard_unwrap "$W/rig10"
+""") == ["Z", "1", "0", "gone", "1"]
+
+
+@needs_bash
+def test_a_game_that_dies_by_itself_is_cleared_with_no_stop():
+    assert _wrapped(r"""
+start "$W/rig1"
+RIGBOARD_BEAT_S=0.2 rigboard_post ap 1 "$G" lov "" 0 0
+kill -KILL $G
+for _ in $(seq 1 60); do [ -f "$B/ap-1.run" ] || break; sleep 0.1; done
+[ -f "$B/ap-1.run" ] && echo posted || echo cleared
+[ -d /proc/$G ] && echo left || echo gone
+rigboard_wrappers "$W/rig1" | wc -l
+""") == ["cleared", "gone", "0"]
+
+
+@pytest.mark.parametrize("path", ["ap_emu", "ap_emu/apiav", "bof_emu", "cgc_emu", "dp_emu",
+                                  "pb_emu", "spooky_emu", "spooky_emu/proc"])
+def test_every_stop_whose_game_runs_under_runuser_unwraps_it(path):
+    s = _src(*path.split("/"), "killgame.sh")
+    assert s.index("rigboard_unwrap ") < s.index("echo stopped")
 
 
 @needs_bash

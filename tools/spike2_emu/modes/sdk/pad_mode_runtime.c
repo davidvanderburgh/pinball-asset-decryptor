@@ -22396,7 +22396,7 @@ static int is_switch_hit(const char *name)
 /* ---- PAD-1406: a switch by its NAME, and its level now -------------------------------------------------------------
  * The game builds its switch entries on the heap (the array `data sw_struct` points at, SW_ENT bytes each, indexed by
  * switch id); each names itself through its device pointer (SW_ENT_P2): +16 the name's language row, whose first word
- * is the English name - the same read as hwshim's [sw] dump. SW_ENT_LEVEL is the switch's logical level (1 = active).
+ * is the English name - the same read as hwshim's [sw] dump. SW_ENT_LEVEL is the switch's logical level (1 = active; Spike 3: the wire's).
  * So any build whose port names sw_struct finds "SHOOTER LANE" or "TROUGH 3" with no port value of its own (in any case:
  * Uncanny X-Men names them "Shooter Lane", "Trough 1"). */
 #define SWN_MAX 1024u
@@ -22450,7 +22450,17 @@ static int sw_level(long id)
     if (!ents || id <= 0 || (unsigned long)id >= SWN_MAX) return -1;
     e = ents + (pm_addr)id * SW_ENT;
     if (!maps_has(e, SW_ENT, MAP_R)) return -1;
+#if PM_A64
+    {   /* PAD-2531: Spike 3's table keeps the wire's level (a button at rest is 1); the descriptor's polarity word says
+         * which level is active, as edge64_held reads it. Without it Start read held for a whole game */
+        pm_addr d = *(const pm_addr *)(unsigned long)(e + SW_ENT_P1), at = (pm_addr)pm_port_value("switch_polarity_at", 0x30);
+        if (!d || !maps_has(d + at, 2, MAP_R)) return -1;
+        return (*(const unsigned char *)(unsigned long)(e + SW_ENT_LEVEL) & 1u)
+               == ((*(const unsigned short *)(unsigned long)(d + at) & 4u) ? 1u : 0u);
+    }
+#else
     return *(const unsigned char *)(unsigned long)(e + SW_ENT_LEVEL) ? 1 : 0;
+#endif
 }
 
 /* the trough's switches active now, by name (TROUGH 1..6): -1 = this game names none */
@@ -47478,6 +47488,9 @@ static void prc_tick(void)
 static int prc_sw(unsigned id)
 {
     if (!id) return 0;
+#if PM_A64
+    if (id < N_SWITCH_IDS && edge64_rec[id]) return edge64_held(id) > 0;   /* PAD-2531: a press we hide from the game too */
+#endif
     if (edge.records) return switch_held(id) > 0;
     return sw_level((long)id) > 0;
 }

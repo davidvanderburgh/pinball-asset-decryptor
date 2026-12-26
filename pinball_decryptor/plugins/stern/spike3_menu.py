@@ -235,6 +235,22 @@ def play_rows(project, raw=None):
                                                  "onoff": True})]           # stored 0 / 1, as the runtime reads it
 
 
+def race_refusal(project, raw):
+    """PAD-2531: why RACE YOUR BEST cannot run on the game program *raw* of *project*'s card, "" when it can."""
+    from . import race_best as RB, score_feed as SF
+    return RB.refusal(raw, SF.project_title(project, probe=True))
+
+
+def race_rows(project, raw=None):
+    """PAD-2531: RACE YOUR BEST when the Service menu tab ticks it; with the game program *raw*, only where the game's
+    scores and ball in play can be found in it (:func:`race_refusal` says why not)."""
+    from . import race_best as RB, service_menu as SvM
+    if SvM.RACE_KEY not in SvM.on_keys(project) or raw is not None and race_refusal(project, raw):
+        return []
+    return [(MS.RACE_BEST, RB.MENU_VALUES, (), {"default": RB.MENU_DEFAULT, "help_text": RB.MENU_HELP,
+                                                "onoff": True})]            # stored 0 / 1, as the runtime reads it
+
+
 def quiet_no_port(project):
     """Why nothing on *project*'s card would act on the QUIET HOURS or PLAY TIMES row, "" when the runtime goes on it: the plan needs
     the build's port, and without one the row would sit in the menu doing nothing."""
@@ -365,6 +381,7 @@ def more_rows(project, raw=None):
             + ([_history_row()] if history_row_asked(project) else [])
             + quiet_rows(project, raw)
             + play_rows(project, raw)
+            + race_rows(project, raw)
             + practice_rows(project, raw)
             + start_rows(project, raw)
             + battle_rows(project)
@@ -546,6 +563,8 @@ _LEFT = {
                      "hours."),                                                     # PAD-2415
     MS.PLAY_TIMES: ("Play times: PLAY TIMES could not be added to the operator menu (%s), so this card has no play "
                     "times."),                                                      # PAD-2470
+    MS.RACE_BEST: ("Race your best: RACE YOUR BEST could not be added to the operator menu (%s), so this card does not "
+                   "compare games with the best one."),                             # PAD-2531
     MS.MODE_SELECT: ("Practice mode: PRACTICE MODE could not be added to the operator menu (%s), so the card has no "
                      "practice mode."),
     MS.PRACTICE_SAVE: ("Practice mode: PRACTICE BALL SAVE could not be added to the operator menu (%s), so practice "
@@ -579,6 +598,7 @@ _DOES = {
     MS.QUIET_HOURS: "Off by default. On: the machine turns itself down between the two times you picked, with the "
                     "knocker and shaker off.",
     MS.PLAY_TIMES: "Off by default. On: a game outside the play times you picked needs the PIN.",
+    MS.RACE_BEST: "Off by default. On: the screen shows how far ahead of or behind the machine's best game you are.",
     MS.MODE_SELECT: "On by default. On: the start menu can begin any of the game's modes, and a practice game sends "
                     "nothing to Insider Connected. Off: the start menu has no Practice entry.",
     MS.PRACTICE_SAVE: "Off by default. It adds seconds to the ball save of each practice ball.",
@@ -698,6 +718,13 @@ def plan(project, reader, work, log=None, image_names=(), theme_names=()):
         if why:
             left(why, [MS.PLAY_TIMES])
             wanted = [w for w in wanted if w[0] != MS.PLAY_TIMES]
+            if not wanted:
+                return None
+    if MS.RACE_BEST in [w[0] for w in wanted]:          # PAD-2531: only where the scores and the ball in play are found
+        why = race_refusal(project, raw)
+        if why:
+            left(why, [MS.RACE_BEST])
+            wanted = [w for w in wanted if w[0] != MS.RACE_BEST]
             if not wanted:
                 return None
     asked = {w[0] for w in wanted} & {MS.CUSTOM_MENUS, MS.MENU_COUNTDOWN}

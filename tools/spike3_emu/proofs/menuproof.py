@@ -6,7 +6,7 @@ Builds a project with the Start Menu tab's settings and stages what a Write puts
 (spike3_menu.plan), then spike3_modes.plan's files. <card> is a Spike 3 card image or a card of the shared store
 (clipproof.py's open_card). --map lays the menu out: the game's COMPETITION first, STANDARD renamed REGULAR GAME, and
 the rest in a folder GYM TRAINING. --list shows it as a list. --rows: Service menu keys (mode_select, menu_countdown,
-custom_menus). Prints SO=, FILES= and LIVE_<key>= (each row's live value) for s3proof.sh (FILES, PROOF=practice)."""
+custom_menus, race_best). Prints SO=, FILES= and LIVE_<key>= (each row's live value) for s3proof.sh (FILES, PROOF=practice)."""
 import argparse
 import json
 import os
@@ -77,7 +77,8 @@ def main(argv):
         live = {s.key: s.live for s in menu.settings} if menu else {}
         practice = {k: live[k] for k in (MS.MODE_SELECT, MS.PRACTICE_SAVE, MS.PRACTICE_IDLE) if live.get(k)}
         mplan = S3M.plan(project, reader, work, log=say, real_card=False, sound_ok=(True, ""), practice=practice,
-                         start_rows={k: live[k] for k in SM.ROW_KEYS if live.get(k)})
+                         start_rows={k: live[k] for k in SM.ROW_KEYS if live.get(k)},
+                         race_setting=live.get(MS.RACE_BEST, 0))
         if mplan is None:
             print("REFUSED: nothing to write (the lines above say why)")
             return 2

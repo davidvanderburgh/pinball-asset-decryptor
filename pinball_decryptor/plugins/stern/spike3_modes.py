@@ -825,10 +825,11 @@ def screen_times_wanted(project, game_raw, log, real_card=True):
                                 ext4_available=None if real_card else (lambda: (True, "")))
 
 
-def _menu_prof(project, history_setting, shared_cfg="", boot_cfg="", practice=None, quiet_setting=0, smenu=False, play_setting=0):
-    """PAD-2141: the title a plan carrying only service menu rows names (GAME HISTORY, QUIET HOURS, PLAY TIMES, the shared MORE
-    SETTINGS rows or the BOOT MENU rows alone), else None."""
-    if not (history_setting or shared_cfg or boot_cfg or practice or quiet_setting or play_setting or smenu):
+def _menu_prof(project, history_setting, shared_cfg="", boot_cfg="", practice=None, quiet_setting=0, smenu=False, play_setting=0,
+               race_setting=0):
+    """PAD-2141: the title a plan carrying only service menu rows names (GAME HISTORY, QUIET HOURS, PLAY TIMES,
+    RACE YOUR BEST, the shared MORE SETTINGS rows or the BOOT MENU rows alone), else None."""
+    if not (history_setting or shared_cfg or boot_cfg or practice or quiet_setting or play_setting or race_setting or smenu):
         return None
     from .clip_variants import project_title
     return project_title(project, probe=True)
@@ -912,7 +913,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
          hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None,
          comp_setting=0, video_setting=0, history_setting=0, shared_cfg="", boot_cfg="", practice=None,
          online_setting=0, scene_sets=None, image_setting=0, theme_setting=0, battle_rows=None, cap_setting=0,
-         look_settings=None, quiet_setting=0, start_rows=None, play_setting=0):
+         look_settings=None, quiet_setting=0, start_rows=None, play_setting=0, race_setting=0):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
     None when it has none this card can carry (each reason said in the log, as a Spike 2
     Write leaves modes out: the rest of the project is still written). Raises
@@ -998,7 +999,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
-            and not quiet_setting and not play_setting and not smenu
+            and not quiet_setting and not play_setting and not race_setting and not smenu
             and wqr_prof is None and dex_prof is None and scn is None and icn_prof is None):    # PAD-2141: GAME HISTORY alone too
         return None
 
@@ -1017,7 +1018,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
-            and not quiet_setting and not play_setting and not smenu
+            and not quiet_setting and not play_setting and not race_setting and not smenu
             and wqr_prof is None and dex_prof is None and scn is None and icn_prof is None):    # PAD-2141: GAME HISTORY alone too
         return None
     state, target = card_state(reader)
@@ -1084,7 +1085,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if (not modes and not code and not feed and not slots and not stime and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
-            and not quiet_setting and not play_setting and not smenu
+            and not quiet_setting and not play_setting and not race_setting and not smenu
             and wqr_prof is None and dex_prof is None and scn is None and icn_prof is None):
         return None
     dex_text = ""
@@ -1156,7 +1157,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             if (coop_prof is not None or hand_prof is not None or saved_setting or cvd_setting
                     or spk_setting or cap_setting or coop_rows or comp_setting or video_setting or history_setting
                     or shared_cfg or boot_cfg or practice or start_rows or online_setting or scn is not None
-                    or battle_rows or quiet_setting or play_setting):                                   # PAD-2141, PAD-2251, PAD-2415
+                    or battle_rows or quiet_setting or play_setting or race_setting):                                   # PAD-2141, PAD-2251, PAD-2415
                 # PAD-1326: the machine runs the music modes' program, MUSIC MODE grown first and then the rows
                 # of spike3_menu.rows_wanted: CO-OP PLAY's and HANDICAP's live values are read off that same grow
                 # (PAD-1607: and COLOR BLIND's and SPOKEN SCORES')
@@ -1192,6 +1193,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                     quiet_setting = live.get(MS.QUIET_HOURS, 0)
                 if play_setting:                               # PAD-2470
                     play_setting = live.get(MS.PLAY_TIMES, 0)
+                if race_setting:                               # PAD-2531
+                    race_setting = live.get(MS.RACE_BEST, 0)
                 if shared_cfg:                                 # PAD-2141: the shared rows of the program that runs
                     shared_cfg = MS.shared_cfg_text(_placed)
                 if boot_cfg:
@@ -1252,7 +1255,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if (not modes and not code and not feed and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
-            and not quiet_setting and not play_setting and not smenu
+            and not quiet_setting and not play_setting and not race_setting and not smenu
             and wqr_prof is None and dex_prof is None and icn_prof is None and not extra_cfg and not scenes_staged[0]):
         # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition; PAD-2141; PAD-2145: or turns/attract;
         # PAD-2144: or the image sets
@@ -1317,7 +1320,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      coop_rows=coop_rows or None, comp_setting=comp_setting,          # PAD-2141
                      video_setting=video_setting,
                      menu_prof=_menu_prof(project, history_setting, shared_cfg, boot_cfg, practice, quiet_setting, smenu,
-                                          play_setting),
+                                          play_setting, race_setting),
                      wifi_qr=wqr_prof is not None, wifi_qr_prof=wqr_prof,             # PAD-2143
                      offline=icn_prof is not None, offline_prof=icn_prof,             # PAD-2389
                      dex=dex_text, dex_prof=dex_prof,                                 # PAD-2177
@@ -1346,6 +1349,16 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         result.lines.append("play times: %s to %s%s, a game outside them needs the PIN, when the service menu's PLAY "
                             "TIMES is On" % (spec["open"], spec["close"],
                                              ", %d minutes a day" % spec["minutes"] if spec["minutes"] else ""))
+    if race_setting:                                # PAD-2531: race.cfg, RACE YOUR BEST for the runtime
+        from . import race_best as RB, score_feed as SF
+        try:
+            result.race_file = RB.write(os.path.join(scratch, "race"), race_setting,
+                                        *RB.facts(game_raw, SF.project_title(project, probe=True)),
+                                        only=not (modes or code))
+            result.lines.append("race your best: each game is compared with the machine's best one, when the service "
+                                "menu's RACE YOUR BEST is On")
+        except (RuntimeError, ValueError) as e:
+            result.lines.append("race your best: left out, so the RACE YOUR BEST row does nothing on this card (%s)" % e)
     if smenu:                                       # PAD-2141, PAD-2371: modeselect.cfg and startmenu.cfg
         result.modeselect_file, result.startmenu_file = _start_menu_files(
             project, os.path.join(scratch, "startmenu"), practice, start_rows, result.port, game_raw,
@@ -1394,7 +1407,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      ("captions: ", "Captions: "),                                      # PAD-2399
                      ("video modes: ", "Video modes: "), ("game history: ", "Game history: "),   # PAD-2141
                      ("practice mode: ", "Practice mode: "), ("start menu: ", "Start menu: "), ("quiet hours: ", "Quiet hours: "),
-                     ("play times: ", "Play times: "),
+                     ("play times: ", "Play times: "), ("race your best: ", "Race your best: "),
                      ("phone wi-fi qr codes: ", "Phone Wi-Fi QR codes: "),              # PAD-2143
                      ("species: ", "Pokemon species: ")):                               # PAD-2177
         lines = [(cap + l[len(low):]) if l.startswith(low) else l for l in lines]

@@ -1,0 +1,282 @@
+"""A controller's helper for a game this app runs itself (PAD-2528): Stern SAM and Spike 1.
+
+Every other maker's helper is a process beside the game (tools/ap_emu/padstream.py, tools/spike2_emu/padjoy.py).
+These two games have no such place, but the app holds their switches already, so the helper is this: the same lines on
+the same pipes (``stdin.write``, ``stdout.readline``, ``wait``, ``kill``), read by a thread instead of a process.  What
+a press means by the switch names, and what each coil feels like, is padstream.py's own code.
+
+A game is an object with ``table()`` (padstream's switches.json shape), ``send(n, down)``, ``ball(what)``,
+``coils()`` (the coils that fired since the last call) and ``alive()``.
+"""
+import functools
+import importlib.util
+import json
+import os
+import queue
+import re
+import sys
+import threading
+import time
+
+#: between two looks at the pipe and the coils
+LOOK_S = 0.01
+#: a switch map can arrive minutes into a first start
+TABLES_S = 2.0
+#: the SAM coils that are the same in every game: the trough's kicker, the auto launcher and the two flippers
+SAM_COILS = {1: "kick", 2: "kick", 15: "flipper", 16: "flipper"}
+
+
+@functools.lru_cache(maxsize=1)
+def rules():
+    """tools/ap_emu/padstream.py: a script beside the rigs, not a package, so it is loaded by its path."""
+    from . import emulate_core
+    tools = os.path.dirname(os.path.abspath(emulate_core.rig_dir()))
+    path = os.path.join(tools, "ap_emu", "padstream.py")
+    spec = importlib.util.spec_from_file_location("pad_padstream", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["pad_padstream"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class Feel:
+    """What the coils that fired feel like: by the game's own numbers, or by the switch the ball just hit."""
+
+    def __init__(self, known, clock=time.monotonic):
+        self.known, self.clock = known, clock
+        self.near, self.last = {}, {}
+
+    def closed(self, n, tables):
+        """The player closed switch *n*."""
+        for kind in ("sling", "pop"):
+            if n in tables.hits[kind]:
+                self.near[kind] = self.clock()
+
+    def lines(self, coils):
+        P, now, out = rules(), self.clock(), []
+        for coil in coils:
+            kind = self.known.get(coil) if self.known else "kick"
+            if kind in (None, "kick"):
+                for k in ("sling", "pop"):
+                    if now - self.near.get(k, -1e9) <= P.NEAR_S:
+                        kind = k
+                        del self.near[k]            # one hit, one shake
+                        break
+            if kind is None:
+                continue
+            key = kind if kind == "flipper" else coil
+            seen, self.last[key] = self.last.get(key), now
+            if seen is None or now - seen >= (P.HELD_S if kind == "kick" else P.AGAIN_S):
+                out.append("R %s %.2f %.2f %d" % ((kind,) + P.FEEL[kind]))
+        return out
+
+
+class InApp:
+    """The helper: what a process and its two pipes are to webui/gamepad_card.py."""
+
+    def __init__(self, game, known=None, clock=time.monotonic):
+        self.game, self.clock = game, clock
+        self.stdin = self.stdout = self
+        self._in, self._out = queue.Queue(), queue.Queue()
+        self._buf = b""
+        self._end = threading.Event()           # hung up
+        P = rules()
+        self.tables = P.Tables("cgc")           # only its name matching: no file of a rig is read
+        self.feel = Feel(known, clock)
+        self.hold = P.Hold(self._ask, clock)
+        self.presses = P.Presses(self.hold, self.tables)
+        self._table = None
+        self._thread = threading.Thread(target=self._run, daemon=True, name="gamepad-inapp")
+        self._thread.start()
+
+    # -- a process, to the card ---------------------------------------
+    def write(self, data):
+        if self._end.is_set() or not self._thread.is_alive():
+            raise OSError("the game is gone")
+        self._in.put(data)
+
+    def flush(self):
+        pass
+
+    def readline(self):
+        return self._out.get()
+
+    def close(self):
+        self._end.set()
+
+    kill = close
+
+    def poll(self):
+        return None if self._thread.is_alive() else 0
+
+    def wait(self, timeout=None):
+        self._thread.join(timeout)
+        return self.poll()
+
+    # -- the game -------------------------------------------------------
+    def _say(self, text):
+        self._out.put(text.encode("utf-8") + b"\n")
+
+    def _ask(self, line):
+        _sw, n, level = line.split()
+        if level == "1":
+            self.feel.closed(int(n), self.tables)
+        self.game.send(int(n), level == "1")
+
+    def _look_at_tables(self):
+        table = self.game.table()
+        if table == self._table:
+            return
+        self._table = table
+        self.tables.use(table)
+        d = self.tables.describe()
+        d["missing"] = [a for a in d["missing"] if a not in ("launch", "drain")] + ["pause"]
+        self._say("ACTIONS " + json.dumps(d))
+
+    def _line(self, line):
+        edge = rules().parse(line)
+        if edge is None:
+            return
+        action, level = edge
+        if action in ("launch", "drain"):
+            if level:
+                self.game.ball(action)
+        elif action == "coin":
+            if level:                           # a coin drops through its switch
+                self.presses.do(action, 1)
+                self.presses.do(action, 0)
+        elif action != "pause":
+            self.presses.do(action, level)
+
+    def _run(self):
+        try:
+            self._say("HELLO inapp")
+            due = 0.0
+            while not self._end.is_set() and self.game.alive():
+                try:
+                    self._buf += self._in.get(timeout=LOOK_S)
+                    while True:
+                        self._buf += self._in.get_nowait()
+                except queue.Empty:
+                    pass
+                *whole, self._buf = self._buf.split(b"\n")
+                for ln in whole:
+                    self._line(ln.decode("utf-8", "replace"))
+                self.hold.tick()
+                for ln in self.feel.lines(self.game.coils()):
+                    self._say(ln)
+                if self.clock() >= due:
+                    due = self.clock() + TABLES_S
+                    self._look_at_tables()
+        finally:
+            self.hold.release()
+            self._out.put(b"")
+
+
+# ------------------------------------------------------------------ SAM
+#: the buttons PinMAME reads itself, as switch numbers no SAM game has
+SAM_KEYS = {-1: "start", -2: "coin", -3: "tilt", -4: "select", -5: "plus", -6: "minus", -7: "back"}
+SAM_FLIPPERS = {"left": [84], "right": [82]}
+#: the numbers above these are the cabinet's own buttons
+SAM_PLAYFIELD = 64
+
+
+class SamGame:
+    """A SAM game in its player (webui/emulate_sam_core.py)."""
+
+    def __init__(self, player, table):
+        self.player, self._table = player, table
+        self.player.fired.clear()
+
+    @staticmethod
+    def of(info):
+        """The game's own names, from its ``ready``."""
+        fixed = set(info["trough"]) | {info["lane"]}
+        rows, action = [], None
+        for n, name in sorted((int(n), name) for n, name in info["names"].items()):
+            up = name.strip().upper()
+            if up in ("", "NOT USED") or n in SAM_FLIPPERS["left"] + SAM_FLIPPERS["right"]:
+                continue
+            if action is None and re.search(r"\b(FIRE|LAUNCH|ACTION)\b.*\bBUTTON\b", up):
+                action = n
+            rows.append({"n": n, "name": name,
+                         "group": "Cabinet" if n > SAM_PLAYFIELD or n in fixed else "Playfield"})
+        rows += [{"n": n, "name": what, "group": "Cabinet"} for n, what in SAM_KEYS.items()]
+        rows += [{"n": ns[0], "name": what + " flipper", "group": "Cabinet"} for what, ns in SAM_FLIPPERS.items()]
+        roles = dict({what: [n] for n, what in SAM_KEYS.items()}, **SAM_FLIPPERS)
+        if action is not None:
+            roles["action"] = [action]
+        return {"switches": rows, "roles": roles}
+
+    def table(self):
+        return self._table
+
+    def alive(self):
+        return self.player.proc.poll() is None
+
+    def send(self, n, down):
+        if n in SAM_KEYS:
+            return self.player.send(do="key", key=SAM_KEYS[n], down=down)
+        return self.player.send(do="switch", n=n, down=down)
+
+    def ball(self, what):
+        return self.player.send(do=what)
+
+    def coils(self):
+        out = []
+        while self.player.fired:
+            out.append(self.player.fired.popleft())
+        return out
+
+
+# --------------------------------------------------------------- Spike 1
+#: the service buttons are the ball keeper's to press
+S1_KEYS = {-4: "select", -5: "plus", -6: "minus", -7: "back"}
+#: webui/emulate_jjp_spike1view.py's KEY_TABLE -> the action
+S1_ACTIONS = {"Left": "left", "Right": "right", "Up": "upleft", "1": "start", "5": "coin", "t": "tilt"}
+
+
+class Spike1Game:
+    """A Spike 1 game through the switch panel's model."""
+
+    #: the state is a file of the rig: no need to read it at the loop's own rate
+    STATE_S = 0.03
+
+    def __init__(self, model, io, live):
+        self.model, self.io, self.live = model, io, live
+        self.on, self.due = None, 0.0
+
+    def table(self):
+        names, rows = self.model.pad_names()
+        early = self.model.early()
+        roles = {S1_ACTIONS[k]: [slot] for k, slot in rows.items() if k in S1_ACTIONS}
+        if "upleft" in roles:
+            roles["left"] = roles.get("left", []) + roles["upleft"]
+        sws = [{"n": n, "name": name, "group": "Playfield"} for n, name in names]
+        if not early:                           # the home models have no service buttons
+            roles.update({what: [n] for n, what in S1_KEYS.items()})
+            sws += [{"n": n, "name": what, "group": "Cabinet"} for n, what in S1_KEYS.items()]
+        return {"switches": sws, "roles": roles} if names else {"switches": []}
+
+    def alive(self):
+        return self.live()
+
+    def send(self, n, down):
+        if n in S1_KEYS:
+            if down:
+                self.io.append_ball_cmd("svc " + S1_KEYS[n])
+        else:
+            self.model.pad_hold(n, down)
+
+    def ball(self, what):
+        self.io.append_ball_cmd({"launch": "plunge"}.get(what, what))
+
+    def coils(self):
+        now = time.monotonic()
+        if now < self.due:
+            return []
+        self.due = now + self.STATE_S
+        on = {i for i, v in enumerate(self.io.read_state().coils) if v}
+        fresh = [] if self.on is None else sorted(on - self.on)
+        self.on = on
+        return fresh

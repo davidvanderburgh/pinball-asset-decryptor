@@ -57,11 +57,14 @@ ROOTS = {
 }
 NO_BALLS = ("dp",)              # the game itself feeds the lane, no ball to plunge or drain
 NO_PAUSE = ("dp", "bof")
+NO_COILS = ("dp",)              # its games report no coil, so nothing shakes
 
 FLIP = "*flip*"
 #: outputs with a name that is no hit: lamps, a flip's second winding, a diverter
 NOT_HITS = re.compile(r"\b(HOLD|DIV|DIVERT|GI|AUX|BACK ?PANEL|SPOT|BUTTON)\b")
-WPC = ("cgc", "cgcpf", "pedretti")
+WPC = ("cgc", "pedretti")
+#: Pulp Fiction's board numbers its coils and names none: the ones each press fired on the running game
+PF_COILS = {"coil 0": "sling", "coil 9": "sling", "coil 16": "flipper", "coil 17": "flipper", "coil 19": "pop"}
 FLIPTRONIC = {"coil %d" % n for n in range(29, 37)}     # a WPC game's flipper windings, never named
 
 #: action -> a key of the switch window's map (its first code)
@@ -271,7 +274,8 @@ class Tables:
             missing += ["drain"] + ([] if "button" in self.map else ["launch"])
         if self.rig in NO_PAUSE:
             missing.append("pause")
-        return {"extra": [[a, label] for a, label, _ns in self.extra], "missing": missing}
+        return {"extra": [[a, label] for a, label, _ns in self.extra], "missing": missing,
+                "still": self.rig in NO_COILS}
 
 
 class Hold:
@@ -321,9 +325,11 @@ class Feel:
         self.level, self.level_till = 0.0, 0.0
 
     def name(self, coil):
+        if self.rig == "cgcpf":
+            return coil if coil in PF_COILS else ""
         if self.rig == "pb":
-            return ""                   # hex numbers, and no names for them
-        if self.rig in ("ap", "cgc", "cgcpf", "pedretti") or not self.tables.coils and not coil.isdigit():
+            return ""                   # numbers, and no names for them
+        if self.rig in ("ap", "cgc", "pedretti") or not self.tables.coils and not coil.isdigit():
             return coil
         if coil == FLIP:
             return coil
@@ -417,6 +423,8 @@ class Feel:
     def kind(self, name, now):
         if name == FLIP or self.rig in WPC and name in FLIPTRONIC:
             return "flipper"
+        if self.rig == "cgcpf" and name in PF_COILS:
+            return PF_COILS[name]
         if self.rig in WPC and name.startswith("coil "):
             return None                                 # a flasher: the real coils have names
         if name:

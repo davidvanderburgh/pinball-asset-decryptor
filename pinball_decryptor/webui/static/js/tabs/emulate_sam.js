@@ -3,6 +3,7 @@
 // buttons while the display card has the focus.
 
 import { html, useEffect, useRef, useState, PageHead, Card, Button, PathField, Chip, Note, cx, tip, call } from "../core/ui.js";
+import { GamepadCard } from "../core/gamepad_card.js";
 import { useNs } from "../core/store.js";
 import { raw } from "../core/rpc.js";
 import { VolumeControl, StateChip, introLines } from "./emulate_jjp_shared.js";
@@ -172,5 +173,6 @@ export default function EmulateSAM() {
         </div>
       <//>
     </div>` : null}
+    <${GamepadCard} ns=${NS} s=${s} />
   </div>`;
 }

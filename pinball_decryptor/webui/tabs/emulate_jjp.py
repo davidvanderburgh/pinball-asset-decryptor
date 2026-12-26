@@ -213,6 +213,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         return jjp.rig_available()
 
     def on_manufacturer(self, mfr):
+        self._pad_sync()
         if getattr(self, "_visible", False):
             self._schedule_poll()
         else:
@@ -523,6 +524,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
 
     def on_close(self):
         self._stopped = True
+        self._pad_stop()
         self._cancel_poll()
 
     def iso_path(self):

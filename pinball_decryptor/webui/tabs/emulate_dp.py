@@ -134,6 +134,7 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, TabService):
         return dp.can_run()
 
     def on_manufacturer(self, mfr):
+        self._pad_sync()
         if getattr(self, "_visible", False):
             self._schedule_poll()
         else:
@@ -148,8 +149,12 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, TabService):
             self._footer_now("idle")
         self._poll_on_show()
 
+    def _pad_rig(self):
+        return dp, "dp", {}
+
     def on_close(self):
         self._stopped = True
+        self._pad_stop()
         self._cancel_poll()
 
     def _picked(self):

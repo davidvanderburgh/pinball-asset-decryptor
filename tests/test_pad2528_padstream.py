@@ -140,6 +140,15 @@ def test_a_wpc_game_names_its_coils_except_the_flippers():
     assert sorted(feel("cgc", {}, a, b)[1]) == ["flipper", "sling"]
 
 
+def test_pulp_fictions_numbered_coils_are_felt():
+    t = {"switches": [sw(16, "LEFT KICKER"), sw(18, "RIGHT KICKER")]}
+    a = {"switches": {}, "coils": {"fires": {"coil 0": 1, "coil 11": 1}}}
+    hit = {"switches": {"16": 1}, "coils": {"fires": {"coil 0": 2, "coil 11": 1}}}
+    trough = {"switches": {}, "coils": {"fires": {"coil 0": 2, "coil 11": 2}}}
+    flip = {"switches": {}, "coils": {"fires": {"coil 0": 2, "coil 11": 2, "coil 17": 1}}}
+    assert feel("cgcpf", t, a, hit, trough, flip) == [[], ["sling"], ["kick"], ["flipper"]]
+
+
 def test_the_shaker_runs_as_long_as_it_is_on():
     a = {"switches": {}, "coils": {"fires": {}, "on": []}}
     b = {"switches": {}, "coils": {"fires": {}, "on": ["shakerMotor"]}}

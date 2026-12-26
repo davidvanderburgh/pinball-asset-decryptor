@@ -701,6 +701,9 @@ class ImageRow:
     kept_confirm_spec: str = ""
     remake_music: bool = False
     remake_confirm: bool = False
+    #: PAD-2500: the folders this game had on the loaded multi-boot, newest first (American Pinball, Pinball
+    #: Brothers): a new version's folder has a new name, and its settings and scores go on from these.
+    was: list = field(default_factory=list)
 
 
 #: HOW A RANDOM CARD PICKS (David, 2026-09-11: "so is it truly random if it is
@@ -3444,6 +3447,19 @@ def _jjp_build_args(form):
     return args
 
 
+def was_args(form):
+    """``--was N=NAME[,OLDER]`` for each game that was on the loaded multi-boot, whatever file it has now."""
+    if not backend_for(form).carries_names:
+        return []
+    out = []
+    for img, _path, ri, mi in form_trees(form):
+        row = form.images[ri]
+        was = getattr(row if mi is None else row.members[mi], "was", ())
+        if img and was:
+            out += ["--was", "%d=%s" % (img, ",".join(was))]
+    return out
+
+
 def _bof_build_args(form):
     """``mkbofmulti.py build``: image 0's .fun as it is, every other image as
     a delta against it, the menu and the hook (PAD-342) - the BOF twin of
@@ -3476,6 +3492,7 @@ def _bof_build_args(form):
     args += test_entry_args(form)
     args += editions_args(form)          # PAD-1325: a Spike 3 card of editions
     args += own_scores_args(form) + hiscores_args(form)   # PAD-2088 tables, PAD-2148 own stores
+    args += was_args(form)
     if form_compact(form):
         args += ["--layout", "store"]    # PAD-2148: a file the trees share kept once
     if any(subtitles):
@@ -5590,7 +5607,7 @@ def rows_from_inspect(info):
                        # guessed from a file name
                        version=(im.get("version") or "").strip(),
                        own_scores=(im.get("own_scores") or "").strip(),
-                       hiscores=hiscores_from_card(im),
+                       hiscores=hiscores_from_card(im), was=list(im.get("was") or []),
                        modes=(im.get("modes") or "").strip())
         if im.get("art_source"):
             row.art, row.art_video, row.art_time = \

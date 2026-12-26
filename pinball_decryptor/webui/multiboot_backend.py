@@ -122,6 +122,14 @@ class MultibootBackend:
     #: share one settings folder.  False where every game has a folder of its
     #: own already, or keeps scores in a chip or folder of its own
     own_stores: bool = False
+    #: PAD-2500: My machines' Update swaps this maker's new version into a multi-boot
+    machine_update: bool = False
+    #: the first game is the version installed on the machine (Dutch Pinball): its file only says which
+    first_installed: bool = False
+    #: the machine reads the version off the file's name, and wants one it has not got (Dutch Pinball)
+    name_says_version: bool = False
+    #: the builder is told what each game's folder was called before (--was), so an updated game keeps its scores
+    carries_names: bool = False
     #: ...and there the prices, credits, volume, coil strengths and network
     #: settings stay the machine's whichever image runs (JJP, BOF)
     cabinet_values: bool = False
@@ -387,7 +395,7 @@ STERN = MultibootBackend(
 #: draws with jjpselect itself - a native x86-64 binary - so no qemu, no
 #: rootfs, and the font is the one the selector's install put beside it.
 JJP = MultibootBackend(
-    key="jjp", label="Jersey Jack",
+    key="jjp", label="Jersey Jack", machine_update=True,
     tool_dir=_JJP, tool=_JJP + "/mkjjpmulti.py",
     media_tool=(_JJP + "/mkjjpmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_JJP + "/ensurejjpselect.sh",
@@ -440,7 +448,7 @@ JJP = MultibootBackend(
 #: file system's 4 GiB, which the plan checks.
 _BOF = "tools/bof_emu"
 BOF = MultibootBackend(
-    key="bof", label="Barrels of Fun", video_mode=True, custom_modes=True,
+    key="bof", label="Barrels of Fun", machine_update=True, video_mode=True, custom_modes=True,
     tool_dir=_BOF, tool=_BOF + "/mkbofmulti.py",
     media_tool=(_BOF + "/mkbofmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_BOF + "/ensurebofselect.sh",
@@ -492,7 +500,8 @@ BOF = MultibootBackend(
 #: (ensuredpselect.sh), the static menu also drawing the preview.
 _DP = "tools/dp_emu"
 DP = MultibootBackend(
-    key="dp", label="Dutch Pinball", video_mode=True, custom_modes=True,
+    key="dp", label="Dutch Pinball", machine_update=True, first_installed=True,
+    name_says_version=True, video_mode=True, custom_modes=True,
     tool_dir=_DP, tool=_DP + "/mkdpmulti.py",
     media_tool=(_DP + "/mkdpmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_DP + "/ensuredpselect.sh",
@@ -544,7 +553,7 @@ DP = MultibootBackend(
 #: drawing the preview.
 _SPK = "tools/spooky_emu"
 SPOOKY = MultibootBackend(
-    key="spooky", label="Spooky Pinball",
+    key="spooky", label="Spooky Pinball", machine_update=True,
     tool_dir=_SPK, tool=_SPK + "/mkspkmulti.py",
     media_tool=(_SPK + "/mkspkmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_SPK + "/ensurespkselect.sh",
@@ -622,7 +631,7 @@ def spooky_game_name(name):
 #: Every version keeps settings and scores of its own.  Nothing needs root.
 _AP = "tools/ap_emu"
 AP = MultibootBackend(
-    key="ap", label="American Pinball",
+    key="ap", label="American Pinball", machine_update=True, carries_names=True,
     tool_dir=_AP, tool=_AP + "/mkapmulti.py",
     media_tool=(_AP + "/mkapmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_AP + "/ensureapselect.sh",
@@ -668,7 +677,7 @@ AP = MultibootBackend(
 #: settings and scores of its own.  Nothing needs root.
 _PB = "tools/pbio_emu"
 PB = MultibootBackend(
-    key="pb", label="Pinball Brothers",
+    key="pb", label="Pinball Brothers", machine_update=True, carries_names=True,
     tool_dir=_PB, tool=_PB + "/mkpbmulti.py",
     media_tool=(_PB + "/mkpbmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_PB + "/ensurepbselect.sh",

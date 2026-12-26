@@ -756,13 +756,14 @@ S3 = MultibootBackend(
     flash_detail=("WHICH SD CARD? You pick it in the next dialog: Start opens "
                   "the SD-card picker the Write tab uses, and nothing is written "
                   "to any card until you have chosen one there and confirmed. "
-                  "A Spike 3 card image is 64 GB, so it needs a 64 GB card or "
-                  "bigger, and writing it takes a while. The machine's own boot "
+                  "A Spike 3 card image is 64 GB, or bigger if the first image "
+                  "was built for a bigger SD card, and the card has to be at "
+                  "least that big. Writing it takes a while. The machine's own boot "
                   "and system partitions are the first image's, unchanged: only "
                   "the games partition carries the other images and the menu."),
     build_flash_text="Build / flash card…",
     overhead_label="The menu and its pictures",
-    sizes=(("64G", "64 GB"), ("128G", "128 GB")),
+    sizes=(("64G", "64 GB"), ("128G", "128 GB"), ("256G", "256 GB")),
     fits_re=re.compile(r"fits SD\s+(\d+G)\s+card size\s+\d+:\s+(YES|NO)\s*\(spare\s+(-?\d+)\)"),
     total_re=re.compile(r"^card-size\s+(\d+)"),
     status_checks=(("card", "Card image"), ("images", "Images"),

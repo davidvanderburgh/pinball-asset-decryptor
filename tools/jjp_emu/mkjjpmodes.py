@@ -1443,8 +1443,9 @@ def played_problems(fn, m, mode_dir=None):
     return out
 
 
-def game_type_problems(modes):
-    """PAD-1512: the attract menu shows MAX_GAME_TYPES game types, each line once."""
+def game_type_problems(modes, any_game=False):
+    """PAD-1512: the attract menu shows MAX_GAME_TYPES game types, each line once. *any_game*: the platform keeps a score
+    table for a mode with no game_type too, of its best runs in any game (PAD-2491)."""
     out, seen = [], {}
     gts = [m for m in modes if (m.get("game_type") or "").strip()]
     if len(gts) > MAX_GAME_TYPES:
@@ -1462,7 +1463,7 @@ def game_type_problems(modes):
             out.append("%s: game_over without a game_type (only a game started as its game type ends with it)" % m["file"])
         st = (m.get("score_table") or "").strip()
         if st:
-            if not gt:
+            if not gt and not any_game:        # parity: PAD-2491, JJP's runtime posts a game type's games only
                 out.append("%s: score_table without a game_type (only a game started as its game type posts to it)" % m["file"])
             if st.isdigit() and not 0 <= int(st) <= 10:
                 out.append("%s: score_table %s: the table keeps 1 to 10 places" % (m["file"], st))

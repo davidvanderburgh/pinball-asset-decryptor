@@ -227,7 +227,7 @@ card you start from matters:
   its own settings, audits and high scores already ticked. Give each copy
   its own title so the menu tells them apart.
 - **Copies of one image** take no extra room on the card with **Compact
-  build**. (Spike 2 only.) Jersey Jack and Barrels of Fun take the same
+  build** (Spike 2 only). Jersey Jack and Barrels of Fun take the same
   game twice as well, at its full size. The other platforms take each
   version once.
 
@@ -327,7 +327,7 @@ The tab takes the stock version plus more builds of the game, and **Build update
 - All the builds share one set of settings and scores, carried over from the version you switched from.
 - If anything goes wrong, the machine starts the stock version.
 - **When a new version comes out,** press **Update to** on the machine's row in **My machines**. It writes a new
-  update beside the old one, with the new version in it. Your other games, titles, pictures and menu settings stay.
+  update beside the old one, with the new version in it, and your other games, titles, pictures and menu settings stay.
   Install the new stock version on the machine first.
 - To take the menu away, Version Select another version and Delete the menu's version and its builds.
 

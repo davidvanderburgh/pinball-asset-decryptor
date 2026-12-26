@@ -9824,7 +9824,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     own_clips = [] if _is_spike3(disk_f) else _clip_modes.records(assets_dir)
     # PAD-2440: the clips shown without the game's zoom (Video tab, Full frame), a list in the game program
     from . import clip_full_frame as _clip_full
-    # parity: Godzilla's zooming clip player is a Spike 2 program
+    # parity: dispatch, Spike 3 puts the list in its 64-bit program in spike3_write (PAD-2508)
     full_job = None if _is_spike3(disk_f) else _clip_full.job(assets_dir, log)
     if full_job is not None and not full_job.names and not _full_frame_on_card(disk_f, parts):
         full_job = None                     # nothing ticked, and nothing of ours on the card to take off

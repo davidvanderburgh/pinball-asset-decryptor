@@ -157,7 +157,7 @@ def test_longer_sound_texts_name_both_limits():
     # and the SD card size tip says what is past the 2 GB one sound bank holds
     # (PAD-606: extra banks), and that a build too big for the games partition
     # is refused before the card image is written
-    tip = dict(HELP_CONTENT["Write"])["SD card size (Stern Spike 2)"]
+    tip = dict(HELP_CONTENT["Write"])["SD card size (Stern Spike 2 and Spike 3)"]
     assert "2 GB the game can open in one sound bank go into extra banks" in tip
     assert "Before anything is written to the card image" in tip
     assert "refused" in tip

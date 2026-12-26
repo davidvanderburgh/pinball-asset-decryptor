@@ -111,9 +111,9 @@ if [ $VISIBLE = 1 ]; then
     DISP=${DISPLAY:-:0}
 else
     DISP=$PB_DISPLAY
-    # A display lock left by a killed Xvfb refuses the next one.
+    # A display lock left by a killed Xvfb refuses the next one (its number may be another program's by now).
     LOCK=/tmp/.X${DISP#:}-lock
-    if [ -f "$LOCK" ] && ! kill -0 "$(tr -dc 0-9 < "$LOCK")" 2>/dev/null; then rm -f "$LOCK"; fi
+    if [ -f "$LOCK" ] && ! grep -aq 'Xvf[b]' "/proc/$(tr -dc 0-9 < "$LOCK")/cmdline" 2>/dev/null; then rm -f "$LOCK"; fi
     setsid -f env PB_MARK="$PB_RIG" Xvfb -nolisten tcp "$DISP" -screen 0 ${W}x${H}x24 \
         < /dev/null > "$PB_RIG/xvfb.log" 2>&1
     # PAD-Runtime's Xvfb listens only on its abstract socket.

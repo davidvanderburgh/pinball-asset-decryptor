@@ -152,6 +152,7 @@
  "card_sha256": "e72fcdfc911ce672e3b691c6720fcea4f0caa8fcdff20a6613fc3a358b28609a",
  "program_sha256": "e0fa423126755371679994fcb4af493774edc680eeebff0b922fcdae942ecfce",
  "program_size": 4273962,
+ "rgb_lamps": [],
  "sound_ids": {
   "fx_ball_save": 107,
   "fx_bell_one_hundred_point": 61,

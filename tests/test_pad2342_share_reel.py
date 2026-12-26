@@ -268,8 +268,11 @@ def test_makers_that_cannot_read_a_card_say_so(project):
     from pinball_decryptor.plugins.stern.manufacturer import SternManufacturer
     assert _mfr("jjp").find_stock_card(str(project), []) is None
     m = SternManufacturer()
-    m.set_era("spike3")
+    m.set_era("spike1")
     assert m.find_stock_card(str(project), []) is None and m.stock_clips(str(project), "x", [], "") == {}
+    # PAD-2508: a Spike 3 project is looked for as a Spike 2 one is ("" = could, found none)
+    m.set_era("spike3")
+    assert m.find_stock_card(str(project), []) == ""
 
 
 # -------------------------------------------------------------------------------------------------------- the video

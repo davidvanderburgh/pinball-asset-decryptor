@@ -9,6 +9,8 @@
 #include <unistd.h>
 
 #define PM_PATH 96
+#define PM_MAX 8
+static struct { int game, whole; } PR;                            /* practice (pbmodes.h) */
 typedef struct { char title[48]; int on, run_up; long total; } pm_mode_t;
 static struct {
     volatile int32_t att_up, gt_table, gt_lit, gt_nrow, gt_ask;
@@ -34,6 +36,41 @@ static void pm_start(int i, const char *why) { (void)why; started = i; PM.m[i].o
 static double T = 100;
 static void frame(int in_game, int l, int r) { gt_tick(in_game, 0, l, r, T); T += 0.05; }
 static void tap(int l, int r) { frame(0, l, r); frame(0, 0, 0); }
+
+/* PAD-2491: two modes with a table and no game type */
+static void run(int m, int player, long total) { PM.m[m].run_up = player; PM.m[m].total = total; gt_ran(m); }
+static int tables(void)
+{
+    memset(&GT, 0, sizeof GT); memset(&S, 0, sizeof S);
+    CK(gt_cfg("scores", "Hunt", 1) && gt_cfg("table", "2 45 8 hunt", 1));
+    CK(gt_cfg("type", "RUSH", 4));
+    CK(gt_cfg("scores", "Dive", 5) && gt_cfg("table", "3 45 8 dive", 5));
+    CK(GT.n == 1 && GT.ntab == 2 && GT.any && GT.t[0].pm == 4 && !GT.t[0].places && GT.t[GT_MAX + 1].places == 3);
+    gt_load();
+    CK(gt_game_start(0) == 0);
+    run(1, 1, 5000); run(1, 1, 3000); run(5, 1, 800); run(4, 1, 99999); run(1, 2, 60); run(5, 2, 900);
+    gt_game_end(T);
+    CK(GT.nmade == 2 && GT.made[0].n == 2 && GT.made[1].n == 2);  /* once a player, for both places */
+    frame(0, 0, 0); CK(!strcmp(S.gt_whose, "PLAYER 1 - PLACE 1"));
+    for (int i = 0; i < 3; i++) tap(1, 1);
+    frame(0, 0, 0); CK(!strcmp(S.gt_whose, "PLAYER 2 - PLACE 1"));
+    for (int i = 0; i < 3; i++) tap(1, 1);
+    CK(!GT.nmade && S.gt_table == GT_MAX + 1 && S.gt_lit == 1 && S.gt_row[0].v == 5000 && S.gt_row[1].v == 60);
+    T += 9; frame(0, 0, 0); CK(S.gt_table == GT_MAX + 2 && S.gt_lit == 0 && S.gt_row[0].v == 900 && S.gt_row[1].v == 800);
+    T += 9; frame(0, 0, 0); CK(!S.gt_table && !gt_up());
+    int seen[2] = {0, 0};                                         /* both get their turns, with attract between them */
+    for (int i = 0, was = 0; i < 6000; i++, was = S.gt_table) {
+        frame(0, 0, 0);
+        if (S.gt_table && !was) seen[S.gt_table - GT_MAX - 1]++;
+    }
+    CK(seen[0] >= 4 && seen[1] >= 4);
+    PR.game = 1; gt_game_start(0); run(1, 1, 9000); gt_game_end(T); CK(!GT.nmade);        /* practice posts nothing */
+    PR.game = 0; gt_game_start(0); run(1, 1, 5600); run(1, 2, 8000); run(1, 3, 70); gt_game_end(T);
+    CK(GT.nmade == 2);                                            /* the third is off the table before it is asked for */
+    frame(0, 0, 0); CK(!strcmp(S.gt_whose, "PLAYER 1 - PLACE 2"));
+    frame(1, 0, 0); CK(!GT.nmade && !gt_up() && GT.t[GT_MAX].row[0].v == 8000 && GT.t[GT_MAX].row[1].v == 5600);
+    return 0;
+}
 
 int main(void)
 {
@@ -67,7 +104,7 @@ int main(void)
     gt_game_end(T);
     CK(GT.nmade == 2 && gt_up());
     frame(0, 0, 0);
-    CK(S.gt_ask == 1 && !strcmp(S.gt_whose, "PLAYER 1 - PLACE 1") && !strcmp(S.gt_who, "[A]  -  -"));
+    CK(S.gt_ask == 1 && !strcmp(S.gt_whose, "PLAYER 1 - PLACE 2") && !strcmp(S.gt_who, "[A]  -  -"));
     tap(0, 1); CK(!strcmp(S.gt_who, "[B]  -  -"));
     tap(1, 1); CK(!strcmp(S.gt_who, "B  [B]  -"));
     tap(1, 0); tap(1, 0); CK(!strcmp(S.gt_who, "B  [<]  -"));
@@ -101,6 +138,7 @@ int main(void)
 
     /* attract_champions = off: only right after a place was made */
     GT.quiet = 1; T += 500; frame(0, 0, 0); CK(!S.gt_table);
+    if (tables()) return 1;
     printf("ok\n");
     return 0;
 }

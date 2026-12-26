@@ -801,7 +801,31 @@ def _colour_pass(output_path, original_path, assets_dir, log, key_source, vol=No
                             % e) from None
 
 
-def _check_room(reader, grow_jobs, godot, menu, sounds, mplan, mremove):
+def _refused(step, why):
+    """The :class:`PipelineError` for a build too big for its card; the app offers the bigger SD
+    card its *refusal* names."""
+    err = PipelineError(step, why)
+    err.refusal = getattr(why, "refusal", None)
+    return err
+
+
+def _grow_card(output_path, original_path, key_source, log, cancel):
+    """PAD-2509: make the copied card the SD card size the build is for, if that is bigger than
+    its own. A copy that could not be grown is thrown away. Returns the size, or ``None``."""
+    from . import spike3_card_size as S
+    try:
+        size = S.target_for(original_path)
+        if size:
+            S.expand_image(output_path, size, key_source, log, cancel)
+        return size
+    except S.Cancelled:
+        raise _Cancelled() from None
+    except S.CardSizeError as e:
+        _discard(output_path)
+        raise PipelineError("Write card", str(e)) from None
+
+
+def _check_room(reader, grow_jobs, godot, menu, sounds, mplan, mremove, original=None):
     """PAD-2380: refuse a build that can't fit the card, before the card (62 GB) is copied."""
     from . import spike3_modes, spike3_room
     jobs = list(grow_jobs or [])
@@ -816,9 +840,9 @@ def _check_room(reader, grow_jobs, godot, menu, sounds, mplan, mremove):
         return
     why = spike3_room.check_build(
         reader, jobs, mplan.files() if mplan is not None else (),
-        spike3_modes.MODE_DIR if mplan is not None or mremove else "")
+        spike3_modes.MODE_DIR if mplan is not None or mremove else "", original=original)
     if why:
-        raise PipelineError("Encode", why)
+        raise _refused("Encode", why)
 
 
 def write_card(original_path, assets_dir, output_path, log=None,
@@ -966,9 +990,14 @@ def write_card(original_path, assets_dir, output_path, log=None,
         n_project = godot.n_project if godot is not None else 0
         from . import clip_modes
         own_recs = clip_modes.records(assets_dir)       # PAD-2000: modes' own copies of shared clips
+        from . import clip_full_frame
+        full_job = clip_full_frame.job(assets_dir, log)     # PAD-2508: the clips shown without the game's zoom
+        if full_job is not None and not full_job.names and not _full_frame_on_card(reader, menu):
+            full_job = None             # nothing ticked, and nothing of ours on the card to take off
         from . import pokemon_dex
         pools = pokemon_dex.load(assets_dir)            # PAD-2177: they go into the program
         if not writes and not sounds and not (grow_plan or {}).get("jobs") and not own_recs \
+                and full_job is None \
                 and godot is None and mplan is None and not mremove and menu is None \
                 and not pools and not allow_empty \
                 and engine._shader_colour_profile(assets_dir) is None:
@@ -977,7 +1006,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 "this project differs from the card it was extracted from.")
         check()
         if _set is None:
-            _check_room(reader, (grow_plan or {}).get("jobs"), godot, menu, sounds, mplan, mremove)
+            _check_room(reader, (grow_plan or {}).get("jobs"), godot, menu, sounds, mplan, mremove,
+                        original_path)
             # the card is copied with the OS's own copy, on a thread of its own
             _write_record(output_path, original_path, complete=False)
             copier = _Copier(original_path, output_path, key_source)
@@ -985,6 +1015,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
         phase(3)  # Write card
         if _set is None:
             copier.wait(log, progress, check)
+            card_size = _grow_card(output_path, original_path, key_source, log, cancel_fn)
             out = spike3_card.open_games(output_path, writable=True,
                                          key_source=key_source)
         else:
@@ -1001,17 +1032,20 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 jobs += mplan.jobs        # the title's scenes the modes' screens and clips rewrite
             if menu is not None:
                 jobs.append(menu.job)     # PAD-1325: the game program, its menu grown
-            if own_recs:
+            if own_recs or full_job is not None:
+                # PAD-2508: the Full frame clips' list goes in the same program
                 # PAD-2000: a mode's own copy of a clip it shares - its references in the game
                 # program (menu-grown or stock) moved to the copy's name, the copy in the bank
                 try:
                     own_jobs = own_clip_jobs(out_reader, assets_dir, own_recs, menu, mplan,
                                              (grow_plan or {}).get("jobs") or [],
-                                             os.path.join(work, "own_clips"), log)
+                                             os.path.join(work, "own_clips"), log, full=full_job)
                 except RuntimeError as e:
                     raise PipelineError("Write card", str(e)) from None
-                for rel, src in own_jobs:
-                    jobs = [j for j in jobs if j[0].lstrip("/") != rel.lstrip("/")] + [(rel, src)]
+                if full_job is not None:
+                    _full_frame_music(mplan, full_job)
+                for rel, own_src in own_jobs:
+                    jobs = [j for j in jobs if j[0].lstrip("/") != rel.lstrip("/")] + [(rel, own_src)]
             for p in sounds:
                 if p.staged:
                     jobs.append((p.card_path.lstrip("/"), p.staged))
@@ -1100,8 +1134,9 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 from . import spike3_room
                 if e.need is None or e.avail is None:
                     raise PipelineError("Write card", str(e)) from None
-                raise PipelineError("Write card", spike3_room.refusal(
-                    e.need, e.avail, sorted(e.items, reverse=True))) from None
+                raise _refused("Write card", spike3_room.refusal(
+                    e.need, e.avail, sorted(e.items, reverse=True), reader=reader,
+                    original=original_path)) from None
             if grown < len(jobs):
                 raise PipelineError(
                     "Write card",
@@ -1120,7 +1155,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 raise PipelineError("Write card", "Modes: %s, so this card is not complete."
                                     % e) from None
         _write_record(output_path, original_path, complete=True,
-                      counts=(n_audio, n_video, n_image, n_text), send_ranges=send_ranges)
+                      counts=(n_audio, n_video, n_image, n_text), send_ranges=send_ranges,
+                      card_size=card_size)
         _stock_words(output_path, original_path, assets_dir, log, key_source,
                      dex_carried=bool(getattr(mplan, "dex_file", "")))
         _colour_pass(output_path, original_path, assets_dir, log, key_source)      # PAD-2149
@@ -1250,58 +1286,129 @@ def write_overrides(original_path, assets_dir, out_dir, log=None, progress=None,
     return staged
 
 
-def own_clip_jobs(reader, assets_dir, records, menu, mplan, grow_jobs, work, log):
+def _program_of(reader, menu):
+    """``(path under /games, bytes)`` of the game program a Write puts on the card: *menu*'s
+    grown one, else the card's. ``(None, None)`` when it can't be read."""
+    from . import spike3_modes
+    if menu is not None:
+        with open(menu.staged, "rb") as f:
+            return menu.rel, f.read()
+    try:
+        state, target = spike3_modes.card_state(reader)
+        node = (spike3_modes.game_program(reader, target)
+                if target and state in ("stock", "modes") else None)
+    except Exception:                                   # noqa: BLE001 - an unreadable link
+        node = None
+    if node is None:
+        return None, None
+    rel = target[len("/games/"):] if target.startswith("/games/") else target.lstrip("/")
+    return rel, bytes(reader.read_file_bytes(node))
+
+
+def _full_frame_on_card(reader, menu):
+    """PAD-2508: does the card's program already carry a list of clips shown without their zoom
+    (:mod:`.clip_full_frame`, a card this app built)?"""
+    from . import clip_full_frame as CFF
+    raw = _program_of(reader, menu)[1]
+    try:
+        return raw is not None and CFF.find(raw).patched
+    except CFF.FullFrameError:
+        return False
+
+
+def _program_lists(raw, job, full):
+    """The game program *raw* with *job*'s own clip names (PAD-2000) and *full*'s Full frame list
+    (PAD-2508), both in ONE read-only segment: a program has room for two at most, and the
+    operator menu's rows may have taken one. ``None`` when nothing changed. Either may be None;
+    one that can't go in says why and leaves the other alone."""
+    from . import clip_full_frame as CFF, menu_settings as MS
+    buf, blob, base_va, changed = bytearray(raw), b"", None, False
+    try:
+        base_va = MS._wide_append_segment(bytearray(raw), b"\0")       # where the names will be
+    except Exception as e:                                  # noqa: BLE001 - never fail a Write over it
+        no_room = "the game program could not be changed for them (%s)" % e
+    if job is not None:
+        if base_va is None:
+            job.fail(no_room)
+        else:
+            try:
+                plan = job.plan_program(raw, base_va)
+                for off, b in plan.writes:
+                    buf[off:off + len(b)] = b
+                blob, changed = bytes(plan.blob or b""), bool(plan.writes)
+            except Exception as e:                          # noqa: BLE001 - as above
+                job.fail("the game program could not be changed for them (%s)" % e)
+                buf = bytearray(raw)
+    if full is not None:
+        if base_va is None and full.names:
+            full.fail(no_room)
+        else:
+            blob += bytes(-len(blob) % 4)
+            try:
+                writes, mine = CFF.plan(bytes(buf), full.names, (base_va or 0) + len(blob))
+            except CFF.FullFrameError as e:
+                full.fail(str(e))
+            else:
+                for off, b in writes:
+                    buf[off:off + len(b)] = b
+                blob, changed = blob + mine, changed or bool(writes)
+                full.done(bool(writes))
+    if not changed:
+        return None
+    if blob and MS._wide_append_segment(buf, blob) != base_va:
+        raise RuntimeError("the game program's added segment moved")
+    return bytes(buf)
+
+
+def _full_frame_music(mplan, full):
+    """PAD-2508: *full*'s list in the music modes' program too, which runs in the stock one's place."""
+    from . import clip_full_frame as CFF
+    path = getattr(mplan, "program", "")
+    if not path or not full.ok:
+        return
+    with open(path, "rb") as f:
+        raw = f.read()
+    mine = CFF.Job(full.names, lambda text, level="info": full.log(text, level) if level == "warning" else None)
+    new = _program_lists(raw, None, mine)
+    if new is not None:
+        with open(path, "wb") as f:
+            f.write(new)
+
+
+def own_clip_jobs(reader, assets_dir, records, menu, mplan, grow_jobs, work, log, full=None):
     """PAD-2000: the files a Spike 3 Write puts on whole for the modes' own copies of shared
     clips (*records*, :func:`.clip_modes.records`): the game program (*menu*'s grown one, else
-    the card's) with each copy's mode pointed at its name, the new names in a read-only segment
-    of their own, then each bank that gains a copy and the copy's file. ``[]`` when no copy can
-    be made (the log says why). Raises RuntimeError when a copy whose program part is planned
-    can't get its bank entry, so no mode names a clip the card lacks."""
+    the card's) with each copy's mode pointed at its name, the new names in a read-only segment,
+    then each bank that gains a copy and the copy's file. PAD-2508: *full*, the Full frame clips'
+    :class:`.clip_full_frame.Job`, goes in the same program. ``[]`` when nothing can be made (the
+    log says why). Raises RuntimeError when a copy whose program part is planned can't get its
+    bank entry, so no mode names a clip the card lacks."""
     from types import SimpleNamespace
-    from . import clip_modes, engine, menu_settings as MS, spike3_modes
-    job = engine._own_clip_job(reader, assets_dir, records, log)
-    if job is None:
+    from . import engine
+    job = engine._own_clip_job(reader, assets_dir, records, log) if records else None
+    if job is None and full is None:
         return []
-    rel = raw = None
-    if menu is not None:
-        rel = menu.rel
-        with open(menu.staged, "rb") as f:
-            raw = f.read()
-    else:
-        try:
-            state, target = spike3_modes.card_state(reader)
-            node = (spike3_modes.game_program(reader, target)
-                    if target and state in ("stock", "modes") else None)
-        except Exception:                                   # noqa: BLE001 - an unreadable link
-            node = None
-        if node is not None:
-            rel = target[len("/games/"):] if target.startswith("/games/") else target.lstrip("/")
-            raw = bytes(reader.read_file_bytes(node))
+    rel, raw = _program_of(reader, menu)
     out = []
     if raw is None:
-        job.fail("the card's game program could not be read")
+        for j in (job, full):
+            if j is not None:
+                j.fail("the card's game program could not be read")
     else:
-        buf = bytearray(raw)
-        try:
-            base_va = MS._wide_append_segment(bytearray(raw), b"\0")   # where the names will be
-            plan = job.plan_program(raw, base_va)
-            for off, b in plan.writes:
-                buf[off:off + len(b)] = b
-            if plan.blob and MS._wide_append_segment(buf, plan.blob) != base_va:
-                raise ValueError("the names' segment moved")
-        except Exception as e:                              # noqa: BLE001 - never fail a Write over it
-            job.fail("the game program could not be changed for them (%s)" % e)
-        if job.done and plan.writes:
+        new = _program_lists(raw, job, full)
+        if new is not None:
             os.makedirs(work, exist_ok=True)
             staged = os.path.join(work, "game_program")
             with open(staged, "wb") as f:
-                f.write(bytes(buf))
+                f.write(new)
             out.append((rel, staged))
+    if job is None:
+        return out
     modes = SimpleNamespace(replaced=[(r.lstrip("/"), s) for r, s in (mplan.jobs if mplan else [])
                                       if r.endswith("/scene.radium")])
     files = engine._own_clip_files(reader, job, assets_dir, work, modes, {}, list(grow_jobs), log)
     if files is None:
-        return []
+        return out              # no copy was made: the program has the Full frame list, or is not here
     return out + list(files["replaced"]) + list(files["new"])
 
 
@@ -1347,7 +1454,8 @@ def written_by_file(reader, written):
     return {p: [[int(a), int(b)] for a, b in engine._merge_ranges(rr)] for p, rr in sorted(out.items())}
 
 
-def _write_record(output_path, original_path, complete, counts=None, send_ranges=None):
+def _write_record(output_path, original_path, complete, counts=None, send_ranges=None,
+                  card_size=None):
     """The build record beside the card (engine.BUILD_MANIFEST_SUFFIX).  Its
     fresh ``build_id`` is what tells the Spike 3 card store this card from
     the last build under the same name (tools/spike3_emu/s3store.py
@@ -1367,6 +1475,8 @@ def _write_record(output_path, original_path, complete, counts=None, send_ranges
         rec["counts"] = dict(zip(("audio", "video", "image", "text"), counts))
     if send_ranges is not None:
         rec["send_ranges"] = send_ranges
+    if card_size:
+        rec["card_size"] = card_size            # PAD-2509: grown for a bigger SD card
     try:
         engine._write_build_manifest(output_path, rec)
     except OSError:
@@ -1510,6 +1620,12 @@ class Spike3WritePipeline(BasePipeline):
                                 "secure SD-card image.")
         # PAD-1531: say who the card lets in over the network, before anything is built
         ssh_card.say_who_gets_in(self.original_path, config, self._log, key_source=self.key_source)
+        try:
+            # PAD-2509: a bigger SD card this card or this computer can't do, said before the work
+            from . import spike3_card_size
+            spike3_card_size.preflight(self.original_path, None)
+        except spike3_card_size.CardSizeError as e:
+            raise PipelineError("Detect", str(e)) from None
         self._check_cancel()
         try:
             counts = write_card(self.original_path, self.assets_dir,
@@ -1525,6 +1641,9 @@ class Spike3WritePipeline(BasePipeline):
             _discard(self.output_path)
             self._check_cancel()
             raise PipelineError("Write card", "Cancelled.")
+        except PipelineError as e:
+            self.card_size_refusal = getattr(e, "refusal", None)
+            raise
         except Spike3KeyError as e:
             raise PipelineError("Stage", str(e))
         except engine.NothingToWrite as e:

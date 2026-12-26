@@ -8207,7 +8207,8 @@ class MultibootPanel:
         "How full the new card's games partition gets - measured inside the "
         "card images themselves. The first image's games are already there; "
         "every other image costs its own games. The gray band is the menu. The "
-        "card image is the same size as the first one (64 GB).")
+        "card image is the same size as the first one: 64 GB, or bigger if "
+        "you built that one for a bigger SD card on the Write tab.")
     #: ...and on a Spooky Pinball game (PAD-980).
     ABOUT_TIP_SPK = ("Builds ONE update of the game's own kind (a .scooby, a "
                      ".beetlejuice, a .looney, an .ed, a tcm or code .pkg) that "
@@ -12446,8 +12447,10 @@ class MultibootPanel:
         scores of its own - custom modes change the scoring, so that is the
         right answer for nearly every such image - and after that the tick is
         the owner's: a later plan never ticks it again."""
-        # parity: only Spike 2's card tool reports each image's modes
-        if self._backend.key != "stern":
+        # parity: only the Stern card tools can give one image a score table of its own
+        # (--own-scores). Most other makers' versions keep their own scores anyway; JJP
+        # and Barrels of Fun versions share one set, with nothing to tick
+        if self._backend.key not in ("stern", "s3"):
             return
         form = self.form()
         found = {}

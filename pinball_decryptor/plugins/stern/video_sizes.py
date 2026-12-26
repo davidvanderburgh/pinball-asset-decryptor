@@ -5,7 +5,7 @@ Simon: "We need to make a decision about video soon - can it be brought in highe
 is the same override and warnings - VERY unlikely someone should ever bring in a video - but there could be a
 table that zooms into a video so it may be important."
 
-A Spike 2 scene plays its clips in a ``Video`` component: a box (``w`` x ``h``, the clip's own size on every
+A Spike 2 or Spike 3 scene plays its clips in a ``Video`` component: a box (``w`` x ``h``, the clip's own size on every
 stock clip - 626 clips 1360x768, 32 of 520x294 on Godzilla 1.16) on a node the scene can zoom.  Godzilla's main
 in-game player (nearly every clip) zooms to 1.32x, the city maps to 1.42x, the attract player not at all.  So, as
 for pictures (:mod:`picture_sizes`), a replacement goes on at the most the game shows its slot: the box times the
@@ -13,6 +13,9 @@ player's biggest zoom (an upper bound: the clips share a player, so which one pl
 told), with the Scenes tab's layout on, never enlarged past the user's own file, and never past what the machine's
 decoder plays - the i.MX6's VPU decodes H.264 up to 1920x1088; a clip above it plays its sound over a black
 picture.  The clip keeps the slot's shape (the game draws it in the box).
+
+Spike 3 (PAD-2508, every scene of the nine newest cards read): 1360x768 boxes are zoomed 1.412x, which only fits
+them to the 1920x1080 screen; Fallout LE plays 1920x1080 clips at up to 1.35x.  A clip no scene plays can't be measured.
 
 A clip no bigger than its slot is converted to the slot's size, exactly as before.
 

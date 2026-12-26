@@ -351,7 +351,7 @@ def _dp(*path):
 
 def _dp_on(*path):
     o = _dp(*path)
-    return o is not None and bool(o.is_active())
+    return o is not None and bool(o.is_active)      # a property in the game's dp framework, not a call
 
 
 def _tbl_status(game):
@@ -408,8 +408,8 @@ def _tbl_saucer_off(o, h):
         yield o, "saucer_started_characters", True
 
 
-def _tbl_rug(h, o, a):          # the rug is all the way out: this hit starts its mode
-    return ("RugMode",) if o.is_active() and o.position >= 1.0 else ()
+def _tbl_rug(h, o, a):          # the rug is all the way out and the ball went under it (lock): its mode starts
+    return ("RugMode",) if o.is_active and o.position >= 1.0 and a[0].lock else ()
 
 
 GATES = {

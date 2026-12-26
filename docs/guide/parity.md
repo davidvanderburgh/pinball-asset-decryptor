@@ -38,7 +38,7 @@ The last row is how much of what could apply each platform has.
 | Test Card | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Attract | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Video Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Video Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Play Options | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Start Menu | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Network | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
@@ -88,7 +88,7 @@ The last row is how much of what could apply each platform has.
 | Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Callouts by voice | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Translate | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
-| See it in the game | ✓ | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| See it in the game | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Watch a Blocks mode run | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Split Flipper Battle | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
@@ -139,7 +139,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 82% | 83% | 31% | 69% | 17% | 83% | 81% | 54% | 82% | 17% | 86% | 95% | 100% | 60% | 91% | 17% | 38% |
+| **Share of what applies** | 82% | 83% | 31% | 69% | 17% | 83% | 81% | 56% | 82% | 17% | 86% | 95% | 100% | 60% | 91% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 
@@ -193,6 +193,7 @@ Why a cell is · (can't apply there):
 - **Animated pictures** (CGC, DP, JJP, Pedretti, PB, Spike 1): they play in a layout file of the game, and these games have none.
 - **See it in the game** (Spike 1): a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it is, without the project's edits.
 - **See it in the game** (CGC): a Chicago Gaming game's modes can only play the game's own sounds, so they can't play a file of your own.
+- **See it in the game** (Pedretti): a Pedretti game's modes can only play the game's own sounds, so they can't play a file of your own.
 
 Ticked, with more on the way:
 

@@ -220,6 +220,7 @@ def _pedretti(cls, SM):
 
     def try_it(self):
         """The picked update in the Emulate tab with these modes in it -> True when the start was handed over."""
+        from ..plugins.pedretti import video_modes as VM
         from . import emulate_pedretti_core as ped
         label = self._pgm_need()
         name = SM.display_name(label)
@@ -241,9 +242,10 @@ def _pedretti(cls, SM):
         base = self._pgm_try_base()
         shutil.rmtree(base, ignore_errors=True)
         try:
+            # with the project's video mode beside them, as Write puts it
             mk.build(SM.title_dir(label), SM.load_port(label), os.path.join(project, *mk.PP.split("/")),
-                     os.path.join(base, "pp"))
-        except (mk.Refused, OSError) as e:
+                     os.path.join(base, "pp"), VM.pack(project, mk)[1])
+        except (mk.Refused, VM.VideoModeError, OSError) as e:
             raise ValueError(str(e)) from None
         self.window.select_tab("emulate_pedretti")
         return bool(emu.launch_file(update, mods_dir=base))

@@ -589,7 +589,8 @@ class WebWindow:
             # PAD-1674 JJP (the custom modes runtime carries the engine; a title's video modes sit in its mode folder),
             # PAD-1675 Spooky (its runtimes load the engine as a native library)
             # PAD-2119: and every other platform the engine delivers to: Pinball Brothers (pb_modes), Barrels of Fun,
-            # Dutch Pinball, American Pinball, Chicago Gaming and Stern Spike 1 (video_modes)
+            # Dutch Pinball, American Pinball, Chicago Gaming, Pedretti and Stern Spike 1
+            # (video_modes)
             "Video Modes": self.video_modes_on(mfr),
             # PAD-1204: the play options ride it too, and keep Insider Connected
             "Play Options": g("modes"),

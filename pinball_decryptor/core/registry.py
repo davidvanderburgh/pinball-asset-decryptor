@@ -190,7 +190,8 @@ class Capabilities:
     # PAD-2119: the Video Modes tab on a maker with no mode maker of its own, where the video mode engine still
     # delivers: Barrels of Fun, Dutch Pinball and American Pinball (the tab's "Make the machine's files", from the
     # game's own update or package: core/video_mode/deliver.py), Chicago Gaming (its Write builds the project's video
-    # modes into the card: plugins/cgc/video_modes.py) and Stern Spike 1 (its Write grows the game program by one:
+    # modes into the card: plugins/cgc/video_modes.py), Pedretti (its Write puts the project's into the Arabian Nights
+    # update: plugins/pedretti/video_modes.py) and Stern Spike 1 (its Write grows the game program by one:
     # plugins/stern/spike1_video_modes.py). Never ``modes``: that one also gates Stern Spike 2's Attract, Play
     # Options, Service Menu and Expression Lights tabs, and the Modes tab.
     video_modes: bool = False

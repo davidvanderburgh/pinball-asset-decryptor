@@ -74,7 +74,21 @@ GEOMETRY = {
     # Jetsons: a dot display of 32 x 8 character cells; the panel is two lines of it
     "pinheck": {"size": (128, 32), "panels": _panels(0.0, 100.0, 25.0, 0.0, 37.5, 75.0),
                 "texts": _rows((0, 0, 100, 50), (0, 50, 75, 50), (75, 50, 25, 50))},
+    # Stern Spike 3 (PAD-2507): the mode's own panel and words, drawn on a 1360 x 768 stage; the places are measured
+    # from each mode's screen (plugins/stern/mode_boxes.py), these are the app's 640 x 160 panel's
+    "spike3": {"size": (1360, 768), "panels": _panels(26.47, 47.06, 20.83, 26.04, 26.04, 26.04),
+               "texts": _rows((4.69, 17.6, 90.62, 57.5), (3.12, 117.5, 100, 27.5), (37.5, 150, 25, 27.5))},
 }
+
+
+#: the Modes capabilities whose modes draw a panel of their own, so it and its words can be placed (PAD-2367)
+CAPS = ("jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")
+
+
+def offered(mfr):
+    """Whether a mode's panel, title, value and timer can be placed on *mfr*'s screen."""
+    from . import staged_modes
+    return staged_modes.capability(mfr) in CAPS
 
 
 def geometry(port):

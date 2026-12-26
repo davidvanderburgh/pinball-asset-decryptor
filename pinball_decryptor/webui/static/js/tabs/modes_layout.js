@@ -29,10 +29,15 @@ function textWidth(text, font) {
 // No game font: the built-in font's look (8 px cells, each glyph as wide as it is tall). A game font:
 // a stand-in face at the same fit (the browser cannot read the game's font objects; "Show it in the
 // game" is the true look).
-function BoxText({ text, color, font, wpx, hpx }) {
+// em: letters the app draws itself (Stern Spike 3), bold Arial at that part of the box's height.
+function BoxText({ text, color, font, em, wpx, hpx }) {
   if (!text) return null;
   let size = hpx, sx = 1;
-  if (!font) {                            // the built-in font: len * h wide at h tall
+  if (em) {
+    size = hpx * em;
+    const w = textWidth(text, `700 ${size}px Arial, Helvetica, sans-serif`);
+    if (w > wpx) size *= wpx / w;
+  } else if (!font) {                            // the built-in font: len * h wide at h tall
     const want = Math.min(text.length * hpx, wpx);
     size = Math.min(hpx, wpx / Math.max(1, text.length));
     const w = textWidth(text, `bold ${size}px "Courier New", monospace`);
@@ -41,7 +46,7 @@ function BoxText({ text, color, font, wpx, hpx }) {
     const w = textWidth(text, `800 ${hpx}px "Arial Black", Arial, sans-serif`);
     if (w > wpx) size = hpx * wpx / w;
   }
-  const fam = font ? `"Arial Black", Arial, sans-serif` : `"Courier New", monospace`;
+  const fam = em ? "Arial, Helvetica, sans-serif" : font ? `"Arial Black", Arial, sans-serif` : `"Courier New", monospace`;
   return html`<div class="jjpl-text" style=${{ color, fontFamily: fam, fontWeight: font ? 800 : 700, fontSize: size + "px",
       lineHeight: hpx + "px", transform: `scaleX(${sx})` }}>${text}</div>`;
 }
@@ -76,11 +81,16 @@ function Look({ el, wpx, hpx, lit, scale }) {
   if (el.kind === "panel") {
     if (el.off) return null;
     const bar = el.bar ? Math.max(1, (el.bar_h || 0.6) / 100 * 768 * scale) : 0;   // scaled as the runtime scales it
+    if (el.edge) {                        // PAD-2507: the app's own panel (mode_boxes.py _panel): rounded, with an edge
+      const f = Math.min(Math.max(Math.min(wpx / 640, hpx / 160), 0.25 * scale), 2 * scale);
+      return html`<div class="jjpl-fill" style=${{ inset: 4 * f + "px", boxSizing: "border-box", background: el.color, opacity: 0.92,
+        border: `${8 * f}px solid ${el.edge}`, borderRadius: 28 * f + "px" }}></div>`;
+    }
     return html`<div class="jjpl-fill" style=${{ background: el.color }}>
       ${bar ? html`<div class="jjpl-bar" style=${{ top: 0, height: bar + "px", background: el.bar }}></div>
                    <div class="jjpl-bar" style=${{ bottom: 0, height: bar + "px", background: el.bar }}></div>` : null}</div>`;
   }
-  if (el.kind === "text") return el.off ? null : html`<${BoxText} text=${el.text} color=${el.color} font=${el.font} wpx=${wpx} hpx=${hpx} />`;
+  if (el.kind === "text") return el.off ? null : html`<${BoxText} text=${el.text} color=${el.color} font=${el.font} em=${el.em} wpx=${wpx} hpx=${hpx} />`;
   if (el.kind === "lines") {
     const rows = el.rows || [], rh = hpx / Math.max(1, rows.length);
     return html`<div class="jjpl-rows">${rows.map((t, i) => html`<div class="jjpl-row" key=${i} style=${{ height: rh + "px" }}>
@@ -302,7 +312,7 @@ export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse,
         const b = screenBox(e);
         const wpx = b[2] / 100 * cw, hpx = b[3] / 100 * ch;
         const st = { left: b[0] / 100 * cw + "px", top: b[1] / 100 * ch + "px", width: wpx + "px", height: hpx + "px" };
-        return html`<div key=${e.key} class=${cx("jjpl-el", "k-" + e.kind, (sel === e.key || multi.includes(e.key)) && "sel", !e.set && "dflt", e.off && "off",
+        return html`<div key=${e.key} class=${cx("jjpl-el", "k-" + e.kind, (sel === e.key || multi.includes(e.key)) && "sel", !e.set && "dflt", e.off && "off", e.ghost && "ghost",
             e.fixed && "fixed", e.hidden && "hid")}
           style=${st} title=${`${e.label}${e.set ? "" : " (default place)"}${e.where === "title" ? " - from Every mode of this game" : ""}`}
           onPointerDown=${(ev) => start(e, ev, null)}>
@@ -341,9 +351,10 @@ function Inspector({ e, sbox, pbox, W, H, onSet, onReset }) {
     <span class="small muted">${of} · ${px[0]}, ${px[1]} · ${px[2]} x ${px[3]} px</span>
     ${e.font ? html`<span class="small muted" title="The browser cannot draw the game's font objects: the text is fitted the way the game fits it, in a stand-in face">${e.font} (stand-in)</span>` : null}
     <span class="sp"></span>
+    ${e.ghost ? html`<${Button} size="xs" onClick=${() => onSet(b)} title="Shows the seconds left here, on the mode's screen.">Turn the timer on<//>` : null}
     ${e.where === "title" ? html`<span class="small muted">from Every mode of this game</span>` : null}
     <${Button} size="xs" kind="ghost" disabled=${!e.set || e.where === "title"} onClick=${onReset}
-      title="Take its box away: the runtime draws it at its default place">Default place<//>
+      title=${e.reset_tip || "Take its box away: the runtime draws it at its default place"}>${e.reset || "Default place"}<//>
   </div>`;
 }
 

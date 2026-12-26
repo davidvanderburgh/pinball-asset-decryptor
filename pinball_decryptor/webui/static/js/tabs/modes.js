@@ -15,7 +15,7 @@ import { html, useEffect, useRef, useState, Button, Field, Select, Check, Radio,
 import { ListBones, ModeBones } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { StockDialog, FilmDialog, ClipDialog, PlayButton,
-         HandicapLevelsDialog, RecordsDialog } from "./modes_dialogs.js";
+         HandicapLevelsDialog, RecordsDialog, ScreenLayoutDialog } from "./modes_dialogs.js";
 import { NewModeWizard, KindTiles } from "./modes_new.js";
 import { BlocksEditor, BlocksCode, ProgramBar, useModeProgram, keepFolds } from "./modes_blocks.js";
 import { PlayfieldView } from "./modes_playfield.js";
@@ -115,7 +115,10 @@ const T = {
 const MORE_PREFIX = "A new monster, in ";
 const MORE_FORM_NOTE = "This mode is a new monster on the battle selection screen: the card build adds its tile and portrait to the game's screen beside the seven battles, and picking it there starts this mode. It stands in the place of the battle picked here and counts as that battle, won or lost. Its picture is monster.png in the mode's folder (else its screen's picture, else a tile lettered with its name).";
 
-const DRAWN_PLACED = "On this game the app places the screen itself.";   // PAD-2152: drawn screens, no HUD scene
+// PAD-2507: a game whose modes' screens the runtime draws (Spike 3) has its own editor, on this page
+const DRAWN_TIP = "Opens the mode's screen on a picture of the display. Drag its panel, title, value and timer where you want them. Each move is saved into the mode.";
+const layoutTip = (s) => ((s.profile || {}).drawn_screens ? DRAWN_TIP : LAYOUT_TIP);
+const placedWords = (s, laid) => (!laid ? "Placed automatically" : (s.profile || {}).drawn_screens ? "Where you put it" : "Where you put it in the Scenes editor");
 const LAYOUT_TIP = "Opens the Scenes editor on the game's HUD with this screen in it: drag it, size it, move its words on their own, or send it to the back to put it under the HUD's own pictures. Saved into the mode as you go; without it the app places the screen itself.";
 const PAGES = [["mode", "Mode"], ["show", "Show"], ["lights", "Lights"], ["sounds", "Sounds"], ["scoring", "Scoring"], ["notes", "Notes"]];   // PAD-2221: Notes
 const PATTERNS = ["Solid", "Blink", "Pulse", "Chase"];
@@ -845,10 +848,9 @@ function ShowPage({ s, f, off, dis, rs, labels, files, showClip }) {
       <div class="thumb modes-preview">${pv && pv.path ? html`<img src=${mediaUrl(pv.path)} alt="The mode's screen" />`
         : pv && pv.text ? html`<span class="small">${pv.text}</span>` : html`<span class="small muted">${f.screen ? "" : "No screen of its own"}</span>`}</div>
       <div class="row small modes-layout">
-        <${Button} size="xs" disabled=${scrOff || !f.screen || (s.profile || {}).drawn_screens} title=${LAYOUT_TIP}
+        <${Button} size="xs" disabled=${scrOff || !f.screen} title=${layoutTip(s)}
           onClick=${() => call("modes.lay_out_screen")}>Lay out on the screen…<//>
-        <span class="dim">${(s.profile || {}).drawn_screens ? DRAWN_PLACED
-          : s.screen_laid_out ? "Where you put it in the Scenes editor" : "Placed automatically"}</span>
+        <span class="dim">${placedWords(s, s.screen_laid_out)}</span>
       </div>
     <//>
     <div class="stack" style="gap:14px">
@@ -1248,10 +1250,9 @@ function CodePane({ s }) {
         </div>
         ${c.files && c.files.art ? html`<div class="thumb modes-preview"><img src=${mediaUrl(c.files.art)} alt="The mode's picture" /></div>` : null}
         ${c.screen ? html`<div class="row small modes-layout">
-          <${Button} size="xs" title=${LAYOUT_TIP} disabled=${(s.profile || {}).drawn_screens}
+          <${Button} size="xs" title=${layoutTip(s)}
             onClick=${() => call("modes.lay_out_screen", c.slug)}>Lay out on the screen…<//>
-          <span class="dim">${(s.profile || {}).drawn_screens ? DRAWN_PLACED
-            : c.laid_out ? "Where you put it in the Scenes editor" : "Placed automatically"}</span></div>` : null}
+          <span class="dim">${placedWords(s, c.laid_out)}</span></div>` : null}
         ${(c.calls || []).length ? html`<div class="stack" style="gap:2px"><span class="lbl">Calls</span>
           ${c.calls.map((x) => html`<div class="row small" key=${x.cue}><span class="mono">${x.cue}</span><span class="dim">${x.wav}</span><span class="muted">priority ${x.priority}</span><${PlayButton} path=${x.path} /></div>`)}</div>` : null}
         ${c.describe ? html`<div class="small muted wrap">${c.describe}</div>` : null}`}
@@ -1620,6 +1621,7 @@ export default function ModesTab() {
     </div>
     <${TryFooter} s=${s} />
     ${stock ? html`<${StockDialog} s=${s} onClose=${() => setStock(false)} />` : null}
+    ${s.s3_layout ? html`<${ScreenLayoutDialog} lay=${s.s3_layout} key=${s.s3_layout.slug} />` : null}
     ${recs ? html`<${RecordsDialog} s=${s} onClose=${() => setRecs(false)} />` : null}
     ${handLv ? html`<${HandicapLevelsDialog} s=${s} onClose=${() => setHandLv(false)} />` : null}
     ${sheet && s.sheet ? html`<${RulesSheetDialog} s=${s} onClose=${() => setSheet(false)} />` : null}

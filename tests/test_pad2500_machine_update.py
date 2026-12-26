@@ -65,6 +65,18 @@ def test_one_plain_game_takes_the_new_file_where_it_can_be_in_only_once(files):
     assert [k for k, _w in plan] == ["stock", "stock"]
 
 
+def test_where_every_game_is_one_version_a_game_that_stays_behind_stops_them_all(files, tmp_path):
+    proj = tmp_path / "loud"; proj.mkdir()
+    old, mod, new = files("alien-4.1"), files("alien-4.1-loud"), files("alien-5.0")
+    _l, plan = _plan([old, mod], new, {mod: str(proj)}, one_version=True)
+    assert [k for k, _w in plan] == ["stock", "project"]
+    _l, plan = _plan([old, files("alien-5.0-own")], new, one_version=True)     # half done before: the rest catches up
+    assert [k for k, _w in plan] == ["stock", "keep"]
+    with pytest.raises(V.UpdateRefused, match="same version.*Alien 5.0.*changes would be lost"):
+        _plan([old, files("alien-4.1-elsewhere")], new, one_version=True)
+    assert {k for k, be in BACKENDS.items() if be.one_version} == {"jjp"}
+
+
 def test_a_part_only_update_never_takes_the_place_of_the_full_game_under_it(files, tmp_path):
     proj = tmp_path / "loud"; proj.mkdir()
     full, part, mod = files("alien-4.1"), files("alien-4.1.2-patch"), files("alien-4.1-loud")

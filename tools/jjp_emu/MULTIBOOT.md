@@ -475,3 +475,8 @@ prices, credits, coil strengths, network) follow the machine: the sections of
 the game's own `info/adj_info.json` decide which rows those are. With
 `--hiscores` the score table follows the group and the settings follow
 `--own-scores`. Test: `codeselect/test/padselect_stores_test.sh`.
+
+## The network at the menu (PAD-2500)
+
+On, from the machine's own system. NetworkManager starts with it, wired and saved Wi-Fi, and does not wait for a
+login, so the machine can be reached while the menu shows. The link may still be coming up in the first seconds.

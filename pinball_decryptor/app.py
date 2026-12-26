@@ -6047,7 +6047,8 @@ class App:
                 else:
                     from .webui.multiboot_core import repeats_allowed
                     new_label, plan = version_file.multiboot_plan(
-                        mfr, rows, raw, repeats=repeats_allowed(backend), first_installed=backend.first_installed)
+                        mfr, rows, raw, repeats=repeats_allowed(backend), first_installed=backend.first_installed,
+                        one_version=backend.one_version)
             except game_update.UpdateRefused as e:
                 ui(lambda why=str(e): messagebox.showwarning("Update", why))
                 return
@@ -6070,7 +6071,7 @@ class App:
             for i, kind, what in plan:
                 lines.append("  %s: %s" % (names[i], {
                     "project": "its project is carried onto %s (%s)" % (new_label, what),
-                    "stock": "becomes %s%s as it is%s" % ("Stern's " if backend is None else "", new_label, (
+                    "stock": "becomes %s%s%s" % ("Stern's " if backend is None else "", new_label, (
                         " (the app has no record of its release to check it is %s own: if it carries "
                         "changes of its own, they are not kept)" % ("Stern's" if backend is None else "the maker's"))
                         if what == "unchecked" else ""),

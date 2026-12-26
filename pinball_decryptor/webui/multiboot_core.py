@@ -9935,7 +9935,6 @@ class MultibootPanel:
         scores' when only one of the two is its own.  Blank on a JJP card,
         and on a random card that only stands in front of games other rows
         already hold."""
-        # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
         if not self._backend.own_stores or (is_group(row) and row.keep):
             return ""
         settings, scores = row_own_settings(row), row_own_hiscores(row)
@@ -13767,8 +13766,8 @@ class MultibootPanel:
             want = MN.saved()
             out = self._out_var.get().strip().strip('"')
             if (not want["multiboot"] or not out or not os.path.isfile(out)
-                    # parity: gap, not ported yet: multi-boot menu on the network for JJP, BOF and others
-                    or getattr(backend_for(self.form()), "key", "") not in ("stern", "s3")):
+                    # the others' own system starts it, or the game does (PAD-2500: the backend says which)
+                    or getattr(backend_for(self.form()), "menu_network", "") != "pad"):
                 return after() if after is not None else None
             if self._card_device:
                 self._write("[card] menu network: not added - the menu was written straight onto the SD card")

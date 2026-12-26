@@ -176,3 +176,10 @@ audio sections of `user_settings*.cfg` follow the machine. Score files are
 `user_data*`, `pad_coop.scores` and `pad_scores_*`. An `inject` without the two
 flags keeps the stores the file already has. Test:
 `codeselect/test/padselect_stores_test.sh`.
+
+## The network at the menu (PAD-2500)
+
+Off. The game starts it: `autoloads/network.gdc` (Labyrinth 2026.01.30, and Dune) runs `sudo systemctl start iwd`, then
+`dhcpcd`, while it shows NETWORK SERVICES STARTING UP. Nothing has started either by the time the menu shows. The
+launcher does not do it instead: the game runs those lines at every start, and what it does when `iwd` and `dhcpcd` are
+running already has not been tried on a machine.

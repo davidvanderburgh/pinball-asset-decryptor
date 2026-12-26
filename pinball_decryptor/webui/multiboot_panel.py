@@ -846,8 +846,9 @@ class WebMultibootPanel(_Base):
             # Simon (2026-11-26): the menu on the network with no game running - Spike 2 cards, and Spike 3 ones
             # (PAD-2147: Wi-Fi only, their wired port is their own) (core/menu_network.py: padnet on the card's
             # system partition, select.sh / padselect_s3.sh starts it)
-            # parity: gap, not ported yet: multi-boot menu on the network for JJP, BOF and others
-            "menu_network": be.key in ("stern", "s3"),
+            # The other makers need no switch: their system starts the network before the menu, or (Barrels of Fun)
+            # only the game can (PAD-2500, the backend's menu_network)
+            "menu_network": be.menu_network == "pad",
             "new_text": "New update" if be.update_file else "New card",
             "out_label": be.out_label,
             "out_noun": be.out_noun,

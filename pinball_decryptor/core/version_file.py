@@ -121,13 +121,14 @@ def _stock_status(path):
     return "official" if info.get("official") else "modified" if info.get("label") else ""
 
 
-def multiboot_plan(mfr, rows, new_file, project_of=None, repeats=True, first_installed=False):
+def multiboot_plan(mfr, rows, new_file, project_of=None, repeats=True, first_installed=False, one_version=False):
     """:func:`.game_update.multiboot_plan` for these makers (PAD-2500): what the new version *new_file* does to each
     ``(index, path, is_group)`` of a multi-boot file. The same answer: ``(new_label, [(index, kind, what)])``, kind
     "project" (its project moves onto the new version), "stock" (becomes *new_file*; what "unchecked" when nothing
     says it was the maker's own) or "keep" (what = why). *repeats*: the maker's file can hold one update twice; where
     it can't, one plain game at most becomes *new_file*. *first_installed*: the first game is the version installed on
-    the machine (Dutch Pinball), so it is what the row names, never a project's build."""
+    the machine (Dutch Pinball), so it is what the row names, never a project's build. *one_version*: every game has
+    to be the same version (Jersey Jack), so one that has to stay behind stops them all."""
     if project_of is None:
         from .extract_source import _build_project as project_of
     name, new = os.path.basename(new_file), identify(mfr, new_file)
@@ -188,6 +189,10 @@ def multiboot_plan(mfr, rows, new_file, project_of=None, repeats=True, first_ins
                            "only one game can become %s" % label_new)
         else:
             out[-minus] = ("stock", "" if _stock_status(path) else "unchecked")
+    behind = [what for kind, what in out.values() if kind == "keep" and what != "already %s" % label_new]
+    if one_version and behind and any(kind != "keep" for kind, _what in out.values()):
+        raise UpdateRefused("Every game on it has to be the same version, and one can't become %s: %s."
+                            % (label_new, behind[0]))
     return label_new, [(index,) + out[index] for index, _p, _g in rows]
 
 

@@ -15,6 +15,9 @@ and [Multi-boot cards](multi-boot.md).
 - **Game modes wait for yours:** on those makers, the game's own modes and
   multiballs wait while your mode runs and can start again when it ends. Yours
   pauses for the few that cannot wait, and the mode's form can change all this.
+- **Bigger mode rules:** on Jersey Jack, Spooky, Pinball Brothers, Barrels of
+  Fun, American Pinball and Dutch Pinball, modes can share a list you pick
+  from, light their scoring shots and run on after the ball ends.
 - **Cut from a video:** makes a mode's clip, sound or picture from a video file. The Big Lebowski and Alice Cooper take sound only.
 
 ## American Pinball

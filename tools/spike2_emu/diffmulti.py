@@ -11,7 +11,7 @@ how its updates are opened, told apart and written:
     sys.exit(ApMulti().main())
 
 The commands, their flags and what they print are the ones the Multi-boot tab reads (tools/dp_emu/mkdpmulti.py's):
-plan, build, verify, inspect, inject, media.
+plan, build, update, verify, inspect, inject, media.
 """
 import argparse
 import collections
@@ -31,6 +31,7 @@ for _p in (HERE, os.path.join(REPO_ROOT, "tools", "bof_emu"), REPO_ROOT):
 import mkmulticard as mkc                                           # noqa: E402  the shared pure parts
 from mkmulticard import Refused, say, PROGRESS, check_output_path   # noqa: E402
 import mkbofmulti as bof                                            # noqa: E402  the conf writer
+import packupdate as pu                                             # noqa: E402  what `update` shares
 
 VERSION = "1.0"                                 # build.json's shape; a reader must accept an older (or missing) one
 STOCK = "stock"                                 # the first game's card
@@ -67,11 +68,52 @@ class Package:
         self.name = name                        # "Legends of Valhalla"
         self.version = version
         self.files = files                      # rel -> Entry
+        self.kept = None                        # its row in the multi-boot being updated, when its source is gone
         self.size = sum(e.size for e in files.values())
 
     @property
     def base(self):
         return os.path.basename(self.path)
+
+
+class KeptPackage(Package):
+    """A game of the multi-boot being updated whose own update is not on this computer: what build.json says of it.
+    Its files come out of the multi-boot."""
+
+    def __init__(self, row):
+        Package.__init__(self, row.get("source") or "", None, None, row.get("game_version") or "", {})
+        self.path, self.size, self.kept = row.get("source") or "", row.get("size") or 0, row
+
+
+class Old:
+    """The finished multi-boot an update starts from"""
+
+    def __init__(self, path, got, builds):
+        self.path, self.got, self.builds = path, got, builds
+        self.build = _json(got.get(mkc.BUILD_MANIFEST)) or collections.OrderedDict()
+        self.rows = pu.old_rows(self.build)
+        self.conf = bof.parse_conf(got["images.conf"].decode("utf-8", errors="replace"))
+        self.carry = _words(got.get(CARRY))
+        self.stamps = {k: " ".join(v) for k, v in _words(got.get("builds.txt")).items()}
+        self.matched = []                       # each new image's game in here, or None
+
+    def row_of(self, path):
+        return next((r for r in self.rows if pu.known(r) and pu.same_path(r.get("source"), path)), None)
+
+    def removed(self, folder):
+        return self.got.get("removed/%s.txt" % folder, b"").decode("utf-8").splitlines()
+
+    def was(self, given):
+        """What each game was called (--was): as *given*, else as the multi-boot itself has it"""
+        out = {}
+        taken = {m for m in self.matched if m is not None}
+        for i, m in enumerate(self.matched):
+            n = m if m is not None else i if i not in taken and i < len(self.rows) else None
+            if i and n:
+                folder = self.rows[n].get("folder")
+                out[i] = [folder] + self.carry.get(folder, [])
+        out.update(given)
+        return out
 
 
 Diff = collections.namedtuple("Diff", "changed removed size")
@@ -142,6 +184,8 @@ class DiffMulti:
     doc = ""
     was = {}                                    # --was: what each game was called in the multi-boot this one replaces
     one_file = True                             # the output is a file on a USB stick (a card image is not)
+    stamps = {}                                 # update: when a version that did not change was made
+    old = None                                  # update: the finished multi-boot the unchanged games come from
 
     # ---------------------------------------------------------------- what a maker's driver says
     def open(self, path):
@@ -155,6 +199,13 @@ class DiffMulti:
 
     def slugs(self, pkgs):
         return slugs_of(pkgs, self.was)
+
+    def content(self, pkg):
+        """What *pkg* is, by every file in it"""
+        return pu.content_id((r, e.size, e.digest) for r, e in pkg.files.items())
+
+    def ident(self, pkg):
+        return pkg.kept["id"] if pkg.kept else self.content(pkg)
 
     def always(self, pkgs):
         return ()
@@ -197,17 +248,75 @@ class DiffMulti:
             raise Refused("a multi-boot needs at least two games: --primary and one --extra")
         if 1 + len(a.extra) > self.max_images:
             raise Refused("at most %d games in one %s multi-boot" % (self.max_images, self.maker))
-        pkgs = [self.open(p) for p in [a.primary] + list(a.extra)]
+        pkgs = [self.open_or_keep(p) for p in [a.primary] + list(a.extra)]
+        title = next((p for p in pkgs if not p.kept), None)
+        for i, p in enumerate(pkgs):
+            if p.kept:
+                p.title, p.name = self.old.build.get("title"), self.old.build.get("title_name")
         for i, p in enumerate(pkgs[1:], 1):
-            if p.title != pkgs[0].title:
+            if title and p.title != pkgs[0].title:
                 raise Refused("image %d (%s) is %s, and the first game is %s: every game of one machine must be the "
                               "same title" % (i, p.base, p.name, pkgs[0].name))
         self.check(pkgs)
         self.was = parse_was(getattr(a, "was", None))
+        if self.old:
+            self.old.matched = pu.match(self.old.rows, [p.path for p in pkgs], [self.ident(p) for p in pkgs])
+            self.was = self.old.was(self.was)
+            self.check_kept(pkgs)
         slugs = self.slugs(pkgs)
-        always = self.always(pkgs)
-        diffs = [diff(pkgs[0], p, self.own, always) for p in pkgs[1:]]
-        return pkgs, slugs, diffs
+        if self.old:
+            slugs = self.keep_slugs(slugs)
+        return pkgs, slugs, self.diffs(pkgs)
+
+    def open_or_keep(self, path):
+        row = self.old.row_of(path) if self.old and not os.path.isfile(path) else None
+        return KeptPackage(row) if row else self.open(path)
+
+    def check_kept(self, pkgs):
+        """A version's files are what differs from the first game: another first game changes them all"""
+        m = self.old.matched
+        if pkgs[0].kept and any(n is None for n in m):
+            raise Refused("the first game's own file (%s) is not on this computer. A changed game is worked out against "
+                          "it, so put that file back first" % (pkgs[0].path or "unknown"))
+        gone = [p for p in pkgs[1:] if p.kept]
+        if m[0] is None and gone:
+            raise Refused("the first game changed, so every other game is worked out again, and %s is not on this "
+                          "computer. Put that file back first" % gone[0].path)
+
+    def keep_slugs(self, slugs):
+        """The folder of a game that is the same stays its own; a changed one takes no other game's"""
+        kept = {i: self.old.rows[m].get("folder") for i, m in enumerate(self.old.matched) if i and m is not None}
+        used, out = {STOCK} | {f.lower() for f in kept.values()}, []
+        for i, s in enumerate(slugs, 1):
+            if i in kept:
+                out.append(kept[i])
+                continue
+            base, n = s, 2
+            while s.lower() in used:
+                s, n = "%s-%d" % (base, n), n + 1
+            used.add(s.lower())
+            out.append(s)
+        return out
+
+    def diffs(self, pkgs):
+        always, out = self.always(pkgs), []
+        for p in pkgs[1:]:
+            if p.kept:
+                gone = self.old.removed(p.kept["folder"])
+                out.append(Diff([""] * (p.kept.get("changed") or 0), gone, p.kept.get("changed_size") or 0))
+            elif pkgs[0].kept:                  # nothing changed at all: the menu alone is written
+                row = self.old.rows[self.old.matched[pkgs.index(p)]]
+                out.append(Diff([""] * (row.get("changed") or 0), self.old.removed(row["folder"]),
+                                row.get("changed_size") or 0))
+            else:
+                out.append(diff(pkgs[0], p, self.own, always))
+        return out
+
+    def piece_key(self, pkg, slug, d):
+        """What a version's packed files are: the same key, the same bytes in the update"""
+        if pkg.kept:
+            return pkg.kept.get("piece")
+        return "%s:%s" % (slug, pu.content_id((r,) + tuple(pkg.files[r][:2]) for r in d.changed)[:32])
 
     # ---------------------------------------------------------------- plan
     def plan(self, a):
@@ -321,15 +430,36 @@ class DiffMulti:
         media = mkc.plan_media(a.media_dir, len(pkgs)) if a.media_dir else None
         targets = [STOCK] + slugs
         conf = self.render_conf(a, targets, media, self.default_titles(pkgs))
-        manifest = collections.OrderedDict([
-            ("tool", self.tool), ("version", VERSION), ("written", time.strftime("%Y-%m-%dT%H:%M:%S")),
-            ("title", pkgs[0].title), ("title_name", pkgs[0].name),
-            ("images", [collections.OrderedDict([
-                ("index", i), ("folder", t), ("source", p.path), ("game_version", p.version), ("size", p.size),
+        self.make(out, a, pkgs, slugs, diffs, conf, media, a.media_dir)
+        return 0
+
+    def manifest(self, pkgs, slugs, diffs):
+        images = []
+        for i, (p, folder) in enumerate(zip(pkgs, [STOCK] + slugs)):
+            if p.kept:
+                d = diffs[i - 1] if i else Diff((), (), None)
+                images.append(collections.OrderedDict(p.kept, index=i, folder=folder))
+                if i:
+                    images[-1].update(changed=len(d.changed), removed=len(d.removed), changed_size=d.size)
+                continue
+            row = collections.OrderedDict([
+                ("index", i), ("folder", folder), ("source", p.path), ("game_version", p.version), ("size", p.size),
                 ("changed", len(diffs[i - 1].changed) if i else None),
                 ("removed", len(diffs[i - 1].removed) if i else None)])
-                for i, (p, t) in enumerate(zip(pkgs, targets))])])
-        menu = self.menu(a.selector_dir, conf, manifest, media, a.media_dir, self.menu_files(pkgs, slugs))
+            if i:
+                row["changed_size"], key = diffs[i - 1].size, self.piece_key(p, folder, diffs[i - 1])
+                if key:
+                    row["piece"] = key
+            row["id"], row["source_id"] = self.content(p), pu.quick_id(p.path, not self.one_file)
+            images.append(row)
+        return collections.OrderedDict([
+            ("tool", self.tool), ("version", VERSION), ("written", time.strftime("%Y-%m-%dT%H:%M:%S")),
+            ("title", pkgs[0].title), ("title_name", pkgs[0].name), ("images", images)])
+
+    def make(self, out, a, pkgs, slugs, diffs, conf, media, media_dir):
+        """The finished file: every game and the menu, written beside *out* and put in its place"""
+        manifest = self.manifest(pkgs, slugs, diffs)
+        menu = self.menu(a.selector_dir, conf, manifest, media, media_dir, self.menu_files(pkgs, slugs))
         for name, data in self.build_lists(slugs, diffs, manifest["written"]).items():
             menu[name] = (data, 0o644)
         for i, (p, s, d) in enumerate(zip(pkgs[1:], slugs, diffs), 1):
@@ -349,14 +479,67 @@ class DiffMulti:
             say("warning: %s is bigger than a FAT32 stick holds in one file (%s): format the stick as exFAT"
                 % (os.path.basename(out), gb(FAT32_MAX)))
         say("on the machine: %s" % self.install_words(out))
+
+    # ---------------------------------------------------------------- update
+    def update(self, a):
+        """The games that changed, and the menu, into the finished multi-boot *a.zip*.  What did not change is taken
+        out of it as it is, so the result is what a new build of the same list would be."""
+        path = os.path.abspath(check_output_path(a.zip, [a.primary] + list(a.extra), must_exist=True))
+        _facts, got, builds = self.read_menu(path)
+        self.old = Old(path, got, builds)
+        pkgs, slugs, diffs = self.inputs(a)
+        matched = self.old.matched
+        layout, files, sizes, peak = self.cost(path, pkgs, diffs)
+        rows = pu.rows_of([p.path for p in pkgs], matched, len(self.old.rows), files, sizes)
+        if a.dry_run:
+            pu.print_rows(path, "%s-%s" % (self.key, layout), rows, peak, self.update_notes())
+            return 0
+        pu.check_expected(a.expect_bytes, rows)
+        pu.check_room(path, peak)
+        if a.selector_dir:
+            self.check_selector_dir(a.selector_dir)
+        same = matched == list(range(len(self.old.rows))) and not self.old.build.get("updating")
+        for i, r in enumerate(rows):
+            say("update: game %d (%s) %s" % (i + 1, os.path.basename(r.source), {
+                "changed": "changed: %d files go in" % r.files, "added": "is new: %d files go in" % r.files,
+                "missing": "stays as it is (its own file is not on this computer)"}.get(r.how, "is the same")))
+        if same:
+            for r, p in zip(self.old.rows, pkgs):
+                if not p.kept:                  # the same game from another place: that is where it is found next
+                    r["source"], r["source_id"] = p.path, pu.quick_id(p.path, not self.one_file)
+            return self.new_menu(a, path, got, self.old.conf, self.old.build)
+        work = tempfile.mkdtemp(prefix="menuinject.", dir=os.path.dirname(path))
+        try:
+            media, media_dir = self.menu_kept(a, got, self.old.conf, len(pkgs), work, matched)
+            a.selector_dir = self.selector_kept(a, got, work)
+            tdef = self.default_titles(pkgs)
+            titles = [self.old.conf["images"][m][1:] if m is not None else t for m, t in zip(matched, tdef)]
+            conf = self.render_conf(a, [STOCK] + slugs, media, titles)
+            # a version whose files, and whose first game, are the same is not made again on the machine
+            self.stamps = {s: self.old.stamps.get(s) for s, m in zip(slugs, matched[1:])
+                           if m is not None and matched[0] == 0 and self.old.stamps.get(s)}
+            self.make(path, a, pkgs, slugs, diffs, conf, media, media_dir)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
         return 0
+
+    def cost(self, path, pkgs, diffs):
+        """(how it is written, each game's files that go in, their bytes, the bytes the drive must have free)"""
+        matched = self.old.matched
+        sizes = [os.path.getsize(pkgs[0].path) if matched[0] is None else 0] + [
+            self.packed(p, d) if m is None else 0 for p, d, m in zip(pkgs[1:], diffs, matched[1:])]
+        return ("pack", [len(pkgs[0].files)] + [len(d.changed) for d in diffs], sizes,
+                os.path.getsize(path) + sum(sizes) + MENU_BYTES)
+
+    def update_notes(self):
+        return pu.no_record(self.old.rows)
 
     def build_lists(self, slugs, diffs, stamp):
         """builds.txt (what the launcher makes) and each version's list of files the first game has and it has not"""
         out = collections.OrderedDict()
         out["builds.txt"] = ("# builds.txt - <version's folder> <when it was built>: its files are files/<folder>/, "
                              "the ones to take away removed/<folder>.txt; written by %s.py\n" % self.tool
-                             + "".join("%s %s\n" % (s, stamp) for s in slugs)).encode("utf-8")
+                             + "".join("%s %s\n" % (s, self.stamps.get(s, stamp)) for s in slugs)).encode("utf-8")
         for s, d in zip(slugs, diffs):
             out["removed/%s.txt" % s] = "".join(r + "\n" for r in d.removed).encode("utf-8")
         carry = [(s, [n for n in self.was.get(i, ()) if n != s]) for i, s in enumerate(slugs, 1)]
@@ -374,8 +557,7 @@ class DiffMulti:
         build, media_man = _json(got.get(mkc.BUILD_MANIFEST)) or {}, _json(got.get(mkc.MEDIA_MANIFEST))
         by_index = {b.get("index"): b for b in build.get("images", [])}
         rows = media_man.get("images") if isinstance(media_man, dict) else None
-        carry = {w[0]: w[1:] for w in (ln.split() for ln in got.get(CARRY, b"").decode("utf-8").splitlines())
-                 if len(w) > 1 and w[0] != "#"}
+        carry = _words(got.get(CARRY))
         warnings, images = [], []
         for i, ((folder, t, s), (art, anim, music, confirm)) in enumerate(zip(conf["images"], conf["media"])):
             b = by_index.get(i, {})
@@ -393,13 +575,16 @@ class DiffMulti:
                    ("version", b.get("game_version")), ("game_version", b.get("game_version")),
                    ("size", b.get("size")), ("md5", None), ("delta", None),
                    ("was", [folder] + carry.get(folder, []) if folder != STOCK else [])]))
+        if build.get("updating") is not None:
+            warnings.append(pu.UNFINISHED)
         media_files = sorted(n.split("/", 1)[1] for n in got if n.startswith("media/"))
         hook = self.hooked(facts)
         rep = collections.OrderedDict([
             ("zip", path), ("fun", path), ("size", os.path.getsize(path)), ("title", build.get("title")),
             ("title_name", build.get("title_name")),
             ("tool", build.get("tool")), ("tool_version", build.get("version")), ("written", build.get("written")),
-            ("hook", hook), ("install_step", hook), ("builds", dict(builds)), ("images", images), ("groups", [])]
+            ("hook", hook), ("install_step", hook), ("builds", dict(builds)), ("images", images), ("groups", []),
+            ("trees", pu.trees(build, self.cut(build), not self.one_file))]
             + [(k, conf.get(k)) for k in ("default_card", "timeout", "back_hold", "default", "heading", "text_size",
                                           "counter", "countdown_word", "footer", "volume", "sound_move",
                                           "sound_confirm", "theme")]
@@ -410,6 +595,10 @@ class DiffMulti:
             _carried_media(got, media_out)
             rep["media_out"] = os.path.abspath(media_out)
         return rep
+
+    def cut(self, build):
+        """The games an update that was cut short left unfinished"""
+        return [i for i, r in enumerate(pu.old_rows(build)) if r.get("id") == pu.LOST]
 
     def print_inspect(self, rep):
         print("== %s (%s, %s multi-boot)" % (rep["zip"], gb(rep["size"]), rep["title_name"] or self.maker))
@@ -456,37 +645,55 @@ class DiffMulti:
         path = os.path.abspath(check_output_path(a.zip, [], must_exist=True))
         _facts, got, _builds = self.read_menu(path)
         old = bof.parse_conf(got["images.conf"].decode("utf-8", errors="replace"))
-        targets = [p for p, _t, _s in old["images"]]
-        work = tempfile.mkdtemp(prefix="menuinject.", dir=os.path.dirname(path))
-        part = path + ".part"
-        try:
-            media_dir = a.media_dir
-            if media_dir is None and mkc.MEDIA_MANIFEST in got:
+        build = _json(got.get(mkc.BUILD_MANIFEST)) or collections.OrderedDict()
+        if build.get("updating") is not None:
+            raise Refused(pu.UNFINISHED)
+        return self.new_menu(a, path, got, old, build)
+
+    def menu_kept(self, a, got, old, count, work, matched=None):
+        """The menu's settings *a* does not name, from the menu the file has; -> (its media, the folder they are in)"""
+        media_dir = a.media_dir
+        if media_dir is None and mkc.MEDIA_MANIFEST in got:
+            if matched is not None and matched != list(range(count)):
+                say("media: the list of games changed, so the pictures and sounds are left out (--media-dir gives new "
+                    "ones)")
+            else:
                 media_dir = os.path.join(work, "media_carried")
                 os.makedirs(media_dir)
                 _carried_media(got, media_dir)
                 say("media: the update's own set is carried through")
-            media = mkc.plan_media(media_dir, len(targets)) if media_dir else None
-            for k in ("timeout", "back_hold", "default", "volume", "heading", "text_size", "counter",
-                      "countdown_word", "theme"):
-                if getattr(a, k, None) is None and old.get(k) is not None:
-                    setattr(a, k, old[k])
-            if not a.footer_own and a.footer is None and old.get("footer") is not None:
-                a.footer = old["footer"]
-            if not a.color and old.get("colors"):
-                a.color = ["%s=%s" % kv for kv in old["colors"].items()]
+        for k in ("timeout", "back_hold", "default", "volume", "heading", "text_size", "counter",
+                  "countdown_word", "theme"):
+            if getattr(a, k, None) is None and old.get(k) is not None:
+                setattr(a, k, old[k])
+        if not a.footer_own and a.footer is None and old.get("footer") is not None:
+            a.footer = old["footer"]
+        if not a.color and old.get("colors"):
+            a.color = ["%s=%s" % kv for kv in old["colors"].items()]
+        a.default = min(a.default or 0, count - 1)
+        return mkc.plan_media(media_dir, count) if media_dir else None, media_dir
+
+    def selector_kept(self, a, got, work):
+        """The folder of the menu's programs: --selector-dir, else the ones the file has"""
+        if a.selector_dir:
+            self.check_selector_dir(a.selector_dir)
+            return a.selector_dir
+        sel = os.path.join(work, "sel")
+        os.makedirs(sel)
+        for name in self.selector_files:
+            if name in got:
+                with open(os.path.join(sel, name), "wb") as f:
+                    f.write(got[name])
+        return sel
+
+    def new_menu(self, a, path, got, old, man):
+        targets = [p for p, _t, _s in old["images"]]
+        work = tempfile.mkdtemp(prefix="menuinject.", dir=os.path.dirname(path))
+        part = path + ".part"
+        try:
+            media, media_dir = self.menu_kept(a, got, old, len(targets), work)
             conf = self.render_conf(a, targets, media, [(t, s) for _p, t, s in old["images"]])
-            sel = a.selector_dir
-            if sel:
-                self.check_selector_dir(sel)
-            else:
-                sel = os.path.join(work, "sel")
-                os.makedirs(sel)
-                for name in self.selector_files:
-                    if name in got:
-                        with open(os.path.join(sel, name), "wb") as f:
-                            f.write(got[name])
-            man = _json(got.get(mkc.BUILD_MANIFEST)) or collections.OrderedDict()
+            sel = self.selector_kept(a, got, work)
             man["menu_written"] = time.strftime("%Y-%m-%dT%H:%M:%S")
             replaced = set(self.selector_files) | {"images.conf", mkc.BUILD_MANIFEST, mkc.MEDIA_MANIFEST}
             kept = collections.OrderedDict((n, d) for n, d in got.items()
@@ -572,7 +779,7 @@ class DiffMulti:
             return s
 
         def of_zip(name):
-            s = cmd(name, False)
+            s = cmd(name, name == "update")
             s.add_argument("--zip", "--fun", "--pkg", "--upd", dest="zip", required=True)
             return s
         cmd("plan", True, "--media-dir", "--out")
@@ -583,6 +790,11 @@ class DiffMulti:
         s.add_argument("--force", action="store_true")
         self._conf_flags(s)
         self._conf_flags(of_zip("inject"))
+        s = of_zip("update")
+        s.add_argument("--was", action="append", metavar="N=NAME[,OLDER]",
+                       help="what image N's folder was called before (read from the multi-boot when not given)")
+        pu.add_update_flags(s)
+        self._conf_flags(s)
         of_zip("verify").add_argument("--quick", action="store_true")
         s = of_zip("inspect")
         s.add_argument("--json", action="store_true", dest="as_json")
@@ -622,6 +834,12 @@ def _json(data):
         return json.loads(data.decode("utf-8"), object_pairs_hook=collections.OrderedDict) if data else None
     except ValueError:
         return None
+
+
+def _words(data):
+    """{first word: the others} of a list file's lines"""
+    return {w[0]: w[1:] for w in (ln.split() for ln in (data or b"").decode("utf-8").splitlines())
+            if len(w) > 1 and w[0] != "#"}
 
 
 def _carried_media(got, folder):

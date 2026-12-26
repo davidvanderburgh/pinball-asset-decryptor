@@ -101,7 +101,8 @@ def _strip_manual(in_path, out_path, progress_cb):
 
     The compressed data uses algorithm 1 (ZIP/DEFLATE).
     We decompress the compressed packet body, then find the literal
-    data packet and extract its body.
+    data packet and extract its body.  A file signed by :func:`sign_beetlejuice`
+    has the same packets with no compression around them.
     """
     import zlib
 
@@ -123,20 +124,26 @@ def _strip_manual(in_path, out_path, progress_cb):
             tag = ctb & 0x3F
             length_type = None
 
-        if tag != 8:
+        if tag not in (4, 8):
             raise ValueError(f"Expected Compressed Data packet (tag 8), got tag {tag}")
 
         # For old format with length_type=3, rest of file is the body
-        if old_format and length_type == 3:
-            # Read compression algorithm byte
-            algo = infile.read(1)[0]
-            bytes_done += 1
-            if algo != 1:
-                raise ValueError(f"Unsupported compression algorithm: {algo} (expected 1=ZIP)")
+        if tag == 4 or (old_format and length_type == 3):
+            if tag == 4:
+                # Signed without compression: the file is the inner packets
+                infile.seek(0)
+                bytes_done = 0
+                decompress = bytes
+            else:
+                # Read compression algorithm byte
+                algo = infile.read(1)[0]
+                bytes_done += 1
+                if algo != 1:
+                    raise ValueError(f"Unsupported compression algorithm: {algo} (expected 1=ZIP)")
 
-            # Rest of file is zlib/deflate compressed data
-            # Use raw deflate (wbits=-15) since GPG uses raw DEFLATE for algo 1
-            decompressor = zlib.decompressobj(-15)
+                # Rest of file is zlib/deflate compressed data
+                # Use raw deflate (wbits=-15) since GPG uses raw DEFLATE for algo 1
+                decompress = zlib.decompressobj(-15).decompress
 
             with open(out_path, "wb") as outfile:
                 # We need to decompress and parse the inner packets
@@ -156,7 +163,7 @@ def _strip_manual(in_path, out_path, progress_cb):
                     bytes_done += len(chunk)
 
                     try:
-                        decompressed = decompressor.decompress(chunk)
+                        decompressed = decompress(chunk)
                     except zlib.error:
                         break
 
@@ -331,6 +338,8 @@ def _sign_with_gpg(gpg_path, in_path, out_path, progress_cb):
             "--homedir", gpg_home,
             "--batch",
             "--yes",
+            # what goes in is a tar.gz: packing it again took minutes and saved nothing
+            "--compress-algo", "none",
             "--sign",
             "--output", out_path,
             in_path,
@@ -405,8 +414,8 @@ def _sign_manual(in_path, out_path, progress_cb):
                 b"\x00\x10\xDE\xAD")
     sig_packet = bytes([0xC2, len(sig_body)]) + sig_body
 
-    # Compress the inner stream with raw DEFLATE (GPG compression algo 1)
-    compressor = zlib.compressobj(6, zlib.DEFLATED, -15)
+    # Raw DEFLATE (GPG compression algo 1), storing only: a tar.gz goes in
+    compressor = zlib.compressobj(0, zlib.DEFLATED, -15)
 
     with open(out_path, "wb") as outfile:
         # Outer: Compressed Data packet (tag 8, old format, indeterminate length)
@@ -538,6 +547,7 @@ def encrypt_gpg_symmetric(in_path, out_path, passphrase, progress_cb=None):
             "--batch",
             "--yes",
             "--passphrase", passphrase,
+            "--compress-algo", "none",      # a tar.gz goes in: packing it again saves nothing
             "--symmetric",
             "--cipher-algo", "AES256",
             "--s2k-digest-algo", "SHA256",

@@ -23,7 +23,7 @@ from .network_boards import BoardsCard
 from .network_lights import LightsPage
 from .. import compat
 from ..phone_host import PhoneHost
-from ...core import card_extras, pad_ssh_key, remote_buttons, ssh_card, wifi_card
+from ...core import card_extras, machine_screen, pad_ssh_key, remote_buttons, ssh_card, wifi_card
 
 #: PAD-1397: Send to machine, said for someone who has never heard of it
 SEND_INTRO = ("Changes go to the machine over your network instead of writing the SD card: only the files that "
@@ -411,7 +411,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                 # PAD-1531: Build for sharing leaves remote access off, whatever this project's own tick says
                 row['on'] = bool(self.get('enabled')) and not self.get('share')
             elif key == 'screen':
-                if maker in BY_INSTALL:
+                if not machine_screen.offered(self.mfr):
                     continue
                 if remote_buttons.offered(self.mfr):
                     row.update(on=bool(self.get('buttons_enabled')), what='Remote buttons')
@@ -1216,7 +1216,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
 
         def work():
             import time as _time
-            from ...core import machine_screen, remote_send
+            from ...core import remote_send
             try:
                 m = remote_send.connect(address)
                 try:
@@ -1241,11 +1241,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         png = getattr(self, '_screen_png', None)
         live = getattr(self, '_live', None)
         if self.get('screen_live') and live and live.get('raw'):
-            from ...core import machine_screen
-            try:
-                png = machine_screen.encode(live['raw'], live['geo'])
-            except Exception:                           # noqa: BLE001 - the last captured picture is kept
-                pass
+            png = self._live_png(live) or png           # else the last captured picture is kept
         if not png:
             return False
         import time as _time
@@ -1301,6 +1297,19 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         self._live_run(live)
         return live
 
+    def _live_png(self, live):
+        """The live view's picture of this moment as a PNG, or None. PAD-2503: where the machine sends small pictures,
+        the live view's own thread reads a whole one between two of them."""
+        with live['cond']:
+            if live.get('small') and not live['done'] and not live['stop']:
+                live['whole'], live['want'] = None, True
+                live['cond'].wait_for(lambda: not live['want'] or live['done'], 4.0)
+            got = live.get('whole') or (live['raw'], live['geo'])
+        try:
+            return machine_screen.encode(*got)
+        except Exception:                               # noqa: BLE001 - no picture to keep
+            return None
+
     def _live_drop(self, live, user):
         """*user* stopped watching; with nobody left the live view ends."""
         live['users'].discard(user)
@@ -1316,17 +1325,26 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
 
         def work():
             import time as _time
-            from ...core import machine_screen, remote_send
+            from ...core import remote_send
             text, kind, last = 'Live view stopped.', 'ok', None
             m = view = None
             try:
                 m = remote_send.connect(address)
                 live['machine'] = m          # a button pressed during the live view uses its connection
                 view = machine_screen.LiveView(m)
-                live['geo'] = view.geo
-                how = 'plain connection' if view.plain else 'encrypted connection, slower'
+                live['small'] = view.small
+                how = ('plain connection' if view.plain else
+                       'encrypted connection' if view.small else 'encrypted connection, slower')
                 stamps, said = [], 0.0
                 for raw in view.frames():
+                    if live['stop'] or live.get('want'):
+                        try:
+                            live['whole'] = view.full()
+                        except machine_screen.ScreenError:
+                            live['whole'] = None        # the small one is kept
+                        with live['cond']:
+                            live['want'] = False
+                            live['cond'].notify_all()
                     if live['stop']:
                         break
                     jpeg = machine_screen.encode(raw, view.geo, 'JPEG')
@@ -1334,7 +1352,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                     if rec is not None and len(rec) < 1800 and _time.monotonic() - live.get('rec_t', 0) < 300:
                         rec.append((_time.monotonic(), jpeg))
                     with live['cond']:
-                        live['jpeg'], live['raw'] = jpeg, raw
+                        live['jpeg'], live['raw'], live['geo'] = jpeg, raw, view.geo
                         live['seq'] += 1
                         live['cond'].notify_all()
                     last = raw
@@ -1365,6 +1383,8 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             png = None
             if last is not None:
                 try:
+                    if live['stop'] and live.get('whole'):
+                        last, live['geo'] = live['whole']
                     png = machine_screen.encode(last, live['geo'])
                 except Exception:                       # noqa: BLE001
                     png = None
@@ -1399,13 +1419,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         if 'phone' not in live.get('users', ()):
             live['stop'] = True
         elif 'app' in live['users']:
-            png = None
-            if live['raw']:
-                from ...core import machine_screen
-                try:
-                    png = machine_screen.encode(live['raw'], live['geo'])
-                except Exception:                       # noqa: BLE001 - then there is no last picture to keep
-                    pass
+            png = self._live_png(live) if live['raw'] else None
             self._live_ended_here(live, 'Live view stopped.', 'ok', png)
         return True
 
@@ -2255,7 +2269,6 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         if not path:
             return False
         try:
-            from ...core import machine_screen
             kind = machine_screen.save_recording([f for _t, f in frames], fps, path)
         except Exception as e:                          # noqa: BLE001
             self.set(screen_note='The recording could not be saved: %s' % e, screen_kind='err')

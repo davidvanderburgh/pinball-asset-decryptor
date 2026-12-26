@@ -11,7 +11,13 @@ starts) and ``modes`` (the size the screen really is).  :func:`capture` reads th
 shown; :class:`LiveView` has the machine send that page over and over.  Both only read: nothing on the machine is
 changed and the game keeps running.  A frame caught while the game is drawing can show a tear.
 
-A page is 2 MB.  Measured on a Godzilla LE on 5 GHz with a game running: 1.6 frames a second over the encrypted
+PAD-2503: the other machines have no framebuffer to read.  A Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun,
+American Pinball or Dutch Pinball game is a window of an X server on the machine, which is asked for the picture
+(``x11_screen``); a Spike 3 game draws straight to the display (KMS), and a small program sent as a command reads the
+buffer on show (``drm_screen``).  :func:`find` looks at what the machine runs, never at whose machine it is.  Their
+live view is a small copy made on the machine, so a picture to keep is read whole (:meth:`LiveView.full`).
+
+On Spike 2 a page is 2 MB.  Measured on a Godzilla LE on 5 GHz with a game running: 1.6 frames a second over the encrypted
 connection (the machine's processor is the limit, as for Send to machine), 5 to 6.6 over a plain connection on the
 home network.  So the live view uses the plain one, the way Send does for big files (``remote_send.plain_allowed``),
 and the encrypted one when that cannot be made.  What crosses in the plain is the picture on the machine's screen.
@@ -20,19 +26,24 @@ import io
 import re
 import time
 
+from . import drm_screen, ssh_card, x11_screen
+
 FB = '/dev/fb0'
 SYS = '/sys/class/graphics/fb0'
-#: the five facts, one a line, in this order; a machine without the device answers ``none``
-# PAD-2147: a Spike 3 game draws through the graphics chip straight to the display (KMS), so any /dev/fb0 there is
-# the boot console's, never the game's picture: say so rather than show it
-GEOMETRY = ('grep -qs "Spike 3" /etc/issue && { echo spike3; exit 0; }\n'
+#: what a machine draws its screen with: the X server's lines (``x11_screen.PROBE``), ``drm`` (``drm_screen.PROBE``),
+#: then the framebuffer's five facts, one a line, or ``none``.  PAD-2147: a machine that draws by KMS may have a
+#: /dev/fb0 too, but that is the boot console's, never the game's picture
+GEOMETRY = (x11_screen.PROBE + drm_screen.PROBE +
             '[ -e %s ] || { echo none; exit 0; }\n'
             'for f in virtual_size bits_per_pixel stride pan; do cat %s/$f 2>/dev/null || echo; done\n'
             'cat %s/modes 2>/dev/null | sed -n 1p\n' % (FB, SYS, SYS))
-NO_SCREEN = ("This machine's screen could not be read over remote access (it has no %s). It works on Spike 2 "
-             'machines.' % FB)
-NO_SCREEN_S3 = ("PAD can't show a Stern Spike 3 machine's screen yet. Its game draws straight to the display "
-                'through the graphics chip, so there is no copy of the picture to read. It works on Spike 2 machines.')
+NO_SCREEN = ("This machine's screen could not be read. Check that the machine is on and its game is running, then "
+             'try again.')
+UNREADABLE = "This machine's screen could not be read (%s). Check that its game is running, then try again."
+#: pictures a second at most from an X server and from a KMS display: enough to follow a game, light on the machine
+X11_RATE, DRM_RATE = 15, 10
+#: how long a live view waits for a window to come back (the game restarts, or changes its window)
+WINDOW_WAIT = 10.0
 MAX_BYTES = 64 << 20
 #: the live view's own listener on the machine: ports beside Send's, its own pid file, and how long it may run
 LIVE_PORTS = (42314, 42315, 42316)
@@ -46,6 +57,12 @@ class ScreenError(Exception):
     """Why there is no picture, in words for the user."""
 
 
+def offered(mfr):
+    """Whether *mfr*'s machines can show their screen here: every one with remote access but Chicago Gaming's."""
+    # parity: a Chicago Gaming kernel (3.8) tells only the game itself which buffer the display shows
+    return ssh_card.offered(mfr) and getattr(mfr, 'key', '') != 'cgc'
+
+
 def _pair(text):
     nums = [int(n) for n in re.findall(r'\d+', text or '')]
     return (nums + [0, 0])[:2]
@@ -56,9 +73,6 @@ def parse_geometry(text):
     (from ``modes``, ``U:1360x768p-60``), not the taller virtual one; without a usable mode line it is the
     virtual height, halved when that is two pages."""
     lines = [l.strip() for l in (text or '').splitlines()]
-    # parity: Spike 3 has no readable framebuffer to capture
-    if lines and lines[0] == 'spike3':
-        raise ScreenError(NO_SCREEN_S3)
     if not lines or lines[0] == 'none':
         raise ScreenError(NO_SCREEN)
     lines += [''] * 5
@@ -101,7 +115,8 @@ def to_image(raw, geo):
                          (v & 31).astype(np.uint16) * 255 // 31])
     else:
         px = lines.reshape(h, w, bpp // 8)
-        rgb = px[:, :, 2::-1]                                   # stored blue, green, red
+        # stored blue, green, red; a KMS buffer may be the other way round
+        rgb = px[:, :, :3] if geo.get('order') == 'rgb' else px[:, :, 2::-1]
     return Image.fromarray(np.ascontiguousarray(rgb).astype(np.uint8), 'RGB')
 
 
@@ -139,8 +154,123 @@ def _bytes_of(machine, command, timeout=60):
         chan.close()
 
 
+def find(machine):
+    """What *machine* draws its screen with: ``dict(x11=..., drm=bool, fb=its answer's framebuffer lines)``."""
+    lines = (_text(machine.sh(GEOMETRY, timeout=30)) or '').splitlines()
+    ours = ('x11', 'drm', 'socket', 'server', 'auth')
+    kinds = [l.split(' ', 1)[0].strip() for l in lines]
+    return dict(x11=x11_screen.parse_probe('\n'.join(lines)) if 'x11' in kinds else None, drm='drm' in kinds,
+                fb='\n'.join(l for l, k in zip(lines, kinds) if k not in ours))
+
+
 def geometry(machine):
-    return parse_geometry(_text(machine.sh(GEOMETRY, timeout=30)))
+    return parse_geometry(find(machine)['fb'])
+
+
+class _X11:
+    """Pictures from the machine's X server, over a channel of the remote access connection."""
+
+    def __init__(self, machine, found):
+        opens = getattr(machine, 'open_socket', None) or (lambda path: x11_screen.open_socket(machine.t, path))
+        self.screen = x11_screen.connect(opens, found['x11'])
+        self._next = 0.0
+
+    def full(self):
+        return self._wait(self.screen.full)
+
+    def frame(self):
+        """The next small picture, no sooner than :data:`X11_RATE` allows; None when the server has gone."""
+        time.sleep(max(0.0, self._next - time.monotonic()))
+        self._next = time.monotonic() + 1.0 / X11_RATE
+        try:
+            return self._wait(self.screen.shrunk)
+        except (x11_screen.X11Closed, OSError):
+            return None
+
+    def _wait(self, read):
+        until = time.monotonic() + WINDOW_WAIT
+        while True:
+            try:
+                return read()
+            except (x11_screen.X11Closed, OSError):
+                raise
+            except x11_screen.X11Error:                         # a window closed under it, or none is up yet
+                if time.monotonic() > until:
+                    raise
+                time.sleep(0.25)
+
+    def close(self):
+        self.screen.close()
+
+
+class _Drm:
+    """Pictures from a display drawn by KMS: ``drm_screen``'s program, run on the machine as one command."""
+
+    def __init__(self, machine, live=True):
+        self._machine, self._chan = machine, None
+        if live:
+            self._open(drm_screen.command(x11_screen.LIVE_SIDE, DRM_RATE, LIVE_SECONDS))
+
+    def _open(self, command):
+        self._chan = self._machine.t.open_session()
+        self._chan.settimeout(30)
+        self._chan.exec_command(command)
+        self._chan.shutdown_write()
+
+    def _read(self, n):
+        buf = bytearray()
+        while len(buf) < n:
+            got = self._chan.recv(min(1 << 18, n - len(buf)))
+            if not got:
+                break
+            buf += got
+        return bytes(buf)
+
+    def frame(self):
+        return drm_screen.read_frame(self._read)
+
+    def full(self):
+        one = _Drm(self._machine, live=False)                   # beside the live one, which goes on
+        try:
+            one._open(drm_screen.command(WHOLE))
+            got = one.frame()
+        finally:
+            one.close()
+        if got is None:
+            raise drm_screen.DrmError('it stopped sending')
+        return got
+
+    def close(self):
+        if self._chan is not None:
+            self._chan.close()
+
+
+#: a longest side no display has: the picture is sent as it is
+WHOLE = 1 << 15
+_READ_ERRORS = (x11_screen.X11Error, drm_screen.DrmError, OSError)
+
+
+def _source(machine, found, live=True):
+    """What to read pictures from (:class:`_X11` or :class:`_Drm`), with its first picture (small when *live*);
+    None when the machine has only a framebuffer."""
+    why = None
+    for kind in ('x11', 'drm'):
+        if not found[kind]:
+            continue
+        feed = None
+        try:
+            feed = _X11(machine, found) if kind == 'x11' else _Drm(machine, live)
+            first = feed.frame() if live else feed.full()
+            if first is not None:
+                return feed, first
+            why = why or 'it stopped sending'
+        except _READ_ERRORS as e:
+            why = why or str(e) or type(e).__name__
+        if feed is not None:
+            feed.close()
+    if why:
+        raise ScreenError(UNREADABLE % why)
+    return None
 
 
 def _page_command(geo):
@@ -151,8 +281,14 @@ def _page_command(geo):
 
 def capture(machine):
     """``(png bytes, width, height)`` of what *machine* (a connected ``remote_send`` machine) shows now."""
-    geo = geometry(machine)
-    raw = _bytes_of(machine, _page_command(geo))
+    found = find(machine)
+    got = _source(machine, found, live=False)
+    if got:
+        feed, (raw, geo) = got
+        feed.close()
+    else:
+        geo = parse_geometry(found['fb'])
+        raw = _bytes_of(machine, _page_command(geo))
     return encode(raw, geo), geo['width'], geo['height']
 
 
@@ -162,15 +298,26 @@ class LiveView:
     ``LiveView(machine).frames()`` yields each page's raw bytes (:func:`encode` makes the picture).  The machine
     runs one small shell loop that writes the shown page again and again; when the reader stops reading, the loop
     waits, so the reader sets the pace and a slow page never piles frames up.  It ends when this side closes, and
-    by itself after :data:`LIVE_SECONDS` if this side went away without saying so."""
+    by itself after :data:`LIVE_SECONDS` if this side went away without saying so.
+
+    ``geo`` is the shape of the page :meth:`read` gave last.  On a machine read through its X server or its KMS
+    display the pages are small copies, and :meth:`full` reads a whole one."""
 
     def __init__(self, machine, plain=None, log=None):
         from . import remote_send
         self.machine = machine
-        self.geo = geometry(machine)
-        self.size = frame_bytes(self.geo)
         self.plain = False
-        self._sock = self._chan = None
+        self._sock = self._chan = self._feed = self._first = None
+        self._ends = time.monotonic() + LIVE_SECONDS
+        found = find(machine)
+        got = _source(machine, found)
+        if got:
+            self._feed, self._first = got
+            self.geo = self._first[1]
+            self.size = frame_bytes(self.geo)
+            return
+        self.geo = parse_geometry(found['fb'])
+        self.size = frame_bytes(self.geo)
         self._log = log or (lambda *a, **k: None)
         loop = 'while :; do %s || break; done' % _page_command(self.geo)
         # PAD-1465's rule for a Send's plain lanes holds here too: only on this computer's own network
@@ -227,6 +374,20 @@ class LiveView:
 
     def read(self):
         """The next page's raw bytes, or ``None`` when the machine's side has ended."""
+        if self._feed is not None:
+            got, self._first = self._first, None
+            if got is None:
+                if time.monotonic() > self._ends:
+                    return None
+                try:
+                    got = self._feed.frame()
+                except _READ_ERRORS as e:
+                    raise ScreenError(UNREADABLE % (str(e) or type(e).__name__))
+            if got is None:
+                return None
+            raw, self.geo = got
+            self.size = frame_bytes(self.geo)
+            return raw
         if self._sock is None and self._chan is None:
             if hasattr(self.machine, 'raw'):
                 return self.machine.raw(_page_command(self.geo)) or None
@@ -239,6 +400,20 @@ class LiveView:
             buf += got
         return bytes(buf)
 
+    @property
+    def small(self):
+        """Whether the pages are small copies of the screen."""
+        return self._feed is not None
+
+    def full(self):
+        """``(raw, geo)`` of the whole screen now, for a picture to keep; None when the pages are whole already."""
+        if self._feed is None:
+            return None
+        try:
+            return self._feed.full()
+        except _READ_ERRORS as e:
+            raise ScreenError(UNREADABLE % (str(e) or type(e).__name__))
+
     def frames(self):
         while True:
             raw = self.read()
@@ -247,7 +422,7 @@ class LiveView:
             yield raw
 
     def close(self):
-        for thing in (self._sock, self._chan):
+        for thing in (self._sock, self._chan, self._feed):
             if thing is not None:
                 try:
                     thing.close()

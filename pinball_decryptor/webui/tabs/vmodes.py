@@ -97,6 +97,10 @@ class VideoModesTab(VmMachineMixin, TabService):
         elif kind == "spooky":
             from ...plugins.spooky import custom_modes as CM
             from ...plugins.spooky import video_modes as VM
+        elif kind in ("ap", "dp"):            # PAD-2492: played by Spooky's P-ROC runtime
+            from ...plugins import proc_modes as PM
+            from ...plugins.spooky import video_modes as VM
+            CM = PM.maker(kind)
         elif kind == "pb":                    # PAD-2037: a Pinball Brothers title's video modes
             from ...plugins.pb import custom_modes as CM
             from ...plugins.pb import video_modes as VM
@@ -133,10 +137,15 @@ class VideoModesTab(VmMachineMixin, TabService):
         video rows): each started by one of the title's custom modes, packed as Spooky's runtime reads it."""
         self._use_place("bof", label)
 
+    def use_maker(self, kind, label):
+        """PAD-2492: the editor on an American Pinball ("ap") or Dutch Pinball ("dp") title's video modes, each started
+        by one of the title's custom modes."""
+        self._use_place(kind, label)
+
     @staticmethod
     def _place_machine(kind):
         """The machine a place's video modes are packed for: Spooky's runtime plays Barrels of Fun's."""
-        return {"spooky": "spooky", "bof": "spooky", "pb": "pb"}.get(kind, "jjp")
+        return {"spooky": "spooky", "bof": "spooky", "pb": "pb", "ap": "ap", "dp": "dp"}.get(kind, "jjp")
 
     def _use_place(self, kind, label):
         _CM, VM = self._place_mods(kind)
@@ -212,6 +221,10 @@ class VideoModesTab(VmMachineMixin, TabService):
         if mfr is not None and getattr(mfr.capabilities, "bof_modes", False):
             self._follow_handed("bof")
             return
+        for kind in ("ap", "dp"):             # PAD-2492
+            if mfr is not None and getattr(mfr.capabilities, kind + "_modes", False):
+                self._follow_handed(kind)
+                return
         spooky = mfr is not None and getattr(mfr.capabilities, "spooky_modes", False)
         if mfr is None or not (getattr(mfr.capabilities, "jjp_modes", False) or spooky):
             self.use_stern()
@@ -233,7 +246,7 @@ class VideoModesTab(VmMachineMixin, TabService):
             self.set(place=None, report=None, written="")
 
     def _follow_handed(self, kind):
-        """PAD-2037, PAD-2358: on a Pinball Brothers or Barrels of Fun update the tab stays on the title its Modes page
+        """PAD-2037, PAD-2358, PAD-2492: on a Pinball Brothers, Barrels of Fun, American or Dutch Pinball update the tab stays on the title its Modes page
         handed over while that title's update is selected; else it is the project's stand-alone video modes."""
         pl = self._place or {}
         if pl.get("kind") == kind:

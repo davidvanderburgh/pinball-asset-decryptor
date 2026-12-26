@@ -179,7 +179,7 @@ def feature_names(mfr):
         if not getattr(caps, flag, False):
             continue
         if flag == "direct_ssd":
-            noun = "SD" if getattr(mfr, "direct_medium_noun", "SSD") == "SD card" else "SSD"
+            noun = "SD" if getattr(mfr, "direct_medium_noun", "SSD").startswith("SD card") else "SSD"
             label = "Direct " + noun
             if getattr(mfr, "direct_ssd_write", True) is False:
                 label += " (read only)"

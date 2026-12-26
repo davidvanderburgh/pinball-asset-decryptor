@@ -468,14 +468,20 @@ class FlashDialog:
         return hint or ""
 
     # ------------------------------------------------------------------
+    def _image_bytes(self, img):
+        """How big a card the file *img* needs: its size, or what the maker
+        makes of it (a pinHeck game's update, PAD-2504)."""
+        if not img or not os.path.isfile(img):
+            return None
+        return max(os.path.getsize(img), self._mfr.flash_needs_bytes(img))
+
     def readout(self):
         """(text, kind) - kind is "gray" | "err" | "ok"."""
         if not self.write:
             return "", "gray"
         building = self.building
         img = (self.image_path or "").strip()
-        img_size = (os.path.getsize(img)
-                    if img and os.path.isfile(img) else None)
+        img_size = self._image_bytes(img)
         if building and self._build_size:
             img_size = self._build_size
         card = self.selected
@@ -931,13 +937,13 @@ class FlashDialog:
                         icon="warning"):
                     return False
             if (not building and card.size_bytes and not self.to_disk()
-                    and os.path.getsize(img) > card.size_bytes):
-                hint = self._image_hint(img, os.path.getsize(img),
+                    and self._image_bytes(img) > card.size_bytes):
+                hint = self._image_hint(img, self._image_bytes(img),
                                         card.size_bytes)
                 mb.showerror(
                     "Image too big",
                     "The image (%s) is larger than the %s (%s). Use a "
-                    "larger %s%s." % (_fmt_size(os.path.getsize(img)), noun,
+                    "larger %s%s." % (_fmt_size(self._image_bytes(img)), noun,
                                       _fmt_size(card.size_bytes), noun,
                                       (", " + hint) if hint else ""))
                 return False

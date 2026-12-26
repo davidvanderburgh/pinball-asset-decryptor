@@ -38,8 +38,10 @@ NOT_HERE = (
     "penalty",
     # parity: the hosts play the game's own sounds by number: no sound files, music, channels or mixing of ours
     "music", "music_files", "sound_files", "sound_channel", "sound_like", "music_like", "game_sounds", "music_duck",
+    "sound_by_mode",
     # parity: the panel is drawn as dots on the game's DMD: no pictures, video, fonts, colours or boxes
-    "picture", "picture_at", "video", "video_at", "video_loop", "font_title", "font_value", "font_timer",
+    "picture", "picture_at", "video", "video_at", "video_loop", "video_end", "video_end_at",
+    "font_title", "font_value", "font_timer",
     "title_color", "value_color", "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at", "hud",
     "progress", "progress_picture", "progress_at", "progress_seconds", "score_table", "score_table_title",
     "score_table_picture", "score_table_picture_at", "score_table_at", "score_table_panel_color",

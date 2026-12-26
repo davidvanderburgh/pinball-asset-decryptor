@@ -115,7 +115,7 @@ def test_building_onto_a_stick_smaller_than_the_original_warns(sizes):
 
 
 def test_an_sd_card_maker_gets_no_stick_size(sizes):
-    mfr = SimpleNamespace(key="stern", capabilities=None)
+    mfr = SimpleNamespace(key="stern", capabilities=None, flash_needs_bytes=lambda _p: 0)
     img = sizes("card.raw", 15.5 * GB)
     dlg = wd.FlashDialog(None, mfr, lambda *a: None, initial_image=img)
     dlg.write = True

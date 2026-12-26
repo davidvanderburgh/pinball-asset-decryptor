@@ -59,7 +59,7 @@ struct mode_cfg {
     unsigned char sound_key[8];
     int has_sound_key;
     unsigned sound_callout;
-    char screen_scene[96], screen_node[96], screen_text[128];   /* a nested scene id: 40 hex, /, 40 hex */
+    char screen_scene[96], screen_node[96], screen_text[128], screen_timer[128];   /* a nested scene id: 40 hex, /, 40 hex */
     char clip_start[96], clip_end[96];
     unsigned starts_game, starts_ball, cooldown_s;   /* item 139: 0 = no limit */
     int stack_no;                   /* item 140: `stack no` - never beside the game's battle or multiball */
@@ -168,6 +168,8 @@ struct slot {
     long raw_len;
     unsigned trig[5];
     void *node, *text;
+    void *timer;                          /* PAD-2507: its screen's timer (`screen_timer`), and the seconds on it */
+    unsigned timer_said;
     unsigned hide_ticks;
     unsigned ended_begun;                 /* PAD-413: pm_begun() at its end, while its total shows */
     int aside;                            /* PAD-347: its screen is stepped aside for a game mode */
@@ -2526,6 +2528,7 @@ static void cfg_line(struct slot *M, const char *line)
     TEXT("screen_scene", screen_scene)
     TEXT("screen_node", screen_node)
     TEXT("screen_text", screen_text)
+    TEXT("screen_timer", screen_timer)      /* PAD-2507 */
     TEXT("clip_start", clip_start)
     TEXT("clip_end", clip_end)
     TEXT("show_start", show_start)          /* PAD-418 */
@@ -2720,7 +2723,7 @@ static int cfg_reload(struct slot *M)
     roster_sync(M);
     challenge_sync(M);
     place_sync(M);
-    M->node = M->text = 0;
+    M->node = M->text = M->timer = 0;
     M->said[0] = 0;                          /* PAD-390: a new file's screen has said nothing yet */
     return 1;
 }
@@ -2736,9 +2739,28 @@ static void screen_resolve(struct slot *M)
     M->node = pm_node(where, cfg.screen_node);
     if (!M->node) return;
     M->text = pm_text(where, cfg.screen_text);
+    M->timer = cfg.screen_timer[0] ? pm_text(where, cfg.screen_timer) : 0;
+    M->timer_said = 0;                       /* a timer is built blank */
     if (!running(M)) pm_show(M->node, 0);
     pm_log("own screen \"%.60s\" found (text %s) - %s", cfg.screen_node, M->text ? "found" : "missing",
            running(M) ? "left visible, the mode is running" : "hidden until the mode runs");
+}
+
+/* PAD-2507: the seconds left on its screen, where the mode's layout put them (Spike 3: a line of words on the screen,
+ * drawn while it is shown); blank while the mode does not run or has no clock */
+static void timer_words(struct slot *M)
+{
+    char s[12];
+    int r;
+    unsigned secs;
+    if (!M->timer) return;
+    r = runner_of(M);
+    secs = r >= 0 && !runners[r].no_clock ? runners[r].secs_shown : 0;
+    if (secs == M->timer_said) return;
+    M->timer_said = secs;
+    s[0] = 0;
+    if (secs) pm_snprintf(s, sizeof s, "%u", secs);
+    pm_set_text(M->timer, s);
 }
 
 static void words(struct slot *M, const char *before, uint64_t value, const char *after)
@@ -2766,7 +2788,7 @@ static void screen_recheck(struct slot *M)
     n = pm_node(where, cfg.screen_node);
     if (n != M->node) {
         pm_log("%s: the game made its screen's scene again - %s", cfg.name, n ? "found afresh" : "gone for now");
-        M->node = M->text = 0;              /* the old copy's: never shown, hidden or written again */
+        M->node = M->text = M->timer = 0;   /* the old copy's: never shown, hidden or written again */
         screen_resolve(M);
         if (!M->node) return;
         if (M->said[0] && M->text) pm_set_text(M->text, M->said);
@@ -4335,6 +4357,7 @@ static void on_tick(void)
             pm_log("own screen hidden");
         }
         screen_aside_tick(M);                /* PAD-347 */
+        timer_words(M);                      /* PAD-2507 */
     }
     if (ticks % POLL_TICKS == 0) {
         poll_bound();

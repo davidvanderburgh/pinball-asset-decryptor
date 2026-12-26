@@ -189,6 +189,10 @@ public class CMode : IBMode {
     // a mode's own files (PAD-1424)
     public bool MusicOn;
     public List<GameObject> Media = new List<GameObject>();
+    // PAD-2492: sound_by_mode, music mode -> which sound -> its file or callout; those of the music mode it started in
+    public Dictionary<int, Dictionary<string, string>> ByMode = new Dictionary<int, Dictionary<string, string>>();
+    public Dictionary<string, string> ByNow;
+    public string MusicPlain = "";
     public VideoFiles Video;                 // PAD-1675: video_mode = <slug> (PadVideo.cs)
     // Spike 2's rules (PAD-1508; tools/jjp_emu/MODES.md "Spike 2's rules")
     public List<KeyValuePair<List<int>, long>> ShotPoints = new List<KeyValuePair<List<int>, long>>();
@@ -240,7 +244,7 @@ public class PadRuntime {
     // keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
     static readonly Dictionary<string, int> Repeatable = new Dictionary<string, int> {
         { "shot_points", 8 }, { "start_also", 3 }, { "sound_at", 8 }, { "attract_item", 16 }, { "online", 8 }, { "practice_row", 128 },
-        { "progress", 32 }, { "setting", 16 } };   // online: PAD-2137
+        { "progress", 32 }, { "setting", 16 }, { "sound_by_mode", 16 } };   // online: PAD-2137; the last: PAD-2492
     public const int ModeId = 9001;
     internal Wizard Wiz;                         // PAD-2367
     public string Dir;
@@ -320,7 +324,7 @@ public class PadRuntime {
                 Loader.Log(PadVideo.Prepare(this, m));
                 m.Cooldown = Math.Max(m.Cooldown, 5);              // the ball is still on its start switch when it ends
             }
-            m.Title0 = m.Title; m.Music0 = m.Get("music", "");
+            m.Title0 = m.Title; m.Music0 = m.MusicPlain = m.Get("music", "");
             string blk = Path.Combine(Dir, m.File.Substring(0, m.File.Length - 5) + ".blk");
             if (System.IO.File.Exists(blk)) {                    // PAD-2039: a mode made of blocks (PadBlocks.cs)
                 try {
@@ -471,6 +475,20 @@ public class PadRuntime {
         public void Redraw() { r.Draw(); }
     }
 
+    static readonly string[] ByModeKeys = { "sound_start", "sound_shot", "sound_complete", "sound_end", "music" };   // PAD-2492
+
+    // PAD-2492: the sounds and the music of the operator's music mode, as the mode starts
+    static void PickByMode(CMode m) {
+        if (m.ByMode.Count == 0) return;
+        m.ByNow = null;
+        if (PadSounds.Rowed) m.ByMode.TryGetValue(PadSounds.Mode, out m.ByNow);
+        string mus;
+        m.Music0 = m.ByNow != null && m.ByNow.TryGetValue("music", out mus) ? mus : m.MusicPlain;
+        m.K["music"] = m.Music0;
+        if (m.ByNow != null)
+            Loader.Log(m.Name + ": music mode " + PadSounds.Mode + ": " + string.Join(", ", m.ByNow.Select(kv => kv.Key + " " + kv.Value).ToArray()));
+    }
+
     static string[] Lines(CMode m, string key) {
         return m.Get(key, "").Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
     }
@@ -508,6 +526,15 @@ public class PadRuntime {
             int sp = ln.IndexOfAny(new[] { ' ', '\t' }), secs = sp > 0 ? Int(ln.Substring(0, sp)) : 0;
             if (secs <= 0) { Loader.Log(m.File + ": sound_at " + ln + ": wants <seconds left> <sound>; skipped"); continue; }
             m.SoundAt.Add(new At { Secs = secs, Sound = ln.Substring(sp + 1).Trim() });
+        }
+        foreach (var ln in Lines(m, "sound_by_mode")) {      // PAD-2492
+            var w = ln.Split(new[] { ' ', '\t' }, 3, StringSplitOptions.RemoveEmptyEntries);
+            int n = w.Length > 0 ? Int(w[0]) : 0;
+            if (w.Length < 3 || n < 2 || n > 8 || Array.IndexOf(ByModeKeys, w[1]) < 0) {
+                Loader.Log(m.File + ": sound_by_mode " + ln + ": not a music mode (2 to 8), a sound and its file; skipped"); continue;
+            }
+            if (!m.ByMode.ContainsKey(n)) m.ByMode[n] = new Dictionary<string, string>();
+            m.ByMode[n][w[1]] = w[2].Trim();
         }
         m.ShotEvery = Math.Max(0, Int(m.Get("sound_shot_every", "0")));
         m.Pattern = m.Get("lamp_pattern", "").ToLowerInvariant();
@@ -995,6 +1022,8 @@ public class PadRuntime {
         ApplyLevels(m);                          // PAD-2130: the player up's handicap and the difficulty
         Coop.Online(m, 0, -1);                   // PAD-2137: online start
         m.EndsAt = m.Seconds > 0 ? PadTime.Now + m.Seconds : 0f;
+        Files.EndClipOff("a mode started");      // PAD-2492
+        PickByMode(m);
         if (m.Blk != null) { m.Title = m.Title0; m.K["music"] = m.Music0; }    // PAD-2039: a run starts with its own
         Loader.Log(m.Name + ": STARTED (" + (m.Seconds > 0 ? m.Seconds + " s" : "until the ball ends") + ")");
         m.StartedAt = PadTime.Now;
@@ -1103,6 +1132,7 @@ public class PadRuntime {
         try {
             Files.Music(this, m, false);
             Files.Show(this, m, false);
+            Files.EndClip(this, m);              // PAD-2492
             foreach (var l in m.Lamps) Glue.LampRelease(l);
             if (m.Lamps.Count > 0) Loader.Log(m.Name + ": lamps handed back to the game");
             Unhold(m);
@@ -1273,7 +1303,7 @@ public class PadRuntime {
 
     // ------------------------------------------------------------------ the game's callouts
     void Sound(CMode m, string key, string name = null) {
-        if (name == null) name = m.Get(key, "");
+        if (name == null && (m.ByNow == null || !m.ByNow.TryGetValue(key, out name))) name = m.Get(key, "");   // PAD-2492
         if (name.Length == 0) return;
         if (Files.IsSound(name)) { Files.PlaySound(this, m, key, name); return; }
         string how;
@@ -2590,6 +2620,7 @@ public static class Files {
     }
 
     public static void Poll() {
+        EndClipTick();                            // PAD-2492
         for (int i = loading.Count - 1; i >= 0; i--) {
             var req = loading[i].Key;
             if (!req.isDone) continue;
@@ -2655,46 +2686,86 @@ public static class Files {
         if (!on) return;
         string pic = m.Get("picture", ""), vid = m.Get("video", "");
         if (pic.Length == 0 && vid.Length == 0) return;
-        CanvasUp();
-        float[] free = null;
-        Transform on_ = canvas.transform;
-        if (m.Get("hud", "no").Trim().ToLowerInvariant() == "yes" && (free = Free(PadRuntime.TitleKeys)) != null) {
-            on_ = Window(free);                                // PAD-2367: the game's score stays in sight
-            m.Media.Add(on_.gameObject);
-            Loader.Log(m.Name + ": the game's score stays in sight, the picture and video keep to " +
-                string.Join(" ", free.Select(x => x.ToString("0.#")).ToArray()) + " (hud)");
-        }
-        if (vid.Length > 0) {
-            var g = new GameObject("video");
-            g.transform.SetParent(on_, false);
-            var img = g.AddComponent<RawImage>();
-            var vp = g.AddComponent<VideoPlayer>();
-            vp.playOnAwake = false;
-            vp.source = VideoSource.Url;
-            vp.url = "file://" + PathOf(r, vid);
-            vp.isLooping = m.Get("video_loop", "yes") != "no";
-            vp.audioOutputMode = VideoAudioOutputMode.None;      // silent, as on JJP
-            vp.renderMode = VideoRenderMode.RenderTexture;
-            var box = Box(m.Get("video_at", ""));
-            vp.prepareCompleted += p => {
-                var rt = new RenderTexture((int)Math.Max(16, p.width), (int)Math.Max(16, p.height), 0);
-                p.targetTexture = rt;
-                img.texture = rt;
-                Place(img.rectTransform, box, p.width, p.height, free);
-                p.Play();
-                Loader.Log(m.Name + ": video " + vid + " (" + p.width + "x" + p.height + ") playing at " + string.Join(" ", box.Select(x => x.ToString()).ToArray()));
-            };
-            vp.errorReceived += (p, e) => Loader.Log(m.Name + ": video " + vid + ": " + e);
-            Place(img.rectTransform, box, 16, 9, free);
-            img.color = new Color(0, 0, 0, 0);
-            vp.prepareCompleted += p => img.color = Color.white;
-            vp.Prepare();
-            m.Media.Add(g);
-        }
+        float[] free;
+        Transform on_ = Under(m, m.Media, out free);
+        if (vid.Length > 0)
+            m.Media.Add(Video(r, m, vid, Box(m.Get("video_at", "")), m.Get("video_loop", "yes") != "no", on_, free, null));
         if (pic.Length > 0) {
             var g = Picture(r, m, pic, Box(m.Get("picture_at", "")), "picture ", on_, free);
             if (g != null) m.Media.Add(g);
         }
+    }
+
+    // PAD-2492: the clip a mode plays once it has ended, until it is over, 30 s, or another of ours starts
+    const float EndClipMax = 30f;
+    static readonly List<GameObject> endClip = new List<GameObject>();
+    static string endOf;
+    static float endUntil;
+    static bool endOver;
+    public static void EndClip(PadRuntime r, CMode m) {
+        string vid = m.Get("video_end", "");
+        if (vid.Length == 0) return;
+        EndClipOff("another one starts");
+        float[] free;
+        Transform on_ = Under(m, endClip, out free);
+        endOver = false; endOf = m.Name; endUntil = PadTime.Now + EndClipMax;
+        endClip.Add(Video(r, m, vid, Box(m.Get("video_end_at", m.Get("video_at", ""))), false, on_, free, () => endOver = true));
+        Loader.Log(m.Name + ": video " + vid + " on the screen after its end");
+    }
+
+    public static void EndClipOff(string why) {
+        if (endClip.Count == 0) return;
+        foreach (var g in endClip) if (g != null) UnityEngine.Object.Destroy(g);
+        endClip.Clear();
+        Loader.Log(endOf + ": the clip after its end is off the screen (" + why + ")");
+    }
+
+    static void EndClipTick() {
+        if (endClip.Count == 0) return;
+        if (endOver) EndClipOff("it has played");
+        else if (PadTime.Now >= endUntil) EndClipOff((int)EndClipMax + " s");
+    }
+
+    // what a mode's picture and clip hang in: the screen, or all of it but the score's place (added to *into*)
+    static Transform Under(CMode m, List<GameObject> into, out float[] free) {
+        CanvasUp();
+        free = null;
+        Transform on_ = canvas.transform;
+        if (m.Get("hud", "no").Trim().ToLowerInvariant() == "yes" && (free = Free(PadRuntime.TitleKeys)) != null) {
+            on_ = Window(free);                                // PAD-2367: the game's score stays in sight
+            into.Add(on_.gameObject);
+            Loader.Log(m.Name + ": the game's score stays in sight, the picture and video keep to " +
+                string.Join(" ", free.Select(x => x.ToString("0.#")).ToArray()) + " (hud)");
+        }
+        return on_;
+    }
+
+    static GameObject Video(PadRuntime r, CMode m, string vid, int[] box, bool loop, Transform on_, float[] free, Action over) {
+        var g = new GameObject("video");
+        g.transform.SetParent(on_, false);
+        var img = g.AddComponent<RawImage>();
+        var vp = g.AddComponent<VideoPlayer>();
+        vp.playOnAwake = false;
+        vp.source = VideoSource.Url;
+        vp.url = "file://" + PathOf(r, vid);
+        vp.isLooping = loop;
+        vp.audioOutputMode = VideoAudioOutputMode.None;      // silent, as on JJP
+        vp.renderMode = VideoRenderMode.RenderTexture;
+        vp.prepareCompleted += p => {
+            var rt = new RenderTexture((int)Math.Max(16, p.width), (int)Math.Max(16, p.height), 0);
+            p.targetTexture = rt;
+            img.texture = rt;
+            Place(img.rectTransform, box, p.width, p.height, free);
+            p.Play();
+            Loader.Log(m.Name + ": video " + vid + " (" + p.width + "x" + p.height + ") playing at " + string.Join(" ", box.Select(x => x.ToString()).ToArray()));
+        };
+        vp.errorReceived += (p, e) => { Loader.Log(m.Name + ": video " + vid + ": " + e); if (over != null) over(); };
+        if (over != null) vp.loopPointReached += p => over();
+        Place(img.rectTransform, box, 16, 9, free);
+        img.color = new Color(0, 0, 0, 0);
+        vp.prepareCompleted += p => img.color = Color.white;
+        vp.Prepare();
+        return g;
     }
 
     static void CanvasUp() {

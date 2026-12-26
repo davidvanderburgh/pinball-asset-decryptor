@@ -48,10 +48,16 @@ def say(msg, who=""):
         pass
 
 
+def by_mode(path):
+    """A custom mode's own video mode (PAD-2492: a `by mode` line): it starts that one, never the buttons here."""
+    with open(path) as f:
+        return any(ln.split()[:2] == ["by", "mode"] for ln in f)
+
+
 def read_cfg():
-    """The first <slug>.vmcfg: its lines as a dict of word lists."""
+    """The first <slug>.vmcfg the game starts on its own: its lines as a dict of word lists."""
     for n in sorted(os.listdir(DIR)):
-        if n.endswith(".vmcfg"):
+        if n.endswith(".vmcfg") and not by_mode(os.path.join(DIR, n)):
             slug = n[:-6]
             cfg = {"slug": slug}
             with open(os.path.join(DIR, n)) as f:
@@ -105,7 +111,8 @@ class SharedNative(Shared):
     .vmcfg names them, so the native side takes the slots)."""
     PB_MAGIC = 0x50564d31
     PB_FMT = "<IIIIii128B128I96s96s"
-    PB_SIZE = struct.calcsize(PB_FMT)                  # 856, as sizeof(shared_t)
+    PB_SIZE = struct.calcsize(PB_FMT)                  # 856, the part of shared_t written here on every tick
+    SLUG_AT, FILE_SIZE = 860, 1100                     # PAD-2492: shared_t's slug, and room for all of it
 
     def __init__(self):
         p = os.path.join(DIR, "padvm.shared")
@@ -114,13 +121,17 @@ class SharedNative(Shared):
             os.fchmod(fd, 0o666)
         except OSError:
             pass
-        if os.fstat(fd).st_size < self.PB_SIZE:
-            os.ftruncate(fd, self.PB_SIZE)
-        self.m = mmap.mmap(fd, self.PB_SIZE)
+        if os.fstat(fd).st_size < self.FILE_SIZE:
+            os.ftruncate(fd, self.FILE_SIZE)
+        self.m = mmap.mmap(fd, self.FILE_SIZE)
         os.close(fd)
         if struct.unpack_from("<I", self.m, 0)[0] != self.PB_MAGIC:
-            self.m[:self.PB_SIZE] = b"\0" * self.PB_SIZE
+            self.m[:self.FILE_SIZE] = b"\0" * self.FILE_SIZE
             struct.pack_into("<I", self.m, 0, self.PB_MAGIC)
+
+    def name(self, slug):
+        """The video mode the next start is for: a custom mode may have named another since."""
+        self.m[self.SLUG_AT:self.SLUG_AT + 100] = slug.encode("utf-8")[:99].ljust(100, b"\0")
 
     def get(self):
         v = struct.unpack(self.PB_FMT, self.m[:self.PB_SIZE])
@@ -299,12 +310,16 @@ class Rules(object):
                 for k in self.blocked[name]:
                     setattr(c, k, lambda *a, **kw: None)
         self.seen_done = self.S.field("done")
+        g.pad_vm_owner = "rules"                             # PAD-2492: no custom mode starts its own meanwhile
+        if isinstance(self.S, SharedNative):
+            self.S.name(self.cfg["slug"])
         self.S.update(why=why, start=self.S.field("start") + 1)
         say("%s: the flippers off, %s held off; asked the screen to play it (%s)" % (
             self.cfg["slug"], " ".join(self.block) or "nothing", why), "[rules]")
 
     def finish(self, g, why, from_outside):
         self.playing = False
+        g.pad_vm_owner = None
         if self.flippers_were is not None:
             g.enable_flippers(self.flippers_were)
         for name, kept in self.blocked.items():
@@ -339,6 +354,10 @@ class Rules(object):
             self.install(g)
         elif self.mode not in g.modes.modes:                 # a game's start clears the queue (clear_modes): back in
             self.add_mode(g)
+        if getattr(g, "pad_vm_owner", None) == "mode":       # PAD-2492: a custom mode's video mode has the screen,
+            self.seen_done = self.S.field("done")            # the buttons and the shared play
+            self.both_since = 0
+            return
         lv = [self.level(g, n) for n in (self.left, self.right, self.action)]
         self.S.update(l=lv[0], r=lv[1], a=lv[2], pl=self.presses[0], pr=self.presses[1], pa=self.presses[2])
         if not self.playing:

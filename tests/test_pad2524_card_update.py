@@ -52,6 +52,7 @@ class Bare(c.CardMulti):
     def lay_menu(self, root, pkgs, slugs):
         with open(os.path.join(root, "start"), "w") as f:
             f.write("menu")
+        os.chmod(os.path.join(root, self.boot, "first"), 0o755)     # Chicago Gaming's start.sh is made to run here
 
     def is_hooked(self, reader, boot, first):
         return c.lookup(reader, "start") is not None

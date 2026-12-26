@@ -531,9 +531,9 @@ class CardMulti(DiffMulti):
             for _i, p, s in comes:
                 PROGRESS.step("adding %s" % p.base)
                 self.lay_version(p, os.path.join(vers, s), placed)
-            self.lay_menu(root, pkgs, slugs)
             done = menu.pop(mkc.BUILD_MANIFEST)
             self.lay_words(top, menu)
+            self.lay_menu(root, pkgs, slugs)        # after the words, as a build does: it sets what may run
             run("sync", "-f", root)
             self.lay_words(top, {mkc.BUILD_MANIFEST: done})     # last: until now the card says it is not finished
         PROGRESS.finish()
@@ -547,7 +547,8 @@ class CardMulti(DiffMulti):
             os.makedirs(os.path.dirname(out), exist_ok=True)
             with open(out + ".new", "wb") as f:
                 f.write(data)
-            os.chmod(out + ".new", mode)
+            # a file of the menu already there may be one that runs: it stays so
+            os.chmod(out + ".new", stat.S_IMODE(os.stat(out).st_mode) if os.path.isfile(out) else mode)
             os.replace(out + ".new", out)
 
     def lay_version(self, pkg, dest, placed):

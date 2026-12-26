@@ -15859,6 +15859,7 @@
 "its file ({}) is not on this computer": "su archivo ({}) no está en este ordenador",
 "its file was not recorded": "su archivo no quedó registrado",
 "made from a project whose folder ({}) is gone": "hecho con un proyecto cuya carpeta ({}) ya no existe",
+"the same file as a game above, and it can be in it once": "el mismo archivo que un juego de arriba, y solo puede estar una vez",
 "made from the same project as a game above": "hecho con el mismo proyecto que un juego de más arriba",
 "nothing in its file says which version it is": "nada en su archivo dice qué versión es",
 "only one game can become {}": "solo un juego puede pasar a {}",

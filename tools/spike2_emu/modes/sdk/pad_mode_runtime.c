@@ -36455,7 +36455,8 @@ static void live_send_step(void)
 
 static struct {
     unsigned n_ids, ids[JACKPOT_IDS];
-    int text, audits_on, text_on;
+    int text, audits_on, text_on, tilt_audit;   /* tilt_audit (PAD-2529): the id of the game's own count of tilts, + 1 */
+    struct site setter;                         /* ... the text setter the app found in this program; no port needed */
     volatile unsigned seen;                     /* added where the game awards one, read on the tick */
     unsigned done, by_audit, by_text;
     unsigned long ms;
@@ -36502,6 +36503,10 @@ static void on_jackpot_audit(pm_reg *r)
 {
     unsigned i;
     if (!(unsigned)r[1]) return;
+    if (jp.tilt_audit && (unsigned)r[0] == (unsigned)jp.tilt_audit - 1u) {     /* PAD-2529: no tilt event on the port */
+        if (lit.on && lit.tilt_id == ~0u) __sync_fetch_and_add(&lit.tilts, 1u);
+        return;
+    }
     for (i = 0; i < jp.n_ids; i++)
         if (jp.ids[i] == (unsigned)r[0]) {
             jp.by_audit++;
@@ -36564,6 +36569,15 @@ static void jackpot_line(const char *p)
     int ok;
     if (str_starts(p, "text")) {
         jp.text = p[4] == ' ' && p[5] == '!' ? 2 : 1;   /* "text !": this game's awards say JACKPOT! */
+        p += jp.text == 2 ? 6 : 4;
+        if (str_starts(p, " at ")) {                    /* PAD-2529: where its text setter is, and its first two words */
+            p += 4;
+            jp.setter.addr = (pm_addr)number(&p, &ok) + (pm_addr)game_base;
+            if (ok) jp.setter.w0 = (unsigned)number(&p, &ok);
+            if (ok) jp.setter.w1 = (unsigned)number(&p, &ok);
+            str_copy(jp.setter.name, sizeof jp.setter.name, "set_text", 24);
+            if (!ok) jp.setter.addr = 0;
+        }
         return;
     }
     if (!str_starts(p, "audit ")) return;
@@ -36574,10 +36588,14 @@ static void jackpot_line(const char *p)
     }
 }
 
+static int site_check(struct site *x);
+
 static void jackpot_arm(void)
 {
-    if (jp.n_ids) jp.audits_on = fn("audit_add") && hook(fn("audit_add"), on_jackpot_audit);
-    if (jp.text) jp.text_on = site("set_text") && fn("set_text") && hook(fn("set_text"), on_jackpot_text);
+    pm_addr set = fn("set_text");
+    if (!set && jp.setter.addr && site_check(&jp.setter)) set = jp.setter.addr;     /* PAD-2529 */
+    if (jp.n_ids || jp.tilt_audit) jp.audits_on = fn("audit_add") && hook(fn("audit_add"), on_jackpot_audit);
+    if (jp.text) jp.text_on = set && hook(set, on_jackpot_text);
     if (jp.n_ids || jp.text)
         say("jackpots: %u of the game's audits%s, the words on the screen%s", jp.n_ids, !jp.n_ids || jp.audits_on ? ""
             : " (they cannot be followed on this build)", jp.text_on ? "" : jp.text ? " cannot be followed on this build"
@@ -36586,7 +36604,7 @@ static void jackpot_arm(void)
 
 static void lights_arm(void)
 {
-    int id = event_bus_id("tilt");
+    int id = event_bus_id("tilt"), tilts = id >= 0 || (jp.tilt_audit && jp.audits_on);
     unsigned i;
     if (!rl.n) return;
     lit.tilt_id = id >= 0 ? (unsigned)id : ~0u;
@@ -36597,7 +36615,7 @@ static void lights_arm(void)
                 rl.l[i].wled ? "a WLED light" : "told by a web address", rl.l[i].host, rl.l[i].port,
                 rl.l[i].look[RL_PLAY].n ? "yes" : "no", rl.l[i].look[RL_MB].n ? "yes" : "no",
                 rl.l[i].look[RL_JP].n ? jp.audits_on || jp.text_on ? "yes" : "not known on this game" : "no",
-                rl.l[i].look[RL_TILT].n ? id >= 0 ? "yes" : "not known on this game" : "no");
+                rl.l[i].look[RL_TILT].n ? tilts ? "yes" : "not known on this game" : "no");
 }
 
 static void on_feed_dispatch(pm_reg *r)
@@ -36813,6 +36831,11 @@ static void feed_arm(void)
             if (bad) say("room lights: a line was left out - %s", bad);
         }
         else if (str_starts(raw + i, "jackpot ")) jackpot_line(raw + i + 8);           /* PAD-2465 */
+        else if (str_starts(raw + i, "tilt audit ")) {                 /* PAD-2529 */
+            p = raw + i + 11;
+            jp.tilt_audit = (int)number(&p, &ok) + 1;
+            if (!ok) jp.tilt_audit = 0;
+        }
         else if (str_starts(raw + i, "live")) lv.wanted = 1;           /* PAD-1575: also during the game */
         else if (str_starts(raw + i, "players ")) {                     /* PAD-1575: the game's own bytes */
             p = raw + i + 8;

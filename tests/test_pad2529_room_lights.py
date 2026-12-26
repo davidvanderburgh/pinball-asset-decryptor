@@ -153,6 +153,49 @@ def test_a_spike_3_card_carries_the_lights_alone(tmp_path, monkeypatch):
     assert prof == "prof" and got["lights"][0]["name"] == "Shelf" and S3M.feed_wanted(str(tmp_path)) == ("", None)
 
 
+def _a64(code, va=0x400000, copies=1):
+    """A 64-bit program that holds ``code`` at 0x200 of a segment at ``va``."""
+    import struct
+    body = b"".join(struct.pack("<I", w) for w in code) * copies
+    head = bytearray(0x200)
+    head[:5] = b"\x7fELF\x02"
+    struct.pack_into("<Q", head, 32, 64)
+    struct.pack_into("<H", head, 56, 1)
+    struct.pack_into("<IIQQQQ", head, 64, 1, 5, 0, va, va, 0x200 + len(body))
+    return bytes(head) + body
+
+
+#: the opening of Star Wars ELG 1.10's text setter shape, with its distances and offsets made up
+SETTER = [0xA9BC7BFD, 0x910003FD, 0xA9025BF5, 0x91004015, 0xA90153F3, 0xAA0003F3, 0xAA1503E0, 0xAA0103F4, 0x94000123, 0x35000200,
+          0xF9400A61, 0x91008262, 0xF9400280, 0xEB00005F, 0x54000100, 0xAA1403E1, 0xAA1603E0, 0xF9000280, 0x94000111, 0xF9400A60,
+          0x91004000, 0x39000260, 0xF9400A60, 0xEB1402DF, 0x54000060, 0xAA1603F3, 0xAA1303E1, 0xF8410420, 0xEB01001F, 0x54000040]
+
+
+def test_a_spike_3_text_setter_is_found_by_its_code():
+    SRL = _mod("stern")
+    want = " ".join(SRL._shape(w) for w in SETTER).split()
+    code = [w if s == g else None for w, s, g in zip(SETTER, want, SRL._SET_TEXT)]
+    assert None not in code, [(i, s, g) for i, (s, g) in enumerate(zip(want, SRL._SET_TEXT)) if s != g]
+    assert SRL.text_setter(_a64(SETTER)) == (0x400200, 0xA9BC7BFD, 0x910003FD)
+    assert SRL.text_setter(_a64(SETTER, copies=2)) is None                      # two places: not known, so not hooked
+    assert SRL.text_setter(_a64(SETTER[:-1])) is None and SRL.text_setter(b"\x7fELF\x01" + bytes(99)) is None
+
+
+def test_the_lines_that_say_how_a_spike_3_game_tells(monkeypatch):
+    SRL = _mod("stern")
+    raw = _a64(SETTER) + b"".join(b"\0%s JACKPOT!" % w for w in (b"RED", b"BLUE", b"GOLD", b"GREEN")) + b"\0"
+    monkeypatch.setattr(SRL, "_audits", lambda raw: {115: "AUD_TOTAL_TILTS", 114: "AUD_TOTAL_TILT_WARNINGS",
+                                                    193: "AUD_RV_JACKPOTS", 192: "AUD_POP_BUMPER_JACKPOT_INCREASE_AWARDS"})
+    port = {"site": {"audit_add": (1, 2, 3)}, "event": [("game_start", "bus", "hook_dispatch")]}
+    lines = SRL.card_lines(_rec(), raw, port)
+    assert lines[:3] == ["jackpot audit 193", "jackpot text ! at 0x400200 0xa9bc7bfd 0x910003fd", "tilt audit 115"]
+    assert not any(l.startswith("tilt") for l in SRL.card_lines(None, raw, port))       # the live events alone
+    port["event"].append(("tilt", "bus", "hook_dispatch"))
+    port["site"]["set_text"] = (1, 2, 3)
+    assert SRL.card_lines(_rec(), raw, port)[:2] == ["jackpot audit 193", "jackpot text !"]
+    assert not any(l.startswith("tilt") for l in SRL.card_lines(_rec(), raw, port))
+
+
 # ---- the page ----
 @pytest.mark.parametrize("key", ["jjp", "pb"])
 def test_the_page_keeps_them_with_the_titles_modes(tmp_path, monkeypatch, key):

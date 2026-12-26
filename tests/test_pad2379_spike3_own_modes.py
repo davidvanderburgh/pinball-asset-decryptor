@@ -227,3 +227,24 @@ def test_a_lane_switch_that_cannot_be_read_falls_back_to_the_games_own_flags():
     assert "edge64_rec[sw]) return edge64_held((unsigned)sw) > 0" in body
     assert "(level = sw_level(sw)) >= 0) return level" in body
     assert body.rstrip().endswith("return pm_ball_in_shooter_lane();")
+
+
+def test_every_known_title_has_a_port():
+    """PAD-2530: practice and sounds on shots reach every Spike 3 title the app knows, not a list of names."""
+    from pinball_decryptor.plugins.stern.spike3_games import SPIKE3_DB
+    ported = {os.path.basename(p).rsplit("-", 1)[0] for p in PORTS}
+    assert set(SPIKE3_DB) == ported
+
+
+@pytest.mark.parametrize("path", PORTS, ids=lambda p: os.path.basename(p)[:-5])
+def test_every_port_passes_both_gates(path, monkeypatch):
+    """PAD-2530: the app offers practice mode and sounds on shots on each build."""
+    from pinball_decryptor.plugins.stern import clip_variants, mode_project, mode_write, sound_modes, spike3_menu
+    prof = next(p for p in mode_project.profiles().values()
+                if os.path.normcase(os.path.abspath(mode_project.port_path(p)))
+                == os.path.normcase(os.path.abspath(path)))
+    monkeypatch.setattr(clip_variants, "project_title", lambda project, probe=False: prof)
+    monkeypatch.setattr(mode_write, "find_port", lambda p, raw: path)
+    assert spike3_menu.practice_refusal("project", b"") == ""
+    assert sound_modes.shot_refusal(prof) == ""
+    assert sound_modes.game_modes(prof)

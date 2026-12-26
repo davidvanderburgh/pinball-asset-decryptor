@@ -244,3 +244,16 @@ def test_play_times_alone_is_enough_to_write_on_spike_3(monkeypatch):
     from pinball_decryptor.plugins.stern import clip_variants
     monkeypatch.setattr(clip_variants, "project_title", lambda p, probe=False: "title")
     assert spike3_modes._menu_prof("x", 0) is None and spike3_modes._menu_prof("x", 0, play_setting=1) == "title"
+
+
+def test_a_start_the_drain_does_not_gate_is_stopped_at_its_handler():
+    """Star Wars Home (Spike 3) gives Start no handler bits, so hiding the edge alone let a game begin behind the panel."""
+    sdk = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu", "modes", "sdk")
+    with open(os.path.join(sdk, "ports", "spike3", "star_wars_elg-1.10.port"), encoding="utf-8") as f:
+        sites = {t[1]: t[2] for t in map(str.split, f) if t[:1] == ["site"]}
+    assert (sites["start_press"], sites["start_press_2"]) == ("0x001f8950", "0x001f8f50")
+    with open(os.path.join(sdk, "pad_mode_runtime.c"), encoding="utf-8") as f:
+        c = f.read()
+    assert "if (!lock_hides(lock.sw_start)) return 0;" in c
+    for k, wrap in enumerate(("lock_start_wrap", "lock_start_wrap_2")):
+        assert "return lock_eats_start() ? 0u : lock_start_game[%d](r0, r1, r2, r3);" % k in c and "(void *)%s" % wrap in c

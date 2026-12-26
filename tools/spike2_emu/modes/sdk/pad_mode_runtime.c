@@ -48696,11 +48696,53 @@ static int lock_join_is(const unsigned *q, const unsigned *add, unsigned add_w1,
     return !((a ^ b) & 0x00FFFFFFu);
 }
 
+#if PM_A64   /* parity: only a Spike 3 title reads Start past its drain's handler bits (Star Wars ELG 1.10) */
+/* A title may give Start no handler bits at all: its own code reads the button and calls one of its Start handlers, so
+ * nothing the hider holds back stops it, and the game began behind the PIN panel. Its port names those handlers (`site
+ * start_press`, `start_press_2`); a Start hidden from the game does not reach them. */
+static pm_reg (*lock_start_game[2])(pm_reg, pm_reg, pm_reg, pm_reg);
+
+static int lock_eats_start(void)
+{
+    static int said;
+    if (!lock_hides(lock.sw_start)) return 0;
+    if (said < 8 && ++said) say("play times: a Start kept from the game's own Start handler");
+    return 1;
+}
+
+static pm_reg lock_start_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
+{
+    return lock_eats_start() ? 0u : lock_start_game[0](r0, r1, r2, r3);
+}
+
+static pm_reg lock_start_wrap_2(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
+{
+    return lock_eats_start() ? 0u : lock_start_game[1](r0, r1, r2, r3);
+}
+
+static void lock_start_arm(void)
+{
+    static const char *const name[2] = { "start_press", "start_press_2" };
+    static void *const wrap[2] = { (void *)lock_start_wrap, (void *)lock_start_wrap_2 };
+    int k;
+    for (k = 0; k < 2; k++) {
+        struct site *a = site(name[k]);
+        if (!a || !a->ok || lock_start_game[k]) continue;
+        lock_start_game[k] = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap(a->addr, wrap[k]);
+        say("play times: the game's Start handler %s (%s)", lock_start_game[k] ? "is wrapped" : "could not be wrapped",
+            name[k]);
+    }
+}
+#endif
+
 static void lock_join_arm(void)
 {
     struct site *a = site("coop_add_player");
     int wide = sizeof(void *) == 8;
     const unsigned *add, *q;
+#if PM_A64
+    if (lock.row) lock_start_arm();
+#endif
     if (!lock.row || lock_join_game || !a || !a->ok) return;
     add = (const unsigned *)(unsigned long)a->addr;
     q = add - (wide ? 16 : 15);

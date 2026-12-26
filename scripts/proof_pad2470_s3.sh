@@ -30,9 +30,11 @@ for p in $(pgrep -f game); do grep -q "slot$N/" "/proc/$p/mountinfo" 2>/dev/null
 [ -n "$G" ] || end "FAIL no game process"
 L=$(named "$L"); R=$(named "$R"); SL=$(named "$SL" "RIGHT SLINGSHOT" "R SLINGSHOT"); TILT=$(named "TILT PENDULUM" "PLUMB BOB TILT" "TILT")
 say "armed, game process $G; $(mem hours 0 1)"
+# a first boot stops at GAME SETUP, left by a held Start: before the lock, which hides Start
+for i in $(seq 1 9); do sleep 6; P gamesetup "$N"; done
 for i in $(seq 1 60); do mem clock "$(cat "$STAGE/clockrec")" > /dev/null; [ "$(count 'outside the hours')" -gt 0 ] && break; sleep 2; done
 [ "$(count 'outside the hours')" -gt 0 ] || end "FAIL never outside the hours"
-say "locked"; sleep "${ATTRACT:-45}"; P coin "$N" 6; sleep 2
+say "locked"; sleep "${ATTRACT:-15}"; P coin "$N" 6; sleep 2
 ok=0; for i in $(seq 1 12); do sw_for "$S" 'PIN panel opens (Start)' && { ok=1; break; }; P gamesetup "$N"; sleep 8; done
 [ $ok = 1 ] || end "FAIL Start opened no panel"
 sleep 1.5; shot panel; say "panel, players $(players)"
@@ -40,6 +42,9 @@ tap "$S" 3; sw_for "$S" 'opens (again: wrong PIN)' || end "FAIL a wrong PIN was 
 sleep 1.5; shot wrong; p0=$(players)
 tap "$R" 2; tap "$S" 1; tap "$R" 5; tap "$S" 1; tap "$L" 2; tap "$S" 1; sw_for "$S" 'the PIN is right' || end "FAIL the right PIN was not taken"
 sleep 12; shot game; say "PIN taken, players $p0 -> $(players)"
+# asked whether a player may join before the PIN was right: a game had begun behind the panel
+[ "$(sed '/the PIN is right/q' "$D/mode.log" 2>/dev/null | grep -ac 'no player is added')" = 0 ] || end "FAIL a game began behind the panel"
+[ "$(players)" = 1 ] || end "FAIL the PIN gave $(players) players"
 over() { local n b; n=$1; for b in $(seq 1 14); do sw "ACTION BUTTON" 200; sleep 6; sw "$SL" 100; sleep 3
     for _ in 1 2 3 4; do sw "$TILT" 120; sleep 2; done; sleep 3; P drain "$N"
     upto "$n" "the PIN's game is over" 24 && return 0; done; return 1; }

@@ -65,7 +65,7 @@ r = P.wait_serve(m)
 print("served", r)
 sys.exit(0 if r == "self" else 1 if r is None else P.do_plunge(m) or 0)
 PY
-RIG=$RIG python3 "$ST/serve.py" > "$JOB_OUT/serve.txt" 2>&1 < /dev/null || bail "no ball after the PIN: $(tail -1 "$JOB_OUT/serve.txt")"
+RIG=$RIG python3 "$ST/serve.py" > "$JOB_OUT/serve.txt" 2>&1 < /dev/null || [ "${NO_SERVE_OK:-0}" = 1 ] || bail "no ball after the PIN: $(tail -1 "$JOB_OUT/serve.txt")"
 JOB_GAME_S=$(job_elapsed); job_say "a game is on"
 job_sleep 4; job_shot "$JOB_OUT/game.png"
 echo 43200 > "$DUMP/clock_offset"

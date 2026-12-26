@@ -1294,7 +1294,8 @@ def level_lines(modes, port, title=None):
     pr_on = bool(practice_lines(modes, {}))                     # PAD-2132: and practice, its menu and rows
     ip_on = bool(idle_lines(modes))                             # PAD-2164: and Inactivity Pauses Timers
     ac_on = bool(access_lines(modes, {}, title))                       # PAD-2138: and accessibility, its rows and hold
-    st_on = any(m.get("setting") or m.get("game_type") for m in modes)   # PAD-2367: the modes' own rows, game types
+    # PAD-2367: the modes' own rows, game types; PAD-2491: a table's initials
+    st_on = any(m.get("setting") or m.get("game_type") or table_places(m) for m in modes)
     if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on or st_on):
         return []
     ids = port.get("switch_ids") or {}
@@ -1591,10 +1592,11 @@ def _at(key, v):
 
 def menu_lines(modes, title=None):
     """PAD-2367: how the game type menu looks, when a mode has a game_type (pbtypes.h reads them before the modes)."""
-    if not any(m.get("game_type") for m in modes):
-        return []
-    t = dict(modes[0])
+    t = dict(modes[0]) if modes else {}
     t.update(title or {})
+    quiet = ["tm_quiet 1"] if (t.get("attract_champions") or "").strip().lower() in ("off", "no") else []
+    if not any(m.get("game_type") for m in modes):
+        return quiet if any(table_places(m) for m in modes) else []             # PAD-2491: tables alone
     out = ["%s %s" % (c, t[k].strip()[:n]) for k, c, n in _MENU_TEXT if (t.get(k) or "").strip()]
     for k, c in _MENU_AT:
         out += _at(c, t.get(k))
@@ -1604,19 +1606,21 @@ def menu_lines(modes, title=None):
             if (t.get("game_type_font_%s" % k) or "").strip()]
     if (t.get("game_type_picture") or "").strip():
         out.append("tm_pic %s" % media_name(t["game_type_picture"]))
-    if (t.get("attract_champions") or "").strip().lower() in ("off", "no"):
-        out.append("tm_quiet 1")
-    return out
+    return out + quiet
+
+
+def table_places(m):
+    """How many places a mode's score table has, 0 none."""
+    return max(0, min(10, _whole(m.get("score_table"), 0) or 0))
 
 
 def type_lines(m):
     """PAD-2367: a mode's game_type, game_over and score_table; the table's colours and fonts are the mode's unless
-    it has its own."""
-    name = (m.get("game_type") or "").strip()
-    if not name:
+    it has its own. PAD-2491: ``scores`` is a table with no game type, of the mode's best runs in any game."""
+    name, places = (m.get("game_type") or "").strip(), table_places(m)
+    if not name and not places:
         return []
-    out = ["type %s" % name[:31]] + (["type_over 1"] if (m.get("game_over") or "").strip().lower() == "yes" else [])
-    places = min(10, _whole(m.get("score_table"), 0) or 0)
+    out = ["scores %s" % (m.get("name") or "MODE").strip()[:31]] if not name else ["type %s" % name[:31]] + (["type_over 1"] if (m.get("game_over") or "").strip().lower() == "yes" else [])
     if places < 1:
         return out
     out.append("table %d %d %d %s" % (places, max(5, _whole(m.get("score_table_every"), 45) or 45),

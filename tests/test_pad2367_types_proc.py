@@ -98,9 +98,9 @@ def test_a_challenge_game_and_its_table(tmp_path, monkeypatch):
     if m["running"]:
         x.r.pad_stop(m, "ball over")
     x.over()
-    assert x.g.balls_per_game == 3 and [n for _t, _p, n in pm.TYPES["new"]] == [5000, 7000]
+    assert x.g.balls_per_game == 3 and [n["at"][0][1:] for n in pm.TYPES["new"]] == [(5000, 1), (7000, 0)]
     x.run(0.2)
-    assert x.seen[-1] == ("PLAYER 1 - PLACE 1", "[A]  -  -", x.page.ST_HELP)
+    assert x.seen[-1] == ("PLAYER 1 - PLACE 2", "[A]  -  -", x.page.ST_HELP)
     x.tap(False, True)
     x.tap(True, True)
     x.tap(True, False)
@@ -147,7 +147,7 @@ def test_a_plain_type_starts_on_the_first_ball_only(tmp_path, monkeypatch):
 def test_a_new_game_keeps_a_place_as_typed_and_off_keeps_tables_out(tmp_path, monkeypatch):
     x = Rig(tmp_path, monkeypatch, "attract_champions = off\n")
     t = x.pm.TYPES["tables"][0]
-    x.pm.TYPES["new"] = [(t, 0, 900)]
+    x.pm.TYPES["new"] = [{"p": 0, "at": [(t, 900, 0)]}]
     x.page.st_begin()
     x.run(0.2)
     x.tap(True, True)

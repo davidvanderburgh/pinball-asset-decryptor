@@ -231,7 +231,7 @@ func _ready() -> void:
 	_Ev.game_ended.connect(co_game_end)
 	if lv_hc_on or lv_df_on or co_on or sv_on:     # PAD-2130: the operator's page, in attract
 		page_setup()
-	elif pr_on or not gt_items.is_empty():      # PAD-2132: practice mode alone; PAD-2367: game types alone
+	elif pr_on or not gt_items.is_empty() or not st_tables.is_empty():      # PAD-2132: practice mode alone; PAD-2367: game types or score tables alone
 		page_setup()
 	elif snd_rows_on():                   # PAD-2134: the music mode rows alone
 		page_setup()
@@ -3033,10 +3033,11 @@ func pr_game_end() -> void:
 # A mode with a game_type line is a line of its own on the menu practice mode uses (both flippers held in attract).  A
 # game started on it starts the mode on each player's first ball; with game_over = yes that ball is the player's last, as
 # in a practice game, but its scores count.  score_table keeps the best mode totals of those games in a file beside the
-# settings, takes a new place's initials after the game, and shows the table in attract.
+# settings, takes a new place's initials after the game, and shows the table in attract.  A mode with a score_table and
+# no game_type keeps the best runs of every game but a practice game (PAD-2491).
 const GT_MAX := 9
 const ST_IDLE := 20.0       # no press for this long: the initials are taken as they are
-const ST_FIRST := 15.0      # the first table, this long into attract
+const ST_FIRST := 15.0      # the first table, this long into attract, and at most this long between two tables
 const ST_REPEAT := 0.6      # a flipper held this long runs through the letters
 const ST_LETTERS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 <"      # < takes the last letter back
 var gt_items := []          # the modes with a game_type, in file order
@@ -3046,9 +3047,10 @@ var gt_pics := false
 var gt_game = null          # this game's game type
 var gt_over := false        # and it ends with the mode
 var gt_had := []            # the players whose first ball started it
-var st_tables := []         # [{m, places, rows: [[total, initials]], path, every, secs, next}], best first
-var st_best := {}           # player -> best total this game
-var st_new := []            # places made and not entered yet: [[table, player, total]]
+var st_tables := []         # [{m, places, rows: [[total, initials]], path, every, secs, next, lit}], best first
+var st_best := {}           # [mode file, player] -> best total this game
+var st_new := []            # places made and not entered yet, by player: [{p, at: [[table, total, place]]}]
+var st_gap := 0.0           # no other table before this
 var st_typed := ""
 var st_at := 0              # the letter being picked
 var st_last := 0.0
@@ -3076,21 +3078,24 @@ func gt_load(title: Dictionary) -> void:
 	gt_pics = false
 	for m in all:
 		var cfg: Dictionary = m["cfg"]
-		if str(cfg.get("game_type", "")).strip_edges() == "" or gt_items.size() >= GT_MAX:
-			continue
-		gt_items.append(m)
+		if str(cfg.get("game_type", "")).strip_edges() != "":
+			if gt_items.size() >= GT_MAX:
+				continue
+			gt_items.append(m)
 		var places := clampi(str(cfg.get("score_table", "0")).to_int(), 0, 10)
 		if places <= 0:
 			continue
 		var every := str(cfg.get("score_table_every", "45")).to_int()
 		var secs := str(cfg.get("score_table_seconds", "8")).to_int()
-		var t := {"m": m, "places": places, "rows": [], "every": maxi(5, every), "secs": maxi(2, secs), "next": 0.0,
+		var t := {"m": m, "places": places, "rows": [], "every": maxi(5, every), "secs": maxi(2, secs), "next": 0.0, "lit": -1,
 			"path": settings_path.get_base_dir().path_join("pad_scores_%s.txt" % str(m["file"]).get_basename())}
 		if FileAccess.file_exists(t["path"]):
 			t["rows"] = st_parse(FileAccess.get_file_as_string(t["path"]), places)
 		gt_pics = gt_pics or str(cfg.get("score_table_picture", "")) != ""
 		st_tables.append(t)
 	if gt_items.is_empty():
+		if not st_tables.is_empty():
+			plog("score tables: %d, of the modes' best runs in any game" % st_tables.size())
 		return
 	gt_pics = gt_pics or str(title.get("game_type_picture", "")) != ""
 	gt_look = {"panel_color": gt_text("game_type_panel_color", "000000e0"), "panel_at": title.get("game_type_at", ""),
@@ -3134,7 +3139,7 @@ static func st_parse(text: String, places: int) -> Array:
 
 
 # a total into the rows; the older of two equal ones stays above -> its place from 0, or -1
-static func st_put(rows: Array, total: int, who: String, places: int) -> int:
+static func st_put(rows: Array, total: int, who: Variant, places: int) -> int:
 	var i := 0
 	while i < rows.size() and rows[i][0] >= total:
 		i += 1
@@ -3162,34 +3167,59 @@ func st_save(t: Dictionary) -> void:
 			else "NOT saved (%s)" % error_string(err)))
 
 
-# a run of a mode ended: the game type's counts for its player
+# whether a run of the mode counts for its table in this game: a game type's in its own game only (PAD-2491)
+func st_counts(m: Dictionary) -> bool:
+	if str(m["cfg"].get("game_type", "")).strip_edges() != "":
+		return gt_game != null and is_same(m, gt_game)
+	return pr_game == null and str(m["cfg"].get("score_table", "0")).to_int() > 0
+
+
+# a run of a mode ended
 func st_ran(m: Dictionary) -> void:
-	if gt_game != null and is_same(m, gt_game):
-		var p := int(m.get("run_player", 0))
-		st_best[p] = maxi(int(st_best.get(p, 0)), int(m["total"]))
+	if st_counts(m):
+		var k := [str(m["file"]), int(m.get("run_player", 0))]
+		st_best[k] = maxi(int(st_best.get(k, 0)), int(m["total"]))
 
 
 func st_game_start() -> void:
 	while st_new != []:      # Start was pressed before the initials were in: kept as they are
 		st_enter("a new game started")
+	for t in st_tables:
+		t["lit"] = -1
 	st_hide()
 	gt_had = []
 
 
+# the places left once all the players' totals are in; a player is asked for the initials once, for all of them
 func st_game_end() -> void:
-	if gt_game == null:
-		return
+	var by := {}
+	var keys: Array = st_best.keys()
+	keys.sort()
 	for t in st_tables:
-		if not is_same(t["m"], gt_game):
-			continue
-		var who: Array = st_best.keys()
-		who.sort()
-		for p in who:
-			var i := st_put(t["rows"].duplicate(), st_best[p], "", t["places"])
-			plog("score table: player %d's %d %s" % [p + 1, st_best[p],
-				"makes place %d of \"%s\"" % [i + 1, t["m"]["name"]] if i >= 0 else "makes no place"])
+		var rows: Array = t["rows"].duplicate(true)
+		var mine := keys.filter(func(k): return k[0] == str(t["m"]["file"]))
+		for k in mine:
+			st_put(rows, st_best[k], k, t["places"])
+		for k in mine:
+			var i := -1
+			for n in rows.size():
+				if rows[n][1] is Array and rows[n][1][1] == k[1]:
+					i = n
+			plog("score table: player %d's %d %s" % [k[1] + 1, st_best[k],
+				"makes place %d of \"%s\"" % [i + 1, t["m"]["name"]] if i >= 0 else "makes no place of \"%s\"" % t["m"]["name"]])
 			if i >= 0:
-				st_new.append([t, p, st_best[p]])
+				if not by.has(k[1]):
+					by[k[1]] = []
+				by[k[1]].append([t, st_best[k], i])
+	var who: Array = by.keys()
+	who.sort()
+	for p in who:
+		var best := 0      # the player's best place leads: the page shows it
+		for n in by[p].size():
+			if by[p][n][2] < by[p][best][2]:
+				best = n
+		by[p].push_front(by[p].pop_at(best))
+		st_new.append({"p": p, "at": by[p]})
 	st_best = {}
 	st_begin()
 
@@ -3204,22 +3234,35 @@ func st_begin() -> void:
 	st_last = b_now()
 
 
-# the first place made goes into its table, as typed so far
+# the first player's places go into their tables, as typed so far
 func st_enter(why: String) -> void:
-	var x: Array = st_new.pop_front()
-	var t: Dictionary = x[0]
+	var x: Dictionary = st_new.pop_front()
 	var name3 := st_typed.strip_edges() if st_typed.strip_edges() != "" else "---"
-	var i := st_put(t["rows"], x[2], name3, t["places"])
-	if i >= 0:
-		plog("score table: player %d's %d entered as \"%s\": place %d (%s)" % [x[1] + 1, x[2], name3, i + 1, why])
-		st_save(t)
+	for y in x["at"]:
+		var t: Dictionary = y[0]
+		var i := st_put(t["rows"], y[1], name3, t["places"])
+		if i >= 0:
+			t["lit"] = i
+			plog("score table: player %d's %d entered as \"%s\": place %d of \"%s\" (%s)" % [x["p"] + 1, y[1], name3, i + 1, t["m"]["name"], why])
+			st_save(t)
 	st_begin()
 	if st_new == []:
-		st_show(t, i)
+		st_show_lit()
+
+
+# the next table with a new place, once, with that place lit -> whether there was one
+func st_show_lit() -> bool:
+	for t in st_tables:
+		if t["lit"] >= 0:
+			var i: int = t["lit"]
+			t["lit"] = -1
+			st_show(t, i)
+			return true
+	return false
 
 
 func st_up() -> bool:
-	return st_new != [] or st_cur != null
+	return st_new != [] or st_cur != null or st_tables.any(func(t): return t["lit"] >= 0)
 
 
 func st_show(t: Dictionary, lit: int) -> void:
@@ -3236,6 +3279,7 @@ func st_hide() -> void:
 	if st_cur == null:
 		return
 	st_cur["next"] = b_now() + st_cur["every"]
+	st_gap = b_now() + minf(ST_FIRST, st_cur["every"])      # the game's own attract, between two
 	st_cur = null
 	if lines_label != null:
 		lines_label.visible = false
@@ -3266,14 +3310,20 @@ func st_tick() -> void:
 		if now >= st_until:
 			st_hide()
 		return
-	if at_cur >= 0:
+	if st_tables.any(func(t): return t["lit"] >= 0):
+		if at_cur >= 0:
+			at_stop("a score table with a new place")
+		st_show_lit()
 		return
+	if at_cur >= 0 or attract_plain() or now < st_gap:
+		return
+	var due = null      # the one that has waited longest
 	for t in st_tables:
-		if now >= t["next"] and not attract_plain():
-			t["next"] = now + t["every"]
-			st_show(t, -1)
-			if st_cur != null:
-				return
+		if now >= t["next"] and (due == null or t["next"] < due["next"]):
+			due = t
+	if due != null:
+		due["next"] = now + due["every"]
+		st_show(due, -1)
 
 
 # title.cfg attract_champions = off: a table shows only when a place was just made
@@ -3327,9 +3377,10 @@ func st_take() -> void:
 
 
 func st_pick_draw() -> void:
-	var x: Array = st_new[0]
+	var p: int = st_new[0]["p"]
+	var x: Array = st_new[0]["at"][0]
 	var c := ST_LETTERS[st_at]
-	var key := "%s|%s|%s" % [x[1], st_typed, c]
+	var key := "%s|%s|%s" % [p, st_typed, c]
 	if key == st_drawn:
 		return
 	st_drawn = key
@@ -3342,8 +3393,7 @@ func st_pick_draw() -> void:
 	var out := []
 	for i in 3:
 		out.append(st_typed[i] if i < st_typed.length() else "[%s]" % ("_" if c == " " else c) if i == st_typed.length() else "-")
-	var i := st_put(x[0]["rows"].duplicate(), x[2], "", x[0]["places"])
-	labels["title"].text = "PLAYER %d - PLACE %d" % [x[1] + 1, i + 1]
+	labels["title"].text = "PLAYER %d - PLACE %d" % [p + 1, x[2] + 1]
 	labels["value"].text = "  ".join(PackedStringArray(out))
 	labels["timer"].text = "FLIPPERS: CHOOSE   BOTH: TAKE IT"
 	labels["timer"].set_meta("secs", -2)

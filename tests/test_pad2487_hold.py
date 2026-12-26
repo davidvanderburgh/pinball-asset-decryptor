@@ -371,3 +371,72 @@ def test_pinheck_holds_all_of_its_modes_or_none():
         t = hooks.HOOKS[port["prg"]]
         assert t["hold_status"] and t["hold_kind"] == ("enable" if port["game"] == "rob_zombie" else "mode")
         assert ph.runtime(port["prg"])[1]["gate"]
+
+
+PB = os.path.join(ROOT, "tools", "pb_modes")
+PB_PORTS = sorted(f[:-5] for f in os.listdir(os.path.join(PB, "ports")) if f.endswith(".json"))
+
+
+def _pb(label):
+    import json
+    with open(os.path.join(PB, "ports", label + ".json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+@pytest.fixture(scope="module")
+def pbm():
+    sys.path.insert(0, PB)
+    try:
+        import mkpbmodes
+        import pbdoors
+        yield mkpbmodes, pbdoors
+    finally:
+        sys.path.remove(PB)
+
+
+@pytest.mark.parametrize("label", PB_PORTS)
+def test_every_pinball_brothers_name_has_a_door_and_a_running_check(label):
+    port = _pb(label)
+    names = set(GH.names(port))
+    doors, runs = port["hold_doors"], port["hold_running"]
+    assert {d[0] for d in doors} - {""} == names
+    assert {r[0] for r in runs} <= names
+    # a mystery, a collect or a magic trick is over as soon as it is given: nothing of it runs
+    assert names - {r[0] for r in runs} <= {"mystery", "mother", "magic", "mc1", "mc2", "mc3", "mc4", "song_mode",
+                                            "chance"}
+    for name, kind, at, length, fix, code in doors:
+        assert kind in ("ask", "may", "start", "again", "busy", "no") and int(at, 16) > 0x10000
+        assert len(code) == 2 * length and 5 <= length <= 24 and fix + 4 <= length      # room for the jump, copied whole
+        assert (name == "") == (kind == "again")
+        if kind in ("busy", "no"):
+            assert code.startswith("e8") and length == 5
+    spots = sorted((int(d[2], 16), d[3]) for d in doors)
+    assert all(a + n <= b for (a, n), (b, _) in zip(spots, spots[1:]))                  # no two share a byte
+
+
+def test_the_pinball_brothers_runtime_has_room_for_every_door():
+    src = open(os.path.join(ROOT, "tools", "padvm", "pb_hold.h"), encoding="utf-8").read()
+    doors, names = (int(re.search(r"#define %s (\d+)" % k, src).group(1)) for k in ("PH_DOORS", "PH_NAMES"))
+    for label in PB_PORTS:
+        port = _pb(label)
+        assert len(port["hold_doors"]) <= doors
+        assert len(GH.names(port)) <= names and len(port["hold_running"]) <= names
+
+
+def test_what_a_pinball_brothers_mode_holds(pbm):
+    mk, _doors = pbm
+    port = _pb("queen-2.1G")
+    names = [ln.split(" ", 2)[2] for ln in mk.hold_lines(port) if ln.startswith("holdname ")]
+    assert set(names) == set(GH.names(port))
+
+    def of(**m):
+        lines = dict(ln.split(" ", 1) for ln in mk.hold_of(m, port))
+        got = {k: {n for i, n in enumerate(names) if int(lines.get(k, "0"), 16) >> i & 1} for k in ("minds", "holds")}
+        return got["minds"], got["holds"], lines.get("yields", "0") == "1"
+
+    all_, multi = set(names), set(GH.HOLDS["queen"]["multiballs"])
+    assert of() == (all_, all_, False)
+    assert of(hold_multiballs="no")[1] == all_ - multi
+    assert of(allow_game_modes="frenzy")[1] == all_ - {"frenzy"}
+    assert of(game_modes="end") == (all_, set(), True)
+    assert of(game_modes="ignore") == (set(), set(), False)

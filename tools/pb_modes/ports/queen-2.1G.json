@@ -3483,6 +3483,40 @@
   "poster": 90,
   "one_vision_jackpot": 91
  },
+ "hold_doors": [
+  ["redmb", "may", "432226", 9, 5, "4883ec08e814ffffff"],
+  ["redmb", "ask", "432234", 9, 5, "4883ec08e806ffffff"],
+  ["wembley", "may", "43183c", 9, 5, "4883ec08e852ddffff"],
+  ["encore", "ask", "43100e", 9, 5, "4883ec08e80fffffff"],
+  ["hunter", "may", "432e3e", 9, 5, "4883ec08e850c7ffff"],
+  ["roadie", "may", "431310", 9, 5, "4883ec08e87ee2ffff"],
+  ["stage_set", "ask", "43320e", 9, 5, "4883ec08e86bffffff"],
+  ["championmb", "ask", "433731", 9, 5, "4883ec08e80bffffff"],
+  ["frenzy", "may", "42df24", 6, -1, "55534883ec08"],
+  ["frenzy", "start", "42dc86", 9, 5, "4883ec08e8efffffff"],
+  ["super_pops", "start", "43b077", 9, -1, "4883ec08bf80b78b00"],
+  ["super_spinner", "may", "42c735", 5, -1, "b801000000"],
+  ["super_spinner", "start", "42c81b", 9, -1, "4883ec08bf20b48b00"],
+  ["autograph_hunt", "may", "42bace", 5, -1, "b801000000"],
+  ["instrument_jackpot", "may", "42cd35", 9, 5, "4883ec08e81fc6ffff"],
+  ["magic", "may", "42b430", 9, 5, "4883ec08e824dfffff"],
+  ["", "again", "403ffa", 7, -1, "488b4730833802"]
+ ],
+ "hold_running": [
+  ["redmb", "43212d", "0"],
+  ["wembley", "431904", "0"],
+  ["encore", "430ff8", "0"],
+  ["hunter", "432eb4", "0"],
+  ["roadie", "431398", "0"],
+  ["stage_set", "4331f8", "0"],
+  ["championmb", "43375f", "0"],
+  ["frenzy", "42dd7e", "0"],
+  ["super_pops", "43af99", "0"],
+  ["super_spinner", "42c73b", "0"],
+  ["autograph_hunt", "403a41", "4b8e00"],
+  ["instrument_jackpot", "403a41", "4b8ee0"]
+ ],
+ "hold_lamps": "43dfde",
  "stock": {
   "modes": {
    "album": {"points": ["42c362"]},

@@ -96,6 +96,25 @@ HOLDS = {
     },
     # pinHeck (pinheck/padheck.c): the game's one "a mode is running" mark, so all of them or none (WHOLE)
     "jetsons": {}, "dominos": {}, "rob_zombie": {},
+    # Pinball Brothers: pbdoors.py has the door of each (skill shots, combos, songs, ball saves and eggs are base play)
+    "abba": {
+        "multiballs": ("disco_frenzy", "final_challenge_mb", "helicopter_mb", "stugan_mb", "super_trooper_mb",
+                       "voyage_mb"),
+        "modes": ("song_mode", "mc1", "mc2", "mc3", "mc4", "chance", "hurry_up_band_member"),
+    },
+    "alien": {
+        "multiballs": ("all_out_war", "ambush", "hypersleep_mb", "newt", "sentry_mb"),
+        "modes": ("mission", "rescue", "double_scoring", "mother"),
+    },
+    "predator": {
+        "multiballs": ("camp_attack_mb", "choppa_mb", "fc_mb", "hunter_mb", "jb_mb", "jungle_mania_mb", "mc_mb",
+                       "trophy_mb"),
+        "modes": ("attack", "special_mission", "jungle_encounter", "ramp_frenzy", "mystery"),
+    },
+    "queen": {
+        "multiballs": ("championmb", "encore", "hunter", "redmb", "roadie", "stage_set", "wembley"),
+        "modes": ("frenzy", "super_pops", "super_spinner", "autograph_hunt", "instrument_jackpot", "magic"),
+    },
 }
 #: games that hold all of their modes and multiballs or none: their program names none of them
 WHOLE = ("jetsons", "dominos", "rob_zombie")

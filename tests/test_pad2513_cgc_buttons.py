@@ -79,6 +79,14 @@ def test_games_that_cannot_have_them_are_refused_by_name(tmp_path):
     assert not C.buttons_refusal(MM) and C.buttons_refusal(PF) == C.BUTTONS_REFUSED
 
 
+def test_the_build_itself_refuses_too_when_the_folder_is_only_known_late():
+    """An installer card's folder is not known at the early check: buttons were once left out without a word."""
+    want = {"config": None, "network": False, "feed": None, "buttons": True}
+    for root, name in ((PF, "Pulp Fiction"), (CC117, "1.1.7")):
+        with pytest.raises(RA.RemoteAccessError, match=name):
+            RA.apply(None, "part.img", want, "pulp_fiction", [], root)
+
+
 def test_a_plan_says_on_off_or_never_set(tmp_path):
     assert RA.plan(str(tmp_path)) is None
     for on in (True, False):

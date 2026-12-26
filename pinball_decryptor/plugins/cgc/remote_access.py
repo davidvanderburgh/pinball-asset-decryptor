@@ -185,9 +185,9 @@ def _make_room(pipeline, fs, need):
 def apply(pipeline, inner_exec, want, game_key, changed, root):
     """Put what the project asks for on the partition (or take it off), check it, and return the paths written."""
     config, network, feed, buttons = want['config'], want['network'], want['feed'], want.get('buttons')
+    check_root(want, root)                              # the build's early check may not know the folder (PAD-2513)
     system = ssh_cgc.system_of(root)
     if system is None:
-        check_root(want, root)
         return []                                       # off, on a system PAD never puts anything on
     files = ssh_cgc.wanted(config, network, system)
     fs = _Fs(pipeline, inner_exec)

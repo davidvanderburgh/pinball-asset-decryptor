@@ -432,9 +432,11 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 - **pinHeck-built games** (Rob Zombie, America's Most Haunted, Domino's,
   Jetsons) install from a freshly formatted SD card, not a USB drive: copy
   every file onto the empty card, never replace single files.
-- **America's Most Haunted** can't run: its update carries only the
-  display card, not the game program.
-- **Total Nuclear Annihilation** can't be decrypted: its key is unknown.
+- **America's Most Haunted** can't be emulated or take custom modes: its game
+  program is inside the machine's board, and the SD card holds only pictures
+  and sounds.
+- **Total Nuclear Annihilation** can't be extracted, emulated or take custom
+  modes: its updates are locked with a key PAD doesn't have.
 
 ## Stern Pinball (Spike 2)
 

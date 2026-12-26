@@ -313,6 +313,20 @@ def game_of(path):
     return getattr(g, "game_key", "") or ""
 
 
+#: the titles whose game program can't be reached, so no mode can run in it (PAD-2516)
+NO_MODES = {
+    "total_nuclear": "Total Nuclear Annihilation can't take custom modes. Its updates are locked with a key PAD "
+                     "doesn't have.",
+    "americas_most_haunted": "America's Most Haunted can't take custom modes. Its game program is inside the "
+                             "machine's board, and the SD card holds only pictures and sounds.",
+}
+
+
+def no_modes_why(path):
+    """Why the game of update *path* can't take modes at all, or ``""``."""
+    return NO_MODES.get(game_of(path), "") if path else ""
+
+
 def labels_of(game):
     """Every port report's label for *game*."""
     d = ports_dir()

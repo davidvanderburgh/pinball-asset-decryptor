@@ -106,6 +106,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         # a title's screen may not show every Screen key (Alice Cooper: no fonts, no box colour)
         st = {"on": True, "ns": "spk", "maker": "Spooky", "titles": titles, "label": self._spk_label,
               "max": SM.MAX_MODES, "card": card, "card_name": os.path.basename(card),
+              "card_why": "" if self._spk_label else SM.no_modes_why(card),
               # a group with nothing left on this title is not drawn (Jetsons, PAD-1422)
               "groups": [{"title": g, "keys": list(ks)} for g, ks in SM.form_groups(port) if ks],
               "title_keys": list(SM.title_form(port)), "fields": self._spk_fields()}

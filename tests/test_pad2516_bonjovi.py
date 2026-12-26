@@ -4,6 +4,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import zipfile
 
 import pytest
 
@@ -155,6 +156,21 @@ def test_the_examples_pass_and_a_video_mode_is_named():
     assert not SV.can_play(LABEL)[0] and "bonjovi" not in VM.titles()
     # only its boards lack the hold: every other title keeps its video modes
     assert all(SV.can_play(x)[0] for x in CM.labels() if x != LABEL)
+
+
+def test_the_two_spooky_games_with_no_reachable_program_say_why(tmp_path):
+    from pinball_decryptor.plugins.spooky import custom_modes as SM
+    assert "locked with a key" in SM.NO_MODES["total_nuclear"]
+    pkg = tmp_path / "tna-gamecode.pkg"
+    pkg.write_bytes(b"\x00" * 64)
+    assert SM.no_modes_why(str(pkg)) == SM.NO_MODES["total_nuclear"] and SM.label_for_card(str(pkg)) == ""
+    amh = tmp_path / "AMH_SD_V023.zip"
+    with zipfile.ZipFile(amh, "w") as z:
+        z.writestr("DMD/a.dmd", b"x")
+        z.writestr("SFX/a.wav", b"x")
+        z.writestr("PROP_023.BIN", b"x")
+    assert "inside the machine's board" in SM.no_modes_why(str(amh))
+    assert SM.no_modes_why("") == "" and not set(SM.NO_MODES) & {t["label"].rsplit("-", 1)[0] for t in SM.titles()}
 
 
 def test_build_says_why_and_the_emulator_takes_it(tmp_path):

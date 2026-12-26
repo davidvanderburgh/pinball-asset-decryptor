@@ -72,6 +72,9 @@ class PedrettiManufacturer(Manufacturer):
         video_quality_report=True, video_source_search=True,
         # PAD-2384: custom modes inside TOTAN Remake's game program, put in by
         # Write (tools/pedretti_emu/modes)
+        # PAD-2510: tools/pedretti_emu runs Arabian Nights from its update zip.
+        # parity: Funhouse 2.0 is left out, its program needs the PinSound board's own Linux, which its updates lack
+        emulate_pedretti=True,
         pedretti_modes=True)  # parity: TOTAN Remake's own rules host; Funhouse 2.0 is another program and is left out
     input_spec = InputSpec(
         label="Pedretti Gaming update files",

@@ -12,36 +12,38 @@ import { CacheModal } from "./emulate_ap.js";
 
 export const css = true;
 
-export default function EmulateCGC() {
-  const s = useNs("emulate_cgc");
+// One page for every maker whose rig is built on this one: `ns` is the tab, the
+// rest are its words (Pedretti's: emulate_pedretti.js).
+export function RigPage({ ns, fileKey, fileLabel, placeholder, cacheTitle }) {
+  const s = useNs(ns);
   const shell = useNs("shell");
   const up = !!s.up;
   const cells = s.cells || [];
   const supported = s.supported || [];
-  const hist = (shell.path_history || {}).cgc_emulate_file || [];
+  const hist = (shell.path_history || {})[fileKey] || [];
   // while a start is in flight the button is Cancel
   const stopish = up || !!s.starting;
   const goKind = s.go_busy ? "" : stopish ? "danger" : "primary";
   const footer = html`
     <${Button} kind=${goKind} size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
-      disabled=${!s.go_enabled} onClick=${() => call("emulate_cgc.toggle")}>${s.go_label || "Start"}<//>
+      disabled=${!s.go_enabled} onClick=${() => call(`${ns}.toggle`)}>${s.go_label || "Start"}<//>
     ${up ? html`<${Button} icon="external" title=${s.switches_tip}
-      onClick=${() => call("emulate_cgc.switches")}>Playfield window<//>` : null}
+      onClick=${() => call(`${ns}.switches`)}>Playfield window<//>` : null}
     <span class="emu-sp"></span>
-    <${VolumeControl} ns="emulate_cgc" s=${s} title=${s.volume_tip} />`;
+    <${VolumeControl} ns=${ns} s=${s} title=${s.volume_tip} />`;
   return html`<div class="page emu-page">
     <${PageHead} title="Emulate" sub=${introLines(s.intro)} />
     ${s.setup_msg ? html`<div class="stack emu-notices"><${Note} kind="warn"
       action=${s.setup_btn ? html`<${Button} kind="primary" size="sm" disabled=${!s.setup_enabled}
-        busy=${!s.setup_enabled} onClick=${() => call("emulate_cgc.setup")}>${s.setup_label}<//>` : null}>${s.setup_msg}<//></div>` : null}
+        busy=${!s.setup_enabled} onClick=${() => call(`${ns}.setup`)}>${s.setup_label}<//>` : null}>${s.setup_msg}<//></div>` : null}
     <div class="cols c75 emu-cols">
       <div class="stack emu-col">
         <${Card} title="Game" cls="emu-src"
           extra=${s.game ? html`<${Chip} kind="ok" dot>${s.game}<//>` : null} footer=${footer}>
-          <label class="small">Installer or card image (.img)</label>
-          <${PathField} ns="emulate_cgc" k="file" value=${s.file} title=${s.file_tip} history=${hist}
-            placeholder="MedievalMadness300Installer.img" onBrowse=${() => call("emulate_cgc.browse")}
-            extra=${html`<${Button} kind="ghost" disabled=${!s.rig_ok} onClick=${() => call("emulate_cgc.open_cache")}
+          <label class="small">${fileLabel}</label>
+          <${PathField} ns=${ns} k="file" value=${s.file} title=${s.file_tip} history=${hist}
+            placeholder=${placeholder} onBrowse=${() => call(`${ns}.browse`)}
+            extra=${html`<${Button} kind="ghost" disabled=${!s.rig_ok} onClick=${() => call(`${ns}.open_cache`)}
               title="Shows the games the emulator keeps unpacked in the app's Linux. Deleting one frees the space now, and it is unpacked again on its next Start.">Cache…<//>`} />
           <span class="small muted">${s.file_tip}</span>
         <//>
@@ -49,7 +51,7 @@ export default function EmulateCGC() {
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
       </div>
       <div class="stack emu-col">
-        <${SeeInGame} ns="emulate_cgc" s=${s} />
+        <${SeeInGame} ns=${ns} s=${s} />
         <${BootCard} boot=${s.boot} />
         <${Card} title="Status" extra=${html`<${StateChip} tone=${s.tone} label=${s.state_label} />`}>
           ${s.state_hint ? html`<div class=${"emu-hint " + (s.tone === "warn" ? "warn" : "")}>${s.state_hint}</div>` : null}
@@ -64,6 +66,11 @@ export default function EmulateCGC() {
         <//>
       </div>
     </div>
-    ${s.cache ? html`<${CacheModal} c=${s.cache} ns="emulate_cgc" title="Cache — Chicago Gaming emulator" />` : null}
+    ${s.cache ? html`<${CacheModal} c=${s.cache} ns=${ns} title=${cacheTitle} />` : null}
   </div>`;
+}
+
+export default function EmulateCGC() {
+  return html`<${RigPage} ns="emulate_cgc" fileKey="cgc_emulate_file" fileLabel="Installer or card image (.img)"
+    placeholder="MedievalMadness300Installer.img" cacheTitle="Cache — Chicago Gaming emulator" />`;
 }

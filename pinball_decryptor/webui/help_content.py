@@ -3597,6 +3597,53 @@ HELP_CONTENT = {
          "game's window.\n"
          "- The game keeps its settings and high scores between runs, as a machine does."),
     ],
+    "Emulate Pedretti": [
+        ("What it runs",
+         "Runs the real Pedretti Gaming game on this PC, in its own window. The emulator "
+         "stands in for the machine's boards, with the balls in the trough.\n\n"
+         "| Game | Runs here |\n"
+         "|---|---|\n"
+         "| Tales of the Arabian Nights | Yes |\n"
+         "| Funhouse 2.0 | No: it is built for a different computer |"),
+        ("Getting started", [
+            "Pick the game's update (`update.zip`): the one from Pedretti Gaming, or one "
+            "you built with this app. The file is only read.",
+            {"flow": [
+                {"icon": "file", "title": "Pick", "text": "the game's `update.zip`"},
+                {"icon": "play", "title": "Start",
+                 "text": "it unpacks the first time, then loads in seconds"}]},
+            "- The unpacked game is kept, so the same file starts quickly again. "
+            "**Cache…** beside Browse… shows and deletes them.\n"
+            "- An update you built plays with your changes in it.\n"
+            "- While a game is starting, **Start** is **Cancel**.",
+        ]),
+        ("Playing", [
+            "The virtual playfield opens beside the game. The switches and lamps are "
+            "lists, because the game ships no playfield picture.",
+            {"flow": [
+                {"icon": "play", "title": "Start", "text": "Start serves a ball"},
+                {"icon": "up", "title": "Plunge", "text": "F fires it into play"},
+                {"icon": "grip", "title": "Hit", "text": "press the switches it would hit"},
+                {"icon": "down", "title": "Drain", "text": "D sends it back to the trough"}]},
+            "- There is no ball physics. Hold a switch with the mouse; hold the right "
+            "button on one to rip it (a spinner spinning).\n"
+            "- Closed the playfield? **Playfield window** brings it back.\n\n"
+            "### Keys (playfield or game window focused)\n"
+            "| Key | Does |\n"
+            "|---|---|\n"
+            "| Arrow keys | flippers |\n"
+            "| 1 | Start |\n"
+            "| 5 | coin |\n"
+            "| F / D | plunge / drain |\n"
+            "| Pause or F9 | freeze the game |",
+        ]),
+        ("Good to know",
+         "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
+         "in its service menu.\n"
+         "- **Stop** ends the game and closes the playfield; so does closing the "
+         "game's window.\n"
+         "- The game keeps its settings and high scores between runs, as a machine does."),
+    ],
     "Emulate": [
         ("What it does", [
             "Runs the real Stern Spike 2 game on this PC, in its own window, at 60 fps "

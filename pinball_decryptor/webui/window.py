@@ -55,6 +55,7 @@ PHASE_ROW_BY_KEY = {
     "Emulate Spooky": "emulate",
     "Emulate PB": "emulate",
     "Emulate CGC": "emulate",
+    "Emulate Pedretti": "emulate",
     "Multi-boot": "multiboot",
     "Replace Audio": None, "Replace Video": None,
     "Replace Images": None, "Replace Text": None, "Scenes": None, "Network": None, "Play Statistics": None, "Plugins": None, "Key Server": None,
@@ -246,7 +247,7 @@ class WebWindow:
         if not self._running:
             emu = ("Emulate", "Emulate JJP", "Emulate Spike1",
                    "Emulate BoF", "Emulate DP", "Emulate AP",
-                   "Emulate Spooky", "Emulate PB", "Emulate CGC")
+                   "Emulate Spooky", "Emulate PB", "Emulate CGC", "Emulate Pedretti")
             if ((prev_key in emu and svc.key not in emu)
                     or (prev_key == "Multi-boot" and svc.key != "Multi-boot")):
                 self._set_footer(pct=0, busy=False, index=-1,
@@ -537,6 +538,7 @@ class WebWindow:
 
     def _gate(self, mfr):
         # every tab that runs a game: the Visual Pinball tab follows them
+        # (not emulate_pedretti: the tab takes no new platforms, PAD-2226)
         VPX_EMULATORS = ("emulate", "emulate_spike1", "emulate_jjp", "emulate_ap",
                          "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb",
                          "emulate_cgc")
@@ -574,6 +576,7 @@ class WebWindow:
             "Emulate Spooky": g("emulate_spooky"),
             "Emulate PB": g("emulate_pb"),
             "Emulate CGC": g("emulate_cgc"),
+            "Emulate Pedretti": g("emulate_pedretti"),
             "Multi-boot": g("multiboot"),
             # PAD-1279: a test card is made from a Stern Spike 2 card's boot and system
             "Test Card": _testcard_available(mfr),
@@ -1044,7 +1047,7 @@ class WebWindow:
         key = self.current_tab_key()
         if key not in ("Emulate", "Emulate JJP", "Emulate Spike1",
                        "Emulate BoF", "Emulate DP", "Emulate AP",
-                       "Emulate Spooky", "Emulate PB", "Emulate CGC"):
+                       "Emulate Spooky", "Emulate PB", "Emulate CGC", "Emulate Pedretti"):
             return
         if tab is not None and key != tab:
             return

@@ -76,6 +76,27 @@ class EmulateCGCTab(RigTabMixin, TabService):
     icon = "emulate"
     exports = ("cgc_emulate_file_var",)
 
+    # What another maker's tab on the same kind of rig changes (Pedretti's,
+    # webui/tabs/emulate_pedretti.py).
+    core = cgc
+    #: the setting the picked file is kept under
+    FILE_KEY = "cgc_emulate_file"
+    #: the maker's key in webui/macbox.py
+    BOX = "cgc"
+    THREAD = "pad-cgc"
+    DEFAULT_KIND = "cgc"
+    BOOT = CgcBoot
+    MAKER = "Chicago Gaming"
+    INTRO, FILE_TIP = INTRO, FILE_TIP
+    NOT_HERE = ("The Chicago Gaming emulator runs on Windows and on a Mac. "
+                "It does not run on a Linux computer.")
+    MISSING = ("The Chicago Gaming emulator is missing from tools/cgc_emu or "
+               "tools/cgcpf_emu - this install looks incomplete.")
+    PICK_FIRST = "Pick the game's installer or card image (.img) first."
+    BROWSE = ("Select a Chicago Gaming image",
+              [("Chicago Gaming installer or card image", "*.img"),
+               ("All files", "*.*")])
+
     LOG_PREFIX = "CGC: "
     PHASES = cgc.PHASES
     POLL_MS = cgc.POLL_MS
@@ -84,11 +105,12 @@ class EmulateCGCTab(RigTabMixin, TabService):
 
     def __init__(self, window):
         super().__init__(window)
-        self.cgc_emulate_file_var = self.var("file")
+        self.file_var = self.var("file")
+        setattr(self, self.FILE_KEY + "_var", self.file_var)
         self._init_rig_state()
         #: the rig the tab polls and drives: "cgc" or "cgcpf" (Pulp Fiction)
         #: - the picked file's, except while a game runs (``_poll_kind``)
-        self._kind = "cgc"
+        self._kind = self.DEFAULT_KIND
         self._starting = False
         self._cancelling = False
         self._setting_up = False
@@ -100,19 +122,16 @@ class EmulateCGCTab(RigTabMixin, TabService):
         self._cache_open = False
         self._cache_entries = {}
         self._cache_sel = []
-        ok = cgc.rig_available()
+        ok = self.core.rig_available()
         if not ok:
-            note = ("The Chicago Gaming emulator is missing from "
-                    "tools/cgc_emu or tools/cgcpf_emu - this install looks "
-                    "incomplete.")
-        elif not cgc.platform_ok():
+            note = self.MISSING
+        elif not self.core.platform_ok():
             ok = False
-            note = ("The Chicago Gaming emulator runs on Windows and on "
-                    "a Mac. It does not run on a Linux computer.")
+            note = self.NOT_HERE
         else:
             note = ""
-        self.set(intro=INTRO, file_tip=FILE_TIP, volume_tip=VOLUME_TIP,
-                 switches_tip=SWITCHES_TIP, supported=cgc.supported_names(),
+        self.set(intro=self.INTRO, file_tip=self.FILE_TIP, volume_tip=VOLUME_TIP,
+                 switches_tip=SWITCHES_TIP, supported=self.core.supported_names(),
                  title_note="",
                  platform=sys.platform, rig_ok=ok,
                  go_label="Start", go_enabled=ok, busy=False, go_busy=False,
@@ -121,7 +140,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
                  cells=[{"label": lbl, "key": k, "value": "—"}
                         for lbl, k in CELLS],
                  note=note, up=False, ready=False, game="", cache=None,
-                 setup_msg="", setup_btn=False, setup_label=cgc.SETUP_LABEL,
+                 setup_msg="", setup_btn=False, setup_label=self.core.SETUP_LABEL,
                  setup_enabled=True)
         self._start_polling()
 
@@ -129,7 +148,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
     # hooks
     # ------------------------------------------------------------------
     def _rig_ready(self):
-        return cgc.can_run()
+        return self.core.can_run()
 
     def on_manufacturer(self, mfr):
         if getattr(self, "_visible", False):
@@ -154,7 +173,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
         """This tab's own image, else the one picked on Select card
         (the Extract input) when it is one the emulator runs - a file already
         picked must not be asked for again."""
-        own = (self.cgc_emulate_file_var.get() or "").strip()
+        own = (self.file_var.get() or "").strip()
         if own:
             return own
         card = getattr(self.window, "extract_input_var", None)
@@ -162,7 +181,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
             path = (card.get() or "").strip() if card is not None else ""
         except Exception:                                  # noqa: BLE001
             path = ""
-        return path if cgc.supported_file(path) else ""
+        return path if self.core.supported_file(path) else ""
 
     def _poll_kind(self):
         """The rig to poll: the running game's while one runs (or starts),
@@ -171,9 +190,9 @@ class EmulateCGCTab(RigTabMixin, TabService):
         ``_read_status`` looks at the other one too."""
         if not (self._last_up or self._busy):
             path = self.file_path()
-            kind = cgc.kind_of(path)
-            if kind or not cgc.kinds_to_try(path):
-                self._kind = kind or "cgc"
+            kind = self.core.kind_of(path)
+            if kind or not self.core.kinds_to_try(path):
+                self._kind = kind or self.DEFAULT_KIND
         return self._kind
 
     # ------------------------------------------------------------------
@@ -182,12 +201,10 @@ class EmulateCGCTab(RigTabMixin, TabService):
     @rpc
     def browse(self):
         path = self.window.ask_open(
-            "cgc_emulate_file", "Select a Chicago Gaming image",
-            [("Chicago Gaming installer or card image", "*.img"),
-             ("All files", "*.*")],
+            self.FILE_KEY, *self.BROWSE,
             initialdir=self.window._initialdir_for(self.file_path()))
         if path:
-            self.cgc_emulate_file_var.set(os.path.normpath(path))
+            self.file_var.set(os.path.normpath(path))
         return path or ""
 
     @rpc
@@ -212,22 +229,22 @@ class EmulateCGCTab(RigTabMixin, TabService):
             return False
         self._cancelling = True
         self._set_go("Canceling…", False)
-        self._log("CGC: canceling the start…")
+        self._log(self.LOG_PREFIX + "canceling the start…")
         kind = self._kind
 
         def work():
             try:
                 out = subprocess.run(
-                    cgc.rig_cmd_root("cancel.sh", kind=kind),
+                    self.core.rig_cmd_root("cancel.sh", kind=kind),
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     timeout=120, creationflags=_rig.CREATE_FLAGS)
-                self._log("CGC: " + out.stdout.decode("utf-8", "replace")
+                self._log(self.LOG_PREFIX + out.stdout.decode("utf-8", "replace")
                           .strip())
             except Exception as exc:                       # noqa: BLE001
-                self._log("CGC: cancel failed: %s" % exc)
+                self._log(self.LOG_PREFIX + "cancel failed: %s" % exc)
 
         threading.Thread(target=work, daemon=True,
-                         name="pad-cgc-cancel").start()
+                         name=self.THREAD + "-cancel").start()
         return True
 
     @rpc
@@ -240,7 +257,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
         def work():
             self._open_switches(info)
         threading.Thread(target=work, daemon=True,
-                         name="pad-cgc-switches").start()
+                         name=self.THREAD + "-switches").start()
         return True
 
     def launch_file(self, path, mods_dir=None):
@@ -251,7 +268,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
         if not path or self._busy:
             return False
         self._mods_dir = mods_dir or ""
-        self.cgc_emulate_file_var.set(path)
+        self.file_var.set(path)
         self._start_async()
         return True
 
@@ -262,11 +279,11 @@ class EmulateCGCTab(RigTabMixin, TabService):
     def setup(self):
         """Set up emulator…: install or update the app's own Linux (the
         shared runtime_prompt ladder, with its consent for a replace)."""
-        if (self._setting_up or rig_off() or cgc.in_box()
-                or not cgc.platform_ok()):
+        if (self._setting_up or rig_off() or self.core.in_box()
+                or not self.core.platform_ok()):
             return False
         if self._busy or self._last_up:
-            self._log("CGC: the game is running - stop it first.")
+            self._log(self.LOG_PREFIX + "the game is running - stop it first.")
             return False
         rt = (self._info or {}).get("_rt")
         steps = []
@@ -285,9 +302,9 @@ class EmulateCGCTab(RigTabMixin, TabService):
             return False
         self._setting_up = True
         self._busy = True
-        self.set(setup_enabled=False, setup_label=cgc.SETUP_BUSY)
+        self.set(setup_enabled=False, setup_label=self.core.SETUP_BUSY)
         self._set_go(enabled=False)
-        say = lambda m: self._log("CGC: %s" % m)              # noqa: E731
+        say = lambda m: self._log(self.LOG_PREFIX + "%s" % m)              # noqa: E731
         pct = {"at": -10}
 
         def progress(done, total):
@@ -311,12 +328,12 @@ class EmulateCGCTab(RigTabMixin, TabService):
                 self._setting_up = False
 
                 def done():
-                    self.set(setup_enabled=True, setup_label=cgc.SETUP_LABEL)
+                    self.set(setup_enabled=True, setup_label=self.core.SETUP_LABEL)
                 self._post(done)
                 self._release()
 
         threading.Thread(target=work, daemon=True,
-                         name="pad-cgc-setup").start()
+                         name=self.THREAD + "-setup").start()
         return True
 
     # ------------------------------------------------------------------
@@ -328,7 +345,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
 
     @rpc
     def open_cache(self):
-        if not cgc.can_run():
+        if not self.core.can_run():
             return False
         if self._cache_open:
             return True
@@ -367,16 +384,16 @@ class EmulateCGCTab(RigTabMixin, TabService):
             # Pulp Fiction's rig's names carry "cgcpf:" (cache_delete sends
             # each name to its own rig)
             entries, disk = [], None
-            for kind in ("cgc", "cgcpf"):
+            for kind in self.core.KINDS:
                 try:
                     out = subprocess.run(
-                        cgc.rig_cmd_root("cache.sh", "--list", kind=kind),
+                        self.core.rig_cmd_root("cache.sh", "--list", kind=kind),
                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                         timeout=120, creationflags=_rig.CREATE_FLAGS)
                     text = out.stdout.decode("utf-8", "replace")
                 except Exception:                          # noqa: BLE001
                     text = ""
-                got, d = cgc.parse_cache(text)
+                got, d = self.core.parse_cache(text)
                 for e in got:
                     if kind == "cgcpf":
                         e["name"] = "cgcpf:" + e["name"]
@@ -385,7 +402,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
             self._post(self._cache_show, (entries, disk))
 
         threading.Thread(target=work, daemon=True,
-                         name="pad-cgc-cache").start()
+                         name=self.THREAD + "-cache").start()
         return True
 
     def _cache_show(self, result):
@@ -395,7 +412,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
         entries, disk = result
         self._cache_entries = {e["name"]: e for e in entries}
         running = (self._info.get("build") or "") if self._last_up else ""
-        rows = [{"name": e["name"], "label": cgc.cache_label(e),
+        rows = [{"name": e["name"], "label": self.core.cache_label(e),
                  "size": human_size(e["kb"]),
                  "used": time.strftime("%Y-%m-%d %H:%M",
                                        time.localtime(e["used"]))
@@ -437,7 +454,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
             return False
         self._cache_patch(busy=True, hint="Deleting…")
 
-        by_rig = {"cgc": [n for n in names if not n.startswith("cgcpf:")],
+        by_rig = {self.DEFAULT_KIND: [n for n in names if not n.startswith("cgcpf:")],
                   "cgcpf": [n[6:] for n in names if n.startswith("cgcpf:")]}
 
         def work():
@@ -446,21 +463,21 @@ class EmulateCGCTab(RigTabMixin, TabService):
                     continue
                 try:
                     out = subprocess.run(
-                        cgc.rig_cmd_root("cache.sh", "--drop", *drop, kind=kind),
+                        self.core.rig_cmd_root("cache.sh", "--drop", *drop, kind=kind),
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                         timeout=600, creationflags=_rig.CREATE_FLAGS)
                     for line in out.stdout.decode("utf-8",
                                                   "replace").splitlines():
                         if line.startswith("refused="):
-                            self._log("CGC: cache: kept %s" % line[8:])
+                            self._log(self.LOG_PREFIX + "cache: kept %s" % line[8:])
                         elif line.startswith("dropped "):
-                            self._log("CGC: cache: deleted %s" % line[8:])
+                            self._log(self.LOG_PREFIX + "cache: deleted %s" % line[8:])
                 except Exception as exc:                   # noqa: BLE001
-                    self._log("CGC: cache delete failed: %s" % exc)
+                    self._log(self.LOG_PREFIX + "cache delete failed: %s" % exc)
             self._post(self.cache_refresh)
 
         threading.Thread(target=work, daemon=True,
-                         name="pad-cgc-cache-drop").start()
+                         name=self.THREAD + "-cache-drop").start()
         return True
 
     # ------------------------------------------------------------------
@@ -474,13 +491,13 @@ class EmulateCGCTab(RigTabMixin, TabService):
             return None
         # --parent-pipe: the window closes itself when this app closes its
         # stdin (_close_switches)
-        cmd = [py, os.path.join(cgc.rig_dir(), "cgcpf.py"), "--parent-pipe",
+        cmd = [py, self.core.playfield_script(), "--parent-pipe",
                "--slot", info.get("slot") or "0",
                # the status bar's VOL / Mute: the same control file as this tab's
                "--audio-ctl", audio_ctl_file()]
         cmd += ["--rig", info.get("_kind") or self._kind]
         # the default distro's name when the app's runtime is not in use
-        distro = share_distro(cgc.rig_distro())
+        distro = share_distro(self.core.rig_distro())
         if distro:
             # the table lives in the app's Linux; Windows reads it through
             # the distro's share
@@ -497,7 +514,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
         if not table:
             return None
         kind = info.get("_kind") or self._kind
-        return cgc.rig_cmd("playfield", "--slot", info.get("slot") or "0",
+        return self.core.rig_cmd("playfield", "--slot", info.get("slot") or "0",
                            "--rig", kind, "--table", table, kind=kind,
                            env=["PAD_AUDIO_CTL=%s" % audio_ctl_file()])
 
@@ -505,13 +522,13 @@ class EmulateCGCTab(RigTabMixin, TabService):
         if rigslot.hidden():
             # a session's app runs hidden: no window on the desktop, this
             # one included (PAD-309)
-            self._log("CGC: a hidden run opens no playfield window "
+            self._log(self.LOG_PREFIX + "a hidden run opens no playfield window "
                       "(PAD_HIDDEN=0 in this app's environment shows it).")
             return False
-        if cgc.in_box():
+        if self.core.in_box():
             if info is None or not info.get("switches_json"):
                 info = self._read_status()
-            return macbox.open_screen(self._log, "CGC", "cgc",
+            return macbox.open_screen(self._log, self.LOG_PREFIX.rstrip(": "), self.BOX,
                                       self._box_window_cmd(info))
         if self._sw_proc is not None and self._sw_proc.poll() is None:
             return True
@@ -519,7 +536,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
             info = self._read_status()
         cmd = self._switch_window_cmd(info or {})
         if not cmd:
-            self._log("CGC: could not open the virtual playfield (no Python "
+            self._log(self.LOG_PREFIX + "could not open the virtual playfield (no Python "
                       "to run it with, or the game is not running).")
             return False
         try:
@@ -529,7 +546,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
             return True
         except Exception as exc:                           # noqa: BLE001
             self._sw_proc = None
-            self._log("CGC: could not open the virtual playfield: %s" % exc)
+            self._log(self.LOG_PREFIX + "could not open the virtual playfield: %s" % exc)
             return False
 
     #: how long the window gets to close itself before it is killed
@@ -556,7 +573,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
             work()
         else:
             threading.Thread(target=work, daemon=True,
-                             name="pad-cgc-switches-close").start()
+                             name=self.THREAD + "-switches-close").start()
 
     # ------------------------------------------------------------------
     # start / stop
@@ -579,21 +596,20 @@ class EmulateCGCTab(RigTabMixin, TabService):
         if not path:
             compat.messagebox.showinfo(
                 "Emulate",
-                "Pick the game's installer or card image (.img) first.\n\n"
-                "Supported: %s." % ", ".join(cgc.supported_names()))
+                self.PICK_FIRST + "\n\nSupported: %s." % ", ".join(self.core.supported_names()))
             return
         if not os.path.isfile(path):
             compat.messagebox.showinfo("Emulate", "There is no file at\n%s"
                                        % path)
             return
-        kinds = cgc.kinds_to_try(path)
+        kinds = self.core.kinds_to_try(path)
         if not kinds:
-            compat.messagebox.showinfo("Emulate", cgc.EXIT_TEXT[4])
+            compat.messagebox.showinfo("Emulate", self.core.refusal(path))
             return
         if self._refuse_off():
             return
         self._kind = kinds[0]
-        title = cgc.title_of(path) or "Chicago Gaming"
+        title = self.core.title_of(path) or self.MAKER
         self._busy = True
         self._see_rig_starting()         # PAD-2289: whose run this is
         # No spinner on the button while starting: it is the Cancel button
@@ -602,7 +618,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
         self._starting = True
         self._cancelling = False
         self._started_here = True
-        self._boot_begin(CgcBoot)
+        self._boot_begin(self.BOOT)
         self._set_go("Cancel", True)
 
         env = ["PAD_VISIBLE=1", "PAD_AUDIO=1",
@@ -615,26 +631,26 @@ class EmulateCGCTab(RigTabMixin, TabService):
 
         def work():
             try:
-                self._log("CGC: starting %s (a first start unpacks the game; "
+                self._log(self.LOG_PREFIX + "starting %s (a first start unpacks the game; "
                           "then it loads in under a minute)."
                           % os.path.basename(path))
-                if cgc.in_box():
-                    self._log("CGC: " + macbox.FIRST_START)
+                if self.core.in_box():
+                    self._log(self.LOG_PREFIX + macbox.FIRST_START)
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
                 for kind in kinds:
                     self._kind = kind
                     rc = self._run_streaming(
-                        cgc.rig_cmd_root("watch.sh", _rig.wsl_path(path),
+                        self.core.rig_cmd_root("watch.sh", _rig.wsl_path(path),
                                          kind=kind, env=env),
                         timeout=3600)
                     # 4: not this rig's game - the other one may know it
-                    if rc != cgc.NOT_THIS_RIG or self._cancelling:
+                    if rc != self.core.NOT_THIS_RIG or self._cancelling:
                         break
                 if self._cancelling:
                     self._started_here = False
-                    self._log("CGC: start canceled.")
+                    self._log(self.LOG_PREFIX + "start canceled.")
                     self._post(self._boot_clear)
-                elif self._start_over(rc, cgc.exit_text(rc)):
+                elif self._start_over(rc, self.core.exit_text(rc)):
                     self._open_switches()
             except Exception as exc:                       # noqa: BLE001
                 self._start_broke(exc)
@@ -642,7 +658,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
                 self._release()
 
         threading.Thread(target=work, daemon=True,
-                         name="pad-cgc-start").start()
+                         name=self.THREAD + "-start").start()
 
     def _stop_async(self):
         if self._refuse_off():
@@ -658,18 +674,18 @@ class EmulateCGCTab(RigTabMixin, TabService):
         def work():
             try:
                 out = subprocess.run(
-                    cgc.rig_cmd_root("stop.sh", kind=kind),
+                    self.core.rig_cmd_root("stop.sh", kind=kind),
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     timeout=120, creationflags=_rig.CREATE_FLAGS)
-                self._log("CGC: " + out.stdout.decode("utf-8", "replace")
+                self._log(self.LOG_PREFIX + out.stdout.decode("utf-8", "replace")
                           .strip())
             except Exception as exc:                       # noqa: BLE001
-                self._log("CGC: stop failed: %s" % exc)
+                self._log(self.LOG_PREFIX + "stop failed: %s" % exc)
             finally:
                 self._release()
 
         threading.Thread(target=work, daemon=True,
-                         name="pad-cgc-stop").start()
+                         name=self.THREAD + "-stop").start()
 
     def _release(self):
         def done():
@@ -677,7 +693,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
             self._go_busy = False
             self._starting = False
             self._cancelling = False
-            self._set_go(enabled=cgc.can_run())
+            self._set_go(enabled=self.core.can_run())
             self._poll_now()
         self._post(done)
 
@@ -686,7 +702,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
     # ------------------------------------------------------------------
     def _status_of(self, kind):
         # Pulp Fiction's status reads the game's memory, which takes root
-        cmd = cgc.rig_cmd_root if kind == "cgcpf" else cgc.rig_cmd
+        cmd = self.core.rig_cmd_root if kind == "cgcpf" else self.core.rig_cmd
         info = self._run_status(cmd("status.sh", kind=kind))
         info["_kind"] = kind
         return info
@@ -698,8 +714,8 @@ class EmulateCGCTab(RigTabMixin, TabService):
         # on the other one (the app was restarted, or just started it)
         if (info.get("wsl") == "1" and info.get("running") != "1"
                 and not self._busy):
-            for other in cgc.kinds_to_try(self.file_path()):
-                if other == kind or cgc.kind_of(self.file_path()):
+            for other in self.core.kinds_to_try(self.file_path()):
+                if other == kind or self.core.kind_of(self.file_path()):
                     continue
                 more = self._status_of(other)
                 if more.get("running") == "1":
@@ -730,7 +746,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
             self._close_switches()
         up = self._last_up
         ready = up and info.get("attract") == "1"
-        label, hint = cgc.state_text(info)
+        label, hint = self.core.state_text(info)
         tone = "ok" if ready else (
             "warn" if label in ("WSL not answering", "Docker not answering")
             else "")
@@ -752,11 +768,11 @@ class EmulateCGCTab(RigTabMixin, TabService):
             "lamps": (info.get("leds_lit") or "—") if up else "—",
             "window": (info.get("window") or "—").replace("x", " × ")
             if up else "—",
-            "rss": (cgc.mem_text(rss) or "—") if up else "—",
+            "rss": (self.core.mem_text(rss) or "—") if up else "—",
             "uptime": ("%d:%02d" % (secs // 60, secs % 60)) if up and secs
             else "—",
         }
-        msg, btn = cgc.setup_notice(info, info.get("_rt"),
+        msg, btn = self.core.setup_notice(info, info.get("_rt"),
                                    _runtime_ui.can_install())
         if msg:
             # the notice says it; the headline need not say it twice
@@ -765,13 +781,13 @@ class EmulateCGCTab(RigTabMixin, TabService):
                   setup_msg=msg, setup_btn=btn,
                   cells=[{"label": lbl, "key": k, "value": values.get(k, "—")}
                          for lbl, k in CELLS],
-                  note="" if cgc.can_run() else self.get("note"),
+                  note="" if self.core.can_run() else self.get("note"),
                   up=up, ready=ready, game=name if up else "",
-                  title_note=cgc.note_for(
-                      name if up else cgc.title_of(self.file_path())))
+                  title_note=self.core.note_for(
+                      name if up else self.core.title_of(self.file_path())))
         if not self._busy:
             kw["go_label"] = "Stop" if up else "Start"
-            kw["go_enabled"] = cgc.can_run()
+            kw["go_enabled"] = self.core.can_run()
             self._footer_from_info()
         kw["busy"] = self._busy
         kw["go_busy"] = self._go_busy
@@ -787,12 +803,12 @@ class EmulateCGCTab(RigTabMixin, TabService):
         self._stopped = True
         self._cancel_poll()
         self._close_switches(wait=True)
-        if rig_off() or not cgc.can_run():
+        if rig_off() or not self.core.can_run():
             return
         if not self._started_here or not (self._last_up or self._busy):
             return
         try:
-            subprocess.run(cgc.rig_cmd_root("stop.sh", kind=self._kind),
+            subprocess.run(self.core.rig_cmd_root("stop.sh", kind=self._kind),
                            timeout=120,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            creationflags=_rig.CREATE_FLAGS)

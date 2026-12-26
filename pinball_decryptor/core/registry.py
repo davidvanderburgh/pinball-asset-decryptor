@@ -131,6 +131,10 @@ class Capabilities:
     # Medieval Madness, Attack From Mars, Monster Bash, Cactus Canyon;
     # tools/cgcpf_emu: Pulp Fiction).  See webui/tabs/emulate_cgc.py.
     emulate_cgc: bool = False
+    # Emulate tab for Pedretti Gaming (PAD-2510): tools/pedretti_emu runs
+    # Tales of the Arabian Nights' 64-bit ARM program from its update zip.
+    # See webui/tabs/emulate_pedretti.py.
+    emulate_pedretti: bool = False
     # Multi-boot tab (item 90): build ONE SD card that carries several
     # complete game images and a boot-time menu (the code selector in
     # tools/spike2_emu/codeselect) - stock code and a custom build on the

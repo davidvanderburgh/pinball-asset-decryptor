@@ -37,7 +37,7 @@ DONE = Step(READY, "Ready", "Game running", 100)
 FRONT = (EDITS, COPY, SETUP, UNPACK)
 
 #: the makers whose plugin has a ``boot_steps`` reader of its rig
-READERS = ("stern", "jjp", "spooky", "bof", "dp", "ap", "pb", "cgc")
+READERS = ("stern", "jjp", "spooky", "bof", "dp", "ap", "pb", "cgc", "pedretti")
 
 
 def offered(mfr):

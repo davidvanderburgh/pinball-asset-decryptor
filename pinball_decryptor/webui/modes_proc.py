@@ -183,17 +183,20 @@ def _chicago(cls, SM):
 
 def _pedretti(cls, SM):
     """PAD-2384: a Pedretti project is an extract folder too, and Write puts the modes into the update's game program
-    by itself, so the tab's button checks them and goes to the Write tab.  No Try it: there is no Emulate tab for
-    these games."""
+    by itself, so the tab's button checks them and goes to the Write tab.  Try it (PAD-2510) makes that game program
+    from the project's own and runs it in the Emulate tab with the update picked there."""
 
     def card(self):
         return self.project() or ""
 
     def build_state(self, _orig=cls._pgm_build_state):
         b = _orig(self)
-        b.update({"iso": self.project() or "", "out": "", "in_project": True, "no_try": True,
+        b.update({"iso": self.project() or "", "out": "", "in_project": True,
                   "head": "Put the modes into the update", "sub": "the Write tab does it when it builds the update",
-                  "button": "Go to Write", "tip": "Checks the modes and opens the Write tab"})
+                  "button": "Go to Write", "tip": "Checks the modes and opens the Write tab",
+                  "try_sub": "these modes in the emulator, without writing an update",
+                  "try_note": "It starts the update picked on the Emulate tab. Start a game there and make a mode's "
+                              "start shots: its points go on the score, and you hear its sounds and see its lamps."})
         return b
 
     def build(self):
@@ -216,7 +219,34 @@ def _pedretti(cls, SM):
         self.window.select_tab("write")
 
     def try_it(self):
-        raise ValueError("PAD has no emulator for this game yet")
+        """The picked update in the Emulate tab with these modes in it -> True when the start was handed over."""
+        from . import emulate_pedretti_core as ped
+        label = self._pgm_need()
+        name = SM.display_name(label)
+        emu = self.window.service("emulate_pedretti")
+        if emu is None or not hasattr(emu, "launch_file"):
+            raise ValueError("the Emulate tab is not in this app")
+        update = emu.file_path()
+        if not update or not os.path.isfile(update):
+            raise ValueError("Pick the update (.zip) of %s on the Emulate tab first" % name)
+        if not ped.supported_file(update):
+            raise ValueError("The Emulate tab has another file picked. Pick the update of %s there first" % name)
+        project = self.project()
+        if not project:
+            raise ValueError("Pick the project folder first")
+        _modes, problems = SM.check(label)
+        if problems:
+            raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
+        mk = SM.mk()
+        base = self._pgm_try_base()
+        shutil.rmtree(base, ignore_errors=True)
+        try:
+            mk.build(SM.title_dir(label), SM.load_port(label), os.path.join(project, *mk.PP.split("/")),
+                     os.path.join(base, "pp"))
+        except (mk.Refused, OSError) as e:
+            raise ValueError(str(e)) from None
+        self.window.select_tab("emulate_pedretti")
+        return bool(emu.launch_file(update, mods_dir=base))
 
     cls._pgm_card, cls._pgm_build_state, cls.pgm_build, cls.pgm_try = card, build_state, rpc(build), rpc(try_it)
 

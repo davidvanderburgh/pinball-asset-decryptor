@@ -6,7 +6,7 @@ called and what it is built from.
     python scripts/toolbox_image.py context pad-toolbox DIR  # its build context
 
 The names come from the code that downloads them (multiboot_docker.py,
-padbox.sh, spkbox.sh), so .github/workflows/toolbox.yml never repeats one.
+padbox.sh, spkbox.sh, rigbox.sh), so .github/workflows/toolbox.yml never repeats one.
 scripts/publish_toolbox.sh does the building.
 """
 import os
@@ -23,6 +23,7 @@ from pinball_decryptor.webui import multiboot_docker as D  # noqa: E402
 BOXES = {
     "pad-spike2-emu": "tools/spike2_emu/docker",
     "pad-spooky-emu": "tools/spooky_emu/docker",
+    "pad-rigs-emu": "tools/rigbox",
 }
 BOX_FILES = ("Dockerfile", "entrypoint.sh")
 NAMES = (D.REMOTE_NAME,) + tuple(BOXES)

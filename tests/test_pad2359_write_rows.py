@@ -35,7 +35,7 @@ def _status(mfr, mod, label):
     if mfr.key == "dp":
         return write_scan.PENDING_MODE_FOLDER
     if mfr.key == "bof":
-        return write_scan.PENDING_MODE_OFF if mod.build_why(label) else write_scan.PENDING_MODE_FOLDER
+        return write_scan.PENDING_MODE if mod.route(label) == "update" else write_scan.PENDING_MODE_FOLDER
     return write_scan.PENDING_MODE
 
 
@@ -221,7 +221,7 @@ def test_the_ssd_message_names_where_they_go():
     assert "Default settings" in SSD_ONLY_FILES and "Multi-boot" in SSD_ONLY_FILES
 
 
-@pytest.mark.parametrize("label, goes", [("labyrinth-2026.01.30", "folder"), ("winchester-2026.04.29", "nowhere")])
+@pytest.mark.parametrize("label, goes", [("labyrinth-2026.01.30", "folder"), ("winchester-2026.04.29", "update")])
 def test_bof_rows_follow_what_the_machine_can_take(manufacturers_by_key, monkeypatch, label, goes):
     monkeypatch.setattr(staged_modes, "label_for", lambda *_a: label)
     assert staged_modes.goes(manufacturers_by_key["bof"], "x.fun", "p") == goes

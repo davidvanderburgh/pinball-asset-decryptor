@@ -204,6 +204,11 @@ parked its window off-screen (every picture was black); and `--audio` could
 not connect: WSLg's PulseAudio shares no memory with this distro, so the
 envs' libpulse gets `enable-shm = no` (`PULSE_CLIENTCONFIG`).
 
+## On a Mac (PAD-2501)
+
+The app runs these same scripts in a container there: see
+[tools/rigbox](../rigbox/README.md).
+
 ## What is open
 
 * **One A/V title at a time** across all slots: the game reaches `apiav` at

@@ -3229,6 +3229,8 @@ HELP_CONTENT = {
             "over the image's version the way the machine installs it, so you can play "
             "a mod before it goes on a USB stick.\n"
             "- Both files are only read. Later starts are quick.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it stops the copy and "
             "throws the half-copied game away.",
         ]),
@@ -3270,6 +3272,8 @@ HELP_CONTENT = {
             "- The file is only read.\n"
             "- The last two builds are kept, so the same file starts quickly again; a "
             "rebuilt mod is unpacked fresh.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it stops the unpack "
             "(slow on a slow or busy drive) and throws the half copy away.",
         ]),
@@ -3323,6 +3327,8 @@ HELP_CONTENT = {
             "(this emulator is not built for the PC's own WSL distro).\n"
             "- The file is only read. A rebuilt mod is unpacked fresh.\n"
             "- **Cache…** shows what is kept and deletes it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [
@@ -3485,6 +3491,8 @@ HELP_CONTENT = {
             "- First-start unpack: Predator about 5 GB, Alien's restore image about "
             "3.5 GB, a full Alien or ABBA update about 2.5 GB. It is kept, so the same "
             "file starts quickly again; **Cache…** beside Browse… shows and deletes it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it throws a "
             "half-unpacked copy away.",
         ]),
@@ -3545,6 +3553,8 @@ HELP_CONTENT = {
             "Fiction takes about 4 GB, the others under 1 GB. **Cache…** beside Browse… "
             "shows and deletes them.\n"
             "- A card you built plays with your changes in it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [
@@ -5819,9 +5829,10 @@ BOF_MODES_HELP = [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
         "a mode's start shots.",
         WATCH_TIP,
-        "**Build** writes a folder with the mode runtime and your modes. On Labyrinth, pick that folder as "
-        "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start. "
-        "Dune's and Winchester's machines can't take them yet, so on those games try them in the emulator.",
+        "On Dune and Winchester, the Write tab puts your modes into the update it builds. Install that update "
+        "from a USB stick, like any other. To take the modes out again, install the stock update.",
+        "On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as "
+        "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.",
     ]),
 ]
 

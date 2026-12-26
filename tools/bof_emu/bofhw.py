@@ -606,6 +606,7 @@ class Emulator:
                                       and self.switches.get(self.shooter))},
             "drivers_configured": len(self.drivers),
             "driver_log": self.driver_log[-20:],
+            "drivers": dict(self.drivers),              # as configured: the rules the board fires by
             "leds_lit": sum(1 for v in self.leds.values() if any(v)),
             "leds_known": len(self.leds),
             "status": dict(self.status, exp=sorted(self.status["exp"])),

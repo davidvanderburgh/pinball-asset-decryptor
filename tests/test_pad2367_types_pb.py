@@ -57,6 +57,18 @@ def test_a_version_whose_flippers_stay_on_refuses_the_whole_game(tmp_path):
     assert "game_over" not in keys and "game_type" in keys and "score_table" in keys
 
 
+@pytest.mark.parametrize("label", PM.labels())
+def test_a_table_with_no_game_type(tmp_path, label):
+    """PAD-2491: a table of the mode's best runs in any game: no menu, but the flippers for the initials."""
+    mk, port, modes, problems = _cfg(tmp_path, label, "attract_champions = off\n",
+                                     "score_table = 3\nstart = %s\n" % PM.load_port(label)["switches"][2])
+    assert not problems, problems
+    head, plain, final = mk.cfg_text(modes, port).split("\nmode\n")
+    assert "pbuttons " in head and [x for x in head.splitlines() if x.startswith("tm_")] == ["tm_quiet 1"]
+    assert "scores " not in plain and "\ntype" not in final
+    assert "scores Final" in final.splitlines() and "table 3 45 8 2_final" in final.splitlines()
+
+
 def test_modes_with_no_game_type_write_no_new_line(tmp_path):
     mk, port, modes, _p = _cfg(tmp_path, "queen-2.1G", "", "start = %s\n" % PM.load_port("queen-2.1G")["switches"][2])
     text = mk.cfg_text(modes, port)

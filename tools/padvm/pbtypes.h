@@ -2,11 +2,14 @@
  *   game_type     a line of the flipper menu (pr_*, pbmodes.h): the mode starts on each player's first ball
  *   game_over     yes: the mode is the whole game: one ball a player, the flippers go off when the mode is over
  *   score_table   the best totals of the mode with three initials each, shown in attract; a player who makes a place
- *                 types the initials with the flippers once the game is back in attract
+ *                 types the initials with the flippers once the game is back in attract. PAD-2491: a mode with no
+ *                 game_type keeps each player's best run of it in any game but a practice one
  * The places are in pad_scores_<mode>.txt beside pad_settings.cfg. The game program (pinprog) keeps all of it; the
  * screen program draws what the shared page says (pbtypes_draw.h), with the looks both read from padmodes.cfg. */
 
 #define GT_MAX 9
+#define GT_ALL (GT_MAX + PM_MAX)                                  /* the menu's types, then the tables of modes with none */
+#define GT_GAP 15.0                                               /* attract between two tables, at least */
 #define GT_PLACES 10
 #define GT_FIRST 15.0                                             /* the first table this long into attract */
 #define GT_IDLE 20.0                                              /* no press this long keeps the initials typed */
@@ -22,10 +25,10 @@ static struct {
         int at[4], pic_at[4];
         uint32_t rgb[3];                                          /* the panel, the title, the lines */
         struct gt_row row[GT_PLACES];
-        int nrow;
+        int nrow, lit;                                            /* lit: a place just made + 1, still to be shown */
         double next;
-    } t[GT_MAX];
-    int n, any;                                                   /* any: one of them has a table */
+    } t[GT_ALL], *cfg;                                            /* cfg: the one whose lines are being read */
+    int n, ntab, any;                                                   /* any: one of them has a table */
     int quiet;                                                    /* attract_champions = off */
     char normal[32], title[36], hint[64], font[3][PM_PATH], pic[PM_PATH];
     int hint_set;                                                 /* game_type_hint is the owner's own words */
@@ -34,11 +37,12 @@ static struct {
     /* the game program's */
     int game;                                                     /* this game's type + 1, 0 none */
     unsigned had;                                                 /* the players whose first ball started it */
-    long long best[5];
-    struct { int t, player; long long total; } made[4];           /* places made, their initials to come */
+    long long best[GT_ALL][5];
+    struct { int player, n; struct { int t, place; long long total; } at[GT_ALL]; } made[4];   /* a player's places, one
+                                                                     lot of initials for them all to come */
     int nmade;
     int cur, inside, both, pos;                                   /* cur: the table up + 1 */
-    double until, down[2], last, step;
+    double until, gap, down[2], last, step;
     char typed[4];
 } GT = {.normal = "NORMAL GAME", .title = "GAME TYPE", .hint = "FLIPPERS TO CHOOSE - START TO PLAY",
         .rgb = {0x000000e0u, 0xffdc00ffu, 0xffdc00ffu, 0x9a9a9affu, 0xffffffffu, 0xffffff38u, 0xc8c8c8ffu},
@@ -60,10 +64,12 @@ static int gt_cfg(const char *k, const char *v, int mode)
         else for (unsigned i = 0; i < sizeof box / sizeof *box; i++) if (!strcmp(k, box[i].k)) pm_box(box[i].at, v);
         return 1;
     }
-    if (strncmp(k, "type", 4) && strncmp(k, "table", 5)) return 0;
-    if (!strcmp(k, "type")) {
-        if (mode < 0 || GT.n >= GT_MAX) return 1;
-        struct gt_type *t = &GT.t[GT.n++];
+    int own = !strcmp(k, "scores");                               /* PAD-2491: a table with no game type */
+    if (!own && strncmp(k, "type", 4) && strncmp(k, "table", 5)) return 0;
+    if (own || !strcmp(k, "type")) {
+        GT.cfg = NULL;
+        if (mode < 0 || (own ? GT.ntab >= PM_MAX : GT.n >= GT_MAX)) return 1;
+        struct gt_type *t = GT.cfg = own ? &GT.t[GT_MAX + GT.ntab++] : &GT.t[GT.n++];
         memset(t, 0, sizeof *t);
         t->pm = mode;
         t->at[0] = 20; t->at[1] = 8; t->at[2] = 60; t->at[3] = 84;
@@ -72,7 +78,7 @@ static int gt_cfg(const char *k, const char *v, int mode)
         snprintf(t->name, sizeof t->name, "%s", v);
         return 1;
     }
-    struct gt_type *t = GT.n && GT.t[GT.n - 1].pm == mode ? &GT.t[GT.n - 1] : NULL;
+    struct gt_type *t = GT.cfg && GT.cfg->pm == mode ? GT.cfg : NULL;
     if (!t) return 1;
     if (!strcmp(k, "type_over")) t->over = atoi(v) == 1;
     else if (!strcmp(k, "table")) {                               /* table <places> <every s> <seconds> <file stem> */
@@ -114,7 +120,7 @@ static void gt_file(const struct gt_type *t, char *out, size_t n) { snprintf(out
 
 static void gt_load(void)
 {
-    for (int k = 0; k < GT.n; k++) {
+    for (int k = 0; k < GT_ALL; k++) {
         struct gt_type *t = &GT.t[k];
         char p[800], ln[120];
         if (!t->places) continue;
@@ -133,6 +139,7 @@ static void gt_load(void)
         say("modes: score table: \"%s\": %d of %d places taken", t->name, t->nrow, t->places);
     }
     if (GT.n) say("modes: game types: %d on the menu", GT.n);
+    if (GT.ntab) say("modes: score tables: %d, of the modes' best runs in any game", GT.ntab);
 }
 
 static void gt_save(const struct gt_type *t)
@@ -152,7 +159,12 @@ static void gt_save(const struct gt_type *t)
 /* ------------------------------------------------------------------------------------------ the game */
 static const char *gt_playing(void) { return GT.game ? GT.t[GT.game - 1].name : NULL; }   /* the game type being played */
 static int gt_entering(void) { return GT.nmade > 0; }
-static int gt_up(void) { return GT.nmade > 0 || GT.cur; }
+static int gt_new(void)                                          /* a table with a place to show, + 1; 0 none */
+{
+    for (int k = 0; k < GT_ALL; k++) if (GT.t[k].places && GT.t[k].lit) return k + 1;
+    return 0;
+}
+static int gt_up(void) { return GT.nmade > 0 || GT.cur || gt_new(); }
 
 /* the menu's pick as a game starts: type + 1, 0 none -> 1 its mode is the whole game */
 static int gt_game_start(int type)
@@ -173,12 +185,17 @@ static void gt_ball(int up, int bu, int in_play)
     if (!t->over && !PM.m[t->pm].on) pm_start(t->pm, "game type");
 }
 
-/* a run of a mode is over: the game type's counts for its player */
+/* a run of a mode is over: it counts for its player in its game type's game, or with no game type in any game but a
+ * practice one */
 static void gt_ran(int i)
 {
     const pm_mode_t *m = &PM.m[i];
-    if (GT.game && GT.t[GT.game - 1].pm == i && m->run_up >= 1 && m->run_up <= 4 && m->total > GT.best[m->run_up])
-        GT.best[m->run_up] = m->total;
+    if (m->run_up < 1 || m->run_up > 4) return;
+    for (int k = 0; k < GT_ALL; k++) {
+        if (!GT.t[k].places || GT.t[k].pm != i) continue;
+        if (k < GT_MAX ? GT.game != k + 1 : PR.game && !PR.whole) continue;
+        if (m->total > GT.best[k][m->run_up]) GT.best[k][m->run_up] = m->total;
+    }
 }
 
 static void gt_begin(double now)
@@ -188,18 +205,30 @@ static void gt_begin(double now)
 
 static void gt_game_end(double now)
 {
-    if (!GT.game) return;
-    int k = GT.game - 1;
-    struct gt_type *t = &GT.t[k];
-    for (int p = 1; t->places && p <= 4; p++) {
-        if (GT.best[p] <= 0) continue;
-        int i = gt_place(t, GT.best[p]);
-        if (i >= 0) say("modes: score table: player %d's %lld makes place %d of \"%s\"", p, GT.best[p], i + 1, t->name);
-        else say("modes: score table: player %d's %lld makes no place of \"%s\"", p, GT.best[p], t->name);
-        if (i < 0 || GT.nmade >= 4) continue;
-        GT.made[GT.nmade].t = k; GT.made[GT.nmade].player = p; GT.made[GT.nmade++].total = GT.best[p];
-    }
+    static struct gt_type t;
+    static int at[GT_ALL][5];                                     /* the place each player ends up with + 1 */
+    memset(at, 0, sizeof at);
     GT.game = 0;
+    for (int k = 0; k < GT_ALL; k++) {                            /* every total in a copy: who is still there after it */
+        if (!GT.t[k].places) continue;
+        t = GT.t[k];
+        for (int p = 1; p <= 4; p++) if (GT.best[k][p] > 0) gt_put(&t, GT.best[k][p], (char[2]){(char)p, 0});
+        for (int i = 0; i < t.nrow; i++) if (t.row[i].who[0] >= 1 && t.row[i].who[0] <= 4) at[k][(int)t.row[i].who[0]] = i + 1;
+        for (int p = 1; p <= 4; p++) {
+            if (GT.best[k][p] <= 0) continue;
+            if (at[k][p]) say("modes: score table: player %d's %lld makes place %d of \"%s\"", p, GT.best[k][p], at[k][p], t.name);
+            else say("modes: score table: player %d's %lld makes no place of \"%s\"", p, GT.best[k][p], t.name);
+        }
+    }
+    for (int p = 1; p <= 4 && GT.nmade < 4; p++) {                /* a player's places together, the best one first */
+        __typeof__(GT.made[0]) *m = &GT.made[GT.nmade];
+        m->player = p; m->n = 0;
+        for (int i = 1; i <= GT_PLACES; i++) for (int k = 0; k < GT_ALL; k++) if (at[k][p] == i) {
+            m->at[m->n].t = k; m->at[m->n].place = i; m->at[m->n++].total = GT.best[k][p];
+        }
+        if (m->n) GT.nmade++;
+    }
+    memset(GT.best, 0, sizeof GT.best);
     gt_begin(now);
 }
 
@@ -208,6 +237,7 @@ static void gt_show(int k, int lit, double now)
 {
     struct gt_type *t = &GT.t[k];
     if (!t->nrow) return;
+    t->lit = 0;
     GT.cur = k + 1; GT.until = now + t->secs;
     for (int i = 0; i < t->nrow; i++) {
         PM.sh->gt_row[i].v = t->row[i].v;
@@ -222,36 +252,50 @@ static void gt_hide(double now)
 {
     if (PM.sh->gt_ask) { PM.sh->gt_ask = 0; PM.sh->seq++; }
     if (!GT.cur) return;
-    GT.t[GT.cur - 1].next = now + GT.t[GT.cur - 1].every;
+    int every = GT.t[GT.cur - 1].every;
+    GT.t[GT.cur - 1].next = now + every;
+    GT.gap = now + (every < GT_GAP ? every : GT_GAP);
     GT.cur = 0;
     PM.sh->gt_table = 0; PM.sh->seq++;
 }
 
-/* the first place made goes into its table with what is typed */
+/* the tables with a new place, one after the other, the place lit */
+static int gt_show_new(double now)
+{
+    int k = gt_new();
+    if (k) gt_show(k - 1, GT.t[k - 1].lit - 1, now);
+    return k;
+}
+
+/* the first player's places go into their tables with what is typed */
 static void gt_enter(const char *why, double now)
 {
-    int k = GT.made[0].t, player = GT.made[0].player;
-    long long v = GT.made[0].total;
+    static __typeof__(GT.made[0]) m;
     char who[4];
+    m = GT.made[0];
     snprintf(who, sizeof who, "%s", strspn(GT.typed, " ") < strlen(GT.typed) ? GT.typed : "---");
     memmove(GT.made, GT.made + 1, sizeof GT.made - sizeof GT.made[0]);
     GT.nmade--;
-    int i = gt_put(&GT.t[k], v, who);
-    if (i >= 0) {
-        say("modes: score table: player %d's %lld entered as \"%s\": place %d (%s)", player, v, who, i + 1, why);
-        gt_save(&GT.t[k]);
+    for (int j = 0; j < m.n; j++) {
+        struct gt_type *t = &GT.t[m.at[j].t];
+        int i = gt_put(t, m.at[j].total, who);
+        if (i < 0) continue;
+        t->lit = i + 1;
+        say("modes: score table: player %d's %lld entered as \"%s\": place %d of \"%s\" (%s)", m.player, m.at[j].total, who,
+            i + 1, t->name, why);
+        gt_save(t);
     }
     gt_begin(now);
     if (GT.nmade) return;
     PM.sh->gt_ask = 0; PM.sh->seq++;
-    gt_show(k, i, now);
+    gt_show_new(now);
 }
 
 static void gt_ask(void)
 {
     char a[48], b[32] = "";
-    int k = GT.made[0].t, n = (int)strlen(GT.typed), c = GT_LETTERS[GT.pos];
-    snprintf(a, sizeof a, "PLAYER %d - PLACE %d", GT.made[0].player, gt_place(&GT.t[k], GT.made[0].total) + 1);
+    int k = GT.made[0].at[0].t, n = (int)strlen(GT.typed), c = GT_LETTERS[GT.pos];
+    snprintf(a, sizeof a, "PLAYER %d - PLACE %d", GT.made[0].player, GT.made[0].at[0].place);
     for (int i = 0, at = 0; i < 3; i++)
         at += snprintf(b + at, sizeof b - at, i < n ? "%s%c" : i > n ? "%s-" : "%s[%c]", i ? "  " : "",
                        i < n ? GT.typed[i] : c == ' ' ? '_' : c);
@@ -294,17 +338,20 @@ static void gt_tick(int in_game, int busy, int l, int r, double now)
     if (in_game) {
         while (GT.nmade) gt_enter("a game started", now);
         gt_hide(now);
+        for (int k = 0; k < GT_ALL; k++) GT.t[k].lit = 0;
         GT.inside = 0;
         return;
     }
     if (busy) { gt_hide(now); GT.last = now; return; }
-    if (!GT.inside) { GT.inside = 1; for (int k = 0; k < GT.n; k++) GT.t[k].next = now + GT_FIRST; }
+    if (!GT.inside) { GT.inside = 1; for (int k = 0; k < GT_ALL; k++) GT.t[k].next = now + GT_FIRST; }
     if (GT.nmade) { gt_pick(l, r, now); return; }
-    if (GT.cur) { if (now >= GT.until) gt_hide(now); return; }
-    if (GT.quiet || PM.sh->att_up) return;                        /* off: a table shows only when a place was just made */
-    for (int k = 0; k < GT.n && !GT.cur; k++) {
-        if (!GT.t[k].places || now < GT.t[k].next) continue;
-        GT.t[k].next = now + GT.t[k].every;
-        gt_show(k, -1, now);
-    }
+    if (GT.cur) { if (now >= GT.until) gt_hide(now); if (GT.cur || !gt_new()) return; }
+    if (gt_show_new(now)) return;
+    if (GT.quiet || PM.sh->att_up || now < GT.gap) return;                        /* off: a table shows only when a place was just made */
+    int due = -1;                                                 /* the one that has waited longest */
+    for (int k = 0; k < GT_ALL; k++)
+        if (GT.t[k].places && now >= GT.t[k].next && (due < 0 || GT.t[k].next < GT.t[due].next)) due = k;
+    if (due < 0) return;
+    GT.t[due].next = now + GT.t[due].every;
+    gt_show(due, -1, now);
 }

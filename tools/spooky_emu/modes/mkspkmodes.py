@@ -1191,7 +1191,7 @@ def check_modes(mode_dir, port=None, blocks=True):
     asked_by_others(modes, problems)
     problems.extend(MJ.start_needs_problems(modes))
     problems.extend(MJ.inside_problems(modes))
-    problems.extend(MJ.game_type_problems(modes))                                    # PAD-2367
+    problems.extend(MJ.game_type_problems(modes, any_game=True))                                    # PAD-2367
     if engine(port) in ("pinheck", "padrules"):         # PAD-2130/2162: the build works the levels out
         for m in modes:
             m["_title"] = title

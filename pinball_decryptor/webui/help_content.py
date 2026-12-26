@@ -5803,6 +5803,13 @@ JJP_MODES_HELP = [
 
 #: PAD-2367: said on the Modes help of every maker whose modes run beside the game's own
 MODES_MORE_HELP = ("Screen, multiballs and challenge games", [
+    "**Its shot** can open a list instead of starting the mode. Give two or more modes the same start shot and pick "
+    "**Opens a list to pick a mode from** on each. The flippers move through the list, and Start or the Action button "
+    "picks. With no pick in 10 seconds, the highlighted mode starts.",
+    "**Ends on** says what ends a mode. **Its clock only** lets it run on into the same player's next ball. It can also "
+    "end when something happens in the game, such as a ball saved.",
+    "**Light the shots that score** lights the lamps at the mode's scoring shots while it runs, in a color and pattern "
+    "you pick.",
     "**The text panel** and its title, total and time can each have a place of their own on the screen.",
     "**Multiball mode ends at** says whether a mode with its own multiball ends when one ball is left, or plays on "
     "until the last ball drains. A ball the mode adds is launched for the player unless you turn that off.",

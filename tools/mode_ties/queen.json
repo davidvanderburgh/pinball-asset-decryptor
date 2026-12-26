@@ -1,0 +1,120 @@
+{
+ "title": "Queen",
+ "ties": {
+  "bass_a": [
+   "TARGET_BASS_A",
+   "BASS_A"
+  ],
+  "bass_d": [
+   "TARGET_BASS_D",
+   "BASS_D"
+  ],
+  "bass_e": [
+   "TARGET_BASS_E",
+   "BASS_E"
+  ],
+  "bass_g": [
+   "TARGET_BASS_G",
+   "BASS_G"
+  ],
+  "bottom_pop_bumper": [
+   "BOTTOM_POP_BUMPER_1",
+   "BOTTOM_POP_BUMPER_2",
+   "BOTTOM_POP_BUMPER_3",
+   "BOTTOM_POP_BUMPER_4",
+   "BOTTOM_POP_BUMPER_5"
+  ],
+  "guitar_target_high": [
+   "TARGET_GUITAR_TARGET_HIGH",
+   "GUITAR_TARGET_HIGH"
+  ],
+  "guitar_target_low": [
+   "TARGET_GUITAR_TARGET_LOW",
+   "GUITAR_TARGET_LOW"
+  ],
+  "guitar_target_middle": [
+   "TARGET_GUITAR_TARGET_MIDDLE",
+   "GUITAR_TARGET_MIDDLE"
+  ],
+  "left_inlane": [
+   "LEFT_INLANE_MULTIPLIER"
+  ],
+  "left_orbit_bottom": [
+   "LEFT_ORBIT_ARROW"
+  ],
+  "left_orbit_top": [
+   "LEFT_ORBIT_ARROW"
+  ],
+  "left_pop_bumper": [
+   "LEFT_POP_BUMPER_1",
+   "LEFT_POP_BUMPER_2",
+   "LEFT_POP_BUMPER_3",
+   "LEFT_POP_BUMPER_4",
+   "LEFT_POP_BUMPER_5"
+  ],
+  "left_ramp_enter": [
+   "LEFT_RAMP_ARROW"
+  ],
+  "left_ramp_made": [
+   "LEFT_RAMP_ARROW"
+  ],
+  "piano_black_1": [
+   "TARGET_PIANO_BLACK_1",
+   "PIANO_BLACK_1"
+  ],
+  "piano_black_2": [
+   "TARGET_PIANO_BLACK_2",
+   "PIANO_BLACK_2"
+  ],
+  "piano_black_3": [
+   "TARGET_PIANO_BLACK_3",
+   "PIANO_BLACK_3"
+  ],
+  "piano_white_1": [
+   "PIANO_WHITE_1"
+  ],
+  "piano_white_2": [
+   "PIANO_WHITE_2"
+  ],
+  "piano_white_3": [
+   "PIANO_WHITE_3"
+  ],
+  "piano_white_4": [
+   "PIANO_WHITE_4"
+  ],
+  "right_inlane": [
+   "RIGHT_INLANE_MULTIPLIER"
+  ],
+  "right_orbit_bottom": [
+   "RIGHT_ORBIT_ARROW"
+  ],
+  "right_orbit_middle": [
+   "RIGHT_ORBIT_ARROW"
+  ],
+  "right_orbit_top": [
+   "RIGHT_ORBIT_ARROW"
+  ],
+  "right_pop_bumper": [
+   "RIGHT_POP_BUMPER_1",
+   "RIGHT_POP_BUMPER_2",
+   "RIGHT_POP_BUMPER_3",
+   "RIGHT_POP_BUMPER_4",
+   "RIGHT_POP_BUMPER_5"
+  ],
+  "right_ramp_enter": [
+   "RIGHT_RAMP_ARROW"
+  ],
+  "right_ramp_made": [
+   "RIGHT_RAMP_ARROW"
+  ],
+  "top_lane_1": [
+   "TOP_LANE_1"
+  ],
+  "top_lane_2": [
+   "TOP_LANE_2"
+  ],
+  "top_lane_3": [
+   "TOP_LANE_3"
+  ]
+ }
+}

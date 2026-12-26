@@ -257,8 +257,12 @@ public class CMode : IBMode {
     public int HoldMs = 1000, HoldPower = 8;
     public bool HoldsOk, MbServed, MbSeen, Held;
     public int RunPlayer;                       // PAD-2293: who was up when it started
-    public float StartedAt, MbAt, OneSince, HeldUntil, LampAt;
-    public int LampPhase = -1;
+    public float StartedAt, MbAt, OneSince, HeldUntil;
+    // PAD-2493: what ends it (ends_on), the list it is picked from (starts_on = select), its scoring shots' lamps
+    public string EndsOn = "drain", EndEvent, SelectTitle = "";
+    public bool Select, Carried;                 // Carried: its ball is over and its clock runs on
+    public List<int> SelectButtons = new List<int>(), SelectHold = new List<int>();
+    public List<LampGroup> Groups = new List<LampGroup>();
     // a mode's own files (PAD-1424)
     public bool MusicOn;
     public List<GameObject> Media = new List<GameObject>();
@@ -302,6 +306,15 @@ public class CMode : IBMode {
     public long BMade { get { return Made; } }
     public long BTotal { get { return Total; } set { Total = value; } }
     public string BTitle { get { return Title; } set { Title = value; } }
+}
+
+// Lamps of a mode's with one colour and pattern: its lamps line's, and its scoring shots' (PAD-2493)
+public class LampGroup {
+    public List<string> Names;
+    public Color32 Color;
+    public string Hex, Pattern;
+    public int Blink, Phase = -1;
+    public float At;
 }
 
 // start_also: one line's switches, the hits it wants and has (PAD-1508)
@@ -619,7 +632,7 @@ public class PadRuntime {
     readonly HashSet<int> menuHid = new HashSet<int>();
     int menuAte = -1;
     public bool MenuHides(int sw, bool down) {
-        if (!HasBlocks) return false;
+        if (Blocks == null) return false;        // PAD-2493: the mode list is there with no mode made of blocks
         if (!down) return menuHid.Remove(sw);
         string n = Glue.SwitchName(sw);
         if (PadVideo.Any() || !Blocks.MenuTakes(n)) return false;
@@ -713,11 +726,46 @@ public class PadRuntime {
                 ", " + m.SoundAt.Count + " sound_at, shot sound every " + m.ShotEvery + ", lamp pattern " + (m.Pattern.Length > 0 ? m.Pattern : "-"));
     }
 
+    static Color32 LampRgb(string hex) {
+        var c = Panel.Colour(hex);
+        return new Color32((byte)(c.r * 255), (byte)(c.g * 255), (byte)(c.b * 255), 255);
+    }
+
+    // PAD-2493: what ends the mode, and the list it is picked from. select_buttons and select_hold are lines PAD writes.
+    void EndsAndSelect(CMode m) {
+        var w = Words(m.Get("ends_on", "drain").ToLowerInvariant());
+        m.EndsOn = w.Length > 0 ? w[0] : "drain";
+        m.EndEvent = m.EndsOn == "event" && w.Length > 1 ? w[1] : null;
+        m.Select = m.Get("starts_on", "shot").Trim().ToLowerInvariant() == "select";
+        m.SelectTitle = m.Get("select_title", "").Trim();
+        if (m.SelectTitle.Length > 32) m.SelectTitle = m.SelectTitle.Substring(0, 32);
+        m.SelectButtons = SwitchList(m, "select_buttons");
+        m.SelectHold = SwitchList(m, "select_hold");
+        if (m.Select && m.SelectButtons.Count != 3) {
+            m.SelectButtons.Clear();
+            Loader.Log("mode " + m.File + ": starts_on = select: no buttons for the list, so its start shot starts it");
+        }
+    }
+
+    // PAD-2493: the lamps line's lamps, and the scoring shots' (lines PAD writes from light_shots). A lamp in both is the shots'.
+    void LampGroups(CMode m) {
+        m.Groups.Clear();
+        var shots = Words(m.Get("shot_lamps", "")).ToList();
+        var taken = new HashSet<string>(shots.Select(Tok));
+        var own = m.Lamps.Where(x => !taken.Contains(Tok(x))).ToList();
+        if (own.Count > 0)
+            m.Groups.Add(new LampGroup { Names = own, Color = m.LampColor, Hex = m.Get("lamp_color", "ffffff"), Blink = m.LampBlink,
+                Pattern = m.Pattern.Length > 0 ? m.Pattern : (m.LampBlink > 0 ? "blink" : "solid") });
+        if (shots.Count > 0)
+            m.Groups.Add(new LampGroup { Names = shots, Color = LampRgb(m.Get("shot_lamp_color", "ffffff")),
+                Hex = m.Get("shot_lamp_color", "ffffff").TrimStart('#'), Blink = 4, Pattern = m.Get("shot_lamp_pattern", "blink").ToLowerInvariant() });
+    }
+
     // PAD-1424: the game's lamps on a layer of ours, its coils, its balls (MODES.md "Balls and coils")
     void LampsCoilsBalls(CMode m) {
+        EndsAndSelect(m);
         m.Lamps = Words(m.Get("lamps", "")).ToList();
-        var c = Panel.Colour(m.Get("lamp_color", "ffffff"));
-        m.LampColor = new Color32((byte)(c.r * 255), (byte)(c.g * 255), (byte)(c.b * 255), 255);
+        m.LampColor = LampRgb(m.Get("lamp_color", "ffffff"));
         m.LampBlink = Math.Max(0, Math.Min(10, Int(m.Get("lamp_blink", "4"))));
         var mb = Words(m.Get("multiball", ""));
         m.MbBalls = mb.Length > 0 ? Math.Max(0, Math.Min(6, Int(mb[0]))) : 0;
@@ -820,6 +868,8 @@ public class PadRuntime {
 
     public void OnNewGame() {
         GameIsOver = false;
+        selWant.Clear();
+        if (Blocks != null) Blocks.ListClose("a new game");
         if (Trace.On != null) Trace.On.GameStart();
         if (Feed.On != null) Feed.On.GameStart();
         if (Boards.On != null) Boards.On.GameStart();      // PAD-2293
@@ -859,6 +909,7 @@ public class PadRuntime {
             if (m.ResetEachBall) { m.Hits = 0; foreach (var a in m.StartAlso) a.Got = 0; }
         }
         if (HasBlocks) Blocks.BallStart();
+        CarryOn();                               // PAD-2493
         if (placeEarly.Count > 0) PlaceEarly(true);      // PAD-2042
         if (Challenge != null && !Challenge.Running) {
             Loader.Log(Challenge.Name + ": the challenge game's ball - it starts now");
@@ -907,7 +958,7 @@ public class PadRuntime {
                 return false;
             }
             Loader.Log(m.Name + ": the game's " + names[0] + " held off - ours starts in its place");
-            Earned(m, "in the place of " + names[0]);
+            Earned(m, "in the place of " + names[0], true);
             return true;
         }
         return Blocks != null && Blocks.Place(names, go);
@@ -997,7 +1048,11 @@ public class PadRuntime {
     }
 
     // PAD-2367: m's start is earned: it starts now, or with start_at when a ball next hits one of its switches.
-    internal void Earned(CMode m, string why) {
+    internal void Earned(CMode m, string why, bool picked = false) {
+        if (m.Select && m.SelectButtons.Count == 3 && !picked) {      // PAD-2493: once every mode has had its look
+            if (!selWant.Any(x => x.Key == m)) selWant.Add(new KeyValuePair<CMode, string>(m, why));
+            return;
+        }
         if (m.StartAt.Count == 0) { StartMode(m); return; }
         if (m.Pending != null) return;
         m.Pending = why;
@@ -1005,6 +1060,82 @@ public class PadRuntime {
         m.Hits = 0;
         foreach (var a in m.StartAlso) a.Got = 0;
         Loader.Log(m.Name + ": start (" + why + ") waits for a ball on " + Names(m.StartAt));
+    }
+
+    // ------------------------------------------------------------------ PAD-2493: starts_on = select, ends_on = clock
+    const int SelectSeconds = 10, SelectHeld = 9, SelectMax = 12, SelectRgb = 0xffd24a;      // Stern's (sdk/mode_file.c)
+    readonly List<KeyValuePair<CMode, string>> selWant = new List<KeyValuePair<CMode, string>>();
+
+    // The modes whose start was just earned (by a hit of sw), in a list to pick from. One that cannot open leaves their
+    // counts met: the next hit asks again.
+    void PickFrom(int sw) {
+        var items = new List<KeyValuePair<CMode, string>>();
+        foreach (var kv in selWant) {
+            string not = kv.Key.Running ? "it is running" : kv.Key.Pending != null ? "it waits for its ball" : Blocked(kv.Key);
+            if (not != null) Loader.Log("mode list: " + kv.Key.Name + " is not listed: " + not);
+            else if (items.Count < SelectMax) items.Add(kv);
+        }
+        selWant.Clear();
+        if (items.Count == 0) return;
+        string names = string.Join(", ", items.Select(x => x.Key.Name).ToArray());
+        var busy = All.FirstOrDefault(m => m.Running);
+        string no = Blocks.Menu != null ? "a menu is up" : PadVideo.Any() ? "a video mode plays" : !Playing() ? "no ball is in play"
+                  : busy != null ? busy.Name + " is running" : null;
+        if (no != null) { Loader.Log("mode list: not opened (" + no + "): " + names); return; }
+        var first = items[0].Key;
+        bool held = first.SelectHold.Contains(sw) && Glue.BallsInPlay() <= 1;
+        string title = items.Select(x => x.Key.SelectTitle).FirstOrDefault(x => x.Length > 0) ?? "CHOOSE A MODE";
+        // rows that would read the same (a title of title.cfg's) show the modes' names
+        var rows = items.Select(x => items.Count(y => y.Key.Title0 == x.Key.Title0) > 1 ? x.Key.Name : x.Key.Title0).ToList();
+        Loader.Log("mode list: \"" + title + "\" open on " + (sw < 0 ? "-" : Glue.SwitchName(sw)) + ": " + names + " (" +
+            (held ? "the ball held, the flippers off" : "the flippers still flip") + ")");
+        Blocks.ListOpen(first, title, rows, SelectRgb, first.SelectButtons.Select(n => Glue.SwitchName(n)).ToArray(),
+            held ? SelectHeld : SelectSeconds, held, at => {
+                Loader.Log("mode list: " + items[at].Key.Name + " picked");
+                foreach (var x in items) {
+                    x.Key.Hits = 0;
+                    foreach (var a in x.Key.StartAlso) a.Got = 0;
+                }
+                Earned(items[at].Key, items[at].Value, true);
+            });
+    }
+
+    static int LeftSecs(CMode m) { return (int)Math.Ceiling(Math.Max(0f, m.EndsAt - PadTime.Now)); }
+
+    // The ball is over and m is not: its clock runs on; its lamps, music, picture and panel leave the bonus to the game
+    // and come back with the player's next ball.
+    void Carry(CMode m) {
+        m.Carried = true;
+        m.MbServed = false;                      // it comes back with one ball
+        try { HandBack(m); } catch (Exception e) { Loader.Log(m.Name + ": hand back: " + e.Message); }
+        if (shown == m) shown = null;
+        Loader.Log(m.Name + ": the ball ended and it runs on, " + LeftSecs(m) + " s left (ends_on = clock)");
+    }
+
+    // The next ball: a mode carried over goes on, or ends with another player up.
+    void CarryOn() {
+        foreach (var m in All) {
+            if (!m.Carried) continue;
+            int up = Glue.Player();
+            if (up != m.RunPlayer) { Stop(m, "player " + (up + 1) + " is up"); continue; }
+            m.Carried = false;
+            Loader.Log(m.Name + ": goes on in the new ball, " + LeftSecs(m) + " s left");
+            foreach (var g in m.Groups) g.Phase = -1;
+            try { Files.Music(this, m, true); Files.Show(this, m, true); } catch (Exception e) { Loader.Log(m.Name + ": files: " + e); }
+            shown = m;
+            Draw();
+        }
+    }
+
+    // What a mode has of the game's, given back: at its end, and between the balls it runs through.
+    void HandBack(CMode m) {
+        Mix.Ended(m);                            // PAD-2367
+        Files.Music(this, m, false);
+        Files.Show(this, m, false);
+        foreach (var g in m.Groups) foreach (var l in g.Names) Glue.LampRelease(l);
+        if (m.Groups.Count > 0) Loader.Log(m.Name + ": lamps handed back to the game");
+        Unhold(m);
+        if (m.BallSave > 0 && m.MbBalls == 0) Glue.BallSaveOff(m.BallSave);
     }
 
     // PAD-2367: a switch hit: the starts waiting for a ball there. One is only for the player (or team) who earned it.
@@ -1026,8 +1157,10 @@ public class PadRuntime {
     // start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball, multiball_end
     public void GameEvent(string ev) {
         Loader.Log("game event " + ev);
+        var over = All.Where(m => m.Running && m.EndEvent == ev).ToList();       // PAD-2493
+        foreach (var m in over) Stop(m, "game event " + ev);
         foreach (var m in All)
-            if (m.StartOn.Contains(ev)) Fire(m, "start_on " + ev);
+            if (!over.Contains(m) && m.StartOn.Contains(ev)) Fire(m, "start_on " + ev);
     }
 
     // The trough, the shooter lane, the buttons and the coin door are not the playfield.
@@ -1102,7 +1235,14 @@ public class PadRuntime {
         if (ballLive && HasBlocks) Blocks.BallEnd();
         ballLive = false;
         IdlePause.Release("the ball ended");     // PAD-2164: the game's timers back as they were
-        foreach (var m in All) Stop(m, why);
+        selWant.Clear();                         // PAD-2493
+        if (Blocks != null) Blocks.ListClose(why);
+        foreach (var m in All) {
+            if (m.Carried) continue;
+            if (m.Running && m.EndsOn == "clock" && m.EndsAt > PadTime.Now && !PadVideo.Playing(m)) Carry(m);
+            else Stop(m, why);
+        }
+        Draw();
         PadHold.Tick(true);                      // PAD-2487
         Practice.BallEnd();                      // PAD-2132: the flippers back on
     }
@@ -1126,6 +1266,8 @@ public class PadRuntime {
         if (ballLive && HasBlocks) Blocks.BallEnd();
         ballLive = false;
         IdlePause.Release("the game ended");     // PAD-2164
+        selWant.Clear();                         // PAD-2493
+        if (Blocks != null) Blocks.ListClose("the game ended");
         foreach (var m in All) Stop(m, "the game ended");
         PadHold.Tick(true);                      // PAD-2487
     }
@@ -1172,9 +1314,13 @@ public class PadRuntime {
             else if (also && !m.Running && m.Hits >= Need(m)) Fire(m, "start_also met on " + Glue.SwitchName(sw), true, false);
         }
         if (ran != null) Blocks.Switch(Glue.SwitchName(sw), ran);     // PAD-2039: shot, switch and combo blocks, the lit switch
+        if (selWant.Count > 0) PickFrom(sw);     // PAD-2493
     }
 
     internal void StartMode(CMode m) {
+        if (Blocks != null) Blocks.ListClose(m.Name + " starts");      // PAD-2493
+        m.Carried = false;
+        LampGroups(m);
         m.Hits = 0;
         m.ComboAt = 0;
         m.RanThisBall = m.RanThisGame = true;
@@ -1198,7 +1344,7 @@ public class PadRuntime {
         Mix.Started(this, m);                    // PAD-2367
         Sound(m, "sound_start");
         m.RunPlayer = Glue.Player();             // PAD-2293
-        m.MbServed = false; m.OneSince = 0f; m.Added = 0; m.LampPhase = -1;
+        m.MbServed = false; m.OneSince = 0f; m.Added = 0;
         try { Files.Music(this, m, true); Files.Show(this, m, true); } catch (Exception e) { Loader.Log(m.Name + ": files: " + e); }
         Coil(m, "coil_start");
         if (m.HoldWhen == "start") Hold(m);
@@ -1278,7 +1424,7 @@ public class PadRuntime {
     internal void Stop(CMode m, string why) {
         if (!m.Running) return;
         if (PadVideo.Playing(m)) PadVideo.Finish(this, why ?? "the mode ended", true);   // PAD-1675: from outside
-        m.Running = false;
+        m.Running = m.Carried = false;
         m.EndedAt = PadTime.Now;           // cooldown (PAD-1508)
         // PAD-2137: online won (completed, its end shot, a video mode won, or its clock run out when it has neither an
         // end shot nor shots to finish), then online end
@@ -1299,17 +1445,11 @@ public class PadRuntime {
         }
         if (Boards.On != null) Boards.On.Result(m, won);      // PAD-2293: with its end blocks' points
         Types.Ran(m);                            // PAD-2367
-        Mix.Ended(m);                            // PAD-2367
         try {
-            Files.Music(this, m, false);
-            Files.Show(this, m, false);
+            HandBack(m);
             Files.EndClip(this, m);              // PAD-2492
-            foreach (var l in m.Lamps) Glue.LampRelease(l);
-            if (m.Lamps.Count > 0) Loader.Log(m.Name + ": lamps handed back to the game");
-            Unhold(m);
-            if (m.BallSave > 0 && m.MbBalls == 0) Glue.BallSaveOff(m.BallSave);
         } catch (Exception e) { Loader.Log(m.Name + ": hand back: " + e.Message); }
-        if (shown == m) shown = All.FirstOrDefault(x => x.Running);
+        if (shown == m) shown = All.FirstOrDefault(x => x.Running && !x.Carried);
         Draw();
     }
 
@@ -1350,11 +1490,13 @@ public class PadRuntime {
                         Sound(m, "sound_at", a.Sound);
                     }
             if (m.EndsAt > 0 && now >= m.EndsAt) { Stop(m, "time ran out"); continue; }
-            try { BallsTick(m, now); LampsTick(m, now); } catch (Exception e) { Loader.Log(m.Name + ": " + e.Message); }
+            if (m.Carried) continue;              // PAD-2493: between two balls only its clock runs
+            try { BallsTick(m, now); foreach (var g in m.Groups) LampsTick(m, g, now); } catch (Exception e) { Loader.Log(m.Name + ": " + e.Message); }
             if (m.Held && now >= m.HeldUntil) Unhold(m);
         }
-        if (HasBlocks) {
-            try { bhost.Tick(); Blocks.Tick(); } catch (Exception e) { Loader.Log("blocks: " + e); }
+        if (selWant.Count > 0) PickFrom(-1);     // PAD-2493: earned by a score, an event or a mode of the game's
+        if (bhost != null) {                     // PAD-2493: the mode list, with no mode made of blocks
+            try { bhost.Tick(); if (HasBlocks) Blocks.Tick(); else Blocks.MenuTick(PadTime.Now); } catch (Exception e) { Loader.Log("blocks: " + e); }
         }
         if (shown != null && shown.Running && panel != null) panel.Timer(shown);
         // a queued callout: the game's queue sets voice_channel.clip and plays it when the channel is free
@@ -1382,30 +1524,29 @@ public class PadRuntime {
     // second (the game's own lighting writes the same lamps on titles with no layer of ours).
     // PAD-1508: lamp_pattern solid / blink / pulse (the colour rising and falling, ten steps a
     // second) / chase (one lamp at a time, in the lamps line's order), lamp_blink its rate.
-    void LampsTick(CMode m, float now) {
-        if (m.Lamps.Count == 0) return;
-        string pat = m.Pattern.Length > 0 ? m.Pattern : (m.LampBlink > 0 ? "blink" : "solid");
-        float rate = m.LampBlink > 0 ? m.LampBlink : 4f, t = now - m.StartedAt;
+    void LampsTick(CMode m, LampGroup g, float now) {
+        string pat = g.Pattern;
+        float rate = g.Blink > 0 ? g.Blink : 4f, t = now - m.StartedAt;
         int phase = pat == "blink" ? (int)(t * rate * 2f) % 2
-                  : pat == "chase" ? (int)(t * rate) % m.Lamps.Count
+                  : pat == "chase" ? (int)(t * rate) % g.Names.Count
                   : pat == "pulse" ? (int)(t * 10f) : 0;
-        if (phase == m.LampPhase && now - m.LampAt < 0.25f) return;
-        bool first = m.LampPhase < 0;
-        m.LampPhase = phase; m.LampAt = now;
+        if (phase == g.Phase && now - g.At < 0.25f) return;
+        bool first = g.Phase < 0;
+        g.Phase = phase; g.At = now;
         var off = new Color32(0, 0, 0, 255);
-        var c = pat == "blink" && phase != 0 ? off : m.LampColor;
+        var c = pat == "blink" && phase != 0 ? off : g.Color;
         if (pat == "pulse") {
             float ph = (t * rate) % 1f, lv = ph < 0.5f ? ph * 2f : (1f - ph) * 2f;
-            c = new Color32((byte)(m.LampColor.r * lv), (byte)(m.LampColor.g * lv), (byte)(m.LampColor.b * lv), 255);
+            c = new Color32((byte)(g.Color.r * lv), (byte)(g.Color.g * lv), (byte)(g.Color.b * lv), 255);
         }
         var missing = new List<string>();
-        for (int i = 0; i < m.Lamps.Count; i++)
-            if (!Glue.LampSet(m.Lamps[i], PadAccess.Ours(m.Lamps[i], pat == "chase" && i != phase ? off : c))) missing.Add(m.Lamps[i]);   // PAD-2138
+        for (int i = 0; i < g.Names.Count; i++)
+            if (!Glue.LampSet(g.Names[i], PadAccess.Ours(g.Names[i], pat == "chase" && i != phase ? off : c))) missing.Add(g.Names[i]);   // PAD-2138
         if (traceLamps && (pat == "pulse" || pat == "chase"))      // proof runs: a trace_lamps file in the mode folder
             Loader.Log(m.Name + ": lamps " + pat + (pat == "chase" ? " lit " + phase : " level " + c.r + "," + c.g + "," + c.b));
         if (first)
-            Loader.Log(m.Name + ": lamps " + string.Join(" ", m.Lamps.Where(x => !missing.Contains(x)).ToArray()) + " lit #" +
-                m.Get("lamp_color", "ffffff") + ", " + pat + (pat != "solid" ? " at " + rate + " a second" : "") +
+            Loader.Log(m.Name + ": lamps " + string.Join(" ", g.Names.Where(x => !missing.Contains(x)).ToArray()) + " lit #" +
+                g.Hex + ", " + pat + (pat != "solid" ? " at " + rate + " a second" : "") +
                 (missing.Count > 0 ? "; not this game's lamps: " + string.Join(" ", missing.ToArray()) : ""));
     }
 

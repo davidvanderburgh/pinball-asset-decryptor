@@ -234,6 +234,10 @@ Source: "{#ProjectDir}\tools\pb_modes\*"; DestDir: "{app}\tools\pb_modes"; \
 Source: "{#ProjectDir}\tools\proc_modes\*"; DestDir: "{app}\tools\proc_modes"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.pkg"
+; PAD-2493: which lamps sit at each shot (*.json) and the rules every maker's mode checker shares (ties.py)
+Source: "{#ProjectDir}\tools\mode_ties\*"; DestDir: "{app}\tools\mode_ties"; \
+    Flags: recursesubdirs ignoreversion; \
+    Excludes: "__pycache__\*,*.pyc,*.pyo"
 ; The Chicago Gaming rigs (PAD-2382): the Emulate tab.  cgc_emu runs the four
 ; WPC remakes and cgcpf_emu Pulp Fiction; both share cgc_emu's board, windows
 ; and sound.  Each carries one BUILT file (cgcshim.so, pfshim.so), so .so must

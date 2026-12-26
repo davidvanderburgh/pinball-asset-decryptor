@@ -209,8 +209,8 @@ func _ready() -> void:
 	_Hw.sw_active.connect(_on_switch)
 	_Ev.game_started.connect(_on_game_started)
 	_Ev.ball_started.connect(_on_ball_started)
-	_Ev.ball_ending.connect(func(): _stop_all("the ball ended"))
-	_Ev.ball_ended.connect(func(): _stop_all("the ball ended"))
+	_Ev.ball_ending.connect(func(): _stop_all("the ball ended", true))
+	_Ev.ball_ended.connect(func(): _stop_all("the ball ended", true))
 	_Ev.game_ended.connect(func(): _stop_all("the game ended"))
 	_Ev.game_ended.connect(_sv_game_end)      # PAD-2133: the last player's saved values
 	_Ev.game_started.connect(func(): game_on = true)      # PAD-2130: attract = no game in progress
@@ -218,7 +218,7 @@ func _ready() -> void:
 	if host == "gdtoons":
 		_Ev.tilt_warning.connect(_on_tilt)
 	else:                 # BoF: a tilt is its own signal (tilt_warning only counts the warnings)
-		_Ev.game_tilted.connect(func(): _stop_all("tilt"))
+		_Ev.game_tilted.connect(func(): _stop_all("tilt", true))
 	# no ball-saved signal: a one-ball save plays the game's ball_save clip (trough.save_balls)
 	if _Ev.has_signal("quick_clip"):
 		_Ev.quick_clip.connect(_on_quick_clip)
@@ -343,10 +343,13 @@ func load_modes() -> void:
 			plog("%s: start_needs %s: no other mode of ours has that name; it can never start" % [m["file"], m["needs"]])
 	plog("%d custom mode(s) from %s" % [all.size(), dir])
 	set_load(title)      # PAD-2367
+	var lists: bool = all.any(func(x): return x["select"])      # PAD-2493: the list is drawn and played by the blocks' menu
+	if lists and PadBlocks == null and FileAccess.file_exists(here.path_join("pad_blocks.gd")):
+		PadBlocks = load(here.path_join("pad_blocks.gd"))
 	if PadBlocks != null:
 		blocks = PadBlocks.new()
 		blocks.setup(self, all)
-		if blocks.modes.is_empty():
+		if blocks.modes.is_empty() and not lists:
 			blocks = null
 	sv_ready()              # PAD-2133: the Saved Progress row and its store
 	if FileAccess.file_exists(here.path_join("pad_hold.gd")):      # PAD-2487
@@ -471,8 +474,43 @@ func _spike2_rules(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 			m["sound_at"].size(), m["shot_every"], m["pattern"] if m["pattern"] != "" else "-"])
 
 
+const SELECT_SECONDS := 10.0      # PAD-2493: as Stern's (tools/spike2_emu/modes/sdk/mode_file.c)
+const SELECT_HELD := 9.0
+const SELECT_MAX := 12
+const SELECT_RGB := 0xffd24a
+
+
+# PAD-2493: what ends the mode, the list it is picked from, and its scoring shots' lamps. The last ones are lines PAD
+# writes from light_shots and starts_on (tools/mode_ties/ties.py).
+func _ends_and_select(fn: String, m: Dictionary, cfg: Dictionary) -> void:
+	var w := _words(cfg.get("ends_on", ""))
+	m["ends_on"] = w[0] if w.size() > 0 else "drain"
+	m["end_event"] = w[1] if w.size() > 1 and w[0] == "event" else ""
+	m["select_title"] = str(cfg.get("select_title", "")).strip_edges().substr(0, 32)
+	m["select_buttons"] = []
+	for b in switches(fn, "select_buttons", cfg.get("select_buttons", "")):
+		m["select_buttons"].append(str(_Switches.items[b].name))
+	m["select_hold"] = switches(fn, "select_hold", cfg.get("select_hold", ""))
+	m["select"] = str(cfg.get("starts_on", "")).strip_edges().to_lower() == "select"
+	if m["select"] and m["select_buttons"].size() != 3:
+		m["select"] = false
+		plog("%s: starts_on = select: no buttons for the list, so its start shot starts it" % fn)
+	m["shot_lamps"] = []
+	for x in _words(cfg.get("shot_lamps", "")):
+		var n := _const_of(_Leds, x)
+		if n < 0:
+			plog("%s: lamp %s of a scoring shot is not one of this game's LEDs (ignored)" % [fn, x])
+		else:
+			m["shot_lamps"].append(n)
+	var c := Color.html("#" + str(cfg.get("shot_lamp_color", "ffffff")).trim_prefix("#").substr(0, 6))
+	m["shot_rgb"] = [int(c.r * 255), int(c.g * 255), int(c.b * 255)]
+	m["shot_pattern"] = str(cfg.get("shot_lamp_pattern", "blink")).strip_edges().to_lower()
+	m["carried"] = false
+
+
 # PAD-1424: the game's LEDs at a priority of ours, its coils, its balls (MODES.md "Balls and coils")
 func _lamps_coils_balls(fn: String, m: Dictionary, cfg: Dictionary) -> void:
+	_ends_and_select(fn, m, cfg)
 	m["lamps"] = []
 	for w in _words(cfg.get("lamps", "")):
 		var n := _const_of(_Leds, w)
@@ -522,8 +560,10 @@ func _lamps_coils_balls(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 	m["one_since"] = 0.0
 	m["added"] = 0
 	m["held_until"] = 0.0
-	m["lamp_phase"] = -1
-	m["lamp_at"] = 0.0
+	# the mode's own lamps, and the shots' with a colour and pattern of their own; a lamp in both is the shots' (PAD-2493)
+	m["lamp_sets"] = [{"lamps": m["lamps"].filter(func(x): return not (x in m["shot_lamps"])), "rgb": m["lamp_rgb"],
+			"blink": m["lamp_blink"], "pattern": m["pattern"], "phase": -1, "at": 0.0},
+		{"lamps": m["shot_lamps"], "rgb": m["shot_rgb"], "blink": 4, "pattern": m["shot_pattern"], "phase": -1, "at": 0.0}]
 	m["started_at"] = 0.0
 	# a mode's own files (pad/modes beside the .mode)
 	m["sound_channel"] = cfg.get("sound_channel", "fanfare")
@@ -923,6 +963,7 @@ func _on_ball_started(shoot_again) -> void:
 	ball_live = true
 	if blocks != null:
 		blocks.ball_start()
+	_carry_on()      # PAD-2493
 	if not place_early.is_empty():      # PAD-2042
 		_place_early(true)
 	plog("ball_started (ball %s of %s, player %d, shoot again %s)" % [_Game.ball, _Game.balls_per_game,
@@ -959,18 +1000,142 @@ func _on_ball_started(shoot_again) -> void:
 
 func _on_tilt(tilted, _times) -> void:
 	if tilted:
-		_stop_all("tilt")
+		_stop_all("tilt", true)
 
 
-func _stop_all(why: String) -> void:
+# Every mode of ours ends; with *ball* (a ball is over, the game is not) one with ends_on = clock runs on (PAD-2493)
+func _stop_all(why: String, ball := false) -> void:
 	if ball_live and blocks != null:      # PAD-2039: once a ball (ball_ending, then ball_ended)
 		fl_ending = true      # PAD-2369
 		blocks.ball_end()
 		_fl_back(false)
 		fl_ending = false
 	ball_live = false
+	sel_want = []
+	if blocks != null:
+		blocks.list_close(why)
 	for m in all:
-		_stop(m, why)
+		if ball and m["carried"]:
+			continue
+		if ball and m["running"] and m["ends_on"] == "clock" and m["seconds"] > 0 and m["left"] > 0.0 \
+				and (video == null or not is_same(video.m, m)):
+			_carry(m)
+		else:
+			_stop(m, why)
+
+
+# PAD-2493: ends_on = clock: the ball is over and m is not. Its clock runs on; its lights, music, picture and panel leave
+# the bonus to the game and come back with the player's next ball.
+func _carry(m: Dictionary) -> void:
+	m["carried"] = true
+	m["mb_served"] = false      # it comes back with one ball
+	if hb_by != null and is_same(hb_by, m):
+		hb_release("the ball ended")
+	if m["ball_save"] > 0 and m["mb_balls"] == 0 and _trough() != null and _trough().ball_save_active \
+			and _trough().ball_save_timer <= m["ball_save"] + 2:
+		_trough().disable_ball_save()
+	if m["blocks"] != null:
+		_b_release(m)
+	_lamps_off(m)
+	_music(m, false)
+	_media(m, false)
+	_unhold(m)
+	plog("%s: the ball ended and it runs on, %d s left (ends_on = clock)" % [m["name"], ceili(m["left"])])
+	_shown_next(m)
+	draw()
+
+
+# The next ball: a mode carried over goes on, or ends with another player up
+func _carry_on() -> void:
+	for m in all:
+		if not m["carried"]:
+			continue
+		var up := int(_Game.current_player_index)
+		if up != m["run_player"]:
+			_stop(m, "player %d is up" % (up + 1))
+			continue
+		m["carried"] = false
+		plog("%s: goes on in the new ball, %d s left" % [m["name"], ceili(m["left"])])
+		mx_tick(0.0)
+		for g in m["lamp_sets"]:
+			g["phase"] = -1
+		_music(m, true)
+		_media(m, true)
+		shown = m
+		draw()
+
+
+# m has the panel no more: another running mode of ours gets it
+func _shown_next(m: Dictionary) -> void:
+	if shown == null or not is_same(shown, m):
+		return
+	shown = null
+	for x in all:
+		if x["running"] and not x["carried"]:
+			shown = x
+			return
+
+
+# PAD-2493: starts_on = select: the modes whose start was just earned (by a hit of switch sw, -1 none), in a list to pick
+# from. One that cannot open leaves their counts met: the next hit asks again.
+var sel_want := []      # [[mode, why], ...]
+
+
+func _select(sw: int) -> void:
+	var want := sel_want
+	sel_want = []
+	var items := []
+	for x in want:
+		var m: Dictionary = x[0]
+		var no := "it is running" if m["running"] else ("it waits for its ball" if m["pending"] != "" else _blocked(m))
+		if no != "":
+			plog("mode list: %s is not listed: %s" % [m["name"], no])
+		elif items.size() < SELECT_MAX:
+			items.append(x)
+	if items.is_empty():
+		return
+	var no := ""
+	if blocks.menu != null:
+		no = "a menu is up"
+	elif video != null:
+		no = "a video mode plays"
+	elif not playing():
+		no = "no ball is in play"
+	else:
+		for m in all:
+			if m["running"]:
+				no = "%s is running" % m["name"]
+				break
+	var who := ", ".join(items.map(func(x): return x[0]["name"]))
+	if no != "":
+		plog("mode list: not opened (%s): %s" % [no, who])
+		return
+	var first: Dictionary = items[0][0]
+	var held: bool = sw >= 0 and sw in first["select_hold"] and _balls_in_play() <= 1
+	var head := "CHOOSE A MODE"
+	for x in items:
+		if x[0]["select_title"] != "":
+			head = x[0]["select_title"]
+			break
+	plog("mode list: \"%s\" open on %s: %s (%s)" % [head, str(_Switches.items[sw].name) if sw >= 0 else "-", who,
+		"the ball held, the flippers off" if held else "the flippers still flip"])
+	var rows := items.map(func(x): return x[0]["title"] if x[0]["title"] != "" else x[0]["name"])
+	var all_rows := rows.duplicate()
+	for i in rows.size():      # title.cfg's title is every mode's: rows that read the same say the modes' names
+		if all_rows.count(rows[i]) > 1:
+			rows[i] = items[i][0]["name"]
+	blocks.list_open(first, head, rows, SELECT_RGB,
+		first["select_buttons"], SELECT_HELD if held else SELECT_SECONDS, held, _picked.bind(items))
+
+
+func _picked(at: int, items: Array) -> void:
+	var m: Dictionary = items[at][0]
+	plog("mode list: %s picked" % m["name"])
+	for x in items:
+		x[0]["hits"] = 0
+		for a in x[0]["start_also"]:
+			a["got"] = 0
+	_earned(m, items[at][1], true)
 
 
 # PAD-1796: the machine's health counts and crash record, whether or not a mode is set up.  Loading the
@@ -1023,6 +1188,8 @@ func _on_switch(sw) -> void:
 			_fire(m, "start_also met on %s" % _Switches.items[sw].name, true, false)
 	if blocks != null:      # PAD-2039: shot, switch and combo blocks, the lit switch
 		blocks.switch(_Switches.items[sw].name, ran)
+	if not sel_want.is_empty():      # PAD-2493
+		_select(sw)
 
 
 # ------------------------------------------------------------------ start rules (PAD-1424)
@@ -1103,7 +1270,11 @@ func _fire(m: Dictionary, why: String, is_switch := false, count := true) -> voi
 
 
 # PAD-2367: m's start is earned: it starts now, or with start_at when a ball next hits one of its switches.
-func _earned(m: Dictionary, why: String) -> void:
+func _earned(m: Dictionary, why: String, picked := false) -> void:
+	if m["select"] and blocks != null and not picked:      # PAD-2493: listed once every mode has had its look
+		if not sel_want.any(func(x): return is_same(x[0], m)):
+			sel_want.append([m, why])
+		return
 	if m["start_at"].is_empty():
 		_start(m)
 		return
@@ -1136,8 +1307,13 @@ func _ball_at(sw) -> void:
 # start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball, multiball_end
 func _event(ev: String) -> void:
 	plog("game event %s" % ev)
+	var over := []      # PAD-2493: the ones it ends do not start again on it
 	for m in all:
-		if ev in m["start_on"]:
+		if m["running"] and m["end_event"] == ev:
+			over.append(m["file"])
+			_stop(m, "game event %s" % ev)
+	for m in all:
+		if ev in m["start_on"] and not (m["file"] in over):
 			_fire(m, "start_on %s" % ev)
 
 
@@ -1352,47 +1528,52 @@ func _unhold(m: Dictionary) -> void:
 # Our colour on the mode's LEDs at LED_PRI, blinking lamp_blink times a second; set again four
 # times a second (the game clears every command of its own at each ball start and tilt).
 func _lamps_tick(m: Dictionary, now: float) -> void:
-	if m["lamps"].is_empty():
-		return
+	for g in m["lamp_sets"]:
+		if not g["lamps"].is_empty():
+			_lamp_set(m, g, now)
+
+
+func _lamp_set(m: Dictionary, g: Dictionary, now: float) -> void:
 	# PAD-1508: lamp_pattern solid / blink / pulse (the colour rising and falling, ten steps a
 	# second) / chase (one lamp at a time, in the lamps line's order), lamp_blink its rate
-	var pat: String = m["pattern"] if m["pattern"] != "" else ("blink" if m["lamp_blink"] > 0 else "solid")
-	var rate: float = m["lamp_blink"] if m["lamp_blink"] > 0 else 4.0
+	var pat: String = g["pattern"] if g["pattern"] != "" else ("blink" if g["blink"] > 0 else "solid")
+	var rate: float = g["blink"] if g["blink"] > 0 else 4.0
 	var t: float = now - m["started_at"]
 	var phase := 0
 	if pat == "blink":
 		phase = int(t * rate * 2.0) % 2
 	elif pat == "chase":
-		phase = int(t * rate) % m["lamps"].size()
+		phase = int(t * rate) % g["lamps"].size()
 	elif pat == "pulse":
 		phase = int(t * 10.0)
-	if phase == m["lamp_phase"] and now - m["lamp_at"] < 0.25:
+	if phase == g["phase"] and now - g["at"] < 0.25:
 		return
-	var first: bool = m["lamp_phase"] < 0
-	m["lamp_phase"] = phase
-	m["lamp_at"] = now
-	var rgb: Array = m["lamp_rgb"] if (pat != "blink" or phase == 0) else [0, 0, 0]
+	var first: bool = g["phase"] < 0
+	g["phase"] = phase
+	g["at"] = now
+	var rgb: Array = g["rgb"] if (pat != "blink" or phase == 0) else [0, 0, 0]
 	if pat == "pulse":
 		var ph: float = fmod(t * rate, 1.0)
 		var lv: float = ph * 2.0 if ph < 0.5 else (1.0 - ph) * 2.0
-		rgb = [int(m["lamp_rgb"][0] * lv), int(m["lamp_rgb"][1] * lv), int(m["lamp_rgb"][2] * lv)]
+		rgb = [int(g["rgb"][0] * lv), int(g["rgb"][1] * lv), int(g["rgb"][2] * lv)]
 	# blend false: the game's controller blends a command with the ones under it by default, and
 	# black then shows them (the ball-save lamp stayed lit through our flashes)
 	var i := 0
-	for n in m["lamps"]:
+	for n in g["lamps"]:
 		_led_on(n, [0, 0, 0] if (pat == "chase" and i != phase) else rgb)
 		i += 1
 	if trace_lamps and (pat == "pulse" or pat == "chase"):     # proof runs: a trace_lamps file in the mode folder
 		plog("%s: lamps %s %s" % [m["name"], pat, ("lit %d" % phase) if pat == "chase" else ("level %s" % [rgb])])
 	if first:
-		plog("%s: lamps %s lit %s at priority %d, %s%s" % [m["name"], m["lamps"], m["lamp_rgb"], LED_PRI, pat,
+		plog("%s: lamps %s lit %s at priority %d, %s%s" % [m["name"], g["lamps"], g["rgb"], LED_PRI, pat,
 			(" at %d a second" % rate) if pat != "solid" else ""])
 
 
 func _lamps_off(m: Dictionary) -> void:
-	for n in m["lamps"]:
-		_Leds.disable(n, LED_PRI, true)
-	if not m["lamps"].is_empty():
+	for g in m["lamp_sets"]:
+		for n in g["lamps"]:
+			_Leds.disable(n, LED_PRI, true)
+	if not (m["lamps"].is_empty() and m["shot_lamps"].is_empty()):
 		plog("%s: lamps handed back to the game" % m["name"])
 
 
@@ -1428,6 +1609,9 @@ func _balls_tick(m: Dictionary, now: float) -> void:
 
 
 func _start(m: Dictionary) -> void:
+	if blocks != null:
+		blocks.list_close("%s starts" % m["name"])      # PAD-2493
+	m["carried"] = false
 	if m["blocks"] != null:      # PAD-2039: a run starts with its own title and music
 		m["title"] = m["title0"]
 		m["music"] = m["music0"]
@@ -1471,7 +1655,8 @@ func _start(m: Dictionary) -> void:
 	m["mb_served"] = false
 	m["one_since"] = 0.0
 	m["added"] = 0
-	m["lamp_phase"] = -1
+	for g in m["lamp_sets"]:
+		g["phase"] = -1
 	_music(m, true)
 	_media(m, true)
 	_coil(m, "coil_start")
@@ -1546,6 +1731,7 @@ func _stop(m: Dictionary, why: String) -> void:
 		video = null
 		p.finish(why if why != "" else "the mode ended", not (why in ["won", "lost"]))
 	m["running"] = false
+	m["carried"] = false
 	if hold != null:
 		hold.over(m)        # PAD-2487
 	st_ran(m)           # PAD-2367
@@ -1578,12 +1764,7 @@ func _stop(m: Dictionary, why: String) -> void:
 	if m["ball_save"] > 0 and m["mb_balls"] == 0 and _trough() != null and _trough().ball_save_active \
 			and _trough().ball_save_timer <= m["ball_save"] + 2:
 		_trough().disable_ball_save()
-	if shown == m:
-		shown = null
-		for x in all:
-			if x["running"]:
-				shown = x
-				break
+	_shown_next(m)
 	draw()
 
 
@@ -1661,6 +1842,8 @@ func _process(delta: float) -> void:
 		_watch_voices()
 	if not all.is_empty():
 		_rules()
+		if not sel_want.is_empty():
+			_select(-1)     # PAD-2493: earned by a score, an event or a mode of the game's
 		mx_tick(delta)      # PAD-2367
 		al_tick()
 		if hb_by != null:
@@ -1673,14 +1856,18 @@ func _process(delta: float) -> void:
 		_over_tick(b_now())      # PAD-2369
 	# PAD-2164: ours wait with the game's. PAD-2367: not while one of ours holds the ball: a game that stops its timers
 	# for a ball in a hole (Winchester) would stop the clock that lets it go
-	if all.is_empty() or (_Game.timers_paused and hb_by == null) or ip_paused:
+	if all.is_empty() or ip_paused:
+		return
+	# PAD-2493: a mode carried over the ball's end counts on through the bonus, where a game stops its timers
+	var stopped: bool = _Game.timers_paused and hb_by == null
+	if stopped and not all.any(func(x): return x["carried"]):
 		return
 	var now := now_ms() / 1000.0
 	if blocks != null and not blocks.watched.is_empty():      # PAD-2392: no jump after a pause
 		delta = minf(delta, now - frame_at)
 		frame_at = now
 	for m in all:
-		if not m["running"]:
+		if not m["running"] or (stopped and not m["carried"]):
 			continue
 		if m["seconds"] > 0 and not (m["mb_served"] and not m["mb_on"].is_empty()):
 			m["left"] -= delta
@@ -1692,6 +1879,8 @@ func _process(delta: float) -> void:
 			if m["left"] <= 0.0:
 				_stop(m, "time ran out")
 				continue
+		if m["carried"]:
+			continue
 		_balls_tick(m, now)
 		if m["running"]:
 			_lamps_tick(m, now)
@@ -3560,7 +3749,7 @@ static func mx_share(v: String) -> float:
 func mx_asked(key: String, stock) -> Variant:
 	var best = null
 	for m in all:
-		if m["running"] and m[key] != stock and (best == null or m["started_at"] >= best["started_at"]):
+		if m["running"] and not m["carried"] and m[key] != stock and (best == null or m["started_at"] >= best["started_at"]):
 			best = m
 	return best
 
@@ -4784,7 +4973,7 @@ func place_hold(name) -> bool:
 				hold.came(k)      # PAD-2487
 			return false
 		plog("%s: the game's %s held off - ours starts in its place" % [m["name"], key])
-		_earned(m, "in the place of %s" % key)
+		_earned(m, "in the place of %s" % key, true)
 		return true
 	if blocks != null and blocks.place(key, func(): _place_go(key)):
 		return true

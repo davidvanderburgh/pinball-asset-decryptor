@@ -166,7 +166,7 @@ class Mix(object):
 
     def asked(self, key):
         """The value of the running mode started last that has one, else None."""
-        ms = [m for m in self.rt.pad_modes if m["running"] and m.get(key) is not None]
+        ms = [m for m in self.rt.pad_modes if m["running"] and not m.get("carried") and m.get(key) is not None]
         return max(ms, key=lambda m: m["mx_at"])[key] if ms else None
 
     def refused(self, kind):

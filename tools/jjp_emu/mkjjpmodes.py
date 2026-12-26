@@ -32,6 +32,7 @@ Turning the modes off on a machine without reinstalling: create
 import argparse
 import collections
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -42,6 +43,18 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _ties():
+    """tools/mode_ties/ties.py (PAD-2493): each game's shots and their inserts, and the keys that use them."""
+    spec = importlib.util.spec_from_file_location(
+        "pad_mode_ties", os.path.join(os.path.dirname(HERE), "mode_ties", "ties.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+TIES = _ties()
 sys.path.insert(0, HERE)
 
 TOOL = "mkjjpmodes"
@@ -237,6 +250,8 @@ def stick(a):
                 raise Refused("%s is not an ELF library" % so)
         port = json.load(open(a.port)) if a.port else None
         modes, problems = check_modes(a.modes, port)
+        if port:
+            write_shot_lamps(a.modes, modes, port)          # PAD-2493
         for p in problems:
             print("problem: " + p)
         if problems and not a.force:
@@ -430,12 +445,15 @@ KEYS = collections.OrderedDict([
     ("use_handicap", ("yes", "no")),
     # PAD-2137: online co-op counts this mode adds to (MODES.md "Online co-op")
     ("online", "online"),
+    # PAD-2493: picked from a list of modes, what ends it, and its scoring shots lit (tools/mode_ties/ties.py)
+    ("starts_on", ("shot", "select")), ("select_title", "select_title"), ("ends_on", "ends_on"),
+    ("light_shots", "light_shots"),
 ])
 #: keys a mode file may give on several lines, and how many lines the runtime takes (PAD-1508)
 REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "progress": 32, "setting": 16, "online": 8,
               "sound_by_mode": 16}
 #: title.cfg keys given on several lines (PAD-1515)
-TITLE_REPEATABLE = ("screen_move", "screen_hide", "stock_setting", "attract_item", "practice_row")
+TITLE_REPEATABLE = ("screen_move", "screen_hide", "stock_setting", "attract_item", "practice_row", "shot_lamp")
 #: start_on words -> the game's Hook<...>::list each one needs (jjpmodes.c EVENTS)
 START_EVENTS = collections.OrderedDict([
     ("ball_start", "HookBallStart_"), ("first_ball", "HookFirstBall_"), ("last_ball", "HookLastBall_"),
@@ -456,6 +474,7 @@ def start_text(m):
     return "; ".join(parts)
 #: keys only title.cfg takes
 TITLE_KEYS = collections.OrderedDict([
+    ("shot_lamp", "shot_lamp"),                      # PAD-2493: a shot and the inserts that mark it, a line each
     ("game", "text"), ("ingame_state", "int"), ("background_modes", "modes"),
     # PAD-1997: what the owner calls this version of the folder: the stick and the build show it on the machine
     ("version", "text"),
@@ -587,6 +606,7 @@ _HEX = re.compile(r"^#?[0-9A-Fa-f]+$")
 _DEC = re.compile(r"^[0-9]+(\.[0-9]+)?$")
 
 
+SHOT_LAMPS_CFG = "shotlamps.cfg"      # PAD-2493: write_shot_lamps
 MAX_CFG_LINE = 4096     # jjpmodes.c's MAX_CFG_LINE
 
 
@@ -1101,6 +1121,8 @@ def parse_stock_setting(v):
 def check_value(kind, v, port=None):
     """-> a problem string, or None."""
     words = _names(v)
+    if kind in TIES.KINDS:                          # PAD-2493
+        return TIES.check_value(kind, v, port)
     if kind == "attract_item":
         return parse_attract_item(v)[0]
     if kind == "attract_every":
@@ -1560,6 +1582,9 @@ def check_modes(mode_dir, port=None):
                         problems.append("title.cfg:%d: more than %d practice_row lines; the runtime takes %d"
                                         % (n, PRACTICE_ROWS_MAX, PRACTICE_ROWS_MAX))
                     continue
+                if k == "shot_lamp":                    # PAD-2493: a line a shot
+                    title[k] = title[k] + "\n" + v if title.get(k) else v
+                    continue
                 if k in TITLE_REPEATABLE:               # PAD-1515: a line each, up to the runtime's count
                     screen.append(v)
                     if len(screen) == MAX_SCREEN_LINES + 1:
@@ -1652,6 +1677,7 @@ def check_modes(mode_dir, port=None):
             problems.append("%s: game_modes = hold, but %s has no Mode class to hold off: use pause (hold "
                             "runs as pause there)" % (fn, port.get("title", "this game")))
         problems.extend(spike2_rule_problems(fn, m, mode_dir))
+        problems.extend(TIES.problems(fn, m, port))    # PAD-2493
         problems.extend(played_problems(fn, m, mode_dir))
         if m.get("multiball_until") and not m.get("multiball"):
             problems.append("%s: multiball_until without a multiball line (it is ignored)" % fn)
@@ -1915,6 +1941,33 @@ SOUNDS_DIR = "sounds"
 SEED_FILE = "pad_defaults.seed"              # PAD-2140: default settings, written by jjpmodes.c on a fresh machine
 
 
+def write_shot_lamps(mode_dir, modes, port):
+    """PAD-2493: shotlamps.cfg beside the modes - for each one with light_shots, the inserts the runtime lights
+    ("<file> <colour> <pattern> <lamp> ..."), and for each on the mode list the start switches a ball rests on
+    ("<file> hold <switch> ...").  Made by every check that has the title's port; gone when none asks."""
+    rows = []
+    for m in modes:
+        _p, color, pattern = TIES.parse_light_shots(m.get("light_shots"))
+        lamps = TIES.lit(m, port)[0] if color else []
+        if lamps:
+            rows.append(" ".join([m["file"], color, pattern] + lamps))
+        if TIES.is_select(m):       # the mode list holds the ball when it opens on a switch the ball rests on
+            rests = [s for s in TIES.words(m.get("start")) if TIES.rests(s)]
+            if rests:
+                rows.append(" ".join([m["file"], "hold"] + rests))
+    path = os.path.join(mode_dir, SHOT_LAMPS_CFG)
+    text = "# written by PAD from light_shots and starts_on\n" + "\n".join(rows) + "\n" if rows else ""
+    old = ""
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            old = f.read()
+    if text and text != old:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    elif old and not text:
+        os.unlink(path)
+
+
 def folder_files(mode_dir):
     """The files a mode folder carries to the machine: title.cfg, every .mode and .stock, every
     sound, picture and video file (a mode's own media, PAD-1352), every mode's built code
@@ -1926,7 +1979,7 @@ def folder_files(mode_dir):
     out = []
     for fn in sorted(os.listdir(mode_dir)):
         p = os.path.join(mode_dir, fn)
-        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG, BUTTONS_CFG, SEED_FILE, LIGHTS_FILE) or media_kind(fn)
+        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG, BUTTONS_CFG, SEED_FILE, LIGHTS_FILE, SHOT_LAMPS_CFG) or media_kind(fn)
                                or (fn == CLIPS_CFG and os.path.isdir(os.path.join(mode_dir, CLIPS_DIR)))
                                or (fn == SOUNDS_CFG and os.path.isdir(os.path.join(mode_dir, SOUNDS_DIR)))):
             out.append((fn, p))
@@ -2084,6 +2137,8 @@ def stage(a):
         raise Refused("%s does not exist" % raw)
     port = json.load(open(a.port)) if a.port else None
     modes, problems = check_modes(a.modes, port)
+    if port:
+        write_shot_lamps(a.modes, modes, port)          # PAD-2493
     for p in problems:
         print("problem: " + p)
     if problems:
@@ -2122,6 +2177,8 @@ def build(a):
         mj.need_tools("gcc", "objdump", "nm")
     port = json.load(open(a.port)) if a.port else None
     modes, problems = check_modes(a.modes, port)
+    if port:
+        write_shot_lamps(a.modes, modes, port)          # PAD-2493
     for p in problems:
         print("problem: " + p)
     if problems and not a.force:

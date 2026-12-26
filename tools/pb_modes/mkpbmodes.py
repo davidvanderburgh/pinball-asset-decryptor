@@ -1519,6 +1519,42 @@ def setting_rows(modes, title):
     return lines, at
 
 
+def list_buttons(modes, port):
+    """PAD-2493: the buttons the list of modes is driven with, when a mode is picked from one."""
+    btn = pb().menu_buttons(port)
+    if None in btn or not any(ms().MJ.TIES.is_select(m) for m in modes):
+        return []
+    return ["select_buttons %s" % " ".join(str(b) for b in btn)]
+
+
+#: PAD-2493: ends_on's events, as pbmodes.h's PM_EV_* / pbrules.h's PMR_EV_*
+EV_BITS = {"ball_start": 1, "first_ball": 2, "valid_playfield": 4, "last_ball": 8, "ball_saved": 16, "extra_ball": 32,
+           "multiball_end": 64}
+
+
+def big_rule_lines(m, port):
+    """PAD-2493: one mode's ends_on, light_shots and starts_on = select, as pbmodes.h reads them."""
+    T, out = ms().MJ.TIES, []
+    kind, ev = (T.parse_ends_on(m.get("ends_on")) + ("",))[1:3]
+    if kind in ("clock", "event"):
+        out.append("ends_on %d %d" % (1 if kind == "clock" else 2, EV_BITS.get(ev, 0)))
+    _p, rgb, pat = T.parse_light_shots(m.get("light_shots"))
+    lamps = _ids(" ".join(T.lit(m, port)[0]), port["lamp_ids"], False) if rgb else []
+    if lamps:
+        out += ["shot_lamps %s" % " ".join(lamps[:24]), "shot_lamp_mode %d" % (1 if pat == "solid" else blink_mode(4)),
+                "shot_lamp_rgb %x" % lamp_rgb(rgb.lstrip("#"))]
+        if pat in ("pulse", "chase"):
+            out.append("shot_lamp_pattern %s 4" % pat)
+    if T.is_select(m):
+        out.append("select 1")
+        if (m.get("select_title") or "").strip():
+            out.append("select_title %s" % m["select_title"].strip()[:39])
+        hold = _ids(" ".join(s for s in (m.get("start") or "").split() if T.rests(s)), port["switch_ids"], True)
+        if hold:
+            out.append("select_hold %s" % " ".join(hold[:16]))
+    return out
+
+
 def hold_lines(port):
     """PAD-2487: the doors the game's own modes start through, as pb_hold.h reads them.  A name's number is its place in
     game_holds' list, multiballs first."""
@@ -1705,6 +1741,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
     out += rows
     out += menu_lines(modes, title)                 # PAD-2367
     out += hold_lines(port)                         # PAD-2487
+    out += list_buttons(modes, port)                # PAD-2493
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
@@ -1788,6 +1825,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
             rgb = (m.get("lamp_color") or "").strip().lstrip("#")
             if re.match(r"^[0-9A-Fa-f]{6}$", rgb):
                 out.append("lamp_rgb %x" % lamp_rgb(rgb))
+        out += big_rule_lines(m, port)              # PAD-2493
         mb = (m.get("multiball") or "").split()
         if mb:
             out.append("multiball %d %d" % (_whole(mb[0], 2), _whole(mb[1], 10) if len(mb) > 1 else 10))

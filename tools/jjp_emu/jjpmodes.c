@@ -225,6 +225,8 @@ static const struct { const char *word, *hook; } EVENTS[] = {
     { "extra_ball", "HookExtraBallAwarded_" }, { "multiball_end", "HookMultiballEnd_" },
 };
 #define NEVENTS ((int)(sizeof EVENTS / sizeof *EVENTS))
+#define MAX_SHOT_LAMPS 64      /* light_shots (PAD-2493): ties.py MAX_SHOT_LAMPS */
+#define MAX_SEL_HOLD 16
 #define ONCE_NO 0
 #define ONCE_BALL 1
 #define ONCE_GAME 2
@@ -406,10 +408,24 @@ typedef struct {
     int nbed; struct { char name[96]; void *se; } bed[MAX_BEDS];   /* music_files, for jm_music */
     void *music0; int music_swapped;     /* its own music, while jm_music has another on */
     int game_due14;                      /* the game's start hook fired: ball("game") at the first frame in play */
+    /* PAD-2493 (jjp_rules.c) */
+    int ends_clock; unsigned ends_ev;    /* ends_on: clock, or a game event's bit */
+    int select; char seltitle[33];       /* starts_on = select, select_title */
+    int sel_due;                         /* its start is earned and waits for the list: 1 a switch's, 2 a rule's */
+    int sel_hold[MAX_SEL_HOLD], nsel_hold;   /* the start switches a ball rests on */
+    int on_run;                 /* PAD-2493: started and not over: a tick without it is a run left from before */
+    int carried, carry_out; long carry_at, carry_until, carry_back_at; const char *carry_end;   /* between balls */
+    int carry_btn, carry_flip, carry_ncl, carry_show, carry_st[MAX_STRIPS];
+    void *sl[MAX_SHOT_LAMPS]; int nsl; unsigned sl_rgb; int sl_pat;   /* light_shots: the lamps of the shots that score */
 } pm_t;
 
 static pm_t pms[MAX_MODES];
 static int npm;
+static pm_t sel_pm;                                   /* PAD-2493: the mode list, as the holder of a held ball */
+static int sel_open;                                  /* PAD-2493: the mode list is up */
+static void shotlamps_load(void), carry_tick(int ig), sel_tick(int ig), sel_consider(int ig), sel_let_go(void), sel_switch(int si);
+static void sel_install(void), sel_draw(void), mode_carry(pm_t *m), carry_finish(pm_t *m, const char *why), carry_frame(pm_t *m, int st, int ig);
+static int sel_swallow(int si), selects(const pm_t *m), carry_wanted(pm_t *m);
 static void code_started(pm_t *m), code_tick(pm_t *m), code_over(pm_t *m, const char *why);   /* PAD-1384 */
 static void code14_frame(int ig), code14_ball_end(void), code14_buttons(pm_t *m), code14_over(pm_t *m);   /* PAD-2040 */
 static int code_swallow(int si, unsigned a);
@@ -917,6 +933,18 @@ static void apply_kv(pm_t *m, const char *k, char *v)
             else lg("%s: start_on %s is not a start event (ignored)", m->file, t);
         }
     }
+    else if (!strcmp(k, "ends_on")) {               /* PAD-2493: drain (as ever), clock, or event <name> */
+        m->ends_clock = !strcmp(v, "clock"); m->ends_ev = 0;
+        if (!strncmp(v, "event", 5)) {
+            const char *t = v + 5;
+            while (*t == ' ' || *t == '\t') t++;
+            for (int e = 0; e < NEVENTS; e++) if (!strcmp(EVENTS[e].word, t)) m->ends_ev = 1u << e;
+            if (!m->ends_ev) lg("%s: ends_on %s is not a game event (ignored)", m->file, v);
+        }
+    }
+    else if (!strcmp(k, "light_shots") || !strcmp(k, "shot_lamp")) { }      /* PAD-2493: the build made shotlamps.cfg of them */
+    else if (!strcmp(k, "starts_on")) m->select = !strcmp(v, "select");
+    else if (!strcmp(k, "select_title")) snprintf(m->seltitle, sizeof m->seltitle, "%s", v);
     else if (!strcmp(k, "start_after")) {
         char *o = m->after; size_t room = sizeof m->after; o[0] = ' '; o[1] = 0;
         for (char *t = strtok(buf, " ,\t"); t; t = strtok(NULL, " ,\t")) {
@@ -1391,6 +1419,7 @@ static void load_modes(void)
         npm++;
     }
     for (int i = 0; i < nn; i++) free(names[i]);
+    shotlamps_load();                            /* PAD-2493 */
     for (int i = 0; i < npm; i++) {              /* start_needs: a mode of ours, by its name (PAD-1508) */
         pm_t *m = &pms[i];
         m->needs_idx = -1;
@@ -1781,6 +1810,7 @@ static int ch_draining;                 /* PAD-1992: a challenge game's challeng
 static int gt_pick;
 static void mbw_find(void);
 static pm_t drain_pm;                   /* PAD-2437: an ended challenge or practice while its balls drain: lets nothing of the game's in */
+static int in_game(void);
 static pm_t *holder(int mb)
 {
     if (ch_draining) return &drain_pm;   /* nothing of the game's starts while they drain */
@@ -1788,7 +1818,7 @@ static pm_t *holder(int mb)
         pm_t *m = &pms[i];
         if (m->game_modes != POLICY_HOLD || !m->mode || m->paused || m->want_end) continue;
         if (mb && !m->hold_multiballs) continue;
-        if (running(m)) return m;
+        if (running(m) || (m->carried && in_game())) return m;   /* PAD-2493: carried, till it goes on in the new ball */
     }
     return NULL;
 }
@@ -2723,6 +2753,7 @@ static const unsigned char *call_target(const unsigned char *c)
 #define FL_PRACTICE  2u                  /* a practice game's ball is over */
 #define FL_CODE      4u                  /* a mode's code: jm_flippers(0) */
 #define FL_VIDEO     8u                  /* a video mode's play */
+#define FL_PICK      16u                 /* PAD-2493: the mode list, the ball held */
 #define MAX_FLIPPERS 16
 static struct { volatile unsigned char *b; unsigned char was; } flp[MAX_FLIPPERS];
 static int nflp; static unsigned fl_off;
@@ -2769,7 +2800,7 @@ static void fl_install(void)
 static const char *fl_owner(unsigned by)
 {
     return by & FL_CHALLENGE ? "the challenge is over" : by & FL_PRACTICE ? "the practice is over"
-         : by & FL_CODE ? "a mode's code" : by & FL_VIDEO ? "a video mode" : "nobody";
+         : by & FL_CODE ? "a mode's code" : by & FL_VIDEO ? "a video mode" : by & FL_PICK ? "the mode list" : "nobody";
 }
 /* 1 = done, 0 = this title's flippers cannot be turned off */
 static int fl_set(unsigned by, int off, const char *why)
@@ -4396,6 +4427,15 @@ static void build_lamp_buffer(void)
                 pms[i].lamp[l] = pms[i].lamp[--pms[i].nlamp]; l--;
             } else if (is_string(pms[i].lamp[l]))
                 lg("%s: lamp #%d is a lamp group", pms[i].file, l);
+    for (int i = 0; i < npm; i++) {              /* PAD-2493: the shots' lamps the same way; one in both groups is the shots' */
+        pm_t *m = &pms[i];
+        for (int l = 0; l < m->nsl; l++)
+            if (!lamp_like(m->sl[l]) || (!ls_vt && v_is(m->sl[l], "_ZTV10LampString"))) {
+                lg("%s: light_shots lamp #%d is not a Lamp object; dropped", m->file, l);
+                m->sl[l] = m->sl[--m->nsl]; l--;
+            } else
+                for (int k = 0; k < m->nlamp; k++) if (m->lamp[k] == m->sl[l]) { m->lamp[k] = m->lamp[--m->nlamp]; k--; }
+    }
 }
 
 /* ---- smooth lamps and strips (API 7, PAD-1973) ------------------------------
@@ -4617,6 +4657,26 @@ static void drawn_mode_over(pm_t *m)
 }
 
 static void (*upd_soon)(void);
+/* PAD-2493: light_shots - the lamps of the shots that score, in their own colour and pattern (4 a second) */
+static void shots_paint(pm_t *m, long t)
+{
+    if (!m->nsl) return;
+    unsigned r = (m->sl_rgb >> 16) & 0xff, g = (m->sl_rgb >> 8) & 0xff, b = m->sl_rgb & 0xff, lv = 255;
+    int chase = -1;
+    if (m->sl_pat == LP_BLINK) lv = ((t / 125) & 1) == 0 ? 255 : 0;
+    else if (m->sl_pat == LP_PULSE) { long ph = t % 250; lv = (unsigned)(ph < 125 ? ph * 510 / 250 : (250 - ph) * 510 / 250); if (lv > 255) lv = 255; }
+    else if (m->sl_pat == LP_CHASE) chase = (int)((t / 250) % m->nsl);
+    for (int l = 0; l < m->nsl; l++) {
+        unsigned v = chase >= 0 ? (l == chase ? 255 : 0) : lv;
+        lamp_put(m->sl[l], r * v / 255, g * v / 255, b * v / 255);
+    }
+    static int trace = -1; static long last;
+    if (trace < 0) trace = getenv("JJP_MODS_TRACE_LAMPS") != NULL;
+    if (trace && t - last >= 150) {
+        last = t;
+        lg("\"%s\" shot lamps: %d in #%06x, %s %d", m->name, m->nsl, m->sl_rgb, chase >= 0 ? "chase lit" : "level", chase >= 0 ? chase : (int)lv);
+    }
+}
 static void lamps_show(pm_t *m, int on)
 {
     if (!our_lb) return;
@@ -4628,6 +4688,7 @@ static void lamps_show(pm_t *m, int on)
         else lamp_put(m->lamp[l], 0, 0, 0);
     }
     long t = now_ms();
+    shots_paint(m, t);
     for (int l = 0; l < m->ncl; l++) {     /* the lamps its code lit (PAD-1384), each at its own rate */
         unsigned c = code_lamp_now(&m->cl[l], t);
         long half = m->cl[l].blink > 0 ? 500L / m->cl[l].blink : 0;
@@ -4675,6 +4736,7 @@ static void lamps_release(pm_t *m)
 {
     if (!our_lb) return;
     for (int l = 0; l < m->nlamp; l++) lamp_give_back(m->lamp[l]);
+    for (int l = 0; l < m->nsl; l++) lamp_give_back(m->sl[l]);
     for (int l = 0; l < m->ncl; l++) lamp_give_back(m->cl[l].o);
     m->ncl = 0;
     strips_release(m);
@@ -5043,13 +5105,15 @@ static void pad_start_choreo(void *self)
 {
     pm_t *m = pm_of(self);
     if (!m) return;
+    m->on_run = 1;
+    if (m->carry_back_at && now_ms() - m->carry_back_at < 3000) return;   /* PAD-2493: it goes on, it does not start */
     lg("\"%s\": start choreo", m->name);
     play(m->snd_start);
 }
 static void pad_total_choreo(void *self)
 {
     pm_t *m = pm_of(self);
-    if (m) lg("\"%s\": total choreo (mode total %lld)", m->name, m->total);
+    if (m && m->on_run) lg("\"%s\": total choreo (mode total %lld)", m->name, m->total);
 }
 /* One tick of a running mode, on its run proc (either engine). */
 static void mode_tick(pm_t *m)
@@ -5082,6 +5146,11 @@ static void pad_tick_work(void *self, int arg)
     (void)arg;
     pm_t *m = pm_of(self);
     if (!m) return;
+    if (!m->on_run) {       /* PAD-2493: a run left from the ball before, its mode over or put aside: it paints nothing */
+        lg("\"%s\": a run left over from before is ended", m->name);
+        ((vfn0_t)vslot(self, VT_END))(self);
+        return;
+    }
     m->secs = *(int *)((char *)self + mode_seconds_off);
     mode_tick(m);
     const char *why = m->want_end;
@@ -5131,7 +5200,7 @@ static void proc_run(int idx)
     }
     m->want_end = NULL;
     m->p_on = 0;
-    lg("\"%s\" ENDED by %s (mode total %lld)", m->name, why, m->total);
+    lg("\"%s\" %s by %s (mode total %lld)", m->name, m->ends_clock && m->secs >= 1 && !strcmp(why, "ball end") ? "stopped" : "ENDED", why, m->total);
     if (m->music && music_claimed == idx + 1 && !music_wanted(m)) music_reconsider("mode ended");
 }
 #define PR(i) static void proc_run_##i(unsigned h) { (void)h; proc_run(i); }
@@ -5236,7 +5305,7 @@ static void mode_score(pm_t *m, long long pts)
     }
     else ((vull_t)vslot(m->mode, VT_SCORE))(m->mode, (unsigned long long)pts);
 }
-static int any_ours_running(void) { for (int i = 0; i < npm; i++) if (running(&pms[i])) return 1; return 0; }
+static int any_ours_running(void) { for (int i = 0; i < npm; i++) if (running(&pms[i]) || pms[i].carried) return 1; return 0; }
 
 static void hc_apply(pm_t *m, int p);
 static void start_mode(pm_t *m, int idx)
@@ -5247,6 +5316,7 @@ static void start_mode(pm_t *m, int idx)
     m->hits = 0; m->total = 0; m->paused = 0; m->ended_logged = 0; m->running_seen = 1; m->run_player = player_now();
     m->mb_served = m->mb_seen2 = m->adds = m->saver_ours = m->saver_cs = m->mb_checked = 0; m->mb_served_at = m->one_ball_since = 0; m->one_ball_logged = 0;
     m->pending = NULL; m->combo_pos = 0; m->runs_ball++; m->runs_game++;
+    m->on_run = 1; m->sel_due = 0; m->carried = 0; m->carry_end = NULL; m->carry_back_at = 0; m->carry_show = 0;   /* PAD-2493 */
     for (int k = 0; k < m->nat; k++) m->at[k].done = 0;
     m->want_end = NULL;         /* an end asked for at a ball end the game got to first is not this run's */
     if (engine_proc) {
@@ -5899,6 +5969,12 @@ static void raise_start(pm_t *m, const char *why)
     if (running(m) || m->pending) return;
     int need = hc_need(m);                      /* PAD-2130: start_count for the player up */
     if (++m->count < need) { lg("\"%s\" %s: %d of %d", m->name, why, m->count, need); return; }
+    if (selects(m)) {                           /* PAD-2493: it goes on the mode list; the count stays met */
+        m->count = need;
+        if (!m->sel_due) lg("\"%s\" start earned (%s): it goes on the mode list", m->name, why);
+        m->sel_due = 2;
+        return;
+    }
     m->count = 0;
     m->pending = why; m->pending_log = 0; m->at_hit = 0; m->pending_player = co_side();
     lg("\"%s\" start raised: %s", m->name, why);
@@ -5964,6 +6040,7 @@ static void starts_tick(const char *via, int force)
     if (!tick_via) { tick_via = via; lg("start rules: ticking on the game's proc thread (first via %s)", via); }
     vm_watch();                   /* PAD-1674: Start mode now, and a video mode's ends from outside */
     int ig = in_game();
+    carry_tick(ig);              /* PAD-2493: a mode that runs on goes on in the new ball */
     track_tick(ig);              /* the game's modes and multiballs that started or ended (start_all, game_mode) */
     /* a game mode that ended */
     for (int i = 0; i < ngm; i++) {
@@ -6017,6 +6094,7 @@ static void starts_tick(const char *via, int force)
     mbw_tick();                   /* PAD-2070: a ball left in the shooter lane in a mode's multiball */
     ch_tick();                    /* PAD-2070: no balls left shown while a challenge ball plays */
     hb_tick();                    /* PAD-1971: a held ball: the ball search waits, and the hold's own limits */
+    sel_tick(ig);                 /* PAD-2493: the mode list's buttons, pick and time */
     /* do one raised start, if the moment is free */
     if (ig && !any_ours_running())
         for (int k = 0; k < npm; k++) {
@@ -6040,6 +6118,8 @@ static void starts_tick(const char *via, int force)
             start_mode(m, k);
             break;
         }
+    sel_consider(ig);             /* PAD-2493: the starts earned at this moment: a list to pick from */
+    sel_let_go();
     if (hold_wanted) award_sync();
     if (hold_wanted) fg_sync();               /* PAD-2445 */
     if (hold_wanted) lock_watch();            /* PAD-2437 */
@@ -6074,8 +6154,16 @@ static void on_event(int e)
         if (!multiball_seen) { lg("  (no multiball ran: not a multiball end)"); pthread_mutex_unlock(&mu); return; }
         multiball_seen = 0;
     }
+    unsigned char ended[MAX_MODES] = { 0 };
+    for (int k = 0; k < npm; k++) {               /* PAD-2493: ends_on = event; the same one does not start it again */
+        static char why[NEVENTS][48];
+        if (!(pms[k].ends_ev & (1u << e)) || !running(&pms[k])) continue;
+        snprintf(why[e], sizeof why[e], "game event %s", EVENTS[e].word);
+        end_mode(&pms[k], why[e]);
+        ended[k] = 1;
+    }
     for (int k = 0; k < npm; k++)
-        if (pms[k].start_on & (1u << e)) raise_start(&pms[k], EVENTS[e].word);
+        if (!ended[k] && (pms[k].start_on & (1u << e))) raise_start(&pms[k], EVENTS[e].word);
     pthread_mutex_unlock(&mu);
     starts_tick(EVENTS[e].hook, 1);
 }
@@ -6094,6 +6182,8 @@ static int hk_game_start(void *a)
         pm_t *m = &pms[k];
         m->count = 0; m->score_done = 0; m->runs_game = 0; m->runs_ball = 0; m->pending = NULL; m->combo_pos = 0;
         m->ended_at = 0;
+        m->sel_due = 0;
+        if (m->carried && !m->carry_end) m->carry_end = "a new game";     /* PAD-2493 */
         m->game_due14 = 1;                    /* PAD-2040: its code's ball("game") */
         for (int a = 0; a < m->nalso; a++) m->also[a].got = 0;
     }
@@ -6138,6 +6228,7 @@ static void install_rules(void)
         if (m->start_on || m->after[1] || m->start_score > 0 || m->start_once || m->count_reset_ball || m->ncombo >= 2
             || (m->cm && m->cm->idle) || m->start_max || m->cooldown_s || m->nalso || *m->needs || m->inplace[1])
             rules_on = 1;
+        if (m->ends_clock || m->ends_ev || m->select) rules_on = 1;               /* PAD-2493 */
         if (m->nall || *m->gtype || (m->cm && m->cm->api >= 2)) rules_on = 1;     /* PAD-1512 */
         if (m->mb_balls || m->nadd || m->game_modes == POLICY_HOLD) rules_on = 1;   /* PAD-2437: lane, locks and awards are kept there */
         if (m->vm_idx) rules_on = 1;           /* PAD-1674: Start mode now and a play's ends are watched there */
@@ -6156,7 +6247,7 @@ static void install_rules(void)
     player_up = (int (*)(void))sym("_Z23game_flow_get_player_upv");
     done_balls = (int (*)(int))sym("_Z25score_get_balls_completedi");
     unsigned want = 0; int score = 0;
-    for (int k = 0; k < npm; k++) { want |= pms[k].start_on; if (pms[k].start_score > 0) score = 1; }
+    for (int k = 0; k < npm; k++) { want |= pms[k].start_on | pms[k].ends_ev; if (pms[k].start_score > 0) score = 1; }
     want_events = want;
     hook_add("HookGameStart_", (void *)hk_game_start, "pad game start");
     hook_add("HookBallStart_", (void *)hk_ball_start, "pad ball start");
@@ -7952,7 +8043,7 @@ static void on_switch(int si)
     if (!installed || !in_game()) return;
     if (strncmp(wsw[si].name, "dswitch_", 8)) ip_played(wsw[si].name);    /* PAD-2164: a playfield switch (not a cabinet button) */
     if (!wsw[si].every) vm_last_sw = si, vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
-    pthread_mutex_lock(&mu); vm_ball_came(si); pr_ball_came(si); pthread_mutex_unlock(&mu);   /* PAD-1785: a play waiting for it; PAD-2132: a practice pick */
+    pthread_mutex_lock(&mu); carry_tick(1); vm_ball_came(si); pr_ball_came(si); pthread_mutex_unlock(&mu);   /* PAD-1785: a play waiting for it; PAD-2132: a practice pick */
     if (vmp_on_any()) return;               /* a video mode's play has the cabinet: no shots count */
     ps_shot(si);                            /* PAD-2134: the sound options' shot sounds */
     pthread_mutex_lock(&mu);
@@ -8047,8 +8138,10 @@ static void on_switch(int si)
             raise_start(m, "combo");
         } else if (m->combo_pos > 1) lg("\"%s\" combo %d of %d", m->name, m->combo_pos, m->ncombo);
     }
+    sel_switch(si);                /* PAD-2493: the modes on the list: each counts, none starts here */
     for (int i = 0; i < npm; i++) {
         pm_t *m = &pms[i];
+        if (selects(m)) continue;
         int in_start = in_list(m->start_sw, m->nstart, si), in_also = 0;
         for (int a = 0; a < m->nalso; a++) if (in_list(m->also[a].sw, m->also[a].n, si)) in_also = 1;
         if (!in_start && !in_also) continue;
@@ -8085,7 +8178,7 @@ static void on_switch(int si)
 
 /* One wrapper per wrapped switch: the dispatch is called with the proc's arg
  * only, so each needs its own function to know which switch it is. */
-#define W(b, k) static void w##b##_##k(unsigned a)     { if (!gt_swallow((b) * 8 + (k), a) && !code_swallow((b) * 8 + (k), a) && !vm_swallow((b) * 8 + (k), a) && wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
+#define W(b, k) static void w##b##_##k(unsigned a)     { if (!sel_swallow((b) * 8 + (k)) && !gt_swallow((b) * 8 + (k), a) && !code_swallow((b) * 8 + (k), a) && !vm_swallow((b) * 8 + (k), a) && wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
 #define W8(b) W(b, 0) W(b, 1) W(b, 2) W(b, 3) W(b, 4) W(b, 5) W(b, 6) W(b, 7)
 W8(0) W8(1) W8(2) W8(3) W8(4) W8(5) W8(6) W8(7) W8(8) W8(9) W8(10) W8(11)
 W8(12) W8(13) W8(14) W8(15) W8(16) W8(17) W8(18) W8(19) W8(20) W8(21) W8(22) W8(23)
@@ -8102,10 +8195,16 @@ _Static_assert(sizeof wrappers / sizeof *wrappers == MAX_SW, "one wrapper per sh
 /* A mode that stopped running (time, completion, or the game stopping it at
  * ball end): lamps back to the game, the end sound, the log.  Runs in every
  * game state, so the lamps go back during the bonus, not at the next ball. */
+static void mode_finish(pm_t *m);
 static void mode_over(pm_t *m)
 {
     if (!m->running_seen || running(m)) return;
-    m->running_seen = 0; m->paused = 0; m->p_on = 0;
+    if (carry_wanted(m)) { mode_carry(m); return; }   /* PAD-2493: ends_on = clock */
+    mode_finish(m);
+}
+static void mode_finish(pm_t *m)
+{
+    m->on_run = 0; m->running_seen = 0; m->paused = 0; m->p_on = 0;
     m->ended_at = now_ms() | 1;                  /* cooldown (PAD-1508): never 0 */
     const char *ow = m->end_why ? m->end_why : in_game() ? "time" : "ball end";   /* PAD-2137: online won / end */
     int won = !strcmp(ow, "completion") || !strcmp(ow, "end shot") || (!strcmp(ow, "time") && !m->nend && m->complete <= 0);
@@ -8180,6 +8279,7 @@ static void per_frame(void)
             if (pms[i].pending && pms[i].nstart_at && !pms[i].at_hit)      /* PAD-1971: earned, it waits for its switch */
                 lg("\"%s\" start (%s) kept: it still waits for a ball on %s", pms[i].name, pms[i].pending, wsw[pms[i].start_at_sw[0]].name);
             else if (pms[i].pending) { lg("\"%s\" start (%s) dropped: the ball ended first", pms[i].name, pms[i].pending); pms[i].pending = NULL; }
+            if (pms[i].sel_due) { lg("\"%s\" start dropped: the ball ended before the mode list opened", pms[i].name); pms[i].sel_due = 0; pms[i].count = 0; }
         }
         multiball_seen = 0;
         lg("ball over");
@@ -8187,7 +8287,10 @@ static void per_frame(void)
     was_ingame = ig;
     code14_frame(ig);                            /* PAD-2040: always(), a drain, lamps lit while idle */
     if (!ig) {
-        for (int i = 0; i < npm; i++) mode_over(&pms[i]);
+        for (int i = 0; i < npm; i++) {
+            if (pms[i].carried) carry_frame(&pms[i], st, 0);
+            else mode_over(&pms[i]);
+        }
         return;
     }
     if (bg_snapshot_at >= 0 && now_ms() >= bg_snapshot_at) {
@@ -8218,6 +8321,7 @@ static void per_frame(void)
     for (int i = 0; i < npm; i++) {
         pm_t *m = &pms[i];
         if (!m->mode) continue;
+        if (m->carried) { carry_frame(m, st, 1); continue; }      /* PAD-2493: starts_tick takes it up again */
         int r = running(m);
         if (r) {
             const char *busy = m->game_modes == POLICY_IGNORE ? NULL : game_busy_except(m);
@@ -9653,6 +9757,7 @@ static void gs_frame(void)
 
 #include "jjp_vmode.c"                    /* PAD-1674: video modes */
 #include "jjp_trace.c"                    /* PAD-1805: the input trace, for a replay */
+#include "jjp_rules.c"                    /* PAD-2493: ends_on, light_shots, starts_on = select */
 
 /* ---- API 14 (PAD-2040): the Blocks editor's whole catalogue -------------------------------------------------------
  * always(): ten times a second while a ball is in play, the mode running or not (a timer's, a combo's, a lit start's
@@ -9747,6 +9852,7 @@ static void code14_ball_end(void)
             CODE_CALL(m, ball, "end");
         }
         m->last_balls = 0;
+        if (m->ends_clock && m->running_seen && m->dr.run.on) m->carry_show = m->dr.run.forever;   /* PAD-2493 */
         drawn_stop(m, "ball end");                     /* PAD-2369 */
         if (!running(m) && m->ncl) lamps_release(m);   /* lit while idle: the game's again till its code lights them */
     }
@@ -9966,7 +10072,8 @@ void al_flip_display(void)
         hud_in_flip = 0;
         if (gt_pick >= 0 && gt_cover_until && ((running(&pms[gt_pick]) && !stage_waiting(&pms[gt_pick])) || now_ms() >= gt_cover_until))
             gt_cover_until = 0;
-        if (gt_open) draw_menu();
+        if (sel_open) sel_draw();                /* PAD-2493 */
+        else if (gt_open) draw_menu();
         else if (phj_up) phj_draw();             /* PAD-2466 */
         else if (at_up) at_draw();
         else if (ts_show) draw_table(ts_show);
@@ -11450,6 +11557,7 @@ static void *installer(void *arg)
             if (hb.act_si < 0 && sym("dswitch_action_button")) hb.act_si = sw_index("dswitch_action_button");   /* wrapped below */
             break;
         }
+    sel_install();                            /* PAD-2493: Start and Action, before the wrapping */
     ps_install();                             /* PAD-2134: the shot sounds' switches, before the wrapping */
     code14_install();                         /* PAD-2040: after hb's Action, before the wrapping */
     vm_install();                             /* PAD-1674: before the wrapping: the third button is wrapped too */

@@ -262,6 +262,13 @@ def _mode_part(part, *keys):
     return probe
 
 
+def _mode_shot_lights(mfr):
+    """The lamps of whichever shots score, lit while a mode runs (PAD-2493). Not the shared rules core: its modes light the
+    lamps they name."""
+    # parity: the shared rules core (these three) lights the lamps a mode names, not the ones at its shots
+    return not (mfr.key in ("cgc", "pedretti") or mfr.current_era == "spike1") and _mode_part("lights", "light_shots")(mfr)
+
+
 def _settled(profile, part):
     """Whether a title offers a part of a mode, or its own machine or game has nothing to offer it with (PAD-2506):
     a voice with no numbers, a machine with no such coil, a game with no mini-wizards."""
@@ -491,6 +498,12 @@ CORE_ROWS = [
     # PAD-2492: what a custom mode's file can say (tools/jjp_emu/MODES.md)
     ("Start after the game's modes", _mode_part("done", "start_all")),
     ("Mode sounds by music mode", _mode_key("sound_by_mode")),
+    # PAD-2493: Stern's rules, on the makers whose modes are a mode file
+    ("Pick a mode from a list in the game", _mode_part("screen", "starts_on", "select_title")),
+    ("Light the shots that score", _mode_shot_lights),
+    ("Mode that runs on after the ball, or ends on an event", _mode_part("events", "ends_on")),
+    # Stern: a mode's own music fades the game's out; the rest also turn off its other sounds (game_sounds, PAD-2367)
+    ("Quiet the game's music or sounds in a mode", _mode_part("own_sound", "game_sounds")),
     ("Picture or clip in a mode", _mode_key("picture", "video")),
     ("Clip at the end of a mode", _mode_key("video_end")),
     ("High score table for your own modes", _mode_score_table),
@@ -694,6 +707,10 @@ CANT = [
 ] + [
     (row, {"CGC", "Pedretti", "Spike 1"}, why) for row, why in (
         ("Start after the game's modes", "a mode of ours can't read which of the game's own modes were played there"),
+        ("Pick a mode from a list in the game", "a mode of ours starts from its own switches there and can't draw a list"),
+        ("Light the shots that score", "a mode of ours lights the lamps you name there, not the ones at its scoring shots"),
+        ("Mode that runs on after the ball, or ends on an event", "a mode of ours ends with its ball or its clock there"),
+        ("Quiet the game's music or sounds in a mode", "a mode of ours can't tell the game's sounds apart from its own there"),
         ("Mode sounds by music mode", "a mode of ours can only play the game's own sounds there, and there are no music modes"),
         ("A mode's own sounds", "a mode of ours can only play the game's own sounds there"),
         ("Picture or clip in a mode", "a mode's words are drawn as dots over the game's own display, with no pictures or clips"),

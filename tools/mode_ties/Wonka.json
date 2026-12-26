@@ -1,0 +1,20 @@
+{"title": "Wonka", "ties": {
+    "switch_inlane_left_1": ["lp_inlane_left_1"],
+    "switch_inlane_left_2": ["lp_inlane_left_2"],
+    "switch_inlane_right": ["lp_inlane_right"],
+    "switch_jet_left": ["lp_jet_left"],
+    "switch_jet_right": ["lp_jet_right"],
+    "switch_jet_top": ["lp_jet_top"],
+    "switch_loop_center": ["lp_loop_center_arrow_2"],
+    "switch_loop_left": ["lp_loop_left_arrow_1", "lp_loop_left_arrow_2"],
+    "switch_loop_right": ["lp_loop_right_arrow_2"],
+    "switch_outlane_left": ["lp_outlane_left"],
+    "switch_outlane_right": ["lp_outlane_right"],
+    "switch_ramp_center_enter": ["lp_wonkabar_ramp_center"],
+    "switch_ramp_center_made": ["lp_wonkabar_ramp_center"],
+    "switch_ramp_left_enter": ["lp_ramp_left_arrow"],
+    "switch_ramp_left_made": ["lp_ramp_left_arrow"],
+    "switch_ramp_right_enter": ["lp_ramp_right_arrow"],
+    "switch_ramp_right_made": ["lp_ramp_right_arrow"],
+    "switch_target_captiveball": ["lp_captive_ball"]
+}}

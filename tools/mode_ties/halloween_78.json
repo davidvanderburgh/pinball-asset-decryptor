@@ -1,0 +1,22 @@
+{"title": "Halloween",
+ "ties": {
+  "bank_1": ["bank_1"],
+  "bank_2": ["bank_2"],
+  "bank_3": ["bank_3"],
+  "crossover": ["crossover_blood"],
+  "left_orbit": ["left_orbit_blade", "left_orbit_blood", "left_orbit_handle"],
+  "left_spinner": ["left_spinner"],
+  "leftrampexit": ["left_ramp_blade", "left_ramp_blood", "left_ramp_handle"],
+  "middle_drop_target": ["middle_drop_target"],
+  "middle_left_target": ["middle_left_target"],
+  "middle_ramp": ["center_ramp_blade", "center_ramp_handle"],
+  "middle_right_target": ["middle_right_target"],
+  "outlaneLeft": ["left_outlane"],
+  "outlaneRight": ["right_outlane"],
+  "right_orbit": ["right_orbit_blade", "right_orbit_handle"],
+  "right_spinner": ["right_spinner"],
+  "right_subway_lifter": ["right_subway_scoop"],
+  "target_4": ["target_4"],
+  "target_5": ["target_5"],
+  "target_6": ["target_6"]
+ }}

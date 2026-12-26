@@ -46,7 +46,7 @@
 #include "../jjp_emu/blk_rt.h"                                      /* PAD-2392 */
 
 static void pm_start(int i, const char *why);
-static void pm_earned(int i, int up, const char *why);
+static void pm_earned(int i, int up, const char *why, int picked);
 static void pm_end(int i, int result, const char *why);
 static int pm_eligible(int i);
 static int pm_may(pm_mode_t *m, int up);
@@ -173,6 +173,13 @@ static struct {
     int menu_k, menu_sel, menu_secs;
     double menu_dead, menu_last;
 } PB = {.clip_of = -1, .btn = {-1, -1, -1}, .menu_i = -1};
+/* PAD-2493: the list of modes a start shot opens is a menu too, of no mode's (menu_i = PB_LIST); pbselect.h fills it */
+#define PB_LIST PM_MAX
+#define PB_LIST_RGB 0xffd24a
+static struct { char title[40], item[PB_MITEMS][40]; int n, mode[PB_MITEMS]; } PB_L;
+static void sel_closed(int pick);
+
+static void pb_buttons(const char *v) { sscanf(v, "%d %d %d", &PB.btn[0], &PB.btn[1], &PB.btn[2]); }
 
 /* ------------------------------------------------------------------------------------------ load */
 /* the player up, 0 before the game's places are known: a script's dry walk runs while the cfg is read */
@@ -586,6 +593,17 @@ static void pb_menu_share(void)
 {
     if (!PM.sh) return;
     if (PB.menu_i < 0) { PM.sh->menu.on = 0; PM.sh->seq++; return; }
+    if (PB.menu_i == PB_LIST) {
+        snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "%s", PB_L.title);
+        for (int j = 0; j < PB_L.n; j++) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s", PB_L.item[j]);
+        PM.sh->menu.n = PB_L.n;
+        PM.sh->menu.sel = PB.menu_sel;
+        PM.sh->menu.rgb = PB_LIST_RGB;
+        PM.sh->menu.secs = PB.menu_secs;
+        PM.sh->menu.on = 1;
+        PM.sh->seq++;
+        return;
+    }
     pb_t *b = PM.m[PB.menu_i].b;
     typeof(b->menu[0]) *mn = &b->menu[PB.menu_k];
     snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "%s", mn->title);
@@ -627,6 +645,7 @@ static void pb_menu_close(int pick)
     if (back) { if (PM.fast && !C.ok) pb_flips(); else coils(1); }
     PB.menu_i = -1;
     pb_menu_share();
+    if (i == PB_LIST) { sel_closed(pick); return; }
     pb_t *b = PM.m[i].b;
     if (!pick) { say("modes: %s: menu %d closed", PM.m[i].title, k + 1); return; }
     b->picked[k] = PB.menu_sel + 1;
@@ -638,7 +657,7 @@ static void pb_menu_close(int pick)
 static int pb_menu_key(int sw)
 {
     if (PB.menu_i < 0 || sw < 0) return 0;
-    int n = PM.m[PB.menu_i].b->menu[PB.menu_k].n;
+    int n = PB.menu_i == PB_LIST ? PB_L.n : PM.m[PB.menu_i].b->menu[PB.menu_k].n;
     if (sw == PB.btn[0]) PB.menu_sel = (PB.menu_sel + n - 1) % n;
     else if (sw == PB.btn[1]) PB.menu_sel = (PB.menu_sel + 1) % n;
     else if (sw == PB.btn[2]) { pb_menu_close(1); return 1; }
@@ -657,12 +676,12 @@ static int pm_menu_hides(int sw)
 static void pb_menu_tick(double now)
 {
     if (PB.menu_i < 0) return;
-    pm_mode_t *m = &PM.m[PB.menu_i];
-    if (m->on && m->clock) m->t_end += now - PB.menu_last;     /* any open menu: the clock stands still (JJP, Spike 2) */
+    pm_mode_t *m = PB.menu_i == PB_LIST ? NULL : &PM.m[PB.menu_i];
+    if (m && m->on && m->clock) m->t_end += now - PB.menu_last;     /* any open menu: the clock stands still (JJP, Spike 2) */
     PB.menu_last = now;
     int secs = (int)(PB.menu_dead - now + 0.999);
     if (secs != PB.menu_secs) { PB.menu_secs = secs < 0 ? 0 : secs; pb_menu_share(); }
-    if (now >= PB.menu_dead) { say("modes: %s: the menu's time ran out", m->title); pb_menu_close(1); }
+    if (now >= PB.menu_dead) { say("modes: %s: the menu's time ran out", m ? m->title : "mode list"); pb_menu_close(1); }
 }
 
 /* ------------------------------------------------------------------------------------------ the screen */
@@ -850,7 +869,7 @@ static void pb_stmt(pb_x *x, int ex)
     case PBW_STARTM: {
         int up = pb_up();
         if (ex && !m->on && !b->ending && PB.live && up >= 1 && up <= 4 && pm_eligible(i) && pm_may(m, up))
-            pm_earned(i, up, "its blocks");
+            pm_earned(i, up, "its blocks", 0);
         return;
     }
     case PBW_ENDM: if (ex && m->on) pm_end(i, 1, "its blocks"); return;
@@ -872,7 +891,7 @@ static void pb_stmt(pb_x *x, int ex)
             return;
         }
         say("modes: %s starts the mode %s", m->title, o->title);
-        pm_earned(j, up, "another mode");
+        pm_earned(j, up, "another mode", 0);
         return;
     }
     case PBW_PASS: if (ex) PB.pass = 1; return;                   /* PAD-2038: let the game's mode run */
@@ -1257,7 +1276,7 @@ static void pb_switch(int sw, int up, const int *ran)
         }
         if (b->lit && !m->on && sw == b->lit_sw && PB.live && up >= 1 && up <= 4 && pm_eligible(i) && pm_may(m, up)) {
             say("modes: %s: its lit switch %d: start", m->title, sw);
-            pm_earned(i, up, "its lit switch");
+            pm_earned(i, up, "its lit switch", 0);
         }
     }
 }
@@ -1361,7 +1380,7 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
 {
     int any = 0;
     for (int i = 0; i < PM.n; i++) if (PM.m[i].b) any = 1;
-    if (!any) return;
+    if (!any) { pb_menu_tick(now_s()); return; }                   /* PAD-2493: the list needs no Blocks mode */
     PB.live = live;
     PB.up = up;
     if (new_game) { pb_clear_game(); PB.ball_done = 0; }
@@ -1400,7 +1419,7 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
             }
         for (int c = 0; c < b->ncb; c++)
             if (b->cstep[c] && (now - b->cat[c]) * 1000.0 > b->cb[c].ms) { b->cstep[c] = 0; b->chain = 0; }
-        if (m->on) {
+        if (m->on && !m->carried) {
             for (int s = 0; s < b->ns && m->on; s++) {
                 pb_script_t *h = &b->s[s];
                 if (h->hat == PBW_EVERY && h->a0 > 0 && now >= b->every_next[s]) {

@@ -140,6 +140,8 @@ def test_the_checker_keys_are_read_with_levels_on_unity(src, monkeypatch):
     mk = SM.mk()
     monkeypatch.setattr(mk, "LEVEL_ENGINES", tuple(mk.LEVEL_ENGINES) + ("unity",))
     read = set(re.findall(r'(?:Get\(|SwitchList\(m, |Sound\(m, |Coil\(m, |Lines\(m, )"([a-z_]+)"', src))
+    if "shot_lamps" in read:
+        read.add("light_shots")                     # PAD-2493: the build writes it out as the lamps to light
     refused = mk.keys_not_here({"engine": "unity"})
     assert "use_handicap" not in refused and "use_handicap" in read
     assert set(mk.KEYS) - {"name", "title"} - refused <= read, set(mk.KEYS) - read - refused

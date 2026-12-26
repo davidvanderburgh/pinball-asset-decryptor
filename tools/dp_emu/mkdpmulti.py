@@ -420,7 +420,7 @@ def _write_menu(zout, v, a, conf, builds_txt, manifest, media, media_dir):
     modes = getattr(a, "modes", None)
     if modes:                                              # PAD-2155: custom modes -> pad/vm/modes + the runtime
         if not os.path.isdir(modes) or not (settings_on(modes) or attract_on(modes) or any(
-                n.endswith((".mode", ".stock")) or n in ("scorefeed.cfg", "sounds.cfg", "clips.cfg")
+                n.endswith((".mode", ".stock")) or n in ("scorefeed.cfg", "buttons.cfg", "sounds.cfg", "clips.cfg")
                 for n in os.listdir(modes))):
             raise Refused("--modes %s holds no mode and turns no setting on: not custom modes the app built" % modes)
         tools = os.path.join(HERE, "..")

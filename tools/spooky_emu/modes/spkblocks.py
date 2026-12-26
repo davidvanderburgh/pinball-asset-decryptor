@@ -73,7 +73,10 @@ _PROC = {
 #: their three-letter names (jjp_sound), and its modes are flashed into the game program with no files beside them
 #: and the two values (PAD-2367) it has nothing to read: no settings page, no game modes to have played; nor can it
 #: hold the ball (the ejects are the game's own code) or change the dip under a callout (it never hears one end)
-_PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music", "hold_ball", "music_duck")),
+#: PAD-2369: it hears a variable change, and draws the gauge as a line of its text
+_PINHECK = dict(_PROC, hats=_PROC["hats"] + ("var_changed",),
+                ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music", "hold_ball", "music_duck"))
+                + ("hud_gauge",),
                 values=tuple(v for v in _PROC["values"] if v not in ("setting", "all_played")))
 #: PAD-2369: what padblocks_proc.py plays on top of those: variable changes, a video mode's result, online counts, menus,
 #: the gauge, clips and the flippers

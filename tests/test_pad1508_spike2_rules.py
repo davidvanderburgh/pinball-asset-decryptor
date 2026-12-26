@@ -276,12 +276,12 @@ def test_pinheck_packs_the_rules_after_the_parity_bytes(heck):
     modes = [dict(A), dict(B), dict(C)]
     data = ph.pack_data(modes, port)
     a = ph.pack_mode(modes[0], port)
-    assert len(a) == 352 and a[128 + (12 >> 3)] == 1 << (12 & 7)          # end_shots 12
+    assert len(a) == 384 and a[128 + (12 >> 3)] == 1 << (12 & 7)          # end_shots 12
     rules, every, smax, cool, pat, needs, sp_n, also_n = struct.unpack_from("<8B", a, 136)
     assert (rules, every, smax, cool, pat, needs, sp_n, also_n) == (1, 2, 2, 8, 4, 0, 1, 1)
     assert struct.unpack_from("<I", a, 148 + 8)[0] == 3000 and a[148 + (11 >> 3)] == 1 << (11 & 7)
     assert a[244 + 8] == 2 and struct.unpack_from("<H", a, 280)[0] == 25 and a[282:286] == b"EB0\0"
-    assert modes[1]["_needs"] == 1 and data[:4] == b"PHM3"
+    assert modes[1]["_needs"] == 1 and data[:4] == b"PHM4"
 
 
 # ============================================================================ inside / in_place_of (run 2)

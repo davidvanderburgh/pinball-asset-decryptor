@@ -723,6 +723,11 @@ class DrawnShow(object):
 
 
 # ============================================================================ playing it
+def _whose(m):
+    """Who did it, for the log: the mode's blocks, or its own code (PAD-2495)."""
+    return "its code" if m.get("code_run") is not None else "its blocks"
+
+
 class Player(object):
     """Every blocks mode of the folder, played over the host (the runtime)."""
 
@@ -904,10 +909,10 @@ class Player(object):
         now = time.time()
         if w == "startm":
             if not m["running"] and not b.ending and h.playing() and h.can_start(m):
-                h.start(m, "its blocks")
+                h.start(m, _whose(m))
         elif w == "endm":
             if m["running"]:
-                h.stop(m, "its blocks")
+                h.stop(m, _whose(m))
         elif w in ("startn", "endn"):         # PAD-2240: another of your modes
             o = next((x for x in self.every if (x.get("file") or "")[:-5] == s[1]), None)
             if o is None:
@@ -955,7 +960,7 @@ class Player(object):
                 got = h.award(v)
                 if m["running"]:
                     m["total"] += got
-                h.log("%s: its blocks scored %d" % (m["name"], got))
+                h.log("%s: %s scored %d" % (m["name"], _whose(m), got))
                 h.redraw()
         elif w in ("set", "chg"):
             v = self.val(m, s[2])

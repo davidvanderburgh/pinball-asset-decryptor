@@ -25,6 +25,7 @@ from . import emulate_pb_core as pbc
 from ..plugins import mode_sounds as MSND
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
+from .modes_code import code   # PAD-2495
 from .modes_own import own   # PAD-2494
 from .modes_share import share
 from .modes_places import places   # PAD-2367
@@ -34,7 +35,8 @@ from .tabs.base import rpc
 SETTINGS_KEY = "pb_modes"
 
 
-class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", lambda: PM)):
+class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", lambda: PM),
+                   code("pb", lambda: PM)):
     _pb_label = ""
     _pb_file = ""
     _pb_build = None
@@ -119,6 +121,7 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
             # PAD-2221: the mode maker's own notes on it, beside it as <name>.notes.md
             st["notes"] = MN.read_notes(MN.notes_path(PM.title_dir(self._pb_label), self._pb_file)) if self._pb_file else ""
             st["blocks"] = self._pb_blocks_state(port) if st["kind"] == "blocks" else None
+            st.update(self._pb_code_parts())                          # PAD-2495: its own code
             # PAD-2037: a video mode's row has its own page; New video mode where the title can play one
             from ..plugins.pb import video_modes as PV
             st["video_ok"], st["video_why"] = PV.can_play(self._pb_label)
@@ -391,6 +394,7 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
     @rpc
     def pb_check(self):
         self._pb_publish(check=self._pb_check_state())
+        self._pb_code_build()
 
     @rpc(loop=False)
     def pb_sound_path(self, name):

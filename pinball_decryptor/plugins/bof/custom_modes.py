@@ -23,6 +23,7 @@ import sys
 
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
+from .. import mode_code as MCODE   # PAD-2495
 from ..spooky import custom_modes as SM
 
 MAX_MODES = 24
@@ -36,7 +37,7 @@ TRY_ENV = "PAD_BOF_MODES_TRY_DIR"
 #: folder a multi-boot card carries (mkbofmulti.TITLES)
 # parity: dispatch, Labyrinth's older engine and pack keep the multi-boot route its machine is proven with
 ROUTES = {"labyrinth": "folder", "dune": "update", "winchester": "update"}
-HOWS = ("blocks", "form")
+HOWS = ("blocks", "code", "form")
 
 
 # ============================================================================ where things are
@@ -195,7 +196,8 @@ def list_modes(label):
         v = SM.read_cfg(os.path.join(d, fn))
         kind = mode_kind(label, fn)
         out.append({"file": fn, "name": v.get("name") or fn[:-5], "start": v.get("start", ""),
-                    "starts": ms().start_text(v), "kind": kind, "code": fn[:-5] if kind == "blocks" else ""})
+                    "starts": ms().start_text(v), "kind": kind,
+                    "code": fn[:-5] if kind == "blocks" else v.get("code", "") if kind == "code" else ""})
     return out
 
 
@@ -207,7 +209,8 @@ def mode_kind(label, fn):
     """blocks, video (PAD-2358: it plays one of the title's video modes) or form"""
     if os.path.isfile(blocks_path(label, fn)):
         return "blocks"
-    return "video" if read_mode(label, fn).get("video_mode") else "form"
+    v = read_mode(label, fn)
+    return "video" if v.get("video_mode") else "code" if v.get("code") else "form"
 
 
 def _jb():
@@ -264,8 +267,8 @@ def _next_file(label, name):
 
 def new_mode(label, name="New Mode", how="form"):
     """A new mode with the title's starter picks (its port report's ``defaults``) -> its file."""
-    if how not in HOWS:
-        raise ValueError("on a Barrels of Fun game a mode is made with blocks or with the form, not %r" % how)
+    if how not in HOWS or (how == "code" and MCODE.lang(globals(), label) is None):
+        raise ValueError("on this Barrels of Fun game a mode can't be made with %r" % how)
     if len(mode_files(label)) >= MAX_MODES:
         raise ValueError("a title takes %d modes; delete one first" % MAX_MODES)
     d = (load_port(label) or {}).get("defaults") or {}
@@ -279,6 +282,9 @@ def new_mode(label, name="New Mode", how="form"):
     if how == "blocks":
         v["complete"], v["complete_points"] = "0", "0"      # its blocks decide when it is done
         _jb().save(blocks_path(label, fn), _jb().starter({}, name))
+    if how == "code":                                      # PAD-2495
+        v["complete"], v["complete_points"] = "0", "0"      # its code decides when it is done
+        v["code"] = MCODE.start(globals(), label, name)
     write_mode(label, fn, v)
     return fn
 
@@ -291,6 +297,7 @@ def duplicate_mode(label, fn):
     new = _next_file(label, v["name"])
     if mode_kind(label, fn) == "blocks":
         shutil.copyfile(blocks_path(label, fn), blocks_path(label, new))
+    MCODE.copy(globals(), label, v)                            # PAD-2495
     MN.copy_notes(MN.notes_path(title_dir(label), fn), MN.notes_path(title_dir(label), new))   # PAD-2221
     write_mode(label, new, v)
     MG.add_beside(title_dir(label), fn, new)
@@ -298,9 +305,11 @@ def duplicate_mode(label, fn):
 
 
 def delete_mode(label, fn):
+    code = MCODE.code_of(globals(), label, fn)                 # PAD-2495: its code goes with it
     os.unlink(os.path.join(title_dir(label), SM._safe(fn)))
     MN.remove_notes(MN.notes_path(title_dir(label), fn))         # PAD-2221: its notes go with it
     MG.drop(title_dir(label), fn)
+    MCODE.drop(globals(), label, code)
     if os.path.isfile(blocks_path(label, fn)):
         os.unlink(blocks_path(label, fn))
 

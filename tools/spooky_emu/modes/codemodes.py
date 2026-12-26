@@ -21,6 +21,11 @@ LANGS = collections.OrderedDict((
 ))
 
 
+def engine(port):
+    """What the game's mode runtime is made for (a port's ``engine``)."""
+    return str((port or {}).get("engine") or "unity")
+
+
 def lang(engine):
     """The language *engine*'s modes are written in, or None: that runtime plays no code."""
     return LANGS.get(engine)

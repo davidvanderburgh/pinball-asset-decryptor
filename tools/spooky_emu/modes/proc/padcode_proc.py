@@ -281,7 +281,7 @@ class Api(object):
         """The lamp is the game's again."""
         self._do("lampoff", self._at("blamp", name))
 
-    def lights(self, show, names, effect, rgb, rgb2=0, ms=1000, size=1):
+    def lights(self, show, names=(), effect="chase", rgb=0xffffff, rgb2=0, ms=1000, size=1):
         """An effect over a list of lamps, first to last: show 0-7, effect one of EFFECTS. No names: that show is off."""
         if not names:
             self._do("showoff", _num(show))

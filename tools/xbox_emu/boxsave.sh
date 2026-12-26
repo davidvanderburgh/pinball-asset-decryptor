@@ -1,0 +1,99 @@
+#!/bin/bash
+# boxsave.sh <rig> <slot> [<label>] - save the running game under a name, and
+# keep playing (PAD-2523).  Root (criu).  The game must have been started boxed.
+#
+# The whole box is frozen while criu writes it out; packing goes on beside the
+# game afterwards.  A save is $R_SAVES/<title>/<slot>/:
+#   slot.meta      label, title, build, epoch, name (boxslots.sh lists these)
+#   restore.env    rig, rig slot, title, how much room a load needs
+#   links          the hard links into the unpacked game (not copied)
+#   slot.tar.zst   criu's images, the run folders and the settings and scores
+# A save is made beside the old one and takes its place only once it is good.
+# Exit: 0 saved, 1 it failed (the game plays on), 2 bad arguments, 3 this run
+# cannot be saved.
+set -u
+. "$(dirname "$0")/boxrigs.sh"
+box_rig "${1:-}" || exit 2
+SLOT=${2:-quicksave} LABEL=${3:-}
+case "$SLOT" in ""|*[!A-Za-z0-9_.-]*|.|..)
+    echo "Bad save name '$SLOT': letters, digits, _ . - only"; exit 2 ;; esac
+[ "$(id -u)" = 0 ] || { echo "boxsave.sh: run as root" >&2; exit 2; }
+CRIU=$(box_criu) || { echo "This PC's runtime has no criu, which save states need."; exit 3; }
+INIT=$(box_pid)
+if [ -z "$INIT" ]; then
+    [ "$(bash "$XBOX_TOOLS/../$R_DIR/status.sh" 2>/dev/null | sed -n 's/^running=//p')" = 1 ] &&
+        { echo "This run cannot be saved. Tick Allow save states, then start the game again."; exit 3; }
+    echo "No game is running."; exit 1
+fi
+[ -f "$BOX/rc" ] || { echo "The game is still starting. Save once it is up."; exit 1; }
+KEY=$(box_state title); BUILD=$(box_state build); NAME=$(box_state title_name)
+# (American Pinball names its games for people, or not at all)
+[ "$R_RIG" != ap ] || { NAME=$KEY; KEY=${BUILD%%_*}; }
+[ -n "$KEY" ] || { echo "No game is running."; exit 1; }
+TITLE=$(tr -c 'A-Za-z0-9_.\n-' _ <<< "$KEY")
+TOP=$R_SAVES/$TITLE
+DDIR=$TOP/$SLOT STAGE=$TOP/.new.$SLOT.$$
+rm -rf "$STAGE"; mkdir -p "$STAGE/img" || exit 1
+MEM=0
+for p in $(box_procs); do
+    MEM=$((MEM + $(awk '/^Rss(Anon|Shmem)/ {s += $2} END {print s * 1024 + 0}' "/proc/$p/status" 2>/dev/null || echo 0)))
+done
+box_say_free $((MEM + MEM / 4 + 700000000)) || { rm -rf "$STAGE"; exit 1; }
+
+thaw() {                    # go on, except what was paused when we came
+    local p
+    for p in $(box_procs); do
+        case " $PAUSED " in *" $p "*) ;; *) kill -CONT "$p" 2>/dev/null ;; esac
+    done
+}
+PAUSED=
+for p in $(box_procs); do
+    [ "$(awk '/^State/ {print $2}' "/proc/$p/status" 2>/dev/null)" = T ] && PAUSED="$PAUSED $p"
+done
+trap 'thaw; rm -rf "$STAGE"' EXIT
+# A window's open line into the game reaches out of the box: cut it.  The
+# windows open another at their next request.
+drop() {
+    pkill -f "ctl\.(sh|py) (--slot $BOX_SLOT )?--stream" 2>/dev/null
+    local p
+    for p in $(box_procs); do
+        [ "$p" != "$INIT" ] && [ "$(awk '/^PPid/ {print $2}' "/proc/$p/status" 2>/dev/null)" = 0 ] && kill "$p" 2>/dev/null
+    done
+}
+OK=0
+for _ in 1 2 3 4; do
+    drop
+    rm -rf "$STAGE/img"; mkdir -p "$STAGE/img"
+    LD_PRELOAD=$BOX/pad/tools/xbox_emu/criufix.so nsenter --net="/proc/$INIT/ns/net" "$CRIU" dump -t "$INIT" \
+        -D "$STAGE/img" -v4 -o dump.log --leave-stopped $BOX_CRIU_OPT < /dev/null > /dev/null 2>&1 && { OK=1; break; }
+    cp "$STAGE/img/dump.log" "$R_ROOT/save$BOX_SLOT.failed.log" 2>/dev/null
+    thaw; sleep 1               # a connection half made, most often: try again
+done
+[ $OK = 1 ] || { echo "The game could not be saved:"
+    grep -a Error "$R_ROOT/save$BOX_SLOT.failed.log" 2>/dev/null | tail -5; exit 1; }
+# still frozen: its files, as of now
+mapfile -t DIRS < <(echo "$R_RIGS"; box_kept "$KEY"; echo "$BOX/pad"; echo "$BOX/in"; echo "$BOX/board")
+HAVE=(); for d in "${DIRS[@]}"; do [ -d "$d" ] && HAVE+=("$d"); done
+: > "$STAGE/links"
+while IFS= read -r c; do
+    [ ! -d "$c" ] || python3 "$XBOX_TOOLS/boxtool.py" links "$c" "${HAVE[@]}" >> "$STAGE/links"
+done <<< "$R_CACHE"
+printf '%s\n' "${HAVE[@]#/}" > "$STAGE/dirs"
+for f in boxed rc init.log asound.conf; do echo "${BOX#/}/$f"; done >> "$STAGE/dirs"
+cut -f1 "$STAGE/links" | sed 's,^/,,' > "$STAGE/skip"
+tar -C / --anchored --no-wildcards -X "$STAGE/skip" -cf "$STAGE/files.tar" --warning=no-file-ignored \
+    -T "$STAGE/dirs" 2> "$STAGE/tar.err" ||
+    { echo "The game's files could not be saved."; tail -3 "$STAGE/tar.err"; exit 1; }
+thaw
+# criu's names for files the game holds open but has deleted: in the save now
+for d in "${HAVE[@]}"; do find "$d" -name 'link_remap.*' -delete 2>/dev/null; done
+rm -f "$STAGE/img/dump.log" "$STAGE/tar.err" "$STAGE/skip"
+{ echo "rig $R_RIG"; echo "slot $BOX_SLOT"; echo "title $KEY"; echo "build $BUILD"
+  echo "room $(du -sb "$STAGE" | cut -f1)"; } > "$STAGE/restore.env"
+{ echo "label=$(tr '|\n' '  ' <<< "$LABEL" | sed 's/ *$//')"
+  echo "title=$KEY"; echo "name=${NAME:-$KEY}"; echo "build=$BUILD"; echo "epoch=$(date +%s)"; } > "$STAGE/slot.meta"
+nice -n 10 tar -C "$STAGE" -cf - img files.tar | nice -n 10 zstd -3 -T0 -q -f -o "$STAGE/slot.tar.zst"
+[ "${PIPESTATUS[*]}" = "0 0" ] || { echo "The save could not be packed."; exit 1; }
+rm -rf "$STAGE/img" "$STAGE/files.tar"
+rm -rf "$DDIR" && mv "$STAGE" "$DDIR" || { echo "The save could not be put in place."; exit 1; }
+echo "Saved: $TITLE/$SLOT, $(du -sh "$DDIR" | cut -f1)"

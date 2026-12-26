@@ -28,6 +28,8 @@
 # Stop: killgame.sh.
 set -u
 . "$(dirname "$0")/sppath.sh"
+# PAD_SAVES=1: a run that can be saved, in a container of its own (PAD-2523)
+box_wanted && exec bash "$SPP_TOOLS/../../xbox_emu/box.sh" spooky proc/run_game.sh "$@"
 BUILD=${1:-}; shift 2>/dev/null || true
 VISIBLE=0; AUDIO=0
 while [ $# -gt 0 ]; do
@@ -188,6 +190,8 @@ if [ "$AUDIO" = 1 ] && [ -S "$SPP_PULSE" ]; then
     # sound off on every visible run (PAD-405).
     echo 'enable-shm = no' > "$SPP_RIG/pulse-client.conf"
     AUDIO_ENV="SDL_AUDIODRIVER=pulse PULSE_SERVER=unix:$SPP_PULSE PULSE_CLIENTCONFIG=$SPP_RIG/pulse-client.conf"
+elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
+    AUDIO_ENV="SDL_AUDIODRIVER=alsa ALSA_CONFIG_PATH=$PAD_BOX/asound.conf"
 else
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
     if [ -n "${SPK_CLIP:-}" ]; then      # PAD-2469: still muted, kept for a video of a replay
@@ -201,7 +205,8 @@ mkdir -p /game     # the mount point only; nothing is ever written to it
 # Detached whole (setsid -f, stdin closed): a child of the wsl.exe that
 # started this dies with it (tools/bof_emu learned it).
 # shellcheck disable=SC2086
-setsid -f unshare --net --mount --propagation private \
+NETNS=--net; [ -z "${PAD_BOX:-}" ] || NETNS=     # its container has one already (PAD-2523)
+setsid -f unshare $NETNS --mount --propagation private \
     env SPP_TOOLS="$SPP_TOOLS" SPP_RIG="$SPP_RIG" SPP_PY="$SPP_PY" SPP_USER="$SPP_USER" \
         SPP_SITE="$SPP_ROOT/site" SPP_STUB="$SPP_PROC/pystub" SPP_DIR="$DIR" SPP_LAUNCH="$LAUNCH" \
         SPP_UNITY="$UNITY" SPP_OSFILES="$OSFILES" SPP_SCREEN="$SCREEN" SPP_XVFB=$XVFB DISPLAY="$DISP" \

@@ -25,6 +25,8 @@
 # Switches: sw.py.  Picture: shot.sh.  Stop: killgame.sh.
 set -u
 . "$(dirname "$0")/appath.sh"
+# PAD_SAVES=1: a run that can be saved, in a container of its own (PAD-2523)
+box_wanted && exec bash "$AP_TOOLS/../xbox_emu/box.sh" ap run_game.sh "$@"
 BUILD=${1:-}; shift 2>/dev/null || true
 VISIBLE=0; AUDIO=0
 while [ $# -gt 0 ]; do
@@ -100,7 +102,7 @@ else
     # connection arriving meanwhile fails (tools/dp_emu learned it).
     # 2720x1560: Barry-O's BBQ Challenge's 800x480 HUD sits at 1920,1080
     # (its screens.json), beside and below the 1920x1080 main screen.
-    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 2720x1560x24 -noreset \
+    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 2720x1560x24 -noreset $(box_fb "$AP_RIG") \
         < /dev/null > "$AP_RIG/xvfb.log" 2>&1
     for _ in $(seq 1 50); do [ -e "/tmp/.X11-unix/X${DISP#:}" ] && break; sleep 0.1; done
     pgrep -xf "Xvfb -nolisten tcp $DISP .*" | head -1 > "$AP_RIG/xvfb.pid"
@@ -114,6 +116,8 @@ if [ $AUDIO = 1 ] && [ -S /mnt/wslg/PulseServer ]; then
     # connect to PulseAudio", and SkeletonGame refuses to start).
     echo 'enable-shm = no' > "$AP_RIG/pulse-client.conf"
     AUDIO_ENV="SDL_AUDIODRIVER=pulse PULSE_SERVER=unix:/mnt/wslg/PulseServer PULSE_CLIENTCONFIG=$AP_RIG/pulse-client.conf"
+elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
+    AUDIO_ENV="SDL_AUDIODRIVER=alsa ALSA_CONFIG_PATH=$PAD_BOX/asound.conf"
 else
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
 fi

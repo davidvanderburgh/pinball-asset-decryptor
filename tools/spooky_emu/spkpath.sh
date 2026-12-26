@@ -48,6 +48,7 @@ fi
 
 spk_game_pid() { cat "$SPK_RIG/game.pid" 2>/dev/null; }
 spk_game_alive() {
+    box_up && return 0
     local p; p=$(spk_game_pid)
     [ -n "$p" ] && kill -0 "$p" 2>/dev/null
 }
@@ -89,3 +90,12 @@ spk_attract() {
     local f=${SPK_ATTRACT_IN-$(python3 "$SPK_TOOLS/spktitles.py" get "$t" attract_in)}
     grep -qE "$a" "$SPK_RIG/${f:-player.log}" 2>/dev/null
 }
+
+# A game that can be saved runs in a container of its own (PAD-2523,
+# ../xbox_emu): a script that asks after it goes on in there.
+if [ -f "$SPK_TOOLS/../xbox_emu/boxlib.sh" ]; then
+    . "$SPK_TOOLS/../xbox_emu/boxlib.sh"
+    box_hook "$SPK_ROOT" "$SPK_SLOT" "$@"
+else
+    box_up() { return 1; }; box_wanted() { return 1; }; box_kill() { :; }; box_fb() { :; }
+fi

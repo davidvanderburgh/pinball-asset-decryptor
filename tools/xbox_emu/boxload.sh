@@ -1,0 +1,81 @@
+#!/bin/bash
+# boxload.sh <rig> <title>/<slot> - load a saved game in place of the running
+# one, or with none running (PAD-2523).  Root.
+#
+# The save is unpacked first: one that will not unpack leaves the game playing.
+# PAD_VISIBLE / PAD_HIDDEN, PAD_AUDIO and PAD_AUDIO_CTL as for watch.sh.
+# Exit: 0 playing, 1 it failed, 2 no such save, 3 its game is no longer unpacked
+# (or it was made on another rig slot).
+set -u
+. "$(dirname "$0")/boxrigs.sh"
+box_rig "${1:-}" || exit 2
+. "$XBOX_TOOLS/../rigboard.sh"
+[ "$(id -u)" = 0 ] || { echo "boxload.sh: run as root" >&2; exit 2; }
+CRIU=$(box_criu) || { echo "This PC's runtime has no criu, which save states need."; exit 1; }
+REF=${2:-}
+case "$REF" in *..*|*/*/*|/*|*/|*[!A-Za-z0-9_./-]*|"") echo "Bad save name '$REF'"; exit 2 ;; */*) ;;
+    *) echo "Bad save name '$REF'"; exit 2 ;; esac
+D=$R_SAVES/$REF
+[ -f "$D/restore.env" ] || { echo "There is no save $REF."; exit 2; }
+env_() { sed -n "s/^$1 //p" "$D/restore.env" | head -1; }
+[ "$(env_ slot)" = "$BOX_SLOT" ] || {
+    echo "This save was made on rig slot $(env_ slot) and loads only there."; exit 3; }
+while IFS=$'\t' read -r _ c; do
+    [ -f "$c" ] || { echo "This save belongs to $(env_ build), which is not unpacked any more. Start that game once, then load the save."; exit 3; }
+done < "$D/links"
+box_say_free $(($(env_ room) + 300000000)) || exit 1
+L=$R_ROOT/boxload$BOX_SLOT
+rm -rf "$L"; mkdir -p "$L" || exit 1
+trap 'rm -rf "$L"; rm -f "$BOX/starting"' EXIT
+zstd -d -q -c "$D/slot.tar.zst" | tar -C "$L" -xf -
+[ "${PIPESTATUS[*]}" = "0 0" ] || { echo "The save is damaged and would not unpack."; exit 1; }
+
+VISIBLE=$(rigboard_visible)
+AUDIO=$(rigboard_audio "$VISIBLE" "${PAD_AUDIO:-0}")
+box_kill
+bash "$XBOX_TOOLS/../$R_DIR/killgame.sh" > /dev/null 2>&1
+rm -rf "$BOX"
+while IFS= read -r d; do
+    case "/$d" in "$R_ROOT"/*|/var/tmp/pad_*) rm -rf "/${d:?}" ;; esac
+done < "$D/dirs"
+mkdir -p "$BOX"/{root,old,in,board}
+echo $$ > "$BOX/starting"
+tar -C / -xpf "$L/files.tar" || { echo "The game's files could not be put back."; exit 1; }
+gone=$(python3 "$XBOX_TOOLS/boxtool.py" relink "$D/links") || { echo "The game's files could not be put back: $gone"; exit 1; }
+rm -f "$L/files.tar"
+# numbers from the save mean nothing until the game is back
+mkfifo -m 666 "$BOX/audio.fifo"
+box_sound "$AUDIO"
+export LD_PRELOAD_CRIU=$BOX/pad/tools/xbox_emu/criufix.so
+OK=0
+for _ in 1 2 3 4 5 6 7 8; do
+    rm -f "$L/pid"
+    if unshare -m -u -n --propagation private bash -c '
+        python3 "$1/pad/tools/xbox_emu/boxtool.py" lo; mount --bind / "$1/root" || exit 1
+        shift; LD_PRELOAD=$LD_PRELOAD_CRIU exec "$@"' _ "$BOX" \
+        "$CRIU" restore -D "$L/img" -v4 -o restore.log -d --pidfile "$L/pid" --root "$BOX/root" $BOX_CRIU_OPT \
+        < /dev/null > /dev/null 2>&1; then OK=1; break; fi
+    # a log that grew between the freeze and the copy: back to the length it had
+    bad=$(grep -a 'has bad size' "$L/img/restore.log" | tail -1)
+    f=/$(sed -n 's/.*File \(.*\) has bad size.*/\1/p' <<< "$bad")
+    want=$(sed -n 's/.*expect \([0-9]*\).*/\1/p' <<< "$bad")
+    case "$f" in /var/tmp/pad_*) ;; *) break ;; esac
+    [ -n "$want" ] && [ -f "$f" ] && truncate -s "$want" "$f" || break
+done
+if [ $OK != 1 ]; then
+    cp "$L/img/restore.log" "$R_ROOT/restore$BOX_SLOT.failed.log" 2>/dev/null
+    echo "The save would not load:"
+    grep -a Error "$L/img/restore.log" 2>/dev/null | tail -5
+    grep -qa 'has bad \(size\|build-id\|mode\)' "$L/img/restore.log" 2>/dev/null &&
+        echo "PAD's Linux part was updated since this save was made, so it cannot be loaded any more."
+    box_forget
+    exit 1
+fi
+cat "$L/pid" > "$BOX/game.pid"
+rm -f "$BOX/starting"
+box_pid > /dev/null || { echo "The save would not load: the game ended at once."; box_forget; exit 1; }
+[ "$(box_state running)" = 1 ] || { echo "The save would not load: the game ended at once."; box_kill; exit 1; }
+NAME=$(sed -n 's/^name=//p' "$D/slot.meta" | head -1)
+[ "$VISIBLE" = 1 ] && box_view "$NAME"
+RIGBOARD_ROOT=$(head -1 <<< "$R_RIGS") rigboard_post "$R_RIG" "$BOX_SLOT" "$(box_pid)" "$(env_ build)" "$NAME" "$VISIBLE" "$AUDIO"
+echo "Loaded: $REF"

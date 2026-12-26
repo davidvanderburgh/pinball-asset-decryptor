@@ -38,6 +38,7 @@ fi
 
 pb_game_pid() { cat "$PB_RIG/game.pid" 2>/dev/null; }
 pb_game_alive() {
+    box_up && return 0
     local p; p=$(pb_game_pid)
     [ -n "$p" ] && kill -0 "$p" 2>/dev/null
 }
@@ -49,3 +50,12 @@ pb_slot_pids() {
         tr '\0' '\n' 2>/dev/null < "/proc/$p/environ" | grep -qx "PB_MARK=$PB_RIG" && echo "$p"
     done
 }
+
+# A game that can be saved runs in a container of its own (PAD-2523,
+# ../xbox_emu): a script that asks after it goes on in there.
+if [ -f "$PB_TOOLS/../xbox_emu/boxlib.sh" ]; then
+    . "$PB_TOOLS/../xbox_emu/boxlib.sh"
+    box_hook "$PB_ROOT" "$PB_SLOT" "$@"
+else
+    box_up() { return 1; }; box_wanted() { return 1; }; box_kill() { :; }; box_fb() { :; }
+fi

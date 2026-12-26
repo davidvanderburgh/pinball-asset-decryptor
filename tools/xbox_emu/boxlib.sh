@@ -1,0 +1,106 @@
+#!/bin/bash
+# boxlib.sh - sourced by the path script of every PC-program rig (bof_emu,
+# spooky_emu + proc, ap_emu, pb_emu, dp_emu): a game that runs "boxed", so that
+# it can be saved and loaded (PAD-2523; README.md here has the whole story).
+#
+# A boxed game, its display, its boards and the rig's own start script live in a
+# container of their own (box.sh).  Every process number the rig wrote down (the
+# rig folder's *.pid) counts inside it only.  So a rig script that asks after the
+# game runs itself again INSIDE the box, where all of them are right (box_hook);
+# one that stops the game ends the whole box from outside (box_kill).
+#
+#   $BOX/          <rig root>/box<slot>, outside the rig folder (run_game.sh
+#                  makes that one afresh)
+#     game.pid     the box's first process, by the number it has out here
+#     boxed        <rig> <rig folders, one per line>: a box was started here
+#     audio.fifo   what the game plays, on its way to the player out here
+#     pad/tools    the copy of the tools the box runs (it sees no /mnt/c)
+#   PAD_BOX        set to $BOX for everything inside
+XBOX_TOOLS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+box_pid() {                 # the box's first process, while it lives
+    local p
+    p=$(cat "$BOX/game.pid" 2>/dev/null) || return 1
+    [ -n "$p" ] && tr '\0' ' ' 2>/dev/null < "/proc/$p/cmdline" | grep -qF "boxinit.sh $BOX " || return 1
+    echo "$p"
+}
+box_up() { [ -z "${PAD_BOX:-}" ] && box_pid > /dev/null; }
+
+box_in() {                  # <command...>: run it inside the box.  Root.
+    local i; i=$(box_pid) || return 1
+    nsenter -t "$i" -m -u -p -n -i env PAD_BOX="$BOX" PAD_SLOT="$BOX_SLOT" "$@"
+}
+
+box_procs() {               # every process of the box, by its number out here
+    local i n p; i=$(box_pid) || return 0
+    n=$(readlink "/proc/$i/ns/pid") || return 0
+    for p in /proc/[0-9]*; do
+        [ "$(readlink "$p/ns/pid" 2>/dev/null)" = "$n" ] && echo "${p#/proc/}"
+    done
+}
+
+box_forget() {              # numbers of a box that is gone mean nothing out here
+    [ -f "$BOX/boxed" ] || return 0
+    local d
+    tail -n +2 "$BOX/boxed" | while IFS= read -r d; do
+        [ -n "$d" ] && rm -f "$d"/*.pid "$d"/*.rpid "$d"/hw/*.pid 2>/dev/null
+    done
+    rm -f "$BOX/boxed" "$BOX/game.pid" 2>/dev/null
+}
+
+box_kill() {                # end the box and everything in it
+    [ -z "${PAD_BOX:-}" ] || return 0
+    local i; i=$(box_pid)
+    if [ -n "$i" ]; then
+        kill -KILL "$i" 2>/dev/null
+        for _ in $(seq 1 50); do kill -0 "$i" 2>/dev/null || break; sleep 0.1; done
+    fi
+    box_forget
+}
+
+# box_hook <rig root> <slot> <the script's own arguments...>
+box_hook() {
+    BOX_ROOT=$1 BOX_SLOT=$2
+    BOX=$BOX_ROOT/box$2
+    shift 2
+    [ -z "${PAD_BOX:-}" ] || return 0
+    [ -f "$BOX/boxed" ] || return 0
+    if ! box_pid > /dev/null; then
+        # a start in progress has no first process yet
+        [ -f "$BOX/starting" ] && kill -0 "$(cat "$BOX/starting" 2>/dev/null)" 2>/dev/null || box_forget
+        return 0
+    fi
+    local me=$(basename "$0") self tmp out
+    case "$me" in status.sh|shot.sh|ctl.sh|sw.sh|blkwatch.sh) ;; *) return 0 ;; esac
+    if [ "$(id -u)" != 0 ]; then
+        echo "$me: this game can be saved, so it runs in a container: run as root" >&2
+        exit 2
+    fi
+    self=$(cd "$(dirname "$0")" && pwd)/$me
+    self=$BOX/pad/tools/${self#"$(cd "$XBOX_TOOLS/.." && pwd)/"}
+    if [ "$me" = shot.sh ] && [ $# -gt 0 ]; then
+        out=$1 tmp=$BOX/shot.$$.png
+        box_in bash "$self" "$tmp" > /dev/null; me=$?
+        [ $me = 0 ] && cp "$tmp" "$out" && echo "$out"
+        rm -f "$tmp"
+        exit $me
+    fi
+    exec nsenter -t "$(box_pid)" -m -u -p -n -i env PAD_BOX="$BOX" PAD_SLOT="$BOX_SLOT" bash "$self" "$@"
+}
+
+# box_fb <rig folder>: Xvfb's option to keep its picture in a file, in a box only
+# (boxview.py shows it)
+box_fb() { [ -z "${PAD_BOX:-}" ] || { mkdir -p "$1/fbx" && echo "-fbdir $1/fbx"; }; }
+
+# box_wanted: is this start to be boxed?  PAD_SAVES=1 asks for it (the Emulate
+# tab's "Allow save states"); it needs criu and root.
+box_wanted() {
+    [ "${PAD_SAVES:-0}" = 1 ] && [ -z "${PAD_BOX:-}" ] || return 1
+    if ! box_criu > /dev/null; then
+        echo "note: this PC's runtime has no criu, so this run cannot be saved"
+        return 1
+    fi
+    [ "$(id -u)" = 0 ]
+}
+box_criu() { command -v criu || { [ -x /usr/local/bin/criu ] && echo /usr/local/bin/criu; }; }
+BOX_CRIU_OPT="--manage-cgroups=ignore --link-remap --ghost-limit 256M --file-locks --ext-unix-sk --tcp-established --network-lock skip"

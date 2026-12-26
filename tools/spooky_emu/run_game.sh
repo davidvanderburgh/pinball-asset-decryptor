@@ -43,6 +43,8 @@
 # from its own settings folder.
 set -u
 . "$(dirname "$0")/spkpath.sh"
+# PAD_SAVES=1: a run that can be saved, in a container of its own (PAD-2523)
+box_wanted && exec bash "$SPK_TOOLS/../xbox_emu/box.sh" spooky run_game.sh "$@"
 ARGS=("$@")             # a start again on the CPU runs this script again
 BUILD=${1:-}; shift 2>/dev/null || true
 VISIBLE=0; AUDIO=0
@@ -171,7 +173,7 @@ if [ $VISIBLE = 1 ]; then
     W=1280; H=720
 else
     DISP=$SPK_DISPLAY
-    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 1920x1080x24 \
+    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 1920x1080x24 $(box_fb "$SPK_RIG") \
         < /dev/null > "$SPK_RIG/xvfb.log" 2>&1
     for _ in $(seq 1 50); do [ -e "/tmp/.X11-unix/X${DISP#:}" ] && break; sleep 0.1; done
     pgrep -xf "Xvfb -nolisten tcp $DISP .*" | head -1 > "$SPK_RIG/xvfb.pid"
@@ -181,6 +183,8 @@ echo "${W}x${H}" > "$SPK_RIG/window"
 
 if [ $AUDIO = 1 ] && [ -S "$SPK_PULSE" ]; then
     AUDIO_ENV="PULSE_SERVER=unix:$SPK_PULSE"; GODOT_AUDIO=PulseAudio
+elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
+    AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=alsa ALSA_CONFIG_PATH=$PAD_BOX/asound.conf"; GODOT_AUDIO=ALSA
 else
     AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=dummy"; GODOT_AUDIO=Dummy
     if [ -n "${SPK_CLIP:-}" ]; then      # PAD-2469: still muted, kept for a video of a replay
@@ -322,7 +326,9 @@ exec runuser -u $SPK_USER -- env -i PATH=$SPK_RIG/bin:/usr/local/bin:/usr/bin:/b
 EOF
 # Detached whole (setsid -f, stdin closed): a child of runuser dies with the
 # wsl.exe that started this (tools/bof_emu learned it).
-setsid -f unshare -m -u --propagation private bash "$SPK_RIG/ns.sh" \
+# (its own hostname too; in a container of its own that is given, and criu takes only one)
+UTS=-u; [ -z "${PAD_BOX:-}" ] || UTS=
+setsid -f unshare -m $UTS --propagation private bash "$SPK_RIG/ns.sh" \
     < /dev/null > "$SPK_RIG/game.out" 2>&1
 # The app's Volume / Mute, live, as on the AP rig: spkvol.py holds this
 # slot's stream at the level in the control file every Emulate tab writes.

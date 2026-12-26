@@ -598,7 +598,36 @@ def read_routine64(e, f):
         r["powers"] = list(e.d[o:o + r["strengths"]])
         r["power"] = r["powers"][0]
         r["call"] = "ms strength force"
+    if not r.get("level_table"):
+        read_kinds64(e, ins, r)
     return r
+
+
+def read_kinds64(e, ins, r):
+    """PAD-2506: the third shape, shake(kind, level needed[, force]), as AC/DC Remastered and Star Wars 2025 have it:
+    kind 1..3 picks its ms from a table of halfwords; the power is the operator's own setting, sent as it is (Star
+    Wars) or picking one of a table's bytes (AC/DC). Adds kind_ms, power_adj (and power_steps) and the call to r."""
+    for k, x in enumerate(ins):
+        m = re.match(r"w\d+, \[(x\d+), w\d+, [us]xtw #1\]$", x.op_str)
+        if x.mnemonic != "ldrh" or not m:
+            continue
+        table = _adrp_add(ins, k, m.group(1))
+        kinds = next((_imm64(y) + 1 for a, y in enumerate(ins[:k]) if y.mnemonic == "cmp" and a and
+                      ins[a - 1].mnemonic == "sub" and ins[a - 1].op_str.endswith("#1")), None)
+        adj = next((j for j in range(k, len(ins)) if ins[j].mnemonic == "bl" and _tgt64(ins[j]) == r["adjustment"]),
+                   None)
+        if table is None or not kinds or adj is None or _w0_before(ins, adj) is None:
+            return
+        r["kind_ms"] = [e.word(table + 2 * n) & 0xffff for n in range(1, kinds + 1)]
+        r["power_adj"] = _w0_before(ins, adj)
+        for j in range(adj, len(ins)):
+            m2 = re.match(r"w1, \[%s, w0, uxtw\]$" % m.group(1), ins[j].op_str)
+            if ins[j].mnemonic == "ldrb" and m2 and ins[j - 1].op_str.startswith(m.group(1) + ", " + m.group(1)):
+                steps = next(_imm64(y) + 1 for y in ins[adj:j] if y.mnemonic == "cmp")
+                o = e.off(table + _imm64(ins[j - 1]))
+                r["power_steps"] = list(e.d[o:o + steps])
+        r["call"] = "kind level"
+        return
 
 
 def find_stop64(e, r):
@@ -648,6 +677,10 @@ def census64(e, r):
         if _b64(va, w) != f:
             continue
         a = _args64(e, va, ("w0", "w1"))
+        if r["call"] == "kind level":
+            if a.get("w0") and 1 <= a["w0"] <= len(r["kind_ms"]):
+                c[(r["kind_ms"][a["w0"] - 1], 0)] += 1
+            continue
         if a.get("w0") and a.get("w1") is not None:
             if 0 <= a["w1"] < STRENGTHS:
                 c[(a["w0"], a["w1"])] += 1
@@ -666,17 +699,27 @@ def lines_for_a64(path):
     if f is None:
         raise SystemExit("%s: no single routine loads adjustment %d and error %d" % (path, adj, err))
     r = read_routine64(e, f)
-    missing = [k for k in ("adjustment", "coil_left", "coil_fire", "dev", "call", "level_ms", "busy") if not r.get(k)]
+    missing = [k for k in ("adjustment", "coil_left", "coil_fire", "dev", "call") if not r.get(k)]
+    if r.get("call") == "ms strength force":
+        missing += [k for k in ("level_ms", "busy") if not r.get(k)]
     if missing:
         raise SystemExit("%s: the routine at 0x%x: not found %s (%r)" % (path, f, missing, r))
     r["adj"] = adj
-    r["stop"] = find_stop64(e, r)
+    r["stop"] = find_stop64(e, r) if r["call"] == "ms strength force" else None
     calls = census64(e, r)
     r["max_ms"] = max_ms(r, calls)
     r["shakes"] = game_shakes(calls)
-    if not r["max_ms"][0]:
-        raise SystemExit("%s: the routine at 0x%x: no call of the game's passes a constant at strength 0" % (path, f))
-    how = "ms, strength 0..%d (powers %s /255), force" % (len(r["powers"]) - 1, "/".join(map(str, r["powers"])))
+    if not any(r["max_ms"]):
+        raise SystemExit("%s: the routine at 0x%x: no call of the game's passes a constant" % (path, f))
+    if not r["max_ms"][0]:                    # PAD-2506: Transformers never asks for the hardest with a constant: it
+        r["max_ms"][0] = next(filter(None, r["max_ms"]))     # may run as long as the hardest the game does ask for
+    if r["call"] == "kind level":
+        steps = r.get("power_steps")
+        how = "kind 1..%d (%s ms), min level: the operator's power (adjustment %d%s); a mode's shake is sent as its " \
+              "own are" % (len(r["kind_ms"]), "/".join(map(str, r["kind_ms"])), r["power_adj"],
+                           ", 1..%d = %s /255" % (len(steps), "/".join(map(str, steps))) if steps else "")
+    else:
+        how = "ms, strength 0..%d (powers %s /255), force" % (len(r["powers"]) - 1, "/".join(map(str, r["powers"])))
     out = ["# ---- PAD-474: the shaker motor, read by shaker_lines.py from the game's own shake routine ----------",
            "# shake(%s): adjustment %d (AD_SHAKER_MOTOR), drive %d; %d constant calls" % (
                how, adj, r["dev"], sum(calls.values()))]
@@ -690,9 +733,13 @@ def lines_for_a64(path):
             site_line(e, "adjustment", r["adjustment"]),
             site_line(e, "coil_fire", r["coil_fire"]),
             "value shake_adj            %d" % adj,
-            "value shake_drive          %d" % r["dev"],
-            "text shake_max_ms          %s" % " ".join(map(str, r["max_ms"])),
-            "text shake_setting_ms      %s" % " ".join(map(str, r["level_ms"]))]
+            "value shake_drive          %d" % r["dev"]]
+    if r["call"] == "kind level":
+        out += ["value shake_power_adj      %d" % r["power_adj"], "text shake_call            drive"]
+        if r.get("power_steps"):
+            out.append("text shake_power_steps     %s" % " ".join(map(str, r["power_steps"])))
+    out += ["text shake_max_ms          %s" % " ".join(map(str, r["max_ms"])),
+            "text shake_setting_ms      %s" % " ".join(map(str, r.get("level_ms") or [0] + [max(r["kind_ms"])] * 3))]
     out += ["text %-22s 0:%d:%d" % ("shake_" + name, ms, s) for name, _w, ms, s in r["shakes"]]
     return out, r
 

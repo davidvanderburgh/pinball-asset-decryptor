@@ -1573,6 +1573,7 @@ DONE_PROVEN = frozenset({
     "pokemon_le-0.88/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): rule 26 completed (its COMPLETED audit): a mode waiting for 1 started
     "fallout_le-0.83/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Gulper (22) completed (its COMPLETED audit): a mode waiting for 1 started
     "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Stunt Loop (7) completed (its COMPLETED audit): a mode waiting for 1 started
+    "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Jam Multiball's 21 jackpots, then DONE TEST began
 })
 #: PAD-747: the ids of a plain-C build's modes with books and no start (pad_mode_runtime.c's DONE_EXTRA + n), at most
 DONE_EXTRA, DONE_EXTRA_MAX = 128, 128
@@ -1918,7 +1919,8 @@ def _shakes(port):
     """((name, label), ...) the game's own shakes the port names, in the port's order."""
     out = []
     for k, v in port["text"].items():
-        if k.startswith("shake_") and k not in ("shake_max_ms", "shake_setting_ms", "shake_call"):
+        if k.startswith("shake_") and k not in ("shake_max_ms", "shake_setting_ms", "shake_call",
+                                                      "shake_power_steps"):
             name = k[len("shake_"):]
             if name in SHAKE_LENGTH_WORDS and _shake_secs(v):                      # PAD-474: its own length
                 label = "the game's %s (%s s)" % (SHAKE_LENGTH_WORDS[name], _shake_secs(v))

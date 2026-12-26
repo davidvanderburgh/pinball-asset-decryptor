@@ -318,6 +318,12 @@ rules)   # PAD-2506 (rulesproof.sh): RULE_X placed over, counted as completed, R
     for k in $(seq 1 "${DONE_ROUNDS:-6}"); do [ "$(n "DONE TEST START")" -gt 0 ] && break; sws "${DONE_SWS:-$SHOT_SWS}" "${DONE_GAP:-2}"; done
     for k in 1 2 3; do seen "DONE TEST START" 0 8 && break; drain > /dev/null; done
     seen "DONE TEST START" 0 2; res "DONE TEST after $RULE_X completed" $? "DONE TEST START"
+  elif [ "$RULES" = wizard ]; then
+    sws "${TRIGGER_SW:-$SHOT_SWS}|$SHOT_SWS" 1; seen "WIZ TEST START" 0 10; res "WIZ TEST starts" $? "WIZ TEST START"
+    # nothing of the game's in its way: it starts at once; else it waits, and the shots go on
+    for k in 1 2 3 4 5; do seen "game wizard .*: started for player" 0 8 && break; sws "$SHOT_SWS" 1; done
+    seen "game wizard .*: started for player" 0 1; res "the game's mini-wizard handed over" $? "game wizard .*player"
+    sleep 12; pgrep -x game > /dev/null; res "the game plays on" $? "game wizard .*player"
   else
     w=0; if [ "$RULES" != with ]; then
     ask "$RULE_X"; seen "PLACE TEST START" 0 15; res "ours in place of $RULE_X" $? "PLACE TEST START"

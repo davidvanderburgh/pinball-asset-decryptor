@@ -862,3 +862,20 @@ value done_audit_5  303
 # PAD-2506: the mini-wizards a mode may hand over, by the number of the game's own mode (rule / gmode rows)
 text  wizard_name_1  Dinobot Wizard
 value wizard_mode_1  4
+
+# ---- PAD-474: the shaker motor, read by shaker_lines.py from the game's own shake routine ----------
+# shake(ms, strength 0..5 (powers 51/36/31/23/14/3 /255), force): adjustment 359 (AD_SHAKER_MOTOR), drive 7; 6 constant calls
+site shake              0x004056a0 0xa9be53f3 0x2a0003f3
+site shake_stop         0x00405790 0x52800005 0x52800004
+site drive_left         0x00721df0 0xa9be53f3 0x72003c13
+value shake_adj            359
+value shake_drive          7
+text shake_max_ms          1000 1000 2000 100
+text shake_setting_ms      0 100 334 500 5000
+text shake_tap              0:100:3
+text shake_long             0:1000:1
+text shake_rumble           0:2000:2
+
+# ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
+site show_stop_number   0x006b3360 0xa9bd53f3 0xa9015bf5
+value show_count           327

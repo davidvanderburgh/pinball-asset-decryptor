@@ -833,3 +833,22 @@ value done_audit_20  253
 # PAD-2506: the mini-wizards a mode may hand over, by the number of the game's own mode (rule / gmode rows)
 text  wizard_name_1  Encore
 value wizard_mode_1  29
+
+# ---- PAD-474: the shaker motor, read by shaker_lines.py from the game's own shake routine ----------
+# shake(kind 1..3 (128/384/1024 ms), min level: the operator's power (adjustment 313, 1..5 = 18/23/28/36/51 /255); a mode's shake is sent as its own are): adjustment 312 (AD_SHAKER_MOTOR), drive 7; 43 constant calls
+site shake              0x002fec50 0xa9be53f3 0x2a0003f4
+site drive_left         0x0039fb00 0xa9be53f3 0x72003c13
+value shake_adj            312
+value shake_drive          7
+value shake_power_adj      313
+text shake_call            drive
+text shake_power_steps     18 23 28 36 51
+text shake_max_ms          1024 0 0 0
+text shake_setting_ms      0 1024 1024 1024
+text shake_tap              0:128:0
+text shake_medium           0:384:0
+text shake_long             0:1024:0
+
+# ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
+site show_stop_number   0x0037bcd0 0xa9bd53f3 0xa9015bf5
+value show_count           262

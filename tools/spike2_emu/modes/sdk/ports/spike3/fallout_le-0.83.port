@@ -909,3 +909,20 @@ value place_audit_completed_31  244
 text  done_name_0      Vault Multiball
 value done_audit_0  242
 # PAD-2506 end
+
+# ---- PAD-474: the shaker motor, read by shaker_lines.py from the game's own shake routine ----------
+# shake(ms, strength 0..5 (powers 51/36/31/23/14/3 /255), force): adjustment 263 (AD_SHAKER_MOTOR), drive 7; 16 constant calls
+site shake              0x0061b2f0 0xa9be53f3 0x2a0003f3
+site shake_stop         0x0061b3e0 0x52800005 0x52800004
+site drive_left         0x0091a4f0 0xa9be53f3 0x72003c13
+value shake_adj            263
+value shake_drive          7
+text shake_max_ms          200 0 0 2500
+text shake_setting_ms      0 100 334 500 5000
+text shake_tap              0:100:0
+text shake_short            0:200:0
+text shake_rumble           0:2000:3
+
+# ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
+site show_stop_number   0x00752690 0xa9bd53f3 0xa9015bf5
+value show_count           216

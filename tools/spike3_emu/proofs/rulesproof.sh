@@ -11,7 +11,8 @@
 # RULES=own: one file, OWN TEST game_modes own_game - it starts with the game and Y is held off for all of it.
 # RULES=done with DONE_ID=<128+n>: one file, DONE TEST - it listens for that extra (a multiball, a song) and X is what gets
 #   it completed: X is asked for, played (DONE_SWS) and drained to its end.
-# RULES=with: the control and WITH TEST alone.
+# RULES=with: the control and WITH TEST alone (Y a mode that ends by itself, a hurry-up, where a drained ball is served back).
+# RULES=wizard with WIZARD=<name>: one file, WIZ TEST - a shot starts it and it hands over that mini-wizard of the game's.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd); unset PAD_AUDIO
 X=${1:?rule N or gmode N}; Y=${2:?rule N or gmode N}
@@ -22,6 +23,8 @@ bx=${BLOCK_X:-${X#* }}; by=${BLOCK_Y:-${Y#* }}
 F=/var/tmp/pad-s3proof/rules$SLOT; rm -rf "$F"; mkdir -p "$F" "$OUT"
 if [ "$RULES" = own ]; then
   printf 'name OWN TEST\ngame_modes own_game\nshots %s\naward 1000000\n' "$bits" > "$F/mode.cfg"
+elif [ "$RULES" = wizard ]; then
+  printf 'name WIZ TEST\ntrigger %s 1\ngame_modes stack\ngame_wizard start %s\nseconds 40\nshots %s\naward 1000000\n' "$bits" "$WIZARD" "$bits" > "$F/mode.cfg"
 elif [ "$RULES" = done ]; then
   printf 'name DONE TEST\nstarts_on completed 1 %s\nseconds 15\nshots %s\naward 1000000\n' "${DONE_ID:-$bx}" "$bits" > "$F/mode.cfg"
 else
@@ -42,6 +45,6 @@ rm -f "/tmp/rules_done.$SLOT"
   done ) > /dev/null 2>&1 & watch=$!
 PROOF=rules SECS=${SECS:-330} bash "$HERE/s3proof.sh" > "$OUT/proof_$TAG.out" 2>&1
 kill "$watch" 2> /dev/null
-grep -aE "PLACE TEST|DONE TEST|WITH TEST|OWN TEST|block:|follow:|place|start a mode:|completed|own game" "$OUT/mode_$TAG.log" \
+grep -aE "PLACE TEST|DONE TEST|WITH TEST|OWN TEST|WIZ TEST|game wizard|block:|follow:|place|start a mode:|completed|own game" "$OUT/mode_$TAG.log" \
   | cut -c1-220 > "$OUT/rules_$TAG.log"
 grep -a "^\[rules\]" "$OUT/play_$TAG.out"; echo "RULES $TITLE DONE"

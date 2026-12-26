@@ -10742,17 +10742,21 @@ static unsigned shake_left(void)           /* ms left of whatever shake the moto
 }
 
 /* The longest shake the operator's setting allows (the game's own table, the port's `text shake_setting_ms`) */
-static unsigned shake_setting_ms(unsigned setting)
+static unsigned nth_number(const char *t, unsigned n, unsigned none)    /* number n (from 0) of a list, else none */
 {
-    const char *t = pm_port_text("shake_setting_ms");
-    unsigned i, v = 0;
+    unsigned i, v;
     for (i = 0; t && *t; i++) {
         while (*t == ' ') t++;
         for (v = 0; *t >= '0' && *t <= '9'; t++) v = v * 10 + (unsigned)(*t - '0');
-        if (i == setting) return v;
+        if (i == n) return v;
         while (*t && *t != ' ') t++;
     }
-    return setting ? 5000u : 0u;
+    return none;
+}
+
+static unsigned shake_setting_ms(unsigned setting)
+{
+    return nth_number(pm_port_text("shake_setting_ms"), setting, setting ? 5000u : 0u);
 }
 
 static unsigned shake_power(void)          /* PAD-474: the drive's power: the port's, or the operator's own */
@@ -10760,6 +10764,8 @@ static unsigned shake_power(void)          /* PAD-474: the drive's power: the po
     unsigned v;
     if (!shk.power_adj) return shk.power;
     v = ((unsigned (*)(unsigned))(unsigned long)fn("adjustment"))(shk.power_adj) & 0xffu;   /* uxtb, as the game */
+    if (pm_port_text("shake_power_steps"))         /* PAD-2506: the setting picks one of the game's own powers, 1.. */
+        v = v ? nth_number(pm_port_text("shake_power_steps"), v - 1, 1) : 1;
     return v ? v : 1u;
 }
 
@@ -11511,6 +11517,8 @@ static int s3rule_running(unsigned id);
 static int gmode_running(unsigned n);
 static pm_addr gmode_at(const char *what, unsigned n, int code);
 
+static struct stock_rule *stock_rule(unsigned id);
+
 static int wiz64_plain(long id) { return gmode_at("start", (unsigned)id, 1) != 0; }
 
 static int wiz64_runs(long id)
@@ -11863,7 +11871,9 @@ static int wizf_can_tell(int n)
     char key[28];
     unsigned run;
 #if PM_A64
-    if (wiz64_mode(n) >= 0) return wiz64_runs(wiz64_mode(n)) >= 0;
+    if (wiz64_mode(n) >= 0)        /* a rule's object is built later than this: its row and the running slot do */
+        return wiz64_plain(wiz64_mode(n)) ? gmode_running((unsigned)wiz64_mode(n)) >= 0
+             : stock_rule((unsigned)wiz64_mode(n)) != 0 && pm_port_value("stock_slot_running", -1) >= 0;
 #endif
     pm_snprintf(key, sizeof key, "wizard_flag_%d", n);
     if (pm_port_value(key, -1) >= 0) return data("game_flags") != 0;

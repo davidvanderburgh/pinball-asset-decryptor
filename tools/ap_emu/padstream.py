@@ -43,7 +43,8 @@ from joyfeel import AGAIN_S, FEEL, HELD_S, Lines, Presses, kind_of, parse   # no
 LOOK_S = 0.03           # how often the board is asked what its coils did
 TABLES_S = 1.0          # how often the switch table is looked at for a change
 MIN_HOLD_S = 0.1        # the games miss a shorter press: a release waits for it, and nothing else does
-GONE_S = 2.0            # this long without a game: its run is over
+GONE_S = 2.0            # told this long that there is no game: its run is over
+SILENT_S = 10.0         # and this long told nothing: a busy PC answers late
 NEAR_S = 0.12           # a nameless coil this soon after a flipper button, or a hit slingshot, is that one's
 SHAKE = 0.7
 
@@ -56,6 +57,12 @@ ROOTS = {
 }
 NO_BALLS = ("dp",)              # the game itself feeds the lane, no ball to plunge or drain
 NO_PAUSE = ("dp", "bof")
+
+FLIP = "*flip*"
+#: outputs with a name that is no hit: lamps, a flip's second winding, a diverter
+NOT_HITS = re.compile(r"\b(HOLD|DIV|DIVERT|GI|AUX|BACK ?PANEL|SPOT|BUTTON)\b")
+WPC = ("cgc", "cgcpf", "pedretti")
+FLIPTRONIC = {"coil %d" % n for n in range(29, 37)}     # a WPC game's flipper windings, never named
 
 #: action -> a key of the switch window's map (its first code)
 CODES = {"start": "Digit1", "coin": "Digit5", "tilt": "KeyT", "left": "ArrowLeft", "right": "ArrowRight",
@@ -78,12 +85,12 @@ HOLDS = ("left", "right", "upleft", "upright", "start", "action", "coin", "tilt"
 
 def words(text):
     """"leftSlingshotLeaf" -> "left slingshot leaf", "SLING_LEFT" -> "sling left"."""
-    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(text or ""))
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", str(text or ""))
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
 def is_pop(text):
-    return bool(re.search(r"\b(jets?|pop ?bumpers?\d*|bumpers?)\b", text)) and "popper" not in text
+    return bool(re.search(r"\b(jets?|pops?|pop ?bumpers?\d*|bumpers?)\b", text)) and "popper" not in text
 
 
 def is_sling(text):
@@ -193,21 +200,6 @@ def profile_table(prof):
             "coils": {str(c["n"]): c.get("label") or c.get("const") for c in prof.get("coils") or []}}
 
 
-def fast_rules(drivers):
-    """{switch: [driver]} of the FAST driver lines in force: DL:<driver>,<control>,<switch>,<mode>,..., all hex.
-    Control bit 0 is on, bit 7 leaves the switch out of it."""
-    out = {}
-    for key, line in (drivers or {}).items():
-        p = str(line).split(",")
-        try:
-            control, sw = int(p[1], 16), int(p[2], 16)
-        except (IndexError, ValueError):
-            continue
-        if control & 0x01 and not control & 0x80:
-            out.setdefault(sw, []).append(key)
-    return out
-
-
 class Tables:
     """This title's switches and coils, read again when the file changes."""
 
@@ -249,7 +241,8 @@ class Tables:
 
     def use(self, table):
         self.map, self.extra, self.hits = roles(table)
-        self.coils = {str(k): v for k, v in (table.get("coils") or {}).items()}
+        coils = table.get("coils")              # names here; places on the playfield in American Pinball's
+        self.coils = {str(k): v for k, v in coils.items()} if isinstance(coils, dict) else {}
         if self.rig == "spooky" and not self.coils:
             self.coils = self._pinotaur(table)
 
@@ -320,7 +313,7 @@ class Feel:
         self.rig, self.tables, self.clock = rig, tables, clock
         self.seen = None                # coil -> its count or stamp
         self.sw = None
-        self.off = set()                # FAST drivers told to sit out
+        self.on = set()                        # FAST drivers told to stay on
         self.log_at = None
         self.near = {}                  # kind -> when its switch last closed
         self.last = {}
@@ -328,7 +321,11 @@ class Feel:
         self.level, self.level_till = 0.0, 0.0
 
     def name(self, coil):
+        if self.rig == "pb":
+            return ""                   # hex numbers, and no names for them
         if self.rig in ("ap", "cgc", "cgcpf", "pedretti") or not self.tables.coils and not coil.isdigit():
+            return coil
+        if coil == FLIP:
             return coil
         try:                            # FAST's drivers are hex, the profile's coils are not
             key = str(int(coil, 16)) if self.rig == "bof" else str(coil)
@@ -346,8 +343,7 @@ class Feel:
             out = []
             for _t, arg in new:
                 p = str(arg).split(",")
-                self._told(p)
-                if len(p) > 1 and p[1].lstrip("0") in ("1", "3"):
+                if self._told(p):
                     out.append(p[0])
             return None if first else out
         now = c.get("fires") or c.get("fired") or state.get("fired") or {}
@@ -363,19 +359,17 @@ class Feel:
                     p = str(json.loads(now[k])[1]).split(",")
                 except (ValueError, IndexError, TypeError):
                     continue
-                self._told(p)
-                if len(p) > 1 and p[1].lstrip("0") in ("1", "3"):
+                if self._told(p):
                     hot.append(k)
             return hot
         return out
 
     def _told(self, p):
-        """TL:<driver>,<what>: 02 takes a driver out of its rule, 00 puts it back."""
-        what = p[1].lstrip("0") if len(p) > 1 else ""
-        if what == "2":
-            self.off.add(p[0].upper())
-        elif what == "":
-            self.off.discard(p[0].upper())
+        """TL:<driver>,<what>, True for a pulse: 01 is one, 03 is on until told otherwise (a motor, or a button's lamp
+        flashing: no hit)."""
+        d, what = p[0].upper(), p[1].lstrip("0") if len(p) > 1 else ""
+        (self.on.add if what == "3" else self.on.discard)(d)
+        return what == "1"
 
     def look(self, state):
         now = self.clock()
@@ -390,9 +384,14 @@ class Feel:
         coils = self.fired(state)
         if coils is None:
             return []
-        for n, drivers in fast_rules(state.get("drivers")).items() if closed else ():
-            if n in closed:
-                coils += [d for d in drivers if d.upper() not in self.off]
+        coils += [d for d, n in (state.get("armed") or {}).items() if n in closed]      # FAST fires these by itself
+        c = state.get("coils") or {}
+        on = c.get("on") or []
+        balls = state.get("balls") if isinstance(state.get("balls"), dict) else {}
+        if closed & (set(m.get("left", [])) | set(m.get("right", []))) and (
+                self.rig == "pedretti" and FLIPTRONIC & set(on)
+                or self.rig == "pbio" and c.get("enabled") and (balls.get("in_play") or balls.get("shooter"))):
+            coils.append(FLIP)                          # these machines flip by themselves while the game lets them
         out = []
         if not state.get("paused"):
             for coil in coils:
@@ -416,10 +415,14 @@ class Feel:
         return out
 
     def kind(self, name, now):
-        if name and not re.fullmatch(r"coil \d+", name):
+        if name == FLIP or self.rig in WPC and name in FLIPTRONIC:
+            return "flipper"
+        if self.rig in WPC and name.startswith("coil "):
+            return None                                 # a flasher: the real coils have names
+        if name:
             up = words(name).upper()
-            if re.search(r"\bHOLD\b", up):
-                return None                             # a flip's second winding
+            if NOT_HITS.search(up):
+                return None
             return "pop" if is_pop(up.lower()) else kind_of(up)
         for kind in ("sling", "pop", "flipper"):
             if now - self.near.get(kind, -1e9) <= NEAR_S:
@@ -428,7 +431,7 @@ class Feel:
 
     def _shaker_on(self, state):
         c = state.get("coils") or {}
-        held = [x for x in (c.get("on") or c.get("held") or [])]
+        held = list(c.get("on") or c.get("held") or self.on)
         return any("SHAKER" in self.name(str(x)).upper() for x in held)
 
 
@@ -547,7 +550,7 @@ def main(argv, stdin=None, out=None, stream=Stream):
         send("HELLO padstream " + rig)
         send("ACTIONS " + json.dumps(tables.describe()))
         now = time.monotonic()
-        due, seen_up = now + TABLES_S, now
+        due, seen_up, heard = now + TABLES_S, now, now
         while not lines.eof:
             for ln in lines.get(0.005):
                 edge = parse(ln)
@@ -572,12 +575,14 @@ def main(argv, stdin=None, out=None, stream=Stream):
             hold.tick()
             now = time.monotonic()
             state = watch.poll(now)
+            if state is not None:
+                heard = now
             if state is not None and is_up(state):
                 seen_up = now
                 paused = bool(state.get("paused"))
                 for ln in feel.look(state):
                     send(ln)
-            if now - seen_up > GONE_S or ctl.gone or watch.stream.gone:
+            if heard - seen_up > GONE_S or now - heard > SILENT_S or ctl.gone or watch.stream.gone:
                 send("ERR the game is gone")        # the app starts us again while its run is up
                 break
             if now >= due:

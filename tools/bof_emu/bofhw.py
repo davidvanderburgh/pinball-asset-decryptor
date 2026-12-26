@@ -185,6 +185,8 @@ class Emulator:
         self.reversed = {}          # from SL: mode 2
         self.drivers = {}           # DL: config lines by driver hex
         self.driver_log = []        # recent TL: actions
+        self.rule_switch = {}       # driver -> the switch of its rule
+        self.armed = {}             # the rules in force, driver -> switch
         self.leds = {}              # (board, index) -> (r, g, b)
         self.led_aliases = {}       # (board, alias index) -> member indexes (LM@)
         self.exp_config = []
@@ -415,6 +417,7 @@ class Emulator:
             self.send(NET, "SL:P\r")
         elif cmd == "DL":
             self.drivers[arg.split(",")[0]] = arg
+            self.arm(arg.split(","))
             self.send(NET, "DL:P\r")
             parts = arg.split(",")
             try:
@@ -427,6 +430,7 @@ class Emulator:
             self.driver_log.append((round(time.monotonic() - self.t0, 3), arg))
             del self.driver_log[:-200]
             self.send(NET, "TL:P\r")
+            self.arm(parts, told=True)
             self.on_driver(parts)
             try:
                 drv = int(parts[0], 16)
@@ -435,6 +439,25 @@ class Emulator:
             self.notify("on_driver", drv, parts[1:])
         else:
             self.send(NET, "%s:P\r" % cmd)
+
+    def arm(self, parts, told=False):
+        """Which switch fires which driver by itself right now, for state().
+        Bit 7 of a DL:'s trigger leaves the rule off until TL:<driver>,0 arms
+        it; TL: 2 and 3 take the driver out of its rule, 1 is only a pulse."""
+        try:
+            drv = "%X" % int(parts[0], 16)
+            what = int(parts[1] or "0", 16)
+            if told:
+                on = {0: True, 1: drv in self.armed}.get(what, False)
+            else:
+                self.rule_switch[drv] = int(parts[2], 16)
+                on = not what & 0x80
+        except (IndexError, ValueError):
+            return
+        if on and drv in self.rule_switch:
+            self.armed[drv] = self.rule_switch[drv]
+        else:
+            self.armed.pop(drv, None)
 
     # ------------------------------------------------------------------ EXP
     def pump_exp(self, p):
@@ -606,7 +629,7 @@ class Emulator:
                                       and self.switches.get(self.shooter))},
             "drivers_configured": len(self.drivers),
             "driver_log": self.driver_log[-20:],
-            "drivers": dict(self.drivers),              # as configured: the rules the board fires by
+            "armed": dict(self.armed),                  # driver -> the switch it fires by itself on
             "leds_lit": sum(1 for v in self.leds.values() if any(v)),
             "leds_known": len(self.leds),
             "status": dict(self.status, exp=sorted(self.status["exp"])),

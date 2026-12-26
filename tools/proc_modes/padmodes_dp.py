@@ -642,6 +642,55 @@ def make_attract(g, at):
 
 
 # ================================================================================================ the runtime
+def _attract_mode():
+    m = sys.modules.get("game.modes.attract")
+    return getattr(getattr(m, "Attract", None), "instance", None)
+
+
+def _attract_runs():
+    """PAD-2466: the game's attract mode is up."""
+    return bool(getattr(_attract_mode(), "is_active", False))
+
+
+def _high_scores():
+    """PAD-2466: the best scores the game's attract shows, from its database: the initials, or the name of a player
+    who has none."""
+    return [(r["initials"] or r["firstname"], r["score"]) for r in _attract_mode().get_high_scores(None)]
+
+
+class DpPhoto(object):
+    """PAD-2466: a champion's photo over the whole screen, at the screen's own size (a mode's ``fullres_layer``)."""
+
+    def __init__(self, mode):
+        import dp
+        self.mode = mode
+        self.size = tuple(int(x) for x in dp.Display.instance.get_scaled_size())
+        self.pic = None
+
+    def up(self, data):
+        import io
+        import pygame
+        pic = pygame.image.load(io.BytesIO(data), "photo.jpg")
+        self.pic = pygame.Surface(pic.get_size(), 0, 32)        # with no alpha of its own: pygame fades only such a one
+        self.pic.blit(pic, (0, 0))
+
+    def show(self, part):
+        import dp
+        import pygame
+        w, h = self.size
+        out = pygame.Surface((w, h), pygame.SRCALPHA, 32)       # the game dies on a screen with no alpha channel
+        out.fill((0, 0, 0, 255))
+        self.pic.set_alpha(int(255 * part))
+        out.blit(self.pic, ((w - self.pic.get_width()) // 2, (h - self.pic.get_height()) // 2))
+        if getattr(self.mode, "fullres_layer", None) is None:
+            self.mode.fullres_layer = dp.FrameLayer(False, out)
+        else:
+            self.mode.fullres_layer.frame = out
+
+    def off(self):
+        self.mode.fullres_layer = self.pic = None
+
+
 def _base():
     import dp.mode
 
@@ -797,6 +846,12 @@ def _join(main):
             _state["attract"] = make_attract(g, at)
         except Exception:
             log("attract items: off: %s" % traceback.format_exc())
+    if fd is not None and fd.path == "/scores":     # PAD-2466: the feed goes to the app, which may have photos
+        try:
+            pm._state.update(ph_attract=_attract_runs, ph_rows=_high_scores)
+            _state["photos"] = pm._state["photos"] = pm.make_photos(g, fd, _base(), DpPhoto)
+        except Exception:
+            log("photos: off: %s" % traceback.format_exc())
     _hook_game(main, rt)
     main.modes.add(rt)
     log("PadModes joined %s: %d custom mode(s); PadRuntime (dp.mode.Mode, priority %d) beside %d game modes" % (
@@ -910,7 +965,7 @@ def _hook_game(main, rt):
     def back_in():
         if rt not in main.modes:
             main.modes.add(rt)
-        for m in (_state.get("page"), _state.get("sounds"), _state.get("attract")):
+        for m in (_state.get("page"), _state.get("sounds"), _state.get("attract"), _state.get("photos")):
             if m is not None and m not in main.modes:
                 main.modes.add(m)
 
@@ -1271,13 +1326,14 @@ def port_report(game):
     lamps = names(getattr(main, "leds", None)) + [n for n in names(getattr(main, "lamps", None))]
     sc = getattr(dp, "SoundController", None)
     sounds = sorted((getattr(getattr(sc, "instance", None), "sounds", None) or {}).keys())
-    modes, types = [], {}
+    modes, types, live = [], {}, []
     for k, mod in sorted(sys.modules.items()):
         if not k.startswith("game.modes") or mod is None:
             continue
         for v in vars(mod).values():
             inst = getattr(v, "instance", None) if isinstance(v, type) else None
             if inst is not None and isinstance(inst, dp.mode.Mode) and type(inst).__name__ not in types:
+                live.append(inst)
                 modes.append(type(inst).__name__)
                 types[type(inst).__name__] = [0, int(getattr(inst, "priority", 0) or 0)]
     modes.sort()
@@ -1289,5 +1345,6 @@ def port_report(game):
         "lamps": lamps, "sounds": sounds, "voice_lines": 0, "sound_paths": {}, "music": [],
         "game_modes": modes, "game_mode_types": types, "fonts": _fonts(), "font_files": {},
         "coils": names(getattr(main, "coils", None)),
+        "stock_scan": _pm().stock_scan(live, dp.mode.Mode, type(main), [s.name for s in sws], ("game", "main", "instance")),
         "running_modes": _pm()._running_modes(main, _state.get("rt") or None),
     }

@@ -61,7 +61,7 @@ static void rp_tick(double now)
     static int looked;
     if (!looked) { looked = 1; rp_find(); }
     if (!rp_list || !PM.on || !PM.sh) return;
-    double each = pm_up() ? 0.1 : 0.5;
+    double each = PM.sh->ch_a ? 0.03 : pm_up() ? 0.1 : 0.5;       /* PAD-2466: a photo fades in and out */
     if (now - rp_shown < each || now - rp_asked < each) return;
     rp_asked = now;
     uint8_t **s = ((uint8_t ***)rp_list)[0], **e = ((uint8_t ***)rp_list)[1];

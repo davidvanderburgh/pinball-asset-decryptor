@@ -403,5 +403,15 @@
   "center_trough"
  ],
  "title": "Attack From Mars",
- "version": "mars1_1.rom"
+ "version": "mars1_1.rom",
+ "flippers": [
+  11,
+  9
+ ],
+ "dmd": [
+  0,
+  150,
+  10,
+  10
+ ]
 }

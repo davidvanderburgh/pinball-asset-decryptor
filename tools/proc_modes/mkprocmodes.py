@@ -5,6 +5,7 @@
     mkprocmodes.py stage <modes folder> <port label> <out pad folder>
     mkprocmodes.py build <modes folder> <port label> <stock update> <out>
     mkprocmodes.py port  <raw PADMODES_PORT report> <port label> <stock update>
+    mkprocmodes.py stock <raw PADMODES_PORT report> <port label>    the shipped port's "stock" block alone
 
 Both makers' games are Python on procgame (American Pinball: SkeletonGame, PyProcGameHD;
 Dutch Pinball's The Big Lebowski: DP's own copy of it), so they run Spooky's P-ROC mode runtime
@@ -348,6 +349,31 @@ def coils_of(raw):
     return coils, [c for c in coils if _HOLD.search(c)]
 
 
+#: switches never offered in a .stock file's shots_off, over mkspkmodes.STOCK_NEVER: wired to nothing, or one that
+#: tells the game a device holds a ball (a mode that lost it could leave the ball there)
+_NOT_A_SHOT = re.compile(r"^unused|vuk|saucer|scoop|eject|popper|(?<!light)lock|catapult|kicker|subway|hole|cannon|eos|opto$|"
+                         r"return$|^(car|barrier).*(open|close|up|down)", re.I)
+#: modes that score nothing and run the machine, not the rules: never offered for their switches alone
+_NOT_A_GAME_MODE = re.compile(r"trough|device|monitor|attract|display|layer|tilt|log|service|diverter|magnet|gates?$|"
+                              r"manager|coin|credits|select|stepper|menu|status|globalevents|always|^base|controller|"
+                              r"ballsearch|ball_?save|flipper|kickback|motor|profile|highscore|serv(o|ice)", re.I)
+
+
+def stock_block(raw):
+    """The port's "stock" block (PAD-2494), from the runtime's stock_scan: the game's modes a .stock file can change,
+    {"modes": {name: {"points": true, "shots_off": [switches]}}}.  A mode that neither scores nor has a shot to turn
+    off is left out: a .stock file could do nothing to it."""
+    never = ms().STOCK_NEVER
+    modes = collections.OrderedDict()
+    for name, e in sorted((raw.get("stock_scan") or {}).items()):
+        shots = [s for s in e["switches"] if not never.search(s) and not _NOT_A_SHOT.search(s)]
+        if not e["scores"] and (not shots or _NOT_A_GAME_MODE.search(name)):
+            continue
+        modes[name] = collections.OrderedDict(([("points", True)] if e["scores"] else []) +
+                                              ([("shots_off", shots)] if shots else []))
+    return {"modes": modes}
+
+
 def make_port(raw, label, stock=None):
     """The runtime's own report (PADMODES_PORT) -> the port the app ships."""
     game, _, ver = label.partition("-")
@@ -372,10 +398,12 @@ def make_port(raw, label, stock=None):
         out["version_match"] = [os.path.basename(stock)]
     coils, holds = coils_of(raw)
     for k, v in raw.items():
-        if k not in out and k not in ("points_scale_measured", "coils"):
+        if k not in out and k not in ("points_scale_measured", "coils", "stock_scan"):
             out[k] = v
     out["coils"], out["coil_holds"] = coils, holds
     out["points_scale"] = int(round(float(m["scored"]) / float(m["asked"])))
+    if raw.get("stock_scan"):
+        out["stock"] = stock_block(raw)
     return out
 
 
@@ -399,6 +427,9 @@ def main(argv=None):
     p.add_argument("raw")
     p.add_argument("label")
     p.add_argument("stock", nargs="?")
+    k = sub.add_parser("stock")
+    k.add_argument("raw")
+    k.add_argument("label")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "check":
@@ -412,6 +443,23 @@ def main(argv=None):
             print(stage(a.modes, a.out, load_port(a.label)))
         elif a.cmd == "build":
             build(a.stock, a.modes, a.out, load_port(a.label))
+        elif a.cmd == "stock":
+            with open(a.raw, encoding="utf-8") as f:
+                raw = json.load(f)
+            dst = os.path.join(PORTS, a.label + ".json")
+            with open(dst, encoding="utf-8") as f:
+                port = json.load(f)
+            if not raw.get("stock_scan"):
+                raise Refused("the report has no stock_scan: make it again with this runtime")
+            if set(raw["switches"]) != set(port["switches"]):
+                raise Refused("the report is not of %s: its switches differ" % a.label)
+            port["stock"] = stock_block(raw)
+            with open(dst, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(port, f, indent=1, sort_keys=True)
+                f.write("\n")
+            m = port["stock"]["modes"]
+            print("%s: %d of the game's modes can be changed, %d score" % (
+                dst, len(m), len([x for x in m.values() if x.get("points")])))
         elif a.cmd == "port":
             with open(a.raw, encoding="utf-8") as f:
                 raw = json.load(f)

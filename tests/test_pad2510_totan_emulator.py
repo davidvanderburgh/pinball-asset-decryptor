@@ -157,5 +157,9 @@ def test_a_video_mode_with_no_custom_modes_has_no_colours_to_read():
     """PAD-2513: the insert colours come with the custom modes' data, and an update may hold a video mode alone: reading
     them then crashed the game at power-up."""
     with open(os.path.join(ROOT, "pinball_decryptor", "plugins", "cgc", "padrules_z5.c"), encoding="utf-8") as f:
-        body = f.read().split("static void cgr_recolour(void)", 1)[1].split("\n}", 1)[0]
-    assert 0 < body.index("if (!CGR_DATA) return;") < body.index("CGR_DATA->")
+        src = f.read()
+    start = src.split("static void cgr_init(void)", 1)[1]
+    # the tick, which reads them, only runs once cgr_ready is set
+    assert "cgr_recolour" not in start and "CGR_DATA" not in start
+    assert 0 < start.index("if (!cgr_data) return;") < start.index("cgr_ready = 1;")
+    assert "cgr_recolour();" in src.split("static void cgr_tick(void)", 1)[1].split("\n}", 1)[0]

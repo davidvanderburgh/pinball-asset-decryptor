@@ -53,6 +53,7 @@ import re
 import sys
 import time
 import traceback
+import types as _types
 
 VERSION = "1"
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1125,6 +1126,11 @@ def join(game, mode_dir=None):
             _state["attract"] = make_attract(game, at)
         except Exception:
             log("attract items: FAIL - %s" % traceback.format_exc())
+    if fd is not None and fd.path == "/scores":          # PAD-2466: the feed goes to the app, which may have photos
+        try:
+            _state["photos"] = make_photos(game, fd)
+        except Exception:
+            log("photos: FAIL - %s" % traceback.format_exc())
     return rt
 
 
@@ -5999,6 +6005,595 @@ class Names(object):
         return change
 
 
+# ---------------------------------------------------------------------------- champion photos (PAD-2466)
+# The app's phone page takes a photo of a player with a new high score, and between games the machine shows it on its
+# whole screen.  As pad_mode_runtime.c (Spike 2 and 3) does it, with the same words in the log:
+#   GET /champions?game=<title>&scores=table   the ids of this game's photos, newest first, every 15 s of attract
+#   GET /champions/<id>/<W>x<H>.jpg            one, the size of the game's screen, a few seconds before it is due
+#   POST /scores {"event":"high_score",..}     a new row of the game's own high scores: who, the initials, the score
+# An app without the page answers 404: nothing is asked for but the list, nothing shows and nothing is told.
+# Every game here keeps its high scores in a table this runtime reads before and after a game, so the phone never has to
+# ask for the initials.  The pictures stay in memory.
+PH_IDS, PH_MOST, PH_HIGHS = 64, 8 << 20, 4
+#: the buttons a player or the operator presses, by the switch's name; not a flipper's end of stroke
+PH_BUTTON = re.compile(r"(?i)flip|start|launch|button|btn|action|coin|credit|lock.?bar|^(enter|exit|up|down)$|service|menu|"
+                       r"tilt|magna|antigravity")
+
+
+def ph_escape(title):
+    """The title in a web address: its UTF-8 bytes, all but letters, digits and -._~ as %XX."""
+    raw = title.encode("utf-8") if isinstance(title, type(u"")) else title
+    return "".join(chr(c) if re.match(r"[A-Za-z0-9._~-]", chr(c)) else "%%%02X" % c for c in bytearray(raw))
+
+
+def ph_read(body):
+    """The app's list as (its revision, the ids), or the word for the log on why it is none."""
+    if not body:
+        return "half an answer"
+    lines = body.decode("latin-1").replace("\r", "").split("\n")
+    m = re.match(r"PADPHOTOS1 (\d{1,18}) (\d{1,6})\Z", lines[0])
+    if not m:
+        return "the answer is no list of photos"
+    ids = lines[1:1 + int(m.group(2))]
+    if len(ids) < int(m.group(2)) or not all(re.match(r"[0-9a-f]{12}\Z", i) for i in ids):
+        return "half an answer"
+    return int(m.group(1)), [str(i) for i in ids[:PH_IDS]]
+
+
+def ph_new(before, after, scores, told=()):
+    """The rows of *after* that are not in *before* (rows are (initials, score)), each with the player whose final
+    score it is: [(player, initials, score)], and the new rows no player of this game has.  A row with no initials
+    yet is one the player has not finished."""
+    old, out, rest, told = list(before), [], [], set(told)
+    for who, score in after:
+        if (who, score) in old:
+            old.remove((who, score))
+            continue
+        if not who or score <= 0:
+            continue
+        p = next((n + 1 for n, v in enumerate(scores) if n + 1 not in told and score in v), 0)
+        if p:
+            told.add(p)
+            out.append((p, who, score))
+        else:
+            rest.append((who, score))
+    return out, rest
+
+
+def ph_text(v):
+    """Initials as text, "" for none."""
+    if v is None:
+        return u""
+    if isinstance(v, bytes):
+        v = v.decode("utf-8", "replace")
+    return (u"%s" % (v,)).strip()
+
+
+class Photos(object):
+    """The app's photos for this game.  Its own thread asks the app; the game's thread calls tick(), which only looks
+    at what has come and answers what the screen shows now."""
+    LIST, SHOW, EVERY, QUIET, FADE, AHEAD, HOLD = 15.0, 7.0, 45.0, 15.0, 0.45, 6.0, 600.0
+    WAIT, TRIES, GAP = 5.0, 3, 3.0
+
+    def __init__(self, host, port, path, title, size, thread=True):
+        import threading
+        self.host, self.port, self.path, self.title = host, port, path, title
+        self.size = max(128, min(1920, int(size[0]))), max(32, min(1080, int(size[1])))
+        self.lock = threading.Lock()
+        self.app = self.heard = False           # the app has the page; its list has come once since
+        self.ids, self.rev, self.next, self.bad = [], None, 0, set()
+        self.pic = None                         # (id, its bytes): the next one, ready
+        self.shown, self.shown_at, self.fresh = None, 0.0, None
+        self.attract, self.due, self.press_at, self.list_at, self.pic_at = False, 0.0, -1e9, 0.0, 0.0
+        self.tries, self.said = 0, 0
+        self.highs, self.high_tries, self.high_at = [], 0, 0.0      # [(until when, player, initials, the post)]
+        log("photos: a high score's photo is shown between games when the app has one (the game's own high scores are read)")
+        if thread:
+            th = threading.Thread(target=self._run, name="pad-photos")
+            th.daemon = True
+            th.start()
+
+    # -------------------------------------------------------------- its own thread
+    def _run(self):
+        while True:
+            try:
+                if not self.step(time.time()):
+                    time.sleep(0.2)
+            except Exception:                   # noqa: BLE001
+                log("photos: %s" % traceback.format_exc())
+                time.sleep(self.LIST)
+
+    def step(self, now):
+        """The one thing to ask the app for now, asked and taken in; False when there is none."""
+        with self.lock:
+            job = self.job(now)
+        if job is None:
+            return False
+        kind, what = job
+        if kind == "high":
+            st, why, _b = http_ask(self.host, self.port, "POST", self.path, what[3], self.WAIT)
+        elif kind == "list":
+            st, why, body = http_ask(self.host, self.port, "GET", "/champions?game=%s&scores=table" % ph_escape(self.title),
+                                     b"", self.WAIT, most=4096)
+        else:
+            st, why, body = http_ask(self.host, self.port, "GET", "/champions/%s/%dx%d.jpg" % ((what,) + self.size), b"",
+                                     self.WAIT, most=PH_MOST)
+        now = time.time()
+        with self.lock:
+            if kind == "high":
+                self.told(what, st, why, now)
+            elif kind == "list":
+                self.listed(st, why, body, now)
+            else:
+                self.fetched(what, st, why, body, now)
+        return True
+
+    def job(self, now):
+        while self.highs and now > self.highs[0][0]:
+            self.highs.pop(0)
+        if self.highs and self.app and now >= self.high_at:
+            return "high", self.highs[0]
+        if not self.attract:
+            return None
+        if now >= self.list_at:
+            self.list_at = now + self.LIST
+            return "list", None
+        if self.app and self.ids and self.pic is None and self.shown is None and now >= self.pic_at and \
+                self.due - now <= self.AHEAD:
+            for k in range(len(self.ids)):
+                one = self.ids[(self.next + k) % len(self.ids)]
+                if one not in self.bad:
+                    self.next = (self.next + k) % len(self.ids)
+                    return "picture", one
+        return None
+
+    def listed(self, st, why, body, now):
+        self.list_at = now + self.LIST
+        if st != 200:
+            return self.gone("the app's phone page is off" if st == 404 else "the app gave no list" if st else
+                             "the app did not answer" if "timed out" in why else "the app could not be reached")
+        got = ph_read(body)
+        if not isinstance(got, tuple):
+            return self.gone(got)
+        rev, ids = got
+        was, first = self.ids, not self.heard
+        if not first and rev == self.rev:
+            return
+        at = was[self.next] if self.next < len(was) else None
+        self.app = self.heard = True
+        self.ids, self.rev, self.bad = ids, rev, set()
+        if first:
+            log("photos: the app has %d for this game; new high scores are told to it" % len(ids))
+        for one in set([self.shown and self.shown[0], self.pic and self.pic[0]]):
+            if one and one not in ids:
+                log("photos: %s was removed" % one)
+                if self.shown and self.shown[0] == one:
+                    self.shown = None
+                if self.pic and self.pic[0] == one:
+                    self.pic = None
+        self.next = ids.index(at) if at in ids else self.next if self.next < len(ids) else 0
+        if not first and ids and ids[0] not in was:
+            log("photos: a new one, %s" % ids[0])
+            self.next, self.due, self.pic_at, self.fresh, self.tries = 0, now, 0.0, ids[0], 0
+            if self.shown:                      # the one that is up fades out for it
+                self.shown_at = min(self.shown_at, now - self.SHOW + self.FADE)
+        if self.pic and ids[self.next] != self.pic[0]:
+            self.pic = None
+
+    def gone(self, why):
+        if self.heard or self.ids:
+            log("photos: none now - %s" % why)
+        self.app = self.heard = False
+        self.ids, self.rev, self.next, self.pic, self.shown, self.fresh, self.tries = [], None, 0, None, None, None, 0
+
+    def fetched(self, one, st, why, body, now):
+        if one not in self.ids or not self.attract:
+            return
+        if st == 200 and body[:2] == b"\xff\xd8" and self.ids[self.next] == one:
+            self.pic, self.tries = (one, body), 0
+            return
+        if st == 404:                           # removed since the list came: ask for the list again
+            self.list_at, self.pic_at = now, now + self.GAP
+            return
+        self.tries, self.pic_at = self.tries + 1, now + self.GAP
+        if self.tries >= self.TRIES:
+            log("photos: %s could not be fetched - %s" % (one, "half a picture" if st == 200 else why))
+            self.bad.add(one)
+            self.tries = 0
+
+    def told(self, what, st, why, now):
+        if 200 <= st < 300:
+            log("photos: player %d's high score, %s, is told to the app" % (what[1], _log_str(what[2])))
+        else:
+            self.high_tries, self.high_at = self.high_tries + 1, now + self.GAP
+            if self.high_tries < self.TRIES:
+                return
+            log("photos: a high score could not be sent - %s" % ("the app did not take it" if st else why))
+        self.high_tries, self.high_at = 0, 0.0
+        if what in self.highs:
+            self.highs.remove(what)
+
+    # -------------------------------------------------------------- the game's thread
+    def high(self, number, player, who, score, now):
+        """A new row of the game's high scores: told to the app once it has answered, forgotten after 10 minutes."""
+        body = '{"source":"PAD score feed","v":1,"event":"high_score","game":%s,"game_number":%d,"player":%d,' \
+               '"initials":%s,"score":%d}' % (_json_str(self.title), number, player, _json_str(who), score)
+        with self.lock:
+            self.highs = (self.highs + [(now + self.HOLD, player, who, body.encode("utf-8"))])[-PH_HIGHS:]
+
+    def tick(self, now, attract, press=False):
+        """What is on the screen now: (id, the picture's bytes, how much of it shows 0..1), or None."""
+        with self.lock:
+            if press:
+                self.press_at = now
+                self.over(now)
+            if not attract:
+                if self.attract:
+                    self.attract, self.shown, self.pic = False, None, None
+                return None
+            if not self.attract:
+                self.attract, self.due = True, now
+            if self.shown and now - self.shown_at >= self.SHOW:
+                self.over(now)
+            if not self.shown:
+                if not self.pic or now < self.due or now - self.press_at < self.QUIET:
+                    return None
+                self.shown, self.pic, self.shown_at, self.due = self.pic, None, now, now + self.EVERY
+                if self.fresh == self.shown[0]:
+                    self.fresh = None
+                self.said += 1
+                if self.said <= 20:
+                    log("photos: %s is shown (%d of %d)" % (self.shown[0], self.next + 1, len(self.ids)))
+            at = now - self.shown_at
+            return self.shown + (max(0.05, min(1.0, at / self.FADE, (self.SHOW - at) / self.FADE)),)
+
+    def over(self, now):
+        """The one that is up comes off; the next one's turn, or a new one's that came meanwhile."""
+        if not self.shown:
+            return
+        was, self.shown = self.shown, None
+        if self.fresh in self.ids:
+            self.next, self.due = self.ids.index(self.fresh), now
+        elif self.ids:
+            self.next = (self.next + 1) % len(self.ids)
+            if self.ids[self.next] == was[0]:   # the only one: not fetched again
+                self.pic = was
+
+
+def _log_str(s):
+    return s if isinstance(s, str) else s.encode("ascii", "replace")
+
+
+class PhScores(object):
+    """The game's own high scores, read before and after each game: a row that is new and has the final score of a
+    player is that player's, with the initials the game put in it."""
+    LOOK, AFTER = 1.0, 10.0
+
+    def __init__(self, rows, tell):
+        self.rows, self.tell = rows, tell       # rows(): [(initials, score)]; tell(game number, player, initials, score)
+        self.before, self.practice, self.playing, self.end, self.look_at = None, False, False, None, 0.0
+        self.failed = False
+
+    def read(self):
+        try:
+            return [(ph_text(w), to_int(str(s), 0)) for w, s in self.rows()]
+        except Exception:                       # noqa: BLE001
+            if not self.failed:
+                self.failed = True
+                log("photos: the game's high scores could not be read - %s" % traceback.format_exc().strip().splitlines()[-1])
+            return None
+
+    def tick(self, now, fd, scores, attract):
+        if fd.in_game:
+            if not self.playing or self.number != fd.games:
+                if self.end:
+                    self.look(now)
+                self.playing, self.end, self.number, self.practice, self.before = True, None, fd.games, False, self.read()
+            self.practice = self.practice or PRACTICE["game"] is not None
+            return
+        if self.playing:
+            self.playing = False
+            if self.practice or self.before is None:
+                return
+            self.end = {"scores": [set([v]) for v in fd.scores], "told": set(), "until": 0.0}
+            self.look_at = 0.0
+        if not self.end:
+            return
+        for have, v in zip(self.end["scores"], scores):      # a score the game added to after its last ball
+            have.add(v)
+        if now < self.look_at:
+            return
+        self.look_at = now + self.LOOK
+        rest = self.look(now)
+        if attract:
+            self.end["until"] = self.end["until"] or now + self.AFTER
+            if now >= self.end["until"]:
+                if rest:
+                    log("photos: %d new high score(s) of the game's are no player's final score: not told" % len(rest))
+                self.end = None
+
+    def look(self, now):
+        after = self.read()
+        if after is None:
+            return []
+        out, rest = ph_new(self.before, after, self.end["scores"], self.end["told"])
+        for p, who, score in out:
+            self.before.append((who, score))
+            self.end["told"].add(p)
+            self.tell(self.number, p, who, score, now)
+        return rest
+
+
+def ph_rows(game):
+    """[(initials, score)]: the game's high score table.  procgame's games all keep it in game_data, and its entry
+    screen writes a row there only when the player has finished; Dutch Pinball gives its own (_state["ph_rows"])."""
+    if _state.get("ph_rows") is not None:
+        return _state["ph_rows"]()
+    return [(r.get("inits"), r.get("score")) for r in game.game_data["ClassicHighScores"]]
+
+
+def ph_entering(game):
+    """A player's initials are being entered: _entering_initials, and the names American Pinball and Alice Cooper give
+    their own entry screens (Alice Cooper's stays queued, with modestarted 0, when it is not up)."""
+    if _entering_initials(game):
+        return True
+    try:
+        if _state.get("initials") is None:
+            for m in list(getattr(game.modes, "modes", None) or []):
+                name = type(m).__name__.lower()
+                if ("entrysequence" in name or "nameentry" in name or "highscoreentry" in name) and \
+                        getattr(m, "modestarted", 1) not in (0, False):
+                    return True
+    except Exception:
+        pass
+    return False
+
+
+def ph_attract(game):
+    """The game is between games: its attract mode runs, and no menu, no initials and no page of ours is up."""
+    page = _state.get("page")
+    if _in_game(game) or _service_on(game) or ph_entering(game):
+        return False
+    if page is not None and (getattr(page, "open", False) or PRACTICE["open"] or page.st_up()):
+        return False
+    if _state.get("ph_attract") is not None:
+        return bool(_state["ph_attract"]())
+    try:
+        modes = list(game.modes.modes)
+    except Exception:
+        return False
+    own = getattr(game, "attract_mode", None)
+    if own is not None:
+        return any(m is own for m in modes)
+    return any("attract" in type(m).__name__.lower() and not type(m).__name__.startswith("Pad") for m in modes)
+
+
+def ph_file(data):
+    """The picture as a file for a player that loads only files: in the machine's memory (/dev/shm) where it has one."""
+    import tempfile
+    fd, path = tempfile.mkstemp(".jpg", "pad_ph", "/dev/shm" if os.access("/dev/shm", os.W_OK) else None)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(path, 0o644)
+    return path
+
+
+def ph_drop(path, after=0.0):
+    """Take the file away; *after* seconds, when another program may still be reading it."""
+    if after:
+        import threading
+        t = threading.Timer(after, ph_drop, [path])
+        t.daemon = True
+        t.start()
+        return
+    try:
+        os.remove(path)
+    except (OSError, TypeError):
+        pass
+
+
+class PhLayer(object):
+    """The photo over the screen of a game that draws procgame layers: one frame of the screen's size, redrawn while
+    the photo fades."""
+
+    def __init__(self, mode):
+        self.mode, self.dmd = mode, AV.dmd_of(mode.game)
+        self.size = _display_size(mode.game)
+        self.pic = self.out = None
+
+    def up(self, data):
+        path = ph_file(data)
+        try:
+            a = self.dmd.Animation()
+            try:
+                self.pic = a.load(path, allow_cache=False).frames[0]       # its cache is a file on the machine
+            except TypeError:
+                self.pic = a.load(path).frames[0]
+        finally:
+            ph_drop(path)
+        self.out = self.dmd.Frame(*self.size)
+
+    def show(self, part):
+        W, H = self.size
+        self.out.fill_rect(0, 0, W, H, (0, 0, 0, 255))
+        w, h = min(W, self.pic.width), min(H, self.pic.height)
+        self.dmd.Frame.copy_rect(dst=self.out, dst_x=(W - w) // 2, dst_y=(H - h) // 2, src=self.pic, src_x=0, src_y=0,
+                                 width=w, height=h, op="blend", alpha=int(255 * part))
+        if self.mode.layer is None:
+            self.mode.layer = self.dmd.FrameLayer(opaque=True, frame=self.out)
+
+    def off(self):
+        self.mode.layer = self.pic = self.out = None
+
+
+class PhApiav(object):
+    """The photo on American Pinball's newer games: their player loads the file and puts it on the screen, and a black
+    box over it, more or less see-through, fades it."""
+
+    def __init__(self, mode):
+        self.mode, self.av, self.dmd = mode, AV.on(mode.game), AV.dmd_of(mode.game)
+        self.size, self.path, self.pic = self.av.defs.size, None, None
+        AV.Z.setdefault("photos", 960000)       # over the attract items
+
+    def up(self, data):
+        self.path = ph_file(data)
+        self.pic = self.dmd.Animation().load(self.path).frames[0]
+        self.pic.scale(None, *self.size)
+
+    def show(self, part):
+        W, H = self.size
+        shade = self.dmd.Frame(W, H)
+        shade.fill_rect(0, 0, W, H, (0, 0, 0, int(255 * (1 - part))))
+        layers = [self.dmd.FrameLayer(True, self.pic), self.dmd.FrameLayer(False, shade)]
+        self.mode.layer = self.dmd.GroupedLayer(W, H, layers, opaque=True)
+
+    def off(self):
+        self.mode.layer = None
+        # the player forgets the picture: a photo is a file of its own, so no other picture on the screen shares it
+        for o in self.av.screen.free.pop(("Image", self.path), []):
+            self.av.send([{"setAttribute": {"id": o["id"], "deleted": True}}])
+        ph_drop(self.path, 3.0)
+        self.path = self.pic = None
+
+
+class PhUnity(object):
+    """The photo on Alice Cooper: its Unity player puts it in front of everything.  The player shows only pictures its
+    own list names (config/asset_list.json), so PAD's install adds KEYS to it with FILE, which is read each time it is
+    shown; it draws a picture's dot as one of its units and cannot stretch it.  The game clears that screen as its own
+    modes come and go (tcpclient.unload_assets), so the photo is sent again right after.
+
+    The player has no answer to the client's remove_image (REMOVE_IMAGE_BY_NAME is not among its commands).  What it does:
+    an APPEND_IMAGE that carries a name first destroys the picture of that name, and UPDATE_IMAGE moves one.  So a photo is
+    put up under the one name while it replaces the other (a picture destroyed is still found until the frame ends, so one
+    name would not do), and is taken off by moving it off the screen."""
+    size = 684, 384                                         # UNITY_W, UNITY_H
+    KEYS, FILE = ("pad_photo_a", "pad_photo_b"), "/dev/shm/pad_photo.jpg"       # as mkspkmodes.PHOTO_ENTRIES has them
+    LIST = os.path.join(os.path.dirname(_HERE), "config", "asset_list.json")
+
+    def __init__(self, mode):
+        self.tcp, self.path, self.now = unity_client(mode.game), None, 0
+        clear = self.tcp.unload_assets
+
+        def unload_assets(*a, **k):
+            r = clear(*a, **k)
+            if self.path:
+                self.send()
+            return r
+        self.tcp.unload_assets = unload_assets
+
+    def send(self):
+        old, self.now = self.now, 1 - self.now
+        line = "||{'cmd':'APPEND_IMAGE','name':'%s','layer':'%s','image':'%s','x':'%d','y':'%d','depth':'%d'}" % (
+            self.KEYS[old], UNITY_LAYER, self.KEYS[self.now], UNITY_W // 2, UNITY_H // 2, UNITY_DEPTH - 100)
+        self.tcp.server.send(line.ljust(self.tcp.BUFFER_SIZE, "#"))
+
+    def up(self, data):
+        with open(self.LIST, "rb") as f:
+            if ('"%s"' % self.KEYS[0]).encode("ascii") not in f.read():
+                raise ValueError("the game's list of pictures has no %s: put the modes on the machine again" % self.KEYS[0])
+        with open(self.FILE + ".new", "wb") as f:
+            f.write(data)
+        os.chmod(self.FILE + ".new", 0o644)
+        os.rename(self.FILE + ".new", self.FILE)
+        self.path = self.FILE
+        self.send()
+
+    def show(self, part):
+        pass
+
+    def off(self):
+        if self.path is None:                                   # it never went up
+            return
+        self.path = None
+        for k in self.KEYS:
+            self.tcp.update_image(k, -10 * UNITY_W, UNITY_H // 2, UNITY_LAYER)
+        import threading
+        t = threading.Timer(3.0, self.forget)                   # the player may still be reading it
+        t.daemon = True
+        t.start()
+
+    def forget(self):
+        if self.path is None:                                   # no other photo went up meanwhile
+            ph_drop(self.FILE)
+
+
+def make_photos(game, fd, base=None, screen=None):
+    """The mode that shows the photos (once, from join); *base* and *screen* are Dutch Pinball's."""
+    if base is None:
+        from procgame.game.advancedmode import AdvancedMode as base
+    if screen is None:
+        screen = PhUnity if unity_client(game) is not None else PhApiav if AV.on(game) is not None else PhLayer
+    return AV.mode_class(game, _photos_class(base), "photos")(game, fd, screen)
+
+
+def _photos_class(base):
+    class PadPhotos(base):
+        """Champion photos: over everything of the game's while it waits for a player, gone at any button."""
+
+        def __init__(self, game, fd, screen):
+            super(PadPhotos, self).__init__(game=game, priority=PRIORITY + 60, mode_type=getattr(base, "System", 1))
+            self.layer = None
+            self.fd, self.press, self.up, self.part, self.failed = fd, False, None, None, set()
+            self.screen = screen(self)
+            self.photos = Photos(fd.host, fd.port, fd.path, fd.title, self.screen.size)
+            self.scores = PhScores(lambda: ph_rows(self.game), self.photos.high)
+            q = getattr(game, "modes", None)
+            if q is not None and self not in q:
+                q.add(self)
+
+        def handle_event(self, event):
+            """Every switch the game hears comes by here first; a button is kept for the next tick."""
+            try:
+                if event["type"] in (1, 3):
+                    name = self.game.switches[event["value"]].name
+                    if PH_BUTTON.search(name) and "eos" not in name.lower():
+                        self.press = True
+                        self.look(time.time())
+            except Exception:
+                pass
+            return super(PadPhotos, self).handle_event(event)
+
+        def mode_tick(self):
+            try:
+                now = time.time()
+                attract = self.look(now)
+                self.scores.tick(now, self.fd, _all_scores(self.game), attract)
+            except Exception:
+                log("photos: %s" % traceback.format_exc())
+                self.down()
+
+        def look(self, now):
+            """What the screen shows brought up to now; True while the game waits for a player."""
+            press, self.press = self.press, False
+            attract = ph_attract(self.game)
+            got = self.photos.tick(now, attract, press)
+            if got is None or got[0] in self.failed:
+                self.down()
+                return attract
+            one, data, part = got
+            try:
+                if self.up != one:
+                    self.down()
+                    self.up = one
+                    self.screen.up(data)
+                part = int(part * 16) / 16.0            # a fade is 16 steps: each is sent or drawn once
+                if part != self.part:
+                    self.part = part
+                    self.screen.show(part)
+            except Exception:
+                log("photos: %s cannot be drawn - %s" % (one, traceback.format_exc().strip().splitlines()[-1]))
+                self.failed.add(one)
+                self.down()
+            return attract
+
+        def down(self):
+            if self.up is None:
+                return
+            self.up = self.part = None
+            self.screen.off()
+    return PadPhotos
+
+
 class Feed(object):
     TRIES, GAP, WAIT, LIVE_WAIT, LIVE_HOLD, SCORE_GAP = 3, 10.0, 5.0, 1.5, 5.0, 1.0
 
@@ -6832,6 +7427,129 @@ def _display_size(game):
     return int(w or 1280), int(h or 720)
 
 
+# ---------------------------------------------------------------- what a .stock file can change (PAD-2494)
+#: the libraries under the game's own modules: their classes are no game's modes
+STOCK_FRAMEWORK = ("procgame", "ApiLib", "dp", "pinproc")
+
+
+def _attr_loads(code):
+    """[(owner, name)] of every attribute *code* reads, nested functions too: ("game", "score") for self.game.score,
+    (None, "score") when the owner is a call's result or an item."""
+    out, prev = [], None
+    if sys.version_info[0] < 3:                          # a frozen game may ship no dis: 2.7's own opcode numbers
+        co, i, ext = bytearray(code.co_code), 0, 0
+        while i < len(co):
+            op, arg = co[i], None
+            i += 1
+            if op >= 90:
+                arg = co[i] | co[i + 1] << 8 | ext
+                i += 2
+            if op == 145:                                # EXTENDED_ARG
+                ext = arg << 16
+                continue
+            ext = 0
+            if op == 106:                                # LOAD_ATTR
+                out.append((prev, code.co_names[arg]))
+                prev = code.co_names[arg]
+            elif op == 124:                              # LOAD_FAST
+                prev = code.co_varnames[arg]
+            elif op in (101, 116):                       # LOAD_NAME, LOAD_GLOBAL
+                prev = code.co_names[arg]
+            elif op == 136:                              # LOAD_DEREF
+                prev = (code.co_cellvars + code.co_freevars)[arg]
+            else:
+                prev = None
+    else:
+        import dis
+        for ins in dis.get_instructions(code):
+            v = ins.argval[-1] if isinstance(ins.argval, tuple) and ins.argval else ins.argval
+            v = v if isinstance(v, str) else None
+            if ins.opname in ("LOAD_ATTR", "LOAD_METHOD"):
+                out.append((prev, v))
+                prev = v
+            elif ins.opname.startswith(("LOAD_FAST", "LOAD_GLOBAL", "LOAD_NAME", "LOAD_DEREF")):
+                prev = v
+            elif ins.opname not in ("CACHE", "EXTENDED_ARG", "NOP"):
+                prev = None
+    for c in code.co_consts:
+        if hasattr(c, "co_code"):
+            out.extend(_attr_loads(c))
+    return out
+
+
+def _codes(cls):
+    """[(name, code)] of the functions *cls* itself defines."""
+    out = []
+    for n, v in list(vars(cls).items()):
+        if isinstance(v, (staticmethod, classmethod)):
+            v = v.__get__(None, cls)
+        elif isinstance(v, property):
+            v = v.fget
+        v = getattr(v, "__func__", v) if isinstance(v, _types.MethodType) else v
+        if isinstance(v, _types.FunctionType):            # nothing else: a game's own object may raise at any getattr
+            out.append((n, v.__code__))
+    return out
+
+
+def _consts(code):
+    out = set()
+    for c in code.co_consts:
+        if hasattr(c, "co_code"):
+            out |= _consts(c)
+        elif isinstance(c, tuple):
+            out |= set(x for x in c if isinstance(x, str))
+        elif isinstance(c, str):
+            out.add(c)
+    return out
+
+
+def _framework(cls):
+    return (getattr(cls, "__module__", "") or "").split(".")[0] in STOCK_FRAMEWORK
+
+
+def stock_scan(live, base, game_cls, switches, owners=("game",)):
+    """{mode class: {"scores": True or False, "switches": [names]}} for the modes *live* (instances): what install_stock
+    can change on each.  A mode scores when its own code calls the game's score, or a method of the game or of a
+    library class of its own that does (the award is the mode's either way: _award_mode).  Its switches are the ones
+    it has handlers for now, and the ones its code names where it adds handlers."""
+    def scoring(classes, start):
+        """The methods of *classes* that reach the score call through each other."""
+        names, codes = set(start), [c for k in classes if k is not object for c in _codes(k)]
+        while True:
+            more = set(n for n, c in codes if n not in names and any(
+                a in names and o == "self" or a == "score" and o in owners for o, a in _attr_loads(c)))
+            if not more:
+                return names
+            names |= more
+
+    by_game = scoring(game_cls.__mro__, ("score",))
+    out = {}
+    for m in live:
+        cls = type(m)
+        own = [k for k in cls.__mro__ if k is not object and k is not base and not _framework(k)]
+        lib = [k for k in cls.__mro__ if k is not object and _framework(k)]
+        by_lib = scoring(lib, ("score",) if callable(getattr(cls, "score", None)) else ())
+        scores, sws = False, set()
+        for k in own:
+            for _n, code in _codes(k):
+                loads = _attr_loads(code)
+                scores = scores or any(
+                    o in owners and a in by_game and (o != "instance" or a == "score") or o == "self" and a in by_lib
+                    for o, a in loads)          # "instance": a singleton (dp's Main.instance), any class can have one
+                if any(a == "add_switch_handler" for _o, a in loads):
+                    sws |= _consts(code) & set(switches)
+        for h in getattr(m, "_Mode__accepted_switches", None) or ():
+            n = h.get("name") if isinstance(h, dict) else getattr(h, "name", None)
+            if n is None and isinstance(h, (tuple, list)) and h:
+                n = h[0]
+            if n in switches:
+                sws.add(n)
+        e = out.setdefault(cls.__name__, {"scores": False, "switches": []})
+        e["scores"] = e["scores"] or scores
+        e["switches"] = sorted(set(e["switches"]) | sws)
+    return out
+
+
 def port_report(game):
     labels = _machine_switches(game)
     sws = sorted(_items(game.switches), key=_switch_order)
@@ -6864,11 +7582,12 @@ def port_report(game):
         fonts = av.defs.font_names
         font_files = dict((k, [os.path.basename(av.fonts[k].path), None]) for k in fonts)
         paths = av.defs.sound_paths()
-    modes, types = [], {}
+    modes, types, live = [], {}, []
     for t, lst in sorted((getattr(game, "known_modes", {}) or {}).items()):
         for ref in lst:
             m = ref()
             if m is not None and type(m).__name__ != "PadRuntime":
+                live.append(m)
                 modes.append(type(m).__name__)
                 types[type(m).__name__] = [int(t), int(m.priority)]
     return {
@@ -6882,6 +7601,7 @@ def port_report(game):
         "lamps": lamps, "sounds": voice + effects, "voice_lines": len(voice), "sound_paths": paths,
         "music": sorted(k for k in (getattr(snd, "music", None) or {}) if k),
         "game_modes": modes, "game_mode_types": types, "fonts": fonts, "font_files": font_files,
+        "stock_scan": stock_scan(live, _mode_base(), type(game), sw),
         "coils": sorted(c.name for c in _items(getattr(game, "coils", None) or [])),
     }
 

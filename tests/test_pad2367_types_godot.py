@@ -92,6 +92,7 @@ DRIVER = """
         await wait(0.1)
         print("STORY away %s %d" % [P.panel.visible, P.wz_nodes.size()])
         P.st_tables[0]["next"] = 0.0
+        P.st_gap = 0.0
         await wait(0.1)
         print("STORY attract %s" % (P.st_cur != null))
         # ---- a normal game posts nothing; a plain game type starts it on the first ball only
@@ -113,6 +114,82 @@ DRIVER = """
         print("STORY plain posts %d" % P.st_new.size())
         get_tree().quit()
 """
+
+
+TABLES = DRIVER[:DRIVER.index("        # ---- the menu")] + """
+        await keys(true, true)
+        await wait(1.7)
+        await keys(false, false)
+        print("STORY tables %d, menu %s" % [P.st_tables.size(), P.pr_open])
+        await game([["Hunt", 0, 5000], ["Hunt", 0, 3000], ["Dive", 0, 800], ["None", 0, 9999], ["Hunt", 1, 60], ["Dive", 1, 900]])
+        print("STORY made %s" % [P.st_new.map(func(x): return [x["p"], x["at"].map(func(y): return [y[0]["m"]["name"], y[1], y[2]])])])
+        for n in 2:
+            await wait(0.1)
+            print("STORY ask %s" % P.labels["title"].text)
+            for i in 3:
+                await tap(true, true)
+        print("STORY table %s lit %d: %s" % [P.labels["title"].text, P.st_lit, P.st_tables[0]["rows"]])
+        P.st_until = 0.0
+        await wait(0.1)
+        print("STORY then %s lit %d: %s" % [P.labels["title"].text, P.st_lit, P.st_tables[1]["rows"]])
+        P.st_until = 0.0
+        await wait(0.1)
+        for t in P.st_tables:
+            t["next"] = 0.0
+        await wait(0.1)
+        print("STORY gap %s" % [P.st_cur == null])
+        P.st_gap = 0.0
+        await wait(0.1)
+        print("STORY turn %s lit %d" % [P.st_cur["m"]["name"], P.st_lit])
+        P.gt_load({})
+        print("STORY read back %s %s" % [P.st_tables[0]["rows"], P.st_tables[1]["rows"]])
+        # ---- a place another player's total takes is not asked for, and a practice game posts nothing
+        await game([["Hunt", 0, 60], ["Hunt", 1, 7000], ["Hunt", 0, 5500]])
+        print("STORY pushed %s" % [P.st_new.map(func(x): return [x["p"], x["at"][0][2]])])
+        while P.st_new != []:
+            P.st_enter("test")
+        await game([["Hunt", 0, 8000], ["Hunt", 1, 9000]], true)
+        print("STORY practice %d" % P.st_new.size())
+        await game([["Hunt", 0, 5600], ["Hunt", 1, 8000]])
+        print("STORY lost %s" % [P.st_new.map(func(x): return [x["p"], x["at"][0][2]])])
+        get_tree().quit()
+    func game(runs, practice = false):
+        Events.game_started.emit()
+        if practice:
+            P.pr_game = mode("Hunt")
+        for r in runs:
+            Game.ball = 1
+            Game.current_player_index = r[1]
+            Game.current_player = Game.players[r[1]]
+            var m = mode(r[0])
+            m["running"] = true
+            m["run_player"] = r[1]
+            m["total"] = r[2]
+            P._stop(m, "time ran out")
+        Events.game_ended.emit()
+        await get_tree().process_frame
+"""
+
+
+def test_tables_of_modes_in_an_ordinary_game(tmp_path):
+    """PAD-2491: no game_type anywhere: both modes keep their best runs, a player types the initials once."""
+    godot = G._godot()
+    if godot is None:
+        pytest.skip("no Godot 4 here")
+    more = {"modes.gd": MODES, "switches.gd": SWITCHES, "coils.gd": COILS, "modes/title.cfg": "title = LABYRINTH\n",
+            "modes/1_hunt.mode": "name = Hunt\ntitle = HUNT\nshots = spinner\nscore_table = 2\n",
+            "modes/2_dive.mode": "name = Dive\ntitle = DIVE\nshots = spinner\nscore_table = 3\n",
+            "modes/3_none.mode": "name = None\ntitle = NONE\nshots = spinner\n"}
+    _root, lines, out = B.run_story(godot, str(tmp_path), TABLES, more)
+    text = "\n".join(lines)
+    print(text)
+    for want in ("tables 2, menu false", 'made [[0, [["Hunt", 5000, 0], ["Dive", 800, 1]]], [1, [["Dive", 900, 0], ["Hunt", 60, 1]]]]',
+                 "ask PLAYER 1 - PLACE 1", "ask PLAYER 2 - PLACE 1",
+                 'table HUNT HIGH SCORES lit 1: [[5000, "AAA"], [60, "AAA"]]',
+                 'then DIVE HIGH SCORES lit 0: [[900, "AAA"], [800, "AAA"]]', "gap true", "turn Hunt lit -1",
+                 'read back [[5000, "AAA"], [60, "AAA"]] [[900, "AAA"], [800, "AAA"]]', "pushed [[0, 1], [1, 0]]",
+                 "practice 0", "lost [[1, 0]]"):
+        assert want in text, (want, text, out[-1500:])
 
 
 def test_game_types_and_a_score_table(tmp_path):
@@ -139,7 +216,7 @@ def test_game_types_and_a_score_table(tmp_path):
     for want in ("menu GAME TYPE  (1 of 3) / NORMAL GAME",
                  "right FINAL BATTLE CHALLENGE / FLIPPERS TO CHOOSE - START TO PLAY", "right again PLAIN GAME",
                  "challenge runs true, balls 1", "over: flippers off true, extra balls 0", "flippers back true",
-                 "player 2 runs true", "balls back 3, places made 2", "ask PLAYER 1 - PLACE 1 / [A]  -  -",
+                 "player 2 runs true", "balls back 3, places made 2", "ask PLAYER 1 - PLACE 2 / [A]  -  -",
                  "typed B  A  [A]", "next PLAYER 2 - PLACE 1", "table FINAL HIGH SCORES: 1.---7,0002.BAA5,000", "under it 1 picture",
                  'file ["7000 ---", "5000 BAA"]', "away false 0", "attract true",
                  "normal false false, table up false", "plain true, balls 3", "plain ball 2 false, places 0",

@@ -213,7 +213,7 @@ class Screen:
         usual = {16: (0xf800, 0x7e0, 0x1f), 24: (0xff0000, 0xff00, 0xff), 32: (0xff0000, 0xff00, 0xff)}
         masks = self._masks.get(visual)
         if depth not in usual or bpp not in usual or (masks and masks != usual[bpp]):
-            raise X11Error('its colours are in a form this app does not read (%d bits)' % depth)
+            raise X11Error('its colors are in a form this app does not read (%d bits)' % depth)
         return dict(width=w, height=h, bpp=bpp, stride=(w * bpp + pad - 1) // pad * pad // 8, pan_y=0)
 
     def full(self):

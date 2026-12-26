@@ -1,8 +1,7 @@
 """PAD-2380: will a Spike 3 build fit its card, asked before the card is copied.
 
-A Spike 3 card's partitions are LUKS volumes of the size Stern made them, and PAD does not
-grow them (unlike a Spike 2 card, card_size.py), so the only answer to "too big" is fewer or
-smaller replacements: no refusal here names a bigger SD card.
+The room is measured at the SD card size the build is for (spike3_card_size.py), and a refusal
+names the smallest bigger SD card the build does fit on, when there is one.
 
 The room is what the grow step itself counts (``df``'s available: free blocks less the root
 reserve and the kernel's own), so a build this lets through is one that step takes too.
@@ -13,10 +12,8 @@ from __future__ import annotations
 import os
 
 from . import card_size as _cs
+from . import spike3_card_size as _s3cs
 from .mode_write import lookup
-
-#: how many of the biggest files a refusal names
-_NAMED = 5
 
 
 def free_bytes(reader):
@@ -56,29 +53,41 @@ def growth(reader, files):
     return sorted((i for i in items if i[0] > 0), reverse=True)
 
 
-def refusal(need, free, items, at_least=False):
-    """The sentence for a build that needs *need* bytes where *free* are left.
+def _sizes(reader, original):
+    """``(size the build grows the card to, the card's own size, {size: room})`` for a build of
+    the card at *original*; nothing known about it is no sizes."""
+    if not original:
+        return None, None, {}
+    try:
+        current, by_size = _s3cs.room(reader, original)
+        return _s3cs.target_for(original), current, by_size
+    except (_cs.CardSizeError, OSError, ValueError, KeyError):
+        return None, None, {}
+
+
+def refusal(need, free, items, at_least=False, reader=None, original=None):
+    """The refusal of a build that needs *need* bytes where *free* are left: its sentence,
+    carrying the :class:`~.spike3_card_size.WontFit` the app offers a bigger SD card from.
     *at_least*: some files could not be measured yet, so the need is a floor."""
-    w = _cs.size_words
-    text = ("This build does not fit the card. It adds %s%s and the card's games partition has "
-            "%s free, so it is %s%s too big. Use fewer or smaller replacements. A Spike 3 card's "
-            "partitions can't be made bigger, so a bigger SD card does not help."
-            % ("at least " if at_least else "", w(need), w(free),
-               "at least " if at_least else "", w(need - free)))
-    if items:
-        text += " Biggest: %s." % ", ".join("%s (+%s)" % (rel, w(n)) for n, rel in items[:_NAMED])
-    return text
+    at, current, by_size = _sizes(reader, original)
+    why = _s3cs.wont_fit(need, free, items, by_size, at=at, current=current, early=at_least)
+    return _cs.RefusalText(str(why), why)
 
 
-def check(reader, files, freed=0, at_least=False):
+def check(reader, files, freed=0, at_least=False, original=None):
     """"" when *files* fit on the card *reader* is open on, else the refusal. *freed*: bytes
-    the build takes off the card before they go on."""
+    the build takes off the card before they go on. *original*: that card's own file, whose
+    room is then counted at the SD card size the build is for."""
     items = growth(reader, files)
     need = sum(n for n, _rel in items) - int(freed)
     if need <= 0:
         return ""
     free = free_bytes(reader)
-    return refusal(need, free, items, at_least) if need > free else ""
+    if need <= free:
+        return ""
+    at, _current, by_size = _sizes(reader, original)
+    free = by_size.get(at, free)
+    return refusal(need, free, items, at_least, reader, original) if need > free else ""
 
 
 def build_files(jobs, mode_files, mode_dir):
@@ -89,8 +98,8 @@ def build_files(jobs, mode_files, mode_dir):
                   for name, src, _m in mode_files if os.path.isfile(src)]
 
 
-def check_build(reader, jobs, mode_files=(), mode_dir=""):
+def check_build(reader, jobs, mode_files=(), mode_dir="", original=None):
     """:func:`check` for a build's whole files. The modes an earlier build left on the card come
     off before this build's go on, so all of theirs count as new and the old folder as freed."""
     return check(reader, build_files(jobs, mode_files, mode_dir),
-                 freed=_tree_bytes(reader, mode_dir) if mode_dir else 0)
+                 freed=_tree_bytes(reader, mode_dir) if mode_dir else 0, original=original)

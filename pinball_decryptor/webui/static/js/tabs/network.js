@@ -559,6 +559,26 @@ function WifiStartup({ n }) {
 // PAD-1467: what the machine's own screen shows, over remote access (core/machine_screen.py): one picture, or a
 // live view the page server plays as a changing picture (/screen).  David: "the remote screenshot feature is
 // actually really useful" and "a 'screen share' live feed ... would be killer".
+// the four service buttons and what is in their way
+function ServiceButtons({ n }) {
+  return html`<div class="row net-btn-row">
+      ${(n.buttons_labels || []).map(([key, label]) => html`<${Button} key=${key}
+        disabled=${n.running || !n.address || n.buttons_busy} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
+    </div>
+    <${ButtonsNeed} n=${n} off=${n.running || !n.address} />`;
+}
+
+// PAD-2513: a Chicago Gaming machine has the buttons but no screen view
+function MachineButtons({ n }) {
+  return html`<${Card} cls="net-opt" title="Service buttons">
+    <p class="net-does">Press the machine's coin-door service buttons from here. They work only while the coin door
+      is open, as the real ones do. That is also when the machine's coil power is off.</p>
+    <${ServiceButtons} n=${n} />
+    <span class="small muted">Each press takes a second or two. The machine needs an install made with remote access
+      and remote buttons turned on.</span>
+  <//>`;
+}
+
 function MachineScreen({ n }) {
   const busy = n.running || n.checking || n.scanning || n.screen_busy;
   const token = encodeURIComponent(new URLSearchParams(location.search).get("t") || "");
@@ -584,11 +604,7 @@ function MachineScreen({ n }) {
         : null}
     <${Said} text=${n.screen_note} kind=${n.screen_kind} />
     ${n.buttons_offered ? html`<div class="lbl">Remote buttons</div>
-      <div class="row net-btn-row">
-        ${(n.buttons_labels || []).map(([key, label]) => html`<${Button} key=${key}
-          disabled=${n.running || !n.address} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
-      </div>
-      <${ButtonsNeed} n=${n} off=${n.running || !n.address} />
+      <${ServiceButtons} n=${n} />
       <span class="small muted">The machine's coin-door service buttons, pressed from here: they work only while
         the coin door is open, as the real ones do (that is also when the machine's coil power is off). With Live
         view running a press is immediate; without it each takes a second or two.</span>
@@ -605,13 +621,17 @@ function MachineScreen({ n }) {
 // PAD-1467: the remote-buttons choice, with the other things a card can carry (the buttons themselves are under
 // the machine's screen)
 function RemoteButtonsOption({ n }) {
-  return html`<${Card} cls="net-opt" title="Remote buttons on the cards you write">
-    <p class="net-does">Lets you press the machine's coin-door service buttons (Back, Minus, Plus, Enter) from this
+  const cgc = isCgc(n);
+  return html`<${Card} cls="net-opt" title=${cgc ? "Remote buttons in the installs you build" : "Remote buttons on the cards you write"}>
+    <p class="net-does">${cgc
+      ? "Lets you press the machine's coin-door service buttons (Back, Minus, Plus, Enter) from this computer. They go on "
+        + "with the next install you build or send. Remote access has to be on as well: the presses travel over it."
+      : `Lets you press the machine's coin-door service buttons (Back, Minus, Plus, Enter) from this
       computer, under the machine's screen. They work only while the coin door is open, as the real
-      ones do.</p>
+      ones do.`}</p>
     ${!n.buttons_supported && n.buttons_reason ? html`<${Note}>${n.buttons_reason}<//>` : null}
     ${n.buttons_hint ? html`<span class="small muted">${n.buttons_hint}</span>` : null}
-    <${Check} label="Put remote buttons on cards I write from this project" checked=${!!n.buttons_enabled}
+    <${Check} label=${cgc ? "Put remote buttons in installs I build from this project" : "Put remote buttons on cards I write from this project"} checked=${!!n.buttons_enabled}
       disabled=${!n.buttons_supported || n.running} wrap
       onChange=${(on) => call("network.configure_buttons", on, n.project)} />
     <${Advanced} title="Exactly what it changes on the card">
@@ -622,7 +642,7 @@ function RemoteButtonsOption({ n }) {
         </tbody></table>
     <//>
     <${Ways} n=${n} panel="buttons" />
-    <${Direct} n=${n} kind="buttons" />
+    ${cgc ? null : html`<${Direct} n=${n} kind="buttons" />`}
     ${n.buttons_error ? html`<p role="alert" class="err-ink">${n.buttons_error}</p>` : null}
   <//>`;
 }
@@ -796,12 +816,13 @@ const SUB_DOES = {
   league: "Draws the matches, takes the scores from your machines and shows the standings on a TV.",
   care: "How the machine is doing, its logs, its recorded games, and its settings and high scores kept safe.",
 };
-// PAD-2383: a Chicago Gaming game has no co-op or mode boards, no screen or buttons over the network, and keeps its
+// PAD-2383: a Chicago Gaming game has no co-op or mode boards, no screen over the network, and keeps its
 // settings and scores in a chip
 const CGC_DOES = {
   ...SUB_DOES,
   feed: "Sends every game's scores to a server of yours.",
-  phone: "The machine's scores on a phone in your home, live during a game.",
+  screen: "Press the machine's coin-door service buttons from this computer.",
+  phone: "The machine's scores and its service buttons on a phone in your home, live during a game.",
   care: "How the machine is doing, and its logs.",
 };
 const SETTINGS = ["feed", "lights", "wifi"];          // saved and put on with the card; the rest is done over the network
@@ -810,7 +831,7 @@ const settingsSub = (s) => s.feed_modes
   ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
   : "What the machine does on your network by itself. Saved with this project and put on the card when you write it";
 const remoteSub = (n) => byInstall(n)
-  ? (isCgc(n) ? "Reach the machine from this computer over your network: send changes, look after it. Set it up once, with an install"
+  ? (isCgc(n) ? "Reach the machine from this computer over your network: send changes, press its service buttons, look after it. Set it up once, with an install"
     : "Reach the machine from this computer over your network: send changes, see its screen, look after it. Set it up once, with an install")
   : "Reach the machine from this computer over your network: send changes, see its screen, look after it. Set it up once, on the card";
 
@@ -823,7 +844,9 @@ const SUB_HEAD = {
   remote: ["Remote access", (n) => byInstall(n)
     ? "Reach the machine from this computer and send it your changes. Set it up once, with an install."
     : "Reach the machine from this computer and send it your changes. Set it up once, on the card."],
-  screen: ["Machine screen", () => "The machine's screen on this computer, over your network. It needs remote access on the machine."],
+  screen: [(n) => isCgc(n) ? "Remote buttons" : "Machine screen", (n) => isCgc(n)
+    ? "The machine's service buttons on this computer, over your network. They need remote access on the machine."
+    : "The machine's screen on this computer, over your network. It needs remote access on the machine."],
   phone: ["Phone page", () => "A page for your phone with your machine on it. It works on your home network only."],
   league: ["League night", () => "Players, rounds and standings, with the scores sent by the machines on your home network."],
   care: ["Machine care", () => "Look after the machine from this computer, over your network. It needs remote access on the machine."],
@@ -863,14 +886,14 @@ export default function NetworkTab() {
   const sub = (n.subs || []).some((x) => x.key === n.sub) ? n.sub : "";
   const head = SUB_HEAD[sub];
   return html`<div class="page net-page">
-    ${head ? html`<${SubHead} tab="network" tabLabel="Network" title=${head[0]} sub=${head[1](n, s)} />`
+    ${head ? html`<${SubHead} tab="network" tabLabel="Network" title=${typeof head[0] === "function" ? head[0](n) : head[0]} sub=${head[1](n, s)} />`
       : html`<${PageHead} title="Network" sub=${n.intro} />`}
     ${!head ? html`<${Overview} n=${n} s=${s} />` : html`<div class="net-cards" key=${sub}>
       ${sub === "feed" ? html`<${FeedPage} n=${n} s=${s} />`
         : sub === "lights" ? html`<${RoomLights} n=${n} ways=${html`<${Ways} n=${n} panel="room_lights" />`} />`
         : sub === "wifi" ? html`<${WifiStartup} n=${n} />`
         : sub === "remote" ? html`<${RemoteAccess} n=${n} /><${SendToMachine} n=${n} />`
-        : sub === "screen" ? html`<${MachineScreen} n=${n} />
+        : sub === "screen" ? html`${isCgc(n) ? html`<${MachineButtons} n=${n} />` : html`<${MachineScreen} n=${n} />`}
             ${n.buttons_offered ? html`<${RemoteButtonsOption} n=${n} />` : null}`
         : sub === "phone" ? html`<${PhonePage} n=${n} s=${s} />`
         : sub === "league" ? html`<${LeaguePage} n=${n} s=${s} />`

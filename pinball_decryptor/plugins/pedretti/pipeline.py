@@ -263,6 +263,12 @@ class WritePipeline(BasePipeline):
                 "Only sounds, clips and pictures can be changed on this "
                 "kit. Put these files back as they were:"
                 f"\n{shown}{more}")
+        from ..cgc.video_modes import video_slugs
+        slugs = video_slugs(self.assets_dir)
+        if slugs:
+            # parity: Funhouse 2.0 is a Unity program with no place for the player
+            self._log("Funhouse 2.0 can't play video modes, so these are left "
+                      f"out of the update: {', '.join(slugs)}", "warning")
         settings = not DS.is_empty(self.default_settings)
         if not by_pack and not assets and not settings:
             raise PipelineError("Scan",

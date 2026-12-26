@@ -1,0 +1,282 @@
+"""Emulate SAM tab (PAD-2512): play a Stern SAM game (2006 to 2014) on this computer.
+
+The game runs in PinMAME in a process of its own (``webui/emulate_sam_core.Player``).  The
+display is on the tab itself: it is a small dot matrix, and the play keys then go to the
+page that has the focus.
+
+Exports ``sam_emulate_file_var`` (the run logic saves it per project) and answers
+``emulate_shutdown`` (the app-quit fan-out).
+"""
+
+import os
+import threading
+
+from .. import compat
+from .. import emulate_sam_core as sam
+from ..emulate_jjp_common import RigTabMixin, rig_off
+from .base import TabService, rpc
+
+INTRO = ("Play a Stern SAM game on this computer, from its code file.\n"
+         "The display is below, and the keyboard is the machine's buttons.")
+FILE_TIP = ("The game's code file (.bin), or a zip with it inside. One from Stern or one you built "
+            "here. The file is only read.")
+SOUND_TIP = "Changes the game's sound while it plays. The game's own volume is in its service menu."
+STARTING = "Starting the game…"
+WAITING = ("Waiting for the game to start. Some games check their mechanisms for about 40 seconds first. "
+           "Add a coin if it has no credits.")
+
+#: the page's key names -> what they press: a button PinMAME reads, or a switch number
+KEYS = {
+    "1": ("key", "start"), "5": ("key", "coin"), "t": ("key", "tilt"), "c": ("key", "door"),
+    "Return": ("key", "select"), "KP_Enter": ("key", "select"), "BackSpace": ("key", "back"),
+    "minus": ("key", "minus"), "equal": ("key", "plus"),
+    "Left": ("switch", 84), "Right": ("switch", 82), "Up": ("both", 0),
+}
+#: the switches PinMAME reads as buttons, by the name in the game's own switch table
+BUTTON_ROWS = {"START BUTTON": "start", "TOURNAMENT START": "tournament"}
+
+
+class EmulateSAMTab(RigTabMixin, TabService):
+    ns = "emulate_sam"
+    key = "Emulate SAM"
+    label = "Emulate"
+    group = "Play"
+    icon = "emulate"
+    exports = ("sam_emulate_file_var",)
+
+    LOG_PREFIX = "SAM: "
+    PHASES = sam.PHASES
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.sam_emulate_file_var = self.var("file")
+        self._init_rig_state()
+        self._player = None
+        self._door = False              # C opens the coin door and C again shuts it
+        self._down = set()              # what the page holds down now
+        self.set(intro=INTRO, file_tip=FILE_TIP, sound_tip=SOUND_TIP, go_label="Start game",
+                 go_enabled=True, go_busy=False, up=False, starting=False, game="", hint="",
+                 state_label="Not running", tone="", note="", switches=[], trough=[], lane=0, door=False)
+
+    # -- hooks -------------------------------------------------------------
+    def _rig_ready(self):
+        return sam.platform_ok()
+
+    def _poll_wanted(self):
+        return False                    # the player tells us, nothing to ask
+
+    def _check_pinmame(self):
+        self.set(note="" if sam.has_pinmame() else sam.missing_text())
+
+    def on_manufacturer(self, mfr):
+        if not getattr(self, "_visible", False):
+            self._restore_default_phases()
+
+    def on_show(self):
+        self._show_own_phases()
+        self._reload_volume()
+        self._check_pinmame()
+        self._footer_from_info()
+
+    def on_hide(self):
+        self._let_go()
+
+    def on_close(self):
+        self._stopped = True
+
+    def _footer_from_info(self):
+        if self._last_up:
+            self._footer_now("run", None, "Game running")
+        elif not self._busy:
+            self._footer_now("idle")
+
+    # -- the file ----------------------------------------------------------
+    def _picked(self):
+        """The file on the Extract tab, when it is a SAM one."""
+        card = getattr(self.window, "extract_input_var", None)
+        try:
+            path = (card.get() or "").strip() if card is not None else ""
+        except Exception:                                  # noqa: BLE001
+            return ""
+        return path if sam.is_sam_name(path) else ""
+
+    def file_path(self):
+        return (self.sam_emulate_file_var.get() or "").strip() or self._picked()
+
+    def use_game(self, path):
+        self.sam_emulate_file_var.set(path)
+
+    @rpc
+    def browse(self):
+        path = self.window.ask_open(
+            "sam_emulate_file", "Select a Stern SAM game",
+            [("Stern SAM game", "*.bin *.ebi *.zip"), ("All files", "*.*")],
+            initialdir=self.window._initialdir_for(self.file_path()))
+        if path:
+            self.sam_emulate_file_var.set(os.path.normpath(path))
+        return path or ""
+
+    # -- start / stop ------------------------------------------------------
+    @rpc
+    def toggle(self):
+        if self._go_busy:
+            return False
+        if self._player is not None:
+            self._stop_async()
+        else:
+            self._start_async()
+        return True
+
+    def _start_async(self):
+        path = self.file_path()
+        if not path:
+            compat.messagebox.showinfo("Emulate", "Pick the game's code file first (.bin).")
+            return
+        if not os.path.isfile(path):
+            compat.messagebox.showinfo("Emulate", "There is no file at\n%s" % path)
+            return
+        if self._refuse_off():
+            return
+        self._busy = self._started_here = True
+        self._door = False
+        self._down.clear()
+        self.set(up=False, starting=True, go_label="Stop game", state_label="Starting", tone="",
+                 hint=STARTING, game="", switches=[], door=False)
+        self._footer_now("boot", None, "Starting the game")
+        self._log("SAM: starting %s" % os.path.basename(path))
+        try:
+            self._player = sam.Player(path, lambda who, kind, d: self._post(self._on_event, who, kind, d))
+        except OSError as e:
+            self._player = None
+            self._ended("The game couldn't start: %s" % e)
+
+    def _stop_async(self):
+        player = self._player
+        self._go_busy = True
+        self.set(go_busy=True, go_label="Stopping…", hint="")
+        threading.Thread(target=player.stop, daemon=True, name="pad-sam-stop").start()
+
+    def _on_event(self, who, kind, d):
+        """Something the player said, on the app's loop."""
+        if who is not self._player:
+            return
+        if kind == "ready":
+            self._ready(d)
+        elif kind == "waiting":
+            self.set(hint=WAITING if d["waiting"] else "")
+        elif kind == "say":
+            self._log("SAM: " + d.get("text", ""))
+        elif kind == "ended":
+            asked = self._go_busy
+            self._ended("" if asked else who.error or "The game stopped by itself.")
+
+    def _ready(self, d):
+        self._busy, self._last_up = False, True
+        fixed = set(d["trough"]) | {d["lane"]}
+        rows = []
+        for n, name in sorted((int(n), name) for n, name in d["names"].items()):
+            if name.strip().upper() in ("", "NOT USED"):
+                continue
+            rows.append({"n": n, "name": name, "ball": n in fixed})
+        self.set(up=True, starting=False, game=d["title"], state_label="Running", tone="ok", hint="",
+                 switches=rows, trough=d["trough"], lane=d["lane"])
+        self._log("SAM: playing %s" % d["title"])
+        self._footer_from_info()
+
+    def _ended(self, why=""):
+        self._player = None
+        self._busy = self._go_busy = self._last_up = self._started_here = False
+        self._down.clear()
+        self.set(up=False, starting=False, go_busy=False, go_label="Start game", game="", switches=[],
+                 state_label="Not running", tone="warn" if why else "", hint=why, door=False)
+        self._log("SAM: " + (why or "stopped."))
+        self._footer_from_info()
+
+    # -- the page's display and buttons -------------------------------------
+    @rpc(loop=False)
+    def view_frame(self, since=0):
+        player = self._player
+        return player.view(since) if player is not None else None
+
+    def _press(self, kind, what, down):
+        """Hold or let go one thing.  True when a game took it."""
+        player = self._player
+        if player is None or not self._last_up:
+            return False
+        held = (kind, what)
+        if down:
+            self._down.add(held)
+        else:
+            self._down.discard(held)
+        if kind == "both":
+            return all([player.send(do="switch", n=n, down=bool(down)) for n in (84, 82)])
+        if kind == "key":
+            return player.send(do="key", key=what, down=bool(down))
+        return player.send(do="switch", n=int(what), down=bool(down))
+
+    def _toggle_door(self):
+        if self._player is None or not self._last_up:
+            return False
+        self._door = not self._door
+        self._player.send(do="key", key="door", down=self._door)
+        self.set(door=self._door)
+        return True
+
+    @rpc
+    def key_down(self, keysym):
+        if keysym == "f":
+            return self.launch()
+        if keysym == "b":
+            return self.drain()
+        if keysym == "c":
+            return self._toggle_door()
+        if keysym not in KEYS:
+            return False
+        return self._press(*KEYS[keysym], True)
+
+    @rpc
+    def key_up(self, keysym):
+        if keysym not in KEYS or keysym == "c":
+            return False
+        return self._press(*KEYS[keysym], False)
+
+    @rpc
+    def switch(self, n, down):
+        """A row of the switch list: held (*down*) or let go."""
+        n = int(n)
+        row = next((r for r in self.get("switches") or [] if r["n"] == n), None)
+        if row is None or row["ball"]:
+            return False
+        button = BUTTON_ROWS.get(row["name"].strip().upper())
+        return self._press("key", button, down) if button else self._press("switch", n, down)
+
+    def _let_go(self):
+        for kind, what in list(self._down):
+            self._press(kind, what, False)
+
+    @rpc
+    def keys_release(self):
+        self._let_go()
+        return True
+
+    @rpc
+    def launch(self):
+        return bool(self._last_up and self._player and self._player.send(do="launch"))
+
+    @rpc
+    def drain(self):
+        return bool(self._last_up and self._player and self._player.send(do="drain"))
+
+    # -- app quit ----------------------------------------------------------
+    def emulate_shutdown(self):
+        """The app is closing: stop the game."""
+        self._stopped = True
+        player, self._player = self._player, None
+        if player is None or rig_off():
+            return
+        player.stop()
+
+    shutdown_sync = emulate_shutdown
+
+
+TAB = EmulateSAMTab

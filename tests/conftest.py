@@ -310,6 +310,7 @@ def _isolate_rig_dirs(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("PAD_PB_EMU_DIR", str(d))
     monkeypatch.setenv("PAD_CGC_EMU_DIR", str(d))
     monkeypatch.setenv("PAD_CGCPF_EMU_DIR", str(d))
+    monkeypatch.setenv("PAD_PEDRETTI_EMU_DIR", str(d))
 
 
 @pytest.fixture(autouse=True)

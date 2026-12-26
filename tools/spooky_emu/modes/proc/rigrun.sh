@@ -54,6 +54,7 @@ export PAD_SLOT=$S PAD_LABEL=$WHO PAD_HIDDEN=1 PAD_VISIBLE=0 PAD_AUDIO=0
 [ "$PORT" = 1 ] && export SPK_PADMODES_PORT=1
 . "$P/sppath.sh"
 rm -f "$OUT"/padmodes.log "$OUT"/padmodes_port.json "$OUT"/shot*.png "$OUT"/attract_*.png
+rm -f "$SPP_RIG"/game/*/pad/padmodes.log          # an earlier run's would say "joined" for a game that never booted
 # the rig's lease lapses 5 minutes after its last use: keep it while this runs
 ( while sleep 60; do bash "$L" use "$S" "$WHO" "Spooky P-ROC modes" >/dev/null 2>&1 || true; done ) &
 KEEP=$!

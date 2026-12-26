@@ -12,8 +12,8 @@ The Images tab's rules, for a clip:
   play right on a real machine (:meth:`registry.Manufacturer.video_size_limit`'s *tested*): none so far, so off
   (PAD-2421: Spike 2 started on after an emulator test, and a real machine froze and showed black clips).
 * **Current** - the most the machine's video player shows the slot, where PAD can measure it
-  (:meth:`registry.Manufacturer.video_players`: a Spike 2 scene's Video box times its biggest zoom); unknown
-  elsewhere.
+  (:meth:`registry.Manufacturer.video_players`: a Spike 2 or Spike 3 scene's Video box times its biggest
+  zoom); unknown elsewhere, and for a Spike 3 clip no scene plays.
 * **Written** - Imported size on: the clip in the slot's shape, never bigger than the user's file, than Current
   where it is known, or than what the machine's decoder plays; never smaller than the slot (a smaller clip is
   enlarged to the slot, as before).  Off, or where the slot can't change size (a fixed canvas, a card that holds
@@ -135,9 +135,10 @@ def facts(mfr, assets_dir, rel, slot, players=None):
         limit, why, tested = mfr.video_size_limit(assets_dir, rel, slot)
     except Exception:                                   # noqa: BLE001 - the slot's size, as before
         limit, why, tested = None, "PAD could not tell what this machine plays", False
-    return Facts(limit=None if why else limit, why=why, tested=tested,
-                 player=player_of(players, rel) if players is not None else None,
-                 measured=players is not None, risk=getattr(mfr, "VIDEO_BIGGER_RISK", None),
+    player = player_of(players, rel)
+    return Facts(limit=None if why else limit, why=why, tested=tested, player=player,
+                 measured=players is not None and (
+                     player is not None or bool(getattr(mfr, "VIDEO_UNLISTED_SLOT_SIZE", True))), risk=getattr(mfr, "VIDEO_BIGGER_RISK", None),
                  cost=frame_cost(mfr))
 
 

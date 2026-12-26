@@ -35,6 +35,7 @@ WAYS = {
     'remote_access': ('build', 'send', 'card'),
     'wifi': ('build', 'send', 'card', 'machine'),
     'buttons': ('build', 'send', 'card', 'machine'),
+    'buttons_cgc': ('build', 'send'),                   # PAD-2513: a Chicago Gaming game
     'score_feed': ('build', 'send'),
     'room_lights': ('build', 'send'),
 }
@@ -44,6 +45,7 @@ WAY_NOTES = {
     'wifi': 'Straight onto a card or the machine puts the Wi-Fi files on; the menu wording without "2.4GHz" is '
             'inside the game program and comes with the next build or Send.',
     'buttons': '',
+    'buttons_cgc': '',
     'score_feed': 'The score feed is part of the code PAD builds into the game, so it needs a build: it cannot be '
                   'put straight onto a card or a machine.',
     'room_lights': 'The machine tells the lights with code PAD builds into the game, so it needs a build.',
@@ -96,6 +98,7 @@ def to_card(path, *, wifi=None, buttons=None, stern_from=None, log=None, progres
         part = work / 'rootfs.img'
         with remote_setup._Opened(path, key_source=key_source) as (info, plain):
             platform = info.get('platform')
+            # parity: only Stern's cards are changed in the reader; Chicago Gaming's take these with a build or a Send
             # PAD-2147: remote buttons go on a Spike 3 card too; the Wi-Fi start-up is Spike 2's alone
             if platform != 'stern-spike2' and not (platform == 'stern-spike3' and wifi is None):
                 raise ExtrasError(NOT_HERE)

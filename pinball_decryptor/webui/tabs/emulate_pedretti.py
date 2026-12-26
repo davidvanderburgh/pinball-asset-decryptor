@@ -1,0 +1,43 @@
+"""Emulate Pedretti tab (PAD-2510): run Tales of the Arabian Nights on this PC
+from its update zip, on tools/pedretti_emu.  It is the Chicago Gaming tab
+(webui/tabs/emulate_cgc.py) with another rig and other words: the rig speaks
+the same protocol, and uses that one's board, windows and sound.
+
+Exports ``pedretti_emulate_file_var`` (the run logic persists it per project).
+"""
+
+from .. import emulate_pedretti_core as core
+from ...plugins.pedretti.boot_steps import PedrettiBoot
+from .emulate_cgc import EmulateCGCTab
+
+
+class EmulatePedrettiTab(EmulateCGCTab):
+    ns = "emulate_pedretti"
+    key = "Emulate Pedretti"
+    exports = ("pedretti_emulate_file_var",)
+
+    core = core
+    FILE_KEY = "pedretti_emulate_file"
+    BOX = THREAD = DEFAULT_KIND = "pedretti"
+    BOOT = PedrettiBoot
+    MAKER = "Pedretti Gaming"
+    INTRO = ("Run Tales of the Arabian Nights on this PC. The emulator runs the "
+             "machine's own program and stands in for its boards, so every "
+             "switch, lamp and coil works.\n"
+             "Pick the game's update (.zip), one from Pedretti Gaming or one you "
+             "built with this app. Funhouse 2.0 can't be played: its updates "
+             "leave out the Linux its program needs.")
+    FILE_TIP = ("The game's update (.zip). It is only read: the emulator unpacks "
+                "it once, so the next start is quicker.")
+    NOT_HERE = "The Pedretti Gaming emulator runs on Windows only."
+    MISSING = ("The Pedretti Gaming emulator is missing from tools/pedretti_emu - "
+               "this install looks incomplete.")
+    PICK_FIRST = "Pick the game's update (.zip) first."
+    BROWSE = ("Select a Tales of the Arabian Nights update",
+              [("Pedretti Gaming update", "*.zip"), ("All files", "*.*")])
+    LOG_PREFIX = "Pedretti: "
+    # parity: tools/pedretti_emu has no script that freezes a running game yet
+    SAVE_STATES = False
+
+
+TAB = EmulatePedrettiTab

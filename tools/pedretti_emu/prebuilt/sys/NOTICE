@@ -1,0 +1,18 @@
+The four 64-bit ARM libraries here are Ubuntu 24.04's, unchanged.  The Pedretti
+emulator rig puts them beside the game program (which the update zip brings
+without them), inside the root folder it makes for it.
+
+  libc.so.6, libm.so.6, ld-linux-aarch64.so.1
+      The GNU C Library 2.39, from libc6-arm64-cross 2.39-0ubuntu8cross1
+      package sha256 76547cb8a4d7f057e23dcade45a17fc0f3d5c2fa0d3ff125bca56f7c4ecd7a07
+      GNU Lesser General Public License 2.1 or later: LGPL-2.1.txt, and
+      glibc-copyright.txt for the rest of its notices
+      Source: https://launchpad.net/ubuntu/+source/glibc/2.39-0ubuntu8
+
+  libgcc_s.so.1
+      GCC 14.2.0's support library, from
+      libgcc-s1-arm64-cross 14.2.0-4ubuntu2~24.04.2cross1
+      package sha256 4ea5a1370818a754b0a1a8af4b80be0e90bf30c7d5e3e569bd91c6da2aa0df6e
+      GNU General Public License 3 (GPL-3.txt) with the GCC Runtime Library
+      Exception 3.1, which lets any program use it
+      Source: https://launchpad.net/ubuntu/+source/gcc-14/14.2.0-4ubuntu2~24.04.2

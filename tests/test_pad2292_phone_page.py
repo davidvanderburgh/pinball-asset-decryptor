@@ -383,7 +383,10 @@ def test_the_port_is_taken(served):
 def test_what_the_page_says_is_sent_along():
     with open(os.path.join(PHONE, "phone.js"), encoding="utf-8") as f:
         said = set(json.loads('"%s"' % s) for s in re.findall(r'\bt\("((?:[^"\\]|\\.)*)"', f.read()))
-    assert said == set(PP.PAGE_TEXT)
+    assert said == set(PP.PAGE_TEXT) - set(PP.MOMENT_TEXT)
+    with open(os.path.join(PHONE, "..", "js", "core", "moment.js"), encoding="utf-8") as f:
+        js = f.read()
+    assert [w for w in PP.MOMENT_TEXT if '"%s"' % w not in js] == []
 
 
 # ------------------------------------------------------------------------------------------------ in the app
@@ -469,7 +472,7 @@ def test_the_firewall_note_goes_once_a_phone_is_in(app):
 def test_what_each_maker_gets(app):
     for mfr, era, parts in (("stern", None, (True, True, True)), ("stern", "spike3", (True, True, True)),
                             ("jjp", None, (True, True, False)), ("spooky", None, (True, True, False)),
-                            ("cgc", None, (True, False, False))):
+                            ("cgc", None, (True, False, True))):
         with app.open(mfr=mfr, era=era) as w:
             _on(w)
             host = _host(w)

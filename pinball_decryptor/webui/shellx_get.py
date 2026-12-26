@@ -166,7 +166,9 @@ class GetMixin:
                     "title": " ".join(x for x in (r.get("title"), r.get("edition")) if x) or r.get("name"),
                     "address": r.get("address") or "", "row": r["id"], "spike1": bool(r.get("spike1")),
                     # what the row's own Update to needs: a project, and nothing in the way of carrying it
-                    "project": bool(r.get("transfer") and not update_why(r))}
+                    "project": bool(r.get("transfer") and not update_why(r)),
+                    # PAD-2500: a multi-boot of a maker other than Stern takes a changes-only file as it is
+                    "multi": bool(r.get("multi") and r.get("shared_move"))}
         n = next((n for n in network if n["address"] == target), None)
         if n is None or not n.get("key"):
             return None
@@ -269,8 +271,8 @@ class GetMixin:
                     plugin = next((m for m in self.window.manufacturers if m.key == mfr), None)
                     on, note = puts_on(plugin, path) if plugin is not None else ([], "")
                     whole = plugin is None or not plugin.patch_only(path)
-                    note = " ".join(n for n in (note, notes(got, plugin, path, bool(t["project"]))) if n)
-            if not whole:       # nothing to move a project's changes onto
+                    note = " ".join(n for n in (note, notes(got, plugin, path, bool(t["project"]) and not t.get("multi"))) if n)
+            if not whole and not t.get("multi"):    # nothing to move a project's changes onto
                 t = dict(t, project=False)
             post(self._sg_done, run, t, path, then, on, note)
         except big_download.Cancelled:

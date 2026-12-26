@@ -21,6 +21,7 @@ import os
 import shutil
 import sys
 
+from ...core import block_reasons
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
 from ..jjp import block_modes as BM
@@ -50,10 +51,12 @@ FORM_GROUPS = (
     # PAD-2367: a mode for a set of the game's own modes, its board, and rows on PAD's settings page
     ("Wizard mode", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds")),
     # PAD-2367: a game that is one mode, picked with the flippers in attract, and its table of best totals
-    ("Challenge game and score table", ("game_over", "score_table", "score_table_title", "score_table_at",
-                                        "score_table_picture", "score_table_picture_at", "score_table_panel_color",
-                                        "score_table_title_color", "score_table_line_color", "score_table_font_title",
-                                        "score_table_font_line", "score_table_every", "score_table_seconds")),
+    ("Challenge game", ("game_over",)),
+    # PAD-2491: with no game type too, of the mode's best runs in any game
+    ("High score table", ("score_table", "score_table_title", "score_table_at", "score_table_picture",
+                          "score_table_picture_at", "score_table_panel_color", "score_table_title_color",
+                          "score_table_line_color", "score_table_font_title", "score_table_font_line",
+                          "score_table_every", "score_table_seconds")),
     ("Operator settings", ("setting",)),
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
@@ -322,7 +325,7 @@ def blocks_names(port, folder):
         extra["light"] = importlib.import_module("pinball_decryptor.plugins.stern.block_modes").show_choices()
     if port.get("game_shows"):
         extra["game_shows"] = [{"name": n, "kind": "game"} for n in sorted(port["game_shows"])]
-    return {**extra, "kit": "pb", "shots": names_for(port, "switches"), "lamps": lamps,
+    names = {**extra, "kit": "pb", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse"),
             "holds": [ms().token(c) for c in port.get("coil_holds") or ()],
             "played": sorted(port.get("game_mode_addr") or ()),
@@ -331,6 +334,7 @@ def blocks_names(port, folder):
             "strips": lamp_strips(lamps), "has": mk().pb().catalogue(port),
             # PAD-2038: the game's modes a mode may run in the place of (When the game starts one of its modes)
             "places": [{"id": i, "name": n} for i, n in enumerate(mk().pb().places(port))]}
+    return block_reasons.explain(names, port, "pb", mk().pb().jb())       # PAD-2369: each left-out block's reason
 
 
 def read_mode(label, fn):

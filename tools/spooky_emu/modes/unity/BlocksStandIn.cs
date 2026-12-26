@@ -75,6 +75,27 @@ class StandIn : IBlocksHost {
     public void Heard(IBMode m, bool on) { Log(m.BName + ": the game's sounds " + (on ? "on" : "off")); }
     public void Duck(IBMode m, int keep) { Log(m.BName + ": music dips to " + keep + "%"); }
     public long AllPlayed(IBMode m) { return 0; }
+    // PAD-2369
+    public bool Video;
+    readonly List<KeyValuePair<Action, double>> later = new List<KeyValuePair<Action, double>>();
+    public void OnlineAdd(IBMode m, string count, long n) { Log(m.BName + ": online " + count + " +" + n); }
+    public void Flippers() { Log("FLIPPERS " + (P.FlippersOff() ? "off" : "on")); }
+    public bool VideoPlaying() { return Video; }
+    public void MenuHold(IBMode m, bool on) { Log("HOLD " + (on ? "on" : "off")); }
+    public void Clip(IBMode m, string file, bool loop) {
+        later.Clear();
+        if (file != null && !loop) later.Add(new KeyValuePair<Action, double>(P.ClipOver, SMode.Now + 1.0));
+    }
+    public Action GameShow(IBMode m, string name, Action over) {
+        var k = new KeyValuePair<Action, double>(over, SMode.Now + 1.0);
+        later.Add(k);
+        return () => later.Remove(k);
+    }
+    public void View() {
+        var v = P.MenuView();
+        if (v != null) Log("MENU " + v.Title + " | " + string.Join(" | ", v.Rows.Select(r => (r.Value ? "*" : "") + r.Key).ToArray()) + " | " + v.Secs + " s");
+        if (P.Gauge != null) Log("GAUGE " + P.Gauge.Lit + " of " + P.Gauge.Pips + " " + P.Gauge.Rgb.ToString("x6"));
+    }
 
     public void StartMode(SMode m) {
         if (m.Running) return;
@@ -94,6 +115,7 @@ class StandIn : IBlocksHost {
 
     public void Switch(string name) {
         if (!BallLive) return;
+        if (P.MenuTakes(name)) { Log("BUTTON " + name + (P.MenuDown(name) ? " hidden" : " seen")); View(); return; }     // PAD-2369
         var ran = new HashSet<IBMode>(Modes.Where(x => x.Running).Cast<IBMode>());
         foreach (var m in Modes)
             if (m.Running && m.Shots.Contains(name)) {
@@ -108,6 +130,7 @@ class StandIn : IBlocksHost {
     public void Frame() {
         foreach (var m in Modes) if (m.Running && m.EndsAt > 0 && SMode.Now >= m.EndsAt) StopMode(m, "time ran out");
         foreach (var h in held.Where(x => x.Value <= SMode.Now).ToList()) { held.Remove(h); Log("let go of " + h.Key); }
+        foreach (var k in later.Where(x => x.Value <= SMode.Now).ToList()) { later.Remove(k); k.Key(); }     // PAD-2369
         P.Tick();
     }
 
@@ -154,6 +177,17 @@ static class Program {
         g.Wait(0.5);
         foreach (var w in args.Skip(2)) {
             if (w.StartsWith("wait:")) { g.Wait(double.Parse(w.Substring(5), CultureInfo.InvariantCulture)); continue; }
+            if (w == "view") { g.View(); continue; }                 // PAD-2369
+            if (w.StartsWith("video:")) {                            // PAD-2369: video:on, or video:<won 0|1>:<score>:<paid>
+                var q = w.Split(':');
+                g.Video = q[1] == "on";
+                if (!g.Video) foreach (var m in g.Modes.Where(x => x.Running && x.Blk != null).ToList()) {
+                    g.P.VideoDone(m, q[1] == "1", long.Parse(q[2]), long.Parse(q[3]));
+                    g.StopMode(m, q[1] == "1" ? "won" : "lost");
+                }
+                g.Wait(0.2);
+                continue;
+            }
             if (w == "drain") {
                 g.InPlay--;
                 if (g.InPlay <= 0) { g.Wait(0.2); g.BallEnd(); }

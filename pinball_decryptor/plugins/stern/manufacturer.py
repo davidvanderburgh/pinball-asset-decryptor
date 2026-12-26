@@ -129,8 +129,17 @@ def _card_print(path):
     return card_print(path)
 
 
+def _judge_print(info):
+    """A remembered card print, by the stock table this version ships."""
+    # parity: the stock table holds Stern's releases, so another maker's print has nothing to be judged by
+    if info.get("manufacturer") not in (None, "", "stern"):
+        return info
+    from .stock_prints import judge_print
+    return judge_print(info)
+
+
 def _spike2_off_stock(assets_dir):
-    """What a Spike 2 project's extract holds that the official card
+    """What a Spike project's extract holds that the official card
     doesn't (PAD-427), as ``(words, files)``; ``None`` without a record."""
     from .stock_prints import off_stock_words, project_off_stock
     got = project_off_stock(assets_dir)
@@ -139,6 +148,7 @@ def _spike2_off_stock(assets_dir):
 
 from ...core import lineage as _lineage  # noqa: E402
 _lineage.register_printer(_card_print)
+_lineage.register_judge(_judge_print)
 _lineage.register_off_stock(_spike2_off_stock)
 
 # the Select card tab's Existing extraction box checks a name-and-size match by content
@@ -296,6 +306,7 @@ _CAPTURE_ERAS = ("whitestar", "sam")
 _SAM_CAPS = Capabilities(
     extract=True,
     capture=True,
+    emulate_sam=True,       # PAD-2512: the game plays in PinMAME
     write=True,
     modpack=True,
     mod_transfer=True,
@@ -933,12 +944,14 @@ class SternManufacturer(Manufacturer):
         from . import video_sizes
         return video_sizes.frame_units
 
+    @property
+    def VIDEO_UNLISTED_SLOT_SIZE(self):
+        """Spike 3 also plays clips outside its scenes (a Godot pack's), at a size the scenes don't give (PAD-2508)."""
+        # parity: only Spike 3 games play clips that no scene holds
+        return self._era != "spike3"
+
     def video_players(self, assets_dir):
-        """Spike 2: the scenes' video players (plugins/stern/video_sizes.py);
-        Spike 3 keeps every clip at its slot's size."""
-        # parity: this reads the players in Spike 2's scene files; nothing reads the ones in Spike 3's Godot scenes yet
-        if self._era == "spike3":
-            return None
+        """Spike 2 and Spike 3: the scenes' video players (plugins/stern/video_sizes.py)."""
         from . import video_sizes
         return video_sizes.player_zooms(assets_dir)
 
@@ -1398,7 +1411,7 @@ class SternManufacturer(Manufacturer):
             # cards by it (PAD-427)
             _lineage.remember_print(path, {
                 "print": got["print"], "sidx": got["sidx"],
-                "label": got["label"],
+                "label": got["label"], "board": got["board"],
                 "official": got["status"] == "official"})
         return got
 
@@ -1562,13 +1575,13 @@ class SternManufacturer(Manufacturer):
 
     def stock_clips(self, assets_dir, card, rels, out_dir, cancel=None):
         # PAD-2342: the original halves of a share reel, off the official card
-        if self._era != "spike2":  # parity: only Spike 2 cards have a release table to check a clip against
+        if self._era not in ("spike2", "spike3"):  # parity: Spike 1 and older have no release table to check a clip against
             return {}
         from .stock_clips import stock_clips
         return stock_clips(assets_dir, card, rels, out_dir, cancel=cancel)
 
     def find_stock_card(self, assets_dir, folders):
-        if self._era != "spike2":  # parity: only Spike 2 cards have a release table to check a clip against
+        if self._era not in ("spike2", "spike3"):  # parity: Spike 1 and older have no release table to check a clip against
             return None
         from .stock_clips import find_stock_card
         return find_stock_card(assets_dir, folders)
@@ -1775,9 +1788,11 @@ class SternManufacturer(Manufacturer):
         re-encodes can take.  Only when this computer is known to copy whole
         files (:meth:`_copies_whole_known`), and never on a port
         (card_size.size_fixed), which builds each card at its own size."""
-        if self._era == "spike3":  # parity: dispatch, its card is encrypted and never grows
+        if self._era == "spike3":  # parity: dispatch, its encrypted card has its own room check
             return self._spike3_preflight(original_path, assets_dir)
-        # parity: gap, not ported yet: build pre-flight card check on Spike 1
+        if self._era == "spike1":  # parity: dispatch, its sounds go in one file and its partitions never grow
+            return self._spike1_preflight(original_path, assets_dir, prereqs)
+        # parity: SAM and Whitestar are ROM machines: a build is one file, with no card partition to run out of
         if self._era != "spike2":
             return None
         why = _spike2_spk.not_a_card_words(original_path)     # PAD-1644
@@ -1834,11 +1849,49 @@ class SternManufacturer(Manufacturer):
             return None
         return None
 
+    def refuses_other_game(self, original_path, assets_dir):
+        # parity: another game's card is asked about on the others, Spike 1's numbered sounds would land wrong
+        if self._era != "spike1":
+            return False
+        from . import spike1_room
+        return spike1_room.is_other_game(original_path, assets_dir)
+
+    def _spike1_preflight(self, original_path, assets_dir, prereqs=None):
+        """PAD-2515: a card with no Spike 1 game on it, another game than the project's, or one the
+        project's longer sounds and modes don't fit. ``None`` when it may go on, and when it can't be told.
+        The build checks the converted sounds again before it copies the card (spike1._check_card)."""
+        from . import spike1_room as room, spike1_video_modes
+        from .pipeline import _not_a_card
+        try:
+            sounds, unmeasured = room.assigned_sounds(assets_dir) if assets_dir else ([], 0)
+            try:
+                modes = bool(assets_dir and spike1_video_modes.plan(original_path, assets_dir))
+            except spike1_video_modes.Spike1VideoModeError:
+                modes = False               # the build says why
+            why = room.check(original_path, assets_dir, sounds, modes, at_least=bool(unmeasured))
+            if not why:
+                return None
+            if not room.too_big(why):
+                return _not_a_card(original_path, why)
+            if self._copies_whole_known(prereqs) is False or not room.can_grow():
+                return None                 # nothing goes on longer here: the build cuts the sounds
+            return why
+        except Exception:  # noqa: BLE001 - the build's own check decides
+            return None
+
     def _spike3_preflight(self, original_path, assets_dir):
-        """PAD-2380: the assigned videos, at the fewest bytes each can take, against the room
+        """PAD-2509: the bigger SD card the build is asked for, when this card or this computer
+        can't do it. Then PAD-2380: the assigned videos, at the fewest bytes each can take, against the room
         on a Spike 3 card's games partition. ``None`` when they fit, and when it can't be
         told (no key for this card: the build says that itself). The build measures every
         file it writes before it copies the card (spike3_write._check_room)."""
+        from . import spike3_card_size as _s3cs
+        try:
+            _s3cs.preflight(original_path, None)
+        except _s3cs.CardSizeError as e:
+            return str(e)
+        except OSError:
+            return None  # an unreadable original: the build says so itself
         if not assets_dir:
             return None
         try:
@@ -1854,12 +1907,14 @@ class SternManufacturer(Manufacturer):
                 sure = [(rel, n) for _f, rel, n in clips]
                 # with every unsettled clip at its full size it fits: no probe
                 if not spike3_room.check(
-                        reader, sure + [(rel, n) for _f, rel, _s, _y, n in maybe]):
+                        reader, sure + [(rel, n) for _f, rel, _s, _y, n in maybe],
+                        original=original_path):
                     return None
                 settled = self._settle_floor(maybe)
                 return spike3_room.check(
                     reader, sure + [(rel, n) for _f, rel, n in settled],
-                    at_least=bool(uncounted or len(maybe) > len(settled))) or None
+                    at_least=bool(uncounted or len(maybe) > len(settled)),
+                    original=original_path) or None
             finally:
                 vol.close()
         except Exception:  # noqa: BLE001 - the build's own check decides

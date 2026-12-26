@@ -39,6 +39,8 @@ TICKED = {"colour_blind": "red_green"}
 FIXED = {
     "handicap": "Makes custom modes easier or harder for each player. Plus is easier, minus is harder.",
     "coop": "Makes games of 2 to 4 players a team game: everyone together, or players 1 and 3 against 2 and 4.",
+    "idle_pause": "Holds your custom modes' timers when nobody hits a switch for 6 seconds. They run again when the "
+                  "ball is played. The game's own timers keep running.",
 }
 
 

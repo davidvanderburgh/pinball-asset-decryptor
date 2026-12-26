@@ -156,3 +156,8 @@ Every failure ends on the newest stock folder, exactly as the machine would boot
 4. To leave: Version Select another version (and Delete 9.xxxx and its builds 9.xxxx1...).
    Install a Dutch Pinball update while running the STOCK build: the update copies the
    running version's assets into the new version, and a mod's would come along.
+
+## The network at the menu (PAD-2500)
+
+On. The machine image (TBL 1.13) starts `NetworkManager`, `sshd` and `avahi-daemon` in `multi-user.target`, wired and
+saved Wi-Fi, apart from the login that shows the menu.

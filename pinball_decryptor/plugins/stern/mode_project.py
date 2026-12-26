@@ -2619,6 +2619,10 @@ STACK_BALLS_PROVEN = frozenset({
     "star_wars_elg-1.10/spike3",         # PAD-1285 2026-11-14 stackmb (Spike 3 rig slot 86, hidden, muted): the game's own Death Star multiball held a stack no mode back twice (a multiball is running); two drains later it started on its trigger
     "star_wars_2025_pro-0.84/spike3",    # PAD-1291 2026-11-15 stackmb (Spike 3 rig slot 240, hidden, muted): six centre (jump) ramp shots started the game's own 2-ball multiball; a stack no mode was held back (a multiball is running) and started on its trigger after the drain to one ball
     "star_wars_2025_pro-0.98/spike3",    # PAD-2204 2026-12-19 stackmb (hidden, muted): a stack no mode was held back (a multiball is running), then started on its trigger and ended on its clock
+    # PAD-2505 2026-12-26 partsproof.sh (Spike 3 rig, stock cards, hidden, muted): one of the game's own multiballs,
+    # started by its rule, held a stack no mode back ("a multiball is running"), and it started once one ball was left
+    "ac_dc_remastered-0.87/spike3", "fallout_le-0.83/spike3", "pokemon_le-0.88/spike3", "pokemon_pro-0.88/spike3",
+    "star_wars_2025_le-0.98/spike3", "transformers_mtmte_le-1.00/spike3", "walking_dead_remastered_le-0.95/spike3",
 })
 
 
@@ -3487,7 +3491,7 @@ def profile_from_port(path):
     elif not measured.get("clip_proven"):
         no("clip", "A clip added to %(label)s's video bank has not been seen on the screen in "
                    "the emulator yet.")
-    # parity: Spike 3 carries a mode's own sounds only on titles whose spare sounds are measured
+    # parity: every Spike 3 title's newest build carries them (PAD-2505); an older build says so until it is measured
     if arch == "a64" and not end_sound_carried(game, version, arch):
         # PAD-1296: spike3_modes appends a mode's own sounds to the card's image.bin, swapped in on carriers
         no("own_sound", "The app has not found spare sounds on %(label)s to carry a sound of the mode's own "
@@ -3911,6 +3915,12 @@ LAMPS_PROVEN = frozenset((
     "avengers_infinity_le-1.12",
     "king_kong_le-1.00", "king_kong_le-1.01", "king_kong_pro-1.01", "avengers_infinity_pro-1.12", "metallica_spike-1.05",
     "dungeons_and_dragons_le-1.11", "dungeons_and_dragons_pro-1.11",
+    # PAD-2505 2026-12-26 partsproof.sh (Spike 3 rig, stock cards, hidden, muted), read off the node boards' own bytes
+    # (dump/padled): while the mode ran every named insert pulsed in its colour and the inserts at the lit shots
+    # blinked in theirs (s3ties.py has which insert is at which shot); they went back to the game at its end
+    "ac_dc_remastered-0.87/spike3", "fallout_le-0.83/spike3", "pokemon_le-0.88/spike3", "pokemon_pro-0.88/spike3",
+    "star_wars_2025_le-0.98/spike3", "star_wars_2025_pro-0.98/spike3", "transformers_mtmte_le-1.00/spike3",
+    "walking_dead_remastered_le-0.95/spike3",
 ))
 
 

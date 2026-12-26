@@ -1,8 +1,9 @@
 """Patch the extracted Spike 1 game so the emulator can boot it to a playable state.
 
-Two title-agnostic, symbol-resolved patches (see each function):
+Title-agnostic, symbol-resolved patches (see each function):
 
   * ``patch_line_frequency`` — the mains line-frequency self-test (below).
+  * ``patch_power_loss`` — the "mains just dropped" flag, never set here.
   * ``patch_node_status`` — make each playfield node reach the READY status the
     boot's node gate waits for, so the game leaves "LOCATING NODE BOARDS" and
     starts scanning switches / driving lamps + coils.
@@ -19,8 +20,8 @@ directly, at the one function every consumer goes through:
     sys_line_status_get_operating_frequency_pdi(unsigned& freq, bool& spoofed)
 
 Its whole body is replaced with a 6-instruction stub that reports **60 Hz, not
-spoofed, valid** — which makes the factory self-test accept the line AND stops
-``power_loss_thread`` ever flagging a loss, with correct behaviour (a real 60 Hz
+spoofed, valid** — which makes the factory self-test accept the line, with
+correct behaviour (a real 60 Hz
 reading feeds the game's coil timing).  The patch is:
 
   * **symbol-based** — the address differs per title, so we resolve it from the
@@ -226,6 +227,40 @@ def patch_line_frequency(path):
     return "patched"
 
 
+# ---- mains power-loss flag -------------------------------------------------
+# ``power_loss_thread`` reads the raw edge timing (``ADC_GetLineFrequency``), not
+# the function stubbed above, so a gap in the emulated wave as the game loads
+# raises its "power loss in progress" flag on some boots.  While it is up the
+# lamp sender sends every LED as 0: the whole playfield stays dark (PAD-2513).
+# The flag's getter is the same three instructions on every title; only where
+# the flag sits in its struct (the ldrb's offset) differs.
+POWER_LOSS_SYMBOL = "sys_line_status_get_power_loss_in_progress_pdi"
+_POWER_LOSS_STOCK = (0xE59F3004, 0xE5D30000, 0xE12FFF1E)
+
+
+def patch_power_loss(path):
+    """Make the game's "power loss in progress" getter always answer no.
+    Returns 'patched', 'already', 'absent' (no such function), or 'unknown'
+    (code it doesn't know, left alone: the game still boots, so the patches
+    the boot needs must go on)."""
+    with open(path, "rb") as f:
+        data = bytearray(f.read())
+    elf = _Elf(bytes(data))
+    cands = sorted(v for n, v in elf.syms.items() if POWER_LOSS_SYMBOL in n)
+    if not cands:
+        return "absent"
+    off = _file_offset(elf, cands[0])
+    if bytes(data[off:off + len(READY_STUB)]) == READY_STUB:
+        return "already"
+    ldr, ldrb, ret = struct.unpack_from("<3I", data, off)
+    if (ldr, ldrb & 0xFFFFF000, ret) != _POWER_LOSS_STOCK:
+        return "unknown"
+    data[off:off + len(READY_STUB)] = READY_STUB
+    with open(path, "wb") as f:
+        f.write(data)
+    return "patched"
+
+
 def patch_node_status(path):
     """Make the 'node present' status of ``node_bus_update_node_status`` report
     the READY value 2 instead of 4, so the boot's node gate is satisfied.  Returns
@@ -299,7 +334,7 @@ def patch_node_ready(path):
     return "patched"
 
 
-#: The four patches above all resolve symbols of the 2015-2016 framework.  An
+#: The patches above all resolve symbols of the 2015-2016 framework.  An
 #: EARLY card's firmware (the 2012 home models, PAD-101) has none of them — no
 #: line-frequency self-test to spoof, no node status gate, no in-game node
 #: flashing.  It has ONE wall of its own instead (below).
@@ -404,11 +439,12 @@ def main(argv=None):
                   "amp-rate-assert=%s" % ar)
             return 0
         lf = patch_line_frequency(argv[0])
+        pl = patch_power_loss(argv[0])
         ns = patch_node_status(argv[0])
         nr = patch_node_ready(argv[0])
         rr = patch_registered_return(argv[0])
-        print("line-freq=%s node-status=%s no-flash=%s registered-return=%s"
-              % (lf, ns, nr, rr))
+        print("line-freq=%s power-loss=%s node-status=%s no-flash=%s "
+              "registered-return=%s" % (lf, pl, ns, nr, rr))
     except Exception as exc:                               # noqa: BLE001
         print("s1patch: %s" % exc, file=sys.stderr)
         return 1

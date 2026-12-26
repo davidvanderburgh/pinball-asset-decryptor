@@ -390,17 +390,20 @@ def _stock_known(reader, found, todo):
         return {}
     try:
         from . import stock_prints as sp
-        release = sp.release_for(found.get("sidx_path") or "")
+        name = found.get("sidx_path") or ""
+        if not sp.releases_named(name):
+            return {}
+        manifest = sidx_mod.manifest_files(reader.read_file_bytes(node))
+        release = sp.release_for(name, paths=manifest)
         vids = sp.video_set(release)
         if vids is None:
             return {}
-        manifest = sidx_mod.manifest_files(reader.read_file_bytes(node))
     except Exception:                                   # noqa: BLE001
         return {}
     files = release.get("files") or {}
     known = {}
     for fpath, nd in todo:
-        rel = fpath.lstrip("/")
+        rel = sp._image0_path(fpath)
         rec, want = manifest.get(rel), files.get(rel)
         if (rec and want and rec[0] == want[0] == nd["size"]
                 and rec[1][:sp.FILE_DIGITS] == want[1]):

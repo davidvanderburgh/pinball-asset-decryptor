@@ -238,3 +238,93 @@ def test_the_page_offers_new_video_mode_where_the_runtime_plays_one():
     with open(js, encoding="utf-8") as f:
         line = next(x for x in f if "<${SpkNewVideo}" in x)
     assert all('"%s"' % ns in line for ns in ("spk", "pb", "bof", "apm", "dpm"))
+
+
+# ------------------------------------------------------------ our own clip reader on a game with the real procgame.dmd
+class _Cap(object):
+    """A 4-frame, 10 a second film of 8x6."""
+    made = []
+
+    def __init__(self, path):
+        self.n, self.released = 0, False
+        self.made.append(self)
+
+    def isOpened(self):
+        return True
+
+    def get(self, what):
+        return {"w": 8, "h": 6, "fps": 10.0, "n": 4}[what]
+
+    def grab(self):
+        self.n += 1
+        return self.n <= 4
+
+    def retrieve(self):
+        n = self.n
+        return True, type("Px", (), {"ctypes": type("C", (), {"data_as": lambda s, t: n})(), "strides": (24, 3, 1)})()
+
+    def release(self):
+        self.released = True
+
+
+@pytest.fixture
+def reader(monkeypatch):
+    import types
+    monkeypatch.syspath_prepend(os.path.join(REPO, "tools", "spooky_emu", "modes", "proc"))
+    import padvideo_proc as PV
+    shown, now = [], [100.0]
+    cv2, sdl2, ext = types.ModuleType("cv2"), types.ModuleType("sdl2"), types.ModuleType("sdl2.ext")
+    for k, v in (("WIDTH", "w"), ("HEIGHT", "h")):
+        setattr(cv2, "CAP_PROP_FRAME_" + k, v)
+    cv2.CAP_PROP_FPS, cv2.CAP_PROP_FRAME_COUNT, cv2.VideoCapture = "fps", "n", _Cap
+    sdl2.SDL_CreateTexture = lambda *a: "texture"
+    sdl2.SDL_PIXELFORMAT_BGR24, sdl2.SDL_TEXTUREACCESS_STREAMING = 1, 1
+    sdl2.SDL_UpdateTexture = lambda tex, rect, px, pitch: shown.append((px, pitch))
+    ext.TextureSprite, sdl2.ext = (lambda t: ("sprite", t)), ext
+    man = types.ModuleType("procgame.dmd.sdl2_displaymanager")
+    man.sdl2_DisplayManager = type("DM", (), {"inst": staticmethod(lambda: type("I", (), {"texture_renderer": "r"})())})
+    for name, mod in (("cv2", cv2), ("sdl2", sdl2), ("sdl2.ext", ext), ("procgame", types.ModuleType("procgame")),
+                      ("procgame.dmd", types.ModuleType("procgame.dmd")), ("procgame.dmd.sdl2_displaymanager", man)):
+        monkeypatch.setitem(sys.modules, name, mod)
+    monkeypatch.setattr(PV, "time", type("T", (), {"time": staticmethod(lambda: now[0])}))
+    _Cap.made = []
+
+    def theirs(self, **k):
+        raise AssertionError("the game's own player was used")
+    dmd = type("Dmd", (), {"Layer": type("Layer", (), {"__init__": lambda self, opaque=False: setattr(self, "opaque", opaque)}),
+                           "Frame": type("Frame", (), {"__init__": lambda self, w, h: None}), "MovieLayer": theirs})()
+    return PV, dmd, shown, now
+
+
+def test_our_clip_is_never_given_to_the_players_the_game_shares(reader):
+    PV, dmd, shown, now = reader
+    v, told = PV.movie(dmd, "a.mp4", opaque=True), []
+    v.add_frame_listener(-1, lambda: told.append(1))
+    assert (v.get_width(), v.get_height(), v.frame_count, v.duration, v.opaque) == (8, 6, 4, 0.4, True)
+    for t, frame in ((0, 1), (0.05, 1), (0.21, 3), (0.31, 4)):          # by the clock, a frame skipped where one is due
+        now[0] = 100.0 + t
+        assert v.next_frame() is v.frame and shown[-1] == (frame, 24)
+    now[0] = 101.0
+    assert v.next_frame() is v.frame and v.next_frame() is v.frame      # past its end the last frame stays up
+    assert told == [1] and _Cap.made[0].released and v.frame_pointer >= v.frame_count - 1
+
+
+def test_our_looped_clip_starts_again_and_a_late_one_catches_up_slowly(reader):
+    PV, dmd, shown, now = reader
+    v = PV.movie(dmd, "a.mp4", repeat=True)
+    v.next_frame()
+    now[0] = 900.0                                                      # the game stood still for minutes
+    v.next_frame()
+    assert _Cap.made[0].n <= 1 + PV.CLIP_CATCH_UP and len(_Cap.made) == 2
+    v.next_frame()
+    assert shown[-1][0] == 1 and v.frame_pointer == 1
+
+
+def test_a_game_with_no_opencv_keeps_its_own_player(reader, monkeypatch):
+    PV, dmd, shown, now = reader
+    monkeypatch.setitem(sys.modules, "cv2", None)
+    lines = []
+    type(dmd).MovieLayer = lambda self, **k: k
+    assert PV.movie(dmd, "a.mp4", repeat=True, log=lines.append) == {
+        "opaque": False, "hold": True, "repeat": True, "movie_file_path": "a.mp4"}
+    assert "the game's own player shows it" in lines[0]

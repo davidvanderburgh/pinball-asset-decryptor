@@ -3128,7 +3128,7 @@ def _attract_class(base):
                     f.draw(black, text, int((W - tw) / 2), int(y + k * lh + (lh - th) / 2), c[:3], None, font_size=size)
                 return dmd.FrameLayer(opaque=True, frame=black)
             if it["kind"] == 1:
-                v = dmd.MovieLayer(opaque=False, hold=True, repeat=False, movie_file_path=path)
+                v = PV.movie(dmd, path, log=log)
                 self.clip = v
                 top = self.place(dmd, v, W, H, v.get_width(), v.get_height())
             else:
@@ -5119,7 +5119,7 @@ def _runtime_class(base):
             m["media_layers"] = out or None
 
         def _pad_movie(self, dmd, path, loop, at):
-            v = dmd.MovieLayer(opaque=False, hold=True, repeat=loop, movie_file_path=path)
+            v = PV.movie(dmd, path, repeat=loop, log=log)
             sw, sh = _display_size(self.game)[0], _display_size(self.game)[1]
             return self._pad_place(dmd, v, at, sw, sh, v.get_width(), v.get_height())
 

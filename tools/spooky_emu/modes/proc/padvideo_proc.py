@@ -97,6 +97,106 @@ def library(pad_dir):
     return _LIB[0]
 
 
+#: one clip step decodes at most this many frames: a slow machine shows the clip slower, never the game
+CLIP_CATCH_UP = 4
+
+
+def own_movie(dmd, path, repeat=False, opaque=False):
+    """A MovieLayer for procgame.dmd that reads the file itself.  The game's own plays every movie through one child
+    process (Rick and Morty's NXPVideoController); a clip of ours opened as the game opens one of its own (TILT) kills
+    that child and the game waits on it for good (PAD-2492).  Raises where the game has no OpenCV or no SDL2 screen."""
+    import cv2
+    import sdl2
+    import sdl2.ext
+    from procgame.dmd.sdl2_displaymanager import sdl2_DisplayManager
+    prop = lambda new, old: getattr(cv2, new) if hasattr(cv2, new) else getattr(cv2.cv, old)
+    cap = cv2.VideoCapture(path)
+    w = int(cap.get(prop("CAP_PROP_FRAME_WIDTH", "CV_CAP_PROP_FRAME_WIDTH")))
+    h = int(cap.get(prop("CAP_PROP_FRAME_HEIGHT", "CV_CAP_PROP_FRAME_HEIGHT")))
+    rate = float(cap.get(prop("CAP_PROP_FPS", "CV_CAP_PROP_FPS")) or 0)
+    count = int(cap.get(prop("CAP_PROP_FRAME_COUNT", "CV_CAP_PROP_FRAME_COUNT")) or 0)
+    if not cap.isOpened() or w < 1 or h < 1:
+        raise IOError("%s does not open" % os.path.basename(path))
+    if not 1.0 <= rate <= 240.0:
+        rate = 30.0
+    dm = sdl2_DisplayManager.inst()
+    tr = getattr(dm, "texture_renderer", None)
+    ren = getattr(tr, "sdlrenderer", None) or getattr(tr, "renderer", None) or tr
+    tex = sdl2.SDL_CreateTexture(ren, sdl2.SDL_PIXELFORMAT_BGR24, sdl2.SDL_TEXTUREACCESS_STREAMING, w, h)
+    if not tex:
+        raise RuntimeError("SDL_CreateTexture: %s" % sdl2.SDL_GetError())
+
+    class OwnMovie(dmd.Layer):
+        def __init__(self):
+            dmd.Layer.__init__(self, opaque)
+            self.cap, self.width, self.height, self.fps = cap, w, h, rate
+            self.hold, self.repeat, self.frame_count = True, repeat, count
+            self.duration = count / rate
+            self.frame_pointer, self.since, self.listeners, self.over = 0, None, [], False
+            self.frame = dmd.Frame(w, h)
+            self.frame.pySurface = sdl2.ext.TextureSprite(tex.contents if hasattr(tex, "contents") else tex)
+
+        def get_width(self):
+            return self.width
+
+        def get_height(self):
+            return self.height
+
+        def add_frame_listener(self, _index, fn, *_args):
+            """Only the end is told (-1)."""
+            self.listeners.append(fn)
+
+        def reset(self):
+            """The game resets a layer it takes off and on: a clip goes on where it is."""
+
+        def ended(self):
+            if self.repeat and self.frame_pointer:      # read again from its first frame
+                self.cap.release()
+                self.cap = cv2.VideoCapture(path)
+                self.frame_pointer, self.since = 0, time.time()
+                return
+            self.over, self.frame_count = True, max(1, self.frame_pointer)
+            self.cap.release()
+            for fn in self.listeners:
+                fn()
+
+        def next_frame(self):
+            now = time.time()
+            if self.since is None:
+                self.since = now
+            if not self.over:
+                behind = int((now - self.since) * self.fps) + 1 - self.frame_pointer
+                if behind > CLIP_CATCH_UP:
+                    self.since += (behind - CLIP_CATCH_UP) / self.fps
+                    behind = CLIP_CATCH_UP
+                got = False
+                for _ in range(behind):
+                    if not self.cap.grab():
+                        self.ended()
+                        break
+                    got = True
+                    self.frame_pointer += 1
+                if got and not self.over and self.frame_pointer:
+                    ok, px = self.cap.retrieve()
+                    if ok:
+                        sdl2.SDL_UpdateTexture(tex, None, px.ctypes.data_as(ctypes.c_void_p), int(px.strides[0]))
+            return self.frame
+    return OwnMovie()
+
+
+def movie(dmd, path, repeat=False, opaque=False, log=None):
+    """A clip of ours on *dmd*'s screen: our own reader on a game with the real procgame.dmd, else the stand-in's
+    (padapiav.py and padmodes_dp.py have fit_layer) or the game's MovieLayer."""
+    if not hasattr(dmd, "fit_layer"):
+        try:
+            return own_movie(dmd, path, repeat, opaque)
+        except Exception:
+            if log is not None:
+                log("clip %s: the game's own player shows it (%s)" % (
+                    os.path.basename(path), traceback.format_exc().strip().splitlines()[-1]))
+    return dmd.MovieLayer(opaque=opaque, hold=True, repeat=repeat, movie_file_path=path)
+
+
 class Gate(object):
     """The game's coil calls held back while a play holds the ball: each driver class's pulse, patter, schedule and
     enable replaced by one that keeps the call (the last per coil) and drops it; disable still goes."""
@@ -601,7 +701,7 @@ class Play(object):
     def play_clip(self, f):
         from procgame import dmd
         try:
-            ml = dmd.MovieLayer(opaque=True, hold=True, repeat=False, movie_file_path=os.path.join(self.m["dir"], f))
+            ml = movie(dmd, os.path.join(self.m["dir"], f), opaque=True, log=self.log)
             play = self
 
             def ended(*a, **k):

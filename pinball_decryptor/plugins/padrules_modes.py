@@ -37,18 +37,30 @@ MAKERS = {
             "cap": "pedretti_modes", "cards": (".zip", ".code")},
 }
 
+#: a rules-engine game on another maker's page: Alice's Adventures in Wonderland on Dutch Pinball's (PAD-2516),
+#: whose module (plugins/proc_modes.py) hands over to this one's for that title. Same mode folders as the page's.
+JOINED = {
+    "aaiw": {"name": "Dutch Pinball", "folder": "dp_modes", "env": "PAD_DP_MODES_DIR",
+             "tools": ("dp_emu", "modes"), "module": "mkaaiwmodes.py", "library": r"D:\Pinball\images\Dutch Pinball",
+             "cap": "dp_modes", "cards": (".img",)},
+}
+
 _MODS = {}
+
+
+def _info(key):
+    return MAKERS.get(key) or JOINED.get(key)
 
 
 def tools_dir(key="s1m"):
     """The platform's tools folder, from this file (a checkout or the installed app alike)."""
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    return os.path.join(root, "tools", *MAKERS[key]["tools"])
+    return os.path.join(root, "tools", *_info(key)["tools"])
 
 
 def maker(key):
     """Spooky's tab module for *key*'s games, loaded once."""
-    if key not in MAKERS:
+    if not _info(key):
         raise ValueError("no custom modes for %r" % key)
     if key not in _MODS:
         mod = copy_of(_SM, "%s._padrules_%s" % (_SM.__package__, key))
@@ -58,7 +70,7 @@ def maker(key):
 
 
 def _adapt(M, key):
-    info = MAKERS[key]
+    info = _info(key)
     M.MAKER = key
     M.MAKER_NAME = info["name"]
     M.LIBRARY = info["library"]

@@ -73,6 +73,13 @@ def ms():
     return rules().mk()
 
 
+def __getattr__(name):
+    """Everything else is mkspkmodes': the mode keys and their kinds (the Modes tab's module calls them here)."""
+    if name.startswith("__"):
+        raise AttributeError(name)
+    return getattr(ms(), name)
+
+
 class Refused(Exception):
     """Modes that cannot go on this game, in words for the person."""
 

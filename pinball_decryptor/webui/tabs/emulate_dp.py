@@ -268,6 +268,21 @@ class EmulateDPTab(RigTabMixin, TabService):
 
     launch_file = launch_update             # the Modes tab's Try it calls launch_file
 
+    def launch_modes(self, img, pad_overlay):
+        """Start the rig on the disk image *img* alone with the mode folder *pad_overlay* played in the game
+        (PAD-2516: Alice's Adventures in Wonderland has no update zip to lay over it)."""
+        if not img or self._busy:
+            return False
+        self._pad_overlay = pad_overlay
+        self.dp_emulate_img_var.set(img)
+        self.dp_emulate_zip_var.set("")
+        self._whole_game = img              # the update picked on Select card is not for this start
+        try:
+            self._start_async()
+        finally:
+            self._pad_overlay = ""
+        return True
+
     # ------------------------------------------------------------------
     # the switch window
     # ------------------------------------------------------------------

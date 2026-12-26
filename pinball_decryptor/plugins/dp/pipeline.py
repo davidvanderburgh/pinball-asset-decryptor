@@ -239,11 +239,15 @@ class AaiwExtractPipeline(BasePipeline):
         # Optional: convert ProRes .mov videos to playable H.264 .mp4.
         if self.convert_video:
             self._set_phase(2)
+            movs = aaiw.movies(self.output_dir)
             aaiw.convert_movs_to_mp4(
                 self.output_dir, log_cb=self._log,
                 progress_cb=self._progress,
                 cancel_cb=lambda: self._cancelled)
             self._check_cancel()
+            from . import alice                         # PAD-2516: Write leaves these out, the game wants the .mov
+            alice.note_movies(self.output_dir, {os.path.splitext(m)[0] + ".mp4"
+                                                for m in movs - aaiw.movies(self.output_dir)})
 
         self._set_phase(3)
         self._log("Generating baseline checksums...", "info")
@@ -254,8 +258,8 @@ class AaiwExtractPipeline(BasePipeline):
             f"Alice's Adventures in Wonderland assets extracted.\n\n"
             f"Output: {self.output_dir}\n"
             f"Files:  {n_ck}\n\n"
-            f"Standard .mp4 / .mov / .wav / .png assets — edit in place. "
-            f"(Re-imaging the SSD to install mods is not yet supported.)")
+            f"Standard .mp4 / .mov / .wav / .png assets. Edit them in place, then "
+            f"use Write to build an update for a USB stick.")
 
 
 # ---------------------------------------------------------------------------
@@ -317,7 +321,8 @@ def _apply_text(self):
 
 #: PAD-2359: said when a direct write has nothing to do, for a project with only these staged
 SSD_ONLY_FILES = ("Write to SSD puts replaced files on the drive, and nothing else. Default settings go on the "
-                  "machine with an update, custom modes with a Multi-boot card.")
+                  "machine with an update, and so do custom modes on Alice's Adventures in Wonderland. The Big "
+                  "Lebowski takes custom modes from a Multi-boot card.")
 
 
 class DpDirectSsdWritePipeline(BasePipeline):
@@ -447,8 +452,7 @@ class TblWritePipeline(BasePipeline):
         if detect_game(self.original_zip) != "tbl":
             raise PipelineError("Detect",
                 f"{os.path.basename(self.original_zip)} is not a TBL update "
-                f"zip. (Write-back is supported for The Big Lebowski only; "
-                f"AAIW SSD re-imaging is out of scope.)")
+                f"zip.")
         if not os.path.isdir(self.assets_dir):
             raise PipelineError("Detect",
                 f"Assets folder not found: {self.assets_dir}")

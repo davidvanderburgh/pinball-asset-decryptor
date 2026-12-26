@@ -237,12 +237,14 @@ per scene.
   with an optional dot-matrix look, and re-encodes back into `.cdmd`.
 - **Alice:** the game disk is rebuilt from the Clonezilla image, with no
   WSL needed. An option converts its ProRes `.mov` videos to H.264 MP4.
+- **Alice's updates:** Write builds a USB update with your changed files
+  and custom modes. To replace a video, extract without the MP4 option.
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
 - **Network (The Big Lebowski):** with Remote access on, the update you
   build lets this PC log in to the machine, Send it later updates and
-  look after its settings and logs. Alice can't take it: it has no update
-  to carry it.
+  look after its settings and logs. Alice can't take it: PAD has no server
+  made for its system.
 - **Practice and accessibility:** hold both flipper buttons in attract to play one
   mode as a practice game. Color-blind insert colors and spoken scores are set up
   on the Modes tab, with their rows on the game's settings page.

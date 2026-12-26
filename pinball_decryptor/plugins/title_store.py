@@ -92,7 +92,7 @@ def practice_menu(key, label, cfg):
     core/practice_layout.py's, in the runtime's own order; *group*: the game's own modes are on the menu too, but only
     the machine knows their names; *why_not*: the sentence for a title with no such menu."""
     SM, port = store(key), store(key).load_port(label) or {}
-    if key in padrules_modes.MAKERS:
+    if key in padrules_modes.MAKERS or port.get("engine") == "padrules":
         # parity: the rules engine those games run has no practice menu
         return "Custom modes on this game have no practice menu, so there is no start menu to change.", [], False
     if "practice" not in form(key, label):

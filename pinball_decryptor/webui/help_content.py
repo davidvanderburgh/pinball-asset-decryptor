@@ -5884,14 +5884,17 @@ def _proc_modes_help(key):
     install = ("**Build** writes the stock game-code file again with your modes in it, under the same name. "
                "Install it the way a stock game-code update installs: on a USB stick in the machine."
                if key == "ap" else
-               "**Build** makes a folder of your modes. On the Multi-boot tab, choose it in the Custom modes row and "
-               "write the card: the game plays your modes from its next start.")
+               "**The Big Lebowski:** **Build** makes a folder of your modes. On the Multi-boot tab, choose it in the "
+               "Custom modes row and write the card: the game plays your modes from its next start.\n\n"
+               "**Alice's Adventures in Wonderland:** build an update on the Write tab. It holds your modes and the files "
+               "you changed. Put it on a USB stick, plug the stick into the machine and switch the machine on. When the "
+               "update is done, switch it off and on once more.")
     return [
         ("What it's for", [
             "Make modes of your own for a %s game. A mode runs inside the game. The game's own switches start "
             "it, and its shots score through the game's own scoring. The game's own sounds announce it. A panel "
-            "in the game's fonts shows its title, its total and its time left over the game's screen. The "
-            "game's own modes can be changed too." % name,
+            "shows its title, its total and its time left over the game's screen. The game's own modes can be "
+            "changed too%s." % (name, "" if key == "ap" else ", on The Big Lebowski"),
         ]),
         ("Which games", lambda: _proc_modes_games(key)),
         ("Making a mode", [
@@ -5921,7 +5924,9 @@ def _proc_modes_help(key):
             "**Try it** starts the stock update in the Emulate tab with your modes in it, without building "
             "anything. Start a game there and make a mode's start shots.",
             install,
-            "To take the modes out, install the stock update again.",
+            "To take the modes out, install the stock update again." + (
+                "" if key == "ap" else " On Alice's Adventures in Wonderland, remove them on the Modes tab and install "
+                "a new update from the Write tab."),
         ]),
     ]
 

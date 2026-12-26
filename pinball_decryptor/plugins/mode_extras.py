@@ -23,6 +23,10 @@ APIAV_CLIPS = ("%s plays its clips in a separate video player that opens each fi
                "pick a different one each time. Replacing a clip still works.")
 APIAV_SOUNDS = ("%s plays its sounds in a separate player that opens each file by itself, so the app cannot pick a "
                 "different one each time. Replacing a sound still works.")
+#: PAD-2516: a game whose modes run on the rules engine beside its program (Alice's Adventures in Wonderland)
+RULES_CLIPS = "%s opens its clips by itself, so the app can't pick a different one each time. Replacing a clip still works."
+RULES_SOUNDS = ("%s plays its music and sounds by itself, so the app can't pick a different one each time. Replacing a "
+                "sound still works.")
 PICKS = "the MUSIC MODE row on PAD's page of the operator menu"
 
 
@@ -98,6 +102,9 @@ def _apiav(port):
 def sounds_refusal(key, label):
     """Why *label*'s game cannot have music modes and sound options, or ``""``."""
     port = module(key).load_port(label) or {}
+    if port.get("engine") == "padrules":
+        # parity: Alice's Adventures in Wonderland plays its music from inside its own program, out of the rules' reach
+        return RULES_SOUNDS % port["title"]
     # parity: the swap is made in procgame's SoundController, and an apiav title does not play through one
     return APIAV_SOUNDS % port.get("title", "This game") if _apiav(port) else ""
 
@@ -117,6 +124,9 @@ def clips_refusal(key, label):
         return CLIPS_NO_TITLE
     CM = module(key)
     port = CM.load_port(label) or {}
+    if port.get("engine") == "padrules":
+        # parity: its clips are opened by the game program, which the rules engine does not steer
+        return RULES_CLIPS % port["title"]
     if key == "ap":
         # parity: Houdini, Oktoberfest and Valhalla draw every animation from png frames, so there is no clip to
         # swap; an apiav title's clips are opened by its player, not by the game's Python

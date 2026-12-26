@@ -61,7 +61,7 @@ class TitleTab(TabService):
                        "has_page": has, "until_card": machine_page.until_card(engine), "modes": len(staged_modes.staged(
                            SM, label, examples=title_store.cap(maker) in staged_modes.PACKS_EXAMPLES))}
                 for o in got["options"]:                    # a build with no mode in it carries only these two
-                    alone = o["key"] in ALONE and maker not in WITH_MODES
+                    alone = o["key"] in ALONE and maker not in WITH_MODES and engine != "padrules"
                     o["note"] = "" if got["modes"] or not o["on"] or alone else NEED_MODE
                 got.update(self.extra(maker, SM, label, cfg, engine))
             except Exception as e:                          # noqa: BLE001 - the tab says it instead of staying blank

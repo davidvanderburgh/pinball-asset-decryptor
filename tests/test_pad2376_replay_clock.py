@@ -96,26 +96,56 @@ def test_a_hold_stops_the_games_clock(waits, tmp_path):
     assert wall > 1500 and abs(game - 400) < 90
 
 
+HIDDEN = r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <stdio.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/syscall.h>
+/* what the envelope does: libc's own functions, looked up past the preload, in the program's call table */
+struct { int (*now)(clockid_t, struct timespec *);
+         int (*nap)(clockid_t, int, const struct timespec *, struct timespec *); } volatile slots = { (void *)1, (void *)1 };
+char room[65536] = { 1 };
+static long long real_ms(void) { struct timespec t; long r;
+    __asm__ volatile("syscall" : "=a"(r) : "0"(228L), "D"(1L), "S"(&t) : "rcx", "r11", "memory");
+    return t.tv_sec * 1000LL + t.tv_nsec / 1000000; }
+int main(void)
+{
+    void *c = dlopen("libc.so.6", RTLD_LAZY);
+    struct timespec t, a, b;
+    long long w;
+    int i;
+    slots.now = dlsym(c, "clock_gettime"); slots.nap = dlsym(c, "clock_nanosleep");
+    for (i = 0; i < 60; i++) usleep(50000);            /* the libraries go on waiting meanwhile */
+    w = real_ms(); slots.now(1, &a); t = a;
+    for (i = 0; i < 400; i++) {
+        t.tv_nsec += 1000000; if (t.tv_nsec > 999999999) { t.tv_nsec -= 1000000000; t.tv_sec++; }
+        slots.nap(1, TIMER_ABSTIME, &t, 0);
+    }
+    slots.now(1, &b);
+    printf("%lld %lld\n", real_ms() - w, (b.tv_sec - a.tv_sec) * 1000LL + (b.tv_nsec - a.tv_nsec) / 1000000);
+    return 0;
+}
+"""
+
+
 @linux
-def test_a_short_nap_ends_in_a_hold_only_where_asked(tmp_path):
-    """PAD_SPEED_NAPS=1 (Jersey Jack): a thread asleep for seconds in a hold ended
-    the game, so naps of up to 100 ms come back after a slice."""
-    src = tmp_path / "nap.c"
-    src.write_text("#include <unistd.h>\n#include <stdio.h>\nint main(void){int i;"
-                   "for(i=0;i<1000;i++){usleep(10000);printf(\"n\\n\");fflush(stdout);}return 0;}\n")
+def test_calls_the_copy_protection_hides_run_on_the_games_clock_too(tmp_path):
+    """Guns N' Roses' millisecond loop reads the time and sleeps through slots its
+    envelope filled straight from libc: at 2x and 4x it kept real time."""
+    (tmp_path / "h.c").write_text(HIDDEN)
     exe = tmp_path / "waitsgame"
-    subprocess.run(["gcc", "-w", "-o", str(exe), str(src)], check=True)
-    n = {}
-    for naps in ("0", "1"):
+    subprocess.run(["gcc", "-w", "-no-pie", "-o", str(exe), str(tmp_path / "h.c"), "-ldl"], check=True)
+    took = {}
+    for on in ("0", "1"):
         replayclock.make(str(tmp_path / "blk"))
-        replayclock.Block(str(tmp_path / "blk")).hold()
-        p = subprocess.Popen([str(exe)], stdout=subprocess.PIPE, text=True,
-                             env=_env(tmp_path / "blk", PAD_SPEED_NAPS=naps))
-        time.sleep(1.5)
-        p.kill()
-        n[naps] = len(p.communicate()[0].splitlines())
-    assert n["0"] == 0
-    assert 10 <= n["1"] <= 40
+        replayclock.Block(str(tmp_path / "blk")).request(4)
+        r = subprocess.run([str(exe)], env=_env(tmp_path / "blk", PAD_SPEED_GOT=on), timeout=60,
+                           capture_output=True, text=True, check=True)
+        took[on] = [int(x) for x in r.stdout.split()]
+    assert abs(took["0"][0] - 400) < 60                 # missed by the preload alone
+    assert abs(took["1"][0] - 100) < 60 and abs(took["1"][1] - 400) < 60
 
 
 @linux
@@ -170,9 +200,9 @@ int main(void)
     assert out.split() == ["0:0", "1:0", "4:0", "5:0", "6:0", "7:0"]
 
 
-def test_the_jjp_rig_asks_for_naps():
+def test_the_jjp_rig_asks_for_the_hidden_calls():
     sh = (ROOT / "tools" / "jjp_emu" / "run_game.sh").read_text(encoding="utf-8")
-    assert "PAD_SPEED_NAPS=1" in sh and "PAD_SPEED_EXE=/game" in sh
+    assert "PAD_SPEED_GOT=1" in sh and "PAD_SPEED_EXE=/game" in sh
 
 
 class _Block:

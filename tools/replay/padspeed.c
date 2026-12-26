@@ -47,6 +47,11 @@
  * the game (part of its program's path or of its command line, several with |): any other process
  * keeps real time. Unset, every process it is preloaded into runs on the game's clock.
  *
+ * CALLS THE PRELOAD NEVER SEES. A Sentinel envelope (Jersey Jack) looks some of the program's
+ * imports up itself, straight in libc, and hides their names: GNR's millisecond loop slept and
+ * read the time that way and ran at 1x whatever was asked. PAD_SPEED_GOT=1 has got_poll() below
+ * point those slots of the program's own call table here too (PAD-2376).
+ *
  * WHAT STAYS ON THE WALL CLOCK: the GL bridge's ring waits (glbridge.c's weak
  * pad_real_sleep_us) and s3vid.c's wait on the host's decoder (pad_real_us),
  * both waits on the HOST rather than the game.
@@ -58,6 +63,7 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <link.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -314,11 +320,14 @@ static unsigned speed_clamp(unsigned k)
     return k;
 }
 
+static void got_poll(void);
+
 /* A new speed (or the first pause), taken up by whichever thread notices it
  * first. Cheap when nothing changed: two reads of the shared block. */
 static void warp_poll(void)
 {
     unsigned raw = speed_req_x1000(), req = speed_clamp(raw);
+    got_poll();
     /* On from the first request, even of 1x: a wait the game began before the
      * warp was on is the kernel's, on the real clock, and a hold cannot stop it
      * (the game's 10 s dispatch wait ran out in the first pause that way). */
@@ -401,16 +410,11 @@ static int lwait_over(struct lwait *w)
 
 /* Sleep `d` game microseconds, in slices of at most 50 ms real, each one
  * re-reading the game clock, so a change of speed or a pause mid-sleep is
- * honoured. A signal ends it with EINTR and what is left in `rem`.
- * PAD_SPEED_NAPS=1: in a hold, a sleep of up to 100 ms ends after one slice, as
- * the waits do. A JJP game's threads mind each other on a clock that is not
- * ours, and one asleep for some seconds ends the game (PAD-2376). */
+ * honoured. A signal ends it with EINTR and what is left in `rem`. */
 static int warp_sleep(long long d, struct shim_ts *rem)
 {
-    static int naps = -1;
     long long end = game_clk_us(1) + d;
     dbg_wait("sleep", d);
-    if (naps < 0) { const char *e = getenv("PAD_SPEED_NAPS"); naps = e && *e == '1'; }
     real_time_init();
     prctl(29 /* PR_SET_TIMERSLACK */, 1, 0, 0, 0);
     for (;;) {
@@ -426,7 +430,6 @@ static int warp_sleep(long long d, struct shim_ts *rem)
             return -1;
         }
         warp_poll();
-        if (naps && !w_k && d <= 100000) return 0;   /* held: a short nap ends after one slice */
     }
 }
 
@@ -982,4 +985,65 @@ void shim_exit(int code)
     dbg("[padspeed] exit(%d) from %p", code, __builtin_return_address(0));
     real(code);
     for (;;) ;
+}
+
+/* ---- PAD_SPEED_GOT=1: the program's hidden imports ---------------------- */
+int shim_ppoll(void *, unsigned long, const struct shim_ts *, const void *);
+static const struct { const char *name; void *ours; } GOT_FN[] = {
+    { "clock_gettime", shim_clock_gettime }, { "gettimeofday", shim_gettimeofday }, { "time", shim_time },
+    { "nanosleep", shim_nanosleep }, { "clock_nanosleep", shim_clock_nanosleep }, { "sleep", shim_sleep },
+    { "usleep", shim_usleep }, { "select", shim_select }, { "poll", shim_poll }, { "ppoll", shim_ppoll },
+    { "pthread_cond_timedwait", shim_cond_timedwait }, { "pthread_cond_clockwait", shim_cond_clockwait },
+    { "sem_timedwait", shim_sem_timedwait }, { "sem_clockwait", shim_sem_clockwait },
+    { "epoll_wait", shim_epoll_wait }, { "epoll_pwait", shim_epoll_pwait },
+};
+#define GOT_N ((int)(sizeof GOT_FN / sizeof GOT_FN[0]))
+
+/* The program's call table: DT_PLTGOT and what follows. The envelope's relocations name only the slots it did
+ * not hide (GNR: 199 of 776). A JJP game has megabytes of data behind it, so a fixed length stays inside. */
+#define GOT_SLOTS 2048
+static uintptr_t *got_table(void)
+{
+    const struct link_map *m = _r_debug.r_map;      /* the program itself comes first */
+    const ElfW(Dyn) *d;
+    if (!m || !m->l_ld) return 0;
+    for (d = m->l_ld; d->d_tag != DT_NULL; d++)
+        if (d->d_tag == DT_PLTGOT)
+            return (uintptr_t *)(d->d_un.d_ptr < m->l_addr ? d->d_un.d_ptr + m->l_addr : d->d_un.d_ptr);
+    return 0;
+}
+
+/* Once a second, from whatever the program's libraries wait on: the envelope fills the table in its own time. */
+static void got_poll(void)
+{
+    static int want = -1;
+    static volatile int busy;
+    static volatile long long next;
+    static uintptr_t *got;
+    static void *libc_fn[GOT_N];
+    long long now;
+    int i, k;
+    if (!want) return;
+    now = real_clk_us(1);
+    if (now < next || __sync_lock_test_and_set(&busy, 1)) return;
+    next = now + 1000000;
+    if (want < 0) {
+        const char *e = getenv("PAD_SPEED_GOT");
+        if (!(e && *e == '1' && blk && (got = got_table()))) want = 0;
+        else {
+            for (i = 0; i < GOT_N; i++) libc_fn[i] = dlsym(RTLD_NEXT, GOT_FN[i].name);
+            want = 1;
+        }
+    }
+    if (want) for (k = 0; k < GOT_SLOTS; k++) {
+        void *v = *(void *volatile *)&got[k];
+        for (i = 0; v && i < GOT_N; i++) {
+            if (v != libc_fn[i]) continue;
+            mprotect((void *)((uintptr_t)&got[k] & ~(uintptr_t)4095), 4096, PROT_READ | PROT_WRITE | PROT_EXEC);
+            if (__sync_bool_compare_and_swap((void **)&got[k], v, GOT_FN[i].ours))
+                dbg("[padspeed] a hidden %s of the program's runs on the game's clock", GOT_FN[i].name);
+            break;
+        }
+    }
+    __sync_lock_release(&busy);
 }

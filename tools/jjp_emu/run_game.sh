@@ -210,7 +210,7 @@ if [ "${JJP_SPEED:-0}" = 1 ]; then
     install -m 0755 "$HERE/../replay/padspeed_x86_64.so" "$JJP_JAIL/lib/padspeed.so" \
         && python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import replayclock; replayclock.make(sys.argv[2])' \
             "$HERE/../replay" "$JJP_JAIL/tmp/padspeed" \
-        && SPEED_ENV="export PAD_SPEED=/tmp/padspeed PAD_SPEED_NAPS=1 PAD_SPEED_EXE=/game PAD_S3_SPEED_LOG=${PAD_S3_SPEED_LOG:-}"
+        && SPEED_ENV="export PAD_SPEED=/tmp/padspeed PAD_SPEED_GOT=1 PAD_SPEED_EXE=/game PAD_S3_SPEED_LOG=${PAD_S3_SPEED_LOG:-}"
 fi
 
 # NO REBOOTS FROM THE GAME (PAD-1349).  The game's own scripts reboot the

@@ -30,7 +30,6 @@ replay_clock() {
     CLOCK_PRE="$CLOCK_SO:"
     CLOCK_ENV="PAD_SPEED=$in/padspeed PAD_SPEED_EXE=$names"
     [ -n "${PAD_S3_SPEED_LOG:-}" ] && CLOCK_ENV="$CLOCK_ENV PAD_S3_SPEED_LOG=1"
-    [ -n "${PAD_SPEED_NAPS:-}" ] && CLOCK_ENV="$CLOCK_ENV PAD_SPEED_NAPS=1"
     echo "clock.sh: the game runs on the replay's clock ($rig/padspeed)"
 }
 

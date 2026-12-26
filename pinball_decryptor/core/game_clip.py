@@ -10,6 +10,7 @@ import bisect
 import glob
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -143,21 +144,58 @@ class Board:
         return len({p for _t, p, s in self.scores if s} | {p for _t, p in self.ends}) or 1
 
 
-def board_from_lines(game, shift=0):
-    """The board from a game's own lines: the score moves at each ball's end, or as it changes where they say so."""
+#: a line of switch changes, one change in it, and how many of the record's a replay may have left out
+EDGES = re.compile(r"\[sw\] (\d+) ms((?: [-+]\d+\S?)+)")
+EDGE = re.compile(r"[-+]\d+")
+LOOK_ON = 8
+
+
+def _edges(game):
+    """Every switch change of *game* from its start on: (ms, "+14"), in the order they came."""
+    out = []
+    for line in game.lines:
+        m = EDGES.match(line)
+        if m and int(m.group(1)) >= game.start_ms:
+            out += [(int(m.group(1)), e) for e in EDGE.findall(m.group(2))]
+    return out
+
+
+def record_clock(played, game):
+    """A function from the ms of *played* (a replay of the recorded *game*) to the record's.
+
+    Both start together, but the record waits when the replayed game is slow to serve a ball, so from then on the two
+    are further apart: the switches, the same ones in both, say by how much."""
+    pairs, theirs, at = [(played.start_ms, game.start_ms)], _edges(game), 0
+    for ms, edge in _edges(played):
+        k = next((i for i in range(at, min(at + LOOK_ON, len(theirs))) if theirs[i][1] == edge), None)
+        if k is not None:
+            pairs.append((ms, theirs[k][0]))
+            at = k + 1
+
+    def to_record(ms):
+        i = bisect.bisect_right(pairs, (ms, float("inf")))
+        here = pairs[max(0, i - 1)]
+        out = here[1] + ms - here[0]
+        return min(out, max(here[1], pairs[i][1])) if i < len(pairs) else out
+    return to_record
+
+
+def board_from_lines(game, clock=int):
+    """The board from a game's own lines: the score moves at each ball's end, or as it changes where they say so.
+    *clock* turns their ms into the record's."""
     scores, ends = [], []
     for line in game.lines:
         m = MR.SCORE.match(line)
         if m:                                       # a replay for a video says every change
-            scores.append((int(m.group(1)) + shift, int(m.group(2)), int(m.group(3))))
+            scores.append((clock(int(m.group(1))), int(m.group(2)), int(m.group(3))))
             continue
         m = MR.BALL.match(line) or MR.OVER.match(line)
         if m and m.re is MR.BALL:
             p = int(m.group(3))
             if p >= 1:
-                ends.append((int(m.group(1)) + shift, p))
+                ends.append((clock(int(m.group(1))), p))
         if m:
-            scores += [(int(m.group(1)) + shift, i + 1, int(s)) for i, s in enumerate(m.group(4).split()) if int(s)]
+            scores += [(clock(int(m.group(1))), i + 1, int(s)) for i, s in enumerate(m.group(4).split()) if int(s)]
     # an end said twice is one end
     kept = []
     for t, p in sorted(ends):
@@ -228,7 +266,7 @@ def _board_of(spool, game):
         with open(trace, encoding="utf-8", errors="replace") as f:
             played = MR.games_in(f.read())
         if played:
-            return board_from_lines(played[0], game.start_ms - played[0].start_ms)
+            return board_from_lines(played[0], record_clock(played[0], game))
     if board is None and (blobs or trace):
         raise ClipError("The game did not start in the emulator, so there is nothing to make a video of.")
     return board or board_from_lines(game)

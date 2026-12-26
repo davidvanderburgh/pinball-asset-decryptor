@@ -362,7 +362,7 @@ def run(argv, here, connect):
     for group, cause in batches(evs, why):
         t0, _kind, sw, on = group[0]
         t = t0 + shift
-        waited = None
+        waited = since = None
         while True:
             for what, arg in ctl.commands():
                 if pace.order(what, arg):
@@ -383,10 +383,11 @@ def run(argv, here, connect):
                     break
                 what_for = held
                 if waited is None:
-                    waited = now
-                if now - waited >= WAIT_MS:
+                    waited, since = now, time.monotonic()
+                # both clocks: at 4x the game's 4 s are one real second, and a game loading may stand still longer
+                if now - waited >= WAIT_MS and time.monotonic() - since >= WAIT_MS / 1000.0:
                     print("replay: %d ms %s%d: the replayed game did no %s in %d ms; fed anyway" %
-                          (t0, "+" if on else "-", sw, held, WAIT_MS), flush=True)
+                          (t0, "+" if on else "-", sw, held, now - waited), flush=True)
                     if game is not None and not os.path.exists(game.path):
                         game = None
                     break

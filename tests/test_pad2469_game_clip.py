@@ -321,7 +321,7 @@ def test_a_jersey_jack_replays_live_score_lines_move_the_score_between_the_ball_
     lines = ["[trace] 1000 ms game 1 start at 5 - Wonka 03.03, switches 0..296",
              "[score] 3000 ms player 1 250", "[score] 4500 ms player 1 900",
              "[trace] 9000 ms ball_end 1 player 1 scores 950 0 0 0"]
-    b = GC.board_from_lines(type("G", (), {"lines": lines, "complete": True, "players": 1, "scores": (950, 0, 0, 0)})(), shift=100)
+    b = GC.board_from_lines(type("G", (), {"lines": lines, "complete": True, "players": 1, "scores": (950, 0, 0, 0)})(), clock=lambda ms: ms + 100)
     seen = [(t, v) for t, _p, v in b.scores]
     assert (3100, 250) in seen and (4600, 900) in seen
 
@@ -416,3 +416,24 @@ def test_the_video_calls_every_makers_game_by_its_name():
     assert JJPReplayMixin._clip_name(G(title="GunsNRoses")) == "Guns N' Roses"
     assert SpookyMachineReplayMixin._clip_name(G(title="bj")) == "Beetlejuice"
     assert SpookyMachineReplayMixin._clip_name(G(title="ac")) == "Alice Cooper's Nightmare Castle"
+
+
+def test_the_score_follows_a_record_that_waited_for_the_replayed_game():
+    """A replayed Dune took its first ball 8 s late: from there on its score is that much later than the record's."""
+    head = "[trace] %d ms game 1 start at 5 - dune 2026.11.10, switches 0..127, bof godot"
+    rec = MR.games_in("\n".join([head % 1000, "[sw] 1100 ms -14h", "[sw] 1400 ms -77h +79h", "[sw] 9000 ms -79h",
+                                 "[sw] 12000 ms +61h", "[sw] 12100 ms -61h"]))[0]
+    lines = [head % 50000, "[sw] 58100 ms -14h", "[score] 58200 ms player 1 10", "[sw] 58400 ms -77h +79h",
+             "[sw] 66000 ms -79h", "[sw] 69000 ms +61h", "[score] 69050 ms player 1 500", "[sw] 69100 ms -61h"]
+    played = MR.games_in("\n".join(lines))[0]
+    clock = GC.record_clock(played, rec)
+    assert [clock(ms) for ms in (50000, 58100, 66000, 69050, 70000)] == [1000, 1100, 9000, 12050, 13000]
+    assert clock(57000) <= 1100                      # never past the change it waited for
+    b = GC.board_from_lines(played, clock)
+    assert b.at(12000)[2] == 10 and b.at(12060)[2] == 500
+
+
+def test_a_replay_that_never_waited_keeps_its_start_as_the_clock():
+    head = "[trace] %d ms game 1 start at 5 - dune 2026.11.10, switches 0..127, bof godot"
+    rec, played = (MR.games_in(head % ms)[0] for ms in (1000, 7000))
+    assert GC.record_clock(played, rec)(9500) == 3500

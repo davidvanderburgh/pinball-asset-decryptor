@@ -893,10 +893,12 @@ card image with every change since the extract, from every session.
   It has no key and can't change anything.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
-- **Room lights** (Network tab, Stern Spike 2) makes smart lights in the room follow the game.
+- **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
   The machine tells a WLED light directly, and any other light through Home Assistant.
 - **Room lights setup:** add each light by its address, pick what each moment does, click **Try**, then Write the card.
+  It works on Stern Spike 2 and Spike 3, Jersey Jack, Spooky, Barrels of Fun, American Pinball, Dutch Pinball,
+  Pinball Brothers and Chicago Gaming games. The page says which moments your game can't tell.
 - **Building again** onto this app's own untouched build updates it in
   place, so only what changed is written. This works on Stern Spike 2 and
   Chicago Gaming cards; other games are always built from the original.

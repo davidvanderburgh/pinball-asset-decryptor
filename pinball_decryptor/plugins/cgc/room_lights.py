@@ -6,9 +6,11 @@ from . import score_feed as _FEED
 from .games import GAME_DB
 
 BY_TITLE = False
-#: the moments the library sees in each game's memory: it hooks nothing of the game, and none of them keeps a count of
-#: its jackpots there
-MOMENTS = {key: ("playing", "multiball", "tilt") for key in _FEED.SHORT}
+#: the moments the library reads from each game's own counts, hooking nothing: Monster Bash keeps no count of its
+#: jackpots
+_COUNTS = ("playing", "multiball", "jackpot", "tilt")
+MOMENTS = {"mm_remake": _COUNTS, "afm_remake": _COUNTS, "cactus_canyon": _COUNTS,
+           "mb_remake": ("playing", "multiball", "tilt"), "pulp_fiction": _COUNTS}
 
 
 def game(project):

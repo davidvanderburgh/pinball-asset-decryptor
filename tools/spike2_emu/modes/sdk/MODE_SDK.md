@@ -7971,6 +7971,9 @@ hold JACKPOT), and for a game with none it follows the words on the screen (`rl_
 `text !`, a line ending in JACKPOT with `text`; "JACKPOT +100,000" is a growing jackpot, not one scored). Sword of Rage
 has neither. The live feed sends the same moment as `jackpot`.
 
+The other makers' games read the same lines (PAD-2529), with `jackpot sound <name>` for a game whose jackpots are known
+by its own sounds: `docs/plans/room_lights.md`.
+
 ### Live events during a game (PAD-1575)
 
 David (idea 9): "a live event feed for streaming ... score, ball and mode events over the network to an OBS overlay or

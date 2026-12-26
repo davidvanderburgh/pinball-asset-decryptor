@@ -117,7 +117,7 @@ def machine(request, tmp_path_factory):
         (d / "s.txt").write_text(story or STORY[key])
         p = subprocess.run(cmd + [str(d), str(d / "s.txt")], capture_output=True, text=True, timeout=90,
                            env=dict(os.environ, PADVM_DIR=str(d), ASAN_OPTIONS="detect_leaks=0"))
-        if "invalid option '--script'" in p.stderr:
+        if "invalid option '--script'" in p.stdout + p.stderr:
             pytest.skip("an older GDRE Tools runs no script")
         assert p.returncode == 0, p.stdout + p.stderr
         return p.stdout + p.stderr

@@ -146,16 +146,50 @@ struct seen {
 
 static void (*game_read)(struct seen *);
 
+/* PAD-2529, room lights: what a title says beside its scores.  A count that is not known is -1. */
+struct room { int balls; long tilts, jackpots; };
+static void (*room_read)(struct room *);
+
 /* MM, AFM, MB: the Williams ROM's own RAM.  The players, the player and ball up and the scores all stay as they were
  * once a game is over; `over` is the ROM's own flag for that (1 in attract, 0 in a game).  The same addresses are in the
  * public PinMAME memory maps of these ROMs. */
-static const struct wpc { const char *rom, *name, *data; uint16_t score, players, up, ball, over, balls; uint8_t bytes, stride; } WPC[] = {
-    { "mm_10.rom",   "Medieval Madness", "appdata", 0x16A0, 0x170D, 0x03B2, 0x03B3, 0x87, 0x1B8C, 5, 6 },
-    { "mars1_1.rom", "Attack from Mars", "afmdata", 0x16A0, 0x1711, 0x03B5, 0x03B6, 0x87, 0x1B7A, 6, 7 },
-    { "mb_106b.bin", "Monster Bash",     "mbdata",  0x16A0, 0x1715, 0x03B2, 0x03B3, 0x8D, 0x1B20, 5, 6 },
+static const struct wpc { const char *rom, *name, *data; uint16_t score, players, up, ball, over, balls; uint8_t bytes, stride;
+                          uint16_t trough, jackpots[6]; } WPC[] = {
+    { "mm_10.rom",   "Medieval Madness", "appdata", 0x16A0, 0x170D, 0x03B2, 0x03B3, 0x87, 0x1B8C, 5, 6, 0x08FE,
+      { 0x1A2D, 0x1A33, 0x1AF9, 0x1AFF, 0x1B05 } },
+    { "mars1_1.rom", "Attack from Mars", "afmdata", 0x16A0, 0x1711, 0x03B5, 0x03B6, 0x87, 0x1B7A, 6, 7, 0x0825,
+      { 0x1A45, 0x1A4B, 0x1AAB } },
+    { "mb_106b.bin", "Monster Bash",     "mbdata",  0x16A0, 0x1715, 0x03B2, 0x03B3, 0x8D, 0x1B20, 5, 6, 0x085A },     /* no audit of its jackpots */
 };
 static const struct wpc *wpc;
 static const volatile uint8_t *ram;
+
+#define WPC_TILTS   0x18CB          /* the TILTS audit, at one address in the three */
+#define WPC_BALLS   4               /* in each of the three */
+
+/* an audit: a 3-byte count, a 2-byte one that is added to it now and then, and a check byte; -1 while it is written */
+static long wpc_audit(unsigned a)
+{
+    uint8_t b[6];
+    unsigned sum = 0;
+    for (int i = 0; i < 6; i++) b[i] = ram[a + (unsigned)i];
+    for (int i = 0; i < 6; i++) sum += b[i];
+    if ((sum & 0xff) != 0xff) return -1;
+    return ((long)b[0] << 16 | b[1] << 8 | b[2]) + (b[3] << 8 | b[4]);
+}
+
+static void wpc_room(struct room *r)
+{
+    int n = wpc->trough ? ram[wpc->trough] : 0;
+    r->balls = wpc->trough && n <= WPC_BALLS ? WPC_BALLS - n : -1;
+    r->tilts = wpc_audit(WPC_TILTS);
+    r->jackpots = wpc->jackpots[0] ? 0 : -1;
+    for (int i = 0; i < 6 && wpc->jackpots[i]; i++) {
+        long v = wpc_audit(wpc->jackpots[i]);
+        if (v < 0) { r->jackpots = -1; break; }
+        r->jackpots += v;
+    }
+}
 
 static void wpc_read(struct seen *g)
 {
@@ -196,6 +230,20 @@ static void cc_read(struct seen *g)
         g->score[p] = s && p <= g->players ? *(const volatile int64_t *)(s + (p - 1) * 16) : 0;
 }
 
+/* the audits that count a jackpot: gold mine, bionic, marshal, marshal super, drunken, showdown, high noon boss */
+static const int CC_JACKPOTS[] = { 40, 78, 89, 91, 93, 96, 117 };
+static uint32_t (*cc_audit)(int);
+
+static void cc_room(struct room *r)
+{
+    int n = cc_sys[0x18c] - cc_sys[0x195];          /* the balls not locked, less the ones in the trough */
+    r->balls = n >= 0 && n <= 8 ? n : -1;
+    r->tilts = cc_sys[0x11c] != 0;                  /* this ball tilted */
+    r->jackpots = cc_audit ? 0 : -1;
+    for (unsigned i = 0; cc_audit && i < sizeof CC_JACKPOTS / sizeof CC_JACKPOTS[0]; i++)
+        r->jackpots += (long)(cc_audit(CC_JACKPOTS[i]) & 0xffffff);
+}
+
 /* PF 1.0.2: the game's state word, and its game data for the player up */
 #define PF_STATE    0x4503b4u       /* 1 attract, 2 a game */
 #define PF_DATA     0x4503b8u       /* -> the game data: +0 ball, +4 player up, +8 players, +0x484 the score */
@@ -220,6 +268,31 @@ static void pf_read(struct seen *g)
                                      : *(const volatile int32_t *)(uintptr_t)(PF_STATE + PF_BANK * (unsigned)p + 0xbc));
 }
 
+/* the balls in the trough, of four; the audit that counts the tilts; and how often each of the four jackpot effects was
+ * started for the player up: Pawnshop, Cast Chaos, PF Frenzy, The Shot */
+#define PF_TROUGH   0x4503bcu
+#define PF_BALLS    4
+#define PF_TILTS    0xedfe0u        /* audit 25 */
+static const int PF_JACKPOTS[] = { 7 + 6, 7 + 21, 7 + 23, 7 + 28 };
+
+static void pf_room(struct room *r)
+{
+    static int up = -1;
+    static long last, total;
+    const volatile int32_t *d = *(const volatile int32_t *volatile *)(uintptr_t)PF_DATA;
+    int n = *(const volatile int32_t *)(uintptr_t)PF_TROUGH;
+    long now = 0;
+    r->balls = n >= 0 && n <= PF_BALLS ? PF_BALLS - n : -1;
+    r->tilts = *(const volatile int32_t *)(uintptr_t)PF_TILTS;
+    if (d) {
+        for (unsigned i = 0; i < sizeof PF_JACKPOTS / sizeof PF_JACKPOTS[0]; i++) now += d[PF_JACKPOTS[i]];
+        if (d[1] == up && now > last && now - last <= 2) total += now - last;      /* else another player's counts */
+        up = d[1];
+        last = now;
+    }
+    r->jackpots = total;
+}
+
 static const char *rom_in_use(void)
 {
     /* the remake carries one title's ROM; the folder is the game's own (the start script changes to it) */
@@ -237,15 +310,17 @@ static const char *game_find(void)
     uint32_t a = exe_sym("CPU1Memory");
     if (a) {
         const char *name = rom_in_use();
-        if (name) { ram = (const volatile uint8_t *)(uintptr_t)a; game_read = wpc_read; }
+        if (name) { ram = (const volatile uint8_t *)(uintptr_t)a; game_read = wpc_read; room_read = wpc_room; }
         return name;
     }
     cc_sys = (const volatile uint8_t *)(uintptr_t)exe_sym("sys");
     cc_nvram = (uint32_t (*)(int, int))(uintptr_t)exe_sym("nvram_read");
     cc_scores = (void *(*)(void))(uintptr_t)exe_sym("NVP_get_scores");
-    if (cc_sys && cc_nvram && cc_scores) { game_read = cc_read; return "Cactus Canyon"; }
+    cc_audit = (uint32_t (*)(int))(uintptr_t)exe_sym("z5_aud_get_value");
+    if (cc_sys && cc_nvram && cc_scores) { game_read = cc_read; room_read = cc_room; return "Cactus Canyon"; }
     if (exe_bytes(0x24674, PF_GET_SCORE, sizeof PF_GET_SCORE) && exe_bytes(0x25eac, PF_GET_DATA, sizeof PF_GET_DATA)) {
         game_read = pf_read;
+        room_read = pf_room;
         return "Pulp Fiction";
     }
     return NULL;
@@ -302,6 +377,43 @@ static void game_over(int done)
     pthread_mutex_unlock(&feed_mu);
 }
 
+/* PAD-2529: the room lights.  Each look says the balls in play; a count that went up while a game is on is a tilt or a
+ * jackpot. */
+static int room_balls;                              /* -1 while not known: no multiball then */
+static int room_balls_get(void) { return __atomic_load_n(&room_balls, __ATOMIC_RELAXED); }
+
+static void room_look(int playing)
+{
+    static struct room was = { -1, -1, -1 };
+    struct room a, b;
+    if (!rl.n || !room_read) return;
+    memset(&a, 0, sizeof a);
+    memset(&b, 0, sizeof b);
+    room_read(&a);
+    usleep(1000);
+    room_read(&b);
+    if (memcmp(&a, &b, sizeof a)) return;           /* the game was writing: the next look has it */
+    if (a.balls >= 0) __atomic_store_n(&room_balls, a.balls, __ATOMIC_RELAXED);
+    if (playing && was.tilts >= 0 && a.tilts > was.tilts) jl_tilt();
+    if (playing && was.jackpots >= 0 && a.jackpots > was.jackpots) jl_jackpot();
+    if (a.tilts >= 0) was.tilts = a.tilts;
+    if (a.jackpots >= 0) was.jackpots = a.jackpots;
+}
+
+static void room_arm(void)
+{
+    struct room r = { -1, -1, -1 }, now;
+    if (!rl.n) return;
+    for (int i = 0; room_read && i < 25; i++, usleep(20000)) {      /* a look can meet one being written */
+        room_read(&now);
+        if (now.balls > r.balls) r.balls = now.balls;
+        if (now.tilts > r.tilts) r.tilts = now.tilts;
+        if (now.jackpots > r.jackpots) r.jackpots = now.jackpots;
+    }
+    if (r.jackpots >= 0) jl.counts = "by the game's own counts";
+    jl_arm(r.balls >= 0 ? room_balls_get : NULL, r.tilts >= 0);
+}
+
 static void *watch(void *arg)
 {
     struct seen g, was;
@@ -321,9 +433,10 @@ static void *watch(void *arg)
         if (!ready) {                           /* power-on: wait for the game to say it is idle */
             if (!g.idle) idle = 0;
             else if (!idle) idle = now;
-            else if (now - idle >= IDLE_MS) { ready = 1; lg("game: ready"); }
+            else if (now - idle >= IDLE_MS) { ready = 1; lg("game: ready"); room_arm(); }
             continue;
         }
+        room_look(live);
         if (g.in_game != was.in_game || g.players != was.players || g.up != was.up || g.ball != was.ball)
             lg("game: %s, %d player(s), player %d up, ball %d of %d - %lld %lld %lld %lld", g.in_game ? "on" : "off",
                g.players, g.up, g.ball, g.balls, g.score[1], g.score[2], g.score[3], g.score[4]);
@@ -403,7 +516,8 @@ __attribute__((constructor)) static void cgc_feed_init(void)
     munmap(exe, exe_size);
     exe = NULL;
     if (!name) return;
-    lg("score feed: %s, posting to %s%s", name, feed.url, feed.live ? ", also during the game" : "");
+    if (feed.post) lg("score feed: %s, posting to %s%s", name, feed.url, feed.live ? ", also during the game" : "");
+    else lg("room lights: %s", name);
     feed_score_get = cf_score;
     feed_player_up = cf_player_up;
     feed_num_players = cf_players;

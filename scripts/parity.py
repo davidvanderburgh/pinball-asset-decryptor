@@ -403,7 +403,7 @@ CORE_ROWS = [
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
     ("Mode boards", _mode_boards),
-    ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2
+    ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2, PAD-2529 the others
     ("Room on the card checked before a build starts",             # PAD-176, PAD-2380, PAD-2515
      lambda mfr: _on(mfr, "spike2", "spike3", "spike1")),
     ("Machine screen", _core("machine_screen")),        # PAD-2503 every maker with remote access but CGC
@@ -570,7 +570,7 @@ PORTS = {
 }
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead
-NOT_YET = [("Room lights", ["Spike 3", "Spike 1", "SAM", "Whitestar"])]     # PAD-2465: Spike 2 only so far
+NOT_YET = [("Room lights", ["Spike 1", "SAM", "Whitestar"])]     # PAD-2529: Stern's adapter is Spike 2 and Spike 3's
 
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = []

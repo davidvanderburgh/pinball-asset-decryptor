@@ -831,14 +831,14 @@ class WritePipeline(_BasePipeline):
         self.phase(3)
         self.log("--- Installation Instructions ---")
         if game_name in P3_GAMES:
-            # onto the game's SD card, freshly formatted: see PINHECK_INSTALL
+            # onto the game's SD card: see PINHECK_INSTALL
             for line in PINHECK_INSTALL.splitlines()[1:]:
                 self.log(line)
             self.done(True,
                 f"Successfully packaged modified {game_name} assets to:\n"
                 f"{self.output_path}\n\n"
-                f"Unzip it, then copy all of it onto a freshly formatted "
-                f"SD card.")
+                f"Build / flash SD card on the Write tab puts it on the "
+                f"game's SD card.")
             return
         naming = USB_NAMING_BY_FORMAT.get(format_type) or USB_NAMING.get(
             ext, meta.get("source") or os.path.basename(self.output_path))

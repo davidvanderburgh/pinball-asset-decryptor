@@ -741,7 +741,7 @@ class App:
         name = os.path.basename(path)
         if mfr is None:
             mfr = self._current_mfr
-            if mfr is None or not mfr.capabilities.flash_image:
+            if mfr is None or not mfr.flash_offered(path):
                 messagebox.showerror(
                     "Open image",
                     "PAD does not recognize %s as a card image of a machine "
@@ -756,6 +756,12 @@ class App:
                 "Open image",
                 "%s is a %s image, and PAD does not write %s cards." % (
                     name, mfr.display, mfr.display))
+            return False
+        if not mfr.flash_offered(path):
+            messagebox.showinfo(
+                "Open image",
+                "%s is for a game that does not run from an SD card, so there "
+                "is no card to write it to." % name)
             return False
         if self._current_mfr is not mfr:
             self._on_manufacturer_change(mfr)
@@ -3186,7 +3192,7 @@ class App:
             suffix = getattr(self._current_mfr, "write_output_suffix", "")
             if not suffix and getattr(
                     self._current_mfr.capabilities, "flash_image", False):
-                suffix = "-modified"
+                suffix = self._current_mfr.flash_name_suffix
             if suffix:
                 stem, ext = os.path.splitext(build_name)
                 build_name = f"{stem}{suffix}{ext}"

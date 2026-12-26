@@ -762,7 +762,6 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         medium = getattr(mfr, "direct_medium_noun", "SSD")
         has_replace = (g("replace_audio") or g("replace_video")
                        or g("replace_image") or g("replace_text"))
-        flash = g("flash_image")
         try:
             install = mfr.write_install_help() if g("write") else None
         except Exception:                               # noqa: BLE001
@@ -785,11 +784,6 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
                 % (medium, medium, medium, medium)),
             medium=medium,
             original_label=original_label,
-            # what Build makes, for the page subtitle: the flash plugins
-            # build a whole card/stick image, the rest an update package
-            # (their button reads "Build update")
-            build_noun="an image" if flash else "an update",
-            flash=flash,
             flash_label=(getattr(mfr, "flash_button_text", None)
                          or FLASH_BTN_TEXT),
             flash_tip=(getattr(mfr, "flash_button_tip", None)
@@ -798,9 +792,6 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
                         or medium),
             revert_cap=bool(has_replace
                             and self.window.cb.get("on_revert_all")),
-            diagnose=bool(flash and getattr(mfr, "diagnose_card", None)),
-            # PAD-1397: a Spike 2 / Spike 3 card with remote access can take a build over the network
-            send_cap=bool(flash and self._send_offered(mfr)),
             send_tip=SEND_TIP,
             editable_hint=(EDITABLE_HINT if mfr.key == "bof" and g("write")
                            else ""),
@@ -818,7 +809,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
             text_grow_label=TEXT_GROW_LABEL, text_grow_tip=TEXT_GROW_TIP,
             export_tip=EXPORT_TIP,
             platform=sys.platform,
-        )
+            **self._flash_values())
         self.set(**values)
         # a previous manufacturer's windows must not survive under this one
         self._return_tab = None
@@ -849,6 +840,27 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         self._publish_picture()
         self._publish_project_card()
         self._sync_buttons()
+
+    def _flash_offered(self):
+        """Whether the Original is something Build / flash writes: a Spooky game may or may not run from a card
+        (PAD-2504)."""
+        mfr = self.mfr
+        return bool(mfr is not None and mfr.flash_offered(self.write_upd_var.get().strip()))
+
+    def _flash_values(self):
+        """The page's values that go by the Original as well as by the maker."""
+        mfr = self.mfr
+        flash = self._flash_offered()
+        return dict(
+            # what Build makes, for the page subtitle: the flash plugins
+            # build a whole card/stick image, the rest an update package
+            # (their button reads "Build update")
+            build_noun=(getattr(mfr, "write_build_noun", None)
+                        or ("an image" if flash else "an update")),
+            flash=flash,
+            diagnose=bool(flash and getattr(mfr, "diagnose_card", None)),
+            # PAD-1397: a Spike 2 / Spike 3 card with remote access can take a build over the network
+            send_cap=bool(flash and self._send_offered(mfr)))
 
     @staticmethod
     def _admin_note_text(mfr):
@@ -991,6 +1003,9 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
     # Original / detect badge
     # ------------------------------------------------------------------
     def _on_upd(self):
+        if self.mfr is not None:
+            self.set(**self._flash_values())
+            self._sync_buttons()
         self._update_write_badge()
         self._maybe_default_write_output()
         self._update_write_filename()
@@ -1286,9 +1301,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         existing card image straight onto an SD card: coming in only to
         burn a .raw needs no extract and no project (David, 2026-09-26).
         Elsewhere Write builds from an extract, the table's default."""
-        mfr = self.mfr
-        if mfr is not None and getattr(mfr.capabilities, "flash_image",
-                                       False):
+        if self._flash_offered():
             return "none"
         return None
 
@@ -1323,7 +1336,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         suffix = getattr(mfr, "write_output_suffix", "") if mfr else ""
         if (not suffix and mfr is not None
                 and getattr(mfr.capabilities, "flash_image", False)):
-            suffix = "-modified"
+            suffix = mfr.flash_name_suffix
         if suffix:
             stem, ext = os.path.splitext(name)
             name = f"{stem}{suffix}{ext}"
@@ -2538,8 +2551,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         mfr = self.mfr
         running = bool(self.window._running)
         active = running and self._run_mode == "write"
-        flash = bool(mfr is not None
-                     and getattr(mfr.capabilities, "flash_image", False))
+        flash = self._flash_offered()
         if flash:
             label = (getattr(mfr, "flash_button_text", None)
                      or FLASH_BTN_TEXT)
@@ -2596,7 +2608,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
                 fn()
                 return "cancel"
             return False
-        if getattr(mfr.capabilities, "flash_image", False):
+        if self._flash_offered():
             return self._open_flash_dialog()
         if running:
             return False
@@ -2746,7 +2758,8 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
             on_build_flash=self.window.cb.get("on_build_flash"),
             build_target=target, can_build=can_build,
             cannot_build_reason=reason,
-            build_size=build_size,
+            # PAD-2504: a pinHeck update's card is bigger than the update
+            build_size=build_size or mfr.flash_needs_bytes(orig) or None,
             build_size_hint=(
                 "or pick a smaller SD card size on the Write tab" if smaller
                 else self._small_card_hint(build_size)),

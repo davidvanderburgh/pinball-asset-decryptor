@@ -1118,6 +1118,22 @@ class Manufacturer(ABC):
             f"{self.display} does not implement a Direct-SSD "
             f"write pipeline.")
 
+    #: what a build's File Name gets after its stem on a plugin that flashes and pins no ``write_output_suffix``
+    flash_name_suffix = "-modified"
+    #: what Build makes, for the Write page's subtitle; None = "an image" where it can be flashed, else "an update"
+    write_build_noun = None
+
+    def flash_offered(self, image_path):
+        """Whether *image_path* (the Original on the Write tab, or a file picked to write) goes onto a card or
+        stick with Build / flash (PAD-2504).  A maker whose games do not all run from one answers per file; the
+        file may be "" or missing.  Called on the UI loop, so it must be quick."""
+        return bool(self.capabilities.flash_image)
+
+    def flash_needs_bytes(self, image_path):
+        """The smallest card *image_path* fits, where that is not the file's own size (an update PAD makes a
+        card from); 0 = the file's size."""
+        return 0
+
     def make_flash_pipeline(self, image_path, device_path,
                             log_cb, phase_cb, progress_cb, done_cb):
         """Build the flash-image pipeline (raw-copy a pre-built image onto a card).

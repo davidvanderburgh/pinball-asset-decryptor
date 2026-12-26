@@ -186,12 +186,14 @@ P3_GAMES = {"America's Most Haunted",
 # and never follows the FAT chain (benheck/AMH av_kernel FindSFXEntry), so a
 # file swapped on a used card can land in pieces and then plays whatever lies
 # after its first piece - Rob Zombie's ZM0 ran on into ZNE (PAD-947).  A
-# freshly formatted card filled in one copy keeps every file in one piece.
+# freshly formatted card filled in one copy keeps every file in one piece, and
+# so does the card Flash makes (core/fat32_card.py, PAD-2504).
 PINHECK_INSTALL = (
     "Rob Zombie, America's Most Haunted, Domino's, Jetsons (SD card):\n"
-    "1. Unzip the output file to a folder on this computer.\n"
-    "2. Format the game's SD card on Windows (not a Mac).\n"
-    "3. Copy everything in that folder onto the empty card, then eject it.\n"
+    "1. Put the game's SD card in this computer.\n"
+    "2. Click Build / flash SD card and pick the card. PAD erases it and "
+    "writes the whole game onto it.\n"
+    "3. Put the card back in the machine with the power off.\n"
     "Never replace single files on the card: the game reads each file as one "
     "unbroken piece, and a replaced file can play parts of other files.")
 

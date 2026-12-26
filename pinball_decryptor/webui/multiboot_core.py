@@ -814,6 +814,9 @@ def row_paths(row):
 def repeats_allowed(be):
     """PAD-1498: may one image file sit on the card MORE THAN ONCE?
 
+    Yes where two copies can be told apart: each keeps settings and scores of
+    its own on the machine (JJP and Barrels of Fun since PAD-2500).
+
     On a Stern Spike 2 card, yes: every image is its own games tree (the
     compact build shares the files between the copies, so a second copy
     costs next to nothing), and each image can keep settings, audits and
@@ -824,10 +827,10 @@ def repeats_allowed(be):
     form that validates, stopped following the list: no logo or clip for
     the new card and no more cards shown.
 
-    Every other platform keeps one store per game and no way to tell two
-    copies apart, so a second copy would be the same card twice: refused."""
-    # parity: other makers keep one store per game, so a second copy would be the same card
-    return getattr(be, "key", "") == "stern"
+    The other makers' menus name a game's folder by its version, so a second
+    copy would be the same game twice: refused."""
+    # parity: the others keep each version in one folder, so a second copy is the same game twice
+    return getattr(be, "key", "") in ("stern", "jjp", "bof")
 
 
 def form_trees(form):
@@ -2883,6 +2886,16 @@ SCORES_NOTE = (
     "table. An image with its own settings starts from a copy of the shared "
     "ones; one with its own high scores starts from a copy of the shared "
     "table, so reset its high scores once in the service menu.")
+#: PAD-2500: the same note for a JJP or Barrels of Fun install, whose
+#: launcher keeps the cabinet's own values where they are.
+MACHINE_SCORES_NOTE = (
+    "Unticked, this image shares with the other images that leave the box "
+    "unticked. Tick high scores for an image whose custom modes change the "
+    "scoring, so its scores never mix with the stock game's. Prices, credits, "
+    "volume, coil strengths and network settings belong to the machine, so "
+    "every image always shares those. An image starts with a copy of the "
+    "shared settings or scores, so reset its high scores once in the "
+    "service menu.")
 #: PAD-2088: the Edit dialog's note on a Spike 3 card, which has only the
 #: high-score tick (settings and audits are always the cabinet's).
 S3_SCORES_NOTE = (
@@ -2892,6 +2905,15 @@ S3_SCORES_NOTE = (
     "unticked. Settings and audits are always shared by every image. A new "
     "table starts as a copy of the scores already on the machine, so reset "
     "its high scores once in the service menu.")
+
+
+def scores_note(be):
+    """The note under the Edit dialog's two ticks, for this maker's machines."""
+    if not be.own_settings:
+        return S3_SCORES_NOTE
+    return MACHINE_SCORES_NOTE if be.cabinet_values else SCORES_NOTE
+
+
 #: PAD-2088: the 'Share with' note on a Spike 3 card.
 S3_SHARE_NOTE = (
     "Share with puts this image on the same high-score table as the images "
@@ -3089,11 +3111,11 @@ def own_scores_args(form):
     store), always spelled out on a Stern card so a tick taken off is taken
     off the card too.  A group's games carry the group card's name, so a
     random pick among modded images keeps one table between them.  JJP and
-    BOF keep no such store: nothing."""
+    BOF installs too (PAD-2500: their launchers put the store in place);
+    nothing where the maker's games never share (``own_stores``)."""
     # PAD-2148: a Spike 3 card too (padselect_s3.sh binds the image's own
     # /data/nv store over the title's)
-    # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
-    if backend_for(form).key not in ("stern", "s3"):
+    if not backend_for(form).own_stores:
         return []
     names = []
     for _i, _path, ri, _mi in form_trees(form):
@@ -3109,13 +3131,13 @@ def hiscores_args(form):
     names any: then EVERY game gets a group (its own store's name, its own
     table's, or the shared one), so the selector can carry each table from
     the image that played last to the one that boots.  Otherwise all are ''
-    and the card is the one PAD-226 wrote.  JJP and BOF keep no such store.
+    and the card is the one PAD-226 wrote.  JJP and BOF installs too
+    (PAD-2500).
 
     PAD-2088: a Spike 3 card too.  Its images keep one store for the
     cabinet (settings and audits always shared), so a table is the only
     thing an image can have of its own there."""
-    # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
-    if backend_for(form).key not in ("stern", "s3"):
+    if not backend_for(form).own_stores:
         return []
     trees = list(form_trees(form))
     split = any(scores_split(form.images[ri]) for _i, _p, ri, _mi in trees)
@@ -3410,7 +3432,7 @@ def _jjp_build_args(form):
         "--default", str(int(form.default)),
         "--volume", str(int(form.volume)),
     ] + host_disk_args() + heading_args(form) + text_size_args(form) + menu_text_args(form) \
-        + theme_args(form)
+        + theme_args(form) + own_scores_args(form) + hiscores_args(form)
     if any(subtitles):
         args += ["--subtitles", ";".join(subtitles)]
     if form.media_dir:
@@ -3425,8 +3447,8 @@ def _jjp_build_args(form):
 def _bof_build_args(form):
     """``mkbofmulti.py build``: image 0's .fun as it is, every other image as
     a delta against it, the menu and the hook (PAD-342) - the BOF twin of
-    :func:`build_args`.  No layout, no bypass, no machine volume, no scores:
-    none of those exist on a Barrels of Fun machine."""
+    :func:`build_args`.  No layout, no bypass, no machine volume: none of
+    those exist on a Barrels of Fun machine."""
     be = backend_for(form)          # BOF, or a Big Lebowski (PAD-853): one command line
     titles, subtitles = game_titles(form, be.key)
     # the random cards ride on _image_args (--group-over ...) as on a Stern
@@ -3672,6 +3694,7 @@ def jjp_change_args(form, card, command):
              "--volume", str(int(form.volume))] + host_disk_args()
     args += (heading_args(form) + text_size_args(form)
              + menu_text_args(form) + theme_args(form))
+    args += own_scores_args(form) + hiscores_args(form)
     if form.media_dir:
         args += ["--media-dir", wsl(form.media_dir)]
     return args
@@ -9896,7 +9919,7 @@ class MultibootPanel:
         and on a random card that only stands in front of games other rows
         already hold."""
         # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
-        if self._backend.key not in ("stern", "s3") or (is_group(row) and row.keep):
+        if not self._backend.own_stores or (is_group(row) and row.keep):
             return ""
         settings, scores = row_own_settings(row), row_own_hiscores(row)
         if not self._backend.own_settings:
@@ -10163,10 +10186,9 @@ class MultibootPanel:
         ticks (:func:`set_row_scores`).  A name is made from the title the
         first time a box is ticked and KEPT after that, so a title edited
         later does not move the image to a new, empty store; untick and it
-        shares again.  A JJP or BOF install keeps no such store; a Spike 3
-        card (PAD-2088) only the high-score table."""
-        # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
-        if self._backend.key not in ("stern", "s3"):
+        shares again.  Nothing where the maker's games never share a store
+        (``own_stores``)."""
+        if not self._backend.own_stores:
             return
         set_row_scores(row, bool(self._ed_own_settings.get()) and self._backend.own_settings,
                        bool(self._ed_own_scores.get()),

@@ -614,11 +614,13 @@ def check_update_dir(u):
 def render_conf(programs, titles, subtitles, default, timeout, rows, sound_move, sound_confirm, volume,
                 switches, theme=None, colors=None, heading=None, text_size=None, counter=None,
                 countdown_word=None, footer=None, font=True, learn=False, groups=None, default_card=None,
-                header=None, back_hold=None, menu_rows=None):
+                header=None, back_hold=None, menu_rows=None, scores=None, hiscores=None):
     """images.conf text.  ``groups`` are RANDOM cards (mkmulticard's check_groups shape: title,
     subtitle, media, members, keep, pos, roll), written as the Stern card writes them: a
     ``group=`` line before the image it sits in front of.  The menu and the hook need nothing
-    more - the menu rolls a member and writes ITS image index to the choice file."""
+    more - the menu rolls a member and writes ITS image index to the choice file.
+    ``scores`` and ``hiscores`` ({index: name}) are the images that keep their own (PAD-2500):
+    the hook puts them in place, the menu ignores the lines."""
     n = len(programs)
     titles = list(titles or [])
     subtitles = list(subtitles or [])
@@ -713,6 +715,7 @@ def render_conf(programs, titles, subtitles, default, timeout, rows, sound_move,
         out.append("%s=%s" % (k, v))
     if learn:
         out.append("learn=1")
+    out += mkc.own_store_lines(scores, hiscores, n)
     for line in out:
         if len(line) > mkc.CONF_LINE_MAX:
             raise Refused("images.conf: a line is %d characters; the selector reads at most %d"
@@ -726,7 +729,7 @@ def parse_conf(text):
     out = {"images": [], "media": [], "groups": [], "default": None, "default_card": None, "timeout": None,
            "back_hold": None, "menu_rows": None, "heading": None, "text_size": None, "counter": None, "countdown_word": None, "footer": None,
            "font": None, "sound_move": None, "sound_confirm": None, "volume": None, "theme": None,
-           "colors": {}, "switches": {}, "media_dir": None}
+           "colors": {}, "switches": {}, "media_dir": None, "scores": {}, "hiscores": {}}
     for line in text.splitlines():
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -758,6 +761,8 @@ def parse_conf(text):
             out["colors"][key[6:]] = val
         elif key.startswith("switch_"):
             out["switches"][key] = val
+        elif key in ("scores", "hiscores"):
+            mkc.read_own_store_line(out, key, val)
         elif key in out:
             out[key] = val
     return out
@@ -785,13 +790,14 @@ def conf_from_args(a, programs, media, default_titles):
         if gi < len(group_rows) and not any(g.get("media") or ()):
             g["media"] = group_rows[gi]
     footer = None if a.footer_own else a.footer
+    scores, hiscores = mkc.own_stores_from_args(a)
     return render_conf(programs, titles, subtitles, a.default or 0, 15 if a.timeout is None else a.timeout,
                        rows, move, confirm, volume, TITLES[a._title]["switches"], theme=a.theme,
                        colors=mkc.parse_color_flags(a.color), heading=a.heading, text_size=a.text_size,
                        counter=a.counter, countdown_word=a.countdown_word, footer=footer,
                        learn=bool(getattr(a, "learn", False)), groups=groups,
                        default_card=getattr(a, "default_card", None),
-                       back_hold=getattr(a, "back_hold", None))
+                       back_hold=getattr(a, "back_hold", None), scores=scores, hiscores=hiscores)
 
 
 # ============================================================================== plan
@@ -1159,6 +1165,7 @@ def inspect_fun(fun, media_out=None):
             ("anim_source", m.get("anim_source") if m.get("anim_source") not in (None, "none") else None),
             ("music_source", m.get("music_source") if m.get("music_source") not in (None, "none") else None),
             ("confirm_source", m.get("confirm_source") if m.get("confirm_source") not in (None, "none") else None),
+            ("own_scores", conf["scores"].get(i, "")), ("hiscores", conf["hiscores"].get(i, "")),
             ("source", src), ("source_exists", bool(src) and os.path.isfile(src)),
             ("name", b.get("source_program")), ("version", b.get("game_version")),
             ("game_version", b.get("game_version")),
@@ -1356,6 +1363,10 @@ def inject_fun(a):
         a.groups = [dict(g, media=mkc.MEDIA_ROW) for g in old["groups"]]
         if getattr(a, "default_card", None) is None:
             a.default_card = old.get("default_card")
+        # whose settings and scores each game keeps: a flag left off keeps the update's own (PAD-2500)
+        for attr, key in (("own_scores", "scores"), ("hiscores", "hiscores")):
+            if getattr(a, attr, None) is None:
+                setattr(a, attr, ";".join(old[key].get(i, "") for i in range(len(programs))))
         a._title = title
         conf = conf_from_args(a, programs, media, [t for _p, t, _s in old["images"]])
         with open(os.path.join(pad, "images.conf"), "w", encoding="utf-8", newline="\n") as f:
@@ -1766,6 +1777,7 @@ def _add_conf_flags(s):
     s.add_argument("--volume", type=int, help="images.conf volume 0-100: the menu's sounds, mixed in software")
     s.add_argument("--theme", help="the menu's colours: one of codeselect/themes.json's names, or custom")
     s.add_argument("--color", action="append", metavar="ROLE=RRGGBB", help="one colour on top of the theme")
+    mkc.add_own_store_flags(s)
     s.add_argument("--conf", help="use this images.conf verbatim instead of generating one")
     s.add_argument("--video-mode", dest="video_mode", metavar="DIR",
                    help="a video mode the app built for the title (plugins/bof/video_modes.py): it plays in the game "

@@ -1243,8 +1243,7 @@ class WebMultibootPanel(_Base):
             "settings_label": mt.SETTINGS_LABEL,
             # PAD-2088: a Spike 3 card offers the high-score tick alone
             "own_settings": bool(self._backend.own_settings),
-            "scores_note": (mt.SCORES_NOTE if self._backend.own_settings
-                            else mt.S3_SCORES_NOTE),
+            "scores_note": mt.scores_note(self._backend),
             # PAD-1196: which other images it shares that store / table with
             "share_label": mt.SHARE_WITH_LABEL,
             "share_note": (mt.SHARE_NOTE if self._backend.own_settings

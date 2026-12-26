@@ -446,7 +446,8 @@ def test_a_whole_build_from_two_synthetic_updates(tmp_path, capsys):
     plan = capsys.readouterr().out
     assert "fat32: fits" in plan and "image-size 1 pad_image1.bin" in plan and "2026.01.30" in plan
     assert mb.main(["build"] + common + ["--out", str(out), "--selector-dir", str(sel),
-                                         "--titles", "STOCK;MOD", "--timeout", "7", "--back-hold", "4"]) == 0
+                                         "--titles", "STOCK;MOD", "--timeout", "7", "--back-hold", "4",
+                                         "--own-scores", ";sarah", "--hiscores", ""]) == 0
     # the archive as the machine's updater sees it
     dec = subprocess.run(["gpg", "--batch", "--quiet", "--pinentry-mode", "loopback", "--passphrase", "funkey",
                           "-d", str(out)], stdout=subprocess.PIPE, check=True).stdout
@@ -473,6 +474,7 @@ def test_a_whole_build_from_two_synthetic_updates(tmp_path, capsys):
     assert mb.main(["inspect", "--fun", str(out), "--json"]) == 0
     rep = json.loads(capsys.readouterr().out)
     assert [i["title"] for i in rep["images"]] == ["ONE", "TWO"] and rep["timeout"] == 7
+    assert [i["own_scores"] for i in rep["images"]] == ["", "sarah"]     # PAD-2500: kept by an inject without the flag
     assert rep["back_hold"] == 4                 # an inject without --back-hold keeps the card's
     # a RANDOM CARD over both, at the top, as the tab sends it (--group-over ...@0): the
     # conf carries it, inspect reports it, and an inject keeps it

@@ -108,15 +108,23 @@ class MultibootBackend:
     #: load the machine's sound library, so it streams its mix into a pipe and
     #: the machine's own aplay plays it (padselect_bof.sh, PAD-342).
     sound: bool = True
-    #: the per-image high-score store (PAD-226) is a Spike 2 card's: the column
-    #: is shown (blank) on JJP as it always was, and left off where it means
-    #: nothing at all
+    #: the list's high-scores column: which images keep their own (PAD-226).
+    #: Left off where a maker's games never share a store in the first place
     scores_column: bool = True
     #: PAD-2088: an image can keep settings and audits of its own (a Spike 2
     #: card's store per image).  A Spike 3 card cannot: there every image
     #: shares the cabinet's settings and audits, and only the high-score
     #: table can be its own
     own_settings: bool = True
+    #: the builder takes --own-scores / --hiscores and the machine's launcher
+    #: puts each image's store in place at boot: Spike 2 and Spike 3 cards, and
+    #: JJP and Barrels of Fun installs (PAD-2500), whose games would otherwise
+    #: share one settings folder.  False where every game has a folder of its
+    #: own already, or keeps scores in a chip or folder of its own
+    own_stores: bool = False
+    #: ...and there the prices, credits, volume, coil strengths and network
+    #: settings stay the machine's whichever image runs (JJP, BOF)
+    cabinet_values: bool = False
     #: 'Run in emulator': JJP and Stern rigs boot a multi-boot image with its
     #: menu; the BOF rig runs one program and has no menu step yet
     emulate: bool = True
@@ -324,7 +332,7 @@ _SPIKE2 = "tools/spike2_emu"
 _JJP = "tools/jjp_emu"
 
 STERN = MultibootBackend(
-    key="stern", label="Stern Spike 2",
+    key="stern", label="Stern Spike 2", own_stores=True,
     test_entry=True, test_clips=True, test_sounds=True,
     tool_dir=_SPIKE2, tool=_SPIKE2 + "/mkmulticard.py",
     media_tool=(_SPIKE2 + "/selectmedia.py", "prepare"),
@@ -401,7 +409,7 @@ JJP = MultibootBackend(
                   "starts). Tick this with the write above to build and make "
                   "the stick in one step. Installing from the stick wipes the "
                   "machine's settings and scores (JJP's own installer always "
-                  "re-partitions); both images then share one set."),
+                  "re-partitions)."),
     build_flash_text="Build / make stick…",
     overhead_label="Installer, EFI, boot and perm pieces",
     sizes=(("8G", "8 GB"), ("16G", "16 GB"), ("32G", "32 GB"), ("64G", "64 GB")),
@@ -409,6 +417,7 @@ JJP = MultibootBackend(
     total_re=re.compile(r"^iso-size\s+(\d+)"),
     status_checks=(("card", "Install ISO"), ("images", "Images"),
                    ("built", "Built"), ("ready", "Ready for the stick")),
+    own_stores=True, cabinet_values=True,
     max_cards=2, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
     # PAD-2454: mkjjpmulti's update writes a changed game's pieces into the finished ISO, in place
@@ -468,7 +477,7 @@ BOF = MultibootBackend(
     selector_suffix="/bofselect", selector_binary="bofselect",
     preview_native=True, conf_font="/var/tmp/bofselect/font.ttf",
     root_steps=frozenset(),
-    sound=True, scores_column=False, emulate=False, flash=False,
+    sound=True, scores_column=True, own_stores=True, cabinet_values=True, emulate=False, flash=False,
     tab_sub=("Several builds of one game in one update file, with a boot menu "
              "the machine shows on power-up."),
     add_choices=frozenset({"_add_image", "_add_random_over_existing"}),
@@ -756,7 +765,7 @@ S3 = MultibootBackend(
     preview_native=True, conf_font="/var/tmp/s3select/font.ttf",
     root_steps=frozenset(("selector", "build", "verify", "inject", "update", "extract")),
     # PAD-2148: own_settings - the menu's hook binds an image's own /data/nv store over the title's
-    sound=False, scores_column=True, own_settings=True, emulate=True, flash=True,
+    sound=False, scores_column=True, own_settings=True, own_stores=True, emulate=True, flash=True,
     tab_sub=("Several Spike 3 game images on one SD card, with a boot menu the "
              "machine shows on power-up."),
     add_choices=frozenset({"_add_image"}),

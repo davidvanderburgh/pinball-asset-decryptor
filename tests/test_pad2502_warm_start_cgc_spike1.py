@@ -312,3 +312,23 @@ def test_the_scripts_ship_with_unix_line_ends():
                 "cgc_emu/cgcslots.sh", "cgc_emu/cgcthaw.sh", "spike1_emu/s1warm.py"):
         with open(os.path.join(ROOT, "tools", rel), "rb") as f:
             assert b"\r" not in f.read(), rel
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runs the rig's shell")
+@pytest.mark.parametrize("save,now,marks", [("xx", "xx", 2), ("x", "xx", 3), (None, None, 0), (None, "x", 2)])
+def test_loading_a_save_keeps_the_saved_boot_unless_the_service_menu_was_used(tmp_path, save, now, marks):
+    """Every named load used to mark the settings as changed, so the next start booted for nothing."""
+    import subprocess
+    with open(os.path.join(ROOT, "tools", "cgc_emu", "run_game.sh"), encoding="utf-8") as f:
+        text = f.read()
+    at = text.index('    [ $WARMLOAD = 1 ] || cmp -s "$LOAD/nv/service"')
+    rule = text[at:text.index('    [ $WARMLOAD = 1 ] || for f in', at)]
+    (tmp_path / "load" / "nv").mkdir(parents=True)
+    (tmp_path / "nv").mkdir()
+    if save:
+        (tmp_path / "load" / "nv" / "service").write_text(save)
+    if now:
+        (tmp_path / "nv" / "service").write_text(now)
+    subprocess.run(["bash", "-c", "WARMLOAD=0 LOAD=%s NV=%s\n%s" % (tmp_path / "load", tmp_path / "nv", rule)], check=False)
+    got = tmp_path / "nv" / "service"
+    assert (got.stat().st_size if got.exists() else 0) == marks

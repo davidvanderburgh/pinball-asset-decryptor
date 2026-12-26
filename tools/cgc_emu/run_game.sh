@@ -181,8 +181,10 @@ if [ -n "$LOAD" ]; then                 # the files the frozen game has open, as
     tar -C "$CGC_RIG" -xf "$LOAD/rigfiles.tar" || exit 1
     SOUND=$(sed -n 's/^sound //p' "$LOAD/restore.env")
     [ "$SOUND" = pipe ] && [ ! -p "$CGC_RIG/audio.fifo" ] && mkfifo "$CGC_RIG/audio.fifo"
-    # its settings memory comes back too, so the last boot kept no longer fits it
-    [ $WARMLOAD = 1 ] || printf x >> "$NV/service"
+    # The settings memory comes back too.  When the service menu was used since
+    # this save was made, the last boot kept no longer fits it
+    [ $WARMLOAD = 1 ] || cmp -s "$LOAD/nv/service" "$NV/service" ||
+        { [ ! -e "$LOAD/nv/service" ] && [ ! -e "$NV/service" ]; } || printf x >> "$NV/service"
     [ $WARMLOAD = 1 ] || for f in fram.bin samadj.bin host_clock_offset.bin; do
         [ -f "$LOAD/nv/$f" ] && cp "$LOAD/nv/$f" "$NV/$f"
     done

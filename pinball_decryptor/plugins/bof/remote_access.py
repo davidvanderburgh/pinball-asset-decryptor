@@ -70,6 +70,7 @@ def add(executor, tree, config, log):
         os.makedirs(os.path.join(local, ssh_bof.FOLDER))
         modes = []
         for name, data, mode in ssh_bof.members(config):
+            os.makedirs(os.path.dirname(os.path.join(local, ssh_bof.FOLDER, name)), exist_ok=True)
             with open(os.path.join(local, ssh_bof.FOLDER, name), 'wb') as fh:
                 fh.write(data)
             modes.append('chmod %o %r/%s/%s' % (mode, tree, ssh_bof.FOLDER, name))

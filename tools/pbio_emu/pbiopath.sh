@@ -37,6 +37,7 @@ pbio_game_pid() { cat "$PBIO_RIG/game.pid" 2>/dev/null; }
 # (not `kill -0`: the game runs as root, and the app polls status.sh as the
 # ordinary user, whom kill -0 on a root process answers EPERM - PAD-315)
 pbio_game_alive() {
+    box_up && return 0
     local p; p=$(pbio_game_pid)
     [ -n "$p" ] && [ -d "/proc/$p" ]
 }
@@ -64,3 +65,13 @@ pbio_in_net() {
         "$@"
     fi
 }
+
+# A game that can be saved runs in a container of its own (PAD-2523,
+# ../xbox_emu): a script that asks after it goes on in there.
+if [ -f "$PBIO_TOOLS/../xbox_emu/boxlib.sh" ]; then
+    . "$PBIO_TOOLS/../xbox_emu/boxlib.sh"
+    box_hook "$PBIO_ROOT" "$PBIO_SLOT" "$@"
+else
+    box_up() { return 1; }; box_wanted() { return 1; }; box_kill() { :; }; box_fb() { :; }
+    box_game_pid() { cat "${1%/}/game.pid" 2>/dev/null; }
+fi

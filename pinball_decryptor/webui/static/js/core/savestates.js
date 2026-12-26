@@ -1,7 +1,8 @@
 // The Save states card of an Emulate tab whose rig can freeze its game (Spike 1,
-// Chicago Gaming).  Python half: webui/save_slots.py; css: emulate_jjp.css.
+// Chicago Gaming, and the makers of webui/box_saves.py, whose card has a tick).
+// Python half: webui/save_slots.py; css: emulate_jjp.css.
 
-import { html, useEffect, useState, Card, Button, Table, InfoBadge, call } from "./ui.js";
+import { html, useEffect, useState, Card, Button, Check, Table, InfoBadge, call } from "./ui.js";
 
 // ------------------------------------------------------------ save states
 // Column widths the user dragged, kept for the session (Tk's Treeview
@@ -39,6 +40,8 @@ export function SaveStates({ ns, s }) {
         <${Button} size="sm" kind="ghost" disabled=${!ok} onClick=${() => c("slot_delete", sel)}>Delete<//>
       </div>
     </div>
+    ${s.saves_tick ? html`<${Check} ns=${ns} k="saves" checked=${!!s.saves} disabled=${!ok}
+      label="Allow save states" title=${(s.tips || {}).saves} />` : null}
     <span class="small muted">${s.slots_sum}</span>
   <//>`;
 }

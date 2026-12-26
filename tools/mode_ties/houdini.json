@@ -1,0 +1,94 @@
+{
+ "title": "Houdini: Master of Mystery",
+ "ties": {
+  "frontOfStage": [
+   "stage"
+  ],
+  "keyLane": [
+   "keyLane_1",
+   "keyLane_2",
+   "keyLane_3"
+  ],
+  "leftInlane": [
+   "leftInlane"
+  ],
+  "leftOrbit": [
+   "leftOrbit"
+  ],
+  "leftOutlane": [
+   "leftOutlane"
+  ],
+  "lowerLeftLoop": [
+   "lowerLeftLoop"
+  ],
+  "lowerLeftStandup": [
+   "lowerLeftStandup"
+  ],
+  "lowerRightStandup": [
+   "lowerRightStandup"
+  ],
+  "lowerVuk": [
+   "lowerVuk"
+  ],
+  "miniStand1": [
+   "seance_S"
+  ],
+  "miniStand2": [
+   "seance_E"
+  ],
+  "miniStand3": [
+   "seance_A"
+  ],
+  "miniStand4": [
+   "seance_N"
+  ],
+  "miniStand5": [
+   "seance_C"
+  ],
+  "miniStand6": [
+   "seance_E2"
+  ],
+  "ramp": [
+   "ramp"
+  ],
+  "rightInlane": [
+   "rightInlane"
+  ],
+  "rightInnerLoop": [
+   "rightInnerLoop"
+  ],
+  "rightOrbit": [
+   "rightOrbit"
+  ],
+  "rightOutlane": [
+   "rightOutlane"
+  ],
+  "stage": [
+   "stage"
+  ],
+  "stageAlley": [
+   "stageAlley"
+  ],
+  "stageBack": [
+   "stage"
+  ],
+  "standup1": [
+   "escape_E"
+  ],
+  "standup2": [
+   "escape_S"
+  ],
+  "standup3": [
+   "escape_C"
+  ],
+  "standup4": [
+   "escape_A"
+  ],
+  "standup5": [
+   "escape_P"
+  ],
+  "standup6": [
+   "escape_E2"
+  ]
+ }
+}

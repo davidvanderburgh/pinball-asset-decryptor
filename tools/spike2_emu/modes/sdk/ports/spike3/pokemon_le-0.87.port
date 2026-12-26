@@ -661,3 +661,9 @@ site  start_menu_open          0x004e2170 0xd10743ff 0xf9400085
 site  start_menu_count         0x0064ae00 0xd2800121 0x52800020
 site  start_menu_count_press   0x0064b470 0xd2800120 0xf9005a60
 value start_menu_secs_at       440
+
+# ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
+site show_stop_number   0x006fe0b0 0xa9bd53f3 0xa9015bf5
+value show_count           162
+# 13 stops the 0.88 builds (the show reel, 2026-12-26), so it is refused here too; not run on 0.87
+text show_hangs             13

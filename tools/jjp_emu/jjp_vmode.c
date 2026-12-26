@@ -1506,7 +1506,8 @@ static void hb_tick(void)
     pm_t *m = hb.m;
     long t = now_ms();
     if (!in_game()) { hold_ball(m, 0, "the ball is over"); return; }
-    if (!running(m) || m->want_end) { hold_ball(m, 0, "its end"); return; }
+    if (m == &sel_pm) { if (!sel_open) { hold_ball(m, 0, "the mode list is closed"); return; } }   /* PAD-2493 */
+    else if (!running(m) || m->want_end) { hold_ball(m, 0, "its end"); return; }
     if (m->paused) { hold_ball(m, 0, "a game mode has the floor"); return; }
     if (t - hb.since > HOLD_MAX_S * 1000L) { hold_ball(m, 0, "held its longest"); return; }
     if (t - hb.last_search >= 2000) { hb.last_search = t; if (vm_search_pause) vm_search_pause(); }

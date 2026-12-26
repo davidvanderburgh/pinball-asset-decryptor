@@ -528,7 +528,7 @@ def test_a_machines_remote_panel_opens_on_the_page_with_no_project(tmp_path, mon
         monkeypatch.setattr(net, "machine_status", lambda: read.append(net.get("address")))
         monkeypatch.setattr(net, "stop_live", lambda: quiet.append("live"))
         assert _until(w, lambda: len(_m(w)["network"]) == 2)
-        assert _m(w)["remote"] == "" and [k for k, _l in _m(w)["buttons"]]
+        assert _m(w)["remote"] == "" and [k for k, _l in _m(w)["buttons"]["stern"]]
         assert w.call("shellx.machines_open")
         assert _until(w, lambda: _m(w)["remote"] == "10.0.0.7")
         assert read == ["10.0.0.7"] and net.get("address") == "10.0.0.7"

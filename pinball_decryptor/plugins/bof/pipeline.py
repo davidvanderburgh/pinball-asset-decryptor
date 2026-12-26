@@ -1326,6 +1326,20 @@ class ModifyPipeline(_BasePipeline):
         self.default_settings = None
         self._modes_said = ""      # the finish message's line about the modes
 
+    def _remote_buttons(self):
+        """PAD-2373: Labyrinth's Remote buttons, into the files the remote access setting puts in the update."""
+        from ...core import staged_modes, title_buttons
+        from . import custom_modes as CM
+        scratch = pad_temp.mkdtemp(prefix="pad_bof_buttons_")
+        try:
+            files = title_buttons.remote_files(
+                "bof_modes", CM, staged_modes.label_for(CM, self.original_fun, self.assets_dir), self.assets_dir,
+                scratch, log=self._log)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        if self._remote is not None:
+            self._remote["files"] = files
+
     def _modes_label(self):
         """The title whose custom modes this Write carries, or "", with the project's clips and sounds brought into
         its folder."""
@@ -2241,6 +2255,8 @@ class ModifyPipeline(_BasePipeline):
                 game_key, bof_remote.config_for(self.assets_dir), self._log)
         except bof_remote.RemoteAccessError as e:
             raise PipelineError("Setup", str(e))
+        if game_key == "labyrinth":      # parity: Dune's and Winchester's update carries the modes, buttons with them
+            self._remote_buttons()
         gpg_bin = self._resolve_gpg()
         if not gpg_bin:
             raise PipelineError("Decrypt", missing_gpg_text())

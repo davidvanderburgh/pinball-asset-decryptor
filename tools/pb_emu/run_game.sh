@@ -25,6 +25,8 @@
 # Switches: sw.py.  Picture: shot.sh.  Stop: killgame.sh.
 set -u
 . "$(dirname "$0")/pbpath.sh"
+# PAD_SAVES=1: a run that can be saved, in a container of its own (PAD-2523)
+box_wanted && exec bash "$PB_TOOLS/../xbox_emu/box.sh" pb run_game.sh "$@"
 BUILD=; VISIBLE=0; AUDIO=0
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -114,7 +116,7 @@ else
     # A display lock left by a killed Xvfb refuses the next one (its number may be another program's by now).
     LOCK=/tmp/.X${DISP#:}-lock
     if [ -f "$LOCK" ] && ! grep -aq 'Xvf[b]' "/proc/$(tr -dc 0-9 < "$LOCK")/cmdline" 2>/dev/null; then rm -f "$LOCK"; fi
-    setsid -f env PB_MARK="$PB_RIG" Xvfb -nolisten tcp "$DISP" -screen 0 ${W}x${H}x24 \
+    setsid -f env PB_MARK="$PB_RIG" Xvfb -nolisten tcp "$DISP" -screen 0 ${W}x${H}x24 $(box_fb "$PB_RIG") \
         < /dev/null > "$PB_RIG/xvfb.log" 2>&1
     # PAD-Runtime's Xvfb listens only on its abstract socket.
     for _ in $(seq 1 50); do grep -q "@/tmp/.X11-unix/X${DISP#:}\$" /proc/net/unix && break; sleep 0.1; done
@@ -125,6 +127,8 @@ echo "${W}x${H}" > "$PB_RIG/window"
 
 if [ $AUDIO = 1 ] && [ -S /mnt/wslg/PulseServer ]; then
     AUDIO_ENV="PULSE_SERVER=unix:/mnt/wslg/PulseServer"
+elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
+    AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=disk SDL_AUDIO_DRIVER=disk SDL_DISKAUDIOFILE=$PAD_BOX/audio.fifo SDL_AUDIO_DISK_OUTPUT_FILE=$PAD_BOX/audio.fifo SDL_AUDIO_DISK_TIMESCALE=0"
 else
     AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=dummy"
 fi

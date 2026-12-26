@@ -7341,12 +7341,25 @@ static int place_counts_on;                   /* PAD-710, below */
 static unsigned place_player(void);
 static unsigned place_stopped(unsigned obj, unsigned p);
 static unsigned place_starts(unsigned obj, unsigned p);
+#if PM_A64
+/* PAD-2506: Spike 3 has no STOP to hook, but every mode's own running test (its running virtual; a plain-C mode's flag,
+ * process or byte): a start counts once the mode runs, and its end - any outcome - when it no longer does */
+#define GM_RUN_WAIT_MS 3000u                  /* a start may only launch the process that raises its flag */
+static unsigned char gm_on[BLOCK_IDS];        /* 1 = its start was seen and it runs */
+static int gm_running64(unsigned id);         /* 1, 0, or -1: the port does not say how it shows */
+#endif
 static void gm_seen(unsigned id, int stop, const char *how)
 {
     char key[24];
     const char *nm;
     unsigned p;
     if (id >= BLOCK_IDS || !pm_in_game()) return;
+#if PM_A64
+    if (gm_running64(id) >= 0) {
+        if (!stop && !gm_on[id]) gm_chk[id].at = pm_ms() | 1ul;
+        return;                               /* gm_check_tick counts both ends */
+    }
+#endif
     if (!stop && block_obj[id] && place_counts_on && (p = place_player()) != 0) {
         gm_chk[id].at = pm_ms() | 1ul;
         gm_chk[id].p = (unsigned char)p;
@@ -7377,9 +7390,48 @@ static int gm_active(unsigned obj)
     return (int)(((unsigned (*)(unsigned))(unsigned long)f)(obj) & 0xffu);
 }
 
+#if PM_A64
+static void gm_check64(void)
+{
+    unsigned id;
+    for (id = 0; id < BLOCK_IDS; id++) {
+        int on;
+        if (!gm_chk[id].at && !gm_on[id]) continue;
+        on = pm_in_game() ? gm_running64(id) : 0;
+        if (gm_on[id]) {
+            if (on > 0) continue;
+            gm_on[id] = 0;
+            gm_stops[id]++;
+        } else if (on > 0) {
+            gm_chk[id].at = 0;
+            gm_on[id] = 1;
+            gm_starts[id]++;
+        } else {
+            if (pm_ms() - (gm_chk[id].at & ~1ul) <= GM_RUN_WAIT_MS && pm_in_game()) continue;
+            gm_chk[id].at = 0;
+            if (gm_said[id] < 6) {
+                gm_said[id]++;
+                say("follow: the game's %s (mode %u): its START ran but did not start it - not a start",
+                    pm_game_mode_name(id), id);
+            }
+            continue;
+        }
+        if (gm_said[id] < 6) {
+            gm_said[id]++;
+            say("follow: the game's %s (mode %u) %s", pm_game_mode_name(id), id, gm_on[id] ? "started (it runs now)"
+                                                                                   : "stopped (it no longer runs)");
+        }
+    }
+}
+#endif
+
 static void gm_check_tick(void)
 {
     unsigned id;
+#if PM_A64
+    gm_check64();
+    return;
+#endif
     for (id = 0; id < BLOCK_IDS; id++) {
         unsigned obj = block_obj[id], p = gm_chk[id].p;
         int on, act;
@@ -7406,6 +7458,7 @@ static void gm_check_tick(void)
     }
 }
 
+static unsigned block_refusals;                /* PAD-2506: starts refused so far (start a mode tells a held-off one) */
 static int block_start_veto(pm_reg *r, unsigned hook_n);
 static int on_block_start(pm_reg *r, unsigned hook_n)
 {
@@ -7451,6 +7504,7 @@ static int block_start_veto(pm_reg *r, unsigned hook_n)
         say("block: the game's mode %u (%s) did not start - %s is running", id, nm ? nm : "?", block_who);
     }
     wizard_refused(block_hooked[hook_n]);      /* PAD-436: a mini-wizard's start stays lit */
+    block_refusals++;
     return 1;                                  /* refused: the mode's start never runs */
 }
 
@@ -10688,17 +10742,21 @@ static unsigned shake_left(void)           /* ms left of whatever shake the moto
 }
 
 /* The longest shake the operator's setting allows (the game's own table, the port's `text shake_setting_ms`) */
-static unsigned shake_setting_ms(unsigned setting)
+static unsigned nth_number(const char *t, unsigned n, unsigned none)    /* number n (from 0) of a list, else none */
 {
-    const char *t = pm_port_text("shake_setting_ms");
-    unsigned i, v = 0;
+    unsigned i, v;
     for (i = 0; t && *t; i++) {
         while (*t == ' ') t++;
         for (v = 0; *t >= '0' && *t <= '9'; t++) v = v * 10 + (unsigned)(*t - '0');
-        if (i == setting) return v;
+        if (i == n) return v;
         while (*t && *t != ' ') t++;
     }
-    return setting ? 5000u : 0u;
+    return none;
+}
+
+static unsigned shake_setting_ms(unsigned setting)
+{
+    return nth_number(pm_port_text("shake_setting_ms"), setting, setting ? 5000u : 0u);
 }
 
 static unsigned shake_power(void)          /* PAD-474: the drive's power: the port's, or the operator's own */
@@ -10706,6 +10764,8 @@ static unsigned shake_power(void)          /* PAD-474: the drive's power: the po
     unsigned v;
     if (!shk.power_adj) return shk.power;
     v = ((unsigned (*)(unsigned))(unsigned long)fn("adjustment"))(shk.power_adj) & 0xffu;   /* uxtb, as the game */
+    if (pm_port_text("shake_power_steps"))         /* PAD-2506: the setting picks one of the game's own powers, 1.. */
+        v = v ? nth_number(pm_port_text("shake_power_steps"), v - 1, 1) : 1;
     return v ? v : 1u;
 }
 
@@ -10983,6 +11043,7 @@ static void wizm_tick(void);
 static int wizm_claim(int n);
 static void wizm_arm(void);
 static void wizf_arm(void);
+static long wiz64_mode(int n);
 static struct { int n; unsigned p, sel, lit, played; } wiz_hold;   /* a refused start, put back on the next tick */
 static struct {
     unsigned char n[WIZ_DUE_MAX];     /* handed over and not started yet, in order: n[0] is the one lit */
@@ -11303,7 +11364,7 @@ static void wizards_arm(void)
     int n;
     if (!site("wizard_start")) {
         if (data("wizard_obj_1")) wizm_arm();           /* PAD-473: the C++ titles' route */
-        else if (site("wizard_go_1")) wizf_arm();       /* ... and the plain-C titles' */
+        else if (site("wizard_go_1") || wiz64_mode(1) >= 0) wizf_arm();   /* ... the plain-C titles', Spike 3's */
         return;                                         /* a port without mini-wizard lines: silent */
     }
     for (n = 1; n <= WIZARDS_MAX; n++) {
@@ -11435,6 +11496,72 @@ static int wizm_obj_ok(const unsigned *o)
  * is earned); it is hooked as the port arms and answers 1 only while the runtime calls that one's start, so the rest
  * of the start's own check - not while another of its modes runs, not twice a game - still holds, and the game's
  * own calls of it are answered as they always were. */
+static int startm_call(const char *route, unsigned n, const char **why);
+
+/* PAD-2506: Spike 3 names a mini-wizard by the number of the game's own mode it is (`value wizard_mode_<n>`): its `rule`
+ * row on a C++ title, its `gmode` row on a plain-C one. -1 = none */
+static long wiz64_mode(int n)
+{
+#if PM_A64
+    char key[24];
+    pm_snprintf(key, sizeof key, "wizard_mode_%d", n);
+    return pm_port_value(key, -1);
+#else
+    (void)n;
+    return -1;
+#endif
+}
+
+#if PM_A64
+static int s3rule_running(unsigned id);
+static int gmode_running(unsigned n);
+static long gmode_value(const char *what, unsigned n);
+static pm_addr gmode_at(const char *what, unsigned n, int code);
+
+static struct stock_rule *stock_rule(unsigned id);
+
+static int wiz64_plain(long id) { return gmode_at("start", (unsigned)id, 1) != 0; }
+
+static int wiz64_runs(long id)
+{
+    return wiz64_plain(id) ? gmode_running((unsigned)id) : s3rule_running((unsigned)id);
+}
+
+/* The game's own modes that ran as this ball began (its first three seconds) are its base play - Transformers' default
+ * mission - and in nobody's way; any other one running is. */
+static unsigned char wiz64_base[BLOCK_IDS];
+static unsigned long wiz64_ball_at;
+static unsigned wiz64_ball, wiz64_player;
+
+static void wiz64_ball_tick(void)
+{
+    unsigned id, p = (unsigned)pm_player();
+    if (!p || !pm_in_game()) { wiz64_player = 0; return; }
+    if (p != wiz64_player || wiz64_ball != stock_ball_ends) {
+        wiz64_player = p;
+        wiz64_ball = stock_ball_ends;
+        wiz64_ball_at = pm_ms();
+        for (id = 0; id < BLOCK_IDS; id++) wiz64_base[id] = 0;
+    }
+    if (pm_ms() - wiz64_ball_at > 3000u) return;
+    for (id = 0; id < BLOCK_IDS; id++) if (!wiz64_base[id] && gm_running64(id) == 1) wiz64_base[id] = 1;
+}
+
+/* one of the game's modes in the way of a mini-wizard, by name ("" = none) */
+static const char *wiz64_way(void)
+{
+    unsigned id;
+    int k;
+    for (id = 0; id < BLOCK_IDS; id++) {
+        if (wiz64_base[id] || gm_running64(id) != 1) continue;
+        for (k = 1; k <= wizards_n && wiz64_runs(wiz64_mode(k)) != 1; k++) ;
+        if (k <= wizards_n) continue;                        /* that is a mini-wizard: wizf_other names it */
+        return pm_game_mode_name(id);
+    }
+    return "";
+}
+#endif
+
 static unsigned wizf_go(int n)
 {
     char key[24];
@@ -11448,6 +11575,9 @@ static int wizf_runs(int n)
     char key[28];
     long id;
     unsigned a;
+#if PM_A64
+    if ((id = wiz64_mode(n)) >= 0) return wiz64_runs(id);
+#endif
     pm_snprintf(key, sizeof key, "wizard_flag_%d", n);
     if ((id = pm_port_value(key, -1)) >= 0) return game_flag((unsigned)id);
     pm_snprintf(key, sizeof key, "wizard_proc_%d", n);
@@ -11485,6 +11615,17 @@ static unsigned wizf_start(int n)
 {
     char key[24];
     unsigned r;
+#if PM_A64
+    long id = wiz64_mode(n);
+    if (id >= 0) {                                 /* a C++ Start gives no answer: it started once the mode runs */
+        const char *why;
+        wizf_starting = n;                         /* Star Wars' Start asks its mode "earned?" first */
+        r = wiz64_plain(id) ? (unsigned)startm_call("gmode", (unsigned)id, &why)
+                            : (unsigned)(startm_call("rule", (unsigned)id, &why) && wiz64_runs(id) == 1);
+        wizf_starting = 0;
+        return r;
+    }
+#endif
     pm_snprintf(key, sizeof key, "wizard_arg_%d", n);
     wizf_starting = n;
     r = ((unsigned (*)(unsigned))(unsigned long)wizf_go(n))((unsigned)pm_port_value(key, 0));
@@ -11545,6 +11686,12 @@ static const char *wizm_way(void)
         }
         if (!stock_table_off) return "";
     }
+#if PM_A64
+    if (wiz64_mode(1) >= 0 && *wiz64_way()) {
+        pm_snprintf(what, sizeof what, "%s (one of the game's modes)", wiz64_way());
+        return what;
+    }
+#endif
     r = pm_stock_mode_running(PM_STOCK_ANY | PM_STOCK_MULTIBALL | PM_STOCK_BATTLE);
     if (r <= 0) return "";
     pm_snprintf(what, sizeof what, "%s", r == (int)PM_STOCK_MULTIBALL ? "a multiball" : "one of the game's modes");
@@ -11660,6 +11807,9 @@ static void wizm_tick(void)
 {
     unsigned p, game;
     int ev, n;
+#if PM_A64
+    if (wiz64_mode(1) >= 0) wiz64_ball_tick();
+#endif
     ev = pm_event("game_start");
     game = ev >= 0 ? event_count(ev) : 0;
     if (game != wizm_game || !pm_player() || !pm_in_game()) {   /* a new game, or none: nothing handed over carries on */
@@ -11724,6 +11874,14 @@ static int wizf_can_tell(int n)
 {
     char key[28];
     unsigned run;
+#if PM_A64
+    if (wiz64_mode(n) >= 0) {      /* a rule's object is built later than this: its row and the running slot do */
+        unsigned id = (unsigned)wiz64_mode(n);
+        if (!wiz64_plain((long)id)) return stock_rule(id) != 0 && pm_port_value("stock_slot_running", -1) >= 0;
+        if (gmode_value("flag", id) >= 0) return data("game_flags") != 0;    /* the bitmap itself is made later still */
+        return gmode_running(id) >= 0;
+    }
+#endif
     pm_snprintf(key, sizeof key, "wizard_flag_%d", n);
     if (pm_port_value(key, -1) >= 0) return data("game_flags") != 0;
     pm_snprintf(key, sizeof key, "wizard_proc_%d", n);
@@ -11747,7 +11905,7 @@ static void wizf_arm(void)
     wizards_n = n - 1;
     for (n = 1; n <= wizards_n; n++) {
         pm_snprintf(key, sizeof key, "wizard_go_%d", n);
-        if (!fn(key)) {
+        if (!fn(key) && wiz64_mode(n) < 0) {
             say("game wizards: off - %s's start (0x%08" PMA ") is not this build's", wizard_name(n),
                 site(key) ? site(key)->addr : 0u);
             wizards_n = 0;
@@ -16313,6 +16471,9 @@ int pm_game_mode_follow(unsigned id, unsigned *starts, unsigned *stops)
     /* a C++ title's STOPs are hooked over the first ticks (done_tick): one not tried yet counts as seen */
     if (block_obj[id] && (done_has(done_seen, id) || (place_counts_on && !done_stops_tried))) f |= 2;
     else if (done_has(done_seen, id)) f |= 4;
+#if PM_A64
+    if (gm_running64(id) >= 0) f = (f & 1) | 2;     /* PAD-2506: every end of it is seen */
+#endif
     if (starts) *starts = gm_starts[id];
     if (stops) *stops = gm_stops[id];
     return f;
@@ -39052,6 +39213,11 @@ static pm_addr s3rule_obj(unsigned id, const char **why)
     struct stock_rule *x = stock_rule(id);
     pm_addr t = data("stock_rule_table"), obj;
     long n = pm_port_value("stock_rule_count", 0);
+    if (x && !t && x->at) {                                  /* PAD-2506: no table: the row names the object (PAD-2379) */
+        if ((obj = stock_object(x, 0)) != 0) return obj;
+        *why = "the game has not built it yet";
+        return 0;
+    }
     if (!x || !t || (long)id >= n) {
         *why = "this build's port cannot fetch that mode";
         return 0;
@@ -39127,6 +39293,25 @@ static int gmode_running(unsigned n)
     if ((a = gmode_at("on", n, 0)) != 0) return *(volatile const unsigned char *)(unsigned long)a != 0;
     if ((a = gmode_at("is", n, 1)) != 0) return (((unsigned (*)(void))(unsigned long)a)() & 1u) != 0;
     return -1;
+}
+
+/* PAD-2506: the game's mode `id` of the block lines (block_start_<id>) runs: 1, 0, -1 cannot tell. On a C++ title the
+ * id is its `rule` row's; on a plain-C one it is the `gmode` row with the same start (Star Wars ELG numbers them apart) */
+static int gm_running64(unsigned id)
+{
+    static unsigned char row[BLOCK_IDS];                     /* 0 not looked for yet, 1 none, else the gmode row + 2 */
+    char key[24];
+    if (id >= BLOCK_IDS) return -1;
+    if (stock_rule(id)) return s3rule_running(id);
+    if (!row[id]) {
+        pm_addr f;
+        unsigned n;
+        pm_snprintf(key, sizeof key, "block_start_%u", id);
+        row[id] = 1;
+        if ((f = fn(key)) != 0)
+            for (n = 0; n < 200; n++) if (gmode_at("start", n, 1) == f) { row[id] = (unsigned char)(n + 2); break; }
+    }
+    return row[id] > 1 ? gmode_running(row[id] - 2u) : -1;
 }
 
 /* the game's own start of mode n: 1 = called and it runs (or the port cannot say), 2 = called and not seen running yet
@@ -45949,7 +46134,7 @@ static void on_startm_tick(pm_reg *regs)
 {
     char b[112], nm[104];
     const char *a = b, *why;
-    unsigned i;
+    unsigned i, refused;
     int ok = 0;
     (void)regs;
     see_tick();                                               /* PAD-2289 */
@@ -46015,7 +46200,13 @@ static void on_startm_tick(pm_reg *regs)
             say("start a mode: %s not started - %s", startm_name(startm.route, startm.n, nm, sizeof nm), why);
         return;
     }
+    refused = block_refusals;
     ok = startm_call(startm.route, startm.n, &why);
+    if (ok && block_refusals != refused) {                    /* PAD-2506: called, and turned away by a mode of ours */
+        say("start a mode: %s not started - %s holds the game's modes off", startm_name(startm.route, startm.n, nm, sizeof nm),
+            block_who);
+        return;
+    }
     if (ok == 2) {                                            /* PAD-2379: a gmode, watched above */
         startm.pending = startm.called = 1;
         startm.at = pm_ms();

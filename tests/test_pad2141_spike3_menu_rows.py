@@ -316,9 +316,9 @@ def test_the_spike3_write_carries_practice():
 
 def test_the_runtime_runs_practice_on_64_bit():
     src = _src("tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c")
-    body = src[src.index("static int s3rule_running("):]
+    body = src[src.index("static int s3rule_running(unsigned id)\n{"):]
     assert "stock_slot_running" in body[:body.index("\n}\n")]
-    call = src[src.index("static int startm_call("):]
+    call = src[src.index("static int startm_call(const char *route, unsigned n, const char **why)\n{"):]
     call = call[:call.index("\n}\n")]
     assert "s3rule_obj(" in call and "stock_slot_start" in call
     assert "hook_veto_refused_set(" in src and "hook_veto_refused_set" in _src("tools", "spike2_emu", "modes",

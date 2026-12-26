@@ -29,6 +29,7 @@ are its own, 0-79.
 import importlib.util
 import json
 import os
+import re
 import signal
 import sys
 import threading
@@ -64,6 +65,22 @@ def key_of(n):
     return "D%d" % (n - 100) if 100 < n < 109 else "F%d" % (n - 110) if 110 < n < 119 else str(n)
 
 
+def outer_pid(box, inner):
+    """The number out here of process <inner> of the container <box> (tools/xbox_emu)."""
+    with open(os.path.join(box, "game.pid")) as f:
+        ns = os.readlink("/proc/%d/ns/pid" % int(f.read()))
+    for p in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.readlink("/proc/%s/ns/pid" % p) != ns:
+                continue
+            with open("/proc/%s/status" % p) as f:
+                if re.search(r"^NSpid:.*\s%d$" % inner, f.read(), re.M):
+                    return int(p)
+        except OSError:
+            pass
+    raise ValueError("not running")
+
+
 class Board:
     """What both rigs share: the request line, pause, rip."""
 
@@ -77,6 +94,9 @@ class Board:
         try:
             with open(os.path.join(self.rig, "game.pid")) as f:
                 p = int(f.read().strip())
+            box = os.path.join(os.path.dirname(self.rig), "box" + os.path.basename(self.rig)[3:])
+            if not os.environ.get("PAD_BOX") and os.path.exists(os.path.join(box, "boxed")):
+                p = outer_pid(box, p)       # a game that can be saved: its number counts in its container
             os.kill(p, 0)
             return p
         except PermissionError:

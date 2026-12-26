@@ -1,15 +1,15 @@
 
 Discarded input sections
 
- .reginfo       0x00000000       0x18 /tmp/ccVkJd0G.o
+ .reginfo       0x00000000       0x18 /tmp/ccPYPtyW.o
  .MIPS.abiflags
-                0x00000000       0x18 /tmp/ccVkJd0G.o
- .pdr           0x00000000      0xc60 /tmp/ccVkJd0G.o
- .comment       0x00000000       0x2c /tmp/ccVkJd0G.o
+                0x00000000       0x18 /tmp/ccPYPtyW.o
+ .pdr           0x00000000      0xd60 /tmp/ccPYPtyW.o
+ .comment       0x00000000       0x2c /tmp/ccPYPtyW.o
  .note.GNU-stack
-                0x00000000        0x0 /tmp/ccVkJd0G.o
+                0x00000000        0x0 /tmp/ccPYPtyW.o
  .gnu.attributes
-                0x00000000       0x10 /tmp/ccVkJd0G.o
+                0x00000000       0x10 /tmp/ccPYPtyW.o
 
 Memory Configuration
 
@@ -47,45 +47,46 @@ Linker script and memory map
                 0xa00007d0                        GAME_players = 0xa00007d0
                 0xa0002714                        GAME_plunge_power = 0xa0002714
                 0xa0000704                        GAME_hold_status = 0xa0000704
-LOAD /tmp/ccVkJd0G.o
+                0xa0000830                        GAME_cabinet = 0xa0000830
+LOAD /tmp/ccPYPtyW.o
                 0x9d040000                        . = PAD_FLASH
 
 .head           0x9d040000       0x20
  *(.head)
- .head          0x9d040000       0x20 /tmp/ccVkJd0G.o
+ .head          0x9d040000       0x20 /tmp/ccPYPtyW.o
                 0x9d040000                PAD_HEAD
 
-.text           0x9d040020     0xa520
+.text           0x9d040020     0xaf60
  *(.text.entry)
- .text.entry    0x9d040020     0x2e54 /tmp/ccVkJd0G.o
+ .text.entry    0x9d040020     0x2e94 /tmp/ccPYPtyW.o
                 0x9d040020                pad_entry
  *(.text .text.*)
- *fill*         0x9d042e74        0xc 
- .text          0x9d042e80     0x76c0 /tmp/ccVkJd0G.o
-                0x9d042e80                pad_gate
-                0x9d042eec                pad_mode_read
-                0x9d0465c8                pad_link_send
-                0x9d047574                pad_gate_ask
-                0x9d0475f4                pad_blk_at
+ *fill*         0x9d042eb4        0xc 
+ .text          0x9d042ec0     0x80c0 /tmp/ccPYPtyW.o
+                0x9d042ec0                pad_gate
+                0x9d042f2c                pad_mode_read
+                0x9d0464f0                pad_link_send
+                0x9d04788c                pad_gate_ask
+                0x9d04790c                pad_blk_at
 
-.rodata         0x9d04a540     0x1680
+.rodata         0x9d04af80     0x1840
  *(.rodata .rodata.*)
  .rodata.str1.4
-                0x9d04a540     0x1484 /tmp/ccVkJd0G.o
-                               0x14c4 (size before relaxing)
- *fill*         0x9d04b9c4        0xc 
- .rodata        0x9d04b9d0      0x1f0 /tmp/ccVkJd0G.o
-                0x9d04bb6c                pad_blk_layout
+                0x9d04af80     0x1634 /tmp/ccPYPtyW.o
+                               0x16a4 (size before relaxing)
+ *fill*         0x9d04c5b4        0xc 
+ .rodata        0x9d04c5c0      0x200 /tmp/ccPYPtyW.o
+                0x9d04c76c                pad_blk_layout
 
-.data           0x9d04bbc0        0x0
+.data           0x9d04c7c0        0x0
  *(.data .data.* .sdata .sdata.*)
- .data          0x9d04bbc0        0x0 /tmp/ccVkJd0G.o
+ .data          0x9d04c7c0        0x0 /tmp/ccPYPtyW.o
 
-.bss            0x9d04bbc0        0x0
+.bss            0x9d04c7c0        0x0
  *(.bss .bss.* .sbss .sbss.* COMMON)
- .bss           0x9d04bbc0        0x0 /tmp/ccVkJd0G.o
-                0x9d04bc00                        . = ALIGN (0x100)
-                0x9d04bc00                        PAD_DATA = .
+ .bss           0x9d04c7c0        0x0 /tmp/ccPYPtyW.o
+                0x9d04c800                        . = ALIGN (0x100)
+                0x9d04c800                        PAD_DATA = .
                 0xa0010000                        PAD_RUN = PAD_RAM_AT
                 0x00000001                        ASSERT ((SIZEOF (.data) == 0x0), padheck: no initialised variables (no start-up code runs them))
                 0x00000001                        ASSERT ((SIZEOF (.bss) == 0x0), padheck: every variable lives in struct run (PAD_RUN))
@@ -98,7 +99,7 @@ LOAD /tmp/ccVkJd0G.o
  *(.gnu.*)
  *(.note*)
  *(.eh_frame*)
-OUTPUT(/tmp/padheck_DOM_V006.elf elf32-tradlittlemips)
+OUTPUT(/tmp/tmp.BNFuwmvGxd/padheck_DOM_V006.elf elf32-tradlittlemips)
 
 .mdebug.abi32   0x00000000        0x0
- .mdebug.abi32  0x00000000        0x0 /tmp/ccVkJd0G.o
+ .mdebug.abi32  0x00000000        0x0 /tmp/ccPYPtyW.o

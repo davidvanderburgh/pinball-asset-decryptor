@@ -32,7 +32,7 @@ MAX_MODES = 24
 #: start_after, inside, the mode's own sounds, music, pictures and videos, its fonts, lamp colour and blink, balls and
 #: coil holds
 FORM_GROUPS = (
-    ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
+    ("Mode", ("name", "title", "start", "start_count", "starts_on", "select_title", "shots", "points", "seconds", "ends_on", "complete",
               "complete_points", "use_handicap") + SM.GF.KEYS),     # PAD-2130, PAD-2487
     ("Starts", ("start_on", "start_after", "in_place_of", "inside", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once", "start_at", "game_type")),
@@ -40,7 +40,7 @@ FORM_GROUPS = (
                 "sound_by_mode", "game_sounds", "music_duck")),            # PAD-2367
     ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop",
                            "video_end", "video_end_at", "hud")),   # PAD-2492
-    ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
+    ("Lamps", ("light_shots", "lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
                 "panel_color", "panel_at", "title_at", "value_at", "timer_at")),   # PAD-2367: places
     ("Balls", ("multiball", "multiball_on", "multiball_until", "auto_launch", "add_ball", "ball_save", "hold_ball")),
@@ -60,7 +60,7 @@ FORM_GROUPS = (
     ("Operator settings", ("setting",)),
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
-              "panel_color", "panel_at", "title_at", "value_at", "timer_at", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty",
+              "panel_color", "panel_at", "title_at", "value_at", "timer_at", "lamp_color", "lamp_blink", "shot_lamp", "coil_holds", "handicap", "difficulty",
               "coop", "competition", "practice", "idle_pause",
               "colour_blind", "spoken_scores",   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
               "setting") + tuple(k for k in SM.TITLE_FORM if k.startswith("game_type_"))   # PAD-2367

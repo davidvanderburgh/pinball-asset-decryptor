@@ -69,8 +69,15 @@ typedef struct {
     int nby, by_now[5];                                           /* the ones of the music mode it started in, -1 none */
     int panel_at[4], txt_at[3][4];                                /* PAD-2367: the panel (% of the screen), its texts (% of the panel); w 0 unset */
     char font[3][PM_PATH];                                        /* title, value, timer: "" the panel's */
-    int lamps[PM_LAMPS], nlamps, lamp_mode, has_rgb;
+    int lamps[PM_LAMPS * 2], nlamps, lamp_mode, has_rgb;          /* the mode's own, then (PAD-2493) its lit shots from nl0 */
     uint32_t rgb;                                                 /* the game's 0x00RRGGBB, 0-15 each */
+    /* PAD-2493: ends_on; light_shots: the lit shots' lamps, mode, colour and pattern; starts_on = select */
+    int one_ball;                                                 /* carried over once: its multiball is behind it */
+    int ends_kind, ends_ev, carried;                              /* PM_ENDS_*, PM_EV_* bits; carried: between two balls */
+    int shl[PM_LAMPS], nshl, nl0, shot_mode, shot_has_rgb, shot_pat, shot_rate;
+    uint32_t shot_rgb;
+    int select, select_hold[PM_SW], nselect_hold;                 /* the switches a ball rests on while the list is up */
+    char select_title[40];
     int coil[3];                                                  /* start, shot, complete: -1 none */
     int mb_balls, mb_save, mb_on[PM_SW], nmb_on;
     int mb_last, start_at[PM_SW], nstart_at;                      /* PAD-2367: multiball_until = last_ball; start_at */
@@ -112,8 +119,8 @@ typedef struct {
     unsigned order;
     double t_end, mb_at, one_since, save_end, hold_end, save_t0;
     int save_pre, save_ours;                                      /* the game's ball save before ours, and what we added */
-    int saved[PM_LAMPS];
-    uint32_t saved_rgb[PM_LAMPS], saved_leff[PM_LAMPS], saved_leff_rgb[PM_LAMPS];
+    int saved[PM_LAMPS * 2];
+    uint32_t saved_rgb[PM_LAMPS * 2], saved_leff[PM_LAMPS * 2], saved_leff_rgb[PM_LAMPS * 2];
     void *chunk[4];
     struct pb_prog *b;                                            /* a Blocks mode's program (pbblocks.h), else 0 */
     pmr_t r;                                                      /* PAD-2366: the newer rules, and their counts */
@@ -122,6 +129,7 @@ typedef struct {
 } pm_mode_t;
 
 enum { PM_EV_BALL = 1, PM_EV_FIRST = 2, PM_EV_PLAYFIELD = 4 };       /* 8 and up: pbrules.h's PMR_EV_* */
+enum { PM_ENDS_DRAIN, PM_ENDS_CLOCK, PM_ENDS_EVENT };               /* PAD-2493 */
 enum { PM_SND_START, PM_SND_SHOT, PM_SND_COMPLETE, PM_SND_END, PM_BY_MUSIC };
 
 typedef struct {
@@ -559,6 +567,12 @@ static void *pbs_mus_play(void *m);
 static void ps_load(void);
 
 static uint8_t *pm_near_page(uintptr_t lo, uintptr_t hi, long pg);
+static void pb_buttons(const char *v);
+static int pm_in(const int *l, int n, int v)
+{
+    for (int i = 0; i < n; i++) if (l[i] == v) return 1;
+    return 0;
+}
 #include "pb_stock.h"                    /* PAD-2368: the game's own modes, .stock files */
 
 /* $PADVM_DIR/padmodes.cfg -> PM; role 1 checks the program and finds the game's places */
@@ -603,6 +617,7 @@ static void pm_init(void)
         else if (!strcmp(k, "levels"))                            /* PAD-2130: hc_on h1 h2 h3 h4 df_on df */
             sscanf(v, "%d %d %d %d %d %d %d", &PL.hc_on, &PL.hc[0], &PL.hc[1], &PL.hc[2], &PL.hc[3], &PL.df_on, &PL.df);
         else if (!strcmp(k, "pbuttons")) sscanf(v, "%d %d", &PL.btn[0], &PL.btn[1]);
+        else if (!strcmp(k, "select_buttons")) pb_buttons(v);     /* PAD-2493: left, right, pick */
         else if (!strcmp(k, "sndshot")) pbs_cfg(v);               /* PAD-2134 */
         else if (!strcmp(k, "saved")) PL.sv_on = atoi(v) == 1;   /* PAD-2133: the SAVED PROGRESS row */
         else if (!strcmp(k, "competition")) PL.cp_on = atoi(v) == 1;   /* PAD-2131 */
@@ -673,7 +688,7 @@ static void pm_init(void)
             for (int i = 0; i < 4; i++) { m->snd[i] = -1; m->pic_at[i] = m->vid_at[i] = i < 2 ? 0 : 100; }
             for (int i = 0; i < 3; i++) m->coil[i] = -1;
             for (int i = 0; i < 5; i++) m->by_now[i] = -1;        /* PAD-2492 */
-            m->vhold = -1;
+            m->vhold = -1; m->shot_mode = 4;
         } else if (!m) continue;
         else if (!strcmp(k, "title")) snprintf(m->title, sizeof m->title, "%s", v);
         else if (!strcmp(k, "name")) snprintf(m->name, sizeof m->name, "%s", v);        /* PAD-2293 */
@@ -769,6 +784,18 @@ static void pm_init(void)
         else if (!strcmp(k, "lamps")) m->nlamps = pm_list(v, m->lamps, PM_LAMPS);
         else if (!strcmp(k, "lamp_mode")) m->lamp_mode = atoi(v);
         else if (!strcmp(k, "lamp_rgb")) { m->rgb = pm_hex(v); m->has_rgb = 1; }
+        else if (!strcmp(k, "ends_on")) sscanf(v, "%d %d", &m->ends_kind, &m->ends_ev);     /* PAD-2493 */
+        else if (!strcmp(k, "shot_lamps")) m->nshl = pm_list(v, m->shl, PM_LAMPS);
+        else if (!strcmp(k, "shot_lamp_mode")) m->shot_mode = atoi(v);
+        else if (!strcmp(k, "shot_lamp_rgb")) { m->shot_rgb = pm_hex(v); m->shot_has_rgb = 1; }
+        else if (!strcmp(k, "shot_lamp_pattern")) {
+            char p[8] = "";
+            sscanf(v, "%7s %d", p, &m->shot_rate);
+            m->shot_pat = !strcmp(p, "pulse") ? PMR_PULSE : !strcmp(p, "chase") ? PMR_CHASE : PMR_NONE;
+        }
+        else if (!strcmp(k, "select")) m->select = atoi(v) == 1;
+        else if (!strcmp(k, "select_title")) snprintf(m->select_title, sizeof m->select_title, "%s", v);
+        else if (!strcmp(k, "select_hold")) m->nselect_hold = pm_list(v, m->select_hold, PM_SW);
         else if (!strcmp(k, "multiball")) sscanf(v, "%d %d", &m->mb_balls, &m->mb_save);
         else if (!strcmp(k, "multiball_on")) m->nmb_on = pm_list(v, m->mb_on, PM_SW);
         else if (!strcmp(k, "add_ball")) {
@@ -812,6 +839,11 @@ static void pm_init(void)
         pm_mode_t *b = &PM.m[i];
         b->b_seconds = b->seconds; b->b_complete = b->complete; b->b_ball_save = b->ball_save;
         b->b_mb_save = b->mb_save; b->b_start_count = b->start_count;
+        int n = 0;                                                /* PAD-2493: a lamp of both groups is the lit shots' */
+        for (int k = 0; k < b->nlamps; k++) if (!pm_in(b->shl, b->nshl, b->lamps[k])) b->lamps[n++] = b->lamps[k];
+        b->nl0 = n;
+        for (int k = 0; k < b->nshl; k++) b->lamps[n++] = b->shl[k];
+        b->nlamps = n;
     }
     pl_load();
     gt_load();                                                    /* PAD-2367 */
@@ -867,7 +899,7 @@ static void pm_init(void)
     if (same && a[16]) {                                          /* PAD-2366: start_on ball_saved */
         int want = 0, hits;
         uint64_t at = 0;
-        for (int i = 0; i < PM.n; i++) want |= PM.m[i].start_on & PMR_EV_SAVED;
+        for (int i = 0; i < PM.n; i++) want |= (PM.m[i].start_on | PM.m[i].ends_ev) & PMR_EV_SAVED;
         if (want && (hits = pmr_saved_find(b, n, a[16], &at)) == 1) PM.saved_call = at + bias;
         else if (want) say("modes: %d places in this game look like its ball save (one is needed): ball_saved will not happen", hits);
     }
@@ -1274,7 +1306,7 @@ static void pm_music_next(void)
 {
     int best = -1;
     for (int j = 0; j < PM.n; j++)
-        if (PM.m[j].on && pm_music_file(&PM.m[j])[0] && (best < 0 || PM.m[j].order > PM.m[best].order)) best = j;
+        if (PM.m[j].on && !PM.m[j].carried && pm_music_file(&PM.m[j])[0] && (best < 0 || PM.m[j].order > PM.m[best].order)) best = j;
     if (best >= 0) { pm_music_play(best); return; }
     if (PM.music_of < 0) return;
     mx.HaltMusic();
@@ -1305,14 +1337,14 @@ static int pm_newest(void)
 {
     int best = -1;
     for (int j = 0; j < PM.n; j++)
-        if (PM.m[j].on && (best < 0 || PM.m[j].order > PM.m[best].order)) best = j;
+        if (PM.m[j].on && !PM.m[j].carried && (best < 0 || PM.m[j].order > PM.m[best].order)) best = j;
     return best;
 }
 
 static uint32_t pm_running(void)
 {
     uint32_t r = 0;
-    for (int j = 0; j < PM.n; j++) if (PM.m[j].on) r |= 1u << j;
+    for (int j = 0; j < PM.n; j++) if (PM.m[j].on && !PM.m[j].carried) r |= 1u << j;
     return r;
 }
 
@@ -1548,14 +1580,17 @@ static void ac_ball_end(int p, int bu, double now)
  * set. */
 static void pm_lamp_paint(const pm_mode_t *m, int k, double now, int first)
 {
-    int l = m->lamps[k], mode = m->lamp_mode;
-    uint32_t rgb = m->has_rgb ? m->rgb : PM.lamp_colors ? m->saved_rgb[k] : 0;
-    int paints = m->r.pat == PMR_PULSE || m->r.pat == PMR_CHASE;
+    int lit = k >= m->nl0, pat = lit ? m->shot_pat : m->r.pat, has = lit ? m->shot_has_rgb : m->has_rgb;     /* PAD-2493 */
+    int l = m->lamps[k], mode = lit ? m->shot_mode : m->lamp_mode;
+    static pmr_t shots;
+    shots.pat = m->shot_pat; shots.rate = m->shot_rate;
+    uint32_t rgb = has ? lit ? m->shot_rgb : m->rgb : PM.lamp_colors ? m->saved_rgb[k] : 0;
+    int paints = pat == PMR_PULSE || pat == PMR_CHASE;
     if (paints && !rgb) rgb = 0x0f0f0f;
-    if (m->r.pat == PMR_PULSE && !PM.lamp_colors) mode = 2;       /* no colours to move on this game: a slow blink */
-    int moves = !(m->r.pat == PMR_PULSE && !PM.lamp_colors) && pmr_lamp(&m->r, k, m->nlamps, now - m->run_t0, rgb, &mode, &rgb);    /* PAD-2366: pulse, chase */
-    if (m->r.pat == PMR_CHASE && !mode && PM.lamp_colors) { mode = 1; rgb = 0; }
-    int ours = m->has_rgb || (moves && paints);
+    if (pat == PMR_PULSE && !PM.lamp_colors) mode = 2;       /* no colours to move on this game: a slow blink */
+    int moves = !(pat == PMR_PULSE && !PM.lamp_colors) && pmr_lamp(lit ? &shots : &m->r, lit ? k - m->nl0 : k, lit ? m->nlamps - m->nl0 : m->nl0, now - m->run_t0, rgb, &mode, &rgb);    /* PAD-2366: pulse, chase */
+    if (pat == PMR_CHASE && !mode && PM.lamp_colors) { mode = 1; rgb = 0; }
+    int ours = has || (moves && paints);
     if (ours && PM.lamp_colors) ac_put(0, l, rgb);                /* PAD-2138: shown remapped */
     if (first || PM.lamp_modes[l] != (uint32_t)mode) PM.lamp_set((unsigned)l, (unsigned)mode);
     if (!PM.leff_modes || !PM.leff_colors) return;
@@ -2125,7 +2160,6 @@ static void pa_tick(int in_game)
 
 /* ------------------------------------------------------------------------------------------ PAD-2132: practice */
 static void pm_start(int i, const char *why);
-static void pm_earned(int i, int up, const char *why);
 
 /* practice line k on the layout: a game type, a mode of ours or one of the game's own */
 static int pr_kind(int k) { return PR.line[k].type ? ML_TYPE : PR.line[k].pm >= 0 ? ML_MODE : ML_GAME; }
@@ -2442,6 +2476,8 @@ static int pw_count(const pm_mode_t *m, int up)
     return s >= 1 && s <= 4 ? __builtin_popcount(m->all_got[s - 1]) : 0;
 }
 
+#include "pbselect.h"                       /* PAD-2493: a mode that runs on after its ball, and the list */
+
 static void pm_start(int i, const char *why)
 {
     pm_mode_t *m = &PM.m[i];
@@ -2449,6 +2485,7 @@ static void pm_start(int i, const char *why)
     double now = now_s();
     pl_levels(m, up);                                             /* PAD-2130 */
     m->on = 1; m->hits = 0; m->total = 0; m->ab_used = 0; m->mb_phase = 0;
+    m->carried = m->one_ball = 0;                                 /* PAD-2493 */
     m->mb_seen = m->mb_told = m->pend = 0;                        /* PAD-2367 */
     m->order = ++PM.order;
     m->run_up = up; m->run_t0 = now;                              /* PAD-2293 */
@@ -2470,16 +2507,7 @@ static void pm_start(int i, const char *why)
     pm_snd(m, PM_SND_START);
     pm_online(i, 0, -1);                                          /* PAD-2137 */
     pm_coil(m->coil[0]);
-    for (int k = 0; k < m->nlamps; k++) {
-
-        m->saved[k] = (int)PM.lamp_modes[m->lamps[k]];
-        if (PM.lamp_colors) m->saved_rgb[k] = ac_orig(0, m->lamps[k]);      /* PAD-2138: the game's, never remapped twice */
-        if (PM.leff_modes && PM.leff_colors) {
-            m->saved_leff[k] = PM.leff_modes[m->lamps[k]];
-            m->saved_leff_rgb[k] = ac_orig(1, m->lamps[k]);
-        }
-        pm_lamp_paint(m, k, now, 1);
-    }
+    pm_lamps_take(m, now);
     if (pm_music_file(m)[0]) pm_music_play(i);
     if (m->ball_save > 0) {
         if (PM.save_add) {
@@ -2544,34 +2572,13 @@ static void pm_end(int i, int result, const char *why)
     m->on = 0;
     pbh_update();                                                  /* PAD-2487 */
     double now = now_s();
-    for (int k = 0; k < m->nlamps; k++) {
-        if ((m->has_rgb || m->r.pat == PMR_PULSE || m->r.pat == PMR_CHASE) && PM.lamp_colors) ac_put(0, m->lamps[k], m->saved_rgb[k]);   /* PAD-2138 */
-        PM.lamp_set((unsigned)m->lamps[k], (unsigned)m->saved[k]);
-        if (PM.leff_modes && PM.leff_colors) {
-            PM.leff_modes[m->lamps[k]] = m->saved_leff[k];
-            ac_put(1, m->lamps[k], m->saved_leff_rgb[k]);
-        }
-    }
+    int carried = m->carried;                                     /* PAD-2493: between balls it has nothing to give back */
+    m->carried = 0;
+    if (!carried) pm_lamps_back(m);
     gt_ran(i);                                                    /* PAD-2367 */
     pb_ended(i);
     px_end(i);                                                    /* PAD-2367 */
-    if (m->hold_coil >= 0 && now < m->hold_end && PM.sol_stop) {
-        PM.sol_stop((unsigned)m->hold_coil);
-        say("modes: coil %d let go", m->hold_coil);
-    }
-    /* our ball save ends with us, unless the game raised it past ours (its own runs on) */
-    /* our ball save ends with us: the game's timer goes back to what it had of its own (its timer stands still at
-     * times, so it is not counted against the clock), unless the game raised it past all of that */
-    if (m->save_ours && PM.tm_running && PM.ball_save_mode) {
-        uint8_t *t = pm_save_timer();
-        int own = m->save_pre - (int)(now - m->save_t0);
-        if (own < 0) own = 0;
-        if (!t) say("modes: the game's ball save had already ended");
-        else if (*t <= m->save_pre + m->save_ours + 1) {
-            *t = (uint8_t)(own < *t ? own : *t);
-            say("modes: the ball save ends with the mode%s", own ? " (the game's own runs on)" : "");
-        } else say("modes: the game's own ball save runs on (the game raised it to %d s)", *t);
-    }
+    if (!carried) pm_hands_back(m, now);
     if (result == 2) pm_snd(m, PM_SND_END);
     if (PM.music_of == i) pm_music_next();
     say("modes: %s over (%s): %d shot%s, %ld points", m->title, why, m->hits, m->hits == 1 ? "" : "s", m->total);
@@ -2706,9 +2713,10 @@ static int pm_may(pm_mode_t *m, int up)
 /* a start rule of mode i fired: counted toward start_count. by_switch: a start shot, which waits for the start_also
  * lines (PAD-2366); count 0: only start_also moved, so it starts when the start shots are already made */
 /* PAD-2367: mode i's start is earned: it starts now, or with start_at when a ball next hits one of its switches */
-static void pm_earned(int i, int up, const char *why)
+static void pm_earned(int i, int up, const char *why, int picked)
 {
     pm_mode_t *m = &PM.m[i];
+    if (!picked && sel_lists(m)) { sel_want(i, why); return; }     /* PAD-2493: the list opens when every mode has had its look */
     int s = co_side(up);
     if (!m->nstart_at) { pm_start(i, why); return; }
     if (m->pend) return;
@@ -2763,8 +2771,8 @@ static void pm_fire_as(int i, int up, const char *why, int by_switch, int count)
         if (count) say("modes: %s: start shots made - waiting for %d start_also line%s", m->title, wait, wait == 1 ? "" : "s");
         return;
     }
-    m->count[s] = 0;
-    pm_earned(i, up, why);
+    if (!sel_lists(m)) m->count[s] = 0;                            /* PAD-2493: a listed one's stays met until one is picked */
+    pm_earned(i, up, why, 0);
 }
 
 static void pm_fire(int i, int up, const char *why)
@@ -2791,7 +2799,7 @@ static void pm_switch(int sw, int up)
 {
     int could[PM_MAX], ran[PM_MAX];
     pm_ball_at(sw, up);                                           /* PAD-2367 */
-    for (int i = 0; i < PM.n; i++) { could[i] = pm_eligible(i); ran[i] = PM.m[i].on; }
+    for (int i = 0; i < PM.n; i++) { could[i] = pm_eligible(i); ran[i] = PM.m[i].on && !PM.m[i].carried; }
     for (int i = 0; i < PM.n; i++) if (ran[i] && PM.m[i].on) pm_running_switch(i, sw);
     char why[48];
     for (int i = 0; i < PM.n; i++) {
@@ -2832,7 +2840,7 @@ static void pw_check(int i, int up)
     if (no) { say("modes: %s: its start_all modes are played - not started (%s)", m->title, no); return; }
     char why[64];
     snprintf(why, sizeof why, "%d of its %d start_all modes played", n, m->nall);
-    pm_earned(i, up, why);
+    pm_earned(i, up, why, 0);
 }
 
 static void pw_board(int i, int up, const char *why)
@@ -2899,8 +2907,16 @@ static void pm_event(int ev, int up)
     const char *why = ev == PM_EV_BALL ? "ball_start" : ev == PM_EV_FIRST ? "first_ball" : ev == PM_EV_PLAYFIELD ? "valid_playfield"
         : ev == PMR_EV_LAST ? "last_ball" : ev == PMR_EV_SAVED ? "ball_saved" : ev == PMR_EV_EXTRA ? "extra_ball" : "multiball_end";
     if (ev >= PMR_EV_LAST) say("modes: game event %s", why);      /* PAD-2366 */
+    uint32_t ended = 0;                                           /* PAD-2493: ends_on = event first; it does not start again on it */
     for (int i = 0; i < PM.n; i++)
-        if (PM.m[i].start_on & ev)
+        if (PM.m[i].on && !PM.m[i].carried && PM.m[i].ends_kind == PM_ENDS_EVENT && PM.m[i].ends_ev & ev) {
+            char w[40];
+            snprintf(w, sizeof w, "game event %s", why);
+            ended |= 1u << i;
+            pm_end(i, 2, w);
+        }
+    for (int i = 0; i < PM.n; i++)
+        if (PM.m[i].start_on & ev && !(ended >> i & 1))
             pm_fire(i, up, why);
 }
 
@@ -2978,11 +2994,11 @@ static void pm_tick(void)
             m->all_lit = m->all_due = 0; m->board_until = 0;
             pmr_new_game(&m->r);                                  /* PAD-2366 */
         }
-    if (pm_running()) {
+    if (pm_any()) {
         if (!g) pm_end_all(3, "the game is over");
-        else if (t && !PM.last_tilt) pm_end_all(3, "a tilt");
-        else if (bo && !PM.last_bonus) pm_end_all(3, "the ball ended");
-        else if (up != PM.last_up || bu != PM.last_ball) pm_end_all(3, "the next ball");
+        else if (t && !PM.last_tilt) pm_ball_over("a tilt");
+        else if (bo && !PM.last_bonus) pm_ball_over("the ball ended");
+        else if (up != PM.last_up || bu != PM.last_ball) pm_ball_over("the next ball");
     }
     int new_ball = g && up >= 1 && up <= 4 && (up != PM.last_up || bu != PM.last_ball || !PM.last_in_game);
     if (new_ball && pr_game_balls && *pr_game_balls && bu > *pr_game_balls)
@@ -3005,6 +3021,11 @@ static void pm_tick(void)
             if (m->reset_ball) { m->count[co_side(up) - 1] = 0; pmr_clear_also(&m->r, co_side(up) - 1); }
         }
     int live = g && !t && !bo && up >= 1 && up <= 4;
+    static double live_t;                                         /* PAD-2493: since when a ball is up */
+    if (!live || PM.last_bonus || PM.last_tilt || !PM.last_in_game || new_ball) live_t = now_s();
+    if (live && !(pr_game_balls && *pr_game_balls && bu > *pr_game_balls)
+        && (new_ball || (pf && !PM.last_pf) || now_s() - live_t >= 1)) pm_carry_on(up);
+    sel_tick(g, t, live, up);
     if (live && new_ball) { pm_event(PM_EV_BALL, up); if (bu == 1) pm_event(PM_EV_FIRST, up); }
     if (live && pf && !PM.last_pf) pm_event(PM_EV_PLAYFIELD, up);
     static uint8_t seen[PM_GM];                                   /* PAD-2367: those start_all has counted this ball */
@@ -3051,10 +3072,12 @@ static void pm_tick(void)
                 pm_fire(i, up, "start_score");
             }
         }
+    sel_open(live, up);                                           /* PAD-2493 */
     double now = now_s();
     for (int i = 0; i < PM.n; i++) {
         pm_mode_t *m = &PM.m[i];
         if (!m->on) continue;
+        if (m->carried) { if (m->clock && now >= m->t_end) pm_end(i, 2, "time"); continue; }     /* PAD-2493 */
         for (int k = 0; k < m->nlamps; k++) {                      /* the game's own lamp code and shows paint over */
             pm_lamp_paint(m, k, now, 0);                           /* our lamps: ours again, mode and colour */
         }
@@ -3129,7 +3152,7 @@ static int pm_place_take(int g)
         if (pm_eligible(i) && pm_may(m, up)) {
             snprintf(why, sizeof why, "in the place of the game's %s %lx", PM.gm[g].kind == 't' ? "mode" : "multiball",
                      (unsigned long)PM.gm[g].ops);
-            pm_earned(i, up, why);
+            pm_earned(i, up, why, 1);
             take = 1;
         }
     }

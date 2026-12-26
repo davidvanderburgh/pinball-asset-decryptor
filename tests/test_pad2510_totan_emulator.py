@@ -144,13 +144,13 @@ def test_the_note_names_the_game_that_cannot():
     assert "Bazaar eject" in note and "Funhouse 2.0" in note
 
 
-def test_the_tab_offers_no_save_states_its_rig_cannot_make():
+def test_the_tab_saves_through_its_own_scripts_not_cgcs():
+    """PAD-2523: its rig is in the shared container; starting from the last boot is Chicago Gaming's alone."""
+    from pinball_decryptor.webui.box_saves import BoxSavesMixin
     from pinball_decryptor.webui.tabs.emulate_cgc import EmulateCGCTab
     from pinball_decryptor.webui.tabs.emulate_pedretti import EmulatePedrettiTab
-    assert EmulateCGCTab.SAVE_STATES and not EmulatePedrettiTab.SAVE_STATES
-    tab = EmulatePedrettiTab.__new__(EmulatePedrettiTab)
-    tab._kind = "pedretti"
-    assert tab._slots_ok() is False
+    assert issubclass(EmulatePedrettiTab, BoxSavesMixin) and EmulatePedrettiTab.SLOTS_LOAD == "boxload.sh"
+    assert EmulateCGCTab.WARM_START and not EmulatePedrettiTab.WARM_START
 
 
 def test_a_video_mode_with_no_custom_modes_has_no_colours_to_read():

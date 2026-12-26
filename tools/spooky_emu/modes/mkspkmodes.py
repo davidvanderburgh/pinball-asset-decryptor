@@ -179,6 +179,9 @@ KEYS = collections.OrderedDict([
     ("score_table_panel_color", "rgba"), ("score_table_title_color", "rgba"), ("score_table_line_color", "rgba"),
     ("score_table_font_title", "font"), ("score_table_font_line", "font"),
     ("score_table_every", "int"), ("score_table_seconds", "int"),
+    # PAD-2493: picked from a list of modes, what ends it, and its scoring shots lit (tools/mode_ties/ties.py)
+    ("starts_on", ("shot", "select")), ("select_title", "select_title"), ("ends_on", "ends_on"),
+    ("light_shots", "light_shots"),
     # PAD-2487: the game's own modes and multiballs, held off while it runs (game_holds.py)
     ("game_modes", "hold_policy"), ("hold_multiballs", ("yes", "no")), ("allow_game_modes", "held_names"),
 ])
@@ -249,7 +252,8 @@ MEDIA = {
 MEDIA_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music", "picture", "video", "video_end")
 #: title.cfg: every mode's defaults (the panel), and the title it is for; coil_holds = on lets the
 #: title's modes hold coils (after a look at it on the machine, as on JJP)
-TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "off")),
+TITLE_KEYS = collections.OrderedDict([("game", "text"), ("shot_lamp", "shot_lamp"),        # PAD-2493
+                                      ("coil_holds", ("on", "off")),
                                       ("handicap", "handicap"), ("difficulty", "difficulty"),
                                       ("coop", "coop"),                                     # PAD-2137
                                       ("competition", "competition"),                       # PAD-2131
@@ -272,10 +276,12 @@ TITLE_REPEATABLE = ("attract_item", "setting", "practice_row")
 PRACTICE_MENU_KEYS = ("practice_row", "practice_count", "practice_title", "practice_normal")   # PAD-2372
 #: PAD-2367: the engines whose runtime runs each of these keys. Spike 1 and Chicago Gaming (padrules) run none: _PR_WHY
 PLACE_KEYS = ("panel_at", "title_at", "value_at", "timer_at")
+BIG_KEYS = ("starts_on", "select_title", "ends_on", "light_shots", "shot_lamp")          # PAD-2493
 LAYOUT_ENGINES = (
     (PLACE_KEYS, ("proc", "freewpc", "unity", "godot", "pinheck")),
     (("multiball_until", "start_at"), ("proc", "freewpc", "unity", "godot", "pinheck")),
     (("auto_launch", "hold_ball", "game_sounds", "music_duck", "hud"), ("proc", "freewpc", "unity", "godot", "pinheck")),
+    (BIG_KEYS, ("proc", "freewpc", "unity", "godot", "pinheck")),        # PAD-2493
 )
 #: PAD-2367: where each game keeps its score on the screen (x y w h, %), read off its own screen in the emulator: hud = yes
 #: leaves that part to the game. A port file is made anew from the running game, so the places are kept here
@@ -538,6 +544,7 @@ _PR_WHY = (
      "its game has no network connection or attract of PAD's"),
     (("code",), "a code mode needs a game whose runtime runs PAD's blocks"),
     (("ball_save",), "its program has no ball save that a mode can start"),
+    (BIG_KEYS, "a mode there starts from its own switches and ends with its ball, and lights the lamps it names"),
     (("start_on",), "a mode starts from its start switches, as the game's own ball starts are not seen"),
     (("panel",), "the game draws its display itself, so a mode cannot put a panel on it"),
     (("sound_start", "sound_shot", "sound_shot_every", "sound_complete", "sound_end", "sound_at"),
@@ -788,6 +795,8 @@ def blocks_settings_problems(m):
 
 def check_value(kind, v, port):
     words = MJ._names(v)
+    if kind in MJ.TIES.KINDS:                     # PAD-2493
+        return MJ.TIES.check_value(kind, v, port)
     if kind == "game_sounds":                     # PAD-2367: the kinds the game's own channels tell apart
         p = MJ.check_value(kind, v)
         if p or port is None:
@@ -1106,13 +1115,13 @@ def check_modes(mode_dir, port=None, blocks=True):
                         problems.append("title.cfg:%d: more than %d practice_row lines; the runtime takes %d"
                                         % (n, MJ.PRACTICE_ROWS_MAX, MJ.PRACTICE_ROWS_MAX))
                     continue
-                title[k] = title[k] + "\n" + v if k == "setting" and title.get(k) else v     # PAD-2367
+                title[k] = title[k] + "\n" + v if k in ("setting", "shot_lamp") and title.get(k) else v     # PAD-2367
     problems.extend(MJ.attract_file_problems(mode_dir, attract, attract_exts(port)))
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed
     problems.extend(check_stock(mode_dir, port))
     if not files and not stocks and not attract and not MJ.access_on(mode_dir) and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
-                                            for n in (FEED_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG)):   # feed, clips or light shows alone
+                                            for n in (FEED_CFG, BUTTONS_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG)):   # each goes without a mode
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d" % (len(files), MAX_MODES))
@@ -1151,6 +1160,7 @@ def check_modes(mode_dir, port=None, blocks=True):
             m[k] = v
         m["file"] = fn
         problems.extend(MJ.spike2_rule_problems(fn, m, mode_dir))
+        problems.extend(MJ.TIES.problems(fn, m, port))                               # PAD-2493
         m.setdefault("name", fn[:-5])
         if blocks:                                     # PB's checker runs its own blocks checks (PAD-2035)
             blocks_check(mode_dir, port, m, problems)  # PAD-2039
@@ -1370,6 +1380,7 @@ def video_problems(mode_dir, slug, port=None):
 #: the Network tab's Score feed (PAD-2101, pinball_decryptor/plugins/mode_feed.py): the runtime posts each game's
 #: scores to the owner's server
 FEED_CFG = "scorefeed.cfg"
+BUTTONS_CFG = "buttons.cfg"        # PAD-2373: the remote buttons' switches (core/remote_buttons.py writes it)
 LIGHTS_FILE = "lights.show"                    # PAD-2139: the light shows (pinball_decryptor/plugins/maker_lights.py)
 #: PAD-2135: random clips (pinball_decryptor/plugins/mode_clips.py): clips.cfg and the extra clips in clips/
 CLIPS_CFG = "clips.cfg"
@@ -1413,6 +1424,16 @@ def _watched(watch, m, port):
     return watch.add(m["file"], spk().watch_names(m["_blocks"]))
 
 
+def mode_file(mode_dir, m, port):
+    """A mode file as it goes on the game: the person's own file, or (PAD-2493) its text with light_shots and
+    the list it is picked from written out."""
+    path = os.path.join(mode_dir, m["file"])
+    if not MJ.TIES.parse_light_shots(m.get("light_shots"))[1] and not MJ.TIES.is_select(m):
+        return path
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return MJ.TIES.staged_text(f.read(), m, port, spk().menu_buttons(port)).encode("utf-8")
+
+
 def pad_files(mode_dir, port, watch=None):
     """[(path in pad/, bytes or a file path, mode)] - the update's pad/ folder. *watch*: Try it's
     core.block_watch.Watched, for blocks that say when they run (PAD-2392)."""
@@ -1427,7 +1448,8 @@ def pad_files(mode_dir, port, watch=None):
                ("padvm.gdextension", os.path.join(GODOT, "prebuilt", "padvm.gdextension"), 0o644)]
         if any(m.get("video_mode") for m in modes):    # PAD-1675: the play
             out.append(("pad_video.gd", os.path.join(GODOT, "pad_video.gd"), 0o644))
-        if any(m.get("_blocks") for m in modes):       # PAD-2039: the blocks interpreter, loaded beside a .blk
+        # PAD-2039: the blocks interpreter, loaded beside a .blk; PAD-2493: its menu is also the list modes are picked from
+        if any(m.get("_blocks") or MJ.TIES.is_select(m) for m in modes):
             out.append(("pad_blocks.gd", os.path.join(GODOT, "pad_blocks.gd"), 0o644))
         if os.path.isfile(os.path.join(mode_dir, LIGHTS_FILE)):      # PAD-2358: light shows
             out.append(("lightshow.gd", os.path.join(GODOT, "lightshow.gd"), 0o644))
@@ -1453,6 +1475,8 @@ def pad_files(mode_dir, port, watch=None):
     out.append(("modes/title.cfg", title_cfg_text(mode_dir, port, modes).encode("utf-8"), 0o644))
     if os.path.isfile(os.path.join(mode_dir, FEED_CFG)):      # PAD-2101: the score feed, read beside the modes
         out.append(("modes/" + FEED_CFG, os.path.join(mode_dir, FEED_CFG), 0o644))
+    if os.path.isfile(os.path.join(mode_dir, BUTTONS_CFG)):
+        out.append(("modes/" + BUTTONS_CFG, os.path.join(mode_dir, BUTTONS_CFG), 0o644))
     if os.path.isfile(os.path.join(mode_dir, LIGHTS_FILE)):   # PAD-2139: the title's light shows
         out.append(("modes/" + LIGHTS_FILE, os.path.join(mode_dir, LIGHTS_FILE), 0o644))
     if engine(port) != "pinheck":                        # PAD-2135: random clips, read beside the modes
@@ -1466,7 +1490,7 @@ def pad_files(mode_dir, port, watch=None):
     if any(m.get("video_mode") for m in modes) and engine(port) != "godot":   # PAD-1675: the engine it loads
         out.append(("padvm_pbio.so", LIBPADVM_PB, 0o755) if native else ("libpadvm.so", LIBPADVM, 0o755))
     for m in modes:
-        out.append(("modes/" + m["file"], os.path.join(mode_dir, m["file"]), 0o644))
+        out.append(("modes/" + m["file"], mode_file(mode_dir, m, port), 0o644))
         if m.get("_blocks"):                           # PAD-2039: its program as the runtime reads it
             out.append(("modes/" + m["file"][:-5] + spk().BLK,
                         spk().blk_text(m["_blocks"], port, spk().mode_slug(m["file"]),

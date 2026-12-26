@@ -147,6 +147,20 @@ function Colour({ k, value, alpha, dflt }) {
   </div>`;
 }
 
+// light_shots (PAD-2493): "<rrggbb> <pattern>", empty = off
+const SHOT_PATTERNS = [["solid", "Solid"], ["blink", "Blink"], ["pulse", "Pulse"], ["chase", "Chase"]];
+function LightShots({ k, value }) {
+  const w = words(value || "");
+  const rgb = "#" + (w[0] || "ff8000").replace(/^#/, ""), pat = w[1] || "blink";
+  const put = (c, p) => set(k, c.replace(/^#/, "") + " " + p);
+  return html`<div class="row nw" style="gap:8px">
+    <${Select} sm value=${value ? pat : ""} options=${[{ value: "", label: "Off" }].concat(SHOT_PATTERNS.map(([v, label]) => ({ value: v, label })))}
+      onChange=${(p) => (p ? put(rgb, p) : set(k, ""))} />
+    ${value ? html`<label class="modes-swatch"><input type="color" value=${rgb} onChange=${(e) => put(e.target.value, pat)} />
+      <span class="chip-c" style=${`background:${rgb}`}></span></label><span class="mono small">${rgb.slice(1)}</span>` : null}
+  </div>`;
+}
+
 // ------------------------------------------------------------------ balls and coils (PAD-1376)
 // The runtime's keys of several words (MODES.md "Mode keys"), each word its own input: the coils
 // picked from the title's port report (only those a mode may pulse, or hold), numbers in their
@@ -284,7 +298,7 @@ function HoldOn({ k, value, names }) {
 }
 const BALL_COIL = new Set(["multiball", "ball_save", "add_ball", "coil_pulse", "coil_hold", "hold_on", "multiball_on", "game_sounds", "music_duck"]);
 // PAD-1508: keys given on several lines (one rule a line), and what a line looks like
-const LINES = { shot_points: "switch_name 5000000", start_also: "switch_name 2", sound_at: "10 sound_name",
+const LINES = { shot_lamp: "switch_name lamp_name lamp_name", shot_points: "switch_name 5000000", start_also: "switch_name 2", sound_at: "10 sound_name",
   screen_move: "sp_brat_charlie 5 -3 1.2", screen_hide: "sp_camera_disabled",
   setting: "speed | HOW FAST | Slow, Normal, Fast | Normal",   // PAD-2019, PAD-2367
   progress: "BoxingMode pane_boxing.png pane_boxing_grey.png", online: "won cities_saved 1" };
@@ -358,6 +372,7 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   else if (m.kind === "sound_file" || m.kind === "picture_file" || m.kind === "video_file") input = html`<${NamePick} k=${key} value=${value} names=${names[m.kind] || []} title="A file of yours in this game's mode folder (Open the mode folder, put it there, then pick it)" inherit=${inherit} />`;
   else if (m.kind === "font") input = html`<${NamePick} k=${key} value=${value} names=${names.font} title="The game's fonts" inherit=${inherit} />`;
   else if (m.kind === "rgb" || m.kind === "rgba") input = html`<${Colour} k=${key} value=${value} alpha=${m.kind === "rgba"} dflt=${inherit || m.default} />`;
+  else if (m.kind === "light_shots") input = html`<${LightShots} k=${key} value=${value || inherit} />`;
   else if (m.kind === "handicap") input = html`<${Handicap} value=${value} put=${(x) => set(key, x)} />`;
   else if (m.kind === "difficulty") input = html`<${Difficulty} value=${value} put=${(x) => set(key, x)} />`;
   else if (m.kind === "coop") input = html`<${Coop} value=${value} put=${(x) => set(key, x)} />`;

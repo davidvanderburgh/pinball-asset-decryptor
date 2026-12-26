@@ -109,7 +109,9 @@ class Rig:
     """The ctl.sh --stream pipe: one request, one reply, in order."""
 
     def __init__(self, distro, slot):
-        cmd = ["wsl.exe"] + (["-d", distro] if distro else []) + [
+        # (a game that can be saved is reached as root only: PAD-2523)
+        root = ["-u", "root"] if os.environ.get("PAD_BOXED") == "1" else []
+        cmd = ["wsl.exe"] + (["-d", distro] if distro else []) + root + [
             "-e", "env", "PAD_SLOT=%s" % slot, "bash",
             wsl_path(os.path.join(HERE, "ctl.sh")), "--stream"]
         if sys.platform != "win32":             # a Linux desktop: no wsl.exe

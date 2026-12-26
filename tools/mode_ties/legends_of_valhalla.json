@@ -1,0 +1,21 @@
+{"title": "Legends of Valhalla", "ties": {
+ "AinAXE": ["A"],
+ "CenterRampStandup": ["CenterRampStandup"],
+ "EinAXE": ["E"],
+ "LeftRampStandup": ["LeftRampStandup"],
+ "Light": ["Light"],
+ "Locks": ["Locks"],
+ "Ship": ["Ship"],
+ "UnderShipStandup": ["UnderShipStandup"],
+ "XinAXE": ["X"],
+ "berzerker": ["Berzerker"],
+ "bloodtarget": ["Blood"],
+ "centerRampEnter": ["ArrowMiddleRamp"],
+ "leftOrbit": ["ArrowLeftOrbit"],
+ "leftRampEnter": ["ArrowLeftRamp"],
+ "rightOrbit": ["ArrowRightOrbit"],
+ "scoop": ["ArrowLeftScoop"],
+ "spinner": ["ArrowSpinner"],
+ "upperLoopLeft": ["ArrowUpperOrbitLeft"],
+ "upperLoopRight": ["ArrowUpperOrbitRight"]
+}}

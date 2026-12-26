@@ -107,7 +107,7 @@ if [ $VISIBLE = 1 ]; then
 else
     DISP=$DP_DISPLAY
     WIN_ENV=""
-    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 1920x1080x24 -noreset \
+    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 1920x1080x24 -noreset $(box_fb "$DP_RIG") \
         < /dev/null > "$DP_RIG/xvfb.log" 2>&1
     dp_wait_display "$DISP" || { echo "run: the hidden display $DISP did not come up" >&2; cat "$DP_RIG/xvfb.log" >&2; exit 3; }
     pgrep -xf "Xvfb -nolisten tcp $DISP .*" | head -1 > "$DP_RIG/xvfb.pid"
@@ -146,6 +146,9 @@ if [ $AUDIO = 1 ] && [ -S /mnt/wslg/PulseServer ]; then
             -f pulse -name "PAD Dutch Pinball" "Alice"
     ' relay "$DP_RIG/rig.log" "$R/tmp/pad_audio" "$DP_USER" "$DP_RIG/audio.pid" \
         < /dev/null > "$DP_RIG/audio.log" 2>&1
+elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
+    touch "$R/tmp/pad_audio" && mount --bind "$PAD_BOX/audio.fifo" "$R/tmp/pad_audio"
+    AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/tmp/pad_audio SDL_DISKAUDIODELAY=0"
 else
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null"
 fi

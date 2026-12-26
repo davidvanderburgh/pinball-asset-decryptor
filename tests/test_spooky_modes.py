@@ -70,6 +70,8 @@ def test_every_key_the_checker_takes_is_one_the_runtime_reads(mk):
         with open(os.path.join(os.path.dirname(CS), more), encoding="utf-8") as f:
             src += f.read()
     read = set(re.findall(r'(?:Get\(|SwitchList\(m, |Sound\(m, |Coil\(m, |Lines\(m, )"([a-z_]+)"', src))
+    if "shot_lamps" in read:        # PAD-2493: the build writes light_shots out as shot_lamps lines (mode_ties)
+        read.add("light_shots")
     # PAD-1508: keys the check refuses on every Unity title (penalty, in_place_of) are not read
     refused = mk.keys_not_here({"engine": "unity"})
     assert set(mk.KEYS) - {"name", "title"} - refused <= read, set(mk.KEYS) - read - refused

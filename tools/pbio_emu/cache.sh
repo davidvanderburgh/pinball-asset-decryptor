@@ -20,7 +20,7 @@
 in_use() {          # the cache entries running games use, one per line
     local r p
     for r in "$PBIO_ROOT"/rig*/; do
-        p=$(cat "$r/game.pid" 2>/dev/null)
+        p=$(box_game_pid "$r")
         if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
             sed -n "s|^$PBIO_CACHE/\([^/]*\)/.*|\1|p" "$(cat "$r/build" 2>/dev/null)/layers" 2>/dev/null
         fi

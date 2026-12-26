@@ -36,6 +36,7 @@ PED_QEMU=$(command -v qemu-aarch64-static || true)
 
 ped_game_pid() { cat "$PED_RIG/game.pid" 2>/dev/null; }
 ped_game_alive() {
+    box_up && return 0
     local p; p=$(ped_game_pid)
     [ -n "$p" ] && kill -0 "$p" 2>/dev/null
 }
@@ -60,3 +61,13 @@ ped_attract() {
     sleep 0.4
     b=$(ped_lamps); [ -n "${b//0/}" ] && [ "$a" != "$b" ]
 }
+
+# A game that can be saved runs in a container of its own (PAD-2523,
+# ../xbox_emu): a script that asks after it goes on in there.
+if [ -f "$PED_TOOLS/../xbox_emu/boxlib.sh" ]; then
+    . "$PED_TOOLS/../xbox_emu/boxlib.sh"
+    box_hook "$PED_ROOT" "$PED_SLOT" "$@"
+else
+    box_up() { return 1; }; box_wanted() { return 1; }; box_kill() { :; }; box_fb() { :; }
+    box_game_pid() { cat "$1/game.pid" 2>/dev/null; }
+fi

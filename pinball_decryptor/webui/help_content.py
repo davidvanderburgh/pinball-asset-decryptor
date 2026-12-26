@@ -1934,6 +1934,11 @@ HELP_CONTENT = {
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
             "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here. A "
             "Chicago Gaming machine has a **Remote buttons** page instead, without the screen.",
+            "- **Remote buttons** press the machine's service buttons from this computer or your phone. On Jersey Jack, "
+            "Spooky, Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball games they press Start and "
+            "the flippers too. They are off by default. Tick them, build and install the update, and turn on remote "
+            "access. Open the coin door before you press. If the game can't tell whether its door is open, the app "
+            "asks you first.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
@@ -5798,6 +5803,13 @@ JJP_MODES_HELP = [
 
 #: PAD-2367: said on the Modes help of every maker whose modes run beside the game's own
 MODES_MORE_HELP = ("Screen, multiballs and challenge games", [
+    "**Its shot** can open a list instead of starting the mode. Give two or more modes the same start shot and pick "
+    "**Opens a list to pick a mode from** on each. The flippers move through the list, and Start or the Action button "
+    "picks. With no pick in 10 seconds, the highlighted mode starts.",
+    "**Ends on** says what ends a mode. **Its clock only** lets it run on into the same player's next ball. It can also "
+    "end when something happens in the game, such as a ball saved.",
+    "**Light the shots that score** lights the lamps at the mode's scoring shots while it runs, in a color and pattern "
+    "you pick.",
     "**The text panel** and its title, total and time can each have a place of their own on the screen.",
     "**Multiball mode ends at** says whether a mode with its own multiball ends when one ball is left, or plays on "
     "until the last ball drains. A ball the mode adds is launched for the player unless you turn that off.",
@@ -6355,3 +6367,26 @@ GENERAL_CONTENT = [
      "The progress dots and log at the bottom follow every job. Right-click the log "
      "to copy text for a bug report."),
 ]
+
+
+# Save states on the six PC-program emulators (PAD-2523).
+_BOX_SAVES = (
+    "**Allow save states**, ticked before you start a game, lets you save the "
+    "running game and load it later. Windows only.\n"
+    "- **Save now** and **Load** are on the tab.\n"
+    "- The processor draws a game started this way, so 3D graphics run slower. "
+    "Untick it for full speed.")
+_BOX_SAVES_NOTES = {
+    "Emulate DP": "- On by default.",
+    "Emulate AP": "- On by default.",
+    "Emulate PB": "- On by default.",
+    "Emulate Pedretti": "- On by default.",
+    "Emulate BoF": "- Off by default. A game split over several screens can't "
+                   "be saved.",
+    "Emulate Spooky": "- Off by default. Rob Zombie, Domino's and The Jetsons "
+                      "can't be saved.",
+}
+for _key, _note in _BOX_SAVES_NOTES.items():
+    _at = next((i for i, s in enumerate(HELP_CONTENT[_key])
+                if s[0] == "Good to know"), len(HELP_CONTENT[_key]))
+    HELP_CONTENT[_key].insert(_at, ("Save states", [_BOX_SAVES, _note]))

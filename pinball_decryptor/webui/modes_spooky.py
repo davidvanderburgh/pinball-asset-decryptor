@@ -217,11 +217,13 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
 
     def _spk_fields(self):
         out = {}
+        port = SM.load_port(self._spk_label) if self._spk_label else None
+        pinheck = bool(port) and SM.mk().engine(port) == "pinheck"      # parity: its lamps are one color and it has no known shot lamps
         for k in list(SM.mk().KEYS) + [t for t in SM.mk().TITLE_KEYS if t != "game"]:
             kind = SM.key_kind(k)
             choices = list(kind) if isinstance(kind, tuple) else []
             out[k] = SM.GF.field(k, {"label": SM.LABELS.get(k, k), "kind": "choice" if choices else kind,
-                      "choices": choices, "default": SM.DEFAULTS.get(k, "")})
+                      "choices": choices, "default": SM.DEFAULTS.get(k, "")}, pinheck=pinheck)
         return out
 
     def _spk_check_state(self):

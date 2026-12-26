@@ -52,10 +52,10 @@ class ParityMatrixTest(unittest.TestCase):
         self.assertEqual(self.rows["Replace Audio"]["WPC"], "")  # could apply: a gap
 
     def test_a_port_ticket_shows_in_its_cells(self):
-        with mock.patch.dict(parity.PORTS, {"Remote buttons": [("PAD-1", ["Spooky"])]}):
+        with mock.patch.dict(parity.PORTS, {"Room lights": [("PAD-1", ["Spooky"])]}):
             m = parity.matrix()
-        self.assertEqual({r["row"]: r["cells"] for r in m["rows"]}["Remote buttons"]["Spooky"], "PAD-1")
-        self.assertIn(("Remote buttons", "Spooky", "PAD-1"), parity.gaps(m))
+        self.assertEqual({r["row"]: r["cells"] for r in m["rows"]}["Room lights"]["Spooky"], "PAD-1")
+        self.assertIn(("Room lights", "Spooky", "PAD-1"), parity.gaps(m))
 
     def test_a_shipped_port_turns_its_cells_on(self):
         """A PORTS entry never hides a cell the code already has."""
@@ -117,18 +117,19 @@ EXPECTED = {
     "Captions": _S23,
     "Co-op play": _FORMS,
     "Handicap": _FORMS,
+    "Remote buttons": "AP,BoF,CGC,DP,JJP,PB,Spooky," + _S23,       # PAD-2373
     "Competition": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Saved progress": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Change the game's own modes": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Emulate on a Mac": "Spooky,AP,BoF,CGC,DP,PB,SAM," + _S23,
-    "Emulator save states": _S23 + ",Spike 1,CGC",
+    "Emulator save states": _S23 + ",Spike 1,CGC,AP,Pedretti,BoF,PB,Spooky,DP",
     "Replay a machine's game": "JJP,Spooky," + _S23,
     "Replay speed and jump": _S23,
 }
 
 #: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
 #: A ticket that ships comes off this list and out of PORTS.
-SURVEY = {2373, 2376}
+SURVEY = {2376}
 
 
 class SurveyTest(unittest.TestCase):

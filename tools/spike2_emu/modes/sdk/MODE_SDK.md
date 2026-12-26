@@ -1859,6 +1859,9 @@ OFF from the game, a mode stop let go early; no abort. Not run there: a drain mi
 
 ## Held coils (PAD-381)
 
+On Spike 3 (PAD-2506) the lines are the same, with `value coil_rec_size 0x70` for the 64-bit record. A coil's name
+holds 15 characters at most: a longer one is cut and never armed.
+
 The magnet's hold, for every coil of that kind a game has. A Godzilla Premium/LE has three: the Godzilla
 magnet (`magnet`), the Mechagodzilla magnet (`mg_magnet`) and the bridge diverter (`bridge`); the Pro has the
 magnet only. Each is a ControlCoil object of the game's, fired by the game as a pulse then a hold.
@@ -2400,6 +2403,12 @@ on each left ramp, and as it ended - that one ran its 1000 ms after the END with
 the stock card; the game itself shook as a game started (334 ms at 0, then 2000-4000 ms at 3). Not yet
 machine-tested (David's Premium has a shaker fitted).
 
+**Spike 3 (PAD-2506).** `shaker_lines.py` reads the 64-bit programs too, by the same two names (AD_SHAKER_MOTOR and the
+range error). `text shake_call drive` is the shape that takes no time from its caller (a kind and a level): a mode's shake
+goes out by the framework's own coil call, at the one power the game uses, so only strength 0 is taken and `text
+shake_max_ms` gives the other three as 0. Where that power is an operator setting that picks one of a few (`value
+shake_power_adj`), `text shake_power_steps <p1 p2 ...>` lists them, the setting's 1 first.
+
 **PAD-658 (emulator, stock Godzilla LE 1.16, `PAD_COIL_PROBE=1`, a blocks mode with 150 ms soft on every shot; run
 `shake_proof_r1`).** 33 soft shakes in about 25 s, every one on the board as 23/255 for 150 ms (PAD-414 refused the
 21st); the Building's 150 then its 800 ms medium in the same ms, the 800 the one sent (31/255 for 800: the longer
@@ -2670,6 +2679,12 @@ each one ("From Hedorah"; one several modes start under "From Started by several
 build's alone, so Port to... another build drops it; a named show still moves. A show whose number the game works out
 while it plays is not listed (PAD-1475's note).
 
+**Spike 3 (PAD-2506).** `show_lines64.py <game program> --port <port>` reads the same lines off a 64-bit program, from
+`site show_start`'s own instructions: `value show_count` (the count it compares a number with) and `site
+show_stop_number` (the game's own "stop every show with this number", which the runtime calls instead of a stopper by
+record). A few numbers stop the game when played outside the mode they belong to; the reel (every number once on the
+emulator) finds them, and `text show_hangs <n ...>` in the port makes the runtime refuse those.
+
 ## The game's own mini-wizards (PAD-436)
 
 James Bond LE 1.06 has four mini-wizards, each with its insert on the Right ramp: Chaos at Crab Key (Dr. No, insert
@@ -2934,6 +2949,10 @@ value wizard_proc_1      223     # instead of a flag: a process of its own (site
 data  wizard_running_1   0x...   # ... or a byte of its own, non-zero while it runs
 data  wizard_built_1     0x...   # optional: the construction guard of the object wizard_arg_1 is (bit 0 once built)
 ```
+
+On Spike 3 (PAD-2506) a mini-wizard is one of the game's own modes: `text wizard_name_<n>` and `value wizard_mode_<n>
+<id>`, the id of its `block_start_<id>` line. No `wizard_go_<n>` is needed: the runtime starts that mode by its own
+start and asks that mode whether it runs. `site wizard_earned_<n>` is optional, as above.
 
 - START waits as the mode route does (nothing of the game's in its way: the stack's multiball and modes query; no
   mode of yours holding the game's modes off) and then calls the start as the game's rules do. Its own check may still

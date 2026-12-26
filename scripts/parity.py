@@ -253,13 +253,31 @@ def _mode_part(part, *keys):
 
     def probe(mfr):
         if mfr.key != "stern":                  # parity: dispatch, Stern's form has a gate for each part
-            return others(mfr) or (part == "lights" and _rules_lamps(mfr))
+            return bool(keys) and others(mfr) or (part == "lights" and _rules_lamps(mfr))
         if mfr.current_era == "spike1":         # parity: dispatch, the shared rules core lights lamps and waits there
             return part == "stack" or (part == "lights" and _rules_lamps(mfr))
         if mfr.current_era == "spike2":         # parity: dispatch, most Spike 2 builds offer all three
             return others(mfr)
-        return mfr.current_era == "spike3" and all(p.can(part) for p in newest_spike3())  # parity: dispatch
+        return mfr.current_era == "spike3" and all(_settled(p, part) for p in newest_spike3())  # parity: dispatch
     return probe
+
+
+def _mode_shot_lights(mfr):
+    """The lamps of whichever shots score, lit while a mode runs (PAD-2493). Not the shared rules core: its modes light the
+    lamps they name."""
+    # parity: the shared rules core (these three) lights the lamps a mode names, not the ones at its shots
+    return not (mfr.key in ("cgc", "pedretti") or mfr.current_era == "spike1") and _mode_part("lights", "light_shots")(mfr)
+
+
+def _settled(profile, part):
+    """Whether a title offers a part of a mode, or its own machine or game has nothing to offer it with (PAD-2506):
+    a voice with no numbers, a machine with no such coil, a game with no mini-wizards."""
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    if profile.can(part) or profile.limit(part):
+        return True
+    if part in MP.HARDWARE_PARTS and part not in MP.MACHINE_HARDWARE.get(profile.game_dir, MP.HARDWARE_PARTS):
+        return True
+    return part == "wizard" and profile.game_dir in MP.NO_GAME_WIZARDS
 
 
 def _rules_lamps(mfr):
@@ -479,8 +497,14 @@ CORE_ROWS = [
     # Stern: pm_block_game_modes, in the same mode runtime on both; the rest: tools/spooky_emu/modes/game_holds.py
     ("Hold off the game's own modes", _holds_modes),                            # PAD-2487
     # PAD-2492: what a custom mode's file can say (tools/jjp_emu/MODES.md)
-    ("Start after the game's modes", _mode_key("start_all")),
+    ("Start after the game's modes", _mode_part("done", "start_all")),
     ("Mode sounds by music mode", _mode_key("sound_by_mode")),
+    # PAD-2493: Stern's rules, on the makers whose modes are a mode file
+    ("Pick a mode from a list in the game", _mode_part("screen", "starts_on", "select_title")),
+    ("Light the shots that score", _mode_shot_lights),
+    ("Mode that runs on after the ball, or ends on an event", _mode_part("events", "ends_on")),
+    # Stern: a mode's own music fades the game's out; the rest also turn off its other sounds (game_sounds, PAD-2367)
+    ("Quiet the game's music or sounds in a mode", _mode_part("own_sound", "game_sounds")),
     ("Picture or clip in a mode", _mode_key("picture", "video")),
     ("Clip at the end of a mode", _mode_key("video_end")),
     ("High score table for your own modes", _mode_score_table),
@@ -489,9 +513,19 @@ CORE_ROWS = [
     ("A mode's own sounds", _mode_part("own_sound", "sound_start")),
     ("A mode's lights", _mode_part("lights", "lamps")),
     ("Keep a mode and the game's multiball apart", _mode_part("stack", "game_modes")),
+    # PAD-2506: when a mode starts beside the game's own, and what of the machine it may use
+    ("Start in place of a game mode", _mode_part("place", "in_place_of")),
+    ("Start after a number of the game's modes", _mode_part("done", "start_all_count")),
+    ("Run alongside a game mode", _mode_part("with")),
+    ("Hand over the game's own mini-wizard", _mode_part("wizard")),
+    ("Spoken countdown in a mode", _mode_part("countdown")),
+    ("The game's light shows in a mode", _mode_part("shows")),
+    ("Shaker in a mode", _mode_part("shaker")),
+    ("Held coils in a mode", _mode_part("coils", "coil_hold")),
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
-    ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", cgc=True)),
+    ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
+                                         dp=True, pedretti=True, cgc=True)),
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
     ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it
@@ -530,7 +564,6 @@ NATIVE = [
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
@@ -551,8 +584,16 @@ _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothin
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 _PACKED = ("a build packs the project's own files, or copies the original update straight through, so the game is never "
            "unpacked again (PAD-2525)")
+_READ_ONCE = ("a build packs the project's own files, or reads the original update straight through in about a second, so a "
+              "kept copy would save nothing (PAD-2525)")
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
+    ("Emulator save states", {"JJP"},
+     "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
+     "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
+    ("Remote buttons", {"Pedretti"},
+     "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
+     "press to the game (PAD-2373)"),
     ("Hold off the game's own modes", {"CGC", "Pedretti", "Spike 1"},
      "our modes there can't see the game's own modes, so they can't keep one from starting (PAD-2487)"),
     ("Room on the card checked before a build starts", {"AP", "PB", "Pedretti", "Spooky"},
@@ -645,7 +686,8 @@ CANT = [
      "has no sound long enough to look up"),
     ("Longer replacement sounds", {"SAM"}, "a SAM game file has a fixed size"),
     ("Keep the unpacked game between builds", {"Spike 1", "Spike 2", "Spike 3", "CGC"}, _PATCHED),
-    ("Keep the unpacked game between builds", {"AP", "DP", "Pedretti", "PB", "Spooky"}, _PACKED),
+    ("Keep the unpacked game between builds", {"AP", "DP", "PB", "Spooky"}, _PACKED),
+    ("Keep the unpacked game between builds", {"Pedretti"}, _READ_ONCE),
     ("Keep decoded sounds for the next extract",
      {"AP", "BoF", "CGC", "DP", "JJP", "Pedretti", "PB", "Spooky", "Spike 1"}, _PLAIN),
     ("Keep decoded sounds for the next extract", {"Spike 3"},
@@ -665,6 +707,10 @@ CANT = [
 ] + [
     (row, {"CGC", "Pedretti", "Spike 1"}, why) for row, why in (
         ("Start after the game's modes", "a mode of ours can't read which of the game's own modes were played there"),
+        ("Pick a mode from a list in the game", "a mode of ours starts from its own switches there and can't draw a list"),
+        ("Light the shots that score", "a mode of ours lights the lamps you name there, not the ones at its scoring shots"),
+        ("Mode that runs on after the ball, or ends on an event", "a mode of ours ends with its ball or its clock there"),
+        ("Quiet the game's music or sounds in a mode", "a mode of ours can't tell the game's sounds apart from its own there"),
         ("Mode sounds by music mode", "a mode of ours can only play the game's own sounds there, and there are no music modes"),
         ("A mode's own sounds", "a mode of ours can only play the game's own sounds there"),
         ("Picture or clip in a mode", "a mode's words are drawn as dots over the game's own display, with no pictures or clips"),

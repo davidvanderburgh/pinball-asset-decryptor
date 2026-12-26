@@ -20,7 +20,7 @@
 in_use() {          # the builds running games use, one per line (+ "setup")
     local r p any=0
     for r in "$PB_ROOT"/rig*/; do
-        p=$(cat "$r/game.pid" 2>/dev/null)
+        p=$(box_game_pid "$r")
         if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
             basename "$(cat "$r/build" 2>/dev/null)"
             any=1

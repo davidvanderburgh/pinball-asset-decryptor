@@ -793,6 +793,152 @@ def _health():
 
 
 # ================================================================================================ putting it in
+class Buttons(object):
+    """PAD-2373: remote buttons.  The app, over the machine's own remote access, writes "<deadline> [sure] <button> ..."
+    into CTL and the game hears those buttons as pressed until the deadline (uptime in 1/100 s); what it is and why it is
+    safe is told in tools/jjp_emu/pad_buttons.h, whose words this reads.  Off unless the title folder's buttons.cfg says
+    "remote_buttons = on"; the same file names the game's own switches ("enter = enter", and "door = coinDoor 0": the
+    door switch, and whether it is active with the door open)."""
+    CTL, STATE, MAX_CS = "/dev/shm/pad-buttons", "/dev/shm/pad-buttons.state", 300
+    NAMES = ("back", "minus", "plus", "enter", "start", "left", "right")
+
+    def __init__(self, cfg):
+        self.sw = dict((n, cfg[n][0]) for n in self.NAMES if cfg.get(n))
+        door = cfg.get("door") or []
+        self.door = (door[0], door[1] == "1") if len(door) > 1 else None
+        self.down, self.have, self.next, self.said, self.was = {}, None, 0, 0, None
+
+    @staticmethod
+    def cfg():
+        """The title folder's buttons.cfg as {key: [words]}, or None when the option is off."""
+        for d in (DIR, os.path.join(DIR, "modes"), os.path.join(DIR, "..", "modes")):
+            out = {}
+            try:
+                with open(os.path.join(d, "buttons.cfg")) as f:
+                    for line in f:
+                        k, eq, v = line.split("#")[0].partition("=")
+                        if eq:
+                            out[k.strip()] = v.split()
+            except (IOError, OSError):
+                continue
+            return out if out.get("remote_buttons") == ["on"] else None
+        return None
+
+    @staticmethod
+    def now():
+        with open("/proc/uptime") as f:
+            return int(float(f.read().split()[0]) * 100)
+
+    def switch(self, game, name):
+        try:
+            return game.switches[int(name) if name.isdigit() else name]
+        except Exception:
+            return None
+
+    def door_word(self, game):
+        if self.door is None:
+            return "none"
+        s = self.switch(game, self.door[0])         # a door the game does not have, or cannot be read, is shut
+        return "open" if s is not None and bool(s.is_active()) == self.door[1] else "shut"
+
+    def wanted(self, door, now):
+        try:
+            fd = os.open(self.CTL, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | os.O_NONBLOCK)
+        except OSError:
+            return ()
+        try:
+            words = os.read(fd, 160).decode("ascii", "replace").split()
+        finally:
+            os.close(fd)
+        if door == "shut" or not words or not words[0].isdigit() or not 0 < int(words[0]) - now <= self.MAX_CS:
+            return ()
+        return () if door == "none" and "sure" not in words else [w for w in words[1:] if w in self.have]
+
+    def say_state(self, door, now):
+        if door == self.was and 0 <= now - self.said < 100:
+            return
+        self.was, self.said = door, now
+        fd = os.open(self.STATE, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | os.O_NONBLOCK, 0o644)
+        try:            # one write of the whole line, then the old tail off: a reader never finds the file empty
+            line = ("pad1 %d %s %s\n" % (now, door, " ".join(n for n in self.NAMES if n in self.have))).encode("ascii")
+            os.ftruncate(fd, os.write(fd, line))
+        finally:
+            os.close(fd)
+
+    def event(self, name, on):
+        s = self.have[name]
+        closed = on != (str(getattr(s, "type", "NO")).upper() == "NC")
+        return {"type": (1 if closed else 2) if getattr(s, "debounce", True) else (3 if closed else 4),
+                "value": s.number, "time": None}
+
+    def events(self, game):
+        """What changed since the last look, as the board's own events."""
+        t = time.time()
+        if 0 <= self.next - t < 1:
+            return []
+        self.next = t + 0.01
+        if self.have is None:
+            self.have = dict((n, s) for n, s in ((n, self.switch(game, self.sw[n])) for n in self.NAMES if n in self.sw) if s)
+            say("remote buttons: on, %s, %s" % (" ".join(n for n in self.NAMES if n in self.have) or "no button found",
+                                                "only while the coin door is open" if self.door else "no door switch"))
+        out = []
+        try:
+            now, door = self.now(), self.door_word(game)
+            want = self.wanted(door, now)
+            self.say_state(door, now)
+        except Exception as e:                      # nothing readable: nothing stays pressed
+            want = ()
+            if self.was != "error":
+                self.was = "error"
+                say("remote buttons: %r" % (e,))
+        for n in self.NAMES:
+            if (n in want) != (n in self.down):
+                out.append(self.event(n, n in want))
+                if n in want:
+                    self.down[n] = 1
+                    say("remote buttons: %s pressed" % n)
+                else:
+                    del self.down[n]
+        return out
+
+    def install(self, gc):
+        """Behind the board's own events, before the game goes through them."""
+        me = self
+        if hasattr(gc, "get_events"):
+            get0 = gc.get_events
+
+            def get_events(game, *a, **k):
+                return list(get0(game, *a, **k) or ()) + me.events(game)
+            gc.get_events = get_events
+            return
+        tick0 = gc.tick
+
+        def tick(game, *a, **k):
+            for e in me.events(game):
+                game.process_event(e)
+            return tick0(game, *a, **k)
+        gc.tick = tick
+
+
+def _buttons():
+    """Remote buttons, with or without modes; never into the game."""
+    try:
+        import multiprocessing
+        cfg = Buttons.cfg()
+        if cfg is None or multiprocessing.current_process().name != "MainProcess":
+            return
+        if "dp.main" in sys.modules or "procgame.game" not in sys.modules:
+            import dp.main
+            gc = dp.main.Main
+        else:
+            gc = sys.modules["procgame.game"].GameController
+        if not getattr(gc, "_pad_buttons", False):
+            gc._pad_buttons = True
+            Buttons(cfg).install(gc)
+    except Exception as e:
+        say("remote buttons: off: %r" % (e,))
+
+
 def _modes():
     """PAD-2155: custom modes in a dp game (The Big Lebowski). padmodes_dp.py beside this file (pad/vm on the machine,
     with padmodes_proc.py and the modes/ folder) puts the shared mode runtime into the game: in the rules' process on
@@ -814,6 +960,7 @@ def _modes():
 def _install():
     import multiprocessing
     _health()
+    _buttons()
     _modes()
     cfg = read_cfg()
     if not cfg or "buttons" not in cfg:
@@ -917,5 +1064,6 @@ def _install_procgame(cfg, shared):
 
 if __name__ == "padvm_health":     # PAD-1796: a game whose modes run on a runtime of their own (Spooky's Rick and Morty)
     _health()
+    _buttons()
 else:
     _install()

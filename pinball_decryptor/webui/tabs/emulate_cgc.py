@@ -114,7 +114,8 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
 
     LOG_PREFIX = "CGC: "
     SLOTS_LOG = "CGC"
-    SAVE_STATES = True      # the rig can freeze a game: save states, and a start from the last boot
+    SAVE_STATES = True      # the rig can freeze a game: save states
+    WARM_START = True       # and start it from its last boot
     SLOTS_LIST = "cgcslots.sh"
     SLOTS_SAVE = "cgcsavestate.sh"
     SLOTS_LOAD = "cgcrestorestate.sh"
@@ -569,7 +570,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         try:
             self._sw_proc = subprocess.Popen(
                 cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, creationflags=_rig.CREATE_FLAGS)
+                stderr=subprocess.DEVNULL, creationflags=_rig.CREATE_FLAGS, env=self._window_env())
             return True
         except Exception as exc:                           # noqa: BLE001
             self._sw_proc = None
@@ -633,6 +634,13 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         # parity: Pulp Fiction's rig (cgcpf) runs as another user in a chroot, which criu does not freeze
         # parity: the Mac's container (tools/rigbox) has no criu
         return self.SAVE_STATES and self._kind != "cgcpf" and not self.core.in_box() and self.core.can_run()
+
+    def _saves_env(self):
+        """What a start takes so that the game can be saved."""
+        return ["PAD_WARM=1"] if self.WARM_START else []    # PAD-2502: from the last boot, when it fits
+
+    def _window_env(self):
+        """The playfield window's environment (None: this app's)."""
 
     def _slots_cmd(self, *args):
         ref = args[1] if args[0] == self.SLOTS_LOAD else ""
@@ -700,8 +708,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         self._set_go("Cancel", True)
 
         env = self._game_env(title)
-        if self.SAVE_STATES:
-            env.append("PAD_WARM=1")         # PAD-2502: from the last boot, when it fits
+        env += self._saves_env()
         if mods and os.path.isdir(mods):                # the Modes tab's Try it
             env.append("PAD_MODS=%s" % _rig.wsl_path(mods))
 
@@ -709,7 +716,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
             try:
                 self._log((self.LOG_PREFIX + "starting %s (a first start unpacks the game; "
                            "then it loads in under a minute)."
-                           if self.core.in_box() or not self.SAVE_STATES
+                           if self.core.in_box() or not self.WARM_START
                            else self.LOG_PREFIX + "starting %s (a first start unpacks the "
                            "game and boots it; later starts take a few "
                            "seconds).") % os.path.basename(path))

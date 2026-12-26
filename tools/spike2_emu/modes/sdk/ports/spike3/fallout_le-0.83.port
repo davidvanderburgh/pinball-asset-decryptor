@@ -818,3 +818,128 @@ value start_menu_secs_at       824
 # shots (spike3_rules.slot_lines, from the game program)
 value stock_slot_start  11
 value stock_slot_running  16
+# PAD-2506: the starts of the game's own modes (spike3_blocks, from the game program)
+# A mode of ours holds these off, runs in the place of one, or waits until some are completed. The audits
+# are the game's own count of each: started, completed.
+site  block_start_9    0x0050c5c0 0xa9ba53f3 0xaa0003f3
+text  block_name_9     Radaway Hurry Up
+site  block_start_10   0x00554550 0xa9b953f3 0xa90263f7
+text  block_name_10    Vault Supplies
+value place_audit_started_10  227
+value place_audit_completed_10  228
+site  block_start_11   0x0054e7f0 0xa9b953f3 0xa90263f7
+text  block_name_11    Vault Raider
+value place_audit_started_11  229
+value place_audit_completed_11  230
+site  block_start_12   0x00530aa0 0xa9b953f3 0xa90263f7
+text  block_name_12    Vault Escape
+value place_audit_started_12  231
+value place_audit_completed_12  232
+site  block_start_13   0x0053f350 0xa9bb53f3 0xaa0003f4
+text  block_name_13    Vault Limiflip
+value place_audit_started_13  233
+value place_audit_completed_13  234
+site  block_start_14   0x00539e30 0xa9b953f3 0xa90263f7
+text  block_name_14    Vault Lights
+value place_audit_started_14  235
+value place_audit_completed_14  236
+site  block_start_15   0x0052bce0 0xa9bb53f3 0xaa0003f4
+text  block_name_15    Vault Cryo
+value place_audit_started_15  237
+value place_audit_completed_15  238
+site  block_start_16   0x00535670 0xa9b953f3 0xa90263f7
+text  block_name_16    Vault Gary
+value place_audit_started_16  239
+value place_audit_completed_16  240
+site  block_start_17   0x00559470 0xa9bb53f3 0xaa0003f4
+text  block_name_17    Virtual Vault
+site  block_start_18   0x0051c360 0xa9b953f3 0xa90263f7
+text  block_name_18    Radscorpion Attack
+site  block_start_19   0x00506280 0xa9b953f3 0xa90263f7
+text  block_name_19    Novac
+value place_audit_started_19  255
+value place_audit_completed_19  256
+site  block_start_20   0x004fdeb0 0xa9b953f3 0xa90263f7
+text  block_name_20    Mind Control
+value place_audit_started_20  257
+value place_audit_completed_20  258
+site  block_start_21   0x004da7c0 0xa9b953f3 0xa90263f7
+text  block_name_21    Find The Target
+value place_audit_started_21  259
+value place_audit_completed_21  260
+site  block_start_22   0x004e2200 0xa9ba53f3 0xaa0003f3
+text  block_name_22    Gulper
+value place_audit_started_22  261
+value place_audit_completed_22  262
+site  block_start_23   0x004ee320 0xa9b953f3 0xa9015bf5
+text  block_name_23    Filly Battle
+value place_audit_started_23  263
+value place_audit_completed_23  264
+site  block_start_24   0x004f1c90 0xa9bb53f3 0xaa0003f3
+text  block_name_24    Superdupermart
+value place_audit_started_24  265
+value place_audit_completed_24  266
+site  block_start_25   0x005253c0 0xa9ba53f3 0xaa0003f3
+text  block_name_25    Steal Getaway
+site  block_start_26   0x00518c80 0xa9bc53f3 0xaa0003f4
+text  block_name_26    Radio Uranium Fever
+value place_audit_started_26  251
+value place_audit_completed_26  252
+site  block_start_27   0x00515f00 0xa9bc53f3 0xaa0003f4
+text  block_name_27    Radio Big Iron
+value place_audit_started_27  247
+value place_audit_completed_27  248
+site  block_start_28   0x00516e60 0xa9bc53f3 0xaa0003f4
+text  block_name_28    Radio Enchanted Evening
+value place_audit_started_28  245
+value place_audit_completed_28  246
+site  block_start_29   0x00517d90 0xa9bc53f3 0xaa0003f3
+text  block_name_29    Radio In The Mood
+value place_audit_started_29  249
+value place_audit_completed_29  250
+site  block_start_30   0x00519bf0 0xa9bc53f3 0xaa0003f3
+text  block_name_30    Radio Yellow Rose
+value place_audit_started_30  253
+value place_audit_completed_30  254
+site  block_start_31   0x00514f40 0xa9bc53f3 0xaa0003f3
+text  block_name_31    Radio Anything Goes
+value place_audit_started_31  243
+value place_audit_completed_31  244
+# modes the game counts as completed whose start is not held off (multiballs, songs): only waited for
+text  done_name_0      Vault Multiball
+value done_audit_0  242
+# PAD-2506 end
+
+# ---- PAD-474: the shaker motor, read by shaker_lines.py from the game's own shake routine ----------
+# shake(ms, strength 0..5 (powers 51/36/31/23/14/3 /255), force): adjustment 263 (AD_SHAKER_MOTOR), drive 7; 16 constant calls
+site shake              0x0061b2f0 0xa9be53f3 0x2a0003f3
+site shake_stop         0x0061b3e0 0x52800005 0x52800004
+site drive_left         0x0091a4f0 0xa9be53f3 0x72003c13
+value shake_adj            263
+value shake_drive          7
+text shake_max_ms          200 0 0 2500
+text shake_setting_ms      0 100 334 500 5000
+text shake_tap              0:100:0
+text shake_short            0:200:0
+text shake_rumble           0:2000:3
+
+# ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
+site show_stop_number   0x00752690 0xa9bd53f3 0xa9015bf5
+value show_count           216
+# the show reel (reelproof.sh, every number once, 2026-12-26): these stop the game; the other shows all played
+text show_hangs             14 15 21
+
+# ---- PAD-2506: held coils a mode may keep up, each by its board address (PAD-420; MODE_SDK.md "Held coils") -------
+# Read from the game program: the up post's own raise is 255 for 128 ms, then 51 for up to 8000 ms. Refused with
+# the game's own AD_UP_POST_DISABLED (288) on.
+value coil_rec_size        0x70
+value magnet_proc          13185
+text held_coils            up_post
+text up_post_label    Up post
+text up_post_drive    9 8 255 128 51 8000
+value up_post_dev     17
+value up_post_off_adj 288
+value up_post_max_ms  8000
+
+# ---- PAD-2506: the spoken countdown: request 1315 holds ten clips, one..ten, by number (callout_nth) ------------
+callout countdown           1315

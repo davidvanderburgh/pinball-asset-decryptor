@@ -244,7 +244,7 @@ class MachinesMixin:
                            # PAD-1632: the Remote panel open on the page, and the service buttons it offers
                            "remote": self._mach_remote if self._mach_remote in self._mach_addresses() else "",
                            "remote_view": self._mach_remote_view,
-                           "buttons": [list(pair) for pair in remote_buttons.LABELS],
+                           "buttons": remote_buttons.by_maker(),
                            # PAD-1588: settings and score backups by themselves
                            "backup": {"auto": machine_backups.auto_on(settings),
                                       "keep": machine_backups.keep_of(settings),

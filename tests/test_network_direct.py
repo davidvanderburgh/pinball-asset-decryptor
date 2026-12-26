@@ -71,7 +71,7 @@ def test_each_panel_says_how_its_settings_reach_a_card():
     assert all(len(A.ways(p)) == 4 and all(w['label'] and w['hint'] for w in A.ways(p)) for p in A.WAYS)
     assert 'needs a build' in A.WAY_NOTES['score_feed'] and '2.4GHz' in A.WAY_NOTES['wifi']
     js = (Path(K.__file__).resolve().parents[1] / 'webui/static/js/tabs/network.js').read_text(encoding='utf-8')
-    for panel in set(A.WAYS) - {'buttons_cgc'}:                                # the same card, another maker
+    for panel in set(A.WAYS) - {'buttons_built'}:                                # the same card, another maker
         assert 'panel="%s"' % panel in js, panel
     assert 'Put on the attached card' in js and 'Put on my machine now' in js
     assert js.count('<${Direct} n=${n} kind=') == 2                            # Wi-Fi and Remote buttons, not Score feed

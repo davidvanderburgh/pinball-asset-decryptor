@@ -23,6 +23,8 @@
 # Vulkan driver in the distro.
 set -u
 . "$(dirname "$0")/bofpath.sh"
+# PAD_SAVES=1: a run that can be saved, in a container of its own (PAD-2523)
+box_wanted && exec bash "$BOF_TOOLS/../xbox_emu/box.sh" bof run_game.sh "$@"
 BIN=${1:-}; PROFILE=${2:-}; shift 2 2>/dev/null || true
 VISIBLE=0; AUDIO=0; DETACH=0
 for a in "$@"; do
@@ -121,7 +123,7 @@ if [ $VISIBLE = 1 ]; then
     DISP=${DISPLAY:-:0}
 else
     DISP=$BOF_DISPLAY
-    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 3840x1440x24 \
+    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 3840x1440x24 $(box_fb "$BOF_RIG") \
         < /dev/null > "$BOF_RIG/xvfb.log" 2>&1
     for _ in $(seq 1 50); do [ -e "/tmp/.X11-unix/X${DISP#:}" ] && break; sleep 0.1; done
     pgrep -xf "Xvfb -nolisten tcp $DISP .*" | head -1 > "$BOF_RIG/xvfb.pid"
@@ -131,6 +133,9 @@ echo "$DISP" > "$BOF_RIG/display"
 if [ $AUDIO = 1 ] && [ -S /mnt/wslg/PulseServer ]; then
     AUDIO_ENV="PULSE_SERVER=unix:/mnt/wslg/PulseServer"
     AUDIO_ARG=PulseAudio
+elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
+    AUDIO_ENV="ALSA_CONFIG_PATH=$PAD_BOX/asound.conf"
+    AUDIO_ARG=ALSA
 else
     AUDIO_ENV=""
     AUDIO_ARG=Dummy

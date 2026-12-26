@@ -1263,7 +1263,7 @@ class Player(object):
     def let_go(self, m):
         """What the mode has on the screen, and the flippers, given back."""
         b = m["blocks"]
-        if self.menu is not None and self.menu["m"] is m:
+        if self.menu is not None and self.menu["m"] is m and self.menu["k"] >= 0:
             self.host.log("%s: menu %d closed" % (m["name"], self.menu["k"] + 1))
             self.menu_end()
         if self.gauge is not None and self.gauge[0] is m:
@@ -1326,6 +1326,23 @@ class Player(object):
             h.flippers()
         h.redraw()
 
+    # PAD-2493: the list a start shot opens (starts_on = select). It is no mode's: k is -1, and done(place) gets the pick
+    def list_open(self, m, title, items, rgb, btn, secs, held, done):
+        self.menu = {"m": m, "k": -1, "sel": 0, "btn": btn, "until": time.time() + secs, "held": held,
+                     "d": {"title": title, "items": items, "rgb": rgb}, "done": done}
+        if held:
+            self.host.menu_hold(m, True)
+            self.host.flippers()
+        self.host.redraw()
+
+    def list_close(self, why):
+        if self.menu is not None and self.menu["k"] < 0:
+            self.host.log("mode list: closed, nothing picked (%s)" % why)
+            self.menu_end()
+
+    def menu_of(self, mn):
+        return mn["d"] if mn["k"] < 0 else mn["m"]["blocks"].menus[mn["k"]]
+
     def menu_end(self):
         mn, self.menu = self.menu, None
         if mn["held"]:
@@ -1336,6 +1353,9 @@ class Player(object):
     def menu_pick(self):
         mn = self.menu
         m, k = mn["m"], mn["k"]
+        if k < 0:
+            self.menu_end()
+            return mn["done"](mn["sel"])
         b = m["blocks"]
         b.picked[k] = mn["sel"] + 1
         self.host.log('%s: menu %d: picked %d "%s"' % (m["name"], k + 1, mn["sel"] + 1, b.menus[k]["items"][mn["sel"]]))
@@ -1360,7 +1380,7 @@ class Player(object):
         if at == 2:
             self.menu_pick()
         else:
-            n = len(mn["m"]["blocks"].menus[mn["k"]]["items"])
+            n = len(self.menu_of(mn)["items"])
             mn["sel"] = (mn["sel"] + (1 if at else n - 1)) % n
             self.host.redraw()
         return hide
@@ -1375,11 +1395,12 @@ class Player(object):
         mn = self.menu
         if mn is None:
             return
+        what = "mode list" if mn["k"] < 0 else "%s: menu %d" % (mn["m"]["name"], mn["k"] + 1)
         if self.host.video_playing():
-            self.host.log("%s: menu %d closed: a video mode plays" % (mn["m"]["name"], mn["k"] + 1))
+            self.host.log("%s closed: a video mode plays" % what)
             self.menu_end()
         elif now >= mn["until"]:
-            self.host.log("%s: menu %d: the menu's time ran out" % (mn["m"]["name"], mn["k"] + 1))
+            self.host.log("%s: the menu's time ran out" % what)
             self.menu_pick()
 
     def menu_view(self):
@@ -1387,7 +1408,7 @@ class Player(object):
         mn = self.menu
         if mn is None:
             return None
-        d = mn["m"]["blocks"].menus[mn["k"]]
+        d = self.menu_of(mn)
         n, sel = len(d["items"]), mn["sel"]
         top = max(0, min(sel - MENU_ROWS // 2, n - MENU_ROWS))
         return (d["title"], tuple((d["items"][i], i == sel) for i in range(top, min(n, top + MENU_ROWS))),

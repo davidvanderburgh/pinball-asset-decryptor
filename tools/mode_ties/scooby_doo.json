@@ -1,0 +1,18 @@
+{"title": "Scooby-Doo",
+ "ties": {
+  "forward_left_drop_target": ["FORWARD LEFT DROP TARGET"],
+  "forward_middle_drop_target": ["FORWARD MIDDLE DROP TARGET"],
+  "forward_right_drop_target": ["FORWARD RIGHT DROP TARGET"],
+  "left_inlane": ["GREEN GHOUL LEFT INLANE"],
+  "left_inner_outlane": ["ROH LEFT INNER OUTLANE"],
+  "left_outer_outlane": ["RUH LEFT OUTER OUTLANE"],
+  "left_ramp_make": ["LEFT RAMP TARGET"],
+  "rear_left_drop_target": ["REAR LEFT DROP TARGET"],
+  "rear_middle_drop_target": ["REAR MIDDLE DROP TARGET"],
+  "rear_right_drop_target": ["REAR RIGHT DROP TARGET"],
+  "right_inlane": ["GREEN GHOUL RIGHT INLANE"],
+  "right_outlane": ["SKULL RIGHT OUTLANE"],
+  "trap_door": ["TRAP DOOR"],
+  "upper_cutler_helmet": ["UPPER CUTLER HELMET"],
+  "upper_mine_lane": ["UPPER MINER LANE"]
+ }}

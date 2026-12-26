@@ -32,6 +32,7 @@ from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
 from ...core.screen_layout import VIDEO_EXTS
 from .. import game_modes_form as GF   # PAD-2487
+from .. import mode_rules_form as RF   # PAD-2493
 from ..jjp import custom_modes as JM   # PAD-2367: the shared keys' labels and defaults
 
 #: the title names, by the plugin's game key
@@ -47,7 +48,7 @@ MAX_MODES = 24
 NOT_ON_FORM = ("video_mode",)
 #: the form's groups: every key of mkspkmodes.KEYS once, but NOT_ON_FORM
 FORM_GROUPS = (
-    ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
+    ("Mode", ("name", "title", "start", "start_count", "starts_on", "select_title", "shots", "points", "seconds", "ends_on", "complete",
               "complete_points", "use_handicap") + GF.KEYS),     # PAD-2130, PAD-2487
     # PAD-1424: JJP's start rules, lamps, balls and coils (the JJP form's groups)
     ("Starts", ("start_hold", "start_on", "start_after", "start_score", "start_combo", "combo_seconds",
@@ -56,7 +57,7 @@ FORM_GROUPS = (
                 "sound_by_mode", "game_sounds", "music_duck")),            # PAD-2367
     ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop",
                            "video_end", "video_end_at", "hud")),   # PAD-2492
-    ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
+    ("Lamps", ("light_shots", "lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
                 "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at")),   # PAD-2367: places
     ("Balls", ("multiball", "multiball_on", "multiball_until", "auto_launch", "add_ball", "ball_save", "hold_ball")),
@@ -79,7 +80,7 @@ FORM_GROUPS = (
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
               "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at",
-              "lamp_color", "lamp_blink", "coil_holds",
+              "lamp_color", "lamp_blink", "shot_lamp", "coil_holds",
               "handicap", "difficulty", "coop", "competition", "practice", "idle_pause",
               "colour_blind", "spoken_scores",   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
               "setting",                         # PAD-2367, and how the game type menu looks
@@ -117,6 +118,7 @@ def title_form(port=None):
 
 #: what an empty key means (PadModes.cs)
 DEFAULTS = {
+    **RF.DEFAULTS,
     "start_count": "1", "points": "1000000", "seconds": "20", "complete": "0", "complete_points": "0",
     "title_color": "ffffff", "value_color": "ffdc00", "timer_color": "ffffff", "panel_color": "000000b0",
     "panel": "middle", "sound_channel": "fanfare", "picture_at": "0 0 100 100", "video_at": "0 0 100 100",
@@ -137,6 +139,7 @@ DEFAULTS = {
     **{k: v for k, v in JM.DEFAULTS.items() if k.startswith(("game_type", "game_over", "score_table"))},
 }
 LABELS = {
+    **RF.LABELS,          # PAD-2493
     "name": "Name", "title": "Title on the screen", "start": "Started by", "start_count": "Hits to start",
     "shots": "Scoring shots", "points": "Points a shot", "seconds": "Seconds (0: until the ball ends)",
     "complete": "Shots to complete", "complete_points": "Completion bonus",

@@ -1,0 +1,121 @@
+{
+ "title": "EltonJohn",
+ "ties": {
+  "switch_drop_3_bank_left": [
+   "lp_arrow_drop_3_bank_l_1",
+   "lp_arrow_drop_3_bank_l_2"
+  ],
+  "switch_drop_3_bank_middle": [
+   "lp_arrow_drop_3_bank_c_1",
+   "lp_arrow_drop_3_bank_c_2"
+  ],
+  "switch_drop_3_bank_right": [
+   "lp_arrow_drop_3_bank_r_1",
+   "lp_arrow_drop_3_bank_r_2"
+  ],
+  "switch_drop_rocketman": [
+   "lp_arrow_rocketman_1",
+   "lp_arrow_rocketman_2"
+  ],
+  "switch_inlane_left": [
+   "lp_inlane_left"
+  ],
+  "switch_inlane_right": [
+   "lp_inlane_right"
+  ],
+  "switch_inner_lane_made": [
+   "lp_arrow_inner_lane_1_1",
+   "lp_arrow_inner_lane_1_2",
+   "lp_arrow_inner_lane_2_1",
+   "lp_arrow_inner_lane_2_2",
+   "lp_arrow_inner_lane_3_1",
+   "lp_arrow_inner_lane_3_2"
+  ],
+  "switch_jet_bot": [
+   "lp_jet_bottom_1",
+   "lp_jet_bottom_2",
+   "lp_jet_bottom_3",
+   "lp_jet_bottom_4",
+   "lp_jet_bottom_5",
+   "lp_jet_bottom_6"
+  ],
+  "switch_jet_top": [
+   "lp_jet_top_1",
+   "lp_jet_top_2",
+   "lp_jet_top_3",
+   "lp_jet_top_4",
+   "lp_jet_top_5",
+   "lp_jet_top_6"
+  ],
+  "switch_kicker_rocketman": [
+   "lp_arrow_rocketman_1",
+   "lp_arrow_rocketman_2"
+  ],
+  "switch_kickout_croc": [
+   "lp_arrow_croc_bottom_1",
+   "lp_arrow_croc_bottom_2"
+  ],
+  "switch_lockup_croc_1": [
+   "lp_arrow_croc_bottom_1",
+   "lp_arrow_croc_bottom_2"
+  ],
+  "switch_lockup_croc_2": [
+   "lp_arrow_croc_bottom_1",
+   "lp_arrow_croc_bottom_2"
+  ],
+  "switch_lockup_croc_3": [
+   "lp_arrow_croc_bottom_1",
+   "lp_arrow_croc_bottom_2"
+  ],
+  "switch_orbit_left": [
+   "lp_arrow_orbit_l_1_1",
+   "lp_arrow_orbit_l_1_2",
+   "lp_arrow_orbit_l_2_1",
+   "lp_arrow_orbit_l_2_2"
+  ],
+  "switch_orbit_right": [
+   "lp_arrow_orbit_r_1_1",
+   "lp_arrow_orbit_r_1_2",
+   "lp_arrow_orbit_r_2_1",
+   "lp_arrow_orbit_r_2_2"
+  ],
+  "switch_outlane_left": [
+   "lp_outlane_left"
+  ],
+  "switch_outlane_right": [
+   "lp_outlane_right"
+  ],
+  "switch_ramp_left_made": [
+   "lp_arrow_ramp_left_1",
+   "lp_arrow_ramp_left_2"
+  ],
+  "switch_ramp_right_made": [
+   "lp_arrow_ramp_r_1_1",
+   "lp_arrow_ramp_r_1_2",
+   "lp_arrow_ramp_r_2_1",
+   "lp_arrow_ramp_r_2_2",
+   "lp_arrow_ramp_r_3_1",
+   "lp_arrow_ramp_r_3_2"
+  ],
+  "switch_spinner_ramp_left": [
+   "lp_arrow_super_spinner_left_1",
+   "lp_arrow_super_spinner_left_2"
+  ],
+  "switch_target_left": [
+   "lp_arrow_target_left_1",
+   "lp_arrow_target_left_2"
+  ],
+  "switch_target_tiny_dancer": [
+   "lp_arrow_tiny_dancer_1_1",
+   "lp_arrow_tiny_dancer_1_2",
+   "lp_arrow_tiny_dancer_2_1",
+   "lp_arrow_tiny_dancer_2_2"
+  ],
+  "switch_vuk_left_lane": [
+   "lp_arrow_vuk_1_1",
+   "lp_arrow_vuk_1_2",
+   "lp_arrow_vuk_2_1",
+   "lp_arrow_vuk_2_2"
+  ]
+ }
+}

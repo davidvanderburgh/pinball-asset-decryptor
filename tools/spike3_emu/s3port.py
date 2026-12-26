@@ -3527,7 +3527,7 @@ def screen_game_main(argv):
 def own_modes(port, elf):
     """PAD-2379: write the target's own modes (what PRACTICE and sounds on shots list) into the drafted *port*; the
     line to print. A C++ game's are ``rule`` rows (spike3_rules), a plain-C game's ``gmode_*`` ones (spike3_c_modes)."""
-    from pinball_decryptor.plugins.stern import spike3_c_modes, spike3_rules
+    from pinball_decryptor.plugins.stern import spike3_blocks, spike3_c_modes, spike3_rules
     with open(elf, "rb") as f:
         raw = f.read()
     try:
@@ -3535,10 +3535,16 @@ def own_modes(port, elf):
         if found:
             with open(port, "a", encoding="utf-8", newline="\n") as f:
                 f.write("\n".join([""] + spike3_rules.port_lines(found)) + "\n")
-            return "%d of the game's own modes written (rule rows)" % len(found["modes"])
-        return "%d of the game's own modes written (gmode rows)" % len(spike3_c_modes.apply(port, raw, lane_switch(switch_ids(Elf(elf)))))
+            said = "%d of the game's own modes written (rule rows)" % len(found["modes"])
+        else:
+            said = "%d of the game's own modes written (gmode rows)" % len(
+                spike3_c_modes.apply(port, raw, lane_switch(switch_ids(Elf(elf)))))
     except Exception as e:                          # noqa: BLE001 - the draft stands without them, and says why
         return "none of the game's own modes: %s" % e
+    try:                                            # PAD-2506: the starts a mode holds off or takes the place of
+        return "%s, %d of them held off or replaced" % (said, len(spike3_blocks.apply(port, raw)))
+    except Exception as e:                          # noqa: BLE001
+        return "%s, none held off: %s" % (said, e)
 
 
 def main(argv=None):

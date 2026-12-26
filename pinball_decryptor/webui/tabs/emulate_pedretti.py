@@ -8,10 +8,11 @@ Exports ``pedretti_emulate_file_var`` (the run logic persists it per project).
 
 from .. import emulate_pedretti_core as core
 from ...plugins.pedretti.boot_steps import PedrettiBoot
+from ..box_saves import BoxSavesMixin
 from .emulate_cgc import EmulateCGCTab
 
 
-class EmulatePedrettiTab(EmulateCGCTab):
+class EmulatePedrettiTab(BoxSavesMixin, EmulateCGCTab):
     ns = "emulate_pedretti"
     key = "Emulate Pedretti"
     exports = ("pedretti_emulate_file_var",)
@@ -36,8 +37,20 @@ class EmulatePedrettiTab(EmulateCGCTab):
     BROWSE = ("Select a Tales of the Arabian Nights update",
               [("Pedretti Gaming update", "*.zip"), ("All files", "*.*")])
     LOG_PREFIX = "Pedretti: "
-    # parity: tools/pedretti_emu has no script that freezes a running game yet
-    SAVE_STATES = False
+    # save states (webui/box_saves.py), not Chicago Gaming's own scripts
+    SLOTS_LOG = "Pedretti"
+    BOX_RIGS = "pedretti"
+    WARM_START = False
+    _box_core = core
+
+    def __init__(self, window):
+        super().__init__(window)
+        self._init_box_saves()
+
+    def _status_of(self, kind):
+        info = self._box_status(kind=kind)
+        info["_kind"] = kind
+        return info
 
 
 TAB = EmulatePedrettiTab

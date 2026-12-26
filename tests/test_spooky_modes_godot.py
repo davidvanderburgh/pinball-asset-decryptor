@@ -85,6 +85,8 @@ def test_every_key_the_checker_takes_is_one_the_runtime_reads(mk):
     # keys read in a loop: for k in ["coil_start", ...]: ... cfg.get(k
     for group in re.findall(r'for k in \[([^\]]+)\]:\s+var w := _words\(cfg\.get\(k', src):
         read |= set(re.findall(r'"([a-z_]+)"', group))
+    if "shot_lamps" in read:        # PAD-2493: the build writes light_shots out as shot_lamps lines (mode_ties)
+        read.add("light_shots")
     # PAD-1508: keys the check refuses on every Godot title (penalty, in_place_of) are not read
     refused = mk.keys_not_here({"engine": "godot"})
     assert set(mk.KEYS) - read - refused == set(), set(mk.KEYS) - read - refused

@@ -234,7 +234,7 @@ def test_network_tab_saves_the_choice_and_presses_a_button(tmp_path, monkeypatch
         # PAD-1634: what is in the way is said plainly, not as the user's error
         assert len(ran) == 2 and st['buttons_kind'] == '' and 'coin door is closed' in st['buttons_note']
         assert st['buttons_need'] == 'door'
-        assert w.call('network.press_button', 'start') is False
+        assert w.call('network.press_button', 'launch') is False
     js = (ROOT / 'pinball_decryptor/webui/static/js/tabs/network.js').read_text(encoding='utf-8')
     assert 'network.press_button' in js and 'Put remote buttons on cards I write from this project' in js
 

@@ -1,6 +1,8 @@
 """The three form rows for what a mode of ours does about the game's own modes (PAD-2487): the words every maker's
 Modes tab shows for ``game_modes``, ``hold_multiballs`` and ``allow_game_modes``, and the names the last one picks from."""
 
+from . import mode_rules_form as RF   # PAD-2493
+
 KEYS = ("game_modes", "hold_multiballs", "allow_game_modes")
 
 LABELS = {"game_modes": "The game's own modes", "hold_multiballs": "Hold off multiballs too",
@@ -24,10 +26,10 @@ HELP_NO_HOLD = ("Sets what this mode does when one of the game's own modes runs.
                 "when the game's mode ends.")
 
 
-def field(k, meta, hold=True):
+def field(k, meta, hold=True, pinheck=False):
     """*meta*, a form field as the page gets it, with the row's own words when *k* is one of :data:`KEYS`."""
     if k not in KEYS:
-        return meta
+        return RF.field(k, meta, pinheck)       # PAD-2493
     out = dict(meta, label=LABELS[k], help=HELP[k] if hold or k != "game_modes" else HELP_NO_HOLD)
     if k == "game_modes":
         out.update(kind="choice", choices=list(meta["choices"] or ("hold", "end", "ignore")))

@@ -29,6 +29,7 @@ from .. import macbox
 from ...plugins.bof.boot_steps import BofBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, load_audio_ctl,
                                   windows_python)
+from ..box_saves import BoxSavesMixin
 from .base import TabService, rpc
 from .emulate import physical
 
@@ -104,7 +105,12 @@ CELLS = (
 )
 
 
-class EmulateBoFTab(RigTabMixin, TabService):
+SPLIT_NOT_SAVED = ("Each display is on its own screen, and a game shown that way can't be "
+                   "saved. Untick Show each display on its own screen, tick Allow save "
+                   "states, then start the game again.")
+
+
+class EmulateBoFTab(BoxSavesMixin, RigTabMixin, TabService):
     ns = "emulate_bof"
     key = "Emulate BoF"
     label = "Emulate"
@@ -117,6 +123,34 @@ class EmulateBoFTab(RigTabMixin, TabService):
     POLL_MS = bof.POLL_MS
     POLL_IDLE_MS = bof.POLL_IDLE_MS
     POLL_FIRST_MS = bof.POLL_FIRST_MS
+
+    # save states (webui/box_saves.py)
+    SLOTS_LOG = "BoF"
+    BOX_RIGS = "bof"
+    #: Dune falls from 50-90 pictures a second to about 20 drawn by the processor
+    SAVES_DEFAULT = False
+    SAVES_LIVE_SOUND = False
+    _box_core = bof
+
+    def _run_saves_env(self, split_env):
+        """Split screens win: padsplit.py shows parts of the game's own
+        window, and a game that can be saved has none."""
+        env = self._saves_env()
+        if env and split_env:
+            self._log("BoF: this run can't be saved, because each display is on its own screen.")
+            return []
+        return env
+
+    def _cannot_save(self):
+        return SPLIT_NOT_SAVED if self._split_proc else super()._cannot_save()
+
+    def _slot_load(self, ref):
+        if not self._busy:
+            self._split_end()       # a loaded game has one window
+        super()._slot_load(ref)
+
+    def _slot_game(self, game):
+        return bof.title_name(game)
 
     def __init__(self, window):
         super().__init__(window)
@@ -140,6 +174,7 @@ class EmulateBoFTab(RigTabMixin, TabService):
                     "a Mac. It does not run on a Linux computer.")
         else:
             note = ""
+        self._init_box_saves()
         self.set(intro=INTRO, fun_tip=FUN_TIP, sound_tip=SOUND_TIP,
                  switches_tip=SWITCHES_TIP,
                  platform=sys.platform, rig_ok=ok,
@@ -325,7 +360,8 @@ class EmulateBoFTab(RigTabMixin, TabService):
         try:
             self._sw_proc = subprocess.Popen(
                 cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                creationflags=_rig.CREATE_FLAGS)
+                creationflags=_rig.CREATE_FLAGS,
+                env=self._window_env())
             return True
         except Exception as exc:                           # noqa: BLE001
             self._sw_proc = None
@@ -520,6 +556,7 @@ class EmulateBoFTab(RigTabMixin, TabService):
         self._set_go("Cancel", True)
         _vol, muted = load_audio_ctl()
         split_env = self._split_begin(fun)
+        saves_env = self._run_saves_env(split_env)
         if pad_dir:                                   # PAD-2156: custom modes (run_game.sh BOF_PAD_OVERLAY)
             split_env = split_env + ["BOF_PAD_OVERLAY=" + _rig.wsl_path(pad_dir)]
 
@@ -537,7 +574,7 @@ class EmulateBoFTab(RigTabMixin, TabService):
                         env=["BOF_KEYS=" + bof.title_keys(),
                              "PAD_VISIBLE=1",
                              "PAD_AUDIO=%d" % (0 if muted else 1)]
-                        + split_env
+                        + split_env + saves_env
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800, on_line=self._split_line)
                 if self._cancelling:
@@ -616,7 +653,7 @@ class EmulateBoFTab(RigTabMixin, TabService):
     # polling
     # ------------------------------------------------------------------
     def _read_status(self):
-        return self._run_status(bof.rig_cmd("status.sh"))
+        return self._box_status()
 
     def _footer_from_info(self):
         if self._last_up:
@@ -663,10 +700,13 @@ class EmulateBoFTab(RigTabMixin, TabService):
         kw["go_busy"] = self._go_busy
         kw["starting"] = self._starting
         self.set(**kw)
+        self._slots_follow(info)
+
 
     # ------------------------------------------------------------------
     # app quit
     # ------------------------------------------------------------------
+
     def emulate_shutdown(self):
         """App-quit hook: stop the game this app started (bounded), and
         nothing else - a run it merely saw is somebody else's."""

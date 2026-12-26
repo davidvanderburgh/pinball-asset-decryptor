@@ -309,6 +309,8 @@ static void rules_tick(void)
     }
 }
 
+#include "pb_buttons.h"                                            /* PAD-2373: remote buttons */
+
 /* a whole board frame at f (n bytes): 1 when it is to be taken out of the stream */
 static int board_frame(uint8_t *f, int n)
 {
@@ -340,6 +342,7 @@ static size_t board_in(int fd, uint8_t *b, size_t n)
             int len = b[i] & 0x0F;
             if ((b[i] & 0xF0) != 0x50 || len < 2) { b[out++] = b[i++]; continue; }
             if (i + (size_t)len <= n) {                  /* the whole frame is here */
+                btn_frame(fd, b + i, len);
                 if (!board_frame(b + i, len)) { memmove(b + out, b + i, (size_t)len); out += (size_t)len; }
                 i += (size_t)len;
                 continue;
@@ -350,6 +353,7 @@ static size_t board_in(int fd, uint8_t *b, size_t n)
         if (rx[fd].pos < 8) rx[fd].f[rx[fd].pos] = c;
         rx[fd].pos++;
         /* a switch frame's state byte, the frame's last, can still be rewritten as it passes */
+        if (rx[fd].pos == rx[fd].need && rx[fd].need < 8) btn_frame(fd, rx[fd].f, rx[fd].need);
         if (rx[fd].pos == rx[fd].need && rx[fd].need == 4) {
             uint8_t f[4];
             memcpy(f, rx[fd].f, 4);
@@ -362,14 +366,22 @@ static size_t board_in(int fd, uint8_t *b, size_t n)
     return out;
 }
 
+/* the game has read whole frames so far on this port, so one of ours can go in */
+static int btn_ready(int fd)
+{
+    return BT.on && role == 1 && fd >= 0 && fd < MAXFD && is_port[fd] && rx[fd].need == 0;
+}
+
 HOOK ssize_t read(int fd, void *buf, size_t n)
 {
     if (!real_read) real_read = (ssize_t (*)(int, void *, size_t))dlsym(RTLD_NEXT, "read");
     for (;;) {
+        size_t ours = btn_ready(fd) ? btn_wait(fd, buf, n, now_s) : 0;   /* PAD-2373 */
+        if (ours) return (ssize_t)ours;
         ssize_t r = real_read(fd, buf, n);
         if (role != 1 || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
         ph_any_in(fd, buf, r);                           /* PAD-1796: the health counts, video mode or not */
-        if (!C.ok && !pm_io() && !pm_fast()) return r;
+        if (!C.ok && !pm_io() && !pm_fast() && !BT.on) return r;
         size_t k = (C.ok ? C.fast : pm_fast()) ? fast_in(fd, (char *)buf, (size_t)r, n) : board_in(fd, (uint8_t *)buf, (size_t)r);
         rules_tick();
         if (k > 0) return (ssize_t)k;
@@ -422,10 +434,12 @@ HOOK ssize_t __read_chk(int fd, void *buf, size_t n, size_t buflen)
     static ssize_t (*next)(int, void *, size_t, size_t);
     if (!next) next = (ssize_t (*)(int, void *, size_t, size_t))dlsym(RTLD_NEXT, "__read_chk");
     for (;;) {
+        size_t ours = btn_ready(fd) ? btn_wait(fd, buf, n < buflen ? n : buflen, now_s) : 0;   /* PAD-2373 */
+        if (ours) return (ssize_t)ours;
         ssize_t r = next(fd, buf, n, buflen);
         if (role != 1 || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
         ph_any_in(fd, buf, r);                           /* PAD-1796: the health counts, video mode or not */
-        if (!C.ok && !pm_io() && !pm_fast()) return r;
+        if (!C.ok && !pm_io() && !pm_fast() && !BT.on) return r;
         size_t k = (C.ok ? C.fast : pm_fast()) ? fast_in(fd, (char *)buf, (size_t)r, n) : board_in(fd, (uint8_t *)buf, (size_t)r);
         rules_tick();
         if (k > 0) return (ssize_t)k;
@@ -465,7 +479,10 @@ static void game_out(uint8_t *b, size_t n)
 HOOK ssize_t write(int fd, const void *buf, size_t n)
 {
     if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
-    if (role == 1 && fd >= 0 && fd < MAXFD && is_port[fd]) ph_any_out(fd, buf, n);   /* PAD-1796 */
+    if (role == 1 && fd >= 0 && fd < MAXFD && is_port[fd]) {
+        ph_any_out(fd, buf, n);                          /* PAD-1796 */
+        if (BT.on) btn_asks(buf, n);                     /* PAD-2373 */
+    }
     /* PAD-2367: the custom modes hold a ball or its launch: the coils pass our gate with no video mode installed too */
     int gate = role == 1 && pm_gated();
     if (role != 1 || (!C.ok && !gate) || fd < 0 || fd >= MAXFD || !is_port[fd] || n == 0) return real_write(fd, buf, n);
@@ -745,6 +762,7 @@ __attribute__((constructor)) static void padvm_init(void)
     log_who = role == 1 ? "[pinprog]" : "[vidprog]";
     load_cfg(role == 2);
     if (role == 1) ph_init(getenv("PADVM_DIR"));         /* PAD-1796: pad_health.log, pad_crash.log */
+    if (role == 1) btn_init(getenv("PADVM_DIR"));        /* PAD-2373: remote buttons */
     if (C.ok) map_shared();
     if (C.ok && role == 2) { seen_start_v = S->start_seq; seen_stop_v = S->stop_seq; }
     if (C.ok && role == 1) { seen_done = S->done_seq; seen_start = S->start_seq; find_score(); }

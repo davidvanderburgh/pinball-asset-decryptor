@@ -35,11 +35,11 @@ PREBUILT = os.path.join(HERE, "prebuilt")
 MAX_MODES = 24
 TITLE_MAX = 16
 NAME_MAX = 20
-DATA_MAGIC = 0x334D4850         # "PHM3" (PAD-1508: 352-byte modes; PHM2 was 128, PHM1 64)
+DATA_MAGIC = 0x344D4850         # "PHM4" (PAD-2493: 384-byte modes; PHM3 was 352, PHM2 128, PHM1 64)
 HEAD_MAGIC = 0x48444150         # "PADH"
 PANELS = {"none": 0, "middle": 1, "bottom": 2, "top": 3}
 SOUND_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end")
-MODE_SIZE = 352
+MODE_SIZE = 384
 #: PAD-2039: modes made of blocks, their .blk texts after struct pad_data (padblocks.c's struct phb)
 BLOCKS_MAGIC = 0x31424850       # "PHB1"
 BLK_FILE = 24
@@ -199,7 +199,7 @@ def bases(m):
 
 
 def pack_mode(m, port):
-    """One struct pad_mode (352 bytes) from a checked mode dict."""
+    """One struct pad_mode (384 bytes) from a checked mode dict."""
     fn = m.get("file", "?")
     title = screen_text(m.get("title") or m.get("name") or fn[:-5])[:title_max((port or {}).get("prg") or "")]
     start = _bits(_words(m.get("start")), port, "start", fn)
@@ -260,12 +260,28 @@ def pack_mode(m, port):
     place = places(m)                                   # PAD-2367
     body += bytes(place[:2])
     body += spike2_rules(m, port, fn, place)
+    body += big_rules(m, port, fn)
     assert len(body) == MODE_SIZE, len(body)
     return body
 
 
 def _rule_lines(m, key):
     return [ln.strip() for ln in (m.get(key) or "").split("\n") if ln.strip()]
+
+
+def big_rules(m, port, fn):
+    """PAD-2493: the 32 bytes after those: what ends the mode, the lamps of the shots that score, the mode list."""
+    T = _mj().TIES
+    kind, event = T.parse_ends_on(m.get("ends_on"))[1:3]
+    if kind == "event" and event not in EVENTS:
+        raise Refused("%s: ends_on = event %s is not an event this game's runtime sees" % (fn, event))
+    out = struct.pack("<BB", {"clock": 1, "event": 2}.get(kind, 0), EVENTS[event] if kind == "event" else 0)
+    _p, color, pattern = T.parse_light_shots(m.get("light_shots"))
+    lamps = T.lit(m, port)[0] if color else []
+    out += struct.pack("<BB", lamp_level(color, port) if lamps else 0, PATTERNS.get(pattern, 0) if lamps else 0)
+    out += _lamp_bits(lamps, fn) + struct.pack("<B", 1 if T.is_select(m) else 0) + b"\0\0\0"
+    title = screen_text((m.get("select_title") or "").strip())      # none: the runtime's CHOOSE A MODE
+    return out + title[:title_max((port or {}).get("prg"))].encode("ascii").ljust(TITLE_MAX, b"\0")
 
 
 PATTERNS = {"": 0, "solid": 1, "blink": 2, "pulse": 3, "chase": 4}
@@ -353,9 +369,11 @@ def pack_data(modes, port, off=False):
     if len(modes) > MAX_MODES:
         raise Refused("%d modes: the runtime takes %d" % (len(modes), MAX_MODES))
     # a blocks mode's log lines carry its name, as on the other Spooky runtimes (PAD-2039)
-    names = b"".join(((m.get("name") or "").strip() if m.get("_blk") and (m.get("name") or "").strip() else
+    reads = [screen_text(m.get("title") or m.get("name") or "").strip() for m in modes]      # PAD-2493: the mode
+    twice = [_mj().TIES.is_select(m) and reads.count(r) > 1 for m, r in zip(modes, reads)]  # list tells them apart
+    names = b"".join(((m.get("name") or "").strip() if (m.get("_blk") or two) and (m.get("name") or "").strip() else
                       os.path.splitext(m.get("file", "mode"))[0]).encode("ascii", "replace")[:NAME_MAX - 1].ljust(NAME_MAX, b"\0")
-                     for m in modes)
+                     for m, two in zip(modes, twice))
     names = names.ljust(MAX_MODES * NAME_MAX, b"\0")
     names_of = [(m.get("name") or os.path.splitext(m.get("file", ""))[0]).strip().lower() for m in modes]
     for i, m in enumerate(modes):            # start_needs (PAD-1508): 1 + the other mode's place

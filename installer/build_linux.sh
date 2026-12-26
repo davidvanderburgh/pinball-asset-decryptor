@@ -88,10 +88,12 @@ pyinstaller \
     `# (switch maps, title tables). Same list as pinball_decryptor.iss, which` \
     `# tests/test_installer.py holds both scripts to (PAD-2259).` \
     --add-data "$ROOT_DIR/tools/proc_modes:tools/proc_modes" \
+    --add-data "$ROOT_DIR/tools/mode_ties:tools/mode_ties" \
     --add-data "$ROOT_DIR/tools/pb_modes:tools/pb_modes" \
     --add-data "$ROOT_DIR/tools/cgc_emu:tools/cgc_emu" \
     --add-data "$ROOT_DIR/tools/cgcpf_emu:tools/cgcpf_emu" \
     --add-data "$ROOT_DIR/tools/pedretti_emu:tools/pedretti_emu" \
+    --add-data "$ROOT_DIR/tools/xbox_emu:tools/xbox_emu" \
     --add-data "$ROOT_DIR/tools/padvm:tools/padvm" \
     --add-data "$ROOT_DIR/tools/pinheck_emu:tools/pinheck_emu" \
     --add-data "$ROOT_DIR/tools/spike1_emu:tools/spike1_emu" \
@@ -404,6 +406,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.portshots" \
     --hidden-import "pinball_decryptor.plugins.stern.portchallenge" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_framework" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_blocks" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_reader" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_scan" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_scan_c" \

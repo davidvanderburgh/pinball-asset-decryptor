@@ -21,7 +21,7 @@ PROC_CACHE=$SPK_PROC_ROOT/cache
 in_use() {          # the builds running games use, one per line
     local r p
     for r in "$SPK_ROOT"/rig*/ "$SPK_PROC_ROOT"/rig*/; do
-        p=$(cat "$r/game.pid" 2>/dev/null)
+        p=$(box_game_pid "$r")
         [ -n "$p" ] && kill -0 "$p" 2>/dev/null && basename "$(cat "$r/build" 2>/dev/null)"
     done
 }

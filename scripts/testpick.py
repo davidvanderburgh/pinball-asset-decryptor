@@ -135,6 +135,9 @@ ZONES = [
                  "pinball_decryptor/webui/tabs/emulate_pb.py"],
      ["test_pb_*.py", "test_pbio_*.py", "test_mkpbmulti.py", "test_webui_emulate_pb.py",
       "test_plugins.py", "test_rig_leaf_imports.py"]),
+    # PAD-2523: the container a savable game runs in, one for six makers
+    ("xbox",    ["tools/xbox_emu/", "pinball_decryptor/webui/box_saves.py"],
+     ["test_pad2523_save_states.py", "test_webui_emulate_*.py", "test_pad2510_*.py"]),
     ("pedretti", ["tools/pedretti_emu/", "pinball_decryptor/plugins/cgc/padrules_z5.c",
                   "pinball_decryptor/plugins/cgc/padrules_page.h", "tools/padvm/padpage.h",
                   "pinball_decryptor/webui/emulate_pedretti_core.py",

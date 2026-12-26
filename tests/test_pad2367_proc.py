@@ -197,6 +197,7 @@ def draw(tmp_path, monkeypatch):
     for n, m in (("procgame", pg), ("procgame.dmd", dmd), ("procgame.dmd.sdl2_displaymanager", dm)):
         monkeypatch.setitem(sys.modules, n, m)
     monkeypatch.setattr(pm, "_font", lambda game, name: _Font())
+    monkeypatch.setattr(pm.AV, "USE", None)      # padapiav is shared: another platform's test leaves its display there
 
     def go(cfg, scr=None):
         m = {"cfg": cfg, "title": "RUSH", "total": 5000}

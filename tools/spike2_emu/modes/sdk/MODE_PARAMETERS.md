@@ -39,7 +39,7 @@ count (`loaded ... - NOT VALID, it needs seconds and a trigger count` otherwise)
 | `CLIP_AFTER_SHOT_TICKS` | 30 | a clip a shot starts (trigger shot, end shot) waits this long, then plays from the tick (item 141) |
 
 Other text fields: `name` 63 characters, `screen_scene` 47, `screen_node` 95,
-`screen_text` 127, `clip_start` / `clip_end` 95. Masks and points are 64-bit; every other
+`screen_text` and `screen_timer` 127, `clip_start` / `clip_end` 95. Masks and points are 64-bit; every other
 number is 32-bit.
 
 ### The keys
@@ -75,6 +75,7 @@ app generates it.
 | `screen_scene` | a scene role or 40-hex id | "": `hud` | where the own screen node lives | Screen on: the title's HUD scene | item 131 |
 | `screen_node` | node path | "": no own screen | the mode's own screen, found and hidden at load, shown at the start, hidden after the end | Screen on: `PadMode_<folder>_Screen` | items 131, 134 |
 | `screen_text` | text node path | "" | the words on it: "1,000,000 A SHOT", "+N" per shot, "TOTAL N" at the end. The words themselves are written by `mode_file.c` and are not a parameter (no key sets them; left for a later item) | Screen on: `..._Screen.PadMode_<folder>_Screen_Words` | items 131, 134 |
+| `screen_timer` | text node path | "" | the seconds left, as a bare number on the mode's own screen, where its layout put them. Blank while the mode does not run or has no clock | Lay out on the screen > the timer, once dragged into place (Spike 3) | PAD-2507 |
 | `clip_start` | clip name | "" | a clip from the video bank, played full screen at the start | Clip > Plays when it starts (and Advanced > Second clip when the first plays at the end) | item 132 run 3, item 134; item 141: inside a trigger shot it lost the video surface (run 1), so it now waits 500 ms after the shot and plays from the tick (run 2: on the glass at +1, +2, +3 s) |
 | `clip_end` | clip name | "" | a clip played at every end: time up, end shot, drain, `mode.stop`. One clip waits at a time and the newest wins: an end clip still waiting when the next mode's start clip is asked for is dropped (`dropped before it played`), and so is a start clip still waiting when its mode ends | Clip > Plays when it ends (and Advanced > Second clip) | item 141 runs 1-3: after an end shot (waiting 500 ms in runs 2 and 3) and after time ran out, on the glass. Run 3: an end shot's clip still waiting when the next mode started by trigger file logged `dropped before it played: a newer clip played at once`, and the new mode's clip was on the glass at +0.8 and +2 s. A drain not measured |
 | `clip_label`, `clip_layer` | anything | | accepted and ignored: the SDK plays clips with the Normal crop on layer 0 (layer 1 was measured to show nothing) | no | item 132 (layer 1 shows nothing) |

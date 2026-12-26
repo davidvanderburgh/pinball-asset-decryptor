@@ -238,6 +238,8 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/core/ext4_used.py",
                   "pinball_decryptor/core/longpath.py",
                   "pinball_decryptor/core/pad_temp.py",
+                  "pinball_decryptor/core/project_bundle.py",   # project_carrier imports it
+                  "pinball_decryptor/core/project_carrier.py",  # PAD-2482: formats.py imports it
                   "pinball_decryptor/core/rawdevice.py",
                   "pinball_decryptor/core/source_alias.py",    # PAD-2022: engine.py imports it
                   "pinball_decryptor/plugins/stern/adjustments.py",

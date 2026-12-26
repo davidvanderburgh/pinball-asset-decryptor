@@ -154,14 +154,14 @@ COMMAND_PACKAGE = {
 }
 
 #: In the base image, so the Dockerfile never names them: coreutils,
-#: util-linux, debianutils, procps, bash, mount, sed, grep, tar, findutils.
+#: util-linux, debianutils, procps, bash, mount, sed, grep, tar, findutils, gzip.
 #: Checked for real by the image's own selftest in runtime.yml, not assumed.
 FROM_THE_BASE_IMAGE_COMMANDS = {
     "base64", "bash", "cat", "cd", "chroot", "command", "cp", "cut", "dd",
     "df", "du", "echo", "find", "findmnt", "grep", "head", "ls", "lsblk",
     "md5sum", "mkdir", "mount", "mountpoint", "mv", "pgrep", "rm", "rmdir",
     "sed", "sort", "stat", "sync", "tail", "test", "true", "truncate", "chmod", "sha1sum",
-    "umount", "wc", "which", "losetup", "apt-get", "tar", "printf",
+    "umount", "wc", "which", "losetup", "apt-get", "tar", "printf", "gzip", "od",
 }
 
 #: Words the scan picks up that are NOT commands: shell variables holding a

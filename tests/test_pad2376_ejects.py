@@ -49,6 +49,15 @@ def test_the_change_waits_for_the_games_own_eject():
     assert not kicks.due([evs[2]])
 
 
+def test_a_quoted_answer_counts_too():
+    evs = _evs((100, 74, False), (400, 79, True))
+    rig = _Rig('"ok 3 72,73,74 79"\n')                              # sppctl.py answers in JSON
+    kicks = boardreplay.Ejects(rig, evs)
+    assert kicks.due([evs[0]])
+    rig.answer = '"ok 4 72,73,74 79"\n'
+    assert not kicks.due([evs[0]])
+
+
 def test_a_board_that_counts_no_ejects_holds_nothing():
     evs = _evs((100, 74, False), (400, 79, True))
     for answer in ("err ejects?\n", "", None, "ok 0 72,73 None\n"):

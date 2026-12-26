@@ -233,6 +233,8 @@ class Adapter:
                 return self._ok(" ".join(p))        # every change of the moment, not the first alone (PAD-2376)
             if p[0] == "read":
                 return self._json("read")
+            if p[0] == "ejects":
+                return self.board.ask("ejects")
             if p[0] in ("sw", "tap", "rip") and len(p) >= 2 and p[1].isdigit():
                 n = int(p[1])
                 on = len(p) < 3 or p[2] not in ("0", "off")

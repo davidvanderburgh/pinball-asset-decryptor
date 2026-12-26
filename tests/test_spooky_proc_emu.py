@@ -512,8 +512,9 @@ def test_a_replay_passes_every_change_of_one_moment(tmp_path):
     board = FakeBoard()
     ask = board.ask
     board.ask = lambda line: (board.sent.append(line), "ok")[1] if line.startswith("rsw") else (
-        '{"read": false}' if line == "read" else ask(line))
+        '{"read": false}' if line == "read" else "ok 2 47,52 51" if line == "ejects" else ask(line))
     a = sppctl.Adapter(board, str(tmp_path))
     assert a.command("rsw 51 0 11 0") == {"ok": True}
     assert board.sent[-1] == "rsw 51 0 11 0"
     assert a.command("read") == {"read": False}
+    assert a.command("ejects") == "ok 2 47,52 51"

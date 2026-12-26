@@ -516,6 +516,8 @@ class Fpga:
                 self.eject_ball()
             elif num == self.ball_model.get("launch"):
                 self.after(0.1, self.plunge)
+        elif pulse and self.ball_model and self.replaying and num == self.ball_model["eject"]:
+            self.counts["ejects"] += 1          # the record moves the ball; its feeder waits for this (PAD-2376)
 
     # ---- the ball model
     def trough_balls(self):
@@ -805,6 +807,10 @@ class Daemon:
                 self.flush_events()
                 self.unread, self.queued = self.host is not None, 0
                 return "ok " + ", ".join(out)
+            if cmd == "ejects" and f.ball_model:
+                # the count, the trough's switches, the shooter lane's
+                return "ok %d %s %d" % (f.counts["ejects"], ",".join(str(n) for n in f.machine.trough()),
+                                        f.ball_model["shooter"])
             if cmd == "read":
                 # whether the game has read the last rsw off its board yet (PAD-2376)
                 return json.dumps({"read": self.host_read()})

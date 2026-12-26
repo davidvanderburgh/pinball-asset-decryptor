@@ -126,16 +126,19 @@ class Ejects:
     def __init__(self, rig, evs):
         self.rig, self.at, self.used, self.shooter = rig, set(), 0, None
         try:
-            ok, n, trough, shooter = rig.ask("ejects").split()
+            ok, n, trough, shooter = self.reply()
             if ok == "ok":
                 self.used, self.shooter = int(n), int(shooter)
                 self.at = ejects(evs, {int(s) for s in trough.split(",")}, self.shooter)
         except (OSError, ValueError, AttributeError):
             pass
 
+    def reply(self):
+        return self.rig.ask("ejects").replace('"', "").split()      # Spooky's board answers in JSON: a quoted line
+
     def count(self):
         try:
-            return int(self.rig.ask("ejects").split()[1])
+            return int(self.reply()[1])
         except (OSError, ValueError, IndexError):
             return self.used + 1            # the board went: the next order says so
 

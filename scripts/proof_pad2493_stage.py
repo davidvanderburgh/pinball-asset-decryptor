@@ -9,7 +9,8 @@ sys.path[:0] = [os.path.join(REPO, "scripts"), REPO] + [os.path.join(REPO, "tool
 import proof_pad2367_stage as P                                               # its title table and small helpers
 import ties
 T = dict(P.T)
-T.update({"bbq": ("mkprocmodes", "bbq-24.07.04", ("", "")), "hw": ("mkprocmodes", "hot_wheels-21.10.24", ("", ""))})
+T.update({"ed": ("mkspkmodes", "evil_dead-2026.07.15", ("", "")), "scooby": ("mkspkmodes", "scooby_doo-2025.12.01.09", ("", "")),
+          "bbq": ("mkprocmodes", "bbq-24.07.04", ("", "")), "hw": ("mkprocmodes", "hot_wheels-21.10.24", ("", ""))})
 
 
 def main(title, out):
@@ -24,14 +25,16 @@ def main(title, out):
     free = []
     for word in ("inlane", "spinner", "sling", "target", "standup", "orbit", "lane", "ramp"):
         free += [n for n in names if word in n.lower() and n not in free and not ties.rests(n)
-                 and not any(w in n.lower() for w in ("shooter", "opto", "passive", "drop"))]
+                 and not any(w in n.lower() for w in ("shooter", "eos", "flipper", "opto", "passive", "drop"))]
     lit = ([n for n in free if n.lower() in tied] or [n for n in names if n.lower() in tied and not ties.rests(n)])[:3]
     start, at, quiet = [n for n in free if n not in lit][:3]
     scoop = next((n for n in names if ties.rests(n)), "")
 
     def mode(name, *lines):
         P.write(os.path.join(md, name), "".join(x + "\n" for x in lines))
-    P.write(os.path.join(md, "title.cfg"), "game = %s\n" % port.get("game", label))
+    ex = os.path.join(REPO, "tools", "spooky_emu", "modes", "examples", label, "title.cfg")      # a game's fonts: Evil Dead's
+    fonts = [ln for ln in open(ex, encoding="utf-8") if ln.startswith("font_")] if os.path.isfile(ex) else []     # default draws blocks
+    P.write(os.path.join(md, "title.cfg"), "game = %s\n" % port.get("game", label) + "".join(fonts))
     shots = "shots = " + " ".join(lit)
     for f, n in (("1_alpha.mode", "ALPHA"), ("2_beta.mode", "BETA")):
         mode(f, "name = " + n, "start = %s %s" % (start, scoop), "starts_on = select", "select_title = PICK YOUR MODE", shots,

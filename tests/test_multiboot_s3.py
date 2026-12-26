@@ -152,7 +152,7 @@ def test_the_card_builder_parses_what_the_tab_sends():
         return 0
     form = s3_form(media_dir=r"D:\m")
     mod.print_plan = lambda plan: None
-    mod.make_plan = lambda a: seen.setdefault("plan", a)
+    mod.make_plan = lambda a: {"cards": [], "args": seen.setdefault("plan", a)}
     mod.build_card = grab
     mod.verify_card = grab
     mod.inject_card = grab

@@ -277,7 +277,7 @@ def test_the_tick_reads_the_buttons_before_the_modes_and_keeps_the_screen_game()
     edge = _lift(rt, "static void btn_edge(unsigned id, unsigned level, unsigned polarity)\n{")
     assert "in_press_edge(id);" in edge
     assert rt.count("if (n_btn || n_in) btn_edge(id, level, pol);") == 2          # both drain hooks
-    assert rt.count("|| btn_hide_n || sg_hide || acode.hide || hand_hide.on || hand_hide.eat)") == 2                                      # the hider runs for it
+    assert " ".join(rt.split()).count("|| btn_hide_n || sg_hide || acode.hide || hand_hide.on || hand_hide.eat || lock_on())") == 2                                      # the hider runs for it
     assert "if (sg_hide && sg_hides(id)) return 1;" in _lift(rt, "static int coop_hides(unsigned id)\n{")
     assert "if (sg_owner && current != sg_owner) return 1;" in _lift(rt, "int pm_paused(void)\n{")
     assert 'sg_leave("the mode ended")' in _lift(rt, "void pm_end(void)\n{")
@@ -337,7 +337,9 @@ def test_the_holds_are_armed_after_co_op_and_co_op_asks_first():
     add = _lift(rt, "static unsigned coop_add_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)\n{")
     assert add.split("\n")[3].strip() == "if (sg_holds_add()) return 0;"
     arm = _lift(rt, "static void sg_arm(void)\n{")
-    assert "!coop.on" in arm and '"launch_hold_%d"' in arm and "sg_launch_wrap" in arm
+    assert "if (n_in || lock_wanted()) sg_add_hook();" in arm       # PAD-2470: play times holds the add too
+    assert "!coop.on" in _lift(rt, "static void sg_add_hook(void)\n{")
+    assert '"launch_hold_%d"' in arm and "sg_launch_wrap" in arm
     tick = _lift(rt, "static void launch_tick(void)\n{")
     assert "sg_own_launch = 1;" in tick and "sg_own_launch = 0;" in tick
 

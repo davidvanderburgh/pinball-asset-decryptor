@@ -294,7 +294,7 @@ def test_a_big_file_with_no_room_is_kept_when_going_back_takes_it_out(proj, monk
 
 
 def test_a_big_file_nobody_kept_is_said(proj, monkeypatch):
-    monkeypatch.setattr(tm, "BIG", 100)
+    monkeypatch.setattr(tm, "BIG", 1000)      # the song is over it, the point's own list of files is not
     monkeypatch.setattr(tm, "KEEP_FREE", 1 << 60)
     put(os.path.join(proj, "Music mode files", "long.wav"), b"L" * 5000)
     a = tm.take(proj)

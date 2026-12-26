@@ -209,3 +209,11 @@ def test_the_page_keeps_them_with_the_titles_modes(tmp_path, monkeypatch, key):
         assert not st["missing"], st["missing"]
         w.call("network.lights_look", "tilt", {"level": 40})
         assert mod.load(label)["looks"]["tilt"]["level"] == 40
+
+
+def test_the_page_says_how_the_settings_reach_a_game_whose_lights_go_with_its_modes():
+    """No talk of a project or a card build there: the same choice the Score feed page makes."""
+    import pathlib
+    js = (pathlib.Path(__file__).parent.parent / "pinball_decryptor/webui/static/js/tabs/network.js").read_text("utf-8")
+    assert "follow the game. Saved with this game's modes and put on the machine with them." in js
+    assert 'ways=${s.feed_modes ? null : html`<${Ways} n=${n} panel="room_lights" />`}' in js

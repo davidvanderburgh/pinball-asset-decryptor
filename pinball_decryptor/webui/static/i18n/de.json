@@ -15780,6 +15780,7 @@
 "Shows it on your lights for a few seconds, then puts them back": "Zeigt es ein paar Sekunden auf Ihren Lichtern und stellt sie dann zurück",
 "Room lights work on Stern Spike {} and Spike {}, Jersey Jack, Spooky, Barrels of Fun, American Pinball, Dutch Pinball, Pinball Brothers and Chicago Gaming games.": "Die Raumlichter funktionieren bei Spielen von Stern Spike {} und Spike {}, Jersey Jack, Spooky, Barrels of Fun, American Pinball, Dutch Pinball, Pinball Brothers und Chicago Gaming.",
 "Smart lights in the room dim, flash and pulse with the game.": "Smarte Lichter im Raum dimmen, blitzen und pulsieren mit dem Spiel.",
+"Smart lights in the room follow the game. Saved with this game's modes and put on the machine with them.": "Smarte Lichter im Raum folgen dem Spiel. Wird mit den Modi dieses Spiels gespeichert und mit ihnen auf die Maschine gebracht.",
 "Smart lights in the room follow the game. Saved with this project and put on the card when you write it.": "Smarte Lichter im Raum folgen dem Spiel. Wird mit diesem Projekt gespeichert und beim Schreiben auf die Karte gebracht.",
 "Some games don't tell when a jackpot is scored. The page says so, and the other moments still work.": "Manche Spiele melden nicht, wenn ein Jackpot erzielt wird. Die Seite sagt es dann, und die anderen Momente funktionieren trotzdem.",
 "Something answers at that address, but it is not Home Assistant.": "Unter dieser Adresse antwortet etwas, aber es ist nicht Home Assistant.",

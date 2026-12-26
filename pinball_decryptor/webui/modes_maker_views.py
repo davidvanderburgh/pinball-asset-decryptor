@@ -29,3 +29,10 @@ def plain_playfield(why):
     """A playfield with no picture and no lamp places: the Playfield page lists the game's switches beside it."""
     return {"art": "", "w": 300, "h": 600, "plain": True, "game": "", "lens": {}, "look": "rgb", "cvd": "",
             "why": why, "inserts": []}
+
+
+def lamp_playfield(xy, why):
+    """PAD-2369: the Light shows page's field from a port's ``lamp_xy``: each lamp at its place, any colour; no
+    picture of the playfield."""
+    return dict(plain_playfield(why), inserts=[
+        {"name": n, "x": p[0], "y": p[1], "mono": False, "own": "", "shots": []} for n, p in sorted(xy.items())])

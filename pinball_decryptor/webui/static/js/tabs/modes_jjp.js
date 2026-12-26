@@ -637,7 +637,7 @@ const PAGES = {
 
 // PAD-2041: a blocks mode's pages, the same as a Stern mode's (modes.js BLOCKS_PAGES), every one a view of the one
 // program. PAD-2035: a Pinball Brothers or Spooky game reads the blocks themselves, so there is no C++ to show.
-// PAD-2036: Light shows, on a Pinball Brothers game whose lamps have places on the playfield.
+// PAD-2036: Light shows, on a game whose lamps have places on the playfield (PAD-2369: Jersey Jack too).
 const VIEWS = {
   cards: ["Rule cards", "Each rule as a card that reads When … Then, with a choice in every blank.", RuleCardsView],
   story: ["Story", "The mode's life: what starts it, what each rule does while it waits and while it runs, and what ends it.", StoryView],
@@ -649,7 +649,7 @@ const VIEWS = {
   script: ["Script", "The same mode as text, to type: it goes to blocks and back with nothing lost.", ScriptView],
 };
 export function blocksPages(ns, j) {
-  const shows = ns === "pb" && ((j.blocks || {}).choices || {}).light;
+  const shows = ((j.blocks || {}).choices || {}).light;
   return [["blocks", "Blocks", "Its rules as snapped blocks"],
     ...["cards", "story", "playfield", ...(shows ? ["shows"] : []), "table", "timeline", "graph", "script"]
       .map((k) => [k, VIEWS[k][0], VIEWS[k][1]]),

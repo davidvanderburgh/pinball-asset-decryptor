@@ -116,7 +116,7 @@ class ModeFolderFeed:
         return s if s["on"] and not OC.problems(s) else None
 
     def online_counts(self, label):
-        """The online counts *label*'s modes add to (their ``online`` lines), sorted."""
+        """The online counts *label*'s modes add to (their ``online`` lines, and PAD-2369: their blocks), sorted."""
         from .stern import online_coop as OC
         CM, names = self._cm(), set()
         try:
@@ -125,14 +125,34 @@ class ModeFolderFeed:
             return []
         for fn in files:
             try:
-                v = CM.read_mode(label, fn).get("online") or ""
+                values = CM.read_mode(label, fn)
+                v = values.get("online") or ""
             except Exception:                           # noqa: BLE001 - an unreadable mode counts nothing
                 continue
+            names.update(self._block_counts(label, fn, values.get("code") or ""))
             for ln in (v if isinstance(v, (list, tuple)) else str(v).splitlines()):
                 w = str(ln).split()
                 if len(w) >= 2 and not OC.count_problem(w[1]):
                     names.add(w[1])
         return sorted(names)
+
+    def _block_counts(self, label, fn, code):
+        """The counts the mode *fn*'s blocks add to: Jersey Jack keeps them under the code's name, the others under
+        the mode file's."""
+        import json
+        from .stern import online_coop as OC
+        for base in (code, fn[:-5] if fn.endswith(".mode") else fn):
+            path = os.path.join(self._cm().modes_root(), label, base + ".blocks.json")
+            if not base or not os.path.isfile(path):
+                continue
+            try:
+                with open(path, encoding="utf-8") as f:
+                    tree = json.load(f)
+            except (OSError, ValueError):
+                return set()
+            return {b["count"] for b in OC._ops(tree)
+                    if b.get("op") == "online_add" and not OC.count_problem(b.get("count"))}
+        return set()
 
     def online_save(self, label, **changes):
         """Change *label*'s online co-op settings (:func:`.stern.online_coop.save`'s keys and checks; raises its

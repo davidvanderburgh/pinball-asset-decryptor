@@ -35,10 +35,14 @@ def modes_home(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("label", PORTS)
 def test_every_pb_title_offers_the_whole_palette(label):
-    """Every PB port has the game's places every block needs, so each game gets the full catalogue."""
-    cat = B.catalogue(PM.load_port(label))
-    assert cat == {"hats": list(B.HATS), "ops": list(B.OPS), "values": list(B.VALUES), "conds": list(B.CONDS)}
-    assert len(B.HATS) == 14 and len(B.OPS) == 43       # PAD-2036: menus, shows; PAD-2038: place; PAD-2367: hold, sounds, duck
+    """Every PB port has the game's places every block needs, so each game gets the full catalogue; the flippers
+    block needs a board that switches one driver at a time (PAD-2369), which only the FAST Neuron does."""
+    port = PM.load_port(label)
+    cat = B.catalogue(port)
+    ops = [o for o in B.OPS if o != "flippers" or port["proto"] == "fast"]
+    assert cat == {"hats": list(B.HATS), "ops": ops, "values": list(B.VALUES), "conds": list(B.CONDS)}
+    # PAD-2036: menus, shows; PAD-2038: place; PAD-2367: hold, sounds, duck; PAD-2369: variables, video, counts, flippers
+    assert len(B.HATS) == 16 and len(B.OPS) == 45
 
 
 def test_a_game_without_a_place_is_not_offered_its_blocks():
@@ -88,8 +92,10 @@ def test_the_proof_program_checks_and_reaches_padmodes_cfg(label, tmp_path):
     # and place_pass by PAD-2038's place proof (proof_pbmodes_place.py)
     new = {"menu_pick", "show", "game_show", "hud_gauge", "hud_progress", "menu_open", "menu_close"}
     place = {"game_mode", "place_pass"}
+    # PAD-2369's by proof_pb2369.py (tests/test_pad2369_blocks_everywhere.py)
+    new |= {"var_changed", "video_done", "video_result", "video_playing", "online_add", "flippers"}
     assert used["hats"] == set(B.HATS) - new - place and used["ops"] == set(B.OPS) - new - place
-    assert used["values"] == set(B.VALUES) - new and used["conds"] == set(B.CONDS)
+    assert used["values"] == set(B.VALUES) - new and used["conds"] == set(B.CONDS) - new
     text = __import__("mkpbmodes").cfg_text(modes, port)
     bs = [ln for ln in text.splitlines() if ln.startswith("bs ")]
     assert len(bs) == len(blk["scripts"]) + len(two["scripts"])

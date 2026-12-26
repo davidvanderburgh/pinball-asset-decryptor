@@ -11,8 +11,12 @@
  *                          at emuio[9 + (n - 1) / 8] bit (n - 1) % 8
  *   audio_play_sound(n)    one of the game's own sounds, by its number
  *   CPU1Memory             the 6809's RAM: the score (BCD), the players, the player up
+ *   emu_getSys_Sw(b, i)    the cabinet's buttons: bank 1 holds the flipper buttons
+ *   sam_menu_active(), sam_spi_need_show_errors()   CGC's own menu or its error page is up
  * The rules run in emumm's own exec thread: its sam_us clock is the one caller of gettimeofday there, so the rules
  * tick from inside that call (one thread, the one that also writes emuio and plays the sounds).
+ *
+ * The operator's settings page (PAD-2519) is padrules_page.h: worked from that tick, painted as a frame is shown.
  */
 #include <dlfcn.h>
 #include <elf.h>
@@ -39,6 +43,7 @@ typedef int (*cgr_pf_fn)(int);
 typedef void (*cgr_snd_fn)(uint16_t);
 static cgr_pf_fn cgr_pf;
 static cgr_snd_fn cgr_snd;
+static int (*cgr_sys_sw)(int, int), (*cgr_menu)(void), (*cgr_errors)(void);
 static volatile uint8_t *cgr_io, *cgr_ram;
 static int cgr_ready, cgr_tid;
 static unsigned cgr_ticks;
@@ -175,8 +180,40 @@ static void prh_say(const char *l)
     cgr_log(line);
 }
 
+#define PR_HOST_LEVELS                   /* the settings page's values (padpage.h) */
+struct pr_lrow;
+static const struct pr_lrow *prh_levels(int i);
+static int prh_coop(void);
+static int prh_idle(void);
+static int prh_cvd(void);
 #include "padrules.h"
 #include "padrules_data.h"
+
+/* ------------------------------------------------------------------ the settings page -- */
+
+static int cgr_flipper(int id) { return cgr_sys_sw && cgr_sys_sw(id >> 3, id & 7) != 0; }
+/* The Williams program's own test menu is the ROM's: nothing in emumm tells that it is up. It is worked with the four
+ * buttons inside the coin door (Escape, Down, Up, Enter), so one of them pressed in the last half minute counts as it. */
+static int cgr_door_menu(void)
+{
+    static time_t until;
+    struct timespec t;
+    int i;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    for (i = 4; i < 8; i++)
+        if (cgr_flipper(i)) until = t.tv_sec + 30;
+    return t.tv_sec < until;
+}
+static int cgr_menu_up(void)
+{
+    static volatile int *vm;
+    static int asked;
+    if (!asked) { asked = 1; vm = (volatile int *)dlsym(RTLD_DEFAULT, "pad_vm_playing"); }
+    return cgr_door_menu() || (vm && *vm) || !cgr_menu || cgr_menu() || (cgr_errors && cgr_errors());
+}
+#define CGR_PAGE PR_PAGE
+#define CGR_DATA PR_DATA
+#include "padrules_page.h"
 
 /* ------------------------------------------------------------------ one tick in the exec thread -- */
 
@@ -192,19 +229,30 @@ static int cgr_closed(int lin) { int v = cgr_pf(lin) != 0; return cgr_is_opto[li
 static void cgr_tick(void)
 {
     uint32_t now = cgr_ms();
-    int lin, players = cgr_players_raw();
+    static int started;
+    int lin, players;
     if (!cgr_ticks++) {
         unsigned k;
         for (k = 0; k < sizeof cgr_optos; k++) if (cgr_optos[k] < CGR_NSW) cgr_is_opto[cgr_optos[k]] = 1;
         for (lin = 11; lin < CGR_NSW; lin++) if (cgr_sw_ok(lin)) cgr_sw_was[lin] = (uint8_t)cgr_closed(lin);
         memset(cgr_lamp_own, -1, sizeof cgr_lamp_own);
+        if (PG_PAGE.rows && (!cgr_sys_sw || !cgr_menu))
+            cgr_log(CGR_SLUG ": settings page: off, this version of the game is not one PAD knows the buttons of");
+        pg_init();
         pr_init(&PR_DATA);
         PR_SAY("%d custom modes ready in the game program (Chicago Gaming)", PR_DATA.count);
     }
+    /* The ROM's RAM is kept by a battery: a machine switched off in the middle of a game still has that game's players in
+     * it, in attract mode, until the next one. No game starts before Start (13) is pressed: until then they are put
+     * back to the 0 a finished game leaves. */
+    started |= cgr_closed(13);
+    if (!started && cgr_players_raw()) cgr_ram[CGR_RAM_PLAYERS] = 0;
+    players = cgr_players_raw();
     /* the game, from the ROM's RAM: players 0 -> n a game starts, the player up changing a ball ends */
     if (players && !cgr_in_game) {
         cgr_in_game = 1;
         cgr_up_was = cgr_up_raw();
+        pg_game_start();
         pr_game_start();
         pr_ball_start();
     } else if (!players && cgr_in_game) {
@@ -223,6 +271,7 @@ static void cgr_tick(void)
         if (c && !cgr_sw_was[lin] && cgr_in_game) pr_switch(lin);
         cgr_sw_was[lin] = (uint8_t)c;
     }
+    cgp_tick(cgr_in_game);
     pr_tick();
     cgr_outputs(now);
 }
@@ -247,6 +296,15 @@ int gettimeofday(struct timeval *tv, void *tz)
     return r;
 }
 
+int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, uint32_t *conns, int n, void *mode)
+{
+    static int (*real)(int, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t *, int, void *);
+    if (!real)
+        real = (int (*)(int, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t *, int, void *))dlsym(RTLD_NEXT, "drmModeSetCrtc");
+    fb = cgp_frame(fd, fb);
+    return real ? real(fd, crtc, fb, x, y, conns, n, mode) : -1;
+}
+
 __attribute__((constructor)) static void cgr_init(void)
 {
     char exe[256], line[200];
@@ -258,6 +316,9 @@ __attribute__((constructor)) static void cgr_init(void)
     cgr_snd = (cgr_snd_fn)(uintptr_t)cgr_sym("audio_play_sound");
     cgr_io = (volatile uint8_t *)(uintptr_t)cgr_sym("emuio");
     cgr_ram = (volatile uint8_t *)(uintptr_t)cgr_sym("CPU1Memory");
+    cgr_sys_sw = (int (*)(int, int))(uintptr_t)cgr_sym("emu_getSys_Sw");
+    cgr_menu = (int (*)(void))(uintptr_t)cgr_sym("sam_menu_active");
+    cgr_errors = (int (*)(void))(uintptr_t)cgr_sym("sam_spi_need_show_errors");
     if (!cgr_pf || !cgr_io || !cgr_ram) {
         snprintf(line, sizeof line, "%s: this program is not the remake the modes were built for: they stay off", CGR_SLUG);
         cgr_log(line);

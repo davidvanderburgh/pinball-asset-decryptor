@@ -2741,7 +2741,7 @@ class DirectExtractPipeline(ExtractPipeline):
 #: files the machine itself writes in the game's folder: a card that has been
 #: in a machine keeps its own unless the project changed them
 _MACHINE_FILES = {"fram.bin", "sam_fram.bin", "samadj.bin",
-                  "host_clock_offset.bin", "test_clock.txt"}
+                  "host_clock_offset.bin", "test_clock.txt", "pad_settings.cfg"}
 #: the programs a card's game version is told by
 _GAME_PROGRAMS = ("emumm", "pin")
 _BUILD_INSTEAD = ("Choose Build card image on the Write tab, then Flash the "

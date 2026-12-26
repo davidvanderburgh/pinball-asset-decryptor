@@ -583,9 +583,6 @@ CANT = [
      "their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
-    ("Service Menu", {"CGC", "Pedretti"},
-     "our modes can't draw on the display or see the flipper buttons there, so a page to change "
-     "settings on the machine isn't possible; the Play options tab sets them before a Write (PAD-2450)"),
     ("Accessibility", {"CGC"},
      "the inserts on these remakes light in one color each, so there is no color to swap, and modes there can't play "
      "a spoken score"),

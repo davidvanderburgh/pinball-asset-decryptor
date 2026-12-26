@@ -31,7 +31,7 @@ MIB = 1024 * 1024
 SECTOR = 512
 EMMC_MOST = 2940 * MIB                          # the largest emmc.img made here: every remake's board has 4 GB
 SHARE_FROM = 100_000                            # a file this size or more is the game's own data, which it only reads
-WRITTEN = ("samadj.bin", "host_clock_offset.bin")
+WRITTEN = ("samadj.bin", "host_clock_offset.bin", "pad_settings.cfg")
 MENU_NEEDS = {                                  # what boot/pad_boot.so takes over in the program, by engine
     "wpc": (b"sam_dmd_need_override", b"sam_menu_main_process"),
     "z5": (b"game_gameloop", b"game_gameloop_post_flip"),

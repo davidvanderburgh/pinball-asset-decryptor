@@ -15786,5 +15786,11 @@
 "Pick the .fun of {} first": "Elige primero el archivo .fun de {}",
 "The modes are ready. Write the update to get them onto the machine.": "Los modos están listos. Escribe la actualización para pasarlos a la máquina.",
 "On Dune and Winchester, the Write tab puts your modes into the update it builds. Install that update from a USB stick, like any other. To take the modes out again, install the stock update.": "En Dune y Winchester, la pestaña Escribir pone tus modos en la actualización que crea. Instálala desde una memoria USB, como cualquier otra. Para quitar los modos, instala la actualización original.",
-"On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as **Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.": "En Labyrinth, **Compilar** escribe una carpeta con el motor de modos y tus modos. Elige esa carpeta como **Modos personalizados** en la pestaña Multiarranque y escribe la tarjeta: el juego los usa desde el próximo inicio."
+"On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as **Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.": "En Labyrinth, **Compilar** escribe una carpeta con el motor de modos y tus modos. Elige esa carpeta como **Modos personalizados** en la pestaña Multiarranque y escribe la tarjeta: el juego los usa desde el próximo inicio.",
+"Turn the game off. In the backbox, set DIP switch 8 on the CPU board to ON, then turn the game on.": "Apaga la máquina. En el cabezal, pon el interruptor DIP 8 de la placa CPU en ON y enciende la máquina.",
+"With the UPDT icon lit, press SELECT in the coin door, then plug the stick into the game's USB port.": "Con el icono UPDT iluminado, pulsa SELECT en la puerta de monedas y conecta la memoria al puerto USB de la máquina.",
+"Find {} with the < and > buttons and press SELECT.": "Busca {} con los botones < y > y pulsa SELECT.",
+"You pick this file at the machine. It goes on the stick itself, not in a folder.": "Este archivo lo eliges en la máquina. Va directamente en la memoria, no en una carpeta.",
+"Leave the game on until it says UPDATE COMPLETE!": "Deja la máquina encendida hasta que diga UPDATE COMPLETE!",
+"Take the stick out, set DIP switch 8 back to OFF, then turn the game off and on.": "Quita la memoria, vuelve a poner el interruptor DIP 8 en OFF y apaga y enciende la máquina."
 }

@@ -15786,5 +15786,11 @@
 "Pick the .fun of {} first": "Choisissez d'abord le fichier .fun de {}",
 "The modes are ready. Write the update to get them onto the machine.": "Les modes sont prêts. Écrivez la mise à jour pour les mettre sur la machine.",
 "On Dune and Winchester, the Write tab puts your modes into the update it builds. Install that update from a USB stick, like any other. To take the modes out again, install the stock update.": "Sur Dune et Winchester, l'onglet Écrire met vos modes dans la mise à jour qu'il crée. Installez-la depuis une clé USB, comme les autres. Pour retirer les modes, installez la mise à jour d'origine.",
-"On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as **Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.": "Sur Labyrinth, **Générer** écrit un dossier avec le moteur de modes et vos modes. Choisissez ce dossier comme **Modes personnalisés** dans l'onglet Multi-démarrage et écrivez la carte : le jeu les joue dès son prochain démarrage."
+"On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as **Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.": "Sur Labyrinth, **Générer** écrit un dossier avec le moteur de modes et vos modes. Choisissez ce dossier comme **Modes personnalisés** dans l'onglet Multi-démarrage et écrivez la carte : le jeu les joue dès son prochain démarrage.",
+"Turn the game off. In the backbox, set DIP switch 8 on the CPU board to ON, then turn the game on.": "Éteignez la machine. Dans le fronton, mettez l'interrupteur DIP 8 de la carte CPU sur ON, puis rallumez la machine.",
+"With the UPDT icon lit, press SELECT in the coin door, then plug the stick into the game's USB port.": "Quand l'icône UPDT est allumée, appuyez sur SELECT dans la porte à monnaie, puis branchez la clé sur le port USB de la machine.",
+"Find {} with the < and > buttons and press SELECT.": "Cherchez {} avec les boutons < et >, puis appuyez sur SELECT.",
+"You pick this file at the machine. It goes on the stick itself, not in a folder.": "Vous choisissez ce fichier sur la machine. Il va directement sur la clé, pas dans un dossier.",
+"Leave the game on until it says UPDATE COMPLETE!": "Laissez la machine allumée jusqu'à ce qu'elle affiche UPDATE COMPLETE!",
+"Take the stick out, set DIP switch 8 back to OFF, then turn the game off and on.": "Retirez la clé, remettez l'interrupteur DIP 8 sur OFF, puis éteignez et rallumez la machine."
 }

@@ -49,6 +49,9 @@ class UsbUpdate:
     like: str = ""
     #: the machine stops with an error when it finds two updates on the stick
     alone: bool = False
+    #: the player picks the file by its name at the machine (Stern SAM); the
+    #: other machines look for the name themselves
+    picked: bool = False
     #: what to do at the machine, one sentence each
     steps: tuple = ()
     #: the machine is known to read these sticks only; others get a warning
@@ -66,8 +69,7 @@ class UsbUpdate:
 
 def offered(mfr):
     """True when *mfr*'s machines update from a file on a USB stick."""
-    from .registry import Manufacturer
-    return type(mfr).usb_update is not Manufacturer.usb_update
+    return bool(mfr.updates_from_usb)
 
 
 def pick_name(pattern, *paths):

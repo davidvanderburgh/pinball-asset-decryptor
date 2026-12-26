@@ -100,7 +100,7 @@ The last row is how much of what could apply each platform has.
 | Normalize to full scale | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Profile vs stock | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Before and after wipe | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
-| Animated pictures |  |  | · | · | · | · | · | · | · | · |  | ✓ | ✓ | · | · | · | · |
+| Animated pictures | ✓ | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Video quality report | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Video source search | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Random clips | · | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
@@ -131,7 +131,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 79% | 79% | 31% | 67% | 17% | 81% | 85% | 51% | 80% | 17% | 83% | 94% | 100% | 61% | 88% | 17% | 38% |
+| **Share of what applies** | 80% | 80% | 31% | 67% | 17% | 81% | 85% | 51% | 80% | 17% | 84% | 94% | 100% | 61% | 88% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 

@@ -91,7 +91,7 @@ EXPECTED = {
     "Use part of a song": _TWELVE,
     "Longer replacement sounds": _TWELVE.replace(",SAM", ""),
     "Before and after wipe": _TWELVE,
-    "Animated pictures": _S23,
+    "Animated pictures": "AP,BoF,Spooky," + _S23,
     "Video quality report": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
     "Video source search": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
     "Partition Explorer": "BoF,CGC,DP,JJP,PB,Spooky," + _S23 + ",Spike 1",

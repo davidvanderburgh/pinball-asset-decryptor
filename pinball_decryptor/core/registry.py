@@ -367,6 +367,11 @@ class Capabilities:
     # bar and the text styles in the card's asset lists
     # (core/ap_screens.py).
     ap_screens: bool = False
+    # PAD-2499: the game's animations are runs of single pictures the app can
+    # put in order (animation_frames): the Images tab says which picture of
+    # which animation one is, plays it, and replaces all of it in one go.
+    # Off where animations are video, code or a maker's own packed format.
+    animated_pictures: bool = False
     # The pictures are shades of one color (Stern SAM's 16-shade DMD,
     # PAD-583): there is nothing for a color profile to do and no scenes to
     # lay them out in, so the Scenes and Color Profile tabs and the Images
@@ -1432,6 +1437,14 @@ class Manufacturer(ABC):
         derived/decoded image folders a plugin's Write can't repack).
         """
         return None
+
+    def animation_frames(self, assets_dir):
+        """``{rel: core.flipbooks.Frame}``: every picture of the project that
+        is one frame of an animation, for the Images tab (PAD-2499).  Called
+        often, so it caches; the first call may read the whole project and is
+        made off the UI thread.  Default: none.
+        """
+        return {}
 
     def decoded_image_dirs(self, assets_dir):
         """Top-level folders of *assets_dir* whose pictures Extract decodes

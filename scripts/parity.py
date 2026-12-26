@@ -310,7 +310,7 @@ CORE_ROWS = [
     ("Profile vs stock", _core("audio_profile")),        # PAD-2486 every maker with Replace Audio
     # pictures and videos
     ("Before and after wipe", _cap("replace_image", "replace_video")),
-    ("Animated pictures", _cap("scenes")),
+    ("Animated pictures", _cap("animated_pictures")),
     ("Video quality report", _cap("video_quality_report")),
     ("Video source search", _cap("video_source_search")),
     ("Random clips", _random_clips),

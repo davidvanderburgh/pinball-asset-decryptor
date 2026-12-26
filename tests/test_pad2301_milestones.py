@@ -127,7 +127,8 @@ def test_the_display_has_dots_for_every_language(tmp_path):
         words += [cat.get(k, k) for k in WORDS]
     core = tmp_path / "core"
     core.mkdir()
-    shutil.copy(os.path.join(STATIC, "js", "core", "dmd.js"), str(core / "dmd.js"))
+    for name in ("dmd.js", "dots.js"):
+        shutil.copy(os.path.join(STATIC, "js", "core", name), str(core / name))
     (core / "ui.js").write_text("export const html = 0, useEffect = 0, useRef = 0;\n", encoding="utf-8")
     (core / "i18n.js").write_text("export const t = (s) => s;\n", encoding="utf-8")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
@@ -183,7 +184,8 @@ console.log(JSON.stringify({ log, pending: jobs.length, listening: Object.keys(o
 def _clock(tmp_path, steps, still=False, stays=False):
     core = tmp_path / "core"
     core.mkdir(exist_ok=True)
-    shutil.copy(os.path.join(STATIC, "js", "core", "dmd.js"), str(core / "dmd.js"))
+    for name in ("dmd.js", "dots.js"):
+        shutil.copy(os.path.join(STATIC, "js", "core", name), str(core / name))
     (core / "ui.js").write_text("export const html = () => null, useEffect = (f) => f();\n"
                                 "export const useRef = (v) => globalThis.__refs.shift() || { current: v };\n",
                                 encoding="utf-8")

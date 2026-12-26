@@ -155,6 +155,7 @@ NUM_SWITCH_BYTES = 16       # SA: reply covers switches 0..127
 NAMED_POS = {"HOME": 0, "DOWN": 1, "FLUSH": 2, "UP": 3}
 
 
+DOOR_AGAIN_S = 2.0      # after the first switch report: the closed door said again (door_again)
 #: BOFHW_COILS=1: the log names every coil command too (what a proof that no coil fired reads)
 COIL_LOG = os.environ.get("BOFHW_COILS", "") == "1"
 
@@ -182,6 +183,7 @@ class Emulator:
         self.logf = log
         self.clock = clock          # a replay's game clock (PAD-2376), else the PC's
         self.replay = False         # the switches come from a machine's record only
+        self.ejects = 0             # how often the game has fired the trough's eject coil
         self.t0 = time.monotonic()
         self.ports = {}
         self.switches = {}          # logical state, 1 = active
@@ -384,9 +386,17 @@ class Emulator:
         if mode not in ("01", "1"):      # one-shot pulse
             return
         if drv == self.profile.get("trough_eject_driver"):
+            self.ejects += 1
             self.trough_eject()
         elif drv == self.profile.get("launch_driver"):
             self.after(0.1, self.plunge)
+
+    def door_again(self):
+        """The coin door's closed switch once more. A game that starts slowly looks at its door before the first
+        report is in, takes it for open and keeps that until the switch moves: it then serves no ball (PAD-2376)."""
+        door = self.profile.get("coin_door_switch")
+        if door is not None and self.switches.get(door):
+            self.send(NET, "-L:%02X\r" % door)
 
     # ------------------------------------------------------------------ NET
     def on_net_line(self, line):
@@ -415,6 +425,8 @@ class Emulator:
                 self.send(NET, "NN:%02X FP-I/O-%s 00 00 00 01.10\r" % (i, board))
             self.status["nodes"] = True
         elif cmd == "SA":
+            if not self.status["hardware_connected"]:
+                self.after(DOOR_AGAIN_S, self.door_again)
             self.status["hardware_connected"] = True
             self.send(NET, "SA:%02X,%s\r" % (NUM_SWITCH_BYTES * 8,
                                              self.switch_bytes_hex()))
@@ -661,6 +673,9 @@ class Emulator:
             elif words[0] == "replay":
                 self.set_replay(words[1] == "1")
                 conn.sendall(b"ok\n")
+            elif words[0] == "ejects":      # the count, the trough's switches, the shooter lane's
+                conn.sendall(("ok %d %s %s\n" % (self.ejects, ",".join(str(n) for n in self.trough),
+                                                 self.shooter)).encode())
             elif words[0] == "rstate":      # the closed switches, every other one open
                 closed = {int(n, 0) for n in words[1].split(",")} if len(words) > 1 and words[1] != "-" else set()
                 for n in sorted(set(self.switches) | closed):

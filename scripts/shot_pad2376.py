@@ -59,6 +59,7 @@ elif hasattr(Tab, "_mr_init"):
     Tab._mr_ask = lambda self: SPEC["logs"]
     Tab._mr_stage = lambda self, g, dest: (None, [])
     Tab._mr_command = lambda self, *a: []
+    Tab._mr_boots = lambda self, card: card
     Tab._popen = lambda self, cmd, **kw: rig(self, self._mr_paths)
 window.WebWindow.ask_open = lambda self, *a, **k: SPEC["logs"]
 sys.argv = ["host"] + sys.argv[1:]

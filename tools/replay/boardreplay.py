@@ -61,6 +61,7 @@ GAME_EVENT = re.compile(r"^\[mode\] (\d+) ms game event (\S+)")
 MODE = re.compile(r"^\[mode\] (\d+) ms (.*)$")
 GAME_START = re.compile(r"^\[trace\] (\d+) ms game \d+ start ")
 GAME_OVER = re.compile(r"^\[trace\] (\d+) ms game \d+ over\b")
+EJECT_MS = 1500         # a ball reaches the shooter lane within this of leaving the trough
 OVER_MS = 5000          # how much longer than the machine's the replayed game may take from the last change to its end
 
 
@@ -100,6 +101,49 @@ def causes(evs, events, cabinet=()):
             i += 1
         out.append((last[1], last[2]) if last and e[0] - last[0] <= CAUSE_MS and e[2] not in cabinet else None)
     return out
+
+
+def ejects(evs, trough, shooter):
+    """The times of the changes a trough eject makes: for each ball that reaches the shooter lane, the first trough
+    switch to open in the EJECT_MS before it (the lane's own change when none did)."""
+    out, since = set(), None
+    for i, (t, _kind, sw, on) in enumerate(evs):
+        if sw == shooter and on:
+            opened = [e[0] for e in evs[:i] if e[2] in trough and not e[3] and e[0] >= t - EJECT_MS
+                      and (since is None or e[0] > since)]
+            out.add(opened[0] if opened else t)
+            since = t
+    return out
+
+
+class Ejects:
+    """The replayed game's trough ejects, as its board counts them. A Barrels of Fun game takes a ball in the shooter
+    lane for a launched one only after its own eject: a trough that opened before it left the launch open for good,
+    and no drain ended the ball any more. A board that does not count them answers no ``ejects``: nothing waits."""
+
+    def __init__(self, rig, evs):
+        self.rig, self.at, self.used, self.shooter = rig, set(), 0, None
+        try:
+            ok, n, trough, shooter = rig.ask("ejects").split()
+            if ok == "ok":
+                self.used, self.shooter = int(n), int(shooter)
+                self.at = ejects(evs, {int(s) for s in trough.split(",")}, self.shooter)
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def count(self):
+        try:
+            return int(self.rig.ask("ejects").split()[1])
+        except (OSError, ValueError, IndexError):
+            return self.used + 1            # the board went: the next order says so
+
+    def due(self, group):
+        """Whether *group* is an eject the replayed game has not made yet."""
+        return group[0][0] in self.at and self.count() <= self.used
+
+    def fed(self, group):
+        if self.at and any(e[2] == self.shooter and e[3] for e in group):
+            self.used = self.count()
 
 
 def batches(evs, why):
@@ -292,6 +336,7 @@ def run(argv, here, connect):
         print("replay: %d changes the machine's game made itself wait for the replayed game to do the same" %
               sum(1 for w in why if w), flush=True)
 
+    kicks = Ejects(rig, evs)
     block = replayclock.Block(opt("--clock")) if opt("--clock") else None
     if block and not block.answered():
         print("replay: the game is not on the replay's clock; it keeps its own speed", flush=True)
@@ -329,14 +374,21 @@ def run(argv, here, connect):
             ctl.write(info())
             now = pace.now()
             if not pace.paused and now >= t:
-                if game is None or cause is None or game.has(*cause):
+                held = None
+                if game is not None and cause is not None and not game.has(*cause):
+                    held = "%s (%d)" % cause
+                elif kicks.due(group):
+                    held = "ball eject"
+                if held is None:
                     break
+                what_for = held
                 if waited is None:
                     waited = now
                 if now - waited >= WAIT_MS:
-                    print("replay: %d ms %s%d: the replayed game did no %s (%d) in %d ms; fed anyway" %
-                          (t0, "+" if on else "-", sw, cause[0], cause[1], WAIT_MS), flush=True)
-                    game = None if not os.path.exists(game.path) else game
+                    print("replay: %d ms %s%d: the replayed game did no %s in %d ms; fed anyway" %
+                          (t0, "+" if on else "-", sw, held, WAIT_MS), flush=True)
+                    if game is not None and not os.path.exists(game.path):
+                        game = None
                     break
             pace.wait(t - now)
         if waited is not None:
@@ -345,7 +397,7 @@ def run(argv, here, connect):
                 mirror.step(True)        # the lines before it on the old reckoning, the rest that much earlier
                 mirror.late += int(now - waited)
             print("replay: %d ms %s%d waited %d ms for the game's %s" %
-                  (t0, "+" if on else "-", sw, now - waited, cause[0]), flush=True)
+                  (t0, "+" if on else "-", sw, now - waited, what_for), flush=True)
             t = now
         lag = now - t
         late = max(late, lag)
@@ -357,6 +409,7 @@ def run(argv, here, connect):
             ctl.write(info(True), True)
             return 1
         fed += len(group)
+        kicks.fed(group)
         ok = "ok" in reply and "err" not in reply
         if not ok:
             missed += len(group)

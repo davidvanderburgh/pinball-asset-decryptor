@@ -80,6 +80,7 @@ class Emulator:
     def __init__(self, root, profile, log, clock=time.monotonic):
         self.clock = clock          # a replay's game clock (PAD-2376), else the PC's
         self.replay = False         # the switches come from a machine's record only
+        self.ejects = 0             # how often the game has fired the trough's eject coil
         self.root = root
         self.profile = profile
         self.logf = log
@@ -279,6 +280,7 @@ class Emulator:
 
     def on_pulse(self, drv):
         if drv == self.profile.get("trough_eject_driver"):
+            self.ejects += 1
             self.after(0.1, self.trough_eject)
         elif drv in self.profile.get("launch_drivers", []):
             self.after(0.1, self.plunge)
@@ -427,6 +429,9 @@ class Emulator:
             elif words[0] == "replay":
                 self.set_replay(words[1] == "1")
                 conn.sendall(b"ok\n")
+            elif words[0] == "ejects":      # the count, the trough's switches, the shooter lane's
+                conn.sendall(("ok %d %s %s\n" % (self.ejects, ",".join(str(n) for n in self.trough),
+                                                 self.shooter)).encode())
             elif words[0] == "rstate":      # the closed switches of those named (without names: of all of them)
                 closed = {int(n) for n in words[1].split(",")} if words[1] != "-" else set()
                 known = {int(n) for n in words[2].split(",")} if len(words) > 2 else set(self.switches) | closed

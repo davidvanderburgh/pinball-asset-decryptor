@@ -69,6 +69,8 @@ const HOLD_NONE := 2
 var menu = null               # the open menu {m, k, sel, until, held, btn}
 var gauge = null              # {m, pips, rgb, lit}
 var clip_by = null            # the mode whose clip is over the screen
+var coded := []               # PAD-2495: the modes with code of their own (pad_code.gd)
+var paused := false           # PAD-2495: the modes' clocks stand still: no tick()
 var store = null              # PAD-2133: the SavedStore (saved_store()), when the Saved Progress row is on
 
 
@@ -524,7 +526,48 @@ func setup(h, all_modes: Array) -> void:
 	for m in all_modes:
 		if m.get("blocks") != null:
 			modes.append(m)
+	coded = modes.filter(func(x): return x.get("code_run") != null)
+	for m in coded:
+		m["code_run"].attach(self)
 	_watch_ready()
+
+
+# ------------------------------------------------------------ PAD-2495: a mode's own code, at the same moments
+static func _whose(m: Dictionary) -> String:
+	return "its code" if m.get("code_run") != null else "its blocks"
+
+
+func code(m: Dictionary, what: String, args: Array = []):
+	var c = m.get("code_run")
+	return c.run(what, args) if c != null else null
+
+
+# A hit while m runs, before the form sees it -> whether its code took it (or ended the mode).
+func shot(m: Dictionary, name: String) -> bool:
+	var c = m.get("code_run")
+	if c == null:
+		return false
+	var hits: Dictionary = m["blocks"]["hits"]
+	var k: int = c.api._at("bsw", name)
+	hits[k] = hits.get(k, 0) + 1
+	var got = c.run("shot", [name])
+	return (got is bool and got) or not m["running"]
+
+
+func code_tick(now: float, in_game: bool) -> void:
+	for m in coded:
+		var c = m["code_run"]
+		if in_game and now >= c.next_always:
+			c.next_always = now + 0.095
+			c.run("always")
+		if m["running"] and not paused and menu == null and now >= c.next_tick:
+			c.next_tick = now + 0.095
+			c.run("tick")
+
+
+func code_place(m: Dictionary, name: String) -> bool:
+	var c = m.get("code_run")
+	return c != null and c.off == "" and c.place_of.any(func(n): return n.to_lower() == name.to_lower())
 
 
 # ------------------------------------------------------------ a walk
@@ -693,10 +736,10 @@ func stmt(m: Dictionary, s: Array) -> void:
 	var now: float = h.b_now()
 	if w == "startm":
 		if not m["running"] and not b["ending"] and h.b_playing() and h.b_can_start(m):
-			h.b_start(m, "its blocks")
+			h.b_start(m, _whose(m))
 	elif w == "endm":
 		if m["running"]:
-			h.b_stop(m, "its blocks")
+			h.b_stop(m, _whose(m))
 	elif w == "startn" or w == "endn":  # PAD-2240: another of your modes
 		var o = null
 		for x in every:
@@ -753,7 +796,7 @@ func stmt(m: Dictionary, s: Array) -> void:
 			var got: int = h.b_award(v)
 			if m["running"]:
 				m["total"] += got
-			h.b_log("%s: its blocks scored %d" % [m["name"], got])
+			h.b_log("%s: %s scored %d" % [m["name"], _whose(m), got])
 			h.b_redraw()
 	elif w == "set" or w == "chg":
 		var v := val(m, s[2])
@@ -1227,13 +1270,18 @@ func started(m: Dictionary) -> void:
 		b["lit"] = null
 		give(m, -1, OWN_LIT)
 	hat(m, "start")
+	if m.get("code_run") != null:
+		m["code_run"].api._t0 = now
+		m["code_run"].next_tick = now + 0.1
+		code(m, "start")
 
 
 # The mode ends: its end scripts, then what it took while it ran goes back.
-func ended(m: Dictionary) -> void:
+func ended(m: Dictionary, why: String = "") -> void:
 	var b: Dictionary = m["blocks"]
 	b["ending"] = true
 	hat(m, "end")
+	code(m, "end", [why if why != "" else "completion"])
 	b["ending"] = false
 	for s in b["shows"].keys():
 		if b["shows"][s]["run"]:
@@ -1247,9 +1295,11 @@ func ended(m: Dictionary) -> void:
 	let_go(m)
 
 
-func any_shot(m: Dictionary) -> void:
+func any_shot(m: Dictionary, name: String = "") -> void:
 	if m["running"]:
 		hat(m, "anyshot")
+	if m["running"]:
+		code(m, "scored", [name])
 
 
 static func _when(wh: int, ran: bool) -> bool:
@@ -1262,6 +1312,10 @@ func switch(name: String, ran: Dictionary) -> void:
 	for m in modes:
 		var b: Dictionary = m["blocks"]
 		var was: bool = ran.get(m["file"], false)
+		if m.get("code_run") != null:      # PAD-2495: its hits while it runs were shot()'s
+			if not was and not m["running"]:
+				code(m, "idle", [name])
+			continue
 		var sw: int = b["names"]["bsw"].find(name)
 		if was and sw >= 0:
 			b["hits"][sw] = b["hits"].get(sw, 0) + 1
@@ -1507,6 +1561,7 @@ func ball_end() -> void:
 		b["cstep"].fill(0)
 		b["chain"] = 0
 		hat(m, "ballend")
+		code(m, "ball", ["end"])
 		let_go(m)                    # PAD-2369
 	saved(_up())
 
@@ -1518,10 +1573,12 @@ func ball_start() -> void:
 	last_balls = -1
 	if gm_running == null:
 		for m in modes:
-			if not m["blocks"]["names"]["bgm"].is_empty():
+			if not m["blocks"]["names"]["bgm"].is_empty() or m.get("code_run") != null:
 				gm_running = {}
 				break
 	saved(_up())                 # PAD-2133: the ball's player's saved values
+	for m in coded:
+		code(m, "ball", ["start"])
 
 
 func game_start() -> void:
@@ -1536,6 +1593,8 @@ func game_start() -> void:
 		let_go(m)
 		clear_game(b)
 	saved(_up())                 # PAD-2133: everyone's saved values, and player 1's
+	for m in coded:
+		code(m, "ball", ["game"])
 
 
 func tick() -> void:
@@ -1549,10 +1608,13 @@ func tick() -> void:
 	if in_game and balls >= 0 and balls < last_balls:
 		for m in modes:
 			hat(m, "drain")
+			code(m, "ball", ["drain"])
 	last_balls = balls
 	if in_game and now - polled >= 0.1:
 		polled = now
 		poll_game_modes()
+	if not coded.is_empty():
+		code_tick(now, in_game)
 	if not place_after.is_empty():
 		place_tick(in_game)
 	if store != null:            # PAD-2133: a change put in the store; another player up
@@ -1737,11 +1799,11 @@ func poll_game_modes() -> void:
 	for m in modes:
 		for n in m["blocks"]["names"]["bgm"]:
 			names[n] = true
-	if names.is_empty():
+	if names.is_empty() and coded.is_empty():
 		return
 	var on := {}
 	for n in host.b_game_modes():
-		if names.has(n):
+		if names.has(n) or not coded.is_empty():      # PAD-2495: code hears of every one of the game's modes
 			on[n] = true
 	if gm_running != null:
 		var up: int = host.b_player()
@@ -1771,6 +1833,7 @@ func played_hat(name: String, which: int) -> void:
 		for sc in b["scripts"]:
 			if sc[0][0] == "played" and name_of(b, "bgm", sc[0][1]) == name and sc[0][2] == which:
 				run(m, sc[1])
+		code(m, "game_mode", [name, which == 0])
 
 
 # ------------------------------------------------------------ the screen
@@ -1812,6 +1875,8 @@ func claims(name: String = "") -> bool:
 		for sc in m["blocks"]["scripts"]:
 			if sc[0][0] == "place" and (name == "" or _mine(sc, m["blocks"], name)):
 				return true
+		if m.get("code_run") != null and (code_place(m, name) if name != "" else not m["code_run"].place_of.is_empty()):
+			return true
 	return false
 
 
@@ -1823,6 +1888,8 @@ func place(name: String, go: Callable) -> bool:
 		for sc in m["blocks"]["scripts"]:
 			if _mine(sc, m["blocks"], name):
 				mine.append([m, sc[1]])
+		if not m["running"] and code_place(m, name):      # PAD-2495
+			mine.append([m, null])
 	if mine.is_empty() or not host.b_in_game() or placing:
 		return false
 	var key := name.to_lower()
@@ -1842,7 +1909,10 @@ func place(name: String, go: Callable) -> bool:
 	placing = true
 	place_pass = false
 	for it in mine:
-		run(it[0], it[1])
+		if it[1] == null:
+			code(it[0], "place", [name])
+		else:
+			run(it[0], it[1])
 	var passed := place_pass
 	placing = false
 	place_pass = false

@@ -317,6 +317,13 @@ def is_spike1_card_parts(parts):
             and (_MBR_LINUX, 14000) in by_type)
 
 
+def is_spike1_early_parts(parts):
+    """Stern's first Spike 1 card, Transformers The Pin (PAD-2516, :mod:`.spike1_early`): the same three kinds of
+    partition at their own places."""
+    by_type = {(p[1], p[2]) for p in parts}
+    return {(0x01, 63), (0xda, 48195), (_MBR_LINUX, 80325)} <= by_type
+
+
 def _is_spike1_card(path):
     return is_spike1_card_parts(parse_mbr_partitions(path))  # parity: dispatch, each era has its own card detection
 
@@ -348,7 +355,10 @@ def detect_spike1_game(path):
     if not (is_device_path(path) or low.endswith((".iso", ".img", ".bin",
                                                   ".raw"))):
         return None
-    if not _is_spike1_card(path):  # parity: dispatch, each era has its own card detection
+    parts = parse_mbr_partitions(path)
+    if is_spike1_early_parts(parts):  # parity: dispatch, the 2012 card has its own layout
+        return "transformers_pin"
+    if not is_spike1_card_parts(parts):  # parity: dispatch, each era has its own card detection
         return None
     for key in SPIKE1_GAME_DB:
         if _filename_hint(path, key, SPIKE1_GAME_DB):

@@ -48,7 +48,8 @@ def test_every_port_holds_what_the_runtime_needs():
         assert p["points_scale"] >= 1 and p["points_round"] == 10, label
         # a start_hold and a penalty are not on BoF: the check names them; a video mode is (PAD-2358)
         assert {"start_hold", "penalty"} <= set(BM.ms().keys_not_here(p)), label
-        assert "video_mode" not in BM.ms().keys_not_here(p), label
+        # (Bon Jovi's network boards have no driver for its ball holders in the game yet: PAD-2516)
+        assert ("video_mode" in BM.ms().keys_not_here(p)) == (p["game"] == "bonjovi"), label
         # in the place of the game's modes is: cooper's Modes.add is looked at first
         assert "in_place_of" not in BM.ms().keys_not_here(p), label
 

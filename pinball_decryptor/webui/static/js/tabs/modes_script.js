@@ -28,27 +28,54 @@ const KW = {
     "bool", "struct", "union", "switch", "case", "break", "continue", "default", "typedef", "enum", "true", "false", "NULL",
     "sizeof", "extern", "long", "short", "float", "double", "volatile", "inline", "goto",
     "uint8_t", "uint16_t", "uint32_t", "uint64_t", "int8_t", "int16_t", "int32_t", "int64_t", "size_t"]),
+  // PAD-2495: the languages a mode's own code is written in (`py` above is the blocks' own script)
+  python: new Set(["and", "as", "assert", "break", "class", "continue", "def", "del", "elif", "else", "except", "finally", "for",
+    "from", "global", "if", "import", "in", "is", "lambda", "not", "or", "pass", "raise", "return", "try", "while", "with",
+    "yield", "True", "False", "None"]),
+  gd: new Set(["and", "as", "break", "class", "const", "continue", "elif", "else", "enum", "extends", "false", "for", "func",
+    "if", "in", "is", "match", "not", "null", "or", "pass", "return", "self", "static", "true", "var", "void", "while",
+    "bool", "int", "float", "String", "Array", "Dictionary"]),
+  cs: new Set(["as", "base", "bool", "break", "case", "catch", "class", "const", "continue", "default", "do", "double", "else",
+    "enum", "false", "finally", "float", "for", "foreach", "if", "in", "int", "is", "long", "namespace", "new", "null", "object",
+    "out", "override", "private", "protected", "public", "readonly", "ref", "return", "static", "string", "switch", "this",
+    "throw", "true", "try", "typeof", "uint", "using", "var", "virtual", "void", "while"]),
 };
+const HASH = new Set(["py", "python", "gd"]), SLASH = new Set(["c", "cs"]), DOCS = new Set(["python", "gd"]);
+export const EXT_LANG = { ".py": "python", ".gd": "gd", ".cs": "cs", ".c": "c", ".cpp": "c" };
 const TOKEN = /("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b0[xX][0-9a-fA-F]+\b|\b\d[\d_]*(?:\.\d+)?\b)|([A-Za-z_][A-Za-z0-9_]*)|(\s+)|([^\sA-Za-z0-9_"']+)/g;
 
 // One line as [{t, c}] pieces; `state.block`: inside a C /* comment */ carried from the line before
 export function colorLine(line, lang, state = {}) {
   const out = [];
   let rest = line;
-  if (lang === "c" && state.block) {
+  if (state.doc) {                                          // inside a triple-quoted string from a line before
+    const end = rest.indexOf(state.doc);
+    if (end < 0) return [{ t: rest, c: "st" }];
+    out.push({ t: rest.slice(0, end + 3), c: "st" });
+    rest = rest.slice(end + 3);
+    state.doc = "";
+  }
+  if (SLASH.has(lang) && state.block) {
     const end = rest.indexOf("*/");
     if (end < 0) return [{ t: rest, c: "cm" }];
     out.push({ t: rest.slice(0, end + 2), c: "cm" });
     rest = rest.slice(end + 2);
     state.block = false;
   }
-  if (lang === "c" && /^\s*#/.test(rest)) return [...out, { t: rest, c: "pp" }];
+  if (SLASH.has(lang) && /^\s*#/.test(rest)) return [...out, { t: rest, c: "pp" }];
   let i = 0;
   while (i < rest.length) {
     const tail = rest.slice(i);
-    if (lang === "py" && tail[0] === "#") { out.push({ t: tail, c: "cm" }); break; }
-    if (lang === "c" && tail.startsWith("//")) { out.push({ t: tail, c: "cm" }); break; }
-    if (lang === "c" && tail.startsWith("/*")) {
+    if (HASH.has(lang) && tail[0] === "#") { out.push({ t: tail, c: "cm" }); break; }
+    if (DOCS.has(lang) && (tail.startsWith('"""') || tail.startsWith("'''"))) {
+      const q = tail.slice(0, 3), end = tail.indexOf(q, 3);
+      if (end < 0) { out.push({ t: tail, c: "st" }); state.doc = q; break; }
+      out.push({ t: tail.slice(0, end + 3), c: "st" });
+      i += end + 3;
+      continue;
+    }
+    if (SLASH.has(lang) && tail.startsWith("//")) { out.push({ t: tail, c: "cm" }); break; }
+    if (SLASH.has(lang) && tail.startsWith("/*")) {
       const end = tail.indexOf("*/", 2);
       if (end < 0) { out.push({ t: tail, c: "cm" }); state.block = true; break; }
       out.push({ t: tail.slice(0, end + 2), c: "cm" });

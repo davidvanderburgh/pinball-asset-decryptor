@@ -255,6 +255,16 @@ def hook_buttons(text, on, root):
     return _hook_library(text, on, root, buttons_files(root)['buttons-lib'], BUTTONS_MARK, 'remote buttons')
 
 
+#: Custom modes on Pulp Fiction (PAD-2516): the library Write builds, and the mark the other titles' scripts carry
+MODES_LIB = 'pad_rules.so'
+MODES_MARK = b'PAD: custom modes (PAD-2162)'
+
+
+def hook_modes(text, on, root):
+    """The start script with the custom modes' library loaded, or not."""
+    return _hook_library(text, on, root, '%s/%s' % (root.rstrip('/'), MODES_LIB), MODES_MARK, 'custom modes')
+
+
 def every_file(system):
     """Every file of PAD's a system of this kind can carry."""
     return dict(FILES, **(UPSTART_FILES if system == UPSTART else {}))

@@ -322,6 +322,9 @@ def locate_assets(f, partitions):
     a small ``spike_menu/image.bin``, which this skips by size).  *partitions*
     is ``[(byte_offset, byte_size), ...]``.
     """
+    from . import spike1_early
+    if spike1_early.on_early(partitions):  # parity: Stern's first Spike 1 card has no image.bin
+        raise Spike1Error(spike1_early.NO_IMAGE_BIN)
     best = None
     for off, psize in partitions:
         try:
@@ -350,7 +353,11 @@ def card_name(path):
     game folder (``GOT_LE``) and the version in its validation list's name
     (``/spk/index/GOT_LE-1_37.sidx``).  Directory reads only.
     """
+    from . import spike1_early
     from .formats import open_card, spike1_folder_title, spike1_linux_partitions
+    from .games import SPIKE1_GAME_DB
+    if spike1_early.is_early(path):
+        return SPIKE1_GAME_DB[spike1_early.KEY]["display"]
     try:
         with open_card(path) as f:
             _r, game_dir, _n, sidx_path, _sn = locate_assets(
@@ -680,6 +687,10 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
     ``"pictures"`` (:func:`.spike1_images.extract_all`'s counts, or None
     when they couldn't be read) when pictures were asked for.
     """
+    from . import spike1_early
+    if spike1_early.on_early(partitions):
+        return spike1_early.extract_all(image_path, partitions, output_dir, log or (lambda *a, **k: None), progress,
+                                        cancel, phase, open_disk, feed)
     import mmap
     import shutil
 
@@ -1037,6 +1048,9 @@ def write_image(original_path, assets_dir, output_path, log=None,
     a multi-GB unpatched copy must not be left looking like a build.
     """
     log = log or (lambda *a, **k: None)
+    from . import spike1_early
+    if spike1_early.is_early(original_path):
+        return spike1_early.write_image(original_path, assets_dir, output_path, log, progress, cancel, phase, video_mode)
 
     changed = _select_changed_wavs(assets_dir, log)
     gains = _slot_gains(assets_dir)
@@ -1553,11 +1567,14 @@ def revert_assets(source_path, assets_dir, rels, log=None, progress=None,
     """
     from .formats import open_card, spike1_linux_partitions
 
+    from . import spike1_early
     log = log or (lambda *a, **k: None)
     check = cancel or (lambda: False)
     parts = spike1_linux_partitions(source_path)
     if not parts:
         raise Spike1Error("no ext partitions found in the source card image")
+    if spike1_early.on_early(parts):
+        return spike1_early.revert_assets(source_path, assets_dir, rels, log, progress, cancel)
     reverted, failed = [], []
     with open_card(source_path) as disk:
         reader, game_dir, image_node, _sp, _sn = locate_assets(disk, parts)

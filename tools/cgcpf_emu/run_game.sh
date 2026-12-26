@@ -75,7 +75,7 @@ cp "$CGCPF_SHIM" "$CGCPF_RIG/io/pfshim.so"
 python3 "$CGCPF_TOOLS/sw.py" home               # balls home, the coin door shut
 python3 "$CGC/cgcswitches.py" --rig cgcpf "$CGCPF_RIG" || echo "run_game.sh: no switch table" >&2
 [ "$AUDIO" = 1 ] && mkfifo "$CGCPF_RIG/io/audio.fifo"
-MODS= NONET=-n
+MODS= NONET=-n                              # $OWN in ENVS is ns.sh's: the card's own custom modes
 for f in "${PAD_MODS:-/nonexistent}"/*.so; do
     [ -f "$f" ] && cp "$f" "$CGCPF_RIG/io/" && MODS="$MODS:/pfrig/io/$(basename "$f")"
 done
@@ -84,7 +84,7 @@ chown -R "$UID_:$GID_" "$CGCPF_RIG/io" "$CGCPF_RIG/tmp" "$NV"
 echo "$BUILD" > "$CGCPF_RIG/build"
 
 ENVS="PATH=/usr/bin:/bin HOME=/home/ubuntu PF_RIG=/pfrig/io PF_NV=/pfnv PF_MODES=${CGCPF_MODES:-} \
-PF_SHIMLOG=/pfrig/io/shim.log LD_PRELOAD=/pfrig/io/pfshim.so$MODS PAD_FEED_DIR=/pfrig/io PAD_FEED_LOG=/pfrig/io/feed.log \
+PF_SHIMLOG=/pfrig/io/shim.log LD_PRELOAD=/pfrig/io/pfshim.so\$OWN$MODS PAD_FEED_DIR=/pfrig/io PAD_FEED_LOG=/pfrig/io/feed.log \
 SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy CGCPF_MARK=$CGCPF_RIG"
 # The disk driver writes inside the chroot: the io folder is /pfrig/io there.
 if [ "$AUDIO" = 1 ]; then
@@ -117,6 +117,11 @@ mount --bind $NV $R/pfnv
 # the game's logs (z4.log, score.log): the image's /tmp holds the machine's
 # last ones, root's, which the game could not reopen
 mount --bind $CGCPF_RIG/tmp $R/tmp
+# This runs pin itself, not the machine's startup.sh: a card written with custom modes has their line in there.
+# Modes given to the rig (Try it) go in their place.
+OWN=
+[ -f $R/home/ubuntu/pin/pad_rules.so ] && [ ! -f $CGCPF_RIG/io/pad_rules.so ] \
+    && grep -q '^\[.*export LD_PRELOAD=.*/pad_rules\.so' $R/home/ubuntu/startup.sh && OWN=:/home/ubuntu/pin/pad_rules.so
 set +e
 cd /
 chroot --userspec=$UID_:$GID_ $R /usr/bin/env -i $ENVS /bin/sh -c \
@@ -145,7 +150,7 @@ cgcpf_game_alive || { echo "run_game.sh: the game did not start:" >&2
 # of a build reads ~600 MB of sound banks (a couple of minutes from C:).
 LOG=$(cgcpf_log)
 for i in $(seq 1 ${CGCPF_BOOT_S:-600}); do
-    if grep -q "Starting pin_gameloop" "$LOG" 2>/dev/null && [ "$(cgcpf_peek $CGCPF_STATE_ADDR)" = 1 ]; then
+    if grep -q "Starting pin_gameloop" "$LOG" 2>/dev/null && [ "$(cgcpf_state)" = 1 ]; then
         echo "Ready: $NAME, slot $CGCPF_SLOT (attract)"
         [ -n "${CGCPF_AUDIO_FILE:-}" ] && ln -sf "$CGCPF_RIG/io/audio.raw" "$CGCPF_AUDIO_FILE"
         rigboard_post cgcpf "$CGCPF_SLOT" "$(cgcpf_game_pid)" "$NAME" "$TITLE" "$VISIBLE" "$AUDIO"

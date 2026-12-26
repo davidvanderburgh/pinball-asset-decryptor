@@ -43,7 +43,7 @@ NOT_HERE = (
     "music", "music_files", "sound_files", "sound_channel", "sound_like", "music_like", "game_sounds", "music_duck",
     "sound_by_mode",
     # parity: the core starts a mode from its own switches, ends it with the ball and lights the lamps it names;
-    # PAD-2493 brought these to the makers whose runtime is a program of ours inside the game
+    # parity: PAD-2493 brought these to the makers whose runtime is a program of ours inside the game
     "starts_on", "select_title", "ends_on", "light_shots", "shot_lamp",
     # parity: a spoken score is a sound file of ours, which these games have no way to play
     "spoken_scores",
@@ -60,7 +60,7 @@ NOT_HERE = (
     "setting", "competition", "practice", "saved_progress", "musicmode",
     # parity: no score feed, attract items or online play reach these games' programs
     "online", "attract_item", "attract_every", "attract_champions",
-    # parity: a code mode needs the C++ / blocks runtime of a Spike 2, JJP or Spooky game
+    # parity: these games' mode runtime (tools/padvm/padrules.h) follows a form and has nothing for code to call
     "code",
 )
 
@@ -311,6 +311,8 @@ def page_table(modes, port, title=None):
     idle, cvd = access_values(title, port)
     rows = ((1 if hc_on else 0) | (2 if df_on else 0) | (4 if coop[0] else 0) | (8 if idle else 0)
             | (16 if cvd else 0))
+    if port.get("no_page"):                          # this host draws no page: title.cfg's values are the values
+        rows = 0
     if rows and min(left, right) < 0:
         raise RulesError("%s's flipper buttons are not known, so its settings page could not be opened"
                          % port.get("title", "this game"))
@@ -353,11 +355,13 @@ def _c_value(text, at=0):
             rows.append(v)
 
 
-def _layout():
-    """``padrules.h``'s ``struct pr_mode`` and ``pr_data`` as a 64-bit little-endian machine keeps them."""
+def _layout(bits=64):
+    """``padrules.h``'s ``struct pr_mode`` and ``pr_data`` as a little-endian machine keeps them, with
+    addresses of *bits* bits."""
     import ctypes as C
     base = C.LittleEndianStructure
-    U8, I8, U16, I16, U32, U64 = C.c_uint8, C.c_int8, C.c_uint16, C.c_int16, C.c_uint32, C.c_uint64
+    U8, I8, U16, I16, U32 = C.c_uint8, C.c_int8, C.c_uint16, C.c_int16, C.c_uint32
+    ADDR = U32 if bits == 32 else C.c_uint64
 
     def struct_of(name, *fields):
         return type(name, (base,), {"_fields_": [(n, t) for names, t in fields for n in names.split()]})
@@ -368,15 +372,15 @@ def _layout():
     sp = struct_of("pr_sp", ("sw", sw), ("points", U32))
     also = struct_of("pr_also", ("sw", sw), ("count", U8))
     mode = struct_of(
-        "pr_mode", ("name title", U64), ("start shots end_shots combo hold_on", sw),
+        "pr_mode", ("name title", ADDR), ("start shots end_shots combo hold_on", sw),
         ("start_count seconds complete", U16),
         ("reset_ball once start_on panel start_max cooldown rising combo_s", U8), ("needs needs_ball", I8),
         ("points complete_points start_score", U32), ("snd_start snd_shot snd_complete snd_end", I16),
         ("shot_every n_at n_sp n_also", U8), ("at", at * 8), ("sp", sp * 8), ("also", also * 3),
         ("n_lamps pattern blink ball_save", U8), ("lamps", I16 * LAMPS), ("lamp_rgb", U32), ("coil", I16 * 3),
         ("coil_ms", U16 * 3), ("hold_coil", I16), ("hold_ms", U16), ("hold_mode levels", U8), ("lv", lrow * 4))
-    data = struct_of("pr_data", ("magic", U32), ("count coop", U8), ("game mode", U64), ("n_cab", U8), ("cab", U64),
-                     ("idle_pause colour_blind n_rest", U8), ("rest", U64))
+    data = struct_of("pr_data", ("magic", U32), ("count coop", U8), ("game mode", ADDR), ("n_cab", U8), ("cab", ADDR),
+                     ("idle_pause colour_blind n_rest", U8), ("rest", ADDR))
     return C, mode, data
 
 
@@ -397,12 +401,12 @@ def _fill(C, to, v):
             setattr(to, k, x)
 
 
-def data_blob(modes, port, title=None, title_max=0):
-    """:func:`data_h`'s data already compiled for a 64-bit little-endian machine, for a game PAD has no compiler for
+def data_blob(modes, port, title=None, title_max=0, bits=64):
+    """:func:`data_h`'s data already compiled for a little-endian machine of *bits* bits, for a game PAD has no compiler for
     (PAD-2384): a header, the places that hold a distance into the data (the library turns them into addresses), and
     the data with the settings page's table in it (PAD-2519).  ``lamp_rgb`` is 0 for a mode that names no colour, so its lamps keep their own."""
     text = data_h(modes, port, title, title_max)
-    C, Mode, Data = _layout()
+    C, Mode, Data = _layout(bits)
     body = text[text.index("= {\n") + 2:]
     rows = _c_value(body)[0] if modes else []
     cab, rest = [int(n) for n in port.get("cabinet_ids") or ()], rest_ids(port)

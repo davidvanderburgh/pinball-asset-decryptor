@@ -23,12 +23,12 @@ echo "pid=$P"
 echo "rss_kb=$(awk '/^VmRSS/ {print $2}' "/proc/$P/status" 2>/dev/null)"
 echo "uptime_s=$(ps -o etimes= -p "$P" 2>/dev/null | tr -d ' ')"
 echo "slot=$CGCPF_SLOT"
-s=$(cgcpf_peek $CGCPF_STATE_ADDR)
+s=$(cgcpf_state)
 A=0
 case "$s" in 1) s=attract A=1 ;; 2) s=game A=1 ;; 4) s=search A=1 ;; esac
 echo "attract=$A"
 echo "state=$s"
-echo "credits=$(cgcpf_peek $CGCPF_CREDITS_ADDR)"
+echo "credits=$(cgcpf_credits)"
 python3 "$CGCPF_TOOLS/sw.py" state | python3 -c '
 import json, sys
 s = json.load(sys.stdin)

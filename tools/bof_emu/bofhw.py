@@ -16,6 +16,9 @@ and answers the protocols the game's own scripts speak:
         Haunt Handler)
   audio FAST audio board (Labyrinth)  AM: AS: AV: AH: AW: - write-only
 
+Bon Jovi has none of these: its four boards are on the cabinet's own network
+(a profile with "boards": "network" and no ports; bofnet.py).
+
 Nothing here is guessed from FAST documentation: every reply is shaped by the
 parser in the title's fast_stem.gd / bics.gd (decompiled), which is the only
 reader that matters.  See docs/plans/bof_emulator.md.
@@ -185,6 +188,8 @@ class Emulator:
         self.reversed = {}          # from SL: mode 2
         self.drivers = {}           # DL: config lines by driver hex
         self.driver_log = []        # recent TL: actions
+        self.rule_switch = {}       # driver -> the switch of its rule
+        self.armed = {}             # the rules in force, driver -> switch
         self.leds = {}              # (board, index) -> (r, g, b)
         self.led_aliases = {}       # (board, alias index) -> member indexes (LM@)
         self.exp_config = []
@@ -203,6 +208,9 @@ class Emulator:
         self.in_trough = sum(1 for n in self.trough if self.switches.get(n))
         self.in_play = 0
         self.observers = []         # (name, observer) from plugins (PAD-1305)
+        self.net = None             # Bon Jovi: network boards, no serial ones (bofnet.py)
+        self.numbers = {profile.get("trough_eject_driver"): "eject",
+                        profile.get("launch_driver"): "launch"}
         self._ball_model = True
         self._obs_errors = {}
 
@@ -244,6 +252,10 @@ class Emulator:
 
     # ---------------------------------------------------------------- setup
     def build(self):
+        if self.profile.get("boards") == "network":
+            import bofnet
+            self.net = bofnet.NetBoards(self)
+            self.net.build()
         dev = os.path.join(self.root, "dev")
         sysroot = os.path.join(self.root, "sys")
         os.makedirs(dev, exist_ok=True)
@@ -303,6 +315,9 @@ class Emulator:
         self.log("SW %d -> %s (%s)" % (n, "active" if active else "inactive",
                                        source))
         self.notify("on_switch", n, active, source)
+        if self.net is not None:
+            self.net.switch_changed(n)
+            return
         bics_sw = self.profile.get("bics_switches", {}).get(str(n))
         if bics_sw:
             # A BICS switch: its own index, and the prefix that means active
@@ -415,6 +430,7 @@ class Emulator:
             self.send(NET, "SL:P\r")
         elif cmd == "DL":
             self.drivers[arg.split(",")[0]] = arg
+            self.arm(arg.split(","))
             self.send(NET, "DL:P\r")
             parts = arg.split(",")
             try:
@@ -427,6 +443,7 @@ class Emulator:
             self.driver_log.append((round(time.monotonic() - self.t0, 3), arg))
             del self.driver_log[:-200]
             self.send(NET, "TL:P\r")
+            self.arm(parts, told=True)
             self.on_driver(parts)
             try:
                 drv = int(parts[0], 16)
@@ -435,6 +452,25 @@ class Emulator:
             self.notify("on_driver", drv, parts[1:])
         else:
             self.send(NET, "%s:P\r" % cmd)
+
+    def arm(self, parts, told=False):
+        """Which switch fires which driver by itself right now, for state().
+        Bit 7 of a DL:'s trigger leaves the rule off until TL:<driver>,0 arms
+        it; TL: 2 and 3 take the driver out of its rule, 1 is only a pulse."""
+        try:
+            drv = "%X" % int(parts[0], 16)
+            what = int(parts[1] or "0", 16)
+            if told:
+                on = {0: True, 1: drv in self.armed}.get(what, False)
+            else:
+                self.rule_switch[drv] = int(parts[2], 16)
+                on = not what & 0x80
+        except (IndexError, ValueError):
+            return
+        if on and drv in self.rule_switch:
+            self.armed[drv] = self.rule_switch[drv]
+        else:
+            self.armed.pop(drv, None)
 
     # ------------------------------------------------------------------ EXP
     def pump_exp(self, p):
@@ -606,6 +642,7 @@ class Emulator:
                                       and self.switches.get(self.shooter))},
             "drivers_configured": len(self.drivers),
             "driver_log": self.driver_log[-20:],
+            "armed": dict(self.armed),                  # driver -> the switch it fires by itself on
             "leds_lit": sum(1 for v in self.leds.values() if any(v)),
             "leds_known": len(self.leds),
             "status": dict(self.status, exp=sorted(self.status["exp"])),
@@ -699,7 +736,8 @@ class Emulator:
             if self.timers:
                 timeout = max(0.0, min(timeout, self.timers[0][0] - now))
             plugin_fds = self.plugin_fds()
-            rlist = [srv] + list(by_fd) + list(clients) + list(plugin_fds)
+            boards = self.net.socks if self.net is not None else {}
+            rlist = [srv] + list(by_fd) + list(clients) + list(plugin_fds) + list(boards)
             wlist = [p.master for p in self.ports.values() if p.tx]
             r, w, _ = select.select(rlist, wlist, [], timeout)
             for fd in w:
@@ -712,6 +750,12 @@ class Emulator:
                 except OSError:
                     p.tx = b""
             for fd in r:
+                if fd in boards:
+                    try:
+                        self.net.on_readable(fd)
+                    except Exception as e:      # noqa: BLE001 - as below
+                        self.log("ERROR on a network board: %r" % e)
+                    continue
                 if fd in plugin_fds:
                     name, obs = plugin_fds[fd]
                     try:

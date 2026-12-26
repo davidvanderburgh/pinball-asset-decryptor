@@ -49,8 +49,7 @@ RIG_TITLES = {"mm": "Medieval Madness", "afm": "Attack From Mars",
 TITLE_NOTES = {
     "Pulp Fiction": (
         "Pulp Fiction's window shows the machine's service monitor (switches, "
-        "lamps, coils and the score). It is the only screen the game draws. "
-        "Custom modes don't run on Pulp Fiction, so it has no Try it."),
+        "lamps, coils and the score). It is the only screen the game draws."),
 }
 
 #: the footer's row while no start is on show (those have their own steps)

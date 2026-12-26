@@ -18,19 +18,19 @@ if ! bash "$CGCPF_TOOLS/run_game.sh" "$B" > "$LOG" 2>&1; then
     exit 1
 fi
 sleep "${CGCPF_SETTLE:-5}"
-c0=$(cgcpf_peek $CGCPF_CREDITS_ADDR)
+c0=$(cgcpf_credits)
 # A coin mech closes its switch for tens of ms; one held much longer is
 # refused as a jam.
 for _ in 1 2 3 4; do $SW tap "coin left" 50; sleep 0.6; done
 sleep 1
-c1=$(cgcpf_peek $CGCPF_CREDITS_ADDR)
+c1=$(cgcpf_credits)
 $SW tap start 120
 for _ in $(seq 1 30); do
     grep -q "ball in the shooter lane" "$CGCPF_RIG/ball.log" 2>/dev/null && break
     sleep 1
 done
 sleep 1
-st=$(cgcpf_peek $CGCPF_STATE_ADDR)
+st=$(cgcpf_state)
 LANE=no; grep -q "ball in the shooter lane" "$CGCPF_RIG/ball.log" && LANE=yes
 SHOOTER=no; grep -q "game_ball_shooter: ball in shooter" "$(cgcpf_log)" && SHOOTER=yes
 bash "$CGCPF_TOOLS/shot.sh" "$OUT" > /dev/null

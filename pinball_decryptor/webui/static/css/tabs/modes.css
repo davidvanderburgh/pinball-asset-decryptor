@@ -113,7 +113,7 @@ button.modes-list-grp:hover { color: var(--ink-2); background: var(--panel-2); }
 /* the new-mode wizard (modes_new.js, PAD-652): a tile per way, then that way's own step */
 .nmw .bd { display: flex; flex-direction: column; gap: 14px; }
 .nmw-blocks { --kc: #8a63e6; }
-.nmw-c { --kc: var(--info); }
+.nmw-c, .nmw-cpp, .nmw-code { --kc: var(--info); }
 .nmw-form { --kc: var(--ink-3); }
 .nmw-video { --kc: #2bb3a3; }   /* PAD-1659: its own hue, as blocks has (the accent means selected) */
 .nmw-intro { display: flex; flex-direction: column; gap: 4px; }

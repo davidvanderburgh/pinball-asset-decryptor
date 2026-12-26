@@ -16,6 +16,9 @@ from data beside the modes' (``plugins/pedretti/video_modes.py`` packs it).
 
 Write puts them into its own copy of ``pp``: the project's file never holds modes.
 
+Funhouse 2.0 (PAD-2516) is another program with its own builder, ``mkfh2modes.py``: the functions here that take a port
+or a title pass its ones on.
+
   mkpedmodes.py port <pp> [--examples]      write ports/TOTAN.json (and examples/TOTAN/)
   mkpedmodes.py check <mode dir> TOTAN
   mkpedmodes.py embed <mode dir> TOTAN <pp> <out pp>
@@ -101,6 +104,22 @@ def ms():
 
 class Refused(Exception):
     """Modes that cannot go on this game, in words for the person."""
+
+
+FH2 = "FH2"
+
+
+def _fh2(name, *args):
+    """Funhouse 2.0's own builder (mkfh2modes.py) does it."""
+    mod = _load("pad_mkfh2modes", os.path.join(HERE, "mkfh2modes.py"))
+    try:
+        return getattr(mod, name)(*args)
+    except mod.Refused as e:
+        raise Refused(str(e)) from None
+
+
+def _is_fh2(port):
+    return (port or {}).get("host") == "fh2"
 
 
 def __getattr__(name):
@@ -261,31 +280,43 @@ def load_port(label_or_path):
 
 
 def keys_not_here(port):
+    if _is_fh2(port):
+        return _fh2("keys_not_here", port)
     return sorted(set(ms().keys_not_here(port)) | set(rules().NOT_HERE) | set(NOT_HERE))
 
 
 def label_for_extract(folder, meta=None):
-    """The title of a project folder: Funhouse 2.0's update has another engine and none of these files."""
+    """The title of a project folder, by the game program in it."""
+    if _fh2("in_project", folder):
+        return FH2
     here = all(os.path.isfile(os.path.join(folder or "", "update", *p)) for p in (("pp",), ("andata", "dtt.so")))
     return LABEL if here else ""
 
 
 def install_note(label=""):
+    if label == FH2:
+        return _fh2("install_note", label)
     return ("Install the update from a USB drive the way you install any update. To take the modes out, delete them "
             "and write the update again, or install the official update.")
 
 
 def loads_how(label=""):
+    if label == FH2:
+        return _fh2("loads_how", label)
     return "the update's game program carries them"
 
 
 def check_program(path, port):
     """Refused when the game program at *path* is not the version the modes are made for."""
+    if _is_fh2(port):
+        return _fh2("check_program", path, port)
     with open(path, "rb") as f:
         _program(f.read(), port)
 
 
 def runtime_files(port=None):
+    if _is_fh2(port):
+        return _fh2("runtime_files", port)
     return (CORE_H, HOST_C, HOST_PAGE_H) + rules().PAGE_FILES
 
 
@@ -293,6 +324,8 @@ def runtime_files(port=None):
 
 
 def check_modes(mode_dir, port, blocks=False):
+    if _is_fh2(port):
+        return _fh2("check_modes", mode_dir, port)
     modes, problems = rules().check(mode_dir, port)
     for m in modes or ():
         for k in NOT_HERE:
@@ -311,6 +344,8 @@ def has_modes(mode_dir):
 def data(mode_dir, port, video=b""):
     """What the library reads: the modes' data; with a video mode, a short header, that (empty with no modes) and the
     video mode's."""
+    if _is_fh2(port):
+        return _fh2("data", mode_dir, port)
     if not video:
         return _rules_data(mode_dir, port)
     r = _rules_data(mode_dir, port) if has_modes(mode_dir) else b""
@@ -390,6 +425,8 @@ def _prebuilt(name):
 
 def embed(raw, blob, port):
     """The game program *raw* with the modes in *blob* in it."""
+    if _is_fh2(port):
+        return _fh2("embed", raw, blob, port)
     prog, stub, lib = _program(raw, port), _prebuilt(STUB), _prebuilt(LIB)
     seg = next(p for p in prog.load if p[2] & 1)                             # the code's segment
     nxt = min(p[3] for p in prog.load if p[3] > seg[3])
@@ -431,6 +468,8 @@ def build(mode_dir, port, src, dst, video=b""):
 
 def examples(port):
     """Two starter modes: a timed shots mode started from the inlanes, and a targets one."""
+    if _is_fh2(port):
+        return _fh2("examples", port)
     snd = port["sounds"]
     start = "sound_start = %s" % snd[len(snd) // 3]
     return {

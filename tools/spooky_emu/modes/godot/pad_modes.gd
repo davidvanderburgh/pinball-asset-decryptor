@@ -63,6 +63,7 @@ var PadVideo = null
 var stock = null           # PAD-2368: the .stock files (pad_stock.gd), when the build has any
 var hold = null            # PAD-2487: the game's own modes held off while ours run (pad_hold.gd), when the title can
 var PadBlocks = null       # PAD-2039: modes made of blocks (pad_blocks.gd), loaded when a mode has a .blk
+var PadCode = null         # PAD-2495: a mode's own code (pad_code.gd), loaded when a mode has one
 var blocks = null          # its player over every blocks mode
 var clock_was := 0           # PAD-2392: now_ms, which never goes back
 var frame_at := 0.0
@@ -99,7 +100,7 @@ func plog(msg: String) -> void:
 # PAD-2156: the game's autoloads, found by their node and never by their global name, so the one script compiles in
 # every game it runs in.  Looney Tunes (GDToons) and the Barrels of Fun games (their "cooper" framework) are the
 # same framework a few years apart: Game, Modes, Audio, Switches, Coils, Leds and Flippers are there in both.  The
-# board is Looney's Warden and BoF's Fast; the game's flow signals are on Looney's Game and on BoF's Events.
+# board is Looney's Warden and BoF's Fast (Bon Jovi's BICS, PAD-2516); the game's flow signals are on Looney's Game and on BoF's Events.
 var _Game = null
 var _Modes = null
 var _Audio = null
@@ -123,6 +124,8 @@ func _find_game() -> bool:
 		_Ev = _Game
 	else:
 		_Hw = r.get_node_or_null("Fast")
+		if _Hw == null:
+			_Hw = r.get_node_or_null("BICS")      # PAD-2516: Bon Jovi's own network boards, with the same switch signals
 		_Ev = r.get_node_or_null("Events")
 		host = "cooper"
 		var mu = r.get_node_or_null("Music")
@@ -140,6 +143,24 @@ func _find_game() -> bool:
 
 func _game_version() -> String:
 	return str(_Game.version) if "version" in _Game else str(_Game.get("code_version"))
+
+
+# every switch's state by number: the board's own list, or (Bon Jovi) what each switch's item says
+func _switch_states():
+	if "switch_states" in _Hw:
+		return _Hw.switch_states
+	var out := {}
+	for n in _Switches.items:
+		out[n] = int(_Switches.items[n].get("state", 0))
+	return out
+
+
+# "after the line that is playing", in the class of the game's own modes: GameMode, or Bon Jovi's GameModeBase
+func _play_queued() -> int:
+	for c in ProjectSettings.get_global_class_list():
+		if str(c["class"]) in ["GameMode", "GameModeBase"]:
+			return int(load(c["path"]).PLAY_QUEUED)
+	return 1
 
 
 func _multiplier():
@@ -160,6 +181,8 @@ func _coil_own_ms(c: int) -> int:
 	if not _Coils.items.has(c):
 		return 0
 	var it = _Coils.items[c]
+	if it.get("profiles") is Dictionary:      # PAD-2516: Bon Jovi's coils have named pulses, in microseconds
+		return int(it["profiles"].get("default", {}).get("fire_time", 0)) / 1000
 	var v = it.get("pulse_ms", it.get("param_1", 0))
 	if v is int or v is float:
 		return int(v)
@@ -171,6 +194,8 @@ func _coil_own_ms(c: int) -> int:
 func _coil_pulse(c: int, ms: int) -> void:
 	if ms > 0 and _Coils.has_method("pulse_ms"):
 		_Coils.pulse_ms(c, ms)
+	elif not _Coils.has_method("pulse"):      # PAD-2516: Bon Jovi's board times the pulse itself
+		_Coils.fire(c)
 	else:
 		_Coils.pulse(c)
 
@@ -222,6 +247,10 @@ func _ready() -> void:
 	# no ball-saved signal: a one-ball save plays the game's ball_save clip (trough.save_balls)
 	if _Ev.has_signal("quick_clip"):
 		_Ev.quick_clip.connect(_on_quick_clip)
+	elif _Ev.has_method("register_event"):      # PAD-2516: Bon Jovi tells its modes of a one-ball save by an event
+		sv_ear = SaveEar.new()
+		sv_ear.rt = self
+		_Ev.register_event("evt_ball_save_display", sv_ear)
 	_feed_join()       # PAD-2101: the score feed, modes or none
 	ph_join()          # PAD-2466: the photos of the high score players
 	_board_join()      # PAD-2293: the mode boards, with a feed or without
@@ -305,6 +334,7 @@ func load_modes() -> void:
 		m["title0"] = m["title"]     # PAD-2039: a run of a blocks mode starts with its own title and music
 		m["music0"] = m["music"]
 		_load_blocks(fn, m)
+		_load_code(fn, m)
 		if cfg.get("video_mode", "") != "":     # PAD-1675: a video mode (pad_video.gd)
 			if PadVideo == null:
 				PadVideo = load(here.path_join("pad_video.gd"))
@@ -382,6 +412,29 @@ func _load_blocks(fn: String, m: Dictionary) -> void:
 	m["blocks"] = b
 	plog("%s: blocks, %d script(s), %d variable(s), %d timer(s), %d file(s)" % [fn, b["scripts"].size(),
 		b["kept"].size(), b["ntimers"], b["files"].size()])
+
+
+# PAD-2495: a mode with code of its own, <code>.gd beside the .mode file, over an empty blocks program
+func _load_code(fn: String, m: Dictionary) -> void:
+	m["code_run"] = null
+	var code := str(m["cfg"].get("code", "")).strip_edges().get_file()
+	if code == "" or m["blocks"] != null:
+		return
+	if PadBlocks == null:
+		PadBlocks = load(here.path_join("pad_blocks.gd"))
+	if PadCode == null:
+		PadCode = load(here.path_join("pad_code.gd"))
+	if PadBlocks == null or PadCode == null:
+		plog("%s: FAIL - its code %s.gd cannot be read: pad_code.gd or pad_blocks.gd is missing" % [fn, code])
+		return
+	var c = PadCode.new(dir.path_join(code + ".gd"), m, self)
+	if c.err != "":
+		plog("%s: FAIL - its code %s.gd does not play: %s; the mode plays by its form" % [fn, code, c.err])
+		return
+	m["code_run"] = c
+	m["blocks"] = PadBlocks.parse("", m["name"])
+	plog("%s: code %s.gd: %s" % [fn, code, " ".join(PackedStringArray(c.has.keys())) if not c.has.is_empty()
+		else "no function this runtime calls"])
 
 
 # PAD-1424: JJP's start rules (MODES.md "Start rules from the game's hook lists")
@@ -1173,6 +1226,8 @@ func _on_switch(sw) -> void:
 			ran[m["file"]] = m["running"]
 	for m in all:
 		if m["running"]:
+			if blocks != null and blocks.shot(m, _Switches.items[sw].name):      # PAD-2495: its code took it
+				continue
 			_running_switch(m, sw)
 			var value = _value(m, sw)
 			if m["running"] and value != null:
@@ -1315,6 +1370,16 @@ func _event(ev: String) -> void:
 	for m in all:
 		if ev in m["start_on"] and not (m["file"] in over):
 			_fire(m, "start_on %s" % ev)
+
+
+# Bon Jovi's ball save, heard before its own modes and passed on to them
+var sv_ear = null
+class SaveEar extends RefCounted:
+	var rt = null
+	var priority := 100000
+	func evt_ball_save_display(_args) -> bool:
+		rt._event("ball_saved")
+		return false
 
 
 func _on_quick_clip(c, _how = null) -> void:
@@ -1703,7 +1768,7 @@ func _shot(m: Dictionary, sw, value: int) -> void:
 		(" of %d" % m["complete"]) if m["complete"] > 0 else "", _Switches.items[sw].name, got, _score()])
 	_online(m, 1, sw)      # PAD-2137: online shot
 	if m["blocks"] != null and blocks != null:      # PAD-2039
-		blocks.any_shot(m)
+		blocks.any_shot(m, _Switches.items[sw].name)
 		if not m["running"]:
 			return
 	if m["shot_every"] == 0 or m["made"] % m["shot_every"] == 0:
@@ -1752,7 +1817,7 @@ func _stop(m: Dictionary, why: String) -> void:
 		plog("%s: ended (%s), %d shot(s), total %d" % [m["name"], why, m["made"], m["total"]])
 		_sound(m, "sound_end")
 	if m["blocks"] != null and blocks != null:      # PAD-2039: its end blocks, then what it took goes back
-		blocks.ended(m)
+		blocks.ended(m, why)
 		_b_release(m)
 	if board_http != null:
 		_board_result(m, won)      # PAD-2293
@@ -1852,6 +1917,7 @@ func _process(delta: float) -> void:
 		wz_draw()      # PAD-2367
 	if blocks != null:      # PAD-2039 (blocks' timers run on the clock, as on the other runtimes)
 		_b_tick()
+		blocks.paused = ip_paused or (_Game.timers_paused and hb_by == null)      # PAD-2495
 		blocks.tick()
 		_over_tick(b_now())      # PAD-2369
 	# PAD-2164: ours wait with the game's. PAD-2367: not while one of ours holds the ball: a game that stops its timers
@@ -3694,7 +3760,7 @@ func _sound(m: Dictionary, key: String, which: String = "") -> void:
 	if _Audio.voice_lines.has(name):
 		_voice_poll()
 		var busy = _Audio.active_voice_key if _Audio.voice_player != null and _Audio.voice_player.playing else null
-		_Audio.play_voice(name, GameMode.PLAY_QUEUED)
+		_Audio.play_voice(name, _play_queued())
 		plog("%s: %s %s (%s) to the game's voice channel%s" % [m["name"], key, name, _Audio.voice_lines[name],
 			"" if busy == null else ", queued behind %s" % busy])
 		voices.append([name, Time.get_ticks_msec(), voice_starts + 1 if busy != null else 0])
@@ -3911,7 +3977,7 @@ func al_lane() -> int:
 func al_closed(n: int) -> bool:
 	if _Switches.has_method("is_active"):
 		return bool(_Switches.is_active(n))
-	var st = _Hw.get("switch_states")
+	var st = _switch_states()
 	return st is Array and n < st.size() and int(st[n]) == 1
 
 
@@ -4379,7 +4445,10 @@ func b_coil(m: Dictionary, name: String, ms: int) -> void:
 		b_held.append([m, c, name, b_now() + ms / 1000.0])
 		plog("%s: coil %s held %d ms (Coils.dangerous_hold 25%%, released by us)" % [m["name"], name, ms])
 		return
-	_Coils.pulse(c)
+	if _Coils.has_method("pulse"):
+		_Coils.pulse(c)
+	else:      # PAD-2516: Bon Jovi
+		_Coils.fire(c)
 	plog("%s: coil %s pulsed (Coils.pulse)" % [m["name"], name])
 
 
@@ -4396,6 +4465,10 @@ func b_paint(name, rgb: int) -> void:
 		return
 	b_lit[n] = rgb
 	_led_on(n, [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255])
+
+
+func b_has_lamp(name: String) -> bool:      # PAD-2495
+	return _const_of(_Leds, name.replace(" ", "_")) >= 0
 
 
 func b_game_modes() -> Array:
@@ -4507,7 +4580,8 @@ func b_game_show(_m: Dictionary, name: String) -> Dictionary:
 	var sh = gshow_kept.get(name)
 	if sh == null:
 		var LS = null
-		for p in ["res://cooper/scripts/objects/lightshow_object.gd", "res://scripts/objects/lightshow_object.gd"]:
+		for p in ["res://cooper/scripts/objects/lightshow_object.gd", "res://BICS_cooper/scripts/objects/lightshow_object.gd",
+				"res://scripts/objects/lightshow_object.gd"]:
 			if LS == null and ResourceLoader.exists(p):
 				LS = load(p)
 		if LS == null:
@@ -4719,6 +4793,9 @@ func write_port(scored = null) -> void:
 		if typeof(cc[k]) == TYPE_INT and _Coils.items.has(cc[k]):
 			coil_ms[k] = _coil_own_ms(cc[k])
 	p["coil_names"] = coil_ms
+	if not _Coils.has_method("pulse"):      # PAD-2516: Bon Jovi's board only fires timed pulses, nothing holds a coil on,
+		# and its boards fire coils by themselves (ARM:COIL), so a video mode could not keep the ball still
+		p["keys_not_here"] = ["coil_hold", "coil_hold_on", "video_mode"]
 	if scored != null:
 		p["points_scale_measured"] = {"asked": 1000, "scored": scored, "multiplier": _multiplier()}
 	var f := FileAccess.open(port_path, FileAccess.WRITE)
@@ -4825,7 +4902,7 @@ func _trace_game_start() -> void:
 	trace_buf.append("[trace] %d ms game %d start at %d - %s %s, switches 0..127, spooky godot" % [
 		ms, trace_game, int(Time.get_unix_time_from_system()), TRACE_KEY, str(_game_version())])
 	var closed := []
-	var st = _Hw.switch_states
+	var st = _switch_states()
 	for n in (st.keys() if st is Dictionary else range(st.size())):
 		if int(st[n]) == 1:
 			closed.append(str(n))
@@ -6899,7 +6976,8 @@ func _lights_join() -> void:
 # board itself passes by (Dune's sand trap and pain box: its port lets no video mode start there).
 const VM_COILS := {"pulse": "_num", "hold": "_num, _time = 1.0", "endless_hold": "_num", "manual_enable": "_num",
 	"turn_on": "_num", "enable_slings": "", "turn_off": "_num", "release_hold": "_num", "manual_disable": "_num",
-	"disable_coil": "_num", "disable_slings": "", "fire_magnet": "_number"}
+	"disable_coil": "_num", "disable_slings": "", "fire_magnet": "_number",
+	"fire": "_coil, _profile = \"default\", _delay = 0"}      # Bon Jovi (PAD-2516)
 
 
 func vm_hook_coils(vm) -> bool:
@@ -6913,9 +6991,9 @@ func vm_hook_coils(vm) -> bool:
 	var src: String = "extends \"%s\"\n\nvar _pad_vm = null\n" % str(base.resource_path)
 	for f in VM_COILS:
 		if have.has(f):
-			var args: String = VM_COILS[f].replace(" = 1.0", "")
+			var args: String = ", ".join(Array(VM_COILS[f].split(", ")).map(func(a): return a.get_slice(" = ", 0)))
 			src += "\nfunc %s(%s)%s:\n\tif _pad_vm != null and _pad_vm.coil_ask(\"%s\", [%s]):\n\t\treturn\n\tsuper(%s)\n" % [
-				f, VM_COILS[f], " -> void" if f == "fire_magnet" else "", f, args, args]
+				f, VM_COILS[f], " -> void" if f in ["fire_magnet", "fire"] else "", f, args, args]
 	var s := GDScript.new()
 	s.source_code = src
 	var err := s.reload()

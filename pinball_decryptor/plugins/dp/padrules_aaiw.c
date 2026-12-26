@@ -1,0 +1,604 @@
+/* padrules_aaiw.c - custom modes (PAD-2516) inside Dutch Pinball's Alice's Adventures in Wonderland (/opt/pinterface).
+ *
+ * The game is an x86-64 C++ program without names, on SDL2 and a P-ROC board.  This library is preloaded on the lines of
+ * /opt/run.sh that start it.  The rules are the shared core (tools/padvm/padrules.h); the project's modes come as data
+ * after this library, inside its own file.
+ *
+ * The program has no names, so everything here is a place in one exact build (aaiw_title.h, from the port): the library
+ * adds up the program's whole code first and does nothing when the sum is not the one it knows.
+ *
+ * The game runs each of its own rules as a thread that sleeps between steps, and its parts (lamps, coils, sounds) take a
+ * lock of their own.  The rules run the same way: one thread of ours.  Only two calls are taken from the game:
+ * SDL_RenderPresent, to draw the mode's panel on the game's own drawing thread, and Mix_VolumeChunk, to play a mode's
+ * sounds as loud as the game plays its own.
+ */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <link.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "aaiw_title.h"                  /* AAIW_*: the program's sum and places, the sound files by number */
+
+#define AW_LOG "/tmp/pad_vm/rules.log"
+#define AW_STEP 5                        /* ms between ticks */
+#define AW_GAP 250                       /* ms without a tick that is a pause */
+#define AW_NSW 96
+#define AW_NLAMP 160
+
+/* the game's state */
+#define AW_ST_PLUNGE 3                   /* the ball waits in the lane */
+#define AW_ST_INGAME 4
+#define AW_ST_BONUS 5
+#define AW_ST_WIZARD 8
+#define AW_ST_TILT 10
+#define AW_IN_GAME(s) ((s) == AW_ST_PLUNGE || (s) == AW_ST_INGAME || (s) == AW_ST_BONUS || (s) == AW_ST_WIZARD || \
+                       (s) == AW_ST_TILT)               /* 9 is the match and 6 game over */
+
+struct shared { uint8_t *p; void *count; };             /* std::shared_ptr */
+struct vec { struct shared *at, *end, *cap; };
+struct players { struct vec list; int32_t up, count, max, a; int32_t ball; };      /* list[0] is nobody */
+
+static uint8_t *aw_base;                 /* where the program was loaded */
+#define AW_AT(a) (aw_base + (a))
+#define aw_game ((volatile struct players *)AW_AT(AAIW_PLAYERS))
+
+static void (*aw_add)(void *, int64_t, uint32_t), (*aw_score)(int);
+static void (*aw_timer)(void *, int, int), (*aw_save_on)(void *, int), (*aw_fire)(void *, int);
+static void (*aw_colour)(void *, int, int, int), (*aw_mode)(void *, int);
+static uint32_t (*aw_setting)(void *, int);
+
+static void aw_log(const char *line)
+{
+    FILE *f;
+    mkdir("/tmp/pad_vm", 0755);
+    if (!(f = fopen(AW_LOG, "ae"))) return;
+    fprintf(f, "%s\n", line);
+    fclose(f);
+}
+
+static uint32_t aw_mono(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint32_t)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000);
+}
+
+static uint32_t aw_now;                  /* the rules' clock: stands still while the machine does */
+
+static int aw_state(void) { return *(volatile int32_t *)AW_AT(AAIW_STATE); }
+static int aw_count(void) { int n = aw_game->count; return n >= 1 && n <= 4 ? n : 1; }
+static int aw_up(void) { int n = aw_game->up; return n >= 1 && n <= aw_count() ? n - 1 : 0; }    /* the game counts from 1 */
+static uint8_t *aw_me(void)
+{
+    struct shared *at = aw_game->list.at;
+    int n = aw_up() + 1;
+    return at && aw_game->list.end - at > n ? at[n].p : 0;
+}
+
+/* ------------------------------------------------------------------ the lamps the rules own -- */
+
+/* A lamp: +0x48 how it is lit (0 off, 1 on, the rest blink), its colours up to +0x68, +0x6c "leave it alone", +0x78 its
+ * lock.  The game's rules reach a lamp through one pointer of the program.  While a mode owns the lamp that pointer goes
+ * to a stand-in with the game's own values, so what the game wants meanwhile is kept and is back when the mode lets go. */
+#define LAMP_SIZE 0xa0
+#define LAMP_HOW 0x48
+#define LAMP_LEFT_ALONE 0x6c
+#define LAMP_LOCK 0x78
+static struct lamp { uint8_t *real, *stand_in; int8_t own, was; uint32_t rgb, rgb_was; } aw_lamp[AW_NLAMP];
+
+static void aw_lamps(void)
+{
+    int n;
+    for (n = 0; n < AAIW_LAMPS; n++) {
+        struct lamp *l = &aw_lamp[n];
+        struct shared *at = (struct shared *)(void *)AW_AT(AAIW_LAMP0) + n;
+        pthread_mutex_t *lock;
+        if (l->own == l->was && l->rgb == l->rgb_was) continue;
+        if (l->was < 0) {
+            if (!at->p || (!l->stand_in && !(l->stand_in = calloc(1, LAMP_SIZE)))) continue;
+            l->real = at->p;
+            lock = (pthread_mutex_t *)(void *)(l->real + LAMP_LOCK);
+            pthread_mutex_lock(lock);
+            memcpy(l->stand_in, l->real, LAMP_LOCK);
+            pthread_mutex_unlock(lock);
+            __atomic_store_n(&at->p, l->stand_in, __ATOMIC_SEQ_CST);
+        }
+        lock = (pthread_mutex_t *)(void *)(l->real + LAMP_LOCK);
+        pthread_mutex_lock(lock);
+        l->real[LAMP_LEFT_ALONE] = 0;
+        pthread_mutex_unlock(lock);
+        if (l->own < 0) {
+            pthread_mutex_t *other = (pthread_mutex_t *)(void *)(l->stand_in + LAMP_LOCK);
+            __atomic_store_n(&at->p, l->real, __ATOMIC_SEQ_CST);
+            pthread_mutex_lock(other);
+            pthread_mutex_lock(lock);
+            memcpy(l->real + LAMP_HOW, l->stand_in + LAMP_HOW, LAMP_LEFT_ALONE + 1 - LAMP_HOW);
+            pthread_mutex_unlock(lock);
+            pthread_mutex_unlock(other);
+        } else {
+            if (l->own && l->rgb) aw_colour(l->real, (int)(l->rgb >> 16 & 255), (int)(l->rgb >> 8 & 255), (int)(l->rgb & 255));
+            aw_mode(l->real, l->own ? 1 : 0);
+            pthread_mutex_lock(lock);
+            l->real[LAMP_LEFT_ALONE] = 1;
+            pthread_mutex_unlock(lock);
+        }
+        l->was = l->own;
+        l->rgb_was = l->rgb;
+    }
+}
+
+/* ------------------------------------------------------------------ sounds -- */
+
+static int aw_loud = 128;                /* the volume the game last gave one of its sounds */
+static int (*aw_volume)(void *, int);
+__attribute__((visibility("default"))) int Mix_VolumeChunk(void *chunk, int volume)
+{
+    if (!aw_volume) *(void **)&aw_volume = dlsym(RTLD_NEXT, "Mix_VolumeChunk");
+    if (volume >= 0) aw_loud = volume > 128 ? 128 : volume;
+    return aw_volume ? aw_volume(chunk, volume) : 0;
+}
+
+static const char *const aw_sounds[] = { AAIW_SOUNDS };
+static void aw_sound(int id)
+{
+    static void *kept[sizeof aw_sounds / sizeof aw_sounds[0]];
+    static void *(*load)(void *, int), *(*file)(const char *, const char *);
+    static int (*play)(int, void *, int, int);
+    int loud = aw_loud;
+    if (!play) {
+        *(void **)&load = dlsym(RTLD_DEFAULT, "Mix_LoadWAV_RW");
+        *(void **)&file = dlsym(RTLD_DEFAULT, "SDL_RWFromFile");
+        *(void **)&play = dlsym(RTLD_DEFAULT, "Mix_PlayChannelTimed");
+        if (!aw_volume) *(void **)&aw_volume = dlsym(RTLD_NEXT, "Mix_VolumeChunk");
+    }
+    if (!load || !file || !play || !aw_volume) return;
+    if (!kept[id]) {
+        void *f = file(aw_sounds[id], "rb");
+        kept[id] = f ? load(f, 1) : 0;
+    }
+    if (!kept[id]) return;
+    aw_volume(kept[id], loud);
+    play(-1, kept[id], 0, -1);
+}
+
+/* ------------------------------------------------------------------ the rules' host -- */
+
+static int aw_in_game, aw_live;          /* live: a ball in play */
+
+static uint32_t prh_ms(void) { return aw_now; }
+static int prh_player(void) { return aw_up(); }
+static int prh_players(void) { return aw_count(); }
+static int prh_ball(void) { return aw_live ? aw_game->ball : 0; }
+static int prh_balls(void)
+{
+    char box[16] = {0};
+    uint32_t n = aw_setting(box, AAIW_SET_BALLS);
+    return n <= 10 ? (int)n : 0;
+}
+static uint64_t prh_score(void) { uint8_t *me = aw_me(); return me ? *(volatile uint64_t *)(void *)me : 0; }
+/* The points go in as the game's own do, without its multiplier.  The game draws the score only where it adds points of
+ * its own, so that is asked for none; it keeps what it added last, which is put back. */
+static void prh_award(uint32_t p)
+{
+    uint8_t *me = aw_me();
+    int32_t *last;
+    int32_t was;
+    if (!me) return;
+    aw_add(me, p, 1);
+    if (!(last = *(int32_t **)(void *)(me + 0x20))) return;
+    was = *last;
+    aw_score(0);
+    *last = was;
+}
+static void prh_lamp(int id, int on, uint32_t rgb)
+{
+    if (id < 0 || id >= AAIW_LAMPS) return;
+    aw_lamp[id].own = (int8_t)(on < 0 ? -1 : on ? 1 : 0);
+    if (on > 0) aw_lamp[id].rgb = rgb;
+}
+static void prh_coil(int id, int ms)
+{
+    static const uint32_t coils[] = { AAIW_COILS };
+    uint8_t *coil = id >= 0 && id < (int)(sizeof coils / sizeof coils[0]) ? *(uint8_t **)(void *)AW_AT(coils[id]) : 0;
+    if (coil && ms > 0) aw_fire(coil, 1);                    /* one pulse, as long as the game's own */
+}
+static void prh_hold(int id, int on) { (void)id; (void)on; }          /* the port offers no coil to hold */
+static void prh_sound(int id)
+{
+    if (id >= 0 && id < (int)(sizeof aw_sounds / sizeof aw_sounds[0])) aw_sound(id);
+}
+static int prh_ball_save(int s)                              /* the three calls the game itself makes */
+{
+    if (!aw_live || s <= 0) return 0;
+    aw_timer(AW_AT(AAIW_TIMERS), 0, s);
+    aw_timer(AW_AT(AAIW_TIMERS), 1, s + 2);
+    aw_save_on(AW_AT(AAIW_TROUGH), 1);
+    return 1;
+}
+static int prh_busy(void) { return 0; }
+static void prh_say(const char *l)
+{
+    char line[300];
+    if (!strncmp(l, "[pad] ", 6)) l += 6;                    /* the core's own mark: one is enough */
+    snprintf(line, sizeof line, "AAIW: %s", l);
+    aw_log(line);
+}
+
+#include "padrules.h"
+
+/* ------------------------------------------------------------------ the modes' data -- */
+
+/* what mkaaiwmodes.py puts at the end of this library */
+struct aw_tail { uint64_t stock, lib_at, lib_len, data_at, data_len; char mark[8]; };
+
+struct aw_blob { char mark[4]; uint32_t size_data, size_mode, size_page, page, relocs, at, len; uint32_t reloc[]; };
+static const struct pr_data *aw_data;
+
+static int aw_load_data(void)
+{
+    struct aw_tail t;
+    struct aw_blob b;
+    Dl_info me;
+    uint8_t *m = 0, *d;
+    uint64_t v;
+    uint32_t i;
+    off_t size;
+    int ok = 0, fd = dladdr((void *)(uintptr_t)aw_load_data, &me) ? open(me.dli_fname, O_RDONLY | O_CLOEXEC) : -1;
+    if (fd < 0) return 0;
+    size = lseek(fd, 0, SEEK_END);
+    if (size > (off_t)sizeof t && pread(fd, &t, sizeof t, size - (off_t)sizeof t) == (ssize_t)sizeof t &&
+        !memcmp(t.mark, "PADRULES", 8) && t.data_len > sizeof b && t.data_len <= (uint64_t)size &&
+        t.data_at <= (uint64_t)size - t.data_len && (m = malloc((size_t)t.data_len)) &&
+        pread(fd, m, (size_t)t.data_len, (off_t)t.data_at) == (ssize_t)t.data_len) {
+        memcpy(&b, m, sizeof b);
+        ok = !memcmp(b.mark, "PRB2", 4) && b.size_data == sizeof(struct pr_data) &&
+             b.size_mode == sizeof(struct pr_mode) && b.len >= sizeof(struct pr_data) && b.len <= t.data_len &&
+             b.at <= t.data_len - b.len && b.at >= sizeof b && b.relocs <= (b.at - sizeof b) / 4;
+    }
+    close(fd);
+    d = ok ? malloc(b.len) : 0;
+    if (d) {
+        memcpy(d, m + b.at, b.len);
+        for (i = 0; ok && i < b.relocs; i++) {               /* "so far into the data": now addresses */
+            uint32_t at;
+            memcpy(&at, m + sizeof b + 4 * i, 4);
+            ok = at <= b.len - 8;
+            if (!ok) break;
+            memcpy(&v, d + at, 8);
+            ok = v < b.len;
+            v += (uint64_t)(uintptr_t)d;
+            memcpy(d + at, &v, 8);
+        }
+        if (ok) aw_data = (const struct pr_data *)(const void *)d;
+        else free(d);
+    }
+    free(m);
+    return aw_data != 0;
+}
+
+/* ------------------------------------------------------------------ the panel -- */
+
+/* What the panel shows, handed from the rules' thread to the drawing one. */
+static struct aw_panel { char title[80], line[40]; int where; } aw_show;
+static pthread_mutex_t aw_show_lock = PTHREAD_MUTEX_INITIALIZER;
+#define AW_AFTER 2500                    /* ms a mode's total stays when it is over */
+
+static void aw_points(char *out, size_t size, uint32_t n)
+{
+    if (n >= 1000000) snprintf(out, size, "%u,%03u,%03u", n / 1000000, n / 1000 % 1000, n % 1000);
+    else if (n >= 1000) snprintf(out, size, "%u,%03u", n / 1000, n % 1000);
+    else snprintf(out, size, "%u", n);
+}
+
+static void aw_screen(void)
+{
+    static struct aw_panel p;
+    static uint32_t until;
+    static int showing;
+    const char *title;
+    char points[24];
+    uint32_t now_total;
+    int secs, where = aw_in_game ? pr_panel(&title, &now_total, &secs) : 0;
+    if (where) {
+        snprintf(p.title, sizeof p.title, "%s", title);
+        aw_points(points, sizeof points, now_total);
+        if (secs >= 0) snprintf(p.line, sizeof p.line, "%s    %d s", points, secs);
+        else snprintf(p.line, sizeof p.line, "%s", points);
+        p.where = where;
+        until = 0;
+    } else if (showing) {
+        aw_points(points, sizeof points, PR.total);       /* the last shot's points in it */
+        snprintf(p.line, sizeof p.line, "TOTAL %s", points);
+        until = (aw_now + AW_AFTER) | 1;
+    } else if (p.where && (!aw_in_game || !until || (int32_t)(aw_now - until) >= 0))
+        p.where = 0;
+    showing = where != 0;
+    pthread_mutex_lock(&aw_show_lock);
+    aw_show = p;
+    pthread_mutex_unlock(&aw_show_lock);
+}
+
+struct rect { int x, y, w, h; };
+struct colour { uint8_t r, g, b, a; };
+static struct {
+    void *(*open_font)(const char *, int), *(*render)(void *, const char *, struct colour), *(*texture)(void *, void *);
+    int (*size)(void *, int *, int *), (*query)(void *, uint32_t *, int *, int *, int *), (*started)(void);
+    int (*copy)(void *, void *, const struct rect *, const struct rect *), (*fill)(void *, const struct rect *);
+    int (*get_colour)(void *, uint8_t *, uint8_t *, uint8_t *, uint8_t *), (*get_blend)(void *, int *);
+    int (*set_colour)(void *, uint8_t, uint8_t, uint8_t, uint8_t), (*set_blend)(void *, int);
+    void *(*get_target)(void *);
+    void (*drop_texture)(void *), (*drop_surface)(void *);
+} sdl;
+static int aw_ready;                     /* 1 the rules run, so the panel may be drawn */
+
+static int aw_sdl(void)
+{
+    static int state;                    /* 0 not looked, 1 all there, -1 not */
+    static const struct { void *to; const char *name; } names[] = {
+        {&sdl.open_font, "TTF_OpenFont"}, {&sdl.render, "TTF_RenderUTF8_Blended"},
+        {&sdl.texture, "SDL_CreateTextureFromSurface"}, {&sdl.size, "SDL_GetRendererOutputSize"},
+        {&sdl.query, "SDL_QueryTexture"}, {&sdl.started, "TTF_WasInit"}, {&sdl.copy, "SDL_RenderCopy"},
+        {&sdl.fill, "SDL_RenderFillRect"}, {&sdl.get_colour, "SDL_GetRenderDrawColor"},
+        {&sdl.get_blend, "SDL_GetRenderDrawBlendMode"}, {&sdl.set_colour, "SDL_SetRenderDrawColor"},
+        {&sdl.set_blend, "SDL_SetRenderDrawBlendMode"}, {&sdl.get_target, "SDL_GetRenderTarget"},
+        {&sdl.drop_texture, "SDL_DestroyTexture"}, {&sdl.drop_surface, "SDL_FreeSurface"}};
+    unsigned k;
+    if (state) return state > 0;
+    state = 1;
+    for (k = 0; k < sizeof names / sizeof names[0]; k++)
+        if (!(*(void **)names[k].to = dlsym(RTLD_DEFAULT, names[k].name))) state = -1;
+    return state > 0;
+}
+
+struct text { char was[80]; void *pic; int w, h; };
+static void aw_text(void *r, void *font, struct text *t, const char *s, struct colour c)
+{
+    void *flat;
+    if (t->pic && !strcmp(t->was, s)) return;
+    if (t->pic) sdl.drop_texture(t->pic);
+    t->pic = 0;
+    t->w = t->h = 0;
+    snprintf(t->was, sizeof t->was, "%s", s);
+    if (!*s || !(flat = sdl.render(font, s, c))) return;
+    t->pic = sdl.texture(r, flat);
+    sdl.drop_surface(flat);
+    if (t->pic) sdl.query(t->pic, 0, 0, &t->w, &t->h);
+}
+
+static void aw_draw(void *r)
+{
+    static void *big, *small, *ours;
+    static struct text title, line;
+    static const struct colour gold = {255, 214, 92, 255}, white = {255, 255, 255, 255};
+    struct aw_panel p;
+    struct rect box, at;
+    uint8_t c[4];
+    int w = 0, h = 0, blend = 0, wide;
+    float fit;
+    if (ours && ours != r) return;
+    if (sdl.size(r, &w, &h) || w < 1000 || sdl.get_target(r)) return;     /* the round apron screen is 480 wide */
+    pthread_mutex_lock(&aw_show_lock);
+    p = aw_show;
+    pthread_mutex_unlock(&aw_show_lock);
+    if (!p.where) return;
+    if (!big) {
+        if (!sdl.started()) return;
+        big = sdl.open_font(AAIW_FONT, h * 9 / 100);
+        small = sdl.open_font(AAIW_FONT, h * 6 / 100);
+        if (!big || !small) { sdl.open_font = 0; ours = (void *)1; return; }
+        ours = r;
+    }
+    aw_text(r, big, &title, p.title, gold);
+    aw_text(r, small, &line, p.line, white);
+    wide = title.w > line.w ? title.w : line.w;
+    fit = wide > w * 8 / 10 ? (float)(w * 8 / 10) / (float)wide : 1.0f;
+    box.w = (int)((float)wide * fit) + w / 20;
+    box.h = (int)((float)(title.h + line.h) * fit) + h / 25;
+    box.x = (w - box.w) / 2;
+    box.y = p.where == PR_PANEL_TOP ? h / 20 : p.where == PR_PANEL_BOTTOM ? h - h / 20 - box.h : (h - box.h) / 2;
+    sdl.get_colour(r, &c[0], &c[1], &c[2], &c[3]);
+    sdl.get_blend(r, &blend);
+    sdl.set_blend(r, 1);
+    sdl.set_colour(r, 0, 0, 0, 190);
+    sdl.fill(r, &box);
+    at = (struct rect){(w - (int)((float)title.w * fit)) / 2, box.y + h / 50, (int)((float)title.w * fit), (int)((float)title.h * fit)};
+    if (title.pic) sdl.copy(r, title.pic, 0, &at);
+    at.y += at.h;
+    at.w = (int)((float)line.w * fit);
+    at.h = (int)((float)line.h * fit);
+    at.x = (w - at.w) / 2;
+    if (line.pic) sdl.copy(r, line.pic, 0, &at);
+    sdl.set_blend(r, blend);
+    sdl.set_colour(r, c[0], c[1], c[2], c[3]);
+}
+
+__attribute__((visibility("default"))) void SDL_RenderPresent(void *r)
+{
+    static void (*next)(void *);
+    if (!next) *(void **)&next = dlsym(RTLD_NEXT, "SDL_RenderPresent");
+    if (__atomic_load_n(&aw_ready, __ATOMIC_ACQUIRE) && aw_sdl()) aw_draw(r);
+    if (next) next(r);
+}
+
+/* ------------------------------------------------------------------ one tick -- */
+
+static uint8_t aw_sw_was[AW_NSW];
+#define aw_switches ((volatile struct vec *)AW_AT(AAIW_SWITCHES))
+
+/* A switch: +0 its number, +8 its name, +0x28 how it reads at rest, +0x38 how it reads now. */
+static int aw_nsw(void)
+{
+    long n = aw_switches->end - aw_switches->at;
+    return n < 0 ? 0 : n > AW_NSW ? AW_NSW : (int)n;
+}
+static int aw_closed(int n)
+{
+    const uint8_t *sw = aw_switches->at[n].p;
+    return sw && *(const volatile uint32_t *)(const void *)(sw + 0x38) != *(const volatile uint32_t *)(const void *)(sw + 0x28);
+}
+static void aw_seed(void) { int n; for (n = 0; n < aw_nsw(); n++) aw_sw_was[n] = (uint8_t)aw_closed(n); }
+
+static void aw_ball_over(void) { if (aw_live) { pr_ball_end(); aw_live = 0; } }
+
+#ifdef AW_TRACE
+static void aw_dump(void)
+{
+    char line[160];
+    int n;
+    for (n = 0; n < aw_nsw(); n++) {
+        const uint8_t *sw = aw_switches->at[n].p;
+        snprintf(line, sizeof line, "Switches %d id %d name %.60s w", n, sw ? *(const int *)(const void *)sw : -1,
+                 sw ? *(const char *const *)(const void *)(sw + 8) : "-");
+        aw_log(line);
+    }
+    for (n = 0; n < AAIW_LAMPS; n++) {
+        const uint8_t *l = ((const struct shared *)(const void *)AW_AT(AAIW_LAMP0))[n].p;
+        snprintf(line, sizeof line, "Lamps %d id %d name %.60s w", n, n, *(const char *const *)(const void *)(l + 0x10));
+        aw_log(line);
+    }
+}
+#endif
+
+static void aw_tick(void)
+{
+    static uint32_t last;
+    static int begun, ball_was, up_was;
+    uint32_t t = aw_mono(), gap = t - last;
+    int n, st = aw_state(), in_play = st == AW_ST_INGAME || st == AW_ST_WIZARD;
+
+    if (!begun) {
+        begun = 1; gap = 0;
+        for (n = 0; n < AW_NLAMP; n++) aw_lamp[n].own = aw_lamp[n].was = -1;
+        aw_seed();
+        pr_init(aw_data);
+        PR_SAY("%d custom modes ready in the game program (Dutch Pinball)", aw_data->count);
+#ifdef AW_TRACE
+        aw_dump();
+#endif
+    }
+    last = t;
+    if (gap > AW_GAP) { aw_seed(); gap = 1; }
+    aw_now += gap;
+#ifdef AW_TRACE
+    {
+        static int was[6] = {-1};
+        int is[6] = {st, aw_game->up, aw_game->count, aw_game->ball, *(volatile int32_t *)AW_AT(AAIW_TROUGH + 0x1c),
+                     *(volatile uint8_t *)AW_AT(AAIW_TROUGH + 0x18)};
+        if (memcmp(is, was, sizeof is))
+            PR_SAY("t %u state %d up %d count %d ball %d of %d out %d save %d score %llu", aw_now, is[0], is[1], is[2], is[3],
+                   prh_balls(), is[4], is[5], (unsigned long long)prh_score());
+        memcpy(was, is, sizeof is);
+    }
+#endif
+    if (AW_IN_GAME(st) && !aw_in_game) {
+        aw_in_game = 1; aw_live = 0;
+        pr_game_start();
+    } else if (!AW_IN_GAME(st) && aw_in_game) {
+        aw_ball_over();
+        aw_in_game = 0;
+        pr_game_end();
+    }
+    if (aw_in_game) {
+        if (st == AW_ST_TILT && aw_live) { pr_tilt(); aw_live = 0; }
+        if (!in_play || (aw_live && (aw_game->ball != ball_was || aw_up() != up_was))) aw_ball_over();
+        if (in_play && !aw_live) {
+            aw_live = 1; ball_was = aw_game->ball; up_was = aw_up();
+            pr_ball_start();
+        }
+    }
+    for (n = 0; n < aw_nsw(); n++) {
+        int c = aw_closed(n);
+#ifdef AW_TRACE
+        if (c != aw_sw_was[n]) PR_SAY("t %u switch %d %s", aw_now, n, c ? "closed" : "open");
+#endif
+        if (c && !aw_sw_was[n] && aw_live) pr_switch(n);
+        aw_sw_was[n] = (uint8_t)c;
+    }
+    pr_tick();
+    aw_screen();
+    aw_lamps();
+}
+
+/* The program fills its tables of parts as it starts: all there, and still the same a second later. */
+static int aw_up_and_running(void)
+{
+    const struct shared *lamp = (const struct shared *)(const void *)AW_AT(AAIW_LAMP0);
+    int n;
+    if (aw_nsw() < AAIW_NSW || !aw_state() || !aw_game->list.at) return 0;
+    for (n = 0; n < AAIW_NSW; n++) if (n && !aw_switches->at[n].p) return 0;
+    for (n = 0; n < AAIW_LAMPS; n++) if (!lamp[n].p) return 0;
+    return 1;
+}
+
+static void *aw_run(void *unused)
+{
+    static const struct timespec step = {0, AW_STEP * 1000000}, second = {1, 0};
+    (void)unused;
+    do {
+        while (!aw_up_and_running()) nanosleep(&second, 0);
+        nanosleep(&second, 0);
+    } while (!aw_up_and_running());
+    __atomic_store_n(&aw_ready, 1, __ATOMIC_RELEASE);
+    for (;;) {
+        aw_tick();
+        nanosleep(&step, 0);
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ the start -- */
+
+/* The program is the first object listed: its load address, and the sum of its code. */
+static int aw_program(struct dl_phdr_info *info, size_t size, void *sum)
+{
+    uint64_t h = 0xcbf29ce484222325ull;
+    int i;
+    (void)size;
+    aw_base = (uint8_t *)(uintptr_t)info->dlpi_addr;
+    for (i = 0; i < info->dlpi_phnum; i++) {
+        const uint8_t *p = aw_base + info->dlpi_phdr[i].p_vaddr;
+        uint64_t n = info->dlpi_phdr[i].p_filesz;
+        if (info->dlpi_phdr[i].p_type != PT_LOAD || !(info->dlpi_phdr[i].p_flags & PF_X)) continue;
+        while (n--) h = (h ^ *p++) * 0x100000001b3ull;
+    }
+    *(uint64_t *)sum = h;
+    return 1;
+}
+
+__attribute__((constructor)) static void aw_init(void)
+{
+    char name[64] = "";
+    pthread_t thread;
+    uint64_t sum = 0;
+    int fd = open("/proc/self/comm", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        if (read(fd, name, sizeof name - 1) < 0) name[0] = 0;
+        close(fd);
+    }
+    if (strcmp(name, "pinterface\n")) return;                /* a program the game starts, or the shell */
+    unsetenv("LD_PRELOAD");                                  /* not for the programs it starts */
+    dl_iterate_phdr(aw_program, &sum);
+    if (sum != AAIW_SUM) {
+        aw_log("AAIW: this program is not the version the modes were built for: they stay off");
+        return;
+    }
+    if (!aw_load_data()) { aw_log("AAIW: the modes in this library could not be read: they stay off"); return; }
+    *(void **)&aw_add = AW_AT(AAIW_ADD);
+    *(void **)&aw_score = AW_AT(AAIW_SCORE);
+    *(void **)&aw_timer = AW_AT(AAIW_TIMER);
+    *(void **)&aw_save_on = AW_AT(AAIW_SAVE_ON);
+    *(void **)&aw_fire = AW_AT(AAIW_FIRE);
+    *(void **)&aw_colour = AW_AT(AAIW_COLOUR);
+    *(void **)&aw_mode = AW_AT(AAIW_MODE);
+    *(void **)&aw_setting = AW_AT(AAIW_SETTING);
+    if (pthread_create(&thread, 0, aw_run, 0)) { aw_log("AAIW: the modes could not be started"); return; }
+    pthread_detach(thread);
+}

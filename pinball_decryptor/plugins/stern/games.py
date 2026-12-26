@@ -109,4 +109,6 @@ SPIKE1_GAME_DB = {
                          "filename_hints": ["spider"]},
     "ghostbusters":     {"display": "Ghostbusters (Spike 1)",
                          "filename_hints": ["ghostbusters", "ghost_busters"]},
+    "transformers_pin": {"display": "Transformers The Pin (Spike 1)",
+                         "filename_hints": ["transformers_pin", "transformers the pin", "tf-elg"]},
 }

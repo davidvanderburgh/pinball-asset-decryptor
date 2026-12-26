@@ -1,0 +1,2465 @@
+{
+ "title": "Bon Jovi",
+ "_source": "BonJovi_20261001: autoloads/switches.gd, coils.gd, leds.gd, BICS/cooper/autoload_stems/bics_main_stem.gd (Barrels of Fun's own network boards; no FAST hardware)",
+ "boards": "network",
+ "ports": [],
+ "net_ready": "STOP:COIL ",
+ "net_motors": [
+  [
+   3,
+   0
+  ]
+ ],
+ "balls": 6,
+ "trough_switches": [
+  2064,
+  2065,
+  2066,
+  2067,
+  2068,
+  2069
+ ],
+ "shooter_switch": 2071,
+ "coin_door_switch": 1000,
+ "trough_eject_driver": 2008,
+ "launch_driver": 2007,
+ "active_at_boot": [
+  1000,
+  2064,
+  2065,
+  2066,
+  2067,
+  2068,
+  2069
+ ],
+ "keys": {
+  "start": 3000,
+  "coin": 3007,
+  "enter": 3001,
+  "exit": 3008,
+  "up": 3002,
+  "down": 3003,
+  "flipper_left": 2072,
+  "flipper_right": 2074,
+  "flipper_upper_left": 2073,
+  "flipper_upper_right": 2075,
+  "tilt": 3016,
+  "coin_door": 1000
+ },
+ "switches": [
+  {
+   "n": 1000,
+   "const": "INTERLOCK",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "DOOR SWITCH",
+   "opto": true,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1001,
+   "const": "POWER_48SUPPLY",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "48 VOLT POWER SUPPLY",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1002,
+   "const": "INTERLOCK_48V",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "48 VOLT INTERLOCK POWER",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1003,
+   "const": "POWER_5R1",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "5 VOLT RAIL 1",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1004,
+   "const": "POWER_5R2",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "5 VOLT RAIL 2",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1005,
+   "const": "POWER_12R1",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "12 VOLT RAIL 1",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1006,
+   "const": "POWER_48COIL_AUX",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "48 VOLT COIL AUX",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1007,
+   "const": "POWER_MOTOR_RAIL",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "MOTOR POWER",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1008,
+   "const": "POWER_AMP_RAIL",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "AMP POWER",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1009,
+   "const": "POWER_FLIPPERA",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "FLIPPER POWER A",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1010,
+   "const": "POWER_FLIPPERB",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "FLIPPER POWER B",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1011,
+   "const": "POWER_FLIPPERC",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "FLIPPER POWER C",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1012,
+   "const": "POWER_48_COIL1",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "48 VOLT COILS 1",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1013,
+   "const": "POWER_48_COIL2",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "48 VOLT COILS 2",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 1014,
+   "const": "POWER_48_COIL3",
+   "tags": [
+    "power_alert",
+    "no_config",
+    "no_switch_test"
+   ],
+   "label": "48 VOLT COILS 3",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 2000,
+   "const": "OUTLANE_LEFT",
+   "tags": [
+    "history",
+    "search_refresh_active",
+    "ignore_tilted",
+    "pf_validation",
+    "switch_progress"
+   ],
+   "label": "LEFT OUTLANE",
+   "opto": false,
+   "x": 14,
+   "y": 526
+  },
+  {
+   "n": 2001,
+   "const": "INLANE_LEFT",
+   "tags": [
+    "history",
+    "search_refresh_active",
+    "ignore_tilted",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "LEFT INLANE",
+   "opto": false,
+   "x": 40,
+   "y": 515
+  },
+  {
+   "n": 2002,
+   "const": "SLING_LEFT",
+   "tags": [
+    "history",
+    "ignore_during_search",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress"
+   ],
+   "label": "LEFT SLING",
+   "opto": false,
+   "x": 72,
+   "y": 510
+  },
+  {
+   "n": 2003,
+   "const": "TARGET_CROWD_SURF",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation"
+   ],
+   "label": "CROWD SURF TARGET",
+   "opto": false,
+   "x": 74,
+   "y": 611
+  },
+  {
+   "n": 2004,
+   "const": "SLING_RIGHT",
+   "tags": [
+    "history",
+    "ignore_during_search",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress"
+   ],
+   "label": "RIGHT SLING",
+   "opto": false,
+   "x": 212,
+   "y": 510
+  },
+  {
+   "n": 2005,
+   "const": "INLANE_RIGHT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "RIGHT INLANE",
+   "opto": false,
+   "x": 243,
+   "y": 515
+  },
+  {
+   "n": 2006,
+   "const": "OUTLANE_RIGHT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress"
+   ],
+   "label": "RIGHT OUTLANE",
+   "opto": false,
+   "x": 268,
+   "y": 526
+  },
+  {
+   "n": 2007,
+   "const": "TARGET10",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "TARGET 10",
+   "opto": false,
+   "x": 258,
+   "y": 413
+  },
+  {
+   "n": 2008,
+   "const": "VUK_SCOOP",
+   "tags": [
+    "history",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "vuk"
+   ],
+   "label": "SCOOP VUK",
+   "opto": true,
+   "x": 27,
+   "y": 379
+  },
+  {
+   "n": 2009,
+   "const": "SUBWAY_BOTTOM",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation"
+   ],
+   "label": "SUBWAY_BOTTOM",
+   "opto": true,
+   "x": 27,
+   "y": 335
+  },
+  {
+   "n": 2010,
+   "const": "TARGET1",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "TARGET 1",
+   "opto": false,
+   "x": 64,
+   "y": 300
+  },
+  {
+   "n": 2011,
+   "const": "TARGET2",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "TARGET 2",
+   "opto": false,
+   "x": 102,
+   "y": 288
+  },
+  {
+   "n": 2012,
+   "const": "TARGET3",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "TARGET 3",
+   "opto": false,
+   "x": 128,
+   "y": 282
+  },
+  {
+   "n": 2013,
+   "const": "REBOUND_LEFT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "LEFT REBOUND RUBBER",
+   "opto": false,
+   "x": 133,
+   "y": 246
+  },
+  {
+   "n": 2014,
+   "const": "CHEER_TOP",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "CHEER SUCCESS",
+   "opto": true,
+   "x": 107,
+   "y": 240
+  },
+  {
+   "n": 2015,
+   "const": "RAMP_LEFT_ENTER",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "bg_crowd"
+   ],
+   "label": "LEFT RAMP ENTER",
+   "opto": true,
+   "x": 71,
+   "y": 256
+  },
+  {
+   "n": 2016,
+   "const": "SPINNER_CHEER",
+   "tags": [
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress"
+   ],
+   "label": "SPINNER_CHEER",
+   "opto": true,
+   "x": 107,
+   "y": 240
+  },
+  {
+   "n": 2017,
+   "const": "BACKSTAGE_HALL",
+   "tags": [
+    "history",
+    "pf_validation",
+    "search_refresh_active",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "BACK STAGE HALL",
+   "opto": true,
+   "x": 63,
+   "y": 211
+  },
+  {
+   "n": 2018,
+   "const": "SPINNER_BACKSTAGE",
+   "tags": [
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "BACKSTAGE SPINNER",
+   "opto": true,
+   "x": 100,
+   "y": 146
+  },
+  {
+   "n": 2019,
+   "const": "TARGET4",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "TARGET 4",
+   "opto": false,
+   "x": 119,
+   "y": 170
+  },
+  {
+   "n": 2020,
+   "const": "TARGET5",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "TARGET 5",
+   "opto": false,
+   "x": 166,
+   "y": 147
+  },
+  {
+   "n": 2021,
+   "const": "BACKSTAGE_LOCK1",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation"
+   ],
+   "label": "BACKSTAGE LOCK 1",
+   "opto": false,
+   "x": 48,
+   "y": 171
+  },
+  {
+   "n": 2022,
+   "const": "BACKSTAGE_LOCK2",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation"
+   ],
+   "label": "BACKSTAGE LOCK 2",
+   "opto": false,
+   "x": 57,
+   "y": 162
+  },
+  {
+   "n": 2023,
+   "const": "BACKSTAGE_LOCK3",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "bg_crowd"
+   ],
+   "label": "BACKSTAGE LOCK 3",
+   "opto": false,
+   "x": 74,
+   "y": 149
+  },
+  {
+   "n": 2024,
+   "const": "DROP_LEFT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "ignore_during_search",
+    "search_refresh_active",
+    "pf_validation",
+    "bg_crowd"
+   ],
+   "label": "LEFT DROP TARGET",
+   "opto": false,
+   "x": 21,
+   "y": 204
+  },
+  {
+   "n": 2025,
+   "const": "ORBIT_LOWER_LEFT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "LOWER LEFT ORBIT",
+   "opto": false,
+   "x": 119,
+   "y": 193
+  },
+  {
+   "n": 2026,
+   "const": "TARGET_VIP",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "bg_crowd"
+   ],
+   "label": "VIP BANK TARGETS",
+   "opto": false,
+   "x": 65,
+   "y": 85
+  },
+  {
+   "n": 2027,
+   "const": "DIVERTER_RAMP",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "pf_validation"
+   ],
+   "label": "LEFT RAMP DIVERTER",
+   "opto": true,
+   "x": 112,
+   "y": 8
+  },
+  {
+   "n": 2028,
+   "const": "RAMP_LEFT_MADE_STRAIGHT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "LEFT RAMP STRAIGHT AHEAD",
+   "opto": true,
+   "x": 144,
+   "y": 27
+  },
+  {
+   "n": 2029,
+   "const": "SUBWAY_TOP",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation"
+   ],
+   "label": "HEART ENTRANCE TO SUBWAY",
+   "opto": true,
+   "x": 147,
+   "y": 129
+  },
+  {
+   "n": 2030,
+   "const": "RAMP_LEFT_MADE_DIVERTED",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "LEFT RAMP DIVERTED",
+   "opto": true,
+   "x": 125,
+   "y": 71
+  },
+  {
+   "n": 2031,
+   "const": "VUK_STEEL_HORSE",
+   "tags": [
+    "history",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "vuk"
+   ],
+   "label": "STEEL HORSE VUK",
+   "opto": true,
+   "x": 160,
+   "y": 55
+  },
+  {
+   "n": 2032,
+   "const": "STEEL_HORSE1",
+   "tags": [
+    "history",
+    "search_refresh_active",
+    "pf_validation"
+   ],
+   "label": "STEEL HORSE LOCK 1",
+   "opto": false,
+   "x": 163,
+   "y": 110
+  },
+  {
+   "n": 2033,
+   "const": "STEEL_HORSE2",
+   "tags": [
+    "history",
+    "search_refresh_active",
+    "pf_validation"
+   ],
+   "label": "STEEL HORSE LOCK 2",
+   "opto": false,
+   "x": 162,
+   "y": 95
+  },
+  {
+   "n": 2034,
+   "const": "STEEL_HORSE3",
+   "tags": [
+    "history",
+    "search_refresh_active",
+    "pf_validation"
+   ],
+   "label": "STEEL HORSE LOCK 3",
+   "opto": false,
+   "x": 162,
+   "y": 77
+  },
+  {
+   "n": 2035,
+   "const": "RAMP_RIGHT_MADE",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "RIGHT RAMP MADE",
+   "opto": true,
+   "x": 238,
+   "y": 150
+  },
+  {
+   "n": 2036,
+   "const": "RAMP_HEART",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "bg_crowd"
+   ],
+   "label": "HEART RAMP",
+   "opto": true,
+   "x": 200,
+   "y": 103
+  },
+  {
+   "n": 2037,
+   "const": "DROP_RIGHT",
+   "tags": [
+    "history",
+    "ignore_during_search",
+    "search_refresh_active",
+    "pf_validation",
+    "bg_crowd"
+   ],
+   "label": "RIGHT DROP TARGET",
+   "opto": false,
+   "x": 286,
+   "y": 242
+  },
+  {
+   "n": 2038,
+   "const": "ORBIT_LOWER_RIGHT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "LOWER RIGHT ORBIT",
+   "opto": false,
+   "x": 287,
+   "y": 228
+  },
+  {
+   "n": 2039,
+   "const": "RAMP_STAGE_LEFT_MADE",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "STAGE LEFT RAMP MADE",
+   "opto": true,
+   "x": 39,
+   "y": 53
+  },
+  {
+   "n": 2040,
+   "const": "PSWITCH40",
+   "tags": [
+    "unused"
+   ],
+   "label": "PLAYFIELD SWITCH 40",
+   "opto": false,
+   "x": 16,
+   "y": 512
+  },
+  {
+   "n": 2041,
+   "const": "PSWITCH41",
+   "tags": [
+    "unused"
+   ],
+   "label": "PLAYFIELD SWITCH 41",
+   "opto": false,
+   "x": 16,
+   "y": 512
+  },
+  {
+   "n": 2042,
+   "const": "PSWITCH42",
+   "tags": [
+    "unused"
+   ],
+   "label": "PLAYFIELD SWITCH 42",
+   "opto": false,
+   "x": 16,
+   "y": 512
+  },
+  {
+   "n": 2043,
+   "const": "PSWITCH43",
+   "tags": [
+    "unused"
+   ],
+   "label": "PLAYFIELD SWITCH 43",
+   "opto": false,
+   "x": 16,
+   "y": 512
+  },
+  {
+   "n": 2044,
+   "const": "PSWITCH44",
+   "tags": [
+    "unused"
+   ],
+   "label": "PLAYFIELD SWITCH 44",
+   "opto": false,
+   "x": 16,
+   "y": 512
+  },
+  {
+   "n": 2045,
+   "const": "PSWITCH45",
+   "tags": [
+    "unused"
+   ],
+   "label": "PLAYFIELD SWITCH 45",
+   "opto": false,
+   "x": 16,
+   "y": 512
+  },
+  {
+   "n": 2046,
+   "const": "PSWITCH46",
+   "tags": [
+    "unused"
+   ],
+   "label": "PLAYFIELD SWITCH 46",
+   "opto": false,
+   "x": 16,
+   "y": 512
+  },
+  {
+   "n": 2047,
+   "const": "PSWITCH47",
+   "tags": [
+    "unused"
+   ],
+   "label": "PLAYFIELD SWITCH 47",
+   "opto": false,
+   "x": 16,
+   "y": 512
+  },
+  {
+   "n": 2048,
+   "const": "PSWITCH48",
+   "tags": [
+    "unused"
+   ],
+   "label": "PLAYFIELD SWITCH 48",
+   "opto": false,
+   "x": 16,
+   "y": 512
+  },
+  {
+   "n": 2049,
+   "const": "PSWITCH49",
+   "tags": [
+    "unused"
+   ],
+   "label": "PLAYFIELD SWITCH 49",
+   "opto": false,
+   "x": 16,
+   "y": 512
+  },
+  {
+   "n": 2050,
+   "const": "SURF_MADE",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation"
+   ],
+   "label": "CROWD SURF MADE",
+   "opto": true,
+   "x": 16,
+   "y": 512
+  },
+  {
+   "n": 2051,
+   "const": "ORBIT_TOP_LEFT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "bg_crowd"
+   ],
+   "label": "TOP OF ORBIT - LEFT",
+   "opto": false,
+   "x": 140,
+   "y": 25
+  },
+  {
+   "n": 2052,
+   "const": "RAMP_HEART_MADE",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "bg_crowd"
+   ],
+   "label": "HEART RAMP MADE",
+   "opto": true,
+   "x": 262,
+   "y": 42
+  },
+  {
+   "n": 2053,
+   "const": "ORBIT_TOP_RIGHT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "bg_crowd"
+   ],
+   "label": "TOP OF ORBIT - RIGHT",
+   "opto": false,
+   "x": 161,
+   "y": 25
+  },
+  {
+   "n": 2054,
+   "const": "RAMP_RIGHT_ENTER",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "bg_crowd"
+   ],
+   "label": "RIGHT RAMP ENTER",
+   "opto": true,
+   "x": 240,
+   "y": 290
+  },
+  {
+   "n": 2055,
+   "const": "RAMP_LEFT_MADE_FULL",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "bg_crowd"
+   ],
+   "label": "Left Ramp Made Full",
+   "opto": true,
+   "x": 279,
+   "y": 62
+  },
+  {
+   "n": 2056,
+   "const": "TARGET9",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "TARGET 9",
+   "opto": false,
+   "x": 240,
+   "y": 342
+  },
+  {
+   "n": 2057,
+   "const": "TARGET8",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "TARGET 8",
+   "opto": false,
+   "x": 204,
+   "y": 321
+  },
+  {
+   "n": 2058,
+   "const": "TARGET7",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "TARGET 7",
+   "opto": false,
+   "x": 236,
+   "y": 119
+  },
+  {
+   "n": 2059,
+   "const": "ORBIT_RIGHT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "bg_crowd"
+   ],
+   "label": "ORBIT RIGHT",
+   "opto": false,
+   "x": 286,
+   "y": 201
+  },
+  {
+   "n": 2060,
+   "const": "TARGET6",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "TARGET 6",
+   "opto": false,
+   "x": 207,
+   "y": 158
+  },
+  {
+   "n": 2061,
+   "const": "REBOUND_RIGHT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "RIGHT REBOUND RUBBER",
+   "opto": false,
+   "x": 206,
+   "y": 279
+  },
+  {
+   "n": 2062,
+   "const": "HEART_EXIT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation",
+    "switch_progress",
+    "bg_crowd"
+   ],
+   "label": "HEART EXIT (PLAYFIELD)",
+   "opto": false,
+   "x": 268,
+   "y": 54
+  },
+  {
+   "n": 2063,
+   "const": "DIVERTER_ORBIT",
+   "tags": [
+    "history",
+    "ignore_tilted",
+    "search_refresh_active",
+    "pf_validation"
+   ],
+   "label": "ORBIT DIVERTER DOWN",
+   "opto": true,
+   "x": 288,
+   "y": 45
+  },
+  {
+   "n": 2064,
+   "const": "TROUGH1",
+   "tags": [
+    "pf_validation",
+    "trough"
+   ],
+   "label": "TROUGH 1",
+   "opto": true,
+   "x": 255,
+   "y": 614
+  },
+  {
+   "n": 2065,
+   "const": "TROUGH2",
+   "tags": [
+    "pf_validation",
+    "trough"
+   ],
+   "label": "TROUGH 2",
+   "opto": true,
+   "x": 239,
+   "y": 624
+  },
+  {
+   "n": 2066,
+   "const": "TROUGH3",
+   "tags": [
+    "pf_validation",
+    "trough"
+   ],
+   "label": "TROUGH 3",
+   "opto": true,
+   "x": 221,
+   "y": 634
+  },
+  {
+   "n": 2067,
+   "const": "TROUGH4",
+   "tags": [
+    "pf_validation",
+    "trough"
+   ],
+   "label": "TROUGH 4",
+   "opto": true,
+   "x": 204,
+   "y": 645
+  },
+  {
+   "n": 2068,
+   "const": "TROUGH5",
+   "tags": [
+    "pf_validation",
+    "trough"
+   ],
+   "label": "TROUGH 5",
+   "opto": true,
+   "x": 185,
+   "y": 655
+  },
+  {
+   "n": 2069,
+   "const": "TROUGH6",
+   "tags": [
+    "search_refresh_active",
+    "pf_validation",
+    "trough"
+   ],
+   "label": "TROUGH 6",
+   "opto": true,
+   "x": 168,
+   "y": 665
+  },
+  {
+   "n": 2070,
+   "const": "TROUGH_JAM",
+   "tags": [
+    "pf_validation",
+    "trough"
+   ],
+   "label": "TROUGH JAM",
+   "opto": true,
+   "x": 255,
+   "y": 604
+  },
+  {
+   "n": 2071,
+   "const": "SHOOTER_LANE",
+   "tags": [
+    "history",
+    "search_refresh_active",
+    "pf_validation"
+   ],
+   "label": "SHOOTER LANE",
+   "opto": false,
+   "x": 289,
+   "y": 625
+  },
+  {
+   "n": 2072,
+   "const": "FLIPPER_BUTTON_LL",
+   "tags": [
+    "playfield",
+    "cab_validation"
+   ],
+   "label": "LEFT FLIPPER",
+   "opto": true,
+   "x": 2,
+   "y": 650
+  },
+  {
+   "n": 2073,
+   "const": "FLIPPER_BUTTON_UL",
+   "tags": [
+    "playfield",
+    "cab_validation"
+   ],
+   "label": "OUTLANE FLIPPER (LEFT)",
+   "opto": true,
+   "x": 6,
+   "y": 650
+  },
+  {
+   "n": 2074,
+   "const": "FLIPPER_BUTTON_LR",
+   "tags": [
+    "playfield",
+    "cab_validation"
+   ],
+   "label": "RIGHT FLIPPER",
+   "opto": true,
+   "x": 303,
+   "y": 650
+  },
+  {
+   "n": 2075,
+   "const": "FLIPPER_BUTTON_UR",
+   "tags": [
+    "playfield",
+    "cab_validation"
+   ],
+   "label": "UPPER RIGHT FLIPPER",
+   "opto": true,
+   "x": 307,
+   "y": 650
+  },
+  {
+   "n": 2076,
+   "const": "FLIPPER_EOS_LL",
+   "tags": [
+    "playfield",
+    "pf_validation"
+   ],
+   "label": "LEFT FLIPPER EOS",
+   "opto": false,
+   "x": 117,
+   "y": 584
+  },
+  {
+   "n": 2077,
+   "const": "FLIPPER_EOS_UL",
+   "tags": [
+    "playfield",
+    "pf_validation"
+   ],
+   "label": "OUTLANE FLIPPER EOS (LEFT)",
+   "opto": false,
+   "x": 41,
+   "y": 623
+  },
+  {
+   "n": 2078,
+   "const": "FLIPPER_EOS_LR",
+   "tags": [
+    "playfield",
+    "pf_validation"
+   ],
+   "label": "RIGHT FLIPPER EOS",
+   "opto": false,
+   "x": 164,
+   "y": 584
+  },
+  {
+   "n": 2079,
+   "const": "FLIPPER_EOS_UR",
+   "tags": [
+    "playfield",
+    "pf_validation"
+   ],
+   "label": "UPPER RIGHT FLIPPER EOS",
+   "opto": false,
+   "x": 212,
+   "y": 221
+  },
+  {
+   "n": 3000,
+   "const": "START",
+   "tags": [
+    "history",
+    "cabinet",
+    "cab_validation"
+   ],
+   "label": "START",
+   "opto": false,
+   "x": 16,
+   "y": 645
+  },
+  {
+   "n": 3001,
+   "const": "ENTER",
+   "tags": [
+    "cabinet",
+    "cab_validation"
+   ],
+   "label": "ENTER",
+   "opto": false,
+   "x": 57,
+   "y": 645
+  },
+  {
+   "n": 3002,
+   "const": "UP",
+   "tags": [
+    "cabinet",
+    "cab_validation"
+   ],
+   "label": "UP",
+   "opto": false,
+   "x": 69,
+   "y": 645
+  },
+  {
+   "n": 3003,
+   "const": "DOWN",
+   "tags": [
+    "cabinet",
+    "cab_validation"
+   ],
+   "label": "DOWN",
+   "opto": false,
+   "x": 63,
+   "y": 645
+  },
+  {
+   "n": 3004,
+   "const": "CSWITCH4",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 4",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3005,
+   "const": "DBV_COIN",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "BILL ACCEPTOR",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3006,
+   "const": "CSWITCH6",
+   "tags": [
+    "cabinet"
+   ],
+   "label": "CABINET SWITCH 6",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3007,
+   "const": "COIN_1",
+   "tags": [
+    "coin",
+    "cabinet",
+    "cab_validation"
+   ],
+   "label": "COIN 1",
+   "opto": false,
+   "x": 85,
+   "y": 645
+  },
+  {
+   "n": 3008,
+   "const": "EXIT",
+   "tags": [
+    "cabinet",
+    "cab_validation"
+   ],
+   "label": "EXIT",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3009,
+   "const": "CSWITCH9",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 9",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3010,
+   "const": "CSWITCH10",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 10",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3011,
+   "const": "CSWITCH11",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 11",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3012,
+   "const": "CSWITCH12",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 12",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3013,
+   "const": "CSWITCH13",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 13",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3014,
+   "const": "CSWITCH14",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 14",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3015,
+   "const": "CSWITCH15",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 15",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3016,
+   "const": "TILT",
+   "tags": [
+    "cabinet",
+    "cab_validation"
+   ],
+   "label": "TILT",
+   "opto": false,
+   "x": 2,
+   "y": 255
+  },
+  {
+   "n": 3017,
+   "const": "CSWITCH17",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 17",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3018,
+   "const": "CSWITCH18",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 18",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3019,
+   "const": "CSWITCH19",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 19",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3020,
+   "const": "CSWITCH20",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 20",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3021,
+   "const": "CSWITCH21",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 21",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 3022,
+   "const": "CSWITCH22",
+   "tags": [
+    "cabinet",
+    "unused"
+   ],
+   "label": "CABINET SWITCH 22",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4000,
+   "const": "MSWITCH0",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 0",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4001,
+   "const": "MSWITCH1",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 1",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4002,
+   "const": "MSWITCH2",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 2",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4003,
+   "const": "MSWITCH3",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 3",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4004,
+   "const": "MSWITCH4",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 4",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4005,
+   "const": "MSWITCH5",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 5",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4006,
+   "const": "MSWITCH6",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 6",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4007,
+   "const": "MSWITCH7",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 7",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4008,
+   "const": "MSWITCH8",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 8",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4009,
+   "const": "MSWITCH9",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 9",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4010,
+   "const": "MSWITCH10",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 10",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4011,
+   "const": "MSWITCH11",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 11",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4012,
+   "const": "MSWITCH12",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 12",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4013,
+   "const": "MSWITCH13",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 13",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4014,
+   "const": "MSWITCH14",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 14",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "n": 4015,
+   "const": "MSWITCH15",
+   "tags": [
+    "motion"
+   ],
+   "label": "MOTION SWITCH 15",
+   "opto": false,
+   "x": 0,
+   "y": 0
+  }
+ ],
+ "coils": [
+  {
+   "n": 1024,
+   "const": "KNOCKER",
+   "label": "KNOCKER"
+  },
+  {
+   "n": 2001,
+   "const": "FLIPPER_MAIN_LL",
+   "label": "LEFT FLIPPER MAIN"
+  },
+  {
+   "n": 2002,
+   "const": "FLIPPER_MAIN_OUTLANE",
+   "label": "CROWD SURF FLIPPER MAIN"
+  },
+  {
+   "n": 2003,
+   "const": "FLIPPER_MAIN_LR",
+   "label": "RIGHT FLIPPER MAIN"
+  },
+  {
+   "n": 2004,
+   "const": "FLIPPER_MAIN_UR",
+   "label": "UPPER RIGHT FLIPPER MAIN"
+  },
+  {
+   "n": 2005,
+   "const": "SLING_RIGHT",
+   "label": "RIGHT SLING"
+  },
+  {
+   "n": 2006,
+   "const": "SLING_LEFT",
+   "label": "LEFT SLING"
+  },
+  {
+   "n": 2007,
+   "const": "AUTOPLUNGER",
+   "label": "AUTOPLUNGER"
+  },
+  {
+   "n": 2008,
+   "const": "TROUGH_EJECT",
+   "label": "TROUGH EJECT"
+  },
+  {
+   "n": 2009,
+   "const": "VUK_SCOOP",
+   "label": "SCOOP VUK"
+  },
+  {
+   "n": 2010,
+   "const": "ORBIT_MAGNET",
+   "label": "ORBIT MAGNET"
+  },
+  {
+   "n": 2011,
+   "const": "BACKSTAGE_MAGNET",
+   "label": "BACKSTAGE MAGNET"
+  },
+  {
+   "n": 2012,
+   "const": "LEFT_DROP_UP",
+   "label": "LEFT DROP TARGET UP"
+  },
+  {
+   "n": 2013,
+   "const": "LEFT_DROP_DOWN",
+   "label": "LEFT DROP TARGET DOWN"
+  },
+  {
+   "n": 2014,
+   "const": "RIGHT_DROP_UP",
+   "label": "RIGHT DROP TARGET UP"
+  },
+  {
+   "n": 2015,
+   "const": "RIGHT_DROP_DOWN",
+   "label": "RIGHT DROP TARGET DOWN"
+  },
+  {
+   "n": 2016,
+   "const": "HEART_MAGNET",
+   "label": "HEART MAGNET"
+  },
+  {
+   "n": 2017,
+   "const": "BACKSTAGE_POST",
+   "label": "BACKSTAGE POST"
+  },
+  {
+   "n": 2018,
+   "const": "DIVERTER_ORBIT_RIGHT_DOWN",
+   "label": "RIGHT ORBIT DIVERTER DOWN"
+  },
+  {
+   "n": 2019,
+   "const": "DIVERTER_ORBIT_RIGHT_UP",
+   "label": "RIGHT ORBIT DIVERTER UP"
+  },
+  {
+   "n": 2020,
+   "const": "STEEL_HORSE_POST",
+   "label": "STEEL HORSE POST"
+  },
+  {
+   "n": 2021,
+   "const": "DIVERTER_RAMP_LEFT_DOWN",
+   "label": "LEFT RAMP DIVERTER DOWN"
+  },
+  {
+   "n": 2022,
+   "const": "DIVERTER_RAMP_LEFT_UP",
+   "label": "LEFT RAMP DIVERTER UP"
+  },
+  {
+   "n": 2023,
+   "const": "VUK_STEEL_HORSE",
+   "label": "STEEL HORSE VUK"
+  },
+  {
+   "n": 3025,
+   "const": "SHAKER",
+   "label": "SHAKER"
+  }
+ ],
+ "leds": {
+  "0.0:0": "SPEAKER_LEFT1",
+  "0.0:1": "SPEAKER_LEFT2",
+  "0.0:2": "SPEAKER_LEFT3",
+  "0.0:3": "SPEAKER_LEFT4",
+  "0.0:4": "SPEAKER_LEFT5",
+  "0.0:5": "SPEAKER_LEFT6",
+  "0.0:6": "SPEAKER_LEFT7",
+  "0.0:7": "SPEAKER_LEFT8",
+  "0.0:8": "SPEAKER_LEFT9",
+  "0.0:9": "SPEAKER_LEFT10",
+  "0.0:10": "SPEAKER_LEFT11",
+  "0.0:11": "SPEAKER_LEFT12",
+  "0.0:12": "SPEAKER_LEFT13",
+  "0.0:13": "SPEAKER_LEFT14",
+  "0.0:14": "SPEAKER_LEFT15",
+  "0.0:15": "SPEAKER_LEFT16",
+  "0.0:16": "SPEAKER_LEFT17",
+  "0.0:17": "SPEAKER_LEFT18",
+  "0.0:18": "SPEAKER_LEFT19",
+  "0.0:19": "SPEAKER_LEFT20",
+  "0.0:20": "SPEAKER_LEFT21",
+  "0.0:21": "SPEAKER_LEFT22",
+  "0.0:22": "SPEAKER_LEFT23",
+  "0.0:23": "SPEAKER_LEFT24",
+  "0.0:24": "SPEAKER_LEFT25",
+  "0.0:25": "SPEAKER_LEFT26",
+  "0.0:26": "SPEAKER_LEFT27",
+  "0.0:27": "SPEAKER_LEFT28",
+  "0.1:0": "SPEAKER_RIGHT1",
+  "0.1:1": "SPEAKER_RIGHT2",
+  "0.1:2": "SPEAKER_RIGHT3",
+  "0.1:3": "SPEAKER_RIGHT4",
+  "0.1:4": "SPEAKER_RIGHT5",
+  "0.1:5": "SPEAKER_RIGHT6",
+  "0.1:6": "SPEAKER_RIGHT7",
+  "0.1:7": "SPEAKER_RIGHT8",
+  "0.1:8": "SPEAKER_RIGHT9",
+  "0.1:9": "SPEAKER_RIGHT10",
+  "0.1:10": "SPEAKER_RIGHT11",
+  "0.1:11": "SPEAKER_RIGHT12",
+  "0.1:12": "SPEAKER_RIGHT13",
+  "0.1:13": "SPEAKER_RIGHT14",
+  "0.1:14": "SPEAKER_RIGHT15",
+  "0.1:15": "SPEAKER_RIGHT16",
+  "0.1:16": "SPEAKER_RIGHT17",
+  "0.1:17": "SPEAKER_RIGHT18",
+  "0.1:18": "SPEAKER_RIGHT19",
+  "0.1:19": "SPEAKER_RIGHT20",
+  "0.1:20": "SPEAKER_RIGHT21",
+  "0.1:21": "SPEAKER_RIGHT22",
+  "0.1:22": "SPEAKER_RIGHT23",
+  "0.1:23": "SPEAKER_RIGHT24",
+  "0.1:24": "SPEAKER_RIGHT25",
+  "0.1:25": "SPEAKER_RIGHT26",
+  "0.1:26": "SPEAKER_RIGHT27",
+  "0.1:27": "SPEAKER_RIGHT28",
+  "1.0:0": "SONG_RECTANGLE5_2",
+  "1.0:1": "SONG_RECTANGLE5_3",
+  "1.0:2": "SONG_RECTANGLE6_3",
+  "1.0:3": "SONG_RECTANGLE7_3",
+  "1.0:4": "SONG_RECTANGLE8_3",
+  "1.0:5": "SONG_RECTANGLE8_2",
+  "1.0:6": "SONG_RECTANGLE8_1",
+  "1.0:7": "SONG_RECTANGLE7_1",
+  "1.0:8": "SONG_RECTANGLE7_2",
+  "1.0:9": "SONG_RECTANGLE6_2",
+  "1.0:10": "SONG_RECTANGLE6_1",
+  "1.0:11": "SONG_RECTANGLE5_1",
+  "1.0:12": "SONG_BEAN1",
+  "1.0:13": "SONG_BEAN2",
+  "1.0:14": "SONG_BEAN3",
+  "1.0:15": "SONG_BEAN4",
+  "1.0:16": "SONG_BEAN5",
+  "1.0:17": "SONG_BEAN6",
+  "1.0:18": "SONG_BEAN7",
+  "1.0:19": "SONG_BEAN8",
+  "1.0:20": "SONG_RECTANGLE4_3",
+  "1.0:21": "SONG_RECTANGLE4_2",
+  "1.0:22": "SONG_RECTANGLE4_1",
+  "1.0:23": "SONG_RECTANGLE3_1",
+  "1.0:24": "SONG_RECTANGLE3_2",
+  "1.0:25": "SONG_RECTANGLE3_3",
+  "1.0:26": "SONG_RECTANGLE2_3",
+  "1.0:27": "SONG_RECTANGLE2_2",
+  "1.0:28": "SONG_RECTANGLE2_1",
+  "1.0:29": "SONG_RECTANGLE1_3",
+  "1.0:30": "SONG_RECTANGLE1_2",
+  "1.0:31": "SONG_RECTANGLE1_1",
+  "1.0:32": "FEATURE_CIRCLE_SW",
+  "1.0:33": "FEATURE_CIRCLE_W",
+  "1.0:34": "FEATURE_CIRCLE_CW",
+  "1.0:35": "FEATURE_CIRCLE_NW",
+  "1.0:36": "FEATURE_CIRCLE_N",
+  "1.0:37": "FEATURE_CIRCLE_CN",
+  "1.0:38": "FEATURE_CIRCLE_C",
+  "1.0:39": "FEATURE_CIRCLE_CS",
+  "1.0:40": "FEATURE_CIRCLE_S",
+  "1.0:41": "FEATURE_CIRCLE_SE",
+  "1.0:42": "FEATURE_CIRCLE_E",
+  "1.0:43": "FEATURE_CIRCLE_CE",
+  "1.0:44": "FEATURE_CIRCLE_NE",
+  "1.0:45": "SCOOP_HALFWAY",
+  "1.0:46": "SCOOP_BUILD",
+  "1.0:47": "SCOOP_OPENER",
+  "1.0:48": "SCOOP_MOVE_ON3",
+  "1.0:49": "SCOOP_MOVE_ON2",
+  "1.0:50": "SCOOP_MOVE_ON1",
+  "1.0:51": "SCOOP_ROCK_ON1",
+  "1.0:52": "SCOOP_ROCK_ON2",
+  "1.0:53": "SCOOP_ROCK_ON3",
+  "1.0:54": "GI05",
+  "1.0:55": "OUTLANE_LEFT",
+  "1.0:56": "INLANE_LEFT",
+  "1.0:57": "GI02",
+  "1.0:58": "GI04",
+  "1.0:59": "GI01",
+  "1.0:60": "GI03",
+  "1.0:61": "SCOOP_CLOSER",
+  "1.0:62": "SCOOP_RETURN",
+  "1.0:63": "BALL_SAVE",
+  "1.0:64": "SURF_BOLT1_1",
+  "1.0:65": "SURF_BOLT1_2",
+  "1.0:66": "SURF_BOLT1_3",
+  "1.0:67": "SURF_BOLT1_4",
+  "1.0:68": "SURF_BOLT2_4",
+  "1.0:69": "SURF_BOLT2_3",
+  "1.0:70": "SURF_BOLT2_2",
+  "1.0:71": "SURF_BOLT2_1",
+  "1.0:72": "GI26",
+  "1.0:73": "GI25",
+  "1.0:74": "GI24",
+  "1.0:75": "GI23",
+  "1.0:76": "OUTLANE_RIGHT",
+  "1.0:77": "INLANE_RIGHT",
+  "1.0:78": "TARGET10",
+  "1.0:79": "APRON_LEFT7",
+  "1.0:80": "APRON_LEFT6",
+  "1.0:81": "APRON_LEFT5",
+  "1.0:82": "APRON_LEFT4",
+  "1.0:83": "APRON_LEFT3",
+  "1.0:84": "APRON_LEFT2",
+  "1.0:85": "APRON_LEFT1",
+  "1.0:86": "APRON_CENTER_BOX4",
+  "1.0:87": "APRON_CENTER_BOX3",
+  "1.0:88": "APRON_CENTER_BOX6",
+  "1.0:89": "APRON_CENTER_BOX2",
+  "1.0:90": "APRON_CENTER_BOX1",
+  "1.0:91": "APRON_CENTER_BOX5",
+  "1.0:92": "APRON_CENTER_BOX9",
+  "1.0:93": "APRON_CENTER_BOX10",
+  "1.0:94": "APRON_CENTER_BOX7",
+  "1.0:95": "APRON_CENTER_BOX11",
+  "1.0:96": "APRON_CENTER_BOX12",
+  "1.0:97": "APRON_CENTER_BOX8",
+  "1.0:98": "APRON_RIGHT_BOX7",
+  "1.0:99": "APRON_RIGHT_BOX3",
+  "1.0:100": "APRON_RIGHT_BOX1",
+  "1.0:101": "APRON_RIGHT_BOX2",
+  "1.0:102": "APRON_RIGHT_BOX4",
+  "1.0:103": "APRON_RIGHT_BOX8",
+  "1.0:104": "APRON_RIGHT_BOX9",
+  "1.0:105": "APRON_RIGHT_BOX10",
+  "1.0:106": "APRON_RIGHT_BOX6",
+  "1.0:107": "APRON_RIGHT_BOX5",
+  "1.0:108": "APRON_POWER",
+  "1.0:109": "APRON_RIGHT7",
+  "1.0:110": "APRON_RIGHT6",
+  "1.0:111": "APRON_RIGHT5",
+  "1.0:112": "APRON_RIGHT4",
+  "1.0:113": "APRON_RIGHT3",
+  "1.0:114": "APRON_RIGHT2",
+  "1.0:115": "APRON_RIGHT1",
+  "1.1:0": "RAMP_LEFT_ARROW2",
+  "1.1:1": "CHEER1",
+  "1.1:2": "TARGET3",
+  "1.1:3": "TARGET2",
+  "1.1:4": "RAMP_LEFT_ARROW1",
+  "1.1:5": "DROP_TARGET_LEFT",
+  "1.1:6": "TARGET1",
+  "1.1:7": "ORBIT_LEFT_ARROW1",
+  "1.1:8": "ORBIT_LEFT_ARROW2",
+  "1.1:9": "ORBIT_LEFT_ARROW3",
+  "1.1:10": "GI07",
+  "1.1:11": "GI06",
+  "1.1:12": "ORBIT_LEFT_SM_ARROW1",
+  "1.1:13": "ORBIT_LEFT_SM_ARROW2",
+  "1.1:14": "ORBIT_LEFT_SM_ARROW3",
+  "1.1:15": "ORBIT_LEFT_LOCK",
+  "1.1:16": "RAMP_LEFT_SM_ARROW3",
+  "1.1:17": "RAMP_LEFT_SM_ARROW2",
+  "1.1:18": "RAMP_LEFT_SM_ARROW1",
+  "1.1:19": "RAMP_LEFT_ARROW3",
+  "1.1:20": "CHEER3",
+  "1.1:21": "CHEER2",
+  "1.1:22": "STEEL_HORSE_LOCK1_1",
+  "1.1:23": "STEEL_HORSE_LOCK1_2",
+  "1.1:24": "STEEL_HORSE_LOCK1_3",
+  "1.1:25": "ENCORE1",
+  "1.1:26": "ENCORE2",
+  "1.1:27": "ENCORE3",
+  "1.1:28": "ENCORE4",
+  "1.1:29": "ENCORE5",
+  "1.1:30": "ENCORE6",
+  "1.1:31": "ENCORE7",
+  "1.1:32": "ENCORE8",
+  "1.1:33": "SONG_SQUARE3",
+  "1.1:34": "SONG_SQUARE2",
+  "1.1:35": "SONG_SQUARE1",
+  "1.1:36": "BACKSTAGE_HALL_ARROW3",
+  "1.1:37": "BACKSTAGE_HALL_ARROW2",
+  "1.1:38": "BACKSTAGE_HALL_ARROW1",
+  "1.1:39": "TARGET4",
+  "1.1:40": "STEEL_HORSE_LOCK2_3",
+  "1.1:41": "STEEL_HORSE_LOCK2_2",
+  "1.1:42": "STEEL_HORSE_LOCK3_3",
+  "1.1:43": "STEEL_HORSE_LOCK3_2",
+  "1.1:44": "STEEL_HORSE_LOCK3_1",
+  "1.1:45": "STEEL_HORSE_LOCK2_1",
+  "1.1:46": "TARGET5",
+  "1.1:47": "RAMP_HEART_ARROW1",
+  "1.1:48": "RAMP_HEART_ARROW2",
+  "1.1:49": "RAMP_HEART_ARROW3",
+  "1.1:50": "TARGET6",
+  "1.1:51": "HEART_TARGET_ARROW2_3",
+  "1.1:52": "HEART_TARGET_ARROW2_2",
+  "1.1:53": "HEART_TARGET_ARROW2_1",
+  "1.1:54": "HEART_TARGET_ARROW1_3",
+  "1.1:55": "HEART_TARGET_ARROW1_2",
+  "1.1:56": "HEART_TARGET_ARROW1_1",
+  "1.1:57": "DOWN_ARROW_HEAD_LEFT",
+  "1.1:58": "DOWN_ARROW_HEAD_TIP",
+  "1.1:59": "DOWN_ARROW_HEAD_RIGHT",
+  "1.1:60": "DOWN_ARROW_NECK1",
+  "1.1:61": "DOWN_ARROW_NECK2",
+  "1.1:62": "DOWN_ARROW_NECK3",
+  "1.1:63": "GI18",
+  "1.1:64": "GI19",
+  "1.1:65": "GI16",
+  "1.1:66": "GI15",
+  "1.1:67": "GI17",
+  "1.1:68": "ORBIT_RIGHT_ARROW3",
+  "1.1:69": "ORBIT_RIGHT_ARROW2",
+  "1.1:70": "ORBIT_RIGHT_ARROW1",
+  "1.1:71": "DROP_TARGET_RIGHT",
+  "1.1:72": "GI20",
+  "1.1:73": "GI21",
+  "1.1:74": "TARGET8",
+  "1.1:75": "RAMP_RIGHT_ARROW1",
+  "1.1:76": "RAMP_RIGHT_ARROW2",
+  "1.1:77": "RAMP_RIGHT_ARROW3",
+  "1.1:78": "RAMP_RIGHT_SM_ARROW1",
+  "1.1:79": "RAMP_RIGHT_SM_ARROW2",
+  "1.1:80": "RAMP_RIGHT_SM_ARROW3",
+  "1.1:81": "TARGET9",
+  "1.1:82": "ORBIT_RIGHT_LOCK",
+  "1.1:83": "GI22",
+  "1.1:84": "ORBIT_RIGHT_SM_ARROW3",
+  "1.1:85": "ORBIT_RIGHT_SM_ARROW2",
+  "1.1:86": "ORBIT_RIGHT_SM_ARROW1",
+  "1.1:87": "GI08",
+  "1.1:88": "BACKSTAGE_RECT4",
+  "1.1:89": "BACKSTAGE_RECT1",
+  "1.1:90": "BACKSTAGE_RECT2",
+  "1.1:91": "BACKSTAGE_RECT5",
+  "1.1:92": "BACKSTAGE_RECT6",
+  "1.1:93": "BACKSTAGE_RECT3",
+  "1.1:94": "GI14",
+  "1.1:95": "RAMP_STAGE_LEFT_ARROW1",
+  "1.1:96": "RAMP_STAGE_LEFT_ARROW2",
+  "1.1:97": "RAMP_STAGE_LEFT_ARROW3",
+  "1.1:98": "TAG_P_BASE",
+  "1.1:99": "TAG_P_TIP",
+  "1.1:100": "TAG_I_TIP",
+  "1.1:101": "TAG_I_BASE",
+  "1.1:102": "TAG_V_BASE",
+  "1.1:103": "TAG_V_TIP",
+  "1.1:104": "GI09",
+  "1.1:105": "GI10",
+  "1.1:106": "GI12",
+  "1.1:107": "GI11",
+  "1.1:108": "GI13",
+  "1.1:109": "SIGN_N12",
+  "1.1:110": "SIGN_N13",
+  "1.1:111": "SIGN_N5",
+  "1.1:112": "SIGN_N6",
+  "1.1:113": "SIGN_N4",
+  "1.1:114": "SIGN_BO8",
+  "1.1:115": "SIGN_BO7",
+  "1.1:116": "SIGN_BO6",
+  "1.1:117": "SIGN_BO5",
+  "1.1:118": "SIGN_BO4",
+  "1.1:119": "SIGN_BO3",
+  "1.1:120": "SIGN_BO2",
+  "1.1:121": "SIGN_B8",
+  "1.1:122": "SIGN_B7",
+  "1.1:123": "SIGN_B6",
+  "1.1:124": "SIGN_B5",
+  "1.1:125": "SIGN_B4",
+  "1.1:126": "SIGN_B3",
+  "1.1:127": "SIGN_B2",
+  "1.1:128": "SIGN_B1",
+  "1.1:129": "SIGN_B9",
+  "1.1:130": "SIGN_BO1",
+  "1.1:131": "SIGN_BO10",
+  "1.1:132": "SIGN_BO9",
+  "1.1:133": "SIGN_N1",
+  "1.1:134": "SIGN_N2",
+  "1.1:135": "SIGN_N3",
+  "1.1:136": "SIGN_N7",
+  "1.1:137": "SIGN_N11",
+  "1.1:138": "SIGN_N10",
+  "1.1:139": "SIGN_N8",
+  "1.1:140": "SIGN_N9",
+  "1.1:141": "SIGN_J1",
+  "1.1:142": "SIGN_J2",
+  "1.1:143": "SIGN_J3",
+  "1.1:144": "SIGN_J4",
+  "1.1:145": "SIGN_J5",
+  "1.1:146": "SIGN_J6",
+  "1.1:147": "SIGN_JO4",
+  "1.1:148": "SIGN_JO3",
+  "1.1:149": "SIGN_JO2",
+  "1.1:150": "SIGN_JO1",
+  "1.1:151": "SIGN_JO10",
+  "1.1:152": "SIGN_JO9",
+  "1.1:153": "SIGN_JO8",
+  "1.1:154": "SIGN_JO7",
+  "1.1:155": "SIGN_JO5",
+  "1.1:156": "SIGN_JO6",
+  "1.1:157": "SIGN_V2",
+  "1.1:158": "SIGN_V1",
+  "1.1:159": "SIGN_V9",
+  "1.1:160": "SIGN_V8",
+  "1.1:161": "SIGN_V7",
+  "1.1:162": "SIGN_V3",
+  "1.1:163": "SIGN_V4",
+  "1.1:164": "SIGN_V6",
+  "1.1:165": "SIGN_V5",
+  "1.1:166": "SIGN_I1",
+  "1.1:167": "SIGN_I2",
+  "1.1:168": "SIGN_I3",
+  "1.1:169": "SIGN_I4",
+  "1.1:170": "SIGN_I5",
+  "1.1:171": "SPOT_RIGHT_TOP",
+  "1.1:172": "SPOT_RIGHT_RIGHT",
+  "1.1:173": "SPOT_RIGHT_BOTTOM",
+  "1.1:174": "SPOT_RIGHT_LEFT",
+  "1.1:175": "SPOT_LEFT_RIGHT",
+  "1.1:176": "SPOT_LEFT_BOTTOM",
+  "1.1:177": "SPOT_LEFT_LEFT",
+  "1.1:178": "SPOT_LEFT_TOP",
+  "1.1:179": "SPOT_FRONT_RIGHT",
+  "1.1:180": "SPOT_FRONT_BOTTOM",
+  "1.1:181": "SPOT_FRONT_LEFT",
+  "1.1:182": "SPOT_FRONT_TOP",
+  "2.0:0": "HAL_RIGHT1",
+  "2.0:1": "HAL_RIGHT2",
+  "2.0:2": "HAL_RIGHT3",
+  "2.0:3": "HAL_RIGHT4",
+  "2.0:4": "HAL_RIGHT5",
+  "2.0:5": "HAL_RIGHT6",
+  "2.0:6": "HAL_RIGHT7",
+  "2.0:7": "HAL_RIGHT8",
+  "2.0:8": "HAL_RIGHT9",
+  "2.0:9": "HAL_RIGHT10",
+  "2.0:10": "HAL_RIGHT11",
+  "2.0:11": "HAL_RIGHT12",
+  "2.0:12": "HAL_RIGHT13",
+  "2.0:13": "HAL_RIGHT14",
+  "2.0:14": "HAL_RIGHT15",
+  "2.0:15": "HAL_RIGHT16",
+  "2.0:16": "HAL_RIGHT17",
+  "2.0:17": "HAL_RIGHT18",
+  "2.0:18": "HAL_RIGHT19",
+  "2.0:19": "HAL_RIGHT20",
+  "2.0:20": "HAL_RIGHT21",
+  "2.0:21": "HAL_RIGHT22",
+  "2.0:22": "HAL_RIGHT23",
+  "2.0:23": "HAL_RIGHT24",
+  "2.0:24": "HAL_RIGHT25",
+  "2.0:25": "HAL_RIGHT26",
+  "2.0:26": "HAL_RIGHT27",
+  "2.0:27": "HAL_RIGHT28",
+  "2.0:28": "HAL_RIGHT29",
+  "2.0:29": "HAL_RIGHT30",
+  "2.0:30": "HAL_RIGHT31",
+  "2.0:31": "HAL_RIGHT32",
+  "2.0:32": "HAL_RIGHT33",
+  "2.0:33": "HAL_RIGHT34",
+  "2.0:34": "HAL_RIGHT35",
+  "2.0:35": "HAL_RIGHT36",
+  "2.0:36": "HAL_RIGHT37",
+  "2.0:37": "HAL_RIGHT38",
+  "2.0:38": "HAL_RIGHT39",
+  "2.0:39": "HAL_RIGHT40",
+  "2.0:40": "HAL_RIGHT41",
+  "2.0:41": "HAL_RIGHT42",
+  "2.0:42": "HAL_RIGHT43",
+  "2.0:43": "HAL_RIGHT44",
+  "2.0:44": "HAL_RIGHT45",
+  "2.0:45": "HAL_RIGHT46",
+  "2.0:46": "HAL_RIGHT47",
+  "2.0:47": "HAL_RIGHT48",
+  "2.0:48": "HAL_RIGHT49",
+  "2.0:49": "HAL_RIGHT50",
+  "2.0:50": "HAL_RIGHT51",
+  "2.0:51": "HAL_RIGHT52",
+  "2.0:52": "HAL_RIGHT53",
+  "2.0:53": "HAL_RIGHT54",
+  "2.0:54": "HAL_RIGHT55",
+  "2.0:55": "HAL_RIGHT56",
+  "2.0:56": "HAL_RIGHT57",
+  "2.0:57": "HAL_RIGHT58",
+  "2.0:58": "HAL_RIGHT59",
+  "2.0:59": "HAL_RIGHT60",
+  "2.0:60": "HAL_RIGHT61",
+  "2.0:61": "HAL_RIGHT62",
+  "2.0:62": "HAL_RIGHT63",
+  "2.0:63": "HAL_RIGHT64",
+  "2.1:0": "HAL_LEFT1",
+  "2.1:1": "HAL_LEFT2",
+  "2.1:2": "HAL_LEFT3",
+  "2.1:3": "HAL_LEFT4",
+  "2.1:4": "HAL_LEFT5",
+  "2.1:5": "HAL_LEFT6",
+  "2.1:6": "HAL_LEFT7",
+  "2.1:7": "HAL_LEFT8",
+  "2.1:8": "HAL_LEFT9",
+  "2.1:9": "HAL_LEFT10",
+  "2.1:10": "HAL_LEFT11",
+  "2.1:11": "HAL_LEFT12",
+  "2.1:12": "HAL_LEFT13",
+  "2.1:13": "HAL_LEFT14",
+  "2.1:14": "HAL_LEFT15",
+  "2.1:15": "HAL_LEFT16",
+  "2.1:16": "HAL_LEFT17",
+  "2.1:17": "HAL_LEFT18",
+  "2.1:18": "HAL_LEFT19",
+  "2.1:19": "HAL_LEFT20",
+  "2.1:20": "HAL_LEFT21",
+  "2.1:21": "HAL_LEFT22",
+  "2.1:22": "HAL_LEFT23",
+  "2.1:23": "HAL_LEFT24",
+  "2.1:24": "HAL_LEFT25",
+  "2.1:25": "HAL_LEFT26",
+  "2.1:26": "HAL_LEFT27",
+  "2.1:27": "HAL_LEFT28",
+  "2.1:28": "HAL_LEFT29",
+  "2.1:29": "HAL_LEFT30",
+  "2.1:30": "HAL_LEFT31",
+  "2.1:31": "HAL_LEFT32",
+  "2.1:32": "HAL_LEFT33",
+  "2.1:33": "HAL_LEFT34",
+  "2.1:34": "HAL_LEFT35",
+  "2.1:35": "HAL_LEFT36",
+  "2.1:36": "HAL_LEFT37",
+  "2.1:37": "HAL_LEFT38",
+  "2.1:38": "HAL_LEFT39",
+  "2.1:39": "HAL_LEFT40",
+  "2.1:40": "HAL_LEFT41",
+  "2.1:41": "HAL_LEFT42",
+  "2.1:42": "HAL_LEFT43",
+  "2.1:43": "HAL_LEFT44",
+  "2.1:44": "HAL_LEFT45",
+  "2.1:45": "HAL_LEFT46",
+  "2.1:46": "HAL_LEFT47",
+  "2.1:47": "HAL_LEFT48",
+  "2.1:48": "HAL_LEFT49",
+  "2.1:49": "HAL_LEFT50",
+  "2.1:50": "HAL_LEFT51",
+  "2.1:51": "HAL_LEFT52",
+  "2.1:52": "HAL_LEFT53",
+  "2.1:53": "HAL_LEFT54",
+  "2.1:54": "HAL_LEFT55",
+  "2.1:55": "HAL_LEFT56",
+  "2.1:56": "HAL_LEFT57",
+  "2.1:57": "HAL_LEFT58",
+  "2.1:58": "HAL_LEFT59",
+  "2.1:59": "HAL_LEFT60",
+  "2.1:60": "HAL_LEFT61",
+  "2.1:61": "HAL_LEFT62",
+  "2.1:62": "HAL_LEFT63",
+  "2.1:63": "HAL_LEFT64"
+ },
+ "led_boards": [
+  "0.0",
+  "0.1",
+  "1.0",
+  "1.1",
+  "2.0",
+  "2.1"
+ ],
+ "net_coils": {
+  "1.0": 2005,
+  "1.1": 2006,
+  "1.2": 2007,
+  "1.3": 2008,
+  "1.4": 2009,
+  "1.10": 2010,
+  "1.11": 2011,
+  "1.12": 2012,
+  "1.13": 2013,
+  "1.14": 2014,
+  "1.15": 2015,
+  "1.16": 2016,
+  "1.17": 2017,
+  "1.18": 2018,
+  "1.19": 2019,
+  "1.20": 2020,
+  "1.21": 2021,
+  "1.22": 2022,
+  "1.23": 2023,
+  "0.1": 1024,
+  "2.2": 3025
+ }
+}

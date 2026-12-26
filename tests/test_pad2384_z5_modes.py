@@ -141,4 +141,4 @@ def test_every_program_symbol_the_host_takes_is_checked_before_a_write():
     # the first half of the list is Arabian Nights' program, which its own builder knows by a sum of its code
     half = src[src.index("ok = CGR_TAKE(", src.index("ok = CGR_TAKE(") + 1):]
     taken = set(re.findall(r'CGR_TAKE\([^"]*"(\w+)"\)', half))
-    assert len(taken) > 9 and taken <= set(MK.Z5_NEEDS), taken - set(MK.Z5_NEEDS)
+    assert len(taken) > 9 and taken <= set(MK.Z5_NEEDS) | set(MK.Z5_BUILD_NEEDS), taken - set(MK.Z5_NEEDS)

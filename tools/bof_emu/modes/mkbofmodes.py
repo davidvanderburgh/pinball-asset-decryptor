@@ -163,6 +163,8 @@ def pick_coils(names):
 PLACE_SYSTEM = ("attract", "base", "ball_search", "bonus", "tilt_controller", "ball_sw_monitor", "match",
                 "high_score_entry", "guided_tour")
 PLACE_SYSTEM_WHY = "it is part of how the game runs, not a mode played for points"
+#: Bon Jovi plays every ball inside a song, so a ball with its song taken away has no game in it (PAD-2516)
+PLACE_SONG_WHY = "every ball is played inside a song, so the song has to run"
 
 
 def place_never(types):
@@ -176,6 +178,8 @@ def place_never(types):
         kind, prio = (list(tp) + [None, None])[:2]
         if name in PLACE_SYSTEM or kind != 3 or (prio is not None and prio >= 9000):
             out[name] = PLACE_SYSTEM_WHY
+        elif name.startswith("song_"):
+            out[name] = PLACE_SONG_WHY
     return out
 
 
@@ -192,6 +196,8 @@ def make_port(raw, label, title, defaults=None):
     if int(m.get("multiplier") or 1) != 1:
         raise _refused()("the points were measured under a x%s playfield multiplier" % m["multiplier"])
     pulse, hold = pick_coils(raw.get("coil_names") or {})
+    if "coil_hold" in (raw.get("keys_not_here") or ()):      # PAD-2516: Bon Jovi's boards have no held coil
+        hold = []
     out = collections.OrderedDict([
         ("title", title), ("game", game), ("version", ver), ("update_ext", ".fun"), ("engine", "godot"),
         ("maker", "bof"),
@@ -207,7 +213,7 @@ def make_port(raw, label, title, defaults=None):
     out["coils"] = pulse
     out["coil_holds"] = hold
     # PAD-2358: a video mode plays on Labyrinth with the ball in its scoop and the game's coils held back
-    out["keys_not_here"] = sorted(set(raw.get("keys_not_here") or ()) - {"video_mode"})
+    out["keys_not_here"] = sorted(raw.get("keys_not_here") or ())
     never = [s for s in VIDEO_MODE_NEVER.get(game, ()) if s in (raw.get("switches") or ())]
     if never:
         out["video_mode_never"] = never

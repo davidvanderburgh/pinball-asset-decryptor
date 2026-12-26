@@ -361,6 +361,17 @@ class _RunDirIO:
             pass
         return st
 
+    def read_pad(self):
+        """What a controller feels (nodebus.py's PadFeel): {"rules": {coil slot: switch slot}, "kicks": [[n, coil
+        slot]]}, or None: the 2012 home models' responder has no such file."""
+        import json
+        p = self._unc("s1pad.json")
+        try:
+            with open(p, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError, TypeError):
+            return None
+
     def write_injected(self, closed_slots, seq):
         p = self._unc("s1sw.input")
         if not p:

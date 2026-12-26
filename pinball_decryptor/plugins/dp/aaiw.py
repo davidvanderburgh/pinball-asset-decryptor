@@ -91,6 +91,31 @@ def _7z_list(sevenzip, archive):
 # Preferred path: 7-Zip, all local
 # ---------------------------------------------------------------------------
 
+#: PAD-2516: the game program and the machine's start script, kept in the project's opt/ for custom modes (alice.py)
+KEPT = ("opt/pinterface", "opt/run.sh")
+
+
+def keep_program(executor, mounted, output_dir):
+    """:data:`KEPT` out of the game's disk, mounted at *mounted*, into the project."""
+    os.makedirs(os.path.join(output_dir, "opt"), exist_ok=True)
+    for rel in KEPT:
+        cat = executor.popen_binary(f"cat {mounted + '/' + rel!r}")
+        try:
+            data = cat.stdout.read()
+        finally:
+            cat.stdout.close()
+            cat.wait()
+        if data:
+            with open(os.path.join(output_dir, *rel.split("/")), "wb") as out:
+                out.write(data)
+
+
+def movies(folder):
+    """The .mov files under *folder*, as project paths."""
+    return {os.path.relpath(os.path.join(r, f), folder).replace(os.sep, "/")
+            for r, _d, fs in os.walk(folder) for f in fs if f.lower().endswith(".mov")}
+
+
 def _extract_via_7z(sevenzip, img_path, output_dir, log, progress, cancel_cb):
     subtree = GAME_DB["aaiw"]["asset_subtree"].lstrip("/")  # opt/assets/alice
     work = pad_temp.mkdtemp(prefix="pad_aaiw_")
@@ -142,7 +167,7 @@ def _extract_via_7z(sevenzip, img_path, output_dir, log, progress, cancel_cb):
         progress(2, 4, "Extracting assets...")
         log(f"Extracting {subtree} ...", "info")
         assets_tmp = os.path.join(work, "assets")
-        _run_7z([sevenzip, "x", raw_path, subtree, f"-o{assets_tmp}", "-y"])
+        _run_7z([sevenzip, "x", raw_path, subtree, *KEPT, f"-o{assets_tmp}", "-y"])
         os.remove(raw_path)
 
         progress(3, 4, "Finalizing...")
@@ -157,6 +182,11 @@ def _extract_via_7z(sevenzip, img_path, output_dir, log, progress, cancel_cb):
                 shutil.rmtree(dst, ignore_errors=True) if os.path.isdir(dst) \
                     else os.remove(dst)
             shutil.move(os.path.join(src, child), dst)
+        for rel in KEPT:
+            kept = os.path.join(assets_tmp, *rel.split("/"))
+            if os.path.isfile(kept):
+                os.makedirs(os.path.join(output_dir, "opt"), exist_ok=True)
+                shutil.copyfile(kept, os.path.join(output_dir, *rel.split("/")))
 
         n_files = sum(len(fs) for _, _, fs in os.walk(output_dir))
         progress(4, 4, "Done")
@@ -273,6 +303,7 @@ def _extract_via_wsl(img_path, output_dir, executor, log, progress, cancel_cb):
             except OSError:
                 pass
             tar_proc.wait()
+        keep_program(executor, _INNER_MNT, output_dir)
 
         progress(4, 4, "Done")
         log(f"Extracted {n_files} asset file(s).", "success")

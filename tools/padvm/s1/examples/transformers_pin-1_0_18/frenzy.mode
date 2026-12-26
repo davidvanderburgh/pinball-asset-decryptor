@@ -1,0 +1,12 @@
+name = Frenzy
+title = TARGET FRENZY
+start = left_ramp_made
+start_count = 3
+shots = spinner spinner_1 spinner_2 drop_target_1
+points = 100000
+seconds = 20
+complete = 6
+complete_points = 1500000
+sound_start = bg_decepticonbonus_start
+sound_shot = vofx_op_robot_jackpot
+sound_complete = fx_superskillshot

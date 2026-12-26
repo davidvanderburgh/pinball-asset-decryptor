@@ -200,6 +200,8 @@ def test_every_spike1_title_gets_its_table(tmp_path):
     SM = TS.store("s1m")
     for t in SM.titles():
         port = _mk().load_port(t["label"])
+        if port.get("no_page"):                       # Transformers (PAD-2516): no dot display to draw it on
+            continue
         ids = port["switch_ids"]
         assert ids["l_flipper_button"] != ids["r_flipper_button"], t["label"]
         got = padrules.page_h([{"_title": {"handicap": "2 0 -1", "difficulty": "hard", "coop": "teams"}},
@@ -238,7 +240,7 @@ def test_the_others_play_what_title_cfg_says(key):
 # ---------------------------------------------------------------- the app
 def _card(tmp_path, key):
     SM = TS.store(key)
-    label = {"s1m": GOT}.get(key) or SM.titles()[0]["label"]
+    label = {"s1m": GOT, "pgm": "TOTAN"}.get(key) or SM.titles()[0]["label"]
     card = tmp_path / (label + ".iso")
     card.write_bytes(b"x")
     return SM, label, str(card)

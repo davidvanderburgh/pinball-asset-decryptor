@@ -151,10 +151,11 @@ def main(argv):
         io.set(n, False)
     elif cmd == "coin":
         for _ in range(int(args[0]) if args else 1):
+            # the game takes a coin switch held 150 ms for a jam, and a coin that follows too soon too
             io.set(72, True)
-            time.sleep(0.15)
+            time.sleep(0.05)
             io.set(72, False)
-            time.sleep(0.25)
+            time.sleep(0.55)
     elif cmd == "launch":
         io.set(SHOOTER, False)
         io.set(SHOOTER_UPPER, True)

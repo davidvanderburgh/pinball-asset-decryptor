@@ -11,7 +11,8 @@ starts it with `watch.sh` (PAD-2382); its windows and sound are the ones in
 
 | title | image | status (2026-09-30) |
 |---|---|---|
-| Pulp Fiction 1.0.2 | `PulpFiction102Installer.img` | attract, coins, a game, scoring |
+| Pulp Fiction 1.0.2 | `PulpFiction102Installer.img` | attract, coins, a game, scoring, custom modes |
+| Pulp Fiction 1.0.4 | `Pulp Fiction v1.0.4.img` | the same |
 
 The WPC remakes (Medieval Madness, Attack from Mars, Monster Bash) and
 Cactus Canyon are CGC's PinMAME-based program, not this one: `prepare.py`
@@ -104,5 +105,5 @@ The app runs these same scripts in a container there: see
   power-up test logs 4 switch errors and a briefcase motor timeout, and the
   game plays on.
 * **Other builds.** The cabinet hook and the state/credit addresses are
-  pin 1.0.2's; the hook checks the bytes it replaces and leaves any other
+  pin 1.0.2's and 1.0.4's; the hook checks the bytes it replaces and leaves any other
   build alone (its cabinet switches then read open).

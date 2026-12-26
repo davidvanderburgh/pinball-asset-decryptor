@@ -143,7 +143,7 @@ def test_is_ddi_detects_gpt_erofs(tmp_path):
 
 
 def test_bonjovi_status_shown_in_app(tmp_path):
-    """The app must tell users Bon Jovi is extract-only and how to help."""
+    """The app must tell users Bon Jovi is extract and emulate only, and how to help."""
     from pinball_decryptor.plugins.bof.manufacturer import BOFManufacturer
     fun = tmp_path / "bon-jovi_2099.01.01.fun"
     fun.write_bytes(_nested_fun({"BonJovi.x86_64": b"X" * 50}))
@@ -159,17 +159,16 @@ def test_bonjovi_status_shown_in_app(tmp_path):
     assert "help" in rows["How you can help"].lower()
     # No surface should claim editing is a supported, usable feature.
     from pinball_decryptor.plugins.bof.manufacturer import (
-        BONJOVI_BADGE, BONJOVI_EMU)
+        BONJOVI_BADGE)
     assert "edit assets works" not in BONJOVI_BADGE
     blob = (m.extract_input_help() + m.write_install_help()
-            + BONJOVI_BADGE + BONJOVI_EMU)
+            + BONJOVI_BADGE)
     assert "extract and edit" not in blob.lower()
     # a GPG title gets no Bon Jovi section
     assert m.image_info("dune.fun") == []
-    # the emulate guard message exists and names emulation; Bon Jovi is not in
-    # the emulator's title:passphrase list (no key, not emulatable)
-    from pinball_decryptor.plugins.bof.manufacturer import BONJOVI_EMU
-    assert "mulation" in BONJOVI_EMU
+    # it runs in the emulator (PAD-2516), and has no passphrase to hand it
+    assert "Works now" in rows["Emulate"]
+    assert "Try it" in rows["Custom modes"]
     from pinball_decryptor.webui.emulate_bof_core import title_keys
     assert "bonjovi" not in title_keys()
 

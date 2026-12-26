@@ -22,6 +22,11 @@
  * set_dtr/set_rts), and wjwwood THROWS on that failure, which would abort the
  * game.  Those ioctls report success on a tty.
  *
+ * Bon Jovi's boards are on the cabinet's own network instead (bofnet.py).
+ * With $BOFHW_NET set ("127.77.<slot>."), packets to 10.0.11.N go to
+ * $BOFHW_NET + N and the game listens on $BOFHW_NET + 1, so two rigs never
+ * meet and nothing leaves the computer.
+ *
  * No symbol needs a glibc newer than 2.34 (dlsym's version since libdl moved
  * into libc; build.sh proves it), and the game itself needs 2.33, so the .so
  * loads wherever the game does.  stat/stat64 are resolved at run time so a
@@ -29,6 +34,7 @@
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <glob.h>
@@ -36,7 +42,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <netinet/in.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <termios.h>
 #include <unistd.h>
@@ -254,4 +262,74 @@ int ioctl(int fd, unsigned long req, ...) {
         return 0;
     }
     return rc;
+}
+
+/* ------------------------------------------------- Bon Jovi's network boards */
+#define BOARD_NET 0x0a000b00u           /* 10.0.11.0 */
+
+/* The rig's own address ending in `last`, network order; 0 = no BOFHW_NET. */
+static in_addr_t rig_addr(unsigned last) {
+    const char *net = getenv("BOFHW_NET");
+    char text[64];
+    struct in_addr a;
+    if (!net || !*net || snprintf(text, sizeof text, "%s%u", net, last) >= (int)sizeof text ||
+        inet_pton(AF_INET, text, &a) != 1)
+        return 0;
+    return a.s_addr;
+}
+
+/* A copy of `sa` in `buf` with a board's address turned into the rig's, or
+ * `sa` itself.  Both plain IPv4 and IPv4 inside IPv6 (Godot opens either). */
+static const struct sockaddr *map_addr(const struct sockaddr *sa, socklen_t len,
+                                       struct sockaddr_storage *buf, int binding) {
+    in_addr_t *at;
+    in_port_t port;
+    if (!sa || len > sizeof *buf || !getenv("BOFHW_NET"))
+        return sa;
+    memcpy(buf, sa, len);
+    if (sa->sa_family == AF_INET && len >= sizeof(struct sockaddr_in)) {
+        at = &((struct sockaddr_in *)buf)->sin_addr.s_addr;
+        port = ntohs(((struct sockaddr_in *)buf)->sin_port);
+    } else if (sa->sa_family == AF_INET6 && len >= sizeof(struct sockaddr_in6)) {
+        struct in6_addr *six = &((struct sockaddr_in6 *)buf)->sin6_addr;
+        if (binding && IN6_IS_ADDR_UNSPECIFIED(six)) {
+            six->s6_addr[10] = six->s6_addr[11] = 0xff;
+        } else if (!IN6_IS_ADDR_V4MAPPED(six)) {
+            return sa;
+        }
+        at = (in_addr_t *)(void *)&six->s6_addr[12];
+        port = ntohs(((struct sockaddr_in6 *)buf)->sin6_port);
+    } else {
+        return sa;
+    }
+    in_addr_t to = 0;
+    if (binding) {
+        if (*at == 0 && port >= 53000 && port < 53400)
+            to = rig_addr(1);
+    } else if ((ntohl(*at) & 0xffffff00u) == BOARD_NET) {
+        to = rig_addr(ntohl(*at) & 0xffu);
+    }
+    if (!to)
+        return sa;
+    *at = to;
+    return (const struct sockaddr *)buf;
+}
+
+int bind(int fd, const struct sockaddr *sa, socklen_t len) {
+    struct sockaddr_storage buf;
+    REAL(bind);
+    return real_bind(fd, map_addr(sa, len, &buf, 1), len);
+}
+
+int connect(int fd, const struct sockaddr *sa, socklen_t len) {
+    struct sockaddr_storage buf;
+    REAL(connect);
+    return real_connect(fd, map_addr(sa, len, &buf, 0), len);
+}
+
+ssize_t sendto(int fd, const void *data, size_t n, int flags,
+               const struct sockaddr *sa, socklen_t len) {
+    struct sockaddr_storage buf;
+    REAL(sendto);
+    return real_sendto(fd, data, n, flags, map_addr(sa, len, &buf, 0), len);
 }

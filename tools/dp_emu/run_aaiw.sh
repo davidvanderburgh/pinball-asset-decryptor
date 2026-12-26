@@ -16,7 +16,8 @@
 #
 # The game has no simulator of its own: aaiwshim.so (aaiw/aaiwshim.c) is its
 # P-ROC and its input, loaded through the root's /etc/ld.so.preload (its
-# busybox env and sh drop LD_PRELOAD).  AAIW_CLOSED tells the fake board
+# busybox drops an LD_PRELOAD it is handed; one set on the game's own line
+# gets through, which is how custom modes load).  AAIW_CLOSED tells the fake board
 # which switches are closed at boot: every closed-at-rest switch in
 # aaiw/switches.json, plus the balls in the trough.
 set -u
@@ -61,6 +62,7 @@ mountpoint -q "$LOWER" || mount -o ro,loop,noload "$BUILD/root.ext4" "$LOWER" \
 dp_clear_rig || exit 3
 R=$DP_RIG/root
 mkdir -p "$DP_RIG/upper" "$DP_RIG/work" "$R"
+rm -f "$DP_RIG/upper/opt/pad_rules.so"      # an earlier run's modes
 mount -t overlay overlay -o "lowerdir=$LOWER,upperdir=$DP_RIG/upper,workdir=$DP_RIG/work" "$R" \
     || { echo "run_aaiw.sh: cannot build the game's root" >&2; exit 3; }
 mount -t proc proc "$R/proc"
@@ -80,6 +82,13 @@ chown -R "$U:$GID" "$R/opt/eeprom"
 mkdir -p "$R/opt/.pad"
 cp "$SHIM" "$R/opt/.pad/aaiwshim.so"
 echo /opt/.pad/aaiwshim.so > "$R/etc/ld.so.preload"
+# PAD-2516: PADMODES_DIR=<mode folder> plays custom modes, from the library a
+# Write puts beside the game (PADMODES_LIB: another build of it, a trace one).
+if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
+    python3 "$(dirname "$0")/modes/mkaaiwmodes.py" library "$PADMODES_DIR" "$R/opt/pad_rules.so" \
+        ${PADMODES_LIB:+--lib "$PADMODES_LIB"} || exit 3
+    chmod 755 "$R/opt/pad_rules.so"
+fi
 mkfifo -m 666 "$R/tmp/pad_input"
 ln -s "$R/tmp/pad_input" "$DP_RIG/input"
 # The shim's log lives in the root's /opt/.pad, i.e. in the slot's own
@@ -158,7 +167,7 @@ setsid -f chroot --userspec="$U:$GID" "$R" /usr/bin/env -i \
     HOME=/opt PATH=/usr/bin:/bin:/usr/sbin:/sbin DISPLAY="$DISP" $AUDIO_ENV $WIN_ENV \
     DPEMU_FIFO=/tmp/pad_input DPEMU_LOG=/opt/.pad/rig.log DPEMU_LABEL="${PAD_LABEL:-PAD}" \
     AAIW_CLOSED="$CLOSED" \
-    /bin/sh -c 'cd /opt && ./pinterface; echo "exit: $?" >> /opt/.pad/rig.log' \
+    /bin/sh -c 'cd /opt && if [ -f pad_rules.so ]; then LD_PRELOAD=/opt/pad_rules.so ./pinterface; else ./pinterface; fi; echo "exit: $?" >> /opt/.pad/rig.log' \
     < /dev/null > "$DP_RIG/game.out" 2>&1
 
 # Its windows mean it is up.

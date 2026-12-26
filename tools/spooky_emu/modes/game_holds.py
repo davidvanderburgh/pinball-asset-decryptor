@@ -165,7 +165,10 @@ POLICIES = ("hold", "end", "ignore")
 
 #: why a title of an engine (or one title) is not in HOLDS
 WHY_ENGINE = {}
-WHY_GAME = {}
+WHY_GAME = {
+    # PAD-2516: its song modes are how it plays a ball (mkbofmodes.PLACE_SONG_WHY)
+    "bonjovi": "every ball is played inside one of its songs, so its own modes have to run",
+}
 WHY = "this version of the app does not know where its game starts its own modes"
 
 

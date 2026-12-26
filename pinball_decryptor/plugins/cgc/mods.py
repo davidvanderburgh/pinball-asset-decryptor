@@ -148,12 +148,16 @@ def compile_command(cc, out, sources, include_dirs, libs):
 #: in a copy of the folder, with the game's own libraries at ``sysroot``.
 TRY_SCRIPT = "build.cmd"
 TRY_ROM = "rom.txt"
+#: the program build the library is for, on a game that has no ROM file
+#: (Cactus Canyon 1.1.7: tools/cgc_emu/cgcsyms.py BUILDS)
+TRY_BUILD = "program.txt"
 
 
-def write_try(folder, target, sources, include_dirs, rom=""):
+def write_try(folder, target, sources, include_dirs, rom="",
+              build=""):
     """Make *folder*, holding *sources* (relative paths), something the
     emulator can build *target* from: the compat source, the same compile
-    command a Write runs and the ROM the library is for."""
+    command a Write runs and the ROM (or program build) the library is for."""
     compat = "pad_libc_compat.c"
     libs = ["sysroot/lib/%s%s" % ("" if n.startswith("ld-") else
                                   "arm-linux-gnueabihf/", n)
@@ -161,7 +165,7 @@ def write_try(folder, target, sources, include_dirs, rom=""):
     cmd = compile_command(CROSS_CC, target, [*sources, compat],
                           include_dirs, libs)
     for name, text in ((compat, COMPAT_SOURCE), (TRY_SCRIPT, cmd + "\n"),
-                       (TRY_ROM, rom + "\n")):
+                       (TRY_ROM, rom + "\n"), (TRY_BUILD, build + "\n")):
         with open(os.path.join(folder, name), "w", encoding="utf-8",
                   newline="\n") as f:
             f.write(text)

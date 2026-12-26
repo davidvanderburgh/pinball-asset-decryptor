@@ -47,6 +47,7 @@ class App:
         self.host = None
         self.machine = None
         self.stream = None
+        self.telling = False            # tell_coils is on
         self.sound_note = ""
         self.gain, self.muted = 1.0, mute
         self._frame_lock = threading.Lock()
@@ -233,11 +234,46 @@ def run_script(app, script):
             m.release(sw)
 
 
+def pad_line(app, line):
+    """One line of the app's game controller (webui/gamepad_inapp.py, PAD-2528): ``pad sw <switch> <0|1>``,
+    ``pad launch``, ``pad drain``, ``pad pause``, ``pad watch``."""
+    word, m = line.split(), app.machine
+    if word[:1] != ["pad"] or len(word) < 2:
+        return
+    what = word[1]
+    if what == "sw" and len(word) == 4:
+        (m.press if word[3] == "1" else m.release)(_sw(word[2]))
+    elif what == "launch":
+        if (m.game or {}).get("launch") is not None:
+            m.tap("launch", 1000)       # the game's own button; a short tap can fall between two of its looks
+        else:
+            m.plunge()
+    elif what == "drain":
+        m.drain()
+    elif what == "pause":
+        m.paused = not m.paused
+    elif what == "watch":
+        m.hits.clear()
+        if not app.telling:
+            app.telling = True
+            threading.Thread(target=tell_coils, args=(app,), daemon=True, name="pad-coils").start()
+
+
+def tell_coils(app):
+    """Say each coil that fires, for the controller's rumble."""
+    while True:
+        try:
+            while True:
+                say("pad coil " + app.machine.hits.popleft())
+        except IndexError:
+            time.sleep(0.01)
+
+
 def watch_parent(app, host):
-    """Close when the app's pipe closes (its Stop)."""
+    """Do what the app writes down its pipe, and close when it closes (its Stop)."""
     try:
-        while sys.stdin.read(1):
-            pass
+        for line in iter(sys.stdin.readline, ""):
+            pad_line(app, line)
     except (OSError, ValueError):
         pass
     host.quit()

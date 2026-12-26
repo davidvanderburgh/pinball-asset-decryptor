@@ -14,7 +14,7 @@ while the game starts.
 | Labyrinth | 1280x1110 | 0,0 1280x720 | 0,720 1280x390 |
 | Winchester | 3286x768 | 0,0 1366x768 | 1366,0 1920x720 (the reflected one, drawn mirrored; grey below it is the window's background) |
 
-Bon Jovi can't be emulated yet. A title not in the table is cut by its size:
+A title not in the table is cut by its size:
 the bottom 390 rows are the strip, the rest the main display. A hidden run's
 Xvfb was 2560 wide and cut Winchester off; it is 3840 now (shot.sh too).
 

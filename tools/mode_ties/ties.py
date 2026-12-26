@@ -25,7 +25,7 @@ MAX_SHOT_LAMPS = 64          # every runtime's list
 STAGED_KEYS = ("shot_lamps", "shot_lamp_color", "shot_lamp_pattern", "select_buttons", "select_hold")
 #: a switch named like one of these is under a ball at rest: a list opened there keeps the ball until the pick
 _RESTS = re.compile(r"scoop|vuk|saucer|eject|kickout|lockup|hole|sinkhole|lifter", re.I)
-_PASSES = re.compile(r"target|stand|enter|entr|arrow|made|exit|spin|orbit|loop|ramp|lane|trough|shooter|jet|pop|shield|drop", re.I)
+_PASSES = re.compile(r"target|stand|(?<!c)enter|entr|arrow|made|exit|spin|orbit|loop|ramp|lane|trough|shooter|jet|pop|shield|drop", re.I)
 
 
 def words(v):

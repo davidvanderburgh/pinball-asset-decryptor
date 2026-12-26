@@ -1940,15 +1940,20 @@ SEED_FILE = "pad_defaults.seed"              # PAD-2140: default settings, writt
 
 def write_shot_lamps(mode_dir, modes, port):
     """PAD-2493: shotlamps.cfg beside the modes - for each one with light_shots, the inserts the runtime lights
-    ("<file> <colour> <pattern> <lamp> ...").  Made by every check that has the title's port; gone when none asks."""
+    ("<file> <colour> <pattern> <lamp> ..."), and for each on the mode list the start switches a ball rests on
+    ("<file> hold <switch> ...").  Made by every check that has the title's port; gone when none asks."""
     rows = []
     for m in modes:
         _p, color, pattern = TIES.parse_light_shots(m.get("light_shots"))
         lamps = TIES.lit(m, port)[0] if color else []
         if lamps:
             rows.append(" ".join([m["file"], color, pattern] + lamps))
+        if TIES.is_select(m):       # the mode list holds the ball when it opens on a switch the ball rests on
+            rests = [s for s in TIES.words(m.get("start")) if TIES.rests(s)]
+            if rests:
+                rows.append(" ".join([m["file"], "hold"] + rests))
     path = os.path.join(mode_dir, SHOT_LAMPS_CFG)
-    text = "# written by PAD from light_shots\n" + "\n".join(rows) + "\n" if rows else ""
+    text = "# written by PAD from light_shots and starts_on\n" + "\n".join(rows) + "\n" if rows else ""
     old = ""
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as f:

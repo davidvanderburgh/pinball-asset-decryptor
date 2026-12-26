@@ -1263,7 +1263,9 @@ class WritePipeline(BasePipeline):
         if sys.platform == "win32" and (changed or self._remote):
             stage = f"/var/tmp/cgc_edit_{os.getpid()}_{os.urandom(4).hex()}"
             carried = self.carry.packed() if self.carry else None
-            need = 1024 + (sum(os.path.getsize(p) for p in changed.values())
+            # a code mod's library is not built yet (_build_mods, later): it is small
+            need = 1024 + (sum(os.path.getsize(p) for p in changed.values()
+                               if os.path.isfile(p))
                            + (os.path.getsize(carried) if carried else 0)
                            ) // (1024 * 1024)
 
@@ -1963,7 +1965,11 @@ class WritePipeline(BasePipeline):
             if os.path.exists(out):
                 os.remove(out)
             incs = []
-            for d in [os.path.dirname(s) for s in sources] + [mods_root]:
+            dirs = [os.path.dirname(s) for s in sources]
+            # a library folder keeps its headers in include/ (the custom modes)
+            dirs += [d for d in (os.path.join(d, "include") for d in dirs)
+                     if os.path.isdir(d)]
+            for d in dirs + [mods_root]:
                 if x(d) not in incs:
                     incs.append(x(d))
             cmd = M.compile_command(M.CROSS_CC, x(out),

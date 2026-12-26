@@ -174,7 +174,8 @@ def _chicago(cls, SM):
             mk.write_lib(SM.title_dir(label), port, base)
         except mk.Refused as e:
             raise ValueError(str(e)) from None
-        mods.write_try(base, mk.LIB, ["pad_rules.c"], ["include"], port.get("rom", ""))
+        mods.write_try(base, mk.LIB, ["pad_rules.c"], ["include"], port.get("rom", ""),
+                       port.get("build", ""))
         self.window.select_tab("emulate_cgc")
         return bool(emu.launch_file(image, mods_dir=base))
 

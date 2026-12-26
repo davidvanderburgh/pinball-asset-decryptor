@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """cgcsyms.py <program> - give a stripped Chicago Gaming program its names back.
+cgcsyms.py --is <version> <program> - exit 0 when it is that build, 1 when not.
 
 The rig's shim (cgcshim.c) finds the machine I/O it stands in for by the
 program's own symbol table.  Cactus Canyon up to 1.1.5 ships with one; the
@@ -25,9 +26,13 @@ FUNC, OBJECT = 2, 1
 # (address and size of .text, of .data) -> the names the shim asks for:
 #   functions  name: (address, its first instruction)
 #   objects    name: (address, size)
+# and under "modes" the ones custom modes call and are named from (PAD-2516,
+# modes/mkcgcmodes.py).  Those are not given to the rig's copy: the shim takes
+# some of them over when it finds them.
 BUILDS = {
     # Cactus Canyon, Lyman Sheats 1.1.7 (ARM code, glibc 2.38)
     ((0x12058, 0xE6D08), (0x10E000, 0x1821F8)): {
+        "version": "1.1.7",
         "functions": {
             "z5_main": (0x8BC6C, 0xE92D4070),
             "z5_gpio_xfer": (0x88118, 0xE92D4FF0),
@@ -46,6 +51,32 @@ BUILDS = {
             "z5_flash_wms_to_cgc_map": (0x7DF6C8, 1024),
             "z5_sol_wms_to_cgc_map": (0x7DFAC8, 1024),
             "z5_lp_wms_to_cgc_map": (0x7E0008, 1024),
+        },
+        "modes": {
+            "functions": {
+                "z5_sw_get": (0x96AA0, 0xE59F105C),
+                "z5_lamp_override": (0x8B658, 0xE59F302C),
+                "z5_wmsio_sol_assert": (0x98488, 0xE59F2050),
+                "sys_sound_req": (0xB999C, 0xE1A01000),
+                "nvram_read": (0x538F0, 0xE92D4070),
+                "z5_adj_get": (0x7DD14, 0xEA002600),
+                "NVP_get_scores": (0x535A8, 0xE92D4010),
+                "z5_need_override": (0x7DBC8, 0xE59F301C),
+                "z5_spi_need_show_errors": (0x964D8, 0xE59F301C),
+                "game_gameloop": (0x5D0D0, 0xE59F21D4),
+                "game_gameloop_post_flip": (0x5D2F4, 0xE92D4010),
+                "game_gameloop_post_sleep": (0x5D328, 0xE92D4070),
+            },
+            "objects": {
+                "sys": (0x863DB0, 680),
+                "hook_switch_english": (0x285DDC, 292),
+                "hook_lamp_english": (0x2854B8, 260),
+                "hook_lamp_table": (0x28484C, 65),
+                "hook_coil_english": (0x2859F8, 120),
+                "cc_coil_test": (0x284FE8, 372),
+                "hook_sound_table": (0x28F9E0, 12),
+                "hook_sound_table_start": (0x28E068, 6512),
+            },
         },
     },
 }
@@ -74,11 +105,17 @@ def known(d):
     build = BUILDS.get(((text[3], text[5]), (at[".data"][3], at[".data"][5])))
     if not build:
         return None
-    for addr, first in build["functions"].values():
+    for addr, first in [*build["functions"].values(),
+                        *build.get("modes", {"functions": {}})["functions"].values()]:
         off = addr - text[3] + text[4]
         if off + 4 > len(d) or struct.unpack_from("<I", d, off)[0] != first:
             return None
     return build
+
+
+def for_modes(build):
+    """*build* with the names custom modes use beside the shim's."""
+    return {k: {**build[k], **build["modes"][k]} for k in ("functions", "objects")}
 
 
 def with_symbols(d, build):
@@ -108,6 +145,9 @@ def with_symbols(d, build):
 
 
 def main(argv):
+    if len(argv) == 3 and argv[0] == "--is":
+        with open(argv[2], "rb") as f:
+            return 0 if (known(f.read()) or {}).get("version") == argv[1] else 1
     if len(argv) != 1:
         print(__doc__.strip(), file=sys.stderr)
         return 2

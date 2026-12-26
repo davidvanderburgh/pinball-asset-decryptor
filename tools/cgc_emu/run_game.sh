@@ -129,15 +129,16 @@ python3 "$CGC_TOOLS/cgcroms.py" "$ROM" --json > "$CGC_RIG/rom_names.json" &&
 cp "$CGC_SHIM" "$CGC_RIG/cgcshim.so"
 mkfifo "$CGC_RIG/ctl"
 # The mode libraries, copied for the same reason: PAD_MODS's, then the ones the
-# card's own launch.sh (Cactus Canyon: service.sh) puts in LD_PRELOAD
+# card's own launch.sh (Cactus Canyon: service.sh) puts in LD_PRELOAD: video
+# modes from pad_mods/, custom modes from beside the program
 mkdir "$CGC_RIG/mods"
 for f in "${PAD_MODS:-/nonexistent}"/*.so; do [ -f "$f" ] && cp "$f" "$CGC_RIG/mods/"; done
 card_mods() {       # <game folder> <where to>
     local m
     mkdir -p "$2"
     for m in $(cat "$1/launch.sh" "$1/service.sh" 2>/dev/null | grep LD_PRELOAD |
-               grep -o 'pad_mods/[A-Za-z0-9_.-]*\.so' | sort -u); do
-        [ -f "$1/$m" ] && [ ! -f "$2/${m#pad_mods/}" ] && cp "$1/$m" "$2/"
+               grep -oE '(pad_mods/)?pad_[A-Za-z0-9_.-]*\.so' | sort -u); do
+        [ -f "$1/$m" ] && [ ! -f "$2/${m##*/}" ] && cp "$1/$m" "$2/"
     done
 }
 preload_of() {      # <folder of libraries>: the LD_PRELOAD with them in front

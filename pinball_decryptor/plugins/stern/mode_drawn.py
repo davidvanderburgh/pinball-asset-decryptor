@@ -10,6 +10,9 @@ them as it would a scene's nodes (pad_mode_runtime.c "drawn screens"):
 * ``screens @modes.padgfx`` - the "hud" scene a mode asks for is this set;
 * ``drawn <node>=<picture> <x> <y> <words x> <words y> <words scale> <scale> <store> [#rrggbb]`` - a screen
   (positions in tenths of a pixel, scales in thousandths), then ``drawn_words <words>`` - the words it starts with;
+  With ``words_fit`` (PAD-2507) a last number, the widest its words may be in tenths: a longer line is drawn smaller;
+* ``drawn_text <screen> <name> <middle x> <middle y> <size> <widest> [#rrggbb]`` - a second line of words ON a screen
+  (PAD-2507, its timer), blank until the mode's code writes it, drawn while its screen is shown;
 * ``drawn_layer <screen> <node>=<sheet> <x> <y> <stretch x> <stretch y> <sx> <sy> <sw> <sh>`` - a picture ON a
   screen (a meter's level, a fade's step, a menu row's highlight), drawn while its screen is shown, cut from one sheet
   a screen (the runtime has 256 pictures in all).
@@ -107,12 +110,21 @@ def plan(screens):
         wx, wy = s.get("words_at") if s.get("words_at") is not None else (20.0, h + 50.0)
         ws = float(s.get("words_scale", 1.0)) if s.get("words_name") else 0.0
         colour = _hex(s.get("words_rgba")) if ws else ""
-        lines.append("drawn %s=%s %d %d %d %d %d %d 1000%s" % (
+        fit = " %d" % max(1, _num(s["words_fit"], 10)) if ws and s.get("words_fit") else ""
+        lines.append("drawn %s=%s %d %d %d %d %d %d 1000%s%s" % (
             name, picture(art), _num(s.get("x", 360.0), 10), _num(s.get("y", 200.0), 10), _num(wx, 10), _num(wy, 10),
-            _num(ws, 1000), _num(s.get("scale", 1.0), 1000), " " + colour if colour else ""))
+            _num(ws, 1000), _num(s.get("scale", 1.0), 1000), " " + colour if colour else "", fit))
         words = " ".join(str(s.get("words") or "").split())[:WORDS_MAX]
         if ws and words:
             lines.append("drawn_words " + words)
+        for t in s.get("texts") or ():
+            if len(str(t["name"])) > NAME_MAX:
+                raise DrawnError("the timer %s has a name longer than %d letters - give the mode a shorter folder name"
+                                 % (t["name"], NAME_MAX))
+            colour = _hex(t.get("rgba"))
+            lines.append("drawn_text %s %s %d %d %d %d%s" % (
+                name, t["name"], _num(t["x"], 10), _num(t["y"], 10), max(1, _num(t["size"], 10)),
+                max(1, _num(t["fit"], 10)), " " + colour if colour else ""))
         for sheet, parts in _sheets(s.get("layers") or ()):
             sheet_name = picture(sheet)
             for lay, sx, sy, w, hh in parts:

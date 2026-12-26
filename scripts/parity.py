@@ -273,6 +273,7 @@ CORE_ROWS = [
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
     ("Music modes", _music_modes),
     ("Cut a mode's video and sounds from a film", _mode_tool("film_modes")),   # PAD-2485 every maker whose modes play files
+    ("Place a mode's screen where you want it", _mode_tool("screen_layout")),   # PAD-2507 every maker whose modes draw one
     ("Save and load modes as a file", _mode_tool("mode_files")),       # PAD-2485 every maker with modes
     ("Copy a mode to another game", _mode_tool("mode_files")),         # PAD-2485
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB, PAD-2357 BoF, AP, DP
@@ -410,6 +411,8 @@ CANT = [
     ("Cut a mode's video and sounds from a film", {"CGC", "Pedretti", "Spike 1"},
      "their modes play the game's own sounds and show no pictures or videos, so there is nothing to put a cut in "
      "(PAD-2485)"),
+    ("Place a mode's screen where you want it", {"CGC", "Pedretti", "Spike 1"},
+     "their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
     ("Service Menu", {"CGC", "Pedretti"},

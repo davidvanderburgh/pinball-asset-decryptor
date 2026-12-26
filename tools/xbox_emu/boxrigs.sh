@@ -35,6 +35,13 @@ box_rig() {
     BOX=$R_ROOT/box$s
     R_SAVES=$R_ROOT/saves
 }
+box_holder() {              # <rig>[,<rig>...] <title/slot>: the rig that has this save
+    local r
+    for r in ${1//,/ }; do
+        (box_rig "$r" && [ -d "$R_SAVES/${2:-.}" ]) && { echo "$r"; return; }
+    done
+    echo "${1%%,*}"
+}
 box_kept() {                # <title>
     case "$R_RIG" in
         bof) echo "$R_ROOT/home/$1" ;;

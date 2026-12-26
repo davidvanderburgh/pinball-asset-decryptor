@@ -29,6 +29,7 @@ from .. import macbox
 from ...plugins.bof.boot_steps import BofBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, load_audio_ctl,
                                   windows_python)
+from ..box_saves import BoxSavesMixin
 from .base import TabService, rpc
 from .emulate import physical
 
@@ -104,7 +105,7 @@ CELLS = (
 )
 
 
-class EmulateBoFTab(RigTabMixin, TabService):
+class EmulateBoFTab(BoxSavesMixin, RigTabMixin, TabService):
     ns = "emulate_bof"
     key = "Emulate BoF"
     label = "Emulate"
@@ -117,6 +118,15 @@ class EmulateBoFTab(RigTabMixin, TabService):
     POLL_MS = bof.POLL_MS
     POLL_IDLE_MS = bof.POLL_IDLE_MS
     POLL_FIRST_MS = bof.POLL_FIRST_MS
+
+    # save states (webui/box_saves.py)
+    SLOTS_LOG = "BoF"
+    BOX_RIGS = "bof"
+    SAVES_LIVE_SOUND = False
+    _box_core = bof
+
+    def _slot_game(self, game):
+        return bof.title_name(game)
 
     def __init__(self, window):
         super().__init__(window)
@@ -140,6 +150,7 @@ class EmulateBoFTab(RigTabMixin, TabService):
                     "a Mac. It does not run on a Linux computer.")
         else:
             note = ""
+        self._init_box_saves()
         self.set(intro=INTRO, fun_tip=FUN_TIP, sound_tip=SOUND_TIP,
                  switches_tip=SWITCHES_TIP,
                  platform=sys.platform, rig_ok=ok,
@@ -325,7 +336,8 @@ class EmulateBoFTab(RigTabMixin, TabService):
         try:
             self._sw_proc = subprocess.Popen(
                 cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                creationflags=_rig.CREATE_FLAGS)
+                creationflags=_rig.CREATE_FLAGS,
+                env=self._window_env())
             return True
         except Exception as exc:                           # noqa: BLE001
             self._sw_proc = None
@@ -537,7 +549,7 @@ class EmulateBoFTab(RigTabMixin, TabService):
                         env=["BOF_KEYS=" + bof.title_keys(),
                              "PAD_VISIBLE=1",
                              "PAD_AUDIO=%d" % (0 if muted else 1)]
-                        + split_env
+                        + split_env + self._saves_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800, on_line=self._split_line)
                 if self._cancelling:
@@ -616,7 +628,7 @@ class EmulateBoFTab(RigTabMixin, TabService):
     # polling
     # ------------------------------------------------------------------
     def _read_status(self):
-        return self._run_status(bof.rig_cmd("status.sh"))
+        return self._box_status()
 
     def _footer_from_info(self):
         if self._last_up:
@@ -663,10 +675,13 @@ class EmulateBoFTab(RigTabMixin, TabService):
         kw["go_busy"] = self._go_busy
         kw["starting"] = self._starting
         self.set(**kw)
+        self._slots_follow(info)
+
 
     # ------------------------------------------------------------------
     # app quit
     # ------------------------------------------------------------------
+
     def emulate_shutdown(self):
         """App-quit hook: stop the game this app started (bounded), and
         nothing else - a run it merely saw is somebody else's."""

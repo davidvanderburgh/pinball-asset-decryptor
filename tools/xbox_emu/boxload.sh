@@ -1,5 +1,5 @@
 #!/bin/bash
-# boxload.sh <rig> <title>/<slot> - load a saved game in place of the running
+# boxload.sh <rig>[,<rig>] <title>/<slot> - load a saved game in place of the running
 # one, or with none running (PAD-2523).  Root.
 #
 # The save is unpacked first: one that will not unpack leaves the game playing.
@@ -8,11 +8,11 @@
 # (or it was made on another rig slot).
 set -u
 . "$(dirname "$0")/boxrigs.sh"
-box_rig "${1:-}" || exit 2
+RIGS=${1:-} REF=${2:-}
+box_rig "$(box_holder "$RIGS" "$REF")" || exit 2
 . "$XBOX_TOOLS/../rigboard.sh"
 [ "$(id -u)" = 0 ] || { echo "boxload.sh: run as root" >&2; exit 2; }
 CRIU=$(box_criu) || { echo "This PC's runtime has no criu, which save states need."; exit 1; }
-REF=${2:-}
 case "$REF" in *..*|*/*/*|/*|*/|*[!A-Za-z0-9_./-]*|"") echo "Bad save name '$REF'"; exit 2 ;; */*) ;;
     *) echo "Bad save name '$REF'"; exit 2 ;; esac
 D=$R_SAVES/$REF
@@ -33,7 +33,9 @@ zstd -d -q -c "$D/slot.tar.zst" | tar -C "$L" -xf -
 VISIBLE=$(rigboard_visible)
 AUDIO=$(rigboard_audio "$VISIBLE" "${PAD_AUDIO:-0}")
 box_kill
-bash "$XBOX_TOOLS/../$R_DIR/killgame.sh" > /dev/null 2>&1
+for r in ${RIGS//,/ }; do               # (a maker with two rigs plays one game at a time)
+    bash "$XBOX_TOOLS/../${r}_emu/killgame.sh" > /dev/null 2>&1
+done
 rm -rf "$BOX"
 while IFS= read -r d; do
     case "/$d" in "$R_ROOT"/*|/var/tmp/pad_*) rm -rf "/${d:?}" ;; esac

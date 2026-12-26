@@ -47,6 +47,7 @@ from ...plugins.pb.boot_steps import PbBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
+from ..box_saves import BoxSavesMixin
 from .base import TabService, rpc
 
 INTRO = ("Run a Pinball Brothers game on this PC. Supported: %s. The "
@@ -91,7 +92,7 @@ CELLS = (
 )
 
 
-class EmulatePBTab(RigTabMixin, TabService):
+class EmulatePBTab(BoxSavesMixin, RigTabMixin, TabService):
     ns = "emulate_pb"
     key = "Emulate PB"
     label = "Emulate"
@@ -104,6 +105,18 @@ class EmulatePBTab(RigTabMixin, TabService):
     POLL_MS = pb.POLL_MS
     POLL_IDLE_MS = pb.POLL_IDLE_MS
     POLL_FIRST_MS = pb.POLL_FIRST_MS
+
+    # save states (webui/box_saves.py)
+    SLOTS_LOG = "PB"
+    BOX_RIGS = "pb,pbio"
+    _box_core = pb
+
+    def _slots_rig(self, args):
+        return self._kind if args[0] == self.SLOTS_SAVE else self.BOX_RIGS
+
+    def _before_load(self, ref):
+        # the status poll follows the rig the saved game runs on
+        self._kind = "pb" if ref.lower().startswith("predator") else "pbio"
 
     def __init__(self, window):
         super().__init__(window)
@@ -133,6 +146,7 @@ class EmulatePBTab(RigTabMixin, TabService):
                     "a Mac. It does not run on a Linux computer.")
         else:
             note = ""
+        self._init_box_saves()
         self.set(intro=INTRO, file_tip=FILE_TIP, volume_tip=VOLUME_TIP,
                  switches_tip=SWITCHES_TIP, supported=pb.supported_names(),
                  pending=PENDING, pending_note=PENDING_NOTE, title_note="",
@@ -573,7 +587,8 @@ class EmulatePBTab(RigTabMixin, TabService):
         try:
             self._sw_proc = subprocess.Popen(
                 cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, creationflags=_rig.CREATE_FLAGS)
+                stderr=subprocess.DEVNULL, creationflags=_rig.CREATE_FLAGS,
+                env=self._window_env())
             return True
         except Exception as exc:                           # noqa: BLE001
             self._sw_proc = None
@@ -666,7 +681,7 @@ class EmulatePBTab(RigTabMixin, TabService):
                      "update - a few minutes")
         # the rig board names the run by its title (PAD-296)
         env += (["PAD_TITLE=%s" % title] + rigslot.board_env()
-                + rigslot.quiet_env())
+                + rigslot.quiet_env() + self._saves_env())
         vm_dir, self._vm_dir = getattr(self, "_vm_dir", ""), ""
         if vm_dir and os.path.isdir(vm_dir):            # PAD-2032: the Modes tab's Try it
             env.append("PADVM_DIR=%s" % _rig.wsl_path(vm_dir))
@@ -741,7 +756,7 @@ class EmulatePBTab(RigTabMixin, TabService):
     # ------------------------------------------------------------------
     def _read_status(self):
         kind = self._poll_kind()
-        info = self._run_status(pb.rig_cmd("status.sh", kind=kind))
+        info = self._box_status(kind=kind)
         info["_kind"] = kind
         # the app's own Linux, for the setup notice: on this worker, since a
         # cold answer costs wsl.exe calls (cached after that)
@@ -814,10 +829,13 @@ class EmulatePBTab(RigTabMixin, TabService):
         kw["go_busy"] = self._go_busy
         kw["starting"] = self._starting
         self.set(**kw)
+        self._slots_follow(info)
+
 
     # ------------------------------------------------------------------
     # app quit
     # ------------------------------------------------------------------
+
     def emulate_shutdown(self):
         """App-quit hook: stop the game this app started (bounded), and
         nothing else - a run it merely saw is somebody else's."""

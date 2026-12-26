@@ -6,6 +6,7 @@
 import { html, PageHead, Card, Button, PathField, Chip, Note, Check, call } from "../core/ui.js";
 import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
+import { SaveStates } from "../core/savestates.js";
 import { StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
 
 export const css = true;
@@ -44,6 +45,7 @@ export default function EmulateDP() {
           <span class="small muted">${s.zip_tip}</span>
         <//>
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
+        ${s.save_states ? html`<${SaveStates} ns="emulate_dp" s=${s} />` : null}
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns="emulate_dp" s=${s} />

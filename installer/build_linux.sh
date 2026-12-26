@@ -92,6 +92,7 @@ pyinstaller \
     --add-data "$ROOT_DIR/tools/cgc_emu:tools/cgc_emu" \
     --add-data "$ROOT_DIR/tools/cgcpf_emu:tools/cgcpf_emu" \
     --add-data "$ROOT_DIR/tools/pedretti_emu:tools/pedretti_emu" \
+    --add-data "$ROOT_DIR/tools/xbox_emu:tools/xbox_emu" \
     --add-data "$ROOT_DIR/tools/padvm:tools/padvm" \
     --add-data "$ROOT_DIR/tools/pinheck_emu:tools/pinheck_emu" \
     --add-data "$ROOT_DIR/tools/spike1_emu:tools/spike1_emu" \

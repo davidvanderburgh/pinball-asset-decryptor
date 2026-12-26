@@ -449,7 +449,7 @@ def _parse(binary_path, binary):
 
 
 def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None,
-            adds=None):
+            adds=None, drop=None):
     """Write a new binary with ``substitutions`` applied, of any size.
 
     ``substitutions``: dict ``{ofs: new_bytes}`` keyed by the entry's
@@ -457,12 +457,15 @@ def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None,
     the dict keep their original bytes; everything physically after a
     grown/shrunk file is shifted and its directory ``ofs`` updated.
     ``adds`` (PAD-2125): ``{pck path (str, no res://): bytes}``, new files
-    put after the pack's own, each with a new directory entry."""
+    put after the pack's own, each with a new directory entry.
+    ``drop`` (PAD-2498): the ``praw`` of entries to take out, their data
+    with them; the same path may come back in ``adds``."""
     def _log(m, s="info"):
         if log_cb:
             log_cb(m, s)
 
     pck_off, base, dir_off = pckdir.pck_off, pckdir.base, pckdir.dir_off
+    drop = frozenset(drop or ())
     # subs sorted by physical offset, with (ofs, old_size, new_bytes)
     by_ofs = {e["ofs"]: e for e in pckdir.entries}
     subs = []
@@ -470,7 +473,11 @@ def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None,
         e = by_ofs.get(ofs)
         if e is None:
             continue
+        if e["praw"] in drop:
+            continue
         subs.append((ofs, e["size"], new_bytes))
+    subs += [(e["ofs"], e["size"], b"") for e in pckdir.entries
+             if e["praw"] in drop and e["size"]]
     subs.sort()
     deltas = [(ofs, len(nb) - osz) for ofs, osz, nb in subs]
     total_delta = sum(d for _, d in deltas)
@@ -483,6 +490,8 @@ def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None,
     new_size_by_ofs = {ofs: len(nb) for ofs, _osz, nb in subs}
     new_entries = []
     for e in pckdir.entries:
+        if e["praw"] in drop:
+            continue
         ne = dict(e)
         if e["ofs"] in new_size_by_ofs:
             ne["size"] = new_size_by_ofs[e["ofs"]]
@@ -494,7 +503,8 @@ def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None,
     data_end = (dir_off if pckdir.version != 2 else pckdir.pck_size) \
         - base + total_delta
     add_blobs = []
-    have = set(pckdir.by_path())
+    have = {p.rstrip(b"\x00") for p in
+            (e["praw"] for e in pckdir.entries if e["praw"] not in drop)}
     # the new paths written the way the pack writes its own
     res = any(k.startswith(b"res://") for k in have)
     for path, data in sorted((adds or {}).items()):

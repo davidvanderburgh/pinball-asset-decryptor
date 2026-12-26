@@ -380,7 +380,7 @@ def test_copy_out_checks_the_md5(tmp_path):
 
 
 def test_titles_not_read_yet_are_refused_by_name(tmp_path):
-    for name, why in (("dune.fun", "Python script"), ("winchester.fun", "no startup scripts"),
+    for name, why in (("dune.fun", "one game program and nothing else"), ("winchester.fun", "no startup scripts"),
                       ("bon-jovi_2026.10.01.fun", "signed disk image")):
         p = tmp_path / name
         p.write_bytes(b"x")

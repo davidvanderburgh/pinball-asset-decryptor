@@ -248,7 +248,7 @@ _SUBSTITUTABLE_EXTS = (".sample", ".ctex", ".oggvorbisstr", ".ogv")
 
 def _pack_via_directory(original_binary, pckdir, modified_pck_dir,
                         output_binary, changed_pck, _log, cancel_cb,
-                        progress_cb, extra=None, project=None):
+                        progress_cb, extra=None, project=None, modes=None):
     """Directory-aware repack: substitute edited imported files (any size)
     and rewrite the PCK directory so every entry's absolute offset stays
     correct.  This is what lets a longer replacement boot — the engine
@@ -327,12 +327,16 @@ def _pack_via_directory(original_binary, pckdir, modified_pck_dir,
         subs[entry["ofs"]] = new_bytes
         _log(f"  replace {key} {entry['size']} -> {len(new_bytes)} bytes")
 
+    drop = set()
+    if modes is not None:
+        _put_modes(original_binary, pckdir, subs, adds, drop, modes, _log)
+
     _log(f"Directory repack: {n_replaced} substitution(s) across "
          f"{pckdir.file_count} entries "
          f"({'encrypted' if pckdir.encrypted else 'plaintext'} directory).")
     stats = pck_directory.rewrite(pckdir, subs, output_binary,
                                   log_cb=_log, progress_cb=progress_cb,
-                                  adds=adds or None)
+                                  adds=adds or None, drop=drop)
     return {
         "files_total": pckdir.file_count,
         "files_replaced": n_replaced,
@@ -343,13 +347,58 @@ def _pack_via_directory(original_binary, pckdir, modified_pck_dir,
     }
 
 
+def _put_modes(original_binary, pckdir, subs, adds, drop, modes, _log):
+    """PAD-2498: the custom modes in the pack: ``modes`` (mkbofmodes.
+    pack_adds) into ``adds``, the ones an earlier build of PAD's put there
+    into ``drop``, and our line in or out of the pack's override.cfg.  An
+    empty ``modes`` takes the old ones out."""
+    from . import custom_modes
+    mk = custom_modes.mk()
+    prefix = (mk.PACK_DIR + "/").encode()
+
+    def bare(e):
+        name = e["praw"].rstrip(b"\x00")
+        return name[6:] if name.startswith(b"res://") else name
+
+    names = {bare(e): e for e in pckdir.entries}
+    if prefix + mk.BOOT.encode() in names:           # only a folder PAD made
+        old = [e for n, e in names.items() if n.startswith(prefix)]
+        drop.update(e["praw"] for e in old)
+        for e in old:
+            subs.pop(e["ofs"], None)
+        if not modes:
+            _log("The custom modes this update had are taken out.")
+    adds.update(modes)
+
+    entry = names.get(mk.OVERRIDE.encode())
+    if mk.OVERRIDE in adds:                          # the Godot project's own
+        was = adds.pop(mk.OVERRIDE)
+    elif entry is None:
+        was = b""
+    elif entry["ofs"] in subs:
+        was = subs.pop(entry["ofs"])
+    else:
+        with open(original_binary, "rb") as f:
+            f.seek(pckdir.pck_off + pckdir.base + entry["ofs"])
+            was = f.read(entry["size"])
+    if entry is not None:
+        drop.add(entry["praw"])
+    text = mk.merge_override(was.decode("utf-8", "replace"), bool(modes))
+    if text:
+        adds[mk.OVERRIDE] = text.encode("utf-8")
+    if modes:
+        _log(f"Custom modes: {len(modes)} file(s) go into the game program.")
+
+
 def pack_pck(original_binary, modified_pck_dir, output_binary,
              log_cb=None, cancel_cb=None, progress_cb=None, changed_pck=None,
-             extra=None, project=None):
+             extra=None, project=None, modes=None):
     """Repack the PCK section of ``original_binary`` using whatever's
     in ``modified_pck_dir`` (mirror of the extractor's output tree).
     ``project`` (PAD-2125): ``({path: bytes}, {path: bytes})``, the Godot
     project's built files that replace entries and that are new.
+    ``modes`` (PAD-2498): ``{path: bytes}``, the custom modes' files; ``{}``
+    takes out the ones an earlier build put there, None leaves the pack's.
 
     Files that don't appear in ``modified_pck_dir`` retain their
     original bytes.  Files that do are substituted in place.  The
@@ -383,7 +432,11 @@ def pack_pck(original_binary, modified_pck_dir, output_binary,
         return _pack_via_directory(
             original_binary, pckdir, modified_pck_dir, output_binary,
             changed_pck, _log, cancel_cb, progress_cb, extra=extra,
-            project=project)
+            project=project, modes=modes)
+    if modes:
+        raise PackerError(
+            "this game's pack has no file list PAD can read, so the custom "
+            "modes can't go into it")
     if project:
         raise PackerError(
             "this game's pack has no file list PAD can read, so the Godot "

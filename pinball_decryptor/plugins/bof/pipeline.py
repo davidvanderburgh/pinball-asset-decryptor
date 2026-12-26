@@ -1324,15 +1324,60 @@ class ModifyPipeline(_BasePipeline):
         # PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
         # from the Default Settings tab (app._hand_default_settings)
         self.default_settings = None
+        self._modes_said = ""      # the finish message's line about the modes
 
-    def _modes_folder(self):
-        """PAD-2359: the title's custom modes, checked, in a folder beside the update: this game takes modes only from
-        a Multi-boot card.  -> the finish message's lines about them, or ""."""
+    def _modes_label(self):
+        """The title whose custom modes this Write carries, or "", with the project's clips and sounds brought into
+        its folder."""
         from ...core import staged_modes
         from .. import mode_extras
         from . import custom_modes as CM
         label = staged_modes.label_for(CM, self.original_fun, self.assets_dir)
         mode_extras.sync("bof", label, self.assets_dir, log=self._log)
+        return label
+
+    def _modes_for_pack(self, binary_wsl):
+        """PAD-2498: the custom modes that go inside the game program (Dune, Winchester): ``{pack path: bytes}``,
+        ``{}`` when there are none but the update picked has some of an earlier build's to take out, or None when the
+        program's own are left as they are."""
+        from ...core import staged_modes
+        from . import custom_modes as CM
+        self._modes_said = ""
+        label = self._modes_label()
+        if CM.route(label) != "update":
+            return None
+        if staged_modes.anything(CM, label):
+            scratch = pad_temp.mkdtemp(prefix="pad_bof_modes_")
+            try:
+                if not self._detect_pck_directory(binary_wsl):
+                    raise ValueError("this build of the game has no file list PAD can add to")
+                folder = staged_modes.pack_folder(CM, label, scratch, log=self._log)
+                adds = CM.pack_adds(label, scratch, folder=folder)
+                what = staged_modes.carries(CM, label)
+                self._log("From the Modes tab, into this update: %s." % what, "success")
+                self._modes_said = "\n\nThe update carries %s." % what
+                return adds
+            except Exception as e:                      # noqa: BLE001 - the rest of the update still goes
+                said = "Your custom modes were left out: %s" % e
+                self._log(said, "warning")
+                self._modes_said = "\n\n" + said
+            finally:
+                shutil.rmtree(scratch, ignore_errors=True)
+        try:
+            self.executor.run(f"LC_ALL=C grep -qaF 'PADBOOT: no custom modes' {binary_wsl!r}", timeout=600)
+        except CommandError:
+            return None
+        return {}
+
+    def _modes_folder(self):
+        """PAD-2359: the title's custom modes, checked, in a folder beside the update, for a game that takes them only
+        from a Multi-boot card (Labyrinth).  -> the finish message's lines about them, or "".  On the other games they
+        are in the update already (:meth:`_modes_for_pack`), and this says so."""
+        from ...core import staged_modes
+        from . import custom_modes as CM
+        label = self._modes_label()
+        if CM.route(label) == "update":
+            return self._modes_said
         if not label or not staged_modes.anything(CM, label):
             return ""
         out = CM.default_out(label, os.path.dirname(os.path.abspath(self.output_fun_path)))
@@ -1581,7 +1626,7 @@ class ModifyPipeline(_BasePipeline):
                            self._log)
 
     def _may_pack_binary(self, binary_wsl, pck_dir, changed_pck,
-                         project_todo=None):
+                         project_todo=None, modes=None):
         """Use our native may_packer to replace the modified files
         directly inside a BOF May 2026+ binary, in place via the
         executor's filesystem.
@@ -1656,7 +1701,7 @@ class ModifyPipeline(_BasePipeline):
                              cancel_cb=lambda: self._cancelled,
                              progress_cb=self._bp,
                              changed_pck=changed_pck, extra=baked,
-                             project=project)
+                             project=project, modes=modes)
             self._check_cancel()
             self._log(
                 f"  Replaced {stats['files_replaced']} files "
@@ -2329,6 +2374,7 @@ class ModifyPipeline(_BasePipeline):
             self._log(f"Godot project: {n} changed file(s) since Extract.",
                       "info")
 
+        modes = self._modes_for_pack(binary_wsl)
         want_defaults = self._wants_defaults()
         if want_defaults and not changed_pck and not (
                 self._detect_may_format(binary_wsl)
@@ -2337,7 +2383,8 @@ class ModifyPipeline(_BasePipeline):
                       "default settings can't be written into it.", "warning")
             want_defaults = False
             self.default_settings = None    # not in this build (app._on_done)
-        if changed_pck or want_defaults or project_todo:
+        if changed_pck or want_defaults or project_todo \
+                or modes is not None:
             if changed_pck:
                 self._log(f"Found {len(changed_pck)} modified source file(s):", "info")
                 for f in changed_pck[:20]:
@@ -2402,7 +2449,7 @@ class ModifyPipeline(_BasePipeline):
                           "info")
                 self._set_band(33, 78)   # native pack owns 33–78%
                 self._may_pack_binary(binary_wsl, pck_dir, changed_pck,
-                                      project_todo)
+                                      project_todo, modes)
                 # may_packer preserves the GBOF magic natively, so no
                 # post-patch magic restore is needed.
             else:
@@ -2593,9 +2640,9 @@ class ModifyPipeline(_BasePipeline):
         self._bp(100, 100, "Done.")
         self._log("Cleanup complete.", "success")
 
-        modes = self._modes_folder()
+        modes_said = self._modes_folder()
         self._done(True,
             f"{game_info['display']} re-packed successfully.\n\n"
             f"Output: {self.output_fun_path}\n\n"
             f"Copy this .fun file to a USB drive (FAT32) and insert it "
-            f"into the machine to install the update." + modes)
+            f"into the machine to install the update." + modes_said)

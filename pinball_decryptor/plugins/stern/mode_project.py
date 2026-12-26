@@ -451,6 +451,12 @@ MACHINE_HARDWARE = {
     "uncanny_xmen_pro": ("magnet", "coils", "shaker"),
     "venom_le": ("scoop", "coils", "shaker"),
     "venom_pro": ("scoop", "coils", "shaker"),
+    "ac_dc_remastered": ("magnet", "scoop", "coils", "shaker"),   # Spike 3, off its device table (PAD-2506)
+    "fallout_le": ("magnet", "scoop", "coils", "shaker"),   # Spike 3, off its device table (PAD-2506)
+    "pokemon_le": ("magnet", "scoop", "coils", "shaker"),   # Spike 3, off its device table (PAD-2506)
+    "pokemon_pro": ("scoop", "coils", "shaker"),   # Spike 3, off its device table (PAD-2506)
+    "transformers_mtmte_le": ("scoop", "coils", "shaker"),   # Spike 3, off its device table (PAD-2506)
+    "walking_dead_remastered_le": ("magnet", "scoop", "coils", "shaker"),   # Spike 3, off its device table (PAD-2506)
 }
 
 
@@ -1284,6 +1290,7 @@ HOLD_PROVEN = frozenset({
     "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Chewie 4 (70) asked for while ours ran: did not start, held off
     "pokemon_pro-0.88/spike3",           # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Story Squirtle 1 did not start
     "star_wars_2025_pro-0.98/spike3",    # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Chewie 4 did not start
+    "walking_dead_remastered_le-0.95/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Riot did not start
 })
 
 
@@ -1401,6 +1408,7 @@ PLACE_PROVEN = frozenset({
     "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Sarlacc Escape (60): ours ran in its place and counted as it
     "pokemon_pro-0.88/spike3",           # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): ours in place of rule 26
     "star_wars_2025_pro-0.98/spike3",    # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): ours in place of rule 60
+    "walking_dead_remastered_le-0.95/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): a mode of ours in a game mode's place
 })
 #: PAD-710: what counting as the game's mode needs: the game's own mode framework (mode_framework.py)
 PLACE_COUNT_NEEDS = (("mode_player",), (), ("mode_slot_stop", "mode_stopped_at"))
@@ -1588,6 +1596,7 @@ DONE_PROVEN = frozenset({
     "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Sarlacc Escape (60) completed: a mode waiting for it began
     "pokemon_pro-0.88/spike3",           # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): started after 1 completed
     "star_wars_2025_pro-0.98/spike3",    # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): started after 1 completed
+    "walking_dead_remastered_le-0.95/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): started after 1 completed
 })
 #: PAD-747: the ids of a plain-C build's modes with books and no start (pad_mode_runtime.c's DONE_EXTRA + n), at most
 DONE_EXTRA, DONE_EXTRA_MAX = 128, 128
@@ -1705,6 +1714,8 @@ WITH_PROVEN = frozenset({
     "star_wars_elg-1.10/spike3",         # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): 2026-12-26 rulesproof.sh (rig, hidden, muted): Orbits held off, placed, counted, run beside and ended with
     "pokemon_pro-0.88/spike3",           # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): beside Story Squirtle 1, ended with it
     "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): beside Falcon Lightspeed, ended with it
+    "walking_dead_remastered_le-0.95/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Riot, ended with it
+    "fallout_le-0.83/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): rule 9, Radaway Hurry Up, start and end
 })
 
 
@@ -2193,6 +2204,7 @@ WIZARDS_PROVEN = frozenset({
     "elvira3-1.13",   # House Party started (+0x32, 4 balls, the House lit up); They Came From Space waited
     "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Not A Jedi Yet handed over by a shot: started for player 1 by its own start
     "star_wars_2025_pro-0.98/spike3",    # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Not A Jedi Yet handed over
+    "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Encore
 })
 #: how a mode hands one over: lit for the game's start shot, or started at once
 WIZARD_HOW = ("light", "start")

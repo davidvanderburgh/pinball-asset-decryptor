@@ -526,6 +526,24 @@ def find_routine64(e, adj, err):
     return found.pop() if len(found) == 1 else None
 
 
+def find_split64(e, adj):
+    """PAD-2506: the routine that names no error, as The Walking Dead Remastered has it: a kind out of range just
+    returns, so the setting is read in a second half, past that return, which the first half branches to."""
+    v0, ws = e.words()
+    found = set()
+    for i, w in enumerate(ws):
+        half = v0 + 4 * i
+        if _movz_w(w) != (0, adj) or func_start64(e, half) != half or ws[i - 1] != 0xd65f_03c0:
+            continue
+        f = func_start64(e, half - 4)
+        if f is None or not any(x.mnemonic.startswith("b.") and x.op_str == "#0x%x" % half
+                                for x in e.disasm(f, half)):
+            continue
+        if read_routine64(e, f).get("call") == "kind level":
+            found.add(f)
+    return found.pop() if len(found) == 1 else None
+
+
 def _imm64(ins):
     m = re.search(r"#(-?0x[0-9a-f]+|-?\d+)$", ins.op_str)
     return int(m.group(1), 0) if m else None
@@ -695,7 +713,7 @@ def lines_for_a64(path):
     adj, err = ids64(e)
     if adj is None or err is None:
         raise SystemExit("%s: no AD_SHAKER_MOTOR / shaker error text - no shaker routine" % path)
-    f = find_routine64(e, adj, err)
+    f = find_routine64(e, adj, err) or find_split64(e, adj)
     if f is None:
         raise SystemExit("%s: no single routine loads adjustment %d and error %d" % (path, adj, err))
     r = read_routine64(e, f)

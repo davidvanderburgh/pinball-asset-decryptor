@@ -17,6 +17,8 @@ from pinball_decryptor.plugins.stern import mode_project as MP
 from pinball_decryptor.plugins.stern import prolonged_comp as PC
 from pinball_decryptor.plugins.stern import stock_reader
 
+from tests.spike3_mode_lines import cannot, carried
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PORTS = ROOT / "tools" / "spike2_emu" / "modes" / "sdk" / "ports" / "spike3"
 PROGS = os.environ.get("PAD_S3_PROGRAMS", "")
@@ -29,7 +31,7 @@ CHANGED = {"challenge_menu_caption": 1924, "coop_ball_msg": 1258, "attract_count
 
 
 def _port(version):
-    return MP.read_port(str(PORTS / ("%s-%s.port" % (TITLE, version))))
+    return carried(MP.read_port(str(PORTS / ("%s-%s.port" % (TITLE, version)))))   # PAD-2506: without its mode start rules
 
 
 def test_every_line_of_the_proven_port_is_carried():
@@ -61,7 +63,7 @@ def test_the_app_offers_on_0_95_what_it_offers_on_0_92():
     a = MP.profile_from_port(str(PORTS / ("%s-0.92.port" % TITLE)))
     b = MP.profile_from_port(str(PORTS / ("%s-0.95.port" % TITLE)))
     # PAD-2505: a mode's own sounds, lights and wait are proven on the newest build
-    assert sorted(set(dict(a.cannot)) - {"own_sound", "lights", "stack"}) == sorted(dict(b.cannot))
+    assert sorted(set(cannot(a)) - {"own_sound", "lights", "stack"}) == sorted(cannot(b))
     for part in ("ball_save", "multiball", "challenge", "clip"):
         assert b.can(part), dict(b.cannot).get(part)
     assert PC.port_ready(_port("0.95"))

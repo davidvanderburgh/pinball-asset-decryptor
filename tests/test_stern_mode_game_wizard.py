@@ -1047,7 +1047,7 @@ def test_the_function_route_arms_only_on_a_whole_port():
     src = (SDK / "pad_mode_runtime.c").read_text(encoding="utf-8")
     arm = src[src.index("static void wizf_arm(void)\n{"):]
     arm = arm[:arm.index("\n}\n")]
-    assert 'pm_snprintf(key, sizeof key, "wizard_go_%d", n);\n        if (!fn(key))' in arm
+    assert 'pm_snprintf(key, sizeof key, "wizard_go_%d", n);\n        if (!fn(key) && wiz64_mode(n) < 0)' in arm   # PAD-2506: a Spike 3 one names its mode
     assert "if (!wizf_can_tell(n))" in arm and "hook_veto_n(fn(key), wizf_earned, (unsigned)n, 1)" in arm
     assert arm.index("wizards_n = 0;") < arm.index("can |= PM_CAN_GAME_WIZARDS") and "wiz_route = 3;" in arm
     tell = src[src.index("static int wizf_can_tell(int n)"):]
@@ -1055,7 +1055,7 @@ def test_the_function_route_arms_only_on_a_whole_port():
     assert 'return data("game_flags") != 0;' in tell and 'return fn("proc_exists") != 0;' in tell
     assert "maps_has(run, 1, MAP_R)" in tell
     wa = src[src.index("static void wizards_arm(void)"):]
-    assert 'else if (site("wizard_go_1")) wizf_arm();' in wa[:wa.index("\n}\n")]
+    assert 'else if (site("wizard_go_1") || wiz64_mode(1) >= 0) wizf_arm();   /* ... the plain-C titles\', Spike 3\'s */' in wa[:wa.index("\n}\n")]
 
 
 def test_a_function_route_port_names_its_wizards_and_lights_none():

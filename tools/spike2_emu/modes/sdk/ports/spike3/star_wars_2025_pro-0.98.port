@@ -818,3 +818,4 @@ value show_count           220
 # PAD-2506: the numbers One to Ten in the game's own voice ("SE SW2025 VO COUNTDOWN", sounds 1576..1585 in that order,
 # checked by transcribing the clips): request 97, variant n-1 says n
 callout countdown 97
+text show_hangs            13

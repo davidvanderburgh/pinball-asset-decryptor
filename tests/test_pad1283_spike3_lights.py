@@ -193,4 +193,5 @@ def test_the_spike3_build_offers_inserts_and_the_games_shows():
                     # PAD-1285: the right gate; it waits for the game's modes. PAD-1286: Ball save, the game's mode
                     # places, its modes completed. PAD-1330: challenges. PAD-1728: video modes
                     "mechanisms, light shows, challenges, game mode places, starts on game modes completed, "
+                    "intros and outros for game modes, "   # PAD-2506
                     "video modes")]

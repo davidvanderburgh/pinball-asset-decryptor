@@ -740,3 +740,37 @@ value wizard_mode_3  11
 # ---- PAD-2506: any of the game's light shows by its own number, read by show_lines64.py ----------
 site show_stop_number   0x0038e980 0xa9bd53f3 0xa9015bf5
 value show_count           516
+
+# ---- PAD-474: the shaker motor, read by shaker_lines.py from the game's own shake routine ----------
+# shake(kind 1..4 (128/256/384/1024 ms), min level: the operator's power (adjustment 338, 1..5 = 18/23/28/36/51 /255); a mode's shake is sent as its own are): adjustment 337 (AD_SHAKER_MOTOR), drive 7; 78 constant calls
+site shake              0x002489b0 0xa9be53f3 0x2a0003f3
+site drive_left         0x004c6210 0xa9be53f3 0x72003c13
+value shake_adj            337
+value shake_drive          7
+value shake_power_adj      338
+text shake_call            drive
+text shake_power_steps     18 23 28 36 51
+text shake_max_ms          1024 0 0 0
+text shake_setting_ms      0 1024 1024 1024
+text shake_tap              0:128:0
+text shake_short            0:256:0
+text shake_medium           0:384:0
+text shake_long             0:1024:0
+text show_hangs            255 256
+# ---- PAD-2506: held coils a mode may keep up, each by its board address (PAD-420; MODE_SDK.md "Held coils") -------
+# Read from the game program: the prison doors pull at adjustment 348 for adjustment 386 ms and hold at adjustment
+# 349; the Bicycle Girl ramp at 339, 340 and 341. Refused with the game's own "disabled" adjustment on (375, 380).
+# The diverter magnet is a magnet: left out.
+value coil_rec_size        0x70
+value magnet_proc          13185
+text held_coils            prison_doors bicycle_girl_ramp
+text prison_doors_label    Prison doors
+text prison_doors_drive    9 6 a348 a386 a349 8000
+value prison_doors_dev     15
+value prison_doors_off_adj 375
+value prison_doors_max_ms  8000
+text bicycle_girl_ramp_label    Bicycle Girl ramp
+text bicycle_girl_ramp_drive    9 0 a339 a340 a341 8000
+value bicycle_girl_ramp_dev     13
+value bicycle_girl_ramp_off_adj 380
+value bicycle_girl_ramp_max_ms  8000

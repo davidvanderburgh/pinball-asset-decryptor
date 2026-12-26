@@ -52,6 +52,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("prefix")
     ap.add_argument("--repo", default=os.path.dirname(HERE))
+    ap.add_argument("--film", action="store_true", help="only the phone, as a video: the card comes, the photo is taken and sent")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
     webui_shot.REPO = a.repo
@@ -96,6 +97,25 @@ def main():
             except urllib.error.HTTPError as e:
                 print("no champion photos on this one:", e.code)
                 new = False
+            if a.film:
+                size = {"width": 390, "height": 700}
+                seen = edge.new_context(viewport=size, record_video_dir=a.out, record_video_size=size)
+                phone = seen.new_page()
+                phone.goto("%s/p#k=%s" % (at, key))
+                phone.wait_for_selector(".player")
+                time.sleep(1.5)
+                post(port, "/scores", dict(base, event="high_score", player=1, initials="ANN", score=1_284_350_770))
+                phone.wait_for_selector(".champ input[type=file]", state="attached")
+                time.sleep(2)
+                phone.set_input_files(".champ input[type=file] >> nth=0", photos[0])
+                phone.wait_for_selector(".champ.ready:not(.sent) img", timeout=8000)
+                time.sleep(2)
+                phone.click(".champ.ready .send", timeout=8000)
+                phone.wait_for_selector(".champ.sent", timeout=8000)
+                time.sleep(2)
+                seen.close()
+                print(phone.video.path())
+                return
             phone = edge.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
             phone.on("pageerror", lambda e: print("PAGE ERROR", e, flush=True))
             if new:

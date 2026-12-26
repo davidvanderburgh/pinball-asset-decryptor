@@ -86,7 +86,16 @@ def main():
             webui_shot.api(url, "shellx.machines_update", mid)
             yes = page.get_by_role("button", name="Yes")
             t = time.time()
-            yes.first.wait_for(timeout=400000)
+            while time.time() - t < 400 and not yes.count():
+                page.wait_for_timeout(500)
+                box = page.locator("[role=dialog], [role=alertdialog]")
+                words = box.last.inner_text() if box.count() else ""
+                if words and not yes.count() and page.get_by_role("button", name="OK").count():
+                    break
+            if not yes.count():
+                shot("refused")
+                print("no question after %.0f s:\n%s" % (time.time() - t, words), flush=True)
+                return
             page.wait_for_timeout(700)
             print("asked after %.0f s" % (time.time() - t), flush=True)
             shot("question")

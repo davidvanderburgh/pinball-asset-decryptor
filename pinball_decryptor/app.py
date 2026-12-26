@@ -6017,7 +6017,7 @@ class App:
         if not panel.load_card(card):
             return False                                # the tab said why
         backend = panel._backend if mfr is not None else None
-        thing = backend.out_noun if backend is not None else "card"
+        thing = "multi-boot" if backend is not None else "card"
         try:
             self.window.select_tab("multiboot")
         except Exception:                               # noqa: BLE001
@@ -6165,7 +6165,7 @@ class App:
                 return
             stem = os.path.splitext(os.path.basename(card))[0]
             folder = game_update.workspace_for(os.path.join(os.path.dirname(os.path.abspath(card)), stem), new_label)
-            how = "a new %s is then built in:\n    %s\n\nThe old one stays as it is" % (thing, folder)
+            how = "a new file is then built in:\n    %s\n\nThe old one stays as it is" % folder
         else:
             how = "the %s is then changed in place: only what changed is written" % thing
         first = ("\n\nInstall %s on the machine before this %s: the first game is the version installed there."
@@ -6179,9 +6179,9 @@ class App:
 
         def refused(what):
             messagebox.showwarning(
-                "Update", "The %s was not updated: %s\n\nNothing in it was written. The updated games are in the "
+                "Update", "The multi-boot was not updated: %s\n\nNothing in it was written. The updated games are in the "
                 "Multi-boot tab's list; fix what it says there, then build it from the tab."
-                % (thing, what or getattr(panel, "_msg", "") or "the Multi-boot tab refused it"))
+                % (what or getattr(panel, "_msg", "") or "the Multi-boot tab refused it"))
 
         def finish(results):                            # UI thread
             replaced = {j["row"]: j["output"] for j, st, _d in results if st == "ok"}

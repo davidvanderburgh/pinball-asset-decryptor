@@ -1422,10 +1422,10 @@ class MachinesMixin:
                 n, where = len(replaced), _same(card, r["card"])
                 compat.messagebox.showinfo(
                     "Multi-boot updated",
-                    "%s of %s's multi-boot %s updated, and every other game and the menu are as they were. %s\n    %s\n\n"
+                    "%s's multi-boot is updated. Games changed: %d. The other games and the menu are as they were. %s\n    %s\n\n"
                     "Put it on the machine the way you installed the last one. Each game keeps its settings and high "
                     "scores."
-                    % ("One game" if n == 1 else "%d games" % n, r["name"] or "the machine", "is" if n == 1 else "are",
+                    % (r["name"] or "The machine", n,
                        "The same file is changed:" if where else "The new file is:", card))
                 return
             n = "%d image%s of the game" % (len(replaced), "" if len(replaced) == 1 else "s")

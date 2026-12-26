@@ -1716,6 +1716,7 @@ WITH_PROVEN = frozenset({
     "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): beside Falcon Lightspeed, ended with it
     "walking_dead_remastered_le-0.95/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Riot, ended with it
     "fallout_le-0.83/spike3",            # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): rule 9, Radaway Hurry Up, start and end
+    "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): WITH TEST beside Soundwave Hurry Up, ended with it
 })
 
 
@@ -2205,6 +2206,7 @@ WIZARDS_PROVEN = frozenset({
     "star_wars_2025_le-0.98/spike3",     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Not A Jedi Yet handed over by a shot: started for player 1 by its own start
     "star_wars_2025_pro-0.98/spike3",    # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Not A Jedi Yet handed over
     "ac_dc_remastered-0.87/spike3",      # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Encore
+    "transformers_mtmte_le-1.00/spike3", # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): Dinobot Wizard, by its own start
 })
 #: how a mode hands one over: lit for the game's start shot, or started at once
 WIZARD_HOW = ("light", "start")
@@ -2606,6 +2608,7 @@ HELD_COILS_PROVEN = frozenset({
     ("mando_le-1.45", "magnet_hold"),            # PAD-420 2026-10-08 coil_job_c (stock card, hidden, muted): node 9 coil 7, 255 for 800 ms then 20 (the game's own, its cthe_child_magnet's grab - device 14 by its constructor; its hold runs 10 s, so the runtime's 5 s cap); held 2000 ms to its end; a mode stop 0.7 s in sent the game's OFF; no abort
     ("metallica_spike-1.04", "loop_up_post"),    # PAD-420 2026-10-08 coil_job_c (stock card, hidden, muted): node 11 coil 2, 170 for 32 ms then 68 (the game's own, its cdevice_loop_diverter's - device 22; the coins dropped one at a time, 1 s apart - Metallica counted 3 of 8 dropped 0.7 s apart), at most 1032 ms; held 1030 ms to its end; a mode stop 0.7 s in sent the game's OFF; no abort
     ("turtles_le-1.59", "pizza_magnet"),         # PAD-420 2026-10-08 coil_job_c (stock card, hidden, muted): node 9 coil 6, 255 for 1200 ms then 128 (the game's own; the coins dropped one at a time and the title's NVRAM fresh - its earlier runs on the slot's own NVRAM never got a second game); held 2000 ms to its end; a mode stop 0.7 s in sent the game's OFF; no abort
+    ("fallout_le-0.83/spike3", "up_post"),     # PAD-2506 2026-12-26 rulesproof.sh (hidden, muted): held 3 s as one command
 })
 
 

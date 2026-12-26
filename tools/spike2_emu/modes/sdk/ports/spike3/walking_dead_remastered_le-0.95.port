@@ -763,14 +763,17 @@ text show_hangs            255 256
 # The diverter magnet is a magnet: left out.
 value coil_rec_size        0x70
 value magnet_proc          13185
-text held_coils            prison_doors bicycle_girl_ramp
+text held_coils            prison_doors bicycle_ramp
 text prison_doors_label    Prison doors
 text prison_doors_drive    9 6 a348 a386 a349 8000
 value prison_doors_dev     15
 value prison_doors_off_adj 375
 value prison_doors_max_ms  8000
-text bicycle_girl_ramp_label    Bicycle Girl ramp
-text bicycle_girl_ramp_drive    9 0 a339 a340 a341 8000
-value bicycle_girl_ramp_dev     13
-value bicycle_girl_ramp_off_adj 380
-value bicycle_girl_ramp_max_ms  8000
+text bicycle_ramp_label    Bicycle Girl ramp
+text bicycle_ramp_drive    9 0 a339 a340 a341 8000
+value bicycle_ramp_dev     13
+value bicycle_ramp_off_adj 380
+value bicycle_ramp_max_ms  8000
+
+# ---- PAD-2506: the spoken countdown: request 543 holds five clips, one..five, by number (callout_nth) -----------
+callout countdown           543

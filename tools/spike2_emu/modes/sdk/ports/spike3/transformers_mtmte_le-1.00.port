@@ -886,14 +886,17 @@ value show_count           327
 # game's own "disabled" adjustment on (376, 385). The top diverter is only ever pulsed by the game: left out.
 value coil_rec_size        0x70
 value magnet_proc          13185
-text held_coils            soundwave_diverter combiner_up_post
-text soundwave_diverter_label    Soundwave diverter
-text soundwave_diverter_drive    8 6 255 128 a377 8000
-value soundwave_diverter_dev     8
-value soundwave_diverter_off_adj 376
-value soundwave_diverter_max_ms  8000
-text combiner_up_post_label    Combiner up post
-text combiner_up_post_drive    9 6 255 128 51 8000
-value combiner_up_post_dev     14
-value combiner_up_post_off_adj 385
-value combiner_up_post_max_ms  8000
+text held_coils            soundwave_div combiner_post
+text soundwave_div_label    Soundwave diverter
+text soundwave_div_drive    8 6 255 128 a377 8000
+value soundwave_div_dev     8
+value soundwave_div_off_adj 376
+value soundwave_div_max_ms  8000
+text combiner_post_label    Combiner up post
+text combiner_post_drive    9 6 255 128 51 8000
+value combiner_post_dev     14
+value combiner_post_off_adj 385
+value combiner_post_max_ms  8000
+
+# ---- PAD-2506: the spoken countdown: request 1479 holds ten clips, one..ten, by number (callout_nth) ------------
+callout countdown           1479

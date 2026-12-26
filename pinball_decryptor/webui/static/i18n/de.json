@@ -15819,5 +15819,8 @@
 "Find {} with the < and > buttons and press SELECT.": "Suchen Sie {} mit den Tasten < und > und drücken Sie SELECT.",
 "You pick this file at the machine. It goes on the stick itself, not in a folder.": "Diese Datei wählen Sie am Automaten aus. Sie liegt direkt auf dem Stick, nicht in einem Ordner.",
 "Leave the game on until it says UPDATE COMPLETE!": "Lassen Sie das Spiel eingeschaltet, bis UPDATE COMPLETE! erscheint.",
-"Take the stick out, set DIP switch 8 back to OFF, then turn the game off and on.": "Ziehen Sie den Stick ab, stellen Sie den DIP-Schalter 8 wieder auf OFF und schalten Sie das Spiel aus und wieder ein."
+"Take the stick out, set DIP switch 8 back to OFF, then turn the game off and on.": "Ziehen Sie den Stick ab, stellen Sie den DIP-Schalter 8 wieder auf OFF und schalten Sie das Spiel aus und wieder ein.",
+"**Save states** keeps the running game as it is and goes back to it later. It works on Windows, for every game but Pulp Fiction.": "**Save states** hält das laufende Spiel fest, wie es ist, und kehrt später dorthin zurück. Das geht unter Windows, bei jedem Spiel außer Pulp Fiction.",
+"After you change pictures, or sounds of the same length, the next **Start** begins from the last boot. Other changes need a full boot, and the log says why.": "Nach Änderungen an Bildern oder an Sounds gleicher Länge beginnt der nächste **Start** beim letzten Bootvorgang. Andere Änderungen brauchen einen vollen Bootvorgang, und das Protokoll nennt den Grund.",
+"After you change sounds but not their length, the next **Start** begins from the last boot. Pulp Fiction, multi-boot cards and Macs always boot in full.": "Nach Änderungen an Sounds, deren Länge gleich bleibt, beginnt der nächste **Start** beim letzten Bootvorgang. Pulp Fiction, Multiboot-Karten und Macs booten immer vollständig."
 }

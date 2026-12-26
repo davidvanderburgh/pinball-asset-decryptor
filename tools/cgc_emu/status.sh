@@ -5,9 +5,12 @@
 #   slot= attract=0|1 balls=<trough>/<shooter>/<in play> frames=
 #   display= visible=0|1 window=<w>x<h> (the picture window) switches=<count>
 #   switches_json=<file> leds_lit= paused=0|1 mods=<loaded mode libraries>
+#   saves_mtime=<when the save states last changed>
 #   summary=<one line for a person>
 . "$(dirname "$0")/cgcpath.sh"
 echo "wsl=1"
+# when the save states last changed, so the app lists them again only then
+echo "saves_mtime=$(find "$CGC_SAVES" -mindepth 2 -maxdepth 2 -printf '%T@\n' 2>/dev/null | sort -rn | head -1)"
 if ! cgc_game_alive; then
     echo "running=0"
     echo "summary=rig $CGC_SLOT: stopped"

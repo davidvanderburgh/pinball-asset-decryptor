@@ -3135,6 +3135,8 @@ HELP_CONTENT = {
          "game's own volume is on the coin door, as on the machine.\n"
          "- The operator adjustments baked into the card are on the **Default "
          "Settings** tab, which works without the emulator.\n"
+         "- After you change pictures, or sounds of the same length, the next **Start** "
+         "begins from the last boot. Other changes need a full boot, and the log says why.\n"
          "- **Restart WSL…** clears a wedged emulator (a frozen window, a game that "
          "will not stop). It closes **all** WSL sessions and takes about 15 seconds; "
          "your card and settings are untouched."),
@@ -3591,7 +3593,13 @@ HELP_CONTENT = {
             "| F / D | plunge / drain |\n"
             "| Pause or F9 | freeze the game |",
         ]),
+        ("Save states", [
+            "**Save states** keeps the running game as it is and goes back to it later. "
+            "It works on Windows, for every game but Pulp Fiction.",
+        ]),
         ("Good to know",
+         "- After you change sounds but not their length, the next **Start** begins from "
+         "the last boot. Pulp Fiction, multi-boot cards and Macs always boot in full.\n"
          "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
          "in its service menu.\n"
          "- **Stop** ends the game and closes the playfield; so does closing the "

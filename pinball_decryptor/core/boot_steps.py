@@ -149,6 +149,14 @@ class Boot:
                 "words": self.words, "failed": self.failed, "done": self.done}
 
 
+#: a start that loads the last boot's state in place of booting, and its two names
+SAVED = Step("saved", "Saved boot", "Loading the saved boot…", 70)
+FULL = "Full boot"
+FROM_SAVED = "From the saved boot"
+_SAVED_RE = re.compile(r"(\[\w+\] )?Starting from the saved boot\b")
+_BOOT_RE = re.compile(r"(\[\w+\] )?Booting: ")
+
+
 class LineBoot(Boot):
     """A start read from what its script prints, by a table.
 
@@ -177,6 +185,10 @@ class LineBoot(Boot):
     def line(self, text):
         """One line the start printed.  True when it changed what is shown."""
         was = self.page(), self.pct
+        if _SAVED_RE.match(text):
+            self.plan(FROM_SAVED, [SAVED])
+        elif _BOOT_RE.match(text) and self.kind == FROM_SAVED:
+            self.plan(FULL, self.MIDDLE)        # that boot would not load
         for pattern, key, words in self.RULES:
             m = re.match(pattern, text)
             if m:

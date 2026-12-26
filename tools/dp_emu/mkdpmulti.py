@@ -54,6 +54,7 @@ MODES_RUNTIME = (("padvm_proc.py", "padvm/padvm_proc.py"), ("padmodes_dp.py", "p
                  ("padmodes_proc.py", "spooky_emu/modes/proc/padmodes_proc.py"),
                  ("padvideo_proc.py", "spooky_emu/modes/proc/padvideo_proc.py"),
                  ("padblocks_proc.py", "spooky_emu/modes/proc/padblocks_proc.py"),
+                 ("padcode_proc.py", "spooky_emu/modes/proc/padcode_proc.py"),
                  ("padmix_proc.py", "spooky_emu/modes/proc/padmix_proc.py"),
                  ("padhold_proc.py", "spooky_emu/modes/proc/padhold_proc.py"),
                  ("padapiav.py", "spooky_emu/modes/proc/padapiav.py"))

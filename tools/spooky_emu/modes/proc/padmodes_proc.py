@@ -88,6 +88,21 @@ except (ImportError, ValueError):
             _spec = importlib.util.spec_from_file_location("padblocks_proc", _pb)
             PBK = importlib.util.module_from_spec(_spec)
             _spec.loader.exec_module(PBK)
+try:                                    # PAD-2495: a mode's own code (padcode_proc.py)
+    from . import padcode_proc as CODE
+except (ImportError, ValueError):
+    try:
+        import padcode_proc as CODE
+    except ImportError:
+        _pc = os.path.join(_HERE, "padcode_proc.py")
+        if sys.version_info[0] < 3:
+            import imp
+            CODE = imp.load_source("padcode_proc", _pc)
+        else:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("padcode_proc", _pc)
+            CODE = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(CODE)
 try:                                    # PAD-2367: the game's sounds and the balls (padmix_proc.py)
     from . import padmix_proc as MX
 except (ImportError, ValueError):
@@ -3380,6 +3395,16 @@ def load_modes(game, d):
                     fn, len(b.scripts), len(b.kept), b.ntimers, len(b.files)))
             except Exception as e:
                 log("%s: FAIL - its blocks %s cannot be read: %s" % (fn, os.path.basename(blk), e))
+        code = os.path.basename((cfg.get("code") or "").strip())
+        if code and m.get("blocks") is None:      # PAD-2495: a mode with code of its own, over an empty program
+            try:
+                m["code_run"] = CODE.Code(os.path.join(d, code + ".py"), m, log)
+                m["blocks"] = PBK.Program("", m["name"])
+                log("%s: code %s.py: %s" % (fn, code, " ".join(m["code_run"].has) or "no function this runtime calls"))
+            except (Exception, SystemExit) as e:
+                m.pop("code_run", None)
+                log("%s: FAIL - its code %s.py cannot be read: %s: %s; the mode plays by its form" % (
+                    fn, code, type(e).__name__, e))
         out.append(m)
         log('mode %s "%s": start %s x%d, shots %s, %d points, %s, complete %d (+%d)' % (
             fn, m["name"], " ".join(m["start"]) or "-", m["start_count"], " ".join(m["shots"]) or "-",
@@ -3743,6 +3768,8 @@ def _runtime_class(base):
                                                      "text_only": lambda: unity_client(self.game) is not None}), modes)
             # PAD-2369: a blocks mode's gauge, menu and clip over whatever is drawn, and who has the flippers off
             self.over_layer = self.over_base = self.over_key = None
+            for m in self.blocks.coded:                                # PAD-2495
+                CODE.attach(self.blocks, m)
             self.block_clip = None          # (mode, its layer, when it goes or 0)
             self.flips_off, self.flips_video, self.flips_at = False, False, 0.0
             self.menu_mix = False           # an open menu holds the ball's ejects
@@ -3750,7 +3777,7 @@ def _runtime_class(base):
             if self.blocks.clock is not None:                          # PAD-2392: Try it watches: one clock for all
                 globals()["time"] = self.blocks.clock
             want_all = any("valid_playfield" in m.get("start_on", ()) for m in modes) or any(
-                m["blocks"].any_switch() for m in self.blocks.modes) or IDLE["on"]      # PAD-2164: every switch
+                m["blocks"].any_switch() for m in self.blocks.modes) or IDLE["on"] or self.blocks.coded      # PAD-2164: every switch
             names = list(_switch_names(game).values()) if want_all else []
             for m in modes:
                 for n in (m["start"] + m["shots"] + m.get("combo", []) + m.get("mb_on", []) + m.get("add_ball", []) + m.get("start_at", [])
@@ -4376,6 +4403,8 @@ def _runtime_class(base):
                     self.pad_ball_at(sw.name)                          # PAD-2367: a start waiting for a ball here
                     for m in self.pad_modes:
                         if m["running"]:
+                            if self.blocks.shot(m, sw.name) or not m["running"]:      # PAD-2495: its code took it
+                                continue
                             self.pad_running_switch(m, sw.name)
                             value = self.pad_value(m, sw.name)
                             if value is not None:
@@ -4914,7 +4943,7 @@ def _runtime_class(base):
                 self.pad_hold(m)
             self.shown = m
             if m.get("blocks") is not None:
-                self.blocks.any_shot(m)
+                self.blocks.any_shot(m, name)
                 if not m["running"]:
                     return
             if m["complete"] > 0 and m["made"] >= m["complete"]:
@@ -4960,7 +4989,7 @@ def _runtime_class(base):
             if m.get("blocks") is not None:
                 if result is not None:
                     self.blocks.video_done(m, *result)
-                self.blocks.ended(m)
+                self.blocks.ended(m, ow)
             self.pad_board(m, won)
             self.mix.stopped(m)                    # PAD-2367
             self.pad_lamps(m, False)
@@ -5095,6 +5124,7 @@ def _runtime_class(base):
                     self.pad_flips()
                     self.pad_draw(timer_only=True)
                 if self.blocks.modes:                 # PAD-2039
+                    self.blocks.paused = bool(IDLE["paused"])
                     self.blocks.tick()
                     self.pad_flips()                                       # PAD-2369
                     if self.block_clip is not None and self.block_clip[2] and now >= self.block_clip[2]:

@@ -746,6 +746,8 @@ class Player(object):
         self.gauge = None                     # (mode, pips, rgb, lit)
         self.clip = None                      # (mode, its file)
         self.swallowed = set()                # buttons the game never saw go down: nor does it see them come up
+        self.coded = [m for m in self.modes if m.get("code_run") is not None]      # PAD-2495: padcode_proc.py
+        self.paused = False                   # PAD-2495: the modes' clocks stand still: no tick()
         self.watched = []                     # PAD-2392: (mode, its Watched), Try it's build in the emulator only
         self.clock = None                     # ... and then the clock the modes keep
         folder = os.environ.get("PAD_BLK_DIR")
@@ -788,6 +790,31 @@ class Player(object):
         for h, body in m["blocks"].scripts:
             if h[0] == kind:
                 self.run(m, body)
+
+    def code(self, m, what, *a):
+        """PAD-2495: one of the functions of the mode's own code, when it has one."""
+        c = m.get("code_run")
+        return c.call(what, *a) if c is not None else None
+
+    def shot(self, m, name):
+        """PAD-2495: a hit while m runs, before the form sees it -> whether its code took it."""
+        c = m.get("code_run")
+        if c is None:
+            return False
+        hits = m["blocks"].hits
+        k = c.api._at("bsw", name)
+        hits[k] = hits.get(k, 0) + 1
+        return c.call("shot", name) is True
+
+    def code_tick(self, now, in_game):
+        for m in self.coded:
+            c = m["code_run"]
+            if in_game and now >= c.next_always:
+                c.next_always = now + 0.095
+                c.call("always")
+            if m["running"] and not self.paused and self.menu is None and now >= c.next_tick:
+                c.next_tick = now + 0.095
+                c.call("tick")
 
     def val(self, m, v):
         b, w = m["blocks"], v[0]
@@ -1239,13 +1266,18 @@ class Player(object):
             b.lit = None
             self.give(m, owner=OWN_LIT)
         self.hat(m, "start")
+        if m.get("code_run") is not None:     # PAD-2495
+            m["code_run"].api._t0 = now
+            m["code_run"].next_tick = now + 0.1
+            self.code(m, "start")
 
-    def ended(self, m):
+    def ended(self, m, why=""):
         """The mode ends: its end scripts, then what it took while it ran goes back."""
         b = m["blocks"]
         b.ending = True
         try:
             self.hat(m, "end")
+            self.code(m, "end", why or "completion")
         finally:
             b.ending = False
         for s in [s for s, w in b.shows.items() if w["run"]]:
@@ -1437,9 +1469,11 @@ class Player(object):
         for body in hits:
             self.run(m, body)
 
-    def any_shot(self, m):
+    def any_shot(self, m, name=""):
         if m["running"]:
             self.hat(m, "anyshot")
+        if m["running"]:
+            self.code(m, "scored", name)
 
     def switch(self, name, ran):
         """A switch made while a ball is in play; *ran*: {mode file: it ran before the switch}."""
@@ -1447,6 +1481,10 @@ class Player(object):
         for m in self.modes:
             b = m["blocks"]
             was = ran.get(m["file"], False)
+            if m.get("code_run") is not None:      # PAD-2495: its hits while it runs were shot()'s
+                if not was and not m["running"]:
+                    self.code(m, "idle", name)
+                continue
             try:
                 sw = b.names["bsw"].index(name)
             except ValueError:
@@ -1534,6 +1572,7 @@ class Player(object):
             b.cstep = [0] * len(b.cstep)
             b.chain = 0
             self.hat(m, "ballend")
+            self.code(m, "ball", "end")
             self.let_go(m)                     # PAD-2369
         self.saved(self.host.player_up())
 
@@ -1542,9 +1581,11 @@ class Player(object):
         game starts with the ball, a moment before this, still counts as started."""
         self.ball_done = False
         self.last_balls = -1
-        if self.gm_running is None and any(m["blocks"].names["bgm"] for m in self.modes):
+        if self.gm_running is None and (self.coded or any(m["blocks"].names["bgm"] for m in self.modes)):
             self.gm_running = set()
         self.saved(self.host.player_up())      # PAD-2133: the ball's player's saved values
+        for m in self.coded:
+            self.code(m, "ball", "start")
 
     def game_start(self):
         self.played.clear()
@@ -1558,6 +1599,8 @@ class Player(object):
             self.let_go(m)
             b.clear_game()
         self.saved(self.host.player_up())      # PAD-2133: everyone's saved values, and player 1's
+        for m in self.coded:
+            self.code(m, "ball", "game")
 
     def tick(self):
         now = time.time()
@@ -1570,6 +1613,7 @@ class Player(object):
         if in_game and 0 <= balls < self.last_balls:
             for m in self.modes:
                 self.hat(m, "drain")
+                self.code(m, "ball", "drain")
         self.last_balls = balls
         if in_game and now - self.polled >= 0.1:
             self.polled = now
@@ -1579,6 +1623,8 @@ class Player(object):
         if self.store is not None:             # PAD-2133: a change put in the store; another player up
             self.saved(h.player_up())
         self.menu_tick(now)                    # PAD-2369
+        if self.coded:
+            self.code_tick(now, in_game)
         up = h.player_up() > 0
         for m in self.modes:
             self.var_changes(m, up)
@@ -1623,9 +1669,11 @@ class Player(object):
         names = set()
         for m in self.modes:
             names.update(m["blocks"].names["bgm"])
-        if not names:
+        if not names and not self.coded:
             return
-        on = set(self.host.game_modes()) & names
+        on = set(self.host.game_modes())
+        if not self.coded:                     # PAD-2495: code hears of every one of the game's modes
+            on &= names
         if self.gm_running is not None:
             up = self.host.side()
             for n in sorted(on - self.gm_running):
@@ -1640,12 +1688,18 @@ class Player(object):
     # ------------------------------------------------------------ in the place of the game's modes (PAD-2042)
     def claims(self):
         """Whether any mode has a When the game starts one of its modes script."""
-        return any(h[0] == "place" for m in self.modes for h, _b in m["blocks"].scripts)
+        return any(h[0] == "place" for m in self.modes for h, _b in m["blocks"].scripts) or any(
+            m["code_run"].place_of for m in self.coded)
+
+    def code_place(self, m, name):
+        c = m.get("code_run")
+        return c is not None and not c.off and name.lower() in [n.lower() for n in c.place_of]
 
     def takes_place(self, name):
         """PAD-2487: whether a script takes the place of the game's *name* (lower case)."""
         return any(h[0] == "place" and (m["blocks"].name_of("bgm", h[1]) or "").lower() == name
-                   for m in self.modes if not m["running"] for h, _b in m["blocks"].scripts)
+                   for m in self.modes if not m["running"] for h, _b in m["blocks"].scripts) or any(
+                       self.code_place(m, name) for m in self.coded if not m["running"])
 
     def place(self, mode, add):
         """The game is adding one of its modes (game.modes.add(mode)); add is the queue's own add.
@@ -1657,6 +1711,8 @@ class Player(object):
             for h, body in b.scripts:
                 if h[0] == "place" and (b.name_of("bgm", h[1]) or "").lower() == name.lower():
                     mine.append((m, body))
+            if self.code_place(m, name):
+                mine.append((m, None))
         if not mine or not self.host.in_game():
             return False
         now = self.place_by.get(name.lower())
@@ -1667,7 +1723,10 @@ class Player(object):
         self.placing = {"pass": False}
         try:
             for m, body in mine:
-                self.run(m, body)
+                if body is None:
+                    self.code(m, "place", name)
+                else:
+                    self.run(m, body)
             passed = self.placing["pass"]
         finally:
             self.placing = None
@@ -1708,6 +1767,7 @@ class Player(object):
     def played_hat(self, name, ended):
         for m in self.modes:
             b = m["blocks"]
+            self.code(m, "game_mode", name, not ended)
             for h, body in b.scripts:
                 if h[0] == "played" and b.name_of("bgm", h[1]) == name and h[2] == ended:
                     self.run(m, body)
@@ -1916,6 +1976,11 @@ class Host(object):
                     g.update_lamps()
         except Exception as e:                # noqa: BLE001
             self.log("lamp %s failed: %r" % (name, e))
+
+    def has_lamp(self, name):
+        """PAD-2495: whether the game has that lamp."""
+        g, item = self.rt.game, self.fn["item"]
+        return item(getattr(g, "leds", None), name) is not None or item(getattr(g, "lamps", None), name) is not None
 
     def game_modes(self):
         return set(self.fn["running"](self.rt.game, self.rt))

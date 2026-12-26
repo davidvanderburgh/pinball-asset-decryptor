@@ -26,6 +26,8 @@ box_rig() {
         dp) R_ROOT=${DP_ROOT:-/var/tmp/pad_dp} R_NAME="Dutch Pinball"
              R_RIGS=$R_ROOT/rig$s R_CACHE=$R_ROOT/cache
              R_TOOLS="dp_emu $common ../pinball_decryptor/core/video_mode/engine/prebuilt" ;;
+        pedretti) R_ROOT=${PED_ROOT:-/var/tmp/pad_pedretti} R_NAME="Pedretti"
+             R_RIGS=$R_ROOT/rig$s R_CACHE=$R_ROOT/cache R_TOOLS="pedretti_emu cgc_emu pb_emu/pbswitches.py pb_emu/pbtitles.py $common" ;;
         *) echo "boxrigs.sh: no such rig: $1" >&2; return 2 ;;
     esac
     BOX=$R_ROOT/box$s
@@ -35,6 +37,7 @@ box_kept() {                # <title>
     case "$R_RIG" in
         bof) echo "$R_ROOT/home/$1" ;;
         spooky|pb) echo "$R_ROOT/nv$BOX_SLOT/$1" ;;
+        pedretti) echo "$R_ROOT/nv$BOX_SLOT/totan" ;;
     esac
 }
 box_state() {               # <key>: a line of the running game's status.sh
@@ -69,6 +72,11 @@ box_sound() {               # <audio 0|1>
 }
 box_view() {                # <title>: the window onto the hidden picture
     [ -f "$BOX/boxed" ] || return 0
+    if [ "$R_RIG" = pedretti ]; then        # it draws into a file: its own window shows that
+        DISPLAY=${PED_DISPLAY:-:0} PED_MARK=$R_RIGS setsid -f python3 -u "$XBOX_TOOLS/../cgc_emu/cgcview.py" \
+            --rig pedretti --slot "$BOX_SLOT" --title "$1" < /dev/null > "$BOX/view.log" 2>&1
+        return 0
+    fi
     setsid -f python3 -u "$XBOX_TOOLS/boxview.py" --rig "$R_RIG" --box "$BOX" --slot "$BOX_SLOT" --title "$1" \
         < /dev/null > "$BOX/view.log" 2>&1
 }

@@ -55,7 +55,24 @@ box_kill() {                # end the box and everything in it
         kill -KILL "$i" 2>/dev/null
         for _ in $(seq 1 50); do kill -0 "$i" 2>/dev/null || break; sleep 0.1; done
     fi
+    # one still on its way up (a cancelled start), and the player that waits for it
+    pkill -KILL -f "xbox_emu/box\.sh _in $BOX " 2>/dev/null
+    pkill -f "(box_sound|pbioaudio\.py) --fifo $BOX/audio\.fifo " 2>/dev/null
     box_forget
+}
+
+# box_game_pid <rig folder>: the number out here of the game that runs there,
+# boxed or not (the cache scripts ask before they drop a game's files)
+box_game_pid() {
+    local d=${1%/} b
+    b=$BOX_ROOT/box${d##*/rig}
+    if [ -f "$b/boxed" ]; then BOX=$b box_pid; else cat "$d/game.pid" 2>/dev/null; fi
+}
+
+# box_say <boxed 0|1>: status.sh's lines about saving, for the app
+box_say() {
+    echo "boxed=$1"
+    echo "saves_mtime=$(find "$BOX_ROOT/saves" -mindepth 2 -maxdepth 2 ! -name '.*' -printf '%T@\n' 2>/dev/null | sort -rn | head -1)"
 }
 
 # box_hook <rig root> <slot> <the script's own arguments...>
@@ -64,13 +81,13 @@ box_hook() {
     BOX=$BOX_ROOT/box$2
     shift 2
     [ -z "${PAD_BOX:-}" ] || return 0
-    [ -f "$BOX/boxed" ] || return 0
+    local me=$(basename "$0") self tmp out
     if ! box_pid > /dev/null; then
+        [ "$me" != status.sh ] || box_say 0
         # a start in progress has no first process yet
         [ -f "$BOX/starting" ] && kill -0 "$(cat "$BOX/starting" 2>/dev/null)" 2>/dev/null || box_forget
         return 0
     fi
-    local me=$(basename "$0") self tmp out
     case "$me" in status.sh|shot.sh|ctl.sh|sw.sh|blkwatch.sh) ;; *) return 0 ;; esac
     if [ "$(id -u)" != 0 ]; then
         echo "$me: this game can be saved, so it runs in a container: run as root" >&2
@@ -84,6 +101,12 @@ box_hook() {
         [ $me = 0 ] && cp "$tmp" "$out" && echo "$out"
         rm -f "$tmp"
         exit $me
+    fi
+    if [ "$me" = status.sh ]; then          # (the window is out here)
+        box_in bash "$self" "$@" | grep -v '^visible='
+        pgrep -f "(boxview|cgcview)\.py --rig .*--slot $BOX_SLOT --title" > /dev/null && echo "visible=1" || echo "visible=0"
+        box_say 1
+        exit 0
     fi
     exec nsenter -t "$(box_pid)" -m -u -p -n -i env PAD_BOX="$BOX" PAD_SLOT="$BOX_SLOT" bash "$self" "$@"
 }

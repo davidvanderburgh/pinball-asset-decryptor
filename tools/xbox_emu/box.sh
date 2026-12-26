@@ -80,7 +80,7 @@ box_path() {
     esac
 }
 for i in "${!ARGS[@]}"; do box_path "${ARGS[$i]}"; ARGS[$i]=$IN; done
-for v in $(compgen -e | grep -E '^(PAD|BOF|SPK|SPP|AP|PB|DP|PROC)[A-Z]*_|^PADVM|^PADMODES'); do
+for v in $(compgen -e | grep -E '^(PAD|BOF|SPK|SPP|AP|PB|DP|PED|PROC)[A-Z]*_|^PADVM|^PADMODES'); do
     case "$v" in PAD_AUDIO*|PAD_BOARD|PAD_PULSE*) continue ;; esac
     box_path "${!v}"; [ "$IN" = "${!v}" ] || export "$v=$IN"
 done

@@ -98,4 +98,5 @@ if [ -f "$SPK_TOOLS/../xbox_emu/boxlib.sh" ]; then
     box_hook "$SPK_ROOT" "$SPK_SLOT" "$@"
 else
     box_up() { return 1; }; box_wanted() { return 1; }; box_kill() { :; }; box_fb() { :; }
+    box_game_pid() { cat "$1/game.pid" 2>/dev/null; }
 fi

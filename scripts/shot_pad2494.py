@@ -63,6 +63,8 @@ def shoot(out, prefix, maker):
                     print(maker, raw, key, webui_shot.api(url, "modes.%s_own_set" % ns, raw, key, value), flush=True)
                 row.click()
                 time.sleep(2)
+            page.mouse.move(2, 2)
+            page.wait_for_timeout(700)
             page.screenshot(path=os.path.join(out, "%s_modes-%s.png" % (prefix, maker)))
             browser.close()
     finally:

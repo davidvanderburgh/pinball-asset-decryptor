@@ -241,15 +241,15 @@ def stick(a):
             print("problem: " + p)
         if problems and not a.force:
             raise Refused("%d problem(s) in %s (--force writes it anyway)" % (len(problems), a.modes))
-        if not modes and not any(f.endswith(".stock") for f in os.listdir(a.modes)) \
-                and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) \
+        if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) \
+                and not any(f.endswith(".stock") for f in os.listdir(a.modes)) \
                 and not os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) \
                 and not os.path.isfile(os.path.join(a.modes, SOUNDS_CFG)) \
                 and not os.path.isfile(os.path.join(a.modes, LIGHTS_FILE)) \
                 and not os.path.isfile(os.path.join(a.modes, SEED_FILE)) \
                 and not access_on(a.modes) \
                 and not attract_items(a.modes):     # PAD-2138 accessibility, PAD-2135 clips, PAD-2139 light shows, PAD-2140 default settings, PAD-2136 attract items: alone too
-            raise Refused("no .mode or .stock files in %s" % a.modes)
+            raise Refused("no .mode files or .stock files in %s" % a.modes)
         tc = os.path.join(a.modes, "title.cfg")
         if not game and os.path.isfile(tc):
             with open(tc, encoding="utf-8") as f:

@@ -283,7 +283,7 @@ def comp_rows(project):
 
 def practice_refusal(project, raw):
     """PAD-2141: why PRACTICE MODE cannot go on the Spike 3 game program *raw* (bytes), or "". It starts the game's own
-    modes through the card's port, so the port must list them (only the Pokemon ports do so far)."""
+    modes through the card's port, so the port must list them."""
     from . import game_mode_start as GMS
     from . import mode_write as MW
     from .clip_variants import project_title

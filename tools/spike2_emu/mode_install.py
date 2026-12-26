@@ -112,7 +112,7 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
                *((_b, 0o100644) for _b in ("battlemenu.cfg", "battlerounds.cfg", "battlecombo.cfg", "battlepower.cfg",
                                                   "battleallies.cfg", "battletourney.cfg",
                                                   "battlesimple.cfg", "battlehelper.cfg")),
-               ("history.cfg", 0o100644), ("quiet.cfg", 0o100644),
+               ("history.cfg", 0o100644), ("quiet.cfg", 0o100644), ("race.cfg", 0o100644), ("race.padgfx", 0o100644),
                ("playtimes.cfg", 0o100644), ("playtimes.padgfx", 0o100644),   # PAD-2470
                ("modeselect.cfg", 0o100644), ("practice.padgfx", 0o100644), ("makers", 0o100644),
                ("dex.cfg", 0o100644), ("flipper.padgfx", 0o100644), ("startmenu.cfg", 0o100644),
@@ -159,7 +159,7 @@ CLIPS_FILE = "clips.cfg"
 STANDALONE_FILES = (CLIPS_FILE, "sounds.cfg", "picture.cfg", "attract.cfg", "coop.cfg", "idle.cfg", "wifiqr.cfg",
                     "handicap.cfg",
                     "access.cfg", "cabshow.cfg", "comp.cfg", "scorefeed.cfg", "records.cfg", "scenes.cfg", "padmenu.cfg",
-                    "history.cfg", "quiet.cfg", "playtimes.cfg", "modeselect.cfg",
+                    "history.cfg", "quiet.cfg", "playtimes.cfg", "race.cfg", "modeselect.cfg",
                     # Simon (2026-12-09): a fresh project's Write put its service menu (the Example layout's
                     # stand-in rows) on the card with "[error] Modes: the mode runtime could not be put on the
                     # card's system partition" - settings.cfg alone was refused, so the rows went on with no

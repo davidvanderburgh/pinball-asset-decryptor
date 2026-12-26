@@ -123,13 +123,14 @@ in Terminal, then open the app again:
 xattr -dr com.apple.quarantine "/Applications/Pinball Asset Decryptor.app"
 ```
 
-**Docker** is needed on a Mac for two things:
+**Docker** is needed on a Mac for these:
 
 - **Spooky and JJP** Clonezilla extraction, which runs partclone and
   debugfs in a container.
-- **The Stern Emulate tab**, because the game is a Linux program. Its **Set
-  up emulator…** button installs a container engine with Homebrew or
-  MacPorts for you.
+- **The Emulate tabs** (Stern, Spooky, American Pinball, Barrels of Fun,
+  Chicago Gaming, Dutch Pinball and Pinball Brothers), because the games are
+  Linux programs. The Stern tab's **Set up emulator…** button installs a
+  container engine with Homebrew or MacPorts for you.
 
 Docker Desktop, OrbStack, Rancher Desktop, Colima or Podman (with or without
 Podman Desktop) all work. Every other
@@ -235,6 +236,8 @@ disk. **⚙ > Manage disk space** shows it all.
   on. WSL is shut down while they move, and no admin is needed.
 - **Cached cards** of the Spike 2 emulator, several GB each. Delete any:
   it re-copies on its next boot.
+- **Sharper videos** made on the Emulate tab. They take hours to make
+  again, so **Clean all** and the automatic clean-up leave them alone.
 - **What each Emulate tab keeps** in WSL, by maker. A running emulator's
   files can't be deleted until it stops.
 - **Automatic clean-up** (on by default) runs shortly after start and then

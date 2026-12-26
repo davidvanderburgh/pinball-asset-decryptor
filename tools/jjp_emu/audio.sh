@@ -56,6 +56,17 @@ ctl.!default {
 }
 ASOUND
     rm -f "$JJP_JAIL$JJPEDIR/$(jjp_title)/allegro5.cfg" "$JJP_JAIL/root/.config/pulse/cookie"
+    if [ -n "${JJP_AUDIO_KEEP:-}" ]; then
+        # PAD-2469: kept as <JJP_AUDIO_KEEP>.<n>.wav while the game plays. The reader makes the FIFO, which has to be
+        # there before the game opens it: a plain file in its place would grow without end.
+        FIFO=$JJP_JAIL$JJP_AUDIO_CAPTURE
+        pkill -f "jjpaudiocap.py --fifo $FIFO " 2>/dev/null
+        rm -f "$FIFO"; mkdir -p "$(dirname "$FIFO")"
+        setsid python3 "$HERE/jjpaudiocap.py" --fifo "$FIFO" --live --out "$JJP_AUDIO_KEEP.log" --wav "$JJP_AUDIO_KEEP" \
+            >/dev/null 2>&1 </dev/null &
+        for _ in $(seq 50); do [ -p "$FIFO" ] && break; sleep 0.1; done
+        [ -p "$FIFO" ] || { echo "audio.sh: the sound's reader did not start" >&2; exit 1; }
+    fi
     echo "audio: muted, captured to $JJP_AUDIO_CAPTURE (in the jail)"
     exit 0
 fi

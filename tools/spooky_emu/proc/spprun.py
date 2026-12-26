@@ -139,8 +139,23 @@ def _coils(game):
         log("coils failed: %r" % (e,))
 
 
+def _mixer():
+    """The sound's rate and channels for whoever reads it off the disk driver (clipsound.sh, PAD-2469)."""
+    try:
+        import pygame
+        now = pygame.mixer.get_init()
+        if now and RIG and not os.path.exists(os.path.join(RIG, "mixer")):
+            with open(os.path.join(RIG, "mixer"), "w") as f:
+                f.write("%d %d\n" % (now[0], now[2]))
+            log("sound: %r" % (now,))
+    except Exception as e:                      # a rig nicety, never the game's end
+        log("mixer: %r" % (e,))
+
+
 def _add(self, m):
     name = type(m).__name__
+    if not _seen["attract"]:
+        _mixer()
     log("mode + %s" % name)
     if not _seen["attract"] and "attract" in name.lower():
         _seen["attract"] = True

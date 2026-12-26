@@ -46,6 +46,7 @@ from ...plugins.stern.boot_steps import Spike2Boot, Spike3Boot
 from ..boot_show import BootShowMixin
 from ..emulate_log import EmulateLogMixin
 from ..emulate_modestart import EmulateModeStartMixin
+from ..hd_videos_ui import HdVideosMixin
 from ..gamepad_card import GamepadCardMixin
 from ..see_in_game import SeeInGameMixin
 from ..emulate_replay import MachineReplayMixin
@@ -305,7 +306,7 @@ def _on_mac():
 
 
 class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, SeeInGameMixin,
-                 GamepadCardMixin, TabService):
+                 HdVideosMixin, GamepadCardMixin, TabService):
     ns = "emulate"
     key = "Emulate"
     label = "Emulate"
@@ -487,6 +488,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self.emulate_power_var.trace_add("write", lambda *_a: self._mains_kick())
         self.emulate_overrides_var.trace_add(
             "write", lambda *_a: self._overrides_paint())
+        self.emulate_overrides_var.trace_add(
+            "write", lambda *_a: self._hdv_kick())
         self.emulate_scene_edits_var.trace_add(
             "write", lambda *_a: self._overrides_paint())
         self.emulate_leave_out_var.trace_add(
@@ -539,6 +542,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             self._on_volume_change()
         self._mr_init()     # PAD-1786: Replay a machine game (emulate_replay.py)
         self._gms_init()    # PAD-1988: Start a mode (emulate_modestart.py)
+        self._hdv_init()    # PAD-2526: Sharper picture (hd_videos_ui.py)
         self._see_init()    # PAD-2289: See it in the game (webui/see_in_game.py)
         self._pad_init()    # PAD-2464: Game controller (webui/gamepad_card.py)
         # build(): the probes and the poll start once the window is up.
@@ -652,6 +656,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._spike3_kick()
         self._backup_kick()
         self._gms_kick()
+        self._hdv_kick()
         self._display_paint()
         if no_rig() or self._stopped:
             return
@@ -707,6 +712,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._paint_footer()
         # a monitor plugged in or out since: the picker lists them as now
         self._display_paint()
+        self._hdv_paint()       # copies cleared in Manage disk space since
         self._pad_sync()
 
     def on_hide(self):
@@ -747,6 +753,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._mains_kick()
         self._editions_kick()
         self._gms_kick()
+        self._hdv_kick()
 
     # -- which card this is, next to the project (PAD-199) ----------------
     def _which_kick(self):
@@ -896,6 +903,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         if bool(was) != bool(is3):
             # the save states listed are the Spike 3 rig's or Spike 2's
             self.slots_refresh()
+            # the sharper picture row is not offered for a Spike 3 card
+            self._hdv_kick()
         if is3 and rig.spike3_rig_present():
             self._log("[emulate] %s is a Stern Spike 3 card: Start runs it on "
                       "the Spike 3 emulator. The first run of a card decrypts "
@@ -5017,6 +5026,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self.set(up=up)
         if changed:
             self._gms_running_changed()
+            self._hdv_running_changed()
             self._pad_sync()
         # a watch.sh this tab launched counts as up for the ONE button, so a
         # poll sampled before the rig saw it cannot offer Start again

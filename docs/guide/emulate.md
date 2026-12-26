@@ -14,12 +14,12 @@ under way.
 | Stern Spike 3 | Windows (WSL2), Linux | a card image and your own OTP key | Clickable playfield | Yes |
 | Stern Spike 1 | Windows (WSL2) | a card image or Stern's update `.iso` | DMD window, switch and LED window | Yes |
 | Jersey Jack | Windows (WSL2) | the game ISO and its purple USB key | Switch matrix on the playfield photo | No |
-| Dutch Pinball | Windows (WSL2) | the disk image | Switch window | No |
-| American Pinball | Windows (WSL2) | the `.pkg` | Clickable playfield | No |
-| Barrels of Fun | Windows (WSL2) | the `.fun` | Switch window on the game's playfield drawing | No |
+| Dutch Pinball | Windows (WSL2), macOS (container) | the disk image | Switch window | No |
+| American Pinball | Windows (WSL2), macOS (container) | the `.pkg` | Clickable playfield | No |
+| Barrels of Fun | Windows (WSL2), macOS (container) | the `.fun` | Switch window on the game's playfield drawing | No |
 | Spooky | Windows (WSL2), macOS (container) | the update file or zip | Clickable playfield | No |
-| Pinball Brothers | Windows (WSL2) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | No |
-| Chicago Gaming | Windows (WSL2) | the installer or card `.img` | Switch and lamp window | No |
+| Pinball Brothers | Windows (WSL2), macOS (container) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | No |
+| Chicago Gaming | Windows (WSL2), macOS (container) | the installer or card `.img` | Switch and lamp window | No |
 
 Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers, Spooky and
 Chicago Gaming are described with their manufacturers in [Supported
@@ -208,6 +208,10 @@ This works on Stern Spike 2, on Windows and Linux.
 - **Replay a machine game** takes a game played on the real machine and plays it again in the emulator. Pick the Grab logs zip, the game and the card, then press Start replay.
 - **It runs on a free rig, muted.** You can pause, change the speed, jump or stop while it plays.
 - **At the end it compares the two games.** It checks the mode logs and the score at each ball end and at game over, and names an extra ball end if there was one.
+- **Save a video** makes one .mp4 of the game, ready to share: the game's screen, its playfield lights, the score as it changes, and the sound. Pick the best ball, the whole game, one ball or a part you type in, then press Save a video. The best ball is the one that scored the most.
+- **The video plays the game again out of sight.** The app says about how long that takes, and you can stop it. If the replay scores differently from the machine, a note under the video says so.
+- **From a Game timeline**, press Save a video to open that game here.
+- This works on Stern Spike 2 and Spike 3, Jersey Jack and Spooky. A Jersey Jack game needs its USB key plugged in.
 
 ### Watch a recorded game
 
@@ -253,6 +257,21 @@ session.
   screen (an unplugged monitor) is skipped. **Reset windows** puts them all
   back at their defaults.
 - **Game display** picks the game window's monitor and whether it sits where you leave it, fills the screen or takes a set window, with or without a frame. A change reaches a running game within a second.
+- **Sharper picture** (under **Game display**, on Windows) draws the game's
+  screen at 1080p or 4K instead of the machine's own 1360 x 768. Off by
+  default. A change counts from the next Start.
+  - Lines, text and pictures get sharper by themselves.
+  - **Make sharper videos…** makes a bigger copy of every video on the card
+    with AI, on this computer's graphics card. It says first how many there
+    are, how long they run and how much disk space they need. A whole card
+    can take many hours: **Stop** keeps what is finished, and the next run
+    goes on from there.
+  - A video without a copy plays at its own size, so you can play before
+    the run is done.
+  - It also works for VPX tables that run through this emulator.
+  - The card and the machine are not changed. A real machine only plays
+    videos at their own size.
+  - 4K needs a fast graphics card. If the game stutters, pick 1080p.
 - **Sound and video log** (**Open** under **Windows the emulator opens**) lists every sound and clip the game starts, in order, named from the project. Play a sound in place (it plays the recording the game picked, and the button turns to **Stop**), or double-click a row to open it on the Audio or Video tab.
 - **Silence after the boot chime** usually means it is still at Tech
   Alerts.
@@ -279,7 +298,9 @@ black, so restarting WSL won't help.
 - The game runs in a container (Docker Desktop, OrbStack, Rancher Desktop,
   Colima or Podman). Nothing has to be added to Docker's file sharing.
 - The first Start downloads the container (about 570 MB for Stern, 320 MB for
-  Spooky). It happens once, and an app update downloads only the parts that
+  Spooky, and one of about 590 MB shared by American Pinball, Barrels of Fun,
+  Dutch Pinball and Pinball Brothers; Chicago Gaming has its own of the same
+  size). It happens once, and an app update downloads only the parts that
   changed. If the download doesn't work, it is built on your Mac instead.
 - The picture opens in macOS **Screen Sharing** once the game is up (VNC
   password `pinball`). Click a window there to give it the keyboard.
@@ -315,7 +336,8 @@ The differences:
 - **A second screen gets its own window.** Fallout's Pip-Boy screen opens
   in a smaller window beside the game window.
 - **Game display applies here too.** The game window takes the monitor,
-  full screen or set window you picked, as on Spike 2.
+  full screen or set window you picked, as on Spike 2. **Sharper picture**
+  is for Spike 2 games only.
 
 ## Jersey Jack Pinball
 
@@ -352,7 +374,7 @@ emulation. Pick the game ISO, plug in the key and press Start.
 
 ## Dutch Pinball
 
-*Windows via WSL2*
+*Windows via WSL2, macOS in a container*
 
 Plays The Big Lebowski or Alice's Adventures in Wonderland from the
 machine's disk image.

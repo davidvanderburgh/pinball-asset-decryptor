@@ -157,6 +157,11 @@ def _warm_start(mfr):
     return warm_start.offered(mfr)
 
 
+def _race_best(mfr):
+    from pinball_decryptor.plugins.stern import race_best
+    return race_best.offered(mfr)
+
+
 def _boot_steps(mfr):
     from pinball_decryptor.core import boot_steps
     return boot_steps.offered(mfr)
@@ -179,6 +184,12 @@ def _plugin(path, fn="offered"):
     def probe(mfr):
         return bool(getattr(importlib.import_module("pinball_decryptor." + path), fn)(mfr))
     return probe
+
+
+def _mode_tool(module):
+    """A tool of the Modes page: Stern's own page has it, and *module* of core/ says which other makers' do (PAD-2485)."""
+    shared = _core(module)
+    return lambda mfr: bool(getattr(mfr.capabilities, "modes", False)) or shared(mfr)
 
 
 def _title_key(what):
@@ -220,6 +231,13 @@ def _my_machines(mfr):
     return mfr.key in machines.kinds()
 
 
+def _multi_boot(mfr):
+    """The Multi-boot tab, and so webui/multi_games.py (PAD-2483): each platform's builder reads its own file back."""
+    from pinball_decryptor.webui.multiboot_backend import BACKENDS
+    from pinball_decryptor.webui.tabs.multiboot import multiboot_platform
+    return bool(mfr.capabilities.multiboot) and multiboot_platform(mfr) in BACKENDS
+
+
 def _newer_code(mfr):
     """Get <newer build> on My machines (PAD-2443, PAD-2446)."""
     from pinball_decryptor.core import maker_downloads
@@ -237,7 +255,7 @@ def _mac_emulator(mfr):
         return False
     if not hasattr(core, "platform_ok"):
         return False
-    with mock.patch.object(core.sys, "platform", "darwin"):
+    with mock.patch.object(sys, "platform", "darwin"):
         return bool(core.platform_ok())
 
 
@@ -251,8 +269,12 @@ CORE_ROWS = [
     ("Mode boards", _mode_boards),
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2
     ("Phone page", _core("phone_page")),
+    ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
     ("Music modes", _music_modes),
+    ("Cut a mode's video and sounds from a film", _mode_tool("film_modes")),   # PAD-2485 every maker whose modes play files
+    ("Save and load modes as a file", _mode_tool("mode_files")),       # PAD-2485 every maker with modes
+    ("Copy a mode to another game", _mode_tool("mode_files")),         # PAD-2485
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB, PAD-2357 BoF, AP, DP
     ("Game controller", _core("gamepad", "supports")),   # PAD-2464 Stern Spike 2
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
@@ -260,11 +282,15 @@ CORE_ROWS = [
                                                 # PAD-2357 BoF, AP, DP
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
+    ("Draft from a movie", _core("film_draft")),    # PAD-2468 every maker with Replace Video
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2, PAD-2381 Spike 3
+    ("Sharper picture in the emulator", lambda m: _on(m, "spike2")),         # PAD-2526
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
+    ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
+    ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2, PAD-2402 every maker with Text or Audio
@@ -274,15 +300,18 @@ CORE_ROWS = [
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3
     ("Play times and a PIN", _core("play_times")),     # PAD-2470 Stern Spike 2 and Spike 3
+    ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
     ("Voice studio", _cap("replace_audio")),
     ("Split a song", _cap("replace_audio")),
     ("Use part of a song", _cap("replace_audio")),
     ("Longer replacement sounds", _longer_sounds),
+    ("Normalize to full scale", _core("audio_balance", "normalize_offered")),   # PAD-2486 every maker leveled
+    ("Profile vs stock", _core("audio_profile")),        # PAD-2486 every maker with Replace Audio
     # pictures and videos
     ("Before and after wipe", _cap("replace_image", "replace_video")),
-    ("Animated pictures", _cap("scenes")),
+    ("Animated pictures", _cap("animated_pictures")),
     ("Video quality report", _cap("video_quality_report")),
     ("Video source search", _cap("video_source_search")),
     ("Random clips", _random_clips),
@@ -294,12 +323,15 @@ CORE_ROWS = [
     ("Copy an update to a USB stick", _usb_stick),   # PAD-2365
     ("Keep the unpacked game between builds", lambda m: _on(m, jjp=True)),      # PAD-2328
     ("Keep decoded sounds for the next extract", lambda m: _on(m, "spike2")),   # PAD-2326
-    ("Project on the card", _plugin("plugins.stern.project_on_card")),
+    ("Project on the card", _core("project_carrier")),
     ("Modes in a mod pack", _core("modpack", "packs_modes")),
     ("Transfer to a new version", _cap("mod_transfer")),
     ("Fast multi-boot build and update", lambda m: _on(m, "spike2")),           # PAD-2329
     ("My machines", _my_machines),
     ("Get the maker's newer code", _newer_code),                                # PAD-2443, PAD-2446
+    ("Multi-boot games named on My machines", lambda m: _multi_boot(m) and _my_machines(m)),    # PAD-2483
+    ("Boot menu shown on Select card", _multi_boot),                            # PAD-2483
+    ("A multi-boot picked on Extract opens in Multi-boot", _multi_boot),        # PAD-2483
     # what a game gains
     ("Captions", _plugin("plugins.stern.captions")),
     ("Co-op play", _title_key("coop")),
@@ -314,6 +346,7 @@ CORE_ROWS = [
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3")),
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
+    ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it
 ]
 
 #: rows that belong to one platform by nature: (row, platforms it is for, why)
@@ -343,6 +376,7 @@ PORTS = {
     "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
+    "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],
@@ -354,7 +388,6 @@ NOT_YET = [("Room lights", ["Spike 3", "Spike 1", "SAM", "Whitestar"])]     # PA
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = [
     ("Modes", _OTHERS, "PAD-2369", "some of the blocks of the Blocks editor"),
-    ("Practice mode", ["Spike 3"], "PAD-2379", "it is not on every title yet"),
     ("Play Statistics", ["Spike 2", "Spike 3"], "PAD-2394", "numbers for each player"),
     ("Share reel", _OTHERS + ["Pedretti", "Spike 3"], "PAD-2407", "a check on real games of these makers"),
     ("League night", _OTHERS + ["Spike 3"], "PAD-2412", "a check on real games of these makers"),
@@ -370,8 +403,14 @@ _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to
 CANT = [
     ("Multi-boot", {"Pedretti"},
      "the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514)"),
+    *((row, {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)")
+      for row in ("Multi-boot games named on My machines", "Boot menu shown on Select card",
+                  "A multi-boot picked on Extract opens in Multi-boot")),
     ("Get the maker's newer code", {"Pedretti"},
      "Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446)"),
+    ("Cut a mode's video and sounds from a film", {"CGC", "Pedretti", "Spike 1"},
+     "their modes play the game's own sounds and show no pictures or videos, so there is nothing to put a cut in "
+     "(PAD-2485)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
     ("Service Menu", {"CGC", "Pedretti"},

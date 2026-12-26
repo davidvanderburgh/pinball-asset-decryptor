@@ -98,6 +98,8 @@ The **?** in the top bar opens the tips for the tab you are on.
 - **Is it the right card?** For a Stern Spike 2 card the page shows what
   the machine shows as it starts: the game's loading screen, or a
   multi-boot card's menu.
+- **A multi-boot from any maker** shows its boot menu and names its games
+  here. The Multi-boot tab loads it, and My machines names the games on its row.
 - **Card details** lists firmware, edition, games, asset counts and
   partitions. **Copy** is for bug reports.
 - **Official release** (Stern Spike 2) says whether the card is Stern's
@@ -363,7 +365,7 @@ channel). Together they have to stay under about 2,180 MB.
   as its loudness is the same in each.
 - For lots of video and audio, build for a bigger SD card on the Write tab.
 
-### Sounds on shots in the game's modes (Stern Spike 2)
+### Sounds on shots in the game's modes (Stern Spike 2 and Spike 3)
 
 While one of the game's modes runs, a hit on a shot you pick plays a sound you pick: one of
 the game's own sounds (one it never plays, say) or a file of yours.
@@ -406,6 +408,7 @@ original has it.
   - Drag the box on the picture to choose what stays. It has the slot's shape, so there are no black bars. **Whole picture** crops nothing.
   - **In the slot** shows the result, and **Play the part** plays it.
   - The part is saved in the project's `Cut clips` folder. Your own file is not changed.
+- **Draft from a movie…** finds a part of your own movie for every clip, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
 
@@ -534,6 +537,7 @@ tab, and Write puts it on the card. Which of them you see depends on the
 machine, and each tab's **?** explains its own controls.
 
 - **Search by content (Images and Video):** tick it, then type what a picture or clip shows, like *explosion* or a character's name. PAD looks at every picture and clip once, on your computer, and keeps what it learned in the project folder.
+- **Animations on Images:** a picture that is one frame of an animation says which one. **Play animation** shows the original beside yours. Stern, Barrels of Fun, Looney Tunes and American Pinball games have this.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
 - **Fan out on Scenes:** spreads the scene's layers apart so you can see what is under what. Click a layer to pick it, and the scene folds flat again.
@@ -602,6 +606,42 @@ by Helsinki-NLP (CC BY 4.0). The voices are
 [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone
 (OpenRAIL-M).
 
+### Make a picture from a description
+
+On **Replace Images**, **Make a picture…** paints a picture from your words. It
+is beside **Choose…** and on the right-click menu, for every maker with that
+tab. You get a few at the slot's exact size and shape. Pick one and it becomes
+the replacement.
+
+- Say what is in the picture, then the style: "a haunted castle on a hill at
+  night, full moon, comic book art". English works best.
+- It is good at places, creatures and characters. A short word or two in quotes
+  often works; long texts, logos and exact shapes don't.
+- The first time, PAD asks to download the picture maker (about 6.4 GB with a
+  graphics card, 5.2 GB without, once). A
+  stopped download carries on where it was. After that it works without the
+  internet, and nothing is ever uploaded.
+- A graphics card with 4 GB of memory or more paints the pictures, four at a
+  time, usually in a few minutes. Close games first.
+- Without such a card the processor paints two at a time. That can take 10
+  minutes or more for each one, and needs about 6 GB of free memory.
+- If the graphics card fails, the processor takes over. **Use the graphics card
+  again** gives the card another try.
+- It needs 8 GB of memory, and Windows, a newer Linux such as Ubuntu 24.04, or a
+  Mac with an Apple chip and macOS 26.
+- **Keep the original's see-through shape** makes the new picture see-through
+  in the same places as the game's own. It is on by default.
+- The picture you use is saved in the project's **Made pictures** folder.
+- Sexual pictures are refused.
+
+The graphics card uses
+[Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) and the
+processor uses
+[FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B),
+both with [Qwen3](https://huggingface.co/Qwen/Qwen3-4B) (all Apache 2.0). They
+are run by [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)
+(MIT).
+
 ### Sharpen with AI (small clips and pictures)
 
 A clip or picture smaller than its slot has to be made bigger, and that can
@@ -646,6 +686,27 @@ if you have never split a song or used another AI tool). It needs about 6 GB
 of free memory while it works. The subject finder is
 [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) and runs on
 [ONNX Runtime](https://onnxruntime.ai); both have the MIT license.
+
+### Draft from a movie (a first retheme)
+
+On the Video tab, press **Draft from a movie…**. Choose your movie, your songs
+or both, then press **Make the draft**. PAD proposes a part of the movie for
+every clip and a part of a song for every piece of music.
+
+- Each part is as long as the clip it replaces, and has the slot's shape. **Match** says how much it looks like the game's clip: Good, Fair or Weak.
+- The game's clip and yours play side by side. Pick **Keep** or **Drop** for each one. **Another** shows the next best part, and **Change…** opens the movie so you can pick the moment, the length and the crop yourself.
+- The keys K, D and A do the same as **Keep**, **Drop** and **Another**.
+- **Keep these** keeps every row in the list you have not decided on. Show only **Good** first to keep just the good ones.
+- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the songs.
+- Clips you have replaced already are left alone, unless you tick **Also draft what I have replaced already**. Clips with see-through parts get no proposal.
+
+A whole movie takes 10 to 20 minutes, and you can close the window while it
+works. The draft is kept with the project, so you can go on another day. HDR
+movies work too. Movies with copy protection, such as a disc you have not
+ripped, cannot be read.
+
+It all happens on your computer, on the processor, and nothing is uploaded. It
+uses the same picture model as **Search by content**, which downloads once.
 
 ### Edit pixels (small pictures, Sonic's ring displays)
 
@@ -731,6 +792,12 @@ countdown running. The tab's **?** explains each control.
 - **Switch it on at the machine.** Set PLAY TIMES to On in the operator menu (Off by default). Outside the hours, Start asks for the PIN: the flippers change a digit, Start takes it.
 - **Limit the minutes a day.** Once they are played, a game needs the PIN until the next day. 0 is no limit.
 
+### Race your best (Stern Spike 2)
+
+- **See how you are doing against the machine's best game.** On the Service menu tab, put Race Your Best in the menu, then Write.
+- **Switch it on at the machine.** Set RACE YOUR BEST to On in the operator menu (Off by default). The first game played becomes the best game.
+- **Play.** A small line shows how far ahead or behind you are. It is shown larger at the end of each ball and at game over. A better game becomes the new best.
+
 ## Play statistics tab
 
 Shows what the games recorded on a Stern Spike 2 or Spike 3 machine add up to,
@@ -812,6 +879,9 @@ card image with every change since the extract, from every session.
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
+- **Player names** (Phone page, every machine with **Score feed**): type up to four on the phone before a game.
+  The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
+- **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.
 - **League night** (Network tab, machines with **Score feed**) runs a night for 2 or more players.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
@@ -833,6 +903,9 @@ card image with every change since the extract, from every session.
   version, use *Transfer Mods to New Version*.
 - **Picks are converted ahead of time.** While the app is idle it converts
   your picked sounds, clips and pictures, so a build starts sooner.
+- **Your project goes with the build.** A card or update PAD writes carries your settings and custom modes,
+  so extracting it later gives them back. **Minimum**, **Standard** (on by default) and **Full** pick how
+  much goes in. Spike 1, Bon Jovi and Alice can't carry it.
 - **Modified Files** previews what the build packs. Click a header to
   sort; **Export CSV** saves the list.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the

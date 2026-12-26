@@ -22,7 +22,7 @@ main.away { opacity: .5; }
   margin: 0 -10px; border-radius: 6px; border-left: 3px solid transparent; }
 .player + .player { margin-top: 2px; }
 .player.up { background: #2d2a24; border-left-color: var(--accent); }
-.who { flex: none; color: var(--dim); font-size: 15px; }
+.who { flex: 0 1 auto; min-width: 72px; max-width: 45%; overflow-wrap: anywhere; color: var(--dim); font-size: 15px; }
 .up .who { color: var(--ink); }
 .who small { display: block; color: var(--accent); font-size: 13px; }
 .score { font-size: clamp(22px, 8.4vw, 44px); font-weight: 700; line-height: 1.1; color: var(--ink);
@@ -32,6 +32,14 @@ main.away { opacity: .5; }
 @keyframes moved { from { color: #fff; text-shadow: 0 0 18px var(--accent); } }
 .empty, .help { color: var(--dim); font-size: 14px; }
 .help { margin-top: 10px; }
+
+#names-boxes { display: grid; gap: 8px; margin-bottom: 10px; }
+#names-boxes label { display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: 10px; color: var(--dim);
+  font-size: 15px; }
+#names-boxes input { width: 100%; min-width: 0; min-height: 46px; padding: 6px 12px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-weight: 600; }
+#names-boxes input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#names-row { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
 
 #picture { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; margin-bottom: 10px; }
 #screen-note { margin-bottom: 10px; }

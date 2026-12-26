@@ -195,6 +195,24 @@ static void tr_over(long ms)
     hl_write(ms);
 }
 
+/* PAD-2469: JJP_TRACE_SCORES=1 (a replay a video is made of, never a machine) - the score as it changes,
+ * "[score] <ms> ms player <n> <score>", looked at 20 times a second. */
+static void tr_live_score(long ms)
+{
+    static int on = -1, who;
+    static long at;
+    static long long said = -1;
+    if (on < 0) { const char *e = getenv("JJP_TRACE_SCORES"); on = e && *e == '1'; }
+    if (!on || ms - at < 50 || !tr_up || !tr_score) return;
+    at = ms;
+    int p = tr_up();
+    long long v = p >= 1 && p <= 4 ? tr_sc(p) : -1;
+    if (v < 0 || (v == said && p == who) || !tr_open()) return;
+    said = v; who = p;
+    fprintf(tr_f, "[score] %ld ms player %d %lld\n", ms, p, v);
+    fflush(tr_f);
+}
+
 /* One sample: every switch, then the game's state. */
 static void tr_tick(long ms)
 {
@@ -256,6 +274,7 @@ static void tr_tick(long ms)
         }
         break;
     }
+    if (tr_phase == 2) tr_live_score(ms);
     hl_tick(ms);
 }
 

@@ -220,6 +220,11 @@ player 2); `docs/plans/pad1695_cgc_video_modes_other_remakes.md` has their maps,
 AFM's ball saves every early drain: a player's ball is ended on the rig by tilting it (`sw.py tap 14 120` four times,
 then `sw.py drain`).
 
+## On a Mac (PAD-2501)
+
+The app runs these same scripts in a container there: see
+[tools/rigbox](../rigbox/README.md).
+
 ## Not done yet
 
 * The colour: the shots show CGC's green DMD dots; whether the card's

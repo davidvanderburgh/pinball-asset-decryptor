@@ -533,7 +533,8 @@ class _Run:
 
     def __call__(self, cmd, **kw):
         self.calls.append((cmd, kw))
-        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+        none = "" if kw.get("text") else b""      # looking for ffmpeg reads text
+        return subprocess.CompletedProcess(cmd, 0, none, none)
 
 
 def _fill_from(two, took=None):

@@ -63,7 +63,7 @@ export function StockDialog({ s, onClose }) {
 // ------------------------------------------------------------------ the film cutter
 const FILM_TIP = "Cut this mode's clip, its sound or its screen's picture from a video file of your own (a film, an episode, anything): pick the video, a start time and a length (up to 30 seconds), and whether to keep its letterbox or fill the frame. The mode keeps only the cut (clip.mp4, end.wav, art.png), never the video.";
 const FILM_KEYS = ["film", "start", "length", "crop", "take_clip", "take_sound", "take_still",
-                   "sound_same", "sound_start", "sound_length", "still_at"];
+                   "sound_same", "sound_start", "sound_length", "still_at", "moment"];
 const pick = (film) => { const o = {}; for (const k of FILM_KEYS) o[k] = film[k]; return o; };
 
 // The dialog keeps its own copy of the fields and hands them over with each action, as the
@@ -74,6 +74,8 @@ export function FilmDialog({ film }) {
   useEffect(() => { setV((o) => Object.assign({}, o, { film: film.film })); }, [film.film]);
   const put = (k) => (x) => setV((o) => Object.assign({}, o, { [k]: x }));
   const busy = !!film.busy;
+  const o = film.options;   // PAD-2485: another maker's title: what it can take, and the moments its sound can be for
+  const off = (take) => (o && !o.takes[take].ok ? o.takes[take].why : "");
   const close = () => call("modes.film_close");
   return html`<${Modal} title="Cut from a video" icon="film" wide onClose=${close}
     footer=${html`<span class="grow"></span>
@@ -105,10 +107,13 @@ export function FilmDialog({ film }) {
 
       <label class="lbl">Take</label>
       <div class="row wrap">
-        <${Check} label="The clip" checked=${v.take_clip} onChange=${put("take_clip")} />
-        <${Check} label="The sound" checked=${v.take_sound} onChange=${put("take_sound")} />
-        <${Check} label="A picture" checked=${v.take_still} onChange=${put("take_still")} />
+        <${Check} label="The clip" disabled=${!!off("clip")} title=${off("clip")} checked=${v.take_clip} onChange=${put("take_clip")} />
+        <${Check} label="The sound" disabled=${!!off("sound")} title=${off("sound")} checked=${v.take_sound} onChange=${put("take_sound")} />
+        <${Check} label="A picture" disabled=${!!off("still")} title=${off("still")} checked=${v.take_still} onChange=${put("take_still")} />
       </div>
+
+      ${o && o.moments.length ? html`<label class="lbl">Sound plays</label>
+      <div class="row"><${Select} value=${v.moment} options=${o.moments} disabled=${!v.take_sound} onChange=${put("moment")} /></div>` : null}
 
       <label class="lbl">Sound</label>
       <div class="row wrap">

@@ -35,11 +35,11 @@ def _project(folder, sidecar=None):
 
 @pytest.mark.parametrize("name, menu, countdown, modes", [
     ("pokemon_le-0.87", True, True, True), ("pokemon_pro-0.88", True, True, True),
-    ("fallout_le-0.83", True, True, False), ("star_wars_2025_le-0.98", True, True, False),
-    ("star_wars_2025_pro-0.98", True, True, False), ("transformers_mtmte_le-1.00", True, True, False),
-    ("ac_dc_remastered-0.87", True, True, False), ("star_wars_elg-1.10", False, True, False),
-    ("walking_dead_remastered_le-0.95", False, True, False),
-    ("star_wars_2025_pro-0.84", False, False, False), ("transformers_mtmte_le-0.96", False, False, False)])
+    ("fallout_le-0.83", True, True, True), ("star_wars_2025_le-0.98", True, True, True),
+    ("star_wars_2025_pro-0.98", True, True, True), ("transformers_mtmte_le-1.00", True, True, True),
+    ("ac_dc_remastered-0.87", True, True, True), ("star_wars_elg-1.10", False, True, True),
+    ("walking_dead_remastered_le-0.95", False, True, True),
+    ("star_wars_2025_pro-0.84", False, False, True), ("transformers_mtmte_le-0.96", False, False, True)])
 def test_what_each_port_can_carry(name, menu, countdown, modes):
     assert SMn.port_can(_port(name)) == {"menu": menu, "countdown": countdown, "modes": modes}
 
@@ -80,7 +80,9 @@ def test_left_out_says_only_what_was_asked_for(monkeypatch, tmp_path):
 def test_left_out_says_when_the_modes_cannot_start(monkeypatch, tmp_path):
     _spike3(monkeypatch, on=[SvM.MSEL_KEY])
     p = _project(tmp_path)
-    assert SMn.left_out(p, _port("fallout_le-0.83")) == [SMn.MODES_LEFT]
+    no_modes = "\n".join(ln for ln in _port("fallout_le-0.83").splitlines() if not ln.startswith("rule "))
+    assert SMn.left_out(p, no_modes) == [SMn.MODES_LEFT]
+    assert SMn.left_out(p, _port("fallout_le-0.83")) == []
     assert SMn.left_out(p, _port("pokemon_le-0.87")) == []
 
 

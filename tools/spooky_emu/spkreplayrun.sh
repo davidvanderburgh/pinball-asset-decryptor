@@ -2,7 +2,7 @@
 # spkreplayrun.sh - play a game from a Spooky machine back on a rig of its own (PAD-1806).
 #
 #   wsl -d PAD-Runtime -u root bash spkreplayrun.sh <recording> [--slot N] [--after S] [--out DIR] [--who LABEL]
-#                                                   [--show] [-- <spkreplay.py options>]
+#                                                   [--show | --clip FROM:TO] [-- <spkreplay.py options>]
 #
 #   <recording>   a folder core/machine_replay.py made from a machine's pad_logs (the USB stick PAD's modes copy
 #                 each game to): run.json, switches.log, nvram/game/... (the machine's settings), pad/ (the modes)
@@ -11,6 +11,8 @@
 #   --out DIR     where the replay's trace, mode log and a shot of the screen go (default /var/tmp/spkreplay-<name>)
 #   --who LABEL   the rig's name for the run (default PAD-replay); PAD_LABEL wins
 #   --show        a window to watch (still muted)
+#   --clip F:T    keep the screen, the sound and the lights of that stretch (the record's ms) in --out for a video,
+#                 and end the replay after it (../spike2_emu/clipcap.py, PAD-2469)
 #
 # WHAT IT DOES. Takes a free rig, puts the machine's settings in place of the rig's own for the title (the rest of
 # the slot's settings folder is started over), boots the same update with the same modes - hidden unless --show,
@@ -25,7 +27,7 @@ T=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REC=${1:?usage: spkreplayrun.sh <recording> [--slot N] [--after S] [--out DIR]}
 shift
 REC=${REC%/}
-WANT="" AFTER=10 OUT="" WHO=${PAD_LABEL:-PAD-replay} XOPT=() SHOW=""
+WANT="" AFTER=10 OUT="" WHO=${PAD_LABEL:-PAD-replay} XOPT=() SHOW="" CLIP=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --slot) WANT=$2; shift 2 ;;
@@ -33,6 +35,7 @@ while [ $# -gt 0 ]; do
         --out) OUT=$2; shift 2 ;;
         --who) WHO=$2; shift 2 ;;
         --show) SHOW=1; shift ;;
+        --clip) CLIP=$2; shift 2 ;;
         --) shift; XOPT=("$@"); break ;;
         *) echo "spkreplayrun: unknown option $1" >&2; exit 2 ;;
     esac
@@ -65,12 +68,32 @@ PROC=""
 case "$TITLE" in rm|ac) PROC=1 ;; esac
 PRIG=$(. "$T/proc/sppath.sh"; echo "$SPP_RIG")
 PROOT=$(. "$T/proc/sppath.sh"; echo "$SPP_ROOT")
-W=""
+W="" CLIPPER="" RELAY="" SPOOL=/var/tmp/padclip-spk$SLOT S2=$T/../spike2_emu
+if [ -n "$CLIP" ]; then
+    # the clip's own state and orders, a disk of this distro away from the app's (cliprelay.sh carries them)
+    APPCTL="" APPSTATE="" REST=()
+    set -- ${XOPT[@]+"${XOPT[@]}"}
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --ctl) APPCTL=$2; shift 2 ;;
+            --state) APPSTATE=$2; shift 2 ;;
+            *) REST+=("$1"); shift ;;
+        esac
+    done
+    rm -rf "$SPOOL"; mkdir -p "$SPOOL"; : > "$SPOOL/ctl"
+    rm -f "$OUT"/clip*
+    XOPT=(--ctl "$SPOOL/ctl" --state "$SPOOL/state" ${REST[@]+"${REST[@]}"})
+    export SPK_CLIP=$SPOOL
+fi
 finish() {
+    [ -n "$CLIPPER" ] && kill "$CLIPPER" 2>/dev/null
+    [ -n "$RELAY" ] && kill "$RELAY" 2>/dev/null
     if [ -n "$PROC" ]; then bash "$T/proc/killgame.sh" > /dev/null 2>&1; else bash "$T/killgame.sh" > /dev/null 2>&1; fi
     [ -n "$W" ] && kill "$W" 2>/dev/null
+    [ -n "$CLIP" ] && { pkill -f "jjpaudiocap.py --fifo $RIG/" 2>/dev/null; rm -rf "$SPOOL"; }
     bash "$L" release "$SLOT" "$WHO" > /dev/null 2>&1
 }
+RIG=$SPK_RIG; [ -n "$PROC" ] && RIG=$PRIG
 # stopped from outside (the card's Stop, a closed window): the game stops and the rig goes back all the same
 trap 'finish; exit 130' INT TERM HUP
 ts "rig $SLOT (the title's settings are the machine's for this run)"
@@ -120,6 +143,20 @@ START_MS=$(sed -n 's/^\[trace\] \([0-9]*\) ms game [0-9]* start .*/\1/p' "$REC/s
 SETTLE=$(( ${START_MS:-0} / 1000 - 6 ))
 [ $SETTLE -lt 5 ] && SETTLE=5
 [ $SETTLE -gt 30 ] && SETTLE=30
+if [ -n "$CLIP" ]; then
+    if [ -n "$APPCTL" ] && [ -n "$APPSTATE" ]; then
+        : >> "$APPCTL"
+        bash "$S2/cliprelay.sh" $$ "$APPCTL" "$SPOOL/ctl" "$SPOOL/state" "$APPSTATE" &
+        RELAY=$!
+    fi
+    NS=()
+    [ -n "$PROC" ] && NS=(--netns "$(cat "$PRIG/game.pid")")
+    SPK_LAMPS_RIG=$RIG SPK_LAMPS_PROC=$PROC SPP_ROOT=$PROOT python3 -u "$S2/clipcap.py" --out "$SPOOL" \
+        --state "$SPOOL/state" --ctl "$SPOOL/ctl" --from "${CLIP%%:*}" --to "${CLIP##*:}" \
+        --x11 "$(cat "$RIG/display")" --x11-size "$(cat "$RIG/window")" ${NS[@]+"${NS[@]}"} \
+        --pcm "$SPOOL/sound.*.wav" --pcm-fmt "$SPOOL/sound.fmt" --lamps "$T/spkcliplamps" > "$OUT/clip.log" 2>&1 &
+    CLIPPER=$!
+fi
 ts "handing the game the record"
 if [ -n "$PROC" ]; then
     # the Warden's requests on the P-ROC board (its own socket has no replay); it ends with the game
@@ -134,7 +171,17 @@ else
 fi
 RC=$?
 ts "$(tail -1 "$OUT/replay.txt")"
-sleep "$AFTER"
+if [ -n "$CLIPPER" ]; then
+    # clipcap stops the replay itself once it has the stretch; a replay that failed leaves it nothing to wait for
+    [ "$RC" = 0 ] || { sleep 2; kill "$CLIPPER" 2>/dev/null; }
+    if wait "$CLIPPER"; then RC=0; elif [ "$RC" = 0 ]; then RC=1; fi
+    CLIPPER=""
+    cat "$OUT/clip.log"
+    cp "$SPOOL"/clip* "$OUT/" 2>/dev/null || { echo "spkreplayrun: the video's files could not be copied to $OUT" >&2; [ "$RC" = 0 ] && RC=1; }
+    sleep 2.5               # the recorder writes its lines every 2 s
+else
+    sleep "$AFTER"
+fi
 if [ -n "$PROC" ]; then
     bash "$T/proc/shot.sh" "$OUT/end.png" > /dev/null 2>&1 && ts "the glass at the end: $OUT/end.png"
     cp "$PRIG/game/logs/pad_input_trace" "$OUT/" 2>/dev/null

@@ -29,7 +29,7 @@ S2=$S/../spike2_emu
 # would otherwise keep running the old bridge (the built files still exist).
 srcsum() {
     cat "$S/s3build.sh" "$S"/*.c "$S"/*.h "$S2/glbridge.c" "$S2/padglhost.c" \
-        "$S2/padgl.h" "$S2/padsw.h" "$S2/padvid.h" "$S2/i420.h" "$S2/padicon.h" "$S2/pad_nosync.c" 2>/dev/null \
+        "$S2/padgl.h" "$S2/padsw.h" "$S2/padvid.h" "$S2/padvidhd.h" "$S2/i420.h" "$S2/padicon.h" "$S2/pad_nosync.c" 2>/dev/null \
         | sha256sum | cut -c1-16
 }
 if [ "${1:-}" = --sum ]; then srcsum; exit 0; fi
@@ -91,7 +91,7 @@ if pkg-config --exists fuse3 2>/dev/null; then
     gcc -std=gnu17 -O2 -Wall -o "$OUT/s3spid" "$S/s3spid.c" $(pkg-config --cflags --libs fuse3)
 fi
 
-gcc -std=gnu17 -O2 -Wall -Werror=implicit-function-declaration $VIDMAX $GLMAX -I"$S2" \
+gcc -std=gnu17 -O2 -pthread -Wall -Werror=implicit-function-declaration $VIDMAX $GLMAX -I"$S2" \
     -o "$OUT/padglhost" "$S2/padglhost.c" -l:libEGL.so.1 -l:libX11.so.6
 
 srcsum > "$OUT/.srcsum"

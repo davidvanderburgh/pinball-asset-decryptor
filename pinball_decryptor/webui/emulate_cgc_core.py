@@ -15,11 +15,10 @@ and the rig looks inside it (``kinds_to_try``).
 import os
 import pathlib
 import re
-import sys
 
 from pinball_decryptor.core import rigslot, runtime
 from pinball_decryptor.plugins.cgc import formats
-from pinball_decryptor.webui import rig as _rig
+from pinball_decryptor.webui import macbox, rig as _rig
 from ..core import wsl_up as _wsl_up
 
 #: The rigs ship next to this package; the two variables move them (tests).
@@ -70,6 +69,7 @@ EXIT_TEXT = {
        "above says what the compiler did not accept.",
     9: "These modes were made for a different game than this image. Pick the "
        "image of the game the modes are for, then press Try it again.",
+    macbox.UNSEEN: macbox.UNSEEN_TEXT,
 }
 
 SETUP_LABEL = "Set up emulator…"
@@ -153,11 +153,16 @@ def rig_available(kind=None):
 
 
 def platform_ok():
-    """watch.sh runs as root, and only WSL gives the app a root without a
-    password prompt (``webui/rig.rig_cmd_root``) - so Windows only.  A
-    function, not an inline test, so tests stub THIS rather than faking
-    ``sys.platform``."""
-    return sys.platform == "win32"
+    """watch.sh runs as root: in WSL, and in the Mac's container
+    (``webui/macbox.py``, PAD-2501).  A function, not an inline test, so tests
+    stub THIS rather than faking ``sys.platform``."""
+    return macbox.platform_ok()
+
+
+def in_box():
+    """Does this machine run the rig in the container (macOS)?  Its own
+    function for the same reason as :func:`platform_ok`."""
+    return macbox.in_box()
 
 
 def can_run():
@@ -184,10 +189,15 @@ def _rig_kw(kw):
 def rig_cmd(*args, **kw):
     """A rig script's command line; ``kind="cgcpf"`` for Pulp Fiction's."""
     d, kw = _rig_kw(kw)
+    if in_box():
+        return macbox.box_cmd(d, *args, env=kw["env"])
     return _rig.rig_cmd(d, *args, **kw)
 
 
 def rig_cmd_root(*args, **kw):
+    """As root - in the Mac's container every script already is."""
+    if in_box():
+        return rig_cmd(*args, **kw)
     d, kw = _rig_kw(kw)
     return _rig.rig_cmd_root(d, *args, **kw)
 
@@ -204,6 +214,8 @@ def state_text(info):
     if info.get(_wsl_up.ASLEEP_KEY):
         return _wsl_up.ASLEEP_STATE
     if info.get("wsl") != "1":
+        if in_box():
+            return macbox.NO_DOCKER
         return ("WSL not answering",
                 "The game runs inside WSL, the app's Linux.")
     if info.get("running") == "1":
@@ -226,6 +238,8 @@ def setup_notice(info, rt_state, can_install=True):
     """``(text, button)`` for the tab's setup notice: what is not set up, and
     whether "Set up emulator…" can fix it.  ``("", False)`` when nothing is
     wrong (or nothing is known yet)."""
+    if in_box():
+        return "", False      # the first Start gets the container and all of it
     if rt_state == "foreign":
         from . import runtime_prompt
         return runtime_prompt.notice("foreign", ""), False

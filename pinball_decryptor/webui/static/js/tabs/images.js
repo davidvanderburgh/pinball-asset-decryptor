@@ -24,12 +24,15 @@ import { SetPicker, SetStrip } from "../core/image_sets.js";
 import { UnlockBox } from "../core/unlock_box.js";
 import { ContentSearch } from "../core/content_search.js";
 import { PixelEditor } from "./pixel_edit.js";
+import { MakePicture } from "./make_picture.js";
 import { CutoutModal, CUTOUT_TIP } from "./cutout.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
+import { FlipbookCanvas, useFlipbook } from "../core/flipbook.js";
 
 export const css = true;
 
 const GROUP = "::grp::";
+const PLAY_TIP = "Plays the whole animation here at the game's speed. The Replacement side uses your pictures, and the game's own where you have none.";
 const NO_WIPE = "Pick a replacement for this picture to compare the two.";
 const WEB_PICTURES = new Set(["png", "jpg", "jpeg", "gif", "bmp", "webp"]);
 
@@ -64,6 +67,7 @@ const RES_TIPS = {
 };
 // PAD-1547: a small picture painted pixel by pixel, saved as its replacement
 const PIXEL_TIP = "Paint this picture pixel by pixel and save it as its replacement. For small pictures (up to 256 × 256), such as Sonic's ring display frames.";
+const MAKE_TIP = "Describe a picture in words and this PC paints four to choose from, at this slot's size. Nothing is uploaded.";
 const REP_TIP = "Click to choose a replacement for this image (double-click the row does the same), or drop an image file on the row.";
 // PAD-312: the chosen-files color profile, baked into this picture as it is staged
 const COLOR_TIP = "Green: a color profile is attached to this file. The Color profile tab's individual files profile is baked into it when you build. Red: no color profile is attached; it goes on the card as it is. Blue lock: the game's own picture, never touched (open the Images padlock under Advanced to give it a palette too). Click a palette to attach or detach it. Select several pictures (Shift-click or Ctrl-click) and pick a profile in the Colors bar to give it to all of them.";
@@ -115,7 +119,7 @@ function slotAt(s, i) {
 // colour steps it is drawn through (images.py look.keys / a Compare picture's key).
 // grow: the list whose clicked thumbnail this picture grows out of (core/morph.js).
 // None in the wipe: the browser flies the picture without the wipe's clip, over your version.
-function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "", onShape = null }) {
+function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "", onShape = null, player = null, side = "orig" }) {
   const ref = useRef(null);
   const [box, setBox] = useState(null);
   const [src, setSrc] = useState("");
@@ -154,7 +158,8 @@ function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "", onSh
     return () => { alive = false; };
   }, [path, ver, look, box && box.w, box && box.h]);
   return html`<div class=${cx("thumb img-pic", cls)} ref=${ref} aria-label=${label}>
-    ${src ? html`<img src=${src} alt=${label || ""} onLoad=${onShape ? (e) => onShape(e.target.naturalWidth / e.target.naturalHeight) : undefined} />`
+    ${player ? html`<${FlipbookCanvas} player=${player} side=${side} label=${`${label}, playing`} />`
+      : src ? html`<img src=${src} alt=${label || ""} onLoad=${onShape ? (e) => onShape(e.target.naturalWidth / e.target.naturalHeight) : undefined} />`
       : busy ? html`<${Spinner} />`
       : !path && empty ? html`<span class="img-empty small">${empty}</span>` : null}
   </div>`;
@@ -325,6 +330,7 @@ export default function ImagesTab() {
   // PAD-2298: the original over the replacement, cut at a line you drag
   const [wipeOn, setWipeOn] = useWipeOn("images");
   const wipe = useWipe("Compare the original with the replacement");
+  const play = useFlipbook([p.rel, p.orig, p.rep, p.ver].join("|"), () => call("images.anim_play", p.rel));
   const [shapes, setShapes] = useState({});   // width / height of each: the box takes the wider one's
   const anchor = useRef(null);
 
@@ -779,6 +785,8 @@ export default function ImagesTab() {
           <span class="eyebrow nw">${p.hdr_main || "Original"}</span>
           ${prevRel ? html`<span class="mono small muted ellip" title=${prevRel}>— ${base(prevRel)}</span>` : null}
           <span class="grow"></span>
+          ${prevRel && p.anim && p.anim.plays ? html`<${Button} size="sm" kind="ghost" icon=${play.state ? "stop" : "play"} onClick=${play.toggle}
+            title=${PLAY_TIP}>${play.state === "load" ? "Loading…" : play.state ? "Stop" : "Play animation"}<//>` : null}
           ${prevRel ? html`<${WipeSwitch} on=${wipeOn} onChange=${setWipeOn} why=${p.orig && p.rep ? "" : NO_WIPE} />` : null}
         </div>
         <span class="vsep img-vsep"></span>
@@ -793,6 +801,8 @@ export default function ImagesTab() {
             title=${CUTOUT_TIP}>Cut out…<//>` : null}
           ${prevRel && p.anim ? html`<${Button} drop size="sm" kind="ghost" icon="folder" onClick=${() => call("images.from_animation", prevRel)} disabled=${running}
             title=${ANIM_TIP}>Replace animation…<//>` : null}
+          ${prevRel && p.make ? html`<${Button} size="sm" kind="ghost" icon="image" onClick=${() => call("images.mp_open", prevRel)}
+            title=${MAKE_TIP}>Make a picture…<//>` : null}
           ${prevRel ? html`<${Button} drop size="sm" onClick=${() => choose(prevRel)}>Choose…<//>` : null}
           ${prevRel && p.clearable ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("images.clear_one", prevRel)}>Clear replacement<//>` : null}
         </div>
@@ -800,6 +810,7 @@ export default function ImagesTab() {
           ${p.hdr_note ? html`<div class="img-shared">${p.hdr_note}</div>` : null}
           ${p.scenes ? html`<div class="muted img-scenes" ...${tip(SCENES_TIP)}>${p.scenes}</div>` : null}
           ${p.anim ? html`<div class="img-anim">${p.anim.text}</div>` : null}
+          ${p.anim && p.anim.also ? html`<div>${p.anim.also}</div>` : null}
         </div>` : null}
         ${p.keep || p.color || sharp ? html`<div class="img-rk img-opts">
           ${sharp ? html`<${SharpenRow} ns="images" s=${sharp} word="picture" disabled=${running} />` : null}
@@ -814,9 +825,9 @@ export default function ImagesTab() {
             <span class="small muted">${p.color.stock ? "The game's own picture (unlocked): corrected from its original" : p.color.built ? "Your picture from an earlier build: corrected from its uncorrected copy, which goes back when this is off" : p.color.own ? "Set for this picture" : p.color.on ? "Attached by the old Every replaced picture box, still ticked in this project" : "Not attached"}${p.color.on ? ` · “${p.color.name}” is baked in when you build.` : "."}</span>
           </div>` : null}
         </div>` : null}
-        <${Thumb} cls=${cx("img-op", wiping && "wipe-before")} grow=${wiping ? "" : "images"} path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original"
+        <${Thumb} cls=${cx("img-op", wiping && "wipe-before")} grow=${wiping ? "" : "images"} path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original" player=${play.player}
           onShape=${(r) => setShapes((v) => (v.orig === r ? v : { ...v, orig: r }))} />
-        <${Thumb} cls="img-rp" path=${p.rep} ver=${p.ver} look=${keys.rep || null} empty=${p.empty} label="Replacement"
+        <${Thumb} cls="img-rp" path=${p.rep} ver=${p.ver} look=${keys.rep || null} empty=${p.empty} label="Replacement" player=${play.player} side="rep"
           onShape=${(r) => setShapes((v) => (v.rep === r ? v : { ...v, rep: r }))} />
         ${wiping ? html`<${WipeCover} wipe=${wipe} cls="img-cover" />` : null}
         ${views.orig || views.rep ? html`<div class="img-ov"><${PaneView} side="orig" view=${views.orig} look=${look} /></div>
@@ -826,6 +837,7 @@ export default function ImagesTab() {
 
     ${s.note ? html`<p class="small muted img-note">${s.note}</p>` : null}
     ${pixel ? html`<${PixelEditor} rel=${pixel} onClose=${() => setPixel(null)} />` : null}
+    ${s.mkpic && s.mkpic.open ? html`<${MakePicture} d=${s.mkpic} />` : null}
     ${s.cutout && s.cutout.open ? html`<${CutoutModal} c=${s.cutout} ns="images" />` : null}
     ${rename ? html`<${RenameModal} spec=${rename} onClose=${() => setRename(null)} />` : null}
     ${s.originals && s.originals.open ? html`<${OriginalsWindow} ns="images" o=${s.originals} />` : null}

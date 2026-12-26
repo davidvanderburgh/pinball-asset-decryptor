@@ -26,7 +26,7 @@ TRANSFORMERS = str(SDK / "ports" / "spike3" / "transformers_mtmte_le-0.96.port")
 
 # ---- the shipped ports ---------------------------------------------------------------------------------
 @pytest.mark.parametrize("port,n_rules,n_shots,shot,active,lit,field", [
-    (FALLOUT, 32, 51, 47, 18, 29, 0x30),
+    (FALLOUT, 31, 51, 47, 18, 29, 0x30),
     (TRANSFORMERS, 36, 40, 42, 17, 28, 0x20),
 ])
 def test_each_spike3_port_places_its_rules_and_names_the_games_shots(port, n_rules, n_shots, shot, active, lit, field):
@@ -49,7 +49,7 @@ def test_each_spike3_port_places_its_rules_and_names_the_games_shots(port, n_rul
 
 def test_fallout_names_its_modes_and_shots_by_their_inserts():
     rules = {rid: label for rid, label, _v in SR.port_rules(FALLOUT)}
-    assert rules[0] == "Vault" and rules[1] == "Deathclaw Multiball 1" and rules[31] == "Radio Anything Goes"
+    assert 0 not in rules and rules[1] == "Deathclaw Multiball 1" and rules[31] == "Radio Anything Goes"
     shots = dict(SR.port_shots(FALLOUT))
     assert shots["Pop Target Left"] == 0x100 and shots["Stimpak Left"] == 0x10
     text = pathlib.Path(FALLOUT).read_text(encoding="utf-8")
@@ -69,15 +69,15 @@ def test_the_ports_rule_lines_fit_the_runtimes_table():
 # ---- stock.cfg for a Spike 3 port ---------------------------------------------------------------------
 def test_a_spike3_row_is_written_as_the_games_masks_with_the_names_beside(tmp_path):
     proj = tmp_path / "proj"
-    SR.save(str(proj), [{"rule": 0, "from": "Pop Target Left", "to": "Stimpak Left"}])
+    SR.save(str(proj), [{"rule": 1, "from": "Pop Target Left", "to": "Stimpak Left"}])
     out = tmp_path / "stock.cfg"
     assert SR.write_file(str(proj), FALLOUT, str(out)) == 1
     text = out.read_text(encoding="utf-8")
-    assert "counts_as 0 0x100 -> 0x10" in text
-    assert "# Vault: Pop Target Left -> Stimpak Left" in text
-    assert SR.parse(text) == [(0, "0x100", "0x10")]
-    assert "Vault takes Pop Target Left as Stimpak Left" in SR.describe(SR.load(str(proj)), SR.port_rules(FALLOUT),
-                                                                        SR.port_shots(FALLOUT))
+    assert "counts_as 1 0x100 -> 0x10" in text
+    assert "# Deathclaw Multiball 1: Pop Target Left -> Stimpak Left" in text
+    assert SR.parse(text) == [(1, "0x100", "0x10")]
+    assert "Deathclaw Multiball 1 takes Pop Target Left as Stimpak Left" in SR.describe(
+        SR.load(str(proj)), SR.port_rules(FALLOUT), SR.port_shots(FALLOUT))
 
 
 def test_a_spike2_port_still_writes_names():

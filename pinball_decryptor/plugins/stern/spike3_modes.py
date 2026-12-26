@@ -729,10 +729,10 @@ def spoken_words(project, reader, game_raw, prof, log=None, taken_requests=(), a
 
 
 def _turns_and_attract(project, music, prof, reader, game_raw, log, adds, mus, taken_requests, only):
-    """PAD-2145: ``(sounds.cfg text, adds)`` of the project's sounds in turn and attract flipper sounds on this Spike 3
+    """PAD-2145: ``(sounds.cfg text, adds)`` of the project's sounds in turn, attract flipper sounds and sounds on shots (PAD-2379) on this Spike 3
     card (:mod:`.spike3_sounds`; ``""`` when none goes on, said in the log), *adds* grown by their records."""
     from . import spike3_sounds as S3S
-    tl, rnd, used, att = [], [], [], None
+    tl, rnd, used, att, shot = [], [], [], None, None
     adds = dict(adds)
     n_turn = sum(map(len, music.turns.values())) + sum(len(f) for by in music.mode_turns.values()
                                                        for f in by.values())
@@ -764,9 +764,21 @@ def _turns_and_attract(project, music, prof, reader, game_raw, log, adds, mus, t
             used += a_used
             for cp, nw in news.items():
                 adds[cp] = list(adds.get(cp) or ()) + list(nw)
-    if not tl and att is None:
+    if music.shots:
+        why = SMo.NO_TITLE_SHOTS if prof is None else ""
+        if why:
+            log("Sounds on shots: %d sound(s) on the shots of the game's modes are left out of this build: %s."
+                % (len(music.shots), why.rstrip(".")), "warning")
+        else:
+            shot, s_used, news = S3S.shots(project, music, prof, reader, game_raw, log,
+                                           taken_requests=list(taken_requests)
+                                           + ([att["request"]] if att is not None else []), adds=adds)
+            used += s_used
+            for cp, nw in news.items():
+                adds[cp] = list(adds.get(cp) or ()) + list(nw)
+    if not tl and att is None and shot is None:
         return "", adds
-    return S3S.cfg_lines(music, tl, rnd, att, used, only), adds
+    return S3S.cfg_lines(music, tl, rnd, att, used, only, shots=shot), adds
 
 
 def variants_wanted(project, real_card=True):
@@ -1219,7 +1231,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             for cp, news in mus.news.items():
                 adds[cp] = list(adds.get(cp) or ()) + list(news)
     extra_cfg = ""                                  # PAD-2145: sounds in turn and the attract flipper sounds
-    if music is not None and (music.turns or music.mode_turns or music.attract):
+    if music is not None and (music.turns or music.mode_turns or music.attract or music.shots):
         extra_cfg, adds = _turns_and_attract(project, music, music_prof, reader, game_raw, log, adds, mus,
                                              [u["request"] for u in used]
                                              + ([speak["request"]] if speak is not None else []),

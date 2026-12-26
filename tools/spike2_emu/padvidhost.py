@@ -47,6 +47,7 @@ import sys
 import threading
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hdvideo
 import padpath
 
 MAGIC = 0x56444150
@@ -266,8 +267,9 @@ _PROBE_LOCK = threading.Lock()
 _PROBE_HITS = [0]
 
 
-def probe(path):
-    """(width, height, nframes, fps_num, fps_den) or None, cached per file."""
+def probe(path, most=(MAX_W, MAX_H)):
+    """(width, height, nframes, fps_num, fps_den) or None, cached per file.
+    *most* is the biggest picture the caller has room for."""
     key = None
     try:
         st = os.stat(path)
@@ -279,7 +281,7 @@ def probe(path):
             return hit
     except OSError:
         pass                       # fall through and let ffprobe report it
-    info = _probe_uncached(path)
+    info = _probe_uncached(path, most)
     if key is not None and info is not None:
         with _PROBE_LOCK:
             _PROBE_CACHE[key] = info
@@ -303,133 +305,20 @@ def probe(path):
 # the full godzilla_pro scene.assets corpus before first use - same five
 # numbers or the parser refuses.
 
-def _mp4_boxes(buf, start, end):
-    """Yield (type, body_start, body_end) for boxes in buf[start:end]."""
-    off = start
-    while off + 8 <= end:
-        size = int.from_bytes(buf[off:off + 4], "big")
-        typ = buf[off + 4:off + 8]
-        body = off + 8
-        if size == 1:
-            if off + 16 > end:
-                return
-            size = int.from_bytes(buf[off + 8:off + 16], "big")
-            body = off + 16
-        elif size == 0:
-            size = end - off
-        if size < 8 or off + size > end:
-            return
-        yield typ, body, off + size
-        off += size
-
-
-def _mp4_child(buf, start, end, want):
-    for typ, b, e in _mp4_boxes(buf, start, end):
-        if typ == want:
-            return b, e
-    return None
-
-
-def _parse_mp4(path):
-    """(width, height, nframes, fps_num, fps_den) or None, from the moov box.
-
-    Only the shapes Stern actually ships are accepted: one video trak with an
-    avc1/hvc1-family sample entry, an mdhd timescale, and an stts table. Any
-    surprise returns None and the caller falls back to ffprobe."""
+def _parse_mp4(path, most=(MAX_W, MAX_H)):
+    """(width, height, nframes, fps_num, fps_den) or None, from the moov box
+    (hdvideo.mp4_info: the app reads the same numbers off a card with it)."""
     try:
         with open(path, "rb") as f:
-            # Walk top-level boxes reading only headers, so a 60 MB mdat costs
-            # one seek. moov is usually tens of KB; read it whole.
-            moov = None
-            while True:
-                hdr = f.read(8)
-                if len(hdr) < 8:
-                    break
-                size = int.from_bytes(hdr[:4], "big")
-                typ = hdr[4:8]
-                skip = size - 8
-                if size == 1:
-                    ext = f.read(8)
-                    if len(ext) < 8:
-                        break
-                    size = int.from_bytes(ext, "big")
-                    skip = size - 16
-                elif size == 0:
-                    if typ == b"moov":
-                        moov = f.read()
-                    break
-                if skip < 0:
-                    break
-                if typ == b"moov":
-                    moov = f.read(skip)
-                    break
-                f.seek(skip, 1)
-        if not moov:
-            return None
-        n = len(moov)
-        for typ, tb, te in _mp4_boxes(moov, 0, n):
-            if typ != b"trak":
-                continue
-            mdia = _mp4_child(moov, tb, te, b"mdia")
-            if not mdia:
-                continue
-            hdlr = _mp4_child(moov, mdia[0], mdia[1], b"hdlr")
-            if not hdlr or moov[hdlr[0] + 8:hdlr[0] + 12] != b"vide":
-                continue
-            mdhd = _mp4_child(moov, mdia[0], mdia[1], b"mdhd")
-            minf = _mp4_child(moov, mdia[0], mdia[1], b"minf")
-            if not mdhd or not minf:
-                return None
-            ver = moov[mdhd[0]]
-            timescale = int.from_bytes(
-                moov[mdhd[0] + (20 if ver == 1 else 12):
-                     mdhd[0] + (24 if ver == 1 else 16)], "big")
-            stbl = _mp4_child(moov, minf[0], minf[1], b"stbl")
-            if not stbl:
-                return None
-            stsd = _mp4_child(moov, stbl[0], stbl[1], b"stsd")
-            stts = _mp4_child(moov, stbl[0], stbl[1], b"stts")
-            if not stsd or not stts:
-                return None
-            # stsd: version/flags(4) entry_count(4), then the sample entry:
-            # size(4) format(4) reserved(6) data_ref_index(2) pre_defined(16)
-            # width(2) height(2) ...
-            se = stsd[0] + 8
-            if se + 36 > stsd[1]:
-                return None
-            w = int.from_bytes(moov[se + 32:se + 34], "big")
-            h = int.from_bytes(moov[se + 34:se + 36], "big")
-            # stts: version/flags(4) entry_count(4), then (count, delta) pairs.
-            cnt = int.from_bytes(moov[stts[0] + 4:stts[0] + 8], "big")
-            if stts[0] + 8 + cnt * 8 > stts[1]:
-                return None
-            nframes = 0
-            deltas = {}
-            for i in range(cnt):
-                p = stts[0] + 8 + i * 8
-                sc = int.from_bytes(moov[p:p + 4], "big")
-                sd = int.from_bytes(moov[p + 4:p + 8], "big")
-                nframes += sc
-                deltas[sd] = deltas.get(sd, 0) + sc
-            if not nframes or not timescale or not deltas:
-                return None
-            # The rate the guest paces on is the DOMINANT sample delta; a
-            # last-sample runt (common in encoders) must not change it.
-            delta = max(deltas, key=deltas.get)
-            if not delta:
-                return None
-            if not w or not h or w > MAX_W or h > MAX_H:
-                return None
-            return w, h, nframes, timescale, delta
-        return None
+            return hdvideo.mp4_info(f, most)
     except OSError:
         return None
 
 
-def _probe_uncached(path):
+def _probe_uncached(path, most=(MAX_W, MAX_H)):
     """(width, height, nframes, fps_num, fps_den) or None."""
     if os.environ.get("PAD_VID_NO_MP4PARSE", "") != "1":
-        info = _parse_mp4(path)
+        info = _parse_mp4(path, most)
         if info is not None:
             return info
         log("mp4 parse declined %s; falling back to ffprobe" % path)
@@ -453,7 +342,7 @@ def _probe_uncached(path):
         h = int(vals.get("height", 0))
     except ValueError:
         return None
-    if not w or not h or w > MAX_W or h > MAX_H:
+    if not w or not h or w > most[0] or h > most[1]:
         log("unusable size %sx%s for %s" % (vals.get("width"), vals.get("height"), path))
         return None
     num, den = 30, 1
@@ -590,6 +479,266 @@ def _head_put(key, frames, complete):
         _HEAD_BYTES[0] += total
 
 
+# ---- THE BIGGER COPIES (PAD-2526, hdvideo.py, padvidhd.h) -------------------
+#
+# When "Sharper videos" is on, a clip that has a 1080p or 4K copy in the store
+# is decoded twice: the original into the ring exactly as before, and the copy
+# into padvidhd, by a thread of its own. Nothing in the ring ever waits for
+# the bigger one, so the game's timing is the same with this on or off. A
+# frame whose copy is late is shown at its own size.
+#
+# The frames sit in memory (/dev/shm), not beside the ring: 4K is 375 MB/s,
+# and a mapped file on the rig's disk would write all of it to the drive.
+_HD = {"m": None, "size": 0, "store": ""}
+_HD_FEED = [None] * CHANNELS
+_HD_SERIAL = [0] * CHANNELS
+_HD_KEYS = {}             # (path, size, mtime) -> store key
+_HD_HEADS = {}            # (hd file, size, mtime) -> [frames, last_hit]
+_HD_HEAD_LOCK = threading.Lock()
+
+
+def hd_open(path, size, store):
+    """Map the bigger frames' block. False (and off) when it cannot be."""
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+        try:
+            if os.fstat(fd).st_size < hdvideo.TOTAL:
+                os.ftruncate(fd, hdvideo.TOTAL)
+            m = mmap.mmap(fd, hdvideo.TOTAL)
+        finally:
+            os.close(fd)
+    except OSError as e:
+        log("sharper videos: no memory for them (%s) - showing the originals" % e)
+        return False
+    m[:hdvideo.HDR] = bytes(hdvideo.HDR)
+    struct.pack_into("<4I", m, 0, 0, hdvideo.VERSION, hdvideo.SLOT_BYTES, 0)
+    struct.pack_into("<I", m, 0, hdvideo.MAGIC)
+    _HD.update(m=m, size=size, store=store)
+    log("sharper videos: %dp copies from %s" % (size, store))
+    return True
+
+
+def _hd_put(base, c, slot, v):
+    struct.pack_into("<I", _HD["m"], base + (c * SLOTS + slot) * 4, v & 0xFFFFFFFF)
+
+
+def hd_file(path):
+    """The bigger copy of clip *path*, or None."""
+    if _HD["m"] is None:
+        return None
+    try:
+        st = os.stat(path)
+        k = (path, st.st_size, st.st_mtime_ns)
+        if k not in _HD_KEYS:
+            _HD_KEYS[k] = hdvideo.key(path)
+        f = os.path.join(_HD["store"], hdvideo.name(_HD_KEYS[k], _HD["size"]))
+        return f if os.path.isfile(f) else None
+    except OSError:
+        return None
+
+
+def ring_write(m, c, n, data, serial):
+    """Frame *n* of a serve into its slot of the ring, and which frame that is
+    for the renderer to match a bigger copy against."""
+    slot = n % SLOTS
+    off = HDR + (c * SLOTS + slot) * SLOT_BYTES
+    if serial:
+        _hd_put(hdvideo.OFF_NAT, c, slot, 0)
+    m[off:off + len(data)] = data
+    if serial:
+        _hd_put(hdvideo.OFF_NAT, c, slot, hd_id(serial, n))
+
+
+def hd_id(serial, n):
+    """Which frame a slot holds: the serve and the frame. Never 0."""
+    return (serial << 20) | (n & 0xFFFFF)
+
+
+def hd_serial(c):
+    if _HD["m"] is None:
+        return 0
+    _HD_SERIAL[c] = _HD_SERIAL[c] % 4095 + 1
+    return _HD_SERIAL[c]
+
+
+class HdFeed(threading.Thread):
+    """One serve's bigger frames: decode the copy and put frame n in slot
+    n % SLOTS under the same rules the ring is filled by (*must_wait*)."""
+
+    def __init__(self, m, c, gen, path, start_ms, first, must_wait, serial, before):
+        super().__init__(daemon=True)
+        self.m, self.c, self.gen, self.path = m, c, gen, path
+        self.start_ms, self.first = start_ms, first
+        self.must_wait, self.serial, self.before = must_wait, serial, before
+        self.stop = threading.Event()
+        self.proc = None
+        self.shown = self.late = 0
+
+    def cancel(self):
+        self.stop.set()
+        p = self.proc
+        if p is not None:
+            try:
+                p.kill()
+            except OSError:
+                pass
+
+    def _over(self):
+        return (self.stop.is_set() or get(self.m, self.c, "req_gen") != self.gen
+                or not get(self.m, self.c, "playing"))
+
+    def _wait_turn(self, n):
+        """True = write frame n now, False = its slot has moved on, None = over."""
+        while True:
+            if self._over():
+                return None
+            if n + SLOTS <= get(self.m, self.c, "write_idx"):
+                return False
+            if not self.must_wait(n):
+                return True
+            time.sleep(0.002)
+
+    def _slot(self, n):
+        return hdvideo.HDR + (self.c * SLOTS + n % SLOTS) * hdvideo.SLOT_BYTES
+
+    def _publish(self, n, w, h):
+        s = n % SLOTS
+        _hd_put(hdvideo.OFF_W, self.c, s, w)
+        _hd_put(hdvideo.OFF_H, self.c, s, h)
+        _hd_put(hdvideo.OFF_HD, self.c, s, hd_id(self.serial, n))
+        self.shown += 1
+
+    def run(self):
+        try:
+            # the feed before may be inside a write: one writer per slot
+            if self.before is not None:
+                self.before.cancel()
+                self.before.join(2.0)
+                if self.before.is_alive():
+                    return
+                self.before = None
+            self._run()
+        except Exception as e:                      # noqa: BLE001
+            log("ch%d sharper copy failed: %s" % (self.c, e))
+        finally:
+            if self.proc is not None:
+                try:
+                    self.proc.kill()
+                    self.proc.wait()
+                except OSError:
+                    pass
+
+    def _run(self):
+        info = probe(self.path, (hdvideo.MAX_W, hdvideo.MAX_H))
+        if not info:
+            return
+        w, h = info[0], info[1]
+        size = w * h * 3 // 2
+        if w & 1 or h & 1 or size > hdvideo.SLOT_BYTES:
+            return
+        hd = _HD["m"]
+        t0 = time.monotonic()
+        st = os.stat(self.path)
+        hkey = (self.path, st.st_size, st.st_mtime_ns)
+        head = None
+        if not self.start_ms and not self.first:
+            with _HD_HEAD_LOCK:
+                e = _HD_HEADS.get(hkey)
+                if e:
+                    e[1] = t0
+                    head = e[0]
+        keep = [] if head is None and not self.start_ms and not self.first else None
+        self.proc = subprocess.Popen(decode_cmd(self.path, w, h, (w, h), self.start_ms),
+                                     stdout=subprocess.PIPE, bufsize=0)
+        try:                    # the game and its own clip come first on a busy CPU
+            os.setpriority(os.PRIO_PROCESS, self.proc.pid, 5)
+        except (AttributeError, OSError):
+            pass
+        try:                                        # a frame is 3 to 12 MB
+            import fcntl
+            fcntl.fcntl(self.proc.stdout, 1031, 1 << 20)        # F_SETPIPE_SZ
+        except (ImportError, OSError):
+            pass
+        for n, fb in enumerate(head or ()):
+            turn = self._wait_turn(n)
+            if turn is None:
+                return
+            if turn:
+                _hd_put(hdvideo.OFF_HD, self.c, n % SLOTS, 0)
+                off = self._slot(n)
+                hd[off:off + size] = fb
+                self._publish(n, w, h)
+        skip_to = max(self.first, len(head or ()))
+        spare = None
+        n = 0
+        while True:
+            turn = False if n < skip_to else self._wait_turn(n)
+            if turn is None or self._over():
+                break
+            if turn:
+                _hd_put(hdvideo.OFF_HD, self.c, n % SLOTS, 0)
+                off = self._slot(n)
+                view = memoryview(hd)[off:off + size]
+            else:
+                if spare is None:
+                    spare = bytearray(size)
+                view = memoryview(spare)
+                if n >= skip_to:
+                    self.late += 1
+            got = 0
+            while got < size:
+                k = self.proc.stdout.readinto(view[got:])
+                if not k:
+                    break
+                got += k
+            if got == size and keep is not None and len(keep) < HEAD_N:
+                keep.append(bytes(view))
+                if len(keep) == HEAD_N:
+                    self._keep(hkey, keep)
+                    keep = None
+            view.release()
+            if got < size or self.stop.is_set():
+                break
+            if turn:
+                self._publish(n, w, h)
+            n += 1
+        log("ch%d sharper copy %dx%d: %d frames ready, %d late"
+            % (self.c, w, h, self.shown, self.late))
+
+    @staticmethod
+    def _keep(hkey, frames):
+        """A clip's first frames, so a loop or a repeat is sharp from its first
+        picture. PAD_VID_HDCACHE_MB, default 768, 0 disables."""
+        try:
+            budget = int(os.environ.get("PAD_VID_HDCACHE_MB", "768")) << 20
+        except ValueError:
+            budget = 768 << 20
+        total = sum(map(len, frames))
+        if total > budget:
+            return
+        with _HD_HEAD_LOCK:
+            while _HD_HEADS and total + sum(
+                    sum(map(len, e[0])) for e in _HD_HEADS.values()) > budget:
+                del _HD_HEADS[min(_HD_HEADS, key=lambda k: _HD_HEADS[k][1])]
+            _HD_HEADS[hkey] = [frames, time.monotonic()]
+
+
+def hd_feed(m, c, gen, path, start_ms, first, must_wait):
+    """Start the bigger copy of *path* beside a serve that begins at frame
+    *first*. Returns the serial its ring frames are named with (0 = off)."""
+    serial = hd_serial(c)
+    if not serial:
+        return 0
+    before, _HD_FEED[c] = _HD_FEED[c], None
+    f = hd_file(path)
+    if f:
+        _HD_FEED[c] = HdFeed(m, c, gen, f, start_ms, first, must_wait, serial, before)
+        _HD_FEED[c].start()
+    elif before is not None:
+        before.cancel()
+    return serial
+
+
 def serve(m, c, path, w, h, native, gen, old_read, start_ms=0):
     """Decode `path` into channel c's ring until the guest stops asking or
     ffmpeg ends. `native` is the file's own size; `w`,`h` is what was published
@@ -617,7 +766,6 @@ def serve(m, c, path, w, h, native, gen, old_read, start_ms=0):
     `old_read` is the guest's read_idx as it stood when the request was
     noticed, BEFORE chan_loop reset it - see the display guard below."""
     frame_bytes = w * h * 3 // 2
-    ring0 = HDR + c * SLOTS * SLOT_BYTES
     # Rescale whenever the size we published is not the file's own, which is
     # true for BOTH test flags. Asking _forced_size() alone would have served
     # native frames under a rescaled header the moment a second flag existed.
@@ -692,6 +840,7 @@ def serve(m, c, path, w, h, native, gen, old_read, start_ms=0):
                 and time.monotonic() - guard_t0 < 0.4):
             return True
         return False
+    serial = hd_feed(m, c, gen, path, start_ms, 0, must_wait)
     # ---- THE CONSUME-GAP CENSUS (item 11). David, watching the fixed build
     # live: only the VIDEO content hitches, the rest of the window stays
     # smooth - so the residual fault is gaps in frame DELIVERY, and this is
@@ -760,9 +909,7 @@ def serve(m, c, path, w, h, native, gen, old_read, start_ms=0):
                     time.sleep(0.002)
                 if gone("(head)"):
                     return
-                slot = produced % SLOTS
-                off = ring0 + slot * SLOT_BYTES
-                m[off:off + frame_bytes] = fb
+                ring_write(m, c, produced, fb, serial)
                 produced += 1
                 put(m, c, "write_idx", produced)
             if hcomplete:
@@ -824,9 +971,7 @@ def serve(m, c, path, w, h, native, gen, old_read, start_ms=0):
                 return
             if collect is not None and len(collect) < HEAD_N:
                 collect.append(bytes(buf))
-            slot = produced % SLOTS
-            off = ring0 + slot * SLOT_BYTES
-            m[off:off + frame_bytes] = buf
+            ring_write(m, c, produced, buf, serial)
             produced += 1
             put(m, c, "write_idx", produced)
     finally:
@@ -909,7 +1054,6 @@ def resume_serve(m, c):
                 % (c, want, produced, n))
         return
     frame_bytes = w * h * 3 // 2
-    ring0 = HDR + c * SLOTS * SLOT_BYTES
     info = probe(full)
     native = (info[0], info[1]) if info else (w, h)
     # write_idx counts from where the request started, so the decode does too.
@@ -921,6 +1065,9 @@ def resume_serve(m, c):
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=0)
     buf = bytearray(frame_bytes)
     view = memoryview(buf)
+
+    serial = hd_feed(m, c, gen, full, start_ms, produced,
+                     lambda n: n - min(get(m, c, "read_idx"), n) >= SLOTS - 1)
 
     def gone(where):
         if get(m, c, "req_gen") != gen:
@@ -1002,9 +1149,7 @@ def resume_serve(m, c):
                 put(m, c, "eos", 1)
                 log("ch%d resume: EOS after %d frames" % (c, produced))
                 return
-            slot = produced % SLOTS
-            off = ring0 + slot * SLOT_BYTES
-            m[off:off + frame_bytes] = buf
+            ring_write(m, c, produced, buf, serial)
             produced += 1
             put(m, c, "write_idx", produced)
     finally:
@@ -1145,6 +1290,15 @@ def main():
     os.close(fd)
     struct.pack_into("<I", m, G["magic"], MAGIC)
     struct.pack_into("<I", m, G["version"], VERSION)
+    # Sharper videos (PAD-2526). A file, like dump/vidroot, so the restart a
+    # save's restore makes finds it without being handed anything.
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(path)), "vidhd"),
+                  encoding="utf-8") as f:
+            size, shm, store = f.read().split("\n")[:3]
+        hd_open(shm, int(size), store)
+    except (OSError, ValueError):
+        pass                                        # off, the usual case
     # PAD_VID_RESUME=1 (restorestate.sh, item 13): the ring was rewound to a
     # save and a restored guest is coming back mid-clip. Channels the guest
     # thinks are playing get their serve CONTINUED (resume_serve), and a

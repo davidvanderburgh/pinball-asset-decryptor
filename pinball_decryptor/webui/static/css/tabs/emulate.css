@@ -81,6 +81,7 @@
 /* game display (PAD-811) */
 .emu-gdisp > .bd { gap: 10px; }
 .emu-gdisp .row.wrap { white-space: normal; row-gap: 8px; }
+.emu-hdv { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
 .emu-gdisp .emu-gd-f { display: inline-flex; align-items: center; gap: 6px; }
 
 /* the card cache window */
@@ -105,6 +106,7 @@ html.bp-720 .emu-kv { grid-template-columns: 120px minmax(0, 1fr); }
 .emu-mreplay .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .mr-sides { align-items: stretch !important; }
 .mr-log { flex: 1 1 0; min-width: 0; }
+.mr-clip { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line, #ccc); }
 .mr-lines { max-height: 260px; overflow: auto; border: 1px solid var(--line, #ccc); border-radius: 6px; padding: 4px 6px; }
 .mr-line { white-space: nowrap; }
 .mr-part { background: var(--warn-bg, rgba(255,170,0,.22)); }

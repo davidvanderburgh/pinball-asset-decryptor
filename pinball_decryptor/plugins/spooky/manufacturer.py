@@ -63,6 +63,8 @@ class SpookyManufacturer(Manufacturer):
         translate=True,
         # PAD-2160: the Scenes tab lays out Looney Tunes' Godot scenes
         godot_scenes=True,
+        # Looney Tunes (Godot); the other titles' projects have none
+        animated_pictures=True,
         replace_audio=True,
         transcribe=True,  # PAD-2360: the words as each sound's comment
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
@@ -265,6 +267,10 @@ class SpookyManufacturer(Manufacturer):
         return [os.path.join(assets_dir, n) for n in names
                 if n not in GENERATED_DIRS
                 and os.path.isdir(os.path.join(assets_dir, n))]
+
+    def animation_frames(self, assets_dir):
+        from ...core import godot_flipbooks
+        return godot_flipbooks.frames_of(assets_dir, "_pck_contents", "_extracted_assets/textures", lambda name: name)
 
     def image_slot_dirs(self, assets_dir):
         """The shipped tree, as for video, plus the textures folder.

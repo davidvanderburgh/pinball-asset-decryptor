@@ -34,6 +34,12 @@ def _port(version):
 
 def test_every_line_of_the_proven_port_is_carried():
     old, new = _port("0.92"), _port("0.95")
+    # PAD-2379: each version lists its own modes (0.95 has one more, All Out War), numbered in its own order
+    names = [{v for k, v in p["value"].items() if k.startswith("gmode_name_")} for p in (old, new)]
+    assert names[1] >= names[0]
+    for p in (old, new):
+        for kind in ("site", "data", "value"):
+            p[kind] = {k: v for k, v in p[kind].items() if not k.startswith("gmode_")}
     for kind in ("site", "data", "value", "scene", "switch", "lamp", "cablamp", "event"):
         assert set(old[kind]) == set(new[kind]), kind
     for k, v in old["value"].items():

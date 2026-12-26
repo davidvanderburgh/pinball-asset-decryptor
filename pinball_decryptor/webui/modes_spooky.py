@@ -31,6 +31,7 @@ from ..core import name_order as NO   # PAD-2265
 from ..plugins.spooky import custom_modes as SM
 from . import modes_maker_views as MV
 from .modes_places import places   # PAD-2367
+from .modes_share import share
 from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
@@ -40,7 +41,7 @@ SETTINGS_KEY = "spooky_modes"
 WATCHES = True
 
 
-class SpookyModesMixin(places("spk", lambda: SM)):
+class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM)):
     _spk_label = ""
     _spk_file = ""
     _spk_build = None
@@ -130,6 +131,7 @@ class SpookyModesMixin(places("spk", lambda: SM)):
                 st["video_place"] = SV.place(self._spk_label)
                 st["video"] = self._spk_video_state() if st["kind"] == "video" else None
                 st["title_cfg"] = dict(SM.read_title(self._spk_label))
+                st["film"] = self._spk_film_state()
                 st["folder"] = SM.title_dir(self._spk_label)
                 st["names"] = {k: SM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps", "coil_pulse",
                                                                        "coil_hold", "events", "after", "played", "sound_or_file",

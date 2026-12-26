@@ -16,6 +16,7 @@ it touched.  The filter / sort / grouping rules are the Tk tab's own, run here.
 
 import base64
 import csv
+import hashlib
 import logging
 import os
 import queue as queue_mod
@@ -29,6 +30,7 @@ from .. import compat, look_switches, see_in_game
 from ..colour_save import ColourSaveMixin
 from ..shellx_common import open_dialog, reveal_menu_label as picked_menu_label, reveal_picked
 from ..sharpen_ui import SharpenMixin
+from ..picture_maker_ui import PictureMakerMixin
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import LiveExtractMixin
 from ..cutout import PictureCutoutMixin
@@ -358,7 +360,7 @@ def same_picture(a, b):
 
 # ---------------------------------------------------------------------------
 class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, SharpenMixin,
-                ContentSearchMixin, TabService):
+                PictureMakerMixin, ContentSearchMixin, TabService):
     _tc_kind = "image"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -412,6 +414,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         self._turns = {}        # PAD-534: {(scan dir, rel): scene_turns}
         self._turns_busy = set()
         self._scan_id = 0
+        self._frames_busy = False       # the scan's thread is still reading the animations (PAD-2499)
         self._scan_dir = ""
         self._scan_dir_prev = ""
         self._scan_t0 = None
@@ -495,9 +498,6 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
     # ------------------------------------------------------------------
     # hooks
     # ------------------------------------------------------------------
-    def on_close(self):
-        self._cut_quit()
-
     def on_manufacturer(self, mfr):
         """Tk apply_manufacturer's "same clean slate for the image tab"."""
         self._cut_end()
@@ -505,6 +505,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
                                          False))
         self._mfr_key = getattr(mfr, "key", "") or ""
         self._scan_id += 1
+        self._frames_busy = False
         self._change_scan_id += 1
         self._slots = []
         self._by_rel = {}
@@ -553,6 +554,11 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         self.set(pex=self._pex_available())
         # the Color profile tab's profiles change elsewhere (PAD-463)
         self.publish_look()
+
+    def on_close(self):
+        self._cut_quit()
+        self._mp_quit()
+        super().on_close()
 
     def on_running(self, running, mode):
         self._running = bool(running)
@@ -614,6 +620,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         from ...core.image_slots import scan_image_slots
         assets_path = self._assets_dir()
         self._scan_id += 1
+        self._frames_busy = False
         scan_id = self._scan_id
         if not assets_path or not os.path.isdir(assets_path):
             self._slots = []
@@ -659,7 +666,14 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
                 return
             self.ctx.loop.post(self._populate_image_after_scan, slots,
                                scan_id, assets_path, groups, occ, where)
+            try:
+                if mfr:
+                    mfr.animation_frames(assets_path)
+            except Exception:                            # noqa: BLE001
+                log.exception("animations of %s", assets_path)
+            self.ctx.loop.post(self._frames_ready, scan_id)
 
+        self._frames_busy = True
         if not quiet:
             self._set_scanning(True)
         threading.Thread(target=_work, daemon=True,
@@ -687,6 +701,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
     def cancel_scan(self):
         """Tk _cancel_scan."""
         self._scan_id += 1
+        self._frames_busy = False
         if self._scan_t0 is not None:
             self.log("%s scan canceled after %.1f s."
                      % (SCAN_LABEL, time.monotonic() - self._scan_t0))
@@ -2167,22 +2182,31 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         if self._current_rel:
             self._render_preview(self._current_rel)
 
-    def _set_choose(self, rel, n):
-        from ...plugins.stern import scene_variants as SV
-        _n, _picks, rows = self._set_state()
-        names = (self.window.service("imgsets").get("names") or []) if self.window.service("imgsets") else []
-        name = names[n - 1] if n - 1 < len(names) else "theme %d" % n
-        if not rows.get(rel):
+    def _set_name(self, n):
+        svc = self.window.service("imgsets")
+        names = (svc.get("names") or []) if svc else []
+        return names[n - 1] if n - 1 < len(names) else "theme %d" % n
+
+    def _set_takes(self, rel, n):
+        """Whether theme *n* can have a picture of its own for *rel*; says why when not."""
+        if n > 1 and not self._set_state()[2].get(rel):
             compat.messagebox.showinfo(
                 "Themes", "%s is not inside a scene, so it cannot differ between themes: the card switches "
                 "whole scenes. Pick theme 1 to replace it for every theme." % rel)
+            return False
+        return True
+
+    def _set_choose(self, rel, n):
+        if not self._set_takes(rel, n):
             return None
         path = self._pick(self.window.ask_open, "image_replacement",
-                          "Choose theme %d (%s)'s picture for %s" % (n, name, rel), self._image_filetypes())
-        if not path:
-            return None
+                          "Choose theme %d (%s)'s picture for %s" % (n, self._set_name(n), rel), self._image_filetypes())
+        return self.assign(rel, path) if path else None
+
+    def _set_assign(self, rel, n, path):
+        from ...plugins.stern import scene_variants as SV
         SV.set_picture(self._scan_dir, n, rel, path)
-        self.log("Replace Images: theme %d (%s): %s ← %s" % (n, name, rel, os.path.basename(path)), "info")
+        self.log("Replace Images: theme %d (%s): %s ← %s" % (n, self._set_name(n), rel, os.path.basename(path)), "info")
         self.on_image_set(n)
         self._focus([rel], rel)
         return rel
@@ -2686,8 +2710,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         hdr = hdr_main + (("  ·  " + note) if note else "")
         scenes = self._scene_note(rel) if slot else ""
         rep_file = self._rep_pane_path(rel)
-        shown_rep = (self._sh_shown(rel, rep_file)      # PAD-2290
-                     if rep_file and rep_file == self._sh_pick(rel) else rep_file)
+        shown_rep = self._shown_rep(rel, rep_file)
         empty = (self._rep_pane_empty_text(
             rel, "(no replacement assigned — double-click the row to pick "
                  "one)") if slot else "")
@@ -2703,12 +2726,17 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
             "color": self._color_row(rel),
             "has_pick": bool(rep),
             "pixel": self._pixel_offered(rel) if slot else False,
+            "make": self._mp_offered(rel),
             "cutout": self._cut_offered(rel),                 # PAD-2462
             "clearable": bool(self._replacement_targets([rel]))
             if slot else False,
             "ver": self._preview_ver})
         self.publish_look()
         self._sh_publish()
+
+    def _shown_rep(self, rel, rep_file):
+        """The file the Replacement pane draws for *rep_file*: its sharpened copy, where there is one (PAD-2290)."""
+        return self._sh_shown(rel, rep_file) if rep_file and rep_file == self._sh_pick(rel) else rep_file
 
     # -- PAD-2290: "Sharpen with AI" (webui/sharpen_ui.py) -----------------
     _sh_word = "picture"
@@ -2815,23 +2843,67 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
 
     def _frame_of(self, rel):
         """PAD-2211: the animation frame (:class:`flipbooks.Frame`) picture *rel* is, or None."""
-        if not rel or not self._scan_dir:
+        if not rel or not self._scan_dir or self._frames_busy or not self.mfr:
             return None
         try:
-            from ...plugins.stern import flipbooks
-            return flipbooks.frames_of(self._scan_dir).get(rel)
+            return self.mfr.animation_frames(self._scan_dir).get(rel)
         except Exception:                                # noqa: BLE001
             log.exception("animation frames of %s", rel)
             return None
 
     def _anim_row(self, rel):
-        """``{text, count}`` for a picture that is one frame of an animation (Franken Pinball, PAD-2211: one
+        """``{text, also, count, plays}`` for a picture that is one frame of an animation (Franken Pinball, PAD-2211: one
         frame of the owlbear's hit, on screen for 1/15 of a second, "still never shows"), or None."""
         fr = self._frame_of(rel)
         if fr is None:
             return None
-        from ...plugins.stern import flipbooks
-        return {"text": flipbooks.frame_words(fr), "count": fr.count}
+        from ...core import flipbooks
+        return {"text": flipbooks.frame_words(fr), "also": flipbooks.also_words(fr), "count": fr.count, "plays": bool(fr.play)}
+
+    def _frames_ready(self, scan_id):
+        """The project's animations are known (the scan's thread read them, PAD-2499): say it of the open picture."""
+        if self._scan_id != scan_id:
+            return
+        self._frames_busy = False
+        if self._frame_of(self._current_rel) is not None:
+            self._render_preview(self._current_rel)
+
+    @rpc
+    def anim_play(self, rel):
+        """What Play steps through for the animation picture *rel* is in, or None: ``pics`` (each picture's
+        original, its replacement or "", and its place in ``area``) and ``steps`` ``[[picture, ms], ...]``."""
+        from ...core import flipbooks
+        from ...core.image import open_picture
+        fr = self._frame_of(rel)
+        if fr is None or not fr.play:
+            return None
+
+        def _file(path):
+            try:
+                return [path, str(os.stat(path).st_mtime_ns)] if path else None
+            except OSError:
+                return None
+        files, sizes = {}, {}
+        for r in fr.rels:
+            if r not in self._by_rel:
+                continue
+            orig = self._orig_pane_path(r)[0] or self._by_rel[r].abs_path
+            try:
+                with open_picture(orig) as im:
+                    sizes[r] = im.size
+            except Exception:                            # noqa: BLE001
+                continue
+            files[r] = (_file(orig), _file(self._shown_rep(r, self._rep_pane_path(r))))
+        if not files:
+            return None
+        boxes = fr.boxes or flipbooks.centred_boxes(sizes)
+        x0, y0 = (min(boxes[r][i] for r in files) for i in (0, 1))
+        x1, y1 = (max(boxes[r][i] + boxes[r][i + 2] for r in files) for i in (0, 1))
+        index = {r: i for i, r in enumerate(files)}
+        return {"loop": bool(fr.loop), "area": [x1 - x0, y1 - y0],
+                "pics": [{"orig": o, "rep": p, "box": [boxes[r][0] - x0, boxes[r][1] - y0, boxes[r][2], boxes[r][3]]}
+                         for r, (o, p) in files.items()],
+                "steps": [[index[r], round(s * 1000.0, 3)] for r, s in fr.play if r in index]}
 
     def _keep_row(self, rel):
         """Tk _image_refresh_keep_row: ``{on, text}`` or None (hidden). With theme 2 or later picked: that theme's own
@@ -2962,8 +3034,14 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         path = self._pick(
             self.window.ask_open, "image_replacement",
             "Choose a replacement for %s" % rel, self._image_filetypes())
-        if not path:
-            return None
+        return self.assign(rel, path) if path else None
+
+    def assign(self, rel, path):
+        """Make the picture *path* the replacement of *rel*, for the theme
+        picked."""
+        n = self._image_set()
+        if n > 1:
+            return self._set_assign(rel, n, path)
         self._assignments[rel] = path
         self._keep_grown([rel])
         self._save_staged_changes()
@@ -3324,8 +3402,8 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
     def from_animation(self, rel):
         """Put a folder of numbered pictures into every frame of the animation picture *rel* is in, in play order
         (names sorted so frame2 comes before frame10), each fitted into its frame keeping its shape."""
+        from ...core import flipbooks
         from ...core.image import REPLACEMENT_EXTS, open_picture
-        from ...plugins.stern import flipbooks
         if self._is_running():
             return 0
         fr = self._frame_of(rel)
@@ -3369,10 +3447,12 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         if not compat.messagebox.askyesno(title, "\n\n".join(lines)):
             return 0
         sizes = {}
-        for r in rels[:len(use)]:
+        for r in rels:
             with open_picture(self._by_rel[r].abs_path) as im:
                 sizes[r] = im.size
-        safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", fr.name) or "animation"
+        # two animations can have one name ("default"): the first picture's path tells their folders apart
+        safe = "%s-%s" % (re.sub(r"[^A-Za-z0-9_.-]+", "_", fr.name).strip(".") or "animation",
+                          hashlib.md5(fr.rels[0].encode("utf-8")).hexdigest()[:6])
         out_dir = os.path.join(self._scan_dir, ".animation_picks", safe)
         try:
             fitted = flipbooks.fit_frames([os.path.join(folder, n) for n in use],
@@ -3687,6 +3767,8 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         if iid not in self._by_rel:
             return []
         items.append({"label": "Choose replacement…", "act": "choose"})
+        if self._mp_offered(iid):
+            items.append({"label": "Make a picture…", "act": "make"})
         fr = self._frame_of(iid)
         if fr is not None:
             items.append({"label": "Replace animation (%d pictures)…" % fr.count, "act": "animation"})
@@ -3741,6 +3823,8 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         """Run a menu entry from :meth:`menu`."""
         if action == "choose":
             return self.choose(iid)
+        if action == "make":                        # PAD-2463
+            return self.mp_open(iid)
         if action == "animation":
             return self.from_animation(iid)
         if action == "see_game":                     # PAD-2289

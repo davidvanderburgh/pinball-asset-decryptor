@@ -30,8 +30,11 @@ _MD5SUM_LINE = re.compile(r'^([a-f0-9]{32})\s+\*?(.+)$')
 VOICES_FILE = "voices.json"             # core.voice_groups (PAD-2335): who says each callout
 VOICE_PRINTS = ".voiceprints.npz"       # what it heard, so another run is quick
 TRACKING_SIDECARS = frozenset({"callouts.csv", "music_titles.csv",
+                               # core.audio_profile (PAD-2486)
+                               "audio_profile.csv",
                                ".hashcache.json", ".probecache.json",
                                ".picsearch.npz",
+                               ".film_draft.json",      # core.film_draft (PAD-2468)
                                # core.asset_marks (PAD-2288)
                                ".asset_marks.json",
                                VOICES_FILE, VOICE_PRINTS,
@@ -81,6 +84,9 @@ PIXEL_EDITS_DIR = "Pixel edits"
 # (core.stem_split, PAD-2286): the user's own sounds for the card's slots,
 # never slots of their own.
 SPLIT_SONGS_DIR = "Split songs"
+# "Made pictures" holds the pictures made from a description (PAD-2463):
+# replacements too, never the game's own.
+MADE_PICTURES_DIR = "Made pictures"
 
 #: Simon (2026-12-22): the videos, sounds and other files Compare projects brought in from another project
 MERGED_FILES_DIR = "Merged files"
@@ -103,14 +109,17 @@ CUTOUTS_DIR = "Cut outs"
 # A project kept in source control (core.project_vcs, PAD-2108) holds the
 # tool's own folder at its top: never an asset, never baselined or written.
 VCS_DIRS = frozenset({".git", ".hg", ".svn"})
+#: The project a card or update carried, kept aside until the app has asked about it (core/project_carrier).
+FROM_CARD_DIR = ".from_card"
+
 NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             ".write_cache", SHARED_GAME_DIR, SHARED_PICTURES_DIR, PIXEL_EDITS_DIR,
                             VOICE_STUDIO_DIR,
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
-                            SPLIT_SONGS_DIR, CUT_SONGS_DIR,
+                            SPLIT_SONGS_DIR, MADE_PICTURES_DIR, CUT_SONGS_DIR,
                             CUT_CLIPS_DIR, CUTOUTS_DIR, TIME_MACHINE_DIR,
-                            RESTORED_FILES_DIR, MERGED_FILES_DIR}) | VCS_DIRS
+                            RESTORED_FILES_DIR, MERGED_FILES_DIR, FROM_CARD_DIR}) | VCS_DIRS
 
 def pad_entries_at_root(source_dir, extra=()):
     """Names at the root of *source_dir* that the app put there, not the game:

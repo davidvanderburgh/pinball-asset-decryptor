@@ -265,6 +265,8 @@ class ExtractPipeline(_BasePipeline):
 
         self.log("Extracting tar.gz archive...")
         try:
+            if not self.videos_only:
+                self._stash_project(temp_tar)
             files = extract_tar_gz(
                 temp_tar, self.output_dir,
                 progress_cb=lambda d, t, n: self.progress(d, t, n),
@@ -272,6 +274,12 @@ class ExtractPipeline(_BasePipeline):
             self.log(f"Extracted {len(files)} files", "success")
         finally:
             os.remove(temp_tar)
+
+    def _stash_project(self, archive):
+        """PAD-2482: the project PAD put in this update, kept aside: only the decrypted archive shows it."""
+        from ...core import project_carrier
+        from .manufacturer import SpookyManufacturer
+        project_carrier.stash(SpookyManufacturer, archive, self.output_dir, self.log)
 
     def _extract_tar_gz(self):
         self.log("No encryption - extracting archive directly...")
@@ -304,6 +312,8 @@ class ExtractPipeline(_BasePipeline):
 
         self.log("Extracting tar.gz archive...")
         try:
+            if not self.videos_only:
+                self._stash_project(temp_tar)
             files = extract_tar_gz(
                 temp_tar, self.output_dir,
                 progress_cb=lambda d, t, n: self.progress(d, t, n),
@@ -705,6 +715,15 @@ class WritePipeline(_BasePipeline):
             return
         self._baked = self._baked_defaults(format_type)
         total_changes += len(self._baked)
+        # PAD-2499: the project is built out of the main.x86_64 on disk, so what the asset
+        # folders change in that file goes in first; built before it, the rebuilt program
+        # was the one packed and those pictures never reached the machine.
+        # (With nothing changed there, a picture an earlier build put in still has to come out.)
+        from .godot_project import PROJECT_DIR
+        if ((total_changes or self.pad_modes or self.pad_extras
+             or os.path.isdir(os.path.join(self.assets_dir, PROJECT_DIR)))
+                and not self._write_assets(changed, added, removed, total_changes)):
+            return
         work = None
         try:
             work = self._godot_programs(format_type)
@@ -713,11 +732,40 @@ class WritePipeline(_BasePipeline):
                              f"update: {e}")
             return
         try:
-            self._write_rest(meta, format_type, game_name, ext, changed,
-                             added, removed, total_changes)
+            self._write_rest(meta, format_type, game_name, ext, changed, added,
+                             total_changes)
         finally:
             if work:
                 shutil.rmtree(work, ignore_errors=True)
+
+    def _write_assets(self, changed, added, removed, total_changes):
+        """Put the changed sounds and pictures into the game files; False when the run ended here."""
+        if total_changes:
+            self.log(f"Changes detected: {len(changed)} modified, "
+                     f"{len(added)} added, {len(removed)} removed", "success")
+        for f in changed[:10]:
+            self.log(f"  Modified: {f}")
+        for f in added[:10]:
+            self.log(f"  Added: {f}")
+        for f in removed[:10]:
+            self.log(f"  Removed: {f}")
+        if total_changes > 30:
+            self.log(f"  ... and {total_changes - 30} more")
+
+        if self.cancelled:
+            self.done(False, "Canceled")
+            return False
+
+        self._process_audio(changed)
+        if self.cancelled:
+            self.done(False, "Canceled")
+            return False
+        if not self._process_textures(changed):
+            return False
+        if self.cancelled:
+            self.done(False, "Canceled")
+            return False
+        return True
 
     def _godot_programs(self, format_type):
         """PAD-2125: rebuild main.x86_64 from the Godot project's changed
@@ -742,7 +790,7 @@ class WritePipeline(_BasePipeline):
         return work
 
     def _write_rest(self, meta, format_type, game_name, ext, changed, added,
-                    removed, total_changes):
+                    total_changes):
         if self.programs:
             self.log("Godot project: main.x86_64 rebuilt with your changes.",
                      "success")
@@ -761,27 +809,6 @@ class WritePipeline(_BasePipeline):
                 "folder and try again.")
             return
 
-        self.log(f"Changes detected: {len(changed)} modified, "
-                 f"{len(added)} added, {len(removed)} removed", "success")
-        for f in changed[:10]:
-            self.log(f"  Modified: {f}")
-        for f in added[:10]:
-            self.log(f"  Added: {f}")
-        for f in removed[:10]:
-            self.log(f"  Removed: {f}")
-        if total_changes > 30:
-            self.log(f"  ... and {total_changes - 30} more")
-
-        if self.cancelled:
-            self.done(False, "Canceled")
-            return
-
-        self._process_audio(changed)
-        if self.cancelled:
-            self.done(False, "Canceled")
-            return
-        if not self._process_textures(changed):
-            return
         if self.cancelled:
             self.done(False, "Canceled")
             return
@@ -792,6 +819,7 @@ class WritePipeline(_BasePipeline):
             return
         if self._remote is not None:
             from . import remote_access as spooky_remote
+            game_key = next((k for k, v in GAME_DB.items() if v["display"] == game_name), "")
             spooky_remote.write_send_record(self.output_path, self.assets_dir, game_key, changed + added,
                                             self._remote, self.pad_modes, meta.get("source", ""), self.log)
 
@@ -841,6 +869,8 @@ class WritePipeline(_BasePipeline):
                           progress_cb=lambda d, t, n: self.progress(d, t, n),
                           pad_modes=self.pad_modes,
                           swaps=self.programs, extras=self.pad_extras)
+            if self.carry is not None:
+                self.carry.tail(out)
             self.log(f"Archive created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -850,6 +880,8 @@ class WritePipeline(_BasePipeline):
                        progress_cb=lambda d, t, n: self.progress(d, t, n),
                        pad_modes=self._modes_beside_defaults(),
                        replace=self._baked, swaps=self.programs, extras=self.pad_extras)
+            if self.carry is not None:
+                self.carry.tail(out)
             self.log(f"Archive created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -858,6 +890,8 @@ class WritePipeline(_BasePipeline):
             create_zip(self.assets_dir, out,
                        progress_cb=lambda d, t, n: self.progress(d, t, n),
                        pad_modes=self.pad_modes, extras=self.pad_extras)
+            if self.carry is not None:
+                self.carry.member(out)
             self.log(f"ZIP created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -930,6 +964,8 @@ class WritePipeline(_BasePipeline):
                      "success")
             if self.cancelled:
                 return False
+            if self.carry is not None:
+                self.carry.member(temp_zip)
             self.log("Encrypting with AES-256-CBC...")
             encrypt_aes_pkg(temp_zip, self.output_path, key,
                             progress_cb=lambda d, t: self.progress(d, t,
@@ -955,6 +991,8 @@ class WritePipeline(_BasePipeline):
                      "success")
             if self.cancelled:
                 return False
+            if self.carry is not None:
+                self.carry.tail(temp_tar)
             self.log("Encrypting with GPG symmetric (AES-256)...")
             encrypt_gpg_symmetric(temp_tar, self.output_path, passphrase,
                                   progress_cb=lambda d, t: self.progress(d, t,
@@ -979,6 +1017,8 @@ class WritePipeline(_BasePipeline):
                      "success")
             if self.cancelled:
                 return False
+            if self.carry is not None:
+                self.carry.tail(temp_tar)
             self.log("Wrapping in GPG signed message...")
             self.log("Note: signed with throwaway key - machine will show "
                      "signature warning (operator clicks AGREE to proceed)",

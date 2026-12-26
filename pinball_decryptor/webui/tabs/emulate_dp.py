@@ -27,6 +27,7 @@ from pinball_decryptor.webui import rig as _rig
 from .. import compat
 from ...core import rigslot, timesync
 from .. import emulate_dp_core as dp
+from .. import macbox
 from ...plugins.dp.boot_steps import DpBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, load_audio_ctl,
                                   windows_python,
@@ -88,6 +89,7 @@ class EmulateDPTab(RigTabMixin, TabService):
         super().__init__(window)
         self.dp_emulate_img_var = self.var("img")
         self.dp_emulate_zip_var = self.var("zip")
+        self._whole_game = ""       # a disk image picked as a finished game: see use_game
         self._init_rig_state()
         self._starting = False
         self._cancelling = False
@@ -99,8 +101,8 @@ class EmulateDPTab(RigTabMixin, TabService):
                     "tools/dp_emu - this install looks incomplete.")
         elif not dp.platform_ok():
             ok = False
-            note = ("The Dutch Pinball emulator runs through WSL, so it is "
-                    "available on Windows only.")
+            note = ("The Dutch Pinball emulator runs on Windows and on "
+                    "a Mac. It does not run on a Linux computer.")
         else:
             note = ""
         self.set(intro=INTRO, img_tip=IMG_TIP, zip_tip=ZIP_TIP,
@@ -155,10 +157,22 @@ class EmulateDPTab(RigTabMixin, TabService):
         card = self._picked()
         return card if dp.is_image(card) else ""
 
+    def use_game(self, path):
+        """Pick the finished game *path* (the Showcase's Emulate): an update zip goes over the disk image already
+        picked, a disk image runs as it is - an update left from another game would undo what is on it."""
+        if dp.is_update(path):
+            self.dp_emulate_zip_var.set(path)
+            return
+        self._whole_game = path
+        self.dp_emulate_img_var.set(path)
+        self.dp_emulate_zip_var.set("")
+
     def zip_path(self):
         own = (self.dp_emulate_zip_var.get() or "").strip()
         if own:
             return own
+        if self._whole_game and self._whole_game == (self.dp_emulate_img_var.get() or "").strip():
+            return ""
         card = self._picked()
         return card if dp.is_update(card) else ""
 
@@ -277,6 +291,16 @@ class EmulateDPTab(RigTabMixin, TabService):
             cmd += ["--table", table]
         return cmd
 
+    def _box_window_cmd(self, info):
+        """The same window on a Mac: opened in the container, beside the
+        game.  None when no game is running."""
+        table = (info or {}).get("switches_json")
+        if not table:
+            return None
+        return dp.rig_cmd("playfield", "--slot", info.get("slot") or "0",
+                          "--title", dp.title_name(info) or "Dutch Pinball",
+                          "--table", table)
+
     def _open_switches(self, info=None):
         if rigslot.hidden():
             # a session's app runs hidden: no window on the desktop, this
@@ -284,6 +308,11 @@ class EmulateDPTab(RigTabMixin, TabService):
             self._log("DP: a hidden run opens no playfield window "
                       "(PAD_HIDDEN=0 in this app's environment shows it).")
             return False
+        if dp.in_box():
+            if info is None or not info.get("switches_json"):
+                info = self._read_status()
+            return macbox.open_screen(self._log, "DP", "dp",
+                                      self._box_window_cmd(info))
         if self._sw_proc is not None and self._sw_proc.poll() is None:
             return True
         if info is None or not info.get("switches_json"):
@@ -366,6 +395,8 @@ class EmulateDPTab(RigTabMixin, TabService):
                           "off the image - a few minutes; the next is quick)."
                           % (os.path.basename(img),
                              " + " + os.path.basename(upd) if upd else ""))
+                if dp.in_box():
+                    self._log("DP: " + macbox.FIRST_START)
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
                 rc = self._run_streaming(
                     dp.rig_cmd_root(
@@ -446,7 +477,8 @@ class EmulateDPTab(RigTabMixin, TabService):
                 self._log("DP: " + dp.ended_text(info.get("last_exit")))
         label, hint = dp.state_text(info)
         tone = "ok" if self._last_up else (
-            "warn" if label == "WSL not answering" else "")
+            "warn" if label in ("WSL not answering", "Docker not answering")
+            else "")
         up = self._last_up
         rss = int(info.get("rss_kb") or 0)
         secs = int(info.get("uptime_s") or 0)

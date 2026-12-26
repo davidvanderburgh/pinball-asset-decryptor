@@ -237,9 +237,9 @@ HELP_CONTENT = {
             {"cards": [
                 {"icon": "gear", "tone": "info", "title": "Whole build",
                  "text": "**Replacement loudness** in Advanced Audio Options: match "
-                         "(default) or full scale (on SAM and Spike 1: keep each "
-                         "replacement's own level), plus a ±12 dB offset. Moves "
-                         "every replacement together."},
+                         "the original (default) or full scale, plus a ±12 dB "
+                         "offset. On most games it can also keep each file's own "
+                         "level. Moves every replacement together."},
                 {"icon": "wave", "tone": "ok", "title": "One clip",
                  "text": "**Loudness for this clip**, beside the Replacement preview. "
                          "Stacks on the build-wide offset; the Level column shows "
@@ -369,7 +369,7 @@ HELP_CONTENT = {
          "It opens where you left it; a double-click on the title bar puts it back.\n"
          "- Needs an image build, not a direct SD write."),
         ("Sounds on shots",
-         "Stern Spike 2. While one of the game's modes runs, a hit on a shot you pick "
+         "Stern Spike 2 and Spike 3. While one of the game's modes runs, a hit on a shot you pick "
          "plays a sound you pick: one of the game's own sounds (one it never plays, say) or a "
          "file of yours.\n\n"
          "- Right-click a sound > **Play on a shot in one of the game's modes…** opens the "
@@ -665,6 +665,19 @@ HELP_CONTENT = {
             "- **Use in this slot** saves the part in the project's **Cut clips** folder and "
             "makes it the slot's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a clip…** on the same video again.",
+        ]),
+        ("Draft from a movie", [
+            "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
+            "PAD finds a part of the movie for every clip and a part of a song for every piece of music.",
+            "- Each part is as long as the clip it replaces. **Match** says how much it looks like the game's clip.\n"
+            "- The game's clip and yours play side by side. **Keep** or **Drop** each one, ask for **Another**, or press "
+            "**Change…** to pick the moment yourself.\n"
+            "- On the keyboard, K keeps, D drops and A shows another.\n"
+            "- **Keep these** keeps every row in the list that you have not decided on.\n"
+            "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
+            "them all back.\n"
+            "- A whole movie takes 10 to 20 minutes. You can close the window while it works. The draft is kept with the "
+            "project, so you can go on another day.",
         ]),
         ("Search by content",
          "Tick **Search by content** and the search box also finds clips by what "
@@ -1254,6 +1267,31 @@ HELP_CONTENT = {
             "losslessly at the slot's exact size, with no byte limit.",
         ]),
         # PAD-2290
+        ("Make a picture from a description",
+         "**Make a picture…**, beside **Choose…** and on the right-click menu, paints a picture from your "
+         "words. You get a few at the slot's exact size and shape. Pick one and it becomes the replacement.\n\n"
+         "- Say what is in the picture, then the style: \"a haunted castle on a hill at night, full moon, comic "
+         "book art\". English works best.\n"
+         "- It is good at places, creatures and characters. A short word or two in quotes often works; long texts, "
+         "logos and exact shapes don't.\n"
+         "- The first time, PAD asks to download the picture maker (5 to 6.5 GB, once). A stopped download carries on "
+         "where it was. After that it works without the internet, and nothing is ever uploaded.\n"
+         "- A graphics card with 4 GB of memory or more paints the pictures, four at a time, usually in a few "
+         "minutes. Close games first.\n"
+         "- Without such a card the processor paints two at a time. That can take 10 minutes or more for each "
+         "one, and needs about 6 GB of free memory.\n"
+         "- If the graphics card fails, the processor takes over. **Use the graphics card again** gives the card "
+         "another try.\n"
+         "- It needs 8 GB of memory, and Windows, a newer Linux such as Ubuntu 24.04, or a Mac with an Apple "
+         "chip and macOS 26.\n"
+         "- You can close the window while it paints. **Make a picture…** opens it again.\n"
+         "- **Keep the original's see-through shape** makes the new picture see-through in the same places as "
+         "the game's own. It shows only where the original has see-through parts, and is on by default.\n"
+         "- **Make 4 more** (or **Make 2 more**) adds different ones from the same words, or from new ones.\n"
+         "- The picture you use is saved in the project's **Made pictures** folder.\n"
+         "- The graphics card paints a full-screen picture at its real size. The processor paints smaller ones and "
+         "makes them bigger, so they look softer.\n"
+         "- Sexual pictures are refused."),
         ("Sharpen with AI (small pictures)",
          "A picture smaller than its slot is made bigger, and can look soft on the machine. "
          "**Sharpen with AI**, under the preview, redraws it with sharper edges first.\n\n"
@@ -1381,6 +1419,8 @@ HELP_CONTENT = {
          "- Right-click a group to give every frame one replacement, blank the "
          "animation (transparent), clear its picks, or rename it (factory names "
          "like `unnamed_instance_14` say little; yours is kept and searchable).\n"
+         "- **Play animation** shows the whole animation at the game's speed, the "
+         "original beside yours.\n"
          "- **Search** matches a file name or any scene a picture is in (name, your "
          "rename, id or hash), so a hit may not have the words in its file name: "
          "Group by scene shows which scene matched."),
@@ -1895,6 +1935,9 @@ HELP_CONTENT = {
             "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
+            "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
+            "They stay until you change or clear them. The machine needs its score feed set to this computer.",
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
             "feed, and the standings show on a TV or a phone.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
@@ -2249,6 +2292,15 @@ HELP_CONTENT = {
             "day. 0 is no limit, and games started with the PIN don't count.\n\n"
             "It goes by the machine's own clock and time zone. If the clock was never set, games start as usual. "
             "Forgot the PIN? Turn PLAY TIMES Off in the operator menu.",
+        ]),
+        ("Race your best (Stern Spike 2)", [
+            "**Race Your Best** shows how far ahead of or behind the machine's best game you are. Put it in the menu, then "
+            "Write. On the machine, set **RACE YOUR BEST** to On in the operator menu (it is Off by default).\n\n"
+            "The first game played with it On becomes the best game. In later games a small line on the screen compares you "
+            "with that game at the same ball and the same time into it. The result is shown larger at the end of each "
+            "ball and at game over. A better game, by any player, becomes the new best.\n\n"
+            "Only standard games count: not a challenge, a competition, co-op, teams or practice. A player with a "
+            "handicap can race the best game but does not replace it. The line is hidden while one of your modes is running.",
         ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
@@ -3189,6 +3241,8 @@ HELP_CONTENT = {
             "over the image's version the way the machine installs it, so you can play "
             "a mod before it goes on a USB stick.\n"
             "- Both files are only read. Later starts are quick.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it stops the copy and "
             "throws the half-copied game away.",
         ]),
@@ -3230,6 +3284,8 @@ HELP_CONTENT = {
             "- The file is only read.\n"
             "- The last two builds are kept, so the same file starts quickly again; a "
             "rebuilt mod is unpacked fresh.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it stops the unpack "
             "(slow on a slow or busy drive) and throws the half copy away.",
         ]),
@@ -3283,6 +3339,8 @@ HELP_CONTENT = {
             "(this emulator is not built for the PC's own WSL distro).\n"
             "- The file is only read. A rebuilt mod is unpacked fresh.\n"
             "- **Cache…** shows what is kept and deletes it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [
@@ -3445,6 +3503,8 @@ HELP_CONTENT = {
             "- First-start unpack: Predator about 5 GB, Alien's restore image about "
             "3.5 GB, a full Alien or ABBA update about 2.5 GB. It is kept, so the same "
             "file starts quickly again; **Cache…** beside Browse… shows and deletes it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**: it throws a "
             "half-unpacked copy away.",
         ]),
@@ -3505,6 +3565,8 @@ HELP_CONTENT = {
             "Fiction takes about 4 GB, the others under 1 GB. **Cache…** beside Browse… "
             "shows and deletes them.\n"
             "- A card you built plays with your changes in it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [
@@ -3928,6 +3990,22 @@ HELP_CONTENT = {
          "is back.\n"
          "- The Visual Pinball tab's window layouts set this too, for the game's "
          "screen in a cabinet."),
+        ("Sharper picture",
+         "Draws a Spike 2 game's screen at 1080p or 4K instead of the machine's own "
+         "1360 x 768. It is on the **Game display** card, on Windows. Off by default, "
+         "and a change counts from the next Start.\n\n"
+         "- Lines, text and pictures get sharper by themselves.\n"
+         "- **Make sharper videos…** makes a bigger copy of every video on the card "
+         "with AI, on this computer's graphics card. It first says how many there are "
+         "and how much disk space they need. A whole card can take many hours.\n"
+         "- **Stop** keeps the finished videos, and the next run goes on from there.\n"
+         "- A video without a copy plays at its own size.\n"
+         "- It also works for VPX tables that run through this emulator.\n"
+         "- Your card is not changed. A real machine only plays videos at their own "
+         "size.\n"
+         "- 4K needs a fast graphics card. If the game stutters, pick 1080p.\n"
+         "- **Manage disk space** (⚙ settings menu) shows how much room the copies "
+         "take and can delete them."),
         ("Black game window",
          "On Windows the usual cause is a WSL that logs in as **root**: the renderer "
          "cannot reach WSLg's shared memory and draws nothing, while sound, switches "

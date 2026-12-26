@@ -41,6 +41,7 @@ from ...core.extract_feed import NO_FEED
 from ...core.executor import CommandError, create_executor, run_code
 from ...core.card_map import card_kw
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.project_carrier import NAME as CARRIED
 from ...core.elevated_flash import flash_image_with_privileges
 from ...core.rawdevice import (SKIP_VERIFY_LOG, FlashCancelled, FlashError,
                               format_size, is_device_path)
@@ -1240,8 +1241,10 @@ class WritePipeline(BasePipeline):
         executor = self.executor
         if sys.platform == "win32" and (changed or self._remote):
             stage = f"/var/tmp/cgc_edit_{os.getpid()}_{os.urandom(4).hex()}"
-            need = 1024 + sum(os.path.getsize(p)
-                              for p in changed.values()) // (1024 * 1024)
+            carried = self.carry.packed() if self.carry else None
+            need = 1024 + (sum(os.path.getsize(p) for p in changed.values())
+                           + (os.path.getsize(carried) if carried else 0)
+                           ) // (1024 * 1024)
 
             def drop():
                 try:
@@ -1294,7 +1297,12 @@ class WritePipeline(BasePipeline):
                                        "installer data partition "
                                        f"({_part_name(self._layout)})")
             emmc = self._map_emmc(p3)
-            parts.append((p3.path, p3.changes(p3.scan())))
+            tidied = p3.scan()
+            # PAD-2482: beside emmc.img, never inside it - the machine copies
+            # emmc.img whole onto its own drive
+            self._carry_onto(self._stage_path(tools, p3.path),
+                             "installer data partition")
+            parts.append((p3.path, p3.changes(tidied)))
             try:
                 part = _parse_mbr_for_linux(emmc.read_at(446, 64).hex())
             except ValueError as e:
@@ -1427,6 +1435,50 @@ class WritePipeline(BasePipeline):
             self._log(f"The build's record could not be written ({e}), so "
                       f"the next build starts from the original.", "warning")
 
+    def _carry_onto(self, part_exec, check=""):
+        """Put the project for PAD in the top folder of the partition at
+        *part_exec*, in place of an earlier build's (PAD-2482).  *check* names
+        the partition when nothing after this checks its filesystem.  A project
+        that can't go on is said in the log; the build is as good without."""
+        if self.carry is None:
+            return
+        img = shlex.quote(part_exec)
+        at = "/" + CARRIED
+
+        def dbg(command, write=False, timeout=60):
+            return self.executor.run(
+                f"debugfs {'-w ' if write else ''}-R {shlex.quote(command)} "
+                f"{img} 2>&1", timeout=timeout)
+        touched = False
+        if re.search(r"\bInode:\s*\d+", self._inner_stat(part_exec, at)):
+            dbg(f"rm {at}", True)
+            touched = True
+        stats = dbg("stats")
+        free = re.search(r"^Free blocks:\s*(\d+)", stats, re.M)
+        bsize = re.search(r"^Block size:\s*(\d+)", stats, re.M)
+        if not (free and bsize):
+            self._log("The project was not put on the card for PAD: its free "
+                      "space could not be read.", "warning")
+            return
+        path = self.carry.packed(room=max(
+            0, int(free.group(1)) * int(bsize.group(1)) - CC_BANK_HEADROOM))
+        if path:
+            touched = True
+            src = _quote_dbg(self.executor.to_exec_path(path))
+            dbg(f"write {src} {at}", True, 1800)
+            said = self._inner_stat(part_exec, at)
+            size = re.search(r"\bSize:\s*(\d+)", said)
+            if not size or int(size.group(1)) != os.path.getsize(path):
+                dbg(f"rm {at}", True)
+                self._log("The project was not put on the card for PAD: it "
+                          "did not land whole.", "warning")
+            else:
+                node = re.search(r"\bInode:\s*(\d+)", said)
+                if node and self._written_inodes is not None:
+                    self._written_inodes.add(int(node.group(1)))
+        if touched and check:
+            self._verify_partition_fs(part_exec, check)
+
     def _edit_game_partition(self, inner_exec, info, game_key, changed,
                              mod_plan):
         """Phase 2: put every changed file into the game partition staged at
@@ -1455,6 +1507,9 @@ class WritePipeline(BasePipeline):
         except RA.RemoteAccessError as e:
             raise PipelineError("Write", f"{e} The build was stopped; the "
                                 f"original image is unchanged.")
+
+        if self._layout["kind"] == "direct":
+            self._carry_onto(inner_exec)                # PAD-2482
 
         # The mods were just written with debugfs -w, which exits 0 even
         # when it damages the filesystem it is editing, and this is the one
@@ -1628,6 +1683,7 @@ class WritePipeline(BasePipeline):
                 # installer's `dcfldd if=/data/emmc.img` copy trips over as a
                 # "SHELL ERROR", so check presence + exact byte size here.
                 self._verify_repacked_emmc(p3_exec, emmc_exec, emmc_path)
+                self._carry_onto(p3_exec)               # PAD-2482
 
                 # Guard the unguarded debugfs re-pack: a P3 ext4 that ends up
                 # short or inconsistent makes the machine hang mounting /data at

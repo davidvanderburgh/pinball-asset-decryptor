@@ -53,10 +53,13 @@ def test_ac_dc_rides_the_stereo_sounds_its_modes_use():
 
 
 @pytest.mark.parametrize("key", SPIKE3)
-def test_shots_say_why_not_on_spike3(key):
-    why = SMo.shot_refusal(_prof(key))
-    assert why.startswith("Sounds on the shots of the game's modes are not offered on ")
-    assert "cannot yet tell when one of its modes runs" in why
+def test_shots_are_offered_on_every_spike3_port(key):
+    """PAD-2379: the port names the game's modes the runtime can tell are running and the switches behind its shots."""
+    prof = _prof(key)
+    assert SMo.shot_refusal(prof) == ""
+    modes = SMo.game_modes(prof)
+    assert len(modes) >= 7 and len({n for n, _name in modes}) == len(modes)
+    assert all(name.strip() for _n, name in modes)
 
 
 @pytest.mark.parametrize("key", SPIKE3)
@@ -77,13 +80,20 @@ def test_a_spike3_port_without_switch_edges_takes_no_attract_sounds(monkeypatch)
     assert "reads the switches" in SMo.attract_refusal(prof)
 
 
-def test_the_left_out_lines_name_only_the_shots(tmp_path, monkeypatch):
+def test_the_left_out_lines_name_nothing_of_the_shots(tmp_path, monkeypatch):
     modes = SMo.Modes(turns={"audio/idx0001.wav": ["x.wav"]}, attract=["a.wav"],
                       shots=[{"mode": 1, "switch": 2, "file": "s.wav"}])
     monkeypatch.setattr(SMo, "load", lambda project: modes)
     monkeypatch.setattr(SMo, "project_title", lambda project, probe=True: _prof("star_wars_elg_1_10_spike3"))
-    lines = S3MU.left_out_lines(str(tmp_path))
-    assert len(lines) == 1 and lines[0].startswith("Sounds on shots: 1 sound(s)")
+    assert S3MU.left_out_lines(str(tmp_path)) == []
+
+
+def test_wanted_keeps_the_shots_alone(tmp_path, monkeypatch):
+    modes = SMo.Modes(shots=[{"mode": 1, "switch": 2, "file": "s.wav"}])
+    monkeypatch.setattr(SMo, "load", lambda project: modes)
+    monkeypatch.setattr(SMo, "enabled", lambda: True)
+    monkeypatch.setattr(SMo, "project_title", lambda project, probe=True: "prof")
+    assert S3MU.wanted(str(tmp_path))[0] is modes
 
 
 def test_wanted_keeps_turns_and_attract_without_music_modes(tmp_path, monkeypatch):
@@ -206,6 +216,33 @@ def test_attract_says_why_with_no_carrier(tmp_path, carrier):
     plan, used, news = S3S.attract(str(tmp_path), modes, "prof", None, b"",
                                    log=lambda m, k="info": said.append(m))
     assert plan is None and not news and "has no file of sound idx" in said[0]
+
+
+def _shot(mode, switch, path):
+    return {"mode": mode, "switch": switch, "file": path, "mode_name": "Mode %d" % mode, "switch_name": "Orbit",
+            "lit": ""}
+
+
+def test_shot_sounds_ride_their_own_carrier(tmp_path, carrier, monkeypatch):
+    """PAD-2379: a card with both rides two requests, and a mode the game has not got is left out with a line."""
+    monkeypatch.setattr(SMo, "shot_refusal", lambda prof: "")
+    monkeypatch.setattr(SMo, "game_modes", lambda prof: [(3, "Mode 3"), (4, "Mode 4")])
+    for n in (5, 6, 7):
+        _wav(tmp_path / "audio" / ("idx%04d.wav" % n))
+    a = _wav(tmp_path / "a.wav")
+    modes = SMo.Modes(shots=[_shot(3, 59, a), _shot(9, 59, a), _shot(4, 60, a)], attract=[a])
+    said = []
+    plan, used, news = S3S.shots(str(tmp_path), modes, "prof", None, b"", log=lambda m, k="info": said.append(m))
+    assert plan["request"] == 13 and plan["key"] == _key(carrier.records[5])
+    recs = news["games/x/image.bin"]
+    assert [(m, s, k) for m, s, k, _ms, _lit in plan["files"]] == [(3, 59, recs[0].key), (4, 60, recs[1].key)]
+    assert recs[0].key != recs[1].key and [u["host"] for u in used] == [8, 9]
+    assert any("has no mode 9" in m for m in said)
+    att, a_used, _n = S3S.attract(str(tmp_path), modes, "prof", None, b"", taken_requests=[plan["request"]],
+                                  adds=news)
+    assert att["request"] == 14 and a_used[0]["host"] == 10
+    text = S3S.cfg_lines(modes, [], {}, att, used + a_used, True, shots=plan)
+    assert "gshot\t13\t" in text.replace(" ", "\t") and text.count("gsfile") == 2
 
 
 def test_the_cfg_lines_are_the_runtimes_and_the_extracts(tmp_path, card, carrier):

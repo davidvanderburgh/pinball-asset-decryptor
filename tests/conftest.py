@@ -278,6 +278,15 @@ def _private_space_keeper_state(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_mac_box(monkeypatch):
+    """On a Mac runner the AP, BoF, CGC, DP and PB tabs run their rigs in a
+    container (PAD-2501).  Tests of what a tab asks its rig read the Windows
+    commands, on every host; test_macbox.py turns the container on itself."""
+    from pinball_decryptor.webui import macbox
+    monkeypatch.setattr(macbox, "in_box", lambda: False)
+
+
+@pytest.fixture(autouse=True)
 def _isolate_rig_dirs(tmp_path_factory, monkeypatch):
     """Point both emulator rigs at an empty directory, for every test.
 
@@ -540,6 +549,8 @@ def _isolate_title_cache_session(tmp_path_factory):
     os.environ["PAD_TITLE_CACHE"] = str(tmp_path_factory.mktemp("title_cache"))
     # PAD-2282: the picture lists' small pictures
     os.environ["PAD_THUMB_CACHE"] = str(tmp_path_factory.mktemp("thumbs"))
+    # PAD-2468: a movie's numbers and the small clips made of it
+    os.environ["PAD_DRAFT_CACHE"] = str(tmp_path_factory.mktemp("draft"))
     # PAD-1307: a test that starts a rig must never turn off timesyncd in the
     # developer's own distros (core/timesync.py runs real wsl.exe calls).
     os.environ["PAD_KEEP_TIMESYNC"] = "1"

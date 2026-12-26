@@ -637,6 +637,7 @@ class Board:
         state = os.path.join(self.rig, BRIDGE_STATE)
         inp = os.path.join(self.rig, BRIDGE_INPUT)
         attached = os.path.join(self.rig, BRIDGE_ATTACHED)
+        clip = os.path.join(self.rig, "clip.on")
         seq, seen, last_write = 0, None, 0.0
         while True:
             now = time.monotonic()
@@ -660,7 +661,8 @@ class Board:
                             self.bridge_input(f.read())
                     except OSError:
                         seen = None
-            if on or now - last_write >= BRIDGE_IDLE_S:
+            # (clip.on: a replay is being recorded for a video, PAD-2469)
+            if on or now - last_write >= BRIDGE_IDLE_S or os.path.exists(clip):
                 seq += 1
                 try:
                     with open(state + ".tmp", "wb") as f:

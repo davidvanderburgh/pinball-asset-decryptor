@@ -10137,8 +10137,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # whether they go on)
         acc_prof, acc_preset, _acc_spoken, _acc_captions, _acc_on = None, "", False, False, False
         cabs_prof, cabs_shows, _cabs_on = None, [], False
-        if feed_lights:     # PAD-2465
-            log("Room lights: left out of this build: they are for Spike 2 games for now.", "warning")
+        # PAD-2529: the score feed and the room lights are spike3_modes.feed_wanted's and lights_wanted's
         feed_prof, feed_url, feed_lights, _feed_on = None, "", None, False
         stime_lines, stime_prof, _stime_on = [], None, False
         rec_prof, rec_list, _rec_on = None, [], False

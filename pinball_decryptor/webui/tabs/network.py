@@ -408,6 +408,8 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                 if not lights:
                     continue
                 row['on'] = bool(lights['on'] and lights['lights'] and not lights['missing'])
+                if by_modes:
+                    row['note'] = ''
             elif key == 'wifi':
                 if not wifi_card.offered(self.mfr):
                     continue

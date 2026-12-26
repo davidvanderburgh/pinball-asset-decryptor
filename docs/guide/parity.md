@@ -61,7 +61,7 @@ The last row is how much of what could apply each platform has.
 | Remote buttons | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Score feed | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Mode boards | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Room lights |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
+| Room lights | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Room on the card checked before a build starts | · |  | · |  | · |  |  | · | · | · | · | ✓ | ✓ | ✓ | · | · | · |
 | Machine screen | ✓ | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Phone page | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
@@ -170,7 +170,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 85% | 84% | 27% | 72% | 14% | 85% | 85% | 60% | 85% | 14% | 87% | 99% | 100% | 63% | 97% | 14% | 33% |
+| **Share of what applies** | 85% | 84% | 27% | 73% | 14% | 86% | 85% | 60% | 86% | 14% | 87% | 99% | 100% | 63% | 97% | 14% | 33% |
 
 Why a cell is · (can't apply there):
 

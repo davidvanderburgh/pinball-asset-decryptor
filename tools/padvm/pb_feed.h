@@ -42,6 +42,7 @@ static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
 #undef sym
 #undef lg
 
+static int pbf_balls(void) { return *PM.live_balls; }
 static int pbf_player_up(void) { return *PM.player_up; }
 static long long pbf_score(int p) { return p >= 1 && p <= 4 ? (long long)pm_player_score(p) : 0; }
 
@@ -66,7 +67,8 @@ static void pb_feed_arm(const char *dir)
     if (pthread_create(&th, NULL, feed_thread, NULL) != 0) { say("score feed: FAIL - no thread to post from"); return; }
     pthread_detach(th);
     feed.armed = 1;
-    if (!feed.post) { say("mode boards: armed (no score feed)"); return; }   /* PAD-2293 */
+    jl_arm(PM.live_balls ? pbf_balls : NULL, 1);                  /* PAD-2529: room lights */
+    if (!feed.post) { if (mb.n) say("mode boards: armed (no score feed)"); return; }   /* PAD-2293 */
     say("score feed: armed - each game's final scores are posted to %s%s (game end: in_game back to 0 after the last "
         "ball; players seen up)", feed.url, feed.live ? ", and each thing that happens while a game is played" : "");
 }
@@ -75,6 +77,7 @@ static void pb_feed_arm(const char *dir)
 static void pb_feed_tick(int g, int t, int bo, int up, int bu, int pf)
 {
     if (!feed.armed) return;
+    if (g && t && !pbf.t) jl_tilt();                               /* PAD-2529 */
     if (g && !pbf.g) {
         feed_hk_game_start(NULL);
         pbf.up = pbf.bu = 0;
@@ -109,4 +112,30 @@ static void pb_feed_tick(int g, int t, int bo, int up, int bu, int pf)
         pthread_mutex_unlock(&feed_mu);
     }
     pbf.g = g; pbf.t = t; pbf.bo = bo; pbf.pf = pf;
+}
+
+/* PAD-2529: room lights know a jackpot by the game's own sound (scorefeed.cfg "jackpot sound"). Sounds load before the
+ * feed is armed, so the lines are read at the first one; a chunk's memory is used again, so each load says afresh. */
+static void *pbf_jp[JL_SOUNDS];
+static void pbf_wav(void *chunk, const char *path)
+{
+    const char *d = getenv("PADVM_DIR");
+    int at = -1, jackpot = 0;
+    if (!d || !*d || !path || !jl_load(d) || !jl.n_names) return;
+    const char *file = strrchr(path, '/'), *dot;
+    file = file ? file + 1 : path;
+    dot = strrchr(file, '.');
+    size_t n = dot ? (size_t)(dot - file) : strlen(file);         /* a sound's name is its file's, without the ending */
+    for (int i = 0; i < jl.n_names && !jackpot; i++)
+        jackpot = strlen(jl.names[i]) == n && !strncasecmp(file, jl.names[i], n);
+    for (int i = 0; i < JL_SOUNDS; i++) {
+        if (pbf_jp[i] == chunk) { if (!jackpot) pbf_jp[i] = NULL; return; }
+        if (!pbf_jp[i] && at < 0) at = i;
+    }
+    if (jackpot && at >= 0) pbf_jp[at] = chunk;
+}
+static void pbf_play(void *chunk)
+{
+    if (!jl.n_names || !chunk) return;
+    for (int i = 0; i < JL_SOUNDS; i++) if (pbf_jp[i] == chunk) { jl_jackpot(); return; }
 }

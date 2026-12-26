@@ -23,7 +23,7 @@ RECORD_KEY = "title_modes"
 DIR_NAME = "Title modes"
 
 #: never leave this PC: they hold an address and this machine's own key (plugins/mode_feed.py, mode_boards.py)
-SECRETS = ("scorefeed.cfg", "onlinecoop.json", "modeboards.json")
+SECRETS = ("scorefeed.cfg", "onlinecoop.json", "modeboards.json", "roomlights.json")
 #: a Write makes these again from what the project itself carries, or the person's own list folders
 _REMADE = ("clips.cfg", "sounds.cfg", "pad_defaults.seed", mode_groups.GROUPS_NAME)
 _JUNK = ("thumbs.db", "desktop.ini")

@@ -2022,8 +2022,9 @@ HELP_CONTENT = {
             "The machine can drive 4 lights, and a Home Assistant one can stand for a whole room. Give each one an address "
             "that stays the same in your router, because the machine finds it by that number. The game never waits for a "
             "light.",
-            "Some games don't tell when a jackpot is scored. The page says so, and the other moments still work. The "
-            "lights work on Stern Spike 2 games for now.",
+            "Some games don't tell when a jackpot is scored. The page says so, and the other moments still work.",
+            "Room lights work on Stern Spike 2 and Spike 3, Jersey Jack, Spooky, Barrels of Fun, American Pinball, "
+            "Dutch Pinball, Pinball Brothers and Chicago Gaming games.",
             {"note": "If you switch the machine off during a game, the lights stay as they are. Flashing lights can trouble "
                      "people with photosensitive epilepsy: pick **Color** instead of **Bright flash** for guests who are "
                      "sensitive to them.",

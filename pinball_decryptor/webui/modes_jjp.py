@@ -48,6 +48,7 @@ from ..core import space_keeper
 from ..core import stock_files   # PAD-2494
 from ..plugins.jjp import custom_modes as CM
 from ..plugins.jjp import score_feed as JSF
+from ..plugins.jjp import room_lights as JRL
 from ..plugins.jjp import machinestick as MS
 from ..plugins.jjp import mode_packs as MP
 from ..core import screen_layout as SL
@@ -947,9 +948,9 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
         from ..plugins import mode_clips as _MC
-        if not modes and not _has_stock(label) and not JSF.wanted(label) and not seeded and not _has_lights(label) \
-                and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows: each alone goes too
-            raise ValueError("Make a mode or a light show first. Or turn on the score feed on the Network tab, or add random clips on the Video tab and Write the card")
+        if not modes and not _has_stock(label) and not JSF.wanted(label) and not JRL.wanted(label) and not seeded and not _has_lights(label) \
+                and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows, PAD-2529 room lights: each alone goes too
+            raise ValueError("Make a mode or a light show first. Or turn on the score feed or the room lights on the Network tab, or add random clips on the Video tab and Write the card")
         if (self._jjp_code or {}).get("running") or CM.code_stale(label):
             self.jjp_build_code()
             raise ValueError("A mode's C++ is being built: Try it again once Check says it is built")
@@ -1356,9 +1357,9 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
             if problems:
                 raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
             from ..plugins import mode_clips as _MC
-            if not modes and not _has_stock(label) and not JSF.wanted(label) and not seeded and not _has_lights(label) \
-                    and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows: each alone goes too
-                raise ValueError("Make a mode or a light show first. Or turn on the score feed on the Network tab, or add random clips on the Video tab and Write the card")
+            if not modes and not _has_stock(label) and not JSF.wanted(label) and not JRL.wanted(label) and not seeded and not _has_lights(label) \
+                    and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows, PAD-2529 room lights: each alone goes too
+                raise ValueError("Make a mode or a light show first. Or turn on the score feed or the room lights on the Network tab, or add random clips on the Video tab and Write the card")
             iso = s["iso"]
             if not iso or not os.path.isfile(iso):
                 raise ValueError("Pick the stock install ISO of %s first (under Build): the stick's "

@@ -286,7 +286,9 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/core/host_gpg.py",
                   # mkjjpmodes.py stamps the app's version on what it builds
                   # (PAD-2321)
-                  "pinball_decryptor/__init__.py")
+                  "pinball_decryptor/__init__.py",
+                  # jjpmodes.c's room lights are the Spike 2 runtime's (PAD-2529)
+                  "tools/spike2_emu/modes/sdk/room_lights.h")
 
 #: ...and folders of C source a rig compiles in the container: buildmods.sh
 #: links the video mode engine into the JJP mode runtime (PAD-2321).  Every

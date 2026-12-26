@@ -137,6 +137,15 @@ def test_the_runtime_is_pad_modes_gd_and_override_cfg(folder, port, mk):
     assert mk.top_files(scooby) == [] and mk.launch_files(scooby) == mk.LAUNCH_FILES
 
 
+def test_the_room_lights_engine_goes_on_only_with_its_settings(folder, port, mk):
+    """PAD-2529: pad_lights.gd beside a scorefeed.cfg, and a card without one keeps its files."""
+    assert "pad_lights.gd" not in {rel for rel, _src, _m in mk.pad_files(folder, port)}
+    with open(os.path.join(folder, "scorefeed.cfg"), "w") as f:
+        f.write("light 1 wled http://127.0.0.1:1/json/state\n")
+    files = {rel: src for rel, src, _m in mk.pad_files(folder, port)}
+    assert os.path.isfile(files["pad_lights.gd"])
+
+
 def test_build_writes_the_plain_tar_again_with_the_runtime(tmp_path, folder, port, mk):
     stock = tmp_path / "stock" / "2025.10.08.looney"
     stock.parent.mkdir()

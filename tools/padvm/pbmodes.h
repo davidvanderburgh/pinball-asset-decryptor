@@ -547,6 +547,7 @@ static void pbh_tick(void);
 static int gt_cfg(const char *k, const char *v, int mode);        /* PAD-2367: game types (pbtypes.h) */
 static const char *gt_playing(void);
 static void gt_load(void);
+static void pbf_wav(void *chunk, const char *path), pbf_play(void *chunk);   /* PAD-2529: room lights (pb_feed.h) */
 static int pbf_wanted(const char *dir);                           /* PAD-2120: the score feed (pb_feed.h) */
 static int pbl_wanted(const char *dir);                           /* PAD-2139: the light shows (pb_lights.h) */
 static void pbl_id(const char *v);

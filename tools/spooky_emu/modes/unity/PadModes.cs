@@ -359,6 +359,7 @@ public class PadRuntime {
             Dir = Path.Combine(Path.GetDirectoryName(typeof(Loader).Assembly.Location) ?? ".", "modes");
         PadButtons.Load(Dir);      // PAD-2373: the remote buttons, modes or none
         Feed.Make(Dir);            // PAD-2101: the score feed, modes or none
+        PadRoom.Make(Dir);         // PAD-2529: the room lights, with a feed or without
         Boards.Make(Dir);          // PAD-2293: the mode boards, with a feed or without
         Photos.Make();             // PAD-2466: the champions' photos, with a feed
         if (!Directory.Exists(Dir)) { Loader.Log("no mode folder " + Dir + ": no custom modes"); return; }
@@ -888,6 +889,7 @@ public class PadRuntime {
         if (Blocks != null) Blocks.ListClose("a new game");
         if (Trace.On != null) Trace.On.GameStart();
         if (Feed.On != null) Feed.On.GameStart();
+        if (PadRoom.On != null) PadRoom.On.Game();         // PAD-2529
         if (Boards.On != null) Boards.On.GameStart();      // PAD-2293
         PadLevels.CompGameStart();               // PAD-2131: Prolonged Competition, latched before co-op
         Coop.GameStart();                        // PAD-2137: Co-op Play as it is now, for this game
@@ -1244,6 +1246,7 @@ public class PadRuntime {
     }
 
     public void OnBallEnd(string why) {
+        if (PadRoom.On != null && why == "tilt") PadRoom.On.Tilt();     // PAD-2529
         if (bhost != null) bhost.FlippersYield(true);      // PAD-2369
         if (ballLive) try { PadAccess.BallEnd(Glue.Player(), Glue.PlayerScore()); } catch (Exception) { }   // PAD-2138: spoken scores
         if (ballLive && Feed.On != null) Feed.On.BallEnd();
@@ -1265,6 +1268,7 @@ public class PadRuntime {
 
     public void OnGameEnd() {
         GameIsOver = true;
+        if (PadRoom.On != null) PadRoom.On.Over();         // PAD-2529
         if (Feed.On != null && ballLive) Feed.On.BallEnd();
         if (Trace.On != null) { if (ballLive) Trace.On.BallEnd(); Trace.On.GameOver(); }
         EndModes();
@@ -1483,6 +1487,7 @@ public class PadRuntime {
         if (PadAccess.Any) try { PadAccess.Tick(this); } catch (Exception e) { Loader.Log("accessibility: " + e); }   // PAD-2138
         if (Trace.On != null) Trace.On.Poll();         // PAD-1806: the switches, before the modes react
         if (Feed.On != null) Feed.On.Poll();           // PAD-2101: the scores, for the score feed
+        if (PadRoom.On != null) try { PadRoom.Tick(); } catch (Exception e) { Loader.Log("room lights: " + e); PadRoom.On = null; }   // PAD-2529
         if (PlayerNames.On != null) try { PlayerNames.On.Tick(); } catch (Exception e) { Loader.Log("names: " + e); }   // PAD-2467
         if (Boards.On != null) Boards.On.Read();       // PAD-2293
         if (Photos.On != null) try { Photos.On.Tick(); } catch (Exception e) { Loader.Log("photos: " + e); Photos.On = null; }   // PAD-2466

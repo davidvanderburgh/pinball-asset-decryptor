@@ -1,7 +1,7 @@
-"""PAD-2369: the emulator proof of the blocks P-ROC and Unity games gained: a variable's changes, the gauge, a clip, the flippers,
+"""PAD-2369: the emulator proof of the blocks P-ROC, Unity and Godot games gained: a variable's changes, the gauge, a clip, the flippers,
 an online count, a menu, and a video mode's result.
 
-    python proof_pad2369.py <port label> <out dir> [spooky|ap|dp [<a light show of the game>]]   -> <out>/pad (the rig's overlay), SWITCHES
+    python proof_pad2369.py <port label> <out dir> [spooky|ap|dp|bof [<a light show of the game>]]   -> <out>/pad (the rig's overlay), SWITCHES
     python proof_pad2369.py --check <log> [NEW]                  -> exit 0 when every line of EXPECT is there
 
 The clip is a moving box ffmpeg draws. Two modes: NEW (start: its first switch) and VID (a mash video mode).
@@ -70,17 +70,24 @@ def programs(start, vid, clip, show=False, own=""):
     return new, video
 
 
+def _played(cm, label):
+    if hasattr(cm, "own_file"):
+        return cm.own_file(label, "video_file", "clip.mp4")
+    return cm.SM.played_video(cm.load_port(label), cm.title_dir(label), "clip.mp4")
+
+
 def main(label, out, maker="spooky", own=""):
     out = os.path.abspath(out)
     shutil.rmtree(os.path.join(out, "home"), ignore_errors=True)
-    for k in ("SPOOKY", "AP", "DP"):
+    for k in ("SPOOKY", "AP", "DP", "BOF"):
         os.environ["PAD_%s_MODES_DIR" % k] = os.path.join(out, "home")
     sys.path.insert(0, ROOT)
     import importlib
     from pinball_decryptor.core.video_mode import document as D
-    base = "pinball_decryptor.plugins.%s." % maker
+    base = "pinball_decryptor.plugins.%s." % ("spooky" if maker == "bof" else maker)
     vm = importlib.import_module(base + "video_modes")
-    if maker == "spooky":
+    if maker in ("spooky", "bof"):
+        base = "pinball_decryptor.plugins.%s." % maker
         cm = importlib.import_module(base + "custom_modes")
     else:
         from pinball_decryptor.plugins import proc_modes
@@ -97,14 +104,14 @@ def main(label, out, maker="spooky", own=""):
     for f in os.listdir(d):                              # the samples a new folder starts with
         if f.endswith(".mode"):
             os.remove(os.path.join(d, f))
-    can = maker == "spooky" and vm.can_play(label)[0]    # the same code plays it on the other two makers' games
+    can = maker in ("spooky", "bof") and vm.can_play(label)[0]    # the same code plays it on the other two makers' games
     text = port.get("screen") == "unity_player"
     new, video = programs(start, vid, "" if text else "clip.mp4", bool(port.get("lamp_xy")),
                           own or next(iter(sorted(port.get("game_shows") or ())), ""))
     if not text:
         subprocess.check_call(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2", "-pix_fmt",
                                "yuv420p", "-c:v", "libx264", os.path.join(d, "clip.mp4")])
-        new = json.loads(json.dumps(new).replace("clip.mp4", cm.own_file(label, "video_file", "clip.mp4")))    # Lebowski's: .cdmd
+        new = json.loads(json.dumps(new).replace("clip.mp4", _played(cm, label)))    # Lebowski's: .cdmd
     with open(os.path.join(d, "1_new.mode"), "w", encoding="utf-8", newline="\n") as f:
         f.write("name = NEW\nseconds = 60\npoints = 1000\ncomplete = 0\ncomplete_points = 0\n")
     files = [("1_new.mode", new)]
@@ -124,7 +131,7 @@ def main(label, out, maker="spooky", own=""):
     shutil.rmtree(os.path.join(out, label), ignore_errors=True)
     pad = cm.stage_try(label, out)
     print("PAD=%s" % pad)
-    _l, right, action = cm.mk().spk().menu_buttons(port)
+    _l, right, action = cm.SM.mk().spk().menu_buttons(port) if maker == "bof" else cm.mk().spk().menu_buttons(port)
     print("SWITCHES='%s wait:11 %s %s wait:3 %s wait:12'" % (start, right, action, vid))
 
 

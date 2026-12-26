@@ -61,10 +61,7 @@ def test_the_proc_unity_and_godot_games_play_blocks_and_the_others_do_not_yet(mk
         gm = port.get("framework") != "evil_dead"
         assert ("stock" in cat["conds"]) == gm and ("played" in cat["hats"]) == gm, label
         more = {"menu_open", "menu_close", "flippers", "hud_gauge", "clip", "game_show", "online_add"}      # PAD-2369
-        if label not in LOONEY:
-            assert set(cat["ops"]) & more == more - ({"clip"} if label == AC else set()), label    # a text screen
-        else:
-            assert not set(cat["ops"]) & more
+        assert set(cat["ops"]) & more == more - ({"clip"} if label == AC else set()), label    # a text screen
     other = {"engine": "pinball2000", "title": "a game of no runtime here"}
     assert not S.plays_blocks(other)
     assert S.problems({"vars": [], "timers": [], "scripts": []}, {}, other) == [

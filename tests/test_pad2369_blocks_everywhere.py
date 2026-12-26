@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "jjp_emu"))
 
 from pinball_decryptor.plugins.jjp import block_modes as J  # noqa: E402
-from tests.test_pad2039_spooky_blocks import standin  # noqa: E402,F401
+from tests.test_pad2039_spooky_blocks import standin, godot  # noqa: E402,F401
 
 JJP_PORTS = os.path.join(ROOT, "tools", "jjp_emu", "modes", "ports")
 
@@ -475,15 +475,15 @@ UNITY = ("beetlejuice-2026.09.15.11", "evil_dead-2026.07.15", "halloween_78-1.18
          "texas_chainsaw-1.00", "ultraman-1.18")
 
 
-def _proof(monkeypatch, tmp_path, label, capsys):
+def _proof(monkeypatch, tmp_path, label, capsys, maker="spooky"):
     """proof_pad2369.py's two modes staged for *label* -> (the module, the staged mode folder, its switches)."""
     if not shutil.which("ffmpeg"):
         pytest.skip("no ffmpeg here")
     monkeypatch.syspath_prepend(os.path.join(ROOT, "tools", "spooky_emu", "modes", "proc"))
     import proof_pad2369 as P
-    for k in ("SPOOKY", "AP", "DP"):
+    for k in ("SPOOKY", "AP", "DP", "BOF"):
         monkeypatch.setenv("PAD_%s_MODES_DIR" % k, str(tmp_path / "home"))     # put back after the test
-    assert not P.main(label, str(tmp_path))
+    assert not P.main(label, str(tmp_path), maker)
     out = capsys.readouterr().out
     pad = out.split("PAD=")[1].splitlines()[0].strip()
     return P, os.path.join(pad, "modes"), out.split("SWITCHES='")[1].split("'")[0].split()
@@ -508,6 +508,60 @@ def test_the_unity_runtime_plays_the_new_blocks(standin, monkeypatch, tmp_path, 
     assert text.count("HOLD on") == text.count("HOLD off") == 2
     assert text.count("FLIPPERS off") == text.count("FLIPPERS on") == 3       # two menus and the block
     assert text.strip().splitlines()[-1] == "END lamps 0 running 0 score 0"
+
+
+GODOT = (("spooky", "legends_of_tera-2025.10.08"), ("spooky", "legends_of_tera-2025.03.01"), ("bof", "dune-2026.11.10"),
+         ("bof", "labyrinth-2026.01.30"), ("bof", "winchester-2026.04.29"))
+
+
+@pytest.mark.parametrize("maker,label", GODOT)
+def test_the_godot_runtime_plays_the_new_blocks(godot, monkeypatch, tmp_path, capsys, maker, label):     # noqa: F811
+    (run, path), proj = godot
+    P, modes, (start, _w, right, action, _w2, vid, _w3) = _proof(monkeypatch, tmp_path, label, capsys, maker)
+    assert os.path.isfile(os.path.join(modes, "clip.ogv")) and not os.path.isfile(os.path.join(modes, "clip.mp4"))
+    here = os.path.join(ROOT, "tools", "spooky_emu", "modes", "godot")
+    got = run(["--headless", "--path", path(str(proj)), "--script", path(os.path.join(here, "BlocksStandIn.gd")), "--",
+               path(os.path.join(here, "pad_blocks.gd")), path(modes), "GM", start, "wait:1", "view", "wait:9", right, "view",
+               action, "wait:3", vid, "video:on", "wait:3", "video:1:4200:1000", "wait:1"])
+    text = got.stdout + got.stderr
+    assert got.returncode == 0 and "SCRIPT ERROR" not in text and "Parse Error" not in text, text[-3000:]
+    want = P.EXPECT + P.OWN + (
+        "MENU PICK A REWARD | *BIG POINTS | MULTIBALL | EXTRA TIME | ", "GAUGE 1 of 8 ff6000", "NEW: online VUKS +4",
+        "BUTTON %s" % right, "MENU PICK A REWARD | BIG POINTS | *MULTIBALL | EXTRA TIME | ",
+        "won, score 4200, paid 1000", "over, 10")
+    assert [w for w in want if w not in text] == [], text[-4000:]
+    assert "a block failed" not in text and "does not play" not in text
+    assert text.count("HOLD on") == text.count("HOLD off") == 2
+    assert text.count("FLIPPERS off") == text.count("FLIPPERS on") == 3       # two menus and the block
+    assert "END lamps 0 running 0 score 0" in text
+
+
+@pytest.mark.parametrize("maker,label", GODOT)
+def test_a_godot_games_own_light_shows_and_menu_buttons(maker, label):
+    _B, S = _proc_blocks()
+    import importlib
+    port = importlib.import_module("pinball_decryptor.plugins.%s.custom_modes" % maker).load_port(label)
+    assert len(port["game_shows"]) >= 27 and "game_show" in S.catalogue(port)["ops"]
+    assert len({S._key(n) for n in port["game_shows"]}) == len(port["game_shows"])
+    assert "show" not in S.catalogue(port)["ops"]                              # its lamps have no places
+    left, right, action = S.menu_buttons(port)
+    assert (left, right) == ("flipper_button_ll", "flipper_button_lr") and action in ("action_button", "action", "launch")
+
+
+def test_a_barrels_of_fun_clip_block_is_saved_in_the_format_the_game_plays(tmp_path, monkeypatch):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("no ffmpeg here")
+    from pinball_decryptor.plugins.bof import custom_modes as B
+    monkeypatch.setenv("PAD_BOF_MODES_DIR", str(tmp_path))
+    label = GODOT[2][1]
+    fn = B.new_mode(label, "Clip", "blocks")
+    subprocess.check_call(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=64x36:r=10:d=0.5",
+                           os.path.join(B.title_dir(label), "a.mp4")])
+    program = B.read_blocks(label, fn)
+    program["scripts"].append({"hat": {"kind": "mode_start"}, "do": [{"op": "clip", "clip": "a.mp4", "where": "loop"}]})
+    B.save_blocks(label, fn, program)
+    assert B.read_blocks(label, fn)["scripts"][-1]["do"][0]["clip"] == "a.ogv"
+    assert os.path.isfile(os.path.join(B.title_dir(label), "a.ogv"))
 
 
 @pytest.mark.parametrize("label", UNITY)
@@ -594,3 +648,17 @@ int main(void)
         d = B.DrawnShow([(fx, ms, 0xff8020, 0x1040c0, 140, 320, 90, 0, 0)], 1, False, 0.0)
         d.seed = 77
         assert d.pattern(d.steps[0], x, y, idx, t) == int(want), (fx, ms, x, y, idx, t)
+
+
+def test_the_godot_scripts_parse(godot, tmp_path):     # noqa: F811
+    """Godot itself reads the three scripts a game loads; the stand-in loads only pad_blocks.gd."""
+    run, path = godot[0]
+    here = os.path.join(ROOT, "tools", "spooky_emu", "modes", "godot")
+    (tmp_path / "project.godot").write_text('config_version=5\n[application]\nconfig/name="x"\n')
+    for name in ("pad_blocks.gd", "pad_modes.gd", "pad_video.gd"):
+        with open(os.path.join(here, name), encoding="utf-8") as f:
+            text = f.read().replace("GameMode.PLAY_QUEUED", "0")      # the game's own class
+        (tmp_path / name).write_text(text, encoding="utf-8")
+        got = run(["--headless", "--path", path(str(tmp_path)), "--check-only", "--script", "res://" + name])
+        out = got.stdout + got.stderr
+        assert "SCRIPT ERROR" not in out and "Parse Error" not in out, name + out[-2000:]

@@ -629,7 +629,7 @@ needed, so a PC with WSL but no distro can emulate.
 - **Reads:** the code update as Stern ships it for the USB stick: the `.bin` (The Walking Dead 1.05: `.ebi`), the `.zip` it comes in, or a MAME romset zip
 - **Writes:** a copy of that `.bin` with your sounds, pictures and animation frames in, for the game's USB update
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
-  Map, Write, Mod Pack, Default Settings, Compare
+  Map, Write, Mod Pack, Default Settings, Compare, Emulate
 - **Inside the tabs:** PinMAME capture, Auto-transcribe, Music ID
 
 | Extracted | Count on TRON | Replace notes |

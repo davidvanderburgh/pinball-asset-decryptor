@@ -400,6 +400,8 @@ CORE_ROWS = [
     ("Video quality report", _cap("video_quality_report")),
     ("Video source search", _cap("video_source_search")),
     ("Random clips", _random_clips),
+    ("Full frame clips", lambda m: _on(m, "spike2", "spike3")),        # PAD-2440 Spike 2, PAD-2508 Spike 3
+    ("Clips sized as the game shows them", lambda m: _on(m, "spike2", "spike3")),        # PAD-2508 Spike 3
     ("Theme video look and music", lambda m: _on(m, "spike2", "spike3")),
     ("Godot projects", lambda m: any(c[0] == "godot" for c in m.capabilities.extract_categories or ())),
     # building and moving a project
@@ -412,6 +414,7 @@ CORE_ROWS = [
     ("Modes in a mod pack", _core("modpack", "packs_modes")),
     ("Transfer to a new version", _cap("mod_transfer")),
     ("Fast multi-boot build and update", lambda m: _on(m, "spike2")),           # PAD-2329
+    ("Own scores for a multi-boot game with custom modes", lambda m: _on(m, "spike2", "spike3")),        # PAD-226, PAD-2508 Spike 3
     ("My machines", _my_machines),
     ("Get the maker's newer code", _newer_code),                                # PAD-2443, PAD-2446
     ("Multi-boot games named on My machines", lambda m: _multi_boot(m) and _my_machines(m)),    # PAD-2483
@@ -459,6 +462,8 @@ NATIVE = [
     ("Insider Connected notice", {"Spike 2", "Spike 3"},
      "only Stern Spike 2 and Spike 3 games have Insider Connected"),
     ("Godot projects", {"BoF", "Spooky", "Spike 3"}, "the other makers' games are not made with Godot"),
+    ("Full frame clips", {"Spike 2", "Spike 3"},
+     "the crop it takes off is a setting of the video player in Stern's own scenes (PAD-2508)"),
     ("Split Flipper Battle", {"Spike 2", "Spike 3"}, "it is a mode of Stern's own mode runtime"),
     ("Bluetooth", {"Spike 2", "Spike 3"},
      "it is another developer's plugin, which only knows Stern's Spike 2 and Spike 3 games"),
@@ -489,7 +494,7 @@ NOT_YET = [("Room lights", ["Spike 3", "Spike 1", "SAM", "Whitestar"])]     # PA
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = [
     ("Play Statistics", ["Spike 2", "Spike 3"], "PAD-2394", "numbers for each player"),
-    ("Share reel", _OTHERS + ["Pedretti", "Spike 3"], "PAD-2407", "a check on real games of these makers"),
+    ("Share reel", _OTHERS + ["Pedretti"], "PAD-2407", "a check on real games of these makers"),
     ("League night", _OTHERS + ["Spike 3"], "PAD-2412", "a check on real games of these makers"),
 ]
 
@@ -528,6 +533,13 @@ CANT = [
     ("Cut a mode's video and sounds from a film", {"CGC", "Pedretti", "Spike 1"},
      "their modes play the game's own sounds and show no pictures or videos, so there is nothing to put a cut in "
      "(PAD-2485)"),
+    ("Own scores for a multi-boot game with custom modes", {"Pedretti"},
+     "there is no multi-boot for these games to read (PAD-2514)"),
+    ("Own scores for a multi-boot game with custom modes", {"AP", "CGC", "DP", "PB", "Spike 1", "Spooky"},
+     "every version on their multi-boots keeps scores of its own already (PAD-2508)"),
+    ("Clips sized as the game shows them", {"JJP", "PB", "Pedretti", "DP"},
+     "these games draw their screens in code, so there is no layout file that says how big a clip is shown "
+     "(PAD-2508)"),
     ("Place a mode's screen where you want it", {"CGC", "Pedretti", "Spike 1"},
      "their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
@@ -578,7 +590,7 @@ CANT = [
      {"AP", "BoF", "CGC", "DP", "JJP", "Pedretti", "PB", "Spooky", "Spike 1"}, _PLAIN),
 ] + [
     (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Share reel", "Video quality report",
-                                "Video source search", "Random clips")
+                                "Video source search", "Random clips", "Clips sized as the game shows them")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))
 ] + [
     (row, {"CGC", "Pedretti", "Spike 1"}, why) for row, why in (

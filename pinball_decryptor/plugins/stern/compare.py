@@ -596,7 +596,7 @@ def _official(side, path):
     official-release table has no record of the card's build or the file."""
     try:
         from . import stock_prints as sp
-        release = sp.release_for(side["sidx_name"])
+        release = sp.release_for(side["sidx_name"], paths=side["files"] or ())
     except Exception:                                     # noqa: BLE001
         return None
     want = ((release or {}).get("files") or {}).get(path)

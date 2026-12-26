@@ -129,8 +129,17 @@ def _card_print(path):
     return card_print(path)
 
 
+def _judge_print(info):
+    """A remembered card print, by the stock table this version ships."""
+    # parity: the stock table holds Stern's releases, so another maker's print has nothing to be judged by
+    if info.get("manufacturer") not in (None, "", "stern"):
+        return info
+    from .stock_prints import judge_print
+    return judge_print(info)
+
+
 def _spike2_off_stock(assets_dir):
-    """What a Spike 2 project's extract holds that the official card
+    """What a Spike project's extract holds that the official card
     doesn't (PAD-427), as ``(words, files)``; ``None`` without a record."""
     from .stock_prints import off_stock_words, project_off_stock
     got = project_off_stock(assets_dir)
@@ -139,6 +148,7 @@ def _spike2_off_stock(assets_dir):
 
 from ...core import lineage as _lineage  # noqa: E402
 _lineage.register_printer(_card_print)
+_lineage.register_judge(_judge_print)
 _lineage.register_off_stock(_spike2_off_stock)
 
 # the Select card tab's Existing extraction box checks a name-and-size match by content
@@ -933,12 +943,14 @@ class SternManufacturer(Manufacturer):
         from . import video_sizes
         return video_sizes.frame_units
 
+    @property
+    def VIDEO_UNLISTED_SLOT_SIZE(self):
+        """Spike 3 also plays clips outside its scenes (a Godot pack's), at a size the scenes don't give (PAD-2508)."""
+        # parity: only Spike 3 games play clips that no scene holds
+        return self._era != "spike3"
+
     def video_players(self, assets_dir):
-        """Spike 2: the scenes' video players (plugins/stern/video_sizes.py);
-        Spike 3 keeps every clip at its slot's size."""
-        # parity: only Spike 2 scenes carry video players to zoom
-        if self._era == "spike3":
-            return None
+        """Spike 2 and Spike 3: the scenes' video players (plugins/stern/video_sizes.py)."""
         from . import video_sizes
         return video_sizes.player_zooms(assets_dir)
 
@@ -1398,7 +1410,7 @@ class SternManufacturer(Manufacturer):
             # cards by it (PAD-427)
             _lineage.remember_print(path, {
                 "print": got["print"], "sidx": got["sidx"],
-                "label": got["label"],
+                "label": got["label"], "board": got["board"],
                 "official": got["status"] == "official"})
         return got
 
@@ -1562,13 +1574,13 @@ class SternManufacturer(Manufacturer):
 
     def stock_clips(self, assets_dir, card, rels, out_dir, cancel=None):
         # PAD-2342: the original halves of a share reel, off the official card
-        if self._era != "spike2":  # parity: only Spike 2 cards have a release table to check a clip against
+        if self._era not in ("spike2", "spike3"):  # parity: Spike 1 and older have no release table to check a clip against
             return {}
         from .stock_clips import stock_clips
         return stock_clips(assets_dir, card, rels, out_dir, cancel=cancel)
 
     def find_stock_card(self, assets_dir, folders):
-        if self._era != "spike2":  # parity: only Spike 2 cards have a release table to check a clip against
+        if self._era not in ("spike2", "spike3"):  # parity: Spike 1 and older have no release table to check a clip against
             return None
         from .stock_clips import find_stock_card
         return find_stock_card(assets_dir, folders)

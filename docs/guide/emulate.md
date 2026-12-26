@@ -19,7 +19,7 @@ under way.
 | Barrels of Fun | Windows (WSL2) | the `.fun` | Switch window on the game's playfield drawing | No |
 | Spooky | Windows (WSL2), macOS (container) | the update file or zip | Clickable playfield | No |
 | Pinball Brothers | Windows (WSL2) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | No |
-| Chicago Gaming | Windows (WSL2) | the installer or card `.img` | Switch and lamp window | No |
+| Chicago Gaming | Windows (WSL2) | the installer or card `.img` | Switch and lamp window | Yes (Pulp Fiction: no) |
 
 Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers, Spooky and
 Chicago Gaming are described with their manufacturers in [Supported
@@ -336,6 +336,23 @@ The differences:
 - **Game display applies here too.** The game window takes the monitor,
   full screen or set window you picked, as on Spike 2. **Sharper picture**
   is for Spike 2 games only.
+
+## Stern Spike 1 and Chicago Gaming
+
+*Windows via WSL2*
+
+- **Faster starts after an edit.** The app keeps the game as it was after its
+  last boot, and the next Start begins there. That takes 2 to 5 seconds
+  instead of up to 40.
+- **Spike 1:** changed pictures load this way, and so do sounds of the same
+  length. Changed text, game code or sound lengths need a full boot.
+- **Chicago Gaming:** changed sounds of the same length load this way. Changed
+  boot pictures, game ROMs or sound lengths need a full boot.
+- **The log says which one happened,** and why when it is a full boot.
+- **Save states keep a moment you pick,** mid-game too, ten slots per game.
+  Loading one also puts back the scores, credits and settings of that moment.
+- **Always a full boot:** Pulp Fiction and multi-boot cards. Pulp Fiction has
+  no save states either.
 
 ## Jersey Jack Pinball
 

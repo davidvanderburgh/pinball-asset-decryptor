@@ -821,6 +821,8 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
                   slots_enabled=self._slots_ok(),
                   title_note=cgc.note_for(
                       name if up else cgc.title_of(self.file_path())))
+        if cgc.can_run() and not kw["slots_enabled"]:
+            kw["slots_sum"] = NO_STATES_PF
         if not self._busy:
             kw["go_label"] = "Stop" if up else "Start"
             kw["go_enabled"] = cgc.can_run()

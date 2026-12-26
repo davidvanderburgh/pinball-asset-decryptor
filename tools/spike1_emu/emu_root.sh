@@ -236,12 +236,26 @@ if [ "$S1_PIVOT" = "1" ]; then
   # the shims when THIS script dies, which is exactly what a restore must not
   # cause).  Removing the flag resumes the loop: a fresh boot, which is also
   # the recovery path when a restored guest ends.
+  # Parked from the start (s1warm.py): a saved boot goes into this rootfs, which
+  # may be a card just unpacked, so make what the mounts are put on (PAD-2502).
+  if [ -n "${S1_HOLDOFF:-}" ] && [ -e "$S1_HOLDOFF" ]; then
+    unshare -m bash -c 's1_mounts; mkdir -p "$R/oldroot"'
+  fi
   _n=0
   while [ "$_n" -lt "$S1_RUNS" ]; do
     if [ -n "${S1_HOLDOFF:-}" ] && [ -e "$S1_HOLDOFF" ]; then
-      sleep 1
+      # .parked tells a restore that no boot is on its way; .pid is the game it
+      # put in place: once that one ends, the loop boots a fresh one (PAD-2502)
+      if [ -s "$S1_HOLDOFF.pid" ] && ! [ -d "/proc/$(cat "$S1_HOLDOFF.pid")" ]; then
+        echo "[emu] the restored game ended - booting"
+        rm -f "$S1_HOLDOFF" "$S1_HOLDOFF.pid"
+        continue
+      fi
+      : > "$S1_HOLDOFF.parked"
+      sleep 0.2
       continue
     fi
+    [ -n "${S1_HOLDOFF:-}" ] && rm -f "$S1_HOLDOFF.parked"
     _n=$((_n + 1))
     echo "======== GAME RUN $_n / $S1_RUNS (pivot) ========"
     unshare -m -p -f setsid bash -c '
@@ -263,7 +277,7 @@ if [ "$S1_PIVOT" = "1" ]; then
       exec chroot "$R" /bin/sh -c "cd $GAME_PATH && exec ./$GAME_EXE"
     '
     echo "======== RUN $_n exited (code $?) ========"
-    sleep 0.5
+    [ -e "${S1_HOLDOFF:-/nonexistent}" ] || sleep 0.5
   done
 else
   unshare -m -p -f bash -c '

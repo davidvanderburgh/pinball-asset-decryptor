@@ -284,7 +284,8 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
                 args = [card] if card else []
                 env = ["PAD_AUDIO=1", "PAD_AUDIO_CTL=" + audio_ctl_file(),
-                       "PAD_AUDIO_SINK=relay", "S1_PIVOT=1"] + rigslot.board_env()
+                       "PAD_AUDIO_SINK=relay", "S1_PIVOT=1",
+                       "PAD_WARM=1"] + rigslot.board_env()
                 # last, so it wins: a session's app runs muted (PAD-309)
                 env += rigslot.quiet_env()
                 if pad:

@@ -180,3 +180,8 @@ def fram_changes(prog, was, now):
     if any(not lo <= i < hi for i in diff):
         return "a game setting changed", []
     return "", [(i, 1) for i in diff]
+
+
+def offered(mfr):
+    """Does *mfr*'s emulator start an edited game from a saved boot?"""
+    return mfr.key == "cgc"  # parity: dispatch, each maker's adapter answers for its own emulator

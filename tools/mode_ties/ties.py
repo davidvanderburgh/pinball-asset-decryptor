@@ -149,6 +149,8 @@ def problems(fn, m, port=None):
         out.append("%s: ends_on = clock with seconds = 0: no clock runs, so nothing would end the mode" % fn)
     if is_select(m) and not words(m.get("start")):
         out.append("%s: starts_on = select needs start switches: hitting one opens the list" % fn)
+    if is_select(m) and (m.get("inside") or "").strip():
+        out.append("%s: starts_on = select with inside: the list never opens while one of your modes runs" % fn)
     if parse_light_shots(m.get("light_shots"))[1]:
         if not scoring_shots(m):
             out.append("%s: light_shots without shots or shot_points: there is no shot to light" % fn)

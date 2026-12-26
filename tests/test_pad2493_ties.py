@@ -141,3 +141,9 @@ def test_a_lamp_named_with_spaces_goes_on_the_game_as_one_word(ties):
             assert set(lamps) <= {ties.token(x) for x in port["lamps"]}
             seen += 1
     assert seen > 10
+
+
+def test_a_listed_mode_cannot_run_inside_another(ties):
+    m = {"name": "A", "start": "x", "starts_on": "select", "inside": "b"}
+    assert any("never opens" in p for p in ties.problems("a.mode", m, {"switches": ["x"]}))
+    assert not any("never opens" in p for p in ties.problems("a.mode", dict(m, inside=""), {"switches": ["x"]}))

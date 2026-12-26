@@ -9,7 +9,7 @@ sys.path[:0] = [os.path.join(REPO, "scripts"), REPO] + [os.path.join(REPO, "tool
 import proof_pad2367_stage as P                                               # its title table and small helpers
 import ties
 T = dict(P.T)
-T.update({"ed": ("mkspkmodes", "evil_dead-2026.07.15", ("", "")), "scooby": ("mkspkmodes", "scooby_doo-2025.12.01.09", ("", "")),
+T.update({"queen": ("mkpbmodes", "queen-2.1G", ("", "")), "ed": ("mkspkmodes", "evil_dead-2026.07.15", ("", "")), "scooby": ("mkspkmodes", "scooby_doo-2025.12.01.09", ("", "")),
           "bbq": ("mkprocmodes", "bbq-24.07.04", ("", "")), "hw": ("mkprocmodes", "hot_wheels-21.10.24", ("", ""))})
 
 

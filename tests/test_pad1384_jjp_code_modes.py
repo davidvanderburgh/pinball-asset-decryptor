@@ -273,7 +273,7 @@ def test_edit_as_cpp_turns_a_blocks_mode_into_cpp(tmp_path, preview_on, monkeypa
 
 
 def test_the_page_calls_only_rpcs_the_tab_has_and_scrolls():
-    from pinball_decryptor.webui import modes_jjp
+    from pinball_decryptor.webui import modes_bof, modes_jjp, modes_pb, modes_spooky
     src = open(os.path.join(JS, "modes_jjp.js"), encoding="utf-8").read()
     # PAD-1417: the page's calls go through R("<name>") (modes.<ns>_<name>); the Spooky page at its
     # end has its own (tests/test_webui_modes_spooky.py)
@@ -281,8 +281,15 @@ def test_the_page_calls_only_rpcs_the_tab_has_and_scrolls():
     names = set(re.findall(r'"modes\.(jjp_[a-z_]+)"', src)) | {
         "jjp_" + n for n in re.findall(r'\bR\("([a-z_]+)"\)', jjp_src)}
     assert {"jjp_new", "jjp_code_text", "jjp_code_save", "jjp_blocks_save", "jjp_blocks_to_cpp", "jjp_open_api"} <= names
-    for n in names:
+    # PAD-2495: a mode's own code, shown only where the state has code_lang (modes_code.py's makers, never JJP)
+    own_code = {"jjp_code_api", "jjp_code_brief"}
+    assert own_code <= names
+    assert "code_lang" not in open(modes_jjp.__file__, encoding="utf-8").read()
+    for n in names - own_code:
         assert callable(getattr(modes_jjp.JjpModesMixin, n, None)), n
+    for mixin, ns in ((modes_spooky.SpookyModesMixin, "spk"), (modes_pb.PbModesMixin, "pb"), (modes_bof.BofModesMixin, "bof")):
+        for n in own_code:
+            assert callable(getattr(mixin, n.replace("jjp", ns), None)), (ns, n)
     assert re.search(r'key: "blocks".*key: "cpp".*key: "form"', src, re.S)        # the Stern tab's order
     css = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "css", "tabs", "modes.css"), encoding="utf-8").read()
     assert ".modes-page.jjpm-page { overflow: auto; }" in css

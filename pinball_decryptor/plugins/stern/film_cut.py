@@ -312,13 +312,19 @@ def frame_filter(size, crop, picture=None):
     return _picture_crop(picture) + "scale=iw*sar:ih," + vf + ",setsar=1"
 
 
-def cut_clip(film, start, length, out, ffmpeg=None, size=CLIP_SIZE, crop="letterbox", picture=None):
+def cut_clip(film, start, length, out, ffmpeg=None, size=CLIP_SIZE, crop="letterbox", picture=None,
+             encode=None):
     """``length`` seconds of ``film`` from ``start`` as a clip the bank plays, at ``out``.
-    ``picture`` is the film's own picture inside burned-in bars (:func:`detect_picture`)."""
+    ``picture`` is the film's own picture inside burned-in bars (:func:`detect_picture`).
+    ``encode`` is ``(ffmpeg arguments, container)`` for another maker's game (PAD-2485,
+    core/film_modes.encode); None makes the clip Spike 2 plays."""
     _check(film, start, length, out)
     ff = _ffmpeg(ffmpeg)
     tmp = out + ".part"
     head, tail = MA._encode_args(ff, tmp)
+    if encode is not None:
+        args, container = encode
+        tail = list(args) + ["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact", "-f", container, tmp]
     cmd = (head + ["-nostdin", "-ss", _secs(start), "-i", film, "-t", _secs(length),
                    "-map", "0:V:0", "-sn", "-dn", "-vf",
                    frame_filter(size, crop, picture) + ",fps=%d" % MA.FPS] + tail)

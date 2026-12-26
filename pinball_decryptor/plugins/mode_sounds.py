@@ -192,7 +192,7 @@ def level_rule():
         ldb = int(os.environ.get("PAD_STERN_MATCH_GAIN_DB") or 0)
     except ValueError:
         ldb = 0
-    return {"how": AB.OWN if os.environ.get("PAD_STERN_MATCH_LOUDNESS") == "0" else AB.MATCH,
+    return {"how": AB.how_from_env(),
             "project": max(min(ldb, AB.OFFSET_MAX), -AB.OFFSET_MAX)}
 
 
@@ -222,7 +222,7 @@ class SoundError(Exception):
 
 def convert(project, rel, src, db=0, eq=None, rule=None, match=True):
     """*src* made like the game sound *rel* (its format; loudness matched to it, plus *db*, unless *match* is False
-    or the rule says the file's own level), NOT cut to its length.  Returns the converted file in the project's
+    or the rule says full scale or the file's own level), NOT cut to its length.  Returns the converted file in the project's
     write cache (made again only when its inputs change)."""
     from ..core import audio_balance as AB
     from ..core.audio_slots import AudioSlot, detect_audio_info, stage_replacement

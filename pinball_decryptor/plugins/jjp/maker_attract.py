@@ -20,16 +20,10 @@ import re
 import shutil
 import subprocess
 
+from ...core.film_modes import ENCODE as _FFMPEG      # what a clip is made into when the title can't play it
+
 #: the file name a picked file gets in the folder: the runtimes read a name up to the first space
 _SAFE = re.compile(r"[^A-Za-z0-9_.-]+")
-#: what a clip is made into when the title cannot play the picked file's format, by the ending the title plays
-_FFMPEG = {
-    "webm": ["-c:v", "libvpx", "-b:v", "4M", "-an"],          # Unity on Linux: VP8 only
-    "ogv": ["-c:v", "libtheora", "-q:v", "8", "-an"],
-    "mp4": ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "20", "-an",
-            "-movflags", "+faststart"],
-    "mkv": ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "20", "-an"],
-}
 
 
 def maker(mfr):

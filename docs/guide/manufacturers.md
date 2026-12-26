@@ -7,6 +7,12 @@ reads. The README has the short table; this page has the detail. How
 each tab works is in [Using the app](using-the-app.md), [Emulate](emulate.md)
 and [Multi-boot cards](multi-boot.md).
 
+## Mode tools on every maker
+
+- **Save, load and copy:** one mode, or all of a game's modes, goes into one file with the files it uses. Loading keeps the modes already there.
+- **Copy to another game:** keeps what the other game can use and lists what it left out.
+- **Cut from a video:** makes a mode's clip, sound or picture from a video file. The Big Lebowski and Alice Cooper take sound only.
+
 ## American Pinball
 
 - **Games:** 6 (Houdini, Oktoberfest, Hot Wheels, Legends of Valhalla, Galactic Tank Force, Barry-O's BBQ)

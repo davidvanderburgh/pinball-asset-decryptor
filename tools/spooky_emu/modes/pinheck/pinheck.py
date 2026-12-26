@@ -549,6 +549,7 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=()):
     if title is None:
         title = next((m["_title"] for m in modes if m.get("_title") is not None), {})
     snd = pack_sounds(sounds, port, title) if sounds else b""
+    modes = in_music_mode(modes, music_mode(parse_sounds(sounds), title) if sounds else 1)
     data = pack_data(modes, port, off) + pack_levels(modes, title) + snd + pack_blocks(modes, port)
     data = with_coop(data, title)
     base = t["free_flash"] - H.FLASH
@@ -692,6 +693,16 @@ def music_mode(cfg, title):
     except ValueError:
         m = 2
     return min(max(m, 1), n)
+
+
+def in_music_mode(modes, mode):
+    """*modes* with the sounds their sound_by_mode lines name for music mode *mode*, which the build bakes in
+    (PAD-2492)."""
+    out = []
+    for m in modes:
+        own = {k: v for n, k, v in _mj().by_mode_lines(m) if n == mode}
+        out.append(dict(m, **own) if own else m)
+    return out
 
 
 def sound_plays(cfg, mode, names):

@@ -23,7 +23,7 @@ def watched_sources(project, codes, base):
         if BM.is_blocks(project, slug):
             try:
                 program = BM.load(project, slug)
-                text = BM.to_c(program, slug, probes=True)
+                text = BM.to_c(program, slug, probes=True, timer=BM.shows_timer(project, slug, program))
                 paths, names, timers = BM.watch_names(program)
                 folder = os.path.join(root, slug)
                 os.makedirs(folder)

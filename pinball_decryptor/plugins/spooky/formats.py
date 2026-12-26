@@ -231,7 +231,44 @@ def _detect_zip(path, basename):
     if _is_clonezilla_zip(path):
         return GameFile(path, None, "Restore Image", "clonezilla", ".zip")
 
+    key = card_update_game(path)            # a pinHeck update under another name (PAD-2504)
+    if key:
+        return GameFile(path, key, GAME_DB[key]["display"], "plain_zip", ".zip")
     return GameFile(path, None, "Unknown Game (ZIP)", "plain_zip", ".zip")
+
+
+_CARD_UPDATES = {}
+
+
+def card_update_game(path):
+    """The game key of the pinHeck update ZIP *path*, by what is in it, when it holds everything the game's SD card
+    does; else ``None``.  Remembered per file: the Write tab asks on every change."""
+    try:
+        st = os.stat(path)
+        stamp = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
+        if stamp not in _CARD_UPDATES:
+            _CARD_UPDATES.clear()
+            _CARD_UPDATES[stamp] = _card_update_game(path)
+        return _CARD_UPDATES[stamp]
+    except (OSError, ValueError, zipfile.BadZipFile, NotImplementedError):
+        return None
+
+
+def _card_update_game(path):
+    from ...core import fat32_card
+    with zipfile.ZipFile(path) as zf:
+        names = [e[0].upper() for e in fat32_card.clean_entries(
+            [(i.filename,) for i in zf.infolist() if not i.is_dir()])]
+    # a card needs both: an update with only some of the files would leave a card the game can't run from
+    if not (any(n.startswith("DMD/") for n in names) and any(n.startswith("SFX/") for n in names)):
+        return None
+    programs = [n for n in names if "/" not in n and n.endswith(".PRG")]
+    for prefix, key in CARD_PROGRAMS:
+        if any(n.startswith(prefix) for n in programs):
+            return key
+    if not programs and any(n.startswith("DMD/PROP_") and n.endswith(".BIN") for n in names):
+        return "americas_most_haunted"
+    return None
 
 
 def _is_clonezilla_zip(path):

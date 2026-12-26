@@ -47,3 +47,9 @@ html.bp-1020 .emu-vol input[type=range] { width: 90px; }
 .emu-keytext { font-size: 13px; }
 .emu-keybadge.ok .emu-keytext { color: var(--ink); }
 .emu-keybadge.bad .emu-keytext { color: var(--err); }
+
+/* the Save states card (js/core/savestates.js) */
+.emu-states-row { display: flex; gap: 12px; min-width: 0; }
+.emu-slots { flex: 1 1 auto; height: 150px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-width: 0; }
+.emu-slotbtns { flex: 0 0 auto; gap: 6px; }
+.emu-slotbtns .btn { min-width: 92px; }

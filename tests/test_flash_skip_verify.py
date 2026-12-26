@@ -31,7 +31,7 @@ FAKE_DEVICE = r"\\.\PHYSICALDRIVE9"
 def test_skip_verify_is_offered_by_the_read_back_brands():
     offered = {m.key for m in FLASHERS
                if getattr(m, "flash_skip_verify", False)}
-    assert offered == {"stern", "cgc"}
+    assert offered == {"stern", "cgc", "spooky"}
 
 
 @pytest.mark.parametrize("mfr", FLASHERS, ids=lambda m: m.key)

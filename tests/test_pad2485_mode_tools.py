@@ -363,7 +363,7 @@ def test_a_looped_video_starts_again_on_an_old_godot():
     """Godot 4.1 (Looney Tunes) goes blank after a looped .ogv's end: the runtime restarts it with a fresh stream."""
     gd = open(os.path.join(os.path.dirname(__file__), "..", "tools", "spooky_emu", "modes", "godot", "pad_modes.gd"),
               encoding="utf-8").read()
-    assert 'elif m["video_loop"]:' in gd
+    assert 'elif loop:' in gd
     assert "vp.finished.connect(_video_again.bind(vp))" in gd
     body = gd.split("func _video_again(", 1)[1].split("\nfunc ", 1)[0].split("\nstatic func ", 1)[0]
     assert "VideoStreamTheora.new()" in body and body.index("vp.stream = v") < body.index("vp.play()")

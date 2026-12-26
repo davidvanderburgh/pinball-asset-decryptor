@@ -52871,6 +52871,10 @@ static void race_arm(void)
  * scene's child is. A name may say its picture's own (`<name>=<picture>`): a set's names are 23 bytes at most, and
  * screens alike share one picture. `drawn_words <words>` gives the screen before it the words it is built with (a
  * meter's label, a mode's name), as a scene's text is.
+ * PAD-2507: a second line of words ON a screen (a mode's timer, where its layout puts it): `drawn_text <screen> <name>
+ * <middle x> <middle y> <size> <widest> [#rrggbb]`, tenths of a pixel on the screen's picture. It has no picture; it is
+ * found as the words "<screen>.<name>", starts blank and is drawn while its screen is shown. A `drawn` line's last
+ * number, after its colour, is the widest its own words may be: a longer line is drawn smaller.
  * PAD-2142: `drawn_video` lines (drawn_video_add) play a video streamed whole from its film file. */
 #define DRAWN_MAX       1024                   /* PAD-2152: a mode's 4 meters are 84 pictures, its fades 16 a step */
 #define DRAWN_SETS      2
@@ -52884,6 +52888,7 @@ static struct drawn_scr {
     float sx, sy;                              /* a layer's own stretch (a fade's few pixels over the glass) */
     float store;                               /* PAD-2015: the picture's size in the set over the card's (<= 1) */
     int pic, shown, set, parent;               /* parent: the screen a layer is on, -1 a screen */
+    float size, fit;                           /* PAD-2507: a line of words on a screen (size > 0), and the widest */
     unsigned w, h, rgb;
     char words[96];
 } drawn[DRAWN_MAX];
@@ -52993,6 +52998,8 @@ static void drawn_add(const char *line)
     d->store = drawn_num(&p) / 1000.0f;        /* optional: a big set keeps its cards smaller, drawn back up here */
     if (d->store <= 0 || d->store > 1) d->store = 1;
     d->rgb = drawn_colour(&p);                 /* PAD-2152: optional, the words' colour */
+    d->fit = drawn_num(&p) / 10.0f;            /* PAD-2507: optional, the widest they may be (0: any) */
+    d->size = 0;
     d->sx = d->sy = 1;
     d->pic = d->shown = 0;
     d->set = drawn_adding;
@@ -53001,19 +53008,53 @@ static void drawn_add(const char *line)
     drawn_n++;
 }
 
+/* the screen a `drawn_layer` / `drawn_text` line is on, named before it in this set; -1 none (said) */
+static int drawn_on(const char **p)
+{
+    char of[64];
+    int i;
+    if (drawn_n >= DRAWN_MAX) { say("drawn screens: more than %d - the rest left out", DRAWN_MAX); return -1; }
+    if (!drawn_word(p, of, sizeof of)) return -1;
+    for (i = drawn_n - 1; i >= 0 && !(drawn[i].parent < 0 && drawn[i].set == drawn_adding && str_eq(drawn[i].name, of));
+         i--) ;
+    if (i < 0) say("drawn screens: a layer of %s, which no line before it names - left out", of);
+    return i;
+}
+
+/* PAD-2507: `drawn_text <screen> <name> <middle x> <middle y> <size> <widest> [#rrggbb]` */
+static void drawn_text_add(const char *line)
+{
+    struct drawn_scr *d;
+    const char *p = line;
+    int i = drawn_on(&p), k;
+    if (i < 0) return;
+    d = &drawn[drawn_n];
+    if (!drawn_word(&p, d->name, sizeof d->name)) return;
+    d->pic_name[0] = d->words[0] = 0;
+    d->x = drawn_num(&p) / 10.0f;
+    d->y = drawn_num(&p) / 10.0f;
+    d->size = drawn_num(&p) / 10.0f;
+    d->fit = drawn_num(&p) / 10.0f;
+    d->rgb = drawn_colour(&p);
+    if (d->size <= 0) return;
+    for (k = 0; k < 4; k++) d->src[k] = 0;
+    d->wx = d->wy = d->ws = 0;
+    d->sx = d->sy = d->scale = d->store = 1;
+    d->pic = 0;
+    d->shown = 1;
+    d->set = drawn_adding;
+    d->parent = i;
+    drawn_n++;
+}
+
 /* PAD-2152: `drawn_layer <screen> <name> <x> <y> <scale x x1000> <scale y x1000>` - a picture on a screen's (the
  * screen named before it, in this set) */
 static void drawn_layer_add(const char *line)
 {
     struct drawn_scr *d;
-    char of[64];
     const char *p = line;
-    int i, k;
-    if (drawn_n >= DRAWN_MAX) { say("drawn screens: more than %d - the rest left out", DRAWN_MAX); return; }
-    if (!drawn_word(&p, of, sizeof of)) return;
-    for (i = drawn_n - 1; i >= 0 && !(drawn[i].parent < 0 && drawn[i].set == drawn_adding && str_eq(drawn[i].name, of));
-         i--) ;
-    if (i < 0) { say("drawn screens: a layer of %s, which no line before it names - left out", of); return; }
+    int i = drawn_on(&p), k;
+    if (i < 0) return;
     d = &drawn[drawn_n];
     if (!drawn_word(&p, d->name, sizeof d->name)) return;
     drawn_pic_split(d);
@@ -53025,6 +53066,7 @@ static void drawn_layer_add(const char *line)
     if (d->sx <= 0) d->sx = 1;
     if (d->sy <= 0) d->sy = 1;
     d->wx = d->wy = d->ws = 0;
+    d->size = d->fit = 0;
     d->scale = d->store = 1;
     d->rgb = 0;
     d->pic = 0;
@@ -53131,7 +53173,7 @@ static int drawn_load(int s)
     }
     g->font = pm_gfx_font(g->set, 0);
     for (i = 0; i < drawn_n; i++) {
-        if (drawn[i].set != s) continue;
+        if (drawn[i].set != s || drawn[i].size > 0) continue;   /* PAD-2507: a line of words has no picture */
         of++;
         drawn[i].pic = pm_gfx_picture(g->set, drawn[i].pic_name[0] ? drawn[i].pic_name : drawn[i].name);
         if (drawn[i].pic) pm_gfx_picture_size(drawn[i].pic, &drawn[i].w, &drawn[i].h), got++;
@@ -53204,6 +53246,11 @@ static void *drawn_node(const char *where, const char *path, int words)
             continue;
         }
         if (!drawn[i].pic) continue;
+        if (path[k] == '.') {                  /* PAD-2507: a line of words of its own on this screen */
+            int j;
+            for (j = i + 1; j < drawn_n; j++)
+                if (drawn[j].parent == i && drawn[j].size > 0 && str_eq(drawn[j].name, path + k + 1)) return drawn[j].words;
+        }
         if (path[k] == '.' || (path[k] == '_' && str_eq(path + k, "_Words")))
             return drawn[i].ws > 0 ? (void *)drawn[i].words : 0;
     }
@@ -53226,6 +53273,16 @@ static int drawn_loaded_any(void)
     for (s = 0; s < DRAWN_SETS; s++)
         if (dset[s].state == 2) return 1;
     return 0;
+}
+
+/* a line of words centred on (x, y), made smaller when it is wider than *fit* (0: as wide as it is) */
+static void drawn_line(const struct drawn_scr *d, float x, float y, float size, float fit, float depth)
+{
+    int font = dset[d->set].font;
+    float w = fit > 0 ? pm_gfx_text_width(font, d->words, size) : 0;
+    if (w > fit && w > 0) size *= fit / w;     /* PAD-2507 */
+    pm_gfx_text(font, d->words, x, y - size * 0.54f, size, PM_ALIGN_CENTER, d->rgb ? d->rgb & 0xffffffu : DRAWN_WORDS_RGB, 1,
+                depth);
 }
 
 static void drawn_publish(void)
@@ -53291,6 +53348,13 @@ static void drawn_publish(void)
     for (i = 0; i < drawn_n; i++) {
         struct drawn_scr *d = &drawn[i];
         struct pm_quad q = { 0 };
+        if (d->size > 0) {                     /* PAD-2507: its timer, over the screen it is on */
+            const struct drawn_scr *o = &drawn[d->parent];
+            if (d->shown && o->shown && o->pic && d->words[0] && dset[d->set].font)
+                drawn_line(d, o->x + d->x * o->scale, o->y + d->y * o->scale, d->size * o->scale, d->fit * o->scale,
+                           (float)d->parent + 0.5f);
+            continue;
+        }
         if (!d->shown || !d->pic) continue;
         if (d->parent >= 0) {                  /* PAD-2152: a layer, on its screen's picture while that is shown */
             const struct drawn_scr *o = &drawn[d->parent];
@@ -53318,12 +53382,9 @@ static void drawn_publish(void)
         q.alpha = 1;
         q.depth = (float)i;
         pm_gfx_quad(&q);
-        if (d->ws > 0 && d->words[0] && dset[d->set].font) {
-            float size = DRAWN_WORDS_PX * d->ws * d->scale;
-            pm_gfx_text(dset[d->set].font, d->words, d->x + (d->wx + d->w / d->store * d->ws / 2) * d->scale,
-                        d->y + d->wy * d->scale - size * 0.54f, size, PM_ALIGN_CENTER,
-                        d->rgb ? d->rgb & 0xffffffu : DRAWN_WORDS_RGB, 1, (float)i + 0.5f);
-        }
+        if (d->ws > 0 && d->words[0] && dset[d->set].font)
+            drawn_line(d, d->x + (d->wx + d->w / d->store * d->ws / 2) * d->scale, d->y + d->wy * d->scale,
+                       DRAWN_WORDS_PX * d->ws * d->scale, d->fit * d->scale, (float)i + 0.5f);
     }
     pm_gfx_end();
     for (i = 0; i < DRAWN_SETS; i++)           /* a picture not on the GPU yet is left out: drawn again when it is */
@@ -53352,7 +53413,7 @@ static int drawn_set_text(void *text, const char *words)
     for (k = 0; words[k] && k + 1 < sizeof d->words; k++) ;
     if (!words[k] && str_eq(d->words, words)) return 1;
     str_copy(d->words, sizeof d->words, words, sizeof d->words);
-    if (d->shown) drawn_publish();
+    if (d->shown && (d->parent < 0 || drawn[d->parent].shown)) drawn_publish();
     return 1;
 }
 
@@ -53459,6 +53520,7 @@ static void drawn_modes_arm(void)
             raw[i] = 0;
             start = i + 1;
             if (str_starts(s, "drawn_layer ")) drawn_layer_add(s + 12);
+            else if (str_starts(s, "drawn_text ")) drawn_text_add(s + 11);   /* PAD-2507 */
             else if (str_starts(s, "drawn_words ") && drawn_n > before && drawn[drawn_n - 1].parent < 0)
                 str_copy(drawn[drawn_n - 1].words, sizeof drawn[0].words, s + 12, sizeof drawn[0].words);
             else if (str_starts(s, "drawn ")) drawn_add(s + 6);

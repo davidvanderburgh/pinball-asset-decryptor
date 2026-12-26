@@ -5,7 +5,7 @@ import os
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
                               PartitionImages, Prerequisite)
 from ...core.usb_update import UsbUpdate, pick_name
-from .formats import GENERATED_DIRS, detect_game as _detect_game
+from .formats import GENERATED_DIRS, card_update_game, detect_game as _detect_game
 from .games import GAME_DB, P3_GAMES, PINHECK_INSTALL, USB_NAMING_BY_FORMAT
 from .pipeline import ExtractPipeline, WritePipeline
 
@@ -35,6 +35,22 @@ _GAMES = tuple(sorted(
 PINHECK_NO_ATTRACT = ("This game reads its flipper buttons in a way PAD cannot follow in attract mode, so it cannot "
                       "play sounds on them there.")
 
+_SAVED_CARDS = {}
+
+
+def _saved_card(path):
+    """Whether *path* is a saved card of a pinHeck game, remembered per file (the Write tab asks on every change)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return False
+    stamp = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
+    if stamp not in _SAVED_CARDS:
+        _SAVED_CARDS.clear()
+        _SAVED_CARDS[stamp] = _detect_game(path) is not None
+    return _SAVED_CARDS[stamp]
+
+
 class SpookyManufacturer(Manufacturer):
     key = "spooky"
     display = "Spooky Pinball"
@@ -43,6 +59,9 @@ class SpookyManufacturer(Manufacturer):
         # PAD-2426: the ISOs and most ZIPs are Clonezilla backups, and Rick and
         # Morty is a bare ext4 filesystem
         partition_explorer=True,
+        # PAD-2504: Flash makes that card from the update; flash_offered() keeps it to those games, as the rest
+        # update from a USB stick
+        flash_image=True,
         # PAD-2439: the pinHeck games run from a FAT SD card, which "Save card
         # as image" copies and Extract then opens
         read_card_image=True,
@@ -121,6 +140,22 @@ class SpookyManufacturer(Manufacturer):
     read_card_help = ("Copies the whole card into one .img file: a backup you can extract from or open in the "
                       "Partition Explorer. For Rob Zombie, America's Most Haunted, Domino's and Jetsons, "
                       "which run from an SD card. Nothing on the card changes.")
+    # PAD-2504: Build / flash, for the games that run from an SD card
+    flash_phases = ("Make card", "Write card", "Verify card", "Flush")
+    flash_skip_verify = True
+    flash_full_check = "card"
+    flash_name_suffix = ""
+    write_build_noun = "an update"
+    flash_button_tip = ("Builds the update and writes the whole game onto its SD card, or writes an update you "
+                        "already have. The card is erased. Windows asks for permission when the write starts.")
+    flash_dialog_title = "Build / flash SD card"
+    flash_header = "Build an update and/or write one onto the game's SD card"
+    flash_section_label = "Write an update onto the SD card"
+    flash_safety_text = ("⚠ The whole SD card is erased. Check that you picked the right one, and save a copy of "
+                         "the original card first.")
+    flash_confirm_verb = "write the game onto it"
+    flash_image_filetypes = (("Update ZIP or saved SD card", "*.zip *.img"),
+                             ("All files", "*.*"))
     partition_images = PartitionImages(
         extensions=(".iso", ".zip", ".img", ".raw"),
         noun="game file", label="Spooky game ISOs, ZIPs and disk images",
@@ -356,6 +391,23 @@ class SpookyManufacturer(Manufacturer):
             log_cb, phase_cb, progress_cb, done_cb,
         )
 
+    def flash_offered(self, image_path):
+        # parity: only the pinHeck games run from an SD card; Spooky's other games update from a USB stick
+        ext = os.path.splitext(image_path or "")[1].lower()
+        if ext == ".zip":
+            return card_update_game(image_path) is not None
+        return ext == ".img" and _saved_card(image_path)
+
+    def flash_needs_bytes(self, image_path):
+        from .flash import card_bytes
+        return card_bytes(image_path)
+
+    def make_flash_pipeline(self, image_path, device_path,
+                            log_cb, phase_cb, progress_cb, done_cb, verify=True, full_check=False):
+        from .flash import FlashCardPipeline
+        return FlashCardPipeline(image_path, device_path, log_cb, phase_cb, progress_cb, done_cb,
+                                 verify=verify, full_check=full_check)
+
     #: the dated names Spooky's machines take, by format or extension:
     #: (pattern, one of Spooky's own)
     _USB_DATED = {
@@ -375,8 +427,8 @@ class SpookyManufacturer(Manufacturer):
             return UsbUpdate(output_path, why="PAD can't tell which game this update is for. Pick the game's own "
                                               "update file on the Extract tab, then try again.")
         if found.game_name in P3_GAMES or found.format_type == "plain_zip":
-            return UsbUpdate(output_path, why="This game does not update from a USB stick. Unzip the update and copy "
-                                              "everything in it onto the game's own SD card, freshly formatted.")
+            return UsbUpdate(output_path, why="This game runs from its own SD card, not a USB stick. Build / flash SD "
+                                              "card on the Write tab writes the update onto it.")
         steps = ("Plug the stick into the machine and follow the update on its screen.",)
         exact = USB_NAMING_BY_FORMAT.get(found.format_type)
         if exact and "YYYY" not in exact:

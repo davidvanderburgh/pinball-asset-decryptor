@@ -161,6 +161,7 @@ export function UsbDialog({ d }) {
         <div><div class="mono wu-path"><b>${d.place}</b></div>
           <div class="small muted">${d.unpacks ? "The machine reads this folder, so the update is unpacked into it."
             : d.in_folder ? "The machine looks for the update in this folder, with this name."
+            : d.picked ? "You pick this file at the machine. It goes on the stick itself, not in a folder."
               : "The machine looks for this name. It goes on the stick itself, not in a folder."}</div></div>` : null}
     </div>
     ${d.phase === "pick" ? html`${d.message ? html`<${Note} kind="info">${d.message}<//>` : null}

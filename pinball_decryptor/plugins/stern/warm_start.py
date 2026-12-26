@@ -113,4 +113,4 @@ def files(stage, game):
 
 def offered(mfr):
     """Does *mfr*'s emulator start an edited card from a saved boot?"""
-    return mfr.key == "stern" and mfr.current_era in ("spike2", "spike3")  # parity: needs a saved boot (criu); the other eras' emulators have none
+    return mfr.key == "stern" and mfr.current_era in ("spike1", "spike2", "spike3")  # parity: needs a saved boot (criu); SAM and Whitestar have no emulator that keeps one

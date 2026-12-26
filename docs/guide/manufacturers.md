@@ -126,7 +126,8 @@ per scene, and needs libpinmame too.  You supply the ROMs.
   Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
   Settings, Compare, Emulate, Multi-boot, Modes, Video Modes, Network, Play
   Options, Visual Pinball
-- **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
+- **Inside the tabs:** Direct SD, Flash, Save card as image,
+  Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
 encryption. The app opens all three; you get the game's asset tree.
@@ -408,7 +409,7 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
   Video Modes, Network, Service Menu, Play Options, Start Menu, Expression
   Lights, Visual Pinball
-- **Inside the tabs:** Save card as image, Auto-transcribe, Music ID
+- **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in
   any container (Halloween alone has 242 `.webm`).
@@ -639,6 +640,8 @@ needed, so a PC with WSL but no distro can emulate.
 
 - **Write** keeps the `.bin` the same size and fixes its checksums, so it
   installs from the game's update screen like Stern's own.
+- **Copy to USB stick…** on the Write tab puts the built `.bin` on a stick
+  under Stern's own file name, and lists the DIP switch 8 steps to install it.
 - **All four sound-engine generations** work (24 titles, World Poker Tour
   to The Walking Dead); each was proven playing in PinMAME.
 - **No animation frames** on the 2006-2008 titles (World Poker Tour,

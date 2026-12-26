@@ -386,7 +386,7 @@ def test_the_attract_tab_takes_pictures_and_clips(monkeypatch, manufacturers_by_
     label = "big_lebowski-1.15"
     port = CM.load_port(label)
     assert MA.exts(CM, label) == {"picture_file": ("png",), "video_file": ("cdmd",)}
-    assert CM.mk().media_exts(port, "video_file") == ()     # a mode there still puts only text on the screen
+    assert CM.mk().media_exts(port, "video_file") == ("cdmd",)     # PAD-2492: a mode's too
     made = []
     monkeypatch.setattr("pinball_decryptor.core.video.probe_video_duration", lambda _p: made and 500 or 2.0)
 

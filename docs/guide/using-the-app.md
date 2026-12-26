@@ -910,6 +910,10 @@ card image with every change since the extract, from every session.
   sort; **Export CSV** saves the list.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the
   game's SSD. The tab's **?** has the steps.
+- **Chicago Gaming** can write straight onto the card in your reader: pick
+  **Write to card** under Destination. No image file is made.
+- **Spooky's pinHeck games** (Rob Zombie, Domino's, The Jetsons and America's
+  Most Haunted) flash the whole SD card from the Write tab.
 
 ### Build queue (every maker)
 

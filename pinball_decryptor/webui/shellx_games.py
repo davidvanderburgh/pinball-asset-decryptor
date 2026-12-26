@@ -57,12 +57,11 @@ class GamesMixin:
         mfr = self._games_mfr(g["maker"])
         image = g.get("image") or ""
         here = bool(image) and os.path.isfile(image)
-        caps = getattr(mfr, "capabilities", None)
         return {"id": g["id"], "title": g["title"], "creator": g["creator"], "version": g["version"],
                 "about": g["about"] or listed.get("about", ""), "page": g["page"] or listed.get("page", ""),
                 "maker": getattr(mfr, "display", g["maker"]), "base": g["base"],
                 "mine": bool(g.get("mine")), "image": image, "here": here,
-                "flash": here and bool(getattr(caps, "flash_image", False)),
+                "flash": here and mfr is not None and mfr.flash_offered(image),
                 "emulate": here and mfr is not None
                 and emulate_tabs.place(g["maker"], g["era"], image) is not None,
                 "dots": g.get("dots")}

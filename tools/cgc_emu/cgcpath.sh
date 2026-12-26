@@ -37,6 +37,34 @@ fi
 # qemu-arm-static: the runtime's, or any on PATH.
 CGC_QEMU=$(command -v qemu-arm-static || command -v qemu-arm || true)
 
+# Save states (PAD-2502, cgcsavestate.sh / cgcrestorestate.sh): the game then
+# runs in a root of its own, where the build, this run's folder and the kept
+# settings are always at the same three paths, whatever slot or card it is.
+CGC_SAVES=$CGC_ROOT/saves
+CGC_CRIU=${CRIU:-$(command -v criu || true)}
+I_BUILD=/pad/build I_RIG=/pad/rig I_NV=/pad/nv
+# The state cgcwarm.py keeps of a title's last boot, one per rig slot
+cgc_boot_dir() { echo "$CGC_SAVES/$1/.boot$([ "$CGC_SLOT" = 0 ] || echo "$CGC_SLOT")"; }
+# What is mounted in that root (all but / and /proc): <inside path> <outside path>
+cgc_root_mounts() {     # <build> <kept settings>
+    echo "/usr /usr
+/etc /etc
+$I_BUILD $1
+$I_RIG $CGC_RIG
+$I_NV $2
+/tmp $CGC_RIG/tmp"
+    local d; for d in null zero urandom random; do echo "/dev/$d /dev/$d"; done
+}
+# The commands that make the root, empty, at <root> (in a mount namespace of its own)
+cgc_root_script() {     # <root>
+    cat <<EOF
+mkdir -p "$1" && mount -t tmpfs -o mode=755 tmpfs "$1" && cd "$1" || exit 97
+mkdir -p usr etc tmp proc dev old .$I_BUILD .$I_RIG .$I_NV || exit 97
+ln -s usr/bin bin; ln -s usr/lib lib; [ -d /usr/lib64 ] && ln -s usr/lib64 lib64
+: > dev/null; : > dev/zero; : > dev/urandom; : > dev/random
+EOF
+}
+
 cgc_game_pid() { cat "$CGC_RIG/game.pid" 2>/dev/null; }
 cgc_game_alive() {
     local p; p=$(cgc_game_pid)
@@ -48,8 +76,13 @@ cgc_game_alive() {
 cgc_slot_pids() {       # [<pattern>]
     local p
     for p in $(pgrep -f "${1:-qemu-arm|cgcview\.py|pbioaudio\.py|cgc_emu/sound\.sh}"); do
-        tr '\0' '\n' 2>/dev/null < "/proc/$p/environ" | grep -qx "CGC_MARK=$CGC_RIG" && echo "$p"
+        # a game in a root of its own calls its folder /pad/rig: the same folder as ours?
+        { [ "/proc/$p/root$I_RIG" -ef "$CGC_RIG" ] ||
+            tr '\0' '\n' 2>/dev/null < "/proc/$p/environ" | grep -qx "CGC_MARK=$CGC_RIG"; } && echo "$p"
     done
+}
+cgc_savable() {         # <pid>: does the game run in a root of its own?
+    [ -n "$1" ] && [ "/proc/$1/root$I_RIG" -ef "$CGC_RIG" ]
 }
 cgc_find_game() {
     local p; p=$(cgc_slot_pids qemu-arm | head -1)

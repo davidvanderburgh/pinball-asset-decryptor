@@ -67,7 +67,7 @@ class UsbMixin:
             "file": source, "built": "%s, %s %s" % (
                 usb_update.size_words(st.st_size), "downloaded" if own else "built", when(st.st_mtime)),
             "place": plan.place if not plan.why else "", "unpacks": plan.unpack is not None,
-            "in_folder": bool(plan.folder), "steps": list(plan.steps), "sticks": [], "stick": "", "notes": [],
+            "in_folder": bool(plan.folder), "picked": plan.picked, "steps": list(plan.steps), "sticks": [], "stick": "", "notes": [],
             "can": False, "phase": "pick", "pct": 0, "message": ""})
         self._usb_look()
         return True

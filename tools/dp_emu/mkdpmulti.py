@@ -57,6 +57,7 @@ MODES_RUNTIME = (("padvm_proc.py", "padvm/padvm_proc.py"), ("padmodes_dp.py", "p
                  ("padmix_proc.py", "spooky_emu/modes/proc/padmix_proc.py"),
                  ("padapiav.py", "spooky_emu/modes/proc/padapiav.py"))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
+LIBPADVM = os.path.join(REPO_ROOT, "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
 SPIKE2_EMU = os.path.join(REPO_ROOT, "tools", "spike2_emu")
 BOF_EMU = os.path.join(REPO_ROOT, "tools", "bof_emu")
 for _p in (SPIKE2_EMU, BOF_EMU, REPO_ROOT):
@@ -428,6 +429,8 @@ def _write_menu(zout, v, a, conf, builds_txt, manifest, media, media_dir):
             if not os.path.isfile(src):
                 raise Refused("--modes needs %s (the modes runtime) in tools" % src)
             vm_files[n] = src                              # newer than a video mode's copy: it loads the modes
+        if any(n.endswith(".vmcfg") for n in os.listdir(modes)):       # PAD-2492: a mode's video mode: its engine
+            vm_files.setdefault("libpadvm.so", LIBPADVM)
         for root, dirs, fns in os.walk(modes):              # pictures and sounds may sit in folders of their own
             dirs[:] = sorted(d for d in dirs if not d.startswith("."))      # .speak_cache stays on the PC
             rel = os.path.relpath(root, modes).replace(os.sep, "/")

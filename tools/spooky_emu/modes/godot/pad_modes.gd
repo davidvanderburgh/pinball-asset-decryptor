@@ -526,8 +526,29 @@ func _lamps_coils_balls(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 	m["picture_at"] = _box(cfg.get("picture_at", ""))
 	m["video_at"] = _box(cfg.get("video_at", ""))
 	m["video_loop"] = cfg.get("video_loop", "yes") != "no"
+	m["video_end"] = cfg.get("video_end", "")      # PAD-2492: the clip after the mode has ended
+	m["video_end_at"] = _box(cfg.get("video_end_at", cfg.get("video_at", "")))
+	m["by_mode"] = _by_mode(m["file"], cfg)
+	m["by_now"] = {}
 	m["media"] = []
 	m["music_player"] = null
+
+
+# PAD-2492: sound_by_mode, {music mode: {which sound: its file or game sound}}
+const BY_MODE_KEYS := ["sound_start", "sound_shot", "sound_complete", "sound_end", "music"]
+
+func _by_mode(fn: String, cfg: Dictionary) -> Dictionary:
+	var out := {}
+	for ln in _lines(cfg, "sound_by_mode"):
+		var w: PackedStringArray = ln.split(" ", false, 2)
+		var n := to_int(w[0]) if w.size() > 0 and w[0].is_valid_int() else 0
+		if w.size() < 3 or n < 2 or n > 8 or not BY_MODE_KEYS.has(w[1]):
+			plog("%s: sound_by_mode %s: not a music mode (2 to 8), a sound and its file; skipped" % [fn, ln])
+			continue
+		if not out.has(n):
+			out[n] = {}
+		out[n][w[1]] = w[2].strip_edges()
+	return out
 
 
 static func _box(v: String) -> Array:
@@ -655,6 +676,80 @@ func _music(m: Dictionary, on: bool) -> void:
 	plog("%s: music %s stopped, the game's own music back" % [m["name"], m["music"]])
 
 
+# PAD-2492: the clip a mode plays once it has ended, until it is over, END_CLIP_MAX, or another of ours starts
+const END_CLIP_MAX := 30.0
+var end_clip := {}
+
+
+func _end_clip(m: Dictionary) -> void:
+	if m["video_end"] == "":
+		return
+	_end_clip_off("another one starts")
+	var nodes := []
+	var vp := _video_node(m, m["video_end"], m["video_end_at"], false, _media_in(m, nodes))
+	nodes.append(vp)
+	end_clip = {"m": m, "nodes": nodes, "vp": vp, "until": now_ms() / 1000.0 + END_CLIP_MAX}
+	plog("%s: video %s on the screen after its end, at %s" % [m["name"], m["video_end"], m["video_end_at"]])
+
+
+func _end_clip_off(why: String) -> void:
+	if end_clip.is_empty():
+		return
+	for n in end_clip["nodes"]:
+		if is_instance_valid(n):
+			n.queue_free()
+	plog("%s: the clip after its end is off the screen (%s)" % [end_clip["m"]["name"], why])
+	end_clip = {}
+
+
+func _end_clip_tick() -> void:
+	if not is_instance_valid(end_clip["vp"]) or not end_clip["vp"].is_playing():
+		_end_clip_off("it has played")
+	elif now_ms() / 1000.0 >= end_clip["until"]:
+		_end_clip_off("%d s" % int(END_CLIP_MAX))
+
+
+# What a mode's picture and clip go in: the layer, or all of it but the score's strip (its nodes are added to *nodes*)
+func _media_in(m: Dictionary, nodes: Array) -> Array:
+	if media_layer == null:
+		media_layer = CanvasLayer.new()
+		media_layer.layer = 127                      # under the panel (128), over the game
+		add_child(media_layer)
+	if not (m["hud"] and hud_at.size() == 4):
+		return [media_layer, Vector2.ZERO]
+	var size := _screen()                    # PAD-2367: the game's score stays in sight
+	var free := hud_free(hud_at)
+	var box := Control.new()
+	box.clip_contents = true
+	var off := Vector2(size.x * free[0] / 100.0, size.y * free[1] / 100.0)
+	box.position = off
+	box.size = Vector2(size.x * free[2] / 100.0, size.y * free[3] / 100.0)
+	media_layer.add_child(box)
+	nodes.append(box)
+	plog("%s: the game's score at %s stays in sight (hud)" % [m["name"], hud_at])
+	return [box, off]
+
+
+func _video_node(_m: Dictionary, file: String, at: Array, loop: bool, into: Array) -> VideoStreamPlayer:
+	var v := VideoStreamTheora.new()
+	v.file = dir.path_join(file)
+	var vp := VideoStreamPlayer.new()
+	vp.stream = v
+	vp.expand = true
+	if "loop" in vp:
+		vp.loop = loop
+	elif loop:   # PAD-2485: parity: Godot 4.1 (Looney Tunes) has no loop on its video player
+		vp.finished.connect(_video_again.bind(vp))
+	vp.volume_db = -80.0                         # silent, as on JJP
+	into[0].add_child(vp)
+	vp.play()
+	var tex = vp.get_video_texture()
+	var ts := Vector2(tex.get_width(), tex.get_height()) if tex != null and tex.get_width() > 0 else Vector2(16, 9)
+	_place(vp, at, _screen(), ts)
+	vp.position -= into[1]
+	return vp
+
+
 func _media(m: Dictionary, on: bool) -> void:
 	for n in m["media"]:
 		if is_instance_valid(n):
@@ -664,42 +759,12 @@ func _media(m: Dictionary, on: bool) -> void:
 	m["media"] = []
 	if not on or (m["picture"] == "" and m["video"] == ""):
 		return
-	var layer_in: Node = null      # what the picture and the video go in: the layer, or all of it but the score's strip
-	var off := Vector2.ZERO
-	if media_layer == null:
-		media_layer = CanvasLayer.new()
-		media_layer.layer = 127                      # under the panel (128), over the game
-		add_child(media_layer)
+	var into := _media_in(m, m["media"])
+	var layer_in: Node = into[0]
+	var off: Vector2 = into[1]
 	var size := _screen()
-	layer_in = media_layer
-	if m["hud"] and hud_at.size() == 4:      # PAD-2367: the game's score stays in sight
-		var free := hud_free(hud_at)
-		var box := Control.new()
-		box.clip_contents = true
-		off = Vector2(size.x * free[0] / 100.0, size.y * free[1] / 100.0)
-		box.position = off
-		box.size = Vector2(size.x * free[2] / 100.0, size.y * free[3] / 100.0)
-		media_layer.add_child(box)
-		m["media"].append(box)
-		layer_in = box
-		plog("%s: the game's score at %s stays in sight (hud)" % [m["name"], hud_at])
 	if m["video"] != "":
-		var v := VideoStreamTheora.new()
-		v.file = dir.path_join(m["video"])
-		var vp := VideoStreamPlayer.new()
-		vp.stream = v
-		vp.expand = true
-		if "loop" in vp:
-			vp.loop = m["video_loop"]
-		elif m["video_loop"]:   # PAD-2485: parity: Godot 4.1 (Looney Tunes) has no loop on its video player
-			vp.finished.connect(_video_again.bind(vp))
-		vp.volume_db = -80.0                         # silent, as on JJP
-		layer_in.add_child(vp)
-		vp.play()
-		var tex = vp.get_video_texture()
-		var ts := Vector2(tex.get_width(), tex.get_height()) if tex != null and tex.get_width() > 0 else Vector2(16, 9)
-		_place(vp, m["video_at"], size, ts)
-		vp.position -= off
+		var vp := _video_node(m, m["video"], m["video_at"], m["video_loop"], into)
 		m["media"].append(vp)
 		plog("%s: video %s on the screen at %s%s" % [m["name"], m["video"], m["video_at"], ", looped" if m["video_loop"] else ", once"])
 	if m["picture"] != "":
@@ -766,7 +831,7 @@ static func _words(v: String) -> Array:
 
 # keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
 const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8, "practice_row": 128,
-	"progress": 32, "setting": 16}     # online: PAD-2137; progress, setting: PAD-2367
+	"progress": 32, "setting": 16, "sound_by_mode": 16}     # online: PAD-2137; progress, setting: PAD-2367; the last: PAD-2492
 
 
 static func parse(text: String, into: Dictionary = {}) -> Dictionary:
@@ -1364,6 +1429,12 @@ func _start(m: Dictionary) -> void:
 	if m["hold"]:      # PAD-2367: before anything of the mode's asks for a ball
 		hb_hold(m)
 	mx_tick(0.0)      # the game's sounds go down before the mode's first one plays
+	_end_clip_off("a mode started")      # PAD-2492
+	if not m["by_mode"].is_empty():      # PAD-2492: the music mode in use as it starts
+		m["by_now"] = m["by_mode"].get(snd_mode, {}) if snd_rows_on() else {}
+		m["music"] = m["by_now"].get("music", m["cfg"].get("music", ""))
+		if not m["by_now"].is_empty():
+			plog("%s: music mode %d: %s" % [m["name"], snd_mode, m["by_now"]])
 	_levels(m)      # PAD-2130: the player up's handicap and the difficulty
 	m["left"] = float(m["seconds"])
 	_online(m, 0, -1)      # PAD-2137: online start
@@ -1471,6 +1542,7 @@ func _stop(m: Dictionary, why: String) -> void:
 	_lamps_off(m)
 	_music(m, false)
 	_media(m, false)
+	_end_clip(m)      # PAD-2492
 	_unhold(m)
 	if m["ball_save"] > 0 and m["mb_balls"] == 0 and _trough() != null and _trough().ball_save_active \
 			and _trough().ball_save_timer <= m["ball_save"] + 2:
@@ -1521,6 +1593,8 @@ func _process(delta: float) -> void:
 		ls.tick()           # PAD-2358
 	if not clip_players.is_empty():
 		_clip_tick()        # PAD-2358
+	if not end_clip.is_empty():
+		_end_clip_tick()    # PAD-2492
 	if ip_on:
 		ip_tick()           # PAD-2164
 	if page_ready:      # PAD-2130: the operator's page, in attract
@@ -3332,7 +3406,7 @@ func _award(points: int) -> int:
 
 # ------------------------------------------------------------------ the game's sounds
 func _sound(m: Dictionary, key: String, which: String = "") -> void:
-	var name: String = which if which != "" else m["cfg"].get(key, "")
+	var name: String = which if which != "" else m["by_now"].get(key, m["cfg"].get(key, ""))
 	if name != "" and _is_file(name):
 		_sound_file(m, key, name)
 		return

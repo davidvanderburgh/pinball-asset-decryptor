@@ -256,6 +256,29 @@ func _ready() -> void:
 		all.size(), _Modes.all_modes.size()])
 
 
+# PAD-2529: room lights (pad_lights.gd, staged with a scorefeed.cfg)
+var rl = null
+
+
+func _rl_join() -> void:
+	var p := dir.path_join("scorefeed.cfg")
+	var src := here.path_join("pad_lights.gd")
+	if not FileAccess.file_exists(p) or not FileAccess.file_exists(src):
+		return
+	rl = load(src).new()
+	if not rl.setup(self, p, _Audio):
+		rl = null
+		return
+	_Ev.game_started.connect(rl.game)
+	_Ev.game_ended.connect(rl.over)
+	if host == "gdtoons":
+		_Ev.tilt_warning.connect(func(tilted, _times):
+			if tilted:
+				rl.tilt())
+	else:
+		_Ev.game_tilted.connect(rl.tilt)
+
+
 # ------------------------------------------------------------------ the mode files
 func load_modes() -> void:
 	all = []
@@ -5290,29 +5313,6 @@ var feed_machine := ""
 var feed_key := ""
 var feed_counts := []          # [[name, n]] in the order first counted
 var feed_counts_full_said := false
-
-
-# PAD-2529: room lights (pad_lights.gd, staged with a scorefeed.cfg)
-var rl = null
-
-
-func _rl_join() -> void:
-	var p := dir.path_join("scorefeed.cfg")
-	var src := here.path_join("pad_lights.gd")
-	if not FileAccess.file_exists(p) or not FileAccess.file_exists(src):
-		return
-	rl = load(src).new()
-	if not rl.setup(self, p, _Audio):
-		rl = null
-		return
-	_Ev.game_started.connect(rl.game)
-	_Ev.game_ended.connect(rl.over)
-	if host == "gdtoons":
-		_Ev.tilt_warning.connect(func(tilted, _times):
-			if tilted:
-				rl.tilt())
-	else:
-		_Ev.game_tilted.connect(rl.tilt)
 
 
 func _feed_join() -> void:

@@ -3543,6 +3543,50 @@ HELP_CONTENT = {
          "- The game keeps its settings, audits and high scores between runs, as a "
          "machine does."),
     ],
+    "Emulate SAM": [
+        ("What it runs",
+         "Plays a Stern game from 2006 to 2014 on this PC, from its code file. The "
+         "display is on the tab, the sound comes from your speakers.\n\n"
+         "The games run in PinMAME. If it isn't on this computer, the tab says how to "
+         "get it."),
+        ("Getting started", [
+            "Pick the game's code file (`.bin`): one from Stern, or one you built with "
+            "this app. The file is only read.",
+            {"flow": [
+                {"icon": "file", "title": "Pick", "text": "the game's `.bin`"},
+                {"icon": "play", "title": "Start game",
+                 "text": "the display lights up in a few seconds"}]},
+            "- A file you built plays with your changes in it.\n"
+            "- Some games check themselves first, The Avengers for about 40 seconds. You can press Start "
+            "early: the app presses it again until the game takes it.",
+        ]),
+        ("Playing", [
+            {"flow": [
+                {"icon": "play", "title": "Start", "text": "add coins, then Start serves a ball"},
+                {"icon": "up", "title": "Launch", "text": "F sends it into play"},
+                {"icon": "grip", "title": "Hit", "text": "press the switches it would hit"},
+                {"icon": "down", "title": "Drain", "text": "B sends it back to the trough"}]},
+            "- There is no ball physics. Hold a switch with the mouse. Right-click keeps "
+            "it closed.\n\n"
+            "### Keys (click the display first)\n"
+            "| Key | Does |\n"
+            "|---|---|\n"
+            "| Left / Right | flippers |\n"
+            "| Up | both flippers |\n"
+            "| 5 | coin |\n"
+            "| 1 | Start |\n"
+            "| F / B | launch / drain |\n"
+            "| T | tilt |\n"
+            "| C | open or shut the coin door |\n"
+            "| Enter | service menu, and pick a line |\n"
+            "| - / + | move in the service menu |\n"
+            "| Backspace | back out of it |",
+        ]),
+        ("Good to know",
+         "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
+         "in its service menu.\n"
+         "- The game keeps its settings and high scores between runs, as a machine does."),
+    ],
     "Emulate CGC": [
         ("What it runs",
          "Runs the real Chicago Gaming game on this PC, in its own window. The emulator "

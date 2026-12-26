@@ -131,6 +131,9 @@ class Capabilities:
     # Medieval Madness, Attack From Mars, Monster Bash, Cactus Canyon;
     # tools/cgcpf_emu: Pulp Fiction).  See webui/tabs/emulate_cgc.py.
     emulate_cgc: bool = False
+    # Emulate tab for Stern SAM (PAD-2512): the game runs in PinMAME, on this
+    # computer itself.  See webui/tabs/emulate_sam.py.
+    emulate_sam: bool = False
     # Multi-boot tab (item 90): build ONE SD card that carries several
     # complete game images and a boot-time menu (the code selector in
     # tools/spike2_emu/codeselect) - stock code and a custom build on the

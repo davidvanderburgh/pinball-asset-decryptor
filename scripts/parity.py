@@ -72,7 +72,7 @@ ROM_WHY = "a ROM machine"
 
 #: features a ROM machine can still have: they work on its ROM images here
 ROM_ROWS = {"Extract", "Replace Audio", "Replace Images", "Replace Text", "Write", "Copy an update to a USB stick",
-            "Mod Pack", "Compare", "Emulate", "Visual Pinball",
+            "Mod Pack", "Compare", "Emulate", "Emulate on a Mac", "Emulate a Showcase game", "Visual Pinball",
             "PinMAME capture", "Auto-transcribe", "Music ID", "Default Settings"}
 
 # ---------------------------------------------------------------- rows
@@ -276,6 +276,10 @@ def _newer_code(mfr):
 
 def _mac_emulator(mfr):
     """The Emulate tab works on a Mac: each tab's own platform check, asked as on a Mac."""
+    if mfr.capabilities.emulate_sam:            # PinMAME runs on the Mac itself, no Docker
+        from pinball_decryptor.webui import emulate_sam_core
+        with mock.patch.object(sys, "platform", "darwin"):
+            return emulate_sam_core.platform_ok()
     if mfr.key == "stern":                      # parity: dispatch, Stern's tab sets up Docker on a Mac
         from pinball_decryptor.webui.tabs.emulate import EmulateTab
         return bool(mfr.capabilities.emulate) and hasattr(EmulateTab, "_setup_fix_darwin")

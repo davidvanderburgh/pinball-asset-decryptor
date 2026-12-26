@@ -13,6 +13,7 @@ under way.
 | Stern Spike 2 | Windows (WSL2), Linux, macOS (container) | a card image | Clickable playfield | Yes (on Linux, run as root) |
 | Stern Spike 3 | Windows (WSL2), Linux | a card image and your own OTP key | Clickable playfield | Yes |
 | Stern Spike 1 | Windows (WSL2) | a card image or Stern's update `.iso` | DMD window, switch and LED window | Yes |
+| Stern SAM | Windows, Linux, macOS | the game's `.bin` and PinMAME | Display and switches on the tab | No |
 | Jersey Jack | Windows (WSL2) | the game ISO and its purple USB key | Switch matrix on the playfield photo | No |
 | Dutch Pinball | Windows (WSL2), macOS (container) | the disk image | Switch window | No |
 | American Pinball | Windows (WSL2), macOS (container) | the `.pkg` | Clickable playfield | No |
@@ -338,6 +339,25 @@ The differences:
 - **Game display applies here too.** The game window takes the monitor,
   full screen or set window you picked, as on Spike 2. **Sharper picture**
   is for Spike 2 games only.
+
+## Stern SAM
+
+*Windows, macOS, Linux*
+
+Plays a Stern game from 2006 to 2014 from its code file (`.bin`): the
+official one, or one you built. The file is only read.
+
+- **It runs in PinMAME**, with no WSL and no container. If PinMAME isn't on
+  the computer, the tab says how to get it.
+- **The display is on the tab.** Click it, and the keyboard is the machine's
+  buttons: 5 coin, 1 Start, the arrow keys for the flippers, F launch,
+  B drain. The help lists the rest.
+- **There is no ball physics.** Press the switches the ball would hit. Hold
+  one with the mouse, or right-click to keep it closed.
+- **The service menu works** as on the machine: Enter opens it.
+- **Settings and high scores** are kept between runs.
+- **The Avengers** checks its mechanisms for about 40 seconds before it takes
+  Start. Press it early and the app presses it again until the game answers.
 
 ## Jersey Jack Pinball
 

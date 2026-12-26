@@ -34,6 +34,11 @@ if __name__ == "__main__":
         from .keyserver.tray import main as _keys
         sys.exit(_keys(sys.argv[2:]))
 
+    # PAD-2512: the Emulate tab's Stern SAM game, in a process of its own.
+    if len(sys.argv) > 1 and sys.argv[1] == "--sam-play":
+        from .plugins.pinmame_classic.sam_play import main as _sam
+        sys.exit(_sam(sys.argv[2:]))
+
     # Dev-only: when /next item worktrees exist, offer to run one of them
     # instead of this checkout (no-op everywhere else — see worktree_picker).
     from .worktree_picker import dev_pick_checkout

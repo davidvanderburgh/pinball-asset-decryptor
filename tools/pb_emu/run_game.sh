@@ -137,6 +137,12 @@ elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's 
     AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=disk SDL_AUDIO_DRIVER=disk SDL_DISKAUDIOFILE=$PAD_BOX/audio.fifo SDL_AUDIO_DISK_OUTPUT_FILE=$PAD_BOX/audio.fifo SDL_AUDIO_DISK_TIMESCALE=0"
 else
     AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=dummy"
+    if [ -n "${PAD_CLIP:-}" ]; then      # PAD-2376: still muted, kept for a video of a recorded game
+        . "$(dirname "$0")/../spooky_emu/clipsound.sh"
+        clip_sound sdl "$PB_RIG" "$PB_USER" "$PAD_CLIP" "44100 2" || exit 1
+        F=$PB_RIG/pad_audio.fifo
+        AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=disk SDL_AUDIO_DRIVER=disk SDL_DISKAUDIOFILE=$F SDL_AUDIO_DISK_OUTPUT_FILE=$F SDL_AUDIO_DISK_TIMESCALE=0"
+    fi
 fi
 # PAD-1677: PADVM_DIR=<folder> plays a video mode in the game: tools/padvm/padvm_pbio.so (its FAST path, the
 # folder's `proto fast`) goes in front of the shim in both programs (vidprog inherits it through pinprog's own

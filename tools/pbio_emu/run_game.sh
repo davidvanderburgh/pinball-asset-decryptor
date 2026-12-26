@@ -143,6 +143,12 @@ elif [ -n "${PAD_BOX:-}" ]; then        # a run that can be saved: into the box'
     python3 "$PBIO_TOOLS/pbioaudio.py" --fifo /mnt/log/audio.fifo --rig "$PBIO_RIG" --conf "$U/etc/asound.conf"
     mkfifo -m 666 "$PBIO_RIG/audio.fifo"
     SDLAUDIO=alsa
+elif [ -n "${PAD_CLIP:-}" ]; then       # PAD-2376: still muted, kept for a video of a recorded game
+    . "$PBIO_TOOLS/../spooky_emu/clipsound.sh"
+    mkdir -p "$U/etc"
+    clip_sound sdl "$PBIO_RIG" root "$PAD_CLIP" "48000 2" || exit 1
+    python3 "$PBIO_TOOLS/pbioaudio.py" --fifo /mnt/log/pad_audio.fifo --rig "$PBIO_RIG" --conf "$U/etc/asound.conf"
+    SDLAUDIO=alsa
 else
     SDLAUDIO=dummy
 fi

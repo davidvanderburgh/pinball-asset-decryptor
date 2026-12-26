@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -621,6 +622,13 @@ class UpdateReplayMixin(MachineReplayMixin):
 
     def _thread(self, fn):
         threading.Thread(target=fn, daemon=True).start()
+
+    def _mr_begin(self):
+        # parity: a Mac runs these rigs in a container that starts a game, with no way in for a replay's folders
+        if sys.platform == "darwin" and self._mr_game() is not None:
+            self._mr_push(why="Replays of this maker's games do not run on a Mac. Use the app on Windows for this.")
+            return False
+        return super()._mr_begin()
 
     def _popen(self, cmd, **kw):
         from . import rig

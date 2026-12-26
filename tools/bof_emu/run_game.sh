@@ -145,6 +145,12 @@ elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's 
 else
     AUDIO_ENV=""
     AUDIO_ARG=Dummy
+    if [ -n "${PAD_CLIP:-}" ]; then      # PAD-2376: still muted, kept for a video of a recorded game
+        . "$(dirname "$0")/../spooky_emu/clipsound.sh"
+        clip_sound alsa "$BOF_RIG" "$BOF_USER" "$PAD_CLIP" || exit 1
+        AUDIO_ENV=$CLIP_ENV
+        AUDIO_ARG=ALSA
+    fi
 fi
 
 # A window you can move and size.  Every title's project says borderless and

@@ -135,6 +135,17 @@ elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's 
     fi
 else
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
+    if [ -n "${PAD_CLIP:-}" ]; then      # PAD-2376: still muted, kept for a video of a recorded game
+        . "$(dirname "$0")/../spooky_emu/clipsound.sh"
+        if [ $AVC = 1 ]; then            # apiav's own sound, bare floats (see above)
+            clip_sound sdl "$AP_RIG" "$AP_USER" "$PAD_CLIP" "44100 2 f32" || exit 1
+            F=$AP_RIG/pad_audio.fifo
+            AV_SOUND="SDL_AUDIODRIVER=disk SDL_AUDIO_DRIVER=disk SDL_DISKAUDIOFILE=$F SDL_AUDIO_DISK_OUTPUT_FILE=$F SDL_AUDIO_DISK_TIMESCALE=0"
+        else
+            clip_sound alsa "$AP_RIG" "$AP_USER" "$PAD_CLIP" || exit 1
+            AUDIO_ENV="SDL_AUDIODRIVER=alsa $CLIP_ENV"
+        fi
+    fi
 fi
 
 # /game as the machine has it, private to this run: the build at

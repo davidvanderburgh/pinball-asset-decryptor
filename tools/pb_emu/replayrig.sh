@@ -22,6 +22,7 @@ rr_boot() { bash "$AT/watch.sh" "$UPD"; }
 rr_ready() { [ -s "$PB_RIG/switches.json" ] && pb_game_alive && GLOG=$PB_RIG/vm/padvm.log; }
 rr_alive() { pb_game_alive; }
 rr_shot() { bash "$AT/shot.sh" "$1"; }
+rr_clip() { clip_args 1920x1080 0,0 "$PB_RIG/ctl.sock"; }
 rr_stop() { bash "$AT/killgame.sh"; rm -rf "$RNV"; }
 rr_errors() { cat "$PB_RIG/pinprog.out" "$PB_RIG/vidprog.out"; }
 fi

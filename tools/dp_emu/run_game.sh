@@ -110,6 +110,11 @@ elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's 
     AUDIO_ENV="SDL_AUDIODRIVER=alsa ALSA_CONFIG_PATH=$PAD_BOX/asound.conf"
 else
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
+    if [ -n "${PAD_CLIP:-}" ]; then      # PAD-2376: still muted, kept for a video of a recorded game
+        . "$(dirname "$0")/../spooky_emu/clipsound.sh"
+        clip_sound alsa "$DP_RIG" "$DP_USER" "$PAD_CLIP" || exit 1
+        AUDIO_ENV="SDL_AUDIODRIVER=alsa $CLIP_ENV"
+    fi
 fi
 
 # Detached whole (setsid -f OUTSIDE runuser, stdin closed): a child of

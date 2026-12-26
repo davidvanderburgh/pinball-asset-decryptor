@@ -187,7 +187,7 @@ stage() {
              "$d/plugins/cgc" "$d/core/video_mode" || return 1
     # over the top, never rm -rf first: a live box has this folder mounted
     for r in ap_emu bof_emu cgc_emu cgcpf_emu dp_emu pb_emu pbio_emu proc_emu \
-             spooky_emu jjp_emu padvm proc_modes rigbox; do
+             spooky_emu jjp_emu padvm proc_modes replay rigbox; do
         cp -R "$t/$r" "$STAGE/tools"/ || return 1
     done
     cp "$t/rigboard.sh" "$t/blkwatch_core.py" "$STAGE/tools"/ || return 1

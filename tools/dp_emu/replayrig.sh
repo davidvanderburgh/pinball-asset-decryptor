@@ -22,5 +22,10 @@ rr_ready() {
 }
 rr_alive() { dp_game_alive; }
 rr_shot() { bash "$AT/shot.sh" "$1"; }
+# (nothing on this rig says which lights are lit: the video has none)
+rr_clip() {
+    local box; box=$(sed -n 's/^video: \([0-9]*x[0-9]*\).*/\1/p' "$DP_RIG/rig.log" | tail -1)
+    clip_args "${box:-1366x512}" 0,0 ""
+}
 rr_stop() { bash "$AT/killgame.sh"; }
 rr_errors() { grep -a -i -E 'padmodes|exception|traceback|error' "$DP_RIG/game.out"; }

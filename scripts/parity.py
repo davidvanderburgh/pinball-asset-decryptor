@@ -560,12 +560,7 @@ NATIVE = [
 #: that lists its platforms by hand (_on) does not: the ticket that ships it adds
 #: them to the row. Either way the ticket takes its entry off here and off PARTLY;
 #: stale() finds the ones that did not, and a test fails on them.
-_OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
-_PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
-    "Replay speed and jump": [("PAD-2376", _OTHERS)],
-    "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
     "Fast multi-boot build and update": [("PAD-2524", ["CGC", "Spike 1"])],
 }
 

@@ -15,7 +15,7 @@ modes on it, played again on the emulator rig, with a check of where the two gam
 
 ## Facts that shaped it
 
-- A Spooky game runs at its own speed (a real engine clock, no shim time), so a replay has no speeds and no jump.
+- A Spooky game runs at its own speed (a real engine clock, no shim time), so a replay had no speeds and no jump. Since PAD-2376 a replay runs on a clock of its own (`tools/replay/padspeed.c`), which gives it both.
 - pinHeck games (Jetsons, Domino's, Rob Zombie) have nowhere to keep a file, so they cannot record.
 - The changes of one moment go to the board together (`rsw` takes several pairs). Scooby-Doo counts its balls each
   frame, and a ball into the trough closes several switches in the same millisecond.

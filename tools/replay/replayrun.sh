@@ -83,9 +83,22 @@ if [ -n "$CLIP" ]; then
     done
     rm -rf "$SPOOL"; mkdir -p "$SPOOL"; : > "$SPOOL/ctl"
     rm -f "$OUT"/clip*
+    export PAD_CLIP=$SPOOL              # run_game.sh keeps the game's sound there
     XOPT=(--ctl "$SPOOL/ctl" --state "$SPOOL/state" ${REST[@]+"${REST[@]}"})
 fi
 rr_stop() { :; }; rr_errors() { :; }; rr_clip() { :; }
+# for rr_clip: the screen (WxH at X,Y of the display) and where the lights are ('' = not known)
+clip_args() {
+    CLIPARGS=(--x11 "$(cat "$RIG/display")+$2" --x11-size "$1"
+        --pcm "$SPOOL/sound.*.wav" --pcm-fmt "$SPOOL/sound.fmt")
+    [ -z "$3" ] || { export RR_LAMPS=$3; CLIPARGS+=(--lamps "$H/boardlamps"); }
+}
+# "WxH X,Y": the part of a hidden display of this size that the game draws on, from 4 s of it
+drawn_box() {
+    ffmpeg -hide_banner -f x11grab -framerate 5 -video_size "$1" -i "$(cat "$RIG/display")+0,0" -t 4 \
+        -vf cropdetect=limit=0:round=2:reset=0 -f null - 2>&1 | grep -o 'crop=[0-9:]*' | tail -1 \
+        | awk -F'[=:]' '{print $2 "x" $3, $4 "," $5}'
+}
 . "$PROFILE"
 finish() {
     [ -n "$CLIPPER" ] && kill "$CLIPPER" 2>/dev/null

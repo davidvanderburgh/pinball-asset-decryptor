@@ -22,5 +22,10 @@ rr_ready() {
 }
 rr_alive() { bof_game_alive; }
 rr_shot() { bash "$AT/shot.sh" "$1"; }
+rr_clip() {
+    local box; box=$(drawn_box 3840x1440)
+    [ -n "$box" ] || box="1920x1080 0,0"
+    clip_args ${box% *} ${box#* } "$BOF_RIG/hw/ctl.sock"
+}
 rr_stop() { bash "$AT/killgame.sh"; rm -rf "$RHOME"; }
 rr_errors() { grep -a -E 'SCRIPT ERROR|ERROR:' "$BOF_RIG/game.log"; }

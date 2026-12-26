@@ -17,5 +17,10 @@ rr_ready() {
 }
 rr_alive() { ap_game_alive; }
 rr_shot() { bash "$AT/shot.sh" "$1"; }
+rr_clip() {
+    local box; box=$(drawn_box 2720x1560)
+    [ -n "$box" ] || box="1366x768 0,0"
+    clip_args ${box% *} ${box#* } "$AP_RIG/lights.json"
+}
 rr_stop() { bash "$AT/killgame.sh"; }
 rr_errors() { grep -a -i -E 'padmodes|exception|traceback|error' "$AP_RIG/game.out"; }

@@ -18,5 +18,9 @@ rr_boot() { bash "$AT/watch.sh" "$UPD"; }
 rr_ready() { pbio_attract && pbio_game_alive && GLOG=$PBIO_RIG/vm/padvm.log; }
 rr_alive() { pbio_game_alive; }
 rr_shot() { bash "$AT/shot.sh" "$1"; }
+rr_clip() {
+    clip_args "$(cat "$PBIO_RIG/window" 2>/dev/null || echo 2166x768)" 0,0 "$PBIO_RIG/ctl.sock"
+    [ "$(cat "$PBIO_RIG/visible" 2>/dev/null)" = 1 ] || CLIPARGS+=(--netns "$(cat "$PBIO_RIG/xvfb.pid")")
+}
 rr_stop() { bash "$AT/killgame.sh"; rm -rf "$RNV"; }
 rr_errors() { cat "$PBIO_RIG/pinprog.out" "$PBIO_RIG/vidprog.out"; }

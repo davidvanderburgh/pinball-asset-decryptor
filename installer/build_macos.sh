@@ -124,6 +124,8 @@ pyinstaller \
     `# build_linux.sh); luks_otp.py is also what the app's own Spike 3` \
     `# decryption loads, which no macOS build carried.` \
     --add-data "$ROOT_DIR/tools/spike3_emu:tools/spike3_emu" \
+    `# The replay clock and runner every rig shares (PAD-2376); Spike 3 builds from it.` \
+    --add-data "$ROOT_DIR/tools/replay:tools/replay" \
     --add-data "$ROOT_DIR/tools/stern-spike-3/tools/luks_otp.py:tools/stern-spike-3/tools" \
     `# The tool folders the Modes tabs load by path: every maker's mode builder,` \
     `# its ports and its example modes, and the emulator folders those read` \

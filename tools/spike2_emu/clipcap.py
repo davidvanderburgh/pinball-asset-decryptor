@@ -368,6 +368,8 @@ def main(argv):
         time.sleep(0.02)
 
     # -- the stretch
+    if hasattr(lamps, "relist"):            # a rig that only knows the lights its game has set so far (PAD-2376)
+        layout = lamps.relist()
     if "--ring" in argv:
         screen = RingScreen(opt("--ring"), out)
     else:

@@ -132,6 +132,11 @@ Source: "{#ProjectDir}\tools\spike2_emu\*"; DestDir: "{app}\tools\spike2_emu"; \
 ; exclusion above would otherwise drop: the playfield's favicon is a .png.
 Source: "{#ProjectDir}\tools\spike2_emu\icons\*"; DestDir: "{app}\tools\spike2_emu\icons"; \
     Flags: ignoreversion
+; The replay clock and runner every rig shares (PAD-2376). It carries a BUILT
+; file, padspeed_x86_64.so, so .so must never join the excludes.
+Source: "{#ProjectDir}\tools\replay\*"; DestDir: "{app}\tools\replay"; \
+    Flags: recursesubdirs ignoreversion; \
+    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log"
 ; --- Spike 3 emulator rig (PAD-1090) ---------------------------------------
 ; Runs a Spike 3 card's game under qemu-user in WSL, for anyone who brings
 ; their card's own OTP key (never shipped). Sources only, like the Spike 2

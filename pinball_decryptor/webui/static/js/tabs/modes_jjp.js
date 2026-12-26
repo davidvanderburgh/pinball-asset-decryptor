@@ -1120,7 +1120,7 @@ function MakerModes({ s, ns }) {
     ${!titles.length ? html`<${Empty} icon="modes" title="No games">No port reports were found in ${j.ports_dir || "tools/spooky_emu/modes/ports"}.<//>` : null}
     ${titles.length && !j.card ? html`<${Empty} icon="modes" title=${nc[0]}>${nc[1]}
       <div style="margin-top:10px"><${Button} size="sm" kind="primary" icon="sd" onClick=${selectCard}>${nc[2]}<//></div><//>` : null}
-    ${titles.length && j.card && !j.label ? html`<${Note} kind="warn">${j.card_name} isn't a game custom modes know. Modes are made for: ${runs.join(", ")}.
+    ${titles.length && j.card && !j.label ? html`<${Note} kind="warn">${j.card_why ? j.card_why : html`${j.card_name} isn't a game custom modes know. Modes are made for: ${runs.join(", ")}.`}
       <div style="margin-top:8px"><${Button} size="xs" icon="sd" onClick=${selectCard}>Select another update<//></div><//>` : null}
     ${j.label && !j.can_run ? html`<${Note} kind="warn">${(j.title || {}).name} can't run custom modes: ${(j.title || {}).why}.<//>` : null}
     ${j.can_run ? html`

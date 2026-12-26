@@ -182,8 +182,19 @@ def _make_room(pipeline, fs, need):
                                 % ((need + SPARE) >> 20, room >> 20))
 
 
-def apply(pipeline, inner_exec, want, game_key, changed, root):
-    """Put what the project asks for on the partition (or take it off), check it, and return the paths written."""
+def modes_wanted(game_key, changed):
+    """Whether the start-up script loads this build's custom modes: None when PAD leaves that script alone for them.
+
+    Pulp Fiction only (PAD-2516): its script is outside the game folder, so no project holds it.  The other titles' is in
+    the project, and mkcgcmodes.py puts the line in there."""
+    return ssh_cgc.MODES_LIB in changed if game_key == 'pulp_fiction' else None
+
+
+def apply(pipeline, inner_exec, want, game_key, changed, root, modes=None):
+    """Put what the project asks for on the partition (or take it off), check it, and return the paths written.
+
+    *want* None: no network settings.  *modes*: :func:`modes_wanted`."""
+    want = want or {'config': None, 'network': None, 'feed': None}
     config, network, feed, buttons = want['config'], want['network'], want['feed'], want.get('buttons')
     check_root(want, root)                              # the build's early check may not know the folder (PAD-2513)
     system = ssh_cgc.system_of(root)
@@ -222,6 +233,12 @@ def apply(pipeline, inner_exec, want, game_key, changed, root):
             if buttons:
                 files = dict(files, **ssh_cgc.buttons_files(root))
                 data['buttons-lib'] = buttons_library()
+        if modes is not None:
+            start = ssh_cgc.start_path(root)
+            had = scripts.get(start) or _script_text(pipeline, fs, inner_exec, changed, root, start)
+            now = ssh_cgc.hook_modes(had, modes, root)
+            if now != had:
+                scripts[start] = now
         if files:
             _make_room(pipeline, fs, sum(len(b) + 8192 for b in data.values()))
         staged = {name: fs.stage('f-' + name, b) for name, b in data.items()}
@@ -231,6 +248,8 @@ def apply(pipeline, inner_exec, want, game_key, changed, root):
                    if _plain(path, metas[path])}
         for i, (path, (mode, uid, gid, text)) in enumerate(sorted(scripts.items())):
             lines += ssh_cgc.write_commands(fs.stage('script-%d' % i, text), path, mode, uid, gid)
+        if not lines:
+            return []
         # rm of what is not there and mkdir of what is complain; _verify decides
         fs.run(lines, write=True)
         _verify(pipeline, fs, files, data, gone, scripts)
@@ -249,6 +268,8 @@ def apply(pipeline, inner_exec, want, game_key, changed, root):
     if 'buttons-lib' in files:
         pipeline._log('Remote buttons on: Back, Minus, Plus and Enter can be pressed from this computer while the coin '
                       'door is open.' + ('' if 'sshd' in files else ' They need Remote access on too.'), 'success')
+    if modes:
+        pipeline._log('Custom modes on: the game loads them each time it starts.', 'success')
     return sorted(files.values()) + sorted(scripts)
 
 

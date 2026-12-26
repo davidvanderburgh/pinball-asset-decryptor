@@ -46,7 +46,7 @@ WHERE = {"ap": "update", "dp": "update", "spooky": "update", "pb": "update", "bo
 #: titles whose container cannot take it: ``{maker key: {game key: why}}``
 CANNOT = {
     "bof": {"bonjovi": "its update is signed as a whole, so nothing can be added to it"},
-    "dp": {"aaiw": "PAD does not write this game"},
+    "dp": {"aaiw": "the machine unpacks its update on the USB stick and would leave the project there"},
 }
 
 #: :func:`peek` could not tell without decrypting the whole file

@@ -252,14 +252,19 @@ def test_try_it_plays_the_projects_program_with_the_modes_in(project, port, monk
     made = (tmp_path / "try" / "pp").read_bytes()
     assert made.endswith(MK.MARK) and b"SHOT RUSH" in made
     assert (project / "update" / "pp").read_bytes() == before
-    assert "no_try" not in open(modes_proc.__file__, encoding="utf-8").read()
+    state = types.SimpleNamespace(project=lambda: str(project), _pgm_label="TOTAN")
+    state.__dict__.update(_pgm_card=lambda: "", _pgm_recall=lambda k: "", _pgm_stock_folders=lambda: [],
+                          _pgm_out_folder=lambda s: "", _pgm_build=None, _pgm_running=False)
+    assert not modes_proc.PgModesMixin._pgm_build_state(state).get("no_try")
+    state._pgm_label = "FH2"            # PAD-2516: no emulator to try it in
+    assert modes_proc.PgModesMixin._pgm_build_state(state)["no_try"]
 
 
 def test_the_help_and_the_install_note_are_this_games():
     from pinball_decryptor.plugins.pedretti.manufacturer import PedrettiManufacturer
     from pinball_decryptor.webui import help_content
     text = str(help_content.sections_for("Modes", PedrettiManufacturer()))
-    assert "0.992" in text and "Try it" not in text
+    assert "0.992" in text and "1.0.10" in text and "emulator can't run Funhouse 2.0" in text.replace("\\'", "'")
     assert "official update" in M.install_note("TOTAN")
 
 

@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MAKERS = ("jjp", "pb", "bof", "spooky", "ap", "dp")
 #: no way to take a press: pinHeck boards have no system of their own, Predator, Winchester and Alice in Wonderland have
 #: no remote access to carry it
-WITHOUT = {"dominos", "jetsons", "rob_zombie", "predator", "winchester"}
+# PAD-2516: Alice's rules engine presses no switches, and Bon Jovi's signed update takes no modes
+WITHOUT = {"AAIW", "bonjovi", "dominos", "jetsons", "rob_zombie", "predator", "winchester"}
 
 
 class Maker:

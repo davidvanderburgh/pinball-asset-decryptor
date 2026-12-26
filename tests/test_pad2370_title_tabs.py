@@ -42,7 +42,10 @@ def test_every_title_offers_what_its_runtime_reads(MJ):
             seen.add("jjp" if key == "jjp" else engine)
             got = [o["key"] for o in TO.offered(MJ, form, {}, has)]
             assert got, label
-            if engine == "pinheck":
+            if engine == "padrules":           # PAD-2516: these libraries draw no settings page
+                assert not has and label in ("PF102", "PF104", "FH2", "transformers_pin-1_0_18")
+                assert got == ["handicap", "difficulty", "coop", "idle_pause"], label
+            elif engine == "pinheck":
                 assert got == ["handicap", "difficulty", "coop"], label
             elif engine in ("spike1", "cgc", "pedretti"):          # PAD-2513: the inserts only where the game has color ones
                 with open(os.path.join(TS.store(key).ports_dir(), label + ".json"), encoding="utf-8") as f:
@@ -51,7 +54,7 @@ def test_every_title_offers_what_its_runtime_reads(MJ):
                 assert got == ["handicap", "difficulty", "coop", "idle_pause"] + ["colour_blind"] * rgb, label
             else:
                 assert got == list(TO.KEYS), label
-    assert seen == {"jjp", "unity", "godot", "proc", "pinheck", "freewpc", "spike1", "cgc", "pedretti"}
+    assert seen == {"jjp", "unity", "godot", "proc", "pinheck", "freewpc", "spike1", "cgc", "pedretti", "padrules"}
     assert colour == {"s1m": {True, False}, "cgm": {False}, "pgm": {True}}
 
 

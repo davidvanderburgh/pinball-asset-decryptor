@@ -27,18 +27,18 @@ MAKERS = {
            "Custom modes that run inside an American Pinball game: started by its switches, scored by its own "
            "scoring, announced with its own callouts and shown on a panel in its fonts. "
            "The game's own modes wait until yours ends, and can be changed too."),
-    "dp": ("dpm", "DpModesMixin", "Dutch Pinball", "emulate_dp", ("Dutch Pinball updates", "*.zip"),
+    "dp": ("dpm", "DpModesMixin", "Dutch Pinball", "emulate_dp", ("Dutch Pinball updates and images", "*.zip;*.img"),
            "Custom modes that run inside a Dutch Pinball game: started by its switches, scored by its own "
-           "scoring, announced with its own callouts and shown on a panel in its fonts. "
-           "The game's own modes wait until yours ends, and can be changed too."),
+           "scoring, announced with its own callouts and shown on its screen. "
+           "The Big Lebowski's own modes wait until yours ends, and can be changed too."),
     "s1m": ("s1m", "S1ModesMixin", "Stern Spike 1", "emulate_spike1", ("Spike 1 card images", "*.iso"),
             "Custom modes that run inside a Stern Spike 1 game: started by its switches, scored by its own scoring "
             "and driving its own lamps and coils. The game's own modes go on as they were."),
     "cgm": ("cgm", "CgModesMixin", "Chicago Gaming", "emulate_cgc", ("Chicago Gaming card images", "*.img"),
             "Custom modes that run inside a Chicago Gaming remake's game program: started by its switches, adding "
             "points to the game's own score and lighting its lamps. The game's own modes go on as they were."),
-    "pgm": ("pgm", "PgModesMixin", "Pedretti Gaming", "emulate_pedretti", ("Pedretti Gaming updates", "*.zip"),
-            "Custom modes that run inside Tales of the Arabian Nights: started by its switches, adding points to the "
+    "pgm": ("pgm", "PgModesMixin", "Pedretti Gaming", "emulate_pedretti", ("Pedretti Gaming updates", "*.zip;*.code"),
+            "Custom modes that run inside a Pedretti Gaming game: started by its switches, adding points to the "
             "game's own score and lighting its lamps. The game's own modes go on as they were."),
 }
 #: maker key -> the capability that turns its tab on (the P-ROC makers' is ``<key>_modes``)
@@ -50,7 +50,8 @@ NO_CARD = {
             "are for.", "Select card"),
     "cgm": ("No project selected", "Open the Chicago Gaming project to make modes for. Its game is the one these "
             "modes are for.", "Open project"),
-    "pgm": ("No project selected", "Open the Tales of the Arabian Nights project to make modes for.", "Open project"),
+    "pgm": ("No project selected", "Open the Tales of the Arabian Nights or Funhouse 2.0 project to "
+            "make modes for.", "Open project"),
 }
 
 
@@ -174,7 +175,8 @@ def _chicago(cls, SM):
             mk.write_lib(SM.title_dir(label), port, base)
         except mk.Refused as e:
             raise ValueError(str(e)) from None
-        mods.write_try(base, mk.LIB, ["pad_rules.c"], ["include"], port.get("rom", ""))
+        mods.write_try(base, mk.LIB, ["pad_rules.c"], ["include"], port.get("rom", ""),
+                       port.get("build", ""))
         self.window.select_tab("emulate_cgc")
         return bool(emu.launch_file(image, mods_dir=base))
 
@@ -197,6 +199,8 @@ def _pedretti(cls, SM):
                   "try_sub": "these modes in the emulator, without writing an update",
                   "try_note": "It starts the update picked on the Emulate tab. Start a game there and make a mode's "
                               "start shots: its points go on the score, and you hear its sounds and see its lamps."})
+        if self._pgm_label == "FH2":  # parity: its sound board's own Linux is not in its updates
+            b["no_try"] = True
         return b
 
     def build(self):
@@ -209,7 +213,8 @@ def _pedretti(cls, SM):
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
         mk = SM.mk()
         try:
-            mk.check_program(os.path.join(project, *mk.PP.split("/")), SM.load_port(label))
+            port = SM.load_port(label)
+            mk.check_program(os.path.join(project, *port["program"].split("/")), port)
         except (mk.Refused, OSError) as e:
             raise ValueError(str(e)) from None
         msg = "The modes are ready. Write the update to get them onto the machine."
@@ -224,6 +229,9 @@ def _pedretti(cls, SM):
         from . import emulate_pedretti_core as ped
         label = self._pgm_need()
         name = SM.display_name(label)
+        if label == "FH2":      # parity: its sound board's own Linux is not in its updates
+            raise ValueError("The emulator can't run Funhouse 2.0, so its modes can't be tried here. "
+                             "Write puts them into the update")
         emu = self.window.service("emulate_pedretti")
         if emu is None or not hasattr(emu, "launch_file"):
             raise ValueError("the Emulate tab is not in this app")
@@ -253,6 +261,84 @@ def _pedretti(cls, SM):
     cls._pgm_card, cls._pgm_build_state, cls.pgm_build, cls.pgm_try = card, build_state, rpc(build), rpc(try_it)
 
 
+def _dutch(cls, SM):
+    """PAD-2516: Alice's Adventures in Wonderland is a native program whose modes run on the rules engine, so for it
+    the page works from the project, as Pedretti's does: Write puts the modes into the update it builds, and Try it
+    loads them into the picked image's game.  The Big Lebowski keeps the P-ROC way."""
+    orig_card, orig_state, orig_build, orig_try = cls._dpm_card, cls._dpm_build_state, cls.dpm_build, cls.dpm_try
+
+    def ours(self):
+        return _PM.rules_title("dp", self._dpm_label)
+
+    def card(self):
+        project = self.project() or ""
+        return project if project and SM.label_for_card(project) else orig_card(self)
+
+    def build_state(self):
+        if not ours(self):
+            return orig_state(self)
+        project = self.project() or ""
+        return {**(self._dpm_build or {}), "iso": project, "out": "", "in_project": True, "running": False, "busy": False,
+                "install_note": SM.install_note(self._dpm_label),
+                "head": "Put the modes into an update", "sub": "the Write tab does it when it builds the update",
+                "button": "Go to Write", "tip": "Checks the modes and opens the Write tab",
+                "try_sub": "these modes in the emulator, without writing an update",
+                "try_note": "It starts the image picked on the Emulate tab. Start a game there and make a mode's "
+                            "start shots: its points go on the score, and you hear its sounds and see its lamps."}
+
+    def checked(self):
+        """The label, once its modes pass the check."""
+        label = self._dpm_need()
+        _modes, problems = SM.check(label)
+        if problems:
+            raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
+        return label
+
+    def build(self):
+        if not ours(self):
+            return orig_build(self)
+        label = self._dpm_need()
+        project = self.project()
+        if not project or SM.label_for_card(project) != label:
+            raise ValueError("Open the project of %s first" % SM.display_name(label))
+        checked(self)
+        from ..plugins.dp import alice
+        try:
+            alice.check_project(project)
+        except alice.Refused as e:
+            raise ValueError(str(e)) from None
+        msg = "The modes are ready. Write the update to get them onto the machine."
+        self._dpm_build = {"lines": [], "done": True, "ok": True, "msg": msg}
+        self.log("Dutch Pinball modes: " + msg, "info")
+        self._dpm_publish(build=self._dpm_build_state())
+        self.window.select_tab("write")
+
+    def try_it(self):
+        """The picked image in the Emulate tab with these modes in it -> True when the start was handed over."""
+        if not ours(self):
+            return orig_try(self)
+        name = SM.display_name(self._dpm_need())
+        emu = self.window.service("emulate_dp")
+        if emu is None or not hasattr(emu, "launch_modes"):
+            raise ValueError("the Emulate tab is not in this app")
+        image = emu.img_path()
+        if not image or not os.path.isfile(image) or SM.label_for_card(image) != self._dpm_label:
+            raise ValueError("Pick the disk image (.img) of %s on the Emulate tab first" % name)
+        label = checked(self)
+        mk = SM.rules_mk()
+        base = self._dpm_try_base()
+        shutil.rmtree(base, ignore_errors=True)
+        try:
+            mk.data(SM.title_dir(label), SM.load_port(label))       # the rig makes the same library (run_aaiw.sh)
+        except mk.Refused as e:
+            raise ValueError(str(e)) from None
+        shutil.copytree(SM.title_dir(label), base)
+        self.window.select_tab("emulate_dp")
+        return bool(emu.launch_modes(image, base))
+
+    cls._dpm_card, cls._dpm_build_state, cls.dpm_build, cls.dpm_try = card, build_state, rpc(build), rpc(try_it)
+
+
 def _make(key):
     ns, cls, name, _emu, _ft, intro = MAKERS[key]
     g = {"__name__": __name__ + "." + cls, "__package__": __package__, "__file__": __file__,
@@ -261,6 +347,8 @@ def _make(key):
     exec(compile(_rewrite(_source(), key), "<modes_proc %s>" % key, "exec"), g)     # noqa: S102
     out = g[cls]
     out.__module__ = __name__
+    if key == "dp":
+        _dutch(out, g["SM"])
     if key == "cgm":
         _chicago(out, g["SM"])
     if key == "pgm":

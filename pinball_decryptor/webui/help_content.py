@@ -3284,15 +3284,13 @@ HELP_CONTENT = {
         ("What it runs",
          "Runs the real Barrels of Fun game on this PC, in its own window, through its "
          "hardware check into attract. The game is a native Linux program; the "
-         "emulator answers it as the FAST controller, its lighting boards and (Dune, "
-         "Winchester) BoF's mechanism board would.\n\n"
+         "emulator answers it as the machine's own boards would.\n\n"
          "| Game | Runs here |\n"
          "|---|---|\n"
          "| Dune | Yes |\n"
          "| Winchester Mystery House | Yes |\n"
          "| Labyrinth | Yes |\n"
-         "| Bon Jovi | not yet: its .fun is a signed disk image with no board profile. "
-         "Image Info says how an owner can help. |"),
+         "| Bon Jovi | Yes |"),
         ("Getting started", [
             {"flow": [
                 {"icon": "file", "title": "Pick",
@@ -5924,16 +5922,24 @@ def _proc_modes_help(key):
     install = ("**Build** writes the stock game-code file again with your modes in it, under the same name. "
                "Install it the way a stock game-code update installs: on a USB stick in the machine."
                if key == "ap" else
-               "**Build** makes a folder of your modes. On the Multi-boot tab, choose it in the Custom modes row and "
-               "write the card: the game plays your modes from its next start.")
+               "**The Big Lebowski:** **Build** makes a folder of your modes. On the Multi-boot tab, choose it in the "
+               "Custom modes row and write the card: the game plays your modes from its next start.\n\n"
+               "**Alice's Adventures in Wonderland:** build an update on the Write tab. It holds your modes and the files "
+               "you changed. Put it on a USB stick, plug the stick into the machine and switch the machine on. When the "
+               "update is done, switch it off and on once more.")
     return [
         ("What it's for", [
             "Make modes of your own for a %s game. A mode runs inside the game. The game's own switches start "
             "it, and its shots score through the game's own scoring. The game's own sounds announce it. A panel "
-            "in the game's fonts shows its title, its total and its time left over the game's screen. "
-            "The game's own modes and multiballs wait while yours runs and can start again when it ends. "
-            "The row **The game's own modes** on the form changes that. "
-            "The game's own modes can be changed too." % name,
+            "%sshows its title, its total and its time left over the game's screen. " % (
+                name, "in the game's fonts " if key == "ap" else "") + (
+                "The game's own modes and multiballs wait while yours runs and can start again when it ends. "
+                "The row **The game's own modes** on the form changes that. "
+                "The game's own modes can be changed too." if key == "ap" else
+                "On The Big Lebowski, the game's own modes and multiballs wait while yours runs and can start again "
+                "when it ends. The row **The game's own modes** on the form changes that. The Big Lebowski's own "
+                "modes can be changed too. On Alice's Adventures in Wonderland, the game's own modes go on as they "
+                "were."),
         ]),
         ("Which games", lambda: _proc_modes_games(key)),
         ("Making a mode", [
@@ -5963,7 +5969,9 @@ def _proc_modes_help(key):
             "**Try it** starts the stock update in the Emulate tab with your modes in it, without building "
             "anything. Start a game there and make a mode's start shots.",
             install,
-            "To take the modes out, install the stock update again.",
+            "To take the modes out, install the stock update again." + (
+                "" if key == "ap" else " On Alice's Adventures in Wonderland, remove them on the Modes tab and install "
+                "a new update from the Write tab."),
         ]),
     ]
 
@@ -5984,7 +5992,7 @@ BOF_MODES_HELP = [
         "and coils go with it. A panel over the game's screen shows its title, its total and its time left. "
         "The game's own modes and multiballs wait while yours runs and can start again when it ends. "
         "The row **The game's own modes** on the form changes that. "
-        "The game's own modes can be changed too.",
+        "The game's own modes can be changed too. On Bon Jovi, they go on as they were.",
     ]),
     ("Which games", lambda: _bof_modes_games()),
     ("Making a mode", [
@@ -6011,6 +6019,8 @@ BOF_MODES_HELP = [
         "from a USB stick, like any other. To take the modes out again, install the stock update.",
         "On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as "
         "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start.",
+        "On Bon Jovi, your modes play in the emulator only. Its updates are signed by Barrels of Fun, so PAD "
+        "can't build one with your modes in it.",
     ]),
 ]
 
@@ -6137,18 +6147,19 @@ CGC_MODES_HELP = [
         "some coils. The game's own modes go on as they were.",
     ]),
     ("Which games", [
-        "Medieval Madness, Attack From Mars, Monster Bash and Cactus Canyon 1.1.3. Pulp Fiction and other "
-        "versions of Cactus Canyon can't take modes. The game is the one in the selected project.",
+        "Medieval Madness, Attack From Mars, Monster Bash, Cactus Canyon 1.1.3 and 1.1.7, and Pulp Fiction "
+        "1.0.2 and 1.0.4. Other versions of the last two can't take modes. The game is the one in the selected "
+        "project.",
     ]),
     ("Making a mode", [
         "Your modes are on the left. **New mode** starts one with the form. Switches and coils are picked from "
         "the game's own list.",
-        "Lamps are picked by number, from Lamp 11 to Lamp 88, because the game names none. Cactus Canyon does "
-        "name its lamps, so there you pick them by name. Sounds are the game's own, picked by number.",
+        "Lamps are picked by number, from Lamp 11 to Lamp 88, because the game names none. Cactus Canyon "
+        "and Pulp Fiction do name their lamps, so there you pick them by name. Sounds are the game's own, picked by number.",
         "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
         "what it scores. **Seconds** is how long it runs (0: until the ball ends).",
-        "Ball save and a panel on the display are not on these games. A mode that starts by itself with the "
-        "ball works on Cactus Canyon only. The form leaves out what the game can't do, and **Check** says so if a "
+        "A panel on the display is not on these games. Ball save works on Pulp Fiction only. A mode that starts "
+        "by itself with the ball works on Cactus Canyon and Pulp Fiction. The form leaves out what the game can't do, and **Check** says so if a "
         "mode asks for it.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
@@ -6165,29 +6176,33 @@ CGC_MODES_HELP = [
 ]
 
 
-#: PAD-2384: the Modes tab on Tales of the Arabian Nights (webui/modes_proc.py)
+#: PAD-2384, PAD-2516: the Modes tab on Pedretti's two games (webui/modes_proc.py)
 PEDRETTI_MODES_HELP = [
     ("What it's for", [
-        "Make modes of your own for Tales of the Arabian Nights. A mode runs inside the game program. The game's "
+        "Make modes of your own for Tales of the Arabian Nights or Funhouse 2.0. A mode runs inside the game program. The game's "
         "own switches start it, and its shots add points to the game's own score. It can light lamps and fire "
         "some coils. The game's own modes go on as they were.",
     ]),
     ("Which games", [
-        "Tales of the Arabian Nights Remake, version 0.992. Other versions can't take modes, and neither can "
-        "Funhouse 2.0.",
+        "Tales of the Arabian Nights Remake, version 0.992.",
+        "Funhouse 2.0, versions 1.0 and 1.0.10. The modes run in the 2.0 game, not in the classic one.",
+        "Other versions can't take modes.",
     ]),
     ("Making a mode", [
         "Your modes are on the left. **New mode** starts one with the form. Switches, lamps and coils are picked "
-        "by name. Sounds are the game's own, picked by number.",
+        "by name. Sounds are the game's own, picked from a list.",
         "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
         "what it scores. **Seconds** is how long it runs (0: until the ball ends).",
-        "A mode's sound doesn't play while the game plays a more important one.",
-        "Ball save and a panel on the display are not on this game. The form leaves them out, and **Check** says "
-        "so if a mode asks for one.",
+        "On Tales of the Arabian Nights a mode's sound doesn't play while the game plays a more important one.",
+        "On Funhouse 2.0 the mode's title shows on the game's screen when it starts, with its seconds, and again "
+        "when it ends, with its total. A mode can also save the ball.",
+        "Tales of the Arabian Nights has no ball save and no panel on the display. The form leaves them out, and "
+        "**Check** says so if a mode asks for one.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
     ("Putting them on the machine", [
         "The Write tab puts your modes into the update it builds. Install that update from a USB drive.",
+        "**Try it** runs Tales of the Arabian Nights in the emulator. The emulator can't run Funhouse 2.0.",
         "To take the modes out, delete them and write the update again, or install the official update.",
     ]),
 ]

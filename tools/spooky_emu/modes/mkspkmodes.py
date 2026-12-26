@@ -634,7 +634,9 @@ def _not_here(k, port, v=""):
         if port.get("screen") == "unity_player":
             return ("video_mode is not on %s: its screen is a separate player the game sends commands to, so a "
                     "video mode cannot be drawn on it" % t)
-        return "video_mode is not on %s yet: its runtime does not play video modes" % t
+        if (port or {}).get("game") == "bonjovi":      # PAD-2516
+            return "video_mode is not on %s: its boards fire coils by themselves, so the ball can't be held still" % t
+        return "video_mode is not on %s: its runtime does not play video modes" % t
     if k == "start_hold":
         return ("start_hold is not on %s: holding its Start button does not play a game of a mode "
                 "it can be given; start, start_on, start_after, start_score or start_combo can start "

@@ -15,7 +15,7 @@ from pinball_decryptor.core import padrules as R
 from pinball_decryptor.plugins import title_store as TS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CGC = ("MM", "AFM", "MB", "CC")
+CGC = ("MM", "AFM", "MB", "CC", "CC117")
 ALL = "handicap = 1 0 0 -2\ndifficulty = medium\ncoop = on\n"
 RUSH = ("name = Rush\ntitle = SHOT RUSH\nstart = %s\nstart_count = 2\nshots = %s\npoints = 250000\nseconds = 20\n"
         "complete = 4\ncomplete_points = 2000000\n")

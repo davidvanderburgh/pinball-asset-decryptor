@@ -187,10 +187,10 @@ CANNOT = {
     # Total Nuclear Annihilation's updates are locked with a key PAD doesn't have, so PAD can't build one.
     'spooky-tna': ("Remote access can't go on %(game)s. Its updates are locked with a key PAD doesn't have, so "
                    "PAD can't build an update for it."),
-    # Alice's Adventures in Wonderland comes only as a whole-disk installer (a Clonezilla image), with no game
-    # update that could carry PAD's files onto a machine already set up.
-    'dp-aaiw': ("Remote access can't go on Alice's Adventures in Wonderland. It has no game update, only an "
-                "installer that wipes the machine's disk, so there is nothing PAD could add it to."),
+    # Alice's Adventures in Wonderland: its update (plugins/dp/alice.py) copies files onto the machine, but no server
+    # has been made for its system.
+    'dp-aaiw': ("Remote access can't go on Alice's Adventures in Wonderland. PAD has no server made for this "
+                "machine's system."),
     # Lyman Sheats' Cactus Canyon 1.1.7 is a small buildroot system booted straight from its card: neither the
     # init.sh of CGC's Debian games nor Pulp Fiction's upstart (core/ssh_cgc.py system_of).
     'cgc-cc117': ("Remote access can't go on Cactus Canyon 1.1.7. It runs on a different system than CGC's own "

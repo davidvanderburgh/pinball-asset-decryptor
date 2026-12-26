@@ -15,7 +15,7 @@ The game DB ([games.py:15](../../pinball_decryptor/plugins/dp/games.py#L15)) def
 | key | display | format | supported? | write? | notes |
 |-----|---------|--------|------------|--------|-------|
 | `tbl` | The Big Lebowski | plain `.zip` (`pyprocgame` build; `.wav` + `.cdmd`) | yes | **yes** — rebuild update `.zip` | `format: "zip"`, `asset_root: "assets"` ([games.py:16](../../pinball_decryptor/plugins/dp/games.py#L16)). Full delta/`.cdmd`/chain-delta support |
-| `aaiw` | Alice's Adventures in Wonderland | Clonezilla `.img` (partclone-v2 + zstd, ext4) | yes (extract) | **no** — edit-in-place only | `format: "clonezilla_img"`, asset subtree `/opt/assets/alice` ([games.py:24](../../pinball_decryptor/plugins/dp/games.py#L24)). Re-imaging the SSD to install mods is not supported ([pipeline.py:237](../../pinball_decryptor/plugins/dp/pipeline.py#L237)) |
+| `aaiw` | Alice's Adventures in Wonderland | Clonezilla `.img` (partclone-v2 + zstd, ext4) | yes (extract) | **yes** — builds a USB update `.zip` | `format: "clonezilla_img"`, asset subtree `/opt/assets/alice` ([games.py:24](../../pinball_decryptor/plugins/dp/games.py#L24)). Write makes `update/pinball/...` for the machine's own `/opt/update.sh` (`plugins/dp/alice.py`) |
 
 Both games are *also* reachable through the Direct-SSD path (which auto-detects which game the mounted partition holds — [ssd.py:99](../../pinball_decryptor/plugins/dp/ssd.py#L99)).
 
@@ -31,7 +31,7 @@ Declared at [manufacturer.py:21](../../pinball_decryptor/plugins/dp/manufacturer
 | flag | value | meaning |
 |------|-------|---------|
 | `extract` | True | TBL unzip + cdmd decode; AAIW image reconstruction |
-| `write` | True | Rebuild a TBL update `.zip` (TBL-only; AAIW write raises) |
+| `write` | True | Rebuild a TBL update `.zip`; build an AAIW update `.zip` from the changed files and custom modes |
 | `modpack` | True | Standard changed-vs-baseline mod-pack export/import (core feature, baseline is `.checksums.md5`) |
 | `apply_delta` | True | Overlay a single TBL delta `.zip` onto an extracted assets folder ([pipeline.py:571](../../pinball_decryptor/plugins/dp/pipeline.py#L571)) |
 | `decode_dmd` | True | Optional video-processing toggle on Extract. For TBL: a dot-matrix shader on the decoded `.cdmd` videos. For AAIW: ProRes `.mov` → `.mp4` convert (the *same* checkbox, relabelled per game) |
@@ -148,7 +148,7 @@ Some files (notably bitmap fonts under `fonts/`) reuse the `.cdmd` extension but
    - **WSL fallback** (`_extract_via_wsl` — [aaiw.py:201](../../pinball_decryptor/plugins/dp/aaiw.py#L201)): loop-mount the carrier partition at `find_ext_partition()`'s byte offset (read-only); `cat` the `.zst` through `partclone.restore_zst_fileobj()` to a raw image; loop-mount that ext4; `tar cf - -C <mount>/opt/assets/alice .` streamed and extracted with `safe_member()` guarding traversal. Mounts/unmounts via the executor; cleanup in `finally`.
    - **7-Zip→WSL recovery:** if the 7-Zip path raises and WSL *is* available, partial output is cleared and the WSL path retries ([aaiw.py:386](../../pinball_decryptor/plugins/dp/aaiw.py#L386)). If 7-Zip is the *only* tool and it fails, the error propagates.
 3. **Phase 2 — Decode (optional)** ([pipeline.py:219](../../pinball_decryptor/plugins/dp/pipeline.py#L219)). Only if `convert_video` (the relabelled `decode_dmd` toggle): `aaiw.convert_movs_to_mp4()` transcodes every `.mov` (Apple ProRes, used for alpha video, which most Windows players can't open) to H.264 `.mp4` via ffmpeg, padding to even dims, then deletes the `.mov` ([aaiw.py:306](../../pinball_decryptor/plugins/dp/aaiw.py#L306)). No ffmpeg → warning, files left as-is.
-4. **Phase 3 — Finalize** ([pipeline.py:228](../../pinball_decryptor/plugins/dp/pipeline.py#L228)). `generate_checksums()` over the output (baseline for Replace-Audio / mod-pack diffing). Success message explicitly states re-imaging the SSD is not supported — **edit-in-place only**.
+4. **Phase 3 — Finalize** ([pipeline.py:228](../../pinball_decryptor/plugins/dp/pipeline.py#L228)). `generate_checksums()` over the output (baseline for Replace-Audio / mod-pack diffing). The game program and start script are kept in the project's `opt/` for custom modes.
 
 **Output layout:** `output_dir/<contents of /opt/assets/alice>` (flat copy of the subtree's children) + `.checksums.md5`. No version folder, no BUILD_META.
 
@@ -158,7 +158,7 @@ Some files (notably bitmap fonts under `fonts/`) reuse the `.cdmd` extension but
 
 **TBL only.** `TblWritePipeline._run()` rebuilds a TBL update `.zip`, swapping in modified files ([pipeline.py:351](../../pinball_decryptor/plugins/dp/pipeline.py#L351)):
 
-1. **Detect** ([pipeline.py:352](../../pinball_decryptor/plugins/dp/pipeline.py#L352)). The original must be a TBL zip — if not, raise with an explicit message that AAIW SSD re-imaging is out of scope ([pipeline.py:357](../../pinball_decryptor/plugins/dp/pipeline.py#L357)). Assets folder must exist.
+1. **Detect** ([pipeline.py:352](../../pinball_decryptor/plugins/dp/pipeline.py#L352)). The original must be a TBL zip — if not, raise. Assets folder must exist.
 2. **Scan** ([pipeline.py:365](../../pinball_decryptor/plugins/dp/pipeline.py#L365)). Read the `.checksums.md5` baseline; a file is "changed" iff its current MD5 differs from the baseline. No baseline → error ("Run Extract first"). No changes → output rebuilds the original verbatim.
 3. **Repack** ([pipeline.py:388](../../pinball_decryptor/plugins/dp/pipeline.py#L388)).
    - **Version labelling** ([pipeline.py:389](../../pinball_decryptor/plugins/dp/pipeline.py#L389)): `base_version = top_version(original namelist)`. Read `.dp_build.json` → `merged_version` (else base) and `compatible_bases`. `target_version = bump_version(merged_version)` — **one newer than the merged version**, so the machine's USB-update gate accepts it. The compat list is logged as "Installs onto machines running: …".
@@ -167,7 +167,7 @@ Some files (notably bitmap fonts under `fonts/`) reuse the `.cdmd` extension but
 
 **Apply-Delta overlay** (separate from chain-on-extract): `apply_delta()` overlays *one* delta `.zip` onto an already-extracted assets folder ([pipeline.py:571](../../pinball_decryptor/plugins/dp/pipeline.py#L571)). It validates compatibility (the delta's `compat` list must include the extracted base) and remaps the delta's version prefix onto the base. See [Mod Pack / delta](#mod-pack--delta).
 
-**AAIW write is NOT supported.** There is no AAIW write pipeline; `make_write_pipeline()` always returns `TblWritePipeline` ([manufacturer.py:111](../../pinball_decryptor/plugins/dp/manufacturer.py#L111)), and that pipeline rejects non-TBL input. AAIW mods are edit-in-place (or pushed via Direct-SSD write, which copies loose files but does not re-image).
+**AAIW write** (`plugins/dp/alice.py`, PAD-2516). `make_write_pipeline()` picks `AliceWritePipeline` for an AAIW image or project. The machine's start script runs `/opt/update.sh`, which unpacks the last `*.zip` on the stick and copies `update/pinball/*` over `/opt`; nothing is signed. The zip holds the changed assets, `run.sh`, and with custom modes `pad_rules.so` (loaded by `LD_PRELOAD` in `run.sh`, from the next power-up on). ProRes movies that Extract turned into MP4 are left out.
 
 ---
 
@@ -194,7 +194,7 @@ Some files (notably bitmap fonts under `fonts/`) reuse the `.cdmd` extension but
 DP audio is loose, uncompressed-container `.wav`/`.ogg`, so `capabilities.replace_audio = True` and `audio_slot_dirs()` is **not** overridden — the Replace-Audio tab does a **whole-tree scan** of the extract output (registry default returns None → scan everything — [registry.py:283](../../pinball_decryptor/core/registry.py#L283)). Assigned replacements are format-matched and staged over the extracted files; the normal TBL Write pipeline then repacks them (and `_find_extra_files` appends any brand-new audio not in the original zip).
 
 - **TBL:** `.wav` audio under `<version>/assets/` (e.g. `assets/sound/*.wav`, and `<name>.wav` siblings beside `.cdmd` clips for A/V sync) ([games.py:5](../../pinball_decryptor/plugins/dp/games.py#L5), [cdmd.py:192](../../pinball_decryptor/plugins/dp/cdmd.py#L192)).
-- **AAIW:** `.wav` (plus `.mp4`/`.mov`/`.png`) under `/opt/assets/alice` ([games.py:9](../../pinball_decryptor/plugins/dp/games.py#L9)). Replace-Audio can edit these in place, but there is no AAIW write-back to the image — only Direct-SSD write reaches the real machine.
+- **AAIW:** `.wav` (plus `.mp4`/`.mov`/`.png`) under `/opt/assets/alice` ([games.py:9](../../pinball_decryptor/plugins/dp/games.py#L9)). Changed files go back on the machine with Write (a USB update) or Direct-SSD.
 
 ---
 

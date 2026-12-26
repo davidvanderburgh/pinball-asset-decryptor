@@ -100,8 +100,9 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
               "ports_dir": "tools/bof_emu/modes/ports", "blocks_ok": True,
               "intro": "Custom modes that run inside a Barrels of Fun game. Its own switches start them, its own "
                        "scoring pays them, and its own callouts, lamps and coils go with them. A panel over the "
-                       "game's screen shows the mode. "
-                       "The game's own modes wait until yours ends, and can be changed too.",
+                       "game's screen shows the mode. " + (
+                           "The game's own modes go on as they were." if port.get("game") == "bonjovi" else
+                           "The game's own modes wait until yours ends, and can be changed too."),
               "build_head": "the folder with the mode runtime and these modes, for the Multi-boot card",
               "build_tip": "Writes the folder: it takes a second",
               "groups": [{"title": g, "keys": list(ks)} for g, ks in BM.form_groups(port) if ks],

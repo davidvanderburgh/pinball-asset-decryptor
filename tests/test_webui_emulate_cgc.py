@@ -269,7 +269,6 @@ def test_pulp_fiction_says_what_its_picture_is(rig, tmp_path):
         w.window.cgc_emulate_file_var.set(_image(tmp_path, "PulpFiction102Installer.img"))
         svc._apply({"wsl": "1", "running": "0"})
         assert "service monitor" in w.state(NS)["title_note"]
-        assert "Try it" in w.state(NS)["title_note"]
         svc._apply(dict(RUNNING))                  # another game is running
         assert w.state(NS)["title_note"] == ""
 

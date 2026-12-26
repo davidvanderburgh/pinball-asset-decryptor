@@ -698,8 +698,8 @@ CANT = [
      "a Spike 3 game's sounds are plain samples, so there is no slow decoding to save"),
     ("Fast multi-boot build and update", {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)"),
     ("Random clips", {"Pedretti"},
-     "Funhouse 2.0 has clips but runs no modes of ours to pick one, and Tales of the Arabian Nights runs our modes "
-     "but has no clips"),
+     "a mode on Funhouse 2.0 has no way to start one of the game's clips, and Tales of the Arabian Nights has no "
+     "clips"),
     ("Fan out", {"JJP", "PB", "Pedretti", "DP"}, "there is no layout file to take apart, so these have no Scenes tab"),
     ("Build for a bigger SD card", {"AP", "BoF", "DP", "JJP", "PB", "Pedretti"}, _NO_CARD),
 ] + [

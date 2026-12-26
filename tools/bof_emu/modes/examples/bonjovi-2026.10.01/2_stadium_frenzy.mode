@@ -1,0 +1,16 @@
+name = Stadium Frenzy
+title = STADIUM FRENZY
+start = target1 target2 target3
+start_count = 3
+shots = ramp_right_made orbit_top_left orbit_top_right
+points = 500000
+seconds = 40
+complete = 4
+complete_points = 3000000
+sound_start = opening_cheer
+sound_shot = tcheer2
+sound_complete = gina_jackpot
+coil_start = KNOCKER
+coil_shot = SHAKER
+ball_save = 10
+add_ball = spinner_cheer 1

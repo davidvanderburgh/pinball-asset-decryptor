@@ -1,0 +1,13 @@
+name = Jet Fever
+title = JET FEVER
+start = left_gangway_rollunder
+start_count = 2
+shots = left_jet right_jet lower_jet
+points = 100000
+seconds = 20
+complete = 10
+complete_points = 2000000
+sound_start = step_hit_lit
+ball_save = 10
+lamps = upper_jet_bumper lower_jet_bumper upper_right_jet_bumper
+lamp_pattern = chase

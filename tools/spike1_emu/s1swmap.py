@@ -82,6 +82,9 @@ class NotReady(Exception):
     Separate from a hard failure so ``--wait`` knows to look again."""
 
 
+# what ps calls the guest: an early card's program (Transformers The Pin) is
+# ``gamer``, and binfmt names the process after the file it runs.
+GUEST_COMMS = ("game", "gamer")
 PROC = "/proc"          # overridden in tests
 
 
@@ -102,7 +105,7 @@ def game_pid(work):
                          stdout=subprocess.PIPE, check=True).stdout.decode()
     for line in out.splitlines()[1:]:
         parts = line.split()
-        if len(parts) >= 2 and parts[1] == "game" and _owns(int(parts[0]), work):
+        if len(parts) >= 2 and parts[1] in GUEST_COMMS and _owns(int(parts[0]), work):
             return int(parts[0])
     raise NotReady("no guest (comm=game) for %s — is the rig running?" % work)
 
@@ -179,7 +182,9 @@ def find_registry(g, lit):
 
 class Guest:
     def __init__(self, pid):
-        self.f = open("/proc/%d/mem" % pid, "rb")
+        # unbuffered: a buffered file hands back the old bytes when one
+        # place is read twice
+        self.f = open("/proc/%d/mem" % pid, "rb", buffering=0)
 
     def read(self, addr, n):
         self.f.seek(addr + GUEST_BASE)

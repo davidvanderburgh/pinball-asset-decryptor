@@ -44,10 +44,15 @@ else
     rigboard_visible() { echo "${PAD_VISIBLE:-1}"; }
 fi
 
-# The game's state word (pin 1.0.2: 0x4503b4): 1 attract, 2 a game,
-# 4 a start waiting on a ball search.  Read through peek.py.
-CGCPF_STATE_ADDR=0x4503b4
-CGCPF_CREDITS_ADDR=0x44c208
+# The game's state word (1 attract, 2 a game, 4 a start waiting on a ball
+# search) and its credits, read through peek.py.  Which build runs is told by
+# the cabinet hook pfshim.c found its place for: 0x5a44c is pin 1.0.4's.
+cgcpf_state() {
+    if grep -q '^hook 0x5a44c ->' "$CGCPF_RIG/io/shim.log" 2>/dev/null; then cgcpf_peek 0x45ab18; else cgcpf_peek 0x4503b4; fi
+}
+cgcpf_credits() {
+    if grep -q '^hook 0x5a44c ->' "$CGCPF_RIG/io/shim.log" 2>/dev/null; then cgcpf_peek 0x456970; else cgcpf_peek 0x44c208; fi
+}
 
 cgcpf_game_pid() { cat "$CGCPF_RIG/game.pid" 2>/dev/null; }
 cgcpf_game_alive() {

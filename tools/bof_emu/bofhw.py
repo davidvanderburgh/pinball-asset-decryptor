@@ -80,6 +80,7 @@ import sys
 import time
 
 NET, EXP, BICS, AUDIO = "net", "exp", "bics", "audio"
+BICS_AFTER_S = 0.5      # a BICS ID: asked before SA: is answered this long after it
 
 # Dune's ports; a profile without "ports" gets these.  The game matches FAST
 # ports on desc containing "FAST Pinball" (desc = "<manufacturer> <product>
@@ -195,6 +196,7 @@ class Emulator:
                        "hardware_connected": False}
         self.timers = []
         self.seq = 0
+        self.bics_waiting = []      # ID: asked before the game read the switches
         motors = profile.get("bics", {}).get("motors", {})
         self.bics = {"offsets": {m: list(v) for m, v in motors.items()},
                      "pos": {m: v[0] for m, v in motors.items()}}
@@ -416,6 +418,9 @@ class Emulator:
             self.status["hardware_connected"] = True
             self.send(NET, "SA:%02X,%s\r" % (NUM_SWITCH_BYTES * 8,
                                              self.switch_bytes_hex()))
+            waiting, self.bics_waiting = self.bics_waiting, []
+            for asked in waiting:
+                self.after(BICS_AFTER_S, self.answer_bics, asked)
         elif cmd == "SL":
             parts = arg.split(",")
             try:
@@ -522,6 +527,15 @@ class Emulator:
         if ":" not in line and not line.endswith("?"):
             return
         self.log("BICS <- %s" % line)
+        if line.startswith("ID") and not self.status["hardware_connected"]:
+            # Dune looks for this board on a thread of its own. An answer that comes before the game has read the
+            # switches (SA:) leaves it waiting for good: high voltage off, no switch heard (2 boots of 13, PAD-2376).
+            # The Arduino of a real machine is slower to wake, so the answer waits for the switches here.
+            self.bics_waiting.append(line)
+            return
+        self.answer_bics(line)
+
+    def answer_bics(self, line):
         dialect = self.profile.get("bics", {})
         reply = dialect.get("replies", {}).get(line)
         if reply is None:

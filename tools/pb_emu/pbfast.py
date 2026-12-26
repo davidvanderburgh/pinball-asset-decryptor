@@ -48,6 +48,7 @@ import os
 import select
 import signal
 import socket
+import sys
 import time
 
 NET, EXP = "net", "exp"

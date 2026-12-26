@@ -144,7 +144,8 @@ def _has_symbols(blob):
 CONF_MARK = "# PAD video mode (PAD-1677)"
 #: custom rule modes (PAD-2032, tools/pb_modes/mkpbmodes.py): the same runtime reads them from the same folder
 MODES_CFG = "padmodes.cfg"
-_SKIP = ("padvm.log", "padvm.shared", "padmodes.shared", ".start", ".replay", ".inputs", ".holds", ".go")
+_SKIP = ("padvm.log", "padvm.shared", "padmodes.shared", ".start", ".replay", ".inputs", ".holds", ".go",
+         "pad_input_trace", "pad_input_trace.1", "no_input_trace")
 
 
 def _vm_names(vm_dir):

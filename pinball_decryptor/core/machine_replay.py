@@ -57,7 +57,7 @@ MODE_LINE = re.compile(r"^\[mode\] (\d+) ms (.*)$")
 #: Spooky: what the runtime puts on the USB stick at a game's end, in pad_logs/ (PAD-1806)
 SPOOKY_DIR = "pad_logs"
 SPOOKY_TRACES = ("pad_input_trace.1", "pad_input_trace")
-SPOOKY_MODE_LOGS = ("pad_modes.log", "padunity.log", "padmodes.log")
+SPOOKY_MODE_LOGS = ("pad_modes.log", "padunity.log", "padmodes.log", "padvm.log")
 #: the stick's settings/<name> and where it lives under the game's /game
 SPOOKY_SETTINGS = {"config": "code/config", "audits": "audits", "game_settings": "game_settings",
                    "user": "@user",   # @user: a Godot game's user:// files, by its folder name (GDToons/...)
@@ -500,6 +500,22 @@ UPDATE_NAMES = {"galactic_tank_force": ("tank", "galactictank"), "legends_of_val
                 "oktoberfest": ("okto",), "labyrinth": ("lab",), "big_lebowski": ("tbl", "lebowski")}
 
 
+#: Pinball Brothers' update files: Alien's and ABBA's are ``pbap`` and the version's digits (``pbap412.upd``), Queen's
+#: ``pbq0210G.upd`` is 2.1G, Predator's names the game
+PB_UPDATE_NAMES = {"alien": r"(?:pbap|alien\D*)", "abba": r"(?:pbap|abba\D*)", "queen": r"(?:pbq|queen\D*)",
+                   "predator": r"predator\D*"}
+
+
+def _is_pb_update(game, name):
+    """Whether *name* is the update that put *game*'s version on a Pinball Brothers machine."""
+    m = re.match(r"([0-9.]+)([a-z]?)$", str(game.version).lower())
+    if game.title not in PB_UPDATE_NAMES or not m:
+        return False
+    digits = r"[_.]?".join(re.sub(r"[^0-9]", "", m.group(1)))
+    return bool(re.search(PB_UPDATE_NAMES[game.title] + "0*" + digits + r"(?:[_.]?0)*" + m.group(2) +
+                          r"(?=$|[^0-9a-z_.])", os.path.splitext(name.lower())[0]))
+
+
 def logged_update_candidates(game, also=()):
     """The updates among *also* that are *game*'s title and version, for one of LOGGED_MAKERS (PAD-2376). Barrels of
     Fun's name no version (``dune.fun``): the title's is offered, one that names the version first."""
@@ -509,6 +525,10 @@ def logged_update_candidates(game, also=()):
     names = {squash(game.title)} | set(UPDATE_NAMES.get(game.title, ()))
     sure, maybe = [], []
     for p in dict.fromkeys(p for p in also if p and os.path.exists(p)):
+        if game.maker == "pb":
+            if _is_pb_update(game, os.path.basename(str(p))):
+                sure.append(p)
+            continue
         base = squash(os.path.basename(str(p)))
         if not any(base.startswith(n) for n in names):
             continue

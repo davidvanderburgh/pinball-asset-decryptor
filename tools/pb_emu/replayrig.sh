@@ -2,7 +2,7 @@
 # what each function is for. Predator runs on this rig (its FAST boards); a game whose trace says `pb io` - Alien,
 # Queen, ABBA - runs on PB's own board: ../pbio_emu/replayrig.sh.
 AT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-if [ "$(j runtime)" = io ]; then
+if [ "$(j machine.runtime)" = io ]; then
     . "$AT/../pbio_emu/replayrig.sh"
 else
 . "$AT/pbpath.sh"

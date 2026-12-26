@@ -155,7 +155,8 @@ v=$(head -n 1 /jjpe/gen1/padmodes/version.txt 2>/dev/null); [ -d /jjpe/gen1/padm
 #: by /etc/init.d/S02pinprog (pinprog, the rules, logs to /mnt/log, a partition of its own) and S11vidprog (vidprog,
 #: the display); its settings, audits and high scores are in the game folder's nvram/
 PB_LOG_LIST = (PB_GAMEDIR + '; for f in /mnt/log/*.log* /var/log/messages /var/log/messages.0 /var/log/vidprog.log '
-               '/var/log/Xorg.0.log /etc/pinball.conf; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+               '/var/log/Xorg.0.log /etc/pinball.conf "$G"/pad/vm/padvm.log "$G"/pad/vm/pad_input_trace* '
+               '$(find "$G"/pad/vm/pad_game_settings -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
 PB_REPORT = PB_GAMEDIR + r'''
 echo "== when"; date; uptime
 echo "== versions"; echo "game $(basename "$G")"; grep PRETTY_NAME /etc/os-release; uname -r; cat /etc/hostname 2>/dev/null; cat /etc/pinball.conf 2>/dev/null
@@ -182,6 +183,7 @@ PB_README = ('Logs from a Pinball Brothers machine, collected by Pinball Asset D
              'report.txt          the machine at that moment: versions, disk space, processes, network\n'
              'mnt/log/*.log       the game\'s own logs (pinprog.log is what the rules program prints)\n'
              'var/log/...         the system log and the display program\'s log\n'
+             'game/.../pad/vm/    the last games PAD\'s modes recorded (pad_input_trace), for a replay on the emulator\n'
              'dmesg.txt           the kernel log since the machine was switched on\n'
              'nvram.tar           the game\'s settings, audits and high scores (the game folder\'s nvram)\n\n'
              'It names your network and the machine\'s addresses. It holds no password.\n'

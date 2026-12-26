@@ -53,21 +53,50 @@ sleep 900
 tick 1 0 0 1 1 1
 tick 0 0 0 1 1 1
 sleep 1200
+""",
+    "proc": """start
+balls 1
+sleep 500
+play se_shoot_for_it
+sleep 700
+voice se_jackpot_shout
+play se_jackpot_shout
+sleep 1300
+balls 2
+sleep 1100
+balls 1
+sleep 900
+tilt
+sleep 900
+ballend
+over
+sleep 1200
 """}
 
+#: enough of a game to show no light was armed
+QUIET = {"jjp": "start\nattract\n", "pb": "tick 0 0 0 0 0 0\n", "proc": "start\nover\n"}
 
-@pytest.fixture(scope="module", params=sorted(STORY))
-def machine(request, tmp_path_factory):
-    key = request.param
-    d = tmp_path_factory.mktemp(key)
+
+def _command(key, d):
+    """The harness of a runtime, built if it is C."""
+    if key == "proc":
+        return [sys.executable, os.path.join(HERE, "proc_feed_harness.py")]
     subprocess.run(["gcc", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-unused-parameter",
                     "-fsanitize=address,undefined", "-fno-sanitize-recover", "-o", str(d / "h"),
                     os.path.join(HERE, key + "_feed_harness.c"), "-lpthread"], check=True)
+    return [str(d / "h")]
+
+
+@pytest.fixture(scope="module", params=[pytest.param(k, marks=needs_gcc if k in ("jjp", "pb") else ()) for k in sorted(STORY)])
+def machine(request, tmp_path_factory):
+    key = request.param
+    d = tmp_path_factory.mktemp(key)
+    cmd = _command(key, d)
 
     def run(cfg, story=None):
         (d / "scorefeed.cfg").write_text(cfg)
         (d / "s.txt").write_text(story or STORY[key])
-        p = subprocess.run([str(d / "h"), str(d), str(d / "s.txt")], capture_output=True, text=True, timeout=90,
+        p = subprocess.run(cmd + [str(d), str(d / "s.txt")], capture_output=True, text=True, timeout=90,
                            env=dict(os.environ, PADVM_DIR=str(d), ASAN_OPTIONS="detect_leaks=0"))
         assert p.returncode == 0, p.stdout + p.stderr
         return p.stdout + p.stderr
@@ -85,7 +114,6 @@ def _looks(w):
     return [(b.get("bri"), b["seg"][0].get("fx")) for _t, b, _s in w.changes if "seg" in b]
 
 
-@needs_gcc
 @pytest.mark.parametrize("head", [("off",), ()])
 def test_a_whole_game_with_no_score_feed(machine, head):
     s = Wled().start()
@@ -101,7 +129,6 @@ def test_a_whole_game_with_no_score_feed(machine, head):
         s.stop()
 
 
-@needs_gcc
 def test_a_dead_light_holds_nothing_up(machine):
     s = Wled().start()
     try:
@@ -111,7 +138,6 @@ def test_a_dead_light_holds_nothing_up(machine):
         s.stop()
 
 
-@needs_gcc
 def test_a_cfg_without_lights_starts_none(machine):
     assert "room lights" not in machine("feed http://127.0.0.1:1/s\njackpot sound se_jackpot_shout\n",
-                                        "start\nattract\n" if machine.key == "jjp" else "tick 0 0 0 0 0 0\n")
+                                        QUIET[machine.key])

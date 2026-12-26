@@ -133,6 +133,21 @@ except (ImportError, ValueError):
             _spec = importlib.util.spec_from_file_location("padapiav", _pa)
             AV = importlib.util.module_from_spec(_spec)
             _spec.loader.exec_module(AV)
+try:                                    # PAD-2529: room lights (padlights_proc.py)
+    from . import padlights_proc as RL
+except (ImportError, ValueError):
+    try:
+        import padlights_proc as RL
+    except ImportError:
+        _pl = os.path.join(_HERE, "padlights_proc.py")
+        if sys.version_info[0] < 3:
+            import imp
+            RL = imp.load_source("padlights_proc", _pl)
+        else:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("padlights_proc", _pl)
+            RL = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(RL)
 MX.use(PV)
 PLACES = {"top": 0.04, "middle": 0.36, "bottom": 0.68}
 #: the priority of our mode: above every game mode that may stop a switch (the game's own go
@@ -1117,7 +1132,8 @@ def join(game, mode_dir=None):
     bd = make_boards(mode_dir or MODE_DIR)               # PAD-2293: the mode boards, with a feed or without
     at = load_attract(title, mode_dir or MODE_DIR)       # PAD-2136: the owner's pictures, clips and cards
     _state["lights"] = make_lights(game, mode_dir or MODE_DIR)     # PAD-2139: shows need no PadRuntime
-    if not modes and not port and tr is None and fd is None and bd is None and not at["items"]:
+    rl = join_room(getattr(game, "sound", None), mode_dir or MODE_DIR)        # PAD-2529
+    if not modes and not port and tr is None and fd is None and bd is None and rl is None and not at["items"]:
         if snd_rows_on() or ac_any():                    # PAD-2134, PAD-2138: a folder with only these has the page too
             try:
                 _state["page"] = make_page(game)
@@ -4169,7 +4185,9 @@ def _runtime_class(base):
 
         def pad_feed(self, what, player=0, ball=0):
             """PAD-2101: the score feed's view of the game (make_feed), when scorefeed.cfg asks for it."""
-            fd, bd = _state.get("feed"), _state.get("boards")
+            fd, bd, rl = _state.get("feed"), _state.get("boards"), _state.get("room")
+            if rl is not None and what in ("game_start", "game_end"):       # PAD-2529
+                (rl.game if what == "game_start" else rl.over)()
             if fd is None and bd is None:
                 return
             try:
@@ -4217,6 +4235,8 @@ def _runtime_class(base):
                 log("input trace: the ball's end: %s" % traceback.format_exc())
 
         def evt_tilt(self, slam=None):
+            if _state.get("room") is not None:
+                _state["room"].tilt()                       # PAD-2529
             self.pad_stop_all("slam tilt" if slam else "tilt", ball=not slam)
 
         def evt_game_ending(self):
@@ -5053,6 +5073,8 @@ def _runtime_class(base):
                 if _state.get("feed") is not None:
                     self.pad_feed("tick")
                     self.pad_names(now)                     # PAD-2467
+                if _state.get("room") is not None:
+                    _state["room"].balls(_balls_in_play(self.game))         # PAD-2529
                 if self.voices:
                     self.pad_watch_voices()
                 self.pad_rules(now)
@@ -6990,6 +7012,33 @@ def online_json(body, campaign, team, machine, key, counts):
             _json_str(campaign), _json_str(team), _json_str(machine), _json_str(key))
     out += ',"counts":{%s}' % ",".join("%s:%d" % (_json_str(k), v) for k, v in counts[:ONLINE_MAX])
     return out + "}"
+
+
+def join_room(snd, mode_dir):
+    """PAD-2529: the room lights scorefeed.cfg asks for (padlights_proc.py), or None.  *snd*: the game's sound
+    controller, whose plays are listened to for the jackpots' sounds."""
+    try:
+        rl = _state["room"] = RL.make(mode_dir, log)
+        if rl is not None and rl.sounds and snd is not None:
+            _hear(snd, rl)
+        return rl
+    except Exception:
+        log("room lights: off - %s" % traceback.format_exc())
+        return None
+
+
+def _hear(snd, rl):
+    def wrapped(f, own):
+        def wrap(*a, **k):
+            for key in (a[own:own + 1] or list(k.values())):
+                rl.sound(key)
+            return f(*a, **k)
+        return wrap
+    for nm in ("play", "play_voice", "play_music"):
+        if nm in getattr(snd, "__dict__", {}):          # its own already (padapiav.py's)
+            setattr(snd, nm, wrapped(getattr(snd, nm), 0))
+        elif hasattr(type(snd), nm):                    # the class: its own calls to itself are heard too
+            setattr(type(snd), nm, wrapped(getattr(type(snd), nm), 1))
 
 
 def make_feed(mode_dir):

@@ -11,7 +11,7 @@ game's two processes; padvm_proc.py calls install() here when this file is besid
 the Multi-boot update's pad/vm (tools/dp_emu/mkdpmulti.py --modes), on the rig $DP_RIG/vm (run_game.sh PADMODES_DIR):
 
     pad/padvm_py.so
-    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padmix_proc.py  padhold_proc.py  padapiav.py
+    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padmix_proc.py  padhold_proc.py  padlights_proc.py  padapiav.py
     pad/vm/modes/title.cfg  pad/vm/modes/*.mode  (and the modes' own sound and picture files)
 
   THE RULES' PROCESS (MainProcess): at the game's first tick (dp.main.Main.tick) the mode files are read and
@@ -822,7 +822,9 @@ def _join(main):
     port = os.environ.get("PADMODES_PORT", "")
     fd = pm.make_feed(pm.MODE_DIR)
     page = pm.page_wanted()
-    if not modes and not port and fd is None and not page and not extras:
+    import dp
+    rl = pm.join_room(getattr(dp.SoundController, "instance", None) or getattr(g, "sound", None), pm.MODE_DIR)  # PAD-2529
+    if not modes and not port and fd is None and rl is None and not page and not extras:
         _state["rt"] = False
         log("no custom modes, no settings and no port report asked for: the game runs stock")
         return

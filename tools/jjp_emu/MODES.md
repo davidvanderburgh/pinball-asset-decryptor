@@ -1283,6 +1283,11 @@ took the same without the table, which it does not have. The held ball ran
 on Beetlejuice, Rick and Morty, Winchester and Predator. Jetsons and Domino's ran `game_sounds` and the
 launch in the pinHeck emulator.
 
+Tables with no game type proven 2026-12-26 in the emulator (hidden, muted; `scripts/proof_pad2491.sh`): Beetlejuice,
+Looney Tunes, Rick and Morty, Predator, Lebowski, Houdini and Dune. On each, a two-player game filled two modes'
+tables, each player typed initials once, the tables showed in attract and were still there after a restart, and a
+later, lower run went in below. On Beetlejuice a practice game put nothing in the table.
+
 ## A mode's own rules: C++ and blocks (PAD-1384)
 
 A mode file's keys are its settings. Rules of its own (a bonus that grows, a shot

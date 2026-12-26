@@ -299,7 +299,15 @@ export S1_ROOT="$S1_WORK/rootfs" S1_GAME="$S1_WORK/game" S1_QEMU="$S1_QEMU" \
        S1_PCM_PACE="${S1_PCM_PACE-1}" \
        S1_CPUSW_FILE=/data/s1cpusw.input \
        S1_PIVOT="${S1_PIVOT:-0}" S1_HOLDOFF="$S1_WORK/holdoff"
-rm -f "$S1_WORK/holdoff"    # a stale holdoff would park the loop before run 1
+rm -f "$S1_WORK"/holdoff{,.parked,.pid}    # a stale holdoff would park the loop before run 1
+# PAD_WARM=1 (the app's Start): begin from the state saved after the last boot
+# when nothing that boot read has changed (s1warm.py, PAD-2502). The loop then
+# starts parked and the saved boot goes in below, once the devices are up.
+S1_WARM=0
+if [ "${PAD_WARM:-0}" = 1 ] && python3 "$HERE/s1warm.py" can; then
+    S1_WARM=1
+    python3 "$HERE/s1warm.py" open && { S1_WARM=2; touch "$S1_WORK/holdoff"; }
+fi
 # S1_PIVOT=1: checkpointable boot (pivot_root instead of chroot), the save-
 # state prerequisite (item 87).  Same game, same devices; that run's game
 # stdout moves to <rootfs>/dump/game.out.  See emu_root.sh.
@@ -313,7 +321,7 @@ rm -f "$S1_WORK/holdoff"    # a stale holdoff would park the loop before run 1
 : > "$S1_WORK/emu.log"
 setsid bash "$HERE/emu_root.sh" >"$S1_WORK/emu.log" 2>&1 < /dev/null &
 S1_EMU_PID=$!
-log "Game starting under the emulator…"
+[ "$S1_WARM" = 2 ] || log "Game starting under the emulator…"
 
 # 6c. the live switch-map walk, for a title with no curated map.  It waits for
 #     the game to register its switches (a couple of minutes on a cold boot),
@@ -391,6 +399,18 @@ if [ "${S1_BALL:-1}" != "0" ]; then
         log "LOCATING PINBALLS. See s1ball.log; relaunch by hand:"
         log "  wsl -u root python3 $HERE/s1ball.py daemon --work $S1_WORK"
     fi
+fi
+
+# 6d. the saved boot, or once this boot is over, a new one (s1warm.py)
+if [ "$S1_WARM" = 2 ]; then
+    if python3 "$HERE/s1warm.py" load; then
+        setsid python3 "$HERE/s1warm.py" loaded >"$S1_WORK/s1warm.log" 2>&1 < /dev/null &
+    else
+        S1_WARM=1
+    fi
+fi
+if [ "$S1_WARM" = 1 ]; then
+    setsid python3 "$HERE/s1warm.py" keep >"$S1_WORK/s1warm.log" 2>&1 < /dev/null &
 fi
 
 # 7. the DMD and switch/LED viewers are NATIVE windows the Windows app opens

@@ -81,7 +81,7 @@ The last row is how much of what could apply each platform has.
 | Cut out a subject | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Pick while extracting | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Go back to an earlier state | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ |
-| Emulator starts without a boot after an edit |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Emulator starts without a boot after an edit |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Sharper picture in the emulator |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Emulator boot shown as steps | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Emulate a Showcase game | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
@@ -136,11 +136,11 @@ The last row is how much of what could apply each platform has.
 | Clip at the end of a mode | ✓ | ✓ | · | · | · | ✓ |  | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Video mode from a custom mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Emulate on a Mac | ✓ | ✓ | · | ✓ | · | ✓ |  |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
+| Emulator save states |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 82% | 82% | 31% | 68% | 17% | 82% | 81% | 51% | 82% | 17% | 86% | 95% | 100% | 60% | 91% | 17% | 38% |
+| **Share of what applies** | 82% | 82% | 31% | 70% | 17% | 82% | 81% | 51% | 82% | 17% | 86% | 95% | 100% | 62% | 91% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 

@@ -229,3 +229,16 @@ The app runs these same scripts in a container there: see
 
 * The colour: the shots show CGC's green DMD dots; whether the card's
   default is a colour palette (`cgc.so` replacement art) was not checked.
+
+## Save states and the saved boot (PAD-2502)
+
+* `cgcsavestate.sh <slot>` and `cgcrestorestate.sh <slot>` freeze and thaw the
+  game with criu (`cgcthaw.sh` runs in the game's own namespaces); `cgcslots.sh`
+  lists, renames and deletes. The slots are in `saves/<title>/<slot>`.
+* `cgcwarm.py` keeps one state of its own after a boot and starts the next run
+  from it when `core/warm_start.py` allows. What a boot is made of is in
+  `plugins/cgc/warm_start.py`. `PAD_WARM=1` turns it on; the app does.
+* Measured, start to picture: Monster Bash 41 s to 2 s, Cactus Canyon 16 to 4,
+  Medieval Madness 14 to 5.
+* The Mac's container (`tools/rigbox`) has no criu, so every start there is a
+  boot, and the app's Save states card is off.

@@ -17,15 +17,12 @@ therefore only read for the end.
 import re
 import time
 
-from ...core.boot_steps import COPY, SETUP, START, UNPACK, Boot, LineBoot, Step
+from ...core.boot_steps import (COPY, FROM_SAVED, FULL, SAVED, SETUP, START, UNPACK,
+                                Boot, LineBoot, Step)
 
 BOOT = Step("boot", "Boot", "Booting the game…", 55)
 NODES = Step("nodes", "Node boards", "Bringing up node boards…", 80)
 ALERTS = Step("alerts", "Tech Alerts", "Passing Tech Alerts…", 95)
-SAVED = Step("saved", "Saved boot", "Loading the saved boot…", 70)
-
-FULL = "Full boot"
-FROM_SAVED = "From the saved boot"
 
 _SAVED_RE = re.compile(r"^\[watch\] Starting from the saved boot\b")
 _FULL_RE = re.compile(r"^\[watch\] Booting: ")

@@ -95,7 +95,12 @@ D=$(pwd)
 chmod +x ./start.game 2>/dev/null
 while :; do
   while [ -f /tmp/pad-hold ]; do sleep 1; done
-  LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}$D/padssh/selfpath.so" ./start.game "$@"
+  # remote buttons (PAD-2373), when the update carries them switched on
+  B=
+  if [ -f "$D/padssh/on" ] && [ -f "$D/padssh/vm/padvm_py.so" ] && [ -z "$PADVM_DIR" ] &&
+      grep -qs '^remote_buttons = on' "$D/padssh/vm/buttons.cfg"; then B="$D/padssh/vm"; fi
+  LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}${B:+$B/padvm_py.so:}$D/padssh/selfpath.so" \
+    PADVM_DIR="${PADVM_DIR:-$B}" ./start.game "$@"
   r=$?
   # a Send from PAD stopped the game: start it again once the Send is done
   if [ $r -gt 128 ] && [ -f /tmp/pad-hold ]; then continue; fi
@@ -114,7 +119,7 @@ def members(config):
         # ended with a line break: the wrapper's shell read skips a last line without one
         keys = config['public_keys'].replace('\r\n', '\n').rstrip('\n') + '\n'
         out += [('authorized_keys', keys.encode('utf-8'), 0o600),
-                ('on', b'', 0o644)]
+                ('on', b'', 0o644)] + list(config.get('files') or ())        # PAD-2373: core/title_buttons.py
     return out
 
 

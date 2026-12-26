@@ -415,6 +415,16 @@ class TblWritePipeline(BasePipeline):
             return {}
         return files
 
+    def _remote_buttons(self, remote):
+        """PAD-2373: the project's Remote buttons, into the files the *remote* access setting puts in the update."""
+        from ...core import title_buttons
+        from .. import proc_modes
+        mod = proc_modes.maker("dp")
+        files = title_buttons.remote_files("dp_modes", mod, mod.label_for_card(self.original_zip), self.assets_dir,
+                                           "", log=self._log)
+        if remote is not None:
+            remote["files"] = files
+
     def _modes_folder(self):
         """PAD-2359: the title's custom modes, checked, in a folder beside the update: this game takes modes only from
         a Multi-boot card.  -> the finish message's lines about them, or ""."""
@@ -485,6 +495,7 @@ class TblWritePipeline(BasePipeline):
         from . import remote_access as dp_remote
         try:
             remote = dp_remote.config_for(self.assets_dir)
+            self._remote_buttons(remote)
             pad_files = dp_remote.extras(self.original_zip, self.assets_dir, remote, self._log)
         except dp_remote.RemoteAccessError as e:
             raise PipelineError("Scan", str(e)) from None

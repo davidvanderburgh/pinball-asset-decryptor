@@ -529,7 +529,6 @@ NATIVE = [
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
@@ -553,6 +552,9 @@ _PACKED = ("a build packs the project's own files, or copies the original update
            "unpacked again (PAD-2525)")
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
+    ("Remote buttons", {"Pedretti"},
+     "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
+     "press to the game (PAD-2373)"),
     ("Hold off the game's own modes", {"CGC", "Pedretti", "Spike 1"},
      "our modes there can't see the game's own modes, so they can't keep one from starting (PAD-2487)"),
     ("Room on the card checked before a build starts", {"AP", "PB", "Pedretti", "Spooky"},

@@ -196,6 +196,7 @@ func _ready() -> void:
 	plog("loaded: PadModes runtime %s from %s, engine %s, game %s %s" % [VERSION,
 		get_script().resource_path, Engine.get_version_info().string, _Game.game_title, _game_version()])
 	_health()
+	bt_setup()                                       # PAD-2373: remote buttons
 	_find_fonts()
 	load_modes()
 	_clips_join()                                    # PAD-2135: random clips
@@ -1618,6 +1619,8 @@ func _voice_poll() -> void:
 
 
 func _process(delta: float) -> void:
+	if bt_on:
+		bt_tick()           # PAD-2373
 	snd_tick()          # PAD-2134: ours in place of the game's voice and music
 	if hold != null:
 		hold.tick()         # PAD-2487
@@ -7604,3 +7607,119 @@ func ac_tick() -> void:
 			ac_busy_to = now + st.get_length() + AC_GAP
 		if ac_q.is_empty():
 			plog("spoken scores: %d words played" % ac_n)
+
+
+# ================================================================================== PAD-2373: remote buttons
+# The app, over the machine's own remote access, writes "<deadline> [sure] <button> ..." into BT_CTL and the game hears
+# those buttons as pressed until the deadline (uptime in 1/100 s); what it is and why it is safe is told in
+# tools/jjp_emu/pad_buttons.h, whose words this reads.  Off unless modes/buttons.cfg says "remote_buttons = on"; the same
+# file names the game's own switches ("enter = enter", and "door = interlock 0": the door switch, and whether it is
+# active with the door open).
+const BT_CTL := "/dev/shm/pad-buttons"
+const BT_STATE := "/dev/shm/pad-buttons.state"
+const BT_MAX_CS := 300
+const BT_NAMES := ["back", "minus", "plus", "enter", "start", "left", "right"]
+var bt_on := false
+var bt_sw := {}             # the button -> its switch
+var bt_down := {}
+var bt_door := -1           # the door switch, and what it reads with the door open
+var bt_door_open := false
+var bt_no_door := true
+var bt_said := 0
+var bt_known := 0            # when the board had told the game its switches: until then every switch reads 0
+var bt_was := ""
+
+
+func bt_setup() -> void:
+	var cfg := {}
+	var f := FileAccess.open(dir.path_join("buttons.cfg"), FileAccess.READ)
+	if f == null:
+		return
+	while not f.eof_reached():
+		var kv := f.get_line().get_slice("#", 0).split("=")
+		if kv.size() == 2:
+			cfg[kv[0].strip_edges()] = kv[1].strip_edges().split(" ", false)
+	f.close()
+	if " ".join(cfg.get("remote_buttons", PackedStringArray())) != "on":
+		return
+	if not _Hw.has_method("_process_data_received") or not (("working_inbound" if host == "gdtoons" else "incoming_data") in _Hw):
+		plog("remote buttons: off, this game reads its board another way")
+		return
+	var by := {}
+	for n in _Switches.items:
+		by[str(_Switches.items[n].name)] = int(n)
+	for n in BT_NAMES:
+		if cfg.has(n) and cfg[n].size() > 0 and by.has(cfg[n][0]):
+			bt_sw[n] = by[cfg[n][0]]
+	if cfg.has("door") and cfg["door"].size() > 1:
+		bt_no_door = false          # a door the game does not have stays shut
+		bt_door = by.get(cfg["door"][0], -1)
+		bt_door_open = cfg["door"][1] == "1"
+	bt_on = true
+	plog("remote buttons: on, %s, %s" % [" ".join(bt_sw.keys()) if not bt_sw.is_empty() else "no button found",
+		"no door switch" if bt_no_door else "only while the coin door is open"])
+
+
+func bt_door_word(now: int) -> String:
+	if bt_no_door:
+		return "none"
+	if bt_known == 0 and _Hw.switch_states.any(func(v): return bool(v)):
+		bt_known = now
+	if bt_known == 0 or now - bt_known < 100 or bt_door < 0 or bt_door >= _Hw.switch_states.size():
+		return "shut"
+	return "open" if bool(_Hw.switch_states[bt_door]) == bt_door_open else "shut"
+
+
+func bt_wanted(door: String, now: int) -> Array:
+	var f := FileAccess.open(BT_CTL, FileAccess.READ) if FileAccess.file_exists(BT_CTL) else null
+	if f == null:
+		return []
+	var words := f.get_line().left(160).split(" ", false)
+	f.close()
+	if door == "shut" or words.size() < 2 or not words[0].is_valid_int():
+		return []
+	var left := words[0].to_int() - now
+	if left <= 0 or left > BT_MAX_CS or (door == "none" and not words.has("sure")):
+		return []
+	return Array(words.slice(1)).filter(func(w): return bt_sw.has(w))
+
+
+func bt_tick() -> void:
+	var f := FileAccess.open("/proc/uptime", FileAccess.READ)
+	if f == null:
+		return
+	var now := int(f.get_line().get_slice(" ", 0).to_float() * 100.0)
+	f.close()
+	var door := bt_door_word(now)
+	if door != bt_was or now - bt_said >= 100:
+		bt_was = door
+		bt_said = now
+		f = FileAccess.open(BT_STATE + ".new", FileAccess.WRITE)
+		if f != null:           # whole or not at all: a reader never finds half a line
+			f.store_string("pad1 %d %s %s\n" % [now, door, " ".join(bt_sw.keys())])
+			f.close()
+			DirAccess.rename_absolute(BT_STATE + ".new", BT_STATE)
+	var want := bt_wanted(door, now)
+	for n in bt_sw:
+		if want.has(n) != bt_down.has(n):
+			if want.has(n):
+				bt_down[n] = true
+				plog("remote buttons: %s pressed" % n)
+			else:
+				bt_down.erase(n)
+			bt_board(bt_sw[n], want.has(n))
+
+
+# One message from the board, through the game's own reader; what the reader still holds of the real board waits
+func bt_board(sw: int, on: bool) -> void:
+	var held
+	if host == "gdtoons":       # Spooky's Warden: '<', 1 or 0, the switch
+		held = _Hw.working_inbound
+		_Hw.working_inbound = PackedByteArray([60, 1 if on else 0, sw])
+		_Hw._process_data_received()
+		_Hw.working_inbound = held
+	else:                       # Barrels of Fun's FAST board: "-L:05" or "/L:05"; its reader leaves the last line
+		held = _Hw.incoming_data
+		_Hw.incoming_data = ["%s:%02X" % ["-L" if on else "/L", sw], ""]
+		_Hw._process_data_received()
+		_Hw.incoming_data = held

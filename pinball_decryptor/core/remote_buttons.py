@@ -46,7 +46,7 @@ import stat
 import struct
 from pathlib import Path
 
-from . import card_extras, ssh_card, ssh_cgc
+from . import card_extras, maker_machines, ssh_card, ssh_cgc
 from .card_extras import ExtrasError
 from .executor import create_executor
 from ..plugins.stern.ext4 import Ext4Reader, Ext4Error
@@ -69,6 +69,14 @@ STATE = '/run/pad-buttons.state'
 #: the cabinet word's bits (see the module text for how they were found)
 BITS = {'enter': 8, 'plus': 9, 'minus': 10, 'back': 11}
 LABELS = (('back', 'Back'), ('minus', '−'), ('plus', '+'), ('enter', 'Enter'))
+#: PAD-2373: the makers whose games run PAD's own mode runtime, which presses the buttons itself (core/title_buttons.py)
+RUNTIME = 'runtime'
+MAKERS = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp')
+LABELS_RUNTIME = LABELS + (('start', 'Start'), ('left', 'Left flipper'), ('right', 'Right flipper'))
+ALL_NAMES = frozenset(name for name, _ in LABELS_RUNTIME)
+CTL_RUNTIME = '/dev/shm/pad-buttons'
+STATE_RUNTIME = '/dev/shm/pad-buttons.state'
+HOLD_RUNTIME_CS = 25                           # these games look at their switches less often than a cabinet board's
 DOOR_BIT, DOOR_OPEN = 23, 1
 BITS_S3 = {'enter': 0, 'plus': 1, 'minus': 2, 'back': 3}           # PAD-2147: Spike 3's cabinet word
 DOOR_BIT_S3 = 15
@@ -257,19 +265,63 @@ DETAILS_CGC = (
 )
 
 
-def details(platform=SPIKE2):
+DOOR_KNOWN = 'The buttons here work only while the coin door is open.'
+#: PAD-2373: what each maker's games can tell about their coin door
+DOOR_WORDS = {
+    'jjp': DOOR_KNOWN, 'bof': DOOR_KNOWN, 'dp': DOOR_KNOWN,
+    'ap': DOOR_KNOWN + ' Houdini cannot tell if its door is open, so the app asks you first.',
+    'pb': 'These games cannot tell if their coin door is open, so the app asks you first.',
+    'spooky': 'These games cannot tell if their coin door is open, so the app asks you first.',
+}
+
+
+def details_runtime(maker):
+    """PAD-2373: the same rows for a game that runs PAD's own mode runtime."""
+    return (
+        ('Files added', "A few small PAD files in the game's own folder. They pass your presses to the game.",
+         False),
+        ('What it does', 'For a quarter of a second after you click a button here, the game sees that button as '
+         'pressed. It writes only two small files that the machine keeps in memory.', False),
+        ('Buttons', 'Back, Minus, Plus, Enter, Start and the two flipper buttons.', False),
+        ('Coin door', DOOR_WORDS[maker], False),
+        DETAILS[5],
+        ('To undo', 'Untick it, then Write or Send again.', False),
+    )
+
+
+def details(platform=SPIKE2, maker=''):
+    if platform == RUNTIME:
+        return details_runtime(maker)
     return {SPIKE3: DETAILS_S3, CGC: DETAILS_CGC}.get(platform, DETAILS)
+
+
+def labels(platform=SPIKE2):
+    """``((name, label), ...)`` of the buttons *platform*'s machines take."""
+    return LABELS_RUNTIME if platform == RUNTIME else LABELS
+
+
+def by_maker():
+    """``{maker: [[name, label], ...]}``, for the page that shows machines of every maker."""
+    out = {maker: LABELS_RUNTIME for maker in MAKERS}
+    return {maker: [list(pair) for pair in rows] for maker, rows in dict(out, stern=LABELS, cgc=LABELS).items()}
+
+
+def by_install(platform):
+    """Whether the buttons go on with a build or a Send only, never straight onto a card or a machine."""
+    return platform in (CGC, RUNTIME)
 
 
 def platform_of(mfr):
     """Which set of buttons *mfr*'s current platform has, or '' for one that has none."""
-    # parity: PAD-2373 (each game program needs a library of its own: these three have one)
+    if getattr(mfr, 'key', '') in MAKERS:
+        return RUNTIME
+    # parity: dispatch, each of these three has a library of its own
     return {('stern', 'spike2'): SPIKE2, ('stern', 'spike3'): SPIKE3, ('cgc', ''): CGC}.get(
         (getattr(mfr, 'key', ''), getattr(mfr, '_era', '') if getattr(mfr, 'key', '') == 'stern' else ''), '')
 
 
 def offered(mfr):
-    """Whether *mfr*'s current platform could ever take the option (Stern Spike 2 or Spike 3, Chicago Gaming)."""
+    """Whether *mfr*'s current platform could ever take the option."""
     return mfr is not None and bool(platform_of(mfr))
 
 
@@ -499,6 +551,18 @@ def inspect_root_s3(reader):
     return {'enabled': bool(hooked and so is not None and hashlib.sha256(so).hexdigest() == SHIM64_SHA256
                             and wrap == S3_WRAP_TEXT.encode()),
             'hooked': hooked, 'file': so is not None or wrap is not None}
+
+
+def inspect_source(maker, path, project):
+    """PAD-2373: ``{'supported', 'reason', 'enabled', 'platform'}`` for a game of one of :data:`MAKERS`: it can take the
+    buttons where it can take remote access, which the presses travel over."""
+    if maker == 'jjp':
+        info = ssh_card.inspect_image(path)
+    else:
+        import importlib
+        info = importlib.import_module('.ssh_' + maker, __package__).inspect_source(path, project)
+    return {'supported': bool(info['supported']), 'reason': info.get('reason') or '', 'enabled': False,
+            'platform': RUNTIME}
 
 
 def inspect_image(path, *, allow_pending=False, key_source=None):
@@ -779,7 +843,11 @@ def apply_to_build(original, output, config, log=None, cancel=None, key_source=N
 
 # ------------------------------------------------------------------ on the machine, over remote access
 #: what the app asks before it offers a press: is the shim in the running game, and is the door open
-STATUS = ('read u _ < /proc/uptime; echo "up ${u%%.*}${u#*.}"; '
+STATUS = ('read u _ < /proc/uptime; echo "up ${u%.*}${u#*.}"; '
+          # PAD-2373: one of MAKERS' machines
+          'k=$({kind}); case "$k" in {makers}) echo "plat runtime"; cat {state} 2>/dev/null || echo none; exit 0;; esac; '
+          .replace('{kind}', maker_machines.kind_script()).replace('{makers}', '|'.join(MAKERS))
+          .replace('{state}', STATE_RUNTIME) +
           # PAD-2513: a Chicago Gaming machine names its own start script in this file (core/ssh_cgc.py)
           'if [ -f %s ]; then s=$(sed -n 2p %s); echo "plat cgc"; '
           'case "$s" in */service.sh) grep -q "%s" "$s" && echo "card on" || echo "card off";; *) echo "card never";; esac; '
@@ -804,18 +872,29 @@ NOT_ON_CGC = ("Remote buttons are not on this machine yet. Tick Remote buttons o
               'project, then Write or Send.')
 NOT_ANSWERING = ("Remote buttons are on this machine's card, but its game is not answering them. If the machine "
                  'has just started, give it a minute.')
+#: PAD-2373: so does a machine whose game runs PAD's mode runtime
+NOT_ON_RUNTIME = ("This machine's game is not answering remote buttons. If it has just started, give it a minute. "
+                  "If they were never put on it, tick Remote buttons on the Network tab for this machine's project, "
+                  'then Write or Send.')
+ASK_SURE = ('This game cannot tell the app if its coin door is open. Is someone at the machine, and is nobody\'s hand '
+            'inside it?')
+NOT_THIS_BUTTON = 'This game does not take that button from the app.'
 DOOR_CLOSED = 'The coin door is closed: open it and the buttons work, as the real ones do.'
 
 
 def parse_status(text):
     """``dict(ready, door_open, reason, need)`` from :data:`STATUS`'s answer.  ``need`` is what is in the way:
     ``'install'`` (the card has no remote buttons), ``'build'`` (the same, where only a Write or Send puts them on), ``'wait'`` (it has, the game is not answering them),
-    ``'door'`` (the coin door is closed) or ``''``."""
+    ``'door'`` (the coin door is closed), ``'sure'`` (PAD-2373: this game can't tell, so someone has to say) or ``''``."""
     up, state, card, never, platform = None, None, None, False, SPIKE2
     for line in (text or '').splitlines():
         a = line.split()
         if a == ['plat', 'spike3']:
             platform = SPIKE3
+        elif a == ['plat', 'runtime']:
+            platform = RUNTIME
+        elif len(a) > 2 and a[0] == 'pad1' and a[1].isdigit():
+            state = a[1:]
         elif a == ['plat', 'cgc']:
             platform = CGC
         elif len(a) == 2 and a[0] == 'up' and a[1].isdigit():
@@ -827,10 +906,18 @@ def parse_status(text):
     if state is None or up is None or up - int(state[0]) > 300:
         if card:
             return dict(ready=False, door_open=False, reason=NOT_ANSWERING, need='wait', platform=platform)
+        if platform == RUNTIME:
+            return dict(ready=False, door_open=False, reason=NOT_ON_RUNTIME, need='build', platform=platform)
         if platform == CGC:
             return dict(ready=False, door_open=False, reason=ssh_cgc.BUTTONS_REFUSED if never else NOT_ON_CGC,
                         need='build', platform=platform)
         return dict(ready=False, door_open=False, reason=NOT_ON_CARD, need='install', platform=platform)
+    if platform == RUNTIME:
+        door = state[1] == 'open'
+        ask = state[1] == 'none'
+        return dict(ready=True, door_open=door, platform=platform, names=state[2:],
+                    reason='' if door else ASK_SURE if ask else DOOR_CLOSED,
+                    need='' if door else 'sure' if ask else 'door')
     try:
         word = bytes.fromhex(state[1])
     except ValueError:
@@ -842,18 +929,26 @@ def parse_status(text):
                 platform=platform)
 
 
-def press_script(names, hold_cs=HOLD_CS, platform=SPIKE2):
+def press_script(names, hold_cs=None, platform=SPIKE2, sure=False):
     """The shell words that ask the shim to hold *names* (one name or several) for *hold_cs* hundredths of a
     second, coin door permitting, on a *platform* machine.  A hold is capped where the shim caps it."""
     if isinstance(names, str):
         names = [names]
+    if hold_cs is None:
+        hold_cs = HOLD_RUNTIME_CS if platform == RUNTIME else HOLD_CS
+    hold = max(5, min(int(hold_cs), 250))
+    if platform == RUNTIME:
+        for name in names:
+            if name not in ALL_NAMES:
+                raise ExtrasError('There is no remote button called %r.' % (name,))
+        return ('read u _ < /proc/uptime; u=${u%%.*}${u#*.}; echo "$((u + %d)) %s" > %s'
+                % (hold, ' '.join((['sure'] if sure else []) + list(names)), CTL_RUNTIME))
     where, door_bit = bits(platform)
     mask = 0
     for name in names:
         if name not in where:
             raise ExtrasError('There is no remote button called %r.' % (name,))
         mask |= 1 << where[name]
-    hold = max(5, min(int(hold_cs), 250))
     return ('read u _ < /proc/uptime; u=${u%%.*}${u#*.}; echo "%x $((u + %d)) %d %d" > %s'
             % (mask, hold, door_bit, DOOR_OPEN, CTL_CGC if platform == CGC else CTL))
 
@@ -863,9 +958,15 @@ def status(machine):
     return parse_status(answer[1] if isinstance(answer, tuple) else answer)
 
 
-def press(machine, name, hold_cs=HOLD_CS):
-    """Press *name* on *machine* (a connected ``remote_send`` machine); ``dict(ok, ready, door_open, reason)``."""
+def press(machine, name, hold_cs=None, sure=False):
+    """Press *name* on *machine* (a connected ``remote_send`` machine); ``dict(ok, ready, door_open, reason)``.
+    *sure*: someone at the machine said it is safe, for a game that can't tell if its coin door is open."""
     st = status(machine)
-    if st['ready'] and st['door_open']:
-        machine.sh(press_script(name, hold_cs, st.get('platform', SPIKE2)), timeout=20, check=False)
-    return dict(st, ok=bool(st['ready'] and st['door_open']))
+    platform = st.get('platform', SPIKE2)
+    if st['ready'] and name not in (st.get('names') or [n for n, _ in labels(platform)]):
+        return dict(st, ok=False, reason=NOT_THIS_BUTTON, need='')
+    ok = bool(st['ready'] and (st['door_open'] or (sure and st['need'] == 'sure')))
+    if ok:
+        machine.sh(press_script(name, hold_cs, platform, sure=st['need'] == 'sure'), timeout=20, check=False)
+        st = dict(st, reason='', need='')
+    return dict(st, ok=ok)

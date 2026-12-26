@@ -33,6 +33,7 @@ CFG = "padmodes.cfg"
 #: the Network tab's Score feed (PAD-2120, pinball_decryptor/plugins/pb/score_feed.py): the runtime posts each game's
 #: scores to the owner's server
 FEED_CFG = "scorefeed.cfg"
+BUTTONS_CFG = "buttons.cfg"        # PAD-2373: the remote buttons' switches, read by padvm/pb_buttons.h
 LIGHTS_FILE = "lights.show"                    # PAD-2139: the light shows (pinball_decryptor/plugins/maker_lights.py)
 
 _MS = []
@@ -1865,6 +1866,9 @@ def build_cfg(mode_dir, port, out_dir, watch=None):
     feed = os.path.join(mode_dir, FEED_CFG)
     if os.path.isfile(feed):                        # PAD-2120: the score feed, read beside padmodes.cfg (pb_feed.h)
         shutil.copyfile(feed, os.path.join(out_dir, FEED_CFG))
+    buttons = os.path.join(mode_dir, BUTTONS_CFG)
+    if os.path.isfile(buttons):
+        shutil.copyfile(buttons, os.path.join(out_dir, BUTTONS_CFG))
     shows = os.path.join(mode_dir, LIGHTS_FILE)
     if os.path.isfile(shows):                       # PAD-2139: the title's light shows, read beside padmodes.cfg
         shutil.copyfile(shows, os.path.join(out_dir, LIGHTS_FILE))

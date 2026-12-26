@@ -450,6 +450,7 @@ static void on_cfg(pm_t *m, const char *v), on_fire(pm_t *m, int when, const cha
 /* PAD-2136: the owner's photos, clips and text cards in attract (jjp_attract.c) */
 static void at_cfg(const char *k, const char *v); static void at_style(const pm_t *base);
 static int at_champions, at_cur;
+static int phj_up; static int phj_frame(void); static void phj_draw(void), phj_install(void);   /* PAD-2466: jjp_photos.c */
 static int hc_player(void);                                    /* PAD-2130: the player up, getter looked up */
 static int hc_need(pm_t *m);                                  /* PAD-2130: the starts it needs, player up */
 static volatile int cc_modes_loaded;
@@ -5816,7 +5817,7 @@ static void test_init(void)
  * raised start not done by the ball's end is dropped. */
 typedef struct { void *fn; const char *name; } hdesc_t;
 typedef struct hnode { int prio, pad; hdesc_t *desc; const char *name; struct hnode *next; char room[64]; } hnode_t;
-#define MAX_HOOKS 32
+#define MAX_HOOKS 40
 static hnode_t hnodes[MAX_HOOKS];
 static hdesc_t hdescs[MAX_HOOKS];
 static int nhooks;
@@ -7883,6 +7884,7 @@ static void ts_frame(void)
     }
     if (gt_open) { ts_show = NULL; return; }
     if (at_cur >= 0) return;                 /* PAD-2136: an attract item of the owner's is up */
+    if (phj_up) return;                      /* PAD-2466: a photo is */
     if (ts_show && t >= ts_show_until) { ts_next_at = t + ts_show->ts_every * 1000L; ts_show = NULL; ts_hl = -1; }
     if (!ts_show && t >= ts_next_at) {
         for (int k = 0; k < npm; k++) {        /* each table its turn */
@@ -9941,6 +9943,7 @@ void al_flip_display(void)
         per_frame();
         stock_frame();
         menu_frame();
+        phj_frame();                              /* PAD-2466: a photo beside a high score, in attract */
         ts_frame();                               /* PAD-1992: a challenge's score table in attract */
         co_frame();                               /* PAD-2137: co-op's result and records in attract */
         lsh_frame();                              /* PAD-2139: a light show, while its song plays */
@@ -9964,6 +9967,7 @@ void al_flip_display(void)
         if (gt_pick >= 0 && gt_cover_until && ((running(&pms[gt_pick]) && !stage_waiting(&pms[gt_pick])) || now_ms() >= gt_cover_until))
             gt_cover_until = 0;
         if (gt_open) draw_menu();
+        else if (phj_up) phj_draw();             /* PAD-2466 */
         else if (at_up) at_draw();
         else if (ts_show) draw_table(ts_show);
         else if (co_show) co_draw_screen();      /* PAD-2137 */
@@ -9979,7 +9983,9 @@ void al_flip_display(void)
     } else if (watching) {                       /* PAD-1816: no modes: the game's events only */
         pthread_mutex_lock(&mu);
         per_frame();
+        phj_frame();                             /* PAD-2466 */
         if (at_frame()) at_draw();               /* PAD-2136: attract items on a folder of no modes */
+        phj_draw();
         nmj_frame();                             /* PAD-2467 */
         pthread_mutex_unlock(&mu);
     }
@@ -10054,6 +10060,7 @@ static void watch_only(void)
         if (pthread_create(&mt, NULL, media_loader, NULL) == 0) pthread_detach(mt);
     }
     at_install();                        /* PAD-2136 */
+    phj_install();                       /* PAD-2466 */
 }
 
 /* ---- install --------------------------------------------------------------- */
@@ -10810,6 +10817,7 @@ static void co_frame(void)
     int attract = !co_in_game && att >= 0 && st == att && (attract_hooked || co_hook_at || !(ball_flag && ball_flag()))
                && !(ini_active && (ini_active() & 0xff));     /* the game's own initials go first */
     if (!attract) { co_show = 0; return; }
+    if (phj_up) return;                        /* PAD-2466: a photo is up: after it */
     if (co_pending) {
         co_pending = 0; co_show = 1; co_show_until = t + 10000; co_next_rec = co_show_until + 40000;
         lg("co-op: the game's result on the screen");
@@ -11233,6 +11241,7 @@ static int feed_hook_ready(const char *hook)
     return list && *(int *)((char *)list + 8) == 0x45;
 }
 #include "jjp_feed.c"                     /* PAD-2101: the score feed */
+#include "jjp_photos.c"                   /* PAD-2466: a photo beside a high score, between games */
 
 /* ---- PAD-2467: the players' names --------------------------------------------------------------------------
  * pad_names.h says when; here is how a Jersey Jack game shows and speaks one: a strip that slides in from the top of
@@ -11477,6 +11486,7 @@ static void *installer(void *arg)
     at_install();                        /* PAD-2136 */
     ps_attract_install();                /* PAD-2134 */
     ac_install();                      /* PAD-2138 */
+    phj_install();                       /* PAD-2466: after hs_install's tables */
     lg("installed: %d mode(s), %d changed game mode file(s), %d shot switch(es), ball-in-play state %d (now %d)", npm, nst,
        hooked, ingame_state, attract_state);
     installed = 1;

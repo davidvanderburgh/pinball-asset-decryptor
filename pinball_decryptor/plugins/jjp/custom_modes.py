@@ -30,6 +30,7 @@ import sys
 from ...core import block_reasons
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
+from .. import game_modes_form as GF   # PAD-2487
 from . import block_modes as BM
 
 #: the display names of the JJP titles, by GAMENAME (setenv.sh) - a port report carries the
@@ -143,8 +144,8 @@ def title_defaults(label):
 LABELS = {
     "name": "Name", "title": "Title on the screen", "start": "Started by", "start_count": "Hits to start",
     "shots": "Scoring shots", "points": "Points a shot", "seconds": "Seconds", "complete": "Shots to complete",
-    "complete_points": "Completion bonus", "game_modes": "When a game mode runs",
-    "hold_multiballs": "Hold off multiballs too", "allow_game_modes": "Game modes still allowed",
+    "complete_points": "Completion bonus", "game_modes": GF.LABELS["game_modes"],
+    "hold_multiballs": GF.LABELS["hold_multiballs"], "allow_game_modes": GF.LABELS["allow_game_modes"],
     "sound_start": "Start sound", "sound_shot": "Shot sound", "sound_complete": "Completed sound",
     "sound_end": "End sound", "lamps": "Lamps", "lamp_color": "Lamp color", "lamp_blink": "Flashes a second",
     "font_title": "Title font", "font_value": "Total font", "font_timer": "Timer font",

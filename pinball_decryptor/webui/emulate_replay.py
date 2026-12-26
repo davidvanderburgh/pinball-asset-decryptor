@@ -551,7 +551,7 @@ def spooky_modes_stage(update, dest, try_base=None):
         files = [("pad_modes.gd", rt[0])]
     elif eng == "proc":
         files = [("__init__.py", b""), ("padmodes_proc.py", rt[0])] + [       # it imports the others
-            (n, os.path.join(os.path.dirname(rt[0]), n)) for n in ("padvideo_proc.py", "padblocks_proc.py", "padmix_proc.py", "padapiav.py")]
+            (n, os.path.join(os.path.dirname(rt[0]), n)) for n in ("padvideo_proc.py", "padblocks_proc.py", "padmix_proc.py", "padhold_proc.py", "padapiav.py")]
     elif eng == "pinheck":
         raise MRP.ReplayError("A pinHeck game has nowhere to keep its switches, so it cannot be replayed.")
     else:

@@ -5718,10 +5718,10 @@ JJP_MODES_HELP = [
         "game's own code: a switch of the game's or one of its own events starts it, "
         "the game's mode timer "
         "times it, its shots score through the game's scoring, it lights the game's "
-        "lamps and draws its panel in the game's fonts. The game's own modes can be changed "
-        "too. While yours runs it holds off the game's own mode and multiball "
-        "starts, and pauses for the few it cannot hold; **When a game mode runs** can "
-        "make it pause, end or carry on instead.",
+        "lamps and draws its panel in the game's fonts. The game's own modes and "
+        "multiballs wait while yours runs and can start again when it ends. Yours pauses "
+        "for the few that cannot wait. The row **The game's own modes** on the form can make "
+        "yours pause, end or carry on instead. The game's own modes can be changed too.",
     ]),
     ("Which games", lambda: _jjp_modes_games()),
     ("Making a mode", [
@@ -5840,6 +5840,8 @@ PB_MODES_HELP = [
         "Make modes of your own for a Pinball Brothers game. A mode runs inside the game. The game's own "
         "switches start it, and its shots score through the game's own scoring. The game's own sounds, lamps "
         "and coils go with it. A panel over the game's screen shows its title, its total and its time left. "
+        "The game's own modes and multiballs wait while yours runs and can start again when it ends. "
+        "The row **The game's own modes** on the form changes that. "
         "The game's own modes can be changed too.",
     ]),
     ("Which games", lambda: _pb_modes_games()),
@@ -5890,8 +5892,10 @@ def _proc_modes_help(key):
         ("What it's for", [
             "Make modes of your own for a %s game. A mode runs inside the game. The game's own switches start "
             "it, and its shots score through the game's own scoring. The game's own sounds announce it. A panel "
-            "in the game's fonts shows its title, its total and its time left over the game's screen. The "
-            "game's own modes can be changed too." % name,
+            "in the game's fonts shows its title, its total and its time left over the game's screen. "
+            "The game's own modes and multiballs wait while yours runs and can start again when it ends. "
+            "The row **The game's own modes** on the form changes that. "
+            "The game's own modes can be changed too." % name,
         ]),
         ("Which games", lambda: _proc_modes_games(key)),
         ("Making a mode", [
@@ -5940,6 +5944,8 @@ BOF_MODES_HELP = [
         "Make modes of your own for a Barrels of Fun game. A mode runs inside the game. The game's own "
         "switches start it, and its shots score through the game's own scoring. The game's own callouts, lamps "
         "and coils go with it. A panel over the game's screen shows its title, its total and its time left. "
+        "The game's own modes and multiballs wait while yours runs and can start again when it ends. "
+        "The row **The game's own modes** on the form changes that. "
         "The game's own modes can be changed too.",
     ]),
     ("Which games", lambda: _bof_modes_games()),
@@ -5977,8 +5983,10 @@ SPOOKY_MODES_HELP = [
         "Make modes of your own for a Spooky game. A mode runs inside the game: the "
         "game's own switches start it, its shots score through the game's own scoring, "
         "the game's own callouts announce it, and a panel in the game's fonts shows its "
-        "title, its total and its time left over the game's screen. The game's own modes "
-        "can be changed too.",
+        "title, its total and its time left over the game's screen. "
+        "The game's own modes and multiballs wait while yours runs and can start again when it ends. "
+        "The row **The game's own modes** on the form changes that. "
+        "The game's own modes can be changed too.",
     ]),
     ("Which games", lambda: _spooky_modes_games()),
     ("Making a mode", [

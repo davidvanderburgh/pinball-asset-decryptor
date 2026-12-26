@@ -112,6 +112,17 @@ def _jjp():
 
 MJ = _jjp()
 
+
+def _holds():
+    """game_holds.py beside this file (PAD-2487)."""
+    spec = importlib.util.spec_from_file_location("pad_game_holds", os.path.join(HERE, "game_holds.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+GH = _holds()
+
 #: the keys PadModes.cs takes, and their kinds (MJ.check_value's)
 KEYS = collections.OrderedDict([
     ("name", "text"), ("title", "text"), ("start", "switches"), ("start_count", "int"),
@@ -167,6 +178,8 @@ KEYS = collections.OrderedDict([
     ("score_table_panel_color", "rgba"), ("score_table_title_color", "rgba"), ("score_table_line_color", "rgba"),
     ("score_table_font_title", "font"), ("score_table_font_line", "font"),
     ("score_table_every", "int"), ("score_table_seconds", "int"),
+    # PAD-2487: the game's own modes and multiballs, held off while it runs (game_holds.py)
+    ("game_modes", "hold_policy"), ("hold_multiballs", ("yes", "no")), ("allow_game_modes", "held_names"),
 ])
 #: where the library is built (core/video_mode/engine/build.py host)
 LIBPADVM = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
@@ -334,7 +347,8 @@ CANNOT = (                                       # parity: each row says what th
 ATTRACT_ENGINES = ("proc", "freewpc", "unity", "godot")
 ATTRACT_KEYS = ("attract_item", "attract_every")
 #: what the build writes into the staged title.cfg (never the person's)
-BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version", "saved", "hud_at")    # saved: PAD-2133, hud_at: PAD-2367
+BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version", "saved", "hud_at", "held_game", "held_modes",
+                    "held_multiballs")    # held_*: PAD-2487, saved: PAD-2133, hud_at: PAD-2367
 #: PAD-2367: the JJP keys no other runtime has, each with why: they name parts of JJP's own engine
 JJP_ONLY = {
     "code": "a mode's own code is C++ for JJP's engine; the Blocks editor makes a mode's rules here",
@@ -342,9 +356,6 @@ JJP_ONLY = {
     "music_files": "it lists music for a mode's C++ code, and there is none here",
     "sound_like": "it copies the settings of a sound in JJP's sound list, and this game's sounds have none to copy",
     "music_like": "it copies the settings of a sound in JJP's sound list, and this game's sounds have none to copy",
-    "game_modes": "a mode here runs beside the game's own modes and never holds them back",
-    "hold_multiballs": "a mode here runs beside the game's multiballs and never holds them back",
-    "allow_game_modes": "a mode here never holds the game's modes back, so there is nothing to allow",
     "video_hold": "a video mode here holds every ball by itself, so there is no ball device to name",
 }
 
@@ -479,11 +490,15 @@ def keys_not_here(port):
         out.add("in_place_of")
     if port is not None and port.get("framework") not in START_HOLD_FRAMEWORKS:
         out.add("start_hold")
+    if port is not None:
+        out.update(GH.not_here(port))            # PAD-2487: game_holds.why_not says why
     return out
 
 
 def why_not(k, port):
     """PAD-2367: the reason in :data:`CANNOT` why *port*'s game cannot do *k*, or None."""
+    if k in GH.KEYS and port is not None and engine(port) != "padrules":    # parity: _PR_WHY has Spike 1's and Chicago Gaming's reasons
+        return GH.why_not(port, k)                # PAD-2487
     return next((why for keys, so, why in CANNOT if k in keys and port is not None and so(port)), None)
 
 
@@ -546,6 +561,8 @@ def _not_here(k, port, v=""):
         return None                               # "no" is every title's
     if k in LEVEL_KEYS and (v or "").strip().lower() in ("off", "yes", ""):
         return None                               # PAD-2130: asks for nothing
+    if k == "game_modes" and (v or "").strip().lower() in ("ignore", ""):
+        return None                               # PAD-2487: asks for nothing
     if k == "coop" and (v or "").strip().lower() in ("off", ""):
         return None                               # PAD-2137: asks for nothing
     if k == "competition" and (v or "").strip().lower() in ("off", "no", ""):
@@ -780,6 +797,8 @@ def check_value(kind, v, port):
         if ("fx" in got) != ("fanfare" in got) and (port.get("game") or "") not in SPLIT_SOUNDS:
             return "must name fx and fanfare together: %s plays both as one kind of sound" % port.get("title", "this game")
         return None
+    if kind in ("hold_policy", "held_names"):     # PAD-2487
+        return GH.problem(kind, v, port)
     if kind == "attract_item":                    # PAD-2136
         return MJ.parse_attract_item(v, attract_exts(port))[0]
     if kind == "attract_every":
@@ -1293,6 +1312,7 @@ def title_cfg_text(mode_dir, port, modes=()):
     text += "".join("%s\n" % l for l in saved_lines(modes, port))       # PAD-2133
     if hud_at(port):
         text += "hud_at = %s\n" % hud_at(port)                          # PAD-2367
+    text += "".join("%s\n" % l for l in GH.cfg_lines(port))             # PAD-2487
     return text
 
 
@@ -1410,6 +1430,8 @@ def pad_files(mode_dir, port, watch=None):
             out.append(("pad_blocks.gd", os.path.join(GODOT, "pad_blocks.gd"), 0o644))
         if os.path.isfile(os.path.join(mode_dir, LIGHTS_FILE)):      # PAD-2358: light shows
             out.append(("lightshow.gd", os.path.join(GODOT, "lightshow.gd"), 0o644))
+        if GH.offered(port):                           # PAD-2487: the game's own modes held off
+            out.append(("pad_hold.gd", os.path.join(GODOT, "pad_hold.gd"), 0o644))
         if stock_files(mode_dir, port):                # PAD-2368: the game's own modes, changed
             out += [("pad_stock.gd", os.path.join(GODOT, "pad_stock.gd"), 0o644),
                     ("stock.json", json.dumps(stock_wraps(mode_dir, port), indent=1).encode("utf-8"), 0o644)]
@@ -1419,6 +1441,7 @@ def pad_files(mode_dir, port, watch=None):
                ("padvideo_proc.py", os.path.join(PROC, "padvideo_proc.py"), 0o644),     # PAD-1675
                ("padblocks_proc.py", os.path.join(PROC, "padblocks_proc.py"), 0o644),   # PAD-2039: blocks
                ("padmix_proc.py", os.path.join(PROC, "padmix_proc.py"), 0o644),         # PAD-2367: sounds and balls
+               ("padhold_proc.py", os.path.join(PROC, "padhold_proc.py"), 0o644),       # PAD-2487: the game's modes held off
                ("padapiav.py", os.path.join(PROC, "padapiav.py"), 0o644),               # PAD-2375: apiav's screen
                # PAD-1796: the health counts and crash record, the other makers' Python games' own
                ("padvm_proc.py", os.path.join(PADVM, "padvm_proc.py"), 0o644),

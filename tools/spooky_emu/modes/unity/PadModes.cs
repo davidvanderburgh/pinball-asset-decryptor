@@ -163,6 +163,10 @@ public class CMode : IBMode {
     public bool MbLast, MbTold;                  // PAD-2367: multiball_until = last_ball, and said so this run
     public List<string> AllOf = new List<string>();              // PAD-2367: start_all, how many of them, and per side the ones played
     public int AllNeed, BoardSecs = 5;
+    public bool AllWait;                         // PAD-2487: they are played, and one of the game's own modes still runs
+    public string GameModes = "hold";            // PAD-2487, PadHold.cs: game_modes, hold_multiballs, allow_game_modes
+    public bool HoldMultiballs = true;
+    public HashSet<string> AllowModes = new HashSet<string>(), HeldTold = new HashSet<string>();
     public Dictionary<int, List<string>> AllGot = new Dictionary<int, List<string>>();
     public List<BoardPic> Board = new List<BoardPic>();          // the progress board: its pictures, the lit mode, until when
     public string BoardLit = "";
@@ -378,6 +382,7 @@ public class PadRuntime {
             try { Loader.Log("in the place of the game's modes: " + Glue.Place(this)); }
             catch (Exception e) { Loader.Log("in the place of the game's modes cannot work: " + e.Message); }
         }
+        try { PadHold.Load(this, Title); } catch (Exception e) { Loader.Log("the game's own modes: FAIL - " + e); }   // PAD-2487
     }
 
     // ------------------------------------------------------------------ PAD-2039: modes made of blocks
@@ -885,6 +890,8 @@ public class PadRuntime {
             if (m.InsideMode == null) return "inside names no mode of ours";
             if (!m.InsideMode.Running) return "it runs inside " + m.InsideMode.Name + ", which is not running";
         }
+        string own = PadHold.Waits(m);           // PAD-2487
+        if (own != null) return "the game's " + own + " is running";
         return null;
     }
 
@@ -933,7 +940,7 @@ public class PadRuntime {
     // PAD-2367: a switch hit: the starts waiting for a ball there. One is only for the player (or team) who earned it.
     void BallAt(int sw) {
         foreach (var m in All) {
-            if (m.Pending == null || m.Running || !m.StartAt.Contains(sw)) continue;
+            if (m.Pending == null || m.Running || !m.StartAt.Contains(sw) || PadHold.Waits(m) != null) continue;
             string why = m.Pending, who = Coop.Game != 0 ? "side " : "player ";
             int side = Coop.Side(Glue.Player());
             m.Pending = null;
@@ -990,7 +997,7 @@ public class PadRuntime {
         long score = Glue.PlayerScore();
         if (Coop.Game != 0) { score = Coop.SideScore(player, score); player = Coop.Side(player); }   // PAD-2137: the side's
         foreach (var m in All)
-            if (m.StartScore > 0 && score >= m.StartScore && !m.ScoreFired.Contains(player)) {
+            if (m.StartScore > 0 && score >= m.StartScore && !m.ScoreFired.Contains(player) && PadHold.Waits(m) == null) {
                 m.ScoreFired.Add(player);
                 Fire(m, "start_score " + m.StartScore + " reached (" + score + (Coop.Game != 0 ? ", the team's scores" : "") + ")");
             }
@@ -1005,7 +1012,7 @@ public class PadRuntime {
             if (now - mbSince >= 0.5f) mbWas = true;
         } else {
             mbSince = 0f;
-            if (mbWas && inPlay >= 0) { mbWas = false; GameEvent("multiball_end"); }
+            if (mbWas && inPlay >= 0 && !PadHold.Multiball()) { mbWas = false; GameEvent("multiball_end"); }
         }
         if (Wiz != null) Wiz.Look();             // PAD-2367
         if (!All.Any(m => m.StartAfter.Count > 0)) return;
@@ -1026,6 +1033,7 @@ public class PadRuntime {
         ballLive = false;
         IdlePause.Release("the ball ended");     // PAD-2164: the game's timers back as they were
         foreach (var m in All) Stop(m, why);
+        PadHold.Tick(true);                      // PAD-2487
         Practice.BallEnd();                      // PAD-2132: the flippers back on
     }
 
@@ -1049,6 +1057,7 @@ public class PadRuntime {
         ballLive = false;
         IdlePause.Release("the game ended");     // PAD-2164
         foreach (var m in All) Stop(m, "the game ended");
+        PadHold.Tick(true);                      // PAD-2487
     }
 
     // For the titles that do not announce a game or a ball (Evil Dead), or announce them with
@@ -1067,7 +1076,7 @@ public class PadRuntime {
         tActive = active; tTilted = tilted;
     }
 
-    bool Playing() { return ballLive && Glue.HasPlayers(); }
+    internal bool Playing() { return ballLive && Glue.HasPlayers(); }
 
     public void OnSwitch(int sw) {
         if (!Playing()) return;
@@ -1105,6 +1114,7 @@ public class PadRuntime {
         foreach (var a in m.StartAlso) a.Got = 0;
         foreach (var a in m.SoundAt) a.Done = false;
         m.Running = true;
+        PadHold.Started(m);                      // PAD-2487
         m.Made = 0;
         m.Total = 0;
         ApplyLevels(m);                          // PAD-2130: the player up's handicap and the difficulty
@@ -1195,7 +1205,7 @@ public class PadRuntime {
         Draw();
     }
 
-    void Stop(CMode m, string why) {
+    internal void Stop(CMode m, string why) {
         if (!m.Running) return;
         if (PadVideo.Playing(m)) PadVideo.Finish(this, why ?? "the mode ended", true);   // PAD-1675: from outside
         m.Running = false;
@@ -1253,6 +1263,7 @@ public class PadRuntime {
         // the port report's points scale, 2 s into a ball: Texas Chainsaw sets its playfield
         // multiplier in its own ball-started event, after the ball number this saw change
         if (ballLive && now - ballAt > 2f) Port.Measure(this);
+        try { PadHold.Tick(false); } catch (Exception e) { Loader.Log("the game's own modes: " + e); }   // PAD-2487
         Rules(now);
         if (Wiz != null) try { Wiz.Draw(Playing()); } catch (Exception e) { Loader.Log("progress board: " + e.Message); }   // PAD-2367
         Files.Poll();
@@ -1901,6 +1912,8 @@ public class Wizard {
         var was = running;
         running = now;
         if (was == null) return;
+        foreach (var m in r.All)                 // PAD-2487: the game's mode it waited for is over
+            if (m.AllWait && PadHold.Waits(m) == null) Check(m);
         foreach (var m in r.All)
             if (m.BoardLit.Length > 0 && was.Contains(m.BoardLit) && !now.Contains(m.BoardLit)) {
                 string k = m.BoardLit;
@@ -1925,6 +1938,7 @@ public class Wizard {
     void Check(CMode m) {
         if (m.Running || m.Pending != null || Got(m).Count < m.AllNeed) return;
         string no = r.Blocked(m);
+        m.AllWait = no != null && PadHold.Waits(m) != null;
         if (no != null) { Loader.Log(m.Name + ": its start_all modes are played - not started (" + no + ")"); return; }
         r.Earned(m, Got(m).Count + " of its " + m.AllOf.Count + " start_all modes played");
     }

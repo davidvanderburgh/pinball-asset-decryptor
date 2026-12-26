@@ -55,6 +55,7 @@ MODES_RUNTIME = (("padvm_proc.py", "padvm/padvm_proc.py"), ("padmodes_dp.py", "p
                  ("padvideo_proc.py", "spooky_emu/modes/proc/padvideo_proc.py"),
                  ("padblocks_proc.py", "spooky_emu/modes/proc/padblocks_proc.py"),
                  ("padmix_proc.py", "spooky_emu/modes/proc/padmix_proc.py"),
+                 ("padhold_proc.py", "spooky_emu/modes/proc/padhold_proc.py"),
                  ("padapiav.py", "spooky_emu/modes/proc/padapiav.py"))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 LIBPADVM = os.path.join(REPO_ROOT, "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")

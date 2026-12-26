@@ -1254,12 +1254,19 @@ places are in `pad_scores_<mode file>.txt` beside `pad_settings.cfg`. JJP refuse
 own list, enabled in a challenge game only.
 
 Refused everywhere but JJP, because they name parts of JJP's own engine: `code`, `sound_files`,
-`music_files` (C++ modes), `sound_like`, `music_like` (settings in its sound list), `game_modes`,
-`hold_multiballs`, `allow_game_modes` (modes elsewhere run beside the game's own and never hold them
-back) and `video_hold` (a video mode elsewhere holds every ball by itself).
+`music_files` (C++ modes), `sound_like`, `music_like` (settings in its sound list) and `video_hold` (a video mode elsewhere holds every ball by itself).
 
 What differs from JJP:
 
+* **The game's own modes** wait while a mode of ours runs (PAD-2487). `game_modes` is `hold` (the
+  default), `end` or `ignore`; `pause` is JJP's alone. With `hold` no mode, multiball or mystery award
+  of the game's starts while ours runs, a hole gives its ball back, and what the player had earned is
+  still there after. Ours does not start while one of the game's runs either. `hold_multiballs = no`
+  lets the multiballs start, `allow_game_modes` the ones it names (a comma between names that have
+  spaces). Combos, skill shots, songs and extra balls are not modes and carry on. Jetsons, Domino's and
+  Rob Zombie have one mark for "a mode is running", so there it is all of them or none, and only
+  `game_modes` is offered. The names of each title are in `tools/spooky_emu/modes/game_holds.py`. Not
+  on Spike 1, Chicago Gaming and Pedretti: a mode there cannot see the game's own modes.
 * **Places** are percent of the game's screen. On BoF that is the main screen, never both: Dune and
   Labyrinth have a second screen below it, Winchester one beside it. Lebowski draws in the game's
   bitmap fonts, which do not shrink, so a small `panel_at` box makes the title and the total overlap.

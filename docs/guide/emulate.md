@@ -260,6 +260,8 @@ and Spooky games can be saved too, on Windows:
 - **Most saves are 50 MB to 1 GB** and take under a minute. Rick and Morty's is
   about 2 GB and takes two minutes. Predator needs about 11 GB free while it
   saves, for a file of about 320 MB.
+- A Barrels of Fun game with **Show each display on its own screen** ticked
+  can't be saved.
 - Spooky's older DMD games (Rob Zombie, Domino's and The Jetsons) can't be
   saved.
 

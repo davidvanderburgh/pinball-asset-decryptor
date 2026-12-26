@@ -105,6 +105,11 @@ CELLS = (
 )
 
 
+SPLIT_NOT_SAVED = ("Each display is on its own screen, and a game shown that way can't be "
+                   "saved. Untick Show each display on its own screen, tick Allow save "
+                   "states, then start the game again.")
+
+
 class EmulateBoFTab(BoxSavesMixin, RigTabMixin, TabService):
     ns = "emulate_bof"
     key = "Emulate BoF"
@@ -126,6 +131,23 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, TabService):
     SAVES_DEFAULT = False
     SAVES_LIVE_SOUND = False
     _box_core = bof
+
+    def _run_saves_env(self, split_env):
+        """Split screens win: padsplit.py shows parts of the game's own
+        window, and a game that can be saved has none."""
+        env = self._saves_env()
+        if env and split_env:
+            self._log("BoF: this run can't be saved, because each display is on its own screen.")
+            return []
+        return env
+
+    def _cannot_save(self):
+        return SPLIT_NOT_SAVED if self._split_proc else super()._cannot_save()
+
+    def _slot_load(self, ref):
+        if not self._busy:
+            self._split_end()       # a loaded game has one window
+        super()._slot_load(ref)
 
     def _slot_game(self, game):
         return bof.title_name(game)
@@ -534,6 +556,7 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, TabService):
         self._set_go("Cancel", True)
         _vol, muted = load_audio_ctl()
         split_env = self._split_begin(fun)
+        saves_env = self._run_saves_env(split_env)
         if pad_dir:                                   # PAD-2156: custom modes (run_game.sh BOF_PAD_OVERLAY)
             split_env = split_env + ["BOF_PAD_OVERLAY=" + _rig.wsl_path(pad_dir)]
 
@@ -551,7 +574,7 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, TabService):
                         env=["BOF_KEYS=" + bof.title_keys(),
                              "PAD_VISIBLE=1",
                              "PAD_AUDIO=%d" % (0 if muted else 1)]
-                        + split_env + self._saves_env()
+                        + split_env + saves_env
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800, on_line=self._split_line)
                 if self._cancelling:

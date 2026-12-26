@@ -240,3 +240,25 @@ def test_a_barrels_of_fun_window_is_titled_with_the_games_name():
         assert "$(box_name)" in _read("tools", "xbox_emu", script)
     dune = _read("tools", "bof_emu", "profiles", "dune.json")
     assert re.search(r'^ "title": "Dune",$', dune, re.M)
+
+
+def test_split_screens_win_over_save_states(saves, monkeypatch, tmp_path):
+    """Barrels of Fun's split shows parts of the game's own window, which a
+    game that can be saved has none of."""
+    from pinball_decryptor.webui import compat
+    saves("bof")
+    said, ended = [], []
+    monkeypatch.setattr(compat.messagebox, "showinfo", lambda t, m: said.append(m))
+    with web_app(tmp_path, mfr="bof") as w:
+        svc = _svc(w, "bof")
+        svc.saves_var.set(True)
+        assert svc._run_saves_env([]) == ["PAD_SAVES=1"]
+        assert svc._run_saves_env(["PAD_BOF_SPLIT=1"]) == []
+        svc._running, svc._boxed, svc._split_proc = (lambda: True), False, object()
+        svc.slot_save()
+        svc._split_proc = None
+        assert "Untick Show each display" in said[0]
+        svc._split_end = lambda: ended.append(1)
+        svc._busy = True
+        svc._slot_load("Dune/quick")        # something else is under way: left alone
+        assert ended == []

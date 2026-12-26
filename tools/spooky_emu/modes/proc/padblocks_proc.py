@@ -10,7 +10,9 @@ import math
 import mmap
 import os
 import struct
+import sys
 import time
+import traceback
 
 WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played", "ballend", "drain", "timer", "combo",
          "startm", "endm", "addt", "sett", "setl", "mb", "save", "score", "set", "chg", "if", "gsnd", "lamp",
@@ -358,7 +360,7 @@ def _stmt(x):
     if w in ("addt", "sett", "setl", "score", "prog"):
         return (w, _val(x))
     if w in ("mb", "coil", "tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music", "hold", "hear",
-             "duck", "mopen", "mclose", "clip", "flip", "fx"):    # PAD-2369: the last five
+             "duck", "mopen", "mclose", "clip", "flip", "fx", "gshow"):    # PAD-2369: the last six
         n = 2 if w in ("mb", "coil", "clip") else 1
         return (w,) + tuple(x.int() for _ in range(n))
     if w in ("set", "chg", "sethits", "tstart"):
@@ -467,8 +469,9 @@ class Program(object):
         self.watch = None                     # PAD-2392: (blocks, the watch file's name) in Try it's build
         self.reset, self.skey = [], {}        # PAD-2133: each variable's 0-3 (R_*); a saved one's key (bsave)
         self.sv_p, self.sv_stamp, self.sv_last = -9, 0, {}
-        self.names = {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": [], "bset": []}
+        self.names = {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": [], "bset": [], "bgshow": []}
         self.scripts = []
+        self.gshows = {}                          # PAD-2369: the game's own light shows running: name -> its stop
         self.xy, self.gi, self.fxt = [], [], []   # PAD-2369: (lamp, x, y) of the placed lamps; the general lighting;
         #                                       the drawn shows: (repeat, [step]), a step fx ms a b x y rate gi blend
         self.menus, self.buttons = [], []     # PAD-2369: bmenu; bbuttons (left, right, action: places in bsw)
@@ -1003,9 +1006,12 @@ class Player(object):
                 h.log("%s no longer lit" % m["name"])
         elif w == "fx":                       # PAD-2369: a show drawn over the lamps' places
             self.fx_start(m, s[1], now)
+        elif w == "gshow":                    # PAD-2369: one of the game's own
+            self.game_show(m, b.name_of("bgshow", s[1]))
         elif w == "alloff":
             b.shows.clear()
             b.fx = None
+            self.game_shows_off(m)
             for k in [k for k, v in b.held.items() if v["owner"] != OWN_LIT]:
                 self.give(m, lamp=k)
             h.log("%s: lights off" % m["name"])
@@ -1136,6 +1142,36 @@ class Player(object):
                 if held is not None and held["owner"] == (OWN_SHOW, s):
                     held["rgb"], held["blink"] = c, 0
 
+    # ------------------------------------------------------------ PAD-2369: the game's own light shows
+    def game_show(self, m, name):
+        """The game's own light show *name*, once, from its start; the lamps go back to the game when it is over."""
+        b, h, t0 = m["blocks"], self.host, time.time()
+        old = b.gshows.pop(name, None)
+        if old is not None:
+            old()
+
+        def over():
+            if b.gshows.pop(name, None) is not None:
+                h.log("%s: the game's light show %s over, %.0f ms" % (m["name"], name, (time.time() - t0) * 1000.0))
+        try:
+            b.gshows[name] = h.game_show(name, over)
+            h.log("%s: the game's light show %s started (%.0f ms to load)" % (
+                m["name"], name, (time.time() - t0) * 1000.0))
+        except Exception:
+            b.gshows.pop(name, None)
+            h.log("%s: the game's light show %s did not start: %s" % (m["name"], name, traceback.format_exc()))
+
+    def game_shows_off(self, m):
+        b = m["blocks"]
+        for name in list(b.gshows):
+            stop = b.gshows.pop(name)
+            try:
+                stop()
+                self.host.log("%s: the game's light show %s stopped" % (m["name"], name))
+            except Exception:
+                self.host.log("%s: the game's light show %s did not stop: %s" % (
+                    m["name"], name, traceback.format_exc()))
+
     # ------------------------------------------------------------ PAD-2369: drawn light shows
     def fx_stop(self, m):
         m["blocks"].fx = None
@@ -1214,6 +1250,7 @@ class Player(object):
             b.ending = False
         for s in [s for s, w in b.shows.items() if w["run"]]:
             del b.shows[s]
+        self.game_shows_off(m)
         if b.fx is not None:                  # PAD-2369: it finishes the pass it is in
             b.fx.forever, b.fx.left = False, (1 if b.fx.forever else b.fx.left)
         self.give(m, run_only=True)
@@ -1691,6 +1728,44 @@ class Host(object):
             return g.current_player() is not None and bool(getattr(self.rt, "ball_live", False))
         except Exception:
             return False
+
+    def game_show(self, name, over):
+        """PAD-2369: plays the game's own light show *name* with the game's player, over the lamps as they are;
+        -> what stops it.  *over* is called when it has run through."""
+        game = self.rt.game
+
+        def relight():                        # the lamps the show left go back to what the game's modes want
+            main = getattr(sys.modules.get("game.modes.main") or sys.modules.get("game.Main"), "Main", None)
+            for g in (game, getattr(main, "instance", None)):
+                if hasattr(g, "update_lamps"):
+                    g.update_lamps()
+                    return
+
+        def done(*_a):
+            relight()
+            over()
+        if name.startswith("seq_lightshow_"):                  # The Big Lebowski
+            show = getattr(__import__("game.modes", fromlist=["Assets"]).Assets.instance, name).lightshow
+        elif name.endswith((".lampshow", ".lightshow")):       # American Pinball, Alice Cooper
+            try:
+                from ApiLib.lightshow import LightShow
+            except ImportError:                                # the game's lightshow, not the one beside this file
+                import imp
+                here = os.path.dirname(os.path.abspath(__file__))
+                found = imp.find_module("lightshow", [p for p in sys.path if os.path.abspath(p or ".") != here])
+                LightShow = imp.load_module("pad_game_lightshow", *found).LightShow
+            show = LightShow(name, game)
+        else:                                                  # Rick and Morty
+            from procgame.LEDs import LEDshow
+            show = LEDshow(game, actions=__import__("assets.lampshows." + name, fromlist=["actions"]).actions)
+            show.play(callback=done)
+            return show.stop
+        show.add(False, done)                 # play() would drop the shows the game runs, on some of them
+
+        def stop():
+            show.stop()
+            relight()
+        return stop
 
     def can_start(self, m):
         return self.rt.pad_playing() and not self.rt.pad_blocked(m)

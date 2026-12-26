@@ -452,6 +452,57 @@ def test_a_drawn_show_takes_the_placed_lamps_and_gives_them_back():
     assert not lit and b.fx is None and "drawn light show over" in said[-1]
 
 
+@pytest.mark.parametrize("maker,label,shows", [
+    ("ap", "bbq-24.07.04", 186), ("ap", "houdini-21.10.25", 51), ("ap", "legends_of_valhalla-26.08.22", 73),
+    ("dp", "big_lebowski-1.15", 36), ("spooky", "rick_and_morty-2022.09.02", 65), ("spooky", "alice_cooper-1.1.0.5", 80)])
+def test_the_games_own_light_show_is_offered_with_its_names(maker, label, shows):
+    _B, S = _proc_blocks()
+    if maker == "spooky":
+        from pinball_decryptor.plugins.spooky import custom_modes as M
+        port = M.load_port(label)
+    else:
+        port = _proc_port(maker, label)
+    assert len(port["game_shows"]) == shows and "game_show" in S.catalogue(port)["ops"]
+    name = sorted(port["game_shows"])[-1]
+    lines = S.blk_lines(prog({"op": "game_show", "name": name}), port)
+    assert any(x.startswith("bgshow ") and port["game_shows"][name] in x for x in lines)
+    assert any("gshow 0" in x for x in lines)
+    assert "game_show" not in S.catalogue(dict(port, game_shows={}))["ops"]
+
+
+def test_the_games_own_light_show_ends_by_itself_or_with_the_mode():
+    B, S = _proc_blocks()
+    port = _proc_port("ap", "bbq-24.07.04")
+    b = B.Program("\n".join(S.blk_lines(prog({"op": "game_show", "name": sorted(port["game_shows"])[0]}), port)))
+    said, stops, overs = [], [], []
+
+    class Host(object):
+        fail = False
+
+        def game_show(self, name, over):
+            if self.fail:
+                raise IOError("no such show")
+            overs.append(over)
+            return lambda: stops.append(name)
+
+        def log(self, t):
+            said.append(t)
+    p = B.Player.__new__(B.Player)
+    p.host = Host()
+    m, name = {"name": "M", "blocks": b, "running": True}, b.name_of("bgshow", 0)
+    p.game_show(m, name)
+    overs[-1]()
+    assert not b.gshows and not stops and " over, " in said[-1]
+    p.game_show(m, name)
+    p.game_show(m, name)                 # again while it runs: from its start
+    assert stops == [name]
+    p.game_shows_off(m)
+    assert stops == [name, name] and not b.gshows and "stopped" in said[-1]
+    p.host.fail = True
+    p.game_show(m, name)                 # a show that cannot start never stops the mode
+    assert not b.gshows and "did not start" in said[-1]
+
+
 @pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("gcc"), reason="compiles blkshow.h with gcc")
 def test_the_python_show_paints_what_the_c_one_paints(tmp_path):
     B, _S = _proc_blocks()

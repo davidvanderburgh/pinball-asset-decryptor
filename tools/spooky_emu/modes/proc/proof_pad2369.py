@@ -1,7 +1,7 @@
 """PAD-2369: the emulator proof of the blocks P-ROC games gained: a variable's changes, the gauge, a clip, the flippers,
 an online count, a menu, and a video mode's result.
 
-    python proof_pad2369.py <port label> <out dir> [ap|dp]   -> <out>/pad (the rig's overlay), SWITCHES
+    python proof_pad2369.py <port label> <out dir> [spooky|ap|dp [<a light show of the game>]]   -> <out>/pad (the rig's overlay), SWITCHES
     python proof_pad2369.py --check <log> [NEW]                  -> exit 0 when every line of EXPECT is there
 
 The clip is a moving box ffmpeg draws. Two modes: NEW (start: its first switch) and VID (a mash video mode).
@@ -19,6 +19,7 @@ EXPECT = ("NEW says: g = 1", "NEW: menu 1 closed", "NEW says: g became 4", "NEW:
           'NEW: menu 1: picked 2 "MULTIBALL"', "NEW says: the item picked from REWARD = 2", "VID: its video mode is over: ", "VID says: its video mode's score = ",
           "VID says: its video mode is playing = yes")
 #: a drawn light show, where the game's lamps have places (American and Dutch Pinball)
+OWN = ("NEW: the game's light show ",)
 SHOW = ("NEW: drawn light show 1, 3 step(s) over ", "NEW: drawn light show over, 3")
 
 
@@ -34,7 +35,7 @@ def data(name, v):
     return {"op": "log", "what": "data", "name": name, "value": v}
 
 
-def programs(start, vid, clip, show=False):
+def programs(start, vid, clip, show=False, own=""):
     g = {"k": "var", "name": "g"}
 
     def ch(value, *do):
@@ -58,6 +59,8 @@ def programs(start, vid, clip, show=False):
                  {"fx": "sweep_up", "ms": 1000, "a": "#ffffff", "b": "#0040ff", "gi": "flash", "rate": 120},
                  {"fx": "rainbow", "ms": 1000, "a": "#ffffff", "b": "#000000", "rate": 100, "blend": 300}]
         new["scripts"][1]["do"].append({"op": "show", "show": "own", "steps": steps})
+    if own:
+        new["scripts"].append(ch(3, {"op": "game_show", "name": own}))
     if clip:
         new["scripts"][4:4] = [ch(2, {"op": "clip", "clip": clip, "where": "loop"}), ch(3, {"op": "clip", "clip": ""})]
     video = {"v": 1, "vars": [], "scripts": [
@@ -67,7 +70,7 @@ def programs(start, vid, clip, show=False):
     return new, video
 
 
-def main(label, out, maker="spooky"):
+def main(label, out, maker="spooky", own=""):
     out = os.path.abspath(out)
     shutil.rmtree(os.path.join(out, "home"), ignore_errors=True)
     for k in ("SPOOKY", "AP", "DP"):
@@ -96,7 +99,8 @@ def main(label, out, maker="spooky"):
             os.remove(os.path.join(d, f))
     can = maker == "spooky" and vm.can_play(label)[0]    # the same code plays it on the other two makers' games
     text = port.get("screen") == "unity_player"
-    new, video = programs(start, vid, "" if text else "clip.mp4", bool(port.get("lamp_xy")))
+    new, video = programs(start, vid, "" if text else "clip.mp4", bool(port.get("lamp_xy")),
+                          own or next(iter(sorted(port.get("game_shows") or ())), ""))
     if not text:
         subprocess.check_call(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2", "-pix_fmt",
                                "yuv420p", "-c:v", "libx264", os.path.join(d, "clip.mp4")])
@@ -126,7 +130,8 @@ def main(label, out, maker="spooky"):
 def check(path, only=""):
     with open(path, encoding="utf-8", errors="replace") as f:
         text = f.read()
-    gone = [e for e in EXPECT + (SHOW if "drawn light show" in text else ()) if e.startswith(only) and e not in text]
+    want = EXPECT + (SHOW if "drawn light show" in text else ()) + (OWN if "'s light show" in text else ())
+    gone = [e for e in want if e.startswith(only) and e not in text]
     print("\n".join("MISSING %s" % e for e in gone) or "every line is there")
     return 1 if gone else 0
 

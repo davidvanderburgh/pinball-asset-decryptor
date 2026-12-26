@@ -129,7 +129,8 @@ def test_the_proof_uses_every_block_the_runtime_offers(mk, proof):
     used = {"hats": set(), "ops": set(), "values": set(), "conds": set()}
     blk, two, _nm = proof.programs(port)
     # PAD-2369's blocks have a proof of their own
-    newer = _load("pad_proof_pad2369_t2039", os.path.join(MODES, "proc", "proof_pad2369.py")).programs("a", "b", "c.mp4")
+    newer = _load("pad_proof_pad2369_t2039", os.path.join(MODES, "proc", "proof_pad2369.py")).programs(
+        "a", "b", "c.mp4", own=sorted(port["game_shows"])[0])
     for prog in (blk, two) + tuple(newer):
         for s in prog["scripts"]:
             used["hats"].add(s["hat"]["kind"])

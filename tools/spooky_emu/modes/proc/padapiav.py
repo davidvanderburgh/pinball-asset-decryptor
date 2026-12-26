@@ -71,12 +71,14 @@ def dmd_of(game):
 def drawing(mode, on):
     """PAD-2369: between True and False the layer *mode* sets on its way to a finished one stay here. The player would
     take a clip that is not in every one of them down and start it again, each draw, and falls behind."""
-    was = mode.__dict__.get("_pad_shown") if not on else mode.__dict__.get("_pad_layer")
-    mode.__dict__["_pad_drawing"] = on
+    d = mode.__dict__
+    d["_pad_drawing"] = on
     if on:
-        mode.__dict__["_pad_shown"] = was
-    elif mode.layer is not was:
-        mode.layer = mode.layer
+        d["_pad_shown"] = d.get("_pad_layer")
+    elif mode.layer is not d.get("_pad_shown"):
+        layer = mode.layer
+        d["_pad_layer"] = d["_pad_shown"]           # what the player shows now: nothing after it is a change too
+        mode.layer = layer
 
 
 def mode_class(game, cls, where):

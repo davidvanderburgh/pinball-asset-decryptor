@@ -10,6 +10,7 @@ order), with two differences, because Spooky's runtimes name things where PB's n
     bsw <text> ...       the switches the program names, in order: a switch in a line is its place in this list
     blamp <text> ...     the lamps (LEDs) likewise
     bcoil <text> ...     the coils
+    bgshow <text> ...    the game's own light shows, by what its player opens (PAD-2369)
     bsnd <text> ...      the game's own sounds
     bgm <text> ...       the game's own modes (When a game mode starts or ends, the player has played)
     bset <text> ...      the mode's own setting rows it reads, by key (PAD-2367)
@@ -78,7 +79,7 @@ _PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "
 #: the gauge, clips and the flippers
 _PROC_MORE = {"hats": ("var_changed", "menu_pick", "video_done"),
               "ops": ("online_add", "menu_open", "menu_close", "hud_gauge", "clip", "flippers",
-                      "show"),
+                      "show", "game_show"),
               "values": ("menu_pick", "video_result"), "conds": ("video_playing",)}
 ENGINE_HAS = {"proc": {k: _PROC[k] + _PROC_MORE[k] for k in _PROC}, "unity": _PROC, "godot": _PROC, "pinheck": _PINHECK}
 #: PAD-2133: the runtimes that keep a saved variable over power cycles, in pad_saved.progress.  pinHeck's game board
@@ -171,6 +172,8 @@ def catalogue(port):
         out["conds"] = [c for c in out["conds"] if c != "lit"]
     if not port.get("lamp_xy"):                                                  # PAD-2369
         _without(out, ops=("show",))
+    if not port.get("game_shows"):
+        _without(out, ops=("game_show",))
     if menu_buttons(port) is None:                                               # PAD-2369
         _without(out, hats=("menu_pick",), ops=("menu_open", "menu_close"), values=("menu_pick",))
     if not port.get("switches") or text_screen(port):
@@ -215,6 +218,7 @@ class _Names(object):
             "coil": {_key(n): n for n in list(port.get("coils") or ()) + list(port.get("coil_holds") or ())},
             "snd": {_key(n): n for n in port.get("sounds") or ()},
             "gm": {_key(n): n for n in port.get("game_modes") or ()},
+            "gs": {_key(n): f for n, f in (port.get("game_shows") or {}).items()},      # PAD-2369
         }
         self.holds = {_key(c) for c in port.get("coil_holds") or ()}
         self.used = {k: [] for k in self.known}
@@ -241,6 +245,9 @@ class _Names(object):
     def sound(self, n):
         return self._at("snd", n)
 
+    def game_show(self, n):
+        return self._at("gs", n)
+
     def game_mode(self, n):
         i = self._at("gm", str(n or "").strip())
         return None if i is None else "%d" % i
@@ -250,9 +257,9 @@ class _Names(object):
 
     def lines(self):
         t = pb().text
-        word = {"sw": "bsw", "lamp": "blamp", "coil": "bcoil", "snd": "bsnd", "gm": "bgm", "set": "bset"}
+        word = {"sw": "bsw", "lamp": "blamp", "coil": "bcoil", "snd": "bsnd", "gm": "bgm", "set": "bset", "gs": "bgshow"}
         return ["%s %s" % (word[k], " ".join(t(n) for n in self.used[k]))
-                for k in ("sw", "lamp", "coil", "snd", "gm", "set")
+                for k in ("sw", "lamp", "coil", "snd", "gm", "set", "gs")
                 if self.used[k]]
 
 
@@ -317,6 +324,9 @@ def _cfg_class():
                     lamp_rgb(b.get("color")), lamp_rgb(b.get("color2") or "#000000"),
                     max(50, J._int(b.get("ms"), 1000)), max(1, J._int(b.get("size"), 3)), len(ids),
                     "".join(" %d" % i for i in ids))
+            if op == "game_show":                   # PAD-2369: the game's own player opens it by its file
+                s = nm.game_show(b.get("name"))
+                return "gshow %d" % s if s is not None else ""
             if op == "jjp_sound":
                 s = nm.sound(b.get("sound"))
                 return "gsnd %d" % s if s is not None else ""

@@ -191,6 +191,10 @@ def test_a_clip_over_a_redrawn_panel_plays_on(av, monkeypatch):
     m.layer = panel
     av.drawing(m, False)
     assert [x["setAttribute"].get("deleted") for x in game.av_controller.take()] == [True]
+    av.drawing(m, True)                     # the mode ended under an open menu: nothing left to draw
+    m.layer = None
+    av.drawing(m, False)
+    assert [x["setAttribute"].get("enabled") for x in game.av_controller.take()] == [False]
 
 
 def test_setting_a_modes_layer_shows_it(av):

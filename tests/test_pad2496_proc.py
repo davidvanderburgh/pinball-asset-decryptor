@@ -18,6 +18,11 @@ def _load(name, *path):
 
 CO = _load("pad_t2137_for_2496", "tests", "test_pad2137_spooky_proc_pinheck.py")
 MJ = _load("pad_mkjjp_for_2496", "tools", "jjp_emu", "mkjjpmodes.py")
+def test_the_dp_host_loads_the_cards_as_the_shared_join_does():
+    src = open(os.path.join(ROOT, "tools", "proc_modes", "padmodes_dp.py"), encoding="utf-8").read()
+    assert src.index("pm.load_coop(title)") < src.index("pm.load_cards(title)")      # the rig: no list, no awards without it
+
+
 MODE = "name = A\nstart = leftInlane\nshots = slingRight\nseconds = 20\ncomplete = 4\npoints = 1000\n"
 CHARS = "coop = on\ncharacters = on\ncharacter_buttons = leftInlane rightInlane spinner\n"
 

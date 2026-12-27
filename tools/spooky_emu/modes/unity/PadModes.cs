@@ -1237,7 +1237,7 @@ public class PadRuntime {
     }
 
     // The trough, the shooter lane, the buttons and the coin door are not the playfield.
-    static readonly string[] NotPlayfield = { "trough", "shooter", "plunge", "launch", "flipper", "start",
+    static readonly string[] NotPlayfield = { "trough", "shooter", "plunge", "launch", "flipper", "eos", "start",
         "coin", "door", "tilt", "slam", "outhole", "drain", "button", "service", "volume", "menu", "eject",
         "enter", "exit", "up", "down" };
 
@@ -1375,7 +1375,13 @@ public class PadRuntime {
         if (PadVideo.Any()) return;          // PAD-1675: the ball is held; the buttons are the video mode's
         BallAt(sw);                              // PAD-2367: a start waiting for a ball here
         float now = PadTime.Now;
-        if (!validSeen && IsPlayfield(sw)) { validSeen = true; validAt = now; GameEvent("valid_playfield"); }
+        // PAD-2496: a playfield switch in the ball's first second is the game's own (Halloween resets its drop targets
+        // as it serves), not the ball
+        if (!validSeen && now - ballAt >= 1f && IsPlayfield(sw)) {
+            validSeen = true; validAt = now;
+            Loader.Log("the ball is on the playfield: " + Glue.SwitchName(sw));
+            GameEvent("valid_playfield");
+        }
         var ran = HasBlocks ? new HashSet<IBMode>(All.Where(x => x.Running).Cast<IBMode>()) : null;
         foreach (var m in All) {
             if (m.Running) {

@@ -4744,7 +4744,7 @@ def _item(collection, name):
 
 
 #: switches that are not the playfield (valid_playfield is the ball's first playfield switch)
-NOT_PLAYFIELD = ("trough", "shooter", "plunge", "launch", "flipper", "start", "coin", "door", "tilt",
+NOT_PLAYFIELD = ("trough", "shooter", "plunge", "launch", "flipper", "eos", "start", "coin", "door", "tilt",
                  "slam", "outhole", "drain", "button", "service", "volume", "menu", "eject", "enter",
                  "exit", "up", "down")
 
@@ -4818,6 +4818,7 @@ def _runtime_class(base):
             self.unity_sent = 0.0
             super(PadRuntime, self).__init__(game=game, priority=PRIORITY, mode_type=base.Game)
             self.valid_seen = False
+            self.save_done, self.valid_at = False, 0.0                 # PAD-2496
             self.mb_since, self.mb_was = 0.0, False
             self.last_running = None
             self.all_running = None                                    # PAD-2367
@@ -8842,8 +8843,9 @@ def over_boxes(menu, gauge, height):
         h = lh * (len(items) + 1) + 4
         y = max(0.0, (100 - h) / 2)
         c = (rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
-        box = [(20, y, 60, h, (0, 0, 0, 235), None), (22, y + 2, 48, lh, (255, 255, 255, 255), title),
-               (70, y + 2, 8, lh, c + (255,), "%d" % secs)]
+        x, w = (8, 84) if height < 200 and len(title) > 24 else (20, 60)     # PAD-2496: a character's line on that DMD
+        box = [(x, y, w, h, (0, 0, 0, 235), None), (x + 2, y + 2, w - 12, lh, (255, 255, 255, 255), title),
+               (x + w - 10, y + 2, 8, lh, c + (255,), "%d" % secs)]
         for i, (text, on) in enumerate(items):
             top = y + 2 + lh * (i + 1)
             if on:

@@ -379,15 +379,17 @@ def _uses(prog, va):
     return len(set(f for f, _ in uses)), writes, values
 
 
-def _beside(ref, tgt, name, anchor, anchor_va):
+def _beside(ref, tgt, name, anchor, anchor_va, regs=True):
     """A variable of *tgt* where the reference keeps it beside *anchor* (in_tilt: in_game - 2), checked: about as
     many functions use it and write it, with the same values, as in the reference (the newer compiler inlines
-    some, so not exactly as many)."""
+    some, so not exactly as many). Without *regs* only the numbers written have to match."""
     d = ref.sym[name][0] - ref.sym[anchor][0]
     if abs(d) > 16:
         raise Refused("%s is not beside %s in the reference" % (name, anchor))
     va = anchor_va + d
     (rf, rw, rv), (tf, tw, tv) = _uses(ref, ref.sym[name][0]), _uses(tgt, va)
+    if not regs:
+        rv, tv = [{x for x in s if x.isdigit()} for s in (rv, tv)]
     if rv != tv or abs(tw - rw) > max(1, rw // 4) or not (0.7 * rf <= tf <= 1.4 * rf):
         raise Refused("%s: at 0x%x the stripped program uses it in %d functions, %d writes of %s; the reference "
                       "%d, %d of %s" % (name, va, tf, tw, sorted(tv), rf, rw, sorted(rv)))
@@ -964,6 +966,7 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
             if s not in have:
                 raise Refused("%s: no %s in its symbols" % (label, s))
             addr[k] = have[s][0]
+        addr["players"] = have["num_players"][0]            # PAD-2496
         lookup = have["audio_lookup"][0]
         bps = have["scores"][1] // 4
         tabs = {n: (have[n][0], have[n][1] // 8) for n in ("names_of_switches", "names_of_lamps", "names_of_drives")}
@@ -987,6 +990,7 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
         for k, anchor in (("in_tilt", "in_game"), ("in_bonus", "in_game"), ("ball_up", "player_up"),
                           ("valid_playfield", "player_up")):
             addr[k] = _beside(r, prog, VARS[k], VARS[anchor], addr[anchor])
+        addr["players"] = _beside(r, prog, "num_players", "scores", addr["scores"], regs=False)       # PAD-2496
         tabs = {n: (_table_by_strings(r, prog, r.sym[n][0], r.sym[n][1] // 8, 8, n), r.sym[n][1] // 8)
                 for n in ("names_of_switches", "names_of_lamps", "names_of_drives")}
         set_mode = (addr["lamp_set"], _size(prog, addr["lamp_set"]))

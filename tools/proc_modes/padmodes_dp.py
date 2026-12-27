@@ -1027,6 +1027,7 @@ def _join(main):
     pm.load_settings(title, modes)                  # PAD-2367: the modes' own rows
     pm.load_access(title, pm.MODE_DIR)              # PAD-2357: colour-blind inserts and spoken scores
     pm.load_coop(title)                             # PAD-2357: co-op and teams
+    pm.load_cards(title)                            # PAD-2496: its awards and characters
     pm.load_comp(title)                             # PAD-2357: competition
     pm.load_idle(title)                             # PAD-2164: the Inactivity Pauses Timers row, before the runtime
     pm.load_quiet(title)                            # PAD-2488: the Quiet Hours row

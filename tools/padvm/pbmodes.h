@@ -206,7 +206,7 @@ static struct {
     void (*sound)(unsigned);
     void (*sol)(unsigned);
     void (*lamp_set)(unsigned, unsigned);
-    volatile uint8_t *in_game, *in_tilt, *in_bonus, *player_up, *ball_up, *valid_playfield, *scores;
+    volatile uint8_t *in_game, *in_tilt, *in_bonus, *player_up, *players, *ball_up, *valid_playfield, *scores;
     volatile uint32_t *lamp_modes;
     /* PAD-2034, each 0 when the cfg has no place for it (that key then does nothing, and says so) */
     void (*ball_set)(unsigned);
@@ -604,7 +604,7 @@ static void pm_init(void)
     unsigned long size = 0;
     unsigned long long hash = 0, thash = 0;
     unsigned long tsize = 0;
-    unsigned long a[32] = {0};
+    unsigned long a[40] = {0};
     /* the first 12 every mode needs; the rest (PAD-2034) only the keys that use them */
     static const char *names[] = {"score", "sound", "sol", "lamp_set", "in_game", "in_tilt", "in_bonus", "player_up",
                                   "ball_up", "valid_playfield", "scores", "lamp_modes",
@@ -612,7 +612,8 @@ static void pm_init(void)
                                   "sol_stop", "music_off", "music_on", "lamp_colors", "leff_modes", "leff_colors",
                                   "leff_start", "leff_stop", "tm_begin", "mb_start",   /* PAD-2038: these two */
                                   "game_balls", "extra_balls", "flip_off",   /* PAD-2132: practice's */
-                                  "timer_lock", NULL};                    /* PAD-2164: timer_lock_count */
+                                  "timer_lock",                           /* PAD-2164: timer_lock_count */
+                                  "players", NULL};                       /* PAD-2496: num_players, who joined */
     enum { PM_NEEDED = 12 };
     char *ln = NULL;                                              /* a Blocks mode's lines are long */
     size_t lcap = 0;
@@ -950,6 +951,7 @@ static void pm_init(void)
     PM.in_tilt = (volatile uint8_t *)AT(5);
     PM.in_bonus = (volatile uint8_t *)AT(6);
     PM.player_up = (volatile uint8_t *)AT(7);
+    PM.players = (volatile uint8_t *)AT(32);
     PM.ball_up = (volatile uint8_t *)AT(8);
     PM.valid_playfield = (volatile uint8_t *)AT(9);
     PM.scores = (volatile uint8_t *)AT(10);
@@ -1143,6 +1145,8 @@ static void co_game_end(void)
 static void co_tick(int g, int up)
 {
     if (g && CO.game && up >= 1 && up <= 4) {
+        int in = PM.players ? *PM.players : 0;                    /* who joined, before their first ball */
+        if (in >= up && in <= 4 && in > CO.players) CO.players = in;
         if (up > CO.players) CO.players = up;
         for (int p = 1; p <= CO.players; p++) CO.sc[p] = pm_player_score(p);
     }

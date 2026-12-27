@@ -74,7 +74,7 @@ var lines_label: RichTextLabel = null
 # the priority of our LED commands: above the game's shows and modes (5 .. ~400), below its system
 # modes (9500+) and the service menu (9750)
 const LED_PRI := 1000
-const NOT_PLAYFIELD := ["trough", "shooter", "plunge", "launch", "flipper", "start", "coin", "door", "tilt",
+const NOT_PLAYFIELD := ["trough", "shooter", "plunge", "launch", "flipper", "eos", "start", "coin", "door", "tilt",
 	"slam", "outhole", "drain", "button", "service", "volume", "menu", "eject", "enter", "exit", "up", "down"]
 
 

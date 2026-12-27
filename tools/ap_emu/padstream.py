@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Play a game with a controller, on every rig that answers a ctl.sh (PAD-2528).
 
-    padstream.py <ap|bof|cgc|cgcpf|dp|pb|pbio|pedretti|spooky>
+    padstream.py <ap|bof|cgc|cgcpf|dp|p2k|pb|pbio|pedretti|spooky>
 
 tools/spike2_emu/padjoy.py's twin: the same lines in and out, so the app's Game controller card talks to both.
 
@@ -53,6 +53,7 @@ ROOTS = {
     "ap": [("pad_ap", "AP_ROOT")], "bof": [("pad_bof", "BOF_ROOT")], "cgc": [("pad_cgc", "CGC_ROOT")],
     "cgcpf": [("pad_cgcpf", "CGCPF_ROOT")], "dp": [("pad_dp", "DP_ROOT")], "pb": [("pad_pb", "PB_ROOT")],
     "pbio": [("pad_pbio", "PBIO_ROOT")], "pedretti": [("pad_pedretti", "PED_ROOT")],
+    "p2k": [("pad_p2k", "P2K_ROOT")],
     "spooky": [("pad_spooky", "SPK_ROOT"), ("pad_spkproc", "SPP_ROOT")],
 }
 NO_BALLS = ("dp",)              # the game itself feeds the lane, no ball to plunge or drain

@@ -74,6 +74,7 @@ PROJECT_FIELDS = (
     ("cgc_emulate_file", "cgc_emulate_file_var", "path", ""),
     ("sam_emulate_file", "sam_emulate_file_var", "path", ""),
     ("pedretti_emulate_file", "pedretti_emulate_file_var", "path", ""),
+    ("pinball2000_emulate_file", "pinball2000_emulate_file_var", "path", ""),
     ("compare_a", "compare_a_var", "path", ""),
     ("compare_b", "compare_b_var", "path", ""),
     ("partition_image", "partition_image_var", "path", ""),
@@ -1170,7 +1171,7 @@ class App:
             "emulate_card", "emulate_savestates", "emulate_overrides",
             "jjp_emulate_iso", "spike1_emulate_card",
             "bof_emulate_fun", "spooky_emulate_file",
-            "pb_emulate_file", "cgc_emulate_file", "pedretti_emulate_file", "sam_emulate_file") if k in settings}
+            "pb_emulate_file", "cgc_emulate_file", "pedretti_emulate_file", "pinball2000_emulate_file", "sam_emulate_file") if k in settings}
         mfr = getattr(self, "_current_mfr", None)
         section = (settings.get("manufacturers") or {}).get(
             getattr(mfr, "key", ""), {}) if mfr is not None else {}
@@ -9963,6 +9964,13 @@ class App:
         if ped_var is not None:
             try:
                 self._settings["pedretti_emulate_file"] = ped_var.get().strip()
+            except Exception:
+                pass
+        # The Pinball 2000 emulator's chips, likewise (PAD-2571).
+        p2k_var = getattr(self.window, "pinball2000_emulate_file_var", None)
+        if p2k_var is not None:
+            try:
+                self._settings["pinball2000_emulate_file"] = p2k_var.get().strip()
             except Exception:
                 pass
         # Every per-project field, globally: the fallback for having no

@@ -63,11 +63,12 @@ SHORT = {
     "Pinball Brothers": "PB", "Sega (Whitestar DMD)": "Sega", "Spooky Pinball": "Spooky",
     "Stern Spike 3": "Spike 3", "Stern Spike 2": "Spike 2", "Stern Spike 1": "Spike 1",
     "Stern SAM": "SAM", "Stern Whitestar": "Whitestar", "Williams (WPC)": "WPC",
+    "Williams Pinball 2000": "P2K",
 }
 
 #: ROM machines: the game is a CPU's ROM image with no operating system or
 #: files of its own, so nothing can be installed onto it or run beside it.
-ROM = {"Capcom", "DE", "Sega", "SAM", "Whitestar", "WPC"}
+ROM = {"Capcom", "DE", "Sega", "SAM", "Whitestar", "WPC", "P2K"}
 
 ROM_WHY = "a ROM machine"
 

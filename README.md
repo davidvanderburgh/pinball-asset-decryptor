@@ -76,6 +76,7 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
 | Stern Spike 1 | 7 | Extract, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Partition Explorer, Direct SD (read only), Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball |
 | Stern SAM | 26 | Extract, PinMAME capture, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Auto-transcribe, Emulate. Replace Images covers stills, fonts and DMD animation frames. |
 | Stern Whitestar | 17 | PinMAME capture. Records the DMD animations with sound. |
+| Williams Pinball 2000 | 2 | Extract, Write, Mod Pack, Replace Audio, Auto-transcribe, Emulate. Sounds only: reads the sound board's chip dumps and writes new ones to burn. Emulate plays the game from all the machine's chips. |
 | Williams (WPC) | 44 | Extract, PinMAME capture, Auto-transcribe. Extract decodes DMD scenes, animations, fonts and sound from the ROM. |
 
 Game lists, file formats and what each manufacturer's tabs do in detail:

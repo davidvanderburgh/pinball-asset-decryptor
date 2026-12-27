@@ -25,6 +25,7 @@ tools/pedretti_emu/modes/prebuilt/*.so binary
 tools/pedretti_emu/prebuilt/*.so binary
 tools/pedretti_emu/prebuilt/sys/*.so.* binary
 tools/pedretti_emu/modes/prebuilt/*.bin binary
+tools/p2k_emu/prebuilt/*.so.* binary
 # git hooks run under sh: LF, like every other shell script here
 .githooks/* text eol=lf
 

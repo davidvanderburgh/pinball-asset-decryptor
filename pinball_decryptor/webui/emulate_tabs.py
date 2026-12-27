@@ -34,6 +34,7 @@ TABS = {
     ("dp", ""): ("emulate_dp", "dp_emulate_img_var", _core("dp", "is_image", "is_update")),
     ("cgc", ""): ("emulate_cgc", "cgc_emulate_file_var", _core("cgc", "kinds_to_try")),
     ("pedretti", ""): ("emulate_pedretti", "pedretti_emulate_file_var", _core("pedretti", "supported_file")),
+    ("pinball2000", ""): ("emulate_pinball2000", "pinball2000_emulate_file_var", _core("pinball2000", "supported_file")),
 }
 
 

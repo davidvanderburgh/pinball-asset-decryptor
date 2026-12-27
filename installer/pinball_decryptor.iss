@@ -264,6 +264,10 @@ Source: "{#ProjectDir}\tools\cgcpf_emu\*"; DestDir: "{app}\tools\cgcpf_emu"; \
 Source: "{#ProjectDir}\tools\pedretti_emu\*"; DestDir: "{app}\tools\pedretti_emu"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log"
+; The Pinball 2000 emulator's rig (PAD-2571).  prebuilt\*.so.0 is BUILT.
+Source: "{#ProjectDir}\tools\p2k_emu\*"; DestDir: "{app}\tools\p2k_emu"; \
+    Flags: recursesubdirs ignoreversion; \
+    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log"
 ; The container the Emulate tabs start a game in when it can be saved, and the
 ; scripts that save and load it (tools/xbox_emu, PAD-2523).  criufix.so is BUILT:
 ; it may not join the excludes.
@@ -417,6 +421,7 @@ Type: filesandordirs; Name: "{app}\pinball_decryptor\gui\__pycache__"
 Type: filesandordirs; Name: "{app}\pinball_decryptor\plugins\__pycache__"
 Type: filesandordirs; Name: "{app}\pinball_decryptor\plugins\pb\__pycache__"
 Type: filesandordirs; Name: "{app}\pinball_decryptor\plugins\pedretti\__pycache__"
+Type: filesandordirs; Name: "{app}\pinball_decryptor\plugins\pinball2000\__pycache__"
 Type: filesandordirs; Name: "{app}\pinball_decryptor\plugins\spooky\__pycache__"
 Type: filesandordirs; Name: "{app}\pinball_decryptor\plugins\bof\__pycache__"
 Type: filesandordirs; Name: "{app}\pinball_decryptor\plugins\jjp\__pycache__"

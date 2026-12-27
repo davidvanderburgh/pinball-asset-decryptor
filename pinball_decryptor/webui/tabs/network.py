@@ -489,9 +489,10 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         except Exception:                                   # noqa: BLE001 - the card just stays as it was
             pass
 
-    def publish(self):
+    def publish(self, every=False):
+        """*every*: the boxes that otherwise wait for the tab to be shown too (Find anything lists their pages, PAD-2546)."""
         project = self._project()
-        if self.shown():
+        if every or self.shown():
             # PAD-1546: the Score feed and online co-op boxes read the project's port files (0.3 s the first
             # time); behind another tab they wait for on_show, which publishes again.  The rest is cheap, and
             # Build reads its error.
@@ -1628,15 +1629,25 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         job = object()
         self._check_job = job
         address = self.get('address')
-        self.set(check={'busy': 'Reading the recorded games…', 'error': ''})
+        # PAD-2560: each check's row, dark until it has run; a new run number starts the page's lamps over
+        self._check_runs = getattr(self, '_check_runs', 0) + 1
+        run_no, rows = self._check_runs, machine_check.waiting()
+
+        def busy(text):
+            return {'busy': text, 'error': '', 'run': run_no, 'checks': [dict(r) for r in rows]}
+
+        def finished(row):
+            rows[next(i for i, r in enumerate(rows) if r['id'] == row['id'])] = row
+            now = busy('Checking…')
+            self.ctx.loop.post(lambda: getattr(self, '_check_job', None) is job and self.set(check=now))
+        self.set(check=busy('Reading the recorded games…'))
 
         def names_for(title):
             return machine_health.names_for_title(title, runs)
 
         def progress(done, steps, name=''):
             text = "Copying the machine's new games: %d of %d" % (min(done + 1, steps), steps)
-            if getattr(self, '_check_job', None) is job:
-                self.ctx.loop.post(lambda: self.set(check={'busy': text, 'error': ''}))
+            self.ctx.loop.post(lambda: getattr(self, '_check_job', None) is job and self.set(check=busy(text)))
 
         def work():
             try:
@@ -1672,9 +1683,11 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                                 ev = machine_check.evidence_from_machine(m, mid, names_for, progress=progress)
                             finally:
                                 m.close()
-                out = machine_check.run(ev)
-                if not ev.games and not ev.crashes and not ev.health:
-                    out['error'] = 'There are no recorded games to check yet.'
+                nothing = not ev.games and not ev.crashes and not ev.health
+                out = machine_check.run(ev, None if nothing else finished)
+                out['run'] = run_no
+                if nothing:
+                    out.update(error='There are no recorded games to check yet.', checks=[])
             except machine_check.CheckError as e:
                 out = {'error': str(e)}
             except Exception as e:                      # noqa: BLE001 - said on the page

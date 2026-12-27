@@ -652,7 +652,7 @@ def _put_ranges(image, parts, ranges, bundle_dir):
 
 def offered(mfr):
     """Whether a Write of *mfr*'s picked era can put the project on the card."""
-    # parity: PAD card levels are built into Stern Spike 2 and Spike 3 images
+    # parity: dispatch, a Spike 1 card carries it as one file (core/project_carrier)
     return getattr(mfr, "key", "") == "stern" and getattr(mfr, "current_era", "spike2") in ("spike2", "spike3")
 
 

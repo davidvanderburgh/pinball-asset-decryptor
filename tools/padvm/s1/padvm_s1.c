@@ -440,11 +440,12 @@ void pad_pack4(unsigned char *src, unsigned char *dst)
 #endif
 
 /* the display thread sending the packed picture to the panel, 60 times a second (its write alone, with custom modes in):
- * the settings page goes out in the picture's place while it is open, and the game's own buffers are never touched */
+ * the settings page goes out in the picture's place while it is open, a callout's words over it while they play, and the game's own buffers are never touched */
 int pad_panel_write(int fd, const void *buf, unsigned n)
 {
     static uint8_t sh[VMD_W * VMD_H], out[4096];
-    if (n < 2048 || n > sizeof out || !s1r_page(sh)) return g_write(fd, buf, n);
+    if (n < 2048 || n > sizeof out) return g_write(fd, buf, n);
+    if (!s1r_page(sh)) return g_write(fd, s1r_caption(buf, out, n) ? out : buf, n);       /* a callout's words */
     memcpy(out, buf, n);
     own_pack4(sh, out);              /* not the game's packer: that one writes the game's stored picture whatever dst is */
     return g_write(fd, out, n);

@@ -77,7 +77,7 @@ def test_the_start_offset_sits_after_every_channel(vidhost):
     shm = h[h.index("struct padvid_shm {"):]
     shm = shm[:shm.index("};")]
     assert re.search(r"struct padvid_chan ch\[PADVID_CHANNELS\];\s*"
-                     r"unsigned start_ms\[PADVID_CHANNELS\];\s*$", shm)
+                     r"unsigned start_ms\[PADVID_CHANNELS\];\s*unsigned rewind_gen;", shm)      # and PAD-2547's after those
     assert vidhost.START_BASE == vidhost.CH_BASE + vidhost.CHANNELS * vidhost.CH_BYTES == 4524
     assert vidhost.START_BASE + 4 * vidhost.CHANNELS <= vidhost.HDR
 

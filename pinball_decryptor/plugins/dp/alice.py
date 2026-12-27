@@ -146,22 +146,23 @@ class AliceWritePipeline(BasePipeline):
         self.original, self.assets_dir, self.output_zip = original, assets_dir, output_zip
 
     def _library(self):
-        """``(the modes' library, what it carries in words)``, or ``(None, "")`` with no modes."""
+        """``(the modes' library, what it carries in words, the time zone it needs)``, or ``(None, "", "")`` with no
+        modes."""
         from .. import mode_extras, proc_modes
-        from ...core import pad_temp, staged_modes
+        from ...core import captions, pad_temp, staged_modes
         mod, mk = proc_modes.maker("dp"), _mk()
         mode_extras.sync("dp", mk.LABEL, self.assets_dir, log=self._log)
         if not staged_modes.anything(mod, mk.LABEL):
-            return None, ""
+            return None, "", ""
         check_project(self.assets_dir)
         scratch = pad_temp.mkdtemp(prefix="pad_alice_modes_")
         try:
-            folder = staged_modes.pack_folder(mod, mk.LABEL, scratch, log=self._log)
-            if not mk.has_modes(folder):
+            folder = staged_modes.pack_folder(mod, mk.LABEL, scratch, log=self._log, project=self.assets_dir)
+            if not mk.has_modes(folder) and not captions.on_folder(folder):
                 self._log("This game takes its other mode options only together with a custom mode, so they were left "
                           "out.", "warning")
-                return None, ""
-            return mk.library(folder, mk.load_port(mk.LABEL)), staged_modes.carries(mod, mk.LABEL)
+                return None, "", ""
+            return mk.library(folder, mk.load_port(mk.LABEL)), staged_modes.carries(mod, mk.LABEL), mk.zone(folder)
         except mk.Refused as e:
             raise Refused("Open the Modes tab and fix this first: %s" % e) from None
         finally:
@@ -179,8 +180,8 @@ class AliceWritePipeline(BasePipeline):
         try:
             stock = _start_script(self.assets_dir)
             changed, movies = changed_files(self.assets_dir)
-            library, carries = self._library()
-            script = mk.run_sh(stock, modes=bool(library))
+            library, carries, zone = self._library()
+            script = mk.run_sh(stock, modes=bool(library), tz=zone)
         except (Refused, mk.Refused) as e:
             raise PipelineError("Scan", str(e)) from None
         for rel in sorted(changed)[:25]:

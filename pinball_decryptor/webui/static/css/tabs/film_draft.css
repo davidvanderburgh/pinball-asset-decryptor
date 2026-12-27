@@ -30,6 +30,8 @@
 .fd-tbl .tr.fd-dropped > *:not(:last-child) { opacity: .45; }
 .fd-stills { display: flex; gap: 6px; }
 .fd-still { width: 88px; height: 50px; border-radius: 3px; background: #000; display: grid; place-items: center; overflow: hidden; color: #888; }
+.fd-still.fd-movie { position: relative; background-position: center; background-size: contain; background-repeat: no-repeat; }
+.fd-movie::after { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: 0; pointer-events: none; }
 .fd-still img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .fd-still.wait { background: var(--panel-3); }
 .fd-acts { display: flex; gap: 6px; }
@@ -46,6 +48,28 @@
 .fd-more:hover { color: var(--ink); }
 .fd-whys { max-height: 22vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 8px 0 0 20px; }
 .fd-names { display: flex; flex-wrap: wrap; gap: 2px 14px; overflow-wrap: anywhere; }
+/* PAD-2562: the movie as a strip of film (js/core/filmcut.js). The holes show the window behind it. */
+.fc-strip { position: relative; height: 84px; background: #0b0b0d; border-radius: 3px; overflow: hidden; flex: none; }
+.fc-strip::before, .fc-strip::after { content: ""; position: absolute; left: 0; right: 0; height: 5px; background: repeating-linear-gradient(90deg, transparent 0 5px, var(--panel) 5px 12px, transparent 12px 17px); }
+.fc-strip::before { top: 3px; }
+.fc-strip::after { bottom: 3px; }
+.fc-tiles { position: absolute; inset: 11px 0; display: flex; gap: 2px; }
+.fc-tile { flex: 1 1 0; min-width: 0; background: #1c1c20; overflow: hidden; }
+.fc-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fd-work .fc-tile img { animation: fc-in var(--dur-slow) var(--ease-out) backwards; }
+@keyframes fc-in { from { opacity: 0; } }
+.fc-unread { position: absolute; inset: 11px 0; background: #0b0b0d; opacity: .62; transform-origin: 100% 50%; transition: transform var(--dur-slow) linear; }
+.fd-top.fc-hold { position: relative; z-index: 6; }
+.fc-hold > :not(.fc-stage) { visibility: hidden; }
+.fc-stage { position: absolute; inset: 0; }
+.fc-cap { position: absolute; top: 14%; left: 0; right: 0; text-align: center; font-size: 15px; }
+.fc-play { position: absolute; inset: 0; }
+.fc-film { position: absolute; left: 0; right: 0; top: calc(50% - 42px); height: 84px; }
+.fc-piece { position: absolute; top: 0; height: 100%; overflow: hidden; }
+.fc-piece .fc-strip { position: absolute; top: 0; border-radius: 0; }
+.fc-cut { position: absolute; top: -9px; bottom: -9px; width: 2px; margin-left: -1px; background: var(--accent); transform-origin: 50% 0; }
+.fc-card { position: absolute; left: 0; top: 0; background: #000; border-radius: 3px; overflow: hidden; transform-origin: 0 0; box-shadow: var(--shadow); }
+.fc-card img { width: 100%; height: 100%; object-fit: contain; display: block; }
 @media (max-width: 900px) {
   .fd-top { flex-direction: column; }
   .fd-side2 { flex: none; padding-top: 0; }

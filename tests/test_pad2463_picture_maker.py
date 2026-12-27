@@ -68,7 +68,8 @@ def files(tmp_path, monkeypatch):
     def command(files, *a):
         cmd = real(files, *a)
         # pairs only, for the stand-in to read
-        return [sys.executable, str(script)] + [c for c in cmd[1:] if c != "-v"]
+        return [sys.executable, str(script)] + [c for c in cmd[1:]
+                                               if c not in ("-v", "--preview-noisy")]
     monkeypatch.setattr(maker, "_command", command)
     return lambda how="ok", card=None: maker.Files("p", how, "m", "d", card)
 

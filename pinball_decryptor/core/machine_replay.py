@@ -68,7 +68,9 @@ SPOOKY_SETTINGS = {"config": "code/config", "audits": "audits", "game_settings":
 LOGGED_MAKERS = {
     "ap": dict(name="American Pinball", settings=("local_config",), tar="local_config.tar"),
     "bof": dict(name="Barrels of Fun", settings=("app_userdata",), tar="app_userdata.tar"),
-    "dp": dict(name="Dutch Pinball", settings=("database",), tar="database.tar"),
+    # The Big Lebowski's settings are its database, Alice's Adventures in Wonderland's its eeprom folder. Alice's games
+    # leave the machine on a USB stick (PAD-2543: Grab logs has no way in there), laid out as Spooky's are.
+    "dp": dict(name="Dutch Pinball", settings=("database", "eeprom"), tar="database.tar"),
     "pb": dict(name="Pinball Brothers", settings=("nvram",), tar="nvram.tar"),
 }
 GAME_SETTINGS = "pad_game_settings/"
@@ -389,7 +391,7 @@ def read_logs(path):
                              and HISTORY_FILE.match(n[len("dump/pad_history/"):])]
     except (OSError, zipfile.BadZipFile):
         raise ReplayError("That is not a logs zip (Grab logs on the Network tab makes one) or the pad_logs folder "
-                          "PAD puts on a Spooky machine's USB stick.") from None
+                          "PAD puts on the USB stick of a Spooky machine or an Alice's Adventures in Wonderland.") from None
     build = build if isinstance(build, dict) else None
     flight = None
     if jjp:
@@ -513,7 +515,8 @@ def _norm_version(v):
 #: PAD-2376: the names a title's updates go by, by its mode port's name (their files' names squashed to letters and
 #: digits); a title not listed goes by its port's name
 UPDATE_NAMES = {"galactic_tank_force": ("tank", "galactictank"), "legends_of_valhalla": ("lov", "valhalla"),
-                "oktoberfest": ("okto",), "labyrinth": ("lab",), "big_lebowski": ("tbl", "lebowski")}
+                "oktoberfest": ("okto",), "labyrinth": ("lab",), "big_lebowski": ("tbl", "lebowski"),
+                "aaiw": ("alice",)}
 
 
 #: Pinball Brothers' update files: Alien's and ABBA's are ``pbap`` and the version's digits (``pbap412.upd``), Queen's

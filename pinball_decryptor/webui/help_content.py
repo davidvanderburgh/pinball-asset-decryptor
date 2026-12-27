@@ -62,6 +62,12 @@ HELP_CONTENT = {
          "| Replace tabs, Mod Pack | No. They need an extract. |\n\n"
          "Tabs that need an extract show a lock in the list on the left. They still "
          "open, under a banner saying what is missing."),
+        ("Find anything",
+         "Press **Ctrl+K** on any tab (**Cmd+K** on a Mac), or the magnifier at the top right, and type a few words. It "
+         "lists the sounds, videos, pictures, lines of text, settings, tabs and menu actions that match. Press Enter to go "
+         "to one.\n\n"
+         "- The words can be in any order, and part of a word is enough.\n"
+         "- A callout is found by what it says, once it has been transcribed."),
     ],
     "Extract": [
         ("What Extract does",
@@ -1949,7 +1955,10 @@ HELP_CONTENT = {
             "- **Champion photos**: after a high score, the phone page offers to take a photo, and the machine "
             "shows it between games. Not on Chicago Gaming machines.\n"
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
-            "feed, and the standings show on a TV or a phone, with each round's winner shown big when the round is over.",
+            "feed, and the standings show on a TV or a phone, with each round's winner shown big when the round is over. "
+            "Play for points, everyone against everyone, for the best score on each machine, as a knockout, or as pin-golf: "
+            "the fewest balls to reach each machine's target score. For pin-golf the score feed has to send during the game "
+            "too, or you type the balls in.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
@@ -2210,7 +2219,8 @@ HELP_CONTENT = {
     "Play Options Title": [
         ("What it's for", [
             "Ways to play that go on the machine with your custom modes: handicaps, custom mode difficulty, co-op, "
-            "competition games, practice, timers that wait, quiet hours, color blind inserts and spoken scores. Each game shows "
+            "competition games, practice, timers that wait, quiet hours, color blind inserts, spoken scores and captions. Each "
+            "game shows "
             "the ones it can do. All are off until you tick them.",
         ]),
         ("What the operator sees", [
@@ -2219,6 +2229,13 @@ HELP_CONTENT = {
             "On Stern Spike 1 and Chicago Gaming games a saved value lasts until you write the card again.",
             "Spooky's Rob Zombie, Jetsons and Domino's have no settings page. Their options stay as you set them here "
             "until you update the machine again.",
+        ]),
+        ("Captions", [
+            "Shows a callout's words on the game's screen while it plays. Off by default. You don't need a custom mode "
+            "for it.",
+            "The words come from **Transcribe** on the Audio tab. Transcribe the callouts first, then correct any word "
+            "that was heard wrong here.",
+            "A callout you replaced has no caption until it is transcribed again.",
         ]),
     ],
     # Simon (2026-12-14): the menu both flipper buttons open in attract (2026-12-16: renamed Start Menu)
@@ -2881,6 +2898,13 @@ HELP_CONTENT = {
          "- Pick a file to see it in **Preview**: text as text, images and fonts as a "
          "picture with their format and size. Anything too big or of another kind: "
          "extract it instead."),
+        ("The map",
+         "The map shows what fills the card. Each block is a partition, drawn to "
+         "scale; very small ones are drawn a little wider so you can click them.\n\n"
+         "- Click a partition to see its folders by size. Click a folder to look "
+         "inside. The tree below opens the same folder.\n"
+         "- Click a file to pick it in the tree.\n"
+         "- To go back, press **Esc** or click the path above the map."),
         ("The Changed column",
          "**Changed** marks the files PAD replaced on THIS card image, with the date "
          "of the last swap. The mark stays after you close the app.\n\n"
@@ -4109,9 +4133,11 @@ HELP_CONTENT = {
          "- The Visual Pinball tab's window layouts set this too, for the game's "
          "screen in a cabinet."),
         ("Sharper picture",
-         "Draws a Spike 2 game's screen at 1080p or 4K instead of the machine's own "
-         "1360 x 768. It is on the **Game display** card, on Windows. Off by default, "
-         "and a change counts from the next Start.\n\n"
+         "Draws the game's screen bigger than the machine does. It is on the **Game "
+         "display** card, on Windows. Off by default, and a change counts from the "
+         "next Start.\n\n"
+         "- A Spike 2 game can be drawn at 1080p or 4K instead of 1360 x 768.\n"
+         "- A Spike 3 game can be drawn in 4K. Its own screen is 1080p already.\n"
          "- Lines, text and pictures get sharper by themselves.\n"
          "- **Make sharper videos…** makes a bigger copy of every video on the card "
          "with AI, on this computer's graphics card. It first says how many there are "
@@ -4121,7 +4147,10 @@ HELP_CONTENT = {
          "- It also works for VPX tables that run through this emulator.\n"
          "- Your card is not changed. A real machine only plays videos at their own "
          "size.\n"
-         "- 4K needs a fast graphics card. If the game stutters, pick 1080p.\n"
+         "- 4K needs a fast graphics card. If the game stutters, pick 1080p on a "
+         "Spike 2 card or Off on a Spike 3 card.\n"
+         "- A Spike 3 card must be unlocked on the Extract tab before its videos can "
+         "be made sharper.\n"
          "- **Manage disk space** (⚙ settings menu) shows how much room the copies "
          "take and can delete them."),
         ("Black game window",
@@ -5313,7 +5342,9 @@ PREVIEW_HELP = {
                 "**Collapse all** do the whole palette or workspace.\n"
                 "- A variable holds a number for each player, and resets each ball, each "
                 "time the mode starts, or each game. Type a number under **Starts at** to have it "
-                "start there and reset to it. Left empty, it starts at 0.\n"
+                "start there and reset to it. Left empty, it starts at 0. **Used** says how many times "
+                "your blocks use it, or that it is not used. A shared variable also counts the other modes "
+                "that share it. Press the number to list the places.\n"
                 "- Every change saves itself; the line at the top says what is left to fix.\n"
                 "- **Blocks**, **Rule cards**, **Story**, **Playfield**, **Shot table**, "
                 "**Timeline**, **Node graph** and **Script** are views of the same mode: "
@@ -5332,7 +5363,10 @@ PREVIEW_HELP = {
                 "graph** wires every rule to the variables and timers it shares.\n"
                 "- **Script** is the same mode as text, to type: what you type becomes the "
                 "blocks as soon as it reads, and a mistake is marked on its line until it "
-                "is put right. It is read, never run.",
+                "is put right. It is read, never run.\n"
+                "- **Full screen** fills the window with the mode you have open, for a long one. "
+                "**Leave full screen** or Esc brings the rest back.\n"
+                "- **Save as text…** saves the mode's blocks as a plain text file, to read or print.",
                 {"note": "The app turns the blocks into a mode in C, which Try it and "
                          "Write build like any other. **C it makes** shows it, and "
                          "**Edit as C (one way)…** keeps that C and puts the blocks away, for "

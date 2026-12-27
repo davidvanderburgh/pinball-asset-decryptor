@@ -38,6 +38,8 @@ RULES_HOOKS = ("_Z33sys_game_do_ball_start_processingv=pad_ball_start",
                "_Z30sys_game_do_endball_processingv=pad_endball", "_Z27sys_tilt_do_tilt_processingv=pad_tilt",
                # PAD-2450: the display thread's own write to the panel, for the settings page
                "_ZL23sys_display_exec_threadPv:__libc_write=pad_panel_write")
+#: PAD-2489: a sound script starting a recording, by where it is in image.bin, for the captions (s1_captions.h)
+CAPTIONS_HOOK = "_ZL20sscr_execute_op_playP12sscr_state_s:_Z36sys_flash_memory_decode_location_pdiyRhRy=pad_decode_pdi"
 #: Ghostbusters LE's LED layer call takes a render callback of 3 arguments and no 5th (padrules_s1.h's S1_LED4)
 LED4 = "_Z19sys_led_layer_allocthjPFvP17led_render_data_sPK11led_layer_sxE"
 #: the game's own ball save with its seconds (WWE LE has only the no-argument one: no ball_save key there)
@@ -46,6 +48,13 @@ BALL_SAVE = "_Z29sys_ball_save_start_ball_savettjj"
 PAUSE = "_Z36game_pause_timers_from_ball_locationj"
 #: PAD-2513: what each LED is to show, as the node bus's sender (its one reader) asks for it: insert colors
 LED_SENDER, LED_DATA = "_Z43node_board_device_led_send_changed_led_datav", "_Z23get_led_render_data_ptrt"
+#: PAD-2545, quiet hours: the calls that set the amplifiers (the player's volume, 0 to 63), the knocker, and the shaker
+#: under the two names it has (WWE WrestleMania Pro, Can Crusher and Primus have none)
+QUIET_HOOKS = ("_Z33sys_sound_set_main_hdw_volume_pdih=pad_vol_main",
+               "_Z35sys_sound_set_center_hdw_volume_pdih=pad_vol_center",
+               "_Z35sys_sound_set_master_hdw_volume_pdih=pad_vol_master",
+               "_Z24sys_knocker_fire_knocker17knocker_request_thj=pad_knocker")
+SHAKERS = ("_Z29shaker_request_per_adjustmentj", "_Z56shaker_motor_shake_if_adjustment_value_is_higher_or_sameji")
 PADVM = os.path.join(_REPO, "tools", "padvm")
 #: every request to the node boards, for the health file's coil counts (PAD-1796); hooked where the game has it
 TRANSFER = "_Z23NODEBUS_TransferMessagePKhPh"
@@ -121,7 +130,9 @@ def variant(game_elf):
         raise Spike1VideoModeError("this game program has no DMD packer PAD knows (%s / %s)" % (PACK4, SHOW_PDI))
     return {"score32": SCORE64 not in names, "no_plunger": PLUNGER not in names, "pdi_pack": pdi,
             "transfer": TRANSFER in names, "led4": LED4 in names, "ball_save": BALL_SAVE in names,
-            "pause": PAUSE in names, "colour": LED_SENDER in names and LED_DATA in names}
+            "pause": PAUSE in names, "colour": LED_SENDER in names and LED_DATA in names,
+            "quiet": all(h.split("=")[0] in names for h in QUIET_HOOKS),
+            "shaker": next((i for i, n in enumerate(SHAKERS, 1) if n in names), 0)}
 
 
 def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=None, rules=False):
@@ -146,6 +157,8 @@ def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=Non
              "#define S1_BALL_SAVE %d" % int(bool((var or {}).get("ball_save"))),
              "#define S1_PAUSE %d" % int(bool((var or {}).get("pause"))),
              "#define S1_COLOUR %d" % int(bool((var or {}).get("colour"))),
+             "#define S1_QUIET %d" % int(bool((var or {}).get("quiet"))),
+             "#define S1_SHAKER %d" % int((var or {}).get("shaker") or 0),
              "#define S1_PACK " + (_c_bytes(pack) if pack else "{0}"),
              "#define S1_SET " + (_c_bytes(set_blob) if set_blob else "{0}")]
     return "\n".join(lines) + "\n"
@@ -270,8 +283,14 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
         hooks.append(TRANSFER + "=pad_transfer")
     if rules:
         hooks.extend(RULES_HOOKS)
+        if "#define S1_CAPTIONS " in rules:
+            hooks.append(CAPTIONS_HOOK)
         if var.get("colour"):
             hooks.append("%s:%s=pad_led_data" % (LED_SENDER, LED_DATA))
+        if var.get("quiet"):
+            hooks.extend(QUIET_HOOKS)
+            if var.get("shaker"):
+                hooks.append(SHAKERS[var["shaker"] - 1] + "=pad_shaker")
     try:                                                    # s1grow says what it cannot do by SystemExit
         s1grow.link(objs, game_elf, s1grow.base_for(game_elf, BASE), blob_elf, run=chain.ld,
                     gnu=chain.kind == "gcc", x=chain.x)
@@ -404,7 +423,78 @@ def _card_game(card_path):
         return reader.read_file_bytes(node), game_dir
 
 
-def _custom_modes(card_path, game=None):
+GROWN_ALREADY = ("This card already has modes in its game program, and this PAD can't take them out again. Pick the "
+                 "original card, without modes, to build from.")
+
+
+class _Spike1:                                          # what the carrier asks of a maker, without the app's
+    key, current_era = "stern", "spike1"
+
+
+def _stock_of(card_path, raw):
+    """The SHA-256 of the maker's program the card's *raw* (its modes taken out) comes from: *raw*'s own, unless the
+    project on the card says which one its text was changed in (PAD-2533)."""
+    import hashlib
+    from ...core import project_carrier as PC
+    now = hashlib.sha256(raw).hexdigest()
+    man = PC.peek(_Spike1, card_path)
+    rec = man.get("program") if isinstance(man, dict) else None
+    if isinstance(rec, dict) and rec.get("now") == now and isinstance(rec.get("stock"), str):
+        return rec["stock"]
+    return now
+
+
+def card_program(card_path):
+    """``(program without PAD's modes, its folder, SHA-256 of the maker's program it comes from, whether it had
+    modes)`` of a card, which may be one PAD wrote modes on (:mod:`.spike1_undo`)."""
+    from . import spike1_undo
+    raw, folder = _card_game(card_path)
+    game, stock = spike1_undo.undone(raw)
+    return game, folder, stock or _stock_of(card_path, raw), bool(stock)
+
+
+def _is_grown(game):
+    """Is there no program header left to put modes in? True for a card an older PAD put modes on."""
+    if PADVM not in sys.path:
+        sys.path.insert(0, PADVM)
+    import s1grow
+    try:
+        heads = s1grow.phdrs(game)
+    except Exception:                                   # noqa: BLE001 - not a program: the build says so
+        return False
+    return bool(heads) and not any(h[1] == s1grow.PT_GNU_STACK for h in heads)
+
+
+def take_modes_off(card_path, assets_dir, log=None):
+    """A project restored from a card with modes, and with none now: the written card *card_path* gets its game program
+    back without them. Returns whether it did. A project that never had the card's modes leaves them on."""
+    from ...core import pad_temp, project_carrier as PC, staged_changes
+    from . import spike1_undo
+    say = log or (lambda *a, **k: None)
+    try:
+        raw, _folder = _card_game(card_path)
+    except Spike1VideoModeError:                        # no program PAD knows: nothing of PAD's in it either
+        return False
+    game, stock = spike1_undo.undone(raw)
+    if not stock:
+        return False
+    if not staged_changes.load(assets_dir).get(PC.CAME_WITH_MODES):
+        say("The card's own modes stay on it.")
+        return False
+    import shutil
+    work = pad_temp.mkdtemp(prefix="pad_s1_vmode_")
+    try:
+        out = os.path.join(work, "game")
+        with open(out, "wb") as f:
+            f.write(game)
+        write_card(card_path, out)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    say("The project has no modes any more, so the ones on the card came off.")
+    return True
+
+
+def _custom_modes(card_path, game=None, stock=""):
     """PAD-2162: the person's custom modes for the title this card is, checked: ``{"label", "folder", "port",
     "rules", "title"}``, or None when there are none for it.  Raises :class:`Spike1VideoModeError`, in words for the
     person, when the modes do not pass the check or the card's program is not the one they were made for."""
@@ -416,7 +506,7 @@ def _custom_modes(card_path, game=None):
     mk = RM.maker("s1m").mk()
     port = mk.load_port(label)
     try:
-        if game is not None:
+        if game is not None and not (stock and stock in (port.get("card_sha256"), port.get("program_sha256"))):
             mk._same_program(game, port)
         rules = mk.rules_h(folder, port)
     except mk.Refused as e:
@@ -424,24 +514,40 @@ def _custom_modes(card_path, game=None):
     return {"label": label, "folder": folder, "port": port, "rules": rules, "title": port.get("game", "")}
 
 
+def _what(cm):
+    """What the title's mode folder puts in the game program, for the log."""
+    modes = cm and any(fn.endswith(".mode") for fn in os.listdir(cm["folder"]))
+    return "Custom modes" if modes else "Play options"
+
+
+def sync_words(card_path, assets_dir, log=None):
+    """PAD-2489: the project's words for the captions, put in the title's mode folder when its title.cfg asks for them."""
+    from .. import mode_access, padrules_modes as RM
+    found = RM.project_modes("s1m", card_path)
+    if found:
+        mode_access.sync(found[1], log=log, project=assets_dir, title=(RM.maker("s1m"), found[0]))
+
+
 def plan(card_path, assets_dir):
     """What a Write of ``card_path`` with the project ``assets_dir`` does about video modes and (PAD-2162) the
     person's custom modes, checked before anything is copied: None when the project has neither, else
-    ``{"slug", "folder", "title", "modes"}`` (``modes``: the custom modes' label, or "").  Raises
+    ``{"slug", "folder", "title", "modes", "what"}`` (``modes``: the custom modes' label, or "").  Raises
     :class:`Spike1VideoModeError`, in words for the person, when this game cannot take them."""
     pm = project_mode(assets_dir)
     from .. import padrules_modes as RM
     if pm is None and not RM.project_modes("s1m", card_path):
         return None                                    # nothing to grow: the card is not even read
-    game, game_dir = _card_game(card_path)
-    cm = _custom_modes(card_path, game)
+    game, game_dir, stock, _had = card_program(card_path)
+    if _is_grown(game):
+        raise Spike1VideoModeError(GROWN_ALREADY)
+    cm = _custom_modes(card_path, game, stock)
     slug, md = pm if pm is not None else ("", "")
     from . import spike1_early
     if spike1_early.is_early(card_path):
         if pm is not None:
             raise Spike1VideoModeError("%s Move the video mode (%s) out of the project's modes folder to write the card "
                                        "without it." % (NO_DISPLAY, slug))
-        return {"slug": "", "folder": "", "title": spike1_early.KEY, "modes": cm["label"]}
+        return {"slug": "", "folder": "", "title": spike1_early.KEY, "modes": cm["label"], "what": _what(cm)}
     title = title_for(card_path, game_dir) or (cm or {}).get("title", "")
     if not title:
         raise Spike1VideoModeError(
@@ -455,7 +561,7 @@ def plan(card_path, assets_dir):
         variant(tmp)
     finally:
         os.remove(tmp)
-    return {"slug": slug, "folder": md, "title": title, "modes": cm["label"] if cm else ""}
+    return {"slug": slug, "folder": md, "title": title, "modes": cm["label"] if cm else "", "what": _what(cm)}
 
 
 def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None, source=None):
@@ -467,10 +573,13 @@ def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None, 
     from ...core import pad_temp
     from ...core.video_mode import document as D
     pm = project_mode(assets_dir)
-    game, game_dir = _card_game(card_path)
     cm = _custom_modes(source or card_path)           # plan() checked the program against the stock card
     if pm is None and cm is None:
         return None
+    from . import spike1_undo
+    game, game_dir, stock, _had = card_program(card_path)
+    if source:
+        stock = card_program(source)[2]                # the copy has the Text tab's edits in it
     doc, slug, md = None, "modes", ""
     if pm is not None:
         slug, md = pm
@@ -489,8 +598,15 @@ def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None, 
         with open(elf, "wb") as f:
             f.write(game)
         out = os.path.join(work, "vm")
-        build(md, doc, out, slug, title, game_elf=elf, log=log, chain=chain, rules=cm["rules"] if cm else None)
-        write_card(card_path, os.path.join(out, "game"), log=log)
+        rules = cm["rules"] if cm else None
+        from . import spike1_early
+        if cm and title != spike1_early.KEY:            # PAD-2489: this copy's own sounds, a grown image.bin moved some
+            from . import spike1_captions
+            rules += spike1_captions.table_c(cm["folder"], card_path, log)
+        build(md, doc, out, slug, title, game_elf=elf, log=log, chain=chain, rules=rules)
+        grown = os.path.join(out, "game")
+        spike1_undo.attach(grown, game, stock)         # so this card can be written again (PAD-2533)
+        write_card(card_path, grown, log=log)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return slug

@@ -5,6 +5,8 @@ import { html, useEffect, useMemo, useRef, useState, Button, Check, Chip, Icon, 
          Table, Twist, tip, call, cx, mediaUrl } from "../core/ui.js";
 import { TimeBox } from "../core/kept.js";
 import { showTime } from "../core/songtime.js";
+import { play } from "../core/filmcut.js";
+import { still as noMotion } from "../core/motion.js";
 
 for (const href of ["/static/css/tabs/film_draft.css"]) {
   if (typeof document !== "undefined" && !document.querySelector(`link[href="${href}"]`)) {
@@ -55,6 +57,7 @@ const WHY = {
 };
 const SHOW = [{ value: "all", label: "All" }, { value: "open", label: "To decide" }, { value: "good", label: "Good" }, { value: "kept", label: "Kept" }];
 const LEFT_SHOWN = 200;
+const NONE = [];
 
 const still = (path, w, h, v) => `${mediaUrl(path).replace("/media?", "/clip?")}&w=${w}&h=${h}&v=${encodeURIComponent(v)}`;
 export function filmTime(t) {
@@ -113,11 +116,11 @@ function Side({ label, sub, path, wait, bad, w, h, at, video, muted, onReady, on
     </div>${children}</figure>`;
 }
 
-function ClipPair({ d, row, file, proxyFormat, loud }) {
+function ClipPair({ d, row, file, proxyFormat, loud, hold }) {
   const a = useRef(null), b = useRef(null);
   const [failed, setFailed] = useState(false);
   const copy = (d.stock || {})[row.key];
-  const stock = copy || (failed ? "" : row.stock);
+  const stock = hold ? "" : copy || (failed ? "" : row.stock);
   // both start together, and start again together when the longer one is over
   const again = () => { for (const r of [a, b]) { const el = r.current; if (el && el.readyState >= 2) { el.currentTime = 0; const p = el.play(); if (p) p.catch(() => {}); } } };
   useEffect(() => {
@@ -132,7 +135,7 @@ function ClipPair({ d, row, file, proxyFormat, loud }) {
   return html`<div class="fd-pair">
     <${Side} label="The game's clip" sub=${showTime(row.seconds)} path=${stock} video=${a} muted w=${row.w} h=${row.h} at="0" onReady=${again} onFail=${copy ? null : fail}
       wait=${stock ? "" : "Preparing a preview copy…"} bad=${failed && copy === "" ? "This clip cannot be shown here." : ""} />
-    <${Side} label="From your movie" sub=${`${filmTime(row.start)} – ${filmTime(row.end)}`} path=${file} video=${b} muted=${!loud} w=${row.w} h=${row.h}
+    <${Side} label="From your movie" sub=${`${filmTime(row.start)} – ${filmTime(row.end)}`} path=${hold ? "" : file} video=${b} muted=${!loud} w=${row.w} h=${row.h}
       at=${`${row.start}`} onReady=${again} wait=${file == null ? "Cutting this part…" : ""} bad=${file === "" ? "This part could not be cut." : ""} />
   </div>`;
 }
@@ -169,13 +172,16 @@ function SongPair({ d, row, file }) {
 }
 
 // ---------------------------------------------------------------- the list
-// A still in the list. The rows that are drawn tell Python, so theirs are cut first.
-function Still({ path, at, k, seen }) {
+// A still in the list. The rows that are drawn tell Python, so theirs are cut first. The movie's shows the scene that flew
+// to it (pic) until its small clip is there; hold: that scene is still on its way.
+function Still({ path, at, k, seen, movie, pic, hold }) {
   const [bad, setBad] = useState(false);
   useEffect(() => { setBad(false); }, [path]);
   useEffect(() => { if (seen) return seen(k); return undefined; }, [k]);
-  if (path == null) return html`<span class="fd-still wait"></span>`;
-  return html`<span class="fd-still">${path && !bad ? html`<img key=${path} src=${still(path, 160, 90, at)} alt="" loading="lazy" onError=${() => setBad(true)} />`
+  const cls = cx("fd-still", movie && "fd-movie"), under = pic && path !== "" && !bad ? `background-image:url("${mediaUrl(pic)}")` : "";
+  if (hold || (path == null && !pic)) return html`<span class=${cx(cls, "wait")}></span>`;
+  if (path == null) return html`<span class=${cls} style=${under}></span>`;
+  return html`<span class=${cls} style=${under}>${path && !bad ? html`<img key=${path} src=${still(path, 160, 90, at)} alt="" loading="lazy" onError=${() => setBad(true)} />`
     : html`<${Icon} name="video" />`}</span>`;
 }
 
@@ -191,7 +197,14 @@ function Left({ left, song }) {
       <div class="small muted fd-names">${by[why].slice(0, LEFT_SHOWN).map((n) => html`<span key=${n}>${n}</span>`)}</div></div>`)}</div>` : null}</div>`;
 }
 
-function Review({ d, rows, songs, left, keep, files, proxyFormat, saving }) {
+// The movie as a strip of film, its frames appearing as they are read; the part still to read is dark.
+function FilmStrip({ tiles, pct }) {
+  return html`<div class="fc-strip" aria-hidden="true"><div class="fc-tiles">${tiles.map((t, i) => html`<div class="fc-tile" key=${i}>
+      ${t ? html`<img src=${mediaUrl(t)} alt="" />` : null}</div>`)}</div>
+    <i class="fc-unread" style=${`transform:scaleX(${1 - Math.min(100, pct || 0) / 100})`}></i></div>`;
+}
+
+function Review({ d, rows, songs, left, keep, files, strip, proxyFormat, saving }) {
   const [part, setPart] = useState(rows.length || !songs.length ? "clips" : "songs");
   const [show, setShow] = useState("all");
   const [find, setFind] = useState("");
@@ -210,6 +223,19 @@ function Review({ d, rows, songs, left, keep, files, proxyFormat, saving }) {
     return () => { there.current.delete(key); tell(); };
   };
   useEffect(() => () => clearTimeout(due.current), []);
+
+  // PAD-2562: a new draft arrives as the movie, cut up. Until it is over the pair waits, and a row waits for its scene.
+  const root = useRef(null), stage = useRef(null);
+  const [hold, setHold] = useState(() => !!(strip && strip.scenes.length && rows.length) && !noMotion());
+  const [flying, setFlying] = useState(() => (hold ? strip.scenes.map((s) => s.key) : NONE));
+  useEffect(() => {
+    if (!strip || !strip.scenes.length) return undefined;
+    const landed = () => { setFlying(NONE); setHold(false); call("video.draft_landed"); };
+    if (!hold) { landed(); return undefined; }
+    const tiles = strip.tiles.map((t) => t && mediaUrl(t)), shots = Object.fromEntries(Object.entries(strip.pics).map(([k, p]) => [k, mediaUrl(p)]));
+    return play({ stage: stage.current, list: root.current, scenes: strip.scenes, tiles, pics: shots, begin: setFlying, land: (key) => setFlying((f) => f.filter((k) => k !== key)), done: landed });
+  }, []);
+  const pics = (strip && strip.pics) || {};
 
   const decide = (r, choice) => {
     const same = keep[r.key] === choice;
@@ -236,7 +262,7 @@ function Review({ d, rows, songs, left, keep, files, proxyFormat, saving }) {
     { key: "do", label: "", width: "176px", render: marks },
   ] : [
     { key: "pics", label: "Game and movie", width: "188px", render: (r) => html`<span class="fd-stills"><${Still} path=${r.stock} at="0" k=${r.key} seen=${seen} />
-      <${Still} path=${files[r.key]} at=${`${r.start}`} k=${r.key} /></span>` },
+      <${Still} path=${files[r.key]} at=${`${r.start}`} k=${r.key} movie pic=${pics[r.key]} hold=${flying.includes(r.key)} /></span>` },
     { key: "name", label: "Clip", width: "minmax(0,1fr)", render: (r) => html`<span class="fd-name" ...${tip(r.key)}>${r.name}</span>` },
     { key: "long", label: "Length", width: "80px", render: (r) => html`<span class="mono">${showTime(r.seconds)}</span>` },
     { key: "at", label: "In the movie", width: "96px", render: (r) => html`<span class="mono">${filmTime(r.start)}</span>` },
@@ -244,10 +270,11 @@ function Review({ d, rows, songs, left, keep, files, proxyFormat, saving }) {
     { key: "do", label: "", width: "176px", render: marks },
   ];
   const kept = every.filter((r) => keep[r.key] === "keep").length;
-  return html`<div class=${cx("fd-review", saving && "fd-busy")} onKeyDown=${keys}>
-    ${row ? html`<div class="fd-top">
+  return html`<div class=${cx("fd-review", saving && "fd-busy")} ref=${root} onKeyDown=${keys}>
+    ${row ? html`<div class=${cx("fd-top", hold && "fc-hold")}>
+      ${hold ? html`<div class="fc-stage" aria-hidden="true"><b class="fc-cap">Cutting your movie into the game</b><div class="fc-play" ref=${stage}></div></div>` : null}
       <div class="fd-main">${song ? html`<${SongPair} key=${row.key} d=${d} row=${row} file=${files[row.key]} />`
-        : html`<${ClipPair} key=${row.key} d=${d} row=${row} file=${files[row.key]} proxyFormat=${proxyFormat} loud=${loud} />`}</div>
+        : html`<${ClipPair} key=${row.key} d=${d} row=${row} file=${files[row.key]} proxyFormat=${proxyFormat} loud=${loud} hold=${hold} />`}</div>
       <div class="fd-side2">
         <div class="fd-title" ...${tip(row.key.replace(/^song:/, ""))}>${row.name}</div>
         <div class="row">${match(row)}${row.of > 1 && row.sure !== "own" ? html`<span class="small muted nw">${`${row.n + 1} of ${row.of}`}</span>` : null}</div>
@@ -267,7 +294,7 @@ function Review({ d, rows, songs, left, keep, files, proxyFormat, saving }) {
       <span class="small muted nw">${`${kept} of ${every.length} kept`}</span>
       <${Button} size="sm" title=${T.all} disabled=${!open.length} onClick=${() => call("video.draft_keep", open.map((r) => r.key), "keep")}>${`Keep these ${open.length}`}<//>
     </div>
-    <${Table} cls="fd-tbl" columns=${columns} rows=${list} rowKey=${(r) => r.key} rowHeight=${song ? 40 : 60} selected=${row && row.key}
+    <${Table} cls="fd-tbl" marked columns=${columns} rows=${list} rowKey=${(r) => r.key} rowHeight=${song ? 40 : 60} selected=${row && row.key}
       onSelect=${(r) => pick(r.key)} onActivate=${(r) => decide(r, "keep")} rowClass=${(r) => (keep[r.key] === "drop" ? "fd-dropped" : "")}
       empty=${html`<div class="fd-none muted">Nothing here.</div>`} />
     <${Left} left=${left} song=${song} />
@@ -275,7 +302,7 @@ function Review({ d, rows, songs, left, keep, files, proxyFormat, saving }) {
 }
 
 // ---------------------------------------------------------------- the window
-export function FilmDraftModal({ d, rows, songs, left, keep, files, proxyFormat }) {
+export function FilmDraftModal({ d, rows, songs, left, keep, files, strip, proxyFormat }) {
   const [redo, setRedo] = useState(!!d.redo);
   const [err, setErr] = useState("");
   const [sure, setSure] = useState(false);          // "Start another draft" was pressed once
@@ -311,10 +338,11 @@ export function FilmDraftModal({ d, rows, songs, left, keep, files, proxyFormat 
   return html`<${Modal} title="Draft from a movie" icon="video" cls=${cx("fd-modal", review && "fd-full")} xwide sticky onClose=${hide} footer=${footer}>
     ${error ? html`<${Note} kind="err">${error}<//>` : null}
     ${d.note ? html`<${Note} kind="ok">${d.note}<//>` : null}
-    ${step === "work" ? html`<div class="fd-work"><div class="row"><${Spinner} /><b class="grow">${d.text}</b><span class="mono">${`${d.pct}%`}</span></div>
+    ${step === "work" ? html`<div class="fd-work">${d.film ? html`<${FilmStrip} tiles=${(strip && strip.tiles) || NONE} pct=${d.pct} />` : null}
+        <div class="row"><${Spinner} /><b class="grow">${d.text}</b><span class="mono">${`${d.pct}%`}</span></div>
         <${Progress} pct=${d.pct} />
         <div class="muted">A whole movie takes 10 to 20 minutes. You can close this window and go on with something else in PAD.</div></div>`
-      : review ? html`<${Review} d=${d} rows=${rows || []} songs=${songs || []} left=${left || []} keep=${keep} files=${files || {}} proxyFormat=${proxyFormat} saving=${saving} />`
+      : review ? html`<${Review} d=${d} rows=${rows || []} songs=${songs || []} left=${left || []} keep=${keep} files=${files || {}} strip=${strip} proxyFormat=${proxyFormat} saving=${saving} />`
       : html`<${Pick} d=${d} redo=${redo} setRedo=${setRedo} />`}
   <//>`;
 }

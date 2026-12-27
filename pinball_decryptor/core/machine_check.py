@@ -76,6 +76,7 @@ WEAK_DBM = -75
 WIFI_DROPS = 3
 #: a fault comes only with a mode when it is in this many games with it and none of this many without
 WITH_MODE_GAMES, WITHOUT_MODE_GAMES = 2, 2
+REFUSED_GAMES = 3                # a mode held back in this many games, and started in none
 
 MOMENT_LINES = 8
 MOMENTS = 5
@@ -592,7 +593,7 @@ def rule_refused(ev):
             started[name] += 1
     out = []
     for name, n in refused.items():
-        if n >= 3 and not started[name]:
+        if n >= REFUSED_GAMES and not started[name]:
             moments = [_moment(ev, g, next(e.ms for e in _events(g, fr.MARK, MARK_REFUSED) if e.text == name),
                                before=1000, after=500) for g in where[name][:MOMENTS]]
             out.append(Finding('refused', OURS, NOTE, 'The mode %s never got to play' % name,
@@ -659,20 +660,12 @@ def rule_mode_cost(ev):
     return out
 
 
-def rule_machine_numbers(ev):
-    """Heat, card space and Wi-Fi from the health numbers and the report."""
-    samples, _ = _health_rows(ev)
-    out = []
-    temps = [_num(s, 'temp') for s in samples if _num(s, 'temp') is not None]
-    if temps and max(temps) >= HOT_MC:
-        hot = sum(1 for t in temps if t >= HOT_MC)
-        out.append(Finding('heat', MACHINE, SERIOUS if max(temps) >= VERY_HOT_MC else LOOK,
-                           'The processor runs hot',
-                           'The processor reached %d °C (%s of %s at %d °C or more).' % (
-                               round(max(temps) / 1000.0), _plural(hot, 'sample'), len(temps), HOT_MC // 1000),
-                           'Most likely poor air flow in the backbox, a fan or a heat sink. It can make the game '
-                           'slow down or crash.', []))
-    # card space: the last health sample's disk=, else the report's df lines
+def _temps(samples):
+    return [_num(s, 'temp') for s in samples if _num(s, 'temp') is not None]
+
+
+def _card_space(ev, samples):
+    """``[(mount, free KB, size KB)]``: the last health sample's disk=, else the report's df lines."""
     full = []
     last_disk = next((s.get('disk', '') for s in reversed(samples) if s.get('disk', '-') not in ('', '-')), '')
     for part in last_disk.split(','):
@@ -686,6 +679,32 @@ def rule_machine_numbers(ev):
                 full.append((b[1], int(b[2]), int(b[3])))
             elif len(b) >= 6 and b[0].startswith('/dev/') and b[3].isdigit() and b[1].isdigit():
                 full.append((b[5], int(b[3]), int(b[1])))
+    return full
+
+
+def _rssi(ev, samples):
+    """The Wi-Fi signal in dBm: the middle health sample's, else the report's, else None."""
+    wifi = [_num(s, 'wifi') for s in samples if _num(s, 'wifi') is not None]
+    if wifi:
+        return sorted(wifi)[len(wifi) // 2]
+    m = re.search(r'^(?:wifi )?RSSI=(-?\d+)', ev.report, re.M)
+    return int(m.group(1)) if m else None
+
+
+def rule_machine_numbers(ev):
+    """Heat, card space and Wi-Fi from the health numbers and the report."""
+    samples, _ = _health_rows(ev)
+    out = []
+    temps = _temps(samples)
+    if temps and max(temps) >= HOT_MC:
+        hot = sum(1 for t in temps if t >= HOT_MC)
+        out.append(Finding('heat', MACHINE, SERIOUS if max(temps) >= VERY_HOT_MC else LOOK,
+                           'The processor runs hot',
+                           'The processor reached %d °C (%s of %s at %d °C or more).' % (
+                               round(max(temps) / 1000.0), _plural(hot, 'sample'), len(temps), HOT_MC // 1000),
+                           'Most likely poor air flow in the backbox, a fan or a heat sink. It can make the game '
+                           'slow down or crash.', []))
+    full = _card_space(ev, samples)
     paused = [g for g in ev.games for se in g.sessions if se.stats.get(fr.STAT_HISTORY, (0, 0))[1] == 2]
     for mount, free, size in full:
         if size and (free < size * FULL_SHARE or free < FULL_KB):
@@ -700,13 +719,7 @@ def rule_machine_numbers(ev):
                            'Free some space on the card: wipe the game history in Machine care.',
                            [_game_moment(ev, g, 'game history paused: the card is nearly full') for g in
                             paused[:MOMENTS]]))
-    rssi = None
-    m = re.search(r'^(?:wifi )?RSSI=(-?\d+)', ev.report, re.M)
-    if m:
-        rssi = int(m.group(1))
-    wifi = [_num(s, 'wifi') for s in samples if _num(s, 'wifi') is not None]
-    if wifi:
-        rssi = sorted(wifi)[len(wifi) // 2]
+    rssi = _rssi(ev, samples)
     drops = max([_num(s, 'drops') or 0 for s in samples] or [0])
     if (rssi is not None and rssi <= WEAK_DBM) or drops >= WIFI_DROPS:
         bits = []
@@ -975,15 +988,115 @@ def rule_only_with_mode(ev):
     return out
 
 
-RULES = (rule_crashes, rule_hangs, rule_only_with_mode, rule_mode_cost, rule_refused, rule_board_faults,
-         rule_switches, rule_chatter, rule_ejects, rule_machine_numbers)
+# ---- what each check had to look at: why it could not run in words, or '' (PAD-2560) ----------------------------
+
+def _recorded(ev):
+    return [g for g in ev.games if g.sessions]
 
 
-def check(ev):
-    """Every rule over *ev*: its findings, worst first (ours before the game's before the machine's at a level)."""
+def _no_games(ev):
+    return '' if _recorded(ev) else 'no recorded games'
+
+
+def _no_crash_news(ev):
+    return '' if ev.crashes else _no_games(ev)
+
+
+def _no_hang_news(ev):
+    return '' if ev.hangs else _no_games(ev)
+
+
+def _no_mode_to_compare(ev):
+    games = [g for g in _recorded(ev) if g.played]
+    ran = collections.Counter(m for g in games for m in g.modes)
+    if not ran:
+        return _no_games(ev) or "none of PAD's modes was started"
+    if any(n >= WITH_MODE_GAMES and len(games) - n >= WITHOUT_MODE_GAMES for n in ran.values()):
+        return ''
+    return 'needs %d games with a mode and %d without' % (WITH_MODE_GAMES, WITHOUT_MODE_GAMES)
+
+
+def _no_mode_numbers(ev):
+    if not ev.health:
+        return 'no health numbers'
+    return '' if _health_rows(ev)[1] else "none of PAD's modes was started"
+
+
+def _too_few_runtime_games(ev):
+    n = len([g for g in _recorded(ev) if g.runtime])
+    return '' if n >= REFUSED_GAMES else "needs %d games with PAD's modes on" % REFUSED_GAMES
+
+
+def _too_few_switch_games(ev):
+    need = QUIET_BEFORE_GAMES + min(QUIET_GAMES, STUCK_GAMES)
+    return '' if len(_playing(ev)) >= need else 'needs %d games of a minute or more' % need
+
+
+def _no_ejects(ev):
+    title = next((g.title for g in reversed(ev.games) if g.title), '')
+    if not eject_pairs(ev.names, title):
+        return 'no names for this game yet' if not ev.names.get('switch') else 'no ball trough named in this game'
+    return '' if any(g.played and g.runtime for g in _recorded(ev)) else "no games with PAD's modes on"
+
+
+def _numbers_read(ev):
+    """``(read, not read)``: which of heat, card space and Wi-Fi *ev* has a number for."""
+    samples, _ = _health_rows(ev)
+    have = (('heat', bool(_temps(samples))), ('card space', bool(_card_space(ev, samples))),
+            ('Wi-Fi', _rssi(ev, samples) is not None))
+    return [w for w, h in have if h], [w for w, h in have if not h]
+
+
+def _no_numbers(ev):
+    return '' if _numbers_read(ev)[0] else 'no health numbers'
+
+
+#: every check in the order it runs: its id, its name on the page, the rule, and why it can't run ('' when it can)
+CHECKS = (
+    ('crashes', 'Crashes', rule_crashes, _no_crash_news),
+    ('hangs', 'Hangs', rule_hangs, _no_hang_news),
+    ('with-mode', 'Faults that follow one mode', rule_only_with_mode, _no_mode_to_compare),
+    ('mode-cost', "Speed and memory of PAD's modes", rule_mode_cost, _no_mode_numbers),
+    ('refused', 'Modes that never start', rule_refused, _too_few_runtime_games),
+    ('boards', 'Node boards', rule_board_faults, _no_games),
+    ('switches', 'Dead or stuck switches', rule_switches, _too_few_switch_games),
+    ('chatter', 'Flickering switches', rule_chatter, _no_games),
+    ('ejects', 'Ball trough', rule_ejects, _no_ejects),
+    ('numbers', 'Heat, card space and Wi-Fi', rule_machine_numbers, _no_numbers),
+)
+#: a finding's level in words, as on its card
+LEVEL_WORDS = {SERIOUS: 'Needs fixing', LOOK: 'Worth a look', NOTE: 'A note'}
+
+
+def waiting():
+    """The page's rows before a check has run any of them."""
+    return [{'id': cid, 'label': label, 'state': 'wait', 'words': ''} for cid, label, _rule, _why in CHECKS]
+
+
+def _row(ev, cid, label, found, why):
+    """A finished check's row. One that had nothing to look at is never called OK."""
+    if found:
+        level = max(f.level for f in found)
+        state, words = 'note' if level == NOTE else 'bad', LEVEL_WORDS[level]
+    elif why(ev):
+        state, words = 'skip', 'Not checked: %s' % why(ev)
+    else:
+        state, words = 'ok', 'OK'
+        missing = _numbers_read(ev)[1] if cid == 'numbers' else []
+        if missing:
+            words = 'OK, but no reading for %s' % ' or '.join(missing)
+    return {'id': cid, 'label': label, 'state': state, 'words': words}
+
+
+def check(ev, each=None):
+    """Every rule over *ev*: its findings, worst first (ours before the game's before the machine's at a level).
+    *each* is called with a check's row as it finishes."""
     out = []
-    for rule in RULES:
-        out.extend(rule(ev))
+    for cid, label, rule, why in CHECKS:
+        found = rule(ev)
+        out.extend(found)
+        if each:
+            each(_row(ev, cid, label, found, why))
     # an only-with-mode finding says the same as the game crash/hang it explains, better
     explained = {f.title.split(' only with')[0].lower() for f in out if f.rule == 'only-with-mode'}
     if 'a crash' in explained:
@@ -1026,9 +1139,16 @@ def skipped(ev):
     return out
 
 
-def run(ev):
-    """The whole answer for the page: ``{'line', 'findings', 'skipped', 'counts'}``."""
-    found = check(ev)
+def run(ev, each=None):
+    """The whole answer for the page: ``{'line', 'verdict', 'findings', 'skipped', 'source', 'checks'}``. *each* is
+    called with a check's row as it finishes; ``checks`` is all of them."""
+    rows = []
+
+    def done(row):
+        rows.append(row)
+        if each:
+            each(row)
+    found = check(ev, done)
     counts = collections.Counter(f.whose for f in found)
     if not found:
         verdict = 'Nothing wrong found.' if ev.games or ev.crashes or ev.health else ''
@@ -1036,4 +1156,4 @@ def run(ev):
         verdict = ' '.join('%s: %s.' % (WHOSE_WORDS[w], _plural(counts[w], 'finding')) for w in (OURS, GAME, MACHINE)
                            if counts[w])
     return {'line': games_line(ev), 'verdict': verdict, 'findings': [f.as_dict() for f in found],
-            'skipped': ([ev.note] if ev.note else []) + skipped(ev), 'source': ev.source}
+            'skipped': ([ev.note] if ev.note else []) + skipped(ev), 'source': ev.source, 'checks': rows}

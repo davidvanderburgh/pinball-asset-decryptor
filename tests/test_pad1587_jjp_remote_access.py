@@ -18,6 +18,7 @@ import pytest
 from pinball_decryptor.core import maker_machines
 from pinball_decryptor.core import machine_care as C
 from pinball_decryptor.core import machine_scan, pad_ssh_key, remote_send, remote_send_jjp as J, ssh_card, ssh_jjp
+from pinball_decryptor.core import trace_history
 
 
 # ------------------------------------------------------------------ the payload
@@ -382,6 +383,8 @@ def test_jjp_logs_carry_what_a_replay_needs(tmp_path, monkeypatch):
                 return 0, '1024 abc ./jjpmodes.so\n'
             if script in (C.JJP_REPORT,):
                 return 0, '== when\nnow\n'
+            if script == trace_history.look_script('jjp'):      # PAD-2490: the games go in too; none on this one
+                return 0, 'NOW 1796176000\nREC\n'
             return super().sh(script, timeout, check)
 
     def bytes_of(m, cmd, t):
@@ -389,6 +392,7 @@ def test_jjp_logs_carry_what_a_replay_needs(tmp_path, monkeypatch):
     monkeypatch.setattr(C.machine_screen, '_bytes_of', bytes_of)
     dest = tmp_path / 'logs.zip'
     C.grab_logs(Logs(files), str(dest))
+    assert trace_history.look_script('jjp') in ran
     with zipfile.ZipFile(dest) as z:
         names = set(z.namelist())
         assert {'jjpe/temp/pad_input_trace.log', 'jjpe/gen1/padmodes/build.json', 'padmode.txt',

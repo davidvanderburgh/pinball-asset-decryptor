@@ -117,7 +117,7 @@ class FunImage(PartitionImage):
                 inner.append(Partition(
                     index, 0, 0, node["size"] // SECTOR, 0, node["size"],
                     "other", True, "Game files, inside %s" % p.device,
-                    device="System", read_only=READ_ONLY))
+                    device="System", read_only=READ_ONLY, host=p.index))
         if inner:
             for p in parts:
                 p.read_only = READ_ONLY

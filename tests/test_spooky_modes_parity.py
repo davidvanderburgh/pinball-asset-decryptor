@@ -426,3 +426,23 @@ def test_form_pickers_have_their_names(tmp_path):
     assert SM.names_for(ac, "picture_file", str(tmp_path)) == []
     assert "picture" not in dict(SM.form_groups(ac)).get("Picture and video", ())  # an emptied group goes
     assert SM.names_for(rm, "sound_or_file", str(tmp_path))[:2] == ["a.wav", "b.ogg"]
+
+
+def test_every_spooky_game_takes_modes_or_says_why():
+    """PAD-2539: a game in the list has a port, or a line on the Modes tab saying why it can't have one."""
+    from pinball_decryptor.plugins.spooky import custom_modes as SM
+    from pinball_decryptor.plugins.spooky.games import GAME_DB
+    ported = {t["game"] for t in SM.titles() if t["can_run"]}
+    assert not ported & set(SM.NO_MODES)
+    assert ported | set(SM.NO_MODES) == set(GAME_DB)
+
+
+def test_the_games_that_take_no_modes_are_a_marked_gate():
+    """PAD-2539: scripts/parity.py finds the list, and its marker says why."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "parity.py")
+    spec = importlib.util.spec_from_file_location("parity_pad2539", path)
+    parity = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(parity)
+    found = [g for g in parity.gates() if g[2].lstrip().startswith("NO_MODES")]
+    assert [g[0].replace("\\", "/").rsplit("/", 2)[-2:] for g in found] == [["spooky", "custom_modes.py"]]
+    assert all(g[3] and parity.marker_ok(g[3]) for g in found)

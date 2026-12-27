@@ -179,6 +179,55 @@ def get_start_ms(m, c):
     return struct.unpack_from("<I", m, START_BASE + c * 4)[0]
 
 
+# REWIND (PAD-2547). padrewind.c puts the game back in time and this ring's
+# header with it, in two steps so a serve can never write over what was put
+# back. rewind_gen ODD: every channel lets go of its serve and answers. EVEN:
+# the header is the old moment's; each channel decodes again from there and
+# answers once the frame the game is showing is back in its slot.
+REWIND_GEN = START_BASE + CHANNELS * 4
+REWIND_ACK = REWIND_GEN + 4
+
+
+def rewind_gen(m):
+    return struct.unpack_from("<I", m, REWIND_GEN)[0]
+
+
+def rewind_ack(m, c, gen=None):
+    if gen is not None:
+        struct.pack_into("<I", m, REWIND_ACK + c * 4, gen)
+    return struct.unpack_from("<I", m, REWIND_ACK + c * 4)[0]
+
+
+def rewinding(m, c):
+    return rewind_gen(m) != rewind_ack(m, c)
+
+
+def rewind_channel(m, c):
+    """Answer a rewind on channel c: let go, wait for the old header, go on
+    from it."""
+    while True:
+        gen = rewind_gen(m)
+        if not gen & 1:
+            break
+        rewind_ack(m, c, gen)
+        time.sleep(0.0005)
+    try:
+        resume_serve(m, c, rewind=gen)
+    except Exception as exc:                        # noqa: BLE001
+        log("ch%d rewind failed: %s" % (c, exc))
+    if rewind_gen(m) == gen:
+        rewind_ack(m, c, gen)
+
+
+def frame_ms(m, c, n):
+    """The seek that makes frame *n* of channel c's request the first one out:
+    a hair before it, since ffmpeg gives the first frame at or after a time."""
+    num, den = get(m, c, "fps_num"), get(m, c, "fps_den")
+    if n <= 0 or not num or not den:
+        return None
+    return get_start_ms(m, c) + max(0, n * 1000 * den // num - 1)
+
+
 def decode_cmd(path, w, h, native, start_ms=0):
     """The ffmpeg that turns `path` into raw I420 frames for the ring.
 
@@ -584,7 +633,8 @@ class HdFeed(threading.Thread):
                 pass
 
     def _over(self):
-        return (self.stop.is_set() or get(self.m, self.c, "req_gen") != self.gen
+        return (self.stop.is_set() or rewinding(self.m, self.c)
+                or get(self.m, self.c, "req_gen") != self.gen
                 or not get(self.m, self.c, "playing"))
 
     def _wait_turn(self, n):
@@ -860,6 +910,9 @@ def serve(m, c, path, w, h, native, gen, old_read, start_ms=0):
     def gone(where):
         """One check for both exits; already logged when it answers True."""
         tag = where + " " if where else ""
+        if rewinding(m, c):
+            log("ch%d rewound %safter %d frames" % (c, tag, produced))
+            return True
         if get(m, c, "req_gen") != gen:
             log("ch%d superseded %safter %d frames" % (c, tag, produced))
             return True
@@ -1006,7 +1059,7 @@ def serve(m, c, path, w, h, native, gen, old_read, start_ms=0):
 RESUME_STALL_S = 3.0
 
 
-def resume_serve(m, c):
+def resume_serve(m, c, rewind=0):
     """Continue the serve a save-state restore interrupted. (item 13)
 
     After loadgame.sh the restored guest believes channel c is mid-clip: its
@@ -1038,16 +1091,25 @@ def resume_serve(m, c):
     the slots it will read), at worst re-decoding a handful of frames. Only
     a request landing exactly in that gap is lost, and the game's own retry
     covers it.
+
+    `rewind` (PAD-2547) is the rewind being answered. The game never stopped
+    here, so the header is exact, but the slots hold frames of later: the one
+    on screen (read_idx - 1) is decoded back into its slot first, and a clip
+    that was stopped or over gets just that one.
     """
     gen = get(m, c, "req_gen")
-    if (not get(m, c, "playing") or get(m, c, "status") != OK
-            or get(m, c, "ack_gen") != gen or get(m, c, "eos")):
+    settled = get(m, c, "status") == OK and get(m, c, "ack_gen") == gen
+    more = bool(settled and get(m, c, "playing") and not get(m, c, "eos"))
+    shown = rewind and settled and get(m, c, "read_idx") > 0
+    if not more and not shown:
         return
     want = get_path(m, c)
     full = host_path(want)
     w, h = get(m, c, "width"), get(m, c, "height")
     n = get(m, c, "nframes")
     produced = get(m, c, "write_idx")
+    if shown:
+        produced = get(m, c, "read_idx") - 1
     if not full or not w or not h or produced >= n:
         if want:
             log("ch%d resume: nothing to continue (%r frame %d/%d)"
@@ -1058,7 +1120,8 @@ def resume_serve(m, c):
     native = (info[0], info[1]) if info else (w, h)
     # write_idx counts from where the request started, so the decode does too.
     start_ms = get_start_ms(m, c)
-    cmd = decode_cmd(full, w, h, native, start_ms)
+    seek = frame_ms(m, c, produced) if rewind else None
+    cmd = decode_cmd(full, w, h, native, start_ms if seek is None else seek)
     log("ch%d RESUME mid-clip at frame %d of %d%s: %s"
         % (c, produced, n, " (request from %d ms)" % start_ms if start_ms else "",
            want))
@@ -1070,10 +1133,12 @@ def resume_serve(m, c):
                      lambda n: n - min(get(m, c, "read_idx"), n) >= SLOTS - 1)
 
     def gone(where):
+        if rewind_gen(m) != (rewind or rewind_ack(m, c)):
+            return True
         if get(m, c, "req_gen") != gen:
             log("ch%d resume superseded %s at frame %d" % (c, where, produced))
             return True
-        if not get(m, c, "playing"):
+        if more and not get(m, c, "playing"):
             log("ch%d resume: guest stopped %s at frame %d" % (c, where, produced))
             return True
         return False
@@ -1096,7 +1161,7 @@ def resume_serve(m, c):
         # Discard what the interrupted serve already produced. NO head-cache
         # collection anywhere in this function: these are mid-clip frames and
         # caching them as the clip's "head" would poison the next real serve.
-        skip = produced
+        skip = produced if seek is None else 0
         t0 = time.monotonic()
         while skip:
             got = read_frame()
@@ -1111,6 +1176,17 @@ def resume_serve(m, c):
             skip -= 1
         log("ch%d resume: skipped to frame %d in %.0f ms"
             % (c, produced, (time.monotonic() - t0) * 1000.0))
+        if shown:
+            got = read_frame()
+            if got == frame_bytes:
+                ring_write(m, c, produced, buf, serial)
+            elif got < 0:
+                return
+            produced += 1
+        if rewind:
+            rewind_ack(m, c, rewind)
+            if not more:
+                return
         # A RESUMED CHANNEL THE GUEST NEVER DRAINS MUST BE GIVEN UP, NOT HELD.
         # Measured 2026-08-09: after a load the guest's own stream thread does
         # not always come back, so read_idx stops moving; this loop then sat on
@@ -1134,7 +1210,8 @@ def resume_serve(m, c):
                     last_read, stall_since = now_read, None
                 elif stall_since is None:
                     stall_since = time.monotonic()
-                elif time.monotonic() - stall_since > RESUME_STALL_S:
+                elif (not rewind        # its reader is there, maybe paused
+                      and time.monotonic() - stall_since > RESUME_STALL_S):
                     log("ch%d resume: the guest has not consumed for %.0f s "
                         "(read_idx %d, wrote %d) - standing the channel down "
                         "so a fresh request can have it"
@@ -1198,6 +1275,9 @@ def chan_loop(m, c, resume=False):
         resume_serve(m, c)
     hot_until = 0.0
     while True:
+        if rewinding(m, c):
+            rewind_channel(m, c)
+            continue
         req = get(m, c, "req_gen")
         if req == get(m, c, "ack_gen"):
             # ADAPTIVE POLL, and the 10 ms it replaces was on the GAME'S
@@ -1308,6 +1388,7 @@ def main():
     # ring file, watch.sh deleted the old one) is unchanged.
     resume = os.environ.get("PAD_VID_RESUME") == "1"
     for c in range(CHANNELS):
+        rewind_ack(m, c, rewind_gen(m))
         if not resume:
             put(m, c, "ack_gen", get(m, c, "req_gen"))
         t = threading.Thread(target=chan_loop, args=(m, c, resume), daemon=True)

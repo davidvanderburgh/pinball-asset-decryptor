@@ -55,6 +55,7 @@ from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky ga
 from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
 from ..modes_bof import BofModesMixin   # PAD-2156: the tab on a Barrels of Fun game
 from ..modes_proc import ApModesMixin, CgModesMixin, PgModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
+from ..modes_share import _safe_name
 from .base import TabService, rpc
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
@@ -5788,7 +5789,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             c_text = ""
         data["blocks"] = {"program": program, "problems": problems, "notes": notes, "marks": marks,   # PAD-2223
                           "summary": BM.summary(program), "c": c_text,
-                          "var_uses": BM.var_uses(project, self._blocks_modes(), slug),   # PAD-2269
+                          "var_uses": BM.var_uses(project, self._blocks_modes(), slug, [   # PAD-2269; PAD-2567: C modes too
+                              (s, n, CM.source_path(project, s)) for s, n in self._code_list
+                              if not BM.is_blocks(project, s)]),
                           "choices": self._blocks_choices()}
         if not self._refusal():
             data["status"] = ("Ready to build." if not problems else
@@ -5859,7 +5862,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
     def blocks_playfield(self):
         """PAD-612: what the Playfield view draws for the shown title: the game's own playfield picture off the
         project's card (a data: URL, "" with ``why`` when there is none) and the port's inserts on it, each with the
-        shots it lights for. ``{"art", "w", "h", "why", "inserts": [{name, x, y, mono, shots}], "game", "lens", "look"}``:
+        shots it lights for. ``{"art", "w", "h", "why", "inserts": [{name, x, y, mono, shots}], "aim", "game", "lens", "look"}``:
         ``mono`` a single-colour insert, ``lens`` the colours the user gave them ({name: "#rrggbb"}), ``look`` the
         Real LEDs / All RGB switch (insert_colours, PAD-668)."""
         from pinball_decryptor.plugins.stern import playfield_art as PA
@@ -5875,8 +5878,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             # sets one (PAD-1144); "" = white
             out["inserts"].append({"name": i["name"], "x": i["x"], "y": i["y"], "mono": i["mono"],
                                    "own": (IC.named_colour(i["name"]) or "") if i["mono"] else "",
-                                   "shots": [n for n, m in p.shots if m & i["shot"]]})
+                                   "shots": PA.insert_shots(p, i["shot"])})
         game = p.game_dir
+        out["aim"] = PA.shot_flippers(game)             # PAD-2564: the flippers, for the path to a picked shot
         # PAD-668: the single-colour inserts' own colours and the Real LEDs / All RGB switch, shared with the
         # emulator's playfield window
         out["game"], out["lens"], out["look"] = game, IC.table(game), IC.look()
@@ -5952,6 +5956,24 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         their defaults left out. ``{"text"}``."""
         from pinball_decryptor.plugins.stern import mode_script as MS
         return {"text": MS.to_script(BM.normalize(program), defaults=BM.normalize({}))}
+
+    @rpc
+    def blocks_save_text(self, text, name=""):
+        """PAD-2570: *text* (an open mode's script, any maker's) into a text file the user names; its path."""
+        path = self.window.ask_save("blocks_text", "Save this mode as text", initialfile=_safe_name(str(name or "")) + ".txt",
+                                    filetypes=[("Text files", "*.txt"), ("All files", "*.*")], defaultextension=".txt")
+        if not path:
+            return None
+        if not os.path.splitext(path)[1]:
+            path += ".txt"
+        try:
+            with open(path, "w", encoding="utf-8", newline=os.linesep) as f:   # Notepad's own line ends on Windows
+                f.write(str(text or "").rstrip("\n") + "\n")
+        except OSError as e:
+            compat.messagebox.showinfo("Save as text", "The file could not be saved: %s" % e)
+            return None
+        self.toast("Saved %s" % os.path.basename(path), "ok")
+        return path
 
     @rpc
     def blocks_read_script(self, text):

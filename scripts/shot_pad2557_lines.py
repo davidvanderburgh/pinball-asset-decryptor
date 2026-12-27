@@ -1,0 +1,23 @@
+"""The made-up game of scripts/shot_pad2557_motion.py: what it says, and the German for it."""
+LINES = [
+    ("The harbor is open", "Der Hafen ist offen"), ("Shoot the left ramp", "Schieß auf die linke Rampe"),
+    ("Two balls locked", "Zwei Kugeln gesperrt"), ("The storm is coming", "Der Sturm kommt"),
+    ("Hit the lighthouse", "Triff den Leuchtturm"), ("Captain on deck", "Kapitän an Deck"),
+    ("Light the way home", "Leuchte den Weg nach Hause"), ("All hands on deck", "Alle Mann an Deck"),
+    ("The anchor is up", "Der Anker ist oben"), ("Watch the spinner", "Achte auf den Spinner"),
+    ("Treasure is near", "Der Schatz ist nah"), ("Find the hidden map", "Finde die versteckte Karte"),
+    ("The whale returns", "Der Wal kehrt zurück"), ("Shoot the right orbit", "Schieß in den rechten Orbit"),
+    ("Your crew is ready", "Deine Mannschaft ist bereit"), ("The bridge is down", "Die Brücke ist unten"),
+    ("Save the sailors", "Rette die Matrosen"), ("Three sailors to go", "Noch drei Matrosen"),
+    ("The fog is lifting", "Der Nebel lichtet sich"), ("Fire the cannons", "Feuert die Kanonen ab"),
+    ("Hold your course", "Halte den Kurs"), ("A ship on the horizon", "Ein Schiff am Horizont"),
+    ("The tide is turning", "Das Blatt wendet sich"), ("Collect the pearls", "Sammle die Perlen"),
+    ("The kraken wakes", "Der Krake erwacht"), ("Beat the kraken", "Besiege den Kraken"),
+    ("Hit all the targets", "Triff alle Ziele"), ("The gate is open", "Das Tor ist offen"),
+    ("Raise the sails", "Setzt die Segel"), ("One more shot", "Noch ein Schuss"),
+    ("The wind is strong", "Der Wind ist stark"), ("Follow the gulls", "Folge den Möwen"),
+    ("You found the chest", "Du hast die Truhe gefunden"), ("Open the chest", "Öffne die Truhe"),
+    ("The night is long", "Die Nacht ist lang"), ("Land in sight", "Land in Sicht"),
+    ("The island is yours", "Die Insel gehört dir"), ("Bring them home", "Bring sie nach Hause"),
+    ("The sea is calm", "Das Meer ist ruhig"), ("Well done, captain", "Gut gemacht, Kapitän"),
+]

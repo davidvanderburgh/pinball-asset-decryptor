@@ -278,7 +278,7 @@ def runtime_files(port):
     if game == EARLY:
         return rules().CORE_H, os.path.join(HERE, "padvm_s1early.c")
     return (rules().CORE_H, os.path.join(HERE, "padrules_s1.h"), os.path.join(HERE, "s1_page.h"),
-            os.path.join(HERE, "padvm_s1.c"), rules().PAGE_H)
+            os.path.join(HERE, "s1_captions.h"), os.path.join(HERE, "padvm_s1.c"), rules().PAGE_H)
 
 
 # ============================================================================ check and build
@@ -298,10 +298,19 @@ def rules_h(mode_dir, port):
     if problems:
         raise Refused("the modes do not pass the check: " + "; ".join(problems[:6]))
     try:
-        data = rules().data_h(modes, rules().checked_port(port))
-        return data if port.get("game") == EARLY else data + rules().page_h(modes, port)       # no display, no page
+        title = None if modes else rules().mk()._title_of(mode_dir)          # PAD-2489: title.cfg's rows with no mode
+        data = rules().data_h(modes, rules().checked_port(port), title=title)
+        return data if port.get("game") == EARLY else data + rules().page_h(modes, port, title)      # no display, no page
     except rules().RulesError as e:
         raise Refused(str(e)) from None
+
+
+def captions_c(mode_dir, card, log=None):
+    """PAD-2489: the callouts' words by where each recording is on *card*, for the end of :func:`rules_h`'s text."""
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
+    from pinball_decryptor.plugins.stern import spike1_captions
+    return spike1_captions.table_c(mode_dir, card, log)
 
 
 def _s1v():
@@ -319,11 +328,24 @@ def _same_program(raw, port):
                       % (port.get("title"), port.get("version")))
 
 
-def grow(mode_dir, port, game_elf, out_dir, log=None, chain=None):
-    """*game_elf* grown with the modes into ``out_dir/game`` (and ``out_dir/padvm``)."""
-    with open(game_elf, "rb") as f:
-        _same_program(f.read(), port)
+def _card_program(card, port):
+    """``(program, stock)``: the card's program without the modes PAD may have put in it, checked to be *port*'s, and
+    the SHA-256 of the maker's own it comes from (PAD-2533)."""
+    raw, _dir, stock, _had = _s1v().card_program(card)
+    if stock not in (port.get("card_sha256"), port.get("program_sha256")):
+        _same_program(raw, port)
+    return raw, stock
+
+
+def grow(mode_dir, port, game_elf, out_dir, log=None, chain=None, checked=False, card=None):
+    """*game_elf* grown with the modes into ``out_dir/game`` (and ``out_dir/padvm``). *checked*: the caller knows the
+    program is *port*'s. *card*: the card its sounds are on, for the captions."""
+    if not checked:
+        with open(game_elf, "rb") as f:
+            _same_program(f.read(), port)
     data = rules_h(mode_dir, port)
+    if port.get("game") != EARLY:
+        data += captions_c(mode_dir, card, log)
     S1V = _s1v()
     try:
         return S1V.build(None, None, out_dir, "modes", port["game"], game_elf=game_elf, log=log, chain=chain,
@@ -339,7 +361,7 @@ def stage(mode_dir, pad_dir, port, stock=None):
     os.makedirs(work, exist_ok=True)
     elf = os.path.join(work, "game")
     if stock:
-        raw, _d = _s1v()._card_game(stock)
+        raw, _stock = _card_program(stock, port)
         with open(elf, "wb") as f:
             f.write(raw)
     else:
@@ -348,7 +370,7 @@ def stage(mode_dir, pad_dir, port, stock=None):
             raise Refused("no stock card to take %s's program from" % port.get("title"))
         shutil.copyfile(src, elf)
     try:
-        grow(mode_dir, port, elf, pad_dir)
+        grow(mode_dir, port, elf, pad_dir, checked=bool(stock), card=stock)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return pad_dir
@@ -358,8 +380,7 @@ def build(stock, mode_dir, out, port, log=None, progress=None, cancelled=None):
     """The card *stock* copied to *out* with its game program grown with the modes."""
     say = log or (lambda *a, **k: None)
     S1V = _s1v()
-    raw, game_dir = S1V._card_game(stock)
-    _same_program(raw, port)
+    raw, stock_sha = _card_program(stock, port)
     rules_h(mode_dir, port)                                  # refuse before the copy
     from pinball_decryptor.core import pad_temp
     work = pad_temp.mkdtemp(prefix="pad_s1_modes_")
@@ -367,7 +388,9 @@ def build(stock, mode_dir, out, port, log=None, progress=None, cancelled=None):
         elf = os.path.join(work, "game.stock")
         with open(elf, "wb") as f:
             f.write(raw)
-        grow(mode_dir, port, elf, os.path.join(work, "out"), log=say)
+        grow(mode_dir, port, elf, os.path.join(work, "out"), log=say, checked=True, card=stock)
+        from pinball_decryptor.plugins.stern import spike1_undo
+        spike1_undo.attach(os.path.join(work, "out", "game"), raw, stock_sha)
         if cancelled and cancelled():
             raise Refused("cancelled")
         say("Copying the card %s" % os.path.basename(stock))

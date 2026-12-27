@@ -255,7 +255,7 @@ class MachineReplayMixin(ClipMixin):
         self._mr_push()
 
     #: whose games this card plays, and what they boot from, for the card's words: a "card" image, an "update" file
-    #: with the logs from Grab logs, or an update with the logs from a "usb" stick (Spooky)
+    #: with the logs from Grab logs, an update with the logs from a "usb" stick (Spooky), or "either" (Dutch Pinball)
     _MR_MAKER, _MR_KIND = "stern", "card"
 
     def _mr_push(self, **kw):
@@ -574,7 +574,7 @@ def spooky_modes_stage(update, dest, try_base=None):
     elif eng == "proc":
         files = [("__init__.py", b""), ("padmodes_proc.py", rt[0])] + [       # it imports the others
             (n, os.path.join(os.path.dirname(rt[0]), n)) for n in ("padvideo_proc.py", "padblocks_proc.py", "padcode_proc.py", "padmix_proc.py", "padhold_proc.py", "padlights_proc.py",
-                                                                          "padapiav.py")]
+                                                                          "padapiav.py", "padcaptions.py")]
     elif eng == "pinheck":
         raise MRP.ReplayError("A pinHeck game has nowhere to keep its switches, so it cannot be replayed.")
     else:

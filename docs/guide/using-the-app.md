@@ -25,6 +25,9 @@ The **?** in the top bar opens the tips for the tab you are on.
   it in the emulator, moving mods to a new game version). **Getting started**
   in the top bar brings it back, and a tick on the page
   opens it at every start.
+- **Find anything:** press Ctrl+K (Cmd+K on a Mac) or the magnifier at the
+  top right. Type a few words to go to a sound, video, picture, text line,
+  setting or action.
 - **To always see the names of the top bar's icons**, tick **Always show button
   names in the top bar** under **Appearance** in the gear menu. Off by default:
   a name slides out when you point at its icon. In a narrow window, names that
@@ -603,7 +606,8 @@ Audio** it proposes words for every callout and speaks them.
 
 1. Extract the game. For the callouts, tick **Auto-name call-outs** too. If you
    did not, **Translate…** can listen to them for you.
-2. Press **Translate…**, pick the language and press **Translate**.
+2. Press **Translate…**, pick the language and press **Translate**. Each line
+   turns over as it is done, and the list follows until you scroll or click in it.
 3. Read the list. Type over any line you want to change.
 4. Press **Use lines** or **Speak callouts**, close the window, and build as usual.
 
@@ -632,8 +636,8 @@ by Helsinki-NLP (CC BY 4.0). The voices are
 
 On **Replace Images**, **Make a picture…** paints a picture from your words. It
 is beside **Choose…** and on the right-click menu, for every maker with that
-tab. You get a few at the slot's exact size and shape. Pick one and it becomes
-the replacement.
+tab. You get a few at the slot's exact size and shape, and you can watch each one
+form while it is painted. Pick one and it becomes the replacement.
 
 - Say what is in the picture, then the style: "a haunted castle on a hill at
   night, full moon, comic book art". English works best.
@@ -831,11 +835,19 @@ countdown running. The tab's **?** explains each control.
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
-### Quiet hours (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball)
+### Quiet hours (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago Gaming, Pedretti)
 
 - **Turn the machine down at night.** On the Play Options tab, tick Quiet hours and pick a start time, an end time and a night volume. Then put it on the machine with your custom modes.
 - **Switch it on at the machine.** Set Quiet Hours to On on the machine's settings page or menu (Off by default). Inside the hours the knocker and shaker stay off.
-- **No settings page?** Spooky's Rob Zombie, Jetsons and Domino's keep quiet hours as you set them in the app.
+- **No settings page?** Spooky's Rob Zombie, Jetsons and Domino's, Pulp Fiction, Funhouse 2.0 and Alice's Adventures in Wonderland keep quiet hours as you set them in the app.
+- **Alice's Adventures in Wonderland:** the times are in the time zone of the computer you made the update on. The machine gets the time from the internet, so it must be online.
+
+### Captions (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1)
+
+- **Show a callout's words on the screen while it plays.** Transcribe the callouts on the Audio tab. Then tick Captions on the Play Options tab and put it on the machine. You don't need a custom mode.
+- **Pick the look.** Most games let you choose the size, place, color and background of the words. Spike 1 only has the place, and Alice Cooper has the place and the color.
+- **Switch it on at the machine.** Set Captions to On on the machine's settings page (Off by default).
+- **No settings page?** Alice's Adventures in Wonderland and Spooky's Rob Zombie, Jetsons and Domino's show captions as soon as you tick them in the app.
 
 ### Play times and a PIN (Stern Spike 2 and Spike 3)
 
@@ -865,6 +877,9 @@ Brothers, Barrels of Fun, American Pinball and Dutch Pinball machines.
 - **The charts move.** They draw in as you scroll to them, and change into the new
   numbers when you pick another game, time or player. They stay still if your
   computer is set to reduce motion.
+- **Your year in pinball.** **Show my year** adds up games, best scores, favorite
+  shots, your top machine and best night, by year or player. **Save as video**
+  makes a short video of it with sound. In January it opens on the year just ended.
 
 ## Retheme Map tab
 
@@ -940,6 +955,10 @@ card image with every change since the extract, from every session.
 - **League night** (Network tab, machines with **Score feed**) runs a night for 2 or more players.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
+- **League night formats:** match play for points, everyone plays everyone, best score on each machine, knockout and pin-golf.
+- **Knockout:** two play, the higher score goes on and the other is out. The standings page shows the whole bracket.
+- **Pin-golf:** every machine has a target score, and the fewest balls to reach them all wins.
+  PAD counts the balls when the machine's score feed is set to send during the game too. Otherwise you type them.
 - **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.
   Scores count up there, and each round's winner is shown big when the round is over.
   It has no key and can't change anything.
@@ -1222,6 +1241,9 @@ file, with no mounting and no WSL.
 
 ![The Partition Explorer tab browsing the 6.4 GB game partition of a Godzilla LE card image](../../docs/screenshots/partition-explorer.png)
 
+- **The map** at the top draws the card to scale, with a block for each
+  partition. Click one to see its folders by size, and a folder to look
+  inside. The path above the map, or Esc, takes you back.
 - **Preview** shows text, images and fonts.
 - **Changed** marks the files the app replaced on that image.
 - **Replace with…** (right-click) swaps a file in the image for one of

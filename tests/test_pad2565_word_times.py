@@ -12,6 +12,7 @@ import pytest
 
 from pinball_decryptor.core import payloads
 from pinball_decryptor.core import word_times as WT
+from pinball_decryptor.core import captions as CC
 from pinball_decryptor.plugins.stern import captions as CAP
 from tests.test_pad1589_accessibility import ROOT, RUNTIME, _lift, _read
 
@@ -80,7 +81,7 @@ def test_captions_cfg_carries_the_times():
 
 def test_times_that_do_not_fit_are_left_out_for_all(monkeypatch):
     rows = {"%016x" % i: (900, "Hi there", [40, 380]) for i in range(8)}
-    monkeypatch.setattr(CAP, "BYTES_MAX", 8 * 32)
+    monkeypatch.setattr(CC, "BYTES_MAX", 8 * 32)
     text = CAP.cfg_text(rows)
     assert text.count("\n") == 8 and "," not in text
 

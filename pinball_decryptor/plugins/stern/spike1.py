@@ -1186,6 +1186,8 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
             if progress:
                 progress(copied, total * 2, "Copying card image")
 
+    from . import spike1_carry
+    spike1_carry.clear(output_path, log)                # PAD-2533: an earlier build's project for PAD
     parts = spike1_linux_partitions(output_path)
     if not parts:
         raise Spike1Error("no ext partitions found in the card image")

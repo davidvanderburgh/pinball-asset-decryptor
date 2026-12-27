@@ -8,6 +8,7 @@ import { html, useEffect, useRef, useState, Button, Card, Check, Field, Select, 
          Modal, PageHead, InfoBadge, Icon, tip, call, setField, openMenu, menuOpen, cx } from "../core/ui.js";
 import { SkelForm } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
+import { goToSection } from "../core/goto.js";
 
 export const css = true;
 const NS = "defaults";
@@ -136,7 +137,7 @@ function SettingsForm({ s, onEdit }) {
         ? html`<span class=${cx("dflt-lbl", it.help && "has-tip")} ...${tip(it.help)}>${it.label}${st}</span>`
         : html`<label for=${fieldId(it.name)} class=${cx("dflt-lbl", it.help && "has-tip")} ...${tip(it.help)}>${it.label}${st}</label>`;
       const chg = changed(values, it.name, it.default) || !!it.range_chg;
-      return html`<div key=${it.name} class=${cx("dflt-tr", chg && "chg")} role="row">
+      return html`<div key=${it.name} class=${cx("dflt-tr", chg && "chg")} role="row" data-setting=${it.name}>
           ${lbl}
           <span class="dflt-card">${it.on_card}</span>
           <span class="dflt-ed"><${Editor} row=${it} value=${values[it.name]} /></span>
@@ -211,6 +212,8 @@ let allWidths = null;
 
 function AllSettings({ s, onEdit, blocked }) {
   const [sel, setSel] = useState(null);
+  const want = (s.focus || {}).all ? s.focus : null;
+  useEffect(() => { if (want) setSel(want.name); }, [want && want.n]);     // Find anything (PAD-2546)
   const [widths, setWidths] = useState(allWidths);
   const cols = [
     { key: "caption", label: "Setting", width: "minmax(220px, 2.4fr)", sort: "setting",
@@ -407,9 +410,18 @@ function StateBody({ s, onEdit }) {
   return html`<${SettingsForm} s=${s} onEdit=${onEdit} />`;
 }
 
+let focusDone = 0;
+
 export default function DefaultsTab() {
   const s = useNs(NS);
   const [modal, setModal] = useState(null);
+  // Find anything (PAD-2546) sent the user to one setting: its list comes into view, or its own row of the form flashes.
+  // Handled once: the number is kept outside the page, which is made anew each time the tab opens
+  useEffect(() => {
+    if (!s.focus || s.focus.n === focusDone) return;
+    focusDone = s.focus.n;
+    goToSection(s.focus.all ? ".dflt-card-all" : `[data-setting="${CSS.escape(s.focus.name)}"]`);
+  }, [s.focus && s.focus.n]);
   const presets = s.presets || [];
   const hasPreset = presets.includes(s.preset);
   const openEdit = async (name) => {

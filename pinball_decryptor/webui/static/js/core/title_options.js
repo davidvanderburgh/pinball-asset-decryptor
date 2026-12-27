@@ -40,7 +40,8 @@ const blindOf = (value) => {
 };
 const BLIND = [{ value: "red_green", label: "Red-green" }, { value: "blue_yellow", label: "Blue-yellow" }];
 
-// PAD-2488: quiet hours, two times and a volume. *quiet* is what the title starts at ({start, end, volume, volume_max}).
+// PAD-2488: quiet hours, two times and a volume. *quiet* is what the title starts at ({start, end, volume, volume_max,
+// percent}).
 // The value kept is "22:00 08:00 5"; "on" and a value with no volume mean the title's own start.
 const HOUR = /^\d{1,2}:\d{2}$/;
 function QuietTimes({ value, quiet, put }) {
@@ -59,14 +60,30 @@ function QuietTimes({ value, quiet, put }) {
     ${time("start", "When the quiet hours start")} to ${time("end", "When the quiet hours end")}
     <span class="tq-vol">volume <input class="tq-in" type="number" min="0" max=${quiet.volume_max} step="1"
       value=${String(at.volume)} aria-label="Loudest volume in the quiet hours"
-      title=${`The loudest the machine plays in the quiet hours, 0 to ${quiet.volume_max}, as its own volume setting counts. A lower volume set on the machine stays.`}
-      onChange=${(e) => change({ volume: e.target.value })} /> of ${quiet.volume_max}</span>
+      title=${quiet.percent
+        ? "How loud the machine plays in the quiet hours, as a percent of the volume it is set to."
+        : `The loudest the machine plays in the quiet hours, 0 to ${quiet.volume_max}, as its own volume setting counts. A lower volume set on the machine stays.`}
+      onChange=${(e) => change({ volume: e.target.value })} /> ${quiet.percent ? "%" : `of ${quiet.volume_max}`}</span>
     ${at.start === at.end && html`<span class="tq-same">Same start and end: never quiet</span>`}
   </span>`;
 }
 
+// PAD-2489: how the captions look. *look* is the parts this game can draw, each with its choices and the one a plain
+// "on" means (core/title_options.py caption_look). The value kept is "on large top": only what is not the usual.
+const LOOK_TIP = { size: "How big the words are.", place: "Where on the screen the words show.", color: "The color of the words.",
+                   back: "What is behind the words, to keep them readable over the picture." };
+function CaptionLook({ value, look, put }) {
+  const words = said(value).replace(/-/g, "_").split(/\s+/);
+  const at = look.map((p) => { const i = p.choices.findIndex((c) => words.includes(c.value)); return i < 0 ? p.stock : i; });
+  const pick = (n, v) => put(["on"].concat(look.map((p, i) => (i === n ? v : p.choices[at[i]].value))
+    .filter((w, i) => w !== look[i].choices[look[i].stock].value)).join(" "));
+  return html`<span class="tq">${look.map((p, i) => html`<${Select} sm key=${p.part} value=${p.choices[at[i]].value} title=${LOOK_TIP[p.part]}
+    onChange=${(v) => pick(i, v)} options=${p.choices.map((c) => ({ value: c.value, label: `${p.name.replace("Caption ", "")}: ${c.name}` }))} />`)}</span>`;
+}
+
 // The starting value of an option that has one to pick; null for the rest.
-export function Starting({ k, value, put, quiet }) {
+export function Starting({ k, value, put, quiet, look }) {
+  if (k === "captions") return html`<${CaptionLook} value=${value} look=${look} put=${put} />`;
   if (k === "quiet_hours") return html`<${QuietTimes} value=${value} quiet=${quiet} put=${put} />`;
   if (k === "handicap") return html`<${HandicapLevels} value=${value} put=${put} />`;
   if (k === "difficulty") return html`<${Select} sm value=${difficultyOf(value)}
@@ -79,9 +96,10 @@ export function Starting({ k, value, put, quiet }) {
     title="Which colors are hard to tell apart." onChange=${put} options=${BLIND} />`;
   return null;
 }
-export const hasStarting = (k) => ["handicap", "difficulty", "coop", "colour_blind", "quiet_hours"].includes(k);
+export const hasStarting = (k, look) => (k === "captions" ? !!(look && look.length)
+  : ["handicap", "difficulty", "coop", "colour_blind", "quiet_hours"].includes(k));
 // the words before that control: quiet hours are set here only, the machine just has the Off / On row
-export const startWords = (k, rows = true) => (k === "quiet_hours" ? "Quiet from" : rows ? "Starts at" : "Set to");
+export const startWords = (k, rows = true) => (k === "quiet_hours" ? "Quiet from" : k === "captions" ? "They look like" : rows ? "Starts at" : "Set to");
 
 // ---------------------------------------------------------------- the Modes tab's form: off and the start in one
 export function Handicap({ value, put }) {
@@ -122,6 +140,14 @@ export function QuietHours({ value, put, quiet }) {
       options=${[OFF, { value: "on", label: "On" }]}
       title="Turns the machine down between two times of day, by the machine's own clock. The knocker and shaker stay off too. Adds a Quiet Hours row to the operator menu, Off by default." />
     ${on && html`<${QuietTimes} value=${value} quiet=${quiet} put=${put} />`}
+  </div>`;
+}
+export function Captions({ value, put, look }) {
+  const on = isOn(said(value));
+  return html`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+    <${Select} sm value=${on ? "on" : ""} onChange=${put} options=${[OFF, { value: "on", label: "On" }]}
+      title="Shows the words of each callout on the machine's screen while it plays. Correct the words on the Play options tab." />
+    ${on && look && look.length ? html`<${CaptionLook} value=${value} look=${look} put=${put} />` : null}
   </div>`;
 }
 export function ColourBlind({ value, put }) {

@@ -2,13 +2,19 @@
 // shows' own space, 300 wide and 600 tall, y down: no drawing, no rules and no document here, so a worker and a test
 // can both load it.
 //
-// The bottom end (flippers, slings, inlanes, outlanes, shooter lane) and the arch are the same on every table, because
-// they are what makes one playable. Everything above them is drawn from the number. No layout, name or art is taken
+// The bottom end (flippers, slings, inlanes, outlanes, shooter lane) and the arch come in two widths, the usual one and a
+// wide body with a second inlane each side, because they are what makes a table playable. Everything above them, with one
+// or two more flippers on some, is drawn from the number. No layout, name or art is taken
 // from a real machine; tests/test_pad2541_arcade.py checks the names against a list of them.
 
 export const W = 300, H = 600, BALL = 8;
 export const GAP = 2 * BALL + 5;          // the narrowest way through between two parts that aren't joined
-export const LEFT = 12, RIGHT = 264, MID = 138, LANE_R = 288, ARCH = { x: 150, y: 130, rx: 138, ry: 116 };
+export const LEFT = 12, TOP_Y = 130;
+// how wide a table is and where that puts its right wall, its middle and its shooter lane
+const size = (wide) => {
+  const e = wide ? 60 : 0;
+  return { wide: !!wide, W: W + e, right: 264 + e, mid: 138 + e / 2, laneR: 288 + e, arch: { x: 150 + e / 2, y: TOP_Y, rx: 138 + e / 2, ry: 116 } };
+};
 export const FLIP = { y: 520, dx: 53, len: 43, r: 4.5, rest: 0.49, up: -0.5 };
 export const TABLES = 999999;
 
@@ -60,10 +66,11 @@ export function segGap(a, b) {             // the clear space between two capsul
 }
 const cap = (x1, y1, x2, y2, r = 2, more) => ({ x1, y1, x2, y2, r, ...more });
 const dot = (x, y, r) => cap(x, y, x, y, r);
-export const archY = (x) => ARCH.y - ARCH.ry * Math.sqrt(Math.max(0, 1 - ((x - ARCH.x) / ARCH.rx) ** 2));
+export const archY = (x, A) => A.y - A.ry * Math.sqrt(Math.max(0, 1 - ((x - A.x) / A.rx) ** 2));
 
 // what every table has: walls first, then the bottom end
-function frame() {
+function frame(D) {
+  const { right: RIGHT, mid: MID, laneR: LANE_R, arch: ARCH } = D;
   const walls = [cap(LEFT, ARCH.y, LEFT, H + 40, 1.5, { edge: 1 }), cap(LANE_R, ARCH.y, LANE_R, H, 1.5, { edge: 1 }),
     cap(RIGHT, 152, RIGHT, H + 40, 1.5, { edge: 1 }), cap(RIGHT, 578, LANE_R, 578, 2, { floor: 1 })];
   const n = 36;
@@ -74,21 +81,22 @@ function frame() {
     px = x; py = y;
   }
   const mir = (x, side) => (side < 0 ? x : 2 * MID - x);
-  const slings = [], flippers = [];
+  const slings = [], flippers = [], ins = [], sl = MID - 78, sr = MID - 51;    // a sling's back and its low corner
   for (const side of [-1, 1]) {
     const m = (x) => mir(x, side);
     walls.push(cap(m(35), 424, m(35), 484, 2, { guide: 1 }), cap(m(35), 484, m(MID - FLIP.dx - 3), FLIP.y - 1, 2, { guide: 1 }));
     // a ball running down the side wall is thrown clear of the outlane under it
-    walls.push(cap(m(LEFT), 366, m(LEFT + 15), 386, 2, { edge: 1, guide: 1 }));
-    walls.push(cap(m(60), 420, m(60), 464, 2.5, { sling: 1 }), cap(m(60), 464, m(87), 483, 2.5, { sling: 1 }));
-    const f = cap(m(60), 420, m(87), 483, 2.5), l = Math.hypot(27, 63);
-    slings.push({ ...f, side, nx: -side * 63 / l, ny: -27 / l, x: m(69), y: 456 });
+    walls.push(cap(m(LEFT), 366, m(LEFT + 15), 386, 2, { edge: 1, guide: 1, guard: 1 }));
+    walls.push(cap(m(sl), 420, m(sl), 464, 2.5, { sling: 1 }), cap(m(sl), 464, m(sr), 483, 2.5, { sling: 1 }));
+    if (D.wide) { walls.push(cap(m(63), 428, m(63), 464, 2, { guide: 1 })); ins.push({ x: m(49), w: 26 }, { x: m(76.5), w: 27 }); } else ins.push({ x: m(47.5), w: 25 });
+    const f = cap(m(sl), 420, m(sr), 483, 2.5), l = Math.hypot(27, 63);
+    slings.push({ ...f, side, nx: -side * 63 / l, ny: -27 / l, x: m(sl + 9), y: 456 });
     flippers.push({ side, x: m(MID - FLIP.dx), y: FLIP.y, len: FLIP.len, r: FLIP.r, rest: FLIP.rest, up: FLIP.up });
   }
   // the lane's one-way gate: a ball goes up through it and can't come back
-  const gx = 281, gy = 116, l = Math.hypot(gx - RIGHT, gy - 152);
+  const gx = LANE_R - 7, gy = 116, l = Math.hypot(gx - RIGHT, gy - 152);
   const gate = cap(RIGHT, 152, gx, gy, 1, { nx: -(152 - gy) / l, ny: -(gx - RIGHT) / l });
-  return { walls, slings, flippers, gate };
+  return { walls, slings, flippers, gate, ins, outs: [23.5, 2 * MID - 23.5] };
 }
 
 const BUMPER_SHAPES = [                     // where the pop bumpers stand about their middle, in bumper spacings
@@ -97,6 +105,7 @@ const BUMPER_SHAPES = [                     // where the pop bumpers stand about
   [[-0.95, 0.25], [0, -0.3], [0.95, 0.25]], [[-0.8, -0.5], [0.2, -0.45], [-0.25, 0.45], [0.75, 0.5]],
   [[-0.5, -0.5], [0.52, -0.45], [-0.45, 0.55], [0.55, 0.52]],
 ];
+const BUMPER_WIDE = [[[-1.05, -0.35], [0, -0.7], [1.05, -0.35], [-0.55, 0.55], [0.55, 0.55]], [[-1.1, 0.3], [-0.5, -0.6], [0.5, -0.6], [1.1, 0.3]]];
 
 export function nameOf(themeKey, r) {
   const t = THEMES[themeKey];
@@ -115,18 +124,20 @@ export function dress(T, look) {
 export function makeTable(seed) {
   seed = Math.max(1, Math.floor(Number(seed) || 1) % (TABLES + 1));
   // a draw that comes out too bare is thrown away for the next one of the same number
+  const v = rng(seed ^ 0x51ab3c7), wide = v() < 0.3, k = v(), more = wide ? (k < 0.35 ? 0 : k < 0.7 ? 1 : 2) : (k < 0.6 ? 0 : k < 0.86 ? 1 : 2);
   for (let go = 0; ; go++) {
-    const t = draw(seed, rng(Math.imul(seed, 2654435761) + go * 7919));
-    if (go >= 40 || (t.bumpers.length >= 3 && t.banks.length >= 1 && t.lanes.length >= 2 && t.saucer)) return t;
+    const t = draw(seed, rng(Math.imul(seed, 2654435761) + go * 7919), wide, more);
+    if (go >= 200 || (t.bumpers.length >= 3 && t.banks.length >= 1 && t.lanes.length >= 2 && t.saucer && t.flippers.length === 2 + more && t.mechs.length >= (wide ? 2 : 1))) return t;
   }
 }
 
-function draw(seed, r) {
+function draw(seed, r, wide, more) {
   const pick = (list) => list[Math.floor(r() * list.length)];
   const span = (a, b) => a + (b - a) * r();
   const keys = Object.keys(THEMES), theme = keys[Math.floor(r() * keys.length)];
-  const T = { seed, theme, name: nameOf(theme, r), ...frame(), bumpers: [], targets: [], banks: [], lanes: [], posts: [],
-    rails: [], spinners: [], saucer: null, inserts: [], gi: [], motif: Math.floor(r() * 4), sunX: span(70, 200) };
+  const D = size(wide), { right: RIGHT, mid: MID } = D, E = D.W - W;
+  const T = { seed, theme, name: nameOf(theme, r), ...D, ...frame(D), mechs: [], ramp: null, captive: null, magnet: null, disc: null, bumpers: [], targets: [], banks: [], lanes: [], posts: [],
+    rails: [], spinners: [], saucer: null, inserts: [], gi: [], motif: Math.floor(r() * 4), sunX: span(70, 200 + E) };
   const solid = [...T.walls, ...T.slings, T.gate];
   const parts = [];                         // solid things of this table, to keep clear of each other
   const far = (a, b) => {                   // boxes this far apart need no closer look
@@ -141,7 +152,7 @@ function draw(seed, r) {
 
   // rollover lanes under the arch
   tries(12, () => {
-    const n = pick([2, 3, 3, 4]), gap = 27, cx = span(108, 178), y = span(70, 84), tilt = span(-3, 3);
+    const n = pick(wide ? [3, 4, 4, 5] : [2, 3, 3, 4]), gap = 27, cx = span(108, 178) + E / 2, y = span(70, 84), tilt = span(-3, 3);
     const list = [];
     for (let i = 0; i <= n; i++) list.push(cap(cx + (i - n / 2) * gap, y + tilt * (i - n / 2), cx + (i - n / 2) * gap, y + 20 + tilt * (i - n / 2), 2.5, { rail: 1 }));
     // the walls of one lane are nearer each other than two parts may be: checked against the rest only
@@ -150,6 +161,22 @@ function draw(seed, r) {
     for (let i = 0; i < n; i++) T.lanes.push({ x: cx + (i + 0.5 - n / 2) * gap, y: y + 11 + tilt * (i + 0.5 - n / 2), w: gap });
     return true;
   });
+  // one or two more flippers, up on the side walls: each has a slope over it that brings the ball down onto it
+  const side0 = r() < 0.5 ? -1 : 1;
+  for (let i = 0; i < more; i++) tries(20, () => {
+    const s = i ? -side0 : side0, m = (x) => (s < 0 ? x : 2 * MID - x), y = span(244, 316), x = LEFT + 18, len = 38;
+    const f = { side: s, x: m(x), y, len, r: 4.2, rest: FLIP.rest, up: FLIP.up, upper: 1 };
+    const slope = cap(m(LEFT), y - 17, m(x), y - 3, 2, { edge: 1, guide: 1 });
+    const swing = [f.rest, 0, f.up].map((a) => cap(f.x, y, m(x + Math.cos(a) * len), y + Math.sin(a) * len, f.r));
+    if (!put([...swing, slope], (o) => o.edge)) return false;
+    T.walls.push(slope); T.flippers.push(f);
+    return true;
+  });
+  // which of the special parts it gets: a ramp takes the most room, so it goes in first
+  const kinds = ["captive", "magnet", "disc"].sort(() => r() - 0.5), parted = pick(wide ? [2, 3, 3, 4] : [1, 2, 2]);
+  if (r() < (wide ? 0.8 : 0.6)) kinds.unshift("ramp");
+  kinds.length = Math.min(kinds.length, parted);
+  if (kinds[0] === "ramp") tries(40, () => ramp(T, span, pick, put));
   // an orbit lane up one side or both, with a spinner in it
   const orbit = pick(["l", "r", "lr", "l", "r", ""]);
   for (const side of orbit) tries(6, () => {
@@ -163,11 +190,32 @@ function draw(seed, r) {
   });
   // pop bumpers
   tries(60, () => {
-    const shape = pick(BUMPER_SHAPES), sp = span(55, 64), cx = span(92, 190), cy = span(158, 214), flip = r() < 0.5 ? -1 : 1;
+    const shape = pick(wide ? [...BUMPER_SHAPES, ...BUMPER_WIDE, ...BUMPER_WIDE] : BUMPER_SHAPES), sp = span(55, 64), cx = span(92, 190 + E), cy = span(158, 214), flip = r() < 0.5 ? -1 : 1;
     const list = shape.map(([x, y]) => dot(cx + x * sp * flip, cy + y * sp * 0.96, 15));
     for (let i = 0; i < list.length; i++) for (let j = 0; j < i; j++) if (segGap(list[i], list[j]) < GAP) return false;
     if (!put(list)) return false;
     T.bumpers = list.map((c) => ({ x: c.x1, y: c.y1, r: 15 }));
+    return true;
+  });
+  // the other special parts, none of them under the ramp's wire lane
+  const roofed = (x, y, d) => T.ramp && T.ramp.pts.some((p) => Math.hypot(p[0] - x, p[1] - y) < d + 9);
+  for (const kind of kinds) if (kind !== "ramp") tries(30, () => {
+    const x = span(44, 232 + E), y = span(150, 366);
+    if (kind === "captive") {                              // a ball of its own in a short lane, with a target at the far end
+      const a = span(-0.4, 0.4), at = (u, v) => [x + u * Math.cos(a) - v * Math.sin(a), y + u * Math.sin(a) + v * Math.cos(a)], w = BALL + 3.4;
+      const lane = [[[-w, -3], [-w, -42]], [[w, -3], [w, -42]], [[-w, -42], [0, -52]], [[0, -52], [w, -42]]].map(([p, q]) => cap(...at(...p), ...at(...q), 2.5, { rail: 1 }));
+      if (roofed(...at(0, -2), 12) || roofed(...at(0, -26), 20) || !put([...lane, dot(x, y, BALL), { ...cap(...at(0, 12), ...at(0, 34), 6), ghost: 1 }])) return false;
+      T.rails.push(...lane);
+      T.captive = { x, y, ux: Math.sin(a), uy: -Math.cos(a), len: 30, roof: [at(-w, -42), at(0, -52), at(w, -42)] };
+    } else if (kind === "magnet") {
+      if (roofed(x, y, 12) || !put([dot(x, y, 12)])) return false;
+      T.magnet = { x, y, r: 12 };
+    } else {
+      const q = wide ? 28 : 22;
+      if (roofed(x, y, q) || !put([dot(x, y, q)])) return false;
+      T.disc = { x, y, r: q, dir: r() < 0.5 ? -1 : 1 };
+    }
+    T.mechs.push(kind);
     return true;
   });
   // target banks: on a side wall, or hanging in the field with a peaked back so no ball can sit on it
@@ -181,7 +229,7 @@ function draw(seed, r) {
       if (!put(list, (o) => o.edge)) return false;
       list.forEach((c, i) => T.targets.push({ ...c, bank, i, nx: -s, ny: 0 }));
     } else {
-      const a = span(-0.42, 0.42), cx = span(82, 194), cy = span(262, 346), ux = Math.cos(a), uy = Math.sin(a), half = (n * sp) / 2;
+      const a = span(-0.42, 0.42), cx = span(82, 194 + E), cy = span(262, 346), ux = Math.cos(a), uy = Math.sin(a), half = (n * sp) / 2;
       const at = (u, v) => [cx + ux * u - uy * v, cy + uy * u + ux * v];
       const back = [[-half, -5], [span(-9, 9), -26], [half, -5]].map(([u, v]) => at(u, v));
       const box = [cap(...back[0], ...back[1], 2.5, { rail: 1, back: 1 }), cap(...back[1], ...back[2], 2.5, { rail: 1, back: 1 }),
@@ -198,14 +246,14 @@ function draw(seed, r) {
   });
   // the saucer, and loose posts where there is room
   tries(60, () => {
-    const x = span(40, 236), y = span(110, 372);
+    const x = span(40, 236 + E), y = span(110, 372);
     if (!put([dot(x, y, 10)])) return false;
     T.saucer = { x, y, r: 10, dir: x < MID ? 1 : -1 };
     return true;
   });
   const posts = Math.floor(r() * 4);
   for (let i = 0; i < posts; i++) tries(8, () => {
-    const x = span(36, 240), y = span(150, 384);
+    const x = span(36, 240 + E), y = span(150, 384);
     if (!put([dot(x, y, 4)])) return false;
     T.posts.push({ x, y, r: 4 });
     return true;
@@ -216,9 +264,32 @@ function draw(seed, r) {
   return T;
 }
 
+// A ramp: a mouth the ball is shot into from below, and a wire lane that brings it back over everything to an inlane,
+// passing an upper flipper on its inner side so that it stays in sight
+function ramp(T, span, pick, put) {
+  const x = span(56, T.right - 44), y = span(250, 344), a = span(-0.3, 0.3), c = Math.cos(a), s = Math.sin(a);
+  const at = (u, v) => [x + u * c - v * s, y + u * s + v * c], w = 15.5;
+  const box = [[[-w, 0], [-w, -30]], [[w, 0], [w, -30]], [[-w, -30], [0, -43]], [[0, -43], [w, -30]]].map(([p, q]) => cap(...at(...p), ...at(...q), 2.5, { rail: 1 }));
+  const to = pick(T.ins), left = to.x < T.mid, held = T.flippers.some((f) => f.upper && (f.side < 0) === left) ? 82 : 20, side = left ? LEFT + held : T.right - held, top = at(0, -80), low = Math.max(150, top[1] + 34);
+  if (Math.abs(top[0] - side) < 40) return false;          // the lane must not fold back over its own slope
+  const curve = (p, q, u, v, n) => Array.from({ length: n }, (_, i) => {
+    const t = (i + 1) / n, k = 1 - t;
+    return [0, 1].map((d) => k * k * k * p[d] + 3 * k * k * t * q[d] + 3 * k * t * t * u[d] + t * t * t * v[d]);
+  });
+  const pts = [at(0, -6), top, ...curve(top, at(0, -140), [side, low - 75], [side, low], 16), ...curve([side, low], [side, low + 60], [to.x, 350], [to.x, 408], 12)];
+  if (T.flippers.some((f) => f.upper && pts.some((p) => segGap(cap(f.x, f.y, f.x - f.side * Math.cos(f.rest) * f.len, f.y + Math.sin(f.rest) * f.len, f.r), dot(p[0], p[1], 8)) < 0))) return false;
+  if (!put([...box, { ...cap(...at(0, 10), ...at(0, 52), 8), ghost: 1 }])) return false;
+  const sum = [0];
+  for (let i = 1; i < pts.length; i++) sum.push(sum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  T.rails.push(...box);
+  T.ramp = { x, y, ux: s, uy: -c, w, pts, sum, len: sum[sum.length - 1], climb: sum[1], roof: [at(-w, -30), at(0, -43), at(w, -30)] };
+  T.mechs.push("ramp");
+  return true;
+}
+
 // the inserts, each with what it stands for: rules.js lights them by `role`
 function lights(T, r, parts, span, pick) {
-  const L = THEMES[T.theme].lamps, all = [...parts, ...T.walls, ...T.slings];
+  const { right: RIGHT, mid: MID } = T, E = T.W - W, L = THEMES[T.theme].lamps, all = [...parts.filter((p) => !p.ghost), ...T.walls, ...T.slings];
   const free = (x, y, room, apart) => x > LEFT + 8 && x < RIGHT - 8 && y > 40 && all.every((s) => { const [a, b] = segPoint(x, y, s); return Math.hypot(a - x, b - y) - s.r >= room; })
     && T.inserts.every((o) => Math.hypot(o.x - x, o.y - y) >= apart);
   const add = (x, y, shape, color, role, more, room = 6, apart = 14) => {
@@ -233,6 +304,9 @@ function lights(T, r, parts, span, pick) {
     const a = Math.atan2(480 - T.saucer.y, MID - T.saucer.x);
     for (let k = 0; k < 3; k++) add(T.saucer.x + Math.cos(a) * (24 + k * 15), T.saucer.y + Math.sin(a) * (24 + k * 15), "arrow", col(3), "saucer", { i: k, ang: a + Math.PI });
   }
+  for (const [m, role, tone] of [[T.ramp, "ramp", 1], [T.captive, "captive", 2]]) {
+    if (m) for (let k = 0; k < 3; k++) { const d = (role === "ramp" ? 12 : 22) + k * 15; add(m.x - m.ux * d, m.y - m.uy * d, "arrow", col(tone), role, { i: k, ang: Math.atan2(m.uy, m.ux) }, 5); }
+  }
   T.spinners.forEach((s) => { for (let k = 0; k < 3; k++) add(s.x, s.y + 62 + k * 15, "arrow", col(4), "orbit", { i: k, ang: -Math.PI / 2 }, 5); });
   // the bonus lights over the flippers: an arc, a wedge or two rows
   const n = pick([5, 6, 7]), kind = pick(["arc", "smile", "wedge"]), y = span(420, 446);
@@ -241,14 +315,14 @@ function lights(T, r, parts, span, pick) {
     add(MID + u * 15.5, y + (kind === "arc" ? u * u * 2.4 : kind === "smile" ? -u * u * 2.4 : Math.abs(u) * 8), "round", col(i % 2 ? 0 : 3), "bonus", { i });
   }
   add(MID, 492, "big", "#ffffff", "save", { i: 0 }, 8);
-  for (const x of [23.5, 2 * MID - 23.5]) add(x, 452, "round", "#ff3a2a", "out", { i: x < MID ? 0 : 1 }, 5);
-  for (const x of [47.5, 2 * MID - 47.5]) add(x, 446, "round", col(2), "in", { i: x < MID ? 0 : 1 }, 5);
+  for (const x of T.outs) add(x, 452, "round", "#ff3a2a", "out", { i: x < MID ? 0 : 1 }, 5);
+  T.ins.forEach((l, i) => add(l.x, 446, "round", col(2), "in", { i }, 5));
   // a path of dots up the middle, for the shows to run along
-  const px = span(100, 176), bend = span(-26, 26);
+  const px = span(100, 176) + E / 2, bend = span(-26, 26);
   for (let k = 0; k < 7; k++) add(px + bend * Math.sin(k / 2.2), 408 - k * 19, k % 3 ? "round" : "diamond", col(2 + (k % 2)), "path", { i: k });
   // the little white bulbs between everything
   const bulb = (x, y) => { if (all.every((s) => { const [a, b] = segPoint(x, y, s); return Math.hypot(a - x, b - y) - s.r >= 1; })) T.gi.push({ x, y }); };
-  for (const m of [(x) => x, (x) => 2 * MID - x]) { bulb(m(67), 447); bulb(m(67), 460); bulb(m(26), 408); bulb(m(24), 340); bulb(m(24), 250); bulb(m(22), 160); }
-  for (let k = 0; k < 6; k++) { const x = 40 + k * 42; bulb(x, archY(x) + 9); }
+  for (const m of [(x) => x, (x) => 2 * MID - x]) { bulb(m(MID - 71), 447); bulb(m(MID - 71), 460); bulb(m(26), 408); bulb(m(24), 340); bulb(m(24), 250); bulb(m(22), 160); }
+  for (let k = 0; k < 6; k++) { const x = 40 + k * (42 + E / 5); bulb(x, archY(x, T.arch) + 9); }
   T.bumpers.forEach((b, i) => bulb(b.x + (i % 2 ? 22 : -22), b.y + 16));
 }

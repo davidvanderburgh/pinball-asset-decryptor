@@ -115,6 +115,8 @@
 "Music {}": "Música {}",
 "Neon city": "Ciudad de neón",
 "New table": "Mesa nueva",
+"Plays the bumpers, targets and flippers. Off by default.": "Reproduce los bumpers, las dianas y los flippers. Desactivado por defecto.",
+"Plays a tune while you play. Every table has its own. Off by default.": "Reproduce una melodía mientras juegas. Cada mesa tiene la suya. Desactivado por defecto.",
 "No Chicago Gaming game found in {}.": "No se encontró ningún juego de Chicago Gaming en {}.",
 "No pictures could be read from this movie.": "No se pudo leer ninguna imagen de esta película.",
 "None of the songs could be read.": "No se pudo leer ninguna de las canciones.",

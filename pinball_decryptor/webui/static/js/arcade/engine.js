@@ -9,7 +9,7 @@ import { Painter } from "./draw.js";
 export function startArcade(canvas, o, post) {
   const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame.bind(globalThis) : (f) => setTimeout(() => f(performance.now()), 16);
   const paint = new Painter(canvas);
-  let { w, h, dpr = 1, mode = "loading", calm = false, look = "" } = o, dead = false, paused = false, last = 0, owed = 0, told = "", since = 0;
+  let { w, h, dpr = 1, mode = "loading", calm = false, look = "" } = o, dead = false, paused = false, last = 0, owed = 0, told = "", felt = "", since = 0;
   let game = null, seed = o.seed;
   if (mode === "loading") paint.boot(o.words, !calm);
   paint.size(w, h, dpr);
@@ -23,9 +23,14 @@ export function startArcade(canvas, o, post) {
     const now = [game.score, game.ball, game.over, game.sim.waiting(), game.table.theme].join();
     if (mode !== "game" || (now === told)) return;
     told = now;
-    post({ type: "game", seed, name: game.table.name.join(" "), made: game.table.made.theme, score: game.score, ball: game.ball, over: game.over, wait: !!game.sim.waiting() });
+    post({ type: "game", seed, name: game.table.name.join(" "), made: game.table.made.theme, theme: game.table.theme, score: game.score, ball: game.ball, over: game.over, wait: !!game.sim.waiting() });
   };
-  const draw = () => { paint.frame(game); say(); };
+  const hear = () => {                                     // what the page may play, and whether a multiball is on
+    const list = game.cues.splice(0), mood = game.over ? "over" : game.multi ? "multi" : "play";
+    if (mode === "game" && (list.length || mood !== felt)) post({ type: "cues", list, mood });
+    felt = mood;
+  };
+  const draw = () => { paint.frame(game); say(); hear(); };
   const loop = (at) => {
     if (dead) return;
     const dt = Math.min(0.05, (at - last) / 1000);

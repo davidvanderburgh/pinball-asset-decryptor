@@ -5,7 +5,7 @@
 // lamps, the bumpers and the white bulbs throw their light, in their color. Plain 2D canvas only.
 
 import { layout } from "../core/dots.js?arcade";
-import { THEMES, W, H, BALL, LEFT, RIGHT, LANE_R, MID, archY, segPoint, rng } from "./table.js";
+import { THEMES, W, H, BALL, LEFT, archY, segPoint, rng } from "./table.js";
 import { flipCap } from "./physics.js";
 import { BALLS } from "./rules.js";
 
@@ -88,15 +88,17 @@ export class Painter {
   constructor(canvas) { this.canvas = canvas; this.out = canvas.getContext("2d", { alpha: false }); this.glows = new Map(); this.trail = []; }
 
   size(w, h, dpr = 1) {
+    this.asked = [w, h, dpr];
+    const wide = this.fit = this.T ? this.T.W : W;         // a wide body takes more of the width
     const dw = Math.max(80, Math.round(w * dpr)), dh = Math.max(80, Math.round(h * dpr));
     if (this.canvas.width !== dw || this.canvas.height !== dh) { this.canvas.width = dw; this.canvas.height = dh; }
     const s = this.s = Math.max(1, Math.round(dh / 300));
     const sw = this.sw = Math.ceil(dw / s), sh = this.sh = Math.ceil(dh / s);
-    let th = sh - 8, tw = Math.round(th / 2);
+    let th = sh - 8, tw = Math.round(th * wide / H);
     this.side = Math.floor((sw - tw - 10) / 2);
     this.wide = this.side >= 122;                        // room for a display each side; else one goes above the table
-    if (!this.wide) { th = Math.min(sh - 38, (sw - 14) * 2); tw = Math.round(th / 2); this.side = Math.floor((sw - tw - 10) / 2); }
-    this.k = th / H; this.tw = Math.ceil(W * this.k); this.th = Math.ceil(th);
+    if (!this.wide) { th = Math.min(sh - 38, (sw - 14) * H / wide); tw = Math.round(th * wide / H); this.side = Math.floor((sw - tw - 10) / 2); }
+    this.k = th / H; this.tw = Math.ceil(wide * this.k); this.th = Math.ceil(th);
     this.ox = Math.floor((sw - this.tw) / 2); this.oy = this.wide ? 4 : sh - this.th - 4;
     [this.scene, this.c] = canvasOf(sw, sh);
     [this.lit, this.lc] = canvasOf(sw, sh);
@@ -117,7 +119,8 @@ export class Painter {
   // ---- making the art
   table(T) {
     this.T = T; this.trail = [];
-    const { sw, sh, k, ox, oy, tw, th } = this, theme = THEMES[T.theme];
+    if (T.W !== this.fit) { this.size(...this.asked); return; }
+    const { right: RIGHT, mid: MID, laneR: LANE_R, arch } = T, { sw, sh, k, ox, oy, tw, th } = this, theme = THEMES[T.theme];
     const img = new ImageData(sw, sh), buf = img.data;
     const set = (x, y, c) => { if (x < 0 || y < 0 || x >= sw || y >= sh) return; const i = (y * sw + x) * 4; buf[i] = c[0]; buf[i + 1] = c[1]; buf[i + 2] = c[2]; buf[i + 3] = 255; };
     // the room behind the table
@@ -130,21 +133,21 @@ export class Painter {
       set(ox + i, y, c); set(ox + tw - 1 - i, y, c);
     }
     // the playfield, inside the arch and the walls
-    const view = landscape(T.theme, T.seed + 9, T.sunX / W, W, H, 0.6);
+    const view = landscape(T.theme, T.seed + 9, T.sunX / T.W, T.W, H, 0.6);
     const line = parse(theme.line), sky = theme.sky.map(parse), lamps = theme.lamps.map(parse);
-    const inside = (u, v) => u > LEFT && u < LANE_R && (v > 130 || v > archY(u));
+    const inside = (u, v) => u > LEFT && u < LANE_R && (v > 130 || v > archY(u, arch));
     for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) {
       const u = (x + 0.5) / k, v = (y + 0.5) / k;
       let c = inside(u, v) ? view(u, v, x, y) : v < 134 ? mul(sky[1], (x + y) % 4 < 2 ? 0.8 : 0.55) : mul(metal, 0.3);
       if (inside(u, v)) {
         c = mul(c, 0.86);
-        if (u > RIGHT && v > 152) c = mul(sky[1], (Math.floor(v / 9) + (u > 276 ? 1 : 0)) % 2 ? 1 : 0.75);
+        if (u > RIGHT && v > 152) c = mul(sky[1], (Math.floor(v / 9) + (u > RIGHT + 12 ? 1 : 0)) % 2 ? 1 : 0.75);
         // painted bands: round the bumpers, down the inlanes, over the flippers
         for (const b of T.bumpers) { const q = Math.hypot(u - b.x, v - b.y); if (q < 25) c = q < 21 ? mul(lamps[0], 0.32) : mul(line, 0.8); }
         const m = u < MID ? u : 2 * MID - u;
-        if (v > 416 && m < 84 && u < RIGHT) { const e = 35 + Math.max(0, v - 484) * 1.36; if (m > e && v < 520) c = mix(mul(sky[2], 0.7), c, 0.25); }
+        if (v > 416 && m < MID - 54 && u < RIGHT) { const e = 35 + Math.max(0, v - 484) * (MID - 91) / 35; if (m > e && v < 520) c = mix(mul(sky[2], 0.7), c, 0.25); }
         const bow = Math.hypot(u - MID, (v - 540) * 1.15);
-        if (Math.abs(bow - 150) < 2.2 || Math.abs(bow - 143) < 1) if (m > 62 && v < 520 && v > 380) c = mul(line, 0.75);
+        if (Math.abs(bow - 150) < 2.2 || Math.abs(bow - 143) < 1) if (m > MID - 76 && v < 520 && v > 380) c = mul(line, 0.75);
       }
       set(ox + x, oy + y, c);
     }
@@ -175,16 +178,21 @@ export class Painter {
     for (const s of T.walls) if (s.edge && !s.guide) rod({ ...s, y2: H }, mul(metal, 0.75), 0.6);
     for (const s of solids) rod(s, INK, px);
     for (const s of solids) rod(s, s.guide || s.rail ? mix(metal, [255, 255, 255], 0.25) : metal);
-    for (const b of T.roofs || []) { poly(b, mul(lamps[1], 0.55)); for (let i = 0; i < 3; i++) rod({ x1: b[i][0], y1: b[i][1], x2: b[(i + 1) % 3][0], y2: b[(i + 1) % 3][1], r: 1.4 }, mix(lamps[1], [255, 255, 255], 0.2)); }
+    for (const b of [...(T.roofs || []), ...(T.ramp ? [T.ramp.roof] : []), ...(T.captive ? [T.captive.roof] : [])]) { poly(b, mul(lamps[1], 0.55)); for (let i = 0; i < 3; i++) rod({ x1: b[i][0], y1: b[i][1], x2: b[(i + 1) % 3][0], y2: b[(i + 1) % 3][1], r: 1.4 }, mix(lamps[1], [255, 255, 255], 0.2)); }
     for (const s of T.slings) {
-      const m = (x) => (s.side < 0 ? x : 2 * MID - x), tri = [[m(60), 418], [m(60), 465], [m(88), 484]];
+      const m = (x) => (s.side < 0 ? x : 2 * MID - x), sl = MID - 78, tri = [[m(sl), 418], [m(sl), 465], [m(sl + 28), 484]];
       poly(tri.map(([x, y]) => [x + 2, y + 4]), INK); poly(tri, mul(lamps[4], 0.5));
-      poly([[m(63), 431], [m(63), 462], [m(79), 473]], mul(lamps[4], 0.85));
+      poly([[m(sl + 3), 431], [m(sl + 3), 462], [m(sl + 19), 473]], mul(lamps[4], 0.85));
       for (let i = 0; i < 3; i++) { const a = tri[i], b = tri[(i + 1) % 3]; rod({ x1: a[0], y1: a[1], x2: b[0], y2: b[1], r: 1.6 }, [236, 232, 222]); }
       for (const p of tri) disc(p[0], p[1], 3.2, metal);
     }
     for (const p of T.posts) { disc(p.x + 1.5, p.y + 3, p.r, INK); disc(p.x, p.y, p.r + 0.6, mul(line, 0.9)); disc(p.x, p.y, p.r * 0.45, [250, 250, 250]); }
     if (T.saucer) { const c = T.saucer; disc(c.x, c.y, c.r + 2.4, metal); disc(c.x, c.y, c.r + 0.2, INK); disc(c.x, c.y + 1.5, c.r - 3, [22, 24, 34]); }
+    if (T.magnet) {                                        // a steel plate let into the wood, copper round its core
+      const c = T.magnet;
+      disc(c.x, c.y, c.r + 1.4, INK); disc(c.x, c.y, c.r, metal); disc(c.x, c.y, c.r - 2.4, mul(metal, 0.45)); disc(c.x, c.y, c.r - 4.6, [196, 116, 58]); disc(c.x, c.y, c.r - 7, mix(metal, [255, 255, 255], 0.5));
+    }
+    if (T.disc) { disc(T.disc.x, T.disc.y, T.disc.r + 2.6, INK); disc(T.disc.x, T.disc.y, T.disc.r + 1.4, metal); }
     for (const b of T.bumpers) disc(b.x + 3, b.y + 6, b.r + 1, INK);
     for (const s of T.spinners) { rod({ x1: s.x - 12, y1: s.y, x2: s.x - 12, y2: s.y, r: 2.2 }, metal); rod({ x1: s.x + 12, y1: s.y, x2: s.x + 12, y2: s.y, r: 2.2 }, metal); }
 
@@ -203,6 +211,13 @@ export class Painter {
       const base = d < R * star ? [255, 255, 255] : c;
       return on ? mix(base, [255, 255, 255], 0.35) : mul(base, a + q < -R * 0.3 ? 0.95 : 0.66);
     })));
+    // the turning disc, a turn's worth of pictures of it: three arms, so a third of a turn is all of it
+    this.turns = T.disc ? Array.from({ length: 10 }, (_, i) => this.sprite(T.disc.r, (a, q, d) => {
+      if (d > T.disc.r) return null;
+      const arm = ((Math.atan2(q, a) / 6.2832 * 3 - i / 10 + d / T.disc.r * 0.9) % 1 + 2) % 1;
+      return d < 3.4 ? metal : d > T.disc.r - 1.4 ? INK : mul(arm < 0.5 ? lamps[0] : lamps[2], arm < 0.08 || arm > 0.92 ? 0.95 : 0.66);
+    })) : null;
+    this.wire = T.ramp ? this.wires(T.ramp, metal, lamps[1]) : null;
     this.steel = this.sprite(BALL, (a, q, d) => {
       if (d > BALL) return null;
       const l = Math.hypot(a + 2.8, q + 3);
@@ -219,6 +234,26 @@ export class Painter {
       this.ac.fillRect(x, y, 1, 1);
     }
     this.panels = {};
+  }
+  // the ramp's slope and its wire lane, on a picture of their own: they stand over the balls below
+  wires(q, metal, color) {
+    const [cv, g] = canvasOf(this.sw, this.sh), keep = this.c;
+    this.c = g;
+    const side = (d, lift) => q.pts.map((p, i) => { const a = q.pts[Math.max(0, i - 1)], b = q.pts[Math.min(q.pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - (b[1] - a[1]) / l * d + lift * 0.5, p[1] + (b[0] - a[0]) / l * d + lift]; });
+    const run = (pts, r, col, from = 1) => { for (let i = from; i < pts.length; i++) this.rod({ x1: pts[i - 1][0], y1: pts[i - 1][1], x2: pts[i][0], y2: pts[i][1], r }, col); };
+    for (const d of [-6.5, 6.5]) run(side(d, 7), 1.2, "rgba(0,0,0,.4)", 2);
+    const [a, b] = q.pts, px = 1 / this.k, light = css(mix(metal, [255, 255, 255], 0.5).map(Math.round)), dark = css(mul(metal, 0.55).map(Math.round));
+    const n = Math.round(q.climb / 3);                     // see-through plastic, painted with chevrons
+    for (let i = 0; i <= n; i++) {
+      const f = i / n, x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f, w = 13 - 4.5 * f, c = Math.floor(i / 3) % 2 ? color : mul(color, 0.6);
+      this.rod({ x1: x + q.uy * w, y1: y - q.ux * w, x2: x - q.uy * w, y2: y + q.ux * w, r: 1.6 }, `rgba(${c.map(Math.round).join()},.5)`);
+    }
+    for (const w of [-1, 1]) this.rod({ x1: a[0] + q.uy * 13 * w, y1: a[1] - q.ux * 13 * w, x2: b[0] + q.uy * 8 * w, y2: b[1] - q.ux * 8 * w, r: 1 }, light);
+    const l = side(-6.5, 0), r = side(6.5, 0);
+    for (let i = 3; i < l.length; i += 3) this.rod({ x1: l[i][0], y1: l[i][1], x2: r[i][0], y2: r[i][1], r: px * 0.6 }, dark);
+    for (const e of [l, r]) { run(e, 1.5 + px, "#06060c", 2); run(e, 1.3, dark, 2); run(e.map(([x, y]) => [x - px * 0.5, y - px * 0.5]), px * 0.7, light, 2); }
+    this.c = keep;
+    return cv;
   }
   sprite(R, fn) {
     const q = Math.ceil(R * this.k) + 1, [c, g] = canvasOf(2 * q, 2 * q);
@@ -269,6 +304,10 @@ export class Painter {
     T.slings.forEach((q, i) => { const hit = Math.max(0, 1 - ago("sling" + i) / 0.2); if (hit) this.shine(q.x, q.y, 84, 0xffffff, hit); });
     T.targets.forEach((q, i) => { const hit = Math.max(0, 1 - ago("target" + i) / 0.3); if (hit) this.shine((q.x1 + q.x2) / 2, (q.y1 + q.y2) / 2, 60, lampNum[(1 + q.bank) % 5], hit); });
     if (T.saucer) { const hit = Math.max(0, 1 - ago("saucer") / 0.9); this.shine(T.saucer.x, T.saucer.y, 40 + 60 * hit, lampNum[3], Math.max(hit, G.jackpot ? 0.6 : 0.12)); }
+    if (T.ramp) { const hit = Math.max(0, 1 - ago("ramp") / 0.6); this.shine(T.ramp.x + T.ramp.ux * 40, T.ramp.y + T.ramp.uy * 40, 46 + 50 * hit, lampNum[1], 0.35 + 0.65 * hit); }
+    if (T.captive) { const hit = Math.max(0, 1 - ago("captive") / 0.4); if (hit) this.shine(T.captive.x + T.captive.ux * 44, T.captive.y + T.captive.uy * 44, 76, lampNum[2], hit); }
+    if (T.magnet) { const on = ago("magnet") < 0.8 ? 0.7 + 0.3 * Math.sin(t * 40) : 0.14; this.shine(T.magnet.x, T.magnet.y, 34 + 46 * on, lampNum[1], on); }
+    if (T.disc) this.shine(T.disc.x, T.disc.y, T.disc.r * 2.1, lampNum[0], Math.min(0.8, 0.2 + Math.abs(G.sim.disc.w) / 24));
     for (const q of G.sparks) this.shine(q.x, q.y, 14, parseInt(q.color.slice(1), 16), 0.5);
 
     // the lit art shows through where the light falls
@@ -302,13 +341,19 @@ export class Painter {
       const mx = (q.x1 + q.x2) / 2 + q.nx * 8, my = (q.y1 + q.y2) / 2 + q.ny * 8;
       this.rod({ x1: q.x1, y1: q.y1, x2: mx, y2: my, r: 1.6 }, "#ffffff"); this.rod({ x1: mx, y1: my, x2: q.x2, y2: q.y2, r: 1.6 }, "#ffffff");
     });
-    // balls, then what stands higher than a ball
-    this.trail.push(...G.sim.balls.map((b) => [b.x, b.y, t]));
+    if (T.disc) this.stamp(this.turns[Math.floor((((G.sim.disc.a / 6.2832 * 3) % 1) + 1) % 1 * 10)], T.disc.x, T.disc.y);
+    if (T.magnet && ago("magnet") < 0.8 && !G.calm) {     // rings closing on the ball it holds
+      for (let i = 0; i < 2; i++) { const r = 26 * (1 - (t * 3 + i / 2) % 1), n = 20; c.fillStyle = theme.lamps[1]; for (let a = 0; a < n; a++) c.fillRect(Math.round(X(T.magnet.x + Math.cos(a / n * 6.283) * r)), Math.round(Y(T.magnet.y + Math.sin(a / n * 6.283) * r)), 1, 1); }
+    }
+    if (T.captive) { const q = T.captive, p = G.sim.cap.p, hot = ago("captive") < 0.25; this.rod({ x1: q.x + q.ux * 42 - q.uy * 5, y1: q.y + q.uy * 42 + q.ux * 5, x2: q.x + q.ux * 42 + q.uy * 5, y2: q.y + q.uy * 42 - q.ux * 5, r: 2 }, hot ? "#ffffff" : theme.lamps[2]); this.stamp(this.steel, q.x + q.ux * p, q.y + q.uy * p); }
+    // balls, then what stands higher than a ball: the ramp, with the balls that are on it, comes over the rest
+    const under = G.sim.balls.filter((b) => !b.ride), over = G.sim.balls.filter((b) => b.ride);
+    this.trail.push(...under.map((b) => [b.x, b.y, t]));
     while (this.trail.length && (this.trail[0][2] < t - 0.11 || this.trail.length > 40)) this.trail.shift();
     if (!G.calm) for (const [x, y, at] of this.trail) { const f = 1 - (t - at) / 0.11; if (f < 0.92 && f > 0) { c.globalAlpha = f * 0.3; this.rod({ x1: x, y1: y, x2: x, y2: y, r: BALL * (0.35 + 0.55 * f) }, "#cfe4ff"); } }
     c.globalAlpha = 1;
-    for (const b of G.sim.balls) { this.rod({ x1: b.x + 2, y1: b.y + 3.5, x2: b.x + 2, y2: b.y + 3.5, r: BALL - 0.5 }, "rgba(0,0,0,.45)"); }
-    for (const b of G.sim.balls) this.stamp(this.steel, b.x, b.y);
+    for (const b of under) { this.rod({ x1: b.x + 2, y1: b.y + 3.5, x2: b.x + 2, y2: b.y + 3.5, r: BALL - 0.5 }, "rgba(0,0,0,.45)"); }
+    for (const b of under) this.stamp(this.steel, b.x, b.y);
     T.bumpers.forEach((b, i) => this.stamp(this.caps[i][ago("bumper" + i) < 0.12 ? 1 : 0], b.x, b.y));
     for (const f of G.sim.flips) {
       const q = flipCap(f), fat = { ...q, r2: f.r - 1, r: f.r + 2.2 };
@@ -316,8 +361,10 @@ export class Painter {
       this.rod({ ...fat, r: fat.r + 1 / k, r2: fat.r2 + 1 / k }, "#06060c"); this.rod(fat, theme.lamps[4]);
       this.rod({ ...fat, r: fat.r - 2.4, r2: Math.max(0.8, fat.r2 - 2.4) }, "#f6f2e8"); this.rod({ x1: f.x, y1: f.y, x2: f.x, y2: f.y, r: 2 }, theme.metal);
     }
+    if (this.wire) c.drawImage(this.wire, 0, 0);
+    for (const b of over) this.stamp(this.steel, b.x, b.y);
     c.drawImage(this.apron, ox, this.apronY);
-    { const y = 578 + 12 * G.pull; c.fillStyle = "#06060c"; c.fillRect(X(269), Y(y - 8), 15 * k, 40 * k); c.fillStyle = theme.metal; c.fillRect(X(271), Y(y - 7), 11 * k, 5 * k); for (let v = y + 1; v < 604; v += 5 * (1 - G.pull * 0.4)) c.fillRect(X(273), Y(v), 7 * k, 1); }
+    { const y = 578 + 12 * G.pull; c.fillStyle = "#06060c"; c.fillRect(X(T.right + 5), Y(y - 8), 15 * k, 40 * k); c.fillStyle = theme.metal; c.fillRect(X(T.right + 7), Y(y - 7), 11 * k, 5 * k); for (let v = y + 1; v < 604; v += 5 * (1 - G.pull * 0.4)) c.fillRect(X(T.right + 9), Y(v), 7 * k, 1); }
     for (const q of G.sparks) { c.fillStyle = q.end - t > 0.16 ? "#ffffff" : q.color; c.fillRect(Math.round(X(q.x)), Math.round(Y(q.y)), 1, 1); }
     if (this.close) { this.follow(G); return; }
     this.displays(G);

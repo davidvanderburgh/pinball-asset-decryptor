@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import webui_shot  # noqa: E402
 
 VIEW = {"width": 1300, "height": 860}
+WORKING = 3541       # a wide table with four flippers that works all its special parts in its first seconds
 
 
 def app(scratch, app_dir=None, lang="en"):
@@ -155,7 +156,7 @@ def playing(b, url, out):
     page.keyboard.press("Enter")
     page.wait_for_function("!document.getElementById('page-boot')", timeout=3000)
     page.wait_for_timeout(500)
-    f.stop(os.path.join(out, "after_loading_play-motion.gif"), 540, 96)
+    f.stop(os.path.join(out, "after_loading_play-motion.gif"), 480, 96)
     print("keys the app saw:", page.evaluate("hits"), "look kept:", page.evaluate("localStorage.getItem('pad.arcade.look')"), "errors:", errors)
     assert not page.workers and not errors and page.evaluate("hits") == 0
     page.close()
@@ -296,6 +297,10 @@ def game(b, url, out):
     page.wait_for_selector(".arc-score")
     page.screenshot(path=os.path.join(out, "after_game_over.png"))
     print("game over, score", page.inner_text(".arc-score"), "best kept", page.evaluate("localStorage.getItem('pad.arcade.best')"))
+    page.keyboard.press("e")
+    page.keyboard.press("m")
+    assert page.evaluate("['sound', 'music'].map((k) => localStorage.getItem('pad.arcade.' + k)).join()") == "1,1"
+    page.locator(".arc-bar").screenshot(path=os.path.join(out, "after_sound_buttons.png"))
     page.keyboard.press("n")
     page.wait_for_function("document.querySelector('.arc-no input').value !== '3'")
     page.keyboard.press("Escape")
@@ -323,6 +328,38 @@ def langs(b, url_of, out):
     sheet.save(os.path.join(out, "after_languages.png"))
 
 
+SIX = """async (list) => {
+  const { startArcade } = await import('/static/js/arcade/engine.js');
+  document.body.innerHTML = ''; document.body.style.cssText = 'margin:0;background:#06070c;display:flex;flex-wrap:wrap;overflow:hidden';
+  const w = Math.floor(innerWidth / Math.min(3, list.length)), h = Math.floor(innerHeight / Math.ceil(list.length / 3));
+  for (const seed of list) { const c = document.createElement('canvas'); c.width = w; c.height = h; c.style.cssText = `width:${w}px;height:${h}px`; document.body.append(c);
+    startArcade(c, { w, h, dpr: 1, mode: 'saver', seed }, () => {}); }
+}"""
+
+
+def tables(b, url, out):
+    """Six kinds of table side by side, and one wide table working its special parts, all playing themselves."""
+    page = opened(b, url, viewport={"width": 1290, "height": 1640})
+    kinds = page.evaluate("""async () => { const { makeTable } = await import('/static/js/arcade/table.js'), got = [], had = {};
+      for (const [wide, n] of [[0, 2], [0, 3], [0, 4], [1, 2], [1, 3], [1, 4]]) for (let s = 1; s < 4000; s++) { const t = makeTable(s);
+        if (!!t.wide === !!wide && t.flippers.length === n && t.mechs.length >= (wide ? 3 : 2) && !had[t.theme]) { had[t.theme] = 1; got.push(s); break; } }
+      return got; }""")
+    assert len(kinds) == 6, kinds
+    page.evaluate(SIX, kinds)
+    page.wait_for_timeout(5000)
+    page.screenshot(path=os.path.join(out, "after_tables.png"))
+    print("tables", kinds, "errors:", page.errors)
+    page.close()
+    page = opened(b, url, viewport={"width": 560, "height": 860})
+    f = Film(page)
+    page.evaluate(SIX, [WORKING])
+    f.start()
+    page.wait_for_timeout(9500)
+    f.stop(os.path.join(out, "after_tables-motion.gif"), 400, 128)
+    assert not page.errors
+    page.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
@@ -335,7 +372,7 @@ def main():
     from playwright.sync_api import sync_playwright
     try:
         with sync_playwright() as p:
-            b = p.webkit.launch() if a.part == "webkit" else p.chromium.launch(channel="msedge")
+            b = p.webkit.launch() if a.part == "webkit" else p.chromium.launch(channel="msedge", args=["--mute-audio"])
             if a.part == "langs":
                 langs(b, lambda lang: app(tempfile.mkdtemp(prefix="pad2541_"), lang=lang), out)
                 return
@@ -351,6 +388,8 @@ def main():
                 menus(b, url, out, "after")
             elif a.part == "saver":
                 saver(b, url, out)
+            elif a.part == "tables":
+                tables(b, url, out)
             elif a.part == "game":
                 game(b, url, out)
             elif a.part == "webkit":

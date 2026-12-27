@@ -26,7 +26,7 @@ def _node(body):
         pytest.skip("no node")
     base = "file:///" + ARCADE.replace("\\", "/").lstrip("/") + "/"
     js = "".join("const %s = await import(%s);\n" % (n, json.dumps(base + f)) for n, f in (
-        ("T", "table.js"), ("P", "physics.js"), ("R", "rules.js"), ("I", "idle.js")))
+        ("T", "table.js"), ("P", "physics.js"), ("R", "rules.js"), ("I", "idle.js"), ("S", "sound.js")))
     r = subprocess.run([node, "--input-type=module", "-e", js + "const out = (x) => console.log(JSON.stringify(x));\n" + body],
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stderr
@@ -48,16 +48,64 @@ def test_every_table_has_its_parts_and_room_for_the_ball():
       for (let n = 1; n <= 500; n++) {
         const t = T.makeTable(n); looks[t.theme] = (looks[t.theme] || 0) + 1;
         const need = t.bumpers.length >= 3 && t.slings.length === 2 && t.banks.length && t.targets.length >= 3 && t.lanes.length >= 2
-          && t.saucer && t.inserts.length >= 15 && t.flippers.length === 2;
+          && t.saucer && t.inserts.length >= 15 && t.flippers.length >= 2 && t.flippers.length <= 4 && t.mechs.length >= 1;
         const solid = [...t.bumpers.map((b) => ({ x1: b.x, y1: b.y, x2: b.x, y2: b.y, r: b.r }))];
         let tight = false;
         solid.forEach((a, i) => solid.forEach((b, j) => { if (j > i && T.segGap(a, b) < T.GAP - 0.01) tight = true; }));
-        const off = t.inserts.some((o) => o.x < T.LEFT || o.x > T.RIGHT || o.y < 20 || o.y > 560);
+        const off = t.inserts.some((o) => o.x < T.LEFT || o.x > t.right || o.y < 20 || o.y > 560);
         if (!need || tight || off) bad.push([n, !!need, tight, off]);
       }
       out([bad, Object.keys(looks).sort(), Object.values(looks).every((v) => v > 20)]);""")
     assert got[0] == []
     assert got[1] == ["circuit", "city", "desert", "peaks", "sea", "space"] and got[2]
+
+
+def test_tables_come_wide_with_more_flippers_and_with_every_special_part():
+    got = _node("""
+      const n = {}, bad = [], add = (k) => { n[k] = (n[k] || 0) + 1; };
+      for (let s = 1; s <= 600; s++) { const t = T.makeTable(s); add((t.wide ? "wide" : "std") + t.flippers.length); t.mechs.forEach(add);
+        const ups = t.flippers.filter((f) => f.upper);
+        if (t.W !== (t.wide ? 360 : 300) || ups.length !== t.flippers.length - 2) bad.push([s, "size"]);
+        if (t.mechs.some((m) => !t[m])) bad.push([s, "part"]);
+        // the ramp's wire lane hides neither an upper flipper nor the captive ball
+        if (t.ramp) for (const p of t.ramp.pts) {
+          if (ups.some((f) => T.segGap({ x1: f.x, y1: f.y, x2: f.x - f.side * Math.cos(f.rest) * f.len, y2: f.y + Math.sin(f.rest) * f.len, r: f.r }, { x1: p[0], y1: p[1], x2: p[0], y2: p[1], r: 6 }) < 0)) bad.push([s, "hidden flipper"]);
+          if (t.captive && Math.hypot(p[0] - t.captive.x, p[1] - t.captive.y) < 15) bad.push([s, "hidden ball"]);
+        } }
+      out([n, bad.slice(0, 5), bad.length]);""")
+    assert got[1:] == [[], 0]
+    assert all(got[0].get(k, 0) >= 20 for k in ("std2", "std3", "std4", "wide2", "wide3", "wide4", "ramp", "captive", "magnet", "disc")), got[0]
+
+
+def test_the_special_parts_all_get_played_and_score():
+    got = _node("""
+      const seen = {}; for (let n = 1; n <= 24; n++) { const g = new R.Game(T.makeTable(n), "game"); let on = false;
+        for (let i = 0; i < 240 * 40 && !g.over; i++) { const w = i % 200 < 110; if (w !== on) g.plunger(on = w);
+          if (i % 90 === 0) { g.flip(-1, true); g.flip(1, true); } if (i % 90 === 30) { g.flip(-1, false); g.flip(1, false); }
+          g.tick(); for (const [k] of g.cues.splice(0)) seen[k] = (seen[k] || 0) + 1; } }
+      const quiet = ["saver", "loading"].map((m) => { const g = new R.Game(T.makeTable(5), m); for (let i = 0; i < 240 * 20; i++) g.tick(); return g.cues.length; });
+      out([["ramp", "captive", "magnet", "fling", "disc", "flip", "launch", "bumper"].filter((k) => !seen[k]), quiet]);""")
+    assert got == [[], [0, 0]]
+
+
+def test_sound_is_off_until_it_is_turned_on_and_uses_no_files():
+    page = _read("js", "arcade", "game.js")
+    assert 'getItem(ON[k]) === "1"' in page and "if (on.fx || on.music) me.set(on);" in page
+    assert not re.search(r"^import .*sound\.js", page, re.M) and 'await import("./sound.js")' in page
+    src = _read("js", "arcade", "sound.js")
+    assert not re.search(r"fetch|decodeAudio|new Audio|\.(mp3|ogg|wav)|https?:", src)
+    for name in ("worker.js", "engine.js", "field.js", "bootfield.js", "saver.js"):
+        path = os.path.join(ARCADE, name)
+        assert not os.path.exists(path) or "sound.js" not in _read("js", "arcade", name), name
+
+
+def test_every_table_keeps_its_own_tune():
+    got = _node("""
+      const all = new Set(); let same = true, ok = true;
+      for (const k of Object.keys(T.THEMES)) for (let n = 1; n <= 20; n++) { const a = S.tune(k, n), t = JSON.stringify(a); all.add(t); same = same && t === JSON.stringify(S.tune(k, n));
+        ok = ok && a.steps.length === 256 && a.steps.filter((s) => s.lead).length > 30 && a.steps.every((s) => [s.lead && s.lead[0], s.bass, s.run].every((x) => x === null || (x > 24 && x < 100))); }
+      out([all.size, same, ok]);""")
+    assert got == [120, True, True]
 
 
 def test_the_ball_stays_on_the_table_and_reaches_everything():
@@ -69,7 +117,7 @@ def test_the_ball_stays_on_the_table_and_reaches_everything():
         for (let i = 0; i < 240 * 30; i++) {
           pl.step();
           for (const e of S.step()) { seen[e.t] = (seen[e.t] || 0) + 1; if (e.t === "nudge") nudges++; if (e.t === "drain" || e.t === "lost") S.toPlunger(); if (e.t === "lost") bad.push([n, "lost"]); }
-          for (const b of S.balls) if (!(b.x > 0 && b.x < T.W && b.y > 0 && b.y < T.H + 40)) bad.push([n, b.x, b.y]);
+          for (const b of S.balls) if (!(b.x > 0 && b.x < t.W && b.y > 0 && b.y < T.H + 40)) bad.push([n, b.x, b.y]);
         }
         if (nudges > 6) bad.push([n, "stuck", nudges]);
       }
@@ -99,8 +147,8 @@ def test_a_soft_pull_lands_in_the_top_lanes():
 
 def test_the_outlane_guards_stay_clear_of_the_targets():
     got = _node("""
-      const low = []; for (let n = 1; n <= 400; n++) { const t = T.makeTable(n), g = t.walls.filter((w) => w.guide && w.edge && w.y1 < 400);
-        if (g.length !== 2 || g.some((w) => w.y2 > 390) || t.targets.some((q) => (q.x1 < 20 || q.x1 > 256) && q.y2 > 357)) low.push(n); }
+      const low = []; for (let n = 1; n <= 400; n++) { const t = T.makeTable(n), g = t.walls.filter((w) => w.guard);
+        if (g.length !== 2 || g.some((w) => w.y2 > 390) || t.targets.some((q) => (q.x1 < 20 || q.x1 > t.right - 20) && q.y2 > 357)) low.push(n); }
       out(low);""")
     assert got == []
 

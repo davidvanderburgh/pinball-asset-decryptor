@@ -24,5 +24,6 @@
 .arc-style { margin-left: 6px; color: #ffb433; }
 .arc-best { display: flex; gap: 7px; align-items: baseline; color: #9aa0ae; }
 .arc-best b { color: #ffb433; font-variant-numeric: tabular-nums; }
-@media (max-width: 1080px) { .arc-keys { display: none; } .arc-best { margin-left: auto; } }
+@media (max-width: 1420px) { .arc-keys { display: none; } .arc-best { margin-left: auto; } }
+@media (max-width: 1080px) { .arc-bar .btn kbd { display: none; } }
 @media (prefers-reduced-motion: reduce) { .arc-saver { transition: none; } }

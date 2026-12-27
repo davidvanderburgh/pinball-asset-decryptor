@@ -49,6 +49,12 @@ The **?** in the top bar opens the tips for the tab you are on.
   second and let go to land the ball in the lanes at the top.
 - **To change a table's colors and picture**, press S or **Style** while you
   play. The loading screen and the screensaver use that style too.
+- **Tables differ in more than their layout.** Some are wide, and some have a
+  third or fourth flipper up on the sides, worked by the same two keys. A
+  table can also have a ramp, a captive ball, a magnet or a spinning disc.
+- **To hear the game**, press E for **Sound** or M for **Music**. Both are off
+  until you turn them on, and the app remembers your choice. The loading
+  screen and the screensaver are always silent.
 - **To play the same table again**, type its number in the Table box. N makes
   a new table.
 - **The picker** shows a card per manufacturer with its games. A greyed,

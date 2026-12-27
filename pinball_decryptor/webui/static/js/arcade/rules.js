@@ -2,7 +2,7 @@
 // shows (core/lightfx.js, the arithmetic a custom mode's shows run on a machine), so a jackpot here looks like one there.
 
 import { compileStep, fxBlend, showAt, fxMix } from "../core/lightfx.js?arcade";
-import { THEMES, MID, rng } from "./table.js";
+import { THEMES, rng } from "./table.js";
 import { Sim, Player, STEP, PULL } from "./physics.js";
 
 const num = (hex) => parseInt(hex.slice(1), 16);
@@ -22,9 +22,12 @@ export class Game {
     this.hands = 0; this.held = [false, false]; this.loaded = false;
     this.lanes = table.lanes.map(() => false);
     this.bonus = 0; this.pops = 0; this.banksDone = 0; this.jackpot = false; this.multi = false; this.lit = {};
+    this.ramps = 0; this.discTo = 0;
+    this.cues = [];                         // what there is to hear since the last picture, for sound.js
     this.flash = {};                        // when each part was last hit, for draw.js
     this.sparks = [];
     this.show = null; this.queue = []; this.launch = 0; this.saveTo = 0; this.lampSeed = 1;
+    const MID = table.mid;
     this.at = { center: [MID, 330], bumpers: this.middle(table.bumpers), saucer: table.saucer ? [table.saucer.x, table.saucer.y] : [MID, 200], flippers: [MID, 500] };
     this.dress();
     if (mode === "game") this.serve();
@@ -39,6 +42,7 @@ export class Game {
       pops: [S("ripple", 900, L[0], "#000000", { at: "bumpers", rate: 260 })],
       bank: [S("chase", 700, L[1], "#101018", { rate: 60 }), S("sweep_up", 500, L[3], L[1], { blend: 80 })],
       lanes: [S("sweep_down", 700, L[2], L[0]), S("sparkle", 600, L[2], "#000000", { rate: 60 })],
+      ramp: [S("sweep_up", 650, L[1], L[2]), S("sparkle", 400, L[1], "#000000", { rate: 60 })],
       jackpot: [S("strobe", 420, "#ffffff", L[2], { rate: 70, gi: "dark" }), S("burst", 750, "#ffffff", L[4], { at: "saucer", gi: "dark" }), S("fire", 900, L[4], L[2], { blend: 200 })],
       multi: [S("bolts", 600, L[1], "#000010", { gi: "dark" }), S("spin", 1100, L[0], L[1], { rate: 90 }), S("rainbow", 900, L[0], L[2], { blend: 200 })],
       drain: [S("implode", 800, L[4], "#000000", { at: "flippers", gi: "dark" }), S("fade", 500, L[4], "#000000", { gi: "dark" })],
@@ -64,7 +68,9 @@ export class Game {
   serve() { this.sim.toPlunger(); this.saveTo = Infinity; this.saved = false; }
   get time() { return this.sim.t; }
 
+  cue(name, v = 1) { if (this.mode === "game" && this.cues.length < 24) this.cues.push([name, v]); }
   play(name) {
+    if (name !== "ramp" && name !== "idle") this.cue("show_" + name);
     if (this.calm) return;                               // reduced motion: no strobes, no sweeps
     this.show = { name, steps: this.shows[name], from: this.time, S: { seed: 1 + Math.floor(this.rand() * 1e9) } };
   }
@@ -88,6 +94,7 @@ export class Game {
   flip(side, on) {
     if (this.over || !this.mine()) return;
     this.held[side < 0 ? 0 : 1] = !!on;
+    if (on) this.cue("flip", side);
     this.sim.flip(side, on);
     if (on && this.lanes.some(Boolean)) {                // the lit lanes move along with the flippers
       const l = this.lanes;
@@ -97,7 +104,10 @@ export class Game {
   plunger(on) {
     if (this.over || !this.mine()) return;
     if (on) { if (!this.pulling) { this.pulling = true; this.pull = 0; } return; }
-    if (this.pulling && this.sim.plunge(this.pull) && !this.saved) this.saveTo = this.time + SAVE;    // a ball is saved once
+    if (this.pulling && this.sim.plunge(this.pull)) {
+      this.cue("launch", this.pull);
+      if (!this.saved) this.saveTo = this.time + SAVE;     // a ball is saved once
+    }
     this.pulling = false; this.pull = 0;
   }
 
@@ -109,9 +119,11 @@ export class Game {
     }
     if (this.pulling) this.pull = Math.min(1, this.pull + STEP / PULL);
     for (const e of this.sim.step()) this.hit(e);
+    if (this.table.disc) this.sim.disc.goal = this.time < this.discTo ? 15 : 3;
     if (this.launch && this.time > this.launch && this.sim.waiting()) {
       this.launch = 0;
       this.sim.plunge(this.rand());
+      this.cue("launch", 0.7);
       if (this.saveTo === Infinity) this.saveTo = this.time + SAVE;
     }
     while (this.queue.length && this.queue[0].at <= this.time) this.queue.shift().fn();
@@ -127,17 +139,31 @@ export class Game {
 
   hit(e) {
     const L = THEMES[this.table.theme].lamps, T = this.table;
+    this.cue(e.t, e.t === "spinner" ? e.v / 90 : e.i);
     if (e.i !== undefined) this.flash[e.t + e.i] = this.time; else this.flash[e.t] = this.time;
     if (e.t === "bumper") {
       this.add(100); this.pops += 1; this.bonus += 1;
       this.spark(e.x, e.y, L[e.i % L.length], 7);
+      if (this.pops % 5 === 0) this.discTo = this.time + 6;  // the bumpers wind the disc up
       if (this.pops % 10 === 0 && !this.busy()) this.play("pops");
     } else if (e.t === "sling") { this.add(10); this.spark(e.x, e.y, "#ffffff", 4); }
     else if (e.t === "spinner") this.add(50 * Math.max(1, Math.round(e.v / 90)));
     else if (e.t === "post") this.add(10);
     else if (e.t === "in") this.add(100);
     else if (e.t === "out") this.add(500);
-    else if (e.t === "target") {
+    else if (e.t === "magnet") { this.add(1000); this.spark(e.x, e.y, L[1], 8); }
+    else if (e.t === "fling") this.spark(e.x, e.y, "#ffffff", 10);
+    else if (e.t === "disc") this.add(200);
+    else if (e.t === "captive") {
+      this.add(1500); this.bonus += 2;
+      this.spark(e.x, e.y, L[2], 9);
+    } else if (e.t === "ramp") {                           // every third one lights the saucer, like a bank does
+      this.ramps += 1; this.bonus += 3;
+      this.add(2000 * Math.min(3, this.ramps));
+      this.spark(e.x, e.y, L[1], 9);
+      if (this.ramps >= 3) { this.ramps = 0; this.jackpot = true; }
+      if (!this.busy()) this.play("ramp");
+    } else if (e.t === "target") {
       this.add(500); this.bonus += 2;
       this.spark(e.x, e.y, L[(1 + e.bank) % L.length], 6);
       if (T.targets.every((t, i) => t.bank !== e.bank || this.sim.down[i])) {
@@ -175,10 +201,11 @@ export class Game {
     }
     if (e.t === "lost" || (this.time < this.saveTo && this.saveTo !== Infinity)) {
       this.sim.toPlunger(); this.launch = this.time + 0.5; this.saveTo = 0; this.saved = true;
+      this.cue("saved");
       return;
     }
     this.add(this.bonus * 100);
-    this.bonus = 0; this.multi = false; this.mult = 1; this.banksDone = 0;
+    this.bonus = 0; this.multi = false; this.mult = 1; this.banksDone = 0; this.ramps = 0;
     this.lanes = this.lanes.map(() => false);
     if (this.ball >= BALLS) { this.over = true; this.play("over"); this.sim.flips.forEach((f) => { f.on = false; }); return; }
     this.play("drain");
@@ -212,6 +239,8 @@ export class Game {
       case "lane": return this.lanes[o.i] ? c : dim;
       case "target": return this.sim.down[o.i] ? c : dim;
       case "saucer": return this.jackpot ? (this.calm || Math.floor(t * 9) % 3 === 2 - o.i ? c : dim) : dim;
+      case "ramp": return this.calm || o.i < this.ramps + 1 && Math.floor(t * 6) % 4 !== o.i ? c : dim;
+      case "captive": return recent("captive", 1) || Math.floor(t * 3) % 5 === o.i ? c : dim;
       case "orbit": return this.calm || Math.floor(t * 5) % 4 === o.i || recent("spinner0", 0.8) ? c : dim;
       case "bonus": return this.bonus >= (o.i + 1) * 4 || o.i < this.mult - 1 ? c : dim;
       case "save": return t < this.saveTo && this.mode === "game" ? blink(3) : this.auto ? c : dim;

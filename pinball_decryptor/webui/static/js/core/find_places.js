@@ -45,6 +45,8 @@ export const PLACES = [
   net("phone", "net-shows", "What the page shows", "phone"),
   net("phone", "net-photos", "Champion photos", "phone camera high score",
     (n) => (n.champions || []).length > 0 || !!(n.phone && n.phone.on && n.phone.parts && n.phone.parts.photos)),
+  net("twitch", "net-twitch", "Twitch chat", "stream viewers vote votes channel bot"),
+  net("twitch", "net-twitch-picks", "What chat can pick", "twitch vote choices award handicap"),
   net("care", "net-care", "Machine care", "maintenance cleaning"),
   at("attractmenu", ".goto-start-menu", "Timing", "start menu countdown seconds"),
   at("attractmenu", ".goto-start-menus", "Custom start menus", "attract"),

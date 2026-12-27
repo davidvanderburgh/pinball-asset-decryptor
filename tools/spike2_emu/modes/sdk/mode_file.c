@@ -1617,6 +1617,12 @@ static int starts_policy(const struct slot *M)
     return cfg.starts_game || cfg.starts_ball || cfg.cooldown_s;
 }
 
+/* PAD-2555: the viewers' vote started it: past starts / cooldown, which are about its own shots, and not counted */
+static int starts_is_vote(const char *why)
+{
+    return why[0] == 'c' && why[1] == 'h' && why[2] == 'a' && why[3] == 't';   /* "chat's vote" */
+}
+
 static int starts_is_file(const char *why)
 {
     const char *w = "trigger file";
@@ -1654,6 +1660,10 @@ static int starts_allowed(struct slot *M, const char *why)
         pm_log("%s: a trigger file starts it whatever starts/cooldown say, and this run is not counted", cfg.name);
         return 1;
     }
+    if (starts_is_vote(why)) {
+        pm_log("%s: chat's vote starts it whatever starts/cooldown say, and this run is not counted", cfg.name);
+        return 1;
+    }
     if (p < 1 || p >= STARTS_PLAYERS) return 1;
     if (cfg.starts_ball && starts_n[k].ball[p] >= cfg.starts_ball) {
         pm_log("%s not started (%s): already ran this ball", cfg.name, why);
@@ -1679,7 +1689,7 @@ static int starts_allowed(struct slot *M, const char *why)
 static void starts_count(struct slot *M, const char *why)
 {
     unsigned p = run.player, k = M->index;
-    starts_uncounted = starts_is_file(why);
+    starts_uncounted = starts_is_file(why) || starts_is_vote(why);
     if (starts_uncounted || p < 1 || p >= STARTS_PLAYERS) return;
     starts_n[k].game[p]++;
     starts_n[k].ball[p]++;
@@ -2859,6 +2869,7 @@ static int game_show(struct slot *M, const char *name, const char *when)
  * Another of this card's modes running does not stop it; while that one holds the game's modes off, the runtime
  * lights a `start` instead (and starts it once that one ends, that ball - as when one of the game's own modes is
  * in the way, PAD-457). Refused by the runtime (no game, not this game's), it keeps its trigger count. */
+static int chat_handed;                    /* PAD-2555: the last hand_off was taken */
 static void hand_off(struct slot *M, const char *why)
 {
     unsigned p = pm_player(), k = M->index;
@@ -2870,7 +2881,8 @@ static void hand_off(struct slot *M, const char *why)
                pm_can(PM_CAN_GAME_WIZARDS) ? " (the runtime's line says why)" : " - this game's port names none");
         return;
     }
-    if (!starts_is_file(why) && p >= 1 && p < STARTS_PLAYERS) {
+    chat_handed = 1;                         /* PAD-2555 */
+    if (!starts_is_file(why) && !starts_is_vote(why) && p >= 1 && p < STARTS_PLAYERS) {
         starts_n[k].game[p]++;
         starts_n[k].ball[p]++;
         starts_n[k].ended[p] = 1;
@@ -4327,6 +4339,33 @@ static void own_tick(void)
 }
 
 static void run_tick(unsigned ticks);
+/* ---- PAD-2555: chat's vote (pad_mode.h pm_chat_modes) ---------------------------------------------------------------- */
+static int chat_mode_at(int i, char *name, unsigned cap)
+{
+    struct slot *M;
+    if (i < 0 || i >= (int)MODES_MAX) return -1;
+    M = &slots[i];
+    if (!cfg.valid || !cfg.name[0] || cfg.game_modes == GM_OWN || cfg.inside[0]) return 0;   /* a whole game, a part of another */
+    pm_snprintf(name, cap, "%s", cfg.name);
+    return 1;
+}
+
+static void chat_tick(void)
+{
+    int k = pm_chat_pick() - 1;               /* 0 = nothing voted */
+    struct slot *M;
+    if (k < 0 || run.active || !pm_in_game()) return;        /* the one running ends first; the runtime gives up in time */
+    if (k >= (int)MODES_MAX) { pm_chat_answer(0, "it is not on this card"); return; }
+    M = &slots[k];
+    if (!cfg.valid) { pm_chat_answer(0, "it is not on this card any more"); return; }
+    chat_handed = 0;
+    roster_force = 1;                        /* a vote wins over the game's mini modes, as a selection screen's pick does */
+    mode_start(M, "chat's vote");
+    roster_force = 0;
+    if (running(M) || chat_handed) pm_chat_answer(1, 0);
+    else pm_chat_answer(0, "it could not start now");
+}
+
 static void on_tick(void)
 {
     static unsigned ticks;
@@ -4348,6 +4387,7 @@ static void on_tick(void)
     done_tick();                             /* PAD-747: the game's modes completed */
     with_tick();                             /* PAD-1537: with one of the game's own modes */
     sel_tick();                              /* PAD-2107: MODE SELECT */
+    chat_tick();                             /* PAD-2555: the mode the viewers voted for */
     for (k = 0; k < MODES_MAX; k++) {
         M = &slots[k];
         if (ticks % POLL_TICKS == 0 && k < poll_n) {
@@ -4510,6 +4550,7 @@ static void on_init(void)
         }
         found += cfg_reload(M);
     }
+    pm_chat_modes(chat_mode_at);             /* PAD-2555 */
     poll_bound();
     pm_log("armed, %d mode file(s) now, reading %u slot(s) x %d path(s) twice a second",
            found, poll_n, MODE_DIRS_N);

@@ -23,7 +23,7 @@ from .network_boards import BoardsCard
 from .network_lights import LightsPage
 from .. import compat
 from ..phone_host import PhoneHost
-from ...core import card_extras, machine_screen, pad_ssh_key, remote_buttons, ssh_card, wifi_card
+from ...core import card_extras, machine_screen, pad_ssh_key, remote_buttons, ssh_card, twitch_votes, wifi_card
 
 #: PAD-1397: Send to machine, said for someone who has never heard of it
 SEND_INTRO = ("Changes go to the machine over your network instead of writing the SD card: only the files that "
@@ -84,7 +84,7 @@ NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey J
 #: a maker has is :meth:`NetworkTab._subs`; static/js/tabs/network.js draws them.
 SUBS = (('feed', 'Score feed', 'upload'), ('lights', 'Room lights', 'bulb'), ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
         ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'),
-        ('league', 'League night', 'trophy'), ('care', 'Machine care', 'wave'))
+        ('league', 'League night', 'trophy'), ('twitch', 'Twitch chat', 'chat'), ('care', 'Machine care', 'wave'))
 #: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
 BY_INSTALL = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp', 'cgc')
 #: PAD-2443: what a Send of Stern's own card image does to a machine with changes on it
@@ -453,6 +453,10 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                 row.update(on=any(bool((self.get(k) or {}).get('on')) for k in ('phone', 'alerts')), note='')
             elif key == 'league':
                 row.update(on=bool((self.get('league') or {}).get('on')), note='')
+            elif key == 'twitch':                           # PAD-2555
+                if not twitch_votes.offered(self.mfr):
+                    continue
+                row.update(on=bool((self.get('twitch') or {}).get('on')), note='')
             out.append(row)
         return out
 
@@ -484,7 +488,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         if key != self.get('sub'):
             self._leave_sub()
             self.set(sub=key)
-            if key in ('phone', 'league'):
+            if key in ('phone', 'league', 'twitch'):
                 self.phone.shown()
         return True
 
@@ -2517,6 +2521,12 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
     @rpc
     def alerts_do(self, what, *args):
         return self.phone.alerts.do(what, *args)
+
+    # ------------------------------------------------------------------ PAD-2555: Twitch chat votes (webui/twitch_host.py)
+    @rpc
+    def twitch_do(self, what, *args):
+        """One of twitch_host.DOES: a change to the votes, or to the page that shows them."""
+        return self.phone.twitch.do(what, *args)
 
     # ------------------------------------------------------------------ PAD-2340: league night (webui/league_host.py)
     @rpc

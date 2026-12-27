@@ -294,7 +294,7 @@ lacks a function switches off only its own flag (the boot log's `armed: ... can 
 Kinds, for `pm_stock_mode_running()` (item 140): `PM_STOCK_ANY`, `PM_STOCK_MULTIBALL`,
 `PM_STOCK_BATTLE`.
 
-The 277 calls. "Used by": T = `template_mode.c`, P = `examples/powerline_blitz.c`,
+The 280 calls. "Used by": T = `template_mode.c`, P = `examples/powerline_blitz.c`,
 F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 
 | Call | What | Used by | Measured |
@@ -344,6 +344,9 @@ F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 | `pm_message_set(id, words)` | borrowed message words | F | item 125 run 5 |
 | `pm_message_restore(id)` | give them back | F | item 125 run 5 |
 | `pm_award_screen(type, id, value)` | the game's award screen with a value | F | item 125 run 5 |
+| `pm_chat_modes(at)` | hands over the modes a streamer's chat may vote for (Network > Twitch chat): `at(i, name, cap)` writes mode i's name, 1 = votable, 0 = not, -1 = past the last | F | PAD-2555: Godzilla LE 1.17, Pokemon LE 0.88 |
+| `pm_chat_pick()` | the voted mode's `i` + 1, else 0; only while nothing of ours runs, for up to 30 s | F | PAD-2555, same runs |
+| `pm_chat_answer(ok, why)` | says the voted mode started (1, 0), or why it can't (0, why) | F | PAD-2555, same runs |
 | `pm_port_text(name)` | a port `text` line | T P | item 134 (`example_clip`) |
 | `pm_port_value(name, fallback)` | a port `value` line | none (the runtime uses it) | items 134-138, inside the runtime |
 | `pm_log(fmt, ...)` | a line in `/dump/mode.log` | T P F | every item |

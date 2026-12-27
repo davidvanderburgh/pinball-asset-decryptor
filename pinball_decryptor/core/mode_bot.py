@@ -177,6 +177,11 @@ def _deciding(program):
     return sorted(x for x in out if x)
 
 
+def _button(shot):
+    """A button on the cabinet: pressed, never missed, and no ball ends up at it by accident."""
+    return "button" in shot.lower()
+
+
 # ------------------------------------------------------------------ what to shoot next
 class Brain:
     """``sim`` = a desk model of ``program`` that is not running yet; ``can`` = the shots this game's bot can hit
@@ -205,7 +210,7 @@ class Brain:
         self.waits = bool(kinds & {"timer_done", "seconds_left", "every"})
         self.counted = {v.get("shot") for _i, s, _h in _scripts(program) for b in _walk(s.get("do"))
                         for v in _values(b) if v.get("k") in ("hits", "mode_hits")}
-        self.others = sorted(self.can - set(names)) if self.can else []
+        self.others = sorted(n for n in self.can - set(names) if not _button(n)) if self.can else []
         self.new_play()
 
     def new_play(self):
@@ -345,13 +350,15 @@ class Brain:
     def roll(self, shot):
         """What becomes of an aimed shot: ("hit", shot), ("soft", None) - it bounces off and comes back -,
         ("stray", another shot) or ("drain", None)."""
+        if _button(shot):
+            return "hit", shot
         hits, drains = self.skill
         if self.rng.random() < hits:
             return "hit", shot
         x = self.rng.random()
         if x < drains:
             return "drain", None
-        near = [n for n in (self.can or self.named) if n != shot]
+        near = [n for n in (self.can or self.named) if n != shot and not _button(n)]
         if near and x < drains + 0.3:
             return "stray", self.rng.choice(sorted(near))
         return "soft", None

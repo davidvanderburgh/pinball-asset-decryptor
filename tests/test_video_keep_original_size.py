@@ -109,3 +109,27 @@ def test_a_clip_larger_than_native_is_said_once_until_told_not_to(tmp_path, proj
         assert w.call("video.choose", INTRO) is True
         w.drain()
         assert len(_boxes(w, title)) == 1
+
+
+def test_no_warning_where_nothing_is_larger_than_native(tmp_path, project):
+    """Simon (2026-12-27): "if the user clicks keep original size but the replacement is the native size anyway - just
+    accept it without any warning"."""
+    from tests.test_webui_video import _row, _scan, _wait
+    small = "video/monster_wins.mp4"                                            # 1280x720 in a 1360x768 slot
+    path = os.path.join(project, ".staged_changes.json")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    big = data["video"][INTRO]
+    data["video"] = {small: os.path.join(project, *INTRO.split("/"))}           # exactly native
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    with web_app(tmp_path, mfr="stern") as w:
+        _scan(w, project)
+        assert w.call("video.set_keep", small, True) is True
+        assert w.call("video.set_keep_all", True) is True and w.state("video")["keep_all"]["on"] is True
+        assert not _boxes(w, "WARNING")
+        # a larger clip chosen after that still says so; No puts just that clip at native
+        w.answers.extend([big, "no"])
+        assert w.call("video.choose", INTRO) is True
+        _wait(w, lambda _st: _boxes(w, "WARNING") and _row(w.state("video"), INTRO)["k"] is False)
+        assert w.state("video")["keep_all"]["on"] is True and not _boxes(w, "Larger than native")

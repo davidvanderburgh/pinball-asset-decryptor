@@ -2,7 +2,7 @@
 // someone who has never heard of it. The score feed (PAD-1204) moved here from Play options, whose other options
 // change how the game plays; its state and actions are the Modes service's (the `modes` namespace). Remote access
 // (SSH, PR #38) is this tab's own (the `network` namespace).
-import { html, useState, useEffect, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, Twist, mediaUrl } from "../core/ui.js";
+import { html, useState, useEffect, useRef, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, Twist, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { SubHead, SubTiles } from "../core/subpages.js";
 import { MoveList } from "../core/movelist.js";
@@ -283,33 +283,41 @@ function Advanced({ title = "Advanced", start = false, children }) {
 
 // The project's own setting (PR #38): whether a card Written from it carries remote access, and, under Advanced,
 // the public keys of the user's own SSH programs
-function ProjectRemote({ n }) {
+export function ProjectRemote({ n }) {
   const [keys, setKeys] = useState(n.public_keys || "");
   const [enabled, setEnabled] = useState(!!n.enabled);
   const [dirty, setDirty] = useState(false);
+  // PAD-2566: keys typed where the project can't keep them (its card is the SD card in the reader, no card picked, no
+  // project). The box still takes them: Let them in now needs only the machine. They are not saved by themselves
+  // later either, as a saved choice refuses every write straight to a card.
+  const [held, setHeld] = useState(false);
+  const project = useRef(n.project);
   useEffect(() => {
-    setKeys(n.public_keys || ""); setEnabled(!!n.enabled); setDirty(false);
+    const same = project.current === n.project;
+    project.current = n.project;
+    setEnabled(!!n.enabled);
+    if (same && dirty) return;                  // another card picked: what was typed stays
+    setKeys(n.public_keys || ""); setDirty(false); setHeld(false);
   }, [n.project, n.source]);
   useEffect(() => {
-    if (!dirty && document.activeElement?.id !== "net-ssh-public-keys") {
-      setKeys(n.public_keys || ""); setEnabled(!!n.enabled);
-    }
+    setEnabled(!!n.enabled);
+    if (!dirty && document.activeElement?.id !== "net-ssh-public-keys") setKeys(n.public_keys || "");
   }, [n.enabled, n.public_keys]);
   const locked = !n.supported || n.running;
+  const saved = () => { setDirty(false); setHeld(false); };
   const save = (on, text) => call("network.configure", on, text, n.project);
   useEffect(() => {
-    if (!dirty || locked) return;
-    const timer = setTimeout(() => { save(enabled, keys); setDirty(false); }, 350);
+    if (!dirty || held || locked) return;
+    const timer = setTimeout(() => { save(enabled, keys); saved(); }, 350);
     return () => clearTimeout(timer);
-  }, [keys, enabled, dirty, locked, n.project]);
-  if (!n.project) return null;
+  }, [keys, enabled, dirty, held, locked, n.project]);
   // PAD-1587: a JJP machine gets it with an install the Write tab builds, not with a card
   const jjp = byInstall(n);
   const cards = jjp ? "installs" : "cards";
   return html`<div class="net-sub">
-    ${!n.supported ? html`<${Note}>${n.reason}<//>` : null}
+    ${n.project ? html`${!n.supported ? html`<${Note}>${n.reason}<//>` : null}
     <${Check} label=${`Keep remote access on ${cards} I ${jjp ? "build" : "write"} from this project`} checked=${enabled && !n.share}
-      disabled=${locked || n.share} wrap onChange=${(on) => { setEnabled(on); save(on, keys); }} />
+      disabled=${locked || n.share} wrap onChange=${(on) => { setEnabled(on); save(on, keys); saved(); }} />
     <span class="small muted">${n.share ? "Off while Build for sharing is on."
       : jjp ? "Installing a build without it takes remote access off the machine again."
       : "Writing a card without it takes remote access off the machine again."}</span>
@@ -319,7 +327,7 @@ function ProjectRemote({ n }) {
     <span class="small muted">For an image you give to someone else. ${jjp ? "An install" : "A card"} with remote
       access on lets this computer into any machine that runs it, so a shared image must not have it: with this
       on, ${cards} and images from this project carry no remote access, and none of this machine's own settings,
-      scores or logs.</span>
+      scores or logs.</span>` : null}
     <${Advanced} title="Advanced: let another computer or your own SSH program in">
       <p class="small">This computer needs nothing here: PAD keeps its own key.</p>
       ${n.pad_key ? html`<p class="small"><b>Another computer of yours with PAD:</b> copy this computer's key, paste
@@ -335,10 +343,14 @@ function ProjectRemote({ n }) {
       <${Note} kind="warn">Anyone with a matching key has full control of the machine. There is no password login.<//>
       <label for="net-ssh-public-keys" class="lbl">Public keys (one per line)</label>
       <textarea id="net-ssh-public-keys" class="field mono net-keys" rows="5" spellcheck="false"
-        value=${keys} disabled=${locked} placeholder="ssh-ed25519 AAAA… my-laptop"
-        onInput=${(e) => { setKeys(e.target.value); setDirty(true); }}
-        onBlur=${() => { if (dirty && !locked) { save(enabled, keys); setDirty(false); } }} />
-      <span class="small muted">${dirty ? "Saving…" : `Saved with this project and put on the ${jjp ? "install" : "card"} when you ${jjp ? "build" : "Write"} it. Never included in a mod pack you share.`}</span>
+        value=${keys} placeholder="ssh-ed25519 AAAA… my-laptop"
+        onInput=${(e) => { setKeys(e.target.value); setDirty(true); setHeld(!n.supported); }}
+        onBlur=${() => { if (dirty && !held && !locked) { save(enabled, keys); saved(); } }} />
+      ${held && !locked ? html`<div class="row net-send-row">
+        <${Button} onClick=${() => { save(enabled, keys); saved(); }}>Save with this project<//></div>` : null}
+      <span class="small muted">${held || (!n.supported && !keys.trim())
+        ? "Keys typed here are not saved with a project. Press Let them in now to put them on the machine."
+        : dirty ? "Saving…" : `Saved with this project and put on the ${jjp ? "install" : "card"} when you ${jjp ? "build" : "Write"} it. Never included in a mod pack you share.`}</span>
       <div class="row net-send-row">
         <${Button} disabled=${!keys.trim() || !n.address || n.running || !!n.direct_busy}
           title=${n.address ? "Adds them to the keys the machine trusts now, over your network. None is taken off, and it does not restart."

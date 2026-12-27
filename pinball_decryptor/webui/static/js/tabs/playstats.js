@@ -8,6 +8,7 @@ import { Roll } from "../core/roll.js";
 import { heightAt, useArrive, useBars, useFirst, useMorph } from "../core/chartmotion.js";
 import { TabSkeleton } from "../core/skeleton.js";
 import { GameTimeline } from "./game_timeline.js";
+import { YearBanner, YearRecap } from "./playstats_year.js";
 
 export const css = true;
 
@@ -250,6 +251,7 @@ export default function PlayStats() {
   const net = useNs("network");
   const p = s.page;
   const machine = (s.machines || []).find((m) => m.id === s.machine);
+  if (s.recap || s.recap_busy || s.recap_why) return html`<${YearRecap} s=${s} />`;
   if (!p && s.busy) return html`<${TabSkeleton} ns="playstats" title="Play statistics" />`;
   if (!machine) return html`<div class="page"><${PageHead} title="Play statistics" sub=${INTRO} />
     <${Empty} icon="wave" title="No machine yet">Connect to a machine on the Network tab. The games it recorded are then
@@ -260,6 +262,7 @@ export default function PlayStats() {
       <${Button} disabled=${s.collecting || !machine.address} onClick=${() => call("playstats.collect")}
         title="Copies the machine's new games to this computer and counts them.">${s.collecting ? "Collecting…" : "Collect now"}<//>
     <//>
+    ${s.year ? html`<${YearBanner} year=${s.year} />` : null}
     <div class="row ps-pick">
       ${s.machines.length > 1 ? html`<${Select} sm value=${s.machine} options=${s.machines.map((m) => ({ value: m.id, label: m.label }))}
           onChange=${(v) => call("playstats.pick_machine", v)} title="The machine whose games are counted." />`

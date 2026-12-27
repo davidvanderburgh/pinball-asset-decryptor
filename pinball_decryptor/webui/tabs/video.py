@@ -49,7 +49,7 @@ from dataclasses import replace
 
 from .. import compat
 from ..shellx_common import reveal_menu_label, reveal_picked
-from ...core import build_encoder
+from ...core import build_encoder, still_clip
 from ...core.video import find_ffmpeg
 from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
                                  LENGTH_STRETCH, asis_conflict,
@@ -60,6 +60,7 @@ from ..live_extract import WAITING, LiveExtractMixin
 from .. import video_helpers as vh
 from ..clip_cut import ClipCutMixin
 from ..cutout import ClipCutoutMixin
+from ..still_clip import StillClipMixin
 from ..film_draft import FilmDraftMixin
 from ..clip_hover import ClipHoverMixin
 from ..colour_save import ColourSaveMixin
@@ -153,7 +154,7 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(FilmDraftMixin, ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
+class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
                UndoMixin, ContentSearchMixin, TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -315,6 +316,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, Li
         self._trace_assets()
         self._hover_stop()
         self.clipcut_close()
+        self.still_close()
         self._cut_end()
         self._fd_end()
         self._scan_id += 1
@@ -618,6 +620,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, Li
 
     def on_close(self):
         self._cut_quit()
+        self._still_quit()
         self._fd_end()
         self._hover_stop()
         self._scan_id += 1
@@ -1591,11 +1594,17 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, Li
             self._load_track(self._current)
 
     def _theme_choose(self, rel, n):
-        from ...plugins.stern import scene_variants as SV
         who = self._theme_word(n)
-        path = self.window.ask_open("video_replacement", "Choose %s's clip for %s" % (who, rel), vh.PICK_FILETYPES)
+        path = self.window.ask_open("video_replacement", "Choose %s's clip for %s" % (who, rel),
+                                    vh.PICK_OR_PICTURE_FILETYPES)
         if not path:
             return False
+        return self._still_take(rel, os.path.normpath(path)) or self._theme_put(rel, n, path)
+
+    def _theme_put(self, rel, n, path):
+        """*path* is theme *n*'s clip for *rel* from here on."""
+        from ...plugins.stern import scene_variants as SV
+        who = self._theme_word(n)
         try:
             SV.set_clip((self._scan_dir or ""), n, rel, os.path.normpath(path))
         except SV.SceneVariantError as e:
@@ -2659,10 +2668,12 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, Li
             return self._theme_choose(rel, n)
         path = self.window.ask_open("video_replacement",
                                     "Choose a replacement for %s" % rel,
-                                    vh.PICK_FILETYPES)
+                                    vh.PICK_OR_PICTURE_FILETYPES)
         if not path:
             return False
-        return self._assign_path(rel, os.path.normpath(path))
+        path = os.path.normpath(path)
+        # PAD-2551: a picture opens the window that makes a clip of it
+        return self._still_take(rel, path) or self._assign_path(rel, path)
 
     def _assign_path(self, rel, path):
         """*path* is *rel*'s replacement from here on, whoever picked it: the as-is gate, the pick, its log line."""
@@ -3383,6 +3394,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, Li
             "show_rep": reveal_menu_label("replacement") if self._assign.get(rel) else "",
             "open_rep": bool(self._open_target(rel, "rep")),
             "cut": self._cc_offered(),                       # PAD-2344
+            "still": still_clip.offered(self.mfr),           # PAD-2551
             "cutout": self._cut_offered(rel),                # PAD-2462
             "can_clear": bool(self._targets([rel])),
             "sharp": self._sh_menu([rel]),
@@ -3960,7 +3972,8 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, Li
     def _pick_state(self, rel):
         return {"can_clear": bool(rel and self._targets([rel])),
                 "has_pick": bool(rel and self._assign.get(rel)),
-                "cut": self._cc_offered(), "cutout": self._cut_offered(rel)}
+                "cut": self._cc_offered(), "cutout": self._cut_offered(rel),
+                "still": still_clip.offered(self.mfr), "still_made": bool(self._st_made(rel))}
 
     def _stock_coloured(self, rel):
         """A game's own clip with its color profile attached (Advanced,

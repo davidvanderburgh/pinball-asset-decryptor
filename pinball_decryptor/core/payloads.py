@@ -474,6 +474,16 @@ register_host(Payload(
     url="https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/"
         "de15b22ba131738a16dff04aab8bdf8dc32e3ac1/onnx/model.onnx"))
 
+# When each word of a callout is said (core.word_times, PAD-2565).
+register_host(Payload(
+    key="word-times-model", filename="wav2vec2_base_960h_q8.onnx",
+    release_tag="Xenova/wav2vec2-base-960h a19f851b",
+    sha256="cd5040c147381580ed73258143dd8e0c28e800a09e74ee42ee2b3e8cb4d760a3",
+    size=95286046, version="wav2vec2 base 960h (Meta, Apache-2.0)",
+    what="finds when each word of a callout is said", dest="",
+    url="https://huggingface.co/Xenova/wav2vec2-base-960h/resolve/"
+        "a19f851b3d42865797e410752b4c570c871e4825/onnx/model_quantized.onnx"))
+
 _ORT_RELEASE = "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/"
 
 for _plat, _name, _url, _size, _sha in (

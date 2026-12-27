@@ -854,6 +854,13 @@ def same_pix_fmt(a, b):
     return a == b
 
 
+def base_fps(path):
+    """The frame rate the stream itself is stamped with, or 0.0.  An Ogg clip (BoF's) has no average rate to read, so
+    :func:`detect_video_info` says 0 for it; the banner's "tbr" is there in every install."""
+    m = re.search(r"([\d.]+) tbr", _ffmpeg_banner(path) or "")
+    return _parse_fps(m.group(1)) if m else 0.0
+
+
 def probe_video_duration(path):
     """Best-effort total duration in seconds (via ffprobe), else 0.0."""
     return probe_duration(path)

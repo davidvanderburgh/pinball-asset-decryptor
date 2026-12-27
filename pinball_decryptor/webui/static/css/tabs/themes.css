@@ -17,6 +17,11 @@
 .themes-k { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; text-transform: uppercase;
   letter-spacing: .04em; color: var(--ink-2); }
 .themes-v { font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* PAD-2550: the dates take the room beside Music */
+.themes-cell.themes-dates { grid-column: span 2; }
+.themes-days { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.themes-day { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.themes-day-k { color: var(--ink-2); }
 .themes-add { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 1100px) { .themes-card > .bd.themes-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .themes-row { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 10px; border-radius: 6px;

@@ -726,6 +726,8 @@ static long clock_moved(void)
         int fd, n = 0, k = 0;
         next = now + 1000000LL;
         if (!rd) rd = dlsym(RTLD_NEXT, "read");
+        /* PAD-2550: the mode runtime asks for the date as it loads, before this shim's own init() */
+        if (!real_open) real_open = dlsym(RTLD_NEXT, "open");
         fd = real_open && rd ? real_open("/dump/clock_offset", 0, 0) : -1;
         if (fd >= 0) {
             n = (int)rd(fd, b, sizeof b - 1);

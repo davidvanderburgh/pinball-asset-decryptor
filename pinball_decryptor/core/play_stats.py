@@ -665,6 +665,31 @@ def _games(mid, recs):
     return games
 
 
+def best_scores(names):
+    """``{game: score}``: the best finished game of the people called *names* (names or initials), by game, over every
+    machine with games recorded on this computer (PAD-2552)."""
+    mine, out = {n.casefold() for n in names}, {}
+    try:
+        mids = [m for m in os.listdir(MH.root()) if os.path.isdir(MH.folder(m))] if mine else []
+    except OSError:
+        return out
+    for mid in mids:
+        try:
+            games = _games(mid, recordings(mid)[0])
+        except Exception:                                   # noqa: BLE001 - one machine's bad file; the others count
+            continue
+        for g in games:
+            if not g["finished"]:
+                continue
+            for p, score in enumerate(g["scores"], 1):
+                _login, initials, name = g["who"].get(str(p), ["", "", ""])
+                seat = g["seats"][p - 1][1] if p <= len(g["seats"]) else ""
+                if score and {initials.casefold(), name.casefold(), seat.casefold()} & mine:
+                    title = title_name(g["title"])
+                    out[title] = max(out.get(title, 0), score)
+    return out
+
+
 def rename(mid, person, name):
     """Call *person* (a page's ``people`` id) *name* from now on, in every game.  Returns their new id."""
     name, book = _clean(name), _book(mid)

@@ -15,9 +15,11 @@ export const css = true;
 
 const INTRO = "Each theme is a version of the game's look: its own pictures, a color look for every video, and its "
   + "own music. Theme 1 is the project as it is. The operator picks a theme in the service menu (Themes), and it "
-  + "shows from the next power up.";
+  + "shows from the next power up. A theme with dates shows by itself on those days, every year.";
 
 const TIPS = {
+  dates: "Shows this theme by itself on these days, every year. The machine changes over when the game next starts, and "
+    + "goes back to the usual theme after the last day. If the operator picks another theme meanwhile, their pick stays.",
   pictures: "Pictures this theme shows instead of theme 1's. Choose them on the Images tab with this theme picked.",
   clips: "Videos this theme plays instead of theme 1's. Choose them on the Video tab with this theme picked. Each one "
     + "is a whole video file on the card.",
@@ -164,6 +166,39 @@ function LoadDialog({ first, names, onClose }) {
 
 function count(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+  "November", "December"];
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const two = (n) => String(n).padStart(2, "0");
+
+// A day of the year, "MM-DD": a date box would ask for a year too (PAD-2550)
+function DayPick({ value, what, onChange }) {
+  const [m, d] = value.split("-").map(Number);
+  const put = (month, day) => onChange(`${two(month)}-${two(Math.min(day, MONTH_DAYS[month - 1]))}`);
+  const days = Array.from({ length: MONTH_DAYS[m - 1] }, (_x, i) => String(i + 1));
+  return html`<span class="themes-day"><span class="themes-day-k">${what}</span>
+    <${Select} sm value=${String(d)} options=${days}
+      onChange=${(v) => put(m, Number(v))} />
+    <${Select} sm value=${String(m)} options=${MONTHS.map((name, i) => ({ value: String(i + 1), label: name }))}
+      onChange=${(v) => put(Number(v), d)} /></span>`;
+}
+
+function ThemeDates({ t }) {
+  const put = (from, to) => call("themes.set_dates", t.n, from, to);
+  const d = t.dates;
+  const over = t.dates_over || [];
+  return html`<div class="themes-cell themes-dates" title=${TIPS.dates}>
+    <span class="themes-k"><${Icon} name="clock" /> Dates</span>
+    ${t.n === 1 ? html`<span class="themes-v">The usual look</span>` : html`
+      <span class="themes-v"><${Check} checked=${!!d} label="Show by date"
+        onChange=${(v) => (v ? put("12-01", "12-31") : put("", ""))} /></span>
+      ${d ? html`<span class="themes-days"><${DayPick} what="From" value=${d.from} onChange=${(v) => put(v, d.to)} />
+        <${DayPick} what="To" value=${d.to} onChange=${(v) => put(d.from, v)} /></span>` : null}
+      ${d && d.to < d.from ? html`<span class="small muted">Runs over New Year.</span>` : null}
+      ${over.length ? html`<span class="small muted">${over.join(", ")} shows instead on the days both have.</span>` : null}`}
+  </div>`;
+}
+
 function ThemeCard({ t, last, s, editing, openLook }) {
   const music = s.music || [];
   const options = [{ value: "0", label: "As the Music Mode row" }]
@@ -226,6 +261,7 @@ function ThemeCard({ t, last, s, editing, openLook }) {
         <span class="themes-v"><${Select} sm value=${String(t.music || 0)} options=${options} disabled=${!music.length}
           onChange=${(v) => call("themes.set_music", t.n, Number(v))} /></span>
       </div>
+      <${ThemeDates} t=${t} />
     </div>
   </section>`;
 }

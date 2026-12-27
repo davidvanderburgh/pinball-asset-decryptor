@@ -62,6 +62,9 @@ extern int   unlink(const char *);
 extern int   rename(const char *, const char *);
 extern int   vsnprintf(char *, __SIZE_TYPE__, const char *, va_list);
 extern int   clock_gettime(int, void *);
+extern long  time(long *);                      /* PAD-2550: the day, for the themes worn by date */
+struct pm_tm { int sec, min, hour, mday, mon, year, wday, yday, isdst; long gmtoff; const char *zone; };
+extern struct pm_tm *localtime(const long *);
 extern int   mprotect(void *, __SIZE_TYPE__, int);
 
 #define O_RDONLY 0
@@ -40760,10 +40763,13 @@ static int sndm_read(void)
 /* the mode the operator's setting says now: 1..n, else 1 (a value the game never wrote, a store
  * from another card) */
 static unsigned scnv_music_now(void);
+static unsigned scnv_dated_mode(void);
 static unsigned sndm_music(void)
 {
     unsigned v;
     if (sndm_force) return sndm_force;
+    v = scnv_dated_mode();                          /* PAD-2550: a theme worn by date brings its music, row or not */
+    if (v >= 1 && v <= sndm_n) return v;
     if (!sndm_live) {
         /* Simon (2026-12-16): with no MUSIC MODE row the theme's music plays; with one, a change of THEMES sets the row
          * to the theme's (scnv_swap) and the row is what plays - a later change of it wins */
@@ -43902,6 +43908,16 @@ int pm_cfg_setting(const char *name, int fallback)
  *                                               vec4 padv_cp(vec4), run on every video shader's colour while the
  *                                               game started on that set (THEME VIDEO, below)
  *
+ *     dates <TAB> <set> <TAB> <from> <TAB> <to>  PAD-2550: the set is worn by itself from <from> to <to> (month * 100 +
+ *                                               day, both included, every year; a <to> before the <from> runs over
+ *                                               New Year). The first line that fits the day the game starts wins
+ *
+ * THEMES BY DATE (PAD-2550). The day is read once, as the game starts (scnv_calendar): on a theme's dates this start
+ * shows that theme - pictures, clips, video look and music - whatever THEMES says, and the row and the state file keep
+ * the operator's own pick, so the first start after the dates shows it again. An operator who changes THEMES or IMAGE
+ * SET meanwhile wins until those dates are over ("skip <set> <the day this run of them began>" in the state file); one
+ * who changes only MUSIC MODE wins for the music ("skipm"). A clock before 2024 was never set: no dates then.
+ *
  * A variant's file that does not open falls back to the scene's own, said once, so a card is never left without its
  * screen. A card may carry no scene file at all: a theme of only a video look and / or music (Simon: "we will need to
  * have a theme without graphics, just video").
@@ -43941,6 +43957,9 @@ static int scnv_n, scnv_only, scnv_bad;
 static pm_addr scnv_live, scnv_tlive;          /* PAD-2144: 64-bit addresses on Spike 3 */
 static unsigned scnv_sets, scnv_force, scnv_ran, scnv_boot;
 static unsigned scnv_tran, scnv_tboot, scnv_vset;   /* THEMES: its value, kept, at this start; the look's */
+static struct { unsigned set, from, to; } scnv_date[SCNV_SETS];     /* PAD-2550: "dates", the first that fits wins */
+static unsigned scnv_dates, scnv_today, scnv_dated, scnv_dmusic;    /* yyyymmdd; the set worn by date; its music plays */
+static unsigned scnv_skip[SCNV_SETS + 1], scnv_skipm[SCNV_SETS + 1];
 static int scnv_clips;                                          /* the themes have clips of their own (clips.cfg) */
 typedef void *(*scnv_fopen_fn)(const char *, const char *);
 static scnv_fopen_fn scnv_real_fopen64;
@@ -44034,6 +44053,19 @@ static void scnv_line_read(char *s)
         m = (unsigned)number(&p, &ok);
         if (!ok || m < 1 || m > SNDM_MODES) { scnv_bad++; return; }
         scnv_music[set] = m;
+        return;
+    }
+    if (n >= 4 && str_eq(f[0], "dates")) {          /* PAD-2550 */
+        unsigned d[3];
+        for (k = 0; k < 3; k++) {
+            p = f[k + 1];
+            d[k] = (unsigned)number(&p, &ok);
+            if (!ok || (k ? d[k] < 101 || d[k] > 1231 : d[k] < 2 || d[k] > SCNV_SETS)) { scnv_bad++; return; }
+        }
+        if (scnv_dates == SCNV_SETS) { scnv_bad++; return; }
+        scnv_date[scnv_dates].set = d[0];
+        scnv_date[scnv_dates].from = d[1];
+        scnv_date[scnv_dates++].to = d[2];
         return;
     }
     if (n >= 2 && str_eq(f[0], "vmark")) {
@@ -44150,7 +44182,7 @@ static int scnv_read(void)
  * with ("theme <v>", Simon 2026-12-16; none: the set's) */
 static unsigned scnv_state_read(unsigned *theme)
 {
-    char b[64];
+    char b[1024];
     long n = pm_read_file(SCNV_STATE, b, sizeof b - 1);
     const char *p;
     unsigned v = 1, t = 0, x;
@@ -44167,6 +44199,14 @@ static unsigned scnv_state_read(unsigned *theme)
             p += 6;
             x = (unsigned)number(&p, &ok);
             if (ok && x >= 1 && x <= scnv_sets) t = x;
+        } else if (p[0] == 's' && p[1] == 'k' && p[2] == 'i' && p[3] == 'p' && (p[4] == ' ' || p[4] == 'm')) {
+            unsigned *skip = p[4] == 'm' ? scnv_skipm : scnv_skip, began;           /* PAD-2550 */
+            p += p[4] == 'm' ? 6 : 5;
+            x = (unsigned)number(&p, &ok);
+            if (ok && x >= 2 && x <= SCNV_SETS) {                   /* (number() has eaten the space after it) */
+                began = (unsigned)number(&p, &ok);
+                if (ok) skip[x] = began;
+            }
         }
         while (*p && *p != '\n') p++;
         if (*p) p++;
@@ -44177,8 +44217,13 @@ static unsigned scnv_state_read(unsigned *theme)
 
 static void scnv_state_write(unsigned v)
 {
-    char b[48];
+    char b[1024];                                   /* 2 + 2 x 15 lines of 19 characters at most */
     int n = pm_snprintf(b, sizeof b, "set %u\ntheme %u\n", v, scnv_tran ? scnv_tran : v), fd;
+    unsigned k;
+    for (k = 2; k <= SCNV_SETS; k++) {              /* PAD-2550: the dates the operator picked over */
+        if (scnv_skip[k]) n += pm_snprintf(b + n, sizeof b - n, "skip %u %u\n", k, scnv_skip[k]);
+        if (scnv_skipm[k]) n += pm_snprintf(b + n, sizeof b - n, "skipm %u %u\n", k, scnv_skipm[k]);
+    }
     if (n <= 0 || n >= (int)sizeof b) return;
     unlink(SCNV_STATE);
     fd = open(SCNV_STATE, O_WRONLY | O_CREAT, 0644);
@@ -44228,7 +44273,7 @@ static void *scnv_fopen_via(scnv_fopen_fn real, const char *path, const char *mo
     int i;
     unsigned set = scnv_boot;
     {   /* a scene opened after the game read its settings (demand loaded) takes the setting as it is now */
-        unsigned v = scnv_value();
+        unsigned v = scnv_dated ? scnv_dated : scnv_value();        /* PAD-2550: while worn by date, that theme */
         if (v >= 1 && v <= scnv_sets) set = v;
     }
     if (path && set >= 2)
@@ -44282,9 +44327,113 @@ __attribute__((visibility("default"))) void *fopen(const char *path, const char 
 }
 #endif
 
+/* PAD-2550: the 29th of February is the 28th in a year without one */
+static unsigned scnv_in_year(unsigned md, unsigned y)
+{
+    return md == 229 && (y % 4 || (y % 100 == 0 && y % 400)) ? 228 : md;
+}
+
+/* PAD-2550: the day (yyyymmdd) the run of the dates from..to that <y>, <md> falls in began, 0 outside them
+ * (core/theme_dates.py began(), which the tests hold this to day by day) */
+static unsigned scnv_run_began(unsigned y, unsigned md, unsigned from, unsigned to)
+{
+    unsigned a = scnv_in_year(from, y), b = scnv_in_year(to, y), in;
+    if (a <= b) in = md >= a && md <= b ? y : 0;
+    else in = md >= a ? y : md <= b ? y - 1 : 0;
+    return in ? in * 10000 + scnv_in_year(from, in) : 0;
+}
+
+/* PAD-2550: every theme whose dates hold the day this start read is picked over, until those dates are over */
+static void scnv_pick_over(unsigned *skip)
+{
+    unsigned i, began;
+    for (i = 0; i < scnv_dates; i++) {
+        began = scnv_run_began(scnv_today / 10000, scnv_today % 10000, scnv_date[i].from, scnv_date[i].to);
+        if (began) skip[scnv_date[i].set] = began;
+    }
+}
+
+/* PAD-2550: as the game starts: the theme whose dates hold today is what this start shows */
+static void scnv_calendar(void)
+{
+    unsigned i, y, md, set, began;
+    long now;
+    const struct pm_tm *tm;
+    if (!scnv_dates || scnv_force) return;
+    now = time(0);
+    tm = localtime(&now);
+    y = tm && tm->year > 0 ? (unsigned)tm->year + 1900 : 0;
+    if (y < 2024) {
+        say("themes by date: the machine's clock says %u, so it was never set - no theme is put on by date", y);
+        return;
+    }
+    md = (unsigned)(tm->mon + 1) * 100 + (unsigned)tm->mday;
+    scnv_today = y * 10000 + md;
+    for (i = 0; i < scnv_dates; i++) {
+        set = scnv_date[i].set;
+        began = scnv_run_began(y, md, scnv_date[i].from, scnv_date[i].to);
+        if (!began || set > scnv_sets) continue;
+        if (scnv_skip[set] == began) {
+            say("themes by date: today is %u - theme %u's dates, but the operator has picked since they began", scnv_today, set);
+            continue;
+        }
+        scnv_dated = scnv_boot = scnv_tboot = scnv_vset = set;
+        scnv_dmusic = scnv_tlive && scnv_skipm[set] != began ? scnv_music[set] : 0;
+        say("themes by date: today is %u - this start shows theme %u by itself (the operator's pick, theme %u, is kept)",
+            scnv_today, set, scnv_tran);
+        return;
+    }
+    say("themes by date: today is %u - no theme is put on by date", scnv_today);
+}
+
+/* PAD-2550: the music mode of the theme worn by date (0: none, or the operator has picked another since) */
+static unsigned scnv_dated_mode(void)
+{
+    return scnv_dated ? scnv_dmusic : 0;
+}
+
+/* PAD-2550: once a frame while a theme is worn by date: has the operator picked something else? The rows also move as
+ * the game reads its settings, so a change counts once they have held still for SCNV_SETTLE_MS, and never one to what
+ * the last start kept. 1 when the state file wants writing */
+#define SCNV_SETTLE_MS 15000u
+static int scnv_dated_note(void)
+{
+    static unsigned was[3];
+    static unsigned long since;
+    static int settled;
+    unsigned now[3], over;
+    if (!scnv_dated) return 0;
+    now[0] = scnv_tvalue();
+    now[1] = scnv_live ? scnv_value() : 0;
+    now[2] = sndm_live ? *(volatile const unsigned *)(unsigned long)sndm_live : 0;
+    if (now[0] == was[0] && now[1] == was[1] && now[2] == was[2]) {
+        if (!settled && (now[0] || now[1]) && pm_ms() - since >= SCNV_SETTLE_MS) settled = 1;
+        return 0;
+    }
+    over = settled && ((now[0] != was[0] && now[0] != scnv_tran) || (now[1] != was[1] && now[1] != scnv_ran));
+    if (!over && !(settled && now[2] != was[2] && scnv_dmusic)) {
+        was[0] = now[0], was[1] = now[1], was[2] = now[2];
+        since = pm_ms();
+        return 0;
+    }
+    was[0] = now[0], was[1] = now[1], was[2] = now[2];
+    if (over) {
+        say("themes by date: the operator picked (THEMES %u, IMAGE SET %u) - theme %u waits until its dates come round again",
+            now[0], now[1], scnv_dated);
+        scnv_pick_over(scnv_skip);
+        scnv_dated = 0;
+    } else {
+        say("themes by date: the operator picked MUSIC MODE %u - it plays, and theme %u keeps its looks", now[2], scnv_dated);
+        scnv_pick_over(scnv_skipm);
+        scnv_dmusic = 0;
+    }
+    return 1;
+}
+
 /* once a frame: the set as the game holds it, kept for the next start when it changes */
 static void scnv_note(void)
 {
+    int keep = scnv_dated_note();
     unsigned v, t = scnv_tvalue();
     if (t >= 1 && t <= scnv_sets && t != scnv_tran) {
         /* Simon (2026-12-16): THEMES changed - IMAGE SET and MUSIC MODE become the theme's, so the rows show what plays
@@ -44296,14 +44445,15 @@ static void scnv_note(void)
             "start", t, scnv_tboot, scnv_live ? "set to it" : "not on the card",
             !sndm_live ? "not on the card" : m ? "set to the theme's" : "left as it was (the theme names none)");
         scnv_tran = t;
-        if (!scnv_live) scnv_state_write(scnv_ran);
+        keep = 1;                       /* (PAD-2550: also when IMAGE SET is on the card and was this set already) */
     }
     v = scnv_value();
     if (v >= 1 && v <= scnv_sets && v != scnv_ran) {
         say("image sets: IMAGE SET %u (this start shows set %u) - kept for the game's next start", v, scnv_boot);
         scnv_ran = v;
-        scnv_state_write(v);
+        keep = 1;
     }
+    if (keep) scnv_state_write(scnv_ran);
 }
 
 __attribute__((unused)) static unsigned scnv_swap(void *dpy, void *surf)
@@ -44453,6 +44603,7 @@ static void scnv_arm(void)
     scnv_ran = scnv_boot;
     scnv_tran = scnv_tboot;
     scnv_vset = scnv_tlive ? scnv_tboot : scnv_boot;
+    scnv_calendar();
     scnv_real_flip = (int (*)(int, unsigned, unsigned, unsigned, void *))hl_slot("drmModePageFlip", "libdrm.so.2",
                                                                                  (void *)scnv_flip);
     if (!scnv_real_flip)
@@ -44500,6 +44651,7 @@ static void scnv_arm(void)
     /* Simon (2026-12-16): the video look is THEMES' (the theme the game started on); a card with no THEMES row has
      * none (the Write leaves them off), an older one with looks follows the pictures' set */
     scnv_vset = scnv_tlive ? scnv_tboot : scnv_boot;
+    scnv_calendar();
     *(volatile unsigned *)(unsigned long)scnv_got[SCNV_SWAP] = (unsigned)(unsigned long)scnv_swap;
     scnv_on = 1;
     say("image sets: armed - %u set(s), %d scene file(s), IMAGE SET at 0x%08x; this start shows set %u%s",
@@ -44517,7 +44669,7 @@ static unsigned scnv_music_now(void)
     /* THEMES as it is now (no MUSIC MODE row to follow it), else the theme this start shows */
     unsigned t;
     if (!scnv_on || !scnv_tlive) return 0;
-    t = scnv_tvalue();
+    t = scnv_dated ? scnv_dated : scnv_tvalue();
     if (t < 1 || t > scnv_sets) t = scnv_tboot;
     return t >= 1 && t <= SCNV_SETS ? scnv_music[t] : 0;
 }
@@ -45131,8 +45283,8 @@ static int dex_wanted(void) { return 0; }
  *                                   buttons' switches
  *   captions <row> <file>           PAD-2337: captions, the CAPTIONS row's value (0: always on; 1 On) and the picture set
  *                                   that carries their font; the words are in captions.cfg (cap_read)
- *   caplook <what> <default> <row>  PAD-2410: how the captions look; <what> is size, place, color or back, <default> the
- *                                   value counted from 0 (cap_size, cap_tint, cap_draw), <row> its row's value (0: no
+ *   caplook <what> <default> <row>  PAD-2410: how the captions look; <what> is words, size, place, color or back,
+ *                                   <default> the value counted from 0 (cap_size, cap_tint, cap_draw), <row> its row's value (0: no
  *                                   row, always <default>)
  *   only                            the card carries no modes: these run on their own (no score gate - they change no
  *                                   score, so the card stays on Insider Connected)
@@ -45232,10 +45384,10 @@ static unsigned acc_remap(unsigned rgb, int preset)
 }
 
 /* PAD-2410: the captions' look, in access.cfg's `caplook` lines. A card without them looks as captions always did */
-enum { CAP_LK_SIZE, CAP_LK_PLACE, CAP_LK_COLOR, CAP_LK_BACK, CAP_LOOKS };
-static const char *const cap_look_name[CAP_LOOKS] = { "size", "place", "color", "back" };
-static const unsigned cap_look_n[CAP_LOOKS] = { 4, 2, 4, 3 };
-static unsigned cap_look_def[CAP_LOOKS] = { 1, 0, 0, 1 };
+enum { CAP_LK_WORDS, CAP_LK_SIZE, CAP_LK_PLACE, CAP_LK_COLOR, CAP_LK_BACK, CAP_LOOKS };
+static const char *const cap_look_name[CAP_LOOKS] = { "words", "size", "place", "color", "back" };
+static const unsigned cap_look_n[CAP_LOOKS] = { 2, 4, 2, 4, 3 };
+static unsigned cap_look_def[CAP_LOOKS] = { 1, 1, 0, 0, 1 };
 static pm_addr cap_look_at[CAP_LOOKS];
 
 static void acc_line(char *s)
@@ -52064,7 +52216,7 @@ void pm_gfx_clear(void)
  * The words of the callout playing, on the game's screen while it plays, for a player who cannot hear it. access.cfg's
  * `captions` line switches it on and names the font's set; captions.cfg beside it has a line a recording, sorted by key:
  *
- *   <16 hex key>\t<its length, ms>\t<words, UTF-8>
+ *   <16 hex key>\t<its length, ms>[,<ms each word starts at>...]\t<words, UTF-8>
  *
  * WHICH CALLOUT: the recording's key, not the request (nearly half a title's requests pick one of several). The sound
  * worker is handed a request and looks up the recording it picked 1-5 ms later; both hooks may run on the game's sound
@@ -52075,6 +52227,9 @@ void pm_gfx_clear(void)
  * recording's own length. A request the engine turned away never gets a channel, and never a caption. A newer callout
  * takes the older one's place. Words too long for two lines are shown two lines at a time, each for its share.
  *
+ * WORD BY WORD (PAD-2565): a line with a time for each of its words brings each up when it is said, in the place it has
+ * in the full lines, and goes on to the next two when their first word is said. Without them the lines show whole.
+ *
  * HOW THEY LOOK (PAD-2410): the size, the place, the words' color and what is behind them, each a row of the operator
  * menu or the card's own value. They are read every tick, so a caption on the glass changes at once; with none there, a
  * row changed in the menu shows CAP_SAMPLE for a moment.
@@ -52084,6 +52239,7 @@ static const char *const CAP_FILES[] = { "/usr/local/padmode/captions.cfg", "/du
 #define CAP_MAX      16384
 #define CAP_WORDS    640                         /* bytes of one caption's words (captions.WORDS_MAX) */
 #define CAP_LINES    24
+#define CAP_DUE      320                         /* the most words CAP_WORDS bytes hold */
 #define CAP_ASK_MS   100ul                       /* a lookup belongs to a request at most this long before it */
 #define CAP_START_MS 300ul                       /* a channel has this long to take the request */
 #define CAP_QUIET_MS 150ul
@@ -52096,8 +52252,8 @@ static const char *const CAP_FILES[] = { "/usr/local/padmode/captions.cfg", "/du
 /* per CAPTION SIZE: the letters, a line, and which of the set's two fonts (the big one is sharp when large) */
 static const struct { float size, line; int big; } cap_size[] = { { 36, 43, 0 }, { 44, 52, 0 }, { 60, 71, 1 }, { 76, 90, 1 } };
 static const unsigned cap_tint[] = { 0xffffffu, 0xffe62eu, 0x4de8ffu, 0x66f266u };     /* white, yellow, cyan, green */
-struct cap_ent { unsigned char key[8]; unsigned ms; const char *words; };
-static const struct cap_ent cap_sample = { { 0 }, CAP_SAMPLE_MS, "Captions look like this" };
+struct cap_ent { unsigned char key[8]; unsigned ms; const char *words, *due; };   /* due: its words' times as written, or 0 */
+static const struct cap_ent cap_sample = { { 0 }, CAP_SAMPLE_MS, "Captions look like this", "0,350,700,1050" };
 static struct cap_ent cap_ent[CAP_MAX];
 static char cap_raw[2 << 20];
 static struct { volatile unsigned request; volatile unsigned long at; int used; } cap_req[8];
@@ -52112,7 +52268,10 @@ static struct {
     unsigned long at, heard, played;
     int channels, lines, page;
     unsigned short line[CAP_LINES + 1];          /* where each line starts in text; the last one's end */
+    unsigned short word[CAP_LINES + 1];          /* the number of its first word; the last one's, all of them */
     char text[CAP_WORDS + 1];
+    int timed, shown;                            /* the times in due (0: none, shown whole); the words shown so far */
+    unsigned due[CAP_DUE];
     unsigned look[CAP_LOOKS];                    /* as last read */
     int look_read, look_new;                     /* read since On; changed and not drawn yet */
     unsigned long first;                         /* the first tick */
@@ -52155,6 +52314,7 @@ static int cap_parse(char *raw)
         if (n < 3 || !*f[2] || cap.n >= CAP_MAX || !key_hex(f[0], cap_ent[cap.n].key)) { bad++; continue; }
         p = f[1];
         cap_ent[cap.n].ms = (unsigned)number(&p, &ok);
+        cap_ent[cap.n].due = ok && *p == ',' ? p + 1 : 0;
         cap_ent[cap.n].words = f[2];
         if (!ok || (cap.n && cap_cmp(cap_ent[cap.n - 1].key, cap_ent[cap.n].key) >= 0)) { bad++; continue; }
         cap.n++;
@@ -52228,6 +52388,51 @@ static int cap_page(const unsigned short *line, int lines, unsigned long gone, u
     return pages - 1;
 }
 
+/* e's times into due: one for each of its words, none before the one in front of it; anything else is none at all */
+static int cap_times(const struct cap_ent *e, unsigned *due)
+{
+    const char *p = e->due, *w = e->words;
+    int n = 0, words = 1, ok;
+    if (!p) return 0;
+    for (; *w; w++) if (*w == ' ') words++;
+    for (;;) {
+        unsigned v = (unsigned)number(&p, &ok);
+        if (!ok || n >= CAP_DUE || (n && v < due[n - 1])) return 0;
+        due[n++] = v;
+        if (*p != ',') return n == words && !*p ? n : 0;
+        p++;
+    }
+}
+
+/* the number of each line's first word */
+static void cap_count(void)
+{
+    int i;
+    cap.word[0] = 0;
+    for (i = 0; i < cap.lines; i++) {
+        const char *t = cap.text + cap.line[i];
+        cap.word[i + 1] = (unsigned short)(cap.word[i] + 1);
+        for (; *t; t++) if (*t == ' ') cap.word[i + 1]++;
+    }
+}
+
+/* the words to show `gone` ms in, and the two lines they are on: with times, those said by then, or with CAPTION WORD BY
+ * WORD Off all of them, the lines still turning as their first word is said; returns what changed: 0 nothing, 1 the
+ * words, 2 the lines */
+static int cap_step(unsigned long gone)
+{
+    int all = cap.word[cap.lines], n = all, page = 0, was = cap.shown, was_page = cap.page;
+    if (!cap.timed) page = cap_page(cap.line, cap.lines, gone, cap.e->ms);
+    else {
+        for (n = 0; n < cap.timed && n < all && cap.due[n] <= gone; n++) ;
+        while ((page + 1) * 2 < cap.lines && n > cap.word[(page + 1) * 2]) page++;
+    }
+    if (!cap.look[CAP_LK_WORDS]) n = all;
+    cap.shown = n;
+    cap.page = page;
+    return page != was_page ? 2 : n != was;
+}
+
 static void cap_publish(unsigned n_v, unsigned n_b)
 {
     struct gfx_list *L = &cap_list[cap_back];
@@ -52252,22 +52457,30 @@ static void cap_draw(void)
     int a = cap.page * 2, n = cap.lines - a > 1 ? 2 : 1, i, k, font = cap_font();
     unsigned n_v, n_b, tint = cap_tint[cap.look[CAP_LK_COLOR]], back = cap.look[CAP_LK_BACK];
     float size = cap_size[cap.look[CAP_LK_SIZE]].size, line_h = cap_size[cap.look[CAP_LK_SIZE]].line, edge = size / 15.0f;
-    float w = 0, h = line_h * (float)n + 20.0f, y = cap.look[CAP_LK_PLACE] ? CAP_TOP : CAP_BOTTOM - h;
+    float left[2], w = 0, h = line_h * (float)n + 20.0f, y = cap.look[CAP_LK_PLACE] ? CAP_TOP : CAP_BOTTOM - h;
     current = &drawn_owner;
     for (i = 0; i < n; i++) {
         float lw = pm_gfx_text_width(font, cap.text + cap.line[a + i], size);
         if (lw > w) w = lw;
+        left[i] = 680.0f - lw / 2;                        /* the full line's place, so no word moves as others come */
     }
-    if (pm_gfx_begin()) {
+    if (cap.shown <= cap.word[a]) cap_publish(6, 0);      /* nothing said yet: no empty box */
+    else if (pm_gfx_begin()) {
         if (back) pm_gfx_box(680.0f - w / 2 - 24.0f, y, w + 48.0f, h, 0x000000u, back == 2 ? 1.0f : 0.72f, 0);
         for (i = 0; i < n; i++) {
-            const char *t = cap.text + cap.line[a + i];
+            char *t = cap.text + cap.line[a + i], *end = t, cut;
             float top = y + 10.0f + line_h * (float)i;
+            int words = cap.shown - cap.word[a + i];
+            if (words <= 0) break;
+            for (; *end; end++) if (*end == ' ' && !--words) break;
+            cut = *end;
+            *end = 0;
             for (k = 0; !back && k < 9; k++)              /* no box: the words in black all round, for an outline (tint 0 is "no tint": white letters) */
                 if (k != 4)
-                    pm_gfx_text(font, t, 680.0f + edge * (float)(k % 3 - 1), top + edge * (float)(k / 3 - 1), size,
-                                PM_ALIGN_CENTER, 0x000001u, 1.0f, 1);
-            pm_gfx_text(font, t, 680.0f, top, size, PM_ALIGN_CENTER, tint, 1.0f, back ? 1 : 2);
+                    pm_gfx_text(font, t, left[i] + edge * (float)(k % 3 - 1), top + edge * (float)(k / 3 - 1), size,
+                                PM_ALIGN_LEFT, 0x000001u, 1.0f, 1);
+            pm_gfx_text(font, t, left[i], top, size, PM_ALIGN_LEFT, tint, 1.0f, back ? 1 : 2);
+            *end = cut;
         }
         gfx_open = 0;
         n_v = gfx_emit(&cap_list[cap_back], &n_b);
@@ -52276,15 +52489,17 @@ static void cap_draw(void)
     current = was;
 }
 
-/* cap.e's words broken into lines at the size of now, and the page it is at `gone` ms in */
+/* cap.e's words broken into lines at the size of now, and what of them shows `gone` ms in */
 static void cap_lay(unsigned long gone)
 {
     cap.lines = cap_wrap(cap.e->words, cap_font(), cap_size[cap.look[CAP_LK_SIZE]].size, CAP_WIDE);
-    cap.page = cap_page(cap.line, cap.lines, gone, cap.e->ms);
+    cap.timed = cap_times(cap.e, cap.due);
+    cap_count();
+    cap_step(gone);
     cap_draw();
 }
 
-/* the four look values of now; a value no row can have is the card's own */
+/* the look values of now; a value no row can have is the card's own */
 static void cap_look_tick(void)
 {
     unsigned k, v, moved = 0;
@@ -52295,7 +52510,8 @@ static void cap_look_tick(void)
         cap.look[k] = v;
     }
     if (moved || !cap.look_read)
-        say("captions: look size %u place %u color %u back %u", cap.look[0], cap.look[1], cap.look[2], cap.look[3]);
+        say("captions: look words %u size %u place %u color %u back %u", cap.look[CAP_LK_WORDS], cap.look[CAP_LK_SIZE],
+            cap.look[CAP_LK_PLACE], cap.look[CAP_LK_COLOR], cap.look[CAP_LK_BACK]);
     if (moved && cap.look_read) cap.look_new = 1;
     cap.look_read = 1;
 }
@@ -52424,11 +52640,11 @@ static void cap_tick(void)
     /* the voice is over, though its request still holds a channel: seen on Godzilla LE 1.17 when a request is played
      * again and again (998 and 1053). A voice ends within 15 ms of its recording's length, so the length decides */
     if (now - cap.at > cap.e->ms + CAP_QUIET_MS) { cap_clear("gone (its length)"); return; }
-    k = cap_page(cap.line, cap.lines, now - cap.at, cap.e->ms);
-    if (k != cap.page) {
-        cap.page = k;
+    if ((k = cap_step(now - cap.at))) {
         cap_draw();
-        cap_say("next lines", now - cap.at);
+        if (k == 2) cap_say("next lines", now - cap.at);
+        if (cap.timed && worker_log && cap.look[CAP_LK_WORDS])
+            say("captions: word %d of %d at %lu ms, said at %u", cap.shown, cap.timed, now - cap.at, cap.due[cap.shown - 1]);
     }
 }
 

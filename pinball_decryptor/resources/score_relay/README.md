@@ -1,0 +1,58 @@
+# Score relay for Stern Spike 1
+
+A Spike 1 machine has no networking, so it cannot reach your server by itself. After each game it sends the scores out
+of a USB serial adapter as one line of text. A small board or a computer listens to that line and posts it to your
+server.
+
+    machine USB port -> FT232R adapter -> ESP32, Raspberry Pi or PC -> your network -> your server
+
+## Parts
+
+- **A USB serial adapter with an FT232R chip**, set to 3.3 V. The machine only knows this chip and the FT2232.
+  Adapters with a CP2102, CH340, PL2303 or FT231X do not work.
+- **One of these to listen:** an ESP32 board, a Raspberry Pi, or a PC with a second USB serial adapter (any chip).
+
+A Wi-Fi stick or a USB network adapter in the machine does not work.
+
+## Wiring
+
+Switch the machine off first. Set the adapter to 3.3 V before you connect it: 5 V can damage the board.
+
+| FT232R adapter | ESP32 | Raspberry Pi | Second adapter on a PC |
+|---|---|---|---|
+| TX | GPIO 16 | GPIO 15 (pin 10) | RX |
+| GND | GND | GND (pin 6) | GND |
+
+Connect nothing else. Power the ESP32 or the Pi from its own USB supply. Plug the adapter into one of the machine's
+USB ports.
+
+## ESP32
+
+1. Put MicroPython on the board (micropython.org has the download and the steps for each board).
+2. Open `score_relay.py` and fill in `WIFI_NAME` and `WIFI_PASSWORD`. Use a 2.4 GHz network. Check that `URL` is your
+   server's address.
+3. If your board has no GPIO 16 free, pick another pin and set `RX_PIN` to it.
+4. Save the file on the board as `main.py`, for example with Thonny. It starts whenever the board gets power.
+
+The Wi-Fi password is only in this file and on the board.
+
+## Raspberry Pi or PC
+
+1. Open `score_relay.py` and check `URL`. Set `PORT` to the serial port.
+   - Raspberry Pi: `/dev/serial0`. In `raspi-config`, turn the serial port on and the login shell on it off.
+   - Windows: `COM3` or similar, as Device Manager shows it. Run `pip install pyserial` once.
+2. Run `python3 score_relay.py` and leave it running.
+
+## What your server gets
+
+One HTTP POST per game with the JSON the machine sent. Answer with any 2xx status. The relay keeps the last 20 reports
+and tries every 10 seconds until your server takes them. A game ended by holding the Start button is not sent.
+
+## If no scores arrive
+
+The relay prints what it does. On an ESP32, Thonny shows it.
+
+- **Nothing after a game:** check the adapter's chip, that TX goes to the listening side's RX, and that both GNDs are
+  connected.
+- **"ignored a line that is not a whole report":** a loose wire, or a different speed. It must be 115200.
+- **"not sent":** the server is off, or `URL` is wrong.

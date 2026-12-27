@@ -100,7 +100,10 @@ function ScoreFeed({ s, n }) {
       <${Field} value=${s.feed_url} mono placeholder=${s.feed_placeholder} title=${s.feed_url_tip}
         bad=${s.feed_note_kind === "err"} onChange=${() => {}} onCommit=${(v) => call("modes.set_score_feed", true, v)} /></div>` : null}
     <${Said} text=${s.feed_note} kind=${s.feed_note_kind} />
-    ${s.feed_on ? html`<div class="net-live">
+    ${s.feed_on && s.feed_serial ? html`<div class="row"><${Button} work title=${s.feed_relay_tip}
+      disabled=${s.feed_note_kind === "err"} onClick=${() => call("modes.save_score_relay")}>Save the relay program…<//>
+      <span class="small muted">For the board or computer beside the machine, with the wiring in its README</span></div>` : null}
+    ${s.feed_on && !s.feed_serial ? html`<div class="net-live">
       <${Check} checked=${s.feed_live} wrap label=${s.feed_live_label} title=${s.feed_live_tip}
         onChange=${(v) => call("modes.set_score_feed_live", v)} />
       <${Said} text=${s.feed_live_note} kind="" />
@@ -109,7 +112,7 @@ function ScoreFeed({ s, n }) {
         <span class="small muted">A page for OBS or a second screen that shows the game live</span></div>` : null}
     </div>` : null}
     <${FeedContract} c=${s.feed_contract} />
-    ${s.feed_modes ? null : html`<${Ways} n=${n || {}} panel="score_feed" />`}
+    ${s.feed_modes || s.feed_serial ? null : html`<${Ways} n=${n || {}} panel="score_feed" />`}
   <//>`;
 }
 
@@ -812,7 +815,58 @@ function PhonePage({ n, s }) {
         network, so share it like a key.</span>
     <//>
     <${PhoneNeeds} n=${n} s=${s} p=${p} />
+    <${PhoneAlerts} n=${n} s=${s} p=${p} />
     <${ChampionPhotos} n=${n} on=${!!(p.on && p.parts && p.parts.photos)} />`;
+}
+
+// PAD-2552: notices on a phone whose page is closed (webui/alerts_host.py), through the free ntfy app
+function PhoneAlerts({ n, s, p }) {
+  const a = n.alerts || {};
+  const tell = (what, ...args) => call("network.alerts_do", what, ...args);
+  const kind = (k, label, title) => html`<${Check} checked=${!!a[k]} wrap label=${label} title=${title}
+    onChange=${(v) => tell("kind", k, v)} />`;
+  return html`<${Card} cls="net-opt goto-net-alerts" title="Phone alerts">
+      <p class="net-does">Your phone gets a notice when a score of yours is beaten, a game ends on a new high score, or a
+        machine has a problem. It works away from home too, and the phone page can be closed.</p>
+      <${Check} checked=${!!a.on} wrap label="Turn on phone alerts" onChange=${(v) => tell("turn", v)}
+        title="Sends notices to your phone while PAD is open on this computer. Off by default." />
+      ${a.on ? html`<div class="net-phone">
+        ${a.code ? html`<${ScanCode} code=${a.code} />` : null}
+        <div class="net-phone-side">
+          <ol class="net-steps">
+            <li>Install the free <b>ntfy</b> app on your phone. It needs no account.</li>
+            <li>Scan the code with an Android phone. On an iPhone, tap + in the app and type this name:
+              <span class="mono net-topic">${a.topic}</span></li>
+            <li>Send a test.</li>
+          </ol>
+          <div class="row">
+            <${Button} kind="primary" onClick=${() => tell("test")}>Send a test<//>
+            <${Button} onClick=${() => tell("copy")}>Copy the name<//>
+            <${Button} title="Makes a new name and code. Phones that used the old one get no more alerts."
+              onClick=${() => tell("new_topic")}>New name<//>
+          </div>
+          <${Said} text=${a.sent} kind=${a.sent_kind} />
+        </div>
+      </div>
+      <div class="net-field"><span class="lbl">Your initials and names</span>
+        <${Field} value=${a.mine} width=${280} maxLength=${160} placeholder="DAV, David" onChange=${() => {}}
+          onCommit=${(v) => tell("names", v)}
+          title="Tells PAD which scores are yours. Put a comma between them." /></div>
+      <div class="net-field"><span class="lbl">Send an alert when</span>
+        ${kind("beaten", "Someone beats a score of mine", "Compares each game with your best score on that machine. On by default.")}
+        ${a.on && a.beaten && !a.mine ? html`<${Said} text="Type your initials above, so PAD knows which scores are yours." kind="" />` : null}
+        ${kind("high", "A game ends on a new high score", "Anyone's new high score, yours too. On by default.")}
+        ${kind("health", "A machine has a problem",
+          "Checks each machine under My machines when it has new games. Tells you once about each problem. On by default.")}</div>
+      <div class="lbl">Scores</div>
+      <${ScoresHere} n=${n} s=${s} p=${p} off="No scores can arrive yet."
+        missing="This game has no score feed yet, so it sends no score alerts." />
+      <${Said} text=${a.why} kind="err" />
+      ${!p.on ? html`<${LetIn} p=${p} />` : null}` : null}
+      <span class="small muted">Alerts come while PAD is open on this computer; minimized is fine. They go through ntfy.sh, a
+        free service outside your home. It sees the names, scores and games in them, and so does anyone you
+        give the code or the name to.</span>
+    <//>`;
 }
 
 // PAD-2466: the photos taken on a phone after a high score (core/champion_photos.py)
@@ -861,7 +915,7 @@ const SUB_DOES = {
   wifi: "Joins your Wi-Fi at the first try, and on 5 GHz with the right adapter.",
   remote: "Lets this computer reach the machine over your network, and sends it your changes.",
   screen: "Shows what is on the machine's own screen right now.",
-  phone: "The scores, the machine's screen and its buttons on a phone in your home.",
+  phone: "The scores, the machine's screen and its buttons on a phone in your home. Alerts reach the phone anywhere.",
   league: "Draws the matches, takes the scores from your machines and shows the standings on a TV.",
   care: "How the machine is doing, its logs, its recorded games, and its settings and high scores kept safe.",
 };
@@ -876,7 +930,9 @@ const CGC_DOES = {
 };
 const SETTINGS = ["feed", "lights", "wifi"];          // saved and put on with the card; the rest is done over the network
 
-const settingsSub = (s) => s.feed_modes
+const S1_DOES = { feed: "Sends every game's scores to a server of yours, through a USB serial adapter." };
+
+const settingsSub = (s, n) => n.spike1 ? "Saved with this project and put on the card when you write it" : s.feed_modes
   ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
   : "What the machine does on your network by itself. Saved with this project and put on the card when you write it";
 const remoteSub = (n) => byInstall(n)
@@ -909,24 +965,24 @@ function Overview({ n, s }) {
   const remote = subs.filter((x) => !SETTINGS.includes(x.key));
   const group = (title, sub, list) => list.length ? html`<section class="net-group" aria-label=${title}>
     <div class="net-group-hd"><b>${title}</b><span class="muted small">${sub}</span></div>
-    <${SubTiles} tab="network" subs=${list} does=${isCgc(n) ? CGC_DOES : SUB_DOES} />
+    <${SubTiles} tab="network" subs=${list} does=${n.spike1 ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
   </section>` : null;
   return html`
-    ${n.offered === false ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
-    ${group("Network settings", settingsSub(s), settings)}
+    ${n.offered === false && !n.spike1 ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
+    ${group("Network settings", settingsSub(s, n), settings)}
     ${group("Remote access", remoteSub(n), remote)}`;
 }
 
 function FeedPage({ n, s }) {
   const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
   if (!feed) {
-    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title="Score feed and Online co-op">
+    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title=${n.spike1 ? "Score feed" : "Score feed and Online co-op"}>
       <${Note}>${n.online_missing}<//>
       ${n.online_reading && s.reading && s.reading.state === "reading"
         ? html`<${Progress} pct=${s.reading.pct || 0} />` : null}
     <//>` : null;
   }
-  if (isCgc(n)) return html`<${ScoreFeed} s=${s} n=${n} />`;
+  if (isCgc(n) || n.spike1) return html`<${ScoreFeed} s=${s} n=${n} />`;
   return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /></div>
     ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
 }

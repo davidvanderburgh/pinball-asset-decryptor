@@ -226,7 +226,7 @@ def test_the_write_carries_the_rules_into_the_card(tmp_path, modes_home, monkeyp
     monkeypatch.setattr(S1V, "variant", lambda path: {})
     monkeypatch.setattr(M.mk(), "_same_program", lambda raw, port: None)
 
-    def build(folder, doc, out, slug, title, game_elf=None, log=None, chain=None, rules=None):
+    def build(folder, doc, out, slug, title, game_elf=None, log=None, chain=None, rules=None, feed=None):
         got.update(doc=doc, slug=slug, title=title, rules=rules)
         os.makedirs(os.path.join(out, "padvm"), exist_ok=True)
         with open(os.path.join(out, "game"), "wb") as f:

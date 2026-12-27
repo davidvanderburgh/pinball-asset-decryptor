@@ -18,7 +18,7 @@ from tests.test_pad1589_accessibility import ROOT, RUNTIME, _read
 from tests.test_pad2337_captions import project  # noqa: F401 - a fixture
 from tests.webui_harness import web_app
 
-STOCK = {"size": 1, "place": 0, "color": 0, "back": 1}
+STOCK = {"words": 1, "size": 1, "place": 0, "color": 0, "back": 1}
 
 
 def _staged(p):
@@ -33,7 +33,10 @@ def _staged(p):
 def test_the_rows_fit_the_machines_lines():
     for look, v in AC.CAPTION_LOOK.items():
         assert len(v["help"]) <= 63 and len(v["caption"]) <= 24, look
-        assert v["help"].startswith("0 ") and v["help"].count(",") == len(v["choices"]) - 1
+        if v.get("onoff"):
+            assert [n for n, _d in v["choices"]] == ["Off", "On"] and v["help"].startswith("Off: ") and " On: " in v["help"]
+        else:
+            assert v["help"].startswith("0 ") and v["help"].count(",") == len(v["choices"]) - 1
         assert MS.SETTINGS[v["key"]][1] == v["caption"]
     assert AC.CAPTION_LOOK_KEYS == MS.CAPTION_LOOKS and set(MS.YIELD_ORDER) == set(MS.CAPTION_LOOKS)
 
@@ -98,7 +101,7 @@ def test_the_look_goes_along_with_the_project():
 def test_the_card_names_each_part_its_value_and_its_row():
     text = AC.cfg_text(captions=True, captions_setting=0x10, look={"size": 2}, look_settings={"size": 0x20, "back": 0x30})
     assert [ln for ln in text.splitlines() if ln.startswith("caplook")] == [
-        "caplook\tsize\t2\t0x20", "caplook\tplace\t0\t0x0", "caplook\tcolor\t0\t0x0", "caplook\tback\t1\t0x30"]
+        "caplook\twords\t1\t0x0", "caplook\tsize\t2\t0x20", "caplook\tplace\t0\t0x0", "caplook\tcolor\t0\t0x0", "caplook\tback\t1\t0x30"]
     assert "caplook" not in AC.cfg_text(spoken=True, look={"size": 2})
 
 
@@ -107,9 +110,9 @@ def test_the_rows_start_on_the_projects_choice_and_come_only_with_captions(proje
     assert not [w for w in SM.wanted(project) if w[0] in MS.CAPTION_LOOKS]
     AC.save_captions(project, True)
     rows = {w[0]: w for w in SM.wanted(project)}
-    assert [rows[k][1] for k in MS.CAPTION_LOOKS] == [4, 2, 4, 3]
-    assert [rows[k][3]["default"] for k in MS.CAPTION_LOOKS] == [2, 1, 4, 2]
-    assert all(rows[k][3]["from_zero"] and rows[k][3]["yields"] for k in MS.CAPTION_LOOKS)
+    assert [rows[k][1] for k in MS.CAPTION_LOOKS] == [2, 4, 2, 4, 3]
+    assert [rows[k][3]["default"] for k in MS.CAPTION_LOOKS] == [2, 2, 1, 4, 2]
+    assert all(rows[k][3]["onoff" if k == "caption_words" else "from_zero"] and rows[k][3]["yields"] for k in MS.CAPTION_LOOKS)
 
 
 class _Row:
@@ -128,7 +131,7 @@ def _menu(room, monkeypatch):
 LOOK_ROWS = [(k, 3, (), {"yields": True}) for k in MS.CAPTION_LOOKS]
 
 
-@pytest.mark.parametrize("room, kept", [(9, 4), (6, 4), (5, 3), (4, 2), (3, 1), (2, 0), (1, 0)])
+@pytest.mark.parametrize("room, kept", [(9, 5), (7, 5), (6, 4), (5, 3), (4, 2), (3, 1), (2, 0), (1, 0)])
 def test_the_look_rows_give_way_to_every_other_setting(room, kept, monkeypatch):
     _menu(room, monkeypatch)
     rows, _w, _c, refused = MS.plan_many(None, LOOK_ROWS + [("captions", 2, ()), ("themes", 2, (), {})])

@@ -4,7 +4,7 @@
 //   * a picture or clip that is a file of its own is changed as the game opens it (padunity.c, padthemes.h): this side
 //     only writes which theme is on, to ~/.pad_theme;
 //   * a picture inside the game's data (its key starts _extracted_assets/textures/) is a Texture2D: found by name and
-//     size, and the theme's png is loaded into it, so every sprite and image on it follows.  Theme 1's own is in
+//     size, and the theme's png is copied over it, so every sprite and image on it follows.  Theme 1's own is in
 //     themes.cfg for those, to come back to;
 //   * a clip inside the game's data (_extracted_assets/video/) is a VideoClip: the player that has it plays our file.
 using System;
@@ -13,6 +13,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Video;
 
 namespace PadModes {
@@ -28,6 +29,7 @@ public static class PadThemes {
     static readonly Dictionary<int, int> music = new Dictionary<int, int>();
     static readonly Dictionary<string, List<Pic>> pics = new Dictionary<string, List<Pic>>();
     static readonly Dictionary<string, Dictionary<int, string>> clips = new Dictionary<string, Dictionary<int, string>>();
+    static readonly Dictionary<string, Dictionary<int, string>> loose = new Dictionary<string, Dictionary<int, string>>();
     static readonly Dictionary<VideoPlayer, VideoClip> ours = new Dictionary<VideoPlayer, VideoClip>();
     static readonly HashSet<string> bad = new HashSet<string>();
     static VideoPlayer[] players = new VideoPlayer[0];
@@ -73,6 +75,10 @@ public static class PadThemes {
                     Dictionary<int, string> by;
                     if (!clips.TryGetValue(Stem(key), out by)) clips[Stem(key)] = by = new Dictionary<int, string>();
                     by[n] = full;
+                } else if (a[0] == "clip") {
+                    Dictionary<int, string> by;
+                    if (!loose.TryGetValue("/" + key, out by)) loose["/" + key] = by = new Dictionary<int, string>();
+                    by[n] = full;
                 }
             }
         }
@@ -113,11 +119,29 @@ public static class PadThemes {
         if (Rowed) rows.Add(new PadLevels.Row { Label = "Theme", Values = names.ToArray(), At = At - 1, Put = Put });
     }
 
+    // A clip that is a file of its own changes as it is opened, and one that is playing is open already: open it again.
+    static void Again(int was) {
+        foreach (var p in Resources.FindObjectsOfTypeAll<VideoPlayer>()) {
+            if (p == null || p.source != VideoSource.Url || string.IsNullOrEmpty(p.url) || !p.isPlaying) continue;
+            string url = p.url, plain = Uri.UnescapeDataString(url), a = null, b = null;
+            foreach (var kv in loose) {
+                if (!plain.EndsWith(kv.Key)) continue;
+                kv.Value.TryGetValue(was, out a); kv.Value.TryGetValue(At, out b);
+                break;
+            }
+            if (a == b) continue;
+            p.Stop(); p.url = ""; p.url = url; p.Play();
+            Loader.Log("themes: " + Path.GetFileName(plain) + " was playing; opened again");
+        }
+    }
+
     static void Put(int i) {
+        int was = At;
         At = i + 1;
         int m;
         if (music.TryGetValue(At, out m) && m >= 1 && m <= PadSounds.Modes) PadSounds.Mode = m;
         State();
+        try { if (loose.Count > 0) Again(was); } catch (Exception e) { Loader.Log("themes: a playing clip: " + e.Message); }
         nextScan = 0f; t0 = Time.realtimeSinceStartup; changed = 0; telling = pics.Count > 0;
         due.Clear();
         Loader.Log("themes: theme " + At + " (" + names[i] + ")");
@@ -159,16 +183,29 @@ public static class PadThemes {
         }
     }
 
+    // The game's own textures are only on the graphics card (not readable), so nothing can be loaded into one: the
+    // picture is made in a texture of ours of the same format, and copied over on the card.
     static void Load(Texture2D t, string file) {
         if (bad.Contains(file)) return;
+        Texture2D raw = null, made = null;
         try {
-            bool mips = t.mipmapCount > 1;
-            if (!ImageConversion.LoadImage(t, System.IO.File.ReadAllBytes(file), false)) throw new Exception("not read");
-            if ((t.width & 3) == 0 && (t.height & 3) == 0) t.Compress(false);      // a quarter of the memory, as the game's own
-            t.Apply(mips, true);
+            bool mips = t.mipmapCount > 1, plain = t.format == TextureFormat.DXT1 || t.format == TextureFormat.RGB24;
+            bool packed = t.format == TextureFormat.DXT1 || t.format == TextureFormat.DXT5;
+            raw = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!ImageConversion.LoadImage(raw, System.IO.File.ReadAllBytes(file), false)) throw new Exception("not read");
+            made = new Texture2D(t.width, t.height, plain ? TextureFormat.RGB24 : TextureFormat.RGBA32, mips,
+                                 !GraphicsFormatUtility.IsSRGBFormat(t.graphicsFormat));
+            made.SetPixels32(raw.GetPixels32());
+            made.Apply(mips, false);
+            if (packed) { made.Compress(false); made.Apply(false, false); }
+            if (made.format != t.format || made.mipmapCount != t.mipmapCount || made.graphicsFormat != t.graphicsFormat)
+                throw new Exception("the game keeps it as " + t.graphicsFormat + ", ours is " + made.graphicsFormat);
+            Graphics.CopyTexture(made, t);
             t.mipMapBias = Mark * At;
             changed++;
         } catch (Exception e) { bad.Add(file); Loader.Log("themes: " + t.name + " (" + t.width + "x" + t.height + "): " + e.Message + "; it stays as it is"); }
+        if (raw != null) UnityEngine.Object.Destroy(raw);
+        if (made != null) UnityEngine.Object.Destroy(made);
     }
 
     // A player on one of the game's clips: ours instead.  One of ours whose theme is off again: the game's own back.

@@ -71,7 +71,7 @@ flip() {          # flip l|r on|off
     esac >/dev/null 2>&1
 }
 tap() { flip "$1" on; sleep 0.3; flip "$1" off; sleep 0.9; }
-shot() { bash "$T/shot.sh" "$D/$1.png" >/dev/null 2>&1 || say "shot $1 failed"; }
+shot() { local s=$T/shot.sh; [ $NAME = spooky_rm ] && s=$T/proc/shot.sh; bash "$s" "$D/$1.png" >/dev/null 2>&1 || say "shot $1 failed"; }
 some() { local i; for i in $(seq 1 "${SHOTS:-4}"); do shot "$1_$i"; opened "$1_$i"; sleep "${GAP:-5}"; done; }
 opened() {      # an American Pinball title with a separate player: the files that has open now
     local p; p=$(pgrep -f '^/game/[a-z]*/apiav ' | head -1)

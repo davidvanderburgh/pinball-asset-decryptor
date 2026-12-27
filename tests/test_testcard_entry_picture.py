@@ -25,6 +25,7 @@ int main(int c, char **v)
     (void)c;
     testpics_tile(p, w * 4, w, h);
     for (i = 0; i < w * h; i++) fwrite(p + i * 4, 1, 3, stdout);
+    free(p);                /* the leak checker fails the run otherwise */
     return 0;
 }
 """
@@ -37,6 +38,15 @@ def test_the_preview_shows_the_entry_as_the_card_will(tmp_path, mk):
     lines = mbc.write_preview_conf(form).splitlines()
     images = [ln for ln in lines if ln.startswith("image=")]
     assert images[-1] == "image=%s|%s|%s" % (mk.TEST_ENTRY_DEVICE, mk.TEST_ENTRY_TITLE, mk.TEST_ENTRY_SUBTITLE)
+
+
+def test_the_spike_3_preview_says_what_a_spike_3_card_says(tmp_path):
+    """Its menu plays no sounds, so its entry does not name them."""
+    s3 = open(os.path.join(os.path.dirname(os.path.dirname(CS)), "spike3_emu", "mks3multi.py"), encoding="utf-8").read()
+    subtitle = re.search(r'^TEST_ENTRY_SUBTITLE = "(.*)"$', s3, re.M).group(1)
+    form = _app_form(tmp_path, platform="s3", test_entry=True)
+    images = [ln for ln in mbc.write_preview_conf(form).splitlines() if ln.startswith("image=")]
+    assert images[-1] == "image=testcard|TEST CARD|" + subtitle
 
 
 @pytest.mark.skipif(not shutil.which("gcc") or os.name == "nt", reason="no C compiler here")

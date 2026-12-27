@@ -22,7 +22,7 @@ from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..plugins.pb import custom_modes as PM
 from . import emulate_pb_core as pbc
-from ..plugins import mode_sounds as MSND
+from ..plugins import mode_sounds as MSND, title_store
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
 from .modes_code import code   # PAD-2495
@@ -106,6 +106,7 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
               "build_tip": "Writes the small update: it takes a second or two",
               "groups": [{"title": g, "keys": list(ks)} for g, ks in PM.form_groups(port) if ks],
               "title_keys": list(PM.title_form(port)), "fields": self._pb_fields()}
+        title_store.quiet_form(st, port)                    # PAD-2488
         if self._pb_label:
             title = next((t for t in titles if t["label"] == self._pb_label), None)
             st["title"] = title

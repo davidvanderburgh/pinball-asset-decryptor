@@ -409,6 +409,17 @@ public static class Glue {
         g.music_channel.volume = g.precision_timing_channel.volume = full * dipLevel;
     }
 
+    // PAD-2488, quiet hours: the game's master volume as it is now (0 to 11), how loud that is,
+    // and the one method every message to the board goes through
+    public static float QuietVolume() {
+        var m = Mode.machine;
+        return m == null || m.settings == null || m.settings.master_volume == null ? -1f : (float)m.settings.master_volume.current_value;
+    }
+    public static float QuietCurve(float v) { return v * v * v; }
+    public static MethodInfo QuietSend() { return typeof(Warden).GetMethod("warden_send", new[] { typeof(byte[]) }); }
+    public static void QuietPass(byte[] cmd) { Warden.warden_send(cmd); }
+    public static int QuietFires(byte[] cmd) { return PadQuiet.WardenFires(cmd); }
+
     public static AudioSource VoiceChannel() { return Mode.machine.voice_channel; }
 
     // PAD-2138: the game's colour writes to its LED boards, remapped for the operator's Color Blind row.  The

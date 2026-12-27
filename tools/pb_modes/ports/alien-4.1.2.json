@@ -118,6 +118,7 @@
   "coin_4",
   "tilt"
  ],
+ "volume": {"at": "0x4c39e0", "max": 62, "stock": 30, "unit": 2, "curve": "straight"},
  "switch_ids": {
   "tongue_micro": 0,
   "bottom_jet": 1,

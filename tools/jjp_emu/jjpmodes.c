@@ -447,6 +447,7 @@ static void pr_cfg(const char *v);                            /* PAD-2132: title
 static int pr_on;                                             /* PAD-2132: title.cfg practice = on */
 static int ac_cvd, ac_spoken;                                 /* PAD-2138: title.cfg colour_blind, spoken_scores (jjp_access.c) */
 static void ac_cfg(const char *k, const char *v);
+static void qh_cfg(const char *v);                            /* PAD-2488: title.cfg quiet_hours (jjp_quiet.c) */
 static void ac_media(void);
 static int co_team(int p), co_side(void);                     /* PAD-2137: the side a player plays for */
 static long long co_side_score(int p);
@@ -1134,6 +1135,10 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "idle_pause")) {                       /* PAD-2164: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: idle_pause belongs in title.cfg (ignored)", m->file);
         else ip_cfg(v);
+    }
+    else if (!strcmp(k, "quiet_hours")) {                      /* PAD-2488: a row of CUSTOM CODE */
+        if (strcmp(m->file, "title.cfg")) lg("%s: quiet_hours belongs in title.cfg (ignored)", m->file);
+        else qh_cfg(v);
     }
     else if (!strcmp(k, "practice")) {                         /* PAD-2132: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: practice belongs in title.cfg (ignored)", m->file);
@@ -3594,11 +3599,12 @@ static float md_gain(float g)
     if (heard < md.deep_heard) md.deep_heard = heard;
     return heard == base ? g : g / base * heard;
 }
+static float qh_gain(void *mixer, float gain);
 bool al_set_mixer_gain(void *mx, float gain)
 {
     static bool (*r)(void *, float); if (!r) r = gs_real("al_set_mixer_gain");
     if (npm && mx && sg_channel(mx) == 1) gain = md_gain(gain);     /* the music channel's mixer */
-    return r(mx, gain);
+    return r(mx, qh_gain(mx, gain));                                /* PAD-2488: quiet hours */
 }
 
 /* Allegro's audio calls the game makes, each passed on to Allegro's own. */
@@ -11215,9 +11221,12 @@ static void ip_install(void)
        : "this game has no game_timers_paused of the known shape: only PAD's mode clocks wait");
 }
 
+#include "jjp_quiet.c"                    /* PAD-2488: quiet hours */
+
 static void cc_stock(void)
 {
     ip_rows();                                 /* PAD-2164 */
+    qh_rows();                                 /* PAD-2488 */
     if (cc_timer_hooked)
         cc_stock_row("lanepause", "Pause Timers in Shooter Lane", "Off, On", "Off",
                      "Timers and hurry-ups wait for the plunge.");
@@ -11279,6 +11288,7 @@ static void *cc_thread(void *arg)
         } else snprintf(r->group, sizeof r->group, "%s", !strcmp(r->key, "coop") ? "CO-OP PLAY"     /* PAD-2137 */
                         : !strcmp(r->key, "comp") ? "COMPETITION"                                /* PAD-2131 */
                         : !strcmp(r->key, "idle") ? "TIMERS"                                     /* PAD-2164 */
+                        : !strcmp(r->key, "quiet") ? "QUIET HOURS"                               /* PAD-2488 */
                         : !strcmp(r->key, "musicmode") || !strncmp(r->key, "mloud", 5) ? "MUSIC MODES"   /* PAD-2134 */
                         : !strcmp(r->key, "colorblind") || !strcmp(r->key, "spoken") ? "ACCESSIBILITY"   /* PAD-2138 */
                         : !strcmp(r->key, "saved") ? "SAVED PROGRESS"                            /* PAD-2133 */
@@ -11312,6 +11322,7 @@ static void *cc_thread(void *arg)
     sv_read_now = read_now;
     sv_check("boot");                          /* PAD-2133 */
     cp_boot();                                 /* PAD-2131 */
+    qh_go();                                   /* PAD-2488 */
     return NULL;
 }
 
@@ -11970,6 +11981,7 @@ __attribute__((constructor)) static void jjpmodes_init(void)
         }
     }
     lg("loaded into pid %d", getpid());
+    if (cc_patched) qh_early(moddir);  /* PAD-2488: the knocker and shaker, before any thread uses them */
     ps_load(moddir);                   /* PAD-2134: sounds.cfg, before the game loads its sounds */
     seed_defaults();                   /* PAD-2140: before the game reads vf/ */
     factory_snapshot_start();          /* PAD-2140: the emulator keeps a fresh boot's own files */

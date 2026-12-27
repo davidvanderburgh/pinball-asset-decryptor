@@ -3,7 +3,7 @@
 // flipper buttons under the screen work the preview only. Python half: webui/tabs/pagemenu.py (core/machine_page.py).
 import { html, useState, PageHead, Card, Button, Check, Note, Empty, call, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
-import { Starting, hasStarting } from "../core/title_options.js";
+import { Starting, hasStarting, startWords } from "../core/title_options.js";
 
 export const css = true;
 
@@ -47,8 +47,8 @@ function Row({ o }) {
   const put = (v) => call("pagemenu.set_option", o.key, v);
   return html`<div class="pm-row">
     <${Check} checked=${o.on} wrap label=${o.rows} title=${o.does} onChange=${(v) => put(v ? o.ticked : "")} />
-    ${o.on && hasStarting(o.key) ? html`<div class="pm-start"><span class="lbl">Starts at</span>
-      <${Starting} k=${o.key} value=${o.value} put=${put} /></div>` : null}
+    ${o.on && hasStarting(o.key) ? html`<div class="pm-start"><span class="lbl">${startWords(o.key)}</span>
+      <${Starting} k=${o.key} value=${o.value} quiet=${o.quiet} put=${put} /></div>` : null}
     ${o.starts ? html`<div class="pm-start small muted">${o.starts} by default.</div>` : null}
     ${o.note ? html`<div class="pm-start small err-ink">${o.note}</div>` : null}
     ${o.problem ? html`<div class="pm-start small err-ink">title.cfg says "${o.value}": ${o.problem}. Pick a value here to fix it.</div>` : null}

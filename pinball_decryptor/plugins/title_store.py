@@ -46,6 +46,23 @@ def form(key, label):
     return tuple(got(SM.load_port(label)) if got else SM.TITLE_FORM)
 
 
+def quiet_volume(key, label):
+    """(highest, stock, night) of the title's own volume setting, None for a title quiet hours are not on (PAD-2488)."""
+    return checker().quiet_volume(store(key).load_port(label))
+
+
+def quiet_form(state, port):
+    """A Modes tab's *state* with the Quiet hours field's times and volume in it, or without the field on a title that
+    has no quiet hours (PAD-2488)."""
+    from ..core import title_options
+    volume = checker().quiet_volume(port)
+    if volume is None or "quiet_hours" not in state["title_keys"]:
+        state["title_keys"] = [k for k in state["title_keys"] if k != "quiet_hours"]
+    else:
+        state["fields"]["quiet_hours"]["quiet"] = title_options.quiet(checker(), "", volume)
+    return state
+
+
 def engine(key, label):
     """The mode runtime title *label* runs, as its port report names it ("unity", "godot", "proc", "pinheck",
     "freewpc"; a Jersey Jack title's says how it is hooked). The titles PAD's rules engine runs all say "padrules"

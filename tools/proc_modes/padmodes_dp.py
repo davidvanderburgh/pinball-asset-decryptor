@@ -809,6 +809,7 @@ def _join(main):
     pm.load_coop(title)                             # PAD-2357: co-op and teams
     pm.load_comp(title)                             # PAD-2357: competition
     pm.load_idle(title)                             # PAD-2164: the Inactivity Pauses Timers row, before the runtime
+    pm.load_quiet(title)                            # PAD-2488: the Quiet Hours row
     pm.load_practice(title)                         # PAD-2357: practice games
     pm.load_types(title, modes, pm.MODE_DIR)        # PAD-2367: game types and their score tables
     pm.load_sound_rows()                            # PAD-2358: music modes, the operator's saved rows

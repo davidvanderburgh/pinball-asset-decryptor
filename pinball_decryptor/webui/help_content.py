@@ -2208,7 +2208,7 @@ HELP_CONTENT = {
     "Play Options Title": [
         ("What it's for", [
             "Ways to play that go on the machine with your custom modes: handicaps, custom mode difficulty, co-op, "
-            "competition games, practice, timers that wait, color blind inserts and spoken scores. Each game shows "
+            "competition games, practice, timers that wait, quiet hours, color blind inserts and spoken scores. Each game shows "
             "the ones it can do. All are off until you tick them.",
         ]),
         ("What the operator sees", [

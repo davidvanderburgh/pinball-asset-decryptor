@@ -21,7 +21,8 @@ DIR_NAME = "speak"
 CACHE_NAME = ".speak_cache"
 
 #: title.cfg keys that do something with no .mode file (tools/dp_emu/mkdpmulti.py keeps the same list)
-ALONE_KEYS = ("practice", "colour_blind", "spoken_scores", "coop", "competition", "handicap", "difficulty", "idle_pause")
+ALONE_KEYS = ("practice", "colour_blind", "spoken_scores", "coop", "competition", "handicap", "difficulty", "idle_pause",
+              "quiet_hours")
 
 
 def _title_cfg(mode_dir):

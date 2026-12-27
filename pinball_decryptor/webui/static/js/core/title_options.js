@@ -40,8 +40,34 @@ const blindOf = (value) => {
 };
 const BLIND = [{ value: "red_green", label: "Red-green" }, { value: "blue_yellow", label: "Blue-yellow" }];
 
+// PAD-2488: quiet hours, two times and a volume. *quiet* is what the title starts at ({start, end, volume, volume_max}).
+// The value kept is "22:00 08:00 5"; "on" and a value with no volume mean the title's own start.
+const HOUR = /^\d{1,2}:\d{2}$/;
+function QuietTimes({ value, quiet, put }) {
+  const w = said(value).split(/\s+/);
+  const timed = w.length > 1 && HOUR.test(w[0]) && HOUR.test(w[1]);
+  const at = { start: timed ? w[0].padStart(5, "0") : quiet.start, end: timed ? w[1].padStart(5, "0") : quiet.end,
+               volume: timed && /^\d+$/.test(w[2] || "") ? Math.min(+w[2], quiet.volume_max) : quiet.volume };
+  const change = (part) => {
+    const n = { ...at, ...part };
+    const v = Math.max(0, Math.min(quiet.volume_max, parseInt(n.volume, 10)));
+    put(`${n.start || at.start} ${n.end || at.end} ${Number.isNaN(v) ? at.volume : v}`);
+  };
+  const time = (n, label) => html`<input class="tq-in" type="time" value=${at[n]} aria-label=${label} title=${label}
+    onChange=${(e) => change({ [n]: e.target.value })} />`;
+  return html`<span class="tq">
+    ${time("start", "When the quiet hours start")} to ${time("end", "When the quiet hours end")}
+    <span class="tq-vol">volume <input class="tq-in" type="number" min="0" max=${quiet.volume_max} step="1"
+      value=${String(at.volume)} aria-label="Loudest volume in the quiet hours"
+      title=${`The loudest the machine plays in the quiet hours, 0 to ${quiet.volume_max}, as its own volume setting counts. A lower volume set on the machine stays.`}
+      onChange=${(e) => change({ volume: e.target.value })} /> of ${quiet.volume_max}</span>
+    ${at.start === at.end && html`<span class="tq-same">Same start and end: never quiet</span>`}
+  </span>`;
+}
+
 // The starting value of an option that has one to pick; null for the rest.
-export function Starting({ k, value, put }) {
+export function Starting({ k, value, put, quiet }) {
+  if (k === "quiet_hours") return html`<${QuietTimes} value=${value} quiet=${quiet} put=${put} />`;
   if (k === "handicap") return html`<${HandicapLevels} value=${value} put=${put} />`;
   if (k === "difficulty") return html`<${Select} sm value=${difficultyOf(value)}
     title="How hard custom modes are until the operator changes it."
@@ -53,7 +79,9 @@ export function Starting({ k, value, put }) {
     title="Which colors are hard to tell apart." onChange=${put} options=${BLIND} />`;
   return null;
 }
-export const hasStarting = (k) => ["handicap", "difficulty", "coop", "colour_blind"].includes(k);
+export const hasStarting = (k) => ["handicap", "difficulty", "coop", "colour_blind", "quiet_hours"].includes(k);
+// the words before that control: quiet hours are set here only, the machine just has the Off / On row
+export const startWords = (k, rows = true) => (k === "quiet_hours" ? "Quiet from" : rows ? "Starts at" : "Set to");
 
 // ---------------------------------------------------------------- the Modes tab's form: off and the start in one
 export function Handicap({ value, put }) {
@@ -86,6 +114,16 @@ export const IdlePause = (p) => html`<${OnOff} ...${p}
   title="Adds an Inactivity Pauses Timers row to the operator menu, On by default. On: when nobody hits a switch for 6 seconds, the game's timers and hurry-ups wait until the ball is played again." />`;
 export const SpokenScores = (p) => html`<${OnOff} ...${p}
   title="Says the player and their score at the end of each ball, in this computer's voice. Holding the left flipper for 2 seconds between games says the last scores again. Adds a Spoken Scores row to the operator menu, Off by default." />`;
+export function QuietHours({ value, put, quiet }) {
+  const on = isOn(said(value));
+  return html`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+    <${Select} sm value=${on ? "on" : ""}
+      onChange=${(x) => put(x === "on" ? `${quiet.start} ${quiet.end} ${quiet.volume}` : "")}
+      options=${[OFF, { value: "on", label: "On" }]}
+      title="Turns the machine down between two times of day, by the machine's own clock. The knocker and shaker stay off too. Adds a Quiet Hours row to the operator menu, Off by default." />
+    ${on && html`<${QuietTimes} value=${value} quiet=${quiet} put=${put} />`}
+  </div>`;
+}
 export function ColourBlind({ value, put }) {
   return html`<${Select} sm value=${blindOf(value)} onChange=${put} options=${[OFF].concat(BLIND)}
     title="Recolors the lit inserts, the game's and the custom modes', so players with red-green or blue-yellow color blindness can tell the shots apart. Adds a Color Blind row to the operator menu, set to this choice." />`;

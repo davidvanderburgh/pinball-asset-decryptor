@@ -222,6 +222,9 @@ COMP_ENGINES = ("proc", "freewpc", "unity", "godot")
 #: PAD-2164: engines whose runtime has the Inactivity Pauses Timers row (title.cfg's idle_pause) on PAD's page.
 #: PAD-2513: padrules' core waits too (Spike 1's page has the row; Chicago Gaming and Pedretti take title.cfg's value)
 IDLE_ENGINES = ("proc", "freewpc", "unity", "godot", "padrules")
+#: PAD-2488: engines whose runtime has the Quiet Hours row (title.cfg's quiet_hours). pinHeck has no settings page
+#: of PAD's, so nobody could switch the row on or off at the machine
+QUIET_ENGINES = ("proc", "freewpc", "unity", "godot")
 #: PAD-2132: engines whose runtime plays practice games (title.cfg's practice). pinHeck's game has no menu of PAD's to
 #: pick a mode on and no settings page for the rows (its levels and co-op come fixed from title.cfg)
 PRACTICE_ENGINES = ("proc", "freewpc", "unity", "godot")
@@ -270,6 +273,7 @@ TITLE_KEYS = collections.OrderedDict([("game", "text"), ("shot_lamp", "shot_lamp
                                       ("coop", "coop"),                                     # PAD-2137
                                       ("competition", "competition"),                       # PAD-2131
                                       ("idle_pause", "idle_pause"),                         # PAD-2164
+                                      ("quiet_hours", "quiet_hours"),                       # PAD-2488
                                       ("practice", "practice"),                             # PAD-2132
                                       # PAD-2372: that menu's lines, countdown and words
                                       ("practice_row", "practice_row"), ("practice_count", "practice_count"),
@@ -488,6 +492,8 @@ def keys_not_here(port):
         out.add("competition")                   # PAD-2131
     if port is not None and engine(port) not in IDLE_ENGINES:   # parity: pinHeck has no operator page of PAD's for the row
         out.add("idle_pause")                    # PAD-2164
+    if port is not None and engine(port) not in QUIET_ENGINES:  # parity: pinHeck has no settings page to switch it on
+        out.add("quiet_hours")                   # PAD-2488
     if port is not None and engine(port) not in PRACTICE_ENGINES:
         out.add("practice")                      # PAD-2132
         out.update(PRACTICE_MENU_KEYS)           # PAD-2372
@@ -592,6 +598,8 @@ def _not_here(k, port, v=""):
         return None                               # PAD-2131: asks for nothing
     if k == "idle_pause" and (v or "").strip().lower() in ("off", "no", ""):
         return None                               # PAD-2164: asks for nothing
+    if k == "quiet_hours" and (v or "").strip().lower() in ("off", "no", ""):
+        return None                               # PAD-2488: asks for nothing
     if k == "practice" or k in PRACTICE_MENU_KEYS:    # PAD-2132, PAD-2372
         if (v or "").strip().lower() in ("off", "no", ""):
             return None

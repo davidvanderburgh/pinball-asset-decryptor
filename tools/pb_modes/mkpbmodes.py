@@ -1036,6 +1036,7 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
         "keys_not_here": KEYS_NOT_HERE,
         "lamp_xy": places, "game_shows": shows,
     }
+    port["volume"] = _volume_facts(prog, game)      # PAD-2488
     return port
 
 
@@ -1324,9 +1325,10 @@ def level_lines(modes, port, title=None):
     pr_on = bool(practice_lines(modes, {}))                     # PAD-2132: and practice, its menu and rows
     ip_on = bool(idle_lines(modes))                             # PAD-2164: and Inactivity Pauses Timers
     ac_on = bool(access_lines(modes, {}, title))                       # PAD-2138: and accessibility, its rows and hold
+    qh_on = bool(quiet_lines(modes))                            # PAD-2488: and Quiet Hours
     # PAD-2367: the modes' own rows, game types; PAD-2491: a table's initials
     st_on = any(m.get("setting") or m.get("game_type") or table_places(m) for m in modes)
-    if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on or st_on):
+    if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on or qh_on or st_on):
         return []
     ids = port.get("switch_ids") or {}
     out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
@@ -1395,6 +1397,53 @@ def _idle_places(prog, addr):
         if "timer_lock_count" in prog.sym and prog.sym["timer_lock_count"][0] != got:
             raise Refused("timer_lock_count: found at 0x%x, its symbol says 0x%x" % (got, prog.sym["timer_lock_count"][0]))
         addr["timer_lock"] = got
+
+
+#: PAD-2488: a game's shaker as a motor of an expansion board: its number among the game's motors (Predator's
+#: SHAKERMOTOR; the others drive theirs as a coil, or have none)
+SHAKER_MOTORS = {"predator": 6}
+
+
+def _volume_facts(prog, game):
+    """PAD-2488: the port's ``volume``: ``at`` where the game keeps its volume (a byte, live), its menu's ``max`` and
+    ``stock``, the byte's steps in one of the menu's (``unit``) and whether the mixer level follows it straight or on
+    the decibel curve (``curve``). Read out of volume_set, which clamps the new value and stores it, and of volume_reset
+    just after it, which calls volume_set with the stock value; stripped builds too."""
+    t = prog.text
+    hits = [(m, 31, 1, "db") for m in re.finditer(
+        rb"\x80\xfb\x1f\x76\x05\xbb\x1f\0\0\0\x0f\xb6\xfb\xe8.{4}\x88\x1d(.{4})", t, re.S)]
+    hits += [(m, 62, 2, "straight") for m in re.finditer(
+        rb"(?:\x80\xfb|\x40\x80\xff)\x7c.{8,70}?\xe8.{4}\x88\x1d(.{4})", t, re.S)]
+    if len(hits) != 1:
+        raise Refused("the game's volume: found %d times" % len(hits))
+    m, top, unit, curve = hits[0]
+    at = prog.text_at + m.end() + struct.unpack("<i", m.group(1))[0]
+    if "current_volume" in prog.sym and prog.sym["current_volume"][0] != at:
+        raise Refused("current_volume: found at 0x%x, its symbol says 0x%x" % (at, prog.sym["current_volume"][0]))
+    stock = {j.group(1)[0] for j in re.finditer(rb"\xbf(.)\0\0\0([\xe8\xe9].{4}|\xeb.)", t, re.S)
+             if 0 < m.start() - (j.end() + struct.unpack("<i" if len(j.group(2)) == 5 else "<b", j.group(2)[1:])[0]) < 64
+             and 0 < j.group(1)[0] <= top * unit}
+    if len(stock) != 1:
+        raise Refused("the game's stock volume: found %s" % sorted(stock))
+    out = {"at": "0x%x" % at, "max": top, "stock": stock.pop() // unit, "unit": unit, "curve": curve}
+    if game in SHAKER_MOTORS:
+        out["motors"], out["shaker_motor"] = "0x%x" % prog.sym["motor_pinouts"][0], SHAKER_MOTORS[game]
+    return out
+
+
+def quiet_lines(modes, title=None, port=None):
+    """PAD-2488: ``quiet_hours <start> <end> <volume> <at> <unit> <straight> <knocker> <shaker> <motors> <motor>``
+    (tools/padvm/pbquiet.h) when title.cfg asks for the Quiet Hours row, Off by default."""
+    MJ = ms().MJ
+    t = dict(modes[0]) if modes else {}
+    t.update({k: v for k, v in (title or {}).items() if k == "quiet_hours"})
+    if not MJ.quiet_on(t):
+        return []
+    _p, (start, end, vol) = MJ.parse_quiet(t["quiet_hours"])
+    v, ids = (port or {}).get("volume") or {}, (port or {}).get("coil_ids") or {}
+    return ["quiet_hours %d %d %d %s %d %d %d %d %s %d" % (
+        start, end, -1 if vol is None else vol, v.get("at", "0")[2:] or "0", v.get("unit", 1), v.get("curve") == "straight",
+        ids.get("KNOCKER", -1), ids.get("SHAKER_MOTOR", -1), v.get("motors", "0x0")[2:], v.get("shaker_motor", -1))]
 
 
 def saved_lines(modes):
@@ -1766,6 +1815,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
     out += saved_lines(modes)                       # PAD-2133
     out += comp_lines(modes, title)                 # PAD-2131
     out += idle_lines(modes, title, port)           # PAD-2164
+    out += quiet_lines(modes, title, port)          # PAD-2488
     out += practice_lines(modes, port, title)       # PAD-2132, PAD-2372
     out += access_lines(modes, port, title)         # PAD-2138
     out += attract_lines(title or {}, port)         # PAD-2136

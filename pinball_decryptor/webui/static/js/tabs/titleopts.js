@@ -3,7 +3,7 @@
 // it starts at. Python half: webui/tabs/titleopts.py (core/title_options.py holds the options). Stern's is playopts.js.
 import { html, PageHead, Card, Check, Note, Empty, call } from "../core/ui.js";
 import { useNs } from "../core/store.js";
-import { Starting, hasStarting } from "../core/title_options.js";
+import { Starting, hasStarting, startWords } from "../core/title_options.js";
 
 export const css = true;
 
@@ -12,8 +12,8 @@ function Option({ o }) {
   return html`<${Card} cls="to-opt" title=${o.name}>
     <p class="to-does">${o.does}</p>
     <${Check} checked=${o.on} wrap label=${o.name} onChange=${(v) => put(v ? o.ticked : "")} />
-    ${o.on && hasStarting(o.key) ? html`<div class="to-start"><span class="lbl">${o.rows ? "Starts at" : "Set to"}</span>
-      <${Starting} k=${o.key} value=${o.value} put=${put} /></div>` : null}
+    ${o.on && hasStarting(o.key) ? html`<div class="to-start"><span class="lbl">${startWords(o.key, o.rows)}</span>
+      <${Starting} k=${o.key} value=${o.value} quiet=${o.quiet} put=${put} /></div>` : null}
     ${o.rows ? html`<span class="small muted">On the machine's settings page: ${o.rows}.${o.starts ? ` ${o.starts} by default.` : ""}</span>` : null}
     ${o.note ? html`<span class="small err-ink">${o.note}</span>` : null}
     ${o.problem ? html`<span class="small err-ink">title.cfg says "${o.value}": ${o.problem}. Pick a value here to fix it.</span>` : null}

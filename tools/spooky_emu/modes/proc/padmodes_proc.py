@@ -1112,7 +1112,7 @@ def page_wanted():
     result, spoken scores)."""
     # PAD-2130, PAD-2131, PAD-2132, PAD-2133, PAD-2134, PAD-2164, PAD-2138
     return bool(LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or COMP["on"] or SAVED["on"] or PRACTICE["on"]
-                or IDLE["on"] or SETTINGS["rows"] or snd_rows_on() or ac_any() or TYPES["items"] or TYPES["tables"])
+                or IDLE["on"] or QUIET["on"] or SETTINGS["rows"] or snd_rows_on() or ac_any() or TYPES["items"] or TYPES["tables"])
 
 
 def join(game, mode_dir=None):
@@ -1136,6 +1136,7 @@ def join(game, mode_dir=None):
     load_saved(title, modes)                             # PAD-2133
     load_comp(title)                                     # PAD-2131: after the rows its save writes back
     load_idle(title)                                     # PAD-2164
+    load_quiet(title)                                    # PAD-2488
     load_practice(title)                                 # PAD-2132
     load_types(title, modes, mode_dir or MODE_DIR)       # PAD-2367
     try:
@@ -1409,6 +1410,8 @@ def save_levels():
         text += "competition = %s\n" % ("on" if COMP["row"] else "off")   # PAD-2131
     if IDLE["on"]:
         text += "idle_pause = %s\n" % ("on" if IDLE["row"] else "off")   # PAD-2164
+    if QUIET["on"]:
+        text += "quiet_hours = %s\n" % ("on" if QUIET["row"] else "off")   # PAD-2488
     text += sound_settings_text()                                    # PAD-2134
     if SAVED["on"]:
         text += "saved_progress = %s\n" % SV_KEYS[SAVED["row"]]      # PAD-2133
@@ -1448,6 +1451,10 @@ def page_rows():
         def put_i(i):
             IDLE["row"] = i
         rows.append((IP_ROW, list(IP_NAMES), IDLE["row"], put_i))
+    if QUIET["on"]:                                                   # PAD-2488
+        def put_q(i):
+            QUIET["row"] = i
+        rows.append((QH_ROW, list(QH_NAMES), QUIET["row"], put_q))
     if SAVED["on"]:                                                   # PAD-2133
         def put_s(i):
             SAVED["row"] = i
@@ -2344,6 +2351,290 @@ def load_comp(title):
         log("competition: power on - the row is Off")
 
 
+# ============================================================================ quiet hours (PAD-2488)
+# title.cfg `quiet_hours = on | <start> <end> [<volume>]` puts a Quiet Hours row (Off, On; Off by default) on the
+# settings page (tools/jjp_emu/mkjjpmodes.py QUIET_ROW, parse_quiet).  On, between the two times by the machine's own
+# clock, the game plays no louder than <volume> (in the units of its own volume setting; half of what it is set to when
+# there is none) and its knocker and shaker coils are not fired.  The game's own setting is never changed: the cap sits
+# where the game hands its volume on, so a volume changed at night is kept and heard in the morning.
+QH_NAMES = ("Off", "On")
+QH_ROW = "Quiet Hours"
+QH_HELP = "Lower volume at night, no knocker or shaker. Off by default."
+QH_CHECK = 3.0                          # seconds between looks at the clock and the volume
+QH_YEAR = 2024                          # an earlier year is a clock nobody set: never quiet
+QH_COILS = ("knocker", "shaker")
+QH_CALLS = ("pulse", "future_pulse", "patter", "pulsed_patter", "schedule", "enable")
+QUIET = {"on": False, "row": 0, "start": 0, "end": 0, "night": None, "quiet": False, "next": 0.0, "seen": 0,
+         "back": None, "at": None, "dropped": {}, "failed": False}
+
+
+def parse_quiet(v):
+    """title.cfg quiet_hours -> None when off or wrong, else (start, end, volume or None), minutes after midnight."""
+    w = (v or "").strip().lower().split()
+    if w in (["on"], ["yes"]):
+        w = ["22:00", "08:00"]
+    if len(w) not in (2, 3):
+        return None
+    try:
+        t = []
+        for x in w[:2]:
+            h, m = x.split(":")
+            t.append(int(h) * 60 + int(m))
+        return t[0], t[1], int(w[2]) if len(w) == 3 else None
+    except ValueError:
+        return None
+
+
+def quiet_inside(now, start, end):
+    """Whether minute *now* is from *start* up to *end* (they may pass midnight; the same = never)."""
+    return start <= now < end if start <= end else now >= start or now < end
+
+
+def load_quiet(title):
+    """title.cfg's quiet_hours, then the operator's choice (pad_settings.cfg; missing is Off)."""
+    got = parse_quiet(title.get("quiet_hours", ""))
+    QUIET.update(on=got is not None, row=0, quiet=False, next=0.0, seen=0, back=None, dropped={}, failed=False)
+    if got is None:
+        return
+    QUIET.update(start=got[0], end=got[1], night=got[2])
+    saved = {}
+    if LEVELS["path"] and os.path.isfile(LEVELS["path"]):
+        try:
+            saved = parse(_read(LEVELS["path"]))
+        except Exception:
+            pass
+    if (saved.get("quiet_hours") or "").strip().lower() == "on":
+        QUIET["row"] = QUIET["seen"] = 1
+    log("quiet hours: the row is %s, %02d:%02d to %02d:%02d, volume %s" % (
+        (QH_NAMES[QUIET["row"]],) + divmod(got[0], 60) + divmod(got[1], 60)
+        + ("half" if got[2] is None else got[2],)))
+
+
+class _QuietAmixer(object):
+    """American Pinball: the sound controller sets the sound card with `amixer ... sset <control> <n>%`, n from its
+    volume_levels (12 of them for 0 to 11, or 23 for 0 to 11 in halves).  Its amixer calls are capped on the way out."""
+
+    def __init__(self, sc, mod):
+        self.sc, self.cap = sc, None
+        me, real = self, mod.call
+
+        def call(args, *a, **k):
+            if me.cap is not None and isinstance(args, (list, tuple)) and "sset" in args:
+                args = [me.capped(x) for x in args]
+            return real(args, *a, **k)
+        mod.call = call
+
+    def capped(self, x):
+        try:
+            return "%s%%" % min(float(x[:-1]), self.cap) if x.endswith("%") else x
+        except (ValueError, AttributeError):
+            return x
+
+    def step(self):
+        return 2 if len(self.sc.volume_levels) > 12 else 1
+
+    def now(self):
+        lv = self.sc.volume_levels
+        v = self.sc.volume
+        return min(range(len(lv)), key=lambda i: abs(lv[i] - v)) / float(self.step())
+
+    def set(self, night):
+        lv = self.sc.volume_levels
+        self.cap = None if night is None else 100.0 * lv[max(0, min(len(lv) - 1, int(night * self.step())))]
+        v = self.sc.volume
+        self.sc.volume = None                   # some builds do nothing when the volume is the one they have
+        try:
+            self.sc.set_volume(v)
+        finally:
+            self.sc.volume = v
+
+
+class _QuietPygame(object):
+    """Alice Cooper, Rick and Morty: `volume` of the sound controller goes into every sound it plays.  It reads as no
+    more than the cap, except to the game's own volume keys and menu, which see and keep the real one.  So does the
+    `volume_list` a sound with a level of its own (Rick and Morty's cable clips) takes it from."""
+
+    KEYS = ("volume_up", "volume_down", "get_volume_idx", "set_volume_idx")
+
+    def __init__(self, sc):
+        self.sc, self.cap, self.real = sc, None, False
+        me, k = self, type(sc)
+
+        def get(s):
+            v = s.__dict__["volume"]
+            return v if me.cap is None or me.real else min(v, me.cap)
+
+        def put(s, v):
+            # the game's ducking sets the volume it read: the cap itself, which is not the operator's
+            if me.cap is None or me.real or v != min(s.__dict__.get("volume", v), me.cap):
+                s.__dict__["volume"] = v
+
+        def levels(s):
+            lv = s.__dict__["volume_list"]
+            return lv if me.cap is None or me.real else [min(x, me.cap) for x in lv]
+        k.volume = property(get, put)
+        k.volume_list = property(levels, lambda s, v: s.__dict__.__setitem__("volume_list", v))
+        for name in self.KEYS:
+            f = getattr(sc, name, None)
+            if callable(f):
+                setattr(sc, name, self.key(f))
+
+    def key(self, f):
+        def pressed(*a, **k):
+            was, self.real = self.real, True
+            try:
+                return f(*a, **k)
+            finally:
+                self.real = was
+                if self.cap is not None and not was:
+                    self.apply()
+        return pressed
+
+    def apply(self):
+        self.sc._SoundController__set_volume(self.sc.volume)
+
+    def now(self):
+        lv = self.sc.__dict__["volume_list"]
+        v = self.sc.__dict__["volume"]
+        return min(range(len(lv)), key=lambda i: abs(lv[i] - v))
+
+    def set(self, night):
+        lv = self.sc.__dict__["volume_list"]
+        self.cap = None if night is None else lv[max(0, min(len(lv) - 1, int(night)))]
+        self.apply()
+
+
+class _QuietDp(object):
+    """The Big Lebowski: every sound asks get_sfx_volume, get_voice_volume or get_music_volume, each its own setting
+    times master_volume (0 to 100); the music asks at every tick."""
+
+    def __init__(self, sc):
+        self.sc, self.cap = sc, None
+        for name in ("get_sfx_volume", "get_voice_volume", "get_music_volume"):
+            setattr(sc, name, self.capped(getattr(sc, name)))
+
+    def capped(self, f):
+        def volume(*a, **k):
+            v, m = f(*a, **k), self.sc.master_volume
+            return v if self.cap is None or m <= self.cap else v * self.cap / float(m)
+        return volume
+
+    def now(self):
+        return self.sc.master_volume
+
+    def set(self, night):
+        self.cap = night
+
+
+def quiet_back(game):
+    """How this game's volume is capped, found once per sound controller; None when nothing here fits it."""
+    snd = getattr(game, "sound", None)
+    sc = snd._sc() if hasattr(snd, "_sc") else getattr(snd, "sc", snd) if getattr(snd, "pad_apiav", False) else snd
+    if sc is None:
+        return None
+    back = QUIET["back"]
+    if back is not None and back.sc is sc:
+        return back
+    mod = sys.modules.get(type(sc).__module__)
+    if hasattr(sc, "volume_levels") and callable(getattr(mod, "call", None)):
+        back = _QuietAmixer(sc, mod)
+    elif hasattr(sc, "volume_list") and hasattr(sc, "_SoundController__set_volume"):
+        back = _QuietPygame(sc)
+    elif hasattr(sc, "master_volume") and hasattr(sc, "get_sfx_volume"):
+        back = _QuietDp(sc)
+    else:
+        return None
+    QUIET["back"] = back
+    return back
+
+
+def quiet_coils(game):
+    """Every driver class of the game's coils drops a knocker or shaker call while it is quiet; -> those coils.  A
+    disable always goes."""
+    found = []
+    try:
+        items = list(_items(getattr(game, "coils", None)))
+    except Exception:
+        items = []
+    for c in items:
+        if any(w in str(getattr(c, "name", "")).lower() for w in QH_COILS):
+            found.append(c)
+    for k in set(type(c) for c in found):
+        for name in QH_CALLS:
+            orig = k.__dict__.get(name) or getattr(k, name, None)
+            if orig is None or getattr(orig, "_pad_quiet", False):
+                continue
+
+            def make(orig, name):
+                def call(drv, *a, **kw):
+                    n = str(getattr(drv, "name", ""))
+                    if QUIET["quiet"] and any(w in n.lower() for w in QH_COILS):
+                        if n not in QUIET["dropped"]:
+                            log("quiet hours: %s.%s not fired" % (n, name))
+                        QUIET["dropped"][n] = QUIET["dropped"].get(n, 0) + 1
+                        return None
+                    return orig(drv, *a, **kw)
+                call._pad_quiet = True
+                return call
+            setattr(k, name, make(orig, name))
+    return found
+
+
+def quiet_check(game):
+    """Look at the clock: cap the volume and hold the coils inside the hours, let go outside them."""
+    t = time.localtime()
+    want = bool(QUIET["row"]) and t.tm_year >= QH_YEAR and quiet_inside(
+        t.tm_hour * 60 + t.tm_min, QUIET["start"], QUIET["end"])
+    was = QUIET["quiet"]
+    old = QUIET["back"]
+    if not want and not was:
+        return
+    back = quiet_back(game)
+    if want == was and back is old:
+        # half of the machine's own volume: that one was changed (or only now set, as the game starts)
+        if back is not None and QUIET["night"] is None and back.now() != QUIET["at"]:
+            QUIET["at"] = back.now()
+            back.set(QUIET["at"] / 2.0)
+            log("quiet hours: volume %g -> %g" % (QUIET["at"], QUIET["at"] / 2.0))
+        return
+    coils = quiet_coils(game)
+    now = QUIET["at"] = back.now() if back is not None else 0
+    night = None
+    if want:
+        night = now / 2.0 if QUIET["night"] is None else QUIET["night"]
+        if not was:
+            for c in coils:
+                try:
+                    c.disable()
+                except Exception:
+                    pass
+            QUIET["dropped"] = {}
+    QUIET["quiet"] = want
+    if back is not None:
+        back.set(night)
+    held = sorted(set(str(c.name) for c in coils))
+    if want:
+        log("quiet hours: on (%02d:%02d, volume %s, %s)" % (t.tm_hour, t.tm_min, (
+            "%g -> %g" % (now, min(now, night))) if back is not None else "NOT capped, no sound control found",
+            "%s off" % " and ".join(held) if held else "no knocker or shaker"))
+    else:
+        log("quiet hours: off (%02d:%02d, volume %g, not fired: %s)" % (
+            t.tm_hour, t.tm_min, now, " ".join("%s %d" % x for x in sorted(QUIET["dropped"].items())) or "nothing"))
+
+
+def qh_tick(game, now):
+    """Every pass of the page and of a game's modes: attract is quiet too."""
+    if not QUIET["on"] or (now < QUIET["next"] and QUIET["row"] == QUIET["seen"]):
+        return
+    QUIET.update(next=now + QH_CHECK, seen=QUIET["row"])
+    try:
+        quiet_check(game)
+    except Exception:
+        if not QUIET["failed"]:
+            QUIET["failed"] = True
+            log("quiet hours: FAIL: %s" % traceback.format_exc())
+
+
 # ============================================================================ inactivity pauses timers (PAD-2164)
 # title.cfg `idle_pause = on` puts an Inactivity Pauses Timers row (Off, On; On by default) on the settings page,
 # Stern's ALLOW INACTIVITY TO PAUSE TIMERS (tools/jjp_emu/mkjjpmodes.py IDLE_ROW).  On, in single-ball play, after
@@ -2718,6 +3009,7 @@ def _page_class(base):
         def mode_tick(self):
             try:
                 now = time.time()
+                qh_tick(self.game, now)                     # PAD-2488
                 if COOP["on"] and not self.open:
                     self.co_tick(now)
                 if PRACTICE["on"] or TYPES["items"]:
@@ -3077,6 +3369,7 @@ def _page_class(base):
                 (", co-op play %s" % CO_NAMES[COOP["style"]]) if COOP["on"] else "")
                 + ((", prolonged competition %s" % CP_NAMES[COMP["row"]]) if COMP["on"] else "")
                 + ((", inactivity pauses timers %s" % IP_NAMES[IDLE["row"]]) if IDLE["on"] else "")
+                + ((", quiet hours %s" % QH_NAMES[QUIET["row"]]) if QUIET["on"] else "")
                 + ((", music mode %d (%s)" % (SND["mode"], SND["cfg"]["names"][SND["mode"] - 1])) if snd_rows_on() else ""))
             self.pad_clear()
 
@@ -5111,6 +5404,7 @@ def _runtime_class(base):
                 self.mix.sound_tick(now)                    # PAD-2367
                 self.mix.ball_tick(now, self.ball_live)
                 self.pr_tick(now)                           # PAD-2132
+                qh_tick(self.game, now)                        # PAD-2488
                 self.ip_tick(now)                           # PAD-2164
                 for m in self.pad_modes:
                     if (m["running"] and m["seconds"] > 0 and not (m.get("mb_served") and m.get("mb_on"))

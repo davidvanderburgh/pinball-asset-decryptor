@@ -31,6 +31,9 @@ OPTIONS = (
              "apart."},
     {"key": "spoken_scores", "name": "Spoken scores", "rows": "Spoken Scores", "starts": "Off",
      "does": "Says the player and their score at the end of each ball, in this computer's voice."},
+    {"key": "quiet_hours", "name": "Quiet hours", "rows": "Quiet Hours", "starts": "Off",
+     "does": "Turns the machine down at night. Between the two times it plays no louder than the volume you pick, and "
+             "the knocker and shaker stay off. It goes by the machine's own clock."},
 )
 KEYS = tuple(o["key"] for o in OPTIONS)
 #: what ticking an option's row writes
@@ -41,6 +44,8 @@ FIXED = {
     "coop": "Makes games of 2 to 4 players a team game: everyone together, or players 1 and 3 against 2 and 4.",
     "idle_pause": "Holds your custom modes' timers when nobody hits a switch for 6 seconds. They run again when the "
                   "ball is played. The game's own timers keep running.",
+    "quiet_hours": "Turns the machine down at night. Between the two times it plays no louder than the volume you "
+                   "pick. It goes by the machine's own clock.",
 }
 #: runtimes that cannot hold the game's own timers, only the custom modes' (FIXED's words for the pause)
 # parity: these programs have no call that holds the game's own timers (PAD-2513)
@@ -50,7 +55,8 @@ OWN_TIMERS_ONLY = ("cgc", "pedretti")
 def problem(MJ, key, value):
     """Why *value* is not one *key* takes, or "". The runtime's own reader decides."""
     parse = {"handicap": MJ.parse_handicap, "difficulty": MJ.parse_difficulty, "coop": MJ.parse_coop,
-             "colour_blind": MJ.parse_colour_blind, "spoken_scores": MJ.parse_spoken}.get(key, MJ.parse_practice)
+             "colour_blind": MJ.parse_colour_blind, "spoken_scores": MJ.parse_spoken,
+             "quiet_hours": MJ.parse_quiet}.get(key, MJ.parse_practice)
     return parse(value or "")[0] or ""
 
 
@@ -61,20 +67,32 @@ def is_on(MJ, key, value):
     return str(value or "").strip().lower() not in ("", "off", "no")
 
 
-def offered(MJ, form, title_cfg, page=True, engine=""):
+def quiet(MJ, value, volume):
+    """The two times and the volume *value* (title.cfg's quiet_hours) means on a game whose own volume setting is
+    *volume* (MJ.quiet_volume's): ``{start, end, volume, volume_max}``, the defaults for a value that is off."""
+    top, _stock, night = volume
+    got = MJ.parse_quiet(value)[1] or MJ.parse_quiet("on")[1]
+    return {"start": "%02d:%02d" % divmod(got[0], 60), "end": "%02d:%02d" % divmod(got[1], 60),
+            "volume": night if got[2] is None else min(got[2], top), "volume_max": top}
+
+
+def offered(MJ, form, title_cfg, page=True, engine="", volume=None):
     """The options a title takes, in this file's order: ``[{key, name, does, rows, starts, value, on, problem,
     ticked}]``. *form*: the title.cfg keys its maker's runtime reads; *page*: whether its machine has the page;
-    *engine*: its mode runtime."""
+    *engine*: its mode runtime; *volume*: MJ.quiet_volume of the title, None where quiet hours are not on it."""
     out = []
     for o in OPTIONS:
         k = o["key"]
-        if k not in form:
+        if k not in form or (k == "quiet_hours" and volume is None):
             continue
         v = str(title_cfg.get(k) or "").strip()
         plain = not page or (k == "idle_pause" and engine in OWN_TIMERS_ONLY)
         out.append({"key": k, "name": o["name"], "does": FIXED.get(k, o["does"]) if plain else o["does"],
                     "rows": o["rows"] if page else "", "starts": o.get("starts", ""), "value": v,
                     "on": is_on(MJ, k, v), "problem": problem(MJ, k, v), "ticked": TICKED.get(k, "on")})
+        if k == "quiet_hours":                              # its two times and volume, and what a tick writes
+            q = out[-1]["quiet"] = quiet(MJ, v, volume)
+            out[-1]["ticked"] = "%(start)s %(end)s %(volume)d" % q
     return out
 
 

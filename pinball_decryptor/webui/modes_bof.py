@@ -22,7 +22,7 @@ from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..plugins.bof import custom_modes as BM
 from . import emulate_bof_core as bof
-from ..plugins import mode_sounds as MSND
+from ..plugins import mode_sounds as MSND, title_store
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
 from .modes_code import code   # PAD-2495
@@ -107,6 +107,7 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
               "build_tip": "Writes the folder: it takes a second",
               "groups": [{"title": g, "keys": list(ks)} for g, ks in BM.form_groups(port) if ks],
               "title_keys": list(BM.title_form(port)), "fields": self._bof_fields()}
+        title_store.quiet_form(st, port)                    # PAD-2488
         if self._bof_label:
             title = next((t for t in titles if t["label"] == self._bof_label), None)
             st["title"] = title

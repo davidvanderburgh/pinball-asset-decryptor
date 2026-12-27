@@ -447,6 +447,7 @@ HOOK ssize_t __read_chk(int fd, void *buf, size_t n, size_t buflen)
 }
 
 /* the game's frames to the board: its coils' master switch */
+#include "pbquiet.h"                                               /* PAD-2488: quiet hours */
 #include "pbgate.h"                                                /* PAD-2367: hold_ball, auto_launch */
 static void game_out(uint8_t *b, size_t n)
 {
@@ -459,7 +460,9 @@ static void game_out(uint8_t *b, size_t n)
         else len = h & 0x1F;
         if (len < 2 || i + len > n) break;
         uint8_t op = b[i + 1];
-        if (op == 0x14 && h != 0xA0 && len >= 3) {
+        int quiet = h != 0xA0 && ((op == 0x4E && len >= 9 && b[i + 8]) || (op == 0x4A && len >= 3)) && pq_take(b[i + 2]);
+        if (quiet) { if (op == 0x4E) b[i + 8] = 0; else b[i + 1] = 0x4B; }       /* PAD-2488: no pulse, or a stop */
+        else if (op == 0x14 && h != 0xA0 && len >= 3) {
             game_coils = b[i + 2];
             if (playing) { b[i + 2] = 0; n_game_coils++; }
         }

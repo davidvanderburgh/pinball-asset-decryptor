@@ -336,6 +336,14 @@ public static class Glue {
         else if (dipWas >= 0f) { sm.musicDuckScaler = dipWas; dipWas = -1f; }
     }
 
+    // PAD-2488, quiet hours: the game's master volume as it is now (0 to 20), how loud that is,
+    // and the one method every message to the board goes through
+    public static float QuietVolume() { return G == null ? -1f : (float)G.volume; }
+    public static float QuietCurve(float v) { return v; }
+    public static MethodInfo QuietSend() { return typeof(warden).GetMethod("warden_send", new[] { typeof(byte[]) }); }
+    public static void QuietPass(byte[] cmd) { warden.warden_send(cmd); }
+    public static int QuietFires(byte[] cmd) { return PadQuiet.WardenFires(cmd); }
+
     public static AudioSource VoiceChannel() { return audio.getVoiceChannel(); }
 
     // PAD-2138: the game's colour writes to its LED boards, remapped for the operator's Color Blind row (warden's

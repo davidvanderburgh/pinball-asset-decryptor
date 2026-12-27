@@ -1087,3 +1087,10 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .cut-song b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cut-time { width: 92px; }
 .cut-time input { font-family: var(--mono); }
+
+/* Quiet hours: two times and a volume (js/core/title_options.js, PAD-2488) */
+.tq { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tq-in { font: inherit; padding: 3px 6px; background: var(--panel, #1e2126); color: inherit; border: 1px solid var(--line-2, #555); border-radius: 4px; }
+.tq-vol { white-space: nowrap; }
+.tq-vol .tq-in { width: 62px; }
+.tq-same { flex-basis: 100%; color: #e8862a; }

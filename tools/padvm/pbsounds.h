@@ -317,13 +317,13 @@ static int ps_owned(int ch)
 {
     if (PS.boost[ch] > 0 || PX.cut[ch] > 0) return 1;
     if (!ps_real_vol) *(void **)&ps_real_vol = dlsym(RTLD_NEXT, "Mix_Volume");
-    if (ps_real_vol) PS.saved[ch] = ps_real_vol(ch, -1);
+    if (ps_real_vol) PS.saved[ch] = pq_vol(ch, -1);
     return 0;
 }
 
 static void ps_level(int ch)
 {
-    if (ps_real_vol) ps_real_vol(ch, ps_clamp_vol(PS.saved[ch] * (PS.boost[ch] > 0 ? PS.boost[ch] : 1) * (1 - PX.cut[ch])));
+    if (ps_real_vol) pq_vol(ch, ps_clamp_vol(PS.saved[ch] * (PS.boost[ch] > 0 ? PS.boost[ch] : 1) * (1 - PX.cut[ch])));
 }
 
 static void ps_put_music(void)
@@ -333,7 +333,7 @@ static void ps_put_music(void)
     if (!ps_real_vmus) *(void **)&ps_real_vmus = dlsym(RTLD_NEXT, "Mix_VolumeMusic");
     if (!ps_real_vmus) return;
     int v = ps_clamp_vol(px_music(now_s()) * (PS.mboost > 0 ? PS.mboost : 1));
-    if (v != was) ps_real_vmus(v);
+    if (v != was) pq_vmus(v);
     was = PX.share < 0 && (PX.heard & PX_SPEECH) ? -1 : v;
 }
 
@@ -366,7 +366,7 @@ HOOK int Mix_Volume(int ch, int vol)
     if (!ps_real_vol) return 0;
     if (role != 1 || ch < 0 || ch >= 64 || (PS.boost[ch] <= 0 && PX.cut[ch] <= 0)) {
         if (ch < 0 && vol >= 0) memset(PS.boost, 0, sizeof PS.boost);   /* every channel: the game's level again */
-        int r = ps_real_vol(ch, vol);
+        int r = pq_vol(ch, vol);
         if (role == 1 && ch < 0 && vol >= 0)
             for (int c = 1; c <= 2; c++) if (PX.cut[c] > 0) { PS.saved[c] = vol; ps_level(c); }       /* PAD-2367 */
         return r;
@@ -382,11 +382,11 @@ HOOK int Mix_VolumeMusic(int vol)
     if (!ps_real_vmus) return 0;
     if (role == 1 && vol >= 0) px_music_set(vol);                 /* PAD-2367 */
     int mine = PX.share >= 0 || !(PX.heard & PX_SPEECH);
-    if (role != 1 || (PS.mboost <= 0 && !mine)) return ps_real_vmus(vol);
+    if (role != 1 || (PS.mboost <= 0 && !mine)) return pq_vmus(vol);
     int was = mine ? PX.vmus : PS.msaved;
     if (vol >= 0) {
         PS.msaved = vol;
-        ps_real_vmus(ps_clamp_vol((mine ? px_music(now_s()) : vol) * (PS.mboost > 0 ? PS.mboost : 1)));
+        pq_vmus(ps_clamp_vol((mine ? px_music(now_s()) : vol) * (PS.mboost > 0 ? PS.mboost : 1)));
     }
     return was;
 }
@@ -425,7 +425,7 @@ static void *pbs_mus_play(void *m)
 {
     if (role != 1 || !PS.on || !m) return m;
     if (!ps_real_vmus) *(void **)&ps_real_vmus = dlsym(RTLD_NEXT, "Mix_VolumeMusic");
-    if (PS.mboost > 0 && ps_real_vmus) { ps_real_vmus(PS.msaved); PS.mboost = 0; }   /* the game's level again */
+    if (PS.mboost > 0 && ps_real_vmus) { pq_vmus(PS.msaved); PS.mboost = 0; }   /* the game's level again */
     int k = ps_of(m, 1), f = k >= 0 ? ps_choose(k) : -1;
     if (f < 0) { if (k >= 0 && (PS.k[k].nturn || PS.k[k].song)) ps_said(PS.k[k].key, -1); return m; }
     if (!PS.mus[f]) {
@@ -437,7 +437,7 @@ static void *pbs_mus_play(void *m)
         if (!PS.mus[f]) { say("sounds: cannot load the music %s", p); return m; }
     }
     double g = ps_gain();
-    if (g != 1.0 && ps_real_vmus) { PS.msaved = ps_real_vmus(-1); PS.mboost = g; ps_real_vmus(ps_clamp_vol(PS.msaved * g)); }
+    if (g != 1.0 && ps_real_vmus) { PS.msaved = pq_vmus(-1); PS.mboost = g; pq_vmus(ps_clamp_vol(PS.msaved * g)); }
     ps_said(PS.k[k].key, f);
     return PS.mus[f];
 }

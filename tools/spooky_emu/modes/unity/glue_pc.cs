@@ -755,6 +755,22 @@ public static class Glue {
     }
 #endif
 
+    // PAD-2488, quiet hours: the game's master volume as it is now (0 to 20), how loud that is,
+    // and the one method every message to the board goes through
+    public static float QuietCurve(float v) { return v; }
+#if TCM
+    public static float QuietVolume() { return (float)SoundManager.volume; }
+    public static MethodInfo QuietSend() { return typeof(Warden).GetMethod("warden_send", new[] { typeof(byte[]) }); }
+    public static void QuietPass(byte[] cmd) { Warden.warden_send(cmd); }
+    public static int QuietFires(byte[] cmd) { return PadQuiet.WardenFires(cmd); }
+#else
+    public static float QuietVolume() { return (float)SoundManager.volumeAs1To20; }
+    public static MethodInfo QuietSend() { return typeof(Pinotar).GetMethod("pinotar_send", new[] { typeof(byte[]) }); }
+    public static void QuietPass(byte[] cmd) { Pinotar.pinotar_send(cmd); }
+    // 3C, what to do, a tag, the coil: 23 fires it, 18 holds it (22 lets go)
+    public static int QuietFires(byte[] c) { return c.Length > 3 && c[0] == 60 && (c[1] == 23 || c[1] == 18) ? c[3] : -1; }
+#endif
+
     public static AudioSource VoiceChannel() { var g = G; return g != null && g.soundmanager != null ? g.soundmanager.voice_channel : null; }
 
     // PAD-2138: the game's colour writes to its LED boards, remapped for the operator's Color Blind row (Unity's

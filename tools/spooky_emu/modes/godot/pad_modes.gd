@@ -247,10 +247,12 @@ func _ready() -> void:
 	# no ball-saved signal: a one-ball save plays the game's ball_save clip (trough.save_balls)
 	if _Ev.has_signal("quick_clip"):
 		_Ev.quick_clip.connect(_on_quick_clip)
-	elif _Ev.has_method("register_event"):      # PAD-2516: Bon Jovi tells its modes of a one-ball save by an event
+	elif _Ev.get("registered_events") is Dictionary:      # PAD-2516: Bon Jovi tells its modes of a one-ball save by an event
 		sv_ear = SaveEar.new()
 		sv_ear.rt = self
-		_Ev.register_event("evt_ball_save_display", sv_ear)
+		# PAD-2488: into its list, first: Winchester's register_event() takes a mode of the game's only, and stopped us here
+		var ears: Dictionary = _Ev.registered_events
+		ears["evt_ball_save_display"] = [sv_ear] + ears.get("evt_ball_save_display", [])
 	_rl_join()         # PAD-2529: room lights, with a feed or without
 	_feed_join()       # PAD-2101: the score feed, modes or none
 	ph_join()          # PAD-2466: the photos of the high score players
@@ -271,6 +273,8 @@ func _ready() -> void:
 	elif cp_on:                           # PAD-2131: the Prolonged Competition row alone
 		page_setup()
 	elif ip_on:                           # PAD-2164: the Inactivity Pauses Timers row alone
+		page_setup()
+	elif qh_on:                           # PAD-2488: the Quiet Hours row alone
 		page_setup()
 	elif ac_any() or not settings.is_empty():     # PAD-2138: the accessibility rows alone; PAD-2367: the modes' own rows
 		page_setup()
@@ -1908,6 +1912,8 @@ func _process(delta: float) -> void:
 		_end_clip_tick()    # PAD-2492
 	if ip_on:
 		ip_tick()           # PAD-2164
+	if qh_on:
+		qh_tick()           # PAD-2488: in attract too
 	if page_ready:      # PAD-2130: the operator's page, in attract
 		page_tick()
 		chooser_tick()
@@ -2174,6 +2180,7 @@ func load_levels(title: Dictionary) -> void:
 	pr_save = 0
 	pr_quit = 15
 	ac_load(title)      # PAD-2138
+	qh_load(title)      # PAD-2488
 	if not (lv_hc_on or lv_df_on or co_on or cp_on or sv_on or pr_on or ip_on):      # PAD-2164
 		return
 	var got := {}
@@ -2219,6 +2226,8 @@ func save_levels() -> String:
 		text += "competition = %s\n" % ("on" if cp else "off")      # PAD-2131
 	if ip_on:
 		text += "idle_pause = %s\n" % ("on" if ip else "off")      # PAD-2164
+	if qh_on:
+		text += "quiet_hours = %s\n" % ("on" if qh else "off")      # PAD-2488
 	for r in settings:
 		text += "set.%s = %d\n" % [r["id"], r["idx"]]      # PAD-2367
 	text += snd_settings_text()      # PAD-2134
@@ -2315,6 +2324,184 @@ func cp_ball(ball: int) -> void:
 		plog("competition: ball %d - the game's random draws reseeded (seed %d)" % [ball, s])
 	else:
 		plog("competition: ball %d - our modes' random draws reseeded (seed %d); the game's own are not evened" % [ball, s])
+
+
+# ---- PAD-2488: quiet hours. title.cfg quiet_hours = on | <start> <end> [<volume>] puts a Quiet Hours row (Off, On; Off
+# by default) on the page (mkjjpmodes.py QUIET_ROW, parse_quiet). On, between the two times by the machine's own clock,
+# the whole game plays no louder than <volume> (in the units of its own volume setting; half of what it is set to when
+# there is none) and its knocker and shaker coils are not fired. The game's setting is never changed: an effect of ours
+# at the end of the Master bus turns down what the game sends it, so a volume changed at night is heard in the morning.
+const QH_NAMES := ["Off", "On"]
+const QH_ID := -92      # the page row id (-91 is the Inactivity Pauses Timers row)
+const QH_ROW := "Quiet Hours"
+const QH_HELP := "Lower volume at night, no knocker or shaker. Off by default."
+const QH_YEAR := 2024      # an earlier year is a clock nobody set: never quiet
+const QH_LETS_GO := ["turn_off", "release_hold", "manual_disable", "disable_coil"]      # a coil let go of always is
+var qh_on := false
+var qh := 0
+var qh_times := [0, 0, -1]      # start, end (minutes after midnight), volume (-1: half)
+var qh_quiet := false
+var qh_seen := 0             # the row at the last look, for the log
+var qh_next := 0             # ms (ticks) of the next look
+var qh_amp = null            # our effect on the Master bus, once it was quiet
+var qh_said := ""            # the volumes last logged
+var qh_held := {}            # coil name -> times not fired
+var qh_names := {}           # coil number -> "knocker" or "shaker"
+
+
+# -> [start, end, volume or -1], or [] when off or wrong
+static func qh_parse(text: String) -> Array:
+	var w := Array(text.strip_edges().to_lower().replace("\t", " ").split(" ", false))
+	if w == ["on"] or w == ["yes"]:
+		w = ["22:00", "08:00"]
+	if w.size() != 2 and w.size() != 3:
+		return []
+	var out := []
+	for x in w.slice(0, 2):
+		var t: PackedStringArray = x.split(":")
+		if t.size() != 2 or not t[0].is_valid_int() or not t[1].is_valid_int():
+			return []
+		out.append(t[0].to_int() * 60 + t[1].to_int())
+	if w.size() == 3 and not str(w[2]).is_valid_int():
+		return []
+	out.append(str(w[2]).to_int() if w.size() == 3 else -1)
+	return out
+
+
+# from start up to end (they may pass midnight; the same = never)
+static func qh_inside(now: int, start: int, end: int) -> bool:
+	return now >= start and now < end if start <= end else now >= start or now < end
+
+
+static func _qh_clock(m: int) -> String:
+	return "%02d:%02d" % [m / 60, m % 60]
+
+
+func qh_load(title: Dictionary) -> void:
+	var got := qh_parse(str(title.get("quiet_hours", "")))
+	qh_on = not got.is_empty()
+	qh = 0
+	if not qh_on:
+		return
+	qh_times = got
+	if FileAccess.file_exists(settings_path):
+		if str(parse(FileAccess.get_file_as_string(settings_path)).get("quiet_hours", "")).strip_edges().to_lower() == "on":
+			qh = 1
+	qh_seen = qh
+	plog("quiet hours: the row is %s, %s to %s, volume %s" % [QH_NAMES[qh], _qh_clock(got[0]), _qh_clock(got[1]),
+		"half" if got[2] < 0 else str(got[2])])
+
+
+# the game's own master volume -> [the setting in its units, those units' top], or [] when this game has none we know
+func _qh_volume() -> Array:
+	var st = get_node_or_null("/root/Settings")
+	if st == null or not st.has_method("get_value"):
+		return []
+	var std = st.get("standard")
+	if std is Dictionary and std.has("volume_master"):      # Looney Tunes: 0 to 1, shown as 0 to 20
+		return [float(st.get_value(std["volume_master"])) * 20.0, 20.0]
+	var au = st.get("audio")
+	if au is Dictionary and au.has("volume_master_godot"):      # Barrels of Fun: 0 to 20, louder while it boosts it
+		var v := float(st.get_value(au["volume_master_godot"]))
+		if _Audio != null and _Audio.get("volume_boosted") == true and _Audio.get("volume_boost_amount") != null:
+			v = minf(20.0, v + float(_Audio.get("volume_boost_amount")))
+		return [v, 20.0]
+	if au is Dictionary and au.has("volume_master_j"):      # Labyrinth: 0 to 16, sent to its FAST amplifier
+		return [float(st.get_value(au["volume_master_j"])), 16.0]
+	return []
+
+
+# how loud the game plays at *v* of its volume, 0 to 1, by its own curve
+func _qh_gain(v: float, top: float) -> float:
+	if v <= 0.0:
+		return 0.0
+	if top == 16.0:      # Labyrinth's VOL_DICT: three steps of the amplifier's 63 for each of its own, taken as 1 dB each
+		return db_to_linear((v - top) * 3.0)
+	return v / 20.0 if host == "gdtoons" else lerpf(0.03, 1.0, (maxf(v, 1.0) - 1.0) / 19.0)
+
+
+func _qh_num(v: float) -> String:
+	return str(int(v)) if is_equal_approx(v, roundf(v)) else "%.1f" % v
+
+
+func qh_tick() -> void:
+	var t := Time.get_ticks_msec()
+	if t < qh_next and qh == qh_seen:
+		return
+	qh_next = t + 500      # the game may raise its volume at any time
+	var d := Time.get_datetime_dict_from_system()
+	var now := int(d["hour"]) * 60 + int(d["minute"])
+	var want: bool = qh == 1 and not page_open and int(d["year"]) >= QH_YEAR and qh_inside(now, qh_times[0], qh_times[1])
+	if page_open and qh_quiet:
+		want = true      # the page shut decides
+	else:
+		qh_seen = qh
+	var vol := _qh_volume()
+	var to := 0.0
+	if not vol.is_empty():
+		to = minf(vol[0], float(qh_times[2]) if qh_times[2] >= 0 else vol[0] / 2.0)
+	var said := "%s -> %s" % [_qh_num(vol[0]), _qh_num(to)] if not vol.is_empty() else "of this game not found"
+	if want != qh_quiet:
+		qh_quiet = want
+		if want:
+			qh_held = {}
+			var held := _qh_coils(true)
+			plog("quiet hours: on (%s, volume %s, %s)" % [_qh_clock(now), said, held])
+		else:
+			_qh_coils(false)
+			var n := []
+			for k in qh_held:
+				n.append("%s %d" % [k, qh_held[k]])
+			plog("quiet hours: off (%s, volume %s, not fired: %s)" % [_qh_clock(now),
+				_qh_num(vol[0]) if not vol.is_empty() else "as it was", ", ".join(n) if not n.is_empty() else "none"])
+	elif want and said != qh_said:
+		plog("quiet hours: volume %s" % said)
+	qh_said = said
+	if not want and qh_amp == null:
+		return
+	if qh_amp == null:
+		qh_amp = AudioEffectAmplify.new()
+		AudioServer.add_bus_effect(0, qh_amp)      # the last one: the games name theirs by number
+	var g := 1.0
+	if want and not vol.is_empty():
+		var full := _qh_gain(vol[0], vol[1])
+		g = _qh_gain(to, vol[1]) / full if full > 0.0 else 1.0
+	qh_amp.volume_db = maxf(-80.0, linear_to_db(g))
+
+
+# hold the game's knocker and shaker back, or let them go -> what to log
+func _qh_coils(quiet: bool) -> String:
+	if _Coils == null:
+		return "no coils to hold"
+	if qh_names.is_empty():
+		for w in ["knocker", "shaker"]:
+			var c := _const_of(_Coils, w)
+			if c >= 0:
+				qh_names[c] = w
+	if qh_names.is_empty():
+		return "this game has no knocker or shaker"
+	if not quiet:
+		if "_pad_quiet" in _Coils:
+			_Coils.set("_pad_quiet", null)
+		return ""
+	if not coils_hook():
+		return "its knocker and shaker cannot be held"
+	for c in qh_names:
+		if _Coils.has_method("disable_coil"):
+			_Coils.disable_coil(c)      # one running as the hour strikes
+	_Coils.set("_pad_quiet", self)
+	return " and ".join(PackedStringArray(qh_names.values())) + " off"
+
+
+# Coils asks before it fires one (coils_hook); true = held back
+func qh_coil(c) -> bool:
+	if not (c is int or c is float) or not qh_names.has(int(c)):
+		return false
+	var w: String = qh_names[int(c)]
+	qh_held[w] = int(qh_held.get(w, 0)) + 1
+	if qh_held[w] == 1:
+		plog("quiet hours: %s not fired" % w)
+	return true
 
 
 # PAD-2164: inactivity pauses timers
@@ -2428,6 +2615,8 @@ func page_rows() -> Array:
 		rows.append([CP_ROW, CP_NAMES.duplicate(), cp, -8])      # PAD-2131: -5 to -7 are practice's
 	if ip_on:
 		rows.append([IP_ROW, IP_NAMES.duplicate(), ip, IP_ID])      # PAD-2164
+	if qh_on:
+		rows.append([QH_ROW, QH_NAMES.duplicate(), qh, QH_ID])      # PAD-2488
 	if sv_on:
 		rows.append([SV_ROW, SV_NAMES.duplicate(), sv, -3])      # PAD-2133
 	if pr_on:      # PAD-2132
@@ -2446,6 +2635,8 @@ func page_put(row: Array, i: int) -> void:
 		ac_put(row, i)
 	elif row[3] == IP_ID:      # PAD-2164: before the music rows, which take -10 and below
 		ip = i
+	elif row[3] == QH_ID:      # PAD-2488: likewise
+		qh = i
 	elif row[3] == -4 or row[3] <= -10:      # PAD-2134: MUSIC MODE, LOUDNESS
 		snd_put(row, i)
 	elif row[3] >= 0:
@@ -2614,6 +2805,7 @@ func page_close(why: String) -> void:
 		(", co-op play " + CO_NAMES[co]) if co_on else ""] + (
 		(", prolonged competition " + CP_NAMES[cp]) if cp_on else "") + (      # PAD-2131
 		(", inactivity pauses timers " + IP_NAMES[ip]) if ip_on else "") + (      # PAD-2164
+		(", quiet hours " + QH_NAMES[qh]) if qh_on else "") + (      # PAD-2488
 		(", music mode %d (%s)" % [snd_mode, snd["names"][snd_mode - 1]]) if snd_rows_on() else ""))
 	if page_flippers_were:
 		_Flippers.enable()
@@ -7041,28 +7233,44 @@ func _lights_join() -> void:
 const VM_COILS := {"pulse": "_num", "hold": "_num, _time = 1.0", "endless_hold": "_num", "manual_enable": "_num",
 	"turn_on": "_num", "enable_slings": "", "turn_off": "_num", "release_hold": "_num", "manual_disable": "_num",
 	"disable_coil": "_num", "disable_slings": "", "fire_magnet": "_number",
-	"fire": "_coil, _profile = \"default\", _delay = 0"}      # Bon Jovi (PAD-2516)
+	"fire": "_coil, _profile = \"default\", _delay = 0",      # Bon Jovi (PAD-2516)
+	"pulse_ms": "_num, _ms", "pulse_ms_pwm": "_num, _ms, _pwm", "pulse_with_settings": "_num", "pulse_and_hold": "_num",
+	"pulse_and_hold_indef": "_num", "timed_pulse_hold": "_num, _time = 1.0", "dangerous_hold": "_num, _pwm = 50"}      # Looney Tunes (PAD-2488)
+const VM_COILS_3 := {"hold": "_num, _time = 1.0, _pwm = 80"}      # Looney Tunes' takes a power too
 
 
 func vm_hook_coils(vm) -> bool:
+	if not coils_hook():
+		return false
+	_Coils.set("_pad_vm", vm)
+	return true
+
+
+# our script in the place of the game's Coils, once: it asks the quiet hours (qh_coil), then a video mode or a held ball
+func coils_hook() -> bool:
 	if "_pad_vm" in _Coils:
-		_Coils.set("_pad_vm", vm)
 		return true
 	var base = _Coils.get_script()
 	var have := {}
 	for mt in base.get_script_method_list():
-		have[mt["name"]] = true
-	var src: String = "extends \"%s\"\n\nvar _pad_vm = null\n" % str(base.resource_path)
+		if not have.has(mt["name"]):
+			have[mt["name"]] = mt["args"].size()
+	var src: String = "extends \"%s\"\n\nvar _pad_vm = null\nvar _pad_quiet = null\n" % str(base.resource_path)
 	for f in VM_COILS:
 		if have.has(f):
-			var args: String = ", ".join(Array(VM_COILS[f].split(", ")).map(func(a): return a.get_slice(" = ", 0)))
-			src += "\nfunc %s(%s)%s:\n\tif _pad_vm != null and _pad_vm.coil_ask(\"%s\", [%s]):\n\t\treturn\n\tsuper(%s)\n" % [
-				f, VM_COILS[f], " -> void" if f in ["fire_magnet", "fire"] else "", f, args, args]
+			var sig: String = VM_COILS[f]
+			if VM_COILS_3.has(f) and have[f] == 3:
+				sig = VM_COILS_3[f]
+			var args: String = ", ".join(Array(sig.split(", ")).map(func(a): return a.get_slice(" = ", 0)))
+			src += "\nfunc %s(%s)%s:\n" % [f, sig, " -> void" if f in ["fire_magnet", "fire"] else ""]
+			if args != "" and not f in QH_LETS_GO:
+				src += "\tif _pad_quiet != null and _pad_quiet.qh_coil(%s):\n\t\treturn\n" % args.get_slice(", ", 0)
+			src += "\tif _pad_vm != null and _pad_vm.coil_ask(\"%s\", [%s]):\n\t\treturn\n\tsuper(%s)\n" % [f, args, args]
 	var s := GDScript.new()
 	s.source_code = src
 	var err := s.reload()
 	if err != OK:
-		plog("video mode: the game's Coils cannot be held (%s)" % error_string(err))
+		plog("the game's Coils cannot be held (%s)" % error_string(err))
 		return false
 	var keep := {}
 	for q in _Coils.get_property_list():
@@ -7071,8 +7279,7 @@ func vm_hook_coils(vm) -> bool:
 	_Coils.set_script(s)
 	for n in keep:
 		_Coils.set(n, keep[n])
-	_Coils.set("_pad_vm", vm)
-	plog("video mode: %s's coil calls can be held (%d values kept)" % [base.resource_path, keep.size()])
+	plog("%s's coil calls can be held (%d values kept)" % [base.resource_path, keep.size()])
 	return true
 
 

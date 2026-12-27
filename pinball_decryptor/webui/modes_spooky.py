@@ -29,7 +29,7 @@ from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..plugins.spooky import custom_modes as SM
-from ..plugins import mode_sounds as MSND
+from ..plugins import mode_sounds as MSND, title_store
 from . import modes_maker_views as MV
 from .modes_places import places   # PAD-2367
 from .modes_code import code   # PAD-2495
@@ -112,6 +112,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
               # a group with nothing left on this title is not drawn (Jetsons, PAD-1422)
               "groups": [{"title": g, "keys": list(ks)} for g, ks in SM.form_groups(port) if ks],
               "title_keys": list(SM.title_form(port)), "fields": self._spk_fields()}
+        title_store.quiet_form(st, port)                    # PAD-2488
         if self._spk_label:
             title = next((t for t in titles if t["label"] == self._spk_label), None)
             st["title"] = title

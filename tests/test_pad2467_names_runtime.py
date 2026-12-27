@@ -304,6 +304,7 @@ static void nm_fetch_step(void) {}
 static void cap_font_ready(void) {}
 static void gfx_tick(void) { gfx_tick_n++; }
 static void nm_voice_tick(void) {}
+static int ct_shows(void) { return 0; }                     /* PAD-2555: no chat vote on the screen */
 #define str_copy(o, c, s, n) snprintf(o, c, "%s", s)
 #define say(...) (void)0
 static int nm_draw(float a) { if (a < 0) seen = seen ? 2 : -1; else { seen = 1; if (a > top) top = a; } return 1; }

@@ -311,13 +311,18 @@ def page_table(modes, port, title=None):
     idle, cvd = access_values(title, port)
     rows = ((1 if hc_on else 0) | (2 if df_on else 0) | (4 if coop[0] else 0) | (8 if idle else 0)
             | (16 if cvd else 0))
+    look = PH._mj().parse_captions(title.get("captions", ""))[1] if port.get("maker") == "s1m" else None
+    rows |= 96 if look else 0                       # PAD-2489: Captions and Caption Place, this host's two rows more
     if port.get("no_page"):                          # this host draws no page: title.cfg's values are the values
         rows = 0
     if rows and min(left, right) < 0:
         raise RulesError("%s's flipper buttons are not known, so its settings page could not be opened"
                          % port.get("title", "this game"))
     takes = sum(1 << i for i, m in enumerate(modes) if (m.get("use_handicap") or "yes").strip().lower() != "no")
-    return rows, list(hc) + [df, coop[1] if coop[0] else 0, idle, cvd], left, right, takes
+    start = list(hc) + [df, coop[1] if coop[0] else 0, idle, cvd]
+    if look:                                         # Captions starts Off; its place as title.cfg has it
+        start += [0, look["place"]]
+    return rows, start, left, right, takes
 
 
 def page_h(modes, port, title=None):

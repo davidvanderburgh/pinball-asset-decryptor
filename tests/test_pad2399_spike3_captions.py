@@ -8,6 +8,7 @@ import types
 import pytest
 
 from pinball_decryptor.plugins.stern import accessibility as AC
+from pinball_decryptor.core import captions as CC
 from pinball_decryptor.plugins.stern import captions as CAP
 from pinball_decryptor.plugins.stern import clip_sounds as CS
 from pinball_decryptor.plugins.stern import menu_settings as MS
@@ -203,6 +204,6 @@ def test_look_rows_with_no_room_are_said_once():
     assert len(said) == 1
 
 
-def test_captions_are_offered_on_both_spike_platforms():
-    offered = {era: CAP.offered(types.SimpleNamespace(key="stern", current_era=era)) for era in ("spike2", "spike3", "spike1")}
-    assert offered == {"spike2": True, "spike3": True, "spike1": False}
+def test_captions_are_offered_on_all_three_spike_platforms():
+    offered = {era: CC.offered(types.SimpleNamespace(key="stern", current_era=era)) for era in ("spike2", "spike3", "spike1")}
+    assert offered == {"spike2": True, "spike3": True, "spike1": True}

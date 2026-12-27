@@ -487,7 +487,7 @@ CORE_ROWS = [
     ("Boot menu shown on Select card", _multi_boot),                            # PAD-2483
     ("A multi-boot picked on Extract opens in Multi-boot", _multi_boot),        # PAD-2483
     # what a game gains
-    ("Captions", _plugin("plugins.stern.captions")),
+    ("Captions", _core("captions")),             # PAD-2337 Stern Spike 2, PAD-2399 Spike 3, PAD-2489 the other makers and Spike 1
     ("Co-op play", _title_key("coop")),
     ("Handicap", _title_key("handicap")),
     ("Competition", _title_key("competition")),
@@ -630,6 +630,9 @@ CANT = [
      "(PAD-2508)"),
     ("Place a mode's screen where you want it", {"CGC", "Pedretti", "Spike 1"},
      "their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507)"),
+    ("Captions", {"CGC", "Pedretti"},
+     "what PAD adds to those games draws nothing of its own on the display, so there is nowhere to put the words "
+     "(PAD-2489)"),
     ("Write a mode in code", {"CGC", "Pedretti", "Spike 1"},
      "PAD's mode runtime there follows a form and has nothing for code to call (PAD-2495)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},

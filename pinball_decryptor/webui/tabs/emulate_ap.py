@@ -136,6 +136,7 @@ class EmulateAPTab(BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService)
         return ap.can_run()
 
     def on_manufacturer(self, mfr):
+        self._pad_sync()
         if getattr(self, "_visible", False):
             self._schedule_poll()
         else:
@@ -150,8 +151,12 @@ class EmulateAPTab(BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService)
             self._footer_now("idle")
         self._poll_on_show()
 
+    def _pad_rig(self):
+        return ap, "ap", {}
+
     def on_close(self):
         self._stopped = True
+        self._pad_stop()
         self._cancel_poll()
 
     def pkg_path(self):

@@ -51,9 +51,11 @@ def engine(key, label):
     "freewpc"; a Jersey Jack title's says how it is hooked). The titles PAD's rules engine runs all say "padrules"
     there; here each maker's says which host it is, as the settings page's values are not kept alike on them all."""
     host = {"s1m": "spike1", "cgm": "cgc", "pgm": "pedretti"}.get(key)
-    if host:
+    port = store(key).load_port(label) or {}
+    # parity: the libraries of Pulp Fiction, Funhouse 2.0 and Transformers draw no settings page, so "padrules" (a host without one)
+    if host and not port.get("no_page"):
         return host
-    return (store(key).load_port(label) or {}).get("engine") or ""
+    return port.get("engine") or ""
 
 
 def uses_saved(key, label):
@@ -90,7 +92,7 @@ def practice_menu(key, label, cfg):
     core/practice_layout.py's, in the runtime's own order; *group*: the game's own modes are on the menu too, but only
     the machine knows their names; *why_not*: the sentence for a title with no such menu."""
     SM, port = store(key), store(key).load_port(label) or {}
-    if key in padrules_modes.MAKERS:
+    if key in padrules_modes.MAKERS or port.get("engine") == "padrules":
         # parity: the rules engine those games run has no practice menu
         return "Custom modes on this game have no practice menu, so there is no start menu to change.", [], False
     if "practice" not in form(key, label):

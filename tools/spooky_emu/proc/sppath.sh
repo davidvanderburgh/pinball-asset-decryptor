@@ -44,7 +44,7 @@ if [ -f "$SPP_TOOLS/../../rigboard.sh" ]; then
     . "$SPP_TOOLS/../../rigboard.sh"
 else
     rigboard_post() { :; }; rigboard_clear() { :; }; rigboard_audio() { echo "${2:-0}"; }
-    rigboard_visible() { echo "${PAD_VISIBLE:-1}"; }
+    rigboard_visible() { echo "${PAD_VISIBLE:-1}"; }; rigboard_unwrap() { :; }
 fi
 
 if [ -z "${SPP_USER:-}" ]; then

@@ -84,7 +84,9 @@ typedef void (*z5_loop_fn)(int);
 static int (*z5_sw_get)(int);
 static int (*z5_sol_assert)(int, int);
 static uint32_t (*z5_nvram_read)(int, int);
+#ifndef CGR_FIXED
 static int (*z5_get_adj_b)(int, uint8_t *);
+#endif
 static uint8_t *(*z5_scores)(void);
 static volatile uint8_t *z5_sys;
 static int (*z5_menu)(void);             /* z5_need_override: the maker's own menu is up */
@@ -110,6 +112,15 @@ static int (*z5_errors)(void);           /* the maker's page of board errors is 
 static uint32_t z5_flip_at, z5_sleep_at, z5_loop_at;
 #endif
 static z5_loop_fn cgr_real;
+#ifdef CGR_FIXED
+/* a build with no names (Cactus Canyon 1.1.7): the title's own list of addresses, each routine with the instruction it
+ * starts with, and ARM code where the named build is Thumb.  It has no sys_get_adj_b: z5_adj_get returns the value. */
+#define CGR_THUMB 0
+static const struct { const char *name; uint32_t at, first; } cgr_fixed[] = CGR_FIXED;
+static int (*z5_adj_get)(int);
+#else
+#define CGR_THUMB 1
+#endif
 static int cgr_ready;                    /* the names are all there: the hook can be taken */
 
 static void cgr_log(const char *line)
@@ -144,7 +155,33 @@ static uint8_t *cgr_exe(size_t *size)
 }
 
 #ifndef __aarch64__
+/* the part of pin's file loaded where address *a* is, or 0 */
+static const Elf32_Phdr *cgr_part(const uint8_t *m, uint32_t a)
+{
+    const Elf32_Phdr *ph = (const Elf32_Phdr *)(m + ((const Elf32_Ehdr *)m)->e_phoff);
+    int i;
+    for (i = 0; i < ((const Elf32_Ehdr *)m)->e_phnum; i++)
+        if (ph[i].p_type == PT_LOAD && a >= ph[i].p_vaddr && a - ph[i].p_vaddr < ph[i].p_memsz) return &ph[i];
+    return 0;
+}
+
 /* a name's address (pin is not position independent: the value is the address; bit 0 is Thumb's own) */
+#ifdef CGR_FIXED
+static uint32_t cgr_sym(const uint8_t *m, const char *want)
+{
+    size_t i;
+    for (i = 0; i < sizeof cgr_fixed / sizeof *cgr_fixed; i++) {
+        uint32_t a = cgr_fixed[i].at;
+        const Elf32_Phdr *p;
+        if (strcmp(cgr_fixed[i].name, want)) continue;
+        if (!(p = cgr_part(m, a))) return 0;
+        if (cgr_fixed[i].first && (a - p->p_vaddr + 4 > p->p_filesz ||
+                                   *(const uint32_t *)(m + p->p_offset + (a - p->p_vaddr)) != cgr_fixed[i].first)) return 0;
+        return a;
+    }
+    return 0;
+}
+#else
 static uint32_t cgr_sym(const uint8_t *m, const char *want)
 {
     const Elf32_Ehdr *eh = (const Elf32_Ehdr *)m;
@@ -162,6 +199,7 @@ static uint32_t cgr_sym(const uint8_t *m, const char *want)
     }
     return 0;
 }
+#endif
 #endif
 
 /* ------------------------------------------------------------------ the rules' clock -- */
@@ -265,8 +303,12 @@ static int prh_players(void) { int n = cgr_players_raw(); return n ? n : 1; }
 static int prh_ball(void) { return cgr_live ? (z5_sys[Z5_BALL] ? z5_sys[Z5_BALL] : 1) : 0; }
 static int prh_balls(void)
 {
+#ifdef CGR_FIXED
+    int n = z5_adj_get(Z5_ADJ_BALLS);
+#else
     uint8_t n = 0;
     z5_get_adj_b(Z5_ADJ_BALLS, &n);
+#endif
     return n >= 1 && n <= 10 ? n : 0;
 }
 static uint64_t prh_score(void) { return (uint64_t)cgr_score_of(cgr_up_raw() - 1); }
@@ -590,15 +632,10 @@ static int cgr_take_frames(void)
 #else
 /* the three pointers side by side in pin's memory: the middle one is always the game's own, the outer two may be
  * a video mode's, which lie outside pin */
-static int cgr_ours(const uint8_t *m, uint32_t a)
+static int cgr_slot(const uint8_t *m, uint32_t v, uint32_t own)
 {
-    const Elf32_Phdr *ph = (const Elf32_Phdr *)(m + ((const Elf32_Ehdr *)m)->e_phoff);
-    int i;
-    for (i = 0; i < ((const Elf32_Ehdr *)m)->e_phnum; i++)
-        if (ph[i].p_type == PT_LOAD && a >= ph[i].p_vaddr && a - ph[i].p_vaddr < ph[i].p_memsz) return 1;
-    return 0;
+    return (v | CGR_THUMB) == own || (v > 0xffff && !cgr_part(m, v));
 }
-static int cgr_slot(const uint8_t *m, uint32_t v, uint32_t own) { return (v | 1) == own || (v > 0xffff && !cgr_ours(m, v)); }
 
 static void cgr_take_hook(void)
 {
@@ -622,7 +659,7 @@ static void cgr_take_hook(void)
         w = (uint32_t *)(uintptr_t)((ph[i].p_vaddr + 3) & ~3u);
         end = (uint32_t *)(uintptr_t)(ph[i].p_vaddr + ph[i].p_memsz - 8);
         for (; w < end && !found; w++)
-            if ((w[1] | 1) == z5_flip_at && cgr_slot(m, w[0], z5_loop_at) && cgr_slot(m, w[2], z5_sleep_at)) found = w;
+            if ((w[1] | CGR_THUMB) == z5_flip_at && cgr_slot(m, w[0], z5_loop_at) && cgr_slot(m, w[2], z5_sleep_at)) found = w;
     }
     munmap(m, size);
     if (!found) return;
@@ -685,7 +722,11 @@ __attribute__((constructor)) static void cgr_init(void)
          CGR_TAKE(z5_sol_assert, int (*)(int, int), "z5_wmsio_sol_assert") &&
          CGR_TAKE(z5_sound_req, int (*)(int), "sys_sound_req") &&
          CGR_TAKE(z5_nvram_read, uint32_t (*)(int, int), "nvram_read") &&
+#ifdef CGR_FIXED
+         CGR_TAKE(z5_adj_get, int (*)(int), "z5_adj_get") &&
+#else
          CGR_TAKE(z5_get_adj_b, int (*)(int, uint8_t *), "sys_get_adj_b") &&
+#endif
          CGR_TAKE(z5_scores, uint8_t *(*)(void), "NVP_get_scores") &&
          CGR_TAKE(z5_sys, volatile uint8_t *, "sys") &&
          CGR_TAKE(z5_swmap, int32_t *, "z5_sw_wms_to_cgc_map") &&
@@ -702,7 +743,7 @@ __attribute__((constructor)) static void cgr_init(void)
         return;
     }
 #ifndef __aarch64__
-    z5_loop_at |= 1; z5_flip_at |= 1; z5_sleep_at |= 1;
+    z5_loop_at |= CGR_THUMB; z5_flip_at |= CGR_THUMB; z5_sleep_at |= CGR_THUMB;
 #endif
 #ifdef __aarch64__
     if (cgr_video) vmc_ped_start(cgr_video, cgr_video_len);

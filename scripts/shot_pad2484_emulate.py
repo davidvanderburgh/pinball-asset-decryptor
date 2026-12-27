@@ -35,7 +35,7 @@ GAMES = [
     ("Tea at Three", "dp", "", "Alice in Wonderland", "Dutch Pinball/AAIW_1.05_full_image.img", "emulate_dp", "img"),
     ("Saucer Season", "cgc", "", "Attack from Mars", "CGC/AttackFromMars100Installer.img", "emulate_cgc", "file"),
     # no emulator runs it: no button
-    ("Encore", "bof", "", "Bon Jovi", "BoF/bon-jovi_2026.10.01.fun", "", ""),
+    ("Encore", "spooky", "", "Total Nuclear Annihilation", "Spooky/tna-gamecode.pkg", "", ""),
 ]
 
 

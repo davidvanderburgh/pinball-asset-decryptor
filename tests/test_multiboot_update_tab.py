@@ -328,6 +328,7 @@ def test_an_update_that_first_mixes_game_versions_asks_and_then_goes_ahead(monke
         t._on_loaded_path = lambda: True
         t._apply_blockers = lambda form, prepare: []
         t.media_dir = lambda: str(tmp_path)
+        t._updated_card = lambda form: t._loaded_card
         t.run_cancelled = lambda: False
         t._ok = t._write = said.append
         t._update_edit_status = lambda: None

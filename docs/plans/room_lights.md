@@ -14,12 +14,31 @@ to how they were at game over. The machine drives them itself, so no computer ha
 - **Tests:** `tests/test_pad2465_room_lights.py`, with `tests/wled_stand_in.py` (a WLED light that behaves like the real
   one; it also runs by itself, for the emulator).
 
-## Another maker
+## The other makers (PAD-2529)
 
-`core/room_lights.offered` asks for `plugins/<maker>/room_lights.py`. Such an adapter needs `load`, `save`, `refusal`
-and `knows_jackpots`, a runtime that includes `room_lights.h` and calls `rl_game`, `rl_multiball`, `rl_shot`, `rl_over`
-and `rl_tick`, and a build that writes `cfg_lines`. Spike 3 has the runtime already (`mode64.so`) and is held back by
-`refusal` until the jackpot signal is measured there.
+Each has `plugins/<maker>/room_lights.py` (`load`, `save`, `wanted`, `refusal`, `moments`, `name`, `goes`; `BY_TITLE`
+when the settings are a title's and not the project's). Their lines go in the feed's `scorefeed.cfg`, and `off` there is
+the feed's alone. A runtime is told `playing` at a game's start, holds multiball until two balls have been out 500 ms and
+drops it 300 ms after one is left, and takes sounds less than 400 ms apart as one jackpot.
+
+| Games | What plays the lights | How it knows a jackpot |
+|---|---|---|
+| Spike 3 | `room_lights.h` in `mode64.so` | the game's audits, else the words on its screen |
+| Jersey Jack, Pinball Brothers | `tools/jjp_emu/jjp_room_lights.h` | the game's own jackpot sounds |
+| Chicago Gaming | the same piece, in `cgc_feed.so` | the game's own counts, read from its memory |
+| American Pinball, Dutch Pinball, Rick and Morty, Alice Cooper | `padlights_proc.py` | the game's own jackpot sounds |
+| Barrels of Fun, Looney Tunes | `pad_lights.gd` | the game's own jackpot sounds |
+| Spooky's Unity games | `PadRoom.cs` | the game's own jackpot sounds |
+
+`core/jackpot_sounds.py` picks those sounds out of a game's own files by name: a jackpot being lit, built up or missed is
+not one. Monster Bash counts no jackpots, so its lights never flash for one.
+
+They cannot go on Spooky's three pinHeck games (the board has no network), Alice in Wonderland (nothing of ours runs in
+it), Pedretti's games (no remote access and no score feed), Spike 1 (no runtime of ours that reaches the network) or a
+game run from ROMs.
+
+A new engine is proven against the one story in `tests/test_pad2529_lights_on_machine.py`; on the emulator with
+`scripts/proof_pad2529_makers.sh` and `proof_pad2529_cgc.py`.
 
 ## Things worth knowing
 

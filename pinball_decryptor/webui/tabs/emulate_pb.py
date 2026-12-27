@@ -170,6 +170,7 @@ class EmulatePBTab(BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService)
         return pb.can_run()
 
     def on_manufacturer(self, mfr):
+        self._pad_sync()
         if getattr(self, "_visible", False):
             self._schedule_poll()
         else:
@@ -184,8 +185,13 @@ class EmulatePBTab(BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService)
             self._footer_now("idle")
         self._poll_on_show()
 
+    def _pad_rig(self):
+        kind = self._poll_kind()
+        return pb, kind, {"kind": kind}
+
     def on_close(self):
         self._stopped = True
+        self._pad_stop()
         self._cancel_poll()
 
     def file_path(self):

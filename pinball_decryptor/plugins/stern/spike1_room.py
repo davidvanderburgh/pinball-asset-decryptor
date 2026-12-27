@@ -16,6 +16,7 @@ from collections import namedtuple
 
 from . import card_size as _cs
 from . import spike1 as S
+from . import spike1_early as E
 from .spike3_room import free_bytes
 
 #: how many of the biggest sounds a refusal names
@@ -86,8 +87,10 @@ def is_other_game(card, assets_dir):
     """Is the card image *card* another game's than the project's? False when it can't be told."""
     from .formats import open_card, spike1_linux_partitions
     try:
+        parts = spike1_linux_partitions(card)
         with open_card(card) as disk:
-            return bool(other_game(assets_dir, S.locate_assets(disk, spike1_linux_partitions(card))[1]))
+            folder = E.KEY if E.on_early(parts) else S.locate_assets(disk, parts)[1]
+            return bool(other_game(assets_dir, folder))
     except Exception:  # noqa: BLE001 - the build's own check says what is wrong
         return False
 
@@ -136,9 +139,14 @@ def check(card, assets_dir, sounds=(), modes=False, at_least=False):
     the project's, or not enough room for *sounds* (:data:`Sound`) and *modes*. Reads directories only, unless the
     sounds could be too much: then the card's own sound list, for what each one really adds."""
     from .formats import open_card, spike1_linux_partitions
+    parts, early = spike1_linux_partitions(card), None
     with open_card(card) as disk:
         try:
-            reader, game_dir, node, _sp, _sn = S.locate_assets(disk, spike1_linux_partitions(card))
+            if E.on_early(parts):               # parity: its sounds are files of their own, not one image.bin
+                early = E.Card(disk, parts)
+                reader, game_dir, node = early.reader, E.KEY, None
+            else:
+                reader, game_dir, node, _sp, _sn = S.locate_assets(disk, parts)
         except S.Spike1Error:
             return ("%s has no Spike 1 game on it that PAD can change. Pick the game's SD card image."
                     % os.path.basename(card))
@@ -150,7 +158,9 @@ def check(card, assets_dir, sounds=(), modes=False, at_least=False):
         if extra + sum(body_bytes(2, S.resampled_len(s.frames, s.rate, S._BASE_RATE)) for s in sounds) <= free:
             return ""
         items = []
-        if sounds:
+        if early:
+            items = E.growth(early, sounds)
+        elif sounds:
             imap = S._FileMap(reader, node)
             items = growth(S.parse_master(S._CardWindow(disk, imap), imap.size), sounds)
     need = extra + sum(n for n, _name in items)

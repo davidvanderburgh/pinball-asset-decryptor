@@ -64,7 +64,7 @@ export default function PageMenu() {
   }
   if (!s.page) {
     return html`<div class="page pm-page">${head}${error}
-      ${s.error ? null : html`<${Empty} icon="list" title="This game has no settings page">Its screen cannot show one. Set the handicaps,
+      ${s.error ? null : html`<${Empty} icon="list" title="This game has no settings page">Set the handicaps,
         difficulty and co-op play on the Play options tab, and they go on with the next update.<//>`}</div>`;
   }
   return html`<div class="page pm-page">${head}${error}

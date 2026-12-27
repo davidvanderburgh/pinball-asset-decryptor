@@ -24,6 +24,7 @@ from pinball_decryptor.webui import rig as _rig
 from . import emulate_core as _stern_emulate
 from ..core import wsl_up as _wsl_up
 from .boot_show import BootShowMixin
+from .gamepad_card import GamepadCardMixin
 from .see_over_game import OverGameMixin
 
 #: The footer ladder the web window starts with (the Stern rig's); a JJP or
@@ -75,7 +76,7 @@ def share_distro(distro):
         return None
 
 
-class RigTabMixin(BootShowMixin, OverGameMixin):
+class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
     """The shared half of the two services.  The host class is a
     :class:`~.tabs.base.TabService` and sets ``LOG_PREFIX``, ``PHASES``,
     ``POLL_*`` and implements ``_rig_ready()``, ``_read_status()`` and
@@ -127,6 +128,28 @@ class RigTabMixin(BootShowMixin, OverGameMixin):
             self.ctx.loop.post(fn, *args)
         except Exception:                              # noqa: BLE001
             pass
+
+    def _after(self, ms, fn, *args):
+        return self.ctx.loop.after(ms, fn, *args)
+
+    def _popen(self, cmd, **kw):
+        if rig_off():
+            raise OSError("the emulator rig is switched off in this session")
+        kw.setdefault("creationflags", _rig.CREATE_FLAGS)
+        return subprocess.Popen(cmd, **kw)
+
+    def _pad_rig(self):
+        """(core module, rig, rig_cmd's own keywords) whose ctl.sh a controller plays through."""
+        raise NotImplementedError
+
+    def _pad_cmd(self):
+        """tools/ap_emu/padstream.sh beside the running game, whichever rig that is."""
+        core, name, kw = self._pad_rig()
+        run = core.rig_cmd_root if getattr(self, "_boxed", False) else core.rig_cmd
+        return run("../ap_emu/padstream.sh", name, **kw)
+
+    def on_hide(self):
+        self._pad_sync()
 
     def _log(self, msg):
         """Log from ANY thread: the line is appended on the UI loop, in the
@@ -257,6 +280,7 @@ class RigTabMixin(BootShowMixin, OverGameMixin):
     def _start_polling(self):
         """The Tk panel's ``build()``: the first poll ``POLL_FIRST_MS`` after
         the tab is built."""
+        self._pad_init()
         self._schedule_poll(self.POLL_FIRST_MS)
 
     def _poll_now(self):
@@ -269,6 +293,7 @@ class RigTabMixin(BootShowMixin, OverGameMixin):
         """The tab came up: a reading older than one busy period is taken
         again at once, so Start / Stop never acts on a state up to
         ``POLL_IDLE_MS`` old (a second launch over a running game)."""
+        self._pad_sync()
         if not self._poll_wanted():
             return
         if not self._busy and \
@@ -339,6 +364,7 @@ class RigTabMixin(BootShowMixin, OverGameMixin):
                 try:
                     self._boot_status(info)
                     self._apply(info)
+                    self._pad_sync()
                 finally:
                     # one bad reading must not end the polling for good
                     self._schedule_poll()

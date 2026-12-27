@@ -198,6 +198,7 @@ class SwitchModel:
         self._injected = set()
         self._pulse_gen = {}
         self._keys_held = set()
+        self._pad_held = set()          # a game controller's (gamepad_inapp.py)
         self._down = set()
         self._seq = 0
         self._ball_state = {}
@@ -312,7 +313,7 @@ class SwitchModel:
                 self._ball_state = self._io.read_ball_state() or \
                     self._ball_state
             made = {i for i, v in enumerate(st.switches) if v}
-            made |= self._injected | self._keys_held
+            made |= self._injected | self._keys_held | self._pad_held
             lamps = {}
             for slot in range(len(st.lamps) // 3):
                 r, g, b = st.lamps[slot * 3:slot * 3 + 3]
@@ -336,7 +337,7 @@ class SwitchModel:
     def _write_injected(self):
         with self._lock:
             self._seq += 1
-            slots, seq = self._injected | self._keys_held, self._seq
+            slots, seq = self._injected | self._keys_held | self._pad_held, self._seq
         self._io.write_injected(slots, seq)
 
     def ball_cmd(self, cmd):
@@ -345,6 +346,21 @@ class SwitchModel:
                           else "could not reach the ball keeper (is the game "
                                "running?)")
         return ok
+
+    # -- a game controller (gamepad_inapp.py, its own thread) --------------
+    def pad_names(self):
+        """([(slot, switch name)], {key: slot}) of this title."""
+        with self._lock:
+            return ([(addr(n, i), str(nm)) for (n, i), nm in sorted(self._names.items())],
+                    {r["keysym"]: r["slot"] for r in self._key_rows if r["slot"] is not None})
+
+    def early(self):
+        return self._era == "early"
+
+    def pad_hold(self, slot, down):
+        with self._lock:
+            (self._pad_held.add if down else self._pad_held.discard)(slot)
+        self._write_injected()
 
     def press_key(self, keysym):
         """KeyPress dispatch; idempotent per held key (auto-repeat)."""

@@ -9,6 +9,8 @@ machine and a Barrels of Fun machine show.  tools/dp_emu/MULTIBOOT.md has the wh
     mkdpmulti.py verify  --zip OUT.zip                                   read it back, check it
     mkdpmulti.py inspect --zip OUT.zip [--json] [--media-out DIR]        the menu it carries
     mkdpmulti.py inject  --zip OUT.zip ...                               a new menu, written over it
+    mkdpmulti.py update  --zip OLD.zip --primary STOCK.zip --extra MOD.zip [--out NEW.zip]
+                                                                         the builds that changed, and the menu
     mkdpmulti.py media   --primary STOCK.zip --extra MOD.zip --out DIR   the menu's pictures
 
 WHAT IT MAKES: ONE TBL update zip, TBL-v<V>.zip, that the machine's own USB update installs
@@ -54,8 +56,10 @@ MODES_RUNTIME = (("padvm_proc.py", "padvm/padvm_proc.py"), ("padmodes_dp.py", "p
                  ("padmodes_proc.py", "spooky_emu/modes/proc/padmodes_proc.py"),
                  ("padvideo_proc.py", "spooky_emu/modes/proc/padvideo_proc.py"),
                  ("padblocks_proc.py", "spooky_emu/modes/proc/padblocks_proc.py"),
+                 ("padcode_proc.py", "spooky_emu/modes/proc/padcode_proc.py"),
                  ("padmix_proc.py", "spooky_emu/modes/proc/padmix_proc.py"),
                  ("padhold_proc.py", "spooky_emu/modes/proc/padhold_proc.py"),
+                 ("padlights_proc.py", "spooky_emu/modes/proc/padlights_proc.py"),
                  ("padapiav.py", "spooky_emu/modes/proc/padapiav.py"))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 LIBPADVM = os.path.join(REPO_ROOT, "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
@@ -67,6 +71,8 @@ for _p in (SPIKE2_EMU, BOF_EMU, REPO_ROOT):
 import mkmulticard as mkc                                           # noqa: E402  the shared pure parts
 from mkmulticard import Refused, say, PROGRESS, check_output_path   # noqa: E402
 import mkbofmulti as bof                                            # noqa: E402  the conf writer
+import packupdate as pu                                             # noqa: E402
+import rawzip                                                       # noqa: E402
 
 TOOL = "mkdpmulti"
 #: build.json's shape; a reader must accept an older (or missing) one.
@@ -142,6 +148,7 @@ def split_list(s):
 class TblZip:
     """One TBL update zip: its <version>/ folder, the versions its delta may be laid over
     (empty = whole), the files and their unpacked size."""
+    kept = None
 
     def __init__(self, path):
         self.path = os.path.abspath(path)
@@ -182,6 +189,33 @@ class TblZip:
     def whole(self):
         return not self.delta
 
+    def files(self):
+        """(name under its folder, the zip's member) of each file and folder"""
+        pre = self.version + "/"
+        for info in self.members:
+            name = info.filename.replace("\\", "/")
+            if name.startswith(pre) and name != pre:
+                yield name[len(pre):], info
+
+    @property
+    def id(self):
+        """What it holds: every file's size and checksum, as the zip's own list has them"""
+        return pu.content_id([(rel, i.file_size, i.CRC) for rel, i in self.files()] + [("version", self.version)])
+
+
+class KeptBuild(TblZip):
+    """A build as a finished multi-boot *path* carries it: *row* is what its build.json says of it"""
+
+    def __init__(self, path, folder, members, row):
+        self.kept, self.path, self.zip, self.folder, self.members = row, row.get("source") or "", path, folder, members
+        self.version, self.delta, self.size = row["game_version"], row.get("delta") or [], row.get("size") or 0
+        self.zsize = sum(i.compress_size for i in members)
+        self.has_start = True
+
+    def files(self):
+        for info in self.members:
+            yield info.filename[len(self.folder):], info
+
 
 def default_v(now=None):
     """'9.' and four digits from the minute it is built: never a Dutch Pinball version,
@@ -209,12 +243,13 @@ def check_v(v, n_builds):
     return v
 
 
-def _inputs(a):
+def _inputs(a, take=None):
+    """*take*: the builds, when an update found them already"""
     if not a.extra:
         raise Refused("a multi-boot needs at least two images: --primary (the stock version) and one --extra")
     if 1 + len(a.extra) > MAX_IMAGES:
         raise Refused("at most %d images in one Big Lebowski multi-boot" % MAX_IMAGES)
-    zs = [TblZip(a.primary)] + [TblZip(e) for e in a.extra]
+    zs = take or [TblZip(a.primary)] + [TblZip(e) for e in a.extra]
     v = check_v(getattr(a, "version", None) or version_of_out(getattr(a, "out", None)) or default_v(),
                 len(zs) - 1)
     for z in zs:
@@ -350,31 +385,23 @@ def _member_mode(info, rel):
     return 0o755 if rel == "start" or rel.endswith(".so") or ".so." in rel else 0o644
 
 
-def _copy_build(zout, z, dest, meter=None):
-    """z's <version>/ folder into the new zip as dest/, member by member"""
-    pre = z.version + "/"
+def _copy_build(zout, z, dest):
+    """z's files into the new zip as dest/, member by member, still compressed"""
     n = 0
-    with zipfile.ZipFile(z.path) as zf:
-        for info in z.members:
-            name = info.filename.replace("\\", "/")
-            if not name.startswith(pre):
-                continue
-            rel = name[len(pre):]
-            if not rel:
-                continue
-            if name.endswith("/"):
+    with zipfile.ZipFile(z.zip if z.kept else z.path) as zf:
+        for rel, info in z.files():
+            if rel.endswith("/"):
                 zout.writestr(_info(dest + rel, 0o755, is_dir=True), b"")
                 continue
-            zi = _info(dest + rel, _member_mode(info, rel))
-            zi.date_time = info.date_time
-            with zf.open(info) as s, zout.open(zi, "w", force_zip64=True) as d:
-                while True:
-                    b = s.read(1 << 20)
-                    if not b:
-                        break
-                    d.write(b)
-                    if meter:
-                        meter(len(b))
+            mode = _member_mode(info, rel)
+            if rawzip.raw(info):
+                rawzip.copy_into(zout, zf, info, dest + rel, mode, check=not z.kept)
+            else:
+                zi = _info(dest + rel, mode)
+                zi.date_time = info.date_time
+                with zf.open(info) as s, zout.open(zi, "w", force_zip64=True) as d:
+                    shutil.copyfileobj(s, d, 1 << 20)
+                PROGRESS.add(info.compress_size)
             n += 1
     return n
 
@@ -468,40 +495,35 @@ def builds_text(zs, v):
     return "\n".join(out) + "\n"
 
 
-def build_zip(a):
-    zs, v = _inputs(a)
-    want = "TBL-v%s.zip" % v
-    out = os.path.abspath(a.out)
-    if os.path.isdir(out):
-        out = os.path.join(out, want)
-    if os.path.basename(out) != want:
-        # the machine's update menu reads the version off the FILE NAME, and the
-        # folder inside must be that version: a zip named otherwise never installs
-        raise Refused("--out %s: the machine's update menu reads the version off the file name, "
-                      "so it must be %s" % (os.path.basename(out), want))
-    out = os.path.abspath(check_output_path(out, [z.path for z in zs], force=a.force))
-    check_selector_dir(a.selector_dir)
-    media = mkc.plan_media(a.media_dir, len(zs)) if a.media_dir else None
-    targets = targets_of(zs, v)
-    tdef = default_titles(zs)
-    conf = conf_from_args(a, targets, media, [t.split("|")[0] for t in tdef], [t.split("|")[1] for t in tdef])
-    manifest = collections.OrderedDict([
-        ("tool", TOOL), ("version", VERSION), ("written", time.strftime("%Y-%m-%dT%H:%M:%S")),
-        ("title", "tbl"), ("multiboot_version", v),
-        ("images", [collections.OrderedDict([
+def _manifest(zs, v):
+    images = []
+    for i, (z, t) in enumerate(zip(zs, targets_of(zs, v))):
+        row = collections.OrderedDict([
             ("index", i), ("folder", t), ("source", z.path), ("game_version", z.version),
             ("delta", z.delta or None), ("size", z.size), ("files", None if i == 0 else "b%d" % i)])
-            for i, (z, t) in enumerate(zip(zs, targets))])])
+        images.append(row)
+        if z.kept:
+            row.update((k, z.kept.get(k)) for k in ("id", "source_id"))
+        else:
+            row["id"], row["source_id"] = z.id, pu.quick_id(z.path)
+    return collections.OrderedDict([
+        ("tool", TOOL), ("version", VERSION), ("written", time.strftime("%Y-%m-%dT%H:%M:%S")),
+        ("title", "tbl"), ("multiboot_version", v), ("images", images)])
+
+
+def _write_zip(out, a, zs, v, conf, media, media_dir, vm_of=None):
+    """The multi-boot, beside *out* and then in its place.  *vm_of*: a multi-boot whose modes it takes over"""
     part = out + ".part"
-    total = sum(z.size for z in zs[1:])
-    PROGRESS.start(max(total, 1), "zip")
+    PROGRESS.start(max(sum(z.zsize for z in zs[1:]), 1), "zip")
     try:
         with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=6) as zout:
             # the menu first: inspect reads it without the rest
-            _write_menu(zout, v, a, conf, builds_text(zs, v), manifest, media, a.media_dir)
+            _write_menu(zout, v, a, conf, builds_text(zs, v), _manifest(zs, v), media, media_dir)
+            if vm_of:
+                _keep_modes(zout, vm_of, v)
             for k, z in enumerate(zs[1:], 1):
-                PROGRESS.step("build %d (%s)" % (k, os.path.basename(z.path)), z.size)
-                n = _copy_build(zout, z, "%s/%s/b%d/" % (v, PAD, k), PROGRESS.add)
+                PROGRESS.step("build %d (%s)" % (k, os.path.basename(z.path)), z.zsize)
+                n = _copy_build(zout, z, "%s/%s/b%d/" % (v, PAD, k))
                 say("image %d: %s (%s), %d files -> %s on the machine, laid over %s"
                     % (k, os.path.basename(z.path), z.version, n, build_folder(v, k),
                        ",".join(z.delta) if z.delta else "nothing (whole)"))
@@ -514,6 +536,49 @@ def build_zip(a):
     if os.path.getsize(out) > FAT32_MAX:
         say("warning: %s is bigger than a FAT32 stick holds in one file (%s)" % (out, _gb(FAT32_MAX)))
     say("on the machine: install it with the service menu's USB update, then select %s in Version Select" % v)
+
+
+def _keep_modes(zout, path, v, sel=("vm/",)):
+    """A finished multi-boot's own folders (its video mode and custom modes: PAD-1677) into the new one"""
+    with zipfile.ZipFile(path) as zin:
+        for info in zin.infolist():
+            old, _, rel = info.filename.partition("/")
+            if not rel.startswith(tuple("%s/%s" % (PAD, s) for s in sel)):
+                continue
+            if rel.endswith("/"):
+                zout.writestr(_info("%s/%s" % (v, rel), 0o777 if "/vm/" in "/" + rel else 0o755, is_dir=True), b"")
+            else:
+                rawzip.copy_into(zout, zin, info, "%s/%s" % (v, rel), _member_mode(info, rel))
+        names, door = set(zout.namelist()), "%s/%s/padvm_py.so" % (v, PAD)
+        for info in zin.infolist():                         # the program that runs them goes with them
+            if info.filename.endswith("/%s/padvm_py.so" % PAD) and door not in names and any(
+                    n.startswith("%s/%s/vm/" % (v, PAD)) for n in names):
+                rawzip.copy_into(zout, zin, info, door, 0o755)
+
+
+def _check_name(out, v):
+    want = "TBL-v%s.zip" % v
+    out = os.path.abspath(out)
+    if os.path.isdir(out):
+        out = os.path.join(out, want)
+    if os.path.basename(out) != want:
+        # the machine's update menu reads the version off the FILE NAME, and the
+        # folder inside must be that version: a zip named otherwise never installs
+        raise Refused("--out %s: the machine's update menu reads the version off the file name, "
+                      "so it must be %s" % (os.path.basename(out), want))
+    return out
+
+
+def build_zip(a):
+    zs, v = _inputs(a)
+    out = _check_name(a.out, v)
+    out = os.path.abspath(check_output_path(out, [z.path for z in zs], force=a.force))
+    check_selector_dir(a.selector_dir)
+    media = mkc.plan_media(a.media_dir, len(zs)) if a.media_dir else None
+    targets = targets_of(zs, v)
+    tdef = default_titles(zs)
+    conf = conf_from_args(a, targets, media, [t.split("|")[0] for t in tdef], [t.split("|")[1] for t in tdef])
+    _write_zip(out, a, zs, v, conf, media, a.media_dir)
     return 0
 
 
@@ -598,7 +663,7 @@ def inspect_zip(path, media_out=None):
         ("countdown_word", conf.get("countdown_word")), ("footer", conf.get("footer")),
         ("volume", conf["volume"]), ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
         ("theme", conf.get("theme")), ("colors", conf.get("colors") or {}), ("switches", conf["switches"]),
-        ("media_files", media_files), ("media", media_man), ("warnings", warnings)])
+        ("trees", pu.trees(build)), ("media_files", media_files), ("media", media_man), ("warnings", warnings)])
     if media_out:
         os.makedirs(media_out, exist_ok=True)
         for n in media_files:
@@ -684,69 +749,18 @@ def inject_zip(a):
     targets = [p for p, _t, _s in old["images"]]
     work = tempfile.mkdtemp(prefix="dpinject.", dir=os.path.dirname(path))
     try:
-        media_dir = a.media_dir
-        if media_dir is None and mkc.MEDIA_MANIFEST in got:
-            media_dir = os.path.join(work, "media_carried")
-            os.makedirs(media_dir)
-            for n, data in got.items():
-                if n.startswith("media/") or n == mkc.MEDIA_MANIFEST:
-                    with open(os.path.join(media_dir, n.split("/", 1)[-1]), "wb") as f:
-                        f.write(data)
-            say("media: the zip's own set is carried through")
-        media = mkc.plan_media(media_dir, len(targets)) if media_dir else None
-        for k in ("timeout", "back_hold", "default", "volume", "heading", "text_size", "counter", "countdown_word",
-                  "theme"):
-            if getattr(a, k, None) is None and old.get(k) is not None:
-                setattr(a, k, old[k])
-        if not a.footer_own and a.footer is None and old.get("footer") is not None:
-            a.footer = old["footer"]
-        if not a.color and old.get("colors"):
-            a.color = ["%s=%s" % kv for kv in old["colors"].items()]
-        if a.subtitles is None:
-            a.subtitles = ";".join(s for _p, _t, s in old["images"])
-        conf = conf_from_args(a, targets, media, [t for _p, t, _s in old["images"]],
-                              [s for _p, _t, s in old["images"]])
-        sel = a.selector_dir
-        if sel:
-            check_selector_dir(sel)
-        else:
-            sel = os.path.join(work, "sel")
-            os.makedirs(sel)
-            for name in SELECTOR_FILES:
-                if name in got:
-                    with open(os.path.join(sel, name), "wb") as f:
-                        f.write(got[name])
-            with zipfile.ZipFile(path) as zf:
-                with open(os.path.join(sel, "padselect.sh"), "wb") as f:
-                    f.write(zf.read(v + "/start"))
-        man = collections.OrderedDict()
-        try:
-            man = json.loads(got.get(mkc.BUILD_MANIFEST, b"{}").decode("utf-8"),
-                             object_pairs_hook=collections.OrderedDict)
-        except ValueError:
-            pass
+        conf, media, media_dir = _carry(a, path, v, got, old, work, targets, [t for _p, t, _s in old["images"]],
+                                        [s for _p, _t, s in old["images"]])
+        man = _build_json(got)
         man["menu_written"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-        b_txt = got.get("builds.txt", b"").decode("utf-8")
-
-        class _A:
-            pass
-        sa = _A()
-        sa.selector_dir = sel
         part = path + ".part"
-        size = os.path.getsize(path)
-        PROGRESS.start(max(size, 1), "inject")
+        PROGRESS.start(max(os.path.getsize(path), 1), "inject")
         try:
-            with zipfile.ZipFile(path) as zin, \
-                    zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zout:
-                _write_menu(zout, v, sa, conf, b_txt, man, media, media_dir)
-                pad = v + "/" + PAD + "/"
-                for info in zin.infolist():
-                    # the builds, and a video mode's folder (PAD-1677): a menu rewrite keeps both
-                    if not re.match(r"^%s(b\d+|vm)/" % re.escape(pad), info.filename):
-                        continue
-                    with zin.open(info) as s, zout.open(info, "w", force_zip64=True) as d:
-                        shutil.copyfileobj(s, d, 1 << 20)
-                    PROGRESS.add(info.compress_size)
+            with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zout:
+                a.video_mode = a.modes = None
+                _write_menu(zout, v, a, conf, got.get("builds.txt", b"").decode("utf-8"), man, media, media_dir)
+                # the builds, and a video mode's folder: a menu rewrite keeps both
+                _keep_modes(zout, path, v, ["vm/"] + ["b%d/" % k for k in range(1, 10)])
             os.replace(part, path)
         finally:
             if os.path.exists(part):
@@ -756,6 +770,116 @@ def inject_zip(a):
         return 0
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _build_json(got):
+    try:
+        return json.loads(got.get(mkc.BUILD_MANIFEST, b"{}").decode("utf-8"),
+                          object_pairs_hook=collections.OrderedDict)
+    except ValueError:
+        return collections.OrderedDict()
+
+
+def _carry(a, path, v, got, old, work, targets, titles, subtitles):
+    """What the flags do not say of the menu, from the finished multi-boot *path*: (conf, media, its folder)"""
+    media_dir = a.media_dir
+    if media_dir is None and mkc.MEDIA_MANIFEST in got and len(targets) == len(old["images"]):
+        media_dir = os.path.join(work, "media_carried")
+        os.makedirs(media_dir)
+        for n, data in got.items():
+            if n.startswith("media/") or n == mkc.MEDIA_MANIFEST:
+                with open(os.path.join(media_dir, n.split("/", 1)[-1]), "wb") as f:
+                    f.write(data)
+        say("media: the zip's own set is carried through")
+    media = mkc.plan_media(media_dir, len(targets)) if media_dir else None
+    for k in ("timeout", "back_hold", "default", "volume", "heading", "text_size", "counter", "countdown_word",
+              "theme"):
+        if getattr(a, k, None) is None and old.get(k) is not None:
+            setattr(a, k, old[k])
+    if not a.footer_own and a.footer is None and old.get("footer") is not None:
+        a.footer = old["footer"]
+    if not a.color and old.get("colors"):
+        a.color = ["%s=%s" % kv for kv in old["colors"].items()]
+    if a.subtitles is None:
+        a.subtitles = ";".join(subtitles)
+    if (a.default or 0) >= len(targets):
+        a.default = 0
+    conf = conf_from_args(a, targets, media, titles, subtitles)
+    if a.selector_dir:
+        check_selector_dir(a.selector_dir)
+    else:
+        a.selector_dir = os.path.join(work, "sel")
+        os.makedirs(a.selector_dir)
+        for name in SELECTOR_FILES:
+            if name in got:
+                with open(os.path.join(a.selector_dir, name), "wb") as f:
+                    f.write(got[name])
+        with zipfile.ZipFile(path) as zf, open(os.path.join(a.selector_dir, "padselect.sh"), "wb") as f:
+            f.write(zf.read(v + "/start"))
+    return conf, media, media_dir
+
+
+# ============================================================================== update
+def update_zip(a):
+    """The builds that changed, and the menu, into the finished multi-boot *a.zip*.  The other builds' files are moved
+    over as they are, so the result is what a new build of the same list would be.  --out gives it another name, and so
+    another version: a machine that has the old one installed offers only a version it has not got.  The new file takes
+    the old one's place either way."""
+    paths = [os.path.abspath(p) for p in [a.primary] + list(a.extra)]
+    path = os.path.abspath(check_output_path(a.zip, paths, must_exist=True))
+    was_v, got, _start, _builds, _names = _menu_of(path)
+    old = parse_conf(got["images.conf"].decode("utf-8", errors="replace"))
+    rows = pu.old_rows(_build_json(got))
+    found = [TblZip(p) if os.path.isfile(p) else None for p in paths]
+    matched = pu.match(rows, paths, [z and z.id for z in found])
+    pads = collections.defaultdict(list)
+    with zipfile.ZipFile(path) as zf:
+        for info in zf.infolist():
+            m = re.match(r"^[^/]+/%s/(b\d+)/." % PAD, info.filename)
+            if m:
+                pads[m.group(1)].append(info)
+    zs = []
+    for i, (p, z, m) in enumerate(zip(paths, found, matched)):
+        if m is not None and i and not pads.get(rows[m].get("files")):
+            m = matched[i] = None                               # not the file its build.json tells of
+        if m is None:
+            zs.append(z or TblZip(p))                           # refuses one that is not there
+            continue
+        row = dict(rows[m], source=p)
+        if z:
+            row["source_id"] = pu.quick_id(p)
+        name = rows[m].get("files")
+        zs.append(KeptBuild(path, "%s/%s/%s/" % (was_v, PAD, name), pads.get(name, []), row))
+    a.out = a.out or path
+    a.version = a.version or version_of_out(a.out) or was_v
+    zs, v = _inputs(a, zs)
+    out = _check_name(a.out, v)
+    if not pu.same_path(out, path):
+        out = os.path.abspath(check_output_path(out, paths, force=a.force))
+    sizes = [0] + [0 if z.kept else z.zsize for z in zs[1:]]
+    sheet = pu.rows_of(paths, matched, len(rows), [0] + [len(z.members) for z in zs[1:]], sizes)
+    peak = sum(z.zsize for z in zs[1:]) + 3_500_000
+    if a.dry_run:
+        pu.print_rows(path, "dp-pack", sheet, peak, pu.no_record(rows))
+        return 0
+    pu.check_expected(a.expect_bytes, sheet)
+    pu.check_room(out, peak)
+    work = tempfile.mkdtemp(prefix="dpupdate.", dir=os.path.dirname(out))
+    try:
+        words = [t.split("|") for t in default_titles(zs)]
+        for i, m in enumerate(matched):
+            if m is not None and m < len(old["images"]):
+                words[i] = old["images"][m][1:3]
+        conf, media, media_dir = _carry(a, path, was_v, got, old, work, targets_of(zs, v), [w[0] for w in words],
+                                        [w[1] for w in words])
+        pu.report_reuse(sum(1 for z in zs[1:] if z.kept), sum(1 for z in zs[1:] if not z.kept))
+        _write_zip(out, a, zs, v, conf, media, media_dir, None if a.video_mode or a.modes else path)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if not pu.same_path(out, path):
+        os.unlink(path)
+        say("%s is now %s" % (os.path.basename(path), os.path.basename(out)))
+    return 0
 
 
 # ============================================================================== media
@@ -853,6 +977,18 @@ def main(argv=None):
             s.add_argument("--force", action="store_true")
             s.add_argument("--workdir")
             s.add_argument("--keep-work", action="store_true")
+    s = sub.add_parser("update")
+    s.add_argument("--zip", "--fun", dest="zip", required=True, help="the finished multi-boot")
+    s.add_argument("--primary", required=True)
+    s.add_argument("--extra", action="append", default=[], metavar="ZIP")
+    s.add_argument("--out", help="its new name, TBL-v<V>.zip: <V> is the version the machine installs it as")
+    s.add_argument("--version", help=argparse.SUPPRESS)
+    s.add_argument("--force", action="store_true")
+    pu.add_update_flags(s)
+    _add_conf_flags(s)
+    s.add_argument("--default-card", type=int)
+    s.add_argument("--workdir")
+    s.add_argument("--cache-dir")
     s = sub.add_parser("inject")
     s.add_argument("--zip", "--fun", dest="zip", required=True)
     _add_conf_flags(s)
@@ -896,6 +1032,8 @@ def main(argv=None):
             return 0
         if a.cmd == "build":
             return build_zip(a)
+        if a.cmd == "update":
+            return update_zip(a)
         if a.cmd == "inject":
             return inject_zip(a)
         if a.cmd == "verify":

@@ -31,7 +31,7 @@ GUIDE = os.path.join(ROOT, "docs", "guide", "manufacturers.md")
 PLATFORMS = [
     ("ap", "", "American Pinball", "American Pinball", ""),
     ("bof", "", "Barrels of Fun", "Barrels of Fun",
-     "Multi-boot is for Labyrinth. Bon Jovi can only be extracted."),
+     "Multi-boot is for Labyrinth. Bon Jovi can be extracted and emulated, but not written."),
     ("capcom", "", "Capcom", "Capcom",
      "Extract saves every sound as a WAV. PinMAME capture records the DMD animations with sound."),
     ("cgc", "", "Chicago Gaming Company", "Chicago Gaming Company",

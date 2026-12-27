@@ -43,7 +43,7 @@ def test_only_spike1_has_the_flag():
 # ---------------------------------------------------------------------------- the ports
 def test_every_port_has_its_examples_and_they_pass_the_check():
     labels = [t["label"] for t in M.titles()]
-    assert len(labels) == 7 and GOT in labels
+    assert len(labels) == 8 and GOT in labels
     for label in labels:
         p = M.load_port(label)
         assert p["engine"] == "padrules" and p["maker"] == "s1m", label
@@ -210,7 +210,7 @@ def test_try_it_plays_the_grown_program_in_the_emulator():
     assert "def launch_file(self, path, pad_overlay" in src
     assert '"S1_PAD_OVERLAY=" + _rig.wsl_path(pad)' in src
     sh = _read("tools", "spike1_emu", "start.sh")
-    assert "S1_PAD_OVERLAY" in sh and "game.stock" in sh and "padvm" in sh
+    assert "S1_PAD_OVERLAY" in sh and '"$S1_EXE.stock"' in sh and "padvm" in sh
 
 
 # ---------------------------------------------------------------------------- the Write

@@ -270,7 +270,7 @@ def test_scorefeed_cfg_live_line(monkeypatch, tmp_path):
     from pinball_decryptor.plugins.stern import mode_write as MW
     from pinball_decryptor.plugins.stern import score_feed as SF
     monkeypatch.setattr(CP, "insider_users", lambda elf: None)
-    monkeypatch.setattr(SF, "players_line", lambda elf: "players 0x00713b94 0x007d116c")
+    monkeypatch.setattr(SF, "players_line", lambda elf, player=0: "players 0x00713b94 0x007d116c")
     assert SF.cfg_text("http://10.0.0.7/", "x", b"elf", only=True, live=True).splitlines()[-3:] == [
         "live", "players 0x00713b94 0x007d116c", "only"]
     assert "live" not in SF.cfg_text("http://10.0.0.7/", "x", b"elf", only=True).split()

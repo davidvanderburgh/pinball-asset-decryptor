@@ -6,6 +6,7 @@
 import { html, PageHead, Card, Button, PathField, Chip, Note, Check, call } from "../core/ui.js";
 import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
+import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
 import { StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
 import { MachineReplay } from "./emulate_mreplay.js";
@@ -48,6 +49,7 @@ export default function EmulateDP() {
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
         ${s.save_states ? html`<${SaveStates} ns="emulate_dp" s=${s} />` : null}
         ${s.mreplay && s.rig_ok ? html`<${MachineReplay} s=${s} ns="emulate_dp" />` : null}
+        <${GamepadCard} ns="emulate_dp" s=${s} />
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns="emulate_dp" s=${s} />

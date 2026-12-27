@@ -6,6 +6,7 @@
 import { html, PageHead, Card, Button, PathField, Chip, Note, Check, Select, Seg, tip, call } from "../core/ui.js";
 import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
+import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
 import { StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
 import { MachineReplay } from "./emulate_mreplay.js";
@@ -64,6 +65,7 @@ export default function EmulateBoF() {
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
         ${s.save_states ? html`<${SaveStates} ns="emulate_bof" s=${s} />` : null}
         ${s.mreplay && s.rig_ok ? html`<${MachineReplay} s=${s} ns="emulate_bof" />` : null}
+        <${GamepadCard} ns="emulate_bof" s=${s} />
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns="emulate_bof" s=${s} />

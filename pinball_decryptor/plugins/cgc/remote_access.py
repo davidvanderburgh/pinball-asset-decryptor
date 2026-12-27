@@ -17,7 +17,7 @@ import shutil
 
 from ...core import card_extras, pad_temp, remote_send_jjp, ssh_cgc
 from ...core.card_extras import ExtrasError
-from . import score_feed
+from . import room_lights, score_feed
 
 #: Room left on the game's partition after PAD's files are on, for the scores and settings the game saves.
 SPARE = 8 << 20
@@ -33,7 +33,8 @@ class RemoteAccessError(Exception):
 def plan(assets_dir):
     """``dict(config, network, feed, buttons)`` of what this project asks for, or None when it asks for nothing (the system then
     stays exactly as the card has it).  *config* is None when remote access was never set, *feed* when the score feed
-    never was; a feed turned off is ``""``, one that is on is its ``scorefeed.cfg``.
+    never was; a feed turned off is ``""``, one that is on is its ``scorefeed.cfg``
+    (PAD-2529: the room lights are in that file too, and are enough to want it).
     *buttons* (PAD-2513) is the remote buttons' tick, None when it was never set."""
     try:
         config = card_extras.configuration(assets_dir)
@@ -49,13 +50,16 @@ def plan(assets_dir):
                 config['public_keys'] = card_extras.validate_keys(config.get('public_keys', ''))
             except ExtrasError as e:
                 raise RemoteAccessError(str(e)) from None
-    network = bool(score_feed.wanted(assets_dir))
+    lights = bool(room_lights.wanted(assets_dir))           # PAD-2529: the same library tells the lights
+    network = lights or bool(score_feed.wanted(assets_dir))
     feed = '' if score_feed.is_set(assets_dir) else None
     if network:
         key = score_feed.project_title(assets_dir)
         if score_feed.title_refusal(key):
-            raise RemoteAccessError("The score feed is on, but this folder has no Chicago Gaming game PAD knows. Turn "
-                                    'the score feed off on the Network tab, or extract the card again.')
+            what = 'room lights' if lights else 'score feed'
+            raise RemoteAccessError('The %s %s on, but this folder has no Chicago Gaming game PAD knows. Turn the %s off '
+                                    'on the Network tab, or extract the card again.'
+                                    % (what, 'are' if lights else 'is', what))
         feed = score_feed.cfg_text(assets_dir, key)
     if config is None and feed is None and buttons is None:
         return None
@@ -70,7 +74,7 @@ def check_root(want, root):
     """Refuse, before anything is written, a game whose system PAD can't start on."""
     if root and asks_for_network(want) and ssh_cgc.system_of(root) is None:
         raise RemoteAccessError(ssh_cgc.REFUSED + ' To build this card, turn Remote access off on the Network tab '
-                                'and the score feed off too.')
+                                'and the score feed and the room lights off too.')
     if root and want and want.get('buttons') and ssh_cgc.buttons_refusal(root):
         raise RemoteAccessError(ssh_cgc.buttons_refusal(root) + ' To build this card, turn Remote buttons off on the '
                                 'Network tab.')
@@ -182,8 +186,19 @@ def _make_room(pipeline, fs, need):
                                 % ((need + SPARE) >> 20, room >> 20))
 
 
-def apply(pipeline, inner_exec, want, game_key, changed, root):
-    """Put what the project asks for on the partition (or take it off), check it, and return the paths written."""
+def modes_wanted(game_key, changed):
+    """Whether the start-up script loads this build's custom modes: None when PAD leaves that script alone for them.
+
+    Pulp Fiction only (PAD-2516): its script is outside the game folder, so no project holds it.  The other titles' is in
+    the project, and mkcgcmodes.py puts the line in there."""
+    return ssh_cgc.MODES_LIB in changed if game_key == 'pulp_fiction' else None
+
+
+def apply(pipeline, inner_exec, want, game_key, changed, root, modes=None):
+    """Put what the project asks for on the partition (or take it off), check it, and return the paths written.
+
+    *want* None: no network settings.  *modes*: :func:`modes_wanted`."""
+    want = want or {'config': None, 'network': None, 'feed': None}
     config, network, feed, buttons = want['config'], want['network'], want['feed'], want.get('buttons')
     check_root(want, root)                              # the build's early check may not know the folder (PAD-2513)
     system = ssh_cgc.system_of(root)
@@ -222,6 +237,12 @@ def apply(pipeline, inner_exec, want, game_key, changed, root):
             if buttons:
                 files = dict(files, **ssh_cgc.buttons_files(root))
                 data['buttons-lib'] = buttons_library()
+        if modes is not None:
+            start = ssh_cgc.start_path(root)
+            had = scripts.get(start) or _script_text(pipeline, fs, inner_exec, changed, root, start)
+            now = ssh_cgc.hook_modes(had, modes, root)
+            if now != had:
+                scripts[start] = now
         if files:
             _make_room(pipeline, fs, sum(len(b) + 8192 for b in data.values()))
         staged = {name: fs.stage('f-' + name, b) for name, b in data.items()}
@@ -231,6 +252,8 @@ def apply(pipeline, inner_exec, want, game_key, changed, root):
                    if _plain(path, metas[path])}
         for i, (path, (mode, uid, gid, text)) in enumerate(sorted(scripts.items())):
             lines += ssh_cgc.write_commands(fs.stage('script-%d' % i, text), path, mode, uid, gid)
+        if not lines:
+            return []
         # rm of what is not there and mkdir of what is complain; _verify decides
         fs.run(lines, write=True)
         _verify(pipeline, fs, files, data, gone, scripts)
@@ -249,6 +272,8 @@ def apply(pipeline, inner_exec, want, game_key, changed, root):
     if 'buttons-lib' in files:
         pipeline._log('Remote buttons on: Back, Minus, Plus and Enter can be pressed from this computer while the coin '
                       'door is open.' + ('' if 'sshd' in files else ' They need Remote access on too.'), 'success')
+    if modes:
+        pipeline._log('Custom modes on: the game loads them each time it starts.', 'success')
     return sorted(files.values()) + sorted(scripts)
 
 

@@ -354,6 +354,7 @@ HOOK void *Mix_LoadWAV_RW(void *src, int freesrc)
     if (role == 1 && !ps_self && c && src && src == ps_rw) {
         ps_load();
         if (PS.on) ps_note(c, ps_path, 0);
+        pbf_wav(c, ps_path);                                      /* PAD-2529 */
     }
     if (src == ps_rw) ps_rw = NULL, ps_path = NULL;
     return c;
@@ -399,6 +400,7 @@ HOOK int Mix_PlayChannelTimed(int ch, void *chunk, int loops, int ticks)
     int k = PS.on && chunk ? ps_of(chunk, 0) : -1, f = k >= 0 ? ps_choose(k) : -1;
     void *ours = f >= 0 ? ps_chunk(f) : NULL;
     int got = real(ch, ours ? ours : chunk, loops, ticks);
+    if (got >= 0) pbf_play(chunk);                                /* PAD-2529 */
     if (got >= 0 && got < 64) {
         if (!ps_real_vol) *(void **)&ps_real_vol = dlsym(RTLD_NEXT, "Mix_Volume");
         if (PS.boost[got] > 0 && ps_real_vol) { PS.boost[got] = 0; ps_level(got); }

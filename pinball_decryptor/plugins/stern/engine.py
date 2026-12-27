@@ -10137,8 +10137,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # whether they go on)
         acc_prof, acc_preset, _acc_spoken, _acc_captions, _acc_on = None, "", False, False, False
         cabs_prof, cabs_shows, _cabs_on = None, [], False
-        if feed_lights:     # PAD-2465
-            log("Room lights: left out of this build: they are for Spike 2 games for now.", "warning")
+        # PAD-2529: the score feed and the room lights are spike3_modes.feed_wanted's and lights_wanted's
         feed_prof, feed_url, feed_lights, _feed_on = None, "", None, False
         stime_lines, stime_prof, _stime_on = [], None, False
         rec_prof, rec_list, _rec_on = None, [], False
@@ -11679,7 +11678,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         play_menu = (_play_times_job(reader, cancel, log)
                      if not _is_spike3(disk_f) and _SvM_f.PLAY_KEY in _SvM_f.on_keys(assets_dir) else None)
         # PAD-2461: RACE YOUR BEST, when ticked and the game's scores and ball can be read
-        # parity: PAD-2461 ships on Spike 2 first; Spike 3's ball in play is not read yet
+        # parity: dispatch, Spike 3's race your best row is written by spike3_write
         race_menu = (_race_best_job(reader, assets_dir, cancel, log)
                      if not _is_spike3(disk_f) and _SvM_f.RACE_KEY in _SvM_f.on_keys(assets_dir) else None)
         # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked

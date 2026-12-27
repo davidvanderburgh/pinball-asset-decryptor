@@ -25,14 +25,25 @@ off::
 
     board http://192.168.1.60:8091/|<board id>|<this machine's key>|<rules>|<machine>|<mode>
 
+PAD-2529: the room lights (the Network tab's Room lights, kept in ``roomlights.json`` beside it), feed or no feed: which
+of the game's sounds say a jackpot was scored, then :func:`..core.room_lights.cfg_lines`::
+
+    jackpot sound <the sound's name>
+    light 1 wled http://192.168.1.50/json/state
+    look 1 multiball 0 {"on":true,...}
+
 What the machine posts is Stern's, field for field, so one server reads every maker's games."""
 import os
 
 from . import mode_boards as _MB
+from ..core import jackpot_sounds as _JS, room_lights as _RL
 from .stern import score_feed as _SF
 
 CFG_NAME = "scorefeed.cfg"
 ONLINE_NAME = "onlinecoop.json"                         # PAD-2137
+LIGHTS_NAME = "roomlights.json"                         # PAD-2529
+#: how the room lights' lines of scorefeed.cfg start
+LIGHT_WORDS = ("light ", "look ", "jackpot ")
 
 
 class ModeFolderFeed:
@@ -42,6 +53,7 @@ class ModeFolderFeed:
     def __init__(self, cm, version):
         self._cm = cm
         self._version = version
+        self.sees_tilt = lambda port: True              # PAD-2529: whether the runtime can tell this title's tilt
 
     def cfg_path(self, label):
         """Where *label*'s ``scorefeed.cfg`` is kept (its mode folder; not made by asking)."""
@@ -205,6 +217,54 @@ class ModeFolderFeed:
         s = self.boards_load(label)
         return _MB.cfg_lines(s, self.boards_modes(label)) if s["boards"] else []
 
+    # ---- PAD-2529: room lights --------------------------------------------------------------------------------
+    def lights_path(self, label):
+        return os.path.join(self._cm().modes_root(), label, LIGHTS_NAME)
+
+    def lights_load(self, label):
+        """*label*'s room lights, cleaned; the defaults when it has none."""
+        import json
+        raw = None
+        if label:
+            try:
+                with open(self.lights_path(label), encoding="utf-8") as f:
+                    raw = json.load(f)
+            except (OSError, ValueError):
+                raw = None
+        return _RL.clean(raw)
+
+    def lights_save(self, label, rec):
+        """Keep *label*'s room lights, then ``scorefeed.cfg`` to match. Returns the settings now kept."""
+        import json
+        rec, path = _RL.clean(rec), self.lights_path(label)
+        if rec != _RL.default():
+            self._cm().title_dir(label)
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(rec, f, indent=2)
+        elif os.path.isfile(path):
+            os.remove(path)
+        r = self.read(label)
+        self.write(label, r["on"], r["url"], r["live"])
+        return rec
+
+    def lights_wanted(self, label):
+        """The settings when *label*'s machine should drive a light, else None."""
+        rec = self.lights_load(label)
+        return rec if _RL.wanted(rec) else None
+
+    def light_moments(self, label):
+        """The moments of a game *label*'s runtime can tell: a jackpot needs a sound of the game's own that says so."""
+        port = self._cm().load_port(label) or {}
+        return tuple(m[0] for m in _RL.MOMENTS if (m[0] != "jackpot" or _JS.pick(port.get("sounds")))
+                     and (m[0] != "tilt" or self.sees_tilt(port)))
+
+    def light_lines(self, label):
+        rec = self.lights_wanted(label)
+        if not rec:
+            return []
+        port = self._cm().load_port(label) or {}
+        return _JS.lines(_JS.pick(port.get("sounds"))) + _RL.cfg_lines(rec, self.light_moments(label))
+
     def cfg_text(self, label, on, url, live):
         """``scorefeed.cfg``: the address, the game's name and port for the reports, ``live``, ``off`` when
         unticked."""
@@ -219,17 +279,18 @@ class ModeFolderFeed:
             return ("# PAD-2137: online co-op - every game goes to the campaign's server (the Network tab's Online "
                     "co-op)\n# own %s\nfeed %s\ntitle %s\nport %s\n" % (own, oc["url"].strip(), title,
                                                                     (" ".join((game, ver)).strip())[:63])
-                    + "".join(ln + "\n" for ln in OC.cfg_lines(oc) + self.board_lines(label)))
+                    + "".join(ln + "\n" for ln in OC.cfg_lines(oc) + self.board_lines(label)
+                              + self.light_lines(label)))
         return ("# PAD-2101: each game's final scores, posted to the owner's own server (the Network tab's Score feed)\n"
                 + ("feed %s\n" % url if url else "") + "title %s\n" % title
                 + "port %s\n" % (" ".join((game, ver)).strip())[:63]
                 + ("live\n" if live else "") + ("" if on else "off\n")
-                + "".join(ln + "\n" for ln in self.board_lines(label)))
+                + "".join(ln + "\n" for ln in self.board_lines(label) + self.light_lines(label)))
 
     def write(self, label, on, url, live):
         path = self.cfg_path(label)
         if not on and not url and not live and not self.online_wanted(label) \
-                and not self.boards_load(label)["boards"]:
+                and not self.boards_load(label)["boards"] and not self.lights_wanted(label):
             if os.path.isfile(path):
                 os.remove(path)
             return
@@ -254,17 +315,20 @@ class ModeFolderFeed:
 
 def refresh_boards(module, label):
     """PAD-2293: the ``board`` lines of *label*'s ``scorefeed.cfg`` again, for the check every build makes first: a mode
-    changed since it joined its board has other rules. *module* is the maker's ``custom_modes`` globals."""
+    changed since it joined its board has other rules. PAD-2529: the room lights' lines too, which name the sounds of
+    the version they were written for. *module* is the maker's ``custom_modes`` globals."""
     from types import SimpleNamespace
     cm = SimpleNamespace(**module)
     f = ModeFolderFeed(lambda: cm, None)
     path = f.cfg_path(label)
-    if not os.path.isfile(f.boards_path(label)) or not os.path.isfile(path):
+    boards, lights = os.path.isfile(f.boards_path(label)), os.path.isfile(f.lights_path(label))
+    if not (boards or lights) or not os.path.isfile(path):
         return
     with open(path, encoding="utf-8", errors="replace") as fh:
         was = fh.read()
-    new = "".join(ln for ln in was.splitlines(True) if not ln.startswith("board ")) + "".join(
-        ln + "\n" for ln in f.board_lines(label))
+    words = (("board ",) if boards else ()) + (LIGHT_WORDS if lights else ())
+    new = "".join(ln for ln in was.splitlines(True) if not ln.startswith(words)) + "".join(
+        ln + "\n" for ln in (f.board_lines(label) if boards else []) + (f.light_lines(label) if lights else []))
     if new != was:
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(new)

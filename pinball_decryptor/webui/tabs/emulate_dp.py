@@ -136,6 +136,7 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
         return dp.can_run()
 
     def on_manufacturer(self, mfr):
+        self._pad_sync()
         if getattr(self, "_visible", False):
             self._schedule_poll()
         else:
@@ -150,8 +151,12 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
             self._footer_now("idle")
         self._poll_on_show()
 
+    def _pad_rig(self):
+        return dp, "dp", {}
+
     def on_close(self):
         self._stopped = True
+        self._pad_stop()
         self._cancel_poll()
 
     def _picked(self):
@@ -280,6 +285,21 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
         return True
 
     launch_file = launch_update             # the Modes tab's Try it calls launch_file
+
+    def launch_modes(self, img, pad_overlay):
+        """Start the rig on the disk image *img* alone with the mode folder *pad_overlay* played in the game
+        (PAD-2516: Alice's Adventures in Wonderland has no update zip to lay over it)."""
+        if not img or self._busy:
+            return False
+        self._pad_overlay = pad_overlay
+        self.dp_emulate_img_var.set(img)
+        self.dp_emulate_zip_var.set("")
+        self._whole_game = img              # the update picked on Select card is not for this start
+        try:
+            self._start_async()
+        finally:
+            self._pad_overlay = ""
+        return True
 
     # ------------------------------------------------------------------
     # the switch window

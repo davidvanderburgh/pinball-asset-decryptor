@@ -113,7 +113,7 @@ def test_godot_and_unity_post_the_contract_fields_in_order():
     ready = gd.split("func _ready()")[1].split("\nfunc ")[0]
     assert ready.index("_feed_join()") < ready.index("_trace_join()")
     assert "Feed.Make(Dir);" in cs.split("public void Load()")[1][:600]
-    assert "Feed.On.GameEnd()" in cs.split("public void OnGameEnd()")[1][:300]
+    assert "Feed.On.GameEnd()" in cs.split("public void OnGameEnd()")[1][:400]
     assert "Feed.On.GameStart()" in cs.split("public void OnNewGame()")[1][:300]
 
 

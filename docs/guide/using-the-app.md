@@ -792,7 +792,7 @@ countdown running. The tab's **?** explains each control.
 - **Switch it on at the machine.** Set PLAY TIMES to On in the operator menu (Off by default). Outside the hours, Start asks for the PIN: the flippers change a digit, Start takes it.
 - **Limit the minutes a day.** Once they are played, a game needs the PIN until the next day. 0 is no limit.
 
-### Race your best (Stern Spike 2)
+### Race your best (Stern Spike 2 and Spike 3)
 
 - **See how you are doing against the machine's best game.** On the Service menu tab, put Race Your Best in the menu, then Write.
 - **Switch it on at the machine.** Set RACE YOUR BEST to On in the operator menu (Off by default). The first game played becomes the best game.
@@ -893,10 +893,12 @@ card image with every change since the extract, from every session.
   It has no key and can't change anything.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
-- **Room lights** (Network tab, Stern Spike 2) makes smart lights in the room follow the game.
+- **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
   The machine tells a WLED light directly, and any other light through Home Assistant.
 - **Room lights setup:** add each light by its address, pick what each moment does, click **Try**, then Write the card.
+  It works on Stern Spike 2 and Spike 3, Jersey Jack, Spooky, Barrels of Fun, American Pinball, Dutch Pinball,
+  Pinball Brothers and Chicago Gaming games. The page says which moments your game can't tell.
 - **Building again** onto this app's own untouched build updates it in
   place, so only what changed is written. This works on Stern Spike 2 and
   Chicago Gaming cards; other games are always built from the original.

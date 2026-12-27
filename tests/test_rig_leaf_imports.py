@@ -140,7 +140,7 @@ def test_staged_multiboot_leaf_modules_are_a_closed_stdlib_only_set(tmp_path):
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(os.path.join(REPO, rel), dst)
 
-    modules = [rel[:-3].replace("/", ".") for rel in D._PACKAGE_FILES]
+    modules = [rel[:-3].replace("/", ".") for rel in D._PACKAGE_FILES if rel.endswith(".py")]
     code = _SANDBOX + "".join("import %s\n" % m for m in modules)
     env = dict(os.environ, PYTHONPATH=str(tmp_path))
     done = subprocess.run([sys.executable, "-c", code], cwd=str(tmp_path),

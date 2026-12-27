@@ -1,0 +1,11 @@
+name = Eat Me
+title = EAT ME
+start = left_loop_rollover
+start_count = 1
+shots = three_target_bank_eat two_target_bank_me
+points = 25000
+seconds = 20
+complete = 5
+complete_points = 300000
+lamps = cat_eye cat_c cat_a cat_t
+lamp_pattern = chase

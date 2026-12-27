@@ -183,7 +183,7 @@ every insert lit live and every switch clickable.
 ### Play with a game controller
 
 Plug in a controller, or turn on a Bluetooth one, and start the emulator. The **Game controller** card says when
-it is found. It works whichever window is in front.
+it is found. It works whichever window is in front, and on every maker's **Emulate** tab.
 
 | On the controller | In the game |
 |---|---|
@@ -199,11 +199,13 @@ it is found. It works whichever window is in front.
 **Change buttons…** opens the list. Pick what each button does, from every shot the running title has. A button's row
 lights while you hold it. **Reset buttons** puts them all back.
 
+An action the running game does not have says "(not on this game)" in the list.
+
 The controller rumbles when a flipper, slingshot, pop bumper or other coil fires, and while the shaker motor runs.
 Untick **Rumble** to stop that. On Windows only Xbox controllers, and ones that act as one, can rumble. Others play
 without it.
 
-This works on Stern Spike 2, on Windows and Linux.
+This works on every maker's **Emulate** tab, on Windows and Linux. Dutch Pinball games do not rumble.
 
 ### Replay a machine game
 

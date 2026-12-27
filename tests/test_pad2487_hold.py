@@ -477,12 +477,19 @@ def _rows(tab, port):
 def test_every_title_offers_the_rows_its_game_can_honour():
     from pinball_decryptor.plugins import game_modes_form as GF
     ours, blind = _tabs()
+    cannot = set()
     for tab in ours:
         for t in tab.titles():
             port = tab.load_port(t["label"])
+            if not GH.offered(port):
+                assert _rows(tab, port) == (), t["label"]
+                cannot.add(port["game"])
+                continue
             whole = t["label"].split("-")[0] in GH.WHOLE
             assert _rows(tab, port) == (GF.KEYS[:1] if whole else GF.KEYS), t["label"]
             assert bool(tab.names_for(port, "held")) != whole, t["label"]
+    # PAD-2516: Alice's modes run on the rules engine, which can't see the game's own; Bon Jovi's songs have to run
+    assert cannot == {"AAIW", "bonjovi"}
     for tab in blind:                                   # these can't see the game's own modes
         for t in tab.titles():
             assert _rows(tab, tab.load_port(t["label"])) == (), t["label"]

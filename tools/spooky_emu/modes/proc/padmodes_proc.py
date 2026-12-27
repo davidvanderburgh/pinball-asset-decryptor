@@ -89,6 +89,21 @@ except (ImportError, ValueError):
             _spec = importlib.util.spec_from_file_location("padblocks_proc", _pb)
             PBK = importlib.util.module_from_spec(_spec)
             _spec.loader.exec_module(PBK)
+try:                                    # PAD-2495: a mode's own code (padcode_proc.py)
+    from . import padcode_proc as CODE
+except (ImportError, ValueError):
+    try:
+        import padcode_proc as CODE
+    except ImportError:
+        _pc = os.path.join(_HERE, "padcode_proc.py")
+        if sys.version_info[0] < 3:
+            import imp
+            CODE = imp.load_source("padcode_proc", _pc)
+        else:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("padcode_proc", _pc)
+            CODE = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(CODE)
 try:                                    # PAD-2367: the game's sounds and the balls (padmix_proc.py)
     from . import padmix_proc as MX
 except (ImportError, ValueError):
@@ -134,6 +149,21 @@ except (ImportError, ValueError):
             _spec = importlib.util.spec_from_file_location("padapiav", _pa)
             AV = importlib.util.module_from_spec(_spec)
             _spec.loader.exec_module(AV)
+try:                                    # PAD-2529: room lights (padlights_proc.py)
+    from . import padlights_proc as RL
+except (ImportError, ValueError):
+    try:
+        import padlights_proc as RL
+    except ImportError:
+        _pl = os.path.join(_HERE, "padlights_proc.py")
+        if sys.version_info[0] < 3:
+            import imp
+            RL = imp.load_source("padlights_proc", _pl)
+        else:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("padlights_proc", _pl)
+            RL = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(RL)
 MX.use(PV)
 PLACES = {"top": 0.04, "middle": 0.36, "bottom": 0.68}
 #: the priority of our mode: above every game mode that may stop a switch (the game's own go
@@ -1118,7 +1148,8 @@ def join(game, mode_dir=None):
     bd = make_boards(mode_dir or MODE_DIR)               # PAD-2293: the mode boards, with a feed or without
     at = load_attract(title, mode_dir or MODE_DIR)       # PAD-2136: the owner's pictures, clips and cards
     _state["lights"] = make_lights(game, mode_dir or MODE_DIR)     # PAD-2139: shows need no PadRuntime
-    if not modes and not port and tr is None and fd is None and bd is None and not at["items"]:
+    rl = join_room(getattr(game, "sound", None), mode_dir or MODE_DIR)        # PAD-2529
+    if not modes and not port and tr is None and fd is None and bd is None and rl is None and not at["items"]:
         if snd_rows_on() or ac_any():                    # PAD-2134, PAD-2138: a folder with only these has the page too
             try:
                 _state["page"] = make_page(game)
@@ -3381,6 +3412,16 @@ def load_modes(game, d):
                     fn, len(b.scripts), len(b.kept), b.ntimers, len(b.files)))
             except Exception as e:
                 log("%s: FAIL - its blocks %s cannot be read: %s" % (fn, os.path.basename(blk), e))
+        code = os.path.basename((cfg.get("code") or "").strip())
+        if code and m.get("blocks") is None:      # PAD-2495: a mode with code of its own, over an empty program
+            try:
+                m["code_run"] = CODE.Code(os.path.join(d, code + ".py"), m, log)
+                m["blocks"] = PBK.Program("", m["name"])
+                log("%s: code %s.py: %s" % (fn, code, " ".join(m["code_run"].has) or "no function this runtime calls"))
+            except (Exception, SystemExit) as e:
+                m.pop("code_run", None)
+                log("%s: FAIL - its code %s.py cannot be read: %s: %s; the mode plays by its form" % (
+                    fn, code, type(e).__name__, e))
         out.append(m)
         log('mode %s "%s": start %s x%d, shots %s, %d points, %s, complete %d (+%d)' % (
             fn, m["name"], " ".join(m["start"]) or "-", m["start_count"], " ".join(m["shots"]) or "-",
@@ -3744,6 +3785,8 @@ def _runtime_class(base):
                                                      "text_only": lambda: unity_client(self.game) is not None}), modes)
             # PAD-2369: a blocks mode's gauge, menu and clip over whatever is drawn, and who has the flippers off
             self.over_layer = self.over_base = self.over_key = None
+            for m in self.blocks.coded:                                # PAD-2495
+                CODE.attach(self.blocks, m)
             self.block_clip = None          # (mode, its layer, when it goes or 0)
             self.flips_off, self.flips_video, self.flips_at = False, False, 0.0
             self.menu_mix = False           # an open menu holds the ball's ejects
@@ -3751,7 +3794,7 @@ def _runtime_class(base):
             if self.blocks.clock is not None:                          # PAD-2392: Try it watches: one clock for all
                 globals()["time"] = self.blocks.clock
             want_all = any("valid_playfield" in m.get("start_on", ()) for m in modes) or any(
-                m["blocks"].any_switch() for m in self.blocks.modes) or IDLE["on"]      # PAD-2164: every switch
+                m["blocks"].any_switch() for m in self.blocks.modes) or IDLE["on"] or self.blocks.coded      # PAD-2164: every switch
             names = list(_switch_names(game).values()) if want_all else []
             for m in modes:
                 for n in (m["start"] + m["shots"] + m.get("combo", []) + m.get("mb_on", []) + m.get("add_ball", []) + m.get("start_at", [])
@@ -4170,7 +4213,9 @@ def _runtime_class(base):
 
         def pad_feed(self, what, player=0, ball=0):
             """PAD-2101: the score feed's view of the game (make_feed), when scorefeed.cfg asks for it."""
-            fd, bd = _state.get("feed"), _state.get("boards")
+            fd, bd, rl = _state.get("feed"), _state.get("boards"), _state.get("room")
+            if rl is not None and what in ("game_start", "game_end"):       # PAD-2529
+                (rl.game if what == "game_start" else rl.over)()
             if fd is None and bd is None:
                 return
             try:
@@ -4218,6 +4263,8 @@ def _runtime_class(base):
                 log("input trace: the ball's end: %s" % traceback.format_exc())
 
         def evt_tilt(self, slam=None):
+            if _state.get("room") is not None:
+                _state["room"].tilt()                       # PAD-2529
             self.pad_stop_all("slam tilt" if slam else "tilt", ball=not slam)
 
         def evt_game_ending(self):
@@ -4377,6 +4424,8 @@ def _runtime_class(base):
                     self.pad_ball_at(sw.name)                          # PAD-2367: a start waiting for a ball here
                     for m in self.pad_modes:
                         if m["running"]:
+                            if self.blocks.shot(m, sw.name) or not m["running"]:      # PAD-2495: its code took it
+                                continue
                             self.pad_running_switch(m, sw.name)
                             value = self.pad_value(m, sw.name)
                             if value is not None:
@@ -4915,7 +4964,7 @@ def _runtime_class(base):
                 self.pad_hold(m)
             self.shown = m
             if m.get("blocks") is not None:
-                self.blocks.any_shot(m)
+                self.blocks.any_shot(m, name)
                 if not m["running"]:
                     return
             if m["complete"] > 0 and m["made"] >= m["complete"]:
@@ -4961,7 +5010,7 @@ def _runtime_class(base):
             if m.get("blocks") is not None:
                 if result is not None:
                     self.blocks.video_done(m, *result)
-                self.blocks.ended(m)
+                self.blocks.ended(m, ow)
             self.pad_board(m, won)
             self.mix.stopped(m)                    # PAD-2367
             self.pad_lamps(m, False)
@@ -5054,6 +5103,8 @@ def _runtime_class(base):
                 if _state.get("feed") is not None:
                     self.pad_feed("tick")
                     self.pad_names(now)                     # PAD-2467
+                if _state.get("room") is not None:
+                    _state["room"].balls(_balls_in_play(self.game))         # PAD-2529
                 if self.voices:
                     self.pad_watch_voices()
                 self.pad_rules(now)
@@ -5096,6 +5147,7 @@ def _runtime_class(base):
                     self.pad_flips()
                     self.pad_draw(timer_only=True)
                 if self.blocks.modes:                 # PAD-2039
+                    self.blocks.paused = bool(IDLE["paused"])
                     self.blocks.tick()
                     self.pad_flips()                                       # PAD-2369
                     if self.block_clip is not None and self.block_clip[2] and now >= self.block_clip[2]:
@@ -7030,6 +7082,33 @@ def online_json(body, campaign, team, machine, key, counts):
             _json_str(campaign), _json_str(team), _json_str(machine), _json_str(key))
     out += ',"counts":{%s}' % ",".join("%s:%d" % (_json_str(k), v) for k, v in counts[:ONLINE_MAX])
     return out + "}"
+
+
+def join_room(snd, mode_dir):
+    """PAD-2529: the room lights scorefeed.cfg asks for (padlights_proc.py), or None.  *snd*: the game's sound
+    controller, whose plays are listened to for the jackpots' sounds."""
+    try:
+        rl = _state["room"] = RL.make(mode_dir, log)
+        if rl is not None and rl.sounds and snd is not None:
+            _hear(snd, rl)
+        return rl
+    except Exception:
+        log("room lights: off - %s" % traceback.format_exc())
+        return None
+
+
+def _hear(snd, rl):
+    def wrapped(f, own):
+        def wrap(*a, **k):
+            for key in (a[own:own + 1] or list(k.values())):
+                rl.sound(key)
+            return f(*a, **k)
+        return wrap
+    for nm in ("play", "play_voice", "play_music"):
+        if nm in getattr(snd, "__dict__", {}):          # its own already (padapiav.py's)
+            setattr(snd, nm, wrapped(getattr(snd, nm), 0))
+        elif hasattr(type(snd), nm):                    # the class: its own calls to itself are heard too
+            setattr(type(snd), nm, wrapped(getattr(type(snd), nm), 1))
 
 
 def make_feed(mode_dir):

@@ -227,3 +227,76 @@ def test_a_lane_switch_that_cannot_be_read_falls_back_to_the_games_own_flags():
     assert "edge64_rec[sw]) return edge64_held((unsigned)sw) > 0" in body
     assert "(level = sw_level(sw)) >= 0) return level" in body
     assert body.rstrip().endswith("return pm_ball_in_shooter_lane();")
+
+
+def test_every_known_title_has_a_port():
+    """PAD-2530: practice and sounds on shots reach every Spike 3 title the app knows, not a list of names."""
+    from pinball_decryptor.plugins.stern.spike3_games import SPIKE3_DB
+    ported = {os.path.basename(p).rsplit("-", 1)[0] for p in PORTS}
+    assert set(SPIKE3_DB) == ported
+
+
+@pytest.mark.parametrize("path", PORTS, ids=lambda p: os.path.basename(p)[:-5])
+def test_every_port_passes_both_gates(path, monkeypatch):
+    """PAD-2530: the app offers practice mode and sounds on shots on each build."""
+    from pinball_decryptor.plugins.stern import clip_variants, mode_project, mode_write, sound_modes, spike3_menu
+    prof = next(p for p in mode_project.profiles().values()
+                if os.path.normcase(os.path.abspath(mode_project.port_path(p)))
+                == os.path.normcase(os.path.abspath(path)))
+    monkeypatch.setattr(clip_variants, "project_title", lambda project, probe=False: prof)
+    monkeypatch.setattr(mode_write, "find_port", lambda p, raw: path)
+    assert spike3_menu.practice_refusal("project", b"") == ""
+    assert sound_modes.shot_refusal(prof) == ""
+    assert sound_modes.game_modes(prof)
+
+
+def test_a_picked_mode_the_player_has_not_lit_can_start():
+    """PAD-2530: START asks the mode "may I start now?" first and gives up silently on a no (twelve of Star Wars
+    2025's modes). Every title whose modes start that way names the question, asked before the running one."""
+    seen = 0
+    for path in PORTS:
+        with open(path, encoding="utf-8") as f:
+            v = dict(re.findall(r"(?m)^value stock_slot_(start|can|running)\s+(\d+)", f.read()))
+        if not v:
+            continue                                               # a plain-C title: a start function of its own
+        seen += 1
+        assert int(v["can"]) == int(v["start"]) - 1 and v["running"] not in (v["can"], v["start"]), path
+    assert seen == 13
+
+
+def test_the_answer_is_given_for_that_one_start_only():
+    src = pathlib.Path(SDK, "pad_mode_runtime.c").read_text(encoding="utf-8")
+    body = src.split("static int s3rule_start(", 1)[1].split("\n}", 1)[0]
+    asked, way = body.index("can)(obj)"), body.index("if (*wiz64_way())")
+    swap, back = body.index("&s3can_vt[2]"), body.index("(unsigned long)obj = vt;")
+    assert asked < way < swap < body.index("f)(obj)", swap) < back        # another mode in the way: no still stands
+
+
+def test_the_question_is_read_from_the_program():
+    """With PAD_S3_PROGRAMS: the reader finds the same three slots every port names."""
+    from pinball_decryptor.plugins.stern import spike3_rules
+    progs = sorted(glob.glob(os.path.join(os.environ.get("PAD_S3_PROGRAMS", "") or "none", "*.game")))
+    pairs = [(g, p) for g in progs for p in PORTS if os.path.basename(p)[:-5] == os.path.basename(g)[:-5]]
+    if not pairs:
+        pytest.skip("no Spike 3 program (PAD_S3_PROGRAMS)")
+    for game, port in pairs:
+        with open(game, "rb") as f:
+            found = spike3_rules.read(f.read())
+        if found is None:
+            continue
+        with open(port, encoding="utf-8") as f:
+            rows = re.findall(r"(?m)^value stock_slot_(?:start|can|running) .*$", f.read())
+        assert rows == spike3_rules.slot_lines(found), port
+
+
+def test_only_the_games_numbered_modes_are_offered():
+    """PAD-2530: Transformers' port listed two base classes (mode number 0) the game never builds, so a practice
+    pick of "Mission" did nothing."""
+    from pinball_decryptor.plugins.stern import game_mode_start as G
+    seen = 0
+    for port in [p for p in PORTS if "transformers_mtmte_le-" in p]:
+        names = {row["label"] for row in G.modes_for_port(port)}
+        assert "Transformers Multiball" in names and "Mission Microbots" in names
+        assert not names & {"Transformers", "Mission"}, port.name
+        seen += 1
+    assert seen

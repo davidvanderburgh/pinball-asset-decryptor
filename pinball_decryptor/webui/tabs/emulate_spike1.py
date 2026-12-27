@@ -33,6 +33,7 @@ from .. import compat
 from ..emulate_jjp_common import (RigTabMixin, audio_ctl_file, rig_off,
                                   windows_python)
 from ..emulate_jjp_spike1view import DisplayFeed, SwitchModel, ViewWindows
+from ..gamepad_inapp import InApp, Spike1Game
 from ..save_slots import SaveSlotsMixin
 from .base import TabService, rpc
 
@@ -151,6 +152,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         return s1.rig_available() and sys.platform == "win32"
 
     def on_manufacturer(self, mfr):
+        self._pad_sync()
         if getattr(self, "_visible", False):
             self._schedule_poll()
         else:
@@ -167,6 +169,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
 
     def on_close(self):
         self._stopped = True
+        self._pad_stop()
         self._cancel_poll()
         self._windows.shutdown()
         self._close_viewers()
@@ -965,6 +968,14 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
             return model.snapshot()
         except Exception:                                  # noqa: BLE001
             return None
+
+    def _pad_open(self):
+        """The app itself writes this rig's switches, so its helper is in the app too."""
+        model, io = self._model, self._io
+        if model is None or io is None:
+            raise OSError("the game is still starting")
+        game = Spike1Game(model, io, lambda: self._model is model and self._last_up)
+        return InApp(game, game)
 
     def _with_model(self, fn, *args):
         model = self._model

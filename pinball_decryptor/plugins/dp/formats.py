@@ -154,6 +154,11 @@ def find_ext_partition(path, sector_size=512):
     return lba * sector_size, sectors * sector_size
 
 
+def names_alice(path):
+    """True if the file's name says Alice's Adventures in Wonderland."""
+    return _filename_hint(path, "aaiw")
+
+
 def is_aaiw_img(path):
     """True if *path* looks like an AAIW Clonezilla installer image.
 

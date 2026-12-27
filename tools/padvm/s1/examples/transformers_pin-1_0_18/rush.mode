@@ -1,0 +1,14 @@
+name = Rush
+title = SHOT RUSH
+start = left_return_lane right_return_lane
+start_count = 2
+shots = left_ramp_made right_ramp spinner
+points = 250000
+seconds = 25
+complete = 4
+complete_points = 2000000
+sound_start = vofx_op_051f_autobots_transform_and_roll_out
+sound_shot = vofx_op_robot_jackpot
+sound_complete = fx_superskillshot
+lamps = spinner shoot_again
+lamp_blink = 4

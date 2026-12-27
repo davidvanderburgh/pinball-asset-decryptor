@@ -21,6 +21,7 @@
 #   s3launch.sh --load SLOT NAME            load save state NAME into the run
 #                                           on rig slot SLOT
 #   s3launch.sh --watch SLOT                which blocks of a Blocks mode run, pause and step
+#   s3launch.sh --pad SLOT                  play the running game with a controller (PAD-2528)
 #   s3launch.sh --slots list|label|delete ...   the Spike 3 save states
 #                                           (Spike 2's slots.sh, on these)
 #
@@ -178,6 +179,12 @@ case "${1:-}" in
         ;;
     --watch)
         exec python3 "$S/blkwatch.py" "${2:?usage: s3launch.sh --watch SLOT}"
+        ;;
+    --pad)
+        # the env the playfield window gets (s3run.sh), so padjoy.py reads this slot's blocks and tables
+        SLOT=${2:?usage: s3launch.sh --pad SLOT}; SD=/var/tmp/pad-s3/slot$SLOT
+        exec env PAD_SLOT="$SLOT" PAD_ROOT="$SD" PAD_TABLES="$SD/tables" PAD_LOGDIR="$SD" PAD_GAME=game \
+            python3 -u "$S/../spike2_emu/padjoy.py"
         ;;
     --slots)
         shift

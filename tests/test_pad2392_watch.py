@@ -199,6 +199,9 @@ class _ProcRun:
     def __init__(self, tmp_path, monkeypatch, port, modes):
         monkeypatch.setenv("PAD_MODES_LOG", str(tmp_path / "m.log"))
         self.pm = pm = T39._load("pad_padmodes_proc_t2392", os.path.join(MODES, "proc", "padmodes_proc.py"))
+        # a watched run swaps padblocks_proc's own time for a WatchClock; that module can be shared with later tests
+        # (its folder is on sys.path), whose clock would then stand still (PAD-2542)
+        monkeypatch.setattr(pm.PBK, "time", pm.PBK.time)
         self.clock = [1000.0]
         monkeypatch.setattr(time, "time", lambda: self.clock[0])
         game = T39._Game(port)

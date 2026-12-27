@@ -29,9 +29,10 @@ static double now_s(void)
     return ts.tv_sec + ts.tv_nsec / 1e9;
 }
 
+static volatile uint8_t g_balls = 1;         /* PAD-2529: balls in play */
 /* pbmodes.h's PM, as much of it as the feed reads */
 static uint8_t g_up, g_scores[4 * 5];
-static struct { volatile uint8_t *player_up, *scores; int bps; } PM = { &g_up, g_scores, 5 };
+static struct { volatile uint8_t *player_up, *scores; int bps; volatile uint8_t *live_balls; } PM = { &g_up, g_scores, 5, &g_balls };
 static struct { int game, players; } CO;                   /* PAD-2137: pbmodes.h's co-op game (none here) */
 static struct { int game; } PR;                            /* PAD-2132: pbmodes.h's practice game (none here) */
 static const char *gt_playing(void) { return NULL; }         /* PAD-2367: pbtypes.h's game type (none here) */
@@ -72,7 +73,13 @@ int main(int argc, char **argv)
             char name[64] = ""; int won = 0; long ms = 0;
             sscanf(ln, "result %d %ld %d %ld %63[^\n]", &p, &v, &won, &ms, name);
             feed_board_result(name, sizeof name, p, v, won, ms, NULL);
-        } else if (sscanf(ln, "sleep %ld", &v) == 1) usleep((useconds_t)v * 1000);
+        } else if (sscanf(ln, "balls %ld", &v) == 1) g_balls = (uint8_t)v;
+        else if (!strncmp(ln, "load ", 5)) {                 /* PAD-2529: load <chunk> <path>, play <chunk> */
+            char path[200] = "";
+            sscanf(ln, "load %ld %199s", &v, path);
+            pbf_wav((void *)(intptr_t)v, path);
+        } else if (sscanf(ln, "play %ld", &v) == 1) pbf_play((void *)(intptr_t)v);
+        else if (sscanf(ln, "sleep %ld", &v) == 1) usleep((useconds_t)v * 1000);
     }
     fclose(f);
     for (int i = 0; i < 400; i++) {

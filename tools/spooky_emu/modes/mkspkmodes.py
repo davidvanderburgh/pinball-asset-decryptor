@@ -58,6 +58,7 @@ scale into title.cfg for the runtime, and points the game would round are refuse
 import difflib
 import argparse
 import collections
+import gzip
 import importlib.util
 import io
 import json
@@ -123,6 +124,17 @@ def _holds():
 
 GH = _holds()
 
+
+def _codemodes():
+    """codemodes.py beside this file (PAD-2495)."""
+    spec = importlib.util.spec_from_file_location("pad_codemodes", os.path.join(HERE, "codemodes.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+CM = _codemodes()
+
 #: the keys PadModes.cs takes, and their kinds (MJ.check_value's)
 KEYS = collections.OrderedDict([
     ("name", "text"), ("title", "text"), ("start", "switches"), ("start_count", "int"),
@@ -183,6 +195,7 @@ KEYS = collections.OrderedDict([
     ("light_shots", "light_shots"),
     # PAD-2487: the game's own modes and multiballs, held off while it runs (game_holds.py)
     ("game_modes", "hold_policy"), ("hold_multiballs", ("yes", "no")), ("allow_game_modes", "held_names"),
+    ("code", "code"),                                # PAD-2495: its own code (codemodes.py: each engine's language)
 ])
 #: where the library is built (core/video_mode/engine/build.py host)
 LIBPADVM = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
@@ -359,9 +372,8 @@ BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version", "trace_maker"
                     "held_multiballs")    # held_*: PAD-2487, saved: PAD-2133, hud_at: PAD-2367
 #: PAD-2367: the JJP keys no other runtime has, each with why: they name parts of JJP's own engine
 JJP_ONLY = {
-    "code": "a mode's own code is C++ for JJP's engine; the Blocks editor makes a mode's rules here",
-    "sound_files": "it lists sounds for a mode's C++ code, and there is none here",
-    "music_files": "it lists music for a mode's C++ code, and there is none here",
+    "sound_files": "it lists sounds for JJP's C++ code; a mode's code here plays a file by its name",
+    "music_files": "it lists music for JJP's C++ code; a mode's code here plays a file by its name",
     "sound_like": "it copies the settings of a sound in JJP's sound list, and this game's sounds have none to copy",
     "music_like": "it copies the settings of a sound in JJP's sound list, and this game's sounds have none to copy",
     "video_hold": "a video mode here holds every ball by itself, so there is no ball device to name",
@@ -466,6 +478,8 @@ def keys_not_here(port):
         out.update(SPIKE2_KEYS)                  # PAD-1508: not in this engine's runtime yet
     if port is not None and engine(port) not in PENALTY_ENGINES:
         out.add("penalty")
+    if port is not None and CM.lang(engine(port)) is None:   # parity: Spike 1, Chicago Gaming and Pedretti: _PR_WHY says why
+        out.add("code")                          # PAD-2495
     if port is not None and engine(port) not in LEVEL_ENGINES:
         out.update(LEVEL_KEYS)                   # PAD-2130
     if port is not None and engine(port) not in COOP_ENGINES:
@@ -543,7 +557,7 @@ _PR_WHY = (
     (("colour_blind",), "its inserts are one color each"),
     (("online", "attract_item", "attract_every", "attract_champions"),
      "its game has no network connection or attract of PAD's"),
-    (("code",), "a code mode needs a game whose runtime runs PAD's blocks"),
+    (("code",), "a mode there follows its form, with nothing for code to call"),
     (("ball_save",), "its program has no ball save that a mode can start"),
     (BIG_KEYS, "a mode there starts from its own switches and ends with its ball, and lights the lamps it names"),
     (("start_on",), "a mode starts from its start switches, as the game's own ball starts are not seen"),
@@ -622,7 +636,9 @@ def _not_here(k, port, v=""):
         if port.get("screen") == "unity_player":
             return ("video_mode is not on %s: its screen is a separate player the game sends commands to, so a "
                     "video mode cannot be drawn on it" % t)
-        return "video_mode is not on %s yet: its runtime does not play video modes" % t
+        if (port or {}).get("game") == "bonjovi":      # PAD-2516
+            return "video_mode is not on %s: its boards fire coils by themselves, so the ball can't be held still" % t
+        return "video_mode is not on %s: its runtime does not play video modes" % t
     if k == "start_hold":
         return ("start_hold is not on %s: holding its Start button does not play a game of a mode "
                 "it can be given; start, start_on, start_after, start_score or start_combo can start "
@@ -1166,10 +1182,12 @@ def check_modes(mode_dir, port=None, blocks=True):
         if blocks:                                     # PB's checker runs its own blocks checks (PAD-2035)
             blocks_check(mode_dir, port, m, problems)  # PAD-2039
         problems.extend(wizard_problems(fn, m, mode_dir, port))                      # PAD-2367
+        code_check(mode_dir, port, m, problems)                                      # PAD-2495
         if blocks:
             problems.extend(ball_problems(fn, m, port))
         if not any(m.get(k) for k in MJ.START_RULES) and (m.get("start_hold") or "").lower() != "yes" \
-                and not (m.get("_blocks") and spk().starts_itself(m["_blocks"])):
+                and not (m.get("_blocks") and spk().starts_itself(m["_blocks"])) \
+                and not (m.get("_code") is not None and CM.starts_itself(m["_code"], CM.lang(engine(port)))):
             problems.append("%s: no start rule (start, start_on, start_after, start_score or start_combo%s): "
                             "the mode would never start" % (fn, "" if "start_all" in keys_not_here(port)
                                                             else ", or start_all"))
@@ -1230,7 +1248,7 @@ def check_modes(mode_dir, port=None, blocks=True):
             if v is not None and v < 0:
                 problems.append("%s: %s must not be below 0" % (fn, k))
         modes.append(m)
-    asked_by_others(modes, problems)
+    asked_by_others(modes, problems, port)
     problems.extend(MJ.start_needs_problems(modes))
     problems.extend(MJ.inside_problems(modes))
     problems.extend(MJ.game_type_problems(modes, any_game=True))                                    # PAD-2367
@@ -1265,6 +1283,10 @@ def blocks_names(port, mode_dir=None):
     if mode_dir and os.path.isdir(mode_dir):
         files = sorted(f for f in os.listdir(mode_dir) if os.path.isfile(os.path.join(mode_dir, f)))
     port = port or {}
+    if engine(port) == "freewpc":                    # PAD-2495: a Pinball Brothers port lists them by number
+        return {"switches": list(port.get("switch_ids") or ()), "lamps": list(port.get("lamp_ids") or ()),
+                "sound": list(port.get("sound_ids") or ()), "coil_pulse": list(port.get("coil_ids") or ()), "files": files,
+                "modes": sorted(f[:-5] for f in files if f.endswith(".mode")) if files is not None else None}
     return {"switches": list(port.get("switches") or ()), "lamps": [token(n) for n in port.get("lamps") or ()],
             "sound": list(port.get("sounds") or ()),
             "coil_pulse": [token(n) for n in list(port.get("coils") or ()) + list(port.get("coil_holds") or ())],
@@ -1290,9 +1312,23 @@ def blocks_check(mode_dir, port, m, problems):
     problems.extend(blocks_settings_problems(m))                 # PAD-2367
 
 
-def asked_by_others(modes, problems):
-    """PAD-2240: a mode another of the modes' blocks starts needs no start rule of its own."""
+def code_check(mode_dir, port, m, problems):
+    """PAD-2495: a mode with code of its own gets its source (``m["_code"]``) and its checks."""
+    lg = CM.lang(engine(port))
+    if not m.get("code") or lg is None:
+        return
+    if m.get("_blocks") or os.path.isfile(blocks_path(mode_dir, m["file"])):
+        problems.append("%s: it has blocks and code = %s; a mode is made of one of them" % (m["file"], m["code"]))
+        return
+    m["_code"] = CM.source(mode_dir, m["code"], lg)
+    problems.extend(CM.problems(mode_dir, m["file"], m["code"], lg, blocks_names(port, mode_dir),
+                                (port or {}).get("title", "this game")))
+
+
+def asked_by_others(modes, problems, port=None):
+    """PAD-2240: a mode another of the modes' blocks (PAD-2495: or code) starts needs no start rule of its own."""
     asked = {s for m in modes if m.get("_blocks") for s in spk().modes_started(m["_blocks"])}
+    asked |= {s for m in modes if m.get("_code") for s in CM.used(m["_code"], CM.lang(engine(port))).get("modes", ())}
     problems[:] = [x for x in problems if not any(x.startswith("%s.mode: no start rule" % s) for s in asked)]
 
 
@@ -1335,7 +1371,9 @@ def saved_lines(modes, port):
     on the machine; none on pinHeck, which has no settings page and no storage."""
     if engine(port) not in spk().SAVED_ENGINES:          # parity: pinHeck's board has no file system or page
         return []
-    return ["saved = 1"] if any(m.get("_blocks") and spk().uses_saved(m["_blocks"]) for m in modes or ()) else []
+    return ["saved = 1"] if any(m.get("_blocks") and spk().uses_saved(m["_blocks"]) or
+                                  m.get("_code") and CM.uses_saved(m["_code"], CM.lang(engine(port)))
+                                  for m in modes or ()) else []
 
 
 def video_files(mode_dir, slug):
@@ -1452,12 +1490,16 @@ def pad_files(mode_dir, port, watch=None):
         if any(m.get("video_mode") for m in modes):    # PAD-1675: the play
             out.append(("pad_video.gd", os.path.join(GODOT, "pad_video.gd"), 0o644))
         # PAD-2039: the blocks interpreter, loaded beside a .blk; PAD-2493: its menu is also the list modes are picked from
-        if any(m.get("_blocks") or MJ.TIES.is_select(m) for m in modes):
+        if any(m.get("_blocks") or m.get("code") or MJ.TIES.is_select(m) for m in modes):
             out.append(("pad_blocks.gd", os.path.join(GODOT, "pad_blocks.gd"), 0o644))
+        if any(m.get("code") for m in modes):          # PAD-2495: a mode's own code, over the blocks' player
+            out.append(("pad_code.gd", os.path.join(GODOT, "pad_code.gd"), 0o644))
         if os.path.isfile(os.path.join(mode_dir, LIGHTS_FILE)):      # PAD-2358: light shows
             out.append(("lightshow.gd", os.path.join(GODOT, "lightshow.gd"), 0o644))
         if GH.offered(port):                           # PAD-2487: the game's own modes held off
             out.append(("pad_hold.gd", os.path.join(GODOT, "pad_hold.gd"), 0o644))
+        if os.path.isfile(os.path.join(mode_dir, FEED_CFG)):      # PAD-2529: room lights, whose lines are in that file
+            out.append(("pad_lights.gd", os.path.join(GODOT, "pad_lights.gd"), 0o644))
         if stock_files(mode_dir, port):                # PAD-2368: the game's own modes, changed
             out += [("pad_stock.gd", os.path.join(GODOT, "pad_stock.gd"), 0o644),
                     ("stock.json", json.dumps(stock_wraps(mode_dir, port), indent=1).encode("utf-8"), 0o644)]
@@ -1468,6 +1510,8 @@ def pad_files(mode_dir, port, watch=None):
                ("padblocks_proc.py", os.path.join(PROC, "padblocks_proc.py"), 0o644),   # PAD-2039: blocks
                ("padmix_proc.py", os.path.join(PROC, "padmix_proc.py"), 0o644),         # PAD-2367: sounds and balls
                ("padhold_proc.py", os.path.join(PROC, "padhold_proc.py"), 0o644),       # PAD-2487: the game's modes held off
+               ("padcode_proc.py", os.path.join(PROC, "padcode_proc.py"), 0o644),       # PAD-2495: a mode's own code
+               ("padlights_proc.py", os.path.join(PROC, "padlights_proc.py"), 0o644),   # PAD-2529: room lights
                ("padapiav.py", os.path.join(PROC, "padapiav.py"), 0o644),               # PAD-2375: apiav's screen
                # PAD-1796: the health counts and crash record, the other makers' Python games' own
                ("padvm_proc.py", os.path.join(PADVM, "padvm_proc.py"), 0o644),
@@ -1499,6 +1543,12 @@ def pad_files(mode_dir, port, watch=None):
                         spk().blk_text(m["_blocks"], port, spk().mode_slug(m["file"]),
                                        _watched(watch, m, port)).encode("utf-8"), 0o644))
             for n in spk().files_used(m["_blocks"]):
+                if n not in sent and os.path.isfile(os.path.join(mode_dir, n)):
+                    sent.add(n)
+                    out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
+        if m.get("code"):                              # PAD-2495: its code and the files that names
+            lg = CM.lang(engine(port))
+            for n in [os.path.basename(CM.built_path(mode_dir, m["code"], lg))] + CM.used(m.get("_code"), lg).get("files", []):
                 if n not in sent and os.path.isfile(os.path.join(mode_dir, n)):
                     sent.add(n)
                     out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
@@ -1623,6 +1673,14 @@ def build_prg_of(prg, modes, port, mode_dir=None, watch=None):
             m["_blk"] = spk().blk_text(m["_blocks"], port, spk().mode_slug(m.get("file")), key)
             if key:
                 watch.slots[modes.index(m)] = key
+        elif m.get("code"):                             # PAD-2495: its code goes into the program with it
+            try:
+                with open(CM.built_path(mode_dir or "", m["code"], CM.lang("pinheck")), "rb") as f:
+                    m["_obj"] = f.read()
+            except OSError:
+                raise Refused("%s: %s.c is not built yet" % (m["file"], m["code"]))
+            m["_blk"] = ph().code_blk(port)
+            m["_hears"] = "game_sounds" in (m.get("_code") or "game_sounds")
     sounds = _sounds_cfg(mode_dir)
     title = None
     if sounds is not None:
@@ -1899,7 +1957,8 @@ def build(stock, mode_dir, out, port, log=print, progress=None, cancelled=lambda
         src_path = unwrap(stock, tmp_in, port, log)
         total = os.path.getsize(src_path)
         gz = _gzipped(src_path)
-        with open(src_path, "rb") as raw, tarfile.open(fileobj=raw, mode="r|gz" if gz else "r|") as src, \
+        # gzip.open, not tarfile's "r|gz", which stops at the first gzip piece: a multi-boot has several
+        with (gzip.open if gz else open)(src_path, "rb") as raw, tarfile.open(fileobj=raw, mode="r|") as src, \
                 (tarfile.open(tmp_tar, mode="w:gz", compresslevel=1, format=tarfile.GNU_FORMAT) if gz
                  else tarfile.open(tmp_tar, mode="w", format=tarfile.GNU_FORMAT)) as dst:
             last = 0

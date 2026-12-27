@@ -117,7 +117,8 @@ class SpookyManufacturer(Manufacturer):
         # the pinHeck games cannot run a menu (MULTIBOOT.md).
         multiboot=True,
         # Custom modes (PAD-1417): the Modes tab's Spooky editor - mode files PAD's runtime
-        # runs inside the Unity titles (tools/spooky_emu/modes), built into the update.
+        # runs inside the Unity, Godot, P-ROC and pinHeck titles (tools/spooky_emu/modes), built into the
+        # update.  Not Total Nuclear Annihilation or America's Most Haunted (custom_modes.NO_MODES).
         spooky_modes=True,
         # Default Settings tab (PAD-2140): Rick and Morty and Alice Cooper keep
         # their factory settings and high-score names in SkeletonGame's YAML

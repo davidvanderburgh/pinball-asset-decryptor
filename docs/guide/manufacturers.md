@@ -58,15 +58,16 @@ and [Multi-boot cards](multi-boot.md).
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
   GDRE Tools included. The app reads it natively.
-- **Emulate BoF** plays Dune, Winchester or Labyrinth on this PC, with the
+- **Emulate BoF** plays Dune, Winchester, Labyrinth or Bon Jovi on this PC, with the
   cabinet switches in their own window. On a Mac it runs in a container: see
   [On a Mac](emulate.md#on-a-mac).
 - **Default Settings** changes what a fresh machine starts with, such as
   free play, balls per game and the high-score names, for Labyrinth, Dune
   and Winchester. Bon Jovi's can be read but not changed.
-- **Custom modes** you make on the Modes tab go on the machine. For Dune and
-  Winchester, Write puts them into the update and you install it from a USB
-  stick as usual. For Labyrinth, they go on with a Multi-boot card.
+- **Custom modes** you make on the Modes tab go on Dune and Winchester through
+  Write: install its update from a USB stick as usual. For Labyrinth, they go
+  on with a Multi-boot card. For Bon Jovi, **Try it** plays them in the
+  emulator only.
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
 - **Multi-boot** (Labyrinth): the stock `.fun` and other builds become one
@@ -74,9 +75,9 @@ and [Multi-boot cards](multi-boot.md).
 - **Practice and accessibility:** hold both flipper buttons in attract to play one
   mode as a practice game. Color-blind insert colors and spoken scores are set up
   on the Modes tab, with their rows on the game's settings page.
-- **Bon Jovi is extract-only for now.** Its `.fun` is a vendor-signed disk
-  image, so the app can read every asset but can't build an update or
-  emulate it yet. Image Info says how an owner could help; notes in
+- **Bon Jovi can't be written yet.** Its `.fun` is a vendor-signed disk
+  image, so the app can read every asset and emulate the game, but can't
+  build an update. Image Info says how an owner could help; notes in
   [docs/plans/bonjovi.md](../../docs/plans/bonjovi.md).
 
 ### What Extract does
@@ -243,12 +244,14 @@ per scene.
   with an optional dot-matrix look, and re-encodes back into `.cdmd`.
 - **Alice:** the game disk is rebuilt from the Clonezilla image, with no
   WSL needed. An option converts its ProRes `.mov` videos to H.264 MP4.
+- **Alice's updates:** Write builds a USB update with your changed files
+  and custom modes. To replace a video, extract without the MP4 option.
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
 - **Network (The Big Lebowski):** with Remote access on, the update you
   build lets this PC log in to the machine, Send it later updates and
-  look after its settings and logs. Alice can't take it: it has no update
-  to carry it.
+  look after its settings and logs. Alice can't take it: PAD has no server
+  made for its system.
 - **Practice and accessibility:** hold both flipper buttons in attract to play one
   mode as a practice game. Color-blind insert colors and spoken scores are set up
   on the Modes tab, with their rows on the game's settings page.
@@ -435,9 +438,11 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 - **pinHeck-built games** (Rob Zombie, America's Most Haunted, Domino's,
   Jetsons) install from a freshly formatted SD card, not a USB drive: copy
   every file onto the empty card, never replace single files.
-- **America's Most Haunted** can't run: its update carries only the
-  display card, not the game program.
-- **Total Nuclear Annihilation** can't be decrypted: its key is unknown.
+- **America's Most Haunted** can't be emulated or take custom modes: its game
+  program is inside the machine's board, and the SD card holds only pictures
+  and sounds.
+- **Total Nuclear Annihilation** can't be extracted, emulated or take custom
+  modes: its updates are locked with a key PAD doesn't have.
 
 ## Stern Pinball (Spike 2)
 
@@ -561,7 +566,7 @@ then work much as they do on Spike 2.
 
 ## Stern Pinball (Spike 1)
 
-- **Games:** 6 (WWE WrestleMania, KISS, Whoa Nellie!, Game of Thrones, Spider-Man VE, Ghostbusters)
+- **Games:** 7 (WWE WrestleMania, KISS, Whoa Nellie!, Game of Thrones, Spider-Man VE, Ghostbusters)
 - **Reads:** Stern's update `.iso` (a raw MBR SD-card image), or a card dump (`.img`/`.bin`/`.raw`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
   Map, Write, Mod Pack, Partition Explorer, Default Settings, Compare,

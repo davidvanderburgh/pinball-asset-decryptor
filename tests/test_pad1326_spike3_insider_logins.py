@@ -476,7 +476,7 @@ def test_every_early_return_of_the_spike3_plan_knows_coop_and_handicaps():
                             "spike3_modes.py"), encoding="utf-8").read()
     body = src[src.index("def plan(project, reader, scratch"):]
     body = body[:body.index("\ndef ", 10)]
-    checks = re.findall(r"if \(?not modes and not code and not feed and not slots[^:]*:", body, re.S)
+    checks = re.findall(r"if \(?not modes and not code and not feed and not lights and not slots[^:]*:", body, re.S)
     assert len(checks) == 4
     for c in checks:
         assert "coop_prof is None" in c and "hand_prof is None" in c, c

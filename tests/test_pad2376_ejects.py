@@ -72,6 +72,28 @@ def test_both_boards_count_the_games_ejects():
         assert "self.ejects += 1" in text and 'words[0] == "ejects"' in text, rel
 
 
+def test_a_network_boards_eject_counts_too(tmp_path):
+    """Bon Jovi's boards are on a network (PAD-2516): its trough coil counts as a serial board's does."""
+    import io
+    import json
+    bof = os.path.join(os.path.dirname(HERE), "tools", "bof_emu")
+    sys.path.insert(0, bof)
+    try:
+        import bofhw
+        import bofnet
+    finally:
+        sys.path.remove(bof)
+    with open(os.path.join(bof, "profiles", "bonjovi.json"), encoding="utf-8") as f:
+        profile = json.load(f)
+    emu = bofhw.Emulator(str(tmp_path), profile, io.StringIO())
+    emu.set_replay(True)
+    net = bofnet.NetBoards(emu, "127.77.9.")
+    before = emu.in_trough
+    net.fired(profile["trough_eject_driver"], 0, "fired")
+    net.fired(profile["launch_driver"], 0, "fired")
+    assert emu.ejects == 1 and emu.in_trough == before      # counted; the record moves the ball
+
+
 class _Board:
     """A board whose game reads its switches only every so often: here when the test says so."""
 

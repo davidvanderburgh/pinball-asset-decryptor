@@ -58,3 +58,10 @@ update that is a multi-boot already, a damaged or foreign file, more than seven 
 
 On, wired, when the machine has `/game/.network`: `xinitrc` runs `netup` before it starts the launcher. Without that
 file the machine has no network with a single game either. Read from the machine's own start-up scripts.
+
+## Changing a finished multi-boot (PAD-2524)
+
+`mkapmulti.py update` takes `build`'s flags on a finished file. An unchanged game's packed pieces are copied
+from the old file, even when its own file is gone. A changed game needs the first game's own file,
+and a changed first game needs every game's. The new file is written beside the old one and
+replaces it at the end. `--dry-run` lists what would be written.

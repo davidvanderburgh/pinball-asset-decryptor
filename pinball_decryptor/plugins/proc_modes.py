@@ -11,8 +11,13 @@ module is Spooky's tab module (plugins/spooky/custom_modes.py) run on those game
 * a mode folder per title in the app's settings folder (``ap_modes`` / ``dp_modes``), seeded from
   ``tools/proc_modes/examples/<label>``;
 * the stock update in the maker's image library, the build (mkprocmodes.build) and the Try it folder.
+
+Alice's Adventures in Wonderland (PAD-2516) is Dutch Pinball's too, but a native program: its modes run on the rules
+engine (tools/padvm/padrules.h).  ``maker("dp")`` lists it beside The Big Lebowski and hands every call about it to
+padrules_modes' module for it (:func:`_join`).
 """
 import importlib.util
+import inspect
 import os
 import re
 
@@ -42,6 +47,8 @@ def maker(key):
     if key not in _MODS:
         mod = copy_of(_SM, "%s._proc_%s" % (_SM.__package__, key))
         _adapt(mod, key)
+        if key == "dp":
+            _join(mod)
         _MODS[key] = mod
     return _MODS[key]
 
@@ -193,6 +200,84 @@ def _adapt(M, key):
                      ("loads_how", loads_how),
                      ("label_for_extract", label_for_extract), ("default_out", default_out)):
         setattr(M, name, fn)
+
+
+def rules_title(key, label):
+    """Whether *label* is a title of *key*'s page whose modes run on the rules engine (Alice's on Dutch Pinball's):
+    its modes go in by the Write tab, from the project."""
+    return key == "dp" and bool(label) and label in _alice().ports()
+
+
+def _alice():
+    """The builder of Alice's Adventures in Wonderland (tools/dp_emu/modes/mkaaiwmodes.py)."""
+    from . import padrules_modes
+    return padrules_modes.maker("aaiw").mk()
+
+
+def _join(M):
+    """Dutch Pinball's module *M* with Alice's Adventures in Wonderland beside The Big Lebowski: a call about one of
+    its titles, or with its port, goes to that game's own module."""
+    from . import padrules_modes
+    A = padrules_modes.maker("aaiw")
+
+    def dispatch(fn, other, first):
+        def call(*a, **kw):
+            what = a[0] if a else kw.get(first)
+            hers = (what or {}).get("engine") == "padrules" if first == "port" else rules_title("dp", what)
+            return (other if hers else fn)(*a, **kw)
+        call.__name__, call.__doc__ = fn.__name__, fn.__doc__
+        return call
+
+    for name, fn in list(vars(M).items()):
+        if not inspect.isfunction(fn) or not callable(getattr(A, name, None)):
+            continue
+        first = next(iter(inspect.signature(fn).parameters), "")
+        if first in ("label", "port"):
+            setattr(M, name, dispatch(fn, getattr(A, name), first))
+
+    lebowski, by_name, by_card, by_project, stock = (M.titles, M.label_for_name, M.label_for_card, M.label_for_extract,
+                                                     M.default_out)
+
+    def titles():
+        return lebowski() + A.titles()
+
+    def label_for_name(path):
+        if (path or "").lower().endswith(".img"):           # Alice's installer image: the only .img of this maker
+            from .dp.formats import names_alice
+            return _alice().LABEL if names_alice(path) else ""
+        return by_name(path)
+
+    def label_for_card(path):
+        """A Lebowski update, Alice's installer image or an Alice project folder."""
+        path = (path or "").strip()
+        if path and os.path.isdir(path):
+            return _alice().label_for_extract(path)
+        if path.lower().endswith(".img") and os.path.isfile(path):
+            from .dp.formats import detect_game
+            return _alice().LABEL if detect_game(path) == "aaiw" else ""
+        return by_card(path)
+
+    def label_for_extract(folder, meta=None):
+        return _alice().label_for_extract(folder) or by_project(folder, meta)
+
+    def default_out(path, folder):
+        return "" if rules_title("dp", label_for_card(path)) else stock(path, folder)
+
+    either = M.has_access
+
+    def has_access(label):
+        """Whether the color blind colors or spoken scores work with no mode on the machine. On Alice's they are
+        part of the modes' library."""
+        return not rules_title("dp", label) and either(label)
+
+    def route(label):
+        """How Write puts this title's modes on the machine (core/staged_modes.goes): Alice's update carries them,
+        Lebowski's cannot and they go as a folder on the Multi-boot card."""
+        return "update" if rules_title("dp", label) else "folder"
+
+    M.rules_mk = _alice
+    for fn in (titles, label_for_name, label_for_card, label_for_extract, default_out, has_access, route):
+        setattr(M, fn.__name__, fn)
 
 
 def _short(port):

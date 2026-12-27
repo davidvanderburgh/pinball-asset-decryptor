@@ -246,8 +246,7 @@ def test_the_plan_names_a_title_for_quiet_hours_alone(monkeypatch):
 def test_the_tab_offers_it_on_spike_3():
     from pinball_decryptor.webui.tabs import svcmenu
     src = inspect.getsource(svcmenu)
-    before = src.split('note="Spike 2 cards only."')[:-1]            # PAD-2461: RACE YOUR BEST alone says so
-    assert all("elif key == SM.RACE_KEY and spike3:" in b[-120:] for b in before)
+    assert 'note="Spike 2 cards only."' not in src                   # PAD-2531: RACE YOUR BEST was the last to say so
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "svcmenu.js"),
               encoding="utf-8").read()
     assert js.count("<${QuietTimes}") == 2                           # the map's tile, and the list a Spike 3 game shows

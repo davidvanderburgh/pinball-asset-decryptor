@@ -10,6 +10,7 @@ A game comes as its update zip (``Jetsons_Code.zip``, ``DOM_v6.zip``,
 ``rzupdate_V26.zip``: a PRG and the SD card's DMD/ and SFX/) or as the PRG
 in an unpacked card folder. A zip is unpacked once into ``cache_dir``.
 """
+import collections
 import os
 import queue
 import threading
@@ -94,6 +95,7 @@ class Machine:
         self.paused = False
         self.error = None
         self.fired = []                     # (millis, coil name), newest last
+        self.hits = collections.deque(maxlen=40)    # the same names, for whoever takes them (window.py)
         self.held = set()
         self._started_at = None
         self.speed = 0.0
@@ -123,6 +125,7 @@ class Machine:
                 for m, n in by_port[port]:
                     if rose & m:
                         self.fired.append((self.pic.millis, n))
+                        self.hits.append(n)
                 del self.fired[:-40]
         self.pic.watch(by_port, lat)
         self.thread = threading.Thread(target=self._run, name="pinheck-cpu", daemon=True)

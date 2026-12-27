@@ -164,6 +164,15 @@ def pack_folder(mod, label, scratch, log=None):
     return out
 
 
+def _feed_said(path):
+    """What a ``scorefeed.cfg`` is there for: the score feed, the room lights (PAD-2529), or both."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        lines = f.read().splitlines()
+    lights = any(ln.startswith("light ") for ln in lines)
+    feed = not lights or any(ln.startswith(("feed ", "board ")) for ln in lines)
+    return (["the score feed"] if feed else []) + (["room lights"] if lights else [])
+
+
 def carries(mod, label):
     """What *label*'s folder puts on the machine, in words for the finish message, or ""."""
     folder = mod.title_dir(label, seed=False)
@@ -176,7 +185,7 @@ def carries(mod, label):
         if os.path.isfile(p) and os.path.getsize(p):
             if name == "buttons.cfg" and not title_buttons.is_on(p):
                 continue                                # PAD-2373: it says off, for a machine that had them on
-            words.append(said)
+            words.extend(_feed_said(p) if name == "scorefeed.cfg" else [said])
     return _joined(words + _said(title_extras(mod, label)))
 
 

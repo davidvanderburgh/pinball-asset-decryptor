@@ -288,9 +288,6 @@ class ServiceMenuTab(TabService):
             elif key == SM.FLIP_KEY and spike3:         # PAD-2141: Spike 3's way back is BACK held on the coin door
                 row.update(note="Spike 2 cards only. On Spike 3, holding BACK on the coin door goes back to the boot "
                                 "menu.")
-            # parity: PAD-2461 ships on Spike 2 first; Spike 3's ball in play is not read yet
-            elif key == SM.RACE_KEY and spike3:         # PAD-2461
-                row.update(note="Spike 2 cards only.")
             elif key == SM.RACE_KEY:                    # PAD-2461: needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")

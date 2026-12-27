@@ -186,13 +186,13 @@ int main(void)
     PM.n = 1;
     PM.player_up = (void *)&player; PM.live_balls = &balls;
     setup("");
-    pm_earned(0, 1, "plain"); fprintf(stderr, "on %d\n", PM.m[0].on);
+    pm_earned(0, 1, "plain", 0); fprintf(stderr, "on %d\n", PM.m[0].on);
     setup("at");
-    pm_earned(0, 1, "switch 7"); fprintf(stderr, "on %d\n", PM.m[0].on);
+    pm_earned(0, 1, "switch 7", 0); fprintf(stderr, "on %d\n", PM.m[0].on);
     pm_ball_at(8, 1); fprintf(stderr, "on %d\n", PM.m[0].on);
     pm_ball_at(9, 1); fprintf(stderr, "on %d pend %d\n", PM.m[0].on, PM.m[0].pend);
     setup("at");
-    pm_earned(0, 1, "switch 7");
+    pm_earned(0, 1, "switch 7", 0);
     pm_ball_at(9, 2); fprintf(stderr, "on %d pend %d\n", PM.m[0].on, PM.m[0].pend);
     return 0;
 }

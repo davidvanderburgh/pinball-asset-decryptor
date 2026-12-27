@@ -867,7 +867,9 @@ const SUB_HEAD = {
   feed: ["Score feed", (n, s) => s.feed_modes
     ? "Where the machine sends its scores. Saved with this game's modes and put on the machine with them."
     : "Where the machine sends its scores. Saved with this project and put on the card when you write it."],
-  lights: ["Room lights", () => "Smart lights in the room follow the game. Saved with this project and put on the card when you write it."],
+  lights: ["Room lights", (n, s) => s.feed_modes
+    ? "Smart lights in the room follow the game. Saved with this game's modes and put on the machine with them."
+    : "Smart lights in the room follow the game. Saved with this project and put on the card when you write it."],
   wifi: ["Wi-Fi", () => "How the machine joins your Wi-Fi. Saved with this project and put on the card when you write it."],
   remote: ["Remote access", (n) => byInstall(n)
     ? "Reach the machine from this computer and send it your changes. Set it up once, with an install."
@@ -918,7 +920,7 @@ export default function NetworkTab() {
       : html`<${PageHead} title="Network" sub=${n.intro} />`}
     ${!head ? html`<${Overview} n=${n} s=${s} />` : html`<div class="net-cards" key=${sub}>
       ${sub === "feed" ? html`<${FeedPage} n=${n} s=${s} />`
-        : sub === "lights" ? html`<${RoomLights} n=${n} ways=${html`<${Ways} n=${n} panel="room_lights" />`} />`
+        : sub === "lights" ? html`<${RoomLights} n=${n} ways=${s.feed_modes ? null : html`<${Ways} n=${n} panel="room_lights" />`} />`
         : sub === "wifi" ? html`<${WifiStartup} n=${n} />`
         : sub === "remote" ? html`<${RemoteAccess} n=${n} /><${SendToMachine} n=${n} />`
         : sub === "screen" ? html`${isCgc(n) ? html`<${MachineButtons} n=${n} />` : html`<${MachineScreen} n=${n} />`}

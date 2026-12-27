@@ -16132,5 +16132,14 @@
 "{} in all": "{} en total",
 "{} smaller items": "{} elementos más pequeños",
 "{}, not in any partition": "{}, en ninguna partición",
-"{}, {} of the space": "{}, {} del espacio"
+"{}, {} of the space": "{}, {} del espacio",
+"A Spike {} card must be unlocked on the Extract tab before its videos can be made sharper.": "Una tarjeta Spike {} debe desbloquearse en la pestaña Extraer antes de poder hacer más nítidos sus vídeos.",
+"A Spike {} game can be drawn at {}p or {}K instead of {} x {}.": "Un juego Spike {} se puede dibujar a {}p o {}K en lugar de {} x {}.",
+"A Spike {} game can be drawn in {}K. Its own screen is {}p already.": "Un juego Spike {} se puede dibujar en {}K. Su propia pantalla ya es de {}p.",
+"Draws the game's screen bigger than the machine does. It is on the **Game display** card, on Windows. Off by default, and a change counts from the next Start.": "Dibuja la pantalla del juego más grande que la máquina. Está en la tarjeta **Pantalla del juego**, en Windows. Desactivado de forma predeterminada, y un cambio cuenta desde el próximo Inicio.",
+"Draws the game's screen in {}K. Lines and text get sharper, and so do the videos you have made sharper copies of. Needs a fast graphics card. Off by default.": "Dibuja la pantalla del juego en {}K. Las líneas y los textos se ven más nítidos, y también los vídeos de los que hayas hecho copias más nítidas. Necesita una tarjeta gráfica rápida. Desactivado de forma predeterminada.",
+"This card's videos could not be read (see the log).": "No se pudieron leer los vídeos de esta tarjeta (consulta el registro).",
+"Unlock this card on the Extract tab to make its videos sharper too.": "Desbloquea esta tarjeta en la pestaña Extraer para hacer más nítidos también sus vídeos.",
+"this card's key is missing": "falta la clave de esta tarjeta",
+"{}K needs a fast graphics card. If the game stutters, pick {}p on a Spike {} card or Off on a Spike {} card.": "{}K necesita una tarjeta gráfica rápida. Si el juego va a tirones, elige {}p en una tarjeta Spike {} o Desactivado en una tarjeta Spike {}."
 }

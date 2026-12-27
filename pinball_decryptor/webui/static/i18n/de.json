@@ -16132,5 +16132,14 @@
 "{} in all": "{} insgesamt",
 "{} smaller items": "{} kleinere Elemente",
 "{}, not in any partition": "{}, in keiner Partition",
-"{}, {} of the space": "{}, {} des Platzes"
+"{}, {} of the space": "{}, {} des Platzes",
+"A Spike {} card must be unlocked on the Extract tab before its videos can be made sharper.": "Eine Spike-{}-Karte muss auf der Registerkarte „Extrahieren“ entsperrt werden, bevor ihre Videos schärfer gemacht werden können.",
+"A Spike {} game can be drawn at {}p or {}K instead of {} x {}.": "Ein Spike-{}-Spiel kann in {}p oder {}K statt in {} x {} gezeichnet werden.",
+"A Spike {} game can be drawn in {}K. Its own screen is {}p already.": "Ein Spike-{}-Spiel kann in {}K gezeichnet werden. Sein eigener Bildschirm hat bereits {}p.",
+"Draws the game's screen bigger than the machine does. It is on the **Game display** card, on Windows. Off by default, and a change counts from the next Start.": "Zeichnet den Bildschirm des Spiels größer als die Maschine. Zu finden auf der Karte **Spielanzeige**, unter Windows. Standardmäßig aus, und eine Änderung gilt ab dem nächsten Start.",
+"Draws the game's screen in {}K. Lines and text get sharper, and so do the videos you have made sharper copies of. Needs a fast graphics card. Off by default.": "Zeichnet den Bildschirm des Spiels in {}K. Linien und Texte werden schärfer, ebenso die Videos, von denen Sie schärfere Kopien erstellt haben. Braucht eine schnelle Grafikkarte. Standardmäßig aus.",
+"This card's videos could not be read (see the log).": "Die Videos dieser Karte konnten nicht gelesen werden (siehe Protokoll).",
+"Unlock this card on the Extract tab to make its videos sharper too.": "Entsperren Sie diese Karte auf der Registerkarte „Extrahieren“, um auch ihre Videos schärfer zu machen.",
+"this card's key is missing": "der Schlüssel dieser Karte fehlt",
+"{}K needs a fast graphics card. If the game stutters, pick {}p on a Spike {} card or Off on a Spike {} card.": "{}K braucht eine schnelle Grafikkarte. Wenn das Spiel ruckelt, wählen Sie {}p bei einer Spike-{}-Karte oder Aus bei einer Spike-{}-Karte."
 }

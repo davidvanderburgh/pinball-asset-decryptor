@@ -4116,9 +4116,11 @@ HELP_CONTENT = {
          "- The Visual Pinball tab's window layouts set this too, for the game's "
          "screen in a cabinet."),
         ("Sharper picture",
-         "Draws a Spike 2 game's screen at 1080p or 4K instead of the machine's own "
-         "1360 x 768. It is on the **Game display** card, on Windows. Off by default, "
-         "and a change counts from the next Start.\n\n"
+         "Draws the game's screen bigger than the machine does. It is on the **Game "
+         "display** card, on Windows. Off by default, and a change counts from the "
+         "next Start.\n\n"
+         "- A Spike 2 game can be drawn at 1080p or 4K instead of 1360 x 768.\n"
+         "- A Spike 3 game can be drawn in 4K. Its own screen is 1080p already.\n"
          "- Lines, text and pictures get sharper by themselves.\n"
          "- **Make sharper videos…** makes a bigger copy of every video on the card "
          "with AI, on this computer's graphics card. It first says how many there are "
@@ -4128,7 +4130,10 @@ HELP_CONTENT = {
          "- It also works for VPX tables that run through this emulator.\n"
          "- Your card is not changed. A real machine only plays videos at their own "
          "size.\n"
-         "- 4K needs a fast graphics card. If the game stutters, pick 1080p.\n"
+         "- 4K needs a fast graphics card. If the game stutters, pick 1080p on a "
+         "Spike 2 card or Off on a Spike 3 card.\n"
+         "- A Spike 3 card must be unlocked on the Extract tab before its videos can "
+         "be made sharper.\n"
          "- **Manage disk space** (⚙ settings menu) shows how much room the copies "
          "take and can delete them."),
         ("Black game window",

@@ -793,7 +793,8 @@ class HdRun(threading.Thread):
             return
         w, h, frames, num, den = info
         size = w * h * 3 // 2
-        if frames != len(sizes) or w & 1 or h & 1 or size > hdvideo.SLOT_BYTES:
+        # one frame more or less is what making a copy lets through (core/hd_videos.py)
+        if abs(frames - len(sizes)) > 1 or w & 1 or h & 1 or size > hdvideo.SLOT_BYTES:
             hd.say("ch%d: no sharper copy: it has %d frames, the clip %d" % (self.c, frames, len(sizes)))
             return
         head = (hd.head(copy) or []) if not start else []

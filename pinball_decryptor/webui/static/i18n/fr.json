@@ -16132,5 +16132,14 @@
 "{} in all": "{} au total",
 "{} smaller items": "{} éléments plus petits",
 "{}, not in any partition": "{}, dans aucune partition",
-"{}, {} of the space": "{}, {} de l'espace"
+"{}, {} of the space": "{}, {} de l'espace",
+"A Spike {} card must be unlocked on the Extract tab before its videos can be made sharper.": "Une carte Spike {} doit être déverrouillée dans l'onglet Extraire avant que ses vidéos puissent être rendues plus nettes.",
+"A Spike {} game can be drawn at {}p or {}K instead of {} x {}.": "Un jeu Spike {} peut être dessiné en {}p ou {}K au lieu de {} x {}.",
+"A Spike {} game can be drawn in {}K. Its own screen is {}p already.": "Un jeu Spike {} peut être dessiné en {}K. Son propre écran est déjà en {}p.",
+"Draws the game's screen bigger than the machine does. It is on the **Game display** card, on Windows. Off by default, and a change counts from the next Start.": "Dessine l'écran du jeu en plus grand que la machine. Se trouve sur la carte **Écran du jeu**, sous Windows. Désactivé par défaut, et un changement compte à partir du prochain démarrage.",
+"Draws the game's screen in {}K. Lines and text get sharper, and so do the videos you have made sharper copies of. Needs a fast graphics card. Off by default.": "Dessine l'écran du jeu en {}K. Les lignes et les textes deviennent plus nets, ainsi que les vidéos dont vous avez créé des copies plus nettes. Demande une carte graphique rapide. Désactivé par défaut.",
+"This card's videos could not be read (see the log).": "Les vidéos de cette carte n'ont pas pu être lues (voir le journal).",
+"Unlock this card on the Extract tab to make its videos sharper too.": "Déverrouillez cette carte dans l'onglet Extraire pour rendre aussi ses vidéos plus nettes.",
+"this card's key is missing": "la clé de cette carte est manquante",
+"{}K needs a fast graphics card. If the game stutters, pick {}p on a Spike {} card or Off on a Spike {} card.": "{}K demande une carte graphique rapide. Si le jeu saccade, choisissez {}p pour une carte Spike {} ou Désactivé pour une carte Spike {}."
 }

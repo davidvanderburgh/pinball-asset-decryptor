@@ -39,7 +39,8 @@ import { html, useState, useEffect, useLayoutEffect, useRef, useCallback, PageHe
          Icon, tip, call, cx, mediaUrl } from "../core/ui.js";
 import { useWipe, WipeLine } from "../core/wipe.js";
 import { useNs } from "../core/store.js";
-import { sameLook, betweenLooks, mixLines, lookMs, lookClock } from "../core/lookease.js";
+import { profileKeys, sameLook, betweenLooks, mixLines, lookMs, lookClock } from "../core/lookease.js";
+import { themeMs } from "../core/themefade.js";
 
 export const css = true;
 
@@ -870,7 +871,8 @@ function Explainer({ s }) {
 // bar uses it too, with a shorter delay, so the scene is drawn again sooner.
 // PAD-2480: the numbers p are always the real ones.  *shown* is what to draw: {v: the numbers, lines: Curves' lines or null
 // for p's own, t: 0..1 of the way, n: which easing}.  A preset, Undo, Redo, a Load and update(change, {glide: true}) ease
-// from what is on screen; a slider, a typed number and another profile coming on show do not.
+// from what is on screen; a slider, a typed number and another profile coming on show do not, but for the same file (or
+// video look) in another theme (PAD-2558), which eases as long as its picture fades.
 export function useProfile(s, delay = 250) {
   const fromStore = () => ({
     name: s.name || "", gamma: (s.gamma || [1, 1, 1]).slice(), gain: (s.gain || [1, 1, 1]).slice(),
@@ -880,19 +882,17 @@ export function useProfile(s, delay = 250) {
     curves: Object.fromEntries(Object.entries(s.curves || {}).map(([k, v]) => [k, v.map((q) => q.slice())])),
   });
   // which profile this is: another one is put on show at once
-  const key = JSON.stringify([s.project, s.per_file, s.mode, s.theme_look,
-    s.file ? [s.file.kind, s.file.rel, s.file.count] : null]);
+  const [key, themeless] = profileKeys(s);
   const look = useRef(null);
-  if (!look.current) look.current = { p: fromStore(), key, run: null, n: 0 };
+  if (!look.current) look.current = { p: fromStore(), key, themeless, run: null, n: 0 };
   const me = look.current;
   const [, again] = useState(0);
   const redraw = () => again((x) => x + 1);
   const stop = () => { if (me.run) { me.run.cancel(); me.run = null; } };
-  const easeTo = (next) => {
+  const easeTo = (next, ms = lookMs()) => {
     const was = me.p, run = me.run;
     me.p = next;
     if (!sameLook(was, next)) {                 // (the same numbers again: an easing to them goes on)
-      const ms = lookMs();
       const from = !ms ? null : run ? { v: betweenLooks(run.from.v, was, run.t), lines: mixLines(run.from.lines, run.lines, run.t) }
         : { v: was, lines: lines(was) };
       stop();
@@ -909,9 +909,10 @@ export function useProfile(s, delay = 250) {
   const pending = useRef({});
   const timer = useRef(0);
   useEffect(() => {
-    const same = me.key === key;
+    const same = me.key === key, theme = !same && me.themeless === themeless;
     me.key = key;
-    if (same) { easeTo(fromStore()); return; }
+    me.themeless = themeless;
+    if (same || theme) { easeTo(fromStore(), theme ? themeMs() : lookMs()); return; }
     stop();
     me.p = fromStore();
     redraw();

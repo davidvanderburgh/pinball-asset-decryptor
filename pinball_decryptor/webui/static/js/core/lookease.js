@@ -73,3 +73,10 @@ export function lookClock(ms, step, done) {
   frame = requestAnimationFrame(() => { frame = requestAnimationFrame(start); });
   return () => { cancelAnimationFrame(frame); if (anim) anim.cancel(); };
 }
+
+// Which profile the store has on show, as [key, the same without the theme it is of]: two themes' looks of one file, or two
+// themes' video looks, differ in the first only (PAD-2558).
+export function profileKeys(s) {
+  const of = (look, rel) => JSON.stringify([s.project, s.per_file, s.mode, look, s.file ? [s.file.kind, rel, s.file.count] : null]);
+  return [of(s.theme_look, s.file && s.file.rel), of(!!s.theme_look, s.file && String(s.file.rel || "").replace(/^@\d+:/, ""))];
+}

@@ -28,6 +28,7 @@ import { MakePicture } from "./make_picture.js";
 import { CutoutModal, CUTOUT_TIP } from "./cutout.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { FlipbookCanvas, useFlipbook } from "../core/flipbook.js";
+import { ThemeFade } from "../core/themefade.js";
 
 export const css = true;
 
@@ -119,11 +120,23 @@ function slotAt(s, i) {
 // colour steps it is drawn through (images.py look.keys / a Compare picture's key).
 // grow: the list whose clicked thumbnail this picture grows out of (core/morph.js).
 // None in the wipe: the browser flies the picture without the wipe's clip, over your version.
-function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "", onShape = null, player = null, side = "orig" }) {
+// what: the row it belongs to, for a pane a theme picked fades in (core/themefade.js).
+function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "", onShape = null, player = null, side = "orig", what = "" }) {
   const ref = useRef(null);
   const [box, setBox] = useState(null);
   const [src, setSrc] = useState("");
   const [busy, setBusy] = useState(false);
+  // the picture asked for, and the one really on screen (its <img> has loaded)
+  const want = path ? [path, ver, look || ""].join("|") : "";
+  const [on, setOn] = useState("");
+  const put = useRef({ src: "", want: "" });
+  const landed = () => setOn(put.current.want);
+  const swap = (r) => {
+    const same = !r || r === put.current.src;         // no new <img> load will come
+    put.current = { src: r, want };
+    setSrc(r);
+    if (same) landed();
+  };
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -142,13 +155,13 @@ function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "", onSh
     return () => { clearTimeout(t); ro.disconnect(); };
   }, []);
   useEffect(() => {
-    if (!path || !box || box.w < 20) { setSrc(""); setBusy(false); return; }
+    if (!path || !box || box.w < 20) { swap(""); setBusy(false); return; }
     let alive = true;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     setBusy(true);
     call("images.thumb", path, Math.round((box.w - 8) * dpr), Math.round((box.h - 8) * dpr), look || null).then((r) => {
       if (!alive) return;
-      const show = () => { if (alive) { setSrc(r || ""); setBusy(false); } };
+      const show = () => { if (alive) { swap(r || ""); setBusy(false); } };
       if (!grow) { show(); return; }
       arrive(grow, () => {
         const im = ref.current && ref.current.querySelector("img");
@@ -159,9 +172,11 @@ function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "", onSh
   }, [path, ver, look, box && box.w, box && box.h]);
   return html`<div class=${cx("thumb img-pic", cls)} ref=${ref} aria-label=${label}>
     ${player ? html`<${FlipbookCanvas} player=${player} side=${side} label=${`${label}, playing`} />`
-      : src ? html`<img src=${src} alt=${label || ""} onLoad=${onShape ? (e) => onShape(e.target.naturalWidth / e.target.naturalHeight) : undefined} />`
+      : src ? html`<img src=${src} alt=${label || ""} onError=${landed}
+          onLoad=${(e) => { landed(); if (onShape) onShape(e.target.naturalWidth / e.target.naturalHeight); }} />`
       : busy ? html`<${Spinner} />`
       : !path && empty ? html`<span class="img-empty small">${empty}</span>` : null}
+    ${what ? html`<${ThemeFade} shown=${player ? `play|${want}` : on} busy=${!player && on !== want} what=${what} />` : null}
   </div>`;
 }
 
@@ -242,7 +257,7 @@ function CmpTile({ t, row, cs, active, onPick, canRemove }) {
         aria-label=${"Pick " + name + " for the Color profiles bar"}
         onClick=${onPick} onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(); } }}
         ...${tip(active ? "The picture the Color profiles bar changes." : "Click: the Color profiles bar changes this picture's colors.")}>
-      <${Thumb} cls="icm-pic" path=${pane.path} ver=${t.id} look=${t.key} empty=${pane.path ? "" : "nothing to show"} label=${name} />
+      <${Thumb} cls="icm-pic" path=${pane.path} ver=${t.id} look=${t.key} empty=${pane.path ? "" : "nothing to show"} label=${name} what=${t.rel} />
       <${CmpBadge} row=${row} cs=${cs} />
     </div>
     <${CmpColor} t=${t} row=${row} cs=${cs} />
@@ -825,9 +840,9 @@ export default function ImagesTab() {
             <span class="small muted">${p.color.stock ? "The game's own picture (unlocked): corrected from its original" : p.color.built ? "Your picture from an earlier build: corrected from its uncorrected copy, which goes back when this is off" : p.color.own ? "Set for this picture" : p.color.on ? "Attached by the old Every replaced picture box, still ticked in this project" : "Not attached"}${p.color.on ? ` · “${p.color.name}” is baked in when you build.` : "."}</span>
           </div>` : null}
         </div>` : null}
-        <${Thumb} cls=${cx("img-op", wiping && "wipe-before")} grow=${wiping ? "" : "images"} path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original" player=${play.player}
+        <${Thumb} cls=${cx("img-op", wiping && "wipe-before")} grow=${wiping ? "" : "images"} path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original" what=${prevRel} player=${play.player}
           onShape=${(r) => setShapes((v) => (v.orig === r ? v : { ...v, orig: r }))} />
-        <${Thumb} cls="img-rp" path=${p.rep} ver=${p.ver} look=${keys.rep || null} empty=${p.empty} label="Replacement" player=${play.player} side="rep"
+        <${Thumb} cls="img-rp" path=${p.rep} ver=${p.ver} look=${keys.rep || null} empty=${p.empty} label="Replacement" what=${prevRel} player=${play.player} side="rep"
           onShape=${(r) => setShapes((v) => (v.rep === r ? v : { ...v, rep: r }))} />
         ${wiping ? html`<${WipeCover} wipe=${wipe} cls="img-cover" />` : null}
         ${views.orig || views.rep ? html`<div class="img-ov"><${PaneView} side="orig" view=${views.orig} look=${look} /></div>

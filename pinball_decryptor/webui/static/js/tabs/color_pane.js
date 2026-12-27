@@ -494,6 +494,11 @@ export function ColorBar({ open, setOpen, host = "scenes", startMode = null, fil
     flush().then(() => call(open ? "color.theme_look" : "color.theme_look_done", ...(open ? [theme.n, theme.name, theme.on] : [])));
   }, [open, themeKey, s.per_file]);
   const themeReady = !!theme && theme.n > 0 && s.theme_look === theme.n;
+  // PAD-2558: the look that is open.  Another theme's Edit look keeps it here, out of reach, until that one is read, so the
+  // sliders glide from one to the other
+  const opened = useRef(null);
+  if (themeReady) opened.current = theme;
+  const lookOf = themeReady ? theme : theme && theme.n > 0 && opened.current && s.theme_look === opened.current.n ? opened.current : null;
   const mode = s.per_file ? (s.mode || "display") : "display";
   const tools = html`<div class="cpd-file cpd-tools"><div class="eyebrow">File Color Profile Tools</div>
     <div class="cpd-four"><${UndoRedo} s=${s} flush=${flush} size="xs" kind="" />
@@ -533,10 +538,10 @@ export function ColorBar({ open, setOpen, host = "scenes", startMode = null, fil
             ${SHORT[m.value]}${used ? html`<span class="cpd-dot" aria-label="in use"></span>` : null}</button>`;
         })}
       </div>` : null}
-      ${theme ? html`<div class="cpd-body">
-        ${themeReady ? html`<${Tagged} tag="THEME" value=${`${theme.n}: ${theme.name}`} />
+      ${theme ? html`<div class="cpd-body" inert=${lookOf && !themeReady ? "" : undefined}>
+        ${lookOf ? html`<${Tagged} tag="THEME" value=${`${lookOf.n}: ${lookOf.name}`} />
           <p class="small muted cpd-words">Changes this theme's videos only. Pictures and text keep their own colors.</p>
-          ${theme.on ? null : html`<p class="small cpd-words">This look is switched off, so the videos play as they are. Tick Video look on the theme to use it.</p>`}
+          ${lookOf.on ? null : html`<p class="small cpd-words">This look is switched off, so the videos play as they are. Tick Video look on the theme to use it.</p>`}
           ${tools}
           <${Controls} s=${s} p=${p} shown=${shown} update=${update} />
           <${Ranges} s=${s} p=${p} shown=${shown} update=${update} />

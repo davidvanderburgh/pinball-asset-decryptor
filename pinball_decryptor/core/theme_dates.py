@@ -5,8 +5,8 @@ A theme's dates are ``{"from": "MM-DD", "to": "MM-DD"}``, both days included; a 
 (12-20 to 01-05). When two themes have dates on one day, the one with FEWER days is worn, so a birthday shows inside
 a December of Christmas; the lower theme number settles a tie. 29 February counts as the 28th in a year without one.
 
-The machine does the same sum when the game starts (Stern: pad_mode_runtime.c ``scnv_run_began``); :func:`showing` is the
-reference it is tested against, day by day.
+The machine does the same sum when the game starts (Stern: pad_mode_runtime.c ``scnv_run_began``; the other makers: their
+mode runtimes, PAD-2577); :func:`showing` is the reference they are all tested against, day by day.
 """
 from __future__ import annotations
 
@@ -21,8 +21,12 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
 def offered(mfr):
     """Whether *mfr*'s current platform can wear a theme by date."""
     key = getattr(mfr, "key", "") if mfr is not None else ""
-    # parity: the other makers' themes are changed by our mode runtime (mode_themes), which reads the
-    # picked theme's number and no dates
+    from ..plugins import mode_themes
+    if mode_themes.by_page(mfr):
+        return True
+    # parity: no themes on Pedretti, Spike 1, SAM, Chicago Gaming or the ROM machines, so nothing to put dates on.
+    # Pedretti: an update to Tales of the Arabian Nights brings only the program and three data files, with no place for
+    # a second set of pictures, and on Funhouse 2.0 our code sees the switches and lights, not the files the game opens
     return key == "stern" and getattr(mfr, "_era", "") in ("spike2", "spike3")
 
 

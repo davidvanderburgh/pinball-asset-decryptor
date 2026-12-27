@@ -103,7 +103,7 @@ The last row is how much of what could apply each platform has.
 | Let a bot play a mode |  |  | · | · | · |  |  | · |  | · |  |  | ✓ | · | · | · | · | · |
 | Split Flipper Battle | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
-| Themes by date |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
+| Themes by date | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Quiet hours | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Play times and a PIN |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
 | Race your best |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
@@ -180,7 +180,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 88% | 88% | 27% | 72% | 14% | 88% | 89% | 58% | 89% | 14% | 89% | 98% | 100% | 64% | 97% | 14% | 72% | 33% |
+| **Share of what applies** | 89% | 88% | 27% | 72% | 14% | 89% | 89% | 59% | 90% | 14% | 90% | 98% | 100% | 64% | 97% | 14% | 72% | 33% |
 
 Why a cell is · (can't apply there):
 
@@ -242,8 +242,8 @@ Why a cell is · (can't apply there):
 - **Copy an update to a USB stick** (Capcom, DE, Sega, Whitestar, WPC): these take new code as ROM chips, not from a USB stick.
 - **Copy an update to a USB stick** (CGC, Spike 3, Spike 2, Spike 1): Write makes a whole card or drive for a Stern Spike or Chicago Gaming machine, not an update file.
 - **Default Settings** (Capcom, DE, Sega, Whitestar, WPC): the app only reads these ROMs and can't build a changed one.
-- **Scenes, Replace Video, Themes, Theme video look and music, Share reel, Video quality report, Video source search, Random clips, Use part of a clip, Bring a picture to life, Draft from a movie, Full frame clips, Best size for every clip, Clips sized as the game shows them, Fan out** (CGC): a Chicago Gaming card holds no video or layout files, the game draws its screen live.
-- **Scenes, Color Profile, Replace Video, Themes, Theme video look and music, Share reel, Video quality report, Video source search, Random clips, Use part of a clip, Bring a picture to life, Draft from a movie, Full frame clips, Best size for every clip, Clips sized as the game shows them, Fan out** (Spike 1): Spike 1 games have a dot matrix display, with no videos, layouts or colors to change.
+- **Scenes, Replace Video, Themes, Theme video look and music, Themes by date, Share reel, Video quality report, Video source search, Random clips, Use part of a clip, Bring a picture to life, Draft from a movie, Full frame clips, Best size for every clip, Clips sized as the game shows them, Fan out** (CGC): a Chicago Gaming card holds no video or layout files, the game draws its screen live.
+- **Scenes, Color Profile, Replace Video, Themes, Theme video look and music, Themes by date, Share reel, Video quality report, Video source search, Random clips, Use part of a clip, Bring a picture to life, Draft from a movie, Full frame clips, Best size for every clip, Clips sized as the game shows them, Fan out** (Spike 1): Spike 1 games have a dot matrix display, with no videos, layouts or colors to change.
 - **Replace Text** (JJP): a Jersey Jack game's words are inside its sealed program, which can't be read or changed.
 - **Inactivity pauses timers** (Spike 3): Spike 3 games have a setting of their own for this.
 - **Music ID** (BoF, JJP, PB): these games already name each song in its file name.
@@ -255,6 +255,7 @@ Why a cell is · (can't apply there):
 - **Keep decoded sounds for the next extract** (AP, BoF, CGC, DP, JJP, Pedretti, PB, Spooky, Spike 1): the other makers' sounds take no slow decoding, so there is nothing to keep.
 - **Keep decoded sounds for the next extract** (Spike 3): a Spike 3 game's sounds are plain samples, so there is no slow decoding to save.
 - **Random clips** (Pedretti): a mode on Funhouse 2.0 has no way to start one of the game's clips, and Tales of the Arabian Nights has no clips.
+- **Themes by date** (Pedretti): a theme needs a second set of the game's files. An update to Tales of the Arabian Nights has no place for one, and on Funhouse 2.0 our code can't choose which files the game opens.
 - **Fan out** (DP, JJP, Pedretti, PB): there is no layout file to take apart, so these have no Scenes tab.
 - **Build for a bigger SD card** (AP, BoF, DP, JJP, Pedretti, PB): a build there is an update file or a drive image, not an SD card that could run out of room.
 - **Start after the game's modes** (CGC, Pedretti, Spike 1): a mode of ours can't read which of the game's own modes were played there.

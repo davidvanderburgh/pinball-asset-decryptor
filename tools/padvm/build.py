@@ -47,7 +47,7 @@ def sources(name):
              os.path.join(HERE, "..", "jjp_emu", "pad_names.h"),    # PAD-2467
              os.path.join(HERE, "pb_buttons.h"), os.path.join(HERE, "..", "jjp_emu", "pad_buttons.h"),   # PAD-2373
              os.path.join(HERE, "..", "jjp_emu", "pad_photos.h"), os.path.join(HERE, "pb_photos.h"),   # PAD-2466
-             os.path.join(HERE, "..", "jjp_emu", "padclips.h"), os.path.join(HERE, "..", "jjp_emu", "padthemes.h"),   # PAD-2497
+             os.path.join(HERE, "..", "jjp_emu", "padclips.h"), os.path.join(HERE, "..", "jjp_emu", "padthemes.h"), os.path.join(HERE, "..", "jjp_emu", "padcalendar.h"),   # PAD-2497
              os.path.join(HERE, "..", "jjp_emu", "blk_rt.h"),       # PAD-2392
              os.path.join(HERE, "..", "jjp_emu", "blkshow.h"),      # PAD-2369
              os.path.join(HERE, "..", "jjp_emu", "padlayout.h"),    # PAD-2372

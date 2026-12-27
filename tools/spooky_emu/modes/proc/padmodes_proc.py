@@ -351,6 +351,105 @@ TH = {"names": [], "at": 1, "pics": {}, "clips": {}, "music": {}, "frames": [], 
       "t0": 0.0, "n": 0, "bad": 0, "player": ""}
 
 
+# PAD-2577: a theme with dates is worn on those days, every year (core/theme_dates.py is the reference). Which one is
+# settled once, as the game starts. "kept" is the operator's own pick: it is what the settings file goes on saying while
+# a dated theme is worn, so the next start after its dates is the usual look. The Theme row left on another theme is a
+# pick, and holds until the dates that run today are over: skip {theme: the day its run began}. The same for its music.
+CAL = {"dates": [], "today": 0, "on": 0, "kept": 1, "skip": {}, "music": 0, "auto": 0, "mkept": 1, "mskip": {}}
+CAL_YEAR = 2024                 # an earlier year is a clock nobody set: no theme by date
+
+
+def _cal_in_year(md, y):
+    return 228 if md == 229 and (y % 4 or (y % 100 == 0 and y % 400)) else md
+
+
+def cal_began(today, a, b):
+    """The day (yyyymmdd) the run of the dates *a*..*b* (mmdd) that *today* falls in began, 0 outside them."""
+    y, md = divmod(today, 10000)
+    f, t = _cal_in_year(a, y), _cal_in_year(b, y)
+    if f <= t:
+        got = y if f <= md <= t else 0
+    else:
+        got = y if md >= f else y - 1 if md <= t else 0
+    return got * 10000 + _cal_in_year(a, got) if got else 0
+
+
+def cal_runs():
+    """[(theme, the day its run began)] of the dates that hold today, the one to wear first."""
+    runs = [(t, cal_began(CAL["today"], a, b)) for t, a, b in CAL["dates"] if 2 <= t <= len(TH["names"])]
+    return [r for r in runs if r[1]] if CAL["today"] else []
+
+
+def _cal_skips(text):
+    out = {}
+    for one in str(text or "").split(","):
+        t, _, day = one.partition(":")
+        if to_int(t) and to_int(day):
+            out[to_int(t)] = to_int(day)
+    if CAL["today"]:                    # those of dates that are over are let go
+        out = dict(r for r in cal_runs() if out.get(r[0]) == r[1])
+    return out
+
+
+def cal_start(got):
+    """The theme today puts on, over the operator's saved one (TH["at"])."""
+    CAL["kept"], CAL["on"] = TH["at"], 0
+    if not CAL["dates"]:
+        return
+    now = time.localtime()
+    CAL["today"] = now.tm_year * 10000 + now.tm_mon * 100 + now.tm_mday if now.tm_year >= CAL_YEAR else 0
+    CAL["skip"], CAL["mskip"] = _cal_skips(got.get("theme_skip")), _cal_skips(got.get("music_skip"))
+    if not CAL["today"]:
+        log("themes by date: the machine's clock says %d, so it was never set: no theme is put on by date" % now.tm_year)
+        return
+    for t, day in cal_runs():
+        if CAL["skip"].get(t) == day:
+            log("themes by date: today is %d, in theme %d's dates, but the operator has picked since they began"
+                % (CAL["today"], t))
+            continue
+        CAL["on"] = TH["at"] = t
+        log("themes by date: today is %d: theme %d is worn (the operator's pick, theme %d, is kept)"
+            % (CAL["today"], t, CAL["kept"]))
+        return
+    log("themes by date: today is %d: no theme is put on by date" % CAL["today"])
+
+
+def cal_music(saved, count):
+    """The music mode to start in: the dated theme's own, or the operator's *saved* one."""
+    CAL["mkept"], m = saved, TH["music"].get(CAL["on"], 0)
+    if CAL["on"] and 1 <= m <= count and CAL["on"] not in CAL["mskip"]:
+        CAL["music"] = CAL["auto"] = m
+        return m
+    return saved
+
+
+def _cal_text(key, skip):
+    return "%s = %s\n" % (key, ",".join("%d:%d" % r for r in sorted(skip.items()))) if skip else ""
+
+
+def theme_settings_text():
+    """The Theme row's lines of pad_settings.cfg: the operator's pick, never the theme worn only for its dates."""
+    if not th_rows_on():
+        return ""
+    at, skip = TH["at"], dict(CAL["skip"])
+    if CAL["on"]:
+        if at == CAL["on"]:
+            at = CAL["kept"]
+        else:
+            skip.update(cal_runs())
+    return "theme = %d\n" % at + _cal_text("theme_skip", skip)
+
+
+def cal_music_text(mode):
+    skip = dict(CAL["mskip"])
+    if CAL["on"] and CAL["music"] and TH["at"] == CAL["on"]:
+        if mode == CAL["music"]:
+            mode = CAL["mkept"]
+        else:
+            skip.update(cal_runs())
+    return "musicmode = %d\n" % mode + _cal_text("music_skip", skip)
+
+
 def load_themes(mode_dir):
     """Read <mode_dir>/themes.cfg and the operator's saved theme into TH; False when there are none."""
     path = os.path.join(mode_dir, THEMES_CFG)
@@ -365,6 +464,9 @@ def load_themes(mode_dir):
             continue
         if c[0] == "names":
             TH["names"] = c[2].split("|")
+        elif c[0] == "dates":
+            if len(c) > 3:
+                CAL["dates"].append((to_int(c[1]), to_int(c[2]), to_int(c[3])))       # PAD-2577
         elif c[0] == "music":
             TH["music"][to_int(c[1])] = to_int(c[2])
         elif c[0] == "player":
@@ -388,6 +490,7 @@ def load_themes(mode_dir):
             pass
     v = to_int(got.get("theme"), 1)
     TH["at"] = v if 1 <= v <= len(TH["names"]) else 1
+    cal_start(got)                                                   # PAD-2577
     log("themes: %s; %d picture(s), %d clip(s), %d with music; theme %d (%s) on" % (
         " / ".join(TH["names"]), files[0], files[1], len(TH["music"]), TH["at"], TH["names"][TH["at"] - 1]))
     return True
@@ -519,7 +622,9 @@ def th_put(i):
     TH["at"] = t = i + 1
     m = TH["music"].get(t)
     if m and snd_rows_on() and m <= len(SND["cfg"]["names"]):
-        SND["mode"] = m
+        SND["mode"] = CAL["auto"] = m
+    elif CAL["on"] and SND["mode"] == CAL["auto"]:      # PAD-2577: the dated theme's music goes with it
+        SND["mode"] = CAL["mkept"]
     TH["movies"] = [x for x in TH["movies"] if sys.getrefcount(x[0]) > 2]
     for mv, own, files in TH["movies"]:
         new = files.get(t) or own
@@ -923,7 +1028,7 @@ def load_sound_rows():
         except Exception:
             pass
     v = to_int(got.get("musicmode"), 1)
-    SND["mode"] = v if 1 <= v <= len(names) else 1
+    SND["mode"] = cal_music(v if 1 <= v <= len(names) else 1, len(names))      # PAD-2577: the dated theme's
     for m in range(1, len(names) + 1):
         v = to_int(got.get("mloud%d" % m), 99)
         SND["loud"][m] = v if -SND_DB <= v <= SND_DB else 0
@@ -956,7 +1061,7 @@ def sound_rows():
 def sound_settings_text():
     if not snd_rows_on():
         return ""
-    return "musicmode = %d\n" % SND["mode"] + "".join(
+    return cal_music_text(SND["mode"]) + "".join(
         "mloud%d = %d\n" % (m, SND["loud"][m]) for m in range(1, len(SND["cfg"]["names"]) + 1))
 
 
@@ -1684,7 +1789,7 @@ def save_levels():
     text += CC.C.text()                                              # PAD-2489
     text += sound_settings_text()                                    # PAD-2134
     if th_rows_on():
-        text += "theme = %d\n" % TH["at"]                            # PAD-2497
+        text += theme_settings_text()                                # PAD-2497
     if SAVED["on"]:
         text += "saved_progress = %s\n" % SV_KEYS[SAVED["row"]]      # PAD-2133
     if PRACTICE["on"]:                                               # PAD-2132

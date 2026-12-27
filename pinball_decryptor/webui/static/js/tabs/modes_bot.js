@@ -20,7 +20,6 @@ export const openBot = () => openDialog("mode_bot");
 
 const points = (n) => Math.round(n).toLocaleString("en-US");
 const clock = (s) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
-const times = (n) => (n === 1 ? "once" : `${n} times`);
 
 // The footer's button: there with a Blocks mode open that the bot can play
 export function BotButton({ slug }) {
@@ -30,12 +29,13 @@ export function BotButton({ slug }) {
 }
 
 function shotWords(r) {
-  if (r.status === "never") return `The ball made it ${times(r.flown)}, but the mode never counted it.`;
-  if (r.status === "missed") return `The bot aimed at it ${times(r.aimed)} and never hit it. Try a better player or more plays.`;
+  if (r.status === "never") return `The ball made this shot, but the mode never counted it. Times made: ${r.flown}.`;
+  if (r.status === "missed") return `The bot never hit it. Tries: ${r.aimed}. Try a better player or more plays.`;
   if (r.status === "cannot") return "The bot has no path to this shot on this game. Check it yourself.";
   if (r.status === "unwanted") return "The bot never had a reason to shoot it.";
-  const plays = `It counted in ${r.plays} ${r.plays === 1 ? "play" : "plays"}.`;
-  return r.status === "partly" ? `${plays} ${r.dead} of its ${r.blocks} blocks never ran.` : plays;
+  const plays = r.plays === 1 ? "It counted in 1 play." : `It counted in ${r.plays} plays.`;
+  if (r.status !== "partly") return plays;
+  return html`<span>${plays}</span> <span>${`${r.dead} of its ${r.blocks} blocks never ran.`}</span>`;
 }
 
 // The report's first line, and how good that is
@@ -43,7 +43,7 @@ function verdict(r) {
   if (!r.can_finish) return ["warn", "This mode cannot be finished", "No shot leads to an End the mode block. It runs until its time is up or the ball is lost."];
   if (!r.counted) return ["warn", "Nothing to tell yet", "The game's own modes cut every play short."];
   const pct = Math.round((100 * r.finished) / r.counted);
-  const head = `Finished in ${r.finished} of ${r.counted} ${r.counted === 1 ? "play" : "plays"} (${pct}%)`;
+  const head = `Finished in ${r.finished} of ${r.counted} plays (${pct}%)`;
   const never = r.shots.filter((x) => x.status === "never").map((x) => x.name);
   if (!r.finished) return ["err", head, never.length ? `${never.join(", ")} never counted, however often the ball made it.` : "The bot never got to the end."];
   return ["ok", head, r.done_secs ? `The middle finish took ${clock(r.done_secs.mid)}.` : ""];
@@ -67,7 +67,7 @@ function Report({ r }) {
       <tbody>${r.shots.map((x) => html`<tr key=${x.name}><th>${x.name}</th>
         <td><${Chip} kind=${SHOT_CHIP[x.status][0]} dot>${SHOT_CHIP[x.status][1]}<//></td><td>${shotWords(x)}</td></tr>`)}</tbody></table>` : null}
     <details class="bot-plays"><summary>Every play</summary>
-      <table class="bot-table"><thead><tr><th>Play</th><th>Time</th><th>Score</th><th>How it ended</th></tr></thead>
+      <table class="bot-table"><thead><tr><th>#</th><th>Time</th><th>Score</th><th>How it ended</th></tr></thead>
         <tbody>${r.rows.map((p) => html`<tr key=${p.n}><td>${p.n}</td><td>${clock(p.secs)}</td><td>${points(p.score)}</td><td>${p.words}</td></tr>`)}</tbody></table></details>
   </div>`;
 }
@@ -87,7 +87,7 @@ function BotDialog({ close }) {
         : html`<${Button} kind="primary" icon="play" disabled=${!b.offer} onClick=${start}>${r ? "Play it again" : "Start"}<//>`}`}>
     <div class="stack bot-body">
       <div class="row wrap bot-setup">
-        <span class="lbl nw">Plays</span><${Field} type="number" min="1" max="200" sm width="76px" value=${plays} disabled=${b.busy} onChange=${setPlays} />
+        <span class="lbl nw">How many plays</span><${Field} type="number" min="1" max="200" sm width="76px" value=${plays} disabled=${b.busy} onChange=${setPlays} />
         <span class="lbl nw">Player</span><${Seg} value=${skill} options=${SKILLS} disabled=${b.busy} onChange=${setSkill} />
       </div>
       ${b.busy ? html`<div class="stack bot-now" role="status">

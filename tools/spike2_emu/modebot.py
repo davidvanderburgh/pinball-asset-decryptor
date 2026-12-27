@@ -44,6 +44,10 @@ import ballpath  # noqa: E402
 import shotmap  # noqa: E402
 
 LOG_RE = re.compile(r"^\s*(\d+) \[(.*?)\] ((?:START|END|not started).*)$")
+LOST_S = 8.0                    # game s with a ball in play and nothing moving: it is lost
+START_AGAIN_S = 10.0            # Start did nothing (the attract show still loading): pressed again
+BALLS_S = 30.0                  # real seconds to wait for the trough to say it has every ball
+GAME_RE = re.compile(r"^\s*\d+ \[mode\] game: in_game (?:\d+ -> )?(\d+)")
 BEAT_S = 0.4                    # real seconds between two {"now": ...}
 LOG_EVERY_S = 0.1               # real seconds between looks at the mode log
 STUCK_S = 20.0                  # game seconds a flight may take before it is called done anyway
@@ -79,21 +83,19 @@ def wall_plan(plan, game_now, speed, wall_now):
 
 
 class LogTail:
-    """The mode log's starts, ends and refusals from here on."""
+    """The mode log's starts, ends and refusals from here on. ``on`` = is a game being played, by the last line that
+    says so (None: none did yet)."""
 
     def __init__(self, path):
-        self.path, self.rest = path, b""
-        try:
-            self.at = os.path.getsize(path)
-        except OSError:
-            self.at = 0
+        self.path, self.rest, self.at, self.on = path, b"", 0, None
+        self.lines()                            # what was there already only says whether a game is on
 
     def lines(self):
         try:
             with open(self.path, "rb") as f:
                 size = os.fstat(f.fileno()).st_size
                 if size < self.at:              # a new run's log
-                    self.at, self.rest = 0, b""
+                    self.at, self.rest, self.on = 0, b"", None
                 f.seek(self.at)
                 data = f.read()
         except OSError:
@@ -103,7 +105,11 @@ class LogTail:
         self.rest = parts.pop()
         out = []
         for raw in parts:
-            m = LOG_RE.match(raw.decode("utf-8", "replace").rstrip("\r"))
+            text = raw.decode("utf-8", "replace").rstrip("\r")
+            g = GAME_RE.match(text)
+            if g:
+                self.on = g.group(1) != "0"
+            m = LOG_RE.match(text)
             if m:
                 out.append([int(m.group(1)), m.group(2), m.group(3)])
         return out
@@ -128,6 +134,7 @@ class Bot:
         self.woke = self.asked = None
         self.games = 0
         self.lane_due = None
+        self.still = None               # in play, and nothing has moved since then
         self._log_at = self._beat_at = 0.0
 
     # ---- what is there
@@ -137,7 +144,13 @@ class Bot:
         except Exception:                       # noqa: BLE001 - as autoplay: the counts are not there yet
             return False
 
+    def _on(self):
+        """Is a game being played? None = the log does not say."""
+        return self.tail.on if self.tail is not None else None
+
     def _where(self):
+        if self._on() is False:                 # a ball the boot moved is nobody's
+            return "none"
         if any(b.state == "rest" and b.rest for b in self.t.balls):
             return "rest"
         if any(b.state != "gone" for b in self.t.balls) or self._feed_has():
@@ -220,13 +233,55 @@ class Bot:
             self.ball = where
             self.say({"ball": where, "t": round(now, 2)})
         if self.playing:
+            self._find(now, where)
             self._keep_going(now, where)
         if self.tail is not None and time.monotonic() - self._log_at >= LOG_EVERY_S:
             self._log_at = time.monotonic()
             for row in self.tail.lines():
                 self.say({"log": row})
 
+    def _find(self, now, where):
+        """The ball search: a ball that is in play, on no flipper and on its way nowhere is put back where it can be
+        played from."""
+        t = self.t
+        if where != "play" or t.busy() or any(b.track is not None and b.track.t1 > now for b in t.balls):
+            self.still = None
+            return
+        if self.still is None:
+            self.still = now
+        if now - self.still < LOST_S:
+            return
+        self.still = None
+        there = [b for b in t.balls if b.state != "gone"]
+        lane, out = False, len(there)
+        if t.feed is not None:
+            lane, out = bool(t.feed.lane_made()), t.feed.in_play()
+        self.d.log("bot: %.1f s: lost a ball: the table has %s, the game %d in play%s" % (
+            now, [(b.id, b.state, b.then) for b in there], out, " and one in the lane" if lane else ""))
+        side = "left" if "left" in t.r.spots else next(iter(t.r.spots), None)
+        for b in there:
+            if out > 0 or (lane and b is there[0]):
+                if lane:
+                    b.state, b.track, b.legs = "lane", None, []
+                else:
+                    t._go(b, [], 20.0, to=side, t=now)
+            else:                               # the game has it in the trough or a lock already
+                b.state = "gone"
+            out, lane = out - (not lane), False
+        if lane or out > 0:
+            if lane:
+                b = t.add("lane", now)
+                b.state, b.track, b.legs = "lane", None, []
+            else:
+                t.add(side, now)
+        t.changed = True
+
     def _keep_going(self, now, where):
+        if self._on() is False:                 # every ball home, or the game waits for it before it serves one
+            for b in self.t.balls if self._feed_has() else ():
+                if b.state == "rest" and b.rest and not self.t.busy(b.id):
+                    self.t.flip(b.rest[0], now)
+                    self.t.drain(b.id)
         lane = any(b.state == "lane" and b.track is None for b in self.t.balls)
         if not lane:
             self.lane_due = None
@@ -240,15 +295,18 @@ class Bot:
             return
         if self.quiet is None:
             self.quiet = now
-        # Start is a second player's while ball 1 is on: only pressed when no ball can be on its way any more
-        wait = FIRST_GAME_S if not self.games else autoplay.GAME_OVER_S
-        if now - self.quiet >= wait and (self.asked is None or now - self.asked >= autoplay.GAME_OVER_S):
+        # Start is a second player's while ball 1 is on: only pressed when the log says there is no game, or, where it
+        # does not say, when no ball can be on its way any more
+        off = self._on() is False
+        wait = FIRST_GAME_S if off or not self.games else autoplay.GAME_OVER_S
+        again = START_AGAIN_S if off else autoplay.GAME_OVER_S
+        if not self._on() and now - self.quiet >= wait and (self.asked is None or now - self.asked >= again):
             self.asked = self.woke = now
             self.games += 1
             self.say({"game": self.games})
             if self.d.start is not None:
                 self.d.start()
-        elif now - self.quiet >= autoplay.WAKE_S and (self.woke is None or now - self.woke >= autoplay.WAKE_S):
+        elif not off and now - self.quiet >= autoplay.WAKE_S and (self.woke is None or now - self.woke >= autoplay.WAKE_S):
             self.woke = now
             self.d.wake()
 
@@ -319,13 +377,21 @@ def main():
             out.write(json.dumps(d) + "\n")
             out.flush()
 
-    drv = balldrive.Driver(routes, tb["ids"], m=m, padsw=padsw, feed=balldrive.Spike2Feed(m, plunge), plan=plan,
+    # A game just booted has not read its trough yet: every ball looks as if it were in play, and none is
+    tail, feed = LogTail(os.path.join(dump, "mode.log")), balldrive.Spike2Feed(m, plunge)
+    end = time.monotonic() + BALLS_S
+    while not tail.on and feed.in_play() > 0 and time.monotonic() < end:
+        say({"wait": "balls"})
+        time.sleep(0.5)
+        tail.lines()
+
+    drv = balldrive.Driver(routes, tb["ids"], m=m, padsw=padsw, feed=feed, plan=plan,
                            log=lambda s: print(s, file=sys.stderr, flush=True), now=clock.now, sleep=nap,
                            start=start_game)
     table_plan = drv.table.plan
     drv.table.plan = lambda: wall_plan(table_plan(), clock.now(), padsw.speed(m), time.time())
     before = padsw.speed(m)
-    bot = Bot(drv, own=routes.data.get("shots"), tail=LogTail(os.path.join(dump, "mode.log")), say=say,
+    bot = Bot(drv, own=routes.data.get("shots"), tail=tail, say=say,
               speed=lambda k: padsw.request_speed(m, k),
               touch=lambda n: open(os.path.join(dump, n), "a").close())
 

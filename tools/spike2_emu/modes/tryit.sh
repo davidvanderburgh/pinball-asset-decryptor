@@ -342,7 +342,25 @@ case "$cmd" in
         # PAD-2554: flies the ball for the bot that plays a Blocks mode, on stdin's word; JSON lines out (modebot.py).
         # Not while the boot is being saved or a saved one loaded (watch.sh, PAD-2281): the balls are not ours until then
         while warming; do echo '{"wait": "boot"}'; sleep 1; done
-        exec python3 "$HERE/../modebot.py"
+        # Nor before this run's attract show is up (gamestate.sh): Start does nothing before that, and one title dies of
+        # it. Until the game boots, the slot's switches and log are the last run's: only a log that grows is this run's
+        . "$HERE/../gamestate.sh"
+        log=$PAD_LOGDIR/gzwatch.log lit=0 was=
+        for _ in $(seq 180); do
+            while warming; do echo '{"wait": "boot"}'; sleep 1; done
+            size=$(stat -c %s "$log" 2>/dev/null)
+            if [ -n "$was" ] && [ "${size:-0}" -gt "$was" ]; then
+                gs_show_up "$log" && break
+                grep -q '\[led\] light show running' "$log" && lit=$((lit + 1))
+                [ "$lit" -ge 5 ] && break             # lit, and no clip in this title's attract
+            fi
+            was=${size:-0}
+            echo '{"wait": "show"}'
+            sleep 1
+        done
+        says=$DUMP/modebot.log                        # what became of each ball, for when one goes missing
+        { : > "$says"; } 2>/dev/null || says=/dev/null
+        exec python3 "$HERE/../modebot.py" 2>"$says"
         ;;
     start)
         name=$(slot_name "${2:-0}" start) || exit 1

@@ -411,6 +411,61 @@ def test_the_helper_keeps_a_game_going_and_flies_what_it_is_told(gz_tables):
         bot.command("start ../../etc")
 
 
+def test_the_helper_goes_by_the_games_word_on_whether_a_game_is_on(gz_tables, tmp_path):
+    log = tmp_path / "mode.log"
+    log.write_text("    4483 [mode] game: in_game 0, player 1, player 1 score not 0 (first look)\n")
+    said = []
+    d, clock, _game = driver(gz_tables, [])
+    pressed = []
+    d.start = lambda: pressed.append(clock.t)
+    bot = modebot.Bot(d, tail=modebot.LogTail(str(log)), say=said.append)
+    bot.command("play 1")
+    for _i in range(1200):                                  # a minute: balls may move, but there is no game yet
+        bot.tick()
+        d.pump(0.05)
+    assert pressed and bot.ball == "none" and not any(s.get("ball") == "rest" for s in said)
+    with open(log, "a") as f:
+        f.write("    9000 [mode] game: in_game 0 -> 1, player 1 -> 1, player 1 score not 0 -> 0\n")
+    n = len(pressed)
+    for _i in range(1200):
+        bot._log_at = 0.0
+        bot.tick()
+        d.pump(0.05)
+    assert len(pressed) <= n + 1                            # Start in a game would add a player
+
+
+@pytest.mark.parametrize("how", ["stopped on the way", "not on the table", "only on the table"])
+def test_a_lost_ball_is_found_again(gz_tables, how):
+    said = []
+    d, _clock, game = driver(gz_tables, [])
+    bot = modebot.Bot(d, say=said.append)
+    bot.command("play 1")
+
+    def run(n, until):
+        for _i in range(n):
+            bot.tick()
+            d.pump(0.05)
+            if until():
+                return True
+        return False
+
+    assert run(2400, lambda: bot.ball == "rest")
+    ball = next(b for b in d.table.balls if b.state == "rest")
+    if how == "not on the table":
+        d.table.balls.remove(ball)
+    else:
+        ball.state, ball.rest, ball.track = "play", None, None
+        if how == "only on the table":
+            d.table._own_drains += 1
+            d.table.feed.drain()
+    bot.tick()
+    assert bot.ball == "play"
+    assert run(600, lambda: bot.ball != "play")
+    assert bot.ball == "rest"                               # the found one, or the next one the game serves
+    if how != "only on the table":
+        assert len(d.table.balls) == 1
+
+
 def test_a_shot_is_flown_or_pressed_by_its_name():
     routes = {"right ramp": {}, "left ramp": {}, "ramp left": {}}
     can = shotmap.place(["Right ramp", "Maser target", "Action button", "No such lane", "Pool", "Gone"], routes,

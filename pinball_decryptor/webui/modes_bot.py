@@ -16,6 +16,7 @@ from .tabs.base import rpc
 
 TRY_WAIT_S = 45 * 60
 STOP_WAIT_S = 180
+STILL_UP = "The emulator did not stop. Stop it on the Emulate tab."
 WATCH_WAIT_S = 60
 
 
@@ -169,6 +170,11 @@ class BotMixin:
         if self._bot_ui(lambda: bool(self._running_fn())):
             self._bot_say(job, text="Stopping the game on the emulator: it does not have this mode as it is now...")
             self._bot_stop_emulator(job)
+
+        def free():                             # Try it refuses while the last game is still being put away
+            st = self._emulate_state() or {}
+            return not st.get("busy") and not st.get("up")
+        self._bot_wait(job, free, STOP_WAIT_S, STILL_UP)
         job["tried"] = True
         self._bot_ui(self.on_try)
 
@@ -194,8 +200,7 @@ class BotMixin:
         if emu is None or not callable(getattr(emu, "stop", None)):
             raise MR.BotError("The game on the emulator could not be stopped. Stop it on the Emulate tab.")
         self._bot_ui(emu.stop)
-        self._bot_wait(job, lambda: not self._running_fn(), STOP_WAIT_S,
-                       "The emulator did not stop. Stop it on the Emulate tab.", 1.0)
+        self._bot_wait(job, lambda: not self._running_fn(), STOP_WAIT_S, STILL_UP, 1.0)
         time.sleep(0 if self._bot_popen else 2)
 
     def _bot_live(self, slug):
@@ -214,6 +219,8 @@ class BotMixin:
         slug, program = job["slug"], job["program"]
         try:
             self._bot_ready(job)
+            if not job["tried"]:
+                self._bot_ui(lambda: self._watch_ask("resume"))     # a game paused from the page never gets ready
             self._bot_say(job, text="Waiting for the game to be ready...")
             flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             proc = (self._bot_popen or subprocess.Popen)(
@@ -223,7 +230,6 @@ class BotMixin:
             hands.begin(job["shots"], MB.SPEED)
             self._bot_wait(job, lambda: self._bot_live(slug) is not None, WATCH_WAIT_S,
                            "The game does not say what the mode is doing.", 0.2)
-            self._bot_ui(lambda: self._watch_ask("resume"))         # a game paused from the page
             from ..plugins.stern.blocks_sim import Sim
             there = self._bot_ui(lambda: self._watch.modes[slug])
             rep = MB.Report(program, hands.can, job["skill"], job["plays"])

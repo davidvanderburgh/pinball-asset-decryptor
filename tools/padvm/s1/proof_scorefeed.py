@@ -163,6 +163,8 @@ def play(number, players, before_end=None):
     for _ in range(3):
         ball("coin", str(4 * players + 2))                            # a credit for each player
         time.sleep(7 * players)
+        ball("trough", str(keeper()["nballs"]))                       # GOT's coin counter coil reads as a ball kick
+        time.sleep(3)
         ball("start")
         if until(lambda: log().count("a game starts") > starts, 25):
             break
@@ -262,7 +264,7 @@ try:
     os.close(usb_m)
     os.close(usb_s)
     say("the adapter is pulled out")
-    until(lambda: "game 3 not sent" in log(), 60)
+    until(lambda: "not sent" in log(), 60)
     say("dots a second, after it: %.1f" % dmd_rate())
     raw_path = os.path.join(OUT, PFX + "_serial.bin")
     with open(raw_path, "wb") as f:

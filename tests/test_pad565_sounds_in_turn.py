@@ -117,7 +117,7 @@ def test_the_audio_tab_offers_turns_per_slot(monkeypatch):
     from pinball_decryptor.plugins.stern import mode_project as MP
     monkeypatch.setattr(SMo, "project_title", lambda project, probe=False: MP.profile("james_bond_pro_1_06"))
     why, slots = SMo.offer_turns("proj", [TANK, "music_cat01_0003.wav"])
-    assert why == "" and slots == {TANK: "", "music_cat01_0003.wav": SMo.NOT_SOUND_TURN}
+    assert why == "" and slots == {TANK: "", "music_cat01_0003.wav": ""}   # PAD-2587: a bank's song too
     monkeypatch.setattr(SMo, "project_title", lambda project, probe=False: MP.profile("james_bond_le_1_06"))
     assert SMo.offer("proj", [TANK])[0]                  # music modes are not offered on Bond LE
 

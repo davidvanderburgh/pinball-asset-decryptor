@@ -418,7 +418,7 @@ def load_music_modes(project, path):
             if to is None:
                 left.append((rel, how))
                 continue
-            if SMo.slot_idx(to) is None:
+            if SMo.slot_key(to) is None:
                 left.append((rel, SMo.NOT_SOUND))
                 continue
             keep = {}
@@ -598,7 +598,10 @@ def _card_host(project, idx, f):
     if f.get("bank") is None:
         return idx.get(f["host"])
     rel = "%s/%s/music_cat%02d_%04d.wav" % (MUSIC_DIR, FROM_CARD_DIR, int(f["bank"]), int(f["host"]))
-    return rel if os.path.isfile(os.path.join(project, *rel.split("/"))) else None
+    if os.path.isfile(os.path.join(project, *rel.split("/"))):
+        return rel
+    # PAD-2587: a Spike 3 card has it in the game's own music bank, which the extract decodes among the sounds
+    return idx.get(SMo.bank_slot_key(int(f["bank"]), int(f["host"])))
 
 
 def _card_missing(f, slot):

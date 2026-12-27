@@ -302,7 +302,7 @@ HELP_CONTENT = {
          "sound the game does not play through its sound list stays in the main bank "
          "and is left out when that is full; the log names it."),
         ("Play in turn",
-         "Stern Spike 2, the latest version of each game. A "
+         "Stern Spike 2 and Spike 3, the latest version of each game. A "
          "sound can play more than one file: each time the game plays it, the next one "
          "plays, and after the last it starts again.\n\n"
          "- Right-click a sound > **Play in turn** > **Add sounds to play in turn…** "

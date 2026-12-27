@@ -7038,7 +7038,7 @@
 "Stereo": "Stéréo",
 "Stern SD-card image (Spike {} / Spike {}), SAM code update (.bin or .zip) or MAME ROM zip (Whitestar)": "Image de carte SD Stern (Spike {} / Spike {}), mise à jour de code SAM (.bin ou .zip) ou ZIP de ROM MAME (Whitestar)",
 "Stern Spike {} card": "Carte Stern Spike {}",
-"Stern Spike {}, the latest version of each game. A sound can play more than one file: each time the game plays it, the next one plays, and after the last it starts again.": "Stern Spike {}, la dernière version de chaque jeu. Un son peut jouer plus d'un fichier : à chaque fois que le jeu le joue, le suivant est lu, et après le dernier on recommence.",
+"Stern Spike {} and Spike {}, the latest version of each game. A sound can play more than one file: each time the game plays it, the next one plays, and after the last it starts again.": "Stern Spike {} et Spike {}, la dernière version de chaque jeu. Un son peut jouer plus d'un fichier : à chaque fois que le jeu le joue, le suivant est lu, et après le dernier on recommence.",
 "Stern Spike {}. A pick that isn't an exact match is converted, by default at the bitrate of the clip it replaces.": "Stern Spike {}. Un choix qui ne correspond pas exactement est converti, par défaut au débit du clip qu'il remplace.",
 "Stern Spike {}: room on the card": "Stern Spike {} : place sur la carte",
 "Stern bakes each font into each scene, so only these can be picked here.": "Stern intègre chaque police dans chaque scène, donc seules celles-ci peuvent être choisies ici.",

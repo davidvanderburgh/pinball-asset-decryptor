@@ -17,6 +17,7 @@ NONE_TITLE = "The app can't add custom modes to this game yet, and these options
 ALONE = ("colour_blind", "spoken_scores", "quiet_hours", "captions")
 #: the makers whose build carries the runtime only with a custom mode in it (tools/padvm/padrules.h), so only captions go alone
 WITH_MODES = ("s1m", "cgm", "pgm")
+NEED_COOP = "Only co-op and team games have this. Tick Co-op play too."
 NEED_MODE = "Goes on the machine together with a custom mode of your own. Make or change one on the Modes tab."
 
 
@@ -67,6 +68,8 @@ class TitleTab(TabService):
                     alone = o["key"] == "captions" or (
                         o["key"] in ALONE and maker not in WITH_MODES and engine != "padrules")
                     o["note"] = "" if got["modes"] or not o["on"] or alone else NEED_MODE
+                    if o["on"] and o.get("needs"):          # PAD-2496
+                        o["note"] = NEED_COOP
                 got.update(self.extra(maker, SM, label, cfg, engine))
             except Exception as e:                          # noqa: BLE001 - the tab says it instead of staying blank
                 error = error or "Could not read this game's options: %s" % e
@@ -75,10 +78,15 @@ class TitleTab(TabService):
 
     def put_option(self, key, value):
         """One option set ("" = off) and saved at once; the Modes tab's page shows the same file."""
+        return self.put_options({key: value})
+
+    def put_options(self, values):
+        """Several lines set together, all or none (PAD-2496: a character removed moves the ones after it up)."""
         maker, SM, label, _card = self.need()
         try:
-            cfg = title_options.put(title_store.checker(), title_store.form(maker, label), SM.read_title(label), key,
-                                    value)
+            MJ, form, cfg = title_store.checker(), title_store.form(maker, label), SM.read_title(label)
+            for key, value in dict(values).items():
+                cfg = title_options.put(MJ, form, cfg, key, value)
         except ValueError as e:
             self.publish(str(e))
             return False

@@ -79,7 +79,7 @@ export default function PageMenu() {
       </div>
       <div class="stack">
         <${Card} title="Rows on the page" sub="Tick the ones the operator should have.">
-          ${(s.options || []).map((o) => html`<${Row} key=${o.key} o=${o} />`)}
+          ${(s.options || []).filter((o) => o.rows).map((o) => html`<${Row} key=${o.key} o=${o} />`)}
         <//>
         ${s.page.more ? html`<${Card} title="Rows that come with your modes">
           <p class="pm-p"><b>Saved Progress</b> ${s.saved ? "is on the page. It lets the operator clear what your modes remember from game to game."

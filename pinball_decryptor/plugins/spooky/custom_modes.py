@@ -82,7 +82,7 @@ FORM_GROUPS = (
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
               "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at",
               "lamp_color", "lamp_blink", "shot_lamp", "coil_holds",
-              "handicap", "difficulty", "coop", "competition", "practice", "idle_pause",
+              "handicap", "difficulty", "coop", "awards", "characters", "competition", "practice", "idle_pause",
               "colour_blind", "spoken_scores", "quiet_hours", "captions",   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
               "setting",                         # PAD-2367, and how the game type menu looks
               "game_type_normal", "game_type_title", "game_type_hint", "game_type_at", "game_type_panel_color",
@@ -131,6 +131,7 @@ DEFAULTS = {
     "points_ladder": "fixed",
     "use_handicap": "yes", "handicap": "off", "difficulty": "off",   # PAD-2130
     "coop": "off",   # PAD-2137
+    "awards": "off", "characters": "off",   # PAD-2496
     "competition": "off",   # PAD-2131
     "practice": "off",   # PAD-2132
     "idle_pause": "off",   # PAD-2164
@@ -177,6 +178,7 @@ LABELS = {
     "use_handicap": "Handicap and difficulty change it",
     # PAD-2137: a setting on the machine that lets the players of one game play as one team or two
     "coop": "Co-op and teams",
+    "awards": "Co-op awards", "characters": "Co-op characters",   # PAD-2496
     # PAD-2131: a row in the operator menu that makes every game a fair competition game until power off
     "competition": "Prolonged Competition",
     "practice": "Practice mode",

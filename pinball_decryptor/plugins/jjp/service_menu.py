@@ -36,6 +36,11 @@ PRACTICE_HEADING = "PRACTICE"
 ACCESS_HEADING = "ACCESSIBILITY"
 #: PAD-2134: the Music Mode and loudness rows' heading (jjpmodes.c cc_thread)
 MUSIC_HEADING = "MUSIC MODES"
+#: PAD-2497: the Theme row's heading (jjpmodes.c cc_thread), and TH_HELP, TH_NAMES and TH_NAME - 1
+THEME_HEADING = "THEMES"
+THEME_HELP = "Picks the game's look. Pictures change at the next power up."
+THEMES_MAX = 8
+_THEME_NAME_MAX = 23
 #: jjpmodes.c PS_MODE_HELP and PS_LOUD_HELP, word for word (the machine adds " X by default.")
 MUSIC_HELP = "Picks the game's sound set."
 LOUD_HELP = "Turns music mode %d's sounds up or down, in dB."
@@ -253,6 +258,22 @@ def music_names(text):
     return []
 
 
+def theme_rows(label):
+    """PAD-2497: [the THEME row] when the title's themes.cfg (the Themes tab) has two or more themes, else []."""
+    from .. import mode_themes as MT
+    try:
+        with open(MT.cfg_path(CM.title_dir(label, seed=False)), encoding="utf-8") as f:
+            given = next((ln.rstrip("\r\n").split("\t")[2].split("|") for ln in f if ln.startswith("names\t")), [])
+    except (OSError, IndexError):
+        return []
+    names = [n[:_THEME_NAME_MAX].replace(",", " ").strip() or "Theme %d" % (i + 1)
+             for i, n in enumerate(given[:THEMES_MAX])]
+    if len(names) < 2:
+        return []
+    return [{"key": "theme", "label": "Theme", "values": names, "default": names[0],
+             "help": mk().stock_help(THEME_HELP, names[0])}]
+
+
 def music_rows(label):
     """[{key, label, values, default, help}]: the MUSIC MODE row and each mode's loudness, when the title's
     sounds.cfg (the Audio tab's music modes) has two or more modes."""
@@ -316,6 +337,10 @@ def page(label):
     if said:
         sections.append({"heading": CAPTION_HEADING, "file": "", "rows": said})
         total += len(said)
+    themes = [dict(r, source="level") for r in theme_rows(label)]             # PAD-2497: the Themes tab's themes
+    if themes:
+        sections.append({"heading": THEME_HEADING, "file": "", "rows": themes})
+        total += len(themes)
     music = [dict(r, source="level") for r in music_rows(label)]             # PAD-2134: the Audio tab's music modes
     if music:
         sections.append({"heading": MUSIC_HEADING, "file": "", "rows": music})

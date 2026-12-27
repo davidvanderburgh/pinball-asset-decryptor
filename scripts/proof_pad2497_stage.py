@@ -33,6 +33,8 @@ GAMES = {
     "pb_abba": ("pb", "abba-1.41", r"media/pics/(?!service)", r"media/Animations/", r"\.ogg$"),
     "pb_alien": ("pb", "alien-4.1", r"media/(pics|Animations|UIAssets/(Dashboard|OOM_Timer))/(?!service)", r"Animations/(OutofMode|[aA])", r"(?i)(main|theme|music).*\.ogg$"),
     "dp_tbl": ("dp", "big_lebowski-1.15", r"/sequences/", r"/sequences/", r"\.(wav|ogg)$"),
+    "jjp_gnr": ("jjp", "E:/D-drive backup 2026-12-23/Pinball/images/JJP/GunsNRoses-v03.03.iso", r"^graphics/(Attract Mode|Skill Shot|Back Panel Display|Bonus|Patches|High Score)|PlayerMenu/", r"^graphics/(Attract Mode|Back Panel Display/Attract Mode|Skill Shot)/", r"^sound/.*(?i:main|theme|music|attract)"),
+    "jjp_wonka": ("jjp", "E:/D-drive backup 2026-12-23/Pinball/images/JJP/Wonka-v03.03.iso", r"^graphics/|PlayerMenu/", r"^graphics/(Attract Mode|UI|Solo Shows)/", r"^sound/.*(?i:main|theme|music|attract)"),
     "spooky_beetlejuice": ("spooky", "beetlejuice", r"/textures/", r"/video/attract/", r"_extracted_assets/audio/.*(main|theme|music)"),
 }
 IMG, VID, SND = (".png", ".webp", ".jpg", ".jpeg", ".tga"), (".ogv", ".mp4", ".mov", ".webm", ".cdmd"), (".wav", ".ogg", ".mp3")
@@ -71,7 +73,7 @@ def one(projects, out, name):
     os.environ["PAD_%s_MODES_DIR" % key.upper()] = os.path.join(d, "titles")
     CM = MT.modes_module(key)
     ports = [x[:-5] for x in sorted(os.listdir(CM.ports_dir())) if x.startswith(start)]
-    label = start if start in ports else ports[-1]
+    label = CM.label_for_card(start) if key == "jjp" else start if start in ports else ports[-1]
     rels = sorted(walk(project))
 
     def pick(rx, exts, most):
@@ -121,10 +123,18 @@ def one(projects, out, name):
         from pinball_decryptor.plugins.pb import pipeline as PP
         pipe = type("Pipe", (), {"_log": lambda _s, t, *_a: lines.append(t)})()
         PP.pb_sounds(pipe, project, {"pb_abba": "pbap141.upd", "pb_alien": "pbap411.upd"}[name]), PP.pb_themes(pipe, project, {"pb_abba": "pbap141.upd", "pb_alien": "pbap411.upd"}[name])
+    elif key == "jjp":
+        from pinball_decryptor.plugins.jjp import pipeline as JP
+        pipe = type("Pipe", (), {"log": lambda _s, t, *_a: lines.append(t)})()
+        JP._jjp_sounds(pipe, project, start), JP._jjp_themes(pipe, project, start)
+        for rel, src in CM.mk().folder_files(CM.title_dir(label)):
+            if rel == "title.cfg" or not rel.endswith((".mode", ".so")):
+                os.makedirs(os.path.dirname(os.path.join(d, "try", rel)), exist_ok=True)
+                shutil.copyfile(src, os.path.join(d, "try", rel))
     else:
         MX.sync(key, label, project, lambda t, *_a: lines.append(t))
     print("\n".join("  " + str(x) for x in lines[-12:]))
-    got = CM.stage_try(label, os.path.join(d, "try"))
+    got = os.path.join(d, "try") if key == "jjp" else CM.stage_try(label, os.path.join(d, "try"))
     got = got if os.path.isdir(got) else os.path.dirname(got)
     with open(os.path.join(d, "env.sh"), "w", encoding="utf-8", newline="\n") as f:
         f.write("LABEL=%s\nPAD_REL=%s\nTITLE=%s\n" % (label, os.path.relpath(got, d).replace("\\", "/"), start))

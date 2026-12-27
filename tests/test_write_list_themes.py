@@ -83,7 +83,7 @@ def test_not_stern_no_rows(tmp_path):
     SV.set_picture(p, 2, TREL, _png(tmp_path / "LIGHT-CARD.png", (200, 200, 200, 255)))
 
     class _Other:
-        key = "jjp"
+        key = "cgc"                         # no themes there (PAD-2497: Jersey Jack has them)
     assert W.theme_rows(_Other(), p) == []
     assert W.theme_rows(None, p) == []
 
@@ -172,7 +172,7 @@ def test_the_themes_tab_on_a_spike3_project(tmp_path, monkeypatch):
     svc = types.SimpleNamespace(set_row=lambda key, on: ticked.append((key, on)) or True)
     tab = ThemesService.__new__(ThemesService)
     state = {}
-    tab.window = types.SimpleNamespace(service=lambda ns: svc if ns == "svcmenu" else None)
+    tab.window = types.SimpleNamespace(service=lambda ns: svc if ns == "svcmenu" else None, current_mfr=_Stern())
     tab.set = state.update
     tab.get = lambda k, d=None: state.get(k, d)
     tab._project = lambda: p

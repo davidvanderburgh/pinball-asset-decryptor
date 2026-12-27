@@ -127,6 +127,12 @@ def _music_modes(mfr):
     return type(mfr).sound_modes_offer is not Manufacturer.sound_modes_offer
 
 
+def _theme_look(mfr):
+    """A theme's look over the videos and its music mode: Stern's own (Spike 2 and 3), or the mode runtime's."""
+    from pinball_decryptor.plugins import mode_themes
+    return _on(mfr, "spike2", "spike3") or mode_themes.by_page(mfr)
+
+
 def _see_in_game(mfr):
     """See it in the game (PAD-2289): a sound, clip or picture row whose right-click menu plays it in the
     running game. It runs in the Emulate tab, so the web app has the check."""
@@ -461,7 +467,7 @@ CORE_ROWS = [
     ("Full frame clips", lambda m: _on(m, "spike2", "spike3")),        # PAD-2440 Spike 2, PAD-2508 Spike 3
     ("Best size for every clip", lambda m: m.video_frame_cost() is not None),
     ("Clips sized as the game shows them", lambda m: _on(m, "spike2", "spike3")),        # PAD-2508 Spike 3
-    ("Theme video look and music", lambda m: _on(m, "spike2", "spike3")),
+    ("Theme video look and music", _theme_look),        # Stern Spike 2 and 3, PAD-2497 the mode-runtime makers
     ("Fan out", _cap("scenes", "godot_scenes", "ap_screens")),                  # PAD-2354, wherever Scenes shows
     ("Godot projects", lambda m: any(c[0] == "godot" for c in m.capabilities.extract_categories or ())),
     # building and moving a project

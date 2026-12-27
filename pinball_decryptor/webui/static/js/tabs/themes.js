@@ -17,10 +17,13 @@ const INTRO = "Each theme is a version of the game's look: its own pictures, a c
   + "own music. Theme 1 is the project as it is. The operator picks a theme in the service menu (Themes), and it "
   + "shows from the next power up. A theme with dates shows by itself on those days, every year.";
 
-// PAD-2497: American Pinball, Barrels of Fun and Spooky - picked on our settings page, and it changes there and then
+// PAD-2497: American Pinball, Barrels of Fun, Spooky, Pinball Brothers and Dutch Pinball - picked on our settings page, and it changes there and then
 const INTRO_PAGE = "Each theme is a version of the game's look: its own pictures, its own videos, a color look, and its "
   + "own music. Theme 1 is the project as it is. The player picks a theme on the machine: with no game going, hold both "
   + "flippers for 5 seconds and change the Theme row. Most of it changes at once.";
+const INTRO_JJP = "Each theme is a version of the game's look: its own pictures, its own videos, a color look, and its "
+  + "own music. Theme 1 is the project as it is. The operator picks a theme in the game's menu, under SETTINGS, CUSTOM "
+  + "CODE. Videos and music change at once, pictures at the next power up.";
 
 const TIPS = {
   dates: "Shows this theme by itself on these days, every year. The machine changes over when the game next starts, and "
@@ -62,7 +65,7 @@ function CannotLine({ no }) {
   if (no.why) return html`<${Note} kind="err">${no.why}<//>`;
   const said = [["pictures", "Pictures"], ["clips", "Videos"], ["look", "Video look"], ["music", "Music"]]
     .filter(([k]) => no[k] && !(k === "look" && no.look === no.clips));
-  return html`${said.map(([k, name]) => html`<${Note} key=${k}><b>${name}:</b> ${no[k]}<//>`)}`;
+  return html`${said.map((x) => html`<${Note} key=${x[0]}><b>${x[1]}:</b> ${no[x[0]]}<//>`)}`;
 }
 
 function RowLine({ rows }) {
@@ -253,15 +256,15 @@ function ThemeCard({ t, last, s, editing, openLook }) {
         <span class="themes-v">${one ? "The project's own" : t.clips ? count(t.clips, "video changed", "videos changed") : "Same as theme 1"}</span>
         <${Button} size="xs" onClick=${async () => { await call("themes.pictures", t.n); goTo({ tab: "video" }); }}>Edit videos<//>
       </div>
-      <div class="themes-cell" title=${TIPS.scenes}>
+      ${s.page ? null : html`<div class="themes-cell" title=${TIPS.scenes}>
         <span class="themes-k"><${Icon} name="scenes" /> Scenes</span>
         <span class="themes-v">${one ? "The project's own" : t.scenes ? count(t.scenes, "scene of its own", "scenes of its own") : "Same as theme 1"}</span>
         <${Button} size="xs" onClick=${async () => { await call("themes.pictures", t.n); goTo({ tab: "scenes" }); }}>Edit scenes<//>
-      </div>
-      <div class="themes-cell" title=${TIPS.colours}>
+      </div>`}
+      ${s.page ? null : html`<div class="themes-cell" title=${TIPS.colours}>
         <span class="themes-k"><${Icon} name="brush" /> Picture colors</span>
         <span class="themes-v">${one ? "The project's own" : t.colours ? count(t.colours, "picture", "pictures") : "Same as theme 1"}</span>
-      </div>
+      </div>`}
       <div class="themes-cell" title=${TIPS.video}>
         <span class="themes-k"><${Icon} name="film" /> Video look</span>
         <span class="themes-v"><${Check} checked=${!!t.video_on} label=${lookWords}
@@ -335,7 +338,7 @@ export default function ThemesTab() {
     </div>`;
   }
   return html`<div class="cpd-shell"><div class="page themes-page">
-    <${PageHead} title="Themes" sub=${s.page ? INTRO_PAGE : INTRO} />
+    <${PageHead} title="Themes" sub=${s.page === "jjp" ? INTRO_JJP : s.page ? INTRO_PAGE : INTRO} />
     ${body}
   </div>${s.on && s.enabled
     ? html`<${ColorBar} host="themes" open=${open} setOpen=${setOpen} theme=${look} />`

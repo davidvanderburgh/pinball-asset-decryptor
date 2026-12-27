@@ -35,11 +35,12 @@ class ImageSetsService(TabService):
     def _offered(self):
         from ...plugins import mode_themes as MT
         mfr = self.mfr
+        # parity: Stern's picture sets are older than themes and are on SAM and Spike 1 too, which have no themes
         return mfr is not None and (getattr(mfr, "key", "") == "stern" or MT.offered(mfr))
 
     def _by_page(self):
         from ...plugins import mode_themes as MT
-        return MT.by_page(self.mfr)                     # PAD-2497: which menu the texts name
+        return MT.menu(self.mfr)                     # PAD-2497: which menu the texts name
 
     def _hook(self):
         """Follow the project folder (the Write/Extract tabs' variable), as the Modes tab does: nothing else says

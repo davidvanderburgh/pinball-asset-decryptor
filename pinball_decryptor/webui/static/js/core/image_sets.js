@@ -49,6 +49,8 @@ export function SetPicker({ cls = "" }) {
 // changes theme 1
 const STRIP_NOTE = " Choose…, Clear and color profiles (the Color column and the Colors bar) work on this theme's "
   + "pictures (pictures in scenes only). Replace from folder, groups and Imported size still change theme 1.";
+const STRIP_NOTE_PAGE = " Choose… and Clear work on this theme's pictures. Replace from folder, groups, color profiles and "
+  + "Imported size still change theme 1.";
 // Simon (2026-12-16): the Video tab's - a theme's own clips
 const STRIP_CLIPS = " Choose… and Clear work on this theme's clips. Replace from folder, random clips, lengths and "
   + "color profiles still change theme 1.";
@@ -60,7 +62,7 @@ export function SetStrip({ what = "pictures" }) {
   return html`<div class="imgsets-strip"><${Note} kind="warn" action=${html`<${Button} size="sm"
       onClick=${() => pickTheme(1)}>Back to theme 1<//>`}>
     <b>Editing theme ${s.current}: ${name}.</b> The ${what} you choose now are for this theme only. Anything you
-    leave alone is the same as theme 1.${what === "clips" ? STRIP_CLIPS : STRIP_NOTE}<//></div>`;
+    leave alone is the same as theme 1.${what === "clips" ? STRIP_CLIPS : s.page ? STRIP_NOTE_PAGE : STRIP_NOTE}<//></div>`;
 }
 
 function ManageSets({ onClose }) {

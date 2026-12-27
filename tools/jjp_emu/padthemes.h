@@ -33,6 +33,8 @@ static int pth_n;
 static volatile int pth_on;
 static char pth_state[600];
 
+/* no atoi: a new glibc's headers make it __isoc23_strtol, which a Jersey Jack game's older one lacks */
+static int pth_int(const char *s) { int n = 0; while (*s >= '0' && *s <= '9' && n < 1000) n = n * 10 + *s++ - '0'; return n; }
 static unsigned pth_hash(const char *s) { unsigned h = 5381; while (*s) h = h * 33 ^ (unsigned char)*s++; return h % PTH_HASH; }
 
 /* The files of <dir>/themes.cfg; <state> is the one-number file.  Returns how many files there are. */
@@ -53,7 +55,7 @@ static int pth_load(const char *dir, const char *state)
         while (*a[2] == '/') a[2]++;
         if (!e || asprintf(&e->tail, "/%s", a[2]) < 0 || asprintf(&e->file, "%s/%s/%s", dir, PTH_DIR, a[3]) < 0) break;
         if (access(e->file, R_OK)) { PTH_LOG("themes: %s is missing; left out", e->file); free(e->tail); free(e->file); free(e); continue; }
-        e->theme = atoi(a[1]); e->ntail = strlen(e->tail);
+        e->theme = pth_int(a[1]); e->ntail = strlen(e->tail);
         unsigned h = pth_hash(strrchr(e->tail, '/') + 1);
         e->next = pth_by[h]; pth_by[h] = e; pth_n++;
     }
@@ -62,6 +64,9 @@ static int pth_load(const char *dir, const char *state)
     return pth_n;
 }
 
+#ifdef PTH_NOW
+static int pth_now(void) { return PTH_NOW(); }      /* the runtime has the setting itself */
+#else
 static int pth_now(void)
 {
     int t = 1;
@@ -71,6 +76,7 @@ static int pth_now(void)
     fclose(f);
     return t;
 }
+#endif
 
 static const char *pth_map(const char *path)
 {

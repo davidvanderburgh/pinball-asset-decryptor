@@ -86,7 +86,7 @@ EXPECTED = {
     "Music modes": "JJP,PB,Spooky,BoF,AP,DP," + _S23,
     "Start Menu": "Spike 2,Spike 3,JJP,Spooky,PB,BoF,AP,DP",
     "Themes": _S23,
-    "Voice studio": _TWELVE,
+    "Voice studio": _TWELVE + ",P2K",
     "Split a song": _TWELVE,
     "Use part of a song": _TWELVE,
     "Longer replacement sounds": _TWELVE.replace(",SAM", ""),

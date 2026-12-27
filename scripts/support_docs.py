@@ -60,6 +60,8 @@ PLATFORMS = [
      "Replace Images covers stills, fonts and DMD animation frames."),
     ("stern", "whitestar", "Stern Whitestar", "Stern Pinball (Whitestar)",
      "Records the DMD animations with sound."),
+    ("pinball2000", "", "Williams Pinball 2000", "Williams Pinball 2000",
+     "Sounds only: reads the sound board's chip dumps and writes new ones to burn."),
     ("williams", "", "Williams (WPC)", "Williams (WPC-era)",
      "Extract decodes DMD scenes, animations, fonts and sound from the ROM."),
 ]

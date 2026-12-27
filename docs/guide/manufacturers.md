@@ -716,6 +716,28 @@ an MP4 with its sound (`skill_shot.mp4`, `multiball_start.mp4`…).
 - **While it runs,** a live DMD preview and a switch grid show; click a
   switch to press it.
 
+## Williams Pinball 2000
+
+- **Games:** 2 titles (Revenge From Mars, Star Wars Episode I)
+- **Reads:** `.zip`, `.rom` or `.bin` dumps of the sound board's chips
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
+- **Inside the tabs:** Auto-transcribe
+
+Dump the sound board's three chips (the 28F800 flash, U109 and U110) and
+extract them, zipped or as loose files next to each other. Either byte order
+works. The U109 and U110 dumps are enough on their own: the flash holds about
+175 more of Revenge From Mars's sounds.
+
+Every sound comes out as a WAV. Replace the ones you want on the Replace Audio
+tab. Write makes a zip of the chip files, the same size and byte order as your
+dumps, ready to burn.
+
+- **Length:** a new sound keeps the length of the one it replaces. Longer audio
+  is cut, shorter audio ends in silence.
+- **Checksums:** the two sums the game checks on each chip stay right.
+- **The flash:** a game update rewrites it, so sounds changed there are lost
+  when you update the game. U109 and U110 are not touched by updates.
+
 ## Per-game lists
 
 The full game lists live in the plugin sources:

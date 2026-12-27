@@ -148,7 +148,6 @@ def _tree_codes():
 
 
 _CHANGES = _tree_codes()
-_TREE_PEEK = max(n for _c, n in _CHANGES.values())
 
 
 # -- reading ----------------------------------------------------------------

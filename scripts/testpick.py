@@ -118,6 +118,8 @@ ZONES = [
       "test_rig_leaf_imports.py"]),
     ("williams", ["pinball_decryptor/plugins/williams/"],
      ["test_williams_*.py", "test_plugins.py", "test_rig_leaf_imports.py"]),
+    ("pinball2000", ["pinball_decryptor/plugins/pinball2000/"],
+     ["test_pad2571_*.py", "test_plugins.py", "test_rig_leaf_imports.py"]),
     ("dp",      ["pinball_decryptor/plugins/dp/", "tools/dp_emu/",
                  "pinball_decryptor/webui/emulate_dp_core.py",
                  "pinball_decryptor/webui/tabs/emulate_dp.py"],

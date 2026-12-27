@@ -157,6 +157,7 @@ pyinstaller \
     --exclude-module "_tkinter" \
     --hidden-import "pinball_decryptor.plugins.pb" \
     --hidden-import "pinball_decryptor.plugins.pedretti" \
+    --hidden-import "pinball_decryptor.plugins.pinball2000" \
     --hidden-import "pinball_decryptor.plugins.ap" \
     --hidden-import "pinball_decryptor.plugins.spooky" \
     --hidden-import "pinball_decryptor.plugins.bof" \

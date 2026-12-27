@@ -124,7 +124,7 @@ def test_load_plugins_registers_every_manufacturer(capsys):
 
     keys = {m.key for m in all_manufacturers()}
     assert {"ap", "bof", "cgc", "dp", "jjp", "pb", "spooky", "stern",
-            "williams", "data_east", "sega"} <= keys
+            "williams", "data_east", "sega", "pinball2000"} <= keys
 
 
 def test_staged_multiboot_leaf_modules_are_a_closed_stdlib_only_set(tmp_path):

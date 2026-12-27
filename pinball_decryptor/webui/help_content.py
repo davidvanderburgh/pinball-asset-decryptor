@@ -2889,6 +2889,13 @@ HELP_CONTENT = {
          "- Pick a file to see it in **Preview**: text as text, images and fonts as a "
          "picture with their format and size. Anything too big or of another kind: "
          "extract it instead."),
+        ("The map",
+         "The map shows what fills the card. Each block is a partition, drawn to "
+         "scale; very small ones are drawn a little wider so you can click them.\n\n"
+         "- Click a partition to see its folders by size. Click a folder to look "
+         "inside. The tree below opens the same folder.\n"
+         "- Click a file to pick it in the tree.\n"
+         "- To go back, press **Esc** or click the path above the map."),
         ("The Changed column",
          "**Changed** marks the files PAD replaced on THIS card image, with the date "
          "of the last swap. The mark stays after you close the app.\n\n"
@@ -6273,6 +6280,8 @@ GENERAL_CONTENT = [
      "The gear at the top right holds the app-wide controls. Every choice and "
      "on/off switch is in a submenu (▸):\n\n"
      "- **Appearance** (dark, light or the system's), **Language** and **Zoom**\n"
+     "- **Screensaver after 10 minutes** (under Appearance, off by default), and "
+     "**Play mini-game** at the bottom of the menu\n"
      "- **Updates**: Check for updates now, and check automatically at startup "
      "only, hourly, every 6 hours or daily\n"
      "- **Save automatically**: every 1, 5 (the default), 15 or 30 minutes, or never. "

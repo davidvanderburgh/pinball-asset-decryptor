@@ -125,6 +125,12 @@ const P = {
   // PAD-370: the board and its paint dots apart, so a colored palette can be filled in
   palette: ["M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z",
     "M7.5 11.5h.01M10 7.5h.01M14.5 7.5h.01M17 11h.01"],
+  // PAD-2541: the gear menu's rows
+  contrast: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M15 4.6v14.8M18 6.4v11.2",
+  monitor: "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 17v3M8 20h8",
+  robot: "M7 8h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM12 8V4.5M12 4h.01M9.5 12.5v1.5M14.5 12.5v1.5M2.5 12.5v3M21.5 12.5v3",
+  wrench: "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z",
+  bell: "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4",
   // PAD-1040: the cabinet's two blades, lit
   lights: "M7 3v18M17 3v18M3 6l2 1.5M3 18l2-1.5M21 6l-2 1.5M21 18l-2-1.5M12 9v6",
   scenes: "M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5",
@@ -912,10 +918,10 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
             onMouseEnter=${(e) => openSub(e, it)} onClick=${(e) => openSub(e, it)}
             onKeyDown=${(e) => { if (e.key === "ArrowRight" || e.key === "Enter" || e.key === " ") { e.preventDefault(); const b = e.currentTarget; openSub(e, it);
               setTimeout(() => { const f = b.parentElement && b.parentElement.querySelector(".menu button:not(:disabled)"); if (f) f.focus(); }, 0); } }}>
-            ${it.icon ? html`<${Icon} name=${it.icon} />` : null}${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span>${it.label}</span><span class="k">▸</span></button>`
+            ${it.icon ? html`<${Icon} name=${it.icon} cls=${"mi-" + it.icon} />` : null}${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span>${it.label}</span><span class="k">▸</span></button>`
         : html`<button type="button" role="menuitem" class="mi" disabled=${!!it.disabled} onMouseEnter=${() => setSub(null)}
             onClick=${() => { close(); it.onClick && it.onClick(); }} ...${tip(it.title)}>
-            ${it.checked != null ? html`<span style="width:14px">${it.checked ? "✓" : ""}</span>` : it.icon ? html`<${Icon} name=${it.icon} />` : null}
+            ${it.checked != null ? html`<span style="width:14px">${it.checked ? "✓" : ""}</span>` : null}${it.icon ? html`<${Icon} name=${it.icon} cls=${"mi-" + it.icon} />` : null}
             ${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span class=${it.raw ? "notr" : undefined}>${it.label}</span>${it.kbd ? html`<span class="k">${it.kbd}</span>` : null}</button>`)}
       ${sub ? html`<div class="menu" role="menu" key=${sub.key}
           style=${`left:${Math.min(sub.left, window.innerWidth / pageZoom() - 240)}px;top:${Math.max(8, Math.min(sub.top, window.innerHeight / pageZoom() - 40 - 32 * sub.items.length))}px`}>
@@ -923,7 +929,7 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
           : it.header ? html`<div class="mh eyebrow">${it.header}</div>`
           : html`<button type="button" role="menuitem" class="mi" disabled=${!!it.disabled}
               onClick=${() => { close(); it.onClick && it.onClick(); }} ...${tip(it.title)}>
-              ${it.checked != null ? html`<span style="width:14px">${it.checked ? "✓" : ""}</span>` : it.icon ? html`<${Icon} name=${it.icon} />` : null}
+              ${it.checked != null ? html`<span style="width:14px">${it.checked ? "✓" : ""}</span>` : null}${it.icon ? html`<${Icon} name=${it.icon} cls=${"mi-" + it.icon} />` : null}
               ${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span class=${it.raw ? "notr" : undefined}>${it.label}</span>${it.kbd ? html`<span class="k">${it.kbd}</span>` : null}</button>`)}
       </div>` : null}
     </div>`;

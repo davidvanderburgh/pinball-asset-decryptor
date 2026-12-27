@@ -307,6 +307,7 @@ export async function setLanguage(code, mapping = null) {
   cat = c;
   cache.clear();
   document.documentElement.lang = code;
+  try { localStorage.setItem("pad.lang", code); } catch (e) { /* only the next loading screen's words */ }
   watch();
   doTree(document.documentElement);
   if (!cat && observer) { observer.disconnect(); observer = null; }   // English: all put back

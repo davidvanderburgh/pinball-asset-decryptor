@@ -134,6 +134,8 @@ class Partition:
     inside: str = ""
     # the one the tab opens on, instead of the first it can browse
     main: bool = False
+    # PAD-2556: index of the partition that file is on; -1 = on the disk itself
+    host: int = -1
 
     def __post_init__(self):
         if not self.device:
@@ -560,7 +562,7 @@ class PartitionImage:
                     if q.browsable:
                         self._readers[index] = image.reader(q.index)
                     found.append(dataclasses.replace(
-                        q, index=index, inside=path,
+                        q, index=index, inside=path, host=p.index,
                         device="%s p%d" % (name, q.index + 1),
                         read_only=INSIDE_READ_ONLY % name,
                         main=q is largest and not any(f.main for f in found)))
@@ -765,6 +767,47 @@ class PartitionImage:
             n += 1
             b += fnode["size"]
         return n, b
+
+    def folder_sizes(self, part_index, cancel=None):
+        """What every folder of a partition holds, from one walk:
+        ``{folder path: {"size", "files", "kids"}}`` with "/" the root and
+        *kids* ``(name, path, is_dir, size, files)``, largest first.  Counts
+        as :meth:`dir_stats` does, so a folder without a file isn't there.
+        None when *cancel* (called now and then) says stop."""
+        dirs = {"/": [0, 0, []]}
+        folders = {}                    # parent -> the folders in it
+
+        def folder(path):
+            if path not in dirs:
+                dirs[path] = [0, 0, []]
+                parent = path.rsplit("/", 1)[0] or "/"
+                folder(parent)
+                folders.setdefault(parent, []).append(path)
+            return dirs[path]
+
+        for i, (rel, _ino, node) in enumerate(
+                self._reader(part_index).iter_regular_files(
+                    max_depth=64, min_size=0)):
+            if cancel is not None and not i % 200 and cancel():
+                return None
+            path = "/" + rel.strip("/")
+            parent, name = path.rsplit("/", 1)
+            size = node["size"]
+            folder(parent or "/")[2].append((name, path, False, size, 1))
+            while True:
+                d = dirs[parent or "/"]
+                d[0] += size
+                d[1] += 1
+                if not parent:
+                    break
+                parent = parent.rsplit("/", 1)[0]
+        for parent, paths in folders.items():
+            dirs[parent][2].extend(
+                (p.rsplit("/", 1)[1], p, True, dirs[p][0], dirs[p][1])
+                for p in paths)
+        return {path: {"size": size, "files": files,
+                       "kids": sorted(kids, key=lambda k: (-k[3], k[0]))}
+                for path, (size, files, kids) in dirs.items()}
 
     # ---- in-place replace ----------------------------------------------------
     def replace_file(self, part_index, path, src_path, allow_resize=False,

@@ -1,7 +1,8 @@
 // PAD-1793: Check this machine (core/machine_check.py, NetworkTab.open_check / check_zip). Small rules over the
 // games the machine recorded, its crash records and health numbers; each finding says whose it most likely is.
 // David: "be able to diagnose effortlessly if there is an issue with any custom software mod or otherwise".
-import { html, useEffect, Button, Select, call, cx } from "../core/ui.js";
+import { html, useEffect, useRef, Button, Select, call, cx } from "../core/ui.js";
+import { lampDelay, lampTurns } from "../core/lamp.js";
 
 const LEVELS = { 3: "Needs fixing", 2: "Worth a look", 1: "A note" };
 
@@ -26,6 +27,30 @@ function FindingCard({ f }) {
       <summary>${moments.length === 1 ? "The moment that shows it" : `The ${moments.length} moments that show it`}</summary>
       ${moments.map((m, i) => html`<${Moment} key=${i} m=${m} />`)}
     </details>` : null}
+  </li>`;
+}
+
+// PAD-2560: a lamp for every check, lit in turn like the game's own lamp test. Kept outside the page's parts, so coming back to
+// this tab doesn't play a finished check again.
+let turns = null;
+
+function Checks({ run, rows }) {
+  const now = performance.now();
+  turns = lampTurns(turns, run, rows, now);
+  return html`<ul class="mc-checks" aria-label="The checks">
+    ${rows.map((r) => html`<${Check} key=${run + r.id} r=${r} at=${turns.at[r.id]} now=${now} />`)}
+  </ul>`;
+}
+
+function Check({ r, at, now }) {
+  // worked out once, when its result comes: a later draw must not move an animation that is under way
+  const delay = useRef(undefined);
+  if (at !== undefined && delay.current === undefined) delay.current = lampDelay(at, now);
+  const plays = typeof delay.current === "number";
+  return html`<li class=${cx("mc-check", "mc-is-" + r.state, plays && "turn")} style=${plays ? `--turn: ${delay.current}ms` : ""}>
+    <span class="mc-lamp" aria-hidden="true"></span>
+    <span class="mc-name">${r.label}</span>
+    <span class="mc-words small">${r.words}</span>
   </li>`;
 }
 
@@ -61,6 +86,7 @@ export function MachineCheck({ n }) {
         the moments that show it. Nothing on the machine is changed.</p>
       ${busy ? html`<p class="mc-status" role="status">${c.busy}</p>` : null}
       ${c.error ? html`<p class="mc-status err-ink" role="alert">${c.error}</p>` : null}
+      ${!c.error && (c.checks || []).length ? html`<${Checks} run=${c.run} rows=${c.checks} />` : null}
       ${!busy && !c.error && c.line ? html`<div class="mc-summary" role="status">
         <div class=${cx("mc-verdict", findings.length ? "bad" : "ok")}>${c.verdict || "Nothing wrong found."}</div>
         <div class="small muted">${c.line}${c.when ? ` Checked at ${c.when}.` : ""}</div>

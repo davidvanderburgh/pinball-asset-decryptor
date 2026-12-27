@@ -258,7 +258,7 @@ def test_the_page_wires_it():
     # PAD-1877: the top bar's own language button is gone; the gear menu's
     # Language submenu is where it is picked
     assert 'LangBtn' not in shell
-    assert '{ label: "Language", submenu: languageItems(shell) }' in shell
+    assert '{ label: "Language", icon: "globe", submenu: languageItems(shell) }' in shell
     with open(os.path.join(STATIC, "js", "core", "ui.js"), encoding="utf-8") as f:
         assert "  globe: " in f.read()
     assert '<div class="lines notr"' in shell                   # the log stays English

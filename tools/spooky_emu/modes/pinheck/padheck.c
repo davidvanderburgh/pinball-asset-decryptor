@@ -245,6 +245,16 @@ struct run {
     u16 sel_prev;                   /* the cabinet buttons a tick ago */
 };
 
+/* PAD-2489 (padcaptions.c): the callout whose words are up. Kept behind padcode.c's mark, in the bytes between it and
+ * the modes' own variables (pinheck.py CODE_RAM), as struct run has no room left. */
+struct cap_run {
+    const u8 *page;                 /* the page shown, of the pages left (0: none up) */
+    const struct cap_ent *next;     /* the callout queued behind it */
+    u32 at, sent;                   /* when the callout began; when the page was last drawn, 0 not yet */
+    u8 pages, line, pad[2];         /* line: the first line they are on + 1, 0 none */
+};
+#define CAP (*(struct cap_run *)0xA0010840u)
+
 #define RUN_MAGIC 0x32444150u   /* "PAD2" */
 extern struct run PAD_RUN;
 #define R PAD_RUN
@@ -317,11 +327,19 @@ static const struct pad_levels *levels(void)
     return D.magic == DATA_MAGIC && *(const u32 *)at == LV_MAGIC ? (const struct pad_levels *)at : 0;
 }
 
-/* where the code section starts (PAD-2495): after the levels and the sounds (PAD-2134) when there are any */
-static u32 pc_section(void)
+/* where the callouts' words start (PAD-2489): after the levels and the sounds (PAD-2134) when there are any */
+#define CAP_MAGIC 0x31544850u   /* "PHT1" */
+static u32 cap_section(void)
 {
     u32 at = after_data() + (levels() ? sizeof(struct pad_levels) : 0);
     return at + (D.magic == DATA_MAGIC && *(const u32 *)at == 0x31534850u /* "PHS1" */ ? ((const u32 *)at)[1] : 0);
+}
+
+/* the code section (PAD-2495): after the words, when there are any */
+static u32 pc_section(void)
+{
+    u32 at = cap_section();
+    return at + (D.magic == DATA_MAGIC && *(const u32 *)at == CAP_MAGIC ? ((const u32 *)at)[1] : 0);
 }
 
 /* and the blocks section: after the code, when there is any */
@@ -468,6 +486,11 @@ static void blk_extra_lines(u8 mask);
 #endif
 static void blk_unextra(void);
 
+/* PAD-2489: padcaptions.c */
+static void cap_sent(volatile const u8 *p, int queued);
+static int cap_busy(void);
+static void cap_tick(u32 now);
+
 static void centred(int line, const char *s, int n)
 {
     char b[33];
@@ -518,6 +541,7 @@ static void undraw(void)
     blk_unextra();
     if (!R.drawn_lines)
         return;
+    CAP.sent = 0;                                 /* PAD-2489: the words drawn again, over what goes here */
     text_line_clear(R.drawn_lines - 1);
     text_line_clear(R.drawn_lines);
 #ifndef TEXT_ABI_AMH
@@ -529,7 +553,8 @@ static void undraw(void)
     }
 #endif
 #ifndef TEXT_ABI_AMH
-    GAME_text_show(GAME_this, 3, 0);
+    if (!cap_busy())
+        GAME_text_show(GAME_this, 3, 0);
 #endif
     if (R.co_l2) {
         text_line_clear(2);                         /* PAD-2137: the result's third line */
@@ -573,6 +598,10 @@ static void draw(u32 now)
         sel_text(now);                              /* PAD-2493: the list of modes */
         return;
     }
+#ifdef TEXT_ABI_AMH
+    if (cap_busy())
+        return;                                     /* PAD-2489: the words have the two lines till they are over */
+#endif
     if (i == 0xFF || !R.m[i].running || R.m[i].carry || D.mode[i].panel == PANEL_NONE || !blk_panel_on(i)) {
         if (R.co_show && co_text(now))
             return;                                 /* PAD-2137: the team score or the result */
@@ -1906,6 +1935,8 @@ static void init(u32 now)
     u32 k;
     for (k = 0; k < sizeof R; k++)
         p[k] = 0;
+    CAP.pages = CAP.line = 0;
+    CAP.next = 0;
     R.magic = RUN_MAGIC;
     R.shown = 0xFF;
     R.player = R.ball = 0xFF;
@@ -1927,6 +1958,7 @@ static void tick(void)
     if (R.magic != RUN_MAGIC || now < R.last_ms)
         init(now);                          /* power-up, or the game started again */
     snd_tick();                             /* PAD-2134: the sounds, with modes or without */
+    cap_tick(now);                          /* PAD-2489: and the callouts' words */
     if (D.magic != DATA_MAGIC || D.off || !D.count)
         return;
     if (now == R.last_ms && R.drawn_ms) {
@@ -1978,6 +2010,7 @@ static void tick(void)
 }
 
 #include "padblocks.c"
+#include "padcaptions.c"
 
 /* PAD-2487: where pad_mode_read finds R.gm_hold */
 typedef char gm_hold_at[__builtin_offsetof(struct run, gm_hold) == PAD_GM_HOLD ? 1 : -1];

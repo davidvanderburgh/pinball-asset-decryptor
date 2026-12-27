@@ -11,7 +11,7 @@ game's two processes; padvm_proc.py calls install() here when this file is besid
 the Multi-boot update's pad/vm (tools/dp_emu/mkdpmulti.py --modes), on the rig $DP_RIG/vm (run_game.sh PADMODES_DIR):
 
     pad/padvm_py.so
-    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padcode_proc.py  padmix_proc.py  padhold_proc.py  padlights_proc.py  padapiav.py
+    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padcode_proc.py  padmix_proc.py  padhold_proc.py  padlights_proc.py  padcaptions.py  padapiav.py
     pad/vm/modes/title.cfg  pad/vm/modes/*.mode  (and the modes' own sound and picture files)
 
   THE RULES' PROCESS (MainProcess): at the game's first tick (dp.main.Main.tick) the mode files are read and
@@ -74,7 +74,7 @@ def install():
         return                  # the screen's process shows what the rules' process drew
     if not os.path.isdir(os.path.join(_HERE, "modes")) and not os.environ.get("PADMODES_PORT"):
         return
-    for what, hook in (("sounds", hook_sounds), ("random clips", hook_clips)):      # before the game loads its own
+    for what, hook in (("sounds", hook_sounds), ("captions", hook_captions), ("random clips", hook_clips)):      # before the game loads its own
         try:
             hook()
         except Exception:
@@ -384,6 +384,132 @@ def play_file(full, why):
     if ch is not None:
         sc.set_channel_volume(ch, sc.get_sfx_volume())
     log("sounds: %s -> %s (music mode %d)" % (why, os.path.basename(full), pm.SND["mode"]))
+
+
+def hook_captions():
+    """PAD-2489: each registration of a sound that has words is noted, and a play of one of them is watched until one of
+    its recordings is heard (padcaptions.py)."""
+    pm = _pm()
+    if not pm.CC.C.load(pm._cc_title(pm.MODE_DIR), pm.MODE_DIR):
+        return
+    import dp.sound_controller
+    cls = dp.sound_controller.SoundController
+    reg, play = cls.register_sound, cls.play
+
+    def register_sound(self, key, sound_path, *a, **k):
+        had = list(self.sounds.get(key) or ())
+        r = reg(self, key, sound_path, *a, **k)
+        try:
+            entry = pm.CC.C.find(os.path.abspath(sound_path))
+            for s in (self.sounds.get(key) or ()) if entry else ():
+                if not any(s is x for x in had):
+                    pm.CC_TAKES.setdefault(key, []).append((lambda s=s: s.get_num_channels() > 0, entry))
+        except Exception:
+            log("captions: %s: %s" % (key, traceback.format_exc()))
+        return r
+
+    def play_(self, key, *a, **k):
+        r = play(self, key, *a, **k)
+        try:
+            pm.CC.C.played(pm.CC_TAKES.get(key))
+        except Exception:
+            log("captions: %s: %s" % (key, traceback.format_exc()))
+        return r
+    cls.register_sound, cls.play = register_sound, play_
+
+
+class DpWords(object):
+    """PAD-2489: the words of a callout on the display, in the game's own letters. Its fonts come in one or two colours,
+    so the letters are copied from the font's picture and given the color picked."""
+    #: Small to Extra Large: the font, and how tall its capitals are to be (None: as they are)
+    FONTS = (("8px_cambriabold_gold", None), ("10px_cambriabold_white", None), ("21px_clarendon_gold", 14),
+             ("21px_clarendon_gold", 19))
+    GAP = 3
+
+    def __init__(self, mode):
+        self.mode, self.size, self.cut = mode, _display_size(_state["main"]), {}
+        self.glyphs(1)                          # a font it cannot read fails here, once
+
+    def glyphs(self, size):
+        """({letter: how opaque each of its dots is, as an 8-bit grey picture}, the height of a line's letters)."""
+        if size not in self.cut:
+            import dp
+            import pygame
+            import struct
+            name, tall = self.FONTS[size]
+            top, low = _font_ink(name)
+            with open(dp.Main.asset_file("assets/fonts/%s/%s.cdmd" % (name, name), True), "rb") as f:
+                _frames, w, h = struct.unpack("<3I", f.read(16)[4:16])
+                px = bytearray(f.read(w * h * 4))
+            cell, out = w // 10, {}
+            low = min(cell, low + max(2, (low - top) // 4))             # the tails of g, p and y
+            k = 1.0 if tall is None else float(tall) / max(1, _font_ink(name)[1] - top)
+            for n in range(32, 127):
+                x0, y0 = (n - 32) % 10 * cell, (n - 32) // 10 * cell
+                if y0 + cell > h:
+                    break
+                rows = [px[((y0 + y) * w + x0) * 4:][:cell * 4] for y in range(top, low)]
+                # opacity first, then the color: a letter's own dark edge is not part of it
+                dots = [[r[x * 4] * max(r[x * 4 + 1:x * 4 + 4]) // 255 for x in range(cell)] for r in rows]
+                used = [x for x in range(cell) if any(r[x] > 40 for r in dots)]
+                if n == 32 or not used:
+                    used = [0, max(1, cell // 5)]
+                a, b = used[0], used[-1] + 1
+                s = pygame.Surface((b - a, len(dots)), pygame.SRCALPHA, 32)
+                for y, r in enumerate(dots):
+                    for x in range(a, b):
+                        if r[x]:
+                            s.set_at((x - a, y), (255, 255, 255, r[x]))
+                if k != 1.0:
+                    s = pygame.transform.smoothscale(s, (max(1, int(round((b - a) * k))), max(1, int(round(len(dots) * k)))))
+                out[chr(n)] = s
+            self.cut[size] = out, out["A"].get_height()
+        return self.cut[size]
+
+    def plain(self, text):
+        for a, b in ((u"\u2019", "'"), (u"\u2018", "'"), (u"\u201c", '"'), (u"\u201d", '"'), (u"\u2026", "..."),
+                     (u"\u2013", "-"), (u"\u2014", "-")):
+            text = text.replace(a, b)
+        import unicodedata
+        return "".join(c for c in unicodedata.normalize("NFKD", text) if 32 <= ord(c) < 127)
+
+    def wide(self, text, size):
+        g = self.glyphs(size)[0]
+        return sum(g[c].get_width() + 1 for c in self.plain(text) if c in g)
+
+    def fits(self, look):
+        return lambda t: self.wide(t, look["size"]) <= self.size[0] * 0.94
+
+    def show(self, lines, look):
+        import dp
+        import pygame
+        CC, (W, H) = _pm().CC, self.size
+        g, tall = self.glyphs(look["size"])
+        wide = [self.wide(t, look["size"]) for t in lines]
+        w, h = min(W, max(wide) + 8), min(H, (tall + 1) * len(lines) + self.GAP)
+        x0, y0 = (W - w) // 2, 2 if look["place"] else H - h - 2
+        out = pygame.Surface((W, H), pygame.SRCALPHA, 32)
+        if CC.ALPHA[look["back"]]:
+            out.fill((0, 0, 0, CC.ALPHA[look["back"]]), [x0, y0, w, h])
+        for i, t in enumerate(lines):
+            x, y = (W - wide[i]) // 2, y0 + self.GAP // 2 + 1 + (tall + 1) * i
+            row = pygame.Surface((max(1, wide[i]), tall), pygame.SRCALPHA, 32)
+            at = 0
+            for c in self.plain(t):
+                if c in g:
+                    row.blit(g[c], (at, 0))
+                    at += g[c].get_width() + 1
+            if not look["back"]:                # no box: the letters get an edge
+                edge = row.copy()
+                edge.fill((0, 0, 0, 255), None, pygame.BLEND_RGBA_MULT)
+                for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1), (-1, 0), (1, 0), (0, -1), (0, 1)):
+                    out.blit(edge, (x + dx, y + dy))
+            row.fill(CC.RGB[look["color"]] + (255,), None, pygame.BLEND_RGBA_MULT)
+            out.blit(row, (x, y))
+        self.mode.layer = dp.FrameLayer(False, out)
+
+    def off(self):
+        self.mode.layer = None
 
 
 def hook_sounds():
@@ -810,13 +936,14 @@ def _join(main):
     pm.load_comp(title)                             # PAD-2357: competition
     pm.load_idle(title)                             # PAD-2164: the Inactivity Pauses Timers row, before the runtime
     pm.load_quiet(title)                            # PAD-2488: the Quiet Hours row
+    pm.load_captions(title, pm.MODE_DIR)            # PAD-2489: a callout's words
     pm.load_practice(title)                         # PAD-2357: practice games
     pm.load_types(title, modes, pm.MODE_DIR)        # PAD-2367: game types and their score tables
     pm.load_sound_rows()                            # PAD-2358: music modes, the operator's saved rows
     pm.AT_CLIPS = ("cdmd",)                         # PAD-2358: a clip is one of the game's own kind
     at = pm.load_attract(title, pm.MODE_DIR)
     cfg = pm.SND["cfg"]
-    extras = bool(at["items"] or cfg is not None or pm.CLIPS["slots"])
+    extras = bool(at["items"] or cfg is not None or pm.CLIPS["slots"] or pm.CC.C.on)
     pm.ACCESS["volume"] = _voice_volume
     pm._state["initials"] = _entering_initials
     try:
@@ -836,6 +963,11 @@ def _join(main):
     rt = make_runtime(g, modes, title, port)
     _state["rt"] = rt
     pm._state.update(runtime=rt, made=True)
+    if pm.CC.C.on:                                  # PAD-2489
+        try:
+            _state["captions"] = pm._state["captions"] = pm.make_captions(g, _base(), DpWords)
+        except Exception:
+            log("captions: off: %s" % traceback.format_exc())
     if page:                                        # the operator's page
         try:
             _state["page"] = pm._state["page"] = make_page(g)      # PAD-2367: the menu closes and arms through it
@@ -1091,7 +1223,8 @@ def _hook_game(main, rt):
     def back_in():
         if rt not in main.modes:
             main.modes.add(rt)
-        for m in (_state.get("page"), _state.get("sounds"), _state.get("attract"), _state.get("photos")):
+        for m in (_state.get("page"), _state.get("sounds"), _state.get("attract"), _state.get("photos"),
+                  _state.get("captions")):
             if m is not None and m not in main.modes:
                 main.modes.add(m)
 

@@ -245,9 +245,11 @@ class Brain:
 
     def flew(self, shot, counted=True):
         """The ball made ``shot``; ``counted``: a block of the mode ran for it."""
+        was = self._state(self.sim)
         self.sim.shot(shot)
         self.tried[shot] = self.tried.get(shot, 0) + 1
-        self.dead[shot] = 0 if counted else self.dead.get(shot, 0) + 1
+        # a shot that is only counted up for now (three hits light it) is not a dead one
+        self.dead[shot] = 0 if counted else self.dead.get(shot, 0) + (1 if self._state(self.sim) == was else 0.1)
         self._keep()
 
     def _keep(self):

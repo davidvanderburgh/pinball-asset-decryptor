@@ -25,6 +25,9 @@ The **?** in the top bar opens the tips for the tab you are on.
   it in the emulator, moving mods to a new game version). **Getting started**
   in the top bar brings it back, and a tick on the page
   opens it at every start.
+- **Find anything:** press Ctrl+K (Cmd+K on a Mac) or the magnifier at the
+  top right. Type a few words to go to a sound, video, picture, text line,
+  setting or action.
 - **To always see the names of the top bar's icons**, tick **Always show button
   names in the top bar** under **Appearance** in the gear menu. Off by default:
   a name slides out when you point at its icon. In a narrow window, names that

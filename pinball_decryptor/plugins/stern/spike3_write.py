@@ -697,7 +697,7 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                 history_setting=0, shared_cfg="", boot_cfg="", practice=None, online_setting=0,
                 scene_sets=None, image_setting=0, theme_setting=0, battle_rows=None, cap_setting=0,
                 look_settings=None, quiet_setting=0, play_setting=0, race_setting=0,
-                start_rows=None):
+                start_rows=None, progress=None, cancel=None):
     """PAD-1272: ``(plan, remove)`` - the project's modes for this card, and its score
     feed (:func:`.spike3_modes.plan`, or None), and whether the card carries an
     earlier build's modes that this build, with none, takes off.  A mode that
@@ -721,7 +721,8 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                                   quiet_setting=quiet_setting,                        # PAD-2415
                                   play_setting=play_setting,                          # PAD-2470
                                   race_setting=race_setting,                          # PAD-2531
-                                  start_rows=start_rows)                              # PAD-2371
+                                  start_rows=start_rows,                              # PAD-2371
+                                  progress=progress, cancel=cancel)                   # PAD-2565
     except MW.ModeWriteError as e:
         raise PipelineError("Encode", "Modes: %s. Nothing was written." % e) from None
     if mplan is not None:
@@ -954,7 +955,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
                                      battle_rows=battle_rows, cap_setting=cap_setting,
                                      look_settings=look_settings, quiet_setting=quiet_setting, play_setting=play_setting,
                                      race_setting=race_setting,
-                                     start_rows=start_rows)
+                                     start_rows=start_rows, progress=progress, cancel=cancel_fn)
         sounds = plan_sounds(reader, assets_dir, baseline, work, log, check,
                              adds=mplan.sound_adds if mplan is not None else None,
                              own_db=getattr(mplan, "own_db", None))

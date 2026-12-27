@@ -753,6 +753,25 @@ on the game's own playfield picture, which was taken before the rings were
 fitted. **Ring map** in the toolbar hides or shows it. Which ring shows a
 given picture is decided by the game.
 
+### Captions (Stern Spike 2 and 3)
+
+**Captions**, on the Play options tab, puts each callout's words on the game's
+screen as they are said. The words are the callouts' transcripts, from the
+Extract tab.
+
+**Check the words** lists every callout. Play one to see its caption the way
+the machine shows it, each word as it is said. Fix any words that are wrong,
+or clear them and the callout gets no caption.
+
+To know when each word is said, PAD downloads a word timer once (about 110 MB).
+**Check the words** offers it. If you Write a card with captions first, Write
+downloads it. It runs on your computer's processor and nothing is uploaded. If
+PAD can't time a callout, its caption shows whole.
+
+The word timer is [wav2vec 2.0](https://huggingface.co/facebook/wav2vec2-base-960h)
+from Meta (Apache 2.0 license). It runs on
+[ONNX Runtime](https://onnxruntime.ai) (MIT license).
+
 ### Attract screens (Stern Spike 2 and 3)
 
 The **Attract** tab lists the screens the game shows in attract mode, in

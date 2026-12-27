@@ -538,7 +538,16 @@ html.light .pm-hints .sm-input, html.light .pm-phrase-row .sm-input { color: var
 @media (prefers-reduced-motion: reduce) { .smt-box, .smt-arrow > path { animation: none; } }
 /* PAD-2337: Captions > Check the words */
 .cap-lead { margin: 0 0 8px; color: var(--ink-2); font-size: 13.5px; }
-.cap-list { margin-top: 10px; height: 52vh; overflow: auto; }
+.cap-cols { display: flex; gap: 18px; margin-top: 10px; }
+.cap-list { flex: 1; min-width: 0; height: 52vh; overflow: auto; }
+/* PAD-2565: the caption of the callout that plays */
+.cap-screen { flex: none; width: 400px; }
+.cap-screen .cap-look-pic { margin-bottom: 10px; }
+.cap-pic-line { text-align: center; white-space: pre; }
+.cap-pic-word { visibility: hidden; }
+.cap-pic-word.said { visibility: visible; }
+@media (max-width: 900px) { .cap-cols { flex-direction: column-reverse; } .cap-screen { width: min(400px, 100%); }
+  .cap-list { flex: none; height: 38vh; } }
 .cap-row { display: flex; align-items: center; gap: 10px; padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .cap-row input { flex: 1; min-width: 0; background: transparent; border: 1px solid transparent; border-radius: 6px;
   color: var(--ink); font: inherit; font-size: 14px; padding: 5px 8px; }

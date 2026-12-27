@@ -16,6 +16,7 @@ import { MoveList } from "../core/movelist.js";
 import { SubHead, SubTiles } from "../core/subpages.js";
 import { HandicapLevelsDialog, CoopAwardsDialog, CoopCharsDialog } from "./modes_dialogs.js";
 import { CaptionWordsDialog } from "./caption_words.js";
+import { CaptionPic } from "./caption_pic.js";
 import { BattlePage } from "./battle_page.js";
 
 // the co-op dialogs' styles are the Modes tab's (Simon, 2026-12-02: they moved here from it)
@@ -95,18 +96,11 @@ function Overview({ p, s, setLevels }) {
     ${!subs.length && (s.hand_shown || s.diff_shown) ? html`<div class="po-grid"><${HandicapCards} s=${s} setLevels=${setLevels} /></div>` : null}`;
 }
 
-/* PAD-2410: how the captions look: each choice, and a picture of the game's screen (1360 x 768) with one on it, drawn
-   from the numbers the machine draws with (pad_mode_runtime.c cap_draw) */
-const CAP_SAMPLE = "Captions look like this";
+/* PAD-2410: how the captions look: each choice, and a picture of the game's screen with one on it */
+const CAP_SAMPLE = [[{ word: "Captions look like this", said: true, at: 0, n: 0 }]];
 
 function CaptionLook({ s }) {
   const looks = s.cap_looks || [], look = s.cap_look || {};
-  const pick = (key) => ((looks.find((l) => l.key === key) || { choices: [] }).choices[look[key]] || {}).data;
-  const [px, line] = pick("size") || [44, 52];
-  const alpha = pick("back") || 0;
-  const u = (n) => `calc(${n} * 100cqw / 1360)`;
-  const e = px / 15;
-  const ring = [-1, 0, 1].flatMap((x) => [-1, 0, 1].filter((y) => x || y).map((y) => `${u(x * e)} ${u(y * e)} 0 #000`)).join(",");
   return html`<div class="cap-look">
     ${looks.map((l) => html`<div class="cap-look-row" key=${l.key} role="radiogroup" aria-label=${"Caption " + l.name.toLowerCase()}>
       <span class="lbl">${l.name}</span>
@@ -118,11 +112,7 @@ function CaptionLook({ s }) {
           <span>${c.name}</span></label>`)}
       </div>
     </div>`)}
-    <div class="cap-look-pic" role="img" aria-label="How the captions look on the game's screen">
-      <div class=${cx("cap-look-words", pick("place") === "top" && "top")}
-        style=${{ fontSize: u(px), lineHeight: u(line), padding: `${u(10)} ${u(24)}`, background: `rgba(0,0,0,${alpha})`,
-                 color: `rgb(${(pick("color") || [255, 255, 255]).join(",")})`, textShadow: alpha ? "none" : ring }}>${CAP_SAMPLE}</div>
-    </div>
+    <${CaptionPic} looks=${looks} look=${look} lines=${CAP_SAMPLE} label="How the captions look on the game's screen" />
     <div class="row"><span class="small muted">The operator menu gets a row for each, starting on what you pick here.</span>
       <span class="grow"></span>
       ${s.cap_look_own ? html`<${Button} size="sm" onClick=${() => call("modes.reset_caption_look")}
@@ -526,7 +516,7 @@ export default function PlayOptionsTab() {
       : sub === "encounters" ? html`<${EncountersPage} p=${p} />`
       : sub === "flipper" ? html`<${FlipperPage} p=${p} />`
       : html`<${Overview} p=${p} s=${s} setLevels=${setLevels} />`}
-    ${levels === "words" ? html`<${CaptionWordsDialog} onClose=${() => setLevels(false)} />`
+    ${levels === "words" ? html`<${CaptionWordsDialog} looks=${s.cap_looks} look=${s.cap_look} onClose=${() => setLevels(false)} />`
       : levels ? html`<${HandicapLevelsDialog} s=${s} kind=${levels === "presets" ? "presets" : "levels"} onClose=${() => setLevels(false)} />` : null}
   </div>`;
 }

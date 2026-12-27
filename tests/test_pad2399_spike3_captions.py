@@ -97,7 +97,7 @@ def test_a_project_with_no_keys_has_captions_at_write(project, card):
     assert CAP.refusal(project) == CAP.NO_KEYS and CAP.refusal(project, keys=False) == ""
     said = []
     rows = S3M.caption_rows(project, card, lambda t, lvl="info": said.append((lvl, t)))
-    assert rows == {KEYS[0]: (1500, "Shoot the ramp!"), KEYS[1]: (2000, "Jackpot!")}
+    assert {k: r[:2] for k, r in rows.items()} == {KEYS[0]: (1500, "Shoot the ramp!"), KEYS[1]: (2000, "Jackpot!")}
 
 
 def test_a_replaced_callout_waits_for_its_words(project, card, monkeypatch, tmp_path):

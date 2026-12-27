@@ -52064,7 +52064,7 @@ void pm_gfx_clear(void)
  * The words of the callout playing, on the game's screen while it plays, for a player who cannot hear it. access.cfg's
  * `captions` line switches it on and names the font's set; captions.cfg beside it has a line a recording, sorted by key:
  *
- *   <16 hex key>\t<its length, ms>\t<words, UTF-8>
+ *   <16 hex key>\t<its length, ms>[,<ms each word starts at>...]\t<words, UTF-8>
  *
  * WHICH CALLOUT: the recording's key, not the request (nearly half a title's requests pick one of several). The sound
  * worker is handed a request and looks up the recording it picked 1-5 ms later; both hooks may run on the game's sound
@@ -52075,6 +52075,9 @@ void pm_gfx_clear(void)
  * recording's own length. A request the engine turned away never gets a channel, and never a caption. A newer callout
  * takes the older one's place. Words too long for two lines are shown two lines at a time, each for its share.
  *
+ * WORD BY WORD (PAD-2565): a line with a time for each of its words brings each up when it is said, in the place it has
+ * in the full lines, and goes on to the next two when their first word is said. Without them the lines show whole.
+ *
  * HOW THEY LOOK (PAD-2410): the size, the place, the words' color and what is behind them, each a row of the operator
  * menu or the card's own value. They are read every tick, so a caption on the glass changes at once; with none there, a
  * row changed in the menu shows CAP_SAMPLE for a moment.
@@ -52084,6 +52087,7 @@ static const char *const CAP_FILES[] = { "/usr/local/padmode/captions.cfg", "/du
 #define CAP_MAX      16384
 #define CAP_WORDS    640                         /* bytes of one caption's words (captions.WORDS_MAX) */
 #define CAP_LINES    24
+#define CAP_DUE      320                         /* the most words CAP_WORDS bytes hold */
 #define CAP_ASK_MS   100ul                       /* a lookup belongs to a request at most this long before it */
 #define CAP_START_MS 300ul                       /* a channel has this long to take the request */
 #define CAP_QUIET_MS 150ul
@@ -52096,7 +52100,7 @@ static const char *const CAP_FILES[] = { "/usr/local/padmode/captions.cfg", "/du
 /* per CAPTION SIZE: the letters, a line, and which of the set's two fonts (the big one is sharp when large) */
 static const struct { float size, line; int big; } cap_size[] = { { 36, 43, 0 }, { 44, 52, 0 }, { 60, 71, 1 }, { 76, 90, 1 } };
 static const unsigned cap_tint[] = { 0xffffffu, 0xffe62eu, 0x4de8ffu, 0x66f266u };     /* white, yellow, cyan, green */
-struct cap_ent { unsigned char key[8]; unsigned ms; const char *words; };
+struct cap_ent { unsigned char key[8]; unsigned ms; const char *words, *due; };   /* due: its words' times as written, or 0 */
 static const struct cap_ent cap_sample = { { 0 }, CAP_SAMPLE_MS, "Captions look like this" };
 static struct cap_ent cap_ent[CAP_MAX];
 static char cap_raw[2 << 20];
@@ -52112,7 +52116,10 @@ static struct {
     unsigned long at, heard, played;
     int channels, lines, page;
     unsigned short line[CAP_LINES + 1];          /* where each line starts in text; the last one's end */
+    unsigned short word[CAP_LINES + 1];          /* the number of its first word; the last one's, all of them */
     char text[CAP_WORDS + 1];
+    int timed, shown;                            /* the times in due (0: none, shown whole); the words shown so far */
+    unsigned due[CAP_DUE];
     unsigned look[CAP_LOOKS];                    /* as last read */
     int look_read, look_new;                     /* read since On; changed and not drawn yet */
     unsigned long first;                         /* the first tick */
@@ -52155,6 +52162,7 @@ static int cap_parse(char *raw)
         if (n < 3 || !*f[2] || cap.n >= CAP_MAX || !key_hex(f[0], cap_ent[cap.n].key)) { bad++; continue; }
         p = f[1];
         cap_ent[cap.n].ms = (unsigned)number(&p, &ok);
+        cap_ent[cap.n].due = ok && *p == ',' ? p + 1 : 0;
         cap_ent[cap.n].words = f[2];
         if (!ok || (cap.n && cap_cmp(cap_ent[cap.n - 1].key, cap_ent[cap.n].key) >= 0)) { bad++; continue; }
         cap.n++;
@@ -52228,6 +52236,49 @@ static int cap_page(const unsigned short *line, int lines, unsigned long gone, u
     return pages - 1;
 }
 
+/* e's times into due: one for each of its words, none before the one in front of it; anything else is none at all */
+static int cap_times(const struct cap_ent *e, unsigned *due)
+{
+    const char *p = e->due, *w = e->words;
+    int n = 0, words = 1, ok;
+    if (!p) return 0;
+    for (; *w; w++) if (*w == ' ') words++;
+    for (;;) {
+        unsigned v = (unsigned)number(&p, &ok);
+        if (!ok || n >= CAP_DUE || (n && v < due[n - 1])) return 0;
+        due[n++] = v;
+        if (*p != ',') return n == words && !*p ? n : 0;
+        p++;
+    }
+}
+
+/* the number of each line's first word */
+static void cap_count(void)
+{
+    int i;
+    cap.word[0] = 0;
+    for (i = 0; i < cap.lines; i++) {
+        const char *t = cap.text + cap.line[i];
+        cap.word[i + 1] = (unsigned short)(cap.word[i] + 1);
+        for (; *t; t++) if (*t == ' ') cap.word[i + 1]++;
+    }
+}
+
+/* the words to show `gone` ms in, and the two lines they are on: with times, those said by then; returns what changed:
+ * 0 nothing, 1 the words, 2 the lines */
+static int cap_step(unsigned long gone)
+{
+    int all = cap.word[cap.lines], n = all, page = 0, was = cap.shown, was_page = cap.page;
+    if (!cap.timed) page = cap_page(cap.line, cap.lines, gone, cap.e->ms);
+    else {
+        for (n = 0; n < cap.timed && n < all && cap.due[n] <= gone; n++) ;
+        while ((page + 1) * 2 < cap.lines && n > cap.word[(page + 1) * 2]) page++;
+    }
+    cap.shown = n;
+    cap.page = page;
+    return page != was_page ? 2 : n != was;
+}
+
 static void cap_publish(unsigned n_v, unsigned n_b)
 {
     struct gfx_list *L = &cap_list[cap_back];
@@ -52252,22 +52303,30 @@ static void cap_draw(void)
     int a = cap.page * 2, n = cap.lines - a > 1 ? 2 : 1, i, k, font = cap_font();
     unsigned n_v, n_b, tint = cap_tint[cap.look[CAP_LK_COLOR]], back = cap.look[CAP_LK_BACK];
     float size = cap_size[cap.look[CAP_LK_SIZE]].size, line_h = cap_size[cap.look[CAP_LK_SIZE]].line, edge = size / 15.0f;
-    float w = 0, h = line_h * (float)n + 20.0f, y = cap.look[CAP_LK_PLACE] ? CAP_TOP : CAP_BOTTOM - h;
+    float left[2], w = 0, h = line_h * (float)n + 20.0f, y = cap.look[CAP_LK_PLACE] ? CAP_TOP : CAP_BOTTOM - h;
     current = &drawn_owner;
     for (i = 0; i < n; i++) {
         float lw = pm_gfx_text_width(font, cap.text + cap.line[a + i], size);
         if (lw > w) w = lw;
+        left[i] = 680.0f - lw / 2;                        /* the full line's place, so no word moves as others come */
     }
-    if (pm_gfx_begin()) {
+    if (cap.shown <= cap.word[a]) cap_publish(6, 0);      /* nothing said yet: no empty box */
+    else if (pm_gfx_begin()) {
         if (back) pm_gfx_box(680.0f - w / 2 - 24.0f, y, w + 48.0f, h, 0x000000u, back == 2 ? 1.0f : 0.72f, 0);
         for (i = 0; i < n; i++) {
-            const char *t = cap.text + cap.line[a + i];
+            char *t = cap.text + cap.line[a + i], *end = t, cut;
             float top = y + 10.0f + line_h * (float)i;
+            int words = cap.shown - cap.word[a + i];
+            if (words <= 0) break;
+            for (; *end; end++) if (*end == ' ' && !--words) break;
+            cut = *end;
+            *end = 0;
             for (k = 0; !back && k < 9; k++)              /* no box: the words in black all round, for an outline (tint 0 is "no tint": white letters) */
                 if (k != 4)
-                    pm_gfx_text(font, t, 680.0f + edge * (float)(k % 3 - 1), top + edge * (float)(k / 3 - 1), size,
-                                PM_ALIGN_CENTER, 0x000001u, 1.0f, 1);
-            pm_gfx_text(font, t, 680.0f, top, size, PM_ALIGN_CENTER, tint, 1.0f, back ? 1 : 2);
+                    pm_gfx_text(font, t, left[i] + edge * (float)(k % 3 - 1), top + edge * (float)(k / 3 - 1), size,
+                                PM_ALIGN_LEFT, 0x000001u, 1.0f, 1);
+            pm_gfx_text(font, t, left[i], top, size, PM_ALIGN_LEFT, tint, 1.0f, back ? 1 : 2);
+            *end = cut;
         }
         gfx_open = 0;
         n_v = gfx_emit(&cap_list[cap_back], &n_b);
@@ -52276,11 +52335,13 @@ static void cap_draw(void)
     current = was;
 }
 
-/* cap.e's words broken into lines at the size of now, and the page it is at `gone` ms in */
+/* cap.e's words broken into lines at the size of now, and what of them shows `gone` ms in */
 static void cap_lay(unsigned long gone)
 {
     cap.lines = cap_wrap(cap.e->words, cap_font(), cap_size[cap.look[CAP_LK_SIZE]].size, CAP_WIDE);
-    cap.page = cap_page(cap.line, cap.lines, gone, cap.e->ms);
+    cap.timed = cap_times(cap.e, cap.due);
+    cap_count();
+    cap_step(gone);
     cap_draw();
 }
 
@@ -52424,11 +52485,11 @@ static void cap_tick(void)
     /* the voice is over, though its request still holds a channel: seen on Godzilla LE 1.17 when a request is played
      * again and again (998 and 1053). A voice ends within 15 ms of its recording's length, so the length decides */
     if (now - cap.at > cap.e->ms + CAP_QUIET_MS) { cap_clear("gone (its length)"); return; }
-    k = cap_page(cap.line, cap.lines, now - cap.at, cap.e->ms);
-    if (k != cap.page) {
-        cap.page = k;
+    if ((k = cap_step(now - cap.at))) {
         cap_draw();
-        cap_say("next lines", now - cap.at);
+        if (k == 2) cap_say("next lines", now - cap.at);
+        if (cap.timed && worker_log)
+            say("captions: word %d of %d at %lu ms, said at %u", cap.shown, cap.timed, now - cap.at, cap.due[cap.shown - 1]);
     }
 }
 

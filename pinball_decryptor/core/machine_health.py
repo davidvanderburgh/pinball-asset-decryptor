@@ -65,6 +65,14 @@ kill $t 2>/dev/null
 #: Stops a view whose machine side is still there (the page closed while ``cat`` waited for a game to start).
 STOP_SCRIPT = r'''if read a b < {pidf} 2>/dev/null; then rm -f {pidf}; kill $b $a 2>/dev/null; fi; rm -f {root}{fifo}'''
 
+#: The machine's own numbers, the same on every maker's machine (core/maker_health.py has the other makers' script).
+PROC_LINES = r'''  read u x < /proc/uptime && echo "@up $u"
+  read c rest < /proc/stat && echo "@cpu $rest"
+  while read k v x; do case $k in MemTotal:|MemAvailable:) echo "@mem $k $v";; esac; done < /proc/meminfo
+  read tp 2>/dev/null < /sys/class/thermal/thermal_zone0/temp && echo "@temp $tp"
+  read l1 x < /proc/loadavg && echo "@load $l1"
+'''
+
 #: The numbers and the mode log, every SAMPLE_SECONDS. ``@t`` starts a sample and ``@e`` ends it; the mode log's new
 #: lines come between ``@log`` and ``@end``. ``{find}`` sets G (the game, on the rig) and R (its root).
 SAMPLE_SCRIPT = r'''trap '' PIPE
@@ -74,12 +82,7 @@ while [ $n -lt {count} ]; do
   n=$((n + 1))
   {find}
   printf '@t %s\n' "$G" || break
-  read u x < /proc/uptime && echo "@up $u"
-  read c rest < /proc/stat && echo "@cpu $rest"
-  while read k v x; do case $k in MemTotal:|MemAvailable:) echo "@mem $k $v";; esac; done < /proc/meminfo
-  read tp < /sys/class/thermal/thermal_zone0/temp 2>/dev/null && echo "@temp $tp"
-  read l1 x < /proc/loadavg && echo "@load $l1"
-  H=$R/run/pad-health.now
+''' + PROC_LINES + r'''  H=$R/run/pad-health.now
   [ -r $H ] && while IFS= read -r l; do echo "@h $l"; done < $H
   M=$R{mlog}
   if [ "$L" != "$G." ] && [ -r $M ]; then
@@ -129,6 +132,13 @@ RIG_FIND_DEF_S3 = r'''find_game() {
 }'''
 MODE_LOG = '/dump/mode.log'
 MODE_LOG_S3 = '/connectivity/dump/mode.log'
+
+
+def offered(maker):
+    """Whether *maker*'s machines have the page: every maker with remote access. A Stern sends its flight recorder, the
+    others what PAD's runtime writes (core/maker_health.py, PAD-2573)."""
+    from . import maker_machines
+    return maker == 'stern' or maker in maker_machines.DETECT      # parity: Pedretti's machines have no remote access
 
 
 def machine_scripts():
@@ -273,6 +283,13 @@ class HealthState:
         self._line_buf = ''
         self.state = 'connecting'
         self.note = ''
+        self.feed = None                   # another maker's machine (maker_health.MakerFeed): what it sends
+
+    def follow_maker(self, kind, game=''):
+        """The machine is *kind*'s, not a Stern: read what those send."""
+        from . import maker_health
+        with self._lock:
+            self.feed = maker_health.MakerFeed(kind, game)
 
     # -- records
     def records(self, data, arrived=None):
@@ -383,6 +400,8 @@ class HealthState:
                 self._line(line.rstrip('\r'), arrived)
 
     def _line(self, line, arrived):
+        if self.feed is not None and self.feed.line(line, arrived):
+            return
         if self._in_log:
             if line == '@end':
                 self._in_log = False
@@ -427,6 +446,8 @@ class HealthState:
 
     def _commit(self, s, t):
         from . import machine_care
+        if self.feed is not None:
+            self.state, self.heard = 'live', t
         busy = _cpu_busy(self._cpu_prev, s.get('cpu'))
         self._cpu_prev = s.get('cpu') or self._cpu_prev
         sample, modes = machine_care.parse_health(s.get('h', []))
@@ -491,15 +512,16 @@ class HealthState:
                              **self.mode_now.get(n, {'pct': None})} for n, d in self.modes.items()),
                            key=lambda m: -(m.get('pct') or 0))
             quiet = None if self.heard is None else round(now - self.heard, 1)
-            return {'state': self.state, 'note': self.note, 'title': self.title, 'now': round(now, 3),
-                    'quiet': quiet, 'lost': self.lost,
-                    'counts_since': ago(self.counts_from) if self.counts_from is not None else None,
-                    'counts_game': self.counts_game,
-                    'switches': switches, 'coils': coils,
-                    'boards': [{'node': n, **b} for n, b in sorted(self.boards.items())],
-                    'events': evs, 'log': log, 'series': series, 'modes': modes,
-                    'has_runtime': bool(self.sample), 'game_pid': self.game_pid,
-                    'mem_avail_mb': round(self.mem_avail / 1024) if getattr(self, 'mem_avail', None) else None}
+            out = {'state': self.state, 'note': self.note, 'title': self.title, 'now': round(now, 3),
+                   'quiet': quiet, 'lost': self.lost,
+                   'counts_since': ago(self.counts_from) if self.counts_from is not None else None,
+                   'counts_game': self.counts_game,
+                   'switches': switches, 'coils': coils,
+                   'boards': [{'node': n, **b} for n, b in sorted(self.boards.items())],
+                   'events': evs, 'log': log, 'series': series, 'modes': modes,
+                   'has_runtime': bool(self.sample), 'game_pid': self.game_pid,
+                   'mem_avail_mb': round(self.mem_avail / 1024) if getattr(self, 'mem_avail', None) else None}
+            return out if self.feed is None else self.feed.fill(out, now, events)
 
 
 # the recorder's live-only records (pad-rec.c)
@@ -552,8 +574,19 @@ class RemoteSource(_Source):
         super().__init__(state, log)
         from . import remote_send
         self.machine = (connect or remote_send.connect)(address)
-        self.rec, self.sample, self.stop_cmd = machine_scripts()
+        from . import machine_care
         self._chans = []
+        self.maker = machine_care.kind(self.machine)
+        if self.maker == 'stern':          # parity: dispatch, the other makers have no flight recorder to listen to
+            self.rec, self.sample, self.stop_cmd = machine_scripts()
+            return
+        from . import maker_health
+        # through sh with a whole PATH: the login's own shell and the server's PATH are the maker's choice
+        self.rec, self.stop_cmd = '', ''
+        self.sample = '/bin/sh -c ' + remote_send._q(
+            'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; export PATH\n'
+            + maker_health.script(self.maker))
+        state.follow_maker(self.maker, machine_care.game_on(self.machine))
 
     def _open(self, script):
         chan = self.machine.t.open_session()
@@ -564,11 +597,16 @@ class RemoteSource(_Source):
         return chan
 
     def start(self):
-        rec = self._open(self.rec)
+        rec = self._open(self.rec) if self.rec else None
         smp = self._open(self.sample)
-        self._spawn(lambda: rec.recv(1 << 16), self.state.records, 'records')
+        if rec is not None:
+            self._spawn(lambda: rec.recv(1 << 16), self.state.records, 'records')
         self._spawn(lambda: smp.recv(1 << 14), lambda b: self.state.lines(b.decode('utf-8', 'replace')), 'numbers')
         return self
+
+    def _ended(self, what):
+        # another maker's machine sends one stream: when it ends, so does the view
+        super()._ended(what if self.rec else 'records')
 
     def stop(self):
         self._stop.set()
@@ -578,7 +616,8 @@ class RemoteSource(_Source):
             except Exception:                                   # noqa: BLE001 - closing
                 pass
         try:
-            self.machine.sh(self.stop_cmd, timeout=20, check=False)
+            if self.stop_cmd:              # another maker's loop leaves nothing behind and ends by itself
+                self.machine.sh(self.stop_cmd, timeout=20, check=False)
         except Exception:                                       # noqa: BLE001 - the connection may be gone
             pass
         try:

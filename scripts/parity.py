@@ -87,6 +87,14 @@ def _core(mod, fn="offered"):
     return probe
 
 
+def _machine_health(mfr):
+    """Machine health, the live page of a machine's switches and readings."""
+    from pinball_decryptor.core import machine_health
+    if mfr.key == "stern":                      # parity: a Spike 1 machine has no network, so nothing can follow it
+        return mfr.current_era in ("spike2", "spike3")
+    return machine_health.offered(mfr.key)
+
+
 def _machine_check(mfr):
     """The health check of a machine over its recorded games."""
     from pinball_decryptor.core import machine_check
@@ -417,6 +425,7 @@ CORE_ROWS = [
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2, PAD-2529 the others
     ("Room on the card checked before a build starts",             # PAD-176, PAD-2380, PAD-2515
      lambda mfr: _on(mfr, "spike2", "spike3", "spike1")),
+    ("Machine health", _machine_health),      # PAD-2559 Stern, PAD-2573 every maker with remote access
     ("Machine check", _machine_check),        # PAD-2457, PAD-2560 Stern, PAD-2568 every maker whose games PAD records
     ("Machine screen", _core("machine_screen")),        # PAD-2503 every maker with remote access but CGC
     ("Phone page", _core("phone_page")),
@@ -619,6 +628,10 @@ CANT = [
     ("Direct card access", {"Spooky"},
      "Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update "
      "from a USB stick (PAD-2504)"),
+    ("Machine health", {"Pedretti"},
+     "PAD has no remote access to these machines, so nothing can follow a game on one"),
+    ("Machine health", {"Spike 1"},
+     "the machine has no network, so the app can't follow it"),
     ("Machine check", {"CGC", "Pedretti"},
      "PAD's modes there write nothing down about a game, so there are no recorded games to check"),
     ("Machine check", {"Spike 1"},

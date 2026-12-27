@@ -55,6 +55,7 @@ from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky ga
 from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
 from ..modes_bof import BofModesMixin   # PAD-2156: the tab on a Barrels of Fun game
 from ..modes_proc import ApModesMixin, CgModesMixin, PgModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
+from ..modes_share import _safe_name
 from .base import TabService, rpc
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
@@ -5877,6 +5878,24 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         their defaults left out. ``{"text"}``."""
         from pinball_decryptor.plugins.stern import mode_script as MS
         return {"text": MS.to_script(BM.normalize(program), defaults=BM.normalize({}))}
+
+    @rpc
+    def blocks_save_text(self, text, name=""):
+        """PAD-2570: *text* (an open mode's script, any maker's) into a text file the user names; its path."""
+        path = self.window.ask_save("blocks_text", "Save this mode as text", initialfile=_safe_name(str(name or "")) + ".txt",
+                                    filetypes=[("Text files", "*.txt"), ("All files", "*.*")], defaultextension=".txt")
+        if not path:
+            return None
+        if not os.path.splitext(path)[1]:
+            path += ".txt"
+        try:
+            with open(path, "w", encoding="utf-8", newline=os.linesep) as f:   # Notepad's own line ends on Windows
+                f.write(str(text or "").rstrip("\n") + "\n")
+        except OSError as e:
+            compat.messagebox.showinfo("Save as text", "The file could not be saved: %s" % e)
+            return None
+        self.toast("Saved %s" % os.path.basename(path), "ok")
+        return path
 
     @rpc
     def blocks_read_script(self, text):

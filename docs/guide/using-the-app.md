@@ -862,6 +862,8 @@ countdown running. The tab's **?** explains each control.
 
 - **Show a callout's words on the screen while it plays.** Transcribe the callouts on the Audio tab. Then tick Captions on the Play Options tab and put it on the machine. You don't need a custom mode.
 - **Pick the look.** Most games let you choose the size, place, color and background of the words. Spike 1 only has the place, and Alice Cooper has the place and the color.
+- **Word by Word.** Each word comes up as it is said (on by default). Off: the whole caption comes up at once. On Spike 1, Rob Zombie, Jetsons, Domino's and Alice's Adventures in Wonderland you choose this in the app, not at the machine.
+- **See it first.** Click Check the words and play a callout: its caption comes up as it will on the machine. PAD needs its word timer for this, a one-time download the window offers.
 - **Switch it on at the machine.** Set Captions to On on the machine's settings page (Off by default).
 - **No settings page?** Alice's Adventures in Wonderland and Spooky's Rob Zombie, Jetsons and Domino's show captions as soon as you tick them in the app.
 

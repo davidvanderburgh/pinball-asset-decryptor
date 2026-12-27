@@ -1,18 +1,20 @@
 """The Emulate tab's "Sharper picture" row (PAD-2526).
 
-Off, 1080p or 4K: the size the Spike 2 emulator draws the game's screen at.  The setting is kept on
-the rig's board (``~/.pad-rig/hdvideo.conf``), so a VPX table that runs through the emulator follows
-it too, and a game takes it at its next Start.
+Off, 1080p or 4K: the size the emulator draws the game's screen at.  A Spike 3 game's own screen is
+1080p already, so there it is Off or 4K (PAD-2532).  The setting is kept on the rig's board
+(``~/.pad-rig/hdvideo.conf``), so a VPX table that runs through the emulator follows it too, and a
+game takes it at its next Start.  Spike 2 and Spike 3 share it.
 
 The button makes a bigger copy of every video of the picked card with the upscaler "Sharpen with
 AI" ships (``core/hd_videos.py``).  The copies stay on this computer for the emulator: a machine
 plays a video only at its own size, so no card ever gets one.
 
 With "Apply my replaced assets on top" ticked the videos are the ones the last Start laid over this
-card (``rig.overrides_dir()``): the emulator plays exactly those files.
+card (``rig.overrides_dir()``, ``rig.spike3_overrides_dir()``): the emulator plays exactly those files.
 
 State: the ``hdv`` key of the tab's namespace, one dict (None: nothing to show).
 """
+import json
 import logging
 import os
 import threading
@@ -31,6 +33,9 @@ TEXT_OFF = "The game's screen is drawn at its own size."
 TEXT_READING = "Reading the card's videos…"
 TEXT_NO_CARD = "Pick a card to make its videos sharper too."
 TEXT_NONE = "This card has no videos that can be made sharper."
+TEXT_LOCKED = ("Unlock this card on the Extract tab to make its videos sharper "
+               "too.")
+TEXT_UNREAD = "This card's videos could not be read (see the log)."
 TEXT_STOPPING = "Stopping…"
 TEXT_NEXT = "Takes effect the next time you Start the game."
 TEXT_REPLACED = ("Start the game once with your replaced videos, then their "
@@ -60,6 +65,7 @@ class HdVideosMixin:
         self._hdv_token = 0
         self._hdv_found = None          # the card's clips, None: not read
         self._hdv_reading = False
+        self._hdv_why = ""              # why the clips could not be listed
         self._hdv_need_start = False    # replaced videos no Start has prepared
         self._hdv_job = None            # {"size", "stop", "text", "pct"} while copies are made
         self._hdv_said = ""             # how the last run ended
@@ -76,12 +82,20 @@ class HdVideosMixin:
     def _hdv_conf(self, mod):
         return os.path.join(os.path.expanduser("~"), ".pad-rig", mod.CONF_NAME)
 
-    def _hdv_size(self, mod):
-        return mod.load(self._hdv_conf(mod))["size"]
+    def _hdv_fb(self):
+        """The size the picked card's game draws its screen at."""
+        # parity: dispatch, each era's own screen size
+        spike3 = self._spike3 or self._spike3_era()
+        return hd_videos.FB_SPIKE3 if spike3 else hd_videos.FB
 
-    def _hdv_offered(self):
-        # parity: PAD-2526 needs the Spike 2 rig's window; a Spike 3 game draws in its own
-        return not (self._spike3 or self._spike3_era())
+    def _hdv_sizes(self, mod):
+        """The sizes that are bigger than the game's own."""
+        return [n for n, wide in sorted(mod.SIZES.items()) if wide > self._hdv_fb()[0]]
+
+    def _hdv_size(self, mod):
+        """The size set, 0 for off: also a size this game's screen has already."""
+        size = mod.load(self._hdv_conf(mod))["size"]
+        return size if size in self._hdv_sizes(mod) else 0
 
     # -- the card's videos ---------------------------------------------
     def _hdv_replaced(self, card):
@@ -90,9 +104,19 @@ class HdVideosMixin:
         assets = self._assets()
         if not assets or not self.emulate_overrides_var.get():
             return "", False
-        from ..plugins.stern import engine
-        out = rig.overrides_dir()
-        got = engine.read_override_manifest(out) or {}
+        from ..plugins.stern import engine, spike3_write
+        # parity: dispatch, each era's Start stages its files its own way
+        if self._spike3 or self._spike3_era():
+            top = rig.spike3_overrides_dir()
+            out = os.path.join(top, "files", "games.patch")
+            try:
+                with open(os.path.join(top, spike3_write.SET_MANIFEST), encoding="utf-8") as f:
+                    got = json.load(f)
+            except (OSError, ValueError):
+                got = {}
+        else:
+            out = rig.overrides_dir()
+            got = engine.read_override_manifest(out) or {}
         try:
             mine = rig._is_card(got.get("run_card") or got.get("card") or {},
                                 os.stat(card), card)
@@ -112,7 +136,8 @@ class HdVideosMixin:
         card = self._card()
         self._hdv_found = None
         self._hdv_reading = False
-        if (mod is None or not self._hdv_offered() or not card
+        self._hdv_why = ""
+        if (mod is None or not card
                 or not os.path.isfile(card) or not self._hdv_size(mod)):
             self._hdv_paint()
             return
@@ -120,30 +145,43 @@ class HdVideosMixin:
         self._hdv_paint()
 
         def run():
-            need = False
+            need, why = False, ""
             try:
                 over, need = self._hdv_replaced(card)
                 found = hd_videos.clips(
                     mod, card, over,
                     lambda: token != self._hdv_token or self._stopped)
-            except Exception:                            # noqa: BLE001
+            except hd_videos.Locked:
+                found, why = [], TEXT_LOCKED
+            except Exception as exc:                     # noqa: BLE001
                 log.exception("listing the card's videos")
-                found = []
-            self._post(self._hdv_apply, token, found, need)
+                self._log("[emulate] sharper videos: the card's videos could "
+                          "not be read: %s" % exc)
+                found, why = [], TEXT_UNREAD
+            self._post(self._hdv_apply, token, found, need, why)
 
         self._thread(run)
 
-    def _hdv_apply(self, token, found, need):
+    def _hdv_apply(self, token, found, need, why=""):
         if token != self._hdv_token or found is None:
             return
+        self._hdv_why = why
         self._hdv_found, self._hdv_need_start = found, need
         self._hdv_reading = False
         self._hdv_paint()
 
+    def _hdv_on_show(self):
+        """The tab came up: the card may have been unlocked, or copies cleared
+        in Manage disk space, since."""
+        if self._hdv_why:
+            self._hdv_kick()
+        else:
+            self._hdv_paint()
+
     # -- the row --------------------------------------------------------
     def _hdv_paint(self):
         mod = self._hdv_mod()
-        if mod is None or not self._hdv_offered():
+        if mod is None:
             self.set(hdv=None)
             return
         size, job = self._hdv_size(mod), self._hdv_job
@@ -157,9 +195,12 @@ class HdVideosMixin:
             text = TEXT_READING
         elif self._hdv_found is None:
             text = TEXT_NO_CARD
+        elif self._hdv_why:
+            text = self._hdv_why
         else:
-            want = hd_videos.wanted(mod, self._hdv_found, size)
-            lack = hd_videos.missing(mod, self._hdv_found, size)
+            fb = self._hdv_fb()
+            want = hd_videos.wanted(mod, self._hdv_found, size, fb)
+            lack = hd_videos.missing(mod, self._hdv_found, size, fb)
             total, ready = len(want), len(want) - len(lack)
             can = bool(lack) and sharpen.supported()
             if not total:
@@ -176,7 +217,8 @@ class HdVideosMixin:
             if self._hdv_need_start:
                 text += " " + TEXT_REPLACED
         self.set(hdv={
-            "size": str(size), "text": text, "can": can, "busy": bool(job),
+            "size": str(size), "text": text,
+            "sizes": ["0"] + [str(n) for n in self._hdv_sizes(mod)], "can": can, "busy": bool(job),
             "stopping": bool(job and job["stop"]),
             "pct": job["pct"] if job else None,
             "ready": ready, "total": total,
@@ -202,7 +244,7 @@ class HdVideosMixin:
             return False
         try:
             size = int(value)
-            if size and size not in mod.SIZES:
+            if size and size not in self._hdv_sizes(mod):
                 return False
             mod.save(self._hdv_conf(mod), size, hd_videos.store())
         except (OSError, ValueError) as exc:
@@ -222,7 +264,8 @@ class HdVideosMixin:
         if mod is None or self._hdv_job or not self._hdv_found:
             return False
         card, size, found = self._card(), self._hdv_size(mod), self._hdv_found
-        lack = hd_videos.missing(mod, found, size) if size else []
+        fb = self._hdv_fb()
+        lack = hd_videos.missing(mod, found, size, fb) if size else []
         if not lack:
             return False
         first = ("" if sharpen.installed() else
@@ -242,7 +285,7 @@ class HdVideosMixin:
                 "nothing is sent anywhere."
                 % (len(lack), "" if len(lack) == 1 else "s", size_words(size),
                    minutes, "" if minutes == 1 else "s",
-                   max(0.1, hd_videos.space(lack, size) / 1e9), first)):
+                   max(0.1, hd_videos.space(lack, size, fb) / 1e9), first)):
             return False
         if self._hdv_job:
             return False
@@ -250,7 +293,7 @@ class HdVideosMixin:
                                "text": "Getting ready…"}
         self._hdv_said = ""
         self._hdv_paint()
-        threading.Thread(target=self._hdv_work, args=(mod, card, found, size, job),
+        threading.Thread(target=self._hdv_work, args=(mod, card, found, size, fb, job),
                          name="hd-videos", daemon=True).start()
         return True
 
@@ -274,7 +317,7 @@ class HdVideosMixin:
         job["text"], job["pct"] = text, pct
         self._post(self._hdv_paint)
 
-    def _hdv_work(self, mod, card, found, size, job):
+    def _hdv_work(self, mod, card, found, size, fb, job):
         def stop():
             return job["stop"] or self._stopped
 
@@ -295,7 +338,7 @@ class HdVideosMixin:
                 if not ok:
                     raise hd_videos.Stopped(why)
                 done, failed = hd_videos.make(
-                    mod, card, found, size, log=say, progress=step, cancel=stop)
+                    mod, card, found, size, fb, log=say, progress=step, cancel=stop)
             said = ("%d could not be made (see the log)." % failed
                     if failed else "")
             say("%d made%s" % (done, ", %d left as they are" % failed

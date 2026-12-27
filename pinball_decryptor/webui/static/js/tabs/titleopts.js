@@ -1,19 +1,23 @@
 // Play options (PAD-2370) for the makers whose modes live in the title's mode folder: Jersey Jack, Spooky, Pinball
 // Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago Gaming and Pedretti. One card an option: what it does, its tick, and what
 // it starts at. Python half: webui/tabs/titleopts.py (core/title_options.py holds the options). Stern's is playopts.js.
-import { html, PageHead, Card, Check, Note, Empty, call } from "../core/ui.js";
+import { html, useState, Button, PageHead, Card, Check, Note, Empty, call } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { Starting, hasStarting, startWords } from "../core/title_options.js";
+import { CaptionWordsDialog } from "./caption_words.js";
 
 export const css = true;
 
-function Option({ o }) {
+function Option({ o, words, onWords }) {
   const put = (v) => call("titleopts.set_option", o.key, v);
   return html`<${Card} cls=${"to-opt goto-opt-" + o.key} title=${o.name}>
     <p class="to-does">${o.does}</p>
     <${Check} checked=${o.on} wrap label=${o.name} onChange=${(v) => put(v ? o.ticked : "")} />
-    ${o.on && hasStarting(o.key) ? html`<div class="to-start"><span class="lbl">${startWords(o.key, o.rows)}</span>
-      <${Starting} k=${o.key} value=${o.value} quiet=${o.quiet} put=${put} /></div>` : null}
+    ${o.on && hasStarting(o.key, o.look) ? html`<div class="to-start"><span class="lbl">${startWords(o.key, o.rows)}</span>
+      <${Starting} k=${o.key} value=${o.value} quiet=${o.quiet} look=${o.look} put=${put} /></div>` : null}
+    ${o.key === "captions" && o.on ? html`<div class="to-start"><span class=${"small " + (words.why ? "err-ink" : "muted")}>${words.why || words.said}</span>
+      ${words.why ? null : html`<${Button} size="sm" icon="list" onClick=${onWords}
+        title="Lists every callout with its words. Play one and correct what it says.">Check the words<//>`}</div>` : null}
     ${o.rows ? html`<span class="small muted">On the machine's settings page: ${o.rows}.${o.starts ? ` ${o.starts} by default.` : ""}</span>` : null}
     ${o.note ? html`<span class="small err-ink">${o.note}</span>` : null}
     ${o.problem ? html`<span class="small err-ink">title.cfg says "${o.value}": ${o.problem}. Pick a value here to fix it.</span>` : null}
@@ -22,6 +26,7 @@ function Option({ o }) {
 
 export default function TitleOptions() {
   const s = useNs("titleopts");
+  const [checking, setChecking] = useState(false);
   if (!s.label) {
     return html`<div class="page to-page"><${PageHead} title="Play options" sub=${s.intro} />
       <${Empty} icon="gear" title=${s.none_title}>${s.none_why}<//>
@@ -35,6 +40,7 @@ export default function TitleOptions() {
         ? "The operator can change these at the machine. A value saved there stays until you write the card again."
         : "The operator can change these at the machine. A value saved there stays, even if you change where it starts here."
       : "This game has no settings page for them, so they stay as you set them here until you update the machine again."}<//>
-    <div class="to-grid">${(s.options || []).map((o) => html`<${Option} key=${o.key} o=${o} />`)}</div>
+    <div class="to-grid">${(s.options || []).map((o) => html`<${Option} key=${o.key} o=${o} words=${s.words || {}} onWords=${() => setChecking(true)} />`)}</div>
+    ${checking ? html`<${CaptionWordsDialog} ns="titleopts" onClose=${() => setChecking(false)} />` : null}
   </div>`;
 }

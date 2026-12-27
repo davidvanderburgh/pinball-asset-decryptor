@@ -84,11 +84,12 @@ FORM_GROUPS = (
     # PAD-1512: a wizard mode (every one of the game's modes played) and a game type picked in attract
     ("Wizard mode and game type", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds",
                                    "game_type")),
-    # PAD-1992: a challenge game and its own score table
-    ("Challenge game and score table", ("game_over", "score_table", "score_table_title", "score_table_at",
-                                        "score_table_picture", "score_table_picture_at", "score_table_panel_color",
-                                        "score_table_title_color", "score_table_line_color", "score_table_font_title",
-                                        "score_table_font_line", "score_table_every", "score_table_seconds")),
+    # PAD-1992: a challenge game; a mode's own score table, in any game (PAD-2536)
+    ("Challenge game", ("game_over",)),
+    ("High score table", ("score_table", "score_table_title", "score_table_at", "score_table_picture",
+                          "score_table_picture_at", "score_table_panel_color", "score_table_title_color",
+                          "score_table_line_color", "score_table_font_title", "score_table_font_line",
+                          "score_table_every", "score_table_seconds")),
     # PAD-2019: its rows in the game's operator menu (SETTINGS, CUSTOM CODE); its code reads them
     ("Operator settings", ("setting",)),
     ("Online co-op", ("online",)),   # PAD-2137
@@ -112,6 +113,7 @@ DEFAULTS = {
     "practice": "off",   # PAD-2132
     "idle_pause": "off",   # PAD-2164
     "quiet_hours": "off",   # PAD-2488
+    "captions": "off",   # PAD-2489
     "colour_blind": "off", "spoken_scores": "off",   # PAD-2138
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
     "points_ladder": "fixed",
@@ -194,7 +196,7 @@ LABELS = {
     "competition": "Prolonged Competition",
     "practice": "Practice mode",
     # PAD-2164: a row in the operator menu that stops the timers while nobody plays the ball
-    "idle_pause": "Inactivity pauses timers", "quiet_hours": "Quiet hours",
+    "idle_pause": "Inactivity pauses timers", "quiet_hours": "Quiet hours", "captions": "Captions",
     "colour_blind": "Color-blind insert colors", "spoken_scores": "Spoken scores",   # PAD-2138
     "online": "Online co-op counts (one a line: start, shot, won or end, then a count and a number)",
     "start_on": "Starts on a game event", "start_after": "Starts after a game mode ends",
@@ -243,7 +245,7 @@ LABELS = {
 #: title.cfg keys the title settings show (game is fixed by the port report)
 TITLE_FORM = ("shot_lamp", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
               "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at",
-              "game_modes", "hold_multiballs", "ingame_state", "coil_holds", "handicap", "difficulty", "coop", "competition", "practice", "idle_pause", "colour_blind", "spoken_scores", "quiet_hours", "hud_bar",
+              "game_modes", "hold_multiballs", "ingame_state", "coil_holds", "handicap", "difficulty", "coop", "competition", "practice", "idle_pause", "colour_blind", "spoken_scores", "quiet_hours", "captions", "hud_bar",
               "game_type_normal", "game_type_title", "game_type_hint", "game_type_at",
               "game_type_panel_color", "game_type_bar_color", "game_type_title_color", "game_type_item_color",
               "game_type_pick_color", "game_type_pick_bar_color", "game_type_hint_color",
@@ -1009,7 +1011,7 @@ def runtime_path(iso):
     h = hashlib.sha256()
     h.update(("%s|%d|%d|" % (os.path.normcase(os.path.abspath(iso)), st.st_size, int(st.st_mtime))).encode())
     eng = os.path.join(os.path.dirname(os.path.dirname(tools_dir())), "pinball_decryptor", "core", "video_mode", "engine")
-    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_rules.c", "jjp_quiet.c", "jjp_feed.c", "jjp_room_lights.h", os.path.join("..", "spike2_emu", "modes", "sdk", "room_lights.h"), "jjp_buttons.c", "pad_buttons.h", "pad_names.h", "pad_photos.h", "jjp_photos.c", "blk_rt.h", "blkshow.h", "mode_board.h", "padlayout.h", "buildmods.sh",
+    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_rules.c", "jjp_quiet.c", "jjp_captions.c", "jjp_feed.c", "jjp_room_lights.h", os.path.join("..", "spike2_emu", "modes", "sdk", "room_lights.h"), "jjp_buttons.c", "pad_buttons.h", "pad_names.h", "pad_photos.h", "jjp_photos.c", "blk_rt.h", "blkshow.h", "mode_board.h", "padlayout.h", "buildmods.sh",
                                                    os.path.join("modes", "sdk", "jjp_mode.h"))]   # PAD-1384: its API too
     srcs += [os.path.join(eng, n) for n in ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c")]
     for src in srcs:                   # PAD-1674: the video mode engine it links

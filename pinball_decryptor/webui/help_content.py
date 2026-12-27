@@ -62,6 +62,12 @@ HELP_CONTENT = {
          "| Replace tabs, Mod Pack | No. They need an extract. |\n\n"
          "Tabs that need an extract show a lock in the list on the left. They still "
          "open, under a banner saying what is missing."),
+        ("Find anything",
+         "Press **Ctrl+K** on any tab (**Cmd+K** on a Mac), or the magnifier at the top right, and type a few words. It "
+         "lists the sounds, videos, pictures, lines of text, settings, tabs and menu actions that match. Press Enter to go "
+         "to one.\n\n"
+         "- The words can be in any order, and part of a word is enough.\n"
+         "- A callout is found by what it says, once it has been transcribed."),
     ],
     "Extract": [
         ("What Extract does",

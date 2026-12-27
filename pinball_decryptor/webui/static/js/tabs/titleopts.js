@@ -9,7 +9,7 @@ export const css = true;
 
 function Option({ o }) {
   const put = (v) => call("titleopts.set_option", o.key, v);
-  return html`<${Card} cls="to-opt" title=${o.name}>
+  return html`<${Card} cls=${"to-opt goto-opt-" + o.key} title=${o.name}>
     <p class="to-does">${o.does}</p>
     <${Check} checked=${o.on} wrap label=${o.name} onChange=${(v) => put(v ? o.ticked : "")} />
     ${o.on && hasStarting(o.key) ? html`<div class="to-start"><span class="lbl">${startWords(o.key, o.rows)}</span>

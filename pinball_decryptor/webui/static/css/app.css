@@ -1096,3 +1096,24 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .tq-vol { white-space: nowrap; }
 .tq-vol .tq-in { width: 62px; }
 .tq-same { flex-basis: 100%; color: #e8862a; }
+
+/* PAD-2546: Find anything (js/core/find.js). It hangs from the top so the box stays put as the list grows and shrinks */
+.find-scrim { align-items: flex-start; padding-top: min(11vh, 96px); }
+.modal.find { width: min(720px, 100%); max-height: min(640px, calc(100vh - 120px)); overflow: hidden; }
+.find-top { display: flex; align-items: center; gap: 10px; padding: 12px 14px; flex: none; }
+.find-top > .i { color: var(--ink-3); flex: none; }
+.find-in { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; padding: 2px 0; }
+.find-in::placeholder { color: var(--ink-3); }
+.find-reading { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.find-top kbd { flex: none; font-family: var(--mono); font-size: 11px; color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 4px; padding: 1px 5px; }
+.find-list { overflow-y: auto; min-height: 0; border-top: 1px solid var(--line); padding: 4px 6px 8px; }
+.find-kind { display: flex; gap: 8px; align-items: baseline; padding: 9px 8px 4px; }
+.find-of { font-variant-numeric: tabular-nums; opacity: .8; }
+.find-row { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 4px 8px; border-radius: 7px; cursor: pointer; }
+.find-row > .i { flex: none; color: var(--ink-3); }
+.find-row.on { background: var(--sel); }
+.find-row.off { opacity: .5; cursor: default; }
+.find-name { flex: 0 1 auto; min-width: 35%; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.find-more { flex: 1 1 0; min-width: 0; text-align: right; color: var(--ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.find-row mark { background: none; color: var(--accent); font-weight: 600; }
+.find-none { border-top: 1px solid var(--line); padding: 18px 16px; color: var(--ink-3); }

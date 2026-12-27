@@ -395,7 +395,7 @@ const byInstall = (n) => ["jjp", "pb", "bof", "spooky", "ap", "dp", "cgc"].inclu
 const isCgc = (n) => n.maker === "cgc";
 
 function RemoteAccessJjp({ n }) {
-  return html`<${Card} cls="net-opt" title="Remote access">
+  return html`<${Card} cls="net-opt goto-net-remote" title="Remote access">
     <p class="net-does">${isCgc(n)
       ? "Lets PAD send your changes to the machine over your home network, without making an installer card each time. "
         + "Set it up once: turn it on below, build on the Write tab, and install that build on the machine. There is "
@@ -413,7 +413,7 @@ function RemoteAccess({ n }) {
   const opts = cards.length ? cards.map((c) => ({ value: c.device, label: c.display }))
     : [{ value: "", label: n.cards_state === "detecting" ? "Looking for cards…" : "No card found" }];
   const busy = n.setup_busy || n.running;
-  return html`<${Card} cls="net-opt" title="Remote access">
+  return html`<${Card} cls="net-opt goto-net-remote" title="Remote access">
     <p class="net-does">Lets PAD send your changes to the machine over your home network, without taking the SD
       card out again. Set it up once: put the machine's SD card in this computer's card reader and press the button.
       There is nothing to type: PAD keeps its own key on this computer.</p>
@@ -502,7 +502,7 @@ function WifiStartup({ n }) {
       <td class=${r[2] ? "mono" : ""}>${r[1]}</td></tr>`)}
       ${now ? html`<tr><th scope="row">The card you picked has</th><td class="mono">${now}</td></tr>` : null}
     </tbody></table>`;
-  return html`<${Card} cls="net-opt" title="Wi-Fi">
+  return html`<${Card} cls="net-opt goto-net-wifi" title="Wi-Fi">
     <p class="net-does">Makes the machine join your Wi-Fi at the first try, and on 5 GHz if it has an AC1200,
       AC600 or AX900 adapter.</p>
     ${!n.wifi_supported ? html`<${Note}>${n.wifi_reason}<//>` : null}
@@ -582,7 +582,7 @@ function ServiceButtons({ n }) {
 
 // PAD-2513: a Chicago Gaming machine has the buttons but no screen view
 function MachineButtons({ n }) {
-  return html`<${Card} cls="net-opt" title="Service buttons">
+  return html`<${Card} cls="net-opt goto-net-service" title="Service buttons">
     <p class="net-does">Press the machine's coin-door service buttons from here. They work only while the coin door
       is open, as the real ones do. That is also when the machine's coil power is off.</p>
     <${ServiceButtons} n=${n} />
@@ -598,7 +598,7 @@ const takesMore = (n) => !!n.buttons_runtime;
 function MachineScreen({ n }) {
   const busy = n.running || n.checking || n.scanning || n.screen_busy;
   const token = encodeURIComponent(new URLSearchParams(location.search).get("t") || "");
-  return html`<${Card} cls="net-opt" title="Machine screen">
+  return html`<${Card} cls="net-opt goto-net-screen" title="Machine screen">
     <p class="net-does">See what your machine's own screen shows right now, from here. It only reads the screen:
       the game keeps running and nothing on the machine is changed. It needs remote access on the machine.</p>
     <div class="row">
@@ -637,7 +637,7 @@ function MachineScreen({ n }) {
 // the machine's screen)
 function RemoteButtonsOption({ n }) {
   const cgc = isCgc(n) || takesMore(n);                  // on with an install only
-  return html`<${Card} cls="net-opt" title=${cgc ? "Remote buttons in the installs you build" : "Remote buttons on the cards you write"}>
+  return html`<${Card} cls="net-opt goto-net-buttons" title=${cgc ? "Remote buttons in the installs you build" : "Remote buttons on the cards you write"}>
     <p class="net-does">${takesMore(n)
       ? "Lets you press " + RUNTIME_BUTTONS + " from this computer. They go on with the next install you build or send. "
         + "Remote access has to be on as well: the presses travel over it. " + n.buttons_door + " Off by default."
@@ -729,7 +729,7 @@ function MachineCare({ n }) {
   const cgc = isCgc(n);
   const plain = jjp || cgc;                 // no mode log or one game without PAD's modes
   const records = n.maker === "stern" || TRACE_MAKERS.includes(n.maker);
-  return html`<${Card} cls="net-opt" title="Machine care">
+  return html`<${Card} cls="net-opt goto-net-care" title="Machine care">
     <p class="net-does">${cgc
       ? "Look after your machine from here, over remote access: see how it is doing, collect its logs for a problem report, or restart it."
       : `Look after your machine from here, over remote access: see how it is doing, collect its
@@ -784,7 +784,7 @@ function MachineCare({ n }) {
 // PAD-2292: the phone page (webui/phone_host.py): a code to scan, and what the page needs to be of use
 function PhonePage({ n, s }) {
   const p = n.phone || {};
-  return html`<${Card} cls="net-opt" title="Phone page">
+  return html`<${Card} cls="net-opt goto-net-phone" title="Phone page">
       <p class="net-does">Scan a code with your phone and it shows this machine. The page comes from this computer, so it
         works while PAD is open and the phone is on the same network.</p>
       <${Check} checked=${!!p.on} wrap label="Turn on the phone page" onChange=${(v) => call("network.phone_set", v)}
@@ -819,7 +819,7 @@ function PhonePage({ n, s }) {
 function ChampionPhotos({ n, on }) {
   const list = n.champions || [];
   if (!on && !list.length) return null;
-  return html`<${Card} cls="net-opt" title="Champion photos">
+  return html`<${Card} cls="net-opt goto-net-photos" title="Champion photos">
       <p class="net-does">After a high score, the phone page offers to take a photo. The machine shows it beside the initials
         and the score between games, while PAD is open and the phone page is on.</p>
       ${list.length ? html`<ul class="champ-list">${list.map((c) => html`<li key=${c.id}>
@@ -837,7 +837,7 @@ function ChampionPhotos({ n, on }) {
 
 function PhoneNeeds({ n, s, p }) {
   const parts = p.parts || {};
-  return html`<${Card} cls="net-opt" title="What the page shows">
+  return html`<${Card} cls="net-opt goto-net-shows" title="What the page shows">
     <div class="lbl">Scores</div>
     <p class="net-does">The machine sends its scores to this computer during a game, and the page shows them.</p>
     <${ScoresHere} n=${n} s=${s} p=${p} off="Turn on the phone page first."

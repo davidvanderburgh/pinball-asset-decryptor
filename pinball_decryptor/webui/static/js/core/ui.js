@@ -776,6 +776,13 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
   useLayoutEffect(() => () => slider.current.stop(), []);
   // keep the selected row in view when it changes from outside
   const selKey = selected instanceof Set ? null : selected;
+  // ... and when Find anything (PAD-2546) goes to the row that was selected already
+  const [nudge, setNudge] = useState(0);
+  useEffect(() => {
+    const again = () => setNudge((n) => n + 1);
+    window.addEventListener("pad-reveal", again);
+    return () => window.removeEventListener("pad-reveal", again);
+  }, []);
   useEffect(() => {
     if (selKey == null || !scroller.current || !rows) return;
     const idx = rows.findIndex((r, i) => rowKey(r, i) === selKey);
@@ -784,7 +791,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
     const y = idx * rowHeight;
     if (y < el.scrollTop) el.scrollTop = y;
     else if (y + rowHeight > el.scrollTop + el.clientHeight - rowHeight) el.scrollTop = y - el.clientHeight + rowHeight * 2;
-  }, [selKey]);
+  }, [selKey, nudge]);
   // the row last clicked or stepped to: with several rows selected the arrows go on from it
   // (PAD-508: they went back to the top row)
   const atRef = useRef(null);

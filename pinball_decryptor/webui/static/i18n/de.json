@@ -16132,5 +16132,19 @@
 "{} in all": "{} insgesamt",
 "{} smaller items": "{} kleinere Elemente",
 "{}, not in any partition": "{}, in keiner Partition",
-"{}, {} of the space": "{}, {} des Platzes"
+"{}, {} of the space": "{}, {} des Platzes",
+"Find anything": "Alles finden",
+"Find a sound, video, picture, line of text, setting or action": "Sound, Video, Bild, Textzeile, Einstellung oder Aktion suchen",
+"Finds any sound, video, picture, line of text, setting or action, and goes to it.": "Findet jeden Sound, jedes Video, jedes Bild, jede Textzeile, Einstellung oder Aktion und springt dorthin.",
+"open it from any tab": "öffnet es auf jedem Tab",
+"Still reading the project…": "Projekt wird noch gelesen…",
+"Nothing found yet.": "Noch nichts gefunden.",
+"Nothing matches that.": "Dazu passt nichts.",
+"Go to": "Gehe zu",
+"Actions": "Aktionen",
+"Matches": "Treffer",
+"That one is not in the project any more. The list is being read again.": "Das ist nicht mehr im Projekt. Die Liste wird neu gelesen.",
+"Press **Ctrl+K** on any tab (**Cmd+K** on a Mac), or the magnifier at the top right, and type a few words. It lists the sounds, videos, pictures, lines of text, settings, tabs and menu actions that match. Press Enter to go to one.": "Drücke auf einem beliebigen Tab **Strg+K** (**Cmd+K** auf dem Mac) oder klicke oben rechts auf die Lupe und tippe ein paar Wörter. Du siehst die passenden Sounds, Videos, Bilder, Textzeilen, Einstellungen, Tabs und Menüaktionen. Mit Enter springst du hin.",
+"The words can be in any order, and part of a word is enough.": "Die Wörter können in beliebiger Reihenfolge stehen, und ein Wortteil genügt.",
+"A callout is found by what it says, once it has been transcribed.": "Eine Ansage wird über ihren Wortlaut gefunden, sobald sie transkribiert wurde."
 }

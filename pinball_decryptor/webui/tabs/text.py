@@ -400,6 +400,9 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
         # Scenes tab marks the boxes the game fills from that reading
         if getattr(self.scenes, "_filled_memo", None) is not None:
             self.scenes.text_edits_changed()
+        want, self._reveal_after_scan = self._reveal_after_scan, ""
+        if want:
+            self._reveal_row(want)
 
     # ------------------------------------------------------------------
     # the list
@@ -1407,6 +1410,36 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
 
     def _open_font_studio(self, preselect_rel=None):
         return self.open_font_studio(preselect_rel=preselect_rel)
+
+    #: the row Find anything (PAD-2546) asked for while the list was still being read
+    _reveal_after_scan = ""
+
+    def reveal_text_row(self, key):
+        """Find anything: open this tab on one row, by its asset_marks.text_keys key. The filters stay when they show it."""
+        self.window.select_tab(self.ns)
+        if self._scan_t0 is not None:
+            self._reveal_after_scan = key
+            return True
+        self._reveal_after_scan = ""
+        return self._reveal_row(key)
+
+    def _reveal_row(self, key):
+        from ...core import asset_marks
+        try:
+            i = asset_marks.text_keys(self._text_rows).index(key)
+        except ValueError:
+            return False
+        self._pick_reveal(key)
+        if i not in (self.get("view") or []):
+            self._suspend += 1
+            try:
+                self.text_change_filter_var.set("All")
+                self.text_scene_filter_var.set(R.SCENE_ALL)
+                self.text_search_var.set("")
+            finally:
+                self._suspend -= 1
+            self._refresh_list()
+        return bool(self.select(i))
 
     def reveal_text_string(self, text, scene_dir=None, program=False):
         """Scenes window: find one display string on this tab (clearing any

@@ -4,6 +4,7 @@ PB `.upd` files are plain gzip+tar archives — no encryption.
 """
 
 import os
+import re
 import shutil
 import tarfile
 import time
@@ -223,6 +224,31 @@ def pb_sounds(pipe, project, card):
     return n
 
 
+def pb_themes(pipe, project, card):
+    """PAD-2497: the Themes tab's themes into the title's mode folder (plugins/mode_themes.py), where this build and
+    the Modes tab's take them to the machine with the custom modes."""
+    from .. import mode_themes as MT
+    from . import custom_modes as CM
+    from ...core import staged_modes
+    want = MT.any_wanted(project)
+    label = staged_modes.label_for(CM, card, project)
+    if not label:
+        if want:
+            pipe._log("Themes: the app has no custom-mode runtime for this game's version, so it stays on theme 1.",
+                      "warning")
+        return 0
+    n = MT.sync("pb", label, project, CM.title_dir(label, seed=want), log=lambda m, lv="info": pipe._log(m, lv),
+                at=theme_path)
+    if n:
+        pipe._log("Themes go in with this build (%s)." % CM.display_name(label), "info")
+    return n
+
+
+def theme_path(rel):
+    """A project's file as the game names it: from its own folder on the card (``game/abba/``), where it runs."""
+    return re.sub(r"^game/[^/]+/", "", rel)
+
+
 class WritePipeline(BasePipeline):
     """Re-pack assets into a new `.upd`, preserving the original layout."""
 
@@ -269,6 +295,10 @@ class WritePipeline(BasePipeline):
             pb_sounds(self, self.assets_dir, card)
         except Exception as e:                              # noqa: BLE001 - the update still goes
             self._log("Music modes and sounds skipped: %s" % e, "warning")
+        try:                                                # PAD-2497: after the music modes, which a theme can pick
+            pb_themes(self, self.assets_dir, card)
+        except Exception as e:                              # noqa: BLE001 - the update still goes
+            self._log("Themes skipped: %s" % e, "warning")
 
     def _title_modes(self, changed):
         """PAD-2359: the title's custom modes, random clips and sounds, as the members the Modes tab's update has, into
@@ -321,7 +351,7 @@ class WritePipeline(BasePipeline):
             self._log("  %s: %s" % (CM.display_name(label), self._carries), "success")
         except Exception as e:                          # noqa: BLE001 - the update still goes
             self._overlay = []
-            self._modes_why = ("Your custom modes, attract items, random clips and sounds are not in this build. "
+            self._modes_why = ("Your custom modes, attract items, random clips, themes and sounds are not in this build. "
                                "Fix this first: %s" % e)
             self._log(self._modes_why, "warning")
 

@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 CFG_NAME = "themes.cfg"
 DIR_NAME = "themes"
 #: the engines whose runtime reads themes.cfg
-ENGINES = ("godot", "proc", "apiav", "unity")
+ENGINES = ("godot", "proc", "apiav", "unity", "pb")
 #: the engines that draw a look themselves; the rest get it baked into the clips
 LIVE_LOOK = ("godot",)
 #: where a project has the pictures of a Unity game's data (``spooky/unity.py`` writes them out)
@@ -52,7 +52,7 @@ LOOK_BIG = ("%s's video look goes on its own clips only. This game's clips are %
 
 #: the makers whose games change theme with our mode runtime, on the machine's settings page (both flippers held)
 # parity: Stern's games have their own (stern/scene_variants.py, a row of the game's service menu)
-KEYS = ("ap", "bof", "spooky")
+KEYS = ("ap", "bof", "spooky", "pb")
 
 
 def by_page(mfr):

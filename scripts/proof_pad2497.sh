@@ -66,7 +66,7 @@ flip() {          # flip l|r on|off
             (cd "$T" && python3 sw.py $n "$([ "$2" = on ] && echo close || echo open)") ;;
         bof_*) [ "$1" = l ] && n=$(bofn flipper_button_ll) || n=$(bofn flipper_button_lr)
             bash "$T/ctl.sh" sw "$n" "$([ "$2" = on ] && echo 1 || echo 0)" ;;
-        pb_*) [ "$1" = l ] && n=77 || n=78
+        pb_*) n=$(sed -n "s/^pbuttons \([0-9]*\) \([0-9]*\).*/$([ "$1" = l ] && echo '\1' || echo '\2')/p" "$D/$PAD_REL/padmodes.cfg")
             bash "$T/ctl.sh" sw $n "$([ "$2" = on ] && echo 1 || echo 0)" ;;
     esac >/dev/null 2>&1
 }
@@ -95,6 +95,7 @@ page() {        # page <shot name>: open, one change of the Theme row, picture, 
         say "page not open yet (try $k)"; shot "try_$k"; sleep 10
         [ $k = 5 ] && { say "FAIL: no settings page"; tail -5 "$D/boot.out" | tee -a "$PROOF"; exit 3; }
     done
+    case $NAME in pb_*) for k in $(seq 1 "${ROWS:-3}"); do tap l; done ;; esac       # its Theme row is the last
     tap r; [ "$1" = t1 ] && tap r; shot "page_$1"
     flip l on; flip r on; sleep 0.6; flip l off; flip r off; sleep 3
     tail -n +"$((N0 + 1))" "$(log_file)" | grep -a -i "theme" | sed 's/^/    log: /' | tee -a "$PROOF"
@@ -117,6 +118,7 @@ case $NAME in ap_*)     # the rig makes the game's folder again at each start; a
     cp "$f" "$D/saved.cfg"; SET=$f; rm -rf "$AP_RIG/game"
     ( for _ in $(seq 1 600); do ls -d "$AP_RIG"/game/pad "$AP_RIG"/game/*/pad 2>/dev/null | grep -q . && {
         cp "$D/saved.cfg" "$SET"; chmod 666 "$SET"; break; }; sleep 0.1; done ) & ;;
+    pb_*) rm -rf "$D/vm2"; cp -r "$PADVM_DIR" "$D/vm2"; cp "$f" "$D/vm2/pad_settings.cfg"; export PADVM_DIR=$D/vm2 ;;
     spooky_rm) mkdir -p "$D/set/RickAndMorty/config"; cp "$f" "$D/set/RickAndMorty/config/pad_settings.cfg"
                chmod -R a+rwX "$D/set"; export SPK_GAME_SETTINGS=$D/set ;;
 esac

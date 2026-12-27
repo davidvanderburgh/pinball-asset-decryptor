@@ -3442,9 +3442,20 @@ public class Panel {
         timer.text = secs < 0 ? "" : secs.ToString(CultureInfo.InvariantCulture);
     }
 
+    static Material face;
+
     static void Style(TMPro.TextMeshProUGUI t, string font, string rgba) {
         var f = Port.Font(font);
         if (f != null && t.font != f) t.font = f;
+        if (f == null && t.fontSharedMaterial != null) {          // the game tints its own (Evil Dead's is black, on our black page)
+            if (face == null) {
+                face = new Material(t.fontSharedMaterial);
+                if (face.HasProperty("_FaceColor")) face.SetColor("_FaceColor", Color.white);
+                if (face.HasProperty("_FaceTex")) face.SetTexture("_FaceTex", null);
+                if (face.HasProperty("_OutlineWidth")) face.SetFloat("_OutlineWidth", 0f);
+            }
+            t.fontSharedMaterial = face;
+        }
         t.color = Colour(rgba);
     }
 

@@ -30,6 +30,8 @@ GAMES = {
     "spooky_h78": ("spooky", "halloween_78", r"assets/dmd/animations/", r"^assets/dmd/animations/(attract|highscore|main)", r"assets/sound/music/"),
     "spooky_ed": ("spooky", "evil_dead", r"^assets/video/.*\.png", r"^assets/video/(attract|baseDisplays)/", r"Resources/music/"),
     "spooky_scooby": ("spooky", "scooby_doo", None, r"/video/(attract|main|ui|character|creeper/attract|high|title|base)", r"_extracted_assets/audio/.*(main|theme|music)"),
+    "pb_abba": ("pb", "abba-1.41", r"media/pics/(?!service)", r"media/Animations/", r"\.ogg$"),
+    "pb_alien": ("pb", "alien-4.1", r"media/(pics|Animations|UIAssets/(Dashboard|OOM_Timer))/(?!service)", r"Animations/(OutofMode|[aA])", r"(?i)(main|theme|music).*\.ogg$"),
     "spooky_beetlejuice": ("spooky", "beetlejuice", r"/textures/", r"/video/attract/", r"_extracted_assets/audio/.*(main|theme|music)"),
 }
 IMG, VID, SND = (".png", ".webp", ".jpg", ".jpeg", ".tga"), (".ogv", ".mp4", ".mov", ".webm", ".cdmd"), (".wav", ".ogg", ".mp3")
@@ -67,7 +69,8 @@ def one(projects, out, name):
     os.makedirs(art)
     os.environ["PAD_%s_MODES_DIR" % key.upper()] = os.path.join(d, "titles")
     CM = MT.modes_module(key)
-    label = [x[:-5] for x in sorted(os.listdir(CM.ports_dir())) if x.startswith(start)][-1]
+    ports = [x[:-5] for x in sorted(os.listdir(CM.ports_dir())) if x.startswith(start)]
+    label = start if start in ports else ports[-1]
     rels = sorted(walk(project))
 
     def pick(rx, exts, most):
@@ -105,6 +108,10 @@ def one(projects, out, name):
     lines = []
     if key == "spooky":
         CM.sync_themes(label, project, lambda t, *_a: lines.append(t), None)
+    elif key == "pb":
+        from pinball_decryptor.plugins.pb import pipeline as PP
+        pipe = type("Pipe", (), {"_log": lambda _s, t, *_a: lines.append(t)})()
+        PP.pb_sounds(pipe, project, {"pb_abba": "pbap141.upd", "pb_alien": "pbap411.upd"}[name]), PP.pb_themes(pipe, project, {"pb_abba": "pbap141.upd", "pb_alien": "pbap411.upd"}[name])
     else:
         MX.sync(key, label, project, lambda t, *_a: lines.append(t))
     print("\n".join("  " + str(x) for x in lines[-12:]))

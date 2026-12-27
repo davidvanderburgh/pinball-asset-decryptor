@@ -66,7 +66,10 @@ class SternPage:
         """A run to play in; job["tried"] = it is the bot's own. In the worker, as :meth:`MakerPage.ready` is."""
         t = self.tab
         if bot._bot_ui(lambda: t._tryit["state"] == "live" and self.has(job)):
-            return
+            # the bot's last run is still up for a moment while it is being put away
+            bot._bot_wait(job, lambda: not (t._emulate_state() or {}).get("busy"), STOP_WAIT_S, STILL_UP)
+            if bot._bot_ui(lambda: t._tryit["state"] == "live" and self.has(job)):
+                return
         if bot._bot_ui(lambda: t._tryit_working):
             raise MR.BotError("Try it is still starting the game. Let the bot play once it is up.")
         if bot._bot_ui(lambda: bool(t._running_fn())):

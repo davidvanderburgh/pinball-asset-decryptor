@@ -64,6 +64,7 @@ def shoot(tree, out, prefix, game, reports):
             page.goto(url)
             page.wait_for_function("window.__padReady === true", timeout=60000)
             page.wait_for_selector(".bk-vars", timeout=60000)
+            page.locator("section.jjpm-try").first.evaluate("e => e.scrollIntoView({block: 'center'})")
             time.sleep(2)
             page.screenshot(path=os.path.join(out, "%s_%s-blocks.png" % (prefix, game)))
             for key in "ab":

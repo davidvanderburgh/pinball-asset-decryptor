@@ -292,3 +292,57 @@ def test_a_game_still_coming_up_is_waited_for(monkeypatch, capsys):
         raise ValueError("found it")
     assert BB.C.main(make) == 2 and len(tries) == 5
     assert json.loads(capsys.readouterr().out)["fatal"] == "found it"
+
+
+@pytest.mark.parametrize("why, told", [("the game's own mode", ["drain"]), ("finished", [])])
+def test_a_play_the_games_own_mode_cut_short_is_followed_by_a_new_ball(why, told):
+    sent, p = [], MR.Player.__new__(MR.Player)
+    p.h = N(now=5.0, ball="none", tell=sent.append, until=lambda *_a: None, wait=lambda *_a: None)
+    p.brain, p.slug = N(new_play=lambda: None), "m"
+    p.report = N(finish=set())
+    p._start = lambda _n: (0, {})
+    p._hits = dict
+    p._peek = lambda _r: True
+    p._log = lambda _r: (1000, N(group=lambda i: (None, why, "0")[i]))
+    play = p.play(1)
+    assert (play.how == "stock") is bool(told) and sent == told
+
+
+def test_a_run_being_put_away_is_not_played_in():
+    """The next bot, pressed the moment the last one is done: that one's run still says it is up."""
+    looks, tried = [], []
+    tab = N(_tryit={"state": "live", "reason": ""}, _tryit_working=False)
+
+    def emulate():
+        looks.append(1)
+        if len(looks) == 3:
+            tab._tryit["state"] = "ended"
+        return {"busy": len(looks) < 3, "up": len(looks) < 3}
+    tab._emulate_state = emulate
+    tab._running_fn = lambda: len(looks) < 3
+
+    def on_try():
+        tried.append(1)
+        tab._tryit["state"] = "live"
+    tab.on_try = on_try
+
+    def wait(_job, what, *_a):
+        for _i in range(9):
+            got = what()
+            if got:
+                return got
+        raise AssertionError("waits forever")
+    page = MP.SternPage.__new__(MP.SternPage)
+    page.tab, page.has, page._live = tab, lambda _j: {"x": 1}, lambda: {"x": 1}
+    page.ready(N(_bot_ui=lambda f: f(), _bot_wait=wait, _bot_say=lambda *_a, **_k: None, _bot_words=lambda *_a: None),
+               {"slug": "m"})
+    assert tried == [1]
+
+
+def test_the_rigs_scripts_give_a_hidden_or_boxed_run_what_the_bot_reads():
+    def read(*p):
+        with open(os.path.join(ROOT, "tools", *p), encoding="utf-8") as f:
+            return f.read()
+    assert '--serve "$SPP_RIG/ctl.sock"' in read("spooky_emu", "proc", "modebot.sh")    # hidden: no window opened it
+    assert '"$1/../watch.id" "$d/"' in read("xbox_emu", "box.sh")
+    assert '"$PADMODES_DIR/../watch.id"' in read("dp_emu", "run_game.sh")

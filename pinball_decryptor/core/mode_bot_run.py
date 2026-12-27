@@ -280,7 +280,11 @@ class Player:
             score, why = int(got[1].group(2)), why or got[1].group(1)
         else:
             secs, score = h.now - t0, 0
-        return play.end(why, score, secs, self.report.finish)
+        done = play.end(why, score, secs, self.report.finish)
+        if done.how == "stock":                             # the game's own mode is on: a new ball ends it
+            h.tell("drain")
+            h.until(lambda: h.ball != "rest", 5.0, None)
+        return done
 
     def run(self):
         for n in range(1, self.report.wanted + 1):

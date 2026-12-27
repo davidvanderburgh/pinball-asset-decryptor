@@ -33,8 +33,8 @@ The **?** in the top bar opens the tips for the tab you are on.
   on the page or under **Appearance** in the gear menu. **Getting started…** in
   the gear menu still opens the page.
 - **The loading screen** is a pinball bouncing among lit-up bumpers, targets
-  and slingshots. They are placed at random, so it is different every time. It
-  adds nothing to the wait: it goes as soon as the app is ready.
+  and slingshots, which fade in over three seconds. They are placed at random,
+  so it is different every time. It goes as soon as the app is ready.
 - **The screensaver** shows a pinball table playing itself when nobody
   has touched the app for 10 minutes. It stays away while a job, the emulator or a dialog is
   open, and when your system is set to reduce motion. To turn it off, untick

@@ -20,6 +20,5 @@ if (!skip && !gone && typeof Worker === "function" && typeof OffscreenCanvas ===
   const off = canvas.transferControlToOffscreen();
   worker.postMessage({ type: "start", canvas: off, look, seed: Number(q.get("table")) || 0, calm: matchMedia("(prefers-reduced-motion: reduce)").matches, ...box() }, [off]);
   addEventListener("resize", size);
-  el.leaveField = () => worker.postMessage({ type: "leave" });
-  el.endField = () => { el.endField = el.leaveField = null; removeEventListener("resize", size); worker.terminate(); el.classList.remove("lit"); canvas.remove(); };
+  el.endField = () => { el.endField = null; removeEventListener("resize", size); worker.terminate(); el.classList.remove("lit"); canvas.remove(); };
 }

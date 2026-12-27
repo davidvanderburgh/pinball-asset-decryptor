@@ -197,6 +197,28 @@ def test_the_loading_ball_always_finds_parts_and_never_leaves_the_window():
     assert got == []
 
 
+def test_the_loading_parts_come_in_over_three_seconds_and_never_around_the_ball():
+    got = _node("""
+      const bad = [];
+      for (const [w, h] of [[467, 300], [233, 167]]) for (let n = 1; n <= 80; n++) {
+        const r = new B.Room(w, h, n), all = [...r.parts, ...r.lamps], was = new Set();
+        if (all.some((p) => r.seen(p) > 0) || r.parts.some((p) => p.solid)) bad.push([n, "there at once"]);
+        while (r.time < 5) { r.tick();
+          if (r.time > 0.45 && r.time < 0.46 && all.some((p) => r.seen(p) > 0.1)) bad.push([n, "too soon"]);
+          for (const p of r.parts) if (p.solid && !was.has(p)) { was.add(p);
+            if (r.seen(p) < 0.5) bad.push([n, "felt before it is seen"]);
+            if (r.off(p, r.ball.x, r.ball.y) < B.R - 1) bad.push([n, "around the ball"]); }
+          if (Math.abs(r.time - 3) < 0.002 && all.some((p) => r.seen(p) < 0.99)) bad.push([n, "late"]); }
+        if (was.size < r.parts.length) bad.push([n, "never solid"]); }
+      out(bad.slice(0, 9));""")
+    assert got == []
+
+
+def test_the_loading_screen_has_no_animation_that_would_cancel_its_fade_out():
+    rule = re.search(r"#page-boot \{[^}]*\}", _read("index.html")).group(0)
+    assert "transition: opacity" in rule and "animation:" not in rule
+
+
 def test_with_less_motion_no_light_show_plays():
     got = _node("""
       const g = new R.Game(T.makeTable(3), "game", true), h = new R.Game(T.makeTable(3), "game", false);

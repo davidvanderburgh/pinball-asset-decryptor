@@ -19,7 +19,6 @@ export function dismissPageBoot() {
   } catch (e) { /* ignore */ }
   const end = () => { if (el.endField) el.endField(); el.remove(); };
   if (instant) { end(); return; }
-  if (el.leaveField) el.leaveField();        // every lamp on as it goes
   el.classList.add("out");
   setTimeout(end, FADE_MS + 40);
 }

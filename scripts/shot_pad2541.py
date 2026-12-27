@@ -69,7 +69,7 @@ class Film:
         many = np.stack([many >> 12, (many >> 6) & 63, many & 63], 1).astype(np.uint8) * 4 + 1
         pal = Image.fromarray(many[None, :, :]).quantize(colors)
         out = [im.quantize(palette=pal, dither=Image.Dither.NONE) for im in out]
-        out[0].save(path, save_all=True, append_images=out[1:], duration=40, loop=0, optimize=False)
+        out[0].save(path, save_all=True, append_images=out[1:], duration=[40] * (len(out) - 1) + [900], loop=0, optimize=False)
         print(os.path.basename(path), len(out), "frames,", len(self.shots), "seen,", round(os.path.getsize(path) / 1e6, 1), "MB")
 
 
@@ -96,7 +96,7 @@ def gear(page, name=None, sub=None, shot=None):
         page.screenshot(path=shot)
 
 
-def loading(b, url, out, prefix, film):
+def loading(b, url, out, prefix, film, quick=False):
     """The starting screen, held up as a slow start holds it: the app has not answered the page yet."""
     page = b.new_page(viewport=VIEW)
     errors = []
@@ -104,20 +104,25 @@ def loading(b, url, out, prefix, film):
     held = []
     page.route("**/api/state*", lambda r: held.append(r))
     page.goto(link(url, "motion=1&table=15"), wait_until="commit")
-    if prefix == "after":
-        page.wait_for_selector("#page-boot.lit", timeout=15000)
-        print("workers while loading:", len(page.workers))
-    time.sleep(3.2)
-    page.screenshot(path=os.path.join(out, prefix + "_loading.png"))
+    # filmed from the first moment: the parts fade in over three seconds
     if film:
         f = Film(page)
         f.start()
-        page.wait_for_timeout(5000)
-        held[0].continue_()
-        page.wait_for_timeout(1800)
-        f.stop(os.path.join(out, prefix + "_loading-motion.gif"), 600, 128)
+    if prefix == "after":
+        page.wait_for_selector("#page-boot.lit", timeout=15000)
+        print("workers while loading:", len(page.workers))
+    if film and quick:                     # an app that is ready after half a second
+        page.wait_for_timeout(500)
     else:
-        held[0].continue_()
+        page.wait_for_timeout(4200)
+        if not film:
+            page.screenshot(path=os.path.join(out, prefix + "_loading.png"))
+        else:
+            page.wait_for_timeout(2300)
+    held[0].continue_()
+    if film:
+        page.wait_for_timeout(1800)
+        f.stop(os.path.join(out, prefix + ("_loading_quick" if quick else "_loading") + "-motion.gif"), 600, 128)
     page.wait_for_function("!document.getElementById('page-boot')", timeout=20000)
     page.wait_for_timeout(200)
     print("workers once the app is up:", len(page.workers), "errors:", errors)
@@ -136,7 +141,7 @@ def rooms(b, url, out):
         if name == "light":
             page.evaluate("document.documentElement.classList.add('light')")
         page.wait_for_selector("#page-boot.lit", timeout=15000)
-        page.wait_for_timeout(2500)
+        page.wait_for_timeout(4200)
         page.screenshot(path=os.path.join(out, "after_loading_%s.png" % name))
         print(name, "errors:", errors)
         assert not errors
@@ -328,7 +333,9 @@ def main():
                 loading(b, url, out, "before", True)
                 menus(b, url, out, "before")
             elif a.part == "loading":
+                loading(b, url, out, "after", False)
                 loading(b, url, out, "after", True)
+                loading(b, url, out, "after", True, quick=True)
             elif a.part == "rooms":
                 rooms(b, url, out)
             elif a.part == "menus":

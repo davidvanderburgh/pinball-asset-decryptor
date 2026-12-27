@@ -1,6 +1,7 @@
 // The loading screen (PAD-2541): a steel ball bouncing around the whole window, off the four edges and off a few pinball
-// parts put down at random, all in pixel art. No gravity, no flippers and nothing to play: the app is ready too soon for
-// that. It runs in a worker of its own, started by bootfield.js, so the page is free to load the app. Everything is
+// parts put down at random, all in pixel art. It opens on the ball alone and the parts fade in over three
+// seconds, so an app that is ready at once never flashes a full picture past. No gravity, no flippers and nothing to
+// play: the app is ready too soon for that. It runs in a worker of its own, started by bootfield.js, so the page is free to load the app. Everything is
 // drawn on a small see-through canvas and blown up whole pixels at a time, so the app's own background shows through in
 // a light theme too. Plain 2D canvas only.
 
@@ -9,6 +10,8 @@ import { THEMES } from "./themes.js";
 export const R = 7;                         // the ball, in art pixels
 const STEP = 1 / 240, AXIS = 0.24;          // AXIS: the least part of its speed the ball keeps along each axis
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+// seconds until every part is in, seconds one part takes, and how far in it is when the ball starts to feel it
+const COMING = 3, RISE = 1.2, FIRM = 0.6;
 const INK = [8, 8, 14], WHITE = [255, 255, 255];
 const parse = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
 const mix = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
@@ -56,22 +59,22 @@ export class Room {
     this.speed = Math.hypot(w / 1.4, h / 1.0);
     this.ball = { x: w / 2, y: h / 2, vx: Math.cos(a) * (q & 1 ? 1 : -1), vy: Math.sin(a) * (q & 2 ? 1 : -1) };
     for (let i = 0; i < 200 && this.gap(this.ball.x, this.ball.y) < R + 2; i++) { this.ball.x = w * (0.2 + 0.6 * r()); this.ball.y = h * (0.2 + 0.6 * r()); }
-    // the first shot goes to a bumper: some starts are over in a second
-    const b = this.ball, to = this.parts.filter((p) => p.kind === "bumper").sort((p, o) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(o.x - b.x, o.y - b.y))[0];
-    if (to) { b.vx = to.x + 5 - b.x; b.vy = to.y - 4 - b.y; }
+    // they come in one after another, in no order, the last of them all there at COMING
+    const come = (list) => list.map((p) => [r(), p]).sort((p, q) => p[0] - q[0]).forEach(([, p], i, all) => { p.from = 0.3 + (COMING - RISE - 0.3) * i / Math.max(1, all.length - 1); });
+    come(this.parts); come(this.lamps);
     this.level();
   }
+  // how far in a part or a floor lamp is: 0 not there yet, 1 all there
+  seen(p) { const f = clamp((this.time - p.from) / RISE, 0, 1); return f * f * (3 - 2 * f); }
   // how far a point is from the nearest edge or part
-  gap(x, y) {
-    let d = Math.min(x, y, this.w - x, this.h - y);
-    for (const p of this.parts) {
-      if (p.kind === "sling") d = Math.min(d, ((x - p.x) * p.sx + (y - p.y) * p.sy - p.leg) / Math.SQRT2);
-      else if (p.kind === "bank") {
-        const along = p.up ? y : x, out = Math.abs((p.up ? x : y) - p.wall) - 7, a = p.list[0].a, b = p.list[p.list.length - 1].b;
-        d = Math.min(d, Math.hypot(Math.max(0, out), Math.max(0, a - along, along - b)));
-      } else d = Math.min(d, Math.hypot(x - p.x, y - p.y) - p.r);
+  gap(x, y) { return this.parts.reduce((d, p) => Math.min(d, this.off(p, x, y)), Math.min(x, y, this.w - x, this.h - y)); }
+  off(p, x, y) {
+    if (p.kind === "sling") return ((x - p.x) * p.sx + (y - p.y) * p.sy - p.leg) / Math.SQRT2;
+    if (p.kind === "bank") {
+      const along = p.up ? y : x, out = Math.abs((p.up ? x : y) - p.wall) - 7, a = p.list[0].a, b = p.list[p.list.length - 1].b;
+      return Math.hypot(Math.max(0, out), Math.max(0, a - along, along - b));
     }
-    return d;
+    return Math.hypot(x - p.x, y - p.y) - p.r;
   }
   // off a surface that faces (nx, ny); true when the ball was on its way in
   glance(nx, ny) {
@@ -103,6 +106,8 @@ export class Room {
     if (b.x < R) { b.x = R; this.glance(1, 0); } else if (b.x > w - R) { b.x = w - R; this.glance(-1, 0); }
     if (b.y < R) { b.y = R; this.glance(0, 1); } else if (b.y > h - R) { b.y = h - R; this.glance(0, -1); }
     for (const p of this.parts) {
+      // solid once it can be seen, and never around the ball
+      if (!p.solid) { if (this.seen(p) < FIRM || this.off(p, b.x, b.y) < R + 3) continue; p.solid = true; }
       if (p.kind === "sling") {
         const d = ((b.x - p.x) * p.sx + (b.y - p.y) * p.sy - p.leg) / Math.SQRT2 - R - 2;
         if (d >= 0) continue;
@@ -136,7 +141,7 @@ export class Room {
     }
     // pushed out of a part and into an edge, or the other way about: back inside
     b.x = clamp(b.x, R, w - R); b.y = clamp(b.y, R, h - R);
-    for (const l of this.lamps) if (Math.hypot(b.x - l.x, b.y - l.y) < R + 5) l.t = this.time;
+    for (const l of this.lamps) if (this.seen(l) > FIRM && Math.hypot(b.x - l.x, b.y - l.y) < R + 5) l.t = this.time;
     for (const s of this.sparks) { s.x += s.vx * STEP; s.y += s.vy * STEP; }
   }
   run(dt) {
@@ -233,28 +238,32 @@ export function startBounce(canvas, o, post) {
   const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame.bind(globalThis) : (f) => setTimeout(() => f(performance.now()), 16);
   const seed = o.seed || 1 + Math.floor(Math.random() * 1e9), keys = Object.keys(THEMES), theme = THEMES[o.look] ? o.look : keys[seed % keys.length];
   const art = new Art(theme);
-  let room, scene, g, px, last = 0, leaving = 0;
+  let room, scene, g, px, last = 0;
   const size = ({ w, h, dpr }) => {
     canvas.width = Math.max(80, Math.round(w * dpr)); canvas.height = Math.max(80, Math.round(h * dpr));
     px = Math.max(1, Math.round(Math.min(canvas.height, canvas.width * 0.8) / 265));
     [scene, g] = sheet(canvas.width / px, canvas.height / px);
-    room = new Room(canvas.width / px, canvas.height / px, seed);
+    const time = room ? room.time : 0;        // another window size: a new room, as far in as the old one was
+    room = new Room(canvas.width / px, canvas.height / px, seed); room.time = time;
+    // with less motion asked for: one still picture, all there and lit
+    if (o.calm) { room.time = COMING; for (const p of room.parts) p.t = COMING - 0.22; }
   };
   const stamp = (s, x, y) => g.drawImage(s.c, Math.round(x) - s.q, Math.round(y) - s.q);
   const light = (tone, x, y, r, power) => { if (power > 0.02) { g.globalAlpha = Math.min(1, power); const s = art.pool[tone], q = Math.round(r); g.drawImage(s.c, Math.round(x) - q, Math.round(y) - q, 2 * q, 2 * q); } };
-  const fade = (p, len) => (leaving ? 1 : clamp(1 - (room.time - p.t) / len, 0, 1));
+  const fade = (p, len) => clamp(1 - (room.time - p.t) / len, 0, 1);
   const middle = (p) => (p.kind === "sling" ? [p.x + p.sx * p.leg * 0.3, p.y + p.sy * p.leg * 0.3] : p.kind === "bank" ? (() => { const m = (p.list[0].a + p.list[p.list.length - 1].b) / 2, k = p.wall + p.dir * 4; return p.up ? [k, m] : [m, k]; })() : [p.x, p.y]);
   const draw = () => {
     const t = room.time, { ball: b, trail } = room;
     g.clearRect(0, 0, scene.width, scene.height);
     // the light on the floor first
-    for (const p of room.parts) { const [x, y] = middle(p), f = fade(p, 0.45); light(p.tone, x, y, 40 + 34 * f, (p.kind === "post" ? 0 : 0.42) + 0.58 * f); }
+    for (const p of room.parts) { const [x, y] = middle(p), f = fade(p, 0.45); light(p.tone, x, y, 40 + 34 * f, room.seen(p) * ((p.kind === "post" ? 0 : 0.42) + 0.58 * f)); }
     light(room.tone, b.x, b.y, 34, 0.55);
     for (const l of room.lamps) {
-      const f = Math.max(fade(l, 1.1), Math.max(0, Math.sin(t * 3.2 - (l.x + l.y) / 55)) ** 6 * 0.8), c = art.lamps[l.tone];
-      if (f > 0.1) light(l.tone, l.x, l.y, 20, f * 0.9);
+      const f = Math.max(fade(l, 1.1), Math.max(0, Math.sin(t * 3.2 - (l.x + l.y) / 55)) ** 6 * 0.8), c = art.lamps[l.tone], there = room.seen(l);
+      if (!there) continue;
+      if (f > 0.1) light(l.tone, l.x, l.y, 20, f * 0.9 * there);
       const X = Math.round(l.x) - 3, Y = Math.round(l.y) - 3, rows = SHAPES[l.shape];
-      g.globalAlpha = 1;
+      g.globalAlpha = there;
       for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) {
         const [u, v] = [[i, j], [j, 6 - i], [6 - i, 6 - j], [6 - j, i]][l.turn];
         if (rows[v][u] !== "x") continue;
@@ -266,7 +275,9 @@ export function startBounce(canvas, o, post) {
     g.globalAlpha = 1;
     // what lies flat, then the ball, then what stands up
     const show = (p) => {
-      const f = fade(p, 0.16) > 0.3;
+      const f = fade(p, 0.16) > 0.3, there = room.seen(p);
+      if (!there) return;
+      g.globalAlpha = there;
       if (p.kind === "bank") {
         for (const q of p.list) {
           const n = q.b - q.a, put = (d, s, from, len) => { const k = p.dir > 0 ? p.wall + d : p.wall - d - s; g.fillRect(Math.round(p.up ? k : q.a + from), Math.round(p.up ? q.a + from : k), Math.round(p.up ? s : len), Math.round(p.up ? len : s)); };
@@ -289,26 +300,26 @@ export function startBounce(canvas, o, post) {
       }
     };
     for (const p of room.parts) if (p.kind === "disc") show(p);
+    g.globalAlpha = 1;
     for (let i = 6; i >= 0; i--) { const q = trail[trail.length - 5 - i * 5]; if (q) stamp(art.ghosts[room.tone][i], q[0], q[1]); }
     stamp(art.under = art.under || art.shade(R), b.x + 2, b.y + 3);
     stamp(art.steel, b.x, b.y);
     for (const p of room.parts) if (p.kind !== "disc") show(p);
+    g.globalAlpha = 1;
     for (const s of room.sparks) { g.fillStyle = s.end - t > 0.2 ? "#ffffff" : art.text[s.tone]; g.fillRect(Math.round(s.x), Math.round(s.y), 1, 1); }
     // blown up, and the soft shine over the hard pixels
     out.globalCompositeOperation = "source-over"; out.globalAlpha = 1; out.clearRect(0, 0, canvas.width, canvas.height);
     out.imageSmoothingEnabled = false; out.drawImage(scene, 0, 0, scene.width * px, scene.height * px);
     out.imageSmoothingEnabled = true;
     const shine = (tone, x, y, r, power) => { if (power > 0.02) { out.globalAlpha = power; out.drawImage(art.soft[tone], (x - r) * px, (y - r) * px, 2 * r * px, 2 * r * px); } };
-    for (const p of room.parts) { const f = fade(p, 0.35); if (p.kind !== "post") shine(p.tone, ...middle(p), 30 + 34 * f, 0.16 + 0.6 * f); }
+    for (const p of room.parts) { const f = fade(p, 0.35); if (p.kind !== "post") shine(p.tone, ...middle(p), 30 + 34 * f, room.seen(p) * (0.16 + 0.6 * f)); }
     shine(room.tone, b.x, b.y, 26, 0.3);
   };
   const loop = (now) => { room.run(last ? (now - last) / 1000 : 0); last = now; draw(); raf(loop); };
   size(o);
-  // with less motion asked for: one still picture
-  if (o.calm) for (const p of room.parts) p.t = -0.22;
   draw(); post({ type: "ready" });
   if (!o.calm) raf(loop);
-  return { message(m) { if (m.type === "size") { size(m); draw(); } else if (m.type === "leave") { leaving = 1; if (o.calm) draw(); } } };
+  return { message(m) { if (m.type === "size") { size(m); draw(); } } };
 }
 
 if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope) {

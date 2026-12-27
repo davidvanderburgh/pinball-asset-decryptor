@@ -22,8 +22,8 @@ CLIPS_NONE = "%s draws its animations from pictures and plays no clips."
 #: PAD-2375: apiav, the program American Pinball's newer games show their screen and play their sounds with
 APIAV_CLIPS = ("%s plays its clips in a separate video player that opens each file by itself, so the app cannot "
                "pick a different one each time. Replacing a clip still works.")
-APIAV_SOUNDS = ("%s plays its sounds in a separate player that opens each file by itself, so the app cannot pick a "
-                "different one each time. Replacing a sound still works.")
+APIAV_SOUNDS = ("%s plays its sounds in a separate player that opens each file by itself. A sound can change with the "
+                "music mode, but not play in turn, at random or on a shot.")
 #: PAD-2516: a game whose modes run on the rules engine beside its program (Alice's Adventures in Wonderland)
 RULES_CLIPS = "%s opens its clips by itself, so the app can't pick a different one each time. Replacing a clip still works."
 RULES_SOUNDS = ("%s plays its music and sounds by itself, so the app can't pick a different one each time. Replacing a "
@@ -112,7 +112,13 @@ def sounds_refusal(key, label):
     if port.get("engine") == "padrules":
         # parity: Alice's Adventures in Wonderland plays its music from inside its own program, out of the rules' reach
         return RULES_SOUNDS % port["title"]
-    # parity: the swap is made in procgame's SoundController, and an apiav title does not play through one
+    return ""
+
+
+def modes_only(port):
+    """Why *port*'s game can change a sound with the music mode and nothing more, or ``""``."""
+    # parity: the turns, shots and jukebox are made in procgame's SoundController, and an apiav title does not play
+    # through one: its player is given another file for the music mode (PAD-2497)
     return APIAV_SOUNDS % port.get("title", "This game") if _apiav(port) else ""
 
 
@@ -122,7 +128,7 @@ def sounds_offer(key, project, rels):
     why = sounds_refusal(key, label) if label else MS.NO_TITLE
     port = module(key).load_port(label) if label else None
     return MS.offer(rels, why, slot_why=_where_why(game_path(key, label, project)) if label else None, port=port,
-                    project=project, picks=PICKS)
+                    project=project, picks=PICKS, modes_only=modes_only(port))
 
 
 def clips_refusal(key, label):
@@ -162,6 +168,7 @@ def sync(key, label, project, log=None, cancel=None):
         return 0
     folder = CM.title_dir(label, seed=clips or sounds or themes)
     at, n = game_path(key, label, project), 0
+    port = CM.load_port(label) or {}
     try:
         why = clips_refusal(key, label)
         n += MC.sync(project, folder, log=log, cancel=cancel, can=lambda rel: why, at=at)
@@ -169,7 +176,8 @@ def sync(key, label, project, log=None, cancel=None):
         log("Random clips skipped: %s" % e, "warning")
     try:
         no = sounds_refusal(key, label)
-        n += MS.sync(project, folder, log=log, cancel=cancel, can=(lambda rel: no) if no else _where_why(at), at=at)
+        n += MS.sync(project, folder, log=log, cancel=cancel, can=(lambda rel: no) if no else _where_why(at), at=at,
+                     modes_only=modes_only(port), player="apiav" if _apiav(port) else "")
     except Exception as e:                              # noqa: BLE001 - the rest still goes
         log("Music modes and sounds skipped: %s" % e, "warning")
     try:

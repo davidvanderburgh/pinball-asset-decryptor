@@ -348,7 +348,7 @@ THEMES_CFG = "themes.cfg"
 TH_ROW = "Theme"
 TH_BUDGET = 0.05                # seconds of a pass for changing pictures (attract slows for the few seconds it takes)
 TH = {"names": [], "at": 1, "pics": {}, "clips": {}, "music": {}, "frames": [], "movies": [], "due": [], "path": "",
-      "t0": 0.0, "n": 0, "bad": 0}
+      "t0": 0.0, "n": 0, "bad": 0, "player": ""}
 
 
 def load_themes(mode_dir):
@@ -367,6 +367,8 @@ def load_themes(mode_dir):
             TH["names"] = c[2].split("|")
         elif c[0] == "music":
             TH["music"][to_int(c[1])] = to_int(c[2])
+        elif c[0] == "player":
+            TH["player"] = c[2]
         elif c[0] in ("picture", "clip") and len(c) > 3:
             full, tail = os.path.join(mode_dir, "themes", c[3]), "/" + c[2].lstrip("/")
             if "/" in c[3] or not os.path.isfile(full):
@@ -418,7 +420,11 @@ def _th_note(frame, path, op):
 
 def hook_themes(mode_dir=None):
     """Patch procgame before the game is built (as the clips are), so its first loads are the saved theme's."""
+    global th_apply
     if not load_themes(mode_dir or MODE_DIR):
+        return
+    if TH["player"] == "apiav":
+        th_apply = pl_links
         return
     if TH["pics"]:
         from procgame.dmd import animation, sdl2_displaymanager
@@ -462,8 +468,36 @@ def hook_themes(mode_dir=None):
             files = _th_of("clips", filename)
             init(self, (files and files.get(TH["at"])) or filename, *a, **k)
             if files:
-                TH["movies"].append((weakref.ref(self), filename, files))
+                # The player takes no weak reference (it is compiled): one that only this list still has is let go here.
+                TH["movies"] = [x for x in TH["movies"] if sys.getrefcount(x[0]) > 2]
+                TH["movies"].append((self, filename, files))
         mv.__init__ = __init__
+
+
+def pl_links(t=None):
+    """An apiav title's pictures, clips and sounds are played by another program, from the folder of links avtheme.sh
+    made for it: each link to the theme's (or the music mode's) file, or to the game's own.  What the player has read
+    already stays until the next power-on."""
+    tree, n, want = "/tmp/pad-avtheme-%d" % os.getuid(), 0, {}
+    for by in list(TH["pics"].values()) + list(TH["clips"].values()):
+        for tail, files in by.items():
+            want[tail.split("assets/", 1)[-1]] = files.get(TH["at"])
+    if SND["cfg"] and SND["cfg"]["player"]:
+        for (m, key), full in SND["cfg"]["set"].items():
+            rel = key.split("assets/", 1)[-1]
+            want[rel] = full if m == SND["mode"] else want.get(rel)
+    try:
+        real = _read(os.path.join(tree, ".pad_real")).strip()
+        for rel, new in want.items():
+            link, new = os.path.join(tree, rel), new or os.path.join(real, rel)
+            inside = os.path.realpath(os.path.dirname(link)).startswith(os.path.realpath(tree))   # never the game's own
+            if inside and os.path.islink(link) and os.readlink(link) != new:
+                os.symlink(new, link + ".pad")
+                os.rename(link + ".pad", link)
+                n += 1
+        log("themes: %d of the screen player's files changed (theme %d, music mode %d)" % (n, TH["at"], SND["mode"]))
+    except (IOError, OSError) as e:
+        log("themes: the screen player keeps its files until the next power-on: %s" % e)
 
 
 def _themes_safe():
@@ -486,10 +520,10 @@ def th_put(i):
     m = TH["music"].get(t)
     if m and snd_rows_on() and m <= len(SND["cfg"]["names"]):
         SND["mode"] = m
-    TH["movies"] = [x for x in TH["movies"] if x[0]() is not None]
-    for ref, own, files in TH["movies"]:
-        mv, new = ref(), files.get(t) or own
-        if mv is None or mv.filename == new:
+    TH["movies"] = [x for x in TH["movies"] if sys.getrefcount(x[0]) > 2]
+    for mv, own, files in TH["movies"]:
+        new = files.get(t) or own
+        if mv.filename == new:
             continue
         try:
             mv.reset()                      # the player of the old file, back at its start for the next time
@@ -554,7 +588,7 @@ SND = {"cfg": None, "mode": 1, "loud": [0] * (SND_MAX + 1), "keys": {}, "bags": 
 def parse_sounds(text):
     """sounds.cfg text -> the lines by kind (plugins/mode_sounds.py parse(), the reference)."""
     out = {"names": [], "set": {}, "turn": {}, "random": set(), "mturn": {}, "mrandom": set(), "shot": [],
-           "attract": [], "agap": 0, "jpool": {}, "jsong": []}
+           "attract": [], "agap": 0, "jpool": {}, "jsong": [], "player": ""}
     for line in str(text or "").splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
@@ -563,6 +597,8 @@ def parse_sounds(text):
         try:
             if k == "modes":
                 out["names"] = a[1].split("|")[:min(int(a[0]), SND_MAX)]
+            elif k == "player":
+                out["player"] = a[0]
             elif k == "set":
                 out["set"][(int(a[0]), a[1])] = a[2]
             elif k == "turn":
@@ -823,7 +859,7 @@ def hook_sounds(mode_dir=None):
         return
     SND["hooked"] = True
     SND["cfg"] = load_sounds(mode_dir or MODE_DIR)
-    if SND["cfg"] is None:
+    if SND["cfg"] is None or SND["cfg"]["player"]:      # an apiav title: another program plays them (pl_links)
         return
     from procgame import sound as pg_sound
     cls = pg_sound.SoundController
@@ -904,7 +940,11 @@ def sound_rows():
 
     def put_m(i):
         SND["mode"] = i + 1
+        if SND["cfg"]["player"]:
+            pl_links()
     rows = [(SND_ROW, list(names), SND["mode"] - 1, put_m)]
+    if SND["cfg"]["player"]:            # it plays the files as loud as they are: no Loudness rows
+        return rows
     vals = ["%+d dB" % x if x else "0 dB" for x in range(-SND_DB, SND_DB + 1)]
     for m in range(1, len(names) + 1):
         def put_l(i, m=m):

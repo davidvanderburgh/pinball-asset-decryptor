@@ -12,7 +12,7 @@ L=$W/tools/spike2_emu/riglock.sh
 WHO=PAD-2497
 . "$D/env.sh"
 PROOF=$D/proof.txt; : > "$PROOF"
-rm -f "$D"/*.png
+rm -f "$D"/*.png "$D/open.log"
 say() { echo "$(date +%H:%M:%S) $*" | tee -a "$PROOF"; }
 S=
 for _ in $(seq 1 60); do
@@ -22,6 +22,7 @@ done
 [ -n "$S" ] || { say "no free rig"; exit 1; }
 export PAD_SLOT=$S PAD_LABEL=$WHO PAD_HIDDEN=1 PAD_VISIBLE=0 PAD_AUDIO=0
 case $NAME in
+    spooky_rm) T=$W/tools/spooky_emu; . "$T/spkpath.sh"; . "$T/proc/sppath.sh"; export SPK_PAD_OVERLAY=$D/$PAD_REL ;;
     spooky_*) T=$W/tools/spooky_emu; . "$T/spkpath.sh"; export SPK_PAD_OVERLAY=$D/$PAD_REL ;;
     ap_*)     T=$W/tools/ap_emu; . "$T/appath.sh"; export PADMODES_DIR=$D/$PAD_REL ;;
     bof_*)    T=$W/tools/bof_emu; . "$T/bofpath.sh"; export BOF_TITLE=$TITLE BOF_PAD_OVERLAY=$D/$PAD_REL
@@ -30,6 +31,7 @@ case $NAME in
 esac
 log_file() {
     case $NAME in
+        spooky_rm) echo "$SPP_RIG/game/RickAndMorty/pad/padmodes.log" ;;
         spooky_*) ls "$SPK_RIG/tmp/pad_modes.log" "$SPK_RIG/logs/padunity.log" 2>/dev/null | head -1 ;;
         ap_*) echo "$AP_RIG/padmodes.log" ;; bof_*) echo "$BOF_RIG/pad/pad_modes.log" ;;
         pb_*) echo "$PBIO_RIG/vm/padvm.log" ;;
@@ -37,13 +39,14 @@ log_file() {
 }
 store() {
     case $NAME in
+        spooky_rm) echo "$SPP_RIG/game/RickAndMorty/config" ;;
         spooky_*) echo "$SPK_ROOT/nv$S" ;; ap_*) echo "$AP_RIG" ;; bof_*) echo "$BOF_HOME_DIR" ;;
         pb_*) echo "$PBIO_RIG/vm" ;;
     esac
 }
 ( while sleep 60; do bash "$L" use "$S" "$WHO" "themes $NAME" >/dev/null 2>&1 || true; done ) &
 KEEP=$!
-down() { cp "$(log_file)" "$D/game$1.log" 2>/dev/null; bash "$T/killgame.sh" >/dev/null 2>&1; bash "$T/stop.sh" >/dev/null 2>&1; }
+down() { [ $NAME = spooky_rm ] && bash "$T/proc/killgame.sh" >/dev/null 2>&1; cp "$(log_file)" "$D/game$1.log" 2>/dev/null; bash "$T/killgame.sh" >/dev/null 2>&1; bash "$T/stop.sh" >/dev/null 2>&1; }
 cleanup() {
     down "${BOOT:-1}"
     [ -n "${KEPT:-}" ] && cp -p "$D/kept_settings.cfg" "$KEPT"
@@ -56,6 +59,8 @@ bofn() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["switch
 flip() {          # flip l|r on|off
     local n
     case $NAME in
+        spooky_rm) [ "$1" = l ] && n=flipperLwL || n=flipperLwR
+            bash "$T/proc/sw.sh" sw $n "$([ "$2" = on ] && echo 1 || echo 0)" ;;
         spooky_*) (cd "$T" && python3 sw.py "${1}flip" "$2") ;;
         ap_*) [ "$1" = l ] && n=flipperLwL || n=flipperLwR
             (cd "$T" && python3 sw.py $n "$([ "$2" = on ] && echo close || echo open)") ;;
@@ -67,7 +72,11 @@ flip() {          # flip l|r on|off
 }
 tap() { flip "$1" on; sleep 0.3; flip "$1" off; sleep 0.9; }
 shot() { bash "$T/shot.sh" "$D/$1.png" >/dev/null 2>&1 || say "shot $1 failed"; }
-some() { local i; for i in $(seq 1 "${SHOTS:-4}"); do shot "$1_$i"; sleep "${GAP:-5}"; done; }
+some() { local i; for i in $(seq 1 "${SHOTS:-4}"); do shot "$1_$i"; opened "$1_$i"; sleep "${GAP:-5}"; done; }
+opened() {      # an American Pinball title with a separate player: the files that has open now
+    local p; p=$(pgrep -f '^/game/[a-z]*/apiav ' | head -1)
+    [ -n "$p" ] && ls -l "/proc/$p/fd" 2>/dev/null | sed -n "s#.* -> \\(.*\\.[a-zA-Z0-9]*\\)\$#$1 \\1#p" | grep -E "assets|modes" >> "$D/open.log"
+}
 boot() {
     timeout 1500 bash "$T/watch.sh" "$UPD" > "$D/boot.out" 2>&1; local rc=$?
     say "watch.sh rc=$rc"; [ $rc = 0 ] || { tail -4 "$D/boot.out" | tee -a "$PROOF"; exit 4; }
@@ -105,9 +114,11 @@ f=$(find "$(store)" -name pad_settings.cfg 2>/dev/null | head -1)
 say "saved: ${f:-no file}"; [ -n "$f" ] && sed 's/^/    /' "$f" | tee -a "$PROOF"
 down 1; BOOT=2; sleep 3
 case $NAME in ap_*)     # the rig makes the game's folder again at each start; a machine keeps it
-    cp "$f" "$D/saved.cfg"; touch "$AP_RIG/game/.before"
-    ( for _ in $(seq 1 600); do [ -d "$AP_RIG/game/config" ] && [ ! -e "$AP_RIG/game/.before" ] && {
-        cp "$D/saved.cfg" "$AP_RIG/game/config/pad_settings.cfg"; chmod 666 "$AP_RIG/game/config/pad_settings.cfg"; break; }; sleep 0.1; done ) & ;;
+    cp "$f" "$D/saved.cfg"; SET=$f; rm -rf "$AP_RIG/game"
+    ( for _ in $(seq 1 600); do ls -d "$AP_RIG"/game/pad "$AP_RIG"/game/*/pad 2>/dev/null | grep -q . && {
+        cp "$D/saved.cfg" "$SET"; chmod 666 "$SET"; break; }; sleep 0.1; done ) & ;;
+    spooky_rm) mkdir -p "$D/set/RickAndMorty/config"; cp "$f" "$D/set/RickAndMorty/config/pad_settings.cfg"
+               chmod -R a+rwX "$D/set"; export SPK_GAME_SETTINGS=$D/set ;;
 esac
 boot; some restart
 grep -a -i -E "error|SCRIPT" "$D/game1.log" | head -5

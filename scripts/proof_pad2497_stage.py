@@ -24,6 +24,11 @@ GAMES = {
                        r"audio/BOF_G3_Music_Gen"),
     "spooky_looney": ("spooky", "legends_of_tera", r"textures/", None, r"\.(wav|ogg|mp3)$"),
     "ap_houdini": ("ap", "houdini", r"assets/dmd/([^/]*\.png|apilogo_attract/|houdini_attract/|insert_coin/|press_start/|backgrounds/|curtain|empty_stage/|posters/)", None, r"assets/sounds/.*(main|theme|music)"),
+    "ap_tank": ("ap", "galactic_tank_force-25", r"assets/screen/(attract|highscore|iceCreamSocial|misc|success_titles)/", r"assets/screen/(attract|highscore|iceCreamSocial)/",
+                r"assets/sounds/.*(main|theme|music)"),
+    "spooky_rm": ("spooky", "rick_and_morty", r"assets/dmd/.*(bg|background|logo|attract|score)", r"attract_videos/", r"assets/sound.*(main|theme|music)"),
+    "spooky_h78": ("spooky", "halloween_78", r"assets/dmd/animations/", r"^assets/dmd/animations/(attract|highscore|main)", r"assets/sound/music/"),
+    "spooky_beetlejuice": ("spooky", "beetlejuice", r"/textures/", r"/video/attract/", r"_extracted_assets/audio/.*(main|theme|music)"),
 }
 IMG, VID, SND = (".png", ".webp", ".jpg", ".jpeg", ".tga"), (".ogv", ".mp4", ".mov", ".webm", ".cdmd"), (".wav", ".ogg", ".mp3")
 
@@ -51,6 +56,8 @@ def winter(src, dst):
 def one(projects, out, name):
     from pinball_decryptor.plugins import mode_extras as MX
     from pinball_decryptor.plugins import mode_themes as MT
+    from pinball_decryptor.core import registry
+    registry.load_plugins()
     key, start, pic_re, clip_re, song_re = GAMES[name]
     project, d = os.path.join(projects, name), os.path.join(out, name)
     shutil.rmtree(d, ignore_errors=True)
@@ -88,7 +95,7 @@ def one(projects, out, name):
     with open(side, "w", encoding="utf-8") as f:
         json.dump({
             "scene_variants": {"names": ["Standard", "Winter", "Black and white"], "on": True, "images": {"2": images},
-                               "clips": {"2": {r: clip for r in clips}} if clips else {}, "video_on": [3],
+                               "clips": {"2": {r: clip for r in clips}} if clips else {}, "video_on": [] if os.environ.get("NOLOOK") else [3],
                                "music": {"2": 2}},
             "video_color_profiles": {"@3:theme video": {"name": "Black and white", "gamma": [1, 1, 1], "gain": [1, 1, 1], "lift": [0, 0, 0], "saturation": 0.0}},
             "sound_modes": {"names": ["Stock Songs", "Winter Songs"], "slots": {r: {"2": song} for r in songs}}}, f)

@@ -25,15 +25,23 @@ from concurrent.futures import ThreadPoolExecutor
 CFG_NAME = "themes.cfg"
 DIR_NAME = "themes"
 #: the engines whose runtime reads themes.cfg
-ENGINES = ("godot", "proc")
+ENGINES = ("godot", "proc", "apiav", "unity")
 #: the engines that draw a look themselves; the rest get it baked into the clips
 LIVE_LOOK = ("godot",)
+#: where a project has the pictures of a Unity game's data (``spooky/unity.py`` writes them out)
+UNITY_PICTURES = "_extracted_assets/textures/"
 #: bumped when a picture is made another way from the same file
 REV = 1
 
 NO_TITLE = ("The app cannot tell which game and version this project is, so it cannot put themes on it. Extract the "
             "game again with this version of the app.")
 NO_PORT = "Themes do not work on %s yet."
+FRAMES = ("%s plays no video files: its animations are pictures, one for each frame. A theme can have its own of those "
+          "on the Images tab.")
+#: a look made into a second copy of every clip: the most the game's clips may be for that, in bytes
+LOOK_MAX = 1500 << 20
+LOOK_BIG = ("%s's video look goes on its own clips only. This game's clips are %.1f GB, and a second copy of them all is too "
+            "much for the machine's update.")
 
 
 def cfg_path(mode_dir):
@@ -82,6 +90,10 @@ def refusals(key, label):
     elif key in ("bof", "ap", "dp"):
         from . import mode_extras as MX
         out["clips"], out["music"] = MX.clips_refusal(key, label), MX.sounds_refusal(key, label)
+        if key == "ap":
+            # parity: Houdini, Oktoberfest and Valhalla draw every animation from png frames, so there is no clip to
+            # swap; a theme's pictures can be those frames
+            out["clips"] = "" if engine(key, port) == "apiav" else FRAMES % CM.display_name(label)
     if engine(key, port) not in LIVE_LOOK:              # baked into the clips there, so it needs them
         out["look"] = out["clips"]
     return out
@@ -108,6 +120,30 @@ def spooky_at(project, port):
                         paths["%s-%s" % (os.path.basename(res), md5)] = res
         return paths.get(os.path.splitext(os.path.basename(rel))[0], "")
     return at
+
+
+def twins(project, rel):
+    """True when the Unity game has another picture of *rel*'s name and size.  A picture inside the game's data has no
+    path there: the runtime (unity/PadThemes.cs) knows it by those two."""
+    from ..core.image import detect_image_info
+
+    def stem(fn):
+        head, cut, tail = os.path.splitext(fn)[0].rpartition("~")
+        return head if cut and tail.isdigit() else os.path.splitext(fn)[0]
+    d, own = os.path.split(os.path.join(project, *rel.split("/")))
+    like = [fn for fn in _listing(d) if stem(fn) == stem(own)]
+    if len(like) < 2:
+        return False
+    sizes = {fn: detect_image_info(_pristine(project, rel.rsplit("/", 1)[0] + "/" + fn)) for fn in like}
+    me = sizes.get(own)
+    return me is None or any(i and (i.width, i.height) == (me.width, me.height) for fn, i in sizes.items() if fn != own)
+
+
+def _listing(d, _kept={}):
+    key = (d, os.stat(d).st_mtime_ns)
+    if _kept.get("key") != key:
+        _kept.update(key=key, names=os.listdir(d))
+    return _kept["names"]
 
 
 # ---- the Write -----------------------------------------------------------------------------------------------------
@@ -235,6 +271,7 @@ def sync(key, label, project, mode_dir, log=None, cancel=None, at=None):
 
     port = modes_module(key).load_port(label)
     live = engine(key, port) in LIVE_LOOK
+    inside = set()                      # a Unity game's pictures that are in its data
     kept, all_clips = [], None
     for n in range(1, len(names) + 1):
         if cancel and cancel():
@@ -250,6 +287,11 @@ def sync(key, label, project, mode_dir, log=None, cancel=None, at=None):
                     where = at(rel)
                     try:
                         name = job.result()
+                        if engine(key, port) == "unity" and where.startswith(UNITY_PICTURES):
+                            if twins(project, rel):
+                                raise ValueError("the game has another picture with the same name and size, and they "
+                                                 "cannot be told apart")
+                            inside.add(rel)
                     except (ValueError, OSError) as e:
                         bad.append((rel, e))
                         continue
@@ -274,7 +316,11 @@ def sync(key, label, project, mode_dir, log=None, cancel=None, at=None):
         if look is not None:
             if all_clips is None:
                 all_clips = project_clips(project, key)
-            own = dict({rel: os.path.join(project, *rel.split("/")) for rel in all_clips}, **own)
+                whole = sum(os.path.getsize(os.path.join(project, *rel.split("/"))) for rel in all_clips)
+            if whole > LOOK_MAX:
+                log("Themes: " + LOOK_BIG % (names[n - 1], whole / 1e9), "warning")
+            else:
+                own = dict({rel: os.path.join(project, *rel.split("/")) for rel in all_clips}, **own)
         for rel, src in sorted(own.items()):
             if cancel and cancel():
                 return 0
@@ -290,6 +336,9 @@ def sync(key, label, project, mode_dir, log=None, cancel=None, at=None):
             left("music", n, no["music"])
         elif m and m <= len(SV.music_modes(project)):
             add("music", n, str(m))
+    for rel in sorted(inside):          # theme 1's own, for the runtime to go back to
+        add("picture", 1, at(rel), _picture(project, 1, rel, {}, side, settings, out))
+        counts["picture"] -= 1
     for rel, e in bad[:12]:
         log("Themes: %s stays as theme 1 has it - %s" % (rel, e), "warning")
     if len(bad) > 12:
@@ -308,6 +357,8 @@ def sync(key, label, project, mode_dir, log=None, cancel=None, at=None):
     with open(cfg_path(mode_dir), "w", encoding="utf-8", newline="\n") as f:
         f.write("# PAD-2497: themes (the Themes tab). names, picture, clip, look and music lines; the files are in themes/\n")
         f.write("names\t%d\t%s\n" % (len(names), said) + "\n".join(lines) + "\n")
+        if engine(key, port) == "apiav":                # another program draws them, from avtheme.sh's folder of links
+            f.write("player\t0\tapiav\n")
     if kept:
         log("Themes: %d clip(s) already converted by an earlier build, reused" % len(kept), "info")
     size = sum(os.path.getsize(os.path.join(out, fn)) for fn in used)

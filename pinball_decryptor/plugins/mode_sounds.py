@@ -148,16 +148,19 @@ def mark_song(project, rel, on=True):
 
 
 def offer(rels, why="", slot_why=None, port=None, attract_why="", shots_why=None, jukebox=True, project=None,
-          picks=""):
+          picks="", modes_only=""):
     """The Audio tab's ``sound_modes_offer`` for a maker.
 
     *why*: why none of the project's sounds can (``""`` when they can); *slot_why*: rel -> why that one can't (or
     ``""``); *port*: the game's port report, for the shots window's lists; *attract_why* / *shots_why*: why the
     flipper sounds / the sounds on shots can't (``None``: say why from *port*); *jukebox*: offer the jukebox (its
     songs play in place of the game sounds the person marks, :func:`songs_of`); *picks*: how the operator picks the
-    music mode on this machine, said in the row's words."""
+    music mode on this machine, said in the row's words; *modes_only*: why a sound can change with the music mode
+    and nothing else here can (``""`` when the rest can too)."""
+    if modes_only and not why:
+        attract_why, shots_why, jukebox = attract_why or modes_only, modes_only, False
     from .stern.sound_modes import MAX_MODES
-    out = {"why": why, "slots": {}, "max": MAX_MODES, "turns_why": why, "turn_slots": {},
+    out = {"why": why, "slots": {}, "max": MAX_MODES, "turns_why": why or modes_only, "turn_slots": {},
            "attract_why": why or attract_why, "picks": picks,
            # parity: the insert-light condition reads Spike 2 lamp objects; these runtimes have none
            "shot_lit": False}
@@ -167,7 +170,7 @@ def offer(rels, why="", slot_why=None, port=None, attract_why="", shots_why=None
             if is_sound(rel):
                 slots[rel] = (slot_why(rel) if slot_why else "") or ""
         out["slots"] = slots
-        out["turn_slots"] = dict(slots)
+        out["turn_slots"] = dict.fromkeys(slots, modes_only) if modes_only else dict(slots)
     modes, switches = shot_lists(port)
     if shots_why is None:
         shots_why = "" if switches else NO_SWITCHES % ((port or {}).get("title") or (port or {}).get("game")
@@ -408,16 +411,24 @@ def for_card(project):
     return values, sorted(files.items()), lost[0]
 
 
-def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None, at=None):
+def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None, at=None, modes_only="", player=""):
     """Make *mode_dir*'s sounds the project's: every file converted (:func:`convert`) into ``sounds/`` and said in
     ``sounds.cfg``; files no longer wanted taken out.  *can* (rel -> why not, or ``""``) leaves out the game sounds
     the runtime cannot swap; *at* (rel -> the end of the game's own path) names each sound as the game does where a
-    project's path is not the end of it already.  Returns the number of files the machine gets."""
+    project's path is not the end of it already.  *modes_only*: why the runtime changes a sound with the music mode
+    and does nothing else (turns, shots, flippers and the jukebox stay out); *player*: the program that plays them, for
+    the runtime.  Returns the number of files the machine gets."""
     log = log or (lambda *a, **k: None)
     at = at or (lambda rel: rel)
     if not project or not mode_dir:
         return 0
     modes, box, marks = plan(project)
+    if modes_only:
+        if modes.turns or modes.mode_turns or modes.attract or modes.shots or (box.songs and marks):
+            log("Sounds: the ones played in turn, on shots, by the flippers or by the jukebox left out - " + modes_only,
+                "warning")
+        modes = type(modes)(names=modes.names, slots=modes.slots, levels=modes.levels, eqs=modes.eqs)
+        marks = []
     lines, keep = [], {}
     made = {"n": 0}
 
@@ -536,6 +547,8 @@ def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None, at=None)
         f.write("# PAD-2134: music modes and sounds (the Audio tab). TAB-separated; the grammar is in "
                 "tools/jjp_emu/MODES.md\n")
         f.write("\n".join(lines) + "\n")
+        if player:
+            f.write("player\t%s\n" % player)
     log("Sounds: %d file(s) for music modes and sound options go with this game's modes" % len(keep), "success")
     return len(keep)
 

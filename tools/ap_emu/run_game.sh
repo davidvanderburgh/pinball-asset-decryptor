@@ -236,6 +236,10 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
         PADIN="$GM${LDIR#$G}/pad"
         AV_PRELOAD="LD_PRELOAD=$PADIN/padvm_pbio.so${AV_PRELOAD:+:${AV_PRELOAD#LD_PRELOAD=}} PADVM_DIR=$PADIN/vm"
     fi
+    # PAD-2497: themes on an apiav title: apiav starts on the saved theme's files, as its update has it
+    if [ -n "$AV" ] && [ -f "$LDIR/pad/avtheme.sh" ]; then
+        AV="/bin/sh $GM${LDIR#$G}/pad/avtheme.sh $GM${LDIR#$G}/pad $AV"
+    fi
     if [ -f "$PADMODES_DIR/watch.id" ]; then
         mkdir -p "$AP_RIG/blk"; chmod 777 "$AP_RIG/blk"
         cp "$PADMODES_DIR/watch.id" "$AP_RIG/blk/watch.id"

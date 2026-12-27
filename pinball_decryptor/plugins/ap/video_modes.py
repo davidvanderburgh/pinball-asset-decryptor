@@ -101,11 +101,16 @@ def add_loader(src, rel="pad"):
 #: an apiav title's A/V program: the package puts this script where it was and keeps it as apiav.pad (it is started
 #: from /game before the game, so the runtime goes into it here, not through the launcher)
 APIAV_WRAPPER = """#!/bin/sh
-# PAD video mode (PAD-1677): starts the title's own apiav (apiav.pad beside it) with the video mode runtime
-# preloaded: it plays and draws the mode; the game's Python keeps its rules. The maker's next package puts apiav back.
+# PAD (PAD-1677, PAD-2497): starts the title's own apiav (apiav.pad beside it): on the saved theme's pictures and clips
+# when there are themes, and with the video mode runtime preloaded when there is a video mode (it plays and draws the
+# mode; the game's Python keeps its rules). The maker's next package puts apiav back.
 d=$(cd "$(dirname "$0")" && pwd)
 [ -x "$d/apiav.pad" ] || d=/game        # the OS may run a copy of it from /game/hw
-exec env LD_PRELOAD="$d/%(pad)s/padvm_pbio.so${LD_PRELOAD:+:$LD_PRELOAD}" PADVM_DIR="$d/%(pad)s/vm" "$d/apiav.pad" "$@"
+p="$d/%(pad)s"
+set -- "$d/apiav.pad" "$@"
+[ -f "$p/padvm_pbio.so" ] && set -- env LD_PRELOAD="$p/padvm_pbio.so${LD_PRELOAD:+:$LD_PRELOAD}" PADVM_DIR="$p/vm" "$@"
+[ -f "$p/avtheme.sh" ] && set -- /bin/sh "$p/avtheme.sh" "$p" "$@"
+exec "$@"
 """
 NATIVE_RUNTIME = os.path.join(_REPO, "tools", "padvm", "padvm_pbio.so")
 

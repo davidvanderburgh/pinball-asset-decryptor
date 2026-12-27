@@ -8978,6 +8978,8 @@ static void draw_table(pm_t *m)
     gx_text_box(ft, tc, x0 + bw * 0.05f, y0 + bh * 0.04f, bw * 0.9f, bh * 0.12f, head);
     float ry = y0 + bh * 0.21f, rh = bh * 0.75f / (m->ts_places ? m->ts_places : 1), th = rh * 0.62f;
     int lit = (now_ms() / 300) & 1;
+    float nw = 0.24f;           /* the names' width: room for initials, and more once a player has typed a name (PAD-2536) */
+    for (int i = 0; i < m->ts_n; i++) if (strlen(m->ts[i].ini) > 4) nw = 0.46f;
     for (int i = 0; i < m->ts_places; i++) {
         float ty = ry + i * rh + (rh - th) / 2;
         unsigned c = i == ts_hl && lit ? tc : lc;
@@ -8985,8 +8987,8 @@ static void draw_table(pm_t *m)
         snprintf(rank, sizeof rank, "%d", i + 1);
         if (i < m->ts_n) ts_commas(m->ts[i].score, score, sizeof score);
         gx_text_box(fl, c, x0 + bw * 0.04f, ty, bw * 0.10f, th, rank);
-        gx_text_box(fl, c, x0 + bw * 0.16f, ty, bw * 0.24f, th, i < m->ts_n ? m->ts[i].ini : "---");
-        if (*score) gx_text_box(fl, c, x0 + bw * 0.42f, ty, bw * 0.54f, th, score);
+        gx_text_box(fl, c, x0 + bw * 0.16f, ty, bw * nw, th, i < m->ts_n ? m->ts[i].ini : "---");
+        if (*score) gx_text_box(fl, c, x0 + bw * (nw + 0.18f), ty, bw * (0.78f - nw), th, score);
     }
     draw_version();
     gx_end();

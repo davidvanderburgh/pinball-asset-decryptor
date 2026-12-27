@@ -1,10 +1,10 @@
 """PAD-2565 shots: a callout's caption in Captions > Check the words, word by word as it is said.
 
-    python scripts/shot_pad2565.py <repo to run> <out dir> <project with callouts> --prefix before|after|get
+    python scripts/shot_pad2565.py <repo to run> <out dir> <project with callouts> --prefix before|after|get|off
 
 Serves <repo> on scratch settings with a small copy of <project> (its first callouts and a few long ones). With --prefix
 after it plays callouts, logs when each word came up against the sound's own clock and the kept times, prints ok / FAIL a
-line per check, and films one for the GIF. PAD_PAYLOAD_DIR picks where the word timer is kept.
+line per check, and films one for the GIF. --prefix off sets Word by word to Off first: the words come up together. PAD_PAYLOAD_DIR picks where the word timer is kept.
 """
 import csv
 import hashlib
@@ -118,6 +118,9 @@ def main():
                 if got.count():
                     got.first.click()
                     time.sleep(0.3)
+            if prefix == "off":
+                page.locator('.cap-look [data-look="words"][data-value="0"]').first.click()
+                time.sleep(1)
             page.get_by_role("button", name="Check the words").first.click()
             page.wait_for_selector(".cap-row")
             rows = page.locator(".cap-row")
@@ -132,6 +135,15 @@ def main():
                 time.sleep(min(1.5, secs[i] / 2))
                 page.screenshot(path=os.path.join(out, "before_captions-words.png"))
                 print("playing: %s" % texts[i], flush=True)
+            elif prefix == "off":
+                i = likely[0]
+                rows.nth(i).scroll_into_view_if_needed()
+                rows.nth(i).locator("button").first.click()
+                page.wait_for_function("() => document.querySelector('.cap-screen .cap-pic-word.said')")
+                up, ms = page.evaluate("[document.querySelectorAll('.cap-screen .cap-pic-word.said').length,"
+                                       " window.__sounds.at(-1).currentTime * 1000]")
+                ok("Off: %d words up together at %d ms" % (up, ms), up == len(texts[i].split()) and ms < 1000, texts[i])
+                page.screenshot(path=os.path.join(out, "after_captions-off.png"))
             elif prefix == "get":                       # no word timer yet: the offer, the download, the same callout again
                 i = likely[0]
                 rows.nth(i).locator("button").first.click()

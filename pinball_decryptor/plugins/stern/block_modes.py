@@ -1845,7 +1845,7 @@ def _note_pairs(program):
 
 
 def _program_values(program):
-    """PAD-708: every value and condition of the program (its blocks', its HUD's, its info line's and its bar's)."""
+    """PAD-708: every value and condition of the program (its blocks', its HUD's, its info line's, its bar's and its meters')."""
     def deep(o):
         if isinstance(o, dict):
             if "k" in o:
@@ -1856,7 +1856,7 @@ def _program_values(program):
             for v in o:
                 yield from deep(v)
     yield from deep([s.get("do") for s in program.get("scripts") or []])
-    yield from deep([program.get("hud"), program.get("info"), program.get("bar")])
+    yield from deep([program.get("hud"), program.get("info"), program.get("bar"), program.get("meters")])
 
 
 def _unique(items):
@@ -3402,10 +3402,46 @@ def var_ident(name):
     return re.sub(r"[^a-z0-9]", "_", str(name or "").lower())
 
 
-def var_uses(project, modes, skip=""):
+def var_counts(program):
+    """PAD-2567: ``{name in lower case: how many times the program's blocks set it, read it or start on it}``. The
+    page's varRefs lists the same places."""
+    out = {}
+
+    def note(name):
+        if name:
+            out[str(name).lower()] = out.get(str(name).lower(), 0) + 1
+
+    def deep(o):
+        if isinstance(o, dict):
+            if (o.get("op") in ("set", "change") and not o.get("k")) or o.get("kind") == "var_changed":
+                note(o.get("var"))
+            elif o.get("k") == "var":
+                note(o.get("name"))
+            o = list(o.values())
+        if isinstance(o, list):
+            for v in o:
+                deep(v)
+
+    deep([[s.get("hat"), s.get("do")] for s in program.get("scripts") or []])
+    deep([program.get(k) for k in ("hud", "info", "bar", "meters")])
+    return out
+
+
+def c_var_uses(slug, title, text):
+    """PAD-2567: the shared variables a C mode names (``pad_shared_<name>``, MODE_SDK.md), as :func:`var_uses` lists
+    them. The line that declares one is not a use."""
+    text = re.sub(r"/\*.*?\*/|//[^\n]*", " ", text, flags=re.S)
+    text = re.sub(r"\blong\s+long\s+pad_shared_\w+\s*\[[^\]]*\]\s*;", " ", text)
+    names = re.findall(r"\bpad_shared_(\w+)", text)
+    return [{"slug": slug, "title": str(title or slug), "name": n, "shared": True, "uses": names.count(n)}
+            for n in dict.fromkeys(names)]
+
+
+def var_uses(project, modes, skip="", c_modes=()):
     """PAD-2269: the variables of the project's other blocks modes, for the Also in column of the variables' table:
-    ``[{"slug", "title", "name", "shared"}]``. ``modes``: ``[(slug, name)]``; ``skip``: the open mode's slug. A mode
-    whose blocks cannot be read is left out (the page says so when it is opened)."""
+    ``[{"slug", "title", "name", "shared", "uses"}]``, ``uses`` the times that mode's blocks name it (PAD-2567).
+    ``modes``: ``[(slug, name)]``; ``skip``: the open mode's slug; ``c_modes``: the C modes, ``[(slug, name, path)]``,
+    for the shared variables they name. A mode that cannot be read is left out (the page says so when it is opened)."""
     out = []
     for slug, title in modes:
         if slug == skip:
@@ -3414,8 +3450,16 @@ def var_uses(project, modes, skip=""):
             program = load(project, slug)
         except (OSError, ValueError):
             continue
+        counts = var_counts(program)
         out += [{"slug": slug, "title": str(program.get("name") or title or slug), "name": str(v["name"]),
-                 "shared": bool(v.get("shared"))} for v in program["vars"] if v.get("name")]
+                 "shared": bool(v.get("shared")), "uses": counts.get(str(v["name"]).lower(), 0)}
+                for v in program["vars"] if v.get("name")]
+    for slug, title, path in c_modes:
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                out += c_var_uses(slug, title, f.read())
+        except OSError:
+            continue
     return out
 
 

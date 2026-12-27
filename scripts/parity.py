@@ -521,6 +521,7 @@ CORE_ROWS = [
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
                                          dp=True, pedretti=True, cgc=True)),
+    ("Rewind in the emulator", lambda m: _on(m, "spike2")),                     # PAD-2547
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
     ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it
@@ -581,6 +582,9 @@ CANT = [
     ("Emulator save states", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
+    ("Rewind in the emulator", {"JJP"},
+     "the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be "
+     "kept (PAD-2547)"),
     ("Remote buttons", {"Pedretti"},
      "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
      "press to the game (PAD-2373)"),

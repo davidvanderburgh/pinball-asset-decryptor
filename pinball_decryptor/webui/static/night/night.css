@@ -32,6 +32,30 @@ td.points { color: var(--ink); font-weight: 700; font-size: 1.15em; }
 .first td.name { font-weight: 650; }
 .out { opacity: .5; }
 
+/* PAD-2549: the bracket. Every match sits in the middle of its spot, so the lines need no measuring. */
+#bracket { --gap: 1.6em; display: flex; gap: var(--gap); overflow-x: auto; }
+.level { flex: 1 0 9.5em; min-width: 0; display: flex; flex-direction: column; }
+.level h3 { margin: 0 0 .3em; font-size: .85em; font-weight: 500; color: var(--dim); }
+.spot { flex: 1; position: relative; display: flex; align-items: center; padding: .2em 0; }
+.tie { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: .1em .55em; background: #1b1e22; }
+.tie > div { display: flex; align-items: baseline; gap: .5em; height: 1.4em; }
+.tie .who { flex: 1; }
+.tie .score { font-size: .75em; font-weight: 500; color: var(--dim); }
+.tie.playing, .tie.up { border-color: var(--accent); }
+.tie.bye { opacity: .55; }
+.tie .won .who { font-weight: 700; }
+.tie .won .score { color: var(--accent); }
+.tie .lost { color: var(--dim); }
+.level:not(:last-child) > .spot::after { content: ""; position: absolute; left: 100%; width: calc(var(--gap) / 2); height: 50%;
+  border-right: 1px solid #59626b; }
+.level:not(:last-child) > .spot:nth-child(even)::after { top: 50%; border-top: 1px solid #59626b; }
+.level:not(:last-child) > .spot:nth-child(odd)::after { bottom: 50%; border-bottom: 1px solid #59626b; }
+.level:not(:first-child) > .spot::before { content: ""; position: absolute; right: 100%; width: calc(var(--gap) / 2); top: 50%;
+  border-top: 1px solid #59626b; }
+
+.target { color: var(--dim); font-size: .85em; font-variant-numeric: tabular-nums; }
+.golf .player { grid-template-columns: 1em minmax(0, 1fr) auto 4.6em; }
+.golf .won .got { color: var(--accent); }
 #cards { display: grid; gap: .7em; }
 .match { border: 1px solid var(--line); border-radius: 8px; padding: .55em .7em; background: #1b1e22; }
 .match.playing { border-color: var(--accent); }
@@ -64,6 +88,13 @@ td.points { color: var(--ink); font-weight: 700; font-size: 1.15em; }
   section { margin: 0; padding: 1.8vh 1.4vw; overflow: auto; }
   #standings { font-size: clamp(12px, min(2vw, 78vh / var(--people) / 2.35), 40px); }
   #matches { font-size: clamp(12px, min(3.2vw / var(--wide), 78vh / var(--lines) / 1.75), 36px); }
+  main.cup { grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr); }
+  main.cup.alone { grid-template-columns: minmax(0, 1fr); }
+  .cup #standings { display: flex; flex-direction: column;
+    font-size: clamp(9px, min(56vw / var(--levels) / 9.8, 74vh / (var(--ties) * 3.35 + 2)), 30px); }
+  .cup #matches { font-size: clamp(9px, min(1.7vw / var(--wide), 78vh / var(--lines) / 1.75), 30px); }
+  #bracket { flex: 1; min-height: 0; }
+  .level { flex-basis: 0; }
   #cards { grid-template-columns: repeat(var(--wide), minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) { .moved { animation: none; } }

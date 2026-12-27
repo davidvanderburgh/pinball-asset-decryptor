@@ -257,6 +257,30 @@ struct padsw_shm {
      * 0 is "never asked" and means 1x. One writer per field, as everywhere. */
     unsigned speed_req;                  /* x1000 asked for; padspeed.py only   */
     unsigned speed_now;                  /* x1000 in effect;  the shim only     */
+    /* ---- REWIND (PAD-2547): padrewind.c takes the game back ten seconds. ----
+     *
+     * padrewind writes all of these but the two press counters. It bumps
+     * paused_ms too, while the game is frozen and padglhost is not pausing it:
+     * that credit is what makes the game's clock go back.
+     *
+     * WHICH FIELDS OF THIS BLOCK GO BACK with the game, and which are now's:
+     * mrg, scr_held and the tap go back (they are the game's side, and the balls
+     * in the trough); held, cab, spin, the pause and the speed do not (they are
+     * the player's hands, which are wherever they are).
+     *
+     * A helper that remembers what the game did (ballfeed.py, playfield.py)
+     * keeps a copy of what it knows per rw_snap and puts back rw_to's copy when
+     * rw_gen moves. A counter going DOWN is a rewind, not a fire. */
+    unsigned rw_on;                      /* 1 while snapshots are being kept    */
+    unsigned rw_snap;                    /* id of the newest snapshot           */
+    unsigned rw_gen;                     /* rewinds done; bumped last           */
+    unsigned rw_to;                      /* the snapshot the last one went to   */
+    unsigned rw_busy;                    /* 1 while a rewind is under way       */
+    unsigned rw_avail_ms;                /* how far back it can go now          */
+    unsigned rw_back_ms;                 /* how far the last one went           */
+    unsigned rw_none;                    /* presses with nothing to go back to  */
+    unsigned rw_key;                     /* presses in the game window; padglhost */
+    unsigned rw_req;                     /* presses elsewhere; the scripts only */
 };
 
 #endif

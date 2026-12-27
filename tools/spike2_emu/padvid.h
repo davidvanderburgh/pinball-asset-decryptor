@@ -132,6 +132,14 @@ struct padvid_shm {
      * starts at 0, an older guest leaves it 0, and either way the run gets
      * exactly what it got before. */
     unsigned start_ms[PADVID_CHANNELS];
+    /* PAD-2547: the game goes back in time, in two steps. ODD: the host lets
+     * go of every clip it is decoding and answers per channel. Then
+     * padrewind.c puts ch[] back to what it was and makes this EVEN: the host
+     * decodes each channel's clip again from the frame ch[] says is on screen
+     * (the slots hold frames of later) and answers again once that one is in.
+     * Appended without a version bump, as above. */
+    unsigned rewind_gen;                 /* padrewind.c only                  */
+    unsigned rewind_ack[PADVID_CHANNELS];/* padvidhost.py only                */
 };
 
 /* The header page must actually hold the header. A negative array size is the

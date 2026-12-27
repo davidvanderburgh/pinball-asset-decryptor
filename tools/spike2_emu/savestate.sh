@@ -50,6 +50,8 @@ PID=$ARGPID
 [ -z "$PID" ] && PID=$(pad_pids -x game | head -1)
 [ -n "$PID" ] || { echo "savestate: no guest (comm=game) - booted with PAD_PIVOT=1?"; exit 1; }
 [ -d "/proc/$PID" ] || { echo "savestate: pid $PID is gone"; exit 1; }
+trap pad_rewind_again EXIT      # PAD-2547: criu needs the game to itself
+pad_rewind_stop
 echo "[save] guest pid $PID, root $(readlink /proc/$PID/root 2>/dev/null)"
 
 mkdir -p "$DDIR"

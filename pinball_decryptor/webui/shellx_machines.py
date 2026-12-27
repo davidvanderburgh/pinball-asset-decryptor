@@ -924,9 +924,13 @@ class MachinesMixin:
         def say(text, level="info"):
             self.ctx.loop.post(self.window.append_log, text, level)
 
+        network = self._net()
+        phone = getattr(network, "phone", None)             # PAD-2552: a machine's problems go to the owner's phone
+        then = phone.alerts.look_at if phone is not None else None
+
         def work():
             try:
-                for m, res, err in machine_history.auto_pass(games, cap, log=say, addresses=at):
+                for m, res, err in machine_history.auto_pass(games, cap, log=say, addresses=at, then=then):
                     log.info("game history %s: %s", m["address"],
                              "%d new files" % len(res["new"]) if res else err)
             except Exception:                           # noqa: BLE001

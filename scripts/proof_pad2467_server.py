@@ -51,6 +51,9 @@ class Hub:
     def phone_on(self):
         return True
 
+    def alerts_on(self):
+        return False
+
     def league_on(self):
         return False
 

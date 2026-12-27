@@ -1973,6 +1973,9 @@ HELP_CONTENT = {
             "asks you first.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **Phone alerts** send your phone a notice when someone beats a score of yours, when a game ends on a new high "
+            "score, or when a machine has a problem. They work away from home, while PAD is open on this computer. Turn them "
+            "on under Phone page. The phone needs the free ntfy app.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
             "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
             "They stay until you change or clear them. The machine needs its score feed set to this computer.",

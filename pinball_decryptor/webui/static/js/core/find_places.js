@@ -41,6 +41,7 @@ export const PLACES = [
   net("screen", "net-service", "Service buttons", "remote operator menu", screenless),
   net("screen", "net-buttons", "Remote buttons", "press flipper start", (n) => n.buttons_offered),
   net("phone", "net-phone", "Phone page", "qr mobile"),
+  net("phone", "net-alerts", "Phone alerts", "ntfy push notification notice beaten high score problem"),
   net("phone", "net-shows", "What the page shows", "phone"),
   net("phone", "net-photos", "Champion photos", "phone camera high score",
     (n) => (n.champions || []).length > 0 || !!(n.phone && n.phone.on && n.phone.parts && n.phone.parts.photos)),

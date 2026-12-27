@@ -12,6 +12,7 @@ import { MachineHealth, HealthCard } from "./machine_health.js";
 import { MachineCheck } from "./machine_check.js";
 import { GameTimeline } from "./game_timeline.js";
 import { LeaguePage } from "./league.js";
+import { TwitchPage } from "./twitch.js";
 import { RoomLights } from "./room_lights.js";
 import { Said, ScanCode, LetIn, ScoresHere } from "./home_page.js";
 
@@ -917,6 +918,7 @@ const SUB_DOES = {
   screen: "Shows what is on the machine's own screen right now.",
   phone: "The scores, the machine's screen and its buttons on a phone in your home. Alerts reach the phone anywhere.",
   league: "Draws the matches, takes the scores from your machines and shows the standings on a TV.",
+  twitch: "Viewers of your stream vote in chat on what happens next in the game.",
   care: "How the machine is doing, its logs, its recorded games, and its settings and high scores kept safe.",
 };
 // PAD-2383: a Chicago Gaming game has no co-op or mode boards, no screen over the network, and keeps its
@@ -956,6 +958,7 @@ const SUB_HEAD = {
     : "The machine's screen on this computer, over your network. It needs remote access on the machine."],
   phone: ["Phone page", () => "A page for your phone with your machine on it. It works on your home network only."],
   league: ["League night", () => "Players, rounds and standings, with the scores sent by the machines on your home network."],
+  twitch: ["Twitch chat", () => "Viewers vote in your Twitch chat on what happens next in the game."],
   care: ["Machine care", () => "Look after the machine from this computer, over your network. It needs remote access on the machine."],
 };
 
@@ -1004,6 +1007,7 @@ export default function NetworkTab() {
             ${n.buttons_offered ? html`<${RemoteButtonsOption} n=${n} />` : null}`
         : sub === "phone" ? html`<${PhonePage} n=${n} s=${s} />`
         : sub === "league" ? html`<${LeaguePage} n=${n} s=${s} />`
+        : sub === "twitch" ? html`<${TwitchPage} n=${n} s=${s} />`
         : html`${byInstall(n) ? null : html`<${HealthCard} n=${n} />`}<${MachineCare} n=${n} />`}
     </div>`}
     ${n.health_open && !n.health_inline ? html`<${MachineHealth} n=${n} />` : null}

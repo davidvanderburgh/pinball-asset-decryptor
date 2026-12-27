@@ -22992,6 +22992,16 @@ static void fw_poke(unsigned i, volatile unsigned char *r, unsigned char in)
     fz_ask(1u << i);       /* PAD-2078 round 18: the record alone is not sent - the framework re-decides the flipper */
 }
 
+/* PAD-2555: chat's CROSSED FLIPPERS - two flippers that follow each other: each fires from the other's OWN button, not
+ * from the one the other follows now */
+static const struct pm_mode chat_owner = { "chat's vote", 0, 0, 0, 0, 0 };
+static int fw_crossed;
+
+static unsigned char fw_input(unsigned j, volatile unsigned char *l)
+{
+    return fw_crossed && j < 8u && fw.lead[j] >= 0 ? (unsigned char)fw.own[j] : l[1];
+}
+
 static void fw_give(unsigned i, const char *why)
 {
     volatile unsigned char *r;
@@ -23005,6 +23015,7 @@ static void fw_done(const char *why)
 {
     unsigned i;
     for (i = 0; i < 8u; i++) fw_give(i, why);
+    fw_crossed = 0;
 }
 
 int pm_flipper_follow(unsigned flipper, int follows)
@@ -23014,7 +23025,7 @@ int pm_flipper_follow(unsigned flipper, int follows)
     int x;
     if (flipper >= 8u) return 0;
     if (follows < 0 || (unsigned)follows == flipper) { fw_give(flipper, "the mode gave it back"); return 1; }
-    x = fl_refuses(fl_sites(), og.owner && og.owner == current, pm_in_game(), og.tilted || ball_tilted(),
+    x = fl_refuses(fl_sites(), (og.owner && og.owner == current) || current == &chat_owner, pm_in_game(), og.tilted || ball_tilted(),
                    dto.state != 0, 0, fl.off);
     r = fw_rec(flipper);
     l = follows < 8 ? fw_rec((unsigned)follows) : 0;
@@ -23031,9 +23042,9 @@ int pm_flipper_follow(unsigned flipper, int follows)
     fw.lead[flipper] = follows;
     fw.since = pm_ms();
     pm_snprintf(fw.by, sizeof fw.by, "%s", who);
-    fw_poke(flipper, r, l[1]);
+    fw_poke(flipper, r, fw_input((unsigned)follows, l));
     say("flippers: %s - flipper %u now fires from flipper %d's button (input %u, its own %u)", who, flipper, follows,
-        l[1], fw.own[flipper]);
+        fw_input((unsigned)follows, l), fw.own[flipper]);
     return 1;
 }
 
@@ -23049,9 +23060,9 @@ static void fw_tick(void)
         if (og.tilted || ball_tilted()) { fw_done("the ball was tilted"); return; }
         r = fw_rec(i);
         l = fw_rec((unsigned)fw.lead[i]);
-        if (r && l && r[1] != l[1]) {             /* the framework rebuilt its records */
+        if (r && l && r[1] != fw_input((unsigned)fw.lead[i], l)) {   /* the framework rebuilt its records */
             fw.own[i] = r[1];
-            fw_poke(i, r, l[1]);
+            fw_poke(i, r, fw_input((unsigned)fw.lead[i], l));
         }
     }
 }
@@ -35315,6 +35326,7 @@ static struct {
     unsigned long turn_ms;
     int shown, spoken;
     unsigned long ban_ms, drawn_ms;             /* the banner on the glass since (0: none), and its last list */
+    float ban_a;                                /* PAD-2555: how much of it the last list drew, < 0 none */
     unsigned ban_p;
     char ban[NM_NAME_MAX];
 } nm;
@@ -35322,6 +35334,10 @@ static void nm_answer(const char *resp, unsigned len, int status, unsigned seq);
 static void nm_no_answer(unsigned seq);
 static void nm_tick(int in_game);
 static void nm_arm(void);
+static void ct_answer(const char *resp, unsigned len);   /* PAD-2555: chat's votes (the names' neighbours) */
+static void ct_tick(int in_game);
+static int ct_shows(void);
+static void ct_panel(void);
 static void ph_tick(int in_game);           /* PAD-2466: the photos of high scores (the names' neighbours) */
 static void ph_arm(void);
 
@@ -36371,7 +36387,7 @@ static void live_send_step(void)
                                        feed.host, feed.port);
         if (m > 0 && (unsigned)m < sizeof lv.req) {
             int w = feed_fmt(lv.req + m, sizeof lv.req - (unsigned)m, "User-Agent: PAD-score-feed\r\nContent-Type: "
-                             "application/json\r\nX-PAD-Names: 1\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s", lv.q.len[i],
+                             "application/json\r\nX-PAD-Names: 1\r\nX-PAD-Chat: 1\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s", lv.q.len[i],
                              lv.q.body[i]);
             m = w > 0 && (unsigned)w < sizeof lv.req - (unsigned)m ? m + w : 0;
         } else
@@ -36443,7 +36459,10 @@ static void live_send_step(void)
         }
         lv.resp[lv.resp_len] = 0;
         lv.status = feed_status(lv.resp, lv.resp_len);
-        if (lv.status >= 200 && lv.status < 300) nm_answer(lv.resp, lv.resp_len, lv.status, lv.req_seq);
+        if (lv.status >= 200 && lv.status < 300) {
+            nm_answer(lv.resp, lv.resp_len, lv.status, lv.req_seq);
+            ct_answer(lv.resp, lv.resp_len);            /* PAD-2555 */
+        }
         live_post_done(lv.status >= 200 && lv.status < 300 ? 0 : lv.status ? "the server refused it"
                        : lv.resp_len ? "the server's answer is not HTTP" : "the server sent no answer");
         return;
@@ -36744,6 +36763,7 @@ static void on_feed_tick(pm_reg *regs)
         lv.sum_us += t_us;
         if (t_us > 1000ul) lv.over_ms++;
         nm_tick(in_game);                               /* PAD-2467: whose turn it is, shown and spoken */
+        ct_tick(in_game);                               /* PAD-2555: the vote in the streamer's chat */
     }
     ph_tick(in_game);                                   /* PAD-2466: a high score's photo, between games */
 }
@@ -55182,9 +55202,11 @@ static int nm_draw(float a)
     char who[16];
     if (gfx_open) return 0;
     current = &drawn_owner;
-    if (a >= 0 && pm_gfx_begin()) {
+    nm.ban_a = a;
+    if ((a >= 0 || ct_shows()) && pm_gfx_begin()) {
         int font = cap.font_big;
         float size = 92.0f, w, lw, wide;
+        if (a < 0) goto panel;                              /* the vote alone */
         feed_fmt(who, sizeof who, "PLAYER %u", nm.ban_p);
         w = pm_gfx_text_width(font, nm.ban[0] ? nm.ban : who, size);
         if (w > 1080.0f) {
@@ -55203,6 +55225,8 @@ static int nm_draw(float a)
             pm_gfx_text(font, nm.ban, 680.0f, 368.0f - size * 0.55f, size, PM_ALIGN_CENTER, 0xffffffu, a, 2);
         } else
             pm_gfx_text(font, who, 680.0f, 348.0f - size * 0.55f, size, PM_ALIGN_CENTER, 0xffffffu, a, 2);
+panel:
+        if (ct_shows()) ct_panel();                         /* PAD-2555: the same list, so neither takes the other off */
         gfx_open = 0;
         n_v = gfx_emit(&nm_lists[nm_back], &n_b);
     }
@@ -55269,7 +55293,7 @@ static void nm_tick(int in_game)
         nm.turn_ms = now;
         nm.shown = nm.spoken = 0;
     }
-    if (nm.s.rev || nm.ban_ms) {
+    if (nm.s.rev || nm.ban_ms || ct_shows()) {
         cap_font_ready();                                   /* read and sent to GL before it is needed */
         if (gfx_tick_n == ticks_seen) gfx_tick();           /* a card with nothing else that draws has nobody to call it */
         ticks_seen = gfx_tick_n;
@@ -55331,6 +55355,7 @@ static void nm_arm(void)
 {
     int (*now)(void *, void *) = (int (*)(void *, void *))nm_lib("snd_pcm_hw_params_current");
     nm.on = 1;
+    nm.ban_a = -1.0f;
     if (!acc.cap_font[0]) str_copy(acc.cap_font, sizeof acc.cap_font, "captions.padgfx", 16);
     nm_pcm_name = (const char *(*)(void *))nm_lib("snd_pcm_name");
     nm_hw_rate = (int (*)(const void *, unsigned *, int *))nm_lib("snd_pcm_hw_params_get_rate");
@@ -55342,6 +55367,646 @@ static void nm_arm(void)
     if (now && nm_hw_rate && nm_hw_ch && nm_hw_format && hl_next_writei) nm_hw_now = now;
     say("names: %s", nm_hw_now ? "shown and spoken when the app has them"
                                : "shown when the app has them; not spoken, the game's sound writes were not found");
+}
+
+/* ---- PAD-2555: the vote in a streamer's chat ------------------------------------------------------------------------
+ * The app reads the chat and counts; the machine asks it once a second (POST /chat, the live feed's address), draws the
+ * vote, and does what won. The app says it has votes on in its answer to a live event ("chat":1); without that this never
+ * asks. What is asked and answered: core/twitch_votes.py `Rounds.machine`. A win's "do" is done once (its id), and how
+ * it went is told until the app has heard it. Everything here is taken back: the lights and the flippers after CT_LAST_MS,
+ * at the ball's end and at the game's. */
+#define CT_POLL_MS   1000ul
+#define CT_WAIT_MS   30000ul                    /* how long a win waits for its turn */
+#define CT_TRY_MS    500ul
+#define CT_LAST_MS   15000ul                    /* how long a handicap lasts */
+#define CT_FADE_MS   250ul
+#define CT_NAME      40
+#define CT_CAN_MAX   96
+struct ct_set {
+    unsigned id, left, votes, win, n, v[4];
+    int want;
+    char state[8], act[40], opt[4][CT_NAME];
+};
+static struct {
+    int on;                                     /* the app has votes on */
+    struct ct_set s;
+    unsigned long left_ms;                      /* when s.left was said */
+    /* the asking */
+    int state, fd, want, over;                  /* over: the game's end is still to be told */
+    unsigned len, sent, got, tries;
+    unsigned long ms, next_ms;
+    /* the win at hand */
+    unsigned did, done;                         /* the id taken on; the id `ok` and `why` are about */
+    int ok, trying, pick;
+    char act[40], why[96];
+    unsigned long try_ms, until_ms;
+    /* what lasts */
+    unsigned long lights_ms, cross_ms;
+    unsigned ball, player;
+    /* the glass */
+    int up;                                     /* 1 the panel is wanted, 0 it goes */
+    unsigned long up_ms, drawn_ms;
+    float a, bar[4];
+    unsigned drawn_left;
+    struct ct_set p;                            /* what the panel shows (kept while it fades) */
+} ct = { .fd = -1, .pick = -1 };
+static char ct_req[9216], ct_body[8704], ct_resp[2048];
+static int (*ct_mode_at)(int i, char *name, unsigned cap);
+
+void pm_chat_modes(int (*at)(int i, char *name, unsigned cap)) { ct_mode_at = at; }
+int pm_chat_pick(void) { return ct.pick >= 0 && !running ? ct.pick + 1 : 0; }
+void pm_chat_answer(int ok, const char *why)
+{
+    if (ct.pick < 0) return;
+    ct.pick = -1;
+    ct.trying = 0;
+    ct.done = ct.did;
+    ct.ok = ok;
+    str_copy(ct.why, sizeof ct.why, why ? why : "", sizeof ct.why);
+    say("chat: the vote's mode %s%s%s", ok ? "started" : "did not start", ok ? "" : " - ", ct.why);
+}
+
+static const char *ct_num(const char *p, const char *end, unsigned *v)
+{
+    unsigned long n = 0;
+    if (p >= end || *p < '0' || *p > '9') return 0;
+    for (; p < end && *p >= '0' && *p <= '9'; p++)
+        if ((n = n * 10 + (unsigned long)(*p - '0')) > 0x7ffffffful) return 0;
+    *v = (unsigned)n;
+    return p;
+}
+
+/* [["NAME",votes],..], four at most */
+static const char *ct_opts(const char *p, const char *end, struct ct_set *o)
+{
+    if (p >= end || *p != '[') return 0;
+    p = nm_ws(p + 1, end);
+    if (p < end && *p == ']') return p + 1;
+    for (;;) {
+        if (o->n == 4 || p >= end || *p != '[') return 0;
+        if (!(p = nm_str(nm_ws(p + 1, end), end, o->opt[o->n], CT_NAME))) return 0;
+        p = nm_ws(p, end);
+        if (p >= end || *p++ != ',') return 0;
+        if (!(p = ct_num(nm_ws(p, end), end, &o->v[o->n]))) return 0;
+        p = nm_ws(p, end);
+        if (p >= end || *p++ != ']') return 0;
+        o->n++;
+        p = nm_ws(p, end);
+        if (p >= end) return 0;
+        if (*p == ']') return p + 1;
+        if (*p++ != ',') return 0;
+        p = nm_ws(p, end);
+    }
+}
+
+/* the app's answer into *o; *chat: its "chat" key. 1, or 0 when it is not one. (tests lift these verbatim) */
+static int ct_read(const char *body, unsigned len, struct ct_set *o, unsigned *chat)
+{
+    static const struct ct_set none;
+    const char *p = body, *end = body + len, *q;
+    char key[16];
+    unsigned want = 0;
+    *o = none;
+    *chat = 0;
+    p = nm_ws(p, end);
+    if (p >= end || *p++ != 0x7b) return 0;
+    for (;;) {
+        p = nm_ws(p, end);
+        if (!(q = nm_str(p, end, key, sizeof key))) {
+            key[0] = 0;
+            if (!(q = nm_str(p, end, 0, 0))) return 0;
+        }
+        p = nm_ws(q, end);
+        if (p >= end || *p++ != ':') return 0;
+        p = nm_ws(p, end);
+        if (str_eq(key, "id")) p = ct_num(p, end, &o->id);
+        else if (str_eq(key, "left")) p = ct_num(p, end, &o->left);
+        else if (str_eq(key, "votes")) p = ct_num(p, end, &o->votes);
+        else if (str_eq(key, "win")) p = ct_num(p, end, &o->win);
+        else if (str_eq(key, "want")) p = ct_num(p, end, &want);
+        else if (str_eq(key, "chat")) p = ct_num(p, end, chat);
+        else if (str_eq(key, "state")) p = nm_str(p, end, o->state, sizeof o->state);
+        else if (str_eq(key, "do")) p = nm_str(p, end, o->act, sizeof o->act);
+        else if (str_eq(key, "opts")) p = ct_opts(p, end, o);
+        else p = nm_skip(p, end);
+        if (!p) return 0;
+        p = nm_ws(p, end);
+        if (p >= end) return 0;
+        if (*p == 0x7d) break;
+        if (*p++ != ',') return 0;
+    }
+    o->want = want != 0;
+    if (o->win > o->n) o->win = 0;
+    return 1;
+}
+
+/* a live event's answer: are votes on? Only turned ON here: the app's "off" to /chat turns them off */
+static void ct_answer(const char *resp, unsigned len)
+{
+    struct ct_set o;
+    unsigned at, want, chat;
+    if (ct.on) return;
+    at = nm_body(resp, len, &want);
+    if (!at || !ct_read(resp + at, len - at, &o, &chat) || !chat) return;
+    ct.on = ct.want = 1;
+    ct.tries = 0;
+    ct.next_ms = 0;
+    say("chat: the app has votes on");
+}
+
+/* ---- what can be voted for */
+static unsigned ct_n, ct_k;
+static int ct_full;
+static void ct_can1(const char *act, unsigned n, int has_n, const char *name)
+{
+    char t[2 * CT_NAME], num[16];
+    int m;
+    if (ct_full || ct_n >= CT_CAN_MAX) return;
+    feed_json_str(t, sizeof t, name);
+    num[0] = 0;
+    if (has_n) feed_fmt(num, sizeof num, " %u", n);
+    m = feed_fmt(ct_body + ct_k, sizeof ct_body - ct_k, "%s[\"%s%s\",\"%s\"]", ct_n ? "," : "", act, num, t);
+    if (m <= 0 || (unsigned)m >= sizeof ct_body - ct_k - 256) {     /* room left for what follows the list */
+        ct_full = 1;
+        ct_body[ct_k] = 0;
+        return;
+    }
+    ct_k += (unsigned)m;
+    ct_n++;
+}
+
+/* the port's `text <what><n>` as a number and its name; 0 when it is another text */
+static const char *ct_named(const struct text *t, const char *what, unsigned *n)
+{
+    const char *p = t->name;
+    unsigned v = 0;
+    while (*what) if (*p++ != *what++) return 0;
+    if (!*p) return 0;
+    for (; *p; p++) {
+        if (*p < '0' || *p > '9') return 0;
+        v = v * 10 + (unsigned)(*p - '0');
+    }
+    *n = v;
+    return t->value[0] ? t->value : 0;
+}
+
+/* the other of the two flipper buttons on the first flipper's board, or -1: the pair CROSSED FLIPPERS swaps */
+static int ct_other_flipper(void)
+{
+    int n = pm_flipper_count(), i, b = n >= 2 ? pm_flipper_button(0) : -1, c;
+    for (i = 1; b >= 0 && i < n; i++)
+        if ((c = pm_flipper_button((unsigned)i)) >= 0 && c != b && (c >> 8) == (b >> 8) && (c & 255) < 64 && (b & 255) < 64)
+            return i;
+    return -1;
+}
+
+static void ct_can(void)
+{
+    char key[40], name[64];
+    const char *t;
+    unsigned n;
+    int i, r;
+    long slot = pm_port_value("stock_slot_start", -1);
+    ct_n = 0;
+    ct_full = 0;
+    ct_can1("award points", 0, 0, "");
+    if (multiball_ok()) ct_can1("award save", 0, 0, ""), ct_can1("award ball", 0, 0, "");
+    if (extra_ball_byte()) ct_can1("award extra", 0, 0, "");
+    ct_can1("handicap points", 0, 0, "");
+    if (fl_sites() && ct_other_flipper() > 0) ct_can1("handicap flippers", 0, 0, "");
+    if (pm_can(PM_CAN_LAMPS)) ct_can1("handicap lights", 0, 0, "");
+    for (i = 0; ct_mode_at && (r = ct_mode_at(i, name, sizeof name)) >= 0; i++)
+        if (r) ct_can1("mode", (unsigned)i, 1, name);
+    if (slot >= 0)
+        for (i = 0; i < pm_stock_rule_count(); i++)
+            if (pm_stock_rule_at(i, &n, &t) && t && *t) ct_can1("stock rule", n, 1, t);
+    for (i = 0; i < port.n_text; i++) {
+        if ((t = ct_named(&port.text[i], "wizard_name_", &n)) != 0) {
+            pm_snprintf(key, sizeof key, "wizard_obj_%u", n);
+            if (data(key)) { ct_can1("stock wizard", n, 1, t); continue; }
+            pm_snprintf(key, sizeof key, "wizard_go_%u", n);
+            if (fn(key)) ct_can1("stock go", n, 1, t);
+        } else if ((t = ct_named(&port.text[i], "block_name_", &n)) != 0) {
+            pm_snprintf(key, sizeof key, "block_start_%u", n);
+            if (!fn(key)) continue;
+            pm_snprintf(key, sizeof key, "block_obj_%u", n);
+            if (data(key)) ct_can1("stock block", n, 1, t);
+        } else if ((t = ct_named(&port.text[i], "gmode_name_", &n)) != 0) {
+            pm_snprintf(key, sizeof key, "gmode_start_%u", n);
+            if (fn(key)) ct_can1("stock gmode", n, 1, t);
+        }
+    }
+}
+
+/* the request; its length, 0 when it does not fit */
+static unsigned ct_ask(int in_game)
+{
+    char t[160];
+    unsigned p = pm_player();
+    int m;
+    feed_json_str(t, sizeof t, feed.title);
+    m = feed_fmt(ct_body, sizeof ct_body, "\x7b\"game\":\"%s\",\"player\":%u,\"ball\":%u,\"in_play\":%u,\"busy\":%u", t, p,
+                 ct.ball, in_game ? 1u : 0u, running || ct.trying ? 1u : 0u);
+    if (m <= 0 || (unsigned)m >= sizeof ct_body - 512) return 0;
+    ct_k = (unsigned)m;
+    if (!in_game) ct_k += (unsigned)feed_fmt(ct_body + ct_k, sizeof ct_body - ct_k, ",\"over\":1");
+    else if (pm_score(p) < 100) ct_k += (unsigned)feed_fmt(ct_body + ct_k, sizeof ct_body - ct_k, ",\"zero\":1");   /* 10% of it is nothing */
+    if (ct.done) {
+        feed_json_str(t, sizeof t, ct.why);
+        ct_k += (unsigned)feed_fmt(ct_body + ct_k, sizeof ct_body - ct_k, ",\"done\":\x7b\"id\":%u,\"ok\":%u,\"why\":\"%s\"\x7d",
+                                   ct.done, ct.ok ? 1u : 0u, t);
+    }
+    if (ct.want && in_game) {
+        ct_k += (unsigned)feed_fmt(ct_body + ct_k, sizeof ct_body - ct_k, ",\"can\":[");
+        ct_can();
+        ct_body[ct_k++] = ']';
+    }
+    ct_body[ct_k++] = 0x7d;
+    ct_body[ct_k] = 0;
+    m = feed_fmt(ct_req, sizeof ct_req, "POST /chat HTTP/1.0\r\nHost: %s:%u\r\nUser-Agent: PAD-score-feed\r\nContent-Type: "
+                 "application/json\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s", feed.host, feed.port, ct_k, ct_body);
+    return m > 0 && (unsigned)m < sizeof ct_req ? (unsigned)m : 0;
+}
+
+static void ct_close(void)
+{
+    if (ct.fd >= 0) close(ct.fd);
+    ct.fd = -1;
+    ct.state = FEED_IDLE;
+}
+
+static void ct_failed(const char *why)
+{
+    ct_close();
+    ct.next_ms = pm_ms() + CT_POLL_MS;
+    if (++ct.tries < 5) return;
+    say("chat: the app is not there (%s) - no votes until it answers a live event again", why);
+    ct.on = ct.over = 0;
+    ct.up = 0;
+}
+
+static void ct_take(const struct ct_set *o)
+{
+    unsigned long now = pm_ms();
+    ct.tries = 0;
+    if (str_eq(o->state, "off")) {
+        say("chat: votes are off");
+        ct.on = 0;
+        ct.up = 0;
+        return;
+    }
+    if (o->id != ct.s.id || !str_eq(o->state, ct.s.state)) {
+        if (str_eq(o->state, "open")) say("chat: vote %u is open, %u choices, %u s", o->id, o->n, o->left);
+        else if (str_eq(o->state, "won") && o->win) say("chat: vote %u - \"%s\" won with %u of %u", o->id,
+                                                         o->opt[o->win - 1], o->v[o->win - 1], o->votes);
+        else if (str_eq(o->state, "none")) say("chat: vote %u - nobody voted", o->id);
+    }
+    ct.want = o->want;
+    ct.s = *o;
+    ct.left_ms = now;
+    if (ct.done && (!o->act[0] || o->id != ct.done)) ct.done = 0;         /* heard */
+    if (o->act[0] && o->id && o->id != ct.did) {
+        ct.did = o->id;
+        ct.done = 0;
+        str_copy(ct.act, sizeof ct.act, o->act, sizeof o->act);
+        ct.why[0] = 0;
+        ct.trying = 1;
+        ct.try_ms = now;
+        ct.until_ms = now + CT_WAIT_MS;
+    }
+    if (o->n && (str_eq(o->state, "open") || str_eq(o->state, "won") || str_eq(o->state, "none"))) {
+        if (!ct.up || o->id != ct.p.id) {
+            unsigned k;
+            if (o->id != ct.p.id) for (k = 0; k < 4; k++) ct.bar[k] = 0;
+            ct.up = 1;
+        }
+        ct.p = *o;
+        ct.drawn_ms = 0;
+    } else
+        ct.up = 0;
+}
+
+/* one step of asking: never waits (as nm_fetch_step) */
+static void ct_ask_step(int in_game)
+{
+    static struct ct_set o;
+    unsigned char sa[16];
+    unsigned long now = pm_ms();
+    unsigned at, want, k;
+    long got;
+    int e;
+    switch (ct.state) {
+    case FEED_IDLE:
+        if (!in_game && !ct.over) return;
+        if (ct.next_ms && (long)(now - ct.next_ms) < 0) return;
+        if (!(ct.len = ct_ask(in_game))) { ct_failed("the question did not fit"); return; }
+        ct.sent = ct.got = 0;
+        ct.fd = socket(2 /* AF_INET */, 1 | 0x800 | 0x80000 /* SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC */, 0);
+        if (ct.fd < 0) { ct_failed("no socket"); return; }
+        if (!in_game) ct.over = 0;
+        ct.next_ms = (now + CT_POLL_MS) | 1ul;
+        ct.state = FEED_CONNECTING;
+        ct.ms = now;
+        /* fall through - the first connect */
+    case FEED_CONNECTING:
+        for (k = 0; k < 16; k++) sa[k] = 0;
+        sa[0] = 2;
+        sa[2] = (unsigned char)(feed.port >> 8);
+        sa[3] = (unsigned char)(feed.port & 255u);
+        for (k = 0; k < 4; k++) sa[4 + k] = feed.ip[k];
+        if (connect(ct.fd, sa, 16) != 0) {
+            e = feed_errno();
+            if (e == FEED_EINPROGRESS || e == FEED_EALREADY || e == FEED_EINTR) {
+                if (now - ct.ms >= LIVE_TIMEOUT_MS) ct_failed("it did not answer");
+                return;
+            }
+            if (e != FEED_EISCONN) { ct_failed("the connection failed"); return; }
+        }
+        ct.state = FEED_SENDING;
+        ct.ms = now;
+        /* fall through */
+    case FEED_SENDING:
+        while (ct.sent < ct.len) {
+            got = send(ct.fd, ct_req + ct.sent, (unsigned long)(ct.len - ct.sent), 0x4000 | 0x40);
+            if (got > 0) { ct.sent += (unsigned)got; continue; }
+            e = feed_errno();
+            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR) && now - ct.ms < LIVE_TIMEOUT_MS) return;
+            ct_failed("it hung up");
+            return;
+        }
+        ct.state = FEED_READING;
+        ct.ms = now;
+        /* fall through */
+    case FEED_READING:
+        for (;;) {
+            if (ct.got >= sizeof ct_resp - 1) break;
+            if (nm_whole(ct_resp, ct.got, sizeof ct_resp)) break;
+            got = read(ct.fd, ct_resp + ct.got, sizeof ct_resp - 1 - ct.got);
+            if (got > 0) { ct.got += (unsigned)got; continue; }
+            e = feed_errno();
+            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR)) {
+                if (now - ct.ms < LIVE_TIMEOUT_MS) return;
+                ct_failed("it stopped answering");
+                return;
+            }
+            break;
+        }
+        ct_resp[ct.got] = 0;
+        at = nm_body(ct_resp, ct.got, &want);
+        if (feed_status(ct_resp, ct.got) != 200 || !at || !ct_read(ct_resp + at, ct.got - at, &o, &k)) {
+            ct_failed("its answer is not a vote");
+            return;
+        }
+        ct_close();
+        ct_take(&o);
+        return;
+    }
+}
+
+/* ---- what won */
+static int ct_cross(const char **why)
+{
+    int n = pm_flipper_count(), other = ct_other_flipper(), a = pm_flipper_button(0), b, i, did = 0;
+    if (other < 0) { *why = "this game's flippers cannot be crossed"; return 0; }
+    b = pm_flipper_button((unsigned)other);
+    fw_crossed = 1;
+    for (i = 0; i < n; i++) {
+        int mine = pm_flipper_button((unsigned)i);
+        if (mine != a && mine != b) continue;                /* a third button's flipper keeps it */
+        if (!pm_flipper_follow((unsigned)i, mine == a ? other : 0)) break;
+        did++;
+    }
+    if (i == n && did >= 2) return 1;
+    fw_done("chat's crossing did not take");
+    *why = "the flippers were not free to be crossed";
+    return 0;
+}
+
+/* `do`, now: 1 done, 0 not (why says why: tried again until CT_WAIT_MS is over) */
+static int ct_do(const char *act, const char **why)
+{
+    unsigned p = pm_player(), n = 0;
+    uint64_t have, pts;
+    const char *a;
+    char route[12];
+    *why = "the game was between balls";
+    if (!pm_in_game() || p < 1 || p > 4) return 0;
+    *why = "the ball was tilted";
+    if (og.tilted || ball_tilted()) return 0;
+    *why = "";
+    if (str_starts(act, "stock ")) {
+        unsigned k = 0;
+        int ok = 0;
+        *why = "another mode was still running";
+        if (running) return 0;
+        for (a = act + 6; *a && *a != ' ' && k + 1 < sizeof route; a++) route[k++] = *a;
+        route[k] = 0;
+        while (*a == ' ') a++;
+        n = (unsigned)number(&a, &ok);
+        *why = "the machine did not know it";
+        if (!ok) return 0;
+        insider_taint("chat's vote starts one of the game's modes", 0);
+        return startm_call(route, n, why) != 0;
+    }
+    if (str_eq(act, "award points")) {
+        have = pm_score(p);
+        pts = have / 10;
+        if (pts < 100000u) pts = 100000u;
+        pts -= pts % 10;
+        *why = "the game did not take the points";
+        return pm_score_add(p, pts) != 0;
+    }
+    if (str_eq(act, "handicap points")) {
+        pts = pm_score(p) / 10;
+        pts -= pts % 10;
+        *why = "there was no score to take from";
+        return pts && pm_score_sub(p, pts) != 0;
+    }
+    if (str_eq(act, "award save")) { *why = "the game refused the ball save"; return pm_ball_save(15); }
+    if (str_eq(act, "award extra")) { *why = "the game refused the extra ball"; return pm_extra_ball(); }
+    if (str_eq(act, "award ball")) {
+        *why = "no ball was in play";
+        if (pm_balls_in_play() < 1) return 0;
+        *why = "the game refused another ball";
+        return pm_multiball_add(1, 10);
+    }
+    if (str_eq(act, "handicap lights")) {
+        *why = "the lights were not free";
+        if (!pm_lamp_all(0, PM_LAMP_SOLID, 0)) return 0;
+        insider_taint("chat's vote puts the lights out", 0);
+        ct.lights_ms = pm_ms() | 1ul;
+        return 1;
+    }
+    if (str_eq(act, "handicap flippers")) {
+        if (!ct_cross(why)) return 0;
+        insider_taint("chat's vote crosses the flippers", 0);
+        ct.cross_ms = pm_ms() | 1ul;
+        return 1;
+    }
+    *why = "the machine did not know it";
+    return 0;
+}
+
+static void ct_do_tick(unsigned long now)
+{
+    const char *why = "";
+    int ok = 0;
+    if (!ct.trying) return;
+    if (str_starts(ct.act, "mode ")) {                       /* the mode object's to start (pm_chat_pick) */
+        const char *a = ct.act + 5;
+        if (ct.pick < 0) {
+            int k = (int)number(&a, &ok);
+            ct.pick = ok ? k : -1;
+        }
+        if (ct.pick >= 0 && (long)(now - ct.until_ms) >= 0)
+            pm_chat_answer(0, running ? "another mode was still running" : "there was no ball in play");
+        if (ct.pick < 0 && ct.trying) ct.trying = 0;
+        return;
+    }
+    if ((long)(now - ct.try_ms) < 0) return;
+    ct.try_ms = now + CT_TRY_MS;
+    ok = ct_do(ct.act, &why);
+    if (!ok && (long)(now - ct.until_ms) < 0) return;
+    ct.trying = 0;
+    ct.done = ct.did;
+    ct.ok = ok;
+    str_copy(ct.why, sizeof ct.why, ok ? "" : why, sizeof ct.why);
+    say("chat: %s %s%s%s", ct.act, ok ? "done" : "not done", ok ? "" : " - ", ct.why);
+}
+
+/* the lights and the flippers back */
+static void ct_give(unsigned long now, int all)
+{
+    if (ct.lights_ms && (all || now - ct.lights_ms >= CT_LAST_MS)) {
+        ct.lights_ms = 0;
+        pm_lamp_release_all();
+        say("chat: the lights are the game's again");
+    }
+    if (ct.cross_ms && (all || now - ct.cross_ms >= CT_LAST_MS)) {
+        ct.cross_ms = 0;
+        fw_done("chat's crossing is over");
+    }
+}
+
+/* ---- the glass */
+static int ct_shows(void) { return ct.a > 0 || ct.up; }
+
+static unsigned ct_left(unsigned long now)
+{
+    unsigned gone = (unsigned)((now - ct.left_ms) / 1000u);
+    return ct.p.left > gone ? ct.p.left - gone : 0;
+}
+
+/* s at x, y, no wider than `most` */
+static void ct_text(const char *s, float x, float y, float size, float most, int align, unsigned rgb, float a)
+{
+    float w = pm_gfx_text_width(cap.font_big, s, size), was = size;
+    if (w > most) size *= most / w;
+    pm_gfx_text(cap.font_big, s, x, y + (was - size) * 0.5f, size, align, rgb, a, 2);
+}
+
+#define CT_X   884.0f
+#define CT_Y   36.0f
+#define CT_W   440.0f
+#define CT_ROW 56.0f
+static void ct_panel(void)
+{
+    char t[64];
+    float a = ct.a, y = CT_Y, h, x = CT_X + (1.0f - ct.a) * 60.0f;
+    unsigned k, accent = 0x9a5cffu;
+    if (str_eq(ct.p.state, "open")) {
+        h = 54.0f + CT_ROW * (float)ct.p.n + 44.0f;
+        pm_gfx_box(x, y, CT_W, h, 0x0b0714u, 0.86f * a, 0);
+        pm_gfx_box(x, y, CT_W, 5.0f, accent, a, 1);
+        ct_text("CHAT VOTE", x + 16.0f, y + 14.0f, 34.0f, 300.0f, PM_ALIGN_LEFT, 0xffffffu, a);
+        feed_fmt(t, sizeof t, "%u", ct_left(pm_ms()));
+        ct_text(t, x + CT_W - 16.0f, y + 14.0f, 34.0f, 90.0f, PM_ALIGN_RIGHT, 0xffd040u, a);
+        y += 54.0f;
+        for (k = 0; k < ct.p.n; k++, y += CT_ROW) {
+            pm_gfx_box(x + 12.0f, y, CT_W - 24.0f, CT_ROW - 8.0f, 0x2a2140u, 0.9f * a, 1);
+            if (ct.bar[k] > 0.005f) pm_gfx_box(x + 12.0f, y, (CT_W - 24.0f) * ct.bar[k], CT_ROW - 8.0f, accent, 0.85f * a, 1.5f);
+            feed_fmt(t, sizeof t, "%u", k + 1);
+            ct_text(t, x + 26.0f, y + 9.0f, 30.0f, 30.0f, PM_ALIGN_LEFT, 0xffd040u, a);
+            ct_text(ct.p.opt[k], x + 58.0f, y + 10.0f, 28.0f, 290.0f, PM_ALIGN_LEFT, 0xffffffu, a);
+            feed_fmt(t, sizeof t, "%u", ct.p.v[k]);
+            ct_text(t, x + CT_W - 26.0f, y + 9.0f, 30.0f, 60.0f, PM_ALIGN_RIGHT, 0xffffffu, a);
+        }
+        ct_text("TYPE THE NUMBER IN CHAT", x + CT_W * 0.5f, y + 6.0f, 24.0f, CT_W - 32.0f, PM_ALIGN_CENTER, 0xc9b8f0u, a);
+        return;
+    }
+    {
+        int won = str_eq(ct.p.state, "won") && ct.p.win;
+        int bad = won && ct.did == ct.p.id && !ct.trying && !ct.ok;
+        const char *foot = !won ? "NOBODY VOTED" : bad ? "NOT THIS TIME" : 0;
+        h = 150.0f;
+        pm_gfx_box(x, y, CT_W, h, 0x0b0714u, 0.86f * a, 0);
+        pm_gfx_box(x, y, CT_W, 5.0f, bad ? 0x808080u : won ? 0xffd040u : accent, a, 1);
+        ct_text(won ? "CHAT CHOSE" : "CHAT VOTE", x + CT_W * 0.5f, y + 14.0f, 30.0f, CT_W - 32.0f, PM_ALIGN_CENTER, 0xc9b8f0u, a);
+        if (won) {
+            ct_text(ct.p.opt[ct.p.win - 1], x + CT_W * 0.5f, y + 52.0f, 48.0f, CT_W - 32.0f, PM_ALIGN_CENTER, 0xffffffu, a);
+            if (!foot) {
+                feed_fmt(t, sizeof t, ct.p.votes == 1 ? "%u OF %u VOTE" : "%u OF %u VOTES", ct.p.v[ct.p.win - 1], ct.p.votes);
+                foot = t;
+            }
+        }
+        ct_text(foot, x + CT_W * 0.5f, won ? y + 112.0f : y + 66.0f, won ? 26.0f : 40.0f, CT_W - 32.0f, PM_ALIGN_CENTER,
+                bad ? 0xffb000u : won ? 0xc9b8f0u : 0xffffffu, a);
+    }
+}
+
+static void ct_panel_tick(unsigned long now)
+{
+    static int bad_was;
+    unsigned k, left = ct_left(now), move = 0;
+    int bad = ct.did == ct.p.id && !ct.trying && !ct.ok;
+    float step;
+    if (!ct_shows()) { ct.up_ms = 0; return; }
+    if (cap.state < 0) { ct.a = 0; ct.up = 0; return; }       /* no letters on this card: the vote still counts */
+    if (cap.state != 2) return;                              /* nm_tick has it read */
+    if (now - ct.up_ms < 30 && ct.up_ms) return;             /* 33 a second is smooth */
+    step = ct.up_ms ? (float)(now - ct.up_ms) / (float)CT_FADE_MS : 0.1f;
+    if (step > 1.0f) step = 1.0f;
+    ct.up_ms = now ? now : 1;
+    if (ct.up && ct.a < 1.0f) { ct.a += step; if (ct.a > 1.0f) ct.a = 1.0f; move = 1; }
+    if (!ct.up) { ct.a -= step; if (ct.a < 0.0f) ct.a = 0; move = 1; }
+    for (k = 0; k < ct.p.n; k++) {
+        float to = ct.p.votes ? (float)ct.p.v[k] / (float)ct.p.votes : 0, d = to - ct.bar[k];
+        if (d > 0.004f || d < -0.004f) { ct.bar[k] += d * step; move = 1; }
+    }
+    if (!move && ct.drawn_ms && left == ct.drawn_left && bad == bad_was) return;
+    if (!nm_draw(nm.ban_ms ? nm.ban_a : -1.0f)) {            /* a mode is building its own list: the next tick */
+        if (!ct.up && ct.a <= 0) ct.a = 0.01f;               /* its last list is still to go */
+        return;
+    }
+    ct.drawn_ms = now ? now : 1;
+    ct.drawn_left = left;
+    bad_was = bad;
+}
+
+static void ct_tick(int in_game)
+{
+    const struct pm_mode *was = current;
+    unsigned long now = pm_ms();
+    unsigned p = pm_player(), ball = p >= 1 && p <= 4 ? lv.ball[p - 1] : 0;
+    static int in_was;
+    if (!ct.on && !ct_shows() && !ct.lights_ms && !ct.cross_ms && ct.state == FEED_IDLE) { in_was = in_game; return; }
+    current = &chat_owner;
+    if (!in_game && in_was) {                                /* the game is over: tell it, and give everything back */
+        ct.over = 1;
+        ct.next_ms = 0;
+        ct.trying = ct.done = 0;
+        ct.pick = -1;
+        ct.up = 0;
+    }
+    ct_give(now, !in_game || (p && p != ct.player) || (ball && ball != ct.ball));
+    in_was = in_game;
+    if (p) ct.player = p;
+    if (ball) ct.ball = ball;
+    if (in_game) ct_do_tick(now);
+    if (ct.on) ct_ask_step(in_game);
+    else ct_close(), ct.trying = 0, ct.pick = -1;
+    ct_panel_tick(now);
+    current = was;
 }
 
 /* ---- PAD-2466: a photo beside a high score ----------------------------------------------------------------------------

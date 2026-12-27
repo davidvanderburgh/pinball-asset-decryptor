@@ -52,6 +52,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from . import champion_photos, machine_scan, machine_screen, player_names, remote_buttons, ssh_card
 
 PORT = 8765
+#: PAD-2555: a machine that can show a chat vote says so with each score, and asks /chat once it is told one is on
+CHAT_HEADER = "X-PAD-Chat"
 KEY_HEADER = "X-PAD-Key"
 #: with a photo: which high score it is for, and the initials typed on the phone (percent-encoded)
 OFFER_HEADER, INITIALS_HEADER = "X-PAD-Offer", "X-PAD-Initials"
@@ -646,7 +648,16 @@ class _Handler(BaseHTTPRequestHandler):
             if not self.server.board.take(source, doc, (told or {}).get("names") or (), wants is not None):
                 return self._answer(400)
             self.server.hub.score_posted(source, doc)
-            return self._json(told) if told and wants is not None else self._answer(204)
+            told = told if wants is not None else None
+            if self.headers.get(CHAT_HEADER) and self.server.hub.chat_on():
+                told = dict(told or {}, chat=1)             # PAD-2555: this machine may ask /chat for the vote
+            return self._json(told) if told else self._answer(204)
+        if path == "/chat":
+            doc = self._body()
+            if doc is None:
+                return None
+            told = self.server.hub.chat_asked(self.client_address[0], doc) if self.server.hub.chat_on() else {"id": 0, "state": "off"}
+            return self._json(told) if told is not None else self._answer(400)
         if path not in ("/p/names", "/p/press", "/p/photo", "/p/photo/skip", "/p/screen/open", "/p/screen/close") or not self.server.hub.phone_on():
             return self._refuse(404)
         if not self._keyed():

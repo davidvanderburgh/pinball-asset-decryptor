@@ -1400,4 +1400,14 @@ int pm_gfx_end(void);
 void pm_gfx_clear(void);
 void pm_gfx_cover(int on, unsigned rgb);
 
+/* ---- PAD-2555: chat's vote ----------------------------------------------------------------
+ * A streamer's viewers vote on what happens next; the app counts, the runtime does what won. A mode object that has
+ * modes to be voted for hands over `at` once: at(i, name, cap) writes mode i's name and answers 1, 0 for one that is
+ * not to be voted for (or an empty place), -1 past the last. When one of them wins, pm_chat_pick() is its i + 1 (else 0)
+ * on every tick nothing of ours runs, for up to 30 s: start it, then pm_chat_answer(1, 0), or pm_chat_answer(0, why)
+ * when it cannot start. */
+void pm_chat_modes(int (*at)(int i, char *name, unsigned cap));
+int pm_chat_pick(void);
+void pm_chat_answer(int ok, const char *why);
+
 #endif

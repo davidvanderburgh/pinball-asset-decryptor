@@ -4647,7 +4647,7 @@ def _runtime_class(base):
             self.pad_modes = modes
             self.pad_title = title
             self.port_path = port
-            self.ball_live = False
+            self.ball_live = self.pad_game_on = False
             self.shown = None
             self.measured = False
             self.voices = []            # [[key, sounds, asked at]] voices of ours not yet heard
@@ -4762,10 +4762,13 @@ def _runtime_class(base):
             if self.pad_keys.names:
                 self.game.modes.remove(self.pad_keys)
             self.pad_stop_all("the game ended")
+            if self.blocks is not None:
+                self.blocks.bot_game_over()                            # PAD-2579
             self.layer = None                       # PAD-2375: apiav keeps showing what no one takes away
 
         def evt_game_starting(self):
             self.ball_live = False
+            self.pad_game_on = True                                    # PAD-2579
             self.pad_ball_over = True
             self.pr_game_start()                                       # PAD-2132
             COMP["game"] = COMP["row"] if COMP["on"] else 0            # PAD-2131: latched for the game
@@ -5159,6 +5162,7 @@ def _runtime_class(base):
             self.pad_stop_all("slam tilt" if slam else "tilt", ball=not slam)
 
         def evt_game_ending(self):
+            self.pad_game_on = False
             self.ip_resume("the game ended")            # PAD-2164
             self.pad_stop_all("the game ended")         # PAD-2137: a mode's end counts go in the report
             self.blocks.game_end()                      # PAD-2133: the last player's saved values
@@ -5735,6 +5739,7 @@ def _runtime_class(base):
             log("%s: STARTED (%s)%s" % (m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends",
                                         (" for side %d, start %d this game" % (self.pad_side(), m["runs_game"]))
                                         if COOP["game"] else ""))
+            self.blocks.bot_log(m, "START (%d s)" % m["seconds"])
             m["end_why"] = None
             self.pad_online(m, "start")                # PAD-2137
             self.mix.started(m)                        # PAD-2367: before its own sounds
@@ -5898,6 +5903,7 @@ def _runtime_class(base):
             if why:
                 log("%s: ended (%s), %d shot(s), total %d" % (m["name"], why, m["made"], m["total"]))
                 self.pad_sound(m, "sound_end")
+            self.blocks.bot_log(m, "END (%s): %d shots, total %d" % (ow or "completed", m["made"], m["total"]))
             if m.get("blocks") is not None:
                 if result is not None:
                     self.blocks.video_done(m, *result)
@@ -5986,6 +5992,24 @@ def _runtime_class(base):
             log("idle_pause: timers resume (%s)" % why)
 
         # ------------------------------------------------------------ time
+        def pad_bot(self):
+            """PAD-2579: the bot's triggers, in a run Try it watches (padblocks_proc.py bot_asked)."""
+            for m, what in self.blocks.bot_asked(1 if self.pad_game_on else 0):
+                if what == "stop":
+                    self.pad_stop(m, "trigger file")
+                    continue
+                other = self.holds.busy(m)
+                if m["running"]:
+                    no = "it is running"
+                elif not self.ball_live or self.pad_video is not None:
+                    no = "no ball is in play"
+                else:
+                    no = "the game's %s is running" % other if other else ""
+                if no:
+                    self.blocks.bot_log(m, "not started: " + no)
+                else:
+                    self.pad_start(m)
+
         def mode_tick(self):
             try:
                 now = time.time()
@@ -5998,6 +6022,7 @@ def _runtime_class(base):
                     _state["room"].balls(_balls_in_play(self.game))         # PAD-2529
                 if self.voices:
                     self.pad_watch_voices()
+                self.pad_bot()
                 self.pad_rules(now)
                 self.mix.sound_tick(now)                    # PAD-2367
                 self.mix.ball_tick(now, self.ball_live)

@@ -354,6 +354,7 @@ typedef struct {
     /* its own C++ (PAD-1384): code = <name> -> <name>.so in the mode folder */
     char code[64];
     blk_rt blk; int blk_no;       /* PAD-2392: what a watched build says, and whether it was asked for */
+    char blk_key[48]; int bot_on; /* PAD-2579: its key there, and whether the bot's log says it runs */
     const struct jm_mode *cm;
     int ncl; struct code_lamp *cl;        /* lamps its code lit (MAX_CODE_LAMPS, made at first use) */
     struct strip *st;                     /* its lamp strips (API 7; MAX_STRIPS, made at first use) */
@@ -10056,9 +10057,46 @@ static void code14_lamps_idle(pm_t *m, long t)    /* render thread, under mu */
     }
 }
 
+/* PAD-2579: what each run did, for the bot, and its start and stop files; in a Try it only (blk_rt.h) */
+static void bot_tick(int ig, long t)
+{
+    static long at;
+    char s[200];
+    if (!blk_bot_dir()) return;
+    blk_bot_game(t, ig);
+    int ask = t < at || t - at >= 100;
+    if (ask) at = t;
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        if (!m->blk_key[0]) continue;
+        int on = running(m) != 0;
+        if (on != m->bot_on) {
+            m->bot_on = on;
+            if (on) snprintf(s, sizeof s, "START (%d s)", m->seconds);
+            else snprintf(s, sizeof s, "END (%s): %d shots, total %lld",
+                          m->end_why ? m->end_why : ig ? "time ran out" : "ball end", m->count, (long long)m->total);
+            blk_bot_log(t, m->blk_key, s);
+        }
+        if (!ask) continue;
+        if (blk_bot_asked(m->blk_key, "stop")) {
+            if (on) end_mode(m, "trigger file");
+            m->pending = NULL;                   /* earned by a shot, waiting for a mode of the game's to end */
+        }
+        if (!blk_bot_asked(m->blk_key, "start")) continue;
+        const char *no = on ? "it is running" : !ig || (balls_in_play && balls_in_play() <= 0) ? "no ball is in play" : NULL;
+        for (int j = 0; !no && j < npm; j++)
+            if (j != i && running(&pms[j])) { static char o[120]; snprintf(o, sizeof o, "%s is running", pms[j].blk_key[0] ? pms[j].blk_key : pms[j].name); no = o; }
+        if (!no && game_busy_for(m)) { static char g[120]; snprintf(g, sizeof g, "the game's %s is running", game_busy()); no = g; }
+        if (no) { snprintf(s, sizeof s, "not started: %s", no); blk_bot_log(t, m->blk_key, s); continue; }
+        m->pending = "trigger file"; m->pending_log = 0;
+        lg("\"%s\" start raised: the bot's file", m->name);
+    }
+}
+
 static void code14_frame(int ig)
 {
     long t = now_ms();
+    bot_tick(ig, t);
     ps_tick(t);                                  /* PAD-2133: saved progress written ~2 s after a change */
     int b = ig && balls_in_play ? balls_in_play() : 0;
     for (int i = 0; i < npm; i++) {
@@ -10135,6 +10173,7 @@ JMAPI void jm_blk_open(const char *key, int blocks, int vars, int timers)
     if (!m || m->blk.f || m->blk_no) return;
     m->blk_no = 1;                               /* once, whatever comes of it */
     if (nblk_said >= (int)(sizeof blk_said / sizeof *blk_said) || !blk_rt_open(&m->blk, key, blocks, vars, timers)) return;
+    snprintf(m->blk_key, sizeof m->blk_key, "%s", key);
     blk_said[nblk_said] = m->blk.f;
     __sync_synchronize();
     nblk_said++;

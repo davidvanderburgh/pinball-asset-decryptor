@@ -502,7 +502,7 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
         watch = BW.Watched()                       # PAD-2392: its blocks light up as they run
         self._bof_access_words(label, self.log)
         pad = BM.stage_try(label, self._bof_try_base(), watch=watch)
-        watch.mark(pad)
+        watch.mark(pad, self._bot_fast)
         emu = self.window.service("emulate_bof")
         if emu is None or not hasattr(emu, "launch_fun"):
             raise ValueError("the Emulate BoF tab is not in this app")

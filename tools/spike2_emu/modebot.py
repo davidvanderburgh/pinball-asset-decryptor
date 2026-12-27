@@ -28,7 +28,6 @@ import json
 import os
 import queue
 import random
-import re
 import signal
 import struct
 import sys
@@ -37,23 +36,20 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(1, os.path.dirname(HERE))
 
 import autoplay  # noqa: E402
 import balldrive  # noqa: E402
 import ballpath  # noqa: E402
 import shotmap  # noqa: E402
+from modebot_core import BEAT_S, LOG_EVERY_S, SLUG_RE, LogTail, read_commands, serve  # noqa: E402,F401
 
-LOG_RE = re.compile(r"^\s*(\d+) \[(.*?)\] ((?:START|END|not started).*)$")
 LOST_S = 8.0                    # game s with a ball in play and nothing moving: it is lost
 GHOST_S = 1.5                   # game s with more balls on the table than the game has out: the extra ones are not there
 START_AGAIN_S = 20.0            # Start did nothing (the attract show still loading): pressed again
 BALLS_S = 30.0                  # real seconds to wait for the trough to say it has every ball
-GAME_RE = re.compile(r"^\s*\d+ \[mode\] game: in_game (?:\d+ -> )?(\d+)")
-BEAT_S = 0.4                    # real seconds between two {"now": ...}
-LOG_EVERY_S = 0.1               # real seconds between looks at the mode log
 STUCK_S = 20.0                  # game seconds a flight may take before it is called done anyway
 FIRST_GAME_S = 2.0              # no ball anywhere for this long at the beginning: a game is started
-SLUG_RE = re.compile(r"^[a-z0-9_][a-z0-9_-]*$")
 
 
 class Clock:
@@ -81,39 +77,6 @@ def wall_plan(plan, game_now, speed, wall_now):
     out["balls"] = [dict(b, track=[[at(k[0])] + list(k[1:]) for k in b["track"]]) for b in plan["balls"]]
     out["flips"] = {n: [at(a), at(z)] for n, (a, z) in plan["flips"].items()}
     return out
-
-
-class LogTail:
-    """The mode log's starts, ends and refusals from here on. ``on`` = is a game being played, by the last line that
-    says so (None: none did yet)."""
-
-    def __init__(self, path):
-        self.path, self.rest, self.at, self.on = path, b"", 0, None
-        self.lines()                            # what was there already only says whether a game is on
-
-    def lines(self):
-        try:
-            with open(self.path, "rb") as f:
-                size = os.fstat(f.fileno()).st_size
-                if size < self.at:              # a new run's log
-                    self.at, self.rest, self.on = 0, b"", None
-                f.seek(self.at)
-                data = f.read()
-        except OSError:
-            return []
-        self.at += len(data)
-        parts = (self.rest + data).split(b"\n")
-        self.rest = parts.pop()
-        out = []
-        for raw in parts:
-            text = raw.decode("utf-8", "replace").rstrip("\r")
-            g = GAME_RE.match(text)
-            if g:
-                self.on = g.group(1) != "0"
-            m = LOG_RE.match(text)
-            if m:
-                out.append([int(m.group(1)), m.group(2), m.group(3)])
-        return out
 
 
 class Bot:
@@ -333,30 +296,6 @@ class Bot:
         elif not off and now - self.quiet >= autoplay.WAKE_S and (self.woke is None or now - self.woke >= autoplay.WAKE_S):
             self.woke = now
             self.d.wake()
-
-
-def read_commands(f, q):
-    for line in f:
-        q.put(line)
-    q.put(None)
-
-
-def serve(bot, commands, pump):
-    """Until ``quit`` or the end of the commands. ``pump(s)`` moves the balls on."""
-    while True:
-        try:
-            while True:
-                line = commands.get_nowait()
-                if line is None or line.strip() == "quit":
-                    return
-                try:
-                    bot.command(line)
-                except (ValueError, KeyError, LookupError, OSError) as e:
-                    bot.say({"error": str(e), "do": line.strip()})
-        except queue.Empty:
-            pass
-        bot.tick()
-        pump(0.01)
 
 
 def main():

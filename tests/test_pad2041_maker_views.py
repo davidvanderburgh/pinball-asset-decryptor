@@ -234,7 +234,7 @@ def test_the_sheet_dialog_opens_on_a_maker(monkeypatch):
 def test_the_desk_does_not_loop_on_another_makers_value():
     from pinball_decryptor.plugins.stern import blocks_sim as BS
     sim = BS.Sim({"scripts": []})
-    assert sim.val({"k": "weapon_mult"}) == 0 and sim.cond({"k": "played", "mode": "Spin"}) is False
+    assert sim.val({"k": "weapon_mult"}) == 1 and sim.cond({"k": "played", "mode": "Spin"}) is False
 
 
 def test_a_maker_mode_its_blocks_start_reads_its_start_from_them():

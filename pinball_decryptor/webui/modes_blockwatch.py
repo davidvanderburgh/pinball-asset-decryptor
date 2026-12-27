@@ -192,7 +192,7 @@ class BlockWatchMixin:
             self._say("Try it: %s plays, but its running blocks will not light up: it is too big to watch" % name)
         if not watched.modes:
             return
-        self._watch_other = {"page": page, "label": label, "watched": watched}
+        self._watch_other = {"page": page, "label": label, "watched": watched, "cmd": cmd}
         self._watch = BW.Watch(watched.modes)
         self._watch_gen += 1
         threading.Thread(target=self._watch_run, args=(self._watch_gen, cmd), daemon=True, name="modes-watch").start()

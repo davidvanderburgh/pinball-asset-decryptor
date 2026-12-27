@@ -162,6 +162,53 @@ public static class PadTime {
     public static float Now { get { return (float)BWatch.Clock(Time.unscaledTime); } }
 }
 
+// PAD-2579: for the bot that plays a mode (tools/replay/boardbot.py), in a Try it only (the emulator sets PAD_BLK_DIR):
+// what each run did goes in mode.log there, and a file <key>.start or <key>.stop there starts or stops that mode.
+static class PadBot {
+    internal static readonly string Dir = Set(Environment.GetEnvironmentVariable("PAD_BLK_DIR"));
+    static float at = -1f;
+    static int was = -1;
+    static string Set(string d) { return string.IsNullOrEmpty(d) ? null : d; }
+
+    static void Write(string title, string text) {
+        try {
+            System.IO.File.AppendAllText(System.IO.Path.Combine(Dir, "mode.log"),
+                                         (long)(PadTime.Now * 1000.0) + " [" + title + "] " + text + "\n");
+        } catch (Exception) { }
+    }
+
+    internal static void Log(CMode m, string text) {
+        if (Dir == null || m.Blk == null || string.IsNullOrEmpty(m.Blk.WKey)) return;
+        Write(m.Blk.WKey, text);
+    }
+
+    static bool Asked(CMode m, string what) {
+        string p = System.IO.Path.Combine(Dir, m.Blk.WKey + "." + what);
+        if (!System.IO.File.Exists(p)) return false;
+        System.IO.File.Delete(p);
+        return true;
+    }
+
+    internal static void Tick(PadRuntime c) {
+        if (at >= 0f && PadTime.Now >= at && PadTime.Now - at < 0.1f) return;
+        at = PadTime.Now;
+        int on = PadRuntime.Attract ? 0 : 1;
+        if (on != was) { Write("mode", "game: in_game " + (was > 0 ? 1 : 0) + " -> " + on); was = on; }
+        foreach (var m in c.All) {
+            if (m.Blk == null || string.IsNullOrEmpty(m.Blk.WKey)) continue;
+            if (Asked(m, "stop") && m.Running) c.Stop(m, "trigger file");
+            if (!Asked(m, "start")) continue;
+            string own = PadHold.Waits(m), no = null;
+            if (m.Running) no = "it is running";
+            else if (!c.Playing()) no = "no ball is in play";
+            else if (own != null) no = "the game's " + own + " is running";
+            else foreach (var x in c.All) if (x.Running) { no = (x.Blk != null && !string.IsNullOrEmpty(x.Blk.WKey) ? x.Blk.WKey : x.Name) + " is running"; break; }
+            if (no != null) Log(m, "not started: " + no);
+            else c.StartMode(m);
+        }
+    }
+}
+
 public static class Loader {
     public const string Version = "2";
     public static readonly string LogPath =
@@ -1364,6 +1411,7 @@ public class PadRuntime {
         PickByMode(m);
         if (m.Blk != null) { m.Title = m.Title0; m.K["music"] = m.Music0; }    // PAD-2039: a run starts with its own
         Loader.Log(m.Name + ": STARTED (" + (m.Seconds > 0 ? m.Seconds + " s" : "until the ball ends") + ")");
+        PadBot.Log(m, "START (" + m.Seconds + " s)");      // PAD-2579
         m.StartedAt = PadTime.Now;
         Mix.Started(this, m);                    // PAD-2367
         Sound(m, "sound_start");
@@ -1467,6 +1515,7 @@ public class PadRuntime {
             try { Blocks.Ended(m, why); } catch (Exception e) { Loader.Log(m.Name + ": blocks: " + e.Message); }
             bhost.Release(m);
         }
+        PadBot.Log(m, "END (" + (why ?? "completed") + "): " + m.Made + " shots, total " + m.Total);      // PAD-2579
         if (Boards.On != null) Boards.On.Result(m, won);      // PAD-2293: with its end blocks' points
         Types.Ran(m);                            // PAD-2367
         try {
@@ -1479,6 +1528,7 @@ public class PadRuntime {
 
     public void Frame() {
         float now = PadTime.Now;
+        if (PadBot.Dir != null) try { PadBot.Tick(this); } catch (Exception e) { Loader.Log("bot: " + e); }   // PAD-2579
         if (PadButtons.On) try { PadButtons.Tick(); } catch (Exception e) { Loader.Log("remote buttons: " + e); }   // PAD-2373
         try { PadPage.Tick(); } catch (Exception e) { Loader.Log("settings page: " + e); }   // PAD-2130
         try { Practice.Tick(this); } catch (Exception e) { Loader.Log("practice: " + e); }    // PAD-2132

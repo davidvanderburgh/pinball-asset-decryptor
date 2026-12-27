@@ -39,7 +39,7 @@ for a in "$W/apps/app" "$W/home/dev/app"; do
     for f in pfweb.py gpupick.py copylock.sh ensurebuild.sh playfield.py docker/boxctl.py docker/binfmt.sh; do
         echo x > "$t/spike2_emu/$f"
     done
-    echo x > "$t/rigboard.sh"; echo x > "$t/blkwatch_core.py"
+    echo x > "$t/rigboard.sh"; echo x > "$t/blkwatch_core.py"; echo x > "$t/modebot_core.py"
     for f in __init__.py core/__init__.py plugins/__init__.py plugins/ap/games.py \
              plugins/bof/pck.py plugins/cgc/mods.py; do echo x > "$p/$f"; done
     echo FROM > "$t/rigbox/Dockerfile"; echo x > "$t/rigbox/entrypoint.sh"

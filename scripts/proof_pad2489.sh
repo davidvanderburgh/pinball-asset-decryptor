@@ -134,7 +134,7 @@ boot
 opened=0
 for k in 1 2 3 4 5; do
     flip l on; flip r on; sleep 6; flip l off; flip r off; sleep 1.2
-    grep -a -i -q "settings page" "$(log_file)" && { opened=1; break; }
+    grep -a -i -q "settings page: OPEN\|page.*open" "$(log_file)" && { opened=1; break; }
     say "page not open yet (try $k)"; sleep 8
 done
 [ $opened = 1 ] || { say "FAIL: the settings page never opened"; tail -5 "$D/boot.out" | tee -a "$PROOF"; exit 3; }

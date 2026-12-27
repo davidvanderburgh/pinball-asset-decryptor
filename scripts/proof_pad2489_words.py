@@ -30,8 +30,10 @@ out = {}
 for g in sys.argv[2:]:
     if g.endswith(".json"):         # a Godot game's sounds are inside its program: its title file lists the callouts' paths
         port = json.load(open(g, encoding="utf-8"))
-        for v in (port.get("sound_paths") or {}).values():
+        for k, v in (port.get("sound_paths") or {}).items():
             if VOICE.search("/" + v):
+                if port.get("engine") == "unity" and "/" not in k:
+                    v = k               # the app names a Unity game's sounds by their clips
                 w = re.sub(r"([a-z])([A-Z])", r"\1 \2", os.path.splitext(os.path.basename(v))[0])
                 out[v.lower()] = (6000, " ".join(w.replace("_", " ").split()))
         continue
@@ -40,6 +42,7 @@ for g in sys.argv[2:]:
             rel = os.path.relpath(os.path.join(r, fn), g).replace("\\", "/")
             if fn.lower().endswith((".wav", ".ogg", ".mp3")) and VOICE.search("/" + rel):
                 w = " ".join(re.sub(r"([a-z])([A-Z])", r"\1 \2", os.path.splitext(fn)[0]).replace("_", " ").split())
+                w = "%s, recording number %s" % (rel.split("/")[-2], w) if w.isdigit() else w
                 out["/".join(rel.lower().split("/")[-3:])] = (int(secs(os.path.join(r, fn)) * 1000), w)
 with open(sys.argv[1], "w", encoding="utf-8", newline="\n") as f:
     for k in sorted(out):

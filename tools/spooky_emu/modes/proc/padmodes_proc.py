@@ -2508,9 +2508,10 @@ class CcLayer(object):
 
 
 class CcUnity(object):
-    """The words on Alice Cooper: texts of its Unity player's, in its one font, with a black copy behind each."""
+    """The words on Alice Cooper: texts of its Unity player's, in its one font, with black copies around each."""
     SIZE = 9
-    NAMES = ("pad_cap0_b", "pad_cap1_b", "pad_cap0", "pad_cap1")
+    EDGE = ((-2, -2), (2, -2), (-2, 2), (2, 2))
+    NAMES = tuple("pad_cap%d%s" % (i, e) for i in (0, 1) for e in ("_b0", "_b1", "_b2", "_b3", ""))
 
     def __init__(self, mode):
         self.tcp, self.up = unity_client(mode.game), None
@@ -2536,8 +2537,9 @@ class CcUnity(object):
             t = t.replace(u"'", u"\u2019").replace(u"\\", u"").replace(u"|", u"").replace(u"#", u"").encode("utf-8")
             t = t if sys.version_info[0] < 3 else t.decode("utf-8")
             cap, (cr, cg, cb) = "pad_cap%d" % i, [c / 255.0 for c in CC.RGB[look["color"]]]
-            self.tcp.append_text(cap + "_b", UNITY_W // 2 + 2, y + step * i + 2, UNITY_DEPTH - 49, t, self.SIZE, 0, 0, 0,
-                                 justify="center", layer=UNITY_LAYER)
+            for n, (dx, dy) in enumerate(self.EDGE):
+                self.tcp.append_text("%s_b%d" % (cap, n), UNITY_W // 2 + dx, y + step * i + dy, UNITY_DEPTH - 49, t,
+                                     self.SIZE, 0, 0, 0, justify="center", layer=UNITY_LAYER)
             self.tcp.append_text(cap, UNITY_W // 2, y + step * i, UNITY_DEPTH - 50, t, self.SIZE, cr, cg, cb,
                                  justify="center", layer=UNITY_LAYER)
 

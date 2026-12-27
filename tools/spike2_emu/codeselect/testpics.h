@@ -26,6 +26,12 @@ const char *testpics_hint(int k);
  * bytes apart).  An unknown k draws black. */
 void testpics_draw(int k, unsigned char *px, int stride, int w, int h);
 
+/* THE TEST CARD ENTRY'S PICTURE on the boot menu (Simon, 2026-12-27: "I want the blank
+ * area replaced with something less boring"): an old TV test card - grid, circle, colour
+ * bars, gray steps, fine lines - with a one-eyed monster over a city at sunset in the
+ * middle.  Drawn here, for any size, so it needs no file on the card. */
+void testpics_tile(unsigned char *px, int stride, int w, int h);
+
 /* What a test= file is, from its name: TF_PICTURE (.png), TF_ANIM (.gif),
  * TF_SOUND (.wav), TF_VIDEO (.padv, video.h), else TF_UNKNOWN. */
 enum { TF_UNKNOWN, TF_PICTURE, TF_ANIM, TF_SOUND, TF_VIDEO };

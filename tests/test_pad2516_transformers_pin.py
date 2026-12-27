@@ -132,11 +132,16 @@ def test_the_room_check_counts_what_each_sound_adds(tmp_path, monkeypatch):
     monkeypatch.setattr(E, "Card", _Card)
     free = [10_000]
     monkeypatch.setattr(R, "free_bytes", lambda reader: free[0])
+    old = [0]
+    monkeypatch.setattr(R, "_size_on_card", lambda reader, name: old[0])
     short, long_ = R.Sound(1, 0, "short.wav", 900, 24000), R.Sound(7, 0, "long.wav", 50_500, 24000)
     assert E.growth(_Card(), [short, long_, R.Sound(9, 0, "none.wav", 9999, 24000)]) == [(200_000, "long.wav")]
     assert R.check(card, "", [short]) == ""
     why = R.check(card, "", [short, long_])
     assert R.too_big(why) and "long.wav" in why and "short.wav" not in why
+    old[0] = 290_000                                    # an earlier project for PAD comes off first (PAD-2533)
+    assert R.check(card, "", [short, long_]) == ""
+    old[0] = 0
     free[0] = 300_000
     assert R.check(card, "", [short, long_]) == ""
 

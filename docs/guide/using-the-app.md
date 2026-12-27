@@ -812,6 +812,12 @@ countdown running. The tab's **?** explains each control.
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
+### Themes by date (Stern Spike 2 and Spike 3)
+
+- **Dress the machine for a holiday or a birthday.** On the Themes tab, tick Show by date on a theme and pick its first and last day. Then Write.
+- **It repeats every year.** The theme goes on at the first start inside its dates, and the usual look comes back at the first start after them. When two themes share a day, the one with fewer days shows.
+- **Pick another at the machine.** Change THEMES in the operator menu. Your pick stays until those dates are over.
+
 ### Quiet hours (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago Gaming, Pedretti)
 
 - **Turn the machine down at night.** On the Play Options tab, tick Quiet hours and pick a start time, an end time and a night volume. Then put it on the machine with your custom modes.

@@ -521,7 +521,8 @@ class CompareMixin:
                 said.append("%s came in with the scenes." % _n(out["with_scenes"], "picture"))
             for t in out["themes"]:
                 got = [_n(t[k], w) for k, w in (("scenes", "scene"), ("fonts", "font"), ("clips", "video")) if t[k]]
-                got += [w for k, w in (("look", "the video look"), ("music", "the music mode")) if t[k]]
+                got += [w for k, w in (("look", "the video look"), ("music", "the music mode"),
+                                        ("dates", "the dates")) if t[k]]
                 said.append("Theme %d (%s) now has this from theme %s of Project B: %s.%s" % (
                     t["n"], t["name"], t["from"], ", ".join(got) or "a new theme, like theme 1",
                     " %s could not be made exactly the same:\n%s" % (_n(len(t["left"]), "part"), "\n".join(

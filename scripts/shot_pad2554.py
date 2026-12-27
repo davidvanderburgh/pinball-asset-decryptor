@@ -32,7 +32,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     scratch = tempfile.mkdtemp(prefix="pad2554-")
     project = S._project(scratch, "GZ 1.15 Pro Extract")
-    slug = BM.new_blocks_mode(project, "RAMP RUSH", example="ramps")[0]
+    slug = BM.new_blocks_mode(project, opt("--name", "RAMP RUSH"), example="ramps")[0]
     proc, url = S._serve(repo, scratch, project)
     try:
         from playwright.sync_api import sync_playwright
@@ -55,9 +55,9 @@ def main():
                 if not opt("--" + name):
                     continue
                 with open(opt("--" + name), encoding="utf-8") as f:
-                    bot = json.load(f)
-                page.evaluate("""async (bot) => { const st = await import('/js/core/store.js');
-                    st.state.modes.bot = bot; const b = await import('/js/tabs/modes_bot.js'); b.openBot(); }""", bot)
+                    bot = dict(json.load(f), open=slug, slug=slug)
+                page.evaluate("""async (bot) => { const st = await import('/static/js/core/store.js');
+                    st.state.modes.bot = bot; const b = await import('/static/js/tabs/modes_bot.js'); b.openBot(); }""", bot)
                 time.sleep(1)
                 page.screenshot(path=os.path.join(out, "%s_bot-%s.png" % (prefix, name)))
                 page.keyboard.press("Escape")

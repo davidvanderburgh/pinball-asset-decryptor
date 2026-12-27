@@ -11617,8 +11617,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         spk_menu = _SpokenScoresMenu(log) if _spoken_on else None
         # PAD-2337: CAPTIONS, once there are words to show
         _cap_rows = _captions_rows(assets_dir, _cap_edits, params, (sound_mode_used, mode_own_used, mode_sound_used),
-                                   log, cancel=cancel, progress=lambda n, of: progress(
-                                       85 + n * 5 // max(of, 1), 100, "Timing the captions' words (%d of %d)..." % (n, of))
+                                   log, cancel=cancel, progress=progress and (lambda n, of: progress(
+                                       85 + n * 5 // max(of, 1), 100, "Timing the captions' words (%d of %d)..." % (n, of)))
                                    ) if _acc_on and _acc_captions else {}
         cap_menu = _CaptionsMenu(log) if _cap_rows else None
         look_menus = _caption_look_jobs(assets_dir, log) if _cap_rows else []        # PAD-2410: how they look

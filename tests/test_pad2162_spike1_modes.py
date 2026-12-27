@@ -103,7 +103,7 @@ def test_staging_grows_the_program_into_the_try_folder(tmp_path, modes_home, mon
         def card_program(path):
             return b"GAME", "got", M.load_port(GOT)["card_sha256"], False
 
-    def grow(mode_dir, port, elf, out, log=None, chain=None, checked=False):
+    def grow(mode_dir, port, elf, out, log=None, chain=None, checked=False, card=None):
         seen.update(mode_dir=mode_dir, elf=open(elf, "rb").read(), out=out)
 
     monkeypatch.setattr(mk, "_s1v", lambda: _S1V)

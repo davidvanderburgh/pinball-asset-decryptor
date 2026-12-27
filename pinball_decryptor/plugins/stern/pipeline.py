@@ -1555,6 +1555,7 @@ class Spike1WritePipeline(BasePipeline):
         # copy, not after minutes of it
         from . import spike1_video_modes as S1V
         from ...core.ext4_grow import Ext4GrowError
+        S1V.sync_words(self.original_path, self.assets_dir, log=self._log)      # PAD-2489
         try:
             vmode = S1V.plan(self.original_path, self.assets_dir)
         except S1V.Spike1VideoModeError as e:
@@ -1563,7 +1564,7 @@ class Spike1WritePipeline(BasePipeline):
             self._log("Video mode: %s goes into the game program (%s)"
                       % (vmode["slug"], vmode["title"]))
         if vmode and vmode.get("modes"):                  # PAD-2162
-            self._log("Custom modes: your modes for %s go into the game program" % vmode["modes"])
+            self._log("%s: yours for %s go into the game program" % (vmode["what"], vmode["modes"]))
         self._check_cancel()
 
         self._set_phase(1)  # Stage (diff vs baseline happens inside)

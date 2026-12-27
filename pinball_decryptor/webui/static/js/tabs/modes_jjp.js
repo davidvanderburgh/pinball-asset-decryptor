@@ -16,7 +16,7 @@
 
 import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, Twist, tip,
          call, mediaUrl, useEnter, copyText } from "../core/ui.js";
-import { Handicap, Difficulty, Coop, Competition, Practice, IdlePause, ColourBlind, SpokenScores, QuietHours } from "../core/title_options.js";
+import { Handicap, Difficulty, Coop, Competition, Practice, IdlePause, ColourBlind, SpokenScores, QuietHours, Captions } from "../core/title_options.js";
 import { KindTiles, EnterKey, NameField } from "./modes_new.js";
 import { NewScript, useModeProgram, keepFolds, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar,
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
@@ -381,6 +381,7 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   else if (m.kind === "idle_pause") input = html`<${IdlePause} value=${value} put=${(x) => set(key, x)} />`;   // PAD-2164
   else if (m.kind === "colour_blind") input = html`<${ColourBlind} value=${value} put=${(x) => set(key, x)} />`;
   else if (m.kind === "quiet_hours") input = html`<${QuietHours} value=${value} quiet=${m.quiet} put=${(x) => set(key, x)} />`;   // PAD-2488
+  else if (m.kind === "captions") input = html`<${Captions} value=${value} look=${m.look} put=${(x) => set(key, x)} />`;   // PAD-2489
   else if (m.kind === "spoken_scores") input = html`<${SpokenScores} value=${value} put=${(x) => set(key, x)} />`;
   else if (m.kind === "choice") input = html`<${Select} sm value=${value || ""} onChange=${(v) => set(key, v)}
       options=${[{ value: "", label: inherit ? `(every mode: ${word(inherit)})` : `(default: ${word(m.default)})` }].concat(m.choices.map((c) => ({ value: c, label: word(c) })))} />`;

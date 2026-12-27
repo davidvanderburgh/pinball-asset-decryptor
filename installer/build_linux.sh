@@ -226,6 +226,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_room" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_carry" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_undo" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike1_captions" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_early" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_card_size" \
     --hidden-import "pinball_decryptor.plugins.stern.sidx" \

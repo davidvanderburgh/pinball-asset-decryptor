@@ -52,10 +52,10 @@ class ParityMatrixTest(unittest.TestCase):
         self.assertEqual(self.rows["Replace Audio"]["WPC"], "")  # could apply: a gap
 
     def test_a_port_ticket_shows_in_its_cells(self):
-        with mock.patch.dict(parity.PORTS, {"Captions": [("PAD-1", ["Spooky"])]}):
+        with mock.patch.dict(parity.PORTS, {"Quiet hours": [("PAD-1", ["Spike 1"])]}):
             m = parity.matrix()
-        self.assertEqual({r["row"]: r["cells"] for r in m["rows"]}["Captions"]["Spooky"], "PAD-1")
-        self.assertIn(("Captions", "Spooky", "PAD-1"), parity.gaps(m))
+        self.assertEqual({r["row"]: r["cells"] for r in m["rows"]}["Quiet hours"]["Spike 1"], "PAD-1")
+        self.assertIn(("Quiet hours", "Spike 1", "PAD-1"), parity.gaps(m))
 
     def test_a_shipped_port_turns_its_cells_on(self):
         """A PORTS entry never hides a cell the code already has."""
@@ -114,7 +114,7 @@ EXPECTED = {
     "Fast multi-boot build and update": "AP,BoF,CGC,DP,JJP,PB,Spooky,Spike 1," + _S23,       # PAD-2408, PAD-2454, PAD-2524
     "My machines": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 1," + _S23,
     "Get the maker's newer code": "AP,BoF,CGC,DP,JJP,PB,Spooky,Spike 1," + _S23,       # PAD-2446, PAD-2449
-    "Captions": _S23,
+    "Captions": "AP,BoF,DP,JJP,PB,Spooky,Spike 1," + _S23,       # PAD-2489
     "Co-op play": _FORMS,
     "Handicap": _FORMS,
     "Remote buttons": "AP,BoF,CGC,DP,JJP,PB,Spooky," + _S23,       # PAD-2373

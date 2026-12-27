@@ -1,7 +1,8 @@
 // Replay a machine game (PAD-1786; Spike 3 PAD-1804, Spooky PAD-1806, AP, BoF, DP and PB PAD-2376): the card on
 // every maker's Emulate tab but Jersey Jack's (emulate_jjp.js has its own).  Python half: webui/emulate_replay.py
 // and emulate_replay_makers.py; the namespace's `mreplay` key drives it, and its `kind` says what the games boot
-// from: "card" (Stern), "usb" (Spooky: an update, logs from the USB stick) or "update".
+// from: "card" (Stern), "usb" (Spooky: an update, logs from the USB stick), "update", or "either" (Dutch Pinball: The Big Lebowski's
+// logs come from Grab logs, Alice's Adventures in Wonderland's on a USB stick; PAD-2543).
 
 import { html, Card, Button, Select, Note, InfoBadge, call } from "../core/ui.js";
 import { clock, ClipPart, LogSide, RunControls, speedText } from "./mreplay_shared.js";
@@ -17,10 +18,22 @@ const MR_TIP_SPOOKY = "Plays a game from your machine again in the emulator. Wit
   + "each game's switches go onto the USB stick when the game ends. Pick that stick's logs and a game: a free rig "
   + "boots the same update with the machine's settings and gets each switch at the moment it happened.";
 
+const MR_TIP_EITHER = "Plays a game from your machine again in the emulator. PAD's modes on the machine keep the "
+  + "switches of its last games. The Big Lebowski: Grab logs on the Network tab brings them back. Alice's "
+  + "Adventures in Wonderland: they go onto the USB stick in the machine when a game ends. Pick those logs and a "
+  + "game: a free rig boots the same version with the machine's settings and gets each switch at the moment it "
+  + "happened.";
+const PICK = { usb: ["Pick USB stick logs…", "Pick the pad_logs folder's info.txt from the machine's USB stick, or a zip of that folder."],
+  either: ["Pick logs…", "The Big Lebowski: pick the logs zip that Grab logs saved. Alice's Adventures in Wonderland: pick info.txt "
+    + "in the pad_logs folder on the machine's USB stick."],
+  zip: ["Pick logs zip…", "Pick the logs zip that Grab logs saved from the machine."] };
+
 export function MachineReplay({ s, ns = "emulate" }) {
   const r = s.mreplay || {};
   const usb = r.kind === "usb";            // the logs come on a USB stick (Spooky)
-  const update = usb || r.kind === "update";
+  const either = r.kind === "either";
+  const update = usb || either || r.kind === "update";
+  const pick = PICK[r.kind] || PICK.zip;
   const run = r.run;
   const clip = r.clip;                     // PAD-2469: Save a video
   const clipping = !!clip && (clip.state === "replay" || clip.state === "draw");
@@ -30,13 +43,12 @@ export function MachineReplay({ s, ns = "emulate" }) {
   const rep = r.report;
   const lv = rep ? null : r.live;          // the two logs so far, while the replay plays (PAD-1807)
   const go = (what, ...a) => call(`${ns}.${what}`, ...a);
-  const head = html`<span class="h2">Replay a machine game</span><${InfoBadge} text=${usb ? MR_TIP_SPOOKY : update ? MR_TIP_UPDATE : MR_TIP} />`;
+  const head = html`<span class="h2">Replay a machine game</span><${InfoBadge} text=${usb ? MR_TIP_SPOOKY : either ? MR_TIP_EITHER : update ? MR_TIP_UPDATE : MR_TIP} />`;
   return html`<${Card} head=${head} cls="emu-mreplay">
     <div class="stack">
       <div class="row">
         <${Button} size="sm" disabled=${live || r.busy} onClick=${() => go("mreplay_pick")}
-          title=${usb ? "Pick the pad_logs folder's info.txt from the machine's USB stick, or a zip of that folder."
-            : "Pick the logs zip that Grab logs saved from the machine."}>${usb ? "Pick USB stick logs…" : "Pick logs zip…"}<//>
+          title=${pick[1]}>${pick[0]}<//>
         <span class="small muted mono ell">${r.zip ? r.zip.split(/[\\/]/).pop() : "No logs picked"}</span>
       </div>
       ${games.length ? html`<div class="row">
@@ -45,14 +57,15 @@ export function MachineReplay({ s, ns = "emulate" }) {
           onChange=${(v) => go("mreplay_select", Number(v))} />
       </div>` : null}
       ${cards.length > 1 ? html`<div class="row">
-        <span class="small">${update ? "Update" : "Card"}</span>
+        <span class="small">${either ? "File" : update ? "Update" : "Card"}</span>
         <${Select} sm value=${r.card} options=${cards} disabled=${live}
           onChange=${(v) => go("mreplay_card", v)} />
       </div>` : null}
       ${r.why ? html`<span class="small muted">${r.why}</span>` : null}
       <div class="row">
         <${Button} kind="primary" size="sm" disabled=${live || !r.card || r.sel == null}
-          title=${update ? "Boots the update on a free rig and plays the machine's game back on it. Sound stays off."
+          title=${either ? "Boots the same game version on a free rig and plays the machine's game back on it. Sound stays off."
+            : update ? "Boots the update on a free rig and plays the machine's game back on it. Sound stays off."
             : "Boots the card on a free rig and plays the machine's game back on it. Sound stays off."}
           onClick=${() => go("mreplay_start")}>Start replay<//>
         <${Button} size="sm" disabled=${!live || clipping} onClick=${() => go("mreplay_stop")}

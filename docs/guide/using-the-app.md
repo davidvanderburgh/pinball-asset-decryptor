@@ -986,7 +986,7 @@ card image with every change since the extract, from every session.
 - **Twitch chat** (Network tab, Stern Spike 2 and Spike 3) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.
 - **Setting up Twitch chat:** type your channel's name and tick **Let chat vote**. No password is needed.
-  Set the machine's score feed to this computer and to send during the game, then Write the card. PAD must be open while you play.
+  Set the machine's score feed to this computer and to send during the game, then Write the card and keep PAD open while you play.
 - **What chat can pick:** your own modes, awards such as a ball save, and handicaps such as swapped flippers.
   Untick anything you don't want. The game's own modes and the extra ball are off by default.
 - **When chat votes:** a vote opens by itself every 90 seconds, or when you press **Start a vote now**.

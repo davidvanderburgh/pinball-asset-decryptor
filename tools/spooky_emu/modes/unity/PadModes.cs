@@ -510,6 +510,10 @@ public class PadRuntime {
         bhost = new BlocksHost(this);
         Blocks = new BPlayer(bhost, All.Cast<IBMode>());
         Coop.Ready();                                // PAD-2137: co-op's records
+        if (Cards.Chars.Count > 0) {                 // PAD-2496
+            charButtons = Words(Get(Title, "character_buttons", "")).Select(w => FindSwitch(w)).Where(n => n >= 0).ToList();
+            if (charButtons.Count != 3) Loader.Log("characters: this game's buttons for the list are not known; nobody picks one");
+        }
         Wiz = new Wizard(this);                      // PAD-2367: start_all and its board
         ModeSetting.Load(All, Title, Dir);           // PAD-2367: the modes' own rows, before anything saves the page
         try { Types.Load(this, Title, Dir); } catch (Exception e) { Loader.Log("game types: FAIL - " + e); }        // PAD-2367
@@ -951,6 +955,7 @@ public class PadRuntime {
             foreach (var a in m.StartAlso) a.Got = 0;
             m.Sides.Clear();
         }
+        Cards.NewGame();                         // PAD-2496
         if (Wiz != null) Wiz.NewGame();          // PAD-2367
         extraSeen = -1;
         PadLevels.SavedCheck("a game start");    // PAD-2133: before the saved values are read
@@ -961,7 +966,7 @@ public class PadRuntime {
     public void OnBallStart() {
         ballLive = true;
         ballAt = PadTime.Now;
-        validSeen = false;
+        validSeen = saveDone = false; validAt = 0f;
         mbSince = 0f; mbWas = false;
         lastRunning = null;
         extraSeen = -1;            // a new player's count, not an award
@@ -1302,6 +1307,7 @@ public class PadRuntime {
         if (ballLive && Feed.On != null) Feed.On.BallEnd();
         if (ballLive && Trace.On != null) Trace.On.BallEnd();
         if (ballLive && HasBlocks) Blocks.BallEnd();
+        BallCount();                             // PAD-2496
         ballLive = false;
         IdlePause.Release("the ball ended");     // PAD-2164: the game's timers back as they were
         selWant.Clear();                         // PAD-2493
@@ -1334,6 +1340,7 @@ public class PadRuntime {
     // The game is over: the ball's blocks end and every mode stops.
     void EndModes() {
         if (ballLive && HasBlocks) Blocks.BallEnd();
+        BallCount();                             // PAD-2496
         ballLive = false;
         IdlePause.Release("the game ended");     // PAD-2164
         selWant.Clear();                         // PAD-2493
@@ -1368,7 +1375,7 @@ public class PadRuntime {
         if (PadVideo.Any()) return;          // PAD-1675: the ball is held; the buttons are the video mode's
         BallAt(sw);                              // PAD-2367: a start waiting for a ball here
         float now = PadTime.Now;
-        if (!validSeen && IsPlayfield(sw)) { validSeen = true; GameEvent("valid_playfield"); }
+        if (!validSeen && IsPlayfield(sw)) { validSeen = true; validAt = now; GameEvent("valid_playfield"); }
         var ran = HasBlocks ? new HashSet<IBMode>(All.Where(x => x.Running).Cast<IBMode>()) : null;
         foreach (var m in All) {
             if (m.Running) {
@@ -1416,6 +1423,7 @@ public class PadRuntime {
         Mix.Started(this, m);                    // PAD-2367
         Sound(m, "sound_start");
         m.RunPlayer = Glue.Player();             // PAD-2293
+        Cards.Count("modes_started", m.RunPlayer, 1);    // PAD-2496
         m.MbServed = false; m.OneSince = 0f; m.Added = 0;
         try { Files.Music(this, m, true); Files.Show(this, m, true); } catch (Exception e) { Loader.Log(m.Name + ": files: " + e); }
         Coil(m, "coil_start");
@@ -1435,12 +1443,22 @@ public class PadRuntime {
         if (n <= 1 || m.HcOff) return n;
         int h, d;
         PadLevels.Of(Glue.Player(), out h, out d);
-        return PadLevels.Scale(n, h, d, true);
+        return Cards.Scale(PadLevels.Scale(n, h, d, true), Cards.Ability(Glue.Player()), true);
     }
 
     // m's clock, shots to finish and ball saves for the player up, from the values as written.
     void ApplyLevels(CMode m) {
         m.Seconds = m.Seconds0; m.Complete = m.Complete0; m.BallSave = m.BallSave0; m.MbSave = m.MbSave0;
+        LevelsOf(m);
+        var c = Cards.Of(Glue.Player());         // PAD-2496: then the player's character
+        if (c == null || c.Ability == "none") return;
+        if (!m.HcOff) { m.Seconds = Cards.Scale(m.Seconds, c.Ability, false); m.Complete = Cards.Scale(m.Complete, c.Ability, true); }
+        if (c.Ability == "mode_save") m.BallSave = Math.Max(Cards.Save, m.BallSave);
+        Loader.Log("\"" + m.Name + "\": " + c.Name + " (" + c.Ability + "): " + m.Seconds + " s, shots to finish " + m.Complete +
+                   ", ball save " + m.BallSave + " s");
+    }
+
+    void LevelsOf(CMode m) {
         if (!(PadLevels.HcOn || PadLevels.DfOn) || m.HcOff) return;
         int p = Glue.Player(), h, d;
         PadLevels.Of(p, out h, out d);
@@ -1452,6 +1470,55 @@ public class PadRuntime {
             PadLevels.DfNames[d] + ": " + m.Seconds + " s (" + m.Seconds0 + "), shots to finish " + m.Complete + " (" +
             m.Complete0 + "), starts " + Need(m) + " (" + m.StartCount + "), ball save " + m.BallSave + " s (" +
             m.BallSave0 + "), multiball save " + m.MbSave + " s (" + m.MbSave0 + ")");
+    }
+
+    // ------------------------------------------------------------------ PAD-2496: characters, and the game's own ball save
+    List<int> charButtons = new List<int>();
+    bool saveDone;                               // this ball's own save has had its change
+    float validAt;                               // when the ball first hit the playfield; 0 before
+
+    // the ball is over: how long it was in play, for the longest ball
+    void BallCount() {
+        if (ballLive && validSeen) Cards.Count("longest_ball", Glue.Player(), (long)(PadTime.Now - validAt));
+    }
+
+    // A player of a co-op or teams game picks a character at their first ball, while it waits to be launched. Launching it
+    // takes the one shown.
+    void PickCharacter() {
+        if (Cards.Chars.Count == 0 || Blocks == null) return;
+        if (Blocks.Menu != null) {
+            if (Blocks.Menu.Heads != null && validSeen) { Loader.Log("characters: the ball is in play"); Blocks.MenuPick(); }
+            return;
+        }
+        if (Coop.Game == 0 || validSeen || charButtons.Count != 3 || !Playing() || PadVideo.Any()) return;
+        int p = Glue.Player();
+        if (p < 0 || p > 3 || Cards.Of(p) != null || Glue.NumPlayers() < 2 || All.Any(m => m.Running && !m.Carried)) return;
+        var rows = Cards.Choices();
+        Loader.Log("characters: player " + (p + 1) + " picks from " + string.Join(", ", rows.Select(i => Cards.Chars[i].Name).ToArray()));
+        Blocks.ListOpen(null, "", rows.Select(i => Cards.Chars[i].Name).ToList(), SelectRgb,
+            charButtons.Select(n => Glue.SwitchName(n)).ToArray(), Cards.PickSeconds, false, at => {
+                Cards.Take(p, rows[at]);
+                Loader.Log("characters: player " + (p + 1) + " is " + Cards.Of(p).Name + " (" + Cards.Of(p).Ability + ")");
+            }, rows.Select(i => Cards.Head(p, i)).ToList());
+    }
+
+    // The game's own ball save, longer or shorter by the player's level and character, once a ball: when it runs; or,
+    // where the game gives none, started 2 s into the ball.
+    void OwnSave(float now) {
+        if (saveDone || !Playing() || Practice.Game != null) return;
+        int p = Glue.Player(), h, d;
+        PadLevels.Of(p, out h, out d);
+        int add = PadLevels.HcSave[h + 3] + (Cards.Ability(p) == "ball_save" ? Cards.Save : 0);
+        if (add == 0) { saveDone = validSeen; return; }
+        double left = Glue.BallSaveLeft();
+        if (All.Any(m => m.Running && m.BallSave > 0) || Blocks.Menu != null || (!validSeen && left <= 0)) return;
+        if (left <= 0 && (add < 0 || now - validAt < 2f)) return;
+        if (!validSeen && Cards.Chars.Count > 0 && Coop.Game != 0) return;       // a character still to be picked may change it
+        saveDone = true;
+        double to = Math.Max(0.0, Math.Max(0.0, left) + add);
+        Glue.BallSaveSet(to);
+        Loader.Log("ball save: player " + (p + 1) + "'s is " + to.ToString("0.0", CultureInfo.InvariantCulture) + " s, the game's own " +
+                   Math.Max(0.0, left).ToString("0.0", CultureInfo.InvariantCulture) + " s and " + PadLevels.Signed(add));
     }
 
     // PAD-1675: a video mode's play ended by itself, won or lost: the mode ends with it
@@ -1515,6 +1582,8 @@ public class PadRuntime {
             try { Blocks.Ended(m, why); } catch (Exception e) { Loader.Log(m.Name + ": blocks: " + e.Message); }
             bhost.Release(m);
         }
+        Cards.Count("mode_points", m.RunPlayer, m.Total);      // PAD-2496: with its end blocks' points
+        if (won) Cards.Count("modes_won", m.RunPlayer, 1);
         PadBot.Log(m, "END (" + (why ?? "completed") + "): " + m.Made + " shots, total " + m.Total);      // PAD-2579
         if (Boards.On != null) Boards.On.Result(m, won);      // PAD-2293: with its end blocks' points
         Types.Ran(m);                            // PAD-2367
@@ -1572,6 +1641,7 @@ public class PadRuntime {
             try { BallsTick(m, now); foreach (var g in m.Groups) LampsTick(m, g, now); } catch (Exception e) { Loader.Log(m.Name + ": " + e.Message); }
             if (m.Held && now >= m.HeldUntil) Unhold(m);
         }
+        try { PickCharacter(); OwnSave(now); } catch (Exception e) { Loader.Log("co-op: " + e); }      // PAD-2496
         if (selWant.Count > 0) PickFrom(-1);     // PAD-2493: earned by a score, an event or a mode of the game's
         if (bhost != null) {                     // PAD-2493: the mode list, with no mode made of blocks
             try { bhost.Tick(); Blocks.Paused = IdlePause.Held; if (HasBlocks) Blocks.Tick(); else Blocks.MenuTick(PadTime.Now); } catch (Exception e) { Loader.Log("blocks: " + e); }
@@ -1689,6 +1759,7 @@ public class PadRuntime {
 
     // ------------------------------------------------------------------ the game's scoring
     public long Score(long points) {
+        if (points > 0 && Cards.Ability(Glue.Player()) == "double_points") points *= Cards.Times;       // PAD-2496
         long before = Glue.PlayerScore();
         Glue.Award((points + Scale / 2) / Scale);
         return Glue.PlayerScore() - before;
@@ -1915,6 +1986,7 @@ public static class PadLevels {
         int cd;
         if (!ParseCoop(cv, out con, out cd)) Loader.Log("title.cfg coop = " + cv + ": want on, off, coop or teams; no co-op");
         CoOn = con; CoDef = Co = cd;
+        Cards.Load(k => PadRuntime.Get(title, k, ""), CoOn, Loader.Log);       // PAD-2496
         string pw = PadRuntime.Get(title, "competition", "").Trim().ToLowerInvariant();     // PAD-2131
         CpOn = pw == "on" || pw == "yes";
         Cp = CpGame = 0; CpWas = false;
@@ -3986,6 +4058,7 @@ public static class Coop {
             if (n >= 2) Show(res, "TEAM 1 " + a.ToString("N0", CultureInfo.InvariantCulture) + "  TEAM 2 " +
                              b.ToString("N0", CultureInfo.InvariantCulture), "", 10f);
         }
+        Cards.GameOver(sc, n, Loader.Log);       // PAD-2496: the awards wait for the result
     }
 
     static void Show(string title, string val, string foot, float secs) {
@@ -4003,12 +4076,16 @@ public static class Coop {
     }
 
     public static bool Up { get { return hideAt > 0f; } }   // its result or records on the screen
-    public static void Hide() { hideAt = -1f; try { if (panel != null) panel.Show(false); } catch (Exception) { } }
+    public static void Hide() { hideAt = -1f; Cards.Queue.Clear(); try { if (panel != null) panel.Show(false); } catch (Exception) { } }
 
     // once a frame: the player up's score, and the banner's time
     public static void Tick() {
         if (inGame && Game != 0 && Glue.HasPlayers()) See(Glue.Player(), Glue.PlayerScore());
-        if (hideAt > 0f && PadTime.Now >= hideAt) Hide();
+        if (hideAt <= 0f || PadTime.Now < hideAt) return;
+        if (inGame || Cards.Queue.Count == 0) { Hide(); return; }
+        var c = Cards.Queue[0];                  // PAD-2496: the next award
+        Cards.Queue.RemoveAt(0);
+        Show(c.Title, c.Who, c.Foot, Cards.Seconds);
     }
 
     // ---- online lines: online = <start|shot|won|end> <count> <n> [switch]

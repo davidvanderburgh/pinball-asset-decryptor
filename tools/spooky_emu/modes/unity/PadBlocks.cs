@@ -80,7 +80,7 @@ public class BHat { public string W; public int[] I = new int[0]; public List<Li
 public class BScript { public BHat Hat; public List<BStmt> Body; }
 
 public class BMenu { public int Hold, Sel, Secs, Rgb; public string Title; public List<string> Items; }   // PAD-2369
-public class BMenuOpen { public IBMode M; public int K, Sel; public double Until; public bool Held; public string[] Btn; public BMenu D; public Action<int> Done; }
+public class BMenuOpen { public List<string> Heads; public IBMode M; public int K, Sel; public double Until; public bool Held; public string[] Btn; public BMenu D; public Action<int> Done; }
 public class BMenuView { public string Title; public List<KeyValuePair<string, bool>> Rows; public int Rgb, Secs; }
 public class BGauge { public IBMode M; public int Pips, Rgb, Lit; }
 
@@ -1034,15 +1034,15 @@ public class BPlayer {
     }
 
     // PAD-2493: the list a start shot opens (starts_on = select). It is no mode's: K is -1, and done(place) gets the pick.
-    public void ListOpen(IBMode m, string title, List<string> items, int rgb, string[] btn, int secs, bool held, Action<int> done) {
-        Menu = new BMenuOpen { M = m, K = -1, D = new BMenu { Title = title, Items = items, Rgb = rgb, Secs = secs }, Btn = btn, Until = h.Now() + secs, Held = held, Done = done };
+    public void ListOpen(IBMode m, string title, List<string> items, int rgb, string[] btn, int secs, bool held, Action<int> done, List<string> heads = null) {
+        Menu = new BMenuOpen { Heads = heads, M = m, K = -1, D = new BMenu { Title = title, Items = items, Rgb = rgb, Secs = secs }, Btn = btn, Until = h.Now() + secs, Held = held, Done = done };
         if (held) { h.MenuHold(m, true); h.Flippers(); }
         h.Redraw();
     }
 
     public void ListClose(string why) {
         if (Menu == null || Menu.K >= 0) return;
-        h.Log("mode list: closed, nothing picked (" + why + ")");
+        h.Log((Menu.Heads != null ? "character list" : "mode list") + ": closed, nothing picked (" + why + ")");
         MenuEnd();
     }
 
@@ -1053,7 +1053,7 @@ public class BPlayer {
         h.Redraw();
     }
 
-    void MenuPick() {
+    public void MenuPick() {
         var mn = Menu;
         if (mn.K < 0) { MenuEnd(); mn.Done(mn.Sel); return; }
         var b = mn.M.Blocks;
@@ -1083,7 +1083,7 @@ public class BPlayer {
 
     public void MenuTick(double now) {
         if (Menu == null) return;
-        string what = Menu.K < 0 ? "mode list" : Menu.M.BName + ": menu " + (Menu.K + 1);
+        string what = Menu.Heads != null ? "character list" : Menu.K < 0 ? "mode list" : Menu.M.BName + ": menu " + (Menu.K + 1);
         if (h.VideoPlaying()) { h.Log(what + " closed: a video mode plays"); MenuEnd(); }
         else if (now >= Menu.Until) { h.Log(what + ": the menu's time ran out"); MenuPick(); }
     }
@@ -1093,7 +1093,7 @@ public class BPlayer {
         if (Menu == null) return null;
         var d = Menu.D;
         int n = d.Items.Count, top = Math.Max(0, Math.Min(Menu.Sel - BProgram.MenuRows / 2, n - BProgram.MenuRows));
-        var v = new BMenuView { Title = d.Title, Rgb = d.Rgb, Secs = (int)Math.Max(0, Math.Ceiling(Menu.Until - h.Now())), Rows = new List<KeyValuePair<string, bool>>() };
+        var v = new BMenuView { Title = Menu.Heads != null ? Menu.Heads[Menu.Sel] : d.Title, Rgb = d.Rgb, Secs = (int)Math.Max(0, Math.Ceiling(Menu.Until - h.Now())), Rows = new List<KeyValuePair<string, bool>>() };
         for (int i = top; i < Math.Min(n, top + BProgram.MenuRows); i++) v.Rows.Add(new KeyValuePair<string, bool>(d.Items[i], i == Menu.Sel));
         return v;
     }

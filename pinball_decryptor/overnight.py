@@ -26,6 +26,8 @@ log = logging.getLogger(__name__)
 FIRST_MS, EVERY_MS = 20 * 1000, 10 * 60 * 1000
 #: between two looks at the Multi-boot tab, which has no word for "it failed"
 PANEL_MS = 2000
+#: the room a maker's packed file needs, in times its size: its project, the build and what is unpacked on the way
+PACKED = 5
 #: how long after the end of a run its results may take
 RESULTS_MS = 10 * 1000
 
@@ -40,10 +42,19 @@ def unused(path, ext=None):
     return out
 
 
+def unused_folder(path):
+    """*path*, or the next free ``name (2)``."""
+    out, n = path, 2
+    while os.path.exists(out):
+        out = "%s (%d)" % (path, n)
+        n += 1
+    return out
+
+
 def card_stem(card):
     """A card's file name without its ending, ``.multi.raw`` counted as one."""
     name = os.path.basename(card)
-    for ext in (".multi.raw", ".raw", ".img"):
+    for ext in (".multi.raw", ".raw", ".img", ".multi.iso", ".iso", ".fun", ".pkg", ".upd", ".zip"):
         if name.lower().endswith(ext):
             return name[:-len(ext)]
     return name
@@ -72,6 +83,7 @@ class Run:
         self.waits = False                              # a run of ours ended, and its results are on their way
         self.raw = ""
         self.copy = ""                                  # the copy of a multi-boot card
+        self.note = ""                                  # what to do before the build goes on the machine
         self.new = []                                   # projects this run made, not an earlier night's
         self._left = {}                                 # project -> lines
         self._idle = 0
@@ -82,11 +94,16 @@ class Run:
         ws, t = job["workspace"], self.record
         if os.path.exists(ws) and ws not in t["made"]:
             raise UpdateRefused("There is already a project for the new version, and it was left alone: %s" % ws)
-        job["output"] = unused(job["output"])
+        made = job["output"]
+        if job.get("own_folder"):                       # the machine wants this very file name
+            made = unused_folder(os.path.dirname(job["output"]))
+            job["output"] = os.path.join(made, os.path.basename(job["output"]))
+        else:
+            made = job["output"] = unused(job["output"])
         if ws not in t["made"]:
             t["made"].append(ws)
             self.new.append(ws)
-        t["partial"].append(job["output"])
+        t["partial"].append(made)
         self.runner.save()
 
     def fresh_name(self, label):
@@ -316,7 +333,9 @@ class OvernightRunner:
             with open(row["card"], "rb") as fh:
                 size = os.path.getsize(row["card"])
                 held = sum(n for _o, n in sparse_card.allocated_ranges(fh, size))
-            big_download.need_room(os.path.dirname(os.path.abspath(row["project"] or row["card"])), 2 * held, size)
+            # an install ISO or update file is packed: its project alone is up to three times its size
+            need = (PACKED if row.get("shared_move") else 2) * held
+            big_download.need_room(os.path.dirname(os.path.abspath(row["project"] or row["card"])), need, size)
         except big_download.NoRoom as e:
             return str(e)
         except OSError as e:
@@ -349,16 +368,22 @@ class OvernightRunner:
         self._over()
 
     def _copy(self, run):
-        """A multi-boot card is updated in place, so that is done to a copy.  The machine's own card stays."""
+        """A multi-boot is updated in place, so that is done to a copy.  The machine's own file stays."""
         from .core import big_download, sparse_card
         svc, card = self._svc(), run.row["card"]
         label = "".join("-" if c in '<>:"/\\|?*' else c for c in run.row["newer"])
-        run.copy = dst = unused(os.path.join(os.path.dirname(card), "%s (%s).multi.raw" % (card_stem(card), label)),
-                                ".multi.raw")
-        run.record["partial"] += [dst, self._media(dst)]
+        stem = os.path.join(os.path.dirname(card), "%s (%s)" % (card_stem(card), label))
+        if run.row.get("shared_move"):                  # the machine's updater knows the file by its name
+            folder = unused_folder(stem)
+            run.copy = dst = os.path.join(folder, os.path.basename(card))
+            run.record["partial"].append(folder)
+        else:
+            run.copy = dst = unused(stem + ".multi.raw", ".multi.raw")
+            run.record["partial"] += [dst, self._media(dst)]
         self.save()
         cancel, post = svc._sg_cancel, self.app.window.ctx.loop.post
-        svc._sg_set(step="copy", pct=0, words="Copying the card, so the one the machine has stays as it is…")
+        svc._sg_set(step="copy", pct=0, words="Copying the %s, so the one the machine has stays as it is…"
+                    % ((run.row.get("noun") or "card") if run.row.get("shared_move") else "card"))
 
         class Stop(Exception):
             pass
@@ -377,14 +402,15 @@ class OvernightRunner:
         def work():
             why, stop = "", False
             try:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
                 sparse_card.sparse_copy(card, dst, progress=progress, cancel=check)
             except Stop:
                 stop = True
             except (OSError, big_download.NoRoom) as e:
-                why = "The card could not be copied: %s" % e
+                why = "%s could not be copied: %s" % (os.path.basename(card), e)
             except Exception as e:                      # noqa: BLE001
                 log.exception("copy of %s", card)
-                why = "The card could not be copied: %s" % e
+                why = "%s could not be copied: %s" % (os.path.basename(card), e)
             post(copied, why, stop)
 
         def copied(why, stop):
@@ -422,7 +448,9 @@ class OvernightRunner:
     def _start(self, run):
         from .core import project_file
         from .core.registry import get_manufacturer
+        from .core import executor
         app, win, row = self.app, self.app.window, run.row
+        executor.asks_nobody = True                     # a password prompt would wait until morning
         store = win.ctx.store
         self._shell = (store.get("shell", "view"), store.get("shell", "tab"))
         self.home.leave()
@@ -445,8 +473,9 @@ class OvernightRunner:
                 win.pick_manufacturer(mfr.key)
             if not run.copy:
                 win.extract_output_var.set(project)
-        # parity: PAD-2553, only Stern has eras and only its Spike 2 machines are built overnight so far
-        self.home.era(mfr, "spike2" if mfr.key == "stern" else "")
+        # parity: dispatch, only Stern cards have eras, each with its own pipeline
+        self.home.era(mfr, "" if mfr.key != "stern" else "spike3" if row.get("spike3")
+                      else "spike1" if row.get("spike1") else "spike2")
         return app._start_machine_update(row["id"], project, card, on_multi=run.multi_ended, raw=run.raw, quiet=run)
 
     def finished(self, success, summary, canceled):
@@ -473,7 +502,8 @@ class OvernightRunner:
         spare = [] if not run.copy or self._same(run.copy, build) else [run.copy, self._media(run.copy)]
         machines.set_ready(self.app._settings, row["id"], {
             "build": build, "workspaces": [w for w in t["made"] if os.path.isdir(w)], "raw": run.raw,
-            "words": row["newer"], "when": self.now(), "left": run.left_out(), "multi": bool(run.copy)})
+            "words": row["newer"], "when": self.now(), "left": run.left_out(), "multi": bool(run.copy),
+            "note": run.note})
         self.app._save_settings()
         rules.built(self.state, row["id"])
         line = rules.ready_line(row.get("name") or t["name"], row["newer"])
@@ -500,6 +530,8 @@ class OvernightRunner:
         self._over(spare)
 
     def _home_again(self):
+        from .core import executor
+        executor.asks_nobody = False
         panel = getattr(self.app.window, "_multiboot_panel", None)
         if panel is not None:
             panel.asks_nobody = False

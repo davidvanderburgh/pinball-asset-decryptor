@@ -5806,9 +5806,10 @@ class App:
             return False
         raw = os.path.normpath(raw)
         if layout is not None:
-            if card and self._file_is_multiboot(self._current_mfr, card):
-                return self._start_multiboot_update(card, raw, on_multi, self._current_mfr)
-            return self._start_file_update(project, card, raw, on_built)
+            # a night's copy has not been looked at by itself: the file it was made from has
+            if card and (bool(quiet.copy) if quiet is not None else self._file_is_multiboot(self._current_mfr, card)):
+                return self._start_multiboot_update(card, raw, on_multi, self._current_mfr, quiet=quiet)
+            return self._start_file_update(project, card, raw, on_built, quiet=quiet)
         if card and self._card_is_multiboot(card):
             return self._start_multiboot_update(card, raw, on_multi, quiet=quiet)
         try:
@@ -5848,7 +5849,7 @@ class App:
         self._run_update_jobs([job], raw, new_label, self._update_done(on_built))
         return True
 
-    def _start_file_update(self, project, card, raw, on_built):
+    def _start_file_update(self, project, card, raw, on_built, quiet=None):
         """:meth:`_start_machine_update` for the makers whose new version is a file the machine's own updater takes
         (PAD-2364): the same game and newer, then the same chain, question and answers."""
         from .core import game_update, mod_port, version_file
@@ -5856,6 +5857,8 @@ class App:
         try:
             old_label, new_label, version = version_file.check(mfr, project, card, raw)
         except game_update.UpdateRefused as e:
+            if quiet is not None:
+                raise
             messagebox.showwarning("Update", str(e))
             return False
         # a file that names no version still gets a folder of its own
@@ -5863,6 +5866,10 @@ class App:
             project, new_label if version else os.path.splitext(os.path.basename(raw))[0])
         job = version_file.port_jobs(mfr, project, [raw], os.path.dirname(os.path.abspath(project)), where)[0]
         job["project"] = project
+        if quiet is not None:
+            quiet.prepare(job)
+            self._run_update_jobs([job], raw, new_label, quiet.ended, quiet=quiet)
+            return True
         answer = messagebox.askyesnocancel(
             "Update to %s?" % new_label,
             "This machine's project:\n    %s\n\nis carried onto %s%s:\n    %s\n\nThe new version is extracted "
@@ -6146,15 +6153,19 @@ class App:
                         if what == "unchecked" else ""),
                 }.get(kind, "stays as it is: " + what)))
             if not jobs and not stock and quiet is not None:
-                ui(lambda: warn("Nothing on this card is updated: " + "; ".join(" ".join(s.split()) for s in lines),
-                                refused=True))
+                ui(lambda: warn("Nothing on this %s is updated: %s"
+                                % (thing, "; ".join(" ".join(s.split()) for s in lines)), refused=True))
                 return
+            if quiet is not None:
+                # what the owner would have read in the question: a build of this game that stays behind
+                quiet.more("", [s for s, (_i, kind, what) in zip(lines, plan) if what == "unchecked" or (
+                    kind == "keep" and not what.startswith(("another game", "already ", "a random card", "the full game")))])
             if not jobs and not stock:
                 ui(lambda: messagebox.showinfo("Update", "Nothing on this %s is updated:\n\n%s"
                                                % (thing, "\n".join(lines))))
                 return
             if backend is not None:
-                self._ask_file_multiboot(panel, card, raw, new_label, plan, names, lines, jobs, stock, on_done, ui)
+                self._ask_file_multiboot(panel, card, raw, new_label, plan, names, lines, jobs, stock, on_done, ui, quiet)
                 return
             first = any(i == 0 and kind in ("project", "stock") for i, kind, _w in plan)
             # a release laid out differently does not fit the card's partitions: that one is built again
@@ -6259,9 +6270,11 @@ class App:
             done_cb(success, *a, **k)
         return done
 
-    def _ask_file_multiboot(self, panel, card, raw, new_label, plan, names, lines, jobs, stock, on_done, ui):
+    def _ask_file_multiboot(self, panel, card, raw, new_label, plan, names, lines, jobs, stock, on_done, ui,
+                            quiet=None):
         """The rest of :meth:`_start_multiboot_update` for the makers whose multi-boot is an install ISO or an update
         file (worker thread): what stops it, the question, then the projects, the swaps and the new file."""
+        from .core import game_update
         from .webui.multiboot_core import row_paths
         backend = panel._backend
         thing = backend.out_noun
@@ -6275,6 +6288,10 @@ class App:
         gone = ["  %s: %s" % (names[i], p or "its file was not recorded")
                 for i, r in enumerate(panel._rows) if i in need - moved and not r.keep
                 for p in row_paths(r) if not p or not os.path.isfile(p)]
+        if gone and quiet is not None:
+            ui(lambda: quiet.fail("This update needs these games' own files, and they are not on this computer: %s"
+                                  % "; ".join(s.strip() for s in gone), refused=True))
+            return
         if gone:
             ui(lambda: messagebox.showwarning(
                 "Update", "This update needs these games' own files, and they are not on this computer:\n\n%s\n\nPut "
@@ -6286,7 +6303,15 @@ class App:
             how += ". It gets a new name with a new version number"
         first = ("\n\nInstall %s on the machine before this %s: the first game is the version installed there."
                  % (new_label, thing)) if backend.first_installed and 0 in moved else ""
-        if not self._ask_on_ui(
+        if quiet is not None:
+            try:
+                for job in jobs:
+                    quiet.prepare(job)
+            except game_update.UpdateRefused as e:
+                ui(lambda why=str(e): quiet.fail(why, refused=True))
+                return
+            quiet.note = first.strip()
+        elif not self._ask_on_ui(
                 "Update the multi-boot to %s?" % new_label,
                 "%s is a multi-boot. Its games:\n\n%s\n\nEach game keeps its place in the menu, its title, its picture "
                 "and its settings and high scores, and %s.%s\n\nStart?"
@@ -6294,18 +6319,36 @@ class App:
             return
 
         def refused(what):
+            if quiet is not None:
+                quiet.fail(what or getattr(panel, "_msg", "") or "The Multi-boot tab refused it")
+                return
             messagebox.showwarning(
                 "Update", "The multi-boot was not updated: %s\n\nNothing in it was written. The updated games are in the "
                 "Multi-boot tab's list; fix what it says there, then build it from the tab."
                 % (what or getattr(panel, "_msg", "") or "the Multi-boot tab refused it"))
 
         def finish(results):                            # UI thread
+            if quiet is None:
+                put_in(results)
+            elif not quiet.stopped(results):
+                from .core.build_queue import Answers
+                with compat.unattended(Answers()):
+                    put_in(results)
+                quiet.watch(panel)
+
+        def put_in(results):
             replaced = {i: j["output"] for j, st, _d in results if st == "ok" for i in j["rows"]}
             replaced.update((i, raw) for i in stock)
             failed = [names[i] for j, st, _d in results if st != "ok" for i in j["rows"]]
             if failed:
                 self.msg_queue.put(LogMsg("Not updated (see above): %s." % ", ".join(failed), "warning"))
+            if quiet is not None:
+                quiet.more("", ["%s is not updated: %s" % (names[i], detail or st)
+                                for j, st, detail in results if st != "ok" for i in j["rows"]])
             if not replaced:
+                if quiet is not None:
+                    quiet.fail("; ".join(detail for _j, _st, detail in results if detail),
+                               refused=all(st == "skipped" for _j, st, _d in results))
                 return
             for i, path in sorted(replaced.items()):
                 if not panel.replace_image(path, i):
@@ -6319,7 +6362,10 @@ class App:
             if not ok:
                 refused("")
 
-        if jobs:
+        if jobs and quiet is not None:
+            ui(lambda: quiet.fail("PAD was in use") if self.window._is_running()
+               else self._run_update_jobs(jobs, raw, new_label, finish, more=True, quiet=quiet))
+        elif jobs:
             ui(lambda: self._run_update_jobs(jobs, raw, new_label, finish, more=True))
         else:
             ui(lambda: finish([]))

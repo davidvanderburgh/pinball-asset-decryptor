@@ -2210,7 +2210,8 @@ HELP_CONTENT = {
     "Play Options Title": [
         ("What it's for", [
             "Ways to play that go on the machine with your custom modes: handicaps, custom mode difficulty, co-op, "
-            "competition games, practice, timers that wait, quiet hours, color blind inserts and spoken scores. Each game shows "
+            "competition games, practice, timers that wait, quiet hours, color blind inserts, spoken scores and captions. Each "
+            "game shows "
             "the ones it can do. All are off until you tick them.",
         ]),
         ("What the operator sees", [
@@ -2219,6 +2220,13 @@ HELP_CONTENT = {
             "On Stern Spike 1 and Chicago Gaming games a saved value lasts until you write the card again.",
             "Spooky's Rob Zombie, Jetsons and Domino's have no settings page. Their options stay as you set them here "
             "until you update the machine again.",
+        ]),
+        ("Captions", [
+            "Shows a callout's words on the game's screen while it plays. Off by default. You don't need a custom mode "
+            "for it.",
+            "The words come from **Transcribe** on the Audio tab. Transcribe the callouts first, then correct any word "
+            "that was heard wrong here.",
+            "A callout you replaced has no caption until it is transcribed again.",
         ]),
     ],
     # Simon (2026-12-14): the menu both flipper buttons open in attract (2026-12-16: renamed Start Menu)

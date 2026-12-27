@@ -192,3 +192,16 @@ def test_proc_files_travel_with_the_runtime():
               ("tools", "spooky_emu", "modes", "mkspkmodes.py")):
         with open(os.path.join(ROOT, *p), encoding="utf-8") as f:
             assert "padcaptions.py" in f.read(), p
+
+
+def test_every_maker_is_offered_what_its_runtime_can_draw():
+    """The app's gate and the title cards agree: a maker is offered captions when one of its titles can show them."""
+    from types import SimpleNamespace as NS
+    from pinball_decryptor.plugins import title_store
+    for key in captions.MODE_FILE_MAKERS + ("cgc", "pedretti"):
+        store = {"cgc": "cgm", "pedretti": "pgm"}.get(key, key)
+        labels = [f[:-5] for f in os.listdir(title_store.store(store).ports_dir()) if f.endswith(".json")]
+        assert labels, key
+        can = any(title_store.caption_parts(store, label) is not None for label in labels)
+        assert captions.offered(NS(key=key)) == can, key
+    assert not captions.offered(None)

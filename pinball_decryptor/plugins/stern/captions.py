@@ -160,12 +160,6 @@ def collect(project, edits=None, hosts=(), params=None):
     return rows, sorted(old)
 
 
-def offered(mfr):
-    """Whether the callouts' words can be shown on *mfr*'s picked era."""
-    # parity: the runtime that draws them (pad_mode_runtime.c) runs on Spike 2 and Spike 3
-    return getattr(mfr, "key", "") == "stern" and getattr(mfr, "current_era", "") in ("spike2", "spike3")
-
-
 def write_font(path):
     """The caption letters as the runtime's font set: this computer's bold sans, or Pillow's own face."""
     from . import gfx_set as G

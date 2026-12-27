@@ -15,6 +15,8 @@ import unicodedata
 from . import caption_words
 
 CFG_NAME = "captions.cfg"
+#: makers whose mode runtime draws the words from a title's mode folder (Stern goes by its era)
+MODE_FILE_MAKERS = ("jjp", "spooky", "pb", "bof", "ap", "dp")
 #: the runtime's limits (pad_mode_runtime.c CAP_WORDS, CAP_MAX and its file buffer; the last byte is the end mark)
 WORDS_MAX = 639
 LINES_MAX = 16384
@@ -27,6 +29,16 @@ _PLAIN = {"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u201c": 
           "\u2026": "...", "\u00a0": " ", "\u2032": "'", "\u2033": '"'}
 
 NO_WORDS = "Transcribe the callouts on the Audio tab first: no callout of this project has words yet."
+
+
+def offered(mfr):
+    """Whether *mfr*'s current platform can show a callout's words while it plays (PAD-2489)."""
+    key = getattr(mfr, "key", "") if mfr is not None else ""
+    if key == "stern":      # parity: dispatch, Stern goes by its era
+        # parity: SAM and Whitestar run from a ROM, there is no file to add a runtime to
+        return getattr(mfr, "current_era", "") in ("spike1", "spike2", "spike3")
+    # parity: Chicago Gaming's and Pedretti's mode runtime (tools/padvm/padrules.h) draws nothing on the display
+    return key in MODE_FILE_MAKERS
 
 
 def clean(text):

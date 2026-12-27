@@ -45,7 +45,8 @@ import shotmap  # noqa: E402
 
 LOG_RE = re.compile(r"^\s*(\d+) \[(.*?)\] ((?:START|END|not started).*)$")
 LOST_S = 8.0                    # game s with a ball in play and nothing moving: it is lost
-START_AGAIN_S = 10.0            # Start did nothing (the attract show still loading): pressed again
+GHOST_S = 1.5                   # game s with more balls on the table than the game has out: the extra ones are not there
+START_AGAIN_S = 20.0            # Start did nothing (the attract show still loading): pressed again
 BALLS_S = 30.0                  # real seconds to wait for the trough to say it has every ball
 GAME_RE = re.compile(r"^\s*\d+ \[mode\] game: in_game (?:\d+ -> )?(\d+)")
 BEAT_S = 0.4                    # real seconds between two {"now": ...}
@@ -134,6 +135,7 @@ class Bot:
         self.woke = self.asked = None
         self.games = 0
         self.lane_due = None
+        self.extra = None               # more balls on the table than the game has out since then
         self.still = None               # in play, and nothing has moved since then
         self._log_at = self._beat_at = 0.0
 
@@ -228,6 +230,7 @@ class Bot:
         if time.monotonic() - self._beat_at >= BEAT_S:
             self._beat_at = time.monotonic()
             self.say({"now": round(now, 2)})
+        self._tally(now)
         where = self._where()
         if where != self.ball:
             self.ball = where
@@ -239,6 +242,27 @@ class Bot:
             self._log_at = time.monotonic()
             for row in self.tail.lines():
                 self.say({"log": row})
+
+    def _tally(self, now):
+        """The game's count is the judge: the trough can read one less for a moment as a ball rolls home into it, and the
+        table takes that for a ball served."""
+        t = self.t
+        there = [b for b in t.balls if b.state != "gone"]
+        try:
+            n = len(there) - t.feed.in_play() - int(bool(t.feed.lane_made())) if t.feed is not None else 0
+        except Exception:                       # noqa: BLE001 - as _feed_has
+            n = 0
+        if n <= 0:
+            self.extra = None
+            return
+        if self.extra is None:
+            self.extra = now
+        if now - self.extra < GHOST_S:
+            return
+        for b in sorted((b for b in there if not t.busy(b.id)), key=lambda b: b.id, reverse=True)[:n]:
+            self.d.log("bot: %.1f s: ball %d is not there (%s)" % (now, b.id, b.state))
+            b.state, b.rest, b.track = "gone", None, None
+            t.changed, self.extra = True, None
 
     def _find(self, now, where):
         """The ball search: a ball that is in play, on no flipper and on its way nowhere is put back where it can be

@@ -231,7 +231,8 @@ class BotMixin:
             self._bot_wait(job, lambda: self._bot_live(slug) is not None, WATCH_WAIT_S,
                            "The game does not say what the mode is doing.", 0.2)
             from ..plugins.stern.blocks_sim import Sim
-            there = self._bot_ui(lambda: self._watch.modes[slug])
+            there, up = self._bot_ui(lambda: (self._watch.modes[slug], self._tryit_live_now()))
+            others = {log_title(m["program"], s): s for s, m in ((up or {}).get("watch") or {}).items() if s != slug}
             rep = MB.Report(program, hands.can, job["skill"], job["plays"])
             brain = MB.Brain(program, Sim(program), hands.can, job["skill"], seed=time.time_ns())
 
@@ -241,7 +242,7 @@ class BotMixin:
             self._bot_say(job, state="playing", report=rep.state())
             MR.Player(hands, brain, rep, lambda: self._bot_live(slug), slug, log_title(program, slug),
                       (there["vars"], there["timers"]), tell,
-                      lambda r: self._bot_say(job, report=r.state())).run()
+                      lambda r: self._bot_say(job, report=r.state()), others=others).run()
             state, text = "done", ""
         except MR.Stopped:
             state = "stopped"

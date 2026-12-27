@@ -278,6 +278,20 @@ def test_a_start_the_game_refuses_says_its_words(quick):
         pl.run()
 
 
+def test_another_of_the_users_modes_in_the_way_is_stopped(quick):
+    fake, pl, rep = player(mode_a(), 2, refuse="OTHER ONE is running")
+    pl.others = {"OTHER ONE": "other"}
+    do = fake._do
+
+    def stop(line):
+        if line == "stop other":
+            fake.refuse = ""
+        do(line)
+    fake._do = stop
+    pl.run()
+    assert rep.state()["plays"] == 2 and fake.said.count("stop other") == 1
+
+
 def test_the_game_going_away_and_stop_are_told_apart(quick):
     fake, pl, _r = player(mode_a())
     fake.over = True
@@ -462,8 +476,8 @@ def test_a_lost_ball_is_found_again(gz_tables, how):
     assert bot.ball == "play"
     assert run(600, lambda: bot.ball != "play")
     assert bot.ball == "rest"                               # the found one, or the next one the game serves
-    if how != "only on the table":
-        assert len(d.table.balls) == 1
+    run(100, lambda: False)
+    assert len(d.table.balls) == 1
 
 
 def test_a_shot_is_flown_or_pressed_by_its_name():

@@ -148,14 +148,16 @@ class Hands:
 class Player:
     """``live()`` = the running mode's own numbers (``block_watch.Watch.live[slug]``), ``names`` = its variables and
     timers in their order; ``title`` = the mode as the log calls it; ``tell(n, words)`` hears what goes on, and
-    ``played(report)`` each play as it ends."""
+    ``played(report)`` each play as it ends; ``others`` = {title: slug} of the modes that may be in the way."""
 
-    def __init__(self, hands, brain, report, live, slug, title, names=((), ()), tell=None, played=None, seed=None):
+    def __init__(self, hands, brain, report, live, slug, title, names=((), ()), tell=None, played=None, seed=None,
+                 others=None):
         self.h, self.brain, self.report, self.live = hands, brain, report, live
         self.slug, self.title, self.names = slug, title, names
         self.tell = tell or (lambda _n, _w: None)
         self.played = played or (lambda _r: None)
         self.rng = random.Random(seed)
+        self.others = others or {}
         self.ids = played_ids(brain.program)
 
     def _hits(self):
@@ -197,6 +199,9 @@ class Player:
                 return got[0], before
             no = self._log(NOT_RE)
             why = no[1].group(1) if no else why
+            other = self.others.get(why[:-len(" is running")]) if why.endswith(" is running") else None
+            if other:                                       # another of the maker's modes, started by a shot
+                self.h.tell("stop " + other)
             self.h.wait(1.0)
         raise BotError("The game did not start the mode%s" % (": " + why if why else "."))
 

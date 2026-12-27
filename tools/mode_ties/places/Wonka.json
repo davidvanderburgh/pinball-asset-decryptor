@@ -1,0 +1,90 @@
+{
+ "from": "tools/jjp_emu/routes/Wonka.json; switches from the running game",
+ "size": [300, 600],
+ "flippers": {
+  "left": {
+   "pivot": [101.6, 504.0],
+   "tip": [132.9, 520.3],
+   "up": [134.6, 490.4]
+  },
+  "right": {
+   "pivot": [204.4, 503.2],
+   "tip": [172.9, 520.2],
+   "up": [170.6, 489.9]
+  },
+  "upper_left": {
+   "pivot": [22.9, 307.7],
+   "tip": [31.1, 339.5],
+   "up": [57.4, 320.1]
+  },
+  "upper_right": {
+   "pivot": [248.8, 196.3],
+   "tip": [223.6, 220.8],
+   "up": [211.4, 192.4]
+  }
+ },
+ "switches": {
+  "switch_gobstopper_disc_home": [98, 242],
+  "switch_gobstopper_hole": [105, 258],
+  "switch_inlane_left_1": [40, 434],
+  "switch_inlane_left_2": [62, 435],
+  "switch_inlane_right": [243, 429],
+  "switch_jet_left": [20, 196],
+  "switch_jet_right": [84, 185],
+  "switch_jet_top": [69, 138],
+  "switch_lockup_gobstopper_1": [235, 362],
+  "switch_lockup_gobstopper_2": [211, 355],
+  "switch_lockup_gobstopper_3": [201, 352],
+  "switch_loop_center": [199, 85],
+  "switch_loop_left": [20, 79],
+  "switch_loop_right": [283, 81],
+  "switch_outlane_left": [21, 477],
+  "switch_outlane_right": [265, 457],
+  "switch_ramp_center_enter": [147, 81],
+  "switch_ramp_center_made": [8, 46],
+  "switch_ramp_left_enter": [119, 160],
+  "switch_ramp_left_made": [22, 161],
+  "switch_ramp_right_enter": [254, 237],
+  "switch_ramp_right_made": [263, 153],
+  "switch_shooter": [286, 531],
+  "switch_sling_left_hi": [76, 430],
+  "switch_sling_left_lo": [84, 455],
+  "switch_sling_right_hi": [227, 427],
+  "switch_sling_right_lo": [219, 451],
+  "switch_spinner": [241, 171],
+  "switch_target_bank_1": [220, 242],
+  "switch_target_bank_2": [214, 258],
+  "switch_target_bank_3": [208, 274],
+  "switch_target_captiveball": [129, 99],
+  "switch_target_factory": [247, 338],
+  "switch_target_gobstopper": [96, 238],
+  "switch_target_l_loop": [57, 276],
+  "switch_target_right_ramp": [207, 288],
+  "switch_target_tv": [181, 100],
+  "switch_target_ul_flipper": [21, 267],
+  "switch_trough_1": [249, 576],
+  "switch_trough_2": [231, 576],
+  "switch_trough_3": [214, 576],
+  "switch_trough_4": [196, 576],
+  "switch_trough_5": [179, 576],
+  "switch_trough_6": [161, 576],
+  "switch_trough_jam": [261, 576],
+  "switch_vuk_gobstopper": [271, 370],
+  "switch_vuk_tv": [258, 106]
+ },
+ "aim": {
+  "switch_loop_center": "left",
+  "switch_loop_left": "right",
+  "switch_loop_right": "left",
+  "switch_ramp_center_enter": "right",
+  "switch_ramp_center_made": "right",
+  "switch_ramp_left_enter": "right",
+  "switch_ramp_left_made": "right",
+  "switch_ramp_right_enter": "left",
+  "switch_ramp_right_made": "left",
+  "switch_target_l_loop": "right",
+  "switch_target_right_ramp": "left",
+  "switch_vuk_gobstopper": "left",
+  "switch_vuk_tv": "left"
+ }
+}

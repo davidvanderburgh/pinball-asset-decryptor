@@ -20,6 +20,7 @@ from ..core import block_watch as BW   # PAD-2392
 from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
+from ..core import shot_places as SP
 from ..plugins.bof import custom_modes as BM
 from . import emulate_bof_core as bof
 from ..plugins import mode_sounds as MSND, title_store
@@ -155,6 +156,8 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
         prog = BM.read_blocks(self._bof_label, self._bof_file)
         choices = BM.blocks_names(port, folder)
         choices["settings"] = BM.SM.setting_ids(BM.read_mode(self._bof_label, self._bof_file))   # PAD-2367
+        choices["playfield_rpc"] = "modes.bof_blocks_playfield"   # PAD-2574
+        choices["field_shots"] = SP.placed(port, BM.read_title(self._bof_label).get("shot_lamp", ""))
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
         choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(BM.list_modes(self._bof_label), lambda m: m["name"])
@@ -285,6 +288,13 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
     @rpc
     def bof_blocks_read_script(self, text):
         return MV.read_script(BM._jb(), text)
+
+    @rpc
+    def bof_blocks_playfield(self):
+        """PAD-2574: the Playfield page's field: the shots at their switches (these games place no lights)."""
+        label = self._bof_label
+        return MV.shot_playfield(BM.load_port(label) if label else None, BM.read_title(label).get("shot_lamp", "") if label else "",
+                                 "PAD doesn't know where this game's lights and switches sit, so pick its shots from the list.")
 
     @rpc
     def bof_blocks_save(self, fn, program):

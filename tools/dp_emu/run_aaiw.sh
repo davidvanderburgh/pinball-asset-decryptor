@@ -77,6 +77,10 @@ U=$(id -u "$DP_USER"); GID=$(id -g "$DP_USER")
 grep -q "^$DP_USER:" "$R/etc/passwd" || echo "$DP_USER:x:$U:$GID:$DP_USER:/opt:/bin/sh" >> "$R/etc/passwd"
 grep -q "^$DP_USER:" "$R/etc/group" || echo "$DP_USER:x:$GID:" >> "$R/etc/group"
 chown "$U:$GID" "$R/opt"
+if [ -n "${AAIW_SETTINGS:-}" ] && [ -d "$AAIW_SETTINGS" ]; then     # PAD-2543: a replay's machine settings
+    rm -rf "$R/opt/eeprom" && mkdir "$R/opt/eeprom" && cp -r "$AAIW_SETTINGS/." "$R/opt/eeprom/" \
+        && echo "run_aaiw.sh: the settings of $AAIW_SETTINGS"
+fi
 chown -R "$U:$GID" "$R/opt/eeprom"
 
 mkdir -p "$R/opt/.pad"
@@ -86,12 +90,22 @@ echo /opt/.pad/aaiwshim.so > "$R/etc/ld.so.preload"
 # Write puts beside the game (PADMODES_LIB: another build of it, a trace one).
 if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     python3 "$(dirname "$0")/modes/mkaaiwmodes.py" library "$PADMODES_DIR" "$R/opt/pad_rules.so" \
-        ${PADMODES_LIB:+--lib "$PADMODES_LIB"} || exit 3
+        --none ${PADMODES_LIB:+--lib "$PADMODES_LIB"} || exit 3
     chmod 755 "$R/opt/pad_rules.so"
     # PAD-2545: quiet hours go by this computer's time zone, as on the machine's start line.
     _tz="$(python3 "$(dirname "$0")/modes/mkaaiwmodes.py" zone "$PADMODES_DIR")"
     [ -n "$_tz" ] && ZONE_ENV="TZ=$_tz"
 fi
+# PAD-2543: a replay's clock, its files where the game sees them, and the number the replayed game's luck comes from.
+. "$DP_TOOLS/../replay/clock.sh"
+CLOCK_IN=/opt/.pad replay_clock "$DP_RIG" pinterface
+if [ -n "$CLOCK_SO" ]; then
+    chmod 666 "$DP_RIG/padspeed"
+    for f in padspeed padspeed.so; do
+        : > "$R/opt/.pad/$f" && mount --bind "$DP_RIG/$f" "$R/opt/.pad/$f" || exit 3
+    done
+fi
+SEED=$(head -c 24 "${PADMODES_DIR:-/nonexistent}/replay_seed" 2>/dev/null | tr -cd 0-9)
 mkfifo -m 666 "$R/tmp/pad_input"
 ln -s "$R/tmp/pad_input" "$DP_RIG/input"
 # The shim's log lives in the root's /opt/.pad, i.e. in the slot's own
@@ -169,8 +183,9 @@ fi
 setsid -f chroot --userspec="$U:$GID" "$R" /usr/bin/env -i \
     HOME=/opt PATH=/usr/bin:/bin:/usr/sbin:/sbin DISPLAY="$DISP" $AUDIO_ENV $WIN_ENV \
     DPEMU_FIFO=/tmp/pad_input DPEMU_LOG=/opt/.pad/rig.log DPEMU_LABEL="${PAD_LABEL:-PAD}" \
-    AAIW_CLOSED="$CLOSED" ${ZONE_ENV:+"$ZONE_ENV"} \
-    /bin/sh -c 'cd /opt && if [ -f pad_rules.so ]; then LD_PRELOAD=/opt/pad_rules.so ./pinterface; else ./pinterface; fi; echo "exit: $?" >> /opt/.pad/rig.log' \
+    AAIW_CLOSED="$CLOSED" PAD_CLOCK_PRE="$CLOCK_PRE" $CLOCK_ENV ${SEED:+PAD_REPLAY_SEED=$SEED} ${ZONE_ENV:+"$ZONE_ENV"} \
+    ${PAD_TRACE_SCORES:+PAD_TRACE_SCORES=$PAD_TRACE_SCORES} \
+    /bin/sh -c 'cd /opt && if [ -f pad_rules.so ]; then LD_PRELOAD=${PAD_CLOCK_PRE}/opt/pad_rules.so ./pinterface; else ./pinterface; fi; echo "exit: $?" >> /opt/.pad/rig.log' \
     < /dev/null > "$DP_RIG/game.out" 2>&1
 
 # Its windows mean it is up.

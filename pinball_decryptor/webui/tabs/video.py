@@ -840,6 +840,8 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
             self.video_search_var.set("")
             self.video_change_filter_var.set("All")
             self.video_hide_unused_var.set(False)
+            if self._m_filter:                              # one music mode's clips
+                self.set_mode_filter("")
             self._refresh_list()
         self._reselect([rel])
         self._load_track(rel)

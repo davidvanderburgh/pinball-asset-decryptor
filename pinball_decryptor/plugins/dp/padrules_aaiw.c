@@ -8,16 +8,18 @@
  * adds up the program's whole code first and does nothing when the sum is not the one it knows.
  *
  * The game runs each of its own rules as a thread that sleeps between steps, and its parts (lamps, coils, sounds) take a
- * lock of their own.  The rules run the same way: one thread of ours.  Only six calls are taken from the game:
- * SDL_RenderPresent, to draw the mode's panel on the game's own drawing thread, Mix_VolumeChunk, to play a mode's
- * sounds as loud as the game plays its own, Mix_LoadWAV and Mix_PlayChannel, for the captions (aaiw_captions.h), and
- * Mix_OpenAudio and ftdi_write_data (the board), for quiet hours.
+ * lock of their own.  The rules run the same way: one thread of ours.  Only these calls are taken from the game:
+ * SDL_RenderPresent, to draw the mode's panel on the game's own drawing thread; Mix_VolumeChunk, to play a mode's sounds
+ * as loud as the game plays its own; Mix_LoadWAV and Mix_PlayChannel, for the captions (aaiw_captions.h); Mix_OpenAudio,
+ * for quiet hours; std::random_device and rand, so a recorded game can be played again with the same luck (aaiw_trace.h,
+ * PAD-2543); and ftdi_write_data (the board), for quiet hours and for the coils the recorder notes.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <link.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +31,7 @@
 #include "aaiw_title.h"                  /* AAIW_*: the program's sum and places, the sound files by number */
 
 #define AW_LOG "/tmp/pad_vm/rules.log"
+#define AW_LOGS "/opt/pad_logs"           /* the input trace and what goes with it */
 #define AW_STEP 5                        /* ms between ticks */
 #define AW_GAP 250                       /* ms without a tick that is a pause */
 #define AW_NSW 96
@@ -72,6 +75,7 @@ static uint32_t aw_mono(void)
     return (uint32_t)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000);
 }
 
+static int aw_ready;                     /* 1 the rules run, so the panel may be drawn */
 static uint32_t aw_now;                  /* the rules' clock: stands still while the machine does */
 
 static int aw_state(void) { return *(volatile int32_t *)AW_AT(AAIW_STATE); }
@@ -82,6 +86,103 @@ static uint8_t *aw_me(void)
     struct shared *at = aw_game->list.at;
     int n = aw_up() + 1;
     return at && aw_game->list.end - at > n ? at[n].p : 0;
+}
+
+/* ------------------------------------------------------------------ the input trace -- */
+
+#include "aaiw_trace.h"
+
+static void at_say(const char *fmt, ...)
+{
+    char text[400], line[420];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof text, fmt, ap);
+    va_end(ap);
+    snprintf(line, sizeof line, "AAIW: %s", text);
+    aw_log(line);
+}
+
+static uint32_t aw_real(void)            /* a number from the system's own pool, as std::random_device gives */
+{
+    uint32_t v = 0;
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0 || read(fd, &v, sizeof v) != sizeof v) v = aw_mono() * 2654435761u;
+    if (fd >= 0) close(fd);
+    return v;
+}
+
+/* The place in the program that draws.  The rules draw through two helpers (a number between two others, one of a list);
+ * for those it is who called the helper, read where its frame keeps the return address. */
+static uint64_t aw_site(const void *ret, const uint8_t *sp)
+{
+    uint64_t at = (uint64_t)((const uint8_t *)ret - aw_base);
+    if (at >= AAIW_LUCK_RANGE && at < AAIW_LUCK_RANGE_END) memcpy(&at, sp + AAIW_LUCK_RANGE_RET, 8);
+    else if (at >= AAIW_LUCK_LIST && at < AAIW_LUCK_LIST_END) memcpy(&at, sp + AAIW_LUCK_LIST_RET, 8);
+    else return at;
+    return at - (uint64_t)(uintptr_t)aw_base;
+}
+
+static uint32_t aw_draw_luck(uint32_t real, const void *ret, const uint8_t *sp)
+{
+    uint64_t site;
+    if (!__atomic_load_n(&aw_ready, __ATOMIC_ACQUIRE) || (const uint8_t *)ret < aw_base ||
+        (const uint8_t *)ret >= aw_base + AAIW_CODE_END) return real;         /* a library's own draw */
+    site = aw_site(ret, sp);
+#ifdef AW_TRACE
+    if (AW_IN_GAME(aw_state())) at_say("luck at %llx", (unsigned long long)site);
+#endif
+    return at_luck(AW_IN_GAME(aw_state()), site, real);
+}
+
+/* std::random_device::_M_getval() */
+__attribute__((visibility("default"), noinline)) unsigned _ZNSt13random_device9_M_getvalEv(void *self)
+{
+    static unsigned (*next)(void *);
+    unsigned (*real)(void *) = __atomic_load_n(&next, __ATOMIC_RELAXED);
+    if (!real) {
+        *(void **)&real = dlsym(RTLD_NEXT, "_ZNSt13random_device9_M_getvalEv");
+        __atomic_store_n(&next, real, __ATOMIC_RELAXED);
+    }
+    return aw_draw_luck(real ? real(self) : aw_real(), __builtin_return_address(0),
+                        (const uint8_t *)__builtin_frame_address(0) + 16);
+}
+
+__attribute__((visibility("default"), noinline)) int rand(void)
+{
+    static int (*next)(void);
+    int (*real)(void) = __atomic_load_n(&next, __ATOMIC_RELAXED);
+    if (!real) {
+        *(void **)&real = dlsym(RTLD_NEXT, "rand");
+        __atomic_store_n(&next, real, __ATOMIC_RELAXED);
+    }
+    return (int)(aw_draw_luck(real ? (uint32_t)real() : aw_real(), __builtin_return_address(0),
+                              (const uint8_t *)__builtin_frame_address(0) + 16) & 0x7fffffff);
+}
+
+/* The coils that send a ball on or stand targets up again: the switches they move are the game's own doing, so a replay
+ * waits for its own game to fire the coil first.  The game asks its P-ROC over USB, whole bursts at a time (a word that
+ * says where and how many, then that many words, high byte first); a coil's own word says for how many ms, 0 is off. */
+#define AW_BURST 0x80000000u
+#define AW_BURST_INIT 0x801f1122u        /* the P-ROC's wake-up word, no burst */
+#define AW_COIL_SEL 3
+#define AW_COIL_AT 0x400
+
+static void aw_kicks(const unsigned char *buf, int size)
+{
+    static const struct { int coil; const char *name; } kicks[] = { AAIW_KICKS };
+    uint32_t w, left = 0, sel = 0, at = 0;
+    unsigned k;
+    for (; size >= 4; buf += 4, size -= 4) {
+        w = (uint32_t)buf[0] << 24 | (uint32_t)buf[1] << 16 | (uint32_t)buf[2] << 8 | buf[3];
+        if (!left) {
+            if (w & AW_BURST && w != AW_BURST_INIT) { left = w >> 20 & 0x7ff; sel = w >> 16 & 0xf; at = w & 0xffff; }
+            continue;
+        }
+        for (k = 0; sel == AW_COIL_SEL && w & 0xff && k < sizeof kicks / sizeof kicks[0]; k++)
+            if (at == AW_COIL_AT + 2u * (unsigned)kicks[k].coil) at_kick(kicks[k].name);
+        left--; at++;
+    }
 }
 
 /* ------------------------------------------------------------------ the lamps the rules own -- */
@@ -229,6 +330,7 @@ static void prh_say(const char *l)
 {
     char line[300];
     if (!strncmp(l, "[pad] ", 6)) l += 6;                    /* the core's own mark: one is enough */
+    at_line(l);
     snprintf(line, sizeof line, "AAIW: %s", l);
     aw_log(line);
 }
@@ -305,6 +407,7 @@ static int aw_load_data(void)
 static struct aw_panel { char title[80], line[40]; int where; } aw_show;
 static pthread_mutex_t aw_show_lock = PTHREAD_MUTEX_INITIALIZER;
 #define AW_AFTER 2500                    /* ms a mode's total stays when it is over */
+#define AW_NOTE 8000                     /* ms the word about the USB stick stays */
 
 static void aw_points(char *out, size_t size, uint32_t n)
 {
@@ -316,7 +419,7 @@ static void aw_points(char *out, size_t size, uint32_t n)
 static void aw_screen(void)
 {
     static struct aw_panel p;
-    static uint32_t until;
+    static uint32_t until, note;
     static int showing;
     const char *title;
     char points[24];
@@ -333,6 +436,12 @@ static void aw_screen(void)
         aw_points(points, sizeof points, PR.total);       /* the last shot's points in it */
         snprintf(p.line, sizeof p.line, "TOTAL %s", points);
         until = (aw_now + AW_AFTER) | 1;
+    } else if (!aw_in_game && __atomic_exchange_n(&at_stick_told, 0, __ATOMIC_ACQ_REL)) {
+        snprintf(p.title, sizeof p.title, "GAME RECORDINGS COPIED");
+        snprintf(p.line, sizeof p.line, "You can take the USB stick out");
+        p.where = PR_PANEL_BOTTOM;
+        note = (aw_now + AW_NOTE) | 1;
+    } else if (note && !aw_in_game && (int32_t)(aw_now - note) < 0) {
     } else if (p.where && (!aw_in_game || !until || (int32_t)(aw_now - until) >= 0))
         p.where = 0;
     showing = where != 0;
@@ -352,7 +461,6 @@ static struct {
     void *(*get_target)(void *);
     void (*drop_texture)(void *), (*drop_surface)(void *);
 } sdl;
-static int aw_ready;                     /* 1 the rules run, so the panel may be drawn */
 
 static int aw_sdl(void)
 {
@@ -481,6 +589,7 @@ __attribute__((visibility("default"))) int ftdi_write_data(void *ctx, const unsi
     int i, r;
     if (!next) *(void **)&next = dlsym(RTLD_NEXT, "ftdi_write_data");
     if (!next) return -1;
+    if (__atomic_load_n(&aw_ready, __ATOMIC_ACQUIRE)) aw_kicks(buf, size);      /* the recorder, PAD-2543 */
     for (i = 0; i + 4 <= size; i += 4) {
         uint32_t w = (uint32_t)buf[i] << 24 | (uint32_t)buf[i + 1] << 16 | (uint32_t)buf[i + 2] << 8 | buf[i + 3];
         if (!left) {
@@ -529,6 +638,38 @@ static int aw_closed(int n)
 }
 static void aw_seed(void) { int n; for (n = 0; n < aw_nsw(); n++) aw_sw_was[n] = (uint8_t)aw_closed(n); }
 
+/* The input trace has the switches as the P-ROC reads them (0 closed), by its own numbers.  A row the game does not use
+ * says number 0. */
+static void aw_trace_switches(void)
+{
+    int n;
+    for (n = 0; n < aw_nsw(); n++) {
+        const uint8_t *sw = aw_switches->at[n].p;
+        if (sw && *(const volatile int32_t *)(const void *)sw == n)
+            at_switch(n, *(const volatile int32_t *)(const void *)(sw + 0x38) == 0);
+    }
+}
+
+static void aw_trace(int st)
+{
+    struct at_now g;
+    int n;
+    memset(&g, 0, sizeof g);
+    g.in_game = AW_IN_GAME(st);
+    g.plunge = st == AW_ST_PLUNGE;
+    g.in_play = st == AW_ST_INGAME || st == AW_ST_WIZARD;
+    g.closing = st == AW_ST_BONUS || st == AW_ST_TILT;
+    g.up = aw_up() + 1;
+    g.ball = aw_game->ball;
+    if (g.in_game) {
+        struct shared *at = aw_game->list.at;
+        long have = at ? aw_game->list.end - at : 0;
+        for (n = 1; n <= 4 && n < have; n++)
+            if (at[n].p && !((uintptr_t)at[n].p & 7)) g.score[n - 1] = *(volatile uint64_t *)(void *)at[n].p;
+    }
+    at_tick(&g, aw_real);
+}
+
 static void aw_ball_over(void) { if (aw_live) { pr_ball_end(); aw_live = 0; } }
 
 #ifdef AW_TRACE
@@ -540,6 +681,10 @@ static void aw_dump(void)
         const uint8_t *sw = aw_switches->at[n].p;
         snprintf(line, sizeof line, "Switches %d id %d name %.60s w", n, sw ? *(const int *)(const void *)sw : -1,
                  sw ? *(const char *const *)(const void *)(sw + 8) : "-");
+        aw_log(line);
+        if (!sw) continue;
+        snprintf(line, sizeof line, "Reads %d id %d rest %d now %d", n, *(const int *)(const void *)sw,
+                 *(const int *)(const void *)(sw + 0x28), *(const int *)(const void *)(sw + 0x38));
         aw_log(line);
     }
     for (n = 0; n < AAIW_LAMPS; n++) {
@@ -571,6 +716,7 @@ static void aw_tick(void)
     last = t;
     if (gap > AW_GAP) { aw_seed(); gap = 1; }
     aw_now += gap;
+    aw_trace(st);
 #ifdef AW_TRACE
     {
         static int was[6] = {-1};
@@ -625,15 +771,17 @@ static int aw_up_and_running(void)
 
 static void *aw_run(void *unused)
 {
-    static const struct timespec step = {0, AW_STEP * 1000000}, second = {1, 0};
+    static const struct timespec step = {0, 1000000}, second = {1, 0};
+    uint32_t ticked = 0;
     (void)unused;
     do {
         while (!aw_up_and_running()) nanosleep(&second, 0);
         nanosleep(&second, 0);
     } while (!aw_up_and_running());
     __atomic_store_n(&aw_ready, 1, __ATOMIC_RELEASE);
-    for (;;) {
-        aw_tick();
+    for (;;) {                                               /* the trace's switches each ms, the rules each AW_STEP */
+        aw_trace_switches();
+        if (aw_mono() - ticked >= AW_STEP) { ticked = aw_mono(); aw_tick(); }
         nanosleep(&step, 0);
     }
     return 0;
@@ -699,6 +847,7 @@ __attribute__((constructor)) static void aw_init(void)
     *(void **)&aw_colour = AW_AT(AAIW_COLOUR);
     *(void **)&aw_mode = AW_AT(AAIW_MODE);
     *(void **)&aw_setting = AW_AT(AAIW_SETTING);
+    at_init(AW_LOGS, "aaiw " AAIW_VERSION, "/opt/eeprom", AW_LOG);
     if (pthread_create(&thread, 0, aw_run, 0)) { aw_log("AAIW: the modes could not be started"); return; }
     pthread_detach(thread);
 }

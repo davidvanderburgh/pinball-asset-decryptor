@@ -307,7 +307,7 @@ def captioned(moded, tmp_path, monkeypatch):
         seen.cards.append(str(card))
         return "CAPTIONS"
 
-    def build(md, doc, out, slug, title, game_elf=None, log=None, chain=None, rules=None):
+    def build(md, doc, out, slug, title, game_elf=None, log=None, chain=None, rules=None, feed=None):
         with open(game_elf, "rb") as f:
             raw = f.read()
         seen.builds.append((raw, rules))

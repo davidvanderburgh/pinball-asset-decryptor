@@ -25,6 +25,9 @@ The **?** in the top bar opens the tips for the tab you are on.
   it in the emulator, moving mods to a new game version). **Getting started**
   in the top bar brings it back, and a tick on the page
   opens it at every start.
+- **Find anything:** press Ctrl+K (Cmd+K on a Mac) or the magnifier at the
+  top right. Type a few words to go to a sound, video, picture, text line,
+  setting or action.
 - **To always see the names of the top bar's icons**, tick **Always show button
   names in the top bar** under **Appearance** in the gear menu. Off by default:
   a name slides out when you point at its icon. In a narrow window, names that
@@ -814,6 +817,12 @@ countdown running. The tab's **?** explains each control.
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
+### Themes by date (Stern Spike 2 and Spike 3)
+
+- **Dress the machine for a holiday or a birthday.** On the Themes tab, tick Show by date on a theme and pick its first and last day. Then Write.
+- **It repeats every year.** The theme goes on at the first start inside its dates, and the usual look comes back at the first start after them. When two themes share a day, the one with fewer days shows.
+- **Pick another at the machine.** Change THEMES in the operator menu. Your pick stays until those dates are over.
+
 ### Quiet hours (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago Gaming, Pedretti)
 
 - **Turn the machine down at night.** On the Play Options tab, tick Quiet hours and pick a start time, an end time and a night volume. Then put it on the machine with your custom modes.
@@ -925,13 +934,13 @@ card image with every change since the extract, from every session.
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
-- **Player names** (Phone page, every machine with **Score feed**): type up to four on the phone before a game.
+- **Player names** (Phone page, every machine with **Score feed** but Stern Spike 1): type up to four on the phone before a game.
   The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
 - **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.
-- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming): after a high score, the phone page offers to take a photo.
+- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming and Stern Spike 1): after a high score, the phone page offers to take a photo.
   The machine shows it beside the initials and the score between games. Remove any photo under **Champion photos** on the Phone page.
 - **Where champion photos are kept:** on this computer only. The machine shows them while PAD is open and the phone page is on.
-- **League night** (Network tab, machines with **Score feed**) runs a night for 2 or more players.
+- **League night** (Network tab, machines with **Score feed** but Stern Spike 1) runs a night for 2 or more players.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
 - **League night formats:** match play for points, everyone plays everyone, best score on each machine, knockout and pin-golf.

@@ -90,7 +90,7 @@ def _score_feed(mfr):
     """A machine's scores sent to the app's Network tab: a score_feed module
     in its plugin (Stern's goes through the mode runtime)."""
     if mfr.key == "stern":
-        return bool(mfr.capabilities.modes)
+        return bool(mfr.capabilities.modes or mfr.capabilities.spike1_modes)    # PAD-2575: Spike 1's, over USB serial
     from pinball_decryptor.plugins import proc_modes
     if mfr.key in proc_modes.MAKERS:            # American Pinball and Dutch Pinball share one
         return True
@@ -435,6 +435,7 @@ CORE_ROWS = [
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
+    ("Themes by date", _core("theme_dates")),            # PAD-2550 Stern Spike 2 and Spike 3
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3, PAD-2488 the mode-file makers, PAD-2545 Spike 1, CGC, Pedretti
     ("Play times and a PIN", _core("play_times")),     # PAD-2470 Stern Spike 2 and Spike 3
     ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first

@@ -377,6 +377,10 @@ class DefaultsTab(TabService):
     def on_show(self):
         self._sync_image()
 
+    def read_card(self):
+        """Find anything (PAD-2546) opened: the machine's settings are read as a visit to the tab would read them."""
+        self._sync_image()
+
     def reload_assets_tabs(self):
         """A mod-pack import / transfer wrote staged settings into the folder
         sidecar: put them into the form (Tk's reload_assets_tabs did)."""
@@ -661,6 +665,7 @@ class DefaultsTab(TabService):
             self._open_image()
             return
         self._apply_result(res)
+        self.window.finder.settings_read()
 
     def _apply_result(self, res):
         self._generic = None
@@ -1434,6 +1439,17 @@ class DefaultsTab(TabService):
                         r["label"].lower())
             return (r["label"].lower(), r["id"])
         return key
+
+    def reveal_setting(self, name):
+        """Find anything (PAD-2546): open this tab on one row of the all-settings list."""
+        listed = any(r["name"] == name for r in self._all_rows)
+        if not listed and not any(r.get("name") == name for r in self.get("form") or []):
+            return False
+        self.window.select_tab(self.ns)
+        if listed and not any(r["name"] == name for r in self.get("all") or []):
+            self._hidden_only.set(False)                    # its trace fills the list again
+        self.set(focus={"name": name, "all": listed, "n": (self.get("focus") or {}).get("n", 0) + 1})
+        return True
 
     def _fill_all(self):
         """(Re)build the all-settings list from the last load."""

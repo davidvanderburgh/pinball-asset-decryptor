@@ -29,6 +29,7 @@ import os
 import shutil
 import zipfile
 
+from ...core import theme_dates
 from . import scene_variants as SV
 
 KIND = "pad-theme"
@@ -228,6 +229,9 @@ def gather(project, n):
             if f:
                 files.append(dict(_ref(f), slot=rel))
         out["music"] = {"mode": m, "name": names_m[m - 1] if m - 1 < len(names_m) else "", "files": files}
+    dates = SV.dates_of(project, n)
+    if dates:                                           # PAD-2550 (only when set: an older saved theme is unchanged)
+        out["dates"] = dates
     return out
 
 
@@ -360,6 +364,10 @@ def check(project, path, into=0):
                 cs.append({"id": "music", "what": "music",
                            "mine": "music mode %d%s" % (m, " (%s)" % mine if mine else ""),
                            "theirs": theirs or "music mode %s" % man["music"].get("mode")})
+        mine, theirs = SV.dates_of(project, into), theme_dates.clean(man.get("dates"))
+        if mine and theirs and mine != theirs:
+            cs.append({"id": "dates", "what": "dates", "mine": theme_dates.text(mine),
+                       "theirs": theme_dates.text(theirs)})
     if into >= 2:
         # Simon (2026-12-16: "I changed a video, then loaded the old theme into the existing one - no questions were
         # asked"): what the theme has that the file does not - Replace takes it back to the file's (theme 1's),
@@ -445,6 +453,9 @@ def _extras(project, man, n):
     if not man.get("music") and SV.music_of(project, n):
         out.append({"id": "music-", "what": "music", "mine": "music mode %d" % SV.music_of(project, n),
                     "theirs": "none - as the Music Mode row"})
+    if not theme_dates.clean(man.get("dates")) and SV.dates_of(project, n):
+        out.append({"id": "dates-", "what": "dates", "mine": theme_dates.text(SV.dates_of(project, n)),
+                    "theirs": "none - only when it is picked"})
     return out
 
 
@@ -609,6 +620,13 @@ def load(project, path, into=0, answers=None):
                 done.append("music (music mode %d)" % m)
             else:
                 skipped.append("music: the project has no room for another music mode (8 at most)")
+    dates = theme_dates.clean(man.get("dates"))
+    if dates and n >= 2:
+        if SV.dates_of(project, n) not in (None, dates) and not ok("dates"):
+            skipped.append("dates")
+        else:
+            SV.set_dates(project, n, dates)
+            done.append("dates (%s)" % theme_dates.text(dates))
     if into >= 2:
         for c in _extras(project, man, n):
             cid = c["id"]
@@ -637,6 +655,8 @@ def load(project, path, into=0, answers=None):
                 SV.set_video_on(project, n, False)
             elif kind == "music-":
                 SV.set_music(project, n, 0)
+            elif kind == "dates-":
+                SV.set_dates(project, n, None)
             done.append("took away " + c["what"])
     return {"n": n, "name": name, "done": done, "skipped": skipped, "missing": missing(project, n)}
 

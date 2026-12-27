@@ -15,6 +15,7 @@ on the Images and Scenes tabs stay in step; this tab reads them and adds what ea
 """
 import logging
 import os
+from ...core import theme_dates
 from .base import TabService, rpc
 
 
@@ -56,6 +57,9 @@ class ThemesService(TabService):
                     scenes[int(k)] = scenes.get(int(k), 0) + 1
         music = SV.music_modes(project)
         themes = []
+        dates = {n: SV.dates_of(project, n) for n in range(2, len(names) + 1)}         # PAD-2550
+        dates = {n: d for n, d in dates.items() if d}
+        over = theme_dates.clashes(dates)
         for n, name in enumerate(names, 1):
             pictures = len(SV.set_pictures(project, n)) if n > 1 else 0
             own = cp.own_profile(project, "videos", SV.video_key(n))
@@ -74,6 +78,8 @@ class ThemesService(TabService):
                 "video_name": (look.label() if look is not None else (own.label() if own is not None else "")),
                 "video_shows": look is not None,
                 "music": m if 1 <= m <= len(music) else 0,
+                "dates": dates.get(n),
+                "dates_over": [names[k - 1] for k in over.get(n) or ()],    # worn instead of it on some of its days
             })
         edit = int(self.get("edit", 0) or 0)
         if edit > len(names):
@@ -318,6 +324,12 @@ class ThemesService(TabService):
         """Theme *n* plays music mode *m* (0: the Music Mode row decides, as without themes)."""
         from ...plugins.stern import scene_variants as SV
         return self._do(SV.set_music, int(n), int(m or 0))
+
+    @rpc
+    def set_dates(self, n, start, end):
+        """Theme *n* is worn by itself from *start* to *end* ("MM-DD") every year (PAD-2550; "": never)."""
+        from ...plugins.stern import scene_variants as SV
+        return self._do(SV.set_dates, int(n), {"from": start, "to": end} if start else None)
 
     @rpc
     def set_video(self, n, on):

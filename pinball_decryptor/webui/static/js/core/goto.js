@@ -15,6 +15,13 @@ const shown = (el) => !!(el && (el.offsetParent || el.getClientRects().length));
 export function goTo(where) {
   if (!where || !where.tab) return;
   openPlace(where.tab, where.sub);
+  if (where.sel) landOn(where);
+}
+
+/** The same on the tab that is open already. */
+export function goToSection(sel, ms) { landOn({ sel, ms }); }
+
+function landOn(where) {
   const start = Date.now();
   const look = () => {
     // Simon (2026-12-18): a start menu box changed by several rows flashes them all

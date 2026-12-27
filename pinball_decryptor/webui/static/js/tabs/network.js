@@ -100,7 +100,10 @@ function ScoreFeed({ s, n }) {
       <${Field} value=${s.feed_url} mono placeholder=${s.feed_placeholder} title=${s.feed_url_tip}
         bad=${s.feed_note_kind === "err"} onChange=${() => {}} onCommit=${(v) => call("modes.set_score_feed", true, v)} /></div>` : null}
     <${Said} text=${s.feed_note} kind=${s.feed_note_kind} />
-    ${s.feed_on ? html`<div class="net-live">
+    ${s.feed_on && s.feed_serial ? html`<div class="row"><${Button} work title=${s.feed_relay_tip}
+      disabled=${s.feed_note_kind === "err"} onClick=${() => call("modes.save_score_relay")}>Save the relay program…<//>
+      <span class="small muted">For the board or computer beside the machine, with the wiring in its README</span></div>` : null}
+    ${s.feed_on && !s.feed_serial ? html`<div class="net-live">
       <${Check} checked=${s.feed_live} wrap label=${s.feed_live_label} title=${s.feed_live_tip}
         onChange=${(v) => call("modes.set_score_feed_live", v)} />
       <${Said} text=${s.feed_live_note} kind="" />
@@ -109,7 +112,7 @@ function ScoreFeed({ s, n }) {
         <span class="small muted">A page for OBS or a second screen that shows the game live</span></div>` : null}
     </div>` : null}
     <${FeedContract} c=${s.feed_contract} />
-    ${s.feed_modes ? null : html`<${Ways} n=${n || {}} panel="score_feed" />`}
+    ${s.feed_modes || s.feed_serial ? null : html`<${Ways} n=${n || {}} panel="score_feed" />`}
   <//>`;
 }
 
@@ -395,7 +398,7 @@ const byInstall = (n) => ["jjp", "pb", "bof", "spooky", "ap", "dp", "cgc"].inclu
 const isCgc = (n) => n.maker === "cgc";
 
 function RemoteAccessJjp({ n }) {
-  return html`<${Card} cls="net-opt" title="Remote access">
+  return html`<${Card} cls="net-opt goto-net-remote" title="Remote access">
     <p class="net-does">${isCgc(n)
       ? "Lets PAD send your changes to the machine over your home network, without making an installer card each time. "
         + "Set it up once: turn it on below, build on the Write tab, and install that build on the machine. There is "
@@ -413,7 +416,7 @@ function RemoteAccess({ n }) {
   const opts = cards.length ? cards.map((c) => ({ value: c.device, label: c.display }))
     : [{ value: "", label: n.cards_state === "detecting" ? "Looking for cards…" : "No card found" }];
   const busy = n.setup_busy || n.running;
-  return html`<${Card} cls="net-opt" title="Remote access">
+  return html`<${Card} cls="net-opt goto-net-remote" title="Remote access">
     <p class="net-does">Lets PAD send your changes to the machine over your home network, without taking the SD
       card out again. Set it up once: put the machine's SD card in this computer's card reader and press the button.
       There is nothing to type: PAD keeps its own key on this computer.</p>
@@ -502,7 +505,7 @@ function WifiStartup({ n }) {
       <td class=${r[2] ? "mono" : ""}>${r[1]}</td></tr>`)}
       ${now ? html`<tr><th scope="row">The card you picked has</th><td class="mono">${now}</td></tr>` : null}
     </tbody></table>`;
-  return html`<${Card} cls="net-opt" title="Wi-Fi">
+  return html`<${Card} cls="net-opt goto-net-wifi" title="Wi-Fi">
     <p class="net-does">Makes the machine join your Wi-Fi at the first try, and on 5 GHz if it has an AC1200,
       AC600 or AX900 adapter.</p>
     ${!n.wifi_supported ? html`<${Note}>${n.wifi_reason}<//>` : null}
@@ -582,7 +585,7 @@ function ServiceButtons({ n }) {
 
 // PAD-2513: a Chicago Gaming machine has the buttons but no screen view
 function MachineButtons({ n }) {
-  return html`<${Card} cls="net-opt" title="Service buttons">
+  return html`<${Card} cls="net-opt goto-net-service" title="Service buttons">
     <p class="net-does">Press the machine's coin-door service buttons from here. They work only while the coin door
       is open, as the real ones do. That is also when the machine's coil power is off.</p>
     <${ServiceButtons} n=${n} />
@@ -598,7 +601,7 @@ const takesMore = (n) => !!n.buttons_runtime;
 function MachineScreen({ n }) {
   const busy = n.running || n.checking || n.scanning || n.screen_busy;
   const token = encodeURIComponent(new URLSearchParams(location.search).get("t") || "");
-  return html`<${Card} cls="net-opt" title="Machine screen">
+  return html`<${Card} cls="net-opt goto-net-screen" title="Machine screen">
     <p class="net-does">See what your machine's own screen shows right now, from here. It only reads the screen:
       the game keeps running and nothing on the machine is changed. It needs remote access on the machine.</p>
     <div class="row">
@@ -637,7 +640,7 @@ function MachineScreen({ n }) {
 // the machine's screen)
 function RemoteButtonsOption({ n }) {
   const cgc = isCgc(n) || takesMore(n);                  // on with an install only
-  return html`<${Card} cls="net-opt" title=${cgc ? "Remote buttons in the installs you build" : "Remote buttons on the cards you write"}>
+  return html`<${Card} cls="net-opt goto-net-buttons" title=${cgc ? "Remote buttons in the installs you build" : "Remote buttons on the cards you write"}>
     <p class="net-does">${takesMore(n)
       ? "Lets you press " + RUNTIME_BUTTONS + " from this computer. They go on with the next install you build or send. "
         + "Remote access has to be on as well: the presses travel over it. " + n.buttons_door + " Off by default."
@@ -729,7 +732,7 @@ function MachineCare({ n }) {
   const cgc = isCgc(n);
   const plain = jjp || cgc;                 // no mode log or one game without PAD's modes
   const records = n.maker === "stern" || TRACE_MAKERS.includes(n.maker);
-  return html`<${Card} cls="net-opt" title="Machine care">
+  return html`<${Card} cls="net-opt goto-net-care" title="Machine care">
     <p class="net-does">${cgc
       ? "Look after your machine from here, over remote access: see how it is doing, collect its logs for a problem report, or restart it."
       : `Look after your machine from here, over remote access: see how it is doing, collect its
@@ -784,7 +787,7 @@ function MachineCare({ n }) {
 // PAD-2292: the phone page (webui/phone_host.py): a code to scan, and what the page needs to be of use
 function PhonePage({ n, s }) {
   const p = n.phone || {};
-  return html`<${Card} cls="net-opt" title="Phone page">
+  return html`<${Card} cls="net-opt goto-net-phone" title="Phone page">
       <p class="net-does">Scan a code with your phone and it shows this machine. The page comes from this computer, so it
         works while PAD is open and the phone is on the same network.</p>
       <${Check} checked=${!!p.on} wrap label="Turn on the phone page" onChange=${(v) => call("network.phone_set", v)}
@@ -819,7 +822,7 @@ function PhonePage({ n, s }) {
 function ChampionPhotos({ n, on }) {
   const list = n.champions || [];
   if (!on && !list.length) return null;
-  return html`<${Card} cls="net-opt" title="Champion photos">
+  return html`<${Card} cls="net-opt goto-net-photos" title="Champion photos">
       <p class="net-does">After a high score, the phone page offers to take a photo. The machine shows it beside the initials
         and the score between games, while PAD is open and the phone page is on.</p>
       ${list.length ? html`<ul class="champ-list">${list.map((c) => html`<li key=${c.id}>
@@ -837,7 +840,7 @@ function ChampionPhotos({ n, on }) {
 
 function PhoneNeeds({ n, s, p }) {
   const parts = p.parts || {};
-  return html`<${Card} cls="net-opt" title="What the page shows">
+  return html`<${Card} cls="net-opt goto-net-shows" title="What the page shows">
     <div class="lbl">Scores</div>
     <p class="net-does">The machine sends its scores to this computer during a game, and the page shows them.</p>
     <${ScoresHere} n=${n} s=${s} p=${p} off="Turn on the phone page first."
@@ -876,7 +879,9 @@ const CGC_DOES = {
 };
 const SETTINGS = ["feed", "lights", "wifi"];          // saved and put on with the card; the rest is done over the network
 
-const settingsSub = (s) => s.feed_modes
+const S1_DOES = { feed: "Sends every game's scores to a server of yours, through a USB serial adapter." };
+
+const settingsSub = (s, n) => n.spike1 ? "Saved with this project and put on the card when you write it" : s.feed_modes
   ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
   : "What the machine does on your network by itself. Saved with this project and put on the card when you write it";
 const remoteSub = (n) => byInstall(n)
@@ -909,24 +914,24 @@ function Overview({ n, s }) {
   const remote = subs.filter((x) => !SETTINGS.includes(x.key));
   const group = (title, sub, list) => list.length ? html`<section class="net-group" aria-label=${title}>
     <div class="net-group-hd"><b>${title}</b><span class="muted small">${sub}</span></div>
-    <${SubTiles} tab="network" subs=${list} does=${isCgc(n) ? CGC_DOES : SUB_DOES} />
+    <${SubTiles} tab="network" subs=${list} does=${n.spike1 ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
   </section>` : null;
   return html`
-    ${n.offered === false ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
-    ${group("Network settings", settingsSub(s), settings)}
+    ${n.offered === false && !n.spike1 ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
+    ${group("Network settings", settingsSub(s, n), settings)}
     ${group("Remote access", remoteSub(n), remote)}`;
 }
 
 function FeedPage({ n, s }) {
   const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
   if (!feed) {
-    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title="Score feed and Online co-op">
+    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title=${n.spike1 ? "Score feed" : "Score feed and Online co-op"}>
       <${Note}>${n.online_missing}<//>
       ${n.online_reading && s.reading && s.reading.state === "reading"
         ? html`<${Progress} pct=${s.reading.pct || 0} />` : null}
     <//>` : null;
   }
-  if (isCgc(n)) return html`<${ScoreFeed} s=${s} n=${n} />`;
+  if (isCgc(n) || n.spike1) return html`<${ScoreFeed} s=${s} n=${n} />`;
   return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /></div>
     ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
 }

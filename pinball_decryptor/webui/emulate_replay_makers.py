@@ -31,6 +31,15 @@ def modes_of(maker):
     return proc_modes.maker(maker)
 
 
+WITH_MODES = "Runs the modes from your last Try it on the Modes tab."
+NO_MODES = "Runs PAD's mode runtime without your modes. Use Try it on the Modes tab first to compare the modes too."
+
+
+def _no_modes(game):
+    return MRP.ReplayError("this PAD has no modes for %s %s, so it cannot play its games again. A newer PAD may."
+                           % (play_stats.title_name(game.title), game.version))
+
+
 def _records(cfg):
     """Whether the staged runtime with the title file *cfg* writes the games down (one of an older PAD does not)."""
     try:
@@ -40,21 +49,44 @@ def _records(cfg):
         return False
 
 
+def _alice_stage(game, dest, try_base):
+    """:func:`modes_stage` for Alice's Adventures in Wonderland (PAD-2543): its rig makes the library itself, from the
+    modes' folder (``dest/modes``), and Try it's is that folder. An empty one still records the game."""
+    from ..plugins import padrules_modes
+    mk = padrules_modes.maker("aaiw").mk()
+    port = mk.load_port()
+    if not port or port["version"] != game.version:
+        raise _no_modes(game)
+    if os.path.isdir(dest):
+        shutil.rmtree(dest)
+    into = os.path.join(dest, "modes")
+    if try_base and mk.has_modes(try_base):
+        try:
+            mk.data(try_base, port)
+            shutil.copytree(try_base, into)
+            return dest, WITH_MODES
+        except mk.Refused:
+            pass
+    os.makedirs(into)
+    return dest, NO_MODES
+
+
 def modes_stage(maker, game, dest, try_base=""):
     """The modes a replay of *game* boots with, in *dest*: ``(dest, what)``. The Modes tab's last Try it of this
     title and version when there is one (its modes, so their lines can be compared), else PAD's runtime alone, which
     still records the replay's own game to compare."""
+    if game.title == "aaiw":
+        return _alice_stage(game, dest, try_base)
     M, spec = modes_of(maker), MAKERS[maker]
     label = "%s-%s" % (game.title, game.version)
     if not M.load_port(label):
-        raise MRP.ReplayError("this PAD has no modes for %s %s, so it cannot play its games again. A newer PAD may."
-                              % (play_stats.title_name(game.title), game.version))
+        raise _no_modes(game)
     if os.path.isdir(dest):
         shutil.rmtree(dest)
     tried = os.path.join(try_base, label, spec["tried"][1]) if try_base else ""
     if tried and _records(os.path.join(tried, *spec["cfg"].split("/"))):
         shutil.copytree(tried, dest)
-        return dest, "Runs the modes from your last Try it on the Modes tab."
+        return dest, WITH_MODES
     none = os.path.join(os.path.dirname(dest), "no_modes")
     os.makedirs(none, exist_ok=True)
     with open(os.path.join(none, "clips.cfg"), "w", encoding="utf-8") as f:       # a folder with nothing is refused
@@ -63,7 +95,7 @@ def modes_stage(maker, game, dest, try_base=""):
         M.stage(label, dest, folder=none)
     else:
         M.mk().stage(none, dest, M.load_port(label))
-    return dest, "Runs PAD's mode runtime without your modes. Use Try it on the Modes tab first to compare the modes too."
+    return dest, NO_MODES
 
 
 class MakerReplayMixin(UpdateReplayMixin):
@@ -106,9 +138,26 @@ class BoFMachineReplayMixin(MakerReplayMixin):
 
 
 class DPMachineReplayMixin(MakerReplayMixin):
-    """A Dutch Pinball game is the machine's disk image with an update on it, so a replay boots both."""
+    """The Big Lebowski is the machine's disk image with an update on it, so a replay boots both, and its logs come from
+    Grab logs. Alice's Adventures in Wonderland is an image of its own, and its logs come on a USB stick (PAD-2543)."""
 
-    _MR_MAKER = "dp"
+    _MR_MAKER, _MR_KIND = "dp", "either"
+
+    def _mr_ask(self):
+        return self.window.ask_open("emulate_machine_logs", "Pick the logs from the machine",
+                                    [("Logs zip or USB stick logs", "*.zip info.txt pad_input_trace"),
+                                     ("All files", "*.*")])
+
+    def _mr_also(self, g):
+        also = super()._mr_also(g)
+        image = (self.img_path() or "").strip().strip('"')
+        return also + [image] if image and image not in also else also
+
+    def _mr_no_card(self, g):
+        if g.title == "aaiw":
+            return ("Pick the disk image of %s %s above first: the replay needs the version the machine ran."
+                    % (play_stats.title_name(g.title), g.version))
+        return super()._mr_no_card(g)
 
     def _card(self):
         return (self.zip_path() or self.img_path() or "").strip().strip('"')

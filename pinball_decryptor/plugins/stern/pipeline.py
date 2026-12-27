@@ -1565,6 +1565,8 @@ class Spike1WritePipeline(BasePipeline):
                       % (vmode["slug"], vmode["title"]))
         if vmode and vmode.get("modes"):                  # PAD-2162
             self._log("%s: yours for %s go into the game program" % (vmode["what"], vmode["modes"]))
+        if vmode and vmode.get("feed"):                   # PAD-2575
+            self._log("Score feed: each game's scores go out of a USB serial adapter")
         self._check_cancel()
 
         self._set_phase(1)  # Stage (diff vs baseline happens inside)
@@ -1614,10 +1616,12 @@ class Spike1WritePipeline(BasePipeline):
             parts.append("%d DMD picture(s)" % result["images"])
         if result.get("text"):
             parts.append("%d line(s) of text" % result["text"])
-        if vm_slug and vm_slug != "modes":
+        if vm_slug and vm_slug not in ("modes", "scorefeed"):
             parts.append("the video mode %s" % vm_slug)
         if vmode and vmode.get("modes"):                  # PAD-2162
             parts.append("your custom modes")
+        if vmode and vmode.get("feed"):                   # PAD-2575
+            parts.append("the score feed")
         if off:
             parts.append("the game without its earlier modes")
         if parts:

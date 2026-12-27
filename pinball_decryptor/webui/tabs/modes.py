@@ -2615,7 +2615,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     CAP_TIP = (                                         # PAD-2337
         "Shows each callout's words on the game's screen while it plays, for players who can't hear them. Adds a "
-        "CAPTIONS row to the operator menu, Off by default, and rows for their size, place, color and background. "
+        "CAPTIONS row to the operator menu, Off by default, and rows for how they look and whether they come up word "
+        "by word. "
         "The words are the ones Transcribe found. Write puts them on the card.")
 
     @staticmethod
@@ -2734,7 +2735,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     @rpc
     def set_caption_look(self, key, value):
-        """Choice *value* (from 0) for one part of how the captions look: size, place, color or back (PAD-2410)."""
+        """Choice *value* (from 0) for one part of how the captions look, by its name in CAPTION_LOOK (PAD-2410)."""
         from ...plugins.stern import accessibility as _AC
         spec = _AC.CAPTION_LOOK.get(key)
         if spec is None or not 0 <= int(value) < len(spec["choices"]):

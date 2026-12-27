@@ -116,7 +116,7 @@ function CaptionLook({ s }) {
     <div class="row"><span class="small muted">The operator menu gets a row for each, starting on what you pick here.</span>
       <span class="grow"></span>
       ${s.cap_look_own ? html`<${Button} size="sm" onClick=${() => call("modes.reset_caption_look")}
-        title="Puts size, place, color and background back to how captions look out of the box.">Reset<//>` : null}</div>
+        title="Puts all of these back to how captions look out of the box.">Reset<//>` : null}</div>
   </div>`;
 }
 

@@ -45131,8 +45131,8 @@ static int dex_wanted(void) { return 0; }
  *                                   buttons' switches
  *   captions <row> <file>           PAD-2337: captions, the CAPTIONS row's value (0: always on; 1 On) and the picture set
  *                                   that carries their font; the words are in captions.cfg (cap_read)
- *   caplook <what> <default> <row>  PAD-2410: how the captions look; <what> is size, place, color or back, <default> the
- *                                   value counted from 0 (cap_size, cap_tint, cap_draw), <row> its row's value (0: no
+ *   caplook <what> <default> <row>  PAD-2410: how the captions look; <what> is words, size, place, color or back,
+ *                                   <default> the value counted from 0 (cap_size, cap_tint, cap_draw), <row> its row's value (0: no
  *                                   row, always <default>)
  *   only                            the card carries no modes: these run on their own (no score gate - they change no
  *                                   score, so the card stays on Insider Connected)
@@ -45232,10 +45232,10 @@ static unsigned acc_remap(unsigned rgb, int preset)
 }
 
 /* PAD-2410: the captions' look, in access.cfg's `caplook` lines. A card without them looks as captions always did */
-enum { CAP_LK_SIZE, CAP_LK_PLACE, CAP_LK_COLOR, CAP_LK_BACK, CAP_LOOKS };
-static const char *const cap_look_name[CAP_LOOKS] = { "size", "place", "color", "back" };
-static const unsigned cap_look_n[CAP_LOOKS] = { 4, 2, 4, 3 };
-static unsigned cap_look_def[CAP_LOOKS] = { 1, 0, 0, 1 };
+enum { CAP_LK_WORDS, CAP_LK_SIZE, CAP_LK_PLACE, CAP_LK_COLOR, CAP_LK_BACK, CAP_LOOKS };
+static const char *const cap_look_name[CAP_LOOKS] = { "words", "size", "place", "color", "back" };
+static const unsigned cap_look_n[CAP_LOOKS] = { 2, 4, 2, 4, 3 };
+static unsigned cap_look_def[CAP_LOOKS] = { 1, 1, 0, 0, 1 };
 static pm_addr cap_look_at[CAP_LOOKS];
 
 static void acc_line(char *s)
@@ -52101,7 +52101,7 @@ static const char *const CAP_FILES[] = { "/usr/local/padmode/captions.cfg", "/du
 static const struct { float size, line; int big; } cap_size[] = { { 36, 43, 0 }, { 44, 52, 0 }, { 60, 71, 1 }, { 76, 90, 1 } };
 static const unsigned cap_tint[] = { 0xffffffu, 0xffe62eu, 0x4de8ffu, 0x66f266u };     /* white, yellow, cyan, green */
 struct cap_ent { unsigned char key[8]; unsigned ms; const char *words, *due; };   /* due: its words' times as written, or 0 */
-static const struct cap_ent cap_sample = { { 0 }, CAP_SAMPLE_MS, "Captions look like this" };
+static const struct cap_ent cap_sample = { { 0 }, CAP_SAMPLE_MS, "Captions look like this", "0,350,700,1050" };
 static struct cap_ent cap_ent[CAP_MAX];
 static char cap_raw[2 << 20];
 static struct { volatile unsigned request; volatile unsigned long at; int used; } cap_req[8];
@@ -52264,8 +52264,9 @@ static void cap_count(void)
     }
 }
 
-/* the words to show `gone` ms in, and the two lines they are on: with times, those said by then; returns what changed:
- * 0 nothing, 1 the words, 2 the lines */
+/* the words to show `gone` ms in, and the two lines they are on: with times, those said by then, or with CAPTION WORD BY
+ * WORD Off all of them, the lines still turning as their first word is said; returns what changed: 0 nothing, 1 the
+ * words, 2 the lines */
 static int cap_step(unsigned long gone)
 {
     int all = cap.word[cap.lines], n = all, page = 0, was = cap.shown, was_page = cap.page;
@@ -52274,6 +52275,7 @@ static int cap_step(unsigned long gone)
         for (n = 0; n < cap.timed && n < all && cap.due[n] <= gone; n++) ;
         while ((page + 1) * 2 < cap.lines && n > cap.word[(page + 1) * 2]) page++;
     }
+    if (!cap.look[CAP_LK_WORDS]) n = all;
     cap.shown = n;
     cap.page = page;
     return page != was_page ? 2 : n != was;
@@ -52345,7 +52347,7 @@ static void cap_lay(unsigned long gone)
     cap_draw();
 }
 
-/* the four look values of now; a value no row can have is the card's own */
+/* the look values of now; a value no row can have is the card's own */
 static void cap_look_tick(void)
 {
     unsigned k, v, moved = 0;
@@ -52356,7 +52358,8 @@ static void cap_look_tick(void)
         cap.look[k] = v;
     }
     if (moved || !cap.look_read)
-        say("captions: look size %u place %u color %u back %u", cap.look[0], cap.look[1], cap.look[2], cap.look[3]);
+        say("captions: look words %u size %u place %u color %u back %u", cap.look[CAP_LK_WORDS], cap.look[CAP_LK_SIZE],
+            cap.look[CAP_LK_PLACE], cap.look[CAP_LK_COLOR], cap.look[CAP_LK_BACK]);
     if (moved && cap.look_read) cap.look_new = 1;
     cap.look_read = 1;
 }
@@ -52488,7 +52491,7 @@ static void cap_tick(void)
     if ((k = cap_step(now - cap.at))) {
         cap_draw();
         if (k == 2) cap_say("next lines", now - cap.at);
-        if (cap.timed && worker_log)
+        if (cap.timed && worker_log && cap.look[CAP_LK_WORDS])
             say("captions: word %d of %d at %lu ms, said at %u", cap.shown, cap.timed, now - cap.at, cap.due[cap.shown - 1]);
     }
 }

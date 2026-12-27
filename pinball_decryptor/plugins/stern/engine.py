@@ -14869,8 +14869,8 @@ class _CaptionsMenu(_MusicModeMenu):
 
 
 class _CaptionLookMenu(_MusicModeMenu):
-    """PAD-2410: one part of how the captions look (core.accessibility CAPTION_LOOK: size, place, color, background) in
-    the game's own service menu, starting on the project's choice. It gives way to every other setting when the menu is
+    """PAD-2410: one part of how the captions look (core.accessibility CAPTION_LOOK: word by word, size, place, color,
+    background) in the game's own service menu, starting on the project's choice. It gives way to every other setting when the menu is
     full (``yields``): the captions then keep that choice, and the build says so once for all of them."""
 
     def __init__(self, look, value, log):
@@ -14880,8 +14880,8 @@ class _CaptionLookMenu(_MusicModeMenu):
         super().__init__(len(self.spec["choices"]), (), log)
 
     def wanted(self):
-        return self.KEY, len(self.spec["choices"]), (), {"default": self.value + 1, "help_text": self.spec["help"],
-                                                         "from_zero": True, "yields": True}
+        from . import accessibility as _AC
+        return _AC.caption_look_row(self.look, self.value)
 
     def done(self):
         self.ok = True

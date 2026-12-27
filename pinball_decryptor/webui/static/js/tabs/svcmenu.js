@@ -18,6 +18,7 @@ const GOTO = {
   colour_blind: { tab: "playopts", sub: "", sel: ".goto-colour_blind" },
   spoken_scores: { tab: "playopts", sub: "", sel: ".goto-spoken_scores" },
   captions: { tab: "playopts", sub: "", sel: ".goto-captions" },
+  caption_words: { tab: "playopts", sub: "", sel: ".goto-captions" },
   caption_size: { tab: "playopts", sub: "", sel: ".goto-captions" },
   caption_place: { tab: "playopts", sub: "", sel: ".goto-captions" },
   caption_color: { tab: "playopts", sub: "", sel: ".goto-captions" },

@@ -39,6 +39,7 @@ function WordRow({ r, playing, onPlay, onSaved }) {
 function CaptionScreen({ looks, look, shown, audio, onGot }) {
   const [got, setGot] = useState(null);                 // null, or the download's percent
   const [error, setError] = useState("");
+  const whole = (look || {}).words === 0;                // word by word is Off
   const get = async () => {
     setError("");
     setGot(0);
@@ -57,9 +58,9 @@ function CaptionScreen({ looks, look, shown, audio, onGot }) {
   return html`<div class="cap-screen">
     <${CaptionPlayer} looks=${looks} look=${look} pages=${shown && shown.pages} audio=${audio} />
     ${shown && shown.why ? html`<p class="cap-lead">${shown.why}</p>`
-      : shown && shown.get ? html`<p class="cap-lead">Words come up one at a time as they are said, once PAD has its word timer. Until then a caption shows whole.</p>
+      : shown && shown.get && !whole ? html`<p class="cap-lead">Words come up one at a time as they are said, once PAD has its word timer. Until then a caption shows whole.</p>
         <${Button} size="sm" icon="download" disabled=${got !== null} onClick=${get}>${got === null ? `Download the word timer (${shown.get} MB)` : `Downloading… ${got}%`}<//>`
-      : html`<p class="cap-lead">Play a callout to see its caption here, each word as it is said.</p>`}
+      : html`<p class="cap-lead">${whole ? "Play a callout to see its caption here." : "Play a callout to see its caption here, each word as it is said."}</p>`}
     ${error ? html`<p class="cap-lead warn-ink">${error}</p>` : null}
   </div>`;
 }

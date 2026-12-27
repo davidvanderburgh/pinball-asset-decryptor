@@ -118,7 +118,7 @@ def test_the_runtime_shows_each_word_when_it_is_said(tmp_path, monkeypatch):
     import re
     defs = "\n".join(re.findall(r"^#define CAP_[A-Z_]+ .*$", rt, re.M))
     src = tmp_path / "t.c"
-    src.write_text("""enum { CAP_LOOKS = 4 };
+    src.write_text("""enum { CAP_LK_WORDS, CAP_LOOKS = 5 };
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -130,7 +130,8 @@ static float pm_gfx_text_width(int f, const char *t, float s) { (void)f; (void)s
 int main(int c, char **v)
 {
     static char raw[1 << 16]; FILE *f = fopen(v[1], "rb"); int k; unsigned long t;
-    (void)c; raw[fread(raw, 1, sizeof raw - 1, f)] = 0;
+    cap.look[CAP_LK_WORDS] = c > 2;                      /* a second argument: word by word */
+    raw[fread(raw, 1, sizeof raw - 1, f)] = 0;
     printf("bad %%d\\n", cap_parse(raw));
     for (k = 0; k < cap.n; k++) {
         cap.e = &cap_ent[k];
@@ -158,7 +159,10 @@ int main(int c, char **v)
         encoding="utf-8", newline="\n")
     exe = str(tmp_path / "t")
     subprocess.run(["gcc", "-w", "-o", exe, str(src)], check=True)
-    out = subprocess.run([exe, str(cfg)], check=True, capture_output=True, text=True).stdout.split("\n")
+    out = subprocess.run([exe, str(cfg), "on"], check=True, capture_output=True, text=True).stdout.split("\n")
+    whole = subprocess.run([exe, str(cfg)], check=True, capture_output=True, text=True).stdout.split("\n")
+    # CAPTION WORD BY WORD Off: every word at once, and the third line still comes when its first word is said
+    assert whole[1] == "3 timed 5: 5/0 5/0 5/0 5/0 5/0 5/1 5/1" and whole[2] == out[2]
     assert out[0] == "bad 0"
     # two words a line: the third line's page comes with its first word, not before
     assert out[1] == "3 timed 5: 0/0 2/0 2/0 4/0 4/0 5/1 5/1"

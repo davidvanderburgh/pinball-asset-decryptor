@@ -28,11 +28,12 @@ export function CaptionPic({ looks = [], look = {}, lines, label }) {
   </div>`;
 }
 
-// What shows `ms` into a callout: the page it is at, and how many words of the whole caption are said.
-export function captionAt(pages, ms) {
-  let page = -1, said = 0;
+// What shows `ms` into a callout: the page it is at, and how many words of the whole caption are up. `whole`: all of the
+// page's words, the first page's from the start.
+export function captionAt(pages, ms, whole) {
+  let page = whole && pages && pages.length ? 0 : -1, said = 0;
   (pages || []).forEach((p, i) => { if (p.at <= ms) page = i; });
-  (pages || []).forEach((p) => p.lines.forEach((l) => l.forEach((w) => { if (w[1] <= ms) said += 1; })));
+  (pages || []).forEach((p, i) => p.lines.forEach((l) => l.forEach((w) => { if (whole ? i <= page : w[1] <= ms) said += 1; })));
   return { page, said };
 }
 
@@ -45,17 +46,18 @@ export function linesAt(pages, at) {
 // The caption of the callout `audio` plays, following the sound's own clock.
 export function CaptionPlayer({ looks, look, pages, audio }) {
   const [at, setAt] = useState({ page: -1, said: 0 });
+  const whole = pick(looks, look, "words") === false;   // word by word is Off: each page's words all at once
   const last = useRef(at);
   useEffect(() => {
     let frame = 0;
     const step = () => {
-      const now = audio ? captionAt(pages, audio.currentTime * 1000) : { page: -1, said: 0 };
+      const now = audio ? captionAt(pages, audio.currentTime * 1000, whole) : { page: -1, said: 0 };
       if (now.page !== last.current.page || now.said !== last.current.said) { last.current = now; setAt(now); }
       if (audio) frame = requestAnimationFrame(step);
     };
     step();
     return () => cancelAnimationFrame(frame);
-  }, [pages, audio]);
+  }, [pages, audio, whole]);
   return html`<${CaptionPic} looks=${looks} look=${look} lines=${audio ? linesAt(pages, at) : null}
     label="The caption on the game's screen" />`;
 }

@@ -759,6 +759,10 @@ given picture is decided by the game.
 screen as they are said. The words are the callouts' transcripts, from the
 Extract tab.
 
+**Word by word** picks how the words come up. On, the default, brings up each
+word as it is said. Off shows the whole line at once. The operator can change it
+at the machine with the **CAPTION WORD BY WORD** row in the operator menu.
+
 **Check the words** lists every callout. Play one to see its caption the way
 the machine shows it, each word as it is said. Fix any words that are wrong,
 or clear them and the callout gets no caption.

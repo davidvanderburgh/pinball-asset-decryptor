@@ -1,6 +1,7 @@
 /* padvidhd.h - the bigger copies of the video frames in padvid.h's ring
- * (PAD-2526). Written by padvidhost.py, read by padglhost.c; the guest never
- * sees it, and padvid.h itself is unchanged by it.
+ * (PAD-2526). Written by the rig's video host (padvidhost.py; s3vidhost.py on
+ * Spike 3, PAD-2532), read by padglhost.c; the guest never sees it, and
+ * padvid.h itself is unchanged by it.
  *
  * Same channels and slots as the ring: the guest names a frame by its ring
  * offset, which is a (channel, slot), and the bigger copy of that frame is in
@@ -10,7 +11,7 @@
  * else (it is late, the clip has no bigger copy, it ended early) = show the
  * ring's own frame. 0 while a slot is being written.
  *
- * Offsets are mirrored in hdvideo.py. */
+ * Offsets are mirrored in hdvideo.py (layout, by PADVID_SLOTS). */
 #ifndef PADVIDHD_H
 #define PADVIDHD_H
 

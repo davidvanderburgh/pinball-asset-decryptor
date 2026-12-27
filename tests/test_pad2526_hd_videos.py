@@ -399,10 +399,27 @@ def test_the_row_is_off_to_begin_with_and_remembers(tab, mod, store):
     assert tab.hdv_size("0") and tab.state["hdv"]["size"] == "0"
 
 
-def test_a_spike_3_card_has_no_row(tab):
+def test_a_spike_3_card_has_4k_only(tab, mod, monkeypatch):
+    """Its screen is 1080p already: 1080p saved for the Spike 2 games is Off."""
+    assert tab.hdv_size("1080")
+    assert tab.state["hdv"]["sizes"] == ["0", "1080", "2160"]
     tab._spike3 = True
-    tab._hdv_paint()
-    assert not tab.state["hdv"]
+    tab._hdv_kick()
+    assert tab.state["hdv"]["sizes"] == ["0", "2160"]
+    assert tab.state["hdv"]["size"] == "0" and tab.state["hdv"]["text"] == tab.ui.TEXT_OFF
+    assert not tab.hdv_size("1080")
+    assert tab.hdv_size("2160") and tab.state["hdv"]["size"] == "2160"
+    assert tab.state["hdv"]["total"] == 2
+
+    def locked(*a, **k):
+        raise hd_videos.Locked("this card's key is missing")
+    listed = tab.ui.hd_videos.clips
+    monkeypatch.setattr(tab.ui.hd_videos, "clips", locked)
+    tab._hdv_kick()
+    assert tab.state["hdv"]["text"] == tab.ui.TEXT_LOCKED and not tab.state["hdv"]["can"]
+    monkeypatch.setattr(tab.ui.hd_videos, "clips", listed)
+    tab._hdv_on_show()                      # unlocked on the Extract tab since
+    assert tab.state["hdv"]["total"] == 2
 
 
 @pytest.mark.parametrize("seconds, words", [

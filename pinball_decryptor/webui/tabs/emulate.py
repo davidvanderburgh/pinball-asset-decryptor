@@ -719,7 +719,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._paint_footer()
         # a monitor plugged in or out since: the picker lists them as now
         self._display_paint()
-        self._hdv_paint()       # copies cleared in Manage disk space since
+        self._hdv_on_show()
         self._pad_sync()
 
     def on_hide(self):
@@ -916,7 +916,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         if bool(was) != bool(is3):
             # the save states listed are the Spike 3 rig's or Spike 2's
             self.slots_refresh()
-            # the sharper picture row is not offered for a Spike 3 card
+            # the sharper picture has other sizes for a Spike 3 card
             self._hdv_kick()
         if is3 and rig.spike3_rig_present():
             self._log("[emulate] %s is a Stern Spike 3 card: Start runs it on "

@@ -381,21 +381,26 @@ const DISPLAY_MODES = [
 ];
 
 // PAD-2526: the game's screen drawn at 1080p or 4K, with bigger copies of its
-// videos (webui/hd_videos_ui.py).
+// videos (webui/hd_videos_ui.py). v.sizes: a Spike 3 game's own screen is 1080p
+// already, so it has no 1080p (PAD-2532).
 const PICTURE_SIZES = [
   { value: "0", label: "Off" },
   { value: "1080", label: "1080p" },
   { value: "2160", label: "4K" },
 ];
 
+const SHARPER_TIP = "Draws the game's screen at 1080p or 4K. Lines, text and pictures get sharper, and so do the videos you have made sharper copies of. 4K needs a fast graphics card. Also works for VPX tables that run through this emulator. Off by default.";
+const SHARPER_TIP_4K = "Draws the game's screen in 4K. Lines and text get sharper, and so do the videos you have made sharper copies of. Needs a fast graphics card. Off by default.";
+
 function SharperPicture({ v }) {
   if (!v) return null;
+  const sizes = PICTURE_SIZES.filter((o) => !v.sizes || v.sizes.includes(o.value));
   return html`<div class="emu-hdv">
     <div class="row wrap">
       <label class="lbl small" for="emu-hdv-size">Sharper picture</label>
-      <${Select} id="emu-hdv-size" sm width=${100} value=${v.size} options=${PICTURE_SIZES} disabled=${v.busy}
+      <${Select} id="emu-hdv-size" sm width=${100} value=${v.size} options=${sizes} disabled=${v.busy}
         onChange=${(x) => call("emulate.hdv_size", x)}
-        title="Draws the game's screen at 1080p or 4K. Lines, text and pictures get sharper, and so do the videos you have made sharper copies of. 4K needs a fast graphics card. Also works for VPX tables that run through this emulator. Off by default." />
+        title=${sizes.length > 2 ? SHARPER_TIP : SHARPER_TIP_4K} />
       ${v.busy
         ? html`<${Button} size="sm" disabled=${v.stopping} onClick=${() => call("emulate.hdv_cancel")}
             title="Stops now. The finished videos stay, and the next run goes on from there.">Stop<//>`

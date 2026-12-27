@@ -46,6 +46,8 @@ _MUSIC_NAME_MAX = 23
 SAVED_HEADING = "SAVED PROGRESS"
 COMP_HEADING = "COMPETITION"                     # PAD-2131: the Prolonged Competition row
 QUIET_HEADING = "QUIET HOURS"                    # PAD-2488: the Quiet Hours row
+#: PAD-2489: the captions' rows, title.cfg captions
+CAPTION_HEADING = "CAPTIONS"
 IDLE_HEADING = "TIMERS"                          # PAD-2164: the Inactivity Pauses Timers row
 #: the game's menu: where the page is
 WHERE = "SETTINGS, CUSTOM CODE (the last entry)"
@@ -310,6 +312,10 @@ def page(label):
     if access:
         sections.append({"heading": ACCESS_HEADING, "file": "", "rows": access})
         total += len(access)
+    said = [dict(r, source="level") for r in mk().caption_rows(title_cfg)]   # PAD-2489: title.cfg captions
+    if said:
+        sections.append({"heading": CAPTION_HEADING, "file": "", "rows": said})
+        total += len(said)
     music = [dict(r, source="level") for r in music_rows(label)]             # PAD-2134: the Audio tab's music modes
     if music:
         sections.append({"heading": MUSIC_HEADING, "file": "", "rows": music})

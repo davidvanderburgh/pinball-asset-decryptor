@@ -36,8 +36,11 @@ _MODE_EXTS = (".mode", ".stock")
 #: PAD-2358), the colour-blind and spoken-score options (PAD-2138, PAD-2357), and a JJP game's changed service menu
 #: rows (PAD-2019)
 # parity: the other makers' runtimes draw no attract items (plugins/jjp/maker_attract.py maker())
-TITLE_CFG = ("jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")
-_TITLE_KEYS = (b"attract_item", b"colour_blind", b"spoken_scores", b"quiet_hours", b"stock_setting")
+TITLE_CFG = ("jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes", "spike1_modes")
+#: PAD-2489: Spike 1 grows the game for the captions with no mode; its other options go on with a mode only.
+# parity: the runtime there is linked in with the modes (tools/padvm/padrules.h), the captions are its one other user
+_ONLY_CAPTIONS = ("spike1_modes",)
+_TITLE_KEYS = (b"attract_item", b"colour_blind", b"spoken_scores", b"quiet_hours", b"captions", b"stock_setting")
 
 
 def capability(mfr):
@@ -111,6 +114,8 @@ def title_extras(mod, label):
     from ..plugins.jjp import maker_attract
     checker = maker_attract.grammar(mod)
     lines = [(k, v) for _n, k, v in checker.parse_cfg(raw.decode("utf-8", "replace"))]
+    if any(mod is module(c) for c in _ONLY_CAPTIONS):
+        lines = [(k, v) for k, v in lines if k == "captions"]
     last = dict(lines)
     out = []
     items = [v for k, v in lines if k == "attract_item"]
@@ -125,7 +130,8 @@ def title_extras(mod, label):
     access = [said for on, said in (
         (checker.parse_colour_blind(last.get("colour_blind", ""))[1], "color blind colors"),
         (checker.parse_spoken(last.get("spoken_scores", ""))[1], "spoken scores"),
-        (checker.quiet_on(last), "quiet hours")) if on]
+        (checker.quiet_on(last), "quiet hours"),
+        (checker.captions_on(last), "captions")) if on]
     if access and getattr(mod, "has_access", lambda _l: True)(label):
         out.append(("access", ", ".join(access[:-1]) + " and " * (len(access) > 1) + access[-1]))
     rows = {v.split("|")[0].strip() for k, v in lines if k == "stock_setting"}
@@ -145,14 +151,15 @@ def anything(mod, label):
         or bool(title_extras(mod, label))
 
 
-def pack_folder(mod, label, scratch, log=None):
+def pack_folder(mod, label, scratch, log=None, project=""):
     """The folder a Write packs for *label*. The title's own, or - when it holds no mode of the person's, only a
     random clip or a sound - a copy of it in *scratch* without the untouched example modes, so staging one clip does
     not put the examples on the machine. PAD-2370: the spoken scores' words are made here too, as the Modes tab's own
-    build does: without them the machine's page has no Spoken Scores row, or one that says nothing."""
+    build does: without them the machine's page has no Spoken Scores row, or one that says nothing. PAD-2489: and the
+    captions' words, from *project*."""
     from ..plugins import mode_access
     folder = mod.title_dir(label, seed=False)
-    mode_access.sync(folder, log=log)
+    mode_access.sync(folder, log=log, project=project, title=(mod, label))
     if staged(mod, label):
         return folder
     names = [n for n in os.listdir(folder) if n.endswith(_MODE_EXTS)]

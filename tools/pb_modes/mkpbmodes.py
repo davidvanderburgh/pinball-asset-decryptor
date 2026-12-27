@@ -1326,9 +1326,10 @@ def level_lines(modes, port, title=None):
     ip_on = bool(idle_lines(modes))                             # PAD-2164: and Inactivity Pauses Timers
     ac_on = bool(access_lines(modes, {}, title))                       # PAD-2138: and accessibility, its rows and hold
     qh_on = bool(quiet_lines(modes))                            # PAD-2488: and Quiet Hours
+    cc_on = bool(caption_lines(modes))                          # PAD-2489: and Captions
     # PAD-2367: the modes' own rows, game types; PAD-2491: a table's initials
     st_on = any(m.get("setting") or m.get("game_type") or table_places(m) for m in modes)
-    if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on or qh_on or st_on):
+    if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on or qh_on or cc_on or st_on):
         return []
     ids = port.get("switch_ids") or {}
     out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
@@ -1444,6 +1445,18 @@ def quiet_lines(modes, title=None, port=None):
     return ["quiet_hours %d %d %d %s %d %d %d %d %s %d" % (
         start, end, -1 if vol is None else vol, v.get("at", "0")[2:] or "0", v.get("unit", 1), v.get("curve") == "straight",
         ids.get("KNOCKER", -1), ids.get("SHAKER_MOTOR", -1), v.get("motors", "0x0")[2:], v.get("shaker_motor", -1))]
+
+
+def caption_lines(modes, title=None):
+    """PAD-2489: ``captions <size> <place> <color> <back>`` (tools/padvm/pbcaptions.h: the choices the look's rows start
+    at) when title.cfg asks for the Captions row, Off by default. The words are captions.cfg's, beside this file."""
+    MJ = ms().MJ
+    t = dict(modes[0]) if modes else {}
+    t.update({k: v for k, v in (title or {}).items() if k == "captions"})
+    if not MJ.captions_on(t):
+        return []
+    look = MJ.parse_captions(t["captions"])[1]
+    return ["captions " + " ".join("%d" % look[p] for p in MJ.CAPTION_PARTS)]
 
 
 def saved_lines(modes):
@@ -1816,6 +1829,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
     out += comp_lines(modes, title)                 # PAD-2131
     out += idle_lines(modes, title, port)           # PAD-2164
     out += quiet_lines(modes, title, port)          # PAD-2488
+    out += caption_lines(modes, title)              # PAD-2489
     out += practice_lines(modes, port, title)       # PAD-2132, PAD-2372
     out += access_lines(modes, port, title)         # PAD-2138
     out += attract_lines(title or {}, port)         # PAD-2136
@@ -1996,6 +2010,9 @@ def build_cfg(mode_dir, port, out_dir, watch=None):
     buttons = os.path.join(mode_dir, BUTTONS_CFG)
     if os.path.isfile(buttons):
         shutil.copyfile(buttons, os.path.join(out_dir, BUTTONS_CFG))
+    said = os.path.join(mode_dir, ms().MJ.CAPTIONS_CFG)
+    if os.path.isfile(said):                        # PAD-2489: the callouts' words, read beside padmodes.cfg
+        shutil.copyfile(said, os.path.join(out_dir, ms().MJ.CAPTIONS_CFG))
     shows = os.path.join(mode_dir, LIGHTS_FILE)
     if os.path.isfile(shows):                       # PAD-2139: the title's light shows, read beside padmodes.cfg
         shutil.copyfile(shows, os.path.join(out_dir, LIGHTS_FILE))

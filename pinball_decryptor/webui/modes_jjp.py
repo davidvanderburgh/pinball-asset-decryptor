@@ -136,9 +136,9 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         (plugins/mode_access.py), so the build carries them."""
         from ..plugins import mode_access as MA
         try:
-            return MA.sync(CM.title_dir(label), log=self.log)
+            return MA.sync(CM.title_dir(label), log=self.log, project=self.project(), title=(CM, label))
         except Exception as e:                              # noqa: BLE001
-            self.log("JJP modes: the spoken scores' words could not be made (%s)." % e, "warning")
+            self.log("JJP modes: the words for spoken scores and captions could not be made (%s)." % e, "warning")
             return 0
 
     def _jjp_card(self):
@@ -195,6 +195,7 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
               "title_keys": list(CM.TITLE_FORM), "fields": self._jjp_fields()}
         port = (CM.load_port(self._jjp_label) or {}) if self._jjp_label else {}
         title_store.quiet_form(st, port)                    # PAD-2488
+        title_store.caption_form(st, port)                  # PAD-2489
         if self._jjp_label:
             title = next((t for t in titles if t["label"] == self._jjp_label), None)
             st["title"] = title

@@ -114,7 +114,7 @@ VERSION_RE = re.compile(r"^[0-9]+(\.[0-9]+)*$")
 
 #: title.cfg keys that do something with no .mode file (plugins/mode_access.py ALONE_KEYS)
 ALONE_KEYS = ("practice", "colour_blind", "spoken_scores", "coop", "competition", "handicap", "difficulty", "idle_pause",
-              "quiet_hours")
+              "quiet_hours", "captions")
 
 
 def settings_on(modes):

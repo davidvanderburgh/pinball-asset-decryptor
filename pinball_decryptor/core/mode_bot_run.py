@@ -19,6 +19,8 @@ from . import mode_bot as MB
 SILENT_S = 45.0                 # real seconds without a line: the helper or the game hangs
 READY_S = 150.0                 # real: the game boots its first screens
 BALL_S = 150.0                  # game: a ball on a flipper, from anywhere (a game over and a new game between)
+LATE_S = 30.0                   # real: a ball that takes longer has a game that cannot keep up
+BALL_REAL_S = 150.0             # and real: a big game loads for a minute or two, which no fast clock hurries
 START_S = 3.0                   # game: the mode's start is in the log, after asking
 START_TRIES = 6
 END_S = 10.0                    # game: its end, after asking for it
@@ -123,11 +125,11 @@ class Hands:
 
     told_can = False
 
-    def until(self, what, game_s, why):
+    def until(self, what, game_s, why, real_s=0.0):
         """Looks until ``what()``; after ``game_s`` of the game: ``why`` as an error, or False when that is None."""
-        end = self.now + game_s
+        end, real = self.now + game_s, time.monotonic() + real_s
         while not what():
-            if self.now > end:
+            if self.now > end and time.monotonic() > real:
                 if why is None:
                     return False
                 raise BotError(why)
@@ -139,8 +141,10 @@ class Hands:
         while self.now < end or time.monotonic() < real:
             self.look(0.05)
 
+    pace = 99.0         # the most this game keeps up with (:meth:`Player._on_flipper`)
+
     def _tell_speed(self):
-        k = self.speed()
+        k = min(self.speed(), self.pace)
         if k != self.told_speed:
             self.told_speed = k
             self.tell("speed %s" % k)
@@ -148,7 +152,7 @@ class Hands:
     def begin(self, shots):
         while not self.ready:
             self.look()
-        self.tell("can " + json.dumps(list(shots)))
+        self.tell("can " + json.dumps(shots if isinstance(shots, dict) else list(shots)))
         while not self.told_can:
             self.look()
         self._tell_speed()
@@ -189,7 +193,15 @@ class Player:
     def _on_flipper(self, n):
         if self.h.ball != "rest":
             self.tell(n, "Waiting for the ball")
-        self.h.until(lambda: self.h.ball == "rest", BALL_S, "The game puts no ball on a flipper.")
+        if self.h.until(lambda: self.h.ball == "rest", 0.0, None, LATE_S):
+            return
+        # a game that has too much to do at this speed falls behind and serves no ball: it gets the time it needs, and
+        # goes on at half that speed (the first ball is late for the game's own loading, which says nothing)
+        pace, self.h.pace = min(self.h.speed(), self.h.pace), 1.0
+        try:
+            self.h.until(lambda: self.h.ball == "rest", BALL_S, "The game puts no ball on a flipper.", BALL_REAL_S)
+        finally:
+            self.h.pace = pace if n == 1 else max(1.0, pace / 2.0)
 
     def _start(self, n):
         """Starts the mode; its start's time in the log. ``before`` = the counts it started from."""
@@ -212,6 +224,11 @@ class Player:
             other = self.others.get(why[:-len(" is running")]) if why.endswith(" is running") else None
             if other:                                       # another of the maker's modes, started by a shot
                 self.h.tell("stop " + other)
+            if why.startswith("the game's "):               # a mode of its own, which mostly ends with the ball
+                self.h.tell("drain")
+                self.h.until(lambda: self.h.ball != "rest", 5.0, None)
+            elif "ball" in why:                             # it drained just then: the next one is waited for
+                self.h.until(lambda: self.h.ball != "rest", 5.0, None)
             self.h.wait(1.0)
         raise BotError("The game did not start the mode%s" % (": " + why if why else "."))
 
@@ -273,7 +290,11 @@ class Player:
             score, why = int(got[1].group(2)), why or got[1].group(1)
         else:
             secs, score = h.now - t0, 0
-        return play.end(why, score, secs, self.report.finish)
+        done = play.end(why, score, secs, self.report.finish)
+        if done.how == "stock":                             # the game's own mode is on: a new ball ends it
+            h.tell("drain")
+            h.until(lambda: h.ball != "rest", 5.0, None)
+        return done
 
     def run(self):
         for n in range(1, self.report.wanted + 1):

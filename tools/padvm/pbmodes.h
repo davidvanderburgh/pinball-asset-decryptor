@@ -2603,6 +2603,11 @@ static void pm_start(int i, const char *why)
         if (m->nall && pw_count(m, up) >= m->all_need) m->all_got[co_side(up) - 1] = 0;   /* PAD-2367: from none again */
     }
     say("modes: %s started (%s)%s", m->title, why, m->inside >= 0 ? ", inside another" : "");
+    if (m->b && m->b->nwatch) {                                   /* PAD-2579 */
+        char w[64];
+        snprintf(w, sizeof w, "START (%d s)", (int)m->seconds);
+        blk_bot_log((long long)(now * 1000), m->b->wkey, w);
+    }
     pbh_update();                                                  /* PAD-2487 */
     px_begin(i);                                                  /* PAD-2367 */
     if (PM.sh) PM.sh->vend_mode = 0;                              /* PAD-2492: the last mode's end clip goes */
@@ -2686,6 +2691,11 @@ static void pm_end(int i, int result, const char *why)
     if (result == 2) pm_snd(m, PM_SND_END);
     if (PM.music_of == i) pm_music_next();
     say("modes: %s over (%s): %d shot%s, %ld points", m->title, why, m->hits, m->hits == 1 ? "" : "s", m->total);
+    if (m->b && m->b->nwatch) {                                   /* PAD-2579 */
+        char w[200];
+        snprintf(w, sizeof w, "END (%s): %d shots, total %ld", why, m->hits, m->total);
+        blk_bot_log((long long)(now * 1000), m->b->wkey, w);
+    }
     feed_board_result(m->name, sizeof m->name, m->run_up, m->total, won, (long)((now - m->run_t0) * 1000.0),   /* PAD-2293 */
                       pl_hc(m->run_up) ? "the player has a handicap" : PL.df_on && !PL.cp_game && PL.df != 2
                       ? "Custom Mode Difficulty is not Medium" : CO.game && CO.players >= 2 ? "it is a co-op game" : NULL);
@@ -3059,6 +3069,38 @@ static void ac_tick(int g, int p, int bu)
     ac_speak_tick(now);
 }
 
+static void pm_bot(int g, int ball)              /* PAD-2579: the bot's start and stop files, in a Try it only */
+{
+    static double at;
+    double now = now_s();
+    long long ms = (long long)(now * 1000);
+    if (!blk_bot_dir() || (now >= at && now - at < 0.1)) return;
+    at = now;
+    blk_bot_game(ms, g);
+    for (int i = 0; i < PM.n; i++) {
+        pm_mode_t *m = &PM.m[i];
+        const char *no = NULL, *busy;
+        char w[160];
+        if (!m->b || !m->b->nwatch) continue;
+        if (blk_bot_asked(m->b->wkey, "stop") && m->on) pm_end(i, 3, "trigger file");
+        if (!blk_bot_asked(m->b->wkey, "start")) continue;
+        busy = pbh_busy(m);
+        if (m->on) no = "it is running";
+        else if (!ball) no = "no ball is in play";
+        else if (busy) { snprintf(w, sizeof w, "the game's %s is running", busy); no = w; }
+        else if (!pm_eligible(i)) {
+            no = "it cannot start now";
+            for (int j = 0; j < PM.n; j++)
+                if (j != i && PM.m[j].on) { snprintf(w, sizeof w, "%s is running", PM.m[j].b && PM.m[j].b->nwatch ? PM.m[j].b->wkey : PM.m[j].title); no = w; break; }
+        }
+        if (no) {
+            char s[200];
+            snprintf(s, sizeof s, "not started: %s", no);
+            blk_bot_log(ms, m->b->wkey, s);
+        } else pm_start(i, "trigger file");
+    }
+}
+
 static void pm_tick(void)
 {
     if (!PM.on || role != 1 || pm_busy) return;
@@ -3084,6 +3126,7 @@ static void pm_tick(void)
     }
     int g = *PM.in_game, t = *PM.in_tilt, bo = *PM.in_bonus, up = *PM.player_up, bu = *PM.ball_up, pf = *PM.valid_playfield;
     pbt_tick(g, t, bo, up, bu, pf, pm_player_score);              /* PAD-2376 */
+    pm_bot(g, g && !t && !bo);                                    /* PAD-2579 */
     pl_tick(g);                                                   /* PAD-2130: the operator's page */
     pq_tick();                                                    /* PAD-2488: quiet hours */
     pl_cp_tick();                                                 /* PAD-2131: before the game start below */

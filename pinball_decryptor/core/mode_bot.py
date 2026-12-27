@@ -47,8 +47,7 @@ _PLAYS = ("score", "end_mode", "light_shot", "lights_off", "add_time", "set_time
 
 def offered(mfr):
     """Can a bot play this maker's Blocks modes?"""
-    # parity: PAD-2554 the balls, the switches and the game's log are each maker's own; Spike 2's helper is the first
-    return getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") == "spike2"
+    return block_watch.offered(mfr)         # it plays by what the watch says of the blocks
 
 
 # ------------------------------------------------------------------ reading a program
@@ -239,7 +238,7 @@ class Brain:
                 sim.vars[name] = v
         sim._vc_sync()
         if len(live.get("timers") or ()) >= len(names[1]):
-            sim.timers = {n: sim.now + ms for n, ms in zip(names[1], live["timers"]) if ms is not None and ms >= 0}
+            sim.timers = {n: sim.now + ms for n, ms in zip(names[1], live.get("timers") or ()) if ms is not None and ms >= 0}
         if live.get("secs") is not None and sim.has_clock:
             sim.clock = max(0, int(live["secs"])) * 1000
 
@@ -377,9 +376,9 @@ def how_ended(why, finished):
     if finished:
         return "finished"
     w = str(why or "").lower()
-    for key, words in (("gave_up", ("gave up",)), ("stock", ("own mode", "another mode")),
+    for key, words in (("gave_up", ("gave up",)), ("stock", ("own mode", "another mode", "the game's")),
                        ("time", ("time ran out", "time", "clock")), ("drain", ("ball", "drain")),
-                       ("block", ("a block",)), ("game", ("game",))):
+                       ("block", ("a block", "its blocks", "its code")), ("game", ("game",))):
         if any(x in w for x in words):
             return key
     return "other"

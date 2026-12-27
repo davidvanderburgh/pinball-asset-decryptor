@@ -109,4 +109,52 @@ static void blk_rt_hold(blk_rt *w, int id)
     while (w->f[13] && blk_rt_raw() - t0 < BLK_RT_HOLD_MS) usleep(1000);
     w->f[13] = 0;
 }
+
+/* PAD-2579: the bot that plays a mode (tools/replay/boardbot.py) reads what a run did from <PAD_BLK_DIR>/mode.log and
+ * asks for a start or a stop with a file <key>.start or <key>.stop there. Nothing of it without PAD_BLK_DIR. */
+static const char *blk_bot_dir(void)
+{
+    static const char *dir;
+    static int asked;
+    if (!asked) { asked = 1; dir = getenv("PAD_BLK_DIR"); if (dir && !dir[0]) dir = NULL; }
+    return dir;
+}
+
+/* "<ms> [key] text": key is the name of the mode's watch file */
+static void blk_bot_log(long long ms, const char *key, const char *text)
+{
+    const char *dir = blk_bot_dir();
+    char p[600], line[700];
+    int fd, len;
+    if (!dir) return;
+    len = snprintf(line, sizeof line, "%lld [%s] %s\n", ms, key, text);
+    if (len >= (int)sizeof line) { len = sizeof line - 1; line[len - 1] = '\n'; }
+    snprintf(p, sizeof p, "%s/mode.log", dir);
+    fd = open(p, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0666);
+    if (fd < 0) return;
+    if (write(fd, line, (size_t)len) < 0) { }
+    close(fd);
+}
+
+/* the game went into play or out of it: said once per change */
+static void blk_bot_game(long long ms, int in_game)
+{
+    static int was = -1;
+    char s[64];
+    in_game = in_game != 0;
+    if (!blk_bot_dir() || in_game == was) return;
+    snprintf(s, sizeof s, "game: in_game %d -> %d", was > 0, in_game);
+    was = in_game;
+    blk_bot_log(ms, "mode", s);
+}
+
+/* 1 when the file <key>.<what> was there: it is taken away */
+static int blk_bot_asked(const char *key, const char *what)
+{
+    const char *dir = blk_bot_dir();
+    char p[600];
+    if (!dir || !key || !key[0]) return 0;
+    snprintf(p, sizeof p, "%s/%s.%s", dir, key, what);
+    return unlink(p) == 0;
+}
 #endif

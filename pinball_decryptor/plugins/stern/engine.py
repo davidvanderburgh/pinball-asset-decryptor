@@ -17058,11 +17058,11 @@ _BANK_SONGS_ONCE = [None, {}]
 
 def _game_bank_songs(gr_path, img_path, reader, modes, work, log, cancel=None):
     """PAD-1378: ``{cat: .bank_songs.BankSongs}`` for the game's own sound banks whose songs
-    (``music_catNN_NNNN``) have music modes' files in *modes* (:func:`_game_banks_read`). The
+    (``music_catNN_NNNN``) have music modes' files, or PAD-2587 files in turn, in *modes* (:func:`_game_banks_read`). The
     first read of a build: what an earlier build read is forgotten."""
     from . import sound_modes as _SMo
     _BANK_SONGS_ONCE[:] = [None, {}]
-    cats = sorted({b[0] for b in (_SMo.bank_slot(r) for r in modes.slots
+    cats = sorted({b[0] for b in (_SMo.bank_slot(r) for r in list(modes.slots) + list(modes.turns)
                                   if _SMo.slot_idx(r) is None) if b is not None})
     return _game_banks_read(gr_path, img_path, reader, cats, work, log, cancel=cancel)
 
@@ -17185,10 +17185,6 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
                     who, what, vb[0], "has no song %d" % vb[1] if bk is not None
                     else "could not be read"), "warning")
                 continue
-            if _SMo.is_turn(mode):
-                log("%s: %s is not put on this card: a song of the game's own sound banks takes one "
-                    "file for each music mode, not files in turn." % (who, what), "warning")
-                continue
             slot = _SMo.bank_slot_key(*vb)
             p = {"idx": slot, "chan": row.get("chan"), "length": int(row.get("length", 0) or 0)}
         if p is None:
@@ -17260,10 +17256,11 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
             # the same file at the same loudness in another mode of this slot: its record
             host, want = hosted[key]
             used.append(dict(entry, host=int(host), frames=int(want), idx=int(host)))
-            log("%s: %s (%s) is the same file as another %s sound idx %d and plays "
+            log("%s: %s (%s) is the same file as another %s %s and plays "
                 "from the same new record (idx %d's copy) %s." % (
                     who, what, os.path.basename(src),
-                    "file in turn of" if _SMo.is_turn(mode) else "mode of", slot, host, when), "info")
+                    "file in turn of" if _SMo.is_turn(mode) else "mode of",
+                    _bank_song_name(vb) if vb is not None else "sound idx %d" % slot, host, when), "info")
             continue
         if song:
             log("%s: the game plays sound idx %d as the start of a song that goes on "
@@ -17758,6 +17755,9 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
             _m = _SMo.mode_turn_of(u["mode"])[0]
             if _m in (modes.mode_random.get(u["rel"]) or ()):
                 randoms = sorted(set(randoms) | {_SMo.mode_turn_key(int(u["slot"]), _m)})
+        elif u.get("vbank") and _SMo.is_turn(u["mode"]) and u.get("lines") and u["rel"] in modes.random:
+            # PAD-2587: a song of the game's own sound banks, by its own tsid lines' key
+            randoms = sorted(set(randoms) | {_SMo.bank_turn_key(int(u["slot"]))})
     os.makedirs(_lp(out_dir), exist_ok=True)
     path = os.path.join(out_dir, _SMo.CFG_NAME)
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
@@ -17879,10 +17879,11 @@ def _bank_sid_lines(params, used, list_ids, log):
                 tsids.append((_k, _SMo.mode_turn_key(int(u["slot"]), _m), lid, int(bank), _m))
             elif _SMo.is_turn(u["mode"]):
                 sp = byidx.get(int(u["slot"])) or {}
-                if not sp.get("findkey"):
+                tkey = _SMo.bank_turn_key(int(u["slot"])) if u.get("vbank") else sp.get("findkey")    # PAD-2587
+                if not tkey:
                     u["lines"] -= 1
                     continue
-                tsids.append((_SMo.turn_of(u["mode"]), bytes(sp["findkey"]), lid, int(bank)))
+                tsids.append((_SMo.turn_of(u["mode"]), bytes(tkey), lid, int(bank)))
             else:
                 bsids.append((int(u["mode"]), lid, int(bank)))
                 u.setdefault("mode_sids", []).append(lid)          # PAD-1909: its room's mroom line
@@ -28246,6 +28247,12 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
     # ids in each mode (the longest song's, where one sound id plays two with files)
     bsongs = _bank_songs_read(gr_path)
     claim = {}
+
+    def claims(u):
+        """Whose files a sound id's plays take: a music mode's, with its own files in turn, or (1, PAD-2587) the
+        song's files in turn: one song's of each, or a sound id two songs share would turn at both."""
+        m = int(u["mode"])
+        return _SMo.mode_turn_of(m)[0] if _SMo.is_mode_turn(m) else 1 if _SMo.is_turn(m) else m
     for u in sm_used or ():
         vb = u.get("vbank")
         bk = bsongs.get(int(vb[0])) if vb else None
@@ -28253,7 +28260,7 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
             continue
         n = int((bk.rows.get(int(vb[1])) or {}).get("length", 0) or 0)
         for sid in bk.sids_of(int(vb[1])):
-            k = (int(u["mode"]), sid)
+            k = (claims(u), sid)
             if k not in claim or n > claim[k][0]:
                 claim[k] = (n, u["rel"])
     for host, us in sorted(by_host.items()):
@@ -28266,7 +28273,7 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
                 sids = bk.sids_of(int(vb[1])) if bk is not None else []
                 every.update(sids)
                 host_sids.setdefault(host, set()).update(sids)
-                mine = [sid for sid in sids if claim.get((int(u["mode"]), sid), (0, None))[1] == u["rel"]]
+                mine = [sid for sid in sids if claim.get((claims(u), sid), (0, None))[1] == u["rel"]]
                 listed = [sid for sid in mine if slots.get(sid) and sid not in exclude]
                 if not listed:
                     bad = ("no sound id of the game's plays %s" % _bank_song_name(vb) if not sids
@@ -28391,7 +28398,14 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
             continue
         mine = not own or any(int(o["host"]) not in frags for o in own)
         for u in turns:
-            if frags.pop(int(u["host"]), None) is not None:
+            popped = frags.pop(int(u["host"]), None) is not None
+            if popped and u.get("vbank"):
+                # PAD-2587: a bank song's file plays from a sound bank or not at all
+                log("%s: %s is not put on this card: %s could not go into a sound bank, and a mode's files in turn "
+                    "take turns where its file is." % (
+                        _SMo.who(u["mode"]), _SMo.what(u["rel"], u["mode"], u.get("name", "")),
+                        "the song's file for mode %d" % m if mine else "another of its files in turn"), "warning")
+            elif popped:
                 log("%s: %s stays in image.bin rather than a sound bank: %s does, and a mode's "
                     "files in turn take turns where its file is." % (
                         _SMo.who(u["mode"]), _SMo.what(u["rel"], u["mode"], u.get("name", "")),

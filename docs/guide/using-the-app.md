@@ -319,10 +319,11 @@ Audio Content.
   settings and log, and asks for the folder of any music files that have moved.
 - Needs an image build, not a direct SD write.
 
-### Play in turn and at random (Stern Spike 2)
+### Play in turn and at random (Stern Spike 2 and Spike 3)
 
-Right-click a sound > **Play in turn** > **Add sounds to play in turn…**
+On the Audio tab, right-click a sound or a song > **Play in turn** > **Add sounds to play in turn…**
 (up to 15 more; pick several at once). Each time the game plays the sound, the next file plays.
+The original stays in as one of them.
 
 - **Loudness of all N sounds…** sets one loudness for all of them; each can still be set on its own.
 - Under **Music modes**, picking several files for a mode makes the first its song and the

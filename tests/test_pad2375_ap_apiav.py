@@ -97,10 +97,12 @@ def test_what_an_apiav_title_takes(mk, tmp_path, key, no):
 def test_the_tab_says_why_sounds_and_clips_are_not_swapped():
     from pinball_decryptor.plugins import mode_extras as ME
     for label in APIAV:
-        assert "separate player" in ME.sounds_refusal("ap", label)
+        assert ME.sounds_refusal("ap", label) == ""              # PAD-2497: music modes work, the rest does not
+        assert "separate player" in ME.modes_only(ME.module("ap").load_port(label))
         assert "separate video player" in ME.clips_refusal("ap", label)
     for label in PICTURES + ["houdini-21.10.25"]:
         assert ME.sounds_refusal("ap", label) == ""
+        assert ME.modes_only(ME.module("ap").load_port(label)) == ""
         assert "plays no clips" in ME.clips_refusal("ap", label)
 
 

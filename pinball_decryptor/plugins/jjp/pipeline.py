@@ -7041,7 +7041,9 @@ class StandaloneModPipeline(ModPipeline):
         if not staged_modes.anything(CM, label):
             return
         try:
-            mode_access.sync(CM.title_dir(label, seed=False), log=self.log, project=self.assets_folder, title=(CM, label))
+            mode_access.sync(CM.title_dir(label, seed=False), log=self.log, project=self.assets_folder, title=(CM, label),
+                             progress=lambda n, of: self.on_progress(n, of, "Timing the captions' words…"),
+                             cancel=lambda: self.cancelled)
         except Exception as e:                              # noqa: BLE001 - the rest still goes
             self.log("The words for spoken scores and captions could not be made (%s)." % e, "warning")
         self._title_label = label
@@ -7102,7 +7104,7 @@ class StandaloneModPipeline(ModPipeline):
 
         try:
             mine = CM.title_dir(label, seed=False)
-            folder = staged_modes.pack_folder(CM, label, scratch, project=self.assets_folder)
+            folder = staged_modes.pack_folder(CM, label, scratch, project=self.assets_folder, cancel=lambda: self.cancelled)
             if docker and os.path.normpath(folder) == os.path.normpath(mine):
                 folder = os.path.join(scratch, label)
                 shutil.copytree(mine, folder)

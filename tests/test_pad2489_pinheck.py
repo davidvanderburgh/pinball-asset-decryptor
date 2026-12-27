@@ -20,9 +20,11 @@ def _read(sec):
         key, pages, at = struct.unpack_from("<3sBI", sec, 12 + 8 * i)
         rows = []
         for _p in range(pages):
-            ms, (a, b) = struct.unpack_from("<H", sec, at)[0], sec[at + 2:].split(b"\0", 2)[:2]
+            ms, steps = struct.unpack_from("<HB", sec, at)
+            at += 3 + 3 * steps                         # when each word comes up (PAD-2578)
+            a, b = sec[at:].split(b"\0", 2)[:2]
             rows.append((ms, a.decode(), b.decode()))
-            at += 4 + len(a) + len(b)
+            at += 2 + len(a) + len(b)
         out[key.decode()] = rows
     return out
 

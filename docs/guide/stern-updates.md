@@ -45,8 +45,8 @@ Not unless you ask it to. A download starts when you press **Get** or
 
 The one exception is **Build updates overnight** on My machines, off by
 default. Tick it and leave PAD open at night: when newer code is out, PAD
-downloads it, moves your changes onto it and builds the new card between 1:00
-and 6:00. In the morning the machine's row says it is ready, and lists any
+downloads it, moves your changes onto it and builds the new card or update
+file between 1:00 and 6:00. In the morning the machine's row says it is ready, and lists any
 change that had no place in the new code. Nothing is sent to the machine until
 you press **Use this build** and pick how to put it on.
 

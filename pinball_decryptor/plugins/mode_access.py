@@ -67,7 +67,22 @@ def project_of(mod, label, project):
     return project if project and SM.label_for(mod, "", project) in ("", label) else ""
 
 
-def _captions(mode_dir, log, project, title):
+def said_later(*_a, **_k):
+    """A log for a build's look at the words on the interface's own thread: its worker makes them again and says so."""
+
+
+def _word_times(cfg, title):
+    """Whether the build says when each word is said (PAD-2578): always where the machine has a row for it, else as
+    title.cfg has it."""
+    from . import title_store
+    MJ = title_store.checker()
+    look = MJ.parse_captions(cfg.get("captions", ""))[1] or {}
+    if look.get("words") or not title:
+        return True
+    return "words" in (MJ.caption_parts(title[0].load_port(title[1])) or ())
+
+
+def _captions(mode_dir, log, project, title, progress=None, cancel=None):
     """The folder's captions.cfg, made from *project*'s callouts when that is a project of *title* ((module, label));
     with no project, or one of another game, the words the folder has stay."""
     cfg = _title_cfg(mode_dir)
@@ -79,10 +94,10 @@ def _captions(mode_dir, log, project, title):
         key = next((c.split("_", 1)[0] for c in SM.MODULES if SM.module(c) is mod), "")
         if project and key in ("bof", "ap", "dp"):          # parity: the other makers' projects keep the game's own paths
             at = importlib.import_module(".mode_extras", __package__).game_path(key, label, project)
-    CC.sync(project, mode_dir, cfg, log=log, at=at)
+    CC.sync(project, mode_dir, cfg, log=log, at=at, times=_word_times(cfg, title), progress=progress, cancel=cancel)
 
 
-def sync(mode_dir, log=None, project="", title=None):
+def sync(mode_dir, log=None, project="", title=None, progress=None, cancel=None):
     """Make *mode_dir*'s ``speak/`` match its title.cfg: the 34 words when it asks for spoken scores, none when it does
     not, and its captions.cfg the callouts' words of *project*, a project of *title* ((module, label)).  Returns how
     many spoken words the folder carries (0 or 34); a voice that is missing or fails is a warning, never an error (the
@@ -90,7 +105,7 @@ def sync(mode_dir, log=None, project="", title=None):
     log = log or (lambda *a, **k: None)
     if not mode_dir or not os.path.isdir(mode_dir):
         return 0
-    _captions(mode_dir, log, project, title)
+    _captions(mode_dir, log, project, title, progress, cancel)
     if not wanted(mode_dir):
         if os.path.isdir(os.path.join(mode_dir, DIR_NAME)):
             clear(mode_dir)

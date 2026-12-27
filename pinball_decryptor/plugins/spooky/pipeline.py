@@ -1066,7 +1066,9 @@ class WritePipeline(_BasePipeline):
                 self.log("Music modes and sounds skipped: %s" % e, "warning")
             title_buttons.sync("spooky_modes", SM, label, self.assets_dir, log=self.log)   # PAD-2373
             try:                                            # PAD-2370: the spoken scores' and captions' words, as the Modes tab's build
-                mode_access.sync(SM.title_dir(label, seed=False), log=self.log, project=self.assets_dir, title=(SM, label))
+                mode_access.sync(SM.title_dir(label, seed=False), log=self.log, project=self.assets_dir, title=(SM, label),
+                                 progress=lambda n, of: self.progress(n, of, "Timing the captions' words…"),
+                                 cancel=lambda: self.cancelled)
             except Exception as e:                          # noqa: BLE001 - the rest still goes
                 self.log("The words for spoken scores and captions could not be made (%s)." % e, "warning")
             pm = SM.write_pad_modes(label, self.assets_dir)
@@ -1100,7 +1102,7 @@ class WritePipeline(_BasePipeline):
                   and f.lower().endswith((".png", ".webp"))]
         data_dir = self._game_unity_data_dir()
         if data_dir is None:
-            return self._process_godot_textures(edited)
+            return self._process_godot_textures(edited, changed_files)
         edited = [f for f in edited if f.lower().endswith(".png")]
         from ...core import staged_originals
         rel = os.path.relpath(data_dir, self.assets_dir).replace(os.sep, "/")
@@ -1181,19 +1183,29 @@ class WritePipeline(_BasePipeline):
             self.log(f"Text: {n} line(s) put into the game", "success")
         return True
 
-    def _process_godot_textures(self, edited):
+    def _process_godot_textures(self, edited, changed_files=()):
         binary = self._game_godot_binary()
         if binary is None:
             return True
+        # PAD-2578: the edited sounds as well; until then a Looney Tunes sound never left the project folder
+        prefix = "_extracted_assets/audio/"
+        names = [f[len(prefix):] for f in changed_files if f.startswith(prefix)]
+        sounds = [n for n in names if n.lower().endswith(".wav")]
+        for n in names:
+            if n not in sounds:
+                self.log(f"{n} is NOT in this update: PAD can put .wav sounds back into this game, "
+                         f"not .ogg music yet.", "warning")
         from .godot import apply_pck_texture_edits
         if edited:
             self.log(f"Putting {len(edited)} picture(s) back into the "
                      f"game...")
+        if sounds:
+            self.log(f"Putting {len(sounds)} sound(s) back into the game...")
         try:
             apply_pck_texture_edits(self.assets_dir, binary, edited,
-                                    log_cb=self.log)
+                                    log_cb=self.log, sounds=sounds)
         except Exception as e:
-            self.done(False, f"A picture could not go back into the game: "
+            self.done(False, f"A picture or sound could not go back into the game: "
                              f"{e}")
             return False
         return True

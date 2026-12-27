@@ -17,7 +17,7 @@ import re
 
 from ...core.caption_words import stale
 from ...core.captions import (BYTES_MAX, CFG_NAME, CHARS, LINES_MAX, NO_WORDS, WORDS_MAX, _rel, _wav_ms,  # noqa: F401
-                              cfg_text, clean, impossible)
+                              cfg_text, clean, impossible, timed)
 
 FONT_NAME = "captions.padgfx"
 #: the letters' height in px, as the runtime lays its two lines out
@@ -161,31 +161,6 @@ def collect(project, edits=None, hosts=(), params=None, wavs=None):
                 if wavs is not None:
                     wavs.setdefault(key, (edits or {}).get(idx) or os.path.join(project, *w["rel"].split("/")))
     return rows, sorted(old)
-
-
-def timed(rows, wavs, log, progress=None, cancel=None):
-    """*rows* (:func:`collect`) with when each word is said: ``(ms, words, times)``, the times ``[]`` where they are not
-    known. Never fails a build: without the word timer the captions show whole, and a line says so (PAD-2565)."""
-    from ...core import word_times as WT
-    keys = [k for k in rows if wavs.get(k)]
-    items = [(wavs[k], rows[k][1]) for k in keys]
-    try:
-        new = sum(1 for it in dict.fromkeys(items) if WT.known(*it) is None)
-        if new:
-            size = WT.download_size()
-            log("Captions: finding when each word is said in %s callout%s%s. They are kept for the next Write."
-                % ("{:,}".format(new), "" if new == 1 else "s",
-                   ", after a download of %d MB" % round(size / 1e6) if size else ""), "info")
-        got = WT.time_all(items, progress=progress, cancel=cancel, log=log)
-    except WT.Cancelled:
-        return rows
-    except Exception as e:                              # noqa: BLE001 - never fails a build
-        log("Captions: each comes up whole, not word by word, because the words could not be timed: %s" % e, "warning")
-        return rows
-    out = dict(rows)
-    for k, t in zip(keys, got):
-        out[k] = rows[k][:2] + (t,)
-    return out
 
 
 #: the runtime's own (pad_mode_runtime.c CAP_WIDE, CAP_LINES), which the preview breaks its lines by

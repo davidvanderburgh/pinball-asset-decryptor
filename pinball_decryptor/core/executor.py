@@ -19,6 +19,9 @@ from collections import deque
 
 from . import runtime
 
+#: PAD-2578: an overnight update is on, so a password prompt would stand there until morning: refuse instead
+asks_nobody = False
+
 _CREATE_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
@@ -395,6 +398,9 @@ class NativeExecutor(CommandExecutor):
             return self.run(bash_cmd, timeout=timeout)
         if route is None:
             raise CommandError(bash_cmd, 1, self.NO_ROOT)
+        if asks_nobody:
+            raise CommandError(bash_cmd, 1, "this step asks for your password, and nobody was there to type it. "
+                                            "Run the update yourself with Update to")
         from .elevated_flash import _pkexec_declined, _pkexec_explained
         # pkexec hands bash a clean root environment (its PATH has /usr/sbin);
         # no internal text agent: a GUI has no terminal for it to ask on

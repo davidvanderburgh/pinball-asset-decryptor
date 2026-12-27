@@ -513,6 +513,7 @@ CORE_ROWS = [
     ("Boot menu shown on Select card", _multi_boot),                            # PAD-2483
     ("A multi-boot picked on Extract opens in Multi-boot", _multi_boot),        # PAD-2483
     # what a game gains
+    ("Captions word by word", _core("captions")),  # PAD-2565 Stern Spike 2 and 3, PAD-2578 every runtime that has captions
     ("Captions", _core("captions")),             # PAD-2337 Stern Spike 2, PAD-2399 Spike 3, PAD-2489 the other makers and Spike 1
     ("Co-op play", _title_key("coop")),
     ("Handicap", _title_key("handicap")),
@@ -668,6 +669,10 @@ CANT = [
      "(PAD-2508)"),
     ("Place a mode's screen where you want it", {"CGC", "Pedretti", "Spike 1"},
      "their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507)"),
+    ("Overnight updates", {"Pedretti"},
+     "Pedretti has no public download of a game's code, so there is no newer version PAD could fetch (PAD-2446)"),
+    ("Captions word by word", {"CGC", "Pedretti"},
+     "those games can't show captions: what PAD adds to them draws nothing of its own on the display (PAD-2489)"),
     ("Captions", {"CGC", "Pedretti"},
      "what PAD adds to those games draws nothing of its own on the display, so there is nowhere to put the words "
      "(PAD-2489)"),

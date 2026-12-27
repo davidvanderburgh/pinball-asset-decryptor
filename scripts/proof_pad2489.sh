@@ -7,7 +7,15 @@ set -u
 D=$1; IFS="|" read -ra IMGS <<< "$2"; WORDS=$3; PLAY=${4:-60}; NAME=$(basename "$D")
 W=${PROOF_W:-$(cd "$(dirname "$0")/.." && pwd)}
 L=$W/tools/spike2_emu/riglock.sh
-WHO=PAD-2489
+WHO=${PROOF_WHO:-PAD-2489}
+# PAD-2578: REC=1 records the game's screen at real speed (rec.mp4): a stand-in ffmpeg on the PATH sees which display and
+# area the rig's own shot.sh asks for, and films the same. WORDS_FROM: read the words again once the first boot has
+# unpacked the game.
+if [ -n "${REC:-}" ]; then
+    mkdir -p "$D/bin"
+    cp "$W/scripts/proof_pad2578_rec.sh" "$D/bin/ffmpeg"
+    chmod 755 "$D/bin/ffmpeg"; export PATH="$D/bin:$PATH"
+fi
 . "$D/env.sh"
 PROOF=$D/proof.txt; : > "$PROOF"
 say() { echo "$(date +%H:%M:%S) $*" | tee -a "$PROOF"; }
@@ -109,6 +117,9 @@ game() {          # game <shots>: a game, and a picture each time a new caption 
     was=$(caps)
     for k in 1 2 3 4; do sw coin; sleep 1.2; done
     sw start; end=$(( $(date +%s) + PLAY ))
+    if [ -n "${REC:-}" ] && [ "$1" -gt 0 ]; then
+        REC_FILE=1 REC_SECS=$PLAY REC_OUT=$D/rec.mp4 bash "$SHOT" "$D/start.png" >/dev/null 2>&1; echo "    rec from $(date +%T.%N | cut -c1-10)" | tee -a "$PROOF"
+    fi
     ( sleep "${SERVE:-20}"; [ "$NAME" = spooky_tcm ] && { sw actionButton; sleep 6; sw actionButton; sleep 8; }; sw plunge; sleep 4
       while [ "$(date +%s)" -lt $end ]; do for s in $SWS; do [ "$(date +%s)" -lt $end ] || break; sw "$s"; sleep "${GAP:-1.5}"; done; done ) &
     hits=$!
@@ -127,9 +138,13 @@ caps() { grep -a "captions: " "$(log_file)" 2>/dev/null | grep -a -v -c "the row
 SHOT=$T/shot.sh; [ -n "$SPK" ] && SHOT=$T/proc/shot.sh
 rm -f $(find "$(store)" \( -name pad_settings.cfg -o -name pad_saved.progress \) 2>/dev/null)
 boot
-PLAY_=$PLAY; PLAY=30; game 0; PLAY=$PLAY_
+[ -z "${REC:-}" ] && { PLAY_=$PLAY; PLAY=30; game 0; PLAY=$PLAY_; }
 say "row Off (its default): a game started and no caption showed"; show
 stopgame
+if [ -n "${WORDS_FROM:-}" ]; then
+    IFS=: read -ra WF <<< "$WORDS_FROM"; python3 "$W/scripts/proof_pad2489_words.py" "$WORDS" "${WF[@]}"
+    cp "$WORDS" "$(dirname "$D/$CFG_REL")/captions.cfg"
+fi
 boot
 opened=0
 for k in 1 2 3 4 5; do

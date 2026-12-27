@@ -19,7 +19,10 @@ with open(os.path.join(modes, "captions.cfg"), "w", encoding="utf-8", newline="\
         for t, (_off, frames, _ch, div) in enumerate(r["tracks"]):
             ms = int(frames * 1000 * (div or 1) / 44100)
             if 500 <= ms <= 15000:
-                f.write("audio/idx%04d%s.wav\t%d\t%s\n" % (r["idx"], "-t%d" % (t + 1) if t else "", ms, said[ms > 4000] % r["idx"]))
+                words = said[ms > 4000] % r["idx"]
+                n = len(words.split())
+                due = "".join(",%d" % (ms * (0.05 + 0.8 * i / n)) for i in range(n)) if os.environ.get("TIMED") else ""     # PAD-2578
+                f.write("audio/idx%04d%s.wav\t%d%s\t%s\n" % (r["idx"], "-t%d" % (t + 1) if t else "", ms, due, words))
 mk = RM.maker("s1m").mk()
 raw, _d = V._card_game(card)
 elf = os.path.join(out, "game.stock")

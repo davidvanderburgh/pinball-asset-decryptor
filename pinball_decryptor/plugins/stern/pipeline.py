@@ -1555,7 +1555,9 @@ class Spike1WritePipeline(BasePipeline):
         # copy, not after minutes of it
         from . import spike1_video_modes as S1V
         from ...core.ext4_grow import Ext4GrowError
-        S1V.sync_words(self.original_path, self.assets_dir, log=self._log)      # PAD-2489
+        S1V.sync_words(self.original_path, self.assets_dir, log=self._log,      # PAD-2489
+                       progress=lambda n, of: self._progress(n, of, "Timing the captions' words…"),
+                       cancel=lambda: self._cancelled)
         try:
             vmode = S1V.plan(self.original_path, self.assets_dir)
         except S1V.Spike1VideoModeError as e:

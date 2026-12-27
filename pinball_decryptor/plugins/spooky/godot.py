@@ -890,8 +890,24 @@ def patch_pck_files(binary_path, replacements):
         f.truncate()
 
 
-def apply_pck_texture_edits(project, binary_path, edited, log_cb=None):
-    """Put the edited pictures back into the game binary's PCK.
+def sample_sources(project):
+    """``{sound file name: raw .sample path relative to _pck_contents}`` for
+    every sound Extract wrote as a .wav."""
+    raw_dir = os.path.join(project, "_pck_contents")
+    out = {}
+    for root, _dirs, files in os.walk(raw_dir):
+        for fn in files:
+            if fn.lower().endswith(".sample"):
+                rel = os.path.relpath(os.path.join(root, fn), raw_dir)
+                out[fn[:-7] + ".wav"] = rel.replace(os.sep, "/")   # the last one, as _organize_assets keeps
+    return out
+
+
+def apply_pck_texture_edits(project, binary_path, edited, log_cb=None, sounds=()):
+    """Put the edited pictures and sounds back into the game binary's PCK.
+
+    *sounds*: the .wav names under ``_extracted_assets/audio`` that changed
+    (PAD-2578); each goes back in the format, rate and channels its .sample has.
 
     *edited*: picture file names under ``_extracted_assets/textures`` whose
     bytes differ from the extract (all of them).  The binary is rebuilt
@@ -908,7 +924,7 @@ def apply_pck_texture_edits(project, binary_path, edited, log_cb=None):
 
     rel = os.path.relpath(binary_path, project).replace(os.sep, "/")
     pristine = staged_originals.snapshot_path(project, rel)
-    if not edited and pristine is None:
+    if not edited and not sounds and pristine is None:
         return 0
     if pristine is None:
         staged_originals.snapshot(project, rel, read_checksums(project).get(rel))
@@ -927,11 +943,24 @@ def apply_pck_texture_edits(project, binary_path, edited, log_cb=None):
                              f"holds (re-extract the project)")
         replacements["res://" + src] = encode_image_to_ctex(
             os.path.join(tex_dir, fname), os.path.join(raw_dir, src))
+    if sounds:
+        from ..bof.inverse_converter import encode_wav_to_sample
+        sources = sample_sources(project)
+        for fname in sounds:
+            src = sources.get(fname)
+            if src is None:
+                raise ValueError(f"{fname}: not a sound this game's PCK "
+                                 f"holds (re-extract the project)")
+            replacements["res://" + src] = encode_wav_to_sample(
+                os.path.join(project, "_extracted_assets", "audio", fname),
+                os.path.join(raw_dir, src), log_cb=log_cb)
     shutil.copy2(pristine, binary_path)
     if replacements:
         patch_pck_files(binary_path, replacements)
-        log(f"  {os.path.basename(binary_path)}: {len(replacements)} "
-            f"picture(s) put back", "success")
+        log(f"  {os.path.basename(binary_path)}: "
+            + " and ".join(w for w, n in ((f"{len(edited)} picture(s)", edited),
+                                          (f"{len(sounds)} sound(s)", sounds)) if n)
+            + " put back", "success")
     else:
         log(f"  {os.path.basename(binary_path)}: back to the original")
     return len(replacements)

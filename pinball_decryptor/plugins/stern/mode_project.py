@@ -27,6 +27,7 @@ from dataclasses import dataclass, field, fields, replace
 
 from . import cabinet_buttons as _CB
 from ...core import mode_groups as MG   # PAD-2264
+from ...core.one_look import look_again, once
 from ...core.hidden_data import tidy as _tidy
 
 FORMAT = 1
@@ -320,7 +321,7 @@ def _listed_ports():
     :func:`profile_for_card`, ``mode_runtime.port_file`` and ``mode_write.find_port`` all
     answer from it, so a derived port that went stale is gone from every one of them at once."""
     from . import mode_runtime
-    return {_norm_path(p) for _g, _v, p in mode_runtime.port_paths()}
+    return once("listed ports", lambda: frozenset(_norm_path(p) for _g, _v, p in mode_runtime.port_paths()))
 
 
 def _norm_path(path):
@@ -4216,17 +4217,21 @@ def profiles(ports_dir=None):
     a changed reference) is left out here exactly as ``port_file`` and ``find_port`` leave it
     out."""
     if ports_dir is None:
-        out = {}
-        from . import mode_runtime
-        listed = _listed_ports()
-        for d in [x for x in mode_runtime.port_dirs()[1:] if os.path.abspath(x) != os.path.abspath(PORTS_DIR)]:
-            out.update({k: p for k, p in _folder_profiles(d).items() if _is_listed(p, listed)})
-        out.update({k: p for k, p in _folder_profiles(PORTS_DIR).items() if _is_listed(p, listed)})
-        out.update({k: p for k, p in _folder_profiles(mode_runtime.spike3_ports_dir()).items()
-                    if _is_listed(p, listed)})          # PAD-1277: keyed apart (SPIKE3_KEY)
-        out.update(PROFILES)
-        return out
+        return dict(once("profiles", _all_profiles))    # the caller's own dict
     return _folder_profiles(ports_dir)
+
+
+def _all_profiles():
+    out = {}
+    from . import mode_runtime
+    listed = _listed_ports()
+    for d in [x for x in mode_runtime.port_dirs()[1:] if os.path.abspath(x) != os.path.abspath(PORTS_DIR)]:
+        out.update({k: p for k, p in _folder_profiles(d).items() if _is_listed(p, listed)})
+    out.update({k: p for k, p in _folder_profiles(PORTS_DIR).items() if _is_listed(p, listed)})
+    out.update({k: p for k, p in _folder_profiles(mode_runtime.spike3_ports_dir()).items()
+                if _is_listed(p, listed)})          # PAD-1277: keyed apart (SPIKE3_KEY)
+    out.update(PROFILES)
+    return out
 
 
 def _folder_profiles(d):
@@ -4535,6 +4540,10 @@ def project_card(project):
     PAD-623: a card whose game cannot be read - its file is not on this computer any more
     (moved or deleted), or its own index was read and named no game - takes the game the
     project's saved modes were made for (:func:`modes_title`), so the tab still knows it."""
+    return once(("project card", str(project)), lambda: _card_or_made_for(project))
+
+
+def _card_or_made_for(project):
     card = _project_card(project)
     if card is None or card.game_dir or not card.image:
         return card
@@ -4578,6 +4587,7 @@ def heal_card_record(project, card, game, version):
         if stock.get("sidx") != name:
             extra["stock"] = {"sidx": name, "status": "unknown", "label": "", "text": ""}
     extract_source.amend_extract_source(project, **extra)
+    look_again()
     return True
 
 
@@ -4679,6 +4689,7 @@ def project_profile(project, probe=False):
     if (probe and card is not None and not card.game_dir and card.image
             and os.path.isfile(card.image)):
         probe_card_title(card.image)
+        look_again()                                    # the index names the game now
         card = project_card(project)
     if card is None or not card.game_dir:
         return card, None

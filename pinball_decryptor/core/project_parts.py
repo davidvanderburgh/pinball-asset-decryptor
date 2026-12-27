@@ -22,6 +22,7 @@ import wave
 
 from . import mod_transfer as MT
 from . import staged_changes
+from . import video_sizes
 from .project_layout import KINDS
 
 #: where the files a merge brings in are kept in the project (checksums.NON_ASSET_DIRS)
@@ -463,6 +464,10 @@ def _pick(ctx, kind, a, b, keys):
     picked = bool(ctx.pair.b.pick(kind, b))
     for k in keys:
         src, dst = theirs.get(k), data.get(k)
+        if k == video_sizes.KEEP_KEY:                    # (B)'s tick for every clip comes along, (A)'s doesn't take over
+            src = video_sizes.own_keeps(src, [b])
+            if not src and isinstance(dst, dict) and dst.get(video_sizes.KEEP_ALL):
+                src = {b: False}
         has = picked and isinstance(src, (dict, list)) and b in src
         if isinstance(src if has else dst, list):
             dst = [x for x in dst or () if x != a] + ([a] if has else [])
@@ -486,7 +491,10 @@ def _pack_video(side, keys, files, out):
         for p in _variants(side, rel):
             files.add(p)
     for k in ("video", "video_variants") + _VIDEO_SET:
-        keep[k] = project_pack.for_slots(side.side.get(k), set(keys), files)
+        v = side.side.get(k)
+        if k == video_sizes.KEEP_KEY:
+            v = video_sizes.own_keeps(v, keys)
+        keep[k] = project_pack.for_slots(v, set(keys), files)
     if any(_color(side, "video", r) is not None for r in keys) and side.side.get("asset_color_profile"):
         keep["asset_color_profile"] = side.side["asset_color_profile"]
     return keep

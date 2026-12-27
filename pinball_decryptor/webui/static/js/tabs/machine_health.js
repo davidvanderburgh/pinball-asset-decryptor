@@ -362,9 +362,22 @@ export function HealthCard({ n }) {
     <p class="net-does">Looks over the games your machine recorded, its crashes and its health numbers, and lists
       what most likely went wrong, worst first. Each finding says whether it is PAD's software, the game or the
       machine itself, such as a switch that stopped working.</p>
-    <div class="row">
-      <${Button} cls="net-check-open" disabled=${n.running} onClick=${() => call("network.open_check")}>Check this machine<//>
-      <${Button} cls="net-check-zip" disabled=${n.running} onClick=${() => call("network.check_zip")}>Check a logs zip…<//>
-    </div>
+    <${CheckRow} n=${n} />
+  <//>`;
+}
+
+const CheckRow = ({ n }) => html`<div class="row">
+  <${Button} cls="net-check-open" disabled=${n.running} onClick=${() => call("network.open_check")}>Check this machine<//>
+  <${Button} cls="net-check-zip" disabled=${n.running} onClick=${() => call("network.check_zip")}>Check a logs zip…<//>
+</div>`;
+
+// PAD-2568: a maker whose machine can be checked but not watched live
+export function CheckCard({ n }) {
+  return html`<${Card} cls="net-opt" title="Check this machine">
+    <p class="net-does">Looks over the games your machine recorded, its crashes and its free space, and lists what most
+      likely went wrong, worst first. Each finding says whether it is PAD's software, the game or the machine itself,
+      such as a switch that stopped working.</p>
+    <${CheckRow} n=${n} />
+    <span class="small muted">The machine records its games when PAD's modes are on it.</span>
   <//>`;
 }

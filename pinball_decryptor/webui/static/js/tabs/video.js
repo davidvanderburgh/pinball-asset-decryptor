@@ -43,6 +43,7 @@ const showClips = (rel, files) => (files.length ? [{ sep: true }, ...files.map((
 
 const T = {
   // PAD-2440 (DoomWalrus666: "best size for every clip")
+  keepAll: "On: every replacement clip keeps its own size. Off: a clip larger than native is resized to native. One clip can be set in its row.",
   bestSize: "Puts every replacement clip on at the biggest size that needs no more video memory than the original. For most clips that is the original's size. PAD shows what changes and asks first.",
   // PAD-2440 (DoomWalrus666: "seen full frame as they are intended")
   zooms: "Saves a list of how far the game zooms each clip, in every part of the game that plays it.",
@@ -248,7 +249,7 @@ function clock(pos, dur) {
 // so typing in Search doesn't make the columns jump.
 const FIT_MAX = 480;
 const COL_MIN = { rel: 160, len: 46, res: 70, imp: 64, cur: 64, wri: 64, keep: 64, full: 56, fmt: 80, aud: 70, org: 58, mark: 58, rep: 110, fit: 70, col: 56, conv: 60, modes: 110, seen: 120 };
-const HEADS = { rel: "Original Video", len: "Length", res: "Original", imp: "Imported", cur: "Current", wri: "Written", keep: "Imported size", full: "Full frame", fmt: "Format",
+const HEADS = { rel: "Original Video", len: "Length", res: "Original", imp: "Imported", cur: "Current", wri: "Written", keep: "Keep original size", full: "Full frame", fmt: "Format",
                 aud: "Audio", org: "Origin", mark: "Mark", rep: "Replacement", fit: "Vs stock", col: "Color", conv: "Convert", modes: "Played in",
                 seen: "When it plays" };
 // Simon (2026-11-21): "another column (Probably audio, video, images and even text) to account for whether the
@@ -263,7 +264,7 @@ const RES_TIPS = {
   wri: "Written: the resolution PAD will write to the card - your video in the slot's shape, never bigger than you imported it, than Current, or than the 1920×1088 the machine's video decoder plays. Orange: smaller than you imported it.",
 };
 // Simon (2026-11-21): "the image rules need to apply to the video rules" - the Images tab's Imported size
-const KEEP_TIP = "Imported size. On: your clip keeps its own size, in the slot's shape - at most what the machine's video player shows (Current, where PAD can measure it) and what its decoder plays (the Written column). Off: it is converted to the slot's size, even with \"Use my files as-is\" ticked on a Spike 2 game. Off by default.";
+const KEEP_TIP = "Keep original size. On: your clip keeps its own size, in the slot's shape - at most what the machine's video player shows (Current, where PAD can measure it) and what its decoder plays (the Written column). Off: it is converted to the slot's size, even with \"Use my files as-is\" ticked on a Spike 2 game. Off by default.";
 const ORG_TIP = "Origin: Original is the official card's asset; Custom is not the official card's, but was on the card this project was extracted from.";
 // PAD-1232 (DoomWalrus666): the Vs stock column's header tip
 const FIT_TIP = { head: "Vs stock", lines: [
@@ -1434,12 +1435,15 @@ export default function VideoTab() {
     { key: "fmt", label: "Format", width: width("fmt"), sort: "fmt", titleOf: (r) => (r.w ? undefined : r.fmt),
       render: (r) => html`<span class=${r.fmt_bad ? "err-ink" : "dim"} ...${r.w ? tip(WAITING_TIP) : null}>${r.fmt}</span>` },
     { key: "aud", label: "Audio", width: width("aud"), sort: "aud", render: (r) => html`<span class="dim">${r.aud}</span>` },
-    { key: "keep", label: "Imported size", width: width("keep"), cls: "vid-keepcell", title: KEEP_TIP,
-      render: (r) => (!r.kr ? ""
+    { key: "keep", label: "Keep original size", width: width("keep"), cls: "vid-keepcell", title: KEEP_TIP,
+      // Simon (2026-12-27): there with no clip picked too, greyed
+      render: (r) => (!r.kr && r.k != null
+        ? html`<input type="checkbox" class="vid-keep" disabled checked=${!!r.k} aria-label="Keep original size: choose a replacement clip first"
+            ...${tip({ head: KEEP_TIP, lines: ["Choose a replacement clip first."] })} />`
         : r.k == null
-          ? html`<input type="checkbox" class="vid-keep" disabled aria-label="Imported size: not available for this clip"
-              ...${tip({ head: "Imported size", lines: [{ text: "Not available: " + (r.k_why || "this slot can't change size") + ".", tone: "warn" }] })} />`
-          : html`<input type="checkbox" class="vid-keep" checked=${!!r.k} aria-label="Imported size: keep your clip's own size"
+          ? html`<input type="checkbox" class="vid-keep" disabled aria-label="Keep original size: not available for this clip"
+              ...${tip({ head: "Keep original size", lines: [{ text: "Not available: " + (r.k_why || "this slot can't change size") + ".", tone: "warn" }] })} />`
+          : html`<input type="checkbox" class="vid-keep" checked=${!!r.k} aria-label="Keep original size: keep your clip's own size"
               ...${tip(r.kb ? { head: KEEP_TIP, lines: ["This clip goes on at its best size."] } : r.k_risk ? { head: KEEP_TIP, lines: [{ text: r.k_risk, tone: "warn" }] } : KEEP_TIP)}
               onClick=${(e) => { e.stopPropagation(); e.preventDefault(); if (e.detail > 1) return; call("video.set_keep", r.rel, !r.k); }} />`) },
     fullCol && { key: "full", label: "Full frame", width: width("full"), cls: "vid-keepcell", title: FULL_TIP,
@@ -1584,6 +1588,8 @@ export default function VideoTab() {
           { label: "Clear replacements…", icon: "trash", title: T.clear, disabled: !s.can_clear || running,
             onClick: () => call("video.clear_all") },
           { sep: true },
+          s.size_warnings_off ? { label: "Show the video size warnings again", icon: "warn", title: "Brings back the size pop-ups you told PAD not to show.",
+            onClick: () => call("video.size_warnings_on") } : null,
           { label: "Save settings to a file…", icon: "download", title: "Which file replaces which slot, and this tab's ticks and options, in one small file to keep or to send. The clips themselves are not in it.",
             onClick: () => call("video.settings_save") },
           { label: "Load settings from a file…", icon: "upload", disabled: running,
@@ -1623,6 +1629,11 @@ export default function VideoTab() {
           <${Check} cls="small" ns="video" k="play_through" checked=${s.play_through} label="Play sequentially" title=${T.seq} />
           <${Check} checked=${s.no_conversion} label=${T.noconv} title=${T.noconvTip} cls="small"
             onChange=${(v) => call("video.set_no_conversion", v)} />
+          ${s.keep_all ? html`<${Check} checked=${s.keep_all.on} label="Keep original size" cls="small vid-keepall" disabled=${!!s.keep_all.why || running}
+            title=${s.keep_all.why ? { head: T.keepAll, lines: [{ text: s.keep_all.why, tone: "warn" }] } : T.keepAll}
+            onChange=${async (v) => {                  // No to the warning: the tick goes back
+              if (await call("video.set_keep_all", v) !== true) { const el = document.querySelector(".vid-keepall input"); if (el) el.checked = !v; }
+            }} />` : null}
           <${Check} checked=${s.trim} label=${T.trim} title=${s.trim_tip} cls="small" disabled=${!s.trim_enabled}
             onChange=${(v) => call("video.set_trim", v)} />
           ${s.best_supported && (s.words || {}).best_tick !== false ? html`<${Check} checked=${s.best_quality} label="Best quality" title=${s.best_tip} cls="small"

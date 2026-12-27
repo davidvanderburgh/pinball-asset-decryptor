@@ -19,12 +19,12 @@ them to the 1920x1080 screen; Fallout LE plays 1920x1080 clips at up to 1.35x.  
 
 A clip no bigger than its slot is converted to the slot's size, exactly as before.
 
-PAD-2421: that size is only what a clip goes on at with Imported size ticked, and it starts unticked.  The machine's
+PAD-2421: that size is only what a clip goes on at with Keep original size ticked, and it starts unticked.  The machine's
 VPU driver (Stern's own mxc_vpu in the card's 3.14 kernel, read from its zImage) takes each decoded frame from low
 memory as one unbroken block, its size rounded up to 256 KB, and keeps a freed block in a pile for that size alone
 (64 a pile), never giving it back.  Stock clips are nearly all 1360x768, so they share one pile; a card that mixes in
 1794x1012 clips fills a second.  When a block can't be had the driver drops the whole disk cache and tries once more,
-then fails: clips that freeze, and a black screen.  The emulator plays clips with ffmpeg and shows none of it.
+then fails: clips that freeze, and a black screen (seen on Simon's Godzilla, 2026-12-27).  The emulator plays clips with ffmpeg and shows none of it.
 """
 from __future__ import annotations
 
@@ -38,6 +38,11 @@ DECODER_MAX = (1920, 1088)
 #: what a bigger clip may do, for the user (PAD-2421)
 RISK = ("A clip bigger than its slot can freeze or show a black screen on a real machine, because it uses more of "
         "the machine's video memory.")
+
+
+#: Simon's words (2026-12-27) for the box that comes up when Keep original size is ticked
+KEEP_WARNING = ("Videos equal to or exceeding 1794x1012 can cause a Spike 2 machine to show a black screen or crash.\n\n"
+                "PAD recommends videos no larger than native - 1360x768")
 
 
 #: the driver rounds every block up to this many bytes

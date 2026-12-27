@@ -385,6 +385,8 @@ def test_jjp_logs_carry_what_a_replay_needs(tmp_path, monkeypatch):
                 return 0, '== when\nnow\n'
             if script == trace_history.look_script('jjp'):      # PAD-2490: the games go in too; none on this one
                 return 0, 'NOW 1796176000\nREC\n'
+            if script == trace_history.crash_script('jjp'):     # PAD-2568: listed once, though the log list has it too
+                return 0, '/jjpe/temp/pad_crash.log\n/jjpe/temp/game.log\n'
             return super().sh(script, timeout, check)
 
     def bytes_of(m, cmd, t):
@@ -395,7 +397,8 @@ def test_jjp_logs_carry_what_a_replay_needs(tmp_path, monkeypatch):
     assert trace_history.look_script('jjp') in ran
     with zipfile.ZipFile(dest) as z:
         names = set(z.namelist())
-        assert {'jjpe/temp/pad_input_trace.log', 'jjpe/gen1/padmodes/build.json', 'padmode.txt',
+        assert len(names) == len(z.namelist())
+        assert {'jjpe/temp/pad_input_trace.log', 'jjpe/temp/pad_crash.log', 'jjpe/gen1/padmodes/build.json', 'padmode.txt',
                 C.MANIFEST, C.JJP_TAR, 'journal.txt'} <= names
         assert C.TAR_NAME not in names and b'pad_input_trace' in z.read('README.txt')
         assert z.read('padmode.txt') == b'1024 abc ./jjpmodes.so\n'

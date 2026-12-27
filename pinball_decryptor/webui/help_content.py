@@ -794,7 +794,7 @@ HELP_CONTENT = {
             "- **On:** files are copied in byte for byte and must be game-ready. The ✗ "
             "answers show only then. An .mp4 can go in a .mov slot, and a .mov in an "
             ".mp4 slot."
-            " On Stern Spike 2, a clip bigger than its slot is still converted to the slot's size unless its **Imported size** is ticked.\n"
+            " On Stern Spike 2, a clip bigger than its slot is still converted to the slot's size unless **Keep original size** is ticked, for every clip above the list or for one clip in its row.\n"
             "- **Off:** anything not a match is converted to suit the slot, still at "
             "full size."
             "\n\n### Best size for every clip (Spike 2)\n"
@@ -3737,6 +3737,30 @@ HELP_CONTENT = {
          "- **Stop** ends the game and closes the playfield; so does closing the "
          "game's window.\n"
          "- The game keeps its settings and high scores between runs, as a machine does."),
+    ],
+    "Emulate Pinball 2000": [
+        ("What it runs",
+         "Plays Revenge From Mars or Star Wars Episode I on this PC, with the sounds you put in its chips. "
+         "It works on Windows."),
+        ("Getting started", [
+            "Pick a zip with all the machine's chips: your own dumps, or the zip **Write** made from them. The file "
+            "is only read.",
+            "- The zip needs U100 and U101 (the game), and U109 and U110 (the sounds).\n"
+            "- The first **Start** downloads the Encore emulator, about 3 MB."]),
+        ("Playing", [
+            "The game opens in its own window. Click it, then use the keyboard. There is no ball physics: the keys "
+            "work the switches a ball would hit.\n\n"
+            "| Key | Does |\n"
+            "|---|---|\n"
+            "| C | coin |\n"
+            "| S or Space | Start |\n"
+            "| F7 / F8 | left / right flipper |\n"
+            "| F4 | open or shut the coin door |\n"
+            "| Enter / Esc | operator menu: enter / back |\n"
+            "| Ctrl+Alt+G | let go of the mouse |\n\n"
+            "The **Keys** card on the tab lists the picked game's own keys too."]),
+        ("Good to know",
+         "- **Volume** and **Mute** set the game's sound while it plays."),
     ],
     "Emulate Pedretti": [
         ("What it runs",

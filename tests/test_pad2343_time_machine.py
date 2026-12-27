@@ -279,8 +279,9 @@ def test_nothing_new_makes_no_point_but_a_build_is_noted(proj):
 
 
 def test_a_big_file_with_no_room_is_kept_when_going_back_takes_it_out(proj, monkeypatch):
-    monkeypatch.setattr(tm, "BIG", 100)
+    monkeypatch.setattr(tm, "BIG", 1000)                        # the song is over it, the point's own list of files is not
     monkeypatch.setattr(tm, "KEEP_FREE", 1 << 60)
+    monkeypatch.setattr(tm, "_BASES", {})                       # nor is that list there from an earlier test
     a = tm.take(proj)
     put(os.path.join(proj, "Music mode files", "long.wav"), b"L" * 5000)
     b = tm.take(proj)

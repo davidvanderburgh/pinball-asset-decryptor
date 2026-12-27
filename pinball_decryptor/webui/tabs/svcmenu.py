@@ -13,6 +13,7 @@ import os
 import tempfile
 import threading
 
+from ...core.one_look import one_look
 from .base import TabService, rpc
 from ...plugins.stern import boot_flip as BF
 from ...plugins.stern import game_history as GH
@@ -450,6 +451,7 @@ class ServiceMenuTab(TabService):
         self._save(project, SM.load(project), "times and PIN of Play Times")
         return True
 
+    @one_look()                                             # PAD-2581
     def publish(self):
         project = self._project()
         self._read_id += 1

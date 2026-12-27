@@ -127,6 +127,21 @@ def _askquestion(title=None, message=None, **options):
     return "yes" if answer == "yes" else "no"
 
 
+#: what the page adds to the button's id when a box's "do not show again" was ticked
+REMEMBER = "|remember"
+
+
+def ask_with_tick(icon, title, message, buttons, tick, default=None):
+    """A box with a tick under its words (Simon, 2026-12-27: "Add a "do not show this pop up again" or similar check
+    box"). -> ``(button id, ticked)``."""
+    answer = getattr(_policy, "answer", None)
+    if answer is not None:
+        return answer(title, message, buttons, default), False
+    got = ctx().dialogs.message(icon, title, message, buttons, default=default, remember=tick)
+    got = got if isinstance(got, str) else ""
+    return (got[:-len(REMEMBER)], True) if got.endswith(REMEMBER) else (got, False)
+
+
 messagebox = types.SimpleNamespace(
     showinfo=_showinfo, showwarning=_showwarning, showerror=_showerror,
     askyesno=_askyesno, askyesnocancel=_askyesnocancel,

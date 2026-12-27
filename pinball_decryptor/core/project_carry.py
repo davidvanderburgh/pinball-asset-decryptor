@@ -120,6 +120,10 @@ def _slot_of(key):
     return "", key
 
 
+#: video_sizes.KEEP_ALL: a setting for every clip, not a clip's
+ALL_CLIPS = "*"
+
+
 def _move_slots(val, to):
     """*val* (a map or list keyed by slot) with each slot moved through *to(rel)* -> [new rel] (``[]``: not on the
     new extract). ``(moved, how many left out)``."""
@@ -128,7 +132,7 @@ def _move_slots(val, to):
         out = {}
         for k, v in val.items():
             head, rel = _slot_of(k)
-            new = to(rel)
+            new = [rel] if k == ALL_CLIPS else to(rel)
             lost += not new
             for r in new:
                 out.setdefault(head + r, v)

@@ -27,16 +27,18 @@ const Pic = ({ h = 180 }) => html`<${Bone} w="100%" h=${h} cls="skel-pic" />`;
 const Btns = ({ ws }) => html`<div class="skel-btns">${ws.map((w) => html`<${Btn} w=${w} />`)}</div>`;
 
 // under: the buttons have a row of their own ("end": at its right); lines: how many of words there are
-function Head({ title, actions = [], under, lines = 1 }) {
+// sub: the words under the title, when they are always the same
+function Head({ title, sub, actions = [], under, lines = 1 }) {
   return html`<div class="pagehead skel-sweep skel-bare">
-    <div class="grow">${title ? html`<h1 class="h1">${title}</h1>` : html`<${Bone} w=${180} h=${24} />`}${some(lines).map((i) => html`<${Line} key=${i} w=${`min(100%, ${i ? 400 : 560}px)`} />`)}</div>
+    <div class="grow">${title ? html`<h1 class="h1">${title}</h1>` : html`<${Bone} w=${180} h=${24} />`}${sub ? html`<p>${sub}</p>` : some(lines).map((i) => html`<${Line} key=${i} w=${`min(100%, ${i ? 400 : 560}px)`} />`)}</div>
     ${actions.length ? html`<div class=${cx("actions", under && "skel-under", under === "end" && "skel-end")}>${actions.map((w) => html`<${Btn} w=${w} />`)}</div>` : null}
   </div>`;
 }
 
+// title: a bone's width, or the card's real heading
 function SkCard({ title, extra, flush, foot, fill, wide, children }) {
   return html`<section class=${cx("card skel-sweep", fill && "skel-fill", wide && "skel-wide")}>
-    ${title ? html`<div class="hd"><${Bone} w=${title} h=${14} /><span class="sp"></span>${extra ? html`<${Btn} w=${extra} />` : null}</div>` : null}
+    ${title ? html`<div class="hd">${typeof title === "string" ? html`<span class="h2">${title}</span>` : html`<${Bone} w=${title} h=${14} />`}<span class="sp"></span>${extra ? html`<${Btn} w=${extra} />` : null}</div>` : null}
     <div class=${cx("bd", flush && "flush", fill && "skel-fill")}>${children}</div>
     ${foot ? html`<div class="ft">${foot}</div>` : null}
   </section>`;
@@ -124,7 +126,8 @@ export const SHAPES = {
     <div class="stack skel-stack"><${SkCard} title=${100}><${Btns} ws=${[110, 110, 100]} /><${Line} w="70%" /><//><${SkCard} title=${70}><${Form} n=${6} /><//></div></div>` },
   themes: { body: () => html`<${SkCard} title=${120}><${List} n=${5} /><//><${SkCard} title=${150}><${Form} n=${3} /><//>` },
   playstats: { head: [110], body: () => html`<${SkCard}><${Line} w="60%" /><//><${SkCard} title=${70}><${List} n=${4} /><//><div class="cols"><${SkCard} title=${60}><${List} n=${10} /><//><${SkCard} title=${110}><${Pic} h=${190} /><${Pic} h=${190} /><//></div>` },
-  retheme: { head: [120], body: () => html`<${SkCard}><${Line} w="60%" /><${Line} w="40%" /><//><${SkCard} title=${70}><${List} n=${6} /><//><${SkCard} title=${80}><${List} n=${8} /><//>` },
+  retheme: { head: [120], sub: "How much of the game this project has replaced, and what is left. Click a number to see those rows.",
+    body: () => html`<${SkCard}><${Line} w="60%" /><${Line} w="40%" /><//><${SkCard} title="By kind"><${List} n=${6} /><//><${SkCard} title=${80}><${List} n=${8} /><//>` },
   modes: { body: () => html`<div class="skel-split skel-fill" style="--skel-split:236px minmax(0, 1fr)">
     <${SkCard} title=${60} extra=${104}><${List} n=${8} /><//><${ModeBones} /></div>
     <${SkCard}><${Box} /><${Btns} ws=${[80, 260, 130, 100]} /><//>` },
@@ -172,7 +175,7 @@ export const ModeBones = () => html`<${SkCard} title=${170} extra=${120} fill wi
 export function TabSkeleton({ ns, title }) {
   const s = SHAPES[ns] || { body: STACK(3, 3) };
   return html`<div class="page skel-page" data-tab-loading data-skel=${ns} role="status" aria-label="Loading">
-    <${Head} title=${title} actions=${s.head} under=${s.under} lines=${s.lines} />${s.body()}</div>`;
+    <${Head} title=${title} sub=${s.sub} actions=${s.head} under=${s.under} lines=${s.lines} />${s.body()}</div>`;
 }
 
 // a form being read, inside its own card

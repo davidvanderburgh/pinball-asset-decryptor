@@ -319,7 +319,7 @@ def test_a_run_being_put_away_is_not_played_in():
             tab._tryit["state"] = "ended"
         return {"busy": len(looks) < 3, "up": len(looks) < 3}
     tab._emulate_state = emulate
-    tab._running_fn = lambda: len(looks) < 3
+    tab._running_fn, tab._emu = lambda: len(looks) < 3, lambda: None
 
     def on_try():
         tried.append(1)
@@ -346,3 +346,45 @@ def test_the_rigs_scripts_give_a_hidden_or_boxed_run_what_the_bot_reads():
     assert '--serve "$SPP_RIG/ctl.sock"' in read("spooky_emu", "proc", "modebot.sh")    # hidden: no window opened it
     assert '"$1/../watch.id" "$d/"' in read("xbox_emu", "box.sh")
     assert '"$PADMODES_DIR/../watch.id"' in read("dp_emu", "run_game.sh")
+
+
+def test_a_game_the_status_check_missed_is_stopped_too():
+    launched, stops = [1], []
+
+    def stop():
+        stops.append(1)
+        launched.clear()
+    tab = N(_running_fn=lambda: False, _tryit_working=False, _emu=lambda: N(_launched=lambda: bool(launched), stop=stop))
+    page = MP.SternPage.__new__(MP.SternPage)
+    page.tab = tab
+    assert page._there()
+    page.give_back()
+    assert stops == [1] and not page._there()
+
+
+def test_a_run_that_went_away_leaves_no_numbers_to_read():
+    from pinball_decryptor.core import mode_bot as MB
+    b = MB.Brain.__new__(MB.Brain)
+    b.sim = N(vars={}, timers={}, _vc_sync=lambda: None, has_clock=False, now=0)
+    b.sync({}, ((), ()))
+    assert b.sim.timers == {}
+
+
+@pytest.mark.parametrize("n, then", [(1, 4.0), (2, 2.0)])
+def test_a_game_that_falls_behind_is_slowed_down(monkeypatch, n, then):
+    clock, paces = {"real": 0.0}, []
+    monkeypatch.setattr(MR.time, "monotonic", lambda: clock["real"])
+    h = MR.Hands.__new__(MR.Hands)
+    h.now, h.ball, h.speed = 0.0, "none", lambda: 4.0
+
+    def look(*_a):
+        clock["real"] += 1.0
+        h.now += min(h.speed(), h.pace)
+        paces.append(h.pace)
+        if paces.count(1.0) == 5:                       # it caught up
+            h.ball = "rest"
+    h.look = look
+    p = MR.Player.__new__(MR.Player)
+    p.h, p.tell = h, lambda *_a: None
+    p._on_flipper(n)
+    assert h.ball == "rest" and h.pace == then and clock["real"] < MR.LATE_S + 10

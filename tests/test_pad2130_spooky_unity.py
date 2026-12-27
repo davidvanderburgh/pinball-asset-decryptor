@@ -123,7 +123,7 @@ def test_the_settings_page(src):
                  'style.K["panel_color"] = "000000";'):
         assert line in page, line
     assert '"Player " + (p + 1) + " Handicap"' in src and '"Custom Mode Difficulty"' in src
-    assert "try { PadPage.Tick(); }" in _body(src, "public void Frame() {", 300)
+    assert "try { PadPage.Tick(); }" in _body(src, "public void Frame() {", 450)
     assert "PadPage.Ready(Title);" in _body(src, "public void Load() {", 9000)
     # the titles whose glue can stop a switch keep the page's buttons from the game while it is open
     with open(os.path.join(UNITY, "glue_pc.cs"), encoding="utf-8") as f:

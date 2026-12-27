@@ -238,7 +238,7 @@ class Brain:
                 sim.vars[name] = v
         sim._vc_sync()
         if len(live.get("timers") or ()) >= len(names[1]):
-            sim.timers = {n: sim.now + ms for n, ms in zip(names[1], live["timers"]) if ms is not None and ms >= 0}
+            sim.timers = {n: sim.now + ms for n, ms in zip(names[1], live.get("timers") or ()) if ms is not None and ms >= 0}
         if live.get("secs") is not None and sim.has_clock:
             sim.clock = max(0, int(live["secs"])) * 1000
 

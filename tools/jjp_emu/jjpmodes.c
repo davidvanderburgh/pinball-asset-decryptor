@@ -9911,9 +9911,12 @@ static void bot_tick(int ig, long t)
             blk_bot_log(t, m->blk_key, s);
         }
         if (!ask) continue;
-        if (blk_bot_asked(m->blk_key, "stop") && on) end_mode(m, "trigger file");
+        if (blk_bot_asked(m->blk_key, "stop")) {
+            if (on) end_mode(m, "trigger file");
+            m->pending = NULL;                   /* earned by a shot, waiting for a mode of the game's to end */
+        }
         if (!blk_bot_asked(m->blk_key, "start")) continue;
-        const char *no = on || m->pending ? "it is running" : !ig || (balls_in_play && balls_in_play() <= 0) ? "no ball is in play" : NULL;
+        const char *no = on ? "it is running" : !ig || (balls_in_play && balls_in_play() <= 0) ? "no ball is in play" : NULL;
         for (int j = 0; !no && j < npm; j++)
             if (j != i && running(&pms[j])) { static char o[120]; snprintf(o, sizeof o, "%s is running", pms[j].blk_key[0] ? pms[j].blk_key : pms[j].name); no = o; }
         if (!no && game_busy_for(m)) { static char g[120]; snprintf(g, sizeof g, "the game's %s is running", game_busy()); no = g; }

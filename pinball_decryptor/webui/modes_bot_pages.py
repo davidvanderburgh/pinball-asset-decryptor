@@ -72,13 +72,13 @@ class SternPage:
                 return
         if bot._bot_ui(lambda: t._tryit_working):
             raise MR.BotError("Try it is still starting the game. Let the bot play once it is up.")
-        if bot._bot_ui(lambda: bool(t._running_fn())):
+        if bot._bot_ui(self._there):
             bot._bot_say(job, text="Stopping the game on the emulator: it does not have this mode as it is now...")
             self._stop_emulator(bot, job)
 
         def free():                             # Try it refuses while the last game is still being put away
             st = t._emulate_state() or {}
-            return not st.get("busy") and not st.get("up")
+            return not st.get("busy") and not st.get("up") and not self._there()
         bot._bot_wait(job, free, STOP_WAIT_S, STILL_UP)
         job["tried"] = True
         bot._bot_ui(t.on_try)
@@ -97,13 +97,18 @@ class SternPage:
         if not bot._bot_ui(lambda: self.has(job)):
             raise MR.BotError(CHANGED)
 
+    def _there(self):
+        """A game is up, or its launcher is: a busy computer's status check can miss a game that runs."""
+        launched = getattr(self.tab._emu(), "_launched", None)
+        return bool(self.tab._running_fn() or (callable(launched) and launched()))
+
     def _stop_emulator(self, bot, job):
         t = self.tab
         emu = t._emu()
         if emu is None or not callable(getattr(emu, "stop", None)):
             raise MR.BotError("The game on the emulator could not be stopped. Stop it on the Emulate tab.")
         bot._bot_ui(emu.stop)
-        bot._bot_wait(job, lambda: not t._running_fn(), STOP_WAIT_S, STILL_UP, 1.0)
+        bot._bot_wait(job, lambda: not self._there(), STOP_WAIT_S, STILL_UP, 1.0)
         time.sleep(0 if bot._bot_popen else 2)
 
     def command(self):
@@ -130,7 +135,7 @@ class SternPage:
         """The run the bot started is over with it."""
         t = self.tab
         emu = t._emu()
-        if emu is not None and callable(getattr(emu, "stop", None)) and (t._running_fn() or t._tryit_working):
+        if emu is not None and callable(getattr(emu, "stop", None)) and (self._there() or t._tryit_working):
             emu.stop()
 
 

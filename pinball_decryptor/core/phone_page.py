@@ -93,7 +93,8 @@ PAGE_TEXT = (
 NIGHT_TEXT = (
     "Round {} of {}", "Standings", "Player", "Points", "Wins", "Games", "This round", "Last round", "Playing now", "Up now",
     "Waiting for players", "Done", "Ball {}", "Sitting out: {}", "Winner: {}", "Winners: {}", "Final standings",
-    "The night has not started yet.",
+    "The night has not started yet.", "Bracket", "Matches", "Round {}", "Quarter-finals", "Semi-finals", "Final", "Bye",
+    "Balls", "Targets", "Machines", "Target {}", "1 ball", "{} balls", "Missed",
     "Can't reach the app. The page comes back when the app is open and this screen is on the same network.",
 ) + MOMENT_TEXT
 TOO_MANY = "%d phones are watching the screen already. Hide it on one of them first." % MOST_VIEWERS

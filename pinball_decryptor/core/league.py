@@ -933,6 +933,9 @@ class Night:
                "players": [{"id": p, "name": names.get(p, ""), "score": str(scores[i]) if i < len(scores) else "",
                             "points": _points_text(points[i]) if points else "", "won": top is not None and m["scores"][i] == top,
                             "up": bool(live) and live["player"] == i + 1} for i, p in enumerate(m["players"])]}
+        if self.format == "knockout":                       # a win is a win: there is nothing to add up
+            for p in out["players"]:
+                p["points"] = ""
         if self.format == "golf":
             out["target"] = str(self.machine(m["machine"])["target"])
             fewest = min((b for b in m["balls"] or [] if b), default=None)

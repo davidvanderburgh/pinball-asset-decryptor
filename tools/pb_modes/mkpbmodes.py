@@ -1326,7 +1326,7 @@ def level_lines(modes, port, title=None):
     ip_on = bool(idle_lines(modes))                             # PAD-2164: and Inactivity Pauses Timers
     ac_on = bool(access_lines(modes, {}, title))                       # PAD-2138: and accessibility, its rows and hold
     qh_on = bool(quiet_lines(modes))                            # PAD-2488: and Quiet Hours
-    cc_on = bool(caption_lines(modes))                          # PAD-2489: and Captions
+    cc_on = bool(caption_lines(modes, title))                    # PAD-2489: and Captions
     # PAD-2367: the modes' own rows, game types; PAD-2491: a table's initials
     st_on = any(m.get("setting") or m.get("game_type") or table_places(m) for m in modes)
     if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on or qh_on or cc_on or st_on):
@@ -1448,15 +1448,13 @@ def quiet_lines(modes, title=None, port=None):
 
 
 def caption_lines(modes, title=None):
-    """PAD-2489: ``captions <size> <place> <color> <back>`` (tools/padvm/pbcaptions.h: the choices the look's rows start
-    at) when title.cfg asks for the Captions row, Off by default. The words are captions.cfg's, beside this file."""
+    """PAD-2489: the Captions row (Off by default) and its look's, as rows of the settings page, when title.cfg asks for
+    captions (tools/padvm/pbcaptions.h). The words are captions.cfg's, beside this file."""
     MJ = ms().MJ
     t = dict(modes[0]) if modes else {}
     t.update({k: v for k, v in (title or {}).items() if k == "captions"})
-    if not MJ.captions_on(t):
-        return []
-    look = MJ.parse_captions(t["captions"])[1]
-    return ["captions " + " ".join("%d" % look[p] for p in MJ.CAPTION_PARTS)]
+    return ["setrow %s|%d|0|%s|%s|%s" % (r["key"], r["values"].index(r["default"]), ",".join(r["values"]), r["label"],
+                                         r["help"]) for r in MJ.caption_rows(t)]
 
 
 def saved_lines(modes):
@@ -1829,12 +1827,12 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
     out += comp_lines(modes, title)                 # PAD-2131
     out += idle_lines(modes, title, port)           # PAD-2164
     out += quiet_lines(modes, title, port)          # PAD-2488
-    out += caption_lines(modes, title)              # PAD-2489
     out += practice_lines(modes, port, title)       # PAD-2132, PAD-2372
     out += access_lines(modes, port, title)         # PAD-2138
     out += attract_lines(title or {}, port)         # PAD-2136
     rows, row_at = setting_rows(modes, title)       # PAD-2367
     out += rows
+    out += caption_lines(modes, title)              # PAD-2489: after them, whose places the modes keep
     out += menu_lines(modes, title)                 # PAD-2367
     out += hold_lines(port)                         # PAD-2487
     out += list_buttons(modes, port)                # PAD-2493

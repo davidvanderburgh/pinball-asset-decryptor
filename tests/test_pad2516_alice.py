@@ -155,6 +155,26 @@ def test_write_makes_the_machines_update(home, program, project, tmp_path):
     assert not list(tmp_path.glob("*.part")) and alice.is_update(str(out))
 
 
+def test_captions_go_in_with_no_mode_at_all(home, program, project, tmp_path):
+    """PAD-2489: the callouts' words are at the library's end, where aaiw_captions.h looks."""
+    (home / LABEL).mkdir(parents=True)
+    (home / LABEL / "title.cfg").write_text("captions = on\n", encoding="utf-8")
+    (project / "callouts.csv").write_text("folder,file,seconds,classification,text\n"
+                                          "audio/mu,song.wav,2.5,speech,Off with their heads!\n", encoding="utf-8")
+    out = tmp_path / "alice-update.zip"
+    r = write(project, out)
+    assert r.success, r.summary
+    with zipfile.ZipFile(out) as z:
+        lib = z.read("update/pinball/pad_rules.so")
+        assert z.read("update/pinball/run.sh") == MK.run_sh(START)
+    end = len(lib) - MK.TAIL.size
+    at, size, mark = MK.WORDS.unpack(lib[end - MK.WORDS.size:end])
+    assert mark == b"PADCAPTN" and lib[at:at + size] == b"audio/mu/song.wav\t2500\tOff with their heads!\n"
+    add = home / LABEL / "title.cfg"
+    add.write_text("captions = off\n", encoding="utf-8")
+    assert MK.captions(str(home / LABEL)) == b""
+
+
 def test_write_without_modes_puts_the_games_own_start_script_back(home, program, project, tmp_path):
     out = tmp_path / "alice-update.zip"
     r = write(project, out)

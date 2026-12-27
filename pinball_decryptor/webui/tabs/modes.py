@@ -5782,7 +5782,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
     def blocks_playfield(self):
         """PAD-612: what the Playfield view draws for the shown title: the game's own playfield picture off the
         project's card (a data: URL, "" with ``why`` when there is none) and the port's inserts on it, each with the
-        shots it lights for. ``{"art", "w", "h", "why", "inserts": [{name, x, y, mono, shots}], "game", "lens", "look"}``:
+        shots it lights for. ``{"art", "w", "h", "why", "inserts": [{name, x, y, mono, shots}], "aim", "game", "lens", "look"}``:
         ``mono`` a single-colour insert, ``lens`` the colours the user gave them ({name: "#rrggbb"}), ``look`` the
         Real LEDs / All RGB switch (insert_colours, PAD-668)."""
         from pinball_decryptor.plugins.stern import playfield_art as PA
@@ -5798,8 +5798,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             # sets one (PAD-1144); "" = white
             out["inserts"].append({"name": i["name"], "x": i["x"], "y": i["y"], "mono": i["mono"],
                                    "own": (IC.named_colour(i["name"]) or "") if i["mono"] else "",
-                                   "shots": [n for n, m in p.shots if m & i["shot"]]})
+                                   "shots": PA.insert_shots(p, i["shot"])})
         game = p.game_dir
+        out["aim"] = PA.shot_flippers(game)             # PAD-2564: the flippers, for the path to a picked shot
         # PAD-668: the single-colour inserts' own colours and the Real LEDs / All RGB switch, shared with the
         # emulator's playfield window
         out["game"], out["lens"], out["look"] = game, IC.table(game), IC.look()

@@ -62,7 +62,7 @@ def _play_out(night):
 
 # ------------------------------------------------------------------------------------------------ the draws
 @pytest.mark.parametrize("machines", [1, 2, 3, 6])
-@pytest.mark.parametrize("fmt", L.FORMATS)
+@pytest.mark.parametrize("fmt", ("groups", "pairs", "best"))        # the others: test_pad2549_tournament.py
 def test_every_draw_is_fair(fmt, machines):
     for players in (2, 3, 4, 5, 6, 7, 9, 13, 16, 32):
         n = _night(players, ["Game%s" % c for c in "ABCDEF"[:machines]], fmt, rounds=3)

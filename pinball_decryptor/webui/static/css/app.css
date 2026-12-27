@@ -325,6 +325,9 @@ input[type=range] { accent-color: var(--accent); }
 .thumb { background: #0a0c10; border-radius: 6px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: #6d7480; font-family: var(--cond); overflow: hidden; }
 .thumb img, .thumb video { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 
+/* PAD-2558: a theme picked: the copy of the old picture that fades off the new one (js/core/themefade.js) */
+canvas.theme-fade { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; pointer-events: none; visibility: hidden; border-radius: inherit; }
+
 /* PAD-2298: the before / after wipe (js/core/wipe.js).  --split is on the box that holds both layers */
 .wipe-before { clip-path: inset(0 calc(100% - var(--split, 50%)) 0 0); }
 .wipe-cover { position: relative; z-index: 1; cursor: ew-resize; touch-action: none; user-select: none; outline: none; border-radius: 6px; }
@@ -1060,6 +1063,27 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .tr-words { width: 100%; height: 26px; padding: 0 6px; font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 4px; }
 .tr-words:hover:not(:disabled) { border-color: var(--line); }
 .tr-words:focus { border-color: var(--accent); outline: none; }
+.tr-words::placeholder { color: var(--ink-3); opacity: 1; }
+/* PAD-2557: a line turns over as it is done (core/flap.js, FLAP_MS): two halves of --dur-slow each, on the box's own letters */
+.tr-to { position: relative; }
+.tr-words.turning:not(:focus) { color: transparent; }
+.tr-words:focus + .tr-flap { display: none; }
+.tr-flap { position: absolute; left: 0; right: 0; top: 50%; height: 26px; margin-top: -13px; pointer-events: none; }
+.tr-flap > i { position: absolute; inset: 0; padding: 0 7px; overflow: hidden; font-style: normal; line-height: 26px; white-space: pre; background: var(--panel); will-change: transform; }
+.tr-flap > .was { color: var(--ink-3); }
+.tr-flap > .up { clip-path: inset(0 0 50% 0); }
+.tr-flap > .low { clip-path: inset(50% 0 0 0); }
+.tr-flap > .lands { clip-path: inset(calc(50% - 1px) 0 0 0); }      /* over the hinge, or a dark seam stays in the letters */
+.tr-flap > .up:not(.was) { animation: flap-show 1ms var(--flap) backwards; }      /* no speck of the new words before its turn */
+.tr-flap > .falls { animation: flap-fall var(--dur-slow) var(--ease-in) var(--flap) both; }
+.tr-flap > .lands { animation: flap-land var(--dur-slow) var(--ease-out) calc(var(--flap) + var(--dur-slow)) both; }
+.tr-flap::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--line-2); opacity: 0;
+  animation: flap-hinge calc(2 * var(--dur-slow)) linear var(--flap); }
+@keyframes flap-fall { from { transform: perspective(240px) rotateX(0); } 15% { background: var(--panel-2); } to { transform: perspective(240px) rotateX(-90deg); background: var(--panel-2); } }
+@keyframes flap-land { from { transform: perspective(240px) rotateX(90deg); background: var(--panel-2); } 70% { background: var(--panel-2); } to { transform: perspective(240px) rotateX(0); } }
+@keyframes flap-show { from { opacity: 0; } }
+@keyframes flap-hinge { 15%, 80% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tr-flap { display: none; } .tr-words.turning { color: inherit; } }
 .tr-warn { color: var(--warn); }
 .tr-ok { color: var(--ok); }
 .tr-dim { color: var(--muted); }
@@ -1096,3 +1120,13 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .tq-vol { white-space: nowrap; }
 .tq-vol .tq-in { width: 62px; }
 .tq-same { flex-basis: 100%; color: #e8862a; }
+/* PAD-2337: Captions > Check the words */
+.cap-lead { margin: 0 0 8px; color: var(--ink-2); font-size: 13.5px; }
+.cap-list { margin-top: 10px; height: 52vh; overflow: auto; }
+.cap-row { display: flex; align-items: center; gap: 10px; padding: 5px 4px; border-bottom: 1px solid var(--line); }
+.cap-row input { flex: 1; min-width: 0; background: transparent; border: 1px solid transparent; border-radius: 6px;
+  color: var(--ink); font: inherit; font-size: 14px; padding: 5px 8px; }
+.cap-row input:hover, .cap-row input:focus { border-color: var(--line); background: var(--bg); }
+.cap-sec { width: 48px; text-align: right; font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+.cap-why { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.cap-more { padding: 10px; text-align: center; }

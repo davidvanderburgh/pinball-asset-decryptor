@@ -6,13 +6,17 @@ import { Said, ScanCode, LetIn, ScoresHere } from "./home_page.js";
 
 const go = (what, ...args) => call("network.league_do", what, ...args);
 const digits = (text) => BigInt(text).toLocaleString();
+const plain = (text) => text.replace(/[\s.,'’]/g, "");            // a score as people type it, without its separators
 const count = (n, one, many) => (n === 1 ? one : many.replace("{}", n));
 
 const FORMATS = [
   ["groups", "Match play", "Every round, everyone plays one game in a group of up to four. Places earn points: 7, 5, 3 and 1 in a group of four."],
   ["pairs", "Everyone plays everyone", "Two at a time, until everyone has played everyone else once. A win is one point."],
   ["best", "Best score on each machine", "Everyone plays every machine once. The best score on a machine earns 100 points, the next 90, then 85, 84 and so on."],
+  ["knockout", "Knockout", "Two play, the higher score goes on and the other is out. The last one left wins."],
+  ["golf", "Pin-golf", "Every machine has a target score. Reach it in as few balls as you can. The fewest balls over all machines wins."],
 ];
+const grows = (g) => g.format === "groups" || g.format === "knockout";       // a machine can join once the night is on
 
 // ---------------------------------------------------------------- a line to add something with
 function AddLine({ label, hint, title, onAdd }) {
@@ -57,7 +61,8 @@ function Players({ g }) {
 function Machines({ g, n, s, p }) {
   const [help, setHelp] = useState(false);
   const setup = g.state === "setup", machines = g.machines || [], heard = g.heard || [];
-  const open = setup || g.format === "groups";
+  const open = setup || grows(g);
+  const played = new Set((g.all_rounds || []).flat().filter((m) => m.state === "done").map((m) => m.machine_id));
   return html`<${Card} cls="net-opt" title="Machines" extra=${html`<span class="muted small">${count(machines.filter((m) => !m.out).length, "1 machine", "{} machines")}</span>`}>
     <div class="lg-heard" hidden=${!open || !heard.length}><div class="lbl">Heard on your network</div>
       <${MoveList} as="ul" class="lg-list">${heard.map((h) => html`<li key=${h.key}><b class="grow">${h.name}</b>
@@ -66,8 +71,13 @@ function Machines({ g, n, s, p }) {
     ${open ? html`<${AddLine} label="A machine's name" hint="Or type its name, like Godzilla"
       title="Adds a machine that has not sent a game yet. Its first game is matched by the name."
       onAdd=${(text) => go("add_machine", text)} />` : null}
+    ${setup && g.format === "golf" && machines.length ? html`<p class="net-does">Type the score to reach on each machine.</p>` : null}
     ${machines.length ? html`<${MoveList} as="ul" class="lg-list">${machines.map((m) => html`<li key=${m.id} class=${cx(m.out && "lg-out")}>
         <b class="grow">${m.name}</b>
+        ${g.format !== "golf" || m.out ? null : played.has(m.id) || g.state === "done"
+          ? html`<span class="small muted">Target ${digits(m.target)}</span>`
+          : html`<${Field} sm width=${140} cls="lg-target" value=${m.target === "0" ? "" : digits(m.target)} placeholder="Target score" maxLength="26"
+              title=${`The score to reach on ${m.name}.`} onCommit=${(v) => plain(v) !== (m.target === "0" ? "" : m.target) && go("set_target", m.id, plain(v))} />`}
         <span class=${cx("small", m.heard ? "ok-ink" : "muted")}>${m.out ? "Taken out" : m.heard ? "Sends its scores" : "Not heard from yet"}</span>
         ${m.out ? html`<${Button} size="sm" onClick=${() => go("return_machine", m.id)}>Back in<//>`
           : g.state === "done" ? null
@@ -92,6 +102,9 @@ function Machines({ g, n, s, p }) {
 function Setup({ g }) {
   const [rounds, matches] = g.length || [0, 0];
   const players = (g.players || []).length, machines = (g.machines || []).length;
+  const golf = g.format === "golf", aimless = golf && (g.machines || []).some((m) => m.target === "0");
+  const lacks = players < 2 ? "Add at least 2 players to start." : !machines ? "Add at least 1 machine to start."
+    : aimless ? "Type a target score for every machine to start." : "";
   return html`<${Card} cls="net-opt" title="Format">
     <div class="lg-formats" role="radiogroup" aria-label="Format">${FORMATS.map(([key, name, does]) => html`
       <button type="button" key=${key} role="radio" aria-checked=${g.format === key} class=${cx("lg-format", g.format === key && "on")}
@@ -99,26 +112,39 @@ function Setup({ g }) {
     ${g.format === "groups" ? html`<div class="row"><span class="lbl">Rounds</span>
       <${Select} sm width=${80} value=${String(g.rounds_wanted)} onChange=${(v) => go("set_rounds", Number(v))}
         options=${Array.from({ length: 20 }, (_, i) => String(i + 1))} /></div>` : null}
-    ${players >= 2 && machines ? html`<p class="net-does">${count(rounds, "1 round", "{} rounds")}, ${count(matches, "1 game", "{} games")} in all.
+    ${golf ? html`<div class="row"><span class="lbl">Balls in a game</span>
+      <${Select} sm width=${80} value=${String(g.golf_balls)} onChange=${(v) => go("set_balls", Number(v))}
+        options=${Array.from({ length: 10 }, (_, i) => String(i + 1))} /></div>
+      <p class="net-does">${`A target that is not reached counts as ${g.golf_balls + 1} balls.`} The app counts the balls itself
+        if the score feed also sends during the game.</p>` : null}
+    ${!lacks ? html`<p class="net-does">${count(rounds, "1 round", "{} rounds")}, ${count(matches, "1 game", "{} games")} in all.
         The app draws who plays where, and in what order.</p>`
-      : html`<p class="net-does">${players < 2 ? "Add at least 2 players to start." : "Add at least 1 machine to start."}</p>`}
-    <div class="row"><${Button} kind="primary" disabled=${players < 2 || !machines} onClick=${() => go("start")}>Start the night<//></div>
+      : html`<p class="net-does">${lacks}</p>`}
+    <div class="row"><${Button} kind="primary" disabled=${!!lacks} onClick=${() => go("start")}>Start the night<//></div>
   <//>`;
 }
 
 // ---------------------------------------------------------------- one match
-function TypeScores({ m, done }) {
-  const [texts, setTexts] = useState(m.players.map((p) => (m.state === "done" ? p.score : "")));
+const balls = (p) => (p.missed ? "Missed" : p.balls ? count(p.balls, "1 ball", "{} balls") : "");
+
+function TypeScores({ m, g, done }) {
+  const golf = g.format === "golf";
+  const [texts, setTexts] = useState(m.players.map((p) => (golf ? (p.missed ? "0" : p.balls ? String(p.balls) : "")
+    : m.state === "done" ? p.score : "")));
+  const put = (i, v) => setTexts(texts.map((x, j) => (j === i ? v : x)));
   const save = async (e) => {
     e.preventDefault();
-    const scores = texts.map((x) => x.replace(/[\s.,'’]/g, "")).map((x) => (/^\d+$/.test(x) ? Number(x) : null));
+    const scores = texts.map(plain).map((x) => (/^\d+$/.test(x) ? Number(x) : null));
     if (await go("type_scores", m.id, scores)) done();
   };
   return html`<form class="lg-type" onSubmit=${save}>
     ${m.players.map((p, i) => html`<label key=${p.id}><span>${p.name}</span>
-      <div class="field sm"><input inputmode="numeric" value=${texts[i]} autofocus=${i === 0}
-        onInput=${(e) => setTexts(texts.map((x, j) => (j === i ? e.target.value : x)))} /></div></label>`)}
-    <div class="row"><${Button} size="sm" kind="primary" type="submit">Save<//>
+      ${golf ? html`<${Select} sm label=${p.name} value=${texts[i]} onChange=${(v) => put(i, v)}
+          options=${[{ value: "", label: "Balls…", disabled: true }, ...Array.from({ length: g.golf_balls }, (_, n) =>
+            ({ value: String(n + 1), label: count(n + 1, "1 ball", "{} balls") })), { value: "0", label: "Missed" }]} />`
+        : html`<div class="field sm"><input inputmode="numeric" value=${texts[i]} autofocus=${i === 0}
+            onInput=${(e) => put(i, e.target.value)} /></div>`}</label>`)}
+    <div class="row"><${Button} size="sm" kind="primary" type="submit" disabled=${golf && texts.includes("")}>Save<//>
       <${Button} size="sm" onClick=${done}>Cancel<//>
       ${m.state === "done" ? html`<${Button} size="sm" kind="ghost" onClick=${() => { go("clear_scores", m.id); done(); }}
         title="Takes the scores out, so the next game on the machine counts for this match.">Play it again<//>` : null}</div>
@@ -129,31 +155,37 @@ const SAYS = { playing: "Playing now", up: "Up now", waiting: "Waiting for playe
 
 function Match({ m, g }) {
   const [typing, setTyping] = useState(false);
+  const golf = g.format === "golf";
   const elsewhere = (g.machines || []).filter((x) => !x.out && x.id !== m.machine_id);
   const said = m.state === "playing" && m.ball ? `Ball ${m.ball}` : m.state === "done" && m.by === "hand" ? "Typed in" : SAYS[m.state];
   return html`<div class=${cx("lg-match", m.state)}>
     <div class="lg-match-hd"><b class="grow">${m.machine}</b>
       <span class=${cx("chip sm", (m.state === "playing" || m.state === "up") && "acc")}>${said}</span></div>
-    ${typing ? html`<${TypeScores} m=${m} done=${() => setTyping(false)} />` : html`
+    ${golf ? html`<div class="small muted lg-aim">Target ${digits(m.target)}</div>` : null}
+    ${typing ? html`<${TypeScores} m=${m} g=${g} done=${() => setTyping(false)} />` : html`
       ${m.players.map((p, i) => html`<div key=${p.id} class=${cx("lg-line", p.up && "now", p.won && "won")}>
         <span class="muted">${i + 1}</span><span class="grow ellip">${p.name}</span>
-        <b class="lg-score">${p.score ? digits(p.score) : "–"}</b><span class="lg-got">${p.points ? `+${p.points}` : ""}</span></div>`)}
+        <b class="lg-score">${p.score ? digits(p.score) : "–"}</b>${golf
+          ? html`<span class="lg-got golf">${balls(p)}</span>` : html`<span class="lg-got">${p.points ? `+${p.points}` : ""}</span>`}</div>`)}
       <div class="row lg-acts"><${Button} size="sm" kind="ghost" onClick=${() => setTyping(true)}
-          >${m.state === "done" ? "Correct" : "Type the scores"}<//>
-        ${m.state !== "done" && g.format !== "best" && elsewhere.length ? html`<${Select} sm value="" title="Plays this match on another machine."
+          >${m.state === "done" ? "Correct" : golf ? "Type the balls" : "Type the scores"}<//>
+        ${m.state !== "done" && g.format !== "best" && !golf && elsewhere.length ? html`<${Select} sm value="" title="Plays this match on another machine."
           onChange=${(v) => v && go("move_match", m.id, Number(v))}
           options=${[{ value: "", label: "Move to…" }, ...elsewhere.map((x) => ({ value: String(x.id), label: x.name }))]} />` : null}</div>`}
   </div>`;
 }
 
 function Other({ o, g }) {
-  const names = (m) => m.players.map((p) => p.name).join(", ");
-  const fits = (g.all_rounds || []).flat().filter((m) => m.players.length === o.scores.length);
+  const names = (m) => m.players.map((p) => p.name).join(", "), golf = g.format === "golf";
+  // in pin-golf another machine has another target
+  const fits = (g.all_rounds || []).flat().filter((m) => m.players.length === o.scores.length
+    && (!golf || (o.balls && m.machine === o.machine)));
   const [to, setTo] = useState("");
   const wanted = fits.some((m) => String(m.id) === to) ? to
     : String((fits.find((m) => m.state !== "done" && m.machine === o.machine) || fits.find((m) => m.state !== "done") || fits[0] || {}).id || "");
   return html`<div class="lg-other"><div class="row"><b>${o.machine}</b><span class="lg-score">${o.scores.map(digits).join("  ·  ")}</span></div>
     <span class="small muted">${o.why}</span>
+    ${golf && o.balls ? html`<span class="small">${o.balls.map((n) => balls({ balls: n, missed: !n })).join("  ·  ")}</span>` : null}
     <div class="row">${fits.length ? html`<${Select} sm cls="grow" value=${wanted} onChange=${setTo} title="The match these scores belong to."
         options=${fits.map((m) => ({ value: String(m.id), label: `Round ${m.round}, ${m.machine}: ${names(m)}` }))} />
         <${Button} size="sm" onClick=${() => go("use_other", o.id, Number(wanted))}>Use it<//>` : null}
@@ -175,14 +207,31 @@ function Matches({ g }) {
   <//>`;
 }
 
+// ---------------------------------------------------------------- the bracket: a column for each round, the final last
+const LAST = ["Final", "Semi-finals", "Quarter-finals"];
+
+function Bracket({ rounds }) {
+  return html`<div class="lg-bracket"><div class="lg-tree">${rounds.map((ties, r) => html`<div key=${r} class="lg-level">
+    <div class="lbl">${LAST[rounds.length - 1 - r] || `Round ${r + 1}`}</div>
+    ${ties.map((tie, i) => html`<div key=${i} class="lg-spot"><div class=${cx("lg-tie", tie.state, tie.bye && "bye")}>
+      ${tie.players.map((p, j) => html`<div key=${j} class=${cx(p.won && "won", p.lost && "lost")}>
+        <span class="grow ellip">${p.name || (tie.bye ? "Bye" : " ")}</span>
+        ${p.score ? html`<span class="lg-score small">${digits(p.score)}</span>` : null}</div>`)}
+    </div></div>`)}</div>`)}</div></div>`;
+}
+
+const COLUMNS = { golf: ["Balls", "Targets", "Machines"] };
+
 function Standings({ g }) {
+  const [points, wins, games] = COLUMNS[g.format] || ["Points", "Wins", "Games"];
   const over = g.state === "done", winners = g.winners || [];
-  return html`<${Card} cls="net-opt" title=${over ? "Final standings" : "Standings"}>
+  return html`<${Card} cls="net-opt" title=${g.format === "knockout" ? "Bracket" : over ? "Final standings" : "Standings"}>
     ${over && winners.length ? html`<div class="lg-winner"><${Icon} name="trophy" />
       <b>${winners.length === 1 ? `Winner: ${winners[0]}` : `Winners: ${winners.join(", ")}`}</b></div>` : null}
-    <table class="net-fields lg-table"><thead><tr><th></th><th>Player</th><th>Points</th><th>Wins</th><th>Games</th></tr></thead>
+    ${g.format === "knockout" ? html`<${Bracket} rounds=${g.bracket || []} />` : html`
+    <table class="net-fields lg-table"><thead><tr><th></th><th>Player</th><th>${points}</th><th>${wins}</th><th>${games}</th></tr></thead>
       <${MoveList} as="tbody">${(g.standings || []).map((r) => html`<tr key=${r.id} class=${cx(r.out && "lg-out")}><td>${r.played ? r.place : ""}</td>
-        <td>${r.name}</td><td><b>${r.points}</b></td><td>${r.wins}</td><td>${r.played}</td></tr>`)}<//></table>
+        <td>${r.name}</td><td><b>${r.points}</b></td><td>${r.wins}</td><td>${r.played}</td></tr>`)}<//></table>`}
     ${g.format === "groups" ? html`<div class="row"><span class="lbl">Rounds</span>
       <${Select} sm width=${80} value=${String(g.rounds_wanted)} onChange=${(v) => go("set_rounds", Number(v))}
         title="More rounds than were played go on with the night."

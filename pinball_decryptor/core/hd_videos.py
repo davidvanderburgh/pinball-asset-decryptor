@@ -1,6 +1,7 @@
-"""PAD-2526: bigger copies of a Spike 2 game's videos, for the emulator.
+"""PAD-2526: bigger copies of a Stern game's videos, for the emulator (Spike 2
+and, PAD-2532, Spike 3).
 
-A Spike 2 machine plays a clip only at its slot's own size, so a 1080p or 4K
+A Stern machine plays a clip only at its slot's own size, so a 1080p or 4K
 copy can never go on a card.  The emulator has no such limit: its screen can
 be drawn at 1080p or 4K (``tools/spike2_emu/padglhost.c``) with a bigger copy
 of a clip in place of the original.  This module makes those copies, every
@@ -22,6 +23,7 @@ import io
 import json
 import os
 import shutil
+import struct
 import tempfile
 import threading
 import time
@@ -35,20 +37,30 @@ ENCODE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
           "-tune", "fastdecode", "-g", "60", "-movflags", "+faststart"]
 #: megabytes a second of a full-screen clip, measured, for "about n GB"
 MB_PER_SECOND = {1080: 0.7, 2160: 1.7}
+#: the size a Spike 2 game draws its screen at, and a Spike 3 game's
+FB = (1360, 768)
+FB_SPIKE3 = (1920, 1080)
 #: this many clips failing in a row is the computer, not the clips
 GIVE_UP = 3
 MIN_FREE = sharpen.MIN_FREE
 INDEX = "cards"
 
 #: one clip of a card: *where* is its path on the card, *src* its file on this
-#: computer ("" = read it off the card), *key* its name in the store
+#: computer ("" = read it off the card), *key* its name in the store.  *src*
+#: with RANGES before it: the card's clip with the changes in that file made
 Clip = namedtuple("Clip", "where src key width height frames fps")
+
+RANGES = "ranges:"
 
 _RUNNING = threading.Lock()
 
 
 class Stopped(Exception):
     """The whole run cannot go on; the message is for the user."""
+
+
+class Locked(Stopped):
+    """A Spike 3 card no key on this computer opens."""
 
 
 _MODS = {}
@@ -101,6 +113,54 @@ class _CardFile(io.RawIOBase):
         return len(got)
 
 
+class _ChangedFile(_CardFile):
+    """A file on the card with *runs* ``[(offset, bytes)]`` laid over it."""
+
+    def __init__(self, reader, node, runs):
+        super().__init__(reader, node)
+        self.runs = runs
+
+    def readinto(self, buf):
+        at = self.at
+        n = super().readinto(buf)
+        for off, body in self.runs:
+            a, b = max(at, off), min(at + n, off + len(body))
+            if a < b:
+                buf[a - at:b - at] = body[a - off:b - off]
+        return n
+
+
+def _runs(path):
+    """The ``[(offset, bytes)]`` of a Spike 3 set's ranges file
+    (``spike3_write.RANGE_REC``)."""
+    from ..plugins.stern.spike3_write import RANGE_REC
+    with open(path, "rb") as f:
+        raw = f.read()
+    out, at, head = [], 0, struct.calcsize(RANGE_REC)
+    while at + head <= len(raw):
+        off, n = struct.unpack_from(RANGE_REC, raw, at)
+        at += head
+        out.append((off, raw[at:at + n]))
+        at += n
+    return out
+
+
+@contextlib.contextmanager
+def _spike3_games(image):
+    """The reader of a Spike 3 card's games volume.  :class:`Locked` without
+    the card's key."""
+    from ..plugins.stern import engine
+    from ..plugins.stern.spike3_keys import Spike3KeyError
+    try:
+        f, reader = engine.open_card_reader(image)
+    except Spike3KeyError as e:
+        raise Locked("this card's key is missing") from e
+    try:
+        yield reader
+    finally:
+        f.close()
+
+
 def _clip(mod, where, src, f, size):
     """The :class:`Clip` of the open file *f*, or None: not a clip the
     emulator would play a copy of."""
@@ -115,6 +175,13 @@ def _clip(mod, where, src, f, size):
 def _card_clips(mod, image, cancel):
     from ..plugins.stern import engine
     out = []
+    # parity: dispatch, a Spike 3 card's games are on one locked volume
+    if engine._spike3_card(image):
+        # what goes wrong here is raised: an empty list would be kept as the
+        # card's for good
+        with _spike3_games(image) as reader:
+            vids, _r = engine.find_card_videos(reader, cancel)
+            return _reader_clips(mod, reader, vids, cancel)
     with open(engine._lp(image), "rb") as f:
         for part in engine._linux_partitions(image):
             if cancel():
@@ -124,16 +191,55 @@ def _card_clips(mod, image, cancel):
                 vids, _r = engine.find_card_videos(reader, cancel)
             except Exception:                           # noqa: BLE001
                 continue                # not a file system we read: no clips
-            for where, node, _brand in vids:
-                if cancel():
-                    return None
-                try:
-                    clip = _clip(mod, where, "", io.BufferedReader(
-                        _CardFile(reader, node), 1 << 16), node["size"])
-                except Exception:                       # noqa: BLE001
-                    clip = None
-                if clip:
-                    out.append(clip)
+            got = _reader_clips(mod, reader, vids, cancel)
+            if got is None:
+                return None
+            out += got
+    return out
+
+
+def _reader_clips(mod, reader, vids, cancel):
+    out = []
+    for where, node, _brand in vids:
+        if cancel():
+            return None
+        try:
+            clip = _clip(mod, where, "", io.BufferedReader(
+                _CardFile(reader, node), 1 << 16), node["size"])
+        except Exception:                               # noqa: BLE001
+            clip = None
+        if clip:
+            out.append(clip)
+    return None if cancel() else out
+
+
+def _replaced_files(folder):
+    """``[(path on the card, file)]`` of the files Start lays over a card:
+    a folder of them (Spike 2), or a Spike 3 set, whose ``patches`` names each
+    (``spike3_write.write_overrides``)."""
+    try:
+        with open(os.path.join(folder, "patches"), encoding="utf-8") as f:
+            rows = [line.rstrip("\n").split("|") for line in f]
+    except OSError:
+        return [("/" + os.path.relpath(path, folder).replace(os.sep, "/"),
+                 path) for root, _dirs, files in os.walk(folder)
+                for path in (os.path.join(root, n) for n in files)]
+    return [("/" + r[0].lstrip("/"), (RANGES if r[1] == "ranges" else "")
+             + os.path.join(folder, r[2])) for r in rows
+            if len(r) > 2 and r[1] in ("whole", "ranges")]
+
+
+def _changed_clips(mod, image, changed):
+    """The clips of *changed* ``{path on the card: ranges file}``."""
+    out = {}
+    with _spike3_games(image) as reader:
+        for where, src in changed.items():
+            node = _node(reader, where)
+            clip = node and _clip(mod, where, src, io.BufferedReader(
+                _ChangedFile(reader, node, _runs(src[len(RANGES):])),
+                1 << 16), node["size"])
+            if clip:
+                out[where] = clip
     return out
 
 
@@ -149,7 +255,8 @@ def clips(mod, image, replaced="", cancel=None):
     """Every clip the emulator plays from *image*, one :class:`Clip` for each
     different one.  *replaced*: the folder "Apply my replaced assets" lays
     over the card; a clip in it takes the place of the card's own.  None when
-    *cancel* said stop.  Reading a card takes a while, so its list is kept."""
+    *cancel* said stop.  Reading a card takes a while, so its list is kept.
+    :class:`Locked` for a Spike 3 card without its key."""
     cancel = cancel or (lambda: False)
     index = _index_path(mod, image)
     try:
@@ -166,21 +273,25 @@ def clips(mod, image, replaced="", cancel=None):
                 json.dump(found, f)
             os.replace(part, index)
     mine = {}
-    for root, _dirs, files in os.walk(replaced) if replaced else ():
-        for n in files:
-            path = os.path.join(root, n)
-            where = "/" + os.path.relpath(path, replaced).replace(os.sep, "/")
-            try:
-                with open(path, "rb") as f:
-                    head = f.read(12)
-                    if head[4:8] != b"ftyp":
-                        continue
-                    f.seek(0)
-                    clip = _clip(mod, where, path, f, os.path.getsize(path))
-            except OSError:
-                continue
-            if clip:
-                mine[where] = clip
+    on_card, changed = {c.where for c in found}, {}
+    for where, path in _replaced_files(replaced) if replaced else ():
+        if path.startswith(RANGES):
+            if where in on_card:
+                changed[where] = path
+            continue
+        try:
+            with open(path, "rb") as f:
+                head = f.read(12)
+                if head[4:8] != b"ftyp":
+                    continue
+                f.seek(0)
+                clip = _clip(mod, where, path, f, os.path.getsize(path))
+        except OSError:
+            continue
+        if clip:
+            mine[where] = clip
+    if changed:
+        mine.update(_changed_clips(mod, image, changed))
     out, seen = [], set()
     for clip in [mine.pop(c.where, c) for c in found] + list(mine.values()):
         if clip.key not in seen:
@@ -190,10 +301,11 @@ def clips(mod, image, replaced="", cancel=None):
 
 
 # -- what is made and what is not -------------------------------------------
-def wanted(mod, found, size, fb_w=1360):
-    """The clips worth a *size* copy: those smaller than it would be."""
+def wanted(mod, found, size, fb=FB):
+    """The clips worth a *size* copy: those smaller than it would be.  *fb*:
+    the size the game itself draws its screen at."""
     return [c for c in found if sharpen.worth_it(
-        (c.width, c.height), mod.target(c.width, c.height, size, fb_w))
+        (c.width, c.height), mod.target(c.width, c.height, size, fb[0]))
         and c.width < mod.SIZES[size]]
 
 
@@ -201,8 +313,8 @@ def made(mod, clip, size):
     return os.path.join(store(), mod.name(clip.key, size))
 
 
-def missing(mod, found, size, fb_w=1360):
-    return [c for c in wanted(mod, found, size, fb_w)
+def missing(mod, found, size, fb=FB):
+    return [c for c in wanted(mod, found, size, fb)
             if not os.path.isfile(made(mod, c, size))]
 
 
@@ -210,15 +322,15 @@ def seconds(found):
     return sum(c.frames / c.fps for c in found if c.fps)
 
 
-def _bytes(clip, size, fb_w):
-    share = clip.width * clip.height / float(fb_w * 768)
+def _bytes(clip, size, fb):
+    share = clip.width * clip.height / float(fb[0] * fb[1])
     return int(clip.frames / (clip.fps or 30.0) * share
                * MB_PER_SECOND[size] * 1e6)
 
 
-def space(found, size, fb_w=1360):
+def space(found, size, fb=FB):
     """About how many bytes the copies of *found* take."""
-    return sum(_bytes(c, size, fb_w) for c in found)
+    return sum(_bytes(c, size, fb) for c in found)
 
 
 def usage():
@@ -251,10 +363,22 @@ def clear():
 # -- making them ------------------------------------------------------------
 def _fetch(image, todo, work):
     """The clip as a file of its own."""
-    if todo.src:
+    if todo.src and not todo.src.startswith(RANGES):
         return todo.src
     from ..plugins.stern import engine
     path = os.path.join(work, "clip.mp4")
+    # parity: dispatch, a Spike 3 card's games are on one locked volume
+    if engine._spike3_card(image):
+        with _spike3_games(image) as reader:
+            node = _node(reader, todo.where)
+            if node is None:
+                raise sharpen.Failed("it is not on the card any more")
+            src = _ChangedFile(reader, node, _runs(todo.src[len(RANGES):])
+                               if todo.src else [])
+            with open(path, "wb") as out:
+                shutil.copyfileobj(io.BufferedReader(src, 1 << 20), out,
+                                   1 << 20)
+        return path
     with open(engine._lp(image), "rb") as f:
         for part in engine._linux_partitions(image):
             try:
@@ -283,7 +407,7 @@ def _enlarge(src, target, out, work, cancel, progress, fps):
                           encode=ENCODE)
 
 
-def _make(mod, image, clip, size, fb_w, cancel, progress):
+def _make(mod, image, clip, size, fb, cancel, progress):
     path = made(mod, clip, size)
     root = store()
     work = tempfile.mkdtemp(prefix="work-", dir=root)
@@ -292,7 +416,7 @@ def _make(mod, image, clip, size, fb_w, cancel, progress):
         if mod.key(src) != clip.key:
             raise sharpen.Failed("the clip changed while this ran")
         out = os.path.join(work, "made.mp4")
-        _enlarge(src, mod.target(clip.width, clip.height, size, fb_w), out,
+        _enlarge(src, mod.target(clip.width, clip.height, size, fb[0]), out,
                  work, cancel, progress, clip.fps)
         with open(out, "rb") as f:
             info = mod.mp4_info(f)
@@ -327,7 +451,7 @@ def making():
     return _RUNNING.locked()
 
 
-def make(mod, image, found, size, fb_w=1360, log=None, progress=None,
+def make(mod, image, found, size, fb=FB, log=None, progress=None,
          cancel=None):
     """Make every copy of *found* the store lacks.  ``(made, failed)``.
 
@@ -342,7 +466,7 @@ def make(mod, image, found, size, fb_w=1360, log=None, progress=None,
     if not _RUNNING.acquire(blocking=False):
         raise Stopped("the videos are already being made")
     try:
-        todo = missing(mod, found, size, fb_w)
+        todo = missing(mod, found, size, fb)
         # short clips first: most of what a game shows is ready early
         todo.sort(key=lambda c: c.frames * c.width * c.height)
         root = store()
@@ -363,12 +487,12 @@ def make(mod, image, found, size, fb_w=1360, log=None, progress=None,
             if cancel():
                 raise sharpen.Cancelled()
             if shutil.disk_usage(root).free < MIN_FREE + _bytes(
-                    clip, size, fb_w):
+                    clip, size, fb):
                 raise Stopped("the drive the bigger videos are kept on is "
                               "nearly full")
             step(0.0)
             try:
-                _make(mod, image, clip, size, fb_w, cancel, step)
+                _make(mod, image, clip, size, fb, cancel, step)
                 done, row = done + 1, 0
             except sharpen.Cancelled:
                 raise

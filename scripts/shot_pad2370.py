@@ -27,7 +27,8 @@ SET = (("handicap", "1 0 -1 0"), ("difficulty", "hard"), ("coop", "teams"), ("pr
        ("idle_pause", "on"), ("colour_blind", "red_green"))
 
 
-def shoot(repo, out, name, prefix, maker, card, tab, pw, opts=SET, size=(1440, 1000), steps=0, bottom=False):
+def shoot(repo, out, name, prefix, maker, card, tab, pw, opts=SET, size=(1440, 1000), steps=0, bottom=False,
+          project="", click=""):
     scratch = tempfile.mkdtemp(prefix="pad2370-")
     settings = os.path.join(scratch, "settings.json")
     with open(settings, "w", encoding="utf-8") as f:
@@ -42,6 +43,8 @@ def shoot(repo, out, name, prefix, maker, card, tab, pw, opts=SET, size=(1440, 1
     try:
         api("ui.pick_manufacturer", maker)
         api("ui.set", "extract", "input", card)
+        if project:
+            api("ui.set", "extract", "output", project)
         api("ui.select_tab", "modes")
         time.sleep(5)
         if prefix == "after":
@@ -67,6 +70,9 @@ def shoot(repo, out, name, prefix, maker, card, tab, pw, opts=SET, size=(1440, 1
             page.evaluate("""document.querySelectorAll('*').forEach(e => { if (e.scrollHeight > e.clientHeight + 40
                 && e.clientWidth > 600) e.scrollTop = e.scrollHeight; })""")
             time.sleep(.5)
+        if click:
+            page.get_by_text(click, exact=True).first.click()
+            time.sleep(1.5)
         page.screenshot(path=os.path.join(out, "%s_%s.png" % (prefix, name)))
         print(name, "page errors:", errors, flush=True)
         browser.close()

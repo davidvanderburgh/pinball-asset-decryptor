@@ -83,7 +83,7 @@ TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", 
               "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at",
               "lamp_color", "lamp_blink", "shot_lamp", "coil_holds",
               "handicap", "difficulty", "coop", "competition", "practice", "idle_pause",
-              "colour_blind", "spoken_scores", "quiet_hours",   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
+              "colour_blind", "spoken_scores", "quiet_hours", "captions",   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
               "setting",                         # PAD-2367, and how the game type menu looks
               "game_type_normal", "game_type_title", "game_type_hint", "game_type_at", "game_type_panel_color",
               "game_type_bar_color", "game_type_title_color", "game_type_item_color", "game_type_pick_color",
@@ -135,6 +135,7 @@ DEFAULTS = {
     "practice": "off",   # PAD-2132
     "idle_pause": "off",   # PAD-2164
     "quiet_hours": "off",   # PAD-2488
+    "captions": "off",   # PAD-2489
     "colour_blind": "off", "spoken_scores": "off",   # PAD-2138
     # PAD-2367: JJP's game types and score tables mean the same here
     **GF.DEFAULTS,
@@ -180,7 +181,7 @@ LABELS = {
     "competition": "Prolonged Competition",
     "practice": "Practice mode",
     # PAD-2164: a row in the operator menu that stops the timers while nobody plays the ball
-    "idle_pause": "Inactivity pauses timers", "quiet_hours": "Quiet hours",
+    "idle_pause": "Inactivity pauses timers", "quiet_hours": "Quiet hours", "captions": "Captions",
     "colour_blind": "Color-blind insert colors", "spoken_scores": "Spoken scores",   # PAD-2138
     "online": "Online co-op counts (one a line: start, shot, won or end, then a count and a number)",
     "start_on": "Starts on a game event", "start_after": "Starts after a game mode ends",
@@ -321,7 +322,10 @@ def game_of(path):
     return getattr(g, "game_key", "") or ""
 
 
-#: the titles whose game program can't be reached, so no mode can run in it (PAD-2516)
+#: the titles whose game program can't be reached, so no mode can run in it (PAD-2516, checked again in PAD-2539):
+#: tna-gamecode.pkg has Alice Cooper's and Rick and Morty's AES layout, and neither key opens it; America's Most
+#: Haunted's update is DMD/, SFX/ and the display chip's PROP_023.BIN, with no .PRG for the game's own processor
+# parity: no game program to run a mode in, one locked with an unknown key and one only on the machine's board
 NO_MODES = {
     "total_nuclear": "Total Nuclear Annihilation can't take custom modes. Its updates are locked with a key PAD "
                      "doesn't have.",
@@ -949,6 +953,12 @@ def sync_sounds(label, project, log=None, cancel=None):
 def has_access(label):
     """Whether *label*'s runtime has the color blind colors and spoken scores."""
     return mk().engine(load_port(label)) != "pinheck"      # parity: pinHeck draws its lamps and sounds on its own board
+
+
+def only_captions(label):
+    """Whether the captions go on with no mode here and the other options do not (PAD-2489): a pinHeck game's callouts'
+    words are in its program."""
+    return mk().engine(load_port(label)) == "pinheck"
 
 
 def write_pad_modes(label, folder=None):

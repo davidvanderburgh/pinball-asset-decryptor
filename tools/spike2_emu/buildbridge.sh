@@ -24,8 +24,9 @@ WHICH=${1:-both}
 case "$WHICH" in
     --host)  WHICH=host ;;
     --guest) WHICH=guest ;;
+    --rewind) WHICH=rewind ;;
     both|"") WHICH=both ;;
-    *) echo "usage: buildbridge.sh [--host|--guest]" >&2; exit 2 ;;
+    *) echo "usage: buildbridge.sh [--host|--guest|--rewind]" >&2; exit 2 ;;
 esac
 
 # The staging directory the sources are copied into. Created here: it
@@ -39,7 +40,7 @@ pad_stage || exit 1
 # build.sh's own comment records what that costs: alsastub.c was on the compile
 # line and missing from the copy list, an edit was silently never built, and the
 # build still said "built ok".
-for f in $PAD_GLHOST_SRCS $PAD_GLGUEST_SRCS; do
+for f in $PAD_GLHOST_SRCS $PAD_GLGUEST_SRCS $PAD_REWIND_SRCS; do
     cp "$S/$f" "$PAD_STAGE/$f"
 done
 
@@ -53,6 +54,17 @@ done
 # the same class of surprise this flag exists to stop.
 CFLAGS="-std=gnu17 -fno-stack-protector -shared -fPIC -O2 -nostdlib -Wall \
 -Werror=implicit-function-declaration -I$PAD_STAGE"
+
+# Rewind's helper (PAD-2547): native, and nothing a game needs to run.
+if [ "$WHICH" = rewind ]; then
+    gcc -std=gnu17 -O2 -Wall -Werror=implicit-function-declaration -I$PAD_STAGE \
+      -o "$PAD_REWIND_BIN.new" "$PAD_STAGE/padrewind.c"
+    mv -f "$PAD_REWIND_BIN.new" "$PAD_REWIND_BIN"
+    pad_rewind_hash "$S" > "$PAD_REWIND_STAMP"
+    pad_give_back "$PAD_REWIND_BIN" "$PAD_REWIND_STAMP"
+    echo "host  padrewind      : $(stat -c%s "$PAD_REWIND_BIN") bytes"
+    exit 0
+fi
 
 if [ "$WHICH" != host ]; then
     arm-linux-gnueabihf-gcc $CFLAGS -Wl,-soname,libGLESv2.so.2 \

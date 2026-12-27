@@ -4992,6 +4992,9 @@ struct padsw_shm {
     unsigned stop_want; unsigned stop_gen; unsigned stop_n; unsigned stop_ack;
     /* PAD-484: the game's speed, x1000 - see warp_poll */
     unsigned speed_req; unsigned speed_now;
+    /* PAD-2547: rewind (padrewind.c). Nothing here reads them. */
+    unsigned rw_on; unsigned rw_snap; unsigned rw_gen; unsigned rw_to; unsigned rw_busy;
+    unsigned rw_avail_ms; unsigned rw_back_ms; unsigned rw_none; unsigned rw_key; unsigned rw_req;
 };
 #define PADSW_MAGIC 0x53444150u
 

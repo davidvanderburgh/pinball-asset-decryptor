@@ -1949,7 +1949,10 @@ HELP_CONTENT = {
             "- **Champion photos**: after a high score, the phone page offers to take a photo, and the machine "
             "shows it between games. Not on Chicago Gaming machines.\n"
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
-            "feed, and the standings show on a TV or a phone, with each round's winner shown big when the round is over.",
+            "feed, and the standings show on a TV or a phone, with each round's winner shown big when the round is over. "
+            "Play for points, everyone against everyone, for the best score on each machine, as a knockout, or as pin-golf: "
+            "the fewest balls to reach each machine's target score. For pin-golf the score feed has to send during the game "
+            "too, or you type the balls in.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
@@ -2210,7 +2213,8 @@ HELP_CONTENT = {
     "Play Options Title": [
         ("What it's for", [
             "Ways to play that go on the machine with your custom modes: handicaps, custom mode difficulty, co-op, "
-            "competition games, practice, timers that wait, quiet hours, color blind inserts and spoken scores. Each game shows "
+            "competition games, practice, timers that wait, quiet hours, color blind inserts, spoken scores and captions. Each "
+            "game shows "
             "the ones it can do. All are off until you tick them.",
         ]),
         ("What the operator sees", [
@@ -2219,6 +2223,13 @@ HELP_CONTENT = {
             "On Stern Spike 1 and Chicago Gaming games a saved value lasts until you write the card again.",
             "Spooky's Rob Zombie, Jetsons and Domino's have no settings page. Their options stay as you set them here "
             "until you update the machine again.",
+        ]),
+        ("Captions", [
+            "Shows a callout's words on the game's screen while it plays. Off by default. You don't need a custom mode "
+            "for it.",
+            "The words come from **Transcribe** on the Audio tab. Transcribe the callouts first, then correct any word "
+            "that was heard wrong here.",
+            "A callout you replaced has no caption until it is transcribed again.",
         ]),
     ],
     # Simon (2026-12-14): the menu both flipper buttons open in attract (2026-12-16: renamed Start Menu)
@@ -4116,9 +4127,11 @@ HELP_CONTENT = {
          "- The Visual Pinball tab's window layouts set this too, for the game's "
          "screen in a cabinet."),
         ("Sharper picture",
-         "Draws a Spike 2 game's screen at 1080p or 4K instead of the machine's own "
-         "1360 x 768. It is on the **Game display** card, on Windows. Off by default, "
-         "and a change counts from the next Start.\n\n"
+         "Draws the game's screen bigger than the machine does. It is on the **Game "
+         "display** card, on Windows. Off by default, and a change counts from the "
+         "next Start.\n\n"
+         "- A Spike 2 game can be drawn at 1080p or 4K instead of 1360 x 768.\n"
+         "- A Spike 3 game can be drawn in 4K. Its own screen is 1080p already.\n"
          "- Lines, text and pictures get sharper by themselves.\n"
          "- **Make sharper videos…** makes a bigger copy of every video on the card "
          "with AI, on this computer's graphics card. It first says how many there are "
@@ -4128,7 +4141,10 @@ HELP_CONTENT = {
          "- It also works for VPX tables that run through this emulator.\n"
          "- Your card is not changed. A real machine only plays videos at their own "
          "size.\n"
-         "- 4K needs a fast graphics card. If the game stutters, pick 1080p.\n"
+         "- 4K needs a fast graphics card. If the game stutters, pick 1080p on a "
+         "Spike 2 card or Off on a Spike 3 card.\n"
+         "- A Spike 3 card must be unlocked on the Extract tab before its videos can "
+         "be made sharper.\n"
          "- **Manage disk space** (⚙ settings menu) shows how much room the copies "
          "take and can delete them."),
         ("Black game window",

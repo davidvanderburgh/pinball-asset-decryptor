@@ -88,7 +88,18 @@ OFF_STOP_N = OFF_STOP_GEN + 4        # 1104 games signalled    (pausekeep.py wri
 OFF_STOP_ACK = OFF_STOP_N + 4        # 1108 request served     (pausekeep.py writes)
 OFF_SPEED_REQ = OFF_STOP_ACK + 4     # 1112 game speed x1000   (padspeed.py writes)
 OFF_SPEED_NOW = OFF_SPEED_REQ + 4    # 1116 speed in effect    (the shim writes)
-SIZE = OFF_SPEED_NOW + 4             # 1120, in a 4096-byte block
+# PAD-2547, rewind: padrewind.c writes all but the two press counters.
+OFF_RW_ON = OFF_SPEED_NOW + 4        # 1120 1 while snapshots are kept
+OFF_RW_SNAP = OFF_RW_ON + 4          # 1124 id of the newest snapshot
+OFF_RW_GEN = OFF_RW_SNAP + 4         # 1128 rewinds done
+OFF_RW_TO = OFF_RW_GEN + 4           # 1132 the snapshot the last one went to
+OFF_RW_BUSY = OFF_RW_TO + 4          # 1136 1 while one is under way
+OFF_RW_AVAIL = OFF_RW_BUSY + 4       # 1140 ms it can go back now
+OFF_RW_BACK = OFF_RW_AVAIL + 4       # 1144 ms the last one went back
+OFF_RW_NONE = OFF_RW_BACK + 4        # 1148 presses with nothing to go back to
+OFF_RW_KEY = OFF_RW_NONE + 4         # 1152 presses, game window (padglhost writes)
+OFF_RW_REQ = OFF_RW_KEY + 4          # 1156 presses, elsewhere   (WE write)
+SIZE = OFF_RW_REQ + 4                # 1160, in a 4096-byte block
 
 
 def open_block(path=PATH):
@@ -323,6 +334,62 @@ def request_speed(m, k):
     speed() says when it has been."""
     struct.pack_into("<I", m, OFF_SPEED_REQ, max(0, int(round(k * 1000))))
     m.flush()
+
+
+def request_rewind(m):
+    """Take the game back about ten seconds (PAD-2547), as F8 in the game window
+    does. A press counter like the pause's: padrewind.c answers each one with
+    rw_gen (done) or rw_none (nothing to go back to)."""
+    struct.pack_into("<I", m, OFF_RW_REQ,
+                     (struct.unpack_from("<I", m, OFF_RW_REQ)[0] + 1) & 0xFFFFFFFF)
+    m.flush()
+
+
+REWIND_FIELDS = ("on", "snap", "gen", "to", "busy", "avail_ms", "back_ms", "none")
+
+
+def rewind_state(m):
+    """What padrewind.c last said, by name (REWIND_FIELDS)."""
+    return dict(zip(REWIND_FIELDS, struct.unpack_from("<8I", m, OFF_RW_ON)))
+
+
+class RewindWatch:
+    """For a helper that REMEMBERS what the game did, so its memory goes back
+    with the game (PAD-2547). Call step() once per look:
+
+      * a new snapshot: save() is called and what it returns is kept under the
+        snapshot's id;
+      * a rewind: load(saved, id) is called with that snapshot's copy - None when
+        this helper had not started yet - and step() returns True;
+      * while one is under way step() waits for it, so no half-restored block is
+        ever read as something the game did."""
+
+    KEEP = 48
+
+    def __init__(self, m, save, load):
+        self.m, self.save, self.load = m, save, load
+        st = rewind_state(m)
+        self.gen, self.snap, self.kept = st["gen"], 0, {}
+
+    def step(self):
+        st = rewind_state(self.m)
+        end = time.monotonic() + 5.0
+        while st["busy"] and time.monotonic() < end:
+            time.sleep(0.002)
+            st = rewind_state(self.m)
+        back = False
+        if st["gen"] != self.gen:
+            self.gen = st["gen"]
+            self.load(self.kept.get(st["to"]), st["to"])
+            self.kept = {k: v for k, v in self.kept.items() if k <= st["to"]}
+            self.snap = st["snap"]
+            back = True
+        if st["snap"] != self.snap:
+            self.snap = st["snap"]
+            self.kept[self.snap] = self.save()
+            while len(self.kept) > self.KEEP:
+                del self.kept[min(self.kept)]
+        return back
 
 
 def request_pause(m):

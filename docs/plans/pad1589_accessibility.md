@@ -169,6 +169,8 @@ says why it was not taken (the mode mask and in-game state).
 
 ## Captions (PAD-2337)
 
+This is Stern Spike 2 and Spike 3. The other makers and Spike 1 (PAD-2489) are in `tools/jjp_emu/MODES.md`.
+
 A callout's words on the game's screen while it plays. The words are the project's transcripts
 (`core/caption_words.py`), corrected in the app under the Captions option, and written to the card as `captions.cfg`
 (`plugins/stern/captions.py`): one line per recording, the recording's 8-byte key, its length and its words. The

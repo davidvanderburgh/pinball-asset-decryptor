@@ -68,6 +68,7 @@ def staged(monkeypatch, tmp_path):
 def _pipe(ex, tmp_path, changed=()):
     pipe = object.__new__(P.StandaloneModPipeline)
     pipe.executor, pipe.lines = ex, []
+    pipe.assets_folder = str(tmp_path)
     pipe.log = lambda text, *a: pipe.lines.append(text)
     pipe.on_progress = lambda *a: None
     pipe.cancelled, pipe.changed_files, pipe._remote_config = False, list(changed), None

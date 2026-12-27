@@ -6,6 +6,9 @@
  *   left | right     a flipper's press           balls <n>     balls in play
  *   event <word>     a game event                game          a new game's start
  *   raise <mode>     a start rule of its own     wait <ms>
+ *   newgame <mode>   a new game: - an ordinary one, practice, or a mode's challenge game
+ *   gameend <ABC>    the game takes its scores: each table that is on asks for one set of initials a player
+ *   attract          the game's attract hook
  *
  * Its procs are threads, one at a time, killed at a ball's end as the game's are.  Built -rdynamic: switches, lamps and
  * the flipper readers are found by name in this program. */
@@ -86,6 +89,33 @@ static void *h_loop(void *x)
     return NULL;
 }
 
+static void h_newgame(const char *w)                    /* as played_game_start does: ch_game_start, then the practice's */
+{
+    pr_pick = strcmp(w, "practice") ? -1 : 0;
+    ch_game_start();
+    ch_mode = NULL;
+    for (int i = 0; i < npm; i++) if (!strcmp(pms[i].name, w)) { ch_mode = &pms[i]; ch_player = 1; }
+    ch_in_game = ch_mode != NULL || pr_pick >= 0;
+}
+static void h_gameend(const char *ini)                  /* HighScoreToDate::game_end over our tables, through their vtable */
+{
+    static pad_hs h[8];
+    int on[8] = {0}, won[8] = {0};
+    for (int i = 0; i < npm && i < 8; i++) {
+        h[i].vt = hs_vt + 2; h[i].m = &pms[i];
+        on[i] = hs_enabled(&h[i]);
+        lg("table \"%s\" is %s", pms[i].name, on[i] ? "on" : "off");
+        if (on[i]) hs_check(&h[i], "PAD");
+    }
+    for (int p = 1; p <= MAX_PLAYERS; p++) {
+        int any = 0;
+        for (int i = 0; i < npm && i < 8; i++) if (on[i] && hs_winner(&h[i], p) >= 0) any = won[i] = 1;
+        if (!any) continue;
+        lg("INITIALS player %d", p);
+        for (int i = 0; i < npm && i < 8; i++) if (on[i] && hs_winner(&h[i], p) >= 0) hs_store(&h[i], p, ini);
+    }
+}
+
 int main(int argc, char **argv)
 {
     static int lb[64];
@@ -99,6 +129,7 @@ int main(int argc, char **argv)
     engine_proc = 1; installed = 1; rules_on = 1;
     hb_installed = 1; vm_nkvts = 1;
     sel_install();
+    for (int i = 0; i < npm; i++) if (pms[i].ts_places) ts_load(&pms[i]);
     pthread_t t;
     pthread_create(&t, NULL, h_loop, NULL);
     char line[200], w[100];
@@ -117,6 +148,9 @@ int main(int argc, char **argv)
         else if (!strncmp(line, "state", 5)) { if (h_st == 5 && n != 5) gen++; h_st = n; }
         else if (!strncmp(line, "player", 6)) h_p = n;
         else if (!strncmp(line, "balls", 5)) h_balls = n;
+        else if (!strncmp(line, "newgame", 7)) { pthread_mutex_lock(&mu); h_newgame(w); pthread_mutex_unlock(&mu); }
+        else if (!strncmp(line, "gameend", 7)) h_gameend(w);
+        else if (!strncmp(line, "attract", 7)) { h_st = 0; hk_attract(NULL); }
         else if (!strncmp(line, "game", 4)) { h_st = 4; for (int i = 0; i < npm; i++) if (pms[i].carried) pms[i].carry_end = "a new game"; }
         else if (!strncmp(line, "event", 5)) { for (int e = 0; e < NEVENTS; e++) if (!strcmp(EVENTS[e].word, w)) on_event(e); }
         else if (!strncmp(line, "raise", 5)) {

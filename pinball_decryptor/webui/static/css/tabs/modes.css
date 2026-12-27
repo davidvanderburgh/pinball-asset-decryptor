@@ -472,6 +472,24 @@ html.light .pf-art { filter: none; opacity: .45; }
 @keyframes pf-blink { 50% { fill-opacity: .2; } }
 @keyframes pf-pulse { 50% { fill-opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .pf-blink, .pf-pulse { animation: none; } }
+/* PAD-2564: a picked shot: the ball rolls from the flipper to its light, drawing the path, then the light sends out three
+   rings. The rules are how it stands afterwards (the path stays); the keyframes only lead up to it, so a page that
+   holds still shows the path at once. */
+.pf-aim { color: var(--accent); pointer-events: none; }
+.pf-aim path { fill: none; stroke-linecap: round; }
+.pf-path-edge { stroke: rgba(10,12,16,.7); stroke-width: 5; }
+.pf-path { stroke: currentColor; stroke-width: 2.4; }
+html.light .pf-path-edge { stroke: rgba(255,255,255,.85); }
+.pf-ball { stroke: #f2f5fa; stroke-width: 14; stroke-dasharray: .001 2; opacity: 0; filter: drop-shadow(0 0 2px rgba(0,0,0,.9)); }
+.pf-ring { fill: none; stroke: currentColor; stroke-width: 3; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.pf-play .pf-path, .pf-play .pf-path-edge { animation: pf-draw .55s cubic-bezier(.3,.6,.6,1) backwards; }
+.pf-play .pf-ball { animation: pf-roll .55s cubic-bezier(.3,.6,.6,1) backwards; }
+.pf-play .pf-ring { animation: pf-ring .7s ease-out 3; }
+.pf-play.pf-shotpath .pf-ring { animation-delay: .5s; }
+@keyframes pf-draw { from { stroke-dasharray: 1 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1 1; stroke-dashoffset: 0; } }
+@keyframes pf-roll { from { opacity: 1; stroke-dashoffset: 0; } 90% { opacity: 1; } to { opacity: 0; stroke-dashoffset: -1; } }
+@keyframes pf-ring { from { opacity: 1; transform: scale(.9); } to { opacity: 0; transform: scale(3); } }
+@media (prefers-reduced-motion: reduce) { .pf-play * { animation: none !important; } }
 .pf-label { font: 600 11px var(--sans); fill: #fff; stroke: rgba(10,12,16,.85); stroke-width: 3px; paint-order: stroke; pointer-events: none; }
 .pf-label.sel { fill: var(--accent); }
 .pf-reading, .pf-why { max-width: 300px; text-align: center; }

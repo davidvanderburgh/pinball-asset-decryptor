@@ -10,19 +10,24 @@ and puts them in the mode folder, where every writer carries them to the machine
     <mode folder>/.speak_cache/                  the voice's own files, kept between builds
 
 With ``spoken_scores`` off the words are taken out again. With no voice the build goes on without them: the P-ROC
-and Godot runtimes then add no Spoken Scores row, and the others keep the row but say nothing."""
+and Godot runtimes then add no Spoken Scores row, and the others keep the row but say nothing.
+
+The callouts' words (``captions = on``, PAD-2489) go the same way: :func:`sync` writes the project's into the folder's
+captions.cfg (:mod:`..core.captions`), so every place that packs a title's folder has both."""
 import filecmp
+import importlib
 import os
 import shutil
 
 from ..core import accessibility as AC
+from ..core import captions as CC
 
 DIR_NAME = "speak"
 CACHE_NAME = ".speak_cache"
 
 #: title.cfg keys that do something with no .mode file (tools/dp_emu/mkdpmulti.py keeps the same list)
 ALONE_KEYS = ("practice", "colour_blind", "spoken_scores", "coop", "competition", "handicap", "difficulty", "idle_pause",
-              "quiet_hours")
+              "quiet_hours", "captions")
 
 
 def _title_cfg(mode_dir):
@@ -55,13 +60,37 @@ def clear(mode_dir):
     shutil.rmtree(os.path.join(mode_dir, DIR_NAME), ignore_errors=True)
 
 
-def sync(mode_dir, log=None):
+def project_of(mod, label, project):
+    """*project* when it can be one of title *label* (of maker module *mod*), else "": another game's callouts are not
+    this one's."""
+    from ..core import staged_modes as SM
+    return project if project and SM.label_for(mod, "", project) in ("", label) else ""
+
+
+def _captions(mode_dir, log, project, title):
+    """The folder's captions.cfg, made from *project*'s callouts when that is a project of *title* ((module, label));
+    with no project, or one of another game, the words the folder has stay."""
+    cfg = _title_cfg(mode_dir)
+    at = None
+    if project and title and CC.on(cfg):
+        from ..core import staged_modes as SM
+        mod, label = title
+        project = project_of(mod, label, project)
+        key = next((c.split("_", 1)[0] for c in SM.MODULES if SM.module(c) is mod), "")
+        if project and key in ("bof", "ap", "dp"):          # parity: the other makers' projects keep the game's own paths
+            at = importlib.import_module(".mode_extras", __package__).game_path(key, label, project)
+    CC.sync(project, mode_dir, cfg, log=log, at=at)
+
+
+def sync(mode_dir, log=None, project="", title=None):
     """Make *mode_dir*'s ``speak/`` match its title.cfg: the 34 words when it asks for spoken scores, none when it does
-    not.  Returns how many words the folder carries (0 or 34); a voice that is missing or fails is a warning, never an
-    error (the rest of the build goes on)."""
+    not, and its captions.cfg the callouts' words of *project*, a project of *title* ((module, label)).  Returns how
+    many spoken words the folder carries (0 or 34); a voice that is missing or fails is a warning, never an error (the
+    rest of the build goes on)."""
     log = log or (lambda *a, **k: None)
     if not mode_dir or not os.path.isdir(mode_dir):
         return 0
+    _captions(mode_dir, log, project, title)
     if not wanted(mode_dir):
         if os.path.isdir(os.path.join(mode_dir, DIR_NAME)):
             clear(mode_dir)

@@ -253,7 +253,10 @@ def pack_themes(assets_folder):
                 got.update(file=members[key], name=e["name"])
             out[k] = got
         pictures[rel] = {"themes": out}
-    return {"names": themes["names"], "pictures": pictures}, files
+    rec = {"names": themes["names"], "pictures": pictures}
+    if themes.get("dates"):                             # PAD-2550
+        rec["dates"] = themes["dates"]
+    return rec, files
 
 
 def _themes_words(rec):

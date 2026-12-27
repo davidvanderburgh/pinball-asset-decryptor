@@ -159,10 +159,19 @@ def _wav_ms(path):
 
 
 def cfg_text(rows):
-    """``captions.cfg`` for *rows* (:func:`collect`)."""
+    """``captions.cfg`` for *rows* (:func:`collect`), with the times of the words that have them (PAD-2565,
+    Stern's ``timed``). When the times would not all fit, none go in: every caption matters more than words one by one."""
+    text = _cfg_lines(rows, True)
+    return text if text.count("\n") == min(len(rows), LINES_MAX) else _cfg_lines(rows, False)
+
+
+def _cfg_lines(rows, times):
     out, size = [], 0
     for key in sorted(rows)[:LINES_MAX]:
-        line = "%s\t%d\t%s\n" % (key, rows[key][0], rows[key][1])
+        ms, words, at = (tuple(rows[key]) + ([],))[:3]
+        if not times or len(at) != len(words.split(" ")):
+            at = []
+        line = "%s\t%s\t%s\n" % (key, ",".join(str(int(n)) for n in [ms] + list(at)), words)
         size += len(line.encode("utf-8"))
         if size > BYTES_MAX:
             break

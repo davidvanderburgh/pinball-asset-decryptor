@@ -91,9 +91,7 @@ def access_rows(project):
         rows.append((MS.CAPTIONS, 2, (), {"default": 1, "help_text": AC.CAPTIONS_MENU_HELP, "onoff": True}))
         # PAD-2410: how they look, as engine ``_CaptionLookMenu``: each starts on the project's choice and gives way
         for look, value in AC.caption_look(project).items():
-            spec = AC.CAPTION_LOOK[look]
-            rows.append((spec["key"], len(spec["choices"]), (), {"default": value + 1, "help_text": spec["help"],
-                                                                 "from_zero": True, "yields": True}))
+            rows.append(AC.caption_look_row(look, value))
     return rows
 
 

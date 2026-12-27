@@ -321,7 +321,11 @@ def themes_to_save(assets_dir, data, settings, scope, drawn, cards=(), trees=Non
                  if rel in adds or (cp.is_text_rel(rel) and rel.rpartition("#")[0] in edits)}
         scenes[str(n)] = {"edits": edits, "looks": looks, "states": scene_edit.states_to_save(
             scene_edit.theme_dir(assets_dir, n), edits, trees)}
-    return {"names": names, "pictures": out, "scenes": scenes} if out or scenes else None
+    if not (out or scenes):
+        return None
+    got = {"names": names, "pictures": out, "scenes": scenes}
+    dates = {str(n): d for n, d in SV.theme_dates(raw).items() if n <= len(names)}
+    return dict(got, dates=dates) if dates else got     # PAD-2550
 
 
 def _theme_entries(themes):
@@ -395,8 +399,11 @@ def read_themes(doc, members):
                 "edits": edits, "states": {c: v for c, v in dicts["states"].items() if isinstance(v, dict)},
                 "looks": {r: {"on": bool(e.get("on")), "profile": e["profile"] if isinstance(e.get("profile"), dict)
                               else None} for r, e in dicts["looks"].items() if isinstance(e, dict)}}
-    return {"names": names, "pictures": pictures, "scenes": scenes} if (pictures or scenes) and len(names) >= 2 \
-        else None
+    if not (pictures or scenes) or len(names) < 2:
+        return None
+    got = {"names": names, "pictures": pictures, "scenes": scenes}
+    dates = {str(n): d for n, d in SV.theme_dates(t).items() if n <= len(names)}
+    return dict(got, dates=dates) if dates else got     # PAD-2550
 
 
 def _theme_here(names_here, name):
@@ -477,6 +484,9 @@ def import_themes(assets_dir, zip_path, themes, skip=(), report=None, trees=None
                 continue
         if n >= 2:
             here[i] = n
+            dates = (themes.get("dates") or {}).get(str(i))         # PAD-2550: a theme here keeps dates of its own
+            if dates and not SV.dates_of(assets_dir, n):
+                SV.set_dates(assets_dir, n, dates)
     stem = _stem(zip_path)
     puts, colours = {}, {}
     loaded = 0
@@ -641,6 +651,8 @@ def export_all(assets_dir, zip_path, cards, trees, counts=None):
                     tp["themes"][k] = out
                 tpics[rel] = tp
             doc["themes"] = {"names": extras["themes"]["names"], "pictures": tpics}
+            if extras["themes"].get("dates"):                   # PAD-2550
+                doc["themes"]["dates"] = extras["themes"]["dates"]
             for k, s in sorted((extras["themes"].get("scenes") or {}).items()):     # PAD-2256
                 doc["themes"].setdefault("scenes", {})[k] = s
                 for rel in sorted({rel for ops in s["edits"].values() for rel, _c in scene_edit.picture_rels(ops)

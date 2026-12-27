@@ -11617,7 +11617,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         spk_menu = _SpokenScoresMenu(log) if _spoken_on else None
         # PAD-2337: CAPTIONS, once there are words to show
         _cap_rows = _captions_rows(assets_dir, _cap_edits, params, (sound_mode_used, mode_own_used, mode_sound_used),
-                                   log) if _acc_on and _acc_captions else {}
+                                   log, cancel=cancel, progress=progress and (lambda n, of: progress(
+                                       85 + n * 5 // max(of, 1), 100, "Timing the captions' words (%d of %d)..." % (n, of)))
+                                   ) if _acc_on and _acc_captions else {}
         cap_menu = _CaptionsMenu(log) if _cap_rows else None
         look_menus = _caption_look_jobs(assets_dir, log) if _cap_rows else []        # PAD-2410: how they look
         cap_setting = 0
@@ -14628,12 +14630,13 @@ def _access_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     return prof, preset, spoken, captions
 
 
-def _captions_rows(assets_dir, edits, params, used, log, card_keys=False):
-    """PAD-2337: ``{key: (ms, words)}`` of the callouts with words (:func:`.captions.collect`), or ``{}`` with a line
+def _captions_rows(assets_dir, edits, params, used, log, card_keys=False, progress=None, cancel=None):
+    """PAD-2337: ``{key: (ms, words, when each word is said)}`` of the callouts with words (:func:`.captions.collect`), or ``{}`` with a line
     saying why. *used* are the modes' own lists: a recording one of them took over no longer speaks its words.
-    *card_keys*: *params* are every sound of the card, so the project needs no keys of its own (Spike 3, PAD-2399)."""
+    *card_keys*: *params* are every sound of the card, so the project needs no keys of its own (Spike 3, PAD-2399).
+    ``progress(done, total)`` counts the callouts whose words are timed (PAD-2565)."""
     from . import captions as _CAP
-    hosts = set()
+    hosts, wavs = set(), {}
     for group in used:
         for u in ([group] if isinstance(group, dict) else group or ()):
             for k in ("host", "idx"):
@@ -14641,7 +14644,7 @@ def _captions_rows(assets_dir, edits, params, used, log, card_keys=False):
                     hosts.add(int(u[k]))
     try:
         why = _CAP.refusal(assets_dir, keys=not card_keys)
-        rows, old = ({}, []) if why else _CAP.collect(assets_dir, edits, hosts, params)
+        rows, old = ({}, []) if why else _CAP.collect(assets_dir, edits, hosts, params, wavs)
     except Exception as e:                              # noqa: BLE001 - never fails a build
         why, rows, old = "the callouts' words could not be read (%s)" % e, {}, []
     if why:
@@ -14659,7 +14662,8 @@ def _captions_rows(assets_dir, edits, params, used, log, card_keys=False):
             % (len(bad), " goes" if len(bad) == 1 else "s go", ", ".join("idx%04d" % i for i in bad[:8])), "warning")
     if not rows:
         log("Captions: left out of this build: no callout on the card has words that fit it.", "warning")
-    return rows
+        return {}
+    return _CAP.timed(rows, wavs, log, progress, cancel)
 
 
 def _handicap_for_build(assets_dir, dest_is_device, log, ext4_available=None):
@@ -14865,8 +14869,8 @@ class _CaptionsMenu(_MusicModeMenu):
 
 
 class _CaptionLookMenu(_MusicModeMenu):
-    """PAD-2410: one part of how the captions look (core.accessibility CAPTION_LOOK: size, place, color, background) in
-    the game's own service menu, starting on the project's choice. It gives way to every other setting when the menu is
+    """PAD-2410: one part of how the captions look (core.accessibility CAPTION_LOOK: word by word, size, place, color,
+    background) in the game's own service menu, starting on the project's choice. It gives way to every other setting when the menu is
     full (``yields``): the captions then keep that choice, and the build says so once for all of them."""
 
     def __init__(self, look, value, log):
@@ -14876,8 +14880,8 @@ class _CaptionLookMenu(_MusicModeMenu):
         super().__init__(len(self.spec["choices"]), (), log)
 
     def wanted(self):
-        return self.KEY, len(self.spec["choices"]), (), {"default": self.value + 1, "help_text": self.spec["help"],
-                                                         "from_zero": True, "yields": True}
+        from . import accessibility as _AC
+        return _AC.caption_look_row(self.look, self.value)
 
     def done(self):
         self.ok = True

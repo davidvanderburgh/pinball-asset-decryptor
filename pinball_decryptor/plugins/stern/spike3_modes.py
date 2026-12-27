@@ -677,8 +677,8 @@ def _access_left(opts, *prof, **off):
     return (opts,) + prof if prof else opts
 
 
-def caption_rows(project, reader, log):
-    """PAD-2399: ``{key: (ms, words)}`` of the callouts of this card with words, by the keys the card's own
+def caption_rows(project, reader, log, progress=None, cancel=None):
+    """PAD-2399: ``{key: (ms, words, when each word is said)}`` of the callouts of this card with words, by the keys the card's own
     ``image.bin`` gives its sounds, so a project extracted before Extract kept them has captions too. ``{}`` with a
     line saying why. A mode's own sound is a record of its own here, so no callout is taken over."""
     from ...core.checksums import read_checksums
@@ -689,7 +689,7 @@ def caption_rows(project, reader, log):
     except Exception as e:                              # noqa: BLE001 - never fails a build
         log("Captions: left out of this build: the card's sounds could not be read (%s)." % e, "warning")
         return {}
-    return engine._captions_rows(project, edits, keys, (), log, card_keys=True)
+    return engine._captions_rows(project, edits, keys, (), log, card_keys=True, progress=progress, cancel=cancel)
 
 
 def spoken_words(project, reader, game_raw, prof, log=None, taken_requests=(), adds=None):
@@ -926,7 +926,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
          hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None,
          comp_setting=0, video_setting=0, history_setting=0, shared_cfg="", boot_cfg="", practice=None,
          online_setting=0, scene_sets=None, image_setting=0, theme_setting=0, battle_rows=None, cap_setting=0,
-         look_settings=None, quiet_setting=0, start_rows=None, play_setting=0, race_setting=0):
+         look_settings=None, quiet_setting=0, start_rows=None, play_setting=0, race_setting=0,
+         progress=None, cancel=None):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
     None when it has none this card can carry (each reason said in the log, as a Spike 2
     Write leaves modes out: the rest of the project is still written). Raises
@@ -987,8 +988,10 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         acc_opts = _access_left(acc_opts, spoken=False)
     cap_rows = {}                                                          # PAD-2399
     if acc_opts is not None and acc_opts.get("captions"):
-        cap_rows = caption_rows(project, reader, log)
-        if not cap_rows or (real_card and not cap_setting):                # and no CAPTIONS row, no captions
+        if not real_card or cap_setting:                                   # no CAPTIONS row, no captions
+            cap_rows = caption_rows(project, reader, log, cancel=cancel, progress=progress and (
+                lambda n, of: progress(97, 100, "Timing the captions' words (%d of %d)..." % (n, of))))
+        if not cap_rows:
             cap_rows, acc_opts = {}, _access_left(acc_opts, captions=False)
     # PAD-2144; PAD-2377: a theme may hold only a video look, music or clips
     scn = scene_sets if scene_sets and any(scene_sets.get(k) for k in ("scenes", "video", "music", "clips")) else None

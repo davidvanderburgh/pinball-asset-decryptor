@@ -536,6 +536,16 @@ html.light .pm-hints .sm-input, html.light .pm-phrase-row .sm-input { color: var
 @keyframes smtIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes smtDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { .smt-box, .smt-arrow > path { animation: none; } }
+/* PAD-2565: Captions > Check the words, with the caption of the callout that plays beside the list (app.css has the list) */
+.cap-cols { display: flex; gap: 18px; margin-top: 10px; }
+.cap-cols .cap-list { flex: 1; min-width: 0; margin-top: 0; }
+.cap-screen { flex: none; width: 400px; }
+.cap-screen .cap-look-pic { margin-bottom: 10px; }
+.cap-pic-line { text-align: center; white-space: pre; }
+.cap-pic-word { visibility: hidden; }
+.cap-pic-word.said { visibility: visible; }
+@media (max-width: 900px) { .cap-cols { flex-direction: column-reverse; } .cap-screen { width: min(400px, 100%); }
+  .cap-cols .cap-list { flex: none; height: 38vh; } }
 
 /* PAD-2410: how the captions look: the choices, and the game's screen with a caption on it */
 .cap-look { display: flex; flex-direction: column; gap: 8px; }

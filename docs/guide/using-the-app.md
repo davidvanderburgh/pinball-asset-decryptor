@@ -433,6 +433,11 @@ original has it.
   - Drag the box on the picture to choose what stays. It has the slot's shape, so there are no black bars. **Whole picture** crops nothing.
   - **In the slot** shows the result, and **Play the part** plays it.
   - The part is saved in the project's `Cut clips` folder. Your own file is not changed.
+- **Bring a picture to life...** makes a moving clip from one picture, as long and as large as the clip it replaces. Choose or drop a picture on a row, or right-click a video.
+  - Pick a move: **Zoom in**, **Zoom out**, **Pan**, **Depth** or **Still**. **In the slot** shows it as it will play.
+  - **Depth** moves the subject more than what is behind it. The first time, PAD asks to download what finds the subject (about 224 MB). It then works on your PC.
+  - **There and back** ends the move where it began, so the clip repeats without a jump. **Keep the original's sound** keeps the slot's sound. Both are on by default.
+  - The clip is saved in the project's `Moving pictures` folder. Your own picture is not changed. **Change the move...** opens it again.
 - **Draft from a movie…** finds a part of your own movie for every clip, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
@@ -757,6 +762,29 @@ on the game's own playfield picture, which was taken before the rings were
 fitted. **Ring map** in the toolbar hides or shows it. Which ring shows a
 given picture is decided by the game.
 
+### Captions (Stern Spike 2 and 3)
+
+**Captions**, on the Play options tab, puts each callout's words on the game's
+screen as they are said. The words are the callouts' transcripts, from the
+Extract tab.
+
+**Word by word** picks how the words come up. On, the default, brings up each
+word as it is said. Off shows the whole line at once. The operator can change it
+at the machine with the **CAPTION WORD BY WORD** row in the operator menu.
+
+**Check the words** lists every callout. Play one to see its caption the way
+the machine shows it, each word as it is said. Fix any words that are wrong,
+or clear them and the callout gets no caption.
+
+To know when each word is said, PAD downloads a word timer once (about 110 MB).
+**Check the words** offers it. If you Write a card with captions first, Write
+downloads it. It runs on your computer's processor and nothing is uploaded. If
+PAD can't time a callout, its caption shows whole.
+
+The word timer is [wav2vec 2.0](https://huggingface.co/facebook/wav2vec2-base-960h)
+from Meta (Apache 2.0 license). It runs on
+[ONNX Runtime](https://onnxruntime.ai) (MIT license).
+
 ### Attract screens (Stern Spike 2 and 3)
 
 The **Attract** tab lists the screens the game shows in attract mode, in
@@ -811,6 +839,12 @@ countdown running. The tab's **?** explains each control.
 
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
+
+### Themes by date (Stern Spike 2 and Spike 3)
+
+- **Dress the machine for a holiday or a birthday.** On the Themes tab, tick Show by date on a theme and pick its first and last day. Then Write.
+- **It repeats every year.** The theme goes on at the first start inside its dates, and the usual look comes back at the first start after them. When two themes share a day, the one with fewer days shows.
+- **Pick another at the machine.** Change THEMES in the operator menu. Your pick stays until those dates are over.
 
 ### Quiet hours (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago Gaming, Pedretti)
 
@@ -923,18 +957,18 @@ card image with every change since the extract, from every session.
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
-- **Phone alerts** (Phone page, every machine with **Score feed**) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, or when a machine has a problem.
+- **Phone alerts** (Phone page, every machine with **Score feed** but Stern Spike 1) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, or when a machine has a problem.
   They reach the phone away from home too, with the phone page closed. PAD must be open on this computer.
 - **Setting up phone alerts:** turn them on, install the free **ntfy** app on the phone and scan the code, or type the name shown.
   Then type your initials, so PAD knows which scores are yours, and press **Send a test**.
 - **What phone alerts share:** they go through ntfy.sh, a free service. It sees the names, scores and games in them, and so does anyone you give the code or the name to.
-- **Player names** (Phone page, every machine with **Score feed**): type up to four on the phone before a game.
+- **Player names** (Phone page, every machine with **Score feed** but Stern Spike 1): type up to four on the phone before a game.
   The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
 - **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.
-- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming): after a high score, the phone page offers to take a photo.
+- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming and Stern Spike 1): after a high score, the phone page offers to take a photo.
   The machine shows it beside the initials and the score between games. Remove any photo under **Champion photos** on the Phone page.
 - **Where champion photos are kept:** on this computer only. The machine shows them while PAD is open and the phone page is on.
-- **League night** (Network tab, machines with **Score feed**) runs a night for 2 or more players.
+- **League night** (Network tab, machines with **Score feed** but Stern Spike 1) runs a night for 2 or more players.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
 - **League night formats:** match play for points, everyone plays everyone, best score on each machine, knockout and pin-golf.

@@ -210,11 +210,17 @@ s1_mounts() {
     t="$R/dev/ttyS4"; [ -e "$t" ] || : > "$t"
     mount --bind "$S1_TTYS4_CAP" "$t" 2>/dev/null || true
   fi
+  # a stand-in for a USB serial adapter, a pty on the host (the score feed,
+  # PAD-2575).  Without it the port is absent, as with no adapter plugged in.
+  rm -f "$R/dev/ttyUSB0" 2>/dev/null
+  if [ -n "${S1_TTYUSB0:-}" ]; then
+    : > "$R/dev/ttyUSB0"; mount --bind "$S1_TTYUSB0" "$R/dev/ttyUSB0" 2>/dev/null || true
+  fi
   rm -f "$R/usr/bin/qemu-arm-pad" 2>/dev/null || true
   cp "$S1_QEMU" "$R/usr/bin/qemu-arm-pad" 2>/dev/null || true
 }
 export -f s1_mounts
-export R G GAME_NAME GAME_DIR PADBOOT GAME_PATH GAME_EXE S1_CPUINFO S1_QEMU S1_STRACE S1_NO_BINFMT S1_PCM_PACE S1_EE_FILE S1_RUNS S1_I2C_LOG S1_GDB S1_TTYS4_CAP S1_PIVOT PIVOTROOT
+export R G GAME_NAME GAME_DIR PADBOOT GAME_PATH GAME_EXE S1_CPUINFO S1_QEMU S1_STRACE S1_NO_BINFMT S1_PCM_PACE S1_EE_FILE S1_RUNS S1_I2C_LOG S1_GDB S1_TTYS4_CAP S1_TTYUSB0 S1_PIVOT PIVOTROOT
 
 if [ "$S1_PIVOT" = "1" ]; then
   # Checkpointable boot.  The game_monitor-style restart loop moves OUTSIDE

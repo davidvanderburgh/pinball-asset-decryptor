@@ -29,6 +29,20 @@ _COLOURS = {"black": (0, 0, 0), "white": (255, 255, 255)}
 _at_work = {"job": None}
 
 
+def claim_cutter(job):
+    """The cutter for *job* (its ``stop`` Event, its ``source`` file), or the name of the file that has it."""
+    other = _at_work["job"]
+    if other is not None and other is not job and not other["stop"].is_set():
+        return os.path.basename(other["source"])
+    _at_work["job"] = job
+    return ""
+
+
+def free_cutter(job):
+    if _at_work["job"] is job:
+        _at_work["job"] = None
+
+
 def behind_colour(behind):
     """The ``(r, g, b)`` of the page's *behind* ("black", "white" or "#rrggbb"), or None for see-through."""
     if behind in _COLOURS:
@@ -155,8 +169,7 @@ class CutoutMixin:
 
             def _over():
                 job["thread"] = None
-                if _at_work["job"] is job:
-                    _at_work["job"] = None
+                free_cutter(job)
                 if self._cut is not job:
                     self._cut_clean(job)
                     if ok and isinstance(got, str):         # closed as it was saved: nothing uses the file
@@ -178,13 +191,11 @@ class CutoutMixin:
 
     def _cut_claim(self, job):
         """Whether *job* may run the cutter now: only one does at a time."""
-        other = _at_work["job"]
-        if other is not None and other is not job and not other["stop"].is_set():
+        other = claim_cutter(job)
+        if other:
             self._cut_show(state="error", retry=True, error="%s is being cut out right now. Try again when it is done."
-                           % os.path.basename(other["source"]))
-            return False
-        _at_work["job"] = job
-        return True
+                           % other)
+        return not other
 
     @rpc
     def cutout_start(self):

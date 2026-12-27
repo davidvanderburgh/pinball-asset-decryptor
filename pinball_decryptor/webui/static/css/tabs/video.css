@@ -269,3 +269,11 @@ a.vid-sound-go:hover { color: var(--accent); }
 .cc-modal .ft .prog { flex: 1 1 auto; }
 @media (max-width: 900px) { .cc-top { flex-direction: column; align-items: stretch; } .cc-right { flex: none; } }
 .cc-name { gap: 16px; }
+
+/* PAD-2551: Bring a picture to life */
+.sc-seen { position: absolute; box-sizing: border-box; border: 2px solid var(--accent); pointer-events: none; }
+.sc-focus { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: rgba(6,8,11,.35); box-shadow: 0 0 0 1px rgba(0,0,0,.6); cursor: move; touch-action: none; outline: none; }
+.sc-focus::after { content: ""; position: absolute; left: 8px; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
+.sc-focus:hover, .sc-focus:focus-visible { border-color: var(--accent); }
+.sc-clear { background: repeating-conic-gradient(#555 0 25%, #333 0 50%) 0 0 / 16px 16px; }
+.sc-depth { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; width: 100%; }

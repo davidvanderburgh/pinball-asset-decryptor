@@ -216,6 +216,28 @@ def write_cdmd(dst_path, frames_rgb, nframes, canvas_w, canvas_h):
             f.write(_rgb24_to_argb(last if len(rgb) != frame_bytes else rgb))
 
 
+def recolour(src, dst, profile):
+    """*src* with the color *profile* (core/colour_profile.py) over every frame, written to *dst*: the same frames, places
+    and see-through parts (PAD-2497: a theme's video look)."""
+    import numpy as np
+    with open(src, "rb") as f, open(dst, "wb") as g:
+        head = f.read(16)
+        nframes, _w, _h = parse_header(head)
+        g.write(head)
+        for _ in range(nframes):
+            rect = f.read(16)
+            if len(rect) < 16:
+                break
+            g.write(rect)
+            _x, _y, w, h = struct.unpack("<4I", rect)
+            px = np.frombuffer(f.read(w * h * 4), np.uint8).reshape(-1, 4).copy()
+            if len(px) != w * h:
+                raise ValueError("%s ends in the middle of a frame" % os.path.basename(src))
+            if len(px):
+                px[:, 1:] = np.asarray(profile.apply_array(px[None, :, 1:].copy()))[0]
+            g.write(px.tobytes())
+
+
 def cdmd_video_info(path):
     """Return ``(canvas_w, canvas_h, nframes, fps, duration, wav)`` for a
     multi-frame *video* cdmd, or ``None`` for anything that isn't one.

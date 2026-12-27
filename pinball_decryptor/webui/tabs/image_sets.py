@@ -32,10 +32,14 @@ class ImageSetsService(TabService):
         except Exception:                               # noqa: BLE001
             return ""
 
-    def _stern(self):
+    def _offered(self):
+        from ...plugins import mode_themes as MT
         mfr = self.mfr
-        # parity: image sets are Stern scene variants
-        return mfr is not None and getattr(mfr, "key", "") == "stern"
+        return mfr is not None and (getattr(mfr, "key", "") == "stern" or MT.offered(mfr))
+
+    def _by_page(self):
+        from ...plugins import mode_themes as MT
+        return MT.by_page(self.mfr)                     # PAD-2497: which menu the texts name
 
     def _hook(self):
         """Follow the project folder (the Write/Extract tabs' variable), as the Modes tab does: nothing else says
@@ -52,7 +56,7 @@ class ImageSetsService(TabService):
     def publish(self, why=""):
         from ...plugins.stern import scene_variants as SV
         self._hook()
-        project = self._project() if self._stern() else ""
+        project = self._project() if self._offered() else ""
         if project != self._project_seen:
             self._project_seen = project
             current = 1                                 # a project opened shows set 1, the project as it is
@@ -63,7 +67,8 @@ class ImageSetsService(TabService):
         enabled = bool(project) and SV.themes_on(project)
         current = max(1, min(current, len(names) or 1)) if enabled else 1
         self.set(on=bool(project), enabled=enabled, can_off=len(names) <= 1, project=project, names=names,
-                 most=SV.MAX_SETS, why=why)
+                 most=SV.MAX_SETS, why=why,
+                 page=self._by_page())
         self._use(current)
         self.publish_unlocks()
 
@@ -71,7 +76,7 @@ class ImageSetsService(TabService):
     #    same box on Scenes, Images and Video - static/js/core/unlock_box.js) ---------------------------------------
     def publish_unlocks(self):
         from ...core import colour_profile as cp, staged_changes
-        project = self._project() if self._stern() else ""
+        project = self._project() if self._offered() else ""
         images = self.window.service("images")
         video = self.window.service("video")
         try:

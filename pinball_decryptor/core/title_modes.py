@@ -25,10 +25,10 @@ DIR_NAME = "Title modes"
 #: never leave this PC: they hold an address and this machine's own key (plugins/mode_feed.py, mode_boards.py)
 SECRETS = ("scorefeed.cfg", "onlinecoop.json", "modeboards.json", "roomlights.json")
 #: a Write makes these again from what the project itself carries, or the person's own list folders
-_REMADE = ("clips.cfg", "sounds.cfg", "pad_defaults.seed", mode_groups.GROUPS_NAME)
+_REMADE = ("clips.cfg", "themes.cfg", "sounds.cfg", "pad_defaults.seed", mode_groups.GROUPS_NAME)
 _JUNK = ("thumbs.db", "desktop.ini")
 _LEFT_FILES = frozenset(n.lower() for n in SECRETS + _REMADE + _JUNK)
-_LEFT_DIRS = frozenset(("clips", "sounds", "speak", "build"))
+_LEFT_DIRS = frozenset(("clips", "themes", "sounds", "speak", "build"))
 #: a video mode's folder holds its drawing and assets, and one folder of build output per maker
 _BUILD_DIRS = frozenset(("jjp", "spooky", "pb", "build"))
 #: PAD-2495: what a mode's compiled code (.so, .dll) is built from

@@ -316,6 +316,34 @@ def test_the_bonus_comes_with_the_next_balls_number(started, ball):
     assert (n._live[n.machines[0]["id"]]["aim"][1]["hit"] or 0) == ball
 
 
+#: a real two-player game on an emulated Godzilla LE 1.17, balls drained and bonuses counted: (event, player, ball, scores)
+GODZILLA = [
+    ("game_start", 1, 0, [0]), ("ball_start", 1, 1, [0]), ("ball_end", 1, 1, [8132960]), ("mode_end", 1, 1, [8882960, 0]),
+    ("player_change", 2, 0, [8882960, 0]), ("ball_start", 2, 1, [8882960, 0]), ("ball_end", 2, 1, [8882960, 3461940]),
+    ("mode_end", 2, 1, [8882960, 4211940]), ("player_change", 1, 1, [8882960, 4211940]),
+    ("ball_start", 1, 2, [8882960, 4211940]), ("ball_end", 1, 2, [9286940, 4211940]),
+    ("mode_end", 1, 2, [10036940, 4211940]), ("player_change", 2, 1, [10036940, 4211940]),
+    ("ball_start", 2, 2, [10036940, 4211940]), ("ball_end", 2, 2, [10036940, 7119900]),
+    ("mode_end", 2, 2, [10036940, 7869900]), ("player_change", 1, 2, [10036940, 7869900]),
+    ("ball_start", 1, 3, [10036940, 7869900]), ("ball_end", 1, 3, [10998880, 7869900]),
+    ("mode_end", 1, 3, [11748880, 7869900]), ("player_change", 2, 2, [11748880, 7869900]),
+    ("ball_start", 2, 3, [11748880, 7869900]), ("ball_end", 2, 3, [11748880, 8313880]),
+    ("mode_start", 2, 3, [11748880, 8313880])]
+
+
+@pytest.mark.parametrize("target, balls", [
+    (4000000, [1, 1]), (8132960, [1, 3]), (8500000, [1, 3]), (8882961, [2, 3]), (9063881, [2, 0]), (9500000, [2, 0]),
+    (10036941, [3, 0]), (11748880, [3, 0]), (11748881, [0, 0])])
+def test_a_real_game_of_godzilla(target, balls):
+    """A player's bonus counts for the ball it was made on, and the report comes before the end of the game."""
+    n = _golf(2, target=target)
+    n.start()
+    m, at = n.matches()[0], _address(n.machines[0])
+    for event, player, ball, scores in GODZILLA:
+        assert n.take(at, dict(_report("Godzilla", scores), event=event, player=player, ball=ball)) == ("live", None)
+    assert n.take(at, _report("Godzilla", [11748880, 9063880])) == ("filled", m) and m["balls"] == balls
+
+
 def test_a_last_bonus_the_game_says_itself():
     n = _golf(2)
     n.start()

@@ -57,8 +57,6 @@ static void carry_next(void)
 
 /* ---- the list */
 #define SEL_MS 10000u
-#define CAB_R (1u << 3)
-#define CAB_L (1u << 4)
 
 static int ours_running(void)
 {
@@ -128,6 +126,8 @@ static void sel_tick(u32 now)
     if (!R.sel_n)
         return;
     R.sel_prev = cab;
+    if (cr_tick(now, rose))                         /* PAD-2496: it is up for a character */
+        return;
     if (!R.live || GAME_tilt) {
         sel_close("the ball is over)");
         return;
@@ -177,8 +177,15 @@ static void sel_text(u32 now)
 {
     char l[3][TEXT_MAX + 8], name[TEXT_MAX + 8], *p;
     u32 left = R.sel_until > now ? (R.sel_until - now + 999) / 1000 : 0, key = 0x2493;
-    int k, n = 2, at = 0, i = R.sel_mode[R.sel_i], len = sel_name(i, name);
+    int k, n = 2, at = 0, i = R.sel_mode[R.sel_i], len = CARDS.list ? 0 : sel_name(i, name);
     const char *t = "CHOOSE A MODE\0\0", *c;
+    if (CARDS.list) {                                   /* PAD-2496: the characters, over the same lines */
+#ifndef TEXT_ABI_AMH
+        at = 3;
+#endif
+        n = cr_lines(l, now);
+        goto show;
+    }
     for (k = R.sel_n - 1; k >= 0; k--)              /* the first one that has a title of its own */
         if (D.mode[R.sel_mode[k]].select_title[0])
             t = D.mode[R.sel_mode[k]].select_title;
@@ -212,6 +219,7 @@ static void sel_text(u32 now)
     put_str(l[2], "FLIPPERS MOVE", 14);
 #endif
 #endif
+show:
     for (k = 0; k < n; k++)
         for (c = l[k]; *c; c++)
             key = key * 31 + (u8)*c;

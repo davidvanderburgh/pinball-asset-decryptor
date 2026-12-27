@@ -114,7 +114,7 @@ def test_code_that_was_running_when_the_game_reset_stays_off(ph, port):  # noqa:
 
 
 def test_the_linker_refuses_what_the_game_does_not_have(ph, port):  # noqa: F811
-    link = lambda has, obj=None: ph.link_code(obj or _obj(), 0x9D040000, 0xA0010880, has, "kit.c")  # noqa: E731
+    link = lambda has, obj=None: ph.link_code(obj or _obj(), 0x9D040000, 0xA0010900, has, "kit.c")  # noqa: E731
     has = ph.map_symbols("JET_V004", ph.CODE_HAS)
     flash, calls, (first, ndata), nbss = link(has)
     assert set(calls) == {"idle", "start", "shot", "scored", "tick", "end", "ball"}
@@ -127,7 +127,7 @@ def test_the_linker_refuses_what_the_game_does_not_have(ph, port):  # noqa: F811
         with pytest.raises(ph.Refused, match="build it again"):
             link(has, junk or b"x")
     with pytest.raises(ph.Refused, match="make its arrays smaller"):
-        ph.CODE_RAM, was = (0xA0010880, 0xA0010888), ph.CODE_RAM
+        ph.CODE_RAM, was = (0xA0010900, 0xA0010908), ph.CODE_RAM
         try:
             ph.pack_code([_mode(ph, port)], "JET_V004", 0x9D040000)
         finally:

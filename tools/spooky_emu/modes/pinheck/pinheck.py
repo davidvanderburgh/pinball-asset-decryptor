@@ -49,12 +49,15 @@ BLOCKS_MAX = 32768
 #: (padheck.c's struct pad_levels); the blocks section comes after it
 LEVELS_MAGIC = 0x314C4850       # "PHL1"
 LEVEL_PLAYERS = 4
+#: PAD-2496: the co-op awards, the characters and the ball save changes (padheck.c's struct pad_cards), after the levels
+CARDS_MAGIC = 0x31524850       # "PHR1"
+CARDS_SIZE = 528
 #: PAD-2495: the modes' own code (padcode.c's struct pc_sec), after the sounds section and before the blocks; its
 #: variables live in the RAM between struct run and the blocks' memory
 CODE_MAGIC = 0x31434850         # "PHC1"
 CODE_FILE = 24
 CODE_ENTRY = 9 * 4 + 4 * 4 + CODE_FILE
-CODE_RAM = (0xA0010880, 0xA0012000)
+CODE_RAM = (0xA0010900, 0xA0012000)
 CODE_CALLS = ("start", "shot", "scored", "tick", "end", "idle", "always", "ball", "game_mode")
 #: what padcode.c has for the compiler and for a mode's own use
 CODE_HAS = ("__sanitizer_cov_trace_pc", "__ubsan_handle_type_mismatch_v1_abort", "__ubsan_handle_divrem_overflow_abort",
@@ -464,6 +467,25 @@ def level_rows(m, title):
     return rows
 
 
+def pack_cards(modes, title):
+    """struct pad_cards (padheck.c), after the levels: empty when title.cfg asks for none of the co-op awards, the
+    characters and a change to the game's own ball save."""
+    J = _mj()
+    awards, chars = J.awards_of(title), J.characters_of(title)
+    hc_on, hc, _on, _df = levels_of(title)
+    saves = [J.level_saves(title)[h + 3] if hc_on else 0 for h in hc]
+    if not (awards or chars or any(saves)):
+        return b""
+    text = lambda s, n: str(s).upper().encode("ascii", "replace")[:n - 1].ljust(n, b"\0")  # noqa: E731
+    plain = sum(1 << i for i, m in enumerate(modes) if (m.get("use_handicap") or "yes").strip().lower() == "no")
+    out = struct.pack("<IIBB2x4b", CARDS_MAGIC, plain, len(awards), len(chars), *saves)
+    out += b"".join(struct.pack("<28sB3x", text(a[1], 28), J.AWARD_KEYS.index(a[0])) for a in awards).ljust(5 * 32, b"\0")
+    out += b"".join(struct.pack("<17s23sB3x", text(n, 17), text(line, 23), J.ABILITY_KEYS.index(ab))
+                    for n, ab, line in chars).ljust(8 * 44, b"\0")
+    assert len(out) == CARDS_SIZE
+    return out
+
+
 def pack_levels(modes, title):
     """struct pad_levels (padheck.c), after struct pad_data: empty when title.cfg has neither handicap nor
     difficulty on (the runtime then runs every mode as written)."""
@@ -736,7 +758,7 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=(), ca
         title = next((m["_title"] for m in modes if m.get("_title") is not None), {})
     snd = pack_sounds(sounds, port, title) if sounds else b""
     modes = in_music_mode(modes, music_mode(parse_sounds(sounds), title) if sounds else 1)
-    data = pack_data(modes, port, off) + pack_levels(modes, title) + snd
+    data = pack_data(modes, port, off) + pack_levels(modes, title) + pack_cards(modes, title) + snd
     data += b"\0" * (-len(data) % 4)
     words = pack_captions(captions, stem) if captions and not off else b""
     data += words

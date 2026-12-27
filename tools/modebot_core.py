@@ -114,6 +114,7 @@ class Rig:
     """What a rig has to tell and do; the switches are its own numbers or names."""
 
     name = "game"
+    game_on = None                  # is a game being played, by the mode log (None: it has not said)
 
     def now(self):
         """The game's seconds, standing still while it is paused."""
@@ -258,6 +259,7 @@ class Bot:
     def tick(self):
         now, real = self.r.now(), self.real()
         self._let_go(now)
+        self.r.game_on = self._on()
         got = self.r.balls()
         if got is not None:
             if got[0] > self.had[0]:            # just launched

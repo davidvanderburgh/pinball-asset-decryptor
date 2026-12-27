@@ -1746,6 +1746,7 @@ func _start(m: Dictionary) -> void:
 	m["left"] = float(m["seconds"])
 	_online(m, 0, -1)      # PAD-2137: online start
 	plog("%s: STARTED (%s)" % [m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends"])
+	bot_log(m, "START (%d s)" % m["seconds"])
 	_sound(m, "sound_start")
 	m["started_at"] = now_ms() / 1000.0
 	m["run_player"] = int(_Game.current_player_index)      # PAD-2293
@@ -1848,6 +1849,7 @@ func _stop(m: Dictionary, why: String) -> void:
 	if why != "":
 		plog("%s: ended (%s), %d shot(s), total %d" % [m["name"], why, m["made"], m["total"]])
 		_sound(m, "sound_end")
+	bot_log(m, "END (%s): %d shots, total %d" % [why if why != "" else "completed", m["made"], m["total"]])
 	if m["blocks"] != null and blocks != null:      # PAD-2039: its end blocks, then what it took goes back
 		blocks.ended(m, why)
 		_b_release(m)
@@ -1896,7 +1898,62 @@ func _voice_poll() -> void:
 	voice_last = [vp.stream, pos]
 
 
+# ------------------------------------------------------------ PAD-2579: the Modes tab's bot
+# In a run Try it watches (PAD_BLK_DIR, only ever set by the emulator) the folder of the watch files has two things more:
+# mode.log, each start, end and refusal as Spike 2's runtime writes them, and the bot's triggers <key>.start / <key>.stop.
+var bot_dir := OS.get_environment("PAD_BLK_DIR")
+var bot_at := 0
+var bot_game := -1
+
+
+func bot_log(m, text: String) -> void:
+	if bot_dir == "":
+		return
+	var title := "mode"
+	if m != null:
+		title = ""
+		for ch in str(m["name"]):
+			if ch != "\\" and ch != "\"":
+				title += ch if ch.unicode_at(0) >= 32 and ch.unicode_at(0) < 127 else "?"
+	var path := bot_dir.path_join("mode.log")
+	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
+	if f != null:
+		f.seek_end()
+		f.store_string("%d [%s] %s\n" % [now_ms(), title, text])
+
+
+func bot_tick() -> void:
+	var t := Time.get_ticks_msec()
+	if t - bot_at < 100:
+		return
+	bot_at = t
+	var on := 1 if game_on else 0
+	if on != bot_game:
+		bot_log(null, "game: in_game %d -> %d" % [maxi(0, bot_game), on])
+		bot_game = on
+	if blocks == null:
+		return
+	for m in blocks.watched:
+		var p: String = bot_dir.path_join(m["blocks"]["watch"]["key"])
+		if FileAccess.file_exists(p + ".stop"):
+			DirAccess.remove_absolute(p + ".stop")
+			_stop(m, "trigger file")
+		if FileAccess.file_exists(p + ".start"):
+			DirAccess.remove_absolute(p + ".start")
+			var other := _game_mode(m)
+			if m["running"]:
+				bot_log(m, "not started: it is running")
+			elif not playing() or video != null:
+				bot_log(m, "not started: no ball is in play")
+			elif other != "":
+				bot_log(m, "not started: the game's %s is running" % other)
+			else:
+				_start(m)
+
+
 func _process(delta: float) -> void:
+	if bot_dir != "":
+		bot_tick()
 	if beat_path != "":
 		_beat()             # PAD-2376: on a replay's clock only
 	if bt_on:

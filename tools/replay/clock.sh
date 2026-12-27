@@ -3,7 +3,8 @@
 #   . tools/replay/clock.sh
 #   replay_clock <rig folder> <the game's programs, as | separated parts of their path or command line>
 #
-# With PAD_REPLAY_CLOCK=1 (the replay runners set it; an ordinary run keeps real time) it copies padspeed.so into the
+# With PAD_REPLAY_CLOCK=1 (the replay runners set it, and so does a watch.fast file in the folder of modes a run is given:
+# the Modes tab's bot plays faster than real time, PAD-2579; an ordinary run keeps real time) it copies padspeed.so into the
 # rig folder, makes a new control block there (<rig folder>/padspeed) and sets
 #   CLOCK_PRE   "<rig folder>/padspeed.so:", for the front of the game's LD_PRELOAD
 #   CLOCK_SO    the same without the colon
@@ -16,6 +17,11 @@
 # most, and it drops the rest, so the game's own timers fall behind. Its override.cfg gets a limit of 64.
 #
 # CLOCK_IN=<folder> names the rig folder as the game sees it, when that is another path (a chroot).
+for _d in "${SPK_PAD_OVERLAY:-}" "${BOF_PAD_OVERLAY:-}" "${PADVM_DIR:-}" "${PADMODES_DIR:-}"; do
+    [ -n "$_d" ] && { [ -f "$_d/watch.fast" ] || [ -f "$_d/../watch.fast" ]; } && PAD_REPLAY_CLOCK=1
+done
+unset _d
+
 replay_clock() {
     local rig=$1 names=$2 here in
     here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

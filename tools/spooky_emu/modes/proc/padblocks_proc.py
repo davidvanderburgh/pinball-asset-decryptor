@@ -755,6 +755,7 @@ class Player(object):
         self.paused = False                   # PAD-2495: the modes' clocks stand still: no tick()
         self.watched = []                     # PAD-2392: (mode, its Watched), Try it's build in the emulator only
         self.clock = None                     # ... and then the clock the modes keep
+        self.bot_at, self.bot_game = 0.0, None     # PAD-2579
         folder = os.environ.get("PAD_BLK_DIR")
         for m in self.modes if folder else ():
             if m["blocks"].watch:
@@ -765,6 +766,38 @@ class Player(object):
         if self.watched:
             global time
             self.clock = time = WatchClock(getattr(time, "real", time), self.watched[0][1])
+
+    # ------------------------------------------------------------ PAD-2579: the Modes tab's bot
+    # In a run Try it watches, the folder of the watch files has two things more: mode.log, each start, end and refusal as
+    # Spike 2's runtime writes them, and the bot's triggers <key>.start / <key>.stop.
+    def bot_log(self, m, text):
+        if not self.watched:
+            return
+        name = "mode" if m is None else m["name"]
+        name = name.decode("utf-8", "replace") if isinstance(name, bytes) else name
+        name = "".join(c if 32 <= ord(c) < 127 else "?" for c in name if c not in '\\"')
+        try:
+            with open(os.path.join(os.environ["PAD_BLK_DIR"], "mode.log"), "a") as f:
+                f.write("%d [%s] %s\n" % (int(time.time() * 1000), name, text))
+        except (OSError, IOError):
+            pass
+
+    def bot_asked(self, in_game):
+        """What the bot asks for by now: ``[(mode, "start" or "stop")]``."""
+        real = getattr(time, "real", time).time()
+        if not self.watched or 0 <= real - self.bot_at < 0.1:
+            return []
+        self.bot_at, out = real, []
+        if in_game != self.bot_game:
+            self.bot_log(None, "game: in_game %d -> %d" % (self.bot_game or 0, in_game))
+            self.bot_game = in_game
+        for m, _w in self.watched:
+            for what in ("stop", "start"):
+                path = os.path.join(os.environ["PAD_BLK_DIR"], "%s.%s" % (m["blocks"].watch[1], what))
+                if os.path.exists(path):
+                    os.remove(path)
+                    out.append((m, what))
+        return out
 
     def watch_say(self, m, w):
         secs = int(max(0.0, m["left"]) + 0.999) if m.get("running") and m.get("seconds", 0) > 0 else -1

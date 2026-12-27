@@ -61,12 +61,14 @@ def main():
             os.makedirs(new)
             conf["overnight_updates"] = True
             when = time.time() - 5 * 3600
-            rows[0]["ready"] = {"build": built, "workspace": new, "raw": raw, "version": [1, 17, 0], "words": "1.17",
-                                "when": when, "left": LEFT}
-            with open(os.path.join(scratch, "overnight.json"), "w", encoding="utf-8") as f:
+            rows[0]["ready"] = {"build": built, "workspaces": [new], "raw": raw, "words": "1.17", "when": when,
+                                "left": LEFT, "multi": False}
+            night_file = os.path.join(scratch, "cfg", "pinball_decryptor", "overnight.json")
+            os.makedirs(os.path.dirname(night_file))
+            with open(night_file, "w", encoding="utf-8") as f:
                 json.dump({"tried": {rows[1]["id"]: {
-                    "version": [1, 16, 0], "words": "1.16", "state": "failed", "tries": 1, "when": when,
-                    "name": "Deadpool", "note": "Stern's site didn't answer. PAD tries again tonight."}}}, f)
+                    "words": "1.16", "state": "failed", "tries": 1, "when": when, "night": "", "made": [],
+                    "partial": [], "name": "Deadpool", "note": "Stern's site didn't answer."}}}, f)
         settings = os.path.join(scratch, "settings.json")
         with open(settings, "w", encoding="utf-8") as f:
             json.dump(conf, f)
@@ -78,7 +80,7 @@ def main():
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="msedge")
-            page = browser.new_page(viewport={"width": 1500, "height": 860})
+            page = browser.new_page(viewport={"width": 1500, "height": 1040})
             page.add_init_script("try { localStorage.setItem('pad.log.open', '0'); } catch (e) {}")
             page.goto(url)
             page.wait_for_function("window.__padReady === true", timeout=60000)
@@ -89,7 +91,7 @@ def main():
             page.wait_for_timeout(5000)
             ms = webui_shot.state(url)["shellx"]["machines"]
             print([(r["name"], r["build"], r["newer"], r.get("ready")) for r in ms["rows"]])
-            page.mouse.move(5, 850)
+            page.mouse.move(5, 1030)
             page.wait_for_timeout(1000)
             base.clear_toasts(page)
             page.screenshot(path=os.path.join(out_dir, prefix + "my_machines.png"))

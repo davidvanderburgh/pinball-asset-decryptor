@@ -6067,6 +6067,8 @@ class App:
                                    "card cannot be updated here.")
             return False
         if not panel.load_card(card):
+            if quiet is not None:
+                quiet.fail(getattr(panel, "_msg", "") or "The Multi-boot tab could not read the card")
             return False                                # the tab said why
         backend = panel._backend if mfr is not None else None
         thing = "multi-boot" if backend is not None else "card"

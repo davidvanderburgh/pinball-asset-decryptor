@@ -156,14 +156,16 @@ def test_each_maker_has_its_helper():
         assert b"\r" not in text and b"boardbot.py" in text, folder
 
 
-def test_a_start_with_no_ball_waits_for_the_next_one():
+@pytest.mark.parametrize("no,sent", [("no ball is in play", ["start m", "start m"]),
+                                     ("the game's toon_satan is running", ["start m", "drain", "start m"])])
+def test_a_refused_start_waits_for_the_next_ball(no, sent):
     hands = N(ball="rest", logs=[], told=[], waits=[])
     hands.tell = hands.told.append
     hands.wait = lambda *_a: None
 
     def until(ok, _s, _why):
         if hands.told and hands.told[-1].startswith("start") and not hands.logs and hands.ball == "rest":
-            hands.logs.append("no" if len(hands.told) == 1 else "yes")
+            hands.logs.append("no" if hands.told.count("start m") == 1 else "yes")
         elif hands.ball == "rest" and not ok():
             hands.waits.append(1)
     hands.until = until
@@ -175,10 +177,10 @@ def test_a_start_with_no_ball_waits_for_the_next_one():
     def log(rx):
         if rx is MR.START_RE:
             return (5.0, None) if hands.logs == ["yes"] else None
-        return (5.0, re.match("(.*)", "no ball is in play"))
+        return (5.0, re.match("(.*)", no))
     pl._log = log
     assert pl._start(1) == (5.0, {"a": 1})
-    assert hands.told == ["start m", "start m"] and hands.waits == [1]
+    assert hands.told == sent and hands.waits == [1]
 
 
 @pytest.mark.parametrize("space,want", [("pid:[7]", 910), ("pid:[1]", None)])
@@ -213,3 +215,57 @@ def test_spike_3_gets_past_guided_setup_before_the_coins():
         text = f.read()
     body = text.split("def start_game(self):", 1)[1]
     assert body.index("self._past_guided()") < body.index("LEFT COIN")
+
+
+def test_american_pinballs_switches_are_read_once_the_game_wrote_them(tmp_path):
+    ap = BB.Ap.__new__(BB.Ap)
+    ap.c = N(rig=str(tmp_path), active=lambda: {48, 49, 56})
+    now = {"switches": [{"name": "trough2", "n": 48}, {"name": "trough3", "n": 49}, {"name": "shooter", "n": 56}]}
+    for name, text, at in (("switches.json", json.dumps(now), 100), ("active", "48 49 56", 101), ("game.pid", "7", 200)):
+        (tmp_path / name).write_text(text)
+        os.utime(tmp_path / name, (at, at))
+    assert not ap._booted()                         # the files a game before this one left
+    os.utime(tmp_path / "active", (300, 300))
+    assert not ap._booted()
+    os.utime(tmp_path / "switches.json", (290, 290))
+    assert ap._booted() and ap.trough == {48, 49}
+
+
+def test_a_ball_gets_real_time_however_fast_the_game_runs(monkeypatch):
+    clock = {"real": 0.0}
+    monkeypatch.setattr(MR.time, "monotonic", lambda: clock["real"])
+    h = MR.Hands.__new__(MR.Hands)
+    h.now = 0.0
+
+    def look(*_a):
+        clock["real"] += 1.0
+        h.now += 4.0
+    h.look = look
+    with pytest.raises(MR.BotError):
+        h.until(lambda: False, 150.0, "no ball", 100.0)
+    assert clock["real"] > 100.0
+
+
+@pytest.mark.parametrize("windowed", [True, False])
+def test_jersey_jacks_coils_are_answered_by_one_only(monkeypatch, windowed):
+    """The switch window's feeder puts the ball in the lane; in a hidden run, which has none, the bot does."""
+    j = BB.Jjp.__new__(BB.Jjp)
+    polled = []
+    j.q, j.pid, j.windowed, j.sought = [], "", not windowed, -99.0
+    j.f = N(poll=lambda: polled.append(1), in_play=lambda: 1, lane_made=lambda: False)
+    monkeypatch.setattr(j, "_window", lambda: windowed, raising=False)
+    assert j.balls() == (1, False)
+    assert bool(polled) is not windowed
+
+
+def test_the_big_lebowskis_box_brings_the_mode_runtime():
+    """Its run is boxed for save states (PAD-2523): what its script copies for custom modes has to be in there."""
+    def read(*p):
+        with open(os.path.join(ROOT, "tools", *p), encoding="utf-8") as f:
+            return f.read()
+    has = re.search(r'R_TOOLS="(dp_emu [^"]*)"', read("xbox_emu", "boxrigs.sh")).group(1)
+    has = has.replace("$common", re.search(r'common="([^"]*)"', read("xbox_emu", "boxrigs.sh")).group(1)).split()
+    wants = re.findall(r'"\$_T/([^"]+?)/?"', read("dp_emu", "run_game.sh"))
+    assert len(wants) > 8
+    for w in wants:
+        assert any(w == h or w.startswith(h + "/") for h in has), w

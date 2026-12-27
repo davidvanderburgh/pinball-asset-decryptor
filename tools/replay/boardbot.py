@@ -109,8 +109,12 @@ class Ap:
     def __init__(self, rig):
         sys.path.append(os.path.join(TOOLS, "ap_emu"))
         import apctl
-        self.c = apctl.Ctl(os.environ.get("AP_SLOT") or os.environ.get("PAD_SLOT") or "0")
-        self.c.rig = rig
+
+        def ctl():
+            c = apctl.Ctl(os.environ.get("AP_SLOT") or os.environ.get("PAD_SLOT") or "0")
+            c.rig = rig
+            return c
+        self.c = ctl()
         if not self.c.up():
             raise OSError("no game")
         self.trough, self.total = set(), 0
@@ -119,6 +123,7 @@ class Ap:
             if not self.c.up():
                 raise OSError("no game")
             time.sleep(0.25)
+        self.c = ctl()                              # which knows the shooter lane from those switches
 
     def _booted(self):
         """Has this game (not one before it) told its switches, with balls in its trough?"""
@@ -205,7 +210,8 @@ class Dp:
 
 class Jjp:
     """Jersey Jack: the switches are in shared memory, where the switch or playfield window reads and writes them too.
-    That window's feeder answers the game's coils (a ball into the lane); here a ball only leaves the lane or comes home."""
+    That window's feeder answers the game's coils (a ball into the lane); here a ball only leaves the lane or comes home.
+    With no window open (a hidden run) the coils are answered here."""
 
     def __init__(self):
         sys.path.append(os.path.join(TOOLS, "jjp_emu"))
@@ -229,7 +235,26 @@ class Jjp:
         self.q, self.n, self.looked = [], 0, 0.0
         self.pid = os.environ.get("JJP_PID_FILE", "")
         self.f = jjpball.Feeder(self.shm, seen, dev.get("coils") or [], after=self._after, now=time.monotonic,
-                                board=jjpsw.BOARD_IO)
+                                auto_drain_s=0, plunge_delay_s=0, board=jjpsw.BOARD_IO)
+        self.windowed, self.sought = self._window(), time.monotonic()
+        if not self.windowed:
+            self.f.poll()                           # what the coils did before is nobody's
+
+    def _window(self):
+        """Is this rig's switch or playfield window open?"""
+        slot = (os.environ.get("JJP_SLOT") or "0").encode()
+        for d in glob.glob("/proc/[0-9]*"):
+            try:
+                with open(d + "/cmdline", "rb") as f:
+                    if not re.search(rb"/jjp(sw|pf)\.py\0", f.read()):
+                        continue
+                with open(d + "/environ", "rb") as f:
+                    m = re.search(rb"(?:^|\0)JJP_SLOT=(\d*)", f.read())
+            except OSError:
+                continue
+            if ((m.group(1) if m else b"") or b"0") == slot:
+                return True
+        return False
 
     def _after(self, ms, fn):
         self.n += 1
@@ -239,6 +264,10 @@ class Jjp:
         t = time.monotonic()
         while self.q and self.q[0][0] <= t:
             heapq.heappop(self.q)[2]()
+        if t - self.sought >= 2.0:
+            self.windowed, self.sought = self._window(), t
+        if not self.windowed:
+            self.f.poll()
         if self.pid and t - self.looked >= 1.0:
             self.looked = t
             try:

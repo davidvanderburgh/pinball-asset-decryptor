@@ -107,9 +107,8 @@ def test_spooky_card_replays_a_stick_game(tmp_path, monkeypatch):
         monkeypatch.setattr("pinball_decryptor.webui.emulate_replay.replay_dir", lambda: str(tmp_path / "replays"))
         monkeypatch.setattr(svc, "_mr_stage", lambda g, dest: (None, "runtime alone"))
         from pinball_decryptor.webui import emulate_spooky_core as spk
-        if not spk.platform_ok():        # a Linux host: the Spooky rig's root launcher is WSL's (or the Mac's box)
-            monkeypatch.setattr(spk._rig, "rig_cmd_root",
-                                lambda rig_dir, script, *a, **kw: ["bash", script] + [str(x) for x in a])
+        if sys.platform != "win32":      # the Spooky rig's root launcher is WSL's
+            monkeypatch.setattr(spk, "rig_cmd_root", lambda script, *a, **kw: ["bash", script] + [str(x) for x in a])
         cmds = []
 
         def popen(cmd, **kw):
@@ -126,6 +125,11 @@ def test_spooky_card_replays_a_stick_game(tmp_path, monkeypatch):
         w.call(ns + ".mreplay_pick")
         _wait(w, lambda: st().get("card") == str(upd))
         assert [g["label"] for g in st()["games"]] and st()["cards"] == [str(upd)]
+        with monkeypatch.context() as mac:                          # PAD-2376: a Mac says so instead
+            mac.setattr("pinball_decryptor.webui.emulate_replay.sys.platform", "darwin")
+            assert w.call(ns + ".mreplay_start") is False
+            assert "do not run on a Mac" in st()["why"] and cmds == []
+        monkeypatch.setattr("pinball_decryptor.webui.emulate_replay.sys.platform", "win32")
         assert w.call(ns + ".mreplay_start") is True
         cmd = " ".join(str(c) for c in cmds[0])
         assert "spkreplayrun.sh" in cmd and "--ctl" in cmd and "--state" in cmd

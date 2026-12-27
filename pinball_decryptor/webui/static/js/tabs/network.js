@@ -8,7 +8,7 @@ import { SubHead, SubTiles } from "../core/subpages.js";
 import { MoveList } from "../core/movelist.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
 import { MachCloud } from "../core/machine_cloud.js";
-import { MachineHealth, HealthCard } from "./machine_health.js";
+import { MachineHealth, HealthCard, CheckCard } from "./machine_health.js";
 import { MachineCheck } from "./machine_check.js";
 import { GameTimeline } from "./game_timeline.js";
 import { LeaguePage } from "./league.js";
@@ -708,8 +708,8 @@ function GameHistory({ n, off }) {
       <${Button} disabled=${off} onClick=${() => call("network.history_collect")}>Collect now<//>
       <${Button} disabled=${!n.address} onClick=${() => call("network.stats_open")}
         title="Opens the Play statistics tab for this machine: shots made and missed, scores and players.">Play statistics<//>
-      ${traced ? null : html`<${Button} disabled=${n.running || !n.address} onClick=${() => call("network.open_check", "history")}
-        title="Looks for faults in the games this computer collected, and says whether each is most likely PAD's software, the game or the machine.">Check these games<//>`}
+      <${Button} disabled=${n.running || !n.address} onClick=${() => call("network.open_check", "history")}
+        title="Looks for faults in the games this computer collected, and says whether each is most likely PAD's software, the game or the machine.">Check these games<//>
       <${Button} disabled=${!n.address} onClick=${() => call("network.history_open")}>Show the files<//>
       <${Button} onClick=${() => call("network.timeline_open_zip")}
         title="Shows a game from a logs zip as a timeline. The zip can come from any computer.">Open a logs zip…<//>
@@ -1008,7 +1008,7 @@ export default function NetworkTab() {
         : sub === "phone" ? html`<${PhonePage} n=${n} s=${s} />`
         : sub === "league" ? html`<${LeaguePage} n=${n} s=${s} />`
         : sub === "twitch" ? html`<${TwitchPage} n=${n} s=${s} />`
-        : html`${byInstall(n) ? null : html`<${HealthCard} n=${n} />`}<${MachineCare} n=${n} />`}
+        : html`${!byInstall(n) ? html`<${HealthCard} n=${n} />` : n.check_offered ? html`<${CheckCard} n=${n} />` : null}<${MachineCare} n=${n} />`}
     </div>`}
     ${n.health_open && !n.health_inline ? html`<${MachineHealth} n=${n} />` : null}
     ${n.check_open ? html`<${MachineCheck} n=${n} />` : null}

@@ -148,6 +148,7 @@ public static class PadSounds {
         int x;
         if (got.TryGetValue("music_mode", out s) && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out x) &&
             x >= 1 && x <= names.Count) Mode = x;
+        Mode = PadThemes.StartMusic(Mode, names.Count);                  // PAD-2577: the music of a theme worn by date
         for (int m = 1; m <= names.Count; m++)
             if (got.TryGetValue("mode" + m + "_loudness", out s) &&
                 int.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out x) && x >= LoudMin && x <= LoudMax)
@@ -156,7 +157,9 @@ public static class PadSounds {
 
     public static void SaveLines(StringBuilder sb) {
         if (!Rowed) return;
-        sb.Append("music_mode = " + Mode.ToString(CultureInfo.InvariantCulture) + "\n");
+        string over;                                                     // PAD-2577: the operator's own, never the dated theme's
+        sb.Append("music_mode = " + PadCalendar.KeepMusic(PadThemes.Theme, Mode, out over).ToString(CultureInfo.InvariantCulture) + "\n");
+        if (over != "") sb.Append("music_skip = " + over + "\n");
         for (int m = 1; m <= names.Count; m++) sb.Append("mode" + m + "_loudness = " + Loud[m].ToString(CultureInfo.InvariantCulture) + "\n");
     }
 

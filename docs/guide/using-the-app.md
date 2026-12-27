@@ -782,7 +782,7 @@ the machine shows it, each word as it is said. Fix any words that are wrong,
 or clear them and the callout gets no caption.
 
 To know when each word is said, PAD downloads a word timer once (about 110 MB).
-**Check the words** offers it. If you Write a card with captions first, Write
+**Check the words** offers it, and if you Write a card with captions first, Write
 downloads it. It runs on your computer's processor and nothing is uploaded. If
 PAD can't time a callout, its caption shows whole.
 

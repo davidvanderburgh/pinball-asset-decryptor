@@ -387,3 +387,8 @@ def test_the_ball_save_ear_goes_in_the_games_own_list():
 def test_labyrinth_has_its_own_volume_scale():
     """Labyrinth keeps its volume as volume_master_j, 0 to 16, and sends it to the amplifier."""
     assert MJ.QUIET_VOLUME["labyrinth"] == (16, 8)
+
+
+def test_a_changed_quiet_hours_file_rebuilds_the_jjp_runtime():
+    with open(os.path.join(ROOT, "pinball_decryptor", "plugins", "jjp", "custom_modes.py"), encoding="utf-8") as f:
+        assert '"jjp_quiet.c"' in f.read()

@@ -21,7 +21,7 @@
 import { html, render, useEffect, useLayoutEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, Twist, call,
          holdUnsent, dropUnsent, openMenu, pageZoom } from "../core/ui.js";
 import { keepOrder, nextSort, sortedOrder } from "../core/colsort.js";
-import { still } from "../core/motion.js";
+import { still, OVERLAYS } from "../core/motion.js";
 import { LINE, LINE_EMPTY, ROOM_MIN, roomFor, makeAim, aimY, landPath, lift, popSlot, stopLanding } from "../core/blockmotion.js";   // PAD-2349
 import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
@@ -66,6 +66,9 @@ const MERGE_MS = 1000;        // the same box changed again within this is the s
 const CHANGE_HOWS = [["add", "plus"], ["sub", "minus"], ["mul", "multiply by"], ["div", "divide by"],
   ["and", "AND"], ["or", "OR"], ["xor", "XOR"], ["clear", "AND NOT"], ["shl", "shift left"], ["shr", "shift right"]];   // PAD-2267
 const TIP = {
+  full: "Fills the window with this mode's blocks. Esc brings the rest back.",   // PAD-2570
+  fullOff: "Brings the mode list and the rest of the page back (Esc).",
+  saveText: "Saves the mode's blocks as a plain text file, to read or print.",
   logWhat: "Text writes a line of your own. Data writes what a variable, another value or a condition is at that moment, such as shots = 4.",   // PAD-2413
   grip: "Drag to move this block. Hold Ctrl (Option on a Mac) as you drop it to leave this one here and drop a copy.",   // PAD-2306
   changeHow: "What it does to the variable. Plus adds the number, minus takes it away. Divide by drops any fraction, so 7 divided by 2 is 3, and dividing by 0 gives 0. The rest work on bits, so one variable can remember many targets (worth 1, 2, 4, 8 and so on). OR 4 marks the third target, AND NOT 4 unmarks it, XOR 4 flips it, AND 4 keeps only that one.",
@@ -2284,11 +2287,41 @@ export function useModeProgram(c, place = "") {
   return { prog, edit, undo, saving, folds, reveal, slug: c.slug, canUndo: hist.current.past.length > 0, canRedo: hist.current.future.length > 0 };
 }
 
-// Undo, Redo and the saved line: one for the mode, above whichever view is open.
-export function ProgramBar({ pg, saved = "Saved · Try it builds it in" }) {
+// PAD-2570: a mode's editor over the whole window. The section holding it takes the class bk-full, so nothing in it is
+// drawn again and its scroll and folds stay. Another mode starts beside the list as usual; Escape leaves.
+export function useFull(slug) {
+  const [on, setOn] = useState("");
+  const full = !!slug && on === slug;
+  useEffect(() => {
+    if (!full) return undefined;
+    // before the page's own listeners: a menu closing on this same Escape is still up to be seen
+    const key = (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(OVERLAYS + ", .menu")) return;
+      if ((e.target.tagName || "") === "TEXTAREA") return;        // there Escape lets Tab leave the box (tabkey.js)
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setOn("");
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [full]);
+  return [full, () => setOn(full ? "" : slug)];
+}
+export function FullButton({ full, onFull }) {
+  return html`<${Button} size="sm" kind="ghost" icon=${full ? "shrink" : "expand"} title=${full ? TIP.fullOff : TIP.full}
+    onClick=${onFull}>${full ? "Leave full screen" : "Full screen"}<//>`;
+}
+
+// Undo, Redo and the saved line: one for the mode, above whichever view is open. PAD-2570: with `c` its script goes to a
+// text file (`name` the file's), with `onFull` the editor takes the whole window.
+export function ProgramBar({ pg, saved = "Saved · Try it builds it in", c = null, name = "", full = false, onFull = null }) {
+  const saveText = () => Promise.resolve(call(c.script_rpc || "modes.blocks_script", pg.prog))
+    .then((r) => (r && r.text != null ? call("modes.blocks_save_text", r.text, name) : null));
   return html`<div class="bk-progbar row">
     <${Button} size="sm" kind="ghost" icon="undo" disabled=${!pg.canUndo} title=${TIP.undo} onClick=${() => pg.undo()}>Undo<//>
     <${Button} size="sm" kind="ghost" icon="redo" disabled=${!pg.canRedo} title=${TIP.redo} onClick=${() => pg.undo(true)}>Redo<//>
+    ${c ? html`<${Button} size="sm" kind="ghost" icon="save" title=${TIP.saveText} onClick=${saveText}>Save as text…<//>` : null}
+    ${onFull ? html`<${FullButton} full=${full} onFull=${onFull} />` : null}
     <span class="small muted">${pg.saving ? "Saving…" : saved}</span>
   </div>`;
 }

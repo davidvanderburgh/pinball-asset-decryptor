@@ -16132,5 +16132,15 @@
 "{} in all": "{} insgesamt",
 "{} smaller items": "{} kleinere Elemente",
 "{}, not in any partition": "{}, in keiner Partition",
-"{}, {} of the space": "{}, {} des Platzes"
+"{}, {} of the space": "{}, {} des Platzes",
+"Full screen": "Vollbild",
+"Leave full screen": "Vollbild verlassen",
+"Save as text…": "Als Text speichern…",
+"Fills the window with this mode's blocks. Esc brings the rest back.": "Füllt das Fenster mit den Blöcken dieses Modus. Esc holt den Rest zurück.",
+"Brings the mode list and the rest of the page back (Esc).": "Holt die Modusliste und den Rest der Seite zurück (Esc).",
+"Saves the mode's blocks as a plain text file, to read or print.": "Speichert die Blöcke des Modus als einfache Textdatei, zum Lesen oder Drucken.",
+"Save this mode as text": "Diesen Modus als Text speichern",
+"The file could not be saved: {}": "Die Datei konnte nicht gespeichert werden: {}",
+"**Full screen** fills the window with the mode you have open, for a long one. **Leave full screen** or Esc brings the rest back.": "**Vollbild** füllt das Fenster mit dem offenen Modus, für lange Modi. **Vollbild verlassen** oder Esc holt den Rest zurück.",
+"**Save as text…** saves the mode's blocks as a plain text file, to read or print.": "**Als Text speichern…** speichert die Blöcke des Modus als einfache Textdatei, zum Lesen oder Drucken."
 }

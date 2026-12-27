@@ -5339,7 +5339,10 @@ PREVIEW_HELP = {
                 "graph** wires every rule to the variables and timers it shares.\n"
                 "- **Script** is the same mode as text, to type: what you type becomes the "
                 "blocks as soon as it reads, and a mistake is marked on its line until it "
-                "is put right. It is read, never run.",
+                "is put right. It is read, never run.\n"
+                "- **Full screen** fills the window with the mode you have open, for a long one. "
+                "**Leave full screen** or Esc brings the rest back.\n"
+                "- **Save as text…** saves the mode's blocks as a plain text file, to read or print.",
                 {"note": "The app turns the blocks into a mode in C, which Try it and "
                          "Write build like any other. **C it makes** shows it, and "
                          "**Edit as C (one way)…** keeps that C and puts the blocks away, for "

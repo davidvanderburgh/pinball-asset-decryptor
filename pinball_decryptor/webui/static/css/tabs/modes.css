@@ -421,6 +421,26 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 /* PAD-2322: this page scrolls as one, so its palette stays beside the scripts and scrolls by itself: a block low in it can still be dragged to the first script */
 html:not(.bp-860) .jjpm-blocks .bk-palette { position: sticky; top: 0; align-self: flex-start; max-height: calc(60vh - 120px); }
 html.bp-1100 .bk-palette { flex-basis: 160px; }
+.jjpm-pages { flex-wrap: nowrap; padding-right: 12px; border-bottom: 1px solid var(--line); }
+.jjpm-pages .pages { flex: 1 1 auto; min-width: 0; border-bottom: 0; }
+.jjpm-pages > .btn { flex: 0 0 auto; }
+/* PAD-2570: a blocks mode over the whole window: under the menus, pickers, dialogs and toasts (45 and up). The blocks and the
+   palette each scroll by themselves, whatever the page does with them beside the list */
+.bk-full { position: fixed; inset: 0; z-index: 40; margin: 0; border: 0; border-radius: 0; max-width: none; background: var(--panel);
+  display: flex; flex-direction: column; }
+.bk-full > .hd, .bk-full > .pages, .bk-full > .jjpm-pages, .bk-full > .bk-views, .bk-full > .modes-status { flex: 0 0 auto; }
+.bk-full > .bd { flex: 1 1 auto; min-height: 0; overflow: auto; }
+html .bk-full > .modes-editor-bd { overflow: hidden; }
+.jjpm-editor.bk-full > .bd { padding: 0; }
+.jjpm-editor.bk-full > .bd > * { padding: 12px 16px; }
+.jjpm-editor.bk-full > .bd > .jjpm-blocks { flex: 1 1 auto; height: 100%; min-height: 0; padding: 6px 0 0; gap: 6px; }
+.bk-full .jjpm-blocks > .bk-progbar { flex: 0 0 auto; }
+html.bp-860 .bk-progbar, html.bp-860 .jjpm-pages { flex-wrap: wrap; }
+html.bp-860 .jjpm-pages .pages { flex-basis: 100%; }
+.bk-full .jjpm-blocks > :not(.bk-progbar) { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.bk-full .jjpm-blocks > .bk-editor { overflow: hidden; border-top: 1px solid var(--line); }
+html:not(.bp-860) .bk-full .jjpm-blocks .bk-palette { position: static; align-self: stretch; max-height: none; }
+html.bp-860 .bk-full .bk-palette { flex: 0 0 auto; max-height: 30vh; }
 html.bp-860 .bk-editor { flex-direction: column; }
 html.bp-860 .bk-palette .bk-foldall, html.bp-860 .bk-pal-h { flex: 1 0 100%; }
 html.bp-860 .bk-palette { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }

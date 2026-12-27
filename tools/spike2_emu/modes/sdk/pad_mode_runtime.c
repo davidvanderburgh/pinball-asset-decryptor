@@ -18828,6 +18828,17 @@ static void ait_play_video(const struct ait_item *it)
     }
 }
 
+/* PAD-2588: the player of the scene an item plays on. Jurassic Park and Avengers load their video bank on demand, so
+ * the resource manager does not have it under its id (scene_player_of finds nothing and the last page stayed frozen on
+ * the glass); their own getter (`site video_player`, beside video_surface) loads it and hands the player over. */
+static void *ait_player(void)
+{
+    void *pl = scene_player_of(ait_bank);
+    if (!pl && ait_bank[0] == 'v' && site("video_player"))
+        pl = ((void *(*)(void))(unsigned long)fn("video_player"))();
+    return pl;
+}
+
 /* in the page process: item i, until its time is up, the process is ended under us or a game begins */
 static void ait_play(unsigned i)
 {
@@ -18843,7 +18854,7 @@ static void ait_play(unsigned i)
         while (pm_ms() - ait_began < it->ms && !pm_in_game() && ait_keep(it)) {
             ait_beat = pm_ms();
             if (ait_show && ait_on == (int)i) {           /* the tick has put the clip on the bank's surface */
-                void *pl = scene_player_of(ait_bank);
+                void *pl = ait_player();
                 unsigned long now = pm_ms();
                 if (pl) {
                     ((void (*)(void *, float))(unsigned long)fn("player_advance"))(pl, (float)(now - last));

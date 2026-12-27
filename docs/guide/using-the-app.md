@@ -32,6 +32,28 @@ The **?** in the top bar opens the tips for the tab you are on.
 - **To keep the top bar clean**, untick **Show Getting started in the top bar**
   on the page or under **Appearance** in the gear menu. **Getting started…** in
   the gear menu still opens the page.
+- **The loading screen** is a pinball bouncing among lit-up bumpers, targets
+  and slingshots, which fade in over three seconds. They are placed at random,
+  so it is different every time. When the app is ready, it opens up from the
+  ball.
+- **The screensaver** shows a pinball table playing itself when nobody
+  has touched the app for 10 minutes. It is off by default: tick
+  **Screensaver after 10 minutes** under **Appearance** in the gear menu. It
+  stays away while a job, the emulator or a dialog is open, and when your
+  system is set to reduce motion.
+- **Play mini-game** at the bottom of the gear menu lets you play one of those
+  tables. The left and right arrow keys (or Z and /) are the flippers. Hold Space for about half a
+  second and let go to land the ball in the lanes at the top.
+- **To change a table's colors and picture**, press S or **Style** while you
+  play. The loading screen and the screensaver use that style too.
+- **Tables differ in more than their layout.** Some are wide, and some have a
+  third or fourth flipper up on the sides, worked by the same two keys. A
+  table can also have a ramp, a captive ball, a magnet or a spinning disc.
+- **To hear the game**, press E for **Sound** or M for **Music**. Both are off
+  until you turn them on, and the app remembers your choice. The loading
+  screen and the screensaver are always silent.
+- **To play the same table again**, type its number in the Table box. N makes
+  a new table.
 - **The picker** shows a card per manufacturer with its games. A greyed,
   struck-through game can't be decrypted yet (Spooky's Total Nuclear
   Annihilation: its key is unknown). Click a card to open that

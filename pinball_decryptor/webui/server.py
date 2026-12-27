@@ -408,6 +408,9 @@ class _Handler(BaseHTTPRequestHandler):
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    # Callers that may queue while the app is busy starting. Python's own 5 is fewer than a page asks for at once: Windows
+    # turned the next one away, and with one script missing the app never came up in its window (PAD-2541: 1 start in 70).
+    request_queue_size = 128
 
     def server_bind(self):
         # HTTPServer.server_bind looks the host name up (socket.getfqdn),

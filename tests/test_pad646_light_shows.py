@@ -196,7 +196,7 @@ def _c_driver():
 
 
 def _js_driver():
-    with open(os.path.join(JS_DIR, "modes_lightshows.js"), encoding="utf-8") as f:
+    with open(os.path.join(JS_DIR, "..", "core", "lightfx.js"), encoding="utf-8") as f:
         src = f.read()
     engine = src[src.index("const i32 ="):src.index("// A step as the C's table row holds it")].replace("export ", "")
     return "\n".join([
@@ -252,7 +252,7 @@ def _read(*parts):
 
 
 def test_the_tab_the_block_and_the_words_know_the_modes_own_shows():
-    js = _read("pinball_decryptor", "webui", "static", "js", "tabs", "modes_lightshows.js")
+    js = _read("pinball_decryptor", "webui", "static", "js", "core", "lightfx.js")
     for key in BM.FX:
         assert 'case "%s"' % key in js, key                 # the preview knows every pattern the C has
     modes = _read("pinball_decryptor", "webui", "static", "js", "tabs", "modes.js")

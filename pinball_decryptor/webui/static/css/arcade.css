@@ -1,0 +1,30 @@
+/* The screensaver and the pinball game (PAD-2541, js/arcade). Always dark: a playfield with its lights on. */
+.arc-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.arc-saver { position: fixed; inset: 0; z-index: 9000; background: #06070c; cursor: none; opacity: 0; transition: opacity .6s ease; }
+.arc-saver.lit { opacity: 1; }
+.arc-saver.out { background: none; pointer-events: none; cursor: auto; }
+.scrim.arc-game { padding: 0; flex-direction: column; align-items: stretch; justify-content: flex-start; background: #06070c; outline: none; color: #d8dbe2; }
+.arc-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.arc-field { position: absolute; inset: 0; }
+.arc-say, .arc-tip { position: absolute; left: 50%; transform: translateX(-50%); background: rgba(10, 8, 6, .92); border: 2px solid #4a4d58; color: #ffb433; text-align: center; }
+.arc-say { top: 38%; display: flex; flex-direction: column; gap: 10px; align-items: center; padding: 18px 28px; }
+.arc-say b { font-size: 20px; }
+.arc-say span { color: #d9a45a; }
+.arc-say .arc-score { font-size: 26px; font-weight: 700; color: #ffb433; font-variant-numeric: tabular-nums; }
+.arc-tip { bottom: 22px; padding: 7px 14px; white-space: nowrap; max-width: 94%; }
+.arc-bar { display: flex; align-items: center; gap: 12px; padding: 7px 12px; min-height: 30px; background: #101218; border-top: 1px solid #2b2e38; white-space: nowrap; overflow: hidden; }
+.arc-no { display: flex; align-items: center; gap: 7px; }
+.arc-no input { width: 76px; background: #06070c; color: #ffb433; border-color: #3a3d46; }
+.arc-bar .btn:not(.primary) { color: #d8dbe2; background: #1c1f28; border-color: #3a3d46; }
+.arc-bar .btn:not(.primary):hover { background: #2a2e3a; }
+.arc-keys { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; justify-content: center; overflow: hidden; color: #9aa0ae; }
+.arc-bar .btn kbd { margin-left: 8px; }
+.arc-bar kbd { flex: none; padding: 1px 7px; border: 1px solid #4a4d58; border-bottom-width: 2px; border-radius: 4px; background: #1c1f28; color: #d8dbe2; font: inherit; font-size: 12px; }
+.arc-keys kbd + kbd { margin-left: -2px; }
+.arc-keys span { margin-right: 10px; overflow: hidden; text-overflow: ellipsis; }
+.arc-style { margin-left: 6px; color: #ffb433; }
+.arc-best { display: flex; gap: 7px; align-items: baseline; color: #9aa0ae; }
+.arc-best b { color: #ffb433; font-variant-numeric: tabular-nums; }
+@media (max-width: 1420px) { .arc-keys { display: none; } .arc-best { margin-left: auto; } }
+@media (max-width: 1080px) { .arc-bar .btn kbd { display: none; } }
+@media (prefers-reduced-motion: reduce) { .arc-saver { transition: none; } }

@@ -633,8 +633,8 @@ by Helsinki-NLP (CC BY 4.0). The voices are
 
 On **Replace Images**, **Make a picture…** paints a picture from your words. It
 is beside **Choose…** and on the right-click menu, for every maker with that
-tab. You get a few at the slot's exact size and shape. Pick one and it becomes
-the replacement.
+tab. You get a few at the slot's exact size and shape, and you can watch each one
+form while it is painted. Pick one and it becomes the replacement.
 
 - Say what is in the picture, then the style: "a haunted castle on a hill at
   night, full moon, comic book art". English works best.

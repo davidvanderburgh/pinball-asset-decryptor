@@ -7,12 +7,27 @@
 .rt-hero-r { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .rt-facts { display: flex; flex-wrap: wrap; gap: 6px 22px; }
 .rt-fact { display: inline-flex; align-items: baseline; gap: 5px; }
-.rt-meter { display: block; width: 100%; height: 8px; border-radius: 4px; background: var(--panel-3); overflow: hidden; }
+.rt-meter { display: block; position: relative; width: 100%; height: 8px; border-radius: 4px; background: var(--panel-3); overflow: hidden; }
 .rt-meter.big { height: 12px; border-radius: 6px; }
 .rt-meter > i { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0;
   transition: width 500ms var(--ease-out); animation: rt-grow 700ms var(--ease-out) backwards; }
 @keyframes rt-grow { from { width: 0; } }
 @media (prefers-reduced-motion: reduce) { .rt-meter > i { animation: none; transition: none; } }
+/* what was replaced since the map was last seen (PAD-2563): its row and the new end of its bar light up, then fade.
+   The colours outside the keyframes are what shows for those two seconds when nothing may move. */
+.rt-new { position: absolute; top: 0; bottom: 0; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--accent) 25%, #fff);
+  animation: rt-new 1800ms var(--ease-out) var(--rt-wait, 0ms) both; }
+html.light .rt-new { background: #f5a021; }
+@keyframes rt-new { 0% { opacity: 0; } 10%, 45% { opacity: 1; } 100% { opacity: 0; } }
+.rt-table tr.rt-lit > * { background-color: var(--accent-soft); animation: rt-light 1800ms var(--ease-out) var(--rt-wait, 0ms) both; }
+@keyframes rt-light { 0%, 100% { background-color: transparent; } 10%, 45% { background-color: var(--accent-soft); } }
+.rt-lit .rt-pct, .rt-lit .rt-big { color: var(--accent); }
+.rt-lit .rt-big { animation: rt-ink 1800ms var(--ease-out) var(--rt-wait, 0ms) both; }
+@media (prefers-reduced-motion: no-preference) { html:not(.still) .rt-table tr.rt-lit > .rt-pct { animation-name: rt-light, rt-ink-2; } }
+@keyframes rt-ink { 0%, 100% { color: var(--ink); } 10%, 45% { color: var(--accent); } }
+@keyframes rt-ink-2 { 0%, 100% { color: var(--ink-2); } 10%, 45% { color: var(--accent); } }
+@media (prefers-reduced-motion: reduce) { .rt-new, .rt-table tr.rt-lit > *, .rt-lit .rt-big { animation: none; } }
+html.still .rt-new, html.still .rt-table tr.rt-lit > *, html.still .rt-lit .rt-big { animation: none; }
 .rt-scroll { overflow-x: auto; }
 .rt-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .rt-table th, .rt-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }

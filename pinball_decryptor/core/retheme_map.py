@@ -106,6 +106,9 @@ def _sound_kinds(project, mfr, slots, check):
     cats = AC.classify(project, rels)
     by_length = AC.needs_length_fallback(cats, AC.partial_songs(project, rels))
     variants = _hook(mfr.sound_variant_counts, project, rels, default={}) or {}
+    here = os.path.join(project, "")
+    for path in [p for p in list(_lengths) if not p.startswith(here)]:
+        _lengths.pop(path, None)
     out = {}
     for s in slots:
         rel, cat, dur = s.rel_path, cats.get(s.rel_path, AC.OTHER), 0.0
@@ -118,10 +121,24 @@ def _sound_kinds(project, mfr, slots, check):
     return out
 
 
+_lengths = {}                                           # {path: (size, mtime_ns, seconds)}, one project's
+
+
 def _length(project, rel):
+    """How long the sound is.  Remembered while the file stays as it is: the map counts again each time it is opened,
+    and thousands of files opened for their headers crawl while a new pick is being converted (PAD-2563)."""
     from .audio import detect_audio_info
-    info = _hook(detect_audio_info, os.path.join(project, *rel.split("/")))
-    return getattr(info, "duration", 0) or 0.0
+    path = os.path.join(project, *rel.split("/"))
+    try:
+        st = os.stat(path)
+    except OSError:
+        return 0.0
+    had = _lengths.get(path)
+    if had and had[:2] == (st.st_size, st.st_mtime_ns):
+        return had[2]
+    got = getattr(_hook(detect_audio_info, path), "duration", 0) or 0.0
+    _lengths[path] = (st.st_size, st.st_mtime_ns, got)
+    return got
 
 
 def _changed(project, rels, check):

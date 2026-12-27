@@ -10,6 +10,7 @@
 import { html, useState, Select, Button, Field, Modal, Note, Check, call } from "./ui.js";
 import { useNs } from "./store.js";
 import { MoveList, keyed } from "./movelist.js";
+import { pickTheme } from "./themefade.js";
 
 const MANAGE = "__manage";
 const PICK_TIP = "Which theme you are looking at and changing. Theme 1 is the project as it is. Each other theme "
@@ -36,7 +37,7 @@ export function SetPicker({ cls = "" }) {
     .concat([{ value: MANAGE, label: names.length > 1 ? "Manage themes…" : "Add a theme…" }]);
   const change = (v) => {
     if (v === MANAGE) setManaging(true);
-    else call("imgsets.pick", Number(v));
+    else pickTheme(v);
   };
   return html`<span class=${`imgsets-pick ${cls}`}>
     <${Select} sm value=${String(s.current || 1)} options=${options} onChange=${change} title=${PICK_TIP} />
@@ -57,7 +58,7 @@ export function SetStrip({ what = "pictures" }) {
   if (!s.on || !s.enabled || (s.current || 1) === 1) return null;
   const name = (s.names || [])[(s.current || 1) - 1] || "";
   return html`<div class="imgsets-strip"><${Note} kind="warn" action=${html`<${Button} size="sm"
-      onClick=${() => call("imgsets.pick", 1)}>Back to theme 1<//>`}>
+      onClick=${() => pickTheme(1)}>Back to theme 1<//>`}>
     <b>Editing theme ${s.current}: ${name}.</b> The ${what} you choose now are for this theme only. Anything you
     leave alone is the same as theme 1.${what === "clips" ? STRIP_CLIPS : STRIP_NOTE}<//></div>`;
 }

@@ -27,7 +27,7 @@ import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195: a tooltip of its own for each block
 import { WatchStrip, VarNow, TimerNow, useWatching } from "./modes_watch.js";   // PAD-2338
-import { onBits, bitTruth, pickTruth } from "./modes_views.js";   // PAD-2267: a check of bits is true or false
+import { onBits, bitTruth, pickTruth, varRefs, stmtWords, hatWords } from "./modes_views.js";   // PAD-2267: a check of bits is true or false
 
 const WHEN = [["any", "any time"], ["idle", "while it is not running"], ["running", "while it runs"]];
 const SPARE_CLOSED = [["low", "reads low when closed"], ["high", "reads high when closed"]];   // PAD-826
@@ -116,6 +116,7 @@ const TIP = {
   sharedStart: "The number this variable starts at, and goes back to at each reset. Set it in one mode and leave it empty in the others: an empty one uses that mode's number. Empty in all of them: 0.",
   shared: "Shared with the other modes: every mode with a variable of this name reads and writes the same number, so one mode can be lit by what another did (played it, won it). It resets each ball or each game.",
   varNow: "This variable's value in the running game, for the player who is up.",
+  varRefs: "How many times your blocks set it, read it or start on it. A shared variable also counts your other modes that share it. Press a number to list the places.",
   varUsed: "Your other blocks modes with a variable of the same name, shared or not. They use one number only when it is shared in both modes.",
   timers: "A timer counts down in milliseconds, apart from the mode's clock: start it from a block (any value, so a window can get shorter), and a When it runs out script runs the moment it does. A ball ending stops every timer.",
   timerStart: "Starts the timer (again, if it runs) at this many milliseconds: 1000 = one second. Any value: a variable makes a window that shrinks.",
@@ -1919,20 +1920,54 @@ function varUse(v, u) {
     tip: u.title + " shares a variable of this name. This one is not shared, so it keeps a number of its own. Tick shared to use one number." };
   return { text: u.title + ": separate", tip: u.title + " has a variable of this name too. Neither is shared, so each mode keeps its own number." };
 }
+// PAD-2567: how often a variable is used, and the list of the places
+const timesWord = (n) => (n === 1 ? "once" : n + " times");
+const HOW = { sets: "set", reads: "read", starts: "starts a script" };
+const PARTS = { hud: "The HUD", info: "The info line", bar: "The bar", meters: "A meter" };
+function refWords(refs) {
+  const n = (how) => refs.filter((r) => r.how === how).length;
+  const said = Object.keys(HOW).filter(n).map((how) => HOW[how] + " " + timesWord(n(how)));
+  return said.length ? "In this mode: " + said.join(", ") + "." : "Not used in this mode.";
+}
+function VarPlaces({ refs, also, ed }) {
+  const rows = [];                                                 // one row a block: it may name the variable twice
+  refs.forEach((r) => {
+    const key = r.path.join("/"), had = rows.find((x) => x.key === key);
+    if (had) had.n += 1; else rows.push({ key, path: r.path, n: 1 });
+  });
+  const words = ({ path }) => {
+    if (path[0] !== "scripts") return PARTS[path[0]];
+    const o = at(ed.prog, path) || {};
+    return "Script " + (path[1] + 1) + ": " + (path[2] === "hat" ? hatWords(o, ed.ch) : o.op === "if" ? "an If block" : stmtWords(o, ed.ch));
+  };
+  const times = (n) => (n > 1 ? " (" + n + " times)" : "");
+  const go = (path) => { if (ed.reveal) ed.reveal([path]); setTimeout(() => showRow([path]), 50); };
+  return html`<div class="bk-vt-places small">
+    ${rows.map((r) => (r.path[0] === "scripts" ? html`<button type="button" key=${r.key} ...${tip("Scroll to this block")} onClick=${() => go(r.path)}>${words(r)}${times(r.n)}</button>`
+      : html`<span key=${r.key}>${words(r)}${times(r.n)}</span>`))}
+    ${also.map((u) => html`<button type="button" key=${"mode/" + u.slug + "/" + u.name} ...${tip("Open this mode")} onClick=${() => call("modes.select", u.slug, "code")}>${u.title}: ${u.uses ? "used " + timesWord(u.uses) : "not used there"}</button>`)}
+  </div>`;
+}
 function VarTable({ vars, jjp, ed }) {
   const head = useRef(null);
   const [widths, setWidths] = useState(() => readKept(VAR_COLS) || {});
   const [picked, setPicked] = useState(() => readKept(VAR_SORT));
   // parity: JJP modes cannot share a variable, so a name used in another mode is never the same number
   const watching = useWatching();   // PAD-2338
-  const cols = [["name", "Name", "minmax(120px, 1.2fr)"], ...(watching ? [["now", "Now", "88px", TIP.varNow]] : []), ["reset", "Reset", "minmax(110px, 1fr)"],
-    ["start", "Starts at", "88px", jjp ? TIP.start : TIP.sharedStart],
-    ...(jjp ? [] : [["shared", "Shared", "76px", TIP.shared], ["used", "Also in", "minmax(110px, 1.2fr)", TIP.varUsed]])];
+  const cols = [["name", "Name", "minmax(112px, 1.8fr)"], ...(watching ? [["now", "Now", "88px", TIP.varNow]] : []), ["reset", "Reset", jjp ? "minmax(110px, 2fr)" : "minmax(110px, 1fr)"],
+    ["start", "Starts at", "72px", jjp ? TIP.start : TIP.sharedStart],
+    ["refs", "Used", "minmax(56px, 104px)", TIP.varRefs],
+    ...(jjp ? [] : [["shared", "Shared", "64px", TIP.shared], ["used", "Also in", "minmax(90px, 1fr)", TIP.varUsed]])];
   const resets = (v) => (jjp ? JJP_RESETS : v.shared ? SHARED_RESETS : RESETS);
   const resetOf = (v) => v.reset || (jjp ? "mode" : "ball");
   const usesOf = (v) => (jjp || !v.name ? [] : (ed.varUses || []).filter((u) => varIdent(u.name) === varIdent(v.name)).map((u) => varUse(v, u)));
+  const [listed, setListed] = useState(null);   // PAD-2567: the variable whose places are listed under it
+  const refsOf = (v) => varRefs(ed.prog, v.name);
+  const alsoOf = (v) => (jjp || !v.name || !v.shared ? [] : (ed.varUses || []).filter((u) => u.shared && varIdent(u.name) === varIdent(v.name)));
+  const inAll = (v) => refsOf(v).length + alsoOf(v).reduce((n, u) => n + (u.uses || 0), 0);
   const vals = {
     name: (v) => v.name,
+    refs: inAll,
     reset: (v) => (resets(v).find(([k]) => k === resetOf(v)) || [])[1],
     start: (v) => (typeof v.start === "number" ? v.start : v.shared ? null : 0),   // a shared one left empty may start elsewhere
     shared: (v) => (v.shared ? 1 : 0),
@@ -1950,7 +1985,7 @@ function VarTable({ vars, jjp, ed }) {
     || sortedOrder(vars, by && vals[by.key], by && by.desc);
   drawn.current = { picked, names, order };
   const last = cols.length - 1;
-  const template = cols.map(([k, , w], i) => (i === last ? "minmax(110px, 1.2fr)"
+  const template = cols.map(([k, , w], i) => (i === last ? "minmax(90px, 1fr)"
     : Number(widths[k]) > 0 ? "minmax(60px, " + Number(widths[k]) + "px)" : w)).join(" ") + " 24px";
   const drag = (e, idx) => {
     e.preventDefault(); e.stopPropagation();
@@ -1972,19 +2007,23 @@ function VarTable({ vars, jjp, ed }) {
         ? html`<span class="col-grip" aria-hidden="true" onMouseDown=${(e) => drag(e, i)}></span>` : null}</span>`)}
     </div>
     ${order.map((i) => {
-      const v = vars[i], uses = usesOf(v);
-      return html`<div class="bk-vt-row" key=${i} style=${"grid-template-columns:" + template}>
+      const v = vars[i], uses = usesOf(v), refs = refsOf(v), also = alsoOf(v), all = inAll(v), open = listed === i && all > 0;
+      return html`<div class="bk-vt-item" key=${i}><div class="bk-vt-row" key=${i} style=${"grid-template-columns:" + template}>
         <${Field} sm width="100%" value=${v.name} maxLength=${24} onChange=${(t) => ed.renameVar(i, t)} title="Its name" />
         ${watching ? html`<${VarNow} name=${v.name} />` : null}
         <${Select} sm width="100%" value=${resetOf(v)} options=${resets(v).map(([value, label]) => ({ value, label }))}
           onChange=${(r) => ed.set(["vars", i, "reset"], r)} />
         <span><${Num} value=${v.start} placeholder=${v.shared ? "" : "0"} title=${v.shared ? TIP.sharedStart : TIP.start}
           onChange=${(n) => ed.edit((d) => { if (n === "" || n == null) delete d.vars[i].start; else d.vars[i].start = n; })} /></span>
+        <span>${all ? html`<button type="button" class="bk-vt-n small" aria-expanded=${open} onClick=${() => setListed(open ? null : i)}
+          ...${tip(refWords(refs) + (also.length ? " " + all + " in all modes that share it." : "") + " Press to list the places.")}>${also.length ? `${refs.length} here, ${all} in all` : timesWord(all)}</button>`
+          : html`<span class="small warn" ...${tip("No block uses it" + (also.length ? ", here or in the modes that share it" : "") + ". You can take it out.")}>not used</span>`}</span>
         ${jjp ? null : html`<${Check} checked=${!!v.shared} title=${TIP.shared}
           onChange=${(on) => ed.edit((d) => { d.vars[i].shared = on; if (on && d.vars[i].reset === "mode") d.vars[i].reset = "game"; })} />
         <span class="bk-vt-in">${uses.map((u, n) => html`<span key=${n} class=${cx("small", u.warn ? "warn" : "muted")} ...${tip(u.tip)}>${u.text}</span>`)}</span>`}
-        <${X} title="Take this variable out" onClick=${() => ed.edit((d) => { d.vars.splice(i, 1); })} />
-      </div>`;
+        <${X} title="Take this variable out" onClick=${() => { setListed(null); ed.edit((d) => { d.vars.splice(i, 1); }); }} />
+      </div>
+      ${open ? html`<${VarPlaces} refs=${refs} also=${also} ed=${ed} />` : null}</div>`;
     })}
   </div>`;
 }
@@ -2307,7 +2346,7 @@ export function useEd(pg, ch) {
   const target = picked && Array.isArray(at(prog, picked)) ? picked : null;
   let opens = null;
   const ed = {
-    prog, ch, slug: pg.slug, vars: prog.vars || [], timers: prog.timers || [], target, aim, setOver,
+    prog, ch, slug: pg.slug, reveal: pg.reveal, vars: prog.vars || [], timers: prog.timers || [], target, aim, setOver,
     setTarget, edit,
     set: (path, v) => edit((d) => put(d, path, v), path.join("/")),
     setComment: (path, v) => edit((d) => {                           // PAD-2404: an empty one leaves no key behind
@@ -2372,6 +2411,7 @@ export function useEd(pg, ch) {
       walk(d.hud);                                                // PAD-375: what its counters and gauge follow
       walk(d.info);                                               // PAD-547: what its info line follows
       walk(d.bar);                                                // PAD-721: what its bar fills with
+      walk(d.meters);                                             // PAD-2567: what its meters are filled with
     }, "vars/" + i + "/name"),
     renameTimer: (i, name) => edit((d) => {
       const old = (d.timers[i] || {}).name;

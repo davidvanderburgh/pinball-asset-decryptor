@@ -67,3 +67,26 @@ def test_a_known_game_of_an_unknown_build_is_named(tmp_path):
 
 def test_a_folder_with_no_card_is_still_no_game(tmp_path):
     assert AI.no_title(str(tmp_path)) == AI.NO_TITLE
+
+
+# ---- items on the games that load their video bank on demand ---------------------------------------------------
+@pytest.mark.parametrize("key", ["jurassic_park_le_1_16", "jurassic_park_pro_1_16", "avengers_infinity_le_1_12",
+                                 "avengers_infinity_pro_1_12"])
+def test_an_on_demand_game_needs_its_getter(key, monkeypatch):
+    """Without the game's own getter an item would play unseen, so such a build is still refused."""
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    prof = MP.profile(key)
+    assert AI.title_refusal(prof) == ""
+    table = dict(AI.port_table(prof), player=False)
+    monkeypatch.setattr(AI, "port_table", lambda _p: table)
+    assert AI.title_refusal(prof) == AI.NO_GLASS % prof.label
+
+
+def test_the_runtime_asks_the_getter_when_the_lookup_finds_nothing():
+    with open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"), encoding="utf-8") as f:
+        src = f.read()
+    getter = src[src.index("static void *ait_player(void)"):]
+    getter = getter[:getter.index("\n}\n")]
+    assert "scene_player_of(ait_bank)" in getter and 'fn("video_player")' in getter
+    play = src[src.index("static void ait_play(unsigned i)"):]
+    assert "ait_player()" in play[:play.index("\n}\n")]

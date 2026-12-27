@@ -112,8 +112,8 @@ NO_CLIPS = ("%s plays its clips in a way the app cannot use, so this game's attr
 #: surface by itself. Items go where a route puts them on the glass (emulator sweep, a marker item pictured): the game's
 #: own clip call (Godzilla, Jaws, King Kong), the attract pages' video element (James Bond), or the page showing the
 #: bank's scene each frame as the game's own clip pages do (Aerosmith, Beatles, Foo Fighters, Guardians, John Wick, Led
-#: Zeppelin, Mando, Star Wars, Stranger Things, TMNT, X-Men, JP The Pin...). Deadpool (its video layer) and the titles
-#: below were pictured without the item on the glass.
+#: Zeppelin, Mando, Star Wars, Stranger Things, TMNT, X-Men, JP The Pin, and since PAD-2588 Jurassic Park and
+#: Avengers: Infinity Quest). Deadpool (its video layer) was pictured without the item on the glass.
 NO_GLASS = ("%s shows its attract clips in a way the app cannot put your items through yet, so this game's attract "
             "screens cannot take items of your own.")
 #: PAD-2588: the game is known, this build of it is not (:func:`no_title`)
@@ -567,14 +567,15 @@ def port_table(prof):
             # the scene show an item's page puts the bank's scene on the glass with (pad_mode_runtime.c ait_show)
             "show": bool(("attract_show" in port["site"] or "scene_show" in port["site"])
                          and "player_advance" in port["site"]),
+            "player": "video_player" in port["site"],
             "page_at": int(values.get("attract_page_at", 4)), "count": int(values.get("attract_count", 0))}
 
 
-#: games whose attract pages play their clips on a scene of their own (4a3b5738...) that has no Video library, so
-#: neither the bank's scene shown nor that scene takes an item onto the glass (emulator sweep, PAD-782)
 #: (PAD-1380: Walking Dead Remastered LE plays its attract clips from the framework bank 60ed7e50 and its play clips
 #: from 71e39c43; PAD-1415 gave its port `scene attract_bank` 60ed7e50, so its items go in and play there)
-NOT_ON_GLASS = ("avengers_infinity_le", "avengers_infinity_pro", "jurassic_park_le", "jurassic_park_pro")
+#: PAD-2588: games that load their video bank on demand. Only their own getter (`site video_player`) hands over the
+#: scene an item is drawn with, so a build whose port lacks it cannot show one.
+ON_DEMAND = ("avengers_infinity_le", "avengers_infinity_pro", "jurassic_park_le", "jurassic_park_pro")
 
 
 def no_title(project):
@@ -596,7 +597,7 @@ def title_refusal(prof):
     route = CV.route_of(prof)
     if not route:
         return NO_CLIPS % prof.label
-    if getattr(prof, "game_dir", "") in NOT_ON_GLASS:
+    if getattr(prof, "game_dir", "") in ON_DEMAND and not t.get("player"):
         return NO_GLASS % prof.label
     if route != "clip_play" and not t.get("video_clip") and not (route == "surface" and t.get("show")):
         return NO_GLASS % prof.label

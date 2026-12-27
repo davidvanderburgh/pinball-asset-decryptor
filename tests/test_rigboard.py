@@ -166,6 +166,7 @@ POSTS = {
     ("dp_emu", "run_game.sh"): "rigboard_post dp ",
     ("dp_emu", "run_aaiw.sh"): "rigboard_post dp ",
     ("jjp_emu", "run_game.sh"): "rigboard_post jjp ",
+    ("p2k_emu", "run_game.sh"): "rigboard_post p2k ",
     ("pb_emu", "run_game.sh"): "rigboard_post pb ",
     ("proc_emu", "run_py.sh"): "rigboard_post proc ",
     ("spike1_emu", "start.sh"): "rigboard_post spike1 ",
@@ -178,6 +179,7 @@ CLEARS = {
     ("cgcpf_emu", "killgame.sh"): "rigboard_clear cgcpf ",
     ("dp_emu", "killgame.sh"): "rigboard_clear dp ",
     ("jjp_emu", "killgame.sh"): "rigboard_clear jjp ",
+    ("p2k_emu", "killgame.sh"): "rigboard_clear p2k ",
     ("pb_emu", "killgame.sh"): "rigboard_clear pb ",
     ("proc_emu", "killgame.sh"): "rigboard_clear proc ",
     ("spike1_emu", "stop.sh"): "rigboard_clear spike1 ",
@@ -320,7 +322,7 @@ def test_the_hidden_mute_runs_before_the_launch(emu):
 
 @pytest.mark.parametrize("path", ["ap_emu/appath.sh", "bof_emu/bofpath.sh", "cgc_emu/cgcpath.sh",
                                   "dp_emu/dppath.sh", "proc_emu/procpath.sh",
-                                  "jjp_emu/padpath.sh", "pb_emu/pbpath.sh",
+                                  "jjp_emu/padpath.sh", "p2k_emu/p2kpath.sh", "pb_emu/pbpath.sh",
                                   "spooky_emu/spkpath.sh"])
 def test_a_missing_helper_is_a_no_op(path):
     """An old install's tools folder without rigboard.sh still runs."""

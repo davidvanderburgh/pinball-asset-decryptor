@@ -45,3 +45,9 @@ Mono, 31250 Hz, frames of 240 samples. A stream is a 16-bit frame count, a heade
 4. The output is the input zip with those chips replaced. From loose dumps it is a new zip of the chips.
 
 A damaged pair of Revenge From Mars dumps (CRC32 `a20b2abb`, `095abec9`) goes around; it is refused by name.
+
+## The emulator
+
+`tools/p2k_emu` runs a whole machine from its chip dumps in the app's Linux. Its [README](../../tools/p2k_emu/README.md) says how. The Emulate tab is `webui/tabs/emulate_pinball2000.py`.
+
+`machine.lay_out` finds the sound chips by their contents and the game chips (U100 to U107) by the number in their file names.

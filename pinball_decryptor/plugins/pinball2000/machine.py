@@ -48,6 +48,31 @@ def game_chips(path, game):
     return out
 
 
+def whole(path):
+    """Do the names in *path* say it holds the chips the machine starts from?
+    Quick: nothing is read but the list of files."""
+    try:
+        there = {_number(name) for name, size, _load in chips._files(path)
+                 if size == GAME_CHIP}
+    except (OSError, zipfile.BadZipFile):
+        return False
+    return there.issuperset(NEEDED)
+
+
+def named_game(path):
+    """The game the names of *path* and of the files in it say it is ("" when
+    they say none, or both)."""
+    own = _named_for(os.path.basename(path))
+    if own:
+        return own
+    try:
+        said = {_named_for(name) for name, size, _load in chips._files(path)
+                if size == GAME_CHIP} - {""}
+    except (OSError, zipfile.BadZipFile):
+        return ""
+    return said.pop() if len(said) == 1 else ""
+
+
 def lay_out(path, dest):
     """Write the chips in *path* to ``dest/<game>/`` under the emulator's own
     names and return the game.  Raises :class:`chips.ChipError` when a chip

@@ -24,6 +24,8 @@ class Pinball2000Manufacturer(Manufacturer):
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         replace_audio=True, audio_level_offset=True,
         transcribe=True,
+        # tools/p2k_emu runs the whole machine from its chip dumps.
+        emulate_pinball2000=True,
     )
     input_spec = InputSpec(label="Pinball 2000 sound chips",
                            extensions=(".zip", ".rom", ".bin"))

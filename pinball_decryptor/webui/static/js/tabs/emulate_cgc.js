@@ -14,6 +14,18 @@ import { CacheModal } from "./emulate_ap.js";
 
 export const css = true;
 
+// The keyboard of a game whose own window takes the keys (Pinball 2000).
+function KeysCard({ groups }) {
+  return html`<${Card} title="Keys in the game's window" cls="emu-keys">
+    ${groups.map((g) => html`<div class="stack">
+      <span class="small muted">${g.title}</span>
+      <div class="kv emu-kv">
+        ${g.rows.map((r) => html`<span class="mono v">${r.key}</span><span>${r.does}</span>`)}
+      </div>
+    </div>`)}
+  <//>`;
+}
+
 // One page for every maker whose rig is built on this one: `ns` is the tab, the
 // rest are its words (Pedretti's: emulate_pedretti.js).
 export function RigPage({ ns, fileKey, fileLabel, placeholder, cacheTitle }) {
@@ -29,7 +41,7 @@ export function RigPage({ ns, fileKey, fileLabel, placeholder, cacheTitle }) {
   const footer = html`
     <${Button} kind=${goKind} size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
       disabled=${!s.go_enabled} onClick=${() => call(`${ns}.toggle`)}>${s.go_label || "Start"}<//>
-    ${up ? html`<${Button} icon="external" title=${s.switches_tip}
+    ${up && s.playfield !== false ? html`<${Button} icon="external" title=${s.switches_tip}
       onClick=${() => call(`${ns}.switches`)}>Playfield window<//>` : null}
     <span class="emu-sp"></span>
     <${VolumeControl} ns=${ns} s=${s} title=${s.volume_tip} />`;
@@ -52,6 +64,7 @@ export function RigPage({ ns, fileKey, fileLabel, placeholder, cacheTitle }) {
         ${s.title_note ? html`<${Note} kind="info">${s.title_note}<//>` : null}
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
         ${s.save_states ? html`<${SaveStates} ns=${ns} s=${s} />` : null}
+        ${s.keys && s.keys.length ? html`<${KeysCard} groups=${s.keys} />` : null}
         <${GamepadCard} ns=${ns} s=${s} />
       </div>
       <div class="stack emu-col">

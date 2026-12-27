@@ -32,7 +32,7 @@ The last row is how much of what could apply each platform has.
 | Partition Explorer | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Default Settings | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · |  | · |
 | Compare | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ |
-| Emulate | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| Emulate | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
 | Key Server | · | · | · | · | · | · | ✓ | · | · | · | · | · | · | · | · | · | · | · |
 | Multi-boot | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Test Card | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
@@ -74,7 +74,7 @@ The last row is how much of what could apply each platform has.
 | Save and load modes as a file | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Copy a mode to another game | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Practice mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| Game controller | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Game controller | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
 | Inactivity pauses timers | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | · | · | · |
 | Accessibility | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Sharpen with AI | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
@@ -85,8 +85,8 @@ The last row is how much of what could apply each platform has.
 | Go back to an earlier state | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Emulator starts without a boot after an edit |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · | · |
 | Sharper picture in the emulator |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · | · |
-| Emulator boot shown as steps | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
-| Emulate a Showcase game | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| Emulator boot shown as steps | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | ✓ | · |
+| Emulate a Showcase game | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
 | Make a picture | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Callouts by voice | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
@@ -170,7 +170,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 89% | 88% | 27% | 73% | 14% | 90% | 88% | 60% | 90% | 14% | 90% | 99% | 100% | 63% | 97% | 14% | 63% | 33% |
+| **Share of what applies** | 89% | 88% | 27% | 73% | 14% | 90% | 88% | 60% | 90% | 14% | 90% | 99% | 100% | 63% | 97% | 14% | 72% | 33% |
 
 Why a cell is · (can't apply there):
 
@@ -188,7 +188,7 @@ Why a cell is · (can't apply there):
 - **Editions**: it is an EDITION row in the service menu of Stern's own Spike 2 and Spike 3 games.
 - **Best size for every clip**: it works out how much video memory a clip takes, and only the video chip in Spike 2 machines has been measured.
 - **Wi-Fi options**: they fix Spike 2's own system and its USB Wi-Fi drivers; no other machine has been measured.
-- **Game controller** (Capcom, DE, Sega, Whitestar, P2K, WPC): the app has no Emulate tab for these games, so there is nothing to play.
+- **Game controller** (Capcom, DE, Sega, Whitestar, WPC): the app has no Emulate tab for these games, so there is nothing to play.
 - **Emulator save states** (JJP): the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live licence from its USB key, so a running game can't be frozen (PAD-2523).
 - **Remote buttons** (Pedretti): their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a press to the game (PAD-2373).
 - **Hold off the game's own modes** (CGC, Pedretti, Spike 1): our modes there can't see the game's own modes, so they can't keep one from starting (PAD-2487).

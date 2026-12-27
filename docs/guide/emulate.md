@@ -22,10 +22,11 @@ under way.
 | Pinball Brothers | Windows (WSL2), macOS (container) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | Windows only |
 | Chicago Gaming | Windows (WSL2), macOS (container) | the installer or card `.img` | Switch and lamp window | Windows only (Pulp Fiction: no) |
 | Pedretti Gaming (Tales of the Arabian Nights) | Windows (WSL2) | the game's `update.zip` | Switch and lamp lists | Windows only |
+| Pinball 2000 (Revenge From Mars, Star Wars Episode I) | Windows (WSL2) | a zip of all the machine's chips | The keyboard, in the game's window | No |
 
 Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers, Spooky,
-Chicago Gaming and Pedretti Gaming are described with their manufacturers in [Supported
-manufacturers](manufacturers.md).
+Chicago Gaming, Pedretti Gaming and Pinball 2000 are described with their
+manufacturers in [Supported manufacturers](manufacturers.md).
 
 ## Stern Spike 2
 

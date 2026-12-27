@@ -32,6 +32,8 @@ PLUGIN_DIR = os.path.join(REPO, "pinball_decryptor", "plugins")
 #: (module, the rig script that imports it under a bare python3).  Each of
 #: these must stay importable with nothing installed.
 RIG_LEAF_MODULES = [
+    ("pinball_decryptor.plugins.pinball2000.machine", "tools/p2k_emu/chipset.py"),
+    ("pinball_decryptor.plugins.pinball2000.chips", "tools/p2k_emu/chipset.py"),
     ("pinball_decryptor.plugins.stern.ext4", "tools/spike1_emu/build_rootfs.py"),
     ("pinball_decryptor.plugins.stern.formats", "tools/spike1_emu/build_rootfs.py"),
     ("pinball_decryptor.plugins.stern.spike1_emulate", "tools/spike1_emu/s1view.py"),

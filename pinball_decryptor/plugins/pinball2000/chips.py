@@ -21,7 +21,7 @@ import os
 import zipfile
 import zlib
 
-from . import dcs95, sound_lists
+from . import dcs_stream, sound_lists
 
 FLASH, U109, U110 = "flash", "u109", "u110"
 BASES = {FLASH: 0, U109: 0x400000, U110: 0x800000}
@@ -91,7 +91,7 @@ class Sound:
 
     @property
     def seconds(self):
-        return self.frames * dcs95.FRAME / dcs95.RATE
+        return self.frames * dcs_stream.FRAME / dcs_stream.RATE
 
     @property
     def stem(self):
@@ -133,14 +133,14 @@ def track_addresses(flash):
 
 
 def _looks_like_sound(data, at):
-    return (at + dcs95.HEADER < len(data) and dcs95.frames_of(data, at) > 0
+    return (at + dcs_stream.HEADER < len(data) and dcs_stream.frames_of(data, at) > 0
             and data[at + 2] & 0x80)
 
 
 def _matches(data, known):
     """Whether nearly every sound of *known* starts in *data* as listed.  A
     replaced sound keeps its length, so an edited chip matches too."""
-    hits = sum(dcs95.frames_of(data, at) == frames
+    hits = sum(dcs_stream.frames_of(data, at) == frames
                for at, frames in known.items())
     return hits >= 0.95 * len(known)
 
@@ -230,7 +230,7 @@ class ChipSet:
         for kind, at in sorted(found, key=lambda k: BASES[k[0]] + k[1]):
             data = self.chips[kind].data
             if _looks_like_sound(data, at):
-                out.append(Sound(kind, at, dcs95.frames_of(data, at)))
+                out.append(Sound(kind, at, dcs_stream.frames_of(data, at)))
         return out
 
 
@@ -270,6 +270,7 @@ def read(path):
 def replace(data, sound, pcm):
     """Put *pcm* (samples at :data:`dcs95.RATE`) in the place of *sound* in
     *data*, a bytearray of its chip.  The chip's two sums stay the same."""
+    from . import dcs95             # numpy, which the emulator's rig is without
     at, room = sound.offset, dcs95.size_of(data, sound.offset)
     old = bytes(data[at:at + room])
     # two bytes past the sound's end, one on each half of the chip, take up

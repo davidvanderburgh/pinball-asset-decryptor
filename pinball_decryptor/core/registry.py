@@ -139,6 +139,9 @@ class Capabilities:
     # Tales of the Arabian Nights' 64-bit ARM program from its update zip.
     # See webui/tabs/emulate_pedretti.py.
     emulate_pedretti: bool = False
+    # Emulate tab for Pinball 2000 (PAD-2571): tools/p2k_emu runs the machine
+    # from its chip dumps.  See webui/tabs/emulate_pinball2000.py.
+    emulate_pinball2000: bool = False
     # Multi-boot tab (item 90): build ONE SD card that carries several
     # complete game images and a boot-time menu (the code selector in
     # tools/spike2_emu/codeselect) - stock code and a custom build on the

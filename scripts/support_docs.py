@@ -61,7 +61,8 @@ PLATFORMS = [
     ("stern", "whitestar", "Stern Whitestar", "Stern Pinball (Whitestar)",
      "Records the DMD animations with sound."),
     ("pinball2000", "", "Williams Pinball 2000", "Williams Pinball 2000",
-     "Sounds only: reads the sound board's chip dumps and writes new ones to burn."),
+     "Sounds only: reads the sound board's chip dumps and writes new ones to burn. "
+     "Emulate plays the game from all the machine's chips."),
     ("williams", "", "Williams (WPC)", "Williams (WPC-era)",
      "Extract decodes DMD scenes, animations, fonts and sound from the ROM."),
 ]
@@ -98,6 +99,7 @@ TAB_LABELS = {
     "Emulate CGC": ("Emulate", "Emulate"),
     "Emulate SAM": ("Emulate", "Emulate"),
     "Emulate Pedretti": ("Emulate", "Emulate"),
+    "Emulate Pinball 2000": ("Emulate", "Emulate"),
     "Multi-boot": ("Multi-boot", "Multi-boot"),
     "Test Card": ("Test Card", None),
     "Modes": ("Modes", "Modes"),
@@ -133,7 +135,7 @@ FEATURES = [
 DETAIL_FLAGS = {
     # tabs, through the rail's own rules
     "extract", "write", "modpack", "emulate", "emulate_jjp", "emulate_spike1",
-    "emulate_ap", "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb", "emulate_cgc", "emulate_pedretti", "emulate_sam",
+    "emulate_ap", "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb", "emulate_cgc", "emulate_pedretti", "emulate_pinball2000", "emulate_sam",
     "multiboot", "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes", "spike1_modes", "cgc_modes", "pedretti_modes", "video_modes",
     "replace_audio", "replace_video", "replace_image", "scenes", "replace_text", "translate",
     "partition_explorer", "settings_editor", "compare", "dmd_shades",

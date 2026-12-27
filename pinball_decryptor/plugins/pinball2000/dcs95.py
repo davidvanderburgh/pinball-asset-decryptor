@@ -38,9 +38,8 @@ from array import array
 
 import numpy as np
 
-RATE = 31250
-FRAME = 240             # samples a frame adds
-HEADER = 18             # frame count and stream header
+from .dcs_stream import FRAME, HEADER, RATE, frames_of  # noqa: F401
+
 _WINDOW = 256           # samples a frame covers: 16 of them shared with the next
 _LAP = _WINDOW - FRAME
 
@@ -151,10 +150,6 @@ _CHANGES = _tree_codes()
 
 
 # -- reading ----------------------------------------------------------------
-
-def frames_of(data, at=0):
-    return data[at] << 8 | data[at + 1]
-
 
 def _unpack(data, at):
     """``(frequency values [frames, 256], bytes used)`` of the sound at *at*."""

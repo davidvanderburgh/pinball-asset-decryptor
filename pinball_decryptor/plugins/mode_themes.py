@@ -36,12 +36,46 @@ REV = 1
 NO_TITLE = ("The app cannot tell which game and version this project is, so it cannot put themes on it. Extract the "
             "game again with this version of the app.")
 NO_PORT = "Themes do not work on %s yet."
+# parity: a Domino's, Jetsons or Rob Zombie board has no file system: the game is one program with its pictures packed in
+PINHECK = ("Themes do not work on %s. Its pictures and animations are packed into the game's own memory card as one "
+           "piece, and there is no room for a second set.")
+# parity: Alice Cooper's pictures and clips are inside a player program of their own, which our settings page can't reach
+PLAYER = ("Themes do not work on %s. Its pictures and clips are inside a separate screen program, which the machine's "
+          "settings page cannot change.")
 FRAMES = ("%s plays no video files: its animations are pictures, one for each frame. A theme can have its own of those "
           "on the Images tab.")
 #: a look made into a second copy of every clip: the most the game's clips may be for that, in bytes
 LOOK_MAX = 1500 << 20
 LOOK_BIG = ("%s's video look goes on its own clips only. This game's clips are %.1f GB, and a second copy of them all is too "
             "much for the machine's update.")
+
+
+#: the makers whose games change theme with our mode runtime, on the machine's settings page (both flippers held)
+# parity: Stern's games have their own (stern/scene_variants.py, a row of the game's service menu)
+KEYS = ("ap", "bof", "spooky")
+
+
+def by_page(mfr):
+    """True when the player picks *mfr*'s theme on our settings page, not in the game's service menu."""
+    return getattr(mfr, "key", "") in KEYS
+
+
+def offered(mfr):
+    """Whether *mfr*'s current platform has themes: the Themes tab, the theme picker, the Write list's rows."""
+    if by_page(mfr):
+        return True
+    # parity: a Stern DMD of 16 shades (SAM) and Spike 1 have no pictures or clips in files to change
+    return getattr(mfr, "key", "") == "stern" and not getattr(getattr(mfr, "capabilities", None), "dmd_shades", False)
+
+
+def project_refusals(mfr, project):
+    """:func:`refusals` for the game in *project*, or ``{}`` (Stern, or no game known yet)."""
+    if not by_page(mfr) or not project:
+        return {}
+    from . import mode_extras as MX
+    key = mfr.key
+    label = modes_module(key).label_for_extract(project) if key == "spooky" else MX.label_for_project(key, project)
+    return refusals(key, label) if label else {}
 
 
 def cfg_path(mode_dir):
@@ -83,8 +117,10 @@ def refusals(key, label):
     if not label or CM is None:
         return dict(out, why=NO_TITLE)
     port = CM.load_port(label)
-    if engine(key, port) not in ENGINES:
-        return dict(out, why=NO_PORT % ((port or {}).get("title") or CM.display_name(label)))
+    eng = engine(key, port)
+    if eng not in ENGINES or label.startswith("alice_cooper"):
+        why = PLAYER if label.startswith("alice_cooper") else PINHECK if eng == "pinheck" else NO_PORT
+        return dict(out, why=why % ((port or {}).get("title") or CM.display_name(label)))
     if key == "spooky":
         out["clips"], out["music"] = CM.clips_refusal(label), CM.sounds_refusal(label)
     elif key in ("bof", "ap", "dp"):

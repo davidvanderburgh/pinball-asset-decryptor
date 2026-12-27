@@ -28,6 +28,8 @@ GAMES = {
                 r"assets/sounds/.*(main|theme|music)"),
     "spooky_rm": ("spooky", "rick_and_morty", r"assets/dmd/.*(bg|background|logo|attract|score)", r"attract_videos/", r"assets/sound.*(main|theme|music)"),
     "spooky_h78": ("spooky", "halloween_78", r"assets/dmd/animations/", r"^assets/dmd/animations/(attract|highscore|main)", r"assets/sound/music/"),
+    "spooky_ed": ("spooky", "evil_dead", r"^assets/video/.*\.png", r"^assets/video/(attract|baseDisplays)/", r"Resources/music/"),
+    "spooky_scooby": ("spooky", "scooby_doo", None, r"/video/(attract|main|ui|character|creeper/attract|high|title|base)", r"_extracted_assets/audio/.*(main|theme|music)"),
     "spooky_beetlejuice": ("spooky", "beetlejuice", r"/textures/", r"/video/attract/", r"_extracted_assets/audio/.*(main|theme|music)"),
 }
 IMG, VID, SND = (".png", ".webp", ".jpg", ".jpeg", ".tga"), (".ogv", ".mp4", ".mov", ".webm", ".cdmd"), (".wav", ".ogg", ".mp3")

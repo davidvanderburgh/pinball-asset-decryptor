@@ -59,7 +59,7 @@ def test_scale_is_jjps_formula(src):
     """C#'s integer division truncates, as Python's // does for these (never negative) values."""
     body = _body(src, "public static int Scale(int n, int h, int d, bool count) {", 400)
     assert "if (n <= 0) return n;" in body
-    assert "long th = HcTime[h + 3], td = DfTime[d];" in body
+    assert "long th = HcShare[h + 3], td = DfTime[d];" in body
     assert "if (count) { th = 200 - th; td = 200 - td; }" in body
     assert "Math.Max(1L, (n * th * td + 5000) / 10000)" in body
 
@@ -72,7 +72,7 @@ def test_each_start_scales_from_the_values_as_written(src):
     # the start: levels before its clock is set, and from the base values every time
     start = _body(src, "void StartMode(CMode m) {", 900)
     assert start.index("ApplyLevels(m);") < start.index("m.EndsAt = m.Seconds > 0")
-    lv = _body(src, "void ApplyLevels(CMode m) {", 1400)
+    lv = _body(src, "void ApplyLevels(CMode m) {", 1900)
     assert "m.Seconds = m.Seconds0; m.Complete = m.Complete0; m.BallSave = m.BallSave0; m.MbSave = m.MbSave0;" in lv
     assert "if (!(PadLevels.HcOn || PadLevels.DfOn) || m.HcOff) return;" in lv
     for k, c in (("Seconds", "false"), ("Complete", "true")):
@@ -88,7 +88,7 @@ def test_each_start_scales_from_the_values_as_written(src):
     assert "if (n <= 1 || m.HcOff) return n;" in need and "PadLevels.Scale(n, h, d, true)" in need
     fire = _body(src, "void Fire(CMode m, string why, bool isSwitch = false, bool count = true) {", 900)
     assert "int need = Need(m);" in fire and "m.StartCount" not in fire
-    assert "m.Hits >= Need(m)) Fire(" in _body(src, "public void OnSwitch(int sw) {", 1500)
+    assert "m.Hits >= Need(m)) Fire(" in _body(src, "public void OnSwitch(int sw) {", 2000)
 
 
 def test_title_cfg_then_the_saved_choices(src):
@@ -124,7 +124,7 @@ def test_the_settings_page(src):
         assert line in page, line
     assert '"Player " + (p + 1) + " Handicap"' in src and '"Custom Mode Difficulty"' in src
     assert "try { PadPage.Tick(); }" in _body(src, "public void Frame() {", 450)
-    assert "PadPage.Ready(Title);" in _body(src, "public void Load() {", 9000)
+    assert "PadPage.Ready(Title);" in _body(src, "public void Load() {", 10000)
     # the titles whose glue can stop a switch keep the page's buttons from the game while it is open
     with open(os.path.join(UNITY, "glue_pc.cs"), encoding="utf-8") as f:
         pc = f.read()

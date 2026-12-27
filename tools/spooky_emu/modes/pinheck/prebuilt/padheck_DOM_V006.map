@@ -1,15 +1,15 @@
 
 Discarded input sections
 
- .reginfo       0x00000000       0x18 /tmp/ccSnWgoe.o
+ .reginfo       0x00000000       0x18 /tmp/ccVdT3rZ.o
  .MIPS.abiflags
-                0x00000000       0x18 /tmp/ccSnWgoe.o
- .pdr           0x00000000     0x1be0 /tmp/ccSnWgoe.o
- .comment       0x00000000       0x2c /tmp/ccSnWgoe.o
+                0x00000000       0x18 /tmp/ccVdT3rZ.o
+ .pdr           0x00000000     0x1be0 /tmp/ccVdT3rZ.o
+ .comment       0x00000000       0x2c /tmp/ccVdT3rZ.o
  .note.GNU-stack
-                0x00000000        0x0 /tmp/ccSnWgoe.o
+                0x00000000        0x0 /tmp/ccVdT3rZ.o
  .gnu.attributes
-                0x00000000       0x10 /tmp/ccSnWgoe.o
+                0x00000000       0x10 /tmp/ccVdT3rZ.o
 
 Memory Configuration
 
@@ -48,20 +48,20 @@ Linker script and memory map
                 0xa0002714                        GAME_plunge_power = 0xa0002714
                 0xa0000704                        GAME_hold_status = 0xa0000704
                 0xa0000830                        GAME_cabinet = 0xa0000830
-LOAD /tmp/ccSnWgoe.o
+LOAD /tmp/ccVdT3rZ.o
                 0x9d040000                        . = PAD_FLASH
 
 .head           0x9d040000       0x20
  *(.head)
- .head          0x9d040000       0x20 /tmp/ccSnWgoe.o
+ .head          0x9d040000       0x20 /tmp/ccVdT3rZ.o
                 0x9d040000                PAD_HEAD
 
 .text           0x9d040020     0xf440
  *(.text.entry)
- .text.entry    0x9d040020     0x3050 /tmp/ccSnWgoe.o
+ .text.entry    0x9d040020     0x3050 /tmp/ccVdT3rZ.o
                 0x9d040020                pad_entry
  *(.text .text.*)
- .text          0x9d043070     0xc3f0 /tmp/ccSnWgoe.o
+ .text          0x9d043070     0xc3f0 /tmp/ccVdT3rZ.o
                 0x9d043070                pad_gate
                 0x9d0430dc                pad_mode_read
                 0x9d043108                pc_setjmp
@@ -90,19 +90,19 @@ LOAD /tmp/ccSnWgoe.o
 .rodata         0x9d04f460     0x1da0
  *(.rodata .rodata.*)
  .rodata.str1.4
-                0x9d04f460     0x1aa4 /tmp/ccSnWgoe.o
+                0x9d04f460     0x1aa4 /tmp/ccVdT3rZ.o
                                0x1b24 (size before relaxing)
  *fill*         0x9d050f04        0xc 
- .rodata        0x9d050f10      0x2f0 /tmp/ccSnWgoe.o
+ .rodata        0x9d050f10      0x2f0 /tmp/ccVdT3rZ.o
                 0x9d0511b4                pad_blk_layout
 
 .data           0x9d051200        0x0
  *(.data .data.* .sdata .sdata.*)
- .data          0x9d051200        0x0 /tmp/ccSnWgoe.o
+ .data          0x9d051200        0x0 /tmp/ccVdT3rZ.o
 
 .bss            0x9d051200        0x0
  *(.bss .bss.* .sbss .sbss.* COMMON)
- .bss           0x9d051200        0x0 /tmp/ccSnWgoe.o
+ .bss           0x9d051200        0x0 /tmp/ccVdT3rZ.o
                 0x9d051200                        . = ALIGN (0x100)
                 0x9d051200                        PAD_DATA = .
                 0xa0010000                        PAD_RUN = PAD_RAM_AT
@@ -117,7 +117,7 @@ LOAD /tmp/ccSnWgoe.o
  *(.gnu.*)
  *(.note*)
  *(.eh_frame*)
-OUTPUT(/tmp/tmp.GPGdIa3Kv9/padheck_DOM_V006.elf elf32-tradlittlemips)
+OUTPUT(/tmp/tmp.FOQ0aZ6KhO/padheck_DOM_V006.elf elf32-tradlittlemips)
 
 .mdebug.abi32   0x00000000        0x0
- .mdebug.abi32  0x00000000        0x0 /tmp/ccSnWgoe.o
+ .mdebug.abi32  0x00000000        0x0 /tmp/ccVdT3rZ.o

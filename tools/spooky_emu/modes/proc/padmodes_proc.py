@@ -5249,7 +5249,7 @@ def _runtime_class(base):
 
         def pad_ball_over_cards(self):
             """PAD-2496: the ball's length for the longest ball, and no character list left up."""
-            at, self.ball_at = getattr(self, "ball_at", None), None
+            at, self.ball_at = self.__dict__.get("ball_at"), None
             if at is not None:
                 cards_count("longest_ball", at[0], time.time() - at[1])
 

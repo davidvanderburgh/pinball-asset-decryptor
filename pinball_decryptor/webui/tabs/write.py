@@ -2168,7 +2168,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         if mfr is None or not PC.offered(mfr) or not self.cap("write") or self._is_direct():
             self.set(project_card_cap=False)
             return
-        if not PC.is_stern(mfr):                        # PAD-2482
+        if not PC.has_own(mfr):                        # PAD-2482
             assets = self._info_assets_dir()
             update = PC.where(mfr) == "update"
             why = PC.cannot(mfr, self._write_game)

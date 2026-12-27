@@ -351,7 +351,59 @@ static const struct pr_lrow *prh_levels(int i);
 static int prh_coop(void);
 static int prh_idle(void);
 static int prh_cvd(void);
+
+/* ------------------------------------------------------------------ quiet hours (PAD-2545) */
+/* The sound is turned down where the program hands it over: SDL's own callback fills the buffer, and pq_s16 scales it
+ * after (padquiet_sdl.h). The shaker is a count of milliseconds left that the program's 1 ms interrupt runs down, so holding it is
+ * setting that to 0. Cactus Canyon has no knocker coil (its knocker is a sound); Arabian Nights reads its knocker's coil
+ * number from "hook" each time, where 0 is a machine without one. */
+#define PR_HOST_QUIET
+#define Z5_SHAKER_LEFT 3                 /* in "g_shaker", whole numbers: tick, running, level, ms left, strength */
+#ifdef __aarch64__
+#define Z5_SHAKER_ASKED 540              /* the shaker on the serial board: a request is waiting; its strength */
+#define Z5_SHAKER_STRENGTH 544
+#define Z5_HOOK_KNOCKER 12               /* in "hook": the knocker's coil */
+static volatile uint8_t *z5_hook;
+#endif
+static volatile int32_t *z5_shaker;
+static int (*z5_rtc_diff)(void);         /* seconds the operator's clock is ahead of the board's */
+
+static int prh_clock(int *hh, int *mm)
+{
+    time_t t = time(0) + (z5_rtc_diff ? z5_rtc_diff() : 0);
+    struct tm tm;
+    if (!localtime_r(&t, &tm)) return 0;
+    *hh = tm.tm_hour; *mm = tm.tm_min;
+    return tm.tm_year + 1900;
+}
+static void prh_quiet_edge(int on) { (void)on; }              /* cgr_quiet and cgr_fill read PQ.on themselves */
+static int prh_quiet(void);
+
 #include "padrules.h"
+
+/* every tick, video mode or not */
+static void cgr_quiet(void)
+{
+    pq_tick();
+#ifdef __aarch64__
+    {
+        static uint8_t coil;             /* the knocker's, while it is taken away */
+        if (PQ.on && z5_hook[Z5_HOOK_KNOCKER]) { coil = z5_hook[Z5_HOOK_KNOCKER]; z5_hook[Z5_HOOK_KNOCKER] = 0; }
+        else if (!PQ.on && coil) { z5_hook[Z5_HOOK_KNOCKER] = coil; coil = 0; }
+    }
+#endif
+    if (!PQ.on) return;
+    if (z5_shaker[Z5_SHAKER_LEFT] > 0 && pq_hold(PQ_SHAKER)) z5_shaker[Z5_SHAKER_LEFT] = 0;
+#ifdef __aarch64__
+    {
+        volatile uint8_t *s = (volatile uint8_t *)z5_shaker;
+        if (s[Z5_SHAKER_ASKED] && *(volatile uint16_t *)(s + Z5_SHAKER_STRENGTH) && pq_hold(PQ_SHAKER))
+            s[Z5_SHAKER_ASKED] = 0;          /* a request of no strength is "stop": that one goes out */
+    }
+#endif
+}
+
+#include "padquiet_sdl.h"
 #ifdef __aarch64__
 /* the modes' data, at the end of the program's file: core/padrules.py data_blob() and tools/pedretti_emu/modes write it */
 struct cgr_tail { uint64_t stock, lib_at, lib_len, data_at, data_len; char mark[8]; };
@@ -511,6 +563,7 @@ static void cgr_tick(void)
     }
     last = t;
     cgp_tick(cgr_in_game);
+    cgr_quiet();
 #ifdef __aarch64__
     cgr_recolour();
 #endif
@@ -599,7 +652,16 @@ static int cgr_crtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, 
     return cgr_crtc_real(fd, crtc, fb, x, y, conns, n, mode);
 }
 
-/* the program's jump table entry for the call that shows a frame */
+/* the program opening its sound */
+typedef uint32_t (*cgr_open_fn)(const char *, int, const struct pq_spec *, struct pq_spec *, int);
+static cgr_open_fn cgr_open_real;
+static uint32_t cgr_open(const char *dev, int capture, const struct pq_spec *want, struct pq_spec *got, int allowed)
+{
+    struct pq_spec mine;
+    return cgr_open_real(dev, capture, capture || !cgr_ready ? want : pq_sdl_ours(want, &mine), got, allowed);
+}
+
+/* the program's jump table entries for the call that shows a frame, and the one that opens the sound */
 static int cgr_take_frames(void)
 {
     const Elf64_Phdr *ph = (const Elf64_Phdr *)getauxval(AT_PHDR);
@@ -609,6 +671,7 @@ static int cgr_take_frames(void)
     const Elf64_Sym *sym = 0;
     const char *str = 0;
     uintptr_t base = 0;
+    int found = 0;
     if (!ph) return 0;
     for (i = 0; i < n; i++) if (ph[i].p_type == PT_PHDR) base = (uintptr_t)ph - ph[i].p_vaddr;
     for (i = 0; i < n; i++) if (ph[i].p_type == PT_DYNAMIC) d = (const Elf64_Dyn *)(base + ph[i].p_vaddr);
@@ -622,12 +685,14 @@ static int cgr_take_frames(void)
     }
     cgr_crtc_real = (cgr_crtc_fn)dlsym(RTLD_DEFAULT, "drmModeSetCrtc");
     if (!rel || !sym || !str || !cgr_crtc_real) return 0;
-    for (i = 0; i < size; i++)
-        if (!strcmp(str + sym[ELF64_R_SYM(rel[i].r_info)].st_name, "drmModeSetCrtc")) {
-            *(uintptr_t *)(base + rel[i].r_offset) = (uintptr_t)cgr_crtc;
-            return 1;
-        }
-    return 0;
+    cgr_open_real = (cgr_open_fn)dlsym(RTLD_DEFAULT, "SDL_OpenAudioDevice");
+    for (i = 0; i < size; i++) {
+        const char *name = str + sym[ELF64_R_SYM(rel[i].r_info)].st_name;
+        uintptr_t *slot = (uintptr_t *)(base + rel[i].r_offset);
+        if (cgr_open_real && !strcmp(name, "SDL_OpenAudioDevice")) *slot = (uintptr_t)cgr_open;
+        if (!strcmp(name, "drmModeSetCrtc")) { *slot = (uintptr_t)cgr_crtc; found = 1; }
+    }
+    return found;
 }
 #else
 /* the three pointers side by side in pin's memory: the middle one is always the game's own, the outer two may be
@@ -676,6 +741,14 @@ int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, u
     fb = cgp_frame(fd, fb);
     return real ? real(fd, crtc, fb, x, y, conns, n, mode) : -1;
 }
+
+int SDL_OpenAudio(const struct pq_spec *want, struct pq_spec *got)
+{
+    static int (*real)(const struct pq_spec *, struct pq_spec *);
+    struct pq_spec mine;
+    if (!real) real = (int (*)(const struct pq_spec *, struct pq_spec *))dlsym(RTLD_NEXT, "SDL_OpenAudio");
+    return real ? real(cgr_ready ? pq_sdl_ours(want, &mine) : want, got) : -1;
+}
 #endif
 
 #ifdef __aarch64__
@@ -714,6 +787,9 @@ __attribute__((constructor)) static void cgr_init(void)
          CGR_TAKE(z5_menu, int (*)(void), "z5_need_override") &&
          CGR_TAKE(z5_active, int (*)(int), "sys_switch_active_test") &&
          CGR_TAKE(z5_buffer, uint8_t *(*)(int), "drm_get_buffer") &&
+         CGR_TAKE(z5_hook, volatile uint8_t *, "hook") &&
+         CGR_TAKE(z5_shaker, volatile int32_t *, "g_shaker") &&
+         CGR_TAKE(z5_rtc_diff, int (*)(void), "z5_fram_get_RTC_diff") &&
          cgr_load_data() && cgr_take_frames();
 #else
     if (!(m = cgr_exe(&size))) return;
@@ -733,6 +809,8 @@ __attribute__((constructor)) static void cgr_init(void)
          CGR_TAKE(z5_lpmap, int32_t *, "z5_lp_wms_to_cgc_map") &&
          CGR_TAKE(z5_menu, int (*)(void), "z5_need_override") &&
          CGR_TAKE(z5_errors, int (*)(void), "z5_spi_need_show_errors") &&
+         CGR_TAKE(z5_shaker, volatile int32_t *, "g_shaker") &&
+         CGR_TAKE(z5_rtc_diff, int (*)(void), "z5_fram_get_RTC_diff") &&
          CGR_TAKE(z5_loop_at, uint32_t, "game_gameloop") &&
          CGR_TAKE(z5_flip_at, uint32_t, "game_gameloop_post_flip") &&
          CGR_TAKE(z5_sleep_at, uint32_t, "game_gameloop_post_sleep");

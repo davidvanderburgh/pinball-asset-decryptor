@@ -12,6 +12,7 @@ exact build's (:data:`PLACES`), so the library adds up the program's code and st
   mkaaiwmodes.py port <pinterface> <parts log> <audio folder> [--examples]
   mkaaiwmodes.py check <mode dir>
   mkaaiwmodes.py library <mode dir> <out .so>
+  mkaaiwmodes.py zone <mode dir>
 """
 import argparse
 import hashlib
@@ -31,6 +32,7 @@ HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "dp", "padrules_aaiw
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
 TRACE_H = os.path.join(os.path.dirname(HOST_C), "aaiw_trace.h")
 WORDS_H = os.path.join(os.path.dirname(HOST_C), "aaiw_captions.h")
+QUIET_H = os.path.join(REPO, "tools", "padvm", "padquiet_sdl.h")
 LABEL, GAME, MAKER = "AAIW", "Alice's Adventures in Wonderland", "Dutch Pinball"
 VERSIONS = ("1.05",)
 #: where a project keeps the machine's own program and start script (plugins/dp/aaiw.py puts them there)
@@ -44,6 +46,8 @@ WORDS = struct.Struct("<2Q8s")
 WORDS_MARK = b"PADCAPTN"
 START = b"./pinterface >>"
 PRELOAD = b"LD_PRELOAD=/opt/" + ON_CARD.encode() + b" "
+#: PAD-2545: the card has no time zone, so with quiet hours the start line carries this computer's
+OURS = re.compile(rb"(?:TZ='[^'\n]*' )?" + re.escape(PRELOAD))
 
 #: 1.05's places in the program, as the library's title file names them
 PLACES = {
@@ -128,13 +132,23 @@ def check_program(path, port):
                       % " or ".join(port["versions"]))
 
 
-def run_sh(raw, modes=True):
-    """The machine's start script *raw* with the library on the lines that start the game; without *modes*, the stock
-    script again."""
-    stock = raw.replace(PRELOAD, b"")
+def zone(mode_dir):
+    """This computer's time zone for the start line when the modes in *mode_dir* ask for quiet hours, else ""."""
+    r, port = rules(), load_port()
+    modes, _ = check_modes(mode_dir, port)
+    if not modes or not r.quiet_values(modes[0].get("_title") or {}, port)[0]:
+        return ""
+    return _load("pad_clock_zone", os.path.join(REPO, "pinball_decryptor", "core", "clock_zone.py")).posix_zone()
+
+
+def run_sh(raw, modes=True, tz=""):
+    """The machine's start script *raw* with the library on the lines that start the game, and the time zone *tz*
+    (:func:`zone`); without *modes*, the stock script again."""
+    stock = OURS.sub(b"", raw)
     if stock.count(START) != 2:
         raise Refused("the machine's start script is not the one PAD knows")
-    return stock.replace(START, PRELOAD + START) if modes else stock
+    ours = (b"TZ='%s' " % tz.encode("ascii") if tz else b"") + PRELOAD
+    return stock.replace(START, ours + START) if modes else stock
 
 
 # ============================================================================ the port
@@ -230,7 +244,7 @@ def load_port(label_or_path=LABEL):
 
 
 def runtime_files(port=None):
-    return (CORE_H, HOST_C, TRACE_H, WORDS_H)
+    return (CORE_H, QUIET_H, HOST_C, TRACE_H, WORDS_H)
 
 
 def title_h(port=None):
@@ -239,6 +253,7 @@ def title_h(port=None):
             ("LAMPS", NLAMPS), ("NSW", NSWITCHES), ("SET_BALLS", "0x%x" % SET_BALLS),
             ("COILS", ", ".join("0x%x" % v[0] for v in COILS.values())),
             ("KICKS", ", ".join('{%d, "%s"}' % k for k in KICKS.items())),
+            ("QUIET_COILS", ", ".join("0x%x" % COILS[k][0] for k in ("knocker", "shaker"))),
             ("FONT", '"/opt/assets/alice/fonts/text.ttf"'), ("VERSION", '"%s"' % VERSIONS[-1])]
     return "/* %s %s: written by mkaaiwmodes.py (PAD-2516) */\n%s\n#define AAIW_SOUNDS \\\n%s\n" % (
         GAME, port["version"], "\n".join("#define AAIW_%s %s" % r for r in rows),
@@ -377,6 +392,7 @@ def main(argv=None):
     p.add_argument("--examples", action="store_true")
     c = sub.add_parser("check")
     c.add_argument("mode_dir")
+    sub.add_parser("zone").add_argument("mode_dir")
     e = sub.add_parser("library")
     e.add_argument("mode_dir")
     e.add_argument("out")
@@ -400,6 +416,8 @@ def main(argv=None):
             for pr in problems:
                 print("  " + pr)
             return 1 if problems else 0
+        elif a.cmd == "zone":
+            print(zone(a.mode_dir))
         else:
             lib = None
             if a.lib:

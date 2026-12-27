@@ -97,9 +97,13 @@ def browser():
     pw.stop()
 
 
+class _Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 128                            # a page asks for 40 files at once; Windows refuses what the usual 5 can't hold
+
+
 @pytest.fixture(scope="module")
 def files():
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Files, directory=WEBUI))
+    srv = _Server(("127.0.0.1", 0), functools.partial(_Files, directory=WEBUI))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield "http://127.0.0.1:%d/" % srv.server_port
     srv.shutdown()

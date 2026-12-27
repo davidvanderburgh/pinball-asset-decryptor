@@ -186,7 +186,89 @@ static const struct pr_lrow *prh_levels(int i);
 static int prh_coop(void);
 static int prh_idle(void);
 static int prh_cvd(void);
+
+/* ------------------------------------------------------------------ quiet hours (PAD-2545) */
+/* The program gives the operator's time of day itself. The knocker is coil 7 on all three games: its bit is taken out of
+ * the board's coil bytes before they are sent. The newer Medieval Madness board has a knocker and a shaker of its own in
+ * the backbox, and two routines that say each is to run; the shaker of the others is a count set by one routine. Those
+ * routines are turned to ours, which ask pq_hold first. */
+#define PR_HOST_QUIET
+#define CGR_KNOCKER 7
+static int (*cgr_time)(void *);          /* year, then a byte each: month, day, weekday, hour, minute */
+static int prh_clock(int *hh, int *mm)
+{
+    uint8_t t[16] = {0};
+    if (!cgr_time) return 0;
+    cgr_time(t);
+    *hh = t[5]; *mm = t[6];
+    return t[0] | t[1] << 8;
+}
+static void prh_quiet_edge(int on) { (void)on; }              /* cgr_hush and the sound read PQ.on themselves */
+static int prh_quiet(void);
+
 #include "padrules.h"
+#include "padquiet_sdl.h"
+
+static int (*cgr_box_knock_was)(void), (*cgr_box_shake_was)(void);
+static void (*cgr_shake_was)(int);
+static int cgr_box_knock(void) { int on = cgr_box_knock_was(); return on && pq_hold(PQ_KNOCKER) ? 0 : on; }
+static int cgr_box_shake(void) { int on = cgr_box_shake_was(); return on && pq_hold(PQ_SHAKER) ? 0 : on; }
+static void cgr_shake(int ms) { cgr_shake_was(ms > 0 && pq_hold(PQ_SHAKER) ? 0 : ms); }
+
+/* Turn the routine *name* to *ours*; the copy of it that still works, or 0. It is Thumb code of *len* bytes, its numbers
+ * included, that reaches nothing outside itself by distance: a copy on the same 4 byte step runs just as well. */
+static void *cgr_turn(const char *name, const void *ours, size_t len)
+{
+    static uint8_t *room;
+    static size_t used;
+    uint32_t at = cgr_sym(name) & ~1u, page = 4096;
+    uint8_t *copy;
+    uint32_t jump[2] = {0xf000f8df, (uint32_t)(uintptr_t)ours};      /* ldr.w pc, [pc, #0] */
+    if (!at || at & 3) return 0;
+    if (!room) {
+        room = mmap(0, page, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (room == MAP_FAILED) { room = 0; return 0; }
+    }
+    if (used + len > page ||
+        mprotect((void *)(uintptr_t)(at & ~(page - 1)), page * 2, PROT_READ | PROT_WRITE | PROT_EXEC)) return 0;
+    copy = room + used;
+    used += (len + 7) & ~(size_t)7;
+    memcpy(copy, (const void *)(uintptr_t)at, len);
+    memcpy((void *)(uintptr_t)at, jump, sizeof jump);
+    __builtin___clear_cache((char *)copy, (char *)copy + len);
+    __builtin___clear_cache((char *)(uintptr_t)at, (char *)(uintptr_t)at + sizeof jump);
+    return copy + 1;
+}
+
+/* before the coils are sent, every pass */
+static void cgr_hush(void)
+{
+    static int was;
+    if (!PQ.on) { was = 0; return; }
+    if (cgr_io[9 + ((CGR_KNOCKER - 1) >> 3)] & 1u << ((CGR_KNOCKER - 1) & 7)) {
+        pq_hold(PQ_KNOCKER);
+        cgr_bit(9 + ((CGR_KNOCKER - 1) >> 3), (CGR_KNOCKER - 1) & 7, 0);
+    }
+    if (!was && cgr_shake_was) cgr_shake_was(0);              /* one that was already shaking */
+    was = 1;
+}
+
+int SDL_OpenAudio(const struct pq_spec *want, struct pq_spec *got)
+{
+    static int (*real)(const struct pq_spec *, struct pq_spec *);
+    struct pq_spec mine;
+    if (!real) real = (int (*)(const struct pq_spec *, struct pq_spec *))dlsym(RTLD_NEXT, "SDL_OpenAudio");
+    return real ? real(cgr_ready ? pq_sdl_ours(want, &mine) : want, got) : -1;
+}
+int Mix_OpenAudio(int freq, uint16_t format, int ch, int chunk)
+{
+    static int (*real)(int, uint16_t, int, int);
+    int r;
+    if (!real) real = (int (*)(int, uint16_t, int, int))dlsym(RTLD_NEXT, "Mix_OpenAudio");
+    r = real ? real(freq, format, ch, chunk) : -1;
+    if (!r && cgr_ready) pq_mix_opened();
+    return r;
+}
 #include "padrules_data.h"
 
 /* ------------------------------------------------------------------ the settings page -- */
@@ -272,6 +354,7 @@ static void cgr_tick(void)
         cgr_sw_was[lin] = (uint8_t)c;
     }
     cgp_tick(cgr_in_game);
+    pq_tick();
     pr_tick();
     cgr_outputs(now);
 }
@@ -292,6 +375,7 @@ int gettimeofday(struct timeval *tv, void *tz)
             cgr_tick();
             __sync_lock_release(&busy);
         }
+        if (tid == cgr_tid) cgr_hush();
     }
     return r;
 }
@@ -323,6 +407,12 @@ __attribute__((constructor)) static void cgr_init(void)
         snprintf(line, sizeof line, "%s: this program is not the remake the modes were built for: they stay off", CGR_SLUG);
         cgr_log(line);
         return;
+    }
+    cgr_time = (int (*)(void *))(uintptr_t)cgr_sym("emu_get_host_current_time");
+    if (PR_DATA.quiet) {
+        *(void **)&cgr_shake_was = cgr_turn("samio_shaker_set", (const void *)cgr_shake, 36);
+        *(void **)&cgr_box_knock_was = cgr_turn("sam_backbox_knocker_check", (const void *)cgr_box_knock, 16);
+        *(void **)&cgr_box_shake_was = cgr_turn("sam_backbox_shaker_check", (const void *)cgr_box_shake, 16);
     }
     cgr_ready = 1;
 }

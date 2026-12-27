@@ -502,7 +502,9 @@ def ensure(progress=None, cancel=None, log=None):
         raise
     except RuntimeError as e:
         raise MakeError(str(e)) from e
-    return Files(program, *(payloads.cache_path(p) for p in _rows(how)), card)
+    # whole paths: the program runs in a folder of its own
+    return Files(*(os.path.abspath(p) for p in (
+        program, *(payloads.cache_path(p) for p in _rows(how)))), card)
 
 
 # ----------------------------------------------------------------- the painting
@@ -517,7 +519,19 @@ def _env(card=None):
     return env
 
 
-def _command(files, description, size, seed, out):
+#: What a half-made picture is written to, numbered from 0, and how long its
+#: longer side is made for the window (the program writes an eighth).
+STEP, STEP_SIDE = "step-%03d.png", 640
+
+
+def _command(files, description, size, seed, out, steps=False):
+    """*steps*: also write each step's picture, as :data:`STEP`.  "proj" is a
+    sum the processor does on what the painter already hands over; "vae" and
+    "tae" would run another model on the card for every step.  "noisy" is the
+    picture as it stands, without it each step is a guess at the end.  Over
+    the card's eight steps the first comes out of the noise bit by bit, and
+    the guess hardly changes after the second.  Over the processor's four the
+    first is noise to the last, and it is the guess that forms."""
     how = CARD if files.card else PROCESSOR
     # <...> would load an add-on file, and a dash first would be an option
     text = re.sub(r"[<>]", " ", description).strip().lstrip("-").strip()
@@ -527,6 +541,10 @@ def _command(files, description, size, seed, out):
            "--attn-type", "off,diffusion=flash",
            "-W", str(size[0]), "-H", str(size[1]), "-s", str(seed),
            "-p", text or "picture", "-v", "-o", out]
+    if steps:
+        cmd += ["--preview", "proj", "--preview-path", STEP]
+        if files.card:
+            cmd.append("--preview-noisy")
     if files.card is None:
         return cmd + ["--backend", "cpu", "-t", str(stem_split._threads())]
     dev = files.card[0]
@@ -561,19 +579,59 @@ def _share(line, steps, was):
     return was
 
 
-def _paint(files, description, size, seed, out, moved, cancel):
-    """One picture into the file *out*.  *moved* gets its share done."""
+def _whole(path):
+    """Whether the PNG at *path* is written to its end."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(-8, os.SEEK_END)
+            return f.read() == b"IEND\xaeB`\x82"
+    except OSError:                                 # not there, or just begun
+        return False
+
+
+def _steps_in(folder, count, on_step):
+    """A function that hands the newest step picture written since it was
+    last called to ``on_step(k, path)``.  The program says a step is done
+    before it writes the picture, so only the file itself tells."""
+    after = 0
+
+    def _look():
+        nonlocal after
+        try:
+            for k in reversed(range(after, count)):
+                path = os.path.join(folder, STEP % k)
+                if _whole(path):
+                    after = k + 1
+                    on_step(k, path)
+                    return
+        except Exception:                           # noqa: BLE001
+            after = count           # only something to look at: go without
+    return _look
+
+
+def _paint(files, description, size, seed, out, moved, cancel, on_step=None):
+    """One picture into the file *out*.  *moved* gets its share done, and
+    ``on_step(k, path)`` the rough picture after each step, all of them
+    before this returns."""
     steps = (CARD if files.card else PROCESSOR).steps
+    look = folder = None
+    if on_step:
+        folder = os.path.splitext(out)[0] + "-steps"
+        try:
+            os.makedirs(folder, exist_ok=True)
+            look = _steps_in(folder, steps, on_step)
+        except OSError:
+            folder = None
     flags = 0
     if sys.platform == "win32":
         flags = (subprocess.CREATE_NO_WINDOW
                  | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
     try:
         proc = subprocess.Popen(
-            _command(files, description, size, seed, out),
+            _command(files, description, size, seed, out, bool(look)),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, env=_env(files.card),
-            creationflags=flags)
+            creationflags=flags, cwd=folder)
     except OSError as e:
         raise MakeError("The picture maker did not start: %s" % e) from e
     atexit.register(proc.kill)                      # it goes when PAD goes
@@ -586,13 +644,18 @@ def _paint(files, description, size, seed, out, moved, cancel):
             if files.card and time.monotonic() - heard[0] > PATIENCE:
                 hung.append(True)
                 break
+            if look:
+                look()
         else:
+            if look:
+                look()
             return
         try:
             proc.kill()
         except OSError:
             pass
-    threading.Thread(target=_watch, daemon=True).start()
+    watcher = threading.Thread(target=_watch, daemon=True)
+    watcher.start()
     said, share = collections.deque(maxlen=60), 0
     try:
         for line in _lines(proc.stdout):
@@ -610,6 +673,9 @@ def _paint(files, description, size, seed, out, moved, cancel):
             proc.wait()
         proc.stdout.close()
         atexit.unregister(proc.kill)
+        watcher.join()                  # no step comes after its picture
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
     if cancel and cancel():
         raise Cancelled()
     text = b"\n".join(said).decode("utf-8", "replace")
@@ -674,12 +740,13 @@ def _on_card(paint, out, cancel):
 
 
 def make(description, size, folder, files, seed, count=None, outline=None,
-         on_picture=None, progress=None, cancel=None):
+         on_picture=None, progress=None, cancel=None, on_step=None):
     """Paint *count* pictures of *description* for a slot of *size* ``(w,
     h)`` into *folder*.  ``on_picture(n, path, cut path or None)`` comes as
     each is done: the picture, and with *outline* (the original's file) the
-    same see-through where that is.  ``progress(share, seconds left or
-    None)``."""
+    same see-through where that is.  ``on_step(n, k, path, cut path or
+    None)`` shows picture *n* forming: rough and small, in the same shape.
+    ``progress(share, seconds left or None)``."""
     from PIL import Image
 
     from .image import open_picture
@@ -692,8 +759,11 @@ def make(description, size, folder, files, seed, count=None, outline=None,
     if outline:
         with open_picture(outline) as im:
             shape = im.convert("RGBA")
+    folder = os.path.abspath(folder)
     how = CARD if files.card else PROCESSOR
     count = count or how.count
+    less = min(1, STEP_SIDE / max(size))
+    small = [max(1, round(v * less)) for v in size]
     paint_size, began = plan_size(*size, how), time.monotonic()
     if progress:
         progress(0, None)
@@ -707,9 +777,19 @@ def make(description, size, folder, files, seed, count=None, outline=None,
                 left = (time.monotonic() - began) / at * (1 - at)
                 progress(at, left if n or share > 0.3 else None)
 
+        def _step(k, path, n=n):
+            to = os.path.join(folder, "forming-%d-%d" % (n + 1, k + 1))
+            cut = None
+            with Image.open(path) as im:
+                fit(im, *small).save(to + ".png")
+                if shape is not None:
+                    cut = to + "-cut.png"
+                    fit(im, *small, outline=shape).save(cut)
+            on_step(n, k, to + ".png", cut)
+
         def _go(n=n, out=out):
             _paint(files, description, paint_size, (seed + n) % (1 << 31), out,
-                   _moved, cancel)
+                   _moved, cancel, _step if on_step else None)
         if files.card:
             _on_card(_go, out, cancel)
         else:

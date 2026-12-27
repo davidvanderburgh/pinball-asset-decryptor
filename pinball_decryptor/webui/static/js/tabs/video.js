@@ -1690,7 +1690,7 @@ export default function VideoTab() {
     ${best.open ? html`<${BestWindow} b=${best} w=${s.words || {}} />` : null}
     ${s.cutout && s.cutout.open ? html`<${CutoutModal} c=${s.cutout} ns="video" />` : null}
     ${s.film_draft && s.film_draft.open ? html`<${FilmDraftModal} d=${s.film_draft} rows=${s.fd_rows} songs=${s.fd_songs} left=${s.fd_left} keep=${s.fd_keep || {}}
-      files=${s.fd_files} proxyFormat=${proxyFormat} />` : null}
+      files=${s.fd_files} strip=${s.fd_strip} proxyFormat=${proxyFormat} />` : null}
     ${s.clip_cut ? html`<${ClipCutModal} key=${s.clip_cut.rel} v=${s.clip_cut} plays=${enginePlays} proxyFormat=${proxyFormat} />` : null}
   </div>`);
 }

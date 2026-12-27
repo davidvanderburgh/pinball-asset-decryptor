@@ -92,6 +92,9 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     python3 "$(dirname "$0")/modes/mkaaiwmodes.py" library "$PADMODES_DIR" "$R/opt/pad_rules.so" \
         --none ${PADMODES_LIB:+--lib "$PADMODES_LIB"} || exit 3
     chmod 755 "$R/opt/pad_rules.so"
+    # PAD-2545: quiet hours go by this computer's time zone, as on the machine's start line.
+    _tz="$(python3 "$(dirname "$0")/modes/mkaaiwmodes.py" zone "$PADMODES_DIR")"
+    [ -n "$_tz" ] && ZONE_ENV="TZ=$_tz"
 fi
 # PAD-2543: a replay's clock, its files where the game sees them, and the number the replayed game's luck comes from.
 . "$DP_TOOLS/../replay/clock.sh"
@@ -180,7 +183,7 @@ fi
 setsid -f chroot --userspec="$U:$GID" "$R" /usr/bin/env -i \
     HOME=/opt PATH=/usr/bin:/bin:/usr/sbin:/sbin DISPLAY="$DISP" $AUDIO_ENV $WIN_ENV \
     DPEMU_FIFO=/tmp/pad_input DPEMU_LOG=/opt/.pad/rig.log DPEMU_LABEL="${PAD_LABEL:-PAD}" \
-    AAIW_CLOSED="$CLOSED" PAD_CLOCK_PRE="$CLOCK_PRE" $CLOCK_ENV ${SEED:+PAD_REPLAY_SEED=$SEED} \
+    AAIW_CLOSED="$CLOSED" PAD_CLOCK_PRE="$CLOCK_PRE" $CLOCK_ENV ${SEED:+PAD_REPLAY_SEED=$SEED} ${ZONE_ENV:+"$ZONE_ENV"} \
     ${PAD_TRACE_SCORES:+PAD_TRACE_SCORES=$PAD_TRACE_SCORES} \
     /bin/sh -c 'cd /opt && if [ -f pad_rules.so ]; then LD_PRELOAD=${PAD_CLOCK_PRE}/opt/pad_rules.so ./pinterface; else ./pinterface; fi; echo "exit: $?" >> /opt/.pad/rig.log' \
     < /dev/null > "$DP_RIG/game.out" 2>&1

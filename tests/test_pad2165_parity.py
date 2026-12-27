@@ -52,10 +52,11 @@ class ParityMatrixTest(unittest.TestCase):
         self.assertEqual(self.rows["Replace Audio"]["WPC"], "")  # could apply: a gap
 
     def test_a_port_ticket_shows_in_its_cells(self):
-        with mock.patch.dict(parity.PORTS, {"Quiet hours": [("PAD-1", ["Spike 1"])]}):
+        row, platform = next((r, p) for r, p, ticket in parity.gaps(self.m) if not ticket)     # any gap of today's
+        with mock.patch.dict(parity.PORTS, {row: [("PAD-1", [platform])]}):
             m = parity.matrix()
-        self.assertEqual({r["row"]: r["cells"] for r in m["rows"]}["Quiet hours"]["Spike 1"], "PAD-1")
-        self.assertIn(("Quiet hours", "Spike 1", "PAD-1"), parity.gaps(m))
+        self.assertEqual({r["row"]: r["cells"] for r in m["rows"]}[row][platform], "PAD-1")
+        self.assertIn((row, platform, "PAD-1"), parity.gaps(m))
 
     def test_a_shipped_port_turns_its_cells_on(self):
         """A PORTS entry never hides a cell the code already has."""
@@ -108,7 +109,7 @@ EXPECTED = {
     "Copy an update to a USB stick": "SAM,AP,BoF,DP,JJP,Pedretti,PB,Spooky",
     "Keep the unpacked game between builds": "JJP,BoF",       # PAD-2409
     "Keep decoded sounds for the next extract": "Spike 2,SAM",       # PAD-2390
-    "Project on the card": _S23 + ",AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky",
+    "Project on the card": _S23 + ",Spike 1,AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky",
     "Modes in a mod pack": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 1," + _S23,       # PAD-2363
     "Transfer to a new version": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,SAM,Spike 1," + _S23,       # PAD-2364
     "Fast multi-boot build and update": "AP,BoF,CGC,DP,JJP,PB,Spooky,Spike 1," + _S23,       # PAD-2408, PAD-2454, PAD-2524

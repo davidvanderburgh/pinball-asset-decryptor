@@ -1,6 +1,6 @@
 """Quiet hours: between a start and an end time the machine plays no louder than a night volume, with the knocker and
 the shaker off (PAD-2339 Stern Spike 2, PAD-2415 Spike 3, PAD-2488 JJP, Spooky, Pinball Brothers, Barrels of Fun,
-American Pinball, Dutch Pinball).
+American Pinball, Dutch Pinball, PAD-2545 Stern Spike 1, Chicago Gaming, Pedretti).
 
 This module is the setting itself, for any maker: the two times and the volume a project keeps, and what they mean. A
 plugin puts them on its machines (Stern: ``plugins/stern/quiet_hours.py``). The other makers keep it as title.cfg's
@@ -14,16 +14,15 @@ VOLUME_MAX = 63
 DEFAULT_VOLUME = 10
 
 #: makers whose mode runtime keeps the quiet hours from title.cfg's ``quiet_hours`` (the mode-file format)
-MODE_FILE_MAKERS = ("jjp", "spooky", "pb", "bof", "ap", "dp")
+MODE_FILE_MAKERS = ("jjp", "spooky", "pb", "bof", "ap", "dp", "cgc", "pedretti")
 
 
 def offered(mfr):
     """Whether *mfr*'s current platform can have quiet hours."""
     key = getattr(mfr, "key", "") if mfr is not None else ""
     if key == "stern":      # parity: dispatch, Stern goes by its era
-        # parity: Spike 1's mode runtime has no volume cap
-        return getattr(mfr, "_era", "") in ("spike2", "spike3")
-    # parity: Chicago Gaming's and Pedretti's mode runtime (tools/padvm/padrules.h) has no volume cap
+        # parity: the rest are Stern's Whitestar and SAM games, whose boards PAD puts no code of its own on
+        return getattr(mfr, "_era", "") in ("spike1", "spike2", "spike3")
     return key in MODE_FILE_MAKERS
 
 

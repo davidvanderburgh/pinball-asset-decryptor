@@ -10,6 +10,9 @@ Keys of the ``video`` namespace:
 - ``fd_rows``, ``fd_songs``: the proposals; ``fd_left``: the slots without one, and why
 - ``fd_keep``: ``{row: "keep" / "drop"}``; a row is a clip's slot, or "song:" and a sound's
 - ``fd_files``: ``{row: small clip or song to play}``, "" when it could not be made
+- ``fd_strip``: PAD-2562, the movie as a strip of film, or None.  ``tiles``: frames along it, None until made.
+  ``scenes``: the pieces it is cut into, one for each of the first rows; they fly to their rows once and are gone
+  (``draft_landed``).  ``pics``: ``{row: its scene's picture}``, shown until the row has its small clip
 
 The draft goes on when the window is closed, and what was decided is kept in the project folder.
 """
@@ -32,6 +35,8 @@ PREVIEWERS = 4                  # small clips made at once
 CUTTERS = 3                     # full ones
 TELL = 0.7                      # seconds between two lots of news for the page
 QUALITY = 16                    # x264's crf of a full cut: no loss to see, a third of the size of crf 10
+SCENES = 12                     # rows a scene of the strip flies to, at most: they are the ones in view
+STRIP_WAIT = 3.0                # seconds the draft may wait for the strip's pictures when all else is done
 SCENE_AROUND = 30.0             # seconds of film before and after the part in "Change"
 KEEP, DROP = "keep", "drop"
 
@@ -92,7 +97,7 @@ class FilmDraftMixin:
         if d is None:
             return
         d.stop.set()
-        self.set(film_draft=None, fd_rows=[], fd_songs=[], fd_left=[], fd_keep={}, fd_files={})
+        self.set(film_draft=None, fd_rows=[], fd_songs=[], fd_left=[], fd_keep={}, fd_files={}, fd_strip=None)
 
     def _fd_post(self, d, run, fn, *args):
         """Run *fn* on the loop if the draft *d* is still on its start number *run*."""
@@ -117,7 +122,7 @@ class FilmDraftMixin:
             return True
         d = self._fd = _Draft(self._cc_project())
         d.fmt = "webm" if fmt == "webm" else "mp4"
-        self.set(film_draft=self._fd_blank(), fd_rows=[], fd_songs=[], fd_left=[], fd_keep={}, fd_files={})
+        self.set(film_draft=self._fd_blank(), fd_rows=[], fd_songs=[], fd_left=[], fd_keep={}, fd_files={}, fd_strip=None)
         kept = film_draft.load_draft(d.project)
         if kept:
             self._fd_restore(d, kept)
@@ -212,7 +217,7 @@ class FilmDraftMixin:
         if d.film_path and not slots and not d.songs:
             return "Every clip has a replacement already. Tick the box to draft those too."
         self._fd_show(step="work", pct=0, text="Getting ready…", error="", note="", redo=bool(redo))
-        self.set(fd_rows=[], fd_songs=[], fd_left=[], fd_keep={}, fd_files={})
+        self.set(fd_rows=[], fd_songs=[], fd_left=[], fd_keep={}, fd_files={}, fd_strip=None)
         with d.lock:
             d.todo, d.news, d.rows, d.tunes = [], {}, {}, {}
         threading.Thread(target=self._fd_work, args=(d, d.run, d.stop, slots, left, bool(redo)), daemon=True,
@@ -231,6 +236,7 @@ class FilmDraftMixin:
         d.halt()
         if step == "work":
             self._fd_show(step="pick", pct=0, text="")
+            self.set(fd_strip=None)
         else:
             self._fd_show(step="review", pct=0, text="", note="Stopped. Nothing was changed.")
             self._fd_makers(d)
@@ -266,14 +272,15 @@ class FilmDraftMixin:
                 said[:] = [now, text]
                 self._fd_post(d, run, lambda: self._fd_show(pct=round(100 * part), text=text))
         try:
-            film, clips, got = None, [], {}
+            film, clips, got, strip = None, [], {}, None
             if d.film_path:
-                film, clips, got = self._fd_clips(d, stop, slots, left, lambda v, t: tell(v * (0.9 if both else 1.0), t))
+                film, clips, got, strip = self._fd_clips(
+                    d, run, stop, slots, left, lambda v, t: tell(v * (0.9 if both else 1.0), t))
             tunes, songs = [], {}
             if d.songs:
                 tunes, songs = self._fd_tunes(d, stop, redo, left, lambda v, t: tell(0.9 + v * 0.1 if both else v, t))
             film_draft.trim_cache()
-            self._fd_post(d, run, self._fd_ready, d, film, clips, got, tunes, songs, left)
+            self._fd_post(d, run, self._fd_ready, d, film, clips, got, tunes, songs, left, strip)
         except (film_draft.Cancelled, picture_search.Cancelled):
             pass
         except Exception as e:                                  # noqa: BLE001
@@ -281,11 +288,14 @@ class FilmDraftMixin:
             if not isinstance(e, (film_draft.DraftError, picture_search.SearchError)):
                 self.ctx.loop.post(self.log, "Draft from a movie failed: %r" % e, "error")
                 why = "The draft could not be made: " + why
-            self._fd_post(d, run, lambda: self._fd_show(
-                step="pick", pct=0, text="", error=why, open=True))
 
-    def _fd_clips(self, d, stop, slots, left, tell):
-        """``(film, clips, proposals)``; the clips that cannot have one go on *left*."""
+            def failed():
+                self._fd_show(step="pick", pct=0, text="", error=why, open=True)
+                self.set(fd_strip=None)
+            self._fd_post(d, run, failed)
+
+    def _fd_clips(self, d, run, stop, slots, left, tell):
+        """``(film, clips, proposals, strip)``; the clips that cannot have one go on *left*."""
         def fetched(done, total):
             if total > 1:
                 tell(0.0, "Downloading the picture model: %d of %d MB" % (done // 1000000, total // 1000000))
@@ -308,13 +318,55 @@ class FilmDraftMixin:
                     more[rel] = bool(info.has_audio)
         if stop.is_set():
             raise film_draft.Cancelled()
+        tiles, taking = [None] * film_draft.TILES, []
+
+        def opened(*about):
+            taking.append(threading.Thread(target=self._fd_tiles, args=(d, run, stop, tiles) + about, daemon=True,
+                                           name="pad-draft-strip"))
+            taking[0].start()
         film = film_draft.look(d.film_path, clips, files, stop.is_set, lambda a, b: tell(
-            0.92 * (0.8 * a + 0.2 * b), "Reading the movie and the game's clips…"))
+            0.92 * (0.8 * a + 0.2 * b), "Reading the movie and the game's clips…"), opened)
         left += [[c.rel, c.why] for c in clips if c.why]
         got = film_draft.propose(film, clips, stop.is_set, lambda v: tell(0.92 + 0.08 * v, "Matching the clips…"))
         for c in clips:
             c.sound = more[c.rel]
-        return film, clips, got
+        return film, clips, got, self._fd_scenes(film, clips, got, stop, tiles, taking)
+
+    def _fd_tiles(self, d, run, stop, tiles, seconds, size, box, hdr):
+        """Put frames along the movie in *tiles*, and show each as it is ready.  The draft does without what fails."""
+        def show():
+            if (self.get("film_draft") or {}).get("step") == "work":
+                self.set(fd_strip={"tiles": list(tiles), "scenes": [], "pics": {}})
+
+        def made(i, path):
+            tiles[i] = path
+            self._fd_post(d, run, show)
+        try:
+            film_draft.frames(d.film_path, [(t, box) for t in film_draft.tile_times(seconds)], size, hdr, stop.is_set,
+                              made, exact=False)
+        except Exception:                                       # noqa: BLE001 - only the picture of the draft
+            pass
+
+    @staticmethod
+    def _fd_scenes(film, clips, got, stop, tiles, taking):
+        """The ``fd_strip`` of the finished draft, or None: the scenes of the first rows, each with its picture."""
+        rows = [c for c in clips if c.rel in got][:SCENES]
+        ends = time.monotonic() + STRIP_WAIT
+
+        def halted():
+            return stop.is_set() or time.monotonic() > ends
+        try:
+            made = film_draft.frames(film.path, [(got[c.rel]["start"], film.box_for(c.size)) for c in rows], film.size,
+                                     film.hdr, halted)
+            pics = {c.rel: path for c, path in zip(rows, made) if path}
+            for t in taking:
+                t.join(max(0.0, ends - time.monotonic()))
+            scenes = film_draft.scenes(film, [(rel, got[rel]["start"]) for rel in pics])
+        except Exception:                                       # noqa: BLE001 - only the picture of the draft
+            return None
+        if stop.is_set():
+            raise film_draft.Cancelled()
+        return {"tiles": list(tiles), "scenes": scenes, "pics": pics} if scenes else None
 
     def _fd_tunes(self, d, stop, redo, left, tell):
         """``(slots, proposals)`` of the game's music."""
@@ -386,7 +438,7 @@ class FilmDraftMixin:
             stop.wait(0.5)
         raise film_draft.Cancelled()
 
-    def _fd_ready(self, d, film, clips, got, tunes, songs, left):
+    def _fd_ready(self, d, film, clips, got, tunes, songs, left, strip=None):
         d.film = film
         if film is not None:
             self._fd_show(film={"name": os.path.basename(film.path), "path": film.path, "seconds": film.seconds})
@@ -404,7 +456,7 @@ class FilmDraftMixin:
             stock = (audio._stock_path(rel) or (slot.abs_path if slot else "")) if audio is not None else ""
             d.tunes[SONG + rel] = {**row, "n": 0, "stock": stock, "seconds": at[rel].seconds, "others":
                                    [[row["song"], row["start"], row["end"], row["like"]]] + row["others"]}
-        self.set(fd_left=left)
+        self.set(fd_left=left, fd_strip=strip)
         self._fd_review(d, {})
         self._fd_keep_draft(d)
         n = len(d.rows)
@@ -561,6 +613,9 @@ class FilmDraftMixin:
             d.todo.insert(0, key)
             d.first = [key] + [k for k in d.first if k != key]
         self.set(fd_files=files)
+        strip = self.get("fd_strip")
+        if strip and key in strip["pics"]:                      # the picture of the other proposal
+            self.set(fd_strip={**strip, "pics": {k: v for k, v in strip["pics"].items() if k != key}})
         self._fd_publish(d, "songs" if key.startswith(SONG) else "rows")
         self._fd_makers(d)
         self._fd_later(d)
@@ -572,6 +627,14 @@ class FilmDraftMixin:
         if d is not None and isinstance(keys, list):
             with d.lock:
                 d.first = [k for k in keys if isinstance(k, str)][:200]
+        return True
+
+    @rpc
+    def draft_landed(self):
+        """The scenes are in their rows: they do not fly again."""
+        strip = self._fd_there() is not None and self.get("fd_strip")
+        if strip and strip["scenes"]:
+            self.set(fd_strip={**strip, "tiles": [], "scenes": []})
         return True
 
     @rpc

@@ -32,6 +32,8 @@ CACHE_BYTES = 1500 << 20        # previews and films' numbers kept on this PC
 CACHE_AGE = 30 * 86400
 PREVIEW = (480, 270)            # pixels a small clip fits in
 SCENE = (640, 360)              # and one the user cuts from
+STILL = (240, 180)              # and one frame of the film, for its strip
+TILES = 14                      # frames in the strip
 DRAFT_FILE = ".film_draft.json"  # the draft of a project, in its folder
 WHOLE = "whole"                 # a box: the whole picture, bars and all
 FILETYPES = (("Movies", "*.mkv *.mp4 *.m4v *.mov *.avi *.webm *.ts *.m2ts *.wmv *.mpg *.mpeg"), ("All files", "*.*"))
@@ -60,7 +62,7 @@ def cache_dir(*more):
 def trim_cache():
     """Drop the kept previews and film numbers that were not used for a month, then the longest unused beyond the
     limit."""
-    for ext in (".mp4", ".webm", ".npz", ".wav"):
+    for ext in (".mp4", ".webm", ".npz", ".wav", ".jpg"):
         thumb_cache.trim(CACHE_BYTES, CACHE_AGE, cache_dir(), ext)
 
 
@@ -334,15 +336,18 @@ class _Eyes:
             raise self.error
 
 
-def look(path, clips, files, cancelled=lambda: False, progress=lambda film, clips: None):
+def look(path, clips, files, cancelled=lambda: False, progress=lambda film, clips: None,
+         opened=lambda seconds, size, box, hdr: None):
     """Read the film *path* and the *clips* (:class:`Clip`), side by side: the :class:`Film`; every clip gets its
     numbers, or the reason it has none.  *files*: ``picture_search.ensure()``'s.  *progress(film, clips)*: 0 to 1
-    each."""
+    each.  *opened* gets what :func:`open_film` says, as soon as it is known."""
     failed = []
 
     def stop():
         return bool(cancelled() or failed)
     film = known(path)
+    if film is not None:
+        opened(film.seconds, film.size, film.box, film.hdr)
     todo = _recall(clips)
     if film is not None and not todo:
         progress(1.0, 1.0)
@@ -366,7 +371,7 @@ def look(path, clips, files, cancelled=lambda: False, progress=lambda film, clip
         return t
     threads = [guarded(_look_clips, todo, eyes, stop, lambda v: tell("clips", v))] if todo else []
     if film is None:
-        threads.append(guarded(lambda: out.append(_sample(path, eyes, stop, lambda v: tell("film", v)))))
+        threads.append(guarded(lambda: out.append(_sample(path, eyes, stop, lambda v: tell("film", v), opened))))
     for t in threads:
         t.join()
     try:
@@ -388,11 +393,12 @@ def look(path, clips, files, cancelled=lambda: False, progress=lambda film, clip
     return film
 
 
-def _sample(path, eyes, stop, progress):
+def _sample(path, eyes, stop, progress, opened):
     """Hand the film's pictures to *eyes*; what is returned makes the :class:`Film` once they have been looked at."""
     import numpy as np
     ffmpeg = _ffmpeg()
     seconds, size, box, hdr = open_film(path)
+    opened(seconds, size, box, hdr)
     seen = []
     lock = threading.Lock()
 
@@ -571,6 +577,13 @@ def _centred(vecs, mean):
     return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-6)
 
 
+def cuts(film):
+    """The times (seconds) at which the film goes from one shot to another."""
+    import numpy as np
+    near = (film.vecs[1:] * film.vecs[:-1]).sum(1) if len(film.vecs) > 1 else np.zeros(0)
+    return film.times[1:][near < SAME_SHOT]
+
+
 class Matcher:
     """Finds the film's best stretch for a clip, knowing what the other slots were given."""
 
@@ -581,8 +594,7 @@ class Matcher:
         self.bad = ~good
         self.vecs = _centred(film.vecs, film.vecs[good].mean(0) if good.any() else film.vecs.mean(0))
         self.mean = mean
-        near = (film.vecs[1:] * film.vecs[:-1]).sum(1) if len(film.vecs) > 1 else np.zeros(0)
-        self.cuts = film.times[1:][near < SAME_SHOT]
+        self.cuts = cuts(film)
         self.used = np.zeros(int(film.seconds / USED) + 2, np.float64)
         self.kept = {}                  # what does not change as film is given away, for each clip
 
@@ -772,6 +784,83 @@ def preview(film, start, seconds, slot, fmt="mp4", cancelled=lambda: False, box=
 def scene(film, start, seconds, fmt="mp4", cancelled=lambda: False):
     """A stretch of the film with its whole picture, to choose a part from.  It can be wound to any frame quickly."""
     return _small(film, start, seconds, (0.0, 0.0, 1.0, 1.0), _fit(film.size, SCENE), fmt, ["-g", "12"], cancelled)
+
+
+# ---------------------------------------------------- the film as a strip of scenes (PAD-2562)
+def scenes(film, picks):
+    """The whole film as one piece for each of *picks* (``(key, start)``), in the order they come in it:
+    ``[{"key", "at", "from", "to"}]``.  Two pieces meet at the last cut before the later one starts, or half way when
+    there is no cut between them.  Picks with the same start share their piece evenly."""
+    groups = {}
+    for key, at in picks:
+        groups.setdefault(float(at), []).append(key)
+    starts, times = sorted(groups), [float(t) for t in cuts(film)]
+    edges = [0.0]
+    for a, b in zip(starts, starts[1:]):
+        between = [t for t in times if a < t <= b + 0.05]
+        edges.append(min(between[-1], b) if between else (a + b) / 2)
+    edges.append(float(film.seconds))
+    out = []
+    for at, lo, hi in zip(starts, edges, edges[1:]):
+        keys = groups[at]
+        each = (hi - lo) / len(keys)
+        out += [{"key": k, "at": at, "from": round(lo + i * each, 3), "to": round(lo + (i + 1) * each, 3)}
+                for i, k in enumerate(keys)]
+    return out
+
+
+def tile_times(seconds):
+    """The times of the frames shown along the strip."""
+    return [seconds * (i + 0.5) / TILES for i in range(TILES)]
+
+
+def frames(path, wanted, size, hdr, cancelled=lambda: False, made=lambda i, path: None, exact=True):
+    """One small picture of the film *path* for each of *wanted* (``(time, box)``): their paths, "" for one that could
+    not be made or was not there yet when *cancelled*.  *size* and *hdr*: the film's, as :func:`open_film` says.
+    *made(i, path)* hears of each as it is ready.  Not *exact*: the nearest frame that is quick to get."""
+    from concurrent.futures import ThreadPoolExecutor
+    stamp = _stamp(path)
+
+    def one(i):
+        at, box = wanted[i]
+        try:
+            got = _frame(path, stamp, at, box, size, hdr, cancelled, exact)
+        except (OSError, DraftError, clip_cut.CutError, subprocess.SubprocessError):
+            got = ""
+        if got:
+            made(i, got)
+        return got
+    with ThreadPoolExecutor(READERS) as pool:
+        return list(pool.map(one, range(len(wanted))))
+
+
+def _frame(path, stamp, at, box, size, hdr, cancelled, exact):
+    x, y, w, h = box
+    name = _name(FORMAT, stamp, "%.3f" % at, ["%.5f" % v for v in box], STILL, exact)
+    kept = os.path.join(cache_dir("frames"), name[:2], name + ".jpg")
+    if os.path.isfile(kept):
+        _touch(kept)
+        return kept
+    if cancelled():
+        return ""
+    chain = ["crop=iw*%.6f:ih*%.6f:iw*%.6f:ih*%.6f" % (w, h, x, y),
+             "scale=%d:%d:flags=fast_bilinear" % _fit((size[0] * w, size[1] * h), STILL)]
+    chain += (["format=yuv420p10le"] + film_picture.to_sdr(hdr) if hdr else []) + ["format=yuvj420p", "setsar=1"]
+    os.makedirs(os.path.dirname(kept), exist_ok=True)
+    part = "%s.%d-%d.tmp.jpg" % (kept[:-4], os.getpid(), threading.get_ident())
+    try:
+        got = clip_cut._run(["-skip_loop_filter", "all"] + ([] if exact else ["-noaccurate_seek"]) + [
+            "-ss", "%.3f" % at, "-i", os.path.abspath(path), "-map", "0:V:0", "-an", "-frames:v", "1",
+            "-map_metadata", "-1", "-vf", ",".join(chain), "-q:v", "4", part], cancelled)
+        if got is None or not got[0] or not os.path.getsize(part):
+            return ""
+        os.replace(part, kept)
+    finally:
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+    return kept
 
 
 # ------------------------------------------------------------ the kept draft

@@ -603,7 +603,8 @@ Audio** it proposes words for every callout and speaks them.
 
 1. Extract the game. For the callouts, tick **Auto-name call-outs** too. If you
    did not, **Translate…** can listen to them for you.
-2. Press **Translate…**, pick the language and press **Translate**.
+2. Press **Translate…**, pick the language and press **Translate**. Each line
+   turns over as it is done, and the list follows until you scroll or click in it.
 3. Read the list. Type over any line you want to change.
 4. Press **Use lines** or **Speak callouts**, close the window, and build as usual.
 

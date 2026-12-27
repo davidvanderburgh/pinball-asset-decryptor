@@ -128,7 +128,7 @@ def make_project(proj, card, rel, secs, chan, mode, tones):
         f.write("%s\t%s\n" % (rel, md5))
     st = os.stat(card)
     name = os.path.basename(card)
-    version = ".".join(name.split("-", 1)[1].split("_spike")[0].split("_")[:3])
+    version = ".".join(name.split("-", 1)[1].split(".")[0].split("_spike")[0].split("_")[:3])
     with open(os.path.join(proj, ".extract_source.json"), "w") as f:
         json.dump({"input_path": card, "input_name": name, "size": st.st_size, "mtime": int(st.st_mtime),
                    "card_version": version}, f, indent=2)

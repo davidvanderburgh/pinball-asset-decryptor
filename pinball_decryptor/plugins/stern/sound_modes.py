@@ -251,7 +251,11 @@ NOT_PROVEN_TURNS = ("Sounds in turn are not offered on %s. They work on the late
                     "Stern Spike 2 game: update the machine's code to use them.")
 NOT_SOUND = ("Only one of the game's own sounds (an idx file, or a song of its music banks: "
              "music_catNN_NNNN) can have a file for another mode.")
-NOT_SOUND_TURN = "Only a sound the game keeps in its sound bank (an idx file) can play files in turn."
+NOT_SOUND_TURN = ("Only one of the game's own sounds (an idx file, or a song of its music banks: "
+                  "music_catNN_NNNN) can play files in turn.")
+#: PAD-2587: :data:`NO_BANK_ROOM`, of files in turn
+NO_BANK_ROOM_TURNS = ("On %s, a song of the game's music banks cannot play files in turn: the game's sound bank and "
+                      "its biggest music bank fill the machine's memory, so there is no room for the files.")
 #: PAD-641: why the flipper buttons cannot play sounds in attract on a build
 NO_TITLE_ATTRACT = ("The app cannot tell which game this project is for, so it cannot give its flipper "
                     "buttons sounds in attract mode.")
@@ -523,7 +527,14 @@ def mode_turn_key(slot, m):
     *slot* name, when they are in sound banks. It names their turn alone: the worker moves it on,
     and no record lookup is ever swapped at it (one in image.bin is turned at its mode file's own
     record key instead)."""
-    return b"\xfa\xde" + struct.pack(">IBB", int(slot), int(m), 0x1d)
+    return b"\xfa\xde" + struct.pack(">IBB", int(slot) & 0xFFFFFFFF, int(m), 0x1d)
+
+
+def bank_turn_key(slot):
+    """PAD-2587: the key the ``tsid`` lines and the ``random`` line of a song of the game's own sound banks name
+    (*slot* its :func:`bank_slot_key`): :func:`mode_turn_key`'s of the song's own files in turn. No record of
+    image.bin holds the song, so there is no key of the game's to name them by."""
+    return mode_turn_key(slot, 1)
 
 
 def shot_mode(k):
@@ -1676,14 +1687,26 @@ def project_title(project, probe=False):
 
 
 def offer_turns(project, rels, probe=True):
-    """PAD-565: :func:`offer` for the sounds in turn."""
+    """PAD-565: :func:`offer` for the sounds in turn (PAD-2587: a music bank's songs too)."""
     if not enabled():
         return ("%s=0 leaves sounds in turn out of this app." % GATE_ENV), {}
     prof = project_title(project, probe=probe)
     why = title_refusal(prof, turns=True)
     if why:
         return why, {}
-    return "", {rel: ("" if slot_idx(rel) is not None else NOT_SOUND_TURN) for rel in rels}
+    full = _no_bank_room(prof)
+
+    def why_not(rel):
+        if not slot_ok(rel, prof):
+            return NOT_SOUND_TURN
+        return NO_BANK_ROOM_TURNS % prof.label if full and slot_idx(rel) is None else ""
+    return "", {rel: why_not(rel) for rel in rels}
+
+
+def _no_bank_room(prof):
+    """PAD-1378: whether *prof*'s card has no room for a file on a song of the game's own sound banks."""
+    # parity: dispatch, the bank-song room table lists Spike 2 builds
+    return getattr(prof, "arch", "arm") != "a64" and title_key(prof) in BANK_SONG_NO_ROOM
 
 
 def offer(project, rels, probe=True):
@@ -1696,8 +1719,7 @@ def offer(project, rels, probe=True):
     why = title_refusal(prof)
     if why:
         return why, {}
-    # parity: dispatch, the bank-song room table lists Spike 2 builds
-    full = (getattr(prof, "arch", "arm") != "a64" and title_key(prof) in BANK_SONG_NO_ROOM)
+    full = _no_bank_room(prof)
 
     def why_not(rel):
         if not slot_ok(rel, prof):
@@ -2017,12 +2039,24 @@ def _rec_host(u):
     return str(int(u["host"]))
 
 
+def _rec_slot(u):
+    """The slot field of a used entry *u*: its idx, or PAD-2587 a music bank's song's :func:`bank_slot_key` (a Spike 3
+    build's entries have the song's bare record number, which read back as that idx's sound)."""
+    return slot_key(u["rel"]) if slot_idx(u["rel"]) is None and bank_slot(u["rel"]) else int(u["slot"])
+
+
 def _read_host(text):
     """``(record idx, bank category or None)`` of a record field (:func:`_rec_host`)."""
     m = _BANK_HOST.match(text.strip())
     if m:
         return int(m.group(2)), int(m.group(1))
     return int(text), None
+
+
+def _read_slot(text, rel):
+    """The slot number of a record line whose sound is *rel*: *text*, but a music bank's song's from its own name
+    (:func:`_rec_slot`; PAD-2587: a Spike 3 card written before that has the bare record number)."""
+    return slot_key(rel) if slot_idx(rel) is None and bank_slot(rel) else int(text)
 
 
 def _rec_word(text):
@@ -2081,7 +2115,7 @@ def card_record(modes, used):
             files = (modes.mode_turns.get(u["rel"]) or {}).get(mm) or []
             src = files[k - 2] if 0 <= k - 2 < len(files) else ""
             db = u.get("db")
-            out.append("\t".join([REC_MTURN, str(mm), str(k), str(int(u["slot"])), _rec_host(u),
+            out.append("\t".join([REC_MTURN, str(mm), str(k), str(_rec_slot(u)), _rec_host(u),
                                   "-" if db is None else str(int(db)), _rec_word(u["rel"]),
                                   _rec_word(os.path.basename(str(src).replace("\\", "/")))]))
             continue
@@ -2092,14 +2126,14 @@ def card_record(modes, used):
             src = (modes.slots.get(u["rel"]) or {}).get(m, "")
         db = u.get("db")
         out.append("\t".join([REC_TURN if is_turn(m) else REC_FILE,
-                               str(turn_of(m) if is_turn(m) else m), str(int(u["slot"])), _rec_host(u),
+                               str(turn_of(m) if is_turn(m) else m), str(_rec_slot(u)), _rec_host(u),
                               "-" if db is None else str(int(db)), _rec_word(u["rel"]),
                               _rec_word(os.path.basename(str(src).replace("\\", "/")))]))
-    landed = {u["rel"]: int(u["slot"]) for u in used if u.get("lines") and is_turn(u["mode"])
+    landed = {u["rel"]: _rec_slot(u) for u in used if u.get("lines") and is_turn(u["mode"])
               and not is_mode_turn(u["mode"]) and not is_juke(u["mode"]) and not is_shot(u["mode"])}
     out += ["%s\t%d\t%s" % (REC_RANDOM, landed[rel], _rec_word(rel))
             for rel in sorted(modes.random) if rel in landed]
-    mlanded = {(u["rel"], mode_turn_of(u["mode"])[0]): int(u["slot"]) for u in used
+    mlanded = {(u["rel"], mode_turn_of(u["mode"])[0]): _rec_slot(u) for u in used
                if u.get("lines") and is_mode_turn(u["mode"])}
     out += ["%s\t%d\t%d\t%s" % (REC_MRANDOM, m, mlanded[(rel, m)], _rec_word(rel))
             for rel in sorted(modes.mode_random) for m in sorted(modes.mode_random[rel])
@@ -2135,7 +2169,7 @@ def read_card_record(text):
                 m = int(f[1])
                 if 2 <= m <= MAX_MODES:
                     host, bank = _read_host(f[3])
-                    files.append(dict({"mode": m, "slot": int(f[2]), "host": host,
+                    files.append(dict({"mode": m, "slot": _read_slot(f[2], f[5]), "host": host,
                                        "db": None if f[4] == "-" else (clean_level(f[4]) or 0),
                                        "rel": f[5], "name": f[6] if len(f) > 6 else ""},
                                       **({"bank": bank} if bank is not None else {})))
@@ -2144,23 +2178,23 @@ def read_card_record(text):
                 k = int(f[1])
                 if 2 <= k <= TURN_MAX:
                     host, bank = _read_host(f[3])
-                    turns.append(dict({"turn": k, "slot": int(f[2]), "host": host,
+                    turns.append(dict({"turn": k, "slot": _read_slot(f[2], f[5]), "host": host,
                                        "db": None if f[4] == "-" else (clean_level(f[4]) or 0),
                                        "rel": f[5], "name": f[6] if len(f) > 6 else ""},
                                       **({"bank": bank} if bank is not None else {})))
             elif f[0] == REC_RANDOM and len(f) >= 3:
-                rnd.append({"slot": int(f[1]), "rel": f[2]})
+                rnd.append({"slot": _read_slot(f[1], f[2]), "rel": f[2]})
             elif f[0] == REC_MTURN and len(f) >= 7:
                 seen = True
                 m, k = int(f[1]), int(f[2])
                 if 2 <= m <= MAX_MODES and 2 <= k <= TURN_MAX:
                     host, bank = _read_host(f[4])
-                    mturns.append(dict({"mode": m, "turn": k, "slot": int(f[3]), "host": host,
+                    mturns.append(dict({"mode": m, "turn": k, "slot": _read_slot(f[3], f[6]), "host": host,
                                         "db": None if f[5] == "-" else (clean_level(f[5]) or 0),
                                         "rel": f[6], "name": f[7] if len(f) > 7 else ""},
                                        **({"bank": bank} if bank is not None else {})))
             elif f[0] == REC_MRANDOM and len(f) >= 4:
-                mrnd.append({"mode": int(f[1]), "slot": int(f[2]), "rel": f[3]})
+                mrnd.append({"mode": int(f[1]), "slot": _read_slot(f[2], f[3]), "rel": f[3]})
             elif f[0] == REC_ATTRACT and len(f) >= 6:
                 seen = True
                 k = int(f[1])

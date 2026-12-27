@@ -179,7 +179,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 88% | 87% | 27% | 72% | 14% | 89% | 88% | 59% | 89% | 14% | 89% | 98% | 100% | 64% | 97% | 14% | 72% | 33% |
+| **Share of what applies** | 88% | 88% | 27% | 72% | 14% | 89% | 88% | 59% | 89% | 14% | 89% | 98% | 100% | 64% | 97% | 14% | 72% | 33% |
 
 Why a cell is · (can't apply there):
 

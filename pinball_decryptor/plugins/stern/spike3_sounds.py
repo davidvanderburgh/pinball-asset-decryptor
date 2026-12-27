@@ -6,7 +6,8 @@ lookup asks for (``LOOKUP_TAKE``, the 8-byte key in x1). So, as the music modes 
 spoken scores' words (:func:`.spike3_modes.spoken_words`):
 
 * a sound's files in turn are records appended beside the slot's own, and a ``turn k <slot key> <file key>`` line
-  each (the runtime's ``sndt_lookup`` takes file k's record on its turn; file 1 is the game's own). A music mode's
+  each (the runtime's ``sndt_lookup`` takes file k's record on its turn; file 1 is the game's own). PAD-2587: a music
+  bank's song (``music_catNN_NNNN``) the same, its records appended to its own ``image-scNN.bin``. A music mode's
   own files in turn are keyed on that mode's record (``msw_lookup`` swaps it in first, then hands it on);
 * the flipper buttons' files in attract ride a request the game never plays (a measured carrier,
   :func:`.accessibility.carrier_calls`): an ``attract`` line with its record's key and the buttons' switch ids, an
@@ -46,38 +47,51 @@ def turns(project, modes, reader, log=None, adds=None, mswaps=()):
     ``[(mode, stock key, mode's key)]``: the music modes' records on the card (a mode's own files in turn are turned
     at its record; one with none on the slot is left out and said)."""
     from . import spike3_write as W
+    from .spike3_music import BANK_KEEP
     log = log or (lambda *a, **k: None)
     if not modes.turns and not modes.mode_turns:
         return [], [], [], {}
     dirs = W.project_sound_dirs(reader)
-    conts = {folder: (cp, node) for cp, node, folder, stem in dirs if stem is None}
+    conts = {(folder, stem): (cp, node) for cp, node, folder, stem in dirs}
     out_lines, randoms, used, news = [], [], [], {}
-    views = {}
+    views, likes = {}, {}
 
-    def view(folder):
-        if folder not in views:
-            cp, node = conts[folder]
+    def view(cont):
+        if cont not in views:
+            cp, node = conts[cont]
             before = list((adds or {}).get(cp) or ()) + list(news.get(cp) or ())
-            views[folder] = [cp, W.read_container(reader, node)[1], before]
-        return views[folder]
+            views[cont] = [cp, W.read_container(reader, node)[1], before]
+        return views[cont]
+
+    def bank_like(folder):
+        """PAD-2587: every music bank's records of *folder*: the bits a bank song's new key may vary."""
+        if folder not in likes:
+            likes[folder] = [r for f, stem in sorted(c for c in conts if c[1]) if f == folder
+                             for r in view((f, stem))[1].records]
+        return likes[folder]
     p2s = []
     mine = {(int(m), bytes(s)): bytes(o) for m, s, o in mswaps}
     jobs = [(rel, None, files) for rel, files in sorted(modes.turns.items())]
     jobs += [(rel, m, files) for rel, by in sorted(modes.mode_turns.items()) for m, files in sorted(by.items())]
     for rel, m, files in jobs:
-        idx = SMo.slot_idx(rel)
+        idx, bank, stem = SMo.slot_idx(rel), None, None
+        if idx is None and SMo.bank_slot(rel) is not None:      # PAD-2587: a music bank's song
+            bank, idx = SMo.bank_slot(rel)
+            stem = "music_cat%02d" % bank
         folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
         pseudo = (lambda k: SMo.turn_mode(k)) if m is None else (lambda k, _m=m: SMo.mode_turn(_m, k))
-        if idx is None or folder not in conts:
+        if idx is None or (folder, stem) not in conts:
             for k in range(2, len(files) + 2):
                 log("Sounds in turn: %s is left out: %s" % (
-                    SMo.what(rel, pseudo(k)), SMo.NOT_SOUND if idx is None else
-                    "this card has no sound container for it (a music bank's song cannot take turns)."), "warning")
+                    SMo.what(rel, pseudo(k)), SMo.NOT_SOUND_TURN if idx is None else
+                    "this card has no sound container for it." if bank is None else
+                    "this card has no music bank image-sc%02d.bin." % bank), "warning")
             continue
-        cp, img, before = view(folder)
+        cp, img, before = view((folder, stem))
         if idx >= img.count:
-            log("Sounds in turn: %s's files are left out: this card's sound container has only %d sounds."
-                % (rel, img.count), "warning")
+            log("Sounds in turn: %s's files are left out: this card's %s has only %d sounds."
+                % (rel, "sound container" if bank is None else "music bank image-sc%02d.bin" % bank, img.count),
+                "warning")
             continue
         rec = img.records[idx]
         stock = struct.pack("<II", rec.flags_lo, rec.param)
@@ -99,7 +113,9 @@ def turns(project, modes, reader, log=None, adds=None, mswaps=()):
             db = float(modes.level(rel, mode) or 0.0)
             wav = _gained(wav, db)
             taken = [(r.flags_lo, r.param) for r in before]
-            flags, param = W.free_key(img.records, rec.flags_lo, rec.param, taken)
+            flags, param = (W.free_key(img.records, rec.flags_lo, rec.param, taken) if bank is None else
+                            W.free_key(img.records, rec.flags_lo, rec.param, taken, like=bank_like(folder),
+                                       keep=BANK_KEEP))
             p2 = W.free_param2(img.records, ("turn|%s|%s|%d|%s" % (rel, m, k, wav)).encode(),
                                p2s + [r.param2 for r in before])
             p2s.append(p2)
@@ -108,7 +124,10 @@ def turns(project, modes, reader, log=None, adds=None, mswaps=()):
             before.append(nr)
             news.setdefault(cp, []).append(nr)
             out_lines.append((k, slot_key, nr.key))
-            used.append({"rel": rel, "slot": idx, "mode": mode, "host": host, "db": db, "lines": 1})
+            u = {"rel": rel, "slot": idx, "mode": mode, "host": host, "db": db, "lines": 1}
+            if bank is not None:                        # the record line says ``<bank>:<record>``
+                u.update(bank=bank, bank_idx=host)
+            used.append(u)
             landed += 1
         if landed and (rel in modes.random if m is None else m in (modes.mode_random.get(rel) or ())):
             randoms.append(slot_key)

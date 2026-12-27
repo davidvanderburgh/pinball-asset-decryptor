@@ -88,7 +88,7 @@ def test_the_steps_ask_nothing_more_of_the_card(card):
     f = maker.Files("sd", "w", "p", "d", card)
     real = COMMAND(f, "x", (512, 256), 7, "o.png", True)
     assert real[real.index("--preview") + 1] == "proj"
-    assert "--preview-noisy" in real and "--taesd" not in real
+    assert ("--preview-noisy" in real) == bool(card) and "--taesd" not in real
     assert not os.path.isabs(real[real.index("--preview-path") + 1])
     assert "--preview" not in COMMAND(f, "x", (512, 256), 7, "o.png")
 

@@ -1,10 +1,11 @@
 """PAD-2561 proof shots: a picture forms while Make a picture paints it.
 
-    python scripts/shot_pad2561.py <repo to run> <out dir> --prefix before|after --payloads DIR [--slot round]
+    python scripts/shot_pad2561.py <repo to run> <out dir> --prefix before|after --payloads DIR [--slot round] [--still]
 
 Paints for real, on scratch settings and shot_pad2463's scratch project.  <out>/<prefix>_make-window-working.png is the window
 while the second picture is painted; "after" also films it into <out>/after_make-window-working-motion.gif.  --slot round
-takes the see-through slot and films only.  --payloads is a download folder that already holds the models.
+takes the see-through slot and films only.  --still
+is the page of a computer set to reduce motion.  --payloads is a download folder that already holds the models.
 """
 import json
 import os
@@ -59,7 +60,7 @@ def main():
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.add_init_script("try { localStorage.setItem('pad.log.open', '0');"
                                  " localStorage.setItem('pad.colorbar.open', '0'); } catch (e) {}")
-            page.goto(url + ("&" if "?" in url else "?") + "motion=1")
+            page.goto(url + ("" if "--still" in sys.argv else ("&" if "?" in url else "?") + "motion=1"))
             page.wait_for_function("window.__padReady === true", timeout=60000)
             api("ui.pick_manufacturer", "stern")
             time.sleep(1)

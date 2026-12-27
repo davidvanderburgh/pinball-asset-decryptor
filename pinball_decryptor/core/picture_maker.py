@@ -528,8 +528,10 @@ def _command(files, description, size, seed, out, steps=False):
     """*steps*: also write each step's picture, as :data:`STEP`.  "proj" is a
     sum the processor does on what the painter already hands over; "vae" and
     "tae" would run another model on the card for every step.  "noisy" is the
-    picture as it stands, coming out of the noise; without it each step is a
-    guess at the end, which hardly changes after the second."""
+    picture as it stands, without it each step is a guess at the end.  Over
+    the card's eight steps the first comes out of the noise bit by bit, and
+    the guess hardly changes after the second.  Over the processor's four the
+    first is noise to the last, and it is the guess that forms."""
     how = CARD if files.card else PROCESSOR
     # <...> would load an add-on file, and a dash first would be an option
     text = re.sub(r"[<>]", " ", description).strip().lstrip("-").strip()
@@ -540,8 +542,9 @@ def _command(files, description, size, seed, out, steps=False):
            "-W", str(size[0]), "-H", str(size[1]), "-s", str(seed),
            "-p", text or "picture", "-v", "-o", out]
     if steps:
-        cmd += ["--preview", "proj", "--preview-path", STEP,
-                "--preview-noisy"]
+        cmd += ["--preview", "proj", "--preview-path", STEP]
+        if files.card:
+            cmd.append("--preview-noisy")
     if files.card is None:
         return cmd + ["--backend", "cpu", "-t", str(stem_split._threads())]
     dev = files.card[0]

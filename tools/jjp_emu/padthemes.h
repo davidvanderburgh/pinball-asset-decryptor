@@ -80,8 +80,10 @@ static int pth_now(void)
     struct cal c = pth_cal;                     /* its own: two threads may be opening files */
     FILE *f = *pth_state ? fopen(pth_state, "r") : NULL;
     if (f) {
-        if (fscanf(f, "%d %127s", &t, over) < 1) t = 1;
+        char ln[160] = "";
+        const char *q = fgets(ln, sizeof ln, f) ? cal_num(ln, &t) : NULL;
         fclose(f);
+        if (!q) t = 1; else cal_word(q, over, sizeof over);
     }
     if (!c.n) return t;
     cal_skips(&c, over, c.skip);

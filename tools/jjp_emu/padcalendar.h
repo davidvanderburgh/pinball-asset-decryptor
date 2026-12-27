@@ -22,13 +22,36 @@ struct cal {
     unsigned skip[CAL_THEMES + 1], mskip[CAL_THEMES + 1];
 };
 
+/* the next number, or word, of a line -> what follows it, NULL when there is none.  No scanf: newer headers bind it to
+ * __isoc23_sscanf, which a machine's older C library lacks */
+CAL_FN const char *cal_num(const char *s, int *v)
+{
+    int neg = 0, n = 0;
+    if (!s) return NULL;
+    s += strspn(s, " \t\r\n");
+    if (*s == '-') neg = 1, s++;
+    if (*s < '0' || *s > '9') return NULL;
+    while (*s >= '0' && *s <= '9' && n < 100000000) n = n * 10 + *s++ - '0';
+    *v = neg ? -n : n;
+    return s;
+}
+CAL_FN const char *cal_word(const char *s, char *out, size_t size)
+{
+    size_t n;
+    if (!s) return NULL;
+    s += strspn(s, " \t\r\n");
+    if (!(n = strcspn(s, " \t\r\n"))) return NULL;
+    snprintf(out, size, "%.*s", (int)n, s);
+    return s + n;
+}
+
 /* a line of themes.cfg -> 1 it was a dates line */
 CAL_FN int cal_line(struct cal *c, const char *ln)
 {
-    int t; unsigned a, b;
+    int t, a, b;
     if (strncmp(ln, "dates\t", 6)) return 0;
-    if (c->n < CAL_THEMES && sscanf(ln + 6, "%d\t%u\t%u", &t, &a, &b) == 3 && t >= 2 && t <= CAL_THEMES) {
-        c->d[c->n].t = t; c->d[c->n].from = a; c->d[c->n].to = b; c->n++;
+    if (c->n < CAL_THEMES && cal_num(cal_num(cal_num(ln + 6, &t), &a), &b) && t >= 2 && t <= CAL_THEMES) {
+        c->d[c->n].t = t; c->d[c->n].from = (unsigned)a; c->d[c->n].to = (unsigned)b; c->n++;
     }
     return 1;
 }
@@ -60,11 +83,11 @@ CAL_FN void cal_skips(const struct cal *c, const char *s, unsigned *skip)
 {
     memset(skip, 0, (CAL_THEMES + 1) * sizeof *skip);
     while (s && *s) {
-        int t; unsigned day;
-        if (sscanf(s, "%d:%u", &t, &day) == 2 && t >= 1 && t <= CAL_THEMES) {
+        int t, day; const char *q = cal_num(s, &t);
+        if (q && *q == ':' && cal_num(q + 1, &day) && t >= 1 && t <= CAL_THEMES) {
             int live = !c->today;
-            for (int i = 0; i < c->n; i++) if (c->d[i].t == t && cal_began(c->today, c->d[i].from, c->d[i].to) == day) live = 1;
-            if (live) skip[t] = day;
+            for (int i = 0; i < c->n; i++) if (c->d[i].t == t && cal_began(c->today, c->d[i].from, c->d[i].to) == (unsigned)day) live = 1;
+            if (live) skip[t] = (unsigned)day;
         }
         if ((s = strchr(s, ','))) s++;
     }

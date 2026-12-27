@@ -11489,7 +11489,12 @@ static void th_calendar(void)
     if (mode > 1 && mode > ps_nmodes) mode = 1;
     th_dates_path(p, sizeof p);
     FILE *f = fopen(p, "r");
-    if (f) { kept = fscanf(f, "%d %d %199s %d %d %199s", &row, &t, a, &mrow, &m, b) == 6; fclose(f); }
+    if (f) {
+        char ln[500] = "";
+        if (fgets(ln, sizeof ln, f))
+            kept = cal_word(cal_num(cal_num(cal_word(cal_num(cal_num(ln, &row), &t), a, sizeof a), &mrow), &m), b, sizeof b) != NULL;
+        fclose(f);
+    }
     if (!c->n && !kept) return;
     if (kept) {
         cal_skips(c, a, c->skip); cal_skips(c, b, c->mskip);

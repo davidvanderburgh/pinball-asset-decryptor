@@ -541,3 +541,18 @@ def test_apiav_is_given_the_day_s_pictures_and_music(tmp_path):
         (game / "pad_settings.cfg").write_text(saved.replace("%s", today.strftime("%Y%m%d")))
         got = subprocess.run(["sh", AVTHEME, str(pad), str(pad / "show"), "-d", str(game / "assets")], capture_output=True, text=True)
         assert got.stdout.split() == want, (saved, got.stderr)
+
+
+def test_shipped_libraries_run_on_a_machines_older_c_library():
+    """glibc 2.38's headers turn sscanf and strtol into __isoc23_*, and a machine's game then dies as it loads them."""
+    import glob
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    libs = glob.glob(os.path.join(root, "tools", "spooky_emu", "modes", "unity", "prebuilt", "*.so")) \
+        + glob.glob(os.path.join(root, "tools", "padvm", "*.so"))
+    assert libs
+    for lib in libs:
+        with open(lib, "rb") as f:
+            assert b"__isoc23_" not in f.read(), lib
+    for name in ("padcalendar.h", "padthemes.h", "jjpmodes.c"):         # built on the user's own computer
+        with open(os.path.join(root, "tools", "jjp_emu", name), encoding="utf-8") as f:
+            assert not re.search(r"\bf?scanf\(|\bsscanf\(", f.read()), name

@@ -296,6 +296,26 @@ def test_a_target_reached_by_the_bonus_of_one_player_alone():
     assert n._live[n.machines[0]["id"]]["aim"][1]["hit"] == 1
 
 
+@pytest.mark.parametrize("started, ball", [(True, 1), (False, 0)])
+def test_the_bonus_comes_with_the_next_balls_number(started, ball):
+    """A Stern counts the ball up before the next one starts, and a score sent in between has the new number. It was the
+    ball before, once the ball's start says so. Without that start it can't be told."""
+    n = _golf(2)
+    n.start()
+    game = Machine(n, n.machines[0], 2)
+    game.scores, game.player, game.ball = [0, 990], 2, 1
+    game.send("ball_start")
+    game.scores[1], game.ball = 1000, 2
+    game.send("score")
+    if started:
+        game.send("ball_start")
+    game.scores[1], game.ball = 1500, 2
+    game.send("score")
+    game.ball = 3
+    game.send("ball_start")
+    assert (n._live[n.machines[0]["id"]]["aim"][1]["hit"] or 0) == ball
+
+
 def test_a_last_bonus_the_game_says_itself():
     n = _golf(2)
     n.start()

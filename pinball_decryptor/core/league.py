@@ -712,6 +712,10 @@ class Night:
                 at, least = a["ball"], ball if i <= up else ball - 1
                 at = at if at >= self.golf_balls or (up >= 0 and ball and at >= least) else 0
             if i == up and ball and event != "game_end":
+                if score >= target and a["hit"] is None and event != "ball_start" and a["ball"] and ball != a["ball"]:
+                    # the machine counts the ball up before it starts: this can be the bonus of the ball before. The start
+                    # tells, and where that one got lost it stays unknown
+                    continue
                 a["ball"] = ball
             if score < target:
                 a["hit"] = None

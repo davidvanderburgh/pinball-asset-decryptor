@@ -114,7 +114,8 @@ def title_extras(mod, label):
     from ..plugins.jjp import maker_attract
     checker = maker_attract.grammar(mod)
     lines = [(k, v) for _n, k, v in checker.parse_cfg(raw.decode("utf-8", "replace"))]
-    if any(mod is module(c) for c in _ONLY_CAPTIONS):
+    captions_only = any(mod is module(c) for c in _ONLY_CAPTIONS) or getattr(mod, "only_captions", lambda _l: False)(label)
+    if captions_only:
         lines = [(k, v) for k, v in lines if k == "captions"]
     last = dict(lines)
     out = []
@@ -132,7 +133,7 @@ def title_extras(mod, label):
         (checker.parse_spoken(last.get("spoken_scores", ""))[1], "spoken scores"),
         (checker.quiet_on(last), "quiet hours"),
         (checker.captions_on(last), "captions")) if on]
-    if access and getattr(mod, "has_access", lambda _l: True)(label):
+    if access and (captions_only or getattr(mod, "has_access", lambda _l: True)(label)):
         out.append(("access", ", ".join(access[:-1]) + " and " * (len(access) > 1) + access[-1]))
     rows = {v.split("|")[0].strip() for k, v in lines if k == "stock_setting"}
     if rows and maker_attract.is_jjp(mod):               # parity: only the JJP runtime adds rows for the stock game

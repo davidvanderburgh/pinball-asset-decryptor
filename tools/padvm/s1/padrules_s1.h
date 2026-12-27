@@ -69,6 +69,17 @@ extern int g_ball_save(unsigned short a, unsigned short b, unsigned c, unsigned 
 #if S1_PAUSE                /* the game's timers wait this many 16 ms ticks from now, or longer when they already do */
 extern void g_pause_timers(unsigned ticks) __asm__("_Z36game_pause_timers_from_ball_locationj");
 #endif
+#if S1_QUIET                /* the volume as the amplifiers are told it, 0 to 63, and the knocker (PAD-2545) */
+extern void g_vol_main(unsigned char v) __asm__("_Z33sys_sound_set_main_hdw_volume_pdih");
+extern void g_vol_center(unsigned char v) __asm__("_Z35sys_sound_set_center_hdw_volume_pdih");
+extern void g_vol_master(unsigned char v) __asm__("_Z35sys_sound_set_master_hdw_volume_pdih");
+extern int g_knocker(int what, unsigned char a, unsigned b) __asm__("_Z24sys_knocker_fire_knocker17knocker_request_thj");
+#if S1_SHAKER == 1
+extern int g_shaker(unsigned a) __asm__("_Z29shaker_request_per_adjustmentj");
+#elif S1_SHAKER == 2
+extern int g_shaker(int least, unsigned a) __asm__("_Z56shaker_motor_shake_if_adjustment_value_is_higher_or_sameji");
+#endif
+#endif
 #if S1_COLOUR               /* what an LED is to show, 48 bytes: its level at 10, its fade time at 16 */
 extern const unsigned char *g_led_data(unsigned short led) __asm__("_Z23get_led_render_data_ptrt");
 #endif
@@ -127,6 +138,19 @@ static const struct pr_lrow *prh_levels(int i);
 static int prh_coop(void);
 static int prh_idle(void);
 static int prh_cvd(void);
+static int prh_quiet(void);
+#if S1_QUIET
+#define PR_HOST_QUIET
+static int prh_clock(int *hh, int *mm)
+{
+    long t = g_time(0);
+    int tm[16] = {0};                           /* struct tm: sec min hour mday mon year ... */
+    if (!g_localtime_r(&t, tm)) return 0;
+    *hh = tm[2]; *mm = tm[1];
+    return tm[5] + 1900;
+}
+static void prh_quiet_edge(int on);
+#endif
 #if S1_PAUSE
 #define PR_HOST_TIMERS
 static void prh_timers(void)                    /* 640 ms at a time, asked for again every 200 */
@@ -140,6 +164,33 @@ static void prh_timers(void)                    /* 640 ms at a time, asked for a
 #endif
 #include "padrules.h"
 #include "padrules_data.h"
+
+#if S1_QUIET
+/* ---- quiet hours: the game's calls that set the amplifiers, and that fire the knocker and the shaker, come through
+ * here (s1grow). What the game asked for is kept, so the morning gives it back. The headphones are left alone. ---- */
+static volatile short q_main = -1, q_center = -1;
+void pad_vol_main(unsigned char v) { q_main = v; g_vol_main((unsigned char)pq_level(v)); }
+void pad_vol_center(unsigned char v) { q_center = v; g_vol_center((unsigned char)pq_level(v)); }
+void pad_vol_master(unsigned char v)
+{
+    g_vol_master((unsigned char)pq_level(v));   /* on most games it calls the two above, on WWE LE it does not */
+    q_main = q_center = v;
+}
+static void prh_quiet_edge(int on)
+{
+    int m = q_main, c = q_center;
+    if (m >= 0) g_vol_main((unsigned char)pq_level(m));
+    if (c >= 0) g_vol_center((unsigned char)pq_level(c));
+    SAY("[pad] quiet hours: volume %d, the machine is set to %d", pq_level(m), m);
+    (void)on;
+}
+int pad_knocker(int what, unsigned char a, unsigned b) { return pq_hold(PQ_KNOCKER) ? 0 : g_knocker(what, a, b); }
+#if S1_SHAKER == 1
+int pad_shaker(unsigned a) { return pq_hold(PQ_SHAKER) ? 0 : g_shaker(a); }
+#elif S1_SHAKER == 2
+int pad_shaker(int least, unsigned a) { return pq_hold(PQ_SHAKER) ? 0 : g_shaker(least, a); }
+#endif
+#endif
 
 /* ---- the queues: switch edges (the node bus's thread) and the game's events (its processes) ---- */
 #define RQ 64
@@ -224,7 +275,11 @@ static int s1r_panel(uint8_t *sh)
  * attract scene goes 10 seconds without one. */
 static int s1r_page(uint8_t *sh)
 {
-    if (!r_ready || !PR_PAGE.rows) return 0;
+    if (!r_ready) return 0;
+#if S1_QUIET
+    pq_tick();
+#endif
+    if (!PR_PAGE.rows) return 0;
     while (rq_fl_out != rq_fl_in) {
         int v = rq_fl[rq_fl_out % RQ];
         rq_fl_out = rq_fl_out + 1;

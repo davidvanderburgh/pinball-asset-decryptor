@@ -1088,12 +1088,18 @@ QUIET_HEADING = "QUIET HOURS"
 #: the hours `on` alone means (core/quiet_hours.py's too)
 QUIET_START, QUIET_END = "22:00", "08:00"
 QUIET_VOLUME_TOP = 100                               # no game's own volume setting counts higher
+#: PAD-2545: (highest, stock) of a game whose own volume setting PAD cannot read. Its night volume is a percent of what
+#: the machine is set to, turned down on the game's sound on its way out
+QUIET_PERCENT = (100, 100)
 #: game (the port's "game") -> the highest value of its own volume setting and what it ships at. A game that is not
 #: here is not offered quiet hours
 QUIET_VOLUME = {
     # American Pinball
     "bbq": (11, 5), "galactic_tank_force": (11, 5), "hot_wheels": (11, 5), "houdini": (11, 5),
     "legends_of_valhalla": (11, 5), "oktoberfest": (11, 5),
+    # Stern Spike 1 (PAD-2545). Transformers The Pin is not here: its volume is a knob the program reads
+    "GOT_LE": (63, 20), "KISS_LE": (63, 20), "WN": (63, 20), "WWE_LE": (63, 20), "can_crusher": (63, 20),
+    "ghostbusters_le": (63, 20), "primus": (63, 20),
     # Dutch Pinball
     "big_lebowski": (100, 15),
     # Spooky

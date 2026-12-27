@@ -82,8 +82,8 @@ def test_pedrettis_data_file_carries_the_page(tmp_path):
     assert blob[:4] == b"PRB2"
     size, at, places, body = struct.unpack_from("<4I", blob, 12)
     assert size == 20
-    page = struct.unpack_from("<B8bx2hxxI", blob, body + at)
-    assert page == (7, 1, 0, 0, -2, 2, 1, 0, 0, *port["flippers"], 1)
+    page = struct.unpack_from("<B9b2hxxI", blob, body + at)
+    assert page == (7, 1, 0, 0, -2, 2, 1, 0, 0, 0, *port["flippers"], 1)
 
 
 def test_a_title_without_known_buttons_is_refused(tmp_path):
@@ -142,7 +142,7 @@ def test_the_pause_and_the_colours_get_their_rows(tmp_path):
     for label, rows, start in (("MM", 15, [1, 0]), ("TOTAN", 31, [1, 2])):
         d, port = _folder(tmp_path, label, title)
         got = R.page_table([{}], port, R.mk()._title_of(d))
-        assert got[0] == rows and got[1] == [1, 0, 0, -2, 2, 1] + start, label
+        assert got[0] == rows and got[1] == [1, 0, 0, -2, 2, 1] + start + [0], label
     for engine, last in (("cgc", ["Inactivity Pause"]), ("pedretti", ["Inactivity Pause", "Color Blind"])):
         page = MP.page(TS.checker(), engine, {"handicap": "1 0 0 -2", "idle_pause": "on", "colour_blind": "blue_yellow"})
         assert [r["heading"].split("  ")[0] for r in page["rows"]][4:] == [x.upper() for x in last]

@@ -13,7 +13,7 @@ _TWO = ("LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE", "BOTH FLIPPERS: SAVE AND CL
 _SPOOKY = ("handicap", "difficulty", "coop", "comp", "idle", "quiet", "saved", "practice")
 
 # PAD-2513: no spoken scores there, so the insert colors are its one accessibility row
-_DOTS = {"order": ("handicap", "difficulty", "coop", "idle", "access"), "hint": ("L:NEXT R:CHANGE L+R:SAVE",),
+_DOTS = {"order": ("handicap", "difficulty", "coop", "idle", "access", "quiet"), "hint": ("L:NEXT R:CHANGE L+R:SAVE",),
          "dots": True, "heading": "%s  %d/%d", "capitals": True, "without": ("spoken",),
          "short": {"difficulty": "MODE DIFFICULTY", "idle": "INACTIVITY PAUSE"}}
 
@@ -29,7 +29,7 @@ LOOKS = {
     # them over. Pedretti's update goes on from a USB drive and leaves the file alone
     "spike1": dict(_DOTS, until_card=True),
     # its inserts light in one color each, so there is no color row
-    "cgc": dict(_DOTS, until_card=True, order=_DOTS["order"][:-1]),
+    "cgc": dict(_DOTS, until_card=True, order=tuple(k for k in _DOTS["order"] if k != "access")),
     "pedretti": _DOTS,
 }
 

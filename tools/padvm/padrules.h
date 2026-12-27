@@ -25,6 +25,8 @@
  *   int prh_ball_save(int seconds)     start the game's ball save; 0 when this host cannot
  *   int prh_busy(void)                 1 while a game multiball or game mode runs (0 when it cannot tell)
  *   void prh_say(const char *line)     a log line (without a newline)
+ *   int prh_clock(int *hh, int *mm)    only with PR_HOST_QUIET: the machine's own time of day; the year (0: not known)
+ *   void prh_quiet_edge(int on)        only with PR_HOST_QUIET: quiet hours came on (1) or went off (0)
  *
  *   void prh_timers(void)              only with PR_HOST_TIMERS: called at every tick while the modes' clocks wait:
  *                                      the game's own timers wait a moment longer
@@ -111,16 +113,20 @@ struct pr_data {
     uint8_t idle_pause, colour_blind;   /* title.cfg (PAD-2513): 1 the clocks wait with the ball; PR_CVD_* */
     uint8_t n_rest;                     /* playfield switches a ball rests on or a flipper works (trough, shooter lane, */
     const int16_t *rest;                /* flipper opto): no play, so they neither hold up the wait nor end it */
+    uint8_t quiet;                      /* title.cfg (PAD-2545): 1 the hours below are set */
+    int16_t quiet_start, quiet_end;     /* minutes after midnight */
+    int16_t quiet_volume;               /* the loudest it plays then, as the host counts volume; -1 half of now */
+    int16_t quiet_coil[2];              /* the knocker and the shaker, where a mode can pulse them (PR_NONE none) */
 };
-#define PR_MAGIC 0x32524450u            /* "PDR2" */
+#define PR_MAGIC 0x33524450u            /* "PDR3" */
 #define PR_IDLE_MS 6000                 /* core/idle_pause.py SECONDS */
 #define PR_CVD_RED_GREEN 1
 #define PR_CVD_BLUE_YELLOW 2
 
 struct pr_page {                        /* the settings page's rows (padpage.h), from title.cfg */
-    uint8_t rows;                       /* PG_HANDICAP | PG_DIFFICULTY | PG_COOP | PG_IDLE_ROW | PG_CVD; 0 = no page */
-    int8_t start[8];                    /* what each row starts at: four handicaps, difficulty 0-4, co-op 0-2,
-                                         * inactivity pause 0-1, insert colors 0-2 */
+    uint8_t rows;                       /* PG_HANDICAP | PG_DIFFICULTY | PG_COOP | PG_IDLE_ROW | PG_CVD | PG_QUIET; 0 = no page */
+    int8_t start[9];                    /* what each row starts at: four handicaps, difficulty 0-4, co-op 0-2,
+                                         * inactivity pause 0-1, insert colors 0-2, quiet hours 0-1 */
     int16_t left, right;                /* the flipper buttons, by the machine's own numbers */
     uint32_t takes;                     /* bit i: mode i takes the levels (no use_handicap = no) */
 };
@@ -164,7 +170,8 @@ static int pr_in(const struct pr_sw *s, int id)
  *   static const struct pr_lrow *prh_levels(int i)   mode i's values for the player up, 0 = as the mode is written
  *   static int prh_coop(void)                        PR_COOP_* for the game being played
  *   static int prh_idle(void)                        1: the clocks wait while the ball does
- *   static int prh_cvd(void)                         PR_CVD_*, 0 the colours as they are */
+ *   static int prh_cvd(void)                         PR_CVD_*, 0 the colours as they are
+ *   static int prh_quiet(void)                       1: quiet hours are switched on */
 #ifndef PR_HOST_LEVELS
 static const struct pr_lrow *prh_levels(int i)
 {
@@ -174,9 +181,87 @@ static const struct pr_lrow *prh_levels(int i)
 static int prh_coop(void) { return PR.d->coop; }
 static int prh_idle(void) { return PR.d->idle_pause; }
 static int prh_cvd(void) { return PR.d->colour_blind; }
+static int prh_quiet(void) { return PR.d->quiet; }
 #endif
 #ifndef PR_HOST_TIMERS
 static void prh_timers(void) {}         /* the game's own timers: this host cannot hold them */
+#endif
+
+/* ------------------------------------------------------------------ quiet hours (PAD-2545) */
+/* Between two times of day, by the machine's own clock, the game plays no louder than a night volume and its knocker and
+ * shaker are not fired. The core says when; the host turns the sound down (prh_quiet_edge, pq_level or pq_s16) and asks
+ * pq_hold as the game is about to fire either one. The game's own volume setting is never written. */
+#ifdef PR_HOST_QUIET
+#define PQ_KNOCKER 0
+#define PQ_SHAKER 1
+static struct {
+    volatile int on;                    /* it is quiet now */
+    volatile int held[2];               /* the knocker / the shaker was not fired since it came on */
+    uint8_t said[2], noclock, ticked;
+    uint32_t next;
+    int32_t gain;                       /* pq_s16's, 1 << 20 is all of it */
+} PQ = {.gain = 1 << 20};
+
+/* the loudest it may play now, for a game that asked for `asked` */
+static int pq_level(int asked)
+{
+    int v;
+    if (!PQ.on || !PR.d) return asked;
+    v = PR.d->quiet_volume < 0 ? asked / 2 : PR.d->quiet_volume;
+    return v < asked ? v : asked;
+}
+
+/* 1: it is quiet, do not fire it (PQ_KNOCKER, PQ_SHAKER). Any thread may ask. */
+static int pq_hold(int which)
+{
+    if (!PQ.on) return 0;
+    PQ.held[which] = 1;
+    return 1;
+}
+
+/* the host's sound on its way out, for a game whose own volume cannot be reached: `frames` of `ch` samples. quiet_volume
+ * is a percent of what the machine is set to; its square is the share of each sample, so 50 sounds about half as loud.
+ * The share moves over a quarter of a second, so an edge makes no click. */
+static void pq_s16(int16_t *s, int frames, int ch)
+{
+    int p = !PQ.on || !PR.d ? 100 : PR.d->quiet_volume < 0 ? 50 : PR.d->quiet_volume > 100 ? 100 : PR.d->quiet_volume;
+    int32_t to = (int32_t)((int64_t)(1 << 20) * p * p / 10000);
+    if (PQ.gain == 1 << 20 && to == 1 << 20) return;
+    for (int i = 0; i < frames; i++) {
+        int32_t d = to - PQ.gain;
+        PQ.gain += d > 95 ? 95 : d < -95 ? -95 : d;
+        for (int c = 0; c < ch; c++, s++) *s = (int16_t)(((int64_t)*s * PQ.gain) >> 20);
+    }
+}
+
+/* often, game or no game, on one thread */
+static void pq_tick(void)
+{
+    static const char *const what[2] = {"knocker", "shaker"};
+    int hh = 0, mm = 0, year, m, in, a, b;
+    uint32_t now;
+    if (!PR.d || !PR.d->quiet) return;
+    now = prh_ms();
+    if (PQ.ticked && (int32_t)(now - PQ.next) < 0) return;
+    PQ.ticked = 1;
+    PQ.next = now + 500;
+    for (int i = 0; i < 2; i++)
+        if (PQ.held[i] && !PQ.said[i]) { PQ.said[i] = 1; PR_SAY("[pad] quiet hours: %s not fired", what[i]); }
+    year = prh_clock(&hh, &mm);
+    if (year < 2024 && !PQ.noclock) {
+        PQ.noclock = 1;
+        prh_say("[pad] quiet hours: this machine's clock was never set, so it is not quiet");
+    }
+    m = hh * 60 + mm; a = PR.d->quiet_start; b = PR.d->quiet_end;
+    in = year >= 2024 && (a <= b ? m >= a && m < b : m >= a || m < b) && prh_quiet();
+    if (in == PQ.on) return;
+    if (in) PQ.held[0] = PQ.held[1] = PQ.said[0] = PQ.said[1] = 0;
+    PQ.on = in;
+    if (!in) PR_SAY("[pad] quiet hours: off (%02d:%02d)", hh, mm);
+    else if (PR.d->quiet_volume < 0) PR_SAY("[pad] quiet hours: on (%02d:%02d, half volume)", hh, mm);
+    else PR_SAY("[pad] quiet hours: on (%02d:%02d, volume %d)", hh, mm, PR.d->quiet_volume);
+    prh_quiet_edge(in);
+}
 #endif
 
 /* ------------------------------------------------------------------ inactivity pauses timers (PAD-2513) */
@@ -283,6 +368,10 @@ static void pr_pulse(int i, int which)
 {
     const struct pr_mode *m = &PRD[i];
     int c = m->coil[which];
+#ifdef PR_HOST_QUIET
+    for (int k = 0; c >= 0 && k < 2; k++)
+        if (c == PR.d->quiet_coil[k] && pq_hold(k)) return;
+#endif
     uint32_t now = prh_ms(), *last = &PR.coil_last[i * 4 + which];
     if (c < 0)
         return;

@@ -69,11 +69,13 @@ def is_on(MJ, key, value):
 
 def quiet(MJ, value, volume):
     """The two times and the volume *value* (title.cfg's quiet_hours) means on a game whose own volume setting is
-    *volume* (MJ.quiet_volume's): ``{start, end, volume, volume_max}``, the defaults for a value that is off."""
-    top, _stock, night = volume
+    *volume* (MJ.quiet_volume's): ``{start, end, volume, volume_max, percent}``, the defaults for a value that is off.
+    *percent*: the volume counts as a percent of what the machine is set to (MJ.QUIET_PERCENT)."""
+    top, stock, night = volume
     got = MJ.parse_quiet(value)[1] or MJ.parse_quiet("on")[1]
     return {"start": "%02d:%02d" % divmod(got[0], 60), "end": "%02d:%02d" % divmod(got[1], 60),
-            "volume": night if got[2] is None else min(got[2], top), "volume_max": top}
+            "volume": night if got[2] is None else min(got[2], top), "volume_max": top,
+            "percent": (top, stock) == MJ.QUIET_PERCENT}
 
 
 def offered(MJ, form, title_cfg, page=True, engine="", volume=None):

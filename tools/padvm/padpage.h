@@ -11,7 +11,7 @@
  * The left flipper goes to the next row, the right one changes the value, both together save and close, and so do 20
  * seconds with no press. The rows are the ones title.cfg asks for (struct pr_page, made by core/padrules.py page_of);
  * core/machine_page.py draws the same page in the app. A game plays with the values it started with, so a
- * change counts from the next one; the inactivity pause and the insert colors change as the page closes.
+ * change counts from the next one; the inactivity pause, the insert colors and quiet hours change as the page closes.
  *
  * The machine's side is a few hooks, all to be there before the include:
  *   PG_PAGE, PG_DATA                     the struct pr_page and the struct pr_data
@@ -33,11 +33,13 @@
 #define PG_COOP 4
 #define PG_IDLE_ROW 8
 #define PG_CVD 16
-#define PG_KEYS 8                   /* hcap1-4, difficulty, coop, idle_pause, colour_blind */
+#define PG_QUIET 32
+#define PG_KEYS 9                   /* hcap1-4, difficulty, coop, idle_pause, colour_blind, quiet_hours */
 
 static const char *const PG_KEY[PG_KEYS] = {"hcap1", "hcap2", "hcap3", "hcap4", "difficulty", "coop",
-                                            "idle_pause", "colour_blind"};
-static const signed char PG_LOW[PG_KEYS] = {-3, -3, -3, -3, 0, 0, 0, 0}, PG_HIGH[PG_KEYS] = {3, 3, 3, 3, 4, 2, 1, 2};
+                                            "idle_pause", "colour_blind", "quiet_hours"};
+static const signed char PG_LOW[PG_KEYS] = {-3, -3, -3, -3, 0, 0, 0, 0, 0},
+                         PG_HIGH[PG_KEYS] = {3, 3, 3, 3, 4, 2, 1, 2, 1};
 static const char *const PG_DIFF[5] = {"VERY EASY", "EASY", "MEDIUM", "HARD", "EXTRA HARD"};
 static const char *const PG_COOPS[3] = {"OFF", "CO-OP", "TEAMS"};
 static const char *const PG_CVDS[3] = {"OFF", "RED-GREEN", "BLUE-YELLOW"};
@@ -50,13 +52,13 @@ static struct {
     int64_t held_at, last;                     /* held_at 0: the two buttons are not both held */
     struct pr_lrow lv[PR_MAX_MODES][4];        /* the game's: worked out as it starts */
     int coop, idle;
-    volatile int cvd;                          /* a host may read it on another thread */
+    volatile int cvd, quiet;                   /* a host may read them on another thread */
 } PG;
 
 static int pg_on(int k)
 {
     static const unsigned char bit[PG_KEYS] = {PG_HANDICAP, PG_HANDICAP, PG_HANDICAP, PG_HANDICAP, PG_DIFFICULTY,
-                                               PG_COOP, PG_IDLE_ROW, PG_CVD};
+                                               PG_COOP, PG_IDLE_ROW, PG_CVD, PG_QUIET};
     return PG_PAGE.rows & bit[k];
 }
 static int pg_rows(void) { int n = 0; for (int k = 0; k < PG_KEYS; k++) n += pg_on(k) != 0; return n; }
@@ -80,6 +82,7 @@ static void pg_take(void)
     PG.coop = PG_PAGE.rows & PG_COOP ? PG.v[5] : PG_DATA.coop;
     PG.idle = PG_PAGE.rows & PG_IDLE_ROW ? PG.v[6] : PG_DATA.idle_pause;
     PG.cvd = PG_PAGE.rows & PG_CVD ? PG.v[7] : PG_DATA.colour_blind;
+    PG.quiet = PG_PAGE.rows & PG_QUIET ? PG.v[8] : 0;
     for (int i = 0; levels && i < PG_DATA.count && i < PR_MAX_MODES; i++) {
         const struct pr_mode *m = &PG_DATA.mode[i];
         for (int p = 0; p < 4; p++) {
@@ -101,6 +104,7 @@ static const struct pr_lrow *prh_levels(int i)
 }
 static int prh_coop(void) { return PG.coop; }
 static int prh_idle(void) { return PG.idle; }
+static int prh_quiet(void) { return PG.quiet; }
 #ifdef PG_RECOLOURS
 static int prh_cvd(void) { return 0; }
 #else
@@ -109,8 +113,8 @@ static int prh_cvd(void) { return PG.cvd; }
 
 static void pg_say(const char *what)
 {
-    PG_LOG("%s: settings page: %s (handicap %d %d %d %d, difficulty %d, co-op %d, idle pause %d, colors %d)",
-        PG_SLUG, what, PG.v[0], PG.v[1], PG.v[2], PG.v[3], PG.v[4], PG.v[5], PG.v[6], PG.v[7]);
+    PG_LOG("%s: settings page: %s (handicap %d %d %d %d, difficulty %d, co-op %d, idle pause %d, colors %d, quiet %d)",
+        PG_SLUG, what, PG.v[0], PG.v[1], PG.v[2], PG.v[3], PG.v[4], PG.v[5], PG.v[6], PG.v[7], PG.v[8]);
 }
 
 /* the file: "key = number" lines. A line that is not one of ours, or a value out of range, is left at its start. */
@@ -165,8 +169,9 @@ static void pg_close(const char *why)
 {
     PG.open = PG.chord = PG.opening = 0;
     PG.held_at = 0;
-    if (PG_PAGE.rows & PG_IDLE_ROW) PG.idle = PG.v[6];      /* these two need no new game */
+    if (PG_PAGE.rows & PG_IDLE_ROW) PG.idle = PG.v[6];      /* these need no new game */
     if (PG_PAGE.rows & PG_CVD) PG.cvd = PG.v[7];
+    if (PG_PAGE.rows & PG_QUIET) PG.quiet = PG.v[8];
     pg_say(why);
     pg_save();
 }
@@ -226,12 +231,13 @@ static void pg_heading(int row, char *b, unsigned cap)
 {
     int k = pg_key(row);
     if (k < 4) PG_SNPRINTF(b, cap, "PLAYER %d HANDICAP", k + 1);
-    else PG_SNPRINTF(b, cap, "%s", k == 4 ? "MODE DIFFICULTY" : k == 5 ? "CO-OP PLAY" : k == 6 ? "INACTIVITY PAUSE" : "COLOR BLIND");
+    else PG_SNPRINTF(b, cap, "%s", k == 4 ? "MODE DIFFICULTY" : k == 5 ? "CO-OP PLAY" : k == 6 ? "INACTIVITY PAUSE" :
+                     k == 7 ? "COLOR BLIND" : "QUIET HOURS");
 }
 static void pg_value(int k, int v, char *b, unsigned cap)
 {
     if (k < 4) PG_SNPRINTF(b, cap, v > 0 ? "+%d" : "%d", v);
-    else PG_SNPRINTF(b, cap, "%s", k == 4 ? PG_DIFF[v] : k == 5 ? PG_COOPS[v] : k == 6 ? (v ? "ON" : "OFF") : PG_CVDS[v]);
+    else PG_SNPRINTF(b, cap, "%s", k == 4 ? PG_DIFF[v] : k == 5 ? PG_COOPS[v] : k == 7 ? PG_CVDS[v] : v ? "ON" : "OFF");
 }
 
 /* the page, the whole panel: 1 when it is open */

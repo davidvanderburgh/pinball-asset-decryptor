@@ -224,7 +224,7 @@ COMP_ENGINES = ("proc", "freewpc", "unity", "godot")
 IDLE_ENGINES = ("proc", "freewpc", "unity", "godot", "padrules")
 #: PAD-2488: engines whose runtime has the Quiet Hours row (title.cfg's quiet_hours). pinHeck has no settings page
 #: of PAD's, so nobody could switch the row on or off at the machine
-QUIET_ENGINES = ("proc", "freewpc", "unity", "godot")
+QUIET_ENGINES = ("proc", "freewpc", "unity", "godot", "padrules")
 #: PAD-2132: engines whose runtime plays practice games (title.cfg's practice). pinHeck's game has no menu of PAD's to
 #: pick a mode on and no settings page for the rows (its levels and co-op come fixed from title.cfg)
 PRACTICE_ENGINES = ("proc", "freewpc", "unity", "godot")
@@ -494,6 +494,8 @@ def keys_not_here(port):
         out.add("idle_pause")                    # PAD-2164
     if port is not None and engine(port) not in QUIET_ENGINES:  # parity: pinHeck has no settings page to switch it on
         out.add("quiet_hours")                   # PAD-2488
+    if port is not None and engine(port) == "padrules" and MJ.quiet_volume(port) is None:   # parity: _PR_WHY says why
+        out.add("quiet_hours")                   # PAD-2545
     if port is not None and engine(port) not in PRACTICE_ENGINES:
         out.add("practice")                      # PAD-2132
         out.update(PRACTICE_MENU_KEYS)           # PAD-2372
@@ -544,6 +546,7 @@ def _pb_not_here(k, t):
 
 #: PAD-2162: why a Spike 1 or Chicago Gaming game's modes (tools/padvm/padrules.h) cannot do a key, by group
 _PR_WHY = (
+    (("quiet_hours",), "the game's volume is a knob on the machine, and it has no menu to set the clock in"),
     (("start_after", "in_place_of", "start_all", "start_all_count", "game_modes", "hold_multiballs",
       "allow_game_modes"), "a mode there cannot see the game's own modes, so it cannot start after one, in its "
                            "place or at the same time"),

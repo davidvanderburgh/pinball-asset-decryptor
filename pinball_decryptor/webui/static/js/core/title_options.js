@@ -40,7 +40,8 @@ const blindOf = (value) => {
 };
 const BLIND = [{ value: "red_green", label: "Red-green" }, { value: "blue_yellow", label: "Blue-yellow" }];
 
-// PAD-2488: quiet hours, two times and a volume. *quiet* is what the title starts at ({start, end, volume, volume_max}).
+// PAD-2488: quiet hours, two times and a volume. *quiet* is what the title starts at ({start, end, volume, volume_max,
+// percent}).
 // The value kept is "22:00 08:00 5"; "on" and a value with no volume mean the title's own start.
 const HOUR = /^\d{1,2}:\d{2}$/;
 function QuietTimes({ value, quiet, put }) {
@@ -59,8 +60,10 @@ function QuietTimes({ value, quiet, put }) {
     ${time("start", "When the quiet hours start")} to ${time("end", "When the quiet hours end")}
     <span class="tq-vol">volume <input class="tq-in" type="number" min="0" max=${quiet.volume_max} step="1"
       value=${String(at.volume)} aria-label="Loudest volume in the quiet hours"
-      title=${`The loudest the machine plays in the quiet hours, 0 to ${quiet.volume_max}, as its own volume setting counts. A lower volume set on the machine stays.`}
-      onChange=${(e) => change({ volume: e.target.value })} /> of ${quiet.volume_max}</span>
+      title=${quiet.percent
+        ? "How loud the machine plays in the quiet hours, as a percent of the volume it is set to."
+        : `The loudest the machine plays in the quiet hours, 0 to ${quiet.volume_max}, as its own volume setting counts. A lower volume set on the machine stays.`}
+      onChange=${(e) => change({ volume: e.target.value })} /> ${quiet.percent ? "%" : `of ${quiet.volume_max}`}</span>
     ${at.start === at.end && html`<span class="tq-same">Same start and end: never quiet</span>`}
   </span>`;
 }

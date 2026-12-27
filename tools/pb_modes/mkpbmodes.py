@@ -1347,7 +1347,16 @@ def coop_lines(modes):
     default, ``coop 2`` with Teams; nothing when it is off (pbmodes.h has no row then)."""
     t = modes[0] if modes else {}
     _p, (on, style) = ms().MJ.parse_coop(t.get("coop", ""))
-    return ["coop %d" % style] if on else []
+    if not on:
+        return []
+    out = ["coop %d" % style]
+    if str(t.get("awards") or "").strip():                      # PAD-2496: padcards.h reads the words as written
+        out.append("awards " + " ".join(str(t["awards"]).split()))
+    chars = ms().MJ.characters_of(t)
+    if chars:
+        out.append("characters on")
+        out += ["character " + " | ".join(c) for c in chars]
+    return out
 
 
 def comp_lines(modes, title=None):
@@ -1617,7 +1626,8 @@ def setting_rows(modes, title):
 def list_buttons(modes, port):
     """PAD-2493: the buttons the list of modes is driven with, when a mode is picked from one."""
     btn = pb().menu_buttons(port)
-    if None in btn or not any(ms().MJ.TIES.is_select(m) for m in modes):
+    chars = bool(coop_lines(modes)) and bool(ms().MJ.characters_of(modes[0]))    # PAD-2496: the list players pick from too
+    if None in btn or not (chars or any(ms().MJ.TIES.is_select(m) for m in modes)):
         return []
     return ["select_buttons %s" % " ".join(str(b) for b in btn)]
 

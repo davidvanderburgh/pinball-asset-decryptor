@@ -474,10 +474,10 @@ static int cd_valid;                                          /* PAD-2496: the b
 static long co_banner_until;
 static void co_frame(void), co_draw_screen(void), co_draw_banner(void);
 /* PAD-2496: awards, characters and the handicap's ball save (jjp_cards.c) */
-static void cd_cfg(const char *k, const char *v), cd_new_game(void), cd_count(int kind, int p, long long n), cd_game_end(int n);
+static void cd_cfg(const char *k, const char *v), cd_new_game(void), cd_count(int kind, int p, long long n), cd_game_end(int n, const long long *sc);
 static void aw_drop(void), cr_consider(int ig), cr_head(void), cr_take(void), cd_ball(int on), cd_save_tick(int ig), cd_install(void);
 static void cd_draw_award(float W, float H, void *ft, void *fl);
-static int cd_next(void), cr_wanted(void), cd_ability(int p);
+static int cd_next(void), cr_wanted(void), cd_ability(int p), cd_scale(int n, int p, int count);
 static int nmj_on;                                            /* PAD-2467: the live score feed asks for the players' names (below) */
 static void nmj_frame(void), nmj_media(void);
 static void *nmj_font;                                        /* title.cfg's font_value: the names' font (none: the built-in one) */
@@ -10871,14 +10871,6 @@ static int df_level(void)
 }
 
 /* n's share: a time (count = 0) or a count of shots the other way round; 0 stays 0 */
-/* PAD-2496: seconds, or shots with count, with the player's character: rounded, 1 at least, 0 stays 0 */
-static int ab_scale(int n, int p, int count)
-{
-    int a = cd_ability(p), pct = count ? (a == 2 ? 75 : 100) : a == 1 ? 125 : 100;    /* jjp_cards.c AB_SHOTS, AB_TIME */
-    if (n <= 0 || pct == 100) return n;
-    n = (n * pct + 50) / 100;
-    return n < 1 ? 1 : n;
-}
 static int hc_scale(int n, int h, int d, int count)
 {
     if (n <= 0) return n;
@@ -10900,7 +10892,7 @@ static int hc_need(pm_t *m)
 {
     if (m->hc_off || m->start_count <= 1) return m->start_count;
     int n = hc_on || df_on ? hc_scale(m->start_count, hc_level(hc_player()), df_level(), 1) : m->start_count;
-    return ab_scale(n, hc_player(), 1);          /* PAD-2496 */
+    return cd_scale(n, hc_player(), 1);          /* PAD-2496 */
 }
 
 /* ---- PAD-2137: co-op and teams on the game's own 2-4 player game ------------------------------------
@@ -11224,7 +11216,7 @@ static void co_game_end(void)
            n >= 4 ? ", 4" : "", co_res[2], co_res[1] == co_res[2] ? "a tie" : co_res[1] > co_res[2] ? "team 1 wins" : "team 2 wins");
     }
     co_pending = 1;
-    cd_game_end(n);
+    cd_game_end(n, co_sc);
 }
 
 /* The game's attract hook: its game is over.  Godfather calls it while its state is still the one before attract
@@ -11432,8 +11424,8 @@ static void hc_apply(pm_t *m, int p)
     int a = cd_ability(p);                       /* PAD-2496: and the player's character */
     if (!a) return;
     if (!m->hc_off) {
-        if (!m->no_clock) m->seconds = ab_scale(m->seconds, p, 0);
-        m->complete = ab_scale(m->complete, p, 1);
+        if (!m->no_clock) m->seconds = cd_scale(m->seconds, p, 0);
+        m->complete = cd_scale(m->complete, p, 1);
     }
     if (a == 4 && m->ball_save < 10) m->ball_save = 10;       /* AB_MODE_SAVE, CR_SAVE */
     lg("\"%s\": player %d's character: %d s, shots to finish %d, ball save %d s", m->name, p, m->seconds, m->complete, m->ball_save);

@@ -83,7 +83,8 @@ class Shell:
 
     def _run(self, script):
         self.ran.append(script)
-        script = re.sub(r'(?<![\w.}*"/-])/(?=(?:jjpe|game|home|etc|var|root|tmp|dump|mnt|proc)\b)', self.at + '/', script)
+        # a path the machine gave back is under the root already (/tmp/... on Linux)
+        script = re.sub(r'(?<![\w.}*"/-])(?!' + re.escape(self.at) + r')/(?=(?:jjpe|game|home|etc|var|root|tmp|dump|mnt|proc)\b)', self.at + '/', script)
         env = dict(os.environ, MSYS_NO_PATHCONV='1')
         return subprocess.run([BASH, '-c', script.replace('G=/game', 'G=' + self.at + '/game')], capture_output=True,
                               env=env, timeout=60)
@@ -161,6 +162,13 @@ def test_the_statistics_count_the_games_with_the_names_they_bring(store):
     ramp = next(s for s in page['shots'] if 'ramp' in s['name'].lower())
     assert ramp['made'] == 3 and page['best'] == 1200
     assert P.page_state('mid') == page                              # from what the first count kept
+
+
+def test_a_launch_button_and_the_jet_bumpers_are_no_shots():
+    from pinball_decryptor.core import play_stats, trace_record
+    assert trace_record.playfield_names({1: "Launch Ball", 2: "Launch Button", 3: "Launch Ramp"}) == {3: "Launch Ramp"}
+    shot = [n for n in ("Left Jet", "Jets", "Jet Fighter", "Jet Target") if play_stats.is_shot(play_stats.FIRST_BOARD, n)]
+    assert shot == ["Jet Fighter", "Jet Target"]
 
 
 def test_a_collected_game_opens_as_a_timeline_with_its_own_names(machine):

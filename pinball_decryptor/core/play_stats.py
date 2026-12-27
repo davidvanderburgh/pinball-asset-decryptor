@@ -69,7 +69,7 @@ _MOVES = re.compile(r"\b(UP|DOWN|MID|OPEN|CLOSED?|FLIPPER|FLIP|INDEX)\b")
 _PLACE = re.compile(r"\b(RAMP|TARGET|TGT|ORBIT|LOOP|SCOOP|SPINNER|LANE|PF|BANK|DROP|SAUCER|HOLE)\b")
 #: the ball is there, but nobody aims at it: counted on the heat map, never as a shot
 _NOT_SHOT = re.compile(r"\b(SLINGSHOT|SLING|OUTLANE|OUT LANE|RETURN|INLANE|SHOOTER|PLUNGER|BUMPER|"
-                       r"VUK EXIT|U/P EXIT|DRAIN|MAG|MAGNET|POP|POPS|10 ?PT|10 POINT)\b")
+                       r"VUK EXIT|U/P EXIT|DRAIN|MAG|MAGNET|POP|POPS|JETS?(?! FIGHTER)|10 ?PT|10 POINT)\b")
 _TARGET = re.compile(r"\b(TARGET|TGT)\b")
 _ROUTE = {"RAMP", "ORBIT", "LOOP", "SCOOP", "LANE", "SPINNER", "SUBWAY"}
 

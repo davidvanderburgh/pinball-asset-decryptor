@@ -241,7 +241,7 @@ _CAPITALS = {"eos", "vuk", "ufo", "tv"}
 _NAMELESS = re.compile(r"^((sd|tbd|sw|switch|nc|x)?[ _-]*\d*|unused.*|not used.*|null.*|none|spare.*|undefined.*)$", re.I)
 #: the cabinet's and the coin door's own switches, whose names say no more than that
 _CABINET = re.compile(r"^(up|down|enter|menu .*|escape|esc|exit|back|cancel|menu|plus|minus|start|shooter|interlock|tilt|"
-                      r"launch|auto ?launch.*|.* ramp (up|down)|action|volume.*|service.*|coin.*|.* coin|bill.*|power.*|door.*|.* door|memory.*|night.*|"
+                      r"launch|launch (ball|button)|auto ?launch.*|.* ramp (up|down)|action|volume.*|service.*|coin.*|.* coin|bill.*|power.*|door.*|.* door|memory.*|night.*|"
                       r"flipper.*|.* flipper|left action|right action|.*headphone.*|.*bookcase.*|.*key ?pad.*|.*dummy.*|.* error|.* in progress)$", re.I)
 
 

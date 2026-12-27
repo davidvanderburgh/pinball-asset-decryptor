@@ -374,6 +374,14 @@ class BOFManufacturer(Manufacturer):
         """The editable sounds are one flat folder of ``<name>-<hash6>.wav``;
         hash6 begins the md5 of the sound's ``res://`` path, and every sound
         has its ``.import`` sidecar at that path (PAD-2407)."""
+        return self._res_paths(assets_dir, (".wav.import", ".ogg.import", ".mp3.import"))
+
+    def picture_paths(self, assets_dir):
+        """:meth:`game_paths` for the editable pictures (PAD-2497)."""
+        return self._res_paths(assets_dir, tuple(e + ".import" for e in (
+            ".png", ".webp", ".jpg", ".jpeg", ".svg", ".bmp", ".tga")))
+
+    def _res_paths(self, assets_dir, sidecars):
         import hashlib
         from .inverse_converter import parse_source_name
         out = {}
@@ -382,7 +390,7 @@ class BOFManufacturer(Manufacturer):
             for folder, dirs, files in os.walk(pck):
                 dirs[:] = [d for d in dirs if not d.startswith(".") and d != os.path.basename(root)]
                 for name in files:
-                    if name.lower().endswith((".wav.import", ".ogg.import", ".mp3.import")):
+                    if name.lower().endswith(sidecars):
                         path = os.path.relpath(os.path.join(folder, name[:-len(".import")]), pck).replace(os.sep, "/")
                         md5 = hashlib.md5(("res://" + path).encode("utf-8")).hexdigest()
                         paths[os.path.splitext(name[:-len(".import")])[0], md5[:6]] = path

@@ -86,7 +86,7 @@ _FORMS = "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 3,Spike 2,Spike 1"
 EXPECTED = {
     "Music modes": "JJP,PB,Spooky,BoF,AP,DP," + _S23,
     "Start Menu": "Spike 2,Spike 3,JJP,Spooky,PB,BoF,AP,DP",
-    "Themes": _S23,
+    "Themes": "AP,BoF,DP,JJP,PB,Spooky," + _S23,                   # PAD-2497
     "Voice studio": _TWELVE + ",P2K",
     "Split a song": _TWELVE + ",P2K",
     "Use part of a song": _TWELVE + ",P2K",
@@ -97,7 +97,7 @@ EXPECTED = {
     "Video source search": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
     "Partition Explorer": "BoF,CGC,DP,JJP,PB,Spooky," + _S23 + ",Spike 1",
     "Random clips": "JJP,PB,Spooky,BoF,DP," + _S23,
-    "Theme video look and music": _S23,
+    "Theme video look and music": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Godot projects": "BoF,Spooky,Spike 3",
     "Full frame clips": _S23,
     "Best size for every clip": "Spike 2",

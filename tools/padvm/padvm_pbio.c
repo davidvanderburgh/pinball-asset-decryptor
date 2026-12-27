@@ -108,6 +108,8 @@ static int pm_menu_hides(int sw);                    /* PAD-2036: a menu's butto
 #include "padvm_health.h"
 #define PCL_LOG say
 #include "../jjp_emu/padclips.h"        /* PAD-2135: random clips, the screen program's opens */
+#define PTH_LOG say
+#include "../jjp_emu/padthemes.h"       /* PAD-2497: themes, the same opens */
 /* PAD-2032: custom rule modes (pbmodes.h, included with the screen's half below) */
 static void pm_edge(int sw, int on);
 static void pm_fast_line(const char *s);
@@ -511,6 +513,23 @@ static void mark(int fd, const char *p)
     }
 }
 
+/* PAD-2497: SDL opens a picture with fopen, which does not come through open() */
+HOOK FILE *fopen(const char *p, const char *m)
+{
+    static FILE *(*real)(const char *, const char *);
+    if (!real) real = (FILE *(*)(const char *, const char *))dlsym(RTLD_NEXT, "fopen");
+    const char *alt = m && *m == 'r' ? pth_map(p) : NULL;
+    return real(alt ? alt : p, m);
+}
+
+HOOK FILE *fopen64(const char *p, const char *m)
+{
+    static FILE *(*real)(const char *, const char *);
+    if (!real) real = (FILE *(*)(const char *, const char *))dlsym(RTLD_NEXT, "fopen64");
+    const char *alt = m && *m == 'r' ? pth_map(p) : NULL;
+    return real(alt ? alt : p, m);
+}
+
 HOOK int open(const char *p, int fl, ...)
 {
     va_list ap;
@@ -518,7 +537,8 @@ HOOK int open(const char *p, int fl, ...)
     int mode = (fl & O_CREAT) ? va_arg(ap, int) : 0;
     va_end(ap);
     if (!real_open) real_open = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open");
-    const char *alt = pcl_map(p);                      /* PAD-2135: a random clip in its place */
+    const char *alt = pth_map(p);                      /* PAD-2497: the theme's own */
+    if (!alt) alt = pcl_map(p);                        /* PAD-2135: a random clip in its place */
     if (alt) p = alt;
     int fd = real_open(p, fl, mode);
     mark(fd, p);
@@ -532,7 +552,8 @@ HOOK int open64(const char *p, int fl, ...)
     int mode = (fl & O_CREAT) ? va_arg(ap, int) : 0;
     va_end(ap);
     if (!real_open64) real_open64 = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open64");
-    const char *alt = pcl_map(p);                      /* PAD-2135: a random clip in its place */
+    const char *alt = pth_map(p);                      /* PAD-2497: the theme's own */
+    if (!alt) alt = pcl_map(p);                        /* PAD-2135: a random clip in its place */
     if (alt) p = alt;
     int fd = real_open64(p, fl, mode);
     mark(fd, p);
@@ -547,7 +568,8 @@ HOOK int openat(int dfd, const char *p, int fl, ...)
     int mode = (fl & O_CREAT) ? va_arg(ap, int) : 0;
     va_end(ap);
     if (!next) next = (int (*)(int, const char *, int, ...))dlsym(RTLD_NEXT, "openat");
-    const char *alt = pcl_map(p);                      /* PAD-2135 */
+    const char *alt = pth_map(p);                      /* PAD-2497: the theme's own */
+    if (!alt) alt = pcl_map(p);                        /* PAD-2135: a random clip in its place */
     if (alt) p = alt;
     int fd = next(dfd, p, fl, mode);
     mark(fd, p);
@@ -562,7 +584,8 @@ HOOK int openat64(int dfd, const char *p, int fl, ...)
     int mode = (fl & O_CREAT) ? va_arg(ap, int) : 0;
     va_end(ap);
     if (!next) next = (int (*)(int, const char *, int, ...))dlsym(RTLD_NEXT, "openat64");
-    const char *alt = pcl_map(p);                      /* PAD-2135 */
+    const char *alt = pth_map(p);                      /* PAD-2497: the theme's own */
+    if (!alt) alt = pcl_map(p);                        /* PAD-2135: a random clip in its place */
     if (alt) p = alt;
     int fd = next(dfd, p, fl, mode);
     mark(fd, p);
@@ -771,5 +794,11 @@ __attribute__((constructor)) static void padvm_init(void)
     if (C.ok && role == 1) { seen_done = S->done_seq; seen_start = S->start_seq; find_score(); }
     if (strcmp(base, "apiav") && strcmp(base, "apiav.pad")) pm_init();   /* PAD-2032: padmodes.cfg */
     /* PAD-2135: random clips - the screen program opens a clip each time it plays it (GStreamer's filesrc) */
-    if (role == 2 && strcmp(base, "apiav") && strcmp(base, "apiav.pad")) pcl_load(getenv("PADVM_DIR"));
+    if (role == 2 && strcmp(base, "apiav") && strcmp(base, "apiav.pad")) {
+        const char *d = getenv("PADVM_DIR");
+        char st[600];
+        pcl_load(d);
+        snprintf(st, sizeof st, "%s/pad_theme", d ? d : "");      /* PAD-2497: pbmodes.h's row writes it */
+        if (pth_load(d, st)) say("themes: %d file(s)", pth_n);
+    }
 }

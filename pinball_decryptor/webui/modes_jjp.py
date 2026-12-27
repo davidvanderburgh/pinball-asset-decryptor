@@ -947,10 +947,10 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         modes, problems = CM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-        from ..plugins import mode_clips as _MC
+        from ..plugins import mode_clips as _MC, mode_themes as _MT
         if not modes and not _has_stock(label) and not JSF.wanted(label) and not JRL.wanted(label) and not seeded and not _has_lights(label) \
-                and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows, PAD-2529 room lights: each alone goes too
-            raise ValueError("Make a mode or a light show first. Or turn on the score feed or the room lights on the Network tab, or add random clips on the Video tab and Write the card")
+                and not _MC.wanted(CM.title_dir(label, seed=False)) and not _MT.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows, PAD-2529 room lights: each alone goes too
+            raise ValueError("Make a mode or a light show first. Or turn on the score feed or the room lights on the Network tab, or add random clips on the Video tab or a theme on the Themes tab and Write the card")
         if (self._jjp_code or {}).get("running") or CM.code_stale(label):
             self.jjp_build_code()
             raise ValueError("A mode's C++ is being built: Try it again once Check says it is built")
@@ -1356,10 +1356,10 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
             modes, problems = CM.check(label)
             if problems:
                 raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-            from ..plugins import mode_clips as _MC
+            from ..plugins import mode_clips as _MC, mode_themes as _MT
             if not modes and not _has_stock(label) and not JSF.wanted(label) and not JRL.wanted(label) and not seeded and not _has_lights(label) \
-                    and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows, PAD-2529 room lights: each alone goes too
-                raise ValueError("Make a mode or a light show first. Or turn on the score feed or the room lights on the Network tab, or add random clips on the Video tab and Write the card")
+                    and not _MC.wanted(CM.title_dir(label, seed=False)) and not _MT.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows, PAD-2529 room lights: each alone goes too
+                raise ValueError("Make a mode or a light show first. Or turn on the score feed or the room lights on the Network tab, or add random clips on the Video tab or a theme on the Themes tab and Write the card")
             iso = s["iso"]
             if not iso or not os.path.isfile(iso):
                 raise ValueError("Pick the stock install ISO of %s first (under Build): the stick's "

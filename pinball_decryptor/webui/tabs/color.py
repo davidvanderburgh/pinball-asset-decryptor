@@ -433,8 +433,13 @@ class ColorTab(TabService):
         self._rev += 1
         self._publish(problems=[])
 
+    def _per_file(self):
+        """Is the bar's Files mode there: on a machine that colors what it draws, and on the Themes tab on every maker
+        with themes (PAD-2572), where it is a theme's video look."""
+        return self._on_display or self._theme_bar is not None
+
     def _assets_mode(self):
-        return self._mode == "assets" and self._on_display
+        return self._mode == "assets" and self._per_file()
 
     def _screen_mode(self):
         return self._mode == "screen" and self._on_display
@@ -698,8 +703,8 @@ class ColorTab(TabService):
             brightness=p.brightness, contrast=p.contrast, rev=self._rev,
             ranges=[list(r) for r in p.ranges],
             curves={ch: [list(pt) for pt in pts] for ch, pts in p.curves},
-            active=active, mode=self._mode if self._on_display else "display",
-            per_file=self._on_display,
+            active=active, mode=self._mode if self._per_file() else "display",
+            per_file=self._per_file(),
             display_active=self._prof is not None,
             display_name=self._prof.label() if self._prof is not None else "",
             asset_name=(self._asset
@@ -1157,7 +1162,8 @@ class ColorTab(TabService):
         """The Colors bar is open on the Themes tab (PAD-2256): it shows and changes theme *n*'s video look and nothing
         else. 0: no theme is picked, and nothing can be changed. The bar left on the overlay or on the shared files
         profile used to take a look meant for the videos and give it to the pictures too."""
-        if not self._on_display:
+        sets = self.window.service("imgsets")
+        if not (self._on_display or (sets is not None and sets.get("project"))):     # it names a project only with themes
             return False
         from ...plugins.stern import scene_variants as SV
         try:

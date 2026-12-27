@@ -2397,6 +2397,10 @@ class DecryptionPipeline(HasFeed):
             _jjp_sounds(self, getattr(self, "assets_folder", ""), getattr(self, "image_path", ""))
         except Exception as e:                              # noqa: BLE001 - the card still goes
             self.log("Music modes and sounds skipped: %s" % e, "warning")
+        try:                                                # PAD-2497: and the Themes tab's themes
+            _jjp_themes(self, getattr(self, "assets_folder", ""), getattr(self, "image_path", ""))
+        except Exception as e:                              # noqa: BLE001 - the card still goes
+            self.log("Themes skipped: %s" % e, "warning")
 
     def _is_iso(self):
         """Check if the input file is an ISO image."""
@@ -6878,6 +6882,40 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
         self.log("Cleanup complete.", "success")
 
 
+def _jjp_game_files(project, folder):
+    """PAD-2497: ``gamefiles.cfg`` in the title's mode *folder*: size, hash of the first 4096 bytes and path of each of
+    the project's files that a theme or a random clip stands in for.  A game that keeps its files in memory opens them
+    with no path, so the runtime (jjpmodes.c, gf_path) tells them by their bytes.  Returns how many are listed."""
+    from ..mode_clips import CFG_NAME as CLIPS
+    from ..mode_themes import CFG_NAME as THEMES
+    rels = set()
+    for fn, kinds, at in ((CLIPS, None, 0), (THEMES, ("picture", "clip"), 2)):
+        try:
+            with open(os.path.join(folder, fn), encoding="utf-8") as f:
+                rows = [line.rstrip("\r\n").split("\t") for line in f if not line.startswith("#")]
+        except OSError:
+            continue
+        rels.update(r[at] for r in rows if len(r) > at + 1 and (kinds is None or r[0] in kinds))
+    out = []
+    for rel in sorted(rels):
+        try:
+            with open(os.path.join(project, *rel.split("/")), "rb") as f:
+                head, size = f.read(4096), os.fstat(f.fileno()).st_size
+        except OSError:
+            continue
+        h = 14695981039346656037
+        for b in head:
+            h = (h ^ b) * 1099511628211 & 0xFFFFFFFFFFFFFFFF
+        out.append("%d\t%016x\t%s\n" % (size, h, rel))
+    path = os.path.join(folder, "gamefiles.cfg")
+    if out:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.writelines(["# PAD-2497: the game's own files that themes and random clips stand in for\n"] + out)
+    elif os.path.isfile(path):
+        os.remove(path)
+    return len(out)
+
+
 def _jjp_random_clips(pipe, project, card):
     """PAD-2135: the Video tab's random clips into the title's mode folder (plugins/mode_clips.py), where the Modes
     tab's build takes them to the machine with the custom modes."""
@@ -6894,8 +6932,29 @@ def _jjp_random_clips(pipe, project, card):
         return 0
     n = MC.sync(project, CM.title_dir(label, seed=bool(want)), log=lambda m, lv="info": pipe.log(m, lv),
                 can=lambda rel: MC_SYSTEM if rel.startswith("system/") else "")
+    _jjp_game_files(project, CM.title_dir(label, seed=False))
     if n:
         pipe.log("Random clips go in with this build (%s)." % CM.display_name(label), "info")
+    return n
+
+
+def _jjp_themes(pipe, project, card):
+    """PAD-2497: the Themes tab's themes into the title's mode folder (plugins/mode_themes.py), where the Modes tab's
+    build takes them to the machine with the custom modes."""
+    from .. import mode_themes as MT
+    from . import custom_modes as CM
+    want = MT.any_wanted(project)
+    label = CM.label_for_card(card) if card else ""
+    if not label:
+        if want:
+            pipe.log("Themes: the app has no custom-mode runtime for this game's version, so the game keeps its first "
+                     "theme.", "warning")
+        return 0
+    n = MT.sync("jjp", label, project, CM.title_dir(label, seed=want), log=lambda m, lv="info": pipe.log(m, lv),
+                at=lambda rel: "" if rel.startswith("system/") else rel)
+    _jjp_game_files(project, CM.title_dir(label, seed=False))
+    if n:
+        pipe.log("Themes go in with this build (%s)." % CM.display_name(label), "info")
     return n
 
 
@@ -10964,10 +11023,10 @@ class DirectSSDModPipeline(StandaloneModPipeline):
         self._ab_partitions = None
 
     def _ssd_left_out(self):
-        """PAD-2359: a drive does not say which version of the game it holds, and the modes, random clips, sounds and
+        """PAD-2359: a drive does not say which version of the game it holds, and the modes, random clips, themes, sounds and
         default settings each need the exact one. What the project staged of them, in words, or ""."""
         from ...core import default_settings as DS
-        from .. import mode_sounds
+        from .. import mode_sounds, mode_themes
         from ..stern import clip_variants
         words = []
         if not DS.is_empty(self.default_settings or DS.EMPTY):
@@ -10982,7 +11041,8 @@ class DirectSSDModPipeline(StandaloneModPipeline):
                 words.append(staged_modes.extras_words(extras))
         except Exception:                                   # noqa: BLE001 - only a note
             pass
-        for said, wanted in (("random clips", clip_variants.load), ("music and sound options", mode_sounds.any_wanted)):
+        for said, wanted in (("random clips", clip_variants.load), ("themes", mode_themes.any_wanted),
+                             ("music and sound options", mode_sounds.any_wanted)):
             try:
                 if wanted(self.assets_folder):
                     words.append(said)

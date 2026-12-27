@@ -1091,6 +1091,10 @@ const LOOK_TIP = "A theme's video look is a color filter the machine puts over e
   + "clips included. Nothing is re-encoded and no file is stored twice. It is made on the Themes tab, a look for each "
   + "theme. A clip with a color profile of its own (here on the Video tab) gets the theme's look on top of it.";
 
+// PAD-2497: the makers whose Write draws the look into copies of the clips
+const LOOK_TIP_COPIES = "A theme's video look is a color look over the videos the game plays while that theme is picked. "
+  + "It is made on the Themes tab, a look for each theme.";
+
 function ThemeLooks() {
   const t = useNs("themes");
   useEffect(() => { call("themes.refresh").catch(() => {}); }, []);
@@ -1099,7 +1103,7 @@ function ThemeLooks() {
   const words = looks.length
     ? "Video looks: " + looks.map((x) => `theme ${x.n} (${x.name})${x.video_name ? " " + x.video_name : ""}`).join(", ")
     : "Video looks: none";
-  return html`<${Button} kind="ghost" icon="palette" cls="vid-theme-looks" title=${LOOK_TIP}
+  return html`<${Button} kind="ghost" icon="palette" cls="vid-theme-looks" title=${t.page ? LOOK_TIP_COPIES : LOOK_TIP}
     onClick=${() => goTo({ tab: "themes" })}>${words}<//>`;
 }
 

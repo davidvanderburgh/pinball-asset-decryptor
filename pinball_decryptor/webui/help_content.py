@@ -1875,13 +1875,17 @@ HELP_CONTENT = {
         ("What a theme is",
          "A theme is another look for the game that the operator picks in the service menu (the **Themes** "
          "row). It shows from the next power up.\n\n"
+         "On American Pinball, Barrels of Fun, Spooky, Pinball Brothers and Dutch Pinball games the player picks it: "
+         "with no game going, hold both flippers for 5 seconds and change the **Theme** row. It changes at once. On "
+         "Jersey Jack games it is the **Theme** row under SETTINGS, CUSTOM CODE. Videos and music change at once there, "
+         "pictures at the next power up.\n\n"
          "Theme 1 is the project as it is. Each other theme starts the same as theme 1 and keeps only what you "
          "change for it:\n\n"
          "- **Pictures**: choose them on the Images tab with the theme picked (**Edit pictures** takes you there).\n"
          "- **Picture colors**: a color profile of its own for a picture, in the Colors bar on Images or Scenes.\n"
          "- **Scenes**: its own version of a scene, with things moved, resized, hidden or added (**Edit scenes** "
          "takes you there). Loading a scene edits file asks which theme it goes into, "
-         "or makes a new theme for it.\n"
+         "or makes a new theme for it. Stern games only.\n"
          "- **Video look**: a color look over every video the game plays, such as black and white or sepia.\n"
          "- **Music**: one of the project's Music modes.\n\n"
          "A theme can hold any of these alone. A theme with only a video look, or only music, is fine."),
@@ -1889,14 +1893,16 @@ HELP_CONTENT = {
          "Tick **Video look** and the Colors bar opens on the theme's look. Use it as you would for a picture: "
          "presets, sliders, curves. Saturation at 0 gives black and white.\n\n"
          "The machine changes the colors as it plays each video, so the videos are not stored twice and the card "
-         "is no bigger. Pictures, text and scores drawn over the video are not changed."),
+         "is no bigger. Pictures, text and scores drawn over the video are not changed.\n\n"
+         "Outside Stern and Barrels of Fun games, the Write makes a second copy of each video with the look on it. A "
+         "game with more than 1.5 GB of videos gets the look on the theme's own videos only."),
         ("Music",
          "Pick one of the project's Music modes. Picking the theme in the service menu sets the **Music Mode** "
          "row to it, and the operator can still change that row afterwards. On a card with no Music Mode row, "
          "the theme's music plays. With **As the Music Mode row**, the row decides as it does without themes.\n\n"
          "Make Music modes on the Audio tab first."),
         ("Dates",
-         "Tick **Show by date** on a theme and pick its first and last day. The machine shows that theme by itself on "
+         "Stern Spike 2 and Spike 3 games only. Tick **Show by date** on a theme and pick its first and last day. The machine shows that theme by itself on "
          "those days, every year: Christmas in December, a birthday on the day. After the last day the usual theme "
          "comes back.\n\n"
          "- The machine looks at its clock when the game starts, so the look changes at the next power up.\n"

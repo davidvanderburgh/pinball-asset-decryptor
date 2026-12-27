@@ -88,6 +88,8 @@ TABS = (
      "emulate"),
     ("emulate_pedretti", "emulate_pedretti", "Emulate Pedretti", "Emulate", "Play",
      "emulate"),
+    ("emulate_pinball2000", "emulate_pinball2000", "Emulate Pinball 2000", "Emulate", "Play",
+     "emulate"),
     ("emulate_sam", "emulate_sam", "Emulate SAM", "Emulate", "Play",
      "emulate"),
     # PAD-802: a Visual Pinball table played by the Spike 2 emulator (in

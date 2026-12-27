@@ -770,7 +770,12 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         if self._project_hooked is not None:
             self._on_project_changed()
 
+    #: PAD-2565: times the words of the callouts Captions > Check the words plays, while it is open
+    _cap_timer = None
+    _cap_lock = threading.Lock()
+
     def on_close(self):
+        self.caption_close()
         self._ticker_on = False
         self._bot_close()
         self._watch_stop()
@@ -2646,7 +2651,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     CAP_TIP = (                                         # PAD-2337
         "Shows each callout's words on the game's screen while it plays, for players who can't hear them. Adds a "
-        "CAPTIONS row to the operator menu, Off by default, and rows for their size, place, color and background. "
+        "CAPTIONS row to the operator menu, Off by default, and rows for how they look and whether they come up word "
+        "by word. "
         "The words are the ones Transcribe found. Write puts them on the card.")
 
     @staticmethod
@@ -2765,7 +2771,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     @rpc
     def set_caption_look(self, key, value):
-        """Choice *value* (from 0) for one part of how the captions look: size, place, color or back (PAD-2410)."""
+        """Choice *value* (from 0) for one part of how the captions look, by its name in CAPTION_LOOK (PAD-2410)."""
         from ...plugins.stern import accessibility as _AC
         spec = _AC.CAPTION_LOOK.get(key)
         if spec is None or not 0 <= int(value) < len(spec["choices"]):
@@ -2809,6 +2815,78 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             path = os.path.join(project, *r["rel"].split("/"))
             r["path"] = path if os.path.isfile(path) else ""
         return rows
+
+    @rpc(loop=False)
+    def caption_play(self, idx, text):
+        """PAD-2565: how the machine shows the words *text* of callout *idx* while it plays: ``{"pages", "get", "why"}``,
+        the pages of :func:`captions.pages`, *get* the MB of the word timer still to download (the words show whole
+        until then), *why* the callout gets no caption."""
+        from ...core import word_times as _WT
+        from ...plugins.stern import accessibility as _AC
+        from ...plugins.stern import captions as _CAP
+        project = self.project()
+        was = _CAP.callouts(project).get(int(idx)) if project else None
+        if was is None:
+            return None
+        text = _CAP.clean(text)
+        why = ("This sound has no words, so it gets no caption." if not text else
+               "These are too many words for so short a sound, so it gets no caption."
+               if _CAP.impossible(was["ms"], text) else "")
+        if why:
+            return {"pages": [], "get": 0, "why": why}
+        get = 0 if _WT.problem() else _WT.download_size()
+        path = os.path.join(project, *was["rel"].split("/"))
+        times = [] if get or _WT.problem() else self._word_timer().ask(path, text)
+        n = _AC.caption_look(project)["size"]
+        size = _AC.CAPTION_LOOK["size"]["choices"][n][1][0]
+        return {"pages": _CAP.pages(text, was["ms"], times, size, big=n >= 2), "get": round(get / 1e6), "why": ""}
+
+    @rpc(loop=False)
+    def caption_ahead(self, idxs):
+        """The callouts in sight, timed before they are played (never downloads)."""
+        from ...core import word_times as _WT
+        from ...plugins.stern import captions as _CAP
+        project = self.project()
+        if not project or _WT.problem() or _WT.download_size():
+            return False
+        words = _CAP.callouts(project)
+        got = [words[int(i)] for i in idxs or () if int(i) in words]
+        self._word_timer().later([(os.path.join(project, *w["rel"].split("/")), _CAP.clean(w["text"])) for w in got])
+        return True
+
+    @rpc(loop=False)
+    def caption_timer_get(self):
+        """Download the word timer; ``""`` or why it could not be."""
+        from ...core import word_times as _WT
+        self._cap_get = {"done": 0, "of": 0}
+        try:
+            _WT.ensure(progress=lambda n, of: self._cap_get.update(done=n, of=of))
+        except (_WT.WordTimesError, _WT.Cancelled, OSError) as e:
+            return str(e) or "The download did not finish."
+        finally:
+            self._cap_get = None
+        return ""
+
+    @rpc(loop=False)
+    def caption_timer_progress(self):
+        got = getattr(self, "_cap_get", None)
+        return int(100 * got["done"] / got["of"]) if got and got["of"] else 0
+
+    @rpc(loop=False)
+    def caption_close(self):
+        """The dialog closed: end the helper that timed its words."""
+        with self._cap_lock:
+            timer, self._cap_timer = self._cap_timer, None
+        if timer is not None:
+            timer.close()
+        return True
+
+    def _word_timer(self):
+        from ...core import word_times as _WT
+        with self._cap_lock:
+            if self._cap_timer is None:
+                self._cap_timer = _WT.Ahead()
+            return self._cap_timer
 
     @rpc
     def save_caption_words(self, idx, text):

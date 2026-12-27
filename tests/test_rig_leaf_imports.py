@@ -32,6 +32,8 @@ PLUGIN_DIR = os.path.join(REPO, "pinball_decryptor", "plugins")
 #: (module, the rig script that imports it under a bare python3).  Each of
 #: these must stay importable with nothing installed.
 RIG_LEAF_MODULES = [
+    ("pinball_decryptor.plugins.pinball2000.machine", "tools/p2k_emu/chipset.py"),
+    ("pinball_decryptor.plugins.pinball2000.chips", "tools/p2k_emu/chipset.py"),
     ("pinball_decryptor.plugins.stern.ext4", "tools/spike1_emu/build_rootfs.py"),
     ("pinball_decryptor.plugins.stern.formats", "tools/spike1_emu/build_rootfs.py"),
     ("pinball_decryptor.plugins.stern.spike1_emulate", "tools/spike1_emu/s1view.py"),
@@ -124,7 +126,7 @@ def test_load_plugins_registers_every_manufacturer(capsys):
 
     keys = {m.key for m in all_manufacturers()}
     assert {"ap", "bof", "cgc", "dp", "jjp", "pb", "spooky", "stern",
-            "williams", "data_east", "sega"} <= keys
+            "williams", "data_east", "sega", "pinball2000"} <= keys
 
 
 def test_staged_multiboot_leaf_modules_are_a_closed_stdlib_only_set(tmp_path):

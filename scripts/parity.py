@@ -63,11 +63,12 @@ SHORT = {
     "Pinball Brothers": "PB", "Sega (Whitestar DMD)": "Sega", "Spooky Pinball": "Spooky",
     "Stern Spike 3": "Spike 3", "Stern Spike 2": "Spike 2", "Stern Spike 1": "Spike 1",
     "Stern SAM": "SAM", "Stern Whitestar": "Whitestar", "Williams (WPC)": "WPC",
+    "Williams Pinball 2000": "P2K",
 }
 
 #: ROM machines: the game is a CPU's ROM image with no operating system or
 #: files of its own, so nothing can be installed onto it or run beside it.
-ROM = {"Capcom", "DE", "Sega", "SAM", "Whitestar", "WPC"}
+ROM = {"Capcom", "DE", "Sega", "SAM", "Whitestar", "WPC", "P2K"}
 
 ROM_WHY = "a ROM machine"
 
@@ -391,6 +392,7 @@ def _mac_emulator(mfr):
 
 CORE_ROWS = [
     ("Build for a bigger SD card", lambda m: _on(m, "spike2", "spike3")),     # PAD-2509
+    ("Overnight updates", _core("overnight")),      # PAD-2553
     ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
@@ -403,6 +405,7 @@ CORE_ROWS = [
      lambda mfr: _on(mfr, "spike2", "spike3", "spike1")),
     ("Machine screen", _core("machine_screen")),        # PAD-2503 every maker with remote access but CGC
     ("Phone page", _core("phone_page")),
+    ("Phone alerts", _core("phone_page")),        # PAD-2552 every maker with the phone page
     ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
     ("Champion photos", _core("champion_photos")),        # PAD-2466 every maker with the phone page but CGC
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
@@ -418,6 +421,7 @@ CORE_ROWS = [
                                                 # PAD-2357 BoF, AP, DP
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
+    ("Bring a picture to life", _core("still_clip")),   # PAD-2551 every maker with Replace Video
     ("Draft from a movie", _core("film_draft")),    # PAD-2468 every maker with Replace Video
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images
     ("Pick while extracting", _while_extracting),
@@ -435,6 +439,7 @@ CORE_ROWS = [
     ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
+    ("Themes by date", _core("theme_dates")),            # PAD-2550 Stern Spike 2 and Spike 3
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3, PAD-2488 the mode-file makers, PAD-2545 Spike 1, CGC, Pedretti
     ("Play times and a PIN", _core("play_times")),     # PAD-2470 Stern Spike 2 and Spike 3
     ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first
@@ -702,7 +707,7 @@ CANT = [
     ("Build for a bigger SD card", {"AP", "BoF", "DP", "JJP", "PB", "Pedretti"}, _NO_CARD),
 ] + [
     (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Share reel", "Video quality report",
-                                "Video source search", "Random clips", "Use part of a clip", "Draft from a movie",
+                                "Video source search", "Random clips", "Use part of a clip", "Bring a picture to life", "Draft from a movie",
                                 "Full frame clips", "Best size for every clip",
                                 "Clips sized as the game shows them", "Fan out")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))

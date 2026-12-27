@@ -482,7 +482,7 @@ decode and re-encode them bit-exact.
 | Replace Text | The scenes' text and the game program's own text (mode names, award lines), which may grow longer than the original. |
 | Color profile | One colour correction for the whole screen, or a profile baked into chosen files only. |
 | Default Settings | The settings and factory high scores a fresh card boots with, including names, and settings the machine's menu hides. |
-| Play Options | **Captions** shows each callout's words on the screen while it plays, using your transcripts. The operator menu gets a CAPTIONS row, Off by default, and rows for the size, place, color and background you pick. A sound you replaced needs its new words saved first. |
+| Play Options | **Captions** shows each callout's words on the screen as they are said, using your transcripts, and **Check the words** plays a callout with its caption, so you can see it first. The operator menu gets a CAPTIONS row, Off by default, and rows for the size, place, color and background you pick. A sound you replaced needs its new words saved first. |
 
 ### Building the card
 
@@ -557,8 +557,8 @@ then work much as they do on Spike 2.
   remote access.
 - **Default Settings** sets the settings and high scores a fresh card boots
   with. The menu-widening, coin-door and topper patches are Spike 2 only.
-- **Captions** (Play Options) shows each callout's words on the screen while
-  it plays, using your transcripts. The operator menu gets a CAPTIONS row,
+- **Captions** (Play Options) shows each callout's words on the screen as
+  they are said, using your transcripts. The operator menu gets a CAPTIONS row,
   Off by default, and rows for the size, place, color and background you pick.
   Star Wars 2025 (LE 0.96, Pro 0.84) and Walking Dead LE 0.92
   have no room for the row, so captions need a newer build of those games.
@@ -606,7 +606,8 @@ then work much as they do on Spike 2.
 - **Score feed** (Network tab) sends each game's final scores to a server
   of yours. The machine has no networking, so the scores leave by a USB
   serial adapter with an FT232R chip, and an ESP32, a Raspberry Pi or a PC
-  beside it posts them. PAD saves the program for that board, with the
+  beside it posts them.
+- **Score feed limits.** PAD saves the program for that board, with the
   wiring. Not on KISS, whose topper uses the port, or Transformers The Pin.
 
 ### Emulate (Windows via WSL2)
@@ -720,6 +721,41 @@ an MP4 with its sound (`skill_shot.mp4`, `multiball_start.mp4`…).
   layout.
 - **While it runs,** a live DMD preview and a switch grid show; click a
   switch to press it.
+
+## Williams Pinball 2000
+
+- **Games:** 2 titles (Revenge From Mars, Star Wars Episode I)
+- **Reads:** `.zip`, `.rom` or `.bin` dumps of the sound board's chips
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare,
+  Emulate
+- **Inside the tabs:** Auto-transcribe
+
+Dump the sound board's three chips (the 28F800 flash, U109 and U110) and
+extract them, zipped or as loose files next to each other. Either byte order
+works. The U109 and U110 dumps are enough on their own: the flash holds about
+175 more of Revenge From Mars's sounds.
+
+Every sound comes out as a WAV. Replace the ones you want on the Replace Audio
+tab. Write makes a zip of the chip files, the same size and byte order as your
+dumps, ready to burn.
+
+- **Length:** a new sound keeps the length of the one it replaces. Longer audio
+  is cut, shorter audio ends in silence.
+- **Checksums:** the two sums the game checks on each chip stay right.
+- **The flash:** a game update rewrites it, so sounds changed there are lost
+  when you update the game. U109 and U110 are not touched by updates.
+
+On Windows the Emulate tab plays the game from its chips, so you can hear your
+sounds before you burn them. It needs all of the machine's chips in one zip:
+U100 to U107, U109, U110 and the 28F800. The zip Write made works too.
+
+- **The emulator:** the first Start downloads
+  [Encore](https://github.com/ThomazPom/Encore-Pinball2000) (about 3 MB) from
+  its own page. PAD does not include it.
+- **Playing:** the keys are listed on the tab. A game controller works too.
+- **Game version:** the emulator plays the game that is in the chips. Updates
+  installed on your machine are not in them.
+- **Star Wars Episode I** ignores Start for a few seconds after a coin.
 
 ## Per-game lists
 

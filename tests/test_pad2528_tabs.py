@@ -24,7 +24,7 @@ _spec = importlib.util.spec_from_file_location("nodebus", os.path.join(ROOT, "to
 nodebus = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(nodebus)
 RIGS = [("ap", "ap"), ("bof", "bof"), ("dp", "dp"), ("spooky", "spooky"), ("cgc", "cgc"), ("pb", "pb"),
-        ("pedretti", "pedretti")]
+        ("pedretti", "pedretti"), ("pinball2000", "p2k")]
 
 
 class Reader:

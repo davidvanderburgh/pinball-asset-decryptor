@@ -45,6 +45,7 @@ from ...core.accessibility import (  # noqa: F401
     CAPTION_LOOK,
     CAPTION_LOOK_KEYS,
     CAPTION_LOOK_OF,
+    caption_look_row,
     clean_caption_look,
     _tdiv,
     _anchors,
@@ -144,8 +145,8 @@ def save_captions(project, on):
 
 
 def caption_look(project):
-    """PAD-2410: how the project's captions look, ``{"size": 1, "place": 0, "color": 0, "back": 1}`` (choice numbers of
-    CAPTION_LOOK). A start value picked for the row on the Service menu tab counts first: it is the one the row gets."""
+    """PAD-2410: how the project's captions look, ``{"words": 1, "size": 1, "place": 0, "color": 0, "back": 1}``
+    (choice numbers of CAPTION_LOOK). A start value picked for the row on the Service menu tab counts first: it is the one the row gets."""
     out = clean_caption_look(_raw(project, CAPTION_LOOK_KEY))
     if project:
         from . import service_menu

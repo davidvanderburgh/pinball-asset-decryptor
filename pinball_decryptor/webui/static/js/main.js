@@ -5,6 +5,19 @@ import { Shell, applyZoom } from "./shell.js";
 import { dismissPageBoot } from "./core/pageboot.js";
 import { startMotion } from "./core/motion.js";
 import { startTicks } from "./core/ticks.js";
+import { call } from "./core/rpc.js";
+
+// PAD-2553: an overnight update waits until nobody has used the app for a while; said at most twice a minute
+function tellUsed() {
+  let last = 0;
+  const used = () => {
+    const now = Date.now();
+    if (now - last < 30000) return;
+    last = now;
+    Promise.resolve(call("shellx.used")).catch(() => { /* the app is closing */ });
+  };
+  for (const kind of ["pointerdown", "keydown", "wheel"]) window.addEventListener(kind, used, { capture: true, passive: true });
+}
 
 async function boot() {
   const root = document.getElementById("app");
@@ -26,6 +39,7 @@ async function boot() {
   startTicks();
   render(html`<${Shell} />`, root);
   connect();
+  tellUsed();
   // PAD-2541: the screensaver's clock, fetched once the app has long been up
   setTimeout(() => import("./arcade/saver.js").then((m) => m.startSaver()).catch(() => { /* no screensaver */ }), 8000);
   // captures and tests: say when the first render has settled

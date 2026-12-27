@@ -35,6 +35,7 @@ I18N = os.path.join(WEBUI, "static", "i18n")
 PY_ROOTS = [WEBUI, os.path.join(PKG, "app.py"), os.path.join(PKG, "unattended.py"), os.path.join(PKG, "core")]
 JS_ROOT = os.path.join(WEBUI, "static", "js")
 PLUGINS = os.path.join(PKG, "plugins")
+KEYS_FILE = os.path.join(REPO, "tools", "p2k_emu", "keys.json")
 
 #: calls whose string arguments never reach the page (or only the log,
 #: which stays English so support reports read the same everywhere)
@@ -447,6 +448,11 @@ def harvest():
             if f.endswith(".js"):
                 for s in js_strings(os.path.join(dp, f)):
                     _add(seen, s, os.path.join(dp, f))
+    # what each key does, on the Pinball 2000 emulator's Keys card
+    with open(KEYS_FILE, encoding="utf-8") as f:
+        table = json.load(f)
+    for row in table["common"] + [r for t in table.values() if "keys" in t for r in t["keys"]]:
+        _add(seen, SHOWN + row[-1], KEYS_FILE)
     return seen
 
 

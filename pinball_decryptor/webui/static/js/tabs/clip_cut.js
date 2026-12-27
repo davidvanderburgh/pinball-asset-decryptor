@@ -54,7 +54,7 @@ function Strip({ clip, part, setPart, onGrab, head }) {
 }
 
 // The box over the picture: dragged to move it, a corner dragged to size it.
-function CropBox({ box, setBox, k }) {
+export function CropBox({ box, setBox, k }) {
   const el = useRef(null);
   const cur = useRef(box); cur.current = box;
   const drag = (corner) => (e) => {

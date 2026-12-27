@@ -95,6 +95,7 @@ pyinstaller \
     --add-data "$ROOT_DIR/tools/cgc_emu:tools/cgc_emu" \
     --add-data "$ROOT_DIR/tools/cgcpf_emu:tools/cgcpf_emu" \
     --add-data "$ROOT_DIR/tools/pedretti_emu:tools/pedretti_emu" \
+    --add-data "$ROOT_DIR/tools/p2k_emu:tools/p2k_emu" \
     --add-data "$ROOT_DIR/tools/xbox_emu:tools/xbox_emu" \
     --add-data "$ROOT_DIR/tools/padvm:tools/padvm" \
     --add-data "$ROOT_DIR/tools/pinheck_emu:tools/pinheck_emu" \
@@ -157,6 +158,7 @@ pyinstaller \
     --exclude-module "_tkinter" \
     --hidden-import "pinball_decryptor.plugins.pb" \
     --hidden-import "pinball_decryptor.plugins.pedretti" \
+    --hidden-import "pinball_decryptor.plugins.pinball2000" \
     --hidden-import "pinball_decryptor.plugins.ap" \
     --hidden-import "pinball_decryptor.plugins.spooky" \
     --hidden-import "pinball_decryptor.plugins.bof" \
@@ -227,6 +229,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_carry" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_undo" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_captions" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike1_score_feed" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_early" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_card_size" \
     --hidden-import "pinball_decryptor.plugins.stern.sidx" \

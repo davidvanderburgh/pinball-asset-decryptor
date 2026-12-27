@@ -654,6 +654,8 @@ html.still .toast-time { display: none; }
 .mach-newer { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; color: var(--ok); background: transparent; border: 1px solid currentColor; border-radius: 999px; padding: 1px 9px; }
 .mach-newer:hover { background: var(--panel-2); }
 .mach-newer .i { width: 13px; height: 13px; }
+.mach-ready { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.mach-night { padding: 0 4px; }
 .w-stack .mach-row { flex-wrap: wrap; }
 /* PAD-2443: Stern's newer build coming down, and what can be done with it */
 .mach-getting { border-color: var(--accent-line); transition: border-color var(--dur-slow) var(--ease-out); }

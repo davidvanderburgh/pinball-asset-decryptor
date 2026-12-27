@@ -225,6 +225,8 @@ NAMES = (
     _n("pad_colour_luts", APP, "color profile tables", exact=True, kept=True),
     _n("pad-video-preview", APP, "video previews", exact=True, kept=True),
     _n("pad-sharpen-", APP, "Sharpen with AI, the check that it runs here"),
+    _n("pad-still-clip-", APP, "Bring a picture to life, the clip while it is being made"),
+    _n("pad-year-", APP, "a year in review video, its sound while the video is written"),
     _n("pad-cutout-", APP, "Cut out the subject, the picture while its window is open"),
     _n("pad-made-", APP, "Make a picture, the pictures while its window is open"),
     _n("pad-webui-screen", APP, "machine screen pictures", exact=True),

@@ -48,6 +48,10 @@ if __name__ == "__main__":
         from pinball_decryptor.core.cutout import worker_main
         sys.exit(worker_main(sys.argv[2:]))
 
+    if sys.argv[1:2] == ["--word-times-worker"]:        # PAD-2565: when each word of a callout is said
+        from pinball_decryptor.core.word_times import worker_main
+        sys.exit(worker_main(sys.argv[2:]))
+
     if sys.argv[1:2] == ["--voice-worker"]:             # PAD-2284: the Voice studio's voice
         from pinball_decryptor.core.voice_tts import worker_main
         sys.exit(worker_main(sys.argv[2:]))

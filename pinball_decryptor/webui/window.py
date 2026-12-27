@@ -543,7 +543,7 @@ class WebWindow:
     def _gate(self, mfr):
         # every tab that runs a game: the Visual Pinball tab follows them
         # parity: not emulate_sam, Visual Pinball plays a SAM game in PinMAME by itself
-        # (not emulate_pedretti: the tab takes no new platforms, PAD-2226)
+        # (not emulate_pedretti or emulate_pinball2000: the tab takes no new platforms, PAD-2226)
         VPX_EMULATORS = ("emulate", "emulate_spike1", "emulate_jjp", "emulate_ap",
                          "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb",
                          "emulate_cgc")
@@ -583,6 +583,7 @@ class WebWindow:
             "Emulate CGC": g("emulate_cgc"),
             "Emulate SAM": g("emulate_sam"),
             "Emulate Pedretti": g("emulate_pedretti"),
+            "Emulate Pinball 2000": g("emulate_pinball2000"),
             "Multi-boot": g("multiboot"),
             # PAD-1279: a test card is made from a Stern Spike 2 card's boot and system
             "Test Card": _testcard_available(mfr),

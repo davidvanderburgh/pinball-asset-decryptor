@@ -22,6 +22,7 @@ These complement the deeper format reverse-engineering session logs:
 | Chicago Gaming | `cgc` | Nested installer `.img` (ext4); JPS `.bnk` audio | ✅ | — | [cgc.md](cgc.md) |
 | Stern Pinball | `stern` | Spike 2 raw SD-card `.img` (ext4); `image.bin` stream-cipher audio | ✅ | ✅ | [stern.md](stern.md) |
 | Williams | `williams` | WPC/DCS MAME ROMs (extract-only; PinMAME capture) | — | — | [williams.md](williams.md) |
+| Williams Pinball 2000 | `pinball2000` | Sound chip dumps (flash, U109, U110); DCS frames, two sums per chip | ✅ | — | [pinball2000.md](pinball2000.md) |
 | Dutch Pinball | `dp` | TBL plain-ZIP deltas; AAIW Clonezilla `.img` | ✅¹ | ✅ | [dp.md](dp.md) |
 
 ¹ Dutch Pinball write is TBL-only; AAIW is edit-in-place / Direct-SSD.

@@ -492,10 +492,11 @@ def held(mid):
 
 
 # ------------------------------------------------------------------ by itself
-def auto_pass(games, cap_mb, connect=None, now=None, log=None, addresses=()):
+def auto_pass(games, cap_mb, connect=None, now=None, log=None, addresses=(), then=None):
     """Every machine of My machines (*games*: their game keys; *addresses*: where they answer, for a machine whose
     own name for its game is not the key) this computer can log in to and that answers: its
-    new games are collected.  ``[(machine record, result or None, error text)]``."""
+    new games are collected.  ``[(machine record, result or None, error text)]``.  *then(machine, record, result)* is
+    called while the machine is still connected; what goes wrong in it is its own to say."""
     connect = connect or machine_backups._connect
     out = []
     for m in machine_backups.known():
@@ -515,6 +516,8 @@ def auto_pass(games, cap_mb, connect=None, now=None, log=None, addresses=()):
             line = said(res, "%s at %s" % (m["game"] or "the machine", m["address"]))
             if log and line:
                 log(line, "info")
+            if then:
+                then(machine, m, res)
         except Exception as e:                      # noqa: BLE001 - said in the app's log; the next pass tries again
             out.append((m, None, str(e) or e.__class__.__name__))
         finally:

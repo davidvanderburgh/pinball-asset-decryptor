@@ -19,7 +19,9 @@ computer only. This one answers other devices, so it has these routes and nothin
                                            League night's standings (static/night)   (no key: typed in on a TV)
 
 Each page answers only while it is turned on in the app: with the phone page off, no key opens anything under /p. The
-league page shows names, scores and machines, and has no way to change or press anything.
+league page shows names, scores and machines, and has no way to change or press anything. With phone alerts on
+(core/phone_alerts.py) and both pages off, only /scores and an empty /champions answer: a machine tells its high scores
+only to an app that answers there.
 
 Who gets an answer: devices on a network this computer is on itself, asking by its address (a page elsewhere that
 points a name at this computer is refused). A machine that asks for them (core/player_names.py) gets the players'
@@ -27,7 +29,7 @@ names in the answer to its post. The key is in the link's ``#`` part, which a br
 comes back in a header, so it is in no address, log or history of a router.
 
 What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``watch()``,
-``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``, ``phone_on()``, ``league_on()``,
+``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``, ``phone_on()``, ``alerts_on()``, ``league_on()``,
 ``league_state()``, ``league_text()``, ``score_posted(address, doc)``, ``type_names(names)``,
 ``names_for(address, game)``, ``voice(rev, player)``, ``champions(address, game, mode)``,
 ``champion_picture(id, w, h, kind)``, ``photo_taken(offer, jpeg, initials)``, ``photo_skipped(offer)``."""
@@ -554,7 +556,7 @@ class _Handler(BaseHTTPRequestHandler):
         if url.path.startswith(player_names.VOICE_PATH):
             return self._voice(url.path)
         if url.path.startswith(champion_photos.PATH):
-            return self._champions(url) if phone else self._answer(404)
+            return self._champions(url) if phone or url.path == champion_photos.PATH and hub.alerts_on() else self._answer(404)
         if url.path == "/" and (phone or league):
             return self._answer(302, extra=[("Location", "/p" if phone else "/night")])
         if url.path.startswith("/night"):

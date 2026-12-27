@@ -116,6 +116,11 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
     SLOTS_LOG = "CGC"
     SAVE_STATES = True      # the rig can freeze a game: save states
     WARM_START = True       # and start it from its last boot
+    PLAYFIELD = True        # it has a virtual playfield window
+    CELLS = CELLS
+    VOLUME_TIP = VOLUME_TIP
+    #: what a start says in the log, when it is not the usual ("" = the usual)
+    START_LOG = ""
     SLOTS_LIST = "cgcslots.sh"
     SLOTS_SAVE = "cgcsavestate.sh"
     SLOTS_LOAD = "cgcrestorestate.sh"
@@ -153,15 +158,15 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
             note = self.NOT_HERE
         else:
             note = ""
-        self.set(intro=self.INTRO, file_tip=self.FILE_TIP, volume_tip=VOLUME_TIP,
-                 switches_tip=SWITCHES_TIP, supported=self.core.supported_names(),
+        self.set(intro=self.INTRO, file_tip=self.FILE_TIP, volume_tip=self.VOLUME_TIP,
+                 switches_tip=SWITCHES_TIP, playfield=self.PLAYFIELD, supported=self.core.supported_names(),
                  title_note="",
                  platform=sys.platform, rig_ok=ok,
                  go_label="Start", go_enabled=ok, busy=False, go_busy=False,
                  starting=False,
                  state_label="Checking…", state_hint="", tone="",
                  cells=[{"label": lbl, "key": k, "value": "—"}
-                        for lbl, k in CELLS],
+                        for lbl, k in self.CELLS],
                  note=note, up=False, ready=False, game="", cache=None,
                  setup_msg="", setup_btn=False, setup_label=self.core.SETUP_LABEL,
                  setup_enabled=True,
@@ -720,7 +725,8 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
 
         def work():
             try:
-                self._log((self.LOG_PREFIX + "starting %s (a first start unpacks the game; "
+                self._log((self.LOG_PREFIX + self.START_LOG if self.START_LOG
+                           else self.LOG_PREFIX + "starting %s (a first start unpacks the game; "
                            "then it loads in under a minute)."
                            if self.core.in_box() or not self.WARM_START
                            else self.LOG_PREFIX + "starting %s (a first start unpacks the "
@@ -873,7 +879,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         kw = dict(state_label=label, state_hint=hint, tone=tone,
                   setup_msg=msg, setup_btn=btn,
                   cells=[{"label": lbl, "key": k, "value": values.get(k, "—")}
-                         for lbl, k in CELLS],
+                         for lbl, k in self.CELLS],
                   note="" if self.core.can_run() else self.get("note"),
                   up=up, ready=ready, game=name if up else "",
                   slots_enabled=self._slots_ok(),

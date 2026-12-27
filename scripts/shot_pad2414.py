@@ -22,7 +22,7 @@ import webui_shot  # noqa: E402
 from shot_pad2348 import LAUNCHER, save_gif  # noqa: E402
 
 #: the box each tab keeps its game in
-BOX = {"emulate_ap": "pkg", "emulate_bof": "fun", "emulate_cgc": "file", "emulate_dp": "img", "emulate_jjp": "iso", "emulate_pb": "file", "emulate_pedretti": "file",
+BOX = {"emulate_ap": "pkg", "emulate_bof": "fun", "emulate_cgc": "file", "emulate_dp": "img", "emulate_jjp": "iso", "emulate_pb": "file", "emulate_pedretti": "file", "emulate_pinball2000": "file",
        "emulate_spike1": "card", "emulate_spooky": "file", "emulate": "card"}
 
 

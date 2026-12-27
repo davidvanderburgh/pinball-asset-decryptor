@@ -140,6 +140,7 @@ class GetMixin:
         self._sg = None
         self._sg_cancel = threading.Event()
         self._sg_run = 0
+        self._sg_ended = None
         self.set(maker_get=None)
 
     def _sg_set(self, **changes):
@@ -214,8 +215,18 @@ class GetMixin:
         if kind != "stick" and settings.get(DIR_KEY) != folder:
             settings[DIR_KEY] = folder
             self._mach_save()
+        self._sg_start(target, t, kind, folder, then)
+        return True
+
+    def _sg_start(self, target, t, kind, folder, then, ended=None):
+        """Start the download of :meth:`_sg_target`'s *t* into *folder*.  PAD-2553: with *ended* (an overnight update)
+        that hears how it went, ``ended(step, words, path, refused)``, and nothing else is offered; *refused* when
+        the maker has no file to give."""
+        from ..core import machines
+        maker = machines.maker(t["mfr"])
         self._sg_cancel = cancel = threading.Event()
         self._sg_run += 1
+        self._sg_ended = ended
         run = self._sg_run
         self._sg = None
         self._sg_set(target=target, label=t["title"], kind=kind, step="look", pct=0, path="", folder=folder,
@@ -223,7 +234,6 @@ class GetMixin:
                      maker=maker, flash_words="Build / flash SD card")
         threading.Thread(target=self._sg_work, args=(run, t, kind, folder, then, cancel),
                          name="pad-maker-get", daemon=True).start()
-        return True
 
     def _sg_work(self, run, t, kind, folder, then, cancel):
         from ..core import big_download, config, machines, maker_downloads
@@ -249,7 +259,7 @@ class GetMixin:
                 offer = maker_downloads.look(mfr, t["key"], have=t["have"])
                 no = maker_refusal(offer, t["have"], t["title"], mfr)
             if no:
-                post(self._sg_step, run, dict(step="failed", words=no))
+                post(self._sg_step, run, dict(step="failed", words=no), True)
                 return
             got = offer if not stern else offer["card" if kind == "card" else "spk"]
             newer = machines.version_words(mfr, got["version"])
@@ -284,9 +294,12 @@ class GetMixin:
             post(self._sg_step, run, dict(step="failed", words="Couldn't get it: %s" % (
                 str(e) or e.__class__.__name__)))
 
-    def _sg_step(self, run, changes):
+    def _sg_step(self, run, changes, refused=False):
         if run == self._sg_run and self._sg:
             self._sg_set(**changes)
+            if self._sg_ended is not None and changes.get("step") in ("failed", "stopped"):
+                ended, self._sg_ended = self._sg_ended, None
+                ended(changes["step"], changes["words"], "", refused)
 
     def _sg_done(self, run, t, path, then, on, note=""):
         if run != self._sg_run or not self._sg:
@@ -300,6 +313,10 @@ class GetMixin:
         self._sg_set(step="done", pct=100, path=path, words=words, can=can, flash_words=flash, mfr=t["mfr"])
         text = "%s is %s" % (self._sg["label"], "on the USB stick" if stick else "downloaded: %s" % path)
         self.window.append_log(text, "success")
+        if self._sg_ended is not None:
+            ended, self._sg_ended = self._sg_ended, None
+            ended("done", words, path, False)
+            return
         if then == "update" and "update" in can and getattr(self, "_mach_open", False) \
                 and not self.window._is_running():
             self.machines_get_update()

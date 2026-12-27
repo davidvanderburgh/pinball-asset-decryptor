@@ -37,7 +37,7 @@ class RethemeService(TabService):
         self._data = None               # gather()'s answer
         self._dir = ""                  # the project it is of
         self._run = 0                   # the reading under way; a newer one stops the older
-        self.set(project="", busy=False, pct=0, error="", **_EMPTY)
+        self.set(project="", busy=False, pct=0, error="", counting=None, **_EMPTY)
 
     # -- the project ---------------------------------------------------------------------------------------------------
     def _project(self):
@@ -85,7 +85,10 @@ class RethemeService(TabService):
         if not folder or mfr is None or not os.path.isdir(folder):
             self.set(busy=False)
             return
-        self.set(busy=True, pct=0, error="")
+        # what the page can show before the numbers are there (PAD-2582)
+        self.set(busy=True, pct=0, error="", counting={
+            "kinds": [RM.LABELS[k] for k in RM.kinds_of(mfr)], "modes": RM.tells_modes(mfr),
+            "reel": share_reel.offered(mfr)})
         said = [0.0]
 
         def progress(done, total):

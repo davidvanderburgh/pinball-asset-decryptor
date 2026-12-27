@@ -26,6 +26,9 @@ async () => {
       { kind: "clips", label: "Clips", ...v }], modes: [{ mode: "a", label: "A", ...m, kinds: { music: m } },
       { mode: "b", label: "B", ...v, kinds: { clips: v } }] }; if (again) again(); };
   window.none = () => { state.retheme = { ...state.retheme, project: "", all: null, kinds: [], modes: [] }; if (again) again(); };
+  // the first count of a project under way (PAD-2582)
+  window.count = (modes = true) => { state.retheme = { project: "", busy: true, error: "", all: null, blind: [], mode_note: "", reel: false,
+    kinds: [], modes: [], counting: { kinds: ["Music", "Clips"], modes, reel: true } }; if (again) again(); };
   let again;
   const App = () => { const [n, set] = useState(0); again = () => set((x) => x + 1); return html`<${Tab} n=${n} />`; };
   window.open_ = () => render(html`<${App} />`, root);
@@ -70,6 +73,31 @@ def test_opening_the_map_fills_every_bar_from_empty_and_lights_nothing(tab):
         mid = next(f["bars"] for f in frames if f["bars"][0] > .1)
         assert mid[0] / end[0] > mid[-1] / end[-1]      # from the top down
         tab.evaluate("leave()")
+
+
+def test_a_first_count_shows_the_page_itself_with_bones_only_for_what_is_counted(tab):
+    """PAD-2582: headings, columns, kinds and buttons are there at once, and nothing moves when the numbers land."""
+    look = """() => ({ words: document.querySelector(".page").innerText, off: [...document.querySelectorAll("button")].map((b) => b.disabled),
+      bones: document.querySelectorAll(".bone").length, bars: document.querySelectorAll(".rt-meter > i").length,
+      tops: [...document.querySelectorAll(".card, .rt-fact, tr")].slice(0, 13).map((e) => Math.round(e.getBoundingClientRect().top)) })"""
+    tab.evaluate("() => { count(); open_(); }")
+    was = tab.evaluate(look)
+    for word in ("Retheme map", "Click a number to see those rows.", "Counting…", "Share reel…", "Count again", "Replaced", "Left to do",
+                 "Needs work", "Checked", "All", "By kind", "Kind", "Music", "Clips", "By mode", "Mode"):
+        assert word in was["words"], word
+    assert was["off"] == [True, True] and was["bones"] and not was["bars"]
+    assert "0" not in was["words"]                      # a number not known yet is never a nought
+    frames = tab.evaluate("async () => { put(4); return film(1500); }")
+    now = tab.evaluate(look)
+    assert now["tops"] == was["tops"] and not now["bones"] and "Counting…" not in now["words"]
+    assert frames[-1]["bars"][0] == pytest.approx(.48, abs=.01)
+    assert frames[0]["bars"][0] < .24 and not any(f["lit"] for f in frames)     # the bars still fill, and nothing lights
+
+
+def test_a_maker_that_cannot_tell_modes_is_not_promised_them(tab):
+    tab.evaluate("() => { count(false); open_(); }")
+    words = tab.evaluate("document.querySelector('.page').innerText")
+    assert "By kind" in words and "By mode" not in words
 
 
 def test_a_new_replacement_lights_its_rows_and_no_other_is_touched(tab):

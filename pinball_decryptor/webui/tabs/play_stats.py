@@ -10,10 +10,13 @@ import os
 import threading
 import time
 
-from ...core import machine_backups, machine_history as MH, play_stats as P
+from ...core import machine_backups, machine_history as MH, play_stats as P, year_recap
+from .. import compat
+from ..shellx_common import open_in_default_app_or_warn
 from .base import TabService, rpc
 
 log = logging.getLogger(__name__)
+YEAR_TITLE = 'Your year in pinball'
 
 
 def machines(extra=()):
@@ -46,6 +49,9 @@ class PlayStatsService(TabService):
         self._extra = {}                         # a machine the Network tab sent here that My machines doesn't hold
         self._asked = None                       # the count under way; a newer one, or leaving the tab, drops it
         self.set(machines=[], machine='', page=None, pic=None, busy=False, collecting=False, why='', bad=False)
+        self._year = None                        # what the recap was made from, once everything is counted
+        self._year_asked = None                  # as _asked, for the recap
+        self.set(year=0, recap=None, recap_busy=False, recap_why='')
 
     # -- the machine -------------------------------------------------------------------------------------------------
     def on_show(self):
@@ -54,6 +60,7 @@ class PlayStatsService(TabService):
 
     def on_hide(self):
         self._asked = None
+        self._drop_recap()
         net = self.window.service('network')
         if net is not None and (net.get('tl') or {}).get('open'):
             net.timeline_close()
@@ -66,7 +73,7 @@ class PlayStatsService(TabService):
             cur = max(ids, key=lambda i: max(MH._local(i), default=''), default='')
         if cur != self.get('machine'):
             self.set(page=None, pic=None)
-        self.set(machines=ms, machine=cur)
+        self.set(machines=ms, machine=cur, year=year_recap.first_year(year_recap.seen_years(ids)))
 
     @rpc
     def pick_machine(self, mid):
@@ -78,6 +85,7 @@ class PlayStatsService(TabService):
         """Show machine *mid* here, from another tab."""
         if address:
             self._extra[mid] = address
+        self._drop_recap()
         self._machines(mid)
         if self.shown():
             return self._load()
@@ -133,6 +141,76 @@ class PlayStatsService(TabService):
         net = self.window.service('network')
         return bool(net and name and self.get('machine')) and net.timeline_open(self.get('machine'), name)
 
+    # -- the year in pinball (PAD-2548) ------------------------------------------------------------------------------
+    def _drop_recap(self):
+        self._year_asked = self._year = None
+        self.set(recap=None, recap_busy=False, recap_why='')
+
+    @rpc
+    def recap_open(self, year=0, player=''):
+        """Show *year* over every machine, for everyone or for one player; pressed again, another year or player."""
+        ids = [(m['id'], m['label']) for m in (self.get('machines') or machines(self._extra.items()))]
+        self._asked = None                       # the page behind it counts again when it comes back
+        self._year_asked = asked = object()
+        self.set(recap_busy=True, recap_why='')
+
+        def run():
+            def say(**kw):
+                self.ctx.loop.post(lambda: self._year_asked is asked and self.set(**kw))
+            try:
+                data, left = self._year, 0
+                while self._year_asked is asked:
+                    if self._year is None:
+                        data, left = year_recap.collect(ids, within=1.0)
+                    r = year_recap.recap(data, int(year or 0), player or '')
+                    if not left:
+                        if self._year_asked is asked:
+                            self._year = data
+                        say(recap=dict(r, left=0), recap_busy=False)
+                        break
+                    say(recap=dict(r, left=left))
+            except Exception as e:               # noqa: BLE001 - said, never raised into the UI
+                log.warning('year recap', exc_info=True)
+                say(recap_busy=False, recap_why="Couldn't count the games: %s" % e)
+        threading.Thread(target=run, daemon=True, name='pad-year-recap').start()
+        return True
+
+    @rpc
+    def recap_close(self):
+        self._drop_recap()
+        return self._load() if self.shown() else True
+
+    @rpc
+    def recap_save(self):
+        """Save as video: ask where to, then draw it behind the job window."""
+        r, jobs = self.get('recap'), self.window.service('shellx')
+        if not r or not r['games'] or r['left'] or self.get('recap_busy') or jobs is None or jobs.get('job'):
+            return False
+        home = os.path.expanduser('~')
+        path = compat.filedialog.asksaveasfilename(
+            title='Save the video', defaultextension='.mp4', initialfile='My year in pinball %d.mp4' % r['year'],
+            initialdir=next((d for d in (os.path.join(home, n) for n in ('Videos', 'Movies')) if os.path.isdir(d)), home),
+            filetypes=[('MP4 video', '*.mp4')])
+        if not path:
+            return False
+
+        def work(progress, cancel):
+            from ...core import year_video      # draws with numpy, which the tabs start without
+            try:
+                return year_video.render(r, path, cancel, lambda f, text: progress(f, 1, text)) or True
+            except year_video.Cancelled:
+                return None
+
+        def done(made, error):
+            if error is not None:
+                compat.messagebox.showerror(YEAR_TITLE, 'The video could not be made:\n%s' % error)
+            elif made:
+                self.window.append_log('Saved your year in pinball: %s' % path, 'success')
+                if compat.messagebox.askyesno(YEAR_TITLE, 'The video is saved:\n%s\n\nOpen it now?' % path):
+                    open_in_default_app_or_warn(path)
+        jobs._start_job(YEAR_TITLE, 'Making the video...', work, done)
+        return True
+
     # -- the players' names ------------------------------------------------------------------------------------------
     @rpc
     def rename(self, player, name):
@@ -178,7 +256,8 @@ class PlayStatsService(TabService):
 
             def done():
                 self.set(collecting=False)
-                if self.shown() and self.get('machine') == m['id']:
+                if self.shown() and self.get('machine') == m['id'] and not self._year_asked:
+                    self._machines()
                     self._load()
                     self.set(why=why, bad=bad)
             self.ctx.loop.post(done)

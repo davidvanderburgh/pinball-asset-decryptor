@@ -13,6 +13,7 @@ import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { SNAP_PX, SNAP_SIZES, SNAP_HANDLES, useSnap, handleAt, exactBox, r3, boxOfPts, snapMove, snapPoint, snapScale,
   snapDrag, useSnapEase, dragVals, SnapButton } from "../core/snap.js";
 import { FanStage, FanButton } from "../core/fan.js";
+import { ThemeFade } from "../core/themefade.js";
 
 // Load its own sheet once.
 const CSS_HREF = "/static/css/tabs/text_scenes.css";
@@ -769,8 +770,13 @@ function ItemPicture({ path }) {
   return html`<div class="thumb scenes-thumb" ref=${ref}>${shown ? html`<img src=${shown} alt="" />` : null}</div>`;
 }
 
+// PAD-2558: a theme picked fades the scene in; a big one can take this long to draw (ms)
+const SCENE_LIMIT = 15000;
+
 function Preview({ s, tip: help }) {
   const frames = s.frames || [];
+  const got = useLoaded(frames.slice(0, 1), s.sel);
+  const shown = got ? got.srcs[0] : "";
   const [i, setI] = useState(0);
   useEffect(() => {
     setI(0);
@@ -782,6 +788,8 @@ function Preview({ s, tip: help }) {
   return html`<div class="scenes-canvas" style=${`background:${s.bg_rgb || "#101014"}`} ...${tip(help)}>
     ${frames.length ? frames.map((p, n) => html`<img key=${p} src=${mediaUrl(p)} alt="" style=${n === i ? "" : "display:none"} />`)
       : s.canvas_msg === "drawing…" ? html`<${Drawing} />` : html`<span class="scenes-msg">${s.canvas_msg}</span>`}
+    <${ThemeFade} id="scene" what=${s.sel} limit=${SCENE_LIMIT}
+      shown=${shown} busy=${shown !== (frames[0] || "") || s.canvas_msg === "drawing…"} />
   </div>`;
 }
 
@@ -1550,6 +1558,7 @@ function TreePlayer({ s, onFrame }) {
     <canvas class="tree-frame" ref=${cvRef} style=${shown ? "" : "visibility:hidden"}></canvas>
     ${orig ? html`<canvas class="tree-frame wipe-before sc-before" ref=${origRef}
       style=${`background:${s.bg_rgb || "#101014"};${shown ? "" : "visibility:hidden"}`}></canvas>` : null}
+    <${ThemeFade} id="scene" what=${s.sel} limit=${SCENE_LIMIT} shown=${shown ? "play" : ""} busy=${!shown} />
     ${orig && shown ? html`<${WipeCover} wipe=${wipe} cls="sc-cover" right="Yours" />` : null}
     ${shown ? null : html`<${Drawing} label="Drawing the frames…" />`}
     <div class="tree-playing small">${filling && !play.done
@@ -1608,6 +1617,8 @@ function WipeView({ s }) {
     ${srcs ? srcs.map((p, k) => html`<img key=${p} src=${mediaUrl(p)} alt="" draggable="false" class=${k >= n ? "wipe-before sc-before" : ""}
         style=${`${k >= n ? bg : ""}${k % n === i ? "" : ";display:none"}`} />`)
       : html`<img src=${mediaUrl(frames[0])} alt="" draggable="false" /><${Drawing} label="Drawing the original…" />`}
+    <${ThemeFade} id="scene" what=${s.sel} limit=${SCENE_LIMIT}
+      shown=${srcs ? srcs.join("|") : ""} busy=${!srcs || srcs.join("|") !== [...frames, ...orig].join("|")} />
     ${srcs ? html`<${WipeCover} wipe=${wipe} cls="sc-cover" right="Yours" />` : null}
   </div>`;
 }
@@ -1854,6 +1865,8 @@ function TreeCanvas({ s }) {
         <img src=${mediaUrl(lay.srcs[2])} alt="" draggable="false" />`
       : full ? html`<img src=${mediaUrl(full.srcs[0])} alt="" draggable="false" />`
       : html`<span class="scenes-msg">${s.canvas_msg}</span>`}
+    <${ThemeFade} id="scene" what=${s.sel} limit=${SCENE_LIMIT} shown=${full ? full.srcs[0] : ""}
+      busy=${loading || !!s.tree_busy || (full ? full.srcs[0] : "") !== ((s.frames || [])[0] || "")} />
     ${loading ? null : html`<svg viewBox=${`0 0 ${W} ${H}`} preserveAspectRatio="none" class="tree-svg">
       ${gridStep ? html`<defs><pattern id="tree-grid" width=${gridStep} height=${gridStep} patternUnits="userSpaceOnUse">
           <path d=${`M ${gridStep} 0 L 0 0 0 ${gridStep}`} class="tree-grid-line" /></pattern></defs>

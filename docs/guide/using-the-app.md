@@ -603,7 +603,8 @@ Audio** it proposes words for every callout and speaks them.
 
 1. Extract the game. For the callouts, tick **Auto-name call-outs** too. If you
    did not, **Translate…** can listen to them for you.
-2. Press **Translate…**, pick the language and press **Translate**.
+2. Press **Translate…**, pick the language and press **Translate**. Each line
+   turns over as it is done, and the list follows until you scroll or click in it.
 3. Read the list. Type over any line you want to change.
 4. Press **Use lines** or **Speak callouts**, close the window, and build as usual.
 
@@ -849,6 +850,9 @@ Brothers, Barrels of Fun, American Pinball and Dutch Pinball machines.
 - **The charts move.** They draw in as you scroll to them, and change into the new
   numbers when you pick another game, time or player. They stay still if your
   computer is set to reduce motion.
+- **Your year in pinball.** **Show my year** adds up games, best scores, favorite
+  shots, your top machine and best night, by year or player. **Save as video**
+  makes a short video of it with sound. In January it opens on the year just ended.
 
 ## Retheme Map tab
 
@@ -924,6 +928,10 @@ card image with every change since the extract, from every session.
 - **League night** (Network tab, machines with **Score feed**) runs a night for 2 or more players.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
+- **League night formats:** match play for points, everyone plays everyone, best score on each machine, knockout and pin-golf.
+- **Knockout:** two play, the higher score goes on and the other is out. The standings page shows the whole bracket.
+- **Pin-golf:** every machine has a target score, and the fewest balls to reach them all wins.
+  PAD counts the balls when the machine's score feed is set to send during the game too. Otherwise you type them.
 - **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.
   Scores count up there, and each round's winner is shown big when the round is over.
   It has no key and can't change anything.

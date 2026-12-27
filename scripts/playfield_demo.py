@@ -218,6 +218,8 @@ def main(argv=None):
             b = bytearray(padsw.SIZE)
             struct.pack_into("<I", b, 0, padsw.MAGIC)
             struct.pack_into("<I", b, padsw.OFF_MRG_GEN, 1)
+            struct.pack_into("<I", b, padsw.OFF_RW_ON, 1)              # the Rewind button (PAD-2547)
+            struct.pack_into("<I", b, padsw.OFF_RW_AVAIL, 60000)
             b[padsw.OFF_MRG:padsw.OFF_MRG + padsw.MAX_ID] = held
             tmp = sw_path + ".tmp"
             with open(tmp, "wb") as f:

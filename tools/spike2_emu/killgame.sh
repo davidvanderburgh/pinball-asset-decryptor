@@ -106,6 +106,8 @@ pad_pkill -9 -f 'autoattract.sh'
 pad_pkill -9 -f 'ballfeed[.]py'
 # PAD-204's root pause keeper. alive.sh counts it.
 pad_pkill -9 -f 'pausekeep[.]py'
+# PAD-2547's Rewind helper. Its copies of the game die with it.
+pad_pkill -9 -x padrewind
 # The background table builder watch.sh starts on a title that already
 # has artwork. It waits in a poll loop for the guest's switch table, so
 # it outlives a run that ends first. alive.sh counts it.

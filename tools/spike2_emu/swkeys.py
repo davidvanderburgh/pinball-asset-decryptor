@@ -49,12 +49,14 @@ padsw.set_source('p')   # the playfield's keyboard; PAD_SW_SRC overrides
 
 def parse(line):
     """One stdin line as ('sw', id, level), ('cab', name, level) or
-    ('pause', None, None); None for anything that is not a well-formed edge (a
+    ('pause', None, None) or ('rewind', None, None); None for anything that is not a well-formed edge (a
     helper must never die of a malformed line: the playfield keeps writing
     after it)."""
     p = line.split()
     if p == ["pause"]:
         return ("pause", None, None)
+    if p == ["rewind"]:
+        return ("rewind", None, None)       # PAD-2547: F8
     if p == ["keep"]:
         return ("keep", None, None)
     try:
@@ -89,6 +91,8 @@ class Holder:
             self.keep = True        # handed over: EOF must not release (PAD-1617)
         elif kind == "pause":
             padsw.request_pause(self.m)
+        elif kind == "rewind":
+            padsw.request_rewind(self.m)
         elif kind == "cab":
             padsw.set_cab(self.m, what, val)
             self.cab_held[what] = val

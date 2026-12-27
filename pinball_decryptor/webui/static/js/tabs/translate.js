@@ -4,6 +4,7 @@
 
 import { html, cx, useEffect, useMemo, useRef, useState, Button, Check, Field, Icon, Modal, Note, Progress, Seg, Select,
          Table, tip, mediaUrl, call } from "../core/ui.js";
+import { Flap, flaps, follower, turns } from "../core/flap.js";
 import { useNs } from "../core/store.js";
 
 const FILTERS = [{ value: "all", label: "All" }, { value: "look", label: "To check" }, { value: "on", label: "Ticked" }];
@@ -38,7 +39,8 @@ function noteOf(r) {
   return ["", "", ""];
 }
 
-function useRows(ns, tr) {
+// came(news): told what changed, [{old, row}], just before the rows are drawn.  -> [rows, the revision they are at]
+function useRows(ns, tr, came) {
   const [rows, setRows] = useState([]);
   const at = useRef({ rev: 0, by: new Map(), asking: false });
   useEffect(() => {
@@ -48,12 +50,72 @@ function useRows(ns, tr) {
     call(`${ns}.tr_rows`, a.rev).then((got) => {
       a.asking = false;
       if (!got) return;
+      came(got.rows.map((r) => ({ old: a.by.get(r.key), row: r })));
       for (const r of got.rows) a.by.set(r.key, r);
       a.rev = got.rev;
       setRows([...a.by.values()]);
     }, () => { a.asking = false; });
   }, [tr.rev, rows]);
-  return rows;
+  return [rows, at.current.rev];
+}
+
+const ROW = 34;                  // a row of the Table
+
+// PAD-2557: while Translate runs, each line turns over as it is done and the list follows, until the user takes the list over.
+function useBoard(tr) {
+  const body = useRef(null);
+  const ref = useRef(null);
+  const [, draw] = useState(0);
+  if (!ref.current) ref.current = { flaps: flaps(), list: follower(), on: false, lang: "", shown: [], plain: true };
+  const me = ref.current;
+  const running = tr.busy === "translate";
+  const scroller = () => body.current && body.current.querySelector(".tr-table .scroller");
+  me.on = running || (me.on && !tr.busy && tr.lang === me.lang);       // the last lines come after the run is over
+  me.lang = tr.lang;
+  useEffect(() => {
+    if (!running) return;
+    const box = scroller();
+    if (me.plain && !(box && box.contains(document.activeElement))) me.list.start(box);
+  }, [running]);
+  useEffect(() => {
+    const box = scroller(), stop = () => me.list.stop();
+    const how = ["wheel", "pointerdown", "keydown", "focusin"];
+    for (const t of how) box.addEventListener(t, stop, { capture: true, passive: true });
+    return () => { stop(); for (const t of how) box.removeEventListener(t, stop, { capture: true }); };
+  }, []);
+  useEffect(() => {                // what has turned is a plain row again
+    const ms = me.flaps.left(performance.now());
+    if (ms <= 0) return;
+    const t = setTimeout(() => draw((x) => x + 1), ms + 20);
+    return () => clearTimeout(t);
+  });
+  return {
+    body,
+    turning: (key) => me.flaps.at(key, performance.now()),
+    came(news) {
+      const box = me.on && scroller();
+      if (!box) return;
+      const place = new Map(me.shown.map((r, i) => [r.key, i]));
+      const done = news.filter((x) => x.row.source && place.has(x.row.key))
+        .map((x) => ({ ...x, i: place.get(x.row.key) })).sort((a, b) => a.i - b.i);
+      if (!done.length) return;
+      const head = box.querySelector(".th"), high = box.clientHeight - (head ? head.offsetHeight : 0);
+      const top = box.scrollTop, to = me.list.to((done[done.length - 1].i + 0.5) * ROW - high / 2);
+      const from = to === null ? top : Math.min(top, to), end = (to === null ? top : Math.max(top, to)) + high;
+      const typing = document.activeElement && document.activeElement.dataset.line;
+      me.flaps.add(done.filter((x) => turns(x.old, x.row) && (x.i + 1) * ROW > from && x.i * ROW < end && x.row.key !== typing)
+        .map((x) => x.row.key), performance.now());
+    },
+    // after each draw: the lines on the page, whether all of them are, and the revision they are at
+    drawn(shown, plain, rev) {
+      me.shown = shown;
+      if (me.plain && !plain) me.list.stop();
+      me.plain = plain;
+      if (!me.on || running || rev < tr.rev) return;
+      me.on = false;
+      me.list.end(me.flaps.left(performance.now()) + 500);
+    },
+  };
 }
 
 function Voices({ ns, tr, busy }) {
@@ -77,7 +139,8 @@ export function TranslateModal({ ns }) {
 
 function Window({ ns, tr }) {
   const speech = ns === "audio";
-  const rows = useRows(ns, tr);
+  const board = useBoard(tr);
+  const [rows, rev] = useRows(ns, tr, board.came);
   const [filter, setFilter] = useState("all");
   const [find, setFind] = useState("");
   const [asked, setAsked] = useState("");              // the line whose sound is being made
@@ -110,6 +173,7 @@ function Window({ ns, tr }) {
     return rows.filter((r) => (filter === "all" || (filter === "on" ? r.on : toCheck(r)))
       && (!q || r.en.toLowerCase().includes(q) || r.to.toLowerCase().includes(q)));
   }, [rows, filter, find]);
+  useEffect(() => board.drawn(shown, filter === "all" && !find.trim(), rev));
   const can = shown.filter((r) => r.can);
   const allOn = can.length > 0 && can.every((r) => r.on);
   const lang = ((tr.langs || []).find((x) => x.value === tr.lang) || {}).label || "";
@@ -124,9 +188,11 @@ function Window({ ns, tr }) {
       render: (r) => html`<input type="checkbox" checked=${r.on} disabled=${!!busy || !r.can} aria-label=${`Use ${r.en}`}
         onChange=${(e) => call(`${ns}.tr_tick`, [r.key], e.target.checked)} />` },
     { key: "en", width: "minmax(0,1fr)", label: "English", render: (r) => html`<span class="ellip" ...${tip(speech ? `${r.name}: ${r.en}` : r.en)}>${r.en}</span>` },
-    { key: "to", width: "minmax(0,1fr)", label: word, render: (r) => html`<input class="tr-words" type="text" key=${r.key} value=${r.to} disabled=${busy === "say" || busy === "load"}
+    { key: "to", width: "minmax(0,1fr)", label: word, cls: "tr-to notr", render: (r) => { const at = board.turning(r.key);
+      return html`<input class=${cx("tr-words", at !== undefined && "turning")} type="text" key=${r.key} data-line=${r.key} value=${r.to}
+        placeholder=${busy === "translate" && !r.source ? r.en.replace(/[\r\n]+/g, "") : ""} disabled=${busy === "say" || busy === "load"}
         aria-label=${`${word} for ${r.en}`} spellcheck="false" onKeyDown=${(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-        onChange=${(e) => call(`${ns}.tr_edit`, r.key, e.target.value)} />` },
+        onChange=${(e) => call(`${ns}.tr_edit`, r.key, e.target.value)} />${at !== undefined ? html`<${Flap} from=${r.en} to=${r.to} at=${at} />` : null}`; } },
     ...(speech ? [{ key: "play", width: "76px", label: "", render: (r) => html`<span class="row tr-play">
         <${Button} size="sm" kind="ghost" icon="audio" label="Hear the original" title="Plays the game's own callout" disabled=${!!busy}
           onClick=${() => call(`${ns}.tr_original`, r.key)} />
@@ -147,7 +213,7 @@ function Window({ ns, tr }) {
         started ? `Translate ${n.todo.toLocaleString()} more` : "Translate"}<//>` : null}
       <${Button} kind=${started ? "primary" : ""} icon=${speech ? "mic" : "check"} busy=${busy === "say"} disabled=${(speech ? cant : !!busy) || !(n.on || n.used)}
         onClick=${() => { quiet(); call(`${ns}.tr_apply`); }}>${apply}<//>`}>
-    <div class="tr-body">
+    <div class="tr-body" ref=${board.body}>
       ${tr.why ? html`<${Note} kind="warn">${tr.why}<//>` : null}
       ${tr.need === "words" && tr.can_listen && busy !== "listen" && busy !== "load" ? html`<div class="row tr-tools">
         <span class="grow">The app has not listened to the callouts yet. This takes a few minutes, once.</span>

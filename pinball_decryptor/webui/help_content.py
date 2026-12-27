@@ -1949,7 +1949,10 @@ HELP_CONTENT = {
             "- **Champion photos**: after a high score, the phone page offers to take a photo, and the machine "
             "shows it between games. Not on Chicago Gaming machines.\n"
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
-            "feed, and the standings show on a TV or a phone, with each round's winner shown big when the round is over.",
+            "feed, and the standings show on a TV or a phone, with each round's winner shown big when the round is over. "
+            "Play for points, everyone against everyone, for the best score on each machine, as a knockout, or as pin-golf: "
+            "the fewest balls to reach each machine's target score. For pin-golf the score feed has to send during the game "
+            "too, or you type the balls in.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",

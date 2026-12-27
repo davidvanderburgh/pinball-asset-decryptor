@@ -171,6 +171,21 @@ def _touched(staged, *keys):
     return out
 
 
+def kinds_of(mfr):
+    """The kinds of asset a project of the maker *mfr* can have, known before one is read.  What :func:`gather` finds
+    is one of these."""
+    caps = mfr.capabilities
+    on = {"audio": caps.replace_audio, "video": caps.replace_video, "images": caps.replace_image,
+          "text": caps.replace_text}
+    return [k for k in KINDS if on[TAB_OF[k]]]
+
+
+def tells_modes(mfr):
+    """Whether *mfr* can say which mode uses an asset, so a map by mode is to be expected."""
+    from .registry import Manufacturer
+    return bool(mfr.capabilities.modes and getattr(type(mfr), "asset_modes", None) is not Manufacturer.asset_modes)
+
+
 def gather(project, mfr, cancel=None, progress=None):
     """Read *project* for the maker *mfr* (:class:`.registry.Manufacturer`): ``{"assets": [{"key", "rel", "kind",
     "replaced", "unused", "modes", "mark"}], "labels": {mode: name}, "known": [kinds of file whose own state on the

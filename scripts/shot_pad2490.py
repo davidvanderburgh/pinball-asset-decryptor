@@ -110,7 +110,7 @@ def main():
                 h.first.scroll_into_view_if_needed()
                 time.sleep(.5)
             page.screenshot(path=name("mymachines"))
-            print("tabs:", "Play statistics" in page.content(), "page errors:", errors, rows)
+            print("tabs:", "Play statistics" in page.content(), "page errors:", errors)
             browser.close()
     finally:
         proc.terminate()

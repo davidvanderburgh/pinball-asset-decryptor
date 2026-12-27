@@ -182,6 +182,9 @@ def test_a_collected_game_opens_as_a_timeline_with_its_own_names(machine):
     assert names['own'] and names['switch'][TR.place(20)]
     said = ' '.join(str(e) for e in tl['events'])
     assert names['switch'][TR.place(20)] in said and 'Switch 290' in said and ' bit ' not in said
+    never = tl['summary']['never_hit']
+    assert never and len(never) < tl['summary']['switches'] <= len(names['switch']) + 1
+    assert not any(n.startswith('Switch ') for n in never)
 
 
 def test_a_renumbered_switch_is_the_same_one_by_its_name(store):
@@ -214,6 +217,17 @@ def test_the_trace_moving_aside_loses_and_doubles_nothing(machine):
     machine.add(a_game(kind, 4, T0 + 300, ms=400000))
     assert len(collect(machine)['new']) == 2 and len(games()) == 4
     assert collect(machine)['new'] == []
+
+
+def test_the_lead_written_after_the_start_is_part_of_the_game():
+    from pinball_decryptor.core import machine_replay as MR
+    head = "[trace] 30000 ms game 1 start at 1796176000 - looney 1.0, switches 1..80, spooky godot\n"
+    (g,) = MR.games_in(head + "[sw] 16000 ms +5\n[sw] 29000 ms -5\n[sw] 31000 ms +6\n"
+                       "[trace] 40000 ms game 1 over scores 7 0 0 0\n")
+    assert g.complete and g.scores[0] == 7 and len([ln for ln in g.lines if ln.startswith("[sw]")]) == 3
+    cut = MR.games_in(head + "[sw] 16000 ms +5\n[sw] 31000 ms +6\n[sw] 12000 ms +5\n"
+                      + head.replace("30000", "13000").replace("6000 -", "6900 -"))
+    assert [x.complete for x in cut] == [False, False] and cut[0].end_ms == 31000
 
 
 def test_a_power_cut_ends_the_game_where_it_stopped(machine):

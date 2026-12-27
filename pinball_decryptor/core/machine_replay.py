@@ -155,7 +155,7 @@ def games_in(text, first_index=0):
             g = Game(first_index + len(out), mm.group(4), mm.group(5), int(mm.group(3)), ms, ms, (0, 0, 0, 0),
                      0, 0, False, [], mm.group(9) or "", maker=mm.group(8) or "stern")
             cur = dict(game=g, lines=list(lead) + [line], last=ms, scores=(0, 0, 0, 0), balls=0,
-                       edges=len(lead))
+                       edges=len(lead), live=False)
             lead = []
             continue
         if cur is None:
@@ -163,12 +163,16 @@ def games_in(text, first_index=0):
                 lead.append(line)
             continue
         m_edge = EDGE.match(line)
-        if m_edge and int(m_edge.group(1)) < cur["last"] - CLOCK_BACK_MS:
+        at = int(m_edge.group(1)) if m_edge else None
+        # the lead is written after the start line, so until a switch of the game itself comes, an earlier time is lead
+        if at is not None and at < cur["last"] - CLOCK_BACK_MS and (
+                cur["live"] or at < cur["game"].start_ms - LEAD_MAX_MS):
             close(cur["last"], cur["scores"], False)      # the power went: this is the next game's lead
             cur, lead = None, [line]
             continue
         cur["lines"].append(line)
         if m_edge:
+            cur["live"] = cur["live"] or at >= cur["game"].start_ms
             cur["edges"] += 1
             cur["last"] = max(cur["last"], int(m_edge.group(1)))
             continue

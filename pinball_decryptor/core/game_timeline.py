@@ -296,7 +296,7 @@ def key_of_file(found, name):
 
 def _title(session):
     t, v = FR.game_name(session)
-    return ("%s %s" % (t, v)) if t else session.title
+    return ("%s %s" % (t, v if v != "?" else "")).strip() if t else session.title
 
 
 def _label(g):
@@ -455,10 +455,11 @@ def _from_session(bundle, s, game, names, key):
     rows = [ev.rows[i] for i in order]
     where = {old: new for new, old in enumerate(order)}
     details = {where[i]: d for i, d in ev.details.items()}
-    never = []
-    if swmap and game is not None:
-        hit = set(sw_edges)
-        never = sorted({_sw_name(names, swmap, node, bit) for (node, bit) in swmap if (node, bit) not in hit})
+    never, hit, there = [], set(sw_edges), list(swmap)
+    if names.get("own"):        # another maker's record lists every number the game could use: count the named switches
+        there = [at for at in swmap if at in hit or FR._switch_name(names, *at)]
+    if there and game is not None:
+        never = sorted({_sw_name(names, swmap, node, bit) for (node, bit) in there if (node, bit) not in hit})
     final = [scores.get(p, 0) for p in range(1, 5)]
     n_players = max([p for p in players if 1 <= p <= 4] + [i + 1 for i, v in enumerate(final) if v] + [1])
     summary = dict(
@@ -466,7 +467,7 @@ def _from_session(bundle, s, game, names, key):
         finished=end is not None, players=n_players if game is not None else 0,
         scores=final[:n_players] if game is not None else [], balls=len(balls),
         modes=[dict(name=n, starts=v["starts"], layer=v["layer"]) for n, v in modes.items()],
-        refused=sorted(set(refused)), never_hit=never, switches=len(swmap), crashes=crashes, faults=faults)
+        refused=sorted(set(refused)), never_hit=never, switches=len(there), crashes=crashes, faults=faults)
     return dict(key=key, origin=bundle.origin, title=_title(s), started=unix, lo=lo_ms - t0, hi=hi_ms - t0,
                 end_ms=(end - t0) if end is not None else None, events=rows, details=details, summary=summary,
                 scores=changes, notes=notes, source="flight")

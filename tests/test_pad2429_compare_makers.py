@@ -51,6 +51,9 @@ def _places(maker):
     if maker == "pedretti":                              # as the Totan remake has them, which has no clips
         return (["pictures/a/logo.png", "pictures/b/logo.png", "pictures/ball.png"],
                 ["sounds/a/hit.wav", "sounds/b/hit.wav"], [])
+    if maker == "pinball2000":                           # sounds only, all in the Extract's one folder
+        from pinball_decryptor.plugins.pinball2000.manufacturer import AUDIO_DIR
+        return [], ["%s/%s/hit.wav" % (AUDIO_DIR, d) for d in "ab"], []
     clips = "game/clips" if maker == "spooky" else top + "/clips"
     return (["%s/%s/logo.png" % (pics, d) for d in "ab"] + [pics + "/ball.png"] if caps.replace_image else [],
             ["%s/%s/hit.wav" % (top + "/audio", d) for d in "ab"] if caps.replace_audio else [],

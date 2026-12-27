@@ -15,6 +15,8 @@ keeps its own, and a slot this card does not have is left out and counted.
 import json
 import os
 
+from . import video_sizes
+
 FORMAT = "pad-tab-settings"
 VERSION = 1
 
@@ -43,6 +45,11 @@ NOT_BY_SLOT = ("image_group_tags",)
 #: The themes (plugins/stern/scene_variants): taken whole on load, never merged - a theme's number only means
 #: something beside its own list of names - with the pictures this card has.
 THEMES = "scene_variants"
+
+
+def _every_clip(section, key):
+    """Whether *key* of *section* is the Video tab's Keep original size for every clip, not a slot's."""
+    return section == video_sizes.KEEP_KEY and key == video_sizes.KEEP_ALL
 
 
 def _slot_of(key):
@@ -142,7 +149,7 @@ def media_count(sections, kind):
                     rels.update(picks if isinstance(picks, dict) else ())
             continue
         if isinstance(val, dict):
-            rels.update(_slot_of(k) for k in val)
+            rels.update(_slot_of(k) for k in val if not _every_clip(key, k))
         elif isinstance(val, list):
             rels.update(val)
     return len(rels)
@@ -165,6 +172,7 @@ class MediaMerge:
         self.missing = set()      # slots in the file this card lacks
         self.clash = set()        # slots that had a different pick here
         self.gone = set()         # picks whose file is not on this PC
+        self.whole = False        # the file set Keep original size for every clip
         self.themes = 0           # themes (beyond theme 1) the file set
 
 
@@ -196,6 +204,10 @@ def merge_media(staged, doc, kind, slots):
             mine = data.get(key)
             merged = dict(mine) if isinstance(mine, dict) else {}
             for rel, v in val.items():
+                if _every_clip(key, rel):
+                    merged[rel] = v
+                    res.whole = True
+                    continue
                 # a theme's own color (Simon, 2026-11-20) is its picture's: kept when this card has the picture
                 if _slot_of(rel) not in slots:
                     res.missing.add(_slot_of(rel))

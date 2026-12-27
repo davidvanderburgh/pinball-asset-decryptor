@@ -7,14 +7,16 @@ So the image rules need to apply to the video rules even if we can't see a valid
 
 The Images tab's rules, for a clip:
 
-* **Imported size** (per clip, :data:`KEEP_KEY`): on, the clip keeps its own size in the slot's shape; off, it is
+* **Keep original size** (per clip, :data:`KEEP_KEY`, or for every clip, :data:`KEEP_ALL`): on, the clip keeps its own size in the slot's shape; off, it is
   converted to the slot's size, as PAD always did.  A new pick starts on only where a bigger clip has been proven to
   play right on a real machine (:meth:`registry.Manufacturer.video_size_limit`'s *tested*): none so far, so off
-  (PAD-2421: Spike 2 started on after an emulator test, and a real machine froze and showed black clips).
+  (PAD-2421: Spike 2 started on after an emulator test, and a real machine froze and showed black clips; Simon's
+  Godzilla, 2026-12-27: 495 clips at 1794x1012 ran the decoder out of memory 4 minutes after power-up, the same card
+  with 1360x768 clips never).
 * **Current** - the most the machine's video player shows the slot, where PAD can measure it
   (:meth:`registry.Manufacturer.video_players`: a Spike 2 or Spike 3 scene's Video box times its biggest
   zoom); unknown elsewhere, and for a Spike 3 clip no scene plays.
-* **Written** - Imported size on: the clip in the slot's shape, never bigger than the user's file, than Current
+* **Written** - Keep original size on: the clip in the slot's shape, never bigger than the user's file, than Current
   where it is known, or than what the machine's decoder plays; never smaller than the slot (a smaller clip is
   enlarged to the slot, as before).  Off, or where the slot can't change size (a fixed canvas, a card that holds
   each clip to its byte size): the slot's size.
@@ -25,6 +27,10 @@ import os
 
 #: the project sidecar's ``{rel: bool}`` of each clip's Imported size (absent: the machine's default)
 KEEP_KEY = "video_keep_size_slots"
+
+#: Simon (2026-12-27): "Keep original size" for every clip, kept beside the clips' own settings under this name (so it
+#: goes wherever they go); a clip's own setting still wins
+KEEP_ALL = "*"
 
 #: PAD-2440 (DoomWalrus666: "best size for every clip"): a clip's value under :data:`KEEP_KEY` when it goes on at
 #: :func:`best_size`, instead of True (its own size) or False (the slot's)
@@ -109,6 +115,8 @@ def keep_of(keeps, rel, tested):
     """Whether *rel*'s Imported size is on: its own setting in *keeps*, else on where the machine is *tested*;
     :data:`KEEP_BEST` for a clip that goes on at its best size."""
     v = (keeps or {}).get(rel)
+    if v is None:
+        v = (keeps or {}).get(KEEP_ALL)
     return bool(tested) if v is None else saved_keep(v)
 
 
@@ -154,7 +162,14 @@ def frame_cost(mfr):
 #: Simon (2026-11-21): "we MUST cover all machines ... we must be very careful" - said wherever a bigger clip has
 #: not been seen to show right on the machine
 RISK = "A clip bigger than its slot has not been tested on this machine yet: it may show oversized or cut off."
-UNTICK = "Untick Imported size to convert it to the slot's size."
+UNTICK = "Untick Keep original size to convert it to the slot's size."
+
+
+def own_keeps(keeps, rels):
+    """``{rel: value}`` of *rels* in *keeps*, each with what :data:`KEEP_ALL` gives it: what a clip takes along when it
+    leaves for another project, whose own every-clip setting can differ."""
+    keeps = keeps if isinstance(keeps, dict) else {}
+    return {rel: keeps.get(rel, keeps.get(KEEP_ALL)) for rel in rels if rel in keeps or KEEP_ALL in keeps}
 
 
 def verdict(stock, mine, f, keep):
@@ -205,7 +220,7 @@ def words(stock, mine, f, keep, rate=""):
     if why == "fixed":
         return "%s: PAD will convert it to %s%s, since %s.%s" % (head, wh(got), rate, f.why, tail)
     if why == "off":
-        return "%s: Imported size is off, so PAD will convert it to the slot's size, %s%s.%s" % (
+        return "%s: Keep original size is off, so PAD will convert it to the slot's size, %s%s.%s" % (
             head, wh(got), rate, tail)
     if why == "up":
         return "%s: PAD will convert it to the slot's size, %s%s.%s" % (head, wh(got), rate, tail)
@@ -267,7 +282,7 @@ def oversized_asis(mfr, assets_dir, slots_by_rel, assignments, asis, no_conversi
         slot = (slots_by_rel or {}).get(rel)
         if slot is None or not rep or not isinstance(rep, str) or not os.path.isfile(rep):
             continue
-        if (asis or {}).get(rel, no_conversion) and not keeps_own(keep.get(rel)):
+        if (asis or {}).get(rel, no_conversion) and not keeps_own(keep_of(keep, rel, False)):
             ask.append((rel, rep, slot))
     if not ask:
         return []

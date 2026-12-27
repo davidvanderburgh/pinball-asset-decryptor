@@ -95,7 +95,7 @@ The last row is how much of what could apply each platform has.
 | Watch a Blocks mode run | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Split Flipper Battle | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
-| Quiet hours | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Quiet hours | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Play times and a PIN |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Race your best |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Share reel | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
@@ -170,7 +170,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 89% | 88% | 27% | 73% | 14% | 90% | 88% | 60% | 90% | 14% | 90% | 99% | 100% | 63% | 97% | 14% | 33% |
+| **Share of what applies** | 89% | 88% | 27% | 74% | 14% | 90% | 88% | 61% | 90% | 14% | 90% | 99% | 100% | 64% | 97% | 14% | 33% |
 
 Why a cell is · (can't apply there):
 

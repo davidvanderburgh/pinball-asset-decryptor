@@ -45,14 +45,15 @@ def test_every_title_offers_what_its_runtime_reads(MJ):
             assert got, label
             if engine == "padrules":           # PAD-2516: these libraries draw no settings page
                 assert not has and label in ("PF102", "PF104", "FH2", "transformers_pin-1_0_18")
-                assert got == ["handicap", "difficulty", "coop", "idle_pause"], label
+                quiet = ["quiet_hours"] * (not label.startswith("transformers"))        # PAD-2545: no clock to set there
+                assert got == ["handicap", "difficulty", "coop", "idle_pause"] + quiet, label
             elif engine == "pinheck":
                 assert got == ["handicap", "difficulty", "coop"], label
             elif engine in ("spike1", "cgc", "pedretti"):          # PAD-2513: the inserts only where the game has color ones
                 with open(os.path.join(TS.store(key).ports_dir(), label + ".json"), encoding="utf-8") as f:
                     rgb = bool(json.load(f).get("rgb_lamps"))
                 colour.setdefault(key, set()).add(rgb)
-                assert got == ["handicap", "difficulty", "coop", "idle_pause"] + ["colour_blind"] * rgb, label
+                assert got == ["handicap", "difficulty", "coop", "idle_pause"] + ["colour_blind"] * rgb + ["quiet_hours"], label
             else:
                 assert volume or label.endswith(".live") or label.split("-")[0] in ("Avatar", "HarryPotter", "Sonic"), label
                 assert got == [k for k in TO.KEYS if volume or k != "quiet_hours"], label

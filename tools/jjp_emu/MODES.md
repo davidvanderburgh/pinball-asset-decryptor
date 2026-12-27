@@ -628,10 +628,12 @@ The log says it: `idle_pause: no switch for 6 s - timers paused (...)`,
 
 ## Quiet hours (PAD-2488)
 
-Stern's QUIET HOURS (PAD-2320) for JJP, Spooky, Barrels of Fun, American Pinball, Dutch Pinball and Pinball Brothers.
+Stern's QUIET HOURS (PAD-2320) for JJP, Spooky, Barrels of Fun, American Pinball, Dutch Pinball, Pinball Brothers,
+Stern Spike 1, Chicago Gaming and Pedretti (the last three since PAD-2545).
 `quiet_hours = 22:00 08:00 10` in title.cfg adds a "Quiet Hours" row, Off and On, Off by default. It is on JJP's
 CUSTOM CODE page and on PAD's own settings page elsewhere. The hours and the volume are set in the app only. It
-needs no custom mode.
+needs no custom mode, except on Spike 1, Chicago Gaming and Pedretti: PAD's runtime goes on those only with a mode, so
+every option there needs one. Pulp Fiction and Funhouse 2.0 draw no settings page, so the hours always hold there.
 
 While the row is On and the machine's clock is between the two times:
 
@@ -651,9 +653,19 @@ How the volume is held, per runtime:
 - Spooky and Barrels of Fun (Godot), Spooky Unity: the engine's master volume.
 - American Pinball, Dutch Pinball, Alice Cooper, Rick and Morty: the sound card levels the game sets.
 - Pinball Brothers: the program's own volume call.
+- The shared rules engine (`tools/padvm/padrules.h`, `PR_HOST_QUIET`) keeps the hours for the three below. Each host
+  gives it the clock, its volume and its coils:
+  - Spike 1: the game's calls that set the main, center and master volume. The knocker and shaker are held at the
+    game's own coil calls, so the operator's knocker test is held too. Headphones keep their volume.
+  - Chicago Gaming and Tales of the Arabian Nights: the samples on their way to the sound card
+    (`tools/padvm/padquiet_sdl.h`). The volume is a percent of what the machine is set to, and 50 sounds about half as
+    loud. On Cactus Canyon the knocker is a sound, so the volume covers it. Monster Bash plays it as a sound by
+    default and has a coil as well, which is held.
+  - Funhouse 2.0: the volume line the game writes to its sound board (`#XLVOL`), and the knocker's coil line.
 
 Left out:
 
+- Transformers The Pin: the game has no way to set the clock, and its volume is a knob on the machine.
 - Alice in Wonderland (Dutch Pinball): its runtime draws no settings page, so there is no row to switch.
 - pinHeck titles (Jetsons, Domino's, Rob Zombie): no settings page of PAD's, so there is no row to switch.
 - JJP's Avatar, Harry Potter and Sonic: no code of PAD's runs on them yet.

@@ -276,6 +276,8 @@ func _ready() -> void:
 		page_setup()
 	elif qh_on:                           # PAD-2488: the Quiet Hours row alone
 		page_setup()
+	elif cc_on:                           # PAD-2489: the Captions rows alone
+		page_setup()
 	elif ac_any() or not settings.is_empty():     # PAD-2138: the accessibility rows alone; PAD-2367: the modes' own rows
 		page_setup()
 	if ip_on:
@@ -1914,6 +1916,8 @@ func _process(delta: float) -> void:
 		ip_tick()           # PAD-2164
 	if qh_on:
 		qh_tick()           # PAD-2488: in attract too
+	if cc_on:
+		cc_tick()           # PAD-2489: likewise
 	if page_ready:      # PAD-2130: the operator's page, in attract
 		page_tick()
 		chooser_tick()
@@ -2181,6 +2185,7 @@ func load_levels(title: Dictionary) -> void:
 	pr_quit = 15
 	ac_load(title)      # PAD-2138
 	qh_load(title)      # PAD-2488
+	cc_load(title)      # PAD-2489
 	if not (lv_hc_on or lv_df_on or co_on or cp_on or sv_on or pr_on or ip_on):      # PAD-2164
 		return
 	var got := {}
@@ -2228,6 +2233,7 @@ func save_levels() -> String:
 		text += "idle_pause = %s\n" % ("on" if ip else "off")      # PAD-2164
 	if qh_on:
 		text += "quiet_hours = %s\n" % ("on" if qh else "off")      # PAD-2488
+	text += cc_settings_text()      # PAD-2489
 	for r in settings:
 		text += "set.%s = %d\n" % [r["id"], r["idx"]]      # PAD-2367
 	text += snd_settings_text()      # PAD-2134
@@ -2324,6 +2330,230 @@ func cp_ball(ball: int) -> void:
 		plog("competition: ball %d - the game's random draws reseeded (seed %d)" % [ball, s])
 	else:
 		plog("competition: ball %d - our modes' random draws reseeded (seed %d); the game's own are not evened" % [ball, s])
+
+
+# ---- PAD-2489: captions. title.cfg captions = on [<size>] [<place>] [<color>] [<background>] puts a Captions row (Off,
+# On; Off by default) and the rows of its look on the page (mkjjpmodes.py CAPTIONS_ROW, CAPTION_PARTS). captions.cfg has a
+# line a recording, "<path>\t<ms>\t<words>", the path in lower case. On, the words of what the game's voice channel plays
+# are on the screen while it plays; two lines at a time, longer words a page after the other.
+const CC_ID := -93      # the page's row ids: this, and the four below it for the look
+const CC_PARTS := [      # key, label, the values shown, title.cfg's words for them, the one a plain "on" means
+	["capsize", "Caption Size", ["Small", "Medium", "Large", "Extra Large"], ["small", "medium", "large", "extra_large"], 1],
+	["capplace", "Caption Place", ["Bottom", "Top"], ["bottom", "top"], 0],
+	["capcolor", "Caption Color", ["White", "Yellow", "Cyan", "Green"], ["white", "yellow", "cyan", "green"], 0],
+	["capback", "Caption Background", ["None", "See-through", "Solid"], ["outline", "see_through", "solid"], 1]]
+const CC_SIZES := [[36, 43], [44, 52], [60, 71], [76, 90]]      # the letters and the step to the next line, 768 high
+const CC_RGB := ["ffffff", "ffe62e", "4de8ff", "66f266"]
+const CC_ALPHA := [0.0, 0.72, 1.0]
+const CC_QUIET := 150      # ms the voice has stopped for: its words go
+var cc_on := false
+var cc := 0
+var cc_look := [1, 0, 0, 1]
+var cc_lines := {}      # path -> [ms, words]
+var cc_now := {}        # {stream, words, ms, t0, seen, pages, look}
+var cc_last := [null, 0.0]      # the voice channel's stream and how far in it was
+var cc_layer: CanvasLayer = null
+var cc_label: Label = null
+
+
+# title.cfg's value -> [size, place, color, background] as indices, or [] when it asks for none
+static func cc_parse(v: String) -> Array:
+	var w := v.strip_edges().to_lower().replace("\t", " ").split(" ", false)
+	if w.is_empty() or not w[0] in ["on", "yes"]:
+		return []
+	var out := []
+	for p in CC_PARTS:
+		out.append(p[4])
+	var had := []
+	for x in w.slice(1):
+		var at := -1
+		for i in CC_PARTS.size():
+			if x in CC_PARTS[i][3]:
+				at = i
+		if at < 0 or at in had:
+			return []
+		had.append(at)
+		out[at] = CC_PARTS[at][3].find(x)
+	return out
+
+
+static func cc_read(text: String) -> Dictionary:
+	var out := {}
+	for l in text.split("\n", false):
+		var w := l.trim_suffix("\r").split("\t")
+		if w.size() == 3 and w[0] != "" and w[1].is_valid_int() and w[2].strip_edges() != "":
+			out[w[0]] = [w[1].to_int(), w[2].strip_edges()]
+	return out
+
+
+func cc_load(title: Dictionary) -> void:
+	var got := cc_parse(str(title.get("captions", "")))
+	var file := dir.path_join("captions.cfg")
+	cc_lines = cc_read(FileAccess.get_file_as_string(file)) if not got.is_empty() and FileAccess.file_exists(file) else {}
+	cc_on = not cc_lines.is_empty()
+	cc = 0
+	cc_now = {}
+	if not cc_on:
+		return
+	cc_look = got
+	if FileAccess.file_exists(settings_path):
+		var kept := parse(FileAccess.get_file_as_string(settings_path))
+		cc = 1 if str(kept.get("captions", "")).strip_edges().to_lower() == "on" else 0
+		for i in CC_PARTS.size():
+			var at: int = CC_PARTS[i][3].find(str(kept.get(CC_PARTS[i][0], "")).strip_edges().to_lower())
+			if at >= 0:
+				cc_look[i] = at
+	plog("captions: the row is %s, %d callouts have words, %s" % [QH_NAMES[cc], cc_lines.size(), cc_look_text()])
+
+
+func cc_look_text() -> String:
+	var out := PackedStringArray()
+	for i in CC_PARTS.size():
+		out.append(CC_PARTS[i][3][cc_look[i]])
+	return " ".join(out)
+
+
+func cc_settings_text() -> String:
+	if not cc_on:
+		return ""
+	var out := "captions = %s\n" % ("on" if cc else "off")
+	for i in CC_PARTS.size():
+		out += "%s = %s\n" % [CC_PARTS[i][0], CC_PARTS[i][3][cc_look[i]]]
+	return out
+
+
+func cc_rows() -> Array:
+	if not cc_on:
+		return []
+	var rows := [["Captions", QH_NAMES.duplicate(), cc, CC_ID]]
+	for i in CC_PARTS.size():
+		rows.append([CC_PARTS[i][1], CC_PARTS[i][2].duplicate(), cc_look[i], CC_ID - 1 - i])
+	return rows
+
+
+func cc_put(part: int, i: int) -> void:
+	if part == 0:
+		cc = i
+	else:
+		cc_look[part - 1] = i
+
+
+# [ms, words] of the game's sound at *path* (res://...), or []: the end of the path is a line's; a project that keeps the
+# game's imported files (Looney Tunes) names one <file>-<md5 of its path>
+func cc_find(path: String) -> Array:
+	var p := path.trim_prefix("res://").to_lower()
+	while p != "":
+		if cc_lines.has(p):
+			return cc_lines[p]
+		var cut := p.find("/")
+		p = p.substr(cut + 1) if cut >= 0 else ""
+	for ext in [".ogg", ".wav", ".mp3"]:
+		var k: String = "audio/%s-%s%s" % [path.get_file().to_lower(), path.md5_text(), ext]
+		if cc_lines.has(k):
+			return cc_lines[k]
+	return []
+
+
+# *words* on lines no wider than *wide*, two a page: [[text, the ms it is over]], a page's time its share of the letters
+static func cc_pages(words: String, ms: int, f: Font, size: int, wide: float) -> Array:
+	var lines := PackedStringArray()
+	var cur := ""
+	for w in words.split(" ", false):
+		var t: String = cur + " " + w if cur != "" else w
+		if cur != "" and f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > wide:
+			lines.append(cur)
+			cur = w
+		else:
+			cur = t
+	lines.append(cur)
+	var total := 0
+	for l in lines:
+		total += l.length()
+	var out := []
+	var done := 0
+	for i in range(0, lines.size(), 2):
+		var pg := lines.slice(i, i + 2)
+		for l in pg:
+			done += l.length()
+		out.append(["\n".join(pg), ms * done / maxi(1, total)])
+	return out
+
+
+func cc_tick() -> void:
+	var vp = _Audio.voice_player
+	var now := Time.get_ticks_msec()
+	var plays: bool = vp != null and vp.playing and vp.stream != null
+	if cc == 0:
+		cc_now = {}
+	elif plays:
+		var pos: float = vp.get_playback_position()
+		if vp.stream != cc_last[0] or pos < cc_last[1] - 0.05:
+			var got := cc_find(vp.stream.resource_path)
+			cc_now = {}
+			if not got.is_empty():
+				cc_now = {"words": got[1], "ms": got[0], "t0": now, "seen": now, "pages": [], "look": []}
+				plog("captions: %s" % got[1])
+		cc_last = [vp.stream, pos]
+		if not cc_now.is_empty():
+			cc_now["seen"] = now
+	if not plays or cc == 0:
+		cc_last = [null, 0.0]
+	if not cc_now.is_empty() and (now - cc_now["seen"] > CC_QUIET or now - cc_now["t0"] > cc_now["ms"] + CC_QUIET):
+		cc_now = {}
+	cc_draw(now)
+
+
+func cc_draw(now: int) -> void:
+	if cc_now.is_empty() or page_open:
+		if cc_layer != null:
+			cc_layer.visible = false
+		return
+	if cc_layer == null:
+		cc_layer = CanvasLayer.new()
+		cc_layer.name = "PadCaptions"
+		cc_layer.layer = 129      # over the modes' panel
+		cc_label = Label.new()
+		cc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cc_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		cc_layer.add_child(cc_label)
+		get_tree().root.add_child(cc_layer)
+	var view := get_viewport().get_visible_rect().size
+	if view.y > view.x * 0.7:      # Dune: a second screen's picture under the main one
+		view.y = view.x * 9.0 / 16.0
+	if view.x > view.y * 2.0:      # Winchester: a second screen's picture right of it
+		view.x = view.y * 16.0 / 9.0
+	var f: Font = ThemeDB.fallback_font
+	var scale := view.y / 768.0
+	var size := maxi(8, int(CC_SIZES[cc_look[0]][0] * scale))
+	if cc_now["look"] != cc_look + [view]:
+		cc_now["look"] = cc_look + [view]
+		cc_now["pages"] = cc_pages(cc_now["words"], cc_now["ms"], f, size, view.x * 0.86)
+		cc_label.add_theme_font_override("font", f)
+		cc_label.add_theme_font_size_override("font_size", size)
+		cc_label.add_theme_constant_override("line_spacing", int(CC_SIZES[cc_look[0]][1] * scale - f.get_height(size)))
+		cc_label.add_theme_color_override("font_color", Color.html(CC_RGB[cc_look[2]]))
+		cc_label.add_theme_color_override("font_outline_color", Color.BLACK)
+		cc_label.add_theme_constant_override("outline_size", maxi(2, size / 5) if cc_look[3] == 0 else 0)
+		var back := StyleBoxFlat.new()
+		back.bg_color = Color(0, 0, 0, CC_ALPHA[cc_look[3]])
+		back.set_corner_radius_all(int(8 * scale))
+		cc_label.add_theme_stylebox_override("normal", back)
+		cc_label.text = ""
+	var text: String = cc_now["pages"][-1][0]
+	for p in cc_now["pages"]:
+		if now - cc_now["t0"] < p[1]:
+			text = p[0]
+			break
+	if text != cc_label.text:
+		cc_label.text = text
+		var wide := 0.0
+		var lines := text.split("\n")
+		for l in lines:
+			wide = maxf(wide, f.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+		cc_label.size = Vector2(wide + 36 * scale, lines.size() * CC_SIZES[cc_look[0]][1] * scale + 16 * scale)
+		var y := 24 * scale if cc_look[1] == 1 else view.y - cc_label.size.y - 24 * scale
+		cc_label.position = Vector2((view.x - cc_label.size.x) / 2.0, y)
+	cc_layer.visible = true
 
 
 # ---- PAD-2488: quiet hours. title.cfg quiet_hours = on | <start> <end> [<volume>] puts a Quiet Hours row (Off, On; Off
@@ -2617,6 +2847,7 @@ func page_rows() -> Array:
 		rows.append([IP_ROW, IP_NAMES.duplicate(), ip, IP_ID])      # PAD-2164
 	if qh_on:
 		rows.append([QH_ROW, QH_NAMES.duplicate(), qh, QH_ID])      # PAD-2488
+	rows += cc_rows()      # PAD-2489
 	if sv_on:
 		rows.append([SV_ROW, SV_NAMES.duplicate(), sv, -3])      # PAD-2133
 	if pr_on:      # PAD-2132
@@ -2637,6 +2868,8 @@ func page_put(row: Array, i: int) -> void:
 		ip = i
 	elif row[3] == QH_ID:      # PAD-2488: likewise
 		qh = i
+	elif row[3] <= CC_ID and row[3] > CC_ID - 5:      # PAD-2489: likewise
+		cc_put(CC_ID - row[3], i)
 	elif row[3] == -4 or row[3] <= -10:      # PAD-2134: MUSIC MODE, LOUDNESS
 		snd_put(row, i)
 	elif row[3] >= 0:
@@ -2806,6 +3039,7 @@ func page_close(why: String) -> void:
 		(", prolonged competition " + CP_NAMES[cp]) if cp_on else "") + (      # PAD-2131
 		(", inactivity pauses timers " + IP_NAMES[ip]) if ip_on else "") + (      # PAD-2164
 		(", quiet hours " + QH_NAMES[qh]) if qh_on else "") + (      # PAD-2488
+		(", captions " + QH_NAMES[cc]) if cc_on else "") + (      # PAD-2489
 		(", music mode %d (%s)" % [snd_mode, snd["names"][snd_mode - 1]]) if snd_rows_on() else ""))
 	if page_flippers_were:
 		_Flippers.enable()

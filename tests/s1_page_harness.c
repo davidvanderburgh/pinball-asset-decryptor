@@ -9,6 +9,8 @@
  *   show       the page: OPEN row value | closed       lv           the values the modes play with, and co-op
  *   access     the idle pause, the insert colors and how often the game's timers were asked to wait
  *   led=<rgb>  an RGB insert the game lights in this color: what the node bus is told
+ *   say=<hex>  the recording at this place starts    over         it goes quiet
+ *   words      a callout's words on the picture: the rows of dots they take, or none
  *   sees       what the game sees of the two buttons   dump=<file>  the display's shades, a byte a dot
  */
 #include <stdint.h>
@@ -76,6 +78,10 @@ void g_ball_start(void) {}
 void g_endball(void) {}
 void g_tilt(void) {}
 
+#if S1_CAPTIONS
+static uint8_t channel[2];
+uint32_t g_decode_pdi(uint64_t off, uint8_t *dev, uint64_t *out) { *dev = 0; *out = off; return 7; }
+#endif
 static unsigned char node[16][8];
 static void button(int id, int down)
 {
@@ -122,6 +128,23 @@ int main(int argc, char **argv)
             got = pad_led_data(31)[10]; got = got << 8 | pad_led_data(30)[10]; got = got << 8 | pad_led_data(32)[10];
             printf("led %06X white %d fade %d kept %d\n", got, pad_led_data(33)[10], pad_led_data(31)[16],
                    led_now[31][10] == rgb >> 16 && led_now[30][10] == (rgb >> 8 & 255) && led_now[32][10] == (rgb & 255));
+#if S1_CAPTIONS
+        } else if (!strncmp(w, "say=", 4)) {
+            uint64_t at = 0, off = strtoull(w + 4, 0, 16);
+            if (pad_decode_pdi(off, channel, &at) != 7 || at != off) puts("the game got something else");
+            channel[1] = 1;
+        } else if (!strcmp(w, "over")) { channel[1] = 0;
+        } else if (!strcmp(w, "words")) {
+            static uint8_t was[2048], out[2048];
+            int from = -1, to = -1, kept = 1;
+            memset(was, 0xFF, sizeof was);
+            if (!s1r_caption(was, out, sizeof was)) { puts("no words"); continue; }
+            for (int y = 0; y < VMD_H; y++) {
+                if (memcmp(out + y * 16, was + y * 16, 16)) { if (from < 0) from = y; to = y; }
+            }
+            for (int i = 0; i < 2048; i++) kept &= was[i] == 0xFF;
+            printf("words on rows %d-%d%s\n", from, to, kept ? "" : ", the game's picture is spoiled");
+#endif
         } else if (!strcmp(w, "sees")) {
             unsigned char c[8];
             int n = PR_PAGE.left >> 6, i = PR_PAGE.left & 63, own = s1r_keeps(n, node[n], c);

@@ -34,6 +34,7 @@ def sources(name):
              os.path.join(HERE, "pb_feed.h"), os.path.join(HERE, "pb_names.h"), os.path.join(HERE, "pb_lights.h"), os.path.join(HERE, "pbsounds.h"),
              os.path.join(HERE, "pbmix.h"), os.path.join(HERE, "pbgate.h"),   # PAD-2367
              os.path.join(HERE, "pbquiet.h"),   # PAD-2488
+             os.path.join(HERE, "pbcaptions.h"),   # PAD-2489
              os.path.join(HERE, "pb_stock.h"),      # PAD-2368
              os.path.join(HERE, "pb_hold.h"),       # PAD-2487
              os.path.join(HERE, "pbselect.h"),      # PAD-2493

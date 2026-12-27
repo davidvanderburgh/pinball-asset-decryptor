@@ -184,7 +184,7 @@ HELP=$(( $(n -f 'autoattract\.sh') + $(n -f "^tail -q -n 0 -F $PAD_LOGDIR/padvid
          + $(n -f '^tail -F .*dump/game\.out') + $(n -f 'ballfeed[.]py') \
          + $(n -f '^bash [^ ]*longplay\.sh') + $(n -f 'mktables[.]py') \
          + $(n -f 'swexercise\.sh') + $(n -f 'swexercise[.]py') \
-         + $(n -f 'pausekeep[.]py') ))
+         + $(n -f 'pausekeep[.]py') + $(n -x padrewind) ))
 
 # ★ WINDOWS-INTEROP STUBS - the class that leaked seven deep unseen.
 #

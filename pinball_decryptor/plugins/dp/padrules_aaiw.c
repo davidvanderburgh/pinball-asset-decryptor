@@ -8,9 +8,9 @@
  * adds up the program's whole code first and does nothing when the sum is not the one it knows.
  *
  * The game runs each of its own rules as a thread that sleeps between steps, and its parts (lamps, coils, sounds) take a
- * lock of their own.  The rules run the same way: one thread of ours.  Only two calls are taken from the game:
- * SDL_RenderPresent, to draw the mode's panel on the game's own drawing thread, and Mix_VolumeChunk, to play a mode's
- * sounds as loud as the game plays its own.
+ * lock of their own.  The rules run the same way: one thread of ours.  Only four calls are taken from the game:
+ * SDL_RenderPresent, to draw the mode's panel on the game's own drawing thread, Mix_VolumeChunk, to play a mode's
+ * sounds as loud as the game plays its own, and Mix_LoadWAV and Mix_PlayChannel, for the captions (aaiw_captions.h).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -373,6 +373,9 @@ static void aw_text(void *r, void *font, struct text *t, const char *s, struct c
     if (t->pic) sdl.query(t->pic, 0, 0, &t->w, &t->h);
 }
 
+/* The game's window is 1366 x 768 and its picture the top 512 lines of it: all the machine's wide screen shows. */
+#define AW_SEEN(h) ((h) * 512 / 768)
+
 static void aw_draw(void *r)
 {
     static void *big, *small, *ours;
@@ -403,7 +406,7 @@ static void aw_draw(void *r)
     box.w = (int)((float)wide * fit) + w / 20;
     box.h = (int)((float)(title.h + line.h) * fit) + h / 25;
     box.x = (w - box.w) / 2;
-    box.y = p.where == PR_PANEL_TOP ? h / 20 : p.where == PR_PANEL_BOTTOM ? h - h / 20 - box.h : (h - box.h) / 2;
+    box.y = p.where == PR_PANEL_TOP ? h / 20 : p.where == PR_PANEL_BOTTOM ? AW_SEEN(h) - h / 20 - box.h : (h - box.h) / 2;
     sdl.get_colour(r, &c[0], &c[1], &c[2], &c[3]);
     sdl.get_blend(r, &blend);
     sdl.set_blend(r, 1);
@@ -420,11 +423,14 @@ static void aw_draw(void *r)
     sdl.set_colour(r, c[0], c[1], c[2], c[3]);
 }
 
+#include "aaiw_captions.h"
+
 __attribute__((visibility("default"))) void SDL_RenderPresent(void *r)
 {
     static void (*next)(void *);
     if (!next) *(void **)&next = dlsym(RTLD_NEXT, "SDL_RenderPresent");
     if (__atomic_load_n(&aw_ready, __ATOMIC_ACQUIRE) && aw_sdl()) aw_draw(r);
+    if (ac_n && aw_sdl()) ac_draw(r);
     if (next) next(r);
 }
 
@@ -556,6 +562,20 @@ static void *aw_run(void *unused)
 
 /* ------------------------------------------------------------------ the start -- */
 
+/* The captions' words, at the end of this library. */
+static void ac_load(void)
+{
+    struct aw_tail t;
+    Dl_info me;
+    off_t size;
+    int fd = dladdr((void *)(uintptr_t)ac_load, &me) ? open(me.dli_fname, O_RDONLY | O_CLOEXEC) : -1;
+    if (fd < 0) return;
+    size = lseek(fd, 0, SEEK_END);
+    if (size > (off_t)sizeof t && pread(fd, &t, sizeof t, size - (off_t)sizeof t) == (ssize_t)sizeof t &&
+        !memcmp(t.mark, "PADRULES", 8)) ac_read(fd, (uint64_t)size - sizeof t);
+    close(fd);
+}
+
 /* The program is the first object listed: its load address, and the sum of its code. */
 static int aw_program(struct dl_phdr_info *info, size_t size, void *sum)
 {
@@ -585,6 +605,7 @@ __attribute__((constructor)) static void aw_init(void)
     }
     if (strcmp(name, "pinterface\n")) return;                /* a program the game starts, or the shell */
     unsetenv("LD_PRELOAD");                                  /* not for the programs it starts */
+    ac_load();
     dl_iterate_phdr(aw_program, &sum);
     if (sum != AAIW_SUM) {
         aw_log("AAIW: this program is not the version the modes were built for: they stay off");

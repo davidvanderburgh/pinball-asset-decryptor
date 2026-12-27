@@ -164,8 +164,11 @@ function BootView({ address, sv, on }) {
 export const VIEWS = {
   boot: { icon: "sd", label: "Onboard Image Information", title: "What is on its SD card: the boot menu, each game and the space it takes, the partitions. Nothing on the machine changes." },
   details: { icon: "eye", label: "Machine Details", title: "The machine's screen, status, logs, backups, health and restart." },
-  health: { icon: "wave", label: "Machine Health", title: "Watch the machine's switches, coils and boards live as the game plays. Nothing on the machine changes, and it sends only while this is open." },
+  health: { icon: "wave", label: "Machine Health", title: "Watch the machine's switches and coils as the game plays, and how busy the machine is. Nothing on the machine changes, and it sends only while this is open." },
 };
+
+// the view to show of a machine that has only *views*: the last one picked may be another maker's
+export const viewIn = (views, view) => (views.includes(view) ? view : "details");
 
 // Simon (2026-12-13): "another callout tab with machine health on it" - the Network tab's Machine health page,
 // following the slide-out's machine while it is shown; the machine stops sending when it is not
@@ -211,17 +214,17 @@ export function MachSlide({ target, shown, choices, view, sv, on, details, width
     const id = setTimeout(() => { setDrawn(view); setSwapping(false); }, 300);
     return () => clearTimeout(id);
   }, [view]);
-  const stern = !t || t.stern;
-  const v = stern ? drawn : "details";
+  const views = t ? t.views : ["boot", "details", "health"];
+  const v = viewIn(views, drawn), seen = viewIn(views, view);
   const close = () => { setBare(false); if (target) call("shellx.machines_remote", target.address, false); };
   const pick = (want) => {
-    if (open && view === want && !swapping) return close();
+    if (open && seen === want && !swapping) return close();
     if (t) return call("shellx.machines_remote", t.address, true, want);
     setBare(true);
   };
-  const tabs = (stern ? ["boot", "details", "health"] : ["details"]).map((k) => html`<button type="button" key=${k}
+  const tabs = views.map((k) => html`<button type="button" key=${k}
       class=${cx("md-handle", "h-" + k, open && !swapping && v === k && "on")} onClick=${() => pick(k)}
-      ...${tip(open && view === k ? "Slide it away" : { head: VIEWS[k].label, lines: [VIEWS[k].title] })}>
+      ...${tip(open && seen === k ? "Slide it away" : { head: VIEWS[k].label, lines: [VIEWS[k].title] })}>
     <span class="md-handle-txt">${VIEWS[k].label}</span></button>`);
   return html`<aside class=${cx("md-slide", open && !swapping && "open", "v-" + v)} style=${`--md-w:${width}px`} aria-hidden=${!open}>
     <div class="md-tabs">${tabs}</div>
@@ -238,7 +241,7 @@ export function MachSlide({ target, shown, choices, view, sv, on, details, width
           <span class="grow"></span>
           <${Button} kind="ghost" icon="x" title="Slide it away (the machine stays on the list)" onClick=${close} />
         </div>
-        ${t.stern ? html`<div class="md-seg-row"><${Seg} value=${view} options=${["boot", "details", "health"].map((k) => ({ value: k, ...VIEWS[k] }))}
+        ${views.length > 1 ? html`<div class="md-seg-row"><${Seg} value=${seen} options=${views.map((k) => ({ value: k, ...VIEWS[k] }))}
           onChange=${(k) => call("shellx.machines_remote", t.address, true, k)} /></div>` : null}
         <div class="md-body">${!target ? null : v === "boot" ? html`<${BootView} key=${t.address} address=${t.address} sv=${sv} on=${on} />` : v === "health" ? html`<${HealthView} address=${t.address} />` : details}</div>`
       : html`<div class="md-hd"><span class="md-title grow">Machine details</span><${Button} kind="ghost" icon="x" title="Slide it away" onClick=${close} /></div>

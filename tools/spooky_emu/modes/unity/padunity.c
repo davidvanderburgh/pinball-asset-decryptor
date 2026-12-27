@@ -89,12 +89,14 @@ static double now_s(void)
 #include <sys/mman.h>
 #define PCL_LOG plog
 #include "../../../jjp_emu/padclips.h"
+#define PTH_LOG plog
+#include "../../../jjp_emu/padthemes.h"            /* PAD-2497 */
 
 static int (*pu_r_open)(const char *, int, ...), (*pu_r_open64)(const char *, int, ...);
 static int (*pu_r_open2)(const char *, int), (*pu_r_open64_2)(const char *, int);
 static int (*pu_r_openat)(int, const char *, int, ...), (*pu_r_openat64)(int, const char *, int, ...);
 static FILE *(*pu_r_fopen)(const char *, const char *), *(*pu_r_fopen64)(const char *, const char *);
-#define PU_SWAP(p) do { const char *alt_ = pcl_map(p); if (alt_) p = alt_; } while (0)
+#define PU_SWAP(p) do { const char *alt_ = pth_map(p); if (!alt_) alt_ = pcl_map(p); if (alt_) p = alt_; } while (0)
 #define PU_MODE(fl) int mode = 0; if ((fl) & (O_CREAT | O_TMPFILE)) { va_list ap; va_start(ap, fl); mode = va_arg(ap, int); va_end(ap); }
 static int pu_open(const char *p, int fl, ...) { PU_MODE(fl); PU_SWAP(p); return pu_r_open(p, fl, mode); }
 static int pu_open64(const char *p, int fl, ...) { PU_MODE(fl); PU_SWAP(p); return pu_r_open64(p, fl, mode); }
@@ -192,7 +194,11 @@ static void pu_clips_start(void)
     char dir[600];
     if (d && *d) snprintf(dir, sizeof dir, "%s", d);
     else snprintf(dir, sizeof dir, "%s/modes", so_dir);
-    if (!pcl_load(dir)) return;
+    char st[600];                                   /* PadThemes.cs writes the theme on now there */
+    snprintf(st, sizeof st, "%s/.pad_theme", getenv("HOME") ? getenv("HOME") : "/tmp");
+    int th = pth_load(dir, st);
+    if (th) plog("themes: %d file(s); theme %d on", th, pth_now());
+    if (!pcl_load(dir) && !th) return;
     pthread_t t;
     pthread_attr_t at; pthread_attr_init(&at);
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);

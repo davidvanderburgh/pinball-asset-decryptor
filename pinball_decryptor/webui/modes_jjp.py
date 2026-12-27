@@ -44,6 +44,7 @@ from ..core import block_watch as BW   # PAD-2392
 from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
+from ..core import shot_places as SP
 from ..core import space_keeper
 from ..core import stock_files   # PAD-2494
 from ..plugins.jjp import custom_modes as CM
@@ -261,6 +262,7 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         prog = CM.read_blocks(self._jjp_label, self._jjp_file)
         choices = CM.blocks_names(port, folder)
         choices["playfield_rpc"] = "modes.jjp_blocks_playfield"   # PAD-2041
+        choices["field_shots"] = SP.placed(port, CM.read_title(self._jjp_label).get("shot_lamp", ""))   # PAD-2574
         try:
             with open(CM.code_path(self._jjp_label, self._jjp_file), encoding="utf-8") as f:
                 cpp = f.read()
@@ -526,15 +528,11 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
 
     @rpc
     def jjp_blocks_playfield(self):
-        """PAD-2041: the Playfield page's field: a plain outline, its shots picked from the list beside it.  PAD-2369:
-        with the lamps at their places, where a running game told PAD them (the port's ``lamp_xy``)."""
+        """PAD-2041: the Playfield page's field. PAD-2574: the lamps and shots at their places, where PAD has them."""
         label = getattr(self, "_jjp_label", "")
-        xy = ((CM.load_port(label) or {}) if label else {}).get("lamp_xy") or {}
-        if xy:
-            return MV.lamp_playfield(xy, "The game's lamps where they sit on the playfield, read from the game itself. "
-                                     "Pick shots from the list.")
-        return MV.plain_playfield("PAD doesn't know where this game's lamps sit yet, so its light shows can't be drawn "
-                                  "here. They still play on the machine. Pick shots from the list.")
+        return MV.shot_playfield(CM.load_port(label) if label else None, CM.read_title(label).get("shot_lamp", "") if label else "",
+                                 "PAD doesn't know where this game's lights sit yet, so its shots and light shows can't be "
+                                 "drawn here. They still play on the machine. Pick shots from the list.")
 
     @rpc
     def jjp_blocks_save(self, fn, program):
@@ -949,10 +947,10 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         modes, problems = CM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-        from ..plugins import mode_clips as _MC
+        from ..plugins import mode_clips as _MC, mode_themes as _MT
         if not modes and not _has_stock(label) and not JSF.wanted(label) and not JRL.wanted(label) and not seeded and not _has_lights(label) \
-                and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows, PAD-2529 room lights: each alone goes too
-            raise ValueError("Make a mode or a light show first. Or turn on the score feed or the room lights on the Network tab, or add random clips on the Video tab and Write the card")
+                and not _MC.wanted(CM.title_dir(label, seed=False)) and not _MT.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows, PAD-2529 room lights: each alone goes too
+            raise ValueError("Make a mode or a light show first. Or turn on the score feed or the room lights on the Network tab, or add random clips on the Video tab or a theme on the Themes tab and Write the card")
         if (self._jjp_code or {}).get("running") or CM.code_stale(label):
             self.jjp_build_code()
             raise ValueError("A mode's C++ is being built: Try it again once Check says it is built")
@@ -1358,10 +1356,10 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
             modes, problems = CM.check(label)
             if problems:
                 raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-            from ..plugins import mode_clips as _MC
+            from ..plugins import mode_clips as _MC, mode_themes as _MT
             if not modes and not _has_stock(label) and not JSF.wanted(label) and not JRL.wanted(label) and not seeded and not _has_lights(label) \
-                    and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows, PAD-2529 room lights: each alone goes too
-                raise ValueError("Make a mode or a light show first. Or turn on the score feed or the room lights on the Network tab, or add random clips on the Video tab and Write the card")
+                    and not _MC.wanted(CM.title_dir(label, seed=False)) and not _MT.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows, PAD-2529 room lights: each alone goes too
+                raise ValueError("Make a mode or a light show first. Or turn on the score feed or the room lights on the Network tab, or add random clips on the Video tab or a theme on the Themes tab and Write the card")
             iso = s["iso"]
             if not iso or not os.path.isfile(iso):
                 raise ValueError("Pick the stock install ISO of %s first (under Build): the stick's "

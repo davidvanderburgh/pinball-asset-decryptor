@@ -87,3 +87,49 @@ def test_the_page_offers_nothing_but_the_video_look():
     assert 'host="themes"' in themes and 'host="video"' not in themes
     assert "s.per_file && !theme ?" in pane              # no Files / Machine screen / Overlay tabs
     assert "s.theme_look === theme.n" in pane            # controls only once the app is on that theme
+
+
+@pytest.fixture
+def other_maker(tmp_path, monkeypatch):
+    """The bar on a maker whose machine colors nothing itself, with themes offered there."""
+    from pinball_decryptor.webui.tabs.image_sets import ImageSetsService
+    proj, _reps = _project(tmp_path)
+    SV.set_themes_on(proj, True)
+    SV.add_set(proj, "Dark")
+    SV.add_set(proj, "Red")
+    for name in ("_stern", "_offered"):
+        monkeypatch.setattr(ImageSetsService, name, lambda self: self.offer, raising=False)
+    monkeypatch.setattr(ImageSetsService, "offer", True, raising=False)
+    with web_app(tmp_path, mfr="bof") as w:
+        _set_folder(w, proj)
+        svc, sets = w.window.service("color"), w.window.service("imgsets")
+        w.run(svc._load)
+        w.run(sets.publish)
+        assert svc._project == proj and not svc._on_display
+        svc.proj, svc.w, svc.sets = proj, w, sets
+        yield svc
+
+
+def test_a_theme_look_opens_on_every_maker_with_themes(other_maker):
+    """PAD-2572: it was refused off Stern, so the bar stayed on "Opening the look..." and no color glided."""
+    bar, call = other_maker, other_maker.w.call
+    before = _elsewhere(bar.proj)
+    assert call("color.theme_look", 2, "Dark", False)
+    bar.w.drain()
+    st = bar.w.state("color")
+    assert (st["theme_look"], st["per_file"], st["mode"]) == (2, True, "assets")
+    call("color.preset", "bw")
+    bar.w.drain()
+    assert list(_looks(bar.proj)) == [SV.video_key(2)]
+    assert _elsewhere(bar.proj) == before
+    call("color.theme_look_done")
+    bar.w.drain()
+    st = bar.w.state("color")
+    assert (st["theme_look"], st["per_file"], st["mode"]) == (0, False, "display")
+
+
+def test_a_maker_without_themes_has_no_theme_look(other_maker):
+    other_maker.sets.offer = False
+    other_maker.w.run(other_maker.sets.publish)
+    assert not other_maker.w.call("color.theme_look", 2, "Dark", False)
+    assert other_maker.w.state("color")["per_file"] is False

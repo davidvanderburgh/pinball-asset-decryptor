@@ -1570,11 +1570,10 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
     # theme picker, one list of themes) - with theme 2 or later picked, the Replacement column, Choose, Clear and the
     # Replacement player are that theme's clips; a clip it does not name plays theme 1's ----
     def _video_theme(self):
-        """The theme picked on the theme picker (1 = the project as it is; a Stern project with themes only)."""
+        """The theme picked on the theme picker (1 = the project as it is; a project with themes only)."""
         svc = self.window.service("imgsets")
         try:
-            # parity: only Stern cards have themes (Spike 2 and Spike 3)
-            return int(svc.current()) if svc is not None and self._mfr_key() == "stern" else 1
+            return int(svc.current()) if svc is not None and svc._offered() else 1
         except Exception:                               # noqa: BLE001
             return 1
 

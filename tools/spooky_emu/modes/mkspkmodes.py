@@ -1155,7 +1155,7 @@ def check_modes(mode_dir, port=None, blocks=True):
     stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed
     problems.extend(check_stock(mode_dir, port))
     if not files and not stocks and not attract and not MJ.access_on(mode_dir) and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
-                                            for n in (FEED_CFG, BUTTONS_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG)):   # each goes without a mode
+                                            for n in (FEED_CFG, BUTTONS_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG, MJ.THEMES_CFG)):   # each goes without a mode
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d" % (len(files), MAX_MODES))
@@ -1460,6 +1460,16 @@ def sound_files(mode_dir):
     return out
 
 
+def theme_files(mode_dir):
+    """[(path in the mode folder, file)]: the themes the runtime reads beside the modes (PAD-2497)."""
+    return MJ.theme_files(mode_dir)
+
+
+#: PAD-2497: starts an apiav title's screen program on the saved theme's pictures and clips
+AVTHEME = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "proc_modes",
+                       "avtheme.sh")
+
+
 def clip_files(mode_dir):
     """[(path in the mode folder, file)]: the random clips the runtime reads beside the modes."""
     if not os.path.isfile(os.path.join(mode_dir, CLIPS_CFG)):
@@ -1545,7 +1555,7 @@ def pad_files(mode_dir, port, watch=None):
     if os.path.isfile(os.path.join(mode_dir, LIGHTS_FILE)):   # PAD-2139: the title's light shows
         out.append(("modes/" + LIGHTS_FILE, os.path.join(mode_dir, LIGHTS_FILE), 0o644))
     if engine(port) != "pinheck":                        # PAD-2135: random clips, read beside the modes
-        out += [("modes/" + n, f, 0o644) for n, f in clip_files(mode_dir)]
+        out += [("modes/" + n, f, 0o644) for n, f in clip_files(mode_dir) + theme_files(mode_dir)]
         out += [("modes/" + n, f, 0o644) for n, f in sound_files(mode_dir)]   # PAD-2134
         out += [("modes/" + n, f, 0o644) for n, f in MJ.speak_files(mode_dir)]  # PAD-2138: the spoken scores' words
     caps = os.path.join(mode_dir, MJ.CAPTIONS_CFG)
@@ -1555,6 +1565,8 @@ def pad_files(mode_dir, port, watch=None):
         out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
     sent = set()
     native = port.get("screen") == "apiav"               # PAD-2492: the play is in the game's screen program
+    if native and (theme_files(mode_dir) or sound_files(mode_dir)):   # PAD-2497: and so are the themes and sounds
+        out.append(("avtheme.sh", AVTHEME, 0o755))
     if any(m.get("video_mode") for m in modes) and engine(port) != "godot":   # PAD-1675: the engine it loads
         out.append(("padvm_pbio.so", LIBPADVM_PB, 0o755) if native else ("libpadvm.so", LIBPADVM, 0o755))
     for m in modes:

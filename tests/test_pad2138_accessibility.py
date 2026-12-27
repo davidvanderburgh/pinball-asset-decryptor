@@ -412,10 +412,10 @@ def test_proc_wiring():
     for line in ("    load_access(title, mode_dir or MODE_DIR)             # PAD-2138",
                  "        hook_leds(game)                                  # PAD-2138: the game's colours and ours",
                  "    text += access_settings_text()                                   # PAD-2138",
-                 "    return rows + setting_rows() + access_rows() + sound_rows()       # PAD-2367, PAD-2138, PAD-2134",
+                 "    return rows + setting_rows() + access_rows() + theme_rows() + sound_rows()       # PAD-2497, PAD-2367, PAD-2138, PAD-2134",
                  "                    ac_tick(now, self)                      # PAD-2138",
                  "                ac_ball_end(self.game)                      # PAD-2138: said in the page's tick",
-                 "or snd_rows_on() or ac_any()"):
+                 "or snd_rows_on() or th_rows_on() or ac_any()"):
         assert line in s, line
     # read before any row's boot save (Prolonged Competition's) writes pad_settings.cfg back without its lines
     i = s.index("    load_access(title, mode_dir or MODE_DIR)")
@@ -673,7 +673,7 @@ def test_unity_wiring():
     for pin in ("PadAccess.Load(title, modeDir);", "PadAccess.Saved(got);", "PadAccess.SaveLines(sb);",
                 "PadAccess.AddRows(rows);", "PadAccess.Ready();", "PadAccess.Tick(this);",
                 "PadAccess.BallEnd(Glue.Player(), Glue.PlayerScore());", "PadAccess.BallStart(Glue.Player(), ball);",
-                "PadSounds.Rowed || PadAccess.Any)) return;"):
+                "PadSounds.Rowed || PadThemes.Rowed || PadAccess.Any)) return;"):
         assert pin in m, pin
     assert m.count("PadAccess.Ours(") >= 3 and "PadAccess.Ours(" in _unity("PadLights.cs")
     assert '"$HERE/PadAccess.cs"' in _unity("build.sh")

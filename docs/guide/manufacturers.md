@@ -25,7 +25,7 @@ and [Multi-boot cards](multi-boot.md).
 - **Games:** 6 (Houdini, Oktoberfest, Hot Wheels, Legends of Valhalla, Galactic Tank Force, Barry-O's BBQ)
 - **Reads:** `.pkg` (AES-256-CBC encrypted ZIP)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
+  Text, Scenes, Color Profile, Themes, Retheme Map, Write, Mod Pack, Default
   Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video Modes,
   Network, Play Statistics, Service Menu, Play Options, Start Menu, Visual
   Pinball
@@ -50,10 +50,10 @@ and [Multi-boot cards](multi-boot.md).
 - **Games:** 4 (Labyrinth, Dune, Winchester, Bon Jovi)
 - **Reads:** `.fun`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
-  Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
-  Video Modes, Network, Play Statistics, Service Menu, Play Options, Start
-  Menu, Expression Lights, Visual Pinball
+  Text, Scenes, Color Profile, Themes, Retheme Map, Write, Mod Pack,
+  Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes,
+  Attract, Video Modes, Network, Play Statistics, Service Menu, Play
+  Options, Start Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Auto-transcribe
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
@@ -232,10 +232,10 @@ per scene.
 - **Games:** 2 (The Big Lebowski, Alice's Adventures in Wonderland)
 - **Reads:** The Big Lebowski: `.zip` (full + delta updates); Alice: `.img` (Clonezilla auto-installer)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
-  Default Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video
-  Modes, Network, Play Statistics, Service Menu, Play Options, Start Menu,
-  Visual Pinball
+  Text, Color Profile, Themes, Retheme Map, Write, Mod Pack, Partition
+  Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
+  Video Modes, Network, Play Statistics, Service Menu, Play Options, Start
+  Menu, Visual Pinball
 - **Inside the tabs:** Apply Delta, Direct SSD, Auto-transcribe, Music ID
 
 - **Unencrypted.** Both games ship plain files.
@@ -265,7 +265,7 @@ per scene.
 - **Games:** 12 (Wonka, GnR, Hobbit, Wizard of Oz, Avatar, Sonic the Hedgehog, etc.)
 - **Reads:** `.iso` Clonezilla image, or **directly from the game SSD**
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
+  Profile, Themes, Retheme Map, Write, Mod Pack, Partition Explorer, Default
   Settings, Compare, Emulate, Key Server, Multi-boot, Modes, Attract, Video
   Modes, Network, Play Statistics, Service Menu, Play Options, Start Menu,
   Expression Lights, Visual Pinball
@@ -387,10 +387,10 @@ write the update again, or install the official update.
 - **Games:** 4 (ABBA, Alien, Queen, Predator)
 - **Reads:** `.upd`, `.iso` (Clonezilla)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
-  Default Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video
-  Modes, Network, Play Statistics, Service Menu, Play Options, Start Menu,
-  Expression Lights, Visual Pinball
+  Text, Color Profile, Themes, Retheme Map, Write, Mod Pack, Partition
+  Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
+  Video Modes, Network, Play Statistics, Service Menu, Play Options, Start
+  Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Apply Delta, Auto-transcribe
 
 - **Auto-name call-outs** writes what each callout says in its comment on
@@ -417,10 +417,10 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 - **Games:** 14 (Beetlejuice, Evil Dead, R&M, Halloween, Looney Tunes, etc.)
 - **Reads:** `.pkg`, `.ed`, `.scooby`, `.beetlejuice`, `.looney`, `.iso`, `.zip`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
-  Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
-  Video Modes, Network, Play Statistics, Service Menu, Play Options, Start
-  Menu, Expression Lights, Visual Pinball
+  Text, Scenes, Color Profile, Themes, Retheme Map, Write, Mod Pack,
+  Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes,
+  Attract, Video Modes, Network, Play Statistics, Service Menu, Play
+  Options, Start Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in

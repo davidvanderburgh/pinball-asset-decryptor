@@ -588,8 +588,9 @@ def theme_rows(mfr, assets_path):
     """Themes (PAD-1462): each picture a theme changes - a file chosen for it on the Images tab, or a color profile
     of its own - as a row, so the Write tab lists what the Write will build into the theme's scenes. Simon: the
     Write already wrote them, but its list did not say ("theme changes in the Write tab's change list")."""
-    # parity: only Stern cards have themes (Spike 2 and Spike 3)
-    if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
+    from ..plugins import mode_themes
+    # parity: Stern's picture sets are older than themes and are on SAM and Spike 1 too, which have no themes
+    if not assets_path or mfr is None or not (getattr(mfr, "key", "") == "stern" or mode_themes.offered(mfr)):
         return []
     try:
         from ..plugins.stern import scene_variants as SV
@@ -603,7 +604,7 @@ def theme_rows(mfr, assets_path):
     colour_by = sets.get("colour") or {}
     # the Write leaves the themes off a card whose IMAGE SET row is unticked: the rows say so, as a too-long text with
     # grow off does
-    pics_off, extras_off = _image_set_off(assets_path)
+    pics_off, extras_off = (False, False) if mode_themes.by_page(mfr) else _image_set_off(assets_path)
     status = PENDING_THEMES_OFF if pics_off else PENDING_THEMES
     scenes_by = {}
     for card, per in (sets.get("scenes") or {}).items():

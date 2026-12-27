@@ -192,7 +192,8 @@ def test_who_is_offered_the_check():
 def test_the_pages_open_it_for_every_maker_that_records():
     tab, page = read(STATIC / 'js' / 'tabs' / 'network.js'), read(STATIC / 'js' / 'tabs' / 'machine_check.js')
     assert 'traced ? null : html`<${Button} disabled=${n.running || !n.address} onClick=${() => call("network.open_check"' not in tab
-    assert 'n.check_offered ? html`<${CheckCard}' in tab
+    card = read(STATIC / 'js' / 'tabs' / 'machine_health.js')
+    assert 'n.health_offered ? html`<${HealthCard}' in tab and 'stern || n.check_offered ? html`' in card      # PAD-2573: one card
     assert 'n.address && !n.check_maker ?' in page                              # the stock game: Stern's only
     shell = read(STATIC / 'js' / 'shell.js')
-    assert 'mfr !== "stern" ? null : html`<${Button} size="sm" icon="wave" cls="mach-health-open"' in shell
+    assert 'cls="mach-health-open"' in shell and 'MACH_HEALTH_MAKERS.includes(' in shell

@@ -87,6 +87,14 @@ def _core(mod, fn="offered"):
     return probe
 
 
+def _machine_health(mfr):
+    """Machine health, the live page of a machine's switches and readings."""
+    from pinball_decryptor.core import machine_health
+    if mfr.key == "stern":                      # parity: a Spike 1 machine has no network, so nothing can follow it
+        return mfr.current_era in ("spike2", "spike3")
+    return machine_health.offered(mfr.key)
+
+
 def _machine_check(mfr):
     """The health check of a machine over its recorded games."""
     from pinball_decryptor.core import machine_check
@@ -133,6 +141,12 @@ def _music_modes(mfr):
     if mfr.key == "stern":                      # parity: Stern's music modes ride Spike 2's and Spike 3's sound banks
         return mfr.current_era in ("spike2", "spike3")
     return type(mfr).sound_modes_offer is not Manufacturer.sound_modes_offer
+
+
+def _theme_look(mfr):
+    """A theme's look over the videos and its music mode: Stern's own (Spike 2 and 3), or the mode runtime's."""
+    from pinball_decryptor.plugins import mode_themes
+    return _on(mfr, "spike2", "spike3") or mode_themes.by_page(mfr)
 
 
 def _see_in_game(mfr):
@@ -408,9 +422,11 @@ CORE_ROWS = [
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
     ("Mode boards", _mode_boards),
+    ("Shots light up on the playfield", _core("shot_places")),     # PAD-2564 Spike 2, PAD-2574 Spike 3, JJP, PB, Spooky, BoF
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2, PAD-2529 the others
     ("Room on the card checked before a build starts",             # PAD-176, PAD-2380, PAD-2515
      lambda mfr: _on(mfr, "spike2", "spike3", "spike1")),
+    ("Machine health", _machine_health),      # PAD-2559 Stern, PAD-2573 every maker with remote access
     ("Machine check", _machine_check),        # PAD-2457, PAD-2560 Stern, PAD-2568 every maker whose games PAD records
     ("Machine screen", _core("machine_screen")),        # PAD-2503 every maker with remote access but CGC
     ("Phone page", _core("phone_page")),
@@ -470,7 +486,7 @@ CORE_ROWS = [
     ("Full frame clips", lambda m: _on(m, "spike2", "spike3")),        # PAD-2440 Spike 2, PAD-2508 Spike 3
     ("Best size for every clip", lambda m: m.video_frame_cost() is not None),
     ("Clips sized as the game shows them", lambda m: _on(m, "spike2", "spike3")),        # PAD-2508 Spike 3
-    ("Theme video look and music", lambda m: _on(m, "spike2", "spike3")),
+    ("Theme video look and music", _theme_look),        # Stern Spike 2 and 3, PAD-2497 the mode-runtime makers
     ("Fan out", _cap("scenes", "godot_scenes", "ap_screens")),                  # PAD-2354, wherever Scenes shows
     ("Godot projects", lambda m: any(c[0] == "godot" for c in m.capabilities.extract_categories or ())),
     # building and moving a project
@@ -613,6 +629,10 @@ CANT = [
     ("Direct card access", {"Spooky"},
      "Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update "
      "from a USB stick (PAD-2504)"),
+    ("Machine health", {"Pedretti"},
+     "PAD has no remote access to these machines, so nothing can follow a game on one"),
+    ("Machine health", {"Spike 1"},
+     "the machine has no network, so the app can't follow it"),
     ("Machine check", {"CGC", "Pedretti"},
      "PAD's modes there write nothing down about a game, so there are no recorded games to check"),
     ("Machine check", {"Spike 1"},

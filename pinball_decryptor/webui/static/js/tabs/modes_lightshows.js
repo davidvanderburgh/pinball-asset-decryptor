@@ -107,7 +107,12 @@ function usePlayfield(slug, rpc) {
   const [pf, setPf] = useState(fieldCache[key] || null);
   useEffect(() => {
     let live = true;
-    loadPlayfield(slug, false, rpc).then((r) => { fieldCache[key] = r; if (live) setPf(r); });
+    loadPlayfield(slug, false, rpc).then((r) => {
+      // PAD-2574: a switch's place is no light
+      if (r && r.why_lights) r = { ...r, inserts: r.inserts.filter((i) => !i.sw), why: r.why_lights };
+      fieldCache[key] = r;
+      if (live) setPf(r);
+    });
     return () => { live = false; };
   }, [key]);
   return pf;

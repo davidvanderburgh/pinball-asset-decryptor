@@ -2016,7 +2016,7 @@ def build_cfg(mode_dir, port, out_dir, watch=None):
         shutil.copyfile(shows, os.path.join(out_dir, LIGHTS_FILE))
     # PAD-2135: random clips, PAD-2134: music modes and sounds, read beside padmodes.cfg
     # PAD-2138: and the spoken scores' words
-    for n, src in ms().clip_files(mode_dir) + ms().sound_files(mode_dir) + ms().MJ.speak_files(mode_dir):
+    for n, src in ms().clip_files(mode_dir) + ms().theme_files(mode_dir) + ms().sound_files(mode_dir) + ms().MJ.speak_files(mode_dir):
         os.makedirs(os.path.dirname(os.path.join(out_dir, n)), exist_ok=True)
         shutil.copyfile(src, os.path.join(out_dir, n))
     p = os.path.join(out_dir, CFG)
@@ -2068,14 +2068,15 @@ def sound_lines(mode_dir, port, modes=(), title=None):
     page's Music Mode rows (when level_lines did not write them), and each shot line as ``sndshot <switch number>
     <t|m|-> <game mode address> <file> [<game mode name>]``. The swaps themselves pbsounds.h reads from sounds.cfg."""
     cfg = os.path.join(mode_dir, ms().SOUNDS_CFG)
-    if not os.path.isfile(cfg):
-        return []
-    with open(cfg, encoding="utf-8") as f:
-        rows = [ln.rstrip("\r\n").split("\t") for ln in f if ln.strip() and not ln.startswith("#")]
+    themes = bool(ms().theme_files(mode_dir))       # PAD-2497: the Theme row needs the page too
+    rows = []
+    if os.path.isfile(cfg):
+        with open(cfg, encoding="utf-8") as f:
+            rows = [ln.rstrip("\r\n").split("\t") for ln in f if ln.strip() and not ln.startswith("#")]
     nmodes = max([len(r[2].split("|")) for r in rows if r[0] == "modes" and len(r) > 2] or [0])
     out = []
     ids = port.get("switch_ids") or {}
-    if (nmodes >= 2 or any(r[0] == "attract" for r in rows)) and not level_lines(modes, port, title) \
+    if (themes or nmodes >= 2 or any(r[0] == "attract" for r in rows)) and not level_lines(modes, port, title) \
             and ids.get("left_button") is not None and ids.get("right_button") is not None:
         out.append("pbuttons %d %d" % (ids["left_button"], ids["right_button"]))
     names = {" ".join(n.replace("_", " ").split()).lower(): i for n, i in ids.items()}

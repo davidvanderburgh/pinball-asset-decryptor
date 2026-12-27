@@ -720,7 +720,7 @@ def test_apiav_titles_draw_in_apiav(tmp_path, monkeypatch):
         wrap = zf.read("apiav").decode()
         assert zf.getinfo("apiav").external_attr >> 16 & 0o111 and zf.getinfo("apiav.pad").external_attr >> 16 & 0o111
         assert "pad/padvm_pbio.so" in zf.namelist() and "pad/vm/nh.vmcfg" in zf.namelist()
-    assert wrap.startswith("#!/bin/sh") and '"$d/apiav.pad"' in wrap and 'PADVM_DIR="$d/pad/vm"' in wrap
+    assert wrap.startswith("#!/bin/sh") and '"$d/apiav.pad"' in wrap and 'PADVM_DIR="$p/vm"' in wrap and 'p="$d/pad"' in wrap
     assert "|| d=/game" in wrap
 
 

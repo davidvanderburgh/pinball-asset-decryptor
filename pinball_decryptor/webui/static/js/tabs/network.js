@@ -8,7 +8,7 @@ import { SubHead, SubTiles } from "../core/subpages.js";
 import { MoveList } from "../core/movelist.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
 import { MachCloud } from "../core/machine_cloud.js";
-import { MachineHealth, HealthCard, CheckCard } from "./machine_health.js";
+import { MachineHealth, HealthCard } from "./machine_health.js";
 import { MachineCheck } from "./machine_check.js";
 import { GameTimeline } from "./game_timeline.js";
 import { LeaguePage } from "./league.js";
@@ -1008,7 +1008,7 @@ export default function NetworkTab() {
         : sub === "phone" ? html`<${PhonePage} n=${n} s=${s} />`
         : sub === "league" ? html`<${LeaguePage} n=${n} s=${s} />`
         : sub === "twitch" ? html`<${TwitchPage} n=${n} s=${s} />`
-        : html`${!byInstall(n) ? html`<${HealthCard} n=${n} />` : n.check_offered ? html`<${CheckCard} n=${n} />` : null}<${MachineCare} n=${n} />`}
+        : html`${n.health_offered ? html`<${HealthCard} n=${n} />` : null}<${MachineCare} n=${n} />`}
     </div>`}
     ${n.health_open && !n.health_inline ? html`<${MachineHealth} n=${n} />` : null}
     ${n.check_open ? html`<${MachineCheck} n=${n} />` : null}

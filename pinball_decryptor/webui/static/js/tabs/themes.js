@@ -17,20 +17,28 @@ const INTRO = "Each theme is a version of the game's look: its own pictures, a c
   + "own music. Theme 1 is the project as it is. The operator picks a theme in the service menu (Themes), and it "
   + "shows from the next power up. A theme with dates shows by itself on those days, every year.";
 
+// PAD-2497: American Pinball, Barrels of Fun, Spooky, Pinball Brothers and Dutch Pinball - picked on our settings page, and it changes there and then
+const INTRO_PAGE = "Each theme is a version of the game's look: its own pictures, its own videos, a color look, and its "
+  + "own music. Theme 1 is the project as it is. The player picks a theme on the machine: with no game going, hold both "
+  + "flippers for 5 seconds and change the Theme row. Most of it changes at once.";
+const INTRO_JJP = "Each theme is a version of the game's look: its own pictures, its own videos, a color look, and its "
+  + "own music. Theme 1 is the project as it is. The operator picks a theme in the game's menu, under SETTINGS, CUSTOM "
+  + "CODE. Videos and music change at once, pictures at the next power up.";
+
 const TIPS = {
   dates: "Shows this theme by itself on these days, every year. The machine changes over when the game next starts, and "
     + "goes back to the usual theme after the last day. If the operator picks another theme meanwhile, their pick stays.",
   pictures: "Pictures this theme shows instead of theme 1's. Choose them on the Images tab with this theme picked.",
   clips: "Videos this theme plays instead of theme 1's. Choose them on the Video tab with this theme picked. Each one "
-    + "is a whole video file on the card.",
+    + "is a whole video file on the machine.",
   scenes: "Scenes this theme lays out its own way: what is moved, resized, hidden or added there. Edit them on the "
     + "Scenes tab with this theme picked.",
   colours: "Pictures with a color profile of their own in this theme.",
   video: "A color look over every video the game plays while this theme is picked: black and white, sepia, warmer, "
-    + "darker. The videos are not stored twice. Pictures and text are not changed.",
+    + "darker. Pictures and text are not changed.",
   videoEdit: "Opens the Colors bar on this theme's video look.",
   music: "The music this theme plays. Pick one of the project's Music modes. With none picked, the Music Mode row in "
-    + "the service menu decides, as without themes.",
+    + "the machine's menu decides, as without themes.",
   noMusic: "The project has no Music modes yet. Make them on the Audio tab.",
   add: "Adds a theme. It starts the same as theme 1.",
   save: "Saves this theme to a file: its pictures, their color profiles, its scene edits, its video look, and which videos and music "
@@ -52,6 +60,14 @@ const TIPS = {
 };
 
 // Simon (2026-12-16): "We need a new service item in there for THEMES" - whether it is on the card, and a way to it
+// PAD-2497: what this game's themes can't change, and why (plugins/mode_themes.py refusals)
+function CannotLine({ no }) {
+  if (no.why) return html`<${Note} kind="err">${no.why}<//>`;
+  const said = [["pictures", "Pictures"], ["clips", "Videos"], ["look", "Video look"], ["music", "Music"]]
+    .filter(([k]) => no[k] && !(k === "look" && no.look === no.clips));
+  return html`${said.map((x) => html`<${Note} key=${x[0]}><b>${x[1]}:</b> ${no[x[0]]}<//>`)}`;
+}
+
 function RowLine({ rows }) {
   const on = !!rows.themes;
   const tip = on ? TIPS.rowOn : TIPS.rowOff;
@@ -209,7 +225,7 @@ function ThemeCard({ t, last, s, editing, openLook }) {
   return html`<section class=${`card themes-card${editing ? " themes-editing" : ""}`}>
     <div class="hd themes-hd">
       <span class="themes-num mono">${t.n}</span>
-      <${Field} sm value=${t.name} maxLength=${24} width=${200} title="Its name, as the service menu's help line shows it"
+      <${Field} sm value=${t.name} maxLength=${24} width=${200} title="Its name, as the machine shows it"
         onChange=${() => {}} onCommit=${(v) => { if (v.trim() && v.trim() !== t.name) call("themes.rename", t.n, v.trim()); }} />
       ${one ? html`<span class="small muted">the project as it is</span>` : null}
       <span class="sp"></span>
@@ -240,15 +256,15 @@ function ThemeCard({ t, last, s, editing, openLook }) {
         <span class="themes-v">${one ? "The project's own" : t.clips ? count(t.clips, "video changed", "videos changed") : "Same as theme 1"}</span>
         <${Button} size="xs" onClick=${async () => { await call("themes.pictures", t.n); goTo({ tab: "video" }); }}>Edit videos<//>
       </div>
-      <div class="themes-cell" title=${TIPS.scenes}>
+      ${s.page ? null : html`<div class="themes-cell" title=${TIPS.scenes}>
         <span class="themes-k"><${Icon} name="scenes" /> Scenes</span>
         <span class="themes-v">${one ? "The project's own" : t.scenes ? count(t.scenes, "scene of its own", "scenes of its own") : "Same as theme 1"}</span>
         <${Button} size="xs" onClick=${async () => { await call("themes.pictures", t.n); goTo({ tab: "scenes" }); }}>Edit scenes<//>
-      </div>
-      <div class="themes-cell" title=${TIPS.colours}>
+      </div>`}
+      ${s.page ? null : html`<div class="themes-cell" title=${TIPS.colours}>
         <span class="themes-k"><${Icon} name="brush" /> Picture colors</span>
         <span class="themes-v">${one ? "The project's own" : t.colours ? count(t.colours, "picture", "pictures") : "Same as theme 1"}</span>
-      </div>
+      </div>`}
       <div class="themes-cell" title=${TIPS.video}>
         <span class="themes-k"><${Icon} name="film" /> Video look</span>
         <span class="themes-v"><${Check} checked=${!!t.video_on} label=${lookWords}
@@ -261,7 +277,7 @@ function ThemeCard({ t, last, s, editing, openLook }) {
         <span class="themes-v"><${Select} sm value=${String(t.music || 0)} options=${options} disabled=${!music.length}
           onChange=${(v) => call("themes.set_music", t.n, Number(v))} /></span>
       </div>
-      <${ThemeDates} t=${t} />
+      ${s.can_date ? html`<${ThemeDates} t=${t} />` : null}
     </div>
   </section>`;
 }
@@ -283,19 +299,21 @@ export default function ThemesTab() {
   const look = { n: t ? t.n : 0, name: t ? t.name : "", on: !!(t && t.video_on) };
   let body;
   if (!s.on) {
-    body = html`<${Empty} title="No project folder yet" icon="folder">Extract a Stern Spike 2 or Spike 3 card on the Extract tab (or open a project) and its themes show here.<//>`;
+    body = html`<${Empty} title="No project folder yet" icon="folder">Extract a game on the Extract tab (or open a project) and its themes show here.<//>`;
   } else if (!s.enabled) {
     body = html`<${Empty} title="Themes are off for this project" icon="star"
         action=${html`<${Button} kind="primary" onClick=${() => call("themes.set_enabled", true)}>Switch themes on<//>`}>
-      Themes let the operator pick another look for the game in the service menu: its own pictures, a color look for the videos, and its own music.<//>`;
+      ${s.page ? "Themes let the player pick another look for the game on the machine: its own pictures and videos, a color look, and its own music."
+        : "Themes let the operator pick another look for the game in the service menu: its own pictures, a color look for the videos, and its own music."}<//>`;
   } else {
     const full = themes.length >= (s.most || 8);
     body = html`<div class="themes-body">
       <div class="themes-count">
         <b>${count(themes.length, "theme", "themes")}</b>
-        <span class="muted small">At most ${s.most || 8}. The service menu row (Themes) lists them by number.</span>
+        <span class="muted small">At most ${s.most || 8}. ${s.page ? "The Theme row on the machine lists them by name." : "The service menu row (Themes) lists them by number."}</span>
       </div>
-      <${RowLine} rows=${s.rows || {}} />
+      ${s.page ? null : html`<${RowLine} rows=${s.rows || {}} />`}
+      <${CannotLine} no=${s.no || {}} />
       ${s.why ? html`<${Note} kind="err">${s.why}<//>` : null}
       ${themes.map((th, i) => html`<${ThemeCard} key=${`${th.n}:${th.name}`} t=${th} s=${s}
         last=${i === themes.length - 1} editing=${open && s.edit === th.n} openLook=${openLook} />`)}
@@ -304,7 +322,7 @@ export default function ThemesTab() {
           disabled=${full} onChange=${setFresh} onCommit=${() => {}} />
         <${Button} size="sm" icon="plus" cls="themes-blue" disabled=${full}
           onClick=${async () => { const got = await call("themes.add", fresh.trim()); if (got && got.ok) setFresh(""); }}>Add a theme<//>
-        ${full ? html`<span class="small muted">That is the most the service menu can offer.</span>` : null}
+        ${full ? html`<span class="small muted">That is the most the machine can offer.</span>` : null}
         <span class="sp"></span>
         <${Button} size="sm" icon="upload" cls="themes-blue" title=${TIPS.load} onClick=${startLoad}>Load a theme…<//>
         <span class="themes-include"><span class="small muted">Save with its:</span>
@@ -320,7 +338,7 @@ export default function ThemesTab() {
     </div>`;
   }
   return html`<div class="cpd-shell"><div class="page themes-page">
-    <${PageHead} title="Themes" sub=${INTRO} />
+    <${PageHead} title="Themes" sub=${s.page === "jjp" ? INTRO_JJP : s.page ? INTRO_PAGE : INTRO} />
     ${body}
   </div>${s.on && s.enabled
     ? html`<${ColorBar} host="themes" open=${open} setOpen=${setOpen} theme=${look} />`

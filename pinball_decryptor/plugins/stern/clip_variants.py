@@ -488,14 +488,15 @@ def _sharpen(project, ticked, rel, src, target, noconv, log=None):
 
 
 def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="random clip",
-          kept=None):
+          kept=None, colour=None):
     """Each of ``files`` made into slot ``rel``'s format, as the slot's own replacement would be
     (its length and conversion choices, the tab's options, the project's colour profile).
     Returns the converted files in order. Raises :class:`VariantError` naming the clip that
     could not be made. PAD-685: *tag* keeps another feature's clips made like the same slot apart
     in the cache (the jukebox's ``"juke"``), numbered from *first* and called *what* in the log.
     PAD-863: *kept*, a list, collects the clips an earlier build already converted instead of a
-    log line for each (the caller says how many once)."""
+    log line for each (the caller says how many once). PAD-2497: *colour*, a color profile to bake in
+    instead of the project's own (a theme's video look)."""
     from ...core import staged_changes, staged_originals
     from ...core import video_sizes as VZ
     from ...core import video_slots as VS
@@ -527,7 +528,7 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
     rate = VS._clip_bitrate(pristine)
     try:
         from ...core import colour_profile
-        colour = colour_profile.active(project)
+        colour = colour or colour_profile.active(project)
     except Exception:                                   # noqa: BLE001 - no profile then
         colour = None
     out_dir = os.path.join(project, CACHE_DIR)
@@ -542,7 +543,9 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
                 raise VariantError("%s: %s %d (%s) is not there any more"
                                    % (rel, what, k, src))
             out = os.path.join(out_dir, "%s__%s%d%s" % (_safe(rel), tag, k, ext))
-            target = VS.VideoSlot(rel_path="%s#%s%d" % (rel, tag, k), abs_path=out, ext=ext, info=info,
+            # a format of a game's own (.cdmd) is made to the measure of the file at abs_path: the game's (PAD-2497)
+            own = VS.backend_for(pristine) is not None
+            target = VS.VideoSlot(rel_path="%s#%s%d" % (rel, tag, k), abs_path=pristine if own else out, ext=ext, info=info,
                                   size=os.path.getsize(pristine), probed=True)
             if seconds:
                 target = VS._with_length(target, seconds)
@@ -568,7 +571,7 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
                 continue
             ok, detail = VS.stage_replacement(
                 target, src, trim_to_length=trim, no_conversion=copy, cancel_cb=cancel,
-                match_bitrate=rate, best_quality=best, **fill, **({"sharpen": want} if want else {}),
+                match_bitrate=rate, best_quality=best, **({"out": out} if own else {}), **fill, **({"sharpen": want} if want else {}),
                 **({"colour": colour} if colour is not None else {}))
             if not ok:
                 cache.drop(key)

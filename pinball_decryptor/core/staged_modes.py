@@ -30,7 +30,7 @@ PACKS_EXAMPLES = ("spooky_modes", "cgc_modes", "pedretti_modes")
 #: on a card. A module with a ``route(label)`` says it per title (Barrels of Fun: Labyrinth only).
 CARD_ONLY = ("bof_modes", "dp_modes")
 #: files of a title's folder besides its modes that the runtime plays
-EXTRAS = ("clips.cfg", "sounds.cfg", "scorefeed.cfg", "buttons.cfg", "lights.show", "pad_defaults.seed")
+EXTRAS = ("clips.cfg", "themes.cfg", "sounds.cfg", "scorefeed.cfg", "buttons.cfg", "lights.show", "pad_defaults.seed")
 _MODE_EXTS = (".mode", ".stock")
 #: the makers whose title.cfg holds something that plays with no mode at all: the Attract tab's items (PAD-2136,
 #: PAD-2358), the colour-blind and spoken-score options (PAD-2138, PAD-2357), and a JJP game's changed service menu
@@ -187,7 +187,7 @@ def carries(mod, label):
     folder = mod.title_dir(label, seed=False)
     n = len(staged(mod, label))
     words = ["%d custom mode%s" % (n, "" if n == 1 else "s")] if n else []
-    for name, said in (("clips.cfg", "random clips"), ("sounds.cfg", "music and sound options"),
+    for name, said in (("clips.cfg", "random clips"), ("themes.cfg", "themes"), ("sounds.cfg", "music and sound options"),
                        ("scorefeed.cfg", "the score feed"), ("buttons.cfg", "remote buttons"), ("lights.show", "light shows"),
                        ("pad_defaults.seed", "default settings")):
         p = os.path.join(folder, name)

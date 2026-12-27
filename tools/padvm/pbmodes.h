@@ -841,6 +841,9 @@ static void pm_init(void)
     free(ln);
     fclose(f);
     /* PAD-2120: the feed alone; PAD-2134: vidprog draws the settings page's Music Mode rows, so sounds keep it on */
+    char thp[PM_PATH + 16];
+    snprintf(thp, sizeof thp, "%s/themes.cfg", d);
+    if (access(thp, R_OK) != 0)                                  /* PAD-2497: themes alone: the page in one program, the change in the other */
     if (role != 2 || !pbp_wanted(d))                              /* PAD-2466: the photos alone keep vidprog on too */
     if (cap_row("captions") < 0)                                 /* PAD-2489: a callout's words need no mode of ours */
     if (!PM.n && (role == 2 ? !pbs_wanted(d) && !pbn_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d) && !own_wanted()
@@ -1654,6 +1657,44 @@ static void pm_serve(int i)
 #include "pbcode.h"                          /* PAD-2495: a mode's own code */
 #include "pbmix.h"                           /* PAD-2367: the ball and the game's sounds */
 #include "pbsounds.h"
+/* PAD-2497: themes.cfg's Theme row, last on the page. Its number goes to PADVM_DIR/pad_theme, which the screen program
+ * reads at each picture and clip it opens (padthemes.h); a theme's music mode goes on as it is picked. */
+static struct { int row, music[9]; } TH = { -1, {0} };
+
+static void th_load(void)
+{
+    char p[720], ln[4096];
+    pm_path(p, sizeof p, "themes.cfg");
+    FILE *f = role == 1 && TH.row < 0 ? fopen(p, "r") : NULL;
+    if (!f) return;
+    while (fgets(ln, sizeof ln, f)) {
+        int t, m;
+        ln[strcspn(ln, "\r\n")] = 0;
+        if (sscanf(ln, "music\t%d\t%d", &t, &m) == 2 && t >= 1 && t <= 8) TH.music[t] = m;
+        if (strncmp(ln, "names\t", 6) || TH.row >= 0) continue;
+        char *s = strchr(ln + 6, '\t'), v[1024];
+        if (!s || !strchr(++s, '|')) continue;                    /* one theme: nothing to pick */
+        for (char *c = s; *c; c++) *c = *c == ',' ? ' ' : *c == '|' ? ',' : *c;
+        snprintf(v, sizeof v, "theme|0|0|%.900s|Theme|Changes the game's pictures, clips and music.", s);
+        ms_cfg(v);
+        TH.row = MS.n - 1;
+    }
+    fclose(f);
+}
+
+static void th_put(int picked)
+{
+    if (TH.row < 0) return;
+    char p[720], tmp[740];
+    int t = MS.r[TH.row].i + 1;
+    pm_path(p, sizeof p, "pad_theme");
+    snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    FILE *f = fopen(tmp, "w");
+    if (f) { fprintf(f, "%d\n", t); fclose(f); }
+    if (!f || rename(tmp, p)) say("themes: NOT saved (%s: %s)", p, strerror(errno));
+    if (picked && t <= 8 && TH.music[t] >= 1 && TH.music[t] <= PS.n) PS.mode = TH.music[t];
+    say("themes: theme %d \"%s\" of %d on", t, MS.r[TH.row].val[t - 1], MS.r[TH.row].n);
+}
 static int pm_music_mode(void) { return PS.n >= 2 ? PS.mode : 1; }   /* PAD-2492 */
 
 /* ------------------------------------------------------- PAD-2130: handicap, difficulty and the operator's page */
@@ -1866,6 +1907,7 @@ static void ip_tick(int live)
 static void pl_load(void)
 {
     ps_load();                                                    /* PAD-2134: its rows, from sounds.cfg */
+    th_load();                                                    /* PAD-2497: its row, from themes.cfg */
     snprintf(PL.path, sizeof PL.path, "%s/pad_settings.cfg", PM.dir);
     FILE *f = fopen(PL.path, "r");
     int got = 0;
@@ -1910,6 +1952,7 @@ static void pl_load(void)
         if (PL.cp) { PL.cp = 0; pl_save(); say("competition: power on - row was On, now Off"); }
         else say("competition: power on - the row is Off");
     }
+    th_put(0);
     for (int i = 0; i < 4; i++) PL.hc[i] = pl_clamp(PL.hc[i], -3, 3);
     PL.df = pl_clamp(PL.df, 0, 4);
     if (!pl_rows()) return;
@@ -2110,6 +2153,7 @@ static void pl_tick(int in_game)
             ms_row_t *r = &MS.r[PL.row - (pl_rows() - MS.n)];
             r->i = (r->i + 1) % r->n;
             say("modes: settings page: %s = %s", r->label, r->val[r->i]);
+            if (r == &MS.r[TH.row < 0 ? MS.n : TH.row]) th_put(1);  /* PAD-2497 */
         }
         else if (kind == 10) {                                    /* PAD-2138 */
             AC.cvd = (AC.cvd + 1) % 3; AC.logged = 0;

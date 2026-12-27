@@ -10,7 +10,7 @@ import os
 import threading
 import time
 
-from ...core import machine_backups, machine_care, machine_history as MH, play_stats as P
+from ...core import machine_backups, machine_history as MH, play_stats as P
 from .base import TabService, rpc
 
 log = logging.getLogger(__name__)
@@ -100,12 +100,15 @@ class PlayStatsService(TabService):
             def say(**kw):
                 self.ctx.loop.post(lambda: self._asked is asked and self.set(**kw))
 
+            def pic_of(page):
+                return P.picture(page['title']) if page['title'] and not page['own'] else None
+
             def another(page):
                 """Another game's picture comes with its numbers: its dots never stand on the game's before."""
                 if not old or page['title'] == old.get('title'):
                     return {}
                 old['title'] = page['title']
-                return {'pic': P.picture(page['title']) if page['title'] else None}
+                return {'pic': pic_of(page)}
             try:
                 while self._asked is asked:
                     page = P.page_state(mid, title, span, within=1.0, player=player)
@@ -113,7 +116,7 @@ class PlayStatsService(TabService):
                     if not page['left']:
                         break
                 if self._asked is asked:
-                    say(pic=P.picture(page['title']) if page['title'] else None)
+                    say(pic=pic_of(page))
             except Exception as e:               # noqa: BLE001 - said, never raised into the UI
                 log.warning('play statistics', exc_info=True)
                 say(busy=False, bad=True, why="Couldn't count the games: %s" % e)
@@ -161,14 +164,13 @@ class PlayStatsService(TabService):
             try:
                 machine = machine_backups._connect(m['address'])
                 try:
-                    if machine_care.kind(machine) != 'stern':    # parity: only Stern's game records its game history
-                        why = 'Only a Stern Spike 2 or Spike 3 machine records its games.'
+                    if not MH.records(machine):
+                        why = "This machine's games can't be recorded."
                     else:
                         res = MH.collect(machine, m['id'], cap, now=time.time())
                         why = (MH.said(res, 'the machine') or 'No new games since the last collect.'
                                if res['look']['recorder'] else
-                               "This card has no game recorder yet. Write the card again, or Send to the machine, with "
-                               "this version of the app.")
+                               MH.no_recorder(machine))
                 finally:
                     machine.close()
             except Exception as e:               # noqa: BLE001 - said, never raised into the UI

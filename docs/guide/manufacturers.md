@@ -27,7 +27,8 @@ and [Multi-boot cards](multi-boot.md).
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
   Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video Modes,
-  Network, Service Menu, Play Options, Start Menu, Visual Pinball
+  Network, Play Statistics, Service Menu, Play Options, Start Menu, Visual
+  Pinball
 - **Inside the tabs:** Auto-transcribe, Music ID
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
@@ -51,8 +52,8 @@ and [Multi-boot cards](multi-boot.md).
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
-  Video Modes, Network, Service Menu, Play Options, Start Menu, Expression
-  Lights, Visual Pinball
+  Video Modes, Network, Play Statistics, Service Menu, Play Options, Start
+  Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Auto-transcribe
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
@@ -233,7 +234,8 @@ per scene.
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
   Default Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video
-  Modes, Network, Service Menu, Play Options, Start Menu, Visual Pinball
+  Modes, Network, Play Statistics, Service Menu, Play Options, Start Menu,
+  Visual Pinball
 - **Inside the tabs:** Apply Delta, Direct SSD, Auto-transcribe, Music ID
 
 - **Unencrypted.** Both games ship plain files.
@@ -265,8 +267,8 @@ per scene.
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
   Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
   Settings, Compare, Emulate, Key Server, Multi-boot, Modes, Attract, Video
-  Modes, Network, Service Menu, Play Options, Start Menu, Expression Lights,
-  Visual Pinball
+  Modes, Network, Play Statistics, Service Menu, Play Options, Start Menu,
+  Expression Lights, Visual Pinball
 - **Inside the tabs:** Direct SSD, Flash, Auto-transcribe
 
 - **No dongle needed** to extract or write, on every title including the
@@ -387,8 +389,8 @@ write the update again, or install the official update.
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
   Default Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video
-  Modes, Network, Service Menu, Play Options, Start Menu, Expression Lights,
-  Visual Pinball
+  Modes, Network, Play Statistics, Service Menu, Play Options, Start Menu,
+  Expression Lights, Visual Pinball
 - **Inside the tabs:** Apply Delta, Auto-transcribe
 
 - **Auto-name call-outs** writes what each callout says in its comment on
@@ -417,8 +419,8 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
-  Video Modes, Network, Service Menu, Play Options, Start Menu, Expression
-  Lights, Visual Pinball
+  Video Modes, Network, Play Statistics, Service Menu, Play Options, Start
+  Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in

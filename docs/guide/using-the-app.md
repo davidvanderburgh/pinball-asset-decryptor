@@ -800,13 +800,14 @@ countdown running. The tab's **?** explains each control.
 
 ## Play statistics tab
 
-Shows what the games recorded on a Stern Spike 2 or Spike 3 machine add up to,
-for everyone or for one player.
+Shows what the games recorded on your machine add up to, for everyone or for one
+player. It works on Stern Spike 2 and Spike 3, Jersey Jack, Spooky, Pinball
+Brothers, Barrels of Fun, American Pinball and Dutch Pinball machines.
 
 - **What it counts.** Shots made and missed, how long games and balls last, how
   scores change, and where the ball goes. **Collect now** fetches new games.
-- **Players.** The machine names a player who signs in to Insider Connected or
-  enters high score initials. Click a player to see only their numbers.
+- **Players.** A Stern machine names a player who signs in to Insider Connected or
+  enters high score initials. On the other makers' machines, type the names in. Click a player to see only their numbers.
 - **Who played.** Type a name for any game the machine couldn't name. Names stay
   on this computer.
 - **One game.** Click a point on a chart to see that game switch by switch.

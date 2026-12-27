@@ -32,6 +32,7 @@ import zipfile
 from dataclasses import dataclass, field
 
 from . import flight_record as FR
+from . import trace_record
 
 #: the lanes, top to bottom: (id, label, what it holds)
 LANES = (
@@ -359,6 +360,8 @@ def _sw_name(names, swmap, node, bit):
     m = swmap.get((node, bit))
     if n:
         return n
+    if m and names.get("own"):
+        return "Switch %d" % m[0]
     if m:
         return "switch %d (%s bit %d)" % (m[0], FR.board(node), bit)
     return "%s bit %d" % (FR.board(node), bit)
@@ -842,6 +845,11 @@ def names_of(bundle, key):
             title = _bare_title(sessions[int(_key[1:].split(".")[0])])
         except (IndexError, ValueError):
             pass
+    # PAD-2490: another maker's game brings its switches' names, and has no board or coil to look up
+    mine = next((s for s in reversed(sessions) if trace_record.maker_of(s)
+                 and (not title or _bare_title(s) == title)), None)
+    if mine is not None:
+        return {"switch": trace_record.names_of(mine), "coil": {}, "own": True}
     title = title or next((t for t in map(_bare_title, sessions) if t), "")
     files = b.tables.get(title) if title else None
     if files is None and title and _bare_title(sessions[-1]) == title:

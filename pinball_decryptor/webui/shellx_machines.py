@@ -907,14 +907,16 @@ class MachinesMixin:
     def _history_pass(self):
         """Every machine of My machines that answers on the network: the games it recorded since the last look are
         copied to this computer, off the loop (only reads, the game goes on).  Never beside a Send."""
-        from ..core import machine_backups, machine_history
+        from ..core import machine_backups, machine_history, machines
         settings = self._mach_settings()
         if settings is None or getattr(self, "_collecting", False) or not machine_history.auto_on(settings):
             return False
         if getattr(self.app, "_send_active", False):
             return False
         games = machine_backups.my_games(settings)
-        if not games or not any(m["game"] in games for m in machine_backups.known()):
+        # PAD-2490: another maker's machine is found by where it answers; only a Stern's card says its game key
+        at = {e["address"] for e in machines.entries(settings) if e.get("address")}
+        if not any(m["game"] in games or m["address"] in at for m in machine_backups.known()):
             return False
         cap = machine_history.cap_of(settings)
         self._collecting = True
@@ -924,7 +926,7 @@ class MachinesMixin:
 
         def work():
             try:
-                for m, res, err in machine_history.auto_pass(games, cap, log=say):
+                for m, res, err in machine_history.auto_pass(games, cap, log=say, addresses=at):
                     log.info("game history %s: %s", m["address"],
                              "%d new files" % len(res["new"]) if res else err)
             except Exception:                           # noqa: BLE001

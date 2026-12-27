@@ -190,7 +190,8 @@ function HeatMap({ p, pic }) {
             + `width:${d}px;height:${d}px;--f:${Math.round(100 * f)}%;z-index:${on.length - h.i};--i:${first(h.at, Math.min(24, h.i))}`} ...${tip(`${h.name}: ${num(h.n)}`)}></i>`;
         })}</div>` : null}
       <div class="ps-hits">
-        ${pic ? null : html`<p class="small muted">There is no playfield picture for this game yet. Run the game once in
+        ${pic ? null : p.own ? html`<p class="small muted">There is no playfield picture for this maker's games.</p>`
+          : html`<p class="small muted">There is no playfield picture for this game yet. Run the game once in
           the Emulate tab and the picture shows here.</p>`}
         <table class="ps-shots"><thead><tr><th scope="col">Switch</th><th class="num" scope="col">Balls</th></tr></thead>
           <${MoveList} as="tbody">${p.hits.map((h) => html`<tr key=${h.at}><th scope="row">${h.name}</th><td class="num">${num(h.n)}</td></tr>`)}<//></table>
@@ -215,6 +216,8 @@ function Players({ p }) {
         <td class="num">${r.rate == null ? "–" : `${r.rate}%`}</td>
         <td class="num">${r.against ? `${r.won} of ${r.against}` : "–"}</td></tr>`)}<//></table></div>
       <p class="small muted">Shots made: out of the tries at shots that can be missed. Won: games against other players.</p>`
+      : p.own ? html`<p class="muted">Nobody has a name yet. This machine doesn't record who played. Type names in under
+          Who played, and those players show here.</p>`
       : html`<p class="muted">Nobody has a name yet. Sign in to Insider Connected before a game, or enter initials for a
           high score, and that player shows here. You can also type names in under Who played.</p>`}
   <//>`;

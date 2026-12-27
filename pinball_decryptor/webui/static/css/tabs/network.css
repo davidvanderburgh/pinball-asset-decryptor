@@ -377,3 +377,20 @@ html.bp-760 .rl-look .rl-level { grid-column: 1 / -1; grid-row: 2; }
 .champ-list img, .champ-none { width: 56px; height: 56px; border-radius: 6px; flex: none; background: var(--line); }
 .champ-text { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
 .champ-points { font-variant-numeric: tabular-nums; }
+
+/* PAD-2555: Twitch chat: the vote going on, the ticks for what chat can pick */
+.tw-head { display: flex; align-items: baseline; gap: 12px; font-size: 16px; }
+.tw-left { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.tw-opts, .tw-last { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.tw-opts li { display: grid; grid-template-columns: 1.6em minmax(8rem, 1.2fr) 1fr 3em; align-items: center; gap: 10px; }
+.tw-opts li.win { font-weight: 700; }
+.tw-no { font-weight: 700; }
+.tw-n { text-align: right; font-variant-numeric: tabular-nums; }
+.tw-bar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.tw-bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.tw-last li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.tw-name { overflow-wrap: anywhere; }
+.tw-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 4px 16px; }
+.tw-nums { display: flex; flex-wrap: wrap; gap: 10px 20px; }
+.tw-num { display: inline-flex; align-items: center; gap: 6px; }
+.tw-code { font-size: 22px; letter-spacing: .08em; }

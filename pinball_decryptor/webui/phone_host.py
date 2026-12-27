@@ -1,6 +1,7 @@
 """The phone page's side in the app (PAD-2292): on or off, its link and code, and what core/phone_page.py's server
 asks for. The Network tab owns one of these; its rpcs are thin calls into here. The league page (league_host.py) is on
-the same server and the phone alerts (alerts_host.py) hear the scores from it; it runs while any of the three is on.
+the same server, the phone alerts (alerts_host.py) hear the scores from it and the chat votes (twitch_host.py) reach the
+machine through it; it runs while any of the four is on.
 
 The server's threads call :meth:`state`, :meth:`press`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
 :meth:`page_text`, :meth:`ticked`, :meth:`phone_on`, :meth:`alerts_on`, :meth:`type_names`, :meth:`names_for`, :meth:`voice`, :meth:`champions`,
@@ -16,6 +17,7 @@ import time
 from . import compat
 from .alerts_host import AlertsHost
 from .league_host import LeagueHost
+from .twitch_host import TwitchHost
 from ..core import champion_photos, config, machine_scan, phone_firewall, phone_page, player_names, qr, remote_buttons
 from ..core.atomic_file import write_json_atomic
 
@@ -81,6 +83,7 @@ class PhoneHost:
         self._thumbs = {}
         self.league = LeagueHost(net, self)
         self.alerts = AlertsHost(net, self)
+        self.twitch = TwitchHost(net, self)
         self.publish_photos()
         if self.serving():
             net.ctx.loop.after(1000, self._start)           # it was on when the app closed
@@ -95,7 +98,7 @@ class PhoneHost:
             self.net.log("The Phone page's setting could not be saved: %s" % e, "error")
 
     def serving(self):
-        return self.kept["on"] or self.league.on or self.alerts.on
+        return self.kept["on"] or self.league.on or self.alerts.on or self.twitch.on
 
     def turn(self, on):
         self.kept["on"] = bool(on)
@@ -107,7 +110,7 @@ class PhoneHost:
         self.on_or_off()
 
     def on_or_off(self):
-        """One of the two pages, or the alerts, was turned on or off."""
+        """One of the two pages, the alerts or the chat votes were turned on or off."""
         if self.serving():
             self._start()
         else:
@@ -184,6 +187,7 @@ class PhoneHost:
             firewall=self.firewall, can_open=self.can_open, opening=self.opening))
         self.league.publish()
         self.alerts.publish()
+        self.twitch.publish()
         if menu:
             self.net.refresh_subs()
 
@@ -214,7 +218,7 @@ class PhoneHost:
         self.publish()
 
     def shown(self):
-        """The Phone page or League night in the app opened."""
+        """The Phone page, League night or Twitch chat in the app opened."""
         self._look("address")
         if self.server is not None and not self._phones + self._screens:
             self._look("firewall")
@@ -244,12 +248,13 @@ class PhoneHost:
         now = time.monotonic()
         self.league.tick()
         self.alerts.tick()
+        self.twitch.tick()
         if (phones, screens) != (self._phones, self._screens):
             self._phones, self._screens = phones, screens
             if phones + screens:
                 self.firewall, self.can_open = "", False
             self.publish()
-        looking_at_it = self.net.shown() and self.net.get("sub") in ("phone", "league")
+        looking_at_it = self.net.shown() and self.net.get("sub") in ("phone", "league", "twitch")
         if now - self._looked["address"] > ADDRESS_EVERY:
             self._look("address")
         if looking_at_it and not phones + screens and now - self._looked["firewall"] > FIREWALL_EVERY:
@@ -274,6 +279,7 @@ class PhoneHost:
     def ticked(self):
         server = self.server
         self.alerts.ticked()
+        self.twitch.ticked()
         if server is not None:
             self.net.ctx.loop.post(self._tick, server.phones(), server.screens())
 
@@ -282,6 +288,12 @@ class PhoneHost:
 
     def alerts_on(self):
         return self.alerts.on
+
+    def chat_on(self):
+        return self.twitch.on
+
+    def chat_asked(self, address, doc):
+        return self.twitch.asked(address, doc)
 
     def league_on(self):
         return self.league.on

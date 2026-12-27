@@ -1986,6 +1986,11 @@ HELP_CONTENT = {
             "Play for points, everyone against everyone, for the best score on each machine, as a knockout, or as pin-golf: "
             "the fewest balls to reach each machine's target score. For pin-golf the score feed has to send during the game "
             "too, or you type the balls in.",
+            "- **Twitch chat** lets the viewers of your stream vote on what happens next in the game. They type the number of "
+            "a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your "
+            "modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick "
+            "**Let chat vote**. You choose what chat can pick. The machine needs its score feed set to this computer and "
+            "sending during the game. Stern Spike 2 and Spike 3 only.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",

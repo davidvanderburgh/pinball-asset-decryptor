@@ -128,6 +128,13 @@ class Game(collections.namedtuple("Game", "index title version started start_ms 
                                                scores, "" if self.complete else " (cut short)")
 
 
+#: PAD-2490: a start's lead is at most this old (the runtimes write 15 s of it). More is the rest of a game whose start is
+#: gone: its file was emptied while it ran.
+LEAD_MAX_MS = 20000
+#: PAD-2490: a switch this far before the last one is the game program started again: its clock runs from 0
+CLOCK_BACK_MS = 5000
+
+
 def games_in(text, first_index=0):
     """The games of one trace file's text, in order."""
     out, cur = [], None
@@ -136,7 +143,7 @@ def games_in(text, first_index=0):
         out.append(cur["game"]._replace(end_ms=end_ms, scores=scores, complete=complete, lines=cur["lines"],
                                         balls=cur["balls"], edges=cur["edges"]))
 
-    lead = collections.deque()
+    lead = []
     for raw in text.splitlines():
         line = raw.rstrip()
         mm = START.match(line)
@@ -144,19 +151,28 @@ def games_in(text, first_index=0):
             if cur:
                 close(cur["last"], cur["scores"], False)
             ms = int(mm.group(1))
+            lead = [ln for ln in lead if ms - LEAD_MAX_MS <= int(EDGE.match(ln).group(1)) <= ms]
             g = Game(first_index + len(out), mm.group(4), mm.group(5), int(mm.group(3)), ms, ms, (0, 0, 0, 0),
                      0, 0, False, [], mm.group(9) or "", maker=mm.group(8) or "stern")
             cur = dict(game=g, lines=list(lead) + [line], last=ms, scores=(0, 0, 0, 0), balls=0,
-                       edges=len(lead))
-            lead.clear()
+                       edges=len(lead), live=False)
+            lead = []
             continue
         if cur is None:
             if EDGE.match(line):                 # a lead the start line comes after (the runtime writes it after)
                 lead.append(line)
             continue
-        cur["lines"].append(line)
         m_edge = EDGE.match(line)
+        at = int(m_edge.group(1)) if m_edge else None
+        # the lead is written after the start line, so until a switch of the game itself comes, an earlier time is lead
+        if at is not None and at < cur["last"] - CLOCK_BACK_MS and (
+                cur["live"] or at < cur["game"].start_ms - LEAD_MAX_MS):
+            close(cur["last"], cur["scores"], False)      # the power went: this is the next game's lead
+            cur, lead = None, [line]
+            continue
+        cur["lines"].append(line)
         if m_edge:
+            cur["live"] = cur["live"] or at >= cur["game"].start_ms
             cur["edges"] += 1
             cur["last"] = max(cur["last"], int(m_edge.group(1)))
             continue

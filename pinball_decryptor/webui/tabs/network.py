@@ -170,7 +170,7 @@ def _history_view(address):
     if st.get('collected'):
         collected = 'Last collected %s.' % time.strftime('%Y-%m-%d %H:%M', time.localtime(st['collected']))
     return {'summary': summary, 'rows': out, 'recording': st.get('recording'), 'collected': collected,
-            'recorder': st.get('recorder'), 'cloud': _cloud_view(mid, st)}
+            'recorder': st.get('recorder'), 'maker': st.get('maker') or '', 'cloud': _cloud_view(mid, st)}
 
 
 #: PAD-1794: the words for a report the machine sent
@@ -1813,15 +1813,13 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         cap = machine_history.cap_of(getattr(self.app, '_settings', None))
 
         def work(m):
-            from ...core import machine_care
-            if machine_care.kind(m) != 'stern':   # parity: only Stern's game records its game history
-                return 'Only a Stern Spike 2 machine records its games.'
+            if not machine_history.records(m):
+                return "This machine's games can't be recorded."
             res = machine_history.collect(m, cap_mb=cap, game=game,
                                           progress=self._care_progress)
             self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
             if not res['look']['recorder']:
-                return ("This card has no game recorder yet. Write the card again, or Send to the machine, with "
-                        "this version of the app.")
+                return machine_history.no_recorder(m)
             got = machine_history.said(res, 'the machine') or 'No new games since the last collect.'
             if res['look']['off']:
                 got += ' Recording is off on the machine.'
@@ -1836,6 +1834,10 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             from ...core import machine_history
             machine_history.set_recording(m, bool(on))
             self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
+            if machine_history.machine_kind(m) != 'stern':    # parity: dispatch, each recorder's own words
+                return ('The machine records its games again from the next time the game starts up.' if on else
+                        'The machine stops recording its games from the next time the game starts up. Restart the '
+                        'game to stop now.')
             return ('The machine records its games again.' if on else
                     'The machine stops recording its games. It still keeps its crash records.')
         return self._care('Turning recording %s' % ('on' if on else 'off'), work)
@@ -1844,17 +1846,22 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
     def history_wipe(self):
         if self.get('care_busy') or not self.get('address'):
             return False
+        from ...core import machine_history
+        address = self.get('address')
+        maker = machine_history.state(machine_history.id_for_address(address)).get('maker') or 'stern'
+        # parity: dispatch, only Stern's recorder starts a new file in the middle of a game
+        playing = 'is recorded again from now' if maker == 'stern' else 'is not recorded; the next one is'
         if not compat.messagebox.askyesno(
                 'Wipe the game history',
                 "Delete every recorded game, on the machine and on this computer?\n\nThe game goes on; a game "
-                "being played is recorded again from now. This can't be undone.", icon='warning'):
+                "being played %s. This can't be undone." % playing, icon='warning'):
             return False
-        address = self.get('address')
 
         def work(m):
-            from ...core import machine_history
             on_machine, on_pc = machine_history.wipe(m)
             self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
+            if maker != 'stern':    # parity: dispatch, one trace file holds many of the other makers' games
+                return 'Deleted the game history: %d games on the machine, %d on this computer.' % (on_machine, on_pc)
             return 'Deleted the game history: %d files on the machine, %d on this computer.' % (on_machine, on_pc)
         return self._care('Wiping the game history', work)
 

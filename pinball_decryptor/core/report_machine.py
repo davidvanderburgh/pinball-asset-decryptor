@@ -245,17 +245,19 @@ def gather(machine, label="", cap=CAP, progress=None):
         except OSError:
             pass
     history = []
-    if machine_care.kind(machine) == "stern":   # parity: only Stern's game records its game history
-        try:
-            seen = machine_history.look(machine)
-            sizes = seen.get("files") or {}
-            names, total = [], 0
+    if machine_history.records(machine):
+        names = []
+
+        def choose(sizes, now):
+            total = 0
             for n in pick_history(sizes):
                 if total + (sizes.get(n) or 0) > FETCH_BYTES and names:
                     continue
                 names.append(n)
                 total += sizes.get(n) or 0
-            got = machine_history._fetch_whole(machine, names, sizes) if names else {}
+            return names
+        try:
+            got = machine_history.files_of(machine, choose)
             history = [(n, got[n]) for n in names if n in got]
         except Exception as e:                          # noqa: BLE001 - the logs go without the history
             log.info("report: the machine's game history was not read: %s", e)

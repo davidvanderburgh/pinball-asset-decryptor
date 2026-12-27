@@ -677,49 +677,58 @@ const HISTORY_SPANS = [
   { value: "none", label: "Without the game history" },
 ];
 
+// PAD-2490: the makers whose games PAD's modes write down.  Stern's own recorder also keeps coils, faults and crashes.
+const TRACE_MAKERS = ["jjp", "spooky", "pb", "bof", "ap", "dp"];
+
 function GameHistory({ n, off }) {
+  const traced = TRACE_MAKERS.includes((n.hist || {}).maker || n.maker);
   useEffect(() => { call("network.history_load"); }, [n.address]);
   const h = n.hist || {};
   const rows = h.rows || [];
   return html`
     <div class="lbl">Game history</div>
-    <span class="small muted">The machine records every game it plays, even when this app is closed: each switch,
-      coil and fault. This computer copies the new games whenever it finds the machine on your network.</span>
+    <span class="small muted">${traced ? `The machine records every game it plays, even when this app is closed: each
+      switch, ball and score. This computer copies the new games whenever it finds the machine on your network.`
+      : `The machine records every game it plays, even when this app is closed: each switch,
+      coil and fault. This computer copies the new games whenever it finds the machine on your network.`}</span>
     ${h.summary ? html`<span class="small">${h.summary} ${h.collected || ""}</span>` : null}
     ${rows.length ? html`<div class="care-hist"><table class="net-fields">
       <thead><tr><th>Started</th><th>Length</th><th>Players</th><th>Scores</th><th></th><th></th></tr></thead>
       <tbody>${rows.map((r, i) => html`<tr key=${i} class=${r[5] ? "care-crash" : ""}>
         <td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td>
         <td>${r[7] ? html`<${Button} size="sm" onClick=${() => call("network.timeline_open_history", r[6])}
-          title="Shows this game as a timeline: every switch, coil and mode, on one clock.">Open<//>` : null}</td></tr>`)}</tbody>
+          title=${traced ? "Shows this game as a timeline: every switch, ball and mode, on one clock."
+            : "Shows this game as a timeline: every switch, coil and mode, on one clock."}>Open<//>` : null}</td></tr>`)}</tbody>
     </table></div>` : null}
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.history_collect")}>Collect now<//>
       <${Button} disabled=${!n.address} onClick=${() => call("network.stats_open")}
         title="Opens the Play statistics tab for this machine: shots made and missed, scores and players.">Play statistics<//>
-      <${Button} disabled=${n.running || !n.address} onClick=${() => call("network.open_check", "history")}
-        title="Looks for faults in the games this computer collected, and says whether each is most likely PAD's software, the game or the machine.">Check these games<//>
+      ${traced ? null : html`<${Button} disabled=${n.running || !n.address} onClick=${() => call("network.open_check", "history")}
+        title="Looks for faults in the games this computer collected, and says whether each is most likely PAD's software, the game or the machine.">Check these games<//>`}
       <${Button} disabled=${!n.address} onClick=${() => call("network.history_open")}>Show the files<//>
       <${Button} onClick=${() => call("network.timeline_open_zip")}
         title="Shows a game from a logs zip as a timeline. The zip can come from any computer.">Open a logs zip…<//>
-      <${Button} onClick=${() => call("network.timeline_open_emulator")}
-        title="Shows a game the emulator recorded on this computer as a timeline, and plays it back.">Open an emulator game<//>
+      ${traced ? null : html`<${Button} onClick=${() => call("network.timeline_open_emulator")}
+        title="Shows a game the emulator recorded on this computer as a timeline, and plays it back.">Open an emulator game<//>`}
       <${Button} disabled=${off} onClick=${() => call("network.history_recording", h.recording === false)}
         title=${h.recording === false ? "The machine starts recording its games again."
+          : traced ? "The machine stops recording its games the next time the game starts up."
           : "The machine stops recording its games. It still keeps its crash records."}>
         ${h.recording === false ? "Turn recording on" : "Turn recording off"}<//>
       <${Button} disabled=${off} onClick=${() => call("network.history_wipe")}
         title="Deletes every recorded game, on the machine and on this computer.">Wipe…<//>
     </div>
     ${h.recording === false ? html`<span class="small">Recording is off on this machine.</span>` : null}
-    <${MachCloud} n=${n} careOff=${off} />`;
+    ${traced ? null : html`<${MachCloud} n=${n} careOff=${off} />`}`;
 }
 
 function MachineCare({ n }) {
   const off = n.running || !!n.care_busy || !n.address;
   const jjp = n.maker === "jjp";
   const cgc = isCgc(n);
-  const plain = jjp || cgc;                 // no recorded games, mode log or one game without PAD's modes
+  const plain = jjp || cgc;                 // no mode log or one game without PAD's modes
+  const records = n.maker === "stern" || TRACE_MAKERS.includes(n.maker);
   return html`<${Card} cls="net-opt" title="Machine care">
     <p class="net-does">${cgc
       ? "Look after your machine from here, over remote access: see how it is doing, collect its logs for a problem report, or restart it."
@@ -734,7 +743,7 @@ function MachineCare({ n }) {
     <div class="lbl">Logs</div>
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.grab_logs")}>Save the logs…<//>
-      ${plain ? null : html`<${Select} sm value=${n.hist_span || "all"} options=${HISTORY_SPANS}
+      ${!records ? null : html`<${Select} sm value=${n.hist_span || "all"} options=${HISTORY_SPANS}
         title="How much of the game history goes in the zip. The whole history can be tens of MB."
         onChange=${(v) => call("network.history_span", v)} />`}
       ${plain ? null : html`<${Button} disabled=${n.running || !n.address}
@@ -747,7 +756,7 @@ function MachineCare({ n }) {
       game history you pick and a report of the machine's state. It names your Wi-Fi network and the machine's addresses; it holds no
       password. If a game is being played, it waits for the game to end, so the whole game is in the logs.`}</span>
     ${n.care_following || n.care_log ? html`<pre class="net-log">${n.care_log || ""}</pre>` : null}
-    ${plain ? null : html`<${GameHistory} n=${n} off=${off} />`}
+    ${!records ? null : html`<${GameHistory} n=${n} off=${off} />`}
     <div class="lbl">Settings, audits and high scores</div>
     ${cgc ? html`<span class="small muted">This game keeps them in a chip on its board, not on its card, so there is
       nothing to back up. Sending changes doesn't touch them.</span>` : html`<div class="row">

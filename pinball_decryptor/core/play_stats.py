@@ -21,6 +21,8 @@ switches and their names.
 
 The numbers of each game are kept in ``play_stats.json`` beside the history's index, so the page opens without
 reading the games again.  Nothing here is particular to a maker: any machine whose games are flight records reads.
+The games of the makers other than Stern carry their switches' names themselves (core/trace_record.py); the cache keeps
+each set of names once, under ``own``.
 """
 from __future__ import annotations
 
@@ -34,11 +36,13 @@ import time
 
 from . import flight_record as FR
 from . import machine_history as MH
+from . import trace_history
+from . import trace_record as TR
 from .atomic_file import write_text_atomic
 
 CACHE = MH.PLAY_STATS
 #: raise it when the counting changes: every game is then counted again
-VERSION = 2
+VERSION = 3
 VISIT_MS = 1000
 MADE_WITHIN_MS = 3000
 BACK_WITHIN_MS = 1000
@@ -65,7 +69,7 @@ _MOVES = re.compile(r"\b(UP|DOWN|MID|OPEN|CLOSED?|FLIPPER|FLIP|INDEX)\b")
 _PLACE = re.compile(r"\b(RAMP|TARGET|TGT|ORBIT|LOOP|SCOOP|SPINNER|LANE|PF|BANK|DROP|SAUCER|HOLE)\b")
 #: the ball is there, but nobody aims at it: counted on the heat map, never as a shot
 _NOT_SHOT = re.compile(r"\b(SLINGSHOT|SLING|OUTLANE|OUT LANE|RETURN|INLANE|SHOOTER|PLUNGER|BUMPER|"
-                       r"VUK EXIT|U/P EXIT|DRAIN|MAG|MAGNET|POP|POPS|10 ?PT|10 POINT)\b")
+                       r"VUK EXIT|U/P EXIT|DRAIN|MAG|MAGNET|POP|POPS|JETS?(?! FIGHTER)|10 ?PT|10 POINT)\b")
 _TARGET = re.compile(r"\b(TARGET|TGT)\b")
 _ROUTE = {"RAMP", "ORBIT", "LOOP", "SCOOP", "LANE", "SPINNER", "SUBWAY"}
 
@@ -103,7 +107,7 @@ def _said(name):
                     for w in text.split(" "))
 
 
-def shot_map(names):
+def shot_map(names, own=False):
     """The shots among a title's switches (``{(node, bit): name}``): ``[{'name', 'made', 'enter', 'spinner'}]``,
     *made* and *enter* being ``(node, bit)`` or None, by name.  A shot with both can be missed."""
     ends = collections.defaultdict(lambda: ([], []))       # the words both ends share -> (entrances, made)
@@ -143,7 +147,8 @@ def shot_map(names):
     for s in out:
         if seen[s["name"]] > 1:
             key = s["made"] or s["enter"]
-            s["name"] = "%s (%s bit %d)" % (s["name"], FR.board(key[0]), key[1])
+            s["name"] = "%s (%s)" % (s["name"], TR.label_of(*key).lower() if own else
+                                     "%s bit %d" % (FR.board(key[0]), key[1]))
     return sorted(out, key=lambda s: s["name"].lower())
 
 
@@ -168,6 +173,9 @@ _TITLES = {"avengers_infinity": "Avengers: Infinity Quest", "dungeons_and_dragon
 
 def title_name(title):
     """*title* (``godzilla_le``) as people write it: ``Godzilla LE``."""
+    own = TR.title_name(title)
+    if own:
+        return own
     game, _, edition = title.rpartition("_")
     if edition not in ("le", "pro") or not game:
         game, edition = title, ""
@@ -365,7 +373,8 @@ def _slim(blob):
 
 
 def _count_chain(where, files, names_of):
-    """One recording's cache entry."""
+    """One recording's cache entry; ``said`` = the switch names a recording brings itself, None when it has none to
+    bring (Stern's: the title's names are the app's)."""
     out = {"files": files, "v": VERSION, "title": "", "names": "", "games": []}
     blobs = []
     for f in files:
@@ -377,7 +386,12 @@ def _count_chain(where, files, names_of):
     try:
         sessions = FR.read_files(blobs)
         out["title"] = title = next((s.title for s in sessions if s.title), "")
-        names, nid, shots = names_of(title)
+        if any(TR.maker_of(s) for s in sessions):
+            names = TR.playfield_names(next((n for n in map(TR.names_of, reversed(sessions)) if n), {}))
+            nid, shots = _names_id(names), shot_map(names, own=True)
+            out["said"] = names
+        else:
+            names, nid, shots = names_of(title)
         out["names"] = nid
         for s in sessions:
             out["games"] += [count_game(s, g, shots, names) for g in _spans(s)]
@@ -399,12 +413,19 @@ def recordings(mid, within=None):
             names = switch_names(title) if title else {}
             known[title] = (names, _names_id(names), shot_map(names))
         return known[title]
-    was = MH._json(path).get("recordings", [])
+    kept = MH._json(path)
+    was = kept.get("recordings", [])
+    own = {i: {tuple(int(x) for x in k.split("/")): v for k, v in names.items()}
+           for i, names in (kept.get("own") or {}).items()}
+    for c in was:
+        if c.get("names") in own:
+            c["said"] = own[c["names"]]
     old = {c["files"][0][0]: c for c in was if c.get("files")}
     out, new, left = [], False, 0
     for files in reversed(_chains(where, MH._local(mid).values(), was)):
         c = old.get(files[0][0])
-        if not c or c["files"] != files or c.get("v") != VERSION or c["names"] != names_of(c["title"])[1]:
+        if not c or c["files"] != files or c.get("v") != VERSION \
+                or "said" not in c and c["names"] != names_of(c["title"])[1]:
             if until and time.monotonic() > until:
                 left += 1
                 continue
@@ -425,7 +446,11 @@ def _keep(mid, path, recs):
         held = {n for n, _ in MH._local(mid).values()}
         recs = [c for c in recs if all(f[0] in held for f in c["files"])]
         if recs:
-            write_text_atomic(path, json.dumps({"recordings": recs}, separators=(",", ":")))
+            data = {"recordings": [{k: v for k, v in c.items() if k != "said"} for c in recs]}
+            own = {c["names"]: {_key(k): v for k, v in c["said"].items()} for c in recs if "said" in c}
+            if own:
+                data["own"] = own
+            write_text_atomic(path, json.dumps(data, separators=(",", ":")))
         else:
             MH._remove(mid, CACHE)
     except OSError:
@@ -463,8 +488,11 @@ def picture(title):
 
 def offered(mfr):
     """Whether a maker's machines record their games, which is all the page needs."""
-    # parity: only Stern's mode runtime writes game recordings (core/flight_record.py), on Spike 2 and Spike 3
-    return getattr(mfr, "key", "") == "stern" and mfr.current_era in ("spike2", "spike3")
+    key = getattr(mfr, "key", "")
+    if key == "stern":          # parity: dispatch, Stern's own recorder is asked by era
+        return mfr.current_era in ("spike2", "spike3")      # parity: PAD's modes on Spike 1 record no games
+    # parity: PAD's modes on a Chicago Gaming or Pedretti machine record no games
+    return trace_history.has(key)
 
 
 # ---- who played --------------------------------------------------------------------------------------------------
@@ -541,10 +569,38 @@ def _clean(name):
     return " ".join(str(name or "").split())[:24]
 
 
+def _one_numbering(recs):
+    """*recs* with every title's switches where its newest game has them: another version of a game may number them
+    another way, and a switch is the same one by its name."""
+    newest, out = {}, []
+    for c in recs:
+        if c.get("said"):
+            newest[c["title"]] = c
+    for c in recs:
+        now = newest.get(c["title"])
+        if now and c.get("said") and c["names"] != now["names"]:
+            at = {v: _key(k) for k, v in now["said"].items()}
+            to = {_key(k): at.get(v, "") for k, v in c["said"].items()}
+
+            def moved(part):
+                return dict(part, **{w: {to[k]: v for k, v in part[w].items() if to.get(k)} for w in ("shots", "hits")})
+            c = dict(c, games=[dict(moved(g), by={p: moved(b) for p, b in g["by"].items()}) for g in c["games"]])
+        out.append(c)
+    return out
+
+
+def _names_now(title, recs):
+    """``(names, own)``: *title*'s switch names, and whether its games brought them."""
+    own = [c["said"] for c in recs if c["title"] == title and "said" in c]
+    if own:
+        return next((n for n in reversed(own) if n), {}), True
+    return (switch_names(title) if title else {}), False
+
+
 def _games(mid, recs):
     shift = MH._int(MH.state(mid).get("clock_shift") or 0) or 0
     games = [dict(g, id=g["start"], start=g["start"] + shift, title=c["title"], file=_file_of(c, g["start"]))
-             for c in recs for g in c["games"]]
+             for c in _one_numbering(recs) for g in c["games"]]
     games.sort(key=lambda g: g["start"])
     _seats(mid, games)
     return games
@@ -637,8 +693,12 @@ def page_state(mid, title="", span="all", now=None, within=None, player=""):
     if title not in titles:
         title = games[-1]["title"] if games else ""
     span = span if span in dict(SPANS) else "all"
-    names = switch_names(title) if title else {}
-    smap = shot_map(names)
+    names, own = _names_now(title, recs)
+
+    def bare(k):                                           # a switch nobody named
+        node, bit = (int(x) for x in k.split("/"))
+        return TR.label_of(node, bit) if own else "%s bit %d" % (FR.board(node), bit)
+    smap = shot_map(names, own)
     of_title = [g for g in games if g["title"] == title]
     known = {who: name for g in of_title for who, name in g["seats"] if who}
     player = player if player in known else ""
@@ -668,8 +728,7 @@ def page_state(mid, title="", span="all", now=None, within=None, player=""):
                       "spins": hits[k][1] if s["spinner"] and k in hits else None})
     if not names:                                          # no names: every switch, by its board
         for k, (n, _) in hits.items():
-            node, bit = (int(x) for x in k.split("/"))
-            shots.append({"name": "%s bit %d" % (FR.board(node), bit), "made": n, "missed": None, "rate": None,
+            shots.append({"name": bare(k), "made": n, "missed": None, "rate": None,
                           "reached": False, "dead": False, "spins": None})
     shots.sort(key=lambda s: (-s["made"] - (s["missed"] or 0), s["name"].lower()))
 
@@ -684,6 +743,7 @@ def page_state(mid, title="", span="all", now=None, within=None, player=""):
         "players": [[w, known[w]] for w, _ in played.most_common()],
         "mid": mid, "title": title, "span": span, "titles": titles,
         "title_names": {t: title_name(t) for t in titles}, "left": left, "named": bool(names),
+        "own": bool(own),
         "games": len(rows), "unfinished": len(rows) - len(done), "balls": len(balls),
         "game_s": _mean(g["seconds"] for g in done), "longest_s": max((g["seconds"] for g in done), default=None),
         "ball_s": _mean(ms / 1000 for ms in balls), "best": max((v for g in done for v in scores_of(g)), default=None),
@@ -693,6 +753,6 @@ def page_state(mid, title="", span="all", now=None, within=None, player=""):
                    "scores": scores_of(g), "id": g["id"], "all": g["scores"], "who": g["seats"],
                    "finished": g["finished"], "file": g["file"]} for g in rows],
         "hits": [{"at": k, "name": _said(names.get(tuple(int(x) for x in k.split("/")), "")) or
-                  "%s bit %s" % (FR.board(int(k.split("/")[0])), k.split("/")[1]), "n": n}
+                  bare(k), "n": n}
                  for k, (n, _) in sorted(hits.items(), key=lambda r: -r[1][0])],
     }

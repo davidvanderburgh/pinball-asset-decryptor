@@ -1290,7 +1290,11 @@ const MACH_HISTORY_SPANS = [
   { value: "none", label: "Without the game history" },
 ];
 
-function MachHistory({ n, careOff }) {
+// PAD-2490: the makers whose games PAD's modes write down.  Stern's own recorder also keeps coils, faults and crashes.
+const MACH_TRACE_MAKERS = ["jjp", "spooky", "pb", "bof", "ap", "dp"];
+
+function MachHistory({ n, careOff, mfr }) {
+  const traced = MACH_TRACE_MAKERS.includes((n.hist || {}).maker || mfr);
   useEffect(() => { call("network.history_load"); }, [n.address]);
   const h = n.hist || {};
   const rows = h.rows || [];
@@ -1307,7 +1311,8 @@ function MachHistory({ n, careOff }) {
       <thead><tr><th></th><th>Started</th><th>Length</th><th>Players</th><th>Scores</th><th></th></tr></thead>
       <tbody>${rows.map((r, i) => html`<tr key=${i} class=${r[5] ? "care-crash" : ""}>
         <td>${r[7] ? html`<${Button} size="sm" onClick=${() => openGame(r[6])}
-          title="Shows this game as a timeline: every switch, coil and mode, on one clock.">Open<//>` : null}</td>
+          title=${traced ? "Shows this game as a timeline: every switch, ball and mode, on one clock."
+            : "Shows this game as a timeline: every switch, coil and mode, on one clock."}>Open<//>` : null}</td>
         <td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`)}</tbody>
     </table></div>` : null}
     <div class="row wrap">
@@ -1316,13 +1321,15 @@ function MachHistory({ n, careOff }) {
       <${Button} size="sm" onClick=${() => openGame(null)}
         title="Shows a game from a logs zip as a timeline. The zip can come from any computer.">Open a logs zip…<//>
       <${Button} size="sm" disabled=${careOff} onClick=${() => call("network.history_recording", recOff)}
-        title=${recOff ? "The machine starts recording its games again." : "The machine stops recording its games. It still keeps its crash records."}>
+        title=${recOff ? "The machine starts recording its games again."
+          : traced ? "The machine stops recording its games the next time the game starts up."
+          : "The machine stops recording its games. It still keeps its crash records."}>
         ${recOff ? "Turn recording on" : "Turn recording off"}<//>
       <${Button} size="sm" disabled=${careOff} title="Deletes every recorded game, on the machine and on this computer."
         onClick=${() => call("network.history_wipe")}>Wipe…<//>
     </div>
     ${recOff ? html`<span class="small">Recording is off on this machine.</span>` : null}
-    <${MachCloud} n=${n} careOff=${careOff} small />
+    ${traced ? null : html`<${MachCloud} n=${n} careOff=${careOff} small />`}
     </div>`;
 }
 
@@ -1333,7 +1340,8 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
   const mine = n.address === address;
   const off = on !== true || !mine || !!n.running;
   const careOff = off || !!n.care_busy;
-  const jjp = mfr === "jjp" || mfr === "cgc";   // no screen view, mode log, recorded games or health
+  const jjp = mfr === "jjp" || mfr === "cgc";   // no screen view, mode log or health
+  const records = mfr === "stern" || MACH_TRACE_MAKERS.includes(mfr);
   const cgc = mfr === "cgc";
   const token = encodeURIComponent(new URLSearchParams(location.search).get("t") || "");
   const said = (text, kind) => text ? html`<span class=${cx("small", kind === "err" ? "err-ink" : kind === "ok" ? "ok-ink" : "muted")}>${text}</span>` : null;
@@ -1379,12 +1387,12 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
         <span class="mach-h">Logs</span>
         <div class="row wrap">
           <${Button} size="sm" icon="download" disabled=${careOff} title=${MACH.logsTip} onClick=${() => call("network.grab_logs")}>Save the logs…<//>
-          ${jjp ? null : html`<${Select} sm width=${220} value=${n.hist_span || "all"} options=${MACH_HISTORY_SPANS}
+          ${!records ? null : html`<${Select} sm width=${220} value=${n.hist_span || "all"} options=${MACH_HISTORY_SPANS}
             title="How much of the game history goes in the zip. The whole history can be tens of MB."
             onChange=${(v) => call("network.history_span", v)} />`}
           ${jjp ? null : html`<${Button} size="sm" icon="log" disabled=${off} title=${MACH.followTip} onClick=${() => call("network.follow_log", !n.care_following)}>${mine && n.care_following ? "Stop following" : "Follow the mode log"}<//>`}
         </div>
-        ${jjp || !mine ? null : html`<${MachHistory} n=${n} careOff=${careOff} />`}
+        ${!records || !mine ? null : html`<${MachHistory} n=${n} careOff=${careOff} mfr=${mfr} />`}
         <span class="mach-h">Settings and scores</span>
         <div class="row wrap">
           <${Button} size="sm" icon="save" disabled=${careOff} title=${MACH.backupTip} onClick=${() => call("network.backup_settings")}>Back up…<//>

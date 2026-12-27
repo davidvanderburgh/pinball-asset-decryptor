@@ -805,16 +805,15 @@ def grab_logs(machine, dest, progress=None, history='all'):
             data = machine_screen._bytes_of(machine, 'tail -c %d %s 2>/dev/null' % (LOG_CAP, _quote(path)), 120)
             z.writestr(path.lstrip('/'), data)
             total += len(data)
-        if stern and history != 'none':
-            from . import machine_history
-            seen = machine_history.look(machine)
-            names = machine_history.since(seen['files'], seen['now'], history)
+        from . import machine_history
+        if history != 'none' and machine_history.records(machine):
             if progress:
                 progress(len(files), steps, 'game history')
-            for name, data in sorted(machine_history._fetch_whole(machine, names, seen['files']).items()):
+            games = machine_history.files_of(machine, lambda sizes, now: machine_history.since(sizes, now, history))
+            for name, data in sorted(games.items()):
                 z.writestr('dump/pad_history/' + name, data)
                 total += len(data)
-            steps += len(names)
+            steps += len(games)
         if p['kernel']:
             # JJP: the systemd journal, what the game's service, the display and the network said since start-up;
             # PB: the kernel log (its system log is in var/log already)
@@ -990,7 +989,8 @@ SPK_PATHS = ('L=; for p in game/audits game/settings game/game_settings game/*.c
              'do [ -e "/$p" ] && L="$L $p"; done; '
              # (an if: the restore runs under set -e, and Rick and Morty has no /game/code at all)
              'if [ ! -d /game/code/assets ] && [ -d /game/code/config ]; then L="$L game/code/config"; fi')
-SPK_LOG_LIST = ('for f in /game/logs/*log /game/logs/*.txt /home/*/.config/unity3d/*/*/Player*.log '
+SPK_LOG_LIST = ('for f in /game/logs/*log /game/logs/*.txt /game/logs/pad_input_trace* '
+                '$(find /game/logs/pad_game_settings -type f 2>/dev/null) /home/*/.config/unity3d/*/*/Player*.log '
                 '/root/.config/unity3d/*/*/Player*.log /home/*/.local/share/godot/app_userdata/*/logs/*.log '
                 '/game/media/pad_logs/* /game/media/pad_logs/*/* /game/log.txt /game/updatelog.txt /game/updatemon.log '
                 '/game/display.log /tmp/runlog; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')

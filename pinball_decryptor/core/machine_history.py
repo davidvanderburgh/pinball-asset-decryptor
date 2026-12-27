@@ -17,6 +17,9 @@ Machine care lists the games without reading them again.
 Recording can be turned off (a file ``off`` in the history folder: the recorder writes nothing more, crash records
 go on) and the history wiped, on the machine and on the PC, from Machine care and from the service menu's Game
 history row.
+
+PAD-2490: a machine of another maker keeps its games in one text file, the input trace. core/trace_history.py reads what
+is new in it and makes the same files of it, one a game, so all of this holds for those machines too.
 """
 import json
 import io
@@ -25,7 +28,7 @@ import tarfile
 import threading
 import time
 
-from . import config, flight_record, machine_backups
+from . import config, flight_record, machine_backups, trace_history
 from .atomic_file import write_json_atomic
 
 AUTO_KEY = "machine_history_auto"
@@ -165,6 +168,8 @@ def _int(s):
 
 def look(machine):
     from . import machine_care
+    if trace_history.has(machine_kind(machine)):        # parity: dispatch, each maker's own recorder
+        return trace_history.look(machine, machine_kind(machine))
     return parse_look(machine_care._sh(machine, LOOK, 30))
 
 
@@ -286,7 +291,8 @@ def prune(mid, cap_mb):
             gone.append(n)
     if gone:
         st = state(mid)
-        _note(mid, dropped=sorted(set(st.get("dropped", [])) | {n.rsplit(".", 1)[0] for n in gone}))
+        names = sorted(set(st.get("dropped", [])) | {n.rsplit(".", 1)[0] for n in gone})
+        _note(mid, dropped=names[-trace_history.DROPPED_KEPT:])
     return len(gone)
 
 
@@ -295,6 +301,8 @@ def collect(machine, mid=None, cap_mb=CAP_DEFAULT_MB, game="", now=None, progres
     'pruned', 'held'}``: *games* and *crashes* count the finished games among the new files."""
     mid = mid or id_of(machine)
     now = now or time.time()
+    if trace_history.has(machine_kind(machine)):        # parity: dispatch, each maker's own recorder
+        return _collect_trace(machine, mid, cap_mb, game, now, progress)
     with _lock_of(mid):
         _flush(machine)
         seen = look(machine)
@@ -350,6 +358,11 @@ def collect(machine, mid=None, cap_mb=CAP_DEFAULT_MB, game="", now=None, progres
               clock_shift=(round(now - seen["now"]) if seen["now"] else 0),
               recorder=seen["recorder"], machine_state=seen["state"], machine_files=len(seen["files"]),
               machine_bytes=sum(seen["files"].values()))
+    return _collected(mid, new, seen, pruned)
+
+
+def _collected(mid, new, seen, pruned):
+    """:func:`collect`'s answer, the index and Play statistics brought up to date first."""
     rows = {e["name"]: e for e in kept(mid)}
     if new:
         try:
@@ -361,6 +374,44 @@ def collect(machine, mid=None, cap_mb=CAP_DEFAULT_MB, game="", now=None, progres
     return {"new": new, "games": sum(1 for e in done if e["what"] == "game"),
             "crashes": sum(1 for e in done if e.get("crash")), "look": seen, "pruned": pruned, "held": len(rows),
             "id": mid}
+
+
+def _collect_trace(machine, mid, cap_mb, game, now, progress):
+    """:func:`collect` from a machine whose games are in an input trace (core/trace_history.py)."""
+    kind = machine_kind(machine)
+    with _lock_of(mid):
+        seen = look(machine)
+        st = state(mid)
+        os.makedirs(folder(mid), exist_ok=True)
+        if progress:
+            progress(0, 1, "")
+        games, known = trace_history.fetch(machine, seen, st.get("traces") or [])
+        local, dropped, new = _local(mid), set(st.get("dropped", [])), []
+        for name, blob in games:
+            stem, ending = name.rsplit(".", 1)
+            have = local.get(stem)
+            # a machine whose clock is not set starts at 1970 each time: two games of one name are two games
+            while have and have[0].endswith(".rec") and ending == "rec" and _read(mid, have[0]) != blob \
+                    and int(stem.split("-")[0]) < 1000000000:
+                unix, n = stem.split("-")
+                stem = "%s-%03d" % (unix, int(n) + 1)
+                have = local.get(stem)
+            name = "%s.%s" % (stem, ending)
+            if stem in dropped or (have and have[0].endswith(".rec") and ending != "rec") \
+                    or (have and have[0] == name and _read(mid, name) == blob):
+                continue
+            _write(os.path.join(folder(mid), name), blob)
+            if have and have[0] != name:
+                _remove(mid, have[0])
+            local[stem] = (name, len(blob))
+            if name not in new:
+                new.append(name)
+        pruned = prune(mid, cap_mb)
+        _note(mid, traces=known, maker=kind, collected=now, address=_address(machine), game=game or st.get("game", ""),
+              recording=not seen["off"], recorder=seen["recorder"], machine_state=seen["state"],
+              clock_shift=(round(now - seen["now"]) if seen["now"] else 0),
+              machine_files=sum(t["games"] for t in seen["traces"]), machine_bytes=sum(t["size"] for t in seen["traces"]))
+    return _collected(mid, new, seen, pruned)
 
 
 def _read(mid, name):
@@ -392,7 +443,9 @@ def said(res, who="the machine"):
 def set_recording(machine, on, mid=None):
     """Turn the machine's recording on or off (crash records go on either way)."""
     from . import machine_care
-    if on:
+    if trace_history.has(machine_kind(machine)):        # parity: dispatch, each maker's own recorder
+        trace_history.set_recording(machine, machine_kind(machine), on)
+    elif on:
         machine_care._sh(machine, "rm -f %s/off" % REMOTE, 20)
     else:
         machine_care._sh(machine, "mkdir -p %s && touch %s/off" % (REMOTE, REMOTE), 20)
@@ -406,7 +459,10 @@ def wipe(machine=None, mid=None, on_machine=True, on_pc=True):
     from . import machine_care
     mid = mid or id_of(machine)
     n_machine = n_pc = 0
-    if on_machine and machine is not None:
+    if on_machine and machine is not None and trace_history.has(machine_kind(machine)):    # parity: dispatch
+        n_machine = trace_history.wipe(machine, machine_kind(machine))
+        _note(mid, traces=[])
+    elif on_machine and machine is not None:
         out = machine_care._sh(machine, "cd %s 2>/dev/null && n=$(ls [0-9]*-[0-9]*.* 2>/dev/null | wc -l) && "
                                         "rm -f [0-9]*-[0-9]*.* && echo $n" % REMOTE, 30)
         n_machine = _int(out.strip().splitlines()[-1]) if out.strip() else 0
@@ -418,7 +474,7 @@ def wipe(machine=None, mid=None, on_machine=True, on_pc=True):
             _remove(mid, INDEX)
             _remove(mid, PLAY_STATS)
             _remove(mid, PLAYERS)
-            _note(mid, dropped=[], wiped=time.time())
+            _note(mid, dropped=[], traces=[], wiped=time.time())
     return n_machine or 0, n_pc
 
 
@@ -431,13 +487,14 @@ def held(mid):
 
 
 # ------------------------------------------------------------------ by itself
-def auto_pass(games, cap_mb, connect=None, now=None, log=None):
-    """Every machine of My machines (*games*: their game keys) this computer can log in to and that answers: its
+def auto_pass(games, cap_mb, connect=None, now=None, log=None, addresses=()):
+    """Every machine of My machines (*games*: their game keys; *addresses*: where they answer, for a machine whose
+    own name for its game is not the key) this computer can log in to and that answers: its
     new games are collected.  ``[(machine record, result or None, error text)]``."""
     connect = connect or machine_backups._connect
     out = []
     for m in machine_backups.known():
-        if m["game"] not in games:
+        if m["game"] not in games and m["address"] not in addresses:
             continue
         try:
             machine = connect(m["address"])
@@ -445,9 +502,8 @@ def auto_pass(games, cap_mb, connect=None, now=None, log=None):
             out.append((m, None, str(e) or e.__class__.__name__))
             continue
         try:
-            # parity: only Stern cards carry the game recorder (pad-rec)
-            if machine_kind(machine) != "stern":
-                out.append((m, None, "not a Stern machine"))
+            if not records(machine):
+                out.append((m, None, "no game recorder"))
                 continue
             res = collect(machine, m["id"], cap_mb, game=m["game"], now=now)
             out.append((m, res, ""))
@@ -462,6 +518,32 @@ def auto_pass(games, cap_mb, connect=None, now=None, log=None):
             except Exception:                       # noqa: BLE001
                 pass
     return out
+
+
+def files_of(machine, choose):
+    """``{file name: bytes}`` of the games on *machine* that *choose* (``(sizes by name, the machine's clock) ->
+    names``) picks: what Grab logs and a problem report send.  Another maker's games are made from its trace here."""
+    seen = look(machine)
+    if trace_history.has(machine_kind(machine)):        # parity: dispatch, each maker's own recorder
+        got = trace_history.games(machine, seen)
+        return {n: got[n] for n in choose({n: len(d) for n, d in got.items()}, seen["now"]) if n in got}
+    names = choose(seen["files"], seen["now"])
+    return _fetch_whole(machine, names, seen["files"]) if names else {}
+
+
+def no_recorder(machine):
+    """What to do about a machine that could record its games and doesn't."""
+    if trace_history.has(machine_kind(machine)):        # parity: dispatch, each maker's own recorder
+        return ("This machine has no game recorder yet. It comes with PAD's modes: patch in a mode with this version "
+                "of the app and send it to the machine.")
+    return ("This card has no game recorder yet. Write the card again, or Send to the machine, with this version of "
+            "the app.")
+
+
+def records(machine):
+    """Whether *machine* is of a make whose games PAD can record."""
+    # parity: PAD's modes on a Chicago Gaming or Pedretti machine write nothing down about a game
+    return machine_kind(machine) == "stern" or trace_history.has(machine_kind(machine))
 
 
 def machine_kind(machine):

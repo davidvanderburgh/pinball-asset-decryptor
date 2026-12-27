@@ -261,6 +261,101 @@ def test_c_wears_the_day_s_theme_on_the_page_and_in_the_pictures(tmp_path):
     _held(got.stdout.splitlines())
 
 
+# ---- C: Jersey Jack, where the two rows are the game's own settings, a file each ------------------------------------------------
+JJP_MAIN = r"""
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <sys/stat.h>
+#include <time.h>
+static time_t fake;
+#define time(p) fake
+#include "padcalendar.h"
+#define fsync(fd) 0          /* thousands of starts: no waiting for the disk */
+#define TH_NAMES 8
+#define TH_NAME 24
+static struct cal pth_cal;
+static char th_names[TH_NAMES][TH_NAME] = {"a", "b", "c", "d", "e"};
+static int th_n = 5, th_music[TH_NAMES + 1], ps_nmodes = 5;
+static void lg(const char *f, ...) { (void)f; }
+%s
+static void say_(void)
+{
+    char p[600], a[200], b[200]; int r, t, m, k;
+    th_dates_path(p, sizeof p);
+    FILE *f = fopen(p, "r");
+    if (!f || fscanf(f, "%%d %%d %%199s %%d %%d %%199s", &r, &t, a, &m, &k, b) != 6) { puts("no picks kept"); return; }
+    fclose(f);
+    printf("%%d %%d %%d %%d %%s %%s\n", th_adj_read("theme"), th_adj_read("musicmode"), t, k, a, b);
+}
+int main(void)
+{
+    char ln[300], x[200], y[200], cfg[2000] = "", p[600]; int a, b, d; unsigned day;
+    th_dates_path(p, sizeof p);
+    while (fgets(ln, sizeof ln, stdin)) {
+        int at = th_adj_read("theme"), mode = th_adj_read("musicmode");
+        if (*ln == 'C') { *cfg = 0; memset(th_music, 0, sizeof th_music); unlink(p); }
+        else if (*ln == 'D') { sscanf(ln, "D %%d %%d %%d", &a, &b, &d); sprintf(cfg + strlen(cfg), "dates\t%%d\t%%04d\t%%04d\n", a, b, d); }
+        else if (*ln == 'U') { sscanf(ln, "U %%d %%d", &a, &b); th_music[a] = b; }
+        else if (*ln == 'S') {
+            struct tm t = {0};
+            if (sscanf(ln, "S %%u %%d %%d %%199s %%199s", &day, &at, &mode, x, y) != 5) return 2;
+            t.tm_year = day / 10000 - 1900; t.tm_mon = day / 100 %% 100 - 1; t.tm_mday = day %% 100; t.tm_hour = 12; t.tm_isdst = -1;
+            fake = mktime(&t);
+            char u[200], v[200]; int r, k, mr, m;
+            FILE *f = fopen(p, "r");
+            int same = f && fscanf(f, "%%d %%d %%199s %%d %%d %%199s", &r, &k, u, &mr, &m, v) == 6 && k == at && m == mode && !strcmp(u, x) && !strcmp(v, y);
+            if (f) fclose(f);
+            if (!same) { unlink(p); th_adj_write("theme", at); th_adj_write("musicmode", mode); }      /* the story starts over */
+            memset(&pth_cal, 0, sizeof pth_cal);
+            char all[2000], *q = all, *e; strcpy(all, cfg);
+            while ((e = strchr(q, '\n'))) { *e = 0; if (!cal_line(&pth_cal, q)) return 3; q = e + 1; }
+            cal_clock(&pth_cal);
+            th_calendar();
+            say_();
+        }
+        else if (*ln == 'R' || *ln == 'M') {               /* as th_watch does */
+            int n = atoi(ln + 2);
+            if (*ln == 'M') mode = n;
+            else if (n != at) { at = n; mode = cal_music(&pth_cal, at, mode, th_music, 5); }
+            th_adj_write("theme", at); th_adj_write("musicmode", mode); th_keep(at, mode);
+            say_();
+        }
+    }
+    /* the project's dates are taken away: the row goes back to the operator's own, and nothing is left behind */
+    memset(&pth_cal, 0, sizeof pth_cal);
+    unlink(p); th_adj_write("theme", 1); pth_cal.n = 1; pth_cal.d[0].t = 3; pth_cal.d[0].from = 101; pth_cal.d[0].to = 1231;
+    fake = 1893456000; cal_clock(&pth_cal); th_calendar();
+    if (th_adj_read("theme") != 3) return 4;
+    pth_cal.n = 0; th_calendar();
+    return th_adj_read("theme") == 1 && access(p, F_OK) ? 0 : 5;
+}
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("gcc"), reason="needs gcc")
+def test_jersey_jack_puts_the_day_s_theme_in_the_row_and_keeps_the_pick(tmp_path):
+    with open(os.path.join(EMU, "jjpmodes.c"), encoding="utf-8") as f:
+        src = f.read()
+    part = src[src.index("static int seed_mkdirs(char *p);"):src.index("/* A theme picked in the menu brings its music mode")]
+    part += re.search(r"(?ms)^static int seed_mkdirs\(char \*p\)\n.*?^}", src).group(0)
+    (tmp_path / "t.c").write_text(JJP_MAIN % part, encoding="utf-8")
+    exe = str(tmp_path / "t")
+    subprocess.run(["gcc", "-D_GNU_SOURCE", "-Wall", "-Wno-unused-function", "-I", EMU, "-include", "unistd.h",
+                    "-o", exe, str(tmp_path / "t.c")], check=True)
+    got = subprocess.run([exe], input="\n".join(OPS) + "\n", capture_output=True, text=True,
+                         env=dict(os.environ, JJPEDIR=str(tmp_path / "gen1"), GAMENAME="wonka", JJP_MODS_PERM=str(tmp_path / "perm")))
+    assert got.returncode == 0, got.returncode
+    _held(got.stdout.splitlines())
+
+
+def test_jersey_jack_settles_the_day_before_the_game_reads_its_settings():
+    with open(os.path.join(EMU, "jjpmodes.c"), encoding="utf-8") as f:
+        src = f.read()
+    init = src[src.rindex("cc_early();"):]
+    assert init.index("ps_load(moddir);") < init.index("th_load();") < init.index("seed_defaults();") < init.index("th_calendar();")
+
+
 # ---- C#: Spooky's Unity games --------------------------------------------------------------------------------------------
 CS_MAIN = """
 using System; using System.Collections.Generic; using System.Globalization;

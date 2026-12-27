@@ -43,7 +43,7 @@ Re-running the installer is always safe: it skips anything already there.
 | **Windows' hypervisor** is off | Windows has been told not to start the part WSL2 runs on, though the BIOS is right. Install Prerequisites turns it on, and Windows needs one restart. |
 | **Windows' hypervisor did not start** | It is turned on and something else stops it. Update the BIOS, check virtualization is still on there, and update or remove other virtual machine apps and Android emulators. |
 | **Default distro is WSL 1** | WSL 1 can't mount card images. The installer offers to convert it, or run `wsl --set-version <name> 2` yourself, then **Re-check** in the app. |
-| **The distro is not starting** | Click **Install Missing** in the app and say Yes to restarting WSL. If that does not help, restart Windows (Restart, not Shut down). Still dead? Run `wsl --update` in a PowerShell window, or install a second distro beside it (below). |
+| **The distro is not starting** | Click **Install Missing** in the app and say Yes to restarting WSL. If that does not help, restart Windows (Restart, not Shut down). Failing that, run `wsl --update` in a PowerShell window, or install a second distro beside it (below). |
 | `Invalid distribution name: 'Ubuntu-24.04'` | Your `wsl.exe` is older than that release. Run `wsl --update`, or `wsl --list --online` and pick an Ubuntu from that list. |
 
 Installing a second distro and making it the one the app uses:

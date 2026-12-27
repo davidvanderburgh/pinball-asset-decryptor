@@ -21,7 +21,8 @@ One JSON object a line on stdout: {"ready": GAME, "t": S}; {"ball": "rest"|"play
 {"done": "shoot", "shot": NAME, "ball": ...} or {"error": TEXT, "do": COMMAND}; {"log": [MS, TITLE, TEXT]} for each
 start, end and refusal in the mode log; {"game": N} each time Start is pressed; {"now": S} twice a second.
 
-The log is the one every runtime writes in a run that is watched: ``<ms> [<title>] START (..)``,
+The log is the one every runtime writes in a run that is watched: ``<ms> [<mode>] START (..)`` (the mode by its title
+on Spike 2 and 3, by the name of its watch file elsewhere),
 ``END (<why>): total <points>``, ``not started: <why>`` and ``<ms> [mode] game: in_game 0 -> 1``.
 """
 import json
@@ -36,7 +37,7 @@ import time
 
 LOG_RE = re.compile(r"^\s*(\d+) \[(.*?)\] ((?:START|END|not started).*)$")
 GAME_RE = re.compile(r"^\s*\d+ \[mode\] game: in_game (?:\d+ -> )?(\d+)")
-SLUG_RE = re.compile(r"^[a-z0-9_][a-z0-9_-]*$")
+SLUG_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 BEAT_S = 0.4                    # real seconds between two {"now": ...}
 LOG_EVERY_S = 0.1               # real seconds between looks at the mode log
 FLY_S = (0.6, 1.1)              # game: from the flip to the shot's switch

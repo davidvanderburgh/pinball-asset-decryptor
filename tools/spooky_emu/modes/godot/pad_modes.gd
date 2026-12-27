@@ -1909,12 +1909,9 @@ var bot_game := -1
 func bot_log(m, text: String) -> void:
 	if bot_dir == "":
 		return
-	var title := "mode"
-	if m != null:
-		title = ""
-		for ch in str(m["name"]):
-			if ch != "\\" and ch != "\"":
-				title += ch if ch.unicode_at(0) >= 32 and ch.unicode_at(0) < 127 else "?"
+	if m != null and (m.get("blocks") == null or not (m["blocks"] is Dictionary) or m["blocks"].get("watch") == null):
+		return
+	var title: String = "mode" if m == null else m["blocks"]["watch"]["key"]
 	var path := bot_dir.path_join("mode.log")
 	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
 	if f != null:

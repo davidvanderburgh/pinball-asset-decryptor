@@ -773,9 +773,7 @@ class Player(object):
     def bot_log(self, m, text):
         if not self.watched:
             return
-        name = "mode" if m is None else m["name"]
-        name = name.decode("utf-8", "replace") if isinstance(name, bytes) else name
-        name = "".join(c if 32 <= ord(c) < 127 else "?" for c in name if c not in '\\"')
+        name = "mode" if m is None else m["blocks"].watch[1]
         try:
             with open(os.path.join(os.environ["PAD_BLK_DIR"], "mode.log"), "a") as f:
                 f.write("%d [%s] %s\n" % (int(time.time() * 1000), name, text))

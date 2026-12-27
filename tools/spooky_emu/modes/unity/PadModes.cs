@@ -179,10 +179,7 @@ static class PadBot {
 
     internal static void Log(CMode m, string text) {
         if (Dir == null || m.Blk == null || string.IsNullOrEmpty(m.Blk.WKey)) return;
-        var t = new System.Text.StringBuilder();
-        foreach (char c in m.Name)
-            if (c != '\\' && c != '"' && !char.IsLowSurrogate(c)) t.Append(c >= ' ' && c < 127 ? c : '?');
-        Write(t.ToString(), text);
+        Write(m.Blk.WKey, text);
     }
 
     static bool Asked(CMode m, string what) {
@@ -205,7 +202,7 @@ static class PadBot {
             if (m.Running) no = "it is running";
             else if (!c.Playing()) no = "no ball is in play";
             else if (own != null) no = "the game's " + own + " is running";
-            else foreach (var x in c.All) if (x.Running) { no = x.Name + " is running"; break; }
+            else foreach (var x in c.All) if (x.Running) { no = (x.Blk != null && !string.IsNullOrEmpty(x.Blk.WKey) ? x.Blk.WKey : x.Name) + " is running"; break; }
             if (no != null) Log(m, "not started: " + no);
             else c.StartMode(m);
         }

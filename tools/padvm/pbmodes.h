@@ -2530,7 +2530,7 @@ static void pm_start(int i, const char *why)
     if (m->b && m->b->nwatch) {                                   /* PAD-2579 */
         char w[64];
         snprintf(w, sizeof w, "START (%d s)", (int)m->seconds);
-        blk_bot_log((long long)(now * 1000), m->title, w);
+        blk_bot_log((long long)(now * 1000), m->b->wkey, w);
     }
     pbh_update();                                                  /* PAD-2487 */
     px_begin(i);                                                  /* PAD-2367 */
@@ -2618,7 +2618,7 @@ static void pm_end(int i, int result, const char *why)
     if (m->b && m->b->nwatch) {                                   /* PAD-2579 */
         char w[200];
         snprintf(w, sizeof w, "END (%s): %d shots, total %ld", why, m->hits, m->total);
-        blk_bot_log((long long)(now * 1000), m->title, w);
+        blk_bot_log((long long)(now * 1000), m->b->wkey, w);
     }
     feed_board_result(m->name, sizeof m->name, m->run_up, m->total, won, (long)((now - m->run_t0) * 1000.0),   /* PAD-2293 */
                       pl_hc(m->run_up) ? "the player has a handicap" : PL.df_on && !PL.cp_game && PL.df != 2
@@ -3015,12 +3015,12 @@ static void pm_bot(int g, int ball)              /* PAD-2579: the bot's start an
         else if (!pm_eligible(i)) {
             no = "it cannot start now";
             for (int j = 0; j < PM.n; j++)
-                if (j != i && PM.m[j].on) { snprintf(w, sizeof w, "%s is running", PM.m[j].title); no = w; break; }
+                if (j != i && PM.m[j].on) { snprintf(w, sizeof w, "%s is running", PM.m[j].b && PM.m[j].b->nwatch ? PM.m[j].b->wkey : PM.m[j].title); no = w; break; }
         }
         if (no) {
             char s[200];
             snprintf(s, sizeof s, "not started: %s", no);
-            blk_bot_log(ms, m->title, s);
+            blk_bot_log(ms, m->b->wkey, s);
         } else pm_start(i, "trigger file");
     }
 }

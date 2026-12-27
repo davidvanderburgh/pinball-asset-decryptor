@@ -120,20 +120,14 @@ static const char *blk_bot_dir(void)
     return dir;
 }
 
-/* "<ms> [title] text": the title without quotes and backslashes, a character that is not plain text as one ? */
-static void blk_bot_log(long long ms, const char *title, const char *text)
+/* "<ms> [key] text": key is the name of the mode's watch file */
+static void blk_bot_log(long long ms, const char *key, const char *text)
 {
     const char *dir = blk_bot_dir();
-    char p[600], line[700], t[128];
-    size_t n = 0;
+    char p[600], line[700];
     int fd, len;
     if (!dir) return;
-    for (const unsigned char *c = (const unsigned char *)title; *c && n < sizeof t - 1; c++) {
-        if (*c == '\\' || *c == '"' || (*c & 0xc0) == 0x80) continue;
-        t[n++] = *c >= 32 && *c < 127 ? (char)*c : '?';
-    }
-    t[n] = 0;
-    len = snprintf(line, sizeof line, "%lld [%s] %s\n", ms, t, text);
+    len = snprintf(line, sizeof line, "%lld [%s] %s\n", ms, key, text);
     if (len >= (int)sizeof line) { len = sizeof line - 1; line[len - 1] = '\n'; }
     snprintf(p, sizeof p, "%s/mode.log", dir);
     fd = open(p, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0666);

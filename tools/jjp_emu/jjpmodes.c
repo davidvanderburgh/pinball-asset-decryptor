@@ -9908,16 +9908,16 @@ static void bot_tick(int ig, long t)
             if (on) snprintf(s, sizeof s, "START (%d s)", m->seconds);
             else snprintf(s, sizeof s, "END (%s): %d shots, total %lld",
                           m->end_why ? m->end_why : ig ? "time ran out" : "ball end", m->count, (long long)m->total);
-            blk_bot_log(t, m->name, s);
+            blk_bot_log(t, m->blk_key, s);
         }
         if (!ask) continue;
         if (blk_bot_asked(m->blk_key, "stop") && on) end_mode(m, "trigger file");
         if (!blk_bot_asked(m->blk_key, "start")) continue;
         const char *no = on || m->pending ? "it is running" : !ig || (balls_in_play && balls_in_play() <= 0) ? "no ball is in play" : NULL;
         for (int j = 0; !no && j < npm; j++)
-            if (j != i && running(&pms[j])) { static char o[120]; snprintf(o, sizeof o, "%s is running", pms[j].name); no = o; }
+            if (j != i && running(&pms[j])) { static char o[120]; snprintf(o, sizeof o, "%s is running", pms[j].blk_key[0] ? pms[j].blk_key : pms[j].name); no = o; }
         if (!no && game_busy_for(m)) { static char g[120]; snprintf(g, sizeof g, "the game's %s is running", game_busy()); no = g; }
-        if (no) { snprintf(s, sizeof s, "not started: %s", no); blk_bot_log(t, m->name, s); continue; }
+        if (no) { snprintf(s, sizeof s, "not started: %s", no); blk_bot_log(t, m->blk_key, s); continue; }
         m->pending = "trigger file"; m->pending_log = 0;
         lg("\"%s\" start raised: the bot's file", m->name);
     }

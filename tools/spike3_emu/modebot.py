@@ -47,7 +47,7 @@ class Rig(C.Rig):
         self.dump = os.path.join(self.dir, "dump")
         self.dump = self.dump if os.path.isdir(self.dump) else self.dir
         self.mode_dir = os.path.join(self.dir, "connectivity.up", "dump")
-        self.total = len(self.where["trough"])
+        self.count = C.Count(len(self.where["trough"]))
         self.asked = 0
 
     def now(self):
@@ -69,8 +69,7 @@ class Rig(C.Rig):
     def balls(self):
         home = sum(self._made(nb) for nb in self.where["trough"])
         lane = bool(self.where["shooter"]) and self._made(self.where["shooter"])
-        self.total = max(self.total, home + lane)
-        return self.total - home - lane, lane
+        return self.count.out(home + lane, time.monotonic()), lane
 
     def find(self, name):
         got = shotmap.place([name], {}, set(self.table)).get(name)

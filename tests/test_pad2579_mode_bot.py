@@ -269,3 +269,26 @@ def test_the_big_lebowskis_box_brings_the_mode_runtime():
     assert len(wants) > 8
     for w in wants:
         assert any(w == h or w.startswith(h + "/") for h in has), w
+
+
+def test_a_ball_seen_by_two_switches_at_once_is_one_ball():
+    c = BB.C.Count()
+    assert c.out(6, 0.0) == 0 and c.out(5, 1.0) == 1
+    assert c.out(7, 2.0) == 0 and c.out(7, 2.4) == 0        # it rolls into the trough
+    assert c.out(6, 2.5) == 0
+    assert c.out(7, 3.0) == 0 and c.out(7, 4.1) == 0 and c.out(6, 5.0) == 1     # there really are seven
+
+
+def test_a_game_still_coming_up_is_waited_for(monkeypatch, capsys):
+    clock = {"t": 0.0}
+    monkeypatch.setattr(BB.C.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(BB.C.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+    tries = []
+
+    def make():
+        tries.append(1)
+        if len(tries) < 5:
+            raise OSError("no board")
+        raise ValueError("found it")
+    assert BB.C.main(make) == 2 and len(tries) == 5
+    assert json.loads(capsys.readouterr().out)["fatal"] == "found it"

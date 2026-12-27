@@ -38,6 +38,7 @@ import time
 LOG_RE = re.compile(r"^\s*(\d+) \[(.*?)\] ((?:START|END|not started).*)$")
 GAME_RE = re.compile(r"^\s*\d+ \[mode\] game: in_game (?:\d+ -> )?(\d+)")
 SLUG_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+BOOT_S = 60.0                   # real seconds: a game that is still coming up gets its board
 BEAT_S = 0.4                    # real seconds between two {"now": ...}
 LOG_EVERY_S = 0.1               # real seconds between looks at the mode log
 FLY_S = (0.6, 1.1)              # game: from the flip to the shot's switch
@@ -157,6 +158,28 @@ class Rig:
 
     def close(self):
         """Lets go of everything."""
+
+
+class Count:
+    """The balls a machine has, told from its trough's and its lane's switches. A ball rolling from one switch to the
+    next makes both for a moment: only a count that stays is believed."""
+
+    STAYS_S = 1.0                   # real
+
+    def __init__(self, n=0):
+        self.n, self.more = n, None
+
+    def out(self, home, real):
+        """The balls that are not at home, with ``home`` of them there."""
+        if home <= self.n:
+            self.more = None
+        elif not self.n:
+            self.n = home
+        elif self.more is None:
+            self.more = real
+        elif real - self.more >= self.STAYS_S:
+            self.n, self.more = home, None
+        return max(0, self.n - home)
 
 
 class Bot:
@@ -335,11 +358,19 @@ def main(make):
             out.write(json.dumps(d) + "\n")
             out.flush()
 
-    try:
-        rig, log = make()
-    except (OSError, ValueError, KeyError) as e:
-        say({"fatal": "The game is not running." if isinstance(e, OSError) else str(e)})
-        return 2
+    until = time.monotonic() + BOOT_S
+    while True:
+        try:
+            rig, log = make()
+            break
+        except (OSError, KeyError) as e:                # its board, or the list of its switches, not there yet
+            if time.monotonic() >= until:
+                say({"fatal": "The game is not running." if isinstance(e, OSError) else str(e)})
+                return 2
+            time.sleep(0.5)
+        except ValueError as e:
+            say({"fatal": str(e)})
+            return 2
 
     def over(*_a):
         raise SystemExit(0)

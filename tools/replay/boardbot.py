@@ -117,7 +117,7 @@ class Ap:
         self.c = ctl()
         if not self.c.up():
             raise OSError("no game")
-        self.trough, self.total = set(), 0
+        self.trough, self.count = set(), C.Count()
         until = time.monotonic() + self.BOOT_S      # its input is open long before the game writes its switches
         while not self._booted() and time.monotonic() < until:
             if not self.c.up():
@@ -144,8 +144,7 @@ class Ap:
     def balls(self):
         on = self.c.active()
         home, lane = len(on & self.trough), self.c.shooter in on
-        self.total = max(self.total, home + lane)
-        return self.total - home - lane, lane
+        return self.count.out(home + lane, time.monotonic()), lane
 
     def switch(self, n, on):
         self._ask("sw", n, 1 if on else 0)

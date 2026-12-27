@@ -2,6 +2,8 @@
 and hold (tools/padvm/padrules.h), driven through the Spike 1 host with its settings page.  Needs gcc: Linux CI runs it;
 on Windows those tests skip (run them in WSL)."""
 import os
+import shutil
+import time
 
 import pytest
 
@@ -116,3 +118,81 @@ def test_the_hours_reach_the_machine_s_data():
     assert PR.quiet_values({}, port)[0] == 0
     pin = TS.store("s1m").load_port("transformers_pin-1_0_18")
     assert PR.quiet_values({"quiet_hours": "on"}, pin)[0] == 0
+
+
+# ------------------------------------------------------------------ Alice's Adventures in Wonderland (Dutch Pinball)
+
+
+def _alice():
+    from pinball_decryptor.plugins.dp import alice
+    return alice._mk()
+
+
+START = b"#!/bin/sh\ncd /opt\n./pinterface >> log 2>&1\nsleep 1\n./pinterface >> log 2>&1\n"
+
+
+def test_alice_is_offered_it_in_this_computers_time_zone():
+    got = TS.quiet_volume("dp", "AAIW")
+    assert got == TS.checker().QUIET_PERCENT + (50,) and TS.quiet_zoned("dp", "AAIW")
+    opt = [o for o in TO.offered(TS.checker(), TS.form("dp", "AAIW"), {}, False, "padrules", got, True)
+           if o["key"] == "quiet_hours"]
+    assert "this computer's time zone" in opt[0]["does"] and "online" in opt[0]["does"]
+    assert not TS.quiet_zoned("s1m", "GOT_LE-1_37")
+
+
+def test_the_alice_library_checks_the_clock():
+    """The host has to ask by itself: the engine does not do it from pr_tick."""
+    with open(_alice().HOST_C, encoding="utf-8") as f:
+        assert "    pr_tick();\n    pq_tick();\n" in f.read().replace("\r\n", "\n")
+
+
+def test_alices_start_script_takes_the_zone_and_gives_it_back():
+    MK = _alice()
+    tz = "PAD5PADD4,M3.2.0/2,M11.1.0/2"
+    new = MK.run_sh(START, tz=tz)
+    assert new.count(b"TZ='%s' LD_PRELOAD=/opt/pad_rules.so ./pinterface >>" % tz.encode()) == 2
+    assert MK.run_sh(new, tz=tz) == new
+    assert MK.run_sh(new, modes=False) == START
+    assert MK.run_sh(new) == MK.run_sh(START) and b"TZ=" not in MK.run_sh(START)
+
+
+def test_alice_gets_a_zone_only_with_quiet_hours(tmp_path):
+    from pinball_decryptor.core import clock_zone
+    MK = _alice()
+    examples = os.path.join(os.path.dirname(MK.__file__), "examples", "AAIW")
+    for name in os.listdir(examples):
+        shutil.copy(os.path.join(examples, name), tmp_path)
+    (tmp_path / "title.cfg").write_text("game = AAIW\n", encoding="utf-8")
+    assert MK.zone(str(tmp_path)) == ""
+    (tmp_path / "title.cfg").write_text("game = AAIW\nquiet_hours = 22:00 08:00 40\n", encoding="utf-8")
+    assert MK.zone(str(tmp_path)) == clock_zone.posix_zone()
+
+
+def test_a_time_zone_as_a_machine_reads_it():
+    from pinball_decryptor.core import clock_zone as Z
+    us = Z.rule(300, (11, 1, 0, 2, 0), (3, 2, 0, 2, 0))
+    assert us == "PAD5PADD4,M3.2.0/2,M11.1.0/2"
+    cases = {
+        us: ((1767250800, 2), (1783000800, 10)),                     # 2026-01-01 07:00Z -> 02h, 2026-07-02 14:00Z -> 10h
+        Z.rule(-60, (10, 5, 0, 3, 0), (3, 5, 0, 2, 0)): ((1767265200, 12), (1783000800, 16)),
+        Z.rule(-330): ((1767250800, 12), (1783000800, 19)),          # India: a half hour, no change
+        Z.rule(-600, (4, 1, 0, 3, 0), (10, 1, 0, 2, 0)): ((1767265200, 22), (1783000800, 0)),    # Sydney: summer in January
+    }
+    for line in cases:
+        assert Z.RULE.fullmatch(line), line
+    assert Z.rule(-330) == "PAD-5:30"
+    assert Z.RULE.fullmatch(Z.posix_zone())
+    for bad in ("PAD5'; reboot '", "PAD5 x", ""):
+        assert not Z.RULE.fullmatch(bad)
+    if not hasattr(time, "tzset"):                                    # Windows' Python has no TZ: the lines alone
+        return
+    was = os.environ.get("TZ")
+    try:
+        for line, times in cases.items():
+            os.environ["TZ"] = line
+            time.tzset()
+            for at, hour in times:
+                assert time.localtime(at).tm_hour == hour, (line, at)
+    finally:
+        os.environ.pop("TZ") if was is None else os.environ.__setitem__("TZ", was)
+        time.tzset()

@@ -1,4 +1,5 @@
-"""PAD-2545 screenshots: Quiet hours in Play options on Stern Spike 1, Chicago Gaming and Pedretti.
+"""PAD-2545 screenshots: Quiet hours in Play options on Stern Spike 1, Chicago Gaming, Pedretti and
+Alice's Adventures in Wonderland.
 
     python scripts/shot_pad2545.py <repo> <out dir> [--prefix before|after] [--only <name>]
 
@@ -14,8 +15,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shot_pad2450 as base  # noqa: E402
 
 GAMES = {"quiet-spike1": ("stern", "s1m", "titleopts"), "quiet-cgc": ("cgc", "cgm", "titleopts"),
-         "quiet-pedretti": ("pedretti", "pgm", "titleopts"), "quiet-page-spike1": ("stern", "s1m", "pagemenu")}
-QUIET = {"s1m": "22:00 08:00 20", "cgm": "22:00 08:00 40", "pgm": "22:00 08:00 40"}
+         "quiet-pedretti": ("pedretti", "pgm", "titleopts"), "quiet-page-spike1": ("stern", "s1m", "pagemenu"),
+         "quiet-alice": ("dp", "dpm", "titleopts")}
+QUIET = {"s1m": "22:00 08:00 20", "cgm": "22:00 08:00 40", "pgm": "22:00 08:00 40", "dpm": "22:00 08:00 40"}
 
 
 def main():

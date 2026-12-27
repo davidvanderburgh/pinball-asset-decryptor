@@ -58,7 +58,8 @@ class TitleTab(TabService):
                 # parity: no page on pinHeck (its own board draws the screen)
                 has = maker == "jjp" or machine_page.has_page(engine)
                 got = {"options": title_options.offered(MJ, title_store.form(maker, label), cfg, has, engine,
-                                                         title_store.quiet_volume(maker, label)),
+                                                         title_store.quiet_volume(maker, label),
+                                                         title_store.quiet_zoned(maker, label)),
                        "has_page": has, "until_card": machine_page.until_card(engine), "modes": len(staged_modes.staged(
                            SM, label, examples=title_store.cap(maker) in staged_modes.PACKS_EXAMPLES))}
                 for o in got["options"]:                    # a build with no mode in it carries only these

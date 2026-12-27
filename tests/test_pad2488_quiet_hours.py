@@ -107,8 +107,8 @@ def test_every_title_has_a_volume_or_a_reason():
             continue
         top, stock, night = v
         assert 1 <= night <= stock <= top <= MJ.QUIET_VOLUME_TOP, label
-    # its own board plays the sounds (pinHeck); no settings page (Alice in Wonderland)
-    assert set(without) <= {"dominos", "jetsons", "rob_zombie", "AAIW", "Avatar", "HarryPotter", "Sonic"}, without
+    # its own board plays the sounds (pinHeck)
+    assert set(without) <= {"dominos", "jetsons", "rob_zombie", "Avatar", "HarryPotter", "Sonic"}, without
 
 
 def test_the_table_agrees_with_the_pb_ports():

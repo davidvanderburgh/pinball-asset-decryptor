@@ -1104,7 +1104,7 @@ QUIET_VOLUME = {
     "AFM": QUIET_PERCENT, "CC": QUIET_PERCENT, "CC117": QUIET_PERCENT, "MB": QUIET_PERCENT, "MM": QUIET_PERCENT,
     "PF102": QUIET_PERCENT, "PF104": QUIET_PERCENT, "FH2": (100, 10), "TOTAN": QUIET_PERCENT,
     # Dutch Pinball
-    "big_lebowski": (100, 15),
+    "big_lebowski": (100, 15), "AAIW": QUIET_PERCENT,
     # Spooky
     "alice_cooper": (20, 5), "rick_and_morty": (20, 3),
     "beetlejuice": (11, 8), "evil_dead": (20, 10), "halloween_78": (20, 4), "legends_of_tera": (20, 10),
@@ -1162,6 +1162,14 @@ def quiet_volume(port):
     if got is None or (port or {}).get("can_run_modes") is False:
         return None
     return got[0], got[1], max(1, got[1] // 2)
+
+
+#: the games whose card has no time zone: their hours go on with the zone of the computer that makes the update
+QUIET_ZONED = ("AAIW",)
+
+
+def quiet_zoned(port):
+    return (port or {}).get("game") in QUIET_ZONED
 
 
 # ---- PAD-2137: online co-op counts (PAD-1479's mode-file lines) ----------------------------------------------------

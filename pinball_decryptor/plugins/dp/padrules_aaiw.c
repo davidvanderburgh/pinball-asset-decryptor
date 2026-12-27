@@ -8,9 +8,9 @@
  * adds up the program's whole code first and does nothing when the sum is not the one it knows.
  *
  * The game runs each of its own rules as a thread that sleeps between steps, and its parts (lamps, coils, sounds) take a
- * lock of their own.  The rules run the same way: one thread of ours.  Only two calls are taken from the game:
- * SDL_RenderPresent, to draw the mode's panel on the game's own drawing thread, and Mix_VolumeChunk, to play a mode's
- * sounds as loud as the game plays its own.
+ * lock of their own.  The rules run the same way: one thread of ours.  Four calls are taken from the game:
+ * SDL_RenderPresent, to draw the mode's panel on the game's own drawing thread, Mix_VolumeChunk, to play a mode's
+ * sounds as loud as the game plays its own, and for quiet hours Mix_OpenAudio and ftdi_write_data (the board).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -232,7 +232,21 @@ static void prh_say(const char *l)
     aw_log(line);
 }
 
+/* Quiet hours (PAD-2545): the card has no time zone and takes the time from the internet, so the zone comes with the
+ * start line (TZ=, mkaaiwmodes.py run_sh). */
+#define PR_HOST_QUIET
+static int prh_clock(int *hh, int *mm)
+{
+    time_t now = time(0);
+    struct tm t;
+    if (!localtime_r(&now, &t)) return 0;
+    *hh = t.tm_hour; *mm = t.tm_min;
+    return t.tm_year + 1900;
+}
+static void prh_quiet_edge(int on) { (void)on; }             /* the board's writes and the sound read PQ.on themselves */
+
 #include "padrules.h"
+#include "padquiet_sdl.h"
 
 /* ------------------------------------------------------------------ the modes' data -- */
 
@@ -428,6 +442,68 @@ __attribute__((visibility("default"))) void SDL_RenderPresent(void *r)
     if (next) next(r);
 }
 
+/* ------------------------------------------------------------------ quiet hours -- */
+
+__attribute__((visibility("default"))) int Mix_OpenAudio(int freq, uint16_t format, int channels, int chunk)
+{
+    static int (*next)(int, uint16_t, int, int);
+    int r;
+    if (!next) *(void **)&next = dlsym(RTLD_NEXT, "Mix_OpenAudio");
+    r = next ? next(freq, format, channels, chunk) : -1;
+    if (!r) pq_mix_opened();
+    return r;
+}
+
+/* The coil's number on the board, by its place in the program; -1 before the program has made it. */
+static int aw_driver(int which)
+{
+    static const uint32_t at[2] = { AAIW_QUIET_COILS };
+    const uint8_t *coil = *(uint8_t *const volatile *)(void *)AW_AT(at[which]);
+    return coil ? *(const int32_t *)(const void *)(coil + 0x20) : -1;
+}
+
+/* Everything the game tells the board comes through here, as 32-bit words, high byte first.  A write starts with a
+ * header: bit 31, how many words follow (bits 20-30), the part of the board (16-19), the first address (0-15).  Driver n
+ * is two words of part 3 at 0x400 + 2n, and bit 9 of the first switches it on: in quiet hours the knocker's and the
+ * shaker's is taken out, whichever part of the game asked for it. */
+__attribute__((visibility("default"))) int ftdi_write_data(void *ctx, const unsigned char *buf, int size)
+{
+    static int (*next)(void *, const unsigned char *, int);
+    static uint32_t left, part, addr;    /* the game holds a lock of its own around its writes */
+    unsigned char *mine = 0;
+    int i, r;
+    if (!next) *(void **)&next = dlsym(RTLD_NEXT, "ftdi_write_data");
+    if (!next) return -1;
+    for (i = 0; i + 4 <= size; i += 4) {
+        uint32_t w = (uint32_t)buf[i] << 24 | (uint32_t)buf[i + 1] << 16 | (uint32_t)buf[i + 2] << 8 | buf[i + 3];
+        if (!left) {
+            if (w >> 31 && w != 0x801F1122u) {               /* not the pattern that wakes the board */
+                left = w >> 20 & 0x7ff; part = w >> 16 & 15; addr = w & 0xffff;
+            }
+            continue;
+        }
+        if (PQ.on && part == 3 && addr >= 0x400 && !(addr & 1) && w & 0x200) {
+            int n = (int)(addr - 0x400) / 2, k;
+            for (k = 0; k < 2; k++) {
+                if (n != aw_driver(k) || !pq_hold(k)) continue;
+                if (!mine && (mine = malloc((size_t)size))) memcpy(mine, buf, (size_t)size);
+                if (mine) mine[i + 2] &= 0xfd;
+            }
+        }
+#ifdef AW_TRACE
+        if (part == 3 && addr >= 0x400 && !(addr & 1) && w & 0x200) {
+            char line[80];
+            snprintf(line, sizeof line, "driver %d on%s", (int)(addr - 0x400) / 2, mine && !(mine[i + 2] & 2) ? " HELD" : "");
+            aw_log(line);
+        }
+#endif
+        left--; addr++;
+    }
+    r = next(ctx, mine ? mine : buf, size);
+    free(mine);
+    return r;
+}
+
 /* ------------------------------------------------------------------ one tick -- */
 
 static uint8_t aw_sw_was[AW_NSW];
@@ -482,6 +558,7 @@ static void aw_tick(void)
         PR_SAY("%d custom modes ready in the game program (Dutch Pinball)", aw_data->count);
 #ifdef AW_TRACE
         aw_dump();
+        PR_SAY("quiet hours %d: knocker driver %d, shaker driver %d", aw_data->quiet, aw_driver(0), aw_driver(1));
 #endif
     }
     last = t;
@@ -523,6 +600,7 @@ static void aw_tick(void)
         aw_sw_was[n] = (uint8_t)c;
     }
     pr_tick();
+    pq_tick();
     aw_screen();
     aw_lamps();
 }

@@ -62,6 +62,8 @@ static void (*p_glBlendEquation)(unsigned);
 static void (*p_glBlendEquationSeparate)(unsigned,unsigned);
 static void (*p_glGenTextures)(int,unsigned*);
 static void (*p_glDeleteTextures)(int,const unsigned*);
+static unsigned char (*p_glIsTexture)(unsigned);           /* PAD-2547 */
+static unsigned char (*p_glIsBuffer)(unsigned);
 static void (*p_glBindTexture)(unsigned,unsigned);
 static void (*p_glActiveTexture)(unsigned);
 static void (*p_glTexImage2D)(unsigned,int,int,int,int,int,unsigned,unsigned,const void*);
@@ -131,7 +133,7 @@ static void load_gl(void)
     LOAD(glGetString); LOAD(glViewport); LOAD(glScissor); LOAD(glClearColor);
     LOAD(glClear); LOAD(glEnable); LOAD(glDisable); LOAD(glBlendFunc);
     LOAD(glBlendFuncSeparate); LOAD(glBlendEquation); LOAD(glBlendEquationSeparate);
-    LOAD(glGenTextures); LOAD(glDeleteTextures); LOAD(glBindTexture);
+    LOAD(glGenTextures); LOAD(glDeleteTextures); LOAD(glIsTexture); LOAD(glIsBuffer); LOAD(glBindTexture);
     LOAD(glActiveTexture); LOAD(glTexImage2D); LOAD(glTexSubImage2D);
     LOAD(glCompressedTexImage2D); LOAD(glCompressedTexSubImage2D);
     LOAD(glTexParameteri);
@@ -3570,6 +3572,11 @@ static void win_pump(void)
                     if (press) pause_toggle();
                     break;
                 }
+                /* PAD-2547: F8 takes the game back ten seconds (padrewind.c) */
+                if (sym == 0xffc5) {
+                    if (press && swshm) swshm->rw_key++;
+                    break;
+                }
                 /* the boot menu's buttons first: they do not depend on the
                  * title's table, and a key with no binds[] row must still
                  * reach them (the `break` below) */
@@ -4228,14 +4235,239 @@ static unsigned jbpp(unsigned fmt, unsigned type)
     return 0;
 }
 
+/* PIXELS AND VERTICES ARE COUNTED, NOT COPIED (PAD-2547). A rewind mark keeps
+ * what an object was by copying its journal record, a few hundred bytes; the
+ * content behind it is shared until somebody writes INTO it (jb_own). */
+#define JB_HDR 16
+static unsigned char *jb_new(size_t n)
+{
+    unsigned char *p = malloc(n + JB_HDR);
+    if (!p) return 0;
+    *(int *)p = 1;
+    return p + JB_HDR;
+}
+static void jb_free(void *q)
+{
+    unsigned char *p = q;
+    if (p && --*(int *)(p - JB_HDR) == 0) free(p - JB_HDR);
+}
+static void jb_ref(void *q) { if (q) ++*(int *)((unsigned char *)q - JB_HDR); }
+static int jb_own(unsigned char **q, size_t n)
+{
+    unsigned char *c;
+    if (*(int *)(*q - JB_HDR) == 1) return 1;
+    c = jb_new(n);
+    if (!c) return 0;
+    memcpy(c, *q, n);
+    jb_free(*q);
+    *q = c;
+    return 1;
+}
+
+/* ---- REWIND'S UNDO LOG (PAD-2547; the other half is padrewind.c). ---------
+ *
+ * The game goes back ten seconds as the same process, so it goes on believing
+ * the GL world is the one it had then. Rebuilding that world from the journal,
+ * as a loaded save state does, takes seconds and blinks; ten seconds of play
+ * change only a few hundred objects out of thousands. So from each MARK on, the
+ * first change to an object keeps what it was (ju_touch, from jgl_note, before
+ * the change), and an undo puts just those back, newest mark to oldest.
+ *
+ * The host's own objects mostly survive to be put back as they were: deletes
+ * are deferred (the graveyards) and GEN of a used name leaves the old object
+ * standing. Only one the graveyard has already dropped is made again. What a
+ * draw into a framebuffer put in a texture is not in the log; the game draws
+ * those every frame. */
+enum { JK_TEX, JK_BUF, JK_VAO, JK_FBO, JK_OBJ, JK_UNI, JK_N };
+static const unsigned ju_max[JK_N] = { MAXNAME, MAXNAME, 1024, 256, MAXNAME, MAXPROG };
+struct jobjrec { unsigned char kind; unsigned type; struct jprog prog; };
+static const size_t ju_size[JK_N] = { sizeof(struct jtex), sizeof(struct jbuf),
+    sizeof(struct jvao), sizeof(struct jfbo), sizeof(struct jobjrec),
+    sizeof juni_v[0] };
+struct ju_host {                /* dispatch's own notes on the object         */
+    unsigned obj, texd;
+    unsigned short mfv, yw, yh, on, backed, abuf, ftex;
+    unsigned char stored, scaled, elem, quad;
+    int dw, dh;
+};
+struct jpre {
+    unsigned char kind, gen, mod;   /* gen: made anew in this stretch. mod: its */
+    unsigned name;                  /* content was written before that          */
+    struct ju_host h;
+    void *img;
+};
+struct jworld {                 /* everything there is only one of            */
+    struct jglob view, scis, ccol, blend, beq, tgt;
+    unsigned char cap[sizeof jcap], unit_have[16], prog_have;
+    unsigned unit_tex[16], unit, tex, vao, abuf, fbo, prog, dtex;
+};
+struct jmark { unsigned id; struct jpre *p; int n, cap; struct jworld w; };
+#define JU_MARKS 48
+static struct jmark ju_mark[JU_MARKS];
+static int ju_n, ju_quiet;
+static unsigned ju_epoch = 1, ju_stamp[JK_N][MAXNAME], ju_idx[JK_N][MAXNAME];
+static void jtex_reset(struct jtex *t);
+static void jbuf_reset(struct jbuf *b);
+
+static void ju_host_get(int kind, unsigned i, struct ju_host *h)
+{
+    memset(h, 0, sizeof *h);
+    switch (kind) {
+    case JK_TEX:
+        h->obj = map_tex[i]; h->texd = texd_obj[i]; h->mfv = min_filter_val[i];
+        h->yw = yuv_alloc_w[i]; h->yh = yuv_alloc_h[i];
+        h->stored = tex_stored[i]; h->scaled = tex_scaled[i];
+        h->dw = d2t_w[i]; h->dh = d2t_h[i];
+        break;
+    case JK_BUF: h->obj = map_buf[i]; h->quad = buf_quad[i]; break;
+    case JK_VAO:
+        h->obj = map_vao[i]; h->on = vao_on[i]; h->backed = vao_backed[i];
+        h->elem = vao_elem[i]; h->abuf = vao_abuf[i];
+        break;
+    case JK_FBO: h->obj = map_fbo[i]; h->ftex = fbo_tex[i]; break;
+    case JK_OBJ: h->obj = map_obj[i]; break;
+    }
+}
+
+static void ju_host_put(int kind, unsigned i, const struct ju_host *h)
+{
+    switch (kind) {
+    case JK_TEX:
+        map_tex[i] = h->obj; texd_obj[i] = h->texd; min_filter_val[i] = h->mfv;
+        yuv_alloc_w[i] = h->yw; yuv_alloc_h[i] = h->yh;
+        tex_stored[i] = h->stored; tex_scaled[i] = h->scaled;
+        d2t_w[i] = h->dw; d2t_h[i] = h->dh;
+        break;
+    case JK_BUF: map_buf[i] = h->obj; buf_quad[i] = h->quad; break;
+    case JK_VAO:
+        map_vao[i] = h->obj; vao_on[i] = h->on; vao_backed[i] = h->backed;
+        vao_elem[i] = h->elem; vao_abuf[i] = h->abuf;
+        break;
+    case JK_FBO: map_fbo[i] = h->obj; fbo_tex[i] = h->ftex; break;
+    case JK_OBJ: map_obj[i] = h->obj; break;
+    }
+}
+
+static void ju_free_img(struct jpre *e)
+{
+    if (!e->img) return;
+    if (e->kind == JK_TEX) jtex_reset(e->img);
+    else if (e->kind == JK_BUF) jbuf_reset(e->img);
+    free(e->img); e->img = 0;
+}
+
+static void ju_free_mark(struct jmark *m)
+{
+    int i;
+    for (i = 0; i < m->n; i++) ju_free_img(&m->p[i]);
+    free(m->p); m->p = 0; m->n = m->cap = 0;
+}
+
+static void ju_drop_all(void)
+{
+    while (ju_n) ju_free_mark(&ju_mark[--ju_n]);
+    ju_epoch++;
+}
+
+/* Object `name` is about to change: keep what it is, once per mark. */
+static void ju_touch(int kind, unsigned name, int gen, int mod)
+{
+    struct jmark *m; struct jpre *e; int i;
+    if (!ju_n || ju_quiet || name >= ju_max[kind]) return;
+    m = &ju_mark[ju_n - 1];
+    if (ju_stamp[kind][name] != ju_epoch) {
+        if (m->n == m->cap) {
+            int c = m->cap ? m->cap * 2 : 256;
+            struct jpre *q = realloc(m->p, sizeof *q * (size_t)c);
+            if (!q) return;
+            m->p = q; m->cap = c;
+        }
+        e = &m->p[m->n];
+        memset(e, 0, sizeof *e);
+        e->kind = (unsigned char)kind; e->name = name;
+        e->img = malloc(ju_size[kind]);
+        if (!e->img) return;
+        ju_host_get(kind, name, &e->h);
+        switch (kind) {
+        case JK_TEX: {
+            struct jtex *t = e->img;
+            *t = jtex[name];
+            for (i = 0; i < JLEVELS; i++) jb_ref(t->lv[i].data);
+            for (i = 0; i < t->over_n; i++) jb_ref(t->over[i]);
+            break;
+        }
+        case JK_BUF: *(struct jbuf *)e->img = jbuf[name]; jb_ref(jbuf[name].data); break;
+        case JK_VAO: *(struct jvao *)e->img = jvao[name]; break;
+        case JK_FBO: *(struct jfbo *)e->img = jfbo[name]; break;
+        case JK_UNI: memcpy(e->img, juni_v[name], sizeof juni_v[0]); break;
+        case JK_OBJ: {
+            struct jobjrec *o = e->img;
+            memset(o, 0, sizeof *o);
+            o->kind = jobj_kind[name]; o->type = jshader_type[name];
+            if (name < MAXPROG) o->prog = jprog[name];
+            break;
+        }
+        }
+        ju_stamp[kind][name] = ju_epoch;
+        ju_idx[kind][name] = (unsigned)m->n++;
+    }
+    e = &m->p[ju_idx[kind][name]];
+    if (gen) e->gen = 1;
+    else if (mod && !e->gen) e->mod = 1;
+}
+
+/* Which object this command changes. */
+static void ju_note(unsigned op, const unsigned char *pl, unsigned len)
+{
+    const unsigned *u = (const unsigned *)pl;
+    (void)len;
+    switch (op) {
+    case PADGL_GENTEX:   ju_touch(JK_TEX, u[0], 1, 0); break;
+    case PADGL_DELTEX:   ju_touch(JK_TEX, u[0], 0, 0); break;
+    case PADGL_TEXPARAM: if (jcur_tex) ju_touch(JK_TEX, jcur_tex, 0, 0); break;
+    case PADGL_TEXIMAGE: case PADGL_TEXSUBIMAGE: case PADGL_TEXCOMPRESSED:
+    case PADGL_TEXCOMPRESSEDSUB: case PADGL_TEXDIRECT:
+        if (jcur_tex) ju_touch(JK_TEX, jcur_tex, 0, 1);
+        break;
+    case PADGL_GENBUF:   ju_touch(JK_BUF, u[0], 1, 0); break;
+    case PADGL_DELBUF:   ju_touch(JK_BUF, u[0], 0, 0); break;
+    case PADGL_BUFDATA: case PADGL_BUFSUBDATA: {
+        unsigned n = u[0] == 0x8892u ? jcur_abuf
+                   : u[0] == 0x8893u && jcur_vao < 1024 ? jvao[jcur_vao].elem : 0;
+        if (n) ju_touch(JK_BUF, n, 0, 1);
+        break;
+    }
+    case PADGL_BINDBUF:
+        if (u[0] == 0x8893u) ju_touch(JK_VAO, jcur_vao, 0, 1);
+        break;
+    case PADGL_GENVAO:   ju_touch(JK_VAO, u[0], 1, 0); break;
+    case PADGL_VERTEXATTRIB: case PADGL_ENABLEATTRIB: case PADGL_DISABLEATTRIB:
+        ju_touch(JK_VAO, jcur_vao, 0, 1);
+        break;
+    case PADGL_GENFBO:   if (u[0]) ju_touch(JK_FBO, u[0], 1, 0); break;
+    case PADGL_FBOTEX:
+        if (jcur_fbo) ju_touch(JK_FBO, jcur_fbo, 0, 1);
+        break;
+    case PADGL_CREATESHADER: case PADGL_CREATEPROGRAM:
+        ju_touch(JK_OBJ, u[0], 1, 0);
+        ju_touch(JK_UNI, u[0], 1, 0);
+        break;
+    case PADGL_ATTACHSHADER: case PADGL_BINDATTRIBLOC: case PADGL_LINKPROGRAM:
+        ju_touch(JK_OBJ, u[0], 0, 1);
+        break;
+    case PADGL_UNIFORM:  ju_touch(JK_UNI, u[0], 0, 1); break;
+    default: break;
+    }
+}
+
 static void jtex_reset(struct jtex *t)
 {
     int i;
-    for (i = 0; i < JLEVELS; i++) free(t->lv[i].data);
-    for (i = 0; i < t->over_n; i++) free(t->over[i]);
+    for (i = 0; i < JLEVELS; i++) jb_free(t->lv[i].data);
+    for (i = 0; i < t->over_n; i++) jb_free(t->over[i]);
     memset(t, 0, sizeof *t);
 }
-static void jbuf_reset(struct jbuf *b) { free(b->data); memset(b, 0, sizeof *b); }
+static void jbuf_reset(struct jbuf *b) { jb_free(b->data); memset(b, 0, sizeof *b); }
 
 static void jtex_param_set(struct jtex *t, unsigned pn, unsigned v)
 {
@@ -4257,12 +4489,16 @@ static void jtex_param_set(struct jtex *t, unsigned pn, unsigned v)
  * CLAMP_TO_EDGE replaced the GL_REPEAT the game relied on). */
 static void jgl_force_param(unsigned name, unsigned pn, unsigned v)
 {
-    if (name && name < MAXNAME) jtex_param_set(&jtex[name], pn, v);
+    if (ju_quiet) return;                                    /* PAD-2547 */
+    if (name && name < MAXNAME) { ju_touch(JK_TEX, name, 0, 0);
+                                  jtex_param_set(&jtex[name], pn, v); }
 }
 
 static void jgl_note(unsigned op, const unsigned char *pl, unsigned len)
 {
     const unsigned *u = (const unsigned *)pl;
+    if (ju_quiet) return;       /* an undo's own commands: already in here */
+    if (ju_n) ju_note(op, pl, len);                          /* PAD-2547 */
     switch (op) {
     case PADGL_VIEWPORT:
         if (len <= 16) { jg_view.have = 1; jg_view.op = op; jg_view.len = len;
@@ -4320,18 +4556,18 @@ static void jgl_note(unsigned op, const unsigned char *pl, unsigned len)
         t = &jtex[jcur_tex]; t->exists = 1;
         if (t->isvid) break;             /* a video texture stays one       */
         L = &t->lv[lvl];
-        free(L->data); memset(L, 0, sizeof *L);
+        jb_free(L->data); memset(L, 0, sizeof *L);
         /* n <= len - 28, never len >= 28 + n: the sum wraps for a corrupt
          * count near UINT_MAX and the guard would pass (same below). */
         if (n && n <= len - 28) {
-            L->data = malloc(n);
+            L->data = jb_new(n);
             if (L->data) { memcpy(L->data, pl + 28, n); L->len = n; }
         }
         memcpy(L->meta, u, 28);
         L->have = 1;
         /* A fresh base image invalidates the fallback subimages (in
          * practice they only ever target the level being replaced). */
-        for (i = 0; i < t->over_n; i++) free(t->over[i]);
+        for (i = 0; i < t->over_n; i++) jb_free(t->over[i]);
         t->over_n = 0; t->over_lost = 0;
         break;
     }
@@ -4356,12 +4592,13 @@ static void jgl_note(unsigned op, const unsigned char *pl, unsigned len)
              * but a corrupt journal can disagree and this row loop is the
              * one heap WRITE in the parse path */
             && (unsigned long)dw * dh * db <= L->len) {
+            if (!jb_own(&L->data, L->len)) break;
             for (r = 0; r < h; r++)
                 memcpy(L->data + ((unsigned long)(y + r) * dw + x) * db,
                        pl + 32 + (unsigned long)r * w * sb,
                        (unsigned long)w * sb);
         } else if (t->over_n < JOVER) {
-            unsigned char *c = malloc(len);
+            unsigned char *c = jb_new(len);
             if (c) { memcpy(c, pl, len);
                      t->over[t->over_n] = c;
                      t->over_len[t->over_n] = len;
@@ -4383,7 +4620,7 @@ static void jgl_note(unsigned op, const unsigned char *pl, unsigned len)
         t = &jtex[jcur_tex];
         if (t->isvid) break;
         if (t->over_n < JOVER) {
-            unsigned char *c = malloc(len);
+            unsigned char *c = jb_new(len);
             if (c) { memcpy(c, pl, len);
                      t->over[t->over_n] = c;
                      t->over_len[t->over_n] = len;
@@ -4404,8 +4641,8 @@ static void jgl_note(unsigned op, const unsigned char *pl, unsigned len)
         t = &jtex[jcur_tex]; t->exists = 1;
         if (t->isvid) break;
         L = &t->lv[lvl];
-        free(L->data); memset(L, 0, sizeof *L);
-        L->data = malloc(len);
+        jb_free(L->data); memset(L, 0, sizeof *L);
+        L->data = jb_new(len);
         if (L->data) { memcpy(L->data, pl, len); L->len = len;
                        L->have = 1; L->compressed = 1; }
         break;
@@ -4417,10 +4654,10 @@ static void jgl_note(unsigned op, const unsigned char *pl, unsigned len)
         if (!t->isvid) {
             t->isvid = 1;      /* frames re-stream; drop any stored pixels  */
             for (i = 0; i < JLEVELS; i++) {
-                free(t->lv[i].data);
+                jb_free(t->lv[i].data);
                 memset(&t->lv[i], 0, sizeof t->lv[i]);
             }
-            for (i = 0; i < t->over_n; i++) free(t->over[i]);
+            for (i = 0; i < t->over_n; i++) jb_free(t->over[i]);
             t->over_n = 0;
         }
         /* Keep the LAST ring-referencing header.  Serialized, it makes a
@@ -4452,16 +4689,18 @@ static void jgl_note(unsigned op, const unsigned char *pl, unsigned len)
                                               * size must not become a 4 GB
                                               * shadow allocation */
             b->exists = 1;
-            free(b->data); b->data = 0;
+            jb_free(b->data); b->data = 0;
             b->usage = u[1]; b->size = u[2];
             if (u[2] && u[2] <= len - 12) {
-                b->data = malloc(u[2]);
+                b->data = jb_new(u[2]);
                 if (b->data) memcpy(b->data, pl + 12, u[2]);
             }
         } else {
             if (!b->exists || u[1] > b->size || u[2] > b->size - u[1]
                 || u[2] > len - 12) break;
-            if (!b->data) { b->data = calloc(1, b->size); if (!b->data) break; }
+            if (!b->data) { b->data = jb_new(b->size); if (!b->data) break;
+                           memset(b->data, 0, b->size); }
+            if (!jb_own(&b->data, b->size)) break;
             memcpy(b->data + u[1], pl + 12, u[2]);
         }
         break;
@@ -4559,6 +4798,164 @@ static void jput(FILE *f, unsigned op, const void *a, unsigned alen,
     if (pad) fwrite(zpad, 1, pad, f);
 }
 
+static unsigned long jemit_buf(FILE *f, unsigned i, int gen)
+{
+    unsigned long bbytes = 0;
+    unsigned m[3];
+    m[0] = i;
+    if (gen) jput(f, PADGL_GENBUF, m, 4, 0, 0);
+    if (jbuf[i].size) {
+        m[0] = 0x8892u; m[1] = i;
+        jput(f, PADGL_BINDBUF, m, 8, 0, 0);
+        m[0] = 0x8892u; m[1] = jbuf[i].usage; m[2] = jbuf[i].size;
+        jput(f, PADGL_BUFDATA, m, 12, jbuf[i].data,
+             jbuf[i].data ? jbuf[i].size : 0);
+        if (jbuf[i].data) bbytes += jbuf[i].size;
+    }
+    return bbytes;
+}
+
+/* gen: 1 made anew, 0 the object stands and its content is to be written again,
+ * -1 only its parameters are. */
+static unsigned long jemit_tex(FILE *f, unsigned i, int gen)
+{
+    unsigned long tbytes = 0; unsigned k;
+    struct jtex *t = &jtex[i];
+    unsigned m[2];
+    m[0] = i;
+    if (gen > 0) jput(f, PADGL_GENTEX, m, 4, 0, 0);
+    m[0] = 0x0DE1u; m[1] = i;
+    jput(f, PADGL_BINDTEX, m, 8, 0, 0);
+    /* MIN_FILTER FIRST, before any level upload.  dispatch's
+     * TEXIMAGE case forces completeness defaults (incl. CLAMP
+     * wraps) when a level 0 arrives with no MIN_FILTER on record;
+     * live, a game-set MIN_FILTER arriving before the upload
+     * suppresses that.  The journal records the forced values too
+     * (jgl_force_param), so whichever way the live session got its
+     * MIN_FILTER, replaying it first reproduces the suppression
+     * and the remaining params then land exactly as live. */
+    for (k = 0; k < t->par_n; k++)
+        if (t->par_pn[k] == 0x2801u) {
+            unsigned q[3];
+            q[0] = 0x0DE1u; q[1] = t->par_pn[k]; q[2] = t->par_v[k];
+            jput(f, PADGL_TEXPARAM, q, 12, 0, 0);
+            break;
+        }
+    if (!t->isvid && gen >= 0) {
+        for (k = 0; k < JLEVELS; k++) {
+            struct jlevel *L = &t->lv[k];
+            if (!L->have) continue;
+            if (L->compressed) {
+                jput(f, PADGL_TEXCOMPRESSED, L->data, L->len, 0, 0);
+                tbytes += L->len;
+            } else {
+                unsigned mm[7];
+                memcpy(mm, L->meta, 28);
+                if (!L->data) mm[6] = 0;   /* honest: no pixels held */
+                jput(f, PADGL_TEXIMAGE, mm, 28, L->data,
+                     L->data ? mm[6] : 0);
+                tbytes += L->data ? mm[6] : 0;
+            }
+        }
+        for (k = 0; k < t->over_n; k++)
+            jput(f, t->over_op[k] ? t->over_op[k] : PADGL_TEXSUBIMAGE,
+                 t->over[k], t->over_len[k], 0, 0);
+    }
+    for (k = 0; k < t->par_n; k++) {
+        unsigned q[3];
+        q[0] = 0x0DE1u; q[1] = t->par_pn[k]; q[2] = t->par_v[k];
+        jput(f, PADGL_TEXPARAM, q, 12, 0, 0);
+    }
+    if (t->isvid && t->vd_have && gen >= 0)
+        jput(f, PADGL_TEXDIRECT, t->vdh, 24, 0, 0);
+    return tbytes;
+}
+
+static void jemit_vao(FILE *f, unsigned i, int gen)
+{
+    struct jvao *v = &jvao[i];
+    unsigned m[2], k;
+    if (gen && i && v->exists) { m[0] = i; jput(f, PADGL_GENVAO, m, 4, 0, 0); }
+    m[0] = i; jput(f, PADGL_BINDVAO, m, 4, 0, 0);
+    for (k = 0; k < 16; k++) {
+        struct jvattr *a = &v->at[k];
+        /* An attribute whose buffer this journal does not hold is left
+         * unspecified AND unenabled: the draw guard then lets the draw
+         * through with the attribute disabled (a constant), instead of
+         * skipping every draw of the VAO forever. */
+        if (!a->have || !a->buf || a->buf >= MAXNAME
+            || !jbuf[a->buf].exists) continue;
+        m[0] = 0x8892u; m[1] = a->buf;
+        jput(f, PADGL_BINDBUF, m, 8, 0, 0);
+        jput(f, PADGL_VERTEXATTRIB, a->pl, 24, 0, 0);
+        if (a->on) jput(f, PADGL_ENABLEATTRIB, &a->pl[0], 4, 0, 0);
+    }
+    if (v->elem && v->elem < MAXNAME && jbuf[v->elem].exists) {
+        m[0] = 0x8893u; m[1] = v->elem;
+        jput(f, PADGL_BINDBUF, m, 8, 0, 0);
+    }
+}
+
+static void jemit_fbo(FILE *f, unsigned i, int gen)
+{
+    unsigned m[2]; int s;
+    m[0] = i; if (gen) jput(f, PADGL_GENFBO, m, 4, 0, 0);
+    m[0] = 0x8D40u; m[1] = i;
+    jput(f, PADGL_BINDFBO, m, 8, 0, 0);
+    for (s = 0; s < 4; s++)
+        if (jfbo[i].have[s])
+            jput(f, PADGL_FBOTEX, jfbo[i].pl[s], 20, 0, 0);
+}
+
+static void jemit_uni(FILE *f, unsigned i)
+{
+    unsigned m[1], k; int any = 0;
+    if (jobj_kind[i] != 2 || !jprog[i].linked) return;
+    for (k = 0; k < MAXUNI; k++) if (juni_v[i][k].have) { any = 1; break; }
+    if (!any) return;
+    m[0] = i; jput(f, PADGL_USEPROGRAM, m, 4, 0, 0);
+    for (k = 0; k < MAXUNI; k++)
+        if (juni_v[i][k].have)
+            jput(f, PADGL_UNIFORM, juni_v[i][k].pl, juni_v[i][k].len, 0, 0);
+}
+
+/* The global tail: everything there is only one of. */
+static void jemit_tail(FILE *f)
+{
+    unsigned i;
+    if (jg_view.have)  jput(f, jg_view.op,  jg_view.pl,  jg_view.len,  0, 0);
+    if (jg_scis.have)  jput(f, jg_scis.op,  jg_scis.pl,  jg_scis.len,  0, 0);
+    if (jg_ccol.have)  jput(f, jg_ccol.op,  jg_ccol.pl,  jg_ccol.len,  0, 0);
+    if (jg_blend.have) jput(f, jg_blend.op, jg_blend.pl, jg_blend.len, 0, 0);
+    if (jg_beq.have)   jput(f, jg_beq.op,   jg_beq.pl,   jg_beq.len,   0, 0);
+    if (jg_tgt.have)   jput(f, jg_tgt.op,   jg_tgt.pl,   jg_tgt.len,   0, 0);
+    for (i = 0; i < 24; i++)
+        if (jcap[i].used) {
+            unsigned m[1]; m[0] = jcap[i].cap;
+            jput(f, jcap[i].on ? PADGL_ENABLE : PADGL_DISABLE, m, 4, 0, 0);
+        }
+    for (i = 0; i < 16; i++)
+        if (junit_have[i]) {
+            unsigned m[2];
+            m[0] = 0x84C0u + i;
+            jput(f, PADGL_ACTIVETEX, m, 4, 0, 0);
+            m[0] = 0x0DE1u; m[1] = junit_tex[i];
+            jput(f, PADGL_BINDTEX, m, 8, 0, 0);
+        }
+    {
+        unsigned m[2];
+        m[0] = 0x84C0u + jcur_unit;
+        jput(f, PADGL_ACTIVETEX, m, 4, 0, 0);
+        if (jcur_prog_have) { m[0] = jcur_prog;
+                              jput(f, PADGL_USEPROGRAM, m, 4, 0, 0); }
+        m[0] = jcur_vao; jput(f, PADGL_BINDVAO, m, 4, 0, 0);
+        m[0] = 0x8892u; m[1] = jcur_abuf;
+        jput(f, PADGL_BINDBUF, m, 8, 0, 0);
+        m[0] = 0x8D40u; m[1] = jcur_fbo;
+        jput(f, PADGL_BINDFBO, m, 8, 0, 0);
+    }
+}
+
 /* Serialize the journal in dependency order: shaders, programs (whose
  * REGATTRIB/REGUNIFORM make VERTEXATTRIB tokens and UNIFORM slots resolve),
  * buffers, textures, VAOs (rebinding each attribute's recorded buffer, which
@@ -4618,150 +5015,19 @@ static int jgl_serialize(const char *path)
         fprintf(stderr, "[padglhost] journal: %u programs named >= %u NOT "
                 "journaled\n", nphigh, MAXPROG);
     for (i = 1; i < MAXNAME; i++)
-        if (jbuf[i].exists) {
-            unsigned m[3];
-            m[0] = i;
-            jput(f, PADGL_GENBUF, m, 4, 0, 0);
-            if (jbuf[i].size) {
-                m[0] = 0x8892u; m[1] = i;
-                jput(f, PADGL_BINDBUF, m, 8, 0, 0);
-                m[0] = 0x8892u; m[1] = jbuf[i].usage; m[2] = jbuf[i].size;
-                jput(f, PADGL_BUFDATA, m, 12, jbuf[i].data,
-                     jbuf[i].data ? jbuf[i].size : 0);
-                if (jbuf[i].data) bbytes += jbuf[i].size;
-            }
-            nb++;
-        }
+        if (jbuf[i].exists) { bbytes += jemit_buf(f, i, 1); nb++; }
     for (i = 1; i < MAXNAME; i++)
-        if (jtex[i].exists) {
-            struct jtex *t = &jtex[i];
-            unsigned m[2];
-            m[0] = i;
-            jput(f, PADGL_GENTEX, m, 4, 0, 0);
-            m[0] = 0x0DE1u; m[1] = i;
-            jput(f, PADGL_BINDTEX, m, 8, 0, 0);
-            /* MIN_FILTER FIRST, before any level upload.  dispatch's
-             * TEXIMAGE case forces completeness defaults (incl. CLAMP
-             * wraps) when a level 0 arrives with no MIN_FILTER on record;
-             * live, a game-set MIN_FILTER arriving before the upload
-             * suppresses that.  The journal records the forced values too
-             * (jgl_force_param), so whichever way the live session got its
-             * MIN_FILTER, replaying it first reproduces the suppression
-             * and the remaining params then land exactly as live. */
-            for (k = 0; k < t->par_n; k++)
-                if (t->par_pn[k] == 0x2801u) {
-                    unsigned q[3];
-                    q[0] = 0x0DE1u; q[1] = t->par_pn[k]; q[2] = t->par_v[k];
-                    jput(f, PADGL_TEXPARAM, q, 12, 0, 0);
-                    break;
-                }
-            if (!t->isvid) {
-                for (k = 0; k < JLEVELS; k++) {
-                    struct jlevel *L = &t->lv[k];
-                    if (!L->have) continue;
-                    if (L->compressed) {
-                        jput(f, PADGL_TEXCOMPRESSED, L->data, L->len, 0, 0);
-                        tbytes += L->len;
-                    } else {
-                        unsigned mm[7];
-                        memcpy(mm, L->meta, 28);
-                        if (!L->data) mm[6] = 0;   /* honest: no pixels held */
-                        jput(f, PADGL_TEXIMAGE, mm, 28, L->data,
-                             L->data ? mm[6] : 0);
-                        tbytes += L->data ? mm[6] : 0;
-                    }
-                }
-                for (k = 0; k < t->over_n; k++)
-                    jput(f, t->over_op[k] ? t->over_op[k] : PADGL_TEXSUBIMAGE,
-                         t->over[k], t->over_len[k], 0, 0);
-            }
-            for (k = 0; k < t->par_n; k++) {
-                unsigned q[3];
-                q[0] = 0x0DE1u; q[1] = t->par_pn[k]; q[2] = t->par_v[k];
-                jput(f, PADGL_TEXPARAM, q, 12, 0, 0);
-            }
-            if (t->isvid && t->vd_have)
-                jput(f, PADGL_TEXDIRECT, t->vdh, 24, 0, 0);
-            nt++;
-        }
+        if (jtex[i].exists) { tbytes += jemit_tex(f, i, 1); nt++; }
     for (i = 0; i < 1024; i++) {
         struct jvao *v = &jvao[i];
-        unsigned m[2]; int any = v->exists || v->elem;
+        int any = v->exists || v->elem;
         for (k = 0; k < 16; k++) if (v->at[k].have) any = 1;
-        if (!any) continue;
-        if (i && v->exists) { m[0] = i; jput(f, PADGL_GENVAO, m, 4, 0, 0); }
-        m[0] = i; jput(f, PADGL_BINDVAO, m, 4, 0, 0);
-        for (k = 0; k < 16; k++) {
-            struct jvattr *a = &v->at[k];
-            /* An attribute whose buffer this journal does not hold is left
-             * unspecified AND unenabled: the draw guard then lets the draw
-             * through with the attribute disabled (a constant), instead of
-             * skipping every draw of the VAO forever. */
-            if (!a->have || !a->buf || a->buf >= MAXNAME
-                || !jbuf[a->buf].exists) continue;
-            m[0] = 0x8892u; m[1] = a->buf;
-            jput(f, PADGL_BINDBUF, m, 8, 0, 0);
-            jput(f, PADGL_VERTEXATTRIB, a->pl, 24, 0, 0);
-            if (a->on) jput(f, PADGL_ENABLEATTRIB, &a->pl[0], 4, 0, 0);
-        }
-        if (v->elem && v->elem < MAXNAME && jbuf[v->elem].exists) {
-            m[0] = 0x8893u; m[1] = v->elem;
-            jput(f, PADGL_BINDBUF, m, 8, 0, 0);
-        }
-        nv++;
+        if (any) { jemit_vao(f, i, 1); nv++; }
     }
     for (i = 1; i < 256; i++)
-        if (jfbo[i].exists) {
-            unsigned m[2]; int s;
-            m[0] = i; jput(f, PADGL_GENFBO, m, 4, 0, 0);
-            m[0] = 0x8D40u; m[1] = i;
-            jput(f, PADGL_BINDFBO, m, 8, 0, 0);
-            for (s = 0; s < 4; s++)
-                if (jfbo[i].have[s])
-                    jput(f, PADGL_FBOTEX, jfbo[i].pl[s], 20, 0, 0);
-            nf++;
-        }
-    for (i = 0; i < MAXPROG; i++) {
-        unsigned m[1]; int any = 0;
-        if (jobj_kind[i] != 2 || !jprog[i].linked) continue;
-        for (k = 0; k < MAXUNI; k++) if (juni_v[i][k].have) { any = 1; break; }
-        if (!any) continue;
-        m[0] = i; jput(f, PADGL_USEPROGRAM, m, 4, 0, 0);
-        for (k = 0; k < MAXUNI; k++)
-            if (juni_v[i][k].have)
-                jput(f, PADGL_UNIFORM, juni_v[i][k].pl, juni_v[i][k].len, 0, 0);
-    }
-    if (jg_view.have)  jput(f, jg_view.op,  jg_view.pl,  jg_view.len,  0, 0);
-    if (jg_scis.have)  jput(f, jg_scis.op,  jg_scis.pl,  jg_scis.len,  0, 0);
-    if (jg_ccol.have)  jput(f, jg_ccol.op,  jg_ccol.pl,  jg_ccol.len,  0, 0);
-    if (jg_blend.have) jput(f, jg_blend.op, jg_blend.pl, jg_blend.len, 0, 0);
-    if (jg_beq.have)   jput(f, jg_beq.op,   jg_beq.pl,   jg_beq.len,   0, 0);
-    if (jg_tgt.have)   jput(f, jg_tgt.op,   jg_tgt.pl,   jg_tgt.len,   0, 0);
-    for (i = 0; i < 24; i++)
-        if (jcap[i].used) {
-            unsigned m[1]; m[0] = jcap[i].cap;
-            jput(f, jcap[i].on ? PADGL_ENABLE : PADGL_DISABLE, m, 4, 0, 0);
-        }
-    for (i = 0; i < 16; i++)
-        if (junit_have[i]) {
-            unsigned m[2];
-            m[0] = 0x84C0u + i;
-            jput(f, PADGL_ACTIVETEX, m, 4, 0, 0);
-            m[0] = 0x0DE1u; m[1] = junit_tex[i];
-            jput(f, PADGL_BINDTEX, m, 8, 0, 0);
-        }
-    {
-        unsigned m[2];
-        m[0] = 0x84C0u + jcur_unit;
-        jput(f, PADGL_ACTIVETEX, m, 4, 0, 0);
-        if (jcur_prog_have) { m[0] = jcur_prog;
-                              jput(f, PADGL_USEPROGRAM, m, 4, 0, 0); }
-        m[0] = jcur_vao; jput(f, PADGL_BINDVAO, m, 4, 0, 0);
-        m[0] = 0x8892u; m[1] = jcur_abuf;
-        jput(f, PADGL_BINDBUF, m, 8, 0, 0);
-        m[0] = 0x8D40u; m[1] = jcur_fbo;
-        jput(f, PADGL_BINDFBO, m, 8, 0, 0);
-    }
+        if (jfbo[i].exists) { jemit_fbo(f, i, 1); nf++; }
+    for (i = 0; i < MAXPROG; i++) jemit_uni(f, i);
+    jemit_tail(f);
     i = ferror(f) ? 1u : 0u;
     fclose(f);
     fprintf(stderr, "[padglhost] GL world journal: %u tex (%.1f MB), %u buf "
@@ -4779,6 +5045,7 @@ static int jgl_serialize(const char *path)
 static void jgl_reset_world(void)
 {
     unsigned i;
+    ju_drop_all();              /* PAD-2547: the marks are of the old world */
     for (i = 0; i < GRAVE_N; i++)
         if (grave_buf_obj[i]) p_glDeleteBuffers(1, &grave_buf_obj[i]);
     for (i = 0; i < TGRAVE_N; i++)
@@ -5197,6 +5464,251 @@ static void gs_poll(int between)
         fprintf(stderr, "[padglhost] stream: %dx%d at %d fps to %s\n",
                 gs_w, gs_h, gs_fps, gs_fifo);
     }
+}
+
+/* ---- the rewind undo log's other half: marks, and the undo (PAD-2547) ---- */
+
+static void ju_world_get(struct jworld *w)
+{
+    w->view = jg_view; w->scis = jg_scis; w->ccol = jg_ccol;
+    w->blend = jg_blend; w->beq = jg_beq; w->tgt = jg_tgt;
+    memcpy(w->cap, jcap, sizeof jcap);
+    memcpy(w->unit_tex, junit_tex, sizeof junit_tex);
+    memcpy(w->unit_have, junit_have, sizeof junit_have);
+    w->unit = jcur_unit; w->tex = jcur_tex; w->vao = jcur_vao; w->abuf = jcur_abuf;
+    w->fbo = jcur_fbo; w->prog = jcur_prog; w->prog_have = jcur_prog_have;
+    w->dtex = cur_tex_unit_binding;
+}
+
+static void ju_world_put(const struct jworld *w)
+{
+    jg_view = w->view; jg_scis = w->scis; jg_ccol = w->ccol;
+    jg_blend = w->blend; jg_beq = w->beq; jg_tgt = w->tgt;
+    memcpy(jcap, w->cap, sizeof jcap);
+    memcpy(junit_tex, w->unit_tex, sizeof junit_tex);
+    memcpy(junit_have, w->unit_have, sizeof junit_have);
+    jcur_unit = w->unit; jcur_tex = w->tex; jcur_vao = w->vao; jcur_abuf = w->abuf;
+    jcur_fbo = w->fbo; jcur_prog = w->prog; jcur_prog_have = w->prog_have;
+}
+
+static void ju_take(unsigned id)
+{
+    struct jmark *m;
+    if (ju_n && id <= ju_mark[ju_n - 1].id) ju_drop_all();   /* a new game */
+    if (ju_n == JU_MARKS) {
+        ju_free_mark(&ju_mark[0]);
+        memmove(ju_mark, ju_mark + 1, sizeof ju_mark[0] * (JU_MARKS - 1));
+        ju_n--;
+    }
+    m = &ju_mark[ju_n++];
+    memset(m, 0, sizeof *m);
+    m->id = id;
+    ju_world_get(&m->w);
+    ju_epoch++;
+}
+
+/* Is host object `o` waiting in a graveyard? take: get it out of there. */
+static int ju_grave(int kind, unsigned o, int take)
+{
+    unsigned i, n = kind == JK_TEX ? TGRAVE_N : GRAVE_N;
+    unsigned *obj = kind == JK_TEX ? grave_tex_obj : grave_buf_obj;
+    int hit = 0;
+    for (i = 0; o && i < n; i++)
+        if (obj[i] == o) { hit = 1; if (take) obj[i] = 0; }
+    return hit;
+}
+
+/* Object back to what the pre-image says. Returns 1 when the host object is gone
+ * and has to be made again. */
+static int ju_put_back(struct jpre *e)
+{
+    unsigned i = e->name, want = e->h.obj, cur;
+    struct ju_host now; int again = 0, s;
+    ju_host_get(e->kind, i, &now);
+    cur = now.obj;
+    switch (e->kind) {
+    case JK_TEX:
+        if (want && want != cur && !p_glIsTexture(want)) again = 1;
+        if (cur && cur != want && !ju_grave(JK_TEX, cur, 0)) p_glDeleteTextures(1, &cur);
+        ju_grave(JK_TEX, want, 1);
+        jtex_reset(&jtex[i]); jtex[i] = *(struct jtex *)e->img;
+        break;
+    case JK_BUF:
+        if (want && want != cur && !p_glIsBuffer(want)) again = 1;
+        if (cur && cur != want && !ju_grave(JK_BUF, cur, 0)) p_glDeleteBuffers(1, &cur);
+        ju_grave(JK_BUF, want, 1);
+        jbuf_reset(&jbuf[i]); jbuf[i] = *(struct jbuf *)e->img;
+        break;
+    case JK_VAO:
+        if (cur && cur != want) p_glDeleteVertexArrays(1, &cur);
+        jvao[i] = *(struct jvao *)e->img;
+        break;
+    case JK_FBO: {
+        struct jfbo *o = e->img;
+        if (cur && cur != want) p_glDeleteFramebuffers(1, &cur);
+        else if (cur) {
+            p_glBindFramebuffer(0x8D40u, cur);
+            for (s = 0; s < 4; s++)
+                if (jfbo[i].have[s] && !o->have[s])
+                    p_glFramebufferTexture2D(0x8D40u, jfbo[i].pl[s][1],
+                                             jfbo[i].pl[s][2], 0, 0);
+        }
+        jfbo[i] = *o;
+        break;
+    }
+    case JK_OBJ: {
+        struct jobjrec *o = e->img;
+        jobj_kind[i] = o->kind; jshader_type[i] = o->type;
+        if (i < MAXPROG) jprog[i] = o->prog;
+        break;
+    }
+    case JK_UNI: memcpy(juni_v[i], e->img, sizeof juni_v[0]); break;
+    }
+    free(e->img); e->img = 0;             /* its blobs live on in the journal */
+    if (again) { memset(&e->h, 0, sizeof e->h); }
+    if (e->kind != JK_UNI) ju_host_put(e->kind, i, &e->h);
+    return again;
+}
+
+static int ju_undo(unsigned id)
+{
+    static unsigned char fbo_do[256], vao_do[1024];
+    struct { struct jpre *e; unsigned char gen, mod, again; } *l = 0;
+    int k, i, j, n = 0, cap = 0, again = 0, was = jgl_in_frame;
+    unsigned v; char *mem = 0; size_t mlen = 0, at = 0;
+    unsigned char now_cap[sizeof jcap]; FILE *f;
+    double t0 = now_s();
+    for (k = ju_n - 1; k >= 0 && ju_mark[k].id != id; k--) ;
+    if (k < 0) return 0;
+    f = open_memstream(&mem, &mlen);
+    if (!f) return 0;
+    /* One line per object: what it was at the mark (its OLDEST pre-image), and
+     * whether that very object's content was written since. */
+    ju_epoch++;
+    for (i = k; i < ju_n; i++)
+        for (j = 0; j < ju_mark[i].n; j++) {
+            struct jpre *e = &ju_mark[i].p[j]; unsigned x;
+            if (ju_stamp[e->kind][e->name] != ju_epoch) {
+                if (n == cap) {
+                    void *q = realloc(l, sizeof *l * (size_t)(cap = cap ? cap * 2 : 1024));
+                    if (!q) { free(l); fclose(f); free(mem); ju_epoch++; return 0; }
+                    l = q;
+                }
+                memset(&l[n], 0, sizeof *l);
+                l[n].e = e;
+                ju_stamp[e->kind][e->name] = ju_epoch;
+                ju_idx[e->kind][e->name] = (unsigned)n++;
+            }
+            x = ju_idx[e->kind][e->name];
+            if (!l[x].gen) l[x].mod |= e->mod;
+            l[x].gen |= e->gen;
+        }
+    ju_quiet = 1;
+    memset(fbo_do, 0, sizeof fbo_do); memset(vao_do, 0, sizeof vao_do);
+    p_glBindVertexArray(0);
+    for (i = 0; i < n; i++) {
+        struct jpre *e = l[i].e;
+        l[i].again = (unsigned char)ju_put_back(e);
+        again += l[i].again;
+        if (e->kind == JK_VAO) vao_do[e->name] = 1;
+        if (e->kind == JK_FBO) fbo_do[e->name] = 1;
+    }
+    /* A new object has to be hung where the old one was. */
+    if (again)
+        for (i = 0; i < n; i++) {
+            unsigned nm = l[i].e->name; int s;
+            if (!l[i].again) continue;
+            if (l[i].e->kind == JK_TEX) {
+                for (v = 1; v < 256; v++)
+                    for (s = 0; s < 4; s++)
+                        if (jfbo[v].have[s] && jfbo[v].pl[s][3] == nm) fbo_do[v] = 1;
+            } else
+                for (v = 0; v < 1024; v++) {
+                    if (jvao[v].elem == nm) vao_do[v] = 1;
+                    for (s = 0; s < 16; s++)
+                        if (jvao[v].at[s].have && jvao[v].at[s].buf == nm) vao_do[v] = 1;
+                }
+        }
+    memcpy(now_cap, jcap, sizeof jcap);
+    ju_world_put(&ju_mark[k].w);
+
+    p_glActiveTexture(0x84C0u);
+    for (i = 0; i < n; i++)
+        if (l[i].e->kind == JK_BUF && jbuf[l[i].e->name].exists
+            && (l[i].again || l[i].mod))
+            jemit_buf(f, l[i].e->name, l[i].again);
+    for (i = 0; i < n; i++)
+        if (l[i].e->kind == JK_TEX && jtex[l[i].e->name].exists
+            && map_tex[l[i].e->name] + l[i].again)
+            jemit_tex(f, l[i].e->name, l[i].again ? 1 : l[i].mod ? 0 : -1);
+    for (v = 0; v < 1024; v++) {
+        if (!vao_do[v] || (v && !map_vao[v])) continue;
+        p_glBindVertexArray(map_vao[v]);
+        for (i = 0; i < 16; i++) p_glDisableVertexAttribArray((unsigned)i);
+        p_glBindBuffer(0x8893u, 0);
+        vao_on[v] = vao_backed[v] = 0; vao_elem[v] = 0;
+        jemit_vao(f, v, 0);
+    }
+    for (v = 1; v < 256; v++)
+        if (fbo_do[v] && jfbo[v].exists && map_fbo[v]) jemit_fbo(f, v, 0);
+    for (i = 0; i < n; i++)
+        if (l[i].e->kind == JK_UNI) jemit_uni(f, l[i].e->name);
+    /* A switch nobody had touched at the mark was off. */
+    {
+        static unsigned char cp[sizeof jcap];
+        memcpy(cp, now_cap, sizeof cp);
+        for (i = 0; i < 24; i++) {
+            unsigned c[1]; int used, o;
+            memcpy(c, cp + (size_t)i * sizeof jcap[0], 4);
+            o = cp[(size_t)i * sizeof jcap[0] + 4];
+            used = cp[(size_t)i * sizeof jcap[0] + 5];
+            for (j = 0; j < 24; j++) if (jcap[j].used && jcap[j].cap == c[0]) used = 0;
+            if (used && o && c[0] != 0x0BD0u) jput(f, PADGL_DISABLE, c, 4, 0, 0);
+        }
+    }
+    if (!jg_tgt.have && cur_tgt) { v = 0; jput(f, PADGL_TARGET, &v, 4, 0, 0); }
+    jemit_tail(f);
+    fclose(f);
+    while (at + sizeof(padgl_cmd) <= mlen) {
+        padgl_cmd *c = (padgl_cmd *)(mem + at);
+        dispatch(c->op, (unsigned char *)(c + 1), c->len);
+        at += sizeof *c + ((c->len + 7u) & ~7u);
+    }
+    free(mem);
+    cur_tex_unit_binding = ju_mark[k].w.dtex;
+    ju_quiet = 0; jgl_in_frame = was;
+    while (ju_n > k + 1) ju_free_mark(&ju_mark[--ju_n]);
+    ju_free_mark(&ju_mark[k]);
+    ju_epoch++;
+    fprintf(stderr, "[padglhost] rewind: %d objects put back (%d made again, %.1f MB) "
+            "in %.0f ms\n", n, again, mlen / 1048576.0, (now_s() - t0) * 1000.0);
+    free(l);
+    return 1;
+}
+
+/* padrewind.c's requests, from the top of the ring loop. Returns 1 when the
+ * counters moved and have to be read again. */
+static int ju_poll(unsigned long long tail)
+{
+    int d = 0;
+    if (!hdr->rw_host) hdr->rw_host = 1;    /* a loaded save's header may not know */
+    if (hdr->rw_mark != hdr->rw_mark_ack && tail >= hdr->rw_mark_pos) {
+        ju_take(hdr->rw_mark);
+        __sync_synchronize();
+        hdr->rw_mark_ack = hdr->rw_mark;
+    }
+    while (d < ju_n && ju_mark[d].id < hdr->rw_oldest) ju_free_mark(&ju_mark[d++]);
+    if (d) { ju_n -= d; memmove(ju_mark, ju_mark + d, sizeof ju_mark[0] * (size_t)ju_n);
+             if (!ju_n) ju_epoch++; }
+    if (hdr->rw_undo == hdr->rw_undo_ack) return 0;
+    /* The game is frozen: whatever is left in the ring is of a time that is
+     * being undone, so it is dropped with it. */
+    hdr->rw_undo_ok = (unsigned)ju_undo(hdr->rw_undo_mark);
+    hdr->head = hdr->tail = hdr->rw_undo_head;
+    hdr->frame_seq = hdr->frame_ack = hdr->rw_undo_frame;
+    __sync_synchronize();
+    hdr->rw_undo_ack = hdr->rw_undo;
+    return 1;
 }
 
 /* The request files, polled beside the ring.  `idle` means the ring is
@@ -7448,6 +7960,8 @@ int main(int argc, char **argv)
         }
     }
 
+    hdr->rw_undo_ack = hdr->rw_undo; hdr->rw_mark_ack = hdr->rw_mark;
+    hdr->rw_host = 1;                                        /* PAD-2547 */
     hdr->host_ready = 1;
     fprintf(stderr, "[padglhost] ready, waiting for the game\n");
 
@@ -7458,6 +7972,8 @@ int main(int argc, char **argv)
         while (!stop_now) {
             padgl_cmd c;
             unsigned long long head = hdr->head, tail = hdr->tail;
+            __sync_synchronize();   /* a mark is set before the head past it */
+            if (ju_poll(tail)) continue;                     /* PAD-2547 */
             /* A PRODUCER THAT MOVED BACKWARD IS A RESTORED GUEST, NOT DATA
              * (item 13). head/tail are free-running counters, and a
              * save-state load brings back a guest whose memory holds the

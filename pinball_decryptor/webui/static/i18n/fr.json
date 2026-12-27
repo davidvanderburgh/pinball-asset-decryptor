@@ -16160,5 +16160,7 @@
 "This card's videos could not be read (see the log).": "Les vidéos de cette carte n'ont pas pu être lues (voir le journal).",
 "Unlock this card on the Extract tab to make its videos sharper too.": "Déverrouillez cette carte dans l'onglet Extraire pour rendre aussi ses vidéos plus nettes.",
 "this card's key is missing": "la clé de cette carte est manquante",
-"{}K needs a fast graphics card. If the game stutters, pick {}p on a Spike {} card or Off on a Spike {} card.": "{}K demande une carte graphique rapide. Si le jeu saccade, choisissez {}p pour une carte Spike {} ou Désactivé pour une carte Spike {}."
+"{}K needs a fast graphics card. If the game stutters, pick {}p on a Spike {} card or Off on a Spike {} card.": "{}K demande une carte graphique rapide. Si le jeu saccade, choisissez {}p pour une carte Spike {} ou Désactivé pour une carte Spike {}.",
+"Lets you take the game back {} seconds and try again. Press F{} or the playfield window's Rewind button, up to six times in a row. On by default. Untick it to save memory on a small PC. Takes effect at the next Start.": "Permet de ramener le jeu {} secondes en arrière et de réessayer. Appuyez sur F{} ou sur le bouton Rewind de la fenêtre du plateau, jusqu'à six fois de suite. Activé par défaut. Décochez-le pour économiser la mémoire sur un petit PC. Prend effet au prochain démarrage.",
+"Rewind": "Rembobiner"
 }

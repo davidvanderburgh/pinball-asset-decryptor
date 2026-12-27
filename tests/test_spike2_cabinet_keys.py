@@ -72,7 +72,8 @@ def test_the_python_offsets_follow_the_end_of_the_block(padsw):
     assert padsw.OFF_STOP_ACK == padsw.OFF_STOP_WANT + 12
     assert padsw.OFF_SPEED_REQ == padsw.OFF_STOP_ACK + 4       # PAD-484
     assert padsw.OFF_SPEED_NOW == padsw.OFF_SPEED_REQ + 4
-    assert padsw.SIZE == padsw.OFF_SPEED_NOW + 4
+    assert padsw.OFF_RW_ON == padsw.OFF_SPEED_NOW + 4          # PAD-2547
+    assert padsw.SIZE == padsw.OFF_RW_REQ + 4
     assert padsw.SIZE <= 4096
 
 
@@ -110,8 +111,8 @@ def test_the_shim_mirror_carries_the_fields(padsw):
     body = re.search(r"struct padsw_shm \{(.*?)\n\};", c, re.S).group(1)
     assert "unsigned char cab[8]; unsigned char scr_cab[8];" in body
     lines = body.rstrip().splitlines()
-    tail = lines[-1]                                # PAD-484's game speed is last now
-    assert "unsigned speed_req; unsigned speed_now;" in tail
+    assert any("unsigned speed_req; unsigned speed_now;" in ln for ln in lines)     # PAD-484's game speed
+    assert "rw_req;" in lines[-1]                   # PAD-2547's rewind is last now
     assert any("unsigned paused; unsigned paused_ms; unsigned pause_req;" in ln for ln in lines)
     assert any("unsigned stop_want; unsigned stop_gen; unsigned stop_n; unsigned stop_ack;" in ln
                for ln in lines)

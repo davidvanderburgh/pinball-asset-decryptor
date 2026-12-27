@@ -328,6 +328,13 @@ def forget_playfield_pos():
 
 
 #: The topper tooltip (a literal in the Tk panel's ``_build_source``).
+REWIND_TIP = (
+    "Lets you take the game back 10 seconds and try again. Press F8 or the "
+    "playfield window's Rewind button, up to six times in a row. On by "
+    "default. Untick it to save memory on a small PC. Takes effect at the "
+    "next Start.")
+
+
 LAUNCH_HOLD_TIP = (
     "For testing: a ball the game serves waits in the shooter lane until "
     "you plunge it (Plunge, the plunger key, or the launch button on a game "

@@ -439,7 +439,51 @@ class Feeder:
             return False
         was = self.seen.get(coil)
         self.seen[coil] = c
+        if coil in self.went_back:
+            # PAD-2547: the first look after a rewind. The count kept with the
+            # snapshot may be a hair NEWER than the snapshot itself, so only a
+            # count that is ahead of it is a fire still to be answered.
+            self.went_back.discard(coil)
+            return was is not None and c > was
         return was is not None and c != was
+
+    #: Coils not looked at since a rewind; a fresh set each time (go_back).
+    went_back = frozenset()
+
+    #: What the game going back takes back here too (PAD-2547) ...
+    REMEMBERED = ("van_attract", "van_game", "eject_from_full", "home_count",
+                  "van_stocked", "extra", "shape")
+    #: ... and the moments among it, all on the feeder's own clock.
+    MOMENTS = ("feed_at", "eject_at", "home_at", "last_feed", "over_at")
+
+    def remember(self, now):
+        """This feeder's memory, to be kept beside a snapshot of the game."""
+        kept = {k: getattr(self, k) for k in self.REMEMBERED + self.MOMENTS}
+        kept.update(now=now, seen=dict(self.seen), homebound=list(self.homebound))
+        return kept
+
+    def go_back(self, kept, now):
+        """The game was rewound: be the feeder that stood beside that snapshot.
+        `kept` is remember()'s answer from then, or None when this feeder had
+        not started yet. The feeder's clock never runs backwards, so the moments
+        move up to it. Whoever asked for the rewind is at the machine, so every
+        ball in play is theirs: none of them rolls home by itself."""
+        self.my_gen = self.last_claim = None    # the switch block went back too
+        self.human_at, self.pending, self.holding = now, [], False
+        self.over_stamp = ()
+        self.went_back = set()
+        if kept is None:
+            self.seen, self.homebound = {}, []
+            self.feed_at = self.eject_at = self.over_at = None
+            return
+        for k in self.REMEMBERED:
+            setattr(self, k, kept[k])
+        on = now - kept["now"]
+        for k in self.MOMENTS:
+            setattr(self, k, None if kept[k] is None else kept[k] + on)
+        self.seen = dict(kept["seen"])
+        self.went_back = set(self.seen)
+        self.homebound = [t + on for t in kept["homebound"]]
 
     def run_plan(self, m, plan, what):
         if plan.refused:
@@ -824,7 +868,15 @@ def main():
     # too: the coil is a COUNTER, so no pulse is missed either way - it only
     # answers the eject sooner in the game's time.
     gclock = padsw.GameClock(m)
+    # PAD-2547: a rewind takes the coil counters and the switches back; the
+    # memory of what was fed has to go with them, or the ball that is in play
+    # again is one this thinks it already sent home.
+    rewind = padsw.RewindWatch(
+        m, lambda: f.remember(gclock.now()),
+        lambda kept, _id: f.go_back(kept, gclock.now()))
     while True:
+        if rewind.step():
+            say("the game went back - the feeder with it")
         d = read_led()
         if d is None:
             # NOT YET AND GONE ARE DIFFERENT THINGS, and reading them as one

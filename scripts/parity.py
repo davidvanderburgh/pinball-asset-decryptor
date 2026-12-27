@@ -90,7 +90,7 @@ def _score_feed(mfr):
     """A machine's scores sent to the app's Network tab: a score_feed module
     in its plugin (Stern's goes through the mode runtime)."""
     if mfr.key == "stern":
-        return bool(mfr.capabilities.modes)
+        return bool(mfr.capabilities.modes or mfr.capabilities.spike1_modes)    # PAD-2575: Spike 1's, over USB serial
     from pinball_decryptor.plugins import proc_modes
     if mfr.key in proc_modes.MAKERS:            # American Pinball and Dutch Pinball share one
         return True

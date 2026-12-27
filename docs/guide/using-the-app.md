@@ -923,13 +923,13 @@ card image with every change since the extract, from every session.
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
-- **Player names** (Phone page, every machine with **Score feed**): type up to four on the phone before a game.
+- **Player names** (Phone page, every machine with **Score feed** but Stern Spike 1): type up to four on the phone before a game.
   The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
 - **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.
-- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming): after a high score, the phone page offers to take a photo.
+- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming and Stern Spike 1): after a high score, the phone page offers to take a photo.
   The machine shows it beside the initials and the score between games. Remove any photo under **Champion photos** on the Phone page.
 - **Where champion photos are kept:** on this computer only. The machine shows them while PAD is open and the phone page is on.
-- **League night** (Network tab, machines with **Score feed**) runs a night for 2 or more players.
+- **League night** (Network tab, machines with **Score feed** but Stern Spike 1) runs a night for 2 or more players.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
 - **League night formats:** match play for points, everyone plays everyone, best score on each machine, knockout and pin-golf.

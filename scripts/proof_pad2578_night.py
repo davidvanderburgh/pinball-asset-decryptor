@@ -70,6 +70,7 @@ def main():
     ap.add_argument("key"), ap.add_argument("old"), ap.add_argument("new"), ap.add_argument("work")
     ap.add_argument("--edit", default="")
     ap.add_argument("--era", default="")
+    ap.add_argument("--sidx", default="")               # a Stern card: the name of its index, as My machines reads it
     ap.add_argument("--keep-project", action="store_true")
     a = ap.parse_args()
     from pathlib import Path
@@ -104,7 +105,7 @@ def main():
     shellx_machines.MachinesMixin._machine_row = lambda self, m, f: dict(
         real(self, m, f), newer=ver.get("version") or "new", can_get=True, transfer=True)
     entry = {"id": "m1", "name": "Proof", "manufacturer": a.key, "added": "", "card": os.path.abspath(a.old),
-             "size": os.path.getsize(a.old), "print": "p", "sidx": "", "label": "Proof", "official": True,
+             "size": os.path.getsize(a.old), "print": "p", "sidx": a.sidx, "label": "Proof", "official": True,
              "address": "", "project": proj}
     before = (os.path.getsize(a.old), os.path.getmtime(a.old))
     with web_app(Path(work) / "app", mfr=a.key, settings={
@@ -152,6 +153,8 @@ def main():
     build, ws = ready["build"], ready["workspaces"][0]
     say("build is", VF.identify(mfr, build), os.path.getsize(build))
     back = os.path.join(work, "back")
+    if a.era:                                       # the night ended on the board the app was on
+        mfr.set_era(a.era)
     extract(mfr, build, back)
     def found(top):                                     # Dutch Pinball's top folder is the version: 1.00/ -> 1.02/
         for rel in (pick, "*/" + pick.split("/", 1)[-1]):

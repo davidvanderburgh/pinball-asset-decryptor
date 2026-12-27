@@ -1066,7 +1066,9 @@ class WritePipeline(_BasePipeline):
                 self.log("Music modes and sounds skipped: %s" % e, "warning")
             title_buttons.sync("spooky_modes", SM, label, self.assets_dir, log=self.log)   # PAD-2373
             try:                                            # PAD-2370: the spoken scores' and captions' words, as the Modes tab's build
-                mode_access.sync(SM.title_dir(label, seed=False), log=self.log, project=self.assets_dir, title=(SM, label))
+                mode_access.sync(SM.title_dir(label, seed=False), log=self.log, project=self.assets_dir, title=(SM, label),
+                                 progress=lambda n, of: self.progress(n, of, "Timing the captions' words…"),
+                                 cancel=lambda: self.cancelled)
             except Exception as e:                          # noqa: BLE001 - the rest still goes
                 self.log("The words for spoken scores and captions could not be made (%s)." % e, "warning")
             pm = SM.write_pad_modes(label, self.assets_dir)

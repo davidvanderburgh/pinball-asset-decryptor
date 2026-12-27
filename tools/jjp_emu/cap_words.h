@@ -7,7 +7,6 @@
  * out by their letters.  A line is broken over the screen whole, so no word moves as others come. */
 #ifndef PAD_CAP_WORDS_H
 #define PAD_CAP_WORDS_H
-#include <stdlib.h>
 #define CW_MAX 200                          /* words of a line with times; a longer one shows whole */
 
 static int cw_words(const char *s)
@@ -26,13 +25,14 @@ static int cw_times(const char *field, const char *words, unsigned *due)
     while (*p >= '0' && *p <= '9') p++;
     if (p == field) return 0;
     while (*p == ',') {
-        char *end;
-        unsigned long v;
-        if (p[1] < '0' || p[1] > '9' || n >= CW_MAX) return 0;
-        v = strtoul(p + 1, &end, 10);
-        if (v > 0x7fffffff || (n && v < due[n - 1])) return 0;
-        due[n++] = (unsigned)v;
-        p = end;
+        unsigned v = 0;                                    /* by hand: strtoul of a new glibc is not in the games' own */
+        if (*++p < '0' || *p > '9' || n >= CW_MAX) return 0;
+        for (; *p >= '0' && *p <= '9'; p++) {
+            if (v > 0x7ffffff) return 0;
+            v = v * 10 + (unsigned)(*p - '0');
+        }
+        if (n && v < due[n - 1]) return 0;
+        due[n++] = v;
     }
     return !*p && n == cw_words(words) ? n : 0;
 }

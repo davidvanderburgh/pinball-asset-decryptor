@@ -1365,7 +1365,7 @@ class ModifyPipeline(_BasePipeline):
             try:
                 if not self._detect_pck_directory(binary_wsl):
                     raise ValueError("this build of the game has no file list PAD can add to")
-                folder = staged_modes.pack_folder(CM, label, scratch, log=self._log, project=self.assets_dir)
+                folder = staged_modes.pack_folder(CM, label, scratch, log=self._log, project=self.assets_dir, **staged_modes.word_timing(self))
                 adds = CM.pack_adds(label, scratch, folder=folder)
                 what = staged_modes.carries(CM, label)
                 self._log("From the Modes tab, into this update: %s." % what, "success")
@@ -1398,7 +1398,7 @@ class ModifyPipeline(_BasePipeline):
         scratch = pad_temp.mkdtemp(prefix="pad_bof_modes_")
         try:
             CM.build(label, out, lambda m, lv="info": self._log("  " + m, lv),
-                     folder=staged_modes.pack_folder(CM, label, scratch, log=self._log, project=self.assets_dir))
+                     folder=staged_modes.pack_folder(CM, label, scratch, log=self._log, project=self.assets_dir, **staged_modes.word_timing(self)))
         except Exception as e:                          # noqa: BLE001 - the update itself is fine
             said = "Your custom modes were left out: %s" % e
             self._log(said, "warning")

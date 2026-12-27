@@ -344,6 +344,19 @@ def feed_names(card_path):
     return {"game": "%s %s" % (name, info["build"]), "port": "%s %s" % (info["key"], info["build"])}
 
 
+def card_build(card_path):
+    """PAD-2578: ``(game, version)`` of a Spike 1 card image by its own index ("primus", "1.03.0"), or by its file name
+    on Stern's first Spike 1 card, which has none; None for any other card."""
+    from . import formats
+    from . import machine_info as MI
+    parts = formats.parse_mbr_partitions(card_path)
+    # parity: dispatch, only a Spike 1 card is read here
+    if not (formats.is_spike1_card_parts(parts) or formats.is_spike1_early_parts(parts)):
+        return None
+    got = MI.parse_sidx(_index_name(card_path)) or MI.parse_sidx(os.path.splitext(os.path.basename(card_path))[0].replace(".", "_") + ".sidx")
+    return (got[0], ".".join(["%d" % got[1][0], "%02d" % got[1][1]] + ["%d" % n for n in got[1][2:]])) if got else None
+
+
 def _index_name(card_path):
     """The file name of the card's own ``/spk/index`` record, or ``""``."""
     from . import sidx as sidx_mod
@@ -577,12 +590,13 @@ def _what(cm):
     return "Custom modes" if modes else "Play options"
 
 
-def sync_words(card_path, assets_dir, log=None):
+def sync_words(card_path, assets_dir, log=None, progress=None, cancel=None):
     """PAD-2489: the project's words for the captions, put in the title's mode folder when its title.cfg asks for them."""
     from .. import mode_access, padrules_modes as RM
     found = RM.project_modes("s1m", card_path)
     if found:
-        mode_access.sync(found[1], log=log, project=assets_dir, title=(RM.maker("s1m"), found[0]))
+        mode_access.sync(found[1], log=log, project=assets_dir, title=(RM.maker("s1m"), found[0]), progress=progress,
+                         cancel=cancel)
 
 
 def plan(card_path, assets_dir):

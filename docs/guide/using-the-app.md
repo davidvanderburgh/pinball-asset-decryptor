@@ -69,10 +69,10 @@ The **?** in the top bar opens the tips for the tab you are on.
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
   with or without that box.
-- **Build updates overnight** (off by default, Stern Spike 2) gets a newer
+- **Build updates overnight** (off by default) gets a newer
   build ready while you sleep. Leave PAD open: between 1:00 and 6:00 it
-  downloads the new code, moves your changes onto it and builds the card.
-  Your own card stays as it is, and nothing goes to the machine until you
+  downloads the new code, moves your changes onto it and builds the new card
+  or update file. Your own file stays as it is, and nothing goes to the machine until you
   press **Use this build**.
 - **Get 1.17** shows on a machine when newer code is out. It downloads the
   new version from the maker into a folder you pick, and a stopped download

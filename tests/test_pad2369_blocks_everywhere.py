@@ -95,7 +95,7 @@ def test_the_light_shows_page_draws_jersey_jacks_lamps():
     label = next(lb for lb in CM.port_labels() if "GunsNRoses" in lb) if hasattr(CM, "port_labels") else "GunsNRoses-v03.03"
     tab._jjp_label = label
     pf = tab.jjp_blocks_playfield()
-    assert len(pf["inserts"]) > 300 and pf["why"].endswith("from the list.")
+    assert len([i for i in pf["inserts"] if not i.get("sw")]) > 300 and pf["why_lights"] == "The game's lights at their places."
 
 
 # ------------------------------------------------------------ Pinball Brothers

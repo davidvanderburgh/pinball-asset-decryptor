@@ -6,6 +6,7 @@ already holds; only the Script text and the playfield come from the app. Each ma
 catalogue (a block_modes module: JJP's, or the copy PB and Spooky extend).
 """
 
+from ..core import shot_places as SP
 from ..plugins.stern import mode_script as MS
 
 
@@ -31,8 +32,12 @@ def plain_playfield(why):
             "why": why, "inserts": []}
 
 
-def lamp_playfield(xy, why):
-    """PAD-2369: the Light shows page's field from a port's ``lamp_xy``: each lamp at its place, any colour; no
-    picture of the playfield."""
-    return dict(plain_playfield(why), inserts=[
-        {"name": n, "x": p[0], "y": p[1], "mono": False, "own": "", "shots": []} for n, p in sorted(xy.items())])
+def shot_playfield(port, own, why):
+    """PAD-2574: the Playfield page's field: the game's lamps and shots where core/shot_places.py has them, and the flippers
+    a picked shot's path starts from. *own*: title.cfg's ``shot_lamp`` lines; *why*: what to say when nothing is placed.
+    No picture of the playfield."""
+    got = SP.field(port, own)
+    if not got["inserts"]:
+        return plain_playfield(why)
+    return dict(plain_playfield(SP.why(got)), w=got["w"], h=got["h"], inserts=got["inserts"], aim=got["aim"],
+                why_lights=SP.why_lights(got))

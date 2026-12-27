@@ -1,0 +1,16 @@
+{
+ "from": "set by hand from its GI_*_FLIPPER lights",
+ "size": [300, 600],
+ "flippers": {
+  "left": {
+   "pivot": [104.0, 503.0],
+   "tip": [130.0, 519.9],
+   "up": [132.5, 490.9]
+  },
+  "right": {
+   "pivot": [201.0, 503.0],
+   "tip": [175.0, 519.9],
+   "up": [172.5, 490.9]
+  }
+ }
+}

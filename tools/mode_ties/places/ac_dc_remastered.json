@@ -1,0 +1,33 @@
+{
+ "from": "the card's device records (tools/spike3_emu/s3pf.py); measured on its drawing: left, lower_left, lower_right, right",
+ "size": [451, 998],
+ "flippers": {
+  "left": {
+   "pivot": [141.8, 813.1],
+   "tip": [183.5, 837.9],
+   "up": [185.7, 792.4]
+  },
+  "lower_left": {
+   "pivot": [154.7, 638.7],
+   "tip": [182.0, 655.7],
+   "up": [184.1, 625.6]
+  },
+  "lower_right": {
+   "pivot": [259.5, 638.7],
+   "tip": [232.4, 655.7],
+   "up": [230.3, 625.7]
+  },
+  "right": {
+   "pivot": [272.5, 813.1],
+   "tip": [230.9, 837.9],
+   "up": [228.7, 792.5]
+  }
+ },
+ "aim": {
+  "low_pf_captive_ball_opto": "lower_left",
+  "low_pf_l_loop": "lower_right",
+  "low_pf_left_tgt": "lower_right",
+  "low_pf_r_loop": "lower_left",
+  "low_pf_right_tgt": "lower_left"
+ }
+}

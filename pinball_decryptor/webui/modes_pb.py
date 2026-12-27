@@ -20,6 +20,7 @@ from ..core import mode_groups as MG   # PAD-2264
 from ..core import block_watch as BW   # PAD-2392
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
+from ..core import shot_places as SP
 from ..plugins.pb import custom_modes as PM
 from . import emulate_pb_core as pbc
 from ..plugins import mode_sounds as MSND, title_store
@@ -156,6 +157,7 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
         choices = PM.blocks_names(port, folder)
         choices["settings"] = PM.SM.setting_ids(PM.read_mode(self._pb_label, self._pb_file))   # PAD-2367
         choices["playfield_rpc"] = "modes.pb_blocks_playfield"   # PAD-2041
+        choices["field_shots"] = SP.placed(port, PM.read_title(self._pb_label).get("shot_lamp", ""))   # PAD-2574
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
         choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(PM.list_modes(self._pb_label), lambda m: m["name"])
@@ -329,12 +331,11 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
 
     @rpc
     def pb_blocks_playfield(self):
-        """PAD-2036: the Light shows page's playfield: the game's lamps at their places (the port's ``lamp_xy``, on the
-        editor's 300 x 600 picture), all of them RGB; no picture of the playfield."""
-        port = (PM.load_port(self._pb_label) or {}) if self._pb_label else {}
-        xy = port.get("lamp_xy") or {}
-        return MV.lamp_playfield(xy, "The game's lamps where they sit on the playfield, read from the game itself." if xy
-                                 else "This game's lamps have no places, so its light shows can't be drawn.")
+        """PAD-2036: the Playfield and Light shows pages' field: the game's lamps at their places (the port's ``lamp_xy``,
+        on the editor's 300 x 600 picture), all of them RGB. PAD-2574: with the shots they mark."""
+        label = self._pb_label
+        return MV.shot_playfield(PM.load_port(label) if label else None, PM.read_title(label).get("shot_lamp", "") if label else "",
+                                 "PAD doesn't know where this game's lights sit, so pick its shots from the list.")
 
     @rpc
     def pb_notes_save(self, text, fn=""):

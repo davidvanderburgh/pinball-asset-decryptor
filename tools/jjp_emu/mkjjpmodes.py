@@ -511,6 +511,7 @@ TITLE_KEYS = collections.OrderedDict([
     ("practice_title", "practice_text"), ("practice_normal", "practice_text"),
     # PAD-2164: an Inactivity Pauses Timers row: Off / On, On by default (MODES.md "Inactivity pauses timers")
     ("idle_pause", "idle_pause"),
+    ("quiet_hours", "quiet_hours"),               # PAD-2488
     # PAD-2138: colour-blind insert colours and spoken scores (MODES.md "Accessibility")
     ("colour_blind", "colour_blind"), ("spoken_scores", "spoken_scores"),
     # PAD-2136: the owner's photos, clips and text cards, a round of them in the game's attract
@@ -971,14 +972,15 @@ def speak_file(i):
 
 
 def access_on(mode_dir):
-    """Whether *mode_dir*'s title.cfg asks for the colour-blind colours or spoken scores (so a build with no modes still
-    goes)."""
+    """Whether *mode_dir*'s title.cfg asks for the colour-blind colours, spoken scores or quiet hours (so a build with
+    no modes still goes)."""
     p = os.path.join(mode_dir, "title.cfg")
     if not os.path.isfile(p):
         return False
     with open(p, encoding="utf-8", errors="replace") as f:
         t = {k: v for _n, k, v in parse_cfg(f.read())}
-    return bool(parse_colour_blind(t.get("colour_blind", ""))[1] or parse_spoken(t.get("spoken_scores", ""))[1])
+    return bool(parse_colour_blind(t.get("colour_blind", ""))[1] or parse_spoken(t.get("spoken_scores", ""))[1]
+                or quiet_on(t))
 
 
 def access_rows(title_cfg):
@@ -1074,6 +1076,85 @@ def idle_rows(title_cfg):
              "help": stock_help(IDLE_ROW[2], d)}]
 
 
+# ---- PAD-2488: quiet hours (Spike 2's, PAD-2339) ------------------------------------------------------------------
+# title.cfg `quiet_hours = on` or `<start> <end> [<volume>]` adds the row, Off by default. On, between the two times by
+# the machine's own clock the game plays no louder than <volume> (counted as the game's own volume setting counts) and
+# the knocker and shaker stay off. With no <volume> it is half of what the machine is set to. It needs no mode.
+QUIET_NAMES = ("Off", "On")
+#: the row (jjp_quiet.c, pad_modes.gd, padmodes_proc.py, PadModes.cs, pbmodes.h; word for word): key, label, help
+#: without its "<default> by default."
+QUIET_ROW = ("quiet", "Quiet Hours", "Lower volume at night, no knocker or shaker.")
+QUIET_HEADING = "QUIET HOURS"
+#: the hours `on` alone means (core/quiet_hours.py's too)
+QUIET_START, QUIET_END = "22:00", "08:00"
+QUIET_VOLUME_TOP = 100                               # no game's own volume setting counts higher
+#: game (the port's "game") -> the highest value of its own volume setting and what it ships at. A game that is not
+#: here is not offered quiet hours
+QUIET_VOLUME = {
+    # American Pinball
+    "bbq": (11, 5), "galactic_tank_force": (11, 5), "hot_wheels": (11, 5), "houdini": (11, 5),
+    "legends_of_valhalla": (11, 5), "oktoberfest": (11, 5),
+    # Dutch Pinball
+    "big_lebowski": (100, 15),
+    # Spooky
+    "alice_cooper": (20, 5), "rick_and_morty": (20, 3),
+    "beetlejuice": (11, 8), "evil_dead": (20, 10), "halloween_78": (20, 4), "legends_of_tera": (20, 10),
+    "scooby_doo": (11, 7), "texas_chainsaw": (20, 10), "ultraman": (20, 4),
+    # Barrels of Fun
+    "bonjovi": (20, 7), "dune": (20, 4), "winchester": (20, 7), "labyrinth": (16, 8),
+    # Pinball Brothers (tools/pb_modes/ports: "volume")
+    "abba": (31, 15), "alien": (62, 30), "predator": (31, 15), "queen": (31, 16),
+    # Jersey Jack (Master Volume; read live on Guns N' Roses 3.03, the same framework on every title)
+    "DialedIn": (50, 26), "EltonJohn": (50, 26), "Godfather": (50, 26), "GunsNRoses": (50, 26), "Hobbit": (50, 26),
+    "Pirates": (50, 26), "ToyStory": (50, 26), "WizardOfOz": (50, 26), "Wonka": (50, 26),
+}
+
+
+def _clock(text):
+    m = re.match(r"^(\d{1,2}):(\d{2})$", text)
+    return int(m.group(1)) * 60 + int(m.group(2)) if m and int(m.group(1)) < 24 and int(m.group(2)) < 60 else None
+
+
+def parse_quiet(v):
+    """title.cfg `quiet_hours = off | on | <start> <end> [<volume>]` -> (problem or None, None when off or (start, end,
+    volume)). The times are minutes after midnight; the volume is None for half of what the machine is set to."""
+    w = (v or "").strip().lower().split()
+    if w in ([], ["off"], ["no"]):
+        return None, None
+    if w in (["on"], ["yes"]):
+        return None, (_clock(QUIET_START), _clock(QUIET_END), None)
+    if len(w) not in (2, 3) or _clock(w[0]) is None or _clock(w[1]) is None:
+        return "must be on, off, or two times and a volume, like %s %s 5" % (QUIET_START, QUIET_END), None
+    if len(w) == 3 and not (w[2].isdigit() and int(w[2]) <= QUIET_VOLUME_TOP):
+        return "the volume must be a number from 0 to the game's own highest", None
+    return None, (_clock(w[0]), _clock(w[1]), int(w[2]) if len(w) == 3 else None)
+
+
+def quiet_on(title_cfg):
+    """Whether title.cfg asks for the Quiet Hours row."""
+    bad, got = parse_quiet(title_cfg.get("quiet_hours", ""))
+    return not bad and got is not None
+
+
+def quiet_rows(title_cfg):
+    """[{key, label, values, default, help}]: the Quiet Hours row when title.cfg asks for it (Off by default)."""
+    if not quiet_on(title_cfg):
+        return []
+    d = QUIET_NAMES[0]
+    return [{"key": QUIET_ROW[0], "label": QUIET_ROW[1], "values": list(QUIET_NAMES), "default": d,
+             "help": stock_help(QUIET_ROW[2], d)}]
+
+
+def quiet_volume(port):
+    """(highest, stock, night) of *port*'s game's own volume setting, or None for a game quiet hours are not on.
+    *night*: what the app starts the night volume at, half of the stock one."""
+    got = QUIET_VOLUME.get((port or {}).get("game") or "")
+    # parity: JJP's Avatar, Harry Potter and Sonic run no code of ours yet
+    if got is None or (port or {}).get("can_run_modes") is False:
+        return None
+    return got[0], got[1], max(1, got[1] // 2)
+
+
 # ---- PAD-2137: online co-op counts (PAD-1479's mode-file lines) ----------------------------------------------------
 ONLINE_WHEN = ("start", "shot", "won", "end")
 ONLINE_COUNT_MAX = 23
@@ -1149,6 +1230,8 @@ def check_value(kind, v, port=None):
         return None if ok or not (v or "").strip() else "must be %d to %d seconds" % PRACTICE_COUNT[:2]
     if kind == "idle_pause":                      # PAD-2164
         return None if (v or "").strip().lower() in ("on", "off", "yes", "no", "") else "must be on or off"
+    if kind == "quiet_hours":                     # PAD-2488
+        return parse_quiet(v)[0]
     if kind == "colour_blind":                      # PAD-2138
         return parse_colour_blind(v)[0]
     if kind == "spoken_scores":

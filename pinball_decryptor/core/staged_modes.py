@@ -37,7 +37,7 @@ _MODE_EXTS = (".mode", ".stock")
 #: rows (PAD-2019)
 # parity: the other makers' runtimes draw no attract items (plugins/jjp/maker_attract.py maker())
 TITLE_CFG = ("jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")
-_TITLE_KEYS = (b"attract_item", b"colour_blind", b"spoken_scores", b"stock_setting")
+_TITLE_KEYS = (b"attract_item", b"colour_blind", b"spoken_scores", b"quiet_hours", b"stock_setting")
 
 
 def capability(mfr):
@@ -124,9 +124,10 @@ def title_extras(mod, label):
             ("clip", "clip"), ("picture", "picture"), ("text", "text card"), ("", "item")) if counts[k])))
     access = [said for on, said in (
         (checker.parse_colour_blind(last.get("colour_blind", ""))[1], "color blind colors"),
-        (checker.parse_spoken(last.get("spoken_scores", ""))[1], "spoken scores")) if on]
+        (checker.parse_spoken(last.get("spoken_scores", ""))[1], "spoken scores"),
+        (checker.quiet_on(last), "quiet hours")) if on]
     if access and getattr(mod, "has_access", lambda _l: True)(label):
-        out.append(("access", " and ".join(access)))
+        out.append(("access", ", ".join(access[:-1]) + " and " * (len(access) > 1) + access[-1]))
     rows = {v.split("|")[0].strip() for k, v in lines if k == "stock_setting"}
     if rows and maker_attract.is_jjp(mod):               # parity: only the JJP runtime adds rows for the stock game
         out.append(("service", "%d changed setting%s" % (len(rows), "" if len(rows) == 1 else "s")))

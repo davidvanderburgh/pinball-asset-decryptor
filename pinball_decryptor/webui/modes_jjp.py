@@ -53,7 +53,7 @@ from ..plugins.jjp import machinestick as MS
 from ..plugins.jjp import mode_packs as MP
 from ..core import screen_layout as SL
 from . import emulate_jjp_core as jjpc
-from ..plugins import mode_sounds as MSND
+from ..plugins import mode_sounds as MSND, title_store
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
 from .modes_own import own   # PAD-2494
@@ -193,8 +193,9 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
               "card": card, "card_name": os.path.basename(card),
               "groups": [{"title": g, "keys": list(ks)} for g, ks in CM.FORM_GROUPS],
               "title_keys": list(CM.TITLE_FORM), "fields": self._jjp_fields()}
+        port = (CM.load_port(self._jjp_label) or {}) if self._jjp_label else {}
+        title_store.quiet_form(st, port)                    # PAD-2488
         if self._jjp_label:
-            port = CM.load_port(self._jjp_label) or {}
             title = next((t for t in titles if t["label"] == self._jjp_label), None)
             st["title"] = title
             st["can_run"] = bool(title and title["can_run"])

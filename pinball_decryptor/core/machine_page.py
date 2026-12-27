@@ -10,7 +10,7 @@ Gaming and Pedretti)."""
 LOUD = 12                                            # a music mode's loudness: -12 dB to +12 dB
 _ONE = "LEFT: NEXT   RIGHT: CHANGE   BOTH: SAVE"
 _TWO = ("LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE", "BOTH FLIPPERS: SAVE AND CLOSE")
-_SPOOKY = ("handicap", "difficulty", "coop", "comp", "idle", "saved", "practice")
+_SPOOKY = ("handicap", "difficulty", "coop", "comp", "idle", "quiet", "saved", "practice")
 
 # PAD-2513: no spoken scores there, so the insert colors are its one accessibility row
 _DOTS = {"order": ("handicap", "difficulty", "coop", "idle", "access"), "hint": ("L:NEXT R:CHANGE L+R:SAVE",),
@@ -22,7 +22,8 @@ LOOKS = {
     "unity": {"order": _SPOOKY + ("music", "access"), "hint": _TWO, "numbered": True},
     "proc": {"order": _SPOOKY + ("access", "music"), "hint": _TWO},
     "godot": {"order": _SPOOKY + ("access", "music"), "hint": (_ONE,)},
-    "freewpc": {"order": ("handicap", "difficulty", "coop", "saved", "comp", "idle", "music", "practice", "access"),
+    "freewpc": {"order": ("handicap", "difficulty", "coop", "saved", "comp", "idle", "quiet", "music", "practice",
+                          "access"),
                 "hint": (_ONE,), "choices": 7, "loud_practice": True, "plus_zero": True},
     # PAD-2450, PAD-2519: the file with the operator's values is on the game card, so writing the card again starts
     # them over. Pedretti's update goes on from a USB drive and leaves the file alone
@@ -61,6 +62,8 @@ def _group(MJ, name, cfg, uses_saved, music, look):
         return MJ.comp_rows(cfg)
     if name == "idle":
         return MJ.idle_rows(cfg)
+    if name == "quiet":
+        return MJ.quiet_rows(cfg)
     if name == "practice":
         return [r if r["key"] == "practice" else dict(
             r, values=[v if v == "Off" else v + " s" for v in r["values"]],

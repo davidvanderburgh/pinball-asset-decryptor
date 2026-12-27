@@ -1,9 +1,11 @@
 """Quiet hours: between a start and an end time the machine plays no louder than a night volume, with the knocker and
-the shaker off (PAD-2339).
+the shaker off (PAD-2339 Stern Spike 2, PAD-2415 Spike 3, PAD-2488 JJP, Spooky, Pinball Brothers, Barrels of Fun,
+American Pinball, Dutch Pinball).
 
 This module is the setting itself, for any maker: the two times and the volume a project keeps, and what they mean. A
-plugin puts them on its machines (Stern: ``plugins/stern/quiet_hours.py``). The machine's own switch is an Off / On row
-in its operator menu, Off by default."""
+plugin puts them on its machines (Stern: ``plugins/stern/quiet_hours.py``). The other makers keep it as title.cfg's
+``quiet_hours`` (``tools/jjp_emu/mkjjpmodes.py`` ``parse_quiet``), and each mode runtime reads it. The machine's own
+switch is an Off / On row in its operator menu, Off by default."""
 
 STAGED_KEY = "quiet_hours"
 DEFAULT_START, DEFAULT_END = "22:00", "08:00"
@@ -11,12 +13,18 @@ DEFAULT_START, DEFAULT_END = "22:00", "08:00"
 VOLUME_MAX = 63
 DEFAULT_VOLUME = 10
 
+#: makers whose mode runtime keeps the quiet hours from title.cfg's ``quiet_hours`` (the mode-file format)
+MODE_FILE_MAKERS = ("jjp", "spooky", "pb", "bof", "ap", "dp")
+
 
 def offered(mfr):
     """Whether *mfr*'s current platform can have quiet hours."""
-    # parity: it needs an Off / On row in the machine's own menu and code of ours running in its game that can set the
-    # volume; only Stern's Spike 2 and Spike 3 cards have both
-    return getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") in ("spike2", "spike3")
+    key = getattr(mfr, "key", "") if mfr is not None else ""
+    if key == "stern":      # parity: dispatch, Stern goes by its era
+        # parity: Spike 1's mode runtime has no volume cap
+        return getattr(mfr, "_era", "") in ("spike2", "spike3")
+    # parity: Chicago Gaming's and Pedretti's mode runtime (tools/padvm/padrules.h) has no volume cap
+    return key in MODE_FILE_MAKERS
 
 
 def minutes(text):

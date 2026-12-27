@@ -45,6 +45,7 @@ _MUSIC_NAME_MAX = 23
 #: PAD-2133: the Saved Progress row's heading (jjpmodes.c cc_thread)
 SAVED_HEADING = "SAVED PROGRESS"
 COMP_HEADING = "COMPETITION"                     # PAD-2131: the Prolonged Competition row
+QUIET_HEADING = "QUIET HOURS"                    # PAD-2488: the Quiet Hours row
 IDLE_HEADING = "TIMERS"                          # PAD-2164: the Inactivity Pauses Timers row
 #: the game's menu: where the page is
 WHERE = "SETTINGS, CUSTOM CODE (the last entry)"
@@ -297,6 +298,10 @@ def page(label):
     if idle:
         sections.append({"heading": IDLE_HEADING, "file": "", "rows": idle})
         total += len(idle)
+    quiet = [dict(r, source="level") for r in mk().quiet_rows(title_cfg)]    # PAD-2488: title.cfg quiet_hours
+    if quiet:
+        sections.append({"heading": QUIET_HEADING, "file": "", "rows": quiet})
+        total += len(quiet)
     practice = [dict(r, source="level") for r in mk().practice_rows(title_cfg)]  # PAD-2132: title.cfg practice
     if practice:
         sections.append({"heading": PRACTICE_HEADING, "file": "", "rows": practice})

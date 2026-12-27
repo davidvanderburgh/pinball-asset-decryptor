@@ -1217,7 +1217,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         if n:
             warns.append({"kind": "warn", "text": (
                 "WARNING: %d video(s) go on bigger than their slot on a machine where that has not been tested "
-                "yet: they may show oversized or cut off. Untick Imported size on the Video tab to convert them "
+                "yet: they may show oversized or cut off. Untick Keep original size on the Video tab to convert them "
                 "to the slot's size." % n)})
         # Simon (2026-12-20): a start menu hold time this game can't use in attract (practice_menu.attract_hold)
         try:

@@ -21,9 +21,10 @@ from fractions import Fraction
 
 from . import clip_cut, cutout, song_cut, video
 from .checksums import STILL_CLIPS_DIR
-from .image import REPLACEMENT_EXTS
 
-PICTURE_EXTS = tuple(e for e in REPLACEMENT_EXTS if e != ".ico")
+# core/image.py's REPLACEMENT_EXTS without .ico, written out: that module loads Pillow, and the Video tab
+# reads this at start-up (a test keeps the two the same)
+PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga", ".webp", ".tiff", ".tif")
 _CLIP_EXTS = (".gif", ".webp")          # can be a clip: one that cannot be read is left to the clip code
 MOVES = ("still", "zoom_in", "zoom_out", "pan", "depth")
 WAYS = {"pan": ("left", "right", "up", "down"), "depth": ("in", "left", "right")}

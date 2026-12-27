@@ -448,3 +448,8 @@ def test_with_another_theme_picked_the_clip_is_that_themes(tmp_path, monkeypatch
         _wait(w, lambda st: not st.get("still_clip"))
         assert os.path.basename(put[(2, rel)]) == "Me (moving).mp4" and not tab._assign.get(rel)
         assert w.call("video.still_open", rel) is True and _ready(w)["name"] == "Me.png"
+
+
+def test_the_picture_types_are_the_images_tabs_own():
+    from pinball_decryptor.core import image, still_clip
+    assert still_clip.PICTURE_EXTS == tuple(e for e in image.REPLACEMENT_EXTS if e != ".ico")

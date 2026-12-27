@@ -9,6 +9,7 @@ import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
 import { StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
+import { MachineReplay } from "./emulate_mreplay.js";
 
 export const css = true;
 
@@ -63,6 +64,7 @@ export default function EmulateBoF() {
         ${s.split ? html`<${CabinetScreens} sp=${s.split} tipText=${s.split_tip} />` : null}
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
         ${s.save_states ? html`<${SaveStates} ns="emulate_bof" s=${s} />` : null}
+        ${s.mreplay && s.rig_ok ? html`<${MachineReplay} s=${s} ns="emulate_bof" />` : null}
         <${GamepadCard} ns="emulate_bof" s=${s} />
       </div>
       <div class="stack emu-col">

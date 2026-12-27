@@ -75,3 +75,30 @@ export function ClipPart({ c, ns, ready, busy }) {
     </div>` : null}
   </div>`;
 }
+
+/** The replay's speed for its status line: " · 2x" (one decimal while it is on its way from one speed to another). */
+export const speedText = (run) => run.speed ? ` · ${Math.round(run.speed * 10) / 10}x` : "";
+
+/** The speeds, Pause and Jump to of a running replay (PAD-2376: every maker's card). go(rpc, ...args). */
+export function RunControls({ r, go }) {
+  const run = r.run;
+  const [jump, setJump] = useState("");
+  const off = run.state !== "running";
+  return html`<div class="stack">
+    <div class="row">
+      ${(r.speeds || []).map((k) => html`<${Button} size="sm" kind=${run.speed === k ? "primary" : "ghost"}
+        disabled=${off} onClick=${() => go("mreplay_speed", k)}>${k}x<//>`)}
+      <${Button} size="sm" disabled=${off} onClick=${() => go("mreplay_pause")}>${run.paused ? "Resume" : "Pause"}<//>
+    </div>
+    <div class="row">
+      <${Field} sm width="70px" value=${jump} placeholder="m:ss" onChange=${setJump} />
+      <${Button} size="sm" disabled=${off || !jump}
+        title="Runs fast to that time in the game, then goes on at the speed it had. A replay cannot go back."
+        onClick=${() => {
+          const p = String(jump).split(":").map(Number);
+          const sec = p.length > 1 ? p[0] * 60 + p[1] : p[0];
+          if (!Number.isNaN(sec)) go("mreplay_jump", sec);
+        }}>Jump to<//>
+    </div>
+  </div>`;
+}

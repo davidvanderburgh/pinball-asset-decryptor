@@ -48,6 +48,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
 from ..box_saves import BoxSavesMixin
+from ..emulate_replay_makers import PBMachineReplayMixin
 from .base import TabService, rpc
 
 INTRO = ("Run a Pinball Brothers game on this PC. Supported: %s. The "
@@ -92,7 +93,7 @@ CELLS = (
 )
 
 
-class EmulatePBTab(BoxSavesMixin, RigTabMixin, TabService):
+class EmulatePBTab(BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService):
     ns = "emulate_pb"
     key = "Emulate PB"
     label = "Emulate"
@@ -147,6 +148,7 @@ class EmulatePBTab(BoxSavesMixin, RigTabMixin, TabService):
         else:
             note = ""
         self._init_box_saves()
+        self._mr_init()     # PAD-2376: Replay a machine game (emulate_replay_makers.py)
         self.set(intro=INTRO, file_tip=FILE_TIP, volume_tip=VOLUME_TIP,
                  switches_tip=SWITCHES_TIP, supported=pb.supported_names(),
                  pending=PENDING, pending_note=PENDING_NOTE, title_note="",

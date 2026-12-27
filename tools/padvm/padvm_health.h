@@ -84,6 +84,13 @@ static int ph_hex(const char *s, size_t n, int *ok)
 
 static double ph_up(void) { return ph_t0 >= 0 ? now_s() - ph_t0 : 0; }
 
+static void (*ph_edge_also)(int sw, int on);     /* PAD-2376: each edge, for the input trace (pbtrace.h) */
+/* a switch's level: its last line's, else as the board reported it before any */
+__attribute__((unused)) static int ph_level(int sw)
+{
+    return sw < 0 || sw >= PH_NSW ? 0 : ph_seen[sw] ? ph_lv[sw] : ph_sa[sw] ^ ph_rev[sw];
+}
+
 static void ph_switch(int sw, int on)
 {
     if (sw < 0 || sw >= PH_NSW) return;
@@ -91,6 +98,7 @@ static void ph_switch(int sw, int on)
     if (ph_lv[sw] == on) return;
     double t = ph_up();
     ph_lv[sw] = (unsigned char)on;
+    if (ph_edge_also) ph_edge_also(sw, on);
     if (on) ph_on[sw]++; else ph_off[sw]++;
     ph_sw_t[sw] = t;
     ph_last[ph_sw_total % 16].t = t; ph_last[ph_sw_total % 16].sw = (short)sw; ph_last[ph_sw_total % 16].on = (char)on;

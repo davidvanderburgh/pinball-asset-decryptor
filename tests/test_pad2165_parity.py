@@ -123,13 +123,14 @@ EXPECTED = {
     "Change the game's own modes": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Emulate on a Mac": "Spooky,AP,BoF,CGC,DP,PB,SAM," + _S23,
     "Emulator save states": _S23 + ",Spike 1,CGC,AP,Pedretti,BoF,PB,Spooky,DP",
-    "Replay a machine's game": "JJP,Spooky," + _S23,
-    "Replay speed and jump": _S23,
+    "Replay a machine's game": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
+    "Replay speed and jump": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
+    "Video of a recorded game": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
 }
 
 #: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
 #: A ticket that ships comes off this list and out of PORTS.
-SURVEY = {2376}
+SURVEY = set()
 
 
 class SurveyTest(unittest.TestCase):

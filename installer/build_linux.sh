@@ -82,6 +82,8 @@ pyinstaller \
     `# The Spike 3 rig (PAD-1090) and what its card store loads by path: the` \
     `# LUKS2/OTP code (the app's own Spike 3 decryption loads it too).` \
     --add-data "$ROOT_DIR/tools/spike3_emu:tools/spike3_emu" \
+    `# The replay clock and runner every rig shares (PAD-2376); Spike 3 builds from it.` \
+    --add-data "$ROOT_DIR/tools/replay:tools/replay" \
     --add-data "$ROOT_DIR/tools/stern-spike-3/tools/luks_otp.py:tools/stern-spike-3/tools" \
     `# The tool folders the Modes tabs load by path: every maker's mode builder,` \
     `# its ports and its example modes, and the emulator folders those read` \

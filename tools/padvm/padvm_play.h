@@ -51,6 +51,8 @@ static FILE *logf_;
 static pthread_mutex_t log_mx = PTHREAD_MUTEX_INITIALIZER;
 static const char *log_who = "";      /* a runtime in two programs says which one wrote the line */
 
+static void (*say_also)(const char *line);      /* PAD-2376: the input trace keeps the lines too (pbtrace.h) */
+
 static void say(const char *fmt, ...)
 {
     char line[600];
@@ -62,6 +64,7 @@ static void say(const char *fmt, ...)
     fprintf(stderr, "padvm%s: %s\n", log_who, line);
     if (logf_) { fprintf(logf_, "%s\n", line); fflush(logf_); }
     pthread_mutex_unlock(&log_mx);
+    if (say_also) say_also(line);
 }
 
 /* PAD-2392: the ms the game has stood still while Try it watched a mode of it (the watch file's word 14), else 0: every

@@ -66,7 +66,7 @@ mkdir -p "$PB_RIG"/{bin,initd,utils,home}
 cp "$PB_SHIM" "$PB_RIG/pbshim.so"
 cp -al "$(realpath "$BUILD")" "$G"
 rm -f "$G/.pad_title"
-NV=$PB_ROOT/nv$PB_SLOT/$TITLE
+NV=${PB_NV_DIR:-$PB_ROOT/nv$PB_SLOT/$TITLE}     # a replay has settings of its own (replayrig.sh, PAD-2376)
 [ "${PB_FRESH:-0}" = 1 ] && rm -rf "$NV"
 mkdir -p "$NV/nvram"
 rm -rf "$G/nvram"; ln -s "$NV/nvram" "$G/nvram"
@@ -100,11 +100,17 @@ tail -1 "$BUILD/.pad_sources" 2>/dev/null | sed -n 's/.*_game_\([0-9_]*\)\.upd$/
 touch "$(realpath "$BUILD")/.used"
 chown -R "$PB_USER": "$PB_RIG"
 
+# PAD-2376: a replay's clock, for the two programs and the boards alike
+. "$PB_TOOLS/../replay/clock.sh"
+replay_clock "$PB_RIG" prog
+CLOCK_ARGS=()
+[ -n "$CLOCK_PRE" ] && CLOCK_ARGS=(--clock-block "$PB_RIG/padspeed") && chmod 666 "$PB_RIG/padspeed"
+
 # The boards first: pinprog opens both ports at start, then retries.
 PRIO="nice -n -10"
 chrt -r 10 true 2>/dev/null && PRIO="chrt -r 10"
 setsid -f env PB_MARK="$PB_RIG" PBFAST_TRACE=${PBFAST_TRACE:-0} $PRIO python3 -u "$PB_TOOLS/pbfast.py" \
-    --dir "$PB_RIG" --title "$TITLE" < /dev/null > "$PB_RIG/pbfast.out" 2>&1
+    --dir "$PB_RIG" --title "$TITLE" ${CLOCK_ARGS[@]+"${CLOCK_ARGS[@]}"} < /dev/null > "$PB_RIG/pbfast.out" 2>&1
 for _ in $(seq 1 50); do [ -S "$PB_RIG/ctl.sock" ] && break; sleep 0.1; done
 [ -S "$PB_RIG/ctl.sock" ] || { echo "run_game.sh: the board did not come up:" >&2; cat "$PB_RIG/pbfast.out" >&2; exit 1; }
 
@@ -131,6 +137,12 @@ elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's 
     AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=disk SDL_AUDIO_DRIVER=disk SDL_DISKAUDIOFILE=$PAD_BOX/audio.fifo SDL_AUDIO_DISK_OUTPUT_FILE=$PAD_BOX/audio.fifo SDL_AUDIO_DISK_TIMESCALE=0"
 else
     AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=dummy"
+    if [ -n "${PAD_CLIP:-}" ]; then      # PAD-2376: still muted, kept for a video of a recorded game
+        . "$(dirname "$0")/../spooky_emu/clipsound.sh"
+        clip_sound sdl "$PB_RIG" "$PB_USER" "$PAD_CLIP" "44100 2" || exit 1
+        F=$PB_RIG/pad_audio.fifo
+        AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=disk SDL_AUDIO_DRIVER=disk SDL_DISKAUDIOFILE=$F SDL_AUDIO_DISK_OUTPUT_FILE=$F SDL_AUDIO_DISK_TIMESCALE=0"
+    fi
 fi
 # PAD-1677: PADVM_DIR=<folder> plays a video mode in the game: tools/padvm/padvm_pbio.so (its FAST path, the
 # folder's `proto fast`) goes in front of the shim in both programs (vidprog inherits it through pinprog's own
@@ -143,6 +155,7 @@ if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     cp -f "${PADVM_SO:-$(dirname "$0")/../padvm/padvm_pbio.so}" "$PB_RIG/padvm_pbio.so"; chmod 755 "$PB_RIG/padvm_pbio.so"
     VM_PRE="$PB_RIG/padvm_pbio.so:"
     VM_ENV="PADVM_DIR=$PB_RIG/vm "
+    [ -n "${PAD_CLIP:-}" ] && VM_ENV="${VM_ENV}PAD_TRACE_SCORES=1 "     # the score a video shows
     # PAD-2392: a watched Blocks mode (the Modes tab's Try it) says in here which block runs
     if [ -f "$PB_RIG/vm/watch.id" ]; then
         mkdir -p "$PB_RIG/blk"; chmod 777 "$PB_RIG/blk"; cp -f "$PB_RIG/vm/watch.id" "$PB_RIG/blk/watch.id"
@@ -155,7 +168,7 @@ VIDPORT=$((15555 + PB_SLOT))
 GST="GST_PLUGIN_SYSTEM_PATH=$PB_ENV/lib/gstreamer-1.0 GST_PLUGIN_SCANNER=$PB_ENV/libexec/gstreamer-1.0/gst-plugin-scanner GST_REGISTRY=$PB_ROOT/gst-registry.bin"
 ENVS="PATH=$PB_RIG/bin:/usr/local/bin:/usr/bin:/bin HOME=$PB_RIG/home USER=$PB_USER LANG=C.UTF-8 \
 DISPLAY=$DISP $AUDIO_ENV PB_MARK=$PB_RIG PB_DEV=$PB_RIG/dev PB_VIDPORT=$VIDPORT \
-PB_WINDOWED=${PB_WINDOWED:-$VISIBLE} ${VM_ENV}LD_LIBRARY_PATH=$PB_ENV/lib LD_PRELOAD=${VM_PRE}$PB_RIG/pbshim.so PB_FPS_LOG=$PB_RIG/fps.log $GST"
+PB_WINDOWED=${PB_WINDOWED:-$VISIBLE} ${VM_ENV}$CLOCK_ENV LD_LIBRARY_PATH=$PB_ENV/lib LD_PRELOAD=$CLOCK_PRE${VM_PRE}$PB_RIG/pbshim.so PB_FPS_LOG=$PB_RIG/fps.log $GST"
 
 # vidprog (the game's user) writes its frame rate here (pbshim.c)
 : > "$PB_RIG/fps.log"; chmod 666 "$PB_RIG/fps.log"

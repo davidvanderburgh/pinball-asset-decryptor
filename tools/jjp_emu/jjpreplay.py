@@ -26,9 +26,11 @@ since its last one (READS_PER_EDGE reads, counted by the rig's driver) and the s
 held its state as long as on the machine, at most HOLD_MAX_S. On time, that changes nothing.
 The state and ctl files are written and read by a side thread, never between two edges.
 
-The JJP game runs at the PC's real time: a replay goes at 1x, with no pause or jump (the
-Spike 2 rig's speed control is the emulator's own clock; the JJP game has none). --ctl
-takes "stop".  --state gets a JSON line of where it is, twice a second.
+SPEED, PAUSE AND JUMP (PAD-2376). ../replay/padspeed.c, preloaded into the game by run_game.sh's
+JJP_SPEED=1, runs the game's clock K times the wall's; the feed, its holds and its waits go by that
+clock (replayclock.Pace), so the game sees the machine's game at any speed. --ctl takes lines: speed K,
+pause, resume, jump MS (the record's ms; on at 4x, never back), stop.  --state gets a JSON line of
+where it is, twice a second.
 
 Switch states are ELECTRICAL (the Switch object's live byte, the same sense as
 SwitchShm.set_switch with no inverted set): what the machine's board read, fed back the
@@ -44,6 +46,8 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+for _d in ("spike2_emu", "replay"):
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), _d))
 sys.path.insert(0, HERE)
 
 START = re.compile(r"^\[trace\] (\d+) ms game (\d+) start at (-?\d+) - (\S+) (\S+), switches \d+\.\.(\d+)")
@@ -189,7 +193,8 @@ def set_sw(shm, trace, idx, on):
 
 class Side(threading.Thread):
     """The state file and the ctl file, off the feed loop: both are on the Windows drive, whose
-    reads and writes can stall for half a second on a busy PC (PAD-1828)."""
+    reads and writes can stall for half a second on a busy PC (PAD-1828). The ctl file's orders
+    (speed K, pause, resume, jump MS, stop) wait in take() for the feed loop (PAD-2376)."""
 
     def __init__(self, st, ctl):
         super().__init__(daemon=True)
@@ -198,20 +203,32 @@ class Side(threading.Thread):
         self.done = threading.Event()
         self.lock = threading.Lock()
         self.info = {}
+        self.orders = []
+        import swreplay
+        self.control = swreplay.Control(ctl, None) if ctl else None
 
     def put(self, **kw):
         with self.lock:
             self.info.update(kw)
 
+    def take(self):
+        with self.lock:
+            out, self.orders = self.orders, []
+        return out
+
     def run(self):
         while not self.done.is_set():
-            if self.ctl and read_ctl(self.ctl) == "stop":
-                self.stop.set()
+            if self.control:
+                got = self.control.commands()
+                if any(what == "stop" for what, _arg in got) or read_ctl(self.ctl) == "stop":
+                    self.stop.set()
+                with self.lock:
+                    self.orders += got
             with self.lock:
                 info = dict(self.info)
             if info:
                 self.st.put(**info)
-            self.done.wait(0.25)
+            self.done.wait(0.2)
 
     def finish(self):
         self.done.set()
@@ -241,24 +258,63 @@ class Fed:
         return out
 
 
-def feed(shm, trace, edges, first, side, clock=None, sleep=None):
-    """Feed *edges* in the machine's time. A switch's edge waits for the game to have read its
+def paced(pace):
+    """The feed's clock and sleep on the game's time (replayclock.Pace): seconds of it, and a wait of so many."""
+    def sleep(s):
+        time.sleep(0.05 if pace.paused else max(0.0005, s / max(0.25, pace.speed())))
+    return (lambda: pace.now() / 1000.0), sleep
+
+
+def obey(pace, side):
+    """Do the orders come in since. True when told to stop."""
+    for what, arg in side.take():
+        if what != "stop":
+            pace.order(what, arg)
+    pace.step()
+    side.put(**pace.info())
+    return side.stop.is_set()
+
+
+def wait_over(path, side, pace, timeout):
+    """The game's seconds until its log says the game is over, or None at *timeout* s of them or a stop."""
+    t0, looked, rx = pace.now(), 0.0, re.compile(GAME_OVER.pattern)
+    while pace.now() - t0 < timeout * 1000.0:
+        if obey(pace, side):
+            return None
+        if time.monotonic() - looked >= 0.5:
+            looked = time.monotonic()
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    if any(rx.search(line) for line in f):
+                        return (pace.now() - t0) / 1000.0
+            except OSError:
+                pass
+        time.sleep(0.1)
+    return None
+
+
+def feed(shm, trace, edges, first, side, clock=None, sleep=None, pace=None):
+    """Feed *edges* in the machine's time (the game's own clock with *pace*). A switch's edge waits for the game to have read its
     last one (see the module's doc); the other switches' edges go on in their time meanwhile.
     The Fed report, or None when told to stop."""
     # looked up per call, not bound at import, so a clock put in place of the module's own reaches here
     clock = time.monotonic if clock is None else clock
     sleep = time.sleep if sleep is None else sleep
+    if pace:
+        clock, sleep = paced(pace)
     t0 = clock() + MACHINE_LEAD_MS / 1000.0
+    if pace:
+        pace.where = lambda: int(first + (clock() - t0) * 1000)
     out = Fed(len(edges))
     last = {}                       # idx -> (machine ms, fed at, reads then) of its last edge
     pending = list(range(len(edges)))
     held = set()                    # edges that waited, past their time, for the game
     while pending:
-        if side.stop.is_set():
+        if obey(pace, side) if pace else side.stop.is_set():
             return None
         now = clock()
         side.put(fed=out.fed, at_s=round(max(0.0, now - t0), 1),
-                 at=int(first + (now - t0) * 1000), mono=now, first=first)      # for clipcap.py (PAD-2469)
+                 at=int(first + (now - t0) * 1000), mono=time.monotonic(), first=first)      # for clipcap.py (PAD-2469)
         go = wait = None
         seen = set()
         for n in pending:
@@ -312,6 +368,8 @@ def main(argv=None):
     ap.add_argument("--attract-timeout", type=float, default=600)
     ap.add_argument("--settle", type=float, default=30,
                     help="seconds in attract before the feed: Wonka takes no coins in its first ones")
+    ap.add_argument("--speed-block", default="", help="the game's padspeed block (run_game.sh's JJP_SPEED=1)")
+    ap.add_argument("--speed", type=float, default=1.0, help="the speed the feed starts at")
     ap.add_argument("--dry-run", action="store_true", help="read the trace and say what it would do")
     a = ap.parse_args(argv)
     with open(a.trace, encoding="utf-8") as f:
@@ -325,6 +383,7 @@ def main(argv=None):
     if a.dry_run:
         return 0
     import jjpsw
+    import replayclock
     shm = jjpsw.SwitchShm()
     shm.inverted = frozenset()              # the trace is electrical already
     st = State(a.state)
@@ -351,17 +410,27 @@ def main(argv=None):
     st.put(True, phase="feeding")
     side = Side(st, a.ctl)
     side.start()
-    fed = feed(shm, trace, edges, first, side)
-    side.finish()
+    block = replayclock.Block(a.speed_block) if a.speed_block else None
+    if block and not block.ok():
+        block = None
+    pace = replayclock.Pace(block, lambda: first, speed=a.speed, clock=time.monotonic,
+                         say=lambda t: print("jjpreplay: " + t, flush=True))
+    side.put(last=int(first + span * 1000), **pace.info())
+    fed = feed(shm, trace, edges, first, side, pace=pace)
     if fed is None:
+        pace.end()
+        side.finish()
         st.put(True, phase="stopped")
         return 5
     print("jjpreplay: " + fed.text(), flush=True)
-    st.put(True, phase="game over wait", fed=len(edges), at_s=round(span, 1))
+    side.put(phase="game over wait", fed=len(edges), at_s=round(span, 1))
     # the recorder writes the over once the game is back in attract: Wonka shows its
     # match and high scores first, 2 min on the rig
-    got = wait_for(a.log, GAME_OVER.pattern, 240, a.ctl)
-    st.put(True, phase="done" if got is not None else "done (no game over)")
+    got = wait_over(a.log, side, pace, 240)
+    pace.end()
+    side.finish()
+    st.put(True, phase="done" if got is not None else "done (no game over)", fed=len(edges), at_s=round(span, 1),
+           **pace.info())
     print("jjpreplay: fed %d edges; %s" % (len(edges), "game over" if got is not None else "no game over seen"),
           flush=True)
     return 0

@@ -83,6 +83,7 @@ import sys
 import time
 
 NET, EXP, BICS, AUDIO = "net", "exp", "bics", "audio"
+BICS_AFTER_S = 0.5      # a BICS ID: asked before SA: is answered this long after it
 
 # Dune's ports; a profile without "ports" gets these.  The game matches FAST
 # ports on desc containing "FAST Pinball" (desc = "<manufacturer> <product>
@@ -157,6 +158,7 @@ NUM_SWITCH_BYTES = 16       # SA: reply covers switches 0..127
 NAMED_POS = {"HOME": 0, "DOWN": 1, "FLUSH": 2, "UP": 3}
 
 
+DOOR_AGAIN_S = 2.0      # after the first switch report: the closed door said again (door_again)
 #: BOFHW_COILS=1: the log names every coil command too (what a proof that no coil fired reads)
 COIL_LOG = os.environ.get("BOFHW_COILS", "") == "1"
 
@@ -177,11 +179,14 @@ class Port:
 
 
 class Emulator:
-    def __init__(self, root, profile, log, bics_fw=None):
+    def __init__(self, root, profile, log, bics_fw=None, clock=time.monotonic):
         self.root = root
         self.profile = profile
         self.bics_fw = bics_fw      # the build's own BICS firmware version
         self.logf = log
+        self.clock = clock          # a replay's game clock (PAD-2376), else the PC's
+        self.replay = False         # the switches come from a machine's record only
+        self.ejects = 0             # how often the game has fired the trough's eject coil
         self.t0 = time.monotonic()
         self.ports = {}
         self.switches = {}          # logical state, 1 = active
@@ -198,6 +203,7 @@ class Emulator:
                        "hardware_connected": False}
         self.timers = []
         self.seq = 0
+        self.bics_waiting = []      # ID: asked before the game read the switches
         motors = profile.get("bics", {}).get("motors", {})
         self.bics = {"offsets": {m: list(v) for m, v in motors.items()},
                      "pos": {m: v[0] for m, v in motors.items()}}
@@ -304,11 +310,13 @@ class Emulator:
 
     def after(self, secs, fn, *args):
         self.seq += 1
-        heapq.heappush(self.timers, (time.monotonic() + secs, self.seq, fn, args))
+        heapq.heappush(self.timers, (self.clock() + secs, self.seq, fn, args))
 
     # ------------------------------------------------------------- switches
     def set_switch(self, n, active, source="ctl"):
         active = 1 if active else 0
+        if self.replay and source != "replay":
+            return                  # a timer or a plugin of ours: the record says what moved
         if self.switches.get(n, 0) == active:
             return
         self.switches[n] = active
@@ -344,11 +352,18 @@ class Emulator:
     # Counting, not physics: the trough reports how many balls it holds
     # (positions fill from its first switch), the shooter lane holds at most
     # one, everything else is "in play" until the user drains it.
+    def set_replay(self, on):
+        """A machine's record moves the switches (PAD-2376): no ball model, no orders but its own."""
+        self.replay = on
+        self.ball_model = not on
+        self.log("replay %s" % ("on" if on else "off"))
+
     def layout_trough(self):
         for i, n in enumerate(self.trough):
             self.set_switch(n, i < self.in_trough, "ball")
 
     def trough_eject(self):
+        self.ejects += 1            # from a serial or a network board: a replay waits for it
         if not self.ball_model:
             return
         if self.in_trough == 0 or self.shooter is None:
@@ -391,6 +406,13 @@ class Emulator:
         elif drv == self.profile.get("launch_driver"):
             self.after(0.1, self.plunge)
 
+    def door_again(self):
+        """The coin door's closed switch once more. A game that starts slowly looks at its door before the first
+        report is in, takes it for open and keeps that until the switch moves: it then serves no ball (PAD-2376)."""
+        door = self.profile.get("coin_door_switch")
+        if door is not None and self.switches.get(door):
+            self.send(NET, "-L:%02X\r" % door)
+
     # ------------------------------------------------------------------ NET
     def on_net_line(self, line):
         if ":" not in line:
@@ -418,9 +440,14 @@ class Emulator:
                 self.send(NET, "NN:%02X FP-I/O-%s 00 00 00 01.10\r" % (i, board))
             self.status["nodes"] = True
         elif cmd == "SA":
+            if not self.status["hardware_connected"]:
+                self.after(DOOR_AGAIN_S, self.door_again)
             self.status["hardware_connected"] = True
             self.send(NET, "SA:%02X,%s\r" % (NUM_SWITCH_BYTES * 8,
                                              self.switch_bytes_hex()))
+            waiting, self.bics_waiting = self.bics_waiting, []
+            for asked in waiting:
+                self.after(BICS_AFTER_S, self.answer_bics, asked)
         elif cmd == "SL":
             parts = arg.split(",")
             try:
@@ -548,6 +575,15 @@ class Emulator:
         if ":" not in line and not line.endswith("?"):
             return
         self.log("BICS <- %s" % line)
+        if line.startswith("ID") and not self.status["hardware_connected"]:
+            # Dune looks for this board on a thread of its own. An answer that comes before the game has read the
+            # switches (SA:) leaves it waiting for good: high voltage off, no switch heard (2 boots of 13, PAD-2376).
+            # The Arduino of a real machine is slower to wake, so the answer waits for the switches here.
+            self.bics_waiting.append(line)
+            return
+        self.answer_bics(line)
+
+    def answer_bics(self, line):
         dialect = self.profile.get("bics", {})
         reply = dialect.get("replies", {}).get(line)
         if reply is None:
@@ -656,7 +692,9 @@ class Emulator:
         if not words:
             return
         try:
-            if words[0] == "sw":
+            if self.replay and words[0] in ("sw", "tap", "plunge", "drain", "balls"):
+                conn.sendall(b"err a replay moves the switches\n")
+            elif words[0] == "sw":
                 self.set_switch(int(words[1], 0), int(words[2]))
                 conn.sendall(b"ok\n")
             elif words[0] == "tap":
@@ -669,6 +707,22 @@ class Emulator:
                 conn.sendall(b"ok\n" if self.plunge() else b"err no ball in the shooter lane\n")
             elif words[0] == "drain":
                 conn.sendall(b"ok\n" if self.drain() else b"err no ball in play\n")
+            elif words[0] == "replay":
+                self.set_replay(words[1] == "1")
+                conn.sendall(b"ok\n")
+            elif words[0] == "ejects":      # the count, the trough's switches, the shooter lane's
+                conn.sendall(("ok %d %s %s\n" % (self.ejects, ",".join(str(n) for n in self.trough),
+                                                 self.shooter)).encode())
+            elif words[0] == "rstate":      # the closed switches, every other one open
+                closed = {int(n, 0) for n in words[1].split(",")} if len(words) > 1 and words[1] != "-" else set()
+                for n in sorted(set(self.switches) | closed):
+                    self.set_switch(n, n in closed, "replay")
+                conn.sendall(b"ok\n")
+            elif words[0] == "rsw":
+                pairs = [int(w, 0) for w in words[1:]]
+                for n, v in zip(pairs[::2], pairs[1::2]):
+                    self.set_switch(n, v, "replay")
+                conn.sendall(b"ok\n")
             elif words[0] == "state":
                 conn.sendall((json.dumps(self.state()) + "\n").encode())
             elif words[0] == "leds":
@@ -720,7 +774,7 @@ class Emulator:
             f.write(str(os.getpid()))
         self.log("ready")
         while True:
-            now = time.monotonic()
+            now = self.clock()
             while self.timers and self.timers[0][0] <= now:
                 _, _, fn, args = heapq.heappop(self.timers)
                 try:
@@ -735,6 +789,8 @@ class Emulator:
                 timeout = min(timeout, getattr(obs, "poll_s", timeout))
             if self.timers:
                 timeout = max(0.0, min(timeout, self.timers[0][0] - now))
+            if self.replay:      # the game may run faster than the wall clock
+                timeout = min(timeout, 0.01)
             plugin_fds = self.plugin_fds()
             boards = self.net.socks if self.net is not None else {}
             rlist = [srv] + list(by_fd) + list(clients) + list(plugin_fds) + list(boards)
@@ -837,7 +893,13 @@ def main():
     ap.add_argument("--plugin", action="append", metavar="FILE|MODULE",
                     help="load an observer plugin (repeatable; see the module "
                     "doc); BOFHW_PLUGINS adds more, ':'-separated")
+    ap.add_argument("--clock-block", help="a replay's control block: the boards keep the game's time, not the PC's")
     args = ap.parse_args()
+    clock = time.monotonic
+    if args.clock_block:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "replay"))
+        import replayclock
+        clock = replayclock.seconds(args.clock_block)
     profile = {}
     if args.profile:
         with open(args.profile) as f:
@@ -847,7 +909,7 @@ def main():
     bics_fw = bundled_bics_firmware(args.build)
     log.write("bundled BICS firmware: %s\n" % (bics_fw or "none found"))
     log.flush()
-    emu = Emulator(args.dir, profile, log, bics_fw)
+    emu = Emulator(args.dir, profile, log, bics_fw, clock)
     emu.build()
     specs = list(args.plugin or [])
     specs += [s for s in os.environ.get("BOFHW_PLUGINS", "").split(":") if s.strip()]

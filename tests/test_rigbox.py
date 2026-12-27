@@ -31,7 +31,7 @@ mkdir -p "$W/bin" "$W/home/games" "$W/home/more" "$W/ctl" "$W/try"
 for a in "$W/apps/app" "$W/home/dev/app"; do
     t=$a/tools; p=$a/pinball_decryptor
     for r in ap_emu bof_emu cgc_emu cgcpf_emu dp_emu pb_emu pbio_emu proc_emu \
-             spooky_emu jjp_emu padvm proc_modes rigbox; do
+             spooky_emu jjp_emu padvm proc_modes replay rigbox; do
         mkdir -p "$t/$r"; echo x > "$t/$r/watch.sh"
     done
     mkdir -p "$t/spike2_emu/docker" "$t/spike2_emu/pfpage" "$t/spike2_emu/codeselect" \

@@ -31,7 +31,7 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin" "$W/home/cards" "$W/home/proj" "$W/apps/stray"
 for a in "$W/home/dev/app" "$W/apps/app"; do
-    mkdir -p "$a/tools/spike2_emu/docker" "$a/tools/spike3_emu" \
+    mkdir -p "$a/tools/spike2_emu/docker" "$a/tools/spike3_emu" "$a/tools/replay" \
              "$a/tools/stern-spike-3/tools" "$a/pinball_decryptor/plugins/stern"
     echo x > "$a/tools/spike2_emu/watch.sh"
     echo x > "$a/tools/rigboard.sh"

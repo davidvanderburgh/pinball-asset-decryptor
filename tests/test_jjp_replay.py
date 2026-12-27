@@ -321,3 +321,9 @@ def test_the_feeder_never_touches_the_state_or_ctl_files_between_edges(feeder):
     import inspect
     src = inspect.getsource(feeder.feed)
     assert "read_ctl" not in src and "st.put" not in src and "open(" not in src
+
+
+def test_a_video_on_the_first_rig_names_the_games_window():
+    # PAD-2376: padpath.sh names the nested display on the other rigs only, and `set -u` ended the recorder.
+    sh = open(os.path.join(EMU, "jjpreplayrun.sh"), encoding="utf-8").read()
+    assert 0 < sh.index("JJP_NESTED=${JJP_NESTED:-:1}") < sh.index('--x11 "$JJP_NESTED"')

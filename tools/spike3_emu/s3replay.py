@@ -151,24 +151,10 @@ class Inputs:
             return False
 
 
-class GameClock:
-    """The game's ms since go, as the feeder reckons it: each look adds the real time since the last, times the
-    speed in effect (the block's; 1 without one), and nothing while held (swreplay.py's RigClock, PAD-2151)."""
-
-    def __init__(self, speed=lambda: 1.0, clock=time.monotonic):
-        self.speed, self.clock = speed, clock
-        self.game, self.real, self.held = 0.0, clock(), False
-
-    def now(self):
-        r = self.clock()
-        if not self.held and r > self.real:
-            self.game += (r - self.real) * 1000.0 * self.speed()
-        self.real = r
-        return self.game
-
-    def hold(self, held):
-        self.now()
-        self.held = held
+def GameClock(*a, **kw):
+    """The feeder's clock is every rig's (replayclock.py, PAD-2376)."""
+    import s3speed
+    return s3speed.GameClock(*a, **kw)
 
 
 def game_pids(slot):

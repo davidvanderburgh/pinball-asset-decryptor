@@ -61,6 +61,7 @@ else out=$(bash "$L" take --any "$WHO" "replay $NAME" 2>&1); fi
 SLOT=$(printf '%s\n' "$out" | grep -o 'slot=[0-9]*' | head -1 | cut -d= -f2)
 if [ -z "$SLOT" ] || [ "$SLOT" = 0 ]; then echo "$out"; echo "spkreplayrun: no rig of its own (slot '$SLOT')" >&2; exit 1; fi
 export PAD_SLOT=$SLOT PAD_LABEL=$WHO PAD_AUDIO=0
+export PAD_REPLAY_CLOCK=${PAD_REPLAY_CLOCK:-1}        # the game on the replay's clock: speed, pause, jump (../replay/clock.sh)
 if [ -n "$SHOW" ]; then export PAD_HIDDEN=0 PAD_VISIBLE=1; else export PAD_HIDDEN=1 PAD_VISIBLE=0; fi
 [ -d "$REC/pad" ] && export SPK_PAD_OVERLAY=$REC/pad
 . "$T/spkpath.sh"
@@ -120,7 +121,7 @@ fi
 timeout 1800 bash "$T/watch.sh" "$UPD" > "$OUT/watch.out" 2>&1 &
 W=$!
 ts "booting the update; waiting for attract, where the machine's record starts"
-ok=0
+ok=0 GRACE=10       # the start-up may end a moment before the runtime joins: 30 s more for it
 for i in $(seq 1 200); do
     if [ -n "$PROC" ]; then
         for f in "$PRIG"/game/*/pad/padmodes.log; do
@@ -130,9 +131,10 @@ for i in $(seq 1 200); do
     else
         # (not on the P-ROC rig: the slot's Unity log there is an older run's)
         grep -q 'PadModes joined the game' "$GLOG" 2>/dev/null && { ok=1; break; }
-        grep -q 'PadRuntime added' "$SPK_RIG/logs/padunity.log" 2>/dev/null && { ok=1; break; }
+        grep -q 'PadRuntime added' "$SPK_RIG/logs/padunity.log" 2>/dev/null \
+            && { GLOG=$SPK_RIG/logs/padunity.log; ok=1; break; }
     fi
-    kill -0 "$W" 2>/dev/null || break
+    kill -0 "$W" 2>/dev/null || { GRACE=$((GRACE - 1)); [ $GRACE -gt 0 ] || break; }
     sleep 3
 done
 if [ $ok != 1 ]; then ts "the game did not start"; tail -20 "$OUT/watch.out"; finish; exit 1; fi
@@ -152,7 +154,7 @@ if [ -n "$CLIP" ]; then
     NS=()
     [ -n "$PROC" ] && NS=(--netns "$(cat "$PRIG/game.pid")")
     SPK_LAMPS_RIG=$RIG SPK_LAMPS_PROC=$PROC SPP_ROOT=$PROOT python3 -u "$S2/clipcap.py" --out "$SPOOL" \
-        --state "$SPOOL/state" --ctl "$SPOOL/ctl" --from "${CLIP%%:*}" --to "${CLIP##*:}" \
+        --state "$SPOOL/state" --ctl "$SPOOL/ctl" --jump --from "${CLIP%%:*}" --to "${CLIP##*:}" \
         --x11 "$(cat "$RIG/display")" --x11-size "$(cat "$RIG/window")" ${NS[@]+"${NS[@]}"} \
         --pcm "$SPOOL/sound.*.wav" --pcm-fmt "$SPOOL/sound.fmt" --lamps "$T/spkcliplamps" > "$OUT/clip.log" 2>&1 &
     CLIPPER=$!
@@ -165,9 +167,9 @@ if [ -n "$PROC" ]; then
             < /dev/null >> "$OUT/sppctl.log" 2>&1
         for _ in $(seq 1 30); do [ -S "$PRIG/ctl.sock" ] && break; sleep 0.1; done
     fi
-    SPK_ROOT=$PROOT python3 -u "$T/spkreplay.py" "$REC/switches.log" --slot "$SLOT" --game-trace "$PRIG/game/logs/pad_input_trace" --settle "$SETTLE" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
+    SPK_ROOT=$PROOT python3 -u "$T/spkreplay.py" "$REC/switches.log" --slot "$SLOT" --clock "$PRIG/padspeed" --game-trace "$PRIG/game/logs/pad_input_trace" --settle "$SETTLE" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
 else
-    python3 -u "$T/spkreplay.py" "$REC/switches.log" --slot "$SLOT" --game-trace "$SPK_RIG/logs/pad_input_trace" --settle "$SETTLE" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
+    python3 -u "$T/spkreplay.py" "$REC/switches.log" --slot "$SLOT" --clock "$SPK_RIG/padspeed" --game-trace "$SPK_RIG/logs/pad_input_trace" --settle "$SETTLE" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
 fi
 RC=$?
 ts "$(tail -1 "$OUT/replay.txt")"

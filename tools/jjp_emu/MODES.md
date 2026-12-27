@@ -2289,9 +2289,21 @@ default; `input_trace = off` in title.cfg, or `JJP_INPUT_TRACE=0` in the game's 
 
 A replay boots the stock ISO with PAD's mode runtime and the title's mode folder, the machine's `/jjpe/perm` laid
 in (the rig's own is kept and put back after), waits for attract, drops coins (credits are not in the trace),
-then feeds every switch at the time the machine saw it. The JJP game runs at the PC's real clock: a replay goes at
-1x and can only be stopped. The rig's own trace of the replay is then checked against the machine's mode log
+then feeds every switch at the time the machine saw it. The game runs on the replay's own clock (`tools/replay/padspeed.c`,
+PAD-2376), so a replay can go at 0.1x to 4x, pause, and jump forward. The rig's own trace of the replay is then checked against the machine's mode log
 (`tools/jjp_emu/jjpreplayrun.sh`, `jjpreplay.py`).
+
+### The other makers (PAD-1806, PAD-2376)
+
+Spooky, American Pinball, Barrels of Fun, Dutch Pinball and Pinball Brothers write the same trace, as `pad_input_trace`,
+next to their mode log. It is on by default; a file named `no_input_trace` in the mode folder turns it off. Its start line ends in the maker and the engine (`, bof godot`), and the machine's settings are copied beside it
+at each game's start. Grab logs takes both (Spooky machines write them to the USB stick).
+
+- **One runner.** `tools/replay/replayrun.sh` boots the maker's rig, hands its board the switches with
+  `boardreplay.py`, and gives the rig back. What a maker does its own way is in its rig folder's `replayrig.sh`.
+- **One clock.** The game is started with `padspeed_x86_64.so` in front of it, which runs every clock and wait it has at
+  the replay's speed, pauses included. An ordinary Emulate start does not have it.
+- **Not Alice's Adventures in Wonderland.** PAD's modes do not run on it, so there is nothing to record its games.
 
 ## Health counts and crash records (PAD-1796)
 

@@ -2902,9 +2902,10 @@ def test_installers_ship_the_spike3_rig_and_luks_otp():
     iss = (root / "installer" / "pinball_decryptor.iss").read_text(encoding="utf-8")
     assert r'"{#ProjectDir}\tools\spike3_emu\*"' in iss
     assert r'"{#ProjectDir}\tools\stern-spike-3\tools\luks_otp.py"' in iss
+    assert r'"{#ProjectDir}\tools\replay\*"' in iss          # s3run.sh builds the clock from it (PAD-2376)
     for name in ("build_linux.sh", "build_macos.sh"):
         text = (root / "installer" / name).read_text(encoding="utf-8")
-        for need in ("tools/spike3_emu:tools/spike3_emu",
+        for need in ("tools/spike3_emu:tools/spike3_emu", "tools/replay:tools/replay",
                      "tools/stern-spike-3/tools/luks_otp.py:tools/stern-spike-3/tools",
                      "pinball_decryptor:pinball_decryptor"):
             assert need in text, (name, need)

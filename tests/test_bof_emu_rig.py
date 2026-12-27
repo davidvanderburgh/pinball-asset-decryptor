@@ -145,6 +145,7 @@ def test_binary_led_frames_are_parsed_by_length_not_by_cr():
 
 # ----------------------------------------------------------------- BICS
 def bics(e, line):
+    e.status["hardware_connected"] = True       # it answers once the game has read the switches (PAD-2376)
     e.on_bics_line(line)
     return take(e, "bics")
 
@@ -357,8 +358,8 @@ def test_the_game_loads_nothing_from_the_rigs_own_folder():
             assert not re.search(r"\$\{?(BOF_TOOLS|BOF_SHIM|HERE)\b", m.group(1)), line
     assert 'cp "$BOF_SHIM" "$BOF_RIG/bofhwshim.so"' in src
     # PAD-1309: the boot menu's hold-EXIT library goes first when the card has one - also from the slot's folder
-    # a video mode's runtime goes ahead of both, from the slot's folder too
-    assert 'LD_PRELOAD="$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so"' in src
+    # a video mode's runtime goes ahead of both, from the slot's folder too; a replay's clock is first of all (PAD-2376)
+    assert 'LD_PRELOAD="$CLOCK_PRE$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so"' in src
     assert 'VM_PRE="$BOF_RIG/padvm_fast.so:"' in src
     assert 'MENU_PRE="$BOF_RIG/padmenu.so:"' in src
 
@@ -369,3 +370,19 @@ def test_the_game_window_gets_the_playfield_keys():
     run = (RIG / "run_game.sh").read_text()
     assert "ap_emu/gamekeys.py" in run and '--mark "BOFEMU_LOG_DIR=$BOF_RIG"' in run
     assert "PAD_GAMEKEYS:-$VISIBLE" in run
+
+
+def test_the_closed_door_is_said_again_once_after_the_first_report():
+    # PAD-2376: a slow start looked at the door before the report was in and then served no ball
+    e = emu("dune")
+    e.on_net_line("SA:")
+    e.on_net_line("SA:")
+    again = [fn for _at, _seq, fn, _args in e.timers if fn == e.door_again]
+    assert len(again) == 1
+    take(e, bofhw.NET)
+    e.door_again()
+    assert take(e, bofhw.NET) == "-L:0C\r"
+    e.set_switch(12, 0)
+    take(e, bofhw.NET)
+    e.door_again()
+    assert take(e, bofhw.NET) == ""

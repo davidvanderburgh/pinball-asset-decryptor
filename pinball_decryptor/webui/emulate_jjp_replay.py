@@ -4,7 +4,8 @@ Pick the zip Grab logs (Network tab) brought back from a Jersey Jack machine, pi
 game is played again on the JJP rig: the stock ISO the machine runs, the machine's settings (/jjpe/perm), PAD's
 mode runtime with the title's mode folder, and every switch fed at the time the machine saw it
 (core/machine_replay.build_jjp_recording makes the recording; tools/jjp_emu/jjpreplayrun.sh boots it and
-jjpreplay.py feeds it). The JJP game runs at the PC's own clock, so a replay goes at 1x and can only be stopped.
+jjpreplay.py feeds it). The game runs on the replay's clock (tools/replay/padspeed.c, PAD-2376), so the card sets
+the speed, pauses and jumps on as on the other makers' tabs.
 When it ends the card shows the machine's mode log beside the replay's and where the two part.
 
 The rig is one game at a time: the replay takes it as the Start button would (Start stays greyed meanwhile) and
@@ -25,7 +26,7 @@ from ..plugins.jjp import custom_modes as CM
 from . import emulate_jjp_core as jjp
 from . import rig as _rig
 from .emulate_clip import ClipMixin
-from .emulate_replay import SHOW_LINES, report
+from .emulate_replay import SHOW_LINES, SPEEDS, report, wrong_maker
 from .tabs.base import rpc
 
 #: how often the card reads the replay's state file, s
@@ -81,8 +82,6 @@ class JJPReplayMixin(ClipMixin):
     """The card's RPCs on the Emulate JJP tab. Needs its ``set``, ``window``, ``_post``, ``_log``, ``_busy``,
     ``_last_up``, ``iso_path``, ``_attach_dongle``, ``_set_go`` and ``_release``."""
 
-    _CLIP_LEAD = 1.0        # a Jersey Jack game runs at its own speed
-
     def _mr_init(self):
         self._mr = dict(zip="", games=[], sel=None, why="", isos=[], iso="", run=None, report=None, busy=False)
         self._mr_logs = None
@@ -94,7 +93,7 @@ class JJPReplayMixin(ClipMixin):
 
     def _mr_push(self, **kw):
         self._mr.update(kw)
-        self.set(mreplay=dict(self._mr))
+        self.set(mreplay=dict(self._mr, speeds=list(SPEEDS)))
 
     # ---- the zip and the game ---------------------------------------------------------------
     @rpc
@@ -120,9 +119,9 @@ class JJPReplayMixin(ClipMixin):
     def _mr_read(self, path, logs, why):
         if path != self._mr["zip"]:
             return
-        if logs is not None and logs.maker != "jjp":
-            logs, why = None, ("These logs are from a Stern machine. Pick Stern at the top, then replay them on "
-                               "its Emulate tab.")
+        other = wrong_maker(logs, "jjp") if logs is not None else ""
+        if other:
+            logs, why = None, other
         self._mr_logs = logs
         games = [dict(i=g.index, label=g.label()) for g in (logs.games if logs else [])]
         self._mr_push(games=games, why=why, busy=False)
@@ -198,7 +197,7 @@ class JJPReplayMixin(ClipMixin):
         self._set_go("Replaying…", False)
         self._mr_push(report=None, why="", run=dict(state="starting", line="Getting the mode runtime ready…",
                                                     at=0, length=max(1, (g.end_ms - g.start_ms) // 1000), fed=0,
-                                                    total=g.edges))
+                                                    total=g.edges, speed=1.0, paused=False))
         threading.Thread(target=self._mr_work, args=(g, iso, paths), daemon=True, name="pad-jjp-mreplay").start()
         return True
 
@@ -282,7 +281,8 @@ class JJPReplayMixin(ClipMixin):
                 st = json.load(f)
         except (OSError, ValueError):
             return
-        kw = dict(at=int(st.get("at_s", 0)), fed=st.get("fed", 0), total=st.get("edges", 0))
+        kw = dict(at=int(st.get("at_s", 0)), fed=st.get("fed", 0), total=st.get("edges", 0),
+                  speed=st.get("speed", 1.0), paused=bool(st.get("paused")))
         phase = st.get("phase", "")
         if phase == "feeding":
             kw["state"] = "running"
@@ -322,9 +322,27 @@ class JJPReplayMixin(ClipMixin):
         if not self._mr_paths:
             return False
         os.makedirs(self._mr_paths["out"], exist_ok=True)
-        with open(self._mr_paths["ctl"], "w", encoding="utf-8", newline="\n") as f:
+        with open(self._mr_paths["ctl"], "a", encoding="utf-8", newline="\n") as f:
             f.write(line + "\n")
         return True
+
+    @rpc
+    def mreplay_speed(self, k):
+        k = float(k)
+        return k in SPEEDS and self._mr_running() and self._mr_ctl("speed %g" % k)
+
+    @rpc
+    def mreplay_pause(self):
+        run = self._mr["run"] or {}
+        return self._mr_running() and self._mr_ctl("resume" if run.get("paused") else "pause")
+
+    @rpc
+    def mreplay_jump(self, seconds):
+        try:
+            s = float(seconds)
+        except (TypeError, ValueError):
+            return False
+        return self._mr_running() and self._mr_ctl("jump %d" % (self._mr_paths["start_ms"] + int(s * 1000)))
 
     @rpc
     def mreplay_stop(self):

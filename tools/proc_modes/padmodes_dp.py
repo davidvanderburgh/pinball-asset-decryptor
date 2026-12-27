@@ -46,7 +46,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 PRIORITY = 90000
 #: the game draws its display this many times a second, a clip's frame each time (its files say no speed)
 CLIP_FPS = 30.0
-_state = {"pid": None, "pm": None, "rt": None, "failed": False, "proto": None, "main": None}
+_state = {"pid": None, "pm": None, "rt": None, "failed": False, "proto": None, "main": None, "feed": None}
 
 
 def _pm():
@@ -84,7 +84,10 @@ def install():
     orig = cls.tick
 
     def tick(self, *a, **k):
+        if _state["feed"] is not None:
+            _state["feed"].step(self)
         r = orig(self, *a, **k)
+        _trace_tick()
         if _state["rt"] is None and not _state["failed"]:
             try:
                 _join(self)
@@ -824,7 +827,8 @@ def _join(main):
     page = pm.page_wanted()
     import dp
     rl = pm.join_room(getattr(dp.SoundController, "instance", None) or getattr(g, "sound", None), pm.MODE_DIR)  # PAD-2529
-    if not modes and not port and fd is None and rl is None and not page and not extras:
+    tr = _make_trace(main, title)
+    if not modes and not port and fd is None and rl is None and not page and not extras and tr is None:
         _state["rt"] = False
         log("no custom modes, no settings and no port report asked for: the game runs stock")
         return
@@ -860,6 +864,125 @@ def _join(main):
         type(main).__name__, len(modes), getattr(rt, "priority", PRIORITY), len(main.modes) - 1))
     if port:
         rt.write_port()
+
+
+# ============================================================================ the input trace and its replay (PAD-2376)
+class _Contacts(object):
+    """The switches' contacts, as the board's switch_get_states() has them (1 closed, 0 open), from the game's own
+    switches: the simulated board this runs on for a replay answers for none."""
+
+    def __init__(self, main):
+        self.main = main
+
+    def switch_get_states(self):
+        out = [0] * 256
+        for s in _pm()._items(self.main.switches):
+            if 0 <= int(s.number) < 256 and s.is_closed():
+                out[int(s.number)] = 1
+        return out
+
+
+def _make_trace(main, title):
+    """The record of each game (padmodes_proc.py's Trace), in logs/ beside the game's version folder, with a copy of
+    its database/. On a replay's rig PAD_SWITCH_FEED is the pipe the record's switch changes come down."""
+    pm = _pm()
+    here = os.getcwd()                              # the version folder, on the machine and on the rig
+    try:
+        tr = pm.make_trace(title, pm.MODE_DIR, "dp", os.path.join(os.path.dirname(here), "logs", "pad_input_trace"),
+                           os.path.join(here, "database"))
+        if tr is None:
+            return None
+        pm._state["proc"] = _Contacts(main)
+        if os.environ.get("PAD_SWITCH_FEED"):
+            _state["feed"] = SwitchFeed(os.environ["PAD_SWITCH_FEED"])
+        cls = type(main)
+        orig = cls.process_event
+
+        def process_event(self, event, *a, **k):
+            try:
+                kind = event.get("type")
+                if kind in (1, 2, 3, 4):            # a switch closed / opened, debounced or not
+                    feed = _state["feed"]
+                    if feed is not None and feed.on and not feed.feeding:
+                        return None                 # a replay: the record alone moves switches
+                    if pm._state["trace"] is not None:
+                        pm._state["trace"].board_edge(event.get("value"), kind in (1, 3))
+            except Exception:
+                _trace_off()
+            return orig(self, event, *a, **k)
+        cls.process_event = process_event
+        return tr
+    except Exception:
+        _trace_off()
+        return None
+
+
+def _trace_off():
+    _pm()._state["trace"] = None
+    log("input trace: off after an error: %s" % traceback.format_exc())
+
+
+def _trace_tick():
+    pm = _state["pm"]
+    tr = pm._state.get("trace") if pm is not None else None
+    if tr is None:
+        return
+    try:
+        if tr.say_scores and tr.in_game:
+            tr.score_now(pm._all_scores(pm._state["game"]))
+        tr.tick()
+    except Exception:
+        _trace_off()
+
+
+class SwitchFeed(object):
+    """The replay's line to the game (tools/dp_emu/dpreplay.py): `replay 0|1`; `rstate <n,n,...>` the contacts closed as
+    the record starts; `rsw <n> <0|1> ...` changes of one moment. Read at each pass of the game's loop, before it."""
+
+    def __init__(self, path):
+        self.fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        self.rest, self.on, self.feeding = "", False, False
+        log("replay: switches come from %s" % path)
+
+    def step(self, main):
+        try:
+            data = os.read(self.fd, 65536).decode("ascii", "replace")
+        except OSError:                             # nothing to read
+            return
+        if not data:
+            return
+        lines = (self.rest + data).split("\n")
+        self.rest = lines.pop()
+        for line in lines:
+            try:
+                self.order(main, line.split())
+            except Exception:
+                log("replay: %r: %s" % (line[:80], traceback.format_exc()))
+
+    def order(self, main, p):
+        by_num = dict((int(s.number), s) for s in _pm()._items(main.switches))
+        if p[:1] == ["replay"]:
+            self.on = p[1:] != ["0"]
+            log("replay %s" % ("on" if self.on else "off"))
+        elif p[:1] == ["rstate"]:
+            closed = set(int(n) for n in (p[1] if len(p) > 1 else "").split(",") if n.isdigit())
+            for n in sorted(by_num):
+                self.move(main, by_num[n], n in closed)
+        elif p[:1] == ["rsw"]:
+            for n, v in zip(p[1::2], p[2::2]):
+                if int(n) in by_num:
+                    self.move(main, by_num[int(n)], v != "0")
+
+    def move(self, main, s, closed):
+        if bool(s.is_closed()) == closed:
+            return
+        fast = not getattr(s, "debounce", True)
+        self.feeding = True
+        try:
+            main.process_event({"type": (3 if closed else 4) if fast else (1 if closed else 2), "value": s.number,
+                                "time": None})
+        finally:
+            self.feeding = False
 
 
 def _stock(g, main):

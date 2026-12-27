@@ -834,7 +834,7 @@ ctl_sync() {
 if [ "${1:-}" = s3launch.sh ]; then
     shift
     APP=$(cd "$APP_TOOLS/.." && pwd)
-    S3_PARTS="tools/spike2_emu tools/spike3_emu tools/rigboard.sh tools/stern-spike-3/tools pinball_decryptor/plugins/stern"
+    S3_PARTS="tools/spike2_emu tools/spike3_emu tools/replay tools/rigboard.sh tools/stern-spike-3/tools pinball_decryptor/plugins/stern"
     if [ "$(uname -s)" = Darwin ] && ! pad_docker_can_share "$APP"; then
         STAGE3=${PAD_BOX3_STAGE:-$HOME/Library/Application Support/pinball_decryptor/spike3_box}
         pad_docker_can_share "$STAGE3" || {

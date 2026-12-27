@@ -1,6 +1,6 @@
 """PAD-2151: a Spike 3 game's replay has speeds, a jump and a true pause.
 
-s3speed.so (tools/spike3_emu/s3speed.c) runs the game's clocks K times the wall's, from a 16-byte control block in the
+s3speed.so (tools/replay/padspeed.c) runs the game's clocks K times the wall's, from a 16-byte control block in the
 slot; s3speed.py reads and writes that block; s3replay.py's feeder reckons the game's time by the same speed and
 writes the frozen time of a pause into the block. The rig proof is in docs/plans/spike3_replay_speed_pad2151.md.
 """
@@ -90,10 +90,10 @@ def test_the_rig_builds_and_preloads_the_speed_shim():
     build = open(os.path.join(S3, "s3build.sh"), encoding="utf-8").read()
     run = open(os.path.join(S3, "s3run.sh"), encoding="utf-8").read()
     launch = open(os.path.join(S3, "s3launch.sh"), encoding="utf-8").read()
-    assert "s3speed.so" in build and "s3speed.c" in build and "s3speed.so" in launch
+    assert "s3speed.so" in build and "replay/padspeed.c" in build and "s3speed.so" in launch
     assert "PAD_S3_SPEED=/run/padspeed" in run and "padspeed=$SD/speed" in run
-    c = open(os.path.join(S3, "s3speed.c"), encoding="utf-8").read()
-    assert "if (!w_on && (raw || pause_total_ms())) w_on = 1;" in c      # on from the first request, 1x too
+    c = open(os.path.join(S3, "..", "replay", "padspeed.c"), encoding="utf-8").read()
+    assert "if (!w_on && (raw || pause_total_ms())) {\n        w_on = 1;" in c      # on from the first request, 1x too
     assert "speed0 or 1.0" in open(os.path.join(S3, "s3replay.py"), encoding="utf-8").read()
     assert "#define S3SP_HOLD 1u" in c and "if (k == S3SP_HOLD) return 0;" in c
     for fn in ("clock_gettime", "nanosleep", "pthread_cond_timedwait", "timer_settime", "ppoll", "syscall"):

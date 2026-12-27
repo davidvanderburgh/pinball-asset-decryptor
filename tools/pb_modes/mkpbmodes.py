@@ -1750,7 +1750,8 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
                                                                  "" if len(modes) == 1 else "s"),
            "prog %d %s" % (port["prog_size"], port["prog_fnv"]),
            *(["text %s" % port["text_id"]] if port.get("text_id") else []),
-           "proto %s" % port.get("proto", "io"), "bps %d" % port["bps"]]
+           "proto %s" % port.get("proto", "io"), "bps %d" % port["bps"],
+           "tracegame %s %s" % (port["game"], port["version"])]     # PAD-2376: the input trace names the game
     out += ["addr %s %s" % (k, a[k]) for k in sorted(a)]
     if port.get("place_calls"):                     # PAD-2038: the game's calls to its mode starts
         out.append("calls %s" % " ".join(port["place_calls"]))

@@ -78,7 +78,7 @@ while read -r L; do
 done < "$BUILD/layers"
 
 # nvram (settings, audits, high scores): per slot and title
-NV=$PBIO_NV/$TITLE
+NV=${PBIO_NV_DIR:-$PBIO_NV/$TITLE}     # a replay has settings of its own (replayrig.sh, PAD-2376)
 [ "${PBIO_FRESH:-0}" = 1 ] && rm -rf "$NV"
 if [ ! -d "$NV" ]; then
     mkdir -p "$NV"
@@ -143,12 +143,24 @@ elif [ -n "${PAD_BOX:-}" ]; then        # a run that can be saved: into the box'
     python3 "$PBIO_TOOLS/pbioaudio.py" --fifo /mnt/log/audio.fifo --rig "$PBIO_RIG" --conf "$U/etc/asound.conf"
     mkfifo -m 666 "$PBIO_RIG/audio.fifo"
     SDLAUDIO=alsa
+elif [ -n "${PAD_CLIP:-}" ]; then       # PAD-2376: still muted, kept for a video of a recorded game
+    . "$PBIO_TOOLS/../spooky_emu/clipsound.sh"
+    mkdir -p "$U/etc"
+    clip_sound sdl "$PBIO_RIG" root "$PAD_CLIP" "48000 2" || exit 1
+    python3 "$PBIO_TOOLS/pbioaudio.py" --fifo /mnt/log/pad_audio.fifo --rig "$PBIO_RIG" --conf "$U/etc/asound.conf"
+    SDLAUDIO=alsa
 else
     SDLAUDIO=dummy
 fi
 
+# PAD-2376: a replay's clock, for the two programs (which see the rig's folder as /mnt/log) and the board alike
+. "$PBIO_TOOLS/../replay/clock.sh"
+CLOCK_IN=/mnt/log replay_clock "$PBIO_RIG" prog
+CLOCK_ARGS=()
+[ -n "$CLOCK_PRE" ] && CLOCK_ARGS=("$PBIO_RIG/padspeed")
+
 # The board
-PBIO_TITLE=$TITLE setsid python3 "$PBIO_TOOLS/pbioboard.py" "$PBIO_RIG" \
+PBIO_TITLE=$TITLE setsid python3 "$PBIO_TOOLS/pbioboard.py" "$PBIO_RIG" ${CLOCK_ARGS[@]+"${CLOCK_ARGS[@]}"} \
     > "$PBIO_RIG/board.out" 2>&1 < /dev/null &
 echo $! > "$PBIO_RIG/board.pid"
 for _ in $(seq 1 50); do [ -f "$PBIO_RIG/usb.tty" ] && break; sleep 0.1; done
@@ -179,6 +191,7 @@ if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     rm -rf "$PBIO_RIG/vm"; cp -r "$PADVM_DIR" "$PBIO_RIG/vm"; chmod -R a+rwX "$PBIO_RIG/vm"
     cp -f "${PADVM_SO:-$PBIO_TOOLS/../padvm/padvm_pbio.so}" "$PBIO_RIG/padvm_pbio.so"
     VM_PIN="LD_PRELOAD=/mnt/log/padvm_pbio.so PADVM_DIR=/mnt/log/vm "
+    [ -n "${PAD_CLIP:-}" ] && VM_PIN="${VM_PIN}PAD_TRACE_SCORES=1 "     # the score a video shows
     VM_VID="/mnt/log/padvm_pbio.so:"
     # PAD-2392: a watched Blocks mode (the Modes tab's Try it) says in here which block runs
     if [ -f "$PBIO_RIG/vm/watch.id" ]; then
@@ -186,6 +199,12 @@ if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
         VM_PIN="${VM_PIN}PAD_BLK_DIR=/mnt/log/blk "
     fi
     echo "run_game.sh: video mode folder $PBIO_RIG/vm (from $PADVM_DIR)"
+fi
+if [ -n "$CLOCK_PRE" ]; then
+    case "$VM_PIN" in
+        *LD_PRELOAD=*) VM_PIN="$CLOCK_ENV ${VM_PIN/LD_PRELOAD=/LD_PRELOAD=$CLOCK_PRE}" ;;
+        *) VM_PIN="$CLOCK_ENV LD_PRELOAD=$CLOCK_SO " ;;
+    esac
 fi
 R=$PBIO_RIG/root
 cat > "$PBIO_RIG/inner.sh" <<EOF
@@ -240,7 +259,7 @@ echo \$PIN > $PBIO_RIG/game.pid
 (
     while kill -0 \$PIN 2>/dev/null; do
         sleep 1
-        setpriv --bounding-set \$DROP chroot $R /bin/sh -c 'cd /game/$DIR && LD_PRELOAD=${VM_VID}/usr/lib/pbioshim.so ${VM_VID:+PADVM_DIR=/mnt/log/vm }PBIO_WINDOWED=$WINDOWED PBIO_SCREEN=$SCREEN PBIO_FPS_LOG=/mnt/log/fps.log SDL_RENDER_DRIVER=$RENDER exec ./vidprog $VIDARGS -o /mnt/log/vidprog.log' \
+        setpriv --bounding-set \$DROP chroot $R /bin/sh -c 'cd /game/$DIR && $CLOCK_ENV LD_PRELOAD=$CLOCK_PRE${VM_VID}/usr/lib/pbioshim.so ${VM_VID:+PADVM_DIR=/mnt/log/vm }PBIO_WINDOWED=$WINDOWED PBIO_SCREEN=$SCREEN PBIO_FPS_LOG=/mnt/log/fps.log SDL_RENDER_DRIVER=$RENDER exec ./vidprog $VIDARGS -o /mnt/log/vidprog.log' \
             >> $PBIO_RIG/vidprog.out 2>&1 < /dev/null &
         echo \$! > $PBIO_RIG/vidprog.pid
         echo \$PIN \$! > $PBIO_RIG/game.pids

@@ -167,7 +167,7 @@ def test_replay_knows_dutch_logs(tmp_path):
         z.writestr('database.tar', b'')
     logs = machine_replay.read_logs(zpath)
     assert logs.maker == 'dp'
-    assert "Dutch Pinball games don't record the games played" in machine_replay.why_no_games(logs)
+    assert "On Dutch Pinball machines PAD's modes record the games" in machine_replay.why_no_games(logs)
 
 
 def test_alice_is_told_why_it_cant_take_remote_access(tmp_path):

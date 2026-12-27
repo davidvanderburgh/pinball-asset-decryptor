@@ -1,4 +1,4 @@
-// PAD-2337: Play options' Captions > Check the words - every callout with its words, to play and correct. A replaced
+// PAD-2337: Play options' Captions > Check the words - every callout with its words, to play and correct. *ns*: the tab whose rpcs list and save them. A replaced
 // sound that still has the old recording's words comes first; Write leaves it without a caption until they are saved.
 import { html, useState, useEffect, useRef, Modal, Button, Field, Empty, Icon, call, cx, tip, mediaUrl } from "../core/ui.js";
 
@@ -12,14 +12,14 @@ const WHY_TIP = {
   takes: "The game picks one of several recordings here, and these are the words of all of them. It gets no caption.",
 };
 
-function WordRow({ r, playing, onPlay, onSaved }) {
+function WordRow({ ns, r, playing, onPlay, onSaved }) {
   const [text, setText] = useState(r.text);
   const [busy, setBusy] = useState(false);
   const dirty = text.trim() !== r.text;
   const save = async () => {
     if (busy || !(dirty || r.why === "old")) return;
     setBusy(true);
-    const ok = await call("modes.save_caption_words", r.idx, text);
+    const ok = await call(ns + ".save_caption_words", r.idx, text);
     setBusy(false);
     if (ok) onSaved(r.idx, text.trim().replace(/\s+/g, " "));
   };
@@ -34,7 +34,7 @@ function WordRow({ r, playing, onPlay, onSaved }) {
   </div>`;
 }
 
-export function CaptionWordsDialog({ onClose }) {
+export function CaptionWordsDialog({ onClose, ns = "modes" }) {
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState("");
   const [show, setShow] = useState(STEP);
@@ -42,7 +42,7 @@ export function CaptionWordsDialog({ onClose }) {
   const player = useRef(null);
   const stop = () => { if (player.current) { player.current.pause(); player.current = null; } setPlaying(null); };
   useEffect(() => {
-    call("modes.caption_words").then((r) => setRows(r || []));
+    call(ns + ".caption_words").then((r) => setRows(r || []));
     return () => { if (player.current) player.current.pause(); };
   }, []);
   const play = (r) => {
@@ -58,7 +58,7 @@ export function CaptionWordsDialog({ onClose }) {
   const saved = (idx, text) => {
     setRows((all) => all.map((r) => (r.idx === idx ? { ...r, text, why: r.why === "old" ? "" : r.why } : r)));
     // the Audio tab may have renamed the sound after its words: its new path comes from Python
-    call("modes.caption_words").then((r) => r && setRows((all) => all.map((o) => {
+    call(ns + ".caption_words").then((r) => r && setRows((all) => all.map((o) => {
       const n = r.find((x) => x.idx === o.idx);
       return n ? { ...o, path: n.path, rel: n.rel } : o;
     })));
@@ -75,7 +75,7 @@ export function CaptionWordsDialog({ onClose }) {
     <div class="cap-list">
       ${!rows ? html`<${Empty} icon="list" title="Reading the callouts…" />`
         : !hits.length ? html`<${Empty} icon="list" title="No callout has those words" />`
-        : hits.slice(0, show).map((r) => html`<${WordRow} key=${r.idx} r=${r} playing=${playing === r.idx} onPlay=${play} onSaved=${saved} />`)}
+        : hits.slice(0, show).map((r) => html`<${WordRow} ns=${ns} key=${r.idx} r=${r} playing=${playing === r.idx} onPlay=${play} onSaved=${saved} />`)}
       ${hits.length > show ? html`<div class="cap-more"><${Button} size="sm" onClick=${() => setShow(show + STEP)}>Show more<//></div>` : null}
     </div>
   <//>`;

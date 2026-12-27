@@ -814,6 +814,13 @@ countdown running. The tab's **?** explains each control.
 - **Switch it on at the machine.** Set Quiet Hours to On on the machine's settings page or menu (Off by default). Inside the hours the knocker and shaker stay off.
 - **No settings page?** Spooky's Rob Zombie, Jetsons and Domino's keep quiet hours as you set them in the app.
 
+### Captions (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1)
+
+- **Show a callout's words on the screen while it plays.** Transcribe the callouts on the Audio tab. Then tick Captions on the Play Options tab and put it on the machine. You don't need a custom mode.
+- **Pick the look.** Most games let you choose the size, place, color and background of the words. Spike 1 only has the place, and Alice Cooper has the place and the color.
+- **Switch it on at the machine.** Set Captions to On on the machine's settings page (Off by default).
+- **No settings page?** Alice's Adventures in Wonderland and Spooky's Rob Zombie, Jetsons and Domino's show captions as soon as you tick them in the app.
+
 ### Play times and a PIN (Stern Spike 2 and Spike 3)
 
 - **Set the hours the machine can be played.** On the Service menu tab, put Play Times in the menu and pick two times and a PIN of four digits. Then Write.
@@ -1199,6 +1206,9 @@ file, with no mounting and no WSL.
 
 ![The Partition Explorer tab browsing the 6.4 GB game partition of a Godzilla LE card image](../../docs/screenshots/partition-explorer.png)
 
+- **The map** at the top draws the card to scale, with a block for each
+  partition. Click one to see its folders by size, and a folder to look
+  inside. The path above the map, or Esc, takes you back.
 - **Preview** shows text, images and fonts.
 - **Changed** marks the files the app replaced on that image.
 - **Replace with…** (right-click) swaps a file in the image for one of

@@ -130,11 +130,13 @@ elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's 
     if [ $AVC = 1 ]; then
         # an A/V title's sound is apiav's, whose SDL has no ALSA: it writes
         # the pipe itself (box.sh: at its own rate); the game's Python is mute
-        AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
+        AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null"
         AV_SOUND="SDL_AUDIODRIVER=disk SDL_AUDIO_DRIVER=disk SDL_DISKAUDIOFILE=$PAD_BOX/audio.fifo SDL_AUDIO_DISK_OUTPUT_FILE=$PAD_BOX/audio.fifo SDL_AUDIO_DISK_TIMESCALE=0"
     fi
 else
-    AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
+    # no delay is named: the silent driver then keeps time as a sound card does (PAD-2489: a caption stays while its
+    # callout plays)
+    AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null"
     if [ -n "${PAD_CLIP:-}" ]; then      # PAD-2376: still muted, kept for a video of a recorded game
         . "$(dirname "$0")/../spooky_emu/clipsound.sh"
         if [ $AVC = 1 ]; then            # apiav's own sound, bare floats (see above)

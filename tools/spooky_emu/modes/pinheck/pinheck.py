@@ -14,6 +14,7 @@ import importlib.util
 import os
 import re
 import struct
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -717,12 +718,13 @@ def silences(m):
         re.search(r"\bhear\b", m.get("_blk") or "") or m.get("_hears"))
 
 
-def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=()):
+def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=(), captions=None):
     """The stock PRG with the runtime, the modes and the tick patch: bytes, or Refused.  *title*: title.cfg's keys
     (the handicap and difficulty, PAD-2130); None takes the ones mkspkmodes.check_modes left on the modes.
     *sounds*: sounds.cfg's text (PAD-2134): then every call of the game's link_send goes through the runtime's
     pad_link_send, which plays the person's sounds in place of the game's. A mode that silences the game's sounds
     needs those calls too (PAD-2367).
+    *captions*: captions.cfg's text (PAD-2489): the callouts' words, shown while they play; the same calls.
     *own*: [(mode, points or None, points_x or None)], the game's own modes a .stock file changes (PAD-2368)."""
     stem = port.get("prg") or ""
     try:
@@ -736,6 +738,8 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=()):
     modes = in_music_mode(modes, music_mode(parse_sounds(sounds), title) if sounds else 1)
     data = pack_data(modes, port, off) + pack_levels(modes, title) + snd
     data += b"\0" * (-len(data) % 4)
+    words = pack_captions(captions, stem) if captions and not off else b""
+    data += words
     data += pack_code(modes, stem, head["data"] + len(data)) if not off else b""
     data += pack_blocks(modes, port)
     data = with_coop(data, title)
@@ -743,6 +747,9 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=()):
     data += gates
     base = t["free_flash"] - H.FLASH
     end = head["data"] - H.FLASH + len(data)
+    if words and end > H.FLASH_SIZE >= end - len(words):
+        raise Refused("the words of the callouts are %d KB more than this game has room for: take the words off some "
+                      "callouts, or switch Captions off" % -(-(end - H.FLASH_SIZE) // 1024))
     if base < len(stock) or end > H.FLASH_SIZE:
         raise Refused("the runtime does not fit in %s's free flash" % stem)
     out = bytearray(stock) + b"\xFF" * (base - len(stock))
@@ -750,9 +757,9 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=()):
     if H.word(stock, t["tick_site"]) != H.jal(t["tick_target"]):
         raise Refused("%s: the tick site %08X is not jal %08X" % (stem, t["tick_site"], t["tick_target"]))
     struct.pack_into("<I", out, t["tick_site"] - H.FLASH, H.jal(head["entry"]))
-    if snd or any(silences(m) for m in modes):
+    if snd or words or any(silences(m) for m in modes):
         if not head.get("link_send"):
-            raise Refused("the mode runtime for %s is too old for sounds: build it again (build.sh)" % stem)
+            raise Refused("the mode runtime for %s is too old for sounds and captions: build it again (build.sh)" % stem)
         sites = link_sites(stock, t)
         if not sites:
             raise Refused("%s: no call of the game's link_send found" % stem)
@@ -767,6 +774,62 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=()):
     if len(out) > H.FLASH_SIZE:
         raise Refused("the runtime does not fit in %s's free flash" % stem)
     return bytes(out)
+
+
+# ---------------------------------------------------------------------------- PAD-2489: the callouts' words
+CAP_MAGIC = 0x31544850          # "PHT1" (padcaptions.c)
+CAP_TAIL = 150                  # ms the words stay after the callout
+CAP_KEY = re.compile(r"(?:^|/)_f([0-9a-z])/(\1[0-9a-z]{2})\.wav$", re.I)
+TEXT_COLUMNS = 32               # letters a text line holds (AMH's text on Domino's and Rob Zombie: text_columns)
+
+
+def caption_lines(text, width):
+    """*text* as the display's letters in lines of up to *width*, a longer word cut."""
+    text = unicodedata.normalize("NFKD", (text or "").translate({0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"',
+                                                               0x2013: "-", 0x2014: "-", 0x2026: "..."}))
+    lines = [""]
+    for w in screen_text("".join(c for c in text if not unicodedata.combining(c))).split():
+        while w:
+            room = width - len(lines[-1]) - bool(lines[-1])
+            if len(w) <= room:
+                lines[-1] += (" " if lines[-1] else "") + w
+                break
+            if lines[-1]:
+                lines.append("")
+            else:
+                lines[-1], w = w[:width - 1] + "-", w[width - 1:]
+                lines.append("")
+    return [x for x in lines if x]
+
+
+def pack_captions(text, stem):
+    """The section of the callouts' words (padcaptions.c) for captions.cfg's *text*, two lines a page and each page up
+    for its share of the callout; empty when no line is one of this game's sounds."""
+    width = (H.HOOKS.get(stem) or {}).get("text_columns") or TEXT_COLUMNS
+    got = {}
+    for row in (text or "").splitlines():
+        path, _t, rest = row.partition("\t")
+        ms, _t, words = rest.partition("\t")
+        m = CAP_KEY.search(path.replace("\\", "/"))
+        lines = caption_lines(words, width) if m and ms.strip().isdigit() else []
+        if not lines:
+            continue
+        pages = [(lines[k:k + 2] + [""])[:2] for k in range(0, len(lines), 2)][:255]
+        total, seen, out = sum(len(a) + len(b) for a, b in pages), 0, b""
+        for a, b in pages:
+            seen += len(a) + len(b)
+            end = min(0xFFFF, int(ms) * seen // total + (CAP_TAIL if seen == total else 0))
+            out += struct.pack("<H", end) + (a + "\0" + b + "\0").encode("ascii")
+        got[m.group(2).upper()] = (len(pages), out)
+    if not got:
+        return b""
+    ents, body, at = b"", b"", 12 + 8 * len(got)
+    for key in sorted(got):
+        n, out = got[key]
+        ents += key.encode("ascii") + struct.pack("<BI", n, at + len(body))
+        body += out
+    body += b"\0" * (-len(body) % 4)
+    return struct.pack("<3I", CAP_MAGIC, 12 + len(ents) + len(body), len(got)) + ents + body
 
 
 # ---------------------------------------------------------------------------- PAD-2134: music modes and sounds

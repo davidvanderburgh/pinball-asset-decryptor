@@ -136,6 +136,37 @@ html.bp-1100 .mh-wrap { padding: 8px; }
 
 /* PAD-1793: Machine check */
 .mc-status { margin: 12px 0 0; }
+/* PAD-2560: a lamp for every check. Each lights when its turn (--turn) comes; one that found a fault flashes three times. */
+.mc-checks { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 18px; }
+html.bp-1100 .mc-checks { grid-template-columns: minmax(0, 1fr); }
+.mc-check { --lamp: var(--line-2); display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 3px 8px; border-radius: 6px; }
+.mc-check.mc-is-ok { --lamp: var(--ok); }
+.mc-check.mc-is-note { --lamp: var(--warn); }
+.mc-check.mc-is-bad { --lamp: var(--err); }
+.mc-lamp { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--lamp); }
+.mc-check.mc-is-wait .mc-lamp, .mc-check.mc-is-skip .mc-lamp { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.mc-words { margin-left: auto; text-align: right; color: var(--ink-3); }
+.mc-check.mc-is-bad .mc-words, .mc-check.mc-is-note .mc-words { color: var(--lamp); font-weight: 600; }
+.mc-check.turn .mc-lamp { animation: mc-lamp calc(var(--dur-slow) * 2.5) var(--ease-out) var(--turn) backwards; }
+.mc-check.turn .mc-words { animation: mc-words var(--dur) var(--ease-out) var(--turn) backwards; }
+.mc-check.turn.mc-is-skip .mc-lamp { animation: none; }
+.mc-check.turn.mc-is-bad .mc-lamp { animation: mc-flash calc(var(--dur-slow) * 1.75) linear var(--turn) 3 backwards; }
+.mc-check.turn.mc-is-bad { animation: mc-flash-row calc(var(--dur-slow) * 1.75) linear var(--turn) 3 backwards; }
+@keyframes mc-lamp {
+  0% { background: var(--line); box-shadow: 0 0 0 0 transparent; }
+  20% { background: color-mix(in srgb, var(--lamp) 45%, #fff); box-shadow: 0 0 0 1px var(--lamp), 0 0 10px 3px var(--lamp); }
+  70% { box-shadow: 0 0 0 9px transparent, 0 0 6px 2px color-mix(in srgb, var(--lamp) 40%, transparent); }
+}
+@keyframes mc-words { from { opacity: 0; } }
+@keyframes mc-flash {
+  0%, 100% { background: var(--line); box-shadow: 0 0 0 0 transparent; }
+  15%, 50% { background: var(--lamp); box-shadow: 0 0 0 1px var(--lamp), 0 0 12px 4px var(--lamp); }
+  70% { background: var(--line); box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes mc-flash-row {
+  0%, 70%, 100% { background-color: transparent; }
+  15%, 50% { background-color: color-mix(in srgb, var(--err) 26%, transparent); }
+}
 .mc-summary { margin: 14px 0 6px; }
 .mc-verdict { font-size: 16px; font-weight: 600; }
 .mc-verdict.ok { color: var(--ok, #3a9d5d); }

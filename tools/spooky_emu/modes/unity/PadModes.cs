@@ -470,7 +470,7 @@ public class PadRuntime {
         PadLevels.CompBoot();                        // PAD-2131: a power on: the row Off
         Blocks.Store = PadLevels.Store;
         Blocks.PlayerUp = () => Glue.HasPlayers() ? Glue.Player() + 1 : 0;
-        if (Types.Any || Types.Tables || PadLevels.IpOn || PadLevels.CpOn || PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadQuiet.On || PadSounds.Rowed || PadAccess.Any || ModeSetting.All.Count > 0) {      // PAD-2130, PAD-2131, PAD-2132, PAD-2164, PAD-2138: the operator's page, in attract
+        if (Types.Any || Types.Tables || PadLevels.IpOn || PadLevels.CpOn || PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadQuiet.On || PadCaptions.On || PadSounds.Rowed || PadAccess.Any || ModeSetting.All.Count > 0) {      // PAD-2130, PAD-2131, PAD-2132, PAD-2164, PAD-2138: the operator's page, in attract
             try { PadPage.Ready(Title); } catch (Exception e) { Loader.Log("settings page: FAIL - " + e); }
         }
         try { PadAttract.Ready(Title, Dir); } catch (Exception e) { Loader.Log("attract items: FAIL - " + e); }   // PAD-2136
@@ -1484,6 +1484,7 @@ public class PadRuntime {
         try { Practice.Tick(this); } catch (Exception e) { Loader.Log("practice: " + e); }    // PAD-2132
         try { IdlePause.Tick(this, Playing()); } catch (Exception e) { Loader.Log("idle_pause: " + e); }   // PAD-2164
         try { PadQuiet.Tick(); } catch (Exception e) { Loader.Log("quiet hours: " + e); }     // PAD-2488
+        try { PadCaptions.Tick(); } catch (Exception e) { Loader.Log("captions: " + e); }     // PAD-2489
         try { Coop.Tick(); } catch (Exception e) { Loader.Log("co-op: " + e); }               // PAD-2137
         try { Types.Tick(); } catch (Exception e) { Loader.Log("game types: " + e); }           // PAD-2367
         try { PadAttract.Tick(); } catch (Exception e) { Loader.Log("attract items: " + e); }   // PAD-2136
@@ -1816,6 +1817,7 @@ public static class PadLevels {
         PadSounds.Read(modeDir);              // PAD-2134: sounds.cfg's music modes put their rows on the page too
         PadAccess.Load(title, modeDir);       // PAD-2138: Color Blind, Spoken Scores
         PadQuiet.Load(title);                 // PAD-2488
+        PadCaptions.Load(title, modeDir);                 // PAD-2489
         string hv = PadRuntime.Get(title, "handicap", ""), dv = PadRuntime.Get(title, "difficulty", "");
         bool hon, don;
         int[] lv;
@@ -1842,7 +1844,7 @@ public static class PadLevels {
         Ip = 1;
         PrOn = PadRuntime.Get(title, "practice", "off").Trim().ToLowerInvariant() == "on";    // PAD-2132
         PrEn = 1; PrSave = 0; PrQuit = 15;
-        if (!(HcOn || DfOn || CoOn || CpOn || IpOn || PrOn || PadQuiet.On || PadSounds.Rowed || PadAccess.Any)) return;     // PAD-2164, PAD-2138
+        if (!(HcOn || DfOn || CoOn || CpOn || IpOn || PrOn || PadQuiet.On || PadCaptions.On || PadSounds.Rowed || PadAccess.Any)) return;     // PAD-2164, PAD-2138
         SavePath = Path.Combine(Folder(modeDir), SettingsFile);
         Dictionary<string, string> got = null;
         if (File.Exists(SavePath)) {
@@ -1867,6 +1869,7 @@ public static class PadLevels {
             PadSounds.Saved(got);                                        // PAD-2134
             PadAccess.Saved(got);                                        // PAD-2138
             PadQuiet.Saved(got);                                         // PAD-2488
+            PadCaptions.Saved(got);                                         // PAD-2489
             if (PrOn && got.TryGetValue("practice", out ps)) PrEn = ps.Trim() == "off" ? 0 : 1;
             if (PrOn && got.TryGetValue("prsave", out ps)) PrSave = PrStep(ps, PrSaves, 0);
             if (PrOn && got.TryGetValue("prquit", out ps)) PrQuit = PrStep(ps, PrQuits, 15);
@@ -1881,7 +1884,7 @@ public static class PadLevels {
                (CpOn ? ", prolonged competition " + CpNames[Cp] : "") +   // PAD-2131
                (IpOn ? ", inactivity pauses timers " + CpNames[Ip] : "") +   // PAD-2164
                (PrOn ? ", practice " + (PrEn == 1 ? "On" : "Off") + " (ball save " + PrSave + " s, auto quit " + PrQuit + " s)" : "") +   // PAD-2132
-               PadQuiet.Now() + PadSounds.Now() + PadAccess.Now();                // PAD-2134, PAD-2138
+               PadQuiet.Now() + PadCaptions.Now() + PadSounds.Now() + PadAccess.Now();                // PAD-2134, PAD-2138
     }
 
     // pad_settings.cfg, written to a file beside it and renamed over it
@@ -1893,6 +1896,7 @@ public static class PadLevels {
         if (CpOn) sb.Append("competition = " + (Cp != 0 ? "on" : "off") + "\n");   // PAD-2131
         if (IpOn) sb.Append("idle_pause = " + (Ip != 0 ? "on" : "off") + "\n");    // PAD-2164
         PadQuiet.SaveLines(sb);                                        // PAD-2488
+        PadCaptions.SaveLines(sb);                                        // PAD-2489
         PadSounds.SaveLines(sb);                                       // PAD-2134
         PadAccess.SaveLines(sb);                                       // PAD-2138
         ModeSetting.SaveLines(sb);                                     // PAD-2367
@@ -1931,6 +1935,7 @@ public static class PadLevels {
         if (CpOn) rows.Add(new Row { Label = CpRow, Values = (string[])CpNames.Clone(), At = Cp, Put = i => Cp = i });   // PAD-2131
         if (IpOn) rows.Add(new Row { Label = IpRow, Values = (string[])CpNames.Clone(), At = Ip, Put = i => Ip = i });   // PAD-2164
         PadQuiet.AddRows(rows);                                        // PAD-2488
+        PadCaptions.AddRows(rows);                                        // PAD-2489
         if (SvOn) rows.Add(new Row { Label = SvRow, Values = (string[])SvNames.Clone(), At = Sv, Put = i => Sv = i });   // PAD-2133
         if (PrOn) {                                                    // PAD-2132
             rows.Add(new Row { Label = "Practice Mode", Values = new[] { "Off", "On" }, At = PrEn, Put = i => PrEn = i });

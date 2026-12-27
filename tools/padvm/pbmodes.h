@@ -184,6 +184,11 @@ typedef struct {
     char ch_file[64];
     volatile int32_t ch_w, ch_h, ch_ok;
     volatile uint32_t ch_got;
+    /* PAD-2489, after the rest too: a callout's words (pbcaptions.h): what plays, since when (now_s) and how long */
+    volatile int32_t cc_on, cc_ms, cc_look[4];                    /* the look: size, place, color, background */
+    volatile uint32_t cc_serial;                                  /* moves on each callout */
+    volatile double cc_t0;
+    char cc_words[1000];
 } pm_shared_t;
 
 typedef struct { int kind; uintptr_t ops; int was, claimed; } pm_gm_t;  /* kind 't' timed mode, 'm' multiball;
@@ -547,6 +552,7 @@ static void pbh_tick(void);
 static int gt_cfg(const char *k, const char *v, int mode);        /* PAD-2367: game types (pbtypes.h) */
 static const char *gt_playing(void);
 static void gt_load(void);
+static void cap_wav(void *chunk, const char *path), cap_play(void *chunk, int ch), cap_tick(void);   /* PAD-2489 */
 static void pbf_wav(void *chunk, const char *path), pbf_play(void *chunk);   /* PAD-2529: room lights (pb_feed.h) */
 static int pbf_wanted(const char *dir);                           /* PAD-2120: the score feed (pb_feed.h) */
 static int pbl_wanted(const char *dir);                           /* PAD-2139: the light shows (pb_lights.h) */
@@ -556,6 +562,7 @@ static void pbl_tick(void);
 static void pb_feed_arm(const char *dir);
 static int pbn_wanted(const char *dir);                           /* PAD-2467: the players' names (pb_names.h) */
 static void pbn_arm(const char *dir);
+static int cap_row(const char *id);                                /* PAD-2489: pbcaptions.h */
 static int pbp_wanted(const char *dir), pbp_on;                   /* PAD-2466: a photo beside a high score (pb_photos.h) */
 static void pbp_find(const uint8_t *b, uint32_t n, uintptr_t bias), pbp_arm(void);
 static int feed_board_result(const char *name, size_t cap, int player, long long points, int won, long ms, const char *no);
@@ -835,6 +842,7 @@ static void pm_init(void)
     fclose(f);
     /* PAD-2120: the feed alone; PAD-2134: vidprog draws the settings page's Music Mode rows, so sounds keep it on */
     if (role != 2 || !pbp_wanted(d))                              /* PAD-2466: the photos alone keep vidprog on too */
+    if (cap_row("captions") < 0)                                 /* PAD-2489: a callout's words need no mode of ours */
     if (!PM.n && (role == 2 ? !pbs_wanted(d) && !pbn_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d) && !own_wanted()
                               && !PT.game[0])) {              /* PAD-2376: a game to record */
         say("modes: %s has no modes", p);
@@ -2981,6 +2989,7 @@ static void pm_tick(void)
     pm_busy = 1;
     pbl_tick();                                                   /* PAD-2139 */
     own_tick();                                                   /* PAD-2368 */
+    cap_tick();                                                    /* PAD-2489: captions */
     if (vm_done_mode >= 0) {                                       /* PAD-2037: a mode's video mode is over */
         int i = vm_done_mode, won = vm_done_result == 1;
         long pts = vm_done_pts;
@@ -3859,6 +3868,7 @@ static void pw_draw(SDL_Renderer *r, int W, int H)
 }
 
 #include "pb_names.h"                                             /* PAD-2467: the players' names */
+#include "pbcaptions.h"                                           /* PAD-2489: the callouts' words */
 #include "pb_photos.h"                                            /* PAD-2466: a photo beside a high score */
 
 static int pm_drew;                                              /* PAD-2367: the last frame had something of ours */
@@ -3898,7 +3908,7 @@ static void pm_draw(SDL_Renderer *r)
     if (vend && now_s() >= PM.sh->vend_until) { PM.sh->vend_mode = vend = 0; say("modes: the clip after a mode is off the screen (30 s)"); }
     if (!vend && pm_vid[PV_SLOT].pipe) pm_video_stop(PV_SLOT);
     int board = PM.sh->board;                                     /* PAD-2367 */
-    if (!media && !panel && !lines && !at_up && !board && !table && !ask && !vend && !photo) return;
+    if (!media && !panel && !lines && !at_up && !board && !table && !ask && !vend && !photo && !PM.sh->cc_on) return;
     if (!pt_ok) pt_ok = pm_text_bind();
     if (pt_ok < 0) return;
     int W = 0, H = 0;
@@ -3982,6 +3992,7 @@ static void pm_draw(SDL_Renderer *r)
     if (lines) pm_block_lines(r, W, H);
     pbn_draw(r, W, H);                                            /* PAD-2467 */
     if (photo) pbp_draw(r, W, H, photo);                          /* PAD-2466 */
+    if (PM.sh->cc_on) cap_draw(r, W, H);                           /* PAD-2489 */
     pt.SetDrawColor(r, c0, c1, c2, c3);
     pt.SetDrawBlend(r, blend);
     sdl.RenderSetScale(r, sx, sy);

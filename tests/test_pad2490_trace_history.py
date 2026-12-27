@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 import types
 import zipfile
@@ -56,6 +57,11 @@ def a_game(kind, n, at, ms=100000, scores=(1200, 900), over=True, lead=2, title=
     return out
 
 
+#: the machines run Linux; a Mac's own sed takes the word after -i as a backup suffix
+MAC_SED = ('sed() { if [ "$1" = -i ]; then shift; command sed -i "" "$@"; else command sed "$@"; fi; }; '
+           if sys.platform == 'darwin' else '')
+
+
 class Shell:
     """A machine of maker *kind* whose folders are under *root*: every script runs in a real shell."""
 
@@ -86,7 +92,7 @@ class Shell:
         # a path the machine gave back is under the root already (/tmp/... on Linux)
         script = re.sub(r'(?<![\w.}*"/-])(?!' + re.escape(self.at) + r')/(?=(?:jjpe|game|home|etc|var|root|tmp|dump|mnt|proc)\b)', self.at + '/', script)
         env = dict(os.environ, MSYS_NO_PATHCONV='1')
-        return subprocess.run([BASH, '-c', script.replace('G=/game', 'G=' + self.at + '/game')], capture_output=True,
+        return subprocess.run([BASH, '-c', MAC_SED + script.replace('G=/game', 'G=' + self.at + '/game')], capture_output=True,
                               env=env, timeout=60)
 
     def sh(self, script, timeout=60, check=True):

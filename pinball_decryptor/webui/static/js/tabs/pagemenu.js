@@ -45,7 +45,7 @@ function Machine({ page }) {
 
 function Row({ o }) {
   const put = (v) => call("pagemenu.set_option", o.key, v);
-  return html`<div class="pm-row">
+  return html`<div class=${"pm-row goto-row-" + o.key}>
     <${Check} checked=${o.on} wrap label=${o.rows} title=${o.does} onChange=${(v) => put(v ? o.ticked : "")} />
     ${o.on && hasStarting(o.key, o.look) ? html`<div class="pm-start"><span class="lbl">${startWords(o.key)}</span>
       <${Starting} k=${o.key} value=${o.value} quiet=${o.quiet} look=${o.look} put=${put} /></div>` : null}

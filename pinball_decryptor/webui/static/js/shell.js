@@ -426,6 +426,11 @@ export function settingsMenuItems(shell) {
         title: "Shows a pinball table playing itself when nobody has touched the app for 10 minutes. Any key or the mouse brings the app back. On by default.",
         onClick: () => call("shellx.screensaver", (state.shellx || {}).screensaver === false) },
       { label: "Show the screensaver now", checked: false, onClick: () => import("./arcade/saver.js").then((m) => m.showSaver()) },
+      { sep: true },
+      { label: "Loading screen: pinball table", checked: !classicBoot(), title: "Shows a pinball table while the app starts. The arrow keys play it. On by default.",
+        onClick: () => setClassicBoot(false) },
+      { label: "Loading screen: classic ball", checked: classicBoot(), title: "Shows only the bouncing ball while the app starts.",
+        onClick: () => setClassicBoot(true) },
     ] },
     { label: "Language", submenu: languageItems(shell) },
     { label: "Zoom (" + Math.round(zoom * 100) + "%)", submenu: [
@@ -439,6 +444,10 @@ export function settingsMenuItems(shell) {
     ...all.slice(i).map(item),
   ]);
 }
+// PAD-2541: read by index.html before anything is drawn, so it is one of the page's own settings (webui/ui_prefs.py)
+const BOOT = "pad.arcade.loading";
+const classicBoot = () => { try { return localStorage.getItem(BOOT) === "classic"; } catch (e) { return false; } };
+const setClassicBoot = (on) => { try { localStorage.setItem(BOOT, on ? "classic" : "table"); } catch (e) { /* not kept */ } };
 // PAD-458: each language by its own name, so it can be found from any of them
 export function languageItems(shell) {
   return (shell.languages || [["en", "English (US)", "EN-US"]]).map(([code, name]) => (

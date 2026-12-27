@@ -17,10 +17,12 @@
 .arc-bar .btn:not(.primary) { color: #d8dbe2; background: #1c1f28; border-color: #3a3d46; }
 .arc-bar .btn:not(.primary):hover { background: #2a2e3a; }
 .arc-keys { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; justify-content: center; overflow: hidden; color: #9aa0ae; }
-.arc-keys kbd { flex: none; padding: 1px 7px; border: 1px solid #4a4d58; border-bottom-width: 2px; border-radius: 4px; background: #1c1f28; color: #d8dbe2; font: inherit; font-size: 12px; }
+.arc-bar .btn kbd { margin-left: 8px; }
+.arc-bar kbd { flex: none; padding: 1px 7px; border: 1px solid #4a4d58; border-bottom-width: 2px; border-radius: 4px; background: #1c1f28; color: #d8dbe2; font: inherit; font-size: 12px; }
 .arc-keys kbd + kbd { margin-left: -2px; }
 .arc-keys span { margin-right: 10px; overflow: hidden; text-overflow: ellipsis; }
+.arc-style { margin-left: 6px; color: #ffb433; }
 .arc-best { display: flex; gap: 7px; align-items: baseline; color: #9aa0ae; }
 .arc-best b { color: #ffb433; font-variant-numeric: tabular-nums; }
-@media (max-width: 900px) { .arc-keys { display: none; } .arc-best { margin-left: auto; } }
+@media (max-width: 1080px) { .arc-keys { display: none; } .arc-best { margin-left: auto; } }
 @media (prefers-reduced-motion: reduce) { .arc-saver { transition: none; } }

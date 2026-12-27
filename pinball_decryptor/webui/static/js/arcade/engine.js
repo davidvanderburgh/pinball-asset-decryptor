@@ -1,7 +1,7 @@
 // Runs one made-up table on one canvas (PAD-2541): keeps time, plays the game's fixed steps and draws. The same in the
 // worker (worker.js) and, on a web view without canvases in workers, on the page (field.js).
 
-import { makeTable, TABLES } from "./table.js";
+import { makeTable, dress, TABLES } from "./table.js";
 import { STEP } from "./physics.js";
 import { Game } from "./rules.js";
 import { Painter } from "./draw.js";
@@ -9,20 +9,21 @@ import { Painter } from "./draw.js";
 export function startArcade(canvas, o, post) {
   const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame.bind(globalThis) : (f) => setTimeout(() => f(performance.now()), 16);
   const paint = new Painter(canvas);
-  let { w, h, dpr = 1, mode = "loading", calm = false } = o, dead = false, paused = false, last = 0, owed = 0, told = "", since = 0;
+  let { w, h, dpr = 1, mode = "loading", calm = false, look = "" } = o, dead = false, paused = false, last = 0, owed = 0, told = "", since = 0;
   let game = null, seed = o.seed;
+  if (mode === "loading") paint.boot(o.words, !calm);
   paint.size(w, h, dpr);
   const deal = (n) => {
     seed = n || 1 + Math.floor(Math.random() * TABLES);
-    game = new Game(makeTable(seed), mode, calm);
+    game = new Game(dress(makeTable(seed), look), mode, calm);
     seed = game.table.seed; since = 0; told = "";
     paint.table(game.table);
   };
   const say = () => {                                      // what the page shows in words
-    const now = [game.score, game.ball, game.over, game.sim.waiting()].join();
+    const now = [game.score, game.ball, game.over, game.sim.waiting(), game.table.theme].join();
     if (mode !== "game" || (now === told)) return;
     told = now;
-    post({ type: "game", seed, name: game.table.name.join(" "), score: game.score, ball: game.ball, over: game.over, wait: !!game.sim.waiting() });
+    post({ type: "game", seed, name: game.table.name.join(" "), made: game.table.made.theme, score: game.score, ball: game.ball, over: game.over, wait: !!game.sim.waiting() });
   };
   const draw = () => { paint.frame(game); say(); };
   const loop = (at) => {
@@ -41,7 +42,7 @@ export function startArcade(canvas, o, post) {
   };
   deal(seed);
   draw();
-  post({ type: "ready", seed });
+  post({ type: "ready", seed, made: game.table.made.theme });
   const frozen = calm && mode !== "game";                  // reduced motion: one lit picture, nothing running
   if (!frozen) raf(loop);
   return {
@@ -52,6 +53,9 @@ export function startArcade(canvas, o, post) {
       else if (m.type === "plunger") game.plunger(m.on);
       else if (m.type === "pause") { paused = !!m.on; last = 0; if (paused) { game.flip(-1, false); game.flip(1, false); } }
       else if (m.type === "deal") { deal(m.seed); draw(); }
+      else if (m.type === "look") {                        // another look for the table and the game that are on
+        look = m.look; dress(game.table, look); game.dress(); paint.table(game.table); draw();
+      } else if (m.type === "loaded") game.loaded = true;
       else if (m.type === "stop") dead = true;
     },
     get game() { return game; },

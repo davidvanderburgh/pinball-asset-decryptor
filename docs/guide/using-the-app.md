@@ -33,18 +33,24 @@ The **?** in the top bar opens the tips for the tab you are on.
   on the page or under **Appearance** in the gear menu. **Getting started…** in
   the gear menu still opens the page.
 - **The loading screen** is a pinball table playing itself, made up on the
-  spot, so it is a different table every time. It adds nothing to the wait:
-  it goes as soon as the app is ready.
+  spot, so it is different every time. It adds nothing to the wait: it goes
+  as soon as the app is ready.
+- **To play the loading screen**, use the arrow keys, or click its left or
+  right half. If you are playing when the app is ready, the table stays until
+  you stop for 3 seconds or press Enter.
+- **To get the plain bouncing ball back**, pick **Loading screen: classic
+  ball** under **Appearance** in the gear menu.
 - **The screensaver** shows one of those tables when nobody has touched the
-  app for 10 minutes. Any key or the mouse brings the app back. It stays away
-  while a job or the emulator is running, while a dialog is open, and when
-  your system is set to reduce motion. To turn it off, untick **Screensaver
-  after 10 minutes** under **Appearance** in the gear menu. On by default.
+  app for 10 minutes. It stays away while a job, the emulator or a dialog is
+  open, and when your system is set to reduce motion. To turn it off, untick
+  **Screensaver after 10 minutes** under **Appearance** in the gear menu.
 - **Play pinball…** in the gear menu lets you play one. The left and right
-  arrow keys (or Z and /) are the flippers. Hold Space or the down arrow and
-  let go to shoot the ball. N makes a new table and Esc closes the game. Every
-  table has a number: type it in the Table box to play that table again, or
-  give it to a friend.
+  arrow keys (or Z and /) are the flippers. Hold Space for about half a
+  second and let go to land the ball in the lanes at the top.
+- **To change a table's colors and picture**, press S or **Style** while you
+  play. The loading screen and the screensaver use that style too.
+- **To play the same table again**, type its number in the Table box. N makes
+  a new table.
 - **The picker** shows a card per manufacturer with its games. A greyed,
   struck-through game can't be decrypted yet (Spooky's Total Nuclear
   Annihilation: its key is unknown). Click a card to open that

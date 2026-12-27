@@ -42,14 +42,17 @@ html, body { margin: 0; height: 100%; background: #15171a; }
    takes a while, or where a worker can't draw */
 .pb-x { opacity: 0; animation: pb-x 1.2s linear infinite alternate, pb-late .3s ease .5s forwards; animation-delay: calc(var(--g, 0) * 16ms - 1.2s), .5s; }
 @keyframes pb-late { to { opacity: 1; } }
+.pb-classic .pb-x { opacity: 1; animation: pb-x 1.2s linear infinite alternate; animation-delay: calc(var(--g, 0) * 16ms - 1.2s); }
 #page-boot.lit .pb-x { display: none; }
 #page-boot .arc-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .3s ease; }
 #page-boot.lit .arc-canvas { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .pb-x { animation: none; opacity: 1; } #page-boot .arc-canvas { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pb-x, .pb-classic .pb-x { animation: none; opacity: 1; } #page-boot .arc-canvas { transition: none; } }
 </style>
 <link rel="stylesheet" href="/static/css/app.css">
 <!-- PAD-2114: the page's saved pad.* keys, put back before main.js runs -->
 <!--pad-prefs-->
+<!-- the plain ball alone, when that is the loading screen picked under Appearance -->
+<script id="pb-pick">try { if (localStorage.getItem("pad.arcade.loading") === "classic") document.documentElement.classList.add("pb-classic"); } catch (e) { /* the pinball table */ }</script>
 <script type="module" src="/static/js/main.js"></script>
 <script type="module" async src="/static/js/arcade/bootfield.js"></script>
 </head>

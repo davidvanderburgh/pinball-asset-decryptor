@@ -88,6 +88,70 @@ def test_a_game_is_three_balls_and_the_tables_that_play_themselves_never_end():
     assert got == [True, True, False, True]
 
 
+def test_a_soft_pull_lands_in_the_top_lanes():
+    got = _node("""
+      const at = (p) => { let hit = 0; for (let n = 1; n <= 40; n++) { const S = new P.Sim(T.makeTable(n * 37)); S.toPlunger(); for (let i = 0; i < 120; i++) S.step(); S.plunge(p);
+        let h = false; for (let i = 0; i < 600; i++) { for (const e of S.step()) if (e.t === "lane") h = true; const b = S.balls[0]; if (!b || (b.vy > 0 && b.y > 250)) break; } hit += h; } return hit / 40; };
+      out([[0.25, 0.3, 0.35, 0.4, 0.45, 0.5].map(at), at(1), P.PULL, [0, .2, .4, .6, .8].every((p) => P.plungeSpeed(p) < P.plungeSpeed(p + .2))]);""")
+    assert min(got[0]) >= 0.4 and got[1] == 0 and got[3]
+    assert got[2] * 0.25 >= 0.3                          # that quarter of the pull is long enough to hit
+
+
+def test_the_outlane_guards_stay_clear_of_the_targets():
+    got = _node("""
+      const low = []; for (let n = 1; n <= 400; n++) { const t = T.makeTable(n), g = t.walls.filter((w) => w.guide && w.edge && w.y1 < 400);
+        if (g.length !== 2 || g.some((w) => w.y2 > 390) || t.targets.some((q) => (q.x1 < 20 || q.x1 > 256) && q.y2 > 357)) low.push(n); }
+      out(low);""")
+    assert got == []
+
+
+def test_the_loading_table_is_anybodys_for_as_long_as_they_play():
+    got = _node("""
+      const g = new R.Game(T.makeTable(12), "loading"), s = new R.Game(T.makeTable(12), "saver"), run = (x, sec) => { for (let i = 0; i < 240 * sec; i++) x.tick(); };
+      const alone = g.played; g.flip(-1, true); s.flip(-1, true); const took = [g.played, g.sim.flips[0].on || g.sim.flips[1].on, s.played];
+      run(g, 9); const holding = g.played; g.flip(-1, false); run(g, 3); const soon = g.played; run(g, 2);
+      out([alone, took, holding, soon, g.played, g.sim.balls.length > 0]);""")
+    assert got == [False, [True, True, False], True, True, False, True]
+
+
+def test_another_style_leaves_the_table_and_the_game_alone():
+    got = _node("""
+      const F = await import(new URL("field.js", "BASE"));
+      const bare = (t) => JSON.stringify({ ...t, theme: 0, name: 0, inserts: t.inserts.map((o) => ({ ...o, color: 0 })) }), all = [];
+      for (let n = 1; n <= 40; n++) { const t = T.makeTable(n), whole = JSON.stringify(t), first = bare(t);
+        const g = new R.Game(t, "game"); g.score = 1234;
+        for (const k of F.LOOKS) { T.dress(t, k); g.dress(); all.push(bare(t) === first && g.score === 1234 && (!k || t.theme === k)); }
+        T.dress(t, ""); all.push(JSON.stringify(t) === whole); }
+      out([all.every(Boolean), F.LOOKS.slice(1).sort().join() === Object.keys(T.THEMES).sort().join()]);""".replace("BASE", "file:///" + ARCADE.replace("\\", "/").lstrip("/") + "/"))
+    assert got == [True, True]
+
+
+def test_style_never_picks_the_look_already_on():
+    got = _node("""
+      const F = await import(new URL("field.js", "BASE")), kept = {}, seen = [];
+      globalThis.localStorage = { getItem: (k) => kept[k] || null, setItem: (k, v) => { kept[k] = v; } };
+      for (const made of F.LOOKS.slice(1)) for (const from of F.LOOKS) { kept[F.LOOK] = from;
+        for (let i = 0; i < 7; i++) { const was = F.look() || made, now = F.nextLook(made) || made; seen.push(was !== now); } }
+      out(seen.every(Boolean));""".replace("BASE", "file:///" + ARCADE.replace("\\", "/").lstrip("/") + "/"))
+    assert got is True
+
+
+def test_a_ball_is_saved_once_so_every_game_ends():
+    got = _node("""
+      const open = []; for (let n = 1; n <= 40; n++) for (const hold of [0.3, 0.55]) { const g = new R.Game(T.makeTable(n), "game"); let on = false;
+        for (let i = 0; i < 240 * 200 && !g.over; i++) { const w = (i / 240) % (hold + 0.3) < hold; if (w !== on) g.plunger(on = w); g.tick(); }
+        if (!g.over) open.push([n, hold]); }
+      out(open);""")
+    assert got == []
+
+
+def test_the_classic_loading_screen_starts_no_table():
+    page = _read("index.html")
+    assert page.index("<!--pad-prefs-->") < page.index('"pad.arcade.loading"') < page.index("js/main.js")
+    assert ".pb-classic .pb-x { opacity: 1;" in page
+    assert re.search(r"const skip = .*pb-classic", _read("js", "arcade", "bootfield.js"))
+
+
 def test_with_less_motion_no_light_show_plays():
     got = _node("""
       const g = new R.Game(T.makeTable(3), "game", true), h = new R.Game(T.makeTable(3), "game", false);
@@ -132,6 +196,7 @@ def test_the_starting_screen_never_waits_for_its_table():
         assert not re.search(r'^import .*arcade/', _read("js", *name.split("/")), re.M), name
     # and the worker ends with the starting screen, on every way out
     boot = _read("js", "core", "pageboot.js")
+    assert "presses > 1" in _read("js", "arcade", "bootfield.js")      # only somebody playing holds it up
     assert "if (el.endField) el.endField();" in boot and boot.count("el.remove()") == 1
     assert "worker.terminate()" in _read("js", "arcade", "field.js")
 

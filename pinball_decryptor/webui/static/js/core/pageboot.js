@@ -9,6 +9,7 @@ const FADE_MS = 450;        // index.html's transition
 export function dismissPageBoot() {
   const el = document.getElementById("page-boot");
   if (!el || el.dataset.out) return;
+  if (el.hold && el.hold()) return;          // somebody is playing the table: it goes when they stop (arcade/bootfield.js)
   el.dataset.out = "1"; performance.mark("pad-app-drawn");
   let instant = false;
   try {

@@ -79,7 +79,7 @@ function frame() {
     const m = (x) => mir(x, side);
     walls.push(cap(m(35), 424, m(35), 484, 2, { guide: 1 }), cap(m(35), 484, m(MID - FLIP.dx - 3), FLIP.y - 1, 2, { guide: 1 }));
     // a ball running down the side wall is thrown clear of the outlane under it
-    walls.push(cap(m(LEFT), 382, m(LEFT + 15), 402, 2, { edge: 1, guide: 1 }));
+    walls.push(cap(m(LEFT), 366, m(LEFT + 15), 386, 2, { edge: 1, guide: 1 }));
     walls.push(cap(m(60), 420, m(60), 464, 2.5, { sling: 1 }), cap(m(60), 464, m(87), 483, 2.5, { sling: 1 }));
     const f = cap(m(60), 420, m(87), 483, 2.5), l = Math.hypot(27, 63);
     slings.push({ ...f, side, nx: -side * 63 / l, ny: -27 / l, x: m(69), y: 456 });
@@ -101,6 +101,15 @@ const BUMPER_SHAPES = [                     // where the pop bumpers stand about
 export function nameOf(themeKey, r) {
   const t = THEMES[themeKey];
   return [t.a[Math.floor(r() * t.a.length)], t.b[Math.floor(r() * t.b.length)]];
+}
+
+// The same table in another look: its colors and its name change, nothing on it moves. No look = the one it was made with
+export function dress(T, look) {
+  const theme = THEMES[look] ? look : T.made.theme, L = THEMES[theme].lamps;
+  T.theme = theme;
+  T.name = theme === T.made.theme ? T.made.name : nameOf(theme, rng(T.seed ^ 0x3c6ef372));
+  for (const o of T.inserts) if (o.tone >= 0) o.color = L[o.tone];
+  return T;
 }
 
 export function makeTable(seed) {
@@ -166,7 +175,7 @@ function draw(seed, r) {
   for (let w = 0; w < where.length && T.banks.length < want; w++) tries(14, () => {
     const n = pick([3, 3, 4]), bank = T.banks.length, sp = 19;
     if (where[w] !== "mid") {
-      const s = where[w] === "l" ? -1 : 1, x = s < 0 ? LEFT + 5 : RIGHT - 5, y0 = span(300, 366 - (n - 1) * sp);
+      const s = where[w] === "l" ? -1 : 1, x = s < 0 ? LEFT + 5 : RIGHT - 5, y0 = span(284, 350 - (n - 1) * sp);
       const list = [];
       for (let i = 0; i < n; i++) list.push(cap(x, y0 + i * sp - 6.5, x, y0 + i * sp + 6.5, 2.5));
       if (!put(list, (o) => o.edge)) return false;
@@ -202,6 +211,8 @@ function draw(seed, r) {
     return true;
   });
   lights(T, r, parts, span, pick);
+  T.made = { theme: T.theme, name: T.name };
+  for (const o of T.inserts) o.tone = o.role === "save" || o.role === "out" ? -1 : THEMES[T.theme].lamps.indexOf(o.color);
   return T;
 }
 

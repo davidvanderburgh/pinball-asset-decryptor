@@ -3,27 +3,36 @@
 
 import { compileStep, fxBlend, showAt, fxMix } from "../core/lightfx.js?arcade";
 import { THEMES, MID, rng } from "./table.js";
-import { Sim, Player, STEP } from "./physics.js";
+import { Sim, Player, STEP, PULL } from "./physics.js";
 
 const num = (hex) => parseInt(hex.slice(1), 16);
 export const BALLS = 3;
+const HANDS = 4;                            // seconds after the last key that the loading table plays itself again
 const SAVE = 9;                             // seconds a ball that goes straight down is given back
 
 export class Game {
-  // mode: "loading" and "saver" play themselves without end, "game" is the user's
+  // mode: "loading" and "saver" play themselves without end, "game" is the user's. The loading table is anybody's: it
+  // lets go of the flippers for as long as somebody plays
   constructor(table, mode, calm = false) {
     this.table = table; this.mode = mode; this.calm = calm;
     this.sim = new Sim(table);
     this.auto = mode === "game" ? null : new Player(this.sim, table.seed);
     this.rand = rng(table.seed ^ 0x2f6e2b1);
     this.score = 0; this.ball = 1; this.mult = 1; this.over = false; this.pull = 0; this.pulling = false;
+    this.hands = 0; this.held = [false, false]; this.loaded = false;
     this.lanes = table.lanes.map(() => false);
     this.bonus = 0; this.pops = 0; this.banksDone = 0; this.jackpot = false; this.multi = false; this.lit = {};
     this.flash = {};                        // when each part was last hit, for draw.js
     this.sparks = [];
     this.show = null; this.queue = []; this.launch = 0; this.saveTo = 0; this.lampSeed = 1;
-    const L = THEMES[table.theme].lamps;
     this.at = { center: [MID, 330], bumpers: this.middle(table.bumpers), saucer: table.saucer ? [table.saucer.x, table.saucer.y] : [MID, 200], flippers: [MID, 500] };
+    this.dress();
+    if (mode === "game") this.serve();
+    else this.opening();
+  }
+  // the light shows in the look's colors
+  dress() {
+    const L = THEMES[this.table.theme].lamps;
     const S = (fx, ms, a, b, more) => ({ fx, ms, a, b, at: "center", gi: "keep", ...more });
     this.shows = {
       hello: [S("spiral_out", 900, L[0], L[1], { gi: "dark" }), S("rainbow", 1100, L[2], L[3], { blend: 250 })],
@@ -37,8 +46,7 @@ export class Game {
       over: [S("spiral_in", 1000, L[3], L[0], { gi: "dark" }), S("pulse", 1600, L[0], "#000000", { rate: 400 })],
     };
     for (const k of Object.keys(this.shows)) this.shows[k] = this.shows[k].map((s) => compileStep(s, this.at));
-    if (mode === "game") this.serve();
-    else this.opening();
+    if (this.show) this.show.steps = this.shows[this.show.name];
   }
   middle(list) {
     const n = Math.max(1, list.length);
@@ -48,12 +56,12 @@ export class Game {
   opening() {
     const b = this.table.bumpers[0];
     this.sim.addBall(b.x + 4, Math.max(48, b.y - 34), 60, 40);
-    this.sim.addBall(this.table.saucer.x, Math.max(60, this.table.saucer.y - 40), -40, 0);
+    if (this.mode === "saver") this.sim.addBall(this.table.saucer.x, Math.max(60, this.table.saucer.y - 40), -40, 0);
     this.play("hello");
     this.table.targets.forEach((t, i) => { if (this.rand() < 0.3 && t.i) { this.sim.down[i] = true; } });
     for (let i = 0; i < 150; i++) this.tick();
   }
-  serve() { this.sim.toPlunger(); this.saveTo = Infinity; }
+  serve() { this.sim.toPlunger(); this.saveTo = Infinity; this.saved = false; }
   get time() { return this.sim.t; }
 
   play(name) {
@@ -69,8 +77,17 @@ export class Game {
     }
   }
 
+  // whether the user has the table. On the loading screen the first key takes it
+  mine() {
+    if (!this.auto) return true;
+    if (this.mode !== "loading" || this.calm) return false;
+    this.hands = this.time + HANDS;
+    return true;
+  }
+  get played() { return !this.auto || this.time < this.hands; }
   flip(side, on) {
-    if (this.over || this.auto) return;
+    if (this.over || !this.mine()) return;
+    this.held[side < 0 ? 0 : 1] = !!on;
     this.sim.flip(side, on);
     if (on && this.lanes.some(Boolean)) {                // the lit lanes move along with the flippers
       const l = this.lanes;
@@ -78,20 +95,23 @@ export class Game {
     }
   }
   plunger(on) {
-    if (this.over || this.auto) return;
+    if (this.over || !this.mine()) return;
     if (on) { if (!this.pulling) { this.pulling = true; this.pull = 0; } return; }
-    if (this.pulling && this.sim.plunge(this.pull)) this.saveTo = this.time + SAVE;
+    if (this.pulling && this.sim.plunge(this.pull) && !this.saved) this.saveTo = this.time + SAVE;    // a ball is saved once
     this.pulling = false; this.pull = 0;
   }
 
   tick() {
     if (this.over) { this.sim.t += STEP; this.sweepSparks(); return; }
-    if (this.auto) this.auto.step();
-    if (this.pulling) this.pull = Math.min(1, this.pull + STEP / 0.9);
+    if (this.auto) {
+      if (this.played && (this.pulling || this.held[0] || this.held[1])) this.hands = this.time + HANDS;
+      if (!this.played) this.auto.step();
+    }
+    if (this.pulling) this.pull = Math.min(1, this.pull + STEP / PULL);
     for (const e of this.sim.step()) this.hit(e);
     if (this.launch && this.time > this.launch && this.sim.waiting()) {
       this.launch = 0;
-      this.sim.plunge(0.4 + 0.6 * this.rand());
+      this.sim.plunge(this.rand());
       if (this.saveTo === Infinity) this.saveTo = this.time + SAVE;
     }
     while (this.queue.length && this.queue[0].at <= this.time) this.queue.shift().fn();
@@ -148,12 +168,13 @@ export class Game {
   gone(e) {
     if (e.left > 0 && this.mode === "game") { if (e.left === 1) this.multi = false; return; }
     if (this.auto) {                                       // plays on for ever, with two balls going
-      this.sim.toPlunger(); this.launch = this.time + 0.25;
+      if (e.left && this.mode === "loading") return;       // one ball there, for the camera to follow
+      this.sim.toPlunger(); this.launch = this.played ? 0 : this.time + 0.25;
       if (!e.left) this.play("drain");
       return;
     }
     if (e.t === "lost" || (this.time < this.saveTo && this.saveTo !== Infinity)) {
-      this.sim.toPlunger(); this.launch = this.time + 0.5; this.saveTo = 0;
+      this.sim.toPlunger(); this.launch = this.time + 0.5; this.saveTo = 0; this.saved = true;
       return;
     }
     this.add(this.bonus * 100);

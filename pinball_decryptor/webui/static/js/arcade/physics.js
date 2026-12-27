@@ -7,6 +7,14 @@ export const STEP = 1 / 240;
 const GRAVITY = 440, DRAG = 0.05, TOP = 1300, SPIN_UP = 19, SPIN_DOWN = 11;
 export const PLUNGER = { x: (RIGHT + LANE_R) / 2, y: 578 - 2 - BALL };
 
+// How hard a pull shoots the ball. A tap barely gets it out of its lane, a third to a half drops it into the lanes at the
+// top, and more sends it round the arch. The curve is flat where the top lanes are, so that shot is easy to find.
+export function plungeSpeed(power) {
+  const x = Math.max(0, Math.min(1, power)) - 0.35;
+  return 712 + (x < 0 ? 2600 : 1413) * x * x * x;
+}
+export const PULL = 1.4;                    // seconds to pull it all the way back
+
 export class Sim {
   constructor(table) {
     this.table = table;
@@ -38,7 +46,7 @@ export class Sim {
   plunge(power) {
     const b = this.waiting();
     if (!b) return false;
-    b.vy = -(700 + 400 * Math.max(0, Math.min(1, power)));
+    b.vy = -plungeSpeed(power);
     return true;
   }
   flip(side, on) { for (const f of this.flips) if (f.side === side) f.on = !!on; }

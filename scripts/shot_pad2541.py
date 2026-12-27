@@ -2,7 +2,7 @@
 
     python scripts/shot_pad2541.py <out dir> <part> [--app DIR]
 
-Parts: before, loading, saver, game, menus, langs, webkit.  Each starts its own app, so they can run side by side.
+Parts: before, loading, playing, saver, game, menus, langs, webkit.  Each starts its own app, so they can run side by side.
 --app runs another checkout's app (the "before" part).  Muted, headless, its own settings.
 """
 import argparse
@@ -114,13 +114,84 @@ def loading(b, url, out, prefix, film):
         page.wait_for_timeout(5000)
         held[0].continue_()
         page.wait_for_timeout(1800)
-        f.stop(os.path.join(out, prefix + "_loading-motion.gif"))
+        f.stop(os.path.join(out, prefix + "_loading-motion.gif"), 600, 128)
     else:
         held[0].continue_()
     page.wait_for_function("!document.getElementById('page-boot')", timeout=20000)
     page.wait_for_timeout(200)
     print("workers once the app is up:", len(page.workers), "errors:", errors)
     assert not page.workers and not errors
+    page.close()
+
+
+def playing(b, url, out):
+    """The loading screen with somebody at the flippers when the app gets ready, and the classic ball."""
+    page = b.new_page(viewport=VIEW)
+    errors, held = [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/api/state*", lambda r: held.append(r))
+    page.goto(link(url, "motion=1&table=15"), wait_until="commit")
+    page.wait_for_selector("#page-boot.lit", timeout=15000)
+    page.evaluate("window.hits = 0; document.addEventListener('keydown', () => { hits += 1; })")
+
+    def flips(ms):
+        end = time.time() + ms / 1000
+        while time.time() < end:
+            for k in ("ArrowLeft", "ArrowRight"):
+                page.keyboard.down(k)
+                page.wait_for_timeout(110)
+                page.keyboard.up(k)
+                page.wait_for_timeout(120)
+    f = Film(page)
+    f.start()
+    page.wait_for_timeout(1000)
+    flips(2500)
+    page.keyboard.press("s")
+    flips(1500)
+    held[0].continue_()
+    flips(2500)
+    page.screenshot(path=os.path.join(out, "after_loading_ready.png"))
+    assert page.evaluate("!!document.querySelector('#page-boot') && !document.querySelector('#page-boot').dataset.out"), "pulled away"
+    page.keyboard.press("Enter")
+    page.wait_for_function("!document.getElementById('page-boot')", timeout=3000)
+    page.wait_for_timeout(500)
+    f.stop(os.path.join(out, "after_loading_play-motion.gif"), 540, 96)
+    print("keys the app saw:", page.evaluate("hits"), "look kept:", page.evaluate("localStorage.getItem('pad.arcade.look')"), "errors:", errors)
+    assert not page.workers and not errors and page.evaluate("hits") == 0
+    page.close()
+
+    # left alone after playing, it opens by itself; one stray click holds nothing up
+    for clicks, least, most in ((3, 2.0, 4.5), (1, 0, 1.5)):
+        page = b.new_page(viewport=VIEW)
+        held = []
+        page.route("**/api/state*", lambda r: held.append(r))
+        page.goto(link(url, "motion=1"), wait_until="commit")
+        page.wait_for_selector("#page-boot.lit", timeout=15000)
+        for _ in range(clicks):
+            page.mouse.click(300, 600)
+            page.wait_for_timeout(100)
+        held[0].continue_()
+        page.wait_for_function("window.__padReady === true", timeout=20000)
+        t = time.time()
+        page.wait_for_function("!document.getElementById('page-boot')", timeout=20000)
+        t = time.time() - t
+        print(clicks, "clicks: opened %.1f s after the app was ready" % t)
+        assert least <= t <= most
+        page.close()
+
+    # the classic ball, picked in the menu, at the next start: there at once, and no table made
+    page = opened(b, url)
+    gear(page, "Appearance", "Loading screen: classic ball")
+    page.wait_for_timeout(600)
+    held = []
+    page.route("**/api/state*", lambda r: held.append(r))
+    page.goto(link(url, "motion=1"), wait_until="commit")
+    page.wait_for_timeout(1500)
+    print("classic: workers", len(page.workers), "asked for", page.evaluate("performance.getEntriesByType('resource').filter((e) => /arcade.(field|worker|engine)/.test(e.name)).length"))
+    assert not page.workers and page.locator(".pb-x").first.evaluate("(e) => getComputedStyle(e).opacity") == "1"
+    page.screenshot(path=os.path.join(out, "after_loading_classic.png"))
+    held[0].continue_()
+    page.wait_for_function("!document.getElementById('page-boot')", timeout=20000)
     page.close()
 
 
@@ -184,7 +255,7 @@ def game(b, url, out):
     f = Film(page)
     f.start()
     page.keyboard.down("Space")
-    page.wait_for_timeout(800)
+    page.wait_for_timeout(500)
     page.keyboard.up("Space")
     end = time.time() + 6.5
     while time.time() < end:                              # both flippers, over and over: the picture shows them move
@@ -195,11 +266,28 @@ def game(b, url, out):
             page.wait_for_timeout(130)
     f.stop(os.path.join(out, "after_game-motion.gif"))
     page.screenshot(path=os.path.join(out, "after_game.png"))
+    # every style on the same table, the game going on
+    score, f = page.evaluate("document.querySelector('.arc-no input').value"), Film(page)
+    f.start()
+    names = []
+    for i in range(7):
+        page.keyboard.press("s") if i % 2 else page.locator(".arc-bar .btn").nth(1).click()
+        names.append(page.inner_text(".arc-style"))
+        for k in ("ArrowLeft", "ArrowRight", "ArrowLeft"):
+            page.keyboard.down(k)
+            page.wait_for_timeout(120)
+            page.keyboard.up(k)
+            page.wait_for_timeout(180)
+        if i == 2:
+            page.screenshot(path=os.path.join(out, "after_game_style.png"))
+    f.stop(os.path.join(out, "after_game_style-motion.gif"))
+    print("styles:", names, "same table:", page.evaluate("document.querySelector('.arc-no input').value") == score)
+    assert len(set(names)) == 6
     page.evaluate("window.dispatchEvent(new Event('blur'))")
     page.wait_for_selector(".arc-say")
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     page.wait_for_selector(".arc-say", state="detached")
-    end = time.time() + 90
+    end = time.time() + 150
     while time.time() < end and not page.locator(".arc-score").count():
         page.keyboard.down("ArrowDown")
         page.wait_for_timeout(300)
@@ -257,6 +345,8 @@ def main():
                 menus(b, url, out, "before")
             elif a.part == "loading":
                 loading(b, url, out, "after", True)
+            elif a.part == "playing":
+                playing(b, url, out)
             elif a.part == "menus":
                 menus(b, url, out, "after")
             elif a.part == "saver":

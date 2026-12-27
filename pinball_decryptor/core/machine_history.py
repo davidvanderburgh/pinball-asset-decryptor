@@ -41,6 +41,8 @@ STATE = "state.json"
 PLAY_STATS = "play_stats.json"
 #: PAD-2341: the names given to its players on this computer
 PLAYERS = "players.json"
+#: what the games added up to whose recordings went when the copy was full (:func:`play_stats.keep_past`)
+PAST = "play_past.json"
 REMOTE = flight_record.HISTORY_DIR
 NAME = flight_record.HISTORY_NAME
 #: the files a pass fetches in one tar (a long command line is cut short by nothing on the card, but keep it sane)
@@ -283,12 +285,12 @@ def prune(mid, cap_mb):
                 break
             if n.endswith(".part") or (n.endswith(".crash") != crash_pass) or n in gone:
                 continue
-            try:
-                os.remove(os.path.join(folder(mid), n))
-            except OSError:
-                continue
             total -= s
             gone.append(n)
+    if gone:
+        from . import play_stats
+        play_stats.keep_past(mid, gone)                 # their games still count in the year (PAD-2548)
+        gone = [n for n in gone if _remove(mid, n)]
     if gone:
         st = state(mid)
         names = sorted(set(st.get("dropped", [])) | {n.rsplit(".", 1)[0] for n in gone})
@@ -423,10 +425,12 @@ def _read(mid, name):
 
 
 def _remove(mid, name):
+    """Whether it went."""
     try:
         os.remove(os.path.join(folder(mid), name))
     except OSError:
-        pass
+        return False
+    return True
 
 
 def said(res, who="the machine"):
@@ -474,6 +478,7 @@ def wipe(machine=None, mid=None, on_machine=True, on_pc=True):
             _remove(mid, INDEX)
             _remove(mid, PLAY_STATS)
             _remove(mid, PLAYERS)
+            _remove(mid, PAST)
             _note(mid, dropped=[], traces=[], wiped=time.time())
     return n_machine or 0, n_pc
 

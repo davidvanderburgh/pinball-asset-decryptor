@@ -218,6 +218,8 @@ function CardSource({ s }) {
       <${Check} ns="emulate" k="topper" checked=${s.topper} label="Topper" title=${s.topper_tip} />
       ${era3 ? null : html`<${Check} ns="emulate" k="launch_hold" checked=${!!s.launch_hold}
         label="Hold the ball in the shooter lane" title=${s.launch_hold_tip} />`}
+      ${era3 || !s.rewind_offer ? null : html`<${Check} ns="emulate" k="rewind" checked=${s.rewind !== false}
+        label="Rewind" title=${s.rewind_tip} />`}
       <${Check} ns="emulate" k="machine_screen" checked=${!!s.machine_screen}
         label="Show it through the machine's screen"
         title="Draws the game window through your project's Machine screen (Color profile tab), the way the Scenes preview does, so this PC shows the colors the machine's own screen will. Works on any card, a card you already wrote included, with or without your replaced assets. Off: you see the colors exactly as they go on the card, which on a PC look darker or brighter where your color profiles correct for the machine. Only the emulator's window: the card is never changed. Takes effect at the next Start." />
@@ -379,21 +381,26 @@ const DISPLAY_MODES = [
 ];
 
 // PAD-2526: the game's screen drawn at 1080p or 4K, with bigger copies of its
-// videos (webui/hd_videos_ui.py).
+// videos (webui/hd_videos_ui.py). v.sizes: a Spike 3 game's own screen is 1080p
+// already, so it has no 1080p (PAD-2532).
 const PICTURE_SIZES = [
   { value: "0", label: "Off" },
   { value: "1080", label: "1080p" },
   { value: "2160", label: "4K" },
 ];
 
+const SHARPER_TIP = "Draws the game's screen at 1080p or 4K. Lines, text and pictures get sharper, and so do the videos you have made sharper copies of. 4K needs a fast graphics card. Also works for VPX tables that run through this emulator. Off by default.";
+const SHARPER_TIP_4K = "Draws the game's screen in 4K. Lines and text get sharper, and so do the videos you have made sharper copies of. Needs a fast graphics card. Off by default.";
+
 function SharperPicture({ v }) {
   if (!v) return null;
+  const sizes = PICTURE_SIZES.filter((o) => !v.sizes || v.sizes.includes(o.value));
   return html`<div class="emu-hdv">
     <div class="row wrap">
       <label class="lbl small" for="emu-hdv-size">Sharper picture</label>
-      <${Select} id="emu-hdv-size" sm width=${100} value=${v.size} options=${PICTURE_SIZES} disabled=${v.busy}
+      <${Select} id="emu-hdv-size" sm width=${100} value=${v.size} options=${sizes} disabled=${v.busy}
         onChange=${(x) => call("emulate.hdv_size", x)}
-        title="Draws the game's screen at 1080p or 4K. Lines, text and pictures get sharper, and so do the videos you have made sharper copies of. 4K needs a fast graphics card. Also works for VPX tables that run through this emulator. Off by default." />
+        title=${sizes.length > 2 ? SHARPER_TIP : SHARPER_TIP_4K} />
       ${v.busy
         ? html`<${Button} size="sm" disabled=${v.stopping} onClick=${() => call("emulate.hdv_cancel")}
             title="Stops now. The finished videos stay, and the next run goes on from there.">Stop<//>`

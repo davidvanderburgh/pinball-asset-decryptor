@@ -148,12 +148,16 @@ static void emit(unsigned int op, const void *a, unsigned int alen,
     c.op = op;
     c.len = alen + blen;
     need = (unsigned int)sizeof c + ((c.len + 7u) & ~7u);
-    if (!reserve(need, &off)) return;
+    /* PAD-2547: a rewind's snapshot is only taken with this 0 (padgl.h). */
+    hdr->emit_busy = 1;
+    if (!reserve(need, &off)) { hdr->emit_busy = 0; return; }
     ring_put(off, &c, sizeof c);
     off = (off + (unsigned int)sizeof c) % ring_bytes;
     if (alen) { ring_put(off, a, alen); off = (off + alen) % ring_bytes; }
     if (blen) { ring_put(off, b, blen); }
     hdr->head = resv_base + need;      /* absolute, not += — see resv_base */
+    __sync_synchronize();
+    hdr->emit_busy = 0;
 }
 
 static void emit_u(unsigned int op, const unsigned int *v, unsigned int count)

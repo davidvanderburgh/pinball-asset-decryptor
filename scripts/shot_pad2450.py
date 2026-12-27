@@ -20,7 +20,7 @@ import webui_shot  # noqa: E402
 #: name -> (manufacturer, its key, the tab after)
 SHOTS = {"play-options-spike1": ("stern", "s1m", "titleopts"), "play-options-cgc": ("cgc", "cgm", "titleopts"),
          "play-options-pedretti": ("pedretti", "pgm", "titleopts"), "service-menu-spike1": ("stern", "s1m", "pagemenu")}
-SET = (("handicap", "1 0 -1 0"), ("difficulty", "hard"), ("coop", "teams"))
+SET = (("handicap", "1 0 -1 0"), ("difficulty", "hard"), ("coop", "teams"), ("captions", "on top"))
 
 
 def stand_in(key, scratch):

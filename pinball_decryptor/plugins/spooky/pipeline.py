@@ -1061,10 +1061,10 @@ class WritePipeline(_BasePipeline):
             except Exception as e:                          # noqa: BLE001 - the rest still goes
                 self.log("Music modes and sounds skipped: %s" % e, "warning")
             title_buttons.sync("spooky_modes", SM, label, self.assets_dir, log=self.log)   # PAD-2373
-            try:                                            # PAD-2370: the spoken scores' words, as the Modes tab's build
-                mode_access.sync(SM.title_dir(label, seed=False), log=self.log)
+            try:                                            # PAD-2370: the spoken scores' and captions' words, as the Modes tab's build
+                mode_access.sync(SM.title_dir(label, seed=False), log=self.log, project=self.assets_dir, title=(SM, label))
             except Exception as e:                          # noqa: BLE001 - the rest still goes
-                self.log("The spoken scores' words could not be made (%s)." % e, "warning")
+                self.log("The words for spoken scores and captions could not be made (%s)." % e, "warning")
             pm = SM.write_pad_modes(label, self.assets_dir)
         except ValueError as e:
             self.log("Your custom modes for this game are NOT in this update - the Modes "

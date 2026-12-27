@@ -80,7 +80,7 @@ def test_initials_go_through_the_games_own_entry():
     # the entered initials go to the mode's own file, never the game's
     store = _body(c, "static void hs_store(")
     assert "ts_save(m," in store and "ch_game_ended = 1" in store
-    assert "ch_post" in _body(c, "static void hs_check(")
+    assert "m->ts_post" in _body(c, "static void hs_check(")
     # no entry screen of our own any more
     for gone in ("TE_SET", "draw_entry", "ts_swallow", "te_next"):
         assert gone not in c, gone
@@ -94,11 +94,11 @@ def test_a_challenge_game_goes_on_none_of_the_games_tables():
     en = _body(c, "static unsigned char hs_game_enabled(void *o)")
     assert "ch_in_game ? 0 : hsw[i].orig(o)" in en
     assert "hs_game_enabled" in _body(c, "static void hs_install(void)")
-    # on from a challenge game's start till attract, ours only in its own challenge game
+    # on from a challenge game's start till attract; ours in the games that count for it (PAD-2536)
     assert "ch_in_game = ch_mode != NULL;" in c
     assert "ch_in_game = 0;" in c[c.index("static int hk_attract(void *a) {"):][:300]
-    assert "ch_in_game && ch_mode == h->m" in c
-    assert "return 0; }   /* no credits for a challenge */" in c
+    assert "return ts_counts(h->m) != 0;" in _body(c, "static unsigned char hs_enabled(")
+    assert "return 0; }   /* no credits for a mode's table */" in c
 
 
 def test_the_checker_takes_the_keys(tmp_path):
@@ -114,7 +114,7 @@ def test_the_checker_takes_the_keys(tmp_path):
     assert problems == [], problems
 
 
-def test_the_checker_names_a_table_without_a_game_type(tmp_path):
+def test_the_checker_names_a_challenge_without_a_game_type(tmp_path):
     mm = _load("mkjjpmodes")
     d = _folder(tmp_path, {
         "1.mode": "start = switch_target_jam\nshots = switch_target_jam\ngame_over = yes\nscore_table = 3\n",
@@ -122,13 +122,14 @@ def test_the_checker_names_a_table_without_a_game_type(tmp_path):
     })
     text = "\n".join(mm.check_modes(d, PLAYED_PORT)[1])
     assert "1.mode: game_over without a game_type" in text
-    assert "1.mode: score_table without a game_type" in text
+    assert "1.mode: score_table" not in text   # PAD-2536: a table needs no game type
     assert "2.mode: score_table 12: the table keeps 1 to 10 places" in text
 
 
 def test_the_app_shows_the_keys():
     from pinball_decryptor.plugins.jjp import custom_modes as cm
-    group = dict(cm.FORM_GROUPS)["Challenge game and score table"]
+    groups = dict(cm.FORM_GROUPS)
+    group = groups["Challenge game"] + groups["High score table"]
     mm = _load("mkjjpmodes")
     for k in group:
         assert k in cm.LABELS, k

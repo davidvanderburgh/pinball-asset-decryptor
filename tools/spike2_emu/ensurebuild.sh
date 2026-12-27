@@ -389,6 +389,15 @@ pad_ensure_bridge() {
         fi
     fi
 
+    # ---- Rewind's helper (PAD-2547): a run without it is only without Rewind
+    if pad_rewind_can && _pad_cc_works \
+       && _pad_stale "$PAD_REWIND_BIN" "$PAD_REWIND_STAMP" \
+                     "$(pad_rewind_hash "$RIG")" $PAD_REWIND_SRCS \
+       && ! _pad_run_live; then
+        _pad_build buildbridge.sh --rewind \
+            || echo "[build] Rewind could not be built; this run is without it." >&2
+    fi
+
     # ---- the guest half, which speaks the same protocol -------------------
     #
     # "IT IS THERE" PROVES NOTHING HERE, and this is the one place the shim's

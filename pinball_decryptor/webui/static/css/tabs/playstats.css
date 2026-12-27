@@ -66,3 +66,23 @@ html.bp-1100 .ps-hits { width: 100%; }
 .ps-seats td .small { font-variant-numeric: tabular-nums; }
 .ps-seats th[scope="row"] { white-space: nowrap; }
 .ps-seats td > :first-child { max-width: 220px; }
+/* your year in pinball (js/tabs/playstats_year.js) */
+.yr-banner { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.yr-banner b, .yr-banner .small { display: block; }
+.yr-year { flex: 0 0 auto; width: 124px; height: 44px; }
+.yr-dmd { height: 84px; border-radius: 6px; }
+.yr-months { display: flex; align-items: flex-end; gap: 6px; height: 164px; font-size: 12px; color: var(--ink-3); }
+.yr-month { flex: 1; min-width: 0; text-align: center; }
+.yr-month span { display: block; }
+.yr-month .n { font-variant-numeric: tabular-nums; }
+.yr-month i { display: block; min-height: 1px; border-radius: 4px 4px 0 0; background: var(--c1); opacity: .6; transform-origin: bottom;
+  animation: yr-grow calc(var(--dur-slow) * 2) var(--ease-out) calc(var(--dur-fast) * .4 * var(--i)) backwards; }
+.yr-month.on { color: var(--ink); }
+.yr-month.on i { opacity: 1; }
+@keyframes yr-grow { from { transform: scaleY(0); } }
+.yr-scores td, .yr-scores th { padding: 6px 8px 6px 0; }
+.yr-shots { display: flex; flex-direction: column; gap: 10px; }
+.yr-shot { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 3px; }
+.yr-shot .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.yr-two { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.yr-big { font-size: 21px; font-weight: 600; overflow-wrap: anywhere; }

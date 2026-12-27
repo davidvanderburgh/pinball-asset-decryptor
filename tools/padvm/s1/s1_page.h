@@ -1,8 +1,8 @@
 /* s1_page.h - the settings page (../padpage.h) on a Stern Spike 1 game's display (PAD-2450): the machine's side of it.
  *
- * Included by padrules_s1.h when the program carries custom modes. While the page is open the game does not see the two
- * flipper buttons. The values are kept in /data, where the game keeps its own settings: /games, with the program in it,
- * is mounted read only on the machine.
+ * Included by padrules_s1.h when the program carries custom modes or captions. While the page is open the game does
+ * not see the two flipper buttons. The values are kept in /data, where the game keeps its own settings: /games, with the
+ * program in it, is mounted read only on the machine.
  */
 #ifndef S1_PAGE_H
 #define S1_PAGE_H

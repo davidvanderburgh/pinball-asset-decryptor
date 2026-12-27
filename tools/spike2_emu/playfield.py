@@ -1856,6 +1856,11 @@ class SwitchPipe:
         set_cab."""
         return self._send(b"pause\n")
 
+    def rewind(self):
+        """Take the game back about ten seconds, as F8 in the game window does
+        (PAD-2547; swkeys.py's `rewind` line)."""
+        return self._send(b"rewind\n")
+
     def _send(self, line):
         if not self._ensure():
             return False
@@ -2091,6 +2096,7 @@ class LedRing:
             return 0
         new = head - self._fade_seen
         if new <= 0:
+            self._fade_seen = head          # a rewind took the ring back (PAD-2547)
             return 0
         # A reader further than a full ring behind lost the oldest entries;
         # take the survivors rather than replaying slots twice.
@@ -2659,11 +2665,13 @@ CODE_KEYSYM = {"Enter": "Return", "NumpadEnter": "KP_Enter",
                "Space": "space", "Equal": "equal", "Minus": "minus",
                "ArrowLeft": "Left", "ArrowRight": "Right",
                "ArrowUp": "Up", "ArrowDown": "Down",
-               "Pause": "Pause", "F9": "F9"}
+               "Pause": "Pause", "F9": "F9", "F8": "F8"}
 
 #: PAD-204: these freeze and resume the game instead of pressing anything, the
 #: same two padglhost takes in the game window (XK_Pause, XK_F9).
 PAUSE_KEYSYMS = ("Pause", "F9")
+#: PAD-2547: takes the game back about ten seconds, in either window (XK_F8).
+REWIND_KEYSYM = "F8"
 
 
 def code_to_keysym(code, key=""):
@@ -2725,6 +2733,10 @@ class KeyInput:
             # at the press; the page has already dropped auto-repeat.
             if down:
                 self.pipe.pause()
+            return True
+        if sym == REWIND_KEYSYM:
+            if down:
+                self.pipe.rewind()
             return True
         r = self.map.get(sym)
         if r is None:
@@ -4165,7 +4177,8 @@ class Field(LedRing):
             c = self._coil_count(L["coil"], d)
             if c is None:
                 continue
-            if now - L["at"] < LATCH_ARM_S:
+            if now - L["at"] < LATCH_ARM_S or c < L["count"]:
+                # (a count that went DOWN is a rewind, not a fire: PAD-2547)
                 L["count"] = c
                 continue
             made = self.sw.is_made(sw)
@@ -4689,9 +4702,8 @@ RESTART_CAP_S = 30.0
 BOOT_POLL_S = 1.0
 
 
-def read_paused():
-    """padsw's `paused` - 1 while padglhost holds the game frozen - or None
-    with no live block."""
+def read_block():
+    """The live switch block's bytes, or None without one."""
     try:
         with open(SW_PATH, "rb") as f:
             d = f.read(padsw.SIZE)
@@ -4699,7 +4711,28 @@ def read_paused():
         return None
     if len(d) < padsw.SIZE or struct.unpack_from("<I", d, 0)[0] != PADSW_MAGIC:
         return None
-    return struct.unpack_from("<I", d, padsw.OFF_PAUSED)[0]
+    return d
+
+
+def read_paused():
+    """padsw's `paused` - 1 while padglhost holds the game frozen - or None
+    with no live block."""
+    d = read_block()
+    return None if d is None else struct.unpack_from("<I", d, padsw.OFF_PAUSED)[0]
+
+
+def rewind_words(was, now):
+    """What to say when the rewind's counters moved from `was` to `now`
+    (padsw.rewind_state): how far back it went, that there was nothing to go
+    back to, or None when neither happened."""
+    if was is None or now is None:
+        return None
+    if now["gen"] != was["gen"]:
+        secs = max(1, int(round(now["back_ms"] / 1000.0)))
+        return "Back %d second%s" % (secs, "" if secs == 1 else "s")
+    if now["none"] != was["none"]:
+        return "Nothing to go back to yet"
+    return None
 
 
 def load_audio_ctl(path):
@@ -4756,6 +4789,9 @@ class RunCtl:
     def __init__(self, ctl_path=None, logdir=False):
         self.ctl_path = ctl_path
         self.paused = False
+        self.rewind = None         # PAD-2547: None = this run keeps no history
+        self._rw = None            # the rewind's counters as last read
+        self.said = None           # a line for the window's status, once
         self.audio = load_audio_ctl(ctl_path) if ctl_path else None
         self._mtime = self._stat()
         self._next = 0.0
@@ -4786,6 +4822,13 @@ class RunCtl:
         paused = bool(raw)
         if paused != self.paused:
             self.paused, changed = paused, True
+        d = None if raw is None else read_block()
+        rw = None if d is None else padsw.rewind_state(d)
+        self.said = rewind_words(self._rw, rw) or self.said
+        self._rw = rw
+        rewind = {"ready": rw["avail_ms"] > 0} if rw and rw["on"] else None
+        if rewind != self.rewind:
+            self.rewind, changed = rewind, True
         if self.ctl_path:
             mt = self._stat()
             if mt != self._mtime:
@@ -4902,6 +4945,7 @@ class RunCtl:
 
     def dyn(self):
         return {"paused": self.paused,
+                "rewind": self.rewind,
                 "restart": bool(self.ctl_path),
                 "stop": bool(self.ctl_path),
                 "stopping": self.stopping,
@@ -5250,6 +5294,9 @@ class Playfield:
             self.publish("lcd", self.lcd.dyn())
         if self.run.poll(now):
             self.publish("run", self.run.dyn())
+        if self.run.said:
+            self.flash(self.run.said, 4.0)
+            self.run.said = None
 
     def _clips_tick(self, now):
         """PAD-827: the switch edges the view's paced read saw, then the run
@@ -5545,6 +5592,12 @@ class Playfield:
         if self.keys is None:
             return False
         return self.keys.pipe.pause()
+
+    def api_rewind(self):
+        """The status bar's Rewind - the same as F8 (PAD-2547)."""
+        if self.keys is None:
+            return False
+        return self.keys.pipe.rewind()
 
     def api_restart(self):
         """The status bar's Restart game (PAD-735)."""

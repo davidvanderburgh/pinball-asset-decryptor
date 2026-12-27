@@ -295,13 +295,15 @@ export PIVOT QSTATIC BBX NATIVE
 # this slot's overlay - libGLESv2/libEGL over the card's Mesa ones, s3kms.so
 # preloaded - and its own padglhost renders the ring headless (surfaceless EGL
 # on the GPU) and dumps every 30th frame to $SD/frames as PNG.
-HOSTPID=""; AS_USER=()
+HOSTPID=""; AS_USER=(); HDENV=()
+HD_SHM=/dev/shm/padvidhd-s3-$SLOT          # the bigger frames (PAD-2532): in memory, gone when the run ends
 # a run killed from outside (its session ended) leaves its setsid helpers
 # behind; an old padglhost kept dumping its own frames into this slot's
 # fresh frames dir for hours, and the "newest" frame was then a stale one
 for p in "padglhost $SD/padgl.ring" "s3bridge.py $SD( |\$)" "s3vidhost.py $SD( |\$)" "s3press.py (auto|watch)guide $SLOT( |$)" "s3keys.py $SLOT( |\$)"; do
     pkill -f "$p" 2>/dev/null && echo "[s3run] stopped a leftover: $p"
 done
+rm -f "$HD_SHM"
 # A BUILD FROM THESE SOURCES (PAD-1380). s3launch.sh (the app) rebuilds when the build's .srcsum no longer matches;
 # rig and proof runs come here directly and ran a build from before PAD-1340 for days: no pad_nosync.so, so every
 # game's first settings save called the real sync(), sat in D state for good, and wedged each later run until
@@ -454,6 +456,18 @@ if [ "$BRIDGE" = 1 ]; then
         RENV+=(MESA_D3D12_DEFAULT_ADAPTER_NAME="$PAD_GL_ADAPTER")
         echo "[s3run] rendering on the $PAD_GL_ADAPTER"
     fi
+    # PAD-2532 "Sharper picture": "0", or "<size> <scale> <store>" from the app's setting. The game's own screens are
+    # drawn that much bigger (PAD_GL_SCALE_TARGETS), and s3vidhost.py decodes each clip's bigger copy into PAD_VID_HD_SHM.
+    # These screens are 1920x1080, so 1080p is a scale of 1: nothing to do.
+    HDENV=()
+    read -r HD_SIZE HD_BY HD_STORE < <(python3 "$S/../spike2_emu/hdvideo.py" --fb "${PAD_S3_W:-1920}x${PAD_S3_H:-1080}" \
+        --conf "${PAD_HDVIDEO_CONF:-$(pad_board_dir)/hdvideo.conf}" 2>/dev/null)
+    case "${HD_SIZE:-0}:${HD_BY:-1}" in
+        0:*|*:1|*:1.000000) ;;
+        *)  HDENV=(PAD_VID_HD_SHM="$HD_SHM" PAD_VID_HD_SIZE="$HD_SIZE" PAD_VID_HD_STORE="$HD_STORE")
+            RENV+=(PAD_GL_SCALE="$HD_BY" PAD_GL_SCALE_TARGETS=1 PAD_VID_HD_SHM="$HD_SHM")
+            echo "[s3run] sharper picture: ${HD_SIZE}p, the screen is drawn $HD_BY times the game's size" ;;
+    esac
     # PAD-2149: the Machine screen the window is drawn through (Emulate's tick, PAD-408)
     [ -n "${PAD_SCREEN_GLSL:-}" ] && RENV+=(PAD_SCREEN_GLSL="$PAD_SCREEN_GLSL")
     "${AS_USER[@]}" env "${RENV[@]}" GALLIUM_DRIVER=${GALLIUM_DRIVER:-d3d12} \
@@ -505,7 +519,7 @@ if [ "$BUS" = 1 ]; then
     # the video decoder (stage 5): s3vid.so hands the game's HEVC/H.264
     # packets to it and its I420 frames go to padglhost through padvid.shm
     rm -f "$SD/s3vid.feed" "$SD/padvid.shm" "$SD/s3vidhost.log"
-    python3 "$S/s3vidhost.py" "$SD/s3vid.feed" "$SD/padvid.shm" "$SD/s3vidhost.log" "$TREE" > "$SD/s3vidhost.out" 2>&1 &
+    env "${HDENV[@]}" python3 "$S/s3vidhost.py" "$SD/s3vid.feed" "$SD/padvid.shm" "$SD/s3vidhost.log" "$TREE" > "$SD/s3vidhost.out" 2>&1 &
     BUSPIDS="$BUSPIDS $!"
     # up to 30 s (PAD_S3_BRIDGE_WAIT): the bridge reads the netbridge image
     # first, which a busy or slow host (a Mac's container, PAD-2186) can take
@@ -1179,6 +1193,7 @@ if [ -n "$BUSPIDS" ]; then
     rm -f "$SD/dump/padled"      # gone = the run ended: the playfield window closes
     echo "[s3run] node bus: spi $(grep -c xfer "$SD/spi.log" 2>/dev/null) transfers; bridge: $(grep -c "^# \[node\].*claims" "$SD/bridge.log" 2>/dev/null) node boards identified ($SD/bridge.log)"
 fi
+rm -f "$HD_SHM"
 if [ -n "$AUDPID" ]; then
     # by name too: run as the desktop user (runuser ... setsid) the player is
     # in a session of its own, which $AUDPID's group is not - it outlived the

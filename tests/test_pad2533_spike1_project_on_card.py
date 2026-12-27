@@ -1,6 +1,7 @@
 """PAD-2533: a Spike 1 card carries the project for PAD, and a card PAD wrote modes on can be written again."""
 import hashlib
 import json
+import os
 import struct
 import types
 
@@ -293,3 +294,47 @@ def test_a_card_with_only_changed_text_names_its_program(tmp_path, monkeypatch):
 
 def test_the_marker_does_not_travel_in_the_project(project):
     assert json.dumps(PB.SETTINGS_LEFT).count(PC.CAME_WITH_MODES) == 1
+
+
+# ---- a card with modes gets the captions too (PAD-2489), and stays one that can be written again ------------
+@pytest.fixture
+def captioned(moded, tmp_path, monkeypatch):
+    """The card with modes, and a build that only notes what it was given; the captions are looked up on ``cards``."""
+    from pinball_decryptor.plugins.stern import spike1_captions as SC
+    seen = types.SimpleNamespace(cards=[], builds=[])
+
+    def table_c(folder, card, log=None):
+        seen.cards.append(str(card))
+        return "CAPTIONS"
+
+    def build(md, doc, out, slug, title, game_elf=None, log=None, chain=None, rules=None):
+        with open(game_elf, "rb") as f:
+            raw = f.read()
+        seen.builds.append((raw, rules))
+        os.makedirs(out, exist_ok=True)
+        with open(os.path.join(out, "game"), "wb") as f:
+            f.write(b"\x7fELF" + b"new" + raw[7:] + b"modes and words")
+    monkeypatch.setattr(SC, "table_c", table_c)
+    monkeypatch.setattr(S1V, "build", build)
+    return seen
+
+
+def test_a_write_puts_captions_and_the_undo_record_on_a_card_with_modes(moded, captioned, project, monkeypatch):
+    cm = {"label": "x", "folder": str(project), "port": {}, "rules": "RULES ", "title": "game"}
+    monkeypatch.setattr(S1V, "_custom_modes", lambda *a: dict(cm))
+    monkeypatch.setattr(S1V, "project_mode", lambda d: None)
+    assert S1V.write_project_mode(moded.path, str(project), title="game") == "modes"
+    assert captioned.builds == [(STOCK, "RULES CAPTIONS")] and captioned.cards == [moded.path]
+    assert UNDO.undone(moded.wrote[0]) == (STOCK, SHA)
+
+
+def test_a_test_card_gets_captions_and_the_undo_record_too(moded, captioned, project, tmp_path, monkeypatch):
+    from pinball_decryptor.plugins import title_store as TS
+    mk = TS.store("s1m").mk()
+    monkeypatch.setattr(mk, "rules_h", lambda d, port: "RULES ")
+    monkeypatch.setattr(mk, "_s1v", lambda: S1V)
+    out = str(tmp_path / "out.iso")
+    monkeypatch.setattr(S1V, "write_card", lambda path, game, log=None: moded.wrote.append(open(game, "rb").read()))
+    mk.build(moded.path, str(project), out, {"game": "game", "title": "Game", "version": "1", "card_sha256": SHA})
+    assert captioned.builds == [(STOCK, "RULES CAPTIONS")] and captioned.cards == [moded.path]
+    assert UNDO.undone(moded.wrote[0]) == (STOCK, SHA)

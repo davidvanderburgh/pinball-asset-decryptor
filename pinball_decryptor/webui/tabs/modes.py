@@ -48,6 +48,7 @@ from ..modes_sheet import RulesSheetMixin     # PAD-664
 from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
 from ..modes_blockwatch import BlockWatchMixin   # PAD-2338
+from ..modes_bot import BotMixin   # PAD-2554
 from .. import modes_s3_layout as S3L
 from ..modes_s3_layout import S3LayoutMixin   # PAD-2507: a Spike 3 mode's screen laid out
 from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
@@ -267,7 +268,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BotMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                S3LayoutMixin, RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -460,6 +461,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._title_key = None         # PAD-434: the card the shown title came from (_card_key)
         self._title_files = None       # PAD-434: what that card was read from (_title_files_sig)
         self._init_tryit()
+        self._init_bot()
         self._init_blockwatch()
         self._init_check()
         self._init_reading()
@@ -775,6 +777,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
     def on_close(self):
         self.caption_close()
         self._ticker_on = False
+        self._bot_close()
         self._watch_stop()
         if self._save_job is not None:
             try:

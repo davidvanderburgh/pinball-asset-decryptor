@@ -24,6 +24,7 @@ import { LightShowsView } from "./modes_lightshows.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { RuleCardsView, StoryView, ShotTableView, TimelineView, NodeGraphView } from "./modes_rules.js";
 import { ScriptView, CodeView, CEditor } from "./modes_script.js";
+import { BotButton } from "./modes_bot.js";   // PAD-2554
 import { RulesSheetDialog } from "./modes_sheet.js";
 import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
 import { useModeOrder, projectScope } from "./modes_order.js";   // PAD-2263
@@ -1495,6 +1496,7 @@ function TryFooter({ s }) {
         <span class="vsep"></span>
         <${Button} disabled=${!emu.up} title=${emu.up ? T.startNow : "The emulator is not running: press Try it first."} onClick=${() => call("modes.start_now")}>Start mode now<//>
         <${Button} disabled=${!emu.up} title=${emu.up ? T.endNow : "The emulator is not running."} onClick=${() => call("modes.end_now")}>End mode<//>
+        ${s.code && s.code.blocks ? html`<${BotButton} slug=${s.code.slug} />` : null}
         <span class="vsep"></span>
         <${Button} disabled=${!s.check_offer || working || live || !!(s.check || {}).working} title=${s.check_tip}
           onClick=${() => call("modes.check_game")}>Check this game<//>

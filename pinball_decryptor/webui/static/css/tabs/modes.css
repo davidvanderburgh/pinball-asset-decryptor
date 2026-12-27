@@ -969,3 +969,21 @@ html.bp-1100 .modes-coop-ch-row .modes-coop-ch-does { display: none; }
 .jjpm-vm-facts > div { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: baseline; font-size: 13px; }
 
 /* PAD-1670's starter cards ("Start from this") are in starters.css: the Video modes tab shows them too (PAD-1671) */
+
+/* PAD-2554: a bot plays the mode */
+.bot-body, .bot-report { gap: 14px; }
+.bot-setup { gap: 10px; align-items: center; }
+.bot-setup .seg { margin-right: 8px; }
+.bot-now { gap: 8px; }
+.bot-intro { margin: 0; }
+.bot-nums { display: flex; flex-wrap: wrap; gap: 12px 36px; }
+.bot-num { display: flex; flex-direction: column; gap: 2px; }
+.bot-num > b { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bot-end { font-size: 13px; }
+.bot-end b { display: inline-block; min-width: 22px; font-variant-numeric: tabular-nums; }
+.bot-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bot-table th, .bot-table td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: middle; font-variant-numeric: tabular-nums; }
+.bot-table thead th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.bot-table tbody th { font-weight: 600; white-space: nowrap; }
+.bot-table .chip { white-space: nowrap; }
+.bot-plays summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }

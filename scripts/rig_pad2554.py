@@ -1,0 +1,210 @@
+"""PAD-2554 emulator proof: the app's own Let a bot play it, on a rig slot.
+
+    python scripts/rig_pad2554.py <out dir> --modes a,b,c [--plays 20] [--skill average] [--card <raw image>] [--ver 1.17]
+                                  [--speed 4] [--seed N] [--maser "<shot name>"]
+                                  [--watch N] [--unwatch N]   (Watch it play ticked / unticked at play N)
+
+Serves the app from this tree on scratch settings with a scratch project holding three modes, then lets the bot play each:
+a can be finished, b needs the Maser target at a stage that never comes, c has no clock and no End block. The first press
+has to start the emulator by itself. Writes <out>/<mode>.json (what the page showed), <mode>-running.json and
+<mode>.mode.log (the game's own log of those plays). Hidden and muted. Ends by itself.
+
+With --keep the emulator is started by Try it and stays up: each "<mode> <plays> <skill>" written to <out>/next is played
+(the bot then uses the run it finds), until <out>/stop is there.
+"""
+import json
+import os
+import re
+import shutil
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import rig_pad2338 as R  # noqa: E402  (its slot helpers and the rig helper)
+
+R.P.RIG_HELPER = R.P.RIG_HELPER.replace(
+    "    modelog) cat", "    botlog)  cat \"$ROOT/dump/modebot.log\" 2>/dev/null ;;\n    modelog) cat")
+
+P, webui_shot, rig_scratch, say, arg = R.P, R.webui_shot, R.rig_scratch, R.say, R.arg
+P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2338", "PAD-2554")
+WHO = ("PAD-2554", "a bot plays a Blocks mode")
+
+
+def num(v):
+    return {"k": "num", "v": v}
+
+
+def programs(maser):
+    """name -> program: the same three stages, one number apart, and a mode nothing ends."""
+    def is_(v, n):
+        return {"k": "cmp", "op": "=", "a": {"k": "var", "name": v}, "b": num(n)}
+
+    def set_(v, n):
+        return {"op": "set", "var": v, "value": num(n)}
+
+    def shot(name, *do):
+        return {"hat": {"kind": "shot", "shot": name, "when": "running"}, "do": list(do)}
+
+    def score(n):
+        return {"op": "score", "points": num(n)}
+
+    def stages(name, last):
+        return {"name": name, "seconds": 60, "vars": [{"name": "stage", "reset": "mode"}], "timers": [], "scripts": [
+            {"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"}, "do": [{"op": "start_mode"}]},
+            shot("Left ramp", {"op": "if", "cond": is_("stage", 0), "then": [set_("stage", 1), score(1000000)]}),
+            shot("Right ramp", {"op": "if", "cond": is_("stage", 1), "then": [set_("stage", 2), score(2000000)]}),
+            shot(maser, {"op": "if", "cond": is_("stage", last), "then": [score(5000000), {"op": "end_mode", "won": True}]})]}
+
+    return {"a": stages("CAN DO", 2), "b": stages("CANNOT", 3),
+            "c": {"name": "NO END", "seconds": 0, "vars": [], "timers": [], "scripts": [
+                {"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"}, "do": [{"op": "start_mode"}]},
+                shot("Right ramp", score(1000))]}}
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1].startswith("-"):
+        sys.exit(__doc__)
+    out = os.path.abspath(sys.argv[1])
+    card = arg("--card", r"D:\Pinball\images\Stern\spike2\godzilla_le-1_17_0_spike2.Release.8G.sdcard.raw")
+    os.makedirs(out, exist_ok=True)
+    m = re.search(r"slot=([1-5])", R.riglock("take", "--any", *WHO))
+    if not m:
+        print("refused: no rig slot for PAD-2554")
+        return 2
+    slot = m.group(1)
+    say("slot", slot)
+    done = threading.Event()
+
+    def keep():
+        while not done.wait(60):
+            R.riglock("use", slot, *WHO)
+    threading.Thread(target=keep, daemon=True).start()
+    rig = P.Rig(slot, out)
+    scratch = rig_scratch.make("PAD-2554-rig-")
+    project = os.path.join(scratch, "Bot Extract")
+    os.makedirs(project)
+    from pinball_decryptor.plugins.stern import block_modes as BM
+    slugs = {}
+    for key, prog in programs(arg("--maser", "Maser target")).items():
+        slugs[key] = BM.new_blocks_mode(project, prog["name"], example="ramps")[0]
+        BM.save(project, slugs[key], BM.normalize(prog))
+    with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
+        json.dump({"input_path": card, "input_name": os.path.basename(card), "card_version": arg("--ver", "1.17")}, f)
+    with open(os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json"), encoding="utf-8") as f:
+        codes = json.load(f).get("preview_codes", [])
+    launcher, settings = os.path.join(scratch, "launch.py"), os.path.join(scratch, "settings.json")
+    with open(launcher, "w", encoding="utf-8") as f:
+        more = "import pinball_decryptor.core.mode_bot as MB\nMB.SPEED = %d\n" % int(arg("--speed", "4"))
+        if arg("--seed"):
+            more += "import time\ntime.time_ns = lambda: %d\n" % int(arg("--seed"))
+        body = P.LAUNCHER % P.REPO
+        at = body.index("sys.path.insert")
+        at = body.index("\n", at) + 1
+        f.write(body[:at] + more + body[at:])
+    with open(settings, "w", encoding="utf-8") as f:
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern", "preview_codes": codes, "emulate_card": card,
+                   "manufacturers": {"stern": {"extract_output": project, "write_assets": project}}}, f)
+    cfg = os.path.join(scratch, "cfg", "pinball_decryptor")
+    os.makedirs(cfg, exist_ok=True)
+    with open(os.path.join(cfg, "audio_ctl.json"), "w", encoding="utf-8") as f:
+        json.dump({"gain": 0.0, "muted": True}, f)
+    import site
+    tmp = os.path.join(out, "tmp")
+    os.makedirs(tmp, exist_ok=True)
+    env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "", "PAD_SLOT": slot,
+           "PAD_TICKET": "", "PAD_LABEL": "PAD-2554", "PAD_HIDDEN": "1", "PAD_AUDIO": "0"}
+    proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
+
+    def modes():
+        return webui_shot.state(url).get("modes", {}) or {}
+
+    def save(name, what):
+        with open(os.path.join(out, name), "w", encoding="utf-8") as f:
+            json.dump(what, f, indent=1)
+
+    def play(key, plays, skill):
+        webui_shot.api(url, "modes.select", slugs[key], "code")
+        time.sleep(2)
+        say(key, "press:", str(webui_shot.api(url, "modes.bot_start", plays, skill))[:200])
+        t0, last, half = time.time(), None, False
+        while time.time() - t0 < 5400:
+            b = modes().get("bot") or {}
+            now = (b.get("state"), b.get("n"), (b.get("text") or "")[:200])
+            if now != last:
+                say("%4ds %s" % (time.time() - t0, now))
+                last = now
+            if b.get("state") == "playing" and not half and ((b.get("report") or {}).get("plays") or 0) >= 8:
+                half = True
+                save(key + "-running.json", b)
+            if b.get("state") in ("done", "failed", "stopped"):
+                break
+            for at, on in ((arg("--watch"), True), (arg("--unwatch"), False)):
+                if at and b.get("n") == int(at) and b.get("watch") is not on:
+                    say("watch", on, webui_shot.api(url, "modes.bot_watch", on))
+            time.sleep(1)
+        save(key + ".json", b)
+        with open(os.path.join(out, key + ".mode.log"), "w", encoding="utf-8") as f:
+            f.write(rig("modelog"))
+        with open(os.path.join(out, key + ".bot.log"), "w", encoding="utf-8") as f:
+            f.write(rig("botlog"))
+        rep = b.get("report") or {}
+        say(key, b.get("state"), json.dumps({k: v for k, v in rep.items() if k != "rows"})[:1500])
+
+    try:
+        webui_shot.api(url, "ui.pick_manufacturer", "stern")
+        webui_shot.api(url, "ui.select_tab", "modes")
+        time.sleep(3)
+        if "--keep" in sys.argv:
+            nxt, stop = os.path.join(out, "next"), os.path.join(out, "stop")
+            for f in (nxt, stop):
+                if os.path.exists(f):
+                    os.remove(f)
+            webui_shot.api(url, "modes.select", slugs["a"], "code")
+            webui_shot.api(url, "modes.tryit")
+            t0 = time.time()
+            while (modes().get("tryit") or {}).get("state") != "live" and time.time() - t0 < 900:
+                time.sleep(1)
+            with open(os.path.join(out, "live.json"), "w", encoding="utf-8") as f:
+                json.dump({"url": url, "slugs": slugs, "helper": rig.sh, "slot": slot}, f)
+            say("LIVE", (modes().get("tryit") or {}).get("state"))
+            while not os.path.exists(stop) and proc.poll() is None:
+                if os.path.exists(nxt):
+                    with open(nxt, encoding="utf-8") as f:
+                        key, plays, skill = f.read().split()
+                    os.remove(nxt)
+                    play(key, int(plays), skill)
+                    say("PLAYED", key)
+                time.sleep(0.5)
+            return 0
+        for key in arg("--modes", "a").split(","):
+            play(key, int(arg("--plays", "20")), arg("--skill", "average"))
+        return 0
+    finally:
+        done.set()
+        try:
+            for _ in range(30):                              # a run the bot started is stopped by the bot
+                emu = webui_shot.state(url).get("emulate") or {}
+                if not emu.get("up"):
+                    break
+                time.sleep(1)
+            say("after the last play the emulator is", "up" if emu.get("up") else "down")
+            if emu.get("up"):
+                webui_shot.api(url, "ui.select_tab", "emulate")
+                webui_shot.api(url, "emulate.toggle")
+                time.sleep(15)
+        except Exception as e:                               # noqa: BLE001
+            say("stop:", e)
+        try:
+            shutil.copy(os.path.join(cfg, "logs", "session.log"), os.path.join(out, "session.log"))
+        except OSError as e:
+            say("log:", e)
+        say("rig after:", rig("ps").strip() or "(nothing running)")
+        proc.terminate()
+        say(R.riglock("release", slot, "PAD-2554").strip()[-120:])
+        say("DONE")
+
+
+if __name__ == "__main__":
+    sys.exit(main() or 0)

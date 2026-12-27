@@ -436,6 +436,7 @@ CORE_ROWS = [
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2, PAD-2402 every maker with Text or Audio
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
+    ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
     ("Themes by date", _core("theme_dates")),            # PAD-2550 Stern Spike 2 and Spike 3
@@ -640,6 +641,8 @@ CANT = [
      "PAD's mode runtime there follows a form and has nothing for code to call (PAD-2495)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
+    ("Let a bot play a mode", {"CGC", "Pedretti", "Spike 1"},
+     "their modes are made from a form, not from blocks, and the bot reads the blocks to know what to shoot (PAD-2554)"),
     ("Accessibility", {"CGC"},
      "the inserts on these remakes light in one color each, so there is no color to swap, and modes there can't play "
      "a spoken score"),

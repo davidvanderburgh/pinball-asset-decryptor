@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""The hands of the bot that plays a Blocks mode (PAD-2554): it flies the ball where it is told and says what came of it.
+
+The app decides what to shoot (pinball_decryptor/core/mode_bot.py); this runs beside the game for as long as the bot
+plays, started by `tryit.sh bot`. It keeps a game going by itself: coins and Start when there is no ball anywhere, the
+plunge, and the Action button while a ball is waited for. Everything is timed in the GAME's time (padsw.GameClock), so
+a shot takes the game as long at 4x as at 1x.
+
+One command a line on stdin:
+
+    can ["Left ramp", ...]    which of these shots can be hit here: {"can": {"Left ramp": "Left ramp", ...}}
+    speed K                   the game at K times normal
+    play 0|1                  keep a game going (1), or only fly what is asked
+    shoot NAME                a shot of the mode, by its name in `can`
+    soft                      a shot that hits nothing: up and back to the flipper
+    drain                     the ball on a flipper is missed and rolls out
+    start SLUG / stop SLUG    the mode's own triggers
+    quit
+
+One JSON object a line on stdout: {"ready": GAME, "t": S}; {"ball": "rest"|"play"|"none", "t": S} on a change;
+{"done": "shoot", "shot": NAME, "ball": ...} when a command's ball has come to rest, or {"error": TEXT, "do": COMMAND};
+{"log": [MS, TITLE, TEXT]} for each start, end and refusal in the mode log; {"game": N} each time Start is pressed;
+{"now": S} twice a second, for what the app times itself.
+
+When stdin ends the speed is put back and every switch let go.
+"""
+import json
+import os
+import queue
+import random
+import re
+import signal
+import struct
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import autoplay  # noqa: E402
+import balldrive  # noqa: E402
+import ballpath  # noqa: E402
+import shotmap  # noqa: E402
+
+LOG_RE = re.compile(r"^\s*(\d+) \[(.*?)\] ((?:START|END|not started).*)$")
+LOST_S = 8.0                    # game s with a ball in play and nothing moving: it is lost
+GHOST_S = 1.5                   # game s with more balls on the table than the game has out: the extra ones are not there
+START_AGAIN_S = 20.0            # Start did nothing (the attract show still loading): pressed again
+BALLS_S = 30.0                  # real seconds to wait for the trough to say it has every ball
+GAME_RE = re.compile(r"^\s*\d+ \[mode\] game: in_game (?:\d+ -> )?(\d+)")
+BEAT_S = 0.4                    # real seconds between two {"now": ...}
+LOG_EVERY_S = 0.1               # real seconds between looks at the mode log
+STUCK_S = 20.0                  # game seconds a flight may take before it is called done anyway
+FIRST_GAME_S = 2.0              # no ball anywhere for this long at the beginning: a game is started
+SLUG_RE = re.compile(r"^[a-z0-9_][a-z0-9_-]*$")
+
+
+class Clock:
+    """The game's seconds (as padsw.GameClock), which stand still while the game is paused."""
+
+    def __init__(self, m, padsw):
+        self.m, self.sw = m, padsw
+        self.real, self.game = time.monotonic(), 0.0
+
+    def paused(self):
+        return bool(struct.unpack_from("<I", self.m, self.sw.OFF_PAUSED)[0])
+
+    def now(self):
+        r = time.monotonic()
+        if not self.paused():
+            self.game += (r - self.real) * self.sw.speed(self.m)
+        self.real = r
+        return self.game
+
+
+def wall_plan(plan, game_now, speed, wall_now):
+    """A table's plan, timed by the game, in the wall clock's time the playfield page draws it by."""
+    at = lambda g: round(wall_now + (g - game_now) / (speed or 1.0), 4)     # noqa: E731
+    out = dict(plan, t=at(plan["t"]))
+    out["balls"] = [dict(b, track=[[at(k[0])] + list(k[1:]) for k in b["track"]]) for b in plan["balls"]]
+    out["flips"] = {n: [at(a), at(z)] for n, (a, z) in plan["flips"].items()}
+    return out
+
+
+class LogTail:
+    """The mode log's starts, ends and refusals from here on. ``on`` = is a game being played, by the last line that
+    says so (None: none did yet)."""
+
+    def __init__(self, path):
+        self.path, self.rest, self.at, self.on = path, b"", 0, None
+        self.lines()                            # what was there already only says whether a game is on
+
+    def lines(self):
+        try:
+            with open(self.path, "rb") as f:
+                size = os.fstat(f.fileno()).st_size
+                if size < self.at:              # a new run's log
+                    self.at, self.rest, self.on = 0, b"", None
+                f.seek(self.at)
+                data = f.read()
+        except OSError:
+            return []
+        self.at += len(data)
+        parts = (self.rest + data).split(b"\n")
+        self.rest = parts.pop()
+        out = []
+        for raw in parts:
+            text = raw.decode("utf-8", "replace").rstrip("\r")
+            g = GAME_RE.match(text)
+            if g:
+                self.on = g.group(1) != "0"
+            m = LOG_RE.match(text)
+            if m:
+                out.append([int(m.group(1)), m.group(2), m.group(3)])
+        return out
+
+
+class Bot:
+    """``drv`` = a balldrive.Driver on the game's clock. ``speed(k)`` sets the game's speed; ``touch(name)`` writes a
+    trigger; ``say(dict)`` tells the app."""
+
+    def __init__(self, drv, own=None, tail=None, say=None, speed=None, touch=None, rng=None):
+        self.d, self.t = drv, drv.table
+        self.own, self.tail = own or {}, tail
+        self.say = say or (lambda _d: None)
+        self.set_speed = speed or (lambda _k: None)
+        self.touch = touch or (lambda _n: None)
+        self.rng = rng or random.Random()
+        self.can = {}
+        self.playing = False
+        self.doing = None               # (the command, its shot, the ball's id, when)
+        self.ball = None
+        self.quiet = None               # no ball anywhere since then
+        self.woke = self.asked = None
+        self.games = 0
+        self.lane_due = None
+        self.extra = None               # more balls on the table than the game has out since then
+        self.still = None               # in play, and nothing has moved since then
+        self._log_at = self._beat_at = 0.0
+
+    # ---- what is there
+    def _feed_has(self):
+        try:
+            return self.t.feed is not None and (self.t.feed.in_play() > 0 or bool(self.t.feed.lane_made()))
+        except Exception:                       # noqa: BLE001 - as autoplay: the counts are not there yet
+            return False
+
+    def _on(self):
+        """Is a game being played? None = the log does not say."""
+        return self.tail.on if self.tail is not None else None
+
+    def _where(self):
+        if self._on() is False:                 # a ball the boot moved is nobody's
+            return "none"
+        if any(b.state == "rest" and b.rest for b in self.t.balls):
+            return "rest"
+        if any(b.state != "gone" for b in self.t.balls) or self._feed_has():
+            return "play"
+        return "none"
+
+    # ---- a command
+    def command(self, line):
+        op, _, arg = line.strip().partition(" ")
+        arg = arg.strip()
+        if op == "can":
+            self.can = shotmap.place(json.loads(arg), self.t.r.routes, set(self.d.ids), self.own)
+            button = self.d.launch_button()
+            for name in json.loads(arg):
+                if name not in self.can and name.lower() in ("action button", "launch button") and button is not None:
+                    self.can[name] = {"press": button}
+            self.say({"can": {n: str(list(w.values())[0]) for n, w in self.can.items()}})
+        elif op == "speed":
+            self.set_speed(max(0.25, min(8.0, float(arg))))
+            self.t.changed = True
+        elif op == "play":
+            self.playing = arg == "1"
+        elif op in ("start", "stop"):
+            if not SLUG_RE.match(arg):
+                raise ValueError("not a mode's name: %r" % arg)
+            self.touch("%s.%s" % (arg, op))
+        elif op in ("shoot", "soft", "drain"):
+            self._fly(op, arg)
+        elif op:
+            raise ValueError("unknown command %r" % op)
+
+    def _fly(self, op, shot):
+        if self.doing is not None:
+            raise ValueError("the last shot is still in the air")
+        to = self.can.get(shot) if op == "shoot" else None
+        if op == "shoot" and to is None:
+            raise ValueError("%s cannot be hit here" % (shot or "nothing"))
+        if to and "press" in to:
+            self._press(to["press"])
+            self.say({"done": op, "shot": shot, "ball": self._where(), "t": round(self.d.now(), 2)})
+            return
+        ball = next((b for b in self.t.balls if b.state == "rest" and b.rest), None)
+        if ball is None:
+            raise ValueError("no ball rests on a flipper")
+        now = self.d.now()
+        if op == "shoot":
+            self.t.shoot(to["fly"], bid=ball.id)
+        else:
+            side = ball.rest[0]
+            self.t.flip(side, now)
+            if op == "drain":
+                self.t.drain(ball.id)
+            else:
+                px = self.t.r.ball_px
+                up = [ball.x + self.rng.uniform(-3, 3) * px, ball.y - self.rng.uniform(5, 9) * px]
+                self.t._go(ball, [up], balldrive.ballpath.SHOT_V * 0.6, to=side, t=now + 0.02)
+        self.doing = (op, shot, ball.id, now)
+
+    def _press(self, switch):
+        if isinstance(switch, int):
+            self.d.wake()
+        else:
+            self.d.press(switch, True)
+            self.d.pump(0.15)
+            self.d.press(switch, False)
+
+    # ---- one look
+    def tick(self):
+        now = self.d.now()
+        if self.doing is not None:
+            op, shot, bid, since = self.doing
+            if not self.t.busy(bid) or now - since > STUCK_S:
+                self.doing = None
+                self.say({"done": op, "shot": shot, "ball": self._where(), "t": round(now, 2)})
+        if time.monotonic() - self._beat_at >= BEAT_S:
+            self._beat_at = time.monotonic()
+            self.say({"now": round(now, 2)})
+        self._tally(now)
+        where = self._where()
+        if where != self.ball:
+            self.ball = where
+            self.say({"ball": where, "t": round(now, 2)})
+        if self.playing:
+            self._find(now, where)
+            self._keep_going(now, where)
+        if self.tail is not None and time.monotonic() - self._log_at >= LOG_EVERY_S:
+            self._log_at = time.monotonic()
+            for row in self.tail.lines():
+                self.say({"log": row})
+
+    def _tally(self, now):
+        """The game's count is the judge: the trough can read one less for a moment as a ball rolls home into it, and the
+        table takes that for a ball served."""
+        t = self.t
+        there = [b for b in t.balls if b.state != "gone"]
+        try:
+            n = len(there) - t.feed.in_play() - int(bool(t.feed.lane_made())) if t.feed is not None else 0
+        except Exception:                       # noqa: BLE001 - as _feed_has
+            n = 0
+        if n <= 0:
+            self.extra = None
+            return
+        if self.extra is None:
+            self.extra = now
+        if now - self.extra < GHOST_S:
+            return
+        for b in sorted((b for b in there if not t.busy(b.id)), key=lambda b: b.id, reverse=True)[:n]:
+            self.d.log("bot: %.1f s: ball %d is not there (%s)" % (now, b.id, b.state))
+            b.state, b.rest, b.track = "gone", None, None
+            t.changed, self.extra = True, None
+
+    def _find(self, now, where):
+        """The ball search: a ball that is in play, on no flipper and on its way nowhere is put back where it can be
+        played from."""
+        t = self.t
+        if where != "play" or t.busy() or any(b.track is not None and b.track.t1 > now for b in t.balls):
+            self.still = None
+            return
+        if self.still is None:
+            self.still = now
+        if now - self.still < LOST_S:
+            return
+        self.still = None
+        there = [b for b in t.balls if b.state != "gone"]
+        lane, out = False, len(there)
+        if t.feed is not None:
+            lane, out = bool(t.feed.lane_made()), t.feed.in_play()
+        self.d.log("bot: %.1f s: lost a ball: the table has %s, the game %d in play%s" % (
+            now, [(b.id, b.state, b.then) for b in there], out, " and one in the lane" if lane else ""))
+        side = "left" if "left" in t.r.spots else next(iter(t.r.spots), None)
+        for b in there:
+            if out > 0 or (lane and b is there[0]):
+                if lane:
+                    b.state, b.track, b.legs = "lane", None, []
+                else:
+                    t._go(b, [], 20.0, to=side, t=now)
+            else:                               # the game has it in the trough or a lock already
+                b.state = "gone"
+            out, lane = out - (not lane), False
+        if lane or out > 0:
+            if lane:
+                b = t.add("lane", now)
+                b.state, b.track, b.legs = "lane", None, []
+            else:
+                t.add(side, now)
+        t.changed = True
+
+    def _keep_going(self, now, where):
+        if self._on() is False:                 # every ball home, or the game waits for it before it serves one
+            for b in self.t.balls if self._feed_has() else ():
+                if b.state == "rest" and b.rest and not self.t.busy(b.id):
+                    self.t.flip(b.rest[0], now)
+                    self.t.drain(b.id)
+        lane = any(b.state == "lane" and b.track is None for b in self.t.balls)
+        if not lane:
+            self.lane_due = None
+        elif self.lane_due is None:
+            self.lane_due = now + self.rng.uniform(*autoplay.PLUNGE_S)
+        elif now >= self.lane_due:
+            self.lane_due = None
+            self.t.plunge()
+        if where != "none":
+            self.quiet = self.woke = self.asked = None
+            return
+        if self.quiet is None:
+            self.quiet = now
+        # Start is a second player's while ball 1 is on: only pressed when the log says there is no game, or, where it
+        # does not say, when no ball can be on its way any more
+        off = self._on() is False
+        wait = FIRST_GAME_S if off or not self.games else autoplay.GAME_OVER_S
+        again = START_AGAIN_S if off else autoplay.GAME_OVER_S
+        if not self._on() and now - self.quiet >= wait and (self.asked is None or now - self.asked >= again):
+            self.asked = self.woke = now
+            self.games += 1
+            self.say({"game": self.games})
+            if self.d.start is not None:
+                self.d.start()
+        elif not off and now - self.quiet >= autoplay.WAKE_S and (self.woke is None or now - self.woke >= autoplay.WAKE_S):
+            self.woke = now
+            self.d.wake()
+
+
+def read_commands(f, q):
+    for line in f:
+        q.put(line)
+    q.put(None)
+
+
+def serve(bot, commands, pump):
+    """Until ``quit`` or the end of the commands. ``pump(s)`` moves the balls on."""
+    while True:
+        try:
+            while True:
+                line = commands.get_nowait()
+                if line is None or line.strip() == "quit":
+                    return
+                try:
+                    bot.command(line)
+                except (ValueError, KeyError, LookupError, OSError) as e:
+                    bot.say({"error": str(e), "do": line.strip()})
+        except queue.Empty:
+            pass
+        bot.tick()
+        pump(0.01)
+
+
+def main():
+    import gameinfo
+    import padpath
+    import padsw
+    import plunge
+
+    def say(d):
+        sys.stdout.write(json.dumps(d) + "\n")
+        sys.stdout.flush()
+
+    game = gameinfo.active(None)
+    tdir = gameinfo.table_dir(game)
+    rp = balldrive.routes_path(game, tdir)
+    if not rp:
+        say({"fatal": "There are no ball paths for this game (%s) yet, so the bot cannot aim." % game})
+        return 2
+    tb = ballpath.spike2_tables(tdir)
+    routes = ballpath.Routes.load(rp, tb["switches"])
+    m = padsw.open_block()
+    dump = padpath.dump()
+    if m is None or not dump:
+        say({"fatal": "The game is not running."})
+        return 2
+    padsw.set_source("modebot")
+    clock = Clock(m, padsw)
+    nap = lambda s: time.sleep(s / max(0.25, padsw.speed(m)))               # noqa: E731
+    plan = os.path.join(dump, ballpath.SPIKE2_PLAN)
+
+    def start_game():
+        plunge.do_coin(m, plunge.GAME_COINS)
+        padsw.game_sleep(m, 1.5)
+        plunge.do_start(m)
+
+    # the helpers print to stdout, where only this file's lines belong
+    out, sys.stdout = sys.stdout, sys.stderr
+    lock = threading.Lock()
+
+    def say(d):                                                             # noqa: F811
+        with lock:
+            out.write(json.dumps(d) + "\n")
+            out.flush()
+
+    # A game just booted has not read its trough yet: every ball looks as if it were in play, and none is
+    tail, feed = LogTail(os.path.join(dump, "mode.log")), balldrive.Spike2Feed(m, plunge)
+    end = time.monotonic() + BALLS_S
+    while not tail.on and feed.in_play() > 0 and time.monotonic() < end:
+        say({"wait": "balls"})
+        time.sleep(0.5)
+        tail.lines()
+
+    drv = balldrive.Driver(routes, tb["ids"], m=m, padsw=padsw, feed=feed, plan=plan,
+                           log=lambda s: print(s, file=sys.stderr, flush=True), now=clock.now, sleep=nap,
+                           start=start_game)
+    table_plan = drv.table.plan
+    drv.table.plan = lambda: wall_plan(table_plan(), clock.now(), padsw.speed(m), time.time())
+    before = padsw.speed(m)
+    bot = Bot(drv, own=routes.data.get("shots"), tail=tail, say=say,
+              speed=lambda k: padsw.request_speed(m, k),
+              touch=lambda n: open(os.path.join(dump, n), "a").close())
+
+    def over(*_a):
+        raise SystemExit(0)
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, over)
+    seen = [before]
+
+    def pump(s):
+        k = padsw.speed(m)
+        if k != seen[0]:                    # the playfield draws a ball by the wall clock: tell it again
+            seen[0] = k
+            drv.table.changed = True
+        drv.pump(s)
+    q = queue.Queue()
+    threading.Thread(target=read_commands, args=(sys.stdin, q), daemon=True).start()
+    try:
+        drv.pump(0.3)
+        say({"ready": game, "routes": len(routes.routes), "t": round(clock.now(), 2)})
+        serve(bot, q, pump)
+    except BrokenPipeError:
+        pass
+    finally:
+        padsw.request_speed(m, before)
+        for sid in drv._taken:
+            padsw.set_held(m, sid, 0)
+        try:
+            os.remove(plan)
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

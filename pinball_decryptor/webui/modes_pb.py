@@ -519,7 +519,7 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
         watch = BW.Watched()                    # PAD-2392: the blocks modes say which block runs
         vm = PM.stage_try(label, self._pb_try_base(), watch=watch)
-        watch.mark(vm)
+        watch.mark(vm, self._bot_fast)
         emu = self.window.service("emulate_pb")
         if emu is None or not hasattr(emu, "launch_file"):
             raise ValueError("the Emulate PB tab is not in this app")

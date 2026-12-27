@@ -97,7 +97,7 @@ The last row is how much of what could apply each platform has.
 | Translate | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | See it in the game | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Watch a Blocks mode run | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| Let a bot play a mode |  |  | · | · | · |  |  | · |  | · |  |  | ✓ | · | · | · | · | · |
+| Let a bot play a mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Split Flipper Battle | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Themes by date |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
@@ -177,7 +177,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 87% | 86% | 27% | 72% | 14% | 87% | 87% | 59% | 88% | 14% | 87% | 98% | 100% | 64% | 97% | 14% | 72% | 33% |
+| **Share of what applies** | 88% | 87% | 27% | 72% | 14% | 88% | 88% | 59% | 88% | 14% | 88% | 99% | 100% | 64% | 97% | 14% | 72% | 33% |
 
 Why a cell is · (can't apply there):
 

@@ -569,7 +569,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         watch = BW.Watched() if WATCHES else None      # PAD-2392: its blocks light up as they run
         pad = SM.stage_try(label, self._spk_try_base(), stock, watch=watch)
         if watch is not None and not SM.is_pinheck(label):
-            watch.mark(pad)
+            watch.mark(pad, self._bot_fast)
         emu = self.window.service("emulate_spooky")
         if emu is None or not hasattr(emu, "launch_file"):
             raise ValueError("the Emulate tab is not in this app")

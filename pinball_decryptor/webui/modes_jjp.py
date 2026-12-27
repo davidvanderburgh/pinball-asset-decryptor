@@ -996,7 +996,7 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         for fn in CM.watch_built(label, watch):
             self.log("JJP modes: %s plays, but its running blocks will not light up: that build of it failed" % fn, "warning")
         if watch.modes:
-            watch.mark(CM.watch_dir(label))
+            watch.mark(CM.watch_dir(label), self._bot_fast)
             modes += (CM.watch_dir(label),)
         ok = bool(emu.launch_iso(iso, modes=modes))
         if ok:

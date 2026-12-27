@@ -14,6 +14,7 @@
 // Python (webui/modes_jjp.py) owns every decision; this page renders modes.jjp and edits through
 // call(R("set"), key, value).
 
+import { BotButton } from "./modes_bot.js";   // PAD-2579
 import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, Twist, tip,
          call, mediaUrl, useEnter, copyText } from "../core/ui.js";
 import { Handicap, Difficulty, Coop, Competition, Practice, IdlePause, ColourBlind, SpokenScores, QuietHours, Captions } from "../core/title_options.js";
@@ -888,7 +889,7 @@ function JjpTryCard({ j }) {
         onClick=${() => call(R("try"))}>${t.running ? "Getting ready…" : "Try it"}<//>
       ${t.running ? html`<${Button} kind="ghost" onClick=${() => call(R("try_cancel"))}>Cancel<//>` : null}
       <span class=${cx("small", t.done ? (t.ok ? "ok-ink" : "warn-ink") : "muted")}>${t.running || t.done ? t.msg || "" : "Then start a game there and make a mode's start shots: it runs inside the game. Try it again after a change: the game restarts with it."}</span>
-    </div>
+    ${j.kind === "blocks" ? html`<${BotButton} slug=${j.open} />` : null}</div>
     ${lines.length && (t.running || (t.done && !t.ok)) ? html`<pre class="jjpm-log">${lines.join("\n")}</pre>` : null}
     </div>
   </section>`;
@@ -1060,7 +1061,7 @@ function SpookyTryCard({ j }) {
       <${Button} kind="primary" icon="play" disabled=${!!why} title=${why || "Starts the game in the Emulate tab with these modes in it"}
         onClick=${() => call(R("try"))}>Try it<//>
       <span class="small muted">${b.try_note || "Then start a game there and make a mode's start shots: its panel shows over the game's screen."}</span>
-    </div></div>
+    ${j.kind === "blocks" ? html`<${BotButton} slug=${j.open} />` : null}</div></div>
   </section>`;
 }
 

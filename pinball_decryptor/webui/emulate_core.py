@@ -1732,6 +1732,11 @@ def spike3_watch_cmd(slot):
     return _s3_argv("--watch", int(slot))
 
 
+def spike3_bot_cmd(slot):
+    """The helper that plays a Blocks mode on rig slot *slot* for the Modes tab's bot (PAD-2579)."""
+    return _s3_argv("--bot", int(slot))
+
+
 def spike3_load_cmd(slot, name):
     """Load save state *name* (a bare slot name: the run's own title's) into
     the Spike 3 run on rig slot *slot* (PAD-1147)."""

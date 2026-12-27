@@ -365,7 +365,7 @@ class Sim:
                 self.end("block")
             elif op == "place_pass":
                 pass                            # PAD-2005: the desk has no game modes to hand back to
-            elif op == "score":
+            elif op in ("score", "score_weapon"):       # PAD-2579: a JJP weapon multiplies by 1 here
                 if self.running:
                     self.points += self.val(b.get("points"))
                     self.scored += 1
@@ -464,7 +464,7 @@ class Sim:
             if e.get("what") == "phase_won":
                 return (int(r.get("won_mask", 0)) >> max(0, int(_num(e.get("phase"), 1)) - 1)) & 1
             return int(r.get(e.get("what"), 0))
-        if k == "player":
+        if k in ("player", "weapon_mult"):
             return 1
         if k == "women_mult":                   # PAD-889: the game's Bond Women multiplier (1: none runs)
             return getattr(self, "women_mult", 1)
@@ -520,6 +520,8 @@ class Sim:
             return self.can_start()
         if k == "lit":
             return self.lit is not None
+        if k == "lamp_fitted":                  # PAD-2579: every lamp is there here
+            return True
         if k == "shields_away":
             return bool(getattr(self, "shields_away", False))
         return bool(self.val(e, _asked=True))

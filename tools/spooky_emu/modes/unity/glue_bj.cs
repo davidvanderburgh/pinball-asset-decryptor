@@ -366,6 +366,14 @@ public static class Glue {
     public static int CoilNumber(string c) { var k = CoilOf(c); return k == null ? -1 : (int)k.number; }
     public static void Duck(float keep) { if (keep >= 0f && Media.Duck) Media.system_ducking_factor = keep; }
 
+    // PAD-2488, quiet hours: the game's master volume as it is now (0 to 11), how loud that is,
+    // and the one method every message to the board goes through
+    public static float QuietVolume() { return Settings.master_volume_setting == null ? -1f : (float)Settings.master_volume; }
+    public static float QuietCurve(float v) { return v * v * v; }
+    public static MethodInfo QuietSend() { return typeof(Warden).GetMethod("warden_send", new[] { typeof(byte[]) }); }
+    public static void QuietPass(byte[] cmd) { Warden.warden_send(cmd); }
+    public static int QuietFires(byte[] cmd) { return PadQuiet.WardenFires(cmd); }
+
     public static AudioSource VoiceChannel() { return Media.voice_channel; }
 
     // PAD-2138: the game's colour writes to its LED boards, remapped for the operator's Color Blind row.  The

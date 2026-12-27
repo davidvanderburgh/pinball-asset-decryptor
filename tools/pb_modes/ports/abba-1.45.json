@@ -134,6 +134,7 @@
   "helicopter_start_3",
   "magnet"
  ],
+ "volume": {"at": "0x4a2900", "max": 31, "stock": 15, "unit": 1, "curve": "db"},
  "switch_ids": {
   "coin_3": 0,
   "coin_2": 1,

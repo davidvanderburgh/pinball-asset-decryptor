@@ -131,6 +131,7 @@
   "tilt",
   "lock_down_bar"
  ],
+ "volume": {"at": "0x8b24e0", "max": 31, "stock": 16, "unit": 1, "curve": "db"},
  "switch_ids": {
   "right_ramp_made": 0,
   "captive_ball": 1,

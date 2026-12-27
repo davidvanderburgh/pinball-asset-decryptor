@@ -147,6 +147,7 @@
   "spare13",
   "spare14"
  ],
+ "volume": {"at": "0x105ce0", "max": 31, "stock": 15, "unit": 1, "curve": "db", "motors": "0x187ba0", "shaker_motor": 6},
  "switch_ids": {
   "escape": 0,
   "down": 1,

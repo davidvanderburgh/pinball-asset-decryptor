@@ -623,6 +623,7 @@ static void pm_init(void)
         else if (!strcmp(k, "saved")) PL.sv_on = atoi(v) == 1;   /* PAD-2133: the SAVED PROGRESS row */
         else if (!strcmp(k, "competition")) PL.cp_on = atoi(v) == 1;   /* PAD-2131 */
         else if (!strcmp(k, "practice")) PR.on = atoi(v) == 1;   /* PAD-2132 */
+        else if (!strcmp(k, "quiet_hours")) pq_cfg(v);            /* PAD-2488 */
         else if (!strcmp(k, "idle_pause")) {                      /* PAD-2164: idle_pause 1 <switches not play> */
             char *p = (char *)v, *e;
             PL.ip_on = strtol(p, &e, 10) == 1;
@@ -946,6 +947,7 @@ static void pm_init(void)
     pr_extra_balls = (volatile uint8_t *)AT(29);                  /* callset_disable_flippers */
     pr_flip_off = (void (*)(void))AT(30);
     PL.ip_lock = (volatile uint8_t *)AT(31);                      /* PAD-2164 */
+    pq_arm(bias);                                                 /* PAD-2488: pl_load has read its row */
     for (int g = 0; g < PR.ng; g++) PR.g[g].ops += bias;
 #undef AT
     for (int g = 0; g < PM.ngm; g++) PM.gm[g].ops += bias;
@@ -1698,7 +1700,7 @@ static const char *const pl_cp_key[2] = {"off", "on"};
 static int pl_rows(void)
 {
     return (PL.hc_on ? 4 : 0) + (PL.df_on ? 1 : 0) + (PL.co_style ? 1 : 0) + (PL.sv_on ? 1 : 0) + (PL.cp_on ? 1 : 0)
-         + (PL.ip_on ? 1 : 0) + ps_rows()                        /* PAD-2164 */ + (PR.on ? 3 : 0)                           /* PAD-2132: practice's three */
+         + (PL.ip_on ? 1 : 0) + (QH.have ? 1 : 0) + ps_rows()                        /* PAD-2164 */ + (PR.on ? 3 : 0)                           /* PAD-2132: practice's three */
          + (AC.cvd_on ? 1 : 0) + (AC.spk_on ? 1 : 0)             /* PAD-2138: Color Blind, Spoken Scores */
          + MS.n;                                                  /* PAD-2367: the modes' own, last */
 }
@@ -1709,7 +1711,7 @@ static int pl_rows(void)
 static int pl_kind(int row)
 {
     int nh = PL.hc_on ? 4 : 0, nd = PL.df_on ? 1 : 0, nc = PL.co_style ? 1 : 0, ns = PL.sv_on ? 1 : 0;
-    int b = nh + nd + nc + ns, np = PL.cp_on ? 1 : 0, ni = PL.ip_on ? 1 : 0;
+    int b = nh + nd + nc + ns, np = PL.cp_on ? 1 : 0, ni = PL.ip_on ? 1 : 0, nq = QH.have ? 1 : 0;
     int tail = pl_rows() - (AC.cvd_on ? 1 : 0) - (AC.spk_on ? 1 : 0) - MS.n;
     if (row >= pl_rows() - MS.n) return 13;                      /* PAD-2367 */
     if (row >= tail) return row == tail && AC.cvd_on ? 10 : 11;   /* PAD-2138: 10 Color Blind, 11 Spoken Scores */
@@ -1717,7 +1719,8 @@ static int pl_kind(int row)
                                                                     save, 8 its auto quit */
     return row < nh ? 0 : row < nh + nd ? 1 : row < nh + nd + nc ? 2 : row < b ? 3 : row < b + np ? 9   /* PAD-2131: 9 Prolonged */
          : row < b + np + ni ? 12                                  /* Competition; PAD-2164: 12 Inactivity Pauses Timers */
-         : row == b + np + ni ? 4 : 5;
+         : row < b + np + ni + nq ? 14                             /* PAD-2488: Quiet Hours */
+         : row == b + np + ni + nq ? 4 : 5;
 }
 
 static void pl_save(void);
@@ -1744,7 +1747,7 @@ static int pr_step(int s, int step, int top)
 static int pl_loud(int row)
 {
     return row - (PL.hc_on ? 4 : 0) - (PL.df_on ? 1 : 0) - (PL.co_style ? 1 : 0) - (PL.sv_on ? 1 : 0) - (PL.cp_on ? 1 : 0)
-         - (PL.ip_on ? 1 : 0);                                     /* PAD-2164 */
+         - (PL.ip_on ? 1 : 0) - (QH.have ? 1 : 0);                 /* PAD-2164, PAD-2488 */
 }
 
 /* PAD-2131: the game's own competition flag, tournament_mode_enabled, found by the one function that sets it from the
@@ -1872,6 +1875,7 @@ static void pl_load(void)
                 for (int i = 0; i < 2; i++) if (!strcmp(v, pl_cp_key[i])) { PL.cp = i; got = 1; }
             } else if (!strcmp(k, "idle_pause") && PL.ip_on) {         /* PAD-2164 */
                 for (int i = 0; i < 2; i++) if (!strcmp(v, pl_cp_key[i])) { PL.ip = i; got = 1; }
+            } else if (!strcmp(k, "quiet_hours") && QH.have) { QH.row = !strcmp(v, "on"); got = 1;   /* PAD-2488 */
             } else if (!strcmp(k, "practice") && PR.on) { PR.en = strcmp(v, "off") != 0; got = 1; }   /* PAD-2132 */
             else if (!strcmp(k, "prsave") && PR.on) { PR.save = pr_step(atoi(v), PR_SAVE_STEP, PR_SAVE_TOP); got = 1; }
             else if (!strcmp(k, "prquit") && PR.on) { PR.quit = pr_step(atoi(v), PR_QUIT_STEP, PR_QUIT_TOP); got = 1; }
@@ -1924,6 +1928,7 @@ static void pl_save(void)
     if (PL.sv_on) fprintf(f, "saved_progress = %s\n", pl_sv_key[PL.sv]);   /* PAD-2133 */
     if (PL.cp_on) fprintf(f, "competition = %s\n", pl_cp_key[PL.cp]);      /* PAD-2131 */
     if (PL.ip_on) fprintf(f, "idle_pause = %s\n", pl_cp_key[PL.ip]);       /* PAD-2164 */
+    if (QH.have) fprintf(f, "quiet_hours = %s\n", pl_cp_key[QH.row]);      /* PAD-2488 */
     if (PR.on) fprintf(f, "practice = %s\nprsave = %d\nprquit = %d\n", PR.en ? "on" : "off", PR.save, PR.quit);
     if (AC.cvd_on) fprintf(f, "colour_blind = %s\n", ac_cvd_key[AC.cvd]);      /* PAD-2138 */
     if (AC.spk_on) fprintf(f, "spoken_scores = %s\n", AC.spk ? "on" : "off");
@@ -1967,6 +1972,8 @@ static void pl_show(void)
                                  PL.row + 1, pl_rows());
     else if (kind == 12) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "INACTIVITY PAUSES TIMERS  (%d of %d)",
                                   PL.row + 1, pl_rows());       /* PAD-2164 */
+    else if (kind == 14) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "QUIET HOURS  (%d of %d)", PL.row + 1,
+                                  pl_rows());                     /* PAD-2488 */
     else if (kind == 4) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "MUSIC MODE  (%d of %d)", PL.row + 1,
                                  pl_rows());
     else if (kind >= 6 && kind <= 8) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "%s  (%d of %d)",   /* PAD-2132 */
@@ -2010,17 +2017,17 @@ static void pl_show(void)
     }
     /* PAD-2134: Music Mode's choices are the modes' names; a loudness shows 7 of its -12..+12 dB about its value */
     int lm = kind == 5 ? pl_loud(PL.row) : 0, lo = kind == 5 ? pl_clamp(PS.loud[lm] - 3, -12, 6) : 0;
-    int n = hcrow ? 7 : kind == 1 ? 5 : kind == 2 ? 3 : kind == 3 || kind == 9 || kind == 12 ? 2 : kind == 4 ? PS.n : 7;
+    int n = hcrow ? 7 : kind == 1 ? 5 : kind == 2 ? 3 : kind == 3 || kind == 9 || kind == 12 || kind == 14 ? 2 : kind == 4 ? PS.n : 7;
     for (int j = 0; j < n; j++) {
         if (hcrow) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%+d", j - 3);
         else if (kind == 4) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s", PS.name[j + 1]);
         else if (kind == 5) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%+d dB", lo + j);
         else snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s",
-                      kind == 1 ? pl_df_name[j] : kind == 2 ? pl_co_name[j] : kind == 9 || kind == 12 ? pl_cp_name[j] : pl_sv_name[j]);
+                      kind == 1 ? pl_df_name[j] : kind == 2 ? pl_co_name[j] : kind == 9 || kind == 12 || kind == 14 ? pl_cp_name[j] : pl_sv_name[j]);
     }
     PM.sh->menu.n = n;
     PM.sh->menu.sel = hcrow ? PL.hc[PL.row] + 3 : kind == 1 ? PL.df : kind == 2 ? PL.co : kind == 3 ? PL.sv
-                    : kind == 9 ? PL.cp : kind == 12 ? PL.ip
+                    : kind == 9 ? PL.cp : kind == 12 ? PL.ip : kind == 14 ? QH.row
                     : kind == 4 ? PS.mode - 1 : PS.loud[lm] - lo;
     PM.sh->menu.rgb = 0x40c0ff;
     PM.sh->menu.secs = PL.secs;
@@ -2043,6 +2050,7 @@ static void pl_close(const char *why)
     if (PL.sv_on) say("modes: settings page: saved progress %s", pl_sv_name[PL.sv]);
     if (PL.cp_on) say("modes: settings page: prolonged competition %s", pl_cp_name[PL.cp]);   /* PAD-2131 */
     if (PL.ip_on) say("modes: settings page: inactivity pauses timers %s", pl_cp_name[PL.ip]);   /* PAD-2164 */
+    if (QH.have) say("modes: settings page: quiet hours %s", pl_cp_name[QH.row]);   /* PAD-2488 */
     if (PR.on) say("modes: settings page: practice mode %s, its ball save %d s, auto quit %d s (0 Off)",
                    PR.en ? "On" : "Off", PR.save, PR.quit);
     if (AC.cvd_on) say("modes: settings page: color blind %s", ac_cvd_name[AC.cvd]);   /* PAD-2138 */
@@ -2096,6 +2104,10 @@ static void pl_tick(int in_game)
         } else if (kind == 11) {
             AC.spk = !AC.spk;
             say("modes: settings page: Spoken Scores = %s", ac_spk_name[AC.spk]);
+        }
+        else if (kind == 14) {                                    /* PAD-2488: at once, to hear it */
+            QH.row = !QH.row; QH.next = 0;
+            say("modes: settings page: Quiet Hours = %s", pl_cp_name[QH.row]);
         }
         else if (kind == 6) { PR.en = !PR.en; say("modes: settings page: Practice Mode = %s", PR.en ? "On" : "Off"); }
         else if (kind == 7) {                                     /* PAD-2132 */
@@ -2982,6 +2994,7 @@ static void pm_tick(void)
     }
     int g = *PM.in_game, t = *PM.in_tilt, bo = *PM.in_bonus, up = *PM.player_up, bu = *PM.ball_up, pf = *PM.valid_playfield;
     pl_tick(g);                                                   /* PAD-2130: the operator's page */
+    pq_tick();                                                    /* PAD-2488: quiet hours */
     pl_cp_tick();                                                 /* PAD-2131: before the game start below */
     pr_menu_tick(g);                                              /* PAD-2132: the practice menu */
     pa_tick(g);                                                   /* PAD-2136: the owner's attract items */
@@ -3978,7 +3991,7 @@ static int pm_io(void)
 /* PAD-2367: do the game's coil commands pass our gate (a mode that holds a ball, or its launch), and which board */
 static int pm_gated(void)
 {
-    return PM.on && (PG.on || PG.by_hand || PM.fast);       /* PAD-2369: a FAST game's drivers are always learned */
+    return PM.on && (PG.on || PG.by_hand || PM.fast || QH.on);       /* PAD-2369: a FAST game's drivers are always learned */
 }
 
 static int pm_fast(void)

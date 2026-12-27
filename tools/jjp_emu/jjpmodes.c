@@ -111,6 +111,10 @@ static long now_ms(void)
 static void *sym(const char *name) { return name && *name ? dlsym(RTLD_DEFAULT, name) : NULL; }
 #define PCL_LOG lg
 #include "padclips.h"                /* PAD-2135: random clips */
+static int th_now(void);
+#define PTH_LOG lg
+#define PTH_NOW th_now
+#include "padthemes.h"               /* PAD-2497: themes */
 #define PS_LOG(...) lg(__VA_ARGS__)   /* padsounds.h and padsaved.h log the same way */
 #include "padsounds.h"               /* PAD-2134: music modes and the other sound options */
 #include "padlayout.h"                /* PAD-2372: the practice menu's order, folders and names */
@@ -3739,11 +3743,12 @@ static __thread int ps_open_key = -1;            /* the music file this thread o
 static __thread long long ps_open_ms;
 static __thread char ps_open_last[160];         /* the last file it opened, for the log */
 static __thread void *ps_mem_last;               /* the last memory file it opened (al_open_memfile) */
+static void gf_opened(void *fp, const void *mem, long long size);           /* PAD-2497: which game file it is */
 void *al_open_memfile(void *mem, int64_t size, const char *mode)
 {
     static void *(*r)(void *, int64_t, const char *); if (!r) r = gs_real("al_open_memfile");
     void *fp = r ? r(mem, size, mode) : NULL;
-    if (fp) ps_mem_last = mem;
+    if (fp) { ps_mem_last = mem; gf_opened(fp, mem, size); }
     return fp;
 }
 /* the key of the game's SoundEffect (se_<name>) that holds memory p (its file, read in), or -1 */
@@ -3793,7 +3798,7 @@ void *al_fopen(const char *path, const char *mode)
 {
     static void *(*r)(const char *, const char *); if (!r) r = gs_real("al_fopen");
     void *fp = r ? r(path, mode) : NULL;
-    if (fp && path) { snprintf(cap_opened, sizeof cap_opened, "%s", path); cap_opened_ms = ps_ms(); ps_mem_last = NULL; }
+    if (fp && path) { snprintf(cap_opened, sizeof cap_opened, "%s", path); cap_opened_ms = ps_ms(); ps_mem_last = NULL; gf_opened(fp, NULL, 0); }
     if (fp && ps_on && path && !(ps_loading && pthread_equal(pthread_self(), ps_loader))) {
         snprintf(ps_open_last, sizeof ps_open_last, "%s", path);
         int k = ps_key_of_path(path);
@@ -9590,30 +9595,178 @@ static struct { long tid, t; char path[160]; } gs_last[GS_PATHS];
 static struct { void *bmp; char name[64]; } *gs_files;
 static int gs_capfiles, gs_probe = -1, gs_nprobe[8];
 static long gs_tid(void) { return syscall(SYS_gettid); }
+/* The copy protection fills the game's import table itself, by name AND library version, so a function whose library
+ * has versions (FFmpeg's, the C library's) is bound past this preload, straight to the real one.  Every pointer to the
+ * real one in the game's own data is made ours.  Done at the first file seen: the table is full by then. */
+int avformat_open_input(void **ps, const char *url, const void *fmt, void **opts);
+static int gs_take(const char *name, void *ours)
+{
+    void *real = gs_real(name);
+    char exe[300], line[600]; int n = 0;
+    ssize_t k = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (!real || real == ours || k <= 0) return 0;
+    exe[k] = 0;
+    static FILE *(*rf)(const char *, const char *); if (!rf) rf = gs_real("fopen");
+    FILE *f = rf ? rf("/proc/self/maps", "r") : NULL;
+    if (!f) return 0;
+    while (fgets(line, sizeof line, f)) {
+        char *dash = strchr(line, '-'), *sp = dash ? strchr(dash, ' ') : NULL, *path = strchr(line, '/');
+        const char *pr = sp ? sp + 1 : "-";              /* the Envelope maps the game's data rwx */
+        if (path) path[strcspn(path, "\n")] = 0;
+        if (pr[0] != 'r' || (pr[1] != 'w' && pr[2] == 'x') || !path || strcmp(path, exe)) continue;
+        unsigned long a = hexnum(line), b = hexnum(dash + 1);
+        for (void **p = (void **)a; p < (void **)b; p++) {
+            if (*p != real) continue;
+            uintptr_t pg = (uintptr_t)p & ~4095ul;
+            if (pr[1] != 'w' && mprotect((void *)pg, 4096, PROT_READ | PROT_WRITE)) continue;
+            *p = ours; n++;
+            if (pr[1] != 'w') mprotect((void *)pg, 4096, PROT_READ);
+        }
+    }
+    fclose(f);
+    return n;
+}
+static void gs_takes(void)
+{
+    static volatile int done;
+    if (done || (!pcl_on && !pth_on) || __sync_lock_test_and_set(&done, 1)) return;
+    int c = gs_take("avformat_open_input", (void *)avformat_open_input), o = gs_take("fopen", (void *)fopen),
+        o6 = gs_take("fopen64", (void *)fopen64);
+    lg("clips and pictures: the game's own calls taken: %d video open, %d file open", c, o + o6);
+}
 static char gs_clip[400];                             /* PAD-2135: the clip file the game opened last */
 static long gs_clip_tid, gs_clip_t;
 static void gs_opened(const char *p, int which)
 {
-    if (!p || (!installed && !pcl_on)) return;
+    if (!p || (!installed && !pcl_on && !pth_on)) return;
     const char *dot = strrchr(p, '.');
     if (!dot || strchr(dot, '/')) return;
+    if (strstr(p, "/jjpe/")) gs_takes();
     static const char *const ext[] = { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".dds", ".webm", ".mp4", ".ogv", NULL };
     int pic = 0;
     for (int i = 0; ext[i]; i++) if (!strcasecmp(dot, ext[i])) pic = 1 + (i >= 7);
     if (!pic || strstr(p, "/padmodes/") || !strstr(p, "/jjpe/")) return;     /* the game's own, never ours */
-    if (pic == 2 && pcl_on) {                         /* PAD-2135: a clip, for avformat_open_input below */
+    if (pic == 2 && (pcl_on || pth_on)) {             /* PAD-2135: a clip, for avformat_open_input below */
         pthread_mutex_lock(&pcl_mx);
         gs_clip_tid = gs_tid(); gs_clip_t = now_ms();
         snprintf(gs_clip, sizeof gs_clip, "%s", p);
         pthread_mutex_unlock(&pcl_mx);
     }
-    if (!installed) return;
+    if (!installed && !pth_on) return;
     if (gs_probe < 0) { const char *e = getenv("JJP_MODS_SCREEN_PROBE"); gs_probe = e && *e == '1'; }
     if (gs_probe && gs_nprobe[which]++ < 6) lg("screen probe: open%d %s", which, p);
     long t = gs_tid();
     int k = (int)(t % GS_PATHS);
     gs_last[k].tid = t; gs_last[k].t = now_ms();
     snprintf(gs_last[k].path, sizeof gs_last[k].path, "%s", p);
+}
+/* PAD-2497: WHICH FILE THESE BYTES ARE.  Guns N' Roses reads every picture and clip at power up, keeps the decrypted
+ * bytes, and makes its bitmaps and players from them later, with no path anywhere near.  gamefiles.cfg (the app's
+ * Write, plugins/jjp/pipeline.py _jjp_game_files) lists each file a theme or a random clip stands in for:
+ * <size> TAB <hash of its first 4096 bytes> TAB <its path in the game>. */
+#define GF_HASH 1024
+#define GF_HEAD 4096
+static struct gf { struct gf *next; long long size; unsigned long long sum; char *path; } *gf_by[GF_HASH];
+static int gf_n;
+static unsigned long long gf_sum(const unsigned char *p, size_t n)
+{
+    unsigned long long h = 14695981039346656037ull;
+    for (size_t i = 0; i < n; i++) h = (h ^ p[i]) * 1099511628211ull;
+    return h;
+}
+static void gf_load(void)
+{
+    char p[700], line[600];
+    snprintf(p, sizeof p, "%s/gamefiles.cfg", moddir);
+    FILE *f = fopen(p, "r");
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *s = line, *a = strsep(&s, "\t"), *b = strsep(&s, "\t");
+        if (!b || !s || *a == '#') continue;
+        struct gf *g = calloc(1, sizeof *g);
+        if (!g || asprintf(&g->path, "/%s", s) < 0) break;
+        while (*a >= '0' && *a <= '9') g->size = g->size * 10 + *a++ - '0';
+        g->sum = hexnum(b);
+        g->next = gf_by[g->size % GF_HASH]; gf_by[g->size % GF_HASH] = g; gf_n++;
+    }
+    fclose(f);
+}
+static const char *gf_path(const void *head, size_t n, long long size)
+{
+    unsigned long long h = 0;
+    if (size <= 0 || !n) return NULL;
+    for (struct gf *g = gf_by[size % GF_HASH]; g; g = g->next) {
+        if (g->size != size) continue;
+        if (!h) h = gf_sum(head, n);
+        if (g->sum == h) return g->path;
+    }
+    return NULL;
+}
+/* The memory files open now, by handle: the game opens one for every picture at power up and makes the bitmap from it
+ * the first time the picture is drawn, on any thread.  A handle used again takes its new file's place. */
+#define GF_FPS 16384
+static struct { void *fp; const char *path; } gf_fps[GF_FPS];
+static pthread_mutex_t gf_mx = PTHREAD_MUTEX_INITIALIZER;
+static int gf_at(void *fp)                            /* its place, or the first free one, or -1 (full) */
+{
+    unsigned h = (unsigned)((uintptr_t)fp >> 4) * 2654435761u >> 18;
+    for (int i = 0; i < 64; i++, h++) if (!gf_fps[h % GF_FPS].fp || gf_fps[h % GF_FPS].fp == fp) return h % GF_FPS;
+    return -1;
+}
+static void gf_opened(void *fp, const void *mem, long long size)
+{
+    if (!gf_n) return;
+    const char *p = mem && size > 0 ? gf_path(mem, size < GF_HEAD ? (size_t)size : GF_HEAD, size) : NULL;
+    pthread_mutex_lock(&gf_mx);
+    int i = gf_at(fp);
+    if (i >= 0 && (p || gf_fps[i].fp)) { gf_fps[i].fp = fp; gf_fps[i].path = p; }
+    pthread_mutex_unlock(&gf_mx);
+}
+static const char *gf_of(void *fp)
+{
+    if (!gf_n || !fp) return NULL;
+    pthread_mutex_lock(&gf_mx);
+    int i = gf_at(fp);
+    const char *p = i >= 0 && gf_fps[i].fp == fp ? gf_fps[i].path : NULL;
+    pthread_mutex_unlock(&gf_mx);
+    return p;
+}
+/* the same, for a clip behind the game's own FFmpeg I/O context, left at its start again */
+static const char *gf_clip(void *pb)
+{
+    static int64_t (*size)(void *), (*seek)(void *, int64_t, int); static int (*rd)(void *, unsigned char *, int);
+    if (!gf_n || !pb) return NULL;
+    if (!size) size = gs_real("avio_size");
+    if (!seek) seek = gs_real("avio_seek");
+    if (!rd) rd = gs_real("avio_read");
+    if (!size || !seek || !rd) return NULL;
+    int64_t n = size(pb);
+    unsigned char head[GF_HEAD];
+    if (n <= 0 || !gf_by[n % GF_HASH] || seek(pb, 0, SEEK_SET) < 0) return NULL;
+    int k = rd(pb, head, n < GF_HEAD ? (int)n : GF_HEAD);
+    seek(pb, 0, SEEK_SET);
+    return k > 0 ? gf_path(head, k, n) : NULL;
+}
+/* PAD-2497: the theme's picture for the file this thread opened last, loaded by path (it is a plain file; the game's is
+ * encrypted), or NULL: the game's own.  Our picture is the size of the game's, so what it sits in never moves. */
+static void *th_bitmap(void *fp, int fl, int flags)
+{
+    if (!pth_on) return NULL;
+    long t = gs_tid();
+    int k = (int)(t % GS_PATHS);
+    const char *path = gf_of(fp);
+    if (!path && gs_last[k].tid == t && *gs_last[k].path && now_ms() - gs_last[k].t <= 500) path = gs_last[k].path;
+    if (!path) return NULL;
+    const char *own = pth_map(path);
+    if (!own) return NULL;
+    static void *(*rf)(const char *, int), *(*r)(const char *);
+    if (!rf) rf = gs_real("al_load_bitmap_flags");
+    if (!r) r = gs_real("al_load_bitmap");
+    void *b = flags && rf ? rf(own, fl) : r ? r(own) : NULL;
+    static int told;
+    if (told < 12 || !b) { told++; lg("themes: %s %s %s", path, b ? "shows" : "stays, could not load", own); }
+    return b;
 }
 static void gs_loaded(void *b, int which)
 {
@@ -9679,22 +9832,32 @@ FILE *fopen64(const char *p, const char *m)
  * thread - or failing that any thread - opened in the last 3 s) has extras in clips.cfg, the open reads the plain
  * extra from the modes folder instead, by path.  The game still frees its own I/O context.  AVFormatContext.pb is
  * at 0x20 in every FFmpeg from 2 to 7. */
+static const char *th_clip(const char *p)            /* PAD-2497: a theme's clip is always itself, before a random pick */
+{
+    const char *a = pth_map(p);
+    if (a) lg("themes: clip %s plays %s", p, a);
+    return a ? a : pcl_on ? pcl_map(p) : NULL;
+}
 int avformat_open_input(void **ps, const char *url, const void *fmt, void **opts)
 {
     static int (*r)(void **, const char *, const void *, void **); if (!r) r = gs_real("avformat_open_input");
     if (!r) return -1;
-    if (!pcl_on) return r(ps, url, fmt, opts);
-    const char *alt = url && strchr(url, '/') ? pcl_map(url) : NULL;
-    if (!alt) {
+    if (!pcl_on && !pth_on) return r(ps, url, fmt, opts);
+    const char *alt = url && strchr(url, '/') ? th_clip(url) : NULL;
+    const char *mem = !alt && ps && *ps ? gf_clip(*(void **)((char *)*ps + 0x20)) : NULL;
+    if (mem) {                                        /* its bytes say which clip it is */
+        alt = th_clip(mem);
+        pthread_mutex_lock(&pcl_mx); *gs_clip = 0; pthread_mutex_unlock(&pcl_mx);
+    } else if (!alt) {
         char clip[400] = "";
         long t = gs_tid(), now = now_ms();
         pthread_mutex_lock(&pcl_mx);
-        if (*gs_clip && now - gs_clip_t < 3000 && (gs_clip_tid == t || now - gs_clip_t < 1000)) {
+        if (*gs_clip && now - gs_clip_t < 3000 && (gs_clip_tid == t || (!gf_n && now - gs_clip_t < 1000))) {
             snprintf(clip, sizeof clip, "%s", gs_clip);
             *gs_clip = 0;
         }
         pthread_mutex_unlock(&pcl_mx);
-        if (*clip) alt = pcl_map(clip);
+        if (*clip) alt = th_clip(clip);
     }
     if (!alt) return r(ps, url, fmt, opts);
     void *pb = ps && *ps ? *(void **)((char *)*ps + 0x20) : NULL;
@@ -9709,7 +9872,7 @@ int avformat_open_input(void **ps, const char *url, const void *fmt, void **opts
     }
     int rc = r(ps, alt, fmt, opts);
     if (rc >= 0 || !pb) return rc;
-    lg("random clips: %s would not open (%d); the game's own plays", alt, rc);
+    lg("clips: %s would not open (%d); the game's own plays", alt, rc);
     static void *(*alloc)(void); if (!alloc) alloc = gs_real("avformat_alloc_context");
     if (!alloc || !(*ps = alloc())) return rc;       /* FFmpeg freed the game's context on the failure */
     *(void **)((char *)*ps + 0x20) = pb;
@@ -9718,24 +9881,28 @@ int avformat_open_input(void **ps, const char *url, const void *fmt, void **opts
 void *al_load_bitmap_flags_f(void *fp, const char *ident, int fl)
 {
     static void *(*r)(void *, const char *, int); if (!r) r = gs_real("al_load_bitmap_flags_f");
-    void *b = r(fp, ident, fl); gs_loaded(b, 0); return b;
+    void *b = th_bitmap(fp, fl, 1); if (!b) b = r(fp, ident, fl);
+    gs_loaded(b, 0); return b;
 }
 void *al_load_bitmap_f(void *fp, const char *ident)
 {
     static void *(*r)(void *, const char *); if (!r) r = gs_real("al_load_bitmap_f");
-    void *b = r(fp, ident); gs_loaded(b, 1); return b;
+    void *b = th_bitmap(fp, 0, 0); if (!b) b = r(fp, ident);
+    gs_loaded(b, 1); return b;
 }
 void *al_load_bitmap_flags(const char *p, int fl)
 {
     static void *(*r)(const char *, int); if (!r) r = gs_real("al_load_bitmap_flags");
     gs_opened(p, 2);
-    void *b = r(p, fl); gs_loaded(b, 2); return b;
+    void *b = th_bitmap(NULL, fl, 1); if (!b) b = r(p, fl);
+    gs_loaded(b, 2); return b;
 }
 void *al_load_bitmap(const char *p)
 {
     static void *(*r)(const char *); if (!r) r = gs_real("al_load_bitmap");
     gs_opened(p, 2);
-    void *b = r(p); gs_loaded(b, 3); return b;
+    void *b = th_bitmap(NULL, 0, 0); if (!b) b = r(p);
+    gs_loaded(b, 3); return b;
 }
 
 /* title.cfg: screen_move = <name> <dx> <dy> [<scale>]; screen_hide = <name> */
@@ -10704,23 +10871,23 @@ static void sv_rows(void)
 {
     if (sv_on) cc_declare("", "saved | Saved Progress | Keep, Clear | Clear | " SV_HELP " Clear by default.");
 }
-/* A stock row of CUSTOM CODE back to its first value (0): the game's own Adjustment::set (its value and its file),
+/* A stock row of CUSTOM CODE to the value numbered val (0 the first): the game's own Adjustment::set (its value and its file),
  * else its adj file and a read back. 1 when it was written. */
-static int cc_row_zero(cc_row_t *r)
+static int cc_row_set(cc_row_t *r, long long val)
 {
     const char *gn = getenv("GAMENAME"), *jd = getenv("JJPEDIR");
     char p[800]; snprintf(p, sizeof p, "%s/%s/vf/adj/%s", jd && *jd ? jd : "/jjpe/gen1", gn ? gn : "", r->file);
-    long long zero = 0;
     int ok = 0;
     void (*set)(void *, long long) = (void (*)(void *, long long))sym("_ZN10Adjustment3setEx");
-    if (set) { set(r->adj, 0); ok = 1; }
+    if (set) { set(r->adj, val); ok = 1; }
     else {
         int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) { ok = write(fd, &zero, sizeof zero) == (ssize_t)sizeof zero; fsync(fd); close(fd); }
+        if (fd >= 0) { ok = write(fd, &val, sizeof val) == (ssize_t)sizeof val; fsync(fd); close(fd); }
         if (sv_read_now) sv_read_now(r->adj);
     }
     return ok;
 }
+static int cc_row_zero(cc_row_t *r) { return cc_row_set(r, 0); }
 static cc_row_t *cc_stock_by_key(const char *key)
 {
     for (int i = 0; i < ncc; i++) if (!*cc_rows[i].mode && !strcmp(cc_rows[i].key, key)) return &cc_rows[i];
@@ -11208,6 +11375,80 @@ static void cc_stock_row(const char *key, const char *label, const char *vals, c
  * (plugins/jjp/service_menu.py STOCK_ROWS) lists the same rows, word for word. */
 /* PAD-2134: MUSIC MODE (the cfg's names) and each mode's LOUDNESS.  The Service menu tab
  * (plugins/jjp/service_menu.py MUSIC_ROWS) lists the same rows, word for word. */
+/* PAD-2497: THEME (themes.cfg's names).  Pictures are loaded once, at power up, so they are the new theme's from the
+ * next one; clips and music change at once.  service_menu.py THEME_HELP is the same words. */
+#define TH_NAMES 8
+#define TH_NAME 24
+#define TH_HELP "Picks the game's look. Pictures change at the next power up."
+static char th_names[TH_NAMES][TH_NAME];
+static int th_n, th_music[TH_NAMES + 1];
+static void th_load(void)                             /* before the game loads a picture */
+{
+    char p[700], line[2048];
+    snprintf(p, sizeof p, "%s/" PTH_CFG, moddir);
+    FILE *f = fopen(p, "r");
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *s = line, *kind = strsep(&s, "\t"), *a = strsep(&s, "\t"), *b = strsep(&s, "\t");
+        if (!a || !b) continue;
+        int k = pth_int(a);
+        if (!strcmp(kind, "names")) {
+            for (char *n; th_n < k && th_n < TH_NAMES && (n = strsep(&b, "|")); th_n++) {
+                snprintf(th_names[th_n], TH_NAME, "%.*s", TH_NAME - 1, n);
+                for (char *c = th_names[th_n]; *c; c++) if (*c == ',') *c = ' ';
+                if (!*trim(th_names[th_n])) snprintf(th_names[th_n], TH_NAME, "Theme %d", th_n + 1);
+            }
+        } else if (!strcmp(kind, "music") && k >= 1 && k <= TH_NAMES) th_music[k] = pth_int(b);
+    }
+    fclose(f);
+    if (th_n < 2) { th_n = 0; return; }
+    int files = pth_load(moddir, "");
+    lg("themes: %d (%d file(s)); %s is on", th_n, files, th_names[th_now() - 1]);
+}
+/* The theme on now, 1 the first: the row, or before the game has built it the row's own file */
+static int th_now(void)
+{
+    cc_row_t *r = cc_stock_by_key("theme");
+    long long v = 0;
+    if (r && r->adj && cc_get_fn) v = cc_get_fn(r->adj);
+    else {
+        const char *gn = getenv("GAMENAME"), *jd = getenv("JJPEDIR");
+        char p[800]; snprintf(p, sizeof p, "%s/%s/vf/adj/pad_theme", jd && *jd ? jd : "/jjpe/gen1", gn ? gn : "");
+        FILE *f = fopen(p, "rb");
+        if (f) { if (fread(&v, sizeof v, 1, f) != 1) v = 0; fclose(f); }
+    }
+    return v >= 0 && v < th_n ? (int)v + 1 : 1;
+}
+static void th_rows(void)
+{
+    if (th_n < 2) return;
+    char vals[TH_NAMES * (TH_NAME + 2)] = "", line[640];
+    for (int i = 0; i < th_n; i++)
+        snprintf(vals + strlen(vals), sizeof vals - strlen(vals), "%s%s", i ? ", " : "", trim(th_names[i]));
+    snprintf(line, sizeof line, "theme | Theme | %s | %s | " TH_HELP " %s by default.", vals, trim(th_names[0]), trim(th_names[0]));
+    cc_declare("", line);
+}
+/* A theme picked in the menu brings its music mode with it, once: the operator can still change MUSIC MODE after */
+static void *th_watch(void *arg)
+{
+    (void)arg;
+    for (int was = th_now(); ; usleep(200000)) {
+        int t = th_now();
+        if (t == was) continue;
+        was = t;
+        cc_row_t *m = cc_stock_by_key("musicmode");
+        int want = th_music[t];
+        if (want >= 1 && m && m->adj && want <= m->nvals) cc_row_set(m, want - 1);
+        lg("themes: %s picked%s", th_names[t - 1], want && m ? ", with its music mode" : "");
+    }
+    return NULL;
+}
+static void th_go(void)
+{
+    pthread_t t;
+    if (th_n > 1 && pthread_create(&t, NULL, th_watch, NULL) == 0) pthread_detach(t);
+}
 #define PS_MODE_HELP "Picks the game's sound set."
 #define PS_LOUD_HELP "Turns music mode %d's sounds up or down, in dB."
 static void ps_rows(void)
@@ -11303,6 +11544,7 @@ static void cc_stock(void)
     co_rows();                                 /* PAD-2137 */
     cp_rows();                                 /* PAD-2131 */
     pr_rows();                                 /* PAD-2132 */
+    th_rows();                                 /* PAD-2497 */
     ps_rows();                                 /* PAD-2134 */
     sv_rows();                                 /* PAD-2133 */
     ac_rows();                                 /* PAD-2138 */
@@ -11358,6 +11600,7 @@ static void *cc_thread(void *arg)
                         : !strcmp(r->key, "comp") ? "COMPETITION"                                /* PAD-2131 */
                         : !strcmp(r->key, "idle") ? "TIMERS"                                     /* PAD-2164 */
                         : !strcmp(r->key, "quiet") ? "QUIET HOURS"                               /* PAD-2488 */
+                        : !strcmp(r->key, "theme") ? "THEMES"                                    /* PAD-2497 */
                         : !strcmp(r->key, "musicmode") || !strncmp(r->key, "mloud", 5) ? "MUSIC MODES"   /* PAD-2134 */
                         : !strcmp(r->key, "colorblind") || !strcmp(r->key, "spoken") ? "ACCESSIBILITY"   /* PAD-2138 */
                         : !strcmp(r->key, "saved") ? "SAVED PROGRESS"                            /* PAD-2133 */
@@ -11392,6 +11635,7 @@ static void *cc_thread(void *arg)
     sv_check("boot");                          /* PAD-2133 */
     cp_boot();                                 /* PAD-2131 */
     qh_go();                                   /* PAD-2488 */
+    th_go();                                   /* PAD-2497 */
     return NULL;
 }
 
@@ -12053,6 +12297,8 @@ __attribute__((constructor)) static void jjpmodes_init(void)
     if (cc_patched) qh_early(moddir);  /* PAD-2488: the knocker and shaker, before any thread uses them */
     cap_early(moddir);                 /* PAD-2489: captions.cfg, as early */
     ps_load(moddir);                   /* PAD-2134: sounds.cfg, before the game loads its sounds */
+    gf_load();                         /* PAD-2497: gamefiles.cfg */
+    th_load();                         /* PAD-2497: themes.cfg, before the game loads its pictures */
     seed_defaults();                   /* PAD-2140: before the game reads vf/ */
     factory_snapshot_start();          /* PAD-2140: the emulator keeps a fresh boot's own files */
     read_version_line();

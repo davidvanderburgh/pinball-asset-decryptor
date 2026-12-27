@@ -105,7 +105,7 @@ class ThemesService(TabService):
         self.set(on=True, project=project, enabled=SV.themes_on(project), themes=themes, music=music,
                  most=SV.MAX_SETS, edit=edit, why=why,
                  rows={"themes": "themes" in ticked, "image_set": "image_set" in ticked},
-                 page=MT.by_page(self.mfr), can_date=theme_dates.offered(self.mfr),
+                 page=MT.menu(self.mfr), can_date=theme_dates.offered(self.mfr),
                  no=self._cannot(project))
 
     # ---- Simon (2026-12-16): save a theme, load one ----------------------------------------------------------------

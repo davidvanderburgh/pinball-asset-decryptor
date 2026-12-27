@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 CFG_NAME = "themes.cfg"
 DIR_NAME = "themes"
 #: the engines whose runtime reads themes.cfg
-ENGINES = ("godot", "proc", "apiav", "unity", "pb", "dp")
+ENGINES = ("godot", "proc", "apiav", "unity", "pb", "dp", "jjp")
 #: the engines that draw a look themselves; the rest get it baked into the clips
 LIVE_LOOK = ("godot",)
 #: where a project has the pictures of a Unity game's data (``spooky/unity.py`` writes them out)
@@ -52,14 +52,20 @@ LOOK_BIG = ("%s's video look goes on its own clips only. This game's clips are %
             "much for the machine's update.")
 
 
-#: the makers whose games change theme with our mode runtime, on the machine's settings page (both flippers held)
+#: the makers whose games change theme with our mode runtime: on the machine's settings page (both flippers held), or
+#: for Jersey Jack in the game's own menu
 # parity: Stern's games have their own (stern/scene_variants.py, a row of the game's service menu)
-KEYS = ("ap", "bof", "spooky", "pb", "dp")
+KEYS = ("ap", "bof", "spooky", "pb", "dp", "jjp")
 
 
 def by_page(mfr):
-    """True when the player picks *mfr*'s theme on our settings page, not in the game's service menu."""
+    """True when *mfr*'s theme is changed by our mode runtime, not by Stern's service menu rows."""
     return getattr(mfr, "key", "") in KEYS
+
+
+def menu(mfr):
+    """Where the player picks *mfr*'s theme, for the texts: "page", "jjp" (SETTINGS, CUSTOM CODE), "" Stern's menu."""
+    return "" if not by_page(mfr) else "jjp" if mfr.key == "jjp" else "page"
 
 
 def offered(mfr):
@@ -72,11 +78,10 @@ def offered(mfr):
 
 def project_refusals(mfr, project):
     """:func:`refusals` for the game in *project*, or ``{}`` (Stern, or no game known yet)."""
-    if not by_page(mfr) or not project:
+    if not by_page(mfr) or not project or mfr.key == "jjp":     # parity: every JJP game carries every part of a theme
         return {}
-    from . import mode_extras as MX
     key = mfr.key
-    label = modes_module(key).label_for_extract(project) if key == "spooky" else MX.label_for_project(key, project)
+    label = modes_module(key).label_for_extract(project)
     return refusals(key, label) if label else {}
 
 

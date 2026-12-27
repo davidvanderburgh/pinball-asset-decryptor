@@ -589,6 +589,7 @@ def theme_rows(mfr, assets_path):
     of its own - as a row, so the Write tab lists what the Write will build into the theme's scenes. Simon: the
     Write already wrote them, but its list did not say ("theme changes in the Write tab's change list")."""
     from ..plugins import mode_themes
+    # parity: Stern's picture sets are older than themes and are on SAM and Spike 1 too, which have no themes
     if not assets_path or mfr is None or not (getattr(mfr, "key", "") == "stern" or mode_themes.offered(mfr)):
         return []
     try:

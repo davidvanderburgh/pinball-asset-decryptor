@@ -24,7 +24,7 @@ The last row is how much of what could apply each platform has.
 | Replace Text | ✓ | ✓ |  | ✓ |  | ✓ | · | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Scenes | ✓ | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Color Profile | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| Themes |  |  | · | · | · |  |  |  |  | · |  | ✓ | ✓ | · | · | · | · | · |
+| Themes | ✓ | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Retheme Map | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
 | Play Statistics | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Write | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
@@ -120,7 +120,7 @@ The last row is how much of what could apply each platform has.
 | Full frame clips | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Best size for every clip | · | · | · | · | · | · | · | · | · | · | · | · | ✓ | · | · | · | · | · |
 | Clips sized as the game shows them |  |  | · | · | · | · | · | · | · | · |  | ✓ | ✓ | · | · | · | · | · |
-| Theme video look and music |  |  | · | · | · |  |  |  |  | · |  | ✓ | ✓ | · | · | · | · | · |
+| Theme video look and music | ✓ | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Fan out | ✓ | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Godot projects | · | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · | · |
 | Build queue | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
@@ -178,7 +178,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 87% | 86% | 27% | 72% | 14% | 88% | 87% | 59% | 88% | 14% | 87% | 98% | 100% | 64% | 97% | 14% | 72% | 33% |
+| **Share of what applies** | 88% | 87% | 27% | 72% | 14% | 89% | 88% | 59% | 89% | 14% | 89% | 98% | 100% | 64% | 97% | 14% | 72% | 33% |
 
 Why a cell is · (can't apply there):
 

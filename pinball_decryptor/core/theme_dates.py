@@ -21,8 +21,8 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
 def offered(mfr):
     """Whether *mfr*'s current platform can wear a theme by date."""
     key = getattr(mfr, "key", "") if mfr is not None else ""
-    # parity: the other makers' themes are changed by our mode runtime (mode_themes), which has no calendar: AP, BoF and
-    # Spooky cabinets are seldom online, and the clock of one that is not can't be trusted with a date
+    # parity: the other makers' themes are changed by our mode runtime (mode_themes), which reads the
+    # picked theme's number and no dates
     return key == "stern" and getattr(mfr, "_era", "") in ("spike2", "spike3")
 
 

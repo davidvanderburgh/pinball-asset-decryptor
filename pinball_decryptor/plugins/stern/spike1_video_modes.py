@@ -353,7 +353,8 @@ def card_build(card_path):
     # parity: dispatch, only a Spike 1 card is read here
     if not (formats.is_spike1_card_parts(parts) or formats.is_spike1_early_parts(parts)):
         return None
-    got = MI.parse_sidx(_index_name(card_path)) or MI.parse_sidx(os.path.splitext(os.path.basename(card_path))[0].replace(".", "_") + ".sidx")
+    got = (MI.parse_sidx(_index_name(card_path))
+           or MI.parse_sidx(os.path.splitext(os.path.basename(card_path))[0].replace(".", "_") + ".sidx"))
     return (got[0], ".".join(["%d" % got[1][0], "%02d" % got[1][1]] + ["%d" % n for n in got[1][2:]])) if got else None
 
 

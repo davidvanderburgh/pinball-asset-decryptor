@@ -16655,5 +16655,13 @@
 "seconds, once no mode is running.": "secondes, dès qu'aucun mode ne tourne.",
 "where you are signed in to Twitch.": "là où vous êtes connecté à Twitch.",
 "{} second ball save": "Sauvetage de bille de {} secondes",
-"{}% more points": "{} % de points en plus"
+"{}% more points": "{} % de points en plus",
+"Show the new build": "Afficher la nouvelle version",
+"Forget the new build": "Oublier la nouvelle version",
+"Off by default. When a machine's maker puts out newer game code, PAD downloads it at night, moves your changes onto it and builds it.": "Désactivé par défaut. Quand le fabricant d'une machine publie un code de jeu plus récent, PAD le télécharge la nuit, y reporte vos modifications et le crée.",
+"The new build is ready here in the morning. Nothing goes to the machine until you put it there.": "La nouvelle version est prête ici le matin. Rien ne va sur la machine tant que vous ne l'y mettez pas.",
+"PAD built it on {}, as a copy of the multi-boot with your changes on it.": "PAD l'a créée le {}, comme copie du multi-boot avec vos modifications.",
+"Uses the new build for this machine from now on and opens it on the Multi-boot tab.": "Utilise désormais la nouvelle version pour cette machine et l'ouvre dans l'onglet Multi-boot.",
+"Uses the new build for this machine from now on and sets the Write tab to it.": "Utilise désormais la nouvelle version pour cette machine et règle l'onglet Écrire dessus.",
+"Nothing goes to the machine yet: you put it there the way you installed the last one.": "Rien ne va encore sur la machine : vous l'installez comme la précédente."
 }

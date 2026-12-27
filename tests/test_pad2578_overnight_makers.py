@@ -307,3 +307,17 @@ def test_a_looney_sound_goes_back_into_the_pck(tmp_path):
     assert _pck_read(b)[key] == old
     with pytest.raises(ValueError, match="not a sound"):
         G.apply_pck_texture_edits(str(tmp_path), str(b), [], sounds=["nope.wav"])
+
+
+@pytest.mark.parametrize("index, spike1, want", [
+    ("primus-1_03_0.sidx", True, ("primus", "1.03.0")),         # the card's own record wins over the file's name
+    ("", True, ("kiss_le", "1.40.0")),                          # the first Spike 1 card has none: its file name
+    ("primus-1_03_0.sidx", False, None),                        # not a Spike 1 card
+])
+def test_a_spike1_card_says_its_own_build(monkeypatch, index, spike1, want):
+    from pinball_decryptor.plugins.stern import formats, spike1_video_modes as S1
+    monkeypatch.setattr(formats, "parse_mbr_partitions", lambda p: [])
+    monkeypatch.setattr(formats, "is_spike1_card_parts", lambda parts: spike1)
+    monkeypatch.setattr(formats, "is_spike1_early_parts", lambda parts: False)
+    monkeypatch.setattr(S1, "_index_name", lambda p: index)
+    assert S1.card_build("C:/cards/kiss_le-1_40_0.raw") == want

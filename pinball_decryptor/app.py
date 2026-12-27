@@ -357,6 +357,12 @@ class App:
             lambda: self.root.after(0, self._poll_queue))
         # Simon (2026-12-04): each file that had hidden personal data removed says so in the log (core/hidden_data);
         # through the queue, so a worker thread's clean-up reaches the log safely
+        # PAD-2594: a run whose WSL does not start asks to restart it, and carries on
+        from .core import wsl_rescue as _wsl_rescue
+        _wsl_rescue.set_asker(
+            self._ask_wsl_restart,
+            active=lambda: bool(self.window._is_running()) and not self._cancel_requested,
+            say=lambda line: self.msg_queue.put(LogMsg(line, "info")))
         from .core import hidden_data as _hidden_data
         _hidden_data.set_reporter(lambda text, level: self.msg_queue.put(LogMsg(text, level)))
         self.pipeline = None
@@ -1659,7 +1665,7 @@ class App:
     def _wsl_restart_needed(self, prereqs):
         """(kind, distro, detail) when WSL is installed but the Linux the
         app uses does not start (PAD-1966): kind "stuck" is WSL itself not
-        answering, "broken" is the app's own Linux failing to start.  None
+        answering, "broken" is that Linux failing to start.  None
         when a restart is not the step.  Asks wsl.exe: worker thread only."""
         from .core import runtime, wsl_rescue
         # None from wsl --status is no answer in time: not "no WSL", and
@@ -1675,7 +1681,7 @@ class App:
             wsl_rescue.remember_failure(False)
         if kind == "stuck":
             return kind, distro, wsl_rescue.stuck_reason(detail) or detail
-        if kind == "broken" and distro:
+        if kind == "broken" and (distro or wsl_rescue.restart_can_help(detail)):
             return kind, distro, wsl_rescue.first_line(detail)
         return None
 
@@ -1683,21 +1689,15 @@ class App:
         """Restart WSL, then check the Linux starts again; worker thread.
         Only an app Linux that still will not start is offered a reinstall,
         since that deletes what is inside it."""
-        from .core import prereqs, runtime, wsl_rescue
+        from .core import wsl_rescue
 
         def say(line, tag="info"):
             self.msg_queue.put(LogMsg("[prerequisites] %s" % line, tag))
 
         say("restarting WSL...")
-        restarted = wsl_rescue.restart_wsl(say=say)
-        runtime.invalidate()
-        prereqs._wsl_silent = None
-        prereqs._wsl_boot_wait_failed = False
         name = distro or "WSL's Linux"
-        after, detail = wsl_rescue.probe(
-            distro, timeout=wsl_rescue.AFTER_RESTART_TIMEOUT)
+        after, detail, restarted = wsl_rescue.restart_and_check(distro, say=say)
         if after == "ok":
-            wsl_rescue.remember_failure(False)
             say("WSL restarted and %s starts again; checking again." % name,
                 "success")
         elif after == "broken" and distro:
@@ -6025,6 +6025,16 @@ class App:
         done.wait()
         return bool(box.get("yes"))
 
+    def _ask_wsl_restart(self, kind, distro, why):
+        """A run's Linux did not start (core/wsl_rescue.rescue, on that run's worker): restart WSL?  A run nobody is
+        watching is never asked, and WSL is never restarted without somebody's Yes: it stops everything in it."""
+        from .core import prereq_launch
+        for runner in (getattr(self, "builds", None), getattr(self, "overnight", None)):
+            if runner is not None and (runner.owns_run() or runner.active):
+                return False
+        text = prereq_launch.run_restart_text(kind == "stuck", distro, why, extract=self._active_mode == "extract")
+        return self._ask_on_ui("Restart WSL", text) and not self._cancel_requested
+
     def _run_update_jobs(self, jobs, raw, new_label, after, more=False, quiet=None):
         """Start the port chain for an update's *jobs* (each naming its own
         ``project``), the question asked per job; *after(results)* on the UI
@@ -7278,6 +7288,10 @@ class App:
         if keeper is not None:
             keeper.set_running(running)
         self.jobs.running(running)
+        if running:
+            from .core import not_written, wsl_rescue
+            wsl_rescue.new_run()
+            not_written.forget()
 
     def _early_running(self, running):
         early = getattr(self, "_early", None)
@@ -8019,6 +8033,24 @@ class App:
             red.append(name)
         return red
 
+    def _show_dead_wsl(self):
+        """The run that ended was told its Linux did not start and to click Install Missing: that button only shows
+        while a row is red, so the WSL row goes red (PAD-2594).  Returns what the run was told, "" when WSL was fine."""
+        from .core import prereqs, wsl_rescue
+        text, wsl_rescue.failed_in_run = wsl_rescue.failed_in_run, ""
+        if not text:
+            return ""
+        from .core.prereqs import PrerequisiteResult
+        rows = [p for p in tuple(getattr(self._current_mfr, "prerequisites", ()) or ()) if prereqs.probes_wsl(p)]
+        rows = [p for p in rows if "WSL" in p.name] or rows[:1]
+        if getattr(self, "_prereq_results", None) is None:
+            self._prereq_results = {}
+        for p in rows:
+            hint = getattr(self._prereq_results.get(p.name), "install_hint", "")
+            self._prereq_results[p.name] = PrerequisiteResult(p.name, False, text, install_hint=hint)
+            self.window.set_prereq_result(p.name, False, text, hint)
+        return text
+
     def _queue_driving(self):
         """Is the window showing the build queue's projects (PAD-2291)?  Then what is on screen is not the user's, and
         is not saved as if it were.  The same for a machine's update built overnight (PAD-2553)."""
@@ -8037,6 +8069,9 @@ class App:
         """A run ended: the taskbar button and the notice first (the dialogs of :meth:`_on_done` wait for a click), and a
         queued build goes on to the next one (PAD-2291)."""
         self._name_custom_game(success)
+        from .core import wsl_rescue
+        if not success and wsl_rescue.failed_in_run and wsl_rescue.failed_in_run not in str(summary):
+            summary = "%s\n\n%s" % (summary, wsl_rescue.failed_in_run)      # "running e2fsck failed" is not why
         canceled = bool(getattr(self, "_cancel_requested", False))
         builds, jobs = getattr(self, "builds", None), getattr(self, "jobs", None)
         if builds is not None and builds.owns_run():
@@ -8078,6 +8113,11 @@ class App:
                 self._show_failed_prereqs(summary)
             except Exception:       # noqa: BLE001 - the strip is a courtesy
                 log.exception("could not show the failed prerequisites")
+        dead_wsl = ""
+        try:
+            dead_wsl = self._show_dead_wsl()
+        except Exception:           # noqa: BLE001 - the strip is a courtesy
+            log.exception("could not show the dead WSL")
         # Consume any armed build→flash chain up front: it only fires from
         # the successful-Build branch below, and clearing it here means a
         # failed / cancelled build (or any other run finishing) can never
@@ -8430,7 +8470,21 @@ class App:
                 if self._defaults_baked:
                     self._note_defaults_on_machine()
                 fails = self._staging_failures
-                if fails:
+                from .core import not_written
+                off_card, whys = not_written.take()
+                if off_card:
+                    # the copy into the card failed: a blocking heads-up too, before a chained flash
+                    summary = "%s\n\n%s" % (summary, not_written.text(off_card, whys))
+                    self.window.append_log(not_written.text(off_card, whys), "error")
+                elif dead_wsl:
+                    # nothing is missing, but not all of it is what was asked for
+                    summary = ("%s\n\n⚠ WSL did not start, so this build was made without it. A video too big for "
+                               "its place was re-encoded to fit, at lower quality, and longer text may have been "
+                               "left out. The log says which.\n\n%s" % (summary, dead_wsl))
+                if (off_card or dead_wsl) and not fails:
+                    messagebox.showwarning("Update built, but some files are not on the card" if off_card
+                                           else "Update built without WSL", summary)
+                elif fails:
                     # The build succeeded but some assigned replacements
                     # couldn't be applied — surface them so the user knows
                     # those slots still play their original asset (instead of

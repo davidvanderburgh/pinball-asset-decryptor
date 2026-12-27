@@ -4,13 +4,52 @@
 .pex { gap: 12px; --pex-type-w: 150px; --pex-chg-w: 130px; }
 /* the page scrolls instead of squeezing the tree below a usable height */
 .pex.page.fill { overflow: auto; }
-.pex > .pagehead, .pex > .pex-src { flex: 0 0 auto; }
+.pex > .pagehead, .pex > .pex-src, .pex > .pex-map { flex: 0 0 auto; }
 .pex .pex-src > .bd { padding: 12px 16px; }
 .pex-grid { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px 12px; align-items: center; }
 .pex-grid > .lbl { font-size: 13px; }
 .pex-prow { gap: 12px; row-gap: 8px; }
 .pex-prow .pex-part { flex: 0 1 380px; min-width: 220px; }
 .pex-find { flex: 0 1 320px; min-width: 220px; }
+
+/* The map: every level is a layer as large as the stage, and only the layers' transform and opacity move (core/cardmap.js).
+   The names go while it moves, since they would stretch with it. */
+.pex .pex-map > .bd { padding: 8px 12px 12px; }
+.pm-line { display: flex; align-items: center; gap: 12px; height: 24px; margin-bottom: 6px; font-size: 13px; }
+.pm-crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.pm-crumb { border: 0; background: transparent; padding: 1px 5px; margin-left: -5px; border-radius: 4px; color: var(--ink-2); font: inherit; cursor: pointer; white-space: nowrap; }
+.pm-crumb:hover { background: var(--panel-3); color: var(--ink); }
+.pm-sep { width: 12px; height: 12px; flex: 0 0 12px; color: var(--ink-3); }
+.pm-here { font-weight: 600; color: var(--ink); white-space: nowrap; }
+.pm-note { min-width: 0; font-size: 12px; }
+.pm-wait { animation: pm-late var(--dur) var(--dur-slow) both; }
+@keyframes pm-late { from { opacity: 0; } }
+.pm-total { color: var(--ink-2); font-family: var(--cond); font-size: 14px; white-space: nowrap; }
+.pm-stage { position: relative; height: clamp(112px, 16vh, 240px); overflow: hidden; contain: strict; border-radius: 6px; }
+.pm-layer { position: absolute; inset: 0; background: var(--panel); transform-origin: 0 0; }
+.moving > .pm-layer { will-change: transform, opacity; }
+.pm-cover { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: var(--accent); z-index: 3; pointer-events: none; }
+.pm-none { position: absolute; inset: 0; display: grid; place-items: center; }
+.pm-box { position: absolute; box-sizing: border-box; display: block; margin: 0; padding: 0; border: 0; border-radius: 3px; overflow: hidden; text-align: left; color: var(--ink); font: inherit; transform-origin: 0 0; cursor: pointer; }
+.pm-box:focus-visible { outline-offset: -2px; z-index: 1; }
+.pm-part { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel-3); border-radius: 5px; }
+.pm-part.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.pm-part.off { background: repeating-linear-gradient(135deg, var(--panel-3) 0 5px, var(--panel-2) 5px 10px); color: var(--ink-3); cursor: default; }
+.pm-dir { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel-2); }
+.pm-file { background: linear-gradient(var(--info-soft), var(--info-soft)), var(--panel-2); }
+.pm-dir.inner { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel-3); }
+.pm-file.inner { background: linear-gradient(var(--info-soft), var(--info-soft)), var(--panel-3); }
+.pm-dir.inner, .pm-file.inner { box-shadow: inset 0 0 0 1px var(--line-2); }
+.pm-more { background: var(--panel-2); color: var(--ink-3); cursor: default; }
+.pm-part:not(.off):hover, .pm-dir:hover, .pm-file:hover { filter: brightness(1.18); }
+:root.light .pm-part:not(.off):hover, :root.light .pm-dir:hover, :root.light .pm-file:hover { filter: brightness(.95); }
+.pm-lab { position: absolute; inset: 0 6px auto; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; height: 20px; line-height: 20px; overflow: hidden; font-size: 12px; pointer-events: none; transition: opacity var(--dur) var(--ease-out); }
+.pm-part > .pm-lab { height: auto; inset: 6px 10px auto; font-size: 14px; }
+.pm-part.host > .pm-lab { inset: 2px 10px auto; }
+.moving .pm-lab { opacity: 0; }
+.pm-name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pm-size { color: var(--ink-2); font-family: var(--cond); white-space: nowrap; }
+.pm-kind { flex: 0 0 100%; color: var(--ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .pex-body { flex: 1 1 auto; min-height: 380px; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); }
 .pex-tree { min-height: 0; }

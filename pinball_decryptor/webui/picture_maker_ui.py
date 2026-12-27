@@ -28,7 +28,8 @@ def _left(seconds):
 
 class PictureMakerMixin:
     """State: the ``mkpic`` key.  ``state`` is ask, work or error; ``pics``
-    are the pictures made for the slot so far."""
+    are the pictures made for the slot so far, ``forming`` the one being
+    painted as it is after its latest step."""
 
     _mp_job = None              # {"stop", "thread"} while one runs
     _mp_now = None              # what the window is for: {"rel", "project", "size", "orig", "pics"}
@@ -91,7 +92,7 @@ class PictureMakerMixin:
             "w": size[0], "h": size[1], "cut": cut, "text": "",
             **self._mp_engine(),
             "said": "", "left": "", "pct": 0, "stopping": False, "pics": [],
-            "coming": 0})
+            "coming": 0, "forming": None})
         return True
 
     @classmethod
@@ -138,7 +139,7 @@ class PictureMakerMixin:
         job["count"] = maker.engine().count
         self._mp_set(state="work", error="", text=text, pct=0, left="",
                      stopping=False, said="Getting ready…",
-                     coming=job["count"])
+                     coming=job["count"], forming=None)
         self.log("Making %d pictures for %s: %s" % (job["count"], name, text),
                  "info")
 
@@ -156,6 +157,10 @@ class PictureMakerMixin:
         def _picture(_n, path, cut):
             self.ctx.loop.post(lambda: self._mp_add(job, now, path, cut))
             job["made"] = job.get("made", 0) + 1
+
+        def _forming(_n, _k, path, cut):
+            self.ctx.loop.post(lambda: self._mp_job is job and self._mp_set(
+                forming={"path": path, "cut": cut or ""}))
 
         def _painting(share, left):
             _say("Painting picture %d of %d"
@@ -183,7 +188,7 @@ class PictureMakerMixin:
                 maker.make(text, now["size"], folder, files,
                            random.randrange(1 << 31), outline=now["orig"],
                            on_picture=_picture, progress=_painting,
-                           cancel=job["stop"].is_set)
+                           cancel=job["stop"].is_set, on_step=_forming)
             except maker.Cancelled:
                 pass
             except Exception as e:                  # noqa: BLE001 - said in the window
@@ -204,7 +209,8 @@ class PictureMakerMixin:
         now["pics"].append({"path": path, "cut": cut, "text": text})
         self._mp_set(pics=[{"path": p["path"], "cut": p["cut"] or ""}
                            for p in now["pics"]],
-                     coming=max(0, self.get("mkpic")["coming"] - 1))
+                     coming=max(0, self.get("mkpic")["coming"] - 1),
+                     forming=None)
 
     def _mp_end(self, job, now, err):
         if self._mp_job is not job:
@@ -213,7 +219,8 @@ class PictureMakerMixin:
         name = os.path.basename(now["rel"])
         made = len(now["pics"]) - job["had"]
         self._mp_set(state="error" if err else "ask", error=err or "",
-                     coming=0, stopping=False, pct=0, said="", left="",
+                     coming=0, forming=None, stopping=False, pct=0, said="",
+                     left="",
                      **self._mp_engine())
         if err:
             self.log("Making pictures for %s: %s" % (name, err), "error")

@@ -328,11 +328,21 @@ def _same_program(raw, port):
                       % (port.get("title"), port.get("version")))
 
 
-def grow(mode_dir, port, game_elf, out_dir, log=None, chain=None, card=None):
-    """*game_elf* grown with the modes into ``out_dir/game`` (and ``out_dir/padvm``). *card*: the card its sounds are on,
-    for the captions."""
-    with open(game_elf, "rb") as f:
-        _same_program(f.read(), port)
+def _card_program(card, port):
+    """``(program, stock)``: the card's program without the modes PAD may have put in it, checked to be *port*'s, and
+    the SHA-256 of the maker's own it comes from (PAD-2533)."""
+    raw, _dir, stock, _had = _s1v().card_program(card)
+    if stock not in (port.get("card_sha256"), port.get("program_sha256")):
+        _same_program(raw, port)
+    return raw, stock
+
+
+def grow(mode_dir, port, game_elf, out_dir, log=None, chain=None, checked=False, card=None):
+    """*game_elf* grown with the modes into ``out_dir/game`` (and ``out_dir/padvm``). *checked*: the caller knows the
+    program is *port*'s. *card*: the card its sounds are on, for the captions."""
+    if not checked:
+        with open(game_elf, "rb") as f:
+            _same_program(f.read(), port)
     data = rules_h(mode_dir, port)
     if port.get("game") != EARLY:
         data += captions_c(mode_dir, card, log)
@@ -351,7 +361,7 @@ def stage(mode_dir, pad_dir, port, stock=None):
     os.makedirs(work, exist_ok=True)
     elf = os.path.join(work, "game")
     if stock:
-        raw, _d = _s1v()._card_game(stock)
+        raw, _stock = _card_program(stock, port)
         with open(elf, "wb") as f:
             f.write(raw)
     else:
@@ -360,7 +370,7 @@ def stage(mode_dir, pad_dir, port, stock=None):
             raise Refused("no stock card to take %s's program from" % port.get("title"))
         shutil.copyfile(src, elf)
     try:
-        grow(mode_dir, port, elf, pad_dir, card=stock)
+        grow(mode_dir, port, elf, pad_dir, checked=bool(stock), card=stock)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return pad_dir
@@ -370,8 +380,7 @@ def build(stock, mode_dir, out, port, log=None, progress=None, cancelled=None):
     """The card *stock* copied to *out* with its game program grown with the modes."""
     say = log or (lambda *a, **k: None)
     S1V = _s1v()
-    raw, game_dir = S1V._card_game(stock)
-    _same_program(raw, port)
+    raw, stock_sha = _card_program(stock, port)
     rules_h(mode_dir, port)                                  # refuse before the copy
     from pinball_decryptor.core import pad_temp
     work = pad_temp.mkdtemp(prefix="pad_s1_modes_")
@@ -379,7 +388,9 @@ def build(stock, mode_dir, out, port, log=None, progress=None, cancelled=None):
         elf = os.path.join(work, "game.stock")
         with open(elf, "wb") as f:
             f.write(raw)
-        grow(mode_dir, port, elf, os.path.join(work, "out"), log=say, card=stock)
+        grow(mode_dir, port, elf, os.path.join(work, "out"), log=say, checked=True, card=stock)
+        from pinball_decryptor.plugins.stern import spike1_undo
+        spike1_undo.attach(os.path.join(work, "out", "game"), raw, stock_sha)
         if cancelled and cancelled():
             raise Refused("cancelled")
         say("Copying the card %s" % os.path.basename(stock))

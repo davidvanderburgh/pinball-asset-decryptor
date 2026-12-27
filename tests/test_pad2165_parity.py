@@ -109,7 +109,7 @@ EXPECTED = {
     "Copy an update to a USB stick": "SAM,AP,BoF,DP,JJP,Pedretti,PB,Spooky",
     "Keep the unpacked game between builds": "JJP,BoF",       # PAD-2409
     "Keep decoded sounds for the next extract": "Spike 2,SAM",       # PAD-2390
-    "Project on the card": _S23 + ",AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky",
+    "Project on the card": _S23 + ",Spike 1,AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky",
     "Modes in a mod pack": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 1," + _S23,       # PAD-2363
     "Transfer to a new version": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,SAM,Spike 1," + _S23,       # PAD-2364
     "Fast multi-boot build and update": "AP,BoF,CGC,DP,JJP,PB,Spooky,Spike 1," + _S23,       # PAD-2408, PAD-2454, PAD-2524

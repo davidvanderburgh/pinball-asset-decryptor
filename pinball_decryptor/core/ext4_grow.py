@@ -1228,7 +1228,7 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
     if jobs:
         log("Writing %d file(s) onto the card with a fixed clock, so the next "
             "build of the same project is byte-identical..." % len(jobs), "info")
-    native = _native_jobs(image_path, jobs)
+    native = _native_jobs(image_path, jobs) if _has_extents(image_path, part_offset) else ()
     sizes = [os.path.getsize(src) for _rel, src in jobs]
     out = None
     if _local_copy_wanted(image_path):
@@ -1497,6 +1497,17 @@ def _pinned_local(ex, image_path, part_offset, jobs_exec, epoch, native, sizes,
 #: its copy; natively they take seconds.  Below this, the few bytes left go
 #: with the debugfs session already open.
 NATIVE_MIN = 64 << 10
+
+
+def _has_extents(image_path, part_offset):
+    """Whether the partition keeps its files in extents (ext4). A Spike 1 card's is ext3 or ext2 (PAD-2533): debugfs
+    can't ``fallocate`` or ``extent_open`` a file there, so it writes every byte itself."""
+    try:
+        with open(image_path, "rb") as f:
+            f.seek(part_offset + 1024 + 0x60)
+            return bool(int.from_bytes(f.read(4), "little") & 0x40)
+    except OSError:
+        return True                                     # a device: _native_jobs answers for it
 
 
 def _native_jobs(image_path, jobs):

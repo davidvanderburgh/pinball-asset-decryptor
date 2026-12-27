@@ -318,6 +318,8 @@ def write_image(original_path, assets_dir, output_path, log, progress=None, canc
                 copied += len(buf)
                 if progress:
                     progress(copied, total * 2, "Copying card image")
+        from . import spike1_carry
+        spike1_carry.clear(output_path, log)            # PAD-2533: an earlier build's project for PAD
         if phase:
             phase(2)
         patched, skipped, jobs = 0, [], []

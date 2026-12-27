@@ -11,6 +11,12 @@ if (!document.querySelector('link[href="/static/css/tabs/network.css"]')) {
   document.head.appendChild(l);
 }
 
+// PAD-2573: the makers without a flight recorder (core/maker_health.py). Their snapshot says which one it is (`maker`)
+// and what it can show (`has`); a Stern's has neither.
+const has = (h, what) => !h.has || h.has[what] !== false;
+const NO_MODES = "PAD's modes are not on this machine, so only its readings show.";
+// a row that just changed: the makers' switches arrive every 2 seconds, so the feed says which
+const hotRow = (r) => (r.fresh != null ? r.fresh : r.ago != null && r.ago < 1.5);
 const KINDS = [
   ["switch", "Switches", "A switch closing or opening: a ball, a target, a button."],
   ["coil", "Coils", "A coil firing or switching off: flippers, kickers, the plunger."],
@@ -153,6 +159,8 @@ function Events({ h, paused }) {
   const [name, setName] = useState("");
   const [find, setFind] = useState("");
   const evs = h.events || [];
+  // the other makers send switches and game marks only
+  const kindsHere = KINDS.filter(([k]) => !h.maker || k === "switch" || k === "mark");
   const names = useMemo(() => [...new Set(evs.filter((e) => e.name).map((e) => e.name))].sort(), [evs.length && evs[evs.length - 1].t]);
   const f = find.trim().toLowerCase();
   const shown = evs.filter((e) => kinds[e.k] !== false && (!name || e.name === name)
@@ -160,12 +168,12 @@ function Events({ h, paused }) {
   const came = useArrivals(lastN(evs), [h.title, paused, name, f, ...KINDS.map(([k]) => kinds[k] !== false)].join("|"));
   return html`<${Card} cls="mh-card mh-events" title="What happens, live">
     <div class="row wrap mh-tools">
-      ${KINDS.map(([k, label, help]) => html`<button type="button" key=${k} class=${cx("mh-chip", kinds[k] !== false && "on")}
+      ${kindsHere.map(([k, label, help]) => html`<button type="button" key=${k} class=${cx("mh-chip", kinds[k] !== false && "on")}
         aria-pressed=${kinds[k] !== false} ...${tip({ head: label, lines: [help, "Click to show or hide them."] })}
         onClick=${() => setKinds({ ...kinds, [k]: kinds[k] === false })}>${label}</button>`)}
     </div>
     <div class="row wrap mh-tools">
-      <${Select} sm value=${name} onChange=${setName} title="Show one switch, coil or mode only"
+      <${Select} sm value=${name} onChange=${setName} title=${h.maker ? "Show one switch or mode only" : "Show one switch, coil or mode only"}
         options=${[{ value: "", label: "Every name" }, ...names.map((n) => ({ value: n, label: n }))]} />
       <input type="search" class="mh-find" placeholder="Search" value=${find} onInput=${(e) => setFind(e.target.value)}
         aria-label="Search what happens" />
@@ -175,7 +183,9 @@ function Events({ h, paused }) {
       ${shown.length ? shown.map((e) => html`<div class=${cx("mh-ev", "k-" + e.k, came(e.n) && "came")} key=${e.n}>
           <span class="mono muted">${clock(e.t)}</span><span class="mh-k">${e.k === "lamp" ? "out" : e.k}</span>
           <span class="mh-n">${e.name}</span><span class="muted">${e.what}</span></div>`)
-        : html`<p class="muted small">Nothing yet. Press a switch or start a game and it shows here.</p>`}
+        : html`<p class="muted small">${!h.maker ? "Nothing yet. Press a switch or start a game and it shows here."
+          : !has(h, "trace") ? "This machine does not send its switches one by one. How often each one closed is in the Switches list."
+          : h.has.pad === false ? NO_MODES : "Nothing yet. Start a game, and its switches show here."}</p>`}
     </div>
   <//>`;
 }
@@ -188,11 +198,19 @@ function ModeLog({ h, paused }) {
     <div class="mh-list">
       ${lines.length ? lines.map((l) => html`<div class=${cx("mh-ev", came(l.n) && "came")} key=${l.n}><span class="mono muted">${clock(l.t)}</span>
         <span class="mono mh-logtext">${l.text}</span></div>`)
-        : html`<p class="muted small">No mode log on this machine. It has one when its card has custom modes.</p>`}
+        : html`<p class="muted small">${h.maker ? "No mode log on this machine. It has one when PAD's modes are on it."
+          : "No mode log on this machine. It has one when its card has custom modes."}</p>`}
     </div>
   <//>`;
 }
 
+// what the numbers count from; the other makers' runtime writes them down once a minute, a game's switches aside
+function countsNote(h, what) {
+  if (what === "Hits" && h.counts_game) return "Hits count from the start of this game.";
+  if (what === "Hits" && h.counts_last) return "Hits are the last game's.";
+  if (h.maker) return `${what} count from when the game program started, and are updated once a minute.`;
+  return h.counts_game ? `${what} count from the start of this game.` : `${what} count from when the machine started.`;
+}
 function Switches({ h, pf }) {
   const sw = h.switches || [];
   const [hover, setHover] = useState(null);
@@ -200,13 +218,14 @@ function Switches({ h, pf }) {
   sw.forEach((s) => { by[s.node + "/" + s.bit] = s; });
   const named = sw.filter((s) => s.name || s.hits).sort(recent);
   return html`<${Card} cls="mh-card mh-switches" title="Switches">
-    <span class="small muted">${h.counts_game ? "Hits count from the start of this game." : "Hits count from when the machine started."} A switch that is closed now is lit.</span>
+    <span class="small muted">${countsNote(h, "Hits")} ${!h.maker || h.counts_game ? "A switch that is closed now is lit."
+      : has(h, "trace") ? "What is closed now shows while a game is played." : ""}</span>
     <div class="mh-sw-body">
       ${pf ? html`<div class="mh-pf" style=${`width:${pf.w}px;height:${pf.h}px`}>
         <img src=${pf.art} alt="The playfield" width=${pf.w} height=${pf.h} />
         ${Object.entries(pf.at).map(([k, [x, y]]) => {
           const s = by[k] || {};
-          const hot = s.ago != null && s.ago < 1.5;
+          const hot = hotRow(s);
           return html`<span key=${k} class=${cx("mh-dot", s.closed && "on", hot && "hot", hover === k && "hl")}
             style=${`left:${x}px;top:${y}px`} ...${tip({ head: s.name || k, lines: [
               s.closed ? "Closed now." : "Open now.", `${s.hits || 0} hits. Last change ${ago(s.ago)}.`] })}></span>`;
@@ -215,7 +234,7 @@ function Switches({ h, pf }) {
       <div class="mh-table-wrap"><table class="mh-table">
         <thead><tr><th>Switch</th><th>Now</th><th>Hits</th><th>Last change</th></tr></thead>
         <tbody>${named.map((s) => html`<tr key=${s.node + "/" + s.bit} onMouseEnter=${() => setHover(s.node + "/" + s.bit)}
-            onMouseLeave=${() => setHover(null)} class=${cx(s.ago != null && s.ago < 1.5 && "hot")}>
+            onMouseLeave=${() => setHover(null)} class=${cx(hotRow(s) && "hot")}>
           <td>${s.name || `Board ${s.node}, input ${s.bit}`}</td>
           <td>${s.closed == null ? "–" : s.closed ? html`<b>closed</b>` : "open"}</td>
           <td class="num">${s.hits}</td><td class="muted">${ago(s.ago)}</td></tr>`)}</tbody>
@@ -227,10 +246,11 @@ function Switches({ h, pf }) {
 function Coils({ h }) {
   const coils = (h.coils || []).filter((c) => c.name || c.fires).sort(recent);
   return html`<${Card} cls="mh-card" title="Coils">
-    <span class="small muted">${h.counts_game ? "Fires count from the start of this game." : "Fires count from when the machine started."}</span>
+    <span class="small muted">${has(h, "coils") ? countsNote(h, "Fires")
+      : "No coil counts yet. They come once a minute, and some games don't send any."}</span>
     <div class="mh-table-wrap"><table class="mh-table">
       <thead><tr><th>Coil</th><th>Fires</th><th>Last fire</th></tr></thead>
-      <tbody>${coils.map((c) => html`<tr key=${c.node + "/" + c.idx} class=${cx(c.ago != null && c.ago < 1.5 && "hot")}>
+      <tbody>${coils.map((c) => html`<tr key=${c.node + "/" + c.idx} class=${cx(hotRow(c) && "hot")}>
         <td>${c.name || `Board ${c.node}, driver ${c.idx}`}</td><td class="num">${c.fires}</td>
         <td class="muted">${ago(c.ago)}</td></tr>`)}</tbody>
     </table></div>
@@ -294,6 +314,8 @@ function statusText(h, note) {
   if (h.state === "failed") return h.note || "Couldn't follow it.";
   if (h.state === "ended") return "The stream ended. Pick it again to follow it afresh.";
   if (h.state === "connecting") return "Connecting… The game has to be running.";
+  if (h.maker && h.has.pad === false) return `Live: ${h.title || "the machine"}. ${NO_MODES}`;
+  if (h.maker && h.has.running === false) return "Live, but the game program is not running.";
   const lost = h.lost ? ` ${h.lost} events were dropped while the computer was busy.` : "";
   return `Live: ${h.title || "the game"}.${lost}`;
 }
@@ -303,7 +325,8 @@ function statusText(h, note) {
 export function MachineHealth({ n, inline }) {
   const [paused, setPaused] = useState(null);
   const live = n.health;
-  const h = paused || live || {};
+  // before the first reading: another maker's page starts without the cards only a Stern fills
+  const h = paused || live || (n.maker && n.maker !== "stern" ? { maker: n.maker, has: { boards: false, modes: false, coils: false } } : {});
   useEffect(() => {
     if (inline) return undefined;
     const onKey = (e) => {
@@ -334,15 +357,17 @@ export function MachineHealth({ n, inline }) {
         ${inline ? null : html`<${Button} kind="ghost" icon="x" title="Close (Esc). The machine stops sending." label="Close"
           onClick=${() => call("network.close_health")} />`}
       </div>
-      <p class="small muted mh-intro">Watch the machine's switches, coils and boards as the game plays. Nothing on the machine is changed, and it sends only while this page is open.</p>
-      <div class="mh-grid" key=${(n.health_target || "") + "|" + (n.address || "")}>
+      <p class="small muted mh-intro">${h.maker ? "Watch the machine's switches and coils as the game plays, and how busy the machine is."
+        : "Watch the machine's switches, coils and boards as the game plays."} Nothing on the machine is changed, and it sends only while this page is open.</p>
+      <div class=${cx("mh-grid", h.maker && "mh-few")} key=${(n.health_target || "") + "|" + (n.address || "")}>
         <${Readings} h=${h} w=${w} />
-        <${Boards} h=${h} w=${w} />
+        ${has(h, "boards") ? html`<${Boards} h=${h} w=${w} />` : null}
         <${Events} h=${h} paused=${!!paused} />
-        <${ModeLog} h=${h} paused=${!!paused} />
+        ${h.maker ? null : html`<${ModeLog} h=${h} paused=${!!paused} />`}
         <${Switches} h=${h} pf=${n.health_pf} />
         <${Coils} h=${h} />
-        <${Modes} h=${h} />
+        ${h.maker ? html`<${ModeLog} h=${h} paused=${!!paused} />` : null}
+        ${has(h, "modes") ? html`<${Modes} h=${h} />` : null}
       </div>
     </div>
   </div>`;
@@ -350,34 +375,23 @@ export function MachineHealth({ n, inline }) {
 
 // the card on the Network tab that opens the page
 export function HealthCard({ n }) {
+  const stern = !n.maker || n.maker === "stern";
   return html`<${Card} cls="net-opt" title="Machine health">
-    <p class="net-does">Watch your machine's switches, coils and boards live as the game plays, with its processor,
-      memory and temperature. Handy for finding a switch that doesn't register. It only watches: nothing on the
-      machine is changed.</p>
+    <p class="net-does">${stern ? "Watch your machine's switches, coils and boards live as the game plays, with its processor, memory and temperature."
+      : "Watch your machine's switches and coils as the game plays, with its processor and memory."} Handy for finding a switch
+      that doesn't register. It only watches: nothing on the machine is changed.</p>
     <div class="row"><${Button} kind="primary" cls="net-health-open" disabled=${n.running}
       onClick=${() => call("network.open_health")}>Open Machine health<//></div>
-    <span class="small muted">It needs remote access on the machine's card. It can also follow a game on the
-      emulator. The machine sends only while the page is open, and stops by itself after 30 minutes.</span>
-    <div class="lbl">Check this machine</div>
-    <p class="net-does">Looks over the games your machine recorded, its crashes and its health numbers, and lists
+    <span class="small muted">${stern ? "It needs remote access on the machine's card. It can also follow a game on the emulator."
+      : "It needs remote access on the machine. The switches and coils also need PAD's modes on it."} The machine sends only
+      while the page is open, and stops by itself after 30 minutes.</span>
+    ${stern || n.check_offered ? html`<div class="lbl">Check this machine</div>
+    <p class="net-does">Looks over the games your machine recorded, its crashes and its ${stern ? "health numbers" : "free space"}, and lists
       what most likely went wrong, worst first. Each finding says whether it is PAD's software, the game or the
       machine itself, such as a switch that stopped working.</p>
-    <${CheckRow} n=${n} />
-  <//>`;
-}
-
-const CheckRow = ({ n }) => html`<div class="row">
-  <${Button} cls="net-check-open" disabled=${n.running} onClick=${() => call("network.open_check")}>Check this machine<//>
-  <${Button} cls="net-check-zip" disabled=${n.running} onClick=${() => call("network.check_zip")}>Check a logs zip…<//>
-</div>`;
-
-// PAD-2568: a maker whose machine can be checked but not watched live
-export function CheckCard({ n }) {
-  return html`<${Card} cls="net-opt" title="Check this machine">
-    <p class="net-does">Looks over the games your machine recorded, its crashes and its free space, and lists what most
-      likely went wrong, worst first. Each finding says whether it is PAD's software, the game or the machine itself,
-      such as a switch that stopped working.</p>
-    <${CheckRow} n=${n} />
-    <span class="small muted">The machine records its games when PAD's modes are on it.</span>
+    <div class="row">
+      <${Button} cls="net-check-open" disabled=${n.running} onClick=${() => call("network.open_check")}>Check this machine<//>
+      <${Button} cls="net-check-zip" disabled=${n.running} onClick=${() => call("network.check_zip")}>Check a logs zip…<//>
+    </div>` : null}
   <//>`;
 }

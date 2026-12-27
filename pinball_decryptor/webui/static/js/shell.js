@@ -277,7 +277,7 @@ export function openShellMenu(anchor, items, opts = {}) {
 // too, so the labels line up as in Tk's menus.
 function alignChecks(items) {
   if (!items.some((it) => it && it.checked != null)) return items;
-  return items.map((it) => (it && !it.sep && !it.header && !it.submenu && !it.icon && it.checked == null
+  return items.map((it) => (it && !it.sep && !it.header && !it.submenu && it.checked == null
     ? { ...it, checked: false } : it));
 }
 
@@ -400,12 +400,12 @@ export function settingsMenuItems(shell) {
   if (lead.length && all[i] && all[i].sep) i++;
   const item = (it) => it.sep ? { sep: true }
     : it.header ? { header: it.header }
-    : it.submenu ? { label: it.prereq_summary ? summary : it.label, disabled: !!it.disabled,
+    : it.submenu ? { label: it.prereq_summary ? summary : it.label, icon: it.icon, disabled: !!it.disabled,
                      submenu: alignChecks(it.submenu.map(item)) }
     : ({ label: keepGaps(anyMissing && it.label_missing ? it.label_missing : it.label),
          // PAD-2229: the row a gear dot is about wears the same dot (red = the update, amber = disk space)
          mark: it.dot ? "err" : it.warn ? "warn" : undefined,
-         checked: it.checked, title: it.title,
+         checked: it.checked, title: it.title, icon: it.icon,
          disabled: !!(it.disabled || (it.needs_idle && shell.running) || (it.needs_prereqs && !rows.length)),
          onClick: () => call("ui.settings_action", it.id, ...(it.args || [])) });
   // PAD-844: no ✓ at this level (shellx keeps every switch in a submenu);
@@ -413,23 +413,32 @@ export function settingsMenuItems(shell) {
   return alignChecks([
     ...lead.map(item),
     ...(lead.length ? [{ sep: true }] : []),
-    { label: "Appearance", submenu: [
-      { label: "Dark", checked: theme === "dark", onClick: () => call("ui.set_theme", "dark") },
-      { label: "Light", checked: theme === "light", onClick: () => call("ui.set_theme", "light") },
-      { label: "Match the system", checked: theme === "system", onClick: () => call("ui.set_theme", "system") },
+    { label: "Appearance", icon: "palette", submenu: [
+      { label: "Dark", icon: "moon", checked: theme === "dark", onClick: () => call("ui.set_theme", "dark") },
+      { label: "Light", icon: "sun", checked: theme === "light", onClick: () => call("ui.set_theme", "light") },
+      { label: "Match the system", icon: "contrast", checked: theme === "system", onClick: () => call("ui.set_theme", "system") },
       { sep: true },
-      { label: "Always show button names in the top bar", checked: !!(state.shellx || {}).bar_names,
+      { label: "Always show button names in the top bar", icon: "text", checked: !!(state.shellx || {}).bar_names,
         onClick: () => call("shellx.top_bar_names", !(state.shellx || {}).bar_names) },
-      { label: GS_IN_BAR, checked: gsInBar(state.shellx), onClick: () => call("shellx.getting_started_in_bar", !gsInBar(state.shellx)) },
+      { label: GS_IN_BAR, icon: "play", checked: gsInBar(state.shellx), onClick: () => call("shellx.getting_started_in_bar", !gsInBar(state.shellx)) },
+      { sep: true },
+      { label: "Screensaver after 10 minutes", icon: "clock", checked: (state.shellx || {}).screensaver === true,
+        title: "Shows a pinball table playing itself when nobody has touched the app for 10 minutes. Any key or the mouse brings the app back. On by default.",
+        onClick: () => call("shellx.screensaver", (state.shellx || {}).screensaver !== true) },
+      { label: "Show the screensaver now", icon: "monitor", checked: false, onClick: () => import("./arcade/saver.js").then((m) => m.showSaver()) },
     ] },
-    { label: "Language", submenu: languageItems(shell) },
-    { label: "Zoom (" + Math.round(zoom * 100) + "%)", submenu: [
-      { label: "Zoom in", kbd: MOD + " + / " + MOD + " wheel up", onClick: () => stepZoom(1) },
-      { label: "Zoom out", kbd: MOD + " − / " + MOD + " wheel down", onClick: () => stepZoom(-1) },
-      { label: "Actual size", kbd: MOD + " 0", onClick: () => stepZoom(0) },
+    { label: "Language", icon: "globe", submenu: languageItems(shell) },
+    { label: "Zoom (" + Math.round(zoom * 100) + "%)", icon: "search", submenu: [
+      { label: "Zoom in", icon: "zoomin", kbd: MOD + " + / " + MOD + " wheel up", onClick: () => stepZoom(1) },
+      { label: "Zoom out", icon: "zoomout", kbd: MOD + " − / " + MOD + " wheel down", onClick: () => stepZoom(-1) },
+      { label: "Actual size", icon: "fit", kbd: MOD + " 0", onClick: () => stepZoom(0) },
     ] },
     { sep: true },
     ...all.slice(i).map(item),
+    // PAD-2541: a small extra for whoever finds it, so it stays under everything else
+    { sep: true },
+    { label: "Play mini-game", icon: "playfield", title: "A small pinball game with a new made-up table every time. The arrow keys are the flippers.",
+      onClick: () => import("./arcade/game.js").then((m) => m.openPinball()) },
   ]);
 }
 // PAD-458: each language by its own name, so it can be found from any of them

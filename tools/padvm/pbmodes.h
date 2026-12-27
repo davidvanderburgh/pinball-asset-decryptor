@@ -841,6 +841,9 @@ static void pm_init(void)
     free(ln);
     fclose(f);
     /* PAD-2120: the feed alone; PAD-2134: vidprog draws the settings page's Music Mode rows, so sounds keep it on */
+    char thp[PM_PATH + 16];
+    snprintf(thp, sizeof thp, "%s/themes.cfg", d);
+    if (access(thp, R_OK) != 0)                                  /* PAD-2497: themes alone: the page in one program, the change in the other */
     if (role != 2 || !pbp_wanted(d))                              /* PAD-2466: the photos alone keep vidprog on too */
     if (cap_row("captions") < 0)                                 /* PAD-2489: a callout's words need no mode of ours */
     if (!PM.n && (role == 2 ? !pbs_wanted(d) && !pbn_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d) && !own_wanted()

@@ -18,6 +18,13 @@ PADVM_DIR=$D/vm_$N bash "$T/watch.sh" "$UPD" > "$D/boot_$N.out" 2>&1 || { tail -
 ctl() { bash "$T/ctl.sh" "$@"; }
 case $(basename "$D") in pb_abba) COIN=2; START=5; SCOOP=65 ;; *) COIN=82; START=75; SCOOP=70 ;; esac
 for i in 1 2 3 4 5 6; do bash "$T/shot.sh" "$D/att${N}_$i.png" main >/dev/null 2>&1; sleep 4; done
+if [ -n "${CHANGE:-}" ]; then        # the settings page, its last row, one step on: the screen program starts again
+    set -- $(sed -n 's/^pbuttons //p' "$D/vm_$N/padmodes.cfg")
+    ctl sw $1 1 >/dev/null; ctl sw $2 1 >/dev/null; sleep 6; ctl sw $1 0 >/dev/null; ctl sw $2 0 >/dev/null; sleep 1.2
+    for _ in 1 2 3; do ctl tap $1 >/dev/null; sleep 1; done; ctl tap $2 >/dev/null; sleep 1
+    ctl sw $1 1 >/dev/null; ctl sw $2 1 >/dev/null; sleep 0.6; ctl sw $1 0 >/dev/null; ctl sw $2 0 >/dev/null
+    for i in 1 2 3 4 5 6; do bash "$T/shot.sh" "$D/chg${N}_$i.png" main >/dev/null 2>&1; sleep 1.5; done
+fi
 for _ in 1 2 3 4; do ctl tap $COIN >/dev/null; sleep 1.2; done
 ctl tap $START >/dev/null; : > "$D/open_$N.log"
 for i in $(seq 1 14); do

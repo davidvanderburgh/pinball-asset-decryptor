@@ -82,11 +82,11 @@ def test_no_mode_is_needed():
 def test_who_has_it():
     def mfr(key, era=""):
         return SimpleNamespace(key=key, _era=era)
-    for key in ("jjp", "spooky", "pb", "bof", "ap", "dp"):
+    for key in ("jjp", "spooky", "pb", "bof", "ap", "dp", "cgc", "pedretti"):
         assert quiet_hours.offered(mfr(key)), key
-    assert quiet_hours.offered(mfr("stern", "spike2")) and quiet_hours.offered(mfr("stern", "spike3"))
-    for m in (mfr("stern", "spike1"), mfr("cgc"), mfr("pedretti"), None):
-        assert not quiet_hours.offered(m)
+    for era in ("spike1", "spike2", "spike3"):
+        assert quiet_hours.offered(mfr("stern", era)), era
+    assert not quiet_hours.offered(None)
 
 
 def all_ports():
@@ -125,9 +125,9 @@ def test_the_table_agrees_with_the_pb_ports():
 def test_the_app_shows_and_writes_the_two_times_and_the_volume():
     vol = (31, 16, 8)
     q = title_options.quiet(MJ, "", vol)
-    assert q == {"start": "22:00", "end": "08:00", "volume": 8, "volume_max": 31}
+    assert q == {"start": "22:00", "end": "08:00", "volume": 8, "volume_max": 31, "percent": False}
     assert title_options.quiet(MJ, "21:30 07:00 99", vol)["volume"] == 31
-    assert title_options.quiet(MJ, "21:30 07:00 3", vol) == {"start": "21:30", "end": "07:00", "volume": 3, "volume_max": 31}
+    assert title_options.quiet(MJ, "21:30 07:00 3", vol) == {"start": "21:30", "end": "07:00", "volume": 3, "volume_max": 31, "percent": False}
 
 
 # ---- P-ROC: the clock, the caps, the coils

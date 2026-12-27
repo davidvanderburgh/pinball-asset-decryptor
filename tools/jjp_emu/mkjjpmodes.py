@@ -1098,8 +1098,11 @@ QUIET_VOLUME = {
     "bbq": (11, 5), "galactic_tank_force": (11, 5), "hot_wheels": (11, 5), "houdini": (11, 5),
     "legends_of_valhalla": (11, 5), "oktoberfest": (11, 5),
     # Stern Spike 1 (PAD-2545). Transformers The Pin is not here: its volume is a knob the program reads
-    "GOT_LE": (63, 20), "KISS_LE": (63, 20), "WN": (63, 20), "WWE_LE": (63, 20), "can_crusher": (63, 20),
-    "ghostbusters_le": (63, 20), "primus": (63, 20),
+    "GOT_LE": (63, 20), "KISS_LE": (63, 10), "WN": (63, 30), "WWE_LE": (63, 40), "can_crusher": (63, 30),
+    "ghostbusters_le": (63, 16), "primus": (63, 5),
+    # Chicago Gaming and Pedretti (PAD-2545)
+    "AFM": QUIET_PERCENT, "CC": QUIET_PERCENT, "CC117": QUIET_PERCENT, "MB": QUIET_PERCENT, "MM": QUIET_PERCENT,
+    "PF102": QUIET_PERCENT, "PF104": QUIET_PERCENT, "FH2": (100, 10), "TOTAN": QUIET_PERCENT,
     # Dutch Pinball
     "big_lebowski": (100, 15),
     # Spooky

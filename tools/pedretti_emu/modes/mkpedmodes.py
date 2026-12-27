@@ -317,7 +317,7 @@ def check_program(path, port):
 def runtime_files(port=None):
     if _is_fh2(port):
         return _fh2("runtime_files", port)
-    return (CORE_H, HOST_C, HOST_PAGE_H) + rules().PAGE_FILES
+    return (CORE_H, HOST_C, rules().QUIET_SDL_H, HOST_PAGE_H) + rules().PAGE_FILES
 
 
 # ============================================================================ the check

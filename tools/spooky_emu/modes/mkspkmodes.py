@@ -546,7 +546,7 @@ def _pb_not_here(k, t):
 
 #: PAD-2162: why a Spike 1 or Chicago Gaming game's modes (tools/padvm/padrules.h) cannot do a key, by group
 _PR_WHY = (
-    (("quiet_hours",), "the game's volume is a knob on the machine, and it has no menu to set the clock in"),
+    (("quiet_hours",), "the game has no way to set the clock, so it never knows the time, and its volume is a knob on the machine"),
     (("start_after", "in_place_of", "start_all", "start_all_count", "game_modes", "hold_multiballs",
       "allow_game_modes"), "a mode there cannot see the game's own modes, so it cannot start after one, in its "
                            "place or at the same time"),

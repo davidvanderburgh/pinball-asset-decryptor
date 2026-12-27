@@ -20,6 +20,7 @@ import struct
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
+QUIET_SDL_H = os.path.join(REPO, "tools", "padvm", "padquiet_sdl.h")      # quiet hours where a game plays through SDL
 PAGE_H = os.path.join(REPO, "tools", "padvm", "padpage.h")          # the settings page, and the words it draws with
 _ENGINE = os.path.join(REPO, "pinball_decryptor", "core", "video_mode", "engine")
 PAGE_FILES = (PAGE_H, os.path.join(_ENGINE, "vm_total.h"), os.path.join(_ENGINE, "vm_words.h"))

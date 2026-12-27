@@ -1,6 +1,8 @@
 """PAD-2545: quiet hours on Stern Spike 1, Chicago Gaming and Pedretti Gaming: the shared rules engine's clock, volume cap
 and hold (tools/padvm/padrules.h), driven through the Spike 1 host with its settings page.  Needs gcc: Linux CI runs it;
 on Windows those tests skip (run them in WSL)."""
+import os
+
 import pytest
 
 from pinball_decryptor.core import machine_page as MP, padrules as PR, quiet_hours as Q, title_options as TO
@@ -77,7 +79,8 @@ def test_the_row_comes_last_on_a_page_with_others(tmp_path):
 # ---------------------------------------------------------------- the app
 OFFERED = [("s1m", label) for label in (
     "GOT_LE-1_37", "KISS_LE-1_41_0", "WN-1_55", "WWE_LE-1_35", "can_crusher-1_01_0", "ghostbusters_le-1_17",
-    "primus-1_03_0")]
+    "primus-1_03_0")] + [(key, fn[:-5]) for key in ("cgm", "pgm") for fn in sorted(os.listdir(TS.store(key).ports_dir()))
+                         if fn.endswith(".json") and not fn.endswith(".live.json")]
 
 
 @pytest.mark.parametrize("key,label", OFFERED)

@@ -812,7 +812,58 @@ function PhonePage({ n, s }) {
         network, so share it like a key.</span>
     <//>
     <${PhoneNeeds} n=${n} s=${s} p=${p} />
+    <${PhoneAlerts} n=${n} s=${s} p=${p} />
     <${ChampionPhotos} n=${n} on=${!!(p.on && p.parts && p.parts.photos)} />`;
+}
+
+// PAD-2552: notices on a phone whose page is closed (webui/alerts_host.py), through the free ntfy app
+function PhoneAlerts({ n, s, p }) {
+  const a = n.alerts || {};
+  const tell = (what, ...args) => call("network.alerts_do", what, ...args);
+  const kind = (k, label, title) => html`<${Check} checked=${!!a[k]} wrap label=${label} title=${title}
+    onChange=${(v) => tell("kind", k, v)} />`;
+  return html`<${Card} cls="net-opt goto-net-alerts" title="Phone alerts">
+      <p class="net-does">Your phone gets a notice when a score of yours is beaten, a game ends on a new high score, or a
+        machine has a problem. It works away from home too, and the phone page can be closed.</p>
+      <${Check} checked=${!!a.on} wrap label="Turn on phone alerts" onChange=${(v) => tell("turn", v)}
+        title="Sends notices to your phone while PAD is open on this computer. Off by default." />
+      ${a.on ? html`<div class="net-phone">
+        ${a.code ? html`<${ScanCode} code=${a.code} />` : null}
+        <div class="net-phone-side">
+          <ol class="net-steps">
+            <li>Install the free <b>ntfy</b> app on your phone. It needs no account.</li>
+            <li>Scan the code with an Android phone. On an iPhone, tap + in the app and type this name:
+              <span class="mono net-topic">${a.topic}</span></li>
+            <li>Send a test.</li>
+          </ol>
+          <div class="row">
+            <${Button} kind="primary" onClick=${() => tell("test")}>Send a test<//>
+            <${Button} onClick=${() => tell("copy")}>Copy the name<//>
+            <${Button} title="Makes a new name and code. Phones that used the old one get no more alerts."
+              onClick=${() => tell("new_topic")}>New name<//>
+          </div>
+          <${Said} text=${a.sent} kind=${a.sent_kind} />
+        </div>
+      </div>
+      <div class="net-field"><span class="lbl">Your initials and names</span>
+        <${Field} value=${a.mine} width=${280} maxLength=${160} placeholder="DAV, David" onChange=${() => {}}
+          onCommit=${(v) => tell("names", v)}
+          title="Tells PAD which scores are yours. Put a comma between them." /></div>
+      <div class="net-field"><span class="lbl">Send an alert when</span>
+        ${kind("beaten", "Someone beats a score of mine", "Compares each game with your best score on that machine. On by default.")}
+        ${a.on && a.beaten && !a.mine ? html`<${Said} text="Type your initials above, so PAD knows which scores are yours." kind="" />` : null}
+        ${kind("high", "A game ends on a new high score", "Anyone's new high score, yours too. On by default.")}
+        ${kind("health", "A machine has a problem",
+          "Checks each machine under My machines when it has new games. Tells you once about each problem. On by default.")}</div>
+      <div class="lbl">Scores</div>
+      <${ScoresHere} n=${n} s=${s} p=${p} off="No scores can arrive yet."
+        missing="This game has no score feed yet, so it sends no score alerts." />
+      <${Said} text=${a.why} kind="err" />
+      ${!p.on ? html`<${LetIn} p=${p} />` : null}` : null}
+      <span class="small muted">Alerts come while PAD is open on this computer; minimised is fine. They go through ntfy.sh, a
+        free service outside your home. It sees the names, scores and games in them, and so does anyone you
+        give the code or the name to.</span>
+    <//>`;
 }
 
 // PAD-2466: the photos taken on a phone after a high score (core/champion_photos.py)
@@ -861,7 +912,7 @@ const SUB_DOES = {
   wifi: "Joins your Wi-Fi at the first try, and on 5 GHz with the right adapter.",
   remote: "Lets this computer reach the machine over your network, and sends it your changes.",
   screen: "Shows what is on the machine's own screen right now.",
-  phone: "The scores, the machine's screen and its buttons on a phone in your home.",
+  phone: "The scores, the machine's screen and its buttons on a phone in your home. Alerts reach the phone anywhere.",
   league: "Draws the matches, takes the scores from your machines and shows the standings on a TV.",
   care: "How the machine is doing, its logs, its recorded games, and its settings and high scores kept safe.",
 };

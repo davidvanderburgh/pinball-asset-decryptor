@@ -359,6 +359,9 @@ class LeagueHub(Hub):
     def phone_on(self):
         return self.phone
 
+    def alerts_on(self):
+        return False
+
     def league_on(self):
         return self.league
 

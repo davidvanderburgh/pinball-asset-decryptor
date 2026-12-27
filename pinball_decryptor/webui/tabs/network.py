@@ -442,7 +442,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                 if buttons:
                     row.update(on=bool(self.get('buttons_enabled')), what='Remote buttons')
             elif key == 'phone':
-                row.update(on=bool((self.get('phone') or {}).get('on')), note='')
+                row.update(on=any(bool((self.get(k) or {}).get('on')) for k in ('phone', 'alerts')), note='')
             elif key == 'league':
                 row.update(on=bool((self.get('league') or {}).get('on')), note='')
             out.append(row)
@@ -1650,6 +1650,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             self.ctx.loop.post(lambda: getattr(self, '_check_job', None) is job and self.set(check=busy(text)))
 
         def work():
+            mid = None
             try:
                 if target == 'zip':
                     ev = machine_check.evidence_from_zip(zip_path, names_for)
@@ -1686,6 +1687,8 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                 nothing = not ev.games and not ev.crashes and not ev.health
                 out = machine_check.run(ev, None if nothing else finished)
                 out['run'] = run_no
+                if mid and not nothing:
+                    self.phone.alerts.seen(mid, out['findings'])            # PAD-2552
                 if nothing:
                     out.update(error='There are no recorded games to check yet.', checks=[])
             except machine_check.CheckError as e:
@@ -2493,6 +2496,11 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         if not gone and self.phone.photos.all():
             self.log("The photo could not be removed. Try again.", "error")
         return gone
+
+    # ------------------------------------------------------------------ PAD-2552: phone alerts (webui/alerts_host.py)
+    @rpc
+    def alerts_do(self, what, *args):
+        return self.phone.alerts.do(what, *args)
 
     # ------------------------------------------------------------------ PAD-2340: league night (webui/league_host.py)
     @rpc

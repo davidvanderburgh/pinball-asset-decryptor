@@ -923,6 +923,11 @@ card image with every change since the extract, from every session.
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
+- **Phone alerts** (Phone page, every machine with **Score feed**) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, or when a machine has a problem.
+  They reach the phone away from home too, with the phone page closed. PAD must be open on this computer.
+- **Setting up phone alerts:** turn them on, install the free **ntfy** app on the phone and scan the code, or type the name shown.
+  Then type your initials, so PAD knows which scores are yours, and press **Send a test**.
+- **What phone alerts share:** they go through ntfy.sh, a free service. It sees the names, scores and games in them, and so does anyone you give the code or the name to.
 - **Player names** (Phone page, every machine with **Score feed**): type up to four on the phone before a game.
   The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
 - **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.

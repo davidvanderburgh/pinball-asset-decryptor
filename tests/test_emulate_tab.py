@@ -419,13 +419,15 @@ def test_the_machine_row_is_saved_globally(tmp_path, monkeypatch):
             emulate_card_var=_Var(""),
             emulate_country_var=_Var("France"),
             emulate_power_var=_Var("50 Hz mains, European machine"),
-            emulate_launch_hold_var=_Var(True)),
+            emulate_launch_hold_var=_Var(True),
+            emulate_rewind_var=_Var(False)),
     )
     stub.multiboot_state = lambda: App.multiboot_state(stub)
     App._save_settings(stub)
     assert settings["emulate_country"] == "France"
     assert settings["emulate_power"] == "50 Hz mains, European machine"
     assert settings["emulate_launch_hold"] is True          # PAD-1487
+    assert settings["emulate_rewind"] is False              # PAD-2547
 
 
 def test_the_machine_row_comes_back_whatever_the_project(tmp_path):
@@ -435,20 +437,21 @@ def test_the_machine_row_comes_back_whatever_the_project(tmp_path):
     from pinball_decryptor.app import App
     from pinball_decryptor.webui.tabs.emulate import EmulateTab
     country, power = _Var("As set in the game"), _Var("60 Hz mains")
-    hold = _Var(False)
+    hold, rewind = _Var(False), _Var(True)
     svc = object.__new__(EmulateTab)        # machine_choices reads no state
     stub = SimpleNamespace(
         _settings={"emulate_country": "Germany",
                    "emulate_power": "50 Hz mains, US machine",
-                   "emulate_launch_hold": True},
+                   "emulate_launch_hold": True, "emulate_rewind": False},
         window=SimpleNamespace(emulate_country_var=country,
                                emulate_power_var=power,
-                               emulate_launch_hold_var=hold,
+                               emulate_launch_hold_var=hold, emulate_rewind_var=rewind,
                                service=lambda name: svc))
     App._restore_emulate_machine(stub)
     assert (country.get(), power.get()) == ("Germany",
                                             "50 Hz mains, US machine")
     assert hold.get() is True                       # PAD-1487
+    assert rewind.get() is False                    # PAD-2547
     stub._settings = {"emulate_country": "Atlantis", "emulate_power": "400 Hz",
                       "emulate_launch_hold": "yes"}
     App._restore_emulate_machine(stub)
@@ -2419,7 +2422,7 @@ def test_the_tab_and_the_run_agree_on_what_a_usable_compiler_is():
     bridge = ensure.split("pad_ensure_bridge() {", 1)[1].split("\n}", 1)[0]
     assert "command -v gcc" not in bridge, (
         "the renderer's guard is back to a PATH lookup")
-    assert bridge.count("_pad_cc_works") == 2, (
+    assert bridge.count("_pad_cc_works") == 3, (          # and Rewind's helper, PAD-2547
         "both the missing and the stale branch decide it the same way")
     assert "_pad_binfmt_arm" in check
     assert "_pad_binfmt_advice" in check

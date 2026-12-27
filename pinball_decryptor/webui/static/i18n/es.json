@@ -16132,5 +16132,7 @@
 "{} in all": "{} en total",
 "{} smaller items": "{} elementos más pequeños",
 "{}, not in any partition": "{}, en ninguna partición",
-"{}, {} of the space": "{}, {} del espacio"
+"{}, {} of the space": "{}, {} del espacio",
+"Lets you take the game back {} seconds and try again. Press F{} or the playfield window's Rewind button, up to six times in a row. On by default. Untick it to save memory on a small PC. Takes effect at the next Start.": "Permite retroceder el juego {} segundos y volver a intentarlo. Pulse F{} o el botón Rewind de la ventana del tablero, hasta seis veces seguidas. Activado de forma predeterminada. Desmárquelo para ahorrar memoria en un PC pequeño. Se aplica en el próximo inicio.",
+"Rewind": "Rebobinar"
 }

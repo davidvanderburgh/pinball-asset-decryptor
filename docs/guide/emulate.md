@@ -178,6 +178,12 @@ every insert lit live and every switch clickable.
   clickable switch-list schematic instead, with the same buttons.
 - **Pause** (the Pause key or F9, in either window) freezes the whole game,
   video and sound too. The next press carries on from that frame.
+- **Rewind** (F8, in either window) takes the game back about 10 seconds: the
+  ball is back in play, with the score and lit shots as they were. Press it
+  again to go back further, up to a minute. High scores and settings the game
+  has already saved stay saved. It is on by default, and uses some extra
+  memory: untick **Rewind** on the tab to do without. Spike 2 games on Windows
+  and Linux only.
 - **Stop emulator** (bottom left, outlined red) stops the run as the tab's Stop does. Closing the playfield window stops it too.
 
 ### Play with a game controller

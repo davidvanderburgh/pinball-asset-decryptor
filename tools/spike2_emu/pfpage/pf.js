@@ -682,6 +682,11 @@ function startMain() {
     const pause = btn("Pause", () => { pause.blur(); api("pause"); }, "sm");
     pause.title = "Freeze the game where it is, and carry on from there (Pause or F9)";
     box.append(pause);
+    // PAD-2547: Rewind, only on a run that keeps its last minute (padrewind.c)
+    const rewind = btn("Rewind", () => { rewind.blur(); api("rewind"); }, "sm");
+    rewind.title = "Take the game back about 10 seconds and play on from there (F8). Press it again to go back further.";
+    rewind.hidden = true;
+    box.append(rewind);
     // PAD-1198: Stop emulator - asked of the app that launched the run (its
     // Stop, Spike 2 or Spike 3), so only a run with an app. The window closes
     // itself when the run has gone; closing it (X) asks the same. Red-outlined
@@ -753,6 +758,8 @@ function startMain() {
       pause.textContent = r.paused ? "Resume" : "Pause";
       pause.classList.toggle("primary", !!r.paused);
       box.classList.toggle("paused", !!r.paused);
+      rewind.hidden = !r.rewind;
+      rewind.disabled = !(r.rewind && r.rewind.ready);
       if (restart) showRestarting(r.restarting);
       if (stop) showStopping(r.stopping);
       // the top rig strip is the progress bar (PAD-1090)
@@ -2053,6 +2060,7 @@ function startMain() {
     });
     kb.append(el("div", "kp-hint", "green dot = switch made"));
     kb.append(el("div", "kp-hint", "Pause or F9 = freeze / resume the game"));
+    if (S && S.run && S.run.rewind) kb.append(el("div", "kp-hint", "F8 = go back 10 seconds"));
     if (spec.rows.some((r) => r.click != null)) kb.append(el("div", "kp-hint", "click Start Button or Left Coin to press it"));
 
     // the BALLS section (PAD-134)
@@ -2182,7 +2190,7 @@ function startMain() {
   // ---- the keyboard, with THIS window focused (item 39) -----------------------
   const typing = (e) => { const t = e.target; return t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA"); };
   // Pause and F9 freeze and resume the game (PAD-204), as in the game window
-  const PLAY_CODES = /^(Key[A-Z]|Digit\d|Space|Enter|NumpadEnter|Backspace|Escape|Equal|Minus|Quote|Arrow(Left|Right|Up|Down)|Pause|F9)$/;
+  const PLAY_CODES = /^(Key[A-Z]|Digit\d|Space|Enter|NumpadEnter|Backspace|Escape|Equal|Minus|Quote|Arrow(Left|Right|Up|Down)|Pause|F9|F8)$/;
   // PAD-1693: the key the user's LAYOUT typed, not where it sits on a US
   // board. e.code names the physical position, so on AZERTY the key printed A
   // arrived as KeyQ and pressed the Q switch. A typed letter or digit wins;

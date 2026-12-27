@@ -6265,6 +6265,8 @@ GENERAL_CONTENT = [
      "The gear at the top right holds the app-wide controls. Every choice and "
      "on/off switch is in a submenu (▸):\n\n"
      "- **Appearance** (dark, light or the system's), **Language** and **Zoom**\n"
+     "- **Screensaver after 10 minutes** (under Appearance, off by default), and "
+     "**Play mini-game** at the bottom of the menu\n"
      "- **Updates**: Check for updates now, and check automatically at startup "
      "only, hourly, every 6 hours or daily\n"
      "- **Save automatically**: every 1, 5 (the default), 15 or 30 minutes, or never. "

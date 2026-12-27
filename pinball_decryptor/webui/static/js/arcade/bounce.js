@@ -6,6 +6,7 @@
 // a light theme too. Plain 2D canvas only.
 
 import { THEMES } from "./themes.js";
+import { WIPE, Wipe } from "./wipe.js";
 
 export const R = 7;                         // the ball, in art pixels
 const STEP = 1 / 240, AXIS = 0.24;          // AXIS: the least part of its speed the ball keeps along each axis
@@ -238,7 +239,7 @@ export function startBounce(canvas, o, post) {
   const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame.bind(globalThis) : (f) => setTimeout(() => f(performance.now()), 16);
   const seed = o.seed || 1 + Math.floor(Math.random() * 1e9), keys = Object.keys(THEMES), theme = THEMES[o.look] ? o.look : keys[seed % keys.length];
   const art = new Art(theme);
-  let room, scene, g, px, last = 0;
+  let room, scene, g, px, last = 0, ground = "", wipe = null, since = 0, done = false;
   const size = ({ w, h, dpr }) => {
     canvas.width = Math.max(80, Math.round(w * dpr)); canvas.height = Math.max(80, Math.round(h * dpr));
     px = Math.max(1, Math.round(Math.min(canvas.height, canvas.width * 0.8) / 265));
@@ -309,17 +310,32 @@ export function startBounce(canvas, o, post) {
     for (const s of room.sparks) { g.fillStyle = s.end - t > 0.2 ? "#ffffff" : art.text[s.tone]; g.fillRect(Math.round(s.x), Math.round(s.y), 1, 1); }
     // blown up, and the soft shine over the hard pixels
     out.globalCompositeOperation = "source-over"; out.globalAlpha = 1; out.clearRect(0, 0, canvas.width, canvas.height);
-    out.imageSmoothingEnabled = false; out.drawImage(scene, 0, 0, scene.width * px, scene.height * px);
+    const up = o.calm ? 1 : clamp(t / 0.9, 0, 1) ** 1.7;       // softly: the app may be ready at once
+    out.globalAlpha = up; out.imageSmoothingEnabled = false; out.drawImage(scene, 0, 0, scene.width * px, scene.height * px);
     out.imageSmoothingEnabled = true;
-    const shine = (tone, x, y, r, power) => { if (power > 0.02) { out.globalAlpha = power; out.drawImage(art.soft[tone], (x - r) * px, (y - r) * px, 2 * r * px, 2 * r * px); } };
+    const shine = (tone, x, y, r, power) => { if (power > 0.02) { out.globalAlpha = power * up; out.drawImage(art.soft[tone], (x - r) * px, (y - r) * px, 2 * r * px, 2 * r * px); } };
     for (const p of room.parts) { const f = fade(p, 0.35); if (p.kind !== "post") shine(p.tone, ...middle(p), 30 + 34 * f, room.seen(p) * (0.16 + 0.6 * f)); }
     shine(room.tone, b.x, b.y, 26, 0.3);
+    // leaving: the window's own colour goes behind the picture, so that the page can take its own away
+    if (ground) { out.globalCompositeOperation = "destination-over"; out.globalAlpha = 1; out.fillStyle = ground; out.fillRect(0, 0, canvas.width, canvas.height); }
+    if (wipe) wipe.draw(out, canvas.width, canvas.height, Math.min(1, since / WIPE));
   };
-  const loop = (now) => { room.run(last ? (now - last) / 1000 : 0); last = now; draw(); raf(loop); };
+  const loop = (now) => {
+    const dt = last ? (now - last) / 1000 : 0;
+    room.run(dt); last = now;
+    if (wipe) since += Math.min(0.05, dt);
+    draw();
+    if (wipe && since >= WIPE) { done = true; post({ type: "gone" }); } else raf(loop);
+  };
   size(o);
   draw(); post({ type: "ready" });
   if (!o.calm) raf(loop);
-  return { message(m) { if (m.type === "size") { size(m); draw(); } } };
+  return { message(m) { if (m.type === "size") { size(m); draw(); }
+    else if (o.calm || done) return;
+    // "leave": the ground goes in, and the page is told once that is on the screen; "go": the page's own is away
+    else if (m.type === "leave") { ground = m.ground; draw(); raf(() => raf(() => post({ type: "covered" }))); }
+    else if (m.type === "go" && !wipe) wipe = new Wipe(room.ball.x * px, room.ball.y * px, art.lamps[room.tone], 0.5 + 0.5 * Math.min(1, room.time / 3));   // no flash at a quick start
+  } };
 }
 
 if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope) {

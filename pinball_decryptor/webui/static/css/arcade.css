@@ -2,6 +2,7 @@
 .arc-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .arc-saver { position: fixed; inset: 0; z-index: 9000; background: #06070c; cursor: none; opacity: 0; transition: opacity .6s ease; }
 .arc-saver.lit { opacity: 1; }
+.arc-saver.out { background: none; pointer-events: none; cursor: auto; }
 .scrim.arc-game { padding: 0; flex-direction: column; align-items: stretch; justify-content: flex-start; background: #06070c; outline: none; color: #d8dbe2; }
 .arc-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .arc-field { position: absolute; inset: 0; }

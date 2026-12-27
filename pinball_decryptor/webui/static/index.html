@@ -42,9 +42,9 @@ html, body { margin: 0; height: 100%; background: #15171a; }
 .pb-x { opacity: 0; animation: pb-x 1.2s linear infinite alternate, pb-late .8s ease .8s forwards; animation-delay: calc(var(--g, 0) * 16ms - 1.2s), .8s; }
 @keyframes pb-late { to { opacity: 1; } }
 #page-boot.lit .pb-x { display: none; }
-#page-boot .arc-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .9s ease-in; }   /* softly: the app may be ready at once */
+#page-boot .arc-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 #page-boot.lit .arc-canvas { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .pb-x { animation: none; opacity: 1; } #page-boot .arc-canvas { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pb-x { animation: none; opacity: 1; } }
 </style>
 <link rel="stylesheet" href="/static/css/app.css">
 <!-- PAD-2114: the page's saved pad.* keys, put back before main.js runs -->

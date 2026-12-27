@@ -42,8 +42,8 @@ export async function showSaver() {
   await styles();
   document.body.appendChild(el);
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches, from = Date.now();
-  const field = openField(el, { mode: "saver", calm, on: (m) => { if (m.type === "ready") el.classList.add("lit"); else if (m.type === "failed") leave(); } });
-  let at = null, gone = false;
+  const field = openField(el, { mode: "saver", calm, on: (m) => { if (m.type === "ready") el.classList.add("lit"); else if (m.type === "gone") end(); else if (m.type === "failed") { leave(); end(); } } });
+  let at = null, gone = false, over = false;
   const eat = (e) => { if (e.cancelable) e.preventDefault(); e.stopImmediatePropagation(); };
   const wake = (e) => { eat(e); leave(); };
   const move = (e) => {
@@ -67,10 +67,17 @@ export async function showSaver() {
     for (const type of WAKE) window.removeEventListener(type, wake, hold);
     window.removeEventListener("pointermove", move, true);
     document.removeEventListener("visibilitychange", hidden);
+    // the picture opens up from the ball onto the app, which can be used at once
+    if (calm || document.hidden || !el.classList.contains("lit")) end();
+    else { el.classList.add("out"); field.send({ type: "leave" }); setTimeout(end, 1500); }
+    // the rest of the same press (its release, its click) belongs to it too
+    setTimeout(() => { for (const type of AFTER) window.removeEventListener(type, eat, hold); }, 350);
+  }
+  function end() {
+    if (over) return;
+    over = true;
     field.close();
     el.remove();
     shown = null;
-    // the rest of the same press (its release, its click) belongs to it too
-    setTimeout(() => { for (const type of AFTER) window.removeEventListener(type, eat, hold); }, 350);
   }
 }

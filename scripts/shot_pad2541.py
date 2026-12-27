@@ -131,15 +131,13 @@ def loading(b, url, out, prefix, film, quick=False):
 
 
 def rooms(b, url, out):
-    """The loading screen's other looks: a light theme, a small window, and with less motion asked for."""
-    for name, view, more in (("light", VIEW, {"color_scheme": "light"}), ("small", {"width": 900, "height": 620}, {}), ("still", VIEW, {"reduced_motion": "reduce"})):
+    """The loading screen's other looks: a small window, and with less motion asked for."""
+    for name, view, more in (("small", {"width": 900, "height": 620}, {}), ("still", VIEW, {"reduced_motion": "reduce"})):
         page = b.new_page(viewport=view, **more)
         errors, held = [], []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.route("**/api/state*", lambda r: held.append(r))
         page.goto(link(url, "motion=1&table=%d" % (4 + len(name))), wait_until="commit")
-        if name == "light":
-            page.evaluate("document.documentElement.classList.add('light')")
         page.wait_for_selector("#page-boot.lit", timeout=15000)
         page.wait_for_timeout(4200)
         page.screenshot(path=os.path.join(out, "after_loading_%s.png" % name))
@@ -180,6 +178,17 @@ def saver(b, url, out):
         assert page.evaluate("hits.length") == 0, (what, page.evaluate("hits"))
         assert not page.workers, "a worker is left"
         print(what, "brings the app back and does nothing else")
+    # how it hands over to the app: it opens up from the ball
+    page.wait_for_timeout(400)
+    f = Film(page)
+    page.evaluate(show)
+    page.wait_for_function(up)
+    page.wait_for_timeout(700)
+    f.start()
+    page.wait_for_timeout(1400)
+    page.keyboard.press("k")
+    page.wait_for_timeout(1900)
+    f.stop(os.path.join(out, "after_screensaver_exit-motion.gif"), 640, 128)
     # it comes by itself: the clock is moved on, not waited for
     page.evaluate("import('/static/js/arcade/saver.js').then((m) => { m.startSaver(); const now = Date.now; Date.now = () => now() + 11 * 60000; })")
     page.wait_for_function(up, timeout=40000)
@@ -360,6 +369,16 @@ def main():
                     page.wait_for_selector(".arc-tip")
                     page.wait_for_timeout(1500)
                     page.screenshot(path=os.path.join(out, "webkit_%s.png" % name))
+                    # the screensaver half way through opening up onto the app, then gone
+                    page.keyboard.press("Escape")
+                    page.wait_for_function("!document.querySelector('.arc-tip')", timeout=5000)
+                    page.evaluate("import('/static/js/arcade/saver.js').then((m) => m.showSaver())")
+                    page.wait_for_selector(".arc-saver.lit")
+                    page.wait_for_timeout(1000)
+                    page.keyboard.press("k")
+                    page.wait_for_timeout(300)
+                    page.screenshot(path=os.path.join(out, "webkit_%s_exit.png" % name))
+                    page.wait_for_function("!document.querySelector('.arc-saver')", timeout=5000)
                     print("webkit, drawn by the", name, "- workers:", len(page.workers), "errors:", page.errors)
                     page.close()
     finally:

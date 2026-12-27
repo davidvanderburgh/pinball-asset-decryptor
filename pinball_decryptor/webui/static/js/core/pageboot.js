@@ -1,6 +1,6 @@
 // The starting screen (index.html's #page-boot, a ball bouncing among a few
-// pinball parts, or the plain ball until that is drawn) and how it leaves: it fades
-// away over the app's first screen, and its worker ends with it.  Called by whatever draws a first screen (the
+// pinball parts, or the plain ball until that is drawn) and how it leaves: it opens up
+// from the ball (the plain ball fades away) on the app's first screen, and its worker ends with it.  Called by whatever draws a first screen (the
 // shell for the disclaimer and the picker, the tab host once the first tab
 // is in); every call after the first does nothing.
 
@@ -19,6 +19,7 @@ export function dismissPageBoot() {
   } catch (e) { /* ignore */ }
   const end = () => { if (el.endField) el.endField(); el.remove(); };
   if (instant) { end(); return; }
-  el.classList.add("out");
-  setTimeout(end, FADE_MS + 40);
+  const fade = () => { el.classList.add("out"); setTimeout(end, FADE_MS + 40); };
+  el.style.pointerEvents = "none";           // the app is there to be used from now on
+  if (el.leaveField) el.leaveField(end, fade); else fade();
 }

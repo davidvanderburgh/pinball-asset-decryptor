@@ -14,11 +14,29 @@ if (!skip && !gone && typeof Worker === "function" && typeof OffscreenCanvas ===
   canvas.className = "arc-canvas"; canvas.setAttribute("aria-hidden", "true");
   const worker = new Worker(new URL("./bounce.js", import.meta.url), { type: "module", name: "pad-loading" });
   const size = () => worker.postMessage({ type: "size", ...box() });
-  worker.onmessage = () => { el.classList.add("lit"); performance.mark("pad-playfield"); };
+  // the light theme only gets here as the app does: the ground this began on stays until it has gone, with no flash
+  const ground = getComputedStyle(el).backgroundColor;
+  el.style.background = ground;
+  let covered = null, gone = null;
+  worker.onmessage = ({ data: { type } }) => {
+    if (type === "ready") { el.classList.add("lit"); performance.mark("pad-playfield"); }
+    else if (type === "covered" && covered) covered();
+    else if (type === "gone" && gone) gone();
+  };
   worker.onerror = () => { if (el.endField) el.endField(); };      // the plain ball stays
   el.appendChild(canvas);
   const off = canvas.transferControlToOffscreen();
   worker.postMessage({ type: "start", canvas: off, look, seed: Number(q.get("table")) || 0, calm: matchMedia("(prefers-reduced-motion: reduce)").matches, ...box() }, [off]);
   addEventListener("resize", size);
-  el.endField = () => { el.endField = null; removeEventListener("resize", size); worker.terminate(); el.classList.remove("lit"); canvas.remove(); };
+  // the app is ready: the picture opens up from the ball (wipe.js). `fade` instead when the worker has no answer in time
+  el.leaveField = (end, fade) => {
+    const late = setTimeout(() => { covered = null; fade(); }, 250);
+    covered = () => {
+      clearTimeout(late); covered = null; gone = end;
+      el.style.background = "transparent"; worker.postMessage({ type: "go" });
+      setTimeout(end, 1500);                                       // whatever happens to the worker
+    };
+    worker.postMessage({ type: "leave", ground });
+  };
+  el.endField = () => { el.endField = el.leaveField = null; removeEventListener("resize", size); worker.terminate(); el.classList.remove("lit"); canvas.remove(); };
 }

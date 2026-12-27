@@ -8,6 +8,7 @@ import { layout } from "../core/dots.js?arcade";
 import { THEMES, W, H, BALL, LEFT, archY, segPoint, rng } from "./table.js";
 import { flipCap } from "./physics.js";
 import { BALLS } from "./rules.js";
+import { Wipe } from "./wipe.js";
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const parse = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
@@ -85,7 +86,8 @@ function landscape(key, seed, sunX, w, h, horizon) {
 }
 
 export class Painter {
-  constructor(canvas) { this.canvas = canvas; this.out = canvas.getContext("2d", { alpha: false }); this.glows = new Map(); this.trail = []; }
+  // `clear`: the picture can be opened up to what is behind it (wipe.js)
+  constructor(canvas, clear = false) { this.canvas = canvas; this.out = canvas.getContext("2d", { alpha: clear }); this.glows = new Map(); this.trail = []; }
 
   size(w, h, dpr = 1) {
     this.asked = [w, h, dpr];
@@ -365,6 +367,11 @@ export class Painter {
     out.drawImage(this.scene, 0, 0, sw * s, sh * s);
     out.globalCompositeOperation = "lighter"; out.globalAlpha = 0.3; out.imageSmoothingEnabled = true;
     out.drawImage(this.light, 0, 0, this.light.width * 2 * s, this.light.height * 2 * s);
+  }
+  // the picture opening up from the ball, or from the middle between two balls
+  opening(game) {
+    const b = game.sim.balls[0], { ox, oy, k, s } = this;
+    return new Wipe(b ? (ox + b.x * k) * s : this.canvas.width / 2, b ? (oy + b.y * k) * s : this.canvas.height / 2, parse(THEMES[game.table.theme].lamps[0]));
   }
   // a capsule in whole pixels; r2 makes the far end thinner
   rod(q, color) {

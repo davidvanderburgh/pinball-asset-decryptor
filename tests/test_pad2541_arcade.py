@@ -26,7 +26,7 @@ def _node(body):
         pytest.skip("no node")
     base = "file:///" + ARCADE.replace("\\", "/").lstrip("/") + "/"
     js = "".join("const %s = await import(%s);\n" % (n, json.dumps(base + f)) for n, f in (
-        ("T", "table.js"), ("P", "physics.js"), ("R", "rules.js"), ("I", "idle.js"), ("S", "sound.js"), ("B", "bounce.js")))
+        ("T", "table.js"), ("P", "physics.js"), ("R", "rules.js"), ("I", "idle.js"), ("S", "sound.js"), ("B", "bounce.js"), ("W", "wipe.js")))
     r = subprocess.run([node, "--input-type=module", "-e", js + "const out = (x) => console.log(JSON.stringify(x));\n" + body],
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stderr
@@ -94,7 +94,7 @@ def test_sound_is_off_until_it_is_turned_on_and_uses_no_files():
     assert not re.search(r"^import .*sound\.js", page, re.M) and 'await import("./sound.js")' in page
     src = _read("js", "arcade", "sound.js")
     assert not re.search(r"fetch|decodeAudio|new Audio|\.(mp3|ogg|wav)|https?:", src)
-    for name in ("worker.js", "engine.js", "field.js", "bootfield.js", "bounce.js", "saver.js"):
+    for name in ("worker.js", "engine.js", "field.js", "bootfield.js", "bounce.js", "wipe.js", "saver.js"):
         path = os.path.join(ARCADE, name)
         assert not os.path.exists(path) or "sound.js" not in _read("js", "arcade", name), name
 
@@ -315,3 +315,27 @@ def test_no_file_is_turned_away_while_the_app_is_busy_starting():
             c.close()
         server.server_close()
     assert len(callers) == 40
+
+
+def test_a_pinball_screen_opens_up_from_the_ball_onto_the_app():
+    got = _node("""
+      const w = 640, h = 400, w1 = new W.Wipe(160, 100, [255, 180, 40]), seen = [];
+      const g = { save() {}, restore() {}, fillRect(x, y, a, b) {
+        if (this.globalCompositeOperation === "destination-out") for (let j = y; j < y + b; j++) for (let i = x; i < x + a; i++) if (i < w && j < h) this.hole[j * w + i] = 1;
+      } };
+      for (const f of [0, 0.4, 0.7, 1]) {
+        g.hole = new Uint8Array(w * h); w1.draw(g, w, h, f);
+        seen.push([g.hole.reduce((a, b) => a + b) / g.hole.length, g.hole[100 * w + 160], g.hole[399 * w + 639]]);
+      }
+      out(seen);""")
+    assert got[0] == [0, 0, 0] and got[3] == [1, 1, 1]
+    assert 0 < got[1][0] < got[2][0] < 1
+    assert got[1][1] == 1 and got[2][2] == 0        # the ball's place first, the far corner last
+
+
+def test_both_pinball_screens_leave_the_same_way_and_never_get_stuck():
+    boot, saver = _read("js", "arcade", "bootfield.js"), _read("js", "arcade", "saver.js")
+    for src in (boot, saver):
+        assert '"leave"' in src and '"gone"' in src and "setTimeout(end, 1500)" in src
+    assert "fade()" in boot and "calm || document.hidden" in saver
+    assert "if (el.leaveField) el.leaveField(end, fade); else fade();" in _read("js", "core", "pageboot.js")

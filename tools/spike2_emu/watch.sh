@@ -1612,6 +1612,7 @@ teardown() {
     # SIGKILL ends a stopped process too, so nothing is left frozen by this.
     [ -n "$KEEPPG" ] && kill -9 -"$KEEPPG" 2>/dev/null
     pad_pkill -9 -f 'pausekeep[.]py'
+    pad_pkill -9 -x padrewind       # PAD-2547; its copies die with it
     # longplay.sh is started BESIDE a run rather than by it, so it has no pgid
     # here - but a leaked one keeps poking ramp optos, and it would do that
     # into the NEXT run. It watches the guest and exits on its own; this is the
@@ -2216,6 +2217,9 @@ fi
 # rather than finding the dead attempt's file and returning immediately.
 pad_gl_try() {
     rm -f "$RING_HOST" "$SW_HOST"
+    # Emptied here and then APPENDED to: pausekeep.py and padrewind write to the
+    # same log, and a renderer holding its own offset wrote over their lines.
+    : > "$HOSTLOG"
     # PAD_GL_LEGEND passes through UNSET (item 39): the Controls window is
     # retired - the playfield's key panel carries its content - and padglhost
     # only opens it on an explicit =1, so a caller who wants the old window
@@ -2225,7 +2229,7 @@ pad_gl_try() {
                PAD_VID_SHM="${VID_FOR_GL:-}" PAD_PAUSE_KEEPER="$PAUSE_KEEPER" \
                PAD_GL_SCALE="${HD_SCALE:-}" PAD_VID_HD_SHM="$VID_HD_SHM" \
                ${GL_TUNABLES:+GLIBC_TUNABLES=$GL_TUNABLES} \
-               "$PAD_GLHOST_BIN" "$RING_HOST" > "$HOSTLOG" 2>&1 &
+               "$PAD_GLHOST_BIN" "$RING_HOST" >> "$HOSTLOG" 2>&1 &
     # PADGL_DEBUG / PADGL_SEQ_* are NOT listed here on purpose: `env A=B cmd`
     # keeps the rest of the environment, so exporting them before watch.sh
     # already reaches padglhost, and naming them here would pass "" when they
@@ -2470,6 +2474,10 @@ if [ "$PAUSE_KEEPER" = 1 ]; then
     setsid python3 "$S/pausekeep.py" "$SW_HOST" >> "$HOSTLOG" 2>&1 &
     KEEPPG=$!
 fi
+
+# PAD-2547: Rewind's helper. Root like the keeper above (it traces the game),
+# its lines in the same log. alive.sh and killgame.sh count it.
+pad_rewind_start "$(dirname "$SW_HOST")" "$HOSTLOG"
 
 echo "[watch] starting $GAME (boot to the first picture takes ~15 s)"
 # THE GUEST'S LAUNCH IS ONE FUNCTION (PAD-738) because there are two: the run's

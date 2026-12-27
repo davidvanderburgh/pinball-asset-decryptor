@@ -1188,6 +1188,46 @@ export PAD_GLHOST_BIN PAD_GLHOST_STAMP PAD_GLGUEST_STAMP
 pad_glhost_hash()  { pad_src_hash "${1:-$RIG}" $PAD_GLHOST_SRCS; }
 pad_glguest_hash() { pad_src_hash "${1:-$RIG}" $PAD_GLGUEST_SRCS; }
 
+# ---- REWIND (PAD-2547) ----------------------------------------------------
+#
+# padrewind keeps the last minute of the game and takes it back ten seconds
+# when asked. Its own stamp and its own build: a machine that cannot build it
+# still plays, without Rewind. It works on the registers of an x86-64 qemu.
+PAD_REWIND_SRCS="padrewind.c padgl.h padvid.h padsw.h"
+PAD_REWIND_BIN=${PAD_SLOTDIR:-$PAD_HOME}/padrewind
+PAD_REWIND_STAMP=${PAD_SLOTDIR:-$PAD_HOME}/padrewind.srcs
+export PAD_REWIND_SRCS PAD_REWIND_BIN PAD_REWIND_STAMP
+pad_rewind_hash() { pad_src_hash "${1:-$RIG}" $PAD_REWIND_SRCS; }
+# parity: the register code is x86-64 (an arm64 Mac's box has none)
+pad_rewind_can() { [ "${PAD_REWIND:-1}" != 0 ] && [ "$(uname -m)" = x86_64 ]; }
+
+# <dump dir> <log>. -f: it must belong to nobody whose end could hang it up.
+pad_rewind_start() {
+    pad_rewind_can && [ -x "$PAD_REWIND_BIN" ] && [ -d "$1" ] || return 0
+    setsid -f "$PAD_REWIND_BIN" "$1" >> "$2" 2>&1 < /dev/null
+}
+# A save state and a load need the game with nothing attached to it and no
+# copies under it, so Rewind stands aside for them. TERM: it lets go cleanly.
+PAD_RW_DUMP=""; PAD_RW_LOG=""
+pad_rewind_stop() {
+    local p i
+    p=$(pad_pids -x padrewind | head -1)
+    [ -n "$p" ] || return 0
+    PAD_RW_DUMP=$(tr '\0' '\n' < "/proc/$p/cmdline" 2>/dev/null | sed -n 2p)
+    PAD_RW_LOG=$(readlink "/proc/$p/fd/1" 2>/dev/null)
+    pad_pkill -TERM -x padrewind
+    for i in $(seq 40); do
+        [ -n "$(pad_pids -x padrewind)" ] || return 0
+        sleep 0.1
+    done
+    pad_pkill -9 -x padrewind
+}
+pad_rewind_again() {
+    [ -n "$PAD_RW_DUMP" ] || return 0
+    pad_rewind_start "$PAD_RW_DUMP" "${PAD_RW_LOG:-/dev/null}"
+    PAD_RW_DUMP=""
+}
+
 # ---- WHAT THE BOOT SELECTOR IS BUILT FROM, THE SAME WAY (item 90) ---------
 #
 # codeselect is the ARM menu a multi-image card boots into before the game:

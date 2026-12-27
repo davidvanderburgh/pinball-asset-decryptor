@@ -40,16 +40,20 @@ function setCell(cell, text) {
   if (cell.textContent !== text) cell.textContent = text;
 }
 
+function glow(el) {
+  el.classList.remove("moved");
+  void el.offsetWidth;                    // so the same animation starts again
+  el.classList.add("moved");
+  // a row that changes place is put in again, and that plays a glow left on it once more
+  el.addEventListener("animationend", () => el.classList.remove("moved"), { once: true });
+}
+
 function setPoints(cell, id, text) {
   const had = cell.dataset.points;
   cell.dataset.points = text;
   countPoints(id, cell, BigInt(Math.floor(Number(text))), text, !opened);       // "10.5": whole points on the way there
   if (had === undefined || had === text || STILL.matches) return;
-  cell.classList.remove("moved");
-  void cell.offsetWidth;                  // so the same animation starts again
-  cell.classList.add("moved");
-  // a row that changes place is put in again, and that plays a glow left on it once more
-  cell.addEventListener("animationend", () => cell.classList.remove("moved"), { once: true });
+  glow(cell);
 }
 
 function drawStandings(list) {
@@ -82,8 +86,56 @@ function drawStandings(list) {
   if (!STILL.matches) glide(was, body, { ms: 700, easing: "cubic-bezier(.2,.8,.2,1)" });
 }
 
+// ---------------------------------------------------------------- the bracket: a name keeps its place, and glows as it arrives
+const LAST = ["Final", "Semi-finals", "Quarter-finals"];
+let shape = "", spots = [];
+
+function buildBracket(rounds) {
+  spots = rounds.map((ties) => ties.map(() => {
+    const tie = node("div");
+    const lines = [0, 1].map(() => {
+      const line = node("div"), name = node("span", "who"), score = node("span", "score");
+      line.append(name, score);
+      tie.append(line);
+      return { line, name, score };
+    });
+    return { tie, lines };
+  }));
+  $("bracket").replaceChildren(...spots.map((ties, r) => {
+    const level = node("div", "level"), left = rounds.length - 1 - r;
+    level.append(node("h3", "", LAST[left] ? t(LAST[left]) : t("Round {}", r + 1)));
+    for (const { tie } of ties) {
+      const spot = node("div", "spot");
+      spot.append(tie);
+      level.append(spot);
+    }
+    return level;
+  }));
+}
+
+function drawBracket(rounds, known) {
+  const now = rounds.map((ties) => ties.length).join(), fresh = now !== shape;
+  if (fresh) buildBracket(rounds);
+  shape = now;
+  rounds.forEach((ties, r) => ties.forEach((tie, i) => {
+    const { tie: box, lines } = spots[r][i], final = r === rounds.length - 1;
+    box.className = ["tie", tie.state, tie.bye ? "bye" : ""].join(" ").trim();
+    tie.players.forEach((p, j) => {
+      const { line, name, score } = lines[j], text = p.name || (tie.bye ? t("Bye") : "");
+      const told = !final || known;                  // the night's winner is not given away before the moment
+      line.className = told && p.won ? "won" : told && p.lost ? "lost" : "";
+      if (name.textContent !== text) {
+        name.textContent = text;
+        if (r && text && !fresh) glow(name);
+      }
+      setCell(score, p.score ? digits(p.score) : "");
+    });
+  }));
+}
+
 // ---------------------------------------------------------------- the matches
 const SAYS = { playing: "Playing now", up: "Up now", waiting: "Waiting for players", done: "Done" };
+const balls = (p) => (p.missed ? t("Missed") : p.balls === 1 ? t("1 ball") : p.balls ? t("{} balls", p.balls) : "");
 let drawn = "", before = new Map();
 
 function drawMatches(list) {
@@ -96,6 +148,7 @@ function drawMatches(list) {
     head.append(node("b", "", m.machine),
       node("span", "", m.state === "playing" && m.ball ? t("Ball {}", m.ball) : t(SAYS[m.state])));
     card.append(head);
+    if (m.target) card.append(node("div", "target", t("Target {}", digits(m.target))));
     for (const [i, p] of m.players.entries()) {     // numbered: the scores are told apart by who starts first
       const row = node("div", "player" + (p.up ? " now" : "") + (p.won ? " won" : ""));
       const key = m.id + ":" + p.id, moved = before.has(key) && before.get(key) !== p.score;
@@ -103,7 +156,7 @@ function drawMatches(list) {
       const score = node("span", moved ? "score moved" : "score");
       numbers.push([key, score, p.score ? BigInt(p.score) : null, p.score ? digits(p.score) : "–"]);
       row.append(node("span", "nth", String(i + 1)), node("span", "who", p.name), score,
-        node("span", "got", p.points ? "+" + p.points : ""));
+        node("span", "got", m.target ? balls(p) : p.points ? "+" + p.points : ""));
       card.append(row);
     }
     return card;
@@ -121,20 +174,32 @@ function draw(night) {
   say("winner", !over || !night.winners.length ? ""
     : t(night.winners.length === 1 ? "Winner: {}" : "Winners: {}", night.winners.join(", ")));
   say("note", !on && !over ? t("The night has not started yet.") : "");
-  $("standings-title").textContent = t(over ? "Final standings" : "Standings");
-  $("matches-title").textContent = t(over ? "Last round" : "This round");
+  const cup = night.format === "knockout" && night.bracket.length > 0, golf = night.format === "golf";
+  // the bracket has every result, so the cards are for what is still to play
+  const left = cup ? night.matches.filter((m) => m.state !== "done") : [], matches = left.length ? left : night.matches;
+  $("standings-title").textContent = t(cup ? "Bracket" : over ? "Final standings" : "Standings");
+  $("matches-title").textContent = t(cup ? "Matches" : over ? "Last round" : "This round");
+  $("h-points").textContent = t(golf ? "Balls" : "Points");
+  $("h-wins").textContent = t(golf ? "Targets" : "Wins");
+  $("h-games").textContent = t(golf ? "Machines" : "Games");
+  $("bracket").hidden = !cup;
+  $("table").hidden = cup;
   $("standings").hidden = !night.standings.length;
-  $("matches").hidden = !night.matches.length;
-  const wide = night.matches.length > 8 ? 3 : night.matches.length > 3 ? 2 : 1;
-  const lines = night.matches.reduce((n, m) => n + m.players.length + 2, 0);
+  $("matches").hidden = !matches.length;
+  const wide = cup ? (matches.length > 6 ? 2 : 1) : matches.length > 8 ? 3 : matches.length > 3 ? 2 : 1;
+  const lines = matches.reduce((n, m) => n + m.players.length + (golf ? 3 : 2), 0);
   const root = document.documentElement.style;
   root.setProperty("--people", Math.max(night.standings.length + 1, 6));
   root.setProperty("--wide", wide);
   root.setProperty("--lines", Math.max(Math.ceil(lines / wide) + 2, 12));
   $("main").hidden = false;                // before the rows are measured
-  $("main").className = night.matches.length ? "" : "alone";
-  drawStandings(night.standings);
-  drawMatches(night.matches);
+  $("main").className = (matches.length ? "" : "alone") + (cup ? " cup" : "") + (golf ? " golf" : "");
+  if (cup) {
+    root.setProperty("--ties", night.bracket[0].length);
+    root.setProperty("--levels", night.bracket.length);
+    drawBracket(night.bracket, night.winners.length > 0);
+  } else drawStandings(night.standings);
+  drawMatches(matches);
   say("sits", night.sits.length ? t("Sitting out: {}", night.sits.join(", ")) : "");
   opened = true;
 }
@@ -173,9 +238,7 @@ async function tick() {
   }
 }
 
-for (const [id, text] of [["h-player", "Player"], ["h-points", "Points"], ["h-wins", "Wins"], ["h-games", "Games"]]) {
-  $(id).textContent = t(text);
-}
+$("h-player").textContent = t("Player");
 // a TV that shows the page all evening must not go to sleep
 async function stayOn() {
   try { if (!document.hidden) await navigator.wakeLock.request("screen"); } catch { /* not on this browser */ }

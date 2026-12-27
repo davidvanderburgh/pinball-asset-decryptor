@@ -5,15 +5,18 @@
  *     picture <theme> <key> <file>     in that theme the game's picture <key> is themes/<file>
  *     clip    <theme> <key> <file>     ... and its clip
  *     music   <theme> <mode>           the music mode that goes with it (the settings page's business, not this file's)
+ *     dates   <theme> <mmdd> <mmdd>    the days it is worn by itself (padcalendar.h, PAD-2577)
  * A key is the end of the file's path in the game.  pth_map(path) is the file to open in the place of *path*, or NULL.
- * The theme on now is in a one-number file the settings page writes (pth_state): read again at each swap, so a change
- * on the machine is there at the next open.  Goes before padclips.h's random pick: a theme's clip is always itself. */
+ * The operator's theme is in a one-line file the settings page writes (pth_state), with the dates it was picked over
+ * ("1 2:20261201"): read again at each swap, so a change on the machine is there at the next open.  The dates are
+ * worked out here as well as on the page: this program may open pictures before the page's has started.  Goes before padclips.h's random pick: a theme's clip is always itself. */
 #ifndef PADTHEMES_H
 #define PADTHEMES_H
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "padcalendar.h"
 
 #define PTH_CFG "themes.cfg"
 #define PTH_DIR "themes"
@@ -32,6 +35,7 @@ static struct pth_file *pth_by[PTH_HASH];
 static int pth_n;
 static volatile int pth_on;
 static char pth_state[600];
+static struct cal pth_cal;
 
 /* no atoi: a new glibc's headers make it __isoc23_strtol, which a Jersey Jack game's older one lacks */
 static int pth_int(const char *s) { int n = 0; while (*s >= '0' && *s <= '9' && n < 1000) n = n * 10 + *s++ - '0'; return n; }
@@ -49,6 +53,7 @@ static int pth_load(const char *dir, const char *state)
     while (fgets(line, sizeof line, f)) {
         char *a[4], *p = line; int n = 0;
         line[strcspn(line, "\r\n")] = 0;
+        if (cal_line(&pth_cal, line)) continue;
         while (n < 4 && p) { a[n++] = p; if ((p = strchr(p, '\t'))) *p++ = 0; }
         if (n < 4 || (strcmp(a[0], "picture") && strcmp(a[0], "clip")) || !*a[2] || strchr(a[3], '/')) continue;
         struct pth_file *e = calloc(1, sizeof *e);
@@ -60,6 +65,7 @@ static int pth_load(const char *dir, const char *state)
         e->next = pth_by[h]; pth_by[h] = e; pth_n++;
     }
     fclose(f);
+    cal_clock(&pth_cal);
     if (pth_n) pth_on = 1;
     return pth_n;
 }
@@ -69,12 +75,20 @@ static int pth_now(void) { return PTH_NOW(); }      /* the runtime has the setti
 #else
 static int pth_now(void)
 {
-    int t = 1;
+    int t = 1, on;
+    char over[128] = "";
+    struct cal c = pth_cal;                     /* its own: two threads may be opening files */
     FILE *f = *pth_state ? fopen(pth_state, "r") : NULL;
-    if (!f) return 1;
-    if (fscanf(f, "%d", &t) != 1) t = 1;
-    fclose(f);
-    return t;
+    if (f) {
+        char ln[160] = "";
+        const char *q = fgets(ln, sizeof ln, f) ? cal_num(ln, &t) : NULL;
+        fclose(f);
+        if (!q) t = 1; else cal_word(q, over, sizeof over);
+    }
+    if (!c.n) return t;
+    cal_skips(&c, over, c.skip);
+    on = cal_worn(&c);
+    return on ? on : t;
 }
 #endif
 

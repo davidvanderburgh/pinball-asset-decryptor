@@ -10,6 +10,8 @@ random clips are (:mod:`.mode_clips`)::
         picture  <t>  <key>  <file>      in theme t the game's picture <key> shows themes/<file>
         clip     <t>  <key>  <file>      in theme t the game's clip <key> plays themes/<file>
         music    <t>  <m>                picking theme t sets MUSIC MODE to m
+        dates    <t>  <mmdd>  <mmdd>     theme t is worn by itself between the two days, every year (PAD-2577); the
+                                         first line that fits the day the game starts on is the one
         look     <t>  <file>             Godot: themes/<file> is the shader drawn over the clips in theme t
     <mode folder>/themes/        the files, one flat folder
 
@@ -398,6 +400,7 @@ def sync(key, label, project, mode_dir, log=None, cancel=None, at=None):
         clear(mode_dir)
         return 0
     used = {ln.rsplit("\t", 1)[-1] for ln in lines if not ln.startswith("music\t")}
+    dates = date_lines(project, len(names))
     for fn in os.listdir(out):
         if fn not in used:
             try:
@@ -407,7 +410,7 @@ def sync(key, label, project, mode_dir, log=None, cancel=None, at=None):
     said = "|".join(" ".join(s.replace("|", " ").split()) for s in names)
     with open(cfg_path(mode_dir), "w", encoding="utf-8", newline="\n") as f:
         f.write("# PAD-2497: themes (the Themes tab). names, picture, clip, look and music lines; the files are in themes/\n")
-        f.write("names\t%d\t%s\n" % (len(names), said) + "\n".join(lines) + "\n")
+        f.write("names\t%d\t%s\n" % (len(names), said) + "\n".join(lines + dates) + "\n")
         if engine(key, port) == "apiav":                # another program draws them, from avtheme.sh's folder of links
             f.write("player\t0\tapiav\n")
     if kept:
@@ -417,6 +420,15 @@ def sync(key, label, project, mode_dir, log=None, cancel=None, at=None):
         % (len(names), ", ".join(names), counts["picture"], counts["clip"],
            len(SV.video_themes(project)) if not no["look"] else 0, size / 1e6), "success")
     return len(names)
+
+
+def date_lines(project, count):
+    """themes.cfg's ``dates`` lines (PAD-2577) for the first *count* themes, the one that is worn first when two fit."""
+    from ..core import theme_dates as TD
+    from .stern import scene_variants as SV
+    by = {n: SV.dates_of(project, n) for n in range(2, count + 1)}
+    return ["dates\t%d\t%04d\t%04d" % (n, TD.day(d["from"]), TD.day(d["to"]))
+            for n, d in TD.order({n: d for n, d in by.items() if d})]
 
 
 def files(mode_dir):

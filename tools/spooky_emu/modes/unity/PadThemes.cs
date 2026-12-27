@@ -60,6 +60,11 @@ public static class PadThemes {
             int m;
             if (a[0] == "names") names.AddRange(a[2].Split('|'));
             else if (a[0] == "music" && int.TryParse(a[2], out m)) music[n] = m;
+            else if (a[0] == "dates") {                                  // PAD-2577
+                int from, to;
+                if (a.Length > 3 && int.TryParse(a[2], out from) && int.TryParse(a[3], out to))
+                    PadCalendar.Dates.Add(new PadCalendar.Run { Theme = n, From = from, To = to });
+            }
             else if ((a[0] == "picture" || a[0] == "clip") && a.Length > 3) {
                 files++;
                 string full = Path.Combine(Path.Combine(modeDir, Dir), a[3]), key = a[2].TrimStart('/');
@@ -100,19 +105,33 @@ public static class PadThemes {
         string s; int n;
         if (!Rowed) return;
         if (got.TryGetValue("theme", out s) && int.TryParse(s, out n) && n >= 1 && n <= names.Count) At = n;
+        string over, mover;                                               // PAD-2577: the theme whose dates hold today
+        got.TryGetValue("theme_skip", out over); got.TryGetValue("music_skip", out mover);
+        PadCalendar.Dates.RemoveAll(r => r.Theme < 2 || r.Theme > names.Count);
+        At = PadCalendar.Start(DateTime.Now, At, over, mover);
+        if (PadCalendar.Dates.Count > 0) Loader.Log(PadCalendar.Said());
         Loader.Log("themes: theme " + At + " (" + names[At - 1] + ") on");
         State();
     }
 
     static void State() {
         try {
-            System.IO.File.WriteAllText(StatePath + ".new", At + "\n");
+            string over;                // the operator's pick and what it was picked over: padthemes.h does the dates too
+            int keep = PadCalendar.Keep(At, out over);
+            System.IO.File.WriteAllText(StatePath + ".new", keep + " " + over + "\n");
             if (System.IO.File.Exists(StatePath)) System.IO.File.Delete(StatePath);
             System.IO.File.Move(StatePath + ".new", StatePath);
         } catch (Exception e) { Loader.Log("themes: " + StatePath + ": " + e.Message); }
     }
 
-    public static void SaveLines(StringBuilder sb) { if (Rowed) sb.Append("theme = " + At + "\n"); }
+    public static void SaveLines(StringBuilder sb) {
+        string over;
+        if (!Rowed) return;
+        sb.Append("theme = " + PadCalendar.Keep(At, out over) + "\n");
+        if (over != "") sb.Append("theme_skip = " + over + "\n");
+    }
+    public static int Theme { get { return At; } }
+    public static int StartMusic(int saved, int modes) { return PadCalendar.StartMusic(saved, music, modes); }
     public static string Now() { return Rowed ? ", theme " + At + " (" + names[At - 1] + ")" : ""; }
 
     public static void AddRows(List<PadLevels.Row> rows) {
@@ -138,8 +157,7 @@ public static class PadThemes {
     static void Put(int i) {
         int was = At;
         At = i + 1;
-        int m;
-        if (music.TryGetValue(At, out m) && m >= 1 && m <= PadSounds.Modes) PadSounds.Mode = m;
+        PadSounds.Mode = PadCalendar.MusicFor(At, PadSounds.Mode, music, PadSounds.Modes);
         State();
         try { if (loose.Count > 0) Again(was); } catch (Exception e) { Loader.Log("themes: a playing clip: " + e.Message); }
         nextScan = 0f; t0 = Time.realtimeSinceStartup; changed = 0; telling = pics.Count > 0;

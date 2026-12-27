@@ -1926,6 +1926,10 @@ public static class PadLevels {
             if (PrOn && got.TryGetValue("practice", out ps)) PrEn = ps.Trim() == "off" ? 0 : 1;
             if (PrOn && got.TryGetValue("prsave", out ps)) PrSave = PrStep(ps, PrSaves, 0);
             if (PrOn && got.TryGetValue("prquit", out ps)) PrQuit = PrStep(ps, PrQuits, 15);
+        } else {                                                         // PAD-2577: a theme can be worn before anything is saved
+            var none = new Dictionary<string, string>();
+            PadThemes.Saved(none);
+            PadSounds.Saved(none);
         }
         Loader.Log("handicap " + Now() + " (title.cfg, then " + (got != null ? SavePath : "nothing saved in " + SavePath) + ")");
     }

@@ -18,7 +18,7 @@ import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Ch
          call, mediaUrl, useEnter, copyText } from "../core/ui.js";
 import { Handicap, Difficulty, Coop, Competition, Practice, IdlePause, ColourBlind, SpokenScores, QuietHours, Captions } from "../core/title_options.js";
 import { KindTiles, EnterKey, NameField } from "./modes_new.js";
-import { NewScript, useModeProgram, keepFolds, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar,
+import { NewScript, useModeProgram, keepFolds, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar, useFull, FullButton,
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
 import { CEditor, CodeView, EXT_LANG } from "./modes_script.js";
 import { LightShowsView } from "./modes_lightshows.js";
@@ -724,7 +724,7 @@ function BlocksPages({ j, page }) {
     shots: [...new Set([...words(f.start), ...words(f.shots), ...used])] };
   const View = page !== "blocks" && VIEWS[page] ? VIEWS[page][2] : null;
   return html`<div class="stack jjpm-blocks">
-    <${ProgramBar} pg=${pg} saved=${NS === "pb" || spkLike(NS) ? "Saved, then checked" : "Saved · built in the app's Linux, then checked"} />
+    <${ProgramBar} pg=${pg} c=${c} name=${f.name || j.open} saved=${NS === "pb" || spkLike(NS) ? "Saved, then checked" : "Saved · built in the app's Linux, then checked"} />
     ${View ? html`<${View} c=${c} pg=${pg} />` : html`<${JjpBlocks} j=${j} pg=${pg} />`}
   </div>`;
 }
@@ -765,8 +765,9 @@ function Editor({ j, have }) {
   const [stored, setPage] = useStored("pad.modes.jjppage", "");
   const page = pages && pages.some(([k]) => k === stored) ? stored : pages ? pages[0][0] : "settings";
   const pane = useEnter(page);
+  const [full, onFull] = useFull(j.kind === "blocks" ? j.open : "");   // PAD-2570
   if (!j.open) return html`<section class="card jjpm-editor"><${Empty} icon="modes" title="No mode open">Make one with New mode.<//></section>`;
-  return html`<section class="card jjpm-editor">
+  return html`<section class=${cx("card jjpm-editor", full && "bk-full")}>
     <div class="hd"><span class="h2">${f.name || j.open}</span>${pill
       ? html`<span class=${cx("pill", pill[2])} title=${pill[1]}>${pill[0]}</span>` : null}
       <span class="muted small mono">${j.open}${f.code ? " + " + f.code + (j.kind === "blocks" ? ".blocks.json" : j.kind === "code" ? lg.ext : ".cpp") : ""}</span>
@@ -776,7 +777,8 @@ function Editor({ j, have }) {
         <${Button} size="xs" kind="ghost" icon="file" title="Opens the file that lists every call a mode can make" onClick=${() => call(R("code_api"))}>${lg.name} API<//>` : null}</div>
     ${pages ? html`<div class="jjpm-pages row"><div class="pages" role="tablist">
         ${pages.map(([k, l, t]) => html`<button type="button" role="tab" key=${k} aria-selected=${page === k} class=${page === k ? "on" : ""}
-          title=${t} onClick=${() => setPage(k)}>${l}</button>`)}</div></div>` : null}
+          title=${t} onClick=${() => setPage(k)}>${l}</button>`)}</div>
+        ${j.kind === "blocks" ? html`<${FullButton} full=${full} onFull=${onFull} />` : null}</div>` : null}
     <div class="bd" ref=${pane}>
       ${page === "notes" ? html`<${NotesPage} id=${j.open} text=${j.notes || ""} save=${(text, fn) => call(R("notes_save"), text, fn || "")} />`
         : page === "settings" ? html`<${FormGroups} j=${j} have=${have} />`

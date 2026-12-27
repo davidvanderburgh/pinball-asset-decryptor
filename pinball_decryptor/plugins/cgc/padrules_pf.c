@@ -19,6 +19,7 @@
  * There is no settings page and no text: the picture on this machine's screen output is only the maker's service
  * monitor, and the score displays belong to the game.
  */
+#include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -42,6 +43,8 @@
  *   PF_STATE     1 attract, 2 a game; the next word points at the game being played, 0 in attract
  *   PF_BALLS     the operator's balls a game
  *   PF_LAMPS     12 bytes a lamp: +0 on, +3 dimmed, +6 how bright
+ *   PF_COILS     8 bytes a coil: +0 on, +6 passes it is still sent weakly after it goes off
+ *   PF_SENT      runs after every coil is worked out and before they are sent, once a pass
  *   PF_CODE      each routine with its first eight bytes */
 #define PF_DATA (PF_STATE + 4)
 #define PF_NLAMP 225
@@ -157,7 +160,21 @@ static void prh_say(const char *l)
     cgr_log(line);
 }
 
+/* ------------------------------------------------------------------ quiet hours (PAD-2545) -- */
+
+#define PR_HOST_QUIET
+static int prh_clock(int *hh, int *mm)   /* the game sets the board's clock from its own at every start */
+{
+    time_t now = time(0);
+    struct tm t;
+    if (!localtime_r(&now, &t)) return 0;
+    *hh = t.tm_hour; *mm = t.tm_min;
+    return t.tm_year + 1900;
+}
+static void prh_quiet_edge(int on) { (void)on; }              /* pf_sent and the sound read PQ.on themselves */
+
 #include "padrules.h"
+#include "padquiet_sdl.h"
 #include "padrules_data.h"
 
 /* ------------------------------------------------------------------ one tick on the game's thread -- */
@@ -217,6 +234,7 @@ static void cgr_tick(void)
         if (c && !cgr_sw_was[n] && cgr_live) pr_switch(n);
         cgr_sw_was[n] = (uint8_t)c;
     }
+    pq_tick();
     pr_tick();
     cgr_lamps();
 }
@@ -230,6 +248,34 @@ static int pf_loop(int a, int b, int c, int d)
 {
     int r = pf_loop_real(a, b, c, d);
     cgr_tick();
+    return r;
+}
+
+/* Quiet hours: the knocker (coil 6) and the shaker (23) are taken out of what is about to be sent. The game still
+ * counts them as fired, and every other coil goes out as it was. */
+static pf_loop_fn pf_sent_real;
+
+static int pf_sent(int a, int b, int c, int d)
+{
+    static const uint8_t coil[2] = {6, 23};                   /* PQ_KNOCKER, PQ_SHAKER */
+    int n;
+    for (n = 0; PQ.on && n < 2; n++) {
+        volatile uint8_t *rec = (volatile uint8_t *)(uintptr_t)(PF_COILS + 8u * coil[n]);
+        if (!rec[0] && !rec[6]) continue;
+        pq_hold(n);
+        rec[0] = rec[6] = 0;
+    }
+    return pf_sent_real(a, b, c, d);
+}
+
+/* the game opens its sound: the mixer runs ours over every finished buffer */
+int Mix_OpenAudio(int freq, uint16_t format, int ch, int chunk)
+{
+    static int (*real)(int, uint16_t, int, int);
+    int r;
+    if (!real) real = (int (*)(int, uint16_t, int, int))dlsym(RTLD_NEXT, "Mix_OpenAudio");
+    r = real ? real(freq, format, ch, chunk) : -1;
+    if (!r && pf_loop_real) pq_mix_opened();
     return r;
 }
 
@@ -254,13 +300,28 @@ static int pf_mapped(uint32_t at, uint32_t n)
     return ok;
 }
 
+/* Turn the routine at *addr* to *ours*. *copy* gets its first eight bytes and a jump to the rest: the routine as it was. */
+static pf_loop_fn pf_turn(uint32_t addr, pf_loop_fn ours, uint8_t *copy)
+{
+    long page = sysconf(_SC_PAGESIZE);
+    uint8_t *at = (uint8_t *)(uintptr_t)addr, *start = (uint8_t *)((uintptr_t)at & ~(uintptr_t)(page - 1));
+    if (mprotect(start, (size_t)page, PROT_READ | PROT_WRITE | PROT_EXEC)) return 0;
+    memcpy(copy, at, 8);
+    pf_jump(copy + 8, (addr + 8) | 1u);
+    __builtin___clear_cache((char *)copy, (char *)copy + 16);
+    pf_jump(at, (uint32_t)(uintptr_t)ours);
+    __builtin___clear_cache((char *)at, (char *)at + 8);
+    mprotect(start, (size_t)page, PROT_READ | PROT_EXEC);
+    return PF_FN(pf_loop_fn, (uint32_t)(uintptr_t)copy);
+}
+
 __attribute__((constructor)) static void cgr_init(void)
 {
     char exe[256];
     const char *base;
     unsigned i;
     long page = sysconf(_SC_PAGESIZE);
-    uint8_t *loop = (uint8_t *)(uintptr_t)PF_LOOP, *copy, *start;
+    uint8_t *copy;
     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     if (n <= 0) return;
     exe[n] = 0;
@@ -272,16 +333,9 @@ __attribute__((constructor)) static void cgr_init(void)
             return;
         }
     copy = mmap(0, (size_t)page, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    start = (uint8_t *)((uintptr_t)loop & ~(uintptr_t)(page - 1));
-    if (copy == MAP_FAILED || mprotect(start, (size_t)page, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+    if (copy == MAP_FAILED || !(pf_loop_real = pf_turn(PF_LOOP, pf_loop, copy))) {
         cgr_log(CGR_SLUG ": the game's loop could not be taken: the custom modes stay off");
         return;
     }
-    memcpy(copy, loop, 8);
-    pf_jump(copy + 8, (PF_LOOP + 8) | 1u);
-    __builtin___clear_cache((char *)copy, (char *)copy + 16);
-    pf_loop_real = PF_FN(pf_loop_fn, (uint32_t)(uintptr_t)copy);
-    pf_jump(loop, (uint32_t)(uintptr_t)pf_loop);
-    __builtin___clear_cache((char *)loop, (char *)loop + 8);
-    mprotect(start, (size_t)page, PROT_READ | PROT_EXEC);
+    if (PR_DATA.quiet) pf_sent_real = pf_turn(PF_SENT, pf_sent, copy + 16);
 }

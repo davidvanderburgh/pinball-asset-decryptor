@@ -255,7 +255,7 @@ class MachineReplayMixin(ClipMixin):
         self._mr_push()
 
     #: whose games this card plays, and what they boot from, for the card's words: a "card" image, an "update" file
-    #: with the logs from Grab logs, or an update with the logs from a "usb" stick (Spooky)
+    #: with the logs from Grab logs, an update with the logs from a "usb" stick (Spooky), or "either" (Dutch Pinball)
     _MR_MAKER, _MR_KIND = "stern", "card"
 
     def _mr_push(self, **kw):

@@ -17,7 +17,7 @@ import { useNs } from "../core/store.js";
 import { StockDialog, FilmDialog, ClipDialog, PlayButton,
          HandicapLevelsDialog, RecordsDialog, ScreenLayoutDialog } from "./modes_dialogs.js";
 import { NewModeWizard, KindTiles } from "./modes_new.js";
-import { BlocksEditor, BlocksCode, ProgramBar, useModeProgram, keepFolds } from "./modes_blocks.js";
+import { BlocksEditor, BlocksCode, ProgramBar, useFull, useModeProgram, keepFolds } from "./modes_blocks.js";
 import { PlayfieldView } from "./modes_playfield.js";
 import { RecordedGamesList } from "./recorded_games.js";   // PAD-1838: shared with the Video modes tab
 import { LightShowsView } from "./modes_lightshows.js";
@@ -1179,7 +1179,8 @@ function BlocksPane({ s }) {
   const c = s.code || {};
   const b = c.blocks || {};
   const ready = c.status === "Ready to build.";
-  return html`<section class="card modes-editor bk-pane">
+  const [full, onFull] = useFull(b.program ? c.slug : "");   // PAD-2570
+  return html`<section class=${cx("card modes-editor bk-pane", full && "bk-full")}>
     <div class="hd">
       <span class="h2 ellip">${c.name}</span><span class="pill bk-pill" title="Made of blocks">Blocks</span>
       ${c.status ? html`<span class=${cx("chip", ready ? "ok" : "warn")}><span class="dot"></span>${ready ? "Ready to build" : "To fix"}</span>` : null}
@@ -1187,11 +1188,11 @@ function BlocksPane({ s }) {
     </div>
     ${c.status && !ready ? html`<div class="modes-status warn">${c.status}</div>` : null}
     ${c.error || b.error ? html`<div class="modes-status warn">${c.error || b.error}</div>` : null}
-    ${b.program ? html`<${BlocksViews} s=${s} c=${c} key=${c.slug} />` : null}
+    ${b.program ? html`<${BlocksViews} s=${s} c=${c} full=${full} onFull=${onFull} key=${c.slug} />` : null}
   </section>`;
 }
 
-function BlocksViews({ s, c }) {
+function BlocksViews({ s, c, full, onFull }) {
   const [stored, setPage] = useStored("pad.modes.blockspage", "blocks");
   const page = BLOCKS_PAGES.some(([k]) => k === stored) ? stored : "blocks";
   const View = BLOCKS_PAGES.find(([k]) => k === page)[3];
@@ -1202,7 +1203,7 @@ function BlocksViews({ s, c }) {
         ${BLOCKS_PAGES.map(([k, l, t]) => html`<button type="button" role="tab" aria-selected=${page === k} class=${page === k ? "on" : ""}
           title=${t} onClick=${() => setPage(k)}>${l}</button>`)}
       </div>
-      <${ProgramBar} pg=${pg} />
+      <${ProgramBar} pg=${pg} c=${c} name=${c.name} full=${full} onFull=${onFull} />
     </div>
     <div class="bd modes-editor-bd bk-pane-bd" ref=${pane}>
       ${View ? html`<${View} s=${s} c=${c} pg=${pg} />` : html`<${BlocksCode} c=${c} View=${CodeView} />`}

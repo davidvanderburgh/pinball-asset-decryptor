@@ -79,7 +79,7 @@ def test_hello_counts_then_coil_fires_and_game_start_resets():
     sw = {(x['node'], x['bit']): x for x in snap['switches']}
     co = {(x['node'], x['idx']): x for x in snap['coils']}
     assert sw[(8, 20)]['hits'] == 3 and co[(9, 3)]['fires'] == 7 and co[(9, 3)]['name'] == 'LEFT SLING'
-    assert snap['boards'] == [{'node': 9, 'answering': True, 'faults': 2}]
+    assert snap['boards'] == [{'node': 9, 'answering': True, 'failing': False, 'faults': 2}]
     s.records(rec(1200, fr.COIL, 9, 3, 1))
     assert {(x['node'], x['idx']): x for x in s.snapshot()['coils']}[(9, 3)]['fires'] == 8
     s.records(rec(1300, fr.COIL, 9, 3, 3))                               # an off is not a fire
@@ -97,7 +97,7 @@ def test_a_mode_mark_carries_its_name_and_faults_count():
                                           'what': 'mode start'}
     s.records(rec(1600, fr.FAULT, 10, 0x80, 1, 0) + rec(1700, fr.FAULTS, 10, 1, 4))
     b = s.snapshot()['boards']
-    assert b == [{'node': 10, 'answering': False, 'faults': 5}]
+    assert b == [{'node': 10, 'answering': False, 'failing': True, 'faults': 5}]
     s.records(rec(1800, fr.FAULT, 10, 0x80, 6, 0))
     assert s.snapshot()['boards'][0]['answering'] is True
 

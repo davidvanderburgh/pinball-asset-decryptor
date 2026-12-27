@@ -17,7 +17,8 @@ from collections import namedtuple
 from . import card_size as _cs
 from . import spike1 as S
 from . import spike1_early as E
-from .spike3_room import free_bytes
+from ...core.project_carrier import NAME as PROJECT
+from .spike3_room import _size_on_card, free_bytes
 
 #: how many of the biggest sounds a refusal names
 _NAMED = 5
@@ -153,7 +154,8 @@ def check(card, assets_dir, sounds=(), modes=False, at_least=False):
         why = other_game(assets_dir, game_dir)
         if why:
             return why
-        free, extra = free_bytes(reader), MODES_ROOM if modes else 0
+        # an earlier build's project for PAD comes off before anything goes on (spike1_carry)
+        free, extra = free_bytes(reader) + _size_on_card(reader, PROJECT), MODES_ROOM if modes else 0
         # with every sound new, stereo and at the full rate it fits: no need to read the card's list
         if extra + sum(body_bytes(2, S.resampled_len(s.frames, s.rate, S._BASE_RATE)) for s in sounds) <= free:
             return ""

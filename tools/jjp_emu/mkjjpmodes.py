@@ -1089,14 +1089,23 @@ QUIET_HEADING = "QUIET HOURS"
 #: the hours `on` alone means (core/quiet_hours.py's too)
 QUIET_START, QUIET_END = "22:00", "08:00"
 QUIET_VOLUME_TOP = 100                               # no game's own volume setting counts higher
+#: PAD-2545: (highest, stock) of a game whose own volume setting PAD cannot read. Its night volume is a percent of what
+#: the machine is set to, turned down on the game's sound on its way out
+QUIET_PERCENT = (100, 100)
 #: game (the port's "game") -> the highest value of its own volume setting and what it ships at. A game that is not
 #: here is not offered quiet hours
 QUIET_VOLUME = {
     # American Pinball
     "bbq": (11, 5), "galactic_tank_force": (11, 5), "hot_wheels": (11, 5), "houdini": (11, 5),
     "legends_of_valhalla": (11, 5), "oktoberfest": (11, 5),
+    # Stern Spike 1 (PAD-2545). Transformers The Pin is not here: its volume is a knob the program reads
+    "GOT_LE": (63, 20), "KISS_LE": (63, 10), "WN": (63, 30), "WWE_LE": (63, 40), "can_crusher": (63, 30),
+    "ghostbusters_le": (63, 16), "primus": (63, 5),
+    # Chicago Gaming and Pedretti (PAD-2545)
+    "AFM": QUIET_PERCENT, "CC": QUIET_PERCENT, "CC117": QUIET_PERCENT, "MB": QUIET_PERCENT, "MM": QUIET_PERCENT,
+    "PF102": QUIET_PERCENT, "PF104": QUIET_PERCENT, "FH2": (100, 10), "TOTAN": QUIET_PERCENT,
     # Dutch Pinball
-    "big_lebowski": (100, 15),
+    "big_lebowski": (100, 15), "AAIW": QUIET_PERCENT,
     # Spooky
     "alice_cooper": (20, 5), "rick_and_morty": (20, 3),
     "beetlejuice": (11, 8), "evil_dead": (20, 10), "halloween_78": (20, 4), "legends_of_tera": (20, 10),
@@ -1154,6 +1163,14 @@ def quiet_volume(port):
     if got is None or (port or {}).get("can_run_modes") is False:
         return None
     return got[0], got[1], max(1, got[1] // 2)
+
+
+#: the games whose card has no time zone: their hours go on with the zone of the computer that makes the update
+QUIET_ZONED = ("AAIW",)
+
+
+def quiet_zoned(port):
+    return (port or {}).get("game") in QUIET_ZONED
 
 
 # ---- PAD-2489: captions (Spike 2's, PAD-2337 and PAD-2410) --------------------------------------------------------

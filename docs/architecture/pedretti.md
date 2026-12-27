@@ -249,6 +249,9 @@ in the patch, after the changed file checks and the default settings.
 - A lamp's number on the board is its number in the program less one. Only
   lamps both versions have are offered.
 - The title and the total use the game's own pop-up.
+- Quiet hours (PAD-2545) go by the same `write()` calls: the game's `#XLVOL` line
+  to its sound board is sent lower inside the hours, and the knocker's `TL:` line
+  is not sent. The game draws no settings page, so the hours always hold.
 - The kit's classic Funhouse is another program, with no modes.
 
 **Not proven.** A mode's start sound is asked for through the game's own player,

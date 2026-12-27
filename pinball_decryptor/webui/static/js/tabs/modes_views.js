@@ -45,6 +45,29 @@ function eachPart(o, fn) {
   Object.values(o).forEach((x) => eachPart(x, fn));
 }
 
+// PAD-2567: every place a program names the variable: [{how, path}], how = sets, reads or starts (a When it changes),
+// path = the block it is in (the hat, or the HUD, info line, bar or meter). block_modes.py's var_counts counts the same.
+export function varRefs(prog, name) {
+  const want = String(name || "").toLowerCase(), out = [];
+  if (!want) return out;
+  const walk = (o, path, at) => {
+    if (Array.isArray(o)) { o.forEach((x, i) => walk(x, [...path, i], at)); return; }
+    if (!o || typeof o !== "object") return;
+    const here = o.op && !o.k ? path : at;                       // a block, not a sum's own op
+    const is = (n) => String(n || "").toLowerCase() === want;
+    if ((o.op === "set" || o.op === "change") && !o.k && is(o.var)) out.push({ how: "sets", path: here });
+    else if (o.kind === "var_changed" && is(o.var)) out.push({ how: "starts", path: here });
+    else if (o.k === "var" && is(o.name)) out.push({ how: "reads", path: here });
+    Object.entries(o).forEach(([k, x]) => walk(x, [...path, k], here));
+  };
+  (prog.scripts || []).forEach((sc, i) => {
+    walk(sc.hat, ["scripts", i, "hat"], ["scripts", i, "hat"]);
+    walk(sc.do, ["scripts", i, "do"], ["scripts", i, "hat"]);
+  });
+  ["hud", "info", "bar", "meters"].forEach((k) => walk(prog[k], [k], [k]));
+  return out;
+}
+
 const insertNames = (b) => String(b.insert || "").split(",").map((n) => n.trim()).filter(Boolean);
 
 // What the mode lights: {shots: {name: {color, pattern}}, lamps: {...}}, the first block's color for each

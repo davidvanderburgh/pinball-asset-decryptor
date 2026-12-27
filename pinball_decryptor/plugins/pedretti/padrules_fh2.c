@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -156,6 +157,27 @@ static void prh_say(const char *l)
     if (!strncmp(l, "[pad] ", 6)) l += 6;                    /* the core's own mark: one is enough */
     snprintf(line, sizeof line, "FH2: %s", l);
     fh_log(line);
+}
+
+/* ------------------------------------------------------------------ quiet hours (PAD-2545) -- */
+
+#define PR_HOST_QUIET
+static int prh_clock(int *hh, int *mm)
+{
+    time_t now = time(0);
+    struct tm t;
+    if (!localtime_r(&now, &t)) return 0;
+    *hh = t.tm_hour; *mm = t.tm_min;
+    return t.tm_year + 1900;
+}
+/* The sound is on the PinSound board, which is told a volume (0 to 100) in a line over the network. The game keeps what
+ * the machine is set to: only the line is changed on its way out, and sent again when the hours start or end. */
+static void (*fh_set_volume)(unsigned int);
+static volatile int fh_volume = -1;                           /* what the game asked for last */
+static void prh_quiet_edge(int on)
+{
+    (void)on;
+    if (fh_set_volume && fh_volume >= 0) fh_set_volume((unsigned int)fh_volume);
 }
 
 #include "padrules.h"
@@ -339,12 +361,15 @@ static void fh_tick(void)
         if (c && !fh_sw_was[n] && fh_live) pr_switch(n);
         fh_sw_was[n] = (uint8_t)c;
     }
+    pq_tick();
     pr_tick();
     fh_screen();
     fh_lamps();
 }
 
 /* ------------------------------------------------------------------ the hook -- */
+
+#define FH_KNOCK "TL:6,01"              /* the knocker is coil 6 (the port's "knocker") */
 
 static ssize_t fh_write(int fd, const void *text, size_t len)
 {
@@ -368,13 +393,35 @@ static ssize_t fh_write(int fd, const void *text, size_t len)
             if (fh_lamp_was[n] >= 0) comma[1] = (char)('0' + fh_lamp_was[n]);
             text = line;
         }
+    } else if (len >= 6 && !memcmp(s, FH_KNOCK, sizeof FH_KNOCK - 1) && pq_hold(PQ_KNOCKER)) {
+        return (ssize_t)len;             /* the line fires the knocker: the board never sees it */
     }
     return write(fd, text, len);
 }
 
-/* Where the program (the first object listed) keeps the address of write(). */
+#define FH_VOLUME "#XLVOL"              /* "#XLVOL10": the line that sets the sound board's volume */
+
+static ssize_t fh_net_send(int fd, const void *text, size_t len, int flags)
+{
+    char line[24];
+    if (len > sizeof FH_VOLUME - 1 && len < sizeof line && !memcmp(text, FH_VOLUME, sizeof FH_VOLUME - 1)) {
+        int n;
+        memcpy(line, text, len);
+        line[len] = 0;
+        fh_volume = atoi(line + sizeof FH_VOLUME - 1);
+        if (PQ.on) {
+            n = snprintf(line, sizeof line, FH_VOLUME "%d\n", pq_level(fh_volume));
+            return send(fd, line, (size_t)n, flags) == n ? (ssize_t)len : -1;
+        }
+    }
+    return send(fd, text, len, flags);
+}
+
+/* Where the program (the first object listed) keeps the address of a function it calls. */
+struct fh_slot { const char *name; void **at; };
 static int fh_find(struct dl_phdr_info *info, size_t size, void *out)
 {
+    struct fh_slot *want = out;
     const Elf32_Dyn *d = 0;
     const Elf32_Rel *rel = 0;
     const Elf32_Sym *sym = 0;
@@ -392,16 +439,26 @@ static int fh_find(struct dl_phdr_info *info, size_t size, void *out)
         else if (d->d_tag == DT_PLTRELSZ) bytes = d->d_un.d_val;
     }
     for (i = 0; rel && sym && str && i < bytes / sizeof *rel; i++)
-        if (!strcmp(str + sym[ELF32_R_SYM(rel[i].r_info)].st_name, "write"))
-            *(void **)out = (void *)(uintptr_t)(info->dlpi_addr + rel[i].r_offset);
+        if (!strcmp(str + sym[ELF32_R_SYM(rel[i].r_info)].st_name, want->name))
+            want->at = (void **)(uintptr_t)(info->dlpi_addr + rel[i].r_offset);
+    return 1;
+}
+
+/* 1: the program calls ours in place of its own */
+static int fh_take(void **slot, void *ours)
+{
+    long page = sysconf(_SC_PAGESIZE);
+    void *start = (void *)((uintptr_t)slot & ~(uintptr_t)(page - 1));
+    if (mprotect(start, (size_t)page, PROT_READ | PROT_WRITE)) return 0;
+    *slot = ours;
+    mprotect(start, (size_t)page, PROT_READ);        /* as the loader left it */
     return 1;
 }
 
 #define FH_STRING "RKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"
 __attribute__((constructor)) static void fh_init(void)
 {
-    long page = sysconf(_SC_PAGESIZE);
-    void **slot = 0, *start;
+    struct fh_slot out = {"write", 0}, net = {"send", 0};
     *(void **)&fh_players = dlsym(RTLD_DEFAULT, "_ZN7players3getEv");
     *(void **)&fh_add = dlsym(RTLD_DEFAULT, "_Z9add_scorej");
     *(void **)&fh_score = dlsym(RTLD_DEFAULT, "_Z9get_scorev");
@@ -413,18 +470,19 @@ __attribute__((constructor)) static void fh_init(void)
     *(void **)&fh_popup_off = dlsym(RTLD_DEFAULT, "_Z9clearInfov");
     fh_switches = dlsym(RTLD_DEFAULT, "Switches");
     fh_states = dlsym(RTLD_DEFAULT, "game_states");
-    dl_iterate_phdr(fh_find, &slot);
-    if (!slot || !fh_players || !fh_add || !fh_score || !fh_save || !fh_voice || !fh_effect || !fh_jingle || !fh_popup || !fh_popup_off ||
+    *(void **)&fh_set_volume = dlsym(RTLD_DEFAULT, "_Z14setSoundVolumej");
+    dl_iterate_phdr(fh_find, &out);
+    dl_iterate_phdr(fh_find, &net);
+    if (!out.at || !fh_players || !fh_add || !fh_score || !fh_save || !fh_voice || !fh_effect || !fh_jingle || !fh_popup || !fh_popup_off ||
         !fh_switches || !fh_states) {
         fh_log("FH2: this program is not a version the modes were built for: they stay off");
         return;
     }
     if (!fh_load_data()) { fh_log("FH2: the modes in this program could not be read: they stay off"); return; }
-    start = (void *)((uintptr_t)slot & ~(uintptr_t)(page - 1));
-    if (mprotect(start, (size_t)page, PROT_READ | PROT_WRITE)) {
+    if (!fh_take(out.at, (void *)(uintptr_t)fh_write)) {
         fh_log("FH2: the game's board output could not be taken: the custom modes stay off");
         return;
     }
-    *slot = (void *)(uintptr_t)fh_write;
-    mprotect(start, (size_t)page, PROT_READ);        /* as the loader left it */
+    if (fh_data->quiet && (!net.at || !fh_set_volume || !fh_take(net.at, (void *)(uintptr_t)fh_net_send)))
+        fh_log("FH2: quiet hours cannot reach the volume: only the knocker is held");
 }

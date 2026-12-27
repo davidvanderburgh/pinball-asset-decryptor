@@ -43,7 +43,7 @@ No machine was used. Where the installer's own steps were at hand they were run 
 
 ## Who can't
 
-BoF Bon Jovi and Dutch Pinball's Alice: the Write tab says why. Spike 1 is not covered.
+BoF Bon Jovi and Dutch Pinball's Alice: the Write tab says why. Spike 1 came later (PAD-2533).
 
 ## Found on the way
 

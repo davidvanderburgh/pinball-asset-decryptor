@@ -42,6 +42,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -277,7 +278,7 @@ static double q_at[Q];
 static int qh, qt;
 static struct { int n, closed; double at; } later[32];
 static int fifo = -2;
-static char lb[512];
+static char lb[4096];                     /* a replay's rstate names every switch */
 static int lbn;
 
 static void push_key(uint32_t type, uint32_t sym, double at)
@@ -302,10 +303,128 @@ static void at_later(int n, int closed, double at)
         }
 }
 
+/* A replay (PAD-2543, tools/replay/boardreplay.py) has the switches to itself:
+ *   replay 1|0                 it starts / it is over
+ *   rstate <closed|-> <known>  how the machine's switches were: a,b,... of c,d,...
+ *   rsw <n> <0|1> ...          one or more changes, 1 closed
+ * Only a change is told to the game, as the board does.  The game reads the
+ * board about once a frame, so at 4x a short hit could begin and end between
+ * two reads, and what looks at the switch meanwhile (PAD's modes) never saw
+ * it: a switch stays put for HOLD_S of real time after the game has read its
+ * last change, and what follows waits behind it, in order. */
+#define HOLD_S 0.008
+#define RQ 4096
+static int replaying;
+static struct { short n, closed; } rq[RQ];
+static int rq_h, rq_t;
+static double hot[2048];                   /* when its change was read; -1: not yet */
+
+static double real_s(void)                 /* never the replay's clock */
+{
+    struct timespec t;
+    syscall(SYS_clock_gettime, CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
+
+static void replay_go(void)
+{
+    double now;
+    int was, all_read;
+    if (rq_h == rq_t)
+        return;
+    now = real_s();
+    pthread_mutex_lock(&pmx);
+    all_read = out_h == out_t;
+    pthread_mutex_unlock(&pmx);
+    for (int i = 0; all_read && i < 2048; i++)
+        if (hot[i] < 0)
+            hot[i] = now;
+    while (rq_h != rq_t) {
+        int n = rq[rq_h].n, closed = rq[rq_h].closed;
+        pthread_mutex_lock(&pmx);
+        sw_setup();
+        was = sw_closed(n);
+        pthread_mutex_unlock(&pmx);
+        if (was != closed) {
+            if (hot[n] < 0 || (hot[n] > 0 && now - hot[n] < HOLD_S))
+                return;
+            proc_switch(n, closed);
+            hot[n] = -1;
+        }
+        rq_h = (rq_h + 1) % RQ;
+    }
+}
+
+static void replay_switch(long n, int closed)
+{
+    if (n < 0 || n >= 2048)
+        return;
+    if ((rq_t + 1) % RQ == rq_h) {         /* never: the feeder is far slower */
+        logf_("input: too many changes at once\n");
+        return;
+    }
+    rq[rq_t].n = (short)n;
+    rq[rq_t].closed = closed != 0;
+    rq_t = (rq_t + 1) % RQ;
+}
+
+static int in_list(const char *l, long n)
+{
+    while (*l >= '0' && *l <= '9') {
+        const char *was = l;
+        if (num(&l) == n)
+            return 1;
+        if (l == was || *l != ',')
+            break;
+        l++;
+    }
+    return 0;
+}
+
+static int replay_line(const char *t)
+{
+    const char *p;
+    long n, v;
+    if (!strncmp(t, "replay ", 7)) {
+        replaying = t[7] == '1';
+        memset(later, 0, sizeof later);
+        logf_("input: %s\n", t);
+        return 1;
+    }
+    if (!strncmp(t, "rstate ", 7)) {
+        const char *closed = t + 7;
+        for (p = closed; *p && *p != ' '; p++) {}
+        while (*p == ' ')
+            p++;
+        while (*p >= '0' && *p <= '9') {
+            n = num(&p);
+            replay_switch(n, in_list(closed, n));
+            if (*p == ',')
+                p++;
+        }
+        logf_("input: %.200s\n", t);
+        return 1;
+    }
+    if (!strncmp(t, "rsw ", 4)) {
+        for (p = t + 4;;) {
+            n = num(&p);
+            v = num(&p);
+            if (n < 0 || v < 0)
+                return 1;
+            replay_switch(n, v != 0);
+        }
+    }
+    return 0;
+}
+
 static void run_line(const char *t)
 {
     const char *p;
     long a, b;
+    if (replay_line(t))
+        return;
+    if (replaying && (!strncmp(t, "sw ", 3) || !strncmp(t, "pulse ", 6)))
+        return;                            /* no hand on the glass meanwhile */
     if (!strncmp(t, "sw ", 3)) {
         p = t + 3;
         a = num(&p);
@@ -390,6 +509,7 @@ static void pump(void)
     if (pthread_mutex_trylock(&pumpmx))
         return;
     pump_one();
+    replay_go();
     pthread_mutex_unlock(&pumpmx);
 }
 

@@ -79,7 +79,7 @@ def load_media(tab, kind, assets_dir, slots, running, flush, rescan,
     except (TS.TabSettingsError, OSError) as e:
         compat.messagebox.showinfo(title, str(e))
         return None
-    if not res.slots and not res.themes:
+    if not res.slots and not res.themes and not res.whole:
         compat.messagebox.showinfo(
             title, "None of the slots in %s are on this card, so nothing "
             "was loaded." % name if res.missing else

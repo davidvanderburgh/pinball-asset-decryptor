@@ -797,6 +797,8 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
             self._assign = {}
             self._missing = {}
             self._asis = {}
+            self._keep = {}
+            self._full = None
             self._length = {}
             self._sharp = set()
             self._variants = {}

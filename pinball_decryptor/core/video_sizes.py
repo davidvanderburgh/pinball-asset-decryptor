@@ -165,6 +165,13 @@ RISK = "A clip bigger than its slot has not been tested on this machine yet: it 
 UNTICK = "Untick Keep original size to convert it to the slot's size."
 
 
+def own_keeps(keeps, rels):
+    """``{rel: value}`` of *rels* in *keeps*, each with what :data:`KEEP_ALL` gives it: what a clip takes along when it
+    leaves for another project, whose own every-clip setting can differ."""
+    keeps = keeps if isinstance(keeps, dict) else {}
+    return {rel: keeps.get(rel, keeps.get(KEEP_ALL)) for rel in rels if rel in keeps or KEEP_ALL in keeps}
+
+
 def verdict(stock, mine, f, keep):
     """``(written (w, h), why)`` of a clip of *mine* for a slot of *stock*, with the slot's :class:`Facts` *f* and
     its Imported size *keep*; *why*: ``"fixed"`` (the slot can't change size), ``"off"``, ``"same"`` (written as

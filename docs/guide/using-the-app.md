@@ -603,7 +603,8 @@ Audio** it proposes words for every callout and speaks them.
 
 1. Extract the game. For the callouts, tick **Auto-name call-outs** too. If you
    did not, **Translate…** can listen to them for you.
-2. Press **Translate…**, pick the language and press **Translate**.
+2. Press **Translate…**, pick the language and press **Translate**. Each line
+   turns over as it is done, and the list follows until you scroll or click in it.
 3. Read the list. Type over any line you want to change.
 4. Press **Use lines** or **Speak callouts**, close the window, and build as usual.
 
@@ -849,10 +850,9 @@ Brothers, Barrels of Fun, American Pinball and Dutch Pinball machines.
 - **The charts move.** They draw in as you scroll to them, and change into the new
   numbers when you pick another game, time or player. They stay still if your
   computer is set to reduce motion.
-- **Your year in pinball.** **Show my year** adds up a year on all your machines:
-  games played, best scores, favorite shots, the machine you played most and your
-  best night. Pick a year or a player at the top. **Save as video** makes a short
-  video of it with sound. In January it opens with the year that just ended.
+- **Your year in pinball.** **Show my year** adds up games, best scores, favorite
+  shots, your top machine and best night, by year or player. **Save as video**
+  makes a short video of it with sound. In January it opens on the year just ended.
 
 ## Retheme Map tab
 

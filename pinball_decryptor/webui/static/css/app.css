@@ -1060,6 +1060,27 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .tr-words { width: 100%; height: 26px; padding: 0 6px; font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 4px; }
 .tr-words:hover:not(:disabled) { border-color: var(--line); }
 .tr-words:focus { border-color: var(--accent); outline: none; }
+.tr-words::placeholder { color: var(--ink-3); opacity: 1; }
+/* PAD-2557: a line turns over as it is done (core/flap.js, FLAP_MS): two halves of --dur-slow each, on the box's own letters */
+.tr-to { position: relative; }
+.tr-words.turning:not(:focus) { color: transparent; }
+.tr-words:focus + .tr-flap { display: none; }
+.tr-flap { position: absolute; left: 0; right: 0; top: 50%; height: 26px; margin-top: -13px; pointer-events: none; }
+.tr-flap > i { position: absolute; inset: 0; padding: 0 7px; overflow: hidden; font-style: normal; line-height: 26px; white-space: pre; background: var(--panel); will-change: transform; }
+.tr-flap > .was { color: var(--ink-3); }
+.tr-flap > .up { clip-path: inset(0 0 50% 0); }
+.tr-flap > .low { clip-path: inset(50% 0 0 0); }
+.tr-flap > .lands { clip-path: inset(calc(50% - 1px) 0 0 0); }      /* over the hinge, or a dark seam stays in the letters */
+.tr-flap > .up:not(.was) { animation: flap-show 1ms var(--flap) backwards; }      /* no speck of the new words before its turn */
+.tr-flap > .falls { animation: flap-fall var(--dur-slow) var(--ease-in) var(--flap) both; }
+.tr-flap > .lands { animation: flap-land var(--dur-slow) var(--ease-out) calc(var(--flap) + var(--dur-slow)) both; }
+.tr-flap::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--line-2); opacity: 0;
+  animation: flap-hinge calc(2 * var(--dur-slow)) linear var(--flap); }
+@keyframes flap-fall { from { transform: perspective(240px) rotateX(0); } 15% { background: var(--panel-2); } to { transform: perspective(240px) rotateX(-90deg); background: var(--panel-2); } }
+@keyframes flap-land { from { transform: perspective(240px) rotateX(90deg); background: var(--panel-2); } 70% { background: var(--panel-2); } to { transform: perspective(240px) rotateX(0); } }
+@keyframes flap-show { from { opacity: 0; } }
+@keyframes flap-hinge { 15%, 80% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tr-flap { display: none; } .tr-words.turning { color: inherit; } }
 .tr-warn { color: var(--warn); }
 .tr-ok { color: var(--ok); }
 .tr-dim { color: var(--muted); }

@@ -19,15 +19,15 @@ _DOTS = {"order": ("handicap", "difficulty", "coop", "idle", "access", "quiet"),
 
 #: runtime -> the rows' order, the hint lines, whether it lists the choices, and what it spells its own way
 LOOKS = {
-    "unity": {"order": _SPOOKY + ("music", "access"), "hint": _TWO, "numbered": True},
-    "proc": {"order": _SPOOKY + ("access", "music"), "hint": _TWO},
-    "godot": {"order": _SPOOKY + ("access", "music"), "hint": (_ONE,)},
+    "unity": {"order": _SPOOKY + ("music", "access", "captions"), "hint": _TWO, "numbered": True},
+    "proc": {"order": _SPOOKY + ("access", "captions", "music"), "hint": _TWO},
+    "godot": {"order": _SPOOKY + ("access", "captions", "music"), "hint": (_ONE,)},
     "freewpc": {"order": ("handicap", "difficulty", "coop", "saved", "comp", "idle", "quiet", "music", "practice",
-                          "access"),
+                          "access", "captions"),
                 "hint": (_ONE,), "choices": 7, "loud_practice": True, "plus_zero": True},
     # PAD-2450, PAD-2519: the file with the operator's values is on the game card, so writing the card again starts
     # them over. Pedretti's update goes on from a USB drive and leaves the file alone
-    "spike1": dict(_DOTS, until_card=True),
+    "spike1": dict(_DOTS, until_card=True, order=_DOTS["order"] + ("captions",)),
     # its inserts light in one color each, so there is no color row
     "cgc": dict(_DOTS, until_card=True, order=tuple(k for k in _DOTS["order"] if k != "access")),
     "pedretti": _DOTS,
@@ -48,7 +48,7 @@ def _signed(n, zero):
     return "%+d" % n if n or zero else "0"
 
 
-def _group(MJ, name, cfg, uses_saved, music, look):
+def _group(MJ, name, cfg, uses_saved, music, look, parts):
     if name in ("handicap", "difficulty"):
         rows = MJ.level_rows({name: cfg.get(name, "")})
         if name == "handicap":
@@ -64,6 +64,8 @@ def _group(MJ, name, cfg, uses_saved, music, look):
         return MJ.idle_rows(cfg)
     if name == "quiet":
         return MJ.quiet_rows(cfg)
+    if name == "captions":
+        return [] if parts is None else MJ.caption_rows(cfg, parts)
     if name == "practice":
         return [r if r["key"] == "practice" else dict(
             r, values=[v if v == "Off" else v + " s" for v in r["values"]],
@@ -82,17 +84,17 @@ def _group(MJ, name, cfg, uses_saved, music, look):
         for i in range(len(music))]
 
 
-def page(MJ, engine, cfg, uses_saved=False, music=()):
+def page(MJ, engine, cfg, uses_saved=False, music=(), parts=None):
     """``{"rows": [{key, group, heading, values, at}], "hint": [...], "choices": n}`` of a title whose title.cfg is
     *cfg*, on a machine nobody has changed yet; None for a runtime with no page. *choices*: 0 = the screen shows the
     row's value alone, n = a list of up to n choices about it. *dots*: a dot-matrix display. *more*: the runtime also
-    has the rows that come with the modes (Saved Progress, Music Mode)."""
+    has the rows that come with the modes (Saved Progress, Music Mode). *parts*: MJ.caption_parts of the title."""
     look = LOOKS.get(engine)
     if look is None:
         return None
     rows = []
     for name in look["order"]:
-        for r in _group(MJ, name, cfg, uses_saved, list(music), look):
+        for r in _group(MJ, name, cfg, uses_saved, list(music), look, parts):
             if r["key"] in look.get("without", ()):
                 continue
             values, at = list(r["values"]), r["values"].index(r["default"])

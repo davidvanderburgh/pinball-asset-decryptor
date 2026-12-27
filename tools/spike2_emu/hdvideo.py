@@ -1,15 +1,17 @@
 """hdvideo.py - the emulator's own bigger copies of a game's videos (PAD-2526).
 
-A Spike 2 machine plays a clip only at its slot's own size, so a 1080p or 4K
+A Stern machine plays a clip only at its slot's own size, so a 1080p or 4K
 copy never goes on a card. It lives in a store on this computer, named after
 the ORIGINAL clip's content, and the emulator shows it in place of the
-original: padvidhost.py decodes both in step, padglhost draws the bigger one
+original: the rig's video host (Spike 2's padvidhost.py, Spike 3's
+s3vidhost.py) decodes both in step, padglhost draws the bigger one
 (padvidhd.h). The game itself never knows.
 
-Shared by the app (core/hd_videos.py, which makes the copies), watch.sh and
-padvidhost.py, so it imports nothing outside the standard library.
+Shared by the app (core/hd_videos.py, which makes the copies), watch.sh,
+s3run.sh and both video hosts, so it imports nothing outside the standard
+library.
 
-    python hdvideo.py                     the setting, for watch.sh:
+    python hdvideo.py                     the setting, for a rig's launcher:
                                           "<size> <scale> <store>", or "0"
         --fb 1360x768                     the game's own screen size
         --conf PATH                       another settings file
@@ -24,7 +26,8 @@ CONF_NAME = "hdvideo.conf"
 #: bumped when a store made by older code must not be used
 REV = 1
 
-# ---- padvidhd.h, the frames: keep in step (tests/test_pad2526_hd_videos.py)
+# ---- padvidhd.h, the frames: keep in step (tests/test_pad2526_hd_videos.py).
+# SLOTS and what follows from it are Spike 2's; layout(16) is Spike 3's.
 MAGIC = 0x44485650
 VERSION = 1
 CHANNELS = 8
@@ -37,6 +40,24 @@ OFF_NAT = 16                                  # u32 nat[CHANNELS][SLOTS]
 OFF_HD = OFF_NAT + CHANNELS * SLOTS * 4       # u32 hd[CHANNELS][SLOTS]
 OFF_W = OFF_HD + CHANNELS * SLOTS * 4
 OFF_H = OFF_W + CHANNELS * SLOTS * 4
+
+
+class layout:
+    """Where things are in the shared frames of a rig whose ring has *slots*
+    slots a channel (padvid.h's PADVID_SLOTS, set by the rig's build)."""
+
+    def __init__(self, slots):
+        n = CHANNELS * slots * 4
+        self.slots = slots
+        self.nat, self.hd, self.w, self.h = (OFF_NAT + i * n for i in range(4))
+        self.total = HDR + CHANNELS * slots * SLOT_BYTES
+
+    def cell(self, table, c, slot):
+        return table + (c * self.slots + slot) * 4
+
+    def frame(self, c, slot):
+        return HDR + (c * self.slots + slot) * SLOT_BYTES
+
 
 _BLOCK = 1 << 16
 
@@ -224,7 +245,7 @@ def save(path, size, store):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write("# sharper videos in the Spike 2 emulator (hdvideo.py)\n"
+        f.write("# sharper videos in the emulator (hdvideo.py)\n"
                 "size=%d\nstore=%s\n" % (size if size in SIZES else 0, store))
     os.replace(tmp, path)
 

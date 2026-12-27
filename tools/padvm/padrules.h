@@ -123,10 +123,15 @@ struct pr_data {
 #define PR_CVD_RED_GREEN 1
 #define PR_CVD_BLUE_YELLOW 2
 
+#ifndef PR_PAGE_KEYS
+#define PR_PAGE_KEYS 9                  /* 11 on Stern Spike 1: captions and their place (PAD-2489) */
+#endif
 struct pr_page {                        /* the settings page's rows (padpage.h), from title.cfg */
-    uint8_t rows;                       /* PG_HANDICAP | PG_DIFFICULTY | PG_COOP | PG_IDLE_ROW | PG_CVD | PG_QUIET; 0 = no page */
-    int8_t start[9];                    /* what each row starts at: four handicaps, difficulty 0-4, co-op 0-2,
-                                         * inactivity pause 0-1, insert colors 0-2, quiet hours 0-1 */
+    uint8_t rows;                       /* PG_HANDICAP | PG_DIFFICULTY | PG_COOP | PG_IDLE_ROW | PG_CVD | PG_QUIET |
+                                         * PG_CAPTIONS | PG_CAPPLACE; 0 = no page */
+    int8_t start[PR_PAGE_KEYS];         /* what each row starts at: four handicaps, difficulty 0-4, co-op 0-2,
+                                         * inactivity pause 0-1, insert colors 0-2, quiet hours 0-1, captions 0-1,
+                                         * their place 0-1 */
     int16_t left, right;                /* the flipper buttons, by the machine's own numbers */
     uint32_t takes;                     /* bit i: mode i takes the levels (no use_handicap = no) */
 };

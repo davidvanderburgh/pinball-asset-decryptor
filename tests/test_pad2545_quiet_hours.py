@@ -107,8 +107,9 @@ def test_the_maker_is_offered_it_by_era():
 
 @pytest.mark.parametrize("engine", ["spike1", "cgc", "pedretti"])
 def test_the_page_picture_has_the_row_last(engine):
+    """Last but for Spike 1's captions (PAD-2489)."""
     order = MP.LOOKS[engine]["order"]
-    assert order[-1] == "quiet" and ("access" in order) == (engine != "cgc")
+    assert order[-2 if engine == "spike1" else -1] == "quiet" and ("access" in order) == (engine != "cgc")
 
 
 def test_the_hours_reach_the_machine_s_data():

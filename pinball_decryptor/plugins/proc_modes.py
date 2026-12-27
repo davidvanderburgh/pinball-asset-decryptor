@@ -270,13 +270,17 @@ def _join(M):
         part of the modes' library."""
         return not rules_title("dp", label) and either(label)
 
+    def only_captions(label):
+        """Whether the captions go on with no mode here and the other options do not (PAD-2489)."""
+        return rules_title("dp", label)
+
     def route(label):
         """How Write puts this title's modes on the machine (core/staged_modes.goes): Alice's update carries them,
         Lebowski's cannot and they go as a folder on the Multi-boot card."""
         return "update" if rules_title("dp", label) else "folder"
 
     M.rules_mk = _alice
-    for fn in (titles, label_for_name, label_for_card, label_for_extract, default_out, has_access, route):
+    for fn in (titles, label_for_name, label_for_card, label_for_extract, default_out, has_access, only_captions, route):
         setattr(M, fn.__name__, fn)
 
 

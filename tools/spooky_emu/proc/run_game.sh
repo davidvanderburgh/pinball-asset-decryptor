@@ -196,7 +196,9 @@ if [ "$AUDIO" = 1 ] && [ -S "$SPP_PULSE" ]; then
 elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=$PAD_BOX/audio.fifo SDL_DISKAUDIODELAY=0"
 else
-    AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
+    # no delay is named: the silent driver then keeps time as a sound card does (PAD-2489: a caption stays while its
+    # callout plays)
+    AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null"
     if [ -n "${SPK_CLIP:-}" ]; then      # PAD-2469: still muted, kept for a video of a replay
         . "$SPP_TOOLS/../clipsound.sh"
         clip_sound sdl "$SPP_RIG" "$SPP_USER" "$SPK_CLIP" || exit 1

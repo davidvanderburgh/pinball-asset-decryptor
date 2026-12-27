@@ -38,6 +38,8 @@ RULES_HOOKS = ("_Z33sys_game_do_ball_start_processingv=pad_ball_start",
                "_Z30sys_game_do_endball_processingv=pad_endball", "_Z27sys_tilt_do_tilt_processingv=pad_tilt",
                # PAD-2450: the display thread's own write to the panel, for the settings page
                "_ZL23sys_display_exec_threadPv:__libc_write=pad_panel_write")
+#: PAD-2489: a sound script starting a recording, by where it is in image.bin, for the captions (s1_captions.h)
+CAPTIONS_HOOK = "_ZL20sscr_execute_op_playP12sscr_state_s:_Z36sys_flash_memory_decode_location_pdiyRhRy=pad_decode_pdi"
 #: Ghostbusters LE's LED layer call takes a render callback of 3 arguments and no 5th (padrules_s1.h's S1_LED4)
 LED4 = "_Z19sys_led_layer_allocthjPFvP17led_render_data_sPK11led_layer_sxE"
 #: the game's own ball save with its seconds (WWE LE has only the no-argument one: no ball_save key there)
@@ -281,6 +283,8 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
         hooks.append(TRANSFER + "=pad_transfer")
     if rules:
         hooks.extend(RULES_HOOKS)
+        if "#define S1_CAPTIONS " in rules:
+            hooks.append(CAPTIONS_HOOK)
         if var.get("colour"):
             hooks.append("%s:%s=pad_led_data" % (LED_SENDER, LED_DATA))
         if var.get("quiet"):
@@ -439,10 +443,24 @@ def _custom_modes(card_path, game=None):
     return {"label": label, "folder": folder, "port": port, "rules": rules, "title": port.get("game", "")}
 
 
+def _what(cm):
+    """What the title's mode folder puts in the game program, for the log."""
+    modes = cm and any(fn.endswith(".mode") for fn in os.listdir(cm["folder"]))
+    return "Custom modes" if modes else "Play options"
+
+
+def sync_words(card_path, assets_dir, log=None):
+    """PAD-2489: the project's words for the captions, put in the title's mode folder when its title.cfg asks for them."""
+    from .. import mode_access, padrules_modes as RM
+    found = RM.project_modes("s1m", card_path)
+    if found:
+        mode_access.sync(found[1], log=log, project=assets_dir, title=(RM.maker("s1m"), found[0]))
+
+
 def plan(card_path, assets_dir):
     """What a Write of ``card_path`` with the project ``assets_dir`` does about video modes and (PAD-2162) the
     person's custom modes, checked before anything is copied: None when the project has neither, else
-    ``{"slug", "folder", "title", "modes"}`` (``modes``: the custom modes' label, or "").  Raises
+    ``{"slug", "folder", "title", "modes", "what"}`` (``modes``: the custom modes' label, or "").  Raises
     :class:`Spike1VideoModeError`, in words for the person, when this game cannot take them."""
     pm = project_mode(assets_dir)
     from .. import padrules_modes as RM
@@ -456,7 +474,7 @@ def plan(card_path, assets_dir):
         if pm is not None:
             raise Spike1VideoModeError("%s Move the video mode (%s) out of the project's modes folder to write the card "
                                        "without it." % (NO_DISPLAY, slug))
-        return {"slug": "", "folder": "", "title": spike1_early.KEY, "modes": cm["label"]}
+        return {"slug": "", "folder": "", "title": spike1_early.KEY, "modes": cm["label"], "what": _what(cm)}
     title = title_for(card_path, game_dir) or (cm or {}).get("title", "")
     if not title:
         raise Spike1VideoModeError(
@@ -470,7 +488,7 @@ def plan(card_path, assets_dir):
         variant(tmp)
     finally:
         os.remove(tmp)
-    return {"slug": slug, "folder": md, "title": title, "modes": cm["label"] if cm else ""}
+    return {"slug": slug, "folder": md, "title": title, "modes": cm["label"] if cm else "", "what": _what(cm)}
 
 
 def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None, source=None):
@@ -504,7 +522,12 @@ def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None, 
         with open(elf, "wb") as f:
             f.write(game)
         out = os.path.join(work, "vm")
-        build(md, doc, out, slug, title, game_elf=elf, log=log, chain=chain, rules=cm["rules"] if cm else None)
+        rules = cm["rules"] if cm else None
+        from . import spike1_early
+        if cm and title != spike1_early.KEY:            # PAD-2489: this copy's own sounds, a grown image.bin moved some
+            from . import spike1_captions
+            rules += spike1_captions.table_c(cm["folder"], card_path, log)
+        build(md, doc, out, slug, title, game_elf=elf, log=log, chain=chain, rules=rules)
         write_card(card_path, os.path.join(out, "game"), log=log)
     finally:
         shutil.rmtree(work, ignore_errors=True)

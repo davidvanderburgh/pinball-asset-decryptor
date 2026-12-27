@@ -240,12 +240,6 @@ def _mode_key(*keys):
     return probe
 
 
-def _mode_score_table(mfr):
-    """A high-score table of a custom mode's own in ordinary games (PAD-2491)."""
-    # parity: PAD-2491, JJP's runtime puts a table on the game's list in a challenge game only
-    return mfr.key != "jjp" and _mode_key("score_table")(mfr)
-
-
 def _mode_part(part, *keys):
     """A part of a mode (PAD-2505): Stern by the form's own gates, the rest by the mode file's *keys*. On Spike 3 the
     newest build of EVERY title must offer it, since each part is opened title by title, after an emulator run."""
@@ -429,7 +423,7 @@ CORE_ROWS = [
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Spike 2, PAD-2381 Spike 3, PAD-2502 Spike 1 + CGC
-    ("Sharper picture in the emulator", lambda m: _on(m, "spike2")),         # PAD-2526
+    ("Sharper picture in the emulator", lambda m: _on(m, "spike2", "spike3")),   # PAD-2526 Spike 2, PAD-2532 Spike 3
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
@@ -487,7 +481,7 @@ CORE_ROWS = [
     ("Boot menu shown on Select card", _multi_boot),                            # PAD-2483
     ("A multi-boot picked on Extract opens in Multi-boot", _multi_boot),        # PAD-2483
     # what a game gains
-    ("Captions", _plugin("plugins.stern.captions")),
+    ("Captions", _core("captions")),             # PAD-2337 Stern Spike 2, PAD-2399 Spike 3, PAD-2489 the other makers and Spike 1
     ("Co-op play", _title_key("coop")),
     ("Handicap", _title_key("handicap")),
     ("Competition", _title_key("competition")),
@@ -508,7 +502,7 @@ CORE_ROWS = [
     ("Quiet the game's music or sounds in a mode", _mode_part("own_sound", "game_sounds")),
     ("Picture or clip in a mode", _mode_key("picture", "video")),
     ("Clip at the end of a mode", _mode_key("video_end")),
-    ("High score table for your own modes", _mode_score_table),
+    ("High score table for your own modes", _mode_key("score_table")),
     ("Video mode from a custom mode", _mode_video_mode),
     # PAD-2505: opened title by title on Spike 3
     ("A mode's own sounds", _mode_part("own_sound", "sound_start")),
@@ -630,6 +624,9 @@ CANT = [
      "(PAD-2508)"),
     ("Place a mode's screen where you want it", {"CGC", "Pedretti", "Spike 1"},
      "their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507)"),
+    ("Captions", {"CGC", "Pedretti"},
+     "what PAD adds to those games draws nothing of its own on the display, so there is nowhere to put the words "
+     "(PAD-2489)"),
     ("Write a mode in code", {"CGC", "Pedretti", "Spike 1"},
      "PAD's mode runtime there follows a form and has nothing for code to call (PAD-2495)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
@@ -912,6 +909,7 @@ GATE = re.compile(
     r"""|['"](stern|spike[123]|a64)['"]\s*[!=]="""
     r"""|\bin\s*[(\[{][^)\]}]*['"](stern|spike[123]|a64)['"]"""
     r"""|\b[A-Z_]*LEFT_OUT\s*="""
+    r"""|^NO_MODES\s*=\s*\{"""                  # a maker's titles that can't take custom modes (PAD-2539)
     # a helper that asks the era (is_spike3(prof), project_is_spike3(p)) ...
     r"""|(?<!def )\b\w*is_spike[123]\w*\("""
     # ... or a flag holding the answer, tested in a condition (if spike3:, and not a64)

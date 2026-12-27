@@ -512,6 +512,7 @@ TITLE_KEYS = collections.OrderedDict([
     # PAD-2164: an Inactivity Pauses Timers row: Off / On, On by default (MODES.md "Inactivity pauses timers")
     ("idle_pause", "idle_pause"),
     ("quiet_hours", "quiet_hours"),               # PAD-2488
+    ("captions", "captions"),                     # PAD-2489
     # PAD-2138: colour-blind insert colours and spoken scores (MODES.md "Accessibility")
     ("colour_blind", "colour_blind"), ("spoken_scores", "spoken_scores"),
     # PAD-2136: the owner's photos, clips and text cards, a round of them in the game's attract
@@ -972,15 +973,15 @@ def speak_file(i):
 
 
 def access_on(mode_dir):
-    """Whether *mode_dir*'s title.cfg asks for the colour-blind colours, spoken scores or quiet hours (so a build with
-    no modes still goes)."""
+    """Whether *mode_dir*'s title.cfg asks for the colour-blind colours, spoken scores, quiet hours or captions (so a
+    build with no modes still goes)."""
     p = os.path.join(mode_dir, "title.cfg")
     if not os.path.isfile(p):
         return False
     with open(p, encoding="utf-8", errors="replace") as f:
         t = {k: v for _n, k, v in parse_cfg(f.read())}
     return bool(parse_colour_blind(t.get("colour_blind", ""))[1] or parse_spoken(t.get("spoken_scores", ""))[1]
-                or quiet_on(t))
+                or quiet_on(t) or captions_on(t))
 
 
 def access_rows(title_cfg):
@@ -1172,6 +1173,101 @@ def quiet_zoned(port):
     return (port or {}).get("game") in QUIET_ZONED
 
 
+# ---- PAD-2489: captions (Spike 2's, PAD-2337 and PAD-2410) --------------------------------------------------------
+# title.cfg `captions = on [<size>] [<place>] [<color>] [<background>]`, the words in any order, adds the Captions row,
+# Off by default, and a row for each part of the look the runtime can draw, starting at the word given. The callouts'
+# words are captions.cfg's, which the app writes from the project's transcripts. It needs no mode.
+CAPTIONS_CFG = "captions.cfg"
+CAPTIONS_NAMES = ("Off", "On")
+#: the row (every runtime, word for word): key, label, help without its "<default> by default."
+CAPTIONS_ROW = ("captions", "Captions", "Shows the words of each callout.")
+#: the look: part -> the row's key, label and help, the values as the machine shows them, the words title.cfg has for
+#: them, and which one a plain `on` means (core/accessibility.py CAPTION_LOOK: the same choices in the same order)
+CAPTION_PARTS = collections.OrderedDict([
+    ("size", ("capsize", "Caption Size", "How big the words are.",
+              ("Small", "Medium", "Large", "Extra Large"), ("small", "medium", "large", "extra_large"), 1)),
+    ("place", ("capplace", "Caption Place", "Where the words show.",
+               ("Bottom", "Top"), ("bottom", "top"), 0)),
+    ("color", ("capcolor", "Caption Color", "The color of the words.",
+               ("White", "Yellow", "Cyan", "Green"), ("white", "yellow", "cyan", "green"), 0)),
+    ("back", ("capback", "Caption Background", "What is behind the words.",
+              ("None", "See-through", "Solid"), ("outline", "see_through", "solid"), 1)),
+])
+
+
+def parse_captions(v):
+    """title.cfg `captions = off | on [look words]` -> (problem or None, None when off or {part: its choice's number})."""
+    w = (v or "").strip().lower().replace("-", "_").split()
+    if not w or w in (["off"], ["no"]):
+        return None, None
+    bad = "must be off, or on and then a size, place, color or background"
+    if w[0] not in ("on", "yes"):
+        return bad, None
+    look = {}
+    for x in w[1:]:
+        part = next((p for p, row in CAPTION_PARTS.items() if x in row[4]), None)
+        if part is None:
+            return bad, None
+        if part in look:
+            return "names its %s twice" % {"back": "background"}.get(part, part), None
+        look[part] = CAPTION_PARTS[part][4].index(x)
+    return None, {p: look.get(p, row[5]) for p, row in CAPTION_PARTS.items()}
+
+
+def captions_value(look):
+    """The title.cfg value of *look* ({part: its choice's number}); a part at its default is left out."""
+    return " ".join(["on"] + [row[4][look[p]] for p, row in CAPTION_PARTS.items() if look.get(p, row[5]) != row[5]])
+
+
+def captions_on(title_cfg):
+    """Whether title.cfg asks for the Captions row."""
+    bad, look = parse_captions(title_cfg.get("captions", ""))
+    return not bad and look is not None
+
+
+def caption_rows(title_cfg, parts=tuple(CAPTION_PARTS)):
+    """[{key, label, values, default, help}]: the Captions row (Off by default) and a row for each of *parts*, when
+    title.cfg asks for them."""
+    if not captions_on(title_cfg):
+        return []
+    look = parse_captions(title_cfg["captions"])[1]
+    d = CAPTIONS_NAMES[0]
+    rows = [{"key": CAPTIONS_ROW[0], "label": CAPTIONS_ROW[1], "values": list(CAPTIONS_NAMES), "default": d,
+             "help": stock_help(CAPTIONS_ROW[2], d)}]
+    for p, (key, label, help_, values, _words, _d) in CAPTION_PARTS.items():
+        if p in parts:
+            rows.append({"key": key, "label": label, "values": list(values), "default": values[look[p]],
+                         "help": stock_help(help_, values[look[p]])})
+    return rows
+
+
+#: the one rules engine host that shows captions: the callouts' words go by on its dots, in one size and color
+CAPTION_DOTS = ("place",)
+#: Alice Cooper's screen program writes our words in its own font, with nothing behind them
+CAPTION_TEXT = ("place", "color")
+
+
+def caption_parts(port):
+    """The parts of the look *port*'s game can draw, () for a game that shows the words one way, or None for a game with
+    no captions."""
+    port = port or {}
+    # parity: JJP's Avatar, Harry Potter and Sonic run no code of ours yet
+    if port.get("can_run_modes") is False:
+        return None
+    eng = port.get("engine") or ""
+    if eng == "padrules":
+        if port.get("maker") == "s1m":
+            # parity: Transformers has no dot display, so there is nothing to write the words on
+            return None if port.get("no_page") else CAPTION_DOTS
+        # parity: PAD's code draws nothing on a Chicago Gaming or Pedretti game's display
+        return () if port.get("host") == "aaiw" else None
+    if eng == "pinheck":
+        return ()
+    if port.get("screen") == "unity_player":
+        return CAPTION_TEXT
+    return tuple(CAPTION_PARTS)
+
+
 # ---- PAD-2137: online co-op counts (PAD-1479's mode-file lines) ----------------------------------------------------
 ONLINE_WHEN = ("start", "shot", "won", "end")
 ONLINE_COUNT_MAX = 23
@@ -1249,6 +1345,8 @@ def check_value(kind, v, port=None):
         return None if (v or "").strip().lower() in ("on", "off", "yes", "no", "") else "must be on or off"
     if kind == "quiet_hours":                     # PAD-2488
         return parse_quiet(v)[0]
+    if kind == "captions":                        # PAD-2489
+        return parse_captions(v)[0]
     if kind == "colour_blind":                      # PAD-2138
         return parse_colour_blind(v)[0]
     if kind == "spoken_scores":
@@ -1567,9 +1665,9 @@ def played_problems(fn, m, mode_dir=None):
     return out
 
 
-def game_type_problems(modes, any_game=False):
-    """PAD-1512: the attract menu shows MAX_GAME_TYPES game types, each line once. *any_game*: the platform keeps a score
-    table for a mode with no game_type too, of its best runs in any game (PAD-2491)."""
+def game_type_problems(modes):
+    """PAD-1512: the attract menu shows MAX_GAME_TYPES game types, each line once. A score table needs no
+    game_type: without one it keeps the best runs in any game (PAD-2491, JJP: PAD-2536)."""
     out, seen = [], {}
     gts = [m for m in modes if (m.get("game_type") or "").strip()]
     if len(gts) > MAX_GAME_TYPES:
@@ -1580,15 +1678,13 @@ def game_type_problems(modes, any_game=False):
         if k in seen:
             out.append("%s: game_type %s is %s's too (two menu lines would read the same)" % (m["file"], m["game_type"], seen[k]))
         seen.setdefault(k, m["file"])
-    # PAD-1992: a challenge game and its score table belong to a game type
+    # PAD-1992: a challenge game belongs to a game type
     for m in modes:
         gt = (m.get("game_type") or "").strip()
         if not gt and (m.get("game_over") or "").strip().lower() == "yes":
             out.append("%s: game_over without a game_type (only a game started as its game type ends with it)" % m["file"])
         st = (m.get("score_table") or "").strip()
         if st:
-            if not gt and not any_game:        # parity: PAD-2491, JJP's runtime posts a game type's games only
-                out.append("%s: score_table without a game_type (only a game started as its game type posts to it)" % m["file"])
             if st.isdigit() and not 0 <= int(st) <= 10:
                 out.append("%s: score_table %s: the table keeps 1 to 10 places" % (m["file"], st))
     return out
@@ -2079,7 +2175,7 @@ def folder_files(mode_dir):
     out = []
     for fn in sorted(os.listdir(mode_dir)):
         p = os.path.join(mode_dir, fn)
-        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG, BUTTONS_CFG, SEED_FILE, LIGHTS_FILE, SHOT_LAMPS_CFG) or media_kind(fn)
+        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG, BUTTONS_CFG, SEED_FILE, LIGHTS_FILE, SHOT_LAMPS_CFG, CAPTIONS_CFG) or media_kind(fn)
                                or (fn == CLIPS_CFG and os.path.isdir(os.path.join(mode_dir, CLIPS_DIR)))
                                or (fn == SOUNDS_CFG and os.path.isdir(os.path.join(mode_dir, SOUNDS_DIR)))):
             out.append((fn, p))

@@ -108,6 +108,7 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
               "groups": [{"title": g, "keys": list(ks)} for g, ks in BM.form_groups(port) if ks],
               "title_keys": list(BM.title_form(port)), "fields": self._bof_fields()}
         title_store.quiet_form(st, port)                    # PAD-2488
+        title_store.caption_form(st, port)                  # PAD-2489
         if self._bof_label:
             title = next((t for t in titles if t["label"] == self._bof_label), None)
             st["title"] = title
@@ -442,9 +443,9 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
         build goes on: the game then has no Spoken Scores row."""
         from ..plugins import mode_access as MA
         try:
-            return MA.sync(BM.title_dir(label), log=log)
+            return MA.sync(BM.title_dir(label), log=log, project=self.project(), title=(BM, label))
         except Exception as e:                              # noqa: BLE001 - the modes still go on the card
-            log("The spoken scores' words could not be made (%s)." % e)
+            log("The words for spoken scores and captions could not be made (%s)." % e)
             return 0
 
     def _bof_build_worker(self, label, out):

@@ -155,7 +155,8 @@ def test_another_games_picture_comes_with_its_numbers(tmp_path, monkeypatch):
     from tests.webui_harness import web_app
 
     def page(mid, title=None, span=None, within=None, player=None):
-        return {"left": 0, "title": title or "one", "titles": ["one", "two"], "span": span or "all", "player": player or "", "games": 0}
+        return {"left": 0, "title": title or "one", "titles": ["one", "two"], "span": span or "all", "player": player or "", "games": 0,
+                "own": False}
     monkeypatch.setattr(P, "page_state", page)
     monkeypatch.setattr(P, "picture", lambda title: {"of": title})
     with web_app(tmp_path / "a", mfr="stern") as w:

@@ -387,7 +387,7 @@ html.bp-760 .rl-look .rl-level { grid-column: 1 / -1; grid-row: 2; }
 .tw-no { font-weight: 700; }
 .tw-n { text-align: right; font-variant-numeric: tabular-nums; }
 .tw-bar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
-.tw-bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.tw-bar i { display: block; height: 100%; background: var(--accent); transition: width var(--dur-slow) var(--ease-out); }
 .tw-last li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .tw-name { overflow-wrap: anywhere; }
 .tw-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 4px 16px; }

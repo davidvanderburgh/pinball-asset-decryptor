@@ -2,12 +2,12 @@
 // what is left. Every number opens the list it counted (webui/list_pick.py). Python: webui/tabs/retheme.py.
 import { html, useState, useRef, useLayoutEffect, PageHead, Empty, Button, Note, Card, Icon, call, cx, openMenu, tip } from "../core/ui.js";
 import { useNs } from "../core/store.js";
-import { TabSkeleton } from "../core/skeleton.js";
+import { Bone, SHAPES } from "../core/skeleton.js";
 import { openDialog } from "../core/dialogs.js";
 
 export const css = true;
 
-const INTRO = "How much of the game this project has replaced, and what is left. Click a number to see those rows.";
+const INTRO = SHAPES.retheme.sub;
 const n = (v) => (v || 0).toLocaleString("en-US");
 const TIPS = {
   replaced: "Changed in this project, or already changed on the card it came from.",
@@ -92,12 +92,44 @@ function Grid({ first, rows, unused, lit, after = 0 }) {
     </tr>`; })}</tbody></table></div>`;
 }
 
+// The map while a project is counted for the first time (PAD-2582): the page itself, with bones only for the numbers and
+// the modes' names.  Python says what it is counting (s.counting); a kind the game turns out to have none of goes then.
+const Wait = ({ w = 22 }) => html`<span class="rt-wait"><${Bone} w=${w} /></span>`;
+const MODE_ROWS = 8;
+
+function WaitGrid({ first, rows }) {
+  return html`<div class="rt-scroll skel-sweep"><table class="rt-table">
+    <thead><tr><th>${first}</th><th class="rt-m"></th><th class="r"></th>
+      ${COLS.map(([k, label]) => html`<th class="r" key=${k}><span ...${tip(TIPS[k])}>${label}</span></th>`)}</tr></thead>
+    <tbody>${rows.map((r, i) => html`<tr key=${i}><th scope="row">${r || html`<${Wait} w=${90 + (i * 37) % 80} />`}</th>
+      <td class="rt-m"><span class="rt-meter"></span></td><td class="r rt-pct"><${Wait} w=${26} /></td>
+      ${COLS.map(([k]) => html`<td class="r" key=${k}><${Wait} /></td>`)}</tr>`)}</tbody></table></div>`;
+}
+
+function Counting({ s }) {
+  const c = s.counting;
+  return html`<div class="page rt-page" aria-busy="true">
+    <${PageHead} title="Retheme map" sub=${INTRO}>
+      <span class="muted small" role="status">Counting…</span>
+      ${c.reel ? html`<${Button} icon="video" disabled=${true}>Share reel…<//>` : null}
+      <${Button} icon="refresh" disabled=${true}>Count again<//>
+    <//>
+    <${Card}><div class="rt-hero skel-sweep"><span class="rt-big"><${Wait} w=${84} /></span>
+      <div class="rt-hero-r"><span class="rt-meter big"></span>
+        <div class="rt-facts">${COLS.map(([k, l]) => html`<span class="rt-fact" key=${k} ...${tip(TIPS[k])}><${Wait} /> <span class="muted">${l}</span></span>`)}</div></div></div>
+    <//>
+    <${Card} title="By kind" bodyCls="flush"><${WaitGrid} first="Kind" rows=${c.kinds} /><//>
+    ${c.modes ? html`<${Card} title="By mode" sub="An asset two modes use counts in both." bodyCls="flush">
+      <${WaitGrid} first="Mode" rows=${Array(MODE_ROWS).fill("")} /><//>` : null}
+  </div>`;
+}
+
 export default function Retheme() {
   const s = useNs("retheme");
   const lit = useLit(s);
   const label = Object.fromEntries((s.kinds || []).map((k) => [k.kind, k.label]));
   if (!s.all) {
-    if (s.busy) return html`<${TabSkeleton} ns="retheme" title="Retheme map" />`;
+    if (s.busy && s.counting) return html`<${Counting} s=${s} />`;
     return html`<div class="page"><${PageHead} title="Retheme map" sub=${INTRO} />
       ${s.error ? html`<${Note} kind="err">${s.error}<//>` : html`<${Empty} icon="list" title="No project open">Extract a card, or open a project, and its map shows here.<//>`}</div>`;
   }

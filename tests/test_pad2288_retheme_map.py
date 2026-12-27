@@ -3,6 +3,7 @@
 The promise tested most: a number on the map and the list it opens are the same assets.
 """
 
+import threading
 import hashlib
 import json
 import os
@@ -206,6 +207,9 @@ def test_every_maker_with_a_replace_tab_can_be_counted(project):
         offered = {k for k, on in ((RM.CLIPS, c.replace_video), (RM.PICTURES, c.replace_image),
                                    (RM.TEXT, c.replace_text)) if on}
         assert {k["kind"] for k in s["kinds"]} <= offered | {RM.CALLOUTS, RM.MUSIC, RM.SOUNDS}, m.key
+        # what the page lists before the count is done (PAD-2582)
+        assert {k["kind"] for k in s["kinds"]} <= set(RM.kinds_of(m)), m.key
+        assert (RM.CLIPS in RM.kinds_of(m)) == bool(c.replace_video), m.key
         assert s["all"]["total"] == sum(k["total"] for k in s["kinds"]), m.key
         seen += 1
     assert seen >= 5
@@ -255,6 +259,22 @@ def _open_map(w, folder):
 
 def _settled(w, ns, n):
     return _wait(w, lambda: not w.state(ns).get("scanning") and w.state(ns).get("pick") and _shown(w, ns) == n)
+
+
+def test_the_page_knows_what_it_counts_before_the_numbers_are_there(tmp_path, project, monkeypatch):
+    go, gather = threading.Event(), RM.gather
+    monkeypatch.setattr(RM, "gather", lambda *a, **k: (go.wait(20), gather(*a, **k))[1])
+    with web_app(tmp_path, mfr="stern", era="spike2") as w:
+        _set_project(w, project)
+        w.call("ui.select_tab", "retheme")
+        try:
+            assert _wait(w, lambda: w.state("retheme")["busy"])
+            st = w.state("retheme")
+            assert st["all"] is None
+            assert st["counting"] == {"kinds": [RM.LABELS[k] for k in RM.KINDS], "modes": True, "reel": True}
+        finally:
+            go.set()
+        assert _wait(w, lambda: w.state("retheme").get("all") and not w.state("retheme")["busy"])
 
 
 def test_every_number_opens_a_list_of_that_many_rows(tmp_path, project):

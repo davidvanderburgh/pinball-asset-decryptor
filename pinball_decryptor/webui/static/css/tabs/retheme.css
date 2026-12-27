@@ -46,3 +46,7 @@ html.still .rt-new, html.still .rt-table tr.rt-lit > *, html.still .rt-lit .rt-b
 .rt-n:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rt-needs svg { color: var(--warn); width: 13px; height: 13px; align-self: center; margin: -2px 0; }
 .rt-zero { color: var(--ink-3); }
+/* a number still being counted: a bone on a line as tall as the number's, so nothing moves when it lands (PAD-2582) */
+.rt-wait { display: inline-flex; align-items: center; vertical-align: top; height: 1lh; }
+.rt-wait::before { content: "\200b"; }
+.rt-big .rt-wait > .bone { height: 32px !important; }

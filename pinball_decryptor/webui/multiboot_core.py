@@ -4666,6 +4666,13 @@ def colour_profile_line(img, col):
         return ""
 
 
+def test_entry_words(be):
+    """The TEST CARD entry's title and subtitle as *be*'s builder writes them (mkmulticard and mks3multi
+    TEST_ENTRY_TITLE / _SUBTITLE): a menu that plays no sounds does not name them."""
+    return "TEST CARD", ("test pictures, videos, scenes and sounds" if be.test_sounds
+                         else "test pictures, videos and scenes")
+
+
 def write_preview_conf(form):
     """The images.conf the preview is drawn from, as text: the form's
     titles, subtitles, media names, default, countdown and theme.  The
@@ -4712,6 +4719,9 @@ def write_preview_conf(form):
                 m = row.members[mi]
                 title = (m.title or "").strip() or suggest_title(path, be.key)[0]
                 lines.append("image=%s|%s||||" % (dev, title))
+    # the TEST CARD entry, last, as the card carries it; the menu draws its picture itself (Simon, 2026-12-27)
+    if be.test_entry and getattr(form, "test_entry", False):
+        lines.append("image=testcard|%s|%s" % test_entry_words(be))
     lines += ["default=%d" % row_first_image(form, int(form.default)),
               "timeout=%d" % int(form.timeout),
               "heading=%s" % (form.heading or "").strip(),

@@ -1,0 +1,236 @@
+"""PAD-2579 emulator proof: the app's own Let a bot play it, on another maker's emulator.
+
+    python scripts/rig_pad2579.py <game of rig_pad2392.GAMES> <out dir> [--shots A,B,C] [--plays 20] [--skill average]
+                                  [--modes a,b] [--slot N] [--iso <file>] [--image <a Dutch Pinball disk image>]
+
+Serves the app from this tree on scratch settings with two Blocks modes: a can be finished (A, then B, then A), b needs C
+at a stage that never comes. The first press has to start the emulator by itself; the second finds that run. Writes
+<out>/<mode>.json (what the page showed) and says PASS or FAIL. Hidden and muted, on a rig slot of this ticket's own.
+"""
+import glob
+import importlib
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+
+os.environ.setdefault("PAD_WHO", "PAD-2579")
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import rig_pad2392 as R  # noqa: E402  (its games, its slot helpers)
+
+webui_shot, rig_scratch, say, arg = R.webui_shot, R.rig_scratch, R.say, R.arg
+WHAT = "a bot plays a Blocks mode"
+#: David's D: drive is failing and the usual images folder is a link into it: its backup is read instead
+if not os.environ.get("PAD_IMAGES"):
+    R.IMAGES = r"E:\D-drive backup 2026-12-23\Pinball\images"
+
+
+def safe(path):
+    """*path*, or the end of the script when it is really on the failing drive."""
+    if os.path.realpath(path).upper().startswith("D:"):
+        sys.exit("refused: %s is on D:, which is failing. Use the backup on E:." % path)
+    return path
+LIKELY = (r"(switch_)?left_?ramp(_?(made|exit|enter|entry|entrance|complete))?", r"(switch_)?right_?ramp(_?(made|exit|enter|entry|entrance|complete))?",
+          r".*ramp.*(made|exit|enter|entry|complete).*", r".*(left|right).*orbit.*", r".*orbit.*", r".*loop.*", r".*ramp.*",
+          r".*spinner.*", r".*target.*", r".*(left|right)_?inlane.*")
+
+
+def num(v):
+    return {"k": "num", "v": v}
+
+
+def program(name, last, a, b, c):
+    def is_(n):
+        return {"k": "cmp", "op": "=", "a": {"k": "var", "name": "stage"}, "b": num(n)}
+
+    def set_(n):
+        return {"op": "set", "var": "stage", "value": num(n)}
+
+    def score(n):
+        return {"op": "score", "points": num(n)}
+
+    def shot(which, *do):
+        return {"hat": {"kind": "shot", "shot": which, "when": "running"}, "do": list(do)}
+
+    def when(n, *do):
+        return {"op": "if", "cond": is_(n), "then": list(do)}
+
+    return {"format": 1, "name": name, "seconds": 60, "vars": [{"name": "stage", "reset": "mode"}], "timers": [], "scripts": [
+        {"hat": {"kind": "shot", "shot": a, "when": "idle"}, "do": [{"op": "start_mode"}]},
+        shot(a, when(0, set_(1), score(1000))),
+        shot(b, when(1, set_(2), score(2000))),
+        shot(c, when(last, score(5000), {"op": "end_mode", "won": True}))]}
+
+
+def main():
+    if len(sys.argv) < 3 or sys.argv[1] not in R.GAMES:
+        sys.exit(__doc__)
+    game, out = sys.argv[1], os.path.abspath(sys.argv[2])
+    maker, label, stock = R.GAMES[game]
+    label = arg("--label", label)
+    ns, plugin, core, env_name = R.MAKER[maker]
+    if maker == "jjp":
+        R.LOCK, R.DISTRO = "jjp_emu/jjplock.sh", "Ubuntu"
+    stock = safe(arg("--iso") or os.path.join(R.IMAGES, stock))
+    if arg("--image"):
+        safe(arg("--image"))
+    os.makedirs(out, exist_ok=True)
+    slot = arg("--slot")
+    if not slot:
+        m = re.search(r"slot=(\d+)", R.riglock("take", "--any", R.WHO, WHAT))
+        slot = m.group(1) if m else ""
+    if slot not in ("1", "2", "3", "4", "5"):
+        print("refused: no rig slot for", R.WHO)
+        return 2
+    say(game, "slot", slot)
+    done = threading.Event()
+
+    def keep():
+        while not done.wait(60):
+            if maker != "jjp":
+                R.riglock("use", slot, R.WHO, WHAT)
+    threading.Thread(target=keep, daemon=True).start()
+
+    scratch = rig_scratch.make("PAD-2579-rig-")
+    own = {env_name: os.path.join(scratch, "modes"), "PAD_SLOT": slot, "PAD_LABEL": R.WHO, "PAD_TICKET": "",
+           "PAD_HIDDEN": "1", "PAD_AUDIO": "0"}
+    os.environ.update(own)
+    if maker in ("ap", "dp"):
+        from pinball_decryptor.plugins import proc_modes
+        M = proc_modes.maker(plugin)
+    else:
+        M = importlib.import_module("pinball_decryptor.plugins." + plugin)
+    C = importlib.import_module("pinball_decryptor.webui." + core)
+
+    def rig(*cmd, whole=False):
+        cmd = list(cmd) if whole else ["wsl", "-d", R.DISTRO, "-u", "root", "--"] + list(cmd)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
+                           stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        return ((r.stdout or "") + (r.stderr or "")).strip()
+
+    found = glob.glob(os.path.join(R.REPO, "tools", "*", "**", "ports", label + ".json"), recursive=True)
+    port = json.load(open(found[0], encoding="utf-8")) if found else {}
+    names = list(port.get("switch_ids") or port.get("switches") or [])
+    picks = [n for n in arg("--shots").split(",") if n]
+    for pat in LIKELY:
+        picks += [n for n in names if n not in picks and re.fullmatch(pat, n, re.I)]
+    if len(picks) < 3:
+        print("name three with --shots:", names)
+        return 2
+    a, b, c = picks[:3]
+    say("shots:", a, b, c, "of", len(names))
+    folder = M.title_dir(label) if maker == "jjp" else M.title_dir(label, seed=False)
+    os.makedirs(folder, exist_ok=True)
+    for f in glob.glob(os.path.join(folder, "*.mode")):
+        os.remove(f)
+    progs = {"a": program("CAN DO", 2, a, b, a), "b": program("CANNOT", 3, a, b, c)}
+    for key, prog in progs.items():
+        stem, code = "bot_" + key, ("code = bot_%s\n" % key if maker == "jjp" else "")
+        text = "name = %s\ntitle = %s\nseconds = 60\npoints = 0\n%s" % (prog["name"], prog["name"], code)
+        with open(os.path.join(folder, stem + ".mode"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        with open(os.path.join(folder, stem + ".blocks.json"), "w", encoding="utf-8") as f:
+            json.dump(prog, f)
+        if maker == "jjp":                                  # saved as its editor does: with the C++ its blocks make
+            M.save_blocks(label, stem + ".mode", prog)
+
+    settings, launcher = os.path.join(scratch, "settings.json"), os.path.join(scratch, "launch.py")
+    with open(launcher, "w", encoding="utf-8") as f:
+        f.write(R.LAUNCHER % R.REPO)
+    with open(settings, "w", encoding="utf-8") as f:
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": maker}, f)
+    import site
+    proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=dict(
+        own, PYTHONPATH=site.getusersitepackages(), PAD_UI_NO_RIG=""))
+    api = webui_shot.api
+
+    def tab(name):
+        return webui_shot.state(url).get(name, {}) or {}
+
+    bad = 0
+
+    def check(what, ok, seen=""):
+        nonlocal bad
+        bad += not ok
+        print("%s  %s: %s  %s" % ("PASS" if ok else "FAIL", game, what, seen), flush=True)
+
+    def play(key):
+        api(url, "modes.%s_open" % ns, "bot_%s.mode" % key)
+        time.sleep(2)
+        first = tab("modes").get("bot") or {}
+        say(key, "bot:", first)
+        say(key, "press:", api(url, "modes.bot_start", int(arg("--plays", "20")), arg("--skill", "average")))
+        t0, last = time.time(), None
+        while time.time() - t0 < 2700:
+            s = webui_shot.state(url)
+            bot, e = s.get("modes", {}).get("bot") or {}, s.get("emulate_" + maker) or {}
+            now = (bot.get("state"), bot.get("n"), (bot.get("text") or "")[:260],
+                   "" if bot.get("state") == "playing" else [str(e.get(k))[:90] for k in ("up", "busy", "label", "hint", "note", "status", "error", "msg") if e.get(k)])
+            if now != last:
+                say(*now)
+                last = now
+            if bot.get("state") in ("done", "failed", "stopped"):
+                break
+            time.sleep(1)
+        with open(os.path.join(out, key + ".json"), "w", encoding="utf-8") as f:
+            json.dump(bot, f, indent=1)
+        return bot
+
+    try:
+        api(url, "ui.pick_manufacturer", maker)
+        api(url, "ui.set", "extract", "input", stock)
+        if maker == "dp":
+            api(url, "ui.set", "emulate_dp", "img", arg("--image"))
+        api(url, "ui.select_tab", "modes")
+        time.sleep(2)
+        if maker == "jjp":
+            for left in range(60, -1, -1):                  # the page has its game once the image was looked into
+                try:
+                    api(url, "modes.jjp_set_iso", stock)
+                    break
+                except Exception:                           # noqa: BLE001
+                    if not left:
+                        raise
+                    time.sleep(2)
+        time.sleep(2)
+        for key in arg("--modes", "a,b").split(","):
+            if maker == "jjp" and M.code_stale(label):
+                api(url, "modes.jjp_open", "bot_%s.mode" % key)
+                api(url, "modes.jjp_build_code")
+                t = time.time()
+                while M.code_stale(label) and time.time() - t < 300:
+                    time.sleep(1)
+                say("built" if not M.code_stale(label) else "NOT BUILT")
+            bot = play(key)
+            rep = bot.get("report") or {}
+            say(key, "report:", json.dumps(rep)[:1500])
+            won = rep.get("finished", rep.get("won"))
+            check("the bot played %s" % key, bot.get("state") == "done", bot.get("text"))
+            check("mode a can be finished" if key == "a" else "mode b never is",
+                  bool(won) if key == "a" else won == 0, won)
+    finally:
+        done.set()
+        say("log:", (tab("modes").get("log") or "")[-300:])
+        proc.terminate()
+        time.sleep(2)
+        for name in ("mode.log", "modebot.log"):            # the game's own log of the plays, and the helper's
+            got = rig("bash", "-c", "cat $(ls -t $(find /var/tmp /tmp /run -xdev -name %s -mmin -60 2>/dev/null) | head -1)" % name) \
+                if "--logs" in sys.argv else ""
+            if got:
+                open(os.path.join(out, name), "w", encoding="utf-8").write(got)
+        kind = {"kind": C.kind_of(stock)} if maker == "pb" else {}
+        say("stop", rig(*R.runtime(C.rig_cmd_root("stop.sh", **kind)), whole=True)[-160:])
+        if maker == "jjp":                                  # its lock goes by the slot in the environment
+            say(rig("env", "PAD_SLOT=" + slot, "bash", R.linux(R.REPO) + "/tools/" + R.LOCK, "release", R.WHO)[-200:])
+        else:
+            say(R.riglock("release", slot, R.WHO).strip()[-200:])
+    print("%s: %s" % (game, "ALL PASS" if not bad else "%d FAILED" % bad), flush=True)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

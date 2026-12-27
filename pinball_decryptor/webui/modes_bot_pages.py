@@ -4,6 +4,7 @@ and live runs; :class:`MakerPage` is every other maker's, whose Try it hands a r
 by the watch (modes_blockwatch.py)."""
 import copy
 import importlib
+import re
 import time
 
 from ..core import mode_bot as MB
@@ -37,6 +38,9 @@ class SternPage:
         t = self.tab
         slug, program = t._watch_open
         return (slug, program, t.project()) if slug and slug == t._code_slug and program is not None else None
+
+    def name(self, slug):
+        return None                             # its program has it
 
     def offered(self):
         return MB.offered(getattr(self.tab.window, "current_mfr", None))
@@ -127,6 +131,13 @@ class SternPage:
             emu.stop()
 
 
+#: a maker's switch names: the cabinet's, a flipper's, where a ball waits or is lost, and the ones with no name of their own
+NOT_A_SHOT = re.compile(
+    r"tilt|slam|coin|credit|dbv|bill|button|flipper|eos$|_eos_|trough|shooter|plunge|launch|outlane|drain|menu|volume|dummy"
+    r"|door|(^|_)topper|cabinet|interlock|placebo|(^|_)start(_|$)|action|^(up|down|enter|exit|escape|back|select)$"
+    r"|^(d?switch_?)?\d+$|^switch_\d+$|unused|spare", re.I)
+
+
 class MakerPage:
     def __init__(self, tab, page):
         self.tab, self.page = tab, page
@@ -145,6 +156,9 @@ class MakerPage:
             return None
         return st["open"], program, (self.page, st.get("label"))
 
+    def name(self, slug):
+        return next((m.get("name") for m in self._state().get("modes") or [] if m.get("file") == slug), None)
+
     def offered(self):
         if not MB.offered(getattr(self.tab.window, "current_mfr", None)) or self._emu() is None:
             return False
@@ -159,15 +173,21 @@ class MakerPage:
         st, where = self._state(), MAKERS[self.page][1]
         names = ((st.get("blocks") or {}).get("choices") or {}).get("shots") or []
         names = [n[0] if isinstance(n, (list, tuple)) else n for n in names]
+        program = (st.get("blocks") or {}).get("program") or {}
+        asked = {s["hat"].get("shot") for s in program.get("scripts") or [] if isinstance(s.get("hat"), dict)}
+
+        def aimed(n):                           # what a ball can roll into; what the mode itself waits for stays
+            return n in asked or not NOT_A_SHOT.search(n)
+        names = [n for n in names if aimed(n)]
         if where is None:
             return names
         port = importlib.import_module("..plugins.%s.custom_modes" % where, __package__).load_port(st.get("label")) or {}
         ids = port.get("switch_ids") or {}
-        return {n: [ids[n]] for n in list(names) + list(ids) if n in ids} or names
+        return {n: [ids[n]] for n in list(names) + list(ids) if n in ids and aimed(n)} or names
 
     def _run(self, job):
         run = self.tab._watch_other
-        return run if run is not None and (run["page"], run["label"]) == job["project"] else None
+        return run if run is not None and not run.get("over") and (run["page"], run["label"]) == job["project"] else None
 
     def has(self, job):
         run = self._run(job)
@@ -188,10 +208,10 @@ class MakerPage:
 
     def ready(self, bot, job):
         t, emu = self.tab, self._emu()
+        bot._bot_wait(job, lambda: not (getattr(emu, "_busy", False) or getattr(t, "_jjp_proc", None)), STOP_WAIT_S,
+                      "The emulator is still starting or stopping a game. Let the bot play once that is done.")
         if bot._bot_ui(lambda: self.has(job)):
             return
-        if bot._bot_ui(lambda: bool(getattr(emu, "_busy", False) or getattr(t, "_jjp_proc", None))):
-            raise MR.BotError("The emulator is still starting or stopping a game. Let the bot play once that is done.")
         bot._bot_ui(lambda: self._asked(emu, job))
         time.sleep(0 if bot._bot_popen else 3)
         if bot._bot_ui(lambda: self._asked(emu, job)):
@@ -261,6 +281,8 @@ class MakerPage:
     def give_back(self):
         t, emu = self.tab, self._emu()
         t._bot_fast = False
+        if t._watch_other is not None:
+            t._watch_other["over"] = True                   # still there for a moment, but nothing to play in
         if emu is not None and not getattr(emu, "_go_busy", False):
             emu._stop_async()
 

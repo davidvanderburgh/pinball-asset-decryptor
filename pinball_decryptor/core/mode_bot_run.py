@@ -148,7 +148,7 @@ class Hands:
     def begin(self, shots):
         while not self.ready:
             self.look()
-        self.tell("can " + json.dumps(list(shots)))
+        self.tell("can " + json.dumps(shots if isinstance(shots, dict) else list(shots)))
         while not self.told_can:
             self.look()
         self._tell_speed()
@@ -212,6 +212,8 @@ class Player:
             other = self.others.get(why[:-len(" is running")]) if why.endswith(" is running") else None
             if other:                                       # another of the maker's modes, started by a shot
                 self.h.tell("stop " + other)
+            if "ball" in why:                               # it drained just then: the next one is waited for
+                self.h.until(lambda: self.h.ball != "rest", 5.0, None)
             self.h.wait(1.0)
         raise BotError("The game did not start the mode%s" % (": " + why if why else "."))
 

@@ -93,7 +93,7 @@ class BotMixin:
                 shots.update({n: None for n in line["shots"] if n not in shots})
             else:
                 shots += [n for n in line["shots"] if n not in shots]
-        job = {"slug": slug, "name": program.get("name") or slug.upper(), "program": copy.deepcopy(program),
+        job = {"slug": slug, "name": program.get("name") or page.name(slug) or slug.upper(), "program": copy.deepcopy(program),
                "state": "getting", "text": "Getting the mode into the emulator...", "n": 0, "plays": plays,
                "skill": skill if skill in MB.SKILLS else MB.SKILL, "report": None, "shots": shots,
                "project": project, "page": page, "watch": bool(watch), "note": "", "stop": False, "tried": False}

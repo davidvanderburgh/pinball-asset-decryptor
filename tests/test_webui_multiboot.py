@@ -1898,6 +1898,12 @@ def test_the_preview_draws_the_settings_card_where_the_card_will(tmp_path, monke
         # the sketch the page shows until the selector has drawn counts it too
         sketch = w.run(panel._sketch, 0)
         assert [c["title"] for c in sketch["cards"]][-1] == "SETTINGS"
+        # ...and the TEST CARD entry, between the games and SETTINGS
+        w.run(lambda: panel._test_entry_var.set(True))
+        cards = w.run(panel._sketch, 0)["cards"]
+        assert [(c["i"], c["title"]) for c in cards][-2:] == [(2, "TEST CARD"), (3, "SETTINGS")]
+        assert cards[2]["sub"] == "test pictures, videos, scenes and sounds"
+        w.run(lambda: panel._test_entry_var.set(False))
         w.call("multiboot.menu_settings")
         w.call("ui.set", "multiboot", "settings_tile", False)
         w.call("multiboot.menu_ok")

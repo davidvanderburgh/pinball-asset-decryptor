@@ -7,7 +7,7 @@
 // as sentences, the other views open the rule they point at beside or under themselves.
 
 import { html, useEffect, useRef, useState, Button, tip, cx, openMenu } from "../core/ui.js";
-import { Script, Stack, HatBody, Dup, Pen, useEd, dropZone, hatTemplates, paletteHatLabel } from "./modes_blocks.js";
+import { Script, Stack, HatBody, Dup, Pen, Says, HAT_COMMENT, useEd, dropZone, hatTemplates, paletteHatLabel } from "./modes_blocks.js";
 import { paletteHelp } from "./modes_palette_help.js";   // PAD-2195: what each When block does, on hover
 import { lights, hatWords, countBlocks, ruleLines, storyOf, storyArrows, MOVABLE, BOX_WHEN, shotGrid, cellHat,
   timelineOf, LANES, sharedUses, withForm } from "./modes_views.js";
@@ -91,12 +91,13 @@ function addRuleMenu(e, ed, kinds, extra = {}) {
 // Each rule a card: WHEN what sets it off, THEN its blocks, written as sentences with a picker in each blank
 function RuleCard({ sc, si, n, ed }) {
   return html`<div class="rc-card" data-bk-path=${`scripts/${si}/hat`} ...${dropZone(ed)}>
+    <${Says} b=${sc.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} />
     <div class="rc-when">
       <div class="rc-hat bk-line"><${HatBody} h=${sc.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} /></div>
       <span class="rc-tools">
         <button type="button" class="bk-x" disabled=${si === 0} aria-label="Move this rule earlier" ...${tip(TIP.earlier)} onClick=${() => ed.moveScript(si, -1)}>↑</button>
         <button type="button" class="bk-x" disabled=${si === n - 1} aria-label="Move this rule later" ...${tip(TIP.later)} onClick=${() => ed.moveScript(si, 1)}>↓</button>
-        <${Pen} b=${sc.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} />
+        <${Pen} b=${sc.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} add=${HAT_COMMENT} />
         <${Dup} title="Duplicate this rule" onClick=${() => ed.duplicateScript(si)} />
         <button type="button" class="bk-x" aria-label="Take this rule out" ...${tip(TIP.drop)} onClick=${() => ed.removeScript(si)}>×</button>
       </span></div>

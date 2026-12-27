@@ -1113,10 +1113,14 @@ class WebMultibootPanel(_Base):
                   "sub": (r.subtitle or "").strip(),
                   "label": "IMAGE %d" % (i + 1)}
                  for i, r in enumerate(self._rows)]
+        # the TEST CARD entry, after the games, as write_preview_conf has it
+        if self._backend.test_entry and self._test_entry_var.get():
+            title, sub = mt.test_entry_words(self._backend)
+            cards.append({"i": n, "title": title, "sub": sub, "label": ""})
         # THE SETTINGS CARD where the selector will draw one (PAD-307): last,
         # and counted, because a fifth card turns the row into a carousel
         if self._settings_var.get() and (self._colour_profiles() or self.test_pictures()):
-            cards.append({"i": n, "title": "SETTINGS", "sub": "Color correction, test pictures",
+            cards.append({"i": len(cards), "title": "SETTINGS", "sub": "Color correction, test pictures",
                           "label": "", "settings": True})
         rows = n
         n = len(cards)

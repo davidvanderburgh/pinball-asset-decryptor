@@ -11,6 +11,7 @@ service are its), this tab shows them and asks it to save."""
 
 import os
 
+from ...core.one_look import one_look
 from .base import TabService, rpc
 
 
@@ -53,6 +54,7 @@ class AttractMenuTab(TabService):
         except Exception:                                   # noqa: BLE001 - no project yet
             return ""
 
+    @one_look()                                             # PAD-2581: the project's card and ports found once
     def publish(self):
         self._show_tips()
         po = self._po()

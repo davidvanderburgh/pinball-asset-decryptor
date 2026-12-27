@@ -52,6 +52,7 @@
 #include "log.h"
 #include "colour.h"
 #include "settings.h"
+#include "testpics.h"
 #include "gstclip.h"
 
 #define VERSION "3.3"           /* Simon (2026-12-03): 3.3 reads edition=pad|... */
@@ -654,6 +655,7 @@ struct media {
     char dir[CONF_STR];
     /* the SETTINGS tile's card (PAD-307), or -1: its panel shows the test card */
     int settings_card;
+    int testcard_card;            /* the TEST CARD ENTRY's card, or -1 */
 };
 
 static void media_path(const struct media *m, const char *name, char *out, int outlen)
@@ -689,6 +691,8 @@ static void media_load(struct media *m, const struct conf *c, const struct layou
     int i;
     char path[CONF_STR * 2 + 2], err[300];
     m->settings_card = c->settings_card;
+    m->testcard_card = -1;
+    for (i = 0; i < c->ncards; i++) if (conf_image_is_testcard(c, c->cards[i].image)) m->testcard_card = i;
     for (i = 0; i < c->ncards; i++) {
         const struct conf_image *im = conf_card_face(c, i);
         if (im->art[0]) {
@@ -936,6 +940,24 @@ static int media_tick(struct media *m, int n, double now, unsigned char *moved)
 
 /* ----------------------------------------------------------------- draw */
 
+/* THE TEST CARD ENTRY'S PICTURE (Simon, 2026-12-27: the multi-boot screen "shows nothing at
+ * all for the test card image ... I want the blank area replaced with something less
+ * boring").  Drawn once for the panel's size and kept: the menu redraws at every move. */
+static void testcard_picture(struct gfx *g, int x, int y, int w, int h)
+{
+    static unsigned char *px;
+    static int pw, ph;
+    if (w < 8 || h < 8) return;
+    if (!px || pw != w || ph != h) {
+        free(px);
+        px = malloc((size_t)w * (size_t)h * 4);
+        if (!px) return;
+        pw = w; ph = h;
+        testpics_tile(px, w * 4, w, h);
+    }
+    gfx_blit(g, x, y, px, w, h);
+}
+
 static void draw_panel(struct gfx *g, const struct layout *L, const struct media *m,
                        int i, int slot, int on)
 {
@@ -953,6 +975,10 @@ static void draw_panel(struct gfx *g, const struct layout *L, const struct media
         return;
     }
     pic = card_picture(m, i);
+    if (!pic && i == m->testcard_card) {
+        testcard_picture(g, px, py, pw, ph);
+        return;
+    }
     if (pic) gfx_blit(g, px + (pw - pic->w) / 2, py + (ph - pic->h) / 2, pic->rgba, pic->w, pic->h);
 }
 

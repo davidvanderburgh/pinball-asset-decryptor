@@ -571,7 +571,8 @@ def test_the_makers_that_have_it_are_the_ones_with_a_score_feed():
     finally:
         sys.path.pop(0)
     with open(os.path.join(ROOT, "docs", "guide", "parity.md"), encoding="utf-8") as f:
-        rows = {r.split("|")[1].strip(): r.split("|")[2:] for r in f if r.startswith("| ")}
+        rows = {r.split("|")[1].strip(): [c.strip() for c in r.split("|")[2:-1]] for r in f if r.startswith("| ")}
     assert dict(parity.CORE_ROWS)["League night"] is not None
-    on = [[c.strip() == "✓" for c in rows[k]] for k in ("League night", "Score feed")]
-    assert on[0] == on[1]
+    league, feed = ({p for p, c in zip(rows["Feature"], rows[k]) if c == "✓"} for k in ("League night", "Score feed"))
+    # PAD-2575: Spike 1's feed goes down a serial cable to the owner's own server, never to the app
+    assert league and league == feed - {"Spike 1"}

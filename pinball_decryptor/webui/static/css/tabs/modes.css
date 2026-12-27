@@ -389,6 +389,13 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 /* PAD-2404: the pen, lit when the block has a comment, and the box it opens */
 .bk-pen { display: inline-flex; align-items: center; justify-content: center; }
 .bk-pen.on, .bk-pen.on:hover:not(:disabled), .rc-card .bk-pen.on, .rc-card .bk-pen.on:hover:not(:disabled) { background: #fff; color: #1b1b1f; }
+/* PAD-2585: a When's comment on a line of its own above it */
+.bk-says { display: block; width: 100%; box-sizing: border-box; margin: 0 0 3px; padding: 4px 10px; border: 0; border-left: 3px solid #2f9a5b;
+  border-radius: 5px; background: #2f9a5b2e; color: var(--ink); font: 600 13px var(--sans); text-align: left; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bk-says:hover { background: #2f9a5b4d; }
+.bk-says:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.rc-card > .bk-says { margin: 0; border-radius: 0; }
 .bk-comment { width: 340px; padding: 10px; }
 .bk-comment textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 84px; }
 .bk-comment .row { margin-top: 8px; gap: 6px; align-items: center; }

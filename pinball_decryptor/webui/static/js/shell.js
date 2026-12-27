@@ -1373,7 +1373,7 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
   const mine = n.address === address;
   const off = on !== true || !mine || !!n.running;
   const careOff = off || !!n.care_busy;
-  const jjp = mfr === "jjp" || mfr === "cgc";   // no screen view, mode log or health
+  const jjp = mfr === "jjp" || mfr === "cgc";   // no screen view or mode log
   const records = mfr === "stern" || MACH_TRACE_MAKERS.includes(mfr);
   const cgc = mfr === "cgc";
   const token = encodeURIComponent(new URLSearchParams(location.search).get("t") || "");
@@ -1431,13 +1431,13 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
           <${Button} size="sm" icon="save" disabled=${careOff} title=${MACH.backupTip} onClick=${() => call("network.backup_settings")}>Back up…<//>
           <${Button} size="sm" icon="undo" disabled=${careOff} title=${MACH.restoreTip} onClick=${() => call("network.restore_settings")}>Restore…<//>
         </div>
-        ${jjp ? null : html`<span class="mach-h">Machine health</span>
+        ${!records ? null : html`<span class="mach-h">${mfr === "stern" ? "Machine health" : "Machine check"}</span>
         <div class="row wrap">
-          <${Button} size="sm" icon="wave" cls="mach-health-open" disabled=${!!n.running}
+          ${mfr !== "stern" ? null : html`<${Button} size="sm" icon="wave" cls="mach-health-open" disabled=${!!n.running}
             title="Watch the machine's switches, coils and boards live as the game plays. Nothing on the machine is changed."
-            onClick=${() => goMachine("health", address)}>Open Machine health<//>
+            onClick=${() => goMachine("health", address)}>Open Machine health<//>`}
           <${Button} size="sm" cls="mach-check-open" disabled=${!!n.running}
-            title="Looks over the games the machine recorded, its crashes and health numbers, and says whether each fault is most likely PAD's software, the game or the machine."
+            title="Looks over the games the machine recorded and its crashes, and says whether each fault is most likely PAD's software, the game or the machine."
             onClick=${() => goMachine("check", address)}>Check this machine<//>
         </div>`}
         <span class="mach-h">Restart</span>

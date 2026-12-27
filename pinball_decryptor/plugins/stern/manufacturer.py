@@ -923,6 +923,15 @@ class SternManufacturer(Manufacturer):
         from . import video_sizes
         return video_sizes.RISK
 
+    @property
+    def VIDEO_KEEP_WARNING(self):
+        """Spike 2: what the Keep original size tick warns of (plugins/stern/video_sizes.py)."""
+        # parity: the sizes and the black screen are Spike 2's; Spike 3 says its own risk (video_sizes.facts)
+        if self._era != "spike2":
+            return None
+        from . import video_sizes
+        return video_sizes.KEEP_WARNING
+
     def video_size_limit(self, assets_dir, rel, slot):
         """Spike 2: the i.MX6's VPU decodes H.264 up to 1920x1088.  Not
         *tested*: it showed right in the emulator, which has no VPU, but a

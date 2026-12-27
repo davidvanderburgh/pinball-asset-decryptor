@@ -209,7 +209,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
         # recorded picks whose file can't be reached right now, kept in the project (Simon, 2026-12-21)
         self._missing = {}
         self._asis = {}                  # rel -> per-clip as-is override
-        self._keep = {}                  # rel -> Imported size (Simon, 2026-11-21; core/video_sizes.py)
+        self._keep = {}                  # rel (or KEEP_ALL) -> Keep original size (Simon; core/video_sizes.py)
         self._ff_reset()
         self._sh_init()                  # PAD-2290: the clips ticked "Sharpen with AI"
         self._length = {}                # rel -> per-clip length choice
@@ -797,6 +797,8 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
             self._assign = {}
             self._missing = {}
             self._asis = {}
+            self._keep = {}
+            self._full = None
             self._length = {}
             self._sharp = set()
             self._variants = {}
@@ -984,11 +986,11 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
                     rel: v for rel, v in
                     (staged.get("video_length_slots") or {}).items()
                     if rel in self._by_rel and _length_ok(v)}
-                from ...core.video_sizes import KEEP_KEY, saved_keep
+                from ...core.video_sizes import KEEP_ALL, KEEP_KEY, saved_keep
                 self._keep = {
                     rel: saved_keep(v) for rel, v in
                     (staged.get(KEEP_KEY) or {}).items()
-                    if rel in self._by_rel}
+                    if rel in self._by_rel or rel == KEEP_ALL}
                 self._ff_load(staged)
                 self._sharp = {rel for rel in staged.get("video_sharpen") or ()
                                if rel in self._by_rel}
@@ -1515,7 +1517,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
 
     def _goes_asis(self, rel, path):
         """Whether *path* really goes on as it is: a clip bigger than its slot is converted all the same where that
-        is known to go wrong, unless its Imported size is ticked (PAD-2421, core/video_sizes.oversized_asis)."""
+        is known to go wrong, unless Keep original size is ticked (PAD-2421, core/video_sizes.oversized_asis)."""
         if not self._asis_for(rel):
             return False
         slot = self._by_rel.get(rel)
@@ -1524,7 +1526,8 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
             return True
         from ...core import video_sizes
         stock = self._stock_dims(slot)
-        return not (video_sizes.bigger(mine, stock) and not video_sizes.keeps_own(self._keep.get(rel)))
+        return not (video_sizes.bigger(mine, stock) and not video_sizes.keeps_own(
+            video_sizes.keep_of(self._keep, rel, False)))
 
     def _conv_key(self, rel, path):
         """MainWindow._video_conv_key, plus whether the slot's own clip has
@@ -1611,6 +1614,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
             return False
         self.log("Replace Video: %s: %s ← %s" % (who, rel, os.path.basename(path)), "info")
         self.on_image_set(n)
+        self._native_notice({rel: path})
         return True
 
     def _theme_clear(self, rels, n):
@@ -1750,7 +1754,8 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
         # orange: written smaller than your file (the screen never shows more, or the decoder can't play more)
         if mine and wri and (wri[0] < mine[0] - 1 or wri[1] < mine[1] - 1):
             out["rd"] = True
-        # Imported size: its tick, greyed with the reason where the slot can't change size
+        # Keep original size: its tick, greyed with the reason where the slot can't change size (and with no clip
+        # picked: Simon looked for it on a project with none, and it wasn't there)
         out["kr"] = bool(rep)
         keep = self._keep_for(slot.rel_path, f)
         out["k"] = video_sizes.keeps_own(keep) if not f.why and f.limit else None
@@ -1762,9 +1767,9 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
         return out
 
     @rpc
-    @undoable("the Imported size of %s")
+    @undoable("Keep original size for %s")
     def set_keep(self, rel, value):
-        """Simon (2026-11-21): a clip's Imported size, as the Images tab's - on, the clip keeps its own size (at
+        """Simon (2026-11-21): a clip's Keep original size, as the Images tab's - on, the clip keeps its own size (at
         most what the machine shows and plays); off, it is converted to the slot's size."""
         slot = self._by_rel.get(rel)
         if slot is None:
@@ -1772,20 +1777,181 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
         f = self._size_facts(slot)
         if f.why or not f.limit:
             return False
-        if value and not f.tested:
-            if not compat.messagebox.askyesno(
-                    "WARNING", f.risk + "\n\nKeep this clip's own size anyway?", icon="warning"):
-                return False
-        if bool(value) == bool(f.tested):
-            self._keep.pop(rel, None)                   # back to the machine's default
+        if value and not f.tested and self._keep_bigger([rel]) and not self._keep_warned(f.risk):
+            return False
+        from ...core import video_sizes
+        rest = {k: v for k, v in self._keep.items() if k != rel}
+        if bool(value) == bool(video_sizes.keep_of(rest, rel, f.tested)):
+            self._keep = rest                           # what every other clip does
         else:
             self._keep[rel] = bool(value)
-        self.log("Replace Video: %s - Imported size %s." % (rel, "on" if value else "off"), "info")
+        self.log("Replace Video: %s - Keep original size %s." % (rel, "on" if value else "off"), "info")
         self._save_staged()
         self._refresh_list()
         if rel == self._current:
             self._update_note(rel)
         return True
+
+    #: "do not show this again", app-wide (settings.json)
+    KEEP_WARN_PREF = "video_keep_size_warning_off"
+    NATIVE_PREF = "video_bigger_notice_off"
+
+    def _keep_files(self, rels):
+        """``(rel, file)`` of every replacement *rels* have, the themes' own too."""
+        picks = [self._assign]
+        if self._mfr_key() == "stern":                  # parity: only Stern cards have themes
+            from ...plugins.stern.scene_variants import MAX_SETS
+            picks += [self._theme_clips(n) for n in range(2, MAX_SETS + 1)]
+        for rel in rels:
+            for p in picks:
+                if p.get(rel):
+                    yield rel, p[rel]
+
+    def _keep_bigger(self, rels):
+        """Whether a replacement of *rels* is larger than native (Simon, 2026-12-27: "if the user clicks keep original
+        size but the replacement is the native size anyway - just accept it without any warning").  One whose size
+        can't be read counts as larger."""
+        from ...core import video_sizes
+        for rel, path in self._keep_files(rels):
+            slot = self._by_rel[rel]
+            try:
+                stock = (self._stock_dims(slot) or video_sizes.stock_size(self._scan_dir, rel, slot)
+                         or video_sizes._probe(slot.abs_path))
+                mine = self._dims_of(path) or video_sizes._probe(path)
+            except Exception:                           # noqa: BLE001
+                return True
+            if not stock or not mine or video_sizes.bigger(mine, stock):
+                return True
+        return False
+
+    @undoable("Keep original size for %s", "Keep original size for %d clips")
+    def _keep_say(self, rels, risk):
+        """Larger clips chosen while Keep original size is on: the same WARNING; No puts just these at native."""
+        rels = [r for r in rels if r in self._by_rel]
+        if not rels or self._keep_warned(risk):
+            return
+        self._keep.update(dict.fromkeys(rels, False))
+        self.log("Replace Video: Keep original size off for %s."
+                 % (rels[0] if len(rels) == 1 else "%d clips" % len(rels)), "info")
+        self._save_staged()
+        self._refresh_list()
+        if self._current in rels:
+            self._update_note(self._current)
+
+    def _keep_warned(self, risk):
+        """Simon (2026-12-27): "If a user checks keep original size pop a box up - Very clear" - and an "Option to
+        never show the warning again too".  -> go on?"""
+        if self._pref(self.KEEP_WARN_PREF, bool):
+            return True
+        text = getattr(self.mfr, "VIDEO_KEEP_WARNING", None) or (
+            risk + "\n\nPAD recommends videos no larger than the original clip.")
+        got, never = compat.ask_with_tick(
+            "warning", "WARNING", text + "\n\nContinue?",
+            [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}],
+            "Do not show this warning again", default="no")
+        if got != "yes":
+            return False                                # a No is never remembered: it would switch the tick off for good
+        if never:
+            self._remember_pref(self.KEEP_WARN_PREF, True)
+            self.set(size_warnings_off=True)
+        return True
+
+    def _keep_state(self):
+        """The Keep original size tick over the list: ``{"on", "why"}`` (*why*: it can't be used, and the reason)."""
+        from ...core import video_sizes
+        why = "Open a project with videos first." if not self._slots else ""
+        if self._slots:
+            if not any(f.limit and not f.why for f in map(self._size_facts, self._slots)):
+                why = "Not available: %s." % (self._size_facts(self._slots[0]).why
+                                              or "this machine's videos can't change size")
+        return {"on": self._keep.get(video_sizes.KEEP_ALL) is True, "why": why}
+
+    @rpc
+    @undoable("Keep original size")
+    def set_keep_all(self, value):
+        """Simon (2026-12-27): "keep original size needs putting back" - one tick for every clip, off by default.
+        Either way every clip follows it from here; one clip can still be set in its row."""
+        from ...core import video_sizes
+        if self._is_running() or self._keep_state()["why"]:
+            return False
+        if value:
+            facts = next(f for f in map(self._size_facts, self._slots) if f.limit and not f.why)
+            rels = [s.rel_path for s in self._slots]
+            if (not facts.tested and (self._keep_bigger(rels) or not any(self._keep_files(rels)))
+                    and not self._keep_warned(facts.risk)):
+                self.set(keep_all=self._keep_state())
+                return False
+            self._keep = {video_sizes.KEEP_ALL: True}
+        else:
+            self._keep = {rel: v for rel, v in self._keep.items() if v == video_sizes.KEEP_BEST}
+        self.log("Replace Video: Keep original size %s for every clip." % ("on" if value else "off"), "info")
+        self._save_staged()
+        self._probe_conv_async()
+        self._refresh_list()
+        if self._current:
+            self._update_note(self._current)
+        return True
+
+    @rpc
+    def size_warnings_on(self):
+        """Both size boxes show again."""
+        self._remember_pref(self.KEEP_WARN_PREF, False)
+        self._remember_pref(self.NATIVE_PREF, False)
+        self.set(size_warnings_off=False)
+        return True
+
+    def _native_notice(self, picks):
+        """Simon (2026-12-27): "If a user loads a video larger than the native resolution - warn them".  *picks*
+        ``{rel: file}`` just chosen: read off the loop, then one box for the lot."""
+        from ...core import video_sizes
+        ask = []
+        for rel, path in picks.items():
+            slot = self._by_rel.get(rel)
+            f = self._size_facts(slot) if slot is not None and path else None
+            if f is None or f.why or not f.limit:
+                continue
+            keep = self._keep_for(rel, f)
+            if not keep and not self._pref(self.NATIVE_PREF, bool):
+                ask.append((rel, path, slot, None))
+            elif keep is True and not f.tested and not self._pref(self.KEEP_WARN_PREF, bool):
+                ask.append((rel, path, slot, f.risk))
+        if not ask:
+            return
+        folder = self._scan_dir
+
+        def _work():
+            big, kept, risk = 0, [], None
+            for rel, path, slot, why in ask:
+                try:
+                    # the slot's own file is read where the scan has not come to it yet
+                    stock = video_sizes.stock_size(folder, rel, slot) or video_sizes._probe(slot.abs_path)
+                    if not video_sizes.bigger(video_sizes._probe(path), stock):
+                        continue
+                except Exception:                       # noqa: BLE001 - a file that can't be read is said elsewhere
+                    continue
+                if why is None:
+                    big += 1
+                else:
+                    kept.append(rel)
+                    risk = why
+            if big:
+                self.ctx.loop.post(self._native_say, big)
+            if kept:
+                self.ctx.loop.post(self._keep_say, kept, risk)
+        threading.Thread(target=_work, daemon=True, name="video-native").start()
+
+    def _native_say(self, n):
+        if self._pref(self.NATIVE_PREF, bool):
+            return
+        _got, never = compat.ask_with_tick(
+            "warning", "Larger than native",
+            "%s larger than native. PAD will automatically resize %s to native when writing the file to a playable "
+            "image (can be overridden)." % (("Your video is", "the video") if n == 1 else
+                                            ("%d of your videos are" % n, "them")),
+            [{"id": "ok", "label": "OK", "style": "primary"}], "Do not show this pop-up again")
+        if never:
+            self._remember_pref(self.NATIVE_PREF, True)
+            self.set(size_warnings_off=True)
 
     @rpc
     @undoable("the best size for %s", "the best size for %d clips")
@@ -2380,6 +2546,8 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
                             "shown": len(view)}
         values["color_offered"] = bool(total and self._per_file_colour())
         values["color_stock"] = self._color_stock
+        values["keep_all"] = self._keep_state()
+        values["size_warnings_off"] = bool(self._pref(self.KEEP_WARN_PREF, bool) or self._pref(self.NATIVE_PREF, bool))
         self.set(**values)
         # the rail's count beside "Video" (the designs' rail: "Video 1")
         try:
@@ -2709,6 +2877,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
                 return False
             self._m_publish()
         self._assign[rel] = path
+        self._native_notice({rel: path})
         self._offer_loop(rel, path)
         self._save_staged()
         note = vh.conversion_note(self._by_rel.get(rel), rel, path,
@@ -3107,6 +3276,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
                                           + fingerprint_note):
             return False
         self._assign.update(pairs)
+        self._native_notice(pairs)
         for rel in to_convert:
             self._asis[rel] = False
         self._save_staged()
@@ -4061,7 +4231,8 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipCutMixin, Cl
 
     def _sh_how(self, rel):
         slot = self._by_rel.get(rel)
-        return (self._length.get(rel), bool(self.video_trim_var.get()), self._keep.get(rel),
+        from ...core import video_sizes
+        return (self._length.get(rel), bool(self.video_trim_var.get()), video_sizes.keep_of(self._keep, rel, False),
                 # a clip still to be extracted has details but no size
                 bool(slot is not None and slot.info is not None
                      and slot.info.width))

@@ -267,6 +267,7 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   # mks1multi.py opens Spike 1 cards and puts the menu in their
                   # stock program (PAD-2514)
                   "pinball_decryptor/core/staged_changes.py",
+                  "pinball_decryptor/core/one_look.py",        # PAD-2581: staged_changes imports it
                   "pinball_decryptor/plugins/stern/spike1.py",
                   "pinball_decryptor/plugins/stern/spike1_boot.py",
                   "pinball_decryptor/plugins/stern/spike1_video_modes.py",

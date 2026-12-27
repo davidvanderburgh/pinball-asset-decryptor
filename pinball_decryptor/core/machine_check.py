@@ -17,6 +17,11 @@ the moments in them, as the record's own lines).
 
 The rules that need to know which switch follows which coil read the title's switch and coil names (the tables
 the emulator builds from the game's image); a title without them skips those rules and says so.
+
+PAD-2568: a Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American or Dutch Pinball machine is checked by the
+same rules. Its games are flight records made from its input trace (core/trace_record.py), which hold every switch,
+ball and mode but no coil, no board fault and no crash; the crashes come from the runtime's own pad_crash.log. A check
+such a machine keeps nothing for says why (:data:`NOT_KEPT`), never OK.
 """
 from __future__ import annotations
 
@@ -28,7 +33,7 @@ import time
 import zipfile
 from dataclasses import dataclass, field
 
-from . import flight_record as fr
+from . import flight_record as fr, trace_history, trace_record
 
 OURS, GAME, MACHINE = 'ours', 'game', 'machine'
 WHOSE_WORDS = {OURS: "PAD's software", GAME: 'The game', MACHINE: 'The machine'}
@@ -78,6 +83,27 @@ WIFI_DROPS = 3
 WITH_MODE_GAMES, WITHOUT_MODE_GAMES = 2, 2
 REFUSED_GAMES = 3                # a mode held back in this many games, and started in none
 
+#: PAD-2568: what a check says on a machine that keeps nothing for it. Stern's recorder keeps all of these
+NOT_KEPT = {
+    'hangs': "this machine doesn't note them",
+    'with-mode': "this machine's games don't say when one crashed",
+    'mode-cost': "this machine doesn't measure it",
+    'refused': "this machine's games don't say when a mode was held back",
+    'boards': "this machine doesn't note their faults",
+    'ejects': "this machine's games don't say when a coil fired",
+}
+#: the makers whose recording is fine enough to show a flicker of a few ms: Jersey Jack's looks every 2 ms. The others
+#: note a switch when the game's program gets to it, so what is a burst there may be the program catching up
+FINE_MAKERS = ('jjp',)
+#: these makers' game runs from a drive of its own; the system's ("/") is full from the factory and never written
+OWN_DRIVE = ('spooky', 'ap', 'dp')
+#: a small drive is judged by its share only: a maker's settings partition can be smaller than FULL_KB's worth of room
+SMALL_DRIVE_KB = 400 * 1024
+#: a Wi-Fi signal given in percent (nmcli) is weak from here down: about WEAK_DBM
+WEAK_PCT = 40
+#: PAD's own files, as a maker's crash log names them
+OUR_FILES = re.compile(r'\b(libjjpmodes|jjpmodes|padvm|padgd|padunity|padgate|padmodes|pad_modes|PadModes)', re.I)
+
 MOMENT_LINES = 8
 MOMENTS = 5
 
@@ -116,6 +142,8 @@ class Evidence:
     shift: int = 0                                     # seconds to add to the machine's clock for this PC's
     note: str = ''                                     # what could not be read, in words
     emulated: bool = False                             # from an emulator rig: its timings are not the machine's
+    maker: str = ''                                    # whose machine recorded it, '' for a Stern
+    crash_log: bool = False                            # another maker's crash log was read (it may hold no crash)
 
 
 @dataclass
@@ -173,9 +201,37 @@ def parse_crash(text):
     return out
 
 
+def parse_crash_log(text):
+    """The crashes of another maker's pad_crash.log (jjp_health.c, padvm_health.h) as :func:`parse_crash` gives them."""
+    out = []
+    for block in re.split(r'^(?=\[(?:crash|start)\] )', text, flags=re.M):
+        m = re.match(r'\[crash\] (\S+ \S+) .*?pid \d+: (.*?), up (\d+) s', block)
+        if not m:
+            continue
+        lines = [line.strip() for line in block.splitlines()[1:] if line.strip()]
+        why = lines[0] if lines and not lines[0].startswith(('last switch', 'afterwards')) else ''
+        sent = why.startswith('sent by another program')
+        on_purpose = why.startswith('the game stopped itself')
+        if OUR_FILES.search(why):
+            whose = "PAD's mode library"
+        elif sent or on_purpose or 'error in the game' in m.group(2) or re.search(r'\([^?)]', why):
+            whose = "the game's own code"
+        else:
+            whose = ''                                 # the log could not name the code
+        out.append({'number': 'log %d' % (len(out) + 1), 'when': m.group(1), 'whose': whose, 'text': block,
+                    'summary': '%s, %s after the game program started%s' % (
+                        m.group(2), _long(int(m.group(3))), ': ' + why if why else '')})
+    return out
+
+
+def _long(seconds):
+    return _plural(seconds, 'second') if seconds < 120 else _plural(seconds // 60, 'minute')
+
+
 def evidence_from_files(files, source='', names=None, shift=0):
     """:class:`Evidence` from ``{path under the card's root: bytes}`` (a logs zip's, or a rig's /dump)."""
     ev = Evidence(source=source, names=names or {}, shift=shift)
+    crash_log = ''
     for path in sorted(files):
         base = path.rsplit('/', 1)[-1]
         data = files[path]
@@ -190,10 +246,17 @@ def evidence_from_files(files, source='', names=None, shift=0):
         elif re.match(r'(.*/)?dump/pad_health(\.1)?$', path):
             ev.health = (data.decode('utf-8', 'replace').splitlines() + ev.health if path.endswith('.1')
                          else ev.health + data.decode('utf-8', 'replace').splitlines())
+        elif base in ('pad_crash.log', 'pad_crash.log.1'):       # another maker's; .1 is the older part
+            said = data.decode('utf-8', 'replace')
+            crash_log = said + '\n' + crash_log if base.endswith('.1') else crash_log + said
+            ev.crash_log = True
         elif path in ('report.txt', 'status.txt'):
             ev.report += data.decode('utf-8', 'replace')
     ev.games.sort(key=lambda g: (g.start, g.name))
     ev.crashes.sort(key=lambda c: int(c.get('number', '0')) if c.get('number', '').isdigit() else 0)
+    ev.crashes += parse_crash_log(crash_log)
+    ev.maker = next((m for m in (trace_record.maker_of(g.sessions[0]) for g in reversed(ev.games)) if m),
+                    'other' if ev.crash_log else '')
     return ev
 
 
@@ -208,7 +271,7 @@ def evidence_from_zip(path, names_for=None):
             if sum(i.file_size for i in z.infolist()) > ZIP_CAP:
                 raise CheckError('That zip is too big to be the logs PAD collects.')
             for n in z.namelist():
-                if re.search(r'(pad_history/|pad_crashes/|dump/pad_health|^report\.txt$)', n):
+                if re.search(r'(pad_history/|pad_crashes/|dump/pad_health|pad_crash\.log(\.1)?$|^report\.txt$)', n):
                     files[n] = z.read(n)
     except (OSError, zipfile.BadZipFile):
         raise CheckError('That is not a logs zip (Save the logs in Machine care makes one).') from None
@@ -236,6 +299,12 @@ def evidence_from_history(mid, names_for=None, status_text=''):
 
 
 def _with_names(ev, names_for):
+    if ev.maker:                                # its games bring their switches' names themselves
+        names = {}
+        for g in ev.games:
+            names.update(trace_record.names_of(g.sessions[0]))
+        ev.names = {'switch': names} if names else {}
+        return ev
     title = next((g.title for g in reversed(ev.games) if g.title), '')
     if names_for and title:
         try:
@@ -293,7 +362,16 @@ def evidence_from_machine(machine, mid, names_for=None, cap_mb=None, progress=No
         if mh.NAME.match(n):
             with open(os.path.join(folder, n), 'rb') as f:
                 files['dump/pad_history/' + n] = f.read()
-    raw = machine_screen._bytes_of(machine, FETCH, 120)
+    try:
+        kind = machine_care.kind(machine)
+    except Exception:                            # noqa: BLE001 - the games this computer holds say whose they are
+        kind = ''
+    stern = kind in ('', 'stern')                # parity: dispatch, each maker's own crash log and status
+    if not stern:
+        for path in trace_history.crash_files(machine, kind):
+            files[path.lstrip('/')] = machine_screen._bytes_of(
+                machine, 'cat %s 2>/dev/null' % machine_care._quote(path), 60) or b''
+    raw = machine_screen._bytes_of(machine, FETCH, 120) if stern else b''
     if raw:
         try:
             with tarfile.open(fileobj=io.BytesIO(raw)) as t:
@@ -303,11 +381,14 @@ def evidence_from_machine(machine, mid, names_for=None, cap_mb=None, progress=No
         except tarfile.TarError:
             pass
     try:
-        files['report.txt'] = machine_care._sh(machine, machine_care.REPORT, 90).encode('utf-8')
+        report = machine_care.REPORT if stern else machine_care.PROFILES[kind]['status']
+        files['report.txt'] = machine_care._sh(machine, report, 90).encode('utf-8')
     except Exception:                            # noqa: BLE001 - card space and Wi-Fi are then left out
         pass
     ev = evidence_from_files(files, source='the machine', shift=mh.state(mid).get('clock_shift') or 0)
     ev.note = note
+    if not stern:
+        ev.maker = kind
     return _with_names(ev, names_for)
 
 
@@ -334,6 +415,8 @@ def _when(ev, g):
 
 
 def _sw_name(ev, key):
+    if ev.maker:                                 # its switches have a number and no board
+        return ev.names.get('switch', {}).get(key) or trace_record.label_of(*key)
     name = fr._switch_name(ev.names, key[0], key[1])
     return name or 'the switch on %s, bit %d' % (fr.board(key[0]), key[1])
 
@@ -344,6 +427,8 @@ def _coil_name(ev, key):
 
 def _line(ev, e):
     """One record in words. Game marks are said plainly here (the recorder's own lines carry raw numbers)."""
+    if ev.maker and e.kind == fr.SWITCH:
+        return '%.3fs %s %s' % (e.ms / 1000, _sw_name(ev, (e.node, e.id)), 'closed' if e.a & 1 else 'opened')
     if e.kind != fr.MARK:
         return fr.describe(e, ev.names).strip()
     said = fr.MARKS.get(e.node, 'mark %d' % e.node)
@@ -371,7 +456,8 @@ def _moment(ev, g, ms, match=None, before=2000, after=2000):
     for se in g.sessions:
         for e in se.events:
             if ms - before <= e.ms <= ms + after and e.kind not in (fr.OUT, fr.REPLY, fr.SWMAP, fr.SWID, fr.STATS,
-                                                                     fr.SCORE, fr.CENSUS):
+                                                                     fr.SCORE, fr.CENSUS) \
+                    and not (ev.maker and e.kind == fr.SWSTATE):
                 if match is None or match(e):
                     lines.append(_line(ev, e))
     del s
@@ -486,6 +572,8 @@ def rule_crashes(ev):
             whose = 1 if "mode library" in whose_t else 2
         elif 'system library' in whose_t:
             whose = 4
+        elif ev.maker and not whose_t:
+            whose = -2                           # its crash log could not name the code
         else:
             whose = 3
         m = re.search(r'while the mode (.+?) ran', words)
@@ -522,8 +610,14 @@ def rule_crashes(ev):
             if mod_games:
                 means += (" PAD's modes were on in %d of these games, and PAD changes the game's code, so it could "
                           "still be ours: play a game with PAD's modes off to tell." % len(mod_games))
+            elif ev.maker:
+                means += (" PAD's modes run inside the game, so it could still be ours. Report it if it keeps "
+                          "happening.")
             where = CRASH_WHOSE.get(whose, "the game's own code")
-            out.append(Finding('crash-game', GAME, SERIOUS if n > 1 else LOOK, 'The game crashed in its own code',
+            title = 'The game crashed in its own code'
+            if whose == -2:
+                title, where = 'The game crashed', 'code its crash log could not name'
+            out.append(Finding('crash-game', GAME, SERIOUS if n > 1 else LOOK, title,
                                'The game crashed %s in %s%s.' % (_plural(n, 'time'), where, with_mode), means,
                                moments))
     return out
@@ -679,7 +773,22 @@ def _card_space(ev, samples):
                 full.append((b[1], int(b[2]), int(b[3])))
             elif len(b) >= 6 and b[0].startswith('/dev/') and b[3].isdigit() and b[1].isdigit():
                 full.append((b[5], int(b[3]), int(b[1])))
+        full = list(dict.fromkeys(full))
+        if ev.maker in OWN_DRIVE and any(m != '/' for m, _free, _size in full):
+            full = [f for f in full if f[0] != '/']
     return full
+
+
+def _nearly_full(ev, free, size):
+    if ev.maker and size <= SMALL_DRIVE_KB:
+        return size and free < size * FULL_SHARE
+    return size and (free < size * FULL_SHARE or free < FULL_KB)
+
+
+def _wifi_pct(ev):
+    """The Wi-Fi signal in percent, as another maker's machine gives it (nmcli), or None."""
+    m = re.search(r'^(?:nm )?yes:.*:\d+(?: MHz)?:(\d+)(?::[^:]*)?$', ev.report, re.M) if ev.maker else None
+    return int(m.group(1)) if m else None
 
 
 def _rssi(ev, samples):
@@ -707,11 +816,12 @@ def rule_machine_numbers(ev):
     full = _card_space(ev, samples)
     paused = [g for g in ev.games for se in g.sessions if se.stats.get(fr.STAT_HISTORY, (0, 0))[1] == 2]
     for mount, free, size in full:
-        if size and (free < size * FULL_SHARE or free < FULL_KB):
-            out.append(Finding('card-full', MACHINE, SERIOUS, 'The card is nearly full',
+        if _nearly_full(ev, free, size):
+            out.append(Finding('card-full', MACHINE, SERIOUS, 'The %s is nearly full' % ('drive' if ev.maker else 'card'),
                                '%s has %d MB free of %d MB.' % (mount, free // 1024, size // 1024),
-                               'The game may fail to save settings and scores. Free some space: wipe the game '
-                               'history, or remove what is not needed.', []))
+                               'The game may fail to save settings and scores. ' + (
+                                   'Remove what is not needed, such as old update files.' if ev.maker else
+                                   'Free some space: wipe the game history, or remove what is not needed.'), []))
     if paused and not any(f.rule == 'card-full' for f in out):
         out.append(Finding('card-full', MACHINE, LOOK, 'The card is nearly full',
                            'The machine paused its game history because the card was nearly full, in %s.' %
@@ -721,8 +831,11 @@ def rule_machine_numbers(ev):
                             paused[:MOMENTS]]))
     rssi = _rssi(ev, samples)
     drops = max([_num(s, 'drops') or 0 for s in samples] or [0])
-    if (rssi is not None and rssi <= WEAK_DBM) or drops >= WIFI_DROPS:
+    pct = _wifi_pct(ev)
+    if (rssi is not None and rssi <= WEAK_DBM) or drops >= WIFI_DROPS or (pct is not None and pct <= WEAK_PCT):
         bits = []
+        if rssi is None and pct is not None:
+            bits.append('The Wi-Fi signal is %d%% (weak).' % pct)
         if rssi is not None:
             bits.append('The Wi-Fi signal is %d dBm' % rssi + (' (weak).' if rssi <= WEAK_DBM else '.'))
         if drops:
@@ -829,6 +942,8 @@ def rule_switches(ev):
 def rule_chatter(ev):
     """A switch that flickers: bursts of very fast changes, many times in a game."""
     out = []
+    if ev.maker and ev.maker not in FINE_MAKERS:
+        return out
     per = collections.defaultdict(list)              # key -> [(game, ms of the first burst, bursts)]
     for g in ev.games:
         last = {}
@@ -851,6 +966,11 @@ def rule_chatter(ev):
     for key, hits in sorted(per.items()):
         name = _sw_name(ev, key)
         if re.search(r'spinner', name, re.I):
+            continue
+        # PAD-2568: Jersey Jack's recording shows the bare contacts, and a good flipper button's bounce for a few ms
+        # each press (11 of 34 games of a healthy Godfather); Stern's boards take the bounce out.  A switch with no name
+        # may be one of those buttons
+        if ev.maker and (key not in ev.names.get('switch', {}) or re.search(r'flipper', name, re.I)):
             continue
         total = sum(n for _g, _ms, n in hits)
         moments = [_moment(ev, g, ms, match=lambda e, key=key: e.kind == fr.SWITCH and (e.node, e.id) == key,
@@ -999,6 +1119,8 @@ def _no_games(ev):
 
 
 def _no_crash_news(ev):
+    if ev.maker:
+        return '' if ev.crash_log else "needs the machine's crash log"
     return '' if ev.crashes else _no_games(ev)
 
 
@@ -1039,16 +1161,24 @@ def _no_ejects(ev):
     return '' if any(g.played and g.runtime for g in _recorded(ev)) else "no games with PAD's modes on"
 
 
+def _no_flicker(ev):
+    if ev.maker and ev.maker not in FINE_MAKERS:
+        return "this machine's recording is too coarse to show it"
+    if ev.maker and ev.games and not ev.names.get('switch'):
+        return "the recorded games don't name the switches"
+    return _no_games(ev)
+
+
 def _numbers_read(ev):
     """``(read, not read)``: which of heat, card space and Wi-Fi *ev* has a number for."""
     samples, _ = _health_rows(ev)
-    have = (('heat', bool(_temps(samples))), ('card space', bool(_card_space(ev, samples))),
-            ('Wi-Fi', _rssi(ev, samples) is not None))
+    have = (('heat', bool(_temps(samples))), ('drive space' if ev.maker else 'card space', bool(_card_space(ev, samples))),
+            ('Wi-Fi', _rssi(ev, samples) is not None or _wifi_pct(ev) is not None))
     return [w for w, h in have if h], [w for w, h in have if not h]
 
 
 def _no_numbers(ev):
-    return '' if _numbers_read(ev)[0] else 'no health numbers'
+    return '' if _numbers_read(ev)[0] else "needs the machine's own report" if ev.maker else 'no health numbers'
 
 
 #: every check in the order it runs: its id, its name on the page, the rule, and why it can't run ('' when it can)
@@ -1060,7 +1190,7 @@ CHECKS = (
     ('refused', 'Modes that never start', rule_refused, _too_few_runtime_games),
     ('boards', 'Node boards', rule_board_faults, _no_games),
     ('switches', 'Dead or stuck switches', rule_switches, _too_few_switch_games),
-    ('chatter', 'Flickering switches', rule_chatter, _no_games),
+    ('chatter', 'Flickering switches', rule_chatter, _no_flicker),
     ('ejects', 'Ball trough', rule_ejects, _no_ejects),
     ('numbers', 'Heat, card space and Wi-Fi', rule_machine_numbers, _no_numbers),
 )
@@ -1068,9 +1198,27 @@ CHECKS = (
 LEVEL_WORDS = {SERIOUS: 'Needs fixing', LOOK: 'Worth a look', NOTE: 'A note'}
 
 
-def waiting():
-    """The page's rows before a check has run any of them."""
-    return [{'id': cid, 'label': label, 'state': 'wait', 'words': ''} for cid, label, _rule, _why in CHECKS]
+#: the names of the checks that say something else on another maker's machine
+MAKER_LABELS = {'boards': 'Circuit boards', 'numbers': 'Heat, drive space and Wi-Fi'}
+
+
+def offered(maker):
+    """Whether *maker*'s machines can be checked: the ones whose games PAD records."""
+    # parity: PAD's modes on a Chicago Gaming or Pedretti machine write nothing down about a game
+    return maker == 'stern' or trace_history.has(maker)
+
+
+def _checks(maker):
+    """:data:`CHECKS` as they go on *maker*'s machine ('' for a Stern)."""
+    if not maker:
+        return CHECKS
+    return [(cid, MAKER_LABELS.get(cid, label), rule, (lambda _ev, cid=cid: NOT_KEPT[cid]) if cid in NOT_KEPT else why)
+            for cid, label, rule, why in CHECKS]
+
+
+def waiting(maker=''):
+    """The page's rows before a check has run any of them. *maker*: whose machine it is, '' for a Stern."""
+    return [{'id': cid, 'label': label, 'state': 'wait', 'words': ''} for cid, label, _rule, _why in _checks(maker)]
 
 
 def _row(ev, cid, label, found, why):
@@ -1092,7 +1240,7 @@ def check(ev, each=None):
     """Every rule over *ev*: its findings, worst first (ours before the game's before the machine's at a level).
     *each* is called with a check's row as it finishes."""
     out = []
-    for cid, label, rule, why in CHECKS:
+    for cid, label, rule, why in _checks(ev.maker):
         found = rule(ev)
         out.extend(found)
         if each:
@@ -1114,7 +1262,9 @@ def games_line(ev):
     if not n:
         return 'There are no recorded games to check.'
     said = 'Checked %s' % _plural(n, 'recorded game')
-    if with_mods == n:
+    if ev.maker:
+        pass                                     # PAD's modes are what records there: every game has them
+    elif with_mods == n:
         said += ", all with PAD's modes on"
     elif with_mods:
         said += ", %d with PAD's modes on and %d without" % (with_mods, n - with_mods)
@@ -1128,6 +1278,8 @@ def games_line(ev):
 def skipped(ev):
     """What could not be checked, in words (``[]`` when everything was)."""
     out = []
+    if ev.maker:                                 # each check's row says it
+        return out
     if ev.games and not ev.names.get('switch'):
         out.append("Switches and coils are named by board and bit, and the ball-eject check is skipped: this "
                    "computer has no switch names for this game yet. Start it once on the emulator to get them.")

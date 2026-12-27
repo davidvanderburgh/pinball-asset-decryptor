@@ -29,6 +29,7 @@ import time
 
 from .. import __version__
 from ..core import session_log
+from ..plugins import mode_themes
 from . import compat
 from .finder import Finder
 from .i18n import LANGUAGES as _LANGUAGES, language as _language
@@ -561,8 +562,7 @@ class WebWindow:
             "Color Profile": ((g("replace_image") or g("replace_video"))
                               and not g("dmd_shades")),
             # Simon (2026-12-16): Themes shows where Scenes does (scene_variants)
-            # parity: only Stern cards have themes (Spike 2 and Spike 3)
-            "Themes": g("scenes") and not g("dmd_shades") and getattr(mfr, "key", "") == "stern",
+            "Themes": mode_themes.by_page(mfr) or (g("scenes") and mode_themes.offered(mfr)),
             "Retheme Map": g("replace_audio") or g("replace_video") or g("replace_image") or g("replace_text"),
             "Write": g("write"),
             "Mod Pack": g("modpack"),

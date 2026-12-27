@@ -14,10 +14,10 @@ import { pickTheme } from "./themefade.js";
 
 const MANAGE = "__manage";
 const PICK_TIP = "Which theme you are looking at and changing. Theme 1 is the project as it is. Each other theme "
-  + "starts the same as theme 1 and keeps only what you change while it is picked. The operator chooses the theme in "
-  + "the service menu (Themes), and it shows from the next power up.";
+  + "starts the same as theme 1 and keeps only what you change while it is picked. The theme is chosen on the machine: "
+  + "the Themes tab says how.";
 const SWITCH_TIP = "Themes: other versions of the game's pictures (a dark and a light Battle Select, say), each picture "
-  + "chosen and color profiled per theme. The operator picks one in the service menu. Off, none of it shows.";
+  + "chosen and color profiled per theme. One is picked on the machine. Off, none of it shows.";
 
 // the Advanced switch (Images tab): themes on for this project
 export function ThemesSwitch() {
@@ -49,6 +49,8 @@ export function SetPicker({ cls = "" }) {
 // changes theme 1
 const STRIP_NOTE = " Choose…, Clear and color profiles (the Color column and the Colors bar) work on this theme's "
   + "pictures (pictures in scenes only). Replace from folder, groups and Imported size still change theme 1.";
+const STRIP_NOTE_PAGE = " Choose… and Clear work on this theme's pictures. Replace from folder, groups, color profiles and "
+  + "Imported size still change theme 1.";
 // Simon (2026-12-16): the Video tab's - a theme's own clips
 const STRIP_CLIPS = " Choose… and Clear work on this theme's clips. Replace from folder, random clips, lengths and "
   + "color profiles still change theme 1.";
@@ -60,7 +62,7 @@ export function SetStrip({ what = "pictures" }) {
   return html`<div class="imgsets-strip"><${Note} kind="warn" action=${html`<${Button} size="sm"
       onClick=${() => pickTheme(1)}>Back to theme 1<//>`}>
     <b>Editing theme ${s.current}: ${name}.</b> The ${what} you choose now are for this theme only. Anything you
-    leave alone is the same as theme 1.${what === "clips" ? STRIP_CLIPS : STRIP_NOTE}<//></div>`;
+    leave alone is the same as theme 1.${what === "clips" ? STRIP_CLIPS : s.page ? STRIP_NOTE_PAGE : STRIP_NOTE}<//></div>`;
 }
 
 function ManageSets({ onClose }) {
@@ -75,13 +77,14 @@ function ManageSets({ onClose }) {
   return html`<${Modal} title="Themes" icon="images" onClose=${onClose}
       footer=${html`<${Button} kind="primary" onClick=${onClose}>Done<//>`}>
     <p class="small muted">Theme 1 is the project as it is. Each other theme starts the same as theme 1; while it is
-      picked, the pictures you choose are kept for it alone. The operator picks a theme in the game's service menu
-      (Image Set); it takes effect on the next power up. At most ${s.most || 8} themes.</p>
+      picked, the pictures you choose are kept for it alone. ${s.page
+        ? "The player picks one on the machine's settings page (both flippers held)."
+        : "The operator picks a theme in the game's service menu (Image Set); it takes effect on the next power up."} At most ${s.most || 8} themes.</p>
     ${s.why ? html`<${Note} kind="err">${s.why}<//>` : null}
     <${MoveList} class="imgsets-list">
       ${keyed(names, (n) => n).map(([n, key], i) => html`<div class="imgsets-row" key=${key}>
         <span class="imgsets-num mono">${i + 1}</span>
-        <${Field} sm value=${n} maxLength=${24} width=${220} title="Its name, as the service menu's help line shows it"
+        <${Field} sm value=${n} maxLength=${24} width=${220} title="Its name, as the machine shows it"
           onChange=${() => {}} onCommit=${(v) => { if (v.trim() && v.trim() !== n) call("imgsets.rename", i + 1, v.trim()); }} />
         ${i === 0 ? html`<span class="small muted">the project as it is</span>` : html`<span class="imgsets-acts">
           <${Button} size="sm" kind="ghost" icon="up" title="Move up" disabled=${i < 2}
@@ -97,7 +100,7 @@ function ManageSets({ onClose }) {
       <${Field} sm value=${fresh} placeholder=${`Theme ${names.length + 1}`} maxLength=${24} width=${220}
         disabled=${full} onChange=${setFresh} onCommit=${() => {}} />
       <${Button} size="sm" icon="plus" disabled=${full} onClick=${add}>Add a theme<//>
-      ${full ? html`<span class="small muted">That is the most the service menu can offer.</span>` : null}
+      ${full ? html`<span class="small muted">That is the most the machine can offer.</span>` : null}
     </div>
   <//>`;
 }

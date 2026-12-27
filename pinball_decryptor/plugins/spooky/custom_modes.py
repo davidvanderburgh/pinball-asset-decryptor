@@ -950,6 +950,13 @@ def sync_sounds(label, project, log=None, cancel=None):
     return MS.sync(project, title_dir(label, seed=False), log=log, cancel=cancel)
 
 
+def sync_themes(label, project, log=None, cancel=None):
+    """PAD-2497: the project's themes into *label*'s mode folder (the Write, before it packs the modes)."""
+    from .. import mode_themes as MT
+    return MT.sync("spooky", label, project, title_dir(label, seed=False), log=log, cancel=cancel,
+                   at=MT.spooky_at(project, load_port(label)))
+
+
 def has_access(label):
     """Whether *label*'s runtime has the color blind colors and spoken scores."""
     return mk().engine(load_port(label)) != "pinheck"      # parity: pinHeck draws its lamps and sounds on its own board

@@ -74,7 +74,8 @@ def install():
         return                  # the screen's process shows what the rules' process drew
     if not os.path.isdir(os.path.join(_HERE, "modes")) and not os.environ.get("PADMODES_PORT"):
         return
-    for what, hook in (("sounds", hook_sounds), ("captions", hook_captions), ("random clips", hook_clips)):      # before the game loads its own
+    for what, hook in (("sounds", hook_sounds), ("captions", hook_captions), ("random clips", hook_clips),
+                       ("themes", hook_themes)):      # before the game loads its own
         try:
             hook()
         except Exception:
@@ -88,6 +89,8 @@ def install():
             _state["feed"].step(self)
         r = orig(self, *a, **k)
         _trace_tick()
+        if THEME["due"]:
+            theme_tick()
         if _state["rt"] is None and not _state["failed"]:
             try:
                 _join(self)
@@ -626,13 +629,104 @@ def hook_clips():
     def next_frame(self, *a, **k):
         clips = getattr(self, "pad_clips", None)
         if clips and int(round(self.frame_pointer)) == 0:
-            try:
-                self._animation = clips[0][clips[1].pick()]
+            try:        # PAD-2497: a theme's clip goes before the random ones; it shows in place of the game's own
+                mine = pm.th_clip_on(self.path + self.anim_name)
+                self._animation = clips[0][0 if mine else clips[1].pick()]
             except Exception:
                 log("random clips: %s" % traceback.format_exc())
                 self.pad_clips = ()
         return nxt(self, *a, **k)
     cls.load_animation, cls.next_frame = load_animation, next_frame
+
+
+# PAD-2497: themes.  Every picture and clip of this game is a .cdmd file, and each frame of it comes through
+# Animation.get_frame.  So a theme changes them there: the frame is read from the theme's file instead, by its place in
+# the game's own (the game reverses and repeats frames by their addresses).  The frames the game keeps in memory are
+# read again when the theme changes, a few each pass.
+THEME = {"files": {}, "own": {}, "new": {}, "held": {}, "due": [], "get": None}
+THEME_BUDGET = 0.01             # seconds of a pass
+
+
+def _theme_file(pm, name):
+    """The file that the theme on now shows for the game's file *name*, or None."""
+    files = THEME["files"].get(name)
+    if files is None:
+        files = THEME["files"][name] = pm._th_of("pics", name) or pm._th_of("clips", name) or {}
+    return files.get(pm.TH["at"])
+
+
+def _theme_frame(anim, index, new):
+    """Frame *index* of the game's *anim* from the theme's file *new*, or None: the game's own shows."""
+    own, th = THEME["own"].get(anim.filename), THEME["new"].get(new)
+    if th is None:
+        try:
+            th = type(anim)()
+            th.keep_trailing_empty_frames = True
+            th.load(new)
+            if not th.frames or (th.width, th.height) != (anim.width, anim.height):
+                log("themes: %s is %sx%s, not the game's %sx%s; left out" % (
+                    os.path.basename(new), th.width, th.height, anim.width, anim.height))
+                th = False
+        except Exception:
+            log("themes: %s can't be read; the game's own shows: %s" % (new, traceback.format_exc()))
+            th = False
+        THEME["new"][new] = th
+    if not th:
+        return None
+    if own is None:
+        first = type(anim)().load(anim.filename)
+        own = THEME["own"][anim.filename] = dict((a, i) for i, a in enumerate(first.frame_addresses))
+    at = own.get(anim.frame_addresses[index])
+    return None if at is None else THEME["get"](th, min(at, len(th.frames) - 1), False)
+
+
+def hook_themes():
+    pm = _pm()
+    if not pm.load_themes(pm.MODE_DIR):
+        return
+    import weakref
+    import dp
+    cls = dp.Animation
+    get = cls.get_frame
+    keep = (get.__defaults__ or (False,))[0]
+    THEME["get"], held = get, THEME["held"]
+
+    def get_frame(self, index, store=keep, _file=None):
+        new = _theme_file(pm, self.filename) if self.filename else None
+        got = None
+        if new and self.frames[index] is None:
+            got = _theme_frame(self, index, new)
+            if got is not None and store:
+                self.frames[index] = got
+        if got is None:
+            got = get(self, index, store, _file)
+        if store and THEME["files"].get(self.filename) and id(self) not in held:
+            held[id(self)] = weakref.ref(self, lambda _r, i=id(self): held.pop(i, None))
+        return got
+    cls.get_frame = get_frame
+
+    def change(_t):
+        THEME["due"] = [(r, i) for r in list(held.values()) if r() is not None
+                        for i, f in enumerate(r().frames) if f is not None][::-1]
+    pm.th_apply = change
+
+
+def theme_tick():
+    """The kept frames still to change, for THEME_BUDGET of this pass."""
+    end = time.time() + THEME_BUDGET
+    while THEME["due"] and time.time() < end:
+        ref, i = THEME["due"].pop()
+        anim = ref()
+        if anim is None or i >= len(anim.frames):
+            continue
+        was, anim.frames[i] = anim.frames[i], None
+        try:
+            anim.get_frame(i, True)
+        except Exception:
+            anim.frames[i] = was
+            log("themes: %s stays as it is: %s" % (anim.filename, traceback.format_exc()))
+    if not THEME["due"]:
+        log("themes: the kept pictures are changed")
 
 
 def _text_fonts(want):

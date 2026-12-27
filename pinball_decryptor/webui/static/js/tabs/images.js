@@ -705,7 +705,8 @@ export default function ImagesTab() {
   }
   // themes (Simon: "every single image can be colour profiled", per theme): with theme 2 or up picked, the Colours bar
   // is on the theme's own key for the picture ("@<n>:<rel>", scene_variants.theme_key), so theme 1's is never touched
-  if (colorFile && themeNow > 1) {
+  // (PAD-2497: outside Stern a theme has no picture colors of its own, so the bar stays on theme 1's)
+  if (colorFile && themeNow > 1 && !sets.page) {
     const key = (r) => `@${themeNow}:${r}`;
     colorFile = { ...colorFile, rel: key(colorFile.rel), label: `${colorFile.label} (theme ${themeNow})`,
       more: (colorFile.more || []).map(key) };

@@ -216,7 +216,7 @@ def test_proc_bag_and_hook(tmp_path, monkeypatch):
     (mode / "clips").mkdir(parents=True)
     (mode / "clips" / "c1.mp4").write_bytes(b"1")
     (mode / "clips.cfg").write_text("assets/dmd/intro.mp4\tc1.mp4\n")
-    monkeypatch.setattr(P, "CLIPS", {"slots": [], "keys": {}, "hooked": False})
+    monkeypatch.setattr(P, "CLIPS", {"slots": [], "keys": {}, "paths": {}, "hooked": False})
     P.hook_clips(str(mode))
     am = AssetManager()
     am.loadIntoCache("intro", 1, "intro.mp4")

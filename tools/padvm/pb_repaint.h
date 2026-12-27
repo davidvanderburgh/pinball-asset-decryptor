@@ -55,9 +55,25 @@ static void rp_find(void)
     say("modes: a panel keeps moving on a still screen (the screen's own changed flag, at %d)", rp_flag);
 }
 
+/* PAD-2497: vidprog keeps every picture it has loaded, so another theme's need it started again: it ends itself once the
+ * settings page is closed on another theme, and the machine's init script (S11vidprog) starts it a second later. */
+static void th_tick(double now)
+{
+    static double at;
+    static int was;
+    if (!pth_on || now - at < 0.5) return;
+    at = now;
+    int t = pth_now();
+    if (!was) was = t;
+    if (t == was || (PM.sh && PM.sh->menu.on)) return;
+    say("themes: theme %d: the screen starts again with its pictures", t);
+    _exit(0);
+}
+
 /* from the game's own event poll, once each time round its loop */
 static void rp_tick(double now)
 {
+    th_tick(now);
     static int looked;
     if (!looked) { looked = 1; rp_find(); }
     if (!rp_list || !PM.on || !PM.sh) return;

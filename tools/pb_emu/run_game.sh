@@ -187,7 +187,16 @@ cd /opt/game || exit 1
 runuser -u $PB_USER -- env -i $ENVS ./pinprog >> $PB_RIG/pinprog.out 2>&1 &
 echo \$! > $PB_RIG/game.pid.ns
 sleep 1
-runuser -u $PB_USER -- env -i $ENVS ./vidprog >> $PB_RIG/vidprog.out 2>&1 &
+# The machine's S11vidprog starts the screen program again whenever it ends. Some games' pinprog does it here through
+# our stub; Predator's doesn't. So one that ended by itself (PAD-2497: another theme) comes back, unless pinprog was first.
+( while runuser -u $PB_USER -- env -i $ENVS ./vidprog >> $PB_RIG/vidprog.out 2>&1; do
+      sleep 3
+      for p in \$(pgrep -u $PB_USER -f '^(./vidprog|/.*/vidprog\.pad)\$'); do
+          tr '\0' '\n' < /proc/\$p/environ 2>/dev/null | grep -qx PB_MARK=$PB_RIG && exit 0
+      done
+      pgrep -u $PB_USER -f '^(./pinprog|/.*/pinprog\.pad)\$' >/dev/null || exit 0
+      echo "\$(date +%T) vidprog starts again" >> $PB_RIG/shell.log
+  done ) &
 wait
 EOF
 # Detached whole (setsid -f, stdin closed): a child of runuser dies with the

@@ -226,6 +226,7 @@ func _ready() -> void:
 	load_modes()
 	_clips_join()                                    # PAD-2135: random clips
 	_snd_join()                                      # PAD-2134: music modes and sounds
+	_themes_join()                                   # PAD-2497: themes
 	_lights_join()                                   # PAD-2358: light shows on the cabinet's lights
 	cp_boot()                                        # PAD-2131: a power on: the row Off
 	if OS.has_environment("PADMODES_PORT"):
@@ -277,6 +278,8 @@ func _ready() -> void:
 	elif qh_on:                           # PAD-2488: the Quiet Hours row alone
 		page_setup()
 	elif cc_on:                           # PAD-2489: the Captions rows alone
+		page_setup()
+	elif th_rows_on():                    # PAD-2497: the Theme row alone
 		page_setup()
 	elif ac_any() or not settings.is_empty():     # PAD-2138: the accessibility rows alone; PAD-2367: the modes' own rows
 		page_setup()
@@ -1910,6 +1913,8 @@ func _process(delta: float) -> void:
 		ls.tick()           # PAD-2358
 	if not clip_players.is_empty():
 		_clip_tick()        # PAD-2358
+	if not th_due.is_empty() or not th_wait.is_empty():
+		_th_tick()          # PAD-2497
 	if not end_clip.is_empty():
 		_end_clip_tick()    # PAD-2492
 	if ip_on:
@@ -2237,6 +2242,8 @@ func save_levels() -> String:
 	for r in settings:
 		text += "set.%s = %d\n" % [r["id"], r["idx"]]      # PAD-2367
 	text += snd_settings_text()      # PAD-2134
+	if th_rows_on():
+		text += "theme = %d\n" % th      # PAD-2497
 	text += ac_settings_text()      # PAD-2138
 	if sv_on:
 		text += "saved_progress = %s\n" % SV_KEYS[sv]      # PAD-2133
@@ -2856,6 +2863,8 @@ func page_rows() -> Array:
 		rows.append(["Practice Auto Quit", pr_secs(PR_QUITS), maxi(0, PR_QUITS.find(pr_quit)), -7])
 	rows += set_rows()      # PAD-2367
 	rows += ac_rows()      # PAD-2138
+	if th_rows_on():
+		rows.append(["Theme", th_names.duplicate(), th - 1, TH_ID])      # PAD-2497
 	return rows + snd_rows()      # PAD-2134
 
 
@@ -2870,6 +2879,8 @@ func page_put(row: Array, i: int) -> void:
 		qh = i
 	elif row[3] <= CC_ID and row[3] > CC_ID - 5:      # PAD-2489: likewise
 		cc_put(CC_ID - row[3], i)
+	elif row[3] == TH_ID:      # PAD-2497: likewise
+		th_put(i + 1)
 	elif row[3] == -4 or row[3] <= -10:      # PAD-2134: MUSIC MODE, LOUDNESS
 		snd_put(row, i)
 	elif row[3] >= 0:
@@ -3040,7 +3051,8 @@ func page_close(why: String) -> void:
 		(", inactivity pauses timers " + IP_NAMES[ip]) if ip_on else "") + (      # PAD-2164
 		(", quiet hours " + QH_NAMES[qh]) if qh_on else "") + (      # PAD-2488
 		(", captions " + QH_NAMES[cc]) if cc_on else "") + (      # PAD-2489
-		(", music mode %d (%s)" % [snd_mode, snd["names"][snd_mode - 1]]) if snd_rows_on() else ""))
+		(", music mode %d (%s)" % [snd_mode, snd["names"][snd_mode - 1]]) if snd_rows_on() else "") + (
+		(", theme %d (%s)" % [th, th_names[th - 1]]) if th_rows_on() else ""))      # PAD-2497
 	if page_flippers_were:
 		_Flippers.enable()
 	page_flippers_were = false
@@ -7268,10 +7280,22 @@ func _clips_join() -> void:
 			s["name"] = ""                           # two clips of that name: by the path's end only
 	plog("random clips: %d clip(s) play one of several (%s)" % [clip_slots.size(), p])
 	if not clip_slots.is_empty():
+		_clips_hook()
+
+
+var clips_hooked := false
+
+
+func _clips_hook() -> void:
+	if not clips_hooked:
+		clips_hooked = true
 		get_tree().node_added.connect(_clip_node if host == "gdtoons" else _clip_live)
 
 
 func _clip_pick(path: String) -> String:
+	var mine := _th_clip(path)      # PAD-2497: the theme's own clip goes before the random ones
+	if mine != "":
+		return mine
 	var low := path.to_lower()
 	for s in clip_slots:
 		if not (path.ends_with(s["tail"]) or (s["name"] != "" and low.get_file() == s["name"])):
@@ -7291,6 +7315,8 @@ func _clip_pick(path: String) -> String:
 
 
 func _clip_has(path: String) -> bool:
+	if _th_names_clip(path):
+		return true
 	var low := path.to_lower()
 	for s in clip_slots:
 		if path.ends_with(s["tail"]) or (s["name"] != "" and low.get_file() == s["name"]):
@@ -7334,7 +7360,7 @@ func _clip_tick() -> void:
 		var again: bool = at >= 0.0 and at + 0.5 < float(n.get_meta("pad_clip_at", 0.0)) and not n.loop
 		if at >= 0.0:
 			n.set_meta("pad_clip_at", at)
-		if st == n.get_meta("pad_clip_seen", null) and not again:
+		if n.has_meta("pad_clip_seen") and st == n.get_meta("pad_clip_seen") and not again:
 			continue
 		n.set_meta("pad_clip_seen", st)
 		if not st is VideoStreamTheora or st.file == "":
@@ -7368,6 +7394,222 @@ func _clip_set(n: VideoStreamPlayer) -> void:
 func _clip_again(n: VideoStreamPlayer) -> void:
 	if is_instance_valid(n) and n.is_inside_tree() and not n.is_visible_in_tree():
 		_clip_set(n)
+
+
+# ---------------------------------------------------------------------------------------------------- themes (PAD-2497)
+# modes/themes.cfg and modes/themes/ (pinball_decryptor/plugins/mode_themes.py writes them): a second look for the
+# game, picked on the settings page's Theme row and shown at once.  Theme 1 is the game as it was written.
+#   Pictures: the game's own texture, wherever it is drawn, gets the theme's picture (RenderingServer.texture_replace on
+#   the cached resource's RID); the same size, so nothing in the game moves.  Back to theme 1: the picture is read from
+#   the pack again.  Done a few a frame, so a big theme never holds the game up.  The first TH_HOLD bytes of them stay
+#   loaded; the rest are changed when the game itself loads them (looked for a few hundred a frame).
+#   Clips: _clip_pick asks here first.  Look: a shader on every VideoStreamPlayer.  Music: MUSIC MODE is set with the
+#   theme, and the operator may change it after.
+const TH_ID := -100
+const TH_BUDGET_US := 6000      # a frame's time for changing pictures
+const TH_HOLD := 128 << 20      # bytes of pictures kept loaded for a theme
+const TH_LOOK := 300      # pictures looked up a frame, past those
+var th_names := []
+var th := 1
+var th_pics := {}      # theme -> {res path: file}
+var th_clips := {}     # theme -> [[path end, file name, file]]
+var th_music := {}     # theme -> music mode
+var th_looks := {}     # theme -> ShaderMaterial
+var th_held := {}      # res path -> [the game's texture (a WeakRef past TH_HOLD), file on it now]
+var th_hold := 0       # bytes held so far
+var th_due := []       # res paths still to change
+var th_wait := []      # res paths changed when the game loads them
+var th_at := 0
+var th_bad := 0
+var th_t0 := 0
+
+
+func _themes_join() -> void:
+	var p := dir.path_join("themes.cfg")
+	if not FileAccess.file_exists(p):
+		return
+	for raw in FileAccess.get_file_as_string(p).split("\n"):
+		var c := raw.strip_edges(false, true).split("\t")
+		if c.size() < 3 or c[0].begins_with("#"):
+			continue
+		if c[0] == "names":
+			th_names = Array(c[2].split("|"))
+			continue
+		var t := c[1].to_int()
+		if c[0] == "music":
+			th_music[t] = c[2].to_int()
+			continue
+		var f := dir.path_join("themes").path_join(c[c.size() - 1])
+		if "/" in c[c.size() - 1] or not FileAccess.file_exists(f):
+			plog("themes: %s is missing; left out" % f)
+		elif c[0] == "look":
+			var sh := Shader.new()
+			sh.code = FileAccess.get_file_as_string(f)
+			var mat := ShaderMaterial.new()
+			mat.shader = sh
+			th_looks[t] = mat
+		elif c[0] == "picture" and c.size() == 4:
+			if not th_pics.has(t):
+				th_pics[t] = {}
+			th_pics[t]["res://" + c[2].trim_prefix("/")] = f
+		elif c[0] == "clip" and c.size() == 4:
+			if not th_clips.has(t):
+				th_clips[t] = []
+			th_clips[t].append(["/" + c[2].trim_prefix("/"), c[2].get_file().to_lower(), f])
+	var got := {}
+	if FileAccess.file_exists(settings_path):
+		got = parse(FileAccess.get_file_as_string(settings_path))
+	var v := str(got.get("theme", "")).strip_edges()
+	th = v.to_int() if v.is_valid_int() and v.to_int() >= 1 and v.to_int() <= th_names.size() else 1
+	var n := [0, 0]
+	for t in th_pics:
+		n[0] += th_pics[t].size()
+	for t in th_clips:
+		n[1] += th_clips[t].size()
+	plog("themes: %s; %d picture(s), %d clip(s), %d look(s), %d with music; theme %d (%s) on" % [
+		" / ".join(th_names), n[0], n[1], th_looks.size(), th_music.size(), th, th_names[th - 1] if th_names.size() >= th else "?"])
+	if not th_clips.is_empty():
+		_clips_hook()
+	if not th_looks.is_empty():
+		get_tree().node_added.connect(_th_node)
+	_th_apply()
+
+
+func th_rows_on() -> bool:
+	return th_names.size() > 1
+
+
+func th_put(t: int) -> void:
+	if t == th:
+		return
+	th = t
+	if th_music.has(t) and snd_rows_on() and th_music[t] <= snd["names"].size():
+		snd_mode = th_music[t]
+		_snd_apply()
+	_th_apply()
+	for n in get_tree().root.find_children("*", "VideoStreamPlayer", true, false):
+		if n.has_meta("pad_clip_src"):      # what plays now changes too, a looping clip with it
+			_clip_set(n)
+			n.set_meta("pad_clip_seen", n.stream)
+			n.set_meta("pad_clip_at", 0.0)
+	plog("themes: theme %d (%s)" % [th, th_names[th - 1]])
+
+
+func _th_apply() -> void:
+	for n in get_tree().root.find_children("*", "VideoStreamPlayer", true, false):
+		_th_node(n)
+	var want: Dictionary = th_pics.get(th, {})
+	th_due = []
+	th_wait = []
+	for res in want:
+		if not th_held.has(res) or th_held[res][1] != want[res]:
+			th_due.append(res)
+	for res in th_held:
+		if th_held[res][1] != "" and not want.has(res):
+			th_due.append(res)
+	th_bad = 0
+	th_t0 = Time.get_ticks_msec()
+
+
+# The game's texture of one picture while it is loaded, or null.
+func _th_tex(res: String):
+	var t = th_held[res][0] if th_held.has(res) else null
+	return t.get_ref() if t is WeakRef else t
+
+
+func _th_tick() -> void:
+	var t0 := Time.get_ticks_usec()
+	var want: Dictionary = th_pics.get(th, {})
+	if th_due.is_empty():      # the ones the game loads when it needs them
+		for _i in mini(TH_LOOK, th_wait.size()):
+			th_at = (th_at + 1) % th_wait.size()
+			var w: String = th_wait[th_at]
+			if ResourceLoader.has_cached(w) and _th_tex(w) == null:
+				th_held.erase(w)
+				_th_picture(w, want.get(w, ""))
+				if Time.get_ticks_usec() - t0 > TH_BUDGET_US:
+					return
+		return
+	while not th_due.is_empty() and Time.get_ticks_usec() - t0 < TH_BUDGET_US:
+		var res: String = th_due.pop_back()
+		if th_hold >= TH_HOLD and _th_tex(res) == null and not ResourceLoader.has_cached(res):
+			th_held.erase(res)
+			if want.has(res):
+				th_wait.append(res)
+			continue
+		_th_picture(res, want.get(res, ""))
+		if want.has(res) and th_held.has(res) and th_held[res][0] is WeakRef:
+			th_wait.append(res)
+	if th_due.is_empty():
+		plog("themes: theme %d's pictures are on (%d in the theme, %d wait for the game, %d could not be) in %d ms" % [
+			th, want.size(), th_wait.size(), th_bad, Time.get_ticks_msec() - th_t0])
+
+
+func _th_picture(res: String, file: String) -> void:
+	if _th_tex(res) == null:
+		var tex = ResourceLoader.load(res) if ResourceLoader.exists(res) else null
+		if not tex is Texture2D:
+			th_bad += 1
+			plog("themes: this game has no picture %s; left alone" % res)
+			return
+		var bytes: int = tex.get_width() * tex.get_height() * 16 / 3
+		if th_hold < TH_HOLD:
+			th_hold += bytes
+			th_held[res] = [tex, ""]
+		else:
+			th_held[res] = [weakref(tex), ""]
+	var img: Image = null
+	if file != "":
+		img = Image.load_from_file(file)
+	else:
+		var own = ResourceLoader.load(res, "", ResourceLoader.CACHE_MODE_IGNORE)
+		if own is Texture2D:
+			img = own.get_image()
+	var old: Texture2D = _th_tex(res)
+	if img == null or img.is_empty():
+		th_bad += 1
+		plog("themes: %s could not be read; %s stays as it is" % [file if file != "" else res, res])
+		return
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	if img.get_width() != old.get_width() or img.get_height() != old.get_height():
+		img.resize(old.get_width(), old.get_height(), Image.INTERPOLATE_LANCZOS)
+	img.generate_mipmaps()
+	RenderingServer.texture_replace(old.get_rid(), RenderingServer.texture_2d_create(img))
+	th_held[res][1] = file
+
+
+# The look of the theme on, over one clip player.  A player the game gave a material of its own is left alone.
+func _th_node(n: Node) -> void:
+	if not n is VideoStreamPlayer or th_looks.is_empty():
+		return
+	var mat = th_looks.get(th)
+	if n.material == null or n.material in th_looks.values():
+		n.material = mat
+	elif not n.has_meta("pad_look_said"):
+		n.set_meta("pad_look_said", true)
+		plog("themes: %s has a material of the game's own; it keeps its colors" % n.get_path())
+
+
+func _th_clip(path: String) -> String:
+	for c in th_clips.get(th, []):
+		if path.ends_with(c[0]):
+			return c[2]
+	var low := path.get_file().to_lower()
+	for c in th_clips.get(th, []):
+		if low == c[1]:
+			return c[2]
+	return ""
+
+
+func _th_names_clip(path: String) -> bool:
+	var low := path.get_file().to_lower()
+	for t in th_clips:
+		for c in th_clips[t]:
+			if low == c[1]:
+				return true
+	return false
 
 
 # ------------------------------------------------------------------ music modes and sounds (PAD-2134)

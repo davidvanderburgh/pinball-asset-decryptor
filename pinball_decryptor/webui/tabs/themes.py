@@ -35,9 +35,19 @@ class ThemesService(TabService):
     def _project(self):
         sets = self._sets()
         try:
-            return sets._project() if sets is not None and sets._stern() else ""
+            return sets._project() if sets is not None and sets._offered() else ""
         except Exception:                               # noqa: BLE001
             return ""
+
+    _asked = (None, {})
+
+    def _cannot(self, project):
+        """What this game's themes can't change, and why; worked out once for a project (it reads the whole folder)."""
+        from ...plugins import mode_themes as MT
+        key = (getattr(self.mfr, "key", ""), project)
+        if self._asked[0] != key:
+            self._asked = (key, {k: v for k, v in MT.project_refusals(self.mfr, project).items() if v})
+        return self._asked[1]
 
     def publish(self, why=""):
         from ...core import colour_profile as cp, staged_changes
@@ -90,10 +100,13 @@ class ThemesService(TabService):
             ticked = SM.on_keys(project)
         except Exception:                               # noqa: BLE001
             ticked = set()
+        from ...plugins import mode_themes as MT
         self.set(include=self._include())
         self.set(on=True, project=project, enabled=SV.themes_on(project), themes=themes, music=music,
                  most=SV.MAX_SETS, edit=edit, why=why,
-                 rows={"themes": "themes" in ticked, "image_set": "image_set" in ticked})
+                 rows={"themes": "themes" in ticked, "image_set": "image_set" in ticked},
+                 page=MT.menu(self.mfr), can_date=theme_dates.offered(self.mfr),
+                 no=self._cannot(project))
 
     # ---- Simon (2026-12-16): save a theme, load one ----------------------------------------------------------------
     @staticmethod
@@ -366,10 +379,9 @@ class ThemesService(TabService):
         self.publish()
 
     def on_manufacturer(self, mfr):
-        # the Video tab's "Video looks" button is for a Stern project only
-        # parity: themes are kept in Stern's scene files, Spike 2 and Spike 3
-        self.set(stern=getattr(mfr, "key", "") == "stern" and not getattr(getattr(mfr, "capabilities", None),
-                                                                           "dmd_shades", False))
+        # the Video tab's "Video looks" button is for a maker with themes only
+        from ...plugins import mode_themes as MT
+        self.set(stern=MT.offered(mfr))
         self.publish()
 
     def on_show(self):

@@ -167,11 +167,12 @@ def add_modes(src_zip, dst_zip, files, port, log=print, progress=None, cancelled
         # PAD-2492: a mode's video mode on a title whose screen is apiav's: apiav starts with the runtime preloaded, as
         # plugins/ap/video_modes.py's own package does; one of those that is there already stays, in pad/vm
         new = {top + rel for rel, _src, _mode in files}
-        native = top + "padvm_pbio.so" in new
+        # PAD-2497: themes there start apiav too, through avtheme.sh
+        native = bool({top + "padvm_pbio.so", top + "avtheme.sh"} & new)
         stale = _ap_video().by_mode_members(src, top + "vm/")
         names = {i.filename for i in infos}
         if native and not names & {"apiav", "apiav.pad"}:
-            raise Refused("%s has no apiav (the game's screen program): a video mode has nothing to draw it" %
+            raise Refused("%s has no apiav (the game's screen program): video modes and themes need it" %
                           os.path.basename(stock or src_zip))
         for i, info in enumerate(infos):
             if cancelled():
@@ -205,7 +206,8 @@ def add_modes(src_zip, dst_zip, files, port, log=print, progress=None, cancelled
             zi.external_attr, zi.compress_type = 0o100755 << 16, zipfile.ZIP_DEFLATED
             dst.writestr(zi, data)
             put["apiav"] = (data, 0o755)
-            log("apiav: starts the game's own (apiav.pad) with the video mode runtime")
+            log("apiav: starts the game's own (apiav.pad) with PAD's %s" % " and ".join(
+                [w for w, n in (("video mode runtime", "padvm_pbio.so"), ("themes", "avtheme.sh")) if top + n in new]))
         for rel, srcf, mode in files:
             if isinstance(srcf, bytes):
                 data = srcf

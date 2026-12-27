@@ -2181,6 +2181,10 @@ without a key in Wonka 03.03's own root and FFmpeg 4.4 (2026-12-16): a stand-in 
 through the bag of three, each extra read at its own size, no file left open. The game reaches the hook as it
 reaches `al_flip_display` (proven live on Wonka, PAD-1515): its envelope binds its calls through the loader.
 
+Guns N' Roses reads its pictures and clips into memory at power up and opens them later with no path, so
+`gamefiles.cfg` (written beside `clips.cfg` and `themes.cfg`) lists the size, the hash of the first 4096 bytes and the
+path of every file they stand in for, and the runtime tells a file by its bytes first, by its path second.
+
 The same `padclips.h` runs in Pinball Brothers' `padvm_pbio.so` (its open family) and Spooky's Unity `padunity.so`
 (the open family's GOT entries in every library the game loads, rescanned as Unity loads more). Spooky's Rick and
 Morty (P-ROC) loads each extra beside the clip at boot and the clip's key gives the pick (`padmodes_proc.py`), and

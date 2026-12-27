@@ -27,7 +27,7 @@ class Pinball2000Manufacturer(Manufacturer):
     )
     input_spec = InputSpec(label="Pinball 2000 sound chips",
                            extensions=(".zip", ".rom", ".bin"))
-    extract_input_label = "Sound chips"
+    extract_input_label = "Sound chip file"
     extract_phases = EXTRACT_PHASES
     write_phases = WRITE_PHASES
     prerequisites = (

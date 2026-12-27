@@ -261,3 +261,49 @@ def test_no_password_prompt_at_night(monkeypatch):
     monkeypatch.setattr(executor, "asks_nobody", True)
     with pytest.raises(executor.CommandError, match="nobody was there"):
         ex.run_root("true")
+
+
+# ------------------------------------------------- Looney Tunes: a sound goes back too
+def _sample(pcm, rate=22050):
+    """A small AudioStreamWAV .sample as Godot 4 writes one (16-bit mono)."""
+    import struct
+
+    def text(s):
+        b = s.encode() + b"\0"
+        return struct.pack("<I", len(b)) + b
+    names = ["data", "format", "mix_rate", "stereo"]
+    pad = b"\0" * (-len(pcm) % 4)
+    props = (struct.pack("<III", 0, 31, len(pcm)) + pcm + pad + struct.pack("<III", 1, 3, 1)
+             + struct.pack("<III", 2, 3, rate) + struct.pack("<III", 3, 2, 0))
+    head = b"RSRC" + struct.pack("<IIIII", 0, 0, 4, 1, 5) + text("AudioStreamWAV") + b"\0" * 64
+    return (head + struct.pack("<I", len(names)) + b"".join(text(n) for n in names) + struct.pack("<I", 0)
+            + struct.pack("<I", 1) + text("local://0") + struct.pack("<Q", 0) + text("AudioStreamWAV")
+            + struct.pack("<I", len(names)) + props + b"RSRC")
+
+
+def test_a_looney_sound_goes_back_into_the_pck(tmp_path):
+    import wave
+
+    from pinball_decryptor.plugins.spooky import godot as G
+    from tests.test_pad2158_replace_images import _pck_binary, _pck_read
+    old = _sample(b"\1\0" * 400)
+    raw = tmp_path / "_pck_contents" / ".godot" / "imported"
+    raw.mkdir(parents=True)
+    (raw / "hi.wav-abc.sample").write_bytes(old)
+    b = tmp_path / "game" / "main.x86_64"
+    b.parent.mkdir()
+    key = "res://.godot/imported/hi.wav-abc.sample"
+    _pck_binary(b, [(key, old), ("res://x.txt", b"same")])
+    audio = tmp_path / "_extracted_assets" / "audio"
+    audio.mkdir(parents=True)
+    with wave.open(str(audio / "hi.wav-abc.wav"), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(22050)
+        w.writeframes(b"\7\0" * 100)
+    assert G.apply_pck_texture_edits(str(tmp_path), str(b), [], sounds=["hi.wav-abc.wav"]) == 1
+    got = _pck_read(b)
+    assert b"\7\0" * 100 in got[key] and b"\1\0" * 9 not in got[key]
+    assert got["res://x.txt"] == b"same"
+    G.apply_pck_texture_edits(str(tmp_path), str(b), [])          # put back to stock: so is the game
+    assert _pck_read(b)[key] == old
+    with pytest.raises(ValueError, match="not a sound"):
+        G.apply_pck_texture_edits(str(tmp_path), str(b), [], sounds=["nope.wav"])

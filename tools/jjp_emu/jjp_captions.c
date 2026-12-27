@@ -1,19 +1,21 @@
 /* ---- captions (PAD-2489) ---------------------------------------------------------
- * title.cfg `captions = off | on [size] [place] [color] [background]` (MODES.md "Captions"): a callout's words are on
+ * title.cfg `captions = off | on [whole | by_word] [size] [place] [color] [background]` (MODES.md "Captions"): a callout's words are on
  * the screen while it plays.  mkjjpmodes.py parse_captions reads the same line, CAPTIONS_ROW and CAPTION_PARTS are the
  * rows here word for word.  captions.cfg, beside title.cfg, has the words: "<the end of the game's path, lower
- * case>\t<ms>\t<words>" a line (core/captions.py).
+ * case>\t<ms>[,<when each word is said>...]\t<words>" a line (core/captions.py; cap_words.h).
  *
  * jjpmodes.c's Allegro calls say which sample or stream is which file as the game loads it, and when one starts
  * (sg_start, after its mute check).  Godfather makes some from memory: those are found by the SoundEffect (se_<name>)
  * holding that memory, at their first start.  The words are drawn last, just before the flip. */
 
+#include "cap_words.h"                                        /* PAD-2578: word by word */
+enum { CL_WORDS, CL_SIZE, CL_PLACE, CL_COLOR, CL_BACK, CL_N };
 #define CAP_SAID ((void *)1)                                  /* a voice that is gone, its line said */
 #define CAP_QUIET 150                       /* ms: the callout is over once its voice is quiet this long */
 #define CAP_LINES 64
-typedef struct { char *key, *words; int ms; } cap_line_t;
+typedef struct { char *key, *words, *due; int ms; } cap_line_t;
 typedef struct { void *p, *mem; int line; } cap_snd_t;       /* a loaded sample or stream; line -2: ask its memory */
-static int cap_on, cap_look[4] = { 1, 0, 0, 1 };             /* title.cfg: size, place, color, background */
+static int cap_on, cap_look[CL_N] = { 1, 1, 0, 0, 1 };       /* title.cfg: words, size, place, color, background */
 static cap_line_t *cap_l;
 static int cap_n, *cap_slot, cap_nslot, cap_seen_n;          /* slot: a hash of the lines, line + 1 */
 static cap_snd_t *cap_snd;
@@ -24,22 +26,22 @@ static int cap_stream, cap_now = -1;
 static unsigned cap_serial;
 static long cap_t0, cap_heard;
 static volatile int cap_row_on;
-static const char *const cap_words[4][4] = { { "small", "medium", "large", "extra_large" }, { "bottom", "top" },
+static const char *const cap_words[CL_N][4] = { { "whole", "by_word" }, { "small", "medium", "large", "extra_large" }, { "bottom", "top" },
     { "white", "yellow", "cyan", "green" }, { "outline", "see_through", "solid" } };
-static const char *const cap_names[4][4] = { { "Small", "Medium", "Large", "Extra Large" }, { "Bottom", "Top" },
+static const char *const cap_names[CL_N][4] = { { "Off", "On" }, { "Small", "Medium", "Large", "Extra Large" }, { "Bottom", "Top" },
     { "White", "Yellow", "Cyan", "Green" }, { "None", "See-through", "Solid" } };
-static const char *const cap_rowkey[4] = { "capsize", "capplace", "capcolor", "capback" };
+static const char *const cap_rowkey[CL_N] = { "capwords", "capsize", "capplace", "capcolor", "capback" };
 
 static void cap_cfg(const char *v)
 {
     char b[160]; snprintf(b, sizeof b, "%s", v);
     for (char *p = b; *p; p++) *p = *p == '-' ? '_' : (char)tolower((unsigned char)*p);
-    int look[4] = { 1, 0, 0, 1 }, got[4] = { 0 }, k = 0, on = 0;
+    int look[CL_N] = { 1, 1, 0, 0, 1 }, got[CL_N] = { 0 }, k = 0, on = 0;
     char *sv = NULL;
     for (char *w = strtok_r(b, " \t", &sv); w; w = strtok_r(NULL, " \t", &sv), k++) {
         if (!k) { on = !strcmp(w, "on") || !strcmp(w, "yes"); if (!on && strcmp(w, "off") && strcmp(w, "no")) goto bad; continue; }
         int f = 0;
-        for (int p = 0; p < 4 && !f; p++)
+        for (int p = 0; p < CL_N && !f; p++)
             for (int i = 0; i < 4 && cap_words[p][i]; i++)
                 if (!strcmp(w, cap_words[p][i])) { if (got[p]++) goto bad; look[p] = i; f = 1; break; }
         if (!on || !f) goto bad;
@@ -48,7 +50,7 @@ static void cap_cfg(const char *v)
     return;
 bad:
     cap_on = 0;
-    lg("title.cfg captions = %s: want on, then a size, place, color or background; no captions", v);
+    lg("title.cfg captions = %s: want on, then whole or by_word, a size, place, color or background; no captions", v);
 }
 
 /* ---- the words */
@@ -83,7 +85,7 @@ static void cap_early(const char *dir)
         if (*s == '#' || !t2 || !t2[1]) continue;
         *t1 = *t2 = 0;
         if (cap_get(s) >= 0) continue;
-        cap_l[cap_n].key = s; cap_l[cap_n].words = t2 + 1; cap_l[cap_n].ms = (int)num(t1 + 1);
+        cap_l[cap_n].key = s; cap_l[cap_n].words = t2 + 1; cap_l[cap_n].ms = (int)num(t1 + 1); cap_l[cap_n].due = t1 + 1;
         unsigned h = cap_hash(s) % cap_nslot;
         while (cap_slot[h]) h = (h + 1) % cap_nslot;
         cap_slot[h] = ++cap_n;
@@ -214,12 +216,12 @@ static void cap_forget(void *v)
 /* ---- the rows */
 static void cap_rows(void)
 {
-    static const char *const label[4] = { "Caption Size", "Caption Place", "Caption Color", "Caption Background" };
-    static const char *const help[4] = { "How big the words are.", "Where the words show.", "The color of the words.", "What is behind the words." };
+    static const char *const label[CL_N] = { "Caption Word by Word", "Caption Size", "Caption Place", "Caption Color", "Caption Background" };
+    static const char *const help[CL_N] = { "Off: the whole line at once.", "How big the words are.", "Where the words show.", "The color of the words.", "What is behind the words." };
     if (!cap_on) return;
     if (!cap_n) { lg("captions: no words in captions.cfg; no captions"); cap_on = 0; return; }
     cc_declare("", "captions | Captions | Off, On | Off | Shows the words of each callout. Off by default.");
-    for (int p = 0; p < 4; p++) {
+    for (int p = 0; p < CL_N; p++) {
         char line[260], vals[80] = "";
         for (int i = 0; i < 4 && cap_names[p][i]; i++)
             snprintf(vals + strlen(vals), sizeof vals - strlen(vals), "%s%s", i ? ", " : "", cap_names[p][i]);
@@ -229,7 +231,7 @@ static void cap_rows(void)
     }
 }
 
-/* ---- the words on the screen, two lines at a time: a longer text a page after another, each for its share of the letters */
+/* ---- the words on the screen, two lines at a time: a longer text a page after another, as its first word is said, or each for its share of the letters */
 static void *cap_font(void)
 {
     static const char *const names[] = { "font_custom_message", "font_am_custom_message", "font_player_menu_item", "font_tilt_bonus_lost" };
@@ -248,7 +250,8 @@ static void cap_frame(void)                                   /* al_flip_display
     static const float step[4] = { 43, 52, 71, 90 };          /* a line's height on a 768 px high screen */
     static const unsigned rgb[4] = { 0xffffff, 0xffe62e, 0x4de8ff, 0x66f266 };
     static int (*line_h)(const void *), (*text_w)(const void *, const char *);
-    static int said = -1, look[4], n, letters, drawn;
+    static int said = -1, look[CL_N], n, letters, drawn, timed;
+    static unsigned due[CW_MAX];
     static unsigned serial;
     static float was_w, was_h;
     static char words[2048], *ln[CAP_LINES];
@@ -278,11 +281,12 @@ static void cap_frame(void)                                   /* al_flip_display
     if (!font || !line_h || !text_w || !gx.scale_xf || !gx.trans_xf || line_h(font) <= 0) { gx_end(); return; }
     if (s != serial || was_w != W || was_h != H) {
         serial = s; was_w = W; was_h = H; n = letters = 0;
-        for (int p = 0; p < 4; p++) {
+        for (int p = 0; p < CL_N; p++) {
             long long v = cc_value("", cap_rowkey[p], &found);
             look[p] = found && v >= 0 && v < 4 && cap_names[p][v] ? (int)v : cap_look[p];
         }
-        float room = W * 0.88f * line_h(font) / (step[look[0]] * H / 768);
+        float room = W * 0.88f * line_h(font) / (step[look[CL_SIZE]] * H / 768);
+        timed = cw_times(cap_l[k].due, cap_l[k].words, due);
         snprintf(words, sizeof words, "%s", cap_l[k].words);
         for (char *w = words, *start = words, *sp = NULL; n < CAP_LINES; w++) {
             if (*w && *w != ' ') continue;
@@ -296,32 +300,39 @@ static void cap_frame(void)                                   /* al_flip_display
     }
     if (n && letters) {
         drawn++;
-        double gone = 0; int first = 0;
-        for (int i = 0; i + 2 < n; i += 2) {
+        double gone = 0; int first = 0, words_said = 0;
+        if (timed) first = cw_page(ln, n, due, timed, at, &words_said);
+        else for (int i = 0; i + 2 < n; i += 2) {
             gone += (double)cap_l[k].ms * (strlen(ln[i]) + strlen(ln[i + 1])) / letters;
             if (at < gone) break;
             first = i + 2;
         }
+        if (!timed || !look[CL_WORDS]) words_said = 1 << 20;
         int m = n - first < 2 ? n - first : 2;
-        float st = step[look[0]] * H / 768, sc = st / line_h(font), pad = st / 4, wide = 0;
+        float st = step[look[CL_SIZE]] * H / 768, sc = st / line_h(font), pad = st / 4, wide = 0;
         for (int i = 0; i < m; i++) { float w = text_w(font, ln[first + i]) * sc; if (w > wide) wide = w; }
-        float bh = m * st + 2 * pad, y = look[1] ? H * 0.04f : H - H * 0.04f - bh;
-        if (look[3]) {
-            ALLEGRO_COLOR b = { 0, 0, 0, look[3] == 1 ? 0.72f : 1 };
+        float bh = m * st + 2 * pad, y = look[CL_PLACE] ? H * 0.04f : H - H * 0.04f - bh;
+        if (look[CL_BACK] && words_said) {                    /* nothing said yet: no empty box */
+            ALLEGRO_COLOR b = { 0, 0, 0, look[CL_BACK] == 1 ? 0.72f : 1 };
             gx.fill_rect((W - wide) / 2 - 2 * pad, y, (W + wide) / 2 + 2 * pad, y + bh, b);
         }
-        unsigned c = rgb[look[2]];
+        unsigned c = rgb[look[CL_COLOR]];
         ALLEGRO_COLOR ink = { (c >> 16) / 255.0f, (c >> 8 & 255) / 255.0f, (c & 255) / 255.0f, 1 }, black = { 0, 0, 0, 1 };
-        for (int i = 0; i < m; i++) {
-            ALLEGRO_TRANSFORM x; gx.ident_xf(&x); gx.scale_xf(&x, sc, sc); gx.trans_xf(&x, W / 2, y + pad + i * st); gx_use(&x);
-            if (gf) plot_os(gf, ink, black, 2, black, 0, 0, 0, 1, ln[first + i]);
-            if (!gf && !look[3])
+        for (int i = 0; i < m && words_said > 0; i++) {
+            char *l = ln[first + i], *cut = l + cw_cut(l, words_said), was = *cut;
+            float left = (W - text_w(font, l) * sc) / 2;      /* the whole line's place, so no word moves as others come */
+            words_said -= cw_words(l);
+            *cut = 0;
+            ALLEGRO_TRANSFORM x; gx.ident_xf(&x); gx.scale_xf(&x, sc, sc); gx.trans_xf(&x, left, y + pad + i * st); gx_use(&x);
+            if (gf) plot_os(gf, ink, black, 2, black, 0, 0, 0, 0, l);
+            if (!gf && !look[CL_BACK])
                 for (int e = 0; e < 8; e++) {
                     static const signed char o[8][2] = { {-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1} };
                     float d = H / 300 / sc;
-                    gx.draw_text(font, black, o[e][0] * d, o[e][1] * d, 1, ln[first + i]);
+                    gx.draw_text(font, black, o[e][0] * d, o[e][1] * d, 0, l);
                 }
-            if (!gf) gx.draw_text(font, ink, 0, 0, 1, ln[first + i]);
+            if (!gf) gx.draw_text(font, ink, 0, 0, 0, l);
+            *cut = was;
             gx.ident_xf(&x); gx_use(&x);
         }
     }

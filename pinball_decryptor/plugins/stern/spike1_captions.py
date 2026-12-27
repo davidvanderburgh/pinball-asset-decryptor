@@ -26,7 +26,7 @@ def plain(text):
 
 
 def lines(mode_dir):
-    """``{(record, track): (ms, words)}`` of *mode_dir*'s captions.cfg, or ``{}`` when it has none or title.cfg does not
+    """``{(record, track): (ms, words, when each is said)}`` of *mode_dir*'s captions.cfg, or ``{}`` when it has none or title.cfg does not
     ask for captions."""
     from .spike1 import parse_wav_stem
     if not mode_dir or not CC.on_folder(mode_dir):
@@ -39,14 +39,26 @@ def lines(mode_dir):
     out = {}
     for path, ms, words in rows:
         key = parse_wav_stem(os.path.splitext(path.rsplit("/", 1)[-1])[0])
+        ms, due = _times(ms, words)
         words = plain(words)
         if key and words:
-            out.setdefault(key, (int(ms) if ms.isdigit() else 0, words))
+            out.setdefault(key, (ms, words, due))
     return out
 
 
+def _times(field, words):
+    """(ms, when each word of the display's text is said) from "<ms>[,<when>...]" (PAD-2578); () when that is not known.
+    A word can become none of the display's or two, so each of those has its word's time."""
+    f, words = field.split(","), words.split()
+    ms = int(f[0]) if f[0].isdigit() else 0
+    due = [int(x) for x in f[1:] if x.isdigit()]
+    if not due or len(due) != len(f) - 1 or len(due) != len(words) or due != sorted(due) or due[-1] > 0xFFFF:
+        return ms, ()
+    return ms, tuple(t for w, t in zip(words, due) for _x in plain(w).split())
+
+
 def by_offset(found, records):
-    """``[(offset, ms, words)]`` in order for *found* (:func:`lines`) and the card's sound *records*
+    """``[(offset, ms, words, when each is said)]`` in order for *found* (:func:`lines`) and the card's sound *records*
     (``spike1.parse_master``). A recording that two entries play with different words gets none."""
     at, clash = {}, set()
     for rec in records:
@@ -87,7 +99,8 @@ def table_c(mode_dir, card, log=None):
         return ""
     if log:
         log("Captions: %d callouts have words on the display." % len(rows), "info")
-    body = "\n".join('    {0x%XULL, %du, "%s"},' % (off, ms, words.replace("\\", "").replace('"', '\\"').replace("??", "?\\?"))
-                     for off, ms, words in rows)
-    return ("#define S1_CAPTIONS %d\nstatic const struct { uint64_t off; uint32_t ms; const char *words; } "
+    body = "\n".join('    {0x%XULL, %du, "%s", %s},' % (
+        off, ms, words.replace("\\", "").replace('"', '\\"').replace("??", "?\\?"),
+        "(const uint16_t[]){%s}" % ",".join(map(str, due)) if due else "0") for off, ms, words, due in rows)
+    return ("#define S1_CAPTIONS %d\nstatic const struct { uint64_t off; uint32_t ms; const char *words; const uint16_t *due; } "
             "S1_CAP[S1_CAPTIONS] = {\n%s\n};\n" % (len(rows), body))

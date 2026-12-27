@@ -189,6 +189,9 @@ typedef struct {
     volatile uint32_t cc_serial;                                  /* moves on each callout */
     volatile double cc_t0;
     char cc_words[1000];
+    /* PAD-2578, after the rest: when each of those words is said, ms after cc_t0 (cc_timed of them, 0: not known) */
+    volatile int32_t cc_by_word, cc_timed;
+    volatile uint32_t cc_due[200];                                /* cap_words.h CW_MAX */
 } pm_shared_t;
 
 typedef struct { int kind; uintptr_t ops; int was, claimed; } pm_gm_t;  /* kind 't' timed mode, 'm' multiball;

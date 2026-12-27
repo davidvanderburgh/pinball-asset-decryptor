@@ -31,6 +31,7 @@ from ..core import name_order as NO   # PAD-2265
 from ..core import shot_places as SP
 from ..plugins.spooky import custom_modes as SM
 from ..plugins import mode_sounds as MSND, title_store
+from ..plugins import mode_access as _MA
 from . import modes_maker_views as MV
 from .modes_places import places   # PAD-2367
 from .modes_code import code   # PAD-2495
@@ -176,12 +177,12 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
                 "code": self._spk_file[:-5]}
 
     # ------------------------------------------------------------------ video modes (PAD-1675)
-    def _spk_access_words(self, label):
+    def _spk_access_words(self, label, log=None):
         """PAD-2138: the spoken scores' words into the title's mode folder when its title.cfg asks for them
         (plugins/mode_access.py), so the build carries them."""
         from ..plugins import mode_access as MA
         try:
-            return MA.sync(SM.title_dir(label), log=self.log, project=self.project(), title=(SM, label))
+            return MA.sync(SM.title_dir(label), log=log or self.log, project=self.project(), title=(SM, label))
         except Exception as e:                              # noqa: BLE001
             self.log("Spooky modes: the words for spoken scores and captions could not be made (%s)." % e, "warning")
             return 0
@@ -487,7 +488,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
             raise ValueError("Say where the new update goes first")
         if os.path.normcase(os.path.abspath(stock)) == os.path.normcase(os.path.abspath(out)):
             raise ValueError("The new update cannot replace the stock one")
-        self._spk_access_words(label)
+        self._spk_access_words(label, _MA.said_later)
         modes, problems = SM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
@@ -514,6 +515,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
 
         ok, msg = False, ""
         try:
+            self._spk_access_words(label, lambda t, *_a, **_k: log(t))   # with when each word is said, which takes a while (PAD-2578)
             os.makedirs(os.path.dirname(out), exist_ok=True)
             SM.mk().build(stock, SM.title_dir(label), out, SM.load_port(label), log=log, progress=progress,
                           cancelled=lambda: self._spk_cancel)

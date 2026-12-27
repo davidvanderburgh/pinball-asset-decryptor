@@ -251,7 +251,7 @@ struct cap_run {
     const u8 *page;                 /* the page shown, of the pages left (0: none up) */
     const struct cap_ent *next;     /* the callout queued behind it */
     u32 at, sent;                   /* when the callout began; when the page was last drawn, 0 not yet */
-    u8 pages, line, pad[2];         /* line: the first line they are on + 1, 0 none */
+    u8 pages, line, shown, pad;     /* line: the first line they are on + 1, 0 none; shown: the page's letters up */
 };
 #define CAP (*(struct cap_run *)0xA0010840u)
 

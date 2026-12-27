@@ -5,7 +5,8 @@ The words are the project's transcripts (``callouts.csv``, Transcribe on the Aud
 sounds from named files, so a recording is known by its path in the project. When the title's title.cfg says
 ``captions = on``, a build puts ``captions.cfg`` in the title's mode folder: a line
 ``<path in the project, lower case>\\t<ms>\\t<words>`` for each callout, UTF-8, sorted. The runtime shows the words of
-the line whose path is the end of the played file's own path, until the sound is over.
+the line whose path is the end of the played file's own path, until the sound is over. ``<ms>,<t0>,<t1>...`` also says
+when each word is said, and the words come up one by one (PAD-2578, :mod:`.word_times`).
 
 A replaced sound keeps its caption only when its words are known to be the new recording's
 (:mod:`.caption_words`). Anything else would put the old words under a new voice."""
@@ -179,10 +180,10 @@ def _cfg_lines(rows, times):
     return "".join(out)
 
 
-def collect(project, at=None):
+def collect(project, at=None, files=None):
     """``(lines, left_out)`` for a build. *lines* is ``{path: (ms, words)}`` by the end of the game's own path (*at*:
     rel -> that path, for a project that keeps it another way); *left_out* the replaced sounds with words of the old
-    recording."""
+    recording. *files*, a dict, gets the sound of each line."""
     words = rows(project)
     edits = replaced(project, words)
     old = _old(project, words, edits)
@@ -197,8 +198,39 @@ def collect(project, at=None):
         key = (at(rel) if at else rel).replace("\\", "/").strip("/").lower()
         if key in out and out[key][1] != text:
             clash.add(key)                              # two recordings the game's path cannot tell apart
-        out.setdefault(key, (ms, text))
+        if key not in out:
+            out[key] = (ms, text)
+            if files is not None:
+                files[key] = edits.get(rel) or os.path.join(project, *rel.split("/"))
     return {k: v for k, v in out.items() if k and k not in clash}, sorted(old)
+
+
+def timed(rows, wavs, log, progress=None, cancel=None, now=False):
+    """*rows* (:func:`collect`) with when each word is said: ``(ms, words, times)``, the times ``[]`` where they are not
+    known. Never fails a build: without the word timer the captions show whole, and a line says so (PAD-2565).
+    *now*: only the times that are kept already, for the interface's own thread."""
+    from . import word_times as WT
+    keys = [k for k in rows if wavs.get(k)]
+    items = [(wavs[k], rows[k][1]) for k in keys]
+    if now:
+        return dict(rows, **{k: rows[k][:2] + (WT.known(*it) or [],) for k, it in zip(keys, items)})
+    try:
+        new = sum(1 for it in dict.fromkeys(items) if WT.known(*it) is None)
+        if new:
+            size = WT.download_size()
+            log("Captions: finding when each word is said in %s callout%s%s. They are kept for the next Write."
+                % ("{:,}".format(new), "" if new == 1 else "s",
+                   ", after a download of %d MB" % round(size / 1e6) if size else ""), "info")
+        got = WT.time_all(items, progress=progress, cancel=cancel, log=log)
+    except WT.Cancelled:
+        return rows
+    except Exception as e:                              # noqa: BLE001 - never fails a build
+        log("Captions: each comes up whole, not word by word, because the words could not be timed: %s" % e, "warning")
+        return rows
+    out = dict(rows)
+    for k, t in zip(keys, got):
+        out[k] = rows[k][:2] + (t,)
+    return out
 
 
 def on(title_cfg):
@@ -226,10 +258,11 @@ def drop(mode_dir):
         return False
 
 
-def sync(project, mode_dir, title_cfg, log=None, at=None):
+def sync(project, mode_dir, title_cfg, log=None, at=None, times=True, progress=None, cancel=None):
     """Make *mode_dir*'s ``captions.cfg`` match its title.cfg (*title_cfg*, a dict) and *project*'s words: the callouts'
     words when it asks for captions, no file when it does not. *project* "" (none is open, or it is another title's):
-    the words of the last build stay. Returns how many callouts have a caption."""
+    the words of the last build stay. *times*: with when each word is said (PAD-2578), for a game that shows them one by
+    one. Returns how many callouts have a caption."""
     log = log or (lambda *a, **k: None)
     path = os.path.join(mode_dir, CFG_NAME)
     if not on(title_cfg):
@@ -243,11 +276,15 @@ def sync(project, mode_dir, title_cfg, log=None, at=None):
             return 0
         with open(path, encoding="utf-8") as f:
             return sum(1 for _ in f)
-    lines, old = collect(project, at)
+    files = {}
+    lines, old = collect(project, at, files)
     if not lines:
         drop(mode_dir)
         log("Captions: left out of this build. " + NO_WORDS, "warning")
         return 0
+    if times:
+        from . import runtime
+        lines = timed(lines, files, log, progress, cancel, now=runtime._on_ui_thread())
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(cfg_text(lines))
     log("Captions: %d callouts have their words." % min(len(lines), LINES_MAX), "info")

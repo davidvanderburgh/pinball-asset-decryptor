@@ -783,43 +783,69 @@ CAP_KEY = re.compile(r"(?:^|/)_f([0-9a-z])/(\1[0-9a-z]{2})\.wav$", re.I)
 TEXT_COLUMNS = 32               # letters a text line holds (AMH's text on Domino's and Rob Zombie: text_columns)
 
 
-def caption_lines(text, width):
-    """*text* as the display's letters in lines of up to *width*, a longer word cut."""
+def _letters(text):
+    """*text* as the display's words."""
     text = unicodedata.normalize("NFKD", (text or "").translate({0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"',
                                                                0x2013: "-", 0x2014: "-", 0x2026: "..."}))
-    lines = [""]
-    for w in screen_text("".join(c for c in text if not unicodedata.combining(c))).split():
+    return screen_text("".join(c for c in text if not unicodedata.combining(c))).split()
+
+
+def _timed_lines(words, width):
+    """[(display word, when it is said)] as [(line, [(its letters by then, when)])], lines of up to *width*, a longer
+    word cut."""
+    lines = [["", []]]
+    for w, t in words:
         while w:
-            room = width - len(lines[-1]) - bool(lines[-1])
-            if len(w) <= room:
-                lines[-1] += (" " if lines[-1] else "") + w
+            line = lines[-1]
+            if len(w) <= width - len(line[0]) - bool(line[0]):
+                line[0] += (" " if line[0] else "") + w
+                line[1].append((len(line[0]), t))
                 break
-            if lines[-1]:
-                lines.append("")
-            else:
-                lines[-1], w = w[:width - 1] + "-", w[width - 1:]
-                lines.append("")
-    return [x for x in lines if x]
+            if not line[0]:
+                line[0], w = w[:width - 1] + "-", w[width - 1:]
+                line[1].append((width, t))
+            lines.append(["", []])
+    return [(x, at) for x, at in lines if x]
+
+
+def caption_lines(text, width):
+    """*text* as the display's letters in lines of up to *width*, a longer word cut."""
+    return [x for x, _at in _timed_lines([(w, 0) for w in _letters(text)], width)]
+
+
+def _said(field, words):
+    """(ms, [(display word, when it is said)]) of captions.cfg's "<ms>[,<when>...]" (PAD-2578), or None for the ms when
+    it is no number, and for the whens when they are not known."""
+    f, words = [x.strip() for x in field.split(",")], words.split()
+    if not f[0].isdigit():
+        return None, []
+    due = [int(x) for x in f[1:] if x.isdigit()]
+    if len(due) != len(f) - 1 or len(due) != len(words) or due != sorted(due) or (due and due[-1] > 0xFFFF):
+        due = [None] * len(words)
+    return int(f[0]), [(x, t) for w, t in zip(words, due) for x in _letters(w)]
 
 
 def pack_captions(text, stem):
     """The section of the callouts' words (padcaptions.c) for captions.cfg's *text*, two lines a page and each page up
-    for its share of the callout; empty when no line is one of this game's sounds."""
+    till the next one's first word is said, or for its share of the callout; empty when no line is one of this game's sounds."""
     width = (H.HOOKS.get(stem) or {}).get("text_columns") or TEXT_COLUMNS
     got = {}
     for row in (text or "").splitlines():
         path, _t, rest = row.partition("\t")
         ms, _t, words = rest.partition("\t")
         m = CAP_KEY.search(path.replace("\\", "/"))
-        lines = caption_lines(words, width) if m and ms.strip().isdigit() else []
+        ms, said = _said(ms, words) if m else (None, [])
+        lines = _timed_lines(said, width) if ms is not None else []
         if not lines:
             continue
-        pages = [(lines[k:k + 2] + [""])[:2] for k in range(0, len(lines), 2)][:255]
-        total, seen, out = sum(len(a) + len(b) for a, b in pages), 0, b""
-        for a, b in pages:
+        pages = [(lines[k:k + 2] + [("", [])])[:2] for k in range(0, len(lines), 2)][:255]
+        total, seen, out = sum(len(a[0]) + len(b[0]) for a, b in pages), 0, b""
+        for k, ((a, at_a), (b, at_b)) in enumerate(pages):
             seen += len(a) + len(b)
-            end = min(0xFFFF, int(ms) * seen // total + (CAP_TAIL if seen == total else 0))
-            out += struct.pack("<H", end) + (a + "\0" + b + "\0").encode("ascii")
+            steps = [(t, n) for n, t in at_a + [(len(a) + n, t) for n, t in at_b] if t is not None]
+            end = ms + CAP_TAIL if k == len(pages) - 1 else pages[k + 1][0][1][0][1] if steps else ms * seen // total
+            out += struct.pack("<HB", min(0xFFFF, end), len(steps)) + b"".join(struct.pack("<HB", *s) for s in steps)
+            out += (a + "\0" + b + "\0").encode("ascii")
         got[m.group(2).upper()] = (len(pages), out)
     if not got:
         return b""

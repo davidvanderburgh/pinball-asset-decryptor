@@ -32,6 +32,7 @@ HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "dp", "padrules_aaiw
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
 TRACE_H = os.path.join(os.path.dirname(HOST_C), "aaiw_trace.h")
 WORDS_H = os.path.join(os.path.dirname(HOST_C), "aaiw_captions.h")
+SAID_H = os.path.join(REPO, "tools", "jjp_emu", "cap_words.h")          # PAD-2578
 QUIET_H = os.path.join(REPO, "tools", "padvm", "padquiet_sdl.h")
 LABEL, GAME, MAKER = "AAIW", "Alice's Adventures in Wonderland", "Dutch Pinball"
 VERSIONS = ("1.05",)
@@ -244,7 +245,7 @@ def load_port(label_or_path=LABEL):
 
 
 def runtime_files(port=None):
-    return (CORE_H, QUIET_H, HOST_C, TRACE_H, WORDS_H)
+    return (CORE_H, QUIET_H, HOST_C, TRACE_H, WORDS_H, SAID_H)
 
 
 def title_h(port=None):

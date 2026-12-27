@@ -17,6 +17,9 @@ import shot_pad2294 as S
 import shot_pad2294_motion as M
 import webui_shot
 
+sys.path.insert(0, S.REPO)
+from pinball_decryptor.core import league  # noqa: E402
+
 S.HOST = os.path.join(S.REPO, "scripts", "shot_pad2473_host.py")
 PLAYERS = ["Alex", "Billie", "Casey", "Drew", "Emery", "Frankie", "Gray", "Harper"]
 MORE = ["Indigo", "Jules", "Kai", "Lee", "Morgan", "Nico", "Oakley", "Parker", "Quinn", "Riley", "Sage", "Taylor", "Uma", "Val",
@@ -33,7 +36,8 @@ class Night:
         for name in TARGETS:
             self.do("add_machine", name)
         for want in ({"knockout": ("pairs", "knockout"), "golf": ("best", "golf")}[kind]):
-            self.do("set_format", want)
+            if want in league.FORMATS:      # the before shots run on the code of before
+                self.do("set_format", want)
         self.format = self.league()["format"]
         if self.format == "golf":
             for m in self.league()["machines"]:

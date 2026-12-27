@@ -14,6 +14,20 @@ const T = {
   cell: "Click to pick this picture. Double-click to use it right away.",
 };
 
+// One picture's place in the grid (PAD-2561).  While it is painted src is its latest step, and at the end the picture: each
+// comes in over the ones before, which go once it covers them.  The page keeps none of these pictures, so the place has to stay
+// the same element from the first step to the finished picture, or there would be a gap between the two.
+function Developing({ src }) {
+  const [layers, setLayers] = useState([]);           // [{ src, on }], the newest last
+  useEffect(() => {
+    if (src) setLayers((l) => (l.some((x) => x.src === src) ? l : [...l, { src, on: false }]));
+  }, [src]);
+  const loaded = (x) => setLayers((l) => l.map((y) => (y.src === x.src ? { ...y, on: true } : y)));
+  const covered = (x) => setLayers((l) => l.slice(Math.max(0, l.findIndex((y) => y.src === x.src))));
+  return layers.map((x) => html`<img key=${x.src} src=${x.src} class=${x.on ? "on" : ""} alt="" draggable="false"
+    onLoad=${() => loaded(x)} onAnimationEnd=${() => covered(x)} />`);
+}
+
 export function MakePicture({ d }) {
   const [text, setText] = useState(d.text || "");
   const [cut, setCut] = useState(true);
@@ -21,9 +35,10 @@ export function MakePicture({ d }) {
   const box = useRef(null), grid = useRef(null);
   const pics = d.pics || [], work = d.state === "work", masked = d.cut && cut;
   useEffect(() => { if (box.current && !work) box.current.focus(); }, []);
-  useEffect(() => {                                   // further ones start below the first ones
-    if (work && pics.length && grid.current) grid.current.scrollTop = grid.current.scrollHeight;
-  }, [work]);
+  useEffect(() => {                                   // the one being painted may start below the ones in view
+    const cell = work && grid.current && grid.current.children[pics.length];
+    if (cell) cell.scrollIntoView({ block: "nearest" });
+  }, [work, pics.length]);
   const close = () => call("images.mp_close");
   const go = () => { if (text.trim() && !work && !d.blocked) call("images.mp_start", text); };
   const use = (i) => call("images.mp_use", i, masked);
@@ -36,7 +51,8 @@ export function MakePicture({ d }) {
     <${Button} title=${work ? T.close : undefined} onClick=${close}>Close<//>
     ${work || d.blocked ? null : html`<${Button} kind=${pics.length ? undefined : "primary"} title=${T.go} disabled=${!text.trim()} onClick=${go}>${label}<//>`}
     ${pics.length ? html`<${Button} kind="primary" title=${T.use} disabled=${!chosen} onClick=${() => use(pick)}>Use this picture<//>` : null}`;
-  const wait = Array.from({ length: d.coming || 0 }, (_x, i) => i);
+  const shown = (p) => (p ? thumbUrl(masked && p.cut ? p.cut : p.path, 640, 480) : "");
+  const cells = [...pics, ...Array.from({ length: d.coming || 0 }, (_x, i) => (i === 0 && d.forming) || null)];
   return html`<${Modal} title="Make a picture" icon="image" wide onClose=${close} footer=${foot}>
     <div class="stack mkpic" style="gap:12px">
       <div class="row" style="gap:10px"><span class="mono ellip" ...${tip(d.name)}>${d.name}</span>
@@ -54,12 +70,13 @@ export function MakePicture({ d }) {
       ${work ? html`<div class="stack" style="gap:6px"><div class=${cx("pbar", d.pct ? "live" : "busy")} role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${d.pct}>
           <i style=${d.pct ? `width:${d.pct}%` : ""}></i></div>
         <div class="row small muted"><span>${d.stopping ? "Stopping…" : d.said}</span><span class="grow"></span><span>${d.stopping ? "" : d.left}</span></div></div>` : null}
-      ${pics.length || wait.length ? html`<div class="mkpic-grid" ref=${grid} role="radiogroup" aria-label="Pictures" style=${`--cols:${cols};--ar:${ratio}`}>
-        ${pics.map((p, i) => html`<button key=${p.path} type="button" role="radio" aria-checked=${pick === i} class=${cx("mkpic-cell", pick === i && "on")}
-          ...${tip(T.cell)} onClick=${() => setPick(i)} onDblClick=${() => use(i)}>
-          <img src=${thumbUrl(masked && p.cut ? p.cut : p.path, 640, 480)} alt=${`Picture ${i + 1}`} draggable="false" />
-          ${pick === i ? html`<span class="mkpic-tick"><${Icon} name="check" /></span>` : null}</button>`)}
-        ${wait.map((i) => html`<div key=${"wait" + (pics.length + i)} class="mkpic-cell wait">${i === 0 ? html`<${Spinner} />` : null}</div>`)}
+      ${cells.length ? html`<div class="mkpic-grid" ref=${grid} role="radiogroup" aria-label="Pictures" style=${`--cols:${cols};--ar:${ratio}`}>
+        ${cells.map((p, i) => html`<div key=${i} class=${cx("mkpic-cell", !p && "wait", masked && "cut", pick === i && i < pics.length && "on")}>
+          ${i === pics.length && !p ? html`<${Spinner} />` : null}
+          <${Developing} key=${masked ? "cut" : "whole"} src=${shown(p)} />
+          ${i < pics.length ? html`<button type="button" role="radio" aria-checked=${pick === i} aria-label=${`Picture ${i + 1}`}
+            ...${tip(T.cell)} onClick=${() => setPick(i)} onDblClick=${() => use(i)}></button>` : null}
+          ${pick === i && i < pics.length ? html`<span class="mkpic-tick"><${Icon} name="check" /></span>` : null}</div>`)}
       </div>` : null}
       ${d.cut && !d.blocked ? html`<${Check} checked=${cut} onChange=${setCut} label="Keep the original's see-through shape" title=${T.cut} />` : null}
     </div>

@@ -189,7 +189,7 @@ def main():
                         page.set_default_timeout(15000)
                     ready(page, url, tab)
                     bad += check(page, tab)
-                sys.exit("\n".join(bad))
+                sys.exit("\n".join(bad) or 0)
             for tab in tabs:
                 ready(page, url, tab)
                 name = os.path.join(out, "%s_%s-theme" % (prefix, tab))

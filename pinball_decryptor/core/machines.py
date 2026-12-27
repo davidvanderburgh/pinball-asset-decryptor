@@ -172,12 +172,29 @@ def set_waiting(settings, mid, waiting):
     return False
 
 
+def set_ready(settings, mid, ready):
+    """PAD-2553: the update built overnight for machine *mid*, waiting for its owner to use it (None: none does).
+    ``{"build", "workspaces", "raw", "words", "version", "when", "left": [what it left out], "multi"}``.  The machine
+    keeps its card until :func:`rebind`.  True when that changed what is stored."""
+    rows = entries(settings)
+    for e in rows:
+        if e.get("id") == mid:
+            if ready:
+                e["ready"] = dict(ready)
+            elif e.pop("ready", None) is None:
+                return False
+            settings[SECTION] = rows
+            return True
+    return False
+
+
 def rebind(settings, mid, card, info):
     """Point machine *mid* at another card (new code, a new build)."""
     rows = entries(settings)
     for e in rows:
         if e["id"] == mid:
             e.update(_card_fields(os.path.normpath(card), info))
+            e.pop("ready", None)        # PAD-2553: that was built for the card the machine had
             settings[SECTION] = rows
             return e
     return None

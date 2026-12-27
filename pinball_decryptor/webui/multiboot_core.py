@@ -8061,6 +8061,9 @@ class MultibootPanel:
     #: How often the main loop drains the worker's queue while a run is up.
     DRAIN_MS = 50
 
+    #: PAD-2553: an overnight update has the tab: a question is answered no, and what it was about is not done.
+    asks_nobody = False
+
     #: Play's frame period (~8 fps).
     PLAY_MS = 1000 // PREVIEW_FPS
 
@@ -12613,6 +12616,8 @@ class MultibootPanel:
     def _confirm_version_mismatch(self, why, update=False):
         """'Build anyway?' (or 'Update anyway?') after the same-version gate refused the card:
         what the tool found, what the difference costs, and the choice."""
+        if self.asks_nobody:
+            return False
         return messagebox.askyesno(
             "Update anyway?" if update else "Build anyway?",
             (VERSION_ANYWAY_UPDATE if update else VERSION_ANYWAY) % (why or "the images are not the same game code version."))
@@ -12686,6 +12691,8 @@ class MultibootPanel:
                 time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)))
         except OSError:                                 # pragma: no cover
             pass
+        if self.asks_nobody:
+            return False
         return messagebox.askyesno(
             "Overwrite that card?",
             "%s already exists%s.\n\nBuilding writes a NEW card over "
@@ -16269,7 +16276,7 @@ class MultibootPanel:
         /Volumes is, once, and Colima keeps it for every start after.
         """
         folders = "\n".join("  " + d for d in exc.unseen)
-        if not messagebox.askyesno(
+        if self.asks_nobody or not messagebox.askyesno(
                 "Share these folders with Colima?",
                 "The Linux tools cannot see:\n\n%s\n\nColima shares only "
                 "your home folder with its Linux machine, so these would "

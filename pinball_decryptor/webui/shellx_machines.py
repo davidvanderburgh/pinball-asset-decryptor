@@ -26,6 +26,7 @@ import datetime
 import logging
 import os
 import threading
+import time
 
 from . import compat
 from .rpc import rpc
@@ -229,7 +230,7 @@ class MachinesMixin:
             self._mach_save()
 
     def _machines_set(self):
-        from ..core import machine_backups, remote_buttons
+        from ..core import machine_backups, overnight, remote_buttons
         rows, on, unlinked = self._mach_last
         rows = machine_waiting(rows, getattr(self, "_survey", {}))
         settings = self._mach_settings() or {}
@@ -245,6 +246,10 @@ class MachinesMixin:
                            "remote": self._mach_remote if self._mach_remote in self._mach_addresses() else "",
                            "remote_view": self._mach_remote_view,
                            "buttons": remote_buttons.by_maker(),
+                           # PAD-2553: the machines whose new code is built at night, and why one wasn't
+                           "overnight": overnight.on(settings),
+                           "overnight_offered": any(overnight.row_offered(r) for r in rows),
+                           "overnight_text": self._overnight_text(rows, settings),
                            # PAD-1588: settings and score backups by themselves
                            "backup": {"auto": machine_backups.auto_on(settings),
                                       "keep": machine_backups.keep_of(settings),
@@ -739,7 +744,9 @@ class MachinesMixin:
                # parity: dispatch, a Spike 2 card is read here, another maker's file by what was kept of it
                "multi": os.path.isfile(card) and (_multi(card) if mfr == "stern" else _file_multi(mfr, card)),
                # PAD-2215: the update the machine was last seen holding (machine_waiting falls back to it)
-               "waiting": m.get("waiting") or None}
+               "waiting": m.get("waiting") or None,
+               # PAD-2553: the update built overnight, waiting to be used
+               "ready": self._ready_of(m)}
         # PAD-1632 (David: "I want this icon to be more informative ... if it's a multi-boot show it as such, or
         # if it's a single game, show its splash screen"): the games on the card, and a small picture of each
         row["games"], row["art"] = _card_games(mfr, card) if not row["card_missing"] else ([], [])
@@ -768,6 +775,27 @@ class MachinesMixin:
         if row["newer"] and mfr == "stern" and not row["multi"] and not row["card_missing"]:
             row["multi"] = _multi_s3(card)
         return row
+
+    @staticmethod
+    def _ready_of(m):
+        """PAD-2553: what the page draws of machine *m*'s update built overnight; None when there is none, or its
+        file is gone."""
+        r = m.get("ready")
+        if not isinstance(r, dict) or not r.get("words") or not os.path.isfile(r.get("build") or ""):
+            return None
+        return {"words": r["words"], "build": r["build"], "name": os.path.basename(r["build"]),
+                "when": time.strftime("%Y-%m-%d %H:%M", time.localtime(r.get("when") or 0)),
+                "left": len(r.get("left") or []), "multi": bool(r.get("multi"))}
+
+    def _overnight_text(self, rows, settings):
+        """The line under the option: what it does, and the machines it could not build for."""
+        from ..core import overnight
+        if not overnight.on(settings):
+            return ""
+        runner = getattr(self.app, "overnight", None)
+        failed = overnight.note(rows, runner.state) if runner is not None else ""
+        return " ".join(s for s in ("Leave PAD open at night. It builds between %d:00 and %d:00, once PAD has not been "
+                                    "used for half an hour." % overnight.hours(settings), failed) if s)
 
     @staticmethod
     def _backup_fields(m):
@@ -1221,10 +1249,136 @@ class MachinesMixin:
         if settings is None:
             return False
         machines.set_watch(settings, bool(on))
+        if not on:
+            from ..core import overnight
+            overnight.set_on(settings, False)           # PAD-2553: it builds what the check finds
         self._mach_save()
         self._machines_refresh()
         if on:
             self._machines_check(force=False)
+        return True
+
+    # -- PAD-2553: updates built overnight ------------------------------------------------------------------------
+    @rpc
+    def machines_set_overnight(self, on):
+        """Build updates overnight.  It needs a folder for the downloads and the daily check for new code."""
+        from ..core import machines, overnight
+        from .shellx_get import DIR_KEY
+        settings = self._mach_settings()
+        if settings is None:
+            return False
+        if on and not os.path.isdir(settings.get(DIR_KEY) or ""):
+            folder = compat.filedialog.askdirectory(
+                title="Pick a folder for the downloads (each needs the room of a whole SD card)")
+            if not folder or not os.path.isdir(folder):
+                self._machines_set()
+                return False
+            settings[DIR_KEY] = os.path.normpath(folder)
+        overnight.set_on(settings, bool(on))
+        if on:
+            machines.set_watch(settings, True)
+        self._mach_save()
+        self._machines_refresh()
+        if on:
+            self._machines_check(force=False)
+        runner = getattr(self.app, "overnight", None)
+        if runner is not None:
+            runner.look()
+        return True
+
+    @rpc
+    def used(self):
+        """Somebody is at the window (the page says so, at most twice a minute)."""
+        runner = getattr(self.app, "overnight", None)
+        if runner is not None:
+            runner.used()
+        return True
+
+    def _ready(self, mid):
+        """Machine *mid*'s stored update, or None (said) when its file is gone."""
+        ready = (self._mach(mid) or {}).get("ready")
+        if not ready:
+            return None
+        if not os.path.isfile(ready.get("build") or ""):
+            compat.messagebox.showerror("Update", "The file isn't there any more:\n    %s" % ready.get("build"))
+            return None
+        return ready
+
+    @rpc
+    def machines_ready_left(self, mid):
+        """What the update built overnight left out."""
+        ready = self._ready(mid)
+        if ready is None or not ready.get("left"):
+            return False
+        left = [str(s) for s in ready["left"]]
+        more = "\n  - and %d more" % (len(left) - 40) if len(left) > 40 else ""
+        compat.messagebox.showinfo(
+            "Left out of %s" % ready["words"],
+            "These changes of yours have no place in %s, so the new card is built without them:\n\n%s%s" % (
+                ready["words"], "\n".join("  - " + s for s in left[:40]), more))
+        return True
+
+    @rpc
+    def machines_show_ready(self, mid):
+        ready = self._ready(mid)
+        if ready is None:
+            return False
+        reveal_in_file_manager(ready["build"])
+        return True
+
+    @rpc
+    def machines_forget_ready(self, mid):
+        """Take the update built overnight off the row.  Its files stay, and it isn't built again."""
+        from ..core import machines, overnight
+        m = self._mach(mid)
+        if m is None or not m.get("ready"):
+            return False
+        runner = getattr(self.app, "overnight", None)
+        if runner is not None:
+            overnight.dismiss(runner.state, mid, m["ready"].get("words") or "", m.get("name") or "")
+            runner.save()
+        machines.set_ready(self.app._settings, mid, None)
+        self._mach_save()
+        self._machines_refresh()
+        return True
+
+    @rpc
+    def machines_use_ready(self, mid):
+        """The machine gets the update built overnight: from here on this is what Update to does once it has built."""
+        ready = self._ready(mid)
+        r = self._row(mid)
+        if ready is None or r is None:
+            return False
+        if self.window._is_running():
+            compat.messagebox.showinfo("Update", "Finish or cancel the current operation first.")
+            return False
+        touch = getattr(self.app, "_registry_touch", None)
+        places = [w for w in ready.get("workspaces") or [] if os.path.isdir(w)]
+        for ws in places:
+            if touch is not None:
+                touch(ws)
+        build = ready["build"]
+        if ready.get("multi"):
+            if not self._enter(r["mfr"], build):
+                return False
+            self.machines_rebind(mid, build)
+            self.window.select_tab("multiboot")
+            panel = getattr(self.window, "_multiboot_panel", None)
+            if panel is not None:
+                panel.load_card(build)
+            compat.messagebox.showinfo(
+                "Card updated",
+                "%s now has the updated copy of its card. The old card's file is still there. The new one is:\n    %s\n\n"
+                "Put it on the machine: Send to machine sends only what changed and keeps the machine's settings, "
+                "audits and high scores; a card write keeps them with Keep the card's own settings."
+                % (r["name"] or "The machine", build))
+            return True
+        if r["project"] and not r["project_missing"]:
+            if self._open_machine_project(mid) is None:
+                return False
+        elif not self._enter(r["mfr"], r["card"]):
+            return False
+        self._update_built(mid, r, build, places[0] if places else "", ready.get("raw") or "")
         return True
 
     @rpc
@@ -1447,56 +1601,60 @@ class MachinesMixin:
                 "settings." % (how, card))
 
         def built(build, workspace, raw, made_only=False):
-            if r.get("address"):
-                # PAD-1585: the machine remote access reaches this one at is the one Send to machine uses
-                try:
-                    from ..core import pad_ssh_key
-                    pad_ssh_key.select_machine(r["address"])
-                except Exception:                       # noqa: BLE001
-                    log.exception("select the machine for Send")
-            w = self.window
-            w.write_upd_var.set(raw)
-            w.write_assets_var.set(workspace)
-            w.write_output_var.set(os.path.dirname(build))
-            w.write_filename_var.set(os.path.basename(build))
-            # the update's extract is the machine's project from now on: known to the app, so the
-            # row (which finds a machine's project among the known ones) still names one
-            touch = getattr(self.app, "_registry_touch", None)
-            if touch is not None:
-                touch(workspace)
-                self.app._save_settings()
-            if made_only:
-                # PAD-2209: the new project only, no card yet: the machine keeps its card
-                w.select_tab("write")
-                if r.get("shared_move"):
-                    compat.messagebox.showinfo(
-                        "New project made",
-                        "The new project is made:\n    %s\n\nCheck it, then build it on the Write tab." % workspace)
-                    return
-                compat.messagebox.showinfo(
-                    "New project made",
-                    "The new project is made:\n    %s\n\nCheck it, then build the card from the Write "
-                    "tab with Build / flash SD card." % workspace)
-                return
-            if os.path.isfile(build):
-                self.machines_rebind(mid, build)
-            w.select_tab("write")
-            # parity: Spike 1 machines have no network updater, so nothing here says Send to machine
-            if r.get("shared_move") or r.get("spike1"):
-                compat.messagebox.showinfo(
-                    "Update built",
-                    "%s is built:\n    %s\n\nPut it on the machine the way you install any build of yours. The Write "
-                    "tab is set to it." % (r["name"] or "The update", build))
-                return
-            compat.messagebox.showinfo(
-                "Update built",
-                "%s is built:\n    %s\n\nPut it on the machine from the Write tab: Send to machine sends only "
-                "what changed over your network and keeps the machine's settings, audits and high scores. Or "
-                "Build / flash SD card writes a card; tick Keep the card's own settings there to keep them "
-                "when you write over the machine's card." % (r["name"] or "The update", build))
+            self._update_built(mid, r, build, workspace, raw, made_only)
 
         return bool(self.app._start_machine_update(mid, r["project"], r["card"], on_built=built,
                                                    on_multi=updated, raw=raw))
+
+    def _update_built(self, mid, r, build, workspace, raw, made_only=False):
+        """Row *r*'s update is built: the machine is shown on it and the Write tab is set to put it there."""
+        if r.get("address"):
+            # PAD-1585: the machine remote access reaches this one at is the one Send to machine uses
+            try:
+                from ..core import pad_ssh_key
+                pad_ssh_key.select_machine(r["address"])
+            except Exception:                           # noqa: BLE001
+                log.exception("select the machine for Send")
+        w = self.window
+        w.write_upd_var.set(raw)
+        w.write_assets_var.set(workspace)
+        w.write_output_var.set(os.path.dirname(build))
+        w.write_filename_var.set(os.path.basename(build))
+        # the update's extract is the machine's project from now on: known to the app, so the
+        # row (which finds a machine's project among the known ones) still names one
+        touch = getattr(self.app, "_registry_touch", None)
+        if touch is not None and workspace:
+            touch(workspace)
+            self.app._save_settings()
+        if made_only:
+            # PAD-2209: the new project only, no card yet: the machine keeps its card
+            w.select_tab("write")
+            if r.get("shared_move"):
+                compat.messagebox.showinfo(
+                    "New project made",
+                    "The new project is made:\n    %s\n\nCheck it, then build it on the Write tab." % workspace)
+                return
+            compat.messagebox.showinfo(
+                "New project made",
+                "The new project is made:\n    %s\n\nCheck it, then build the card from the Write "
+                "tab with Build / flash SD card." % workspace)
+            return
+        if os.path.isfile(build):
+            self.machines_rebind(mid, build)
+        w.select_tab("write")
+        # parity: Spike 1 machines have no network updater, so nothing here says Send to machine
+        if r.get("shared_move") or r.get("spike1"):
+            compat.messagebox.showinfo(
+                "Update built",
+                "%s is built:\n    %s\n\nPut it on the machine the way you install any build of yours. The Write "
+                "tab is set to it." % (r["name"] or "The update", build))
+            return
+        compat.messagebox.showinfo(
+            "Update built",
+            "%s is built:\n    %s\n\nPut it on the machine from the Write tab: Send to machine sends only "
+            "what changed over your network and keeps the machine's settings, audits and high scores. Or "
+            "Build / flash SD card writes a card; tick Keep the card's own settings there to keep them "
+            "when you write over the machine's card." % (r["name"] or "The update", build))
 
     @rpc
     def machines_write(self, mid):

@@ -11,6 +11,7 @@ import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { FontBar, fontBarOpenAtStart, rememberFontBarOpen } from "./scene_fonts.js";
 import { GodotScenesPage, GodotActions, GODOT_INTRO } from "./godot_scenes.js";
 import { ApScreensPage, ApActions, AP_INTRO, AP_DEFS_INTRO } from "./ap_screens.js";
+import { pickTheme } from "../core/themefade.js";
 
 const INTRO = "Each scene of the card, drawn the way the machine draws it. Click a picture or a line of text to move, resize, recolour, hide or re-layer it, or add your own; Write puts it on the card. Preview colors change only the preview: the card is not changed.";
 
@@ -42,7 +43,7 @@ function ThemeStrip({ s }) {
       title=${own ? "Drops this theme's changes to the scene and shows theme 1's version of it again"
         : "Gives this theme a copy of the scene to change. Theme 1's scene then stays as it is."}
       onClick=${() => call("text_scenes.theme_scene", !own)}>${own ? "Use theme 1's scene" : "Give this theme its own scene"}<//>` : null}
-      <${Button} size="sm" onClick=${() => call("imgsets.pick", 1)}>Back to theme 1<//>`}>
+      <${Button} size="sm" onClick=${() => pickTheme(1)}>Back to theme 1<//>`}>
     <b>Showing theme ${t}: ${name}</b> - its pictures and color profiles, as the machine will show them. ${own
       ? "This scene is the theme's own: what you change here changes this theme only."
       : "Color changes to pictures go to this theme. Moving, resizing or hiding layers changes theme 1's scene, which this theme shows."}<//></div>`;

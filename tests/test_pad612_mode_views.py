@@ -108,6 +108,7 @@ def test_blocks_playfield_gives_the_picture_and_the_inserts(tmp_path, monkeypatc
         ramp = next(i for i in got["inserts"] if i["name"] == "RIGHT RAMP")
         assert ramp == {"name": "RIGHT RAMP", "x": 199, "y": 189, "mono": False, "own": "", "shots": ["Right ramp"]}   # PAD-668: an RGB insert
         assert len(got["inserts"]) == 81
+        assert got["aim"]["from"]["right_ramp"] == "left" and "right" in got["aim"]["flippers"]     # PAD-2564
         # a card of another game: the inserts still, no picture, and why
         monkeypatch.setattr(tab.ModesTab, "_title_card", lambda self, project: (
             MP.ProjectCard(card.image, "godzilla_le", "1.15.0", "test"), "project"))
@@ -182,7 +183,7 @@ def test_every_view_edits_one_program_with_one_history(tmp_path):
                                               encoding="utf-8")
     shutil.copy(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "core", "colsort.js"),
                 tmp_path / "core" / "colsort.js")         # PAD-2269
-    for name in ("blockmotion.js", "motion.js"):               # PAD-2349
+    for name in ("blockmotion.js", "motion.js", "shotpath.js"):               # PAD-2349
         shutil.copy(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "core", name), tmp_path / "core" / name)
     (tmp_path / "tabs" / "modes_dialogs.js").write_text("export const PlayButton = () => null;\n", encoding="utf-8")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")

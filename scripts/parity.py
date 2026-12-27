@@ -91,7 +91,7 @@ def _score_feed(mfr):
     """A machine's scores sent to the app's Network tab: a score_feed module
     in its plugin (Stern's goes through the mode runtime)."""
     if mfr.key == "stern":
-        return bool(mfr.capabilities.modes)
+        return bool(mfr.capabilities.modes or mfr.capabilities.spike1_modes)    # PAD-2575: Spike 1's, over USB serial
     from pinball_decryptor.plugins import proc_modes
     if mfr.key in proc_modes.MAKERS:            # American Pinball and Dutch Pinball share one
         return True
@@ -239,12 +239,6 @@ def _mode_key(*keys):
         ports = [M.load_port(t["label"]) for t in M.titles()]
         return any(p and not set(keys) & set(SM.mk().keys_not_here(p)) for p in ports)
     return probe
-
-
-def _mode_score_table(mfr):
-    """A high-score table of a custom mode's own in ordinary games (PAD-2491)."""
-    # parity: PAD-2491, JJP's runtime puts a table on the game's list in a challenge game only
-    return mfr.key != "jjp" and _mode_key("score_table")(mfr)
 
 
 def _mode_part(part, *keys):
@@ -398,6 +392,7 @@ def _mac_emulator(mfr):
 
 CORE_ROWS = [
     ("Build for a bigger SD card", lambda m: _on(m, "spike2", "spike3")),     # PAD-2509
+    ("Overnight updates", _core("overnight")),      # PAD-2553
     ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
@@ -410,6 +405,7 @@ CORE_ROWS = [
      lambda mfr: _on(mfr, "spike2", "spike3", "spike1")),
     ("Machine screen", _core("machine_screen")),        # PAD-2503 every maker with remote access but CGC
     ("Phone page", _core("phone_page")),
+    ("Phone alerts", _core("phone_page")),        # PAD-2552 every maker with the phone page
     ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
     ("Champion photos", _core("champion_photos")),        # PAD-2466 every maker with the phone page but CGC
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
@@ -425,12 +421,13 @@ CORE_ROWS = [
                                                 # PAD-2357 BoF, AP, DP
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
+    ("Bring a picture to life", _core("still_clip")),   # PAD-2551 every maker with Replace Video
     ("Draft from a movie", _core("film_draft")),    # PAD-2468 every maker with Replace Video
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Spike 2, PAD-2381 Spike 3, PAD-2502 Spike 1 + CGC
-    ("Sharper picture in the emulator", lambda m: _on(m, "spike2")),         # PAD-2526
+    ("Sharper picture in the emulator", lambda m: _on(m, "spike2", "spike3")),   # PAD-2526 Spike 2, PAD-2532 Spike 3
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
@@ -441,7 +438,8 @@ CORE_ROWS = [
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
-    ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3, PAD-2488 the mode-file makers
+    ("Themes by date", _core("theme_dates")),            # PAD-2550 Stern Spike 2 and Spike 3
+    ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3, PAD-2488 the mode-file makers, PAD-2545 Spike 1, CGC, Pedretti
     ("Play times and a PIN", _core("play_times")),     # PAD-2470 Stern Spike 2 and Spike 3
     ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
@@ -488,7 +486,7 @@ CORE_ROWS = [
     ("Boot menu shown on Select card", _multi_boot),                            # PAD-2483
     ("A multi-boot picked on Extract opens in Multi-boot", _multi_boot),        # PAD-2483
     # what a game gains
-    ("Captions", _plugin("plugins.stern.captions")),
+    ("Captions", _core("captions")),             # PAD-2337 Stern Spike 2, PAD-2399 Spike 3, PAD-2489 the other makers and Spike 1
     ("Co-op play", _title_key("coop")),
     ("Handicap", _title_key("handicap")),
     ("Competition", _title_key("competition")),
@@ -509,7 +507,7 @@ CORE_ROWS = [
     ("Quiet the game's music or sounds in a mode", _mode_part("own_sound", "game_sounds")),
     ("Picture or clip in a mode", _mode_key("picture", "video")),
     ("Clip at the end of a mode", _mode_key("video_end")),
-    ("High score table for your own modes", _mode_score_table),
+    ("High score table for your own modes", _mode_key("score_table")),
     ("Video mode from a custom mode", _mode_video_mode),
     # PAD-2505: opened title by title on Spike 3
     ("A mode's own sounds", _mode_part("own_sound", "sound_start")),
@@ -528,6 +526,7 @@ CORE_ROWS = [
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
                                          dp=True, pedretti=True, cgc=True)),
+    ("Rewind in the emulator", lambda m: _on(m, "spike2")),                     # PAD-2547
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
     ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it
@@ -588,6 +587,9 @@ CANT = [
     ("Emulator save states", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
+    ("Rewind in the emulator", {"JJP"},
+     "the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be "
+     "kept (PAD-2547)"),
     ("Remote buttons", {"Pedretti"},
      "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
      "press to the game (PAD-2373)"),
@@ -631,6 +633,9 @@ CANT = [
      "(PAD-2508)"),
     ("Place a mode's screen where you want it", {"CGC", "Pedretti", "Spike 1"},
      "their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507)"),
+    ("Captions", {"CGC", "Pedretti"},
+     "what PAD adds to those games draws nothing of its own on the display, so there is nowhere to put the words "
+     "(PAD-2489)"),
     ("Write a mode in code", {"CGC", "Pedretti", "Spike 1"},
      "PAD's mode runtime there follows a form and has nothing for code to call (PAD-2495)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
@@ -699,7 +704,7 @@ CANT = [
     ("Build for a bigger SD card", {"AP", "BoF", "DP", "JJP", "PB", "Pedretti"}, _NO_CARD),
 ] + [
     (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Share reel", "Video quality report",
-                                "Video source search", "Random clips", "Use part of a clip", "Draft from a movie",
+                                "Video source search", "Random clips", "Use part of a clip", "Bring a picture to life", "Draft from a movie",
                                 "Full frame clips", "Best size for every clip",
                                 "Clips sized as the game shows them", "Fan out")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))
@@ -913,6 +918,7 @@ GATE = re.compile(
     r"""|['"](stern|spike[123]|a64)['"]\s*[!=]="""
     r"""|\bin\s*[(\[{][^)\]}]*['"](stern|spike[123]|a64)['"]"""
     r"""|\b[A-Z_]*LEFT_OUT\s*="""
+    r"""|^NO_MODES\s*=\s*\{"""                  # a maker's titles that can't take custom modes (PAD-2539)
     # a helper that asks the era (is_spike3(prof), project_is_spike3(p)) ...
     r"""|(?<!def )\b\w*is_spike[123]\w*\("""
     # ... or a flag holding the answer, tested in a condition (if spike3:, and not a64)

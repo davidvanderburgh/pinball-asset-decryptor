@@ -467,11 +467,16 @@ class App:
         self._need_disclaimer = (not skip_disclaimer and not
                                  self._settings.get("disclaimer_accepted"))
 
+        from .core import overnight
+        from .overnight import OvernightRunner
         from .unattended import JobWatch, QueueRunner
         self.jobs = JobWatch(self)
         self.builds = QueueRunner(
             self, os.path.join(os.path.dirname(SETTINGS_FILE), build_queue.FILE_NAME),
             save=not self._capture_run())
+        self.overnight = OvernightRunner(
+            self, os.path.join(os.path.dirname(SETTINGS_FILE), overnight.FILE_NAME), save=not self._capture_run())
+        self.overnight.start()
         from .webui.window import WebWindow, _system_theme
         self.window = WebWindow(ctx, self, self._manufacturers,
                                 self._window_callbacks(saved_theme))
@@ -860,6 +865,8 @@ class App:
         builds, jobs = getattr(self, "builds", None), getattr(self, "jobs", None)
         if builds is not None:
             builds.close()
+        if getattr(self, "overnight", None) is not None:
+            self.overnight.close()
         self._save_session_state()
         if jobs is not None:
             jobs.close()
@@ -1259,10 +1266,11 @@ class App:
             value = settings.get(key)
             if var is not None and value in allowed(key):
                 var.set(value)
-        # PAD-1487: Hold the ball in the shooter lane
-        var = getattr(self.window, "emulate_launch_hold_var", None)
-        if var is not None and isinstance(settings.get("emulate_launch_hold"), bool):
-            var.set(settings["emulate_launch_hold"])
+        # PAD-1487: Hold the ball in the shooter lane; PAD-2547: Rewind
+        for key in ("emulate_launch_hold", "emulate_rewind"):
+            var = getattr(self.window, key + "_var", None)
+            if var is not None and isinstance(settings.get(key), bool):
+                var.set(settings[key])
 
     def _restore_emulate_card(self, project_folder, startup=True):
         """Put the per-project fields (:data:`PROJECT_FIELDS`: the Emulate
@@ -2475,7 +2483,7 @@ class App:
         ``{}`` (extract the card as it is), ``None`` (cancelled) or ``{"stock": path}`` / ``{"original_out": path}``:
         the card to extract instead (the official image picked, or where the original is made again)."""
         from .core import project_carrier as PC
-        if not PC.is_stern(self._current_mfr):
+        if not PC.has_own(self._current_mfr):
             return self._carried_restore(in_path)
         try:
             from .plugins.stern import project_on_card as POC
@@ -2623,7 +2631,7 @@ class App:
         Extract of another file."""
         from .core import project_carrier as PC
         mfr = self._current_mfr
-        if PC.is_stern(mfr) or not PC.offered(mfr):
+        if PC.has_own(mfr) or not PC.offered(mfr):
             return done_cb
         asked, to = self._carried_asked, PC.where(mfr)
         stash = PC.stash_path(output_path)
@@ -2690,7 +2698,7 @@ class App:
         """What a Write of another maker's puts in its card or update for PAD, or None."""
         from .core import project_carrier as PC
         mfr = self._current_mfr
-        if PC.is_stern(mfr) or not PC.offered(mfr):
+        if PC.has_own(mfr) or not PC.offered(mfr):
             return None
 
         def log(text, level="info"):
@@ -5760,7 +5768,7 @@ class App:
         threading.Thread(target=self._run_port_chain, args=(project, jobs),
                          daemon=True).start()
 
-    def _start_machine_update(self, mid, project, card, on_built=None, on_multi=None, raw=None):
+    def _start_machine_update(self, mid, project, card, on_built=None, on_multi=None, raw=None, quiet=None):
         """PAD-1585: "Update to 1.0.1" on My machines - the machine's project
         carried onto Stern's newer build by the app, never by Stern's updater
         (which a card the app built refuses).  *raw* is the new stock card
@@ -5776,7 +5784,9 @@ class App:
         A MULTI-BOOT card (several images) is :meth:`_start_multiboot_update`:
         every image of that game on it, the rest left as they are;
         *on_multi(card, replaced, plan)* on the UI thread once the card is
-        updated."""
+        updated.
+
+        PAD-2553: *quiet*, an overnight update's ``overnight.Run``, is told what the owner would be asked or shown."""
         from .core import game_update, mod_port
         if not getattr(self._current_mfr.capabilities, "mod_transfer", False):
             return False
@@ -5800,10 +5810,12 @@ class App:
                 return self._start_multiboot_update(card, raw, on_multi, self._current_mfr)
             return self._start_file_update(project, card, raw, on_built)
         if card and self._card_is_multiboot(card):
-            return self._start_multiboot_update(card, raw, on_multi)
+            return self._start_multiboot_update(card, raw, on_multi, quiet=quiet)
         try:
             old_label, new_label = game_update.check_new_card(card, raw)
         except game_update.UpdateRefused as e:
+            if quiet is not None:
+                raise
             messagebox.showwarning("Update", str(e))
             return False
         job = mod_port.plan_ports(project, [raw], os.path.dirname(os.path.abspath(project)))[0]
@@ -5811,6 +5823,10 @@ class App:
         # the project going forward, next to the old one (never inside it,
         # and never shared by two projects of one folder)
         job.update(workspace=game_update.workspace_for(project, new_label), project=project)
+        if quiet is not None:
+            quiet.prepare(job)
+            self._run_update_jobs([job], raw, new_label, quiet.ended, quiet=quiet)
+            return True
         # PAD-2209: Yes makes the new project and builds the card; No makes
         # the project only, to be checked and built later from its Write tab
         answer = messagebox.askyesnocancel(
@@ -5914,12 +5930,13 @@ class App:
         from .webui import multi_games
         return multi_games.updatable(mfr, path)
 
-    def _update_gate(self, projects, raw, new_label, builds=None):
+    def _update_gate(self, projects, raw, new_label, builds=None, quiet=None):
         """The question an update asks after each job's transfer is planned
         and before anything is applied or built (see _run_port_chain's
         *gate*): what can't be carried, the modes checked by shot name.
         *projects* maps each job's workspace to its project; *builds* each
-        workspace to whether its card is built (PAD-2209: or the project only)."""
+        workspace to whether its card is built (PAD-2209: or the project only).
+        *quiet* (PAD-2553) is told what can't be carried in place of the question."""
         from .core import game_update, mod_port, mod_transfer, transfer_groups
         mfr = self._current_mfr
 
@@ -5932,6 +5949,9 @@ class App:
                     plan, mod_transfer.plan_detail_lines(plan), new_label=new_label,
                     modes_left=[t for lv, t in own["lines"] if lv == "warning"],
                     modes=len(own["names"]) if own["state"] in ("carry", "same") else 0)
+                if quiet is not None:
+                    quiet.report(ws, report)
+                    return None
                 title, message = game_update.question(report, build=(builds or {}).get(ws, True))
                 if not report["clean"] and not self._ask_on_ui(title, message):
                     raise mod_port.PortSkip("stopped before building: nothing was written")
@@ -5963,11 +5983,16 @@ class App:
                 skipped = report.of("skipped")
                 post.modes = {"carried": len(report.modes) - len(skipped),
                               "left": left + [{"name": m.name, "why": m.words} for m in skipped]}
+                if quiet is not None:
+                    quiet.more(ws, ["Mode %s: %s" % (m.name, m.words) for m in skipped])
             post.told = told
 
             report = game_update.carry_report(
                 plan, mod_transfer.plan_detail_lines(plan), modes_line, blocked, new_label,
                 modes_left=modes_left)
+            if quiet is not None:
+                quiet.report(ws, report)
+                return post
             title, message = game_update.question(
                 report, build=(builds or {}).get(ws, True))
             if report["clean"]:
@@ -5993,13 +6018,16 @@ class App:
         done.wait()
         return bool(box.get("yes"))
 
-    def _run_update_jobs(self, jobs, raw, new_label, after, more=False):
+    def _run_update_jobs(self, jobs, raw, new_label, after, more=False, quiet=None):
         """Start the port chain for an update's *jobs* (each naming its own
         ``project``), the question asked per job; *after(results)* on the UI
         thread at the end. *more*: a multi-boot is still to be written after
-        them, so their end is a log line, not a box that waits for an OK."""
+        them, so their end is a log line, not a box that waits for an OK.
+        *quiet*: an overnight update (PAD-2553), which nothing asks."""
+        if quiet is not None:
+            quiet.begin_run()
         gate = self._update_gate({j["workspace"]: j["project"] for j in jobs}, raw, new_label,
-                                 builds={j["workspace"]: j.get("build", True) for j in jobs})
+                                 builds={j["workspace"]: j.get("build", True) for j in jobs}, quiet=quiet)
         self._record_path_history(write_output=os.path.dirname(jobs[0]["output"]))
         self._save_settings()
         self._active_mode = "write"
@@ -6012,9 +6040,9 @@ class App:
         self.window.set_running(True, mode="write")
         self.window.reset_steps(mode="write")
         threading.Thread(target=self._run_port_chain, args=(jobs[0]["project"], jobs),
-                         kwargs={"gate": gate, "after": after}, daemon=True).start()
+                         kwargs={"gate": gate, "after": after, "quiet": quiet}, daemon=True).start()
 
-    def _start_multiboot_update(self, card, raw, on_done=None, mfr=None):
+    def _start_multiboot_update(self, card, raw, on_done=None, mfr=None, quiet=None):
         """PAD-1585: Update on a machine whose card is MULTI-BOOT.  The card is
         read into the Multi-boot tab (its layout, titles, pictures and the
         stores its settings and scores live in), and every row of the new
@@ -6030,7 +6058,9 @@ class App:
 
         PAD-2500: *mfr* for a maker whose multi-boot is a file its own updater takes.  Jersey Jack's install ISO is
         changed in place too; the others are built again into a new folder beside the old file, so every game that
-        stays needs its own file on this computer."""
+        stays needs its own file on this computer.
+
+        PAD-2553: *quiet*, an overnight update's ``overnight.Run``: it is told how each step ends, nobody is asked."""
         from .core import game_update, mod_port, version_file
         panel = getattr(self.window, "_multiboot_panel", None)
         if panel is None or not hasattr(panel, "load_card"):
@@ -6038,6 +6068,8 @@ class App:
                                    "card cannot be updated here.")
             return False
         if not panel.load_card(card):
+            if quiet is not None:
+                quiet.fail(getattr(panel, "_msg", "") or "The Multi-boot tab could not read the card")
             return False                                # the tab said why
         backend = panel._backend if mfr is not None else None
         thing = "multi-boot" if backend is not None else "card"
@@ -6050,17 +6082,28 @@ class App:
         def ui(fn):
             self.msg_queue.put(UiCallMsg(fn))
 
+        def warn(text, refused=False):                  # UI thread
+            if quiet is not None:
+                quiet.fail(text, refused=refused)
+            else:
+                messagebox.showwarning("Update", text)
+
         def work():
             t0, norm = time.time(), os.path.normcase(os.path.normpath(card))
+            busy_at = t0
             while time.time() - t0 < 1800:
                 loaded = getattr(panel, "_loaded_card", "") or ""
                 if not getattr(panel, "_busy", False) and loaded \
                         and os.path.normcase(os.path.normpath(loaded)) == norm:
                     break
+                if getattr(panel, "_busy", False):
+                    busy_at = time.time()
+                elif quiet is not None and time.time() - busy_at > 20:      # it gave up, and only its tab says why
+                    ui(lambda: warn(getattr(panel, "_msg", "") or "The Multi-boot tab could not read the card"))
+                    return
                 time.sleep(0.5)
             else:
-                ui(lambda: messagebox.showwarning("Update", "The Multi-boot tab did not finish reading "
-                                                  "%s, so nothing was changed." % card))
+                ui(lambda: warn("The Multi-boot tab did not finish reading %s, so nothing was changed." % card))
                 return
             from .webui.multiboot_core import is_group
             rows = [(i, r.path, is_group(r)) for i, r in enumerate(panel._rows)]
@@ -6073,7 +6116,7 @@ class App:
                         mfr, rows, raw, repeats=repeats_allowed(backend), first_installed=backend.first_installed,
                         one_version=backend.one_version)
             except game_update.UpdateRefused as e:
-                ui(lambda why=str(e): messagebox.showwarning("Update", why))
+                ui(lambda why=str(e): warn(why, refused=True))
                 return
             names = {i: (panel._rows[i].title or os.path.basename(panel._rows[i].path or "")
                          or "image %d" % (i + 1)) for i, _p, _g in rows}
@@ -6102,6 +6145,10 @@ class App:
                         "changes of its own, they are not kept)" % ("Stern's" if backend is None else "the maker's"))
                         if what == "unchecked" else ""),
                 }.get(kind, "stays as it is: " + what)))
+            if not jobs and not stock and quiet is not None:
+                ui(lambda: warn("Nothing on this card is updated: " + "; ".join(" ".join(s.split()) for s in lines),
+                                refused=True))
+                return
             if not jobs and not stock:
                 ui(lambda: messagebox.showinfo("Update", "Nothing on this %s is updated:\n\n%s"
                                                % (thing, "\n".join(lines))))
@@ -6117,7 +6164,14 @@ class App:
             how = ("a new card is then built beside the old one, because %s does not fit the old one's layout"
                    % new_label if fresh else
                    "the card is then updated in place: only what changed is written")
-            if not self._ask_on_ui(
+            if quiet is not None:
+                try:
+                    for job in jobs:
+                        quiet.prepare(job)
+                except game_update.UpdateRefused as e:
+                    ui(lambda why=str(e): warn(why, refused=True))
+                    return
+            elif not self._ask_on_ui(
                     "Update the card to %s?" % new_label,
                     "%s is a multi-boot card. Each image of %s's game on it:\n\n%s\n\nThe images that change "
                     "go in with Replace image, so each keeps its place in the menu, its title, its picture "
@@ -6126,6 +6180,15 @@ class App:
                 return
 
             def finish(results):                        # UI thread
+                if quiet is None:
+                    put_in(results)
+                elif not quiet.stopped(results):
+                    from .core.build_queue import Answers
+                    with compat.unattended(Answers()):
+                        put_in(results)
+                    quiet.watch(panel)
+
+            def put_in(results):
                 replaced = {j["row"]: j["output"] for j, st, _d in results if st == "ok"}
                 for i in stock:
                     replaced[i] = raw
@@ -6134,7 +6197,13 @@ class App:
                     panel.replace_image(path, i)
                 if failed:
                     say("Not updated on the card (see above): %s." % ", ".join(failed), "warning")
+                if quiet is not None:
+                    quiet.more("", ["%s is not updated on the card: %s" % (names[j["row"]], detail or st)
+                                    for j, st, detail in results if st != "ok"])
                 if not replaced:
+                    if quiet is not None:
+                        warn("; ".join(detail for _j, _st, detail in results if detail),
+                             refused=all(st == "skipped" for _j, st, _d in results))
                     return
                 if 0 in replaced and fresh:
                     # The card's system partitions (kernel and rootfs) are the first image's. An update
@@ -6147,7 +6216,8 @@ class App:
                         if stem.lower().endswith(ext):
                             stem = stem[:-len(ext)]
                             break
-                    out = os.path.join(os.path.dirname(card), "%s (%s).multi.raw" % (stem, new_label))
+                    out = os.path.join(os.path.dirname(card), "%s (%s).multi.raw" % (stem, new_label)) \
+                        if quiet is None else quiet.fresh_name(new_label)
                     say("Building %s: %s does not fit the old card's layout." % (out, new_label), "info")
                     panel._out_var.set(out)
                     ok = panel._build_card(after=(lambda: on_done(out, replaced, plan)) if on_done else None)
@@ -6157,12 +6227,18 @@ class App:
                     ok = panel.update_card(after=(lambda: on_done(card, replaced, plan)) if on_done else None)
                 if not ok:
                     # the tab refused before writing (its own words are in its status line)
+                    if quiet is not None:
+                        warn(getattr(panel, "_msg", "") or "The Multi-boot tab refused it")
+                        return
                     messagebox.showwarning(
                         "Update", "The card was not updated: %s\n\nNothing on it was written. The updated "
                         "images are in the Multi-boot tab's list; fix what it says there, then update the "
                         "card from the tab." % (getattr(panel, "_msg", "") or "the Multi-boot tab refused it"))
 
-            if jobs:
+            if jobs and quiet is not None:
+                ui(lambda: warn("PAD was in use") if self.window._is_running()
+                   else self._run_update_jobs(jobs, raw, new_label, finish, more=True, quiet=quiet))
+            elif jobs:
                 ui(lambda: self._run_update_jobs(jobs, raw, new_label, finish, more=True))
             else:
                 ui(lambda: finish([]))
@@ -6599,7 +6675,7 @@ class App:
             "couldn't" in h for h in heads)
         self.msg_queue.put(DoneMsg(ok, "\n".join(heads) or "Canceled"))
 
-    def _run_port_chain(self, project, jobs, gate=None, after=None):
+    def _run_port_chain(self, project, jobs, gate=None, after=None, quiet=None):
         """Worker-thread body of the one-click port: bind the app's extract /
         transfer / stage / write services and hand the sequencing to
         :func:`core.mod_port.run_ports`.  Every sub-pipeline is installed as
@@ -6611,7 +6687,8 @@ class App:
         carried" question; it raises PortSkip to stop) and may return
         *post(ws)*, run after the transfer is applied (the update's modes)
         and returning words for the summary; *after(results)* runs on the UI
-        thread once the chain is done."""
+        thread once the chain is done.  PAD-2553: *quiet* keeps what else the
+        owner should know of the build."""
         from .core import mod_port, mod_transfer, transfer_groups
 
         _show_trip(self, {"route": "port", "stage": "clear"}, from_worker=True)
@@ -6720,6 +6797,8 @@ class App:
                 log_cb("%d transferred replacement(s) could not be applied "
                        "on this target — the build carries the rest (see "
                        "above)." % len(failures), "warning")
+                if quiet is not None:
+                    quiet.more(ws, ["%s could not be applied: %s" % (rel, err) for rel, err in failures])
 
         def write(raw, ws, out):
             err = build_output.ensure_dir_for(out)
@@ -6753,6 +6832,9 @@ class App:
                                "SD card of %s or bigger for it."
                                % (os.path.basename(raw), cs.a_words(grow),
                                   cs.words(grow)), "warning")
+                        if quiet is not None:
+                            quiet.more(ws, ["It needs an SD card of %s or bigger, more than the maker's own."
+                                            % cs.words(grow)])
                         os.environ[self._CARD_SIZE_ENV] = grow
             finally:
                 os.environ.pop(self._CARD_SIZE_ENV, None)
@@ -7893,9 +7975,8 @@ class App:
 
     def _queue_driving(self):
         """Is the window showing the build queue's projects (PAD-2291)?  Then what is on screen is not the user's, and
-        is not saved as if it were."""
-        builds = getattr(self, "builds", None)
-        return builds is not None and builds.driving
+        is not saved as if it were.  The same for a machine's update built overnight (PAD-2553)."""
+        return any(getattr(getattr(self, name, None), "driving", False) for name in ("builds", "overnight"))
 
     def _job_name(self):
         """What the run that just ended is called in its notice."""
@@ -7914,6 +7995,10 @@ class App:
         builds, jobs = getattr(self, "builds", None), getattr(self, "jobs", None)
         if builds is not None and builds.owns_run():
             builds.finished(success, summary, canceled)
+            return
+        overnight = getattr(self, "overnight", None)
+        if overnight is not None and overnight.owns_run():
+            overnight.finished(success, summary, canceled)
             return
         # a build that goes straight on to the card or the machine is not the end of the job
         goes_on = success and any(getattr(self, flag, False) for flag in (
@@ -9923,12 +10008,13 @@ class App:
                     self._settings[key] = var.get()
                 except Exception:
                     pass
-        var = getattr(self.window, "emulate_launch_hold_var", None)
-        if var is not None:
-            try:
-                self._settings["emulate_launch_hold"] = bool(var.get())
-            except Exception:
-                pass
+        for key in ("emulate_launch_hold", "emulate_rewind"):
+            var = getattr(self.window, key + "_var", None)
+            if var is not None:
+                try:
+                    self._settings[key] = bool(var.get())
+                except Exception:
+                    pass
         # Remember the window size + position for next launch, and whether it
         # was maximized — a maximized window has to come back maximized, not
         # as a loose window of the same size (a tester, after every auto

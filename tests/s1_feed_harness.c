@@ -1,0 +1,78 @@
+/* PAD-2575: drives tools/padvm/s1/s1_scorefeed.h on Linux: the machine's own code against a real pseudo terminal, with
+ * the game's calls and the clock in our hands.
+ *
+ * Usage: harness word word ...
+ *   plug       a new adapter            pull       it is pulled out         fill   its buffer is full, nobody reads
+ *   s=1,2,3    the players' scores      over       the game's end           t<ms>  time passes, a frame every 16 ms
+ *   read       what came out of the adapter        port       is the port open
+ */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <pty.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <termios.h>
+#include <unistd.h>
+
+#define S1_SLUG "test"
+#ifndef S1_SCORE32
+#define S1_SCORE32 0
+#endif
+#define S1_FEED_GAME "Test Game LE 1.00"
+#define S1_FEED_PORT "test_le 1.00"
+static char tty_path[64] = "/dev/no-adapter-here";
+#define S1_FEED_TTY tty_path
+#define g_open open
+#define g_write write
+#define g_close close
+#define g_snprintf snprintf
+#define SAY(...) do { printf(__VA_ARGS__); putchar('\n'); } while (0)
+static int64_t fake_now = 1000;
+static int64_t now_ms(void) { return fake_now; }
+#include "s1_scorefeed.h"
+
+static unsigned long long scores[8];
+static unsigned players = 1;
+unsigned char g_feed_players(void) { return (unsigned char)players; }
+#if S1_SCORE32
+unsigned long g_feed_score(unsigned char p) { return p >= 1 && p <= players ? (unsigned long)scores[p - 1] : 999999999ul; }
+#else
+unsigned long long g_feed_score(unsigned char p) { return p >= 1 && p <= players ? scores[p - 1] : 999999999ull; }
+#endif
+
+int main(int argc, char **argv)
+{
+    int i, m = -1, s = -1;
+    char buf[8192];
+    for (i = 1; i < argc; i++) {
+        char *a = argv[i];
+        if (!strcmp(a, "plug")) {
+            struct termios t;
+            if (openpty(&m, &s, tty_path, 0, 0)) return 3;
+            tcgetattr(s, &t);
+            cfmakeraw(&t);
+            tcsetattr(s, TCSANOW, &t);
+            fcntl(m, F_SETFL, O_NONBLOCK);
+        } else if (!strcmp(a, "pull")) { close(m); close(s); m = s = -1;
+        } else if (!strcmp(a, "fill")) {
+            memset(buf, 'x', 64);
+            fcntl(s, F_SETFL, O_NONBLOCK);
+            while (write(s, buf, 1) == 1) { }
+        } else if (!strncmp(a, "s=", 2)) {
+            char *p = a + 2;
+            for (players = 0; *p; p += *p == ',') scores[players++] = strtoull(p, &p, 10);
+        } else if (!strcmp(a, "over")) feed_game_end();
+        else if (!strcmp(a, "read")) {
+            int n = (int)read(m, buf, sizeof buf - 1);
+            printf("OUT ");
+            if (n > 0) fwrite(buf, 1, (size_t)n, stdout);
+            printf("<\n");
+        } else if (!strcmp(a, "port")) printf("PORT %s\n", feed_fd >= 0 ? "open" : "shut");
+        else if (*a == 't') { int64_t end = fake_now + atoi(a + 1); while (fake_now < end) { fake_now += 16; feed_tick(); } }
+        else return 2;
+    }
+    return 0;
+}

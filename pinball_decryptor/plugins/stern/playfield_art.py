@@ -16,6 +16,7 @@ the model, any folder whose name says test, "TOP" for the 2025 generation, and a
 Premium's drawing, never a Pro to it.
 """
 
+import json
 import os
 import re
 import struct
@@ -102,6 +103,31 @@ def insert_places(port_path):
         # PAD-668: one light id = a single-colour insert (it glows in its own colour, whatever a show asks)
         out.append({"name": name, "shot": mask, "x": x, "y": y, "mono": sum(1 for i in ids if i) == 1})
     return out
+
+
+def insert_shots(profile, mask):
+    """The names of the profile's shots an insert with this shot mask lights for. PAD-2564: never a cabinet button's -
+    Jaws' QUICKSHOT insert carries mask bits the app gives its buttons, and no button has a light on the playfield."""
+    from .cabinet_buttons import NAMES
+    return [n for n, m in profile.shots if m & mask and n not in NAMES]
+
+
+def shot_flippers(game_dir):
+    """PAD-2564: where a shot is made from, on the same picture as :func:`insert_places`, out of the title's route
+    file (tools/spike2_emu/routes): ``{"flippers": {side: [x, y] of its raised tip}, "low": the y below which no
+    flipper shoots, "from": {route name: side}}``. {} for a title with no such file."""
+    from . import mode_project as MP
+    rig = os.path.dirname(os.path.dirname(os.path.dirname(MP.PORTS_DIR)))
+    try:
+        with open(os.path.join(rig, "routes", (game_dir or "-") + ".json"), encoding="utf-8") as f:
+            data = json.load(f)
+        bats = data["flippers"]
+        up = {side: list(f.get("up") or f["tip"]) for side, f in bats.items()}
+        low = min(bats[s]["pivot"][1] for s in ("left", "right")) - 0.13 * data["picture"][1]
+        made = {n: r.get("from") for n, r in (data.get("routes") or {}).items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+    return {"flippers": up, "low": round(low, 1), "from": {n: s for n, s in made.items() if s in up}}
 
 
 def _listing(reader, images):

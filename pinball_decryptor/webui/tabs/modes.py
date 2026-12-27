@@ -55,6 +55,7 @@ from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky ga
 from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
 from ..modes_bof import BofModesMixin   # PAD-2156: the tab on a Barrels of Fun game
 from ..modes_proc import ApModesMixin, CgModesMixin, PgModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
+from ..modes_share import _safe_name
 from .base import TabService, rpc
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
@@ -496,7 +497,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self.set(feed_on=False, feed_url="", feed_note="", feed_note_kind="", feed_shown=False, feed_modes=False,   # PAD-1204, PAD-2101
                  feed_tip=self.FEED_TIP, feed_url_tip=self.FEED_URL_TIP, feed_placeholder="", feed_contract=None,
                  feed_live=False, feed_live_label="", feed_live_tip="", feed_live_note="",   # PAD-1575
-                 feed_overlay_tip="")
+                 feed_overlay_tip="", feed_serial=False, feed_relay_tip="")     # PAD-2575
         self.set(project="", project_label="", title_text="", title_note="", no_port="",
                  profile=self._profile_payload(None), mode_shows=[], show_pick={}, rows=[], sel=None, game_rows=[],
                  mode_groups=[],                                                                  # PAD-2264
@@ -767,7 +768,12 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         if self._project_hooked is not None:
             self._on_project_changed()
 
+    #: PAD-2565: times the words of the callouts Captions > Check the words plays, while it is open
+    _cap_timer = None
+    _cap_lock = threading.Lock()
+
     def on_close(self):
+        self.caption_close()
         self._ticker_on = False
         self._watch_stop()
         if self._save_job is not None:
@@ -2206,7 +2212,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             else:
                 note = _SF.NOTE
         live = bool(project) and _SF.live_on(project)                   # PAD-1575: also during the game
-        self.set(feed_shown=shown or on, feed_modes=False, feed_tip=getattr(_SF, "TIP", self.FEED_TIP), feed_on=on, feed_url=url, feed_note=note, feed_note_kind=kind,
+        self.set(feed_shown=shown or on, feed_modes=False, feed_tip=getattr(_SF, "TIP", self.FEED_TIP), feed_on=on, feed_url=url,
+                 feed_url_tip=getattr(_SF, "URL_TIP", self.FEED_URL_TIP),
+                 feed_serial=getattr(_SF, "SERIAL", False), feed_relay_tip=getattr(_SF, "RELAY_TIP", ""),   # PAD-2575
+                 feed_note=note, feed_note_kind=kind,
                  feed_placeholder=_SF.PLACEHOLDER, feed_contract=_SF.contract(url),   # the Network tab shows it
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
                  feed_live_note=_SF.LIVE_NOTE if on and live and kind != "err" else "",
@@ -2214,13 +2223,16 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._feed_published()
 
     def _project_feed(self):
-        """The score_feed module of a maker whose feed is kept in the project: Chicago Gaming's (PAD-2383) or Stern's."""
+        """The score_feed module of a maker whose feed is kept in the project: Chicago Gaming's (PAD-2383), Stern
+        Spike 1's (PAD-2575) or Stern's."""
         try:
-            cgc = self._cgm_on()
+            cgc, s1 = self._cgm_on(), self._s1m_on()
         except AttributeError:                              # no window (the tests' bare tab)
-            cgc = False
+            cgc = s1 = False
         if cgc:
             from ...plugins.cgc import score_feed
+        elif s1:
+            from ...plugins.stern import spike1_score_feed as score_feed
         else:
             from ...plugins.stern import score_feed
         return score_feed
@@ -2327,7 +2339,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             says = getattr(JF, "note", None)                # Barrels of Fun: each title has its own way there
             note, kind = (bad, "err") if bad else (says(label) if says else JF.NOTE, "")
         live = JF.live_on(label)
-        self.set(feed_shown=not why or on, feed_modes=True, feed_on=on, feed_url=url, feed_note=note,
+        self.set(feed_shown=not why or on, feed_modes=True, feed_serial=False, feed_on=on, feed_url=url, feed_note=note,
                  feed_note_kind=kind, feed_tip=JF.TIP, feed_url_tip=self.FEED_URL_TIP,
                  feed_placeholder=JF.PLACEHOLDER, feed_contract=JF.contract(url),
                  feed_live=live, feed_live_label=JF.LIVE_LABEL, feed_live_tip=JF.LIVE_TIP,
@@ -2393,6 +2405,30 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         return True
 
     @rpc
+    def save_score_relay(self):
+        """PAD-2575: write the relay program for a Spike 1 machine's score feed, with the project's address in it, into a
+        folder the owner picks."""
+        import os
+        from ...plugins.stern import spike1_score_feed as _S1
+        project = self.project()
+        url = _S1.own(project)[1] if project else ""
+        why = _S1.url_problem(url)
+        if why:
+            self._say("score feed: the relay program is not saved until the address is right: %s" % why)
+            return False
+        folder = self.window.ask_folder("score_relay", "Pick a folder for the relay program")
+        if not folder:
+            return False
+        dest = os.path.join(folder, "score_relay")
+        try:
+            _S1.save_relay(dest, url)
+        except (OSError, ValueError) as e:
+            self._say("score feed: the relay program could not be saved in %s: %s" % (dest, e))
+            return False
+        self._say("score feed: the relay program is in %s. README.md there has the parts, the wiring and the steps." % dest)
+        return True
+
+    @rpc
     def set_score_feed(self, on, url=None):
         """Tick or untick the score feed for this project, or (*url*) change where it posts (PAD-1204)."""
         from ...core import history_log
@@ -2420,7 +2456,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             if h]
         history_log.record(project, hist)
         why = _SF.url_problem(now_url)
+        serial = getattr(self._project_feed(), "SERIAL", False)     # PAD-2575: the address is the relay's
         self._say("score feed: %s" % ("not on the card" if not now_on
+                                      else "the card gets it at the next Write" if serial
                                       else "the card gets it at the next Write (posting to %s)" % now_url if not why
                                       else "not on the card until the address is right: %s" % why))
         self._publish_feed(project)
@@ -2610,7 +2648,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     CAP_TIP = (                                         # PAD-2337
         "Shows each callout's words on the game's screen while it plays, for players who can't hear them. Adds a "
-        "CAPTIONS row to the operator menu, Off by default, and rows for their size, place, color and background. "
+        "CAPTIONS row to the operator menu, Off by default, and rows for how they look and whether they come up word "
+        "by word. "
         "The words are the ones Transcribe found. Write puts them on the card.")
 
     @staticmethod
@@ -2729,7 +2768,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     @rpc
     def set_caption_look(self, key, value):
-        """Choice *value* (from 0) for one part of how the captions look: size, place, color or back (PAD-2410)."""
+        """Choice *value* (from 0) for one part of how the captions look, by its name in CAPTION_LOOK (PAD-2410)."""
         from ...plugins.stern import accessibility as _AC
         spec = _AC.CAPTION_LOOK.get(key)
         if spec is None or not 0 <= int(value) < len(spec["choices"]):
@@ -2773,6 +2812,78 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             path = os.path.join(project, *r["rel"].split("/"))
             r["path"] = path if os.path.isfile(path) else ""
         return rows
+
+    @rpc(loop=False)
+    def caption_play(self, idx, text):
+        """PAD-2565: how the machine shows the words *text* of callout *idx* while it plays: ``{"pages", "get", "why"}``,
+        the pages of :func:`captions.pages`, *get* the MB of the word timer still to download (the words show whole
+        until then), *why* the callout gets no caption."""
+        from ...core import word_times as _WT
+        from ...plugins.stern import accessibility as _AC
+        from ...plugins.stern import captions as _CAP
+        project = self.project()
+        was = _CAP.callouts(project).get(int(idx)) if project else None
+        if was is None:
+            return None
+        text = _CAP.clean(text)
+        why = ("This sound has no words, so it gets no caption." if not text else
+               "These are too many words for so short a sound, so it gets no caption."
+               if _CAP.impossible(was["ms"], text) else "")
+        if why:
+            return {"pages": [], "get": 0, "why": why}
+        get = 0 if _WT.problem() else _WT.download_size()
+        path = os.path.join(project, *was["rel"].split("/"))
+        times = [] if get or _WT.problem() else self._word_timer().ask(path, text)
+        n = _AC.caption_look(project)["size"]
+        size = _AC.CAPTION_LOOK["size"]["choices"][n][1][0]
+        return {"pages": _CAP.pages(text, was["ms"], times, size, big=n >= 2), "get": round(get / 1e6), "why": ""}
+
+    @rpc(loop=False)
+    def caption_ahead(self, idxs):
+        """The callouts in sight, timed before they are played (never downloads)."""
+        from ...core import word_times as _WT
+        from ...plugins.stern import captions as _CAP
+        project = self.project()
+        if not project or _WT.problem() or _WT.download_size():
+            return False
+        words = _CAP.callouts(project)
+        got = [words[int(i)] for i in idxs or () if int(i) in words]
+        self._word_timer().later([(os.path.join(project, *w["rel"].split("/")), _CAP.clean(w["text"])) for w in got])
+        return True
+
+    @rpc(loop=False)
+    def caption_timer_get(self):
+        """Download the word timer; ``""`` or why it could not be."""
+        from ...core import word_times as _WT
+        self._cap_get = {"done": 0, "of": 0}
+        try:
+            _WT.ensure(progress=lambda n, of: self._cap_get.update(done=n, of=of))
+        except (_WT.WordTimesError, _WT.Cancelled, OSError) as e:
+            return str(e) or "The download did not finish."
+        finally:
+            self._cap_get = None
+        return ""
+
+    @rpc(loop=False)
+    def caption_timer_progress(self):
+        got = getattr(self, "_cap_get", None)
+        return int(100 * got["done"] / got["of"]) if got and got["of"] else 0
+
+    @rpc(loop=False)
+    def caption_close(self):
+        """The dialog closed: end the helper that timed its words."""
+        with self._cap_lock:
+            timer, self._cap_timer = self._cap_timer, None
+        if timer is not None:
+            timer.close()
+        return True
+
+    def _word_timer(self):
+        from ...core import word_times as _WT
+        with self._cap_lock:
+            if self._cap_timer is None:
+                self._cap_timer = _WT.Ahead()
+            return self._cap_timer
 
     @rpc
     def save_caption_words(self, idx, text):
@@ -5710,7 +5821,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             c_text = ""
         data["blocks"] = {"program": program, "problems": problems, "notes": notes, "marks": marks,   # PAD-2223
                           "summary": BM.summary(program), "c": c_text,
-                          "var_uses": BM.var_uses(project, self._blocks_modes(), slug),   # PAD-2269
+                          "var_uses": BM.var_uses(project, self._blocks_modes(), slug, [   # PAD-2269; PAD-2567: C modes too
+                              (s, n, CM.source_path(project, s)) for s, n in self._code_list
+                              if not BM.is_blocks(project, s)]),
                           "choices": self._blocks_choices()}
         if not self._refusal():
             data["status"] = ("Ready to build." if not problems else
@@ -5781,7 +5894,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
     def blocks_playfield(self):
         """PAD-612: what the Playfield view draws for the shown title: the game's own playfield picture off the
         project's card (a data: URL, "" with ``why`` when there is none) and the port's inserts on it, each with the
-        shots it lights for. ``{"art", "w", "h", "why", "inserts": [{name, x, y, mono, shots}], "game", "lens", "look"}``:
+        shots it lights for. ``{"art", "w", "h", "why", "inserts": [{name, x, y, mono, shots}], "aim", "game", "lens", "look"}``:
         ``mono`` a single-colour insert, ``lens`` the colours the user gave them ({name: "#rrggbb"}), ``look`` the
         Real LEDs / All RGB switch (insert_colours, PAD-668)."""
         from pinball_decryptor.plugins.stern import playfield_art as PA
@@ -5797,8 +5910,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             # sets one (PAD-1144); "" = white
             out["inserts"].append({"name": i["name"], "x": i["x"], "y": i["y"], "mono": i["mono"],
                                    "own": (IC.named_colour(i["name"]) or "") if i["mono"] else "",
-                                   "shots": [n for n, m in p.shots if m & i["shot"]]})
+                                   "shots": PA.insert_shots(p, i["shot"])})
         game = p.game_dir
+        out["aim"] = PA.shot_flippers(game)             # PAD-2564: the flippers, for the path to a picked shot
         # PAD-668: the single-colour inserts' own colours and the Real LEDs / All RGB switch, shared with the
         # emulator's playfield window
         out["game"], out["lens"], out["look"] = game, IC.table(game), IC.look()
@@ -5874,6 +5988,24 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         their defaults left out. ``{"text"}``."""
         from pinball_decryptor.plugins.stern import mode_script as MS
         return {"text": MS.to_script(BM.normalize(program), defaults=BM.normalize({}))}
+
+    @rpc
+    def blocks_save_text(self, text, name=""):
+        """PAD-2570: *text* (an open mode's script, any maker's) into a text file the user names; its path."""
+        path = self.window.ask_save("blocks_text", "Save this mode as text", initialfile=_safe_name(str(name or "")) + ".txt",
+                                    filetypes=[("Text files", "*.txt"), ("All files", "*.*")], defaultextension=".txt")
+        if not path:
+            return None
+        if not os.path.splitext(path)[1]:
+            path += ".txt"
+        try:
+            with open(path, "w", encoding="utf-8", newline=os.linesep) as f:   # Notepad's own line ends on Windows
+                f.write(str(text or "").rstrip("\n") + "\n")
+        except OSError as e:
+            compat.messagebox.showinfo("Save as text", "The file could not be saved: %s" % e)
+            return None
+        self.toast("Saved %s" % os.path.basename(path), "ok")
+        return path
 
     @rpc
     def blocks_read_script(self, text):

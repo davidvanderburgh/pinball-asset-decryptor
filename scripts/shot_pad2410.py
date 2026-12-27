@@ -19,6 +19,8 @@ import webui_shot  # noqa: E402
 from shot_pad2265 import LAUNCHER  # noqa: E402
 
 # the stock Godzilla LE 1.17.0 card image
+NAME = sys.argv[sys.argv.index("--name") + 1] if "--name" in sys.argv else "Godzilla Extract"
+VERSION = sys.argv[sys.argv.index("--version") + 1] if "--version" in sys.argv else "1.17.0"
 CARD = os.path.abspath(sys.argv[sys.argv.index("--card") + 1]) if "--card" in sys.argv else ""
 
 
@@ -27,10 +29,10 @@ def main():
     prefix = sys.argv[sys.argv.index("--prefix") + 1] if "--prefix" in sys.argv else "after"
     os.makedirs(out, exist_ok=True)
     scratch = tempfile.mkdtemp(prefix="pad2410-")
-    project = os.path.join(scratch, "Godzilla Extract")
+    project = os.path.join(scratch, NAME)
     shutil.copytree(src, project)
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
-        json.dump({"input_path": CARD, "input_name": os.path.basename(CARD), "card_version": "1.17.0"}, f)
+        json.dump({"input_path": CARD, "input_name": os.path.basename(CARD), "card_version": VERSION}, f)
     launcher = os.path.join(scratch, "launch.py")
     with open(launcher, "w", encoding="utf-8") as f:
         f.write(LAUNCHER % repo)

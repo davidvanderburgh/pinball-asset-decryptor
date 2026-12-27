@@ -27,7 +27,7 @@ def test_var_uses_lists_the_other_modes_and_skips_an_unreadable_one(tmp_path):
         _write(tmp_path, slug, json.dumps({"name": slug.upper(), "vars": [{"name": name, "shared": shared}, {"name": ""}]}))
     _write(tmp_path, "c", "not json")
     modes = [("a", "a"), ("b", "b"), ("c", "c"), ("gone", "gone")]
-    assert BM.var_uses(str(tmp_path), modes, "a") == [{"slug": "b", "title": "B", "name": "Level", "shared": False}]
+    assert BM.var_uses(str(tmp_path), modes, "a") == [{"slug": "b", "title": "B", "name": "Level", "shared": False, "uses": 0}]
     assert [u["slug"] for u in BM.var_uses(str(tmp_path), modes)] == ["a", "b"]
 
 

@@ -9,6 +9,10 @@
  *   show       the page: OPEN row value | closed       lv           the values the modes play with, and co-op
  *   access     the idle pause, the insert colors and how often the game's timers were asked to wait
  *   led=<rgb>  an RGB insert the game lights in this color: what the node bus is told
+ *   clock=22:00 year=<n>  the machine's own clock   vol=<n> center=<n>  the game sets its volume (0 to 63)
+ *   bang       the game fires its knocker and shaker   amp          what the amplifiers and the two were told
+ *   say=<hex>  the recording at this place starts    over         it goes quiet
+ *   words      a callout's words on the picture: the rows of dots they take, or none
  *   sees       what the game sees of the two buttons   dump=<file>  the display's shades, a byte a dot
  */
 #include <stdint.h>
@@ -25,6 +29,10 @@
 #define S1_BALL_SAVE 1
 #define S1_PAUSE 1
 #define S1_COLOUR 1
+#define S1_QUIET 1
+#define S1_SHAKER 2
+extern long g_time(long *t) __asm__("fake_time");
+extern void *g_localtime_r(const long *t, void *tm) __asm__("fake_localtime");
 #define S1_SLUG "test"
 extern int g_open(const char *p, int fl, ...) __asm__("open");
 extern int g_read(int fd, void *b, unsigned long n) __asm__("read");
@@ -75,7 +83,26 @@ int g_ball_save(unsigned short a, unsigned short b, unsigned c, unsigned d) { (v
 void g_ball_start(void) {}
 void g_endball(void) {}
 void g_tilt(void) {}
+/* quiet hours: the time of day in our hands, and what the amplifiers, the knocker and the shaker were told */
+static int clock_min = 12 * 60, clock_year = 2026, amp_main = -1, amp_center = -1, knocks, shakes;
+long g_time(long *t) { (void)t; return 1; }
+void *g_localtime_r(const long *t, void *tm)
+{
+    int *p = tm;
+    (void)t;
+    p[5] = clock_year - 1900; p[2] = clock_min / 60; p[1] = clock_min % 60;
+    return tm;
+}
+void g_vol_main(unsigned char v) { amp_main = v; }
+void g_vol_center(unsigned char v) { amp_center = v; }
+void g_vol_master(unsigned char v) { amp_main = amp_center = v; }
+int g_knocker(int what, unsigned char a, unsigned b) { (void)what; (void)a; (void)b; return ++knocks; }
+int g_shaker(int least, unsigned a) { (void)least; (void)a; return ++shakes; }
 
+#if S1_CAPTIONS
+static uint8_t channel[2];
+uint32_t g_decode_pdi(uint64_t off, uint8_t *dev, uint64_t *out) { *dev = 0; *out = off; return 7; }
+#endif
 static unsigned char node[16][8];
 static void button(int id, int down)
 {
@@ -115,13 +142,36 @@ int main(int argc, char **argv)
             printf("coop %d side %d\n", prh_coop(), pr_side_of(1));
         } else if (!strcmp(w, "access")) {
             printf("idle %d cvd %d timers %d\n", prh_idle(), PG.cvd, timer_calls);
-        } else if (!strncmp(w, "led=", 4)) {      /* the insert set to a color: what the sender is told, and what stays */
+        } else if (!strncmp(w, "clock=", 6)) clock_min = atoi(w + 6) * 60 + atoi(w + 9);
+        else if (!strncmp(w, "year=", 5)) clock_year = atoi(w + 5);
+        else if (!strncmp(w, "vol=", 4)) pad_vol_master((unsigned char)atoi(w + 4));
+        else if (!strncmp(w, "center=", 7)) pad_vol_center((unsigned char)atoi(w + 7));
+        else if (!strcmp(w, "bang")) { pad_knocker(0, 1, 2); pad_shaker(2, 200); }
+        else if (!strcmp(w, "amp")) printf("main %d center %d knocks %d shakes %d\n", amp_main, amp_center, knocks, shakes);
+        else if (!strncmp(w, "led=", 4)) {      /* the insert set to a color: what the sender is told, and what stays */
             unsigned rgb = (unsigned)strtoul(w + 4, 0, 16), got = 0;
             led_now[31][10] = (unsigned char)(rgb >> 16); led_now[30][10] = (unsigned char)(rgb >> 8);
             led_now[32][10] = (unsigned char)rgb; led_now[33][10] = 77; led_now[31][16] = 9;
             got = pad_led_data(31)[10]; got = got << 8 | pad_led_data(30)[10]; got = got << 8 | pad_led_data(32)[10];
             printf("led %06X white %d fade %d kept %d\n", got, pad_led_data(33)[10], pad_led_data(31)[16],
                    led_now[31][10] == rgb >> 16 && led_now[30][10] == (rgb >> 8 & 255) && led_now[32][10] == (rgb & 255));
+#if S1_CAPTIONS
+        } else if (!strncmp(w, "say=", 4)) {
+            uint64_t at = 0, off = strtoull(w + 4, 0, 16);
+            if (pad_decode_pdi(off, channel, &at) != 7 || at != off) puts("the game got something else");
+            channel[1] = 1;
+        } else if (!strcmp(w, "over")) { channel[1] = 0;
+        } else if (!strcmp(w, "words")) {
+            static uint8_t was[2048], out[2048];
+            int from = -1, to = -1, kept = 1;
+            memset(was, 0xFF, sizeof was);
+            if (!s1r_caption(was, out, sizeof was)) { puts("no words"); continue; }
+            for (int y = 0; y < VMD_H; y++) {
+                if (memcmp(out + y * 16, was + y * 16, 16)) { if (from < 0) from = y; to = y; }
+            }
+            for (int i = 0; i < 2048; i++) kept &= was[i] == 0xFF;
+            printf("words on rows %d-%d%s\n", from, to, kept ? "" : ", the game's picture is spoiled");
+#endif
         } else if (!strcmp(w, "sees")) {
             unsigned char c[8];
             int n = PR_PAGE.left >> 6, i = PR_PAGE.left & 63, own = s1r_keeps(n, node[n], c);

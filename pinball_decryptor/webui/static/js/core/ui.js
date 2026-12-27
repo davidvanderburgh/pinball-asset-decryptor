@@ -72,6 +72,8 @@ const P = {
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
   plus: "M12 5v14M5 12h14",
   minus: "M5 12h14",
+  expand: "M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5",
+  shrink: "M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5",
   refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
   help: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01",
   gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
@@ -776,15 +778,30 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
   useLayoutEffect(() => () => slider.current.stop(), []);
   // keep the selected row in view when it changes from outside
   const selKey = selected instanceof Set ? null : selected;
+  // ... and when Find anything (PAD-2546) goes to the row that was selected already
+  const [nudge, setNudge] = useState(0);
   useEffect(() => {
-    if (selKey == null || !scroller.current || !rows) return;
+    const again = () => setNudge((n) => n + 1);
+    window.addEventListener("pad-reveal", again);
+    return () => window.removeEventListener("pad-reveal", again);
+  }, []);
+  // (the list's box has no transition: reduced motion gives every element a .01ms one, and a frame of the old height
+  // would stop the scroll at the old end)
+  // ... once: when the row is picked before the list that has it is in, the row is shown as soon as it is there
+  const shownFor = useRef(null);
+  useEffect(() => {
+    const was = shownFor.current;
+    if (was && was.selKey === selKey && was.nudge === nudge) return;
+    if (selKey == null) { shownFor.current = null; return; }
+    if (!scroller.current || !rows) return;
     const idx = rows.findIndex((r, i) => rowKey(r, i) === selKey);
-    if (idx < 0) return;
+    if (idx < 0) { shownFor.current = null; return; }
+    shownFor.current = { selKey, nudge };
     const el = scroller.current;
     const y = idx * rowHeight;
     if (y < el.scrollTop) el.scrollTop = y;
     else if (y + rowHeight > el.scrollTop + el.clientHeight - rowHeight) el.scrollTop = y - el.clientHeight + rowHeight * 2;
-  }, [selKey]);
+  }, [selKey, nudge, rows]);
   // the row last clicked or stepped to: with several rows selected the arrows go on from it
   // (PAD-508: they went back to the top row)
   const atRef = useRef(null);
@@ -822,7 +839,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
           ? html`<button type="button" onClick=${() => onSort(c.sort)}>${c.label}${sort && sort.key === c.sort ? (sort.desc ? " ▼" : " ▲") : ""}</button>`
           : c.label}${resizable && ci < columns.length - 1 ? html`<span class="col-grip" aria-hidden="true" onMouseDown=${(e) => startResize(e, ci)}></span>` : null}</span>`)}
       </div>` : null}
-      ${n === 0 ? (typeof empty === "function" ? empty({ columns, template, rowHeight }) : empty || null) : html`<div ref=${wrap} style=${`height:${n * rowHeight}px;position:relative`}>
+      ${n === 0 ? (typeof empty === "function" ? empty({ columns, template, rowHeight }) : empty || null) : html`<div ref=${wrap} style=${`height:${n * rowHeight}px;position:relative;transition-property:none`}>
         ${slice.map((i) => {
           const r = rows[i];
           const id = rowKey(r, i);

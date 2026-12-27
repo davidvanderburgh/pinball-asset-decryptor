@@ -66,9 +66,11 @@ BUILDS = {
                 "game_gameloop": (0x5D0D0, 0xE59F21D4),
                 "game_gameloop_post_flip": (0x5D2F4, 0xE92D4010),
                 "game_gameloop_post_sleep": (0x5D328, 0xE92D4070),
+                "z5_fram_get_RTC_diff": (0x87678, 0xE59F3014),
             },
             "objects": {
                 "sys": (0x863DB0, 680),
+                "g_shaker": (0x45E258, 540),
                 "hook_switch_english": (0x285DDC, 292),
                 "hook_lamp_english": (0x2854B8, 260),
                 "hook_lamp_table": (0x28484C, 65),
@@ -89,21 +91,25 @@ BUILDS = {
 PF_BUILDS = {
     "1.0.2": {
         "code": {"LOOP": 0x21F60, "SWITCH": 0x72F50, "ADD": 0x23C40,
-                 "SAVE": 0x24E48, "COIL": 0x132C0, "SOUND": 0x11E94},
-        "ram": {"STATE": 0x4503B4, "BALLS": 0x4503E0, "LAMPS": 0x456F34, "SCORE": 0x484},
+                 "SAVE": 0x24E48, "COIL": 0x132C0, "SOUND": 0x11E94, "SENT": 0x20C78},
+        "ram": {"STATE": 0x4503B4, "BALLS": 0x4503E0, "LAMPS": 0x456F34, "SCORE": 0x484,
+                "COILS": 0x4579D8},
         "switch_names": 0xEA584,
         "first": {"LOOP": "2de9f04383b00120", "SWITCH": "38b50546e4f718fd",
                   "ADD": "2de9f04f994689b0", "SAVE": "2de9f84304463048",
-                  "COIL": "f8b50123274d0446", "SOUND": "084bdb6d43b13f28"},
+                  "COIL": "f8b50123274d0446", "SOUND": "084bdb6d43b13f28",
+                  "SENT": "2de9f8436ff00605"},
     },
     "1.0.4": {
         "code": {"LOOP": 0x246C0, "SWITCH": 0x78944, "ADD": 0x28450,
-                 "SAVE": 0x2743C, "COIL": 0x14D78, "SOUND": 0x1394C},
-        "ram": {"STATE": 0x45AB18, "BALLS": 0x45AB48, "LAMPS": 0x461B3C, "SCORE": 0x484},
+                 "SAVE": 0x2743C, "COIL": 0x14D78, "SOUND": 0x1394C, "SENT": 0x233D8},
+        "ram": {"STATE": 0x45AB18, "BALLS": 0x45AB48, "LAMPS": 0x461B3C, "SCORE": 0x484,
+                "COILS": 0x4625E0},
         "switch_names": 0xF4BD0,
         "first": {"LOOP": "2de9f04383b00120", "SWITCH": "38b50546e2f706ff",
                   "ADD": "2de9f04f9a4689b0", "SAVE": "2de9f84304463048",
-                  "COIL": "f8b50123274d0446", "SOUND": "084bdb6d43b13f28"},
+                  "COIL": "f8b50123274d0446", "SOUND": "084bdb6d43b13f28",
+                  "SENT": "2de9f8436ff00605"},
     },
 }
 

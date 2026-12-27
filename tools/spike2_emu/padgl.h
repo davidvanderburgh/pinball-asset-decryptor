@@ -49,6 +49,28 @@ typedef struct {
      * signals and both their producers are gone. Removing them is safe in the
      * way appending them was: the ring data starts at the fixed
      * PADGL_HDR_BYTES page boundary, so no other field moves. */
+    /* ---- REWIND (PAD-2547, padrewind.c). Appended with no version bump, as
+     * above: zeros mean "no rewind here", which is what an older half leaves.
+     *
+     * emit_busy is the GUEST's: 1 from just before a command's room is taken
+     * until head says it is there. A snapshot inside that would come back to a
+     * half-written command.
+     *
+     * A MARK is "remember the GL world as it is once you have read up to
+     * rw_mark_pos". padrewind sets the position, then rw_mark (the snapshot's
+     * id); padglhost answers in rw_mark_ack when it has. Marks older than
+     * rw_oldest are done with. An UNDO is "put the world back to mark
+     * rw_undo_mark, and the counters to rw_undo_head / rw_undo_frame", asked by
+     * bumping rw_undo while the guest is frozen, answered in rw_undo_ack with
+     * rw_undo_ok saying whether the mark was there. */
+    unsigned int  emit_busy;           /* guest                               */
+    unsigned int  rw_host;             /* padglhost: 1 = I can do this        */
+    unsigned int  rw_mark, rw_mark_ack;
+    unsigned int  rw_oldest;
+    unsigned int  rw_undo, rw_undo_ack, rw_undo_ok, rw_undo_mark;
+    unsigned int  rw_pad;
+    unsigned long long rw_mark_pos;
+    unsigned long long rw_undo_head, rw_undo_frame;
 } padgl_hdr;
 
 #define PADGL_HDR_BYTES  4096          /* header page, then the ring data */

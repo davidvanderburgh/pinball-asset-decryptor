@@ -20,6 +20,7 @@ import struct
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
+QUIET_SDL_H = os.path.join(REPO, "tools", "padvm", "padquiet_sdl.h")      # quiet hours where a game plays through SDL
 PAGE_H = os.path.join(REPO, "tools", "padvm", "padpage.h")          # the settings page, and the words it draws with
 _ENGINE = os.path.join(REPO, "pinball_decryptor", "core", "video_mode", "engine")
 PAGE_FILES = (PAGE_H, os.path.join(_ENGINE, "vm_total.h"), os.path.join(_ENGINE, "vm_words.h"))
@@ -167,6 +168,18 @@ def access_values(title, port):
     return idle, 0 if bad or "colour_blind" in out or not port.get("rgb_lamps") else cvd
 
 
+def quiet_values(title, port):
+    """(on 0/1, start, end, volume, knocker, shaker) for quiet hours (PAD-2545): the times in minutes, the volume as
+    this game counts it (-1 half of what it is set to), and the two coils where the port names them (-1 none)."""
+    MJ, ids = _pinheck()._mj(), _ids(port, "coil")
+    coils = ids.get("knocker", -1), ids.get("shaker", -1)
+    volume = MJ.quiet_volume(port)
+    bad, got = MJ.parse_quiet(title.get("quiet_hours", ""))
+    if bad or got is None or volume is None or "quiet_hours" in (port.get("keys_not_here") or ()):
+        return (0, 0, 0, -1) + coils
+    return (1, got[0], got[1], -1 if got[2] is None else min(got[2], volume[0])) + coils
+
+
 PATTERNS = {"": 0, "solid": 0, "blink": 1, "pulse": 2, "chase": 3}
 PANELS = {"": 1, "middle": 1, "bottom": 2, "top": 3, "none": 0}
 EVENTS = {"ball_start": 1, "first_ball": 2, "last_ball": 4, "valid_playfield": 8}
@@ -291,10 +304,12 @@ def data_h(modes, port, title=None, title_max=0, var="PR_DATA"):
             "static const struct pr_mode %s_MODES[%d] = {\n%s\n};\n"
             "static const int16_t %s_CAB[%d] = {%s};\n"
             "static const int16_t %s_REST[%d] = {%s};\n"
-            "static const struct pr_data %s = {PR_MAGIC, %d, %d, %s, %s_MODES, %d, %s_CAB, %d, %d, %d, %s_REST};\n" % (
+            "static const struct pr_data %s = {PR_MAGIC, %d, %d, %s, %s_MODES, %d, %s_CAB, %d, %d, %d, %s_REST, "
+            "%d, %d, %d, %d, {%d, %d}};\n" % (
                 len(modes), game.strip(), var, max(1, len(modes)), body or "    {0}", var, max(1, len(cab)),
                 ", ".join(str(c) for c in cab) or "0", var, max(1, len(rest)), ", ".join(map(str, rest)) or "0",
-                var, len(modes), coop, _c_str(game.strip()), var, len(cab), var, idle, cvd, len(rest), var))
+                var, len(modes), coop, _c_str(game.strip()), var, len(cab), var, idle, cvd, len(rest), var,
+                *quiet_values(title, port)))
 
 
 def page_table(modes, port, title=None):
@@ -310,14 +325,19 @@ def page_table(modes, port, title=None):
     left, right = port.get("flippers") or (ids.get("l_flipper_button", -1), ids.get("r_flipper_button", -1))
     idle, cvd = access_values(title, port)
     rows = ((1 if hc_on else 0) | (2 if df_on else 0) | (4 if coop[0] else 0) | (8 if idle else 0)
-            | (16 if cvd else 0))
+            | (16 if cvd else 0) | (32 if quiet_values(title, port)[0] else 0))
+    look = PH._mj().parse_captions(title.get("captions", ""))[1] if port.get("maker") == "s1m" else None
+    rows |= 192 if look else 0                      # PAD-2489: Captions and Caption Place, this host's two rows more
     if port.get("no_page"):                          # this host draws no page: title.cfg's values are the values
         rows = 0
     if rows and min(left, right) < 0:
         raise RulesError("%s's flipper buttons are not known, so its settings page could not be opened"
                          % port.get("title", "this game"))
     takes = sum(1 << i for i, m in enumerate(modes) if (m.get("use_handicap") or "yes").strip().lower() != "no")
-    return rows, list(hc) + [df, coop[1] if coop[0] else 0, idle, cvd], left, right, takes
+    start = list(hc) + [df, coop[1] if coop[0] else 0, idle, cvd, 0]       # Quiet Hours starts Off
+    if look:                                         # and so does Captions; its place as title.cfg has it
+        start += [0, look["place"]]
+    return rows, start, left, right, takes
 
 
 def page_h(modes, port, title=None):
@@ -380,7 +400,8 @@ def _layout(bits=64):
         ("n_lamps pattern blink ball_save", U8), ("lamps", I16 * LAMPS), ("lamp_rgb", U32), ("coil", I16 * 3),
         ("coil_ms", U16 * 3), ("hold_coil", I16), ("hold_ms", U16), ("hold_mode levels", U8), ("lv", lrow * 4))
     data = struct_of("pr_data", ("magic", U32), ("count coop", U8), ("game mode", ADDR), ("n_cab", U8), ("cab", ADDR),
-                     ("idle_pause colour_blind n_rest", U8), ("rest", ADDR))
+                     ("idle_pause colour_blind n_rest", U8), ("rest", ADDR), ("quiet", U8),
+                     ("quiet_start quiet_end quiet_volume", I16), ("quiet_coil", I16 * 2))
     return C, mode, data
 
 
@@ -411,7 +432,7 @@ def data_blob(modes, port, title=None, title_max=0, bits=64):
     rows = _c_value(body)[0] if modes else []
     cab, rest = [int(n) for n in port.get("cabinet_ids") or ()], rest_ids(port)
     coop = int(re.search(r"\{PR_MAGIC, \d+, (\d+)", text).group(1))
-    idle, cvd = (int(n) for n in re.search(r"_CAB, (\d+), (\d+), \d+, \w+_REST\};", text).groups())
+    idle, cvd = (int(n) for n in re.search(r"_CAB, (\d+), (\d+), \d+, \w+_REST,", text).groups())
     out, places = bytearray(C.sizeof(Data) + C.sizeof(Mode) * len(modes)), []
 
     def add(raw, align=1):
@@ -428,15 +449,17 @@ def data_blob(modes, port, title=None, title_max=0, bits=64):
         _fill(C, st, row)
         out[at:at + C.sizeof(Mode)] = bytes(st)
         places += [at + Mode.name.offset, at + Mode.title.offset]
-    d = Data(magic=0x32524450, count=len(modes), coop=coop, mode=C.sizeof(Data), n_cab=len(cab), idle_pause=idle,
-             colour_blind=cvd, n_rest=len(rest))
+    quiet = quiet_values(title if title is not None else ((modes[0].get("_title") if modes else None) or {}), port)
+    d = Data(magic=0x33524450, count=len(modes), coop=coop, mode=C.sizeof(Data), n_cab=len(cab), idle_pause=idle,
+             colour_blind=cvd, n_rest=len(rest), quiet=quiet[0], quiet_start=quiet[1], quiet_end=quiet[2],
+             quiet_volume=quiet[3], quiet_coil=quiet[4:])
     d.game = add(("%s %s" % (port.get("title", ""), port.get("version", ""))).strip().encode("utf-8") + b"\0")
     d.cab = add(struct.pack("<%dh" % len(cab), *cab) or b"\0\0", 2)
     d.rest = add(struct.pack("<%dh" % len(rest), *rest) or b"\0\0", 2)
     places += [Data.game.offset, Data.mode.offset, Data.cab.offset, Data.rest.offset]
     out[:C.sizeof(Data)] = bytes(d)
     rows, start, left, right, takes = page_table(modes, port, title)
-    page = struct.pack("<B8bx2hxxI", rows, *start, left, right, takes)
+    page = struct.pack("<B9b2hxxI", rows, *start, left, right, takes)
     page_at = add(page, 4)
     out.extend(bytes(-len(out) % 8))
     at = (32 + 4 * len(places) + 7) & ~7

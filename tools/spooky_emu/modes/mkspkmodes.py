@@ -224,7 +224,7 @@ COMP_ENGINES = ("proc", "freewpc", "unity", "godot")
 IDLE_ENGINES = ("proc", "freewpc", "unity", "godot", "padrules")
 #: PAD-2488: engines whose runtime has the Quiet Hours row (title.cfg's quiet_hours). pinHeck has no settings page
 #: of PAD's, so nobody could switch the row on or off at the machine
-QUIET_ENGINES = ("proc", "freewpc", "unity", "godot")
+QUIET_ENGINES = ("proc", "freewpc", "unity", "godot", "padrules")
 #: PAD-2132: engines whose runtime plays practice games (title.cfg's practice). pinHeck's game has no menu of PAD's to
 #: pick a mode on and no settings page for the rows (its levels and co-op come fixed from title.cfg)
 PRACTICE_ENGINES = ("proc", "freewpc", "unity", "godot")
@@ -274,6 +274,7 @@ TITLE_KEYS = collections.OrderedDict([("game", "text"), ("shot_lamp", "shot_lamp
                                       ("competition", "competition"),                       # PAD-2131
                                       ("idle_pause", "idle_pause"),                         # PAD-2164
                                       ("quiet_hours", "quiet_hours"),                       # PAD-2488
+                                      ("captions", "captions"),                             # PAD-2489
                                       ("practice", "practice"),                             # PAD-2132
                                       # PAD-2372: that menu's lines, countdown and words
                                       ("practice_row", "practice_row"), ("practice_count", "practice_count"),
@@ -494,6 +495,10 @@ def keys_not_here(port):
         out.add("idle_pause")                    # PAD-2164
     if port is not None and engine(port) not in QUIET_ENGINES:  # parity: pinHeck has no settings page to switch it on
         out.add("quiet_hours")                   # PAD-2488
+    if port is not None and engine(port) == "padrules" and MJ.quiet_volume(port) is None:   # parity: _PR_WHY says why
+        out.add("quiet_hours")                   # PAD-2545
+    if port is not None and MJ.caption_parts(port) is None:     # parity: MJ.caption_parts says why for each game
+        out.add("captions")                      # PAD-2489
     if port is not None and engine(port) not in PRACTICE_ENGINES:
         out.add("practice")                      # PAD-2132
         out.update(PRACTICE_MENU_KEYS)           # PAD-2372
@@ -544,6 +549,7 @@ def _pb_not_here(k, t):
 
 #: PAD-2162: why a Spike 1 or Chicago Gaming game's modes (tools/padvm/padrules.h) cannot do a key, by group
 _PR_WHY = (
+    (("quiet_hours",), "the game has no way to set the clock, so it never knows the time, and its volume is a knob on the machine"),
     (("start_after", "in_place_of", "start_all", "start_all_count", "game_modes", "hold_multiballs",
       "allow_game_modes"), "a mode there cannot see the game's own modes, so it cannot start after one, in its "
                            "place or at the same time"),
@@ -561,6 +567,7 @@ _PR_WHY = (
      "a mode there starts only during a game a player started, so there is no game of one mode to pick"),
     (("saved_progress",), "a mode there keeps its progress for one game only, with no place to save it on the machine"),
     (("colour_blind",), "its inserts are one color each"),
+    (("captions",), "PAD cannot write words on that game's display"),          # PAD-2489
     (("online", "attract_item", "attract_every", "attract_champions"),
      "its game has no network connection or attract of PAD's"),
     (("code",), "a mode there follows its form, with nothing for code to call"),
@@ -600,6 +607,8 @@ def _not_here(k, port, v=""):
         return None                               # PAD-2164: asks for nothing
     if k == "quiet_hours" and (v or "").strip().lower() in ("off", "no", ""):
         return None                               # PAD-2488: asks for nothing
+    if k == "captions" and (v or "").strip().lower() in ("off", "no", ""):
+        return None                               # PAD-2489: asks for nothing
     if k == "practice" or k in PRACTICE_MENU_KEYS:    # PAD-2132, PAD-2372
         if (v or "").strip().lower() in ("off", "no", ""):
             return None
@@ -1259,7 +1268,7 @@ def check_modes(mode_dir, port=None, blocks=True):
     asked_by_others(modes, problems, port)
     problems.extend(MJ.start_needs_problems(modes))
     problems.extend(MJ.inside_problems(modes))
-    problems.extend(MJ.game_type_problems(modes, any_game=True))                                    # PAD-2367
+    problems.extend(MJ.game_type_problems(modes))  # PAD-2367
     if engine(port) in ("pinheck", "padrules"):         # PAD-2130/2162: the build works the levels out
         for m in modes:
             m["_title"] = title
@@ -1521,6 +1530,7 @@ def pad_files(mode_dir, port, watch=None):
                ("padcode_proc.py", os.path.join(PROC, "padcode_proc.py"), 0o644),       # PAD-2495: a mode's own code
                ("padlights_proc.py", os.path.join(PROC, "padlights_proc.py"), 0o644),   # PAD-2529: room lights
                ("padapiav.py", os.path.join(PROC, "padapiav.py"), 0o644),               # PAD-2375: apiav's screen
+               ("padcaptions.py", os.path.join(PROC, "padcaptions.py"), 0o644),         # PAD-2489: a callout's words
                # PAD-1796: the health counts and crash record, the other makers' Python games' own
                ("padvm_proc.py", os.path.join(PADVM, "padvm_proc.py"), 0o644),
                ("padvm_py.so", os.path.join(PADVM, "padvm_py.so"), 0o755),
@@ -1538,6 +1548,9 @@ def pad_files(mode_dir, port, watch=None):
         out += [("modes/" + n, f, 0o644) for n, f in clip_files(mode_dir)]
         out += [("modes/" + n, f, 0o644) for n, f in sound_files(mode_dir)]   # PAD-2134
         out += [("modes/" + n, f, 0o644) for n, f in MJ.speak_files(mode_dir)]  # PAD-2138: the spoken scores' words
+    caps = os.path.join(mode_dir, MJ.CAPTIONS_CFG)
+    if os.path.isfile(caps):                             # PAD-2489: the callouts' words
+        out.append(("modes/" + MJ.CAPTIONS_CFG, caps, 0o644))
     for n in stock_files(mode_dir, port):                # PAD-2155: the game's own modes, changed
         out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
     sent = set()
@@ -1690,11 +1703,14 @@ def build_prg_of(prg, modes, port, mode_dir=None, watch=None):
             m["_blk"] = ph().code_blk(port)
             m["_hears"] = "game_sounds" in (m.get("_code") or "game_sounds")
     sounds = _sounds_cfg(mode_dir)
-    title = None
-    if sounds is not None:
-        title = next((m["_title"] for m in modes if m.get("_title") is not None), None) or _title_of(mode_dir)
+    title = next((m["_title"] for m in modes if m.get("_title") is not None), None) or (_title_of(mode_dir) if mode_dir else {})
+    words = None
+    if mode_dir and MJ.captions_on(title) and os.path.isfile(os.path.join(mode_dir, MJ.CAPTIONS_CFG)):   # PAD-2489
+        with open(os.path.join(mode_dir, MJ.CAPTIONS_CFG), encoding="utf-8", errors="replace") as f:
+            words = f.read()
     try:
-        return ph().build_prg(ph().stock_of(prg), modes, port, title=title, sounds=sounds, own=stock_points(mode_dir, port))
+        return ph().build_prg(ph().stock_of(prg), modes, port, title=title if sounds is not None or words else None,
+                              sounds=sounds, own=stock_points(mode_dir, port), captions=words)
     except ph().Refused as e:
         raise Refused(str(e))
 

@@ -337,15 +337,17 @@ class HealthState:
             self.fires[key] = e.a
             self.coil_last[key] = e.b
         elif k == BOARD:
-            self.boards[e.node] = {'answering': bool(e.a & 1), 'faults': e.b}
+            self.boards[e.node] = {'answering': bool(e.a & 1), 'failing': bool(e.a & 2), 'faults': e.b}
         elif k in (fr.FAULT, fr.FAULTS):
-            b = self.boards.setdefault(e.node, {'answering': True, 'faults': 0})
+            b = self.boards.setdefault(e.node, {'answering': True, 'failing': False, 'faults': 0})
             if k == fr.FAULT:
-                b['faults'] += 0 if e.a == 6 else 1
+                b['faults'] += 0 if e.a in (5, 6) else 1       # a retry and "answered again" are no faults of their own
+                if e.a in (1, 2, 3, 4):                        # failing until a right answer comes (6)
+                    b['failing'] = True
                 if e.a == 1:
                     b['answering'] = False
                 elif e.a == 6:
-                    b['answering'] = True
+                    b['answering'], b['failing'] = True, False
                 what = fr.FAULT_WHAT.get(e.a, 'fault %d' % e.a)
             else:
                 b['faults'] += e.a

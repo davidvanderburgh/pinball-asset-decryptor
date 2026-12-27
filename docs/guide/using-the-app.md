@@ -25,6 +25,9 @@ The **?** in the top bar opens the tips for the tab you are on.
   it in the emulator, moving mods to a new game version). **Getting started**
   in the top bar brings it back, and a tick on the page
   opens it at every start.
+- **Find anything:** press Ctrl+K (Cmd+K on a Mac) or the magnifier at the
+  top right. Type a few words to go to a sound, video, picture, text line,
+  setting or action.
 - **To always see the names of the top bar's icons**, tick **Always show button
   names in the top bar** under **Appearance** in the gear menu. Off by default:
   a name slides out when you point at its icon. In a narrow window, names that
@@ -66,6 +69,11 @@ The **?** in the top bar opens the tips for the tab you are on.
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
   with or without that box.
+- **Build updates overnight** (off by default, Stern Spike 2) gets a newer
+  build ready while you sleep. Leave PAD open: between 1:00 and 6:00 it
+  downloads the new code, moves your changes onto it and builds the card.
+  Your own card stays as it is, and nothing goes to the machine until you
+  press **Use this build**.
 - **Get 1.17** shows on a machine when newer code is out. It downloads the
   new version from the maker into a folder you pick, and a stopped download
   carries on where it was. You then choose what to do with it:
@@ -430,6 +438,11 @@ original has it.
   - Drag the box on the picture to choose what stays. It has the slot's shape, so there are no black bars. **Whole picture** crops nothing.
   - **In the slot** shows the result, and **Play the part** plays it.
   - The part is saved in the project's `Cut clips` folder. Your own file is not changed.
+- **Bring a picture to life...** makes a moving clip from one picture, as long and as large as the clip it replaces. Choose or drop a picture on a row, or right-click a video.
+  - Pick a move: **Zoom in**, **Zoom out**, **Pan**, **Depth** or **Still**. **In the slot** shows it as it will play.
+  - **Depth** moves the subject more than what is behind it. The first time, PAD asks to download what finds the subject (about 224 MB). It then works on your PC.
+  - **There and back** ends the move where it began, so the clip repeats without a jump. **Keep the original's sound** keeps the slot's sound. Both are on by default.
+  - The clip is saved in the project's `Moving pictures` folder. Your own picture is not changed. **Change the move...** opens it again.
 - **Draft from a movie…** finds a part of your own movie for every clip, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
@@ -603,7 +616,8 @@ Audio** it proposes words for every callout and speaks them.
 
 1. Extract the game. For the callouts, tick **Auto-name call-outs** too. If you
    did not, **Translate…** can listen to them for you.
-2. Press **Translate…**, pick the language and press **Translate**.
+2. Press **Translate…**, pick the language and press **Translate**. Each line
+   turns over as it is done, and the list follows until you scroll or click in it.
 3. Read the list. Type over any line you want to change.
 4. Press **Use lines** or **Speak callouts**, close the window, and build as usual.
 
@@ -632,8 +646,8 @@ by Helsinki-NLP (CC BY 4.0). The voices are
 
 On **Replace Images**, **Make a picture…** paints a picture from your words. It
 is beside **Choose…** and on the right-click menu, for every maker with that
-tab. You get a few at the slot's exact size and shape. Pick one and it becomes
-the replacement.
+tab. You get a few at the slot's exact size and shape, and you can watch each one
+form while it is painted. Pick one and it becomes the replacement.
 
 - Say what is in the picture, then the style: "a haunted castle on a hill at
   night, full moon, comic book art". English works best.
@@ -753,6 +767,29 @@ on the game's own playfield picture, which was taken before the rings were
 fitted. **Ring map** in the toolbar hides or shows it. Which ring shows a
 given picture is decided by the game.
 
+### Captions (Stern Spike 2 and 3)
+
+**Captions**, on the Play options tab, puts each callout's words on the game's
+screen as they are said. The words are the callouts' transcripts, from the
+Extract tab.
+
+**Word by word** picks how the words come up. On, the default, brings up each
+word as it is said. Off shows the whole line at once. The operator can change it
+at the machine with the **CAPTION WORD BY WORD** row in the operator menu.
+
+**Check the words** lists every callout. Play one to see its caption the way
+the machine shows it, each word as it is said. Fix any words that are wrong,
+or clear them and the callout gets no caption.
+
+To know when each word is said, PAD downloads a word timer once (about 110 MB).
+**Check the words** offers it, and if you Write a card with captions first, Write
+downloads it. It runs on your computer's processor and nothing is uploaded. If
+PAD can't time a callout, its caption shows whole.
+
+The word timer is [wav2vec 2.0](https://huggingface.co/facebook/wav2vec2-base-960h)
+from Meta (Apache 2.0 license). It runs on
+[ONNX Runtime](https://onnxruntime.ai) (MIT license).
+
 ### Attract screens (Stern Spike 2 and 3)
 
 The **Attract** tab lists the screens the game shows in attract mode, in
@@ -808,11 +845,25 @@ countdown running. The tab's **?** explains each control.
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
-### Quiet hours (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball)
+### Themes by date (Stern Spike 2 and Spike 3)
+
+- **Dress the machine for a holiday or a birthday.** On the Themes tab, tick Show by date on a theme and pick its first and last day. Then Write.
+- **It repeats every year.** The theme goes on at the first start inside its dates, and the usual look comes back at the first start after them. When two themes share a day, the one with fewer days shows.
+- **Pick another at the machine.** Change THEMES in the operator menu. Your pick stays until those dates are over.
+
+### Quiet hours (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago Gaming, Pedretti)
 
 - **Turn the machine down at night.** On the Play Options tab, tick Quiet hours and pick a start time, an end time and a night volume. Then put it on the machine with your custom modes.
 - **Switch it on at the machine.** Set Quiet Hours to On on the machine's settings page or menu (Off by default). Inside the hours the knocker and shaker stay off.
-- **No settings page?** Spooky's Rob Zombie, Jetsons and Domino's keep quiet hours as you set them in the app.
+- **No settings page?** Spooky's Rob Zombie, Jetsons and Domino's, Pulp Fiction, Funhouse 2.0 and Alice's Adventures in Wonderland keep quiet hours as you set them in the app.
+- **Alice's Adventures in Wonderland:** the times are in the time zone of the computer you made the update on. The machine gets the time from the internet, so it must be online.
+
+### Captions (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1)
+
+- **Show a callout's words on the screen while it plays.** Transcribe the callouts on the Audio tab. Then tick Captions on the Play Options tab and put it on the machine. You don't need a custom mode.
+- **Pick the look.** Most games let you choose the size, place, color and background of the words. Spike 1 only has the place, and Alice Cooper has the place and the color.
+- **Switch it on at the machine.** Set Captions to On on the machine's settings page (Off by default).
+- **No settings page?** Alice's Adventures in Wonderland and Spooky's Rob Zombie, Jetsons and Domino's show captions as soon as you tick them in the app.
 
 ### Play times and a PIN (Stern Spike 2 and Spike 3)
 
@@ -842,6 +893,9 @@ Brothers, Barrels of Fun, American Pinball and Dutch Pinball machines.
 - **The charts move.** They draw in as you scroll to them, and change into the new
   numbers when you pick another game, time or player. They stay still if your
   computer is set to reduce motion.
+- **Your year in pinball.** **Show my year** adds up games, best scores, favorite
+  shots, your top machine and best night, by year or player. **Save as video**
+  makes a short video of it with sound. In January it opens on the year just ended.
 
 ## Retheme Map tab
 
@@ -908,15 +962,24 @@ card image with every change since the extract, from every session.
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
-- **Player names** (Phone page, every machine with **Score feed**): type up to four on the phone before a game.
+- **Phone alerts** (Phone page, every machine with **Score feed** but Stern Spike 1) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, or when a machine has a problem.
+  They reach the phone away from home too, with the phone page closed. PAD must be open on this computer.
+- **Setting up phone alerts:** turn them on, install the free **ntfy** app on the phone and scan the code, or type the name shown.
+  Then type your initials, so PAD knows which scores are yours, and press **Send a test**.
+- **What phone alerts share:** they go through ntfy.sh, a free service. It sees the names, scores and games in them, and so does anyone you give the code or the name to.
+- **Player names** (Phone page, every machine with **Score feed** but Stern Spike 1): type up to four on the phone before a game.
   The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
 - **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.
-- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming): after a high score, the phone page offers to take a photo.
+- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming and Stern Spike 1): after a high score, the phone page offers to take a photo.
   The machine shows it beside the initials and the score between games. Remove any photo under **Champion photos** on the Phone page.
 - **Where champion photos are kept:** on this computer only. The machine shows them while PAD is open and the phone page is on.
-- **League night** (Network tab, machines with **Score feed**) runs a night for 2 or more players.
+- **League night** (Network tab, machines with **Score feed** but Stern Spike 1) runs a night for 2 or more players.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
+- **League night formats:** match play for points, everyone plays everyone, best score on each machine, knockout and pin-golf.
+- **Knockout:** two play, the higher score goes on and the other is out. The standings page shows the whole bracket.
+- **Pin-golf:** every machine has a target score, and the fewest balls to reach them all wins.
+  PAD counts the balls when the machine's score feed is set to send during the game too. Otherwise you type them.
 - **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.
   Scores count up there, and each round's winner is shown big when the round is over.
   It has no key and can't change anything.

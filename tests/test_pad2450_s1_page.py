@@ -206,8 +206,8 @@ def test_every_spike1_title_gets_its_table(tmp_path):
         assert ids["l_flipper_button"] != ids["r_flipper_button"], t["label"]
         got = padrules.page_h([{"_title": {"handicap": "2 0 -1", "difficulty": "hard", "coop": "teams"}},
                             {"use_handicap": "no"}], port)
-        assert "{7, {2, 0, -1, 0, 3, 2, 0, 0}, %d, %d, 0x1u}" % (ids["l_flipper_button"], ids["r_flipper_button"]) in got
-    assert "{0, {0, 0, 0, 0, 2, 0, 0, 0}" in padrules.page_h([{"_title": {}}], port)
+        assert "{7, {2, 0, -1, 0, 3, 2, 0, 0, 0}, %d, %d, 0x1u}" % (ids["l_flipper_button"], ids["r_flipper_button"]) in got
+    assert "{0, {0, 0, 0, 0, 2, 0, 0, 0, 0}" in padrules.page_h([{"_title": {}}], port)
 
 
 def test_a_title_without_known_buttons_is_refused():
@@ -267,7 +267,8 @@ def test_the_tabs_edit_title_cfg(tmp_path, monkeypatch, key, mfr, era):
             st = w.state(ns)
             assert st["label"] == label and not st["error"]
             assert [o["key"] for o in st["options"]] == [
-                "handicap", "difficulty", "coop", "idle_pause"] + ["colour_blind"] * (key != "cgm")
+                "handicap", "difficulty", "coop", "idle_pause"] + ["colour_blind"] * (key != "cgm") + ["quiet_hours"] + [
+                "captions"] * (key == "s1m")
             assert st["has_page"]
             assert w.call(ns + ".set_option", "handicap", "2 0 -1")
             assert SM.read_title(label)["handicap"] == "2 0 -1"

@@ -413,6 +413,7 @@ class TimeMachineMixin:
         # nothing on screen may hold the project while its files change under it
         self.app._close_active_project(quiet=True)
         self.window._fan("forget_project")
+        self.window.finder.project_changed()
         self.ctx.loop.post(self._tm_swap, folder, pid, roots, revert, when, tab)
 
     def _tm_swap(self, folder, pid, roots, revert, when, tab):

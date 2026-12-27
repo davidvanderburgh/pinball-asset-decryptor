@@ -55,7 +55,8 @@ def test_the_pause_fields_close_the_block():
             padsw.OFF_STOP_N, padsw.OFF_STOP_ACK) == (1096, 1100, 1104, 1108)
     # PAD-484's game speed follows them; the pause fields did not move
     assert (padsw.OFF_SPEED_REQ, padsw.OFF_SPEED_NOW) == (1112, 1116)
-    assert padsw.SIZE == 1120
+    assert padsw.OFF_RW_ON == 1120            # PAD-2547's rewind follows that
+    assert padsw.SIZE == 1160
 
 
 @pytest.mark.skipif(not shutil.which("gcc"), reason="no C compiler")
@@ -432,7 +433,8 @@ def test_the_button_says_resume_however_the_game_was_frozen(monkeypatch, tmp_pat
     monkeypatch.setattr(pf, "SW_PATH", str(_pf_block(tmp_path, 1)))
     run = pf.RunCtl(None, logdir=None)
     assert run.poll(10.0) is True
-    assert run.dyn() == {"paused": True, "restart": False,  # no file: no volume row
+    assert run.dyn() == {"paused": True, "rewind": None,    # no history kept: no Rewind button
+                         "restart": False,  # no file: no volume row
                          "stop": False, "stopping": False,  # nor Stop (PAD-1198)
                          "restarting": False, "boot": None, "audio": None}
     assert run.poll(10.1) is False                          # paced, and unchanged

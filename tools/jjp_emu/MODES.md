@@ -204,7 +204,8 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `hud_bar` | where the game's score bar is, for `hud` and `jm_hud` (PAD-1987): `<top> <part>`, the bar's top in % of the screen (50-99) and a part the game draws only while the bar is up (a name from a census, "The game's own screen" below). Godfather's is built in (`81 atlas_playerup`), and so is Guns N' Roses' (`70.5 atlas_playerup_score`). Without one the stage covers the bar |
 | `coil_holds` | `on` lets this title's modes hold coils (`coil_hold`). Off by default: a hold is a coil kept energised, so it is turned on per title once it has been watched on that machine. `mkjjpmodes.py check` names a `coil_hold` without it |
 | `quiet_hours` | `on` adds a Quiet Hours row, Off by default. `HH:MM HH:MM [volume]` sets the two times and how loud the machine may be between them, in the volume steps of its own menu. `on` alone is 22:00 to 08:00 at half the volume the machine is set to. Off by default (PAD-2488): "Quiet hours" below |
-| `handicap` | `on` adds a Handicap row for each of 4 players to CUSTOM CODE, so each player can get easier or harder custom modes. `<p1> [p2 p3 p4]` (each -3 to 3) is on, with those levels to start with. Off by default (PAD-2130). The app's Play options and Service menu tabs set it too, with `difficulty`, `coop`, `competition`, `practice`, `idle_pause`, `quiet_hours`, `colour_blind` and `spoken_scores` (PAD-2370) |
+| `captions` | `on` adds a Captions row, Off by default. While it is On, a callout's words are on the screen as it plays. After `on`, in any order: a size (`small`, `medium`, `large`, `extra_large`), a place (`bottom`, `top`), a color (`white`, `yellow`, `cyan`, `green`) and a background (`outline`, `see_through`, `solid`). `on` alone is medium, bottom, white, see-through. Off by default (PAD-2489): "Captions" below |
+| `handicap` | `on` adds a Handicap row for each of 4 players to CUSTOM CODE, so each player can get easier or harder custom modes. `<p1> [p2 p3 p4]` (each -3 to 3) is on, with those levels to start with. Off by default (PAD-2130). The app's Play options and Service menu tabs set it too, with `difficulty`, `coop`, `competition`, `practice`, `idle_pause`, `quiet_hours`, `colour_blind`, `spoken_scores` (PAD-2370) and `captions` (PAD-2489) |
 | `difficulty` | `on` adds a Custom Mode Difficulty row (Very Easy to Extra Hard) to CUSTOM CODE, for every player. `very_easy`, `easy`, `medium`, `hard` or `extra_hard` is on, with that level to start with. Off by default (PAD-2130) |
 | `attract_item` | one of your own pictures, clips or text cards, shown full screen between the game's attract screens (PAD-2136). A line each, up to 16, played in order: `<file> [seconds]` for a picture (6 s by default) or a clip (to its end), or `text [seconds] <line>|<line>` (up to 6 lines). "Your photos, clips and text cards in attract" below |
 | `attract_every` | how often a round of `attract_item`s plays while the game is in attract: 5 to 3600 seconds, 60 by default (PAD-2136) |
@@ -626,12 +627,37 @@ Stern's Spike 2 and Spike 3 keep their own: the game's setting, and idle.cfg on 
 The log says it: `idle_pause: no switch for 6 s - timers paused (...)`,
 `idle_pause: timers resume (a playfield switch)`, `modes: settings page: inactivity pauses timers On`.
 
+## Captions (PAD-2489)
+
+Stern's CAPTIONS (PAD-2337) for JJP, Spooky, Barrels of Fun, American Pinball, Dutch Pinball, Pinball Brothers and Stern
+Spike 1. `captions = on` in title.cfg turns it on, and `captions.cfg` beside it holds the words. It needs no custom mode.
+
+`captions.cfg` is written by the app (`core/captions.py`) from the project's transcripts. It is UTF-8, sorted, with LF line
+ends. One line per recording: the sound's path as the game asks for it, in lower case with forward slashes, a tab, its
+length in ms, a tab, the words.
+
+- A caption goes 150 ms after the voice stops, and never stays past the recording's length by more than that. The next
+  callout replaces it. Long words turn over in pages of two lines.
+- The runtime's log has a `captions:` line as one goes up and as it goes down.
+
+Where the sound is seen, and what can be picked, per runtime:
+
+- JJP, Unity, Godot, the pyprocgame games, The Big Lebowski, Pinball Brothers: the game's own sound calls. All four
+  settings. A few of Scooby-Doo's lines are played in a way that can't be seen (`PlayOneShot`), and have no caption.
+- Alice Cooper: place and color. Spike 1: place, on the dot matrix.
+- Alice's Adventures in Wonderland and the pinHeck games (Rob Zombie, Jetsons, Domino's): no settings page, so ticking it in
+  the app turns it on. The pinHeck display has no background to put behind the words, so they can cross the game's own art.
+- Chicago Gaming, Pedretti: the runtime (`tools/padvm/padrules.h`) draws nothing on the display, so no captions.
+
 ## Quiet hours (PAD-2488)
 
-Stern's QUIET HOURS (PAD-2320) for JJP, Spooky, Barrels of Fun, American Pinball, Dutch Pinball and Pinball Brothers.
+Stern's QUIET HOURS (PAD-2320) for JJP, Spooky, Barrels of Fun, American Pinball, Dutch Pinball, Pinball Brothers,
+Stern Spike 1, Chicago Gaming and Pedretti (the last three since PAD-2545).
 `quiet_hours = 22:00 08:00 10` in title.cfg adds a "Quiet Hours" row, Off and On, Off by default. It is on JJP's
 CUSTOM CODE page and on PAD's own settings page elsewhere. The hours and the volume are set in the app only. It
-needs no custom mode.
+needs no custom mode, except on Spike 1, Chicago Gaming, Pedretti and Alice's Adventures in Wonderland: PAD's runtime
+goes on those only with a mode, so every option there needs one. Pulp Fiction, Funhouse 2.0 and Alice draw no settings
+page, so the hours always hold there.
 
 While the row is On and the machine's clock is between the two times:
 
@@ -651,10 +677,23 @@ How the volume is held, per runtime:
 - Spooky and Barrels of Fun (Godot), Spooky Unity: the engine's master volume.
 - American Pinball, Dutch Pinball, Alice Cooper, Rick and Morty: the sound card levels the game sets.
 - Pinball Brothers: the program's own volume call.
+- The shared rules engine (`tools/padvm/padrules.h`, `PR_HOST_QUIET`) keeps the hours for the four below. Each host
+  gives it the clock, its volume and its coils:
+  - Spike 1: the game's calls that set the main, center and master volume. The knocker and shaker are held at the
+    game's own coil calls, so the operator's knocker test is held too. Headphones keep their volume.
+  - Chicago Gaming and Tales of the Arabian Nights: the samples on their way to the sound card
+    (`tools/padvm/padquiet_sdl.h`). The volume is a percent of what the machine is set to, and 50 sounds about half as
+    loud. On Cactus Canyon the knocker is a sound, so the volume covers it. Monster Bash plays it as a sound by
+    default and has a coil as well, which is held.
+  - Funhouse 2.0: the volume line the game writes to its sound board (`#XLVOL`), and the knocker's coil line.
+  - Alice's Adventures in Wonderland (Dutch Pinball): the samples, as on Chicago Gaming, and the coil messages on their
+    way to the driver board. The card has no time zone and the machine takes the time from the internet, so the start
+    line PAD writes sets `TZ` to the zone of the computer that made the update (`core/clock_zone.py`), daylight saving
+    included.
 
 Left out:
 
-- Alice in Wonderland (Dutch Pinball): its runtime draws no settings page, so there is no row to switch.
+- Transformers The Pin: the game has no way to set the clock, and its volume is a knob on the machine.
 - pinHeck titles (Jetsons, Domino's, Rob Zombie): no settings page of PAD's, so there is no row to switch.
 - JJP's Avatar, Harry Potter and Sonic: no code of PAD's runs on them yet.
 
@@ -1057,7 +1096,7 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
 | `progress_seconds` | 5 | how long the board shows: when a game mode that lit a picture ends, and at a ball's start once one is lit |
 | `game_type` | none | the mode's line on the attract menu (up to 9 a folder): a game started with it picked starts this mode on each player's first ball. It is a start rule of its own |
 | `game_over` | no | `yes`: a game started as this game type ends when the challenge ends, won or lost, and goes back to attract (PAD-1992). Only with `game_type` |
-| `score_table` | 0 (none) | how many places (1 to 10) the challenge's own high score table keeps: challenge totals only, kept across power cycles, shown in attract. On JJP only with `game_type`; elsewhere a mode with no `game_type` has one too (PAD-2491, "The same keys on the other makers" below) |
+| `score_table` | 0 (none) | how many places (1 to 10) the mode's own high score table keeps: the mode's totals only, kept across power cycles, shown in attract. With `game_type` only the games picked as that type count; without one each player's best run in any game but a practice one does (PAD-2491, on JJP PAD-2536) |
 | `score_table_title` | the mode's name + HIGH SCORES | the table's heading |
 | `score_table_picture`, `score_table_picture_at` | none, 0 0 100 100 | a picture drawn under the table, and its box |
 | `score_table_at` | 20 8 60 84 | the table's panel, `x y w h` in percent of the screen |
@@ -1192,10 +1231,11 @@ its 7 multiballs by name (`played: watching`).
 `JJP_MODS_TEST_SWITCH=<switch>,<switch>...` starts each of the game's modes or multiballs from its
 own switch, and `JJP_MODS_TEST_END_SWITCH` ends whichever runs.
 
-### A challenge game and its score table (PAD-1992)
+### A challenge game, and a mode's own score table (PAD-1992, PAD-2536)
 
 A `game_type` mode can be a challenge of its own: `game_over = yes` makes the game it starts end
-with it, and `score_table = 5` gives it its own high score table. Any title can use them; Kiss the
+with it, and `score_table = 5` gives it its own high score table. A mode with no `game_type` can have a
+table too, of its best runs in any game. Any title can use them; Kiss the
 Ring on Godfather 02.03 does.
 
 * **The game ends with the challenge.** When the challenge ends, won or lost, the flipper buttons
@@ -1223,7 +1263,12 @@ Ring on Godfather 02.03 does.
   scores or Grand Champion, not Today's High Score, not its mode champions. Those stay for full games.
   The game's tables are the list `HighScoreToDate::hstd_list`; each gets its own copy of its vtable
   whose `enabled()` says no from a challenge game's start till attract, and as before otherwise.
-* **The table** keeps the challenge's total (the mode's points, as its end screen shows) for each
+* **What counts.** With a `game_type`: each player's challenge, in games picked as that type only.
+  Without one (PAD-2536): each player's best single run in any game, another mode's challenge game
+  too, but never a practice game. A run still going when the last ball drains counts with the points
+  it has: an `ends_on = clock` mode is only finished in attract, after the game took its scores. In
+  a normal game the game's own tables stay on, and one entry of initials serves them and ours.
+* **The table** keeps the mode's total (its points, as its end screen shows) for each
   player, never the game's score. It is a text file in the game's own kept folder,
   `/jjpe/perm/padmodes/<mode file>.scores` (`JJP_MODS_PERM` moves it), written whole and renamed
   into place, so it survives power cycles and PAD updates. A new machine shows `---` in every place.
@@ -1232,17 +1277,18 @@ Ring on Godfather 02.03 does.
 * **Initials, on the game's own entry screen.** The table is one more node on the game's list, an
   object of the runtime's with the 13 calls the game makes on a table (`check_for_winners`,
   `get_winner_entry`, `store_winner`, `title`, `get_score`, `get_initials` and the rest) over the
-  `.scores` file. It is enabled only in a challenge game of its own mode. So at the game's end the
+  `.scores` file. It is enabled only in a game that counts for it. So at the game's end the
   game's own code finds the winner, runs its own initials entry (its buttons, its timeout, 3 or 11
   letters as its setting says) and its award screen, then hands the initials to the table. The entry
-  is titled `<game_type> #<place>` (`KISS THE RING #1`). No credits are awarded for it. Then attract
-  shows the table at once with the new place lit.
+  is titled `<game_type> #<place>` (`KISS THE RING #1`), or with the mode's `title` when it has no
+  `game_type`. No credits are awarded for it. Then attract
+  shows each table with a new place once, one after another, with the best new place lit.
 * **In attract** the table shows for `score_table_seconds` every `score_table_every` seconds (the
   first 15 s into attract), over the game's attract, in the mode's look; straight after a challenge
-  game it shows at once. The game type menu takes the buttons first.
+  game it shows at once. Two tables have at least 15 s between them. `attract_champions = off` shows none. The game type menu takes the buttons first.
 * **Logs:** `challenge game: N mode(s) end the game, N keep a score table; ...` at install (every
   part the runtime found named), `score table: "<mode>" on the screen`, `score table: player N's
-  <total> makes place N of "<mode>": the game's own initials entry takes it`, `score table: player N's
+  best run of "<mode>" this game: <total>`, `score table: player N's <total> makes place N of "<mode>": the game's own initials entry takes it`, `score table: player N's
   <total> entered as "ABC": place N` and `score table saved`; `score table: N table(s) of ours in the
   game's high score list, after its N own` at install. The file is a comment line, then
   `<total> <initials>` a line, best first.
@@ -1287,13 +1333,14 @@ reason, and its row is not on the form.
 | `ends_on` | yes | yes | yes | yes | yes |
 | `light_shots` | yes | yes | yes | yes | with `shot_lamp` lines: no lamp of these games is known by its shot. The lamps have one color, so the color only sets how bright |
 
-**A score table with no `game_type`** (PAD-2491; Unity, Godot, P-ROC and Pinball Brothers): the table keeps each
+**A score table with no `game_type`** (PAD-2491; Unity, Godot, P-ROC and Pinball Brothers; JJP: PAD-2536): the table keeps each
 player's best single run of the mode in any game but a practice one. With a `game_type` only the games picked as that
-type count, as on JJP. At the game's end the flippers take one set of initials a player, for all the tables that player
+type count. At the game's end the flippers take one set of initials a player, for all the tables that player
 made a place on (`PLAYER 2 - PLACE 1`, the best of the places as the table ends up); then each table with a new place
 shows once with it lit, also with `attract_champions = off`. In attract two tables have at least 15 s between them. The
-places are in `pad_scores_<mode file>.txt` beside `pad_settings.cfg`. JJP refuses it: its table is a node on the game's
-own list, enabled in a challenge game only.
+places are in `pad_scores_<mode file>.txt` beside `pad_settings.cfg`. JJP keeps
+the same rule in its own way: the initials are taken on the game's own entry screen with the game's own tables, the
+places are in `/jjpe/perm/padmodes/<mode file>.scores`, and `attract_champions = off` shows no table, not even once.
 
 Refused everywhere but JJP, because they name parts of JJP's own engine: `code`, `sound_files`,
 `music_files` (C++ modes), `sound_like`, `music_like` (settings in its sound list) and `video_hold` (a video mode elsewhere holds every ball by itself).

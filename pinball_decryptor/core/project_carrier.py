@@ -22,6 +22,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import struct
 import tempfile
@@ -40,9 +41,12 @@ SWITCH_KEY = "project_on_card"
 LEVELS = ("minimum", "standard", "full")
 DEFAULT_LEVEL = "standard"
 
-#: maker key -> what its Write makes, in the words the person reads
+#: maker (:func:`slot`) -> what its Write makes, in the words the person reads
 WHERE = {"ap": "update", "dp": "update", "spooky": "update", "pb": "update", "bof": "update", "pedretti": "update",
-         "jjp": "update", "cgc": "card"}
+         "jjp": "update", "cgc": "card", "spike1": "card"}
+#: the project folders Standard carries besides the shared ones: these makers' cards hold a video mode only as
+#: compiled code, which an Extract can't turn back into the mode
+_DIRS = {"cgc": ("modes",), "spike1": ("modes",)}
 #: titles whose container cannot take it: ``{maker key: {game key: why}}``
 CANNOT = {
     "bof": {"bonjovi": "its update is signed as a whole, so nothing can be added to it"},
@@ -51,6 +55,10 @@ CANNOT = {
 
 #: :func:`peek` could not tell without decrypting the whole file
 UNKNOWN = "unknown"
+
+#: a project's setting: it was restored from a Spike 1 card with modes in its game program, so a Write of it without
+#: any takes them off (plugins/stern/spike1_video_modes.take_modes_off)
+CAME_WITH_MODES = "card_modes_restored"
 
 _MANIFEST_MAX = 64 << 20
 _CHUNK = 1 << 20
@@ -110,19 +118,26 @@ def _key(mfr):
     return str(getattr(mfr, "key", "") or "")
 
 
-def is_stern(mfr):
-    # parity: dispatch, Stern's cards have a carrier of their own (plugins/stern/project_on_card)
-    return _key(mfr).startswith("stern")
+def slot(mfr):
+    """The maker as :data:`WHERE` names it: its key, and Stern's Spike 1 on its own (PAD-2533)."""
+    # parity: dispatch, a Spike 1 card takes the one-file carrier, Stern's later cards have their own
+    return "spike1" if _key(mfr) == "stern" and getattr(mfr, "current_era", "") == "spike1" else _key(mfr)
+
+
+def has_own(mfr):
+    """Whether *mfr*'s cards have a carrier of their own (plugins/stern/project_on_card), not this one."""
+    # parity: dispatch, Stern's Spike 2 and Spike 3 cards
+    return _key(mfr).startswith("stern") and slot(mfr) != "spike1"
 
 
 def offered(mfr):
     """Whether a Write by *mfr* can carry the project."""
     if mfr is None:
         return False
-    if is_stern(mfr):
+    if has_own(mfr):
         from ..plugins.stern import project_on_card
         return project_on_card.offered(mfr)
-    return _key(mfr) in WHERE
+    return slot(mfr) in WHERE
 
 
 def cannot(mfr, game_key):
@@ -132,7 +147,7 @@ def cannot(mfr, game_key):
 
 def where(mfr):
     """"card" or "update": what this maker's Write makes."""
-    return WHERE.get(_key(mfr), "card")
+    return WHERE.get(slot(mfr), "card")
 
 
 # ---- the one file --------------------------------------------------------------------------
@@ -432,6 +447,11 @@ def open_bundle(mfr, path):
     try:
         f = open(path, "rb")
         held.append(f)
+        # parity: dispatch, a Spike 1 file is always a card: a zip near its end is some file of the game's
+        if slot(mfr) == "spike1":
+            segs = _in_disk(f)
+            yield io.BufferedReader(Pieces(f, segs), _CHUNK) if segs else None
+            return
         found, src = _tail_at(f), f
         segs = found[1] if found else None
         if segs is None:
@@ -470,16 +490,23 @@ def open_bundle(mfr, path):
 
 def peek(mfr, path):
     """The manifest of the project the card or update *path* carries, None, or :data:`UNKNOWN`. Never raises."""
-    if not os.path.isfile(path or "") or _key(mfr) not in WHERE:
+    if not os.path.isfile(path or "") or slot(mfr) not in WHERE:
         return None
     try:
         with open_bundle(mfr, path) as b:
             if b is None or b == UNKNOWN:
                 return b
             with zipfile.ZipFile(b) as z:
-                return _manifest_of(z)
+                man = _manifest_of(z)
+            return None if _other_system(mfr, man) else man
     except Exception:                                   # noqa: BLE001 - not a project PAD can read
         return None
+
+
+def _other_system(mfr, man):
+    """Is the project of the manifest *man* another system's than *mfr*'s picked one?"""
+    mine = slot(mfr) if slot(mfr) != _key(mfr) else ""
+    return (man.get("era") or "") != mine
 
 
 def read(mfr, path, dst):
@@ -543,6 +570,7 @@ class Carrier:
         self.log = log or (lambda *a, **k: None)
         self._work = None
         self._made = {}
+        self.said = {}                                  # the pipeline's own facts about the card, for the manifest
 
     def close(self):
         if self._work:
@@ -560,7 +588,8 @@ class Carrier:
         if lvl == "full":
             man = PB.assemble(self.project, folder, replaced=replaced_rels(self.project), log=quiet)
         else:
-            man = PB.assemble_settings(self.project, folder, log=self.log, elsewhere=True, where=to)
+            man = PB.assemble_settings(self.project, folder, log=self.log, elsewhere=True, where=to,
+                                       dirs=PB.SETTINGS_DIRS + _DIRS.get(slot(self.mfr), ()))
         n = 0
         plain = dict(man)
         try:
@@ -582,6 +611,9 @@ class Carrier:
             self._made[lvl] = None                      # nothing PAD would give back: the output stays as it was
             return None
         man["maker"], man["level"] = _key(self.mfr), lvl
+        if slot(self.mfr) != _key(self.mfr):
+            man["era"] = slot(self.mfr)
+        man.update(self.said)
         if self.source and os.path.isfile(self.source):
             man["original"] = {"name": os.path.basename(self.source), "size": os.path.getsize(self.source)}
         PB._write_json(os.path.join(folder, PB.MANIFEST), man)
@@ -594,7 +626,8 @@ class Carrier:
         out = folder + ".zip"
         pack(folder, out)
         shutil.rmtree(folder, ignore_errors=True)
-        man["modes"] = len(((man.get(TM.RECORD_KEY) or {}).get("names")) or ())
+        man["modes"] = len(((man.get(TM.RECORD_KEY) or {}).get("names")) or ()) + (
+            _video_modes(man) if _DIRS.get(slot(self.mfr)) else 0)
         self._made[lvl] = (out, man)
         return self._made[lvl]
 
@@ -657,19 +690,32 @@ def restore(bundle_dir, project, mfr, source="", log=None):
     and the title's modes beside the person's own on this PC."""
     log = log or (lambda *a, **k: None)
     man = PB.read_manifest(bundle_dir)
+    if _other_system(mfr, man):
+        raise PB.BundleError("the project in it was made for another pinball system")
     if man.get("kind") == "settings":
         PB.restore_settings(bundle_dir, project, log=log, elsewhere=True, where=where(mfr))
     else:
         PB.restore_files(bundle_dir, project, log=log)
-    _modes_back(bundle_dir, man, project, mfr, source, log)
+    back = _modes_back(bundle_dir, man, project, mfr, source, log)
+    if slot(mfr) == "spike1" and (back or _video_modes(man)):  # parity: dispatch, only there are they in the program
+        from . import staged_changes
+        data = staged_changes.load(project)
+        data[CAME_WITH_MODES] = True
+        staged_changes.save(project, data)
     return man
 
 
+def _video_modes(man):
+    """How many video modes the project of the manifest *man* holds."""
+    return sum(bool(re.match(r"modes/[^/]+/video_mode\.json$", str(e.get("rel")))) for e in man.get("files") or ())
+
+
 def _modes_back(bundle_dir, man, project, mfr, source, log):
+    """Put the title's modes back beside the person's own. Returns whether the title has them now."""
     from . import title_modes as TM
     rec = man.get(TM.RECORD_KEY)
     if not isinstance(rec, dict) or not isinstance(rec.get("files"), list):
-        return
+        return False
     with tempfile.TemporaryDirectory(prefix="pad_project_") as tmp:
         for f in rec["files"]:
             if not isinstance(f, dict) or not TM.may_travel(f.get("path")) or not PB._PIECE.match(str(f.get("piece"))):
@@ -682,7 +728,7 @@ def _modes_back(bundle_dir, man, project, mfr, source, log):
             res = TM.put(home, rec, tmp, groups=rec.get("groups"))
         except (TM.TitleModesError, OSError) as e:
             log(str(e), "warning")
-            return
+            return False
         for line in TM.result_lines(rec, res):
             log(line, "info")
         kept = res["kept"] + res["left_out"]
@@ -691,3 +737,4 @@ def _modes_back(bundle_dir, man, project, mfr, source, log):
             for rel in kept:
                 TM._copy(TM._path(tmp, rel), TM._path(to, rel))
             log("The %s's own version of them is in %s." % (where(mfr), to), "info")
+    return True

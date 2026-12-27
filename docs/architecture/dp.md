@@ -167,7 +167,7 @@ Some files (notably bitmap fonts under `fonts/`) reuse the `.cdmd` extension but
 
 **Apply-Delta overlay** (separate from chain-on-extract): `apply_delta()` overlays *one* delta `.zip` onto an already-extracted assets folder ([pipeline.py:571](../../pinball_decryptor/plugins/dp/pipeline.py#L571)). It validates compatibility (the delta's `compat` list must include the extracted base) and remaps the delta's version prefix onto the base. See [Mod Pack / delta](#mod-pack--delta).
 
-**AAIW write** (`plugins/dp/alice.py`, PAD-2516). `make_write_pipeline()` picks `AliceWritePipeline` for an AAIW image or project. The machine's start script runs `/opt/update.sh`, which unpacks the last `*.zip` on the stick and copies `update/pinball/*` over `/opt`; nothing is signed. The zip holds the changed assets, `run.sh`, and with custom modes `pad_rules.so` (loaded by `LD_PRELOAD` in `run.sh`, from the next power-up on). ProRes movies that Extract turned into MP4 are left out.
+**AAIW write** (`plugins/dp/alice.py`, PAD-2516). `make_write_pipeline()` picks `AliceWritePipeline` for an AAIW image or project. The machine's start script runs `/opt/update.sh`, which unpacks the last `*.zip` on the stick and copies `update/pinball/*` over `/opt`; nothing is signed. The zip holds the changed assets, `run.sh`, and with custom modes `pad_rules.so` (loaded by `LD_PRELOAD` in `run.sh`, from the next power-up on). With quiet hours the same line sets `TZ` to this computer's zone, as the card has none (PAD-2545). ProRes movies that Extract turned into MP4 are left out.
 
 ---
 

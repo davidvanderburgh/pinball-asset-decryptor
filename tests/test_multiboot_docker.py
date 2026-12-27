@@ -1191,6 +1191,8 @@ def test_share_folders_runs_each_command_into_the_log():
 class _Panel:
     """Just enough of MultibootPanel for _run_commands' container guard."""
 
+    asks_nobody = False         # PAD-2553: set while an overnight update has the tab
+
     def __init__(self):
         self._busy = self._pv_busy = False
         self._cancelled = self._cancel_pending = False

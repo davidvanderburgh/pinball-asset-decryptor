@@ -8,6 +8,7 @@ import types
 import pytest
 
 from pinball_decryptor.plugins.stern import accessibility as AC
+from pinball_decryptor.core import captions as CC
 from pinball_decryptor.plugins.stern import captions as CAP
 from pinball_decryptor.plugins.stern import clip_sounds as CS
 from pinball_decryptor.plugins.stern import menu_settings as MS
@@ -97,7 +98,7 @@ def test_a_project_with_no_keys_has_captions_at_write(project, card):
     assert CAP.refusal(project) == CAP.NO_KEYS and CAP.refusal(project, keys=False) == ""
     said = []
     rows = S3M.caption_rows(project, card, lambda t, lvl="info": said.append((lvl, t)))
-    assert rows == {KEYS[0]: (1500, "Shoot the ramp!"), KEYS[1]: (2000, "Jackpot!")}
+    assert {k: r[:2] for k, r in rows.items()} == {KEYS[0]: (1500, "Shoot the ramp!"), KEYS[1]: (2000, "Jackpot!")}
 
 
 def test_a_replaced_callout_waits_for_its_words(project, card, monkeypatch, tmp_path):
@@ -203,6 +204,6 @@ def test_look_rows_with_no_room_are_said_once():
     assert len(said) == 1
 
 
-def test_captions_are_offered_on_both_spike_platforms():
-    offered = {era: CAP.offered(types.SimpleNamespace(key="stern", current_era=era)) for era in ("spike2", "spike3", "spike1")}
-    assert offered == {"spike2": True, "spike3": True, "spike1": False}
+def test_captions_are_offered_on_all_three_spike_platforms():
+    offered = {era: CC.offered(types.SimpleNamespace(key="stern", current_era=era)) for era in ("spike2", "spike3", "spike1")}
+    assert offered == {"spike2": True, "spike3": True, "spike1": True}

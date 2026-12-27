@@ -16,6 +16,7 @@ import { MoveList } from "../core/movelist.js";
 import { SubHead, SubTiles } from "../core/subpages.js";
 import { HandicapLevelsDialog, CoopAwardsDialog, CoopCharsDialog } from "./modes_dialogs.js";
 import { CaptionWordsDialog } from "./caption_words.js";
+import { CaptionPic } from "./caption_pic.js";
 import { BattlePage } from "./battle_page.js";
 
 // the co-op dialogs' styles are the Modes tab's (Simon, 2026-12-02: they moved here from it)
@@ -61,11 +62,11 @@ function Overview({ p, s, setLevels }) {
           onChange=${(v) => call("modes.set_prolonged_comp", v)}>
         <${Said} text=${s.comp_note} kind=${s.comp_note_kind} />
       <//>` : null}
-      ${s.idle_shown ? html`<${Option} title="Inactivity pauses timers" on=${s.idle_on} tip=${s.idle_tip}
+      ${s.idle_shown ? html`<${Option} goto="idle" title="Inactivity pauses timers" on=${s.idle_on} tip=${s.idle_tip}
           onChange=${(v) => call("modes.set_idle_pause", v)}>
         <${Said} text=${s.idle_note} kind=${s.idle_note_kind} />
       <//>` : null}
-      ${s.wqr_shown ? html`<${Option} title="Phone Wi-Fi QR codes" on=${s.wqr_on} tip=${s.wqr_tip}
+      ${s.wqr_shown ? html`<${Option} goto="wifi_qr" title="Phone Wi-Fi QR codes" on=${s.wqr_on} tip=${s.wqr_tip}
           onChange=${(v) => call("modes.set_wifi_qr", v)}>
         <${Said} text=${s.wqr_note} kind=${s.wqr_note_kind} />
       <//>` : null}
@@ -95,18 +96,11 @@ function Overview({ p, s, setLevels }) {
     ${!subs.length && (s.hand_shown || s.diff_shown) ? html`<div class="po-grid"><${HandicapCards} s=${s} setLevels=${setLevels} /></div>` : null}`;
 }
 
-/* PAD-2410: how the captions look: each choice, and a picture of the game's screen (1360 x 768) with one on it, drawn
-   from the numbers the machine draws with (pad_mode_runtime.c cap_draw) */
-const CAP_SAMPLE = "Captions look like this";
+/* PAD-2410: how the captions look: each choice, and a picture of the game's screen with one on it */
+const CAP_SAMPLE = [[{ word: "Captions look like this", said: true, at: 0, n: 0 }]];
 
 function CaptionLook({ s }) {
   const looks = s.cap_looks || [], look = s.cap_look || {};
-  const pick = (key) => ((looks.find((l) => l.key === key) || { choices: [] }).choices[look[key]] || {}).data;
-  const [px, line] = pick("size") || [44, 52];
-  const alpha = pick("back") || 0;
-  const u = (n) => `calc(${n} * 100cqw / 1360)`;
-  const e = px / 15;
-  const ring = [-1, 0, 1].flatMap((x) => [-1, 0, 1].filter((y) => x || y).map((y) => `${u(x * e)} ${u(y * e)} 0 #000`)).join(",");
   return html`<div class="cap-look">
     ${looks.map((l) => html`<div class="cap-look-row" key=${l.key} role="radiogroup" aria-label=${"Caption " + l.name.toLowerCase()}>
       <span class="lbl">${l.name}</span>
@@ -118,15 +112,11 @@ function CaptionLook({ s }) {
           <span>${c.name}</span></label>`)}
       </div>
     </div>`)}
-    <div class="cap-look-pic" role="img" aria-label="How the captions look on the game's screen">
-      <div class=${cx("cap-look-words", pick("place") === "top" && "top")}
-        style=${{ fontSize: u(px), lineHeight: u(line), padding: `${u(10)} ${u(24)}`, background: `rgba(0,0,0,${alpha})`,
-                 color: `rgb(${(pick("color") || [255, 255, 255]).join(",")})`, textShadow: alpha ? "none" : ring }}>${CAP_SAMPLE}</div>
-    </div>
+    <${CaptionPic} looks=${looks} look=${look} lines=${CAP_SAMPLE} label="How the captions look on the game's screen" />
     <div class="row"><span class="small muted">The operator menu gets a row for each, starting on what you pick here.</span>
       <span class="grow"></span>
       ${s.cap_look_own ? html`<${Button} size="sm" onClick=${() => call("modes.reset_caption_look")}
-        title="Puts size, place, color and background back to how captions look out of the box.">Reset<//>` : null}</div>
+        title="Puts all of these back to how captions look out of the box.">Reset<//>` : null}</div>
   </div>`;
 }
 
@@ -187,7 +177,7 @@ function GridCard({ s }) {
   const styles = s.coop_grid_styles || [];
   const cells = s.coop_grid || [];
   const usable = !!s.coop_grid_usable;
-  return html`<${Card} cls="po-opt" title="Styles offered" sub="the card's author decides"
+  return html`<${Card} cls="po-opt goto-coop-styles" title="Styles offered" sub="the card's author decides"
       extra=${s.coop_grid_stock ? null : html`<${Button} size="sm" disabled=${!usable}
         title="Back to what every card offered before: everything but a challenge's Characters and Enhanced"
         onClick=${() => { for (const c of cells) {
@@ -333,7 +323,7 @@ function OnlinePage({ p }) {
   const o = p.online || {};
   return html`<div class="po-sub-grid">
     <div class="po-col">
-      <${Card} cls="po-opt" title="Online co-op">
+      <${Card} cls="po-opt goto-online-play" title="Online co-op">
         <p class="po-does">Machines in different places play toward one shared goal: each game played here is posted to
           the campaign's server. The campaign, the server and this machine's team are set up on the Network tab.</p>
         ${o.on ? html`<${Note} kind=${o.problem ? "warn" : "ok"}>${o.problem || html`On: posts to <b>${o.url}</b> for
@@ -368,11 +358,11 @@ function InsiderPage({ p }) {
   const edit = (i, k, v) => put(team.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   return html`<div class="po-sub-grid">
     <div class="po-col">
-      <${Option} title=${o.tick || "Offline Insider"} on=${!!o.on} tip=${o.help}
+      <${Option} goto="insider" title=${o.tick || "Offline Insider"} on=${!!o.on} tip=${o.help}
         onChange=${(v) => call("playopts.insider_set_on", v)} />
     </div>
     <div class="po-col">
-      <${Card} cls="po-opt" title="Home Team" extra=${html`<span class="chip sm">${team.length} / ${o.max || 8}</span>`}>
+      <${Card} cls="po-opt goto-home-team" title="Home Team" extra=${html`<span class="chip sm">${team.length} / ${o.max || 8}</span>`}>
         <p class="po-does">${o.team_help}</p>
         ${team.length ? html`<${MoveList} class="col" style="gap:6px">${team.map((x, i) => html`<div class="row" style="gap:6px" key=${x.uuid || i}>
           <${Field} value=${x.name} placeholder="Name" cls="grow" sm maxLength=${o.max_name || 16} disabled=${!o.on}
@@ -421,7 +411,7 @@ function EncountersPage({ p }) {
   if (e.error) return html`<${Note} kind="err">${e.error}<//>`;
   if (e.reading || !e.places) return html`<p class="hint">Reading the game's Pokémon from the card…</p>`;
   return html`<div class="col" style="gap:12px">
-    <${Card} cls="po-opt" title="Your encounters" extra=${html`<span class="chip sm">${e.edited ? "Changed" : "The game's own"}</span>`}>
+    <${Card} cls="po-opt goto-encounters" title="Your encounters" extra=${html`<span class="chip sm">${e.edited ? "Changed" : "The game's own"}</span>`}>
       <p class="po-does">A Pokémon's weight sets how often it turns up in that place. A weight of 20 turns up twice as
         often as 10. A weight of 0 is never met.</p>
       <p class="po-does">Add a Pokémon to a place by its number or name, or take one out. To make big changes, save the encounters to a file, edit it in a spreadsheet and load it back.
@@ -526,7 +516,7 @@ export default function PlayOptionsTab() {
       : sub === "encounters" ? html`<${EncountersPage} p=${p} />`
       : sub === "flipper" ? html`<${FlipperPage} p=${p} />`
       : html`<${Overview} p=${p} s=${s} setLevels=${setLevels} />`}
-    ${levels === "words" ? html`<${CaptionWordsDialog} onClose=${() => setLevels(false)} />`
+    ${levels === "words" ? html`<${CaptionWordsDialog} looks=${s.cap_looks} look=${s.cap_look} onClose=${() => setLevels(false)} />`
       : levels ? html`<${HandicapLevelsDialog} s=${s} kind=${levels === "presets" ? "presets" : "levels"} onClose=${() => setLevels(false)} />` : null}
   </div>`;
 }

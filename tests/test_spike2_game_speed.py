@@ -69,11 +69,12 @@ def _sh_func(src, name):
 # the layout: one block, four copies
 # --------------------------------------------------------------------------
 
-def test_the_speed_fields_close_the_block():
+def test_the_speed_fields_sit_between_the_stop_and_the_rewind():
     import padsw
     assert padsw.OFF_SPEED_REQ == padsw.OFF_STOP_ACK + 4 == 1112
     assert padsw.OFF_SPEED_NOW == 1116
-    assert padsw.SIZE == 1120 <= 4096
+    assert padsw.OFF_RW_ON == 1120            # PAD-2547
+    assert padsw.SIZE == 1160 <= 4096
 
 
 @pytest.mark.skipif(not shutil.which("gcc"), reason="no C compiler")

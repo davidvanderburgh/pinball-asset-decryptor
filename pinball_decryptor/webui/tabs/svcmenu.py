@@ -82,6 +82,8 @@ SETTINGS = (
     ("colour_blind", "Color Blind", "Play options tab: color-blind insert colors."),
     ("spoken_scores", "Spoken Scores", "Play options tab: the machine says each player's score."),
     ("captions", "Captions", "Shows each callout's words on the game's screen while it plays. Off by default."),
+    ("caption_words", "Caption Word by Word",
+     "Brings up each word of a caption as it is said. Off shows the whole line at once. On by default."),     # PAD-2565
     ("caption_size", "Caption Size", "How big the captions' letters are."),                          # PAD-2410
     ("caption_place", "Caption Place", "Shows the captions at the bottom or the top of the screen."),
     ("caption_color", "Caption Color", "The color of the captions' letters."),

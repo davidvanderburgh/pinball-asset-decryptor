@@ -156,7 +156,7 @@ def _publish(era, level, tmp_path):
     from pinball_decryptor.webui.tabs.write import WriteTab, PROJECT_FULL_SPIKE3
     proj = _project(tmp_path, level)
     state = {}
-    tab = SimpleNamespace(mfr=SimpleNamespace(key="stern", current_era=era), cap=lambda c: True,
+    tab = SimpleNamespace(mfr=SimpleNamespace(key="stern", current_era=era), cap=lambda c: True, _write_game=None,
                           _is_direct=lambda: False, _info_assets_dir=lambda: str(proj), set=state.update)
     WriteTab._publish_project_card(tab)
     return state, PROJECT_FULL_SPIKE3
@@ -171,6 +171,9 @@ def test_the_write_tab_offers_the_levels_on_spike2_and_spike3(era, tmp_path):
     assert ("original card's bytes" in full) is (era == "spike2")
 
 
-def test_the_write_tab_offers_no_levels_on_spike1(tmp_path):
+def test_the_write_tab_offers_the_one_file_levels_on_spike1(tmp_path):
+    """PAD-2533: a Spike 1 card carries it as the other makers' cards do."""
+    from pinball_decryptor.webui.tabs.write import PROJECT_OTHER_CARD_LEVELS
     state, _ = _publish("spike1", "standard", tmp_path)
-    assert state == {"project_card_cap": False}
+    assert state["project_card_cap"] is True and state["project_card_media"] is False
+    assert [o["title"] for o in state["project_card_levels"]] == [tip for _v, _l, tip in PROJECT_OTHER_CARD_LEVELS]

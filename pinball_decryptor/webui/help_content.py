@@ -62,6 +62,12 @@ HELP_CONTENT = {
          "| Replace tabs, Mod Pack | No. They need an extract. |\n\n"
          "Tabs that need an extract show a lock in the list on the left. They still "
          "open, under a banner saying what is missing."),
+        ("Find anything",
+         "Press **Ctrl+K** on any tab (**Cmd+K** on a Mac), or the magnifier at the top right, and type a few words. It "
+         "lists the sounds, videos, pictures, lines of text, settings, tabs and menu actions that match. Press Enter to go "
+         "to one.\n\n"
+         "- The words can be in any order, and part of a word is enough.\n"
+         "- A callout is found by what it says, once it has been transcribed."),
     ],
     "Extract": [
         ("What Extract does",
@@ -665,6 +671,21 @@ HELP_CONTENT = {
             "- **Use in this slot** saves the part in the project's **Cut clips** folder and "
             "makes it the slot's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a clip…** on the same video again.",
+        ]),
+        ("Bring a picture to life", [
+            "Choose a picture instead of a video, or drop one on a row, and PAD makes a moving clip from it. "
+            "The clip is as long and as large as the one it replaces.",
+            "- **Zoom in** and **Zoom out** move slowly to or from the dot. Drag the dot to what matters.\n"
+            "- **Pan** slides over the picture.\n"
+            "- **Depth** moves the subject more than what is behind it. The first time, PAD asks to download what "
+            "finds the subject. It then works on your PC.\n"
+            "- **Still** shows the picture without a move.",
+            "- **In the slot** shows the move as it will play. Drag the box on the picture to choose what is seen.\n"
+            "- **There and back** ends the move where it began, so the clip repeats without a jump. On by default.\n"
+            "- **Keep the original's sound** gives the new clip the sound of the one it replaces. On by default.\n"
+            "- **Use in this slot** saves the clip in the project's **Moving pictures** folder and puts it in the slot. "
+            "Your own picture is not changed.\n"
+            "- To pick another move later, press **Change the move…** above the replacement.",
         ]),
         ("Draft from a movie", [
             "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
@@ -1874,6 +1895,15 @@ HELP_CONTENT = {
          "row to it, and the operator can still change that row afterwards. On a card with no Music Mode row, "
          "the theme's music plays. With **As the Music Mode row**, the row decides as it does without themes.\n\n"
          "Make Music modes on the Audio tab first."),
+        ("Dates",
+         "Tick **Show by date** on a theme and pick its first and last day. The machine shows that theme by itself on "
+         "those days, every year: Christmas in December, a birthday on the day. After the last day the usual theme "
+         "comes back.\n\n"
+         "- The machine looks at its clock when the game starts, so the look changes at the next power up.\n"
+         "- If two themes have the same day, the one with fewer days shows. A birthday shows in the middle of "
+         "Christmas.\n"
+         "- If the operator picks another theme during those days, their pick stays until the days are over.\n"
+         "- The clock in the service menu has to be right."),
     ],
     "Plugins": [
         ("What it's for", [
@@ -1943,13 +1973,19 @@ HELP_CONTENT = {
             "asks you first.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **Phone alerts** send your phone a notice when someone beats a score of yours, when a game ends on a new high "
+            "score, or when a machine has a problem. They work away from home, while PAD is open on this computer. Turn them "
+            "on under Phone page. The phone needs the free ntfy app.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
             "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
             "They stay until you change or clear them. The machine needs its score feed set to this computer.",
             "- **Champion photos**: after a high score, the phone page offers to take a photo, and the machine "
             "shows it between games. Not on Chicago Gaming machines.\n"
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
-            "feed, and the standings show on a TV or a phone, with each round's winner shown big when the round is over.",
+            "feed, and the standings show on a TV or a phone, with each round's winner shown big when the round is over. "
+            "Play for points, everyone against everyone, for the best score on each machine, as a knockout, or as pin-golf: "
+            "the fewest balls to reach each machine's target score. For pin-golf the score feed has to send during the game "
+            "too, or you type the balls in.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
@@ -1994,6 +2030,20 @@ HELP_CONTENT = {
             "**Save the sample overlay...** saves a small server and a page that shows the live scores, the "
             "player up, the ball and the modes running: run the server on the computer at your address, then add "
             "its page to OBS as a Browser source or open it in a browser on a second screen. Its README says how.",
+        ]),
+        # PAD-2575
+        ("Score feed on Stern Spike 1", [
+            "A Spike 1 machine has no networking, so a Wi-Fi stick or a network adapter does not work in it. The score "
+            "feed goes out of a USB serial adapter instead. A small board or a computer beside the machine posts the "
+            "scores to your server.\n\n"
+            "- **Adapter:** one with an **FT232R** chip, set to 3.3 V, in one of the machine's USB ports. A CP2102, "
+            "CH340, PL2303 or FT231X does not work.\n"
+            "- **Relay:** an ESP32, a Raspberry Pi or a PC. Two wires go to it from the adapter: TX to its RX, and GND to "
+            "GND.\n"
+            "- **In the app:** tick **Score feed**, type your server's address, then Write the card. Click **Save the "
+            "relay program...** and follow the README in the folder.\n\n"
+            "Your server gets the same message a Spike 2 machine sends, after each game. It works on every Spike 1 game "
+            "but KISS, which uses that port for its topper, and Transformers The Pin.",
         ]),
         ("Mode boards", [
             "**Mode boards** compares scores on a custom mode you share with other owners. Each machine sends its best "
@@ -2210,7 +2260,8 @@ HELP_CONTENT = {
     "Play Options Title": [
         ("What it's for", [
             "Ways to play that go on the machine with your custom modes: handicaps, custom mode difficulty, co-op, "
-            "competition games, practice, timers that wait, quiet hours, color blind inserts and spoken scores. Each game shows "
+            "competition games, practice, timers that wait, quiet hours, color blind inserts, spoken scores and captions. Each "
+            "game shows "
             "the ones it can do. All are off until you tick them.",
         ]),
         ("What the operator sees", [
@@ -2219,6 +2270,13 @@ HELP_CONTENT = {
             "On Stern Spike 1 and Chicago Gaming games a saved value lasts until you write the card again.",
             "Spooky's Rob Zombie, Jetsons and Domino's have no settings page. Their options stay as you set them here "
             "until you update the machine again.",
+        ]),
+        ("Captions", [
+            "Shows a callout's words on the game's screen while it plays. Off by default. You don't need a custom mode "
+            "for it.",
+            "The words come from **Transcribe** on the Audio tab. Transcribe the callouts first, then correct any word "
+            "that was heard wrong here.",
+            "A callout you replaced has no caption until it is transcribed again.",
         ]),
     ],
     # Simon (2026-12-14): the menu both flipper buttons open in attract (2026-12-16: renamed Start Menu)
@@ -4116,9 +4174,11 @@ HELP_CONTENT = {
          "- The Visual Pinball tab's window layouts set this too, for the game's "
          "screen in a cabinet."),
         ("Sharper picture",
-         "Draws a Spike 2 game's screen at 1080p or 4K instead of the machine's own "
-         "1360 x 768. It is on the **Game display** card, on Windows. Off by default, "
-         "and a change counts from the next Start.\n\n"
+         "Draws the game's screen bigger than the machine does. It is on the **Game "
+         "display** card, on Windows. Off by default, and a change counts from the "
+         "next Start.\n\n"
+         "- A Spike 2 game can be drawn at 1080p or 4K instead of 1360 x 768.\n"
+         "- A Spike 3 game can be drawn in 4K. Its own screen is 1080p already.\n"
          "- Lines, text and pictures get sharper by themselves.\n"
          "- **Make sharper videos…** makes a bigger copy of every video on the card "
          "with AI, on this computer's graphics card. It first says how many there are "
@@ -4128,7 +4188,10 @@ HELP_CONTENT = {
          "- It also works for VPX tables that run through this emulator.\n"
          "- Your card is not changed. A real machine only plays videos at their own "
          "size.\n"
-         "- 4K needs a fast graphics card. If the game stutters, pick 1080p.\n"
+         "- 4K needs a fast graphics card. If the game stutters, pick 1080p on a "
+         "Spike 2 card or Off on a Spike 3 card.\n"
+         "- A Spike 3 card must be unlocked on the Extract tab before its videos can "
+         "be made sharper.\n"
          "- **Manage disk space** (⚙ settings menu) shows how much room the copies "
          "take and can delete them."),
         ("Black game window",
@@ -5320,7 +5383,9 @@ PREVIEW_HELP = {
                 "**Collapse all** do the whole palette or workspace.\n"
                 "- A variable holds a number for each player, and resets each ball, each "
                 "time the mode starts, or each game. Type a number under **Starts at** to have it "
-                "start there and reset to it. Left empty, it starts at 0.\n"
+                "start there and reset to it. Left empty, it starts at 0. **Used** says how many times "
+                "your blocks use it, or that it is not used. A shared variable also counts the other modes "
+                "that share it. Press the number to list the places.\n"
                 "- Every change saves itself; the line at the top says what is left to fix.\n"
                 "- **Blocks**, **Rule cards**, **Story**, **Playfield**, **Shot table**, "
                 "**Timeline**, **Node graph** and **Script** are views of the same mode: "
@@ -5339,7 +5404,10 @@ PREVIEW_HELP = {
                 "graph** wires every rule to the variables and timers it shares.\n"
                 "- **Script** is the same mode as text, to type: what you type becomes the "
                 "blocks as soon as it reads, and a mistake is marked on its line until it "
-                "is put right. It is read, never run.",
+                "is put right. It is read, never run.\n"
+                "- **Full screen** fills the window with the mode you have open, for a long one. "
+                "**Leave full screen** or Esc brings the rest back.\n"
+                "- **Save as text…** saves the mode's blocks as a plain text file, to read or print.",
                 {"note": "The app turns the blocks into a mode in C, which Try it and "
                          "Write build like any other. **C it makes** shows it, and "
                          "**Edit as C (one way)…** keeps that C and puts the blocks away, for "

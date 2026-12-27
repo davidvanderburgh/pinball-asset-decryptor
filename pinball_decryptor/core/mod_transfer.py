@@ -2157,6 +2157,31 @@ def _loose_sound_settings(saved, sm):
     return sorted(rels - set(saved.get("audio") or ()) - set((sm or {}).get("slots") or ()))
 
 
+#: a file saved straight over in the project: which map its slot belongs to, by where Extract put it
+_SAVED_OVER = {"audio": (".wav",), "video": (".mp4", ".mov", ".avi", ".webm"), "images": (".png", ".jpg", ".jpeg")}
+
+
+def _with_saved_over(source_dir, saved, log_cb=None):
+    """*saved* with the sounds, videos and pictures the user saved over in the project folder itself, in another
+    program and with no pick for them (PAD-2553). A build includes those, so a transfer has to carry them or say
+    that it can't. Each one stands as its own replacement. A changed file with a snapshot is one the app wrote."""
+    out, n = dict(saved), 0
+    variants = _variant_map(saved.get(_VARIANT_KEY))
+    for rel in sorted(checksums.all_changed(source_dir)):
+        top = rel.split("/", 1)[0]
+        key = "image" if top == "images" else top
+        if os.path.splitext(rel)[1].lower() not in _SAVED_OVER.get(top, ()) or rel in (saved.get(key) or {}) \
+                or rel in variants or staged_originals.has_snapshot(source_dir, rel) or not _stock_exists(source_dir, rel):
+            continue
+        out[key] = dict(out.get(key) or {})
+        out[key][rel] = _abs(source_dir, rel)
+        n += 1
+    if n and log_cb is not None:
+        log_cb("%d file(s) were changed in the project folder itself: they are treated like your other replacements."
+               % n, "info")
+    return out
+
+
 def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
                   log_cb=None, layout=None, edited=None):
     """Compute a reconciliation plan moving *source_dir*'s mods onto
@@ -2192,7 +2217,7 @@ def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
         return version_pairing.plan(source_dir, target_dir, layout, saved=saved, src_text_rows=src_text_rows,
                                     edited=edited, log_cb=log_cb)
     if saved is None:
-        saved = staged_changes.load(source_dir)
+        saved = _with_saved_over(source_dir, staged_changes.load(source_dir), log_cb)
     to_target = _model_remap(source_dir, target_dir, log_cb=log_cb)
 
     # PAD-494: a sound's music mode files follow it as its replacement does

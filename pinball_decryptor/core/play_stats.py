@@ -30,6 +30,7 @@ import collections
 import functools
 import hashlib
 import json
+import logging
 import os
 import re
 import time
@@ -39,6 +40,8 @@ from . import machine_history as MH
 from . import trace_history
 from . import trace_record as TR
 from .atomic_file import write_text_atomic
+
+log = logging.getLogger(__name__)
 
 CACHE = MH.PLAY_STATS
 #: raise it when the counting changes: every game is then counted again
@@ -400,19 +403,23 @@ def _count_chain(where, files, names_of):
     return out
 
 
-def recordings(mid, within=None):
-    """``(recordings, left)``: every recording this computer holds of machine *mid*, counted: the cache, brought up
-    to date, the newest first.  With *within* seconds it stops there, and *left* says how many are still to count."""
-    until = time.monotonic() + within if within else None
-    where = MH.folder(mid)
-    path = os.path.join(where, CACHE)
-    known = {}
-
+def _namer():
+    """``title -> (switch names, their id, shots)``, each title worked out once."""
+    @functools.lru_cache(maxsize=None)
     def names_of(title):
-        if title not in known:
-            names = switch_names(title) if title else {}
-            known[title] = (names, _names_id(names), shot_map(names))
-        return known[title]
+        names = switch_names(title) if title else {}
+        return names, _names_id(names), shot_map(names)
+    return names_of
+
+
+def _fresh(c, files, names_of):
+    """Whether the cache entry *c* still holds what counting *files* would give."""
+    return bool(c) and c["files"] == files and c.get("v") == VERSION \
+        and ("said" in c or c["names"] == names_of(c["title"])[1])
+
+
+def _read_counts(path):
+    """The counted recordings kept in *path*, each with the switch names it brought itself."""
     kept = MH._json(path)
     was = kept.get("recordings", [])
     own = {i: {tuple(int(x) for x in k.split("/")): v for k, v in names.items()}
@@ -420,12 +427,66 @@ def recordings(mid, within=None):
     for c in was:
         if c.get("names") in own:
             c["said"] = own[c["names"]]
+    return was
+
+
+def _write_counts(path, recs):
+    data = {"recordings": [{k: v for k, v in c.items() if k != "said"} for c in recs]}
+    own = {c["names"]: {_key(k): v for k, v in c["said"].items()} for c in recs if "said" in c}
+    if own:
+        data["own"] = own
+    write_text_atomic(path, json.dumps(data, separators=(",", ":")))
+
+
+def keep_past(mid, going):
+    """The history is full and the files *going* are about to be deleted: what their games add up to is kept, so a year
+    doesn't lose its first months.  The caller holds the history's lock."""
+    try:
+        where, going = MH.folder(mid), set(going)
+        names_of, was = _namer(), _read_counts(os.path.join(where, CACHE))
+        old = {c["files"][0][0]: c for c in was if c.get("files")}
+        past = _read_counts(os.path.join(where, MH.PAST))
+        have = {(c["title"], g["start"]) for c in past for g in c["games"]}
+        new = []
+        for files in _chains(where, MH._local(mid).values(), was):
+            if not going & {f[0] for f in files}:
+                continue
+            c = old.get(files[0][0])
+            c = c if _fresh(c, files, names_of) else _count_chain(where, files, names_of)
+            games = [g for g in c["games"] if (c["title"], g["start"]) not in have]
+            if games:
+                new.append(dict(c, games=games))
+        if new:
+            _write_counts(os.path.join(where, MH.PAST), past + new)
+    except Exception:                                      # noqa: BLE001 - the size limit holds whatever happens
+        log.warning("the counts of deleted recordings", exc_info=True)
+
+
+def everything(mid, recs):
+    """*recs* with the recordings that are deleted by now before them, whose games are marked ``gone``.  A game that is
+    still in a file is only there once."""
+    live = {(c["title"], g["start"]) for c in recs for g in c["games"]}
+    out = []
+    for c in _read_counts(os.path.join(MH.folder(mid), MH.PAST)):
+        games = [dict(g, gone=True) for g in c["games"] if (c["title"], g["start"]) not in live]
+        if games:
+            out.append(dict(c, games=games))
+    return out + list(recs)
+
+
+def recordings(mid, within=None):
+    """``(recordings, left)``: every recording this computer holds of machine *mid*, counted: the cache, brought up
+    to date, the newest first.  With *within* seconds it stops there, and *left* says how many are still to count."""
+    until = time.monotonic() + within if within else None
+    where = MH.folder(mid)
+    path = os.path.join(where, CACHE)
+    names_of = _namer()
+    was = _read_counts(path)
     old = {c["files"][0][0]: c for c in was if c.get("files")}
     out, new, left = [], False, 0
     for files in reversed(_chains(where, MH._local(mid).values(), was)):
         c = old.get(files[0][0])
-        if not c or c["files"] != files or c.get("v") != VERSION \
-                or "said" not in c and c["names"] != names_of(c["title"])[1]:
+        if not _fresh(c, files, names_of):
             if until and time.monotonic() > until:
                 left += 1
                 continue
@@ -446,11 +507,7 @@ def _keep(mid, path, recs):
         held = {n for n, _ in MH._local(mid).values()}
         recs = [c for c in recs if all(f[0] in held for f in c["files"])]
         if recs:
-            data = {"recordings": [{k: v for k, v in c.items() if k != "said"} for c in recs]}
-            own = {c["names"]: {_key(k): v for k, v in c["said"].items()} for c in recs if "said" in c}
-            if own:
-                data["own"] = own
-            write_text_atomic(path, json.dumps(data, separators=(",", ":")))
+            _write_counts(path, recs)
         else:
             MH._remove(mid, CACHE)
     except OSError:
@@ -598,12 +655,39 @@ def _names_now(title, recs):
 
 
 def _games(mid, recs):
+    """Every game of *recs*, and of the recordings that are deleted by now (``gone``), oldest first, with who played."""
+    recs = everything(mid, recs)
     shift = MH._int(MH.state(mid).get("clock_shift") or 0) or 0
     games = [dict(g, id=g["start"], start=g["start"] + shift, title=c["title"], file=_file_of(c, g["start"]))
              for c in _one_numbering(recs) for g in c["games"]]
     games.sort(key=lambda g: g["start"])
     _seats(mid, games)
     return games
+
+
+def best_scores(names):
+    """``{game: score}``: the best finished game of the people called *names* (names or initials), by game, over every
+    machine with games recorded on this computer (PAD-2552)."""
+    mine, out = {n.casefold() for n in names}, {}
+    try:
+        mids = [m for m in os.listdir(MH.root()) if os.path.isdir(MH.folder(m))] if mine else []
+    except OSError:
+        return out
+    for mid in mids:
+        try:
+            games = _games(mid, recordings(mid)[0])
+        except Exception:                                   # noqa: BLE001 - one machine's bad file; the others count
+            continue
+        for g in games:
+            if not g["finished"]:
+                continue
+            for p, score in enumerate(g["scores"], 1):
+                _login, initials, name = g["who"].get(str(p), ["", "", ""])
+                seat = g["seats"][p - 1][1] if p <= len(g["seats"]) else ""
+                if score and {initials.casefold(), name.casefold(), seat.casefold()} & mine:
+                    title = title_name(g["title"])
+                    out[title] = max(out.get(title, 0), score)
+    return out
 
 
 def rename(mid, person, name):
@@ -688,7 +772,7 @@ def page_state(mid, title="", span="all", now=None, within=None, player=""):
     there), over *span* (:data:`SPANS`), for everyone or for one *player* (a ``people`` id).  *within*: as :func:`recordings`; ``left`` = recordings still to count."""
     now = time.time() if now is None else now
     recs, left = recordings(mid, within)
-    games = _games(mid, recs)
+    games = [g for g in _games(mid, recs) if not g.get("gone")]       # each of its games can be opened
     titles = sorted({g["title"] for g in games})
     if title not in titles:
         title = games[-1]["title"] if games else ""

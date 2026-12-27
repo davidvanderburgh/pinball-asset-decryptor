@@ -25,6 +25,7 @@ import tempfile
 import threading
 
 from ..core import preview_encoder as _preview_encoder
+from ..core.still_clip import PICTURE_EXTS
 
 # ---------------------------------------------------------------------------
 # Convert column values (MainWindow._VIDEO_CONV_*)
@@ -52,6 +53,10 @@ PICK_FILETYPES = [("Video files",
                    "*.mp4 *.mov *.m4v *.webm *.ogv *.avi *.mkv *.mpg "
                    "*.mpeg *.wmv *.flv *.ts *.3gp *.gif"),
                   ("All files", "*.*")]
+#: PAD-2551: a picture picked for a clip becomes one
+PICTURE_FILETYPES = [("Pictures", " ".join("*" + e for e in PICTURE_EXTS)), ("All files", "*.*")]
+PICK_OR_PICTURE_FILETYPES = [("Videos and pictures", PICK_FILETYPES[0][1] + " " + " ".join(
+    "*" + e for e in PICTURE_EXTS if e != ".gif"))] + PICK_FILETYPES[:1] + PICTURE_FILETYPES
 #: MainWindow._video_sort_cfg: (column, header, default descending)
 # Simon (2026-11-21): "another column (Probably audio, video, images and even text) to account for whether the
 # asset is original or custom (custom being an asset that isn't original but has been extracted from the current

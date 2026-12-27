@@ -113,6 +113,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
               "groups": [{"title": g, "keys": list(ks)} for g, ks in SM.form_groups(port) if ks],
               "title_keys": list(SM.title_form(port)), "fields": self._spk_fields()}
         title_store.quiet_form(st, port)                    # PAD-2488
+        title_store.caption_form(st, port)                  # PAD-2489
         if self._spk_label:
             title = next((t for t in titles if t["label"] == self._spk_label), None)
             st["title"] = title
@@ -173,14 +174,14 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
                 "code": self._spk_file[:-5]}
 
     # ------------------------------------------------------------------ video modes (PAD-1675)
-    def _spk_access_words(self, mode_dir):
+    def _spk_access_words(self, label):
         """PAD-2138: the spoken scores' words into the title's mode folder when its title.cfg asks for them
         (plugins/mode_access.py), so the build carries them."""
         from ..plugins import mode_access as MA
         try:
-            return MA.sync(mode_dir, log=self.log)
+            return MA.sync(SM.title_dir(label), log=self.log, project=self.project(), title=(SM, label))
         except Exception as e:                              # noqa: BLE001
-            self.log("Spooky modes: the spoken scores' words could not be made (%s)." % e, "warning")
+            self.log("Spooky modes: the words for spoken scores and captions could not be made (%s)." % e, "warning")
             return 0
 
     @rpc
@@ -486,7 +487,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
             raise ValueError("Say where the new update goes first")
         if os.path.normcase(os.path.abspath(stock)) == os.path.normcase(os.path.abspath(out)):
             raise ValueError("The new update cannot replace the stock one")
-        self._spk_access_words(SM.title_dir(label))
+        self._spk_access_words(label)
         modes, problems = SM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
@@ -561,7 +562,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         stock = self._spk_build_state().get("iso") or ""
         if not stock or not os.path.isfile(stock):
             raise ValueError("Pick the stock update of %s first (under Build)" % SM.display_name(label))
-        self._spk_access_words(SM.title_dir(label))
+        self._spk_access_words(label)
         _modes, problems = SM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))

@@ -1,9 +1,10 @@
-"""Jobs nobody is watching (PAD-2291).
+"""Jobs nobody is watching (PAD-2291, and with :mod:`.overnight` PAD-2553).
 
 :class:`JobWatch` looks after any job: it keeps the computer awake, fills the taskbar button and sends the notice at the
 end.  :class:`QueueRunner` builds the projects of ``core/build_queue.py`` one after another, each the way a press of
 Build would: the project is opened, the Write tab's fields are set, and the app's own ``_start_write`` runs with
-``core.build_queue.Answers`` in place of its dialogs.  Afterwards the project that was open is opened again.
+``core.build_queue.Answers`` in place of its dialogs.  Afterwards the project that was open is opened again
+(:class:`Home`).
 
 Everything here runs on the UI loop.
 """
@@ -72,8 +73,9 @@ class JobWatch:
 
     def settle(self):
         """Hold the computer awake, or let it go, as the job, the queue and the setting say now."""
-        builds = getattr(self.app, "builds", None)
-        if (self._running or (builds is not None and builds.active)) and self._setting(KEEP_AWAKE_KEY):
+        builds, overnight = getattr(self.app, "builds", None), getattr(self.app, "overnight", None)
+        busy = self._running or (builds is not None and builds.active) or (overnight is not None and overnight.awake)
+        if busy and self._setting(KEEP_AWAKE_KEY):
             self._awake.acquire()
             if not self._told:
                 self.app.root.after(1500, self._check_awake)
@@ -115,20 +117,90 @@ class JobWatch:
         self.taskbar.clear()
 
 
+class Home:
+    """The project and the fields the user had on screen, put away while a job of PAD's own uses the window."""
+
+    def __init__(self, app):
+        self.app = app
+        self.driving = False                            # the window shows a job's project, not the user's
+        self._was = None
+
+    def _var(self, name):
+        return getattr(self.app.window, name, None)
+
+    def put(self, values):
+        for name, value in values.items():
+            var = self._var(name)
+            if var is not None and value is not None and var.get() != value:
+                var.set(value)
+
+    def era(self, mfr, era):
+        """*mfr* in the era *era*, with the open project's fields left alone."""
+        if mfr is not None and era and hasattr(mfr, "set_era") and getattr(mfr, "_era", "") != era:
+            mfr.set_era(era)
+            self.app.window.apply_manufacturer(mfr, reset_era=False)
+            self.app._recheck_prereqs()
+
+    def leave(self):
+        if self.driving:
+            return
+        app = self.app
+        app.save_project_state(app._project_path)
+        app._save_settings()                            # with no project open, this holds what is on screen
+        names = FIELDS + tuple(OPTION_FIELDS.values())
+        self._was = {
+            "mfr": app._current_mfr, "era": getattr(app._current_mfr, "_era", ""), "project": app._project_path,
+            "options": app.window.get_extract_options(),
+            "values": {n: self._var(n).get() for n in names if self._var(n) is not None}}
+        self.driving = True
+
+    def back(self):
+        if not self.driving:
+            return
+        from .core import project_file
+        app, win, home = self.app, self.app.window, self._was
+        try:
+            with compat.unattended(build_queue.Answers()):
+                data = None
+                if home["project"]:
+                    with contextlib.suppress(OSError, ValueError):
+                        data = project_file.load_anchor(home["project"])
+                if data is not None:
+                    app._apply_project_folder(home["project"], data)
+                else:
+                    app._close_active_project()
+                    if home["mfr"] is not None and app._current_mfr is not home["mfr"]:
+                        app._on_manufacturer_change(home["mfr"])
+                    app.apply_project_fields(app._settings.get("project_fields") or {})
+                    app.restore_multiboot_state("", startup=False)
+                    win.set_extract_options(home["options"])
+                self.era(home["mfr"], home["era"])
+                self.put(home["values"])
+        except Exception:                               # noqa: BLE001
+            log.exception("could not open the project from before the job")
+        finally:
+            self.driving, self._was = False, None
+        app._save_settings()
+
+
 class QueueRunner:
     def __init__(self, app, path, save=True):
         self.app = app
         self.queue = build_queue.BuildQueue(path, save=save)
         self.active = False                             # Start was pressed and there is more to do
-        self.driving = False                            # the window shows the queue's projects, not the user's
+        self.home = Home(app)
         self.stop_after = False
         self.current = None
         self.batch = []                                 # ids run since Start
         self._far = 0.0                                 # how full the taskbar button has been
-        self._home = None
         self._answers = None
         self._own_run = False
         self.changed = lambda: None                     # the Build queue window redraws
+
+    @property
+    def driving(self):
+        """The window shows the queue's projects, not the user's."""
+        return self.home.driving
 
     # the user's side --------------------------------------------------------
     def start(self):
@@ -170,7 +242,9 @@ class QueueRunner:
         if self.stop_after or not waiting:
             self._finish()
             return
-        if self.app.window._is_running():               # the user's own job comes first
+        overnight = getattr(self.app, "overnight", None)
+        # the user's own job comes first, and an update PAD is building overnight has the window
+        if self.app.window._is_running() or (overnight is not None and overnight.driving):
             self.changed()
             self.app.root.after(1000, self._next)
             return
@@ -226,7 +300,7 @@ class QueueRunner:
     def _drive(self, row, era):
         """Open the row's project, set the Write tab and press Build.  Returns why it can't, or None."""
         from .core import project_file
-        app, win = self.app, self.app.window
+        app = self.app
         mfr = self._maker(row["mfr"])
         if mfr is None:
             return "This project is for a manufacturer this app doesn't have loaded: %s" % row["mfr"]
@@ -236,18 +310,15 @@ class QueueRunner:
             return "The project folder could not be read: %s" % row["folder"]
         if data.get("archived"):
             return "This project is archived. Open it to extract it again, then build it."
-        self._leave_home()
+        self.home.leave()
+        app.jobs.overall = self._overall
         app._apply_project_folder(row["folder"], data)
-        if era and hasattr(mfr, "set_era") and getattr(mfr, "_era", "") != era:
-            # the same maker's last project left its own era behind
-            mfr.set_era(era)
-            win.apply_manufacturer(mfr, reset_era=False)
-            app._recheck_prereqs()
-        self._put({"write_input_source_var": "iso", "write_upd_var": row["original"],
-                   "write_output_var": row["output_dir"]})
-        self._put({OPTION_FIELDS[k]: v for k, v in row["options"].items() if k in OPTION_FIELDS})
+        self.home.era(mfr, era)                         # the same maker's last project left its own era behind
+        self.home.put({"write_input_source_var": "iso", "write_upd_var": row["original"],
+                       "write_output_var": row["output_dir"]})
+        self.home.put({OPTION_FIELDS[k]: v for k, v in row["options"].items() if k in OPTION_FIELDS})
         if row["filename"]:
-            self._put({"write_filename_var": row["filename"]})
+            self.home.put({"write_filename_var": row["filename"]})
         app._start_write()
         return None
 
@@ -291,7 +362,7 @@ class QueueRunner:
         ran = [r for r in (self.queue.get(i) for i in self.batch) if r is not None]
         self.active = self.stop_after = False
         self.current = None
-        self._go_home()
+        self.home.back()
         jobs = self.app.jobs
         jobs.overall = None
         built = sum(r["state"] == DONE for r in ran)
@@ -309,62 +380,6 @@ class QueueRunner:
                                        "success" if built == len(ran) else "warning")
         self.changed()
 
-    # the user's project, put away and brought back --------------------------
-    def _var(self, name):
-        return getattr(self.app.window, name, None)
-
-    def _put(self, values):
-        for name, value in values.items():
-            var = self._var(name)
-            if var is not None and value is not None and var.get() != value:
-                var.set(value)
-
-    def _leave_home(self):
-        if self.driving:
-            return
-        app = self.app
-        app.save_project_state(app._project_path)
-        app._save_settings()                            # with no project open, this holds what is on screen
-        names = FIELDS + tuple(OPTION_FIELDS.values())
-        self._home = {
-            "mfr": app._current_mfr, "era": getattr(app._current_mfr, "_era", ""), "project": app._project_path,
-            "options": app.window.get_extract_options(),
-            "values": {n: self._var(n).get() for n in names if self._var(n) is not None}}
-        self.driving = True
-        app.jobs.overall = self._overall
-
-    def _go_home(self):
-        if not self.driving:
-            return
-        from .core import project_file
-        app, win, home = self.app, self.app.window, self._home
-        try:
-            with compat.unattended(build_queue.Answers()):
-                data = None
-                if home["project"]:
-                    with contextlib.suppress(OSError, ValueError):
-                        data = project_file.load_anchor(home["project"])
-                if data is not None:
-                    app._apply_project_folder(home["project"], data)
-                else:
-                    app._close_active_project()
-                    if home["mfr"] is not None and app._current_mfr is not home["mfr"]:
-                        app._on_manufacturer_change(home["mfr"])
-                    app.apply_project_fields(app._settings.get("project_fields") or {})
-                    app.restore_multiboot_state("", startup=False)
-                    win.set_extract_options(home["options"])
-                mfr = home["mfr"]
-                if mfr is not None and hasattr(mfr, "set_era") and getattr(mfr, "_era", "") != home["era"]:
-                    mfr.set_era(home["era"])
-                    win.apply_manufacturer(mfr, reset_era=False)
-                    app._recheck_prereqs()
-                self._put(home["values"])
-        except Exception:                               # noqa: BLE001
-            log.exception("could not open the project from before the build queue")
-        finally:
-            self.driving, self._home = False, None
-        app._save_settings()
-
     def close(self):
         """The app is closing: the build that is running starts over next time."""
         if self.current is not None:
@@ -372,4 +387,4 @@ class QueueRunner:
         self.active = False
 
 
-__all__ = ["BUILDING", "JobWatch", "QueueRunner"]
+__all__ = ["BUILDING", "Home", "JobWatch", "QueueRunner"]

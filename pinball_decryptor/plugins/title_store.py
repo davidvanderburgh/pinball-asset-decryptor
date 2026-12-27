@@ -51,6 +51,11 @@ def quiet_volume(key, label):
     return checker().quiet_volume(store(key).load_port(label))
 
 
+def quiet_zoned(key, label):
+    """Whether the title's hours are in this computer's time zone, as its card has none (PAD-2545)."""
+    return checker().quiet_zoned(store(key).load_port(label))
+
+
 def quiet_form(state, port):
     """A Modes tab's *state* with the Quiet hours field's times and volume in it, or without the field on a title that
     has no quiet hours (PAD-2488)."""
@@ -60,6 +65,23 @@ def quiet_form(state, port):
         state["title_keys"] = [k for k in state["title_keys"] if k != "quiet_hours"]
     else:
         state["fields"]["quiet_hours"]["quiet"] = title_options.quiet(checker(), "", volume)
+    return state
+
+
+def caption_parts(key, label):
+    """The parts of the captions' look the title's game draws, None for a title with no captions (PAD-2489)."""
+    return checker().caption_parts(store(key).load_port(label))
+
+
+def caption_form(state, port, cfg=None):
+    """A Modes tab's *state* with the look's choices in the Captions field, or without the field on a title that has no
+    captions (PAD-2489)."""
+    from ..core import title_options
+    parts = checker().caption_parts(port)
+    if parts is None or "captions" not in state["title_keys"]:
+        state["title_keys"] = [k for k in state["title_keys"] if k != "captions"]
+    else:
+        state["fields"]["captions"]["look"] = title_options.caption_look(checker(), "", parts)
     return state
 
 

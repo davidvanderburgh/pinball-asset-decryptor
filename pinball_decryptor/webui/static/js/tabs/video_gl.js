@@ -81,7 +81,8 @@ function setup(canvas) {
 // media: a ref to the player's <video> (empty while it has none) and mediaKey, which changes
 // with that element; poster: its still's path; lut: the table's path (null: draw nothing);
 // onLive(on): whether the canvas is showing the player (then its own SVG filter is dropped).
-export function LookGL({ media, mediaKey, poster, lut, onLive }) {
+// onTable(lut, on): that table is the one drawn with now; on false: it never will be (no WebGL, or no table).
+export function LookGL({ media, mediaKey, poster, lut, onLive, onTable = () => {} }) {
   const ref = useRef(null);
   const st = useRef(null);
   if (!st.current) st.current = { ctx: null, lut: null, img: null, frames: false, live: false, raf: 0, vfc: 0 };
@@ -99,11 +100,13 @@ export function LookGL({ media, mediaKey, poster, lut, onLive }) {
     if (!s.ctx || !s.lut || !c) return live(false);
     const v = media && media.current;
     let src = null;
-    if (v && (s.frames || !s.img)) {
+    const still = !!(s.img && s.img.complete && s.img.naturalWidth);
+    // (a still that comes after the clip: the clip's frame stays until it is in)
+    if (v && (s.frames || !s.img || (!still && v.readyState >= 2))) {
       // between frames (a seek on its way): what is drawn stays
       if (v.readyState < 2 || !v.videoWidth) return undefined;
       src = v;
-    } else if (s.img && s.img.complete && s.img.naturalWidth) {
+    } else if (still) {
       src = s.img;
     }
     if (!src) return live(false);
@@ -128,6 +131,7 @@ export function LookGL({ media, mediaKey, poster, lut, onLive }) {
     const c = ref.current;
     s.ctx = c ? setup(c) : null;
     if (!s.ctx) return undefined;
+    c.redraw = draw;           // PAD-2558: a theme's fade reads the canvas, which only holds a picture as it is drawn
     const lost = (e) => { e.preventDefault(); s.ctx = null; live(false); };
     c.addEventListener("webglcontextlost", lost);
     return () => {
@@ -142,19 +146,20 @@ export function LookGL({ media, mediaKey, poster, lut, onLive }) {
   // the table: the last one stays until the next is here, so a slider never flashes
   useEffect(() => {
     const s = st.current;
-    if (!lut || !s.ctx) { s.lut = null; draw(); return undefined; }
+    if (!lut || !s.ctx) { s.lut = null; draw(); if (lut) onTable(lut, false); return undefined; }
     let gone = false;
     table(lut).then((bytes) => {
       if (gone || !s.ctx) return;
       const n = Math.round(Math.cbrt(bytes.length / 3));
-      if (n < 2 || n * n * n * 3 !== bytes.length) return;
+      if (n < 2 || n * n * n * 3 !== bytes.length) { onTable(lut, false); return; }
       const { gl } = s.ctx;
       gl.activeTexture(gl.TEXTURE1);
       gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB8, n, n, n, 0, gl.RGB, gl.UNSIGNED_BYTE, bytes);
       gl.uniform1f(s.ctx.n, n);
       s.lut = lut;
       draw();
-    }, () => {});
+      onTable(lut, true);
+    }, () => { if (!gone) onTable(lut, false); });
     return () => { gone = true; };
   }, [lut]);
 

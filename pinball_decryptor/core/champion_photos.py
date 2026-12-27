@@ -23,6 +23,7 @@ from .atomic_file import write_json_atomic
 #: the address a machine asks, and the first word of the answer
 PATH = "/champions"
 MAGIC = "PADPHOTOS1"
+NOTHING = ("%s 0 0\n" % MAGIC).encode("ascii")            # the list of no photos, as Store.listing gives it
 MOST_PHOTOS = 200
 #: how many a machine is told of: the newest
 MOST_SHOWN = 64

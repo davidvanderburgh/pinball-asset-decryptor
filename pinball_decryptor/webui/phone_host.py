@@ -1,9 +1,9 @@
 """The phone page's side in the app (PAD-2292): on or off, its link and code, and what core/phone_page.py's server
 asks for. The Network tab owns one of these; its rpcs are thin calls into here. The league page (league_host.py) is on
-the same server, which runs while either of the two is on.
+the same server and the phone alerts (alerts_host.py) hear the scores from it; it runs while any of the three is on.
 
 The server's threads call :meth:`state`, :meth:`press`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
-:meth:`page_text`, :meth:`ticked`, :meth:`phone_on`, :meth:`type_names`, :meth:`names_for`, :meth:`voice`, :meth:`champions`,
+:meth:`page_text`, :meth:`ticked`, :meth:`phone_on`, :meth:`alerts_on`, :meth:`type_names`, :meth:`names_for`, :meth:`voice`, :meth:`champions`,
 :meth:`champion_picture`, :meth:`photo_taken`, :meth:`photo_skipped` and the ``league_`` ones; everything else runs on the UI loop."""
 
 import base64
@@ -14,6 +14,7 @@ import threading
 import time
 
 from . import compat
+from .alerts_host import AlertsHost
 from .league_host import LeagueHost
 from ..core import champion_photos, config, machine_scan, phone_firewall, phone_page, player_names, qr, remote_buttons
 from ..core.atomic_file import write_json_atomic
@@ -79,6 +80,7 @@ class PhoneHost:
         self.offers = champion_photos.Offers(self.photos)
         self._thumbs = {}
         self.league = LeagueHost(net, self)
+        self.alerts = AlertsHost(net, self)
         self.publish_photos()
         if self.serving():
             net.ctx.loop.after(1000, self._start)           # it was on when the app closed
@@ -93,7 +95,7 @@ class PhoneHost:
             self.net.log("The Phone page's setting could not be saved: %s" % e, "error")
 
     def serving(self):
-        return self.kept["on"] or self.league.on
+        return self.kept["on"] or self.league.on or self.alerts.on
 
     def turn(self, on):
         self.kept["on"] = bool(on)
@@ -105,7 +107,7 @@ class PhoneHost:
         self.on_or_off()
 
     def on_or_off(self):
-        """One of the two pages was turned on or off."""
+        """One of the two pages, or the alerts, was turned on or off."""
         if self.serving():
             self._start()
         else:
@@ -167,7 +169,7 @@ class PhoneHost:
         return self._drawn[1]
 
     def trouble(self):
-        """Why neither page can be opened, or ''."""
+        """Why neither page can be opened and no scores arrive, or ''."""
         if self.why or not self.server or self.address() or "address" in self._looking:
             return self.why
         return NO_NETWORK
@@ -181,6 +183,7 @@ class PhoneHost:
             parts=self._snap.get("parts") or {}, why=self.trouble(),
             firewall=self.firewall, can_open=self.can_open, opening=self.opening))
         self.league.publish()
+        self.alerts.publish()
         if menu:
             self.net.refresh_subs()
 
@@ -240,6 +243,7 @@ class PhoneHost:
             return
         now = time.monotonic()
         self.league.tick()
+        self.alerts.tick()
         if (phones, screens) != (self._phones, self._screens):
             self._phones, self._screens = phones, screens
             if phones + screens:
@@ -269,11 +273,15 @@ class PhoneHost:
 
     def ticked(self):
         server = self.server
+        self.alerts.ticked()
         if server is not None:
             self.net.ctx.loop.post(self._tick, server.phones(), server.screens())
 
     def phone_on(self):
         return self.kept["on"]
+
+    def alerts_on(self):
+        return self.alerts.on
 
     def league_on(self):
         return self.league.on
@@ -288,6 +296,7 @@ class PhoneHost:
         server = self.server
         if self.kept["on"] and server is not None:
             self.offers.heard(address, doc, server.board.players(address))
+        self.alerts.heard(address, doc, server.board.players(address) if server is not None else ())
         self.net.ctx.loop.post(self.league.take, address, doc)
 
     def key(self):
@@ -334,6 +343,9 @@ class PhoneHost:
 
     # ---- the photos of the high scores
     def champions(self, address, game, mode):
+        self.alerts.asked(address, game, mode)
+        if not self.kept["on"]:
+            return champion_photos.NOTHING                  # only the alerts are on: photos belong to the phone page
         self.offers.asked(address, mode)
         return self.photos.listing(game)
 

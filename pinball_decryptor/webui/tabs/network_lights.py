@@ -21,6 +21,9 @@ class LightsPage:
         """The maker's adapter, or None where its games cannot drive lights."""
         if not RL.offered(self.mfr):
             return None
+        # parity: Spike 1's kernel has no networking, so its game cannot reach a light (PAD-2575)
+        if getattr(getattr(self.mfr, 'capabilities', None), 'spike1_modes', False):
+            return None
         return importlib.import_module('pinball_decryptor.plugins.%s.room_lights' % self.mfr.key)
 
     def _lights_at(self, mod):

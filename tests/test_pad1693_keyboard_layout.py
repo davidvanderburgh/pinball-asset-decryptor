@@ -158,7 +158,7 @@ def test_game_window_listener_takes_the_shifted_digit():
 def test_padglhost_falls_back_to_the_shifted_digit():
     c = _read(os.path.join(ROOT, "tools", "spike2_emu", "padglhost.c"))
     i = c.index("unsigned long sym = XLookupKeysym(&ev, 0);")
-    body = c[i:i + 1200]
+    body = c[i:i + 1800]
     assert re.search(r"if \(bind_for\(sym\) < 0 && !cab_has\(sym\)\)", body)
     assert "XLookupKeysym(&ev, 1)" in body
     assert "up >= 0x30 && up <= 0x39" in body

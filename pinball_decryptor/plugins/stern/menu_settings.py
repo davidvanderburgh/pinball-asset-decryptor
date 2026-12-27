@@ -113,7 +113,7 @@ SPOKEN_SCORES = "spoken_scores"
 CAPTIONS = "captions"
 #: PAD-2410: how the captions look (core.accessibility CAPTION_LOOK), values from zero; their rows give way
 #: (:func:`plan_many` ``yields``) to every other setting when a game's menu is full
-CAPTION_LOOKS = ("caption_size", "caption_place", "caption_color", "caption_back")
+CAPTION_LOOKS = ("caption_words", "caption_size", "caption_place", "caption_color", "caption_back")
 #: Simon (2026-11-25): BOOT MENU FLIPPER (:mod:`.boot_flip`): a multi-boot card's right flipper hold back to the boot menu,
 #: seconds with no game on before the hold counts, 0 Off (2026-11-26) - read by padmenu.so, not by the runtime
 BOOT_FLIP = "boot_flip"
@@ -211,6 +211,7 @@ SETTINGS = {
     COLOUR_BLIND: (None, "COLOR BLIND", "Color Blind", 16),
     SPOKEN_SCORES: (None, "SPOKEN SCORES", "Spoken Scores", 16),
     CAPTIONS: (None, "CAPTIONS", "Captions", 16),
+    "caption_words": (None, "CAPTION WORD BY WORD", "Caption Word by Word", 16),   # PAD-2565
     "caption_size": (None, "CAPTION SIZE", "Caption Size", 16),                    # PAD-2410
     "caption_place": (None, "CAPTION PLACE", "Caption Place", 16),
     "caption_color": (None, "CAPTION COLOR", "Caption Color", 16),
@@ -1776,7 +1777,7 @@ def ungrown(table):
 #: why a setting that gives way has no row
 YIELDED = "the other settings need the room in this game's menu"
 #: the settings that give way, the first to go first
-YIELD_ORDER = ("caption_back", "caption_color", "caption_place", "caption_size")
+YIELD_ORDER = ("caption_back", "caption_color", "caption_place", "caption_size", "caption_words")
 
 
 def plan_many(table, wanted, share=True):

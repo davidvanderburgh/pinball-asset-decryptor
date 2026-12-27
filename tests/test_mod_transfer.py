@@ -2132,3 +2132,29 @@ def test_two_images_that_became_one_file_are_reported(tmp_path):
     assert plan["image"]["dropped"][0]["taken_by"] == st + "b.png"
     res, saved = _applied(src, tgt, plan)
     assert res["image"] == len(saved["image"]) == 1
+
+
+def test_files_saved_over_in_the_project_are_carried_or_said(tmp_path):
+    """PAD-2553: a build includes a sound or a picture saved over in the project folder itself, with no pick for it."""
+    src, tgt = str(tmp_path / "old"), str(tmp_path / "new")
+    sounds = {"audio/idx0001.wav": b"one" * 40, "audio/idx0002.wav": b"second" * 40}
+    _mk_extract(src, sounds, {"images/g/logo.png": b"logo", "images/g/gone.png": b"gone", "images/g/same.png": b"same"})
+    _mk_extract(tgt, {"audio/idx0001.wav": b"new one" * 40, "audio/idx0002.wav": b"one" * 40, "audio/idx0003.wav": b"second" * 40},
+                {"images/g/logo.png": b"logo", "images/g/same.png": b"same"})
+    for d in (src, tgt):
+        checksums.generate_checksums(d)
+    mine = {"audio/idx0002.wav": b"mine!" * 50, "images/g/logo.png": b"my logo", "images/g/gone.png": b"my gone"}
+    for rel, data in mine.items():
+        _wav(os.path.join(src, rel.replace("/", os.sep)), data)
+    said = []
+    plan = mod_transfer.plan_transfer(src, tgt, log_cb=lambda t, *_a: said.append(t))
+    assert [(e["src_rel"], e["tgt_rel"]) for e in plan["audio"]["matched"] + plan["audio"]["remapped"]] == [
+        ("audio/idx0002.wav", "audio/idx0003.wav")]
+    assert [e["rel"] for e in plan["image"]["matched"]] == ["images/g/logo.png"]
+    assert [e["rel"] for e in plan["image"]["dropped"]] == ["images/g/gone.png"]
+    assert any(t.startswith("3 file(s) were changed in the project folder itself") for t in said)
+    mod_transfer.apply_transfer(src, tgt, plan)
+    got = staged_changes.load(tgt)
+    with open(got["image"]["images/g/logo.png"], "rb") as f:
+        assert f.read() == mine["images/g/logo.png"]
+    assert os.path.samefile(got["audio"]["audio/idx0003.wav"], os.path.join(src, "audio", "idx0002.wav"))

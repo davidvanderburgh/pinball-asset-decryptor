@@ -616,7 +616,7 @@ def _plan_scenes(sa, sb, cards, z, path, pics, fits, meter):
 def themes_of(cmp, ids):
     """The themes of (B) that show a ticked scene otherwise than its theme 1 does, or have a ticked row
     of their own (*ticked*: how many): ``[{"n", "name", "into": (A)'s theme of that name or 0, "cards":
-    [(card in A, card in B), ...], "ticked", "fonts", "clips", "look", "music"}, ...]``."""
+    [(card in A, card in B), ...], "ticked", "fonts", "clips", "look", "music", "dates"}, ...]``."""
     from ..plugins.stern import scene_variants as SV
     folder = str(cmp.b.folder)
     rows = [r for r in (cmp.row(i) for i in ids) if r is not None and not why_not(r)]
@@ -634,7 +634,8 @@ def themes_of(cmp, ids):
                         "fonts": [(x, r["b"]) for r in mine if r["kind"] == "font" for x in r["sheets"]],
                         "clips": [r["b"] for r in mine if r["kind"] == "clip"],
                         "look": any(r["kind"] == "look" for r in mine),
-                        "music": any(r["kind"] == "music" for r in mine)})
+                        "music": any(r["kind"] == "music" for r in mine),
+                        "dates": any(r["kind"] == "dates" for r in mine)})
     return out
 
 
@@ -664,7 +665,7 @@ def _merge_theme(sa1, sb1, entry, into, stem, tmp, fits, meter):
         raise PC.CompareError("There is no theme %d in this project." % into)
     out = {"n": into, "name": names[into - 1], "b": entry["n"], "from": entry["name"], "scenes": len(entry["cards"]),
            "fonts": len({y for _x, y in entry["fonts"]}), "clips": len(entry["clips"]), "look": entry["look"], "music": entry["music"],
-           "left": {}}
+           "dates": entry["dates"], "left": {}}
     if entry["cards"] or entry["fonts"]:
         beside = _in_fonts(sa1, sb1, entry, into)        # scenes that look right now and use a font that changes
         out["left"] = _merge_shown(sa1, sb1, entry, into, stem, tmp, fits, meter)
@@ -708,7 +709,7 @@ def _still_alike(sa1, sb1, n, into, cards, alike):
 
 
 def _merge_media(folder, there, entry, into, name, meter):
-    """The theme's own videos, video look and music mode."""
+    """The theme's own videos, video look, music mode and dates."""
     import shutil
     from . import colour_profile as cp, staged_changes
     from ..plugins.stern import scene_variants as SV, theme_file
@@ -729,6 +730,8 @@ def _merge_media(folder, there, entry, into, name, meter):
                 os.replace(dst + ".part", dst)
             src = dst
         SV.set_clip(folder, into, rel, src)
+    if entry["dates"] and into > 1:                      # PAD-2550
+        SV.set_dates(folder, into, SV.dates_of(there, n))
     if entry["look"] or entry["music"]:
         SV.set_themes_on(folder, True)
     if entry["look"]:

@@ -47,6 +47,9 @@ CAPTIONS_MENU_HELP = "On: shows each callout's words on the screen"
 #: cap_size, cap_tint, cap_look_def) is held to this one by tests/test_pad2410_caption_look.py.
 #: A size is (letter height, line height) and a color (red, green, blue), on the game's 1360 x 768 screen.
 CAPTION_LOOK = {
+    "words": {"key": "caption_words", "name": "Word by word", "caption": "CAPTION WORD BY WORD", "default": 1,   # PAD-2565
+              "onoff": True, "help": "Off: the whole line at once. On: each word as it is said.",
+              "choices": (("Off", False), ("On", True))},
     "size": {"key": "caption_size", "name": "Size", "caption": "CAPTION SIZE", "default": 1,
              "help": "0 small, 1 medium, 2 large, 3 extra large",
              "choices": (("Small", (36, 43)), ("Medium", (44, 52)), ("Large", (60, 71)), ("Extra large", (76, 90)))},
@@ -66,8 +69,16 @@ CAPTION_LOOK_KEYS = tuple(v["key"] for v in CAPTION_LOOK.values())
 CAPTION_LOOK_OF = {v["key"]: k for k, v in CAPTION_LOOK.items()}
 
 
+def caption_look_row(look, value):
+    """The operator menu's row for one part of the look, starting on choice *value*: ``(key, values, names, options)``.
+    It gives way to every other setting when the menu is full."""
+    v = CAPTION_LOOK[look]
+    return v["key"], len(v["choices"]), (), {"default": int(value) + 1, "help_text": v["help"],
+                                             "onoff" if v.get("onoff") else "from_zero": True, "yields": True}
+
+
 def clean_caption_look(raw):
-    """``{"size", "place", "color", "back"}``, each a choice's number: *raw*'s where it names one, else the default."""
+    """``{"words", "size", "place", "color", "back"}``, each a choice's number: *raw*'s where it names one, else the default."""
     raw = raw if isinstance(raw, dict) else {}
     out = {}
     for k, v in CAPTION_LOOK.items():

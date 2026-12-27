@@ -84,7 +84,7 @@ def test_the_network_page_promises_only_what_these_machines_have():
     with open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "network.js"),
               encoding="utf-8") as f:
         js = f.read()
-    assert "if (isCgc(n)) return html`<${ScoreFeed} s=${s} n=${n} />`;" in js            # no co-op, no mode boards
+    assert "if (isCgc(n) || n.spike1) return html`<${ScoreFeed} s=${s} n=${n} />`;" in js            # no co-op, no mode boards
     assert "${!records ? null : html`<${GameHistory}" in js                              # no game history
     assert 'const records = n.maker === "stern" || TRACE_MAKERS.includes(n.maker);' in js
     makers = js[js.index("const TRACE_MAKERS = "):]

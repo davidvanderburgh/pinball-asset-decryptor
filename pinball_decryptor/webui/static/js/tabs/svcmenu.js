@@ -18,6 +18,7 @@ const GOTO = {
   colour_blind: { tab: "playopts", sub: "", sel: ".goto-colour_blind" },
   spoken_scores: { tab: "playopts", sub: "", sel: ".goto-spoken_scores" },
   captions: { tab: "playopts", sub: "", sel: ".goto-captions" },
+  caption_words: { tab: "playopts", sub: "", sel: ".goto-captions" },
   caption_size: { tab: "playopts", sub: "", sel: ".goto-captions" },
   caption_place: { tab: "playopts", sub: "", sel: ".goto-captions" },
   caption_color: { tab: "playopts", sub: "", sel: ".goto-captions" },
@@ -318,7 +319,7 @@ function Rows({ s, menu }) {
       const placed = where[x.key];
       const why = refused[x.key];
       const i = tops.indexOf(x);
-      return html`<div class="sm-our" key=${x.key}>
+      return html`<div class=${cx("sm-our", "sm-key-" + x.key)} key=${x.key}>
         <div class="sm-our-hd">
           ${/* PAD-1393: every row has its box - ticked when the card gets it, greyed when the project has no such setting yet */
             html`<${Check} checked=${x.on} label=${x.name} disabled=${!x.can}

@@ -618,14 +618,25 @@ export function Dup({ onClick, title }) {
 // The pen shows it on hover and opens a box to write it in. What is typed is kept as it is typed, so nothing is lost
 // however the box closes, and Undo takes it back.
 export const COMMENT_MAX = 2000;
-export function Pen({ b, path, ed }) {
+export function Pen({ b, path, ed, add = "Add a comment" }) {
   const words = typeof b.comment === "string" ? b.comment : "";
   const shut = useRef(null);
   useEffect(() => () => { if (shut.current) shut.current(false); }, []);
-  const label = words ? "Change this comment" : "Add a comment";
+  const label = words ? "Change this comment" : add;
   return html`<button type="button" class=${cx("bk-x bk-pen", words && "on")} aria-label=${label} aria-haspopup="dialog"
     ...${tip(words ? { head: "Comment", lines: words.split("\n") } : label)}
     onClick=${(e) => { e.stopPropagation(); shut.current = openComment(e.currentTarget, words, (v) => ed.setComment(path, v)); }}><${Icon} name="edit" /></button>`;
+}
+// PAD-2585: a When's comment, on a line of its own above it (Ben: to find a script without reading its blocks). One line
+// high, the rest on hover; a press opens the box. Always drawn, so the box stays open while its words are all deleted.
+export const HAT_COMMENT = "Add a comment, shown on a line above this block";
+export function Says({ b, path, ed }) {
+  const words = typeof b.comment === "string" ? b.comment : "";
+  const shut = useRef(null);
+  useEffect(() => () => { if (shut.current) shut.current(false); }, []);
+  if (!words.trim()) return null;
+  return html`<button type="button" class="bk-says notr" aria-haspopup="dialog" ...${tip({ head: "Comment", lines: words.split("\n") })}
+    onClick=${(e) => { e.stopPropagation(); shut.current = openComment(e.currentTarget, words, (v) => ed.setComment(path, v)); }}>${words.trim()}</button>`;
 }
 let shutComment = null;
 function openComment(anchor, words, onChange) {
@@ -649,14 +660,20 @@ function openComment(anchor, words, onChange) {
 function CommentBox({ anchor, words, onChange, close }) {
   const box = useRef(null);
   const [v, setV] = useState(words);
-  useLayoutEffect(() => {
+  const place = () => {
+    if (!box.current || !anchor.isConnected) return;                 // its line went with its last word: stay put
     const el = box.current, r = anchor.getBoundingClientRect(), z = pageZoom();
     const x = Math.min(window.innerWidth / z - el.offsetWidth - 8, r.right / z - el.offsetWidth);
     let y = r.bottom / z + 4;
     if (y + el.offsetHeight > window.innerHeight / z - 8) y = r.top / z - el.offsetHeight - 4;
     el.style.left = Math.max(8, x) + "px";
     el.style.top = Math.max(8, y) + "px";
-    const t = el.querySelector("textarea");
+  };
+  // the first word puts a line above a When and the last takes it away, which moves the pen (the second frame: it is drawn)
+  useEffect(() => { requestAnimationFrame(() => requestAnimationFrame(place)); }, [!v.trim()]);
+  useLayoutEffect(() => {
+    place();
+    const t = box.current.querySelector("textarea");
     t.focus();
     t.setSelectionRange(t.value.length, t.value.length);
   }, []);
@@ -1653,6 +1670,7 @@ export function Script({ s, si, n, ed, fold }) {
   const warn = rowOf(ed, ["scripts", si, "hat"]);
   const open = !fold || fold.isOpen(si);
   return html`<div class="bk-script" ...${fold ? {} : dropZone(ed)}>
+    <${Says} b=${s.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} />
     <div class=${cx("bk bk-hat", warn.length && "bk-marked")} data-bk-path=${`scripts/${si}/hat`}><div class="bk-line">
       ${fold ? html`<button type="button" class="bk-x bk-foldx" aria-expanded=${open ? "true" : "false"} aria-label="The blocks of this script"
         ...${tip(open ? "Fold this script away" : "Open this script")} onClick=${(e) => { e.stopPropagation(); fold.set(si, !open); }}><${Twist} open=${open} /></button>` : null}
@@ -1662,7 +1680,7 @@ export function Script({ s, si, n, ed, fold }) {
       <span class="sp"></span><${RowWarn} list=${warn} />
       <button type="button" class="bk-x" disabled=${si === 0} aria-label="Move this script up" ...${tip("Move this script up")} onClick=${() => ed.moveScript(si, -1)}>↑</button>
       <button type="button" class="bk-x" disabled=${si === n - 1} aria-label="Move this script down" ...${tip("Move this script down")} onClick=${() => ed.moveScript(si, 1)}>↓</button>
-      <${Pen} b=${s.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} />
+      <${Pen} b=${s.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} add=${HAT_COMMENT} />
       <${Dup} title="Duplicate this script, with its blocks" onClick=${() => ed.duplicateScript(si)} />
       <${X} title="Take this script out, with its blocks" onClick=${() => ed.removeScript(si)} />
     </div></div>

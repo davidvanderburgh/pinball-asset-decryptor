@@ -1874,6 +1874,15 @@ HELP_CONTENT = {
          "row to it, and the operator can still change that row afterwards. On a card with no Music Mode row, "
          "the theme's music plays. With **As the Music Mode row**, the row decides as it does without themes.\n\n"
          "Make Music modes on the Audio tab first."),
+        ("Dates",
+         "Tick **Show by date** on a theme and pick its first and last day. The machine shows that theme by itself on "
+         "those days, every year: Christmas in December, a birthday on the day. After the last day the usual theme "
+         "comes back.\n\n"
+         "- The machine looks at its clock when the game starts, so the look changes at the next power up.\n"
+         "- If two themes have the same day, the one with fewer days shows. A birthday shows in the middle of "
+         "Christmas.\n"
+         "- If the operator picks another theme during those days, their pick stays until the days are over.\n"
+         "- The clock in the service menu has to be right."),
     ],
     "Plugins": [
         ("What it's for", [

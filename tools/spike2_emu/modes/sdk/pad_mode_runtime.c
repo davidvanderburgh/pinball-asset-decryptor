@@ -62,6 +62,9 @@ extern int   unlink(const char *);
 extern int   rename(const char *, const char *);
 extern int   vsnprintf(char *, __SIZE_TYPE__, const char *, va_list);
 extern int   clock_gettime(int, void *);
+extern long  time(long *);                      /* PAD-2550: the day, for the themes worn by date */
+struct pm_tm { int sec, min, hour, mday, mon, year, wday, yday, isdst; long gmtoff; const char *zone; };
+extern struct pm_tm *localtime(const long *);
 extern int   mprotect(void *, __SIZE_TYPE__, int);
 
 #define O_RDONLY 0
@@ -40760,10 +40763,13 @@ static int sndm_read(void)
 /* the mode the operator's setting says now: 1..n, else 1 (a value the game never wrote, a store
  * from another card) */
 static unsigned scnv_music_now(void);
+static unsigned scnv_dated_mode(void);
 static unsigned sndm_music(void)
 {
     unsigned v;
     if (sndm_force) return sndm_force;
+    v = scnv_dated_mode();                          /* PAD-2550: a theme worn by date brings its music, row or not */
+    if (v >= 1 && v <= sndm_n) return v;
     if (!sndm_live) {
         /* Simon (2026-12-16): with no MUSIC MODE row the theme's music plays; with one, a change of THEMES sets the row
          * to the theme's (scnv_swap) and the row is what plays - a later change of it wins */
@@ -43902,6 +43908,16 @@ int pm_cfg_setting(const char *name, int fallback)
  *                                               vec4 padv_cp(vec4), run on every video shader's colour while the
  *                                               game started on that set (THEME VIDEO, below)
  *
+ *     dates <TAB> <set> <TAB> <from> <TAB> <to>  PAD-2550: the set is worn by itself from <from> to <to> (month * 100 +
+ *                                               day, both included, every year; a <to> before the <from> runs over
+ *                                               New Year). The first line that fits the day the game starts wins
+ *
+ * THEMES BY DATE (PAD-2550). The day is read once, as the game starts (scnv_calendar): on a theme's dates this start
+ * shows that theme - pictures, clips, video look and music - whatever THEMES says, and the row and the state file keep
+ * the operator's own pick, so the first start after the dates shows it again. An operator who changes THEMES or IMAGE
+ * SET meanwhile wins until those dates are over ("skip <set> <the day this run of them began>" in the state file); one
+ * who changes only MUSIC MODE wins for the music ("skipm"). A clock before 2024 was never set: no dates then.
+ *
  * A variant's file that does not open falls back to the scene's own, said once, so a card is never left without its
  * screen. A card may carry no scene file at all: a theme of only a video look and / or music (Simon: "we will need to
  * have a theme without graphics, just video").
@@ -43941,6 +43957,9 @@ static int scnv_n, scnv_only, scnv_bad;
 static pm_addr scnv_live, scnv_tlive;          /* PAD-2144: 64-bit addresses on Spike 3 */
 static unsigned scnv_sets, scnv_force, scnv_ran, scnv_boot;
 static unsigned scnv_tran, scnv_tboot, scnv_vset;   /* THEMES: its value, kept, at this start; the look's */
+static struct { unsigned set, from, to; } scnv_date[SCNV_SETS];     /* PAD-2550: "dates", the first that fits wins */
+static unsigned scnv_dates, scnv_today, scnv_dated, scnv_dmusic;    /* yyyymmdd; the set worn by date; its music plays */
+static unsigned scnv_skip[SCNV_SETS + 1], scnv_skipm[SCNV_SETS + 1];
 static int scnv_clips;                                          /* the themes have clips of their own (clips.cfg) */
 typedef void *(*scnv_fopen_fn)(const char *, const char *);
 static scnv_fopen_fn scnv_real_fopen64;
@@ -44034,6 +44053,19 @@ static void scnv_line_read(char *s)
         m = (unsigned)number(&p, &ok);
         if (!ok || m < 1 || m > SNDM_MODES) { scnv_bad++; return; }
         scnv_music[set] = m;
+        return;
+    }
+    if (n >= 4 && str_eq(f[0], "dates")) {          /* PAD-2550 */
+        unsigned d[3];
+        for (k = 0; k < 3; k++) {
+            p = f[k + 1];
+            d[k] = (unsigned)number(&p, &ok);
+            if (!ok || (k ? d[k] < 101 || d[k] > 1231 : d[k] < 2 || d[k] > SCNV_SETS)) { scnv_bad++; return; }
+        }
+        if (scnv_dates == SCNV_SETS) { scnv_bad++; return; }
+        scnv_date[scnv_dates].set = d[0];
+        scnv_date[scnv_dates].from = d[1];
+        scnv_date[scnv_dates++].to = d[2];
         return;
     }
     if (n >= 2 && str_eq(f[0], "vmark")) {
@@ -44150,7 +44182,7 @@ static int scnv_read(void)
  * with ("theme <v>", Simon 2026-12-16; none: the set's) */
 static unsigned scnv_state_read(unsigned *theme)
 {
-    char b[64];
+    char b[1024];
     long n = pm_read_file(SCNV_STATE, b, sizeof b - 1);
     const char *p;
     unsigned v = 1, t = 0, x;
@@ -44167,6 +44199,14 @@ static unsigned scnv_state_read(unsigned *theme)
             p += 6;
             x = (unsigned)number(&p, &ok);
             if (ok && x >= 1 && x <= scnv_sets) t = x;
+        } else if (p[0] == 's' && p[1] == 'k' && p[2] == 'i' && p[3] == 'p' && (p[4] == ' ' || p[4] == 'm')) {
+            unsigned *skip = p[4] == 'm' ? scnv_skipm : scnv_skip, began;           /* PAD-2550 */
+            p += p[4] == 'm' ? 6 : 5;
+            x = (unsigned)number(&p, &ok);
+            if (ok && x >= 2 && x <= SCNV_SETS) {                   /* (number() has eaten the space after it) */
+                began = (unsigned)number(&p, &ok);
+                if (ok) skip[x] = began;
+            }
         }
         while (*p && *p != '\n') p++;
         if (*p) p++;
@@ -44177,8 +44217,13 @@ static unsigned scnv_state_read(unsigned *theme)
 
 static void scnv_state_write(unsigned v)
 {
-    char b[48];
+    char b[1024];                                   /* 2 + 2 x 15 lines of 19 characters at most */
     int n = pm_snprintf(b, sizeof b, "set %u\ntheme %u\n", v, scnv_tran ? scnv_tran : v), fd;
+    unsigned k;
+    for (k = 2; k <= SCNV_SETS; k++) {              /* PAD-2550: the dates the operator picked over */
+        if (scnv_skip[k]) n += pm_snprintf(b + n, sizeof b - n, "skip %u %u\n", k, scnv_skip[k]);
+        if (scnv_skipm[k]) n += pm_snprintf(b + n, sizeof b - n, "skipm %u %u\n", k, scnv_skipm[k]);
+    }
     if (n <= 0 || n >= (int)sizeof b) return;
     unlink(SCNV_STATE);
     fd = open(SCNV_STATE, O_WRONLY | O_CREAT, 0644);
@@ -44228,7 +44273,7 @@ static void *scnv_fopen_via(scnv_fopen_fn real, const char *path, const char *mo
     int i;
     unsigned set = scnv_boot;
     {   /* a scene opened after the game read its settings (demand loaded) takes the setting as it is now */
-        unsigned v = scnv_value();
+        unsigned v = scnv_dated ? scnv_dated : scnv_value();        /* PAD-2550: while worn by date, that theme */
         if (v >= 1 && v <= scnv_sets) set = v;
     }
     if (path && set >= 2)
@@ -44282,9 +44327,113 @@ __attribute__((visibility("default"))) void *fopen(const char *path, const char 
 }
 #endif
 
+/* PAD-2550: the 29th of February is the 28th in a year without one */
+static unsigned scnv_in_year(unsigned md, unsigned y)
+{
+    return md == 229 && (y % 4 || (y % 100 == 0 && y % 400)) ? 228 : md;
+}
+
+/* PAD-2550: the day (yyyymmdd) the run of the dates from..to that <y>, <md> falls in began, 0 outside them
+ * (core/theme_dates.py began(), which the tests hold this to day by day) */
+static unsigned scnv_run_began(unsigned y, unsigned md, unsigned from, unsigned to)
+{
+    unsigned a = scnv_in_year(from, y), b = scnv_in_year(to, y), in;
+    if (a <= b) in = md >= a && md <= b ? y : 0;
+    else in = md >= a ? y : md <= b ? y - 1 : 0;
+    return in ? in * 10000 + scnv_in_year(from, in) : 0;
+}
+
+/* PAD-2550: every theme whose dates hold the day this start read is picked over, until those dates are over */
+static void scnv_pick_over(unsigned *skip)
+{
+    unsigned i, began;
+    for (i = 0; i < scnv_dates; i++) {
+        began = scnv_run_began(scnv_today / 10000, scnv_today % 10000, scnv_date[i].from, scnv_date[i].to);
+        if (began) skip[scnv_date[i].set] = began;
+    }
+}
+
+/* PAD-2550: as the game starts: the theme whose dates hold today is what this start shows */
+static void scnv_calendar(void)
+{
+    unsigned i, y, md, set, began;
+    long now;
+    const struct pm_tm *tm;
+    if (!scnv_dates || scnv_force) return;
+    now = time(0);
+    tm = localtime(&now);
+    y = tm && tm->year > 0 ? (unsigned)tm->year + 1900 : 0;
+    if (y < 2024) {
+        say("themes by date: the machine's clock says %u, so it was never set - no theme is put on by date", y);
+        return;
+    }
+    md = (unsigned)(tm->mon + 1) * 100 + (unsigned)tm->mday;
+    scnv_today = y * 10000 + md;
+    for (i = 0; i < scnv_dates; i++) {
+        set = scnv_date[i].set;
+        began = scnv_run_began(y, md, scnv_date[i].from, scnv_date[i].to);
+        if (!began || set > scnv_sets) continue;
+        if (scnv_skip[set] == began) {
+            say("themes by date: today is %u - theme %u's dates, but the operator has picked since they began", scnv_today, set);
+            continue;
+        }
+        scnv_dated = scnv_boot = scnv_tboot = scnv_vset = set;
+        scnv_dmusic = scnv_tlive && scnv_skipm[set] != began ? scnv_music[set] : 0;
+        say("themes by date: today is %u - this start shows theme %u by itself (the operator's pick, theme %u, is kept)",
+            scnv_today, set, scnv_tran);
+        return;
+    }
+    say("themes by date: today is %u - no theme is put on by date", scnv_today);
+}
+
+/* PAD-2550: the music mode of the theme worn by date (0: none, or the operator has picked another since) */
+static unsigned scnv_dated_mode(void)
+{
+    return scnv_dated ? scnv_dmusic : 0;
+}
+
+/* PAD-2550: once a frame while a theme is worn by date: has the operator picked something else? The rows also move as
+ * the game reads its settings, so a change counts once they have held still for SCNV_SETTLE_MS, and never one to what
+ * the last start kept. 1 when the state file wants writing */
+#define SCNV_SETTLE_MS 15000u
+static int scnv_dated_note(void)
+{
+    static unsigned was[3];
+    static unsigned long since;
+    static int settled;
+    unsigned now[3], over;
+    if (!scnv_dated) return 0;
+    now[0] = scnv_tvalue();
+    now[1] = scnv_live ? scnv_value() : 0;
+    now[2] = sndm_live ? *(volatile const unsigned *)(unsigned long)sndm_live : 0;
+    if (now[0] == was[0] && now[1] == was[1] && now[2] == was[2]) {
+        if (!settled && (now[0] || now[1]) && pm_ms() - since >= SCNV_SETTLE_MS) settled = 1;
+        return 0;
+    }
+    over = settled && ((now[0] != was[0] && now[0] != scnv_tran) || (now[1] != was[1] && now[1] != scnv_ran));
+    if (!over && !(settled && now[2] != was[2] && scnv_dmusic)) {
+        was[0] = now[0], was[1] = now[1], was[2] = now[2];
+        since = pm_ms();
+        return 0;
+    }
+    was[0] = now[0], was[1] = now[1], was[2] = now[2];
+    if (over) {
+        say("themes by date: the operator picked (THEMES %u, IMAGE SET %u) - theme %u waits until its dates come round again",
+            now[0], now[1], scnv_dated);
+        scnv_pick_over(scnv_skip);
+        scnv_dated = 0;
+    } else {
+        say("themes by date: the operator picked MUSIC MODE %u - it plays, and theme %u keeps its looks", now[2], scnv_dated);
+        scnv_pick_over(scnv_skipm);
+        scnv_dmusic = 0;
+    }
+    return 1;
+}
+
 /* once a frame: the set as the game holds it, kept for the next start when it changes */
 static void scnv_note(void)
 {
+    int keep = scnv_dated_note();
     unsigned v, t = scnv_tvalue();
     if (t >= 1 && t <= scnv_sets && t != scnv_tran) {
         /* Simon (2026-12-16): THEMES changed - IMAGE SET and MUSIC MODE become the theme's, so the rows show what plays
@@ -44296,14 +44445,15 @@ static void scnv_note(void)
             "start", t, scnv_tboot, scnv_live ? "set to it" : "not on the card",
             !sndm_live ? "not on the card" : m ? "set to the theme's" : "left as it was (the theme names none)");
         scnv_tran = t;
-        if (!scnv_live) scnv_state_write(scnv_ran);
+        keep = 1;                       /* (PAD-2550: also when IMAGE SET is on the card and was this set already) */
     }
     v = scnv_value();
     if (v >= 1 && v <= scnv_sets && v != scnv_ran) {
         say("image sets: IMAGE SET %u (this start shows set %u) - kept for the game's next start", v, scnv_boot);
         scnv_ran = v;
-        scnv_state_write(v);
+        keep = 1;
     }
+    if (keep) scnv_state_write(scnv_ran);
 }
 
 __attribute__((unused)) static unsigned scnv_swap(void *dpy, void *surf)
@@ -44453,6 +44603,7 @@ static void scnv_arm(void)
     scnv_ran = scnv_boot;
     scnv_tran = scnv_tboot;
     scnv_vset = scnv_tlive ? scnv_tboot : scnv_boot;
+    scnv_calendar();
     scnv_real_flip = (int (*)(int, unsigned, unsigned, unsigned, void *))hl_slot("drmModePageFlip", "libdrm.so.2",
                                                                                  (void *)scnv_flip);
     if (!scnv_real_flip)
@@ -44500,6 +44651,7 @@ static void scnv_arm(void)
     /* Simon (2026-12-16): the video look is THEMES' (the theme the game started on); a card with no THEMES row has
      * none (the Write leaves them off), an older one with looks follows the pictures' set */
     scnv_vset = scnv_tlive ? scnv_tboot : scnv_boot;
+    scnv_calendar();
     *(volatile unsigned *)(unsigned long)scnv_got[SCNV_SWAP] = (unsigned)(unsigned long)scnv_swap;
     scnv_on = 1;
     say("image sets: armed - %u set(s), %d scene file(s), IMAGE SET at 0x%08x; this start shows set %u%s",
@@ -44517,7 +44669,7 @@ static unsigned scnv_music_now(void)
     /* THEMES as it is now (no MUSIC MODE row to follow it), else the theme this start shows */
     unsigned t;
     if (!scnv_on || !scnv_tlive) return 0;
-    t = scnv_tvalue();
+    t = scnv_dated ? scnv_dated : scnv_tvalue();
     if (t < 1 || t > scnv_sets) t = scnv_tboot;
     return t >= 1 && t <= SCNV_SETS ? scnv_music[t] : 0;
 }

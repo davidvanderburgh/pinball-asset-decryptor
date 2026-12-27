@@ -1,0 +1,281 @@
+"""The bot at the game (PAD-2554): the plays of :mod:`.mode_bot`, flown by a maker's helper.
+
+:class:`Hands` is that helper's process: commands a line on its stdin, one JSON object a line on its stdout (Spike 2's
+is tools/spike2_emu/modebot.py, which says what each line is). :class:`Player` plays the mode the wanted number of
+times with it. Everything is timed by the ``now`` the helper sends, the game's own seconds, so a game that runs at
+4x, slowly or not at all for a moment is played the same.
+"""
+from __future__ import annotations
+
+import json
+import queue
+import random
+import re
+import threading
+import time
+
+from . import mode_bot as MB
+
+SILENT_S = 45.0                 # real seconds without a line: the helper or the game hangs
+READY_S = 150.0                 # real: the game boots its first screens
+BALL_S = 150.0                  # game: a ball on a flipper, from anywhere (a game over and a new game between)
+START_S = 3.0                   # game: the mode's start is in the log, after asking
+START_TRIES = 6
+END_S = 10.0                    # game: its end, after asking for it
+AIM_S = (0.5, 1.4)              # game: from the ball at rest to the flip
+SEEN_S = 0.3                    # real: until what a shot did has been told
+HOLD_S = MB.WAIT_MS / 1000.0
+END_RE = re.compile(r"^END \((.*?)\): .*?total (-?\d+)")
+START_RE = re.compile(r"^START \(")
+NOT_RE = re.compile(r"^not started\b[^:]*: ?(.*)$")
+_HANDS_ON = ("shot", "any_shot", "combo", "switch", "var_changed")
+
+
+class BotError(Exception):
+    """Said to the user as it is."""
+
+
+class Stopped(Exception):
+    """Stop was pressed."""
+
+
+def played_ids(program):
+    """The blocks that run because of a shot (not those of a clock, and not an If, which runs to say no too)."""
+    hats = [s.get("hat") or {} for s in program.get("scripts") or [] if isinstance(s, dict)]
+    return {n for n, (path, b) in enumerate(MB.block_watch.block_ids(program))
+            if b.get("op") != "if" and hats[int(path.split("/")[1])].get("kind") in _HANDS_ON}
+
+
+class Hands:
+    """The helper: ``proc`` has ``stdin`` and ``stdout`` as a Popen in text mode has them. ``speed()`` = how fast the
+    game is to run now; it may change while the bot plays."""
+
+    def __init__(self, proc, stopped=lambda: False, speed=lambda: MB.SPEED):
+        self.proc, self.stopped, self.speed = proc, stopped, speed
+        self.told_speed = None
+        self.q = queue.Queue()
+        self.now, self.ball, self.can = 0.0, "none", {}
+        self.logs, self.done, self.error, self.ready, self.games = [], None, "", False, 0
+        self.heard = time.monotonic()
+        threading.Thread(target=self._read, daemon=True, name="mode-bot-read").start()
+
+    def _read(self):
+        try:
+            for line in self.proc.stdout:
+                self.q.put(line)
+        except (OSError, ValueError):
+            pass
+        self.q.put(None)
+
+    def tell(self, line):
+        try:
+            self.proc.stdin.write(line + "\n")
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            raise BotError("The game on the emulator ended.") from None
+
+    def look(self, most=0.1):
+        """Takes what has been said, waiting up to ``most`` real seconds for a line."""
+        if self.stopped():
+            raise Stopped()
+        if self.told_speed is not None:
+            self._tell_speed()
+        end = time.monotonic() + most
+        while True:
+            try:
+                line = self.q.get(timeout=max(0.0, end - time.monotonic()) or 0.001)
+            except queue.Empty:
+                if time.monotonic() - self.heard > (SILENT_S if self.ready else READY_S):
+                    raise BotError("The game on the emulator does not answer.") from None
+                return
+            if line is None:
+                raise BotError("The game on the emulator ended.")
+            try:
+                d = json.loads(line)
+            except ValueError:                          # what WSL itself prints around a command
+                continue
+            if isinstance(d, dict):
+                self._take(d)
+                return
+
+    def _take(self, d):
+        self.heard = time.monotonic()
+        if d.get("fatal"):
+            raise BotError(str(d["fatal"]))
+        for key in ("t", "now"):
+            if isinstance(d.get(key), (int, float)):
+                self.now = float(d[key])
+        if "ready" in d:
+            self.ready = True
+        if isinstance(d.get("ball"), str):
+            self.ball = d["ball"]
+        if isinstance(d.get("can"), dict):
+            self.can = d["can"]
+            self.told_can = True
+        if "game" in d:
+            self.games = d["game"]
+        if "log" in d:
+            self.logs.append(d["log"])
+        if "done" in d:
+            self.done = d
+        if "error" in d:
+            self.done, self.error = d, str(d["error"])
+
+    told_can = False
+
+    def until(self, what, game_s, why):
+        """Looks until ``what()``; after ``game_s`` of the game: ``why`` as an error, or False when that is None."""
+        end = self.now + game_s
+        while not what():
+            if self.now > end:
+                if why is None:
+                    return False
+                raise BotError(why)
+            self.look()
+        return True
+
+    def wait(self, game_s, real_s=0.0):
+        end, real = self.now + game_s, time.monotonic() + real_s
+        while self.now < end or time.monotonic() < real:
+            self.look(0.05)
+
+    def _tell_speed(self):
+        k = self.speed()
+        if k != self.told_speed:
+            self.told_speed = k
+            self.tell("speed %s" % k)
+
+    def begin(self, shots):
+        while not self.ready:
+            self.look()
+        self.tell("can " + json.dumps(list(shots)))
+        while not self.told_can:
+            self.look()
+        self._tell_speed()
+        self.tell("play 1")
+
+
+class Player:
+    """``live()`` = the running mode's own numbers (``block_watch.Watch.live[slug]``), ``names`` = its variables and
+    timers in their order; ``title`` = the mode as the log calls it; ``tell(n, words)`` hears what goes on, and
+    ``played(report)`` each play as it ends; ``others`` = {title: slug} of the modes that may be in the way."""
+
+    def __init__(self, hands, brain, report, live, slug, title, names=((), ()), tell=None, played=None, seed=None,
+                 others=None):
+        self.h, self.brain, self.report, self.live = hands, brain, report, live
+        self.slug, self.title, self.names = slug, title, names
+        self.tell = tell or (lambda _n, _w: None)
+        self.played = played or (lambda _r: None)
+        self.rng = random.Random(seed)
+        self.others = others or {}
+        self.ids = played_ids(brain.program)
+
+    def _hits(self):
+        return dict((self.live() or {}).get("hits") or {})
+
+    def _log(self, rx):
+        """The first match of ``rx`` in this mode's log lines not used yet: ``(its ms, the match)``; it and all
+        before it are used up."""
+        for i, (ms, title, text) in enumerate(self.h.logs):
+            m = rx.match(text) if title == self.title else None
+            if m:
+                del self.h.logs[:i + 1]
+                return ms, m
+        return None
+
+    def _peek(self, rx):
+        return any(title == self.title and rx.match(text) for _ms, title, text in self.h.logs)
+
+    def _on_flipper(self, n):
+        if self.h.ball != "rest":
+            self.tell(n, "Waiting for the ball")
+        self.h.until(lambda: self.h.ball == "rest", BALL_S, "The game puts no ball on a flipper.")
+
+    def _start(self, n):
+        """Starts the mode; its start's time in the log. ``before`` = the counts it started from."""
+        why = ""
+        for _i in range(START_TRIES):
+            self._on_flipper(n)
+            if (self.live() or {}).get("on"):               # started by a shot between two plays
+                self.h.tell("stop " + self.slug)
+                self.h.wait(1.0, SEEN_S)
+            self.h.logs.clear()
+            before = self._hits()
+            self.tell(n, "Starting the mode")
+            self.h.tell("start " + self.slug)
+            self.h.until(lambda: self._peek(START_RE) or self._peek(NOT_RE), START_S, None)
+            got = self._log(START_RE)
+            if got:
+                return got[0], before
+            no = self._log(NOT_RE)
+            why = no[1].group(1) if no else why
+            other = self.others.get(why[:-len(" is running")]) if why.endswith(" is running") else None
+            if other:                                       # another of the maker's modes, started by a shot
+                self.h.tell("stop " + other)
+            self.h.wait(1.0)
+        raise BotError("The game did not start the mode%s" % (": " + why if why else "."))
+
+    def play(self, n):
+        h, brain = self.h, self.brain
+        began, before = self._start(n)
+        t0 = at = h.now
+        play = MB.Play(n, before)
+        brain.new_play()
+        why = ""
+
+        def over():
+            return self._peek(END_RE)
+
+        while not over():
+            # what the last shot did, then the next one
+            h.until(lambda: over() or h.ball == "rest" or h.now - t0 > MB.GIVE_UP_S, BALL_S + MB.GIVE_UP_S, "")
+            if over():
+                break
+            if h.now - t0 > MB.GIVE_UP_S:
+                why = "gave up"
+                break
+            brain.passed((h.now - at) * 1000)
+            at = h.now
+            brain.sync(self.live() or {}, self.names)
+            want = brain.pick()
+            if want == "" and not brain.waits and not brain.sim.has_clock:
+                why = "gave up"                             # nothing it could do would ever change anything
+                break
+            if not want:
+                self.tell(n, "Holding the ball")
+                h.wait(HOLD_S)
+                continue
+            self.tell(n, "Aiming at " + want)
+            play.aim(want)
+            how, made = brain.roll(want)
+            h.done, h.error = None, ""
+            h.tell("shoot " + made if made else how)
+            h.until(lambda: h.done is not None, 60.0, "The ball does not come back to a flipper.")
+            if h.error:                                     # the ball left the flipper by itself just then
+                h.wait(0.5)
+                continue
+            if made:
+                play.flew(made)
+            h.wait(self.rng.uniform(*AIM_S), SEEN_S)
+            fresh = play.count(self._hits())
+            brain.passed((h.now - at) * 1000)
+            at = h.now
+            if made:
+                brain.flew(made, bool(fresh & self.ids))
+        if why:
+            h.tell("stop " + self.slug)
+        h.until(over, END_S, None)
+        got = self._log(END_RE)
+        h.wait(0.2, SEEN_S)
+        play.count(self._hits())
+        if got:
+            secs = max(0, got[0] - began) / 1000.0
+            score, why = int(got[1].group(2)), why or got[1].group(1)
+        else:
+            secs, score = h.now - t0, 0
+        return play.end(why, score, secs, self.report.finish)
+
+    def run(self):
+        for n in range(1, self.report.wanted + 1):
+            self.report.add(self.play(n))
+            self.played(self.report)

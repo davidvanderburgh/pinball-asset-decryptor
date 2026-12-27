@@ -25,6 +25,17 @@
   "drain": {
     "path": ["@drain", "@trough"]
   },
+  "shots": {
+    "Colossal jackpot target": "switch_colossal_jp_target",
+    "BAM target B": "switch_b_am",
+    "BAM target A": "switch_b_a_m",
+    "BAM target M": "switch_ba_m",
+    "BAM target !": "switch_bam",
+    "BOOM target B": "switch_b_oom",
+    "BOOM target O": "switch_b_o_om",
+    "BOOM target second O": "switch_bo_o_m",
+    "BOOM target M": "switch_boo_m"
+  },
   "routes": {
     "inner_loop": {"from": "right", "v": 88, "path": [{"at": "switch_inner_loop", "lift": 6.0, "v": 40.0}, [83.9, 534.4]], "to": "left"},
     "left_orbit": {"from": "right", "v": 80, "path": ["switch_left_orbit", [291.0, 144.0], [218.2, 534.4]], "to": "right"},

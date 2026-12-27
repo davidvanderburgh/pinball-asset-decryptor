@@ -79,6 +79,7 @@ class Sim:
         self.scored = 0
         self.starts = 0
         self.ends = 0
+        self.ended_by = None            # the End the mode block that ended it
         self.ended_how = ""             # "time", "block" (an End the mode block), "drain"
         self.hud = {"title": "", "line": ""}
         self.events = []                # (kind, detail) of everything the sheet's player looks at
@@ -359,6 +360,8 @@ class Sim:
             elif op == "start_mode":
                 self.start()
             elif op == "end_mode":
+                if self.running:
+                    self.ended_by = b           # PAD-2554: which one, so a finish is told from the others
                 self.end("block")
             elif op == "place_pass":
                 pass                            # PAD-2005: the desk has no game modes to hand back to

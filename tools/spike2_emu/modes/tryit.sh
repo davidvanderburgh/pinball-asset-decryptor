@@ -39,6 +39,7 @@
 #   tryit.sh go <name>             a video mode held at a step goes on (<name>.go)
 #   tryit.sh watch                 PAD-2338: which blocks of the run's modes run, one JSON line a change; pause, step <slug>
 #                                  and resume on stdin (blkwatch.py). It ends when stdin does
+#   tryit.sh bot                   PAD-2554: the bot's hands: flies the ball where stdin says (modebot.py) until stdin ends
 #   tryit.sh shot <png>            the machine's screen now, as a PNG (glshot.sh: the guest's own framebuffer)
 #   tryit.sh modelog [BYTES]       the runtime's log of this run (mode.log), from byte BYTES on, after a first line
 #                                  "@@modelog SIZE" (the file's size: where the next read starts; what WSL itself
@@ -70,6 +71,11 @@ put() {   # put <src> <dest>
     # meeting a temp file the first left behind after a kill.
     local t="$2.tryit.$$.$RANDOM.tmp"
     cp "$1" "$t" && mv -f "$t" "$2" || { rm -f "$t"; return 1; }
+}
+warming() {   # is the boot being saved, or a saved one loaded?
+    local warm
+    warm=$(cat "$PAD_LOGDIR/padwarm.pid" 2>/dev/null)
+    [ -n "$warm" ] && tr '\0' ' ' < "/proc/$warm/cmdline" 2>/dev/null | grep -q 'watch[.]sh'
 }
 code_mode_name() {   # code_mode_name <name>  -> dies unless it is a plain [a-z0-9_-] folder name
     case "$1" in
@@ -332,6 +338,30 @@ case "$cmd" in
         # PAD-2338: says which blocks run, one JSON line a change, and pauses and steps on stdin's word (blkwatch.py)
         exec python3 "$HERE/blkwatch.py"
         ;;
+    bot)
+        # PAD-2554: flies the ball for the bot that plays a Blocks mode, on stdin's word; JSON lines out (modebot.py).
+        # Not while the boot is being saved or a saved one loaded (watch.sh, PAD-2281): the balls are not ours until then
+        while warming; do echo '{"wait": "boot"}'; sleep 1; done
+        # Nor before this run's attract show is up (gamestate.sh): Start does nothing before that, and one title dies of
+        # it. Until the game boots, the slot's switches and log are the last run's: only a log that grows is this run's
+        . "$HERE/../gamestate.sh"
+        log=$PAD_LOGDIR/gzwatch.log lit=0 was=
+        for _ in $(seq 180); do
+            while warming; do echo '{"wait": "boot"}'; sleep 1; done
+            size=$(stat -c %s "$log" 2>/dev/null)
+            if [ -n "$was" ] && [ "${size:-0}" -gt "$was" ]; then
+                gs_show_up "$log" && break
+                grep -q '\[led\] light show running' "$log" && lit=$((lit + 1))
+                [ "$lit" -ge 5 ] && break             # lit, and no clip in this title's attract
+            fi
+            was=${size:-0}
+            echo '{"wait": "show"}'
+            sleep 1
+        done
+        says=$DUMP/modebot.log                        # what became of each ball, for when one goes missing
+        { : > "$says"; } 2>/dev/null || says=/dev/null
+        exec python3 "$HERE/../modebot.py" 2>"$says"
+        ;;
     start)
         name=$(slot_name "${2:-0}" start) || exit 1
         touch "$DUMP/$name" || die "could not write $DUMP/$name"
@@ -360,8 +390,7 @@ case "$cmd" in
         fi
         # PAD-2289: not while the boot is being saved or a saved one loaded (watch.sh, PAD-2281): the request would
         # be saved with it and come back at every later start, or be lost with the game that is replaced
-        warm=$(cat "$PAD_LOGDIR/padwarm.pid" 2>/dev/null)
-        if [ -n "$warm" ] && tr '\0' ' ' < "/proc/$warm/cmdline" 2>/dev/null | grep -q 'watch[.]sh'; then
+        if warming; then
             echo "@@busy"
             exit 4
         fi

@@ -85,6 +85,9 @@ def test_the_network_page_promises_only_what_these_machines_have():
               encoding="utf-8") as f:
         js = f.read()
     assert "if (isCgc(n)) return html`<${ScoreFeed} s=${s} n=${n} />`;" in js            # no co-op, no mode boards
-    assert "${plain ? null : html`<${GameHistory}" in js
+    assert "${!records ? null : html`<${GameHistory}" in js                              # no game history
+    assert 'const records = n.maker === "stern" || TRACE_MAKERS.includes(n.maker);' in js
+    makers = js[js.index("const TRACE_MAKERS = "):]
+    assert '"cgc"' not in makers[:makers.index("]")]
     does = js[js.index("const CGC_DOES"):js.index("const SETTINGS = ")]
     assert not any(w in does for w in ("co-op", "boards", "settings and high", "own screen"))

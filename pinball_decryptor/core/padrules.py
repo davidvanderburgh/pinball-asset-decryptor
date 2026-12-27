@@ -343,8 +343,14 @@ def page_table(modes, port, title=None):
 def page_h(modes, port, title=None):
     """:func:`page_table` as C, for the end of ``padrules_data.h``."""
     rows, start, left, right, takes = page_table(modes, port, title)
-    return "static const struct pr_page PR_PAGE = {%d, {%s}, %d, %d, 0x%Xu};\n" % (
-        rows, ", ".join(str(n) for n in start), left, right, takes)
+    return "static const struct pr_page PR_PAGE = {%d, {%s}, %d, %d, 0x%Xu, {%s}};\n" % (
+        rows, ", ".join(str(n) for n in start), left, right, takes, ", ".join(map(str, page_shares(modes, title))))
+
+
+def page_shares(modes, title=None):
+    """PAD-2496: the time share of each handicap level (title.cfg's handicap_levels), -3 to +3."""
+    title = title if title is not None else ((modes[0].get("_title") if modes else None) or {})
+    return _pinheck()._mj().level_shares(title)
 
 
 # ---------------------------------------------------------------------------- the same data without a compiler
@@ -459,7 +465,7 @@ def data_blob(modes, port, title=None, title_max=0, bits=64):
     places += [Data.game.offset, Data.mode.offset, Data.cab.offset, Data.rest.offset]
     out[:C.sizeof(Data)] = bytes(d)
     rows, start, left, right, takes = page_table(modes, port, title)
-    page = struct.pack("<B9b2hxxI", rows, *start, left, right, takes)
+    page = struct.pack("<B9b2hxxI7Bx", rows, *start, left, right, takes, *page_shares(modes, title))
     page_at = add(page, 4)
     out.extend(bytes(-len(out) % 8))
     at = (32 + 4 * len(places) + 7) & ~7

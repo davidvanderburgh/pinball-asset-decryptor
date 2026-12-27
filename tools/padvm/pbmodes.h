@@ -557,6 +557,8 @@ static void pbf_wav(void *chunk, const char *path), pbf_play(void *chunk);   /* 
 static int pbf_wanted(const char *dir);                           /* PAD-2120: the score feed (pb_feed.h) */
 static int pbl_wanted(const char *dir);                           /* PAD-2139: the light shows (pb_lights.h) */
 static void pbl_id(const char *v);
+static int pl_hc_time[7] = {70, 80, 90, 100, 110, 120, 130};     /* PAD-2496: the config's "shares" line */
+static int pl_hc_save[7];                                         /* "saves": seconds more at each ball, or fewer */
 static void pbl_load(void);
 static void pbl_tick(void);
 static void pb_feed_arm(const char *dir);
@@ -627,6 +629,11 @@ static void pm_init(void)
         else if (!strcmp(k, "font")) snprintf(PM.font, sizeof PM.font, "%s", v);
         else if (!strcmp(k, "levels"))                            /* PAD-2130: hc_on h1 h2 h3 h4 df_on df */
             sscanf(v, "%d %d %d %d %d %d %d", &PL.hc_on, &PL.hc[0], &PL.hc[1], &PL.hc[2], &PL.hc[3], &PL.df_on, &PL.df);
+        else if (!strcmp(k, "shares") || !strcmp(k, "saves")) {  /* PAD-2496: seven numbers, -3 .. +3 */
+            int n[7];
+            if (sscanf(v, "%d %d %d %d %d %d %d", &n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6]) == 7)
+                memcpy(k[1] == 'h' ? pl_hc_time : pl_hc_save, n, sizeof n);
+        }
         else if (!strcmp(k, "pbuttons")) sscanf(v, "%d %d", &PL.btn[0], &PL.btn[1]);
         else if (!strcmp(k, "select_buttons")) pb_buttons(v);     /* PAD-2493: left, right, pick */
         else if (!strcmp(k, "sndshot")) pbs_cfg(v);               /* PAD-2134 */
@@ -1721,7 +1728,6 @@ static int pm_music_mode(void) { return PS.n >= 2 ? PS.mode : 1; }   /* PAD-2492
 /* ------------------------------------------------------- PAD-2130: handicap, difficulty and the operator's page */
 #define PL_HOLD 5.0
 #define PL_IDLE 20
-static const int pl_hc_time[7] = {70, 80, 90, 100, 110, 120, 130};
 static const int pl_df_time[5] = {125, 110, 100, 90, 75};
 static const char *const pl_df_name[5] = {"Very Easy", "Easy", "Medium", "Hard", "Extra Hard"};
 static const char *const pl_df_key[5] = {"very_easy", "easy", "medium", "hard", "extra_hard"};

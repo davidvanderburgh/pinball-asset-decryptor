@@ -212,7 +212,11 @@ SPIKE2_ENGINES = ("proc", "unity", "godot", "pinheck", "padrules", "freewpc")   
 PENALTY_ENGINES = ("proc",)
 #: engines whose runtime scales the modes by the player's handicap and the difficulty (PAD-2130)
 LEVEL_ENGINES = ("proc", "freewpc", "unity", "godot", "pinheck", "padrules")
-LEVEL_KEYS = ("handicap", "difficulty", "use_handicap")
+LEVEL_KEYS = ("handicap", "difficulty", "use_handicap", "handicap_levels")
+#: PAD-2496: the co-op awards, the characters and the handicap's change to the game's own ball save: every runtime with
+#: co-op but the padrules hosts whose game keeps the screen, the buttons and its ball save to itself (coop_extras_ok)
+CHARACTER_KEYS = ("characters",) + tuple("character%d" % n for n in range(1, 9))
+COOP_EXTRA_KEYS = ("awards",) + CHARACTER_KEYS + ("handicap_ball_save",)
 #: PAD-2137: engines whose runtime plays co-op and team games (title.cfg's coop), and those that post online co-op
 #: counts with the score feed (pinHeck's game runs on a board with no network connection)
 COOP_ENGINES = ("proc", "freewpc", "unity", "godot", "pinheck", "padrules")
@@ -270,7 +274,11 @@ MEDIA_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music
 TITLE_KEYS = collections.OrderedDict([("game", "text"), ("shot_lamp", "shot_lamp"),        # PAD-2493
                                       ("coil_holds", ("on", "off")),
                                       ("handicap", "handicap"), ("difficulty", "difficulty"),
+                                      ("handicap_levels", "handicap_levels"),               # PAD-2496
+                                      ("handicap_ball_save", "handicap_ball_save"),
                                       ("coop", "coop"),                                     # PAD-2137
+                                      ("awards", "awards"), ("characters", "characters"),   # PAD-2496
+                                      ] + [("character%d" % n, "character") for n in range(1, 9)] + [
                                       ("competition", "competition"),                       # PAD-2131
                                       ("idle_pause", "idle_pause"),                         # PAD-2164
                                       ("quiet_hours", "quiet_hours"),                       # PAD-2488
@@ -373,7 +381,7 @@ ATTRACT_KEYS = ("attract_item", "attract_every")
 #: PAD-2376: the port makers whose recorded games say whose they are (core/machine_replay.py); no maker is Spooky's
 TRACE_MAKERS = ("ap", "bof", "dp", "pb")
 #: what the build writes into the staged title.cfg (never the person's)
-BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version", "trace_maker", "saved", "hud_at", "held_game", "held_modes",
+BUILD_TITLE_KEYS = ("character_buttons", "points_scale", "trace_game", "trace_version", "trace_maker", "saved", "hud_at", "held_game", "held_modes",
                     "held_multiballs")    # held_*: PAD-2487, saved: PAD-2133, hud_at: PAD-2367
 #: PAD-2367: the JJP keys no other runtime has, each with why: they name parts of JJP's own engine
 JJP_ONLY = {
@@ -489,6 +497,8 @@ def keys_not_here(port):
         out.update(LEVEL_KEYS)                   # PAD-2130
     if port is not None and engine(port) not in COOP_ENGINES:
         out.add("coop")                          # PAD-2137
+    if port is not None and engine(port) == "padrules":     # parity: _PR_WHY says why for each
+        out.update(COOP_EXTRA_KEYS if port.get("host") != "aaiw" else CHARACTER_KEYS)     # PAD-2496
     if port is not None and engine(port) not in COMP_ENGINES:   # parity: pinHeck has no operator page of PAD's for the row
         out.add("competition")                   # PAD-2131
     if port is not None and engine(port) not in IDLE_ENGINES:   # parity: pinHeck has no operator page of PAD's for the row
@@ -549,6 +559,9 @@ def _pb_not_here(k, t):
 
 #: PAD-2162: why a Spike 1 or Chicago Gaming game's modes (tools/padvm/padrules.h) cannot do a key, by group
 _PR_WHY = (
+    (("awards",), "its game keeps the screen once a game is over, so nothing can show them"),      # PAD-2496
+    (CHARACTER_KEYS, "a mode there has no list on the screen for a player to pick from"),
+    (("handicap_ball_save",), "a mode there cannot read the game's own ball save, so it cannot make it longer or shorter"),
     (("quiet_hours",), "the game has no way to set the clock, so it never knows the time, and its volume is a knob on the machine"),
     (("start_after", "in_place_of", "start_all", "start_all_count", "game_modes", "hold_multiballs",
       "allow_game_modes"), "a mode there cannot see the game's own modes, so it cannot start after one, in its "
@@ -601,6 +614,8 @@ def _not_here(k, port, v=""):
         return None                               # PAD-2487: asks for nothing
     if k == "coop" and (v or "").strip().lower() in ("off", ""):
         return None                               # PAD-2137: asks for nothing
+    if k in ("awards", "characters", "handicap_ball_save") and (v or "").strip().lower() in ("off", "no", ""):
+        return None                               # PAD-2496: asks for nothing
     if k == "competition" and (v or "").strip().lower() in ("off", "no", ""):
         return None                               # PAD-2131: asks for nothing
     if k == "idle_pause" and (v or "").strip().lower() in ("off", "no", ""):
@@ -1377,6 +1392,9 @@ def title_cfg_text(mode_dir, port, modes=()):
         if port.get("maker") in TRACE_MAKERS:       # PAD-2376: whose rig replays it
             text += "trace_maker = %s\n" % port["maker"]
     text += "".join("%s\n" % l for l in saved_lines(modes, port))       # PAD-2133
+    btn = spk().menu_buttons(port) if re.search(r"(?m)^\s*characters\s*=\s*(on|yes)", text) else None
+    if btn:
+        text += "character_buttons = %s\n" % " ".join(btn)             # PAD-2496: left, right, the one that picks
     if hud_at(port):
         text += "hud_at = %s\n" % hud_at(port)                          # PAD-2367
     text += "".join("%s\n" % l for l in GH.cfg_lines(port))             # PAD-2487

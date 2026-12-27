@@ -1333,6 +1333,10 @@ def level_lines(modes, port, title=None):
         return []
     ids = port.get("switch_ids") or {}
     out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
+    if hc_on and t.get("handicap_levels"):                       # PAD-2496
+        out.append("shares " + " ".join("%d" % x for x in MJ.level_shares(t)))
+    if hc_on and any(MJ.level_saves(t)):
+        out.append("saves " + " ".join("%d" % x for x in MJ.level_saves(t)))
     if ids.get("left_button") is not None and ids.get("right_button") is not None:
         out.append("pbuttons %d %d" % (ids["left_button"], ids["right_button"]))
     return out

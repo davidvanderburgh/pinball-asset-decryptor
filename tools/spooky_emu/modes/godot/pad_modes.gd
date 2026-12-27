@@ -2064,6 +2064,8 @@ func _process(delta: float) -> void:
 # is read after title.cfg, so what the operator saved wins.
 const HC_PLAYERS := 4
 const HC_TIME := [70, 80, 90, 100, 110, 120, 130]       # -3 .. +3
+static var hc_time: Array = HC_TIME      # PAD-2496: title.cfg handicap_levels
+var hc_save: Array = [0, 0, 0, 0, 0, 0, 0]      # PAD-2496: handicap_ball_save, seconds, may be minus
 const DF_KEYS := ["very_easy", "easy", "medium", "hard", "extra_hard"]
 const DF_NAMES := ["Very Easy", "Easy", "Medium", "Hard", "Extra Hard"]
 const DF_TIME := [125, 110, 100, 90, 75]                 # Stern's DIFF_TIMER_PCT
@@ -2183,12 +2185,26 @@ static func parse_coop(v: String):
 static func level_scale(n: int, h: int = 0, d: int = DF_MEDIUM, count := false) -> int:
 	if n <= 0:
 		return n
-	var th: int = HC_TIME[h + 3]
+	var th: int = hc_time[h + 3]
 	var td: int = DF_TIME[d]
 	if count:
 		th = 200 - th
 		td = 200 - td
 	return maxi(1, (n * th * td + 5000) / 10000)
+
+
+# PAD-2496: "a b c d e f" for -3 -2 -1 +1 +2 +3 -> seven numbers with zero for level 0; null when it cannot be read
+static func parse_six(v: String, lo: int, hi: int, zero: int):
+	var got := v.replace(",", " ").replace("\t", " ").split(" ", false)
+	if got.size() != 6:
+		return null
+	var out := []
+	for w in got:
+		if not w.is_valid_int() or w.to_int() < lo or w.to_int() > hi:
+			return null
+		out.append(w.to_int())
+	out.insert(3, zero)
+	return out
 
 
 # [handicap, difficulty] for player index p (0 = player 1)
@@ -2219,6 +2235,22 @@ func load_levels(title: Dictionary) -> void:
 		df = [false, DF_MEDIUM]
 	lv_hc_on = hc[0]
 	lv_hc = hc[1].duplicate()
+	hc_time = HC_TIME      # PAD-2496
+	hc_save = [0, 0, 0, 0, 0, 0, 0]
+	var hl := str(title.get("handicap_levels", "")).strip_edges()
+	if hl != "":
+		var six = parse_six(hl, 25, 175, 100)
+		if six == null:
+			plog("title.cfg handicap_levels = %s: want six percentages, 25 to 175; the usual ones" % hl)
+		else:
+			hc_time = six
+	var hs := str(title.get("handicap_ball_save", "")).strip_edges().to_lower()
+	if not hs in ["", "off", "no"]:
+		var six = parse_six(hs, -30, 60, 0)
+		if six == null:
+			plog("title.cfg handicap_ball_save = %s: want six numbers of seconds, -30 to 60; none" % hs)
+		else:
+			hc_save = six
 	lv_df_on = df[0]
 	lv_df = df[1]
 	var cp = parse_coop(str(title.get("coop", "")))      # PAD-2137

@@ -452,15 +452,15 @@ def level_rows(m, title):
     b = bases(m)
     if not (hc_on or df_on) or (m.get("use_handicap") or "yes").strip().lower() == "no":
         return [dict(b) for _p in range(LEVEL_PLAYERS)]
-    rows = []
+    rows, sh = [], J.level_shares(title)               # PAD-2496
     for p in range(LEVEL_PLAYERS):
         h, d = (hc[p] if hc_on else 0), (df if df_on else J.DIFFICULTY_MEDIUM)
-        rows.append(dict(seconds=min(J.level_scale(b["seconds"], h, d), 0xFFFF),
-                         complete=min(J.level_scale(b["complete"], h, d, True), 0xFFFF),
+        rows.append(dict(seconds=min(J.level_scale(b["seconds"], h, d, False, sh), 0xFFFF),
+                         complete=min(J.level_scale(b["complete"], h, d, True, sh), 0xFFFF),
                          start_count=b["start_count"] if b["start_count"] <= 1 else
-                         min(J.level_scale(b["start_count"], h, d, True), 0xFFFF),
-                         ball_save=min(120, J.level_scale(b["ball_save"], h, d)),
-                         mb_save=min(120, J.level_scale(b["mb_save"], h, d))))
+                         min(J.level_scale(b["start_count"], h, d, True, sh), 0xFFFF),
+                         ball_save=min(120, J.level_scale(b["ball_save"], h, d, False, sh)),
+                         mb_save=min(120, J.level_scale(b["mb_save"], h, d, False, sh))))
     return rows
 
 

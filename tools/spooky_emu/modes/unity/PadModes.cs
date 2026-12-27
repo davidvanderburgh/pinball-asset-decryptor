@@ -1727,6 +1727,7 @@ public class PadRuntime {
 public static class PadLevels {
     public const int Players = 4;
     public static readonly int[] HcTime = { 70, 80, 90, 100, 110, 120, 130 };            // -3 .. +3
+    public static int[] HcShare = HcTime, HcSave = new int[7];     // PAD-2496: handicap_levels, handicap_ball_save
     public static readonly string[] DfKeys = { "very_easy", "easy", "medium", "hard", "extra_hard" };
     public static readonly string[] DfNames = { "Very Easy", "Easy", "Medium", "Hard", "Extra Hard" };
     public static readonly int[] DfTime = { 125, 110, 100, 90, 75 };                      // Stern's DIFF_TIMER_PCT
@@ -1800,6 +1801,20 @@ public static class PadLevels {
         return true;
     }
 
+    // PAD-2496: "a b c d e f" for -3 -2 -1 +1 +2 +3 -> seven numbers with zero for level 0; null when it cannot be read
+    public static int[] ParseSix(string v, int lo, int hi, int zero) {
+        var got = (v ?? "").Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
+        if (got.Length != 6) return null;
+        var o = new int[7]; o[3] = zero;
+        for (int i = 0; i < 6; i++) {
+            int x;
+            if (!int.TryParse(got[i], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out x) || x < lo || x > hi)
+                return null;
+            o[i < 3 ? i : i + 1] = x;
+        }
+        return o;
+    }
+
     // difficulty = on | off | very_easy ... extra_hard (or its name): false when it cannot be read
     public static bool ParseDifficulty(string v, out bool on, out int d) {
         string w = (v ?? "").Trim().ToLowerInvariant();
@@ -1827,7 +1842,7 @@ public static class PadLevels {
     // n seconds (or, with count, a count of shots) at handicap h and difficulty d; 0 stays 0, never below 1
     public static int Scale(int n, int h, int d, bool count) {
         if (n <= 0) return n;
-        long th = HcTime[h + 3], td = DfTime[d];
+        long th = HcShare[h + 3], td = DfTime[d];
         if (count) { th = 200 - th; td = 200 - td; }
         return (int)Math.Max(1L, (n * th * td + 5000) / 10000);
     }
@@ -1883,6 +1898,18 @@ public static class PadLevels {
             don = false; d = DfMedium;
         }
         HcOn = hon; Hc = lv; DfOn = don; Df = d;
+        string hl = PadRuntime.Get(title, "handicap_levels", "").Trim();            // PAD-2496
+        HcShare = hl == "" ? HcTime : ParseSix(hl, 25, 175, 100);
+        if (HcShare == null) {
+            Loader.Log("title.cfg handicap_levels = " + hl + ": want six percentages, 25 to 175; the usual ones");
+            HcShare = HcTime;
+        }
+        string hs = PadRuntime.Get(title, "handicap_ball_save", "").Trim().ToLowerInvariant();
+        HcSave = hs == "" || hs == "off" || hs == "no" ? new int[7] : ParseSix(hs, -30, 60, 0);
+        if (HcSave == null) {
+            Loader.Log("title.cfg handicap_ball_save = " + hs + ": want six numbers of seconds, -30 to 60; none");
+            HcSave = new int[7];
+        }
         string cv = PadRuntime.Get(title, "coop", "");          // PAD-2137
         bool con;
         int cd;

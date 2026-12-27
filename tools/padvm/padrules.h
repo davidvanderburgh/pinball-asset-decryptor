@@ -134,6 +134,7 @@ struct pr_page {                        /* the settings page's rows (padpage.h),
                                          * their place 0-1 */
     int16_t left, right;                /* the flipper buttons, by the machine's own numbers */
     uint32_t takes;                     /* bit i: mode i takes the levels (no use_handicap = no) */
+    uint8_t share[7];                   /* PAD-2496: the time share of each handicap level, -3 to +3, percent */
 };
 
 /* ------------------------------------------------------------------ the state */

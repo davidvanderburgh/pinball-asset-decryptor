@@ -1411,7 +1411,7 @@ class Player(object):
 
     def list_close(self, why):
         if self.menu is not None and self.menu["k"] < 0:
-            self.host.log("mode list: closed, nothing picked (%s)" % why)
+            self.host.log("%s: closed, nothing picked (%s)" % ("characters" if self.menu.get("chars") else "mode list", why))
             self.menu_end()
 
     def menu_of(self, mn):
@@ -1469,7 +1469,7 @@ class Player(object):
         mn = self.menu
         if mn is None:
             return
-        what = "mode list" if mn["k"] < 0 else "%s: menu %d" % (mn["m"]["name"], mn["k"] + 1)
+        what = "characters" if mn.get("chars") else "mode list" if mn["k"] < 0 else "%s: menu %d" % (mn["m"]["name"], mn["k"] + 1)
         if self.host.video_playing():
             self.host.log("%s closed: a video mode plays" % what)
             self.menu_end()
@@ -1485,7 +1485,8 @@ class Player(object):
         d = self.menu_of(mn)
         n, sel = len(d["items"]), mn["sel"]
         top = max(0, min(sel - MENU_ROWS // 2, n - MENU_ROWS))
-        return (d["title"], tuple((d["items"][i], i == sel) for i in range(top, min(n, top + MENU_ROWS))),
+        head = mn["chars"][sel] if mn.get("chars") else d["title"]            # PAD-2496: what the one shown does
+        return (head, tuple((d["items"][i], i == sel) for i in range(top, min(n, top + MENU_ROWS))),
                 d["rgb"], max(0, int(math.ceil(mn["until"] - time.time()))))
 
     def video_done(self, m, won, score, paid):

@@ -5323,7 +5323,9 @@ PREVIEW_HELP = {
                 "run is the Emulate tab's, and its Stop stops it.\n"
                 "- An edit made while the game runs reaches it within a second; a screen "
                 "turned on or off, a new sound or a new clip reaches it at the next Try it.\n"
-                "- A refusal is shown beside Try it and on the Emulate tab, with the reason.",
+                "- A refusal is shown beside Try it and on the Emulate tab, with the reason.\n"
+                "- **Let a bot play it** (Stern Spike 2, modes made of blocks) plays the mode "
+                "many times and says how often it was finished.",
             ]),
             ("Several modes",
              "- A card holds as many modes as you make. The count is under the tab's name, with "

@@ -30,6 +30,7 @@ import time
 from .. import __version__
 from ..core import session_log
 from . import compat
+from .finder import Finder
 from .i18n import LANGUAGES as _LANGUAGES, language as _language
 from .rpc import RpcError, rpc
 from .tabs import load_tab_classes
@@ -148,6 +149,8 @@ class WebWindow:
                 self._exports.setdefault(name, svc)
             ctx.registry.service(svc.ns, svc)
         ctx.registry.service("ui", self)
+        self.finder = Finder(self)                       # Find anything, Ctrl+K (PAD-2546)
+        ctx.registry.service(self.finder.ns, self.finder)
 
         self.ctx.store.set(
             "shell", view="picker", version=__version__,
@@ -1208,15 +1211,18 @@ class WebWindow:
 
     def invalidate_asset_scans(self, rescan_visible=True):
         self._fan("invalidate_asset_scans", rescan_visible)
+        self.finder.project_changed()
 
     def reread_project(self, folder):
         """The open project's settings changed on the disk (Compare projects merged into it): every tab that reads them
         when a project opens reads them again."""
         self._fan("on_project", folder)
         self._fan("reread_project", folder)
+        self.finder.project_changed()
 
     def reload_assets_tabs(self):
         self._fan("reload_assets_tabs")
+        self.finder.project_changed()
 
     def stop_all_preview_playback(self):
         self._fan("stop_all_preview_playback")
@@ -1230,6 +1236,7 @@ class WebWindow:
 
     def refresh_after_revert(self):
         self._fan("refresh_after_revert")
+        self.finder.project_changed()
 
     def clear_replace_assignments(self, assets_dir):
         self._fan("clear_replace_assignments", assets_dir)

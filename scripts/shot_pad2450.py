@@ -30,7 +30,7 @@ def stand_in(key, scratch):
         open(path, "wb").close()
         return path
     path = os.path.join(scratch, "game")
-    files = ["afmdata/rom/mars1_1.rom"] if key == "cgm" else ["update/pp", "update/andata/dtt.so"]
+    files = {"cgm": ["afmdata/rom/mars1_1.rom"], "dpm": ["opt/pinterface"]}.get(key, ["update/pp", "update/andata/dtt.so"])
     for f in files:
         os.makedirs(os.path.dirname(os.path.join(path, f)), exist_ok=True)
         open(os.path.join(path, f), "wb").close()
@@ -46,7 +46,7 @@ def shoot(repo, out, name, prefix, pw, size=(1440, 1000)):
         json.dump({"disclaimer_accepted": True, "last_manufacturer": maker}, f)
     env = {"PYTHONPATH": site.getusersitepackages(), "PAD_UI_NO_RIG": "1", "PAD_UI_NO_PREREQS": "1",
            "PYTHONUSERBASE": os.path.join(os.environ.get("APPDATA", ""), "Python"),
-           "PAD_%s_MODES_DIR" % key.upper(): os.path.join(scratch, key + "_modes")}
+           "PAD_%s_MODES_DIR" % {"dpm": "DP"}.get(key, key.upper()): os.path.join(scratch, key + "_modes")}
     proc, url = webui_shot.start_server(
         settings, scratch, app_cmd=[sys.executable, os.path.join(repo, "Pinball Asset Decryptor.pyw")], extra_env=env)
     api = lambda m, *a: webui_shot.api(url, m, *a)                  # noqa: E731

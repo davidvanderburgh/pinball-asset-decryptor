@@ -25,6 +25,9 @@ The **?** in the top bar opens the tips for the tab you are on.
   it in the emulator, moving mods to a new game version). **Getting started**
   in the top bar brings it back, and a tick on the page
   opens it at every start.
+- **Find anything:** press Ctrl+K (Cmd+K on a Mac) or the magnifier at the
+  top right. Type a few words to go to a sound, video, picture, text line,
+  setting or action.
 - **To always see the names of the top bar's icons**, tick **Always show button
   names in the top bar** under **Appearance** in the gear menu. Off by default:
   a name slides out when you point at its icon. In a narrow window, names that
@@ -815,11 +818,12 @@ countdown running. The tab's **?** explains each control.
 - **It repeats every year.** The theme goes on at the first start inside its dates, and the usual look comes back at the first start after them. When two themes share a day, the one with fewer days shows.
 - **Pick another at the machine.** Change THEMES in the operator menu. Your pick stays until those dates are over.
 
-### Quiet hours (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball)
+### Quiet hours (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago Gaming, Pedretti)
 
 - **Turn the machine down at night.** On the Play Options tab, tick Quiet hours and pick a start time, an end time and a night volume. Then put it on the machine with your custom modes.
 - **Switch it on at the machine.** Set Quiet Hours to On on the machine's settings page or menu (Off by default). Inside the hours the knocker and shaker stay off.
-- **No settings page?** Spooky's Rob Zombie, Jetsons and Domino's keep quiet hours as you set them in the app.
+- **No settings page?** Spooky's Rob Zombie, Jetsons and Domino's, Pulp Fiction, Funhouse 2.0 and Alice's Adventures in Wonderland keep quiet hours as you set them in the app.
+- **Alice's Adventures in Wonderland:** the times are in the time zone of the computer you made the update on. The machine gets the time from the internet, so it must be online.
 
 ### Captions (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1)
 

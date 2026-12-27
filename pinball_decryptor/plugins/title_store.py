@@ -51,6 +51,11 @@ def quiet_volume(key, label):
     return checker().quiet_volume(store(key).load_port(label))
 
 
+def quiet_zoned(key, label):
+    """Whether the title's hours are in this computer's time zone, as its card has none (PAD-2545)."""
+    return checker().quiet_zoned(store(key).load_port(label))
+
+
 def quiet_form(state, port):
     """A Modes tab's *state* with the Quiet hours field's times and volume in it, or without the field on a title that
     has no quiet hours (PAD-2488)."""

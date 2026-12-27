@@ -16,6 +16,7 @@ import { Light } from "./core/lamp.js";
 import { useRailMark } from "./core/railmark.js";
 import { tabLock } from "./core/locks.js";
 import { setLanguage } from "./core/i18n.js";
+import { FindBox, useFindKey } from "./core/find.js";
 import { useNavHistory } from "./core/navhistory.js";
 import { growPage } from "./core/morph.js";
 import { TabSkeleton } from "./core/skeleton.js";
@@ -384,7 +385,7 @@ export function prereqSummary(rows) {
 // Tk labels space things out ("Manage disk space…   ⚠ 1.2 GB"); HTML would
 // collapse the run to one space.
 const keepGaps = (t) => String(t == null ? "" : t).replace(/ {2,}/g, (m) => "\u00a0".repeat(m.length));
-const MOD = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "⌘" : "Ctrl";
+export const MOD = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "⌘" : "Ctrl";
 // PAD-2311: the top bar's Getting started button can be hidden, here or on its page
 const GS_IN_BAR = "Show Getting started in the top bar";
 const gsInBar = (sx) => ((sx || {}).getting_started || {}).in_bar !== false;
@@ -530,7 +531,24 @@ function IconBtn({ icon, label, onClick, disabled, cls = "", title }) {
     ...${tip(title || label)} aria-label=${label}><${Icon} name=${icon} /></button>`;
 }
 
-function TopBar({ shell }) {
+// Find anything's menu actions (PAD-2546): the project menu, the gear's, and the top bar's own buttons
+function findMenus(shell) {
+  const sx = state.shellx || {}, working = shell.view === "mfr";
+  return [
+    { path: ["Project"], items: projectMenuItems(shell) },
+    { path: ["Settings"], items: settingsMenuItems(shell) },
+    { path: [], items: [
+      { label: "My machines", onClick: () => call("shellx.machines_open") },
+      { label: "Showcase", onClick: () => call("shellx.games_open") },
+      { label: "Getting started", onClick: () => call("shellx.getting_started_open") },
+      ...(working ? [{ label: "Tips for this tab", onClick: () => openDialog("tips") }] : []),
+      { label: "Report a problem", onClick: () => openDialog("report") },
+      { label: "Join our Discord", onClick: () => call("shellx.open_discord") },
+      ...(sx.donations ? [{ label: "Donate to an animal shelter", onClick: () => openDialog("donations") }] : [])] },
+  ];
+}
+
+function TopBar({ shell, onFind }) {
   const mfr = shell.mfr;
   const proj = shell.project || {};
   const eraLabel = mfr && mfr.eras && mfr.eras.length > 1 ? (mfr.eras.find((e) => e.key === mfr.era) || mfr.eras[0]).label : null;
@@ -596,6 +614,8 @@ function TopBar({ shell }) {
         tipText="Join the PAD Discord server: ask questions, share what you made and hear about new releases." />
     ${sx.donations ? html`<${Fold} icon="paw" side="start" cls="sx-don-btn" text="Donate" label="Donate to an animal shelter" onClick=${() => openDialog("donations")} tipText=${sx.donations.tip} />` : null}
     <span class="sep sx-end-sep" aria-hidden="true"></span>
+    <${IconBtn} icon="search" label="Find anything" cls="sx-find" onClick=${onFind}
+      title=${{ head: "Find anything", lines: ["Finds any sound, video, picture, line of text, setting or action, and goes to it.", [MOD + "+K", "open it from any tab"]] }} />
     ${gsInBar(sx) ? html`<button type="button" class=${cx("btn ghost sm sx-gs-open", gsOpen && "on")} aria-pressed=${gsOpen ? "true" : "false"}
         onClick=${() => call(gsOpen ? "shellx.getting_started_close" : "shellx.getting_started_open")}
         ...${tip("Short videos and steps for the common jobs: extract a card, swap a song, build and flash, multi-boot.")} aria-label="Getting started">
@@ -1945,6 +1965,9 @@ export function Shell() {
   const [logOpen, setLogOpen] = useState(() => { try { return localStorage.getItem("pad.log.open") !== "0"; } catch (e) { return true; } });
   const [logH, setLogH] = useState(() => { try { return Number(localStorage.getItem("pad.log.h")) || 150; } catch (e) { return 150; } });
   useEffect(() => { try { localStorage.setItem("pad.log.open", logOpen ? "1" : "0"); localStorage.setItem("pad.log.h", String(Math.round(logH))); } catch (e) {} }, [logOpen, logH]);
+  const [finding, setFinding] = useState(null);           // Find anything (PAD-2546): the menu actions as it opened
+  const openFind = () => { const now = state.shell || {}; if (now.view && !now.disclaimer && !now.opening) setFinding(findMenus(now)); };
+  useFindKey(openFind);
   useEffect(() => applyZoom(shell.zoom), [shell.zoom]);
   // Simon (2026-12-04): the mouse's back / forward buttons (and Alt+Left / Alt+Right) go through the tabs visited
   const paged = { playopts: useNs("playopts"), network: useNs("network") };
@@ -2013,7 +2036,7 @@ export function Shell() {
   // (index.html's bouncing ball is still over the window: nothing to draw)
   if (!shell.view || shell.opening) return html`<div class="app"></div>`;
   return html`<div class="app">
-    <${TopBar} shell=${shell} />
+    <${TopBar} shell=${shell} onFind=${openFind} />
     <${Banners} shell=${shell} />
     ${gsOpen ? html`<${GettingStarted} shell=${shell} />` : cgOpen ? html`<${CustomGames} useSheetClose=${useSheetClose} />` : shell.view === "picker" ? html`<${Picker} shell=${shell} />` : html`
       <${Prereqs} shell=${shell} />
@@ -2034,6 +2057,7 @@ export function Shell() {
     <${ShellxOverlays} />
     <${WriteOverlays} />
     <${FontsWindow} />
+    ${finding ? html`<${FindBox} shell=${shell} menus=${finding} onClose=${() => setFinding(null)} />` : null}
     <${DialogHost} />
   </div>`;
 }

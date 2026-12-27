@@ -61,11 +61,11 @@ function Overview({ p, s, setLevels }) {
           onChange=${(v) => call("modes.set_prolonged_comp", v)}>
         <${Said} text=${s.comp_note} kind=${s.comp_note_kind} />
       <//>` : null}
-      ${s.idle_shown ? html`<${Option} title="Inactivity pauses timers" on=${s.idle_on} tip=${s.idle_tip}
+      ${s.idle_shown ? html`<${Option} goto="idle" title="Inactivity pauses timers" on=${s.idle_on} tip=${s.idle_tip}
           onChange=${(v) => call("modes.set_idle_pause", v)}>
         <${Said} text=${s.idle_note} kind=${s.idle_note_kind} />
       <//>` : null}
-      ${s.wqr_shown ? html`<${Option} title="Phone Wi-Fi QR codes" on=${s.wqr_on} tip=${s.wqr_tip}
+      ${s.wqr_shown ? html`<${Option} goto="wifi_qr" title="Phone Wi-Fi QR codes" on=${s.wqr_on} tip=${s.wqr_tip}
           onChange=${(v) => call("modes.set_wifi_qr", v)}>
         <${Said} text=${s.wqr_note} kind=${s.wqr_note_kind} />
       <//>` : null}
@@ -187,7 +187,7 @@ function GridCard({ s }) {
   const styles = s.coop_grid_styles || [];
   const cells = s.coop_grid || [];
   const usable = !!s.coop_grid_usable;
-  return html`<${Card} cls="po-opt" title="Styles offered" sub="the card's author decides"
+  return html`<${Card} cls="po-opt goto-coop-styles" title="Styles offered" sub="the card's author decides"
       extra=${s.coop_grid_stock ? null : html`<${Button} size="sm" disabled=${!usable}
         title="Back to what every card offered before: everything but a challenge's Characters and Enhanced"
         onClick=${() => { for (const c of cells) {
@@ -333,7 +333,7 @@ function OnlinePage({ p }) {
   const o = p.online || {};
   return html`<div class="po-sub-grid">
     <div class="po-col">
-      <${Card} cls="po-opt" title="Online co-op">
+      <${Card} cls="po-opt goto-online-play" title="Online co-op">
         <p class="po-does">Machines in different places play toward one shared goal: each game played here is posted to
           the campaign's server. The campaign, the server and this machine's team are set up on the Network tab.</p>
         ${o.on ? html`<${Note} kind=${o.problem ? "warn" : "ok"}>${o.problem || html`On: posts to <b>${o.url}</b> for
@@ -368,11 +368,11 @@ function InsiderPage({ p }) {
   const edit = (i, k, v) => put(team.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   return html`<div class="po-sub-grid">
     <div class="po-col">
-      <${Option} title=${o.tick || "Offline Insider"} on=${!!o.on} tip=${o.help}
+      <${Option} goto="insider" title=${o.tick || "Offline Insider"} on=${!!o.on} tip=${o.help}
         onChange=${(v) => call("playopts.insider_set_on", v)} />
     </div>
     <div class="po-col">
-      <${Card} cls="po-opt" title="Home Team" extra=${html`<span class="chip sm">${team.length} / ${o.max || 8}</span>`}>
+      <${Card} cls="po-opt goto-home-team" title="Home Team" extra=${html`<span class="chip sm">${team.length} / ${o.max || 8}</span>`}>
         <p class="po-does">${o.team_help}</p>
         ${team.length ? html`<${MoveList} class="col" style="gap:6px">${team.map((x, i) => html`<div class="row" style="gap:6px" key=${x.uuid || i}>
           <${Field} value=${x.name} placeholder="Name" cls="grow" sm maxLength=${o.max_name || 16} disabled=${!o.on}
@@ -421,7 +421,7 @@ function EncountersPage({ p }) {
   if (e.error) return html`<${Note} kind="err">${e.error}<//>`;
   if (e.reading || !e.places) return html`<p class="hint">Reading the game's Pokémon from the card…</p>`;
   return html`<div class="col" style="gap:12px">
-    <${Card} cls="po-opt" title="Your encounters" extra=${html`<span class="chip sm">${e.edited ? "Changed" : "The game's own"}</span>`}>
+    <${Card} cls="po-opt goto-encounters" title="Your encounters" extra=${html`<span class="chip sm">${e.edited ? "Changed" : "The game's own"}</span>`}>
       <p class="po-does">A Pokémon's weight sets how often it turns up in that place. A weight of 20 turns up twice as
         often as 10. A weight of 0 is never met.</p>
       <p class="po-does">Add a Pokémon to a place by its number or name, or take one out. To make big changes, save the encounters to a file, edit it in a spreadsheet and load it back.

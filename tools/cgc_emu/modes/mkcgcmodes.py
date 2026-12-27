@@ -94,7 +94,8 @@ NEEDS = ("emu_getPF_Sw", "emuio", "CPU1Memory")
 #: what padrules_z5.c calls and reads in the program, by name
 Z5_NEEDS = ("z5_sw_get", "z5_lamp_override", "z5_wmsio_sol_assert", "sys_sound_req", "nvram_read", "sys_get_adj_b",
             "NVP_get_scores", "sys", "z5_sw_wms_to_cgc_map", "z5_lp_wms_to_cgc_map", "game_gameloop",
-            "game_gameloop_post_flip", "game_gameloop_post_sleep", "z5_need_override", "z5_spi_need_show_errors")
+            "game_gameloop_post_flip", "game_gameloop_post_sleep", "z5_need_override", "z5_spi_need_show_errors",
+            "g_shaker", "z5_fram_get_RTC_diff")
 #: what a build without names has in place of one of them
 Z5_BUILD_NEEDS = tuple("z5_adj_get" if n == "sys_get_adj_b" else n for n in Z5_NEEDS)
 #: the names the port is made from, in the program
@@ -465,8 +466,8 @@ def runtime_files(port):
     if (port or {}).get("rom") in LEFT_OUT:
         raise Refused(LEFT_OUT[port["rom"]])
     if is_pf(port):
-        return rules().CORE_H, HOST_PF_C                    # no settings page: PF_NOT_HERE
-    return (rules().CORE_H, HOST_Z5_C if is_z5(port) else HOST_C, HOST_PAGE_H) + rules().PAGE_FILES
+        return rules().CORE_H, HOST_PF_C, rules().QUIET_SDL_H                    # no settings page: PF_NOT_HERE
+    return (rules().CORE_H, HOST_Z5_C if is_z5(port) else HOST_C, rules().QUIET_SDL_H, HOST_PAGE_H) + rules().PAGE_FILES
 
 
 # ============================================================================ check and build

@@ -243,7 +243,8 @@ def test_who_carries_it_and_who_cannot(manufacturers_by_key):
         assert PC.offered(manufacturers_by_key[key]), key
         assert manufacturers_by_key[key].capabilities.write
     assert PC.cannot(manufacturers_by_key["bof"], "bonjovi") and PC.cannot(manufacturers_by_key["dp"], "aaiw")
-    assert not PC.offered(None) and not PC.offered(types.SimpleNamespace(key="spike1"))
+    assert not PC.offered(None) and not PC.offered(types.SimpleNamespace(key="nobody"))
+    assert PC.offered(types.SimpleNamespace(key="stern", current_era="spike1"))          # PAD-2533
 
 
 # ---- the app: asked before, or after the decrypt ---------------------------------------------

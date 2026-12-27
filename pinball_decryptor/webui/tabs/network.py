@@ -489,9 +489,10 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         except Exception:                                   # noqa: BLE001 - the card just stays as it was
             pass
 
-    def publish(self):
+    def publish(self, every=False):
+        """*every*: the boxes that otherwise wait for the tab to be shown too (Find anything lists their pages, PAD-2546)."""
         project = self._project()
-        if self.shown():
+        if every or self.shown():
             # PAD-1546: the Score feed and online co-op boxes read the project's port files (0.3 s the first
             # time); behind another tab they wait for on_show, which publishes again.  The rest is cheap, and
             # Build reads its error.

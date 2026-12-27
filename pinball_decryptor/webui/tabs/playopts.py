@@ -64,6 +64,12 @@ class PlayOptionsTab(TabService):
 
     def publish(self):
         """The three options for the project now, from the Modes service (its state, its actions)."""
+        for _part in self.publish_parts():
+            pass
+
+    def publish_parts(self):
+        """:meth:`publish` a part at a time (a project's first takes seconds): Find anything lets the app answer between
+        two of them (PAD-2546)."""
         modes = self._modes()
         project = modes.project() if modes is not None else ""
         if modes is not None:
@@ -73,6 +79,7 @@ class PlayOptionsTab(TabService):
                     getattr(modes, name)(project)
                 except Exception:                           # noqa: BLE001 - that option just stays as it was
                     pass
+                yield name
         subs = self._subs(project)
         try:
             sub = self.get("sub") or ""
@@ -80,9 +87,13 @@ class PlayOptionsTab(TabService):
             sub = ""
         if sub and sub not in [x["key"] for x in subs]:
             sub = ""
-        self.set(project=project, subs=subs, sub=sub, online=self._online(project), battle=self._battle(project),
-                 insider=self._insider(project), encounters=self._encounters(project), flipper=self._flipper(project),
-                 practice=self._practice(project), startmenu=self._start_menu(project),
+        now = {}
+        for key, read in (("online", self._online), ("battle", self._battle), ("insider", self._insider),
+                          ("encounters", self._encounters), ("flipper", self._flipper), ("practice", self._practice),
+                          ("startmenu", self._start_menu)):
+            now[key] = read(project)
+            yield key
+        self.set(project=project, subs=subs, sub=sub, **now,
                  coop_ic=COOP_IC_NOTE if any(x["key"] != "handicap" for x in subs) else "")
 
     def _coop_shown(self):

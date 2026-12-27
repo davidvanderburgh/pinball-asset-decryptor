@@ -102,6 +102,15 @@ def _game_name(game):
                     for w in words if w)
 
 
+#: PAD-2566: why the project's own remote access setting is greyed when its card is the one in the reader
+FROM_THE_CARD = ('This project writes straight to the SD card, which leaves remote access on the card as it is. To '
+                 'turn it on, press Set up remote access on this card.')
+FROM_THE_DRIVE = {
+    'jjp': "This project writes straight to the game's drive, which cannot add remote access. Pick the game's install "
+           'file on the Select card tab to build an install with it.',
+    'cgc': 'This project writes straight to the card, which cannot add remote access. Pick a card image file on the '
+           'Select card tab to build an installer with it.'}
+
 #: the newest games Machine care lists (the folder holds them all)
 HISTORY_ROWS = 60
 
@@ -309,6 +318,11 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         if _maker(mfr) == 'dp':
             from ...core import ssh_dp
             return ssh_dp.inspect_source(self._source(), self._project())
+        from ...core.rawdevice import is_device_path
+        if is_device_path(self._source()):
+            # PAD-2566: a write straight to the card or drive refuses a project with a saved remote access choice
+            return dict(supported=False, reason=FROM_THE_DRIVE.get(_maker(mfr), FROM_THE_CARD), enabled=False,
+                        public_keys='')
         return ssh_card.inspect_image(self._source())
 
     def _inspect_wifi(self):

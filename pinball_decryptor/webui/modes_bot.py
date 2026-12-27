@@ -11,11 +11,14 @@ import time
 
 from ..core import mode_bot as MB
 from ..core import mode_bot_run as MR
+from ..core import rigslot
 from ..plugins.stern import block_modes as BM
+from . import emu_windows
 from .tabs.base import rpc
 
 TRY_WAIT_S = 45 * 60
 STOP_WAIT_S = 180
+NO_FIELD = "The playfield window is closed. It opens again the next time the game starts."
 STILL_UP = "The emulator did not stop. Stop it on the Emulate tab."
 WATCH_WAIT_S = 60
 
@@ -67,7 +70,8 @@ class BotMixin:
             job = self._bot if self._bot_busy() else self._bot_kept.get((self.project(), slug))
             now = {"offer": self._bot_offered(), "open": slug, "state": "idle"}
             if job is not None:
-                now.update({k: job[k] for k in ("slug", "name", "state", "text", "n", "plays", "skill", "report")})
+                now.update({k: job[k] for k in ("slug", "name", "state", "text", "n", "plays", "skill", "report", "watch",
+                                                 "note")})
                 now["busy"] = job is self._bot and self._bot_busy()
                 now["changed"] = job["slug"] == slug and job["program"] != program
         if now != self.get("bot"):
@@ -81,8 +85,9 @@ class BotMixin:
 
     # ---- the buttons --------------------------------------------------------------------
     @rpc
-    def bot_start(self, plays=MB.PLAYS, skill=MB.SKILL):
-        """Let a bot play it: the open mode, ``plays`` times, by a player as good as ``skill``."""
+    def bot_start(self, plays=MB.PLAYS, skill=MB.SKILL, watch=False):
+        """Let a bot play it: the open mode, ``plays`` times, by a player as good as ``skill``; ``watch`` = somebody
+        looks on (:meth:`bot_watch`)."""
         if self._bot_busy():
             return False
         self._save_if_edited()
@@ -100,12 +105,28 @@ class BotMixin:
         job = {"slug": slug, "name": program.get("name") or slug.upper(), "program": copy.deepcopy(program),
                "state": "getting", "text": "Getting the mode into the emulator...", "n": 0, "plays": plays,
                "skill": skill if skill in MB.SKILLS else MB.SKILL, "report": None, "shots": shots,
-               "project": self.project(), "stop": False, "tried": False}
+               "project": self.project(), "watch": bool(watch), "note": "", "stop": False, "tried": False}
         self._bot = job
         self._bot_kept[(job["project"], slug)] = job
         self._bot_show()
         threading.Thread(target=self._bot_work, args=(job,), daemon=True, name="mode-bot").start()
         return True
+
+    @rpc
+    def bot_watch(self, on=True):
+        """Watch it play: the game at normal speed, with its window and the playfield's in front. Off: fast again."""
+        job = self._bot
+        if not self._bot_busy():
+            return False
+        job.update(watch=bool(on), note="")
+        if on and job["state"] == "playing":
+            self._bot_front(job)
+        self._bot_show()
+        return True
+
+    def _bot_front(self, job):
+        there = emu_windows.to_front()
+        job["note"] = NO_FIELD if there and not there["field"] and not rigslot.hidden() else ""
 
     @rpc
     def bot_stop(self):
@@ -226,8 +247,8 @@ class BotMixin:
             proc = (self._bot_popen or subprocess.Popen)(
                 self._rig_cmd("modes/tryit.sh", "bot"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", creationflags=flags)
-            hands = MR.Hands(proc, lambda: job["stop"])
-            hands.begin(job["shots"], MB.SPEED)
+            hands = MR.Hands(proc, lambda: job["stop"], lambda: MB.WATCH_SPEED if job["watch"] else MB.SPEED)
+            hands.begin(job["shots"])
             self._bot_wait(job, lambda: self._bot_live(slug) is not None, WATCH_WAIT_S,
                            "The game does not say what the mode is doing.", 0.2)
             from ..plugins.stern.blocks_sim import Sim
@@ -240,6 +261,8 @@ class BotMixin:
                 self._bot_say(job, n=n, text=words) if not job["stop"] else None
 
             self._bot_say(job, state="playing", report=rep.state())
+            if job["watch"]:
+                self._bot_ui(lambda: self._bot_front(job))
             MR.Player(hands, brain, rep, lambda: self._bot_live(slug), slug, log_title(program, slug),
                       (there["vars"], there["timers"]), tell,
                       lambda r: self._bot_say(job, report=r.state()), others=others).run()

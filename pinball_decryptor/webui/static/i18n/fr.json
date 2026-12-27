@@ -7801,7 +7801,7 @@
 "The mode has no clock, so a shot blinking faster as time runs out blinks at an even pace.": "Le mode n'a pas d'horloge, un tir qui clignote plus vite quand le temps s'écoule clignote donc à rythme constant.",
 "The mode has no clock, so seconds-left, add-time and set-the-clock blocks do nothing.": "Le mode n'a pas d'horloge, les blocs secondes restantes, ajout de temps et réglage de l'horloge ne font donc rien.",
 "The mode is not running, a game is on, and (with waits out a multiball) no multiball is running: a Start the mode block now would start it.": "Le mode ne tourne pas, une partie est en cours et (avec attend la fin d’un multibille) aucun multibille n’est en cours : un bloc Démarrer le mode le démarrerait maintenant.",
-"The mode is played in the emulator at 4 times the normal speed. Twenty plays take some minutes. The game starts by itself if it is not running.": "Le mode est joué dans l’émulateur à 4 fois la vitesse normale. Vingt parties prennent quelques minutes. Le jeu démarre tout seul s’il ne tourne pas.",
+"The mode is played in the emulator at 4 times the normal speed. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed.": "Le mode est joué dans l’émulateur à 4 fois la vitesse normale. Vingt parties prennent quelques minutes. Le jeu démarre tout seul s’il ne tourne pas. Cochez « Le regarder jouer » pour suivre la bille à vitesse normale.",
 "The mode is shown as it was saved, read-only.": "Le mode est affiché tel qu'il a été enregistré, en lecture seule.",
 "The mode it starts after has run this ball or this game.": "Le mode après lequel il démarre a tourné pendant cette bille ou cette partie.",
 "The mode it starts after is a mode's name.": "Le mode après lequel il démarre est le nom d'un mode.",
@@ -16551,6 +16551,9 @@
 "{} is built and ready": "{} est créée et prête",
 "Build updates overnight": "Créer les mises à jour la nuit",
 "Off by default. When a machine's maker puts out newer game code, PAD downloads it at night, moves your changes onto it and builds the new card.": "Désactivé par défaut. Quand le fabricant d'une machine publie un code de jeu plus récent, PAD le télécharge la nuit, y transfère vos modifications et crée la nouvelle carte.",
+"Plays at normal speed and brings the game and the playfield to the front, where you see the ball the bot shoots. Off by default: the bot plays 4 times as fast.": "Joue à vitesse normale et met au premier plan le jeu et le plateau, où vous voyez la bille que tire le bot. Désactivé par défaut : le bot joue 4 fois plus vite.",
+"The playfield window is closed. It opens again the next time the game starts.": "La fenêtre du plateau est fermée. Elle se rouvre au prochain démarrage du jeu.",
+"Watch it play": "Le regarder jouer",
 "What was left out…": "Ce qui a été laissé de côté…",
 "{} {} is built and ready.": "{} {} est créée et prête."
 }

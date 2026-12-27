@@ -8,8 +8,10 @@ import pytest
 from pinball_decryptor.core import block_watch as BW
 from pinball_decryptor.core import mode_bot as MB
 from pinball_decryptor.core import mode_bot_run as MR
+from pinball_decryptor.core import rigslot
 from pinball_decryptor.plugins.stern import block_modes as BM
 from pinball_decryptor.plugins.stern import blocks_sim as BS
+from pinball_decryptor.webui import emu_windows as EW
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EMU = os.path.join(ROOT, "tools", "spike2_emu")
@@ -231,7 +233,7 @@ def player(program, plays=20, skill="average", **kw):
     fake = FakeHelper(program, "m", live, **kw)
     fake._tell()
     hands = MR.Hands(fake)
-    hands.begin(CAN + ["Left bank"], 4)
+    hands.begin(CAN + ["Left bank"])
     rep = MB.Report(program, hands.can, skill, plays)
     brain = MB.Brain(program, BS.Sim(program), hands.can, skill, seed=5)
     return fake, MR.Player(hands, brain, rep, lambda: live["m"], "m", program["name"],
@@ -361,6 +363,44 @@ def test_the_tab_lets_the_bot_play_the_open_mode(tmp_path, preview_on, monkeypat
         w.call("modes.blocks_save", slug, mode_b())
         assert _wait(w, lambda: w.state("modes")["bot"]["changed"])
         assert w.state("modes")["bot"]["report"]["plays"] == 3
+
+
+def test_watching_slows_the_game_and_brings_the_windows_forward(tmp_path, preview_on, monkeypatch):
+    with web_app(tmp_path, mfr="stern") as w:
+        _godzilla(tmp_path, w)
+        tab = tab_of(w)
+        assert _wait(w, lambda: (w.state("modes").get("bot") or {}).get("offer"))
+        assert not w.call("modes.bot_watch", True)                      # nothing plays
+        asked, there = [], {"game": True, "field": False}
+        monkeypatch.setattr(EW, "to_front", lambda: asked.append(1) or there)
+        monkeypatch.setattr(rigslot, "hidden", lambda: False)
+        monkeypatch.setattr(tab, "_bot_work", lambda job: None)
+        assert w.call("modes.bot_start", 2, "good", True)
+        assert _wait(w, lambda: w.state("modes")["bot"]["watch"]) and not asked     # not before it plays
+        tab._bot["state"] = "playing"
+        assert w.call("modes.bot_watch", False) and not asked
+        assert w.call("modes.bot_watch", True) and asked == [1]
+        assert "playfield window is closed" in w.state("modes")["bot"]["note"]
+
+
+def test_the_speed_follows_the_tick_while_it_plays(quick):
+    fake = FakeHelper(mode_a(), "m", {})
+    k = [4]
+    hands = MR.Hands(fake, speed=lambda: k[0])
+    hands.begin(CAN)
+    hands.wait(1.0)
+    k[0] = 1
+    hands.wait(1.0)
+    hands.wait(1.0)
+    assert [s for s in fake.said if s.startswith("speed")] == ["speed 4", "speed 1"]
+
+
+def test_which_windows_come_forward():
+    t = ["Controls - Spike 2 emulator", "[rig 2: PAD-9] godzilla_le - Stern Spike 2 emulator",
+         "PRESS F TO LAUNCH THE BALL - godzilla_le - Stern Spike 2 emulator",
+         "godzilla_le [display 2] - Stern Spike 2 emulator", "godzilla_le - virtual playfield"]
+    assert EW.pick(t, EW.GAME_END) == t[2] and EW.pick(t, EW.FIELD_END) == t[4]
+    assert EW.pick(t[:2], EW.GAME_END) == t[1] and EW.pick(t[3:], EW.GAME_END) is None
 
 
 def test_a_try_it_that_fails_is_said_in_the_panel(tmp_path, preview_on, monkeypatch):

@@ -23,6 +23,7 @@ from . import block_watch
 PLAYS = 20
 PLAYS_MAX = 200
 SPEED = 4                       # times normal, while the bot plays
+WATCH_SPEED = 1                 # while somebody watches it
 GIVE_UP_S = 300                 # game seconds after which a play is stopped: "gave up"
 AIM_MS = 2500                   # what one shot takes, about: the ball's flight and the aim
 WAIT_MS = 2000                  # holding the ball instead

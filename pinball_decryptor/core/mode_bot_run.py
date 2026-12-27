@@ -47,10 +47,12 @@ def played_ids(program):
 
 
 class Hands:
-    """The helper: ``proc`` has ``stdin`` and ``stdout`` as a Popen in text mode has them."""
+    """The helper: ``proc`` has ``stdin`` and ``stdout`` as a Popen in text mode has them. ``speed()`` = how fast the
+    game is to run now; it may change while the bot plays."""
 
-    def __init__(self, proc, stopped=lambda: False):
-        self.proc, self.stopped = proc, stopped
+    def __init__(self, proc, stopped=lambda: False, speed=lambda: MB.SPEED):
+        self.proc, self.stopped, self.speed = proc, stopped, speed
+        self.told_speed = None
         self.q = queue.Queue()
         self.now, self.ball, self.can = 0.0, "none", {}
         self.logs, self.done, self.error, self.ready, self.games = [], None, "", False, 0
@@ -76,6 +78,8 @@ class Hands:
         """Takes what has been said, waiting up to ``most`` real seconds for a line."""
         if self.stopped():
             raise Stopped()
+        if self.told_speed is not None:
+            self._tell_speed()
         end = time.monotonic() + most
         while True:
             try:
@@ -135,13 +139,19 @@ class Hands:
         while self.now < end or time.monotonic() < real:
             self.look(0.05)
 
-    def begin(self, shots, speed):
+    def _tell_speed(self):
+        k = self.speed()
+        if k != self.told_speed:
+            self.told_speed = k
+            self.tell("speed %s" % k)
+
+    def begin(self, shots):
         while not self.ready:
             self.look()
         self.tell("can " + json.dumps(list(shots)))
         while not self.told_can:
             self.look()
-        self.tell("speed %s" % speed)
+        self._tell_speed()
         self.tell("play 1")
 
 

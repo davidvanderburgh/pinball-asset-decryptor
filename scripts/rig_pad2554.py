@@ -2,6 +2,7 @@
 
     python scripts/rig_pad2554.py <out dir> --modes a,b,c [--plays 20] [--skill average] [--card <raw image>] [--ver 1.17]
                                   [--speed 4] [--seed N] [--maser "<shot name>"]
+                                  [--watch N] [--unwatch N]   (Watch it play ticked / unticked at play N)
 
 Serves the app from this tree on scratch settings with a scratch project holding three modes, then lets the bot play each:
 a can be finished, b needs the Maser target at a stage that never comes, c has no clock and no End block. The first press
@@ -63,6 +64,8 @@ def programs(maser):
 
 
 def main():
+    if len(sys.argv) < 2 or sys.argv[1].startswith("-"):
+        sys.exit(__doc__)
     out = os.path.abspath(sys.argv[1])
     card = arg("--card", r"D:\Pinball\images\Stern\spike2\godzilla_le-1_17_0_spike2.Release.8G.sdcard.raw")
     os.makedirs(out, exist_ok=True)
@@ -137,6 +140,9 @@ def main():
                 save(key + "-running.json", b)
             if b.get("state") in ("done", "failed", "stopped"):
                 break
+            for at, on in ((arg("--watch"), True), (arg("--unwatch"), False)):
+                if at and b.get("n") == int(at) and b.get("watch") is not on:
+                    say("watch", on, webui_shot.api(url, "modes.bot_watch", on))
             time.sleep(1)
         save(key + ".json", b)
         with open(os.path.join(out, key + ".mode.log"), "w", encoding="utf-8") as f:

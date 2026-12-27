@@ -423,12 +423,20 @@ def main():
         raise SystemExit(0)
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, over)
+    seen = [before]
+
+    def pump(s):
+        k = padsw.speed(m)
+        if k != seen[0]:                    # the playfield draws a ball by the wall clock: tell it again
+            seen[0] = k
+            drv.table.changed = True
+        drv.pump(s)
     q = queue.Queue()
     threading.Thread(target=read_commands, args=(sys.stdin, q), daemon=True).start()
     try:
         drv.pump(0.3)
         say({"ready": game, "routes": len(routes.routes), "t": round(clock.now(), 2)})
-        serve(bot, q, drv.pump)
+        serve(bot, q, pump)
     except BrokenPipeError:
         pass
     finally:

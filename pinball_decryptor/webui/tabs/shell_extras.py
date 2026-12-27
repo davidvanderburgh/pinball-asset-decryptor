@@ -411,29 +411,30 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, GetMixi
     def publish_settings_items(self):
         """The gear menu: an item with ``submenu`` is a cascade.  The page
         puts its own Appearance, Language and Zoom cascades after the
-        leading update entry.  Grouped and re-ordered in PAD-844 (it had
+        leading update entry, and its game last.  Every row has an
+        ``icon`` (core/ui.js names them, PAD-2541).  Grouped and re-ordered in PAD-844 (it had
         grown a row at a time from Tk's)."""
         items = []
         if self._update_available:
             version, _url, installer = self._update_available
             if self._update_stage == "downloading":
-                items.append({"id": "install_update", "dot": True,
+                items.append({"id": "install_update", "icon": "download", "dot": True,
                               "disabled": True,
                               "label": "Downloading update v%s…%s" % (
                                   version, self._pct_text())})
             elif self._update_stage == "installing":
-                items.append({"id": "install_update", "dot": True,
+                items.append({"id": "install_update", "icon": "download", "dot": True,
                               "disabled": True,
                               "label": "Installing update v%s…" % version})
             elif self._update_stage == "ready":
-                items.append({"id": "install_update", "dot": True,
+                items.append({"id": "install_update", "icon": "download", "dot": True,
                               "label": "Restart to update to v%s" % version})
             elif installer and self.window.cb.get("on_install_update"):
-                items.append({"id": "install_update", "dot": True,
+                items.append({"id": "install_update", "icon": "download", "dot": True,
                               "label": "%s v%s…" % (
                                   update_action_verb(installer), version)})
             else:
-                items.append({"id": "download_update", "dot": True,
+                items.append({"id": "download_update", "icon": "download", "dot": True,
                               "label": "Download update v%s…" % version})
             items.append({"sep": True})
         # PAD-844: one rule for the whole menu - the top level only opens
@@ -443,16 +444,17 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, GetMixi
         # above these), how it runs, upkeep, then help and the rest.
         cur = self._int(self.update_interval_var.get())
         updates = [
-            {"id": "check_updates",
+            {"id": "check_updates", "icon": "refresh",
              "label": ("Checking for updates…" if self._update_check_busy
                        else "Check for updates now"),
              "disabled": self._update_check_busy},
             {"header": "Check automatically"}] + [
             {"id": "update_interval", "args": [hours], "label": label,
+             "icon": "clock" if hours else "play",
              "checked": cur == hours, "radio": True}
             for hours, label in UPDATE_INTERVAL_CHOICES]
         updates += [{"sep": True},
-                    {"id": "toggle_update_auto_download",
+                    {"id": "toggle_update_auto_download", "icon": "download",
                      "label": "Download and install updates in the "
                               "background",
                      "checked": bool(self.update_auto_download_var.get()),
@@ -462,41 +464,42 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, GetMixi
             # macOS install over the top), so only an AppImage asks
             keep = normalize_old_versions(self.old_versions_var.get())
             updates += [{"header": "Old versions"}] + [
-                {"id": "old_versions", "args": [k], "label": label,
+                {"id": "old_versions", "icon": "file", "args": [k], "label": label,
                  "checked": keep == k, "radio": True,
                  "title": OLD_VERSIONS_TIP}
                 for k, label in OLD_VERSIONS_CHOICES]
-        items.append({"label": "Updates", "submenu": updates})
+        items.append({"label": "Updates", "icon": "refresh", "submenu": updates})
         cur = self._int(self.autosave_interval_var.get())
-        items.append({"label": "Save automatically", "submenu": [
+        items.append({"label": "Save automatically", "icon": "save", "submenu": [
             {"id": "autosave_interval", "args": [minutes], "label": label,
+             "icon": "clock" if minutes else "ban",
              "checked": cur == minutes, "radio": True, "title": AUTOSAVE_TIP}
             for minutes, label in AUTOSAVE_INTERVAL_CHOICES]})
-        items.append({"label": "Jobs", "submenu": [
-            {"id": "toggle_keep_awake", "label": "Keep the computer awake while a job runs",
+        items.append({"label": "Jobs", "icon": "list", "submenu": [
+            {"id": "toggle_keep_awake", "icon": "sun", "label": "Keep the computer awake while a job runs",
              "checked": bool(self.keep_awake_var.get()), "title": KEEP_AWAKE_TIP},
-            {"id": "toggle_job_notice", "label": "Notice when a job finishes",
+            {"id": "toggle_job_notice", "icon": "bell", "label": "Notice when a job finishes",
              "checked": bool(self.job_notice_var.get()), "title": JOB_NOTICE_TIP}]})
-        items.append({"label": "Logs", "submenu": [
-            {"id": "log_history", "label": "View log history…"},
-            {"id": "project_log", "label": "View this project's log…"},
+        items.append({"label": "Logs", "icon": "log", "submenu": [
+            {"id": "log_history", "icon": "log", "label": "View log history…"},
+            {"id": "project_log", "icon": "folder", "label": "View this project's log…"},
             {"sep": True},
-            {"id": "toggle_log_history",
+            {"id": "toggle_log_history", "icon": "clock",
              "label": "Show previous sessions in the log",
              "checked": bool(self.show_log_history_var.get())}]})
-        items.append({"label": "AI agents", "submenu": [
-            {"id": "toggle_agent_access",
+        items.append({"label": "AI agents", "icon": "robot", "submenu": [
+            {"id": "toggle_agent_access", "icon": "robot",
              "label": "Let AI agents control PAD",
              "checked": bool(self.agent_access_var.get()),
              "title": AGENT_ACCESS_TIP},
-            {"id": "agent_setup", "label": "Connect an agent…",
+            {"id": "agent_setup", "icon": "link", "label": "Connect an agent…",
              "disabled": not self.agent_access_var.get(),
              "title": "The lines to add to an AI agent's MCP servers."}]})
         if sys.platform == "win32":
             from .. import open_image
             installed = open_image.install_dir() is not None
-            items.append({"label": "Card images", "submenu": [
-                {"id": "toggle_card_images",
+            items.append({"label": "Card images", "icon": "sd", "submenu": [
+                {"id": "toggle_card_images", "icon": "sd",
                  "label": "Open card images with PAD",
                  "checked": bool(self.card_images_var.get()),
                  "disabled": not installed,
@@ -509,53 +512,53 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, GetMixi
                 # PAD-2229: the row's amber dot (the gear's) says it needs a
                 # look, so the label keeps only the amount, not the ⚠
                 label += "   %s" % self.disk_badge_suffix.replace("⚠ ", "", 1)
-            items.append({"id": "disk_space", "label": label,
+            items.append({"id": "disk_space", "icon": "disk", "label": label,
                           "warn": bool(self.disk_badge_suffix)})
             # DragonRR (2026-12-05): "In the settings panel - let the user
             # turn this warning off ... choose the warning steps"
             from ...core import disk_warning
-            items.append({"label": "Disk space warning", "submenu": [
-                {"id": "toggle_disk_warning",
+            items.append({"label": "Disk space warning", "icon": "warn", "submenu": [
+                {"id": "toggle_disk_warning", "icon": "bell",
                  "label": "Warn when PAD uses a lot of disk space",
                  "checked": disk_warning.enabled(),
                  "title": DISK_WARNING_TIP % disk_warning.step_gb()},
-                {"id": "disk_space",
+                {"id": "disk_space", "icon": "disk",
                  "label": "Warn every %d GiB…" % disk_warning.step_gb(),
                  "title": "Change the step in Manage disk space."}]})
         if sys.platform == "darwin":
             # PAD-2452: they sit inside Docker's own disk, where Finder does
             # not show them
-            items.append({"id": "kept_jjp_games",
+            items.append({"id": "kept_jjp_games", "icon": "trash",
                           "label": "Delete kept Jersey Jack games…",
                           "needs_idle": True, "title": KEPT_JJP_TIP})
         # the cascade's LABEL is the live prerequisite summary, so the state
         # shows without opening it (the page counts shell.prereqs, which
         # the probes fill in)
-        prereq = [{"id": "recheck_prereqs",
+        prereq = [{"id": "recheck_prereqs", "icon": "refresh",
                    "label": "Re-check prerequisites",
                    "needs_prereqs": True}]
         if sys.platform != "darwin":
-            prereq.append({"id": "install_prereqs",
+            prereq.append({"id": "install_prereqs", "icon": "wrench",
                            "label": "Install / repair prerequisites…",
                            "label_missing": "Install missing prerequisites…"})
-        items.append({"label": "Prerequisites", "prereq_summary": True,
+        items.append({"label": "Prerequisites", "icon": "wrench", "prereq_summary": True,
                       "submenu": prereq})
         # the quality itself is picked beside Auto-name call-outs on the
         # Extract tab (PAD-460); clearing the downloads stays a setting
-        items.append({"id": "clear_voice_models",
+        items.append({"id": "clear_voice_models", "icon": "mic",
                       "label": "Clear downloaded voice models…",
                       "needs_idle": True})
         items.append({"sep": True})
         from ...core import preview
         if preview.FEATURES:
             # only while a version has a preview to unlock (none since PAD-763)
-            items.append({"id": "preview_features",
+            items.append({"id": "preview_features", "icon": "star",
                           "label": "Preview features…"})
-        items.append({"id": "getting_started", "label": "Getting started…"})
-        items.append({"id": "discord", "label": "Join our Discord"})
-        items.append({"id": "donations", "label": "Animal shelters…"})
-        items.append({"id": "report_problem", "label": "Report a problem…"})
-        items.append({"id": "view_disclaimer", "label": "View disclaimer…"})
+        items.append({"id": "getting_started", "icon": "play", "label": "Getting started…"})
+        items.append({"id": "discord", "icon": "discord", "label": "Join our Discord"})
+        items.append({"id": "donations", "icon": "paw", "label": "Animal shelters…"})
+        items.append({"id": "report_problem", "icon": "flag", "label": "Report a problem…"})
+        items.append({"id": "view_disclaimer", "icon": "info", "label": "View disclaimer…"})
         self.ctx.store.set("shell", settings_items=items,
                            gear_dots={"update": bool(self._update_available),
                                       "warn": bool(self.disk_badge_suffix)})

@@ -103,17 +103,9 @@ export class Painter {
     [this.scene, this.c] = canvasOf(sw, sh);
     [this.lit, this.lc] = canvasOf(sw, sh);
     [this.light, this.g] = canvasOf(sw / 2, sh / 2);
-    this.panels = {}; this.cam = null;
-    if (this.close) {
-      this.z = Math.max(s + 1, Math.round(s * 1.6));
-      this.p = Math.min(s, Math.floor(dw / 408)); this.three = this.p >= Math.max(1, s - 1);   // three displays, or only the middle one
-      if (!this.three) this.p = Math.max(1, Math.min(s, Math.floor(dw / 148)));
-      this.bar = 42 * this.p;
-    }
+    this.panels = {};
     if (this.T) this.table(this.T);
   }
-  // the loading screen: the camera close behind the ball, and the displays in a band over it. `words`: what they say
-  boot(words, close) { this.words = words || { loading: "LOADING", ready: "READY", hint: ["ARROWS", "PLAY"], style: ["S KEY", "STYLE"], open: ["ENTER", "OPENS"] }; this.close = close; }
   panelY() { return Math.round(this.sh * 0.24); }
 
   // ---- making the art
@@ -366,7 +358,6 @@ export class Painter {
     c.drawImage(this.apron, ox, this.apronY);
     { const y = 578 + 12 * G.pull; c.fillStyle = "#06060c"; c.fillRect(X(T.right + 5), Y(y - 8), 15 * k, 40 * k); c.fillStyle = theme.metal; c.fillRect(X(T.right + 7), Y(y - 7), 11 * k, 5 * k); for (let v = y + 1; v < 604; v += 5 * (1 - G.pull * 0.4)) c.fillRect(X(T.right + 9), Y(v), 7 * k, 1); }
     for (const q of G.sparks) { c.fillStyle = q.end - t > 0.16 ? "#ffffff" : q.color; c.fillRect(Math.round(X(q.x)), Math.round(Y(q.y)), 1, 1); }
-    if (this.close) { this.follow(G); return; }
     this.displays(G);
 
     const out = this.out;
@@ -374,52 +365,6 @@ export class Painter {
     out.drawImage(this.scene, 0, 0, sw * s, sh * s);
     out.globalCompositeOperation = "lighter"; out.globalAlpha = 0.3; out.imageSmoothingEnabled = true;
     out.drawImage(this.light, 0, 0, this.light.width * 2 * s, this.light.height * 2 * s);
-  }
-  // the same picture blown up more, the camera easing after the ball, then the band with the displays
-  follow(G) {
-    const { out, z, k, ox, oy, sw, sh, bar } = this, dw = this.canvas.width, dh = this.canvas.height, vh = dh - bar, balls = G.sim.balls;
-    const low = balls.reduce((a, b) => (a && a.y > b.y ? a : b), null), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-    if (!balls.includes(this.eye) || low.y - this.eye.y > 60) this.eye = low;
-    const e = this.eye, cam = this.cam, dt = cam ? clamp(G.time - cam.t, 0, 0.1) : 0;
-    if (e) {
-      const by = (oy + e.y * k) * z, bx = (ox + e.x * k) * z, mid = (ox + this.tw / 2) * z, fits = this.tw * z < dw;
-      const top = (oy - 6) * z, end = Math.max(top, sh * z - vh);
-      const ty = clamp(by + (clamp(e.vy * 0.12, -60, 60) + (G.played ? 45 : 0)) * k * z - vh / 2, top, end);
-      const tx = clamp((fits ? mid + (bx - mid) * 0.3 : bx) - dw / 2, 0, Math.max(0, sw * z - dw));
-      const f = cam ? 1 - Math.exp(-dt * 6) : 1, at = cam || { x: tx, y: ty };
-      this.cam = { t: G.time, x: at.x + (tx - at.x) * f, y: clamp(clamp(at.y + (ty - at.y) * f, by - vh * 0.86, by - vh * 0.14), top, end) };
-    }
-    const cx = Math.round(this.cam ? this.cam.x : 0), cy = Math.round(this.cam ? this.cam.y : 0) - bar;
-    out.globalCompositeOperation = "source-over"; out.globalAlpha = 1; out.imageSmoothingEnabled = false;
-    out.fillStyle = "#06070c"; out.fillRect(0, 0, dw, dh);
-    out.drawImage(this.scene, -cx, -cy, sw * z, sh * z);
-    out.globalCompositeOperation = "lighter"; out.globalAlpha = 0.3; out.imageSmoothingEnabled = true;
-    out.drawImage(this.light, -cx, -cy, this.light.width * 2 * z, this.light.height * 2 * z);
-    this.band(G, dw);
-  }
-  band(G, dw) {
-    const { out, p, bar, words } = this, t = G.time, ready = G.loaded, mid = Math.round((dw - 140 * p) / 2);
-    if (this.t0 === undefined) this.t0 = t;
-    out.globalCompositeOperation = "source-over"; out.globalAlpha = 1; out.imageSmoothingEnabled = false;
-    out.fillStyle = "#101218"; out.fillRect(0, 0, dw, bar); out.fillStyle = DMD.rim; out.fillRect(0, bar - p, dw, p);
-    const put = (cv, x) => out.drawImage(cv, x, 3 * p, cv.width * p, cv.height * p);
-    const turn = (t - this.t0) % 8, tip = ready ? words.open : G.played ? null : turn < 2.5 ? words.hint : turn > 4 && turn < 6.5 ? words.style : null, word = ready ? words.ready : words.loading;
-    if (this.three) {
-      const [a, b] = tip || this.T.name, score = G.score.toLocaleString("en-US"), gap = Math.round((mid - 118 * p) / 2);
-      put(this.art("name", 118, 34, a + b, [[a, 2], [b, 18]], -1), gap);
-      put(this.art("score", 118, 34, score, [[score, 11]], -1), dw - gap - 118 * p);
-    }
-    put(this.art("load", 140, 34, word, [[word, 7]], -1), mid);
-    // two rows of dots under the word: a comet running along them while the app loads, all of them blinking when it is in
-    const cols = 67, head = (t * 46) % (cols + 14);
-    for (let i = 0; i < cols; i++) {
-      const back = head - i, on = ready ? Math.floor(t * 3) % 2 === 0 : back >= 0 && back < 14;
-      if (!on) continue;
-      out.fillStyle = ready || back < 6 ? DMD.on : DMD.mid;
-      out.fillRect(mid + (3 + i * 2) * p, 28 * p, p, p); out.fillRect(mid + (3 + i * 2) * p, 30 * p, p, p);
-    }
-    out.globalCompositeOperation = "lighter"; out.globalAlpha = 0.16; out.imageSmoothingEnabled = true;
-    out.drawImage(this.glow(0xffa030), mid - 20 * p, -12 * p, 180 * p, 64 * p);
   }
   // a capsule in whole pixels; r2 makes the far end thinner
   rod(q, color) {
@@ -436,11 +381,9 @@ export class Painter {
   // ---- the dot-matrix displays: the table's name on the left, the score and the balls on the right
   displays(G) {
     const score = G.score.toLocaleString("en-US"), balls = G.mode === "game" ? BALLS - G.ball + (G.over ? 0 : 1) : -1;
-    const load = this.words && this.words.loading;         // the loading screen standing still
-    if (!this.wide) { const top = load || score; this.panel("top", Math.round((this.sw - 124) / 2), 3, 124, 24, top, [[top, 5]], -1); return; }
+    if (!this.wide) { this.panel("top", Math.round((this.sw - 124) / 2), 3, 124, 24, score, [[score, 5]], -1); return; }
     const w = 118, h = balls >= 0 ? 34 : 28, y = this.panelY(), lx = Math.floor((this.ox - 5 - w) / 2), rx = this.sw - lx - w;
     const [a, b] = this.T.name;
-    if (load) this.panel("load", Math.floor((this.ox - 129) / 2), y - 34, 124, 24, load, [[load, 5]], -1);
     this.panel("name", lx, y, w, 42, a + b, [[a, 5], [b, 23]], -1);
     this.panel("score", rx, y, w, h, score + "/" + balls, [[score, 7]], balls);
   }

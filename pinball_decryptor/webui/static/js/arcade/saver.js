@@ -42,7 +42,7 @@ export async function showSaver() {
   await styles();
   document.body.appendChild(el);
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches, from = Date.now();
-  const field = openField(el, { mode: "saver", calm, anyway: true, on: (m) => { if (m.type === "ready") el.classList.add("lit"); else if (m.type === "failed") leave(); } });
+  const field = openField(el, { mode: "saver", calm, on: (m) => { if (m.type === "ready") el.classList.add("lit"); else if (m.type === "failed") leave(); } });
   let at = null, gone = false;
   const eat = (e) => { if (e.cancelable) e.preventDefault(); e.stopImmediatePropagation(); };
   const wake = (e) => { eat(e); leave(); };

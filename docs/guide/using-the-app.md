@@ -32,20 +32,15 @@ The **?** in the top bar opens the tips for the tab you are on.
 - **To keep the top bar clean**, untick **Show Getting started in the top bar**
   on the page or under **Appearance** in the gear menu. **Getting started…** in
   the gear menu still opens the page.
-- **The loading screen** is a pinball table playing itself, made up on the
-  spot, so it is different every time. It adds nothing to the wait: it goes
-  as soon as the app is ready.
-- **To play the loading screen**, use the arrow keys, or click its left or
-  right half. If you are playing when the app is ready, the table stays until
-  you stop for 3 seconds or press Enter.
-- **To get the plain bouncing ball back**, pick **Loading screen: classic
-  ball** under **Appearance** in the gear menu.
-- **The screensaver** shows one of those tables when nobody has touched the
-  app for 10 minutes. It stays away while a job, the emulator or a dialog is
+- **The loading screen** is a pinball bouncing among lit-up bumpers, targets
+  and slingshots. They are placed at random, so it is different every time. It
+  adds nothing to the wait: it goes as soon as the app is ready.
+- **The screensaver** shows a pinball table playing itself when nobody
+  has touched the app for 10 minutes. It stays away while a job, the emulator or a dialog is
   open, and when your system is set to reduce motion. To turn it off, untick
   **Screensaver after 10 minutes** under **Appearance** in the gear menu.
-- **Play pinball…** in the gear menu lets you play one. The left and right
-  arrow keys (or Z and /) are the flippers. Hold Space for about half a
+- **Play mini-game** at the bottom of the gear menu lets you play one of those
+  tables. The left and right arrow keys (or Z and /) are the flippers. Hold Space for about half a
   second and let go to land the ball in the lanes at the top.
 - **To change a table's colors and picture**, press S or **Style** while you
   play. The loading screen and the screensaver use that style too.

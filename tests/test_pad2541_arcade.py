@@ -26,7 +26,7 @@ def _node(body):
         pytest.skip("no node")
     base = "file:///" + ARCADE.replace("\\", "/").lstrip("/") + "/"
     js = "".join("const %s = await import(%s);\n" % (n, json.dumps(base + f)) for n, f in (
-        ("T", "table.js"), ("P", "physics.js"), ("R", "rules.js"), ("I", "idle.js"), ("S", "sound.js")))
+        ("T", "table.js"), ("P", "physics.js"), ("R", "rules.js"), ("I", "idle.js"), ("S", "sound.js"), ("B", "bounce.js")))
     r = subprocess.run([node, "--input-type=module", "-e", js + "const out = (x) => console.log(JSON.stringify(x));\n" + body],
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stderr
@@ -83,9 +83,9 @@ def test_the_special_parts_all_get_played_and_score():
         for (let i = 0; i < 240 * 40 && !g.over; i++) { const w = i % 200 < 110; if (w !== on) g.plunger(on = w);
           if (i % 90 === 0) { g.flip(-1, true); g.flip(1, true); } if (i % 90 === 30) { g.flip(-1, false); g.flip(1, false); }
           g.tick(); for (const [k] of g.cues.splice(0)) seen[k] = (seen[k] || 0) + 1; } }
-      const quiet = ["saver", "loading"].map((m) => { const g = new R.Game(T.makeTable(5), m); for (let i = 0; i < 240 * 20; i++) g.tick(); return g.cues.length; });
+      const g = new R.Game(T.makeTable(5), "saver"); for (let i = 0; i < 240 * 20; i++) g.tick(); const quiet = g.cues.length;
       out([["ramp", "captive", "magnet", "fling", "disc", "flip", "launch", "bumper"].filter((k) => !seen[k]), quiet]);""")
-    assert got == [[], [0, 0]]
+    assert got == [[], 0]
 
 
 def test_sound_is_off_until_it_is_turned_on_and_uses_no_files():
@@ -94,7 +94,7 @@ def test_sound_is_off_until_it_is_turned_on_and_uses_no_files():
     assert not re.search(r"^import .*sound\.js", page, re.M) and 'await import("./sound.js")' in page
     src = _read("js", "arcade", "sound.js")
     assert not re.search(r"fetch|decodeAudio|new Audio|\.(mp3|ogg|wav)|https?:", src)
-    for name in ("worker.js", "engine.js", "field.js", "bootfield.js", "saver.js"):
+    for name in ("worker.js", "engine.js", "field.js", "bootfield.js", "bounce.js", "saver.js"):
         path = os.path.join(ARCADE, name)
         assert not os.path.exists(path) or "sound.js" not in _read("js", "arcade", name), name
 
@@ -125,12 +125,12 @@ def test_the_ball_stays_on_the_table_and_reaches_everything():
     assert got == [[], []]
 
 
-def test_a_game_is_three_balls_and_the_tables_that_play_themselves_never_end():
+def test_a_game_is_three_balls_and_the_screensaver_never_ends():
     got = _node("""
       const g = new R.Game(T.makeTable(12), "game"); let t = 0;
       for (; t < 240 * 400 && !g.over; t++) { if (g.sim.waiting()) g.plunger(t % 480 < 400); g.tick(); }
       const over = g.over, score = g.score; g.flip(-1, true); for (let i = 0; i < 240; i++) g.tick();
-      const s = new R.Game(T.makeTable(12), "loading"); let least = 9;
+      const s = new R.Game(T.makeTable(12), "saver"); let least = 9;
       for (let i = 0; i < 240 * 60; i++) { s.tick(); if (i % 240 === 0) least = Math.min(least, s.sim.balls.length); }
       out([over, score > 0 && g.score === score, s.over, s.score > 0]);""")
     assert got == [True, True, False, True]
@@ -151,15 +151,6 @@ def test_the_outlane_guards_stay_clear_of_the_targets():
         if (g.length !== 2 || g.some((w) => w.y2 > 390) || t.targets.some((q) => (q.x1 < 20 || q.x1 > t.right - 20) && q.y2 > 357)) low.push(n); }
       out(low);""")
     assert got == []
-
-
-def test_the_loading_table_is_anybodys_for_as_long_as_they_play():
-    got = _node("""
-      const g = new R.Game(T.makeTable(12), "loading"), s = new R.Game(T.makeTable(12), "saver"), run = (x, sec) => { for (let i = 0; i < 240 * sec; i++) x.tick(); };
-      const alone = g.played; g.flip(-1, true); s.flip(-1, true); const took = [g.played, g.sim.flips[0].on || g.sim.flips[1].on, s.played];
-      run(g, 9); const holding = g.played; g.flip(-1, false); run(g, 3); const soon = g.played; run(g, 2);
-      out([alone, took, holding, soon, g.played, g.sim.balls.length > 0]);""")
-    assert got == [False, [True, True, False], True, True, False, True]
 
 
 def test_another_style_leaves_the_table_and_the_game_alone():
@@ -193,11 +184,17 @@ def test_a_ball_is_saved_once_so_every_game_ends():
     assert got == []
 
 
-def test_the_classic_loading_screen_starts_no_table():
-    page = _read("index.html")
-    assert page.index("<!--pad-prefs-->") < page.index('"pad.arcade.loading"') < page.index("js/main.js")
-    assert ".pb-classic .pb-x { opacity: 1;" in page
-    assert re.search(r"const skip = .*pb-classic", _read("js", "arcade", "bootfield.js"))
+def test_the_loading_ball_always_finds_parts_and_never_leaves_the_window():
+    got = _node("""
+      const bad = [];
+      for (const [w, h] of [[467, 300], [333, 213], [640, 325], [233, 167]]) for (let n = 1; n <= 60; n++) {
+        const r = new B.Room(w, h, n), hits = []; let out = 0;
+        const said = r.hit.bind(r); r.hit = (...a) => { hits.push(1); return said(...a); };
+        for (let i = 0; i < 60 * 15; i++) { r.run(1 / 60); const b = r.ball;
+          if (!(b.x >= 0 && b.x <= r.w && b.y >= 0 && b.y <= r.h)) out++; }
+        if (out || hits.length < 5) bad.push([w, n, out, hits.length]); }
+      out(bad);""")
+    assert got == []
 
 
 def test_with_less_motion_no_light_show_plays():
@@ -217,7 +214,7 @@ def test_the_table_names_are_made_up():
 
 
 def test_the_worker_files_touch_no_page_and_no_graphics_card_code():
-    for name in ("table.js", "physics.js", "rules.js", "engine.js", "worker.js", "idle.js"):
+    for name in ("table.js", "physics.js", "rules.js", "engine.js", "worker.js", "idle.js", "bounce.js", "themes.js"):
         src = re.sub(r"//.*", "", _read("js", "arcade", name))
         assert not re.search(r"\b(document|window|localStorage)\b", src), name
     for name in os.listdir(ARCADE):
@@ -235,7 +232,7 @@ def test_the_screensaver_waits_its_turn():
     assert got == [True, False, False, False, False] + [True] * 9
 
 
-def test_the_starting_screen_never_waits_for_its_table():
+def test_the_starting_screen_never_waits_for_its_picture():
     page = _read("index.html")
     main, field = page.index('src="/static/js/main.js"'), page.index('src="/static/js/arcade/bootfield.js"')
     assert main < field and '<script type="module" async src="/static/js/arcade/bootfield.js">' in page
@@ -244,9 +241,8 @@ def test_the_starting_screen_never_waits_for_its_table():
         assert not re.search(r'^import .*arcade/', _read("js", *name.split("/")), re.M), name
     # and the worker ends with the starting screen, on every way out
     boot = _read("js", "core", "pageboot.js")
-    assert "presses > 1" in _read("js", "arcade", "bootfield.js")      # only somebody playing holds it up
     assert "if (el.endField) el.endField();" in boot and boot.count("el.remove()") == 1
-    assert "worker.terminate()" in _read("js", "arcade", "field.js")
+    assert ".terminate()" in _read("js", "arcade", "bootfield.js")
 
 
 def test_the_screensaver_can_be_turned_off(tmp_path):
@@ -257,8 +253,30 @@ def test_the_screensaver_can_be_turned_off(tmp_path):
         assert w.state("shellx").get("screensaver") is False and w.app._settings["screensaver"] is False
         w.call("shellx.screensaver", True)
         assert w.state("shellx").get("screensaver") is True
-    menu = _read("js", "shell.js")
-    assert "Screensaver after 10 minutes" in menu and "Play pinball…" in menu
+    assert "Screensaver after 10 minutes" in _read("js", "shell.js")
+
+
+def test_the_gear_menu_has_an_icon_on_every_row_and_the_game_last(tmp_path):
+    src, ui = _read("js", "shell.js"), _read("js", "core", "ui.js")
+    known = set(re.findall(r"^  (\w+): \[?\"M", ui, re.M))
+    menu = src[src.index("export function settingsMenuItems"):]
+    menu = menu[:menu.index("\n}\n")]
+    rows = re.findall(r"\{ label: [^\n]*", menu)
+    rows = [r for r in rows if 'label: "' in r or "GS_IN_BAR" in r]          # the others are the app's own rows, below
+    named = [re.search(r'icon: "(\w+)"', r) for r in rows]
+    assert len(named) >= 14 and all(named), [r[:60] for r in rows if "icon: " not in r]
+    assert {m[1] for m in named} <= known
+    assert rows[-1].startswith('{ label: "Play mini-game"')
+    from tests.webui_harness import web_app
+    with web_app(tmp_path) as w:
+        def walk(items):
+            for it in items:
+                if not (it.get("sep") or it.get("header")):
+                    yield it
+                    yield from walk(it.get("submenu") or [])
+        got = list(walk(w.state("shell")["settings_items"]))
+    assert len(got) > 25
+    assert [i.get("label") for i in got if i.get("icon") not in known] == []
 
 
 def test_no_file_is_turned_away_while_the_app_is_busy_starting():

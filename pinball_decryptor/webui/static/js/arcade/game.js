@@ -67,7 +67,7 @@ function Pinball({ onClose }) {
   useEffect(() => {
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const ears = hear.current = listener(on);
-    const f = field.current = openField(stage.current, { mode: "game", calm, anyway: true, on: (m) => {
+    const f = field.current = openField(stage.current, { mode: "game", calm, on: (m) => {
       if (m.type === "failed") onClose();
       if (m.type === "cues") ears.cues(m);
       if (m.type !== "game") return;

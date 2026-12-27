@@ -7,19 +7,16 @@ import { Sim, Player, STEP, PULL } from "./physics.js";
 
 const num = (hex) => parseInt(hex.slice(1), 16);
 export const BALLS = 3;
-const HANDS = 4;                            // seconds after the last key that the loading table plays itself again
 const SAVE = 9;                             // seconds a ball that goes straight down is given back
 
 export class Game {
-  // mode: "loading" and "saver" play themselves without end, "game" is the user's. The loading table is anybody's: it
-  // lets go of the flippers for as long as somebody plays
+  // mode: "saver" plays itself without end, "game" is the user's
   constructor(table, mode, calm = false) {
     this.table = table; this.mode = mode; this.calm = calm;
     this.sim = new Sim(table);
     this.auto = mode === "game" ? null : new Player(this.sim, table.seed);
     this.rand = rng(table.seed ^ 0x2f6e2b1);
     this.score = 0; this.ball = 1; this.mult = 1; this.over = false; this.pull = 0; this.pulling = false;
-    this.hands = 0; this.held = [false, false]; this.loaded = false;
     this.lanes = table.lanes.map(() => false);
     this.bonus = 0; this.pops = 0; this.banksDone = 0; this.jackpot = false; this.multi = false; this.lit = {};
     this.ramps = 0; this.discTo = 0;
@@ -83,17 +80,8 @@ export class Game {
     }
   }
 
-  // whether the user has the table. On the loading screen the first key takes it
-  mine() {
-    if (!this.auto) return true;
-    if (this.mode !== "loading" || this.calm) return false;
-    this.hands = this.time + HANDS;
-    return true;
-  }
-  get played() { return !this.auto || this.time < this.hands; }
   flip(side, on) {
-    if (this.over || !this.mine()) return;
-    this.held[side < 0 ? 0 : 1] = !!on;
+    if (this.over || this.auto) return;
     if (on) this.cue("flip", side);
     this.sim.flip(side, on);
     if (on && this.lanes.some(Boolean)) {                // the lit lanes move along with the flippers
@@ -102,7 +90,7 @@ export class Game {
     }
   }
   plunger(on) {
-    if (this.over || !this.mine()) return;
+    if (this.over || this.auto) return;
     if (on) { if (!this.pulling) { this.pulling = true; this.pull = 0; } return; }
     if (this.pulling && this.sim.plunge(this.pull)) {
       this.cue("launch", this.pull);
@@ -113,10 +101,7 @@ export class Game {
 
   tick() {
     if (this.over) { this.sim.t += STEP; this.sweepSparks(); return; }
-    if (this.auto) {
-      if (this.played && (this.pulling || this.held[0] || this.held[1])) this.hands = this.time + HANDS;
-      if (!this.played) this.auto.step();
-    }
+    if (this.auto) this.auto.step();
     if (this.pulling) this.pull = Math.min(1, this.pull + STEP / PULL);
     for (const e of this.sim.step()) this.hit(e);
     if (this.table.disc) this.sim.disc.goal = this.time < this.discTo ? 15 : 3;
@@ -194,8 +179,7 @@ export class Game {
   gone(e) {
     if (e.left > 0 && this.mode === "game") { if (e.left === 1) this.multi = false; return; }
     if (this.auto) {                                       // plays on for ever, with two balls going
-      if (e.left && this.mode === "loading") return;       // one ball there, for the camera to follow
-      this.sim.toPlunger(); this.launch = this.played ? 0 : this.time + 0.25;
+      this.sim.toPlunger(); this.launch = this.time + 0.25;
       if (!e.left) this.play("drain");
       return;
     }

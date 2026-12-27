@@ -477,6 +477,8 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
 .menu, .menu-out { position: fixed; z-index: 60; background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: var(--shadow); padding: 6px; min-width: 220px; max-height: calc(100vh - 80px); overflow: auto; }
 :is(.menu, .menu-out) .mi { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 5px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; white-space: nowrap; }
 :is(.menu, .menu-out) .mi:hover { background: var(--panel-2); }
+:is(.menu, .menu-out) .mi .i { flex: none; color: var(--ink-2); }
+:is(.menu, .menu-out) .mi .mi-discord { fill: currentColor; stroke: none; }
 :is(.menu, .menu-out) .mi:disabled { opacity: .45; cursor: default; background: transparent; }
 :is(.menu, .menu-out) .mi .k { margin-left: auto; color: var(--ink-3); font-family: var(--mono); font-size: 11.5px; padding-left: 16px; }
 /* PAD-2229: the coloured dot before a menu row, the same red / amber as the dot it lights on its button */

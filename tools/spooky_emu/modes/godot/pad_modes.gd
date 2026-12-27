@@ -264,6 +264,7 @@ func _ready() -> void:
 	_Ev.game_ended.connect(pr_game_end)      # after the feed, which posts no practice game
 	_trace_join()
 	co_ready()         # PAD-2137: co-op's records
+	cd_ready()    # PAD-2496
 	_Ev.game_ended.connect(co_game_end)
 	if lv_hc_on or lv_df_on or co_on or sv_on:     # PAD-2130: the operator's page, in attract
 		page_setup()
@@ -408,7 +409,7 @@ func load_modes() -> void:
 			plog("%s: start_needs %s: no other mode of ours has that name; it can never start" % [m["file"], m["needs"]])
 	plog("%d custom mode(s) from %s" % [all.size(), dir])
 	set_load(title)      # PAD-2367
-	var lists: bool = all.any(func(x): return x["select"])      # PAD-2493: the list is drawn and played by the blocks' menu
+	var lists: bool = all.any(func(x): return x["select"]) or not cd_chars.is_empty()      # PAD-2493: the list is drawn and played by the blocks' menu
 	if lists and PadBlocks == null and FileAccess.file_exists(here.path_join("pad_blocks.gd")):
 		PadBlocks = load(here.path_join("pad_blocks.gd"))
 	if PadBlocks != null:
@@ -1044,6 +1045,7 @@ func _on_game_started() -> void:
 	pr_game_start()      # PAD-2132: a practice game when the menu was on a mode
 	if blocks != null:
 		blocks.game_start()
+	cd_new_game()      # PAD-2496
 	plog("game_started: start counts reset")
 
 
@@ -1057,6 +1059,8 @@ func _on_ball_started(shoot_again) -> void:
 	plog("ball_started (ball %s of %s, player %d, shoot again %s)" % [_Game.ball, _Game.balls_per_game,
 		_Game.current_player_index + 1, shoot_again])
 	valid_seen = false
+	cd_valid = 0.0      # PAD-2496
+	cd_saved = false
 	mb_since = 0.0
 	mb_was = false
 	last_running = null
@@ -1098,6 +1102,8 @@ func _stop_all(why: String, ball := false) -> void:
 		blocks.ball_end()
 		_fl_back(false)
 		fl_ending = false
+	if ball_live and cd_valid > 0.0:      # PAD-2496
+		cd_count("longest_ball", _Game.current_player_index, int(now_ms() / 1000.0 - cd_valid))
 	ball_live = false
 	sel_want = []
 	if blocks != null:
@@ -1246,13 +1252,14 @@ func playing() -> bool:
 
 
 func _on_switch(sw) -> void:
-	if all.is_empty() or not playing() or video != null:     # PAD-1675: a play's buttons are its own
+	if (all.is_empty() and not cd_any) or not playing() or video != null:     # PAD-1675: a play's buttons are its own
 		return
 	if blocks != null and blocks.menu_down(_Switches.items[sw].name):      # PAD-2369: an open menu's button
 		return
 	var now := now_ms() / 1000.0
 	if not valid_seen and _is_playfield(_Switches.items[sw].name):
 		valid_seen = true
+		cd_valid = now
 		_event("valid_playfield")
 	_ball_at(sw)      # PAD-2367: a start waiting for a ball here
 	var ran := {}      # PAD-2039: which modes ran before the switch
@@ -1753,6 +1760,7 @@ func _start(m: Dictionary) -> void:
 	_sound(m, "sound_start")
 	m["started_at"] = now_ms() / 1000.0
 	m["run_player"] = int(_Game.current_player_index)      # PAD-2293
+	cd_count("modes_started", m["run_player"], 1)      # PAD-2496
 	m["mb_served"] = false
 	m["one_since"] = 0.0
 	m["added"] = 0
@@ -1856,6 +1864,9 @@ func _stop(m: Dictionary, why: String) -> void:
 	if m["blocks"] != null and blocks != null:      # PAD-2039: its end blocks, then what it took goes back
 		blocks.ended(m, why)
 		_b_release(m)
+	cd_count("mode_points", m["run_player"], m["total"])      # PAD-2496: with its end blocks' points
+	if won:
+		cd_count("modes_won", m["run_player"], 1)
 	if board_http != null:
 		_board_result(m, won)      # PAD-2293
 	_lamps_off(m)
@@ -2012,6 +2023,9 @@ func _process(delta: float) -> void:
 		al_tick()
 		if hb_by != null:
 			hb_tick()
+	if cd_any:
+		cd_pick()      # PAD-2496
+		cd_own_save()
 	if wz_any or gt_pics:
 		wz_draw()      # PAD-2367
 	if blocks != null:      # PAD-2039 (blocks' timers run on the clock, as on the other runtimes)
@@ -2258,6 +2272,7 @@ func load_levels(title: Dictionary) -> void:
 		plog("title.cfg coop = %s: want on, off, coop or teams; no co-op" % title.get("coop"))
 		cp = [false, 1]
 	co_on = cp[0]
+	cd_load(title)      # PAD-2496
 	co_def = cp[1]
 	co = co_def
 	sv_on = str(title.get("saved", "0")).strip_edges() == "1"      # PAD-2133
@@ -2896,7 +2911,7 @@ func _need(m: Dictionary) -> int:
 	if n <= 1 or m.get("hc_off", false):
 		return n
 	var l := level_of(_Game.current_player_index)
-	return level_scale(n, l[0], l[1], true)
+	return cd_scale(level_scale(n, l[0], l[1], true), cd_ability(_Game.current_player_index), true)
 
 
 # Scale m's clock, shots to finish and ball saves for the player up, from the values as written
@@ -2906,6 +2921,19 @@ func _levels(m: Dictionary) -> void:
 		return
 	for k in ["seconds", "complete", "ball_save", "mb_save"]:
 		m[k] = b[k]
+	_levels_row(m, b)
+	var c = cd_of(_Game.current_player_index)      # PAD-2496: then the player's character
+	if c == null or c[1] == "none":
+		return
+	if not m.get("hc_off", false):
+		m["seconds"] = cd_scale(m["seconds"], c[1])
+		m["complete"] = cd_scale(m["complete"], c[1], true)
+	if c[1] == "mode_save":
+		m["ball_save"] = maxi(CD_SAVE, m["ball_save"])
+	plog('"%s": %s (%s): %d s, shots to finish %d, ball save %d s' % [m["name"], c[0], c[1], m["seconds"], m["complete"], m["ball_save"]])
+
+
+func _levels_row(m: Dictionary, b: Dictionary) -> void:
 	if not (lv_hc_on or lv_df_on) or m.get("hc_off", false):
 		return
 	var p: int = _Game.current_player_index
@@ -4296,6 +4324,8 @@ func _score() -> int:
 
 
 func _award(points: int) -> int:
+	if points > 0 and cd_ability(_Game.current_player_index) == "double_points":      # PAD-2496
+		points *= 2
 	var before := _score()
 	_Game.score(points)
 	return _score() - before
@@ -6657,6 +6687,7 @@ func co_game_end() -> void:
 		if n >= 2:
 			co_show("A TIE" if a == b else ("TEAM 1 WINS" if a > b else "TEAM 2 WINS"),
 				"TEAM 1 " + commas(a) + "  TEAM 2 " + commas(b), "", 10.0)
+	cd_cards(n)      # PAD-2496: the awards wait for the result
 
 
 func co_show(title: String, val: String, foot: String, secs: float) -> void:
@@ -6687,8 +6718,229 @@ func co_tick() -> void:
 		co_see()
 	if co_until > 0.0 and Time.get_ticks_msec() / 1000.0 >= co_until:
 		co_until = 0.0
-		if not page_open:
+		if not co_in_game and not cd_queue.is_empty():      # PAD-2496: the next award
+			var c: Array = cd_queue.pop_front()
+			co_show(c[0], c[1], c[2], CD_SHOW)
+		elif not page_open:
 			draw()      # a mode's panel again, or none
+
+
+# ------------------------------------------------------------------ PAD-2496: awards, characters, the game's own save
+# The awards at the end of a co-op or teams game, and the characters its players pick: tools/jjp_emu/mkjjpmodes.py says
+# what title.cfg's awards, characters, character1 .. character8 and handicap_ball_save mean. character_buttons (left,
+# right, pick) is the build's.
+const CD_KEYS := ["points", "mode_points", "modes_won", "modes_started", "longest_ball"]
+const CD_WORDS := ["MOST POINTS", "MOST CUSTOM MODE POINTS", "MOST MODES WON", "MOST MODES STARTED", "LONGEST BALL (SEC)"]
+const CD_ON := ["points", "modes_won", "modes_started", "longest_ball"]
+const CD_ABILITIES := ["none", "more_time", "fewer_shots", "double_points", "mode_save", "ball_save"]
+const CD_USUAL := ["THE CLOCK | more_time | Modes last longer", "THE ACE | fewer_shots | Modes need fewer shots",
+	"THE STAR | double_points | Modes score double", "THE GUARD | ball_save | Longer ball save"]
+const CD_SHOW := 3.5
+const CD_SECONDS := 20.0
+const CD_SAVE := 10
+var cd_awards := []              # [[key, words]]
+var cd_chars := []               # [[name, ability, line]]
+var cd_btn := ""                 # title.cfg's character_buttons
+var cd_buttons := []             # the switches' names: left, right, pick
+var cd_any := false              # characters, or a change to the game's own ball save
+var cd_has := [-1, -1, -1, -1]   # each player's place in cd_chars, -1 none yet
+var cd_counts := {}
+var cd_queue := []               # the awards still to show
+var cd_valid := 0.0              # when this ball first hit the playfield
+var cd_saved := false            # this ball's own save has had its change
+
+
+static func cd_tidy(v: String) -> String:
+	return " ".join(v.replace("\t", " ").split(" ", false))
+
+
+# awards = on | off | key[: words], ... -> [[key, words]]; null when it cannot be read
+static func cd_parse_awards(v: String):
+	var w := cd_tidy(v)
+	var out := []
+	if w.to_lower() in ["", "off", "no"]:
+		return out
+	if w.to_lower() in ["on", "yes"]:
+		for k in CD_ON:
+			out.append([k, CD_WORDS[CD_KEYS.find(k)]])
+		return out
+	for part in w.split(","):
+		var at := part.find(":")
+		var k := (part if at < 0 else part.left(at)).strip_edges().to_lower()
+		var words := "" if at < 0 else part.substr(at + 1).strip_edges().to_upper()
+		if not k in CD_KEYS:
+			return null
+		out.append([k, words.left(27) if words != "" else CD_WORDS[CD_KEYS.find(k)]])
+	return out
+
+
+# name | ability | line -> [name, ability, line]; null for none
+static func cd_parse_character(v: String):
+	var got := v.split("|")
+	var name := cd_tidy(got[0])
+	var ability := cd_tidy(got[1]).to_lower() if got.size() > 1 else ""
+	if ability == "":
+		ability = "none"
+	if name == "" or not ability in CD_ABILITIES:
+		return null
+	return [name.to_upper(), ability, cd_tidy(got[2]) if got.size() > 2 else ""]
+
+
+# what title.cfg asks for: both need its Co-op Play row
+func cd_load(title: Dictionary) -> void:
+	var aw = cd_parse_awards(str(title.get("awards", "")))
+	if aw == null:
+		plog("title.cfg awards = %s: not a list of awards; none" % title.get("awards"))
+		aw = []
+	var ch := []
+	if str(title.get("characters", "")).strip_edges().to_lower() in ["on", "yes"]:
+		for n in range(1, 9):
+			var c = cd_parse_character(str(title.get("character%d" % n, "")))
+			if c != null:
+				ch.append(c)
+		if ch.is_empty():
+			for s in CD_USUAL:
+				ch.append(cd_parse_character(s))
+	if aw.size() + ch.size() > 0:
+		plog("co-op: %d award(s), %d character(s)%s" % [aw.size(), ch.size(), "" if co_on else " - the co-op row is off, so none show"])
+	cd_btn = str(title.get("character_buttons", ""))
+	cd_awards = aw if co_on else []
+	cd_chars = ch if co_on else []
+	cd_any = not cd_chars.is_empty() or hc_save.any(func(x): return x != 0)
+	cd_new_game()
+
+
+func cd_ready() -> void:
+	if cd_chars.is_empty():
+		return
+	cd_buttons = []
+	for b in switches("title.cfg", "character_buttons", cd_btn):
+		cd_buttons.append(str(_Switches.items[b].name))
+	if cd_buttons.size() != 3:
+		plog("characters: this game's buttons for the list are not known; nobody picks one")
+
+
+# nobody has picked, nothing is counted, no award waits to show
+func cd_new_game() -> void:
+	cd_has = [-1, -1, -1, -1]
+	cd_queue = []
+	for k in CD_KEYS:
+		cd_counts[k] = [0, 0, 0, 0]
+
+
+# n more of an award's count for player index p (the longest ball: the longest)
+func cd_count(key: String, p: int, n: int) -> void:
+	if p < 0 or p > 3 or not cd_counts.has(key):
+		return
+	cd_counts[key][p] = maxi(cd_counts[key][p], n) if key == "longest_ball" else cd_counts[key][p] + n
+
+
+# [who, how much, the one player's index or -1]; null when nobody has any
+static func cd_won(of: Array):
+	var best: int = of.max() if not of.is_empty() else 0
+	if best <= 0:
+		return null
+	var who := PackedStringArray()
+	var one := -1
+	for i in of.size():
+		if of[i] == best:
+			who.append(str(i + 1))
+			one = i
+	if who.size() == of.size():
+		return ["ALL PLAYERS", best, -1]
+	return ["PLAYER " + who[0], best, one] if who.size() == 1 else ["PLAYERS " + "+".join(who), best, -1]
+
+
+# the game is over: a card an award, shown after the result
+func cd_cards(players: int) -> void:
+	cd_queue = []
+	var n := mini(4, players)
+	if n < 2:
+		return
+	for a in cd_awards:
+		var got = cd_won((co_scores if a[0] == "points" else cd_counts[a[0]]).slice(0, n))
+		if got == null:
+			plog("co-op: award %s: nobody has any" % a[1])
+			continue
+		var c = cd_of(got[2])
+		plog("co-op: award %s: %s with %d%s" % [a[1], got[0], got[1], "" if c == null else " as " + c[0]])
+		cd_queue.append([a[1], got[0], commas(got[1]) + ("" if c == null else "  " + c[0])])
+
+
+# player index p's [name, ability, line], or null
+func cd_of(p: int):
+	return cd_chars[cd_has[p]] if p >= 0 and p < 4 and cd_has[p] >= 0 and cd_has[p] < cd_chars.size() else null
+
+
+func cd_ability(p: int) -> String:
+	var c = cd_of(p)
+	return "none" if c == null else c[1]
+
+
+# a mode's seconds, or its shots with count, with an ability: rounded, at least 1, 0 stays 0
+static func cd_scale(n: int, ability: String, count := false) -> int:
+	var pct := (75 if ability == "fewer_shots" else 100) if count else (125 if ability == "more_time" else 100)
+	return n if n <= 0 or pct == 100 else maxi(1, (n * pct + 50) / 100)
+
+
+# A player of a co-op or teams game picks a character at their first ball, while it waits to be launched. Launching it
+# takes the one shown.
+func cd_pick() -> void:
+	if cd_chars.is_empty() or blocks == null:
+		return
+	if blocks.menu != null:
+		if valid_seen and not blocks.menu.get("heads", []).is_empty():
+			plog("characters: the ball is in play")
+			blocks.menu_pick()
+		return
+	if co_game == 0 or valid_seen or cd_buttons.size() != 3 or video != null or not playing():
+		return
+	var p: int = _Game.current_player_index
+	if p < 0 or p > 3 or cd_of(p) != null or _Game.players.size() < 2:
+		return
+	if all.any(func(m): return m["running"] and not m["carried"]):
+		return
+	var rows := range(cd_chars.size()).filter(func(i): return not i in cd_has)      # those nobody has yet
+	if rows.is_empty():
+		rows = range(cd_chars.size())
+	var names := rows.map(func(i): return cd_chars[i][0])
+	plog("characters: player %d picks from %s" % [p + 1, ", ".join(names)])
+	blocks.list_open({"cfg": co_style}, "", names, SELECT_RGB, cd_buttons, CD_SECONDS, false, _cd_took.bind(p, rows),
+		rows.map(func(i): return "PLAYER %d: %s" % [p + 1, cd_chars[i][2].to_upper() if cd_chars[i][2] != "" else "CHOOSE"]))
+
+
+func _cd_took(at: int, p: int, rows: Array) -> void:
+	cd_has[p] = rows[at]
+	plog("characters: player %d is %s (%s)" % [p + 1, cd_of(p)[0], cd_of(p)[1]])
+
+
+# The game's own ball save, longer or shorter by the player's level and character, once a ball: when it runs; or, where
+# the game gives none, started 2 s into the ball.
+func cd_own_save() -> void:
+	if cd_saved or not playing() or pr_game != null:
+		return
+	var p: int = _Game.current_player_index
+	var add: int = hc_save[level_of(p)[0] + 3] + (CD_SAVE if cd_ability(p) == "ball_save" else 0)
+	if add == 0:
+		cd_saved = valid_seen
+		return
+	var t = _trough()
+	if t == null or (blocks != null and blocks.menu != null) or all.any(func(m): return m["running"] and m["ball_save"] > 0):
+		return
+	var left: float = maxf(0.0, t.ball_save_timer) if t.ball_save_active else 0.0
+	if left <= 0.0 and (add < 0 or not valid_seen or now_ms() / 1000.0 - cd_valid < 2.0):
+		return
+	if not valid_seen and not cd_chars.is_empty() and co_game != 0:
+		return      # a character still to be picked may change it
+	cd_saved = true
+	var to := maxf(0.0, left + add)
+	if left <= 0.0:
+		t.start_ball_save(to, true)
+	elif to > 0.0:
+		t.ball_save_timer = to
+	else:
+		t.disable_ball_save()
+	plog("ball save: player %d's is %.1f s, the game's own %.1f s and %+d" % [p + 1, to, left, add])
 
 
 # ---- online lines: online = <start|shot|won|end> <count> <n> [switch] -> [[when, count, n, switch or -1]]

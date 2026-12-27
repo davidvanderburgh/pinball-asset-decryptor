@@ -1535,7 +1535,9 @@ def pad_files(mode_dir, port, watch=None):
         if any(m.get("video_mode") for m in modes):    # PAD-1675: the play
             out.append(("pad_video.gd", os.path.join(GODOT, "pad_video.gd"), 0o644))
         # PAD-2039: the blocks interpreter, loaded beside a .blk; PAD-2493: its menu is also the list modes are picked from
-        if any(m.get("_blocks") or m.get("code") or MJ.TIES.is_select(m) for m in modes):
+        # and co-op's characters (PAD-2496)
+        if any(m.get("_blocks") or m.get("code") or MJ.TIES.is_select(m) for m in modes) \
+                or "\ncharacter_buttons = " in title_cfg_text(mode_dir, port, modes):
             out.append(("pad_blocks.gd", os.path.join(GODOT, "pad_blocks.gd"), 0o644))
         if any(m.get("code") for m in modes):          # PAD-2495: a mode's own code, over the blocks' player
             out.append(("pad_code.gd", os.path.join(GODOT, "pad_code.gd"), 0o644))

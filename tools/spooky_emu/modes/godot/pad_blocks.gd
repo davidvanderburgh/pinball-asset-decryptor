@@ -1044,9 +1044,10 @@ func menu_open(m: Dictionary, k: int) -> void:
 
 
 # PAD-2493: the list a start shot opens (starts_on = select). It is no mode's: k is -1, and done gets the place picked.
-func list_open(m: Dictionary, title: String, items: Array, rgb: int, btn: Array, secs: float, held: bool, done: Callable) -> void:
+func list_open(m: Dictionary, title: String, items: Array, rgb: int, btn: Array, secs: float, held: bool, done: Callable,
+		heads := []) -> void:
 	menu = {"m": m, "k": -1, "sel": 0, "btn": btn, "until": host.b_now() + secs, "held": held,
-		"d": {"title": title, "items": items, "rgb": rgb}, "done": done}
+		"d": {"title": title, "items": items, "rgb": rgb}, "done": done, "heads": heads}
 	if held:
 		host.b_menu_hold(m, true)
 		host.b_flippers()
@@ -1055,7 +1056,7 @@ func list_open(m: Dictionary, title: String, items: Array, rgb: int, btn: Array,
 
 func list_close(why: String) -> void:
 	if menu != null and menu["k"] < 0:
-		host.b_log("mode list: closed, nothing picked (%s)" % why)
+		host.b_log("%s: closed, nothing picked (%s)" % ["mode list" if menu["heads"].is_empty() else "character list", why])
 		menu_end()
 
 
@@ -1107,7 +1108,7 @@ func menu_down(name: String) -> bool:
 func menu_tick(now: float) -> void:
 	if menu == null:
 		return
-	var what: String = "mode list" if menu["k"] < 0 else "%s: menu %d" % [menu["m"]["name"], menu["k"] + 1]
+	var what: String = ("mode list" if menu["heads"].is_empty() else "character list") if menu["k"] < 0 else "%s: menu %d" % [menu["m"]["name"], menu["k"] + 1]
 	if host.b_video_playing():
 		host.b_log("%s closed: a video mode plays" % what)
 		menu_end()
@@ -1127,7 +1128,8 @@ func menu_view():
 	var rows := []
 	for i in range(top, mini(n, top + MENU_ROWS)):
 		rows.append([d["items"][i], i == sel])
-	return {"title": d["title"], "rgb": d["rgb"], "secs": maxi(0, ceili(menu["until"] - host.b_now())), "rows": rows}
+	var heads: Array = menu.get("heads", [])      # PAD-2496: a heading for each row
+	return {"title": d["title"] if heads.is_empty() else heads[sel], "rgb": d["rgb"], "secs": maxi(0, ceili(menu["until"] - host.b_now())), "rows": rows}
 
 
 # A video mode of this mode's was played to its end: its result, then the mode's When blocks for it.

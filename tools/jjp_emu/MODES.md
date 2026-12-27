@@ -1057,7 +1057,7 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
 | `progress_seconds` | 5 | how long the board shows: when a game mode that lit a picture ends, and at a ball's start once one is lit |
 | `game_type` | none | the mode's line on the attract menu (up to 9 a folder): a game started with it picked starts this mode on each player's first ball. It is a start rule of its own |
 | `game_over` | no | `yes`: a game started as this game type ends when the challenge ends, won or lost, and goes back to attract (PAD-1992). Only with `game_type` |
-| `score_table` | 0 (none) | how many places (1 to 10) the challenge's own high score table keeps: challenge totals only, kept across power cycles, shown in attract. On JJP only with `game_type`; elsewhere a mode with no `game_type` has one too (PAD-2491, "The same keys on the other makers" below) |
+| `score_table` | 0 (none) | how many places (1 to 10) the mode's own high score table keeps: the mode's totals only, kept across power cycles, shown in attract. With `game_type` only the games picked as that type count; without one each player's best run in any game but a practice one does (PAD-2491, on JJP PAD-2536) |
 | `score_table_title` | the mode's name + HIGH SCORES | the table's heading |
 | `score_table_picture`, `score_table_picture_at` | none, 0 0 100 100 | a picture drawn under the table, and its box |
 | `score_table_at` | 20 8 60 84 | the table's panel, `x y w h` in percent of the screen |
@@ -1192,10 +1192,11 @@ its 7 multiballs by name (`played: watching`).
 `JJP_MODS_TEST_SWITCH=<switch>,<switch>...` starts each of the game's modes or multiballs from its
 own switch, and `JJP_MODS_TEST_END_SWITCH` ends whichever runs.
 
-### A challenge game and its score table (PAD-1992)
+### A challenge game, and a mode's own score table (PAD-1992, PAD-2536)
 
 A `game_type` mode can be a challenge of its own: `game_over = yes` makes the game it starts end
-with it, and `score_table = 5` gives it its own high score table. Any title can use them; Kiss the
+with it, and `score_table = 5` gives it its own high score table. A mode with no `game_type` can have a
+table too, of its best runs in any game. Any title can use them; Kiss the
 Ring on Godfather 02.03 does.
 
 * **The game ends with the challenge.** When the challenge ends, won or lost, the flipper buttons
@@ -1223,7 +1224,12 @@ Ring on Godfather 02.03 does.
   scores or Grand Champion, not Today's High Score, not its mode champions. Those stay for full games.
   The game's tables are the list `HighScoreToDate::hstd_list`; each gets its own copy of its vtable
   whose `enabled()` says no from a challenge game's start till attract, and as before otherwise.
-* **The table** keeps the challenge's total (the mode's points, as its end screen shows) for each
+* **What counts.** With a `game_type`: each player's challenge, in games picked as that type only.
+  Without one (PAD-2536): each player's best single run in any game, another mode's challenge game
+  too, but never a practice game. A run still going when the last ball drains counts with the points
+  it has: an `ends_on = clock` mode is only finished in attract, after the game took its scores. In
+  a normal game the game's own tables stay on, and one entry of initials serves them and ours.
+* **The table** keeps the mode's total (its points, as its end screen shows) for each
   player, never the game's score. It is a text file in the game's own kept folder,
   `/jjpe/perm/padmodes/<mode file>.scores` (`JJP_MODS_PERM` moves it), written whole and renamed
   into place, so it survives power cycles and PAD updates. A new machine shows `---` in every place.
@@ -1232,17 +1238,18 @@ Ring on Godfather 02.03 does.
 * **Initials, on the game's own entry screen.** The table is one more node on the game's list, an
   object of the runtime's with the 13 calls the game makes on a table (`check_for_winners`,
   `get_winner_entry`, `store_winner`, `title`, `get_score`, `get_initials` and the rest) over the
-  `.scores` file. It is enabled only in a challenge game of its own mode. So at the game's end the
+  `.scores` file. It is enabled only in a game that counts for it. So at the game's end the
   game's own code finds the winner, runs its own initials entry (its buttons, its timeout, 3 or 11
   letters as its setting says) and its award screen, then hands the initials to the table. The entry
-  is titled `<game_type> #<place>` (`KISS THE RING #1`). No credits are awarded for it. Then attract
-  shows the table at once with the new place lit.
+  is titled `<game_type> #<place>` (`KISS THE RING #1`), or with the mode's `title` when it has no
+  `game_type`. No credits are awarded for it. Then attract
+  shows each table with a new place once, one after another, with the best new place lit.
 * **In attract** the table shows for `score_table_seconds` every `score_table_every` seconds (the
   first 15 s into attract), over the game's attract, in the mode's look; straight after a challenge
-  game it shows at once. The game type menu takes the buttons first.
+  game it shows at once. Two tables have at least 15 s between them. `attract_champions = off` shows none. The game type menu takes the buttons first.
 * **Logs:** `challenge game: N mode(s) end the game, N keep a score table; ...` at install (every
   part the runtime found named), `score table: "<mode>" on the screen`, `score table: player N's
-  <total> makes place N of "<mode>": the game's own initials entry takes it`, `score table: player N's
+  best run of "<mode>" this game: <total>`, `score table: player N's <total> makes place N of "<mode>": the game's own initials entry takes it`, `score table: player N's
   <total> entered as "ABC": place N` and `score table saved`; `score table: N table(s) of ours in the
   game's high score list, after its N own` at install. The file is a comment line, then
   `<total> <initials>` a line, best first.
@@ -1287,13 +1294,14 @@ reason, and its row is not on the form.
 | `ends_on` | yes | yes | yes | yes | yes |
 | `light_shots` | yes | yes | yes | yes | with `shot_lamp` lines: no lamp of these games is known by its shot. The lamps have one color, so the color only sets how bright |
 
-**A score table with no `game_type`** (PAD-2491; Unity, Godot, P-ROC and Pinball Brothers): the table keeps each
+**A score table with no `game_type`** (PAD-2491; Unity, Godot, P-ROC and Pinball Brothers; JJP: PAD-2536): the table keeps each
 player's best single run of the mode in any game but a practice one. With a `game_type` only the games picked as that
-type count, as on JJP. At the game's end the flippers take one set of initials a player, for all the tables that player
+type count. At the game's end the flippers take one set of initials a player, for all the tables that player
 made a place on (`PLAYER 2 - PLACE 1`, the best of the places as the table ends up); then each table with a new place
 shows once with it lit, also with `attract_champions = off`. In attract two tables have at least 15 s between them. The
-places are in `pad_scores_<mode file>.txt` beside `pad_settings.cfg`. JJP refuses it: its table is a node on the game's
-own list, enabled in a challenge game only.
+places are in `pad_scores_<mode file>.txt` beside `pad_settings.cfg`. JJP keeps
+the same rule in its own way: the initials are taken on the game's own entry screen with the game's own tables, the
+places are in `/jjpe/perm/padmodes/<mode file>.scores`, and `attract_champions = off` shows no table, not even once.
 
 Refused everywhere but JJP, because they name parts of JJP's own engine: `code`, `sound_files`,
 `music_files` (C++ modes), `sound_like`, `music_like` (settings in its sound list) and `video_hold` (a video mode elsewhere holds every ball by itself).

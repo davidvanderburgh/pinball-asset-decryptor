@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 CFG_NAME = "themes.cfg"
 DIR_NAME = "themes"
 #: the engines whose runtime reads themes.cfg
-ENGINES = ("godot", "proc", "apiav", "unity", "pb")
+ENGINES = ("godot", "proc", "apiav", "unity", "pb", "dp")
 #: the engines that draw a look themselves; the rest get it baked into the clips
 LIVE_LOOK = ("godot",)
 #: where a project has the pictures of a Unity game's data (``spooky/unity.py`` writes them out)
@@ -52,7 +52,7 @@ LOOK_BIG = ("%s's video look goes on its own clips only. This game's clips are %
 
 #: the makers whose games change theme with our mode runtime, on the machine's settings page (both flippers held)
 # parity: Stern's games have their own (stern/scene_variants.py, a row of the game's service menu)
-KEYS = ("ap", "bof", "spooky", "pb")
+KEYS = ("ap", "bof", "spooky", "pb", "dp")
 
 
 def by_page(mfr):
@@ -229,11 +229,21 @@ def _picture(project, n, rel, picks, side, settings, out):
 def _clip(project, n, rel, src, look, out, log, cancel, kept):
     """Theme *n*'s clip for *rel*, made of *src* in the slot's format, *look* baked in -> its file name."""
     from .stern import clip_variants as CV
-    extra = {"colour": look} if look is not None else {}
-    made = CV.stage(project, rel, [src], log=log, cancel=cancel, tag="theme", first=n, what="theme", kept=kept,
-                    **extra)[0]
-    name = _name("clip", rel, _stamp(made)) + os.path.splitext(made)[1].lower()
+    # The Big Lebowski's .cdmd is not ffmpeg's: a game's own clip needs no converting, and the look is drawn on after
+    dots = rel.lower().endswith(".cdmd")
+    if dots and src.lower().endswith(".cdmd"):
+        made = src
+    else:
+        extra = {"colour": look} if look is not None and not dots else {}
+        made = CV.stage(project, rel, [src], log=log, cancel=cancel, tag="theme", first=n, what="theme", kept=kept,
+                        **extra)[0]
+    dots = dots and look is not None
+    name = _name("clip", rel, _stamp(made), look.key() if dots else "") + os.path.splitext(made)[1].lower()
     dst = os.path.join(out, name)
+    if dots and not os.path.isfile(dst):
+        from .dp import cdmd
+        cdmd.recolour(made, dst + ".part", look)
+        os.replace(dst + ".part", dst)
     if not os.path.isfile(dst):
         shutil.copy2(made, dst + ".part")
         os.replace(dst + ".part", dst)

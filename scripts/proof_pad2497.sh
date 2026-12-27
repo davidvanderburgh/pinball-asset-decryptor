@@ -27,6 +27,7 @@ case $NAME in
     ap_*)     T=$W/tools/ap_emu; . "$T/appath.sh"; export PADMODES_DIR=$D/$PAD_REL ;;
     bof_*)    T=$W/tools/bof_emu; . "$T/bofpath.sh"; export BOF_TITLE=$TITLE BOF_PAD_OVERLAY=$D/$PAD_REL
               export BOF_HOME_DIR=$BOF_ROOT/home/.pad2497_$S ;;      # its own: home/<title> is every rig's
+    dp_*)     T=$W/tools/dp_emu; . "$T/dppath.sh"; export PADMODES_DIR=$D/$PAD_REL/modes ;;       # needs IMG=<disk image>
     pb_*)     T=$W/tools/pbio_emu; . "$T/pbiopath.sh"; export PADVM_DIR=$D/$PAD_REL ;;
 esac
 log_file() {
@@ -34,14 +35,14 @@ log_file() {
         spooky_rm) echo "$SPP_RIG/game/RickAndMorty/pad/padmodes.log" ;;
         spooky_*) ls "$SPK_RIG/tmp/pad_modes.log" "$SPK_RIG/logs/padunity.log" 2>/dev/null | head -1 ;;
         ap_*) echo "$AP_RIG/padmodes.log" ;; bof_*) echo "$BOF_RIG/pad/pad_modes.log" ;;
-        pb_*) echo "$PBIO_RIG/vm/padvm.log" ;;
+        pb_*) echo "$PBIO_RIG/vm/padvm.log" ;; dp_*) echo "$DP_RIG/vm/padmodes.log" ;;
     esac
 }
 store() {
     case $NAME in
         spooky_rm) echo "$SPP_RIG/game/RickAndMorty/config" ;;
         spooky_*) echo "$SPK_ROOT/nv$S" ;; ap_*) echo "$AP_RIG" ;; bof_*) echo "$BOF_HOME_DIR" ;;
-        pb_*) echo "$PBIO_RIG/vm" ;;
+        pb_*) echo "$PBIO_RIG/vm" ;; dp_*) echo "$DP_RIG" ;;
     esac
 }
 ( while sleep 60; do bash "$L" use "$S" "$WHO" "themes $NAME" >/dev/null 2>&1 || true; done ) &
@@ -66,6 +67,8 @@ flip() {          # flip l|r on|off
             (cd "$T" && python3 sw.py $n "$([ "$2" = on ] && echo close || echo open)") ;;
         bof_*) [ "$1" = l ] && n=$(bofn flipper_button_ll) || n=$(bofn flipper_button_lr)
             bash "$T/ctl.sh" sw "$n" "$([ "$2" = on ] && echo 1 || echo 0)" ;;
+        dp_*) [ "$1" = l ] && n=flipperLwL || n=flipperLwR
+            (cd "$T" && python3 sw.py $n "$([ "$2" = on ] && echo down || echo up)") ;;
         pb_*) n=$(sed -n "s/^pbuttons \([0-9]*\) \([0-9]*\).*/$([ "$1" = l ] && echo '\1' || echo '\2')/p" "$D/$PAD_REL/padmodes.cfg")
             bash "$T/ctl.sh" sw $n "$([ "$2" = on ] && echo 1 || echo 0)" ;;
     esac >/dev/null 2>&1
@@ -78,7 +81,7 @@ opened() {      # an American Pinball title with a separate player: the files th
     [ -n "$p" ] && ls -l "/proc/$p/fd" 2>/dev/null | sed -n "s#.* -> \\(.*\\.[a-zA-Z0-9]*\\)\$#$1 \\1#p" | grep -E "assets|modes" >> "$D/open.log"
 }
 boot() {
-    timeout 1500 bash "$T/watch.sh" "$UPD" > "$D/boot.out" 2>&1; local rc=$?
+    timeout 1500 bash "$T/watch.sh" ${IMG:+"$IMG"} "$UPD" > "$D/boot.out" 2>&1; local rc=$?
     say "watch.sh rc=$rc"; [ $rc = 0 ] || { tail -4 "$D/boot.out" | tee -a "$PROOF"; exit 4; }
     for _ in $(seq 1 100); do
         grep -q -a "themes: " "$(log_file)" 2>/dev/null && break; sleep 2
@@ -118,10 +121,18 @@ case $NAME in ap_*)     # the rig makes the game's folder again at each start; a
     cp "$f" "$D/saved.cfg"; SET=$f; rm -rf "$AP_RIG/game"
     ( for _ in $(seq 1 600); do ls -d "$AP_RIG"/game/pad "$AP_RIG"/game/*/pad 2>/dev/null | grep -q . && {
         cp "$D/saved.cfg" "$SET"; chmod 666 "$SET"; break; }; sleep 0.1; done ) & ;;
+    dp_*) cp "$f" "$D/saved.cfg"; SET=$f; rm -rf "$DP_RIG/vm"       # its rig clears its folder too
+    ( for _ in $(seq 1 900); do [ -d "$DP_RIG/vm/modes" ] && { cp "$D/saved.cfg" "$SET"; chmod 666 "$SET"; break; }; sleep 0.05; done ) & ;;
     pb_*) rm -rf "$D/vm2"; cp -r "$PADVM_DIR" "$D/vm2"; cp "$f" "$D/vm2/pad_settings.cfg"; export PADVM_DIR=$D/vm2 ;;
     spooky_rm) mkdir -p "$D/set/RickAndMorty/config"; cp "$f" "$D/set/RickAndMorty/config/pad_settings.cfg"
                chmod -R a+rwX "$D/set"; export SPK_GAME_SETTINGS=$D/set ;;
 esac
 boot; some restart
+case $NAME in dp_*)     # a game: the menus and the clips of play
+    k() { (cd "$T" && python3 sw.py "$@") >/dev/null 2>&1; }
+    k credit1; sleep 1; k startButton; sleep 3; k startButton; for i in $(seq 1 5); do shot "game_$i"; sleep 2; done
+    k shooterLane down; sleep 2; k launchButton; sleep 1; k shooterLane up
+    for i in 6 7 8; do k spinner; k leftJet; shot "game_$i"; sleep 2; done ;;
+esac
 grep -a -i -E "error|SCRIPT" "$D/game1.log" | head -5
 say "PROOF DONE"

@@ -32,6 +32,7 @@ GAMES = {
     "spooky_scooby": ("spooky", "scooby_doo", None, r"/video/(attract|main|ui|character|creeper/attract|high|title|base)", r"_extracted_assets/audio/.*(main|theme|music)"),
     "pb_abba": ("pb", "abba-1.41", r"media/pics/(?!service)", r"media/Animations/", r"\.ogg$"),
     "pb_alien": ("pb", "alien-4.1", r"media/(pics|Animations|UIAssets/(Dashboard|OOM_Timer))/(?!service)", r"Animations/(OutofMode|[aA])", r"(?i)(main|theme|music).*\.ogg$"),
+    "dp_tbl": ("dp", "big_lebowski-1.15", r"/sequences/", r"/sequences/", r"\.(wav|ogg)$"),
     "spooky_beetlejuice": ("spooky", "beetlejuice", r"/textures/", r"/video/attract/", r"_extracted_assets/audio/.*(main|theme|music)"),
 }
 IMG, VID, SND = (".png", ".webp", ".jpg", ".jpeg", ".tga"), (".ogv", ".mp4", ".mov", ".webm", ".cdmd"), (".wav", ".ogg", ".mp3")
@@ -78,11 +79,19 @@ def one(projects, out, name):
         ed = [r for r in got if "_EDITABLE" in r or "_extracted" in r]      # what the tabs list
         return (ed or got)[:most]
     pics, clips, songs = pick(pic_re, IMG, 700), pick(clip_re, VID, 60), pick(song_re, SND, 1)
+    if key == "dp":             # a still is a .cdmd of one frame
+        from pinball_decryptor.plugins.dp import cdmd
+        still = {r: cdmd.cdmd_video_info(os.path.join(project, r)) for r in rels if r.endswith(".cdmd") and "/sequences/" in r}
+        pics, clips = [r for r, v in still.items() if not v], [r for r, v in still.items() if v and v[2] > 2]
     images = {}
     for i, r in enumerate(pics):
         dst = os.path.join(art, "p%03d.png" % i)
         try:
-            winter(os.path.join(project, r), dst)
+            src = os.path.join(project, r)
+            if key == "dp":
+                cdmd.cdmd_to_png(src, dst, dmd=False)
+                src = dst
+            winter(src, dst)
             images[r] = dst
         except Exception as e:      # noqa: BLE001 - a picture Pillow cannot read is left out
             print("left out", r, e)

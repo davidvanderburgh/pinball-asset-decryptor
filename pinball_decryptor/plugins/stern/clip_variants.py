@@ -543,7 +543,9 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
                 raise VariantError("%s: %s %d (%s) is not there any more"
                                    % (rel, what, k, src))
             out = os.path.join(out_dir, "%s__%s%d%s" % (_safe(rel), tag, k, ext))
-            target = VS.VideoSlot(rel_path="%s#%s%d" % (rel, tag, k), abs_path=out, ext=ext, info=info,
+            # a format of a game's own (.cdmd) is made to the measure of the file at abs_path: the game's (PAD-2497)
+            own = VS.backend_for(pristine) is not None
+            target = VS.VideoSlot(rel_path="%s#%s%d" % (rel, tag, k), abs_path=pristine if own else out, ext=ext, info=info,
                                   size=os.path.getsize(pristine), probed=True)
             if seconds:
                 target = VS._with_length(target, seconds)
@@ -569,7 +571,7 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
                 continue
             ok, detail = VS.stage_replacement(
                 target, src, trim_to_length=trim, no_conversion=copy, cancel_cb=cancel,
-                match_bitrate=rate, best_quality=best, **fill, **({"sharpen": want} if want else {}),
+                match_bitrate=rate, best_quality=best, **({"out": out} if own else {}), **fill, **({"sharpen": want} if want else {}),
                 **({"colour": colour} if colour is not None else {}))
             if not ok:
                 cache.drop(key)

@@ -1,4 +1,8 @@
-/* s3speed.c - GAME SPEED and a TRUE PAUSE for a Spike 3 game (PAD-2151).
+/* padspeed.c - GAME SPEED and a TRUE PAUSE for a game on a rig (PAD-2151, PAD-2376).
+ *
+ * One source, two builds: aarch64 as s3speed.so for the Spike 3 rig (s3build.sh), x86-64 as
+ * padspeed_x86_64.so (build.sh here) for the replays on the PC's own processor: Jersey Jack, Spooky,
+ * Barrels of Fun, Pinball Brothers, American Pinball and Dutch Pinball. Written for Spike 3 first:
  *
  * Spike 2's hwshim.c runs the game's clock k times the wall's (PAD-484) and
  * stops it while the game is frozen (PAD-204); a machine's game replayed on
@@ -25,8 +29,8 @@
  * poll, ppoll, select, pselect, pthread_cond_timedwait, syscall. libusb's
  * timerfd_settime is its own transfer timeouts, not the game's time.
  *
- * THE CONTROL BLOCK is a small file the host maps (PAD_S3_SPEED, bound at
- * /run/padspeed by s3run.sh; s3speed.py reads and writes it):
+ * THE CONTROL BLOCK is a small file the host maps (PAD_SPEED on the PC's rigs; PAD_S3_SPEED,
+ * bound at /run/padspeed by s3run.sh, on Spike 3; replayclock.py reads and writes it):
  *
  *     0  u32  magic "S3SP"
  *     4  u32  speed asked for, x1000 (0 = 1x)          host -> game
@@ -39,6 +43,15 @@
  * NOTHING CHANGES UNTIL A SPEED OTHER THAN 1 OR A PAUSE IS ASKED FOR: w_on
  * stays 0 and every interposer takes exactly the path it took before.
  *
+ * WHICH PROCESS. A launch line hands its preload to everything it starts. PAD_SPEED_EXE names
+ * the game (part of its program's path or of its command line, several with |): any other process
+ * keeps real time. Unset, every process it is preloaded into runs on the game's clock.
+ *
+ * CALLS THE PRELOAD NEVER SEES. A Sentinel envelope (Jersey Jack) looks some of the program's
+ * imports up itself, straight in libc, and hides their names: GNR's millisecond loop slept and
+ * read the time that way and ran at 1x whatever was asked. PAD_SPEED_GOT=1 has got_poll() below
+ * point those slots of the program's own call table here too (PAD-2376).
+ *
  * WHAT STAYS ON THE WALL CLOCK: the GL bridge's ring waits (glbridge.c's weak
  * pad_real_sleep_us) and s3vid.c's wait on the host's decoder (pad_real_us),
  * both waits on the HOST rather than the game.
@@ -50,6 +63,7 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <link.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -58,6 +72,8 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+int sched_yield(void);
+
 extern int *__errno_location(void);
 extern int prctl(int, unsigned long, unsigned long, unsigned long, unsigned long);
 
@@ -65,21 +81,41 @@ struct shim_ts { long s, ns; };
 struct shim_tv { long s, us; };
 struct shim_its { struct shim_ts iv, val; };
 
-/* aarch64's numbers (asm-generic) */
-#define NR_FUTEX         98
-#define NR_NANOSLEEP     101
-#define NR_CLOCK_GETTIME 113
-#define NR_GETTIMEOFDAY  169
+#if defined(__x86_64__)
+#define NR_FUTEX           202
+#define NR_NANOSLEEP       35
+#define NR_CLOCK_GETTIME   228
+#define NR_CLOCK_NANOSLEEP 230
+#define NR_GETTIMEOFDAY    96
+/* The games' own systems are older than the one this is built on: ask for symbols they have. */
+__asm__(".symver dlsym,dlsym@GLIBC_2.2.5");
+__asm__(".symver dlvsym,dlvsym@GLIBC_2.2.5");
+__asm__(".symver memcpy,memcpy@GLIBC_2.2.5");
+extern void *dlvsym(void *, const char *, const char *);
+/* x86-64's libc has two of each of these; dlsym may hand back the old one, whose objects are laid out otherwise */
+#define NEXT_V(name, ver) ({ void *p_ = dlvsym(RTLD_NEXT, name, ver); p_ ? p_ : dlsym(RTLD_NEXT, name); })
+#elif defined(__aarch64__)
+/* asm-generic's */
+#define NR_FUTEX           98
+#define NR_NANOSLEEP       101
+#define NR_CLOCK_GETTIME   113
+#define NR_CLOCK_NANOSLEEP 115
+#define NR_GETTIMEOFDAY    169
+#define NEXT_V(name, ver)  dlsym(RTLD_NEXT, name)
+#else
+#error "padspeed.c: x86-64 or aarch64"
+#endif
 
 /* ---- PAD_S3_SPEED_LOG=1: what the game times with, on its stderr ------- */
 static int dbg_on = -1;
+static int skip_me;                        /* not the game: no block, no log */
 static void dbg(const char *fmt, ...)
 {
     char b[256];
     va_list ap;
     int n;
     if (dbg_on < 0) { const char *e = getenv("PAD_S3_SPEED_LOG"); dbg_on = e && *e == '1'; }
-    if (!dbg_on) return;
+    if (!dbg_on || skip_me) return;
     va_start(ap, fmt);
     n = vsnprintf(b, sizeof b - 1, fmt, ap);
     va_end(ap);
@@ -102,7 +138,7 @@ static void dbg_wait(const char *what, long long us)
     if (us < 900000 || !dbg_on) return;
     for (i = 0; i < 24 && seen[i]; i++) if (seen[i] == us) return;
     if (i < 24) seen[i] = us;
-    dbg("[s3speed] a %s of %lld us", what, us);
+    dbg("[padspeed] a %s of %lld us", what, us);
 }
 
 /* ---- the control block ------------------------------------------------- */
@@ -117,15 +153,44 @@ struct s3sp { uint32_t magic, req, now, paused_ms; };
 static volatile struct s3sp *blk;
 static volatile int blk_tried;
 
+/* Is this process the game? One of `names` (a|b) in its program's path or its command line. */
+static int is_game(const char *names)
+{
+    char b[4096];
+    int n = readlink("/proc/self/exe", b, 1024), fd, i, got;
+    if (n < 0) n = 0;
+    b[n++] = 0;
+    fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        got = read(fd, b + n, sizeof b - 1 - n);
+        close(fd);
+        for (i = 0; i < got; i++) if (!b[n + i]) b[n + i] = ' ';
+        if (got > 0) n += got;
+    }
+    b[n] = 0;
+    while (*names) {
+        const char *e = names;
+        size_t len;
+        while (*e && *e != '|') e++;
+        len = e - names;
+        for (i = 0; len && i + (int)len <= n; i++) if (!memcmp(b + i, names, len)) return 1;
+        names = *e ? e + 1 : e;
+    }
+    return 0;
+}
+
 static void blk_open(void)
 {
-    const char *p;
+    const char *p, *g;
     int fd;
     void *m;
     if (blk_tried) return;
     blk_tried = 1;
-    p = getenv("PAD_S3_SPEED");
+    p = getenv("PAD_SPEED");
+    if (!p || !*p) p = getenv("PAD_S3_SPEED");
     if (!p || !*p) return;
+    g = getenv("PAD_SPEED_EXE");
+    if (g && *g && !is_game(g)) { skip_me = 1; return; }
     fd = open(p, O_RDWR | O_CLOEXEC);
     if (fd < 0) return;
     m = mmap(0, sizeof(struct s3sp), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
@@ -195,29 +260,55 @@ static volatile unsigned w_seen = 1000;    /* the request last acted on */
 
 static void wt_rearm(unsigned was, unsigned now);
 
-static long long warp_off(long long P)
-{
-    unsigned s, k;
-    long long pa, d0;
-    do {
-        s = w_seq;
-        __sync_synchronize();
-        pa = w_pa; d0 = w_d0; k = w_k;
-        __sync_synchronize();
-    } while ((s & 1u) || s != w_seq);
-    return d0 + ((long long)k - 1000LL) * (P - pa) / 1000LL;
-}
-
 static long long warp_P(void)
 {
     return real_clk_us(1) - (long long)pause_total_ms() * 1000LL;
 }
 
+/* The game's MONOTONIC. It never steps back, not by a microsecond: a Godot game
+ * whose frame came out shorter than nothing wrapped its physics timer and never
+ * ticked again (PAD-2376). So the reading is taken inside the sequence, one
+ * older than a change counts as the change, and the +1 covers the nanoseconds
+ * the real clock gave before the warp was on. */
+static long long warp_mono(void)
+{
+    unsigned s, k;
+    long long P, pa, d0;
+    do {
+        s = w_seq;
+        __sync_synchronize();
+        P = warp_P();
+        pa = w_pa; d0 = w_d0; k = w_k;
+        __sync_synchronize();
+    } while ((s & 1u) || s != w_seq);
+    if (P < pa) P = pa;
+    return P + d0 + ((long long)k - 1000LL) * (P - pa) / 1000LL + 1;
+}
+
+/* How far another clock is ahead of MONOTONIC, measured once and kept: two
+ * clocks read one after the other would jitter against each other, and in a
+ * hold that is a clock going back. MONOTONIC is read first, so what the game
+ * was told before is never ahead of what it is told now. */
+static long long clk_ahead(int clk)
+{
+    static long long ahead[12];
+    static volatile int known[12];     /* 1 while it is measured, 2 once it stands */
+    if (known[clk] != 2) {
+        if (__sync_bool_compare_and_swap(&known[clk], 0, 1)) {
+            long long m = real_clk_us(1);
+            ahead[clk] = real_clk_us(clk) - m + 1;
+            __sync_synchronize();
+            known[clk] = 2;
+        } else {
+            while (known[clk] != 2) sched_yield();
+        }
+    }
+    return ahead[clk];
+}
+
 static long long game_clk_us(int clk)
 {
-    long long P = warp_P();
-    if (clk == 1) return P + warp_off(P);
-    return real_clk_us(clk) - (long long)pause_total_ms() * 1000LL + warp_off(P);
+    return clk == 1 ? warp_mono() : warp_mono() + clk_ahead(clk);
 }
 
 static unsigned speed_clamp(unsigned k)
@@ -229,27 +320,37 @@ static unsigned speed_clamp(unsigned k)
     return k;
 }
 
+static void got_poll(void);
+
 /* A new speed (or the first pause), taken up by whichever thread notices it
  * first. Cheap when nothing changed: two reads of the shared block. */
 static void warp_poll(void)
 {
     unsigned raw = speed_req_x1000(), req = speed_clamp(raw);
+    got_poll();
     /* On from the first request, even of 1x: a wait the game began before the
      * warp was on is the kernel's, on the real clock, and a hold cannot stop it
      * (the game's 10 s dispatch wait ran out in the first pause that way). */
-    if (!w_on && (raw || pause_total_ms())) w_on = 1;
+    if (!w_on && (raw || pause_total_ms())) {
+        w_on = 1;
+        /* the answer a feeder waits for (replayclock.py's answered()): on the clock, at 1x so far */
+        if (blk && !blk->now) blk->now = w_k;
+    }
     if (req == w_seen) return;
     if (__sync_lock_test_and_set(&w_lock, 1)) return;
     if (req != w_seen) {
-        long long P = warp_P(), d = warp_off(P);
+        long long P, d;
         unsigned was = w_k;
         w_seq++;
         __sync_synchronize();
+        P = warp_P();
+        if (P < w_pa) P = w_pa;
+        d = w_d0 + ((long long)was - 1000LL) * (P - w_pa) / 1000LL;
         w_pa = P; w_d0 = d; w_k = req;
         __sync_synchronize();
         w_seq++;
         w_seen = req;
-        dbg("[s3speed] speed %u -> %u (x1000)", was, req);
+        dbg("[padspeed] speed %u -> %u (x1000)", was, req);
         if (req != 1000) w_on = 1;
         wt_rearm(was, req);
         if (blk) blk->now = req ? req : S3SP_HOLD;
@@ -351,7 +452,7 @@ int shim_clock_gettime(int clk, struct shim_ts *t) __asm__("clock_gettime");
 int shim_clock_gettime(int clk, struct shim_ts *t)
 {
     real_time_init();
-    if (dbg_first(500 + (clk & 63))) dbg("[s3speed] clock %d first read (from %p)", clk, __builtin_return_address(0));
+    if (dbg_first(500 + (clk & 63))) dbg("[padspeed] clock %d first read (from %p)", clk, __builtin_return_address(0));
     warp_poll();
     if (w_on && t && pause_clock(clk)) {
         us_ts(game_clk_us(clk), t);
@@ -403,7 +504,7 @@ int shim_cond_timedwait(void *c, void *m, const struct shim_ts *t)
     long long dl, left;
     int clk, r;
     struct shim_ts k;
-    if (!real) real = dlsym(RTLD_NEXT, "pthread_cond_timedwait");
+    if (!real) real = NEXT_V("pthread_cond_timedwait", "GLIBC_2.3.2");
     warp_poll();
     if (!t) return real(c, m, t);
     dl = ts_us(t);
@@ -571,6 +672,100 @@ int shim_ppoll(void *fds, unsigned long nfds, const struct shim_ts *ts,
     return real_ppoll(fds, nfds, &k, mask);
 }
 
+/* ---- PAD-2376: the waits of the x86-64 games (mono, Godot, Python, Go, Allegro), glibc 2.30's
+ * clock-named ones too ----------------------------------------------------- */
+static int next_dl(int clk, long long dl, struct shim_ts *k)
+{
+    us_ts(real_clk_us(clk) + warp_budget(dl - game_clk_us(clk)), k);
+    return 0;
+}
+
+int shim_cond_clockwait(void *c, void *m, int clk, const struct shim_ts *t) __asm__("pthread_cond_clockwait");
+int shim_cond_clockwait(void *c, void *m, int clk, const struct shim_ts *t)
+{
+    static int (*real)(void *, void *, int, const struct shim_ts *);
+    struct shim_ts k;
+    long long dl;
+    int r;
+    if (!real) real = dlsym(RTLD_NEXT, "pthread_cond_clockwait");
+    if (!real) return shim_cond_timedwait(c, m, t);
+    warp_poll();
+    if (!t) return real(c, m, clk, t);
+    dl = ts_us(t);
+    if (!w_on) {
+        r = real(c, m, clk, t);
+        warp_poll();
+        if (r != 110 || !w_on || game_clk_us(clk) >= dl) return r;
+    }
+    for (;;) {
+        next_dl(clk, dl, &k);
+        r = real(c, m, clk, &k);
+        if (r != 110 || game_clk_us(clk) >= dl) return r;
+    }
+}
+
+static int sem_wait_on(void *s, int clk, const struct shim_ts *t, int clocked)
+{
+    static int (*real_t)(void *, const struct shim_ts *);
+    static int (*real_c)(void *, int, const struct shim_ts *);
+    struct shim_ts k;
+    long long dl = t ? ts_us(t) : 0;
+    int r;
+    if (!real_t) real_t = dlsym(RTLD_NEXT, "sem_timedwait");
+    if (!real_c) real_c = dlsym(RTLD_NEXT, "sem_clockwait");
+    warp_poll();
+    if (!w_on || !t) {
+        r = clocked && real_c ? real_c(s, clk, t) : real_t(s, t);
+        if (r == 0 || !t || *__errno_location() != 110) return r;
+        warp_poll();
+        if (!w_on || game_clk_us(clk) >= dl) { *__errno_location() = 110; return r; }
+    }
+    for (;;) {
+        next_dl(clk, dl, &k);
+        r = clocked && real_c ? real_c(s, clk, &k) : real_t(s, &k);
+        if (r == 0 || *__errno_location() != 110) return r;
+        if (game_clk_us(clk) >= dl) { *__errno_location() = 110; return r; }
+    }
+}
+
+int shim_sem_timedwait(void *s, const struct shim_ts *t) __asm__("sem_timedwait");
+int shim_sem_timedwait(void *s, const struct shim_ts *t)
+{
+    return sem_wait_on(s, 0, t, 0);
+}
+
+int shim_sem_clockwait(void *s, int clk, const struct shim_ts *t) __asm__("sem_clockwait");
+int shim_sem_clockwait(void *s, int clk, const struct shim_ts *t)
+{
+    return sem_wait_on(s, clk, t, 1);
+}
+
+/* epoll's whole milliseconds: at speed a wait rounds up, never to a busy 0 */
+static int epoll_ms(int ms)
+{
+    long long b;
+    warp_poll();
+    if (!w_on || ms <= 0) return ms;
+    b = (warp_budget((long long)ms * 1000LL) + 999) / 1000;
+    return b < 1 ? 1 : (int)b;
+}
+
+int shim_epoll_wait(int fd, void *ev, int n, int ms) __asm__("epoll_wait");
+int shim_epoll_wait(int fd, void *ev, int n, int ms)
+{
+    static int (*real)(int, void *, int, int);
+    if (!real) real = dlsym(RTLD_NEXT, "epoll_wait");
+    return real(fd, ev, n, epoll_ms(ms));
+}
+
+int shim_epoll_pwait(int fd, void *ev, int n, int ms, const void *mask) __asm__("epoll_pwait");
+int shim_epoll_pwait(int fd, void *ev, int n, int ms, const void *mask)
+{
+    static int (*real)(int, void *, int, int, const void *);
+    if (!real) real = dlsym(RTLD_NEXT, "epoll_pwait");
+    return real(fd, ev, n, epoll_ms(ms), mask);
+}
+
 /* syscall(): glib's and libstdc++'s futex waits pass their timeouts straight
  * to the kernel. On aarch64 Linux a variadic call passes its arguments in
  * x0..x7 as a fixed one does, so forwarding seven longs is exact. */
@@ -580,7 +775,7 @@ long shim_syscall(long n, long a, long b, long c, long d, long e, long f, long g
 {
     static long (*real)(long, ...);
     if (!real) real = dlsym(RTLD_NEXT, "syscall");
-    if (dbg_first((int)n)) dbg("[s3speed] syscall %ld first (from %p)", n, __builtin_return_address(0));
+    if (dbg_first((int)n)) dbg("[padspeed] syscall %ld first (from %p)", n, __builtin_return_address(0));
     if (w_on) {
         if (n == NR_FUTEX && d) {
             int cmd = (int)b & ~(128 | 256);   /* PRIVATE, CLOCK_REALTIME */
@@ -602,6 +797,12 @@ long shim_syscall(long n, long a, long b, long c, long d, long e, long f, long g
             return shim_gettimeofday((struct shim_tv *)a, (void *)b);
         if (n == NR_NANOSLEEP)
             return shim_nanosleep((const struct shim_ts *)a, (struct shim_ts *)b);
+        if (n == NR_CLOCK_NANOSLEEP) {
+            int r = shim_clock_nanosleep((int)a, (int)b, (const struct shim_ts *)c, (struct shim_ts *)d);
+            if (!r) return 0;
+            *__errno_location() = r;
+            return -1;
+        }
     }
     return real(n, a, b, c, d, e, f, g);
 }
@@ -615,8 +816,8 @@ static int (*real_tget)(void *, struct shim_its *);
 
 static void wt_init(void)
 {
-    if (!real_tset) real_tset = dlsym(RTLD_NEXT, "timer_settime");
-    if (!real_tget) real_tget = dlsym(RTLD_NEXT, "timer_gettime");
+    if (!real_tset) real_tset = NEXT_V("timer_settime", "GLIBC_2.3.3");
+    if (!real_tget) real_tget = NEXT_V("timer_gettime", "GLIBC_2.3.3");
 }
 
 static int wt_find(void *id, int make)
@@ -652,9 +853,9 @@ int shim_timer_create(int clk, void *sev, void **id)
 {
     static int (*real)(int, void *, void **);
     int r, i;
-    if (!real) real = dlsym(RTLD_NEXT, "timer_create");
+    if (!real) real = NEXT_V("timer_create", "GLIBC_2.3.3");
     r = real(clk, sev, id);
-    dbg("[s3speed] timer_create clk %d notify %d signo %d -> %p (from %p)", clk,
+    dbg("[padspeed] timer_create clk %d notify %d signo %d -> %p (from %p)", clk,
         sev ? ((int *)sev)[3] : -1, sev ? ((int *)sev)[2] : -1, id ? *id : 0, __builtin_return_address(0));
     if (r == 0 && id && (i = wt_find(*id, 1)) >= 0) wt[i].clk = clk;
     return r;
@@ -665,7 +866,7 @@ int shim_timer_delete(void *id)
 {
     static int (*real)(void *);
     int i;
-    if (!real) real = dlsym(RTLD_NEXT, "timer_delete");
+    if (!real) real = NEXT_V("timer_delete", "GLIBC_2.3.3");
     if ((i = wt_find(id, 0)) >= 0) wt[i].id = 0;
     return real(id);
 }
@@ -682,7 +883,7 @@ int shim_timer_settime(void *id, int flags, const struct shim_its *nv,
     i = wt_find(id, 1);
     clk = i >= 0 ? wt[i].clk : 1;
     if (nv && (ts_us(&nv->val) >= 900000 || ts_us(&nv->iv) >= 900000) && dbg_first(400 + (i & 63)))
-        dbg("[s3speed] timer %p set: flags %d, %lld us, every %lld us, at %ux (from %p)", id, flags,
+        dbg("[padspeed] timer %p set: flags %d, %lld us, every %lld us, at %ux (from %p)", id, flags,
             ts_us(&nv->val), ts_us(&nv->iv), w_k, __builtin_return_address(0));
     if (i >= 0 && nv) {
         wt[i].g_iv = ts_us(&nv->iv);
@@ -762,7 +963,7 @@ static void wt_rearm(unsigned was, unsigned now)
             wt[i].g_left = ts_us(&cur.val) * (long long)was / 1000LL;
             if (wt[i].g_left < 1) wt[i].g_left = 1;
             wt[i].held = 1;
-            dbg("[s3speed] hold: timer %p put by, %lld us left", wt[i].id, wt[i].g_left);
+            dbg("[padspeed] hold: timer %p put by, %lld us left", wt[i].id, wt[i].g_left);
             memset(&k, 0, sizeof k);
             real_tset(wt[i].id, 0, &k, 0);
             continue;
@@ -781,7 +982,68 @@ void shim_exit(int code)
 {
     static void (*real)(int);
     if (!real) real = dlsym(RTLD_NEXT, "exit");
-    dbg("[s3speed] exit(%d) from %p", code, __builtin_return_address(0));
+    dbg("[padspeed] exit(%d) from %p", code, __builtin_return_address(0));
     real(code);
     for (;;) ;
+}
+
+/* ---- PAD_SPEED_GOT=1: the program's hidden imports ---------------------- */
+int shim_ppoll(void *, unsigned long, const struct shim_ts *, const void *);
+static const struct { const char *name; void *ours; } GOT_FN[] = {
+    { "clock_gettime", shim_clock_gettime }, { "gettimeofday", shim_gettimeofday }, { "time", shim_time },
+    { "nanosleep", shim_nanosleep }, { "clock_nanosleep", shim_clock_nanosleep }, { "sleep", shim_sleep },
+    { "usleep", shim_usleep }, { "select", shim_select }, { "poll", shim_poll }, { "ppoll", shim_ppoll },
+    { "pthread_cond_timedwait", shim_cond_timedwait }, { "pthread_cond_clockwait", shim_cond_clockwait },
+    { "sem_timedwait", shim_sem_timedwait }, { "sem_clockwait", shim_sem_clockwait },
+    { "epoll_wait", shim_epoll_wait }, { "epoll_pwait", shim_epoll_pwait },
+};
+#define GOT_N ((int)(sizeof GOT_FN / sizeof GOT_FN[0]))
+
+/* The program's call table: DT_PLTGOT and what follows. The envelope's relocations name only the slots it did
+ * not hide (GNR: 199 of 776). A JJP game has megabytes of data behind it, so a fixed length stays inside. */
+#define GOT_SLOTS 2048
+static uintptr_t *got_table(void)
+{
+    const struct link_map *m = _r_debug.r_map;      /* the program itself comes first */
+    const ElfW(Dyn) *d;
+    if (!m || !m->l_ld) return 0;
+    for (d = m->l_ld; d->d_tag != DT_NULL; d++)
+        if (d->d_tag == DT_PLTGOT)
+            return (uintptr_t *)(d->d_un.d_ptr < m->l_addr ? d->d_un.d_ptr + m->l_addr : d->d_un.d_ptr);
+    return 0;
+}
+
+/* Once a second, from whatever the program's libraries wait on: the envelope fills the table in its own time. */
+static void got_poll(void)
+{
+    static int want = -1;
+    static volatile int busy;
+    static volatile long long next;
+    static uintptr_t *got;
+    static void *libc_fn[GOT_N];
+    long long now;
+    int i, k;
+    if (!want) return;
+    now = real_clk_us(1);
+    if (now < next || __sync_lock_test_and_set(&busy, 1)) return;
+    next = now + 1000000;
+    if (want < 0) {
+        const char *e = getenv("PAD_SPEED_GOT");
+        if (!(e && *e == '1' && blk && (got = got_table()))) want = 0;
+        else {
+            for (i = 0; i < GOT_N; i++) libc_fn[i] = dlsym(RTLD_NEXT, GOT_FN[i].name);
+            want = 1;
+        }
+    }
+    if (want) for (k = 0; k < GOT_SLOTS; k++) {
+        void *v = *(void *volatile *)&got[k];
+        for (i = 0; v && i < GOT_N; i++) {
+            if (v != libc_fn[i]) continue;
+            mprotect((void *)((uintptr_t)&got[k] & ~(uintptr_t)4095), 4096, PROT_READ | PROT_WRITE | PROT_EXEC);
+            if (__sync_bool_compare_and_swap((void **)&got[k], v, GOT_FN[i].ours))
+                dbg("[padspeed] a hidden %s of the program's runs on the game's clock", GOT_FN[i].name);
+            break;
+        }
+    }
+    __sync_lock_release(&busy);
 }

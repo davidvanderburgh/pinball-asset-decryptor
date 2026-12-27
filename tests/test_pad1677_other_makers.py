@@ -168,13 +168,13 @@ def test_pb_title_lines(title, want):
 def test_pb_rig_preloads_both_programs():
     sh = open(os.path.join(REPO, "tools", "pbio_emu", "run_game.sh"), encoding="utf-8").read()
     assert "${VM_PIN}exec ./pinprog" in sh
-    assert "LD_PRELOAD=${VM_VID}/usr/lib/pbioshim.so" in sh
+    assert "LD_PRELOAD=$CLOCK_PRE${VM_VID}/usr/lib/pbioshim.so" in sh
 
 
 def test_rig_preloads_the_runtime_in_front():
     """run_game.sh puts the runtime first (it wraps dlsym, so it must see the game's GL lookups first)."""
     sh = open(os.path.join(REPO, "tools", "bof_emu", "run_game.sh"), encoding="utf-8").read()
-    assert 'LD_PRELOAD="$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so"' in sh
+    assert 'LD_PRELOAD="$CLOCK_PRE$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so"' in sh
     assert "PADVM_DIR=$BOF_RIG/vm" in sh
 
 
@@ -210,7 +210,7 @@ def test_python_runtime_compiles():
 
 def test_dp_rig_runs_the_door_in_front():
     sh = open(os.path.join(REPO, "tools", "dp_emu", "run_game.sh"), encoding="utf-8").read()
-    assert 'LD_PRELOAD="$VM_PRE$DP_SHIM"' in sh and "PADVM_DIR=$DP_RIG/vm" in sh
+    assert 'LD_PRELOAD="$CLOCK_PRE$VM_PRE$DP_SHIM"' in sh and "PADVM_DIR=$DP_RIG/vm" in sh
 
 
 def test_ap_lines_resolve_in_the_game():

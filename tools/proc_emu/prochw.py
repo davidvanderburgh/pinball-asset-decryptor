@@ -287,6 +287,14 @@ class Parser:
         return pp.words_to_bytes(reply)
 
 
+def replay_clock(block):
+    """The clock a replay's game runs on (PAD-2376): the real seconds, times the speed in effect in the replay's
+    control block (tools/replay), standing still while it is held. Without a block yet it is the real clock."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "replay"))
+    import replayclock
+    return replayclock.seconds(block)
+
+
 class Fpga:
     def __init__(self, chip="p3roc", machine=None, closed=(), clock=time.monotonic,
                  dmd_fps=60.0):
@@ -511,6 +519,8 @@ class Fpga:
                 self.eject_ball()
             elif num == self.ball_model.get("launch"):
                 self.after(0.1, self.plunge)
+        elif pulse and self.ball_model and self.replaying and num == self.ball_model["eject"]:
+            self.counts["ejects"] += 1          # the record moves the ball; its feeder waits for this (PAD-2376)
 
     # ---- the ball model
     def trough_balls(self):
@@ -740,7 +750,8 @@ class InProcessLink:
 
 # ------------------------------------------------------------------- daemon
 class Daemon:
-    def __init__(self, root, fpga, log, bridge=None):
+    def __init__(self, root, fpga, log, bridge=None, replay=False):
+        self.replay = replay    # the board is on a replay's clock, not the PC's (PAD-2376)
         self.root = root
         self.bridge = bridge    # a table's folder (PAD-954), or None
         self.bridge_seq = 0
@@ -750,6 +761,7 @@ class Daemon:
         self.logf = log
         self.hosts = {}         # sock -> Parser
         self.host = None        # the connection events go to (the newest)
+        self.unread, self.queued = False, 0      # a replayed change the game may not have read (host_read)
         self.ctls = {}          # sock -> partial line
         self.running = True
 
@@ -796,7 +808,16 @@ class Daemon:
                     num = int(n)
                     f.set_switch(num, v not in ("0", "off"))
                     out.append("%d %s" % (num, "closed" if f.closed[num] else "open"))
+                self.flush_events()
+                self.unread, self.queued = self.host is not None, 0
                 return "ok " + ", ".join(out)
+            if cmd == "ejects" and f.ball_model:
+                # the count, the trough's switches, the shooter lane's
+                return "ok %d %s %d" % (f.counts["ejects"], ",".join(str(n) for n in f.machine.trough()),
+                                        f.ball_model["shooter"])
+            if cmd == "read":
+                # whether the game has read the last rsw off its board yet (PAD-2376)
+                return json.dumps({"read": self.host_read()})
             if cmd in ("sw", "closed") and len(args) == 2:
                 num = f.machine.resolve(args[0])
                 on = args[1] in ("1", "on", "true", "closed", "active")
@@ -861,7 +882,9 @@ class Daemon:
         while self.running:
             deadline = self.fpga.next_deadline()
             cap = BRIDGE_POLL_S if self.fpga.bridged else 0.05
-            timeout = cap if deadline is None else max(0.0, min(cap, deadline - time.monotonic()))
+            timeout = cap if deadline is None else max(0.0, min(cap, deadline - self.fpga.clock()))
+            if self.replay:            # its clock may run faster than this wait: look again well before
+                timeout = max(0.002, timeout / 4)
             socks = [fpga_srv, ctl_srv] + list(self.hosts) + list(self.ctls)
             r, _, _ = select.select(socks, [], [], timeout)
             for s in r:
@@ -957,6 +980,17 @@ class Daemon:
         except OSError:
             self.drop_host(self.host)
 
+    def host_read(self):
+        """Whether the game has read what it was last sent: its side of the socket was empty, or shorter than at
+        the last look (a reader takes all there is)."""
+        if self.unread and self.host is not None:
+            import fcntl
+            import termios
+            n = struct.unpack("i", fcntl.ioctl(self.host, termios.TIOCOUTQ, b"\0" * 4))[0]
+            self.unread = bool(n) and n >= self.queued
+            self.queued = n if self.unread else 0
+        return not (self.unread and self.host is not None)
+
     def on_ctl_sock(self, s):
         try:
             data = s.recv(4096)
@@ -991,6 +1025,7 @@ def main():
     ap.add_argument("--active", default="", help="more switches active at start")
     ap.add_argument("--closed", default="", help="switches whose contacts start closed")
     ap.add_argument("--dmd-fps", type=float, default=60.0)
+    ap.add_argument("--clock-block", help="a replay's control block: the board keeps the game's time, not the PC's")
     ap.add_argument("--bridge", help="a Visual Pinball table's folder (vpxhw.state, vpxsw.input)")
     a = ap.parse_args()
     os.makedirs(a.dir, exist_ok=True)
@@ -998,9 +1033,9 @@ def main():
     active = [machine.resolve(w) for w in parse_list(a.active)]
     closed = [machine.resolve(w) for w in parse_list(a.closed)]
     fpga = Fpga(a.chip, machine, machine.initial_closed(a.balls, active, closed),
-                dmd_fps=a.dmd_fps)
+                dmd_fps=a.dmd_fps, clock=replay_clock(a.clock_block) if a.clock_block else time.monotonic)
     with open(os.path.join(a.dir, "prochw.log"), "a") as log:
-        Daemon(a.dir, fpga, log, a.bridge).run()
+        Daemon(a.dir, fpga, log, a.bridge, bool(a.clock_block)).run()
 
 
 if __name__ == "__main__":

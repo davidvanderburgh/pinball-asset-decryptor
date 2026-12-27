@@ -373,8 +373,12 @@ def test_replay_mode_takes_switches_from_the_record_alone(monkeypatch, tmp_path)
     assert d.on_ctl("rsw 66 1 67 1") == "ok 66 closed, 67 closed"       # one moment's changes together
     assert d.on_ctl("rsw 66 0 67 0") == "ok 66 open, 67 open"
     trough = f.trough_balls()
+    count = int(d.on_ctl("ejects").split()[1])
     p.driver_pulse(40, 20)
     p.flush()
+    ok, n, optos, lane = d.on_ctl("ejects").split()         # PAD-2376: the feeder waits for the game's own eject
+    assert (ok, int(n)) == ("ok", count + 1) and lane == "79"
+    assert optos == ",".join(str(s) for s in machine.trough())
     clock[0] += 0.6
     f.tick()
     assert f.trough_balls() == trough and f.closed[79]     # no ball model while replaying
@@ -420,3 +424,35 @@ def test_fakeftdi_exports_what_libpinproc_calls():
                "ftdi_read_data_set_chunksize", "ftdi_set_latency_timer", "ftdi_read_data",
                "ftdi_write_data", "ftdi_get_error_string"):
         assert fn in exported, fn
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the board's socket queue is Linux's")
+def test_the_board_knows_when_the_game_has_read_a_replayed_change(monkeypatch, tmp_path):
+    # PAD-2376: the feeder holds the next change until the game has read the last one.
+    import socket
+    machine = prochw.Machine(str(YAML))
+    f = prochw.Fpga("p3roc", machine, machine.initial_closed())
+    d = prochw.Daemon(str(tmp_path), f, open(tmp_path / "log", "w"))
+    p = attach(monkeypatch, f)
+    for n in (66, 67):
+        p.switch_update_rule(n, "closed_debounced", NOTIFY)
+    p.flush()
+    d.on_ctl("replay 1")
+    d.on_ctl("rstate 8,79")
+    assert json.loads(d.on_ctl("read")) == {"read": True}       # no game yet: nothing to wait for
+    d.host, game = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        d.flush_events()
+        game.setblocking(False)
+        try:
+            game.recv(65536)
+        except BlockingIOError:
+            pass
+        assert d.on_ctl("rsw 66 1 67 1") == "ok 66 closed, 67 closed"
+        assert json.loads(d.on_ctl("read")) == {"read": False}
+        assert json.loads(d.on_ctl("read")) == {"read": False}
+        assert game.recv(65536)
+        assert json.loads(d.on_ctl("read")) == {"read": True}
+    finally:
+        d.host.close()
+        game.close()

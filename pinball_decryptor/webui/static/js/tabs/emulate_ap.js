@@ -11,6 +11,7 @@ import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
 import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
+import { MachineReplay } from "./emulate_mreplay.js";
 
 export const css = true;
 
@@ -86,6 +87,7 @@ export default function EmulateAP() {
         <//>
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
         ${s.save_states ? html`<${SaveStates} ns="emulate_ap" s=${s} />` : null}
+        ${s.mreplay && s.rig_ok ? html`<${MachineReplay} s=${s} ns="emulate_ap" />` : null}
         <${GamepadCard} ns="emulate_ap" s=${s} />
       </div>
       <div class="stack emu-col">

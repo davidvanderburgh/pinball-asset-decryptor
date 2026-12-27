@@ -158,7 +158,10 @@ chown "$SPP_USER": "$SPP_RIG/rig.log"     # spprun.py writes it too
 # needs PyYAML, which PAD-Runtime's python lacks and AP's py3 env has.
 # --bridge: a Visual Pinball table's files in the rig folder (PAD-954,
 # tools/spike2_emu/vpx/spkbridge.py), as on the Warden board.
+# On a replay (PAD-2376) the board keeps the game's time.
+rm -f "$SPP_RIG/padspeed"
 PATH=$SPP_PY3/bin:$PATH PAD_SLOT=$SPP_SLOT bash "$SPP_PROC/hw.sh" --yaml "$SPP_RIG/game/$DIR/$YAML" \
+    $([ "${PAD_REPLAY_CLOCK:-0}" = 1 ] && echo "--clock-block $SPP_RIG/padspeed") \
     --bridge "$SPP_RIG" \
     >> "$SPP_RIG/rig.log" \
     || { echo "run_game.sh: the board did not come up" >&2; exit 3; }
@@ -205,6 +208,8 @@ mkdir -p /game     # the mount point only; nothing is ever written to it
 # Detached whole (setsid -f, stdin closed): a child of the wsl.exe that
 # started this dies with it (tools/bof_emu learned it).
 # shellcheck disable=SC2086
+. "$SPP_TOOLS/../../replay/clock.sh"       # PAD-2376: a replay's own clock
+replay_clock "$SPP_RIG" "python2.7|${UNITY:-python2.7}"
 NETNS=--net; [ -z "${PAD_BOX:-}" ] || NETNS=     # its container has one already (PAD-2523)
 setsid -f unshare $NETNS --mount --propagation private \
     env SPP_TOOLS="$SPP_TOOLS" SPP_RIG="$SPP_RIG" SPP_PY="$SPP_PY" SPP_USER="$SPP_USER" \
@@ -214,6 +219,7 @@ setsid -f unshare $NETNS --mount --propagation private \
         SPP_MACHINE_LAUNCH="${SPP_MACHINE_LAUNCH:-}" SPP_MSIM_FIFO="${SPP_MSIM_FIFO:-}" \
         SPP_MSIM_SHIM="${SPP_MSIM_SHIM:-}" SPP_MSIM_LIB="${SPP_MSIM_LIB:-}" \
         SPP_MENU_PY="${SPP_MENU_PY:-}" SPP_PADMODES_PORT="$SPP_PADMODES_PORT" \
+        CLOCK_SO="$CLOCK_SO" CLOCK_ENV="$CLOCK_ENV" \
     bash "$SPP_TOOLS/netns.sh" < /dev/null >> "$SPP_RIG/rig.log" 2>&1
 
 # Up = the game's run loop is going and attract has shown its first page:

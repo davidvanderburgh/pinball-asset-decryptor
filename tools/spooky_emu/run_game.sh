@@ -295,6 +295,8 @@ elif [ -n "${SPK_PAD_OVERLAY:-}" ] && [ -f "$SPK_PAD_OVERLAY/pad_modes.gd" ]; th
     chmod a+r "$UPTEST/override.cfg"
     echo "run_game.sh: Try it: $SPK_PAD_OVERLAY as uptest/pad, override.cfg loads pad_modes.gd"
 fi
+. "$SPK_TOOLS/../replay/clock.sh"
+[ "$ENGINE" = godot ] && replay_steps "$UPTEST/override.cfg"
 [ -f "$UPTEST/override.cfg" ] && grep -q 'pad_modes.gd' "$UPTEST/override.cfg"     && echo "run_game.sh: override.cfg adds PAD's mode runtime (pad/pad_modes.gd)"
 [ -n "$LAUNCH_PRE" ] && echo "run_game.sh: the launch line preloads $LAUNCH_PRE" && LAUNCH_PRE="$LAUNCH_PRE:"
 PADMODES_ENV=""
@@ -305,6 +307,9 @@ if [ -n "${SPK_PAD_OVERLAY:-}" ] && [ -f "$SPK_PAD_OVERLAY/watch.id" ]; then
     PADMODES_ENV="PAD_BLK_DIR=$SPK_RIG/blk"
 fi
 [ "${SPK_PADMODES_PORT:-0}" = 1 ] && PADMODES_ENV="$PADMODES_ENV PADMODES_PORT=/game/logs/padmodes_port.json"
+
+# PAD-2376: a machine game's replay runs the game on its own clock (speed, pause, jump)
+replay_clock "$SPK_RIG" "$(basename "${RUN%% *}")"
 
 cat > "$SPK_RIG/ns.sh" <<EOF
 hostname pad-rig-$SPK_SLOT
@@ -321,7 +326,7 @@ cd /game/code/uptest || exit 1
 exec runuser -u $SPK_USER -- env -i PATH=$SPK_RIG/bin:/usr/local/bin:/usr/bin:/bin \\
     HOME=$NV/home USER=$SPK_USER LANG=C.UTF-8 DISPLAY=$DISP $AUDIO_ENV \\
     SPK_MARK=$SPK_RIG LP_NUM_THREADS=${SPK_LP_THREADS:-4} $GL_ENV \\
-    SPK_WARDEN=$TTY LD_PRELOAD=$MENU_PRE$LAUNCH_PRE$SPK_RIG/spkshim.so $MENU_ENV $PADMODES_ENV $LIBS \\
+    SPK_WARDEN=$TTY LD_PRELOAD=$CLOCK_PRE$MENU_PRE$LAUNCH_PRE$SPK_RIG/spkshim.so $MENU_ENV $PADMODES_ENV $CLOCK_ENV $LIBS \\
     $RUN
 EOF
 # Detached whole (setsid -f, stdin closed): a child of runuser dies with the

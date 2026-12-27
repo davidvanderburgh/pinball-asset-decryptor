@@ -152,7 +152,7 @@ if [ "$(uname -s)" = Darwin ] && ! under_home "$APP"; then
         echo "[box] no rig at $T/spooky_emu" >&2; exit 1; }
     mkdir -p "$STAGE/tools/spike2_emu/docker" "$STAGE/pinball_decryptor/plugins/spooky" || exit 1
     # over the top, never rm -rf first: a live box has this folder mounted
-    cp -R "$T/spooky_emu" "$T/proc_emu" "$T/ap_emu" "$STAGE/tools"/ \
+    cp -R "$T/spooky_emu" "$T/proc_emu" "$T/ap_emu" "$T/replay" "$STAGE/tools"/ \
         && cp -R "$T/spike2_emu/pfweb.py" "$T/spike2_emu/pfpage" "$STAGE/tools/spike2_emu"/ \
         && cp "$T/blkwatch_core.py" "$STAGE/tools"/ \
         && cp "$T/spike2_emu/docker/boxctl.py" "$STAGE/tools/spike2_emu/docker"/ \

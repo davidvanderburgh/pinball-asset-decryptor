@@ -36,7 +36,8 @@ rm -f "$SPP_RIG/padmenu.restart"
 run_as() {      # <log> <cmd...>: as $SPP_USER, env built from scratch
     local log=$1 blk=; shift
     [ -f "$SPP_RIG/blk/watch.id" ] && blk=$SPP_RIG/blk      # PAD-2392: a watched Try it
-    runuser -u "$SPP_USER" -- env -i ${blk:+PAD_BLK_DIR="$blk"} \
+    # shellcheck disable=SC2086
+    runuser -u "$SPP_USER" -- env -i ${blk:+PAD_BLK_DIR="$blk"} ${CLOCK_SO:+LD_PRELOAD="$CLOCK_SO"} ${CLOCK_ENV:-} \
         PATH="$SPP_RIG/bin:$E/bin:/usr/local/bin:/usr/bin:/bin" HOME="$SPP_RIG" USER="$SPP_USER" LANG=C.UTF-8 \
         DISPLAY="$DISPLAY" SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-}" \
         SDL_DISKAUDIOFILE="${SDL_DISKAUDIOFILE:-}" SDL_DISKAUDIODELAY="${SDL_DISKAUDIODELAY:-}" \

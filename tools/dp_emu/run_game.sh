@@ -63,6 +63,12 @@ G=$DP_RIG/game
 mkdir -p "$G/temp"
 cp -al "$(realpath "$BUILD/assets")" "$G/assets"
 cp -al "$BUILD/$VER" "$G/$VER"
+# the settings and high scores are the rig's own copy: the game writes in place, through the links into the cache
+rm -rf "$G/$VER/database"; cp -a "$BUILD/$VER/database" "$G/$VER/database"
+# PAD-2376: a replay's machine settings (DP_SETTINGS=<a folder in database/'s form)
+if [ -n "${DP_SETTINGS:-}" ] && [ -d "$DP_SETTINGS" ]; then
+    cp -rf "$DP_SETTINGS/." "$G/$VER/database/" && echo "run_game.sh: the settings of $DP_SETTINGS"
+fi
 # A zero-byte sound stops the game at boot (pygame cannot load it); one
 # fan-modded image carries one.  Stand a second of silence in for it, in
 # the rig's copy only.
@@ -78,7 +84,7 @@ echo "$VER" > "$G/version"
 # the table sw.py, dpctl.py and the switch window read.
 python3 "$DP_TOOLS/dpswitches.py" "$G/$VER" "$DP_RIG/switches.json" >> "$DP_RIG/rig.log" \
     || { echo "run_game.sh: could not read the build's switch table" >&2; exit 3; }
-mkfifo "$DP_RIG/input"
+mkfifo "$DP_RIG/input" "$DP_RIG/switches"           # keys; a replay's switch changes (dpreplay.py)
 echo "$BUILD" > "$DP_RIG/build"
 echo "$VER" > "$DP_RIG/ver"
 echo "$VISIBLE" > "$DP_RIG/visible"
@@ -104,6 +110,11 @@ elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's 
     AUDIO_ENV="SDL_AUDIODRIVER=alsa ALSA_CONFIG_PATH=$PAD_BOX/asound.conf"
 else
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
+    if [ -n "${PAD_CLIP:-}" ]; then      # PAD-2376: still muted, kept for a video of a recorded game
+        . "$(dirname "$0")/../spooky_emu/clipsound.sh"
+        clip_sound alsa "$DP_RIG" "$DP_USER" "$PAD_CLIP" || exit 1
+        AUDIO_ENV="SDL_AUDIODRIVER=alsa $CLIP_ENV"
+    fi
 fi
 
 # Detached whole (setsid -f OUTSIDE runuser, stdin closed): a child of
@@ -152,12 +163,17 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     done
     echo "run_game.sh: custom modes $DP_RIG/vm/modes (from $PADMODES_DIR), log $DP_RIG/vm/padmodes.log"
 fi
+. "$DP_TOOLS/../replay/clock.sh"
+replay_clock "$DP_RIG" "fakepinproc"
+[ -n "$CLOCK_ENV" ] && VM_ENV="$VM_ENV $CLOCK_ENV PAD_SWITCH_FEED=$DP_RIG/switches"
+[ -n "${PAD_TRACE_SCORES:-}" ] && VM_ENV="$VM_ENV PAD_TRACE_SCORES=$PAD_TRACE_SCORES"
+chown "$DP_USER" "$DP_RIG"/padspeed* 2>/dev/null
 cd "$G/$VER" || exit 3
 # shellcheck disable=SC2086
 setsid -f runuser -u "$DP_USER" -- env -i \
     PATH=/usr/local/bin:/usr/bin:/bin HOME="$DP_RIG" USER="$DP_USER" LANG=C.UTF-8 \
     DISPLAY="$DISP" $AUDIO_ENV $WIN_ENV DPEMU_LABEL="${PAD_LABEL:-PAD}" \
-    DPEMU_FIFO="$DP_RIG/input" DPEMU_LOG="$DP_RIG/rig.log" $VM_ENV LD_PRELOAD="$VM_PRE$DP_SHIM" \
+    DPEMU_FIFO="$DP_RIG/input" DPEMU_LOG="$DP_RIG/rig.log" $VM_ENV LD_PRELOAD="$CLOCK_PRE$VM_PRE$DP_SHIM" \
     ./start fakepinproc dev < /dev/null > "$DP_RIG/game.out" 2>&1
 
 # The PyInstaller bootloader re-executes itself: the game is the child whose

@@ -50,6 +50,7 @@ Log: PAD_MODES_LOG, else pad/padmodes.log (else /tmp/pad_modes.log).
 import json
 import os
 import re
+import struct
 import sys
 import time
 import traceback
@@ -6099,8 +6100,35 @@ def _ms():
     return int((time.time() - _T0) * 1000)
 
 
+class Beat(object):
+    """On a replay's clock (PAD_SPEED, tools/replay/replayclock.py): how far apart the passes of the game's loop are, in
+    ms of its own time, for the feeder to slow a game that can't keep up. A long gap counts by its length: what a
+    switch change would wait. Never on a machine."""
+
+    def __init__(self, path):
+        self.path, self.at, self.sum, self.sq = path, None, 0, 0
+
+    def tick(self, ms):
+        gap = ms - self.at if self.at is not None else 0
+        self.at = ms
+        if gap <= 0:
+            return
+        self.sum += gap
+        self.sq += gap * gap
+        if self.sum >= 500:
+            try:
+                with open(self.path, "r+b") as f:
+                    f.seek(16)
+                    f.write(struct.pack("<I", int(self.sq // self.sum)))
+            except (OSError, IOError):
+                pass
+            self.sum = self.sq = 0
+
+
 class Trace(object):
     seed_file = None          # replay_seed in the mode folder (make_trace)
+    maker = "spooky"          # whose game it is, in the start line (PAD-2376): title.cfg's trace_maker
+    settings_from = None      # a folder that holds all the game's settings (American Pinball's local_config)
 
     def __init__(self, path, key, version, runtime="proc", log_path=None, settings_at=None, stick=TRACE_STICK,
                  game_dir=None):
@@ -6119,6 +6147,7 @@ class Trace(object):
         self.flushed_at = 0
         self.cost = 0.0         # seconds of writing
         self.say_scores = os.environ.get("PAD_TRACE_SCORES") == "1"     # PAD-2469: for a video of a replay
+        self.beat = Beat(os.environ["PAD_SPEED"]) if os.environ.get("PAD_SPEED") else None
 
     def board_edge(self, sw, closed):
         """A switch the board reports: noted when its contacts changed (a switch may report twice)."""
@@ -6147,6 +6176,8 @@ class Trace(object):
 
     def tick(self):
         """Every so often: a machine switched off mid-ball keeps all but the last 2 s."""
+        if self.beat:
+            self.beat.tick(_ms())
         if self.in_game and self.buf and _ms() - self.flushed_at >= TRACE_FLUSH_MS:
             self.flush()
 
@@ -6167,8 +6198,8 @@ class Trace(object):
         self.in_game = True
         self.buf = [l for _, l in self.lead]
         self.lead = []
-        self.buf.append("[trace] %d ms game %d start at %d - %s %s, switches 0..255, spooky %s" % (
-            ms, self.game, int(time.time()), self.key, self.version, self.runtime))
+        self.buf.append("[trace] %d ms game %d start at %d - %s %s, switches 0..255, %s %s" % (
+            ms, self.game, int(time.time()), self.key, self.version, self.maker, self.runtime))
         self.buf.append("[swstate] %d ms closed %s" % (ms, ",".join(str(n) for n in sorted(closed))))
         self.buf.append("[rand] %d ms seed %d" % (ms, self.seed_random()))
         self.flushed_at = ms
@@ -6194,13 +6225,17 @@ class Trace(object):
 
     def snapshot(self):
         """The settings as this game found them, for its replay (the game's end changes its audits): the
-        game's own config/game_user_*.yaml, kept under game/<the game's folder>/config/."""
+        game's own config/game_user_*.yaml, kept under game/<the game's folder>/config/, or the whole of
+        settings_from under its own name."""
         import subprocess
         root, folder = os.path.split(self.game_dir)
         sh = ("rm -rf '%s'; mkdir -p '%s/game' || exit 0; cd '%s' || exit 0; "
               "for f in '%s'/config/game_user_*; do [ -f \"$f\" ] || continue; "
               "mkdir -p \"%s/game/$(dirname \"$f\")\" && cp -f \"$f\" \"%s/game/$f\"; done; true"
               % (self.settings_at, self.settings_at, root, folder, self.settings_at, self.settings_at))
+        if self.settings_from:
+            sh = "rm -rf '%s'; mkdir -p '%s' && cp -r '%s' '%s/'; true" % (
+                self.settings_at, self.settings_at, self.settings_from, self.settings_at)
         try:
             subprocess.Popen(["/bin/sh", "-c", sh])
         except Exception:
@@ -6255,9 +6290,9 @@ class Trace(object):
         sh = ("grep -q ' %s ' /proc/mounts || exit 0; D='%s'; mkdir -p \"$D\" || exit 0; "
               "cp -f '%s' \"$D/\" 2>/dev/null; cp -f '%s.1' \"$D/\" 2>/dev/null; cp -f '%s' \"$D/pad_modes.log\" 2>/dev/null; "
               "rm -rf \"$D/settings\"; [ -d '%s' ] && cp -rf '%s' \"$D/settings\"; "
-              "printf 'title %%s\\nversion %%s\\nruntime %%s\\n' '%s' '%s' '%s' > \"$D/info.txt\"; sync") % (
+              "printf 'title %%s\\nversion %%s\\nruntime %%s\\nmaker %%s\\n' '%s' '%s' '%s' '%s' > \"$D/info.txt\"; sync") % (
             self.stick, dest, self.path, self.path, self.log_path or "/nonexistent", self.settings_at,
-            self.settings_at, self.key, self.version, self.runtime)
+            self.settings_at, self.key, self.version, self.runtime, self.maker)
         try:
             p = subprocess.Popen(["/bin/sh", "-c", sh])
             log("input trace: to the USB stick (%s), pid %d" % (dest, p.pid))
@@ -6265,14 +6300,15 @@ class Trace(object):
             log("input trace: the USB stick copy failed: %s" % traceback.format_exc())
 
 
-def make_trace(title, mode_dir):
-    """The input trace, on unless the mode folder is off or holds no_input_trace; None when off."""
+def make_trace(title, mode_dir, maker="spooky", path=None, settings=None):
+    """The input trace, on unless the mode folder is off or holds no_input_trace; None when off. The Big Lebowski's
+    runtime (padmodes_dp.py) gives its own *path*, and the folder its *settings* are in."""
     if not os.path.isdir(mode_dir) or os.path.exists(os.path.join(mode_dir, "off")):
         return None
     if os.path.exists(os.path.join(mode_dir, "no_input_trace")):
         log("%s/no_input_trace is there: no input trace" % mode_dir)
         return None
-    path = os.environ.get("PAD_INPUT_TRACE") or "/game/logs/pad_input_trace"
+    path = os.environ.get("PAD_INPUT_TRACE") or path or "/game/logs/pad_input_trace"
     try:
         if not os.path.isdir(os.path.dirname(path)):
             os.makedirs(os.path.dirname(path))
@@ -6283,6 +6319,10 @@ def make_trace(title, mode_dir):
     key = str(title.get("trace_game") or {"RickAndMorty": "rm", "code": "ac"}.get(folder, folder))
     version = str(title.get("trace_version") or "")
     tr = Trace(path, key, version, "proc", log_path=_state["log"] or _log_paths()[0])
+    tr.maker = str(title.get("trace_maker") or maker)
+    if tr.maker == "ap":        # every American Pinball title keeps its settings, audits and scores in one folder
+        settings = "/game/local_config"
+    tr.settings_from = settings
     tr.seed_file = os.path.join(mode_dir, "replay_seed")
     _state["trace"] = tr
     log("input trace: %s (%s %s)" % (path, key, version))

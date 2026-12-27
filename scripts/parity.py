@@ -562,13 +562,7 @@ NATIVE = [
 #: that lists its platforms by hand (_on) does not: the ticket that ships it adds
 #: them to the row. Either way the ticket takes its entry off here and off PARTLY;
 #: stale() finds the ones that did not, and a test fails on them.
-_OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
-_PROC = ["AP", "BoF", "DP"]
-PORTS = {
-    "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
-    "Replay speed and jump": [("PAD-2376", _OTHERS)],
-    "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
-}
+PORTS = {}
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead
 NOT_YET = [("Room lights", ["Spike 1", "SAM", "Whitestar"])]     # PAD-2529: Stern's adapter is Spike 2 and Spike 3's

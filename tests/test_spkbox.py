@@ -29,7 +29,7 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin" "$W/home/games" "$W/ctl"
 for a in "$W/apps/app" "$W/home/dev/app"; do
-    mkdir -p "$a/tools/spooky_emu/docker" "$a/tools/proc_emu" "$a/tools/ap_emu" \
+    mkdir -p "$a/tools/spooky_emu/docker" "$a/tools/proc_emu" "$a/tools/ap_emu" "$a/tools/replay" \
              "$a/tools/spike2_emu/pfpage" "$a/tools/spike2_emu/docker" \
              "$a/pinball_decryptor/plugins/spooky"
     echo x > "$a/tools/spooky_emu/watch.sh"

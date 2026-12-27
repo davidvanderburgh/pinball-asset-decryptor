@@ -48,19 +48,30 @@ JJP_SETTINGS_TAR = "perm.tar"
 NVRAM_COPY = "dump/pad_nvram"
 CHIP_SIZE = 65536
 
-#: a game's start. Stern's runtime counts switches from 1; Spooky's (PAD-1806) from 0 and says which runtime wrote it
+#: a game's start. Stern's runtime counts switches from 1; the other makers' (PAD-1806, PAD-2376) from 0, and those
+#: say whose game it is and which runtime wrote it
 START = re.compile(r"^\[trace\] (\d+) ms game (\d+) start at (-?\d+) - (\S+) (\S+), switches (\d+)\.\.(\d+)"
-                   r"(?:, spooky (\w+))?")
+                   r"(?:, (spooky|ap|bof|dp|pb) (\w+))?")
 #: a Spooky runtime's own mode line, in the game's trace on its clock (PAD-1806)
 MODE_LINE = re.compile(r"^\[mode\] (\d+) ms (.*)$")
 #: Spooky: what the runtime puts on the USB stick at a game's end, in pad_logs/ (PAD-1806)
 SPOOKY_DIR = "pad_logs"
 SPOOKY_TRACES = ("pad_input_trace.1", "pad_input_trace")
-SPOOKY_MODE_LOGS = ("pad_modes.log", "padunity.log", "padmodes.log")
+SPOOKY_MODE_LOGS = ("pad_modes.log", "padunity.log", "padmodes.log", "padvm.log")
 #: the stick's settings/<name> and where it lives under the game's /game
 SPOOKY_SETTINGS = {"config": "code/config", "audits": "audits", "game_settings": "game_settings",
                    "user": "@user",   # @user: a Godot game's user:// files, by its folder name (GDToons/...)
                    "game": ""}        # a P-ROC game's own files, by their path under /game (RickAndMorty/config/...)
+#: PAD-2376: the makers whose games PAD's modes record on the machine's own disk, for Grab logs to fetch. *settings*:
+#: the settings folders the recorder copies as a game begins (pad_game_settings/), under the names the rig's
+#: replayrig.sh hands them over by; *tar*: Grab logs' own copy, for a zip without those.
+LOGGED_MAKERS = {
+    "ap": dict(name="American Pinball", settings=("local_config",), tar="local_config.tar"),
+    "bof": dict(name="Barrels of Fun", settings=("app_userdata",), tar="app_userdata.tar"),
+    "dp": dict(name="Dutch Pinball", settings=("database",), tar="database.tar"),
+    "pb": dict(name="Pinball Brothers", settings=("nvram",), tar="nvram.tar"),
+}
+GAME_SETTINGS = "pad_game_settings/"
 #: the most settings a replay takes from a stick
 SPOOKY_SETTINGS_MAX = 64 << 20
 OVER = re.compile(r"^\[trace\] (\d+) ms game (\d+) over(.*?) scores ([\d ]+)\s*$")
@@ -93,10 +104,12 @@ class ReplayError(Exception):
 
 
 class Game(collections.namedtuple("Game", "index title version started start_ms end_ms scores balls edges "
-                                          "complete lines runtime source", defaults=("trace",))):
+                                          "complete lines runtime source maker",
+                                  defaults=("trace", "stern"))):
     """One game of a machine's input trace. *lines*: the trace's own lines of it, the lead before its start
     included; *scores*: each player's, at its end (or at the last ball's end when the trace stops first);
-    *runtime*: the Spooky runtime that wrote it (unity, godot, proc), '' for Stern; *source*: ``"flight"`` when
+    *runtime*: which of PAD's runtimes of the other makers wrote it (unity, godot, proc, vm), '' for Stern;
+    *maker*: whose game it is ("spooky", "ap", ...; PAD-2376), "stern" when the line doesn't say; *source*: ``"flight"`` when
     its lines were made from the flight record (PAD-1813), else ``"trace"``."""
 
     @property
@@ -132,7 +145,7 @@ def games_in(text, first_index=0):
                 close(cur["last"], cur["scores"], False)
             ms = int(mm.group(1))
             g = Game(first_index + len(out), mm.group(4), mm.group(5), int(mm.group(3)), ms, ms, (0, 0, 0, 0),
-                     0, 0, False, [], mm.group(8) or "")
+                     0, 0, False, [], mm.group(9) or "", maker=mm.group(8) or "stern")
             cur = dict(game=g, lines=list(lead) + [line], last=ms, scores=(0, 0, 0, 0), balls=0,
                        edges=len(lead))
             lead.clear()
@@ -215,7 +228,38 @@ def _spooky_files(path):
     return out
 
 
-def _read_spooky(path, files):
+def _logged_files(z, names, maker):
+    """A Grab logs zip of one of LOGGED_MAKERS as the files a Spooky stick has (:func:`_spooky_files`), or None when
+    the machine's modes recorded nothing (PAD-2376)."""
+    base = next((n[:-len(t)] for t in reversed(SPOOKY_TRACES) for n in sorted(names)
+                 if n == t or n.endswith("/" + t)), None)
+    if base is None:
+        return None
+    out = {t: z.read(base + t) for t in SPOOKY_TRACES if base + t in names}
+    for n in sorted(names):
+        if n.rsplit("/", 1)[-1] in SPOOKY_MODE_LOGS:
+            out.setdefault(n.rsplit("/", 1)[-1], z.read(n))
+    spec, total = LOGGED_MAKERS[maker], 0
+    # as the game began, else as the logs were taken
+    for n in sorted(names):
+        if n.startswith(base + GAME_SETTINGS) and not n.endswith("/") and ".." not in n.split("/"):
+            total += z.getinfo(n).file_size
+            if total > SPOOKY_SETTINGS_MAX:
+                raise ReplayError("That zip is too big to be a machine's logs.")
+            out["settings/" + n[len(base + GAME_SETTINGS):]] = z.read(n)
+    if not total and spec["tar"] in names:
+        with tarfile.open(fileobj=io.BytesIO(z.read(spec["tar"]))) as t:
+            for m in t.getmembers():
+                parts = m.name.split("/")
+                if m.isfile() and parts[0] in spec["settings"] and ".." not in parts:
+                    total += m.size
+                    if total > SPOOKY_SETTINGS_MAX:
+                        raise ReplayError("That zip is too big to be a machine's logs.")
+                    out["settings/" + m.name] = t.extractfile(m).read()
+    return out
+
+
+def _read_spooky(path, files, maker=""):
     def text(name):
         return files[name].decode("utf-8", "replace") if name in files else ""
     games = []
@@ -228,16 +272,20 @@ def _read_spooky(path, files):
         k, _, v = line.partition(" ")
         if k:
             info[k] = v.strip()
+    maker = maker or info.get("maker") or (games[-1].maker if games else "") or "spooky"
     settings = {}
     for rel, data in files.items():
         parts = rel.split("/")
-        if len(parts) >= 3 and parts[0] == "settings" and parts[1] in SPOOKY_SETTINGS:
+        if maker in LOGGED_MAKERS:
+            if len(parts) >= 3 and parts[0] == "settings" and parts[1] in LOGGED_MAKERS[maker]["settings"]:
+                settings["/".join(parts[1:])] = data
+        elif len(parts) >= 3 and parts[0] == "settings" and parts[1] in SPOOKY_SETTINGS:
             under = SPOOKY_SETTINGS[parts[1]]
             settings["/".join(([under] if under else []) + parts[2:])] = data
     mode_log = next((text(n) for n in SPOOKY_MODE_LOGS if n in files), "")
     title = info.get("title", "")
     return SpookyLogs(path, games, None, "", settings or None, mode_log, SPOOKY_PORT_KEYS.get(title, title),
-                      None, None, "spooky", info)
+                      None, None, maker, info)
 
 
 def is_spooky(logs):
@@ -292,6 +340,11 @@ def read_logs(path):
             dp = not jjp and not pb and not bof and not spooky and not ap and "database.tar" in names
             # PAD-2383: a Chicago Gaming machine's logs have no settings (they are in a chip); its report names it
             cgc = "report.txt" in names and b"maker cgc" in z.read("report.txt")
+
+            maker = "ap" if ap else "bof" if bof else "dp" if dp else "pb" if pb else ""
+            files = _logged_files(z, names, maker) if maker else None        # PAD-2376
+            if files is not None:
+                return _read_spooky(path, files, maker)
 
             def text(name):
                 return z.read(name).decode("utf-8", "replace") if name in names else ""
@@ -398,6 +451,8 @@ def why_no_games(logs):
     """A sentence for a zip without a game to replay ('' when it has one)."""
     if logs.games:
         return ""
+    if is_spooky(logs) and logs.maker in LOGGED_MAKERS:
+        return "The machine records its games, but none was played before these logs were taken."
     if is_spooky(logs):
         return ("These logs have no games in them. PAD's modes put a game on the USB stick when it ends, so leave the "
                 "stick in the machine until the game is over.")
@@ -415,21 +470,13 @@ def why_no_games(logs):
         return ("These logs have no games in them. A Spooky game's games are recorded by PAD's modes on the "
                 "machine's USB stick, and no stick was in when the logs were taken. Open the pad_logs folder "
                 "on the stick instead.")
-    if logs.maker == "ap":
-        return ("These logs have no games in them. American Pinball games don't record the games played where "
-                "PAD can read them, so there is no game to replay.")
+    if logs.maker in LOGGED_MAKERS:
+        return ("These logs have no games in them. On %s machines PAD's modes record the games, and this one "
+                "has no modes, or modes from before they did. Put the modes on the machine again, play a game, then grab "
+                "the logs." % LOGGED_MAKERS[logs.maker]["name"])
     if logs.maker == "cgc":
         return ("These logs have no games in them. Chicago Gaming games don't record the games played where "
                 "PAD can read them, so there is no game to replay.")
-    if logs.maker == "dp":
-        return ("These logs have no games in them. Dutch Pinball games don't record the games played where "
-                "PAD can read them, so there is no game to replay.")
-    if logs.maker == "bof":
-        return ("These logs have no games in them. Barrels of Fun games don't record the games played where PAD "
-                "can read them, so there is no game to replay.")
-    if logs.maker == "pb":
-        return ("These logs have no games in them. PAD's modes for Pinball Brothers games don't record the games "
-                "played, so there is no game to replay.")
     if logs.maker == "jjp":
         return ("These logs have no games in them. The machine needs PAD's modes installed to record its games "
                 "(the Modes tab's USB stick puts them on).")
@@ -445,6 +492,56 @@ def platform_of(game):
 
 def _norm_version(v):
     return re.sub(r"[^0-9a-z]+", "_", str(v).lower()).strip("_")
+
+
+#: PAD-2376: the names a title's updates go by, by its mode port's name (their files' names squashed to letters and
+#: digits); a title not listed goes by its port's name
+UPDATE_NAMES = {"galactic_tank_force": ("tank", "galactictank"), "legends_of_valhalla": ("lov", "valhalla"),
+                "oktoberfest": ("okto",), "labyrinth": ("lab",), "big_lebowski": ("tbl", "lebowski")}
+
+
+#: Pinball Brothers' update files: Alien's and ABBA's are ``pbap`` and the version's digits (``pbap412.upd``), Queen's
+#: ``pbq0210G.upd`` is 2.1G, Predator's names the game
+PB_UPDATE_NAMES = {"alien": r"(?:pbap|alien\D*)", "abba": r"(?:pbap|abba\D*)", "queen": r"(?:pbq|queen\D*)",
+                   "predator": r"predator\D*"}
+
+
+def _is_pb_update(game, name):
+    """Whether *name* is the update that put *game*'s version on a Pinball Brothers machine."""
+    m = re.match(r"([0-9.]+)([a-z]?)$", str(game.version).lower())
+    if game.title not in PB_UPDATE_NAMES or not m:
+        return False
+    digits = r"[_.]?".join(re.sub(r"[^0-9]", "", m.group(1)))
+    return bool(re.search(PB_UPDATE_NAMES[game.title] + "0*" + digits + r"(?:[_.]?0)*" + m.group(2) +
+                          r"(?=$|[^0-9a-z_.])", os.path.splitext(name.lower())[0]))
+
+
+def logged_update_candidates(game, also=()):
+    """The updates among *also* that are *game*'s title and version, for one of LOGGED_MAKERS (PAD-2376). Barrels of
+    Fun's name no version (``dune.fun``): the title's is offered, one that names the version first."""
+    def squash(s):
+        return re.sub(r"[^0-9a-z]+", "", str(s).lower())
+    want_v = squash(game.version)
+    names = {squash(game.title)} | set(UPDATE_NAMES.get(game.title, ()))
+    sure, maybe = [], []
+    # one file named two ways ("D:/x/y.upd", "D:/x\\y.upd") is one update
+    one = {}
+    for p in also:
+        if p and os.path.exists(p):
+            one.setdefault(os.path.normcase(os.path.normpath(str(p))), p)
+    for p in one.values():
+        if game.maker == "pb":
+            if _is_pb_update(game, os.path.basename(str(p))):
+                sure.append(p)
+            continue
+        base = squash(os.path.basename(str(p)))
+        if not any(base.startswith(n) for n in names):
+            continue
+        if want_v and want_v in base:
+            sure.append(p)
+        elif game.maker == "bof" and not re.search(r"20\d{6}", base):
+            maybe.append(p)
+    return sure + maybe
 
 
 def spooky_update_candidates(game, also=()):
@@ -479,6 +576,8 @@ SPOOKY_TITLE_NAMES = {"looney": ("looney", "legends_of_tera", "lt"), "h78": ("h7
 def card_candidates(logs, game, also=()):
     """Card images that are this game's title and version: the ones PAD wrote on the machine's card (build.json's
     sources), then *also* (the library's), that exist here. A Spooky game's: its updates (spooky_update_candidates)."""
+    if game.maker in LOGGED_MAKERS:
+        return logged_update_candidates(game, also)
     if game.runtime:
         return spooky_update_candidates(game, also)
     want_t, want_v = game.title.lower(), _norm_version(game.version)
@@ -736,7 +835,9 @@ def build_jjp_recording(logs, game, dest, iso_wsl, modes=None):
 
 
 def _build_spooky(logs, game, dest, update_wsl, modes_dir):
+    """*update_wsl*: the update, or a list of what goes on in turn (Dutch Pinball: the disk image, then the zips)."""
     import shutil
+    update_wsl, *more = [update_wsl] if isinstance(update_wsl, str) or not update_wsl else update_wsl
     os.makedirs(dest, exist_ok=True)
     nv = dict(logs.settings or {})
     for rel, data in nv.items():
@@ -744,7 +845,9 @@ def _build_spooky(logs, game, dest, update_wsl, modes_dir):
         if ".." in parts or not all(parts):
             continue
         where = "game"
-        if parts[0] == "@user":         # into the game's home on the rig (spkreplayrun.sh)
+        if game.maker in LOGGED_MAKERS:         # by the settings folder's own name (../<maker>_emu/replayrig.sh)
+            where, parts = parts[0], parts[1:]
+        elif parts[0] == "@user":         # into the game's home on the rig (spkreplayrun.sh)
             where, parts = "user", parts[1:]
             if not parts:
                 continue
@@ -757,7 +860,7 @@ def _build_spooky(logs, game, dest, update_wsl, modes_dir):
     with open(os.path.join(dest, "machine_mode.log"), "w", encoding="utf-8", newline="\n") as f:
         f.writelines("%8d [%s] %s\n" % e for e in mode_log_part(logs.mode_log, game))
     info = collections.OrderedDict([
-        ("version", 1), ("game", game.title), ("boot", "machine"), ("maker", "spooky"), ("started", game.started),
+        ("version", 1), ("game", game.title), ("boot", "machine"), ("maker", game.maker), ("started", game.started),
         ("started_text", game.label()), ("update", update_wsl),
         ("nvram", {"game": _sha1_tree(nv)} if nv else {}),
         ("machine", collections.OrderedDict([
@@ -766,6 +869,8 @@ def _build_spooky(logs, game, dest, update_wsl, modes_dir):
             ("end_ms", game.end_ms), ("scores", list(game.scores)), ("complete", game.complete),
             ("settings", bool(nv))])),
     ])
+    if more:
+        info["updates"] = more
     if modes_dir and os.path.isdir(modes_dir):
         shutil.copytree(modes_dir, os.path.join(dest, "pad"), dirs_exist_ok=True)
         info["modes"] = sorted(os.listdir(modes_dir))
@@ -1022,6 +1127,9 @@ def summary(div):
     elif not div["machine_lines"] and not div["replay_lines"]:
         # PAD-1816: no game events on either side (no mode runtime on the machine, or an old one on both)
         said.append("Neither mode log has lines from the game, so only the scores are compared.")
+    elif not div["replay_lines"] and div["machine_lines"]:
+        # PAD-2376: a runtime with none of the modes can log nothing about the game (Pinball Brothers' does)
+        said.append("The replay's mode log has no lines from the game, so only the scores are compared.")
     elif div["parted"] is not None and not div["machine_lines"]:
         said.append("The machine's mode log has no lines from the game; the replay's has %d, from %.1f s into it."
                     % (div["replay_lines"], div["parted"]["at_ms"] / 1000.0))
@@ -1034,7 +1142,7 @@ def summary(div):
         said.append("The mode logs match for %d of the machine's %d lines, then part %.1f s into the game.%s" % (
             div["parted"]["machine_index"], div["machine_lines"], div["parted"]["at_ms"] / 1000.0,
             _late_words(div["parted"])))
-    if div["parted"] is not None and div["machine_lines"]:
+    if div["parted"] is not None and div["machine_lines"] and div["replay_lines"]:
         said.append("In all, %d of the machine's lines are in the replay." % div["same_lines"])
     pick = div.get("random")
     seed = div.get("seed") or {}

@@ -207,6 +207,27 @@ def test_a_capture_becomes_a_video_with_picture_and_sound(tmp_path):
     assert green[1] > 200 and max(off) < 60
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="needs ffmpeg")
+def test_a_picture_with_frames_missing_still_lasts_as_long_as_its_sound(tmp_path):
+    """PAD-2376: a busy PC takes fewer frames, each at its own time, and the last one before the end."""
+    pytest.importorskip("PIL")
+    _spool(tmp_path / "s", secs=3)
+    screen = tmp_path / "s" / "clip_screen.mkv"
+    subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-y", "-f", "lavfi", "-i",         # black, white from 1 s
+                    "color=c=black:s=320x180:r=30:d=2,drawbox=c=white:t=fill:enable='gte(t,1)',"
+                    "select='not(mod(n,10))'", "-fps_mode", "vfr", str(screen)], check=True)
+    out = tmp_path / "v.mp4"
+    GC.compose(str(tmp_path / "s"), _game(TWO), str(out), "Godzilla LE")
+    n = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-count_packets", "-show_entries",
+                        "stream=nb_read_packets", "-of", "csv=p=0", str(out)], capture_output=True, check=True).stdout
+    assert int(n.strip().strip(b",")) == 90
+    (x, y, w, h) = GC.layout((320, 180), (80, 200))[0]
+    for t, lit in ((0.8, False), (1.2, True), (2.8, True)):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(out), "-frames:v", "1", "-f",
+                              "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+        assert (raw[((y + h // 2) * 1920 + x + w // 2) * 3] > 128) == lit, t
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_stopping_leaves_no_video(tmp_path):
     pytest.importorskip("PIL")
@@ -321,7 +342,7 @@ def test_a_jersey_jack_replays_live_score_lines_move_the_score_between_the_ball_
     lines = ["[trace] 1000 ms game 1 start at 5 - Wonka 03.03, switches 0..296",
              "[score] 3000 ms player 1 250", "[score] 4500 ms player 1 900",
              "[trace] 9000 ms ball_end 1 player 1 scores 950 0 0 0"]
-    b = GC.board_from_lines(type("G", (), {"lines": lines, "complete": True, "players": 1, "scores": (950, 0, 0, 0)})(), shift=100)
+    b = GC.board_from_lines(type("G", (), {"lines": lines, "complete": True, "players": 1, "scores": (950, 0, 0, 0)})(), clock=lambda ms: ms + 100)
     seen = [(t, v) for t, _p, v in b.scores]
     assert (3100, 250) in seen and (4600, 900) in seen
 
@@ -408,6 +429,16 @@ def test_a_spooky_clip_keeps_sound_score_and_lights_and_leaves_nothing_behind():
         assert "SPK_CLIP" in _read(*rel) and "clip_sound " in _read(*rel)
 
 
+def test_every_makers_rig_asks_the_game_for_the_score_when_a_video_is_made():
+    for maker in ("pb_emu", "pbio_emu", "ap_emu"):                    # their sound settings do not carry CLIP_ENV
+        with open(os.path.join(ROOT, "tools", maker, "run_game.sh"), encoding="utf-8") as f:
+            line = [x for x in f if "PAD_TRACE_SCORES=1" in x and "PAD_CLIP" in x]
+        assert len(line) == 1, maker
+    for maker in ("bof_emu", "dp_emu"):
+        with open(os.path.join(ROOT, "tools", maker, "run_game.sh"), encoding="utf-8") as f:
+            assert "$CLIP_ENV" in f.read(), maker
+
+
 def test_the_video_calls_every_makers_game_by_its_name():
     from types import SimpleNamespace as G
     from pinball_decryptor.webui.emulate_jjp_replay import JJPReplayMixin
@@ -416,3 +447,24 @@ def test_the_video_calls_every_makers_game_by_its_name():
     assert JJPReplayMixin._clip_name(G(title="GunsNRoses")) == "Guns N' Roses"
     assert SpookyMachineReplayMixin._clip_name(G(title="bj")) == "Beetlejuice"
     assert SpookyMachineReplayMixin._clip_name(G(title="ac")) == "Alice Cooper's Nightmare Castle"
+
+
+def test_the_score_follows_a_record_that_waited_for_the_replayed_game():
+    """A replayed Dune took its first ball 8 s late: from there on its score is that much later than the record's."""
+    head = "[trace] %d ms game 1 start at 5 - dune 2026.11.10, switches 0..127, bof godot"
+    rec = MR.games_in("\n".join([head % 1000, "[sw] 1100 ms -14h", "[sw] 1400 ms -77h +79h", "[sw] 9000 ms -79h",
+                                 "[sw] 12000 ms +61h", "[sw] 12100 ms -61h"]))[0]
+    lines = [head % 50000, "[sw] 58100 ms -14h", "[score] 58200 ms player 1 10", "[sw] 58400 ms -77h +79h",
+             "[sw] 66000 ms -79h", "[sw] 69000 ms +61h", "[score] 69050 ms player 1 500", "[sw] 69100 ms -61h"]
+    played = MR.games_in("\n".join(lines))[0]
+    clock = GC.record_clock(played, rec)
+    assert [clock(ms) for ms in (50000, 58100, 66000, 69050, 70000)] == [1000, 1100, 9000, 12050, 13000]
+    assert clock(57000) <= 1100                      # never past the change it waited for
+    b = GC.board_from_lines(played, clock)
+    assert b.at(12000)[2] == 10 and b.at(12060)[2] == 500
+
+
+def test_a_replay_that_never_waited_keeps_its_start_as_the_clock():
+    head = "[trace] %d ms game 1 start at 5 - dune 2026.11.10, switches 0..127, bof godot"
+    rec, played = (MR.games_in(head % ms)[0] for ms in (1000, 7000))
+    assert GC.record_clock(played, rec)(9500) == 3500

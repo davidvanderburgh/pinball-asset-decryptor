@@ -348,11 +348,30 @@ def _inject(self):
         if num == "state":
             _log_state(_game[0])
             continue
+        if num in ("drain", "reset") and _replaying[0]:     # a replay's balls are the record's
+            continue
         if num == "drain":
             _trough_drain(_game[0])
             continue
         if num == "reset":
             _trough_reset(_game[0])
+            continue
+        if num == "replay":
+            _replaying[0] = closed
+            del _later[:]
+            _rips.clear()
+            log("replay %s" % ("on" if closed else "off"))
+            continue
+        if num == "rstate":
+            _switch_states(self)
+            for sw in _game[0].switches:
+                want = 1 if sw.number in closed else 0
+                if 0 <= sw.number < 256 and self._ap_states[sw.number] != want:
+                    _queue.put(("rsw", (sw.number, want)))
+            continue
+        if num == "rsw":
+            num, closed = closed
+        elif _replaying[0]:         # a key, a click or a ball of the rig's own: the record alone moves switches
             continue
         if num == "key":
             _handle_key(*closed)
@@ -367,6 +386,10 @@ def _inject(self):
         _switch_states(self)                # make sure _ap_states exists
         self._ap_states[num] = 1 if closed else 0
         self.add_switch_event(num, et)
+
+
+#: PAD-2376: a machine's game is being played again - every switch comes from its record (!rstate, !rsw)
+_replaying = [False]
 
 
 def _set_active(sw, active, delay=0.0):
@@ -534,7 +557,7 @@ def _trough_reset(g):
 
 def _coil_fired(driver):
     g = _game[0]
-    if g is None or os.environ.get("AP_BALLS", "1") == "0":
+    if g is None or _replaying[0] or os.environ.get("AP_BALLS", "1") == "0":
         return
     coil, pos, shooter = _trough_parts(g)
     if coil and driver.name == coil:
@@ -887,11 +910,28 @@ if _WIRE:
     fakepinproc.FakePinPROC.get_events_noDMD = _wire_events(get_events_noDMD)
 
 
+def _replay_line(parts):
+    """`!replay 0|1`; `!rstate <n,n,...>` the contacts closed as the record starts; `!rsw <n> <0|1> ...` changes of
+    one moment (contacts, not active)."""
+    try:
+        if parts[0] == "!replay":
+            _queue.put(("replay", parts[1:] != ["0"]))
+        elif parts[0] == "!rstate":
+            _queue.put(("rstate", set(int(n) for n in (parts[1] if len(parts) > 1 else "").split(",") if n.isdigit())))
+        else:
+            nums = set(sw.number for sw in _game[0].switches)
+            for n, v in zip(parts[1::2], parts[2::2]):
+                if int(n) in nums:
+                    _queue.put(("rsw", (int(n), int(v != "0"))))
+    except ValueError:
+        log("replay: not a line it knows: %s" % " ".join(parts)[:80])
+
+
 def _reader(path):
     """FIFO lines: `<switch> close|open|tap [ms]`; `<switch>` is a name or number."""
     while True:
         with open(path) as f:                   # blocks until a writer opens it
-            for line in f:
+            for line in iter(f.readline, ""):  # not `in f`: Python 2 waits for 8 KB of a pipe held open
                 parts = line.split()
                 if parts == ["!state"]:
                     _queue.put(("state", None))     # answered from the game loop
@@ -903,6 +943,9 @@ def _reader(path):
                 if parts == ["!reset"]:
                     log("sw: reset balls")
                     _queue.put(("reset", None))
+                    continue
+                if parts and parts[0] in ("!replay", "!rstate", "!rsw"):    # apreplay.py (PAD-2376)
+                    _replay_line(parts)
                     continue
                 if len(parts) == 3 and parts[0] == "!rip":
                     try:

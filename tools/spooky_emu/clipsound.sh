@@ -1,7 +1,7 @@
 # clipsound.sh - what a muted Spooky game plays, kept for a video of a replay and never heard (PAD-2469).
 # Sourced by run_game.sh and proc/run_game.sh.
 #
-#   clip_sound <alsa|sdl> <rig folder> <the game's user> <folder to keep it in>
+#   clip_sound <alsa|sdl> <rig folder> <the game's user> <folder to keep it in> ["rate channels [f32]"]
 #
 # The game's sound goes into a pipe. jjpaudiocap.py empties it at the clock's own pace, which keeps the game's mixer in
 # time, and writes <folder>/sound.<n>.wav and sound.fmt. CLIP_ENV is what the game's environment needs for that.
@@ -11,6 +11,7 @@ clip_sound() {
     local how=$1 rig=$2 user=$3 keep=$4 fifo=$2/pad_audio.fifo raw=()
     pkill -f "jjpaudiocap.py --fifo $rig/" 2>/dev/null
     rm -f "$fifo" "$rig/mixer"
+    [ -z "${5:-}" ] || echo "$5" > "$rig/mixer"
     mkfifo "$fifo" && chown "$user": "$fifo" || return 1
     [ "$how" = sdl ] && raw=(--raw "$rig/mixer")
     setsid -f python3 "$(dirname "${BASH_SOURCE[0]}")/../jjp_emu/jjpaudiocap.py" --fifo "$fifo" --live \

@@ -201,6 +201,18 @@ jjp_nosync() {
 }
 jjp_nosync
 
+# THE GAME'S SPEED (PAD-2376), replays only: JJP_SPEED=1 preloads ../replay/padspeed.so into the game, whose control
+# block is <jail>/tmp/padspeed (../replay/replayclock.py). The other programs of the jail keep the wall's time - the
+# licence daemon above all.
+SPEED_ENV=""
+rm -f "$JJP_JAIL/tmp/padspeed"
+if [ "${JJP_SPEED:-0}" = 1 ]; then
+    install -m 0755 "$HERE/../replay/padspeed_x86_64.so" "$JJP_JAIL/lib/padspeed.so" \
+        && python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import replayclock; replayclock.make(sys.argv[2])' \
+            "$HERE/../replay" "$JJP_JAIL/tmp/padspeed" \
+        && SPEED_ENV="export PAD_SPEED=/tmp/padspeed PAD_SPEED_GOT=1 PAD_SPEED_EXE=/game PAD_S3_SPEED_LOG=${PAD_S3_SPEED_LOG:-}"
+fi
+
 # NO REBOOTS FROM THE GAME (PAD-1349).  The game's own scripts reboot the
 # machine when they are done: hotfix.sh (the Update USB screen's hot fix),
 # waitforusbremoval.sh, factoryreset.pl.  In the jail reboot/poweroff/halt/
@@ -301,6 +313,7 @@ RUN='
   export HOME=/root
   '"$SHIM_ENV"'
   '"$MODS_ENV"'
+  '"$SPEED_ENV"'
   '"$SELECT_ENV"'
   '"$GPU_ENV"'
   echo "[rig] '"${GPU_NOTE:-drawing: software}"'"
@@ -326,6 +339,7 @@ RUN='
   fi
   echo "[rig] game tree: $(findmnt -n -o SOURCE,OPTIONS $GAMEDIR 2>/dev/null || echo "$GAMEDIR (no bind: image 0)")"
   cd $GAMEDIR
+  [ -z "${PAD_SPEED:-}" ] || export LD_PRELOAD="/lib/padspeed.so${LD_PRELOAD:+ $LD_PRELOAD}"
   n=0
   while [ $n -lt '"${JJP_MAX_RESTARTS:-6}"' ]; do
     ./game

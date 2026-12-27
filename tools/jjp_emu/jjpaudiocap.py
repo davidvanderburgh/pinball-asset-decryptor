@@ -122,13 +122,14 @@ F_SETPIPE_SZ = 1031
 
 
 def raw_format(path):
-    """What a stream with no header is: *path* says "rate channels" once the game has opened its sound. 44100 2 when
-    it has not after 10 s."""
+    """What a stream with no header is: *path* says "rate channels" once the game has opened its sound, and "f32" after
+    them for floats. 44100 2 when it has not after 10 s."""
     for _ in range(100):
         try:
             with open(path) as f:
-                rate, ch = (int(v) for v in f.read().split()[:2])
-            return 1, ch, rate, 16
+                said = f.read().split()
+            rate, ch = (int(v) for v in said[:2])
+            return (3, ch, rate, 32) if said[2:] == ["f32"] else (1, ch, rate, 16)
         except (OSError, ValueError):
             time.sleep(0.1)
     return 1, 2, 44100, 16
@@ -140,10 +141,8 @@ def run(fifo, out, tones, step=0.1, wav=None, live=False, raw=None):
     nstream = 0
     with open(out, "a", buffering=1) as log:
         while True:
-            with open(fifo, "rb", buffering=0 if live else -1) as fh:
+            with (open_small(fifo) if live else open(fifo, "rb")) as fh:
                 if live:
-                    import fcntl
-                    fcntl.fcntl(fh, F_SETPIPE_SZ, 4096)
                     fh = Whole(fh)
                 fmt = raw_format(raw) if raw else parse_header(fh)
                 if not fmt:
@@ -163,6 +162,24 @@ def run(fifo, out, tones, step=0.1, wav=None, live=False, raw=None):
                 finally:
                     if keep:
                         wav_close(keep)
+
+
+def open_small(fifo):
+    """*fifo* open for reading with room for next to nothing in it, once a game writes to it. The room is set before the
+    game's first write: Linux does not shrink a pipe that holds more than that already (PAD-2376: a game that writes
+    its sound in one go ended the capture here)."""
+    import fcntl
+    import select
+    fh = open(os.open(fifo, os.O_RDONLY | os.O_NONBLOCK), "rb", buffering=0)
+    try:
+        fcntl.fcntl(fh, F_SETPIPE_SZ, 4096)
+    except OSError:
+        pass                    # it plays on through a bigger pipe
+    poll = select.poll()
+    poll.register(fh, select.POLLIN)
+    poll.poll()
+    os.set_blocking(fh.fileno(), True)
+    return fh
 
 
 class Whole:
@@ -219,7 +236,7 @@ def main(argv=None):
     ap.add_argument("--tone", type=float, action="append", default=[])
     ap.add_argument("--wav", help="keep each stream as <prefix>.<n>.wav (16-bit)")
     ap.add_argument("--live", action="store_true", help="keep the sound as it plays, for a video (PAD-2469)")
-    ap.add_argument("--raw", metavar="FILE", help="the stream is 16-bit samples with no header; FILE says \"rate channels\"")
+    ap.add_argument("--raw", metavar="FILE", help="the stream has no header; FILE says \"rate channels\" (16-bit) or \"rate channels f32\"")
     a = ap.parse_args(argv)
     if not os.path.exists(a.fifo):
         os.mkfifo(a.fifo)

@@ -28,7 +28,7 @@ S2=$S/../spike2_emu
 # rebuilds when it no longer matches - an app update that changes glbridge.c
 # would otherwise keep running the old bridge (the built files still exist).
 srcsum() {
-    cat "$S/s3build.sh" "$S"/*.c "$S"/*.h "$S2/glbridge.c" "$S2/padglhost.c" \
+    cat "$S/s3build.sh" "$S"/*.c "$S"/*.h "$S/../replay/padspeed.c" "$S2/glbridge.c" "$S2/padglhost.c" \
         "$S2/padgl.h" "$S2/padsw.h" "$S2/padvid.h" "$S2/padvidhd.h" "$S2/i420.h" "$S2/padicon.h" "$S2/pad_nosync.c" 2>/dev/null \
         | sha256sum | cut -c1-16
 }
@@ -60,7 +60,7 @@ CF="-std=gnu17 -fno-stack-protector -shared -fPIC -O2 -static-libgcc -Wall -Werr
 "$CC" $CF -Wl,-soname,s3kms.so -o "$OUT/s3kms.so" "$S/s3kms.c" -ldl -lpthread
 "$CC" $CF -Wl,-soname,s3alsa.so -o "$OUT/s3alsa.so" "$S/s3alsa.c"
 "$CC" $CF -Wl,-soname,s3dev.so -o "$OUT/s3dev.so" "$S/s3dev.c" -ldl
-"$CC" $CF -Wl,-soname,s3speed.so -o "$OUT/s3speed.so" "$S/s3speed.c" -ldl
+"$CC" $CF -Wl,-soname,s3speed.so -o "$OUT/s3speed.so" "$S/../replay/padspeed.c" -ldl   # one source for every rig (PAD-2376)
 # the guest's sync() made a no-op (PAD-1340): the Spike 2 rig's pad_nosync.c, for
 # aarch64. A Spike 3 game's nvram and PreLoadScene threads call sync(); qemu hands
 # it to the host, where sync(2) is global, waits on WSL2's virtiofs and never

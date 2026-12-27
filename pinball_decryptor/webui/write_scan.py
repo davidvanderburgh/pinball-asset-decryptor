@@ -366,7 +366,7 @@ def video_size_notes(assets_path, mfr, slots_by_rel, assignments):
             if why == "same":
                 continue
             say = {"fixed": "the slot's size: " + (f.why or ""),
-                   "off": "the slot's size: Imported size is off",
+                   "off": "the slot's size: Keep original size is off",
                    "up": "the slot's size",
                    "shown": "reduced: the most the machine's video player shows it",
                    "limit": "reduced: the most this machine's video decoder plays",

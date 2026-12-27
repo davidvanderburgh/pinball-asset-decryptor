@@ -95,7 +95,7 @@ class Dialogs:
     # message boxes (tkinter.messagebox semantics)
     # ------------------------------------------------------------------
     def message(self, icon, title, message, buttons, default=None,
-                detail=None, milestone=None):
+                detail=None, milestone=None, remember=None):
         spec = {
             "kind": "message", "icon": icon, "title": title or "",
             "message": "" if message is None else str(message),
@@ -104,6 +104,8 @@ class Dialogs:
         }
         if milestone:               # PAD-2301: said in dots over the message
             spec["milestone"] = str(milestone)
+        if remember:                # Simon (2026-12-27): a tick under the message, "do not show this again"
+            spec["remember"] = str(remember)
         return self.ask(spec)
 
     # ------------------------------------------------------------------

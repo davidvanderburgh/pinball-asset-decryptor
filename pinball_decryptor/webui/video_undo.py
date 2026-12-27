@@ -76,7 +76,7 @@ class UndoMixin:
             "assign": dict(self._assign),
             "asis": dict(self._asis),
             "length": dict(self._length),
-            "keep": dict(self._keep),              # PAD-2440: Imported size, or its best size
+            "keep": dict(self._keep),              # PAD-2440: Keep original size, or its best size
             "full": self._ff_now(),                # PAD-2440: Full frame, clip by clip
             "color": dict(self._color),
             "stock_on": dict.fromkeys(self._stock_on, True),
@@ -172,7 +172,7 @@ class UndoMixin:
                 value = pair[side]
                 if value is _NONE:
                     have.pop(rel, None)
-                elif rel in self._by_rel:
+                elif rel in self._by_rel or (part == "keep" and rel == "*"):    # video_sizes.KEEP_ALL
                     have[rel] = list(value) if part == "variants" else value
         if slots.get("full") or "full_own" in boxes:
             full = self._ff_now()

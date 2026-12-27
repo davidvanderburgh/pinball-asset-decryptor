@@ -29,7 +29,8 @@ function reportWords(spec) {
 
 function MessageModal({ spec }) {
   const [icon, iconCls] = ICON[spec.icon] || ICON.info;
-  const answer = (id) => reply(spec.id, id);
+  const [never, setNever] = useState(false);
+  const answer = (id) => reply(spec.id, never ? id + "|remember" : id);
   const buttons = spec.buttons || [{ id: "ok", label: "OK", style: "primary" }];
   const deflt = spec.default || (buttons.find((b) => b.style === "primary") || buttons[0]).id;
   const cancelId = (buttons.find((b) => b.id === "cancel" || b.id === "no") || buttons[buttons.length - 1]).id;
@@ -42,11 +43,12 @@ function MessageModal({ spec }) {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [spec.id]);
+  }, [spec.id, never]);
   return html`<div class="scrim" ref=${scrim}>
     <div class="modal" role="alertdialog" aria-modal="true" aria-label=${spec.title}>
       <div class="hd"><span class=${iconCls}><${Icon} name=${icon} cls="lg" /></span><span class="h2">${spec.title || "Pinball Asset Decryptor"}</span></div>
-      <div class="bd">${spec.milestone ? html`<${DmdReveal} text=${spec.milestone} cls="dmd-dlg" />` : null}<div class="msg">${spec.message}</div>${spec.detail ? html`<div class="msg muted small">${spec.detail}</div>` : null}</div>
+      <div class="bd">${spec.milestone ? html`<${DmdReveal} text=${spec.milestone} cls="dmd-dlg" />` : null}<div class="msg">${spec.message}</div>${spec.detail ? html`<div class="msg muted small">${spec.detail}</div>` : null}${
+        spec.remember ? html`<${Check} cls="dlg-never" checked=${never} label=${spec.remember} onChange=${setNever} />` : null}</div>
       <div class="ft">${spec.icon === "error" && spec.report !== false ? html`<${Button} kind="ghost" size="sm" icon="flag" cls="dlg-report"
           title="Send the developer what happened, with the log and the card's details"
           onClick=${() => { answer(buttons.length === 1 ? buttons[0].id : cancelId); openDialog("report", { prefill: reportWords(spec) }); }}>Report a problem…<//><span class="grow"></span>` : null}

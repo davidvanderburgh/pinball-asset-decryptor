@@ -1199,6 +1199,9 @@ file, with no mounting and no WSL.
 
 ![The Partition Explorer tab browsing the 6.4 GB game partition of a Godzilla LE card image](../../docs/screenshots/partition-explorer.png)
 
+- **The map** at the top draws the card to scale, with a block for each
+  partition. Click one to see its folders by size, and a folder to look
+  inside. The path above the map, or Esc, takes you back.
 - **Preview** shows text, images and fonts.
 - **Changed** marks the files the app replaced on that image.
 - **Replace with…** (right-click) swaps a file in the image for one of

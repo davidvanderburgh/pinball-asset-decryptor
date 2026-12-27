@@ -85,6 +85,42 @@ def human(n):
     return ""                                   # pragma: no cover
 
 
+def map_pieces(parts):
+    """The partitions as the map draws them (PAD-2556): ``[{"value": the key
+    in *parts*, "part": Partition, "size", "kids"}]`` in the order they lie on
+    the disk.  *parts* is ``{key: Partition}``.  An extended partition is left
+    out when the ones inside it are listed, a partition that is in a file on
+    another one goes into that one's *kids*, and disk space nobody uses is a
+    piece without a partition (over 1% of the disk)."""
+    logical = [p for p in parts.values() if p.index >= 4 and p.host < 0]
+
+    def holds(p):
+        return p.kind == "extended" and any(
+            p.offset <= q.offset < p.offset + p.size for q in logical)
+
+    def piece(value, p):
+        return {"value": value, "part": p, "size": p.size,
+                "kids": [piece(v, q) for v, q in parts.items()
+                         if q.host == p.index]}
+
+    known = {p.index for p in parts.values()}
+    top = [piece(v, p) for v, p in parts.items()
+           if p.host not in known and not holds(p) and p.size > 0]
+    # a backup knows how large its partitions are, not where they lay
+    if len({t["part"].offset for t in top}) < len(top) or not top:
+        return top
+    top.sort(key=lambda t: t["part"].offset)
+    whole = max(t["part"].offset + t["size"] for t in top)
+    out, at = [], 0
+    for t in top:
+        gap = t["part"].offset - at
+        if gap > whole / 100:
+            out.append({"value": "", "part": None, "size": gap, "kids": []})
+        out.append(t)
+        at = max(at, t["part"].offset + t["size"])
+    return out
+
+
 def decode_preview(data):
     """Tk ``_pex_decode_preview``: text, or the binary placeholder when more
     than 2% of the first 4 KB are non-printables."""
@@ -101,6 +137,11 @@ def _have_pil():
         return True
     except Exception:                           # noqa: BLE001
         return False
+
+
+#: how many blocks the map draws at once, and how many inside each of them
+MAP_BLOCKS = 40
+MAP_KIDS = 24
 
 
 class PartitionsTab(TabService):
@@ -142,6 +183,13 @@ class PartitionsTab(TabService):
         self._box = (330, 250)          # the page's preview box, in px
         self._maker = None              # the maker the open image belongs to
         self._forget = False            # drop the image once the worker ends
+        self._map_seq = 0               # the sizing the map waits for
+        self._map_stop = None           # stops that sizing
+        self._map_sizes = None          # CardImage.folder_sizes of the part
+        self._map_want = ""             # folder to zoom to once it is measured
+        self._map_pick = ""             # to pick in the tree once it landed
+        self._map_same = False          # reopened by us: nothing to show off
+        self._map_card = 0              # counts the cards the map opened
         threading.Thread(target=_clear_leftovers, daemon=True,
                          name="pad-pex-leftovers").start()
         self.set(intro=INTRO, show_tip=SHOW_TIP, show_choices=list(SHOW_CHOICES),
@@ -149,7 +197,7 @@ class PartitionsTab(TabService):
                  preview=None, busy=None, busy_btn=None, cancelling=False,
                  can_find=False, can_part=False, can_all=False, props=None,
                  images=self._images(), read_only="", unpack="",
-                 history=[], have_pil=_have_pil(), widths=None)
+                 history=[], have_pil=_have_pil(), widths=None, map=None)
 
     # ------------------------------------------------------------------
     # hooks
@@ -183,7 +231,7 @@ class PartitionsTab(TabService):
         self._close_card()
         self._part_labels = {}
         self.partition_part_var.set("")
-        self.set(parts=[], status="")
+        self.set(parts=[], status="", map=None)
         # a project switch may already have put its own image in the box
         if shown and os.path.normcase(os.path.normpath(
                 (self.partition_image_var.get() or "").strip() or ".")) == \
@@ -312,6 +360,7 @@ class PartitionsTab(TabService):
         try:
             card = self._open_card(path)
         except Exception as e:                   # noqa: BLE001
+            self.set(map=None)
             self.log("Could not open %s: %s" % (path, e), "error")
             _say(compat.messagebox.showerror,
                  "Not a %s" % self._spec().noun,
@@ -334,6 +383,7 @@ class PartitionsTab(TabService):
         self.set(parts=[{"value": lbl, "label": lbl,
                          "browsable": bool(p.browsable)}
                         for lbl, p in self._part_labels.items()])
+        self._map_open()
         # the maker's main partition (the game's), else the first one
         can = [(lbl, p) for lbl, p in self._part_labels.items() if p.browsable]
         first = next((lbl for lbl, p in can if p.main),
@@ -374,7 +424,10 @@ class PartitionsTab(TabService):
                 self.partition_part_var.set(cur)
             return False
         self.partition_part_var.set(label)
+        zoomed = bool((self.get("map") or {}).get("level"))
         self._on_partition_select()
+        if zoomed:
+            self._map_zoom_when_sized()
         return True
 
     @rpc
@@ -393,6 +446,7 @@ class PartitionsTab(TabService):
             return
         self._part_index = None
         self._clear_tree()
+        self._map_reset()
         if not p.browsable:
             self.set(status="This partition can't be browsed.",
                      can_all=self._any_browsable())
@@ -475,6 +529,7 @@ class PartitionsTab(TabService):
         else:
             self._populate_dir("", "/")
         self._publish()
+        self._map_measure(p)
 
     def _enable_part_actions(self):
         self.set(can_part=self._part_index is not None,
@@ -825,6 +880,183 @@ class PartitionsTab(TabService):
         self._publish()
         if path in self._nodes:
             self.select(path)
+
+    # ------------------------------------------------------------------
+    # the map (PAD-2556): the card to scale, then a partition's folders
+    # ------------------------------------------------------------------
+    def _map_set(self, **kw):
+        cur = self.get("map")
+        if cur:
+            self.set(map=dict(cur, **kw))
+
+    def _map_open(self):
+        """The whole card, for the file that was just opened."""
+        pieces = map_pieces(self._part_labels)
+        whole = sum(t["size"] for t in pieces)
+
+        def show(t, of):
+            p = t["part"]
+            share = 100.0 * t["size"] / of if of else 0
+            d = {"value": t["value"], "size": t["size"],
+                 "size_text": human(t["size"]),
+                 "share": "%d%%" % round(share) if share >= 1
+                 else "less than 1%"}
+            if p is None:
+                return dict(d, name="Unused space", kind="", why="gap",
+                            browsable=False, kids=[])
+            return dict(d, name=p.device, kind=p.label,
+                        browsable=bool(p.browsable),
+                        why="" if p.browsable else "kind",
+                        kids=[show(k, p.size) for k in t["kids"]])
+
+        if not self._map_same:
+            self._map_card += 1
+        level = (self.get("map") or {}).get("level")
+        self.set(map={"card": self._map_card, "whole": human(whole),
+                      "parts": [show(t, whole) for t in pieces],
+                      "level": level if self._map_same else None,
+                      "sizing": "", "note": ""}
+                 if pieces else None)
+
+    def _map_reset(self):
+        """Back to the whole card, with no partition measured.  After a
+        replace the same partition stays on the map, to be measured again."""
+        level = (self.get("map") or {}).get("level")
+        if not (self._map_same and level
+                and level["part"] == self.partition_part_var.get()):
+            level = None
+        self._map_seq += 1
+        if self._map_stop is not None:
+            self._map_stop.set()
+        self._map_stop = self._map_sizes = None
+        self._map_want = level["path"] if level else ""
+        self._map_pick = ""
+        self._map_set(level=level, sizing="", note="")
+
+    def _map_measure(self, p):
+        """Add up partition *p*'s folders on a worker.  It reads through a
+        handle of its own, as an extract does, so the tree stays quick."""
+        if not self.get("map"):
+            return
+        seq, stop = self._map_seq, threading.Event()
+        self._map_stop = stop
+        path, opener = self._image_path, self.mfr.open_partition_image
+        loop = self.ctx.loop
+
+        def _work():
+            sizes, error = None, ""
+            try:
+                with opener(path) as card:
+                    if not card.ready(p.index):
+                        card.prepare(p.index, None, stop.is_set)
+                    sizes = card.folder_sizes(p.index, stop.is_set)
+            except Exception as e:               # noqa: BLE001
+                error = str(e) or type(e).__name__
+            if not stop.is_set():
+                loop.post(self._map_measured, seq, p, sizes, error)
+
+        self._map_set(sizing=p.device)
+        threading.Thread(target=_work, daemon=True,
+                         name="pad-pex-sizes").start()
+
+    def _map_measured(self, seq, p, sizes, error):
+        if seq != self._map_seq:
+            return                      # another partition or card by now
+        self._map_stop = None
+        self._map_sizes = sizes
+        self._map_set(sizing="", note="Could not read the folder sizes of "
+                      "%s: %s" % (p.device, error) if error else "")
+        if error:
+            self.log("Could not read the folder sizes of %s: %s"
+                     % (p.device, error), "warning")
+        want, self._map_want = self._map_want, ""
+        if want and sizes:
+            self._map_go(want if want in sizes else "/")
+
+    def _map_zoom_when_sized(self):
+        """Zoom into the partition on screen, now or when it is measured."""
+        if self._map_sizes:
+            self._map_go("/")
+        elif self._busy_kind == "prepare" or self._map_stop is not None:
+            self._map_want = "/"
+
+    def _map_go(self, path):
+        d = self._map_sizes[path]
+        p = self._part()
+
+        def block(kid):
+            name, at, is_dir, size, files = kid
+            return {"name": name, "path": at, "dir": is_dir, "size": size,
+                    "size_text": human(size), "files": files}
+
+        def inside(at):
+            kids = [k for k in self._map_sizes[at]["kids"] if k[3]]
+            return [block(k) for k in kids[:MAP_KIDS]]
+
+        kids = [k for k in d["kids"] if k[3]]
+        blocks = [block(k) for k in kids[:MAP_BLOCKS]]
+        for b in blocks:
+            b["kids"] = inside(b["path"]) if b["dir"] else []
+        rest = kids[MAP_BLOCKS:]
+        crumbs = [{"name": p.device, "path": "/"}]
+        at = ""
+        for name in [n for n in path.split("/") if n]:
+            at += "/" + name
+            crumbs.append({"name": name, "path": at})
+        self._map_set(level={
+            "part": self.partition_part_var.get(), "path": path,
+            "crumbs": crumbs, "size_text": human(d["size"]),
+            "files": d["files"], "blocks": blocks,
+            "more": {"n": len(rest), "size": sum(k[3] for k in rest),
+                     "size_text": human(sum(k[3] for k in rest))}
+            if rest else None})
+
+    @rpc
+    def map_open(self, value):
+        """A click on a partition of the map: pick it and zoom into it."""
+        p = self._part_labels.get(value)
+        if p is None or not p.browsable:
+            return False
+        if p.index != self._part_index:
+            if self._busy:
+                return False
+            self.select_partition(value)
+        self._map_zoom_when_sized()
+        return True
+
+    @rpc
+    def map_zoom(self, path=""):
+        """Show folder *path* on the map ("" = the whole card).  The tree
+        follows when the page says the map is there (:meth:`map_landed`), so
+        its rows aren't drawn while the map moves.  A file is only picked."""
+        self._map_pick = ""
+        if not path:
+            self._map_want = ""
+            self._map_set(level=None)
+            return True
+        if not self._map_sizes:
+            return False
+        if path in self._map_sizes:
+            self._map_go(path)
+            self._map_pick = path if path != "/" else ""
+        else:
+            self._map_reveal(path)
+        return True
+
+    @rpc
+    def map_landed(self, path):
+        """The map shows *path*: open it in the tree too, once."""
+        if not path or path != self._map_pick:
+            return False
+        self._map_pick = ""
+        self._map_reveal(path)
+        return True
+
+    def _map_reveal(self, path):
+        self._unfilter_for_reveal()
+        self._reveal(path)
+        if path in self._dirs:
+            self.toggle(path, True)
 
     # ---- Find in Partition Explorer (from a Replace tab) ---------------
     def find_in_partition(self, kind, rel, assets_dir=None):
@@ -1290,7 +1522,9 @@ class PartitionsTab(TabService):
                 card_edits.record_replace(image_path, part, path, cur_size,
                                           state.get("n"), src)
                 self._report_extract_impact(image_path, path)
+                self._map_same = True
                 self.open_image()
+                self._map_same = False
                 self.set(status=msg)
 
         threading.Thread(target=_work, daemon=True,
@@ -1338,6 +1572,7 @@ class PartitionsTab(TabService):
         self._card = None
         self._part_index = None
         self._clear_tree()
+        self._map_reset()
 
 
 TAB = PartitionsTab

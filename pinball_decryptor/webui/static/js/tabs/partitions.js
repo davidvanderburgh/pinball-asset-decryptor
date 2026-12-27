@@ -6,6 +6,7 @@
 import { html, useRef, useEffect, PageHead, Card, Button, Field, Select, Seg, Table,
   Empty, Modal, openMenu, InfoBadge, tip, Icon, call, mediaUrl, cx, Twist } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { CardMap } from "../core/cardmapview.js";
 
 export const css = true;
 
@@ -205,6 +206,8 @@ export default function PartitionsTab() {
         ${s.read_only ? html`<div class="pex-ro muted small">${s.read_only}</div>` : null}
       </div>
     <//>
+
+    ${s.map ? html`<${CardMap} map=${s.map} shown=${s.part} busy=${running} />` : null}
 
     <div class="cols pex-body">
       <${Card} cls="pex-tree" bodyCls="flush" footer=${footer}>

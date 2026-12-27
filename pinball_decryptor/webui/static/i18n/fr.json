@@ -16116,5 +16116,21 @@
 "**Allow save states**, ticked before you start a game, lets you save the running game and load it later. Windows only.\n- **Save now** and **Load** are on the tab.\n- The processor draws a game started this way, so 3D graphics run slower. Untick it for full speed.": "**Autoriser les états sauvegardés**, coché avant de lancer un jeu, permet de sauvegarder la partie en cours et de la recharger plus tard. Windows uniquement.\n- **Enregistrer maintenant** et **Charger** sont sur l'onglet.\n- C'est le processeur qui dessine un jeu lancé ainsi, la 3D est donc plus lente. Décochez pour la pleine vitesse.",
 "- On by default.": "- Activé par défaut.",
 "- Off by default. A game split over several screens can't be saved.": "- Désactivé par défaut. Un jeu réparti sur plusieurs écrans ne peut pas être sauvegardé.",
-"- Off by default. Rob Zombie, Domino's and The Jetsons can't be saved.": "- Désactivé par défaut. Rob Zombie, Domino's et The Jetsons ne peuvent pas être sauvegardés."
+"- Off by default. Rob Zombie, Domino's and The Jetsons can't be saved.": "- Désactivé par défaut. Rob Zombie, Domino's et The Jetsons ne peuvent pas être sauvegardés.",
+"Adding up the folders of {}…": "Addition des dossiers de {}…",
+"All partitions": "Toutes les partitions",
+"Click to look inside.": "Cliquez pour voir ce qu'il contient.",
+"Click to pick it in the list below.": "Cliquez pour le choisir dans la liste ci-dessous.",
+"Click to see its folders by size.": "Cliquez pour voir ses dossiers par taille.",
+"Could not read the folder sizes of {}: {}": "Impossible de lire la taille des dossiers de {} : {}",
+"It can be opened when the running job is done.": "Elle pourra être ouverte une fois la tâche en cours terminée.",
+"No files in here.": "Aucun fichier ici.",
+"This partition can't be opened here.": "Cette partition ne peut pas être ouverte ici.",
+"Unused space": "Espace inutilisé",
+"Where the map is": "Où se trouve la carte",
+"{} files": "{} fichiers",
+"{} in all": "{} au total",
+"{} smaller items": "{} éléments plus petits",
+"{}, not in any partition": "{}, dans aucune partition",
+"{}, {} of the space": "{}, {} de l'espace"
 }

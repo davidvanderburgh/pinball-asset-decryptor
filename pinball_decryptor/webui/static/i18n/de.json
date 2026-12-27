@@ -16116,5 +16116,21 @@
 "**Allow save states**, ticked before you start a game, lets you save the running game and load it later. Windows only.\n- **Save now** and **Load** are on the tab.\n- The processor draws a game started this way, so 3D graphics run slower. Untick it for full speed.": "**Speicherstände erlauben**: Vor dem Start angehakt, kannst du das laufende Spiel speichern und später laden. Nur unter Windows.\n- **Jetzt speichern** und **Laden** sind auf dem Tab.\n- Ein so gestartetes Spiel wird vom Prozessor gezeichnet, deshalb läuft 3D-Grafik langsamer. Für volle Geschwindigkeit den Haken entfernen.",
 "- On by default.": "- Standardmäßig an.",
 "- Off by default. A game split over several screens can't be saved.": "- Standardmäßig aus. Ein auf mehrere Bildschirme geteiltes Spiel kann nicht gespeichert werden.",
-"- Off by default. Rob Zombie, Domino's and The Jetsons can't be saved.": "- Standardmäßig aus. Rob Zombie, Domino's und The Jetsons können nicht gespeichert werden."
+"- Off by default. Rob Zombie, Domino's and The Jetsons can't be saved.": "- Standardmäßig aus. Rob Zombie, Domino's und The Jetsons können nicht gespeichert werden.",
+"Adding up the folders of {}…": "Ordner von {} werden zusammengezählt…",
+"All partitions": "Alle Partitionen",
+"Click to look inside.": "Klicken, um hineinzusehen.",
+"Click to pick it in the list below.": "Klicken, um die Datei in der Liste darunter auszuwählen.",
+"Click to see its folders by size.": "Klicken, um die Ordner nach Größe zu sehen.",
+"Could not read the folder sizes of {}: {}": "Die Ordnergrößen von {} konnten nicht gelesen werden: {}",
+"It can be opened when the running job is done.": "Sie lässt sich öffnen, sobald der laufende Vorgang fertig ist.",
+"No files in here.": "Hier sind keine Dateien.",
+"This partition can't be opened here.": "Diese Partition lässt sich hier nicht öffnen.",
+"Unused space": "Ungenutzter Platz",
+"Where the map is": "Wo die Karte gerade ist",
+"{} files": "{} Dateien",
+"{} in all": "{} insgesamt",
+"{} smaller items": "{} kleinere Elemente",
+"{}, not in any partition": "{}, in keiner Partition",
+"{}, {} of the space": "{}, {} des Platzes"
 }

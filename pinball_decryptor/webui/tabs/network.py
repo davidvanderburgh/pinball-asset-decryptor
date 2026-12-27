@@ -37,6 +37,9 @@ SEND_INTRO = ("Changes go to the machine over your network instead of writing th
 INTRO = "For a machine connected to your home network, by the same cable or Wi-Fi Insider Connected uses."
 #: PAD-2383: a Chicago Gaming machine has a network socket on its computer board and no Wi-Fi
 CGC_INTRO = "For a machine connected to your home network, by a cable from its computer board to your router."
+#: PAD-2575: a Stern Spike 1 machine's kernel has no networking
+SPIKE1_INTRO = ("This machine has no networking. After each game it can send the scores through a USB serial adapter to "
+                "a server of yours.")
 #: PAD-1587: a JJP machine's Send: the build's changed files go over, no USB stick
 #: PAD-2513: under the remote-buttons tick with no project open (these buttons go on with a build or a Send only)
 BUTTONS_HINT = 'No project is open. Open one to save this for the installs you build.'
@@ -91,6 +94,11 @@ STOCK_REPLACES = ("This is Stern's own card: pictures, sounds and other changes 
 
 def _maker(mfr):
     return getattr(mfr, 'key', '') or ''
+
+
+def _spike1(mfr):
+    # parity: Spike 1's kernel has no networking, so the score feed over USB serial is all its tab has
+    return bool(getattr(getattr(mfr, 'capabilities', None), 'spike1_modes', False))
 
 
 def _game_name(game):
@@ -552,7 +560,8 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                  enabled=enabled, public_keys=keys, error=error, offered=ssh_card.offered(self.mfr),
                  known=self._known(), maker=_maker(self.mfr),
                  screen_small=machine_screen.small_live(self.mfr), pad_key=pad_ssh_key.public_line(),
-                 intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else INTRO,
+                 spike1=_spike1(self.mfr),
+                 intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else SPIKE1_INTRO if _spike1(self.mfr) else INTRO,
                  send_intro=SEND_INTROS.get(_maker(self.mfr), SEND_INTRO))
         self._publish_subs()
 
@@ -563,6 +572,8 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                           'tab to make one, then set them up here.')
     MISSING_NOT_MADE = ('Score feed and Online co-op are saved with a project, and this one is not made yet: '
                         'extract the card into it on the Extract tab, then set them up here.')
+    MISSING_SPIKE1 = ('The score feed is saved with a project. Extract this card on the Extract tab to make one, then '
+                      'set it up here.')
     MISSING_TITLE = 'Score feed and Online co-op cannot be put on cards from this project: %s'
     #: PAD-2185: a game build the app has no port for yet (sandro's Godzilla 1.17, new from Stern): the card is read
     #: here and a port worked out, as the Modes tab does, so the boxes show once it is done
@@ -577,6 +588,11 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         """PAD-1486: why the Score feed and Online co-op boxes are not shown, or '' when they are (or do not apply).
         PAD-2185: a build the app has no port for starts the card's read (:meth:`_read_new_build`)."""
         self._feed_reading = False
+        if _spike1(self.mfr):                               # PAD-2575
+            from ...plugins.stern import spike1_score_feed as S1F
+            if not project or not os.path.isdir(project):
+                return self.MISSING_SPIKE1
+            return S1F.title_refusal(S1F.project_title(project))
         if not wifi_card.offered(self.mfr):
             return ''
         if not project:

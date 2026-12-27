@@ -479,7 +479,7 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
     assert ("network", "network", "Network", "Network", "Make", "globe") in T.TABS
     assert [t[0] for t in T.TABS].index("network") == [t[0] for t in T.TABS].index("playopts") + 1
     # PAD-1399: the tab shows for remote access (SSH) on Spike 2 and Spike 3 as well as for the score feed
-    assert '"Network": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or _ssh_offered(mfr),' in win
+    assert '"Network": g("modes") or g("spike1_modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or _ssh_offered(mfr),' in win
     assert "Network tab's score feed" in MP.INSIDER_TAB_NOTE
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "modes.js").read_text(encoding="utf-8")
     assert "playopts.open_sub" in js and "modes.set_coop" not in js   # Simon (2026-12-02): co-op's home is Play options
@@ -490,7 +490,7 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
         "What it's for", "Handicap per player", "Game difficulty", "Prolonged Competition", "Inactivity pauses timers",
         "Phone Wi-Fi QR codes"]   # PAD-1894
     assert [t for t, _b in HD.sections_for("Network")] == [
-        "What it's for", "Score feed", "Mode boards", "Room lights", "Remote access (SSH)", "Building and changing remote access",
+        "What it's for", "Score feed", "Score feed on Stern Spike 1", "Mode boards", "Room lights", "Remote access (SSH)", "Building and changing remote access",
         "Wi-Fi start-up", "5 GHz", "How fast Send to machine is"]                # PAD-1480: the Wi-Fi notes
 
 

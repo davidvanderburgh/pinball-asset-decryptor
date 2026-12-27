@@ -1998,6 +1998,20 @@ HELP_CONTENT = {
             "player up, the ball and the modes running: run the server on the computer at your address, then add "
             "its page to OBS as a Browser source or open it in a browser on a second screen. Its README says how.",
         ]),
+        # PAD-2575
+        ("Score feed on Stern Spike 1", [
+            "A Spike 1 machine has no networking, so a Wi-Fi stick or a network adapter does not work in it. The score "
+            "feed goes out of a USB serial adapter instead. A small board or a computer beside the machine posts the "
+            "scores to your server.\n\n"
+            "- **Adapter:** one with an **FT232R** chip, set to 3.3 V, in one of the machine's USB ports. A CP2102, "
+            "CH340, PL2303 or FT231X does not work.\n"
+            "- **Relay:** an ESP32, a Raspberry Pi or a PC. Two wires go to it from the adapter: TX to its RX, and GND to "
+            "GND.\n"
+            "- **In the app:** tick **Score feed**, type your server's address, then Write the card. Click **Save the "
+            "relay program...** and follow the README in the folder.\n\n"
+            "Your server gets the same message a Spike 2 machine sends, after each game. It works on every Spike 1 game "
+            "but KISS, which uses that port for its topper, and Transformers The Pin.",
+        ]),
         ("Mode boards", [
             "**Mode boards** compares scores on a custom mode you share with other owners. Each machine sends its best "
             "run of the mode, and the board ranks the machines. It works with the score feed off.\n\n"

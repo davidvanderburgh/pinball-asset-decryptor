@@ -601,7 +601,8 @@ class WebWindow:
             # PAD-1399: remote access is Spike 3's too, so the tab is shown wherever either one is offered
             # PAD-2101: and the score feed is JJP's and Spooky's too (kept with the title's modes); PAD-2120: and PB's; PAD-2156: and BoF's
             # PAD-2155: and American Pinball's and Dutch Pinball's (their modes are the Spooky P-ROC runtime's)
-            "Network": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or _ssh_offered(mfr),
+            # PAD-2575: Spike 1 has the score feed alone, over a USB serial adapter
+            "Network": g("modes") or g("spike1_modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or _ssh_offered(mfr),
             "Play Statistics": _play_stats_offered(mfr),       # PAD-2341
             # PAD-1554: add-ons from other people's projects, shown where one could go on this kind of card
             "Plugins": _plugins_offered(mfr),

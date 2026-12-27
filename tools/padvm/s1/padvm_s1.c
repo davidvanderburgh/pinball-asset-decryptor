@@ -41,6 +41,9 @@
 #ifndef S1_RULES         /* PAD-2162: 1 when it carries custom modes (padrules_s1.h) */
 #define S1_RULES 0
 #endif
+#ifndef S1_SCOREFEED     /* PAD-2575: 1 when each game's scores go out of a USB serial adapter (s1_scorefeed.h) */
+#define S1_SCOREFEED 0
+#endif
 
 /* ---- the game's own, by their C++ (or C library) names ---- */
 #if S1_PDI_PACK          /* WWE LE: no 4-plane packer of its own; show_buffers_pdi packs into g_display_packed */
@@ -120,6 +123,9 @@ static int64_t now_ms(void)
 }
 
 #include "s1_health.h"           /* PAD-1796: health counts and crash records */
+#if S1_SCOREFEED
+#include "s1_scorefeed.h"
+#endif
 
 /* ---- the switches the play reads: (node, index), active low ---- */
 typedef struct { int node, idx; } sw_t;
@@ -401,6 +407,9 @@ void pad_show_pdi(unsigned a, unsigned b)
     static int ready;
     if (!ready) { ready = 1; if (S1_VIDEO) { load_set(); SAY("%s: %s ready in the game program (Spike 1)", S1_SLUG, S1_TITLE); } }
     s1h_tick();
+#if S1_SCOREFEED
+    feed_tick();
+#endif
     tick();
     s1r_frame();
     g_show_pdi(a, b);                                    /* the game packs its own frame first */
@@ -423,6 +432,9 @@ void pad_pack4(unsigned char *src, unsigned char *dst)
     static int ready;
     if (!ready) { ready = 1; if (S1_VIDEO) { load_set(); SAY("%s: %s ready in the game program (Spike 1)", S1_SLUG, S1_TITLE); } }
     s1h_tick();
+#if S1_SCOREFEED
+    feed_tick();
+#endif
     tick();
     s1r_frame();
     if (playing && have_dots) {
@@ -504,6 +516,9 @@ void pad_game_end(void)
     SAY("%s: the game is over", S1_SLUG);
     if (playing) end_why = 3;
     s1r_event(EV_GAME_END);
+#if S1_SCOREFEED
+    feed_game_end();                                     /* after the modes' own points, before the match */
+#endif
     g_game_end();
 }
 

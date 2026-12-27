@@ -121,3 +121,74 @@ def test_correcting_words(project):
 
 def test_no_words(tmp_path):
     assert captions.refusal(str(tmp_path)) == captions.NO_WORDS
+
+
+# ---- the P-ROC games (tools/spooky_emu/modes/proc/padcaptions.py)
+
+import padcaptions as PC  # noqa: E402
+
+
+def cap(tmp_path, value="on", lines="voice/a.wav\t2000\tHello there\nvoice/b.wav\t1000\tGo\n"):
+    (tmp_path / "captions.cfg").write_text(lines, encoding="utf-8")
+    c = PC.Captions()
+    assert c.load(value, str(tmp_path))
+    c.saved({"captions": "on"})
+    return c
+
+
+def test_proc_reads_the_line_as_the_app_does():
+    for v in tuple(GOOD) + OFF + BAD:
+        assert PC.parse(v) == MJ.parse_captions(v)[1], v
+    assert [(p[0], p[1], p[2], tuple(p[3]), tuple(p[4]), p[5]) for p in PC.PARTS] == [
+        (n, p[0], p[1], p[3], p[4], p[5]) for n, p in MJ.CAPTION_PARTS.items()]
+
+
+def test_proc_find(tmp_path):
+    c = cap(tmp_path)
+    assert c.find("/home/pinball/game/Assets/Voice/A.wav") == (2.0, "Hello there")
+    assert c.find(b"C:\\x\\voice\\b.wav") == (1.0, "Go")
+    assert c.find("othervoice/a.wav") is None and c.find("a.wav") is None
+
+
+def test_proc_row(tmp_path):
+    c = cap(tmp_path, "on top green")
+    assert [r[0] for r in c.rows()] == ["Captions", "Caption Size", "Caption Place", "Caption Color", "Caption Background"]
+    c.rows()[1][3](3)
+    assert "captions = on\ncapsize = extra_large\ncapplace = top\ncapcolor = green\n" in c.text()
+    d = PC.Captions()
+    d.load("on", str(tmp_path), ("place", "color"))
+    d.saved({})
+    assert d.row == 0 and len(d.rows()) == 3 and "capsize" not in d.text()       # Off until the operator says so
+    d.say((1, "x"), None, 0)
+    assert d.tick(0) is None
+
+
+def test_proc_words_follow_the_sound(tmp_path):
+    c, on = cap(tmp_path), [False]
+    c.played([(lambda: on[0], (2.0, "Hello there"))], 10)
+    assert c.tick(11) is None                                   # queued: not heard yet
+    on[0] = True
+    assert c.tick(12)["words"] == "Hello there"
+    c.say((1.0, "Go"), None, 12.5)                              # the next one takes its place
+    assert c.tick(12.6)["words"] == "Go" and c.tick(13.7) is None
+    on[0] = True
+    c.played([(lambda: on[0], (9.0, "Hello there"))], 20)
+    on[0] = False                                               # cut short by the game
+    assert c.tick(20.1) is not None and c.tick(20.3) is None
+
+
+def test_proc_pages():
+    lines = PC.wrap("one two three four five six", lambda t: len(t) <= 9)
+    assert lines == ["one two", "three", "four five", "six"]
+    pg = PC.pages(lines, 4.0)
+    assert [p[0] for p in pg] == [["one two", "three"], ["four five", "six"]] and pg[-1][1] == 4.0
+    assert PC.wrap("extraordinary", lambda t: False) == ["extraordinary"]
+
+
+def test_proc_files_travel_with_the_runtime():
+    import mkdpmulti
+    assert "padcaptions.py" in dict(mkdpmulti.MODES_RUNTIME)
+    for p in (("pinball_decryptor", "webui", "emulate_replay.py"), ("tools", "dp_emu", "run_game.sh"),
+              ("tools", "spooky_emu", "modes", "mkspkmodes.py")):
+        with open(os.path.join(ROOT, *p), encoding="utf-8") as f:
+            assert "padcaptions.py" in f.read(), p

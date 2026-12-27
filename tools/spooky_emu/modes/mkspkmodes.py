@@ -1527,6 +1527,7 @@ def pad_files(mode_dir, port, watch=None):
                ("padcode_proc.py", os.path.join(PROC, "padcode_proc.py"), 0o644),       # PAD-2495: a mode's own code
                ("padlights_proc.py", os.path.join(PROC, "padlights_proc.py"), 0o644),   # PAD-2529: room lights
                ("padapiav.py", os.path.join(PROC, "padapiav.py"), 0o644),               # PAD-2375: apiav's screen
+               ("padcaptions.py", os.path.join(PROC, "padcaptions.py"), 0o644),         # PAD-2489: a callout's words
                # PAD-1796: the health counts and crash record, the other makers' Python games' own
                ("padvm_proc.py", os.path.join(PADVM, "padvm_proc.py"), 0o644),
                ("padvm_py.so", os.path.join(PADVM, "padvm_py.so"), 0o755),

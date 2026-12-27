@@ -149,6 +149,21 @@ except (ImportError, ValueError):
             _spec = importlib.util.spec_from_file_location("padapiav", _pa)
             AV = importlib.util.module_from_spec(_spec)
             _spec.loader.exec_module(AV)
+try:                                    # PAD-2489: the words of a callout (padcaptions.py)
+    from . import padcaptions as CC
+except (ImportError, ValueError):
+    try:
+        import padcaptions as CC
+    except ImportError:
+        _pc = os.path.join(_HERE, "padcaptions.py")
+        if sys.version_info[0] < 3:
+            import imp
+            CC = imp.load_source("padcaptions", _pc)
+        else:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("padcaptions", _pc)
+            CC = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(CC)
 try:                                    # PAD-2529: room lights (padlights_proc.py)
     from . import padlights_proc as RL
 except (ImportError, ValueError):
@@ -654,6 +669,10 @@ def _sounds_safe():
         hook_sounds()
     except Exception:
         log("sounds: off, the game's own play: %s" % traceback.format_exc())
+    try:
+        hook_captions()                 # PAD-2489
+    except Exception:
+        log("captions: off: %s" % traceback.format_exc())
 
 
 def snd_rows_on():
@@ -1112,7 +1131,7 @@ def page_wanted():
     result, spoken scores)."""
     # PAD-2130, PAD-2131, PAD-2132, PAD-2133, PAD-2134, PAD-2164, PAD-2138
     return bool(LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or COMP["on"] or SAVED["on"] or PRACTICE["on"]
-                or IDLE["on"] or QUIET["on"] or SETTINGS["rows"] or snd_rows_on() or ac_any() or TYPES["items"] or TYPES["tables"])
+                or IDLE["on"] or QUIET["on"] or SETTINGS["rows"] or snd_rows_on() or ac_any() or TYPES["items"] or TYPES["tables"] or CC.C.on)
 
 
 def join(game, mode_dir=None):
@@ -1137,6 +1156,7 @@ def join(game, mode_dir=None):
     load_comp(title)                                     # PAD-2131: after the rows its save writes back
     load_idle(title)                                     # PAD-2164
     load_quiet(title)                                    # PAD-2488
+    load_captions(title, mode_dir or MODE_DIR, ("place", "color") if unity_client(game) is not None else None)
     load_practice(title)                                 # PAD-2132
     load_types(title, modes, mode_dir or MODE_DIR)       # PAD-2367
     try:
@@ -1150,8 +1170,13 @@ def join(game, mode_dir=None):
     at = load_attract(title, mode_dir or MODE_DIR)       # PAD-2136: the owner's pictures, clips and cards
     _state["lights"] = make_lights(game, mode_dir or MODE_DIR)     # PAD-2139: shows need no PadRuntime
     rl = join_room(getattr(game, "sound", None), mode_dir or MODE_DIR)        # PAD-2529
+    if CC.C.on:                                          # PAD-2489: modes or none
+        try:
+            _state["captions"] = make_captions(game)
+        except Exception:
+            log("captions: FAIL - %s" % traceback.format_exc())
     if not modes and not port and tr is None and fd is None and bd is None and rl is None and not at["items"]:
-        if snd_rows_on() or ac_any():                    # PAD-2134, PAD-2138: a folder with only these has the page too
+        if snd_rows_on() or ac_any() or CC.C.on:         # PAD-2489, PAD-2134, PAD-2138: a folder with only these has the page too
             try:
                 _state["page"] = make_page(game)
             except Exception:
@@ -1412,6 +1437,7 @@ def save_levels():
         text += "idle_pause = %s\n" % ("on" if IDLE["row"] else "off")   # PAD-2164
     if QUIET["on"]:
         text += "quiet_hours = %s\n" % ("on" if QUIET["row"] else "off")   # PAD-2488
+    text += CC.C.text()                                              # PAD-2489
     text += sound_settings_text()                                    # PAD-2134
     if SAVED["on"]:
         text += "saved_progress = %s\n" % SV_KEYS[SAVED["row"]]      # PAD-2133
@@ -1455,6 +1481,7 @@ def page_rows():
         def put_q(i):
             QUIET["row"] = i
         rows.append((QH_ROW, list(QH_NAMES), QUIET["row"], put_q))
+    rows += CC.C.rows()                                               # PAD-2489
     if SAVED["on"]:                                                   # PAD-2133
         def put_s(i):
             SAVED["row"] = i
@@ -2349,6 +2376,223 @@ def load_comp(title):
             log("competition: power on - row was On, FAIL - %s NOT saved: %s" % (LEVELS["path"], e))
     else:
         log("competition: power on - the row is Off")
+
+
+# ============================================================================ captions (PAD-2489)
+# padcaptions.py has the words and their timing; here is what the game plays, and the screen.  A callout is followed by
+# its own Sound object: the one of the key's recordings that is heard is the one whose words show, whenever the game's
+# queue gets to it.
+CC_TAKES = {}                           # key -> [(live, (seconds, words))]: its recordings that have words
+CC_DEPTH = PRIORITY + 55                # over the panels and the page, under the photos
+
+
+def _cc_title(mode_dir):
+    try:
+        return parse(_read(os.path.join(mode_dir, "title.cfg"))).get("captions", "")
+    except (IOError, OSError):
+        return ""
+
+
+def hook_captions(mode_dir=None):
+    """Patch procgame's SoundController before the game builds it, when captions are on (an apiav title's sounds are
+    heard in padapiav.py)."""
+    d = mode_dir or MODE_DIR
+    if not CC.C.load(_cc_title(d), d):
+        return
+    from procgame import sound as pg_sound
+    cls = pg_sound.SoundController
+    if hasattr(cls, "_play"):           # American Pinball's older games: their own queues end in _play()
+        orig = cls._play
+        playing = getattr(pg_sound, "Mix_Playing", None) or pg_sound.sdlmixer.Mix_Playing
+
+        def _play(self, key, *a, **k):
+            entry = None
+            try:                        # it plays the first of the list and shuffles after
+                entry = CC.C.find(self.sounds[key][0].path)
+            except Exception:
+                pass
+            ch = orig(self, key, *a, **k)
+            if entry and ch is not None and ch >= 0:
+                CC.C.say(entry, lambda: bool(playing(ch)))
+            return ch
+        cls._play = _play
+        return
+    reg = cls.register_sound
+
+    def register_sound(self, key, sound_file, *a, **k):
+        had = list(_snd_objs(self.sounds[key])) if key in self.sounds else []
+        r = reg(self, key, sound_file, *a, **k)
+        try:
+            entry = CC.C.find(os.path.abspath(sound_file))
+            for s in _snd_objs(self.sounds[key]) if entry and key in self.sounds else ():
+                if not any(s is x for x in had):
+                    CC_TAKES.setdefault(key, []).append((lambda s=s: s.get_num_channels() > 0, entry))
+        except Exception:
+            log("captions: %s: %s" % (key, traceback.format_exc()))
+        return r
+    cls.register_sound = register_sound
+
+    def wrapped(f):
+        def wrap(self, *a, **k):
+            r = f(self, *a, **k)
+            try:
+                CC.C.played(CC_TAKES.get(a[0] if a else k.get("key")))
+            except Exception:
+                log("captions: %s" % traceback.format_exc())
+            return r
+        return wrap
+    for nm in ("play", "play_voice"):
+        if hasattr(cls, nm):
+            setattr(cls, nm, wrapped(getattr(cls, nm)))
+
+
+def load_captions(title, mode_dir, parts=None):
+    """title.cfg's captions and their words, then the operator's choices (pad_settings.cfg; missing is Off)."""
+    c = CC.C
+    if not c.load(title.get("captions", ""), mode_dir, parts or [p[0] for p in CC.PARTS]):
+        return
+    got = {}
+    if LEVELS["path"] and os.path.isfile(LEVELS["path"]):
+        try:
+            got = parse(_read(LEVELS["path"]))
+        except Exception:
+            pass
+    c.saved(got)
+    log("captions: the row is %s, %d callouts have words, %s" % (CC.NAMES[c.row], len(c.lines), " ".join(
+        p[4][c.look[p[0]]] for p in CC.PARTS if p[0] in c.parts)))
+
+
+class CcLayer(object):
+    """The words over the screen of a game that draws procgame layers, or apiav's stand-ins for them."""
+
+    def __init__(self, mode):
+        self.mode, self.game, self.dmd = mode, mode.game, AV.dmd_of(mode.game)
+        self.size, self.font = _display_size(mode.game), _font(mode.game, "")
+        AV.Z.setdefault("captions", 950000)
+        if self.font is None:
+            raise ValueError("the game has no font of its own to write with")
+
+    def measure(self, text, size):
+        return _fit(self.font, text, 1 << 20, size)[1]
+
+    def fits(self, look):
+        size = self.letters(look)[0]
+        return lambda t: self.measure(t, size)[0] <= self.size[0] * CC.WIDTH
+
+    def letters(self, look):
+        k = self.size[1] / 768.0
+        return [max(8, int(round(v * k))) for v in CC.SIZES[look["size"]]]
+
+    def show(self, lines, look):
+        W, H = self.size
+        size, step = self.letters(look)
+        wide = [self.measure(t, size) for t in lines]
+        w = min(W, int(max(x[0] for x in wide) + size * 0.9))
+        h = int(step * len(lines) + size * 0.4)
+        f = self.dmd.Frame(w, h)
+        if CC.ALPHA[look["back"]]:
+            f.fill_rect(0, 0, w, h, (0, 0, 0, CC.ALPHA[look["back"]]))
+        for i, t in enumerate(lines):
+            x, y = int((w - wide[i][0]) / 2), int(size * 0.2 + step * i + (step - wide[i][1]) / 2)
+            if not look["back"]:                         # no box: the letters get an edge
+                e = max(1, size // 16)
+                for dx, dy in ((-e, -e), (e, -e), (-e, e), (e, e), (-e, 0), (e, 0), (0, -e), (0, e)):
+                    self.font.draw(f, t, x + dx, y + dy, (0, 0, 0), None, font_size=size)
+            self.font.draw(f, t, x, y, CC.RGB[look["color"]], None, font_size=size)
+        layer = self.dmd.FrameLayer(opaque=False, frame=f)
+        layer.set_target_position((W - w) // 2, int(H * 0.05) if look["place"] else int(H * 0.95) - h)
+        self.mode.layer = self.dmd.GroupedLayer(W, H, [layer], opaque=False)
+
+    def off(self):
+        self.mode.layer = None
+
+
+class CcUnity(object):
+    """The words on Alice Cooper: texts of its Unity player's, in its one font, with a black copy behind each."""
+    SIZE = 9
+    NAMES = ("pad_cap0_b", "pad_cap1_b", "pad_cap0", "pad_cap1")
+
+    def __init__(self, mode):
+        self.tcp, self.up = unity_client(mode.game), None
+        clear = self.tcp.unload_assets
+
+        def unload_assets(*a, **k):                      # the game clears the screen as its own modes come and go
+            r = clear(*a, **k)
+            if self.up:
+                self.show(*self.up)
+            return r
+        self.tcp.unload_assets = unload_assets
+
+    def fits(self, _look):
+        return lambda t: len(t) * self.SIZE * UNITY_CHAR * 0.8 <= UNITY_W * CC.WIDTH
+
+    def show(self, lines, look):
+        self.off()
+        self.up = (lines, look)
+        step = int(self.SIZE * UNITY_LINE * 1.15)
+        y = 26 if look["place"] else UNITY_H - 18 - step * (len(lines) - 1)
+        for i, t in enumerate(lines):
+            # the message is a quoted dict
+            t = t.replace(u"'", u"\u2019").replace(u"\\", u"").replace(u"|", u"").replace(u"#", u"").encode("utf-8")
+            t = t if sys.version_info[0] < 3 else t.decode("utf-8")
+            cap, (cr, cg, cb) = "pad_cap%d" % i, [c / 255.0 for c in CC.RGB[look["color"]]]
+            self.tcp.append_text(cap + "_b", UNITY_W // 2 + 2, y + step * i + 2, UNITY_DEPTH - 49, t, self.SIZE, 0, 0, 0,
+                                 justify="center", layer=UNITY_LAYER)
+            self.tcp.append_text(cap, UNITY_W // 2, y + step * i, UNITY_DEPTH - 50, t, self.SIZE, cr, cg, cb,
+                                 justify="center", layer=UNITY_LAYER)
+
+    def off(self):
+        if self.up:
+            self.up = None
+            for n in self.NAMES:
+                self.tcp.remove_text(n)
+
+
+def make_captions(game, base=None, screen=None):
+    """The mode that shows the words, over everything of the game's, in a game and out of one; *base* and *screen* are
+    Dutch Pinball's."""
+    if base is None:
+        from procgame.game.advancedmode import AdvancedMode as base
+    av = AV.on(game)
+    if av is not None:
+        av.sound.hear_callouts(CC.C)
+    return AV.mode_class(game, _captions_class(base), "captions")(
+        game, screen or (CcUnity if unity_client(game) is not None else CcLayer))
+
+
+def _captions_class(base):
+    class PadCaptions(base):
+        def __init__(self, game, screen):
+            super(PadCaptions, self).__init__(game=game, priority=CC_DEPTH, mode_type=getattr(base, "System", 1))
+            self.layer = None
+            self.shown, self.failed = None, False
+            self.screen = screen(self)
+            q = getattr(game, "modes", None)
+            if q is not None and self not in q:
+                q.add(self)
+
+        def mode_tick(self):
+            if self.failed:
+                return
+            try:
+                now = time.time()
+                n = CC.C.tick(now)
+                if n is None:
+                    if self.shown is not None:
+                        self.shown = None
+                        self.screen.off()
+                    return
+                lines = CC.C.page(n, self.screen.fits(CC.C.look), now)
+                if self.shown is None or self.shown[0] is not n or self.shown[1] is not lines:
+                    if self.shown is None or self.shown[0] is not n:
+                        log("captions: %s" % n["words"].encode("ascii", "replace").decode("ascii"))
+                    self.shown = (n, lines)
+                    self.screen.show(lines, CC.C.look)
+            except Exception:
+                log("captions: off: %s" % traceback.format_exc())
+                self.failed = True
+                self.layer = None
+    return PadCaptions
 
 
 # ============================================================================ quiet hours (PAD-2488)

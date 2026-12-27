@@ -24,6 +24,9 @@ import sys
 import threading
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "spike2_emu"))
+import hdvideo                              # noqa: E402  (PAD-2532: the bigger copies)
+
 # ---- s3vid.h ----
 S3VID_MAGIC, S3VID_VERSION = 0x44495653, 1
 CH, PKTS, DATA, EXTRA, HDR = 8, 256, 8 << 20, 4096, 1 << 20
@@ -251,6 +254,7 @@ class Decoder:
         self.q = queue.Queue(maxsize=48)
         self.skip = 0                          # frames the game had before this run (lead_in)
         self.stop = False
+        self.hd = None                         # this stream's bigger frames (HdRun), or None
         self.p = subprocess.Popen(decoder_cmd(codec, w, h), stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=log, bufsize=0)
         self.first = True
@@ -346,8 +350,14 @@ class Decoder:
                     if self.stop:
                         return
                     n = s.vget(c, P_WRITE)
+                    k = n % P_SLOTS
                     o = s.slot(c, n)
+                hd = self.hd
+                if hd:
+                    hd.filling(k)
                 s.v[o:o + self.fb] = buf
+                if hd:
+                    hd.filled(n, k)            # before the game can take the frame
                 s.vset(c, P_WRITE, n + 1)
                 s.fset(c, FRAMES_OUT, s.fget(c, FRAMES_OUT) + 1)
         except (ValueError, OSError):
@@ -357,6 +367,8 @@ class Decoder:
 
     def kill(self):
         self.stop = True
+        if self.hd:
+            self.hd.cancel()
         self.bound.set()                   # an unbound spare's threads end too
         try:
             self.p.kill()
@@ -574,6 +586,271 @@ def lead_in(path, packet):
         return []
 
 
+class Hd:
+    """The bigger copies of the clips (PAD-2532): Spike 2's PAD-2526, beside
+    this ring. A clip with a copy in the store is decoded twice, the game's
+    own packets into the ring exactly as before and the copy into the block of
+    ../spike2_emu/padvidhd.h by a thread of its own (HdRun). The ring never
+    waits for the bigger one: a frame whose copy is late, or whose place in
+    the clip cannot be told, is shown at its own size.
+
+    What differs from Spike 2: the game sends packets, not a file name and a
+    time, and a frame sits in whichever slot was free (PAD-1213). So a run is
+    placed by finding its first packet in the clip's file, and the ring's
+    writer notes which slot each frame went to."""
+    HEAD_N = 6                             # first frames of a clip kept, for a loop
+
+    def __init__(self, path, size, store, say):
+        self.size, self.store, self.say = size, store, say
+        self.lay = hdvideo.layout(P_SLOTS)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+        try:
+            os.ftruncate(fd, self.lay.total)
+            self.m = mmap.mmap(fd, self.lay.total)
+        finally:
+            os.close(fd)
+        os.chmod(path, 0o666)              # the renderer may be the desktop user
+        self.m[:hdvideo.HDR] = bytes(hdvideo.HDR)
+        struct.pack_into("<4I", self.m, 0, hdvideo.MAGIC, hdvideo.VERSION, hdvideo.SLOT_BYTES, 0)
+        self.serial = 0
+        self.lock = threading.Lock()
+        self.copies, self.samples = {}, {}
+        self.heads, self.budget = {}, 768 << 20
+        try:
+            self.budget = int(os.environ["PAD_VID_HDCACHE_MB"]) << 20
+        except (KeyError, ValueError):
+            pass
+
+    def put(self, table, c, k, v):
+        struct.pack_into("<I", self.m, self.lay.cell(table, c, k), v & 0xFFFFFFFF)
+
+    def get(self, table, c, k):
+        return struct.unpack_from("<I", self.m, self.lay.cell(table, c, k))[0]
+
+    def begin(self, c, path, base):
+        """The run of channel c that starts at ring frame *base*."""
+        with self.lock:
+            self.serial = self.serial % 4095 + 1
+            return HdRun(self, c, path, base, self.serial)
+
+    @staticmethod
+    def _stamp(path):
+        st = os.stat(path)
+        return path, st.st_size, st.st_mtime_ns
+
+    def copy_of(self, path):
+        """The bigger copy of the clip *path*, or None."""
+        k = self._stamp(path)
+        if k not in self.copies:
+            self.copies[k] = hdvideo.key(path)
+        f = os.path.join(self.store, hdvideo.name(self.copies[k], self.size))
+        return f if os.path.isfile(f) else None
+
+    def samples_of(self, path):
+        k = self._stamp(path)
+        if k not in self.samples:
+            self.samples[k] = qt_samples(path)
+        return self.samples[k]
+
+    def head(self, path):
+        with self.lock:
+            e = self.heads.get(self._stamp(path))
+            if e:
+                e[1] = time.monotonic()
+            return e[0] if e else None
+
+    def keep(self, path, frames):
+        total = sum(map(len, frames))
+        if total > self.budget:
+            return
+        with self.lock:
+            while self.heads and total + sum(
+                    len(f) for e in self.heads.values() for f in e[0]) > self.budget:
+                del self.heads[min(self.heads, key=lambda k: self.heads[k][1])]
+            self.heads[self._stamp(path)] = [frames, time.monotonic()]
+
+
+def place(path, samples, packet):
+    """Which packet of the clip *path* this one is, or None when it is none of
+    them or could be more than one."""
+    at, sizes, _keys = samples
+    found = None
+    with open(path, "rb") as f:
+        for n, size in enumerate(sizes):
+            if size == len(packet) and _peek(f, at, size) == packet:
+                if found is not None:
+                    return None
+                found = n
+            at += size
+    return found
+
+
+class HdRun(threading.Thread):
+    """The bigger frames of one stream of one channel, from its open or flush
+    to the next. `sent` holds the size of every packet the game sent, so a
+    frame is only shown while the game is still playing the clip in order."""
+
+    def __init__(self, hd, c, path, base, serial):
+        super().__init__(daemon=True)
+        self.hd, self.c, self.path, self.base, self.serial = hd, c, path, base, serial
+        self.sent, self.first, self.lead = [], None, 0
+        self.where = {}                    # ring frame -> its slot, by the ring's writer
+        self.cond = threading.Condition()
+        self.over = False
+        self.p = None
+        self.shown = self.late = 0
+
+    # ---- the ring's side: none of these wait for the decoder
+    def id(self, n):
+        return (self.serial << 20) | (n & 0xFFFFF)          # never 0
+
+    def packet(self, raw, key, lead):
+        """The game sent *raw*; the run's first packet starts the thread."""
+        with self.cond:
+            self.sent.append(len(raw))
+            self.cond.notify()
+        if self.first is None:
+            self.first, self.lead = raw, lead
+            if self.path and (key or lead):
+                self.start()
+
+    def filling(self, k):
+        self.hd.put(self.hd.lay.nat, self.c, k, 0)
+
+    def filled(self, n, k):
+        self.hd.put(self.hd.lay.nat, self.c, k, self.id(n))
+        with self.cond:
+            self.where[n] = k
+            self.where.pop(n - 4 * P_SLOTS, None)
+            self.cond.notify()
+
+    def cancel(self):
+        with self.cond:
+            self.over = True
+            self.cond.notify()
+        p = self.p
+        if p is not None:
+            try:
+                p.kill()
+            except OSError:
+                pass
+
+    # ---- the decoder's side
+    def slot(self, i):
+        """The slot of this run's frame i once the ring has it; None = over."""
+        n = self.base + i
+        with self.cond:
+            while not self.over and n not in self.where and max(self.where, default=-1) < n:
+                self.cond.wait(0.5)
+            return None if self.over else self.where.get(n, -1)
+
+    def in_order(self, i, start, sizes):
+        """Was the packet of this run's frame i the clip's next one?"""
+        with self.cond:
+            return i < len(self.sent) and start + i < len(sizes) and self.sent[i] == sizes[start + i]
+
+    def holds(self, i, k):
+        return k >= 0 and self.hd.get(self.hd.lay.nat, self.c, k) == self.id(self.base + i)
+
+    def publish(self, i, k, w, h):
+        hd, lay = self.hd, self.hd.lay
+        hd.put(lay.w, self.c, k, w)
+        hd.put(lay.h, self.c, k, h)
+        hd.put(lay.hd, self.c, k, self.id(self.base + i))
+        self.shown += 1
+
+    def run(self):
+        try:
+            self.serve()
+        except Exception as e:                              # noqa: BLE001
+            if not self.over:
+                self.hd.say("ch%d: sharper copy failed: %s" % (self.c, e))
+        finally:
+            if self.p is not None:
+                try:
+                    self.p.kill()
+                    self.p.wait()
+                    self.p.stdout.close()
+                except OSError:
+                    pass
+            if self.shown or self.late:
+                self.hd.say("ch%d: sharper copy: %d frames ready, %d late" % (self.c, self.shown, self.late))
+
+    def serve(self):
+        hd, lay = self.hd, self.hd.lay
+        copy = hd.copy_of(self.path)
+        got = copy and hd.samples_of(self.path)
+        if not got:
+            return
+        sizes = got[1]
+        start = place(self.path, got, self.first)
+        if start is None:
+            hd.say("ch%d: no sharper copy: cannot tell where in the clip the game is" % self.c)
+            return
+        with open(copy, "rb") as f:
+            info = hdvideo.mp4_info(f)
+        if not info:
+            return
+        w, h, frames, num, den = info
+        size = w * h * 3 // 2
+        # one frame more or less is what making a copy lets through (core/hd_videos.py)
+        if abs(frames - len(sizes)) > 1 or w & 1 or h & 1 or size > hdvideo.SLOT_BYTES:
+            hd.say("ch%d: no sharper copy: it has %d frames, the clip %d" % (self.c, frames, len(sizes)))
+            return
+        head = (hd.head(copy) or []) if not start else []
+        keep = [] if not start and not head else None
+        # to the middle of the frame before, so rounding cannot take the wrong one
+        seek = ["-ss", "%.6f" % ((start - 0.5) * den / num)] if start else []
+        if self.over:
+            return
+        self.p = subprocess.Popen(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error"] + seek
+            + ["-i", copy, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "rawvideo",
+               "-pix_fmt", "yuv420p", "pipe:1"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, bufsize=0)
+        try:                                # the game and its own clip come first
+            os.setpriority(os.PRIO_PROCESS, self.p.pid, 5)
+            import fcntl
+            fcntl.fcntl(self.p.stdout, 1031, 1 << 20)       # F_SETPIPE_SZ
+        except (ImportError, AttributeError, OSError):
+            pass
+        for i, frame in enumerate(head):
+            k = self.slot(i)
+            if k is None or not self.in_order(i, start, sizes):
+                return
+            if self.holds(i, k):
+                hd.put(lay.hd, self.c, k, 0)
+                at = lay.frame(self.c, k)
+                hd.m[at:at + size] = frame
+                self.publish(i, k, w, h)
+        buf = bytearray(size)
+        view = memoryview(buf)
+        for i in range(len(sizes) - start):
+            got = 0
+            while got < size:
+                part = self.p.stdout.readinto(view[got:])
+                if not part:
+                    return
+                got += part
+            if keep is not None:
+                keep.append(bytes(buf))
+                if len(keep) >= min(hd.HEAD_N, len(sizes)):
+                    hd.keep(copy, keep)
+                    keep = None
+            if i < len(head):
+                continue
+            k = self.slot(i)
+            if k is None or not self.in_order(i, start, sizes):
+                return
+            if not self.holds(i, k):
+                self.late += 1              # shown and gone already
+                continue
+            hd.put(lay.hd, self.c, k, 0)
+            at = lay.frame(self.c, k)
+            hd.m[at:at + size] = buf
+            self.publish(i, k, w, h)
+
+
 class ClipLog:
     """padvid.log in Spike 2's words, for clipwatch.py (PAD-1183):
         [padvid 12.34] ch1 serving 1920x1080 121 frames <file> (30.00 fps)
@@ -636,6 +913,16 @@ def main():
                     sys.argv[4] if len(sys.argv) > 4 else None)
     dec = [None] * CH
     spares = Spares(s, log)
+    # PAD-2532: "Sharper picture" on the Emulate tab. s3run.sh passes the size,
+    # the store and the block the renderer reads the bigger frames from
+    hd = None
+    if os.environ.get("PAD_VID_HD_SHM") and os.environ.get("PAD_VID_HD_STORE"):
+        try:
+            hd = Hd(os.environ["PAD_VID_HD_SHM"], int(os.environ.get("PAD_VID_HD_SIZE") or 2160),
+                    os.environ["PAD_VID_HD_STORE"], say)
+            say("sharper videos: %dp copies from %s" % (hd.size, hd.store))
+        except (OSError, ValueError) as e:
+            say("sharper videos: no memory for them (%s) - showing the originals" % e)
     seen = [0] * CH
     # PAD-1213: when each stream was opened (or flushed) and its first frame
     # not yet seen - "first frame N ms after open" is what the game's own
@@ -663,6 +950,8 @@ def main():
                     s.vset(c, P_H, h)
                     s.vset(c, P_FB, w * h + 2 * ((w + 1) // 2) * ((h + 1) // 2))
                     dec[c] = spares.take(c, codec, w, h, s.extra(c))
+                    if hd:
+                        dec[c].hd = hd.begin(c, clips.file(s.clip(c)[0]), 0)
                     asked[c] = (time.time(), 0, "open")
                     say("ch%d: open %s %dx%d, %d bytes of extradata (NAL length %d)" % (
                         c, "hevc" if codec == HEVC else "h264", w, h, len(s.extra(c)), dec[c].nl))
@@ -688,6 +977,8 @@ def main():
                         s.set_busy(c, s.slot_of(c, n), 0)
                 s.vset(c, P_WRITE, base)
                 s.vset(c, P_EOS, 0)
+                if hd and d:
+                    dec[c].hd = hd.begin(c, clips.file(s.clip(c)[0]), base)
                 s.fset(c, FLUSH_ACK, s.fget(c, FLUSH_GEN))
                 busy = True
             if s.fget(c, CLOSED) and dec[c]:
@@ -713,6 +1004,8 @@ def main():
                         say("ch%d: opened mid-clip, %d packets in" % (c, len(lead)))
                 if not d.put(item):
                     break
+                if d.hd and item is not None:
+                    d.hd.packet(raw, flags & PKT_KEY, d.skip)
                 s.fset(c, PKT_R, k + 1)
                 if size:
                     s.fset(c, DATA_R, pos + size)

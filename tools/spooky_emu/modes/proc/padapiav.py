@@ -22,6 +22,7 @@ Python 2.7 to 3.14: Hot Wheels and BBQ run on older Pythons than Tank.  Staged b
 """
 import json
 import os
+import random
 import re
 import struct
 import sys
@@ -140,7 +141,7 @@ def assets_dir(base):
     return ""
 
 
-_ENTRY = re.compile(r'"(Sound|Font|Style)"\s*:\s*(?=\{)')
+_ENTRY = re.compile(r'"(SoundSet|Sound|Font|Style)"\s*:\s*(?=\{)')
 _NOTE = re.compile(r"(?m)^[ \t]*#.*$")
 
 
@@ -151,7 +152,8 @@ class Defs(object):
         self.assets = assets
         self.size = (1920, 1080)
         self.fonts, self.sounds, self.styles = {}, {}, {}
-        into = {"Sound": self.sounds, "Font": self.fonts, "Style": self.styles}
+        self.sets = {}                                   # a sound of several recordings, one of them heard a time
+        into = {"Sound": self.sounds, "Font": self.fonts, "Style": self.styles, "SoundSet": self.sets}
         dec = json.JSONDecoder(strict=False)
         for d, dirs, files in os.walk(os.path.join(assets, "defs") if assets else os.devnull):
             dirs.sort()
@@ -211,6 +213,17 @@ class Defs(object):
             p = p[0] if isinstance(p, list) and p else p
             if isinstance(p, type(u"")) and self.path(_str(p)):
                 out[k] = os.path.relpath(self.path(_str(p)), self.assets).replace(os.sep, "/")
+        return out
+
+    def recordings(self, key, deep=0):
+        """Every file a sound can play, through the sets it names and the sets those name."""
+        e = self.sounds.get(key) or self.sets.get(key) or {}
+
+        def flat(v):
+            return [y for x in v for y in flat(x)] if isinstance(v, list) else [_str(v)] if isinstance(v, type(u"")) else []
+        out = flat(e.get("pathname"))
+        for k in flat(e.get("soundSet")) if deep < 6 else ():
+            out += self.recordings(k, deep + 1)
         return out
 
     def make_fonts(self):
@@ -575,9 +588,44 @@ class Sound(object):
         def gated(key, *a, **k):                         # game_sounds: a kind a mode silences is not played
             if self.refuse is not None and key in self.sounds and self.refuse("speech" if self.sounds[key]["is_voice"] else "fx"):
                 return None
-            return play(key, *a, **k)
+            return self._play(key, *a, **k)
         self._play = play
         sc.play = gated
+
+    def hear_callouts(self, caps):
+        """PAD-2489: each of the game's sounds that has words starts them. The player says neither which of a sound's
+        files it picked nor when one ends: a sound with several is split into one a file, the pick is made here, and the
+        words stay for the recording's length."""
+        play, stop, d = self._play, getattr(self.sc, "stop", None), self.player.defs
+        takes, on = {}, {}
+
+        def heard(key, *a, **k):
+            e = d.sounds.get(key) or d.sets.get(key) or {}
+            files = d.recordings(key)
+            words = [caps.find(d.path(f) or f) for f in files]
+            if not (caps.row and any(words)):
+                return play(key, *a, **k)
+            if len(files) == 1:
+                caps.say(words[0])
+                return play(key, *a, **k)
+            i = random.randrange(len(files))
+            if (key, i) not in takes:
+                takes[key, i] = "pad_take_%d" % (len(takes) + 1)
+                one = dict(e, id=takes[key, i], pathname=[files[i]])
+                one.pop("soundSet", None)
+                self.player.send([{"Sound": one}])
+            on[key] = takes[key, i]
+            self.player.send([{"setAttribute": {"id": on[key], "play": True}}])
+            if words[i]:
+                caps.say(words[i])
+            return None
+        self._play = heard
+        if stop is not None:
+            def stopped(key, *a, **k):
+                if key in on:
+                    self.player.send([{"setAttribute": {"id": on.pop(key), "stop": True}}])
+                return stop(key, *a, **k)
+            self.sc.stop = stopped
 
     def style(self, kind):
         """What makes a new Sound object play as the game's own of *kind* do."""

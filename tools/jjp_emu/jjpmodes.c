@@ -451,6 +451,10 @@ static int pr_on;                                             /* PAD-2132: title
 static int ac_cvd, ac_spoken;                                 /* PAD-2138: title.cfg colour_blind, spoken_scores (jjp_access.c) */
 static void ac_cfg(const char *k, const char *v);
 static void qh_cfg(const char *v);                            /* PAD-2488: title.cfg quiet_hours (jjp_quiet.c) */
+static void cap_cfg(const char *v);                           /* PAD-2489: title.cfg captions (jjp_captions.c) */
+static void cap_loaded(void *p, const char *path, void *mem), cap_gone(void *p), cap_start(void *v, int stream), cap_forget(void *v);
+static int cap_wants_sounds(void);
+static void cap_stop(void *v);
 static void ac_media(void);
 static int co_team(int p), co_side(void);                     /* PAD-2137: the side a player plays for */
 static long long co_side_score(int p);
@@ -1142,6 +1146,10 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "quiet_hours")) {                      /* PAD-2488: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: quiet_hours belongs in title.cfg (ignored)", m->file);
         else qh_cfg(v);
+    }
+    else if (!strcmp(k, "captions")) {                         /* PAD-2489: a row of CUSTOM CODE */
+        if (strcmp(m->file, "title.cfg")) lg("%s: captions belongs in title.cfg (ignored)", m->file);
+        else cap_cfg(v);
     }
     else if (!strcmp(k, "practice")) {                         /* PAD-2132: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: practice belongs in title.cfg (ignored)", m->file);
@@ -3275,7 +3283,7 @@ static int sg_start(void *v, int stream)
         if (hz) { sg_len_logged++; lg("mode sound: %.2f s long", (double)n / hz); }
     }
     if (mute && !ours) sg_starts[ch >= 0 && ch < 7 ? ch + 1 : 0]++;
-    if (ours || ch < 0 || !(mute & (1u << ch))) { if (!ours) lsh_sound(v, stream); return 1; }
+    if (ours || ch < 0 || !(mute & (1u << ch))) { if (!ours) { lsh_sound(v, stream); cap_start(v, stream); } return 1; }
     sg_refused++;
     if (sg_refused_logged < 80) { sg_refused_logged++; lg("game sounds: the game's %s (channel %d) not played: muted", sg_name(v, stream), ch); }
     return 0;
@@ -3290,6 +3298,7 @@ static void sg_attach(void *v, void *mixer, int stream)
 static void sg_forget(void *v)
 {
     ps_forget(v);                          /* PAD-2134 */
+    cap_forget(v);                         /* PAD-2489 */
     pthread_mutex_lock(&sg_mu);
     sg_voice_t *e = sg_slot(v, 0);
     lsh_voice_end(v);                      /* PAD-2139 */
@@ -3378,6 +3387,7 @@ static void ov_end(int i, int cut, double at, const char *who)
 /* a stop of the voice v by the game (al_stop_sample_instance, set playing false, detach, destroy) */
 static void ov_stop(void *v)
 {
+    cap_stop(v);                           /* PAD-2489 */
     if (!nov) return;
     pthread_mutex_lock(&ov_mu);
     for (int i = 0; i < nov; i++) {
@@ -3683,12 +3693,14 @@ void *al_load_sample(const char *path)
         int k = ps_key_of_path(path);
         if (k >= 0) ps_note_sample(k, smp, ps_data(smp));
     }
+    cap_loaded(smp, path, NULL);           /* PAD-2489 */
     return smp;
 }
 void al_destroy_sample(void *smp)
 {
     static void (*r)(void *); if (!r) r = gs_real("al_destroy_sample");
     if (ps_on) ps_drop_sample(smp);
+    cap_gone(smp);                         /* PAD-2489 */
     r(smp);
 }
 bool al_set_sample(void *i, void *smp)
@@ -3769,16 +3781,19 @@ void *al_load_audio_stream(const char *path, size_t bufc, unsigned samples)
     static void *(*r)(const char *, size_t, unsigned); if (!r) r = gs_real("al_load_audio_stream");
     int k = ps_on && path ? ps_key_of_path(path) : -1;
     void *st = k >= 0 ? ps_stream_for(k, bufc, samples) : NULL;
-    if (!st) st = r(path, bufc, samples);
+    if (!st) { st = r(path, bufc, samples); cap_loaded(st, path, NULL); }     /* PAD-2489 */
     ps_open_key = -1;                            /* Allegro opened the game's file itself */
     return st;
 }
+static __thread char cap_opened[512];           /* PAD-2489: the file this thread opened last, and when */
+static __thread long cap_opened_ms;
 /* Godfather's way: the game opens the music file (al_fopen) and makes the stream from the open file, which
  * carries no path; the file this thread opened last says which music it is */
 void *al_fopen(const char *path, const char *mode)
 {
     static void *(*r)(const char *, const char *); if (!r) r = gs_real("al_fopen");
     void *fp = r ? r(path, mode) : NULL;
+    if (fp && path) { snprintf(cap_opened, sizeof cap_opened, "%s", path); cap_opened_ms = ps_ms(); ps_mem_last = NULL; }
     if (fp && ps_on && path && !(ps_loading && pthread_equal(pthread_self(), ps_loader))) {
         snprintf(ps_open_last, sizeof ps_open_last, "%s", path);
         int k = ps_key_of_path(path);
@@ -3790,18 +3805,32 @@ void *al_load_audio_stream_f(void *fp, const char *ident, size_t bufc, unsigned 
 {
     static void *(*r)(void *, const char *, size_t, unsigned); if (!r) r = gs_real("al_load_audio_stream_f");
     static void (*cl)(void *); if (!cl) cl = gs_real("al_fclose");
+    const char *opened = ps_ms() - cap_opened_ms < 2000 ? cap_opened : "";
+    void *mem = ps_mem_last, *own;
     int k = ps_open_key >= 0 && ps_ms() - ps_open_ms < 2000 ? ps_open_key : -1;
     if (k < 0 && ps_on) k = ps_key_of_memory(ps_mem_last);      /* Godfather: the file read into its SoundEffect */
     ps_open_key = -1; ps_mem_last = NULL;
     if (k < 0 || !ps_on || !cl) {
         static int told;
         if (ps_on && told < 5) { told++; lg("sounds: a %s stream from an open file we cannot name (last opened: %s); the game's own plays", ident ? ident : "?", *ps_open_last ? ps_open_last : "none"); }
-        return r(fp, ident, bufc, samples);
+        own = r(fp, ident, bufc, samples);
+        cap_loaded(own, mem ? NULL : opened, mem);
+        return own;
     }
     void *st = ps_stream_for(k, bufc, samples);
-    if (!st) return r(fp, ident, bufc, samples);
+    if (!st) { own = r(fp, ident, bufc, samples); cap_loaded(own, mem ? NULL : opened, mem); return own; }
     cl(fp);                                      /* a stream owns its file: the game's is not used */
     return st;
+}
+/* PAD-2489: a sample made the same two ways */
+void *al_load_sample_f(void *fp, const char *ident)
+{
+    static void *(*r)(void *, const char *); if (!r) r = gs_real("al_load_sample_f");
+    const char *opened = ps_ms() - cap_opened_ms < 2000 ? cap_opened : "";
+    void *mem = ps_mem_last, *smp = r ? r(fp, ident) : NULL;
+    cap_loaded(smp, mem ? NULL : opened, mem);
+    ps_mem_last = NULL;
+    return smp;
 }
 
 /* ---- video ------------------------------------------------------------------ */
@@ -4170,6 +4199,7 @@ static void *media_load(void *arg)
     want |= ps_on;                              /* PAD-2134: the music modes' files, the shots' and attract sounds */
     want |= ac_spoken;                          /* PAD-2138: the spoken scores' words */
     want |= nmj_on;                             /* PAD-2467: the players' names, spoken */
+    want |= cap_wants_sounds();                 /* PAD-2489: a callout is known by its sound too */
     want |= jl_wants_sounds();                  /* PAD-2529: room lights know a jackpot by its sound */
     if (!want) return NULL;
     al_load_sample_ = sym("al_load_sample");
@@ -10074,6 +10104,8 @@ static void ps_attract_install(void)
     hook_add("HookDiagStart_", (void *)hk_diag, "pad diag");
 }
 
+static void cap_frame(void);
+static int cap_on;                               /* PAD-2489: jjp_captions.c */
 void al_flip_display(void)
 {
     if (!real_flip) real_flip = dlsym(RTLD_NEXT, "al_flip_display");
@@ -10125,6 +10157,7 @@ void al_flip_display(void)
         }
         if (!gt_open && co_game && co_installed && in_game() && now_ms() < co_banner_until) co_draw_banner();   /* PAD-2137 */
         nmj_frame();                             /* PAD-2467: whose turn it is, by name */
+        cap_frame();                             /* PAD-2489: a callout's words, over everything */
         pthread_mutex_unlock(&mu);
     } else if (watching) {                       /* PAD-1816: no modes: the game's events only */
         pthread_mutex_lock(&mu);
@@ -10133,6 +10166,11 @@ void al_flip_display(void)
         if (at_frame()) at_draw();               /* PAD-2136: attract items on a folder of no modes */
         phj_draw();
         nmj_frame();                             /* PAD-2467 */
+        cap_frame();                             /* PAD-2489 */
+        pthread_mutex_unlock(&mu);
+    } else if (cap_on) {                         /* PAD-2489: captions need no mode of ours */
+        pthread_mutex_lock(&mu);
+        cap_frame();
         pthread_mutex_unlock(&mu);
     }
     if (real_flip) real_flip();
@@ -10201,7 +10239,7 @@ static void watch_only(void)
     attract_state = last_state = state_get();
     lg("no modes to run; logging the game's events only (ball-in-play state %d, now %d)", ingame_state, attract_state);
     watching = 1;
-    if (nmj_on || jl_wants_sounds()) {   /* PAD-2467: the names' voices, once the game's sounds are in; PAD-2529 */
+    if (nmj_on || jl_wants_sounds() || cap_wants_sounds()) {   /* PAD-2467: the names' voices, once the game's sounds are in; PAD-2529 */
         pthread_t mt;
         if (pthread_create(&mt, NULL, media_loader, NULL) == 0) pthread_detach(mt);
     }
@@ -11251,11 +11289,13 @@ static void ip_install(void)
 }
 
 #include "jjp_quiet.c"                    /* PAD-2488: quiet hours */
+#include "jjp_captions.c"                 /* PAD-2489: captions */
 
 static void cc_stock(void)
 {
     ip_rows();                                 /* PAD-2164 */
     qh_rows();                                 /* PAD-2488 */
+    cap_rows();                                /* PAD-2489 */
     if (cc_timer_hooked)
         cc_stock_row("lanepause", "Pause Timers in Shooter Lane", "Off, On", "Off",
                      "Timers and hurry-ups wait for the plunge.");
@@ -12011,6 +12051,7 @@ __attribute__((constructor)) static void jjpmodes_init(void)
     }
     lg("loaded into pid %d", getpid());
     if (cc_patched) qh_early(moddir);  /* PAD-2488: the knocker and shaker, before any thread uses them */
+    cap_early(moddir);                 /* PAD-2489: captions.cfg, as early */
     ps_load(moddir);                   /* PAD-2134: sounds.cfg, before the game loads its sounds */
     seed_defaults();                   /* PAD-2140: before the game reads vf/ */
     factory_snapshot_start();          /* PAD-2140: the emulator keeps a fresh boot's own files */

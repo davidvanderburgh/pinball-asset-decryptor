@@ -423,7 +423,7 @@ CORE_ROWS = [
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Spike 2, PAD-2381 Spike 3, PAD-2502 Spike 1 + CGC
-    ("Sharper picture in the emulator", lambda m: _on(m, "spike2")),         # PAD-2526
+    ("Sharper picture in the emulator", lambda m: _on(m, "spike2", "spike3")),   # PAD-2526 Spike 2, PAD-2532 Spike 3
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
@@ -481,7 +481,7 @@ CORE_ROWS = [
     ("Boot menu shown on Select card", _multi_boot),                            # PAD-2483
     ("A multi-boot picked on Extract opens in Multi-boot", _multi_boot),        # PAD-2483
     # what a game gains
-    ("Captions", _plugin("plugins.stern.captions")),
+    ("Captions", _core("captions")),             # PAD-2337 Stern Spike 2, PAD-2399 Spike 3, PAD-2489 the other makers and Spike 1
     ("Co-op play", _title_key("coop")),
     ("Handicap", _title_key("handicap")),
     ("Competition", _title_key("competition")),
@@ -624,6 +624,9 @@ CANT = [
      "(PAD-2508)"),
     ("Place a mode's screen where you want it", {"CGC", "Pedretti", "Spike 1"},
      "their modes draw nothing of their own on the display, so there is nothing to place (PAD-2507)"),
+    ("Captions", {"CGC", "Pedretti"},
+     "what PAD adds to those games draws nothing of its own on the display, so there is nowhere to put the words "
+     "(PAD-2489)"),
     ("Write a mode in code", {"CGC", "Pedretti", "Spike 1"},
      "PAD's mode runtime there follows a form and has nothing for code to call (PAD-2495)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},

@@ -16,6 +16,7 @@
  *   the panel  the mode's title, points and seconds drawn as dots over the game's own frame on the DMD
  *   the page   the operator's handicaps, difficulty, co-op play, inactivity pause and insert colors, in attract
  *              (s1_page.h)
+ *   captions   a callout's words on the panel while it plays (s1_captions.h)
  *   timers     while the modes' clocks wait for a held ball, game_pause_timers_from_ball_location asks the game to
  *              hold its own as well (S1_PAUSE: KISS, WWE, Ghostbusters; Game of Thrones and Ghostbusters also do it
  *              by themselves, an adjustment of theirs that is On by default)
@@ -138,8 +139,12 @@ static void prh_timers(void)                    /* 640 ms at a time, asked for a
     g_pause_timers(40);
 }
 #endif
+#define PR_PAGE_KEYS 10         /* PAD-2489: the settings page has the captions' two rows */
 #include "padrules.h"
 #include "padrules_data.h"
+#ifndef S1_CAPTIONS
+#define S1_CAPTIONS 0
+#endif
 
 /* ---- the queues: switch edges (the node bus's thread) and the game's events (its processes) ---- */
 #define RQ 64
@@ -172,6 +177,7 @@ static void s1r_inputs(int node, const unsigned char *was, const unsigned char *
 #include "vm_words.h"
 
 #include "s1_page.h"
+#include "s1_captions.h"
 
 /* while the settings page is open its two buttons read open to the game: 1 when copy takes b's place */
 static int s1r_keeps(int node, const unsigned char *b, unsigned char *copy)
@@ -313,6 +319,7 @@ static void s1r_inputs(int node, const unsigned char *was, const unsigned char *
 static int s1r_keeps(int node, const unsigned char *b, unsigned char *copy) { (void)node; (void)b; (void)copy; return 0; }
 static int s1r_panel(uint8_t *sh) { (void)sh; return 0; }
 static int s1r_page(uint8_t *sh) { (void)sh; return 0; }
+static int s1r_caption(const void *buf, uint8_t *out, unsigned n) { (void)buf; (void)out; (void)n; return 0; }
 static void s1r_frame(void) {}
 #define EV_GAME_START 1
 #define EV_GAME_END 5

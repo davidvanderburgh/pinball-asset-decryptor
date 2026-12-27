@@ -40,7 +40,7 @@ run_as() {      # <log> <cmd...>: as $SPP_USER, env built from scratch
     runuser -u "$SPP_USER" -- env -i ${blk:+PAD_BLK_DIR="$blk"} ${CLOCK_SO:+LD_PRELOAD="$CLOCK_SO"} ${CLOCK_ENV:-} \
         PATH="$SPP_RIG/bin:$E/bin:/usr/local/bin:/usr/bin:/bin" HOME="$SPP_RIG" USER="$SPP_USER" LANG=C.UTF-8 \
         DISPLAY="$DISPLAY" SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-}" \
-        SDL_DISKAUDIOFILE="${SDL_DISKAUDIOFILE:-}" SDL_DISKAUDIODELAY="${SDL_DISKAUDIODELAY:-}" \
+        SDL_DISKAUDIOFILE="${SDL_DISKAUDIOFILE:-}" ${SDL_DISKAUDIODELAY:+SDL_DISKAUDIODELAY="$SDL_DISKAUDIODELAY"} \
         PULSE_SERVER="${PULSE_SERVER:-}" PULSE_CLIENTCONFIG="${PULSE_CLIENTCONFIG:-}" \
         SPP_VISIBLE="${SPP_VISIBLE:-0}" \
         LD_LIBRARY_PATH="$E/lib" PYSDL2_DLL_PATH="$E/lib" \

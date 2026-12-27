@@ -63,6 +63,23 @@ def quiet_form(state, port):
     return state
 
 
+def caption_parts(key, label):
+    """The parts of the captions' look the title's game draws, None for a title with no captions (PAD-2489)."""
+    return checker().caption_parts(store(key).load_port(label))
+
+
+def caption_form(state, port, cfg=None):
+    """A Modes tab's *state* with the look's choices in the Captions field, or without the field on a title that has no
+    captions (PAD-2489)."""
+    from ..core import title_options
+    parts = checker().caption_parts(port)
+    if parts is None or "captions" not in state["title_keys"]:
+        state["title_keys"] = [k for k in state["title_keys"] if k != "captions"]
+    else:
+        state["fields"]["captions"]["look"] = title_options.caption_look(checker(), "", parts)
+    return state
+
+
 def engine(key, label):
     """The mode runtime title *label* runs, as its port report names it ("unity", "godot", "proc", "pinheck",
     "freewpc"; a Jersey Jack title's says how it is hooked). The titles PAD's rules engine runs all say "padrules"

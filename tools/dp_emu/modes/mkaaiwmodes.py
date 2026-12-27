@@ -30,6 +30,7 @@ PREBUILT = os.path.join(HERE, "prebuilt")
 HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "dp", "padrules_aaiw.c")
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
 TRACE_H = os.path.join(os.path.dirname(HOST_C), "aaiw_trace.h")
+WORDS_H = os.path.join(os.path.dirname(HOST_C), "aaiw_captions.h")
 LABEL, GAME, MAKER = "AAIW", "Alice's Adventures in Wonderland", "Dutch Pinball"
 VERSIONS = ("1.05",)
 #: where a project keeps the machine's own program and start script (plugins/dp/aaiw.py puts them there)
@@ -38,6 +39,9 @@ PROGRAM, RUN_SH = "opt/pinterface", "opt/run.sh"
 LIB, ON_CARD = "aaiw_rules.so", "pad_rules.so"
 TAIL = struct.Struct("<5Q8s")
 MARK = b"PADRULES"
+#: right before TAIL, with captions on: where captions.cfg's text is in the file
+WORDS = struct.Struct("<2Q8s")
+WORDS_MARK = b"PADCAPTN"
 START = b"./pinterface >>"
 PRELOAD = b"LD_PRELOAD=/opt/" + ON_CARD.encode() + b" "
 
@@ -226,7 +230,7 @@ def load_port(label_or_path=LABEL):
 
 
 def runtime_files(port=None):
-    return (CORE_H, HOST_C, TRACE_H)
+    return (CORE_H, HOST_C, TRACE_H, WORDS_H)
 
 
 def title_h(port=None):
@@ -308,11 +312,26 @@ def _prebuilt(name):
         raise Refused("this copy of PAD is missing a part of its custom modes (%s). Install PAD again" % name) from None
 
 
+def captions(mode_dir):
+    """captions.cfg's text when title.cfg asks for captions (PAD-2489), else b""."""
+    try:
+        with open(os.path.join(mode_dir, "title.cfg"), encoding="utf-8", errors="replace") as f:
+            on = re.search(r"(?m)^\s*captions\s*=\s*(on|yes)\b", f.read(), re.I)
+        with open(os.path.join(mode_dir, "captions.cfg"), "rb") as f:
+            return f.read().replace(b"\r\n", b"\n") if on else b""
+    except OSError:
+        return b""
+
+
 def library(mode_dir, port, lib=None, none=False):
-    """The library's bytes with the modes of *mode_dir* at its end."""
+    """The library's bytes with the modes of *mode_dir*, and the callouts' words, at its end."""
     blob, lib = data(mode_dir, port, none), lib or _prebuilt(LIB)
     at = len(lib) + -len(lib) % 16
-    return lib.ljust(at, b"\0") + blob + bytes(-len(blob) % 16) + TAIL.pack(len(lib), 0, len(lib), at, len(blob), MARK)
+    out = lib.ljust(at, b"\0") + blob + bytes(-len(blob) % 16)
+    words = captions(mode_dir)
+    if words:
+        out += words + bytes(-len(words) % 16) + WORDS.pack(len(out), len(words), WORDS_MARK)
+    return out + TAIL.pack(len(lib), 0, len(lib), at, len(blob), MARK)
 
 
 # ============================================================================ starter modes

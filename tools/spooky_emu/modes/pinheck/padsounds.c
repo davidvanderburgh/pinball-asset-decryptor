@@ -157,6 +157,8 @@ void pad_link_send(void *self, int cmd)
         snd_swap(GAME_data_out + 1);
     else if (cmd == 9)                                  /* music by name: bytes 0..2 */
         snd_swap(GAME_data_out);
+    if (cmd == 1 || cmd == 8 || cmd == 0x0D)
+        cap_sent(GAME_data_out + 1, cmd == 8);          /* PAD-2489: a callout's words */
     GAME_link_send(self, cmd);
 }
 

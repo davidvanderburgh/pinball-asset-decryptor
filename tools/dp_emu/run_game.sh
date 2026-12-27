@@ -109,7 +109,9 @@ if [ $AUDIO = 1 ] && [ -S /mnt/wslg/PulseServer ]; then
 elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
     AUDIO_ENV="SDL_AUDIODRIVER=alsa ALSA_CONFIG_PATH=$PAD_BOX/asound.conf"
 else
-    AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
+    # no delay is named: the silent driver then keeps time as a sound card does (PAD-2489: a caption stays while its
+    # callout plays)
+    AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null"
     if [ -n "${PAD_CLIP:-}" ]; then      # PAD-2376: still muted, kept for a video of a recorded game
         . "$(dirname "$0")/../spooky_emu/clipsound.sh"
         clip_sound alsa "$DP_RIG" "$DP_USER" "$PAD_CLIP" || exit 1
@@ -143,7 +145,7 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     [ -n "$VM_ENV" ] || { rm -rf "$DP_RIG/vm"; mkdir -p "$DP_RIG/vm"; }
     _T="$DP_TOOLS/.."
     cp -f "$_T/padvm/padvm_proc.py" "$_T/proc_modes/padmodes_dp.py" "$_T/spooky_emu/modes/proc/padmodes_proc.py" \
-        "$_T/spooky_emu/modes/proc/padvideo_proc.py" "$_T/spooky_emu/modes/proc/padblocks_proc.py" "$_T/spooky_emu/modes/proc/padcode_proc.py" "$_T/spooky_emu/modes/proc/padmix_proc.py" "$_T/spooky_emu/modes/proc/padhold_proc.py" "$_T/spooky_emu/modes/proc/padlights_proc.py" "$_T/spooky_emu/modes/proc/padapiav.py" "$DP_RIG/vm/"
+        "$_T/spooky_emu/modes/proc/padvideo_proc.py" "$_T/spooky_emu/modes/proc/padblocks_proc.py" "$_T/spooky_emu/modes/proc/padcode_proc.py" "$_T/spooky_emu/modes/proc/padmix_proc.py" "$_T/spooky_emu/modes/proc/padhold_proc.py" "$_T/spooky_emu/modes/proc/padlights_proc.py" "$_T/spooky_emu/modes/proc/padapiav.py" "$_T/spooky_emu/modes/proc/padcaptions.py" "$DP_RIG/vm/"
     # PAD-2492: a mode's video mode: the engine it plays in
     ls "$PADMODES_DIR"/*.vmcfg >/dev/null 2>&1 &&
         cp -f "$_T/../pinball_decryptor/core/video_mode/engine/prebuilt/libpadvm.so" "$DP_RIG/vm/"

@@ -283,8 +283,9 @@ and Spooky games can be saved too, on Windows:
   back at their defaults.
 - **Game display** picks the game window's monitor and whether it sits where you leave it, fills the screen or takes a set window, with or without a frame. A change reaches a running game within a second.
 - **Sharper picture** (under **Game display**, on Windows) draws the game's
-  screen at 1080p or 4K instead of the machine's own 1360 x 768. Off by
-  default. A change counts from the next Start.
+  screen bigger than the machine does. Off by default. A change counts from
+  the next Start.
+  - A Spike 2 game can be drawn at 1080p or 4K instead of 1360 x 768.
   - Lines, text and pictures get sharper by themselves.
   - **Make sharper videos…** makes a bigger copy of every video on the card
     with AI, on this computer's graphics card. It says first how many there
@@ -361,8 +362,10 @@ The differences:
 - **A second screen gets its own window.** Fallout's Pip-Boy screen opens
   in a smaller window beside the game window.
 - **Game display applies here too.** The game window takes the monitor,
-  full screen or set window you picked, as on Spike 2. **Sharper picture**
-  is for Spike 2 games only.
+  full screen or set window you picked, as on Spike 2.
+- **Sharper picture** draws a Spike 3 game in 4K. Its own screen is 1080p
+  already, so there is no 1080p to pick. **Make sharper videos…** works for
+  these cards too, once the card is unlocked on the Extract tab.
 
 ## Stern SAM
 

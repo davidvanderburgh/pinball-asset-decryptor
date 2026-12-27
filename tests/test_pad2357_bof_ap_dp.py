@@ -97,7 +97,7 @@ def test_bof_build_makes_the_words_first(monkeypatch):
     monkeypatch.setattr(W.BM, "title_dir", lambda label: "x")
     monkeypatch.setattr(W.BM, "build", lambda label, out, log=None: calls.append("build"))
     ends = []
-    me = types.SimpleNamespace(_bof_build={"lines": [], "modes": 0}, _bof_build_end=None, ctx=types.SimpleNamespace(
+    me = types.SimpleNamespace(_bof_build={"lines": [], "modes": 0}, _bof_build_end=None, project=lambda: "", ctx=types.SimpleNamespace(
         loop=types.SimpleNamespace(post=lambda _f, ok, msg: ends.append((ok, msg)))))
     me._bof_access_words = types.MethodType(W.BofModesMixin._bof_access_words, me)
     W.BofModesMixin._bof_build_worker(me, "lab", "out")
@@ -113,7 +113,7 @@ def test_bof_goes_on_without_a_voice(monkeypatch):
     monkeypatch.setattr(MA, "sync", sync)
     monkeypatch.setattr(W.BM, "title_dir", lambda label: "x")
     said = []
-    assert W.BofModesMixin._bof_access_words(None, "lab", lambda m, *_a: said.append(m)) == 0
+    assert W.BofModesMixin._bof_access_words(types.SimpleNamespace(project=lambda: ""), "lab", lambda m, *_a: said.append(m)) == 0
     assert "no voice" in said[0]
 
 

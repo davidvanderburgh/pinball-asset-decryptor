@@ -60,7 +60,8 @@ MODES_RUNTIME = (("padvm_proc.py", "padvm/padvm_proc.py"), ("padmodes_dp.py", "p
                  ("padmix_proc.py", "spooky_emu/modes/proc/padmix_proc.py"),
                  ("padhold_proc.py", "spooky_emu/modes/proc/padhold_proc.py"),
                  ("padlights_proc.py", "spooky_emu/modes/proc/padlights_proc.py"),
-                 ("padapiav.py", "spooky_emu/modes/proc/padapiav.py"))
+                 ("padapiav.py", "spooky_emu/modes/proc/padapiav.py"),
+                 ("padcaptions.py", "spooky_emu/modes/proc/padcaptions.py"))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 LIBPADVM = os.path.join(REPO_ROOT, "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
 SPIKE2_EMU = os.path.join(REPO_ROOT, "tools", "spike2_emu")
@@ -114,7 +115,7 @@ VERSION_RE = re.compile(r"^[0-9]+(\.[0-9]+)*$")
 
 #: title.cfg keys that do something with no .mode file (plugins/mode_access.py ALONE_KEYS)
 ALONE_KEYS = ("practice", "colour_blind", "spoken_scores", "coop", "competition", "handicap", "difficulty", "idle_pause",
-              "quiet_hours")
+              "quiet_hours", "captions")
 
 
 def settings_on(modes):

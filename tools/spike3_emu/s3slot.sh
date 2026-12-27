@@ -66,6 +66,7 @@ s3slot_trim() {
         [ -e "$sd/$x" ] && rm -rf --one-file-system "${sd:?}/$x"
     done
     rm -rf --one-file-system "$sd.load"
+    rm -f "/dev/shm/padvidhd-s3-$1"        # the bigger video frames (PAD-2532): memory, not disk
     return 0
 }
 
@@ -97,6 +98,7 @@ s3slot_reap() {
                         echo "[s3slot] slot $n (an app rig): scratch cleared, ${mb} MB; its game state kept"; }
                 else
                     rm -rf --one-file-system "${sd:?}" "$sd.load"
+                    rm -f "/dev/shm/padvidhd-s3-$n"
                     gone=$((gone + 1)); freed=$((freed + mb))
                     echo "[s3slot] slot $n: no run on it, removed (${mb} MB)"
                 fi

@@ -337,6 +337,11 @@ static int guest_vp[4], guest_sc[4];    /* PAD-2526, as the guest named them */
 static unsigned guest_vp_set, guest_sc_set;
 static unsigned short fbo_tex[256];     /* guest fbo -> its colour texture   */
 static unsigned char tex_scaled[MAXNAME];   /* drawn drw_scale times bigger  */
+/* PAD-2532: a Spike 3 game never draws into FBO 0. Its screen is a texture of
+ * its own (PADGL_PRESENTTEX), so drawing bigger means making THAT bigger. Set
+ * by s3run.sh; a Spike 2 run's own framebuffers keep the size the game gave. */
+static int scale_targets;
+static unsigned tex_native[MAXNAME][3];     /* ifmt, fmt, type of a scaled one */
 static int gl_tick;             /* PAD_GL_TICK=1: draw the per-swap counter */
 static double now_s(void);
 static const char *dump_dir;
@@ -5069,31 +5074,31 @@ static void gs_size(int *w, int *h)
     }
 }
 
-/* The drawn screen shrunk to gs_w x gs_h on the GPU, left bound for reading.
+/* The drawn screen shrunk to to_w x to_h on the GPU, left bound for reading.
  * The caller puts the framebuffer bindings back; the scissor cuts a blit too,
  * so it is off for this one. */
-static void gs_shrink(void)
+static void gs_shrink(int to_w, int to_h)
 {
     static unsigned fbo, tex;
     static int tw, th;
     int cut = 0, was = 0;
     if (!fbo) p_glGenFramebuffers(1, &fbo);
     p_glBindFramebuffer(0x8D40u, fbo);
-    if (tw != gs_w || th != gs_h) {
+    if (tw != to_w || th != to_h) {
         p_glGetIntegerv(0x8069, &was);              /* TEXTURE_BINDING_2D */
         if (!tex) p_glGenTextures(1, &tex);
         p_glBindTexture(0x0DE1, tex);
-        p_glTexImage2D(0x0DE1, 0, 0x1908, gs_w, gs_h, 0, 0x1908, 0x1401, 0);
+        p_glTexImage2D(0x0DE1, 0, 0x1908, to_w, to_h, 0, 0x1908, 0x1401, 0);
         p_glTexParameteri(0x0DE1, 0x2801, 0x2601);
         p_glTexParameteri(0x0DE1, 0x2800, 0x2601);
         p_glFramebufferTexture2D(0x8D40u, 0x8CE0, 0x0DE1, tex, 0);
         p_glBindTexture(0x0DE1, (unsigned)was);
-        tw = gs_w; th = gs_h;
+        tw = to_w; th = to_h;
     }
     p_glGetIntegerv(0x0C11, &cut);                  /* SCISSOR_TEST */
     if (cut) p_glDisable(0x0C11);
     p_glBindFramebuffer(0x8CA8, fbo_screen);
-    p_glBlitFramebuffer(0, 0, drw_w, drw_h, 0, 0, gs_w, gs_h, 0x4000, 0x2601);
+    p_glBlitFramebuffer(0, 0, drw_w, drw_h, 0, 0, to_w, to_h, 0x4000, 0x2601);
     if (cut) p_glEnable(0x0C11);
     p_glBindFramebuffer(0x8CA8, fbo);
 }
@@ -5110,7 +5115,7 @@ static void gs_frame(void)
     t = now_s();
     p_glGetIntegerv(0x8CA6, &prev);
     p_glGetIntegerv(0x8CAA, &prev_read);
-    if (gs_w != drw_w || gs_h != drw_h) gs_shrink();
+    if (gs_w != drw_w || gs_h != drw_h) gs_shrink(gs_w, gs_h);
     else p_glBindFramebuffer(0x8D40u, fbo_screen);
     p_glReadPixels(0, 0, gs_w, gs_h, 0x1908, 0x1401, gs_back);
     p_glBindFramebuffer(0x8D40u, (unsigned)prev);
@@ -5586,13 +5591,27 @@ static void present(void)
 do_dump:;
     dumped++;
     {
-        unsigned char *px = malloc((size_t)drw_w * drw_h * 4);
+        /* PAD-2532: on Spike 3 the rig reads these to know what is on the
+         * screen (s3press.py, by position), several a second: they keep the
+         * game's own size however big it is drawn. */
+        int own = scale_targets && drw_scale > 1.0 && p_glBlitFramebuffer;
+        int w = own ? fb_w : drw_w, h = own ? fb_h : drw_h;
+        unsigned char *px = malloc((size_t)w * h * 4);
         char path[600];
         if (!px) return;
-        p_glBindFramebuffer(0x8D40, fbo_screen);
-        p_glReadPixels(0, 0, drw_w, drw_h, 0x1908, 0x1401, px);
+        if (own) {
+            int draw = 0, rd = 0;
+            p_glGetIntegerv(0x8CA6, &draw); p_glGetIntegerv(0x8CAA, &rd);
+            gs_shrink(w, h);
+            p_glReadPixels(0, 0, w, h, 0x1908, 0x1401, px);
+            p_glBindFramebuffer(0x8D40u, (unsigned)draw);
+            p_glBindFramebuffer(0x8CA8, (unsigned)rd);
+        } else {
+            p_glBindFramebuffer(0x8D40, fbo_screen);
+            p_glReadPixels(0, 0, w, h, 0x1908, 0x1401, px);
+        }
         snprintf(path, sizeof path, "%s/frame_%04ld.png", dump_dir, frames_done);
-        write_png(path, px, drw_w, drw_h);
+        write_png(path, px, w, h);
         free(px);
         fprintf(stderr, "[padglhost] wrote %s\n", path);
     }
@@ -6084,6 +6103,35 @@ static void guest_view(int vp, int sc)
     }
 }
 
+/* PAD-2532: is this storage, given no pixels, a screen the game will draw? */
+static int target_sized(unsigned level, unsigned w, unsigned h, int pixels)
+{
+    return scale_targets && drw_scale > 1.0 && !level && !pixels &&
+           (int)w == fb_w && (int)h == fb_h;
+}
+
+/* Guest texture g is now (1) or is no longer (0) stored at the drawn size. If
+ * it is what the guest draws into, its viewport follows. */
+static void tex_set_scaled(unsigned g, int on)
+{
+    unsigned b = g & (MAXNAME - 1);
+    if (tex_scaled[b] == on) return;
+    tex_scaled[b] = (unsigned char)on;
+    if (cur_guest_fbo && cur_guest_fbo < 256 && fbo_tex[cur_guest_fbo] == b)
+        guest_view(1, 1);
+}
+
+/* The bound texture is about to get pixels in the guest's own coordinates:
+ * give a scaled one its own size back first. */
+static void tex_unscale_bound(void)
+{
+    unsigned b = cur_tex_unit_binding & (MAXNAME - 1);
+    if (!tex_scaled[b]) return;
+    p_glTexImage2D(0x0DE1, 0, (int)tex_native[b][0], fb_w, fb_h, 0,
+                   tex_native[b][1], tex_native[b][2], 0);
+    tex_set_scaled(b, 0);
+}
+
 /* The bigger copy of the ring frame at `off`, or 0 when this frame has none
  * ready (padvidhd.h). */
 static const unsigned char *vid_hd(unsigned off, unsigned *w, unsigned *h)
@@ -6207,6 +6255,7 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
         int keep_draw = 0, keep_read = 0;
         unsigned t = u[0] < MAXNAME ? map_tex[u[0]] : 0;
         int w = (int)u[1], h = (int)u[2];
+        int big = t && tex_scaled[u[0]];                      /* PAD-2532 */
         /* PAD-1199: the fourth word is the screen (0 = main). A second screen
          * (Fallout's Pip-Boy) goes to display 2's own texture and window -
          * the one PADGL_TARGET opens - instead of taking turns with the
@@ -6219,6 +6268,10 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
             dst = fbo_screen2; dw = fb2_w; dh = fb2_h;
         }
         if (flipy < 0) { const char *e = getenv("PAD_S3_FLIPY"); flipy = !(e && e[0] == '0'); }
+        if (big) {                                            /* PAD-2532 */
+            w = (int)((double)w * drw_w / fb_w + 0.5);
+            h = (int)((double)h * drw_h / fb_h + 0.5);
+        }
         if (d && !dst) {
             /* display 2's target failed (logged when it did): drop its
              * frames rather than mix them into the main window */
@@ -6368,6 +6421,7 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
     case PADGL_TEXSTORAGE2D:
         s3gl_load();
         if (p_glTexStorage2D) p_glTexStorage2D(u[0], (int)u[1], u[2], (int)u[3], (int)u[4]);
+        if (u[0] == 0x0DE1u) tex_set_scaled(cur_tex_unit_binding, 0);   /* PAD-2532 */
         break;
     case PADGL_SWAP:            /* item 44: the swap belongs to whichever
                                  * display the ops since the last TARGET drew.
@@ -6447,6 +6501,7 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
     case PADGL_GENTEX:
         if (u[0] < MAXNAME) { p_glGenTextures(1, &map_tex[u[0]]);
                               texd_obj[u[0]] = 0;            /* PAD-359 */
+                              tex_scaled[u[0]] = 0;          /* PAD-2532 */
                               yuv_forget(u[0]); }
         break;
     case PADGL_DELTEX:          /* deferred, name kept - see the graveyards */
@@ -6488,8 +6543,17 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
                         n ? lit * 400 / n : 0);
             }
         }
-        p_glTexImage2D(0x0DE1,(int)u[0],(int)u[1],(int)u[2],(int)u[3],0,u[4],u[5],
-                       u[6] ? pl + 28 : 0);
+        {   /* PAD-2532: a Spike 3 game's screen is stored at the drawn size */
+            int big = target_sized(u[0], u[2], u[3], u[6] != 0);
+            p_glTexImage2D(0x0DE1,(int)u[0],(int)u[1], big ? drw_w : (int)u[2],
+                           big ? drw_h : (int)u[3], 0, u[4], u[5],
+                           u[6] ? pl + 28 : 0);
+            if (u[0] == 0) {
+                unsigned b = cur_tex_unit_binding & (MAXNAME - 1);
+                tex_native[b][0] = u[1]; tex_native[b][1] = u[4]; tex_native[b][2] = u[5];
+                tex_set_scaled(b, big);
+            }
+        }
         if (u[0] == 0) yuv_forget(cur_tex_unit_binding);   /* PAD-358 */
         {   /* item 67 */
             unsigned b = cur_tex_unit_binding & (MAXNAME - 1);
@@ -6527,6 +6591,7 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
         unsigned w = u[0], h = u[1], fmt = u[2], src = u[3];
         const unsigned char *yuv = 0, *rgba;
         tex_stored[cur_tex_unit_binding & (MAXNAME-1)] = 1;   /* item 51 */
+        tex_unscale_bound();                                  /* PAD-2532 */
         {   /* item 67 */
             unsigned b = cur_tex_unit_binding & (MAXNAME - 1);
             d2t_dir[b]++;
@@ -6733,13 +6798,17 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
         break;
     }
     case PADGL_TEXSUBIMAGE:
+        if (!u[0] && u[7]) tex_unscale_bound();               /* PAD-2532 */
         p_glTexSubImage2D(0x0DE1,(int)u[0],(int)u[1],(int)u[2],(int)u[3],(int)u[4],
                           u[5],u[6], u[7] ? pl + 32 : 0);
         d2t_sub[cur_tex_unit_binding & (MAXNAME - 1)]++;          /* item 67 */
         d2_upload_note("texsubimage", u[3], u[4], u[1], u[2], u[5]);
         break;
     case PADGL_TEXCOMPRESSED:
-        if (u[0] == 0) texd_obj[cur_tex_unit_binding & (MAXNAME-1)] = 0;
+        if (u[0] == 0) {
+            texd_obj[cur_tex_unit_binding & (MAXNAME-1)] = 0;
+            tex_set_scaled(cur_tex_unit_binding, 0);          /* PAD-2532 */
+        }
         p_glCompressedTexImage2D(0x0DE1,(int)u[0],u[1],(int)u[2],(int)u[3],0,
                                  (int)u[4], u[4] ? pl + 20 : 0);
         if (u[0] == 0) yuv_forget(cur_tex_unit_binding);   /* PAD-358 */
@@ -6988,7 +7057,12 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
             int prevtex = 0;
             p_glGetIntegerv(0x8069, &prevtex);
             p_glBindTexture(0x0DE1, map_tex[g]);
-            p_glTexImage2D(0x0DE1, 0, 0x1908, fb_w, fb_h, 0, 0x1908, 0x1401, 0);
+            {   int big = target_sized(0, (unsigned)fb_w, (unsigned)fb_h, 0);  /* PAD-2532 */
+                p_glTexImage2D(0x0DE1, 0, 0x1908, big ? drw_w : fb_w, big ? drw_h : fb_h,
+                               0, 0x1908, 0x1401, 0);
+                tex_native[g][0] = tex_native[g][1] = 0x1908; tex_native[g][2] = 0x1401;
+                tex_scaled[g] = (unsigned char)big;
+            }
             p_glTexParameteri(0x0DE1, 0x2801, 0x2601);
             p_glTexParameteri(0x0DE1, 0x2800, 0x2601);
             p_glBindTexture(0x0DE1, (unsigned)prevtex);
@@ -7005,8 +7079,9 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
             fbo_tex[cur_guest_fbo] = (unsigned short)b;
             {   static int said;
                 if (said++ < 12)
-                    fprintf(stderr, "[padglhost] guest fbo %u draws into tex %u, %ux%u\n",
-                            cur_guest_fbo, g, d2t_w[b], d2t_h[b]); }
+                    fprintf(stderr, "[padglhost] guest fbo %u draws into tex %u, %ux%u%s\n",
+                            cur_guest_fbo, g, d2t_w[b], d2t_h[b],
+                            tex_scaled[b] ? " (stored at the drawn size)" : ""); }
             guest_view(1, 1);
         }
         {   /* the verdict, once per guest fbo: the game cannot see this */
@@ -7150,6 +7225,8 @@ int main(int argc, char **argv)
     drw_w = fb_w; drw_h = fb_h;
     if (getenv("PAD_GL_SCALE")) drw_scale = atof(getenv("PAD_GL_SCALE"));
     if (!(drw_scale > 1.0 && drw_scale <= 8.0)) drw_scale = 1.0;
+    {   const char *e = getenv("PAD_GL_SCALE_TARGETS");      /* PAD-2532 */
+        scale_targets = e && e[0] == '1'; }
     dump_dir = getenv("PAD_GL_DUMP");
     if (dump_dir && !dump_dir[0]) dump_dir = 0;   /* empty means unset, not "/" */
     if (getenv("PAD_GL_FRAME_EVERY")) dump_every = atoi(getenv("PAD_GL_FRAME_EVERY"));

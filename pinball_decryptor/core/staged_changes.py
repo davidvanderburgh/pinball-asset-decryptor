@@ -31,6 +31,7 @@ import time
 
 from . import checksums
 from .atomic_file import write_text_atomic
+from .one_look import once
 
 # Sidecar written at the root of the assets folder.  Dotfile so the
 # audio/video/image slot scanners (which skip dot-entries) ignore it — same
@@ -238,8 +239,11 @@ def load(assets_dir):
     got = _entry(assets_dir)
     if got is None:
         return {}
-    data = marshal.loads(got.frozen)
-    return _own_files(data, assets_dir)[0] if got.elsewhere else data
+    if not got.elsewhere:
+        return marshal.loads(got.frozen)
+    # looking for each of the other project's files on disk is the slow part: once a refresh (PAD-2581)
+    return marshal.loads(once(("own files", str(assets_dir), got.raw), lambda: marshal.dumps(
+        _own_files(marshal.loads(got.frozen), assets_dir)[0])))
 
 
 #: the project folders the app keeps the user's files in, whichever setting uses them (PAD-2419)
@@ -278,6 +282,25 @@ def _swapped(obj, new):
     return obj
 
 
+def _file_check():
+    """``os.path.isfile`` for many files of a few folders: each folder is listed once.  Asking for each file by itself
+    took seconds on the app's own thread while a tab's reader was busy beside it (PAD-2581)."""
+    listed = {}
+
+    def is_file(path):
+        d, name = os.path.split(path)
+        if d not in listed:
+            try:
+                with os.scandir(d) as it:
+                    listed[d] = {e.name for e in it if e.is_file()}
+            except OSError:
+                listed[d] = None                        # no such folder: none of its files
+        names = listed[d]
+        # not under that very name: the file system says whether it is the same one (a capital, say)
+        return names is not None and (name in names or os.path.isfile(path))
+    return is_file
+
+
 def _own_files(data, assets_dir):
     """A project that was renamed, moved or copied (PAD-2284, PAD-2419): a file that is gone from where a setting
     names it, but which is inside this project, is the one in this folder.  ``(data, look again)``: the second is
@@ -297,13 +320,14 @@ def _own_files(data, assets_dir):
     if not roots:
         return data, False
     new, left, stock = {}, False, None
+    is_file = _file_check()
     for s in texts:
         root = next((r for r in roots if s.startswith(r) and s[len(r):len(r) + 1] in ("/", "\\")), None)
         if root is None:
             continue
         parts = [p for p in re.split(r"[\\/]", s[len(root):]) if p]
         here = os.path.join(assets_dir, *parts)
-        if not parts or ".." in parts or os.path.isfile(s) or not os.path.isfile(here):
+        if not parts or ".." in parts or is_file(s) or not is_file(here):
             left = True
             continue
         if parts[0] not in OWN_DIRS:

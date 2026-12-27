@@ -18,6 +18,7 @@ import subprocess
 import threading
 import time
 
+from ...core.one_look import one_look
 from .base import TabService, rpc
 from .network_boards import BoardsCard
 from .network_lights import LightsPage
@@ -501,6 +502,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         except Exception:                                   # noqa: BLE001 - the card just stays as it was
             pass
 
+    @one_look()                                             # PAD-2581: the project's card and ports found once
     def publish(self, every=False):
         """*every*: the boxes that otherwise wait for the tab to be shown too (Find anything lists their pages, PAD-2546)."""
         project = self._project()
@@ -638,6 +640,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             return self.MISSING_TITLE % (self.MISSING_NO_PORT % label)
         return ''
 
+    @one_look()
     def title_read_over(self):
         """PAD-2185: the Modes tab's read of the project's card landed: the Score feed box again, shown or why not."""
         if self.shown():

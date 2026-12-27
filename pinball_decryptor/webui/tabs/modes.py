@@ -37,6 +37,7 @@ from ...plugins.stern import mode_project as MP
 from ...plugins.stern import mode_tryit as MT
 from ...plugins.stern import spike3 as S3   # PAD-1269: tell a Spike 3 card apart
 from ...plugins.stern import spike2_spk as SPK2   # PAD-1644: a game code download
+from ...core.one_look import one_look
 from .. import compat
 from .. import modes_filmcut as FCD
 from ..modes_reading import TitleReadMixin
@@ -719,6 +720,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             self._refresh_all()
             self._show_emu()
 
+    @one_look()                                             # PAD-2581
     def on_show(self):
         """The tab came forward: the list, the code modes and the stock table read again
         (another tab or the person may have changed the modes folder); the open mode is

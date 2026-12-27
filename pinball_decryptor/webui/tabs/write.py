@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 
+from ...core.one_look import one_look
 from .. import compat
 from .. import write_scan
 from ..write_dialogs import DiagnoseDialog, FlashDialog, ImageInfo
@@ -1252,6 +1253,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
             pass
         return errs + warns + infos
 
+    @one_look()                                             # PAD-2581
     def _refresh_prebuild_notes(self):
         try:
             notes = self._prebuild_notes()
@@ -2427,6 +2429,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         self._publish_rows()
         self._refresh_prebuild_notes()
 
+    @one_look()                                             # PAD-2581
     def _fingerprint(self):
         assets_path = (self.write_assets_var.get() or "").strip()
         try:

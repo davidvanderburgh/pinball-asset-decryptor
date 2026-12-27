@@ -15,6 +15,7 @@ import os
 import re
 import threading
 
+from ...core.one_look import one_look
 from .base import TabService, rpc
 
 #: Flipper Techniques rides Practice Mode's row (service_menu.MSEL_KEY)
@@ -55,7 +56,7 @@ class PlayOptionsTab(TabService):
         from ...plugins.stern import mode_project as MP
         self.set(intro=INTRO, keeps_ic=MP.KEEPS_IC_NOTE, keeps_ic_head=MP.KEEPS_IC_HEAD, project="", sub="", subs=[],
                  online={}, battle={"offered": False}, insider={},
-                 encounters={"offered": False}, startmenu={},
+                 encounters={"offered": False},
                  none_why="Open or extract a Stern Spike 2 card project first (Extract tab): the options are the "
                           "project's.")
 
@@ -64,34 +65,37 @@ class PlayOptionsTab(TabService):
 
     def publish(self):
         """The three options for the project now, from the Modes service (its state, its actions)."""
-        for _part in self.publish_parts():
-            pass
+        with one_look():                                    # PAD-2581
+            for _part in self.publish_parts():
+                pass
 
     def publish_parts(self):
         """:meth:`publish` a part at a time (a project's first takes seconds): Find anything lets the app answer between
-        two of them (PAD-2546)."""
+        two of them (PAD-2546). So each part is a look of its own, never one held across a yield (PAD-2581)."""
         modes = self._modes()
         project = modes.project() if modes is not None else ""
         if modes is not None:
             for name in ("_publish_handicap", "_publish_comp", "_publish_idle", "_publish_wifi_qr", "_publish_access",
                          "_publish_coop"):
                 try:
-                    getattr(modes, name)(project)
+                    with one_look():
+                        getattr(modes, name)(project)
                 except Exception:                           # noqa: BLE001 - that option just stays as it was
                     pass
                 yield name
-        subs = self._subs(project)
+        with one_look():
+            subs = self._subs(project)
         try:
             sub = self.get("sub") or ""
         except Exception:                                   # noqa: BLE001 - no store yet: the tab itself
             sub = ""
         if sub and sub not in [x["key"] for x in subs]:
             sub = ""
-        now = {}
+        now = {}                                            # (Practice and the countdown: the Start menu tab reads them)
         for key, read in (("online", self._online), ("battle", self._battle), ("insider", self._insider),
-                          ("encounters", self._encounters), ("flipper", self._flipper), ("practice", self._practice),
-                          ("startmenu", self._start_menu)):
-            now[key] = read(project)
+                          ("encounters", self._encounters), ("flipper", self._flipper)):
+            with one_look():
+                now[key] = read(project)
             yield key
         self.set(project=project, subs=subs, sub=sub, **now,
                  coop_ic=COOP_IC_NOTE if any(x["key"] != "handicap" for x in subs) else "")
@@ -131,15 +135,6 @@ class PlayOptionsTab(TabService):
                 if not st("hand_shown") and not st("diff_shown"):     # a Stern card's project, as Handicap
                     continue
                 on = bool(self._flipper(project).get("on"))
-            elif key == "practice":
-                if not st("hand_shown") and not st("diff_shown"):     # a Stern card's project, as Handicap
-                    continue
-                on = bool(self._practice(project).get("folders"))
-            elif key == "startmenu":                    # Simon (2026-12-14): every Spike 2 project
-                if not self._spike2(project):
-                    continue
-                from ...plugins.stern import start_menu as SMn
-                on = SMn.wants(project)
             elif not self._coop_shown() or not st("coop_shown"):
                 continue
             elif key == "coop":
@@ -580,13 +575,6 @@ class PlayOptionsTab(TabService):
         return self._enc_done(project, "back to the game's own")
 
     # ---- Simon (2026-12-14): the Start menu page
-    def _spike2(self, project):
-        try:
-            from ...plugins.stern import coop_play as CP
-            return bool(CP.project_title(project))
-        except Exception:                                   # noqa: BLE001 - no card: no page
-            return False
-
     def _start_menu(self, project):
         """The Start menu page: the project's countdown and whether the service menu's MENU COUNTDOWN row is ticked."""
         if not project:
@@ -830,12 +818,11 @@ class PlayOptionsTab(TabService):
     @rpc
     def open_sub(self, key):
         """Open one of the tab's own pages ("" the tab itself), from the left column or another tab's link."""
-        try:
-            self.window.select_tab(self.ns)
-        except Exception:                                   # noqa: BLE001 - already open, or no window (tests)
-            pass
         self.set(sub=key if key in [k for k, _l, _i in SUBS] else "")
-        self.publish()
+        try:
+            self.window.select_tab(self.ns)                 # its on_show publishes: once is enough (PAD-2581)
+        except Exception:                                   # noqa: BLE001 - no window (tests)
+            self.publish()
         return True
 
     @rpc
@@ -854,9 +841,10 @@ class PlayOptionsTab(TabService):
     def on_project(self, folder):
         if self.shown():
             self.publish()
-        else:                                               # the left column's pages, for any tab (cheap: no reads)
+        else:                                               # the left column's pages, for any tab
             modes = self._modes()
-            self.set(subs=self._subs(modes.project() if modes is not None else ""))
+            with one_look():                                # which card it is: a few files, once
+                self.set(subs=self._subs(modes.project() if modes is not None else ""))
 
     def on_manufacturer(self, mfr):
         if self.shown():

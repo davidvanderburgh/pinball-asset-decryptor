@@ -3738,6 +3738,28 @@ HELP_CONTENT = {
          "game's window.\n"
          "- The game keeps its settings and high scores between runs, as a machine does."),
     ],
+    "Emulate Pinball 2000": [
+        ("What it runs",
+         "Runs Revenge From Mars or Star Wars Episode I on this PC, with the sounds you "
+         "put in its chips. It works on Windows only."),
+        ("Getting started",
+         "- Pick a zip with all the machine's chips: your own dumps, or the zip Write "
+         "made from them. The file is only read.\n"
+         "- The first **Start** downloads the emulator (about 3 MB), so this PC must be "
+         "online."),
+        ("Playing",
+         "The game's own window is the playfield, and the keyboard works its switches. "
+         "The Keys card lists every key.\n\n"
+         "| Key | Does |\n"
+         "|---|---|\n"
+         "| C | coin |\n"
+         "| S or Space | Start |\n"
+         "| F7 / F8 | left / right flipper |\n"
+         "| F6 / F9 | left / right action button |"),
+        ("Good to know",
+         "- **Volume** and **Mute** set the game's sound while it plays.\n"
+         "- The game keeps its settings and high scores between runs."),
+    ],
     "Emulate Pedretti": [
         ("What it runs",
          "Runs the real Pedretti Gaming game on this PC, in its own window. The emulator "

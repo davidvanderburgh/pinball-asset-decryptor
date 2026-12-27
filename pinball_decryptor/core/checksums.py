@@ -106,6 +106,9 @@ CUT_CLIPS_DIR = "Cut clips"
 # "Cut outs" holds the pictures and clips "Cut out the subject" saved (core.
 # cutout, PAD-2462): the user's own files for the card's slots.
 CUTOUTS_DIR = "Cut outs"
+# "Moving pictures" holds the clips "Bring a picture to life" made (core.
+# still_clip, PAD-2551): the user's own clips for the card's slots.
+STILL_CLIPS_DIR = "Moving pictures"
 # A project kept in source control (core.project_vcs, PAD-2108) holds the
 # tool's own folder at its top: never an asset, never baselined or written.
 VCS_DIRS = frozenset({".git", ".hg", ".svn"})
@@ -118,7 +121,7 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
                             SPLIT_SONGS_DIR, MADE_PICTURES_DIR, CUT_SONGS_DIR,
-                            CUT_CLIPS_DIR, CUTOUTS_DIR, TIME_MACHINE_DIR,
+                            CUT_CLIPS_DIR, CUTOUTS_DIR, STILL_CLIPS_DIR, TIME_MACHINE_DIR,
                             RESTORED_FILES_DIR, MERGED_FILES_DIR, FROM_CARD_DIR}) | VCS_DIRS
 
 def pad_entries_at_root(source_dir, extra=()):

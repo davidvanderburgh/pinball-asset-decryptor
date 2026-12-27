@@ -666,6 +666,21 @@ HELP_CONTENT = {
             "makes it the slot's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a clip…** on the same video again.",
         ]),
+        ("Bring a picture to life", [
+            "Choose a picture instead of a video, or drop one on a row, and PAD makes a moving clip from it. "
+            "The clip is as long and as large as the one it replaces.",
+            "- **Zoom in** and **Zoom out** move slowly to or from the dot. Drag the dot to what matters.\n"
+            "- **Pan** slides over the picture.\n"
+            "- **Depth** moves the subject more than what is behind it. The first time, PAD asks to download what "
+            "finds the subject. It then works on your PC.\n"
+            "- **Still** shows the picture without a move.",
+            "- **In the slot** shows the move as it will play. Drag the box on the picture to choose what is seen.\n"
+            "- **There and back** ends the move where it began, so the clip repeats without a jump. On by default.\n"
+            "- **Keep the original's sound** gives the new clip the sound of the one it replaces. On by default.\n"
+            "- **Use in this slot** saves the clip in the project's **Moving pictures** folder and puts it in the slot. "
+            "Your own picture is not changed.\n"
+            "- To pick another move later, press **Change the move…** above the replacement.",
+        ]),
         ("Draft from a movie", [
             "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
             "PAD finds a part of the movie for every clip and a part of a song for every piece of music.",

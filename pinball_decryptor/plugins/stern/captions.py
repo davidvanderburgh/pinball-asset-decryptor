@@ -7,7 +7,8 @@ option's own list. A Write joins them to the recordings: the game looks a record
 A request is never enough: one request plays any of several recordings.
 
 ``captions.cfg``: ``<16 hex digits>\\t<ms>\\t<words>`` lines, UTF-8, sorted by key, each key once. The runtime searches
-the list by halves and refuses a line out of order.
+the list by halves and refuses a line out of order. ``<ms>,<t0>,<t1>...`` also says when each word is said, and the
+words come up one by one (PAD-2565, :mod:`...core.word_times`); without the times the lines show whole.
 
 A replaced sound keeps its caption only when its words are known to be the new recording's
 (:mod:`...core.caption_words`). Anything else would put the old words under a new voice."""
@@ -124,13 +125,13 @@ def impossible_words(project):
     return sorted(i for i, w in callouts(project).items() if impossible(w["ms"], clean(w["text"])))
 
 
-def collect(project, edits=None, hosts=(), params=None):
+def collect(project, edits=None, hosts=(), params=None, wavs=None):
     """``(rows, left_out)`` for a Write. *rows* is ``{16 hex digits: (ms, words)}``, by the keys the card's sounds have
     in the end; *left_out* the replaced sounds with words of the old recording. *edits* are the project's replaced
     sounds (``{idx: wav}``), *hosts* the sounds whose recording a mode took over (a sound of several takes is left out
     the same way: its words are all the takes' in a row, and the game plays one), *params* the finished sound table
     when this Write changed sounds (a longer recording gets a new key; the old one still counts, as the game keeps
-    both)."""
+    both). *wavs*, a dict, is given each key's recording (:func:`timed`)."""
     from . import clip_sounds as CS
     words = callouts(project)
     old = stale(project, {i: w for i, w in (edits or {}).items() if i in words})
@@ -157,7 +158,88 @@ def collect(project, edits=None, hosts=(), params=None):
         for key in keys.get(idx, ()):
             if re.fullmatch(r"[0-9a-f]{16}", key):
                 rows.setdefault(key, (ms, text))
+                if wavs is not None:
+                    wavs.setdefault(key, (edits or {}).get(idx) or os.path.join(project, *w["rel"].split("/")))
     return rows, sorted(old)
+
+
+def timed(rows, wavs, log, progress=None, cancel=None):
+    """*rows* (:func:`collect`) with when each word is said: ``(ms, words, times)``, the times ``[]`` where they are not
+    known. Never fails a build: without the word timer the captions show whole, and a line says so (PAD-2565)."""
+    from ...core import word_times as WT
+    keys = [k for k in rows if wavs.get(k)]
+    items = [(wavs[k], rows[k][1]) for k in keys]
+    try:
+        new = sum(1 for it in dict.fromkeys(items) if WT.known(*it) is None)
+        if new:
+            size = WT.download_size()
+            log("Captions: finding when each word is said in %s callout%s%s. They are kept for the next Write."
+                % ("{:,}".format(new), "" if new == 1 else "s",
+                   ", after a download of %d MB" % round(size / 1e6) if size else ""), "info")
+        got = WT.time_all(items, progress=progress, cancel=cancel, log=log)
+    except WT.Cancelled:
+        return rows
+    except Exception as e:                              # noqa: BLE001 - never fails a build
+        log("Captions: each comes up whole, not word by word, because the words could not be timed: %s" % e, "warning")
+        return rows
+    out = dict(rows)
+    for k, t in zip(keys, got):
+        out[k] = rows[k][:2] + (t,)
+    return out
+
+
+#: the runtime's own (pad_mode_runtime.c CAP_WIDE, CAP_LINES), which the preview breaks its lines by
+WIDE = 1160
+LINES = 24
+_faces = {}
+
+
+def _widths(px):
+    """``({letter: width}, height)`` of the caption letters drawn at *px*, as :func:`write_font` makes them."""
+    if px not in _faces:
+        from PIL import ImageFont
+        from . import video_mode_build as VMB
+        font = None
+        for face in [f for f in VMB.PROMPT_FACES if os.path.isfile(f)]:
+            try:
+                font = ImageFont.truetype(face, px)
+                break
+            except Exception:                           # noqa: BLE001 - as write_font: the next one
+                continue
+        font = font or ImageFont.load_default(px)
+        _faces[px] = ({c: font.getlength(c) for c in CHARS}, sum(font.getmetrics()))
+    return _faces[px]
+
+
+def pages(text, ms, times=(), size=44, big=False):
+    """What the machine shows of a caption, for the preview: ``[{"at", "lines": [[[word, at], ...], ...]}]``, two lines
+    at a time, each word with the ms it comes up at (PAD-2565; the runtime's cap_wrap, cap_page and cap_step).
+    *times* ``[]`` shows the lines whole."""
+    words = text.split()
+    if not words:
+        return []
+    wide, high = _widths(BIG_PX if big else FONT_PX)
+    width = lambda ws: sum(wide.get(c, wide[" "]) for c in " ".join(ws)) * size / high      # noqa: E731
+    lines = [[]]
+    for w in words:
+        if lines[-1] and width(lines[-1] + [w]) > WIDE:
+            if len(lines) >= LINES:
+                break
+            lines.append([])
+        lines[-1].append(w)
+    timed_ = len(times) == len(words)
+    total = len(text.encode("utf-8")) + 1
+    out, n, begun = [], 0, 0
+    for p in range(0, len(lines), 2):
+        pair = lines[p:p + 2]
+        start = times[n] if timed_ else int(ms * begun / total)
+        rows = []
+        for line in pair:
+            rows.append([[w, times[n + i] if timed_ else start] for i, w in enumerate(line)])
+            n += len(line)
+            begun += len(" ".join(line).encode("utf-8")) + 1
+        out.append({"at": start, "lines": rows})
+    return out
 
 
 def write_font(path):

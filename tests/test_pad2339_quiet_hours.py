@@ -202,7 +202,7 @@ def test_it_is_offered_on_stern_spike_2_and_3_and_travels_with_the_project():
     from pinball_decryptor.core import project_bundle, project_carry
     assert Q.offered(SimpleNamespace(key="stern", _era="spike2"))
     assert Q.offered(SimpleNamespace(key="stern", _era="spike3"))       # PAD-2415
-    assert not Q.offered(SimpleNamespace(key="stern", _era="whitestar")) and not Q.offered(SimpleNamespace(key="jjp"))
+    assert not Q.offered(SimpleNamespace(key="stern", _era="whitestar")) and Q.offered(SimpleNamespace(key="jjp"))       # PAD-2488
     assert Q.STAGED_KEY in project_bundle.SETTINGS_CARRY and Q.STAGED_KEY in project_carry.NAMES
     assert json.dumps(Q.clean(None))
 

@@ -27,7 +27,7 @@ SET = (("handicap", "1 0 -1 0"), ("difficulty", "hard"), ("coop", "teams"), ("pr
        ("idle_pause", "on"), ("colour_blind", "red_green"))
 
 
-def shoot(repo, out, name, prefix, maker, card, tab, pw, opts=SET, size=(1440, 1000), steps=0):
+def shoot(repo, out, name, prefix, maker, card, tab, pw, opts=SET, size=(1440, 1000), steps=0, bottom=False):
     scratch = tempfile.mkdtemp(prefix="pad2370-")
     settings = os.path.join(scratch, "settings.json")
     with open(settings, "w", encoding="utf-8") as f:
@@ -45,7 +45,7 @@ def shoot(repo, out, name, prefix, maker, card, tab, pw, opts=SET, size=(1440, 1
         api("ui.select_tab", "modes")
         time.sleep(5)
         if prefix == "after":
-            api("modes." + {"spooky": "spk_new", "pb": "pb_new"}[maker], "Life")    # a mode of the person's own
+            api("modes." + {"spooky": "spk_new", "pb": "pb_new", "jjp": "jjp_new"}[maker], "Life")    # a mode of the person's own
             api("ui.select_tab", tab)
             for k, v in opts:
                 api("%s.set_option" % tab, k, v)
@@ -63,6 +63,10 @@ def shoot(repo, out, name, prefix, maker, card, tab, pw, opts=SET, size=(1440, 1
         for _ in range(steps):
             page.get_by_text("Left flipper", exact=False).first.click()
             time.sleep(.2)
+        if bottom:      # the page's last cards
+            page.evaluate("""document.querySelectorAll('*').forEach(e => { if (e.scrollHeight > e.clientHeight + 40
+                && e.clientWidth > 600) e.scrollTop = e.scrollHeight; })""")
+            time.sleep(.5)
         page.screenshot(path=os.path.join(out, "%s_%s.png" % (prefix, name)))
         print(name, "page errors:", errors, flush=True)
         browser.close()

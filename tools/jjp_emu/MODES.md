@@ -203,7 +203,8 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `input_trace` | `off` stops the machine recording its games' switches for a replay (PAD-1805). On by default: "The input trace" below |
 | `hud_bar` | where the game's score bar is, for `hud` and `jm_hud` (PAD-1987): `<top> <part>`, the bar's top in % of the screen (50-99) and a part the game draws only while the bar is up (a name from a census, "The game's own screen" below). Godfather's is built in (`81 atlas_playerup`), and so is Guns N' Roses' (`70.5 atlas_playerup_score`). Without one the stage covers the bar |
 | `coil_holds` | `on` lets this title's modes hold coils (`coil_hold`). Off by default: a hold is a coil kept energised, so it is turned on per title once it has been watched on that machine. `mkjjpmodes.py check` names a `coil_hold` without it |
-| `handicap` | `on` adds a Handicap row for each of 4 players to CUSTOM CODE, so each player can get easier or harder custom modes. `<p1> [p2 p3 p4]` (each -3 to 3) is on, with those levels to start with. Off by default (PAD-2130). The app's Play options and Service menu tabs set it too, with `difficulty`, `coop`, `competition`, `practice`, `idle_pause`, `colour_blind` and `spoken_scores` (PAD-2370) |
+| `quiet_hours` | `on` adds a Quiet Hours row, Off by default. `HH:MM HH:MM [volume]` sets the two times and how loud the machine may be between them, in the volume steps of its own menu. `on` alone is 22:00 to 08:00 at half the volume the machine is set to. Off by default (PAD-2488): "Quiet hours" below |
+| `handicap` | `on` adds a Handicap row for each of 4 players to CUSTOM CODE, so each player can get easier or harder custom modes. `<p1> [p2 p3 p4]` (each -3 to 3) is on, with those levels to start with. Off by default (PAD-2130). The app's Play options and Service menu tabs set it too, with `difficulty`, `coop`, `competition`, `practice`, `idle_pause`, `quiet_hours`, `colour_blind` and `spoken_scores` (PAD-2370) |
 | `difficulty` | `on` adds a Custom Mode Difficulty row (Very Easy to Extra Hard) to CUSTOM CODE, for every player. `very_easy`, `easy`, `medium`, `hard` or `extra_hard` is on, with that level to start with. Off by default (PAD-2130) |
 | `attract_item` | one of your own pictures, clips or text cards, shown full screen between the game's attract screens (PAD-2136). A line each, up to 16, played in order: `<file> [seconds]` for a picture (6 s by default) or a clip (to its end), or `text [seconds] <line>|<line>` (up to 6 lines). "Your photos, clips and text cards in attract" below |
 | `attract_every` | how often a round of `attract_item`s plays while the game is in attract: 5 to 3600 seconds, 60 by default (PAD-2136) |
@@ -625,6 +626,38 @@ Stern's Spike 2 and Spike 3 keep their own: the game's setting, and idle.cfg on 
 The log says it: `idle_pause: no switch for 6 s - timers paused (...)`,
 `idle_pause: timers resume (a playfield switch)`, `modes: settings page: inactivity pauses timers On`.
 
+## Quiet hours (PAD-2488)
+
+Stern's QUIET HOURS (PAD-2320) for JJP, Spooky, Barrels of Fun, American Pinball, Dutch Pinball and Pinball Brothers.
+`quiet_hours = 22:00 08:00 10` in title.cfg adds a "Quiet Hours" row, Off and On, Off by default. It is on JJP's
+CUSTOM CODE page and on PAD's own settings page elsewhere. The hours and the volume are set in the app only. It
+needs no custom mode.
+
+While the row is On and the machine's clock is between the two times:
+
+- The game plays no louder than the volume in the line, in the steps of the machine's own menu. A machine already set
+  lower stays where it is. The sounds of PAD's modes are turned down with it.
+- The knocker and the shaker don't fire, for the game or for a mode.
+- The settings the operator saved are never written, so at the end time everything is as it was.
+
+The two times may pass midnight. The same time twice is never quiet. The clock is read again every few seconds, so a
+machine switched on inside the hours starts quiet. A clock before 2024 was never set, and the machine plays as usual.
+The log says when the hours start and end.
+
+How the volume is held, per runtime:
+
+- JJP: the gain the game gives Allegro's master mixer. Headphones and Bluetooth keep their own volume. The coils are
+  held at `Coil`'s own pulse and hold calls.
+- Spooky and Barrels of Fun (Godot), Spooky Unity: the engine's master volume.
+- American Pinball, Dutch Pinball, Alice Cooper, Rick and Morty: the sound card levels the game sets.
+- Pinball Brothers: the program's own volume call.
+
+Left out:
+
+- Alice in Wonderland (Dutch Pinball): its runtime draws no settings page, so there is no row to switch.
+- pinHeck titles (Jetsons, Domino's, Rob Zombie): no settings page of PAD's, so there is no row to switch.
+- JJP's Avatar, Harry Potter and Sonic: no code of PAD's runs on them yet.
+
 ## Practice mode (PAD-2132)
 
 Practice mode lets a player play one mode again and again, one ball at a time, without a full game.
@@ -971,6 +1004,7 @@ not run `penalty`: a mode there can only add points.
 | `lamp_pattern` | blink, or solid with `lamp_blink = 0` | `solid`, `blink`, `pulse` (the colour rising and falling) or `chase` (one lamp at a time, in the `lamps` line's order); `lamp_blink` is its rate (flashes, pulses or chase steps a second) |
 | `colour_blind` | off | title.cfg: `red_green` or `blue_yellow` recolours the game's RGB inserts and ours (Spike 2's COLOR BLIND row). See Accessibility (PAD-2138). Not on pinHeck |
 | `spoken_scores` | off | title.cfg: `on` says each player's score at ball end in the computer's voice (Spike 2's SPOKEN SCORES row). Not on pinHeck |
+| `quiet_hours` | off | title.cfg: two times and a volume, for a quieter machine at night. See Quiet hours (PAD-2488). Not on pinHeck |
 
 Each refusal says why: `start_max`, `cooldown`, `start_needs` and `start_once` log `not counted -
 <why>`, and a start whose `start_also` lines are not met yet logs `waiting for N start_also

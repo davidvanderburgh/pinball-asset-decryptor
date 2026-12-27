@@ -96,8 +96,10 @@ class LeagueHost:
             return
         if what == "filled":
             names = {p["id"]: p["name"] for p in self.night.players}
+            told = ([_balls(b) for b in got["balls"]] if self.night.format == "golf"
+                    else [format(s, ",") for s in got["scores"]])
             self.net.log("League night: %s: %s." % (self.night.machine(got["machine"])["name"], ", ".join(
-                "%s %s" % (names[p], format(s, ",")) for p, s in zip(got["players"], got["scores"]))), "success")
+                "%s %s" % (names[p], s) for p, s in zip(got["players"], told))), "success")
         elif what == "aside":
             self.net.log("League night: a game on %s was set aside. %s" % (got["machine"], got["why"]), "warning")
         self._save()
@@ -165,6 +167,10 @@ class LeagueHost:
         return True
 
 
+def _balls(n):
+    return "missed" if not n else "1 ball" if n == 1 else "%d balls" % n
+
+
 def _night(name):
     return lambda host, *args: getattr(host.night, name)(*args) and None
 
@@ -177,4 +183,4 @@ DOES = {
 DOES.update({name: _night(name) for name in (
     "set_name", "set_format", "set_rounds", "add_players", "rename_player", "remove_player", "return_player",
     "add_machine", "add_heard", "remove_machine", "return_machine", "move_match", "type_scores", "clear_scores",
-    "use_other", "drop_other")})
+    "use_other", "drop_other", "set_target", "set_balls")})

@@ -322,7 +322,10 @@ def game_of(path):
     return getattr(g, "game_key", "") or ""
 
 
-#: the titles whose game program can't be reached, so no mode can run in it (PAD-2516)
+#: the titles whose game program can't be reached, so no mode can run in it (PAD-2516, checked again in PAD-2539):
+#: tna-gamecode.pkg has Alice Cooper's and Rick and Morty's AES layout, and neither key opens it; America's Most
+#: Haunted's update is DMD/, SFX/ and the display chip's PROP_023.BIN, with no .PRG for the game's own processor
+# parity: no game program to run a mode in, one locked with an unknown key and one only on the machine's board
 NO_MODES = {
     "total_nuclear": "Total Nuclear Annihilation can't take custom modes. Its updates are locked with a key PAD "
                      "doesn't have.",

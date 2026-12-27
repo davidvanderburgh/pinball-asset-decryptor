@@ -216,6 +216,10 @@ if [ -n "$(pad_pids -x game)" ]; then
         # a save. Those helpers talk to the guest through the file-backed rings
         # and reattach to the restored one, so they must stay up.
         echo "[restore] a guest is up - killing just the guest (PAD_RESTORE_KILL=1)"
+        # Rewind FIRST (PAD-2547): its snapshots are copies of the game that
+        # hold its files open, so the old launcher outlived the kill by over a
+        # second and the dying node bus was taken for a running one below.
+        pad_rewind_stop
         pad_pkill -9 -x game
         pad_pkill -9 -f '\.padqemu/game'
         pad_pkill -9 -f arm-binfmt
@@ -315,6 +319,7 @@ fi
 # game holds a black/frozen background forever - David's "text but no
 # background video" after the first windowed load.
 # Headless runs have no video host and none is started for them.
+pad_rewind_stop                 # PAD-2547: one whose game had gone; started again below
 VID_RESTART=0; VID_USER=""; VID_RING="$R/dump/padvid"
 # The gate is "is this a WINDOWED session", not "is a video host running":
 # padglhost (the renderer) is the definition of windowed, and a load that
@@ -472,7 +477,14 @@ while read -r kind a b c; do
         # balls in trough - the same values the save carried, so the next
         # key event moves nothing either.
         if [ "$R$a" = "$R/dump/padsw" ] && [ -f "$R$a" ] && [ -f "$DDIR/rings/$b" ]; then
+            # EXCEPT Rewind's own words (PAD-2547, padsw OFF_RW_ON to SIZE):
+            # they count THIS session's rewinds and presses. Put back from the
+            # save, a changed count reads as a rewind to every helper.
+            RWKEEP=$(mktemp)
+            dd if="$R$a" of="$RWKEEP" bs=1 skip=1120 count=40 status=none
             dd if="$DDIR/rings/$b" of="$R$a" bs=4k conv=notrunc status=none
+            dd if="$RWKEEP" of="$R$a" bs=1 seek=1120 conv=notrunc status=none
+            rm -f "$RWKEEP"
             echo "[restore] rewound the switch state to the save (in place)"
         elif [ "$R$a" = "$R/dump/padled" ] && [ -f "$R$a" ] && [ -f "$DDIR/rings/$b" ]; then
             # THE LED BLOCK, ALWAYS - the third rewind, and item 49 is why.
@@ -946,3 +958,4 @@ python3 '$RIG/padvidhost.py' '$VID_RING' >> '$VLOG' 2>&1 </dev/null &"
     fi
     echo "[restore] video host restarted in resume mode (game '$VGAME', log $VLOG)"
 fi
+pad_rewind_again

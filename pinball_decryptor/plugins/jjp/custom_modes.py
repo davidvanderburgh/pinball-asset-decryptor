@@ -84,11 +84,12 @@ FORM_GROUPS = (
     # PAD-1512: a wizard mode (every one of the game's modes played) and a game type picked in attract
     ("Wizard mode and game type", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds",
                                    "game_type")),
-    # PAD-1992: a challenge game and its own score table
-    ("Challenge game and score table", ("game_over", "score_table", "score_table_title", "score_table_at",
-                                        "score_table_picture", "score_table_picture_at", "score_table_panel_color",
-                                        "score_table_title_color", "score_table_line_color", "score_table_font_title",
-                                        "score_table_font_line", "score_table_every", "score_table_seconds")),
+    # PAD-1992: a challenge game; a mode's own score table, in any game (PAD-2536)
+    ("Challenge game", ("game_over",)),
+    ("High score table", ("score_table", "score_table_title", "score_table_at", "score_table_picture",
+                          "score_table_picture_at", "score_table_panel_color", "score_table_title_color",
+                          "score_table_line_color", "score_table_font_title", "score_table_font_line",
+                          "score_table_every", "score_table_seconds")),
     # PAD-2019: its rows in the game's operator menu (SETTINGS, CUSTOM CODE); its code reads them
     ("Operator settings", ("setting",)),
     ("Online co-op", ("online",)),   # PAD-2137

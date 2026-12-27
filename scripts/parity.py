@@ -240,12 +240,6 @@ def _mode_key(*keys):
     return probe
 
 
-def _mode_score_table(mfr):
-    """A high-score table of a custom mode's own in ordinary games (PAD-2491)."""
-    # parity: PAD-2491, JJP's runtime puts a table on the game's list in a challenge game only
-    return mfr.key != "jjp" and _mode_key("score_table")(mfr)
-
-
 def _mode_part(part, *keys):
     """A part of a mode (PAD-2505): Stern by the form's own gates, the rest by the mode file's *keys*. On Spike 3 the
     newest build of EVERY title must offer it, since each part is opened title by title, after an emulator run."""
@@ -508,7 +502,7 @@ CORE_ROWS = [
     ("Quiet the game's music or sounds in a mode", _mode_part("own_sound", "game_sounds")),
     ("Picture or clip in a mode", _mode_key("picture", "video")),
     ("Clip at the end of a mode", _mode_key("video_end")),
-    ("High score table for your own modes", _mode_score_table),
+    ("High score table for your own modes", _mode_key("score_table")),
     ("Video mode from a custom mode", _mode_video_mode),
     # PAD-2505: opened title by title on Spike 3
     ("A mode's own sounds", _mode_part("own_sound", "sound_start")),
@@ -527,6 +521,7 @@ CORE_ROWS = [
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
                                          dp=True, pedretti=True, cgc=True)),
+    ("Rewind in the emulator", lambda m: _on(m, "spike2")),                     # PAD-2547
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
     ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it
@@ -587,6 +582,9 @@ CANT = [
     ("Emulator save states", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
+    ("Rewind in the emulator", {"JJP"},
+     "the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be "
+     "kept (PAD-2547)"),
     ("Remote buttons", {"Pedretti"},
      "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
      "press to the game (PAD-2373)"),
@@ -915,6 +913,7 @@ GATE = re.compile(
     r"""|['"](stern|spike[123]|a64)['"]\s*[!=]="""
     r"""|\bin\s*[(\[{][^)\]}]*['"](stern|spike[123]|a64)['"]"""
     r"""|\b[A-Z_]*LEFT_OUT\s*="""
+    r"""|^NO_MODES\s*=\s*\{"""                  # a maker's titles that can't take custom modes (PAD-2539)
     # a helper that asks the era (is_spike3(prof), project_is_spike3(p)) ...
     r"""|(?<!def )\b\w*is_spike[123]\w*\("""
     # ... or a flag holding the answer, tested in a condition (if spike3:, and not a64)

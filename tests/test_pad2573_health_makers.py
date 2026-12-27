@@ -154,6 +154,20 @@ def test_yesterdays_unfinished_game_is_not_shown_as_played():
     assert snap['counts_game'] is True and names(snap['switches'])['Left Spinner']['ago'] == 0.0
 
 
+def test_the_last_games_hits_stay_up_where_the_health_log_has_no_switches():
+    # Dune on the rig: "switch edges 0, coil fires 0" after a whole game
+    s = state('bof', 'dune')
+    look(s)
+    say(s, '@new tr %d\n' % EPOCH)
+    block(s, 'tr', start('bof', 'dune', '2026.11.10', 9000) + '[swstate] 9000 ms closed 12\n[sw] 9100 ms +59h\n[sw] 9200 ms -59h\n')
+    snap = s.snapshot()
+    assert names(snap['switches'])['Sling Left']['hits'] == 1 and snap['counts_last'] is False
+    block(s, 'tr', '[trace] 9900 ms game 1 over scores 10 0 0 0\n')
+    snap = s.snapshot()
+    assert names(snap['switches'])['Sling Left']['hits'] == 1
+    assert snap['counts_game'] is False and snap['counts_last'] is True and snap['has']['coils'] is False
+
+
 def test_a_line_that_comes_in_two_pieces_and_a_new_file():
     s = state('pb', 'queen')
     look(s)

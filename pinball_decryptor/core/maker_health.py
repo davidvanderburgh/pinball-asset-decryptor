@@ -93,7 +93,9 @@ follow() {{
 while [ $n -lt {count} ]; do
   n=$((n + 1))
   echo '@t m' || break
-  [ $((n % 30)) = 1 ] && look
+  # a log that is not there yet (no game since the modes went on) is looked for sooner
+  k=30; [ -r "$T" ] && [ -r "$H" ] || k=4
+  [ $((n % k)) = 1 ] && look
 {proc}
   if [ -r "$H" ] && IFS= read -r h < "$H"; then
     p=${{h##* pid }}; p=${{p%%,*}}; a=; [ -d "/proc/$p" ] && a=1
@@ -473,6 +475,8 @@ class MakerFeed:
             return None if t is None else round(max(0.0, now - t), 1)
 
         on = self.playing()
+        # Barrels of Fun's health log holds no switches: between games its last game's hits stay up
+        last_game = not on and not self.stale and not self.h_sw and bool(self.hits)
         switches = []
         for n in sorted(set(self.trace_names) | set(self.sw_names) | set(self.h_sw) | set(self.sw_last)):
             count, last = self.h_sw.get(n, (0, None))
@@ -480,7 +484,7 @@ class MakerFeed:
                 clock, ms = self.sw_last[n]
                 last = max(x for x in (last, clock.at(ms), 0.0) if x is not None) or None
             node, bit = trace_record.place(n)
-            hits = self.hits.get(n, 0) if on else count
+            hits = self.hits.get(n, 0) if on or last_game else count
             name = self.switch_name(n)
             if not name and (hits or last is not None):
                 name = 'Switch %d' % n
@@ -502,8 +506,8 @@ class MakerFeed:
         out['log'] = [{'n': n, 't': None if t is None else round(t, 3), 'text': text} for t, text, n in self.log]
         since = self.clock.at(self.start_ms) if on else self.prog_start
         out.update(title=trace_record.title_name(self.title) or _port(self.kind, self.title).get('title') or self.title,
-                   counts_since=ago(since), counts_game=on, lost=0, maker=self.kind,
-                   has={'trace': trace_history.has(self.kind), 'coils': bool(self.h_coil or self.coil_names),
+                   counts_since=ago(since), counts_game=on, counts_last=last_game, lost=0, maker=self.kind,
+                   has={'trace': trace_history.has(self.kind), 'coils': bool(self.h_coil),
                         'boards': False, 'modes': False, 'pad': any(self.files.values()) if self.files else None,
                         'running': self.alive})
         return out

@@ -207,6 +207,7 @@ function ModeLog({ h, paused }) {
 // what the numbers count from; the other makers' runtime writes them down once a minute, a game's switches aside
 function countsNote(h, what) {
   if (what === "Hits" && h.counts_game) return "Hits count from the start of this game.";
+  if (what === "Hits" && h.counts_last) return "Hits are the last game's.";
   if (h.maker) return `${what} count from when the game program started, and are updated once a minute.`;
   return h.counts_game ? `${what} count from the start of this game.` : `${what} count from when the machine started.`;
 }
@@ -245,7 +246,8 @@ function Switches({ h, pf }) {
 function Coils({ h }) {
   const coils = (h.coils || []).filter((c) => c.name || c.fires).sort(recent);
   return html`<${Card} cls="mh-card" title="Coils">
-    <span class="small muted">${countsNote(h, "Fires")}</span>
+    <span class="small muted">${has(h, "coils") ? countsNote(h, "Fires")
+      : "No coil counts yet. They come once a minute, and some games don't send any."}</span>
     <div class="mh-table-wrap"><table class="mh-table">
       <thead><tr><th>Coil</th><th>Fires</th><th>Last fire</th></tr></thead>
       <tbody>${coils.map((c) => html`<tr key=${c.node + "/" + c.idx} class=${cx(hotRow(c) && "hot")}>
@@ -323,7 +325,8 @@ function statusText(h, note) {
 export function MachineHealth({ n, inline }) {
   const [paused, setPaused] = useState(null);
   const live = n.health;
-  const h = paused || live || {};
+  // before the first reading: another maker's page starts without the cards only a Stern fills
+  const h = paused || live || (n.maker && n.maker !== "stern" ? { maker: n.maker, has: { boards: false, modes: false, coils: false } } : {});
   useEffect(() => {
     if (inline) return undefined;
     const onKey = (e) => {
@@ -356,13 +359,14 @@ export function MachineHealth({ n, inline }) {
       </div>
       <p class="small muted mh-intro">${h.maker ? "Watch the machine's switches and coils as the game plays, and how busy the machine is."
         : "Watch the machine's switches, coils and boards as the game plays."} Nothing on the machine is changed, and it sends only while this page is open.</p>
-      <div class="mh-grid" key=${(n.health_target || "") + "|" + (n.address || "")}>
+      <div class=${cx("mh-grid", h.maker && "mh-few")} key=${(n.health_target || "") + "|" + (n.address || "")}>
         <${Readings} h=${h} w=${w} />
         ${has(h, "boards") ? html`<${Boards} h=${h} w=${w} />` : null}
         <${Events} h=${h} paused=${!!paused} />
-        <${ModeLog} h=${h} paused=${!!paused} />
+        ${h.maker ? null : html`<${ModeLog} h=${h} paused=${!!paused} />`}
         <${Switches} h=${h} pf=${n.health_pf} />
         <${Coils} h=${h} />
+        ${h.maker ? html`<${ModeLog} h=${h} paused=${!!paused} />` : null}
         ${has(h, "modes") ? html`<${Modes} h=${h} />` : null}
       </div>
     </div>

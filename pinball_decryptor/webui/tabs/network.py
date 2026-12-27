@@ -1553,6 +1553,9 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         if not target:
             return
         state = machine_health.HealthState(names_for=lambda title: machine_health.names_for_title(title, runs))
+        from ...core import maker_health
+        if _maker(self.mfr) in maker_health.LOGS:       # so the page has its maker's cards while it still connects
+            state.follow_maker(_maker(self.mfr))
         run = {'stop': False, 'src': None, 'state': state, 'target': target}
         self._health = run
         address = self.get('address')

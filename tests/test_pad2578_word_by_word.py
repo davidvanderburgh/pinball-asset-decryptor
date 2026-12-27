@@ -141,6 +141,21 @@ int main(int argc, char **argv)
         assert run(bad, words)[0] == "0", bad
 
 
+@needs_gcc
+def test_jersey_jack_reads_the_length_in_front_of_the_times(tmp_path):
+    """Its own num() takes nothing after a number, so a caption with times came down as it went up."""
+    with open(os.path.join(ROOT, "tools", "jjp_emu", "jjp_captions.c"), encoding="utf-8") as f:
+        code = f.read()
+    assert "ms = cap_ms(t1 + 1)" in code
+    at = code.index("static int cap_ms(")
+    src = tmp_path / "ms.c"
+    src.write_text(code[at:code.index("\n}", at) + 3] + "#include <stdio.h>\nint main(int c, char **v)"
+                   "{ for (int i = 1; i < c; i++) printf(\"%d \", cap_ms(v[i])); return 0; }\n")
+    subprocess.run(["gcc", "-Wall", "-Werror", "-o", str(tmp_path / "ms"), str(src)], check=True)
+    got = subprocess.run([str(tmp_path / "ms"), "2500", "5000,250,440", "x"], capture_output=True, text=True, check=True)
+    assert got.stdout.split() == ["2500", "5000", "0"]
+
+
 def test_the_c_runtimes_ask_nothing_of_a_newer_c_library():
     """strtoul and its like get a new name from a new glibc, which the games' own do not have."""
     with open(os.path.join(ROOT, "tools", "jjp_emu", "cap_words.h"), encoding="utf-8") as f:

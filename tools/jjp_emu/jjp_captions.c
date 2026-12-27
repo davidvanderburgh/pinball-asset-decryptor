@@ -65,6 +65,13 @@ static int cap_get(const char *key)
     }
 }
 /* the constructor: before the game loads a sound */
+/* the callout's length out of "<ms>[,<a time for each word>...]"; num() takes nothing after a number */
+static int cap_ms(const char *s)
+{
+    int v = 0;
+    for (; *s >= '0' && *s <= '9' && v < 100000000; s++) v = v * 10 + (*s - '0');
+    return v;
+}
 static void cap_early(const char *dir)
 {
     char path[600]; snprintf(path, sizeof path, "%.500s/captions.cfg", dir);
@@ -85,7 +92,7 @@ static void cap_early(const char *dir)
         if (*s == '#' || !t2 || !t2[1]) continue;
         *t1 = *t2 = 0;
         if (cap_get(s) >= 0) continue;
-        cap_l[cap_n].key = s; cap_l[cap_n].words = t2 + 1; cap_l[cap_n].ms = (int)num(t1 + 1); cap_l[cap_n].due = t1 + 1;
+        cap_l[cap_n].key = s; cap_l[cap_n].words = t2 + 1; cap_l[cap_n].ms = cap_ms(t1 + 1); cap_l[cap_n].due = t1 + 1;
         unsigned h = cap_hash(s) % cap_nslot;
         while (cap_slot[h]) h = (h + 1) % cap_nslot;
         cap_slot[h] = ++cap_n;

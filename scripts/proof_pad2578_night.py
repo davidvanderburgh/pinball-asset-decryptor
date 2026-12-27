@@ -71,6 +71,7 @@ def main():
     ap.add_argument("--edit", default="")
     ap.add_argument("--era", default="")
     ap.add_argument("--sidx", default="")               # a Stern card: the name of its index, as My machines reads it
+    ap.add_argument("--multi", action="store_true")     # OLD is a multi-boot, and has no project
     ap.add_argument("--keep-project", action="store_true")
     a = ap.parse_args()
     from pathlib import Path
@@ -88,16 +89,17 @@ def main():
     os.makedirs(down, exist_ok=True)
     os.makedirs(os.path.join(work, "app"), exist_ok=True)
     say("old", VF.identify(mfr, a.old), "new", VF.identify(mfr, a.new))
-    if not (a.keep_project and os.path.exists(os.path.join(proj, ".checksums.md5"))):
-        extract(mfr, a.old, proj)
-    sounds = sorted((os.path.relpath(p, proj).replace("\\", "/") for p in glob.glob(
-        os.path.join(proj, a.edit or "**/*"), recursive=True) if p.lower().endswith(AUDIO)))
-    assert sounds, "no sounds in the project"
-    pick = sounds[len(sounds) // 2]
-    mine = os.path.join(work, "mine.wav")
-    tone(mine)
-    staged_changes.save(proj, {"audio": {pick: mine}})
-    say("edit:", pick, "of", len(sounds), "sounds")
+    if not a.multi:
+        if not (a.keep_project and os.path.exists(os.path.join(proj, ".checksums.md5"))):
+            extract(mfr, a.old, proj)
+        sounds = sorted((os.path.relpath(p, proj).replace("\\", "/") for p in glob.glob(
+            os.path.join(proj, a.edit or "**/*"), recursive=True) if p.lower().endswith(AUDIO)))
+        assert sounds, "no sounds in the project"
+        pick = sounds[len(sounds) // 2]
+        mine = os.path.join(work, "mine.wav")
+        tone(mine)
+        staged_changes.save(proj, {"audio": {pick: mine}})
+        say("edit:", pick, "of", len(sounds), "sounds")
 
     code_watch.allowed = lambda: True
     real = shellx_machines.MachinesMixin._machine_row
@@ -106,7 +108,7 @@ def main():
         real(self, m, f), newer=ver.get("version") or "new", can_get=True, transfer=True)
     entry = {"id": "m1", "name": "Proof", "manufacturer": a.key, "added": "", "card": os.path.abspath(a.old),
              "size": os.path.getsize(a.old), "print": "p", "sidx": a.sidx, "label": "Proof", "official": True,
-             "address": "", "project": proj}
+             "address": "", "project": "" if a.multi else proj}
     before = (os.path.getsize(a.old), os.path.getmtime(a.old))
     with web_app(Path(work) / "app", mfr=a.key, settings={
             "machines": [entry], "overnight_updates": True, "machine_code_watch": True,
@@ -130,8 +132,12 @@ def main():
         two = night.timestamp()
         o.now = lambda: two
         o.last_used = two - 2 * 3600
+        if a.multi:                     # the page reads which games a multi-boot holds while it is open
+            os.environ["PAD_UI_NO_RIG"] = "0"           # the harness switches it off; reading a multi-boot needs it
+            w.run(svc.machines_open)
         end = time.time() + 60
-        while time.time() < end and not (o.free() and w.state("shellx")["machines"]["rows"]):
+        while time.time() < end + 240 * a.multi and not (o.free() and w.state("shellx")["machines"]["rows"]
+                                        and (not a.multi or w.state("shellx")["machines"]["rows"][0].get("multi"))):
             time.sleep(0.2)
         row = w.state("shellx")["machines"]["rows"][0]
         say("row", {k: row.get(k) for k in ("era", "newer", "multi", "patches", "update_why", "noun", "shared_move")})
@@ -150,7 +156,11 @@ def main():
         say("ready:", json.dumps(ready, default=str)[:3000])
         assert ready and not w.asked, "NIGHT FAILED"
     assert before == (os.path.getsize(a.old), os.path.getmtime(a.old)), "the machine's own file changed"
-    build, ws = ready["build"], ready["workspaces"][0]
+    build = ready["build"]
+    if a.multi:
+        say("build is", build, os.path.getsize(build), "NIGHT PASSED")
+        return 0
+    ws = ready["workspaces"][0]
     say("build is", VF.identify(mfr, build), os.path.getsize(build))
     back = os.path.join(work, "back")
     if a.era:                                       # the night ended on the board the app was on

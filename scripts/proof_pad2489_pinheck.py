@@ -23,6 +23,7 @@ ap.add_argument("out")
 ap.add_argument("state", nargs="?", default="on")
 ap.add_argument("--modes")
 ap.add_argument("--at", action="append", default=[])
+ap.add_argument("--timed", action="store_true")    # PAD-2578: a time for each word, and frames enough for a film
 ap.add_argument("--seconds", type=float, default=60)
 a = ap.parse_args()
 d = os.path.join(a.out, a.state, "modes")
@@ -41,7 +42,9 @@ with zipfile.ZipFile(a.stock) as z:
         except Exception:
             ms = 3000
         words = "These are the words of callout %s" % m.group(2).upper()
-        rows.append("%s\t%d\t%s" % (n.lower(), ms, words + (", and a long one has a second page to read" if ms > 2500 else "")))
+        words += ", and a long one has a second page to read" if ms > 2500 else ""
+        due = "".join(",%d" % (ms * (0.05 + 0.8 * i / len(words.split()))) for i in range(len(words.split()))) if a.timed else ""
+        rows.append("%s\t%d%s\t%s" % (n.lower(), ms, due, words))
 with open(os.path.join(d, "title.cfg"), "a", encoding="utf-8", newline="\n") as f:
     f.write("captions = %s\n" % a.state)
 with open(os.path.join(d, "captions.cfg"), "w", encoding="utf-8", newline="\n") as f:
@@ -55,7 +58,7 @@ nv = os.path.join(a.out, a.state, "nvram")
 os.makedirs(nv)
 prove.run(open(prg, "rb").read(), card, 14, [], None, (), nv, os.path.basename(prg))     # the first boot asks for a restart
 r = prove.run(open(prg, "rb").read(), card, a.seconds, at, os.path.join(a.out, a.state, "frames"),
-              [x / 2 for x in range(20, int(a.seconds * 2))], nv, os.path.basename(prg))
+              [x / 10 for x in range(200, int(a.seconds * 10))] if a.timed else [x / 2 for x in range(20, int(a.seconds * 2))], nv, os.path.basename(prg))
 for t, k, w in sorted([(t, "     ", w) for t, w in r["events"]] + [(t, "[pad]", w) for t, w in r["log"]] +
                       [(t, " pkt ", w) for t, w in r["packets"]], key=lambda e: e[0]):
     print("%8.3f %s %s" % (t, k, w))

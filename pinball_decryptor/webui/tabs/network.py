@@ -24,7 +24,7 @@ from .network_boards import BoardsCard
 from .network_lights import LightsPage
 from .. import compat
 from ..phone_host import PhoneHost
-from ...core import card_extras, machine_check, machine_screen, pad_ssh_key, remote_buttons, ssh_card, twitch_votes, wifi_card
+from ...core import card_extras, machine_check, machine_health, machine_screen, pad_ssh_key, remote_buttons, ssh_card, twitch_votes, wifi_card
 
 #: PAD-1397: Send to machine, said for someone who has never heard of it
 SEND_INTRO = ("Changes go to the machine over your network instead of writing the SD card: only the files that "
@@ -566,6 +566,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                  reason=info['reason'] if project else 'Select a project folder on the Extract tab first.',
                  enabled=enabled, public_keys=keys, error=error, offered=ssh_card.offered(self.mfr),
                  known=self._known(), maker=_maker(self.mfr), check_offered=machine_check.offered(_maker(self.mfr)),
+                 health_offered=machine_health.offered(_maker(self.mfr)),
                  screen_small=machine_screen.small_live(self.mfr), pad_key=pad_ssh_key.public_line(),
                  spike1=_spike1(self.mfr),
                  intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else SPIKE1_INTRO if _spike1(self.mfr) else INTRO,
@@ -1485,6 +1486,9 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         address = self.get('address')
         if address:
             out.append({'id': 'machine', 'label': '%s at %s' % (self.get('machine_game') or 'Your machine', address)})
+        # parity: only a Stern rig's game writes down what the page follows on the emulator
+        if _maker(self.mfr) not in ('', 'stern'):
+            return out, []
         try:
             runs = machine_health.rig_runs()
         except Exception:                               # noqa: BLE001 - no rigs, the machine only
@@ -1507,9 +1511,11 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         ids = [c['id'] for c in choices]
         if target not in ids:
             target = ids[0] if ids else ''
-        self.set(health_open=True, health_inline=bool(inline), health_choices=choices, health_target=target, health_pf=None,
-                 health=None, health_note='' if target else
-                 'There is nothing to follow yet. Pick a machine on this tab, or start a game on the emulator.')
+        rigs = _maker(self.mfr) in ('', 'stern')             # parity: dispatch, the rigs listed are Stern's
+        self.set(health_open=True, health_inline=bool(inline), health_choices=choices, health_target=target,
+                 health_pf=None, health=None,
+                 health_note='' if target else 'There is nothing to follow yet. Pick a machine on this tab%s.'
+                 % (', or start a game on the emulator' if rigs else ''))
         self._health_start(target, runs)
         return True
 

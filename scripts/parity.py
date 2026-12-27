@@ -912,6 +912,7 @@ GATE = re.compile(
     r"""|['"](stern|spike[123]|a64)['"]\s*[!=]="""
     r"""|\bin\s*[(\[{][^)\]}]*['"](stern|spike[123]|a64)['"]"""
     r"""|\b[A-Z_]*LEFT_OUT\s*="""
+    r"""|^NO_MODES\s*=\s*\{"""                  # a maker's titles that can't take custom modes (PAD-2539)
     # a helper that asks the era (is_spike3(prof), project_is_spike3(p)) ...
     r"""|(?<!def )\b\w*is_spike[123]\w*\("""
     # ... or a flag holding the answer, tested in a condition (if spike3:, and not a64)

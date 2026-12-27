@@ -555,6 +555,7 @@ SETTINGS_LEFT = {
                      "already written with them",
     "jukebox_music": "the game songs a jukebox off Stern plays in place of: a Stern card has none, the other makers' "
                      "carry it (SETTINGS_ELSEWHERE)",
+    "card_modes_restored": "what the Extract of a Spike 1 card found, written again at each one",
     "totan_remake": "not a setting: the name PAD knows a Pedretti game by",
 }
 #: PAD-2482: off Stern an Extract reads none of these back, so the bundle carries them too, with the sounds and clips

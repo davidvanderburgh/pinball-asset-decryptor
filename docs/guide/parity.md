@@ -122,7 +122,7 @@ The last row is how much of what could apply each platform has.
 | Editions | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Keep the unpacked game between builds | · | ✓ | · | · | · | · | ✓ | · | · | · | · | · | · | · | · | · | · |
 | Keep decoded sounds for the next extract | · | · | · | · | · | · | · | · | · | · | · | · | ✓ | · | ✓ | · | · |
-| Project on the card | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Project on the card | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Modes in a mod pack | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Transfer to a new version | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Fast multi-boot build and update | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
@@ -170,7 +170,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 89% | 88% | 27% | 73% | 14% | 90% | 88% | 60% | 90% | 14% | 90% | 99% | 100% | 63% | 97% | 14% | 33% |
+| **Share of what applies** | 89% | 88% | 27% | 73% | 14% | 90% | 88% | 60% | 90% | 14% | 90% | 99% | 100% | 64% | 97% | 14% | 33% |
 
 Why a cell is · (can't apply there):
 

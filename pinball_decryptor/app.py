@@ -2474,7 +2474,7 @@ class App:
         ``{}`` (extract the card as it is), ``None`` (cancelled) or ``{"stock": path}`` / ``{"original_out": path}``:
         the card to extract instead (the official image picked, or where the original is made again)."""
         from .core import project_carrier as PC
-        if not PC.is_stern(self._current_mfr):
+        if not PC.has_own(self._current_mfr):
             return self._carried_restore(in_path)
         try:
             from .plugins.stern import project_on_card as POC
@@ -2622,7 +2622,7 @@ class App:
         Extract of another file."""
         from .core import project_carrier as PC
         mfr = self._current_mfr
-        if PC.is_stern(mfr) or not PC.offered(mfr):
+        if PC.has_own(mfr) or not PC.offered(mfr):
             return done_cb
         asked, to = self._carried_asked, PC.where(mfr)
         stash = PC.stash_path(output_path)
@@ -2689,7 +2689,7 @@ class App:
         """What a Write of another maker's puts in its card or update for PAD, or None."""
         from .core import project_carrier as PC
         mfr = self._current_mfr
-        if PC.is_stern(mfr) or not PC.offered(mfr):
+        if PC.has_own(mfr) or not PC.offered(mfr):
             return None
 
         def log(text, level="info"):

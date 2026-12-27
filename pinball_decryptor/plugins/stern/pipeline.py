@@ -1514,6 +1514,35 @@ class Spike1WritePipeline(BasePipeline):
         self.assets_dir = assets_dir
         self.output_path = output_path
 
+    def _modes_off(self):
+        """The modes an earlier build put in the game program, off again when the restored project has none now."""
+        from . import spike1_video_modes as S1V
+        from ...core.ext4_grow import Ext4GrowError, Ext4GrowUnavailable
+        try:
+            return S1V.take_modes_off(self.output_path, self.assets_dir, log=self._log)
+        except Ext4GrowUnavailable as e:                  # nothing was changed: the card plays as it did
+            self._log("The modes already on the card could not be taken off: %s" % e, "warning")
+            return False
+        except (S1V.Spike1VideoModeError, Ext4GrowError) as e:
+            try:
+                os.remove(self.output_path)
+            except OSError:
+                pass
+            raise PipelineError("Video mode", "The modes already on the card could not be taken off: %s" % e)
+
+    def _carry_project(self):
+        """Put the project for PAD on the card, with which of the maker's programs the card's one comes from."""
+        if self.carry is None:
+            return
+        import hashlib
+        from . import spike1_carry, spike1_video_modes as S1V
+        try:
+            now = hashlib.sha256(S1V.card_program(self.output_path)[0]).hexdigest()
+            self.carry.said["program"] = {"stock": S1V.card_program(self.original_path)[2], "now": now}
+        except Exception:  # noqa: BLE001 - only a later build's modes ask for it
+            pass
+        spike1_carry.put(self.output_path, self.carry, self._log)
+
     def _run(self):
         from . import spike1
         from .formats import detect_spike1_game
@@ -1571,6 +1600,9 @@ class Spike1WritePipeline(BasePipeline):
                 except OSError:
                     pass
                 raise PipelineError("Video mode", "Your modes could not be put on the card: %s" % e)
+        self._check_cancel()
+        off = False if vmode else self._modes_off()       # PAD-2533
+        self._carry_project()
         skipped = ""
         if result["skipped"]:
             skipped = " (%d skipped — see log)" % len(result["skipped"])
@@ -1585,6 +1617,8 @@ class Spike1WritePipeline(BasePipeline):
             parts.append("the video mode %s" % vm_slug)
         if vmode and vmode.get("modes"):                  # PAD-2162
             parts.append("your custom modes")
+        if off:
+            parts.append("the game without its earlier modes")
         if parts:
             what = parts[0] if len(parts) == 1 else \
                 ", ".join(parts[:-1]) + " and " + parts[-1]

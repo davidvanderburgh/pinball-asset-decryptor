@@ -952,6 +952,12 @@ def has_access(label):
     return mk().engine(load_port(label)) != "pinheck"      # parity: pinHeck draws its lamps and sounds on its own board
 
 
+def only_captions(label):
+    """Whether the captions go on with no mode here and the other options do not (PAD-2489): a pinHeck game's callouts'
+    words are in its program."""
+    return mk().engine(load_port(label)) == "pinheck"
+
+
 def write_pad_modes(label, folder=None):
     """The person's modes for *label* as the Write tab packs them -> ``(files, rewrite, pad, top)``
     for formats.create_tar_gz / create_tar (*pad*: where pad/ goes, beside the extract's

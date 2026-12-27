@@ -1700,11 +1700,14 @@ def build_prg_of(prg, modes, port, mode_dir=None, watch=None):
             m["_blk"] = ph().code_blk(port)
             m["_hears"] = "game_sounds" in (m.get("_code") or "game_sounds")
     sounds = _sounds_cfg(mode_dir)
-    title = None
-    if sounds is not None:
-        title = next((m["_title"] for m in modes if m.get("_title") is not None), None) or _title_of(mode_dir)
+    title = next((m["_title"] for m in modes if m.get("_title") is not None), None) or (_title_of(mode_dir) if mode_dir else {})
+    words = None
+    if mode_dir and MJ.captions_on(title) and os.path.isfile(os.path.join(mode_dir, MJ.CAPTIONS_CFG)):   # PAD-2489
+        with open(os.path.join(mode_dir, MJ.CAPTIONS_CFG), encoding="utf-8", errors="replace") as f:
+            words = f.read()
     try:
-        return ph().build_prg(ph().stock_of(prg), modes, port, title=title, sounds=sounds, own=stock_points(mode_dir, port))
+        return ph().build_prg(ph().stock_of(prg), modes, port, title=title if sounds is not None or words else None,
+                              sounds=sounds, own=stock_points(mode_dir, port), captions=words)
     except ph().Refused as e:
         raise Refused(str(e))
 

@@ -189,7 +189,11 @@ def saver(b, url, out):
     page.keyboard.press("k")
     page.wait_for_timeout(1900)
     f.stop(os.path.join(out, "after_screensaver_exit-motion.gif"), 640, 128)
-    # it comes by itself: the clock is moved on, not waited for
+    # off until its row is ticked, then it comes by itself: the clock is moved on, not waited for
+    on = "import('/static/js/core/store.js').then((m) => (m.state.shellx || {}).screensaver === true)"
+    assert not page.evaluate(on), "on before anyone asked"
+    gear(page, "Appearance", "Screensaver after 10 minutes")
+    page.wait_for_function(on, timeout=5000)
     page.evaluate("import('/static/js/arcade/saver.js').then((m) => { m.startSaver(); const now = Date.now; Date.now = () => now() + 11 * 60000; })")
     page.wait_for_function(up, timeout=40000)
     print("comes by itself after ten minutes")
@@ -298,6 +302,37 @@ SIX = """async (list) => {
 }"""
 
 
+ROLL = """async (list) => {
+  const [{ makeTable }, { Game }, { Painter }] = await Promise.all(['table', 'rules', 'draw'].map((n) => import('/static/js/arcade/' + n + '.js')));
+  document.body.innerHTML = ''; document.body.style.cssText = 'margin:0;background:#06070c;display:flex;overflow:hidden';
+  const w = Math.floor(innerWidth / 2), h = innerHeight, all = [];
+  for (const n of list) { const box = document.createElement('div'), c = document.createElement('canvas'); box.style.cssText = `width:${w}px;height:${h}px;overflow:hidden;position:relative`;
+    c.style.cssText = `position:absolute;bottom:0;left:50%;transform:translateX(-50%)`; box.append(c); document.body.append(box);
+    const game = new Game(makeTable(n), 'game'), paint = new Painter(c); paint.size(w * 2, Math.round(h * 2.6), 1); paint.table(game.table); game.sim.balls.length = 0; all.push({ game, paint, next: 0 }); }
+  let last = 0; const loop = (now) => { const k = last ? Math.min(12, Math.round((now - last) * 0.24)) : 1; last = now;
+    for (const o of all) { const S = o.game.sim; for (let i = 0; i < k; i++) S.step();
+      if (S.t > o.next) { o.next = S.t + 1.7; S.balls.length = 0; for (const l of o.game.table.ins) S.addBall(l.x, 425, 0, 60); } o.paint.frame(o.game); }
+    requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+}"""
+
+
+def roll(b, url, out, name="after_roll-motion.gif"):
+    """Balls dropped into the inlanes of a usual table and a wide one, close up: they roll onto the resting flippers."""
+    page = opened(b, url, viewport={"width": 1200, "height": 420})
+    f = Film(page)
+    page.evaluate(ROLL, [next_table(page, False), next_table(page, True)])
+    page.wait_for_timeout(500)
+    f.start()
+    page.wait_for_timeout(5100)
+    f.stop(os.path.join(out, name), 900, 128)
+    assert not page.errors, page.errors
+    page.close()
+
+
+def next_table(page, wide):
+    return page.evaluate("async (wide) => { const { makeTable } = await import('/static/js/arcade/table.js'); for (let s = 1; ; s++) if (!!makeTable(s).wide === wide) return s; }", wide)
+
+
 def tables(b, url, out):
     """Six kinds of table side by side, and one wide table working its special parts, all playing themselves."""
     page = opened(b, url, viewport={"width": 1290, "height": 1640})
@@ -351,6 +386,8 @@ def main():
                 menus(b, url, out, "after")
             elif a.part == "saver":
                 saver(b, url, out)
+            elif a.part == "roll":
+                roll(b, url, out)
             elif a.part == "tables":
                 tables(b, url, out)
             elif a.part == "game":

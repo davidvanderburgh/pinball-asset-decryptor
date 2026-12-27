@@ -37,9 +37,10 @@ The **?** in the top bar opens the tips for the tab you are on.
   so it is different every time. When the app is ready, it opens up from the
   ball.
 - **The screensaver** shows a pinball table playing itself when nobody
-  has touched the app for 10 minutes. It stays away while a job, the emulator or a dialog is
-  open, and when your system is set to reduce motion. To turn it off, untick
-  **Screensaver after 10 minutes** under **Appearance** in the gear menu.
+  has touched the app for 10 minutes. It is off by default: tick
+  **Screensaver after 10 minutes** under **Appearance** in the gear menu. It
+  stays away while a job, the emulator or a dialog is open, and when your
+  system is set to reduce motion.
 - **Play mini-game** at the bottom of the gear menu lets you play one of those
   tables. The left and right arrow keys (or Z and /) are the flippers. Hold Space for about half a
   second and let go to land the ball in the lanes at the top.

@@ -136,6 +136,24 @@ def test_a_game_is_three_balls_and_the_screensaver_never_ends():
     assert got == [True, True, False, True]
 
 
+def test_a_ball_rolls_off_the_inlane_onto_the_flipper_without_a_hop():
+    got = _node("""
+      const seen = { false: 0, true: 0 }; let worst = 0, over = 0, all = 0;
+      for (let n = 1; n <= 30; n++) { const t = T.makeTable(n); for (const l of t.ins) for (const vy of [0, 120, 300]) {
+        const S = new P.Sim(t), b = S.addBall(l.x, 430, 0, vy), left = l.x < t.mid, f = t.flippers.find((q) => !q.upper && (q.x < t.mid) === left), dir = left ? 1 : -1;
+        const bat = P.flipCap({ ...f, a: f.rest }); let on = false; all++;
+        for (let i = 0; i < 720; i++) {
+          S.step(); const along = (b.x - f.x) * dir;
+          if (!S.balls.includes(b)) break;
+          if (along > T.FLIP.len * 0.85) { over++; seen[!!t.wide]++; break; }
+          let gap = 1e9; for (const w of [...S.walls, bat]) { const [x, y] = T.segPoint(b.x, b.y, w); gap = Math.min(gap, Math.hypot(b.x - x, b.y - y) - w.r - T.BALL); }
+          if (along > -20 && gap < 0.3) on = true;
+          if (on) worst = Math.max(worst, gap);
+        } } }
+      out([worst < 0.5, over === all, seen.true > 5 && seen.false > 5, worst, over, all]);""")
+    assert got[:3] == [True, True, True], got
+
+
 def test_a_soft_pull_lands_in_the_top_lanes():
     got = _node("""
       const at = (p) => { let hit = 0; for (let n = 1; n <= 40; n++) { const S = new P.Sim(T.makeTable(n * 37)); S.toPlunger(); for (let i = 0; i < 120; i++) S.step(); S.plunge(p);
@@ -267,15 +285,16 @@ def test_the_starting_screen_never_waits_for_its_picture():
     assert ".terminate()" in _read("js", "arcade", "bootfield.js")
 
 
-def test_the_screensaver_can_be_turned_off(tmp_path):
+def test_the_screensaver_is_off_until_it_is_turned_on(tmp_path):
     from tests.webui_harness import web_app
     with web_app(tmp_path) as w:
-        assert w.state("shellx").get("screensaver") is True
-        w.call("shellx.screensaver", False)
-        assert w.state("shellx").get("screensaver") is False and w.app._settings["screensaver"] is False
+        assert w.state("shellx").get("screensaver") is False
         w.call("shellx.screensaver", True)
-        assert w.state("shellx").get("screensaver") is True
+        assert w.state("shellx").get("screensaver") is True and w.app._settings["screensaver"] is True
+        w.call("shellx.screensaver", False)
+        assert w.state("shellx").get("screensaver") is False
     assert "Screensaver after 10 minutes" in _read("js", "shell.js")
+    assert "screensaver === true" in _read("js", "arcade", "saver.js")
 
 
 def test_the_gear_menu_has_an_icon_on_every_row_and_the_game_last(tmp_path):

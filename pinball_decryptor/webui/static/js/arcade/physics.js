@@ -103,7 +103,7 @@ export class Sim {
 
       for (const s of this.rows[Math.max(0, Math.min(this.rows.length - 1, Math.floor(b.y / 30)))]) {
         const n = this.touch(b, s);
-        if (n) this.bounce(b, n[0], n[1], s.arch ? 0.12 : s.floor ? 0.18 : 0.38);
+        if (n) this.bounce(b, n[0], n[1], s.arch ? 0.12 : s.roll ? 0.04 : s.floor ? 0.18 : 0.38);
       }
       const g = T.gate;
       if ((b.x - g.x1) * g.nx + (b.y - g.y1) * g.ny > 0 && b.vx * g.nx + b.vy * g.ny < 0) {
@@ -143,7 +143,9 @@ export class Sim {
         const s = flipCap(f), n = this.touch(b, s);
         if (!n) continue;
         const rx = n[3] - f.x, ry = n[4] - f.y, w = f.w * (f.side < 0 ? 1 : -1);
-        this.bounce(b, n[0], n[1], f.w ? 0.32 : f.on ? 0.12 : 0.26, -w * ry, w * rx);
+        // a ball that rolls onto a resting flipper stays on it; one that drops on it still bounces
+        const drop = -(b.vx * n[0] + b.vy * n[1]);
+        this.bounce(b, n[0], n[1], f.w ? 0.32 : f.on ? 0.12 : 0.26 * Math.max(0, Math.min(1, (drop - 60) / 90)), -w * ry, w * rx);
       }
       T.lanes.forEach((l, i) => {
         if (Math.abs(b.x - l.x) < l.w / 2 && Math.abs(b.y - l.y) < 6 && this.once("lane" + i, 0.6)) out.push({ t: "lane", i, x: l.x, y: l.y });

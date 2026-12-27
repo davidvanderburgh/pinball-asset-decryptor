@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 SETTING = "getting_started_at_launch"
 BAR_SETTING = "getting_started_in_top_bar"           # absent = shown
 NAMES_SETTING = "top_bar_names"                      # PAD-2287: absent = icons whose names slide out
-SAVER_SETTING = "screensaver"                         # PAD-2541: absent = on
+SAVER_SETTING = "screensaver"                         # PAD-2541: absent = off
 
 
 class GettingStartedMixin:
@@ -64,7 +64,7 @@ class GettingStartedMixin:
                 "video": video if os.path.isfile(video) else "",
                 "poster": poster if os.path.isfile(poster) else ""})
         self.set(bar_names=bool(settings.get(NAMES_SETTING, False)),
-                 screensaver=bool(settings.get(SAVER_SETTING, True)), getting_started={
+                 screensaver=bool(settings.get(SAVER_SETTING, False)), getting_started={
             "open": bool(self._gs_open),
             "at_launch": bool(settings.get(SETTING, False)),
             "in_bar": bool(settings.get(BAR_SETTING, True)),

@@ -18,6 +18,8 @@ const size = (wide) => {
   const e = wide ? 60 : 0;
   return { wide: !!wide, W: W + e, right: 264 + e, mid: 138 + e / 2, laneR: 288 + e, arch: { x: 150 + e / 2, y: TOP_Y, rx: 138 + e / 2, ry: 116 } };
 };
+// where a guide ends so that a ball rolls off it onto the resting flipper: the same height, the same slope
+const onto = (f, r) => [f.x + Math.sin(f.rest) * (f.r - r), f.y - Math.cos(f.rest) * (f.r - r)];
 export const FLIP = { y: 520, dx: 53, len: 43, r: 4.5, rest: 0.49, up: -0.5 };
 export const TABLES = 999999;
 
@@ -63,13 +65,19 @@ function frame(D) {
   }
   const mir = (x, side) => (side < 0 ? x : 2 * MID - x);
   const slings = [], flippers = [], ins = [], sl = MID - 78, sr = MID - 51;    // a sling's back and its low corner
+  const [ex, ey] = onto({ ...FLIP, x: MID - FLIP.dx }, 2), bend = ey - (ex - 35) * Math.tan(FLIP.rest);
   for (const side of [-1, 1]) {
     const m = (x) => mir(x, side);
-    walls.push(cap(m(35), 424, m(35), 484, 2, { guide: 1 }), cap(m(35), 484, m(MID - FLIP.dx - 3), FLIP.y - 1, 2, { guide: 1 }));
+    walls.push(cap(m(35), 424, m(35), bend - 18, 2, { guide: 1 }));
+    // down the lane and round onto the flipper in one curve
+    for (let i = 0, qx = 35, qy = bend - 18; i < 14; i++) {
+      const u = (i + 1) / 14, v = 1 - u, x = v * v * 35 + 2 * v * u * 35 + u * u * ex, y = v * v * (bend - 18) + 2 * v * u * bend + u * u * ey;
+      walls.push(cap(m(qx), qy, m(x), y, 2, { guide: 1, roll: 1 })); qx = x; qy = y;
+    }
     // a ball running down the side wall is thrown clear of the outlane under it
     walls.push(cap(m(LEFT), 366, m(LEFT + 15), 386, 2, { edge: 1, guide: 1, guard: 1 }));
     walls.push(cap(m(sl), 420, m(sl), 464, 2.5, { sling: 1 }), cap(m(sl), 464, m(sr), 483, 2.5, { sling: 1 }));
-    if (D.wide) { walls.push(cap(m(63), 428, m(63), 464, 2, { guide: 1 })); ins.push({ x: m(49), w: 26 }, { x: m(76.5), w: 27 }); } else ins.push({ x: m(47.5), w: 25 });
+    if (D.wide) { walls.push(cap(m(63), 414, m(63), 448, 2, { guide: 1 })); ins.push({ x: m(49), w: 26 }, { x: m(76.5), w: 27 }); } else ins.push({ x: m(47.5), w: 25 });
     const f = cap(m(sl), 420, m(sr), 483, 2.5), l = Math.hypot(27, 63);
     slings.push({ ...f, side, nx: -side * 63 / l, ny: -27 / l, x: m(sl + 9), y: 456 });
     flippers.push({ side, x: m(MID - FLIP.dx), y: FLIP.y, len: FLIP.len, r: FLIP.r, rest: FLIP.rest, up: FLIP.up });
@@ -147,7 +155,7 @@ function draw(seed, r, wide, more) {
   for (let i = 0; i < more; i++) tries(20, () => {
     const s = i ? -side0 : side0, m = (x) => (s < 0 ? x : 2 * MID - x), y = span(244, 316), x = LEFT + 18, len = 38;
     const f = { side: s, x: m(x), y, len, r: 4.2, rest: FLIP.rest, up: FLIP.up, upper: 1 };
-    const slope = cap(m(LEFT), y - 17, m(x), y - 3, 2, { edge: 1, guide: 1 });
+    const [ex, ey] = onto({ ...f, x }, 2), slope = cap(m(LEFT), ey - (ex - LEFT) * Math.tan(f.rest), m(ex), ey, 2, { edge: 1, guide: 1, roll: 1 });
     const swing = [f.rest, 0, f.up].map((a) => cap(f.x, y, m(x + Math.cos(a) * len), y + Math.sin(a) * len, f.r));
     if (!put([...swing, slope], (o) => o.edge)) return false;
     T.walls.push(slope); T.flippers.push(f);

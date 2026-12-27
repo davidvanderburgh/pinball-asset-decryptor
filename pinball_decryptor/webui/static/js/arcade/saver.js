@@ -1,5 +1,5 @@
 // The screensaver (PAD-2541): a made-up table playing itself over the whole app once nobody has touched it for ten
-// minutes. Any key, click, wheel or real mouse move brings the app back, and that press does nothing else.
+// minutes, for those who turned it on. Any key, click, wheel or real mouse move brings the app back, and that press does nothing else.
 import { state } from "../core/store.js";
 import { menuOpen } from "../core/ui.js";
 import { OVERLAYS, wantsStill } from "../core/motion.js";
@@ -16,7 +16,7 @@ const page = () => ({
   playing: [...document.querySelectorAll("video, audio")].some((m) => !m.paused && !m.ended),
   still: wantsStill(navigator, location.search) || matchMedia("(prefers-reduced-motion: reduce)").matches,
 });
-const allowed = () => (state.shellx || {}).screensaver !== false;
+const allowed = () => (state.shellx || {}).screensaver === true;
 
 let last = 0, timer = 0, shown = null;
 

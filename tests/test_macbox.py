@@ -133,5 +133,5 @@ def test_the_mac_app_carries_the_box():
               "padvm", "proc_modes", "spike2_emu", "replay"):
         assert '"$ROOT_DIR/tools/%s:tools/%s"' % (d, d) in build, d
         assert os.path.isdir(os.path.join(root, "tools", d)), d
-    for f in ("rigboard.sh", "blkwatch_core.py"):
+    for f in ("rigboard.sh", "blkwatch_core.py", "modebot_core.py"):
         assert '"$ROOT_DIR/tools/%s:tools"' % f in build, f

@@ -544,5 +544,6 @@ def test_only_a_shots_own_blocks_show_that_it_counted():
 
 def test_which_makers_it_is_offered_for():
     from types import SimpleNamespace as N
-    assert MB.offered(N(key="stern", _era="spike2")) and not MB.offered(N(key="stern", _era="spike3"))
-    assert not MB.offered(N(key="jjp")) and not MB.offered(None)
+    assert MB.offered(N(key="stern", _era="spike2")) and MB.offered(N(key="stern", _era="spike3"))
+    assert all(MB.offered(N(key=k)) for k in ("jjp", "spooky", "bof", "pb", "ap", "dp"))      # PAD-2579
+    assert not MB.offered(N(key="williams")) and not MB.offered(None)

@@ -159,6 +159,7 @@ chown "$SPP_USER": "$SPP_RIG/rig.log"     # spprun.py writes it too
 # --bridge: a Visual Pinball table's files in the rig folder (PAD-954,
 # tools/spike2_emu/vpx/spkbridge.py), as on the Warden board.
 # On a replay (PAD-2376) the board keeps the game's time.
+. "$SPP_TOOLS/../../replay/clock.sh"
 rm -f "$SPP_RIG/padspeed"
 PATH=$SPP_PY3/bin:$PATH PAD_SLOT=$SPP_SLOT bash "$SPP_PROC/hw.sh" --yaml "$SPP_RIG/game/$DIR/$YAML" \
     $([ "${PAD_REPLAY_CLOCK:-0}" = 1 ] && echo "--clock-block $SPP_RIG/padspeed") \
@@ -210,7 +211,6 @@ mkdir -p /game     # the mount point only; nothing is ever written to it
 # Detached whole (setsid -f, stdin closed): a child of the wsl.exe that
 # started this dies with it (tools/bof_emu learned it).
 # shellcheck disable=SC2086
-. "$SPP_TOOLS/../../replay/clock.sh"       # PAD-2376: a replay's own clock
 replay_clock "$SPP_RIG" "python2.7|${UNITY:-python2.7}"
 NETNS=--net; [ -z "${PAD_BOX:-}" ] || NETNS=     # its container has one already (PAD-2523)
 setsid -f unshare $NETNS --mount --propagation private \

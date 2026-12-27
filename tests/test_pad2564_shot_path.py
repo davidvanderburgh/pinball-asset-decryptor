@@ -58,7 +58,7 @@ def test_every_spike2_title_that_places_its_shots_has_its_flippers():
             continue
         if not os.path.exists(os.path.join(ROUTES, game + ".json")):
             assert p.arch == "a64", "%s places its shots and has no route file" % game        # the Spike 3 titles
-            assert f["aim"] == {}
+            assert {"left", "right"} <= set(f["aim"]["flippers"]), game        # PAD-2574: core/shot_places.py
             continue
         aim = f["aim"]
         assert {"left", "right"} <= set(aim["flippers"]), game

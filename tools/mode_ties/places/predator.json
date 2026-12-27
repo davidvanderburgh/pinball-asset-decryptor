@@ -1,0 +1,16 @@
+{
+ "from": "set by hand from the last lights of its inlane guides",
+ "size": [300, 600],
+ "flippers": {
+  "left": {
+   "pivot": [83.0, 371.0],
+   "tip": [100.6, 382.4],
+   "up": [102.3, 362.8]
+  },
+  "right": {
+   "pivot": [149.0, 371.0],
+   "tip": [131.4, 382.4],
+   "up": [129.7, 362.8]
+  }
+ }
+}

@@ -422,6 +422,7 @@ CORE_ROWS = [
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
     ("Mode boards", _mode_boards),
+    ("Shots light up on the playfield", _core("shot_places")),     # PAD-2564 Spike 2, PAD-2574 Spike 3, JJP, PB, Spooky, BoF
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2, PAD-2529 the others
     ("Room on the card checked before a build starts",             # PAD-176, PAD-2380, PAD-2515
      lambda mfr: _on(mfr, "spike2", "spike3", "spike1")),
@@ -464,7 +465,7 @@ CORE_ROWS = [
     ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
-    ("Themes by date", _core("theme_dates")),            # PAD-2550 Stern Spike 2 and Spike 3
+    ("Themes by date", _core("theme_dates")),            # PAD-2550 Stern Spike 2 and Spike 3, PAD-2577 the makers with a mode runtime
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3, PAD-2488 the mode-file makers, PAD-2545 Spike 1, CGC, Pedretti
     ("Play times and a PIN", _core("play_times")),     # PAD-2470 Stern Spike 2 and Spike 3
     ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first
@@ -736,10 +737,13 @@ CANT = [
     ("Random clips", {"Pedretti"},
      "a mode on Funhouse 2.0 has no way to start one of the game's clips, and Tales of the Arabian Nights has no "
      "clips"),
+    ("Themes by date", {"Pedretti"},
+     "a theme needs a second set of the game's files. An update to Tales of the Arabian Nights has no place for one, "
+     "and on Funhouse 2.0 our code can't choose which files the game opens"),
     ("Fan out", {"JJP", "PB", "Pedretti", "DP"}, "there is no layout file to take apart, so these have no Scenes tab"),
     ("Build for a bigger SD card", {"AP", "BoF", "DP", "JJP", "PB", "Pedretti"}, _NO_CARD),
 ] + [
-    (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Share reel", "Video quality report",
+    (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Themes by date", "Share reel", "Video quality report",
                                 "Video source search", "Random clips", "Use part of a clip", "Bring a picture to life", "Draft from a movie",
                                 "Full frame clips", "Best size for every clip",
                                 "Clips sized as the game shows them", "Fan out")

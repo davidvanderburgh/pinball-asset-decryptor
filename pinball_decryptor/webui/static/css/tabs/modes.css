@@ -474,6 +474,7 @@ html.bp-860 .bk-palette { flex-direction: row; flex-wrap: wrap; border-right: 0;
 html.light .pf-art { filter: none; opacity: .45; }
 .pf-outline { fill: none; stroke: var(--line-2); stroke-width: 3; }
 .pf-ins { fill: rgba(170,180,195,.45); stroke: rgba(225,232,242,.8); stroke-width: 1.2; cursor: pointer; color: transparent; }
+.pf-ins.sw:not(.lit) { fill: rgba(170,180,195,.08); stroke-dasharray: 2.5 2; }
 .pf-ins:hover { stroke: #fff; stroke-width: 2; }
 .pf-ins.lit { stroke: rgba(0,0,0,.45); filter: drop-shadow(0 0 4px currentColor); }
 .pf-ins.sel { stroke: #fff; stroke-width: 2.6; }

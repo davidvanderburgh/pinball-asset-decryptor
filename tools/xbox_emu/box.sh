@@ -76,6 +76,8 @@ box_path() {
         "$T"/*) IN=$BOX/pad/tools/${1#"$T"/} ;;
         /mnt/*) [ -e "$1" ] || return 0
             local d; d=$(mktemp -d "$BOX/in/XXXXXX") && chmod 755 "$d" && cp -r "$1" "$d/" || return 0
+            # Try it's run id lies beside the Big Lebowski's modes, not in them (its run_game.sh looks there too)
+            [ "$(basename "$1")" != modes ] || [ ! -f "$1/../watch.id" ] || cp "$1/../watch.id" "$d/"
             chmod -R a+rX "$d"; IN=$d/$(basename "$1") ;;
     esac
 }

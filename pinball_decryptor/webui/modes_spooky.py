@@ -28,6 +28,7 @@ from ..core import block_watch as BW   # PAD-2392
 from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
+from ..core import shot_places as SP
 from ..plugins.spooky import custom_modes as SM
 from ..plugins import mode_sounds as MSND, title_store
 from . import modes_maker_views as MV
@@ -164,6 +165,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         choices = SM.blocks_names(port, folder)
         choices["settings"] = SM.setting_ids(SM.read_mode(self._spk_label, self._spk_file))   # PAD-2367
         choices["playfield_rpc"] = "modes.spk_blocks_playfield"   # PAD-2041
+        choices["field_shots"] = SP.placed(port, SM.read_title(self._spk_label).get("shot_lamp", ""))   # PAD-2574
         choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(SM.list_modes(self._spk_label), lambda m: m["name"])
                             if m["file"] != self._spk_file]                  # PAD-2240: Start / End another mode
         marks = []
@@ -335,14 +337,12 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
 
     @rpc
     def spk_blocks_playfield(self):
-        """PAD-2041: the Playfield page's field: a plain outline, its shots picked from the list beside it. PAD-2369:
-        with the lamps at their places, where the game's files have them (the port's ``lamp_xy``)."""
+        """PAD-2041: the Playfield page's field. PAD-2574: the shots at their switches, where PAD has their places."""
         label = getattr(self, "_spk_label", "")
-        xy = ((SM.load_port(label) or {}) if label else {}).get("lamp_xy") or {}
-        if xy:
-            return MV.lamp_playfield(xy, "The game's lamps where they sit on the playfield, read from the game itself. "
-                                     "Pick shots from the list.")
-        return MV.plain_playfield("Spooky ports have no lamp or switch places, so pick its shots from the list.")
+        # parity: only Halloween's and Ultraman's manual shows where the switches are. The other Spooky games have no
+        # places anywhere, in their files or in PAD's.
+        return MV.shot_playfield(SM.load_port(label) if label else None, SM.read_title(label).get("shot_lamp", "") if label else "",
+                                 "PAD doesn't know where this game's lights and switches sit, so pick its shots from the list.")
 
     @rpc
     def spk_blocks_save(self, fn, program):
@@ -569,7 +569,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         watch = BW.Watched() if WATCHES else None      # PAD-2392: its blocks light up as they run
         pad = SM.stage_try(label, self._spk_try_base(), stock, watch=watch)
         if watch is not None and not SM.is_pinheck(label):
-            watch.mark(pad)
+            watch.mark(pad, self._bot_fast)
         emu = self.window.service("emulate_spooky")
         if emu is None or not hasattr(emu, "launch_file"):
             raise ValueError("the Emulate tab is not in this app")

@@ -1749,6 +1749,7 @@ func _start(m: Dictionary) -> void:
 	m["left"] = float(m["seconds"])
 	_online(m, 0, -1)      # PAD-2137: online start
 	plog("%s: STARTED (%s)" % [m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends"])
+	bot_log(m, "START (%d s)" % m["seconds"])
 	_sound(m, "sound_start")
 	m["started_at"] = now_ms() / 1000.0
 	m["run_player"] = int(_Game.current_player_index)      # PAD-2293
@@ -1851,6 +1852,7 @@ func _stop(m: Dictionary, why: String) -> void:
 	if why != "":
 		plog("%s: ended (%s), %d shot(s), total %d" % [m["name"], why, m["made"], m["total"]])
 		_sound(m, "sound_end")
+	bot_log(m, "END (%s): %d shots, total %d" % [why if why != "" else "completed", m["made"], m["total"]])
 	if m["blocks"] != null and blocks != null:      # PAD-2039: its end blocks, then what it took goes back
 		blocks.ended(m, why)
 		_b_release(m)
@@ -1899,7 +1901,59 @@ func _voice_poll() -> void:
 	voice_last = [vp.stream, pos]
 
 
+# ------------------------------------------------------------ PAD-2579: the Modes tab's bot
+# In a run Try it watches (PAD_BLK_DIR, only ever set by the emulator) the folder of the watch files has two things more:
+# mode.log, each start, end and refusal as Spike 2's runtime writes them, and the bot's triggers <key>.start / <key>.stop.
+var bot_dir := OS.get_environment("PAD_BLK_DIR")
+var bot_at := 0
+var bot_game := -1
+
+
+func bot_log(m, text: String) -> void:
+	if bot_dir == "":
+		return
+	if m != null and (m.get("blocks") == null or not (m["blocks"] is Dictionary) or m["blocks"].get("watch") == null):
+		return
+	var title: String = "mode" if m == null else m["blocks"]["watch"]["key"]
+	var path := bot_dir.path_join("mode.log")
+	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
+	if f != null:
+		f.seek_end()
+		f.store_string("%d [%s] %s\n" % [now_ms(), title, text])
+
+
+func bot_tick() -> void:
+	var t := Time.get_ticks_msec()
+	if t - bot_at < 100:
+		return
+	bot_at = t
+	var on := 1 if game_on else 0
+	if on != bot_game:
+		bot_log(null, "game: in_game %d -> %d" % [maxi(0, bot_game), on])
+		bot_game = on
+	if blocks == null:
+		return
+	for m in blocks.watched:
+		var p: String = bot_dir.path_join(m["blocks"]["watch"]["key"])
+		if FileAccess.file_exists(p + ".stop"):
+			DirAccess.remove_absolute(p + ".stop")
+			_stop(m, "trigger file")
+		if FileAccess.file_exists(p + ".start"):
+			DirAccess.remove_absolute(p + ".start")
+			var other := _game_mode(m)
+			if m["running"]:
+				bot_log(m, "not started: it is running")
+			elif not playing() or video != null:
+				bot_log(m, "not started: no ball is in play")
+			elif other != "":
+				bot_log(m, "not started: the game's %s is running" % other)
+			else:
+				_start(m)
+
+
 func _process(delta: float) -> void:
+	if bot_dir != "":
+		bot_tick()
 	if beat_path != "":
 		_beat()             # PAD-2376: on a replay's clock only
 	if bt_on:
@@ -2243,7 +2297,7 @@ func save_levels() -> String:
 		text += "set.%s = %d\n" % [r["id"], r["idx"]]      # PAD-2367
 	text += snd_settings_text()      # PAD-2134
 	if th_rows_on():
-		text += "theme = %d\n" % th      # PAD-2497
+		text += _cal_theme_text()      # PAD-2497
 	text += ac_settings_text()      # PAD-2138
 	if sv_on:
 		text += "saved_progress = %s\n" % SV_KEYS[sv]      # PAD-2133
@@ -7439,6 +7493,10 @@ func _themes_join() -> void:
 		if c[0] == "music":
 			th_music[t] = c[2].to_int()
 			continue
+		if c[0] == "dates":      # PAD-2577
+			if c.size() > 3:
+				cal_dates.append([t, c[2].to_int(), c[3].to_int()])
+			continue
 		var f := dir.path_join("themes").path_join(c[c.size() - 1])
 		if "/" in c[c.size() - 1] or not FileAccess.file_exists(f):
 			plog("themes: %s is missing; left out" % f)
@@ -7461,6 +7519,7 @@ func _themes_join() -> void:
 		got = parse(FileAccess.get_file_as_string(settings_path))
 	var v := str(got.get("theme", "")).strip_edges()
 	th = v.to_int() if v.is_valid_int() and v.to_int() >= 1 and v.to_int() <= th_names.size() else 1
+	_cal_start(got)      # PAD-2577
 	var n := [0, 0]
 	for t in th_pics:
 		n[0] += th_pics[t].size()
@@ -7475,6 +7534,123 @@ func _themes_join() -> void:
 	_th_apply()
 
 
+# PAD-2577: a theme with dates is worn on those days, every year, and the usual look comes back after. The same as
+# tools/jjp_emu/padcalendar.h, which says how it goes (core/theme_dates.py is the reference).
+var cal_dates := []      # [theme, from mmdd, to mmdd], the one worn first first
+var cal_today := 0       # yyyymmdd as the game started, 0: a clock nobody set
+var cal_on := 0          # the theme worn by date, 0 none
+var cal_kept := 1        # the operator's own pick
+var cal_music := 0       # the music mode it was worn with
+var cal_auto := 0        # the music mode a theme set last
+var cal_mkept := 1
+var cal_skip := {}       # theme -> the day its run began, picked over
+var cal_mskip := {}
+
+
+func _cal_in_year(md: int, y: int) -> int:
+	return 228 if md == 229 and (y % 4 != 0 or (y % 100 == 0 and y % 400 != 0)) else md
+
+
+func cal_began(today: int, a: int, b: int) -> int:
+	if today == 0:
+		return 0
+	var y := int(today / 10000.0)
+	var md := today % 10000
+	var f := _cal_in_year(a, y)
+	var t := _cal_in_year(b, y)
+	var at := 0
+	if f <= t:
+		at = y if md >= f and md <= t else 0
+	else:
+		at = y if md >= f else (y - 1 if md <= t else 0)
+	return at * 10000 + _cal_in_year(a, at) if at > 0 else 0
+
+
+func _cal_skips(text: String) -> Dictionary:
+	var out := {}
+	for one in text.split(",", false):
+		var t := one.get_slice(":", 0).to_int()
+		var day := one.get_slice(":", 1).to_int()
+		var live := cal_today == 0
+		for r in cal_dates:
+			if r[0] == t and day > 0 and cal_began(cal_today, r[1], r[2]) == day:
+				live = true
+		if live and t > 0 and day > 0:      # those of dates that are over are let go
+			out[t] = day
+	return out
+
+
+func _cal_over(skip: Dictionary) -> void:
+	for r in cal_dates:
+		var day := cal_began(cal_today, r[1], r[2])
+		if day > 0:
+			skip[r[0]] = day
+
+
+func _cal_text(key: String, skip: Dictionary) -> String:
+	var said := []
+	var at := skip.keys()
+	at.sort()
+	for t in at:
+		said.append("%d:%d" % [t, skip[t]])
+	return "" if said.is_empty() else "%s = %s\n" % [key, ",".join(said)]
+
+
+func _cal_start(got: Dictionary) -> void:
+	cal_kept = th
+	cal_mkept = snd_mode
+	cal_dates = cal_dates.filter(func(r): return r[0] >= 2 and r[0] <= th_names.size())
+	if cal_dates.is_empty():
+		return
+	var d := Time.get_datetime_dict_from_system()
+	cal_today = int(d["year"]) * 10000 + int(d["month"]) * 100 + int(d["day"]) if int(d["year"]) >= QH_YEAR else 0
+	cal_skip = _cal_skips(str(got.get("theme_skip", "")))
+	cal_mskip = _cal_skips(str(got.get("music_skip", "")))
+	if cal_today == 0:
+		plog("themes by date: the machine's clock says %d, so it was never set: no theme is put on by date" % int(d["year"]))
+		return
+	for r in cal_dates:
+		var day := cal_began(cal_today, r[1], r[2])
+		if day == 0:
+			continue
+		if cal_skip.get(r[0], 0) == day:
+			plog("themes by date: today is %d, in theme %d's dates, but the operator has picked since they began" % [cal_today, r[0]])
+			continue
+		cal_on = r[0]
+		th = cal_on
+		plog("themes by date: today is %d: theme %d is worn (the operator's pick, theme %d, is kept)" % [cal_today, th, cal_kept])
+		if th_music.has(th) and snd_rows_on() and th_music[th] <= snd["names"].size() and not cal_mskip.has(th):
+			snd_mode = th_music[th]
+			cal_music = snd_mode
+			cal_auto = snd_mode
+			_snd_apply()
+		return
+	plog("themes by date: today is %d: no theme is put on by date" % cal_today)
+
+
+# what the settings file says: the operator's picks, never what is worn only for its dates
+func _cal_theme_text() -> String:
+	var at := th
+	var skip := cal_skip.duplicate()
+	if cal_on > 0:
+		if at == cal_on:
+			at = cal_kept
+		else:
+			_cal_over(skip)
+	return "theme = %d\n" % at + _cal_text("theme_skip", skip)
+
+
+func _cal_music_text() -> String:
+	var mode := snd_mode
+	var skip := cal_mskip.duplicate()
+	if cal_on > 0 and cal_music > 0 and th == cal_on:
+		if mode == cal_music:
+			mode = cal_mkept
+		else:
+			_cal_over(skip)
+	return "musicmode = %d\n" % mode + _cal_text("music_skip", skip)
+
+
 func th_rows_on() -> bool:
 	return th_names.size() > 1
 
@@ -7485,6 +7661,10 @@ func th_put(t: int) -> void:
 	th = t
 	if th_music.has(t) and snd_rows_on() and th_music[t] <= snd["names"].size():
 		snd_mode = th_music[t]
+		cal_auto = snd_mode
+		_snd_apply()
+	elif cal_on > 0 and snd_rows_on() and snd_mode == cal_auto:      # PAD-2577: the dated theme's music goes with it
+		snd_mode = cal_mkept
 		_snd_apply()
 	_th_apply()
 	for n in get_tree().root.find_children("*", "VideoStreamPlayer", true, false):
@@ -8262,7 +8442,7 @@ func snd_put(row: Array, i: int) -> void:
 func snd_settings_text() -> String:
 	if not snd_rows_on():
 		return ""
-	var text := "musicmode = %d\n" % snd_mode
+	var text := _cal_music_text()      # PAD-2577
 	for m in range(1, snd["names"].size() + 1):
 		text += "mloud%d = %d\n" % [m, snd_loud[m]]
 	return text

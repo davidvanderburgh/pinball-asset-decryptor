@@ -115,8 +115,10 @@ def insert_shots(profile, mask):
 def shot_flippers(game_dir):
     """PAD-2564: where a shot is made from, on the same picture as :func:`insert_places`, out of the title's route
     file (tools/spike2_emu/routes): ``{"flippers": {side: [x, y] of its raised tip}, "low": the y below which no
-    flipper shoots, "from": {route name: side}}``. {} for a title with no such file."""
+    flipper shoots, "from": {route name: side}}``. PAD-2574: a Spike 3 title has no route file (its emulator plays no
+    routes), so its flippers come from core/shot_places.py. {} for a title with neither."""
     from . import mode_project as MP
+    from ...core import shot_places
     rig = os.path.dirname(os.path.dirname(os.path.dirname(MP.PORTS_DIR)))
     try:
         with open(os.path.join(rig, "routes", (game_dir or "-") + ".json"), encoding="utf-8") as f:
@@ -126,7 +128,7 @@ def shot_flippers(game_dir):
         low = min(bats[s]["pivot"][1] for s in ("left", "right")) - 0.13 * data["picture"][1]
         made = {n: r.get("from") for n, r in (data.get("routes") or {}).items()}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {}
+        return shot_places.aim(game_dir)
     return {"flippers": up, "low": round(low, 1), "from": {n: s for n, s in made.items() if s in up}}
 
 

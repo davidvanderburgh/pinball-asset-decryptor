@@ -354,6 +354,7 @@ typedef struct {
     /* its own C++ (PAD-1384): code = <name> -> <name>.so in the mode folder */
     char code[64];
     blk_rt blk; int blk_no;       /* PAD-2392: what a watched build says, and whether it was asked for */
+    char blk_key[48]; int bot_on; /* PAD-2579: its key there, and whether the bot's log says it runs */
     const struct jm_mode *cm;
     int ncl; struct code_lamp *cl;        /* lamps its code lit (MAX_CODE_LAMPS, made at first use) */
     struct strip *st;                     /* its lamp strips (API 7; MAX_STRIPS, made at first use) */
@@ -10056,9 +10057,46 @@ static void code14_lamps_idle(pm_t *m, long t)    /* render thread, under mu */
     }
 }
 
+/* PAD-2579: what each run did, for the bot, and its start and stop files; in a Try it only (blk_rt.h) */
+static void bot_tick(int ig, long t)
+{
+    static long at;
+    char s[200];
+    if (!blk_bot_dir()) return;
+    blk_bot_game(t, ig);
+    int ask = t < at || t - at >= 100;
+    if (ask) at = t;
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        if (!m->blk_key[0]) continue;
+        int on = running(m) != 0;
+        if (on != m->bot_on) {
+            m->bot_on = on;
+            if (on) snprintf(s, sizeof s, "START (%d s)", m->seconds);
+            else snprintf(s, sizeof s, "END (%s): %d shots, total %lld",
+                          m->end_why ? m->end_why : ig ? "time ran out" : "ball end", m->count, (long long)m->total);
+            blk_bot_log(t, m->blk_key, s);
+        }
+        if (!ask) continue;
+        if (blk_bot_asked(m->blk_key, "stop")) {
+            if (on) end_mode(m, "trigger file");
+            m->pending = NULL;                   /* earned by a shot, waiting for a mode of the game's to end */
+        }
+        if (!blk_bot_asked(m->blk_key, "start")) continue;
+        const char *no = on ? "it is running" : !ig || (balls_in_play && balls_in_play() <= 0) ? "no ball is in play" : NULL;
+        for (int j = 0; !no && j < npm; j++)
+            if (j != i && running(&pms[j])) { static char o[120]; snprintf(o, sizeof o, "%s is running", pms[j].blk_key[0] ? pms[j].blk_key : pms[j].name); no = o; }
+        if (!no && game_busy_for(m)) { static char g[120]; snprintf(g, sizeof g, "the game's %s is running", game_busy()); no = g; }
+        if (no) { snprintf(s, sizeof s, "not started: %s", no); blk_bot_log(t, m->blk_key, s); continue; }
+        m->pending = "trigger file"; m->pending_log = 0;
+        lg("\"%s\" start raised: the bot's file", m->name);
+    }
+}
+
 static void code14_frame(int ig)
 {
     long t = now_ms();
+    bot_tick(ig, t);
     ps_tick(t);                                  /* PAD-2133: saved progress written ~2 s after a change */
     int b = ig && balls_in_play ? balls_in_play() : 0;
     for (int i = 0; i < npm; i++) {
@@ -10135,6 +10173,7 @@ JMAPI void jm_blk_open(const char *key, int blocks, int vars, int timers)
     if (!m || m->blk.f || m->blk_no) return;
     m->blk_no = 1;                               /* once, whatever comes of it */
     if (nblk_said >= (int)(sizeof blk_said / sizeof *blk_said) || !blk_rt_open(&m->blk, key, blocks, vars, timers)) return;
+    snprintf(m->blk_key, sizeof m->blk_key, "%s", key);
     blk_said[nblk_said] = m->blk.f;
     __sync_synchronize();
     nblk_said++;
@@ -11429,18 +11468,104 @@ static void th_rows(void)
     snprintf(line, sizeof line, "theme | Theme | %s | %s | " TH_HELP " %s by default.", vals, trim(th_names[0]), trim(th_names[0]));
     cc_declare("", line);
 }
+/* PAD-2577: THEMES BY DATE (padcalendar.h).  Settled as the game starts, before it reads its settings: the day's theme and
+ * its music mode go into the two rows' own files, so the menu shows what is on.  What the operator picked themselves is
+ * in padmodes/theme.dates, beside what the rows were left at:
+ *     <theme row> <their theme> <dates picked over> <music row> <their music mode> <dates picked over>
+ * A row found at another value than that was changed since, and is theirs. */
+static int seed_mkdirs(char *p);
+static void th_adj_path(char *p, size_t n, const char *row)
+{
+    const char *gn = getenv("GAMENAME"), *jd = getenv("JJPEDIR");
+    snprintf(p, n, "%s/%s/vf/adj/pad_%s", jd && *jd ? jd : "/jjpe/gen1", gn ? gn : "", row);
+}
+static int th_adj_read(const char *row)               /* 1 the first value, and with no file yet */
+{
+    char p[800]; th_adj_path(p, sizeof p, row);
+    long long v = 0;
+    FILE *f = fopen(p, "rb");
+    if (f) { if (fread(&v, sizeof v, 1, f) != 1) v = 0; fclose(f); }
+    return v >= 0 && v < 99 ? (int)v + 1 : 1;
+}
+static int th_adj_write(const char *row, int v)
+{
+    char p[800]; th_adj_path(p, sizeof p, row);
+    long long x = v - 1;
+    if (th_adj_read(row) == v) return 1;
+    int fd = seed_mkdirs(p) ? -1 : open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int ok = fd >= 0 && write(fd, &x, sizeof x) == (ssize_t)sizeof x;
+    if (fd >= 0) { fsync(fd); close(fd); }
+    if (!ok) lg("themes by date: FAIL - cannot write %s (%s)", p, strerror(errno));
+    return ok;
+}
+static void th_dates_path(char *p, size_t n)
+{
+    const char *d = getenv("JJP_MODS_PERM");
+    snprintf(p, n, "%s/padmodes/theme.dates", d && *d ? d : "/jjpe/perm");
+}
+static int th_keep(int at, int mode)                  /* the rows are at these two: the operator's own picks, kept */
+{
+    char p[600], tmp[620], a[200], b[200], buf[480];
+    unsigned skip[CAL_THEMES + 1], mskip[CAL_THEMES + 1];
+    int t = cal_keep(&pth_cal, at, skip), m = cal_keep_music(&pth_cal, at, mode, mskip);
+    cal_text(skip, a, sizeof a); cal_text(mskip, b, sizeof b);
+    int n = snprintf(buf, sizeof buf, "%d %d %s %d %d %s\n", at, t, *a ? a : "-", mode, m, *b ? b : "-");
+    th_dates_path(p, sizeof p);
+    snprintf(tmp, sizeof tmp, "%s.new", p);
+    int fd = seed_mkdirs(p) ? -1 : open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int ok = fd >= 0 && write(fd, buf, (size_t)n) == n;
+    if (fd >= 0) { fsync(fd); close(fd); }
+    if (!ok || rename(tmp, p)) { lg("themes by date: FAIL - cannot write %s (%s)", p, strerror(errno)); return 0; }
+    return 1;
+}
+static void th_calendar(void)
+{
+    struct cal *c = &pth_cal;
+    char p[600], a[200] = "", b[200] = "";
+    int row, mrow, t, m, at = th_adj_read("theme"), mode = th_adj_read("musicmode"), kept = 0;
+    if (th_n < 2) return;
+    if (at > th_n) at = 1;
+    if (mode > 1 && mode > ps_nmodes) mode = 1;
+    th_dates_path(p, sizeof p);
+    FILE *f = fopen(p, "r");
+    if (f) {
+        char ln[500] = "";
+        if (fgets(ln, sizeof ln, f))
+            kept = cal_word(cal_num(cal_num(cal_word(cal_num(cal_num(ln, &row), &t), a, sizeof a), &mrow), &m), b, sizeof b) != NULL;
+        fclose(f);
+    }
+    if (!c->n && !kept) return;
+    if (kept) {
+        cal_skips(c, a, c->skip); cal_skips(c, b, c->mskip);
+        if (at == row) at = t >= 1 && t <= th_n ? t : 1;
+        else if (row != t) cal_over(c, c->skip);              /* changed with a dated theme on: a pick */
+        if (mode == mrow) mode = m >= 1 && (m == 1 || m <= ps_nmodes) ? m : 1;
+        else if (mrow != m) cal_over(c, c->mskip);
+    }
+    t = at; m = mode;
+    at = cal_start(c, at, &mode, th_music, ps_nmodes);
+    if (at > th_n || (c->n && !th_keep(at, mode))) { at = t; mode = m; c->on = 0; }      /* nowhere to keep the pick: leave it on */
+    th_adj_write("theme", at);
+    if (ps_nmodes >= 2) th_adj_write("musicmode", mode);
+    if (!c->n) { unlink(p); return; }
+    if (!c->today) lg("themes by date: the machine's clock says %d, so it was never set: no theme is put on by date", c->year);
+    else if (c->on) lg("themes by date: today is %u: %s is worn (the operator's pick, %s, is kept)", c->today, th_names[at - 1], th_names[t - 1]);
+    else lg("themes by date: today is %u: no theme is put on by date; %s is on", c->today, th_names[at - 1]);
+}
 /* A theme picked in the menu brings its music mode with it, once: the operator can still change MUSIC MODE after */
 static void *th_watch(void *arg)
 {
     (void)arg;
-    for (int was = th_now(); ; usleep(200000)) {
-        int t = th_now();
-        if (t == was) continue;
-        was = t;
-        cc_row_t *m = cc_stock_by_key("musicmode");
-        int want = th_music[t];
-        if (want >= 1 && m && m->adj && want <= m->nvals) cc_row_set(m, want - 1);
-        lg("themes: %s picked%s", th_names[t - 1], want && m ? ", with its music mode" : "");
+    for (int was = th_now(), mwas = ps_mode(); ; usleep(200000)) {
+        int t = th_now(), mode = ps_mode();
+        if (t != was) {
+            cc_row_t *m = cc_stock_by_key("musicmode");
+            int want = m && m->adj ? cal_music(&pth_cal, t, mode, th_music, m->nvals) : mode;
+            if (want != mode && cc_row_set(m, want - 1)) mode = want;
+            lg("themes: %s picked%s", th_names[t - 1], th_music[t] && m ? ", with its music mode" : "");
+        }
+        if ((t != was || mode != mwas) && pth_cal.n) th_keep(t, mode);        /* PAD-2577 */
+        was = t; mwas = mode;
     }
     return NULL;
 }
@@ -12300,6 +12425,7 @@ __attribute__((constructor)) static void jjpmodes_init(void)
     gf_load();                         /* PAD-2497: gamefiles.cfg */
     th_load();                         /* PAD-2497: themes.cfg, before the game loads its pictures */
     seed_defaults();                   /* PAD-2140: before the game reads vf/ */
+    th_calendar();                     /* PAD-2577: the day's theme, before the game reads its rows and its pictures */
     factory_snapshot_start();          /* PAD-2140: the emulator keeps a fresh boot's own files */
     read_version_line();
     hook_crashes(0);

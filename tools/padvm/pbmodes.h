@@ -1659,7 +1659,8 @@ static void pm_serve(int i)
 #include "pbsounds.h"
 /* PAD-2497: themes.cfg's Theme row, last on the page. Its number goes to PADVM_DIR/pad_theme, which the screen program
  * reads at each picture and clip it opens (padthemes.h); a theme's music mode goes on as it is picked. */
-static struct { int row, music[9]; } TH = { -1, {0} };
+#include "../jjp_emu/padcalendar.h"          /* PAD-2577: themes by date */
+static struct { int row, music[9]; char over[128], mover[128]; struct cal cal; } TH = { .row = -1 };
 
 static void th_load(void)
 {
@@ -1670,6 +1671,7 @@ static void th_load(void)
     while (fgets(ln, sizeof ln, f)) {
         int t, m;
         ln[strcspn(ln, "\r\n")] = 0;
+        if (cal_line(&TH.cal, ln)) continue;
         if (sscanf(ln, "music\t%d\t%d", &t, &m) == 2 && t >= 1 && t <= 8) TH.music[t] = m;
         if (strncmp(ln, "names\t", 6) || TH.row >= 0) continue;
         char *s = strchr(ln + 6, '\t'), v[1024];
@@ -1682,17 +1684,36 @@ static void th_load(void)
     fclose(f);
 }
 
+/* PAD-2577: pad_settings.cfg read: the theme whose dates hold today goes on, over the operator's saved one */
+static void th_calendar(void)
+{
+    struct cal *c = &TH.cal;
+    if (TH.row < 0) return;
+    int was = MS.r[TH.row].i + 1;
+    if (c->n) cal_clock(c);
+    cal_skips(c, TH.over, c->skip);
+    cal_skips(c, TH.mover, c->mskip);
+    int t = cal_start(c, was, &PS.mode, TH.music, PS.n);
+    if (t <= MS.r[TH.row].n) MS.r[TH.row].i = t - 1;
+    if (!c->n) return;
+    if (!c->today) say("themes by date: the machine's clock says %d, so it was never set: no theme is put on by date", c->year);
+    else if (c->on) say("themes by date: today is %u: theme %d is worn (the operator's pick, theme %d, is kept)", c->today, t, was);
+    else say("themes by date: today is %u: no theme is put on by date%s%s", c->today, *TH.over ? ", the operator picked over " : "", TH.over);
+}
+
 static void th_put(int picked)
 {
     if (TH.row < 0) return;
-    char p[720], tmp[740];
+    char p[720], tmp[740], over[128];
     int t = MS.r[TH.row].i + 1;
+    unsigned skip[CAL_THEMES + 1];
     pm_path(p, sizeof p, "pad_theme");
     snprintf(tmp, sizeof tmp, "%s.tmp", p);
     FILE *f = fopen(tmp, "w");
-    if (f) { fprintf(f, "%d\n", t); fclose(f); }
+    int keep = cal_keep(&TH.cal, t, skip);                        /* PAD-2577: the other program works the dates out too */
+    if (f) { fprintf(f, "%d %s\n", keep, cal_text(skip, over, sizeof over)); fclose(f); }
     if (!f || rename(tmp, p)) say("themes: NOT saved (%s: %s)", p, strerror(errno));
-    if (picked && t <= 8 && TH.music[t] >= 1 && TH.music[t] <= PS.n) PS.mode = TH.music[t];
+    if (picked && PS.n >= 2) PS.mode = cal_music(&TH.cal, t, PS.mode, TH.music, PS.n);
     say("themes: theme %d \"%s\" of %d on", t, MS.r[TH.row].val[t - 1], MS.r[TH.row].n);
 }
 static int pm_music_mode(void) { return PS.n >= 2 ? PS.mode : 1; }   /* PAD-2492 */
@@ -1914,6 +1935,7 @@ static void pl_load(void)
     if (f) {
         char ln[160], k[40], v[40];
         while (fgets(ln, sizeof ln, f)) {
+            if (sscanf(ln, "theme_skip = %127s", TH.over) == 1 || sscanf(ln, "music_skip = %127s", TH.mover) == 1) continue;   /* PAD-2577 */
             if (ms_load(ln)) { got = 1; continue; }               /* PAD-2367 */
             if (sscanf(ln, " %39[a-z0-9_] = %39s", k, v) != 2) continue;
             int n;
@@ -1940,6 +1962,7 @@ static void pl_load(void)
         }
         fclose(f);
     }
+    th_calendar();                                                /* PAD-2577 */
     int saved = 0;                                                /* PAD-2133: a mode keeping values on the machine */
     for (int i = 0; i < PM.n; i++) if (PM.m[i].b && PM.m[i].b->nsaved) saved = 1;
     if (role == 1 && (saved || PL.sv_on)) {
@@ -1977,8 +2000,12 @@ static void pl_save(void)
     for (int i = 0; i < 4; i++) fprintf(f, "hcap%d = %d\n", i + 1, PL.hc[i]);
     fprintf(f, "difficulty = %s\n", pl_df_key[PL.df]);
     if (PL.co_style) fprintf(f, "coop = %s\n", pl_co_key[PL.co]);    /* PAD-2137 */
+    char over[128];                                               /* PAD-2577: the operator's picks, never what is worn for its dates */
+    unsigned skip[CAL_THEMES + 1];
+    int at = TH.row < 0 ? 1 : MS.r[TH.row].i + 1;
     if (PS.n >= 2) {                                              /* PAD-2134 */
-        fprintf(f, "music_mode = %d\n", PS.mode);
+        fprintf(f, "music_mode = %d\n", cal_keep_music(&TH.cal, at, PS.mode, skip));
+        if (*cal_text(skip, over, sizeof over)) fprintf(f, "music_skip = %s\n", over);
         for (int m = 1; m <= PS.n; m++) fprintf(f, "mloud%d = %d\n", m, PS.loud[m]);
     }
     if (PL.sv_on) fprintf(f, "saved_progress = %s\n", pl_sv_key[PL.sv]);   /* PAD-2133 */
@@ -1988,7 +2015,9 @@ static void pl_save(void)
     if (PR.on) fprintf(f, "practice = %s\nprsave = %d\nprquit = %d\n", PR.en ? "on" : "off", PR.save, PR.quit);
     if (AC.cvd_on) fprintf(f, "colour_blind = %s\n", ac_cvd_key[AC.cvd]);      /* PAD-2138 */
     if (AC.spk_on) fprintf(f, "spoken_scores = %s\n", AC.spk ? "on" : "off");
-    for (int i = 0; i < MS.n; i++) fprintf(f, "set.%s = %d\n", MS.r[i].id, MS.r[i].i);   /* PAD-2367 */
+    int keep = cal_keep(&TH.cal, at, skip);
+    if (*cal_text(skip, over, sizeof over)) fprintf(f, "theme_skip = %s\n", over);
+    for (int i = 0; i < MS.n; i++) fprintf(f, "set.%s = %d\n", MS.r[i].id, i == TH.row ? keep - 1 : MS.r[i].i);   /* PAD-2367 */
     fclose(f);
     if (rename(tmp, PL.path)) say("modes: settings page: NOT saved (%s: %s)", PL.path, strerror(errno));
 }
@@ -2571,6 +2600,11 @@ static void pm_start(int i, const char *why)
         if (m->nall && pw_count(m, up) >= m->all_need) m->all_got[co_side(up) - 1] = 0;   /* PAD-2367: from none again */
     }
     say("modes: %s started (%s)%s", m->title, why, m->inside >= 0 ? ", inside another" : "");
+    if (m->b && m->b->nwatch) {                                   /* PAD-2579 */
+        char w[64];
+        snprintf(w, sizeof w, "START (%d s)", (int)m->seconds);
+        blk_bot_log((long long)(now * 1000), m->b->wkey, w);
+    }
     pbh_update();                                                  /* PAD-2487 */
     px_begin(i);                                                  /* PAD-2367 */
     if (PM.sh) PM.sh->vend_mode = 0;                              /* PAD-2492: the last mode's end clip goes */
@@ -2654,6 +2688,11 @@ static void pm_end(int i, int result, const char *why)
     if (result == 2) pm_snd(m, PM_SND_END);
     if (PM.music_of == i) pm_music_next();
     say("modes: %s over (%s): %d shot%s, %ld points", m->title, why, m->hits, m->hits == 1 ? "" : "s", m->total);
+    if (m->b && m->b->nwatch) {                                   /* PAD-2579 */
+        char w[200];
+        snprintf(w, sizeof w, "END (%s): %d shots, total %ld", why, m->hits, m->total);
+        blk_bot_log((long long)(now * 1000), m->b->wkey, w);
+    }
     feed_board_result(m->name, sizeof m->name, m->run_up, m->total, won, (long)((now - m->run_t0) * 1000.0),   /* PAD-2293 */
                       pl_hc(m->run_up) ? "the player has a handicap" : PL.df_on && !PL.cp_game && PL.df != 2
                       ? "Custom Mode Difficulty is not Medium" : CO.game && CO.players >= 2 ? "it is a co-op game" : NULL);
@@ -3027,6 +3066,38 @@ static void ac_tick(int g, int p, int bu)
     ac_speak_tick(now);
 }
 
+static void pm_bot(int g, int ball)              /* PAD-2579: the bot's start and stop files, in a Try it only */
+{
+    static double at;
+    double now = now_s();
+    long long ms = (long long)(now * 1000);
+    if (!blk_bot_dir() || (now >= at && now - at < 0.1)) return;
+    at = now;
+    blk_bot_game(ms, g);
+    for (int i = 0; i < PM.n; i++) {
+        pm_mode_t *m = &PM.m[i];
+        const char *no = NULL, *busy;
+        char w[160];
+        if (!m->b || !m->b->nwatch) continue;
+        if (blk_bot_asked(m->b->wkey, "stop") && m->on) pm_end(i, 3, "trigger file");
+        if (!blk_bot_asked(m->b->wkey, "start")) continue;
+        busy = pbh_busy(m);
+        if (m->on) no = "it is running";
+        else if (!ball) no = "no ball is in play";
+        else if (busy) { snprintf(w, sizeof w, "the game's %s is running", busy); no = w; }
+        else if (!pm_eligible(i)) {
+            no = "it cannot start now";
+            for (int j = 0; j < PM.n; j++)
+                if (j != i && PM.m[j].on) { snprintf(w, sizeof w, "%s is running", PM.m[j].b && PM.m[j].b->nwatch ? PM.m[j].b->wkey : PM.m[j].title); no = w; break; }
+        }
+        if (no) {
+            char s[200];
+            snprintf(s, sizeof s, "not started: %s", no);
+            blk_bot_log(ms, m->b->wkey, s);
+        } else pm_start(i, "trigger file");
+    }
+}
+
 static void pm_tick(void)
 {
     if (!PM.on || role != 1 || pm_busy) return;
@@ -3052,6 +3123,7 @@ static void pm_tick(void)
     }
     int g = *PM.in_game, t = *PM.in_tilt, bo = *PM.in_bonus, up = *PM.player_up, bu = *PM.ball_up, pf = *PM.valid_playfield;
     pbt_tick(g, t, bo, up, bu, pf, pm_player_score);              /* PAD-2376 */
+    pm_bot(g, g && !t && !bo);                                    /* PAD-2579 */
     pl_tick(g);                                                   /* PAD-2130: the operator's page */
     pq_tick();                                                    /* PAD-2488: quiet hours */
     pl_cp_tick();                                                 /* PAD-2131: before the game start below */

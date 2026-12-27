@@ -327,15 +327,48 @@ def serve(rig, alive=None, wait_s=1800.0):
     return 0
 
 
+def boxed_pid(pidfile, pid, known):
+    """PAD-2579: a game that can save its state runs in a container (xbox_emu/box.sh), and the number in its pid file is
+    the one it has in there. This helper is started before the container is, so it stands outside of it -> the game's
+    number out here; None = there is no container, or this process is in it. *known* keeps the answer."""
+    rig, name = os.path.split(os.path.dirname(os.path.abspath(pidfile)))
+    if not name.startswith("rig"):
+        return None
+    try:
+        outer = int(_pread(os.path.join(rig, "box" + name[3:], "game.pid"), 32))
+        space = os.readlink("/proc/%d/ns/pid" % outer)
+        if space == os.readlink("/proc/self/ns/pid"):
+            return None
+    except (OSError, ValueError):
+        return None
+    if known.get((space, pid)):
+        return known[space, pid]
+    for p in os.listdir("/proc"):
+        try:
+            if not p.isdigit() or os.readlink("/proc/%s/ns/pid" % p) != space:
+                continue
+            with open("/proc/%s/status" % p) as f:
+                inside = next((ln.split()[-1] for ln in f if ln.startswith("NSpid:")), "")
+        except OSError:
+            continue
+        if inside == str(pid):
+            known[space, pid] = int(p)
+            return int(p)
+    raise OSError("the game is not up in its container")
+
+
 def follow(args):
     """The helper of a rig whose game is one process: ``<watch files' folder> <pid file> <the run's id file> <id>``,
     and ``group`` when it is a group of them.
     Live from the moment the game that carries this id is up, until it is gone."""
     dump, pidfile, idfile, run_id = args[:4]
 
+    inner = {}
+
     def pids():
         try:
             pid = int(_pread(pidfile, 32))
+            pid = boxed_pid(pidfile, pid, inner) or pid
             os.kill(pid, 0)
             return [pid]
         except (OSError, ValueError):

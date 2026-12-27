@@ -54,6 +54,7 @@ def offered(mfr):
 
 
 RUN_ID = "watch.id"         # in the folder Try it hands the emulator: which run its helper belongs to
+FAST = "watch.fast"
 
 
 class Watched:
@@ -79,8 +80,14 @@ class Watched:
         self.files[key] = os.path.basename(file)
         return key
 
-    def mark(self, folder):
-        """The run's number into *folder*, which the emulator copies beside its game."""
+    def mark(self, folder, fast=False):
+        """The run's number into *folder*, which the emulator copies beside its game. *fast*: the run's clock can be
+        sped up (the bot's own runs, PAD-2579)."""
+        path = os.path.join(folder, FAST)
+        if fast:
+            open(path, "w").close()
+        elif os.path.exists(path):
+            os.remove(path)
         with open(os.path.join(folder, RUN_ID), "w", encoding="ascii", newline="\n") as f:
             f.write(self.run + "\n")
 

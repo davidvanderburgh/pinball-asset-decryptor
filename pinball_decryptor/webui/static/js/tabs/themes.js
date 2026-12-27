@@ -20,10 +20,11 @@ const INTRO = "Each theme is a version of the game's look: its own pictures, a c
 // PAD-2497: American Pinball, Barrels of Fun, Spooky, Pinball Brothers and Dutch Pinball - picked on our settings page, and it changes there and then
 const INTRO_PAGE = "Each theme is a version of the game's look: its own pictures, its own videos, a color look, and its "
   + "own music. Theme 1 is the project as it is. The player picks a theme on the machine: with no game going, hold both "
-  + "flippers for 5 seconds and change the Theme row. Most of it changes at once.";
+  + "flippers for 5 seconds and change the Theme row. Most of it changes at once. A theme with dates shows by itself on those days, every year.";
 const INTRO_JJP = "Each theme is a version of the game's look: its own pictures, its own videos, a color look, and its "
   + "own music. Theme 1 is the project as it is. The operator picks a theme in the game's menu, under SETTINGS, CUSTOM "
-  + "CODE. Videos and music change at once, pictures at the next power up.";
+  + "CODE. Videos and music change at once, pictures at the next power up. A theme with dates shows by itself on "
+  + "those days, every year.";
 
 const TIPS = {
   dates: "Shows this theme by itself on these days, every year. The machine changes over when the game next starts, and "

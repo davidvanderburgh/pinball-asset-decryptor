@@ -1902,14 +1902,14 @@ HELP_CONTENT = {
          "the theme's music plays. With **As the Music Mode row**, the row decides as it does without themes.\n\n"
          "Make Music modes on the Audio tab first."),
         ("Dates",
-         "Stern Spike 2 and Spike 3 games only. Tick **Show by date** on a theme and pick its first and last day. The machine shows that theme by itself on "
+         "Tick **Show by date** on a theme and pick its first and last day. The machine shows that theme by itself on "
          "those days, every year: Christmas in December, a birthday on the day. After the last day the usual theme "
          "comes back.\n\n"
          "- The machine looks at its clock when the game starts, so the look changes at the next power up.\n"
          "- If two themes have the same day, the one with fewer days shows. A birthday shows in the middle of "
          "Christmas.\n"
          "- If the operator picks another theme during those days, their pick stays until the days are over.\n"
-         "- The clock in the service menu has to be right."),
+         "- The machine's clock has to be right. If it was never set, no theme comes on by date."),
     ],
     "Plugins": [
         ("What it's for", [
@@ -5359,7 +5359,7 @@ PREVIEW_HELP = {
                 "- An edit made while the game runs reaches it within a second; a screen "
                 "turned on or off, a new sound or a new clip reaches it at the next Try it.\n"
                 "- A refusal is shown beside Try it and on the Emulate tab, with the reason.\n"
-                "- **Let a bot play it** (Stern Spike 2, modes made of blocks) plays the mode "
+                "- **Let a bot play it** (modes made of blocks) plays the mode "
                 "many times and says how often it was finished.",
             ]),
             ("Several modes",
@@ -5817,6 +5817,11 @@ WATCH_TIP = (
     "block, and **Resume** carries on.")
 
 
+BOT_HELP = (
+    "**Let a bot play it** plays a mode made of blocks many times in the emulator, faster than normal. It says how "
+    "often the mode was finished, the scores it gave and any shot that never counted.")
+
+
 def _jjp_modes_games():
     """The JJP titles that can run custom modes, read off their port reports now."""
     from ..plugins.jjp import custom_modes as CM
@@ -5917,6 +5922,7 @@ JJP_MODES_HELP = [
         "Emulate tab's own Start button runs the stock game, without your modes. The purple "
         "key is needed, as for any JJP game in the emulator.",
         WATCH_TIP,
+        BOT_HELP,
     ]),
     ("Putting it on the machine", [
         "**Write to USB stick** is the everyday way: it writes a hotfix folder to a "
@@ -6014,6 +6020,7 @@ PB_MODES_HELP = [
         "**Try it** starts the stock update in the Emulate PB tab with your modes in it. Start a game there and "
         "make a mode's start shots.",
         WATCH_TIP,
+        BOT_HELP,
         "**Build** writes a small update with your modes. On Alien, ABBA and Queen, copy it to the top folder "
         "of a USB stick and power the machine up with the stick in. On Predator, put it on the update stick "
         "beside the stock update it follows. The modes play only in the game program of the stock update you "
@@ -6130,6 +6137,7 @@ BOF_MODES_HELP = [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
         "a mode's start shots.",
         WATCH_TIP,
+        BOT_HELP,
         "On Dune and Winchester, the Write tab puts your modes into the update it builds. Install that update "
         "from a USB stick, like any other. To take the modes out again, install the stock update.",
         "On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as "
@@ -6206,6 +6214,7 @@ SPOOKY_MODES_HELP = [
         "**Try it** starts the game in the Emulate tab with your modes in it, from the stock "
         "update, without building anything. Start a game there and make a mode's start shots.",
         WATCH_TIP,
+        BOT_HELP,
         "**Build** writes the stock update again with your modes in it, under the same name "
         "(the machine reads an update by its name). Install it as you would a stock update. "
         "Scooby-Doo restarts once by itself on its first start after the update, to take up the "

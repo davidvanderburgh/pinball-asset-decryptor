@@ -10,7 +10,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/boxlib.sh"
 box_rig() {
     BOX_SLOT=${PAD_SLOT:-0}
-    local s=$BOX_SLOT common="rigboard.sh blkwatch_core.py xbox_emu padvm proc_modes ap_emu/gamekeys.py pbio_emu/pbioaudio.py"
+    local s=$BOX_SLOT common="rigboard.sh blkwatch_core.py modebot_core.py replay xbox_emu padvm proc_modes ap_emu/gamekeys.py pbio_emu/pbioaudio.py"
     R_RIG=$1 R_DIR=$1_emu
     case "$1" in
         bof) R_ROOT=${BOF_ROOT:-/var/tmp/pad_bof} R_NAME="Barrels of Fun"
@@ -27,7 +27,7 @@ box_rig() {
              R_RIGS=$R_ROOT/rig$s R_CACHE=$R_ROOT/cache R_TOOLS="pbio_emu pb_emu/pbswitches.py pb_emu/pbtitles.py jjp_emu/jjpvol.py jjp_emu/jjpslot.py $common" ;;
         dp) R_ROOT=${DP_ROOT:-/var/tmp/pad_dp} R_NAME="Dutch Pinball"
              R_RIGS=$R_ROOT/rig$s R_CACHE=$R_ROOT/cache
-             R_TOOLS="dp_emu $common ../pinball_decryptor/core/video_mode/engine/prebuilt" ;;
+             R_TOOLS="dp_emu $common spooky_emu/modes/proc ../pinball_decryptor/core/video_mode/engine/prebuilt" ;;
         pedretti) R_ROOT=${PED_ROOT:-/var/tmp/pad_pedretti} R_NAME="Pedretti"
              R_RIGS=$R_ROOT/rig$s R_CACHE=$R_ROOT/cache R_TOOLS="pedretti_emu cgc_emu pb_emu/pbswitches.py pb_emu/pbtitles.py $common" ;;
         *) echo "boxrigs.sh: no such rig: $1" >&2; return 2 ;;

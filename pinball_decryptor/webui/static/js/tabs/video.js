@@ -17,6 +17,7 @@ import { openDialog } from "../core/dialogs.js";
 import { LookRow } from "../core/look.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { LookGL } from "./video_gl.js";
+import { ThemeFade } from "../core/themefade.js";
 import { testCol } from "../core/testtick.js";
 import { UnlockBox } from "../core/unlock_box.js";
 import { SharpenRow } from "../core/sharpen.js";
@@ -523,7 +524,41 @@ function Panes({ orig, rep, wipeOn, ...rest }) {
   </div>`;
 }
 
-function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, wipe = false, wfv = null, onPlaying, onShape }) {
+// PAD-2558: what a player really shows now, for a theme's fade: {shown, busy, onTable}.  Its still (or, with none, the
+// clip's first frame) has to be in, and drawn with the colors it goes by.
+function useSeen(vref, { pane, src, mediaKey, lut, steps, glLive }) {
+  const poster = pane.poster || "";
+  const [still, setStill] = useState("");
+  const [clip, setClip] = useState("");
+  const [table, setTable] = useState({ lut: null, gl: false });
+  const img = useRef(null);
+  useEffect(() => {
+    img.current = null;
+    if (!poster) return undefined;
+    const im = img.current = new Image();
+    im.onload = im.onerror = () => setStill(poster);
+    im.src = mediaUrl(poster);
+    return () => { im.onload = im.onerror = null; };
+  }, [poster]);
+  useEffect(() => { if (vref.current) vref.current.still = img.current; });
+  useEffect(() => {
+    const v = vref.current;
+    if (!mediaKey || !v) return undefined;
+    const got = () => setClip(mediaKey);
+    if (v.readyState >= 2) got();
+    v.addEventListener("loadeddata", got);
+    return () => v.removeEventListener("loadeddata", got);
+  }, [mediaKey]);
+  const pic = !pane.path || (pane.proxy_err && !src)
+    || (poster ? still === poster : mediaKey ? clip === mediaKey : !!(pane.facts && pane.poster_note));
+  const colors = !pane.path || !lut || (table.lut === lut && (glLive || !table.gl));
+  const last = useRef("");
+  const ready = !!(pic && colors);
+  if (ready) last.current = [pane.seq, poster, lut || JSON.stringify(steps || [])].join("|");
+  return { shown: last.current, busy: !ready, onTable: (l, gl) => setTable({ lut: l, gl }) };
+}
+
+function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, what = "", wipe = false, wfv = null, onPlaying, onShape }) {
   const vref = useRef(null);
   const [glLive, setGlLive] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -641,6 +676,7 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, 
     if (wipe) wipeFollow();
   };
   const mediaKey = pane.path && src ? pane.seq + ":" + src : "";
+  const seen = useSeen(vref, { pane, src, mediaKey, lut: look && look.offered ? lut : null, steps, glLive });
   return html`<div class=${cx("vid-pane", !wfv && fv.cls)} onMouseMove=${wfv ? undefined : fv.onMouseMove}>
     ${fv.full ? null : head}
     <${LookFilter} id=${fid} steps=${steps} />
@@ -654,8 +690,9 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, 
           onLoadedMetadata=${(e) => onShape(side, e.currentTarget)} onLoadedData=${onReady} onCanPlay=${onReady}></video>`
         : pane.poster ? html`<img src=${mediaUrl(pane.poster)} alt="" onLoad=${(e) => onShape(side, e.currentTarget)} style=${fstyle} />` : null}
       ${look && look.offered && pane.path ? html`<${LookGL} media=${vref} mediaKey=${mediaKey} poster=${pane.poster}
-        lut=${lut} onLive=${setGlLive} />` : null}
+        lut=${lut} onLive=${setGlLive} onTable=${seen.onTable} />` : null}
       ${overlay}
+      <${ThemeFade} shown=${seen.shown} busy=${seen.busy} what=${what} />
     </div>
     ${led ? null : html`<div class="row vid-transport">
       <${Button} size="sm" icon=${playing ? "pause" : "play"} onClick=${toggle}
@@ -752,7 +789,7 @@ function CmpTile({ t, row, cs, offered, active, onPick, stopSeq, loop, canRemove
     if (!v || !src) return;
     if (v.paused) { const p = v.play(); if (p && p.catch) p.catch(() => {}); } else v.pause();
   };
-  const seen = (on) => { setPlaying(on); onState(); };
+  const heard = (on) => { setPlaying(on); onState(); };
 
   let overlay = null;
   if (!pane.path) overlay = html`<div class="hint">${pane.hint || "nothing to show"}</div>`;
@@ -764,6 +801,7 @@ function CmpTile({ t, row, cs, offered, active, onPick, stopSeq, loop, canRemove
   const fid = "vcm-look-" + t.id;
   const fstyle = steps.length && !glLive ? `filter: url(#${fid})` : undefined;
   const mediaKey = pane.path && src ? pane.seq + ":" + src : "";
+  const seen = useSeen(vref, { pane, src, mediaKey, lut: offered ? t.lut : null, steps, glLive });
   const sides = (t.sides || []).map(([value, label]) => ({ value, label }));
   const name = (row && row.name) || t.rel.split("/").pop();
   return html`<div class=${cx("vcm-tile", active && "on", fv.cls)} onMouseMove=${fv.onMouseMove}>
@@ -783,14 +821,15 @@ function CmpTile({ t, row, cs, offered, active, onPick, stopSeq, loop, canRemove
         ...${fv.full ? {} : tip(active ? "The clip the Color profiles bar changes, and the one you hear." : "Click: the Color profiles bar changes this clip's colors, and it is the one you hear.")}>
       ${mediaKey ? html`<video key=${mediaKey} ref=${vref} src=${mediaUrl(src)} style=${fstyle}
           poster=${pane.poster ? mediaUrl(pane.poster) : undefined} preload="auto" playsinline loop=${loop} muted=${!active}
-          onPlay=${() => seen(true)} onPause=${() => seen(false)} onEnded=${() => seen(false)}
+          onPlay=${() => heard(true)} onPause=${() => heard(false)} onEnded=${() => heard(false)}
           onTimeUpdate=${(e) => setPos(e.currentTarget.currentTime)} onSeeked=${(e) => setPos(e.currentTarget.currentTime)}
           onError=${() => { if (!pane.proxy && src) { setFailed(true); asked.current = 0; } }}></video>`
         : pane.poster ? html`<img src=${mediaUrl(pane.poster)} alt="" style=${fstyle} />` : null}
       ${offered && pane.path ? html`<${LookGL} media=${vref} mediaKey=${mediaKey} poster=${pane.poster}
-        lut=${t.lut || null} onLive=${setGlLive} />` : null}
-      ${fv.full ? null : html`<${CmpBadge} row=${row} cs=${cs} />`}
+        lut=${t.lut || null} onLive=${setGlLive} onTable=${seen.onTable} />` : null}
       ${overlay}
+      <${ThemeFade} shown=${seen.shown} busy=${seen.busy} what=${t.rel} />
+      ${fv.full ? null : html`<${CmpBadge} row=${row} cs=${cs} />`}
     </div>
     <div class="row vid-transport">
       <${Button} size="sm" icon=${playing ? "pause" : "play"} onClick=${toggle} disabled=${!src}>${playing ? "Pause" : "Play"}<//>
@@ -1643,7 +1682,7 @@ export default function VideoTab() {
           <${UnlockBox} /></div>
         ${s.sharp && s.sharp.rel === currentRel ? html`<${SharpenRow} ns="video" s=${s.sharp} disabled=${running} />` : null}
         <${Panes} orig=${orig} rep=${rep} wipeOn=${wipeOn} origHead=${origHead} repHead=${repHead} play=${s.play} stopSeq=${s.stop_seq}
-          onEmptyPlay=${emptyPlay} look=${look} onFinished=${s.play_through ? clipFinished : null} />
+          onEmptyPlay=${emptyPlay} look=${look} what=${currentRel || ""} onFinished=${s.play_through ? clipFinished : null} />
       </div>
     </section>
     ${spec ? html`<${SpecDialog} spec=${spec} onClose=${() => setSpec(null)} />` : null}

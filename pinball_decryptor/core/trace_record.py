@@ -49,7 +49,8 @@ TITLE_NAMES = {
     "legends_of_tera": "Looney Tunes", "halloween_78": "Halloween", "texas_chainsaw": "Texas Chainsaw Massacre",
     "scooby_doo": "Scooby-Doo", "rick_and_morty": "Rick and Morty", "alice_cooper": "Alice Cooper's Nightmare Castle",
     "abba": "ABBA", "bonjovi": "Bon Jovi", "winchester": "Winchester Mystery House",
-    "labyrinth": "Jim Henson's Labyrinth", "big_lebowski": "The Big Lebowski", "bbq": "Barry-O's BBQ",
+    "labyrinth": "Jim Henson's Labyrinth", "big_lebowski": "The Big Lebowski", "aaiw": "Alice's Adventures in Wonderland",
+    "bbq": "Barry-O's BBQ",
     "houdini": "Houdini", "legends_of_valhalla": "Legends of Valhalla",
 }
 

@@ -29,6 +29,7 @@ EXAMPLES = os.path.join(HERE, "examples")
 PREBUILT = os.path.join(HERE, "prebuilt")
 HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "dp", "padrules_aaiw.c")
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
+TRACE_H = os.path.join(os.path.dirname(HOST_C), "aaiw_trace.h")
 LABEL, GAME, MAKER = "AAIW", "Alice's Adventures in Wonderland", "Dutch Pinball"
 VERSIONS = ("1.05",)
 #: where a project keeps the machine's own program and start script (plugins/dp/aaiw.py puts them there)
@@ -46,10 +47,16 @@ PLACES = {
     "LAMP0": 0x183c70, "ADD": 0x123a50, "SCORE": 0x59740, "TIMER": 0x1234a0,
     "SAVE_ON": 0x1380d0, "FIRE": 0x1149f0, "COLOUR": 0x121cd0,
     "MODE": 0x122660, "SETTING": 0x11bd80,
+    # the two helpers the rules draw their luck through, and how far up the stack each keeps who called it (PAD-2543)
+    "LUCK_RANGE": 0x12a7a0, "LUCK_RANGE_END": 0x12a8c0, "LUCK_RANGE_RET": 0x13d8,
+    "LUCK_LIST": 0x12a4e0, "LUCK_LIST_END": 0x12a7a0, "LUCK_LIST_RET": 0x1418, "CODE_END": 0x138dc1,
 }
 NLAMPS, NSWITCHES, SET_BALLS = 110, 96, 0x21
 #: coils a mode may fire: the knocker and the shaker.  The rest move a ball, a toy or a bumper
 COILS = {"knocker": (0x183680, "Knocker"), "shaker": (0x183820, "Shaker")}
+#: the coils that send a ball on or stand targets up again, by the P-ROC's own numbers: the recorder notes each time
+#: the game fires one (PAD-2543)
+KICKS = {63: "trough", 56: "auto_launcher", 44: "lock_release", 43: "vuk", 37: "drop_target", 36: "scoop", 35: "saucer"}
 #: mode keys this game's library cannot do
 NOT_HERE = ()
 
@@ -219,7 +226,7 @@ def load_port(label_or_path=LABEL):
 
 
 def runtime_files(port=None):
-    return (CORE_H, HOST_C)
+    return (CORE_H, HOST_C, TRACE_H)
 
 
 def title_h(port=None):
@@ -227,7 +234,8 @@ def title_h(port=None):
     rows = [("SUM", port["code_sum"] + "ull"), *(("%s" % k, "0x%x" % v) for k, v in PLACES.items()),
             ("LAMPS", NLAMPS), ("NSW", NSWITCHES), ("SET_BALLS", "0x%x" % SET_BALLS),
             ("COILS", ", ".join("0x%x" % v[0] for v in COILS.values())),
-            ("FONT", '"/opt/assets/alice/fonts/text.ttf"')]
+            ("KICKS", ", ".join('{%d, "%s"}' % k for k in KICKS.items())),
+            ("FONT", '"/opt/assets/alice/fonts/text.ttf"'), ("VERSION", '"%s"' % VERSIONS[-1])]
     return "/* %s %s: written by mkaaiwmodes.py (PAD-2516) */\n%s\n#define AAIW_SOUNDS \\\n%s\n" % (
         GAME, port["version"], "\n".join("#define AAIW_%s %s" % r for r in rows),
         ", \\\n".join('    "/opt/%s"' % f for f in port["sound_files"]) or '""')
@@ -279,9 +287,10 @@ def has_modes(mode_dir):
     return bool(mode_dir) and os.path.isdir(mode_dir) and any(fn.endswith(".mode") for fn in os.listdir(mode_dir))
 
 
-def data(mode_dir, port):
-    """What the library reads: the modes' data, for a 64-bit program."""
-    modes, problems = check_modes(mode_dir, port)
+def data(mode_dir, port, none=False):
+    """What the library reads: the modes' data, for a 64-bit program. *none*: a folder without modes is fine (a replay's
+    rig, where the library still records the game)."""
+    modes, problems = ([], []) if none and not has_modes(mode_dir) else check_modes(mode_dir, port)
     if problems:
         raise Refused("the modes do not pass the check: " + "; ".join(problems[:6]))
     r = rules()
@@ -299,9 +308,9 @@ def _prebuilt(name):
         raise Refused("this copy of PAD is missing a part of its custom modes (%s). Install PAD again" % name) from None
 
 
-def library(mode_dir, port, lib=None):
+def library(mode_dir, port, lib=None, none=False):
     """The library's bytes with the modes of *mode_dir* at its end."""
-    blob, lib = data(mode_dir, port), lib or _prebuilt(LIB)
+    blob, lib = data(mode_dir, port, none), lib or _prebuilt(LIB)
     at = len(lib) + -len(lib) % 16
     return lib.ljust(at, b"\0") + blob + bytes(-len(blob) % 16) + TAIL.pack(len(lib), 0, len(lib), at, len(blob), MARK)
 
@@ -353,6 +362,7 @@ def main(argv=None):
     e.add_argument("mode_dir")
     e.add_argument("out")
     e.add_argument("--lib", help="another build of the library (a trace one)")
+    e.add_argument("--none", action="store_true", help="a folder without modes is fine")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "port":
@@ -377,7 +387,7 @@ def main(argv=None):
                 with open(a.lib, "rb") as f:
                     lib = f.read()
             with open(a.out, "wb") as f:
-                f.write(library(a.mode_dir, load_port(), lib))
+                f.write(library(a.mode_dir, load_port(), lib, a.none))
     except Refused as ex:
         print("refused: %s" % ex)
         return 2

@@ -217,6 +217,7 @@ This works on every maker's **Emulate** tab, on Windows and Linux. Dutch Pinball
 - **From a Game timeline**, press Save a video to open that game here.
 - This works on Stern Spike 2 and Spike 3, Jersey Jack, Spooky, American Pinball, Barrels of Fun, Dutch Pinball and Pinball Brothers. A Jersey Jack game needs its USB key plugged in.
 - **The machine must have PAD's modes on it**, from this version or newer for American Pinball, Barrels of Fun, Dutch Pinball and Pinball Brothers. They write the games down.
+- **Alice's Adventures in Wonderland puts its games on a USB stick.** Put a stick in the machine before or after a game. Take it out when the screen says GAME RECORDINGS COPIED. On this computer press Pick logs and pick `info.txt` in the stick's `pad_logs` folder.
 - Dutch Pinball videos have no playfield lights yet.
 - On a Mac, Jersey Jack, Spooky, American Pinball, Barrels of Fun, Dutch Pinball and Pinball Brothers games cannot be replayed.
 

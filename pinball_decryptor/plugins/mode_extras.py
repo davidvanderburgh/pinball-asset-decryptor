@@ -14,6 +14,7 @@ import os
 
 from . import mode_clips as MC
 from . import mode_sounds as MS
+from . import mode_themes as MT
 
 CLIPS_NO_TITLE = ("The app cannot tell which game and version this project is, so it cannot give its clips random "
                   "ones. Extract the game again with this version of the app.")
@@ -70,7 +71,7 @@ def game_path(key, label, project=""):
     """rel -> where the game keeps that file (the end of its path on the machine), or ``""`` when it can't be told.
     A Barrels of Fun sound's is read off the extracted *project* (its music is in no list of the title's port), then
     off the port."""
-    by_hash = {}
+    by_hash, pictures = {}, None
     if key == "bof":
         if project:
             from .bof.manufacturer import BOFManufacturer
@@ -82,9 +83,15 @@ def game_path(key, label, project=""):
                     hashlib.md5(("res://" + p).encode("utf-8")).hexdigest()[:6]] = p
 
     def at(rel):
+        nonlocal pictures
         rel = rel.replace("\\", "/")
         if key == "bof" and MS.is_sound(rel):
             return by_hash.get(_bof_name(rel), "")
+        if key == "bof" and "/_EDITABLE ASSETS/" in rel:                # PAD-2497: a picture, by its .import
+            if pictures is None:
+                from .bof.manufacturer import BOFManufacturer
+                pictures = BOFManufacturer().picture_paths(project) if project else {}
+            return pictures.get(rel, "")
         k = ("/" + rel).rfind("/assets/")
         return rel[k:] if k >= 0 else rel
     return at
@@ -147,13 +154,13 @@ def sync(key, label, project, log=None, cancel=None):
     from .stern import clip_variants as CV
     CM = module(key)
     title_buttons.sync(key + "_modes", CM, label, project, log=log)    # PAD-2373
-    clips, sounds = bool(CV.load(project)), MS.any_wanted(project)
+    clips, sounds, themes = bool(CV.load(project)), MS.any_wanted(project), MT.any_wanted(project)
     if not label:
-        if clips or sounds:
-            log("Music modes, sounds and random clips: the app has no custom-mode runtime for this game's version, so "
-                "its sounds and clips play as they are.", "warning")
+        if clips or sounds or themes:
+            log("Themes, music modes, sounds and random clips: the app has no custom-mode runtime for this game's "
+                "version, so its pictures, sounds and clips stay as they are.", "warning")
         return 0
-    folder = CM.title_dir(label, seed=clips or sounds)
+    folder = CM.title_dir(label, seed=clips or sounds or themes)
     at, n = game_path(key, label, project), 0
     try:
         why = clips_refusal(key, label)
@@ -165,4 +172,8 @@ def sync(key, label, project, log=None, cancel=None):
         n += MS.sync(project, folder, log=log, cancel=cancel, can=(lambda rel: no) if no else _where_why(at), at=at)
     except Exception as e:                              # noqa: BLE001 - the rest still goes
         log("Music modes and sounds skipped: %s" % e, "warning")
+    try:
+        n += MT.sync(key, label, project, folder, log=log, cancel=cancel, at=at)
+    except Exception as e:                              # noqa: BLE001 - the rest still goes
+        log("Themes skipped: %s" % e, "warning")
     return n

@@ -2016,7 +2016,7 @@ def build_cfg(mode_dir, port, out_dir, watch=None):
         shutil.copyfile(shows, os.path.join(out_dir, LIGHTS_FILE))
     # PAD-2135: random clips, PAD-2134: music modes and sounds, read beside padmodes.cfg
     # PAD-2138: and the spoken scores' words
-    for n, src in ms().clip_files(mode_dir) + ms().sound_files(mode_dir) + ms().MJ.speak_files(mode_dir):
+    for n, src in ms().clip_files(mode_dir) + ms().theme_files(mode_dir) + ms().sound_files(mode_dir) + ms().MJ.speak_files(mode_dir):
         os.makedirs(os.path.dirname(os.path.join(out_dir, n)), exist_ok=True)
         shutil.copyfile(src, os.path.join(out_dir, n))
     p = os.path.join(out_dir, CFG)

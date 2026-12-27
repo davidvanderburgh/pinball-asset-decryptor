@@ -2134,6 +2134,8 @@ CLIPS_CFG = "clips.cfg"                      # PAD-2135: random clips (padclips.
 CLIPS_DIR = "clips"
 SOUNDS_CFG = "sounds.cfg"                    # PAD-2134: music modes and sounds (padsounds.h), their files in sounds/
 SOUNDS_DIR = "sounds"
+THEMES_CFG = "themes.cfg"                    # PAD-2497: themes (plugins/mode_themes.py), their files in themes/
+THEMES_DIR = "themes"
 SEED_FILE = "pad_defaults.seed"              # PAD-2140: default settings, written by jjpmodes.c on a fresh machine
 
 
@@ -2187,8 +2189,19 @@ def folder_files(mode_dir):
     if os.path.isfile(os.path.join(mode_dir, SOUNDS_CFG)) and os.path.isdir(d):
         out += [(SOUNDS_DIR + "/" + fn, os.path.join(d, fn)) for fn in sorted(os.listdir(d))
                 if os.path.isfile(os.path.join(d, fn))]
+    out += theme_files(mode_dir)
     out += speak_files(mode_dir)                       # PAD-2138: the spoken scores' words
     return out
+
+
+def theme_files(mode_dir):
+    """PAD-2497: ``[(path in the mode folder, file)]`` of the themes, [] with none."""
+    if not os.path.isfile(os.path.join(mode_dir, THEMES_CFG)):
+        return []
+    d = os.path.join(mode_dir, THEMES_DIR)
+    return [(THEMES_CFG, os.path.join(mode_dir, THEMES_CFG))] + [
+        (THEMES_DIR + "/" + fn, os.path.join(d, fn)) for fn in (sorted(os.listdir(d)) if os.path.isdir(d) else ())
+        if os.path.isfile(os.path.join(d, fn))]
 
 
 def speak_files(mode_dir):

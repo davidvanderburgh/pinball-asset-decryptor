@@ -783,15 +783,23 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
     window.addEventListener("pad-reveal", again);
     return () => window.removeEventListener("pad-reveal", again);
   }, []);
+  // (the list's box has no transition: reduced motion gives every element a .01ms one, and a frame of the old height
+  // would stop the scroll at the old end)
+  // ... once: when the row is picked before the list that has it is in, the row is shown as soon as it is there
+  const shownFor = useRef(null);
   useEffect(() => {
-    if (selKey == null || !scroller.current || !rows) return;
+    const was = shownFor.current;
+    if (was && was.selKey === selKey && was.nudge === nudge) return;
+    if (selKey == null) { shownFor.current = null; return; }
+    if (!scroller.current || !rows) return;
     const idx = rows.findIndex((r, i) => rowKey(r, i) === selKey);
-    if (idx < 0) return;
+    if (idx < 0) { shownFor.current = null; return; }
+    shownFor.current = { selKey, nudge };
     const el = scroller.current;
     const y = idx * rowHeight;
     if (y < el.scrollTop) el.scrollTop = y;
     else if (y + rowHeight > el.scrollTop + el.clientHeight - rowHeight) el.scrollTop = y - el.clientHeight + rowHeight * 2;
-  }, [selKey, nudge]);
+  }, [selKey, nudge, rows]);
   // the row last clicked or stepped to: with several rows selected the arrows go on from it
   // (PAD-508: they went back to the top row)
   const atRef = useRef(null);
@@ -829,7 +837,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
           ? html`<button type="button" onClick=${() => onSort(c.sort)}>${c.label}${sort && sort.key === c.sort ? (sort.desc ? " ▼" : " ▲") : ""}</button>`
           : c.label}${resizable && ci < columns.length - 1 ? html`<span class="col-grip" aria-hidden="true" onMouseDown=${(e) => startResize(e, ci)}></span>` : null}</span>`)}
       </div>` : null}
-      ${n === 0 ? (typeof empty === "function" ? empty({ columns, template, rowHeight }) : empty || null) : html`<div ref=${wrap} style=${`height:${n * rowHeight}px;position:relative`}>
+      ${n === 0 ? (typeof empty === "function" ? empty({ columns, template, rowHeight }) : empty || null) : html`<div ref=${wrap} style=${`height:${n * rowHeight}px;position:relative;transition-property:none`}>
         ${slice.map((i) => {
           const r = rows[i];
           const id = rowKey(r, i);

@@ -149,7 +149,8 @@ export function FindBox({ shell, menus, onClose }) {
       if (mine !== asked.current) return;                  // a newer question is out
       const groups = grouped(items, found || [], words, (ns) => t(((shell.tabs || []).find((x) => x.ns === ns) || {}).label || ""));
       setAns({ q, groups, words });
-      if (enter.current) { enter.current = false; go(first(groups)); }
+      const hit = enter.current && first(groups);          // nothing yet: Enter waits for the rest of the project
+      if (hit) { enter.current = false; go(hit); }
     });
   }, [q, rows, items, s.built]);
 
@@ -173,7 +174,7 @@ export function FindBox({ shell, menus, onClose }) {
       const to = Math.abs(step) === 1 ? (i + step + n) % n : Math.max(0, Math.min(n - 1, i + step));
       setSel(idOf(flat[to]));
     } else if (e.key === "Enter") {
-      if (ans.q === q && rows !== null) go(cur); else enter.current = true;
+      if (ans.q === q && rows !== null && cur) go(cur); else enter.current = true;
     } else return;
     e.preventDefault(); e.stopPropagation();
   };

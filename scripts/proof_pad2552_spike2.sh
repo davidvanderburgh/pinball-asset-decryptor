@@ -3,7 +3,9 @@
 # machine's high score list; the phone page is off, the alerts are on. Passes when exactly one notice arrives within 60 s
 # of the machine's report. In the environment: PH_STAGE (scorefeed.cfg posting to 127.0.0.1:<port>, game.port, mode.cfg:
 # a mode that scores billions), PH_OUT, PH_BEST (the owner's score, 1000000), PH_STARTS (how often Start is pressed at
-# the initials: 4 enters them, 14 goes on into the next game, and the machine then never says whose score it was).
+# the initials: 4 enters them, 14 goes on into the next game).
+# The slot keeps its scores: change the award in mode.cfg between runs, or the score equals one already on the list and
+# the machine never says whose it was (the notice then comes with no name, at 50 s at most).
 R=$(cd "$(dirname "$0")/.." && pwd)
 . "$R/tools/spike2_emu/rigjob.sh"
 JOB_OUT=$PH_OUT

@@ -149,8 +149,8 @@ class Sender:
 
 # ------------------------------------------------------------------------------------------------ the scores
 SETTLE = 4                                                  # one game's posts come within a second or two of each other
-#: a notice is on the phone within a minute, so slower initials are not waited for. They never come when Start is pressed
-#: on into the next game (seen on Godzilla LE 1.17)
+#: a notice is on the phone within a minute, so slower initials are not waited for. A machine sends none for a score equal
+#: to one already on its list (seen on Godzilla LE 1.17)
 MOST_WAIT = 50
 REPEATS = 600                                               # a machine that got no answer posts the same game again
 COUNTED = (None, "", "standard", "competition", "tournament", "head_to_head")

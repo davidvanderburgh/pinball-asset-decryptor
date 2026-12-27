@@ -66,6 +66,34 @@ def program(name, last, a, b, c):
         shot(c, when(last, score(5000), {"op": "end_mode", "won": True}))]}
 
 
+def switches(label):
+    found = glob.glob(os.path.join(R.REPO, "tools", "*", "**", "ports", label + ".json"), recursive=True)
+    port = json.load(open(found[0], encoding="utf-8")) if found else {}
+    return list(port.get("switch_ids") or port.get("switches") or [])
+
+
+def pick(names):
+    picks = [n for n in arg("--shots").split(",") if n]
+    for pat in LIKELY:
+        picks += [n for n in names if n not in picks and re.fullmatch(pat, n, re.I)]
+    return picks[:3]
+
+
+def write_modes(M, maker, label, folder, a, b, c):
+    for f in glob.glob(os.path.join(folder, "*.mode")):
+        os.remove(f)
+    progs = {"a": program("CAN DO", 2, a, b, a), "b": program("CANNOT", 3, a, b, c)}
+    for key, prog in progs.items():
+        stem, code = "bot_" + key, ("code = bot_%s\n" % key if maker == "jjp" else "")
+        text = "name = %s\ntitle = %s\nseconds = 60\npoints = 0\n%s" % (prog["name"], prog["name"], code)
+        with open(os.path.join(folder, stem + ".mode"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        with open(os.path.join(folder, stem + ".blocks.json"), "w", encoding="utf-8") as f:
+            json.dump(prog, f)
+        if maker == "jjp":                                  # saved as its editor does: with the C++ its blocks make
+            M.save_blocks(label, stem + ".mode", prog)
+
+
 def main():
     if len(sys.argv) < 3 or sys.argv[1] not in R.GAMES:
         sys.exit(__doc__)
@@ -112,12 +140,8 @@ def main():
                            stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
         return ((r.stdout or "") + (r.stderr or "")).strip()
 
-    found = glob.glob(os.path.join(R.REPO, "tools", "*", "**", "ports", label + ".json"), recursive=True)
-    port = json.load(open(found[0], encoding="utf-8")) if found else {}
-    names = list(port.get("switch_ids") or port.get("switches") or [])
-    picks = [n for n in arg("--shots").split(",") if n]
-    for pat in LIKELY:
-        picks += [n for n in names if n not in picks and re.fullmatch(pat, n, re.I)]
+    names = switches(label)
+    picks = pick(names)
     if len(picks) < 3:
         print("name three with --shots:", names)
         return 2
@@ -125,18 +149,7 @@ def main():
     say("shots:", a, b, c, "of", len(names))
     folder = M.title_dir(label) if maker == "jjp" else M.title_dir(label, seed=False)
     os.makedirs(folder, exist_ok=True)
-    for f in glob.glob(os.path.join(folder, "*.mode")):
-        os.remove(f)
-    progs = {"a": program("CAN DO", 2, a, b, a), "b": program("CANNOT", 3, a, b, c)}
-    for key, prog in progs.items():
-        stem, code = "bot_" + key, ("code = bot_%s\n" % key if maker == "jjp" else "")
-        text = "name = %s\ntitle = %s\nseconds = 60\npoints = 0\n%s" % (prog["name"], prog["name"], code)
-        with open(os.path.join(folder, stem + ".mode"), "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        with open(os.path.join(folder, stem + ".blocks.json"), "w", encoding="utf-8") as f:
-            json.dump(prog, f)
-        if maker == "jjp":                                  # saved as its editor does: with the C++ its blocks make
-            M.save_blocks(label, stem + ".mode", prog)
+    write_modes(M, maker, label, folder, a, b, c)
 
     settings, launcher = os.path.join(scratch, "settings.json"), os.path.join(scratch, "launch.py")
     with open(launcher, "w", encoding="utf-8") as f:
@@ -174,6 +187,9 @@ def main():
                 say(*now)
                 last = now
             if bot.get("state") in ("done", "failed", "stopped"):
+                if bot["state"] == "failed":
+                    say("emulator:", str({k: v for k, v in e.items() if isinstance(v, (str, bool)) and v and not k.endswith(("_tip", "_help", "help"))})[-900:],
+                        str(s.get("log") or "")[-600:])
                 break
             time.sleep(1)
         with open(os.path.join(out, key + ".json"), "w", encoding="utf-8") as f:

@@ -104,6 +104,8 @@ class Sock:
 class Ap:
     """American Pinball: apctl.py's FIFO; the balls are told by the switches its board makes."""
 
+    BOOT_S = 120.0
+
     def __init__(self, rig):
         sys.path.append(os.path.join(TOOLS, "ap_emu"))
         import apctl
@@ -111,8 +113,23 @@ class Ap:
         self.c.rig = rig
         if not self.c.up():
             raise OSError("no game")
-        self.trough = {n for name, n in switch_table(rig).items() if re.fullmatch(r"trough_?\d+", name, re.I)}
-        self.total = 0
+        self.trough, self.total = set(), 0
+        until = time.monotonic() + self.BOOT_S      # its input is open long before the game writes its switches
+        while not self._booted() and time.monotonic() < until:
+            if not self.c.up():
+                raise OSError("no game")
+            time.sleep(0.25)
+
+    def _booted(self):
+        """Has this game (not one before it) told its switches, with balls in its trough?"""
+        try:
+            at = [os.path.getmtime(os.path.join(self.c.rig, f)) for f in ("game.pid", "switches.json", "active")]
+        except OSError:
+            return False
+        if min(at[1:]) < at[0]:
+            return False
+        self.trough = {n for name, n in switch_table(self.c.rig).items() if re.fullmatch(r"trough_?\d+", name, re.I)}
+        return bool(self.c.active() & self.trough)
 
     def _ask(self, *words):
         if not self.c.run([str(w) for w in words]).get("ok"):

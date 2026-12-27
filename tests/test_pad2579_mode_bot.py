@@ -154,3 +154,62 @@ def test_each_maker_has_its_helper():
         with open(os.path.join(ROOT, "tools", *folder.split("/"), "modebot.sh"), "rb") as f:
             text = f.read()
         assert b"\r" not in text and b"boardbot.py" in text, folder
+
+
+def test_a_start_with_no_ball_waits_for_the_next_one():
+    hands = N(ball="rest", logs=[], told=[], waits=[])
+    hands.tell = hands.told.append
+    hands.wait = lambda *_a: None
+
+    def until(ok, _s, _why):
+        if hands.told and hands.told[-1].startswith("start") and not hands.logs and hands.ball == "rest":
+            hands.logs.append("no" if len(hands.told) == 1 else "yes")
+        elif hands.ball == "rest" and not ok():
+            hands.waits.append(1)
+    hands.until = until
+    pl = MR.Player.__new__(MR.Player)
+    pl.h, pl.slug, pl.others = hands, "m", {}
+    pl.live, pl.tell, pl._hits, pl._on_flipper = (lambda: {}), (lambda *_a: None), (lambda: {"a": 1}), (lambda _n: None)
+    pl._peek = lambda _re: bool(hands.logs)
+
+    def log(rx):
+        if rx is MR.START_RE:
+            return (5.0, None) if hands.logs == ["yes"] else None
+        return (5.0, re.match("(.*)", "no ball is in play"))
+    pl._log = log
+    assert pl._start(1) == (5.0, {"a": 1})
+    assert hands.told == ["start m", "start m"] and hands.waits == [1]
+
+
+@pytest.mark.parametrize("space,want", [("pid:[7]", 910), ("pid:[1]", None)])
+def test_a_boxed_games_number_is_found_from_outside(tmp_path, monkeypatch, space, want):
+    import blkwatch_core as W
+    (tmp_path / "rig3").mkdir()
+    (tmp_path / "box3").mkdir()
+    (tmp_path / "box3" / "game.pid").write_text("900\n")
+    spaces = {"900": space, "910": space, "self": "pid:[1]", "44": "pid:[1]"}
+    inside = {"900": "1", "910": "44", "44": "44"}
+    monkeypatch.setattr(W, "_pread", lambda p, _n: open(p, "rb").read())    # Windows has no os.pread
+    monkeypatch.setattr(W.os, "readlink", lambda p: spaces[p.split("/")[2]], raising=False)
+    real_list = os.listdir
+    monkeypatch.setattr(W.os, "listdir", lambda p: ["44", "900", "910", "x"] if p == "/proc" else real_list(p))
+    import builtins
+    import io
+    real = builtins.open
+
+    def fake(p, *a, **k):
+        if str(p).startswith("/proc/"):
+            n = str(p).split("/")[2]
+            return io.StringIO("Name:\tgame\nNSpid:\t%s\t%s\n" % (n, inside[n]))
+        return real(p, *a, **k)
+    monkeypatch.setattr(builtins, "open", fake)
+    known = {}
+    assert W.boxed_pid(str(tmp_path / "rig3" / "game.pid"), 44, known) == want
+    assert known == ({(space, 44): 910} if want else {})
+
+
+def test_spike_3_gets_past_guided_setup_before_the_coins():
+    with open(os.path.join(ROOT, "tools", "spike3_emu", "modebot.py"), encoding="utf-8") as f:
+        text = f.read()
+    body = text.split("def start_game(self):", 1)[1]
+    assert body.index("self._past_guided()") < body.index("LEFT COIN")

@@ -18,10 +18,12 @@ sys.path.append(os.path.join(os.path.dirname(HERE), "spike2_emu"))
 
 import modebot_core as C  # noqa: E402
 import s3balls  # noqa: E402
+import s3keys  # noqa: E402
 import s3press  # noqa: E402
 import s3speed  # noqa: E402
 import shotmap  # noqa: E402
 
+GUIDED_S = 24                   # real seconds: Guided Setup's Save & Exit, pressed and gone
 COINS = 4
 COIN_GAP_S = 1.0
 #: a title that waits for a choice before it serves the ball
@@ -44,7 +46,7 @@ class Rig(C.Rig):
         self.clock = s3speed.GameClock(self.block.speed)
         self.dump = os.path.join(self.dir, "dump")
         self.dump = self.dump if os.path.isdir(self.dump) else self.dir
-        self.triggers = os.path.join(self.dir, "connectivity.up", "dump")
+        self.mode_dir = os.path.join(self.dir, "connectivity.up", "dump")
         self.total = len(self.where["trough"])
         self.asked = 0
 
@@ -107,7 +109,18 @@ class Rig(C.Rig):
     def drain(self):
         self._move("drain")
 
+    def _past_guided(self):
+        """Guided Setup is up at every boot of a card, and a window run leaves it to the person (s3press.watchguide):
+        coins and Start only walk its menu."""
+        try:
+            f = s3press.newest_frame(self.slot)
+            if f and s3press.is_guided_setup(f):
+                s3press.autoguide(self.slot, GUIDED_S)
+        except (OSError, ValueError, ImportError):
+            pass
+
     def start_game(self):
+        self._past_guided()
         for _i in range(COINS):
             self._tap("LEFT COIN", 0.15)
             self._nap(COIN_GAP_S)
@@ -119,8 +132,12 @@ class Rig(C.Rig):
                 return self._tap(sw)
 
     def touch(self, name):
-        with open(os.path.join(self.triggers, name), "a"):
-            pass
+        """Through the game's own root: its /dump is an overlay, and a name the game has looked for before stays missing
+        there when the file is put in the layer underneath."""
+        for pid in s3keys.game_pids(self.slot):
+            with open("/proc/%d/root/connectivity/dump/%s" % (pid, name), "a"):
+                return
+        raise OSError("the game is gone")
 
     def close(self):
         try:
@@ -134,7 +151,7 @@ def main():
 
     def make():
         rig = Rig(slot)
-        return rig, os.path.join(rig.triggers, "mode.log")
+        return rig, os.path.join(rig.mode_dir, "mode.log")
     return C.main(make)
 
 

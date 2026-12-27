@@ -19,6 +19,7 @@ from . import mode_bot as MB
 SILENT_S = 45.0                 # real seconds without a line: the helper or the game hangs
 READY_S = 150.0                 # real: the game boots its first screens
 BALL_S = 150.0                  # game: a ball on a flipper, from anywhere (a game over and a new game between)
+BALL_REAL_S = 150.0             # and real: a big game loads for a minute or two, which no fast clock hurries
 START_S = 3.0                   # game: the mode's start is in the log, after asking
 START_TRIES = 6
 END_S = 10.0                    # game: its end, after asking for it
@@ -123,11 +124,11 @@ class Hands:
 
     told_can = False
 
-    def until(self, what, game_s, why):
+    def until(self, what, game_s, why, real_s=0.0):
         """Looks until ``what()``; after ``game_s`` of the game: ``why`` as an error, or False when that is None."""
-        end = self.now + game_s
+        end, real = self.now + game_s, time.monotonic() + real_s
         while not what():
-            if self.now > end:
+            if self.now > end and time.monotonic() > real:
                 if why is None:
                     return False
                 raise BotError(why)
@@ -189,7 +190,8 @@ class Player:
     def _on_flipper(self, n):
         if self.h.ball != "rest":
             self.tell(n, "Waiting for the ball")
-        self.h.until(lambda: self.h.ball == "rest", BALL_S, "The game puts no ball on a flipper.")
+        self.h.until(lambda: self.h.ball == "rest", BALL_S,
+                     "The game puts no ball on a flipper.", BALL_REAL_S)
 
     def _start(self, n):
         """Starts the mode; its start's time in the log. ``before`` = the counts it started from."""
@@ -212,7 +214,10 @@ class Player:
             other = self.others.get(why[:-len(" is running")]) if why.endswith(" is running") else None
             if other:                                       # another of the maker's modes, started by a shot
                 self.h.tell("stop " + other)
-            if "ball" in why:                               # it drained just then: the next one is waited for
+            if why.startswith("the game's "):               # a mode of its own, which mostly ends with the ball
+                self.h.tell("drain")
+                self.h.until(lambda: self.h.ball != "rest", 5.0, None)
+            elif "ball" in why:                             # it drained just then: the next one is waited for
                 self.h.until(lambda: self.h.ball != "rest", 5.0, None)
             self.h.wait(1.0)
         raise BotError("The game did not start the mode%s" % (": " + why if why else "."))

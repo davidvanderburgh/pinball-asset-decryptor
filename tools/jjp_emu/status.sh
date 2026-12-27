@@ -42,7 +42,7 @@ NEST=$(pgrep -fc "Xephyr ${JJP_NESTED:-:1}( |$)" 2>/dev/null); echo "nested_disp
 CUSE=$(pgrep -fc "${JJP_CUSE_BIN:-/var/tmp/jjpcuse}" 2>/dev/null); echo "cuse_daemons=${CUSE:-0}"
 NODES=0
 for n in jjpio100 jjpled100 jjpacc100 jjpcab100 jjptop100; do
-    [ -e "/dev/$n" ] && NODES=$((NODES+1))
+    [ -e "/dev/${JJP_DEV_PREFIX:-}$n" ] && NODES=$((NODES+1))
 done
 echo "board_nodes=$NODES"
 

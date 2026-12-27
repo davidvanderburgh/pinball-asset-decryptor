@@ -849,6 +849,10 @@ Brothers, Barrels of Fun, American Pinball and Dutch Pinball machines.
 - **The charts move.** They draw in as you scroll to them, and change into the new
   numbers when you pick another game, time or player. They stay still if your
   computer is set to reduce motion.
+- **Your year in pinball.** **Show my year** adds up a year on all your machines:
+  games played, best scores, favorite shots, the machine you played most and your
+  best night. Pick a year or a player at the top. **Save as video** makes a short
+  video of it with sound. In January it opens with the year that just ended.
 
 ## Retheme Map tab
 

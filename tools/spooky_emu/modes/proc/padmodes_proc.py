@@ -55,6 +55,7 @@ import sys
 import time
 import traceback
 import types as _types
+import weakref
 
 VERSION = "1"
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -221,7 +222,7 @@ def _log_paths():
 # tools/jjp_emu/padclips.h is the same for the C runtimes; the rules match it.
 CLIPS_CFG = "clips.cfg"
 CLIPS_STICKY = 1.5                     # seconds: a lookup again for the same play gets the same layer
-CLIPS = {"slots": [], "keys": {}, "hooked": False}
+CLIPS = {"slots": [], "keys": {}, "paths": {}, "hooked": False}
 
 
 def load_clips(mode_dir):
@@ -302,6 +303,7 @@ def hook_clips(mode_dir=None):
                     alt = "%s\0pad2135_%d" % (key, i + 1)
                     orig(self, alt, frametime, os.path.relpath(full, self.dmd_path or "."), *a, **k)
                     keys.append(alt)
+                CLIPS["paths"][key] = self.dmd_path + file
                 CLIPS["keys"][key] = (keys, ClipBag(hit[0][1:], len(keys)))
                 _swap_lookup(self.animations)
         except Exception:
@@ -329,11 +331,205 @@ def _swap_lookup(anims):
             ent = CLIPS["keys"].get(key)
         except TypeError:                                  # a key that can't be hashed: the dict's own error
             ent = None
-        if ent is not None:
+        if ent is not None and not (TH["clips"] and th_clip_on(CLIPS["paths"].get(key, ""))):      # PAD-2497
             key = ent[0][ent[1].pick()]
         return base_get(self, key)
     cls.__getitem__ = __getitem__
     cls._pad_clips = True
+
+
+# ============================================================================ themes (PAD-2497)
+# modes/themes.cfg and modes/themes/ (plugins/mode_themes.py writes them): a second look for the game, the settings
+# page's Theme row.  Theme 1 is the game as it was written.  Every picture procgame draws from a file comes through
+# sdl2_DisplayManager.load_texture into a Frame; the frames whose picture a theme has are remembered, and a change of
+# theme gives each its new texture (Frame.pySurface), so every layer that shares one follows.  Only the pictures on
+# now are in memory.  A clip that streams (Rick and Morty's NXPMovie) is played by its file's name: the name changes.
+THEMES_CFG = "themes.cfg"
+TH_ROW = "Theme"
+TH_BUDGET = 0.05                # seconds of a pass for changing pictures (attract slows for the few seconds it takes)
+TH = {"names": [], "at": 1, "pics": {}, "clips": {}, "music": {}, "frames": [], "movies": [], "due": [], "path": "",
+      "t0": 0.0, "n": 0, "bad": 0}
+
+
+def load_themes(mode_dir):
+    """Read <mode_dir>/themes.cfg and the operator's saved theme into TH; False when there are none."""
+    path = os.path.join(mode_dir, THEMES_CFG)
+    try:
+        lines = _read(path).splitlines()
+    except (IOError, OSError):
+        return False
+    files = [0, 0]
+    for line in lines:
+        c = line.split("\t")
+        if len(c) < 3 or line.startswith("#"):
+            continue
+        if c[0] == "names":
+            TH["names"] = c[2].split("|")
+        elif c[0] == "music":
+            TH["music"][to_int(c[1])] = to_int(c[2])
+        elif c[0] in ("picture", "clip") and len(c) > 3:
+            full, tail = os.path.join(mode_dir, "themes", c[3]), "/" + c[2].lstrip("/")
+            if "/" in c[3] or not os.path.isfile(full):
+                log("themes: %s is missing; left out" % full)
+                continue
+            files[c[0] == "clip"] += 1
+            by = TH["pics" if c[0] == "picture" else "clips"].setdefault(tail.rsplit("/", 1)[1], {})
+            by.setdefault(tail, {})[to_int(c[1])] = full
+    if len(TH["names"]) < 2:
+        return False
+    TH["path"] = settings_path(mode_dir)
+    got = {}
+    if os.path.isfile(TH["path"]):
+        try:
+            got = parse(_read(TH["path"]))
+        except Exception:
+            pass
+    v = to_int(got.get("theme"), 1)
+    TH["at"] = v if 1 <= v <= len(TH["names"]) else 1
+    log("themes: %s; %d picture(s), %d clip(s), %d with music; theme %d (%s) on" % (
+        " / ".join(TH["names"]), files[0], files[1], len(TH["music"]), TH["at"], TH["names"][TH["at"] - 1]))
+    return True
+
+
+def th_rows_on():
+    return len(TH["names"]) > 1
+
+
+def _th_of(kind, path):
+    """{theme: file} for the game's file at *path*, or None."""
+    p = str(path).replace("\\", "/")
+    by = TH[kind].get(p.rsplit("/", 1)[-1])
+    if by:
+        p = os.path.abspath(p).replace("\\", "/")
+        for tail in by:
+            if p.endswith(tail):
+                return by[tail]
+    return None
+
+
+def _th_note(frame, path, op):
+    """A frame of the game's: remembered when a theme has a picture for it."""
+    files = _th_of("pics", path)
+    if files:
+        TH["frames"].append((weakref.ref(frame), path, files, op, [files.get(TH["at"])]))
+        if len(TH["frames"]) % 500 == 0:
+            TH["frames"] = [x for x in TH["frames"] if x[0]() is not None]
+
+
+def hook_themes(mode_dir=None):
+    """Patch procgame before the game is built (as the clips are), so its first loads are the saved theme's."""
+    if not load_themes(mode_dir or MODE_DIR):
+        return
+    if TH["pics"]:
+        from procgame.dmd import animation, sdl2_displaymanager
+        dm, an = sdl2_displaymanager.sdl2_DisplayManager, animation.Animation
+        load, one = dm.load_texture, getattr(an, "load_single_frame", None)
+        fill = an.populate_from_image_file
+
+        def load_texture(self, fname, *a, **k):
+            files = _th_of("pics", fname)
+            mine = files and files.get(TH["at"])
+            if mine:
+                try:
+                    return load(self, mine, *a, **k)
+                except Exception:
+                    log("themes: %s can't be read; the game's own shows: %s" % (mine, traceback.format_exc()))
+            return load(self, fname, *a, **k)
+
+        def populate_from_image_file(self, path, f=None, composite_op=None, *a, **k):
+            r = fill(self, path, f, composite_op, *a, **k)
+            if self.frames:
+                _th_note(self.frames[-1], path, composite_op)
+            return r
+
+        def load_single_frame(self, idx):
+            r = one(self, idx)
+            _th_note(r, self.filenames[idx], getattr(self, "composite_op", None))
+            return r
+        TH["load"] = load
+        dm.load_texture, an.populate_from_image_file = load_texture, populate_from_image_file
+        if one is not None:
+            an.load_single_frame = load_single_frame
+    if TH["clips"]:
+        from procgame.dmd import layers
+        mv = getattr(layers, "NXPMovie", None)
+        if mv is None:
+            log("themes: this game's clips are not played from files; they stay its own")
+            return
+        init = mv.__init__
+
+        def __init__(self, filename, *a, **k):
+            files = _th_of("clips", filename)
+            init(self, (files and files.get(TH["at"])) or filename, *a, **k)
+            if files:
+                TH["movies"].append((weakref.ref(self), filename, files))
+        mv.__init__ = __init__
+
+
+def _themes_safe():
+    try:
+        hook_themes()
+    except Exception:
+        TH["names"] = []
+        log("themes: off, the game looks as it always does: %s" % traceback.format_exc())
+
+
+def th_clip_on(path):
+    """Whether the theme on now has a clip of its own for *path* (it goes before the random ones)."""
+    files = _th_of("clips", path) if TH["clips"] else None
+    return bool(files and files.get(TH["at"]))
+
+
+def th_put(i):
+    """Theme i + 1 on: its music mode now, its clips from their next frame, its pictures a few a pass."""
+    TH["at"] = t = i + 1
+    m = TH["music"].get(t)
+    if m and snd_rows_on() and m <= len(SND["cfg"]["names"]):
+        SND["mode"] = m
+    TH["movies"] = [x for x in TH["movies"] if x[0]() is not None]
+    for ref, own, files in TH["movies"]:
+        mv, new = ref(), files.get(t) or own
+        if mv is None or mv.filename == new:
+            continue
+        try:
+            mv.reset()                      # the player of the old file, back at its start for the next time
+        except Exception:
+            pass
+        mv.filename = new
+    TH["frames"] = [x for x in TH["frames"] if x[0]() is not None]
+    TH["due"] = [x for x in TH["frames"] if x[4][0] != x[2].get(t)]
+    TH["t0"], TH["n"], TH["bad"] = time.time(), len(TH["due"]), 0
+    log("themes: theme %d (%s)" % (t, TH["names"][i]))
+    if th_apply:
+        th_apply(t)
+
+
+th_apply = None                 # another framework's own way to change the pictures (padmodes_dp.py)
+
+
+def th_tick():
+    """The pictures still to change, for TH_BUDGET of this pass (the game's own thread, where textures are made)."""
+    from procgame.dmd import sdl2_displaymanager
+    dm, end = sdl2_displaymanager.sdl2_DisplayManager.inst(), time.time() + TH_BUDGET
+    while TH["due"]:
+        ref, own, files, op, on = TH["due"].pop()
+        frame, new = ref(), files.get(TH["at"])
+        if frame is not None and on[0] != new:
+            try:
+                frame.pySurface = TH["load"](dm, new or own, op)
+                on[0] = new
+            except Exception:
+                TH["bad"] += 1
+                log("themes: %s can't be read; the picture stays as it is" % (new or own))
+        if time.time() >= end:
+            break
+    if not TH["due"]:
+        log("themes: theme %d's pictures are on (%d changed, %d could not be) in %d ms" % (
+            TH["at"], TH["n"] - TH["bad"], TH["bad"], (time.time() - TH["t0"]) * 1000))
+
+
+def theme_rows():
+    return [(TH_ROW, list(TH["names"]), TH["at"] - 1, th_put)] if th_rows_on() else []
 
 
 # ============================================================================ music modes and sounds (PAD-2134)
@@ -862,6 +1058,7 @@ def PinPROC(machine_type, *a, **k):
         log("hook failed, the game runs stock: %s" % traceback.format_exc())
         _health()
         return proc
+    _themes_safe()                                   # PAD-2497
     _clips_safe()
     _sounds_safe()                                   # PAD-2134
     _health()
@@ -889,6 +1086,7 @@ def attach():
                 log("loaded: PadModes runtime %s from %s into %s (%s)"
                     % (VERSION, __file__, type(self).__name__, sys.argv[0]))
                 _hook_run_loop(self)
+                _themes_safe()                       # PAD-2497
                 _clips_safe()
                 _sounds_safe()                       # PAD-2134
                 _health()
@@ -916,6 +1114,12 @@ class _TraceProc(object):
 
     def get_events(self, *a, **k):
         events = object.__getattribute__(self, "_real").get_events(*a, **k)
+        if TH["due"]:                               # PAD-2497
+            try:
+                th_tick()
+            except Exception:
+                TH["due"] = []
+                log("themes: the pictures stay as they are: %s" % traceback.format_exc())
         tr = _state["trace"]
         if tr is not None:
             try:
@@ -1131,7 +1335,7 @@ def page_wanted():
     result, spoken scores)."""
     # PAD-2130, PAD-2131, PAD-2132, PAD-2133, PAD-2134, PAD-2164, PAD-2138
     return bool(LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or COMP["on"] or SAVED["on"] or PRACTICE["on"]
-                or IDLE["on"] or QUIET["on"] or SETTINGS["rows"] or snd_rows_on() or ac_any() or TYPES["items"] or TYPES["tables"] or CC.C.on)
+                or IDLE["on"] or QUIET["on"] or SETTINGS["rows"] or snd_rows_on() or th_rows_on() or ac_any() or TYPES["items"] or TYPES["tables"] or CC.C.on)
 
 
 def join(game, mode_dir=None):
@@ -1176,7 +1380,7 @@ def join(game, mode_dir=None):
         except Exception:
             log("captions: FAIL - %s" % traceback.format_exc())
     if not modes and not port and tr is None and fd is None and bd is None and rl is None and not at["items"]:
-        if snd_rows_on() or ac_any() or CC.C.on:         # PAD-2489, PAD-2134, PAD-2138: a folder with only these has the page too
+        if snd_rows_on() or th_rows_on() or ac_any() or CC.C.on:         # PAD-2489, PAD-2134, PAD-2138: a folder with only these has the page too
             try:
                 _state["page"] = make_page(game)
             except Exception:
@@ -1439,6 +1643,8 @@ def save_levels():
         text += "quiet_hours = %s\n" % ("on" if QUIET["row"] else "off")   # PAD-2488
     text += CC.C.text()                                              # PAD-2489
     text += sound_settings_text()                                    # PAD-2134
+    if th_rows_on():
+        text += "theme = %d\n" % TH["at"]                            # PAD-2497
     if SAVED["on"]:
         text += "saved_progress = %s\n" % SV_KEYS[SAVED["row"]]      # PAD-2133
     if PRACTICE["on"]:                                               # PAD-2132
@@ -1496,7 +1702,7 @@ def page_rows():
         rows.append(("Practice Mode", ["Off", "On"], PRACTICE["en"], put_pe))
         rows.append(("Practice Ball Save", pr_secs(PR_SAVES), PR_SAVES.index(PRACTICE["save"]), put_ps))
         rows.append(("Practice Auto Quit", pr_secs(PR_QUITS), PR_QUITS.index(PRACTICE["quit"]), put_pq))
-    return rows + setting_rows() + access_rows() + sound_rows()       # PAD-2367, PAD-2138, PAD-2134
+    return rows + setting_rows() + access_rows() + theme_rows() + sound_rows()       # PAD-2497, PAD-2367, PAD-2138, PAD-2134
 
 
 # ============================================================================ the modes' own rows (PAD-2367)
@@ -3616,7 +3822,8 @@ def _page_class(base):
                 + ((", prolonged competition %s" % CP_NAMES[COMP["row"]]) if COMP["on"] else "")
                 + ((", inactivity pauses timers %s" % IP_NAMES[IDLE["row"]]) if IDLE["on"] else "")
                 + ((", quiet hours %s" % QH_NAMES[QUIET["row"]]) if QUIET["on"] else "")
-                + ((", music mode %d (%s)" % (SND["mode"], SND["cfg"]["names"][SND["mode"] - 1])) if snd_rows_on() else ""))
+                + ((", music mode %d (%s)" % (SND["mode"], SND["cfg"]["names"][SND["mode"] - 1])) if snd_rows_on() else "")
+                + ((", theme %d (%s)" % (TH["at"], TH["names"][TH["at"] - 1])) if th_rows_on() else ""))
             self.pad_clear()
 
         def draw(self):

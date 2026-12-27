@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 CFG_NAME = "themes.cfg"
 DIR_NAME = "themes"
 #: the engines whose runtime reads themes.cfg
-ENGINES = ("godot",)
+ENGINES = ("godot", "proc")
 #: the engines that draw a look themselves; the rest get it baked into the clips
 LIVE_LOOK = ("godot",)
 #: bumped when a picture is made another way from the same file
@@ -63,7 +63,8 @@ def engine(key, port):
         return SM.mk().engine(port)
     if port.get("engine") == "padrules":
         return "padrules"
-    return {"ap": port.get("screen") or "proc", "dp": "dp"}.get(key, key)
+    screen = {"ap": port.get("screen") or "proc", "dp": "dp"}.get(key, key)
+    return {"skeletongame": "proc", "dp_display_controller": "dp"}.get(screen, screen)
 
 
 def refusals(key, label):

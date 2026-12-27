@@ -1913,7 +1913,7 @@ func _process(delta: float) -> void:
 		ls.tick()           # PAD-2358
 	if not clip_players.is_empty():
 		_clip_tick()        # PAD-2358
-	if not th_due.is_empty():
+	if not th_due.is_empty() or not th_wait.is_empty():
 		_th_tick()          # PAD-2497
 	if not end_clip.is_empty():
 		_end_clip_tick()    # PAD-2492
@@ -7360,7 +7360,7 @@ func _clip_tick() -> void:
 		var again: bool = at >= 0.0 and at + 0.5 < float(n.get_meta("pad_clip_at", 0.0)) and not n.loop
 		if at >= 0.0:
 			n.set_meta("pad_clip_at", at)
-		if st == n.get_meta("pad_clip_seen", null) and not again:
+		if n.has_meta("pad_clip_seen") and st == n.get_meta("pad_clip_seen") and not again:
 			continue
 		n.set_meta("pad_clip_seen", st)
 		if not st is VideoStreamTheora or st.file == "":
@@ -7401,19 +7401,25 @@ func _clip_again(n: VideoStreamPlayer) -> void:
 # game, picked on the settings page's Theme row and shown at once.  Theme 1 is the game as it was written.
 #   Pictures: the game's own texture, wherever it is drawn, gets the theme's picture (RenderingServer.texture_replace on
 #   the cached resource's RID); the same size, so nothing in the game moves.  Back to theme 1: the picture is read from
-#   the pack again.  Done a few a frame, so a big theme never holds the game up.
+#   the pack again.  Done a few a frame, so a big theme never holds the game up.  The first TH_HOLD bytes of them stay
+#   loaded; the rest are changed when the game itself loads them (looked for a few hundred a frame).
 #   Clips: _clip_pick asks here first.  Look: a shader on every VideoStreamPlayer.  Music: MUSIC MODE is set with the
 #   theme, and the operator may change it after.
 const TH_ID := -100
 const TH_BUDGET_US := 6000      # a frame's time for changing pictures
+const TH_HOLD := 128 << 20      # bytes of pictures kept loaded for a theme
+const TH_LOOK := 300      # pictures looked up a frame, past those
 var th_names := []
 var th := 1
 var th_pics := {}      # theme -> {res path: file}
 var th_clips := {}     # theme -> [[path end, file name, file]]
 var th_music := {}     # theme -> music mode
 var th_looks := {}     # theme -> ShaderMaterial
-var th_held := {}      # res path -> [the game's texture (kept, so it stays the cached one), file on it now]
+var th_held := {}      # res path -> [the game's texture (a WeakRef past TH_HOLD), file on it now]
+var th_hold := 0       # bytes held so far
 var th_due := []       # res paths still to change
+var th_wait := []      # res paths changed when the game loads them
+var th_at := 0
 var th_bad := 0
 var th_t0 := 0
 
@@ -7494,6 +7500,7 @@ func _th_apply() -> void:
 		_th_node(n)
 	var want: Dictionary = th_pics.get(th, {})
 	th_due = []
+	th_wait = []
 	for res in want:
 		if not th_held.has(res) or th_held[res][1] != want[res]:
 			th_due.append(res)
@@ -7504,25 +7511,53 @@ func _th_apply() -> void:
 	th_t0 = Time.get_ticks_msec()
 
 
+# The game's texture of one picture while it is loaded, or null.
+func _th_tex(res: String):
+	var t = th_held[res][0] if th_held.has(res) else null
+	return t.get_ref() if t is WeakRef else t
+
+
 func _th_tick() -> void:
 	var t0 := Time.get_ticks_usec()
 	var want: Dictionary = th_pics.get(th, {})
+	if th_due.is_empty():      # the ones the game loads when it needs them
+		for _i in mini(TH_LOOK, th_wait.size()):
+			th_at = (th_at + 1) % th_wait.size()
+			var w: String = th_wait[th_at]
+			if ResourceLoader.has_cached(w) and _th_tex(w) == null:
+				th_held.erase(w)
+				_th_picture(w, want.get(w, ""))
+				if Time.get_ticks_usec() - t0 > TH_BUDGET_US:
+					return
+		return
 	while not th_due.is_empty() and Time.get_ticks_usec() - t0 < TH_BUDGET_US:
 		var res: String = th_due.pop_back()
+		if th_hold >= TH_HOLD and _th_tex(res) == null and not ResourceLoader.has_cached(res):
+			th_held.erase(res)
+			if want.has(res):
+				th_wait.append(res)
+			continue
 		_th_picture(res, want.get(res, ""))
+		if want.has(res) and th_held.has(res) and th_held[res][0] is WeakRef:
+			th_wait.append(res)
 	if th_due.is_empty():
-		plog("themes: theme %d's pictures are on (%d changed by themes, %d could not be) in %d ms" % [th, want.size(),
-			th_bad, Time.get_ticks_msec() - th_t0])
+		plog("themes: theme %d's pictures are on (%d in the theme, %d wait for the game, %d could not be) in %d ms" % [
+			th, want.size(), th_wait.size(), th_bad, Time.get_ticks_msec() - th_t0])
 
 
 func _th_picture(res: String, file: String) -> void:
-	if not th_held.has(res):
+	if _th_tex(res) == null:
 		var tex = ResourceLoader.load(res) if ResourceLoader.exists(res) else null
 		if not tex is Texture2D:
 			th_bad += 1
 			plog("themes: this game has no picture %s; left alone" % res)
 			return
-		th_held[res] = [tex, ""]
+		var bytes: int = tex.get_width() * tex.get_height() * 16 / 3
+		if th_hold < TH_HOLD:
+			th_hold += bytes
+			th_held[res] = [tex, ""]
+		else:
+			th_held[res] = [weakref(tex), ""]
 	var img: Image = null
 	if file != "":
 		img = Image.load_from_file(file)
@@ -7530,7 +7565,7 @@ func _th_picture(res: String, file: String) -> void:
 		var own = ResourceLoader.load(res, "", ResourceLoader.CACHE_MODE_IGNORE)
 		if own is Texture2D:
 			img = own.get_image()
-	var old: Texture2D = th_held[res][0]
+	var old: Texture2D = _th_tex(res)
 	if img == null or img.is_empty():
 		th_bad += 1
 		plog("themes: %s could not be read; %s stays as it is" % [file if file != "" else res, res])

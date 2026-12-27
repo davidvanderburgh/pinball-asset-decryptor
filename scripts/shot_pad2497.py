@@ -47,7 +47,7 @@ def staged(project):
     if clips:
         out["clips"] = {"2": {clips[0]: os.path.join(project, *clips[-1].split("/"))}}
     return {"scene_variants": out, "video_color_profiles": {"@3:theme video": {"name": "Black and white",
-                                                                               "saturation": 0.0}}}
+                                                                               "gamma": [1, 1, 1], "gain": [1, 1, 1], "lift": [0, 0, 0], "saturation": 0.0}}}
 
 
 def shoot(repo, out, name, prefix, projects, results):

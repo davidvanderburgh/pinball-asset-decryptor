@@ -786,6 +786,12 @@ countdown running. The tab's **?** explains each control.
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
+### Quiet hours (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball)
+
+- **Turn the machine down at night.** On the Play Options tab, tick Quiet hours and pick a start time, an end time and a night volume. Then put it on the machine with your custom modes.
+- **Switch it on at the machine.** Set Quiet Hours to On on the machine's settings page or menu (Off by default). Inside the hours the knocker and shaker stay off.
+- **No settings page?** Spooky's Rob Zombie, Jetsons and Domino's keep quiet hours as you set them in the app.
+
 ### Play times and a PIN (Stern Spike 2 and Spike 3)
 
 - **Set the hours the machine can be played.** On the Service menu tab, put Play Times in the menu and pick two times and a PIN of four digits. Then Write.

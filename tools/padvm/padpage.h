@@ -11,7 +11,8 @@
  * The left flipper goes to the next row, the right one changes the value, both together save and close, and so do 20
  * seconds with no press. The rows are the ones title.cfg asks for (struct pr_page, made by core/padrules.py page_of);
  * core/machine_page.py draws the same page in the app. A game plays with the values it started with, so a
- * change counts from the next one; the inactivity pause, the insert colors and the captions change as the page closes.
+ * change counts from the next one; the inactivity pause, the insert colors, quiet hours and the captions change as the
+ * page closes.
  *
  * The machine's side is a few hooks, all to be there before the include:
  *   PG_PAGE, PG_DATA                     the struct pr_page and the struct pr_data
@@ -33,19 +34,20 @@
 #define PG_COOP 4
 #define PG_IDLE_ROW 8
 #define PG_CVD 16
-#define PG_CAPTIONS 32              /* PR_PAGE_KEYS 10 only, a host that shows a callout's words (PAD-2489) */
-#define PG_CAPPLACE 64
-#define PG_KEYS PR_PAGE_KEYS        /* hcap1-4, difficulty, coop, idle_pause, colour_blind; captions, capplace */
-#if PR_PAGE_KEYS > 8
+#define PG_QUIET 32
+#define PG_CAPTIONS 64              /* PR_PAGE_KEYS 11 only, a host that shows a callout's words (PAD-2489) */
+#define PG_CAPPLACE 128
+#define PG_KEYS PR_PAGE_KEYS        /* hcap1-4, difficulty, coop, idle_pause, colour_blind, quiet_hours; captions, capplace */
+#if PR_PAGE_KEYS > 9
 #define PG_MORE(...) , __VA_ARGS__
 #else
 #define PG_MORE(...)
 #endif
 
 static const char *const PG_KEY[PG_KEYS] = {"hcap1", "hcap2", "hcap3", "hcap4", "difficulty", "coop",
-                                            "idle_pause", "colour_blind" PG_MORE("captions", "capplace")};
-static const signed char PG_LOW[PG_KEYS] = {-3, -3, -3, -3, 0, 0, 0, 0 PG_MORE(0, 0)},
-                         PG_HIGH[PG_KEYS] = {3, 3, 3, 3, 4, 2, 1, 2 PG_MORE(1, 1)};
+                                            "idle_pause", "colour_blind", "quiet_hours" PG_MORE("captions", "capplace")};
+static const signed char PG_LOW[PG_KEYS] = {-3, -3, -3, -3, 0, 0, 0, 0, 0 PG_MORE(0, 0)},
+                         PG_HIGH[PG_KEYS] = {3, 3, 3, 3, 4, 2, 1, 2, 1 PG_MORE(1, 1)};
 static const char *const PG_DIFF[5] = {"VERY EASY", "EASY", "MEDIUM", "HARD", "EXTRA HARD"};
 static const char *const PG_COOPS[3] = {"OFF", "CO-OP", "TEAMS"};
 static const char *const PG_CVDS[3] = {"OFF", "RED-GREEN", "BLUE-YELLOW"};
@@ -58,8 +60,8 @@ static struct {
     int64_t held_at, last;                     /* held_at 0: the two buttons are not both held */
     struct pr_lrow lv[PR_MAX_MODES][4];        /* the game's: worked out as it starts */
     int coop, idle;
-    volatile int cvd;                          /* a host may read it on another thread */
-#if PR_PAGE_KEYS > 8
+    volatile int cvd, quiet;                   /* a host may read them on another thread */
+#if PR_PAGE_KEYS > 9
     int captions, cap_top;
 #endif
 } PG;
@@ -67,7 +69,7 @@ static struct {
 static int pg_on(int k)
 {
     static const unsigned char bit[PG_KEYS] = {PG_HANDICAP, PG_HANDICAP, PG_HANDICAP, PG_HANDICAP, PG_DIFFICULTY,
-                                               PG_COOP, PG_IDLE_ROW, PG_CVD PG_MORE(PG_CAPTIONS, PG_CAPPLACE)};
+                                               PG_COOP, PG_IDLE_ROW, PG_CVD, PG_QUIET PG_MORE(PG_CAPTIONS, PG_CAPPLACE)};
     return PG_PAGE.rows & bit[k];
 }
 static int pg_rows(void) { int n = 0; for (int k = 0; k < PG_KEYS; k++) n += pg_on(k) != 0; return n; }
@@ -89,9 +91,10 @@ static void pg_at_once(void)
 {
     if (PG_PAGE.rows & PG_IDLE_ROW) PG.idle = PG.v[6];
     if (PG_PAGE.rows & PG_CVD) PG.cvd = PG.v[7];
-#if PR_PAGE_KEYS > 8
-    PG.captions = PG_PAGE.rows & PG_CAPTIONS && PG.v[8];
-    PG.cap_top = PG.v[9];
+    PG.quiet = PG_PAGE.rows & PG_QUIET ? PG.v[8] : 0;
+#if PR_PAGE_KEYS > 9
+    PG.captions = PG_PAGE.rows & PG_CAPTIONS && PG.v[9];
+    PG.cap_top = PG.v[10];
 #endif
 }
 
@@ -124,6 +127,7 @@ static const struct pr_lrow *prh_levels(int i)
 }
 static int prh_coop(void) { return PG.coop; }
 static int prh_idle(void) { return PG.idle; }
+static int prh_quiet(void) { return PG.quiet; }
 #ifdef PG_RECOLOURS
 static int prh_cvd(void) { return 0; }
 #else
@@ -132,10 +136,10 @@ static int prh_cvd(void) { return PG.cvd; }
 
 static void pg_say(const char *what)
 {
-    PG_LOG("%s: settings page: %s (handicap %d %d %d %d, difficulty %d, co-op %d, idle pause %d, colors %d)",
-        PG_SLUG, what, PG.v[0], PG.v[1], PG.v[2], PG.v[3], PG.v[4], PG.v[5], PG.v[6], PG.v[7]);
-#if PR_PAGE_KEYS > 8
-    if (PG_PAGE.rows & PG_CAPTIONS) PG_LOG("%s: settings page: captions %d, place %d", PG_SLUG, PG.v[8], PG.v[9]);
+    PG_LOG("%s: settings page: %s (handicap %d %d %d %d, difficulty %d, co-op %d, idle pause %d, colors %d, quiet %d)",
+        PG_SLUG, what, PG.v[0], PG.v[1], PG.v[2], PG.v[3], PG.v[4], PG.v[5], PG.v[6], PG.v[7], PG.v[8]);
+#if PR_PAGE_KEYS > 9
+    if (PG_PAGE.rows & PG_CAPTIONS) PG_LOG("%s: settings page: captions %d, place %d", PG_SLUG, PG.v[9], PG.v[10]);
 #endif
 }
 
@@ -252,13 +256,13 @@ static void pg_heading(int row, char *b, unsigned cap)
     int k = pg_key(row);
     if (k < 4) PG_SNPRINTF(b, cap, "PLAYER %d HANDICAP", k + 1);
     else PG_SNPRINTF(b, cap, "%s", k == 4 ? "MODE DIFFICULTY" : k == 5 ? "CO-OP PLAY" : k == 6 ? "INACTIVITY PAUSE"
-                             : k == 7 ? "COLOR BLIND" : k == 8 ? "CAPTIONS" : "CAPTION PLACE");
+                             : k == 7 ? "COLOR BLIND" : k == 8 ? "QUIET HOURS" : k == 9 ? "CAPTIONS" : "CAPTION PLACE");
 }
 static void pg_value(int k, int v, char *b, unsigned cap)
 {
     if (k < 4) PG_SNPRINTF(b, cap, v > 0 ? "+%d" : "%d", v);
-    else PG_SNPRINTF(b, cap, "%s", k == 4 ? PG_DIFF[v] : k == 5 ? PG_COOPS[v] : k == 6 || k == 8 ? (v ? "ON" : "OFF")
-                             : k == 7 ? PG_CVDS[v] : v ? "TOP" : "BOTTOM");
+    else PG_SNPRINTF(b, cap, "%s", k == 4 ? PG_DIFF[v] : k == 5 ? PG_COOPS[v] : k == 7 ? PG_CVDS[v]
+                             : k == 10 ? (v ? "TOP" : "BOTTOM") : v ? "ON" : "OFF");
 }
 
 /* the page, the whole panel: 1 when it is open */

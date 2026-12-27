@@ -88,6 +88,29 @@ def test_long_words_go_by_two_lines_at_a_time(tmp_path, monkeypatch):
 
 
 @needs_gcc
+def test_captions_and_quiet_hours_share_the_page(tmp_path, monkeypatch):
+    """PAD-2545: a row each, in the app's order; one does not switch the other."""
+    from pinball_decryptor.core import machine_page as MP
+    title = "colour_blind = red_green\nquiet_hours = 22:00 08:00 10\n" + ON
+    rig = _rig(tmp_path, monkeypatch, title)
+    night = ["vol=30", "clock=23:00", "t1000", "amp", "say=1000", "words"]
+    rows = rig(OPEN, "show", NEXT, "show", NEXT, "show", NEXT, "show")
+    assert rows == ["OPEN COLOR BLIND  1/4 = RED-GREEN", "OPEN QUIET HOURS  2/4 = OFF", "OPEN CAPTIONS  3/4 = OFF",
+                    "OPEN CAPTION PLACE  4/4 = BOTTOM"]
+    cfg = dict(x.split(" = ") for x in title.splitlines())
+    page = MP.page(TS.checker(), "spike1", cfg, parts=TS.caption_parts("s1m", "GOT_LE-1_37"))
+    assert ["OPEN %s = %s" % (r["heading"], r["values"][r["at"]]) for r in page["rows"]] == rows
+    assert rig(night) == ["main 30 center 30 knocks 0 shakes 0", "no words"]
+    rig(OPEN, NEXT, CHANGE, SAVE)
+    assert rig(night) == ["main 10 center 10 knocks 0 shakes 0", "no words"]
+    rig(OPEN, NEXT, NEXT, CHANGE, SAVE)
+    assert rig(night) == ["main 10 center 10 knocks 0 shakes 0", "words on rows 23-31"]
+    rig(OPEN, NEXT, CHANGE, SAVE)
+    assert rig(night) == ["main 30 center 30 knocks 0 shakes 0", "words on rows 23-31"]
+    assert "quiet_hours = 0" in rig.saved.read_text() and "captions = 1" in rig.saved.read_text()
+
+
+@needs_gcc
 def test_the_page_switches_captions_with_no_mode_at_all(tmp_path, monkeypatch):
     rig = _rig(tmp_path, monkeypatch, modes=False)
     assert rig(OPEN, "show", NEXT, "show", NEXT, "show") == [

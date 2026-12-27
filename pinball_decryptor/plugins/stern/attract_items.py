@@ -116,6 +116,8 @@ NO_CLIPS = ("%s plays its clips in a way the app cannot use, so this game's attr
 #: below were pictured without the item on the glass.
 NO_GLASS = ("%s shows its attract clips in a way the app cannot put your items through yet, so this game's attract "
             "screens cannot take items of your own.")
+#: PAD-2588: the game is known, this build of it is not (:func:`no_title`)
+NO_BUILD = ("The app does not know how %s runs its attract screens, so it cannot add to them.")
 #: the gate, said on the page, in the Write log and in the help
 INSIDER_WORDS = ("Attract items change no score, so games still go to Insider Connected.")
 #: PAD-1746: the flipper code's set, said where the gate is
@@ -573,6 +575,14 @@ def port_table(prof):
 #: (PAD-1380: Walking Dead Remastered LE plays its attract clips from the framework bank 60ed7e50 and its play clips
 #: from 71e39c43; PAD-1415 gave its port `scene attract_bank` 60ed7e50, so its items go in and play there)
 NOT_ON_GLASS = ("avengers_infinity_le", "avengers_infinity_pro", "jurassic_park_le", "jurassic_park_pro")
+
+
+def no_title(project):
+    """Why a project with no profile takes no items: the game's name when its card says it and only the build is not
+    known, :data:`NO_TITLE` when the card names no game either (PAD-2588)."""
+    from . import mode_project as MP
+    card = MP.project_card(project)
+    return NO_BUILD % MP.title_label(card.game_dir, card.version) if card is not None and card.game_dir else NO_TITLE
 
 
 def title_refusal(prof):

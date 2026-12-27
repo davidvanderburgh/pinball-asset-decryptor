@@ -27,14 +27,19 @@ const TIP = {
   noArt: "The game's own playfield picture could not be read from the card, so the inserts are drawn on an outline.",
   shot: "Press to see what the mode does when this shot is made.",
   noLight: "This shot has no light of its own on the picture.",
+  mark: "A shot, marked where its switch is",
+  marked: "Marked where its switch is",
   add: "A new rule for this shot, at the end of the mode's rules: what it does when the shot is made.",
   lamp: "Not one of the game's shots: a Light block can light it by name, under The game's lights.",
   lampOff: "Not one of the game's shots, and not a light a block can light on this card.",
   lampJjp: "Not one of the game's shots. A Light block can light it by name.",
   picker: "Pick it on the playfield: the game's own picture, with the mode's lit shots on it.",
+  pickerPlain: "Pick it on the playfield, with the mode's lit shots on it.",
   pickHint: "Press an insert to pick its shot.",
   pickLamp: "Press an insert to pick its shot, or a light that is no shot's to light it alone.",
 };
+
+const READING = (ch) => (isJjp(ch) ? "Reading the playfield…" : "Reading the playfield picture off the card…");
 
 // The picture and its inserts, read once per mode while the page is open (the Playfield tab reads it again)
 const fieldCache = new Map();
@@ -102,6 +107,9 @@ function Field({ pf, lit, pick, onPick, used, cls }) {
   ins.forEach((i) => i.shots.forEach((n) => {
     if (used.has(n) && !labelled.has(n)) { labelled.add(n); labels.push({ n, x: i.x, y: i.y + 17 }); }
   }));
+  // PAD-2574: a long name by the edge is kept on the picture
+  const side = (t) => (t.x < t.n.length * 3 ? { x: 4, "text-anchor": "start" }
+    : t.x > w - t.n.length * 3 ? { x: w - 4, "text-anchor": "end" } : { x: t.x, "text-anchor": "middle" });
   return html`<svg class=${cx("pf-svg", !pf.art && "pf-none", cls)} viewBox=${`0 0 ${w} ${h}`} style=${{ aspectRatio: `${w} / ${h}` }}
       role="img" aria-label="The playfield">
     ${pf.art ? html`<image class="pf-art" href=${pf.art} x="0" y="0" width=${w} height=${h} />`
@@ -109,14 +117,13 @@ function Field({ pf, lit, pick, onPick, used, cls }) {
     <${PickedPath} pf=${pf} pick=${pick} colorOf=${colorOf} />
     ${ins.map((i) => {
       const l = colorOf(i);
-      const words = [i.name, i.shots.length ? "Shot: " + i.shots.join(", ") : "Not a shot's light",
+      const words = [i.name, i.sw ? TIP.mark : i.shots.length ? "Shot: " + i.shots.join(", ") : "Not a shot's light",
         l ? LIT_TIPS[l.color ? l.pattern || "solid" : "off"] : ""].filter(Boolean);
-      return html`<circle key=${i.name + i.x} class=${cx("pf-ins", l && l.color && "lit", l && l.color && PACE[l.pattern], sel(i) && "sel")}
+      return html`<circle key=${i.name + i.x} class=${cx("pf-ins", i.sw && "sw", l && l.color && "lit", l && l.color && PACE[l.pattern], sel(i) && "sel")}
         cx=${i.x} cy=${i.y} r=${sel(i) ? 8 : 6} style=${l && l.color ? { fill: l.color, color: l.color } : null}
         onClick=${(e) => onPick(i, e)} ...${tip({ head: words[0], lines: words.slice(1) })} />`;
     })}
-    ${labels.map((t) => html`<text key=${"t" + t.n} class=${cx("pf-label", pick.kind === "shot" && pick.name === t.n && "sel")} x=${t.x} y=${t.y}
-      text-anchor="middle">${t.n}</text>`)}
+    ${labels.map((t) => html`<text key=${"t" + t.n} class=${cx("pf-label", pick.kind === "shot" && pick.name === t.n && "sel")} y=${t.y} ...${side(t)}>${t.n}</text>`)}
   </svg>`;
 }
 
@@ -155,14 +162,15 @@ export function PlayfieldView({ c, pg }) {
     const own = all.filter(([sc]) => (sc.hat || {}).kind === "shot" && sc.hat.shot === pick.name);
     const others = all.filter(([sc]) => !((sc.hat || {}).kind === "shot" && sc.hat.shot === pick.name) && names(sc, pick.name));
     const l = lit.shots[pick.name];
-    const lamps = (pf && pf.inserts || []).filter((i) => i.shots.includes(pick.name)).map((i) => i.name);
+    const its = (pf && pf.inserts || []).filter((i) => i.shots.includes(pick.name));
+    const lamps = its.filter((i) => !i.sw).map((i) => i.name);
     card = html`<div class="pf-card">
       <div class="pf-card-hd row wrap">
         <span class="h3">${pick.name}</span>
         ${l ? html`<span class="row pf-litword"><${Swatch} l=${l} /><span class="small">${LIT_WORDS[l.color ? l.pattern || "solid" : "off"]}</span></span>`
           : html`<span class="small muted">not lit by this mode</span>`}
         <span class="sp"></span>
-        <span class="small muted ellip">${lamps.length ? "Its lights: " + lamps.join(", ") : TIP.noLight}</span>
+        <span class="small muted ellip">${lamps.length ? "Its lights: " + lamps.join(", ") : its.length ? TIP.marked : TIP.noLight}</span>
       </div>
       ${WHENS.map(([w, label]) => {
         const list = own.filter(([sc]) => (sc.hat.when || "any") === w);
@@ -188,7 +196,7 @@ export function PlayfieldView({ c, pg }) {
   const free = all.filter(([sc]) => (sc.hat || {}).kind !== "shot");
   return html`<div class="pf-view">
     <div class="pf-field">
-      ${pf == null ? html`<div class="small muted pf-reading">Reading the playfield picture off the card…</div>`
+      ${pf == null ? html`<div class="small muted pf-reading">${READING(ch)}</div>`
         : html`<${Field} pf=${pf} lit=${lit} pick=${pick} onPick=${onInsert} used=${used} />`}
       ${pf && pf.why ? html`<div class="small muted pf-why" ...${pf.plain ? {} : tip(TIP.noArt)}>${pf.why}</div>` : null}
     </div>
@@ -246,11 +254,11 @@ export function PickOnField({ value, ed, lamps, onPick }) {
     shut.current = setTimeout(close, PICK_SHOWN_MS);
     setAt((a) => a && { ...a, n: (a.n || 0) + 1 });
   };
-  if (isJjp(ed.ch)) return null;        // PAD-2041: a Jersey Jack, Pinball Brothers or Spooky field places no shots
+  if (isJjp(ed.ch) && !ed.ch.field_shots) return null;        // PAD-2574: another maker's game with no shot placed
   const picked = lamps && String(value || "").startsWith(lamps) ? { kind: "lamp", name: value.slice(lamps.length) }
     : { kind: "shot", name: value || "" };
   return html`<button type="button" ref=${btn} class=${cx("pf-pickbtn", at && "on")} aria-label="Pick it on the playfield"
-      ...${tip(TIP.picker)} onClick=${toggle}>◎</button>
+      ...${tip(isJjp(ed.ch) ? TIP.pickerPlain : TIP.picker)} onClick=${toggle}>◎</button>
     ${at ? html`<${FieldPop} at=${at} box=${box} ed=${ed} lamps=${lamps} pick=${{ ...picked, n: at && at.n }} onClose=${close} onChoose=${choose} />` : null}`;
 }
 
@@ -270,7 +278,7 @@ function FieldPop({ at, box, ed, lamps, pick, onClose, onChoose }) {
       role="dialog" aria-label="Pick on the playfield" onClick=${(e) => e.stopPropagation()}>
     <div class="pf-pop-hd row"><span class="small muted grow">${lamps ? TIP.pickLamp : TIP.pickHint}</span>
       <button type="button" class="bk-x pf-pop-x" aria-label="Close" onClick=${onClose}>×</button></div>
-    ${pf == null ? html`<div class="small muted pf-reading">Reading the playfield picture off the card…</div>`
+    ${pf == null ? html`<div class="small muted pf-reading">${READING(ed.ch)}</div>`
       : (pf.inserts || []).length ? html`<${Field} pf=${pf} lit=${lit} pick=${pick} onPick=${onInsert} used=${used} cls="pf-svg-pop" />`
       : html`<div class="small muted pf-reading">The app has no places for this game's inserts, so the shots are picked from the list.</div>`}
     ${pf && pf.why ? html`<div class="small muted pf-why">${pf.why}</div>` : null}

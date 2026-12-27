@@ -1,0 +1,16 @@
+{
+ "from": "the card's device records (tools/spike3_emu/s3pf.py); measured on its drawing: left, right",
+ "size": [448, 998],
+ "flippers": {
+  "left": {
+   "pivot": [154.7, 801.4],
+   "tip": [197.4, 824.2],
+   "up": [197.5, 778.7]
+  },
+  "right": {
+   "pivot": [286.0, 801.4],
+   "tip": [243.0, 824.4],
+   "up": [242.9, 778.6]
+  }
+ }
+}

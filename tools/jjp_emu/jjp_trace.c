@@ -57,6 +57,8 @@ static unsigned tr_written;                      /* edges of the ring already in
 static long tr_game_edges;
 static FILE *tr_f;
 static char tr_title[96] = "?", tr_ver[48] = "?";
+#define TR_FLUSH_MS  2000
+static long tr_flushed_ms;                       /* when the edges were last written during a game */
 static int tr_off;                               /* input_trace = 0: no trace file, the health counts still run */
 
 #include "jjp_health.c"                         /* PAD-1796: health numbers and crash records */
@@ -274,7 +276,15 @@ static void tr_tick(long ms)
         }
         break;
     }
-    if (tr_phase == 2) tr_live_score(ms);
+    if (tr_phase == 2) {
+        tr_live_score(ms);
+        /* PAD-2573: every 2 s, for PAD's Machine health page, which follows the file.  With no ball in play only up
+         * to the moment it went: that may turn out a ball end, whose line comes before the edges after it. */
+        if (ms - tr_flushed_ms >= TR_FLUSH_MS) {
+            tr_flush_upto(tr_ball_off_ms >= 0 ? tr_ball_off_ms : ms);
+            tr_flushed_ms = ms;
+        }
+    }
     hl_tick(ms);
 }
 

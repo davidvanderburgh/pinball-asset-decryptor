@@ -166,6 +166,17 @@ def test_what_the_recorder_writes_the_converter_and_feeder_read(harness, tmp_pat
     assert t.state_before(t.first_fed_ms()) == {10, 11}
 
 
+@needs_gcc
+def test_the_edges_are_in_the_file_while_the_ball_is_played(harness, tmp_path):
+    """PAD-2573: Machine health follows the file, so a press may not wait for the ball's end. With the ball just gone only
+    the edges up to that moment are written: a ball end's line comes before the edges after it."""
+    trace, _ = run(harness, tmp_path, a_game()[:-10] + ["37100 end"])
+    assert trace.splitlines()[-3:] == ["[sw] 33000 ms -10", "[sw] 35000 ms +30", "[sw] 35040 ms -30"]
+    whole, _ = run(harness, tmp_path, a_game() + ["60000 end"])
+    ends = [i for i, ln in enumerate(whole.splitlines()) if "ball_end 1" in ln]
+    assert whole.splitlines()[ends[0] + 1] == "[sw] 40010 ms +10"
+
+
 # PAD-1796: health numbers and crash records (tools/jjp_emu/jjp_health.c), on the same thread
 
 @needs_gcc

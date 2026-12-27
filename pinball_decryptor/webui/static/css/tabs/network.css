@@ -80,6 +80,10 @@ html.bp-1100 .net-cards { grid-template-columns: 1fr; }
 .mh-intro { margin: 0; }
 .mh-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
 .mh-card { min-width: 0; }
+/* a maker without board rows: the live list beside the dials and the switches */
+.mh-few { grid-template-rows: auto 1fr; }
+.mh-few .mh-events { grid-column: 2; grid-row: 1 / span 2; }
+.mh-few .mh-events .mh-list { height: 460px; }
 .mh-tools { gap: 6px; margin-bottom: 6px; align-items: center; }
 .mh-chip { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line);
   background: none; color: var(--ink-3); cursor: pointer; }
@@ -152,6 +156,7 @@ html.bp-1100 .net-cards { grid-template-columns: 1fr; }
 .mh-line { fill: none; stroke: var(--accent, #3a8fd9); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .mh-axis { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 html.bp-1100 .mh-grid { grid-template-columns: minmax(0, 1fr); }
+html.bp-1100 .mh-few .mh-events { grid-column: auto; grid-row: auto; }
 html.bp-1100 .mh-wrap { padding: 8px; }
 
 /* PAD-1793: Machine check */

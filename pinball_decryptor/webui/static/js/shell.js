@@ -27,7 +27,7 @@ import { MachCloud } from "./core/machine_cloud.js";
 import { DmdReveal } from "./core/dmd.js";
 import { CardPicture } from "./core/cardpicture.js";
 import { CardTip, showsTip } from "./core/cardtip.js";
-import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from "./machines_extra.js";
+import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS, viewIn } from "./machines_extra.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
 // menu's windows) register themselves on import; ShellxOverlays draws the
 // progress windows the shellx service drives (docs/plans/web_ui_tabs/shellx.md).
@@ -1325,6 +1325,8 @@ const MACH_HISTORY_SPANS = [
 
 // PAD-2490: the makers whose games PAD's modes write down.  Stern's own recorder also keeps coils, faults and crashes.
 const MACH_TRACE_MAKERS = ["jjp", "spooky", "pb", "bof", "ap", "dp"];
+// PAD-2573: the makers whose machine PAD can log in to, so Machine health opens on it (core/machine_health.py offered)
+const MACH_HEALTH_MAKERS = ["stern", ...MACH_TRACE_MAKERS, "cgc"];
 
 function MachHistory({ n, careOff, mfr }) {
   const traced = MACH_TRACE_MAKERS.includes((n.hist || {}).maker || mfr);
@@ -1431,14 +1433,14 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
           <${Button} size="sm" icon="save" disabled=${careOff} title=${MACH.backupTip} onClick=${() => call("network.backup_settings")}>Back up…<//>
           <${Button} size="sm" icon="undo" disabled=${careOff} title=${MACH.restoreTip} onClick=${() => call("network.restore_settings")}>Restore…<//>
         </div>
-        ${!records ? null : html`<span class="mach-h">${mfr === "stern" ? "Machine health" : "Machine check"}</span>
+        ${!MACH_HEALTH_MAKERS.includes(mfr) ? null : html`<span class="mach-h">Machine health</span>
         <div class="row wrap">
-          ${mfr !== "stern" ? null : html`<${Button} size="sm" icon="wave" cls="mach-health-open" disabled=${!!n.running}
-            title="Watch the machine's switches, coils and boards live as the game plays. Nothing on the machine is changed."
-            onClick=${() => goMachine("health", address)}>Open Machine health<//>`}
-          <${Button} size="sm" cls="mach-check-open" disabled=${!!n.running}
+          <${Button} size="sm" icon="wave" cls="mach-health-open" disabled=${!!n.running}
+            title=${VIEWS.health.title}
+            onClick=${() => goMachine("health", address)}>Open Machine health<//>
+          ${!records ? null : html`<${Button} size="sm" cls="mach-check-open" disabled=${!!n.running}
             title="Looks over the games the machine recorded and its crashes, and says whether each fault is most likely PAD's software, the game or the machine."
-            onClick=${() => goMachine("check", address)}>Check this machine<//>
+            onClick=${() => goMachine("check", address)}>Check this machine<//>`}
         </div>`}
         <span class="mach-h">Restart</span>
         <div class="row wrap">
@@ -1481,6 +1483,9 @@ function MachineArt({ r }) {
 // 2026-12-13: "slide out panels like we do in scenes ... the boot screen replaces the details panel").  Pressed
 // again, the panel slides away.
 // Simon (2026-12-13): Boot screen first, and the one a click on the slide-out's handle opens
+// what the slide-out shows of a maker's machine: only a Stern's card is read over the network
+const viewsOf = (mfr) => [...(mfr === "stern" ? ["boot"] : []), "details", ...(MACH_HEALTH_MAKERS.includes(mfr) ? ["health"] : [])];
+
 // A machine's page on the Network tab (page: network, health or check): its row on My machines grows into it.
 function goMachine(page, address) {
   const row = address ? [...document.querySelectorAll(".mach-item")].find((el) => el.dataset.addr === address) : null;
@@ -1489,15 +1494,16 @@ function goMachine(page, address) {
   return call("shellx.machines_go_" + page, address || null);
 }
 
-function RemoteButton({ address, name, on, open, view, stern }) {
-  const shown = (v) => open && view === v;
+function RemoteButton({ address, name, on, open, view, mfr }) {
+  const stern = mfr === "stern", views = viewsOf(mfr);
+  const shown = (v) => open && viewIn(views, view) === v;
   const lead = on === true && !open ? "primary" : "";
   return html`${stern ? html`<${Button} size="sm" kind=${lead} icon="sd" cls=${cx("mach-boot-btn", shown("boot") && "on")}
       title=${VIEWS.boot.title}
       onClick=${() => call("shellx.machines_remote", address, !shown("boot"), "boot")}>${VIEWS.boot.label}<//>` : null}
     <${Button} size="sm" kind=${stern ? "" : lead} icon="eye" cls=${cx("mach-remote-btn", shown("details") && "on")}
     title=${MACH.remote(name, on)} onClick=${() => call("shellx.machines_remote", address, !shown("details"), "details")}>${VIEWS.details.label}<//>
-    ${stern ? html`<${Button} size="sm" icon="wave" cls=${cx("mach-health-btn", shown("health") && "on")} title=${VIEWS.health.title}
+    ${views.includes("health") ? html`<${Button} size="sm" icon="wave" cls=${cx("mach-health-btn", shown("health") && "on")} title=${VIEWS.health.title}
       onClick=${() => call("shellx.machines_remote", address, !shown("health"), "health")}>${VIEWS.health.label}<//>` : null}`;
 }
 
@@ -1595,7 +1601,7 @@ function MachineRow({ r, on, remote, view, card, getting }) {
     ...(proj ? [{ label: "Extract a new project", icon: "extract", disabled: r.card_missing, onClick: () => call("shellx.machines_extract", r.id) }] : []),
     { sep: true },
     { label: r.address ? "Remote access on the Network tab" : "Set up remote access…", icon: "globe", onClick: () => goMachine("network", r.address) },
-    ...(r.address ? [{ label: "Machine health", icon: "wave", onClick: () => goMachine("health", r.address) }] : []),
+    ...(r.address && MACH_HEALTH_MAKERS.includes(r.mfr) ? [{ label: "Machine health", icon: "wave", onClick: () => goMachine("health", r.address) }] : []),
     ...(r.address && r.announces === false ? [{ label: "Find it by itself…", icon: "globe", disabled: on !== true, onClick: () => call("shellx.machines_announce_on", r.address) }] : []),
     ...((r.backup_machines || []).length ? [{ sep: true },
       { label: "Back up settings now", icon: "save", onClick: () => call("shellx.machines_backup_now", r.id) },
@@ -1633,7 +1639,7 @@ function MachineRow({ r, on, remote, view, card, getting }) {
       </div>
     </div>
     <div class="row mach-acts">
-      ${r.address ? html`<${RemoteButton} address=${r.address} name=${r.name || "the machine"} on=${on} open=${open} view=${view} stern=${r.mfr === "stern"} />` : null}
+      ${r.address ? html`<${RemoteButton} address=${r.address} name=${r.name || "the machine"} on=${on} open=${open} view=${view} mfr=${r.mfr} />` : null}
       ${proj ? html`<${Button} size="sm" icon="folder" onClick=${() => call("shellx.machines_open_project", r.id)}>Open project<//>`
         : picks.length ? html`<${Button} size="sm" icon="folder" iconRight="down" title=${MACH.pickProject(r)} onClick=${pickProject}>Open project<//>`
         : html`<${Button} size="sm" icon="extract" disabled=${r.card_missing} title=${MACH.noProject(r)} onClick=${() => call("shellx.machines_extract", r.id)}>Extract<//>`}
@@ -1712,8 +1718,8 @@ function MyMachines({ shell }) {
   // the first one that can be shown (an online one first)
   const asTarget = (address) => {
     const r = rows.find((x) => x.address && x.address === address), n = net.find((x) => x.address === address);
-    return r ? { address: r.address, name: r.name || r.title || "the machine", mfr: r.mfr, stern: r.mfr === "stern" }
-      : n && n.known !== false ? { address: n.address, name: n.name || n.title || "the machine", mfr: "stern", stern: true } : null;
+    return r ? { address: r.address, name: r.name || r.title || "the machine", mfr: r.mfr, views: viewsOf(r.mfr) }
+      : n && n.known !== false ? { address: n.address, name: n.name || n.title || "the machine", mfr: "stern", views: viewsOf("stern") } : null;
   };
   const choices = [...rows.filter((r) => r.address).map((r) => r.address), ...net.filter((n) => n.known !== false).map((n) => n.address)]
     .filter((a, i, all) => all.indexOf(a) === i);
@@ -1740,7 +1746,7 @@ function MyMachines({ shell }) {
       ${n.known === false ? html`<span class="muted small">${MACH.unknownText(n)}</span>` : null}
     </div>
     ${n.known === false ? html`<${Button} size="sm" icon="trash" onClick=${() => call("shellx.machines_forget_network", n.address)}>Forget<//>`
-      : html`<${RemoteButton} address=${n.address} name=${n.name || n.title || "the machine"} on=${online[n.address]} open=${m.remote === n.address} view=${m.remote_view} stern=${true} />`}
+      : html`<${RemoteButton} address=${n.address} name=${n.name || n.title || "the machine"} on=${online[n.address]} open=${m.remote === n.address} view=${m.remote_view} mfr="stern" />`}
     ${n.known !== false && n.announces === false && online[n.address] === true ? html`<${Button} size="sm" icon="globe" cls="sx-mach-announce" disabled=${running} title=${MACH.announce(n)} onClick=${() => call("shellx.machines_announce_on", n.address)}>Find it by itself…<//>` : null}
     ${n.newer ? html`<${GetButton} menu=${true} target=${n.address} t=${n} stock=${true} busy=${getting} />` : null}
     ${n.known === false ? null : html`<${Button} size="sm" kind="ghost" icon="more" title="More" onClick=${(e) => openShellMenu(e.currentTarget, [

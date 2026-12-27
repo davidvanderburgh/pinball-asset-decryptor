@@ -2,7 +2,8 @@
 // from the flipper that makes it. Pure, so the tests run it in Node.
 //
 // pf is what the maker's playfield call answers: inserts [{name, x, y, shots}] and, where the app knows the flippers,
-// aim {flippers: {side: [x, y] of the raised tip}, low, from: {route name: side}}, all in the picture's own pixels.
+// aim {flippers: {side: [x, y] of the raised tip}, low, from: {route name: side, "" for a shot no known flipper makes}},
+// all in the picture's own pixels. PAD-2574: an insert with sw is no light but a switch's place, for a shot without one.
 
 // "Left ramp" is the route left_ramp
 export const routeName = (shot) => String(shot || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
@@ -16,6 +17,7 @@ const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export function flipperFor(aim, shot, x) {
   const f = (aim && aim.flippers) || {};
   const named = ((aim && aim.from) || {})[routeName(shot)];
+  if (named === "") return null;
   if (named && f[named]) return f[named];
   if (!f.left || !f.right) return null;
   return x < (f.left[0] + f.right[0]) / 2 ? f.right : f.left;

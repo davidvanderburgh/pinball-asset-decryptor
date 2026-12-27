@@ -569,6 +569,8 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .mh-wrap.mh-inline { position: static; inset: auto; z-index: auto; overflow: visible; padding: 0; background: none; }
 .mh-inline .mh-sheet { border: 0; padding: 0; background: none; box-shadow: none; }
 .mh-inline .mh-grid { grid-template-columns: minmax(0, 1fr); }
+.mh-inline .mh-few .mh-events { grid-column: auto; grid-row: auto; }
+.mh-inline .mh-few .mh-events .mh-list { height: 300px; }
 /* Simon (2026-12-13): a machine's buttons sit higher, with some room under them */
 .sx-mach-page .mach-row > .btn, .sx-mach-page .mach-row > .mach-acts { align-self: flex-start; margin-top: 4px; }
 .md-handle.on { box-shadow: -3px 2px 10px rgba(0, 0, 0, .45), inset 3px 0 0 rgba(255, 255, 255, .35); }

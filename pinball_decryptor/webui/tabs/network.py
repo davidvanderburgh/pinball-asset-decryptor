@@ -24,7 +24,7 @@ from .network_boards import BoardsCard
 from .network_lights import LightsPage
 from .. import compat
 from ..phone_host import PhoneHost
-from ...core import card_extras, machine_screen, pad_ssh_key, remote_buttons, ssh_card, twitch_votes, wifi_card
+from ...core import card_extras, machine_check, machine_screen, pad_ssh_key, remote_buttons, ssh_card, twitch_votes, wifi_card
 
 #: PAD-1397: Send to machine, said for someone who has never heard of it
 SEND_INTRO = ("Changes go to the machine over your network instead of writing the SD card: only the files that "
@@ -565,7 +565,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         self.set(project=project, source=self._source(), supported=bool(info['supported'] and os.path.isdir(project)),
                  reason=info['reason'] if project else 'Select a project folder on the Extract tab first.',
                  enabled=enabled, public_keys=keys, error=error, offered=ssh_card.offered(self.mfr),
-                 known=self._known(), maker=_maker(self.mfr),
+                 known=self._known(), maker=_maker(self.mfr), check_offered=machine_check.offered(_maker(self.mfr)),
                  screen_small=machine_screen.small_live(self.mfr), pad_key=pad_ssh_key.public_line(),
                  spike1=_spike1(self.mfr),
                  intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else SPIKE1_INTRO if _spike1(self.mfr) else INTRO,
@@ -1608,21 +1608,39 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
     # David: "be able to diagnose effortlessly if there is an issue with any custom software mod or otherwise"
     # (core/machine_check.py): rules over the recorded games, crash records and health numbers, each finding saying
     # whose it most likely is (PAD's, the game's or the machine's).
+    def _check_choices(self):
+        """What can be checked: ``(choices, emulator runs, the maker whose machine it is, '' for a Stern)``."""
+        from ...core import machine_history
+        address = self.get('address')
+        maker = _maker(self.mfr)
+        if address:
+            maker = machine_history.state(machine_history.id_for_address(address)).get('maker') or maker
+        if maker == 'stern' or not machine_check.offered(maker):    # parity: dispatch, the rigs listed are Stern's
+            choices, runs = self._health_choices()
+            maker = ''
+        else:
+            choices, runs = [], []
+            if address:
+                choices.append({'id': 'machine', 'label': '%s at %s' % (self.get('machine_game') or 'Your machine',
+                                                                        address)})
+        if address:
+            choices.append({'id': 'history', 'label': 'The games this computer collected'})
+        return choices, runs, maker
+
     @rpc
     def open_check(self, target=None):
         """Check *target*: ``'machine'`` (the picked machine: its new games collected first), ``'rig:N'`` (the
         emulator's game on rig N) or ``'history'`` (only what this computer collected); none given, the first."""
-        choices, runs = self._health_choices()
-        if self.get('address'):
-            choices.append({'id': 'history', 'label': 'The games this computer collected'})
+        choices, runs, maker = self._check_choices()
         ids = [c['id'] for c in choices]
         if target not in ids:
             target = ids[0] if ids else ''
-        self.set(check_open=True, check_choices=choices, check_target=target,
+        self.set(check_open=True, check_choices=choices, check_target=target, check_maker=maker,
                  check={'busy': '', 'error': '' if target else
-                        'There is nothing to check yet. Pick a machine on this tab, or start a game on the emulator.'})
+                        'There is nothing to check yet. Pick a machine on this tab%s.' % (
+                            '' if maker else ', or start a game on the emulator')})
         if target:
-            self._check_run(target, runs)
+            self._check_run(target, runs, maker)
         return True
 
     @rpc
@@ -1632,12 +1650,11 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             path = self.window.ask_open('machine_logs', 'Check a logs zip', filetypes=[('Zip file', '*.zip')])
         if not path:
             return False
-        choices, runs = self._health_choices()
-        if self.get('address'):
-            choices.append({'id': 'history', 'label': 'The games this computer collected'})
+        choices, runs, maker = self._check_choices()
         choices.append({'id': 'zip', 'label': os.path.basename(path)})
-        self.set(check_open=True, check_choices=choices, check_target='zip', check={'busy': '', 'error': ''})
-        self._check_run('zip', runs, zip_path=path)
+        self.set(check_open=True, check_choices=choices, check_target='zip', check_maker=maker,
+                 check={'busy': '', 'error': ''})
+        self._check_run('zip', runs, maker, zip_path=path)
         return True
 
     @rpc
@@ -1647,14 +1664,14 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             self.set(check_open=False)
         return True
 
-    def _check_run(self, target, runs, zip_path=None):
+    def _check_run(self, target, runs, maker='', zip_path=None):
         from ...core import machine_check, machine_health
         job = object()
         self._check_job = job
         address = self.get('address')
         # PAD-2560: each check's row, dark until it has run; a new run number starts the page's lamps over
         self._check_runs = getattr(self, '_check_runs', 0) + 1
-        run_no, rows = self._check_runs, machine_check.waiting()
+        run_no, rows = self._check_runs, machine_check.waiting(maker)
 
         def busy(text):
             return {'busy': text, 'error': '', 'run': run_no, 'checks': [dict(r) for r in rows]}

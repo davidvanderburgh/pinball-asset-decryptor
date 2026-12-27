@@ -145,3 +145,21 @@ def wipe(machine, kind):
     seen = look(machine, kind)
     machine_care._sh(machine, PLACES[kind] + '; [ -n "$T" ] && { rm -f "$T.1"; [ -f "$T" ] && : > "$T"; sync; }', 40)
     return sum(t['games'] for t in seen['traces'])
+
+
+#: the runtime's crash log lies by its mode log: beside the trace, or in the pad folder the modes are in
+_CRASHES = ('; for d in "$(dirname "${T:-/none/x}")" $M $(for m in $M; do dirname "$m"; echo "$(dirname "$m")/vm"; done); do '
+            'for f in "$d/pad_crash.log.1" "$d/pad_crash.log"; do [ -f "$f" ] && echo "$f"; done; done; true')
+
+
+def crash_script(kind):
+    """Lists the crash logs on *kind*'s machine, one path a line."""
+    return PLACES[kind] + _CRASHES
+
+
+def crash_files(machine, kind):
+    """The crash logs (``pad_crash.log`` and the older part, ``.1``) PAD's runtime keeps on *machine*, by their paths."""
+    if not has(kind):
+        return []
+    from .machine_care import _sh
+    return list(dict.fromkeys(p for p in _sh(machine, crash_script(kind), 60).splitlines() if p.startswith('/')))

@@ -682,7 +682,10 @@ def _files(machine):
         a = line.split(None, 1)
         if len(a) == 2 and a[0].isdigit() and a[1].startswith('/'):
             out.append((a[1], int(a[0])))
-    return out
+    # PAD-2568: the crash log of PAD's runtime, for Check a logs zip
+    from . import trace_history
+    listed = {p for p, _size in out}
+    return out + [(p, 0) for p in trace_history.crash_files(machine, _p(machine)['key']) if p not in listed]
 
 
 def _quote(path):

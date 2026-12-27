@@ -81,9 +81,9 @@ export function MachineCheck({ n }) {
         <${Button} disabled=${busy} onClick=${() => call("network.check_zip")}>Check a logs zip…<//>
         <${Button} kind="ghost" icon="x" title="Close (Esc)" label="Close" onClick=${() => call("network.close_check")} />
       </div>
-      <p class="small muted mh-intro">Looks over the games the machine recorded, its crash records and its health
-        numbers. Each finding says whether it is most likely PAD's software, the game or the machine itself, with
-        the moments that show it. Nothing on the machine is changed.</p>
+      <p class="small muted mh-intro">${n.check_maker
+        ? "Looks over the games the machine recorded, its crashes and its free space. Each finding says whether it is most likely PAD's software, the game or the machine itself, with the moments that show it. Nothing on the machine is changed."
+        : "Looks over the games the machine recorded, its crash records and its health numbers. Each finding says whether it is most likely PAD's software, the game or the machine itself, with the moments that show it. Nothing on the machine is changed."}</p>
       ${busy ? html`<p class="mc-status" role="status">${c.busy}</p>` : null}
       ${c.error ? html`<p class="mc-status err-ink" role="alert">${c.error}</p>` : null}
       ${!c.error && (c.checks || []).length ? html`<${Checks} run=${c.run} rows=${c.checks} />` : null}
@@ -92,7 +92,7 @@ export function MachineCheck({ n }) {
         <div class="small muted">${c.line}${c.when ? ` Checked at ${c.when}.` : ""}</div>
       </div>` : null}
       ${!busy && findings.length ? html`<ul class="mc-list">${findings.map((f, i) => html`<${FindingCard} key=${i} f=${f} />`)}</ul>` : null}
-      ${!busy && n.address && n.maker !== "jjp" ? html`<div class="mc-stock">
+      ${!busy && n.address && !n.check_maker ? html`<div class="mc-stock">
         <div class="lbl">Is it PAD's modes?</div>
         <p class="small muted">Play one game with PAD's modes off: the game restarts as the stock game once, and the
           flight recorder still records it. Check again afterwards to compare the games with and without the modes.

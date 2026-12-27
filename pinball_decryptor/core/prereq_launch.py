@@ -172,7 +172,23 @@ def runtime_text(rows, size_mb, stale=False):
                size_mb))
 
 
-def restart_text(rows, stuck, distro=None, why=""):
+def run_restart_text(stuck, distro=None, why="", extract=False):
+    """The question in the middle of a run whose Linux did not start
+    (PAD-2594): :func:`restart_text`'s, and what each answer does to it."""
+    question = restart_text([], stuck, distro, why, offer_reinstall=False)
+    if extract:
+        return ("This Extract needs WSL, the Linux part of Windows.\n\n%s\n\n"
+                "Yes: WSL restarts and this Extract carries on. It takes "
+                "about a minute.\n"
+                "No: the Extract cannot finish." % question)
+    return ("This Write needs WSL, the Linux part of Windows.\n\n%s\n\n"
+            "Yes: WSL restarts and this Write carries on. It takes about a "
+            "minute.\n"
+            "No: the Write goes on without WSL. It may stop, or leave some "
+            "of your files off the card." % question)
+
+
+def restart_text(rows, stuck, distro=None, why="", offer_reinstall=True):
     """The question before ROUTE_RESTART.  *stuck*: WSL itself did not
     start the Linux in time; else that Linux answered with an error.
     *distro*: the Linux the app uses (None = this PC's default)."""
@@ -187,11 +203,16 @@ def restart_text(rows, stuck, distro=None, why=""):
             + "%s does not need reinstalling." % name)
         after = ""
     else:
-        what = ("%s, the Linux this app installed, did not start%s.%s"
-                % (name, " (%s)" % why if why else "",
-                   " " + waits if waits else ""))
+        said = " (%s)" % why if why else ""
+        if distro:
+            what = "%s, the Linux this app installed, did not start%s." % (
+                name, said)
+        else:
+            what = "This PC's own Linux in WSL did not start%s." % said
+        what += " " + waits if waits else ""
+        # only the app's own Linux is the app's to reinstall
         after = (" If %s still does not start after that, the app offers to "
-                 "reinstall it." % name)
+                 "reinstall it." % name) if distro and offer_reinstall else ""
     return ("%s\n\nRestart WSL now? Everything running in WSL stops, "
             "including the emulators and any Linux windows of your own. "
             "Nothing is deleted. Windows may ask for administrator "

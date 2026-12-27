@@ -254,6 +254,12 @@ def uses_debugfs(platform=None):
     return p == "darwin" or p.startswith("linux")
 
 
+def _start_check(ex):
+    """``ex.check_available()``, its text ready to go into a sentence that ends itself."""
+    ok, msg = ex.check_available()
+    return ok, msg if ok else str(msg).rstrip(". ")
+
+
 def available():
     """``(ok, message)`` — whether ext4 growth can run on this platform."""
     if uses_debugfs():
@@ -265,7 +271,7 @@ def available():
         ex = create_executor()
     except Exception as e:  # noqa: BLE001
         return False, str(e)
-    ok, msg = ex.check_available()
+    ok, msg = _start_check(ex)
     if not ok:
         return False, msg
     reason = loop_unavailable_reason(ex)
@@ -555,7 +561,7 @@ def grow_files(image_path, part_offset, jobs, log=None, cancel=None,
                                    timeout)
 
     ex = create_executor()
-    ok, msg = ex.check_available()
+    ok, msg = _start_check(ex)
     if not ok:
         raise Ext4GrowUnavailable(
             "Can't grow files on this system: %s. The affected "
@@ -639,7 +645,7 @@ def run_on_luks(image_path, part_offset, body, luks, part_size, timeout=900,
             "Can't change files on an encrypted card on this system through "
             "dm-crypt (run_on_luks_debugfs is this system's way).")
     ex = create_executor()
-    ok, msg = ex.check_available()
+    ok, msg = _start_check(ex)
     if not ok:
         raise Ext4GrowUnavailable("Can't change files on this card on this "
                                   "system: %s." % msg)
@@ -1216,7 +1222,7 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
     if not (jobs or remove or rmdirs):
         return 0
     ex = create_executor()
-    ok, msg = ex.check_available()
+    ok, msg = _start_check(ex)
     if not ok:
         raise Ext4GrowUnavailable(
             "Can't write files on this system: %s. The affected file(s) keep "
@@ -1733,7 +1739,7 @@ def _luks_local(image_path, part_offset, luks, part_size, make_script, log, time
     if not part_size:
         raise ValueError("an encrypted partition needs its size")
     ex = create_executor()
-    ok, msg = ex.check_available()
+    ok, msg = _start_check(ex)
     if not ok:
         raise Ext4GrowUnavailable("Can't change files on this card on this system: %s." % msg)
     t0 = time.monotonic()
@@ -1949,7 +1955,7 @@ def remove_paths(image_path, part_offset, paths, epoch, log=None, timeout=600):
     dirs = sorted({p.rstrip("/") for p in paths if p.endswith("/")}, key=lambda d: -d.count("/"))
     cmds = ['rm "%s"' % p for p in files] + ['rmdir "%s"' % d for d in dirs]
     ex = create_executor()
-    ok, msg = ex.check_available()
+    ok, msg = _start_check(ex)
     if not ok:
         raise Ext4GrowUnavailable("Can't change the card's files on this system: %s." % msg)
     image_exec = ex.to_exec_path(os.path.abspath(image_path))

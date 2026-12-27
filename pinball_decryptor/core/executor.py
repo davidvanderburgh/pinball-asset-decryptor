@@ -17,7 +17,7 @@ import sys
 import threading
 from collections import deque
 
-from . import runtime
+from . import runtime, wsl_rescue
 
 _CREATE_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
@@ -114,6 +114,16 @@ class WslExecutor(CommandExecutor):
         return runtime.wsl_head(root=True) + ["--", "bash", "-c"]
 
     def run(self, bash_cmd, timeout=120):
+        try:
+            return self._run_once(bash_cmd, timeout)
+        except CommandError as e:
+            # the Linux never started, so the command never ran: once WSL is
+            # going again it can simply be run (PAD-2594)
+            if not wsl_rescue.rescue_start(e.output):
+                raise
+        return self._run_once(bash_cmd, timeout)
+
+    def _run_once(self, bash_cmd, timeout):
         full_cmd = self._head() + [bash_cmd]
         try:
             result = subprocess.run(
@@ -195,7 +205,8 @@ class WslExecutor(CommandExecutor):
         # distro in the key, a share mounted in the old one is remembered as
         # a path that simply does not exist in the new one, and the pipeline
         # fails on a file it can see in Explorer.
-        key = (runtime.wsl_distro() or "", server.lower(), share.lower())
+        key = (runtime.wsl_distro() or "", wsl_rescue.restarts,
+               server.lower(), share.lower())
         with self._unc_lock:
             mount_point = self._unc_mounts.get(key)
             if mount_point is None:
@@ -227,22 +238,28 @@ class WslExecutor(CommandExecutor):
         return path
 
     def check_available(self):
-        ours = runtime.wsl_distro()
-        try:
-            self.run("echo ok", timeout=15)
+        err = wsl_start_error(self)
+        if err is None:
+            ours = runtime.wsl_distro()
             return True, "WSL2 available" + (" (%s)" % ours if ours else "")
-        except Exception as e:
-            # A REGISTERED DISTRO THAT NO LONGER STARTS fails this exactly
-            # like a machine with no WSL on it, and "install WSL" is the one
-            # instruction that cannot help there (PAD-113).  Say what failed
-            # and give the check that tells the two apart, before naming an
-            # install that is only right for one of them.
-            #
-            # AND NAME THE DISTRO IT ACTUALLY TRIED, because since the app
-            # brought its own there are two candidates and "the default
-            # distro" is the wrong one to go and inspect on most machines
-            # that have ours.
-            return False, wsl_unavailable_text(e)
+        # A REGISTERED DISTRO THAT NO LONGER STARTS fails this exactly
+        # like a machine with no WSL on it, and "install WSL" is the one
+        # instruction that cannot help there (PAD-113): the text says what
+        # failed, and names the Linux it tried.
+        return False, wsl_unavailable_text(err)
+
+
+def wsl_start_error(executor):
+    """None when *executor*'s Linux answers, else what went wrong.  Every
+    maker's WslExecutor checks here, so a Linux that does not start is
+    offered a WSL restart in the middle of any run (PAD-2594)."""
+    try:
+        executor.run("echo ok", timeout=15)
+        return None
+    except Exception as e:                              # noqa: BLE001
+        if wsl_rescue.rescue(getattr(e, "output", None) or str(e)):
+            return None
+        return e
 
 
 def wsl_unavailable_text(err="") -> str:
@@ -261,24 +278,19 @@ def wsl_unavailable_text(err="") -> str:
     above the tabs on every manufacturer, which does the restart (and the
     reinstall when a restart does not help); this used to name a Fix setup
     button that only the Stern Emulate tab has."""
-    from . import wsl_rescue
     err = getattr(err, "output", None) or str(err or "")
     from . import prereqs
     why = prereqs.vm_platform_reason()
     if why:
         return "WSL2 not available: " + why
     ours = runtime.wsl_distro()
-    if wsl_rescue.is_stuck(err) or ours:
-        wsl_rescue.remember_failure()
+    if not wsl_rescue.is_stuck(err) and not wsl_rescue.restart_can_help(err):
+        return ("WSL2 not available: WSL has no Linux set up on this PC. %s."
+                % wsl_rescue.INSTALL_MISSING)
+    wsl_rescue.remember_failure()
     if wsl_rescue.is_stuck(err):
         return "WSL2 not available: " + wsl_rescue.stuck_text(ours, err)
-    if ours:
-        return "WSL2 not available: " + wsl_rescue.broken_text(ours, err)
-    return ("WSL2 not available: a command in the default "
-            "distro failed. If WSL is installed, check that "
-            "the distro still starts — 'wsl -l -v', then "
-            "'wsl -d <name> -- echo ok'. If it is not "
-            "installed: wsl --install -d Ubuntu")
+    return "WSL2 not available: " + wsl_rescue.broken_text(ours, err)
 
 
 class NativeExecutor(CommandExecutor):

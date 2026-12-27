@@ -300,10 +300,12 @@ def test_extract_gate_names_the_feature_and_asks_no_apt(monkeypatch):
     assert "Virtual Machine Platform" in core_executor.wsl_unavailable_text()
 
 
-def test_extract_gate_without_a_known_cause_keeps_the_distro_check(
+def test_extract_gate_without_a_known_cause_offers_the_restart(
         monkeypatch):
     monkeypatch.setattr(prereqs, "_virtualization_disabled", lambda: False)
     monkeypatch.setattr(prereqs, "_vm_platform_off", lambda: False)
     monkeypatch.setattr(runtime, "wsl_distro", lambda: None)
     text = core_executor.wsl_unavailable_text()
-    assert "wsl -l -v" in text and "Microsoft Store" not in text
+    # PAD-2594: a button to click, not a command to find a place for
+    assert "Install Missing" in text and "wsl -l -v" not in text
+    assert "Microsoft Store" not in text

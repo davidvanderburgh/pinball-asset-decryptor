@@ -4410,6 +4410,8 @@ def _runtime_class(base):
             if self.pad_keys.names:
                 self.game.modes.remove(self.pad_keys)
             self.pad_stop_all("the game ended")
+            if self.blocks is not None:
+                self.blocks.bot_game_over()                            # PAD-2579
             self.layer = None                       # PAD-2375: apiav keeps showing what no one takes away
 
         def evt_game_starting(self):

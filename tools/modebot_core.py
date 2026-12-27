@@ -46,10 +46,13 @@ BACK_S = (0.8, 1.4)             # game: from the switch back to a flipper
 SOFT_S = (0.9, 1.6)             # game: a shot that hits nothing
 HOLD_S = 0.12                   # game: a ball on a switch
 HOLD_REAL_S = 0.06              # and no shorter than this, however fast the game runs: it has to see it
-PLUNGE_S = (0.6, 1.4)           # game: a ball waits in the lane
+PLUNGE_S = (1.0, 1.8)           # game: a ball waits in the lane
+LANE_REAL_S = 1.5               # and real: a busy game looks at its switches twice a second, and never counts a ball it saw arrive and leave at once
 SETTLE_S = 1.2                  # game: from the plunge to a flipper
 DRAIN_S = 8.0                   # game: a drain the board did not do is over
 FIRST_GAME_S = 2.0              # game: no ball anywhere for this long at the beginning: a game is started
+OVER_S = 20.0                   # game: a game that was on is over when it says so for this long (Guns N' Roses says it between balls)
+ENTER_S, ENTER_REAL_S = 4.0, 0.8    # game and real: Start again and again, through the initials of a high score
 START_AGAIN_S = 20.0            # game: Start did nothing (the attract show still loading): pressed again
 NO_BALL_S = 25.0                # game: a game is on by the log, and no ball came
 WAKE_S = 6.0                    # game: a ball is waited for: the title's own button (a select screen) again
@@ -116,6 +119,7 @@ class Rig:
     """What a rig has to tell and do; the switches are its own numbers or names."""
 
     name = "game"
+    serve_speed = None              # no faster than this while a ball is served, for a game that loses count of it then
     game_on = None                  # is a game being played, by the mode log (None: it has not said)
 
     def now(self):
@@ -148,6 +152,9 @@ class Rig:
     def start_game(self):
         """Coins and Start. It may wait: nothing else goes on then."""
         raise NotImplementedError
+
+    def enter(self):
+        """A game is over and Start did not begin the next one: Start alone, for the letters of a high score."""
 
     def wake(self):
         """A ball is waited for: the button that gets the title on (a choice of player, a manual launch)."""
@@ -193,7 +200,9 @@ class Bot:
         self.doing = None                       # {"op", "shot", "due": [(game s, fn)], "end": game s, "gone": bool}
         self.held = []                          # [(switch, game s, real s)] to let go of
         self.ball, self.games = None, 0
-        self.quiet = self.asked = self.woke = self.lane_due = None
+        self.speed = self.told = None           # what the app asked for, and what the game was told
+        self.quiet = self.asked = self.woke = self.lane_due = self.entered = None
+        self.was_on, self.off_at = False, None
         self.free_at = 0.0                      # a ball just launched is on its way until then
         self.had = (0, False)
         self._log_at = self._beat_at = -9.0
@@ -201,6 +210,16 @@ class Bot:
     # ---- what is there
     def _on(self):
         return self.tail.on if self.tail is not None else None
+
+    def _over(self, now):
+        """Is no game on? One that was on may say so for a moment between two balls."""
+        on = self._on()
+        if on is not False:
+            self.was_on, self.off_at = self.was_on or bool(on), None
+            return False
+        if self.off_at is None:
+            self.off_at = now
+        return not self.was_on or now - self.off_at >= OVER_S
 
     def _where(self, now):
         out, lane = self.had
@@ -227,7 +246,8 @@ class Bot:
                     self.can[name] = sws
             self.say({"can": {n: str(s[0]) for n, s in self.can.items()}})
         elif op == "speed":
-            self.r.set_speed(max(0.25, min(8.0, float(arg))))
+            self.speed, self.told = max(0.25, min(8.0, float(arg))), None
+            self._pace()
         elif op == "play":
             self.playing = arg == "1"
         elif op in ("start", "stop"):
@@ -238,6 +258,17 @@ class Bot:
             self._fly(op, arg)
         elif op:
             raise ValueError("unknown command %r" % op)
+
+    def _pace(self):
+        """The speed the app asked for, but a ball on its way to the lane is served at the title's own."""
+        k = self.speed
+        if k is None:
+            return
+        if self.r.serve_speed and self._on() and (self.had[0] == 0 or self.had[1]):
+            k = min(k, self.r.serve_speed)
+        if k != self.told:
+            self.told = k
+            self.r.set_speed(k)
 
     def _fly(self, op, shot):
         now = self.r.now()
@@ -297,6 +328,7 @@ class Bot:
         if where != self.ball:
             self.ball = where
             self.say({"ball": where, "t": round(now, 2)})
+        self._pace()
         if self.playing:
             self._keep_going(now, where)
         if self.tail is not None and real - self._log_at >= LOG_EVERY_S:
@@ -321,20 +353,22 @@ class Bot:
         if not self.had[1]:
             self.lane_due = None
         elif self.lane_due is None:
-            self.lane_due = now + self.rng.uniform(*PLUNGE_S)
-        elif now >= self.lane_due:
+            self.lane_due, self.lane_real = now + self.rng.uniform(*PLUNGE_S), time.monotonic() + LANE_REAL_S
+        elif now >= self.lane_due and time.monotonic() >= self.lane_real:
             self.lane_due = None
             self.r.plunge()
-        if self._on() is False and self.had[0] > 0 and self.quiet is not None and now - self.quiet > FIRST_GAME_S:
+        off = self._over(now)
+        if off and self.had[0] > 0 and self.quiet is not None and now - self.quiet > FIRST_GAME_S:
             self.r.drain()                      # the game waits for every ball before it serves one
             self.quiet = now
         if where != "none":
-            self.quiet = self.asked = self.woke = None
+            self.quiet = self.asked = self.woke = self.entered = None
             return
         if self.quiet is None:
             self.quiet = now
         # Start is a second player's while ball 1 is on: only pressed when no game is on, or no ball can be on its way
-        off = self._on() is False
+        if self._on() is False and not off:
+            return
         wait = FIRST_GAME_S if off or not self.games else NO_BALL_S
         again = START_AGAIN_S if off else NO_BALL_S
         if not self._on() and now - self.quiet >= wait and (self.asked is None or now - self.asked >= again):
@@ -342,6 +376,10 @@ class Bot:
             self.say({"game": self.games})
             self.r.start_game()
             self.asked = self.woke = self.r.now()
+            self.entered = (self.asked, self.real())
+        elif off and self.was_on and self.entered and now - self.entered[0] >= ENTER_S and self.real() - self.entered[1] >= ENTER_REAL_S:
+            self.entered = (now, self.real())
+            self.r.enter()
         elif not off and now - self.quiet >= WAKE_S and (self.woke is None or now - self.woke >= WAKE_S):
             self.woke = now
             self.r.wake()

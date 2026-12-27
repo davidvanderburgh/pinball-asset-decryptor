@@ -797,6 +797,12 @@ class Player(object):
                     out.append((m, what))
         return out
 
+    def bot_game_over(self):
+        """The runtime is taken off the game when it is over: nothing asks again until the next one."""
+        if self.watched and self.bot_game:
+            self.bot_log(None, "game: in_game 1 -> 0")
+            self.bot_game = 0
+
     def watch_say(self, m, w):
         secs = int(max(0.0, m["left"]) + 0.999) if m.get("running") and m.get("seconds", 0) > 0 else -1
         w.say(m, self.host.player_up() if self.host.in_game() else 0, secs, time.time())

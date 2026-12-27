@@ -388,3 +388,87 @@ def test_a_game_that_falls_behind_is_slowed_down(monkeypatch, n, then):
     p.h, p.tell = h, lambda *_a: None
     p._on_flipper(n)
     assert h.ball == "rest" and h.pace == then and clock["real"] < MR.LATE_S + 10
+
+
+def test_a_game_that_is_over_for_a_moment_between_balls_gets_no_second_player():
+    """Guns N' Roses says "no game" for a second or more at the end of each ball: Start then adds a player."""
+    C, clock, told = BB.C, {"t": 0.0}, []
+
+    class Fake(C.Rig):
+        now = staticmethod(lambda: clock["t"])
+        balls = staticmethod(lambda: (int(tail.on), False))
+        start_game = staticmethod(lambda: told.append("start"))
+        enter = staticmethod(lambda: told.append("enter"))
+    tail = N(on=False, lines=lambda: [])
+    bot = C.Bot(Fake(), tail, lambda _d: None)
+    bot.real = lambda: clock["t"]
+    bot.playing = True
+
+    def run(s):
+        for _i in range(int(s * 10)):
+            clock["t"] += 0.1
+            bot.tick()
+    run(3)
+    assert told == ["start"]                    # the first game waits for nothing
+    tail.on = True
+    run(3)
+    tail.on = False
+    run(5)
+    tail.on = True
+    run(2)
+    assert told == ["start"]                    # that was the end of a ball
+    tail.on = False
+    run(30)
+    assert told[1] == "start" and set(told[2:]) == {"enter"}    # over: a new game, and the letters of a high score
+
+
+def test_a_ball_is_served_at_normal_speed_where_the_game_needs_it():
+    """Rick and Morty's loop, sped up, fires a ball out of its lane before it counted it."""
+    C, asked, had = BB.C, [], [(0, False)]
+
+    class Fake(C.Rig):
+        serve_speed = 1.0
+        now = staticmethod(lambda: 0.0)
+        balls = staticmethod(lambda: had[0])
+        set_speed = staticmethod(asked.append)
+    tail = N(on=False, lines=lambda: [])
+    bot = C.Bot(Fake(), tail, lambda _d: None)
+    bot.command("speed 4")
+    for on, now in ((True, (0, False)), (True, (1, True)), (True, (1, False)), (True, (0, False)), (False, (0, False))):
+        tail.on, had[0] = on, now
+        bot.tick()
+    assert asked == [4.0, 1.0, 4.0, 1.0, 4.0]
+    asked.clear()
+    bot.r.serve_speed = None
+    tail.on = True
+    bot.tick()
+    assert asked == []
+
+
+def test_a_game_that_wants_its_launch_button_gets_it(monkeypatch):
+    r, did, clock = BB.Rig.__new__(BB.Rig), [], [10.0]
+    r.keys, r.by_button, r.pressed, r.b = {"launch": 11}, True, -99.0, N(plunge=lambda: did.append("by hand"))
+    monkeypatch.setattr(r, "now", lambda: clock[0], raising=False)
+    monkeypatch.setattr(r, "_tap", did.append, raising=False)
+    for t in (10.0, 12.0, 14.0, 40.0):
+        clock[0] = t
+        r.plunge()
+    assert did == [11, "by hand", 11, 11]       # the button did nothing the first time
+    r.by_button = False
+    r.plunge()
+    assert did[-1] == "by hand"
+
+
+def test_a_p_roc_game_says_that_it_is_over():
+    """Its runtime is taken off the game then, so its own look at the game never sees it."""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "spooky_emu", "modes", "proc"))
+    try:
+        import padblocks_proc as PB
+    finally:
+        sys.path.pop(0)
+    over = next(c for c in vars(PB).values() if hasattr(c, "bot_game_over")).bot_game_over
+    said = []
+    me = N(watched=[1], bot_game=1, bot_log=lambda _m, text: said.append(text))
+    over(me)
+    over(me)
+    assert said == ["game: in_game 1 -> 0"] and BB.C.GAME_RE.match("5 [mode] " + said[0]).group(1) == "0"

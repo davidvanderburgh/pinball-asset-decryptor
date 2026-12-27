@@ -29,6 +29,7 @@ import modebot_core as C  # noqa: E402
 import replayclock  # noqa: E402
 
 COINS = 4
+PRESSED_S = 8.0                 # game: a ball still in the lane this soon after the Launch button was pressed is sent off without it
 COIN_GAP_S = 1.2                # real seconds: Alien drops a coin that comes sooner
 LOOK_S = 0.04                   # real seconds between two looks at the board
 FROZEN = 56                     # blkwatch_core.py: ms the game has stood frozen
@@ -303,6 +304,9 @@ class Rig(C.Rig):
         self.clock = replayclock.GameClock(self.block.speed if self.fast else lambda: 1.0)
         self.was = (self.block.asked() or 1.0) if self.fast else 1.0
         self.had, self.looked = None, -9.0
+        self.serve_speed = float(os.environ.get("BOT_SERVE_SPEED") or 0) or None
+        self.by_button = os.environ.get("BOT_LAUNCH") == "1" and self.keys["launch"] is not None
+        self.pressed = -99.0
 
     # ---- time
     def _frozen(self):
@@ -351,8 +355,13 @@ class Rig(C.Rig):
             self.b.switch(s, False)
 
     def plunge(self):
-        self.had = None
-        self.b.plunge()
+        self.had, now = None, self.now()
+        if self.by_button and now - self.pressed > PRESSED_S:
+            self.pressed = now
+            self._tap(self.keys["launch"])
+        else:                                   # there is no button, or it did nothing
+            self.pressed = -99.0
+            self.b.plunge()
 
     def drain(self):
         self.had = None
@@ -363,6 +372,9 @@ class Rig(C.Rig):
             for _i in range(COINS):
                 self._tap(self.keys["coin"])
                 self._nap(COIN_GAP_S, COIN_GAP_S)
+        self._tap(self.keys["start"])
+
+    def enter(self):
         self._tap(self.keys["start"])
 
     def wake(self):

@@ -9,4 +9,8 @@ if ! pgrep -f -- "--serve $SPP_RIG/ctl.sock" > /dev/null; then
         < /dev/null >> "$SPP_RIG/gamekeys.log" 2>&1
     for _ in $(seq 1 30); do [ -S "$SPP_RIG/ctl.sock" ] && break; sleep 0.1; done
 fi
+# Rick and Morty counts a ball 0.2 s after it reaches the lane and fires it at 1 s. Sped up, its loop is late for both,
+# fires first and never counts that ball: the ball's end is then missed for good.
+# It also waits for the Launch button: a ball that left the lane without it is a launch that never ended.
+export BOT_SERVE_SPEED=1 BOT_LAUNCH=1
 exec python3 "$SPP_TOOLS/../../replay/boardbot.py" "sock:$SPP_RIG/ctl.sock" "$SPP_RIG" "$SPP_RIG/blk" "$1"

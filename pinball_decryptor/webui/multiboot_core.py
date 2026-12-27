@@ -4712,6 +4712,10 @@ def write_preview_conf(form):
                 m = row.members[mi]
                 title = (m.title or "").strip() or suggest_title(path, be.key)[0]
                 lines.append("image=%s|%s||||" % (dev, title))
+    # the TEST CARD entry, last, as the card carries it (mkmulticard TEST_ENTRY_TITLE / _SUBTITLE); the menu draws
+    # its picture itself (Simon, 2026-12-27)
+    if be.test_entry and getattr(form, "test_entry", False):
+        lines.append("image=testcard|TEST CARD|test pictures, videos, scenes and sounds")
     lines += ["default=%d" % row_first_image(form, int(form.default)),
               "timeout=%d" % int(form.timeout),
               "heading=%s" % (form.heading or "").strip(),

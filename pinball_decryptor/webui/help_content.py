@@ -672,6 +672,21 @@ HELP_CONTENT = {
             "makes it the slot's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a clip…** on the same video again.",
         ]),
+        ("Bring a picture to life", [
+            "Choose a picture instead of a video, or drop one on a row, and PAD makes a moving clip from it. "
+            "The clip is as long and as large as the one it replaces.",
+            "- **Zoom in** and **Zoom out** move slowly to or from the dot. Drag the dot to what matters.\n"
+            "- **Pan** slides over the picture.\n"
+            "- **Depth** moves the subject more than what is behind it. The first time, PAD asks to download what "
+            "finds the subject. It then works on your PC.\n"
+            "- **Still** shows the picture without a move.",
+            "- **In the slot** shows the move as it will play. Drag the box on the picture to choose what is seen.\n"
+            "- **There and back** ends the move where it began, so the clip repeats without a jump. On by default.\n"
+            "- **Keep the original's sound** gives the new clip the sound of the one it replaces. On by default.\n"
+            "- **Use in this slot** saves the clip in the project's **Moving pictures** folder and puts it in the slot. "
+            "Your own picture is not changed.\n"
+            "- To pick another move later, press **Change the move…** above the replacement.",
+        ]),
         ("Draft from a movie", [
             "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
             "PAD finds a part of the movie for every clip and a part of a song for every piece of music.",
@@ -1880,6 +1895,15 @@ HELP_CONTENT = {
          "row to it, and the operator can still change that row afterwards. On a card with no Music Mode row, "
          "the theme's music plays. With **As the Music Mode row**, the row decides as it does without themes.\n\n"
          "Make Music modes on the Audio tab first."),
+        ("Dates",
+         "Tick **Show by date** on a theme and pick its first and last day. The machine shows that theme by itself on "
+         "those days, every year: Christmas in December, a birthday on the day. After the last day the usual theme "
+         "comes back.\n\n"
+         "- The machine looks at its clock when the game starts, so the look changes at the next power up.\n"
+         "- If two themes have the same day, the one with fewer days shows. A birthday shows in the middle of "
+         "Christmas.\n"
+         "- If the operator picks another theme during those days, their pick stays until the days are over.\n"
+         "- The clock in the service menu has to be right."),
     ],
     "Plugins": [
         ("What it's for", [
@@ -2003,6 +2027,20 @@ HELP_CONTENT = {
             "**Save the sample overlay...** saves a small server and a page that shows the live scores, the "
             "player up, the ball and the modes running: run the server on the computer at your address, then add "
             "its page to OBS as a Browser source or open it in a browser on a second screen. Its README says how.",
+        ]),
+        # PAD-2575
+        ("Score feed on Stern Spike 1", [
+            "A Spike 1 machine has no networking, so a Wi-Fi stick or a network adapter does not work in it. The score "
+            "feed goes out of a USB serial adapter instead. A small board or a computer beside the machine posts the "
+            "scores to your server.\n\n"
+            "- **Adapter:** one with an **FT232R** chip, set to 3.3 V, in one of the machine's USB ports. A CP2102, "
+            "CH340, PL2303 or FT231X does not work.\n"
+            "- **Relay:** an ESP32, a Raspberry Pi or a PC. Two wires go to it from the adapter: TX to its RX, and GND to "
+            "GND.\n"
+            "- **In the app:** tick **Score feed**, type your server's address, then Write the card. Click **Save the "
+            "relay program...** and follow the README in the folder.\n\n"
+            "Your server gets the same message a Spike 2 machine sends, after each game. It works on every Spike 1 game "
+            "but KISS, which uses that port for its topper, and Transformers The Pin.",
         ]),
         ("Mode boards", [
             "**Mode boards** compares scores on a custom mode you share with other owners. Each machine sends its best "

@@ -32,6 +32,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import mod_transfer as MT
 from . import staged_originals
+from . import theme_dates
 from .project_layout import STERN
 
 #: what a comparison can take in, in the order the window lists them: ``(key, label, ready)``
@@ -1171,7 +1172,7 @@ def _same_layout(a, b):
 
 def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None, only=None):
     """``{"rows": [...], "same": n, "twins": {theme of B: theme of A or 0}}``.  A row is one thing a theme
-    shows in its own way: ``{"id", "a", "b", "kind": "scene" | "font" | "look" | "clip" | "music" | "whole",
+    shows in its own way: ``{"id", "a", "b", "kind": "scene" | "font" | "look" | "clip" | "music" | "dates" | "whole",
     "n": the theme in B (0: only in A), "m": in A (0: none, and it is compared with theme 1), "theme": its
     name, "name", "details", "sheets": a font's pictures in A, "say": [in A, in B] in words, "no": why it cannot be merged}``.
     *side_of* ``("a" | "b", theme) -> Side``.  *only*: the ``(theme, kind, name)`` of *sb* to look at."""
@@ -1262,6 +1263,10 @@ def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None, only=
                 say=[x or "None of its own" for x in (play_a, play_b)],
                 no="" if not play_b or play_b.lower() in have else
                 "Project A has no music mode called %s. Make it first, then compare again." % play_b)
+        dates = [SV.dates_of(folder, x) if x and x > 1 else None for folder, x in ((here, m), (there, n))]
+        if dates[0] != dates[1] and wanted(n, "dates", "dates"):       # PAD-2550
+            add(n, m, "dates", ("dates", "dates"), "Dates", "Shows by itself on other dates",
+                say=["Every year, " + theme_dates.text(d) if d else "Only when it is picked" for d in dates])
         if n > 1 and not m and len(rows) == first and wanted(n, "whole", "theme"):
             add(n, 0, "whole", ("theme", "theme"), "The theme itself", "Only in B. It looks like theme 1 of Project A.",
                 say=["Not in this project", names_b[n - 1]])

@@ -19,6 +19,7 @@ THE PROJECT'S SIDECAR (``.staged_changes.json`` :data:`STAGED_KEY`)::
 
     {"names": ["Dark", "Light", ...],                      set 1's name first
      "scenes": {"<scene card path>": {"2": {...}, ...}},   a variant per set, see :func:`variant_source`
+     "dates": {"2": {"from": "12-01", "to": "12-31"}},     the days a theme is worn by itself (core/theme_dates.py)
      "force": 2}                                            optional: a rig run's own set (never written to a card)
 """
 from __future__ import annotations
@@ -134,6 +135,9 @@ def normalise(raw, colour=None, videos=None):
         out["video"] = videos
     if clips:
         out["clips"] = clips
+    dates = {n: d for n, d in theme_dates(raw).items() if n <= len(names)}     # PAD-2550: alone, no reason to build
+    if dates:
+        out["dates"] = dates
     return out
 
 
@@ -460,6 +464,44 @@ _EXTERNAL_RE = re.compile(r"uniform\s+samplerExternalOES\s+\w+\s*;")
 # Simon (2026-11-18): "add a drop down ... which would let the user switch between video (etc.) sets. The first option
 # would be the main set, then SET 2 and so on". The sets are the project's, named here; set 1 is the project as it is.
 
+# PAD-2550: a theme worn by itself on its dates, every year (core/theme_dates.py says which one a day shows)
+def theme_dates(raw):
+    """``{n: {"from", "to"}}`` of the sidecar value *raw*, themes 2 and up: theme 1 is the usual look."""
+    from ...core import theme_dates as TD
+    out = {}
+    got = raw.get("dates") if isinstance(raw, dict) else None
+    for k, v in got.items() if isinstance(got, dict) else ():
+        d = TD.clean(v)
+        if d and str(k).isdecimal() and 2 <= int(k) <= MAX_SETS:
+            out[int(k)] = d
+    return out
+
+
+def dates_of(project, n):
+    """The dates theme *n* is worn on, ``None`` for none."""
+    return theme_dates(_peek_raw(project)).get(int(n))
+
+
+def set_dates(project, n, dates):
+    """Theme *n* is worn by itself on *dates* ``{"from": "MM-DD", "to": "MM-DD"}`` every year (None: never)."""
+    from ...core import theme_dates as TD
+    n = int(n)
+    if not 2 <= n <= len(set_names(project)):
+        raise SceneVariantError("theme 1 is the usual look, so it has no dates" if n == 1 else "there is no theme %s" % n)
+    good = TD.clean(dates) if dates else None
+    if dates and not good:
+        raise SceneVariantError("those are not days of the year")
+    side, raw = _raw(project)
+    have = {str(k): v for k, v in theme_dates(raw).items() if k != n}
+    if good:
+        have[str(n)] = good
+    if have:
+        raw["dates"] = have
+    else:
+        raw.pop("dates", None)
+    _put(project, side, raw)
+
+
 def _raw(project):
     from ...core import staged_changes
     try:
@@ -493,7 +535,7 @@ def _put(project, side, raw):
     if len(names) <= 1 and names in ([], list(DEFAULT_NAMES)) and not raw.get("scenes") and not raw.get("images") \
             and not raw.get("force") and not raw.get("on") and not raw.get("keep") and not raw.get("music") \
             and not raw.get("video_on") and not raw.get("clips") and not raw.get("place") \
-            and not raw.get("fit") and not raw.get("looks"):
+            and not raw.get("fit") and not raw.get("looks") and not raw.get("dates"):
         side.pop(STAGED_KEY, None)                      # one set of the default name and nothing in it: none
     else:
         side[STAGED_KEY] = raw
@@ -632,7 +674,7 @@ def _renumber(raw, order):
         raw["clips"] = clips
     else:
         raw.pop("clips", None)
-    for key in ("scene_carried", "place", "fit", "looks"):       # PAD-2256
+    for key in ("scene_carried", "place", "fit", "looks", "dates"):       # PAD-2256, PAD-2550
         got = {str(new_of[int(k)]): v for k, v in (raw.get(key) or {}).items()
                if str(k).isdigit() and new_of.get(int(k), 0) >= 2 and v}
         if got:
@@ -1306,7 +1348,8 @@ def import_slots(elf):
         PS.SYMBOLS = saved
 
 
-def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=(), looks=None, theme=0, clips=False):
+def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=(), looks=None, theme=0, clips=False,
+             dates=None):
     """``scenes.cfg``: *slots* from :func:`import_slots`, *live* IMAGE SET's value in the game's memory (0: none,
     the last start's set stays), *theme* THEMES' (0: no THEMES row), *sets* how many, *lines* ``[(card path, set, file name)]``, *only* when the card
     carries no modes, *force* a rig run's own set. Simon (2026-12-16): *music* ``{set: music mode}``, *marks* the
@@ -1334,6 +1377,10 @@ def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=()
             out.append("vmark\t%s" % piece.encode("ascii").hex())
         for n, glsl in sorted(looks.items()):
             out.append("vlook\t%d\t%s" % (n, glsl.encode("ascii").hex()))
+    if dates:       # PAD-2550: the theme each day shows; the first line that fits is worn
+        from ...core import theme_dates as TD
+        for n, d in TD.order(dates):
+            out.append("dates\t%d\t%d\t%d" % (n, TD.day(d["from"]), TD.day(d["to"])))
     if force:
         out.append("force\t%d" % force)
     return "\n".join(out) + "\n"
@@ -1451,7 +1498,8 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
     cfg = os.path.join(work, CFG_NAME)
     with open(cfg, "w", encoding="ascii", newline="\n") as f:
         f.write(cfg_text(slots, live, len(sets["names"]), lines, only=only, force=sets.get("force") or 0,
-                         music=music, marks=marks, looks=looks, theme=theme, clips=clips))
+                         music=music, marks=marks, looks=looks, theme=theme, clips=clips,
+                         dates=sets.get("dates")))
     if lines:
         log("Image sets: %d variant(s) of %d scene(s) (%s)%s." % (
             len(lines), len({c for c, _n, _f in lines}), ", ".join(sets["names"]),
@@ -1463,6 +1511,10 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
         if n in music:
             what.append("music mode %d" % music[n])
         log("Themes: %s has %s." % (theme_name(sets, n), " and ".join(what)), "info")
+    if sets.get("dates"):
+        from ...core import theme_dates as TD
+        for n, d in sorted(sets["dates"].items()):
+            log("Themes: %s shows by itself every year on %s." % (theme_name(sets, n), TD.text(d)), "info")
     return cfg, files
 
 

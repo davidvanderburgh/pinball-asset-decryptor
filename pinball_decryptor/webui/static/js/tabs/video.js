@@ -27,6 +27,7 @@ import { useClipScrub } from "../core/clipscrub.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 import { ClipCutModal } from "./clip_cut.js";
 import { CutoutModal, CUTOUT_CLIP_TIP } from "./cutout.js";
+import { STILL_AGAIN_TIP, STILL_TIP, StillClipModal } from "./still_clip.js";
 import { DRAFT_TIP, FilmDraftModal } from "./film_draft.js";
 
 export const css = true;
@@ -1226,6 +1227,8 @@ export default function VideoTab() {
   const choose = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.choose", rel)); };
   // PAD-2344: a stretch of a clip, and a piece of its picture
   const cutClip = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.clipcut_open", rel)); };
+  // PAD-2551: a moving clip from one picture
+  const bringToLife = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.still_open", rel)); };
   const cutOut = (rel) => { clearTimeout(selectJob.current); pauseAll(); call("video.cutout_open", rel); };
   // PAD-838: a video file dropped on a row from the desktop is its replacement
   const dropOn = (rel) => {
@@ -1290,6 +1293,7 @@ export default function VideoTab() {
       { label: "▶  Play original", onClick: () => playRow(rel, "orig") },
       { label: "Choose replacement…", onClick: () => choose(rel) },
       info.cut && { label: "Use part of a clip…", onClick: () => cutClip(rel) },
+      info.still && { label: "Bring a picture to life…", title: STILL_TIP, onClick: () => bringToLife(rel) },
       info.cutout && { label: "Cut out the subject…", title: CUTOUT_CLIP_TIP, onClick: () => cutOut(rel) },
       info.has_pick && { label: "▶  Play replacement", onClick: () => playRow(rel, "rep") },
       { label: "Compare side by side", onClick: () => openCompare([rel]) },
@@ -1526,6 +1530,7 @@ export default function VideoTab() {
     <span class="grow"></span>
     <${Button} drop size="sm" onClick=${() => currentRel && choose(currentRel)} disabled=${!currentRel}>Choose…<//>
     ${pv.cut !== false ? html`<${Button} size="sm" title=${T.part} onClick=${() => currentRel && cutClip(currentRel)} disabled=${!currentRel}>Use part…<//>` : null}
+    ${pv.still && pv.still_made ? html`<${Button} size="sm" title=${STILL_AGAIN_TIP} onClick=${() => currentRel && bringToLife(currentRel)} disabled=${!currentRel}>Change the move…<//>` : null}
     ${pv.cutout ? html`<${Button} size="sm" icon="scissors" title=${CUTOUT_CLIP_TIP} onClick=${() => currentRel && cutOut(currentRel)} disabled=${!currentRel}>Cut out…<//>` : null}
     ${pv.can_clear ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("video.clear", [pv.rel])}>Clear replacement<//>` : null}
   </div>`;
@@ -1691,6 +1696,7 @@ export default function VideoTab() {
     ${s.cutout && s.cutout.open ? html`<${CutoutModal} c=${s.cutout} ns="video" />` : null}
     ${s.film_draft && s.film_draft.open ? html`<${FilmDraftModal} d=${s.film_draft} rows=${s.fd_rows} songs=${s.fd_songs} left=${s.fd_left} keep=${s.fd_keep || {}}
       files=${s.fd_files} strip=${s.fd_strip} proxyFormat=${proxyFormat} />` : null}
+    ${s.still_clip ? html`<${StillClipModal} key=${`still ${s.still_clip.rel}`} v=${s.still_clip} />` : null}
     ${s.clip_cut ? html`<${ClipCutModal} key=${s.clip_cut.rel} v=${s.clip_cut} plays=${enginePlays} proxyFormat=${proxyFormat} />` : null}
   </div>`);
 }

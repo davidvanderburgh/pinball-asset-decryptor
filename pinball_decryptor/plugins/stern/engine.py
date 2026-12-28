@@ -11155,6 +11155,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                   if _family else set())
                     _chain_edits = {i: w for i, w in audio_edits.items()
                                     if i in _grown_idx}
+                    from . import live_sounds as _LS
+                    _keep_live = _LS.wanted() and bool(_grown_idx)
                     _step("encode")
                     if grown_hit is not None:
                         # The kept bodies are the whole verified set, the
@@ -11220,6 +11222,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             return None, None, None, None, None
                         _stage_done(log, "building %d sound bank(s) for the sounds "
                                     "image.bin had no room for" % len(bank_plan.banks), t0)
+                    _own_refs = {}
+                    if (_chain_edits or _keep_live) and _loop_idx:
+                        _own_refs = _mode_music_level_refs(
+                            gr_path, img_path, params, desc_sites, _loop_idx, log, used=mode_own_used)
                     if _chain_edits or bank_beds:
                         if _chain_edits:
                             _seen = set(chain_cache.used) if chain_cache is not None else set()
@@ -11227,10 +11233,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                 gr_path, img_path, params, _chain_edits, np, log,
                                 loops=_loop_idx,
                                 gains=_sm_gains(slot_gains, sound_mode_used, _gain_db, _room, own=_own1),
-                                level_refs={**_chain_level_refs(_mode_music_level_refs(
-                                    gr_path, img_path, params, desc_sites,
-                                    _loop_idx, log, used=mode_own_used),
-                                    sound_mode_used),
+                                level_refs={**_chain_level_refs(_own_refs, sound_mode_used),
                                     **{i: _LEVEL_SELF for i in _carried},
                                     **{i: _LEVEL_ASIS + w for i, w in _card_own.items()}},
                                 progress=_span(progress, 45, 75),
@@ -11262,6 +11265,14 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         # fingerprint covers: file the map under the bank as
                         # it now stands too, so the restore below still hits.
                         _save_grown_consumed(gr_path, img_path, _greads, log)
+                    if _keep_live:                  # PAD-2597: what a changed sound is encoded with
+                        _LS.keep(params, _stock_params,
+                                 ([dict(mode_sound_used, key="sound_end")] if mode_sound_used else [])
+                                 + list(mode_own_used or ()),
+                                 {**_chain_level_refs(_own_refs, sound_mode_used),
+                                  **{i: _LEVEL_SELF for i in _carried}},
+                                 _sm_gains(slot_gains, sound_mode_used, _gain_db, _room, own=_own1),
+                                 _loop_idx, audio_patches, log)
                     _stage_done(log, "re-encoding %d replaced sound(s)"
                                 % len(audio_edits), t0)
                     if sound_mode_used and _askip:
@@ -19796,6 +19807,7 @@ def write_overrides(original_path, assets_dir, out_dir, log=None, progress=None,
             _write_override_manifest(out_dir, {"version": OVERRIDE_VERSION,
                                                "building": True})
             written, records, delta = [], [], []
+            sizes = {}              # files in the delta whose length may have moved
             unchanged = 0           # files this build left as the last one did
             t0 = time.monotonic()
             total = len(by_file) + len((grow_plan or {}).get("jobs", ()))
@@ -19875,7 +19887,10 @@ def write_overrides(original_path, assets_dir, out_dir, log=None, progress=None,
                         (grow_plan or {}).get("jobs", ())):
                     card_path = "/" + card_rel.lstrip("/")
                     dest = _override_path(out_dir, card_path)
-                    if card_path in have and _same_file_bytes(source, dest):
+                    # PAD-2597: a mode's changed sound moves a few MB of the bank (its
+                    # tail, its directory, the play tables), so only those are written.
+                    moved = (_bytes_moved(source, dest) if card_path in have else None)
+                    if moved == []:
                         size = _size(_lp(dest))
                         log("Override: %s (%.1f MB, full size — left as it "
                             "was: this build's copy is byte-identical to "
@@ -19887,8 +19902,11 @@ def write_overrides(original_path, assets_dir, out_dir, log=None, progress=None,
                             wprog(len(by_file) + j, max(total, 1),
                                   "Keeping %s" % os.path.basename(card_path))
                         continue
-                    os.makedirs(_lp(os.path.dirname(dest)), exist_ok=True)
-                    shutil.copyfile(_lp(source), _lp(dest))
+                    if moved is None:
+                        os.makedirs(_lp(os.path.dirname(dest)), exist_ok=True)
+                        shutil.copyfile(_lp(source), _lp(dest))
+                    else:
+                        _write_moved(source, dest, moved)
                     try:
                         # A grown game ELF is staged 0755; the emulator on a
                         # non-Windows host execs the override copy.
@@ -19896,12 +19914,17 @@ def write_overrides(original_path, assets_dir, out_dir, log=None, progress=None,
                     except OSError:
                         pass
                     size = _size(_lp(dest))
-                    log("Override: %s (%.1f MB, full size — %s)"
-                        % (card_path, size / 1e6,
-                           _override_whole_why(card_rel, grow_plan)), "info")
+                    if moved is None:
+                        log("Override: %s (%.1f MB, full size — %s)"
+                            % (card_path, size / 1e6,
+                               _override_whole_why(card_rel, grow_plan)), "info")
+                    else:
+                        log("Override: %s (%.1f MB of %.1f MB, in place)"
+                            % (card_path, sum(n for _o, n in moved) / 1e6, size / 1e6), "info")
+                        sizes[card_path] = size
                     written.append((card_path, size))
                     records.append(_override_record(dest, card_path, []))
-                    delta.append((card_path, None))
+                    delta.append((card_path, moved))
                     if wprog:
                         wprog(len(by_file) + j, max(total, 1),
                               "Writing %s" % os.path.basename(card_path))
@@ -20017,7 +20040,7 @@ def write_overrides(original_path, assets_dir, out_dir, log=None, progress=None,
                      or ((previous or {}).get("sound_banks") or {}).get("added")):
         new_removed.append("/" + OVERRIDE_NEW)
     _write_override_delta(out_dir, generation, parent, delta + new_delta,
-                          removed + new_removed)
+                          removed + new_removed, sizes)
     patched = sum(n for _p, rs in delta if rs is not None for _o, n in rs)
     # By path, not by position: a grown file left as it was is in `written`
     # (it is part of the set) but has no line in the delta.
@@ -20597,7 +20620,57 @@ def _patch_in_place(disk_f, reader, node, dest, was, file_writes):
     return _merge_ranges(changed)
 
 
-def _write_override_delta(out_dir, generation, parent, delta, removed):
+#: :func:`_bytes_moved`: files under this go whole, and differences are counted in this step.
+_MOVED_MIN = 4 << 20
+_MOVED_STEP = 1 << 16
+
+
+def _bytes_moved(source, dest):
+    """Where *source* differs from *dest*, as ``[(offset, length)]`` of *source*: ``[]`` = the same
+    file, ``None`` = copy it whole (*dest* is missing, the file is small, or more than half of it
+    differs). A length that alone shrank is one empty range at the new end."""
+    try:
+        size, was = _size(_lp(source)), _size(_lp(dest))
+    except OSError:
+        return None
+    if size < _MOVED_MIN:
+        return [] if _same_file_bytes(source, dest) else None
+    out, moved, off = [], 0, 0
+    with open(_lp(source), "rb") as a, open(_lp(dest), "rb") as b:
+        while off < size:
+            x, y = a.read(64 * _MOVED_STEP), b.read(64 * _MOVED_STEP)
+            if not x:
+                return None                                 # it shrank while it was read
+            if x != y:
+                for c in range(0, len(x), _MOVED_STEP):
+                    piece = x[c:c + _MOVED_STEP]
+                    if piece != y[c:c + len(piece)]:
+                        out.append((off + c, len(piece)))
+                        moved += len(piece)
+                if moved > size // 2:
+                    return None
+            off += len(x)
+    if not out and size != was:
+        return [(size, 0)]
+    return _merge_ranges(out, slack=1 << 20)          # a dd each on the rig
+
+
+def _write_moved(source, dest, moved):
+    """Bring *dest* to *source*'s bytes where :func:`_bytes_moved` says they differ."""
+    with open(_lp(source), "rb") as a, open(_lp(dest), "r+b") as b:
+        b.truncate(_size(_lp(source)))
+        for off, n in moved:
+            a.seek(off)
+            b.seek(off)
+            while n > 0:
+                piece = a.read(min(n, 4 << 20))
+                if not piece:
+                    raise OSError("%s ended early" % source)
+                b.write(piece)
+                n -= len(piece)
+
+
+def _write_override_delta(out_dir, generation, parent, delta, removed, sizes=None):
     """Write :data:`OVERRIDE_DELTA`: what changed since the parent generation.
 
     Plain lines rather than JSON because the reader is a shell script
@@ -20608,6 +20681,7 @@ def _write_override_delta(out_dir, generation, parent, delta, removed):
         parent <id, or - when this set was built from scratch>
         remove <path>
         whole <path>
+        size <length> <path>            (*sizes*: it grew or shrank; before its ranges)
         range <offset> <length> <path>
 
     Paths are relative to the set, which mirrors the games partition, so the
@@ -20624,8 +20698,11 @@ def _write_override_delta(out_dir, generation, parent, delta, removed):
         if ranges is None:
             lines.append("whole %s" % rel)
         else:
+            if card_path in (sizes or {}):
+                lines.append("size %d %s" % (sizes[card_path], rel))
             for off, n in ranges:
-                lines.append("range %d %d %s" % (off, n, rel))
+                if n:
+                    lines.append("range %d %d %s" % (off, n, rel))
     # LF, always: a shell inside WSL reads this, and a CR at the end of a line
     # there is part of the path.
     with open(_lp(os.path.join(str(out_dir), OVERRIDE_DELTA)), "w",
@@ -26824,6 +26901,34 @@ def _extended_row(p, extra):
     return q
 
 
+def _appended_recovery(emu, state, p, np):
+    """*state*'s encoder for the appended record *p* (``"gr"`` mono, ``"sr"`` stereo), made on first
+    use. Raises when the record's codec cannot be written back bit-exact."""
+    from .spike2.codec import GenRecover, StereoRecover
+    if p["chan"] == 2:
+        state["sr"] = state.get("sr") or StereoRecover(emu)
+    else:
+        state["gr"] = state.get("gr") or GenRecover(emu)
+    if not _recovery_valid(emu, state.get("gr"), state.get("sr"), p, np):
+        raise RuntimeError(
+            "idx %d: this sound's codec cannot re-encode bit-exact on "
+            "the chain's parameters (scale %s)" % (p["idx"], p["scale"]))
+
+
+def _encode_extended(emu, state, pe, wav, np, kw):
+    """``(write_off, body)`` of *wav* on the row *pe* (:func:`_extended_row`)."""
+    if pe["chan"] == 2:
+        return _encode_stereo(emu, state["sr"], pe, wav, np, **kw)
+    return _encode_mono(emu, state["gr"], pe, wav, np, **kw)
+
+
+def _encode_appended(emu, state, p, wav, np, kw):
+    """``(write_off, body)`` of *wav* on the appended record *p*, its row known already (PAD-2597:
+    a sound for the running game, :mod:`.live_sounds`)."""
+    _appended_recovery(emu, state, p, np)
+    return _encode_extended(emu, state, _extended_row(p, _APPENDED_TAIL), wav, np, kw)
+
+
 def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
                            level_refs=None, gains=None, progress=None,
                            cancel=None, body_cache=None, stock=None):
@@ -26842,7 +26947,6 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
     cannot carry: a sound not grown, a codec that cannot re-encode bit-exact,
     a record whose own parameters moved."""
     from .spike2 import emulator as EM
-    from .spike2.codec import GenRecover, StereoRecover
     from .spike2.emulator import Spike2Emu, collapse_shadowed
     level_refs = dict(level_refs or {})
     gains = gains or {}
@@ -26942,14 +27046,7 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
             emu_e.warm_slots_for_grown(stock_rows + [p])
             if pool is not None:
                 pool.warm(p)
-            if p["chan"] == 2:
-                state["sr"] = state["sr"] or StereoRecover(emu_e)
-            else:
-                state["gr"] = state["gr"] or GenRecover(emu_e)
-            if not _recovery_valid(emu_e, state["gr"], state["sr"], p, np):
-                raise RuntimeError(
-                    "idx %d: this sound's codec cannot re-encode bit-exact on "
-                    "the chain's parameters (scale %s)" % (idx, p["scale"]))
+            _appended_recovery(emu_e, state, p, np)
             kw = dict(pred=None, log=log, gain_db=gains.get(idx),
                       loop=idx in loops,
                       blocks=pool.blocks if pool is not None else None)
@@ -26959,9 +27056,7 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
             hits = body_cache.hits if body_cache is not None else 0
             off, body = _chain_encoded(
                 body_cache, "image", emu_e, pe, wav,
-                lambda: (_encode_stereo(emu_e, state["sr"], pe, wav, np, **refs.kw(idx, kw))
-                         if p["chan"] == 2 else
-                         _encode_mono(emu_e, state["gr"], pe, wav, np, **refs.kw(idx, kw))),
+                lambda: _encode_extended(emu_e, state, pe, wav, np, refs.kw(idx, kw)),
                 gain_db=kw["gain_db"], loop=kw["loop"],
                 ref=(None if idx not in refs
                      else {"stock": refs[idx]} if idx not in level_refs

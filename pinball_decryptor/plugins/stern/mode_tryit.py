@@ -653,6 +653,48 @@ def sound_signature(spec):
     return json.dumps({k: getattr(spec, k, None) for k in OWN_SOUND_FIELDS}, sort_keys=True)
 
 
+def sounds_waiting(before, spec, live_keys):
+    """Whether the mode's own sounds moved, since the signature *before*, in a way the running game
+    cannot take: one added or removed. Another file for a sound in *live_keys* (those the run can be
+    handed, PAD-2597) is not one, nor is how often the shot sound plays (the mode file says it)."""
+    was = json.loads(before)
+    for field in OWN_SOUND_FIELDS:
+        a, b = was.get(field), getattr(spec, field, None)
+        key = "sound_end" if field == "end_sound" else field
+        if a != b and field != "sound_shot_every" and not (a and b and key in live_keys):
+            return True
+    return False
+
+
+def sound_files(project, sounds):
+    """``{(slug, key): path}``: the WAV each of a build's *sounds* (:mod:`.live_sounds`) has in the
+    project now."""
+    from . import code_modes as CM
+    from . import mode_write as MW
+    out, names = {}, {}
+    for s in sounds:
+        slug, key = s["slug"], s["key"]
+        folder = MP.mode_folder(project, slug)
+        if slug not in names:
+            try:
+                form = os.path.join(folder, MP.MODE_FILE)
+                if os.path.isfile(form):
+                    spec = MP.load(form)
+                    names[slug] = lambda k, spec=spec: MW._wav_name(spec, k)
+                else:
+                    spec = CM.load(project, slug)
+                    calls = {CM.call_key(c): w for c, w, _p in spec.call_list()}
+                    names[slug] = lambda k, spec=spec, calls=calls: (
+                        spec.music if k == "music" else calls.get(k, ""))
+            except (OSError, ValueError, AttributeError, TypeError):
+                names[slug] = lambda _k: ""
+        name = names[slug](key)
+        path = os.path.join(folder, name) if name else s["wav"]
+        if os.path.isfile(path):
+            out[(slug, key)] = path
+    return out
+
+
 def sounds_left_out(ts):
     """The names of the modes in ``ts`` (a :class:`TrySet`) with a sound of their own that
     its set does NOT carry - the ones a card Written from the project would not carry

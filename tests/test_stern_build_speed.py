@@ -390,5 +390,5 @@ def test_only_a_caller_that_asks_keeps_the_card(tmp_path, monkeypatch):
 def test_the_preview_set_builder_asks_to_keep_the_card(tmp_path, monkeypatch):
     import inspect
     src = inspect.getsource(MW.build_tryit_set)
-    assert "with E.keep_card_extracts():" in src and "E.write_overrides(" in src
-    assert src.index("with E.keep_card_extracts():") < src.index("E.write_overrides(")
+    assert "with E.keep_card_extracts()" in src and "E.write_overrides(" in src
+    assert src.index("with E.keep_card_extracts()") < src.index("E.write_overrides(")

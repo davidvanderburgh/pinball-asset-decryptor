@@ -96,6 +96,13 @@ keep_exec() {
     return 0
 }
 
+# <offset> <length> <file>: these bytes of the stage are the set's own.
+copy_range() {
+    dd if="$SRC/$3" of="$STAGE/$3" bs=1M status=none \
+       conv=notrunc iflag=skip_bytes,count_bytes oflag=seek_bytes \
+       skip="$1" seek="$1" count="$2"
+}
+
 # Bring the stage forward one generation, or return 1 and let the full copy
 # below deal with it. Deliberately unforgiving: every mismatch here (no delta,
 # a stage of some other generation, a file the delta names that the stage does
@@ -138,10 +145,13 @@ stage_delta() {
             off=${rest%% *}; rest=${rest#* }
             len=${rest%% *}; rel=${rest#* }
             [ -f "$STAGE/$rel" ] || return 1
-            dd if="$SRC/$rel" of="$STAGE/$rel" bs=1M status=none \
-               conv=notrunc iflag=skip_bytes,count_bytes oflag=seek_bytes \
-               skip="$off" seek="$off" count="$len" || return 1
+            copy_range "$off" "$len" "$rel" || return 1
             bytes=$(( bytes + len )) ;;
+        size)
+            # PAD-2597: a sound bank that grew or shrank: its new length, before its ranges
+            len=${rest%% *}; rel=${rest#* }
+            [ -f "$STAGE/$rel" ] || return 1
+            truncate -s "$len" "$STAGE/$rel" || return 1 ;;
         *)  return 1 ;;
         esac
     done < "$SRC/$DELTA"
@@ -185,7 +195,15 @@ LIVE=${PAD_SLOTDIR:-$PAD_HOME}/override.live
 if [ -f "$LIVE" ]; then
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
-        if [ -f "$SRC/$rel" ]; then
+        if [ "${rel%% *}" = range ]; then
+            # PAD-2597: livesound.sh wrote only these bytes of a 1.6 GB bank
+            rel=${rel#* }; off=${rel%% *}; rel=${rel#* }; len=${rel%% *}; rel=${rel#* }
+            if [ -f "$SRC/$rel" ] && [ -f "$STAGE/$rel" ]; then
+                copy_range "$off" "$len" "$rel" 2>/dev/null || { rm -f "$STAMP" "$GENF"; }
+            else
+                rm -f "$STAGE/$rel" "$STAMP" "$GENF"
+            fi
+        elif [ -f "$SRC/$rel" ]; then
             cp -L "$SRC/$rel" "$STAGE/$rel" 2>/dev/null || { rm -f "$STAMP" "$GENF"; }
         else
             rm -f "$STAGE/$rel"

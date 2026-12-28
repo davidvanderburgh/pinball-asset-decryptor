@@ -174,7 +174,8 @@ def test_the_countdown_is_cut_off_at_its_end(drawn, tmp_path):
     assert cap._proc.poll() is not None
     path = vr.finish(film, str(tmp_path / "p"))
     assert path == str(tmp_path / "p" / "Recorded clips" / "Recording.mp4")
-    assert _red(path, 0) == pytest.approx(20 * vr.COUNT, abs=4)             # its first picture is the camera's of second 3
+    assert _red(path, 0) == pytest.approx(_red(film, vr.COUNT), abs=1)      # its first picture is the camera's of second 3
+    assert _red(path, 0) == pytest.approx(20 * vr.COUNT, abs=8)             # (an older FFmpeg reads it a little darker)
     assert 1 <= clip_cut.read(path)["seconds"] <= whole - vr.COUNT + 0.9      # the drawn camera sends its first half second at once
     assert vr.finish(film, str(tmp_path / "p")).endswith("Recording 2.mp4")     # never over another
 

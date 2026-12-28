@@ -2381,8 +2381,7 @@ class DecryptionPipeline(HasFeed):
             from ...core import runtime, wsl_rescue
             err = getattr(e, "output", None) or str(e)
             name = runtime.wsl_distro() or "WSL's Linux"
-            why = (("WSL is stuck: %s" % wsl_rescue.stuck_reason(err))
-                   if wsl_rescue.is_stuck(err) else wsl_rescue.first_line(err))
+            why = wsl_rescue.short_reason(err)
             self.log(f"  Tools: not checked, {name} did not start"
                      f"{' (%s)' % why if why else ''}.", "info")
             return False

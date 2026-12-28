@@ -831,6 +831,9 @@ def _diagnose_wsl_stuck(err: str) -> Tuple[str, str]:
     HCS_E_CONNECTION_TIMEOUT, or no answer at all (PAD-1966).  The distro is
     fine; WSL needs a restart, which Install Missing does."""
     name = runtime.wsl_distro() or _wsl_default_distro()[0] or "WSL's Linux"
+    if wsl_rescue.no_room(err):
+        return (f"{name} did not start ({wsl_rescue.short_reason(err)}).",
+                wsl_rescue.stuck_text(None, err))
     return (f"WSL is stuck: {name} did not start "
             f"({wsl_rescue.stuck_reason(err)}).",
             f"{wsl_rescue.INSTALL_MISSING} to restart WSL. {name} does not "

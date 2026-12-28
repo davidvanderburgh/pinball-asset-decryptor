@@ -12,6 +12,9 @@ So a failed start is read here first:
 * **stuck** - WSL itself does not start a Linux in time: Windows says
   HCS_E_CONNECTION_TIMEOUT, or wsl.exe gives no answer at all.  The cure is a
   WSL restart.
+  Or Windows found no room in memory for WSL (ERROR_NO_SYSTEM_RESOURCES,
+  PAD-2594): the restart then also gives WSL fewer processor cores, since the
+  same start asks for the same memory again (core/wslconfig.py).
 * **broken** - wsl.exe answered with some other error: the Linux itself does
   not start.  Restart WSL first; if it still does not start, reinstall it.
 
@@ -32,8 +35,13 @@ import tempfile
 import threading
 import time
 
+from . import wslconfig
+
 #: what Windows says when the VM never answered the distro start
 STUCK_MARKS = ("HCS_E_CONNECTION_TIMEOUT",)
+
+#: ...and when it found no memory in one piece for the VM
+NO_ROOM_MARKS = ("ERROR_NO_SYSTEM_RESOURCES", "0x800705aa")
 
 #: what the app's own executors say when wsl.exe gave no answer in time
 _TIMED_OUT = re.compile(r"\btimed out after (\d+)", re.I)
@@ -87,8 +95,8 @@ def stuck_reason(err) -> str:
     """Why *err* reads as a stuck WSL ("" when it does not): the Windows
     code, or how long wsl.exe gave no answer for."""
     text = _clean(err)
-    for mark in STUCK_MARKS:
-        if mark in text:
+    for mark in STUCK_MARKS + NO_ROOM_MARKS:
+        if mark.lower() in text.lower():
             return mark
     m = _TIMED_OUT.search(text)
     if m:
@@ -98,6 +106,21 @@ def stuck_reason(err) -> str:
 
 def is_stuck(err) -> bool:
     return bool(stuck_reason(err))
+
+
+def no_room(err) -> bool:
+    """Windows found no memory in one piece for WSL's VM."""
+    return stuck_reason(err) in NO_ROOM_MARKS
+
+
+def short_reason(err) -> str:
+    """Why a Linux did not start, for the brackets after "did not start"."""
+    if no_room(err):
+        return ("Windows found no room in memory for WSL: %s"
+                % stuck_reason(err))
+    if is_stuck(err):
+        return "WSL is stuck: %s" % stuck_reason(err)
+    return first_line(err)
 
 
 def first_line(err) -> str:
@@ -115,6 +138,17 @@ def first_line(err) -> str:
 
 def stuck_text(distro=None, err="") -> str:
     """The sentence for a Linux that did not start because WSL is stuck."""
+    if no_room(err):
+        why = stuck_reason(err)
+        if _fewer_failed or not wslconfig.can_lower():
+            return ("Windows could not find enough memory in one piece to "
+                    "start WSL (%s). Nothing needs reinstalling. Restart "
+                    "Windows (Restart, not Shut down)." % why)
+        return ("Windows could not find enough memory in one piece to start "
+                "WSL (%s). Nothing needs reinstalling. %s to start WSL with "
+                "fewer processor cores, which needs less. If that does not "
+                "help, restart Windows (Restart, not Shut down)."
+                % (why, INSTALL_MISSING))
     name = distro or "WSL's Linux"
     ours = " (the Linux this app installed)" if distro else ""
     return ("WSL itself is stuck, so %s%s could not start (%s). %s does not "
@@ -189,6 +223,9 @@ _given_up = False
 #: why the run on now goes on without WSL ("" = it does not)
 failed_in_run = ""
 
+#: fewer processor cores did not get WSL started: only Windows can now
+_fewer_failed = False
+
 #: how many times WSL was restarted from here.  What an executor remembers
 #: about the inside of the Linux (mounted network shares) is gone after one.
 restarts = 0
@@ -205,9 +242,50 @@ def new_run():
     _given_up, failed_in_run = False, ""
 
 
-def restart_and_check(distro, say=lambda text: None, who="Install Missing"):
+def restart_and_check(distro, say=lambda text: None, who="Install Missing",
+                      why=""):
     """Restart WSL and start *distro* again: ``(state, detail, restarted)``,
-    the first two as :func:`probe` gives them."""
+    the first two as :func:`probe` gives them.  *why*: what the start failed
+    with.  When Windows had no room for WSL, the user's Yes was to fewer
+    processor cores too, and WSL gets those."""
+    if no_room(why):
+        done = _restart_with_fewer(distro, say, who)
+        if done is not None:
+            return done
+    return _restart_once(distro, say, who)
+
+
+def _restart_with_fewer(distro, say, who):
+    """Restart WSL with fewer and fewer cores until Windows has room for it.
+    The count that worked stays, or the next start fails again; when none
+    does, .wslconfig is put back as it was.  None when there is nothing to
+    lower, or the file cannot be changed."""
+    global _fewer_failed
+    where, done = wslconfig.path(), None
+    try:
+        before = wslconfig.read()
+        for count in wslconfig.fewer(before):
+            wslconfig.write(wslconfig.with_processors(before, count))
+            say("%s: processor cores for WSL set to %d in %s."
+                % (who, count, where))
+            done = _restart_once(distro, say, who)
+            if not no_room(done[1]):
+                _fewer_failed = False
+                return done
+            if not done[2]:
+                break                   # WSL did not restart: no use in more
+        if done is not None:
+            _fewer_failed = True
+            wslconfig.write(before)
+            say("%s: fewer cores did not help, so %s is back as it was."
+                % (who, where))
+    except (OSError, ValueError) as e:
+        say("%s: %s could not be changed (%s)." % (who, where, e))
+    return done
+
+
+def _restart_once(distro, say, who):
+    global _fewer_failed
     from . import prereqs, runtime
     restarted = restart_wsl(say=say, who=who)
     runtime.invalidate()
@@ -216,6 +294,7 @@ def restart_and_check(distro, say=lambda text: None, who="Install Missing"):
     state, detail = probe(distro, timeout=AFTER_RESTART_TIMEOUT)
     if state == "ok":
         remember_failure(False)
+        _fewer_failed = False
     return state, detail, restarted
 
 
@@ -251,16 +330,23 @@ def rescue(err="") -> bool:
             return True
         if not restart_can_help(detail):
             return False
-        why = (stuck_reason(detail) if kind == "stuck" else "") \
-            or first_line(detail)
-        if not ask(kind, distro, why):
-            _give_up(detail)
-            return False
-        say("Restarting WSL...")
-        state, detail, _done = restart_and_check(distro, say=say, who="WSL")
-        if state == "ok":
-            say("WSL restarted. Carrying on.")
-            return True
+        while True:
+            first = detail
+            why = (stuck_reason(detail) if kind == "stuck" else "") \
+                or first_line(detail)
+            if not ask(kind, distro, why):
+                _give_up(detail)
+                return False
+            say("Restarting WSL...")
+            kind, detail, _done = restart_and_check(
+                distro, say=say, who="WSL", why=detail)
+            if kind == "ok":
+                say("WSL restarted. Carrying on.")
+                return True
+            # that Yes was to a restart, not to fewer cores: ask for those
+            if not (no_room(detail) and not no_room(first)
+                    and wslconfig.can_lower()):
+                break
         _give_up(detail)
         say("WSL still does not start (%s). Restart Windows (Restart, not "
             "Shut down), then try again." % (first_line(detail) or "no answer"))

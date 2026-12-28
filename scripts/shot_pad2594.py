@@ -1,12 +1,15 @@
 """PAD-2594 proof: a real Stern Write whose WSL is dead until it is restarted.
 
-    python scripts/shot_pad2594.py <repo to run> <card.raw> <project> <out dir> before|yes|no|remote
+    python scripts/shot_pad2594.py <repo to run> <card.raw> <project> <out dir> before|yes|no|remote|cores_before|cores_yes|cores_no
 
 Serves <repo> headless on a scratch settings folder and builds <project> onto a copy of <card.raw>.  From the
 moment the bigger clips are to be copied into the card (case "remote": from the remote access step) every command into
 the default Linux FAILS until WSL is shut down, and the shutdown is FAKED too (it only lifts the fault): nothing
 here ever restarts WSL, whose other Linuxes may be running somebody's emulator.  After it the commands are real, so
 "yes" ends with the files really on the card.  The build is left at C:/tmp/PAD-2594/<case>/out.raw for a check.
+
+Cases "cores_*": Windows has no room in memory for WSL, and the fault lifts only once WSL was shut down AND the
+scratch .wslconfig gives it 4 processor cores or fewer.  This PC's own .wslconfig is never read or written.
 
 Shots: <case>_question.png (the question, when there is one) and <case>_end.png (the end box and the log)."""
 import json
@@ -29,6 +32,16 @@ ERR = "Catastrophic failure" + chr(10) + "Error code: Wsl/Service/CreateInstance
 FLAG = os.path.join(%r, "restarted")
 ARMED = FLAG + "-armed"
 CASE = %r
+CORES = CASE.startswith("cores")
+CONF = os.path.join(os.path.dirname(FLAG), ".wslconfig")
+if CORES:
+    ERR = ("Insufficient system resources exist to complete the requested service." + chr(10)
+           + "Error code: Wsl/Service/CreateInstance/CreateVm/HCS/ERROR_NO_SYSTEM_RESOURCES")
+def _lifted():
+    if not os.path.exists(FLAG) or not CORES:
+        return os.path.exists(FLAG)
+    text = open(CONF).read() if os.path.exists(CONF) else ""
+    return any(line.startswith("processors=") and int(line[11:]) <= 4 for line in text.splitlines())
 _Real = subprocess.Popen
 def _kind(args):
     words = [str(x) for x in args] if isinstance(args, (list, tuple)) else str(args).split()
@@ -45,12 +58,17 @@ class _Popen(_Real):
         if kind == "stop":
             open(FLAG, "w").close()
             args = [sys.executable, "-c", "pass"]
-        elif kind == "start" and os.path.exists(ARMED) and not os.path.exists(FLAG):
+        elif kind == "start" and os.path.exists(ARMED) and not _lifted():
             args = [sys.executable, "-c", "import sys; sys.stderr.write(%%r); sys.exit(1)" %% ERR]
         super().__init__(args, *a, **k)
 subprocess.Popen = _Popen
 from pinball_decryptor.core import runtime
 runtime.wsl_distro = lambda runner=None: None          # the reporter's PC: its own Linux, not the app's
+try:
+    from pinball_decryptor.core import wslconfig
+    wslconfig.path = lambda: CONF
+except ImportError:                                    # the app before this change
+    pass
 from pinball_decryptor.core import ssh_card
 from pinball_decryptor.plugins.stern import engine
 def _arm(mod, name):
@@ -148,7 +166,7 @@ def main():
                         page.mouse.move(2, 2)
                         if title == "Restart WSL":
                             page.screenshot(path=os.path.join(out, "%s_question.png" % case))
-                            page.get_by_role("button", name="No" if case.startswith("no") else "Yes", exact=True).first.click()
+                            page.get_by_role("button", name="No" if case.startswith("no") or case.endswith("_no") else "Yes", exact=True).first.click()
                         elif title.startswith(("Write", "Update built")):
                             page.screenshot(path=os.path.join(out, "%s_end.png" % case))
                             page.get_by_role("button", name="OK").first.click()

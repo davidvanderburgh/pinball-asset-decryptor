@@ -1685,18 +1685,19 @@ class App:
             return kind, distro, wsl_rescue.first_line(detail)
         return None
 
-    def _restart_wsl_from_prereqs(self, kind, distro):
+    def _restart_wsl_from_prereqs(self, kind, distro, why=""):
         """Restart WSL, then check the Linux starts again; worker thread.
         Only an app Linux that still will not start is offered a reinstall,
-        since that deletes what is inside it."""
-        from .core import wsl_rescue
+        since that deletes what is inside it.  *why*: what the start failed
+        with (core/wsl_rescue.restart_and_check)."""
+        from .core import prereq_launch, wsl_rescue, wslconfig
 
         def say(line, tag="info"):
             self.msg_queue.put(LogMsg("[prerequisites] %s" % line, tag))
 
         say("restarting WSL...")
         name = distro or "WSL's Linux"
-        after, detail, restarted = wsl_rescue.restart_and_check(distro, say=say)
+        after, detail, restarted = wsl_rescue.restart_and_check(distro, say=say, why=why)
         if after == "ok":
             say("WSL restarted and %s starts again; checking again." % name,
                 "success")
@@ -1705,6 +1706,13 @@ class App:
                 % (name, detail), "error")
             self.msg_queue.put(UiCallMsg(
                 lambda: self._install_runtime_from_prereqs(repair=True)))
+            return
+        elif wsl_rescue.no_room(detail) and not wsl_rescue.no_room(why) and wslconfig.can_lower():
+            # the Yes was to a restart, not to fewer cores: ask for those
+            say("WSL restarted, but Windows has no room in memory for it.", "error")
+            self._install_restart = (after, distro, wsl_rescue.stuck_reason(detail))
+            self.msg_queue.put(UiCallMsg(
+                lambda: self._offer_install_route_win(prereq_launch.ROUTE_RESTART, [], "", None)))
             return
         elif restarted:
             say("WSL restarted, but %s still does not start. Restart "
@@ -1724,7 +1732,7 @@ class App:
             if messagebox.askyesno("Restart WSL", prereq_launch.restart_text(
                     rows, kind == "stuck", distro, detail)):
                 threading.Thread(target=self._restart_wsl_from_prereqs,
-                                 args=(kind, distro), daemon=True).start()
+                                 args=(kind, distro, detail), daemon=True).start()
             return
         if route == prereq_launch.ROUTE_WSL:
             # the worker's answer: sc.exe is never asked on the UI thread

@@ -1,0 +1,77 @@
+{
+ "title": "Alice's Adventures in Wonderland",
+ "ties": {
+  "captive_ball_target": [
+   "f6_captive_ball_bottom",
+   "gi_captive_ball_top"
+  ],
+  "drop_target_switch": [
+   "f9_drop_target_bolt"
+  ],
+  "inlane_left_rollover": [
+   "gi_left_inlane"
+  ],
+  "inlane_right_rollover": [
+   "gi_right_inlane"
+  ],
+  "left_loop_rollover": [
+   "f7_left_loop_bolt"
+  ],
+  "left_loop_rollover_insert": [
+   "rollover_utrn"
+  ],
+  "left_slingshot_leaf": [
+   "gi_left_slingshot"
+  ],
+  "lock_1_opto": [
+   "lock_1",
+   "f12_lock_1"
+  ],
+  "lock_2_opto": [
+   "lock_2",
+   "f13_lock_2"
+  ],
+  "lock_3_opto": [
+   "lock_3",
+   "f14_lock_3"
+  ],
+  "lock_rollover_insert": [
+   "rollover_lock"
+  ],
+  "outlane_left_rollover": [
+   "f3_left_bottom_lanes"
+  ],
+  "outlane_right_rollover": [
+   "f2_right_bottom_lanes"
+  ],
+  "pop_bumper_left": [
+   "jet_left"
+  ],
+  "pop_bumper_right": [
+   "jet_right"
+  ],
+  "pop_bumper_top": [
+   "jet_top"
+  ],
+  "right_loop_rollover_insert": [
+   "rollover_clock"
+  ],
+  "right_loop_target": [
+   "f11_right_loop_bolt"
+  ],
+  "right_slingshot_leaf": [
+   "gi_right_slingshot"
+  ],
+  "scoop_opto": [
+   "f4_scoop_bolt"
+  ],
+  "skill_shot_opto": [
+   "skillshot_1",
+   "skillshot_2",
+   "skillshot_3"
+  ],
+  "skill_shot_rollover_insert": [
+   "rollover_skillshot"
+  ]
+ }
+}

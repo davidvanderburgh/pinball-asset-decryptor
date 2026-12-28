@@ -1,4 +1,4 @@
-"""PAD-2501: five makers' Emulate tabs on a Mac.  Every rig script goes to
+"""PAD-2501, PAD-2592: eight makers' Emulate tabs on a Mac.  Every rig script goes to
 tools/rigbox/rigbox.sh, and the game's window and playfield are shown through
 Screen Sharing.  test_rigbox.py covers what rigbox.sh does with them."""
 import importlib
@@ -10,7 +10,7 @@ import pytest
 from pinball_decryptor.webui import macbox
 from tests.webui_harness import web_app
 
-MAKERS = ("ap", "bof", "cgc", "dp", "pb")
+MAKERS = ("ap", "bof", "cgc", "dp", "pb", "pedretti")
 REAL_IN_BOX = macbox.in_box          # before conftest's stub
 #: what each rig's status.sh tells the tab about a game that is up
 RUNNING = {"running": "1", "wsl": "1", "slot": "0",
@@ -27,7 +27,7 @@ def mac(monkeypatch):
     monkeypatch.setattr(macbox, "in_box", lambda: True)
     monkeypatch.setattr(macbox, "platform_ok", lambda: True)
     # the repo's own rig folders, not conftest's empty one; no real Docker
-    for var in ("AP", "BOF", "CGC", "CGCPF", "DP", "PB", "PBIO"):
+    for var in ("AP", "BOF", "CGC", "CGCPF", "DP", "PB", "PBIO", "PEDRETTI", "P2K", "SPIKE1"):
         monkeypatch.delenv("PAD_%s_EMU_DIR" % var, raising=False)
     monkeypatch.setenv("PAD_DOCKER", "no-such-docker")
 
@@ -87,7 +87,7 @@ def test_ready_opens_the_playfield_in_the_box_and_screen_sharing(
     from pinball_decryptor.webui import theme
     monkeypatch.setattr(theme, "detect_system_theme", lambda: "light")
     monkeypatch.setattr(_core(mfr), "rig_available", lambda: True)
-    monkeypatch.setattr(tab.rigslot, "hidden", lambda: False)
+    monkeypatch.setattr("pinball_decryptor.core.rigslot.hidden", lambda: False)
     with web_app(tmp_path, mfr=mfr) as w:
         svc = w.window.service("emulate_" + mfr)
         assert w.state("emulate_" + mfr)["note"] == ""
@@ -130,7 +130,8 @@ def test_the_mac_app_carries_the_box():
         build = fh.read()
     for d in ("rigbox", "ap_emu", "bof_emu", "cgc_emu", "cgcpf_emu", "dp_emu",
               "pb_emu", "pbio_emu", "proc_emu", "spooky_emu", "jjp_emu",
-              "padvm", "proc_modes", "spike2_emu", "replay"):
+              "padvm", "proc_modes", "spike2_emu", "replay", "pedretti_emu",
+              "p2k_emu", "spike1_emu"):
         assert '"$ROOT_DIR/tools/%s:tools/%s"' % (d, d) in build, d
         assert os.path.isdir(os.path.join(root, "tools", d)), d
     for f in ("rigboard.sh", "blkwatch_core.py", "modebot_core.py"):

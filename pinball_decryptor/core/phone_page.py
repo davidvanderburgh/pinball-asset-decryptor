@@ -8,6 +8,7 @@ computer only. This one answers other devices, so it has these routes and nothin
     POST /p/press                          one coin-door button                      (key)
     POST /p/screen/open, /p/screen/close   a phone starts or stops watching          (key)
     GET  /p/screen?view=..&after=N         the next picture of the screen            (key)
+    POST /p/power                          a machine's smart plug on or off           (key)
     POST /p/names                          who plays: up to four names                (key)
     POST /p/photo                          a player's photo for a high score         (key)
     POST /p/photo/skip                     no photo for that one                     (key)
@@ -30,7 +31,7 @@ points a name at this computer is refused). A machine that asks for them (core/p
 names in the answer to its post. The key is in the link's ``#`` part, which a browser never sends, and
 comes back in a header, so it is in no address, log or history of a router.
 
-What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``watch()``,
+What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``power(id, on, sure)``, ``watch()``,
 ``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``, ``phone_on()``, ``alerts_on()``, ``league_on()``,
 ``league_state()``, ``league_text()``, ``live_on()``, ``live_state(machines)``, ``live_text()``, ``score_posted(address, doc)``, ``type_names(names)``,
 ``names_for(address, game)``, ``voice(rev, player)``, ``champions(address, game, mode)``,
@@ -93,6 +94,8 @@ PAGE_TEXT = (
     "Can't reach the app. The page comes back when the app is open and this phone is on the same network.",
     "Open this page by scanning the code on the app's Phone page.",
     "The button could not be pressed.", "The screen could not be shown.", "Pressed.",
+    "Power", "On", "Off", "Plug not answering", "Switching on…", "Switching off…", "Goes on {}", "Goes off {}",
+    "Goes off when the game is over", "It could not be switched.",
     "Player names", "Save the names", "Clear", "Saved.", "The names could not be saved.",
     "The machine shows and says each name when that player's turn starts.",
     "New high score", "Take a photo", "Take another", "Use this photo", "No photo", "Your initials", "Sending the photo…",
@@ -240,7 +243,8 @@ class ScoreBoard:
                 while len(self._games) >= self.MOST_MACHINES:
                     del self._games[min(self._games, key=lambda a: self._games[a]["at"])]
                 self._games[source] = dict(game="", number=None, playing=False, players=0, player=0, ball=0,
-                                           scores=[], modes=[], last=[], at=0.0, names=[], last_names=[], takes=False, ended=None)
+                                           scores=[], modes=[], last=[], at=0.0, names=[], last_names=[], takes=False,
+                                           ended=None, live=False)
             g = self._games[source]
             g["takes"] = g["takes"] or asked
             who = _names(doc.get("names")) or list(names)
@@ -254,6 +258,7 @@ class ScoreBoard:
                 if g["number"] is None or doc.get("game_number") == g["number"]:
                     g.update(playing=False, modes=[], player=0, ball=0)
                 return True
+            g["live"] = True
             number = _whole(doc.get("game_number"), 2 ** 32)
             if event == "game_start" or number != g["number"]:
                 g.update(number=number, modes=[], scores=[])
@@ -272,6 +277,17 @@ class ScoreBoard:
             elif event == "game_end":
                 g.update(last=g["scores"], last_names=who, modes=[], player=0, ball=0, ended=(number, g["at"]))
         return True
+
+    def playing(self, source):
+        """Whether a game is being played on the machine at *source* (PAD-2601): True, False, or None when its posts
+        can't tell. One that only sends each game's report says nothing as the next one starts."""
+        with self._lock:
+            g = self._games.get(source)
+            if g is None or not g["live"]:
+                return None
+            if not g["playing"]:
+                return False
+            return True if self._clock() - g["at"] < GAME_SILENT else None
 
     def players(self, source):
         """The names in the game the machine at *source* plays or played last."""
@@ -736,7 +752,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return None
             told = self.server.hub.chat_asked(self.client_address[0], doc) if self.server.hub.chat_on() else {"id": 0, "state": "off"}
             return self._json(told) if told is not None else self._answer(400)
-        if path not in ("/p/names", "/p/press", "/p/photo", "/p/photo/skip", "/p/screen/open", "/p/screen/close") or not self.server.hub.phone_on():
+        if path not in ("/p/names", "/p/power", "/p/press", "/p/photo", "/p/photo/skip", "/p/screen/open", "/p/screen/close") or not self.server.hub.phone_on():
             return self._refuse(404)
         if not self._keyed():
             return self._refuse(403)
@@ -752,6 +768,12 @@ class _Handler(BaseHTTPRequestHandler):
         if doc is None:
             return None
         self.server.phone_seen(self.client_address[0])
+        if path == "/p/power":
+            one, on = doc.get("id"), doc.get("on")
+            if not isinstance(one, str) or not isinstance(on, bool):
+                return self._answer(400)
+            reason, ask = self.server.hub.power(one, on, doc.get("sure") is True)
+            return self._json({"ok": not reason, "reason": reason, "ask": ask})
         if path == "/p/names":
             names = doc.get("names")
             if not isinstance(names, list) or len(names) > player_names.MOST_PLAYERS or not all(

@@ -29,6 +29,7 @@ import threading
 import time
 
 from . import compat
+from .power_host import PowerHost
 from .rpc import rpc
 from .shellx_common import human_size, off_loop, reveal_in_file_manager
 
@@ -42,6 +43,7 @@ WATCH_FIRST_MS = 20 * 1000
 BACKUP_TICK_MS = 30 * 60 * 1000
 BACKUP_FIRST_MS = 90 * 1000
 
+PLUG_GOES = "\n\nIts smart plug and schedule are forgotten too."
 ADD_TITLE = "Pick the card image or update file your machine runs"
 
 
@@ -105,6 +107,8 @@ class MachinesMixin:
         self.ctx.loop.after(0, self._machines_refresh)
         self.ctx.loop.after(WATCH_FIRST_MS, self._machines_tick)
         self._backing_up = False
+        self._mach_restoring = 0        # PAD-2601: a restore under way: the machine's power stays on
+        self.power = PowerHost(self)
         self.ctx.loop.after(BACKUP_FIRST_MS, self._backup_tick)
 
     # -- state ---------------------------------------------------------------
@@ -155,6 +159,7 @@ class MachinesMixin:
             r["announces"] = says.get(r.get("address"))
         self._mach_last = (rows, on, unlinked)
         self._mach_loaded = True
+        self.power.follow(rows, unlinked)
         self._machines_set()
         if self._mach_open:
             self._machines_probe()
@@ -503,7 +508,8 @@ class MachinesMixin:
             return False
         if not compat.messagebox.askyesno(
                 "Forget machine", "Forget the machine at %s?\n\nNothing on the machine changes. Find my machines "
-                "finds it again when it is on and lets this computer in." % address):
+                "finds it again when it is on and lets this computer in.%s"
+                % (address, PLUG_GOES if self.power.has("net:" + address) else "")):
             return False
         try:
             host, port = remote_send.parse_address(address)
@@ -511,6 +517,7 @@ class MachinesMixin:
         except Exception:                               # noqa: BLE001 - the list entry still goes
             pass
         pad_ssh_key.forget_machine(address)
+        self.power.drop("net:" + address)
         self._machines_refresh()
         return True
 
@@ -698,7 +705,7 @@ class MachinesMixin:
         self._mach_save()
 
     def _machine_row(self, m, folders):
-        from ..core import code_watch, machine_kinds, machines, maker_downloads
+        from ..core import code_watch, machine_audits, machine_kinds, machines, maker_downloads
         from . import multi_games
         from .shellx_get import can_get
         info = self._release_info(m)
@@ -749,6 +756,9 @@ class MachinesMixin:
                "ready": self._ready_of(m)}
         # PAD-1632 (David: "I want this icon to be more informative ... if it's a multi-boot show it as such, or
         # if it's a single game, show its splash screen"): the games on the card, and a small picture of each
+        # PAD-2603: its plays, ball times and coins over time
+        # parity: a Spike 3 store's list is not read yet (core/machine_audits.py), and a Spike 1 has no network
+        row["report"] = machine_audits.offered(mfr) and not _is_spike3(card) and not _is_spike1(card)
         row["games"], row["art"] = _card_games(mfr, card) if not row["card_missing"] else ([], [])
         row.update(self._backup_fields(m))
         if info and code_watch.has_source(mfr):
@@ -1032,6 +1042,7 @@ class MachinesMixin:
     def _backup_passed(self):
         self._backing_up = False
         self._machines_refresh()
+        self._audits_changed()
 
     @rpc
     def machines_set_backup(self, auto=None, keep=None):
@@ -1099,12 +1110,13 @@ class MachinesMixin:
         self.window.append_log(text, kind)
         self.window.toast(text, kind, ms=9000)
         self._machines_refresh()
+        self._audits_changed()
 
     @rpc
     def machines_restore(self, mid, path):
         """Put a kept backup back on the row's machine: the game is held while its settings are swapped, every file
         checked, then the game starts again (core/machine_care.restore_settings)."""
-        from ..core import machine_care, remote_send
+        from ..core import machine_backups, machine_care, remote_send
         m, net = self._backup_target(mid, path)
         if net is None or not os.path.isfile(path or ""):
             return False
@@ -1128,13 +1140,19 @@ class MachinesMixin:
                 machine = remote_send.connect(net["address"])
                 try:
                     res = machine_care.restore_settings(machine, path)
+                    machine_backups.restored(machine, path)
                 finally:
                     machine.close()
                 text, kind = ("Put %s's settings, audits and high scores of %s back (%d files); its game started "
                               "again." % (name, when, res["files"]), "success")
             except Exception as e:                      # noqa: BLE001 - said, never raised into the page
                 text, kind = "Couldn't restore %s's settings: %s" % (name, e), "error"
+            self.ctx.loop.post(over)
             self.ctx.loop.post(self._backup_said, text, kind)
+
+        def over():
+            self._mach_restoring -= 1
+        self._mach_restoring += 1
         threading.Thread(target=work, name="pad-machine-restore", daemon=True).start()
         return True
 
@@ -1241,10 +1259,12 @@ class MachinesMixin:
         if not compat.messagebox.askyesno(
                 "Remove machine",
                 "Take %s off My machines?\n\nThe %s and any project stay "
-                "where they are." % (m.get("name") or "this machine",
-                                     machines.noun(m.get("manufacturer")))):
+                "where they are.%s" % (m.get("name") or "this machine",
+                                       machines.noun(m.get("manufacturer")),
+                                       PLUG_GOES if self.power.has(mid) else "")):
             return False
         machines.remove(self.app._settings, mid)
+        self.power.drop(mid)
         self._mach_save()
         self._machines_refresh()
         return True
@@ -1670,6 +1690,43 @@ class MachinesMixin:
             "what changed over your network and keeps the machine's settings, audits and high scores. Or "
             "Build / flash SD card writes a card; tick Keep the card's own settings there to keep them "
             "when you write over the machine's card." % (r["name"] or "The update", build))
+
+    # -- PAD-2601: power from a smart plug (power_host.py) ----------------------------------------------------
+    @rpc
+    def power_turn(self, key, on):
+        return self.power.press(key, bool(on))
+
+    @rpc
+    def power_add(self, name=None):
+        return self.power.add_by_name(name)
+
+    @rpc
+    def power_rename(self, key, name=None):
+        return self.power.rename(key, name)
+
+    @rpc
+    def power_forget(self, key):
+        return self.power.forget(key)
+
+    @rpc
+    def power_form(self, key):
+        return self.power.form(key)
+
+    @rpc(loop=False)
+    def power_switches(self, form):
+        return self.power.switches(form)
+
+    @rpc(loop=False)
+    def power_test(self, form):
+        return self.power.test(form)
+
+    @rpc
+    def power_save(self, form):
+        return self.power.save_form(form)
+
+    @rpc
+    def power_unplug(self, key):
+        return self.power.unplug(key)
 
     @rpc
     def machines_write(self, mid):

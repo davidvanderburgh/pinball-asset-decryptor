@@ -14,15 +14,25 @@ Nothing here belongs to one maker. A maker hands in its modes as :func:`mode` ro
 
       board <http address>|<board id>|<this machine's key>|<rules>|<this machine's name>|<mode>
 
+A CHALLENGE OF THE WEEK (PAD-2604) is a board for a set of modes that take turns, a week each
+(:func:`new_weekly_board`; the ``weekly`` part of the board and its invites). Its ``board`` line is followed by::
+
+      weekly <board id>|<the week it began, core/weekly.py's number>|<how many modes take turns>
+      weekmode <board id>|<which turn, from 0>|<rules>|<mode>
+
+with no ``weekmode`` line for a mode this machine does not have: that week has no challenge here.
+
 A key is a secret: :func:`public` is what may be shown, and :data:`SECRET` names the field to drop everywhere else."""
+import datetime
 import hashlib
 import json
 import os
 import re
 import secrets
 
-from ..mode_board_server import (BoardError, NAME_MAX, SOURCE, _HEX16, _HEX64, clear_machine,  # noqa: F401
-                                 load_board, save_board)
+from ..core import weekly as W
+from ..mode_board_server import (BoardError, NAME_MAX, SOURCE, WEEK_MODES_MAX, WEEK_MODES_MIN, _HEX16,  # noqa: F401
+                                 _HEX64, check_weekly, clear_machine, load_board, save_board, week_mode)
 
 STAGED_KEY = "mode_boards"                  # Stern's project sidecar
 FILE_NAME = "modeboards.json"               # the other makers': in the title's mode folder
@@ -31,6 +41,8 @@ BOARDS_MAX = 4                              # a machine's; the runtimes' BOARDS_
 MODE_MAX = 63
 SECRET = "key"
 PORT = 8091
+#: said where a maker's runtime does not know weeks yet
+WEEKLY_WHY = "A challenge of the week works on Stern Spike 2 games only."
 
 # ---- the fingerprint --------------------------------------------------------------------------------------------------
 #: Stern's form modes (mode_project.ModeSpec): the fields that only change how a mode looks, sounds or is kept
@@ -156,20 +168,22 @@ def fingerprint(game, **parts):
 
 
 # ---- a maker's modes --------------------------------------------------------------------------------------------------
-def mode(ident, name, rules, why=""):
-    """One of a maker's modes, for the functions below: *rules* its fingerprint, *why* it cannot have a board."""
+def mode(ident, name, rules, why="", week_why=""):
+    """One of a maker's modes, for the functions below: *rules* its fingerprint, *why* it cannot have a board,
+    *week_why* it cannot take turns in a challenge of the week."""
     name = " ".join(str(name).split())
     if not why and ("|" in name or not name):
         why = "Give it a name without the | sign first."
     if not why and len(name.encode("utf-8")) > MODE_MAX:
         why = "Its name is too long for a board."
-    return {"id": ident, "name": name, "rules": "" if why else rules, "why": why}
+    return {"id": ident, "name": name, "rules": "" if why else rules, "why": why, "week_why": why or week_why}
 
 
 def one_name_each(modes):
     """*modes* with the ones that share a name refused: the machine tells its modes apart by name."""
     names = [m["name"].lower() for m in modes]
-    return [dict(m, rules="", why="Two modes have this name. Rename one first.")
+    two = "Two modes have this name. Rename one first."
+    return [dict(m, rules="", why=two, week_why=two)
             if names.count(m["name"].lower()) > 1 and not m["why"] else m for m in modes]
 
 
@@ -268,6 +282,24 @@ def new_board(m, url):
             "url": url.strip(), "max_points": None, "machines": [], "cleared": {}}
 
 
+def new_weekly_board(title, rows, url, today=None):
+    """A board for the modes *rows* (:func:`mode` rows) taking turns, a week each, the first of them this week."""
+    title = " ".join(str(title or "").split())
+    why = name_problem("board's name", title)
+    if why:
+        raise BoardError(why)
+    if not WEEK_MODES_MIN <= len(rows) <= WEEK_MODES_MAX:
+        raise BoardError("Pick %d to %d modes to take turns." % (WEEK_MODES_MIN, WEEK_MODES_MAX))
+    for m in rows:
+        if m.get("week_why"):
+            raise BoardError("%s: %s" % (m["name"], m["week_why"]))
+    b = new_board(rows[0], url)
+    b["title"] = title
+    b["weekly"] = check_weekly({"from": W.week_of(today or datetime.date.today()),
+                                "modes": [{"mode": m["name"], "rules": [m["rules"]]} for m in rows]}, "This board")
+    return b
+
+
 def invite(board, name):
     """Put the machine *name* on *board* (changed in place) with a key of its own: its invite file's content."""
     name = " ".join(str(name or "").split())
@@ -278,8 +310,10 @@ def invite(board, name):
         raise BoardError("%s is already on this board. Remove it first to invite it again." % name)
     key = secrets.token_hex(32)
     board["machines"].append({"name": name, SECRET: key})
+    more = {"weekly": json.loads(json.dumps(board["weekly"]))} if board.get("weekly") else {}
     return {"source": INVITE_SOURCE, "v": 1, "id": board["id"], "title": board["title"], "mode": board["mode"],
-            "rules": list(board["rules"]), "url": board["url"], "machine": name, SECRET: key}
+            "rules": list(board["rules"]), "url": board["url"], "machine": name, SECRET: key,
+            **more}
 
 
 def uninvite(board, name):
@@ -295,8 +329,21 @@ def add_rules(board, m):
     """Let the copy *m* post to *board* as well (the same mode on the title's other model)."""
     if m.get("why") or not m.get("rules"):
         raise BoardError(m.get("why") or "This mode cannot have a board.")
-    if m["rules"] not in board["rules"]:
-        board["rules"].append(m["rules"])
+    at = board
+    if board.get("weekly"):
+        at = next((x for x in board["weekly"]["modes"] if x["mode"].lower() == m["name"].lower()), None)
+        if at is None:
+            raise BoardError("%s is not one of this board's modes." % m["name"])
+    if m["rules"] not in at["rules"]:
+        at["rules"].append(m["rules"])
+
+
+def other_copies(board, modes):
+    """The names of *modes* whose rules *board* does not take (:func:`add_rules` lets them in)."""
+    if board.get("weekly"):
+        sets = {x["mode"].lower(): x["rules"] for x in board["weekly"]["modes"]}
+        return [m["name"] for m in modes if m["rules"] and not m["why"] and m["rules"] not in sets.get(m["name"].lower(), [m["rules"]])]
+    return [m["name"] for m in modes if m["rules"] and not m["why"] and m["rules"] not in board["rules"]]
 
 
 def check_invite(raw, where="That file"):
@@ -345,6 +392,11 @@ def entry(raw):
             or name_problem("machine's name", out["machine"])):
         return None
     out["title"] = out["title"] or out["mode"]
+    if raw.get("weekly") is not None:
+        try:
+            out["weekly"] = check_weekly(raw["weekly"])
+        except BoardError:
+            return None
     return out
 
 
@@ -377,41 +429,82 @@ def leave(settings, board_id):
     return {"boards": [b for b in normal(settings)["boards"] if b["id"] != board_id]}
 
 
-def matched(settings, modes):
-    """``[(board, mode name, why not)]``: which of *modes* each joined board counts. The name is ``""`` with a reason
-    when none does."""
+def _own(want, modes):
+    """``(row, why not)``: the one of *modes* that is *want* (``{"mode", "rules"}``), or None and the reason."""
+    m = next((m for m in modes if m["rules"] and m["rules"] in want["rules"]), None)
+    if m:
+        return m, ""
+    same = next((m for m in modes if m["name"].lower() == want["mode"].lower()), None)
+    if same is None:
+        return None, "%s is not among your modes. Import the copy that was shared with the board." % want["mode"]
+    return None, same["why"] or (
+        "Your copy of %s has different rules from the board's. Import the shared copy again." % want["mode"])
+
+
+def week_rows(board, modes):
+    """``[(mode's name on the board, own row or None, why not)]``: a weekly board's modes in turn, as this machine has
+    them. A mode that is no challenge of its own here cannot be offered in its week, so it does not count either."""
     out = []
-    for b in normal(settings)["boards"]:
-        m = next((m for m in modes if m["rules"] and m["rules"] in b["rules"]), None)
-        if m:
-            out.append((b, m["name"], address_problem(b["url"])))
-            continue
-        same = next((m for m in modes if m["name"].lower() == b["mode"].lower()), None)
-        if same is None:
-            why = "%s is not among your modes. Import the copy that was shared with the board." % b["mode"]
-        elif same["why"]:
-            why = same["why"]
-        else:
-            why = "Your copy of %s has different rules from the board's. Import the shared copy again." % b["mode"]
-        out.append((b, "", why))
+    for want in board["weekly"]["modes"]:
+        m, why = _own(want, modes)
+        if m and m.get("week_why"):
+            m, why = None, "%s: %s" % (m["name"], m["week_why"])
+        out.append((want["mode"], m, why))
     return out
 
 
-def cfg_lines(settings, modes):
-    """The ``board`` lines of the machine's ``scorefeed.cfg``: one for each joined board one of *modes* counts on."""
+def matched(settings, modes, weekly=False):
+    """``[(board, mode name, why not)]``: which of *modes* each joined board counts. The name is ``""`` with a reason
+    when none does. *weekly*: this maker's runtime knows a challenge of the week."""
     out = []
-    for b, name, why in matched(settings, modes):
+    for b in normal(settings)["boards"]:
+        if b.get("weekly") and not weekly:              # parity: PAD-2604, the other runtimes have no weeks yet
+            out.append((b, "", WEEKLY_WHY))
+            continue
+        if b.get("weekly"):
+            rows = week_rows(b, modes)
+            m = next((m for _name, m, _why in rows if m), None)
+            why = rows[0][2]
+        else:
+            m, why = _own(b, modes)
+        out.append((b, m["name"], address_problem(b["url"])) if m else (b, "", why))
+    return out
+
+
+def cfg_lines(settings, modes, weekly=False):
+    """The lines of the machine's ``scorefeed.cfg`` for each joined board one of *modes* counts on."""
+    out = []
+    for b, name, why in matched(settings, modes, weekly):
         if why:
             continue
         rules = next(m["rules"] for m in modes if m["name"] == name and m["rules"])
         out.append("board " + "|".join((b["url"].strip(), b["id"], b[SECRET], rules, b["machine"], name)))
+        if b.get("weekly"):
+            rows = week_rows(b, modes)
+            out.append("weekly %s|%d|%d" % (b["id"], b["weekly"]["from"], len(rows)))
+            out += ["weekmode %s|%d|%s|%s" % (b["id"], i, m["rules"], m["name"])
+                    for i, (_name, m, _why) in enumerate(rows) if m]
     return out
 
 
-def public(settings, modes):
+def turns(weekly_part, today=None, n=4):
+    """``[{"from", "mode"}]``: the next *n* weeks of a weekly board, this one first."""
+    week = W.week_of(today or datetime.date.today())
+    return [{"from": W.monday(w).isoformat(), "mode": week_mode({"weekly": weekly_part}, w)["mode"]}
+            for w in range(week, week + n)]
+
+
+def public(settings, modes, weekly=False, today=None):
     """The joined boards as the app shows them, with no key."""
-    return [{"id": b["id"], "title": b["title"], "mode": b["mode"], "url": b["url"], "machine": b["machine"],
-             "file": b["file"], "ok": not why, "why": why} for b, _name, why in matched(settings, modes)]
+    out = []
+    for b, _name, why in matched(settings, modes, weekly):
+        row = {"id": b["id"], "title": b["title"], "mode": b["mode"], "url": b["url"], "machine": b["machine"],
+               "file": b["file"], "ok": not why, "why": why}
+        if b.get("weekly"):
+            row["weeks"] = turns(b["weekly"], today, 2)
+            row["missing"] = [] if why else [w for _n, m, w in week_rows(b, modes) if not m]
+        out.append(row)
+    return out
 
 
 def server_command(path, port=PORT):

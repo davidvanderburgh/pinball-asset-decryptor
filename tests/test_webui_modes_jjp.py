@@ -20,6 +20,12 @@ RUNNABLE = {"GunsNRoses-v03.03", "CHAKAs_LOTLJ_V1.0_GNR_LE_3.03", "EltonJohn-v02
 
 
 @pytest.fixture(autouse=True)
+def _on_windows(monkeypatch):
+    """These are about the tab on Windows, on every test machine (PAD-2592: elsewhere it says why not)."""
+    monkeypatch.setattr("pinball_decryptor.webui.emulate_jjp_core.platform_ok", lambda: True)
+
+
+@pytest.fixture(autouse=True)
 def _no_toolbox(monkeypatch):
     """On a Mac the page starts its Linux toolbox in Docker before a build
     (test_pad2321_mac_container_everywhere.py); a CI Mac has no Docker."""

@@ -40,6 +40,17 @@ def _root(var, default):
     return os.environ.get(var, default)
 
 
+def note_press():
+    """A boxed game's boot is kept only when nobody has played yet
+    (tools/xbox_emu/boxwarm.py): the rig's own start does not count."""
+    box = os.environ.get("PAD_BOX")
+    if box and not os.environ.get("PAD_BOX_BOOT"):
+        try:
+            open(os.path.join(box, "pressed"), "w").close()
+        except OSError:
+            pass
+
+
 class Board:
     """One line in, one line out, to prochw.py's ctl.sock."""
 
@@ -244,6 +255,7 @@ class Adapter:
             if p[0] == "ejects":
                 return self.board.ask("ejects")
             if p[0] in ("sw", "tap", "rip") and len(p) >= 2 and p[1].isdigit():
+                note_press()
                 n = int(p[1])
                 on = len(p) < 3 or p[2] not in ("0", "off")
                 if p[0] == "sw":

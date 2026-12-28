@@ -500,7 +500,7 @@ export default function ImagesTab() {
       return "";
     };
     openMenu(at, items.map((it) => (it.sep ? { sep: true }
-      : { label: it.label, title: it.title, disabled: !!it.disabled, onClick: it.act ? () => runAct(it.act, id, selIds) : undefined }))
+      : { label: it.label, title: it.title, guide: it.act === "choose" ? "menu-choose" : undefined, disabled: !!it.disabled, onClick: it.act ? () => runAct(it.act, id, selIds) : undefined }))
       .concat(more, pics.length ? [{ sep: true }, markMenu("images", pics, pics.map(markOf))] : []));
   };
 
@@ -819,7 +819,7 @@ export default function ImagesTab() {
             title=${ANIM_TIP}>Replace animation…<//>` : null}
           ${prevRel && p.make ? html`<${Button} size="sm" kind="ghost" icon="image" onClick=${() => call("images.mp_open", prevRel)}
             title=${MAKE_TIP}>Make a picture…<//>` : null}
-          ${prevRel ? html`<${Button} drop size="sm" onClick=${() => choose(prevRel)}>Choose…<//>` : null}
+          ${prevRel ? html`<${Button} drop size="sm" guide="images-choose" onClick=${() => choose(prevRel)}>Choose…<//>` : null}
           ${prevRel && p.clearable ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("images.clear_one", prevRel)}>Clear replacement<//>` : null}
         </div>
         ${p.hdr_note || p.scenes || p.anim ? html`<div class="small img-on">

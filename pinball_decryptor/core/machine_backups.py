@@ -23,7 +23,7 @@ import threading
 import time
 import zipfile
 
-from . import config, machine_care
+from . import config, machine_audits, machine_care
 from .atomic_file import write_json_atomic
 
 #: settings keys: backups by itself (default on) and how many each machine keeps
@@ -189,6 +189,8 @@ def take(machine, mid, keep, force=False, why="auto", address="", now=None):
         same = next((k for k in older if sums and k["sums"] == sums), None)
         if same is not None:
             _seen(mid, same["name"], stamp, address)
+            # PAD-2603: the operator's report; an older backup matching again means it was put back
+            machine_audits.note(mid, same["path"], stamp, back=same["name"] != newest["name"])
             return {"status": "unchanged", "path": same["path"], "files": len(sums), "pruned": [], "last": same}
         d = folder(mid)
         os.makedirs(d, exist_ok=True)
@@ -199,6 +201,7 @@ def take(machine, mid, keep, force=False, why="auto", address="", now=None):
         if same is not None:
             os.remove(part)                         # changed back between the two reads
             _seen(mid, same["name"], stamp, address)
+            machine_audits.note(mid, same["path"], stamp, back=same["name"] != newest["name"])
             return {"status": "unchanged", "path": same["path"], "files": res["files"], "pruned": [], "last": same}
         _mark(part, why, stamp)
         base = "%s-settings-%s" % (re.sub(r"[^A-Za-z0-9_.-]+", "_", res["game"] or "machine").strip("_") or "machine",
@@ -209,6 +212,7 @@ def take(machine, mid, keep, force=False, why="auto", address="", now=None):
             path = os.path.join(d, "%s-%d.zip" % (base, n))
         os.replace(part, path)
         _note(mid, checked=stamp, address=address, game=res["game"])
+        machine_audits.note(mid, path, stamp)       # before prune: a first look reads every backup still kept
         return {"status": "taken", "path": path, "files": res["files"], "pruned": prune(mid, keep),
                 "last": newest}
 
@@ -284,6 +288,23 @@ def said(res):
     return "Backed up the machine's settings, audits and high scores first (%d files)." % res["files"]
 
 
+def _who(machine):
+    """``(machine id, address)`` of a machine this computer is logged in to."""
+    from . import pad_ssh_key
+    hk = getattr(machine, "identity", None) or pad_ssh_key.host_key(machine.host, machine.port)
+    address = machine.host if int(getattr(machine, "port", 22)) == 22 else "%s:%d" % (machine.host, machine.port)
+    return machine_id(hk, address), address
+
+
+def restored(machine, path):
+    """The backup at *path* was put back on *machine*: what that changed is not counted as played (PAD-2603).  Never
+    raises."""
+    try:
+        machine_audits.note(_who(machine)[0], path, time.time(), back=True)
+    except Exception:                               # noqa: BLE001 - the restore itself is done
+        pass
+
+
 def before_send(machine, keep, log=None):
     """The backup a Send takes once it is logged in, whatever the last one's age.  Never raises: a Send is not
     stopped by a backup that could not be taken, it is said."""
@@ -291,10 +312,8 @@ def before_send(machine, keep, log=None):
     try:
         if machine_care.no_backup(machine):         # PAD-2383: no Send can change them
             return None
-        from . import pad_ssh_key
-        hk = getattr(machine, "identity", None) or pad_ssh_key.host_key(machine.host, machine.port)
-        address = machine.host if int(getattr(machine, "port", 22)) == 22 else "%s:%d" % (machine.host, machine.port)
-        res = take(machine, machine_id(hk, address), keep, force=True, why="send", address=address)
+        mid, address = _who(machine)
+        res = take(machine, mid, keep, force=True, why="send", address=address)
         say(said(res), "info")
         return res
     except Exception as e:                          # noqa: BLE001

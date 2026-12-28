@@ -34,20 +34,20 @@ _S2_TABLE, _S3_TABLE = 0x7C, 0xA8
 _GEN = re.compile(r"^[0-9a-fA-F]+$")
 
 
-def _adjustments_at(d, n_audits, n_adj):
-    """Where the adjustment records start (nvm.c adjustments_at): Spike 2's section table, Spike 3's, else the
-    fixed layout."""
+def sections(d, n_audits, n_adj):
+    """``(where the audit records start, where the adjustment records start, Spike 3's layout?)`` (nvm.c
+    adjustments_at): Spike 2's section table, Spike 3's, else the fixed layout."""
     fixed = _AUDITS_AT + n_audits * _AUDIT_LEN
     need = n_adj * _ADJ_LEN
     if len(d) >= _S2_TABLE + 8 and struct.unpack_from("<I", d, _S2_TABLE)[0] == _AUDITS_AT:
         a = struct.unpack_from("<I", d, _S2_TABLE + 4)[0]
         if a >= fixed and a + need <= len(d):
-            return a
+            return _AUDITS_AT, a, False
     if len(d) >= _S3_TABLE + 16:
         au, ad = struct.unpack_from("<QQ", d, _S3_TABLE)
         if _S3_TABLE + 16 <= au < len(d) and ad >= au + n_audits * _AUDIT_LEN and ad + need <= len(d):
-            return ad
-    return fixed
+            return au, ad, True
+    return _AUDITS_AT, fixed, False
 
 
 def parse_store(data):
@@ -57,7 +57,7 @@ def parse_store(data):
     if len(d) < 0x40 or d[:4] != b"MAP0":
         raise ValueError("not a settings store")
     n_audits, n_adj = struct.unpack_from("<HH", d, 0x3C)
-    off = _adjustments_at(d, n_audits, n_adj)
+    off = sections(d, n_audits, n_adj)[1]
     out = {}
     for i in range(n_adj):
         at = off + i * _ADJ_LEN

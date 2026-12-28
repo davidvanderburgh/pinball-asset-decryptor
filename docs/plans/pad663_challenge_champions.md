@@ -57,8 +57,9 @@ the mode's record and titled "<NAME> CHAMPION", put back after):
 - One page PROCESS per category (Bond, Stranger Things, Aerosmith, Guardians): PAD-660's route (`challenge_page`).
 - One generic page FUNCTION called per category (`site challenge_pages_0..3`; most builds; Deadpool, Batman 66, Jaws,
   The Beatles have up to four of that shape and all are named). It reads the entry's record and its titles (+0x18).
-- HIGHEST SCORES on one LIST page of five rows (TMNT, Venom: `site challenge_list_page`), repeated with the
-  category's list cut to the first entry.
+- HIGHEST SCORES on one LIST page of five rows (TMNT, Venom: `site challenge_list_page`), no longer used
+  (PAD-2604): its headings are fixed, so a mode's champion read as the GRAND CHAMPION, and the list cut to one entry
+  stopped the game.
 - One ROW page per HIGHEST SCORES row (Jurassic Park The Pin): the GRAND CHAMPION's row page named with the pages.
 
 Found on the way (fixed):

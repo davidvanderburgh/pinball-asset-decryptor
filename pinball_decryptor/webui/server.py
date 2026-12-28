@@ -140,6 +140,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._clip((query.get("p") or [""])[0], query)
         if path == "/screen":
             return self._screen()
+        if path == "/camera":
+            return self._moving(self._frames("video", "record_frame"))
         return self._send(HTTPStatus.NOT_FOUND, b'{"error":"not found"}')
 
     do_HEAD = do_GET
@@ -240,12 +242,19 @@ class _Handler(BaseHTTPRequestHandler):
         """PAD-1467: the Network tab's live view of the machine's screen, as a picture that keeps changing
         (``multipart/x-mixed-replace``: an ordinary ``<img>`` plays it).  The frames are the Network service's
         (``live_frame``); this only hands each new one on, and ends when the live view does or the page goes."""
-        svc = None
+        return self._moving(self._frames("network", "live_frame"))
+
+    def _frames(self, tab, name):
+        """Where the live pictures of *tab* come from, or None."""
         try:
-            svc = self.app.window.service("network")
+            return getattr(self.app.window.service(tab), name, None)
         except Exception:                           # noqa: BLE001 - no such tab: nothing to show
-            pass
-        if svc is None or not hasattr(svc, "live_frame"):
+            return None
+
+    def _moving(self, frames):
+        """``frames(number, seconds)`` as one picture that keeps changing.  PAD-2602: "Record a clip" shows its camera
+        this way too (``/camera``)."""
+        if frames is None:
             return self._send(HTTPStatus.NOT_FOUND, b'{"error":"not found"}')
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=padframe")
@@ -256,7 +265,7 @@ class _Handler(BaseHTTPRequestHandler):
         seq = 0
         try:
             while not self.app.bus.closed:
-                got = svc.live_frame(seq, 5.0)
+                got = frames(seq, 5.0)
                 if got is None:
                     break
                 new, jpeg = got

@@ -2062,7 +2062,14 @@ def watch_cmd(minutes, env, savestates=True):
     """
     if savestates and sys.platform == "darwin":
         return rig_cmd("watch.sh", minutes, env=list(env) + ["PAD_PIVOT=1"])
-    if savestates and sys.platform == "win32":
+    argv = _checkpointable("watch.sh", [minutes], env) if savestates else None
+    return argv or rig_cmd("watch.sh", minutes, env=env)
+
+
+def _checkpointable(script, args, env):
+    """*script* started as :func:`watch_cmd` says a checkpointable run is, on
+    Windows and Linux; None where this computer has no such route."""
+    if sys.platform == "win32":
         home = wsl_home()
         if home:
             # PAD_WINPYTHON too, and this branch has to say it itself: the
@@ -2074,14 +2081,21 @@ def watch_cmd(minutes, env, savestates=True):
                 _wsl_head(root=True) + ["env",
                  "HOME=" + home, "PAD_PIVOT=1"] + _rig_env()
                 + list(rig_win_python_env()) + list(env)
-                + ["bash", "%s/watch.sh" % _wsl_path(rig_dir()),
-                   str(minutes)])
-    if savestates and sys.platform not in ("win32", "darwin")             and linux_root_head() is not None:
+                + ["bash", "%s/%s" % (_wsl_path(rig_dir()), script)]
+                + [str(a) for a in args])
+    elif sys.platform != "darwin" and linux_root_head() is not None:
         # A Linux desktop (PAD-871): the same boot, as root by the one route
-        # that needs no password, or not at all - the ordinary run below.
-        return _linux_root_argv("watch.sh", [minutes],
-                                ["PAD_PIVOT=1"] + list(env))
-    return rig_cmd("watch.sh", minutes, env=env)
+        # that needs no password, or not at all.
+        return _linux_root_argv(script, args, ["PAD_PIVOT=1"] + list(env))
+    return None
+
+
+def menushot_cmd(args, env):
+    """menushot.sh, started as Start starts a game, so the boot either of
+    them saves is one the other can start from (PAD-2596). On a Mac, and
+    where there is no checkpointable run, an ordinary one: it boots."""
+    return _checkpointable("menushot.sh", args, env) \
+        or rig_cmd("menushot.sh", *args, env=env)
 
 
 def kill_cmd():

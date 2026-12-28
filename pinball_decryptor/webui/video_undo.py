@@ -28,8 +28,9 @@ from .rpc import rpc
 UNDO_STEPS = 100
 
 #: the picks' per-slot parts, and the boxes over the list
-SLOT_PARTS = ("assign", "asis", "length", "color", "stock_on", "sharp", "variants", "missing", "keep", "full")
-BOXES = ("trim", "no_conversion", "best_quality", "color_stock", "full_own")
+SLOT_PARTS = ("assign", "asis", "length", "color", "stock_on", "sharp", "variants", "missing", "keep", "full",
+              "own", "link")
+BOXES = ("trim", "no_conversion", "best_quality", "color_stock", "full_own", "own_sound")
 
 #: a slot a part had no entry for
 _NONE = object()
@@ -96,6 +97,9 @@ class UndoMixin:
             "sharp": dict.fromkeys(self._sharp, True),     # PAD-2290
             "variants": {rel: tuple(v) for rel, v in self._variants.items() if v},
             "missing": dict(self._missing),        # Simon (2026-12-21): picks whose file is gone
+            "own": dict(self._own),                # PAD-2661: the clip's own sound
+            "link": dict(self._link),
+            "own_sound": bool(self.video_own_sound_var.get()),
             "trim": bool(self.video_trim_var.get()),
             "no_conversion": bool(self.video_no_conversion_var.get()),
             "best_quality": bool(self.video_best_quality_var.get()),
@@ -179,7 +183,7 @@ class UndoMixin:
                 self._assign[rel] = path
         if made:
             self._m_publish()
-        for part in ("asis", "length", "color", "variants", "missing", "keep"):
+        for part in ("asis", "length", "color", "variants", "missing", "keep", "own", "link"):
             have = getattr(self, "_" + part)
             for rel, pair in (slots.get(part) or {}).items():
                 value = pair[side]

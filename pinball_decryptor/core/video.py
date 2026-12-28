@@ -1441,8 +1441,8 @@ def dropin_spec(info, ext):
     if info.duration:
         out.append(("Length", "%.2f s" % info.duration))
     # Worth stating outright: most Spike 2 clips carry no audio track, and a
-    # replacement that brings one adds sound the game never had, which the
-    # machine plays (a tester: "I forgot to drop the audio off some files").
+    # replacement can bring one.  A Spike 2 machine never plays it: its player
+    # has no sound output (PAD-2661; core/clip_track puts it on a game sound).
     out.append(("Audio", "none" if not info.has_audio
                 else "%d Hz, %d ch" % (info.audio_rate, info.audio_channels)))
     return out
@@ -1758,9 +1758,9 @@ def transcode_video_to(src_path, dst_path, original_info,
 
     The slot's own AUDIO shape is matched too: a slot whose clip has no audio
     track gets a replacement with none either.  Nearly every Spike 2 clip is
-    silent and the game plays its own sound, so a replacement that keeps its
-    source's audio adds a second soundtrack the machine really does play over
-    the top (a tester: "I forgot to drop the audio off some files").  The
+    silent and the game plays its own sound.  A Spike 2 machine never plays a
+    track inside a clip (PAD-2661: its player has no sound output), so one
+    only takes up room on the card; ``core/clip_track`` is how it is heard.  The
     test is per-SLOT, not a blanket rule: a census of 2251 clips across five
     titles found Led Zeppelin, Godzilla, Jaws and John Wick entirely silent
     but Deadpool carrying audio on 7 of its 99, so the clip being replaced is
@@ -2101,8 +2101,7 @@ def remux_video_to(src_path, dst_path, original_info, cancel_cb=None):
     container boxes and leaves every coded frame bit-for-bit identical.
 
     The slot's AUDIO shape still applies (see :func:`transcode_video_to`): a
-    silent slot gets a silent replacement, since the machine really does play
-    a soundtrack the clip brought with it.  Returns ``(ok, actions)``.
+    silent slot gets a silent replacement.  Returns ``(ok, actions)``.
     """
     ffmpeg = find_ffmpeg()
     if not ffmpeg:

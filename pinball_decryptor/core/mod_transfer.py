@@ -106,7 +106,7 @@ _PROFILES_KEY = _profiles.STAGED_KEY
 _AUDIO_FLAG_KEYS = ("audio_loop", "audio_keep", "audio_levels", "audio_eq")
 # Toggle values copied verbatim (not per-slot).
 _TOGGLE_KEYS = ("audio_trim", "audio_cut", "video_trim", "video_no_conversion",
-                "video_best_quality",
+                "video_best_quality", "video_own_sound",
                 "menu_expose_through",
                 # PAD-755: a Home Edition's coin door; a target that has one
                 # already, or can't be read, is left alone at build time

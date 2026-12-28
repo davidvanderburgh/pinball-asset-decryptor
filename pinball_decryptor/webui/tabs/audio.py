@@ -4285,6 +4285,22 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         else:
             self._on_select(None)
 
+    def take_clip_sounds(self, put, drop):
+        """PAD-2661: the Video tab's clips play their own sound: *put* ``{rel: file}`` are replacements now, and
+        *drop* no longer are. The sound shown stays the one shown."""
+        gone = [rel for rel in drop if rel in self._assign or rel in self._missing]
+        if gone:
+            self._clear_picks(gone, reselect=False)
+        put = {rel: path for rel, path in put.items() if rel in self._by_rel}
+        if not put:
+            return
+        self._assign.update(put)
+        self._save_staged_changes()
+        self._refresh_list()
+        self._update_clear_all()
+        if self._current_rel in put:
+            self._load_rep_pane(self._current_rel)
+
     @rpc
     def toggle_flag(self, rel, which):
         """Click in the Loop (BOF) or Full (JJP) cell."""

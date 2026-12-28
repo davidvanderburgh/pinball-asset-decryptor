@@ -160,8 +160,7 @@ def extra_audio(slot, path):
     info = _video.detect_video_info(path)
     if info is None or not info.has_audio:
         return None
-    return ("%s carries an audio track and this slot's clip has none, so "
-            "the machine will play it over the game's own sound"
+    return ("%s carries an audio track and this slot's clip has none"
             % os.path.basename(path))
 
 

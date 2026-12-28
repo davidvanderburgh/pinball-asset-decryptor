@@ -40,6 +40,7 @@ import threading
 from dataclasses import replace
 
 from . import compat
+from .clip_own_sound import CHOSEN_HEAD
 from .tabs.base import rpc
 
 #: the filter's two lists beside the modes
@@ -81,6 +82,7 @@ UNPLAYED_TEXT = ("The game never plays this clip: nothing in its program asks fo
 #: emulator proved (record 38 of 38, next 16 of 18, name 94 of 106), each in words
 SOUNDS_HEAD = "Sounds the game plays with this clip (read from its program):"
 SOUNDS_MAX = 8
+NO_FILE_TEXT = "a sound this project has no file for (number %d)"
 SOUNDS_HOW = {"record": "kept with the clip", "next": "asked for right after it",
               "name": "named after it"}
 #: PAD-1190: a clip's song where the game's program is not read (JJP)
@@ -245,6 +247,12 @@ class ModesMixin:
         return sorted(set(modes), key=lambda m: (self._m_label(m).lower(), m))
 
     def _m_publish(self):
+        self._m_publish_modes()
+        self._os_uses = None                                # PAD-2661
+        self.set(own_offer=self._os_offered())
+        self._os_sync()
+
+    def _m_publish_modes(self):
         """Each row's modes - the project's copies counted as they will be on the card after
         the next Write - the followers of each shared clip, and the toolbar's list."""
         from ..plugins.stern import clip_modes as CM
@@ -616,6 +624,16 @@ class ModesMixin:
             self._m_names = (CS.read_requests(project), audio, CS.audio_names(audio))
         return self._m_names
 
+    def _m_name(self, rel):
+        """The name the game's program has for clip *rel*, or None. A clip a second bank holds too
+        plays as its name does (PAD-627)."""
+        clips = self._m_clips
+        if clips is None:
+            return None
+        names = clips.name_of
+        return (names.get(rel) or names.get(self._m_of.get(rel) or "")
+                or (clips.twin_of or {}).get(rel))
+
     def _m_sound_words(self, snd):
         """``(text, tip, files)`` for one of a clip's sounds: its audio file where the extract
         mapped its request (or, before it did, the one file named after its Sound Test name),
@@ -633,7 +651,7 @@ class ModesMixin:
             if len(files) > 1:
                 text += " (+%d)" % (len(files) - 1)
         else:
-            text = name or "sound request %d" % r
+            text = name or (NO_FILE_TEXT % r if req else "sound request %d" % r)
         lines = ["Sound request %d" % r]
         if name:
             lines.append("Sound Test: %s" % name)
@@ -662,10 +680,12 @@ class ModesMixin:
             out.update(head="", none=UNREAD_TEXT % (clips.note or "the card was not read"))
             return out
         reading = self._m_sound_reading()
-        names = clips.name_of
-        # a clip a second bank holds too plays as its name does (PAD-627)
-        name = (names.get(rel) or names.get(self._m_of.get(rel) or "")
-                or (clips.twin_of or {}).get(rel))
+        name = self._m_name(rel)
+        out["own"] = self._os_panel(rel)                    # PAD-2661
+        chosen = self._os_chosen(rel)
+        if chosen:
+            out.update(head=CHOSEN_HEAD, items=[chosen])
+            return out
         if not name:
             out.update(head="", none=SCENE_TEXT if rel in (clips.scene_of or {})
                        else UNKNOWN_TEXT)
@@ -675,9 +695,9 @@ class ModesMixin:
             if reading.note and not reading.pairs and rel not in self._m_unplayed:
                 out["foot"] = "None found: %s." % reading.note
                 return out
-            if rel in self._m_unplayed:
+            if rel in self._m_unplayed and not out["own"]:
                 return None
-            out.update(head="", none=NONE_TEXT)
+            out.update(head="", none="" if rel in self._m_unplayed else NONE_TEXT)
             return out
         # "function" (a call elsewhere in the code naming the clip) was right 6 times in 28:
         # with nothing surer it is one that MAY be the clip's (PAD-592)

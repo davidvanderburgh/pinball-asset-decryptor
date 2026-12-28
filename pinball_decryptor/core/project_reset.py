@@ -54,7 +54,7 @@ _SIDECAR = {
     "extras": ("extras",),
     "scenes": ("score_colors",),
     "images": ("image", "image_keep_size", "image_place_own", "image_sharpen"),
-    "videos": ("video", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots", "video_variants",
+    "videos": ("video", "video_own_sound_slots", "video_sound_links", "video_own_sound_done", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots", "video_variants",
                "video_sharpen",
                "own_clips"),
     "sounds": ("audio", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole",
@@ -235,6 +235,12 @@ def drop_records(assets_dir, kinds):
         if "videos" in kinds:
             _remove_clip_copies(assets_dir)
             data = staged_changes.load(assets_dir)
+            # PAD-2661: the clips' own sounds go with the clips
+            own = data.get("video_own_sound_done")
+            for rec in own.values() if isinstance(own, dict) else ():
+                for rel, path in ((rec.get("put") if isinstance(rec, dict) else None) or {}).items():
+                    if isinstance(data.get("audio"), dict) and data["audio"].get(rel) == path:
+                        del data["audio"][rel]
         drop = set()
         for kind in kinds:
             drop.update(_SIDECAR.get(kind, ()))

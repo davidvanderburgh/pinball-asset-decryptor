@@ -71,7 +71,13 @@ const T = {
   trim: "Trim / pad to the original clip length",
   specIntro: "A replacement matching this goes onto the card untouched, at full quality. Anything else has to be converted first — untick \"Use my files as-is\" and the app will do it.",
   specCmd: "To encode your own, start from this and tune whatever you like around it (bitrate, preset, and the key-frame interval unless Key frames is listed above) — the flags below are the parts that have to match:",
-  specAn: "The -an is deliberate: this slot's clip has no audio track, and one you add will be played.",
+  specAn: "The -an leaves the sound out: this slot's clip has none. The game plays its own sounds next to the clip.",
+  // PAD-2661 (Franken Pinball)
+  ownSound: "Plays the sound inside your clips on the machine, in place of the game's sound for each clip. PAD puts each one on the Audio tab for you. Off by default.",
+  ownUse: "Takes the sound out of your clip and puts it on the Audio tab, in place of the game's sound for this clip.",
+  ownBack: "Takes your clip's sound back off the Audio tab. The game's own sound plays with this clip again.",
+  ownChoose: "Pick the game's sound that goes with this clip from the project's audio folder.",
+  ownForget: "Forgets the sound you chose for this clip.",
   best: "Convert every replaced clip at full quality from your own files, for a card built with room to spare (Write tab → SD card size). If this project doesn't know which files your clips came from, it finds them: point it at a card built with your videos and the folder they are in.",
   compare: "Play the selected clips side by side, big, beside the Color profiles bar: up to 4 (Ctrl-click or Shift-click rows to select them). One clip shows its Original beside its Replacement.\n\nClick a clip there and the bar changes its colors, so you see a profile or a slider on it against the others as you go.",
   // PAD-444: which of the game's modes plays each clip, read off the card's game program
@@ -202,6 +208,20 @@ function SoundItem({ it }) {
     ${it.rel ? html`<a href="#" class="vid-sound-go" title=${T.soundGo}
       onClick=${(e) => { e.preventDefault(); stopSound(); call("video.open_sound", it.rel); }}><b>${it.text}</b></a>`
       : html`<b>${it.text}</b>`} <span class="muted">${it.how}</span></li>`;
+}
+
+// PAD-2661: the sound inside the user's own clip - whether the machine plays it, and the buttons to change that.
+function OwnSound({ rel, own, running }) {
+  const btn = (words, fn, title) => (words ? html`<${Button} cls="sm" title=${title} disabled=${running}
+    onClick=${() => { stopSound(); call(fn[0], rel, ...fn.slice(1)); }}>${words}<//>` : null);
+  return html`<div class="vid-own">
+    ${own.text ? html`<div class="vid-own-text">${own.text}</div>` : null}
+    <div class="vid-own-btns">
+      ${btn(own.use, ["video.own_sound", true], T.ownUse)}
+      ${btn(own.back, ["video.own_sound", false], T.ownBack)}
+      ${btn(own.choose, ["video.choose_clip_sound"], T.ownChoose)}
+      ${btn(own.forget, ["video.forget_clip_sound"], T.ownForget)}
+    </div></div>`;
 }
 
 const probe = typeof document !== "undefined" ? document.createElement("video") : null;
@@ -1639,6 +1659,8 @@ export default function VideoTab() {
           <${Check} cls="small" ns="video" k="play_through" checked=${s.play_through} label="Play sequentially" title=${T.seq} />
           <${Check} checked=${s.no_conversion} label=${T.noconv} title=${T.noconvTip} cls="small"
             onChange=${(v) => call("video.set_no_conversion", v)} />
+          ${s.own_offer ? html`<${Check} checked=${s.own_sound} label="Use my clips' own sound" title=${T.ownSound} cls="small vid-ownsound" disabled=${running}
+            onChange=${(v) => call("video.set_own_sound", v)} />` : null}
           ${s.keep_all ? html`<${Check} checked=${s.keep_all.on} label="Keep original size" cls="small vid-keepall" disabled=${!!s.keep_all.why || running}
             title=${s.keep_all.why ? { head: T.keepAll, lines: [{ text: s.keep_all.why, tone: "warn" }] } : T.keepAll}
             onChange=${async (v) => {                  // No to the warning: the tick goes back
@@ -1694,7 +1716,8 @@ export default function VideoTab() {
             ${pv.sounds.maybe_more ? html`<div class="small muted">${pv.sounds.maybe_more}</div>` : null}
             ${pv.sounds.none ? html`<span>${pv.sounds.none}</span>` : null}
             ${pv.sounds.sync && (pv.sounds.items || []).length ? html`<${SongSync} key=${pv.sounds.items[0].path} it=${pv.sounds.items[0]} />` : null}
-            ${pv.sounds.foot ? html`<div class="small muted">${pv.sounds.foot}</div>` : null}</div><//>
+            ${pv.sounds.foot ? html`<div class="small muted">${pv.sounds.foot}</div>` : null}
+            ${pv.sounds.own ? html`<${OwnSound} rel=${currentRel} own=${pv.sounds.own} running=${running} />` : null}</div><//>
         </div>` : null}
         ${pv.seen && pv.seen.rel === currentRel ? html`<div class="vid-seen">
           <${Note} kind="info"><div>

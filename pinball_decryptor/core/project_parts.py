@@ -357,12 +357,13 @@ def _variants(side, rel):
 
 
 #: what a slot of these tabs has besides its file
-_VIDEO_SET = ("video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots", "video_color_slots", "video_color_profiles",
+_VIDEO_SET = ("video_own_sound_slots", "video_sound_links", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots", "video_color_slots", "video_color_profiles",
               "video_sharpen")
 _AUDIO_SET = ("audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole", "audio_cut_rels")
 #: the ticks one video or sound has, by the tabs' own words (a file that is the same in both projects can still be
 #: ticked another way)
 _VIDEO_TICKS = (("video_asis_slots", "Always use my file as-is"), ("video_length_slots", "This clip's length"),
+                ("video_own_sound_slots", "Use my clip's own sound"),
                 (video_sizes.KEEP_KEY, "Keep original size"), ("video_full_frame_slots", "Full frame"),
                 ("video_sharpen", "Sharpen with AI"))
 _AUDIO_TICKS = (("audio_loop", "Loop"), ("audio_keep", "Full"), ("grow_keep_whole", "Keep this song whole"),
@@ -372,7 +373,7 @@ _TICK_WORDS = {video_sizes.KEEP_BEST: "its best size", "stock": "match the stock
                "loop": "loop to the stock clip's length", "stretch": "speed to the stock clip's length"}
 #: the ticks for every video or sound of the project.  They are listed but not merged: one would change all of (A)'s
 _FOR_ALL = {"video": (("video_no_conversion", "Use my files as-is"), ("video_trim", "Trim / pad to the original clip length"),
-                      ("video_best_quality", "Best quality")),
+                      ("video_best_quality", "Best quality"), ("video_own_sound", "Use my clips' own sound")),
             "audio": (("audio_trim", "Trim / pad replacements to the original slot length"),
                       ("audio_cut", "Cut to the original's length"))}
 _NOT_ALL = {"video": "This setting is for every video of the project. Change it on the Video tab.",
@@ -911,6 +912,7 @@ _IN_THE_FILES = ("color_profile", "jukebox", "jukebox_music", "play_times", "coi
 _PRIVATE = {"play_times": (("pin",), "The PIN is not shown or merged. Set it on the Service menu tab.")}
 #: every other project setting, and why it has no row: tests/test_project_parts.py fails on one that is in no list
 NOT_COMPARED = {
+    "video_own_sound_done": "the Video tab's record of the clip sounds it put on the Audio tab, which are compared there",
     **dict.fromkeys(("extras", "wifi_qr", "room_lights", "mode_boards"), "private: this owner's network and servers"),
     **dict.fromkeys(("project_on_card", "project_on_card_coop", "project_on_card_battle"),
                     "the Write's own choice of what goes on the card"),

@@ -101,8 +101,8 @@ def test_playability_check_needs_the_slot_to_be_probed(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_audio_on_a_silent_slot_is_flagged_but_still_plays(monkeypatch):
-    """The picture is fine; the machine just also plays the soundtrack the
-    file brought with it (a tester: "I forgot to drop the audio off")."""
+    """The picture is fine; the file just brings a soundtrack the slot's
+    clip has none of (a tester: "I forgot to drop the audio off")."""
     slot = _slot(".mov")                       # VideoInfo default: no audio
     rep = _rep()
     rep.has_audio = True
@@ -110,7 +110,7 @@ def test_audio_on_a_silent_slot_is_flagged_but_still_plays(monkeypatch):
     assert VH.conv_mode(
         slot, "/x/a.mov", no_conversion=True, trim=False) == "As-is ⚠ audio"
     why = VH.extra_audio(slot, "/x/a.mov")
-    assert "audio track" in why and "over the game's own sound" in why
+    assert "audio track" in why and "clip has none" in why
 
 
 def test_audio_is_fine_when_the_slot_itself_has_audio(monkeypatch):

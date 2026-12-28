@@ -32,15 +32,17 @@ TRANSFER_KEYS = frozenset({
     "audio", "video", "image", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "audio_cut_rels",
     "video_variants", "sound_modes", "audio_profiles", "image_group_tags", "attract_items", "transfers",
     "settings", "high_scores", "setting_ranges",
-    "audio_trim", "audio_cut", "video_trim", "video_no_conversion", "video_best_quality", "menu_expose_through",
+    "audio_trim", "audio_cut", "video_trim", "video_no_conversion", "video_best_quality", "video_own_sound", "menu_expose_through",
     "coin_door", "final_wizard", "topper",
+    # PAD-2661: the sounds made from the clips go over with the audio picks; these name the old card's sounds
+    "video_sound_links", "video_own_sound_done",
     "own_clips"})                       # PAD-2209: each made again on the new version's clip (mod_transfer)
 #: what a Write left behind, about the card it wrote, not a choice: the new extract has not been written
 #: (and PAD-2260: what the user was told of the old project's own log)
 WRITTEN_KEYS = frozenset({"score_colors_written", "modes_let_go"})
 #: sections keyed by a picture's or clip's slot (a rel path): carried for the slots the new extract has
 MEDIA_SLOT_KEYS = frozenset({
-    "image_keep_size", "image_place_own", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots",
+    "image_keep_size", "image_place_own", "video_own_sound_slots", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots",
     "image_sharpen", "video_sharpen",
     "image_color_slots", "video_color_slots", "image_color_profiles", "video_color_profiles",
     "color_locked_switches", "replacement_names"})

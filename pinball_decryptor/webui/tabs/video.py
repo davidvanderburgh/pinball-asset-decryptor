@@ -63,6 +63,7 @@ from ..video_record import VideoRecordMixin
 from ..cutout import ClipCutoutMixin
 from ..still_clip import StillClipMixin
 from ..film_draft import FilmDraftMixin
+from ..clip_own_sound import OwnSoundMixin
 from ..clip_hover import ClipHoverMixin
 from ..colour_save import ColourSaveMixin
 from ..sharpen_ui import SharpenMixin
@@ -155,7 +156,7 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
+class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
                UndoMixin, ContentSearchMixin, TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -213,6 +214,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin
         self._keep = {}                  # rel (or KEEP_ALL) -> Keep original size (Simon; core/video_sizes.py)
         self._ff_reset()
         self._sh_init()                  # PAD-2290: the clips ticked "Sharpen with AI"
+        self._os_init()                  # PAD-2661: the clips' own sound (clip_own_sound.py)
         self._length = {}                # rel -> per-clip length choice
         self._color = {}                 # rel -> per-clip colour switch (PAD-312)
         self._variants = {}              # rel -> [extra clip, ...] (PAD-446)
@@ -792,12 +794,14 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin
         except Exception:                                   # noqa: BLE001
             kept = {}
         staged_changes.save(assets_dir, kept)
+        self._os_reset()
         self._u_reset()
 
     def forget_reset(self, assets_dir, kinds):
         """PAD-569 Reset…: forget the picks (and color switches) it resets, so a later save
         of this tab cannot write them back over the sidecar the reset just cleared."""
         if "videos" in kinds:
+            self._os_forget()
             self._assign = {}
             self._missing = {}
             self._asis = {}
@@ -996,6 +1000,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin
                     (staged.get(KEEP_KEY) or {}).items()
                     if rel in self._by_rel or rel == KEEP_ALL}
                 self._ff_load(staged)
+                self._os_load(staged)
                 self._sharp = {rel for rel in staged.get("video_sharpen") or ()
                                if rel in self._by_rel}
                 self._color = {
@@ -2768,6 +2773,10 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin
         data["video_asis_slots"] = {rel: bool(v)
                                     for rel, v in self._asis.items()}
         data["video_length_slots"] = dict(self._length)
+        hist.append(history_log.diff_scalar(
+            'video  option "Use my clips\' own sound"',
+            bool(data.get("video_own_sound")), bool(self.video_own_sound_var.get())))
+        self._os_save(data)                 # PAD-2661
         from ...core.video_sizes import KEEP_KEY, saved_keep
         if self._keep:
             data[KEEP_KEY] = {rel: saved_keep(v) for rel, v in self._keep.items()}
@@ -2816,6 +2825,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin
         cb = self.window.cb.get("on_folder_state_written")
         if cb is not None:
             cb(assets_dir)
+        self._os_sync()                     # PAD-2661: the Audio tab follows the clips
 
     # ==================================================================
     # picking a replacement
@@ -4620,10 +4630,18 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin
                         "\"Use my files as-is\" to convert them all."
                         % refused)}
                 elif mode == vh.CONV_ASIS_NOISY:
-                    note = {"kind": "warn", "text": (
-                        "⚠  %s brings its own audio track and this "
-                        "slot's clip has none — the machine will play it "
-                        "over the game's sound." % os.path.basename(rep))}
+                    # parity: PAD-2661 measured a Spike 2 machine's player (no sound output); others are not measured
+                    if self._mfr_key() == "stern" and getattr(self.mfr, "_era", "") == "spike2":
+                        note = {"kind": "info", "text": (
+                            "%s has a sound of its own. The machine plays the "
+                            "game's sound with a clip, not the one inside "
+                            "it, unless \"Use my clips' own sound\" is "
+                            "ticked." % os.path.basename(rep))}
+                    else:
+                        note = {"kind": "warn", "text": (
+                            "⚠  %s brings its own audio track and this "
+                            "slot's clip has none — the machine may play it "
+                            "over the game's sound." % os.path.basename(rep))}
                 else:
                     conflict = vh.noconv_conflict(slot, rel, rep, deep=False)
                     note = {"kind": "err", "text": (

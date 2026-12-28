@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import shutil
+import threading
 import time
 
 from ...core import agent_drivers, config, problem_report
@@ -89,7 +90,9 @@ class AgentPanel(TabService):
         self.set(enabled=on, open=on and bool(self._pref("agent_panel_open", bool)), agent=agent,
                  command=self._pref("agent_panel_command", str) or "", agents=[],
                  names={k: a["label"] for k, a in agent_setup.PANEL_AGENTS.items() if k != "other"}, items=[], queue=[], status="idle",
-                 error="", signin=None, since=0, kept="")
+                 error="", signin=None, since=0, kept="", hint="")
+        kept = self._pref("agent_panel_folders", dict) or {}
+        agent_setup.POINTED = {n: p for n, p in kept.items() if isinstance(n, str) and isinstance(p, str)}
         if on:
             self._load()
 
@@ -123,10 +126,39 @@ class AgentPanel(TabService):
 
     @rpc(loop=False)
     def look(self):
-        """Find the agents on this PC, for the list to pick from."""
+        """Find the agents on this PC, for the list to pick from. Returns the names of those that were not there before."""
+        had = {r["key"] for r in self.get("agents") or [] if r["found"]}
+        rows, hint = agent_setup.panel_agents(), agent_setup.chatgpt_hint()
+        self.ctx.loop.post(lambda: self.set(agents=rows, hint=hint))
+        return [r["label"] for r in rows if r["found"] and r["key"] not in had]
+
+    @rpc
+    def point(self):
+        """Ask for the folder an agent is installed in, and use the agents found there from now on. Returns
+        ``{key, names}``: the one to pick and all that were found; None when no folder was picked."""
+        folder = compat.filedialog.askdirectory(title="Choose the folder your agent is installed in")
+        if not folder:
+            return None
+        got, done = {}, threading.Event()
+
+        def work():                         # a big folder takes a while; the window goes on meanwhile
+            try:
+                got.update(agent_setup.search_folder(folder))
+            finally:
+                done.set()
+                self.ctx.loop.notify()
+
+        threading.Thread(target=work, name="agent-search", daemon=True).start()
+        self.ctx.loop.pump_until(done)
+        if not got:
+            raise RpcError("No agent that PAD can use was found in that folder. PAD looks for these programs: %s."
+                           % ", ".join(a["program"] for a in agent_setup.PANEL_AGENTS.values() if a["program"]))
+        agent_setup.POINTED = dict(agent_setup.POINTED, **{agent_setup.PANEL_AGENTS[k]["program"]: p for k, p in got.items()})
+        self._remember_pref("agent_panel_folders", agent_setup.POINTED)
         rows = agent_setup.panel_agents()
-        self.ctx.loop.post(lambda: self.set(agents=rows))
-        return True
+        self.set(agents=rows, hint=agent_setup.chatgpt_hint())
+        found = [r for r in rows if r["key"] in got]
+        return {"key": found[0]["key"], "names": [r["label"] for r in found]}
 
     @rpc
     def choose(self, key, command=""):

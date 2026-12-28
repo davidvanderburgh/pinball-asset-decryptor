@@ -77,12 +77,7 @@ def _copilot_file():
 
 
 def _which(name):
-    found = shutil.which(name)
-    if not found and os.name != "nt":               # an app started from the Dock has a short PATH
-        for d in ("/opt/homebrew/bin", "/usr/local/bin", os.path.join(_home(), ".local", "bin")):
-            if os.access(os.path.join(d, name), os.X_OK):
-                return os.path.join(d, name)
-    return found
+    return find_program(name)
 
 
 #: key: label, where it comes from and what to do after adding; ``files`` its JSON lists, or ``cli`` its command
@@ -111,9 +106,9 @@ AGENTS = {
         "found": lambda: bool(_which("code")) or os.path.isdir(_roaming("Code")),
         "after": "Close VS Code and open it again, then ask in the Copilot chat."},
     "codex": {
-        "label": "Codex", "url": "https://learn.chatgpt.com",
+        "label": "Codex (ChatGPT)", "url": "https://learn.chatgpt.com",
         "cli": "codex", "found": lambda: bool(_which("codex")),
-        "after": "Start a new Codex session."},
+        "after": "Quit the ChatGPT app completely and open it again. In a terminal, start a new Codex session."},
 }
 
 
@@ -262,16 +257,24 @@ def after(key):
 
 
 def _shell_line(args):
+    """*args* as a line for a terminal, the program with its whole path when a terminal does not find it by name."""
+    if not shutil.which(args[0], path=os.pathsep.join(_path_dirs())):
+        args = [find_program(args[0]) or args[0]] + list(args[1:])
     if os.name == "nt":
-        return subprocess.list2cmdline(args)
-    import shlex
+        line = subprocess.list2cmdline(args)
+        return "& " + line if line.startswith('"') else line        # PowerShell only prints a quoted path without it
     return shlex.join(args)
+
+
+def _powershell(line):
+    return line.startswith("& ")
 
 
 def by_hand(key):
     """``{where, text}``: the same thing for someone who does it themselves (*key* "other": any other agent)."""
     if key in AGENTS and "cli" in AGENTS[key]:
-        return {"where": "Run this in a terminal:", "text": _shell_line(cli_args(key))}
+        line = _shell_line(cli_args(key))
+        return {"where": "Run this in PowerShell:" if _powershell(line) else "Run this in a terminal:", "text": line}
     entry = server_entry()
     if key in AGENTS:
         if "type" in AGENTS[key]:
@@ -323,10 +326,40 @@ PANEL_AGENTS = {
 }
 
 
+#: programs the user pointed PAD to: name -> path.  The agent panel keeps them in the settings.
+POINTED = {}
+
+
+def _registry_path():
+    """The PATH a program started now would get on Windows; PAD's own is from when it was started."""
+    if os.name != "nt":
+        return []
+    import winreg
+    out = []
+    for root, key in ((winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                      (winreg.HKEY_CURRENT_USER, "Environment")):
+        try:
+            with winreg.OpenKey(root, key) as k:
+                text = winreg.QueryValueEx(k, "Path")[0]
+        except OSError:
+            continue
+        out += [d.strip() for d in os.path.expandvars(str(text)).split(os.pathsep)]
+    return out
+
+
+def _path_dirs():
+    """The folders a terminal looks for programs in."""
+    out = []
+    for d in (os.environ.get("PATH") or "").split(os.pathsep) + _registry_path():
+        if d and d not in out:
+            out.append(d)
+    return out
+
+
 def _panel_path():
-    """Where the panel looks for agents: the PATH, and where their installers put them.  An app started from the Dock
-    has a short PATH, and one that was open while the agent was installed an old one."""
-    have = [d for d in (os.environ.get("PATH") or "").split(os.pathsep) if d]
+    """Where agents are looked for: the PATH, and where their installers put them.  An app started from the Dock has a
+    short PATH, and one that was open while the agent was installed an old one."""
+    have = _path_dirs()
     if os.name == "nt":
         more = [_roaming("npm"), os.path.join(_home(), ".local", "bin")]
     else:
@@ -335,6 +368,113 @@ def _panel_path():
     # VS Code's copilot-shim only offers to install the real program
     return os.pathsep.join(d for d in have + [m for m in more if m not in have]
                            if os.path.basename(os.path.normpath(d)).lower() != "copilot-shim")
+
+
+# -- Codex: the ChatGPT app has it inside and puts it on no PATH (PAD-2660)
+def _codex_rank(path):
+    """The app keeps a copy per version, and one of an old version can stay behind without the program it needs beside
+    it: complete ones first, then the newest."""
+    host = os.path.join(os.path.dirname(path), "codex-code-mode-host" + (".exe" if os.name == "nt" else ""))
+    try:
+        when = os.path.getmtime(path)
+    except OSError:
+        when = 0
+    return os.path.isfile(host), when
+
+
+def _codex_app_places():
+    """The ChatGPT app's own copies of Codex, the best first."""
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA")
+        if not base:
+            return []
+        base, out = glob.escape(base), []
+        # the copy inside Program Files\WindowsApps can't be started from outside the app; it makes these when it starts
+        for d in (os.path.join(base, "OpenAI"),
+                  os.path.join(base, "Packages", "OpenAI.Codex_*", "LocalCache", "Local", "OpenAI")):
+            out += sorted(glob.glob(os.path.join(d, "Codex", "bin", "*", "codex.exe")), key=_codex_rank, reverse=True)
+            out += glob.glob(os.path.join(d, "Codex", "bin", "codex.exe"))
+        return out
+    if sys.platform != "darwin":
+        return []
+    return [os.path.join(apps, app, "Contents", "Resources", *inside)
+            for apps in ("/Applications", os.path.join(_home(), "Applications")) for app in ("ChatGPT.app", "Codex.app")
+            for inside in (("codex-cli", "bin", "codex"), ("codex",))]
+
+
+def _codex_places():
+    base = os.environ.get("LOCALAPPDATA") if os.name == "nt" else ""
+    # where OpenAI's installer for the terminal puts it
+    return ([os.path.join(base, "Programs", "OpenAI", "Codex", "bin", "codex.exe")] if base else []) + _codex_app_places()
+
+
+def _runs(path):
+    return os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def find_program(name):
+    """The path of the agent's program *name*, or None: the one the user pointed to, on the PATH, or where the agent's
+    own app keeps it."""
+    if _runs(POINTED.get(name) or ""):
+        return POINTED[name]
+    found = shutil.which(name, path=_panel_path())
+    if not found and name == "codex":
+        found = next((p for p in _codex_places() if _runs(p)), None)
+    return found
+
+
+def chatgpt_hint():
+    """Why a ChatGPT app that is on this PC gives no agent; "" when it does, or there is none."""
+    base = os.environ.get("LOCALAPPDATA") if os.name == "nt" else ""
+    if not base or find_program("codex"):
+        return ""
+    packages = os.path.join(glob.escape(base), "Packages")
+    if glob.glob(os.path.join(packages, "OpenAI.Codex_*")):
+        return "ChatGPT is on this PC, but its agent is not ready yet. Quit ChatGPT completely, open it again, then press " \
+               "Look again."
+    if glob.glob(os.path.join(packages, "OpenAI.ChatGPT-Desktop_*")):
+        return "The ChatGPT app on this PC is ChatGPT Classic, which has no agent that PAD can use. Install the new " \
+               "ChatGPT app, open it once, then press Look again."
+    return ""
+
+
+#: how deep below the folder the user picks an agent is looked for, and in how many files and folders at most
+SEARCH_DEPTH = 6
+SEARCH_MOST = 30000
+
+
+def search_folder(folder):
+    """The agents in *folder* and the folders in it: ``{key of PANEL_AGENTS: path}``."""
+    exts = [".exe", ".cmd", ".bat", ".com"] if os.name == "nt" else [""]
+    names = {a["program"] + e: (k, n) for k, a in PANEL_AGENTS.items() if a["program"] for n, e in enumerate(exts)}
+    hits, level, seen = {}, [folder], 0
+    for depth in range(SEARCH_DEPTH + 1):
+        below = []
+        for d in level:
+            try:
+                with os.scandir(d) as it:
+                    rows = list(it)
+            except OSError:
+                continue
+            for e in rows:
+                seen += 1
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        # nothing in WindowsApps can be started by another program
+                        if e.name.lower() not in ("windowsapps", "copilot-shim") \
+                                and not getattr(e, "is_junction", lambda: False)():
+                            below.append(e.path)
+                        continue
+                except OSError:
+                    continue
+                key, n = names.get(e.name.lower() if os.name == "nt" else e.name, ("", 0))
+                if key and _runs(e.path):
+                    hits.setdefault(key, []).append((_codex_rank(e.path) if key == "codex" else (-depth, -n), e.path))
+            if seen > SEARCH_MOST:
+                below = []
+                break
+        level = below
+    return {k: os.path.abspath(max(v)[1]) for k, v in hits.items()}
 
 
 def panel_env():
@@ -367,23 +507,26 @@ def panel_command(key, command=""):
         raise SetupError("PAD does not know that agent.")
     if key == "other":
         return a["driver"], split_command(command)
-    exe = shutil.which(a["program"], path=_panel_path())
+    exe = find_program(a["program"])
     if not exe:
         raise SetupError("%s was not found on this PC." % a["label"])
     return a["driver"], [exe] + a["args"]
 
 
 def panel_signin(key):
+    """How the user signs in to agent *key*: the command, and ``app`` when it belongs to the ChatGPT app."""
     a = PANEL_AGENTS.get(key) or {}
-    return {"label": a.get("label") or "The agent", "command": a.get("signin") or ""}
+    line = _shell_line(a["signin"].split()) if a.get("signin") else ""
+    own = [os.path.normcase(p) for p in _codex_app_places()] if key == "codex" else []
+    return {"label": a.get("label") or "The agent", "command": line, "powershell": _powershell(line),
+            "app": os.path.normcase(find_program("codex") or "") in own}
 
 
 def panel_agents():
     """The agents for the panel's list, the ones on this PC first."""
-    path = _panel_path()
     out = []
     for k, a in PANEL_AGENTS.items():
-        exe = shutil.which(a["program"], path=path) if a["program"] else None
+        exe = find_program(a["program"]) if a["program"] else None
         out.append({"key": k, "label": a["label"], "url": a["url"], "command": a["signin"], "found": bool(exe),
                     "path": exe or ""})
     out.sort(key=lambda x: (x["key"] == "other", not x["found"]))

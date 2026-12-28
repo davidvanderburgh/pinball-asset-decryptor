@@ -123,9 +123,16 @@ The agent uses the app without asking each time. For anything else on the PC
 agent, and the panel shows its questions with **Allow** and **Don't allow**
 buttons. It starts in an empty folder of the app's own, not in your project.
 
-These are programs that run in a terminal. A chat app such as Claude Desktop
-or ChatGPT can't run in the panel. Use **Connect an agent…** for Claude
-Desktop.
+**ChatGPT:** the ChatGPT app for Windows and Mac brings its agent, Codex,
+along, and the panel uses that one. Open ChatGPT and sign in once, then pick
+**Codex (ChatGPT)**. The older app, ChatGPT Classic, has no agent, so the
+panel can't use it.
+
+**Your agent is not in the list?** Press **Look again** after installing it. If
+it still isn't there, press **Choose its folder…** and pick the folder the
+agent is installed in. The app remembers it.
+
+Claude Desktop can't run in the panel. Use **Connect an agent…** for it.
 
 ## A light show from an agent
 

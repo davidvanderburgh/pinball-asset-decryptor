@@ -459,6 +459,9 @@ def test_the_finder(tmp_path, monkeypatch):
         f.chmod(0o755)
     monkeypatch.setattr(agent_setup, "_home", lambda: str(tmp_path / "home"))
     monkeypatch.setattr(agent_setup, "_roaming", lambda *p: str(tmp_path.joinpath("roaming", *p)))
+    monkeypatch.setattr(agent_setup, "_registry_path", lambda: [])          # this PC's own agents
+    monkeypatch.setattr(agent_setup, "POINTED", {})
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("PATH", str(shim))
     assert not next(a for a in agent_setup.panel_agents() if a["key"] == "copilot")["found"]
     with pytest.raises(agent_setup.SetupError, match="not found"):

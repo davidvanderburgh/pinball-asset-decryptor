@@ -52,6 +52,7 @@ import sys
 
 from pinball_decryptor.core import rigslot
 from pinball_decryptor.webui import rig as _rig
+from pinball_decryptor.webui.wslg_windows import desktop_windows as _desktop_windows
 # The Volume / Mute knob is the other Emulate tabs' own: one control file for
 # every rig, so the level is the same whichever tab starts a game (item 118).
 from .emulate_core import (  # noqa: F401  (re-exported)
@@ -125,29 +126,6 @@ def usbipd_path():
                                if os.path.isfile(USBIPD_FALLBACK) else None)
 
 
-def rdp_client_running():
-    """Is WSLg's window layer connected - an ``msrdc.exe`` on this desktop?
-
-    WSLg shows every Linux window through one RDP client process.  With it
-    gone the rig runs perfectly and NOTHING appears: the game draws into
-    Xephyr, Xephyr draws into an X server nobody is looking at, and the CPU
-    climbs while the desktop stays empty (David, 2026-09-13: "i don't see any
-    of the display windows ... i just hear my cpu go crazy" - the client had
-    been killed hours earlier to close a ghost window, and PulseAudio's RDP
-    sink went with it).  ``wsl --shutdown`` (the Fix stuck state button)
-    brings it back.  None when the question cannot be asked (not Windows,
-    no tasklist)."""
-    if sys.platform != "win32":
-        return None
-    try:
-        out = subprocess.run(["tasklist.exe", "/FI", "IMAGENAME eq msrdc.exe", "/NH"],
-                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                             timeout=20, creationflags=_rig.CREATE_FLAGS)
-    except Exception:                                      # noqa: BLE001
-        return None
-    return b"msrdc.exe" in out.stdout.lower()
-
-
 #: The titles the JJP rig's own windows carry on the Windows desktop: the
 #: nested display (display.sh: "JJP <Title> - emulated") and the switch matrix
 #: (jjpsw.py), each with the distro name WSLg appends ("... (Ubuntu)").
@@ -169,54 +147,6 @@ def stop_left_nothing(text):
     ``game=0 matrix=0 xephyr=0 cuse=0``; anything else leaves windows alone."""
     return bool(re.search(r"\bmatrix=0\b", text or "")
                 and re.search(r"\bxephyr=0\b", text or ""))
-
-
-def _desktop_windows():
-    """``[(hwnd, title, exe, visible)]`` for every top-level window (Windows)."""
-    import ctypes
-    from ctypes import wintypes
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel32.QueryFullProcessImageNameW.argtypes = [
-        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
-    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-    user32.IsWindowVisible.argtypes = [wintypes.HWND]
-    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-    exe_of = {}
-
-    def exe(pid):
-        if pid not in exe_of:
-            name = ""
-            h = kernel32.OpenProcess(0x1000, False, pid)   # QUERY_LIMITED_INFORMATION
-            if h:
-                buf = ctypes.create_unicode_buffer(1024)
-                size = wintypes.DWORD(1024)
-                if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
-                    name = os.path.basename(buf.value)
-                kernel32.CloseHandle(h)
-            exe_of[pid] = name
-        return exe_of[pid]
-
-    found = []
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def each(hwnd, _lparam):
-        n = user32.GetWindowTextLengthW(hwnd)
-        if n > 0:
-            buf = ctypes.create_unicode_buffer(n + 1)
-            user32.GetWindowTextW(hwnd, buf, n + 1)
-            pid = wintypes.DWORD()
-            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            found.append((int(hwnd), buf.value, exe(pid.value),
-                          bool(user32.IsWindowVisible(hwnd))))
-        return True
-
-    user32.EnumWindows(each, 0)
-    return found
 
 
 def hide_rig_ghosts(windows=None, hide=None):

@@ -33,3 +33,9 @@ memory of its own, `<game>-<version>`: the emulator keeps an installed update in
 - A program that connects to the game's console (`uart`) and doesn't read it freezes the whole emulator.
 - Star Wars Episode I ignores Start while it says TESTING, so Ready comes a few seconds after attract mode begins.
 - The emulator saves the settings when it is ended with SIGTERM, not with SIGKILL.
+
+## The game runs, but there is no window
+
+`visible=1` from `status.sh` only says that the window is open inside Linux. Windows shows it through WSLg, and that link
+can be down while the game plays on. The tab looks at the Windows desktop itself (`webui/wslg_windows.py`). With nothing
+else running in the app's Linux it restarts that and the game, once; after that it shows a warning with **Restart WSL…**.

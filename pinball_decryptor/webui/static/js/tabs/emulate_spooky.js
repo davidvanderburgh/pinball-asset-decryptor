@@ -14,7 +14,7 @@ import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
-import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
+import { VolumeControl, StateChip, SeeInGame, introLines, WindowNote } from "./emulate_jjp_shared.js";
 import { CacheModal } from "./emulate_ap.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 
@@ -39,6 +39,7 @@ export default function EmulateSpooky() {
     <${VolumeControl} ns="emulate_spooky" s=${s} title=${s.volume_tip} />`;
   return html`<div class="page emu-page">
     <${PageHead} title="Emulate" sub=${introLines(s.intro)} />
+    <${WindowNote} ns="emulate_spooky" s=${s} />
     <div class="cols c75 emu-cols">
       <div class="stack emu-col">
         <${Card} title="Game" cls="emu-src"

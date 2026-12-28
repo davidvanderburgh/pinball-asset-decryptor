@@ -179,6 +179,27 @@ def source_map(places, lights):
 
 
 # ---- what the rig samples ----------------------------------------------------------------------------------------
+#: PAD-2643: the board a Spike 3 cabinet's I/O group is on (padled's node): every Spike 3 port has the strips in group
+#: 1 and the speakers in group 3, and AC/DC Remastered's and Fallout's rig runs light nodes 2 and 7 for them
+SPIKE3_NODES = {1: 2, 3: 7}
+_PORT_LAMP = re.compile(r"^cablamp\s+\S+\s+\d+\s+([^#]*?)\s*#.*?I/O group (\d+) index (\d+)")
+
+
+def channels_from_port(path, places):
+    """PAD-2643: :func:`channels` for a Spike 3 title, off its port's ``cablamp`` lines (each names its light's red
+    channel; the wires run G, R, B), in the order of *places* (:func:`.cab_shows.layout_from_port`)."""
+    at = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            m = _PORT_LAMP.match(line)
+            if m and int(m.group(2)) in SPIKE3_NODES:
+                node, red = SPIKE3_NODES[int(m.group(2))], int(m.group(3))
+                at[m.group(1)] = [(node, red), (node, red - 1), (node, red + 1)]
+    if any(p["name"] not in at for p in places):
+        raise RecError("this title's light list does not say where every light is wired")
+    return [at[p["name"]] for p in places]
+
+
 def channels(elf):
     """For each cabinet light of the game program *elf* (:func:`.lampmap.cabinet`'s order, the runtime's), its LED
     channels as ``[(node, channel), ...]`` (R, G, B, or the one): the light's board is padled node group + 1, its

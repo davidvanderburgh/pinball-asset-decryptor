@@ -27,7 +27,7 @@ import threading
 import time
 
 from pinball_decryptor.webui import rig as _rig
-from .. import compat
+from .. import compat, wslg_windows
 from ...core import rigslot, runtime, timesync
 from .. import emulate_cgc_core as cgc
 from .. import macbox
@@ -680,6 +680,8 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
                 if self._slot_run((self.SLOTS_LOAD, ref), "load") == 0:
                     self._started_here = True
                     self._open_switches()
+                    self._tell_window(self._window_shown(
+                        self._window_title(self._status_of(self._kind))))
             finally:
                 self._release()
 
@@ -735,21 +737,26 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
                 if self.core.in_box():
                     self._log(self.LOG_PREFIX + macbox.FIRST_START)
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
+                mark = wslg_windows.new_mark()
+                env.append("%s=%s" % (wslg_windows.RUN_MARK, mark))
                 for kind in kinds:
                     self._kind = kind
-                    rc = self._run_streaming(
-                        self.core.rig_cmd_root("watch.sh", _rig.wsl_path(path),
-                                         kind=kind, env=env),
-                        timeout=3600)
+                    cmd = self.core.rig_cmd_root(
+                        "watch.sh", _rig.wsl_path(path), kind=kind, env=env)
+                    rc = self._run_streaming(cmd, timeout=3600)
                     # 4: not this rig's game - the other one may know it
                     if rc != self.core.NOT_THIS_RIG or self._cancelling:
                         break
+                shown = None
+                if rc == 0 and not self._cancelling:
+                    rc, shown = self._see_window(kind, cmd, mark)
                 if self._cancelling:
                     self._started_here = False
                     self._log(self.LOG_PREFIX + "start canceled.")
                     self._post(self._boot_clear)
                 elif self._start_over(rc, self.core.exit_text(rc)):
                     self._open_switches()
+                    self._tell_window(shown)
             except Exception as exc:                       # noqa: BLE001
                 self._start_broke(exc)
             finally:
@@ -757,6 +764,46 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
 
         threading.Thread(target=work, daemon=True,
                          name=self.THREAD + "-start").start()
+
+    def _window_title(self, info):
+        return self.core.window_title(info)
+
+    def _see_window(self, kind, cmd, mark):
+        """The game *cmd* started (marked *mark*) is up: is its window on the
+        Windows desktop?  If not, start the app's Linux and the game once
+        more, when nothing else runs in there (PAD-2646).  Returns the start's
+        exit code and what :func:`wslg_windows.wait_shown` says at the end."""
+        if not wslg_windows.can_look():
+            return 0, None
+        title = self._window_title(self._status_of(kind))
+        shown = self._window_shown(title)
+        distro = self.core.rig_distro()
+        if shown is not False or distro != runtime.DISTRO:
+            return 0, shown
+        self._log(self.LOG_PREFIX + "the game runs, but Windows is not showing its window.")
+        other = ("this app's own work" if self.window.is_running()
+                 else wslg_windows.busy(distro, mark))
+        if self._cancelling:
+            return 0, None
+        if other:
+            self._log(self.LOG_PREFIX + "the app's Linux was not restarted, because something else is running in "
+                      "it (%s)." % other)
+            return 0, False
+        self._log(self.LOG_PREFIX + "restarting the app's Linux and starting the game again…")
+        subprocess.run(self.core.rig_cmd_root("stop.sh", kind=kind),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=120, creationflags=_rig.CREATE_FLAGS)
+        if not self._cancelling:
+            wslg_windows.restart_distro(distro)
+        if self._cancelling:
+            return 0, None
+        rc = self._run_streaming(cmd, timeout=3600)
+        if rc != 0 or self._cancelling:
+            return rc, None
+        shown = self._window_shown(title)
+        if shown:
+            self._log(self.LOG_PREFIX + "Windows shows the game's window now.")
+        return 0, shown
 
     def _stop_async(self):
         if self._refuse_off():
@@ -870,8 +917,10 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
             "balls": balls,
             "switches": (info.get("switches") or "—") if up else "—",
             "lamps": (info.get("leds_lit") or "—") if up else "—",
-            "window": (info.get("window") or "—").replace("x", " × ")
-            if up else "—",
+            "window": "—" if not up else
+            "Not showing" if info.get("_window") is False else
+            info["window"].replace("x", " × ") if info.get("window") else
+            "On the desktop" if info.get("_window") else "—",
             "rss": (self.core.mem_text(rss) or "—") if up else "—",
             "uptime": ("%d:%02d" % (secs // 60, secs % 60)) if up and secs
             else "—",

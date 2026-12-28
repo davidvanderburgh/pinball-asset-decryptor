@@ -723,3 +723,54 @@ def all_changed(folder, baseline=None, progress=None, cancel=None, quick=False):
     if progress:
         progress(total, total)
     return out
+
+
+def modified_files(folder, baseline, plan=None, progress=None, cancel=None):
+    """The rels of *baseline* (``{rel: md5}``) whose bytes under *folder* now
+    differ, in baseline order: a Write's own change scan (PAD-2647).
+
+    Only the files whose size or modified time moved since they were last
+    hashed are read (:mod:`core.hashcache`, which an extract fills); the rest
+    cost a stat each.  Unlike :func:`all_changed`, a file that is gone is left
+    out, and one that can't be read raises its ``OSError``: a build must not
+    go on without knowing.
+
+    *plan(to_read, total)* is told once how many files have to be read, before
+    the first is.  *progress(done, to_read, changed)* follows the reading.
+    With *cancel()* true the answer is cut short, so the caller checks for it;
+    what was hashed until then is remembered.
+    """
+    from . import hashcache
+    cancel = cancel or (lambda: False)
+    hcache = hashcache.load(folder)
+    now = {}                         # rel -> md5
+    todo = []                        # (rel, abs_path) still to read
+    for rel in baseline:
+        if cancel():
+            return []
+        abs_path = os.path.join(folder, *rel.split("/"))
+        if not os.path.isfile(abs_path):
+            continue
+        st = os.stat(abs_path)
+        ent = hcache.get(rel)
+        if ent and ent[0] == st.st_size and ent[1] == st.st_mtime_ns:
+            now[rel] = ent[2]
+        else:
+            todo.append((rel, abs_path))
+    if plan:
+        plan(len(todo), len(now) + len(todo))
+    changed = sum(1 for rel, md5 in now.items() if md5 != baseline[rel])
+    try:
+        results = hash_files((abs_path for _rel, abs_path in todo), cancel)
+        for i, ((rel, _abs_path), result) in enumerate(zip(todo, results)):
+            if isinstance(result, OSError):
+                raise result
+            hcache[rel] = list(result)
+            now[rel] = result[2]
+            changed += result[2] != baseline[rel]
+            if progress:
+                progress(i + 1, len(todo), changed)
+    finally:
+        if todo and not os.environ.get("PAD_UI_CAPTURE"):
+            hashcache.save(folder, hcache)
+    return [rel for rel in baseline if rel in now and now[rel] != baseline[rel]]

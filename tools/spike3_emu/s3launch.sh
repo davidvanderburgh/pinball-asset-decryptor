@@ -190,6 +190,11 @@ case "${1:-}" in
         exec env PAD_SLOT="$SLOT" PAD_ROOT="$SD" PAD_TABLES="$SD/tables" PAD_LOGDIR="$SD" PAD_GAME=game \
             python3 -u "$S/../spike2_emu/padjoy.py"
         ;;
+    --cabrec)
+        # PAD-2643: record this run's cabinet lights: --cabrec SLOT OUT SECONDS PERIOD MAP (cabrec.py has the rest)
+        SLOT=${2:?usage: s3launch.sh --cabrec SLOT OUT SECONDS PERIOD MAP}
+        exec python3 "$S/../spike2_emu/cabrec.py" "/var/tmp/pad-s3/slot$SLOT/dump/padled" "${@:3}"
+        ;;
     --slots)
         shift
         PAD_S3_SAVES_LIST=1 exec bash "$S/../spike2_emu/slots.sh" "$@"

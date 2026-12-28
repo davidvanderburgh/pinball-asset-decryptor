@@ -12,7 +12,7 @@ import time
 from ...core import clonezilla, pad_temp, remote_send_jjp
 from ...core.checksums import (CHECKSUMS_FILE, NON_ASSET_DIRS,
                                TRACKING_SIDECARS,
-                               generate_checksums, md5_file,
+                               generate_checksums, modified_files,
                                note_extract_files, read_checksums)
 from ...core.staged_originals import ORIG_DIR
 from ...core.text_manifest import RELDIR as TEXT_DIR
@@ -401,13 +401,8 @@ class WritePipeline(BasePipeline):
                 f"No baseline checksums found in:\n  {self.assets_dir}\n\n"
                 f"Run the Extract tab first to create them.")
 
-        changed = {}
-        for rel, orig_md5 in baseline.items():
-            abs_path = os.path.join(self.assets_dir, rel)
-            if not os.path.isfile(abs_path):
-                continue
-            if md5_file(abs_path) != orig_md5:
-                changed[rel] = abs_path
+        changed = {rel: os.path.join(self.assets_dir, rel)
+                   for rel in modified_files(self.assets_dir, baseline)}
         changed = self._with_text(changed)
         self._remote = self._remote_config(game_key)
 
@@ -507,11 +502,8 @@ class WritePipeline(BasePipeline):
             raise PipelineError("Scan",
                 f"No baseline checksums found in:\n  {self.assets_dir}\n\n"
                 f"Run the Extract tab first to create them.")
-        changed = {}
-        for rel, orig_md5 in baseline.items():
-            abs_path = os.path.join(self.assets_dir, rel)
-            if os.path.isfile(abs_path) and md5_file(abs_path) != orig_md5:
-                changed[rel] = abs_path
+        changed = {rel: os.path.join(self.assets_dir, rel)
+                   for rel in modified_files(self.assets_dir, baseline)}
         return changed
 
     def _run_from_iso(self):

@@ -414,6 +414,15 @@ def _step(raw, where, pats, requests, recs, probs, tame):
     return st
 
 
+def one_set(show):
+    """PAD-2643: *show* for a game with one set of shows: no step asks for a Remix it does not have."""
+    for lane in CS.LANES:
+        for st in show.get(lane) or ():
+            if st.get("fx") == CS.GAME:
+                st["set"] = "original"
+    return show
+
+
 def _lane(raw, end, length, word, song_ms, pats, requests, recs, probs, notes):
     n0, tame, got = len(probs), set(), []
     for i, x in enumerate(raw):

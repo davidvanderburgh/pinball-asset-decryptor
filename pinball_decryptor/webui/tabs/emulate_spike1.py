@@ -29,7 +29,7 @@ from pinball_decryptor.webui import rig as _rig
 from pinball_decryptor.webui import runtime_prompt as _runtime_ui
 from ...plugins.stern.boot_steps import Spike1Boot
 from .. import emulate_spike1_core as s1
-from .. import compat, macbox
+from .. import compat, macbox, wslg_windows
 from ..emulate_jjp_common import (RigTabMixin, audio_ctl_file, rig_off,
                                   windows_python)
 from ..emulate_jjp_spike1view import DisplayFeed, SwitchModel, ViewWindows
@@ -462,25 +462,11 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
                  reset_busy=True)
 
         def work():
-            try:
-                self._log("Spike 1: shutting WSL down to clear stuck state…")
-                out = subprocess.run(
-                    ["wsl.exe", "--shutdown"], stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT, timeout=120,
-                    creationflags=_rig.CREATE_FLAGS)
-                if out.returncode == 0:
-                    self._log("Spike 1: WSL was shut down — stuck processes "
-                              "and frozen windows are cleared. Press Start to "
-                              "run again.")
-                else:
-                    self._log("Spike 1: wsl --shutdown returned %d. %s"
-                              % (out.returncode,
-                                 out.stdout.decode("utf-8", "replace")
-                                 .strip()))
-            except Exception as exc:                       # noqa: BLE001
-                self._log("Spike 1: could not restart WSL: %s" % exc)
-            finally:
-                self._post(self._reset_done)
+            wslg_windows.shutdown_wsl(
+                self._log, "Spike 1: ", "shutting WSL down to clear stuck state…",
+                "WSL was shut down — stuck processes and frozen windows are cleared. "
+                "Press Start to run again.")
+            self._post(self._reset_done)
 
         threading.Thread(target=work, daemon=True, name="pad-s1-fix").start()
         return True

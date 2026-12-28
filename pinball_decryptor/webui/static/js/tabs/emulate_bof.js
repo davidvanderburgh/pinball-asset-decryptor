@@ -8,7 +8,7 @@ import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
-import { StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
+import { StateChip, SeeInGame, introLines, WindowNote } from "./emulate_jjp_shared.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 
 export const css = true;
@@ -53,6 +53,7 @@ export default function EmulateBoF() {
     <${Check} ns="emulate_bof" k="mute" checked=${!!s.mute} label="Mute" title=${s.sound_tip} />`;
   return html`<div class="page emu-page">
     <${PageHead} title="Emulate" sub=${introLines(s.intro)} />
+    <${WindowNote} ns="emulate_bof" s=${s} />
     <div class="cols c75 emu-cols">
       <div class="stack emu-col">
         <${Card} title="Game file" cls="emu-src"

@@ -714,6 +714,7 @@ class EmulatePBTab(BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService)
                     self._post(self._boot_clear)
                 elif self._start_over(rc, pb.exit_text(kind, rc)):
                     self._open_switches()
+                    self._tell_window(self._window_shown())
             except Exception as exc:                       # noqa: BLE001
                 self._start_broke(exc)
             finally:

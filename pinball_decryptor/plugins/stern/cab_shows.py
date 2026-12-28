@@ -449,7 +449,7 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None, sounds="", files=None)
     lines = ["# PAD-1040: the card's expression light shows (pad_mode_runtime.c \"SONG SHOWS\")"]
     if only:
         lines.append("only")
-    reqs = {r["request"] for r in (stock or {}).get("rows", ())}
+    reqs = {r["request"] for r in (stock or {}).get("rows", ()) if not r.get("narrow")}     # PAD-2643: no speakers in it
     keep, skipped = [], []
     heard = {slot: recordings(slot, sids_of, sounds) for slot in {s["slot"] for s in shows if s.get("ver")}}
     vers = {}                                           # {(slot, ver): its show's number on the card}
@@ -470,6 +470,8 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None, sounds="", files=None)
     if any(uses_game(s) for s, _sids in keep):
         lines.append("songs 0x%x %d %d" % (stock["table"], len(stock["rows"]), stock["pixels"])
                      + (" 0x%x %d" % (stock["ids"], stock["n_ids"]) if stock.get("ids") else ""))   # PAD-2150
+        if stock.get("reqs"):                           # PAD-2643: Fallout's rows, their requests in the rows' order
+            lines.append("songreq %s" % ",".join(str(r) for r in stock["reqs"]))
         if stock.get("speakers"):
             lines.append("songspk %s" % " ".join(",".join(str(p) for p in g) for g in stock["speakers"]))
     used = sorted({r for s, _sids in keep for r in recs_of(s)})

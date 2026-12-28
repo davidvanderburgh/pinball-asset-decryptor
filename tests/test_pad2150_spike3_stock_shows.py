@@ -1,7 +1,7 @@
 """PAD-2150: the game's own light shows on Spike 3.
 
-Of the nine Spike 3 programs in the library only AC/DC Remastered 0.87 keeps song shows of its own: a table of 24-byte
-rows ``{u32 period, u32 frames, u64 original, u64 remix}`` (row 0 empty) filled by a static constructor, a list of
+Of the Spike 3 programs in the library AC/DC Remastered and Fallout (PAD-2643, its own layout) keep song shows of their
+own. AC/DC Remastered 0.87's are a table of 24-byte rows ``{u32 period, u32 frames, u64 original, u64 remix}`` (row 0 empty) filled by a static constructor, a list of
 ``{u16 request, u16 0, s32 row}`` naming each song request's row, 96 RGB pixels a frame and a 40-entry speaker map
 (cab_stock.read_a64). The runtime reads the rows from the game's memory (``songs <table> <rows> <pixels> <ids> <n>``).
 
@@ -81,7 +81,7 @@ def test_the_card_names_each_songs_first_record():
 
 
 def test_a_spike3_title_without_its_own_shows_reads_none():
-    # a 64-bit header with nothing behind it (the eight other programs read None the same way: no row table)
+    # a 64-bit header with nothing behind it (the other programs but Fallout's read None the same way: no row table)
     import struct
     hdr = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack("<HHIQQQIHHHHHH", 3, 183, 1, 0, 0, 0, 0, 64, 56, 0, 64, 0, 0)
     assert ST.read(hdr) is None

@@ -3,12 +3,20 @@
 // (The save-state name prompts are Tk's simpledialog.askstring, asked from
 // Python through compat.simpledialog: the app's own prompt dialog.)
 
-import { html, useEffect, useRef, useState, Button, Card, Check, Chip, Spinner, tip, call, setField } from "../core/ui.js";
+import { html, useEffect, useRef, useState, Button, Card, Check, Chip, Note, Spinner, tip, call, setField } from "../core/ui.js";
 
 // The Tk intro was one label with a line break; keep the break.
 export function introLines(text) {
   const parts = String(text || "").split("\n");
   return parts.map((p, i) => (i ? html`<br />${p}` : p));
+}
+
+// The game runs and Windows does not show its window (Python: _tell_window).
+export function WindowNote({ ns, s }) {
+  return s.window_note ? html`<div class="stack emu-notices"><${Note} kind="warn"
+    action=${html`<${Button} size="sm" kind="primary" disabled=${!!s.busy || !!s.window_fixing} busy=${!!s.window_fixing}
+      title="Closes everything running in WSL and starts it fresh. Your files and settings are untouched."
+      onClick=${() => call(`${ns}.restart_wsl`)}>Restart WSL…<//>`}>${s.window_note}<//></div>` : null;
 }
 
 // Volume 0-100 + Mute.  Every move writes the shared control file at once

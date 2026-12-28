@@ -70,7 +70,8 @@ def child_env(env=None):
 
 
 #: settings of the user's own that share the CLAUDE_CODE_ prefix with a running session's marks
-_KEEP_ENV = {"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN",
+_KEEP_ENV = {"CLAUDE_CODE_EXECUTABLE", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+             "CLAUDE_CODE_OAUTH_TOKEN",
              "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH",
              "CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_CLIENT_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
              "CLAUDE_CODE_MAX_OUTPUT_TOKENS", "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"}
@@ -285,6 +286,8 @@ class Driver:
 
     def tool(self, iid, name, args=None, state="run", own=None):
         """*own*: the PAD tool, when the protocol says whose tool it is and *name* alone does not."""
+        if name == "ToolSearch":
+            return                                      # Claude looking up its own tools: nothing the user asked for
         own = own_tool(name) if own is None else own
         arg = tool_arg(own, args) if own else _brief(args)
         self.emit("item", item={"id": iid, "k": "tool", "tool": own or str(name or "")[:200], "arg": arg,
@@ -740,8 +743,6 @@ class CodexDriver(RpcDriver):
             self.emit("delta", id=str(p.get("itemId")), text=str(p.get("delta") or ""))
         elif method in ("item/started", "item/completed"):
             self._row(p.get("item") or {}, method == "item/completed")
-        elif method == "error" and not p.get("willRetry"):
-            self._error = str((p.get("error") or {}).get("message") or "")
         elif method == "turn/completed":
             turn = p.get("turn") or {}
             err = turn.get("error") or {}
@@ -762,7 +763,9 @@ class CodexDriver(RpcDriver):
             own = it.get("server") == SERVER and str(it.get("tool") or "")
             self.tool(iid, own or "%s: %s" % (it.get("server"), it.get("tool")), it.get("arguments"), state, own=own or "")
         elif kind == "commandExecution":
-            self.tool(iid, "Command", {"command": str(it.get("command") or "")}, state)
+            # without the shell it is wrapped in; a permission card shows it whole
+            cmd = re.sub(r"""^("[^"]*"|\S+) -(Command|lc|c) (['"])(.*)\3$""", r"\4", str(it.get("command") or ""), flags=re.S)
+            self.tool(iid, "Command", {"command": cmd}, state)
         elif kind == "fileChange":
             paths = [str(c.get("path")) for c in it.get("changes") or () if isinstance(c, dict)]
             self.tool(iid, "Change files", {"path": ", ".join(paths)}, state)

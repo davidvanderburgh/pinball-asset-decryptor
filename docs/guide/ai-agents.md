@@ -50,11 +50,47 @@ lines the app shows, because they name your install's own paths.
 Untick **Let AI agents control PAD** to stop it: agents can no longer reach
 the app.
 
+## The agent panel: the chat inside the app
+
+Tick **Settings** (the gear) > **AI agents** > **Agent panel** to chat with
+your agent beside the tabs, so you don't have to switch windows. It is off by
+default.
+
+1. Pick your agent. The panel lists the ones it finds on this PC: Claude
+   Code, Codex (ChatGPT), Gemini CLI, GitHub Copilot CLI, OpenCode, Goose,
+   Qwen Code and Cursor CLI. **Another agent** takes the command of any agent
+   that supports the Agent Client Protocol (ACP).
+2. Press **Start chatting**. This also ticks **Let AI agents control PAD**.
+   You don't need **Connect an agent…** for the panel.
+3. Write what you want. Enter sends, Shift+Enter starts a new line. A message
+   you send while the agent works waits its turn. The square button stops the
+   agent.
+
+The robot button in the top bar opens and closes the panel. The agent goes on
+while it is closed, and a dot on the button means it is waiting for an answer.
+The chat is still there the next time you open the app. **+** starts a new one.
+
+You need the agent's own program on this PC and an account with its maker,
+whose prices and terms apply. The app holds no keys and never sees your
+password: when the agent is not signed in, the panel shows the command to run
+in a terminal. What you write and what the agent looks up in the app goes to
+the agent's maker.
+
+The agent uses the app without asking each time. For anything else on the PC
+(running a command, changing a file) it follows your own settings for that
+agent, and the panel shows its questions with **Allow** and **Don't allow**
+buttons. It starts in an empty folder of the app's own, not in your project.
+
+These are programs that run in a terminal. A chat app such as Claude Desktop
+or ChatGPT can't run in the panel. Use **Connect an agent…** for Claude
+Desktop.
+
 ## A light show from an agent
 
 **Write with AI…** on the Expression lights tab has **Copy the request for
 the agent** once an agent is connected. Give it to the agent and it writes
-the show in the app itself. There is nothing to paste back.
+the show in the app itself. There is nothing to paste back. With the agent
+panel switched on, **Ask in the agent panel** sends the request there.
 
 ## What the agent gets
 

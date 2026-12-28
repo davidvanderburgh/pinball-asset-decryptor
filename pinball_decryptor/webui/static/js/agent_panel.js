@@ -125,7 +125,7 @@ function Tool({ it }) {
   const words = it.pad && PAD_TOOLS[it.tool];
   return html`<div class=${cx("ap-tool", it.state)}>
     ${it.state === "run" ? html`<${Spinner} />` : html`<${Icon} name=${it.state === "ok" ? "check" : "x"} title=${TOOL_END[it.state]} />`}
-    <span class="ap-tool-t">${words ? words(it) : html`<span class="notr">${it.tool}${it.arg ? html` <code>${it.arg}</code>` : null}</span>`}</span></div>`;
+    <span class="ap-tool-t">${words ? words(it) : html`<span class="notr">${it.tool}${it.arg && it.arg !== it.tool ? html` <code>${it.arg}</code>` : null}</span>`}</span></div>`;
 }
 
 const ANSWERED = { yes: "Allowed", no: "Not allowed", gone: "No longer needed" };

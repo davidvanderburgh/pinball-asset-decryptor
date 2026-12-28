@@ -1,0 +1,38 @@
+{
+ "from": "the VPX table JP's Ghostbusters Slimer v602",
+ "size": [300, 673],
+ "flippers": {
+  "left": {
+   "pivot": [86.7, 561.8],
+   "tip": [117.4, 581.0],
+   "up": [120.7, 549.4]
+  },
+  "right": {
+   "pivot": [188.1, 561.8],
+   "tip": [157.4, 581.0],
+   "up": [154.1, 549.4]
+  }
+ },
+ "switches": {
+  "bottom_bumper": [149.0, 156.5],
+  "drop_target_l": [102.7, 293.4],
+  "drop_target_r": [185.8, 306.4],
+  "ecto_goggles": [251.5, 126.9],
+  "left_bumper": [130.6, 95.9],
+  "left_eject": [48.2, 266.1],
+  "left_orbit": [101.4, 31.4],
+  "left_outlane": [13.1, 484.7],
+  "left_ramp_exit": [122.9, 39.1],
+  "left_return_lane_l": [33.7, 477.6],
+  "left_return_lane_r": [53.8, 477.2],
+  "left_slingshot": [71.6, 465.9],
+  "lock_1_bot": [259.6, 379.2],
+  "pop_bumper_lane": [185.6, 187.3],
+  "right_bumper": [192.1, 110.8],
+  "right_return_lane_l": [220.7, 477.8],
+  "right_return_lane_r": [241.0, 477.8],
+  "right_slingshot": [201.0, 461.4],
+  "spinner": [46.5, 150.7],
+  "subway_lock_1_bot": [226.5, 394.6]
+ }
+}

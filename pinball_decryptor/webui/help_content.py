@@ -672,6 +672,17 @@ HELP_CONTENT = {
             "makes it the slot's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a clip…** on the same video again.",
         ]),
+        ("Record a clip", [
+            "**Record a clip…** films a replacement with your webcam, or records the screen. "
+            "Right-click a video and pick it, or press **Record…** above the replacement.",
+            "- Pick **Webcam** or **Screen**. The outline on the picture is the slot's shape.\n"
+            "- **Record** counts down from 3, then records for up to 2 minutes. **Stop** ends it.\n"
+            "- To record the screen, press **Record**, switch to what you want to show, then come back and press **Stop**.\n"
+            "- Pick a **Microphone** to record sound too. It is off by default.\n"
+            "- After **Stop**, **Use part of a clip** opens on the recording, so you can trim and crop it.\n"
+            "- The recording you use is saved in the project's **Recorded clips** folder. One you do not use is deleted. "
+            "Recordings stay on this computer.",
+        ]),
         ("Bring a picture to life", [
             "Choose a picture instead of a video, or drop one on a row, and PAD makes a moving clip from it. "
             "The clip is as long and as large as the one it replaces.",
@@ -1979,6 +1990,10 @@ HELP_CONTENT = {
             "asks you first.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
+            "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
+            "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
+            "first. A schedule can't ask, so it goes ahead then. PAD has to be open for a schedule to work.",
             "- **Phone alerts** send your phone a notice when someone beats a score of yours, when a game ends on a new high "
             "score, or when a machine has a problem. They work away from home, while PAD is open on this computer. Turn them "
             "on under Phone page. The phone needs the free ntfy app.",
@@ -2410,11 +2425,13 @@ HELP_CONTENT = {
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
         ]),
         ("The real menu", [
-            "**Show the real menu from the emulator** boots the game in the emulator - hidden and muted, with this "
-            "project's edits, as the Emulate tab runs it - walks its service menu to the page and row picked above, "
-            "and shows the picture the game itself draws. It takes a minute or more (longer the first time a card is "
-            "used) and needs the emulator stopped, so it is off until ticked. **Read the real menu** reads it again "
-            "after a change.",
+            "**Show the real menu from the emulator** shows the page and row picked above as the game itself draws "
+            "them, with this project's edits. The game runs in the emulator, hidden and muted.",
+            "The first page can take a minute or more while the game starts. The game then waits, so the next pages "
+            "take a few seconds. It stops after 3 minutes without a read, when you untick the box, or when you start "
+            "the emulator. An edit to the project makes the next read start the game again.",
+            "It is off by default. Stop the emulator first if it is running. **Read the real menu** reads the page "
+            "again.",
         ]),
     ],
     "Play Options": [
@@ -2585,7 +2602,7 @@ HELP_CONTENT = {
          "instead of the old song's.\n\n"
          "- **New show**: blank, or from a ready-made one (rock pulse, rainbow, fire, level meter, sweeps, slow "
          "fade).\n"
-         "- **Plays with**: the song. A song you replaced on the Audio page plays here as you replaced it.\n"
+         "- **Plays with**: the song. Type in the box at the top of the list to search it. A song you replaced on the Audio page plays here as you replaced it.\n"
          "- The middle of the page is this game's cabinet, read off its card, playing the show with its song: "
          "**Play**, **Stop**, and the slider to go to any moment.\n"
          "- Two lanes of steps, the blades and the speaker lights, over the song's waveform. Press a step to set "
@@ -2788,6 +2805,8 @@ HELP_CONTENT = {
             "- The dialog remembers your last ticks per manufacturer.",
             "- Writing a card again skips the parts it has checked before and that "
             "have not changed. Tick **Check the whole card** to read all of it.",
+            "**Test this card**, in the flash window, checks that a new card holds what "
+            "it says and how fast it writes. It erases the card, so run it before you flash.",
             {"note": "Flashing **erases the whole card**.", "kind": "warn"},
         ]),
         ("Code mods (CGC)", [
@@ -3177,8 +3196,8 @@ HELP_CONTENT = {
             "of the machine's boards.",
         ]),
         ("Getting started", [
-            "This tab is Windows only: the emulator runs inside WSL as root (no "
-            "password needed on Windows).",
+            "It runs on Windows, and on a Mac in a container (Docker Desktop or Colima). "
+            "On a Mac there are no save states, and every start reads the card.",
             {"flow": [
                 {"icon": "sd", "title": "Pick", "text": "a Spike 1 card image"},
                 {"icon": "download", "title": "Start",
@@ -3768,7 +3787,7 @@ HELP_CONTENT = {
     "Emulate Pinball 2000": [
         ("What it runs",
          "Plays Revenge From Mars or Star Wars Episode I on this PC, with the sounds you put in its chips. "
-         "It works on Windows."),
+         "It works on Windows and on a Mac."),
         ("Getting started", [
             "Pick a zip with all the machine's chips: your own dumps, or the zip **Write** made from them. The file "
             "is only read.",
@@ -3787,7 +3806,9 @@ HELP_CONTENT = {
             "| Ctrl+Alt+G | let go of the mouse |\n\n"
             "The **Keys** card on the tab lists the picked game's own keys too."]),
         ("Good to know",
-         "- **Volume** and **Mute** set the game's sound while it plays."),
+         "- **Volume** and **Mute** set the game's sound while it plays.\n"
+         "- **On a Mac** the game runs in a container (Docker or similar). **Game window** shows it "
+         "in Screen Sharing. The password is `pinball`."),
     ],
     "Emulate Pedretti": [
         ("What it runs",
@@ -3807,6 +3828,8 @@ HELP_CONTENT = {
             "- The unpacked game is kept, so the same file starts quickly again. "
             "**Cache…** beside Browse… shows and deletes them.\n"
             "- An update you built plays with your changes in it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [
@@ -5954,9 +5977,9 @@ JJP_MODES_HELP = [
         "reboots with the modes. The card shows these steps. The same card writes a "
         "stick that turns the modes off, back on, or takes them out.",
         "The first stick for a game builds the mode runtime from its stock install "
-        "ISO (pick it under Build) in the app's Linux as administrator: seconds, or "
-        "about 20 minutes the first time that ISO's game partition is unpacked. "
-        "After that every stick for that ISO is written in seconds.",
+        "ISO (pick it under Build) in the app's Linux as administrator. The first time, "
+        "that ISO's game is unpacked too, which takes a few minutes, or longer if the ISO "
+        "is on a slow drive. After that every stick for that ISO is written in seconds.",
         "A stick that already carries another hot fix is never written over.",
         "**Build** writes the game's stock install ISO again with your modes in it "
         "(it runs in the app's Linux as administrator, a few minutes). Install that "
@@ -6564,6 +6587,18 @@ _BOX_SAVES = (
     "- **Save now** and **Load** are on the tab.\n"
     "- The processor draws a game started this way, so 3D graphics run slower. "
     "Untick it for full speed.")
+_BOX_WARM = (
+    "With **Allow save states** ticked, the first start keeps its boot and later "
+    "starts skip it.\n"
+    "- Changed pictures, videos and sounds usually load without a boot.\n"
+    "- A changed game program, settings or anything the game reads while it "
+    "boots needs a full boot. The log says why.\n"
+    "- The kept boot takes up to 6 GB. Each new one replaces the last.")
+_BOX_WARM_PEDRETTI = (
+    "With **Allow save states** ticked, the first start keeps its boot and later "
+    "starts skip it.\n"
+    "- Changed sounds load without a boot when each keeps its length.\n"
+    "- Any other change needs a full boot. The log says why.")
 _BOX_SAVES_NOTES = {
     "Emulate DP": "- On by default.",
     "Emulate AP": "- On by default.",
@@ -6578,3 +6613,7 @@ for _key, _note in _BOX_SAVES_NOTES.items():
     _at = next((i for i, s in enumerate(HELP_CONTENT[_key])
                 if s[0] == "Good to know"), len(HELP_CONTENT[_key]))
     HELP_CONTENT[_key].insert(_at, ("Save states", [_BOX_SAVES, _note]))
+    _warm = [_BOX_WARM_PEDRETTI if _key == "Emulate Pedretti" else _BOX_WARM]
+    if _key == "Emulate PB":
+        _warm.append("- Predator always boots. That is quicker for it.")
+    HELP_CONTENT[_key].insert(_at + 1, ("Faster starts after an edit", _warm))

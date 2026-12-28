@@ -10,7 +10,8 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TIES = os.path.join(ROOT, "tools", "mode_ties")
-PORTS = [p for d in ("bof_emu/modes", "jjp_emu/modes", "pb_modes", "proc_modes", "spooky_emu/modes")
+PORTS = [p for d in ("bof_emu/modes", "jjp_emu/modes", "pb_modes", "proc_modes", "spooky_emu/modes",
+                   "dp_emu/modes", "cgc_emu/modes", "pedretti_emu/modes", "padvm/s1")
          for p in sorted(glob.glob(os.path.join(ROOT, "tools", *d.split("/"), "ports", "*.json")))]
 
 

@@ -17,6 +17,12 @@ from tests.webui_harness import web_app
 NS = "emulate_jjp"
 
 
+@pytest.fixture(autouse=True)
+def _on_windows(monkeypatch):
+    """These are about the tab on Windows, on every test machine (PAD-2592: elsewhere it says why not)."""
+    monkeypatch.setattr("pinball_decryptor.webui.emulate_jjp_core.platform_ok", lambda: True)
+
+
 def _svc(w):
     return w.window.service(NS)
 
@@ -270,12 +276,9 @@ def test_fix_state_declined_does_nothing(tmp_path, monkeypatch):
         w.answers.append("no")
         w.call(NS + ".fix_state")
         spec = w.asked[-1]
-        if sys.platform == "win32":
-            assert spec["title"] == "Fix stuck state"
-            assert spec["message"].startswith(
-                "Force-restart WSL to clear a wedged emulator?")
-        else:
-            assert "only applies on Windows" in spec["message"]
+        assert spec["title"] == "Fix stuck state"
+        assert spec["message"].startswith(
+            "Force-restart WSL to clear a wedged emulator?")
         assert not _svc(w)._busy
         assert w.state(NS)["fix_label"] == "Fix stuck state"
 

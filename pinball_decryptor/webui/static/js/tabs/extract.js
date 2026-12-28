@@ -64,7 +64,7 @@ function PathCombo({ k, value, history, placeholder, onBrowse, badge, title, bro
       onClick=${(e) => openMenu(e.currentTarget.closest(".field") || e.currentTarget,
         history.map((p) => ({ label: p, onClick: () => call("extract.use_recent", k, p) })))}>▾</button>` : null;
   // a file (or folder) dropped on the path or Browse… answers Browse… (PAD-838)
-  return html`<div class="row x-pathrow" data-drop>
+  return html`<div class="row x-pathrow" data-guide=${"extract-" + k} data-drop>
     <${Field} id=${id} ns="extract" k=${k} value=${value} mono cls="grow" placeholder=${placeholder} title=${title}
       suffix=${caret} onCommit=${(v) => call("extract.unmap", k, v)} />
     ${badge}
@@ -313,12 +313,12 @@ function RunButton({ s, shell }) {
   const mine = running && shell.run_mode === "extract";
   if (mine) {
     const cancelling = !!shell.cancelling;
-    return html`<${Button} kind="danger" size="big" disabled=${cancelling} title=${cancelling ? "" : CANCEL_TIP}
+    return html`<${Button} kind="danger" size="big" guide="extract-start" disabled=${cancelling} title=${cancelling ? "" : CANCEL_TIP}
         onClick=${() => call("extract.cancel")}>${cancelling ? "Canceling…" : "Cancel"}<//>
       <span class="dim small grow">${cancelling ? "Stopping as soon as it's safe to." : CANCEL_TIP}</span>`;
   }
   const reason = running ? BUSY_TIP : (s.block_reason || "");
-  return html`<${Button} kind="primary" size="big" icon="extract" disabled=${!!reason} title=${reason}
+  return html`<${Button} kind="primary" size="big" icon="extract" guide="extract-start" disabled=${!!reason} title=${reason}
       onClick=${() => call("extract.start")}>Extract<//>
     ${reason ? html`<span class="dim small grow" role="note">${reason}</span>` : html`<span class="grow"></span>`}`;
 }

@@ -1,0 +1,58 @@
+{
+ "title": "Tales of the Arabian Nights",
+ "ties": {
+  "bazaar_eject": [
+   "b_azaar",
+   "b_a_zaar",
+   "ba_z_aar",
+   "baz_a_ar",
+   "baza_a_r",
+   "bazaa_r"
+  ],
+  "harem_passage": [
+   "harem_advance"
+  ],
+  "lamp_spin_opto": [
+   "lamp_15",
+   "lamp_30",
+   "lamp_60"
+  ],
+  "left_eject": [
+   "left_lock"
+  ],
+  "left_loop": [
+   "left_tiger_loop"
+  ],
+  "left_outlane": [
+   "outlane_special"
+  ],
+  "lft_captive_ball": [
+   "captive_ball_lft"
+  ],
+  "lock_1_bot": [
+   "center_lock"
+  ],
+  "lock_2": [
+   "center_lock"
+  ],
+  "lock_3_top": [
+   "center_lock"
+  ],
+  "ramp_enter": [
+   "ramp_arrow_left",
+   "ramp_arrow_rgt"
+  ],
+  "ramp_made_left": [
+   "ramp_arrow_left"
+  ],
+  "ramp_made_rgt": [
+   "ramp_arrow_rgt"
+  ],
+  "rgt_captive_ball": [
+   "captive_ball_rgt"
+  ],
+  "right_outlane": [
+   "outlane_special"
+  ]
+ }
+}

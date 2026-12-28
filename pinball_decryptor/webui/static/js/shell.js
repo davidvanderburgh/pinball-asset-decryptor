@@ -12,9 +12,12 @@ import { dur, enterPage, keepLeaving, EASE_OUT } from "./core/motion.js";
 import { applyTheme } from "./core/theme.js";
 import { places, glide } from "./core/listmove.js";
 import { MoveList } from "./core/movelist.js";
+import { loadCss } from "./core/loadcss.js";
 import { Light } from "./core/lamp.js";
 import { useRailMark } from "./core/railmark.js";
 import { tabLock } from "./core/locks.js";
+import { ShowMe, startShowMe } from "./core/walk.js";
+import { canWalk, tabFor } from "./core/walk_steps.js";
 import { setLanguage } from "./core/i18n.js";
 import { FindBox, useFindKey } from "./core/find.js";
 import { useNavHistory } from "./core/navhistory.js";
@@ -34,7 +37,9 @@ import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS, viewIn
 import { ShellxOverlays } from "./shellx_dialogs.js";
 import "./shellx_history.js";
 import { CustomGames } from "./custom_games.js";
+import { PowerButton, PowerLine, OwnMachines, addByName, powerMenu } from "./power.js";    // PAD-2601
 import "./shellx_compare.js";   // Project > Compare projects
+import "./machine_report.js";   // My machines > Plays and coins report
 import "./shellx_reel.js";      // Retheme map > Share reel
 // The Build / flash dialog floats over any tab (Write, and Multi-boot's
 // Build / flash card...), so opening it no longer switches tabs.
@@ -129,16 +134,6 @@ export function onZoomWheel(e) {
 
 // ----------------------------------------------------------------- tabs
 const loaded = new Map();          // ns -> component | "error"
-const cssDone = new Map();         // href -> a promise: the sheet is in (or could not be read)
-function loadCss(href) {
-  if (cssDone.has(href)) return cssDone.get(href);
-  const l = document.createElement("link");
-  const done = new Promise((ok) => { l.onload = l.onerror = ok; });
-  cssDone.set(href, done);
-  l.rel = "stylesheet"; l.href = href;
-  document.head.appendChild(l);
-  return done;
-}
 loadCss("/static/css/tabs/shellx.css");
 function TabHost({ ns }) {
   const [, force] = useState(0);
@@ -401,7 +396,7 @@ export function settingsMenuItems(shell) {
   if (lead.length && all[i] && all[i].sep) i++;
   const item = (it) => it.sep ? { sep: true }
     : it.header ? { header: it.header }
-    : it.submenu ? { label: it.prereq_summary ? summary : it.label, icon: it.icon, disabled: !!it.disabled,
+    : it.submenu ? { guide: it.prereq_summary ? "prereqs" : undefined, label: it.prereq_summary ? summary : it.label, icon: it.icon, disabled: !!it.disabled,
                      submenu: alignChecks(it.submenu.map(item)) }
     : ({ label: keepGaps(anyMissing && it.label_missing ? it.label_missing : it.label),
          // PAD-2229: the row a gear dot is about wears the same dot (red = the update, amber = disk space)
@@ -665,7 +660,7 @@ function Rail({ shell }) {
         const p = pages[t.ns] || {};
         const subs = !lock && p.subs || [];
         const onSub = subs.length && shell.tab === t.ns ? p.sub : "";
-        return html`<button type="button" class=${cx("item", shell.tab === t.ns && !onSub && "on", onSub && "has-child", lock && "locked")}
+        return html`<button type="button" data-ns=${t.ns} class=${cx("item", shell.tab === t.ns && !onSub && "on", onSub && "has-child", lock && "locked")}
           aria-current=${shell.tab === t.ns && !onSub ? "page" : undefined}
           onClick=${() => isPaged(t.ns) && !lock ? openPlace(t.ns, "") : call("ui.select_tab", t.ns)}
           ...${tip(lock ? t.label + ": " + lock.short : t.label, { open: lock ? lock.short : "" })}>
@@ -1569,7 +1564,7 @@ function GetLine({ g, running }) {
   </section>`;
 }
 
-function MachineRow({ r, on, remote, view, card, getting }) {
+function MachineRow({ r, on, remote, view, card, getting, power }) {
   const stern = r.mfr === "stern";
   const updateMenu = (e) => openShellMenu(e.currentTarget, [
     { label: "Download " + r.newer + " from " + r.maker + "…", icon: "download", disabled: getting, onClick: () => call("shellx.machines_get", r.id, "card", "update") },
@@ -1603,11 +1598,14 @@ function MachineRow({ r, on, remote, view, card, getting }) {
     { label: r.address ? "Remote access on the Network tab" : "Set up remote access…", icon: "globe", onClick: () => goMachine("network", r.address) },
     ...(r.address && MACH_HEALTH_MAKERS.includes(r.mfr) ? [{ label: "Machine health", icon: "wave", onClick: () => goMachine("health", r.address) }] : []),
     ...(r.address && r.announces === false ? [{ label: "Find it by itself…", icon: "globe", disabled: on !== true, onClick: () => call("shellx.machines_announce_on", r.address) }] : []),
+    ...(r.report ? [{ label: "Plays and coins report", icon: "list", onClick: () => openDialog("machine_report", { id: r.id }) }] : []),
     ...((r.backup_machines || []).length ? [{ sep: true },
       { label: "Back up settings now", icon: "save", onClick: () => call("shellx.machines_backup_now", r.id) },
       { label: "Restore settings from", icon: "undo", disabled: !(r.backups || []).length,
         submenu: (r.backups || []).map((b) => ({ label: b.taken + " (" + (MACH.why[b.why] || "backup") + ")" + (r.backup_machines.length > 1 ? " at " + b.address : ""),
           onClick: () => call("shellx.machines_restore", r.id, b.path) })) }] : []),
+    { sep: true },
+    ...powerMenu(r.id),
     { sep: true },
     { label: "Remove from My machines", icon: "trash", onClick: () => call("shellx.machines_remove", r.id) },
   ]);
@@ -1637,8 +1635,10 @@ function MachineRow({ r, on, remote, view, card, getting }) {
         ${(r.backup_machines || []).length ? html` · ${r.backup_last ? html`<span class="mach-bk" ...${tip(MACH.last(r))}>settings backed up ${r.backup_last}</span>`
           : html`<span class="mach-bk" ...${tip(MACH.none)}>no settings backup yet</span>`}` : null}
       </div>
+      <${PowerLine} v=${power} />
     </div>
     <div class="row mach-acts">
+      <${PowerButton} v=${power} />
       ${r.address ? html`<${RemoteButton} address=${r.address} name=${r.name || "the machine"} on=${on} open=${open} view=${view} mfr=${r.mfr} />` : null}
       ${proj ? html`<${Button} size="sm" icon="folder" onClick=${() => call("shellx.machines_open_project", r.id)}>Open project<//>`
         : picks.length ? html`<${Button} size="sm" icon="folder" iconRight="down" title=${MACH.pickProject(r)} onClick=${pickProject}>Open project<//>`
@@ -1706,6 +1706,7 @@ function MyMachines({ shell }) {
   const rows = m.rows || [];
   const net = m.network || [];
   const online = m.online || {};
+  const plugs = (sx.power && sx.power.machines) || {};
   const getting = !!sx.maker_get && GETTING.includes(sx.maker_get.step);
   // PAD-2475: a row slides in when its machine was found while the page was up, not when the page loads its rows
   const loaded = useRef(false), arrive = loaded.current;
@@ -1742,9 +1743,11 @@ function MyMachines({ shell }) {
         ${n.newer ? html`<button type="button" class="mach-newer" ...${tip(MACH.netNewer(n))} onClick=${() => call("shellx.machines_open_page", n.address)}><${Icon} name="star" />${n.newer} is out<${Icon} name="external" /></button>` : null}
       </div>
       <span class="muted small" ...${tip(MACH.online(n, online[n.address]))}><${Light} on=${online[n.address]} /><span class="mono">${n.address}</span>${online[n.address] === true ? " · online" : online[n.address] === false ? " · not answering" : ""}${n.announces === true ? html` · <span ...${tip(MACH.says)}>says where it is</span>` : ""}</span>
+      <${PowerLine} v=${plugs["net:" + n.address]} />
       ${cards[n.address] ? html`<${CardLine} v=${cards[n.address]} />` : null}
       ${n.known === false ? html`<span class="muted small">${MACH.unknownText(n)}</span>` : null}
     </div>
+    <${PowerButton} v=${plugs["net:" + n.address]} />
     ${n.known === false ? html`<${Button} size="sm" icon="trash" onClick=${() => call("shellx.machines_forget_network", n.address)}>Forget<//>`
       : html`<${RemoteButton} address=${n.address} name=${n.name || n.title || "the machine"} on=${online[n.address]} open=${m.remote === n.address} view=${m.remote_view} mfr="stern" />`}
     ${n.known !== false && n.announces === false && online[n.address] === true ? html`<${Button} size="sm" icon="globe" cls="sx-mach-announce" disabled=${running} title=${MACH.announce(n)} onClick=${() => call("shellx.machines_announce_on", n.address)}>Find it by itself…<//>` : null}
@@ -1758,6 +1761,7 @@ function MyMachines({ shell }) {
       { sep: true },
       { label: "Remote access on the Network tab", icon: "globe", onClick: () => goMachine("network", n.address) },
       { label: "Machine health", icon: "wave", onClick: () => goMachine("health", n.address) },
+      ...powerMenu("net:" + n.address),
       { sep: true },
       { label: "Forget this machine", icon: "trash", onClick: () => call("shellx.machines_forget_network", n.address) },
     ])} />`}
@@ -1808,11 +1812,13 @@ function MyMachines({ shell }) {
     <div class="mach-byhand">
       <span class="mach-byhand-ic" aria-hidden="true"><${Icon} name="sd" /></span>
       <div class="grow"><b>${MACH.wayCard}</b> <span class="dim small">${MACH.wayCardText}</span></div>
-      ${add}
+      <div class="mach-byhand-btns">${add}
+        <${Button} icon="plus" title="Adds any machine by its name alone, to switch it on and off with a smart plug." onClick=${addByName}>Add by name…<//></div>
     </div>
+    <${OwnMachines} power=${sx.power} />
     ${rows.length ? html`<section class="mach">
       <div><h2 class="h2" style="margin:0">${MACH.mineHead}</h2><p class="dim small" style="margin:2px 0 0">${MACH.mineText}</p></div>
-      <${MoveList} class="mach-list" arrive=${arrive}>${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} />`)}<//>
+      <${MoveList} class="mach-list" arrive=${arrive}>${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} power=${plugs[r.id]} />`)}<//>
       <div class="row wrap mach-opts">
         ${watch}
         ${overnight}
@@ -1892,8 +1898,8 @@ function GettingStarted({ shell }) {
   const [pick, setPick] = useState(() => (tasks[0] || {}).id);
   const cur = tasks.find((t) => t.id === pick) || tasks[0] || { steps: [] };
   const working = shell.view === "mfr";
-  const visible = new Set((shell.tabs || []).filter((t) => t.visible).map((t) => t.ns));
-  const canGo = working && visible.has(cur.tab);
+  const canGo = working && !!tabFor(cur.tab, shell.tabs);
+  const walk = canWalk(cur, shell);
   const vid = useRef(null);
   useEffect(() => { if (vid.current) vid.current.load(); }, [cur.id]);
   const close = () => call("shellx.getting_started_close");
@@ -1921,7 +1927,12 @@ function GettingStarted({ shell }) {
       <aside class="sx-gs-steps">
         <h2 class="h2">${cur.title}</h2>
         <ol>${(cur.steps || []).map((s, i) => html`<li><span class="n">${i + 1}</span><span>${s}</span></li>`)}</ol>
-        ${cur.tab ? html`<${Button} kind="primary" onClick=${() => call("shellx.getting_started_go", cur.id)}>${canGo ? cur.go : "Choose a manufacturer"}<//>` : null}
+        <div class="row wrap" style="gap:8px">
+          <${Button} kind="primary" icon="play" disabled=${!walk.ok} onClick=${() => startShowMe(cur)}
+            title=${walk.ok ? "Lights each control in turn and waits for you to use it." : ""}>Show me<//>
+          ${cur.tab ? html`<${Button} kind="ghost" onClick=${() => call("shellx.getting_started_go", cur.id)}>${canGo ? cur.go : "Choose a manufacturer"}<//>` : null}
+        </div>
+        ${walk.ok ? null : html`<p class="muted small" style="margin:0">${walk.why}</p>`}
       </aside>
     </div>
     <div class="sx-gs-tasks">
@@ -2084,6 +2095,7 @@ export function Shell() {
     <${WriteOverlays} />
     <${FontsWindow} />
     ${finding ? html`<${FindBox} shell=${shell} menus=${finding} onClose=${() => setFinding(null)} />` : null}
+    <${ShowMe} />
     <${DialogHost} />
   </div>`;
 }

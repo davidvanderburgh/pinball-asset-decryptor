@@ -1,6 +1,7 @@
 #!/bin/bash
 # rigbox.sh - run the American Pinball, Barrels of Fun, Chicago Gaming, Dutch
-# Pinball and Pinball Brothers rigs in a container: the macOS route (PAD-2501).
+# Pinball, Pedretti, Pinball 2000, Pinball Brothers and Stern Spike 1 rigs in a
+# container: the macOS route (PAD-2501, PAD-2592).
 #
 #   rigbox.sh <rig> watch.sh <file>...   start the maker's box and the game in
 #                                        it; returns once the game is up, as
@@ -8,10 +9,12 @@
 #   rigbox.sh <rig> status.sh | stop.sh | cancel.sh | ctl.sh ... | cache.sh ...
 #   rigbox.sh <rig> playfield <args>     the rig's playfield / switch window,
 #                                        on the box's screen
+#   rigbox.sh spike1 start.sh <card>     Spike 1's name for watch.sh
+#   rigbox.sh spike1 s1io.py             its files, over stdin and stdout
 #   rigbox.sh <rig> --build              (re)build the image
 #   rigbox.sh <rig> --shell              a root shell in the running box
 #
-#   <rig> is ap, bof, cgc, cgcpf, dp, pb or pbio: the folder tools/<rig>_emu.
+#   <rig> is ap, bof, cgc, cgcpf, dp, p2k, pb, pbio, pedretti or spike1: the folder tools/<rig>_emu.
 #
 # The app runs every rig script through this on a Mac (webui/macbox.py), with
 # the settings it would give watch.sh in the environment; this forwards the
@@ -36,6 +39,8 @@ SCRIPT=${2:-}
 
 # GEOM, GAME_AT, PF_AT: the screen, and where the game and its playfield window
 # (1010 wide) sit on it.
+START=watch.sh        # the script that starts a game
+ENVS=()               # what every script in the box is given (added to below)
 PLATFORM=linux/amd64
 GEOM=2960x1100x24
 GAME_AT=1010,0
@@ -58,6 +63,21 @@ case $RIGNAME in
     pb|pbio)    MAKER=pb;  PORT=5907; AUDIO_PORT=45984; WINDOW=pb_emu/pbpf.py
                 GAME_AT=0,0; GEOM=3200x1100x24; PF_AT=2190,0
                 [ "$RIGNAME" = pb ] && { GEOM=2350x1100x24; PF_AT=1330,0; } ;;
+    # an arm64 game run by qemu-aarch64; its playfield is Chicago Gaming's
+    pedretti)   MAKER=pedretti; PORT=5908; AUDIO_PORT=45985; WINDOW=cgc_emu/cgcpf.py
+                PLATFORM= ;;
+    # Encore is an Intel program. Its 640x480 window is all there is to see: there
+    # is no playfield window.
+    p2k)        MAKER=p2k; PORT=5909; AUDIO_PORT=45986; WINDOW=
+                GEOM=660x520x24; GAME_AT=0,0 ;;
+    # 32-bit ARM. Nothing is on its screen: the app draws the display and the
+    # switches from the rig's files (s1io.py). The emulator is in the image,
+    # and the engine's ARM handler is left alone (emu_root.sh, S1_QEMU_SELF).
+    spike1)     MAKER=spike1; PORT=5910; AUDIO_PORT=45987; WINDOW=
+                PLATFORM=; START=start.sh; GEOM=640x480x24
+                ENVS=(-e S1_BOX=1 -e S1_QEMU_SELF=1 -e S1_PIVOT=0
+                      -e S1_WORK=/var/tmp/pad_spike1 -e S1_DEV=/run/devtmpfs
+                      -e S1_QEMU=/opt/spike1/qemu-arm -e S1_SHIM_DIR=/opt/spike1) ;;
     *) echo "[box] no such emulator: $RIGNAME" >&2; exit 2 ;;
 esac
 
@@ -72,7 +92,8 @@ VOL=$NAME-var
 PAD_VNC_PASSWD=${PAD_VNC_PASSWD:-pinball}
 TOOLS=/pad/app/tools
 RIG=$TOOLS/${RIGNAME}_emu
-UNSEEN=21          # our own exit code: 1-20 are the rigs' watch.sh's
+UNSEEN=21          # our own exit codes: 1-20 are the rigs' watch.sh's
+NOCUSE=22
 
 PLAT=(); [ -n "$PLATFORM" ] && PLAT=(--platform "$PLATFORM")
 
@@ -114,12 +135,11 @@ box_up() { docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$NAME"; }
 # (BOX_CTL, kept level by ctl_sync below).
 BOX_CTL_DIR=/tmp/pad_ctl
 BOX_CTL=$BOX_CTL_DIR/audio_ctl.json
-ENVS=()
 for v in PAD_SLOT PAD_LABEL PAD_VISIBLE PAD_HIDDEN PAD_AUDIO PAD_AUDIO_ASKED \
          PAD_TITLE PAD_GAMEKEYS PADMODES_PORT \
          BOF_KEYS BOF_PASS BOF_TITLE BOF_PADMODES_PORT \
          CGC_FRESH CGC_NO_MENU CGCPF_FRESH CGCPF_BOOT_S \
-         PB_FRESH PBIO_FRESH; do
+         PB_FRESH PBIO_FRESH PED_FRESH P2K_FRESH; do
     [ -n "${!v:-}" ] && { export "$v"; ENVS+=(-e "$v"); }
 done
 [ -n "${PAD_AUDIO_CTL:-}" ] && ENVS+=(-e "PAD_AUDIO_CTL=$BOX_CTL")
@@ -133,7 +153,13 @@ case $SCRIPT in
     status.sh)
         box_up && box_exec "$@"
         # status.sh's own idle answer (wsl=1 is "the rig answered")
-        echo "wsl=1"; echo "running=0"; exit 0 ;;
+        echo "wsl=1"; echo "running=0"
+        # Spike 1's says these too: its emulator is in the image
+        [ "$RIGNAME" != spike1 ] || printf '%s=%s\n' distro box game_procs 0 qemu_built 1 hwshim_built 1
+        exit 0 ;;
+    s1io.py)
+        box_up || exit 1
+        exec docker exec -i -u 0 ${ENVS[@]+"${ENVS[@]}"} "$NAME" python3 -u "$RIG/s1io.py" ;;
     stop.sh|cancel.sh)
         if box_up; then
             docker exec -u 0 ${ENVS[@]+"${ENVS[@]}"} "$NAME" bash "$RIG/$SCRIPT" "$@"
@@ -141,13 +167,14 @@ case $SCRIPT in
             exit 0
         fi
         # a start still building the image or starting the box: end that too
-        pkill -f "rigbox.sh $RIGNAME watch.sh" 2>/dev/null
+        pkill -f "rigbox.sh $RIGNAME $START" 2>/dev/null
         echo "nothing running"; exit 0 ;;
     ctl.sh)
         box_up && box_exec "$@"
         echo '{"ok": false, "error": "the emulator is not running"}'; exit 1 ;;
     playfield)
         box_up || { echo "[box] the emulator is not running" >&2; exit 1; }
+        [ -n "$WINDOW" ] || exit 0          # the screen has all there is
         # already open: the caller only wants to look at it
         docker exec "$NAME" pgrep -f "$WINDOW" >/dev/null 2>&1 && exit 0
         # As pad, detached: a window on the box's screen. It works the board
@@ -181,12 +208,14 @@ docker info >/dev/null 2>&1 || {
 under_home() { case "$1" in "$HOME"/*) return 0 ;; esac; return 1; }
 stage() {
     local t=$APP/tools p=$APP/pinball_decryptor d r
-    [ -f "$t/${RIGNAME}_emu/watch.sh" ] || { echo "[box] no rig at $t/${RIGNAME}_emu" >&2; return 1; }
+    [ -f "$t/${RIGNAME}_emu/$START" ] || { echo "[box] no rig at $t/${RIGNAME}_emu" >&2; return 1; }
     d=$STAGE/pinball_decryptor
     mkdir -p "$STAGE/tools/spike2_emu/docker" "$d/plugins/ap" "$d/plugins/bof" \
-             "$d/plugins/cgc" "$d/core/video_mode" || return 1
+             "$d/plugins/cgc" "$d/plugins/stern" "$d/plugins/pinball2000" \
+             "$d/core/video_mode" || return 1
     # over the top, never rm -rf first: a live box has this folder mounted
-    for r in ap_emu bof_emu cgc_emu cgcpf_emu dp_emu pb_emu pbio_emu proc_emu \
+    for r in ap_emu bof_emu cgc_emu cgcpf_emu dp_emu p2k_emu pb_emu pbio_emu \
+             pedretti_emu proc_emu spike1_emu \
              spooky_emu jjp_emu padvm proc_modes replay rigbox; do
         cp -R "$t/$r" "$STAGE/tools"/ || return 1
     done
@@ -197,12 +226,15 @@ stage() {
     cp "$t/spike2_emu/docker/boxctl.py" "$t/spike2_emu/docker/binfmt.sh" \
        "$STAGE/tools/spike2_emu/docker"/ || return 1
     # the app's own code the rigs read: AP's title list, BoF's pck reader (an
-    # import, so the packages around it too), CGC's mode compile command
+    # import, so the packages around it too), CGC's mode compile command, the
+    # Spike 1 card reader, the Pinball 2000 chips
     cp "$p"/*.py "$d"/ && cp "$p"/core/*.py "$d/core"/ \
         && cp "$p"/plugins/*.py "$d/plugins"/ \
         && cp "$p"/plugins/ap/games.py "$d/plugins/ap"/ \
         && cp "$p"/plugins/bof/*.py "$d/plugins/bof"/ \
         && cp "$p"/plugins/cgc/*.py "$d/plugins/cgc"/ \
+        && cp "$p"/plugins/stern/*.py "$d/plugins/stern"/ \
+        && cp "$p"/plugins/pinball2000/*.py "$d/plugins/pinball2000"/ \
         && cp -R "$p"/core/video_mode/engine "$d/core/video_mode"/
 }
 if { [ "$(uname -s)" = Darwin ] && ! under_home "$APP"; } || [ -n "${PAD_RIGBOX_STAGE:-}" ]; then
@@ -218,7 +250,11 @@ fi
 # ---- the image: tagged by its sources, so a shipped fix arrives -------------
 # The Mac's own CPU type of it gets a tag of its own (-own): an engine may hold
 # one platform per tag, and the two must not push each other out.
-DKSUM=$(cat "$SELF/Dockerfile" "$SELF/entrypoint.sh" 2>/dev/null | cksum | cut -d' ' -f1)
+# BOX_SRC is all the image is built from (scripts/toolbox_image.py: the same).
+S1=$SELF/../spike1_emu
+BOX_SRC=("$SELF/Dockerfile" "$SELF/entrypoint.sh" "$S1/prereqs.sh" "$S1/build_qemu.sh"
+         "$S1/patch_qemu.py" "$S1/patch_qemu_exec.py" "$S1/s1hwshim.c")
+DKSUM=$(cat "${BOX_SRC[@]}" 2>/dev/null | cksum | cut -d' ' -f1)
 SRC=pad-rigs-emu:c$DKSUM
 IMAGE=$SRC; [ -n "$PLATFORM" ] || IMAGE=$SRC-own
 IMAGE=${PAD_RIGBOX_IMAGE:-$IMAGE}
@@ -237,9 +273,12 @@ fetch() {
     return 1
 }
 build() {
+    local ctx rc
     echo "[box] building $IMAGE (the first time takes several minutes)"
-    BUILDKIT_PROGRESS=plain docker build ${PLAT[@]+"${PLAT[@]}"} -t "$IMAGE" "$SELF" 2>&1
-    local rc=$?
+    ctx=$(mktemp -d "${TMPDIR:-/tmp}/pad-rigbox.XXXXXX") && cp "${BOX_SRC[@]}" "$ctx"/ || return 1
+    BUILDKIT_PROGRESS=plain docker build ${PLAT[@]+"${PLAT[@]}"} -t "$IMAGE" "$ctx" 2>&1
+    rc=$?
+    rm -rf "$ctx"
     if [ "$rc" != 0 ]; then
         echo "[box] the emulator container did not build (docker exit $rc); the lines above say why." >&2
         [ -z "$PLATFORM" ] || {
@@ -255,9 +294,9 @@ case $SCRIPT in
     cache.sh)
         box_up && box_exec "$@"
         docker image inspect "$IMAGE" >/dev/null 2>&1 || { echo "disk=0 0"; exit 0; }
-        exec docker run --rm -i ${PLAT[@]+"${PLAT[@]}"} -u 0 -v "$APP:/pad/app:ro" \
+        exec docker run --rm -i ${PLAT[@]+"${PLAT[@]}"} ${ENVS[@]+"${ENVS[@]}"} -u 0 -v "$APP:/pad/app:ro" \
             -v "$VOL:/var/tmp" --entrypoint /bin/bash "$IMAGE" "$RIG/cache.sh" "$@" ;;
-    watch.sh) ;;
+    "$START") ;;
     *) echo "[box] unknown command: $SCRIPT" >&2; exit 2 ;;
 esac
 
@@ -275,7 +314,7 @@ for a in "$@"; do
         BOXARGS+=("$a")
     fi
 done
-[ "${#SEEN[@]}" -gt 0 ] || { echo "watch.sh: no such game file: ${1:-}" >&2; exit 2; }
+[ "${#SEEN[@]}" -gt 0 ] || { echo "$START: no such game file: ${1:-}" >&2; exit 2; }
 
 docker image inspect "$IMAGE" >/dev/null 2>&1 || fetch || build || exit 1
 # Images of older app versions go; both CPU types of this one stay.
@@ -320,10 +359,24 @@ for f in "${SEEN[@]}"; do
     n=$((n + 1))
 done
 
+# SPIKE 1'S BOARDS are devices a program makes, which the engine's kernel has to
+# offer: built in (Docker Desktop) or a module to load (colima, Podman).
+if [ "$RIGNAME" = spike1 ]; then
+    cuse() { docker exec -u 0 "$NAME" bash "$TOOLS/rigbox/cuse.sh"; }
+    cuse || {
+        docker run --rm --privileged --pid=host ${PLAT[@]+"${PLAT[@]}"} --entrypoint nsenter \
+            "$IMAGE" -t 1 -m modprobe cuse
+        cuse
+    } || {
+        echo "[box] the container engine's Linux has no CUSE, which Spike 1's boards need." >&2
+        echo "[box] Docker Desktop's and colima's have it." >&2
+        fail "$NOCUSE"; }
+fi
+
 # TRY IT'S FOLDERS (the Modes tab, a video mode) are COPIED in: they can sit in
 # macOS's temp folder, which colima does not share, and the rigs read them once,
 # at the start.
-for v in PADMODES_DIR PADVM_DIR BOF_PAD_OVERLAY PAD_MODS; do
+for v in PADMODES_DIR PADVM_DIR BOF_PAD_OVERLAY PAD_MODS S1_PAD_OVERLAY; do
     d=${!v:-}
     [ -n "$d" ] || continue
     COPYFILE_DISABLE=1 tar -C "$d" -cf - . | docker exec -i -u 0 "$NAME" sh -c \
@@ -399,7 +452,7 @@ if [ -n "${PAD_AUDIO_CTL:-}" ]; then
     ctl_sync < /dev/null >> "${TMPDIR:-/tmp}/$NAME-ctl.log" 2>&1 &
 fi
 
-docker exec -u 0 ${ENVS[@]+"${ENVS[@]}"} "$NAME" bash "$RIG/watch.sh" "${BOXARGS[@]}"
+docker exec -u 0 ${ENVS[@]+"${ENVS[@]}"} "$NAME" bash "$RIG/$START" "${BOXARGS[@]}"
 rc=$?
 # A start that did not bring the game up leaves nothing worth keeping.
 [ "$rc" = 0 ] || docker rm -f "$NAME" >/dev/null 2>&1

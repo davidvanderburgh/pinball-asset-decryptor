@@ -166,6 +166,30 @@ def card_images(path):
     return out
 
 
+def game_programs(path):
+    """``(game folder, program bytes)`` of every game image on the card at *path*, boot-menu order (PAD-2603).  Raises
+    what an unreadable card raises."""
+    wanted = {}
+    for img in images_for_path(path):
+        wanted.setdefault(img.part, []).append(img)
+    with _open_source(path) as f:
+        for index, _ptype, lba, sectors in formats.parse_all_partitions_file(f):
+            if index + 1 not in wanted:
+                continue
+            reader = Ext4Reader(f, lba * 512, sectors * 512)
+            for img in wanted[index + 1]:
+                at = _children(reader, 2)
+                for name in filter(None, (img.subdir, img.folder)):
+                    at = _children(reader, at.get(name, 0)) if name in at else {}
+                for name in ("game_real", "game"):
+                    node = reader.read_inode(at[name]) if name in at else None
+                    if node and (node["mode"] & 0xF000) == 0x8000:
+                        data = reader.read_file_bytes(node)
+                        if data[:4] == b"\x7fELF":
+                            yield img.folder, data
+                            break
+
+
 # --------------------------------------------------------------------------
 # saying it
 # --------------------------------------------------------------------------

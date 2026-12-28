@@ -249,6 +249,51 @@ async function saveNames() {
   $("names-note").textContent = text;
 }
 
+// ---------------------------------------------------------------- machines on a smart plug (PAD-2601)
+let powerDrawn = "", switching = "";                    // the machine whose button was pressed here
+
+async function power(id, on) {
+  if (switching) return;
+  switching = id;
+  let text = t("It could not be switched.");
+  const turn = async (sure) => (await ask("/p/power", { id, on, sure }, 60000)).json();
+  say("power-note", on ? t("Switching on…") : t("Switching off…"));
+  document.querySelectorAll("#power-rows button").forEach((b) => { b.disabled = true; });
+  try {
+    let got = await turn(false);
+    if (got.ask) got = confirm(got.reason) ? await turn(true) : { ok: true };
+    text = got.ok ? "" : got.reason || text;
+  } catch { /* said below */ }
+  switching = powerDrawn = "";
+  say("power-note", text);
+}
+
+function drawPower(list) {
+  $("power").hidden = !list.length;
+  const now = JSON.stringify(list);
+  if (switching || now === powerDrawn) return;
+  powerDrawn = now;
+  $("power-rows").replaceChildren(...list.map((m) => {
+    const row = node("div", "plug"), who = node("div", "who", m.name);
+    const at = m.next && new Date(m.next[0] * 1000).toLocaleString(LANG, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    const small = m.why ? t("Plug not answering") : m.waiting ? t("Goes off when the game is over")
+      : !at ? "" : m.next[1] ? t("Goes on {}", at) : t("Goes off {}", at);
+    if (small) who.append(node("small", "", small));
+    const pair = node("div", "onoff");
+    for (const [on, label] of [[true, t("On")], [false, t("Off")]]) {
+      const button = node("button", m.on === on ? "now" : "", label);
+      button.type = "button";
+      button.disabled = !!m.going;
+      button.setAttribute("aria-label", m.name + ": " + label);
+      button.setAttribute("aria-pressed", m.on === on ? "true" : "false");
+      button.addEventListener("click", () => { if (m.on !== on) power(m.id, on); });
+      pair.append(button);
+    }
+    row.append(who, pair);
+    return row;
+  }));
+}
+
 // ---------------------------------------------------------------- the machine's screen
 let watching = null;                      // {view} while the screen shows, or is being asked for
 
@@ -345,6 +390,7 @@ function draw(state) {
   drawChamps(state.offers);
   league(state.night);
   drawNames(state.names);
+  drawPower(state.power);
   if (state.buttons_words.join() !== words) {
     words = state.buttons_words.join();
     sure = false;                              // another machine
@@ -391,6 +437,7 @@ $("names-save").textContent = t("Save the names");
 $("names-clear").textContent = t("Clear");
 $("names-form").addEventListener("submit", (e) => { e.preventDefault(); document.activeElement.blur(); saveNames(); });
 $("names-clear").addEventListener("click", () => { boxes.forEach((box) => { box.value = ""; }); saveNames(); });
+$("power-title").textContent = t("Power");
 $("screen-title").textContent = t("Machine screen");
 $("screen-button").textContent = t("Show the screen");
 $("screen-help").textContent = t("The screen takes much of the machine's Wi-Fi, so hide it during a game that matters.");

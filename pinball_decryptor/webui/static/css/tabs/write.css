@@ -74,6 +74,7 @@
 .wr-frow > .stack { grid-column: 2 / 4; }
 .wr-diag .wr-frow { grid-template-columns: 56px minmax(0, 1fr) auto auto auto; }
 .wr-readout { font-weight: 500; }
+.wr-test { margin-left: 104px; }
 .wr-report { margin: 0; min-height: 260px; max-height: 46vh; overflow: auto; background: var(--log-bg); color: var(--log-ink); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; white-space: pre; font-size: 12px; line-height: 1.5; user-select: text; }
 .wr-info-list { display: flex; flex-direction: column; gap: 14px; }
 .wr-info-hd { font-family: var(--cond); font-weight: 600; font-size: 14px; padding-bottom: 4px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
@@ -101,6 +102,7 @@ html.bp-1020 .wr-diag .wr-frow { grid-template-columns: 56px minmax(0, 1fr); }
 html.bp-1020 .wr-diag .wr-frow > .btn { grid-column: 2; justify-self: start; }
 /* was @media (max-width: 640px) */
 html.bp-640 .wr-info-row { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+html.bp-640 .wr-test { margin-left: 0; }
 html.bp-640 .wr-frow { grid-template-columns: minmax(0, 1fr) auto; }
 html.bp-640 .wr-frow > .lbl { grid-column: 1 / 3; }
 

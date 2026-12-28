@@ -1,0 +1,85 @@
+{
+ "title": "Funhouse 2.0",
+ "ties": {
+  "bottom_superdog_target": [
+   "superdog_lamp"
+  ],
+  "center_superdog_target": [
+   "superdog_lamp"
+  ],
+  "left_gangway_rollunder": [
+   "upper_left_gangway_lane"
+  ],
+  "left_jet": [
+   "upper_jet_bumper"
+  ],
+  "left_outlane": [
+   "special_outlanes"
+  ],
+  "lock_mech_center": [
+   "lock"
+  ],
+  "lock_mech_left": [
+   "lock"
+  ],
+  "lock_mech_right": [
+   "lock"
+  ],
+  "lower_jet": [
+   "lower_jet_bumper"
+  ],
+  "ramp_entrance": [
+   "ramp_scores_250_000"
+  ],
+  "right_gangway_lane": [
+   "right_gangway_overhead_lamp"
+  ],
+  "right_inside_return_lane": [
+   "right_flipper_lanes"
+  ],
+  "right_jet": [
+   "upper_right_jet_bumper"
+  ],
+  "right_outlane": [
+   "special_outlanes"
+  ],
+  "right_outside_return_lane": [
+   "right_flipper_lanes"
+  ],
+  "step_e": [
+   "s_t_e_p_e"
+  ],
+  "step_p": [
+   "s_t_e_p_p"
+  ],
+  "step_s": [
+   "s_t_e_p_s"
+  ],
+  "step_t": [
+   "s_t_e_p_t"
+  ],
+  "steps_500_000": [
+   "steps_500_000"
+  ],
+  "steps_lights_extra_ball": [
+   "steps_lights_extra_ball"
+  ],
+  "steps_lights_frenzy": [
+   "steps_lights_frenzy"
+  ],
+  "steps_superdog": [
+   "superdog_lamp"
+  ],
+  "top_superdog_target": [
+   "superdog_lamp"
+  ],
+  "trap_door_closed": [
+   "trap_door_bonus",
+   "trap_door_frenzy"
+  ],
+  "trap_door_open": [
+   "trap_door_bonus",
+   "trap_door_frenzy"
+  ]
+ }
+}

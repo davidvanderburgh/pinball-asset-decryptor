@@ -176,6 +176,19 @@ export function UsbDialog({ d }) {
   <//></div>`;
 }
 
+// "Test this card" (PAD-2605): under the drive it tests
+function CardTest({ t }) {
+  if (t.running) return html`<div class="wu-run wr-test">
+    <div class="row small"><span class="grow">${t.stopping ? "Stopping…" : t.step}</span>
+      <span class="muted">${Math.floor(t.pct)}%</span>
+      <${Button} size="sm" disabled=${t.stopping} onClick=${() => call("write.flash_test_stop")}>Stop test<//></div>
+    <${Progress} pct=${t.pct} /></div>`;
+  return html`<div class="wr-test stack" style="gap:8px">
+    <div><${Button} disabled=${!t.enabled} title=${t.tip} onClick=${() => call("write.flash_test")}>${t.label}<//></div>
+    ${t.text ? html`<${Note} kind=${t.kind}><div>${t.text}</div>${t.blank ? html`<div class="small">${t.blank}</div>` : null}<//>` : null}
+  </div>`;
+}
+
 // ------------------------------------------------------------ Build / flash
 export function FlashDialog({ f }) {
   const close = useCloser(() => call("write.flash_close"));
@@ -262,6 +275,7 @@ export function FlashDialog({ f }) {
             cls="grow" disabled=${!f.drives_enabled || !drives.length} onChange=${(v) => set("drive", v === "" ? -1 : Number(v))} />
           <${Button} disabled=${!f.drives_enabled} onClick=${() => call("write.flash_refresh_drives")}>Refresh<//>
         </div>
+        ${f.test ? html`<${CardTest} t=${f.test} />` : null}
       </div>
     </section>
     ${f.readout ? html`<div class=${cx("small wr-readout", kindCls)}>${f.readout}</div>` : null}

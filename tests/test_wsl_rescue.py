@@ -8,7 +8,8 @@ import types
 import pytest
 
 from pinball_decryptor.core import executor as core_executor
-from pinball_decryptor.core import prereqs, runtime, startup_watch, wsl_rescue
+from pinball_decryptor.core import (prereqs, runtime, startup_watch,
+                                    wsl_rescue, wsl_up)
 from pinball_decryptor.plugins.jjp import pipeline as jjp_pipeline
 
 HCS = ("The operation timed out because a response was not received from the "
@@ -127,6 +128,10 @@ def test_the_remembered_failure_is_dropped_and_ages_out(monkeypatch):
 
 
 def test_extract_message_for_a_broken_runtime(monkeypatch, no_vm_fault):
+    # a PC with WSL and a Linux in it, wherever the test runs (PAD-2594 asks)
+    monkeypatch.setattr(wsl_rescue.shutil, "which", lambda name: name)
+    monkeypatch.setattr(wsl_up, "registered_distros",
+                        lambda: {"pad-runtime": "{1}"})
     monkeypatch.setattr(runtime, "wsl_distro", lambda runner=None: "PAD-Runtime")
     text = core_executor.wsl_unavailable_text(
         RuntimeError("Error code: Wsl/E_FAIL"))

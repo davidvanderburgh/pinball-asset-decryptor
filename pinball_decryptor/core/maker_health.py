@@ -82,11 +82,12 @@ follow() {{
   [ -r "$2" ] || return
   inode "$2"; eval "exec $1< \"\$2\""
   echo "@new $3 $(date -r "$2" +%s 2>/dev/null)"; echo "@$3"
+  # through cat: it leaves $1 at the end of what it read, which not every tail does (Ubuntu 26.04's reads the file again)
   if [ $3 = tr ]; then
     l=$(grep -an '^\[trace\].* start at' "$2" | tail -n 1); l=${{l%%:*}}
-    if [ -n "$l" ]; then eval "tail -n +$l <&$1"; else eval "cat <&$1 >/dev/null"; fi
+    if [ -n "$l" ]; then eval "cat <&$1" | tail -n +$l; else eval "cat <&$1 >/dev/null"; fi
   else
-    eval "tail -n 40 <&$1"
+    eval "cat <&$1" | tail -n 40
   fi
   echo; echo @end
 }}

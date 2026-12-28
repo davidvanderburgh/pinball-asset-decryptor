@@ -109,8 +109,9 @@ def web_app(tmp_path, mfr=None, era=None, settings=None):
         board.mkdir(parents=True, exist_ok=True)
         os.environ["PAD_BOARD_WIN"] = str(board)
     # hooks the app sets on core modules; see the way out
-    from pinball_decryptor.core import hidden_data, runtime
+    from pinball_decryptor.core import hidden_data, runtime, wsl_rescue
     old_thread_check = runtime.ui_thread_check
+    old_asker = wsl_rescue._asker
     old_reporter = hidden_data._reporter
     old_messagebox = app_module.messagebox
     old_filedialog = app_module.filedialog
@@ -175,6 +176,7 @@ def web_app(tmp_path, mfr=None, era=None, settings=None):
             except Exception:                           # noqa: BLE001
                 pass
         runtime.ui_thread_check = old_thread_check
+        wsl_rescue._asker = old_asker
         hidden_data.set_reporter(old_reporter)
         ctx.dialogs.ask = orig_ask
         ctx.loop.stop()

@@ -1,6 +1,7 @@
 """PAD-1474: a start-up held up by a WSL that stopped answering says where it
 waits in the log and offers to restart WSL (core/startup_watch)."""
 
+import ctypes
 import os
 import subprocess
 import threading
@@ -117,7 +118,7 @@ def test_a_stall_on_a_stuck_wsl_logs_where_and_restarts_on_yes(tmp_path):
     w.done()
     assert f.asked == 1 and f.restarts == 1
     assert any(s.startswith("Start-up has taken over") for s in f.said)
-    # faulthandler's real dump of this process names this test's frames
+    # the real dump of this process names the watch's own frames
     assert "    pinball_decryptor/core/startup_watch.py" in "\n".join(f.said)
     assert "Start-up: WSL is not answering, which is what the app is waiting on." in f.said
     assert "restarted" in f.said
@@ -136,13 +137,47 @@ def test_no_asks_again_later_while_still_stuck(tmp_path):
 def test_a_stall_with_wsl_answering_only_logs(tmp_path):
     f = _Fakes(stuck=False)
     w = _watch(tmp_path, f).start()
-    # Block in one wait while faulthandler's thread dumps this process: it
-    # walks every thread's frames without the GIL, and a _wait_for poll
+    # Block in one wait while the stall is dumped: faulthandler's thread
+    # walked every thread's frames without the GIL, and a _wait_for poll
     # changing them under it froze a macOS worker for good (PAD-1540).
     assert f.stall_logged.wait(10)
     time.sleep(0.3)
     w.done()
     assert f.asked == 0 and f.restarts == 0
+
+
+def test_the_watch_writes_the_stacks_itself(tmp_path, monkeypatch):
+    # PAD-2620: faulthandler reads the stacks of threads that are running, and
+    # that crashed the process: it must not get to write in a plain stall
+    cancelled = []
+    real = sw.faulthandler.cancel_dump_traceback_later
+    monkeypatch.setattr(sw.faulthandler, "cancel_dump_traceback_later",
+                        lambda: (cancelled.append(f.stall_logged.is_set()), real()))
+    f = _Fakes(stuck=False)
+    w = _watch(tmp_path, f).start()
+    assert f.stall_logged.wait(10)
+    text = (tmp_path / sw.DUMP_NAME).read_text(encoding="utf-8")
+    w.done()
+    assert cancelled[0] is False            # before the stall was logged
+    assert "[pad-startup-watch] (most recent call first):" in text
+    assert " in test_the_watch_writes_the_stacks_itself" in text
+    assert "  thread pad-startup-watch:" in f.said
+
+
+def test_a_call_that_holds_the_interpreter_is_still_dumped(tmp_path):
+    f = _Fakes(stuck=False)
+    w = _watch(tmp_path, f, stall=0.3)
+    w.held_s = 0.3
+    held = (ctypes.PyDLL("kernel32") if os.name == "nt" else ctypes.PyDLL(None))
+    w.start()
+    if os.name == "nt":                     # PyDLL: the GIL is not let go
+        held.Sleep(1200)
+    else:
+        held.usleep(900000)
+    size = os.path.getsize(tmp_path / sw.DUMP_NAME)
+    assert f.stall_logged.wait(10)
+    w.done()
+    assert size > 0
 
 
 def test_a_start_ended_mid_stall_is_logged_by_the_next(tmp_path):

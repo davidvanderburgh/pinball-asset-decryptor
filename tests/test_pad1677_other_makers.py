@@ -174,7 +174,7 @@ def test_pb_rig_preloads_both_programs():
 def test_rig_preloads_the_runtime_in_front():
     """run_game.sh puts the runtime first (it wraps dlsym, so it must see the game's GL lookups first)."""
     sh = open(os.path.join(REPO, "tools", "bof_emu", "run_game.sh"), encoding="utf-8").read()
-    assert 'LD_PRELOAD="$CLOCK_PRE$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so"' in sh
+    assert 'LD_PRELOAD="$PACK_PRE$CLOCK_PRE$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so"' in sh
     assert "PADVM_DIR=$BOF_RIG/vm" in sh
 
 

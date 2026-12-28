@@ -88,6 +88,12 @@ static long pm_port_value(const char *k, long d)
 }
 static void say(const char *f, ...) { va_list a; va_start(a, f); printf("say: "); vprintf(f, a); printf("\n"); va_end(a); }
 #define pm_snprintf snprintf
+/* PAD-2604: no challenge of the week here */
+static int week_hides(int k) { (void)k; return 0; }
+static const char *week_menu_name(int k) { return own_challenge[k].name; }
+static int week_menu_is(int k, pm_addr name) { (void)k; (void)name; return 0; }
+static int week_slot_waits(unsigned n) { (void)n; return 0; }
+static const char *week_slot_name(unsigned n) { return challenge_title[n]; }
 @DEFS@
 @FNS@
 static unsigned char frame[0x230] __attribute__((aligned(16)));

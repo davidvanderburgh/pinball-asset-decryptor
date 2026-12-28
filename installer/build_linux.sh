@@ -439,6 +439,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.text_fit" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_lines" \
     --hidden-import "pinball_decryptor.plugins.stern.line_groups" \
+    --hidden-import "pinball_decryptor.plugins.stern.live_sounds" \
     --hidden-import "pinball_decryptor.plugins.stern.topper" \
     --hidden-import "pinball_decryptor.plugins.stern.coop_play" \
     --hidden-import "pinball_decryptor.plugins.stern.portcoop" \

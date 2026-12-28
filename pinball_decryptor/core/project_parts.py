@@ -182,13 +182,21 @@ class _Side:
         self.layout = Layout(self.folder, maker)
         self.side = {} if as_extracted else staged_changes.load(self.folder) or {}
         self.as_extracted = as_extracted
+        self._colored = None
 
     def pick(self, kind, rel):
         p = (self.side.get(kind) or {}).get(rel)
         return p if isinstance(p, str) and os.path.isfile(p) else ""
 
+    def colored_stock(self, rel):
+        """Whether the game's own clip *rel* is switched on for its color profile (the Video tab's Advanced box)."""
+        if self._colored is None:
+            from . import colour_profile as cp
+            self._colored = set(cp.stock_video_rels(self.side))
+        return rel in self._colored
+
     def file(self, kind, rel):
-        own = MT._stock_path(self.folder, rel) if self.as_extracted else os.path.join(self.folder, *rel.split("/"))
+        own = MT._stock_path(self.folder, rel) if self.as_extracted or kind == "video" and self.colored_stock(rel) else os.path.join(self.folder, *rel.split("/"))
         return self.pick(kind, rel) or own
 
 
@@ -352,6 +360,53 @@ def _variants(side, rel):
 _VIDEO_SET = ("video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots", "video_color_slots", "video_color_profiles",
               "video_sharpen")
 _AUDIO_SET = ("audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole", "audio_cut_rels")
+#: the ticks one video or sound has, by the tabs' own words (a file that is the same in both projects can still be
+#: ticked another way)
+_VIDEO_TICKS = (("video_asis_slots", "Always use my file as-is"), ("video_length_slots", "This clip's length"),
+                (video_sizes.KEEP_KEY, "Keep original size"), ("video_full_frame_slots", "Full frame"),
+                ("video_sharpen", "Sharpen with AI"))
+_AUDIO_TICKS = (("audio_loop", "Loop"), ("audio_keep", "Full"), ("grow_keep_whole", "Keep this song whole"),
+                ("audio_cut_rels", "Cut to the original's length"))
+#: a tick that is more than on or off, in the tabs' words
+_TICK_WORDS = {video_sizes.KEEP_BEST: "its best size", "stock": "match the stock clip", "full": "keep the full length",
+               "loop": "loop to the stock clip's length", "stretch": "speed to the stock clip's length"}
+#: the ticks for every video or sound of the project.  They are listed but not merged: one would change all of (A)'s
+_FOR_ALL = {"video": (("video_no_conversion", "Use my files as-is"), ("video_trim", "Trim / pad to the original clip length"),
+                      ("video_best_quality", "Best quality")),
+            "audio": (("audio_trim", "Trim / pad replacements to the original slot length"),
+                      ("audio_cut", "Cut to the original's length"))}
+_NOT_ALL = {"video": "This setting is for every video of the project. Change it on the Video tab.",
+            "audio": "This setting is for every sound of the project. Change it on the Audio tab."}
+
+
+def _ticks_apart(pair, kind, a, b, ticks):
+    """The *ticks* one slot has otherwise in the two projects, as details.  They count only for a file picked on the
+    tab."""
+    if not (pair.a.pick(kind, a) and pair.b.pick(kind, b)):
+        return []
+
+    def on(side, key, rel):
+        v = side.side.get(key)
+        if key == video_sizes.KEEP_KEY:
+            v = video_sizes.saved_keep(video_sizes.own_keeps(v, [rel]).get(rel))
+        else:
+            v = v.get(rel) if isinstance(v, dict) else rel in v if isinstance(v, list) else None
+        return v or False
+
+    def say(v):
+        return _TICK_WORDS.get(v, v) if isinstance(v, str) else ("on" if v else "off") if isinstance(v, bool) else "%s s" % v
+    return [_d("Setting", "%s: %s in A, %s in B" % (name, say(x), say(y))) for key, name in ticks
+            for x, y in [(on(pair.a, key, a), on(pair.b, key, b))] if x != y]
+
+
+def _for_all_rows(pair, part, rows):
+    """Adds a row for each tick for every slot that differs."""
+    for key, name in _FOR_ALL[part]:
+        x, y = (bool(s.side.get(key)) for s in (pair.a, pair.b))
+        if x != y:
+            say = ["On" if v else "Off" for v in (x, y)]
+            _row(part, rows, "all", key, "For every %s: %s" % ("video" if part == "video" else "sound", name), say,
+                 [_d(name, "%s in A, %s in B" % (say[0].lower(), say[1].lower()))], no=_NOT_ALL[part])
 
 
 def _match_clips(pair, only):
@@ -388,7 +443,7 @@ def _video(pair, meter, only, label_of, fits):
         clip = same_file(fa, fb)
         extra = len(va) == len(vb) and all(same_file(x, y) for x, y in zip(va, vb))
         col = [_color(s, "video", r) for s, r in ((pair.a, a), (pair.b, b))]
-        return clip, extra, col, fa, fb, va, vb
+        return clip, extra, col, fa, fb, va, vb, _ticks_apart(pair, "video", a, b, _VIDEO_TICKS)
     got = meter.map(look, items, "Comparing the videos")
     same = lone = 0
     for (b, a), g in zip(items, got):
@@ -396,7 +451,7 @@ def _video(pair, meter, only, label_of, fits):
             lone += 1
         elif g is None:
             todo.append((None, b, None))
-        elif g[0] and g[1] and g[2][0] == g[2][1]:
+        elif g[0] and g[1] and g[2][0] == g[2][1] and not g[7]:
             same += 1
         else:
             todo.append((a, b, g))
@@ -413,14 +468,17 @@ def _video(pair, meter, only, label_of, fits):
                  no="" if a else "Only in B: this project has no place for this video.",
                  files=[pair.a.file("video", a) if a else "", pair.b.file("video", b) if b else ""])
             continue
-        clip, extra, col, fa, fb, va, vb = g
+        clip, extra, col, fa, fb, va, vb, ticks = g
         d = [] if clip else [_d("The video", "Another video" if clip is False else "It could not be read")]
         if not extra:
             d.append(_d("Random clips", "%d in A, %d in B" % (len(va), len(vb)) if len(va) != len(vb) else "Other clips"))
         if col[0] != col[1]:
             d.append(_d("Colors", "Another color profile"))
+        d += ticks
         who = pair.who("video", a, b)
         _row("video", rows, "clip", b, name, say, d, a=a, b=b, who=who, files=[fa, fb])
+    if only is None:
+        _for_all_rows(pair, "video", rows)
     return {"rows": rows, "same": same, "lone": lone, "match": match}
 
 
@@ -434,22 +492,31 @@ def _slot(ref, rel):
 
 
 def _color(side, kind, rel):
-    """The color profile a Write still puts on a pick, None for none."""
-    from . import colour_profile as cp
-    if not side.pick(kind, rel) or not (side.side.get(kind + "_color_slots") or {}).get(rel):
-        return None
-    prof = (side.side.get(cp.FILE_PROFILES_KEY[kind + "s"]) or {}).get(rel)
-    return prof if isinstance(prof, dict) else side.side.get("asset_color_profile") or {}
+    """The color profile a Write still puts on a clip, None for none: a pick by its own switch, else by the one for every
+    video, and a clip of the game's by its own alone."""
+    from ..plugins.stern import scene_share
+    if side.pick(kind, rel):
+        own = (side.side.get(kind + "_color_slots") or {}).get(rel)
+        on = own if own is not None else side.side.get("color_all_%ss" % kind)
+    else:
+        on = side.colored_stock(rel)
+    return scene_share._profile_raw(side.side, rel, kind + "s") if on else None
 
 
 def _merge_video(pair, rows, ctx):
     data = ctx.data
     for r in rows:
+        if r["kind"] != "clip":
+            continue
         a, b = r["a"], r["b"]
         _pick(ctx, "video", a, b, _VIDEO_SET)
-        if not pair.b.pick("video", b):                  # off a card: a Write made it once already
+        color = _color(pair.b, "video", b)               # said for this clip: (A)'s own profile and switch can differ
+        if color is not None or data.get("color_all_videos") or not pair.b.pick("video", b):
+            data.setdefault("video_color_slots", {})[a] = color is not None
+        if color is not None:
+            data.setdefault("video_color_profiles", {})[a] = copy.deepcopy(color)
+        elif not pair.b.pick("video", b):                # off a card: a Write made it once already
             data.setdefault("video_asis_slots", {})[a] = True
-            data.setdefault("video_color_slots", {})[a] = False
         clips = [ctx.bring(p) for p in _variants(pair.b, b)]
         if clips:
             data.setdefault("video_variants", {})[a] = clips
@@ -497,6 +564,9 @@ def _pack_video(side, keys, files, out):
         keep[k] = project_pack.for_slots(v, set(keys), files)
     if any(_color(side, "video", r) is not None for r in keys) and side.side.get("asset_color_profile"):
         keep["asset_color_profile"] = side.side["asset_color_profile"]
+    for k in ("color_all_videos", "video_color_stock"):
+        if side.side.get(k):
+            keep[k] = True
     return keep
 
 
@@ -590,14 +660,15 @@ def _audio(pair, meter, only, label_of, fits):
         b, a = item
         fa, fb = pair.a.file("audio", a), pair.b.file("audio", b)
         turns = [_turns_of(recs[0], a), _turns_of(recs[1], b)]
-        sets = [{k: _setting(s, k, r) for k in ("audio_levels", "audio_eq", "audio_loop")} if s.pick("audio", r) else {}
+        sets = [{k: _setting(s, k, r) for k in ("audio_levels", "audio_eq")} if s.pick("audio", r) else {}
                 for s, r in ((pair.a, a), (pair.b, b))]
-        return heard(fa, fb), _alike(*(dict(enumerate(t)) for t in turns)), turns, sets, fa, fb
+        return heard(fa, fb), _alike(*(dict(enumerate(t)) for t in turns)), turns, sets, fa, fb, _ticks_apart(
+            pair, "audio", a, b, _AUDIO_TICKS)
     rows, same = [], 0
-    for (b, a), (unlike, turned, turns, sets, fa, fb) in zip(items, meter.map(look, items, "Comparing the sounds")):
+    for (b, a), (unlike, turned, turns, sets, fa, fb, ticks) in zip(items, meter.map(look, items, "Comparing the sounds")):
         level = [s.get("audio_levels") or 0 for s in sets]
         eq = [s.get("audio_eq") or {} for s in sets]
-        if unlike == "" and turned and level[0] == level[1] and eq[0] == eq[1]:
+        if unlike == "" and turned and level[0] == level[1] and eq[0] == eq[1] and not ticks:
             same += 1
             continue
         d = [] if unlike == "" else [_d("The sound", unlike or "It could not be read")]
@@ -608,6 +679,7 @@ def _audio(pair, meter, only, label_of, fits):
             d.append(_d("Loudness", "%+d dB in A, %+d dB in B" % tuple(level)))
         if eq[0] != eq[1]:
             d.append(_d("EQ", "Another EQ"))
+        d += ticks
         who = pair.who("audio", a, b)
         _row("audio", rows, "sound", b, _title(a), [_sound_words(fa), _sound_words(fb)], d, a=a, b=b, who=who, files=[fa, fb])
     a_names, b_names = _mode_names(recs[0]), _mode_names(recs[1])
@@ -667,6 +739,8 @@ def _audio(pair, meter, only, label_of, fits):
             continue
         _row("audio", rows, key, key, name, ["%d sounds" % len(x), "%d sounds" % len(y)],
              [_d(name, "%d in A, %d in B" % (len(x), len(y)) if len(x) != len(y) else "Other sounds")], b=bool(y) or None)
+    if only is None:
+        _for_all_rows(pair, "audio", rows)
     lone = len(_sounds(pair.b)) - len(match) if only is None else sum(kind == "sound" and not partner(rel) for kind, rel in only)
     return {"rows": rows, "same": same, "lone": lone, "match": match}
 
@@ -750,7 +824,7 @@ def _merge_audio(pair, rows, ctx):
                 flag("mode_random", a, b, to, m)
             if r["lost"]:
                 left[r["id"]] = ["No partner in this project for: %s" % ", ".join(r["lost"])]
-        else:
+        elif r["kind"] in ("attract", "shots"):
             touched = True
             for k in ("attract_gap", "attract_eqs") if r["kind"] == "attract" else ():
                 here.pop(k, None)
@@ -824,7 +898,26 @@ OPTIONS = {
     "practice_idle": "Practice auto quit", "battle": "Split Flipper Battle", "battle_idle": "Split Flipper Battle auto quit",
     "insider": "Insider Connected", "own_clips": "Added clips", "start_menu": "Start menu settings",
     "practice_menu": "Start menu layout", "flipper_techniques": "Flipper Techniques",
-    "quiet_hours": "Quiet hours", "play_times": "Play times", "caption_look": "Caption look"}
+    "quiet_hours": "Quiet hours", "play_times": "Play times", "caption_look": "Caption look",
+    "color_profile": "Whole-screen color profile", "jukebox": "Jukebox",
+    "jukebox_music": "Songs the jukebox plays in place of", "coin_door": "Coin door fitted",
+    "final_wizard": "The final wizard does not end the game", "topper": "Topper treated as installed",
+    "pokemon_pools": "Pok\u00e9mon encounters"}
+#: Simon (2026-12-28, "double check we can compare all assets"): options no Standard card carries for its next owner, as they
+#: are in its files already, which a project beside this one still has as settings
+_IN_THE_FILES = ("color_profile", "jukebox", "jukebox_music", "play_times", "coin_door", "final_wizard", "topper",
+                 "pokemon_pools")
+#: what of an option is its owner's alone, and what the row says of it
+_PRIVATE = {"play_times": (("pin",), "The PIN is not shown or merged. Set it on the Service menu tab.")}
+#: every other project setting, and why it has no row: tests/test_project_parts.py fails on one that is in no list
+NOT_COMPARED = {
+    **dict.fromkeys(("extras", "wifi_qr", "room_lights", "mode_boards"), "private: this owner's network and servers"),
+    **dict.fromkeys(("project_on_card", "project_on_card_coop", "project_on_card_battle"),
+                    "the Write's own choice of what goes on the card"),
+    **dict.fromkeys(("transfers", "modes_let_go", "score_colors_written", "card_modes_restored", "replacement_names",
+                     "totan_remake"), "a record PAD keeps for itself"),
+    "image_group_tags": "how the Images tab groups the pictures",
+    "color_locked_switches": "switches that count for nothing while they are locked"}
 #: options that hold sound or clip numbers, which another game version gives to other ones
 _NUMBERED = ("audio_profiles", "own_clips")
 _NUMBER = re.compile(r"^(audio|video|images)/[^/]")
@@ -835,7 +928,8 @@ _FOLDERS = {"coop_play": ("coop",), "battle": ("battle",), "cab_shows": ("cab_re
 def _options():
     """The options that can be compared: those a card carries for its next owner, so nothing private."""
     from .project_bundle import SETTINGS_CARRY
-    return [LAYOUT] + sorted((k for k in SETTINGS_CARRY if k not in (LAYOUT, GAME_MODES, "scene_variants", "score_colors_written")),
+    return [LAYOUT] + sorted((k for k in SETTINGS_CARRY.union(_IN_THE_FILES)
+                              if k not in (LAYOUT, GAME_MODES, "scene_variants", "score_colors_written")),
                              key=lambda k: _option_name(k).lower())
 
 
@@ -844,12 +938,17 @@ def _option_name(key):
         OPTIONS.get(key) or key.replace("_", " ").capitalize()
 
 
-def _value(side, key):
-    """An option without the links to a server, which are this owner's alone."""
+def _own_keys(key):
+    """What of the option *key* is this owner's alone: the links to a server, a PIN."""
     from .project_bundle import CONNECTION_KEYS, CONNECTION_RECORDS
+    return CONNECTION_KEYS if key in CONNECTION_RECORDS else _PRIVATE.get(key, ((),))[0]
+
+
+def _value(side, key):
+    """An option without what is this owner's alone."""
     v = side.side.get(key)
-    if key in CONNECTION_RECORDS and isinstance(v, dict):
-        v = {k: x for k, x in v.items() if k not in CONNECTION_KEYS}
+    if isinstance(v, dict) and _own_keys(key):
+        v = {k: x for k, x in v.items() if k not in _own_keys(key)}
     return None if v in ({}, [], "") else v
 
 
@@ -940,7 +1039,8 @@ def _option_row(pair, part, rows, key, only):
     say = ["Not set in this project" if v is None else _state(v) for v in (x, y)]
     if x is None or y is None:
         d = [_d(_option_name(key), "Only in B" if x is None else "Only in A")]
-    _row(part, rows, "option", key, _option_name(key), say, d, b=True if y is not None else None, no=blocked)
+    _row(part, rows, "option", key, _option_name(key), say, d, b=True if y is not None else None, no=blocked,
+         where=_PRIVATE.get(key, ("", ""))[1])
     return 0
 
 
@@ -973,10 +1073,8 @@ def _merge_options(pair, rows, ctx):
         key = r["key"]
         new = copy.deepcopy(_value(pair.b, key))
         was = ctx.data.get(key)
-        if isinstance(new, dict) and isinstance(was, dict):
-            from .project_bundle import CONNECTION_KEYS, CONNECTION_RECORDS
-            if key in CONNECTION_RECORDS:                # this owner's own server stays
-                new.update({k: v for k, v in was.items() if k in CONNECTION_KEYS})
+        if isinstance(new, dict) and isinstance(was, dict):      # this owner's own server and PIN stay
+            new.update({k: v for k, v in was.items() if k in _own_keys(key)})
         for rel, path in _files_in(pair.b.folder, key).items():
             ctx.place(path, rel)
         ctx.data[key] = ctx.files_of(new)

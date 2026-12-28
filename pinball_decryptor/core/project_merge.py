@@ -218,6 +218,12 @@ class _Pictures:
             return {"color": True, "profile": cp._profile_dict(prof)}
         return {"color": True, "profile": scene_share._profile_raw(self.data, self.sb.layout.key(rel_b))}
 
+    def sharp(self, rel_b):
+        """Whether (B) sharpens its picture with AI (a tick of its Images tab, which counts for a pick)."""
+        pick = self.sb.picks.get(rel_b) or {}
+        return bool(pick.get("path") and not pick.get("stock")
+                    and self.sb.layout.key(rel_b) in (self.data.get("image_sharpen") or ()))
+
     def add(self, rel_a, rel_b):
         """(A)'s picture *rel_a* is to be (B)'s *rel_b*."""
         key = self.sa.layout.key(rel_a)
@@ -232,7 +238,8 @@ class _Pictures:
         keep = bool(pick.get("keep")) if mine else self.sb.size(rel_b) != self.sa.place_size(rel_a)
         if PC._font_of(rel_a):                           # a letter goes into its cell of the font's sheet
             keep = False
-        self.take[key] = dict(self.color(rel_b), file=self.members[src], name=os.path.basename(src), keep=keep)
+        self.take[key] = dict(self.color(rel_b), file=self.members[src], name=os.path.basename(src), keep=keep,
+                              sharpen=self.sharp(rel_b))
         if mine:
             self.take[key]["place_own"] = self.sb.layout.key(rel_b) in self.placed
 
@@ -564,6 +571,7 @@ def _plan_scenes(sa, sb, cards, z, path, pics, fits, meter):
                     continue
             pics.take[rel] = dict(p, **(pics.color(theirs) if theirs else {"color": False, "profile": None}))
             pics.take[rel].setdefault("place_own", "images/" + str(theirs) in pics.placed)
+            pics.take[rel]["sharpen"] = bool(theirs) and pics.sharp(theirs)
         by_id = {rec["id"]: rec for rec in look["nodes"]}
         fresh = [by_id[i] for i in plan["fresh"]]
         for rec, op in zip(fresh, [op for op in plan["ops"] if op["op"] == "add_picture"]):
@@ -788,6 +796,19 @@ def _said(details, left):
                               for d in details))
 
 
+def _sharpen(folder, took):
+    """The Images tab's Sharpen with AI for the pictures *took* as (B) has it."""
+    from . import staged_changes
+    data = staged_changes.load(folder) or {}
+    picks, was = data.get("image") or {}, set(data.get("image_sharpen") or ())
+    now = {r for r in was if r not in took} | {r for r, p in took.items() if p.get("sharpen") and r in picks}
+    if now != was:
+        data["image_sharpen"] = sorted(now)
+        if not now:
+            del data["image_sharpen"]
+        staged_changes.save(folder, data)
+
+
 # ------------------------------------------------------------------ the merge
 def merge(cmp, ids, fits=None, progress=None, cancel=None, themes=None):
     """Bring the rows *ids* of the comparison *cmp* from its (B) into its (A).
@@ -851,6 +872,7 @@ def _merge_looks(cmp, sa, sb, rows, fits, meter, themes):
         _loaded, missing = scene_share.import_extras(sa.folder, path, {
             "pictures": pics.take, "added": added, "lines": {}, "colored": {}, "overlay": None,
             "files_profile": None}, overlay=False, files_profile=False)
+        _sharpen(str(sa.folder), pics.take)
         went = []
         for e in themes_of(cmp, [r["id"] for r in rows]):
             if e["ticked"] or e["n"] in themes:
@@ -878,6 +900,13 @@ def _after(cmp, sb, rows, took, left, missing, meter, into, said):
                 out.append(r)
                 continue
             off = [(a, b, x) for a, b in pairs for x in [PC._apart(new.a, a, new.b, b)] if x is None or x[0]]
+            if not off and r["what"] == "ticks":
+                r = dict(r, ticks=PC.picture_ticks(new.a, r["a"], new.b, r["b"]))
+                if r["ticks"]:
+                    if r["id"] in merged:
+                        still[r["id"]] = ["It is still ticked another way."]
+                    out.append(r)
+                    continue
             if not off:
                 same += len(pairs)
                 continue

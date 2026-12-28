@@ -823,7 +823,7 @@ html.bp-900 .cg-hero, html.bp-700 .cg-hero, html.bp-700 .cg-form { grid-template
 .sxc-title { gap: 10px; min-height: 30px; }
 .sxc-detail > .sxc-wipe { flex: 1 0 auto; display: flex; flex-direction: column; gap: 8px; }
 .sxc-shot { position: relative; }
-.sxc-one { flex: 1 1 200px; min-height: 200px; max-height: 460px; height: auto; }
+.sxc-one { flex: 1 1 160px; min-height: 160px; max-height: 460px; height: auto; }
 .sxc-hold { flex: 1 1 160px; min-height: 160px; max-height: 260px; display: flex; flex-direction: column; }
 .sxc-hold > .sxc-one { min-height: 0; }
 .sxc-lay { position: absolute; inset: 0; background: var(--panel-2); }

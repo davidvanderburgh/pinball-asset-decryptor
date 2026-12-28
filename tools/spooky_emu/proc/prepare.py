@@ -89,6 +89,7 @@ def same_tree(new, out):
     def files(top):
         return {os.path.relpath(os.path.join(d, n), top) for d, _dirs, names in os.walk(top) for n in names}
     fresh = files(new)
+    filecmp.clear_cache()                 # it takes a file written again in the same tick for the one it read before
     if fresh != files(out) - {"src", "src_key", "title", "used"}:
         return False
     return not any(filecmp.cmpfiles(new, out, fresh, shallow=False)[1:])

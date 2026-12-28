@@ -637,12 +637,19 @@ _pad_as_root() {
     local w
     w=$(command -v wsl.exe 2>/dev/null || echo /mnt/c/Windows/System32/wsl.exe)
     [ -x "$w" ] || return 1
+    # wsl.exe is a Windows program, and the handler that starts those can be
+    # the very thing that is missing (PAD-2636). WSL's /init is what that
+    # handler runs, so call it the way the kernel would.
+    if ! pad_interop_on && [ -x /init ]; then
+        timeout 120 /init "$w" "$w" -d "$WSL_DISTRO_NAME" -u root --cd / -e "$@" < /dev/null
+        return
+    fi
     timeout 120 "$w" -d "$WSL_DISTRO_NAME" -u root --cd / -e "$@" < /dev/null
 }
 
 pad_runtime_own_arm() {
     local out
-    PAD_ARM_REGISTERED=0 PAD_ARM_BOOT=0
+    PAD_ARM_REGISTERED=0 PAD_ARM_BOOT=0 PAD_INTEROP_REGISTERED=0
     _pad_in_runtime || return 0
     bash "$RIG/runtimearm.sh" --check && return 0
     out=$(_pad_as_root bash "$RIG/runtimearm.sh" 2>&1 | tr -d '\r')
@@ -657,6 +664,13 @@ pad_runtime_own_arm() {
         *"wslconf: updated"*)
             PAD_ARM_BOOT=1
             echo "[guest] PAD-Runtime now registers that handler itself every time WSL starts." >&2 ;;
+    esac
+    case "$out" in
+        *"interop: restored"*)
+            PAD_INTEROP_REGISTERED=1
+            echo "[guest] WSL had lost the ability to start Windows programs (sound and the playfield need it), so PAD put it back." >&2 ;;
+        *"interop: failed"*)
+            echo "[guest] WSL cannot start Windows programs, and PAD could not put that back." >&2 ;;
     esac
     [ -n "$out" ] || echo "[guest] PAD-Runtime could not reach root to register the 32-bit ARM handler." >&2
     return 0

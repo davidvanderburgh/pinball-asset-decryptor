@@ -258,6 +258,11 @@ PYEOF
 # On by default for a window run (the Emulate tab's), off for a headless one
 # unless asked; PAD_S3_PIVOT=0 turns it off.
 . "$S/../spike2_emu/padpath.sh" 2>/dev/null
+# The sound player and the playfield window are Windows programs: put WSL's
+# handler for those back when another distro's boot dropped it (PAD-2636).
+if pad_is_wsl && [ -f "${PAD_RUNTIME_MANIFEST:-/etc/pad-runtime.json}" ] && ! pad_interop_on; then
+    bash "$S/../spike2_emu/runtimearm.sh" --interop 2>&1 | sed 's/^/[s3run] /'
+fi
 CRIU=${CRIU:-$(pad_criu 2>/dev/null)}
 SAVES=0
 if [ -n "$RESTORE" ]; then

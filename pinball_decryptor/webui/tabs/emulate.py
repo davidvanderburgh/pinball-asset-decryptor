@@ -246,7 +246,8 @@ _CONVERT_EXPLAIN = (
 
 def runtime_arm_lines(facts):
     """The log lines for what PAD-Runtime's setup check just put right
-    (PAD-2227): setupcheck.sh's ``armreg`` and ``armboot`` keys."""
+    (PAD-2227, PAD-2636): setupcheck.sh's ``armreg``, ``armboot`` and
+    ``interopreg`` keys."""
     facts = facts or {}
     lines = []
     if facts.get("armreg") == "1":
@@ -255,6 +256,10 @@ def runtime_arm_lines(facts):
     if facts.get("armboot") == "1":
         lines.append("[emulate] PAD-Runtime now registers that handler itself "
                      "every time WSL starts.")
+    if facts.get("interopreg") == "1":
+        lines.append("[emulate] WSL had lost the ability to start Windows "
+                     "programs, which sound and the playfield window need, "
+                     "so PAD put it back.")
     return lines
 
 

@@ -23578,6 +23578,13 @@ _ENCODER_KEY_CARRIED = {
             "spike2/emulator.py": "8d4cf8e6c268492ed015dd940fc7672cb21a2595",
             "spike2/lanes.py": None},
          "mine": "fea358303fa1038d8faaf8af3b7e42ed"},
+    # PAD-2649: this release to v2.172.1, 3.12 then 3.14.  PAD-2597 moved two steps
+    # of _chain_encode_appended into functions of their own, which Try it calls too:
+    # the same calls, the same bytes.  v2.173.0 to v2.180.0 carried nothing.
+    "49fe44b8a94466055babf54787225e1d6a2f0520":
+        {"mine": "a3b924d8777b77b6bdab2e63c3a29808"},
+    "ab201b692b3b9b5a805b88dd9f8204f581b629d9":
+        {"mine": "b9673f00c611bb1e93f0fd9ed2f24f7d"},
 }
 
 #: ``{sha1 of the chain key's code part: the code part of the key an earlier
@@ -23693,6 +23700,11 @@ _CHAIN_KEY_CARRIED = {
             "spike2/category.py": "5b1eb1dbbb3558a88af7121e268cf64d0fdc07e1",
             "spike2/emulator.py": "140b4a825f5eb265c166dec9b3dbfda39c5ee913",
             "spike2/lanes.py": None}},
+    # PAD-2649: this release to v2.172.1 (see _ENCODER_KEY_CARRIED), 3.12 then 3.14
+    "ca5c085253f109ac49f4fd2c5aeec9010c5c0ad0":
+        {"me": "e5ca420183b4aeded0258560a3941b23"},
+    "16f12f1ef2c2e3b5dbe1fc4324156db31f4b4346":
+        {"me": "2e61ce281f146f22ea75c401e79227c5"},
 }
 
 

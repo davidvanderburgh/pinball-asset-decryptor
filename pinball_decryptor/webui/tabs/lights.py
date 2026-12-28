@@ -49,18 +49,13 @@ LAYOUT_V = 2
 STOCK_V = 3                                             # 3: Fallout's are read too (PAD-2643)
 
 
-#: PAD-2637: how long each file added to a song is, by its path, size and time (an MP3 takes a moment to ask)
-_secs_of = {}
-
-
 def _file_seconds(path):
+    """How long the owner's file is, in any format the Audio tab takes (``detect_audio_info`` reads WAV and OGG only;
+    an MP3, FLAC or M4A is asked of ffprobe, which keeps its answers). 0.0: not known."""
     from ...core import audio as _A
     try:
-        key = (path, os.path.getsize(path), int(os.path.getmtime(path)))
-        if key not in _secs_of:
-            got = _A.detect_audio_info(path)
-            _secs_of[key] = got.duration if got is not None else 0.0
-        return _secs_of[key]
+        got = _A.detect_audio_info(path)
+        return (got.duration if got is not None else 0.0) or _A.probe_duration(path)
     except Exception:                                   # noqa: BLE001 - a file that is gone or cannot be read
         return 0.0
 
@@ -78,19 +73,26 @@ def _added_name(ver, names):
     return ", ".join(out)
 
 
-def _added_songs(audio, files, names):
+def _added_songs(audio, files, names, listed=()):
     """PAD-2637: the songs the owner added to the game's (*files*: cab_shows.song_files), each a row of its own like
-    :func:`_songs`'s, ``ver`` saying which file of its slot it is."""
+    :func:`_songs`'s, ``ver`` saying which file of its slot it is. *listed*: the slots :func:`_songs` lists - a file
+    added to one of those is offered however short it is, or when its length cannot be read."""
+    from concurrent.futures import ThreadPoolExecutor
     from ...plugins.stern import sound_modes as SM
     rels = {SM.slot_key(s.rel_path): s.rel_path for s in list(getattr(audio, "_slots", ()) or ())} if files else {}
     out = []
+    paths = sorted({p for slot, by in files.items() if slot in rels for p in by.values() if os.path.isfile(p)})
+    with ThreadPoolExecutor(max_workers=4) as pool:     # an MP3's length is a process of its own: a few at once
+        lengths = dict(zip(paths, pool.map(_file_seconds, paths)))
     for slot, by in files.items():
         if slot not in rels:
             continue
         name = os.path.splitext(os.path.basename(rels[slot]))[0]
         for ver, path in by.items():
-            secs = _file_seconds(path) if os.path.isfile(path) else 0.0
-            if secs < SONG_MIN_SECONDS:
+            if path not in lengths:                     # the file is gone
+                continue
+            secs = lengths[path]
+            if secs < SONG_MIN_SECONDS and slot not in listed:
                 continue
             base = os.path.basename(path)
             stem, what = os.path.splitext(base)[0], _added_name(ver, names)
@@ -143,11 +145,7 @@ def _songs(audio, keep=(), seen=None, banks=False):
                 secs = 0.0
         own = secs
         if repl and os.path.isfile(repl):
-            try:
-                info = _A.detect_audio_info(repl)
-                secs = info.duration if info is not None else secs
-            except Exception:                           # noqa: BLE001 - its own length unknown: the slot's
-                pass
+            secs = _file_seconds(repl) or secs          # its own length unknown: the slot's
             path = repl
         if max(secs, own) < SONG_MIN_SECONDS and slot not in keep:
             continue
@@ -188,7 +186,9 @@ def _plain_songs(audio):
         if secs < SONG_MIN_SECONDS:
             continue
         repl = assign.get(s.rel_path)
-        path = repl if repl and os.path.isfile(repl) else s.abs_path
+        path = s.abs_path
+        if repl and os.path.isfile(repl):
+            path, secs = repl, _file_seconds(repl) or secs
         out.append({"slot": 0, "rel": s.rel_path, "name": os.path.splitext(os.path.basename(s.rel_path))[0],
                     "seconds": round(secs, 3), "path": path, "replaced": bool(repl),
                     "file": os.path.basename(repl) if repl else ""})
@@ -448,7 +448,7 @@ class LightsTab(TabService):
             try:
                 songs = _songs(audio, keep, seen, banks=True)     # PAD-1414: Spike 2 cards' too
                 files, names = _project_files(project)
-                songs = _with_added(songs, _added_songs(audio, files, names))
+                songs = _with_added(songs, _added_songs(audio, files, names, {x["slot"] for x in songs}))
             except Exception:                           # noqa: BLE001 - a scan replaced under it: the next one's
                 return
             # PAD-1068: why a game's show has no song here, said on the page (not a bare "not one of its songs")
@@ -960,7 +960,7 @@ class LightsTab(TabService):
 
         def work():
             try:
-                p = peaks(_wav_for(song["path"]) if song.get("ver") else song["path"])
+                p = peaks(_wav_for(song["path"]))
             except Exception:                           # noqa: BLE001 - a file that cannot be read has no waveform
                 p = []
             self.ctx.loop.post(lambda: self._peaks_done(key, song["path"], p))

@@ -5,6 +5,8 @@ import re
 import subprocess
 import types
 
+import pytest
+
 from pinball_decryptor.core import staged_changes as SC
 from pinball_decryptor.plugins.stern import cab_shows as CS
 from pinball_decryptor.plugins.stern import cab_words as CW
@@ -109,6 +111,37 @@ def test_the_song_list_has_the_added_songs_under_the_song_they_join(tmp_path):
     assert [r["id"] for r in both] == ["10", "10|2", "10|t2", "12", "-65537"]
     assert L._added_name("m2t3", []) == "Custom A, file 3 in turn"
     assert [L._song_id(s) for s in (_show("x"), _show("x", ver="2"), {"slot": None})] == ["10", "10|2", ""]
+
+
+@pytest.mark.parametrize("ext", ["mp3", "flac", "m4a", "ogg"])
+def test_an_added_song_is_listed_whatever_its_format(tmp_path, ext):
+    """silentcorp_co: songs added to music modes were not in the list. Only a WAV's or OGG's length was read, so an
+    MP3 counted as 0 seconds long and was left out as too short."""
+    from pinball_decryptor.core import audio as A
+    if not A.find_ffmpeg():
+        pytest.skip("no ffmpeg")
+    wav, song = str(tmp_path / "a.wav"), str(tmp_path / ("New Vegas." + ext))
+    _wav(wav, L.SONG_MIN_SECONDS + 4)
+    subprocess.run([A.find_ffmpeg(), "-y", "-v", "error", "-i", wav, song], check=True)
+    info = types.SimpleNamespace(duration=30.0)
+    slot = types.SimpleNamespace(rel_path=REL, abs_path=wav, duration=30.0, info=info)
+    audio = types.SimpleNamespace(_slots=[slot], _assign={})
+    rows = L._added_songs(audio, {10: {"2": song}}, ["", "Mode A"])
+    assert [r["id"] for r in rows] == ["10|2"] and abs(rows[0]["seconds"] - 24) < 0.5
+    audio._assign = {REL: song}                         # the song's own replacement: its length too, not the game's
+    assert abs(L._songs(audio)[0]["seconds"] - 24) < 0.5
+    assert abs(L._plain_songs(audio)[0]["seconds"] - 24) < 0.5
+    assert L.peaks(L._wav_for(song))
+
+
+def test_a_file_added_to_a_listed_song_is_never_left_out_for_its_length(tmp_path):
+    short, odd = str(tmp_path / "short.wav"), str(tmp_path / "odd.mp3")
+    _wav(short, 1.0)
+    open(odd, "wb").write(b"not a song")
+    audio = types.SimpleNamespace(_slots=[types.SimpleNamespace(rel_path=REL)])
+    files = {10: {"2": short, "3": odd, "4": str(tmp_path / "gone.mp3")}}
+    assert L._added_songs(audio, files, []) == []
+    assert [r["ver"] for r in L._added_songs(audio, files, [], {10})] == ["2", "3"]
 
 
 def _wav(path, secs):

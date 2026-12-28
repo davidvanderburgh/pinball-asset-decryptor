@@ -67,6 +67,7 @@ class FakeData extends Node:
 	var classic_scores := {"grand_champ": {"inits": "TOP", "score": 5000}, "high_score1": {"inits": "TWO", "score": 100}}
 class FakeEntry extends Node:
 	var initials := ""
+var here := "."
 var _Game := FakeGame.new()
 var _Ev := FakeEv.new()
 var _Hw := FakeHw.new()

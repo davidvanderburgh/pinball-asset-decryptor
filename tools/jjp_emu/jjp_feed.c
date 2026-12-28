@@ -310,6 +310,8 @@ static size_t feed_live_json(char *o, size_t cap, const char *event, unsigned se
 }
 
 #include "pad_names.h"                  /* PAD-2467: the players' names */
+static int chat_wanted(void);            /* PAD-2580: pad_chat.h, below */
+static void chat_answer(const char *resp, unsigned len);
 
 /* ---- the queue ---------------------------------------------------------------------------------------------- */
 static void feed_push_to(int board, const char *body, int report, unsigned number)
@@ -411,7 +413,10 @@ static int feed_post(int board, const char *body, long timeout_ms, char *answer,
         char hex[65];
         mb_sign((unsigned)board - 1, body, blen, hex);
         snprintf(sign, sizeof sign, "X-PAD-Sign: %s\r\n", hex);
-    } else if (answer) snprintf(sign, sizeof sign, "X-PAD-Names: %s\r\n", names.ask);
+    } else if (answer) {
+        if (names.ask) snprintf(sign, sizeof sign, "X-PAD-Names: %s\r\n", names.ask);
+        if (chat_wanted()) strcat(sign, "X-PAD-Chat: 1\r\n");     /* PAD-2580 */
+    }
     m += snprintf(req + m, sizeof req - (size_t)m, "User-Agent: PAD-score-feed\r\n%sContent-Type: application/json\r\n"
                   "Content-Length: %zu\r\nConnection: close\r\n\r\n%s", sign, blen, body);
     if (m <= 0 || (size_t)m >= sizeof req) { *why = "the report did not fit"; return 0; }
@@ -499,8 +504,11 @@ static void *feed_thread(void *arg)
                 names_no_answer(start);
                 continue;
             }
-            int st = feed_post(0, it.body, FEED_LIVE_MS, names.ask ? answer : NULL, &alen, &why);
-            if (st >= 200 && st <= 299) names_answer(answer, (unsigned)alen, st, start);
+            int st = feed_post(0, it.body, FEED_LIVE_MS, names.ask || chat_wanted() ? answer : NULL, &alen, &why);
+            if (st >= 200 && st <= 299) {
+                names_answer(answer, (unsigned)alen, st, start);
+                if (st == 200) chat_answer(answer, (unsigned)alen);     /* PAD-2580 */
+            }
             else names_no_answer(start);
             if (st < 200 || st > 299) {
                 feed.live_hold_until = now_ms() + FEED_LIVE_HOLD;
@@ -833,3 +841,5 @@ static long long feed_online_count(const char *name)
     return v;
 }
 static int feed_online(void) { return feed.armed && *feed.campaign; }
+
+#include "pad_chat.h"                   /* PAD-2580: the vote in the streamer's Twitch chat */

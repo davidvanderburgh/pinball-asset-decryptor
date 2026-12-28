@@ -6084,6 +6084,7 @@ func _feed_join() -> void:
 	_Ev.game_ended.connect(_feed_game_end)
 	if feed_live:
 		_nm_join()      # PAD-2467
+		_chat_join()    # PAD-2580
 	plog("score feed: armed - each game's scores to %s%s" % [feed_url, " (and the live events)" if feed_live else ""])
 	if feed_campaign != "":
 		plog('score feed: online co-op - campaign "%s", team "%s", machine "%s"%s' % [feed_campaign, feed_team,
@@ -6263,6 +6264,8 @@ func _feed_tick() -> void:
 	var heads := PackedStringArray(["Content-Type: application/json", "User-Agent: PAD-score-feed"])
 	if feed_item[0] == "live":
 		heads.append("X-PAD-Names: 1")      # PAD-2467: the answer may carry the players' names
+		if chat != null:
+			heads.append("X-PAD-Chat: 1")      # PAD-2580: ... and that chat's votes are on
 	var err := feed_http.request(feed_url, heads, HTTPClient.METHOD_POST, feed_item[2])
 	if err == OK:
 		feed_busy = true
@@ -6283,6 +6286,8 @@ func _feed_done(result: int, code: int, _headers, body) -> void:
 			feed_hold_until = Time.get_ticks_msec() + 5000
 			plog("score feed: a live event not taken - %s (the next ones wait 5 s)" % why)
 		nm_answered(it[1], ok, code, body)      # PAD-2467
+		if chat != null and ok:
+			chat.live_answer(code, body)      # PAD-2580
 		return
 	it[3] += 1
 	if ok:
@@ -6295,6 +6300,23 @@ func _feed_done(result: int, code: int, _headers, body) -> void:
 	else:
 		plog("score feed: game %d not taken on try %d of %d - %s" % [it[1], it[3], FEED_TRIES, why])
 		feed_retry_at = Time.get_ticks_msec() + 10000
+
+
+# PAD-2580: chat's vote (pad_chat.gd, staged with a scorefeed.cfg); it ticks by itself
+var chat = null
+
+
+func _chat_join() -> void:
+	var src := here.path_join("pad_chat.gd")
+	if not FileAccess.file_exists(src):
+		return
+	var s = load(src)
+	if s == null or not s.can_instantiate():
+		plog("chat: pad_chat.gd did not load - no votes")
+		return
+	chat = s.new()
+	add_child(chat)
+	chat.setup(self)
 
 
 # ------------------------------------------------------------------ PAD-2467: the players' names

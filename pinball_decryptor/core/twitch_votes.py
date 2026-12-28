@@ -6,7 +6,8 @@ Three parts, none of which knows the others:
   (a ``justinfan`` guest). With a sign-in (core/twitch_account.py) the same connection can also post.
 * :class:`Ballot` counts one vote: one vote for each viewer, their last one.
 * :class:`Rounds` decides when a vote opens, with which choices, and what the machine is told. The machine's mode
-  runtime (tools/spike2_emu/modes/sdk/pad_mode_runtime.c, "PAD-2555") asks about once a second during a game:
+  runtime (Stern's tools/spike2_emu/modes/sdk/pad_mode_runtime.c, "PAD-2555"; the other makers' tools/jjp_emu/pad_chat.h,
+  tools/cgc_emu/cgc_chat.h and tools/spooky_emu/modes, PAD-2580) asks about once a second during a game:
 
   ``POST /chat``  ``{"game", "player", "ball", "in_play", "busy", "can": [["mode 0", "NAME"], ...]?, "done": {"id", "ok",
   "why"}?}``. ``can`` is what this machine can do, sent when it was asked for with ``"want": 1``. ``"zero": 1``
@@ -58,12 +59,25 @@ log = logging.getLogger(__name__)
 
 
 def offered(mfr):
-    """Whether *mfr*'s machines can take a vote: Stern's Spike 2 and Spike 3, whose mode runtime asks for it and draws it."""
-    # parity: the vote is drawn and carried out by Stern's own mode runtime, which no other maker's game loads
-    if getattr(mfr, "key", "") != "stern" or not ssh_card.offered(mfr):
-        return False
-    # parity: Spike 1's games load no mode runtime, so nothing there could ask for a vote or draw it
-    return getattr(mfr, "_era", "spike2") in ("spike2", "spike3")
+    """Whether *mfr*'s machines can take a vote (PAD-2580: every maker whose runtime sends the Score feed over the
+    network). It asks where the scores go, so it needs a way back: the makers with remote access are those."""
+    # parity: Spike 1's kernel has no networking. Its scores leave once, when the game ends, over a serial line opened
+    # write-only (s1_scorefeed.h), so no vote can reach the game. Pedretti's games have no Score feed to ask through.
+    return ssh_card.offered(mfr)
+
+
+#: what no game of a maker's can do (each runtime offers the rest by what its game has), left out of the page until a
+#: game was played and the machine has said it itself
+# parity: only a game's own runtime can cross the buttons (Stern, and some of Spooky's, AP's and DP's), and a Chicago
+# Gaming remake's ROM has no call that serves a ball or gives an extra ball
+LEFT_OUT = {"jjp": ("handicap flippers",), "pb": ("handicap flippers",), "bof": ("handicap flippers",),
+            "cgc": ("award ball", "award extra", "handicap flippers")}
+
+
+def effects(mfr):
+    """``[(what, name)]``: the awards and handicaps *mfr*'s games may have."""
+    out = LEFT_OUT.get(getattr(mfr, "key", ""), ())
+    return [(do, name) for do, name in EFFECTS.items() if do not in out]
 
 
 def channel_in(text):

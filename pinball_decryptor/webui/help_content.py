@@ -1996,7 +1996,8 @@ HELP_CONTENT = {
             "a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your "
             "modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick "
             "**Let chat vote**. You choose what chat can pick. The machine needs its score feed set to this computer and "
-            "sending during the game. Stern Spike 2 and Spike 3 only.",
+            "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
+            "and Pedretti machines can't take votes.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",

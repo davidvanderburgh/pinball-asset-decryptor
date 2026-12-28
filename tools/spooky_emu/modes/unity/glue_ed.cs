@@ -402,5 +402,63 @@ public static class Glue {
 
     public static List<string> ScoreTags() { return new List<string>(); }
     public static List<string> ModeTags() { return new List<string>(); }
+    // ---- PAD-2580: what chat's vote needs from the game (PadChat.cs) ----
+    // its multipliers are put aside for the call: it works out a boosted number to show while there are any
+    public static void ChatPoints(long points) {
+        var x = G.muxes;
+        G.muxes = new List<mux>();
+        try {
+            while (points != 0) {
+                int n = (int)Math.Max(-2000000000L, Math.Min(2000000000L, points));
+                G.addScore(n, false);
+                points -= n;
+            }
+        } finally { G.muxes = x; }
+    }
+
+    public static bool ChatExtraOk() {
+        var p = Up();
+        return p != null && !G.tournamentMode && !G.logic.wizardTokenModeActive && p.extra_balls < G.maximumExtraBallCount;
+    }
+    public static bool ChatExtra() {
+        var p = Up();
+        int was = p.extra_balls;
+        p.extra_ball_lit++;                                      // collectExtraBall takes a lit one
+        G.machinemode.collectExtraBall(true);
+        return p.extra_balls > was;
+    }
+
+    // the game's own crossed flippers, Linda's: not while she has them
+    public static bool ChatCross(bool on, bool playing) {
+        if (on && G.ballsavemode.lindaReverseFlippers) return false;
+        if (on) G.autoactions.swapsLeftRightButtons();
+        else {
+            if (G.ballsavemode.lindaReverseFlippers) return true;      // hers now: her time gives them back
+            G.autoactions.disable_flippers();
+            if (!playing) return true;
+            G.autoactions.enable_flippers();
+        }
+        if (G.lowerPF != null && G.lowerPF.lowerPFActive) G.autoactions.enable_lower_flipper();
+        return true;
+    }
+
+    // the most light its lamps may give, down to none and back
+    static float chatBright = -1f;
+    public static void ChatLights() { }
+    public static bool ChatLightsOk() { return warden.maxBrightness > 0f; }
+    public static MethodInfo ChatSend() { return QuietSend(); }
+    public static void ChatPass(byte[] cmd) { warden.warden_send(cmd); }
+    public static byte[] ChatBlack(byte lamp, bool over) { return null; }       // the brightness does it
+    public static bool ChatDark(bool on) {
+        if (on) {
+            if (chatBright >= 0f || warden.maxBrightness <= 0f) return false;
+            chatBright = warden.maxBrightness;
+            warden.changeMaxBrightness(-chatBright);
+        } else if (chatBright >= 0f) {
+            warden.changeMaxBrightness(chatBright - warden.maxBrightness);
+            chatBright = -1f;
+        }
+        return true;
+    }
 }
 }

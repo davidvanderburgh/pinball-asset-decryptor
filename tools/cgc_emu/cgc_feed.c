@@ -414,6 +414,8 @@ static void room_arm(void)
     jl_arm(r.balls >= 0 ? room_balls_get : NULL, r.tilts >= 0);
 }
 
+#include "cgc_chat.h"
+
 static void *watch(void *arg)
 {
     struct seen g, was;
@@ -427,6 +429,7 @@ static void *watch(void *arg)
     pthread_detach(th);
     feed.armed = 1;
     memset(&was, 0, sizeof was);
+    cv_on();
     for (;; usleep((POLL_MS - 2) * 1000)) {
         if (!steady(&g)) continue;
         now = now_ms();
@@ -441,6 +444,7 @@ static void *watch(void *arg)
             lg("game: %s, %d player(s), player %d up, ball %d of %d - %lld %lld %lld %lld", g.in_game ? "on" : "off",
                g.players, g.up, g.ball, g.balls, g.score[1], g.score[2], g.score[3], g.score[4]);
         was = g;
+        cv_step(&g, live);
         if (!live) {
             if (!sane(&g)) { on = 0; continue; }
             if (!on) on = now;

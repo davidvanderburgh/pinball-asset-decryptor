@@ -16,7 +16,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SOURCES = ("tools/cgc_emu/cgc_feed.c", "tools/jjp_emu/jjp_feed.c", "tools/jjp_emu/mode_board.h",
            "tools/jjp_emu/pad_names.h", "tools/jjp_emu/jjp_room_lights.h",
-           "tools/spike2_emu/modes/sdk/room_lights.h", "tools/cgc_emu/cgc_names.h")
+           "tools/spike2_emu/modes/sdk/room_lights.h", "tools/cgc_emu/cgc_names.h",
+           "tools/cgc_emu/cgc_chat.h", "tools/jjp_emu/pad_chat.h", "pinball_decryptor/plugins/cgc/padrules_votes.h")
 
 
 def source_hash(root=ROOT):

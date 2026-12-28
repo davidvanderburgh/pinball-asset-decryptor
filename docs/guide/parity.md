@@ -73,7 +73,7 @@ The last row is how much of what could apply each platform has.
 | Player names | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Champion photos | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | League night | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| Twitch chat votes |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
+| Twitch chat votes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Music modes | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Cut a mode's video and sounds from a film | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Place a mode's screen where you want it | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
@@ -185,7 +185,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 90% | 90% | 27% | 74% | 14% | 91% | 91% | 60% | 92% | 14% | 91% | 99% | 100% | 66% | 97% | 14% | 72% | 33% |
+| **Share of what applies** | 91% | 91% | 27% | 75% | 14% | 92% | 92% | 60% | 92% | 14% | 92% | 99% | 100% | 67% | 97% | 14% | 72% | 33% |
 
 Why a cell is · (can't apply there):
 
@@ -214,6 +214,8 @@ Why a cell is · (can't apply there):
 - **Room on the card checked before a build starts** (AP, Pedretti, PB, Spooky): a build there is an update file that can be any size, so there is no card for it to outgrow (PAD-2515).
 - **Flash** (AP, BoF, DP, Pedretti, PB): these games update from a USB stick, so there is no card to flash (PAD-2504).
 - **Direct card access** (Spooky): Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update from a USB stick (PAD-2504).
+- **Twitch chat votes** (Pedretti): their games have no Score feed, and that is what asks PAD for the vote (PAD-2580).
+- **Twitch chat votes** (Spike 1): the machine has no network: its scores leave once, when the game ends, over a USB serial line that only sends, so no vote can reach the game (PAD-2580).
 - **Machine health** (Pedretti): PAD has no remote access to these machines, so nothing can follow a game on one.
 - **Machine health** (Spike 1): the machine has no network, so the app can't follow it.
 - **Machine check** (CGC, Pedretti): PAD's modes there write nothing down about a game, so there are no recorded games to check.

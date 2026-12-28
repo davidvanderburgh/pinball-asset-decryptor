@@ -60,6 +60,7 @@ MODES_RUNTIME = (("padvm_proc.py", "padvm/padvm_proc.py"), ("padmodes_dp.py", "p
                  ("padmix_proc.py", "spooky_emu/modes/proc/padmix_proc.py"),
                  ("padhold_proc.py", "spooky_emu/modes/proc/padhold_proc.py"),
                  ("padlights_proc.py", "spooky_emu/modes/proc/padlights_proc.py"),
+                 ("padchat_proc.py", "spooky_emu/modes/proc/padchat_proc.py"),
                  ("padapiav.py", "spooky_emu/modes/proc/padapiav.py"),
                  ("padcaptions.py", "spooky_emu/modes/proc/padcaptions.py"))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))

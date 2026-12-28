@@ -6307,6 +6307,7 @@ static void install_rules(void)
         }
         lg("\"%s\": start_after%smatches %d game mode(s)", m->name, m->after, hit);
     }
+    if (nmj_on && npm) rules_on = 1;       /* PAD-2580: a mode the chat voted for starts on the tick */
     if (!rules_on) { lg("start rules: switches only; no game hooks used"); return; }
     score_get = (long long (*)(int))sym("_Z22score_get_player_scorei");
     player_up = (int (*)(void))sym("_Z23game_flow_get_player_upv");
@@ -8559,9 +8560,9 @@ static void gx_text(unsigned rgba, float x, float y, float scale, int align, con
     gx.ident_xf(&t); gx_use(&t);
 }
 
-/* PAD-1515: `s` fitted into a box (pixels): as tall as the box, narrower when it would overflow its
- * width, centred in it; in the game's font `f` when there is one, else the built-in font. */
-static void gx_text_box(void *f, unsigned rgba, float bx, float by, float bw, float bh, const char *s)
+/* `s` with its top at y, bh high, smaller when it would be wider than bw; x is its left (align 0), middle (1) or right
+ * (2), as Allegro has it; in the game's font `f` when there is one, else the built-in font. */
+static void gx_text_in(void *f, unsigned rgba, float x, float by, float bw, float bh, int align, const char *s)
 {
     static int (*line_h)(const void *);
     static int (*text_w)(const void *, const char *);
@@ -8576,11 +8577,16 @@ static void gx_text_box(void *f, unsigned rgba, float bx, float by, float bw, fl
     float sc = bh / lh;
     if (tw > 0 && tw * sc > bw) sc = bw / tw;
     ALLEGRO_TRANSFORM t; gx.ident_xf(&t); gx.scale_xf(&t, sc, sc);
-    gx.trans_xf(&t, bx + bw / 2, by + (bh - lh * sc) / 2); gx_use(&t);
+    gx.trans_xf(&t, x, by + (bh - lh * sc) / 2); gx_use(&t);
     ALLEGRO_COLOR black = { 0, 0, 0, 1 };
-    if (font == f) plot_os(f, col(rgba), black, 2, black, 3, 0, 0, 1, s);
-    else gx.draw_text(font, col(rgba), 0, 0, 1, s);
+    if (font == f) plot_os(f, col(rgba), black, 2, black, 3, 0, 0, align, s);
+    else gx.draw_text(font, col(rgba), 0, 0, align, s);
     gx.ident_xf(&t); gx_use(&t);
+}
+/* PAD-1515: the same fitted into a box (pixels), centred in it */
+static void gx_text_box(void *f, unsigned rgba, float bx, float by, float bw, float bh, const char *s)
+{
+    gx_text_in(f, rgba, bx + bw / 2, by, bw, bh, 1, s);
 }
 
 /* The mode panel's box in pixels: panel_at, else the panel word's place (PAD-1515) */
@@ -10327,6 +10333,8 @@ static void ps_attract_install(void)
     hook_add("HookDiagStart_", (void *)hk_diag, "pad diag");
 }
 
+static void jct_install(void), jct_frame(void);  /* PAD-2580: jjp_chat.c */
+static int jct_wants_lamps(void);
 static void cap_frame(void);
 static int cap_on;                               /* PAD-2489: jjp_captions.c */
 void al_flip_display(void)
@@ -10337,7 +10345,7 @@ void al_flip_display(void)
         pthread_mutex_lock(&mu);
         hud_in_flip = 1;                          /* PAD-1987: our own draws are never the game's bar */
         gs_frame();                               /* PAD-1515: a census of the game's own frame, before ours */
-        if (!our_lb && (npm || lsh)) build_lamp_buffer();
+        if (!our_lb && (npm || lsh || jct_wants_lamps())) build_lamp_buffer();
         load_pictures();                          /* on the render thread: bitmaps are GL textures */
         vm_start_loader();                        /* PAD-1674: a video mode's pictures, read into memory */
         per_frame();
@@ -10380,6 +10388,7 @@ void al_flip_display(void)
         }
         if (!gt_open && co_game && co_installed && in_game() && now_ms() < co_banner_until) co_draw_banner();   /* PAD-2137 */
         nmj_frame();                             /* PAD-2467: whose turn it is, by name */
+        jct_frame();                             /* PAD-2580: the vote in the streamer's chat */
         cap_frame();                             /* PAD-2489: a callout's words, over everything */
         pthread_mutex_unlock(&mu);
     } else if (watching) {                       /* PAD-1816: no modes: the game's events only */
@@ -10389,6 +10398,8 @@ void al_flip_display(void)
         if (at_frame()) at_draw();               /* PAD-2136: attract items on a folder of no modes */
         phj_draw();
         nmj_frame();                             /* PAD-2467 */
+        if (!our_lb && jct_wants_lamps()) build_lamp_buffer();
+        jct_frame();                             /* PAD-2580 */
         cap_frame();                             /* PAD-2489 */
         pthread_mutex_unlock(&mu);
     } else if (cap_on) {                         /* PAD-2489: captions need no mode of ours */
@@ -10468,6 +10479,7 @@ static void watch_only(void)
     }
     at_install();                        /* PAD-2136 */
     phj_install();                       /* PAD-2466 */
+    jct_install();                       /* PAD-2580 */
 }
 
 /* ---- install --------------------------------------------------------------- */
@@ -11966,6 +11978,8 @@ static void nmj_frame(void)
     gx_end();
 }
 
+#include "jjp_chat.c"                     /* PAD-2580: the vote in the streamer's Twitch chat */
+
 static void *installer(void *arg)
 {
     (void)arg;
@@ -12137,6 +12151,7 @@ static void *installer(void *arg)
     phj_install();                       /* PAD-2466: after hs_install's tables */
     lg("installed: %d mode(s), %d changed game mode file(s), %d shot switch(es), ball-in-play state %d (now %d)", npm, nst,
        hooked, ingame_state, attract_state);
+    jct_install();                     /* PAD-2580 */
     installed = 1;
     return NULL;
 }

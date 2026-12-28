@@ -318,3 +318,29 @@ def test_unity_panel_goes_on_completion(rt):
 def test_port_report_names_the_unity_screen(rt):
     p = rt.pm.port_report(rt.game)
     assert p["screen"] == "unity_player" and p["display"] == [684, 384] and p["game_class"] == "_ACGame"
+
+
+def test_unity_panel_leaves_no_copy_behind(rt, monkeypatch):
+    """PAD-2580: the player takes a text down at the end of its frame, by the oldest of its name."""
+    up, tcp = [], rt.game.tcpclient
+
+    def remove(name):
+        for t in up:
+            if t[0] == name:
+                t[1] = True                                 # going; still the one found until the frame ends
+                return
+
+    def frame():
+        up[:] = [t for t in up if not t[1]]
+    monkeypatch.setattr(tcp, "remove_text", remove, raising=False)
+    monkeypatch.setattr(tcp, "append_text", lambda name, *a, **k: up.append([name, False]), raising=False)
+    rt.pad_switch(_Sw("inlaneLeft"))
+    frame()
+    assert len(up) == 6
+    rt.pad_switch(_Sw("slingl"))                            # drawn again, and over, in one frame
+    rt.pad_switch(_Sw("slingl"))
+    frame()
+    assert not rt.pad_modes[0]["running"] and up            # the last panel is still up
+    _tick(rt, 0.4)
+    frame()
+    assert up == []

@@ -58,7 +58,7 @@ function VoteNow({ t }) {
   <//>`;
 }
 
-function Picks({ t }) {
+function Picks({ n, t }) {
   const offers = t.offers || [];
   return html`<${Card} cls="net-opt goto-net-twitch-picks" title="What chat can pick" sub=${(t.game || "").replace(/[_-]/g, " ")}>
     <p class="net-does">Each vote offers a few of the ticked ones, picked at random.</p>
@@ -75,7 +75,8 @@ function Picks({ t }) {
     })}
     ${offers.some((o) => o.kind === "mode" || o.kind === "stock") ? null
       : html`<span class="small muted">The modes show up here once a game was played on the machine with the votes on.</span>`}
-    <span class="small muted">A game that chat changed keeps its scores off Insider Connected.</span>
+    ${n.maker === "cgc" ? html`<span class="small muted">Chat can only vote on a card that has at least one of your custom modes.</span>` : null}
+    ${n.maker === "stern" ? html`<span class="small muted">A game that chat changed keeps its scores off Insider Connected.</span>` : null}
   <//>`;
 }
 
@@ -134,6 +135,6 @@ export function TwitchPage({ n, s }) {
       <span class="small muted">A card written by an older PAD has to be written again first.</span>`}
     <//>
     <${VoteNow} t=${t} />
-    <${Picks} t=${t} />
+    <${Picks} n=${n} t=${t} />
     <${SignIn} t=${t} />`;
 }

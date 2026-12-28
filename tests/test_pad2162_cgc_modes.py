@@ -314,7 +314,7 @@ def test_the_host_writes_lamps_where_the_game_reads_them():
     """wms_lamp_get(n) reads emuio[n / 10] bit n % 10 - 1; the coils sit at emuio[9 + (n - 1) / 8]."""
     with open(os.path.join(ROOT, "pinball_decryptor", "plugins", "cgc", "padrules_cgc.c"), encoding="utf-8") as f:
         src = f.read()
-    assert "cgr_bit(n / 10, n % 10 - 1, cgr_lamp_own[n])" in src
+    assert "cgr_bit(n / 10, n % 10 - 1, !pad_votes.dark && cgr_lamp_own[n])" in src
     assert "cgr_bit(9 + ((n - 1) >> 3), (n - 1) & 7, 1)" in src
 
 

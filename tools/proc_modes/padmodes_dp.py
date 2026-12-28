@@ -11,7 +11,7 @@ game's two processes; padvm_proc.py calls install() here when this file is besid
 the Multi-boot update's pad/vm (tools/dp_emu/mkdpmulti.py --modes), on the rig $DP_RIG/vm (run_game.sh PADMODES_DIR):
 
     pad/padvm_py.so
-    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padcode_proc.py  padmix_proc.py  padhold_proc.py  padlights_proc.py  padcaptions.py  padapiav.py
+    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padcode_proc.py  padmix_proc.py  padhold_proc.py  padlights_proc.py  padchat_proc.py  padcaptions.py  padapiav.py
     pad/vm/modes/title.cfg  pad/vm/modes/*.mode  (and the modes' own sound and picture files)
 
   THE RULES' PROCESS (MainProcess): at the game's first tick (dp.main.Main.tick) the mode files are read and
@@ -943,6 +943,7 @@ def make_runtime(game, modes, title, port=""):
 
         def mode_stopped(self, status=None):
             self.pad_stop_all("the game's modes were cleared (%s)" % (status,))
+            self.pad_vote("game_end")               # PAD-2580
 
         def pad_show_play(self, play):
             self.layer = play.layer if play is not None else None
@@ -968,6 +969,9 @@ def make_runtime(game, modes, title, port=""):
 
         def pad_boxes(self, boxes):
             return dp_over(self, boxes)
+
+        def pad_vote_layer(self):
+            return None                             # PAD-2580: DpGlass has the layer over the display
 
         def dp_layer(self):
             """What of ours is on the display now (PAD-2492: pictures and clips too), or None.  The same layers are the
@@ -1090,8 +1094,135 @@ def _join(main):
     main.modes.add(rt)
     log("PadModes joined %s: %d custom mode(s); PadRuntime (dp.mode.Mode, priority %d) beside %d game modes" % (
         type(main).__name__, len(modes), getattr(rt, "priority", PRIORITY), len(main.modes) - 1))
+    try:
+        ops, glass = _chat_kinds(pm.CHAT)
+        pm.join_chat(rt, g, fd, ops, glass)         # PAD-2580: the vote in a streamer's chat
+    except Exception:
+        log("chat: off: %s" % traceback.format_exc())
     if port:
         rt.write_port()
+
+
+# ============================================================================ the chat's vote (PAD-2580)
+def _mode_of(module, name):
+    """The one instance of a mode of the game's, None before the game has made it."""
+    return getattr(getattr(sys.modules.get(module), name, None), "instance", None)
+
+
+def _chat_kinds(CH):
+    """padchat_proc's Ops and Glass over dp: the game's own calls for each effect, and the panel over its display."""
+
+    class DpFlips(CH.Flips):
+        CALLS = ("enable_flippers", "update_flippers")      # the upper flipper's mode calls the second by itself
+
+        def host(self):
+            return self.game.main
+
+        def theirs(self):
+            """The game's own flipper modes (reversed, crossed, one button for both) are on."""
+            return bool(getattr(_mode_of("game.modes.special_flippers", "SpecialFlippers"), "is_active", False))
+
+        def up(self):
+            return bool(getattr(self.game.main, "flippers_enabled", False)) and self.last is not None
+
+    class DpOps(CH.Ops):
+        def __init__(self, *a):
+            CH.Ops.__init__(self, *a)
+            self.flips = DpFlips(self, self.game, self.log)
+
+        def spare(self):
+            n = getattr(DpTrough._t(), "num_balls", None)
+            try:
+                return int(n() if callable(n) else n)
+            except Exception:
+                return -1
+
+        def extra_way(self):
+            """Main.extra_ball gives points in its place once this ball or this game has had all it may."""
+            p, eb = self.game.current_player(), _mode_of("game.modes.extraball", "ExtraBall")
+            if p is None or eb is None or not hasattr(self.game.main, "extra_ball"):
+                return None
+            if not (p.game_extraballs < eb.max_eb_total and p.extra_balls < eb.max_eb_per_ball):
+                return None
+
+            def go():
+                self.game.main.extra_ball()
+                eb.update_lamps()
+            return go
+
+    class DpGlass(CH.Glass):
+        """The panel at the size of the game's own screen, over its dots (a mode's ``fullres_layer``), in the letters of
+        its display's fonts: the game has no others."""
+
+        def __init__(self, *a):
+            CH.Glass.__init__(self, *a)
+            self.words, self.lines = None, {}
+
+        def scale(self):
+            """This screen is wide and low: at its height's share the thin letters would be too small to read."""
+            return 1.3 * CH.Glass.scale(self)
+
+        def draw(self, view, now):
+            import dp
+            import pygame
+            if self.rt.pad_video is not None:               # it has that layer
+                self.layer = None
+                return
+            if view is None:
+                if self.layer is not None and self.rt.fullres_layer is self.layer:
+                    self.rt.fullres_layer = None
+                self.layer = None
+                return
+            if self.size is None:
+                self.size = tuple(int(x) for x in dp.Display.instance.get_scaled_size())
+                self.words = DpWords(self.rt)
+                self.log("chat: the panel is drawn at %dx%d" % self.size)
+            k = self.k = self.scale()
+            self.a = view.a
+            # the game dies on a screen with no alpha channel
+            self.frame = pygame.Surface((int(CH.PW * k), int(CH.PMOST * k)), pygame.SRCALPHA, 32)
+            view.canvas = self
+            CH.rows_of(view, now)
+            if self.layer is None:
+                self.layer = dp.FrameLayer(False, self.frame)
+            else:
+                self.layer.frame = self.frame
+            self.layer.set_target_position(int(self.size[0] - (CH.DESIGN[0] - CH.PX) * k + (1 - view.a) * CH.PSLIDE * k),
+                                           int(CH.PY * k))
+            self.rt.fullres_layer = self.layer
+
+        def rect(self, x, y, w, h, c, alpha):
+            k = self.k
+            self.frame.fill(CH.rgb(c) + (int(255 * alpha),), [int(x * k), int(y * k), max(1, int(w * k)), max(1, int(h * k))])
+
+        def line(self, s, high, most):
+            """*s* in white, its capitals *high* dots tall, or less when it would pass *most*."""
+            import pygame
+            if (s, high, most) not in self.lines:
+                if len(self.lines) > 200:
+                    self.lines.clear()
+                g, tall = self.words.glyphs(3)
+                s2 = self.words.plain(s)
+                out = pygame.Surface((max(1, self.words.wide(s, 3)), tall), pygame.SRCALPHA, 32)
+                at = 0
+                for ch in s2:
+                    if ch in g:
+                        out.blit(g[ch], (at, 0))
+                        at += g[ch].get_width() + 1
+                r = min(high / float(self.words.FONTS[3][1]), most / float(out.get_width()))
+                self.lines[(s, high, most)] = pygame.transform.smoothscale(
+                    out, (max(1, int(out.get_width() * r)), max(1, int(tall * r))))
+            return self.lines[(s, high, most)]
+
+        def text(self, s, x, cy, size, c, most, side):
+            import pygame
+            k = self.k
+            t = self.line(CH.text_of(s, 40), size * 0.72 * k, most * k).copy()
+            t.fill(CH.rgb(c) + (int(255 * self.a),), None, pygame.BLEND_RGBA_MULT)
+            w = t.get_width()
+            self.frame.blit(t, (int(x * k - (0 if side == "left" else w if side == "right" else w / 2)),
+                                int(cy * k - t.get_height() / 2)))
+    return DpOps, DpGlass
 
 
 # ============================================================================ the input trace and its replay (PAD-2376)

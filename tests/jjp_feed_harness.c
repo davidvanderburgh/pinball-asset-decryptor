@@ -7,6 +7,7 @@
  *   | sleep <ms> | noattract (before anything: the title has no attract list, so the state says it) | state <n>
  *   | inplay <0|1> | result <player> <points> <won> <ms> <mode> (PAD-2293: a mode ended) | nocount <the same>
  *   | names <1|plain> (before anything, PAD-2467: this host shows and speaks the names; what it would is on stdout)
+ *   | chat (PAD-2580, after the first step that is not a setting: this host can take a vote; what it does is on stdout)
  * At its end it waits till every report and event was sent (or 40 s).  Log lines go to stderr. */
 #define _GNU_SOURCE
 #include <pthread.h>
@@ -102,6 +103,38 @@ static void *frames(void *x)
     return x;
 }
 
+/* PAD-2580: a host of pad_chat.h: one mode of its own, points and its lights; the first try is always too early */
+static int g_tried;
+static void c_can(void)
+{
+    chat_can("mode 0", "GOLD RUSH");
+    chat_can("award points", "");
+    chat_can("handicap lights", "");
+}
+static int c_act(const char *act, const char **why)
+{
+    if (!g_tried++) { *why = "too early"; return 0; }
+    printf("DID %s\n", act); fflush(stdout);
+    return 1;
+}
+static int c_dark(int out) { printf("DARK %d\n", out); fflush(stdout); return 1; }
+static void *chat_steps(void *x)
+{
+    for (;;) {
+        int in = g_state == 5;
+        chat_step(in, (unsigned)g_up, 1, g_score[g_up], g_busy);
+        struct chat_view w;
+        chat_look(&w);
+        static char was[8];
+        if (w.up && strcmp(was, w.s.state)) {
+            snprintf(was, sizeof was, "%s", w.s.state);
+            printf("SHOWS %s %u\n", was, w.s.n); fflush(stdout);
+        }
+        usleep(20000);
+    }
+    return x;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3) return 2;
@@ -126,6 +159,13 @@ int main(int argc, char **argv)
         }
         if (!strcmp(w, "busy")) { g_busy = (int)a; continue; }
         if (!installed) { feed_install(argv[1]); installed = 1; if (!feed.armed) return 3; }
+        if (!strcmp(w, "chat")) {
+            pthread_t t;
+            chat_host.can = c_can; chat_host.act = c_act; chat_host.dark = c_dark;
+            printf("ON %d\n", chat_on()); fflush(stdout);
+            pthread_create(&t, NULL, chat_steps, NULL);
+            continue;
+        }
         if (!strcmp(w, "start")) { memset(g_score, 0, sizeof g_score); g_up = 1; g_players = 1; g_state = 5; run("HookGameStart_"); }
         else if (!strcmp(w, "players")) g_players = (int)a;
         else if (!strcmp(w, "ball")) { g_up = (int)a; g_inplay = 1; g_state = 5; run("HookBallStart_"); }

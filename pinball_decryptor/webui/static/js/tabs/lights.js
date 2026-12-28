@@ -17,7 +17,7 @@
 // says what is on his - speaker lights, blade pixels a side - and they are this cabinet's lights: the game itself
 // lights them, with the shows made here (the card's addcab.cfg).
 
-import { html, Roll, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check, Chip, Note, Empty, Spinner,
+import { html, Roll, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check, Chip, Note, Empty, Spinner, Modal,
          tip, cx, call, openMenu, mediaUrl } from "../core/ui.js";
 import { SkelBody } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
@@ -56,7 +56,14 @@ const TIP = {
   rate: "The pattern's pace, ms: how fast a strobe, pulse, chase or rainbow moves (0: its usual).",
   stepUp: "Move this step earlier", stepDown: "Move this step later", stepDup: "A copy of this step after it",
   stepDel: "Take this step out",
-  auto: "Listen to the song and make the show from it: its beat, its bars and its loud and quiet parts, every step on a bar line and every pattern in time with the beat. This show's steps are replaced (Undo in the history brings them back).",
+  auto: "Listen to the song and make the show from it: its beat, its bars and its loud and quiet parts, every step on a bar line and every pattern in time with the beat. This show's steps are replaced. Bring back the old steps puts them back.",
+  ai: "Describe the show in your own words and let an AI chat write it, such as ChatGPT, Claude or Gemini. You copy a text from here to the AI and paste its answer back.",
+  aiCopy: "Copies your request together with this show, the song's timing and this game's lights. Paste it into any AI chat.",
+  aiSave: "Saves the same text as a file, to attach to an AI chat.",
+  aiOpen: "Reads the AI's answer from a file.",
+  aiReplace: "Puts the AI's steps in this show. Its name and song stay. Bring back the old steps puts them back.",
+  back: "Puts back the steps this show had before they were replaced.",
+  aiNew: "Makes a second show for the same song from the AI's answer. This show stays as it is.",
   tryit: "Start the emulator with this project's changes, these shows among them: play a game and watch the cabinet's lights.",
   game: "The game's own lights (this lane has no steps).",
   stock: "The game's own show for this song, as it plays on the machine: press to watch it with its song.",
@@ -353,6 +360,73 @@ function StepCard({ s, show, sel, edit }) {
   </div>`;
 }
 
+// ------------------------------------------------------------------ PAD-2625: a show written with an AI chat
+// silentcorp_co: "common language AI prompts to help craft a specific show for a specific song". The request goes to
+// whichever AI the owner uses, by the clipboard, and its answer comes back the same way (plugins/stern/cab_words.py).
+const aiWish = {};                                      // each show's request, kept while the app is open
+
+function WriteWithAi({ s, si, show, onDone, onClose }) {
+  const key = `${s.project}|${show.name}`;
+  const [wish, setWish] = useState(aiWish[key] || "");
+  const [answer, setAnswer] = useState("");
+  const [copied, setCopied] = useState("");
+  const [probs, setProbs] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const ai = s.ai || {};
+  useEffect(() => { call("lights.ai_start", si); }, []);
+  const type = (v) => { aiWish[key] = v; setWish(v); setCopied(""); };
+  const put = async (text) => {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* the older way below */ }
+    const t = document.createElement("textarea");
+    t.value = text; document.body.appendChild(t); t.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { /* said below */ }
+    t.remove();
+    return ok;
+  };
+  const copy = async () => {
+    const text = await call("lights.ai_brief", si, wish);
+    setCopied(text && await put(text) ? "Copied. Paste it into an AI chat." : "It could not be copied. Save it as a file instead.");
+  };
+  const apply = async (how) => {
+    setBusy(true);
+    try {
+      const r = await call("lights.ai_apply", si, answer, how);
+      if (r && r.ok) onDone(r);
+      else setProbs((r && r.problems) || []);
+    } finally { setBusy(false); }
+  };
+  const full = (s.shows || []).length >= s.max;
+  return html`<${Modal} title="Write with AI" wide sticky onClose=${onClose} cls="xl-ai" footer=${html`
+      <${Button} onClick=${onClose}>Close<//>
+      <${Button} disabled=${!answer.trim() || busy || full} title=${TIP.aiNew} onClick=${() => apply("new")}>Add as a new show<//>
+      <${Button} kind="primary" disabled=${!answer.trim() || busy} title=${TIP.aiReplace} onClick=${() => apply("replace")}>Replace this show<//>`}>
+    <label class="h3" for="xl-ai-wish">1. What should the show do?</label>
+    <textarea id="xl-ai-wish" class="area" rows="4" value=${wish} onInput=${(e) => type(e.target.value)}
+      placeholder="From 0:45 to 1:10, the chorus: red and pink, and turn the speaker lights in a circle." />
+    <div class="small muted">The app can't tell which part of the song is the chorus. Write its times if you know them. Without times, the AI works them out from the song's name and its loud parts.</div>
+    <div class="h3">2. Give it to an AI</div>
+    <div class="row xl-inl">
+      <${Button} size="sm" kind="primary" disabled=${ai.busy} title=${TIP.aiCopy} onClick=${copy}>Copy for the AI<//>
+      <${Button} size="sm" disabled=${ai.busy} title=${TIP.aiSave} onClick=${() => call("lights.ai_save", si, wish)}>Save as a file…<//>
+      ${ai.busy ? html`<${Spinner} />` : null}
+      <span class=${cx("small muted", !ai.busy && "xl-ai-ready")} role="status">${copied || ai.note}</span>
+    </div>
+    <div class="row xl-inl xl-ai-hd"><label class="h3" for="xl-ai-answer">3. Paste the AI's answer</label>
+      <${Button} size="sm" kind="ghost" title=${TIP.aiOpen}
+        onClick=${() => call("lights.ai_open").then((t) => { if (t) { setAnswer(t); setProbs([]); } })}>Open a file…<//></div>
+    <textarea id="xl-ai-answer" class="area mono" rows="8" spellcheck="false" value=${answer}
+      onInput=${(e) => { setAnswer(e.target.value); setProbs([]); }} />
+    ${probs.length ? html`<${Note} kind="warn"><div class="xl-ai-probs">
+      <div>The answer can't be used yet. Copy this back to the AI and ask it to correct the show.</div>
+      <ul>${probs.slice(0, 12).map((p) => html`<li>${p}</li>`)}</ul>
+      ${probs.length > 12 ? html`<div>And ${probs.length - 12} more.</div>` : null}
+      <${Button} size="sm" onClick=${() => put("Your light show could not be read. Correct these and send the whole JSON again:\n- " + probs.join("\n- "))
+        .then((ok) => setCopied(ok ? "Copied. Paste it into the same AI chat." : ""))}>Copy the problems<//>
+    </div><//>` : null}
+  <//>`;
+}
+
 // ------------------------------------------------------------------ the page
 export default function LightsTab() {
   const s = useNs("lights");
@@ -364,6 +438,8 @@ export default function LightsTab() {
   const recFrames = useRecFrames(s.recs);
   const [sel, setSel] = useState(null);
   const [draft, setDraft] = useState(null);           // the show being edited, saved a moment after each change
+  const [aiOpen, setAiOpen] = useState(false);        // PAD-2625: Write with AI's dialog
+  const [aiNotes, setAiNotes] = useState([]);         // what was changed in the AI's answer to fit
   const timer = useRef(0);
   const audioRef = useRef(null);
   const si = Math.min(pick, Math.max(0, shows.length - 1));
@@ -380,6 +456,12 @@ export default function LightsTab() {
     speakers: recLanes.has(1) ? [recStep] : [] } : null;
   const show = gameShow || recShow || (draft && draft.si === si ? draft.show : saved);
   useEffect(() => { setDraft(null); setSel(null); }, [si, shows.length]);
+  useEffect(() => { setAiNotes((n) => (n.i === si ? n : [])); }, [si, s.project]);
+  const writeWithAi = async () => {                   // the edit still waiting to be saved goes into the text too
+    clearTimeout(timer.current);
+    if (draft && draft.si === si) await call("lights.save_show", si, draft.show);
+    setDraft(null); setSel(null); clock.pause(); setAiOpen(true);
+  };
   const song = show && (s.songs || []).find((x) => x.slot === show.slot);
   useEffect(() => { if (song) call("lights.song_peaks", song.slot); }, [song && song.slot, song && song.path]);
   const songMs = song ? Math.round(song.seconds * 1000) : 0;
@@ -557,6 +639,7 @@ export default function LightsTab() {
               onClick=${(e) => openMenu(e.currentTarget, (s.styles || []).map((st) => ({ label: st.label,
                 onClick: () => { clearTimeout(timer.current); setDraft(null); setSel(null); call("lights.auto_show", si, st.key); } })))}>
               ${s.making ? "Listening…" : "Make it from the song"}<//>
+            <${Button} size="sm" icon="edit" disabled=${!!s.making} title=${TIP.ai} onClick=${writeWithAi}>Write with AI…<//>
             ${s.making ? html`<${Spinner} />` : null}
           </span>
           ${s.auto_note ? html`<span class="lbl"></span><span class="small muted">${s.auto_note}</span>` : null}
@@ -564,6 +647,9 @@ export default function LightsTab() {
           <${Check} checked=${!!show.loop} label="Start again when its steps are over" title=${TIP.loop} onChange=${(v) => edit((d) => { d.loop = !!v; })} />
         </div>
         ${probs.map((p) => html`<${Note} kind="warn">${p}<//>`)}
+        ${aiNotes.length ? html`<${Note}>${aiNotes.map((n) => html`<div>${n}</div>`)}<//>` : null}
+        ${s.back && s.back.i === si && s.back.project === s.project ? html`<div class="row xl-inl"><${Button} size="sm" icon="undo" title=${TIP.back}
+          onClick=${() => { clearTimeout(timer.current); setDraft(null); setSel(null); setAiNotes([]); call("lights.bring_back", si); }}>Bring back the old steps<//></div>` : null}
         <div class="xl-tl">
           <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[String(song.slot)] || {}).v} /></div>
           ${lanesOf(s).map(([k, lane]) => html`<div key=${k} class="xl-tl-row">
@@ -582,5 +668,7 @@ export default function LightsTab() {
           : html`<span class="small muted">Press a step to change it, or + to add one.</span>`}
       <//>`}` : html`<${Card} title="The cabinet" cls="xl-stage"><${Cabinet} lights=${s.lights || []} show=${{ blades: [], speakers: [] }} t=${0} meta=${s.stock_meta} frames=${frames} recs=${s.recs} recFrames=${recFrames} /><//>`}
     </div>
+    ${aiOpen && saved ? html`<${WriteWithAi} s=${s} si=${si} show=${saved} onClose=${() => setAiOpen(false)}
+      onDone=${(r) => { setAiOpen(false); setPick(r.i); clock.stop(); setAiNotes(Object.assign([...r.notes], { i: r.i })); }} />` : null}
   </div>`;
 }

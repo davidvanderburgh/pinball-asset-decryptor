@@ -2614,6 +2614,18 @@ HELP_CONTENT = {
          "quiet one opens with a white flash, and the lights fade up at the start and out at the end. Pick a "
          "style: **Punchy (rock)**, **Smooth** or **Colorful (party)**. It replaces the show's steps; change "
          "any of them after."),
+        ("Write a show with an AI",
+         "**Write with AI…** lets an AI chat, such as ChatGPT, Claude or Gemini, write the show from a request in "
+         "your own words. The app itself sends nothing: you copy a text to the AI and paste its answer back.\n\n"
+         "- Write what the show should do. Example: \"From 0:45 to 1:10, the chorus: red and pink, and turn the "
+         "speaker lights in a circle.\"\n"
+         "- **Copy for the AI** copies your request with the show as it is now, the song's name, beat and loud "
+         "parts, this game's lights and what each pattern does. Paste it into the AI chat.\n"
+         "- Paste the AI's whole answer into the last box. **Replace this show** puts its steps in this show. **Add "
+         "as a new show** keeps this one and makes another for the same song.\n"
+         "- The app can't tell which part of a song is the chorus. Write its times for the best result.\n"
+         "- If the answer has a mistake, the app lists it. **Copy the problems** gives you a text to paste back to "
+         "the AI."),
         ("Insider Connected",
          "The shows change only the cabinet's lights, not the game or its scores: a card that carries only "
          "these shows stays on Insider Connected."),

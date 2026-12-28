@@ -145,6 +145,10 @@ def _auto_styles():
     return CA.STYLES
 
 
+#: PAD-2625: the largest file read as an AI's answer (a full show is about 40 KB)
+AI_FILE_MAX = 2000000
+
+
 class LightsTab(TabService):
     ns = "lights"
     key = "Expression Lights"
@@ -162,6 +166,7 @@ class LightsTab(TabService):
         self.set(project="", available=False, why="", reading=False, lights=[], songs=[], shows=[], intro=INTRO,
                  insider=INSIDER, running=False, peaks={}, problems=[], max=CS.SHOWS_MAX, making=False, auto_note="",
                  stock=[], stock_meta={}, stock_why="", song_missing={}, recs=[], recording=False, rec_note="", maker=None,
+                 ai={"busy": False, "note": ""}, back=None,
                  fx=[{"key": k, "label": v[0], "group": v[1], "uses": v[2]} for k, v in CS.FX.items()],
                  presets=[{"key": p[0], "label": p[1]} for p in CS.PRESETS],
                  styles=[{"key": k, "label": v[0]} for k, v in _auto_styles().items()],
@@ -783,6 +788,7 @@ class LightsTab(TabService):
             s = self._maker_norm(dict(s, song=self._shows[i].get("song", "")))
         s["name"] = ("%s copy" % s["name"])[:CS.NAME_MAX]
         self._shows.insert(i + 1, s)
+        self._keep_old(None)
         self._save("show \"%s\" added" % s["name"])
         return i + 1
 
@@ -792,6 +798,7 @@ class LightsTab(TabService):
         if not 0 <= i < len(self._shows):
             return False
         s = self._shows.pop(i)
+        self._keep_old(None)
         return self._save("show \"%s\" taken out" % s["name"])
 
     @rpc
@@ -870,11 +877,194 @@ class LightsTab(TabService):
         self.set(making=False, auto_note=note)
         if made is None or not 0 <= i < len(self._shows) or self._shows[i]["name"] != name:
             return
+        self._keep_old(i)
         self._shows[i]["blades"], self._shows[i]["speakers"] = made["blades"], made["speakers"]
         self._shows[i]["loop"] = False
         if self._maker():
             self._shows[i] = self._maker_norm(self._shows[i])
         self._save("show \"%s\" made from its song" % name)
+
+    def _keep_old(self, i):
+        """PAD-2625: keep show *i* as it is, about to be written over whole (None: the list has moved, nothing kept)."""
+        self._old = None if i is None else (self._project, i, json.loads(json.dumps(self._shows[i])))
+        self.set(back=None if i is None else {"i": i, "project": self._project})
+
+    @rpc
+    def bring_back(self, i):
+        """Show *i*'s steps from before Make it from the song or Write with AI wrote over them."""
+        project, at, old = getattr(self, "_old", None) or ("", -1, None)
+        if old is None or project != self._project or int(i) != at or not 0 <= at < len(self._shows):
+            return False
+        self._shows[at] = dict(self._shows[at], blades=old["blades"], speakers=old["speakers"], loop=old["loop"])
+        self._keep_old(None)
+        self.set(auto_note="")
+        return self._save("show \"%s\" has its old steps back" % self._shows[at]["name"])
+
+    # -- PAD-2625: a show written with an AI chat ------------------------------------------------------------------
+    def _ai_show(self, i):
+        """``(show, its song or None)`` of index *i*, or ``(None, None)``."""
+        try:
+            i = int(i)
+        except (TypeError, ValueError):
+            return None, None
+        if not 0 <= i < len(self._shows):
+            return None, None
+        show = self._shows[i]
+        return show, next((x for x in self.get("songs") or [] if show["slot"] is not None and x["slot"] == show["slot"]), None)
+
+    @staticmethod
+    def _ai_key(song):
+        """What the song's measuring is kept under: its file as it is now ("" with none to listen to)."""
+        path = (song or {}).get("path") or ""
+        try:
+            return "%s|%d|%d" % (path, os.path.getsize(path), int(os.path.getmtime(path))) if path else ""
+        except OSError:
+            return ""
+
+    def _ai_lanes(self):
+        return tuple(sorted({x["lane"] for x in self.get("lights") or []})) or (0, 1)
+
+    @rpc
+    def ai_start(self, i):
+        """The Write with AI dialog is open on show *i*: listen to its song now (a worker, once a file), so its timing is
+        in the text when it is copied."""
+        from ...plugins.stern import cab_auto as CA
+        show, song = self._ai_show(i)
+        if show is None:
+            return False
+        if not hasattr(self, "_ai_info"):
+            self._ai_info = {}
+        key = self._ai_key(song)
+        if not key or key in self._ai_info:
+            self._ai_id = getattr(self, "_ai_id", 0) + 1
+            self.set(ai={"busy": False, "note": self._ai_note(song)})
+            return True
+        self._ai_id = aid = getattr(self, "_ai_id", 0) + 1
+        self.set(ai={"busy": True, "note": "Listening to %s..." % song["name"]})
+
+        def work():
+            info = None
+            try:
+                info = CA.analyse(_wav_for(song["path"]))
+            except Exception:                           # noqa: BLE001 - the text says the song was not measured
+                pass
+            self.ctx.loop.post(lambda: self._ai_heard(aid, key, song, info))
+        threading.Thread(target=work, daemon=True, name="lights-ai").start()
+        return True
+
+    def _ai_heard(self, aid, key, song, info):
+        self._ai_info[key] = info
+        if aid == self._ai_id:                          # not another show's dialog since
+            self.set(ai={"busy": False, "note": self._ai_note(song)})
+
+    def _ai_note(self, song):
+        from ...plugins.stern import cab_auto as CA
+        if not song:
+            return "No song is picked for this show, so the AI only knows the times you write."
+        info = getattr(self, "_ai_info", {}).get(self._ai_key(song))
+        if not info:
+            return "The app could not find this song's beat, so the AI only knows the times you write."
+        return "The song's timing goes along: %s." % CA.describe(info)
+
+    @rpc
+    def ai_brief(self, i, wish=""):
+        """The text to paste into an AI chat, asking for show *i* as *wish* says."""
+        from ...plugins.stern import cab_words as CW
+        show, song = self._ai_show(i)
+        if show is None:
+            return ""
+        info = getattr(self, "_ai_info", {}).get(self._ai_key(song))
+        fx = None
+        if self._maker():
+            from ...plugins import maker_lights as ML
+            fx = ML.FX_KEYS
+        return CW.brief(show, self.get("lights") or [], wish, song, info, self._ai_lanes(), bool(self._maker()), fx)
+
+    @rpc
+    def ai_save(self, i, wish=""):
+        """The same text, to a file."""
+        text = self.ai_brief(i, wish)
+        if not text:
+            return False
+        name = "".join(c if c.isalnum() or c in " -_" else "_" for c in self._ai_show(i)[0]["name"]).strip() or "Show"
+        path = self.window.ask_save("lights_ai", "Save the text for the AI", initialfile="%s for AI.txt" % name,
+                                    defaultextension=".txt", filetypes=[("Text", "*.txt"), ("All files", "*.*")])
+        if not path:
+            return False
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        except OSError as e:
+            self.toast("Could not save the text: %s" % e, "error")
+            return False
+        self.toast("Saved %s" % os.path.basename(path), "success")
+        return True
+
+    @rpc
+    def ai_open(self):
+        """The text of an AI's answer kept in a file ("" when none was picked or it cannot be read)."""
+        path = self.window.ask_open("lights_ai", "Open the AI's answer",
+                                    filetypes=[("Text or JSON", "*.txt *.json *.md"), ("All files", "*.*")])
+        if not path:
+            return ""
+        try:
+            with open(path, "rb") as f:
+                raw = f.read(AI_FILE_MAX + 1)
+        except OSError as e:
+            self.toast("Could not read the file: %s" % e, "error")
+            return ""
+        if len(raw) > AI_FILE_MAX:
+            self.toast("That file is too big to be a light show.", "error")
+            return ""
+        return raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", "replace")
+
+    @rpc
+    def ai_apply(self, i, text, how="replace"):
+        """The AI's answer *text* made show *i* (its name and song kept), or, *how* ``new``, a show of its own after it
+        for the same song. ``{ok, i, notes, problems}``."""
+        from ...plugins.stern import cab_shows as CS
+        from ...plugins.stern import cab_words as CW
+        base, song = self._ai_show(i)
+        no = lambda *p: {"ok": False, "i": -1, "notes": [], "problems": list(p)}    # noqa: E731
+        if base is None or not self._project:
+            return no("This show is no longer in the project.")
+        if how == "new" and len(self._shows) >= CS.SHOWS_MAX:
+            return no("There is room for %d shows and all are used. Delete one first." % CS.SHOWS_MAX)
+        i, mk = int(i), self._maker()
+        fx, words, reqs, recs = None, CW.LANE_WORDS, None, None
+        if mk:
+            from ...plugins import maker_lights as ML
+            fx, words = ML.FX_KEYS, ML.LANE_WORDS
+        else:
+            if self.get("stock") or self.get("stock_why"):
+                reqs = {x["req"] for x in self.get("stock") or []}
+            recs = {x["name"] for x in self.get("recs") or []}
+        try:
+            show, notes = CW.read(text, base, int(round(((song or {}).get("seconds") or 0) * 1000)), self._ai_lanes(),
+                                  words, fx, reqs, recs)
+        except CW.WordsError as e:
+            return no(*e.problems)
+        if how != "new":
+            show["name"] = base["name"]
+        show = self._maker_norm(show) if mk else CS.norm_show(show)
+        if how == "new":
+            names = {x["name"] for x in self._shows}
+            root, n = show["name"], 2
+            while show["name"] in names:
+                tail = " %d" % n
+                show["name"] = root[:CS.NAME_MAX - len(tail)] + tail
+                n += 1
+            i += 1
+            self._shows.insert(i, show)
+            self._keep_old(None)
+            self._save("show \"%s\" added from an AI's answer" % show["name"])
+        else:
+            self._keep_old(i)
+            self._shows[i] = show
+            self._save("show \"%s\" written from an AI's answer" % show["name"])
+        for n in notes:
+            self.log("%s: \"%s\": %s" % (self._page(), show["name"], n), "info")
+        return {"ok": True, "i": i, "notes": notes, "problems": []}
 
     @rpc
     def try_it(self):

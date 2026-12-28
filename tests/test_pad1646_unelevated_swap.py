@@ -97,7 +97,7 @@ def test_the_swap_takes_the_version_from_the_users_folder():
                           staged=r"C:\Users\pat\next",
                           done_path=r"C:\t\done.txt", launch=False)
     assert r"$staged = 'C:\Users\pat\next'; $done = 'C:\t\done.txt'" in text
-    assert "Move-Item -LiteralPath $staged -Destination $next" in text
+    assert "[System.IO.Directory]::Move($staged, $next)" in text
     # it says how it ended on every way out, for the helper that starts the app
     for said in ("Done 'ok'", "Done 'none'", "Done 'inplace'",
                  "Done 'installer'"):

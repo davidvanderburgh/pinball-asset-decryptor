@@ -9470,6 +9470,8 @@ class App:
         """Restart to update, step two: switch to *bg*'s version - the
         staged swap, else its downloaded installer."""
         version = bg["version"]
+        if not self._other_windows_closed(version):
+            return
         if bg.get("staged") and self._swap_in_staged(bg):
             return True
         if not staged_update_ok(bg["path"], bg["installer"],
@@ -9483,6 +9485,26 @@ class App:
                                "info")
         self._update_downloaded(_NO_DIALOG, bg["path"], version,
                                 bg["installer"].get("kind"), ask=False)
+
+    def _other_windows_closed(self, version):
+        """PAD-2623: a second PAD window keeps the app's files in use, so
+        the update cannot replace them.  Ask for it to be closed before
+        anything is touched.  False: the user chose not to update now."""
+        app_dir = update_slots.installed_app_dir()
+        while True:
+            titles = update_slots.other_windows(app_dir)
+            if not titles:
+                return True
+            if not messagebox.askretrycancel(
+                    "Close the other PAD window",
+                    "PAD can't update while another PAD window is open.\n\n"
+                    "Save your work there and close it, then press Retry."
+                    "\n\n" + "\n".join(titles)):
+                self.window.append_log(
+                    f"v{version} was not installed: another PAD window is "
+                    "open. Close it, then start the update again.",
+                    "warning")
+                return False
 
     def _swap_in_staged(self, bg):
         """Restart to update with the new version already installed beside
@@ -9837,6 +9859,9 @@ class App:
         save happens before the installer exists at all.
         """
         dialog.close()
+        # /FORCECLOSEAPPLICATIONS would end another PAD window unsaved
+        if not self._other_windows_closed(version):
+            return
         self._save_session_state()
         try:
             ok = launch_installer_windows(path)

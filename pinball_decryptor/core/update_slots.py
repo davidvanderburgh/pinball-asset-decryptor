@@ -620,6 +620,60 @@ def clear_leftovers(app_dir, current_version):
     return deleted, failed
 
 
+def _visible_windows():
+    """``[(pid, title)]`` of the windows on the desktop, minimized ones
+    too."""
+    import ctypes
+    from ctypes import wintypes
+    u32 = ctypes.WinDLL("user32")
+    found = []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def _one(hwnd, _):
+        if u32.IsWindowVisible(hwnd):
+            buf = ctypes.create_unicode_buffer(512)
+            u32.GetWindowTextW(hwnd, buf, 512)
+            if buf.value:
+                pid = wintypes.DWORD()
+                u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                found.append((pid.value, buf.value))
+        return True
+    u32.EnumWindows(proto(_one), 0)
+    return found
+
+
+#: how the windows a user has to close start: the app, and the small ones
+#: its Explorer menu opens (webui/compact_window.py).  Not the playfield or
+#: the Key Server, which the app closes itself on its way out
+_PAD_WINDOWS = ("Pinball Asset Decryptor", "Compact card image",
+                "Move card image", "Copy card image")
+
+
+def other_windows(app_dir, windows=None, procs=None, me=None):
+    """Titles of the OTHER PAD windows running from *app_dir* (PAD-2623).
+
+    Each holds the bundled Python open, so the folder cannot be switched
+    while one is up, and the setup program would close it with whatever is
+    unsaved.  Best effort: [] when Windows will not say, and the swap itself
+    then changes nothing."""
+    if not app_dir or sys.platform != "win32" and windows is None:
+        return []
+    import ntpath
+    me = os.getpid() if me is None else me
+    try:
+        if procs is None:
+            from .disk_giveback import _win_processes
+            procs = _win_processes()
+        windows = _visible_windows() if windows is None else windows
+    except Exception:                               # noqa: BLE001
+        return []
+    root = ntpath.normcase(ntpath.abspath(app_dir)).rstrip("\\") + "\\"
+    ours = {p[0] for p in procs
+            if p[0] != me and ntpath.normcase(p[2]).startswith(root)}
+    return [title for pid, title in windows
+            if pid in ours and title.startswith(_PAD_WINDOWS)]
+
+
 def swap_running(app_dir):
     """True while a Restart to update helper still holds this install's swap
     lock (PAD-2007).  It starts the new version BEFORE it deletes .old, so a
@@ -683,7 +737,11 @@ $app = %(app)s; $next = %(next)s; $old = %(old)s
 # again WITHOUT Administrator (anything started from here would be elevated)
 $staged = %(staged)s; $done = %(done)s
 function Done($what) { if ($done) { try { [System.IO.File]::WriteAllText($done, $what) } catch { Say ('could not write ' + $done + ': ' + $_) } } }
-trap { Say ('stopped: ' + $_); Done 'inplace'; exit 1 }
+trap {
+  Say ('stopped: ' + $_)
+  if (%(launch)s) { try { Start-Process -FilePath 'wscript.exe' -ArgumentList ('"' + (Join-Path $app 'launcher.vbs') + '"') -WorkingDirectory $app } catch {} }
+  Done 'inplace'; exit 1
+}
 # ONE HELPER AT A TIME (PAD-1034): a second Restart to update click starts a
 # second helper, which renamed the version the first had just swapped in to
 # .old - the folder the first deletes - and ran the installer on top.  Per
@@ -697,6 +755,30 @@ function AppVersion {
         if ($m) { return $m.Matches[0].Groups[1].Value } } catch {}
   return ''
 }
+# ONE RENAME, ALL OR NOTHING (PAD-2623).  Move-Item on a folder with a file
+# in use moves what it can, file by file, and stops at the one it cannot: a
+# second PAD window left half of python\ in .old, and the app started
+# without python312.dll.  Windows' own rename moves a whole folder or none
+function MoveOne($entry, $to) {
+  if ($entry.PSIsContainer) { [System.IO.Directory]::Move($entry.FullName, $to) }
+  else { [System.IO.File]::Move($entry.FullName, $to) }
+}
+# Undo: every one of $names back where it was, waiting out whatever has just
+# opened one (an antivirus reading it), and never stopping at the first
+function PutBack($names, $from, $to) {
+  foreach ($n in $names) {
+    for ($k = 0; $k -lt 60; $k++) {
+      try { MoveOne (Get-Item -LiteralPath (Join-Path $from $n) -Force) (Join-Path $to $n); break }
+      catch {
+        if ($k -eq 59) { Say ('could not put ' + $n + ' back in ' + $to + ': ' + $_) }
+        else { Start-Sleep -Milliseconds 250 }
+      }
+    }
+  }
+}
+# Only ever an EMPTY .old: Remove-Item asks before it deletes a folder with
+# something in it, and a question ends this script (PAD-2623)
+function DropEmptyOld { try { [System.IO.Directory]::Delete($old, $false) } catch {} }
 # THE USER'S OWN FILES (PAD-1081): what the folder being retired has at the
 # top and $to lacks goes across - a project made inside the install folder
 # went with the old version.  Returns how many would not move
@@ -705,7 +787,7 @@ function KeepUsers($from, $to) {
   foreach ($e in @(Get-ChildItem -LiteralPath $from -Force -ErrorAction SilentlyContinue)) {
     if (@('__pycache__', %(marker)s) -contains $e.Name) { continue }
     if (Test-Path -LiteralPath (Join-Path $to $e.Name)) { continue }
-    try { Move-Item -LiteralPath $e.FullName -Destination (Join-Path $to $e.Name); $n++ }
+    try { MoveOne $e (Join-Path $to $e.Name); $n++ }
     catch { $stuck++; Say ('could not move back ' + $e.Name + ': ' + $_) }
   }
   if ($n) { Say ('kept ' + $n + ' of your own file(s)/folder(s) from ' + $from) }
@@ -740,15 +822,12 @@ function Fallback($why) {
 # move (a file inside it really is open), leaving everything as it was
 $moveWhy = ''
 function MoveAll($from, $to) {
-  $done = @()
+  $moved = @()
   foreach ($e in @(Get-ChildItem -LiteralPath $from -Force)) {
-    try { Move-Item -LiteralPath $e.FullName -Destination (Join-Path $to $e.Name); $done += $e.Name }
+    try { MoveOne $e (Join-Path $to $e.Name); $moved += $e.Name }
     catch {
       $script:moveWhy = $e.Name + ': ' + $_
-      foreach ($n in $done) {
-        try { Move-Item -LiteralPath (Join-Path $to $n) -Destination (Join-Path $from $n) }
-        catch { Say ('could not put ' + $n + ' back in ' + $from + ': ' + $_) }
-      }
+      PutBack $moved $to $from
       return $false
     }
   }
@@ -756,11 +835,10 @@ function MoveAll($from, $to) {
 }
 function SwapInside {
   try { [void][System.IO.Directory]::CreateDirectory($old) } catch { $script:moveWhy = [string]$_; return $false }
-  if (-not (MoveAll $app $old)) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue; return $false }
+  if (-not (MoveAll $app $old)) { DropEmptyOld; return $false }
   if (-not (MoveAll $next $app)) {
-    $why = $script:moveWhy
-    if (MoveAll $old $app) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }
-    $script:moveWhy = $why
+    PutBack @(Get-ChildItem -LiteralPath $old -Force | ForEach-Object { $_.Name }) $old $app
+    DropEmptyOld
     return $false
   }
   Remove-Item -LiteralPath $next -Recurse -Force -ErrorAction SilentlyContinue
@@ -775,7 +853,7 @@ if ($staged -and (Test-Path -LiteralPath (Join-Path $staged %(marker)s))) {
   # the version got ready in the user's own folder: a rename on one drive
   try {
     if (Test-Path -LiteralPath $next) { Remove-Item -LiteralPath $next -Recurse -Force }
-    Move-Item -LiteralPath $staged -Destination $next
+    [System.IO.Directory]::Move($staged, $next)
     $fromUser = $true
   } catch { Fallback ('the new version would not move beside the app: ' + $_) }
 }
@@ -800,6 +878,10 @@ for ($i = 0; $i -lt 30 -and -not $moved; $i++) {
     if (SwapInside) { $moved = $true; $inside = $true }
     else { Start-Sleep -Milliseconds 250 }
   }
+}
+if (-not $moved) {
+  $who = @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($app + '\', [System.StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { $_.ProcessName + ' ' + $_.Id })
+  if ($who) { Say ('still running from the app folder: ' + ($who -join ', ')) }
 }
 if (-not $moved) { Fallback ('a file in the app folder is still in use (' + $moveWhy + ')') }
 if ($inside) { Say 'another program has the app folder itself open (its working directory is there) - switched what is inside it instead' }

@@ -10,12 +10,13 @@ import { Trend } from "./core/trend.js";
 
 const PERCENT = 2, CLOCK = 3;                       // core/machine_audits.py
 const T = {
-  read: "Reads the machine's counts now and keeps them here. A game being played goes on.",
+  read: "Reads the counts the machine has saved and keeps them here. A game being played goes on.",
   save: "Saves every count with its total, the period and each week, to open in a spreadsheet.",
   span: "The period the counts are compared over.",
   source: "The game whose counts are shown.",
   chart: "Shows this one week by week in the chart.",
   shared: "Some weeks passed between two readings. What was counted then is shared out evenly over those weeks.",
+  late: "The latest games can be missing, because the machine doesn't save its counts after every game. To get them, open and leave its service menu, then read again.",
   left: "These are on the machine's own menu but not in its settings backup, so they are not shown here:",
 };
 
@@ -43,6 +44,7 @@ function Report({ p, chart, setChart }) {
         axis=${shown.kind === CLOCK || shown.kind === PERCENT ? saying(shown.kind) : short} time=${shown.kind === CLOCK} whole />
       ${p.weeks.some((w) => w.shared) ? html`<p class="small muted">${T.shared}</p>` : null}`
       : html`<p class="muted">This is the first reading. The chart and the changes show from the next one.</p>`}
+    <p class="small muted">${T.late}</p>
     <div class="row mrep-find"><h4 class="grow">Every count</h4>
       <${Field} sm value=${find} onChange=${setFind} delay=${0} placeholder="Find a count" width=${200} /></div>
     <div class="mrep-list"><table class="ps-shots"><thead><tr><th scope="col">Count</th><th class="num" scope="col">Total</th>

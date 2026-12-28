@@ -2625,6 +2625,11 @@ static void lamp_paint_note(int k, unsigned rgb, int on)
 /* PAD-1589 (the accessibility section, below): the colour-blind preset now (0 off), and its colour for an RGB insert */
 static volatile int acc_cvd_now;
 static unsigned acc_remap(unsigned rgb, int preset);
+/* PAD-2609: the project's own lamp colours are what shows now (no preset on), and the game's colour as they show it */
+static volatile int acc_own_now;
+static int own_can(int k);                  /* PAD-2609, below: insert k has a red, a green and a blue light */
+static unsigned own_remap(unsigned rgb);
+static const struct pm_mode acc_mode;
 
 static void lamp_write(int k, int level_r, int level_g, int level_b)
 {
@@ -2642,6 +2647,9 @@ static void lamp_write(int k, int level_r, int level_g, int level_b)
     } else if (acc_cvd_now && k < n_lamps) {      /* PAD-1589: an insert's colour as the colour-blind preset shows it */
         unsigned m = acc_remap((unsigned)(level_r & 255) << 16 | (unsigned)(level_g & 255) << 8 | (unsigned)(level_b & 255),
                                acc_cvd_now);
+        want[0] = (int)(m >> 16 & 255u); want[1] = (int)(m >> 8 & 255u); want[2] = (int)(m & 255u);
+    } else if (acc_own_now && h->owner == &acc_mode) {      /* PAD-2609: the game's colour, as the project shows it */
+        unsigned m = own_remap((unsigned)(level_r & 255) << 16 | (unsigned)(level_g & 255) << 8 | (unsigned)(level_b & 255));
         want[0] = (int)(m >> 16 & 255u); want[1] = (int)(m >> 8 & 255u); want[2] = (int)(m & 255u);
     } else {
         want[0] = level_r; want[1] = level_g; want[2] = level_b;
@@ -12575,7 +12583,20 @@ static void stock_file_poll(void)
     stock_say("stock: %u counts_as / instead_of row(s) live (%u from C); an empty table plays every rule stock", stock_live->n, n_stock_c_rows);
 }
 
-/* PAD-699: the game's own level of one light now: the top layer of the game's (none of ours) holding it */
+/* PAD-2609: the light's level in the game's BASE slots, which it shows under every layer: one slot per light, not in the
+ * layer list, and what a light no layer holds shows. A slot with +0x21
+ * set blinks, with all such slots together, by the one flag (a port of an early build has no flag: the slot reads lit). */
+static int stock_base_level(unsigned light)
+{
+    pm_addr at = data("lamp_base"), blink = data("lamp_base_blink");
+    unsigned char *sl = at ? lamp_slot((unsigned char *)(unsigned long)at, light) : 0;
+    if (!sl) return 0;
+    if (blink && sl[pm_port_value("lamp_slot_blink", 0x21)] && !*(volatile unsigned *)(unsigned long)blink) return 0;
+    return sl[pm_port_value("lamp_slot_level", 2)];
+}
+
+/* PAD-699: the game's own level of one light now: the top layer of the game's (none of ours) holding it, else its base
+ * slot */
 static int stock_game_level(unsigned light)
 {
     unsigned char *g, *sl, *top = 0;
@@ -12587,7 +12608,7 @@ static int stock_game_level(unsigned light)
         sl = lamp_slot(g, light);
         if (sl && sl[alpha]) top = sl;                 /* bottom to top: the last one holding it is on top */
     }
-    return top ? top[level] : 0;
+    return top ? top[level] : stock_base_level(light);
 }
 
 /* PAD-699: what the game shows on insert k now, as one rgb (a one-light insert: its level in `mono_rgb`) */
@@ -12620,8 +12641,13 @@ static void stock_mirror_tick(void)
     for (i = 0; i < n_stock_rules; i++) {
         struct stock_rule *x = &stock_rules[i];
         for (j = 0; j < x->n_mir; j++) {
-            pm_lamp_paint(x->mir[j].kold, 0);
-            pm_lamp_paint(x->mir[j].knew, stock_game_rgb(x->mir[j].kold, x->mir[j].rgb));
+            int from = x->mir[j].kold, to = x->mir[j].knew;
+            unsigned rgb = stock_game_rgb(from, x->mir[j].rgb);
+            /* PAD-2609: it is the game's colour on another insert, so the project's own lamp colours hold for it */
+            if (acc_own_now && own_can(from) && own_can(to))
+                rgb = own_remap(rgb);
+            pm_lamp_paint(from, 0);
+            pm_lamp_paint(to, rgb);
         }
     }
     current = was;
@@ -45492,6 +45518,8 @@ static int dex_wanted(void) { return 0; }
  *   caplook <what> <default> <row>  PAD-2410: how the captions look; <what> is words, size, place, color or back,
  *                                   <default> the value counted from 0 (cap_size, cap_tint, cap_draw), <row> its row's value (0: no
  *                                   row, always <default>)
+ *   colors <9 colours, 0xrrggbb,...>  PAD-2609: the project's own lamp colours, one for each of the game's (red, orange,
+ *                                   yellow, green, cyan, blue, purple, magenta, white); no row, always on
  *   only                            the card carries no modes: these run on their own (no score gate - they change no
  *                                   score, so the card stays on Insider Connected)
  *
@@ -45501,6 +45529,10 @@ static int dex_wanted(void) { return 0; }
  * the preset leaves as it is (white, grey, dark) goes back to the game. A mode's own colours go through the same
  * remap where lamp_write sends them. One-colour inserts glow in their lens's colour and are left alone. acc_remap is
  * accessibility.remap's integer maths, byte for byte (tests/test_pad1589_accessibility.py compiles it).
+ *
+ * LAMP COLOURS (PAD-2609): the same loop with the project's own map (own_remap, core/lamp_colours.py's integer maths)
+ * while no preset is on; a preset works on the game's own colours and the map waits. A mode's own colours are its
+ * author's choice and stay (the owner check in lamp_write).
  *
  * SPOKEN SCORES: sounds.cfg `sword <k> <request> <carrier's key> <word k's key> <ms>`, the words of accessibility.WORDS
  * on one carrier (as the co-op characters' sounds). At each ball's end (on_ball_end, while the modes may ask) the
@@ -45523,6 +45555,8 @@ static struct {
     int read, on, only, bad;
     int cvd_wanted, cvd_default;
     pm_addr cvd_setting;
+    int own_wanted;                  /* PAD-2609: the project's own lamp colours, own[] in own_game's order */
+    unsigned own[9];
     int spoken_wanted, hold_ok;
     pm_addr spk_setting;
     int cap_wanted;                  /* PAD-2337: captions */
@@ -45589,6 +45623,40 @@ static unsigned acc_remap(unsigned rgb, int preset)
     return (unsigned)r << 16 | (unsigned)g << 8 | (unsigned)b;
 }
 
+/* PAD-2609: the game's colours (accessibility.GAME_COLOURS) and the hues of the first eight (lamp_colours.HUES) */
+static const unsigned own_game[9] = { 0xff0000u, 0xff6000u, 0xffd000u, 0x00ff00u, 0x00ffffu, 0x0000ffu, 0x8000ffu,
+                                      0xff00ffu, 0xffffffu };
+static const int own_hue[9] = { 0, 225, 489, 1200, 1800, 2400, 2701, 3000, 3600 };
+
+static int own_delta(int k, int sh)
+{
+    return (int)(acc.own[k] >> sh & 255u) - (int)(own_game[k] >> sh & 255u);
+}
+
+static unsigned own_remap(unsigned rgb)
+{
+    int r = (int)(rgb >> 16 & 255u), g = (int)(rgb >> 8 & 255u), b = (int)(rgb & 255u), mx, mn, d, h = 0, i = 0, j, sh;
+    unsigned out = 0;
+    mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    d = mx - mn;
+    if (d) {
+        if (mx == r) h = 600 * (g - b) / d;
+        else if (mx == g) h = 600 * (b - r) / d + 1200;
+        else h = 600 * (r - g) / d + 2400;
+        h = (h % 3600 + 3600) % 3600;
+    }
+    while (i < 7 && h >= own_hue[i + 1]) i++;
+    j = (i + 1) % 8;
+    for (sh = 16; sh >= 0; sh -= 8) {
+        int a = own_delta(i, sh), v = (int)(rgb >> sh & 255u);
+        int dh = a + (own_delta(j, sh) - a) * (h - own_hue[i]) / (own_hue[i + 1] - own_hue[i]);
+        v += (d * dh + mn * own_delta(8, sh)) / 255;
+        out |= (unsigned)(v < 0 ? 0 : v > 255 ? 255 : v) << sh;
+    }
+    return out;
+}
+
 /* PAD-2410: the captions' look, in access.cfg's `caplook` lines. A card without them looks as captions always did */
 enum { CAP_LK_WORDS, CAP_LK_SIZE, CAP_LK_PLACE, CAP_LK_COLOR, CAP_LK_BACK, CAP_LOOKS };
 static const char *const cap_look_name[CAP_LOOKS] = { "words", "size", "place", "color", "back" };
@@ -45617,6 +45685,19 @@ static void acc_line(char *s)
         acc.cvd_setting = (pm_addr)number(&p, &ok2);
         if (!ok || !ok2 || acc.cvd_default < 1 || acc.cvd_default > 2) { acc.bad++; return; }
         acc.cvd_wanted = 1;
+        return;
+    }
+    if (n == 2 && str_eq(f[0], "colors")) {
+        unsigned own[9];
+        int k;
+        p = f[1];
+        for (k = 0; k < 9; k++) {
+            own[k] = (unsigned)number(&p, &ok);
+            if (!ok || own[k] > 0xffffffu || *p != (k < 8 ? ',' : 0)) { acc.bad++; return; }
+            p++;
+        }
+        for (k = 0; k < 9; k++) acc.own[k] = own[k];
+        acc.own_wanted = 1;
         return;
     }
     if (n >= 3 && str_eq(f[0], "spoken")) {
@@ -45675,7 +45756,7 @@ static void acc_read(void)
 static int acc_wanted(void)
 {
     acc_read();
-    return acc.cvd_wanted || acc.spoken_wanted || acc.cap_wanted;
+    return acc.cvd_wanted || acc.own_wanted || acc.spoken_wanted || acc.cap_wanted;
 }
 
 static int acc_cfg_only(void) { return acc.on && acc.only; }
@@ -45919,7 +46000,7 @@ static void acc_hold_tick(void)
         say("spoken scores: the left flipper button held in attract - no scores to say");
 }
 
-/* in the emulator only (PAD_LED_SHM, as lamp_paint_map): the preset on now in /dump/pad_cvd.now, every 2 s, so the
+/* in the emulator only (PAD_LED_SHM, as lamp_paint_map): the preset on now (3: the project's own colours) in /dump/pad_cvd.now, every 2 s, so the
  * playfield window's color-blind preview stands down while the game's lights come recolored already (a file older
  * than a few seconds is a run's that ended). Never on a machine: no writes to its card. */
 static void acc_cvd_note(int preset)
@@ -45943,33 +46024,48 @@ static void acc_cvd_note(int preset)
 /* from on_tick (or the tick of a card of these only): before cabs_tick and lamps_tick write this tick's levels */
 static void cap_arm(void);                 /* PAD-2337, with the drawing below */
 static void cap_tick(void);
+/* an insert the project's own colours can be shown on. Godzilla's BUILDING FIRE inserts (Iron Maiden's, Rush's and
+ * others' too) have a red and a green light and no blue one: a blue pick would leave them dark, so they keep the game's */
+static int own_can(int k)
+{
+    const struct lamp *x = &lamps[k];
+    return !x->mono && x->light[0] && x->light[1] && x->light[2];
+}
+
 static void acc_tick(void)
 {
-    int k, preset;
+    int k, preset, own;
+    const char *what;
     if (!acc.on) return;
     if (cap_live) cap_tick();
     preset = acc_cvd_value();
-    if (acc.cvd_wanted) acc_cvd_note(preset);
-    if (preset != acc_cvd_now) {
-        say("colour-blind inserts: %s", preset == 1 ? "red-green" : preset == 2 ? "blue-yellow" : "off");
+    own = !preset && acc.own_wanted;            /* PAD-2609: a preset works on the game's own colours, the map waits */
+    what = own ? "lamp colours" : "colour-blind inserts";
+    if (acc.cvd_wanted || acc.own_wanted) acc_cvd_note(own ? 3 : preset);
+    if (preset != acc_cvd_now || own != acc_own_now) {
+        if (preset != acc_cvd_now)
+            say("colour-blind inserts: %s", preset == 1 ? "red-green" : preset == 2 ? "blue-yellow" : "off");
+        if (own != acc_own_now) say("lamp colours: %s", own ? "the project's own" : "waiting while a colour-blind preset is on");
         for (k = 0; k < n_lamps; k++) {
-            if (!preset && lamp_held[k].owner == &acc_mode) lamp_let_go(k);
+            if (!preset && !own && lamp_held[k].owner == &acc_mode) lamp_let_go(k);
             lamp_held[k].last[0] = lamp_held[k].last[1] = lamp_held[k].last[2] = -1;   /* the modes' colours anew */
         }
         acc_cvd_now = preset;
+        acc_own_now = own;
         acc.cvd_said = acc.cvd_samples = 0;     /* the new preset's first recolorings said again */
         for (k = 0; k < (int)sizeof acc.cvd_seen; k++) acc.cvd_seen[k] = 0;
     }
-    if (preset && (can & PM_CAN_LAMPS)) {
+    if ((preset || own) && (can & PM_CAN_LAMPS)) {
         int held = 0;
         for (k = 0; k < n_lamps; k++) {
             const struct lamp *x = &lamps[k];
             struct lamp_held *h = &lamp_held[k];
-            unsigned rgb;
+            unsigned rgb, shown;
             if (x->mono || !x->light[1]) continue;              /* a one-colour insert: its lens's colour */
             if (h->owner && h->owner != &acc_mode) continue;     /* a mode's: lamp_write remaps its colour */
             rgb = stock_game_rgb(k, 0xffffffu) & 0xffffffu;
-            if (acc_remap(rgb, preset) == rgb) {
+            shown = own ? own_can(k) ? own_remap(rgb) : rgb : acc_remap(rgb, preset);
+            if (shown == rgb) {
                 if (h->owner == &acc_mode) lamp_let_go(k);
                 continue;
             }
@@ -45978,14 +46074,13 @@ static void acc_tick(void)
                 if (acc.cvd_samples < 12 && !(acc.cvd_seen[k >> 3] & (1u << (k & 7)))) {   /* the proof, once each */
                     acc.cvd_seen[k >> 3] |= (unsigned char)(1u << (k & 7));
                     acc.cvd_samples++;
-                    say("colour-blind inserts: %s shown %06x for the game's %06x", lamps[k].name, acc_remap(rgb, preset),
-                        rgb);
+                    say("%s: %s shown %06x for the game's %06x", what, lamps[k].name, shown, rgb);
                 }
             }
         }
         if (held && !acc.cvd_said) {
             acc.cvd_said = 1;
-            say("colour-blind inserts: the first of the game's colours recoloured (%d insert(s) this tick)", held);
+            say("%s: the first of the game's colours recoloured (%d insert(s) this tick)", what, held);
         }
     }
     if (spk_live) {
@@ -46052,6 +46147,7 @@ static void acc_arm(void)
             acc.cvd_wanted = 0;
         }
     }
+    if (acc.own_wanted) say("lamp colours: the game's RGB inserts in the project's own colours");
     if (acc.cvd_wanted)
         say("colour-blind inserts: the game's RGB inserts in %s colours%s", acc.cvd_default == 1 ? "red-green" : "blue-yellow",
             acc.cvd_setting ? " while the service menu's COLOUR BLIND says so (0 Off, 1 red-green, 2 blue-yellow)" : "");
@@ -46107,7 +46203,7 @@ static void acc_arm(void)
         acc.spoken_wanted = spk_live;
     }
     if (acc.cap_wanted) cap_arm();
-    acc.on = acc.cvd_wanted || acc.spoken_wanted || cap_live;
+    acc.on = acc.cvd_wanted || acc.own_wanted || acc.spoken_wanted || cap_live;
 }
 
 /* ==== PAD-1788's crash records, game starts and hangs: kept by the flight recorder (PAD-1787) ====================
@@ -50274,7 +50370,7 @@ static void pad_mode_start(void)
             : icn_cfg_only() ? "icnotice.cfg" : quiet_cfg_only() ? "quiet.cfg" : race_cfg_only() ? "race.cfg"
             : lock_cfg_only() ? "playtimes.cfg"
             : "cabshow.cfg");
-        if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
+        if (n_cabs || acc.cvd_wanted || acc.own_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */
         if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on || quiet_wanted() || lock_wanted() || race_wanted())

@@ -207,6 +207,9 @@ data sound_request_count    0x004bdf0c
 data lamp_layers            0x00590140
 #   light_count: derived from 2 places, e.g. 0xa0af8+0x24 [The Beatles 1.29, Godzilla Premium/LE 1.16, Godzilla Pro 1.15]
 data light_count            0x00603d18
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x00588698
+data lamp_base_blink        0x00588db0
 # data city_variants          NOT PLACED: no code that loads it could be lined up
 # data stock_mode_manager     NOT PLACED: no code that loads it could be lined up
 # data rule_battle            NOT PLACED: no code that loads it could be lined up

@@ -1823,6 +1823,10 @@ def access_into(result, game_elf, scratch, access, only=False):
     if preset and AC.title_refusal(result.profile, "cvd"):
         result.lines.append("color-blind inserts: left out - %s" % AC.title_refusal(result.profile, "cvd"))
         preset = ""
+    colors = dict(access.get("colors") or {})           # PAD-2609: the project's own lamp colours
+    if colors and AC.title_refusal(result.profile, "colors"):
+        result.lines.append("lamp colors: left out - %s" % AC.title_refusal(result.profile, "colors"))
+        colors = {}
     spoken = bool(access.get("spoken"))
     flippers = ((SMo.flipper_buttons(game_elf) + [0, 0])[:2] if spoken and AC.flipper_hold_ok(result.profile)
                 else (0, 0))                        # PAD-1607: no flipper hold where the runtime cannot see the edges
@@ -1833,15 +1837,18 @@ def access_into(result, game_elf, scratch, access, only=False):
     os.makedirs(scratch, exist_ok=True)
     if captions:
         captions = _captions_into(result, scratch, captions, access.get("captions_setting") or 0)
-    if not preset and not spoken and not captions:
+    if not preset and not colors and not spoken and not captions:
         return result
     text = AC.cfg_text(preset, access.get("cvd_setting") or 0, spoken, access.get("spoken_setting") or 0, flippers,
                        only=only, captions=bool(captions), captions_setting=access.get("captions_setting") or 0,
-                       look=access.get("caption_look"), look_settings=access.get("look_settings"))
+                       look=access.get("caption_look"), look_settings=access.get("look_settings"), colors=colors)
     path = os.path.join(scratch, AC.CFG_NAME)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     result.access_file = path
+    if colors:
+        result.lines.append("lamp colors: %d of the game's colors changed on its RGB inserts%s" % (
+            len(colors), " while COLOR BLIND is Off" if preset else ""))
     if preset:
         result.lines.append("color-blind inserts: %s colors on the game's RGB inserts, %s" % (
             AC.PRESETS[preset][1].lower(), "switched in the service menu (COLOR BLIND)" if access.get("cvd_setting")

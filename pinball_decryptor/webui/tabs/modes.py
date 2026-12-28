@@ -492,6 +492,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  diff_levels={"why": "", "rows": []}, diff_tip=self.DIFF_TIP)
         self.set(comp_on=False, comp_note="", comp_note_kind="", comp_shown=False,   # PAD-1041
                  comp_tip=self.COMP_TIP)
+        self.set(lampc_shown=False, lampc_on=False, lampc_map={}, lampc_note="", lampc_note_kind="",         # PAD-2609
+                 lampc_project="", lampc_tip=self.LAMPC_TIP)
         self.set(cvd_on=False, cvd_preset="red_green", cvd_note="", cvd_note_kind="", cvd_shown=False,   # PAD-1589
                  cvd_tip=self.CVD_TIP, cvd_presets=self._cvd_presets(),
                  spk_on=False, spk_note="", spk_note_kind="", spk_shown=False, spk_tip=self.SPK_TIP,
@@ -2636,6 +2638,9 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         return True
 
     # PAD-1589: color-blind insert colors and spoken scores (plugins/stern/accessibility.py), on the Play options tab
+    LAMPC_TIP = (
+        "Changes the colors of the playfield inserts. Pick what each of the game's colors shows as. Inserts that "
+        "can't show every color stay as they are, and so do the colors in your own modes. Write puts it on the card.")
     CVD_TIP = (
         "For players with color blindness. The game tells its shots apart by the colors of its RGB inserts, and red, "
         "orange, yellow and green look alike to a player with red-green color blindness (yellow and orange, blue and "
@@ -2684,6 +2689,14 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                 "On the card, spoken in %s: SPOKEN SCORES in the service menu, Off to start with.%s" % (
                     how, "" if _AC.flipper_hold_ok(prof) else " On this game they are said at each ball's end only "
                     "(not on the left flipper button in attract)."), ""))
+        mine = _AC.lamp_colours(project) if project else {"on": False, "map": {}}        # PAD-2609
+        l_why = _AC.title_refusal(prof, "colors") if project else ""
+        l_note = "" if not mine["on"] else l_why or (
+            "Nothing is changed yet. Pick a color below." if not mine["map"] else
+            "While COLOR BLIND is on in the service menu, the machine shows the color-blind colors instead of these."
+            if c_on and not c_why else "")
+        self.set(lampc_shown=bool(project) and (mine["on"] or not l_why), lampc_on=mine["on"], lampc_map=mine["map"],
+                 lampc_note=l_note, lampc_note_kind="err" if mine["on"] and l_why else "", lampc_project=project or "")
         self.set(cvd_shown=bool(project) and (c_on or not c_why), cvd_on=c_on, cvd_preset=preset,
                  cvd_note=c_note, cvd_note_kind=c_kind,
                  spk_shown=bool(project) and (s_on or not s_why), spk_on=s_on, spk_note=s_note, spk_note_kind=s_kind)
@@ -2711,6 +2724,51 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         from ...plugins.stern import accessibility as _AC
         look = _AC.caption_look(project)
         self.set(cap_look=look, cap_look_own=any(n != _AC.CAPTION_LOOK[k]["default"] for k, n in look.items()))
+
+    def _keep_lamp_colours(self, on, picks):
+        from ...core import history_log
+        from ...core import lamp_colours as LC
+        from ...plugins.stern import accessibility as _AC
+        project = self.project()
+        if not project:
+            return False
+        was = _AC.save_lamp_colours(project, on, picks)
+        now = _AC.lamp_colours(project)
+        said = lambda m, k: m["map"].get(k, "the game's own")       # noqa: E731
+        hist = [history_log.diff_scalar("play options  lamp colors", "on" if was["on"] else "off", "on" if now["on"] else "off")]
+        hist += [history_log.diff_scalar("play options  lamp color %s" % k, said(was, k), said(now, k)) for k in LC.COLOURS]
+        history_log.record(project, [h for h in hist if h])
+        self._publish_access(project)
+        return True
+
+    @rpc
+    def set_lamp_colours(self, on):
+        """PAD-2609: tick or untick the project's own lamp colors; the picks are kept while it is unticked."""
+        from ...plugins.stern import accessibility as _AC
+        ok = self._keep_lamp_colours(bool(on), _AC.lamp_colours(self.project())["map"])
+        if ok:
+            self._say("lamp colors: %s" % ("the card gets them at the next Write" if on else "not on the card"))
+        return ok
+
+    @rpc
+    def set_lamp_colour(self, key, colour=None):
+        """PAD-2609: what one of the game's colors shows as ("#rrggbb"), or None for the game's own."""
+        from ...plugins.stern import accessibility as _AC
+        mine = _AC.lamp_colours(self.project())
+        return self._keep_lamp_colours(mine["on"], dict(mine["map"], **{str(key): colour}))
+
+    @rpc
+    def reset_lamp_colours(self):
+        """PAD-2609: every color the game's own again."""
+        from ...plugins.stern import accessibility as _AC
+        return self._keep_lamp_colours(_AC.lamp_colours(self.project())["on"], {})
+
+    @rpc
+    def lamp_playfield(self):
+        """PAD-2609: :meth:`blocks_playfield` for the open project's own title (no mode need be shown)."""
+        from ...plugins.stern import handicap as _HC
+        project = self.project()
+        return self._playfield_of(_HC.project_title(project) if project else None)
 
     @rpc
     def set_colour_blind(self, on, preset=None):
@@ -5837,9 +5895,11 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         shots it lights for. ``{"art", "w", "h", "why", "inserts": [{name, x, y, mono, shots}], "aim", "game", "lens", "look"}``:
         ``mono`` a single-colour insert, ``lens`` the colours the user gave them ({name: "#rrggbb"}), ``look`` the
         Real LEDs / All RGB switch (insert_colours, PAD-668)."""
+        return self._playfield_of(self._shown or self._profile)
+
+    def _playfield_of(self, p):
         from pinball_decryptor.plugins.stern import playfield_art as PA
         from ..shellx_common import off_loop
-        p = self._shown or self._profile
         out = {"art": "", "w": 0, "h": 0, "why": "", "inserts": []}
         if p is None:
             out["why"] = "No card picked yet."
@@ -5848,7 +5908,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         for i in PA.insert_places(port):
             # ``own``: the colour a one-colour insert's NAME says ("TOP GI-BLU (x10)"), its colour until the user
             # sets one (PAD-1144); "" = white
-            out["inserts"].append({"name": i["name"], "x": i["x"], "y": i["y"], "mono": i["mono"],
+            out["inserts"].append({"name": i["name"], "x": i["x"], "y": i["y"], "mono": i["mono"], "full": i["full"],
                                    "own": (IC.named_colour(i["name"]) or "") if i["mono"] else "",
                                    "shots": PA.insert_shots(p, i["shot"])})
         game = p.game_dir

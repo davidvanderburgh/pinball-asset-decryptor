@@ -135,6 +135,9 @@ data rule_cities            0x007217f8
 data layered_displays       0x006bc1dc
 data lamp_layers            0x0078714c
 data light_count            0x0072e9cc
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x0078585c
+data lamp_base_blink        0x00785f74
 data score_mult             0x006c7728
 data switch_records         0x0073b294
 data switch_count           0x007abf38

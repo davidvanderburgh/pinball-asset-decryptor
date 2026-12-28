@@ -174,6 +174,9 @@ event game_over      0x47
 data lamp_layers            0x006e0fb8
 #   light_count: the light table accessor's bound
 data light_count            0x006e7c50
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x006e4320
+data lamp_base_blink        0x006e4a38
 #   the slot layout and fade: Godzilla's, checked in the emulator (item 164)
 value lamp_slot_size       40
 value lamp_slot_level      2

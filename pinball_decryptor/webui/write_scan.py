@@ -466,6 +466,7 @@ def pending_rows(window, mfr, assets_path, *, grow_on, direct):
     rows.extend(full_frame_rows(mfr, assets_path))
     rows.extend(score_colour_rows(mfr, assets_path))
     rows.extend(service_menu_rows(mfr, assets_path))
+    rows.extend(_ssd_left_off(mfr, direct, lamp_colour_rows(mfr, assets_path)))
     rows.extend(_ssd_left_off(mfr, direct, defaults_rows(mfr, assets_path)))
     rows.extend(theme_rows(mfr, assets_path))
     from ..core import card_extras, ssh_card
@@ -704,6 +705,25 @@ def service_menu_rows(mfr, assets_path):
             label += "  —  not set up yet (shows 0)"
         out.append(("service menu: " + label, "program", PENDING_SERVICE_MENU, "pending"))
     return out
+
+
+#: PAD-2609: the project's own lamp colors
+PENDING_LAMP_COLOURS = "Pending (lamp colors)"
+
+
+def lamp_colour_rows(mfr, assets_path):
+    """PAD-2609: the project's own lamp colors, as one row (they make no service menu row)."""
+    # parity: PAD-2609 ships the project's own lamp colours on Spike 2 first
+    if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
+        return []
+    try:
+        from ..plugins.stern import accessibility, handicap
+        n = len(accessibility.load_lamp_colours(assets_path))
+        if not n or accessibility.title_refusal(handicap.project_title(assets_path), "colors"):
+            return []
+    except Exception:                                   # noqa: BLE001
+        return []
+    return [("lamp colors: %d changed" % n, "program", PENDING_LAMP_COLOURS, "pending")]
 
 
 #: PAD-2440: clips ticked Full frame, one by one
@@ -1083,6 +1103,12 @@ def fingerprint(window, assets_path, epoch, grow_on):
         # the Service menu tab's rows
         from ..plugins.stern import service_menu
         parts.append(service_menu.wanted(assets_path))
+    except Exception:                                   # noqa: BLE001
+        parts.append(None)
+    try:
+        # PAD-2609: the project's own lamp colors
+        from ..plugins.stern import accessibility
+        parts.append(sorted(accessibility.load_lamp_colours(assets_path).items()))
     except Exception:                                   # noqa: BLE001
         parts.append(None)
     try:

@@ -472,6 +472,9 @@ site frame_kick          0x002a5530 0xe92d4070 0xe2906008
 # this build (allocator 0x3a6010, pool 0x3a623c, compositor 0x4d7d04) (the allocator, the pool, the compositor).
 data lamp_layers            0x007d408c
 data light_count            0x007d38f0
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x007f8840
+data lamp_base_blink        0x007f8f58
 value lamp_slot_size        40
 value lamp_slot_level       2
 value lamp_slot_alpha       3

@@ -202,6 +202,9 @@ event tilt           0xc6
 data lamp_layers            0x006515b8
 #   light_count: the light table accessor's bound
 data light_count            0x006c3bf8
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x006c63a0
+data lamp_base_blink        0x006c6ab4
 #   the slot layout and fade: Godzilla's, checked in the emulator (item 164)
 value lamp_slot_size       40
 value lamp_slot_level      2

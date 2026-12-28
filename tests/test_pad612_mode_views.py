@@ -106,7 +106,7 @@ def test_blocks_playfield_gives_the_picture_and_the_inserts(tmp_path, monkeypatc
         assert got["art"].startswith("data:image/png;base64,")
         got_art = got["art"]
         ramp = next(i for i in got["inserts"] if i["name"] == "RIGHT RAMP")
-        assert ramp == {"name": "RIGHT RAMP", "x": 199, "y": 189, "mono": False, "own": "", "shots": ["Right ramp"]}   # PAD-668: an RGB insert
+        assert ramp == {"name": "RIGHT RAMP", "x": 199, "y": 189, "mono": False, "full": True, "own": "", "shots": ["Right ramp"]}   # PAD-668: an RGB insert
         assert len(got["inserts"]) == 81
         assert got["aim"]["from"]["right_ramp"] == "left" and "right" in got["aim"]["flippers"]     # PAD-2564
         # a card of another game: the inserts still, no picture, and why

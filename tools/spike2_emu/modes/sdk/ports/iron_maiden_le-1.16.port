@@ -254,6 +254,8 @@ scene hud                  7b4db7ef1fa23cfb5e115a2a2c89d46a6a2ebc4a
 data lamp_layers            0x006155ec
 #   light_count: the lamp pool's slot count (the light table's, item 165; not the device table's)
 data light_count            0x005814f0
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x00586024
 #   the slot layout and fade: Godzilla's, checked in the emulator (item 164)
 value lamp_slot_size       40
 value lamp_slot_level      2

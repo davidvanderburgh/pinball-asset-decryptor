@@ -27,6 +27,8 @@ runtime's file beside it on the card: ``access.cfg``."""
 CVD_KEY = "colour_blind"
 SPOKEN_KEY = "spoken_scores"
 CAPTIONS_KEY = "captions"
+#: PAD-2609: the project's own lamp colours, ``{"on": true, "map": {"red": "#00b4a0"}}`` (core.lamp_colours)
+LAMP_COLOURS_KEY = "lamp_colours"
 #: PAD-2410: how the captions look (core CAPTION_LOOK), only what differs from the defaults; kept with captions off
 CAPTION_LOOK_KEY = "caption_look"
 #: the runtime's file beside the mode runtime (/usr/local/padmode on a card, /dump in the rig)
@@ -104,6 +106,35 @@ def save_cvd(project, on, preset=None):
         data[CVD_KEY] = {"on": bool(on), "preset": preset}
     else:
         data.pop(CVD_KEY, None)
+    staged_changes.save(project, data)
+    return was
+
+
+def lamp_colours(project):
+    """PAD-2609: ``{"on": bool, "map": {colour: "#rrggbb"}}``, the project's own lamp colours; the map is kept while
+    they are switched off."""
+    from ...core import lamp_colours as LC
+    raw = _raw(project, LAMP_COLOURS_KEY)
+    return {"on": bool(raw.get("on")), "map": LC.clean(raw.get("map"))}
+
+
+def load_lamp_colours(project):
+    """The map the project puts on its card, ``{}`` for none (switched off, or no colour changed)."""
+    mine = lamp_colours(project)
+    return mine["map"] if mine["on"] else {}
+
+
+def save_lamp_colours(project, on, picks):
+    """Keep the project's own lamp colours; returns what they were."""
+    from ...core import lamp_colours as LC
+    from ...core import staged_changes
+    was = lamp_colours(project)
+    data = staged_changes.load(project)
+    picks = LC.clean(picks)
+    if on or picks:
+        data[LAMP_COLOURS_KEY] = {"on": bool(on), "map": picks}
+    else:
+        data.pop(LAMP_COLOURS_KEY, None)
     staged_changes.save(project, data)
     return was
 
@@ -191,6 +222,8 @@ NO_SOUND = "The app cannot add sounds of its own to %s yet, so it cannot say the
 #: PAD-1607: a title whose inserts each have one fixed color (its port names no RGB insert: Star Wars ELG, James Bond
 #: 60th LE, Jurassic Park): the runtime leaves those alone, so the colors would change nothing
 NO_RGB = "%s's inserts each have one color of their own, so there is nothing for the color-blind colors to change."
+#: PAD-2609
+NO_COLORS_A64 = "%s runs on Spike 3, where the app cannot change the lamp colors yet."
 #: PAD-1607: a Spike 3 card's words ride a carrier, a request of the game's it never plays, measured per build
 #: (:data:`.mode_sounds.TITLES_A64`)
 NO_CARRIER_A64 = ("The app does not know a sound of %s's that the game never plays yet, which the spoken numbers need "
@@ -245,10 +278,14 @@ def flipper_hold_ok(prof):
 
 
 def title_refusal(prof, what):
-    """Why ``prof``'s title cannot take *what* (``"cvd"``, ``"spoken"``, ``"captions"``), or ``""``. PAD-1607: a Spike 3 title by its
+    """Why ``prof``'s title cannot take *what* (``"cvd"``, ``"colors"``, ``"spoken"``, ``"captions"``), or ``""``. PAD-1607: a Spike 3 title by its
     64-bit port as a Spike 2 one by its own, and its spoken words need a carrier (:func:`carrier_calls`)."""
     if prof is None:
         return NO_TITLE
+    if what == "colors":
+        if is_spike3(prof):  # parity: PAD-2609 ships the project's own lamp colours on Spike 2 first
+            return NO_COLORS_A64 % prof.label
+        what = "cvd"                                    # the same inserts, by the same layer
     from . import mode_project as MP
     try:
         port = MP.read_port(MP.port_path(prof))
@@ -273,14 +310,18 @@ def title_refusal(prof, what):
 
 
 def cfg_text(cvd_preset="", cvd_setting=0, spoken=False, spoken_setting=0, flippers=(0, 0), only=False,
-             captions=False, captions_setting=0, look=None, look_settings=None):
-    """``access.cfg``: ``cvd <default value> <row address>`` (address 0: no row, the preset always on), ``spoken <row
+             captions=False, captions_setting=0, look=None, look_settings=None, colors=None):
+    """``access.cfg``: ``cvd <default value> <row address>`` (address 0: no row, the preset always on), ``colors <the nine
+    colours shown>`` (PAD-2609: the project's own map, in the order of core.lamp_colours.COLOURS), ``spoken <row
     address> <left flipper switch>,<right>`` (address 0: always on), ``captions <row address> <font set>`` (address 0:
     always on; the words are in ``captions.cfg``), ``caplook <what> <value> <row address>`` for each part of how they
     look (PAD-2410; address 0: no row, always that value), ``only`` when the card carries no modes."""
     lines = ["# PAD-1589: color-blind insert colors and spoken scores (pad_mode_runtime.c \"accessibility\")"]
     if cvd_preset:
         lines.append("cvd\t%d\t0x%x" % (preset_value(cvd_preset), int(cvd_setting or 0)))
+    if colors:
+        from ...core import lamp_colours as LC
+        lines.append("colors\t" + ",".join("0x%06x" % c for c in LC.targets(colors)))
     if spoken:
         lines.append("spoken\t0x%x\t%d,%d" % (int(spoken_setting or 0), int(flippers[0] or 0), int(flippers[1] or 0)))
     if captions:

@@ -323,7 +323,10 @@ def runtime(tmp_path_factory):
                 "\nint pm_layers(void) { return 0; }\n"
                 # PAD-1589: lamp_write's colour-blind remap is defined in the accessibility section, outside this
                 # one; the preset (acc_cvd_now) is never set here, so colours pass through as they are
-                "\nstatic unsigned acc_remap(unsigned rgb, int preset) { return rgb & 0xffffffu; }\n")
+                "\nstatic unsigned acc_remap(unsigned rgb, int preset) { return rgb & 0xffffffu; }\n"
+                # PAD-2609: the project's own lamp colours, never on here either
+                "static unsigned own_remap(unsigned rgb) { return rgb & 0xffffffu; }\n"
+                "static int own_can(int k) { return k >= 0; }\n")
     # PAD-1282 / PAD-1283: the runtime's PM_PTR and lamp_group_fn, which the section uses but sit outside it
     types = "\n".join(ln for ln in src.splitlines()
                       if ln.startswith(("#define PM_PTR ", "typedef pm_addr (*lamp_group_fn)")))

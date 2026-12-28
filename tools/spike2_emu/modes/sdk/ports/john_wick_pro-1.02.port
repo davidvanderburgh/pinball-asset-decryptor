@@ -139,6 +139,9 @@ data display_effects        0x00711f30
 data layered_displays       0x00613660
 data lamp_layers            0x006904e8
 data light_count            0x006d6890
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x006916dc
+data lamp_base_blink        0x00691df4
 data score_mult             0x00620350
 data switch_records         0x006e1538
 data switch_count           0x006e4610

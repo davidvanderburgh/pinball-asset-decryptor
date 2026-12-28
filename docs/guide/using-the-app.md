@@ -816,6 +816,23 @@ Fun, American Pinball and Dutch Pinball games.
   Spike 1, Chicago Gaming and Pedretti games do not have it.
 - **Defaults** puts the app's own numbers back.
 
+### Lamp colors (Stern Spike 2)
+
+**Lamp colors**, on the Play options tab, changes the colors of the playfield
+inserts. Each of the game's nine colors (red, orange, yellow, green, cyan, blue,
+purple, magenta and white) gets the color you pick, and the game's playfield
+picture beside the list shows the result before you Write. Hover over a color to
+see every insert in it.
+
+- A color between two of the game's is blended from your two picks, and a dim
+  insert shows a dim version of its color.
+- An insert that can't show every color stays as it is. Some have one fixed
+  color, and a few, like the building fire on Godzilla, have no blue light.
+- The colors in your own modes stay as you made them.
+- With **Color-blind insert colors** on the card too, the machine shows the
+  color-blind colors while COLOR BLIND is on in the service menu, and yours
+  while it is off.
+
 ### Captions (Stern Spike 2 and 3)
 
 **Captions**, on the Play options tab, puts each callout's words on the game's

@@ -393,6 +393,9 @@ event multiball_start site mball_start
 #   lamp_layers: derived from 2 places (0x3c14d4+0x8 on Godzilla); light_count: derived from 2 places.
 data lamp_layers            0x005bc520
 data light_count            0x005931f0
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x005bfe08
+data lamp_base_blink        0x005c0520
 value lamp_slot_size        40
 value lamp_slot_level       2
 value lamp_slot_alpha       3

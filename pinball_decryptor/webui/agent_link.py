@@ -307,7 +307,12 @@ def register(ctx):
         known(ns or "-")
         return search_rows(ctx.store.namespace(ns), query, key, limit, ns)
 
+    def guide(query, limit=5):
+        """The parts of PAD's written help that answer *query* (PAD-2632)."""
+        return ctx.window.service("shellx").help_for_agent(query, limit)
+
     reg.register("agent.search", search, on_loop=False)
+    reg.register("agent.help", guide, on_loop=False)
     reg.register("agent.calls", calls, on_loop=False)
     reg.register("agent.hello", hello, on_loop=False)
     reg.register("agent.use_files", use_files, on_loop=False)

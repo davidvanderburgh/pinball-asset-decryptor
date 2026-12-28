@@ -2,6 +2,7 @@
     python scripts/shot_pad2632.py <repo> <out_dir> before
     python scripts/shot_pad2632.py <repo> <out_dir> after        (a real, signed-in Claude Code answers)
     python scripts/shot_pad2632.py <repo> <out_dir> after-more   (signed out, and a narrow window)
+    python scripts/shot_pad2632.py <repo> <out_dir> after-help   (the help search, Ask why, Take this to Discord)
     python scripts/shot_pad2632.py <repo> <out_dir> after-lights (a light show from its dialog; needs PAD2625_CARD)
 Serves <repo> on a scratch project of a few sounds borrowed from PAD2632_SOURCE (copied, never written).
 Needs Playwright (the user site-packages one), the installed Edge, and ffmpeg for the GIF.
@@ -136,6 +137,86 @@ def settle(page, film=None, until=lambda s: s["status"] in ("idle", "error", "si
         if until(s):
             return s
     raise SystemExit("the agent did not finish: %s" % s["status"])
+
+
+def before_help(p, repo, out, scratch, project):
+    proc, url = serve(repo, scratch, project)
+    try:
+        browser, page = open_page(p, url)
+        page.get_by_role("button", name="Tips for this tab").click()
+        time.sleep(1)
+        page.screenshot(path=os.path.join(out, "before_help-search.png"))
+        page.keyboard.press("Escape")
+        page.keyboard.press("Control+k")
+        page.get_by_role("combobox", name="Find anything").press_sequentially("replace a song")
+        time.sleep(1.5)
+        page.screenshot(path=os.path.join(out, "before_find-help.png"))
+        browser.close()
+    finally:
+        proc.terminate()
+
+
+def after_help(p, repo, out, scratch, project):
+    """The help search, the Ask buttons, a how-to question answered by a real agent, and the post for Discord."""
+    def shot(page, name):
+        page.screenshot(path=os.path.join(out, "after_%s.png" % name))
+
+    global LAUNCHER
+    flag = os.path.join(scratch, "error.txt")
+    # an error box to press Ask why on, shown when the flag file appears
+    LAUNCHER = LAUNCHER.replace("sys.exit(", """import os, threading, time
+from pinball_decryptor.webui import compat
+def _box():
+    while not os.path.exists(%r):
+        time.sleep(.2)
+    compat.messagebox.showerror("Write failed", "The new card image could not be written: there is not enough free space on the drive.")
+threading.Thread(target=_box, daemon=True).start()
+sys.exit(""" % flag.replace("%", "%%"))
+    proc, url = serve(repo, scratch, project)
+    try:
+        browser, page = open_page(p, url)
+        page.set_default_timeout(8000)
+        page.keyboard.press("Control+k")
+        page.get_by_role("combobox", name="Find anything").press_sequentially("replace a song")
+        time.sleep(1.5)
+        shot(page, "find-help")
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Tips for this tab").click()
+        time.sleep(1)
+        page.get_by_label("Search the help", exact=True).press_sequentially("ubuntu failed to install")
+        time.sleep(1.5)
+        shot(page, "help-search")
+        page.locator(".sx-tips-hit").filter(has_text="Common problems").first.click()
+        time.sleep(1)
+        shot(page, "help-page")
+        page.get_by_label("Search the help", exact=True).fill("How do I put my own song in a game?")
+        time.sleep(.6)
+        page.locator(".sx-tips").get_by_role("button", name="Ask your agent").click()
+        time.sleep(2)
+        shot(page, "question-kept")
+        page.get_by_role("button", name="Start chatting").click()
+        settle(page, until=lambda s: s["status"] != "idle", limit=15)
+        settle(page, limit=120)
+        time.sleep(.5)
+        shot(page, "agent-answers-from-help")
+        for i in panel(page)["items"]:
+            print(i["k"], i.get("tool", ""), i.get("arg", ""), i.get("text", "").encode("ascii", "replace").decode())
+        open(flag, "w").close()
+        page.get_by_role("button", name="Ask why").wait_for()
+        time.sleep(.6)
+        shot(page, "ask-why")
+        page.get_by_role("button", name="Ask why").click()
+        settle(page, until=lambda s: s["status"] != "idle", limit=15)
+        settle(page, limit=120)
+        print("---", panel(page)["items"][-1].get("text", "").encode("ascii", "replace").decode())
+        page.get_by_role("button", name="Take this to Discord").click()
+        time.sleep(1.2)
+        shot(page, "take-to-discord")
+        print(page.get_by_label("Your post").input_value().encode("ascii", "replace").decode())
+        print("page errors:", page.errors)
+        browser.close()
+    finally:
+        proc.terminate()
 
 
 def after(p, repo, out, scratch, project):
@@ -282,7 +363,7 @@ def stop(proc):
         proc.kill()
 
 
-PHASES = {"after": after, "after-more": after_more, "after-lights": after_lights}
+PHASES = {"after": after, "after-more": after_more, "after-lights": after_lights, "after-help": after_help, "before-help": before_help}
 
 
 def main():

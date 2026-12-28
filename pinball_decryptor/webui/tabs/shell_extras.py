@@ -28,6 +28,7 @@ import logging
 import os
 import sys
 import threading
+import time
 import types
 
 from ... import __version__
@@ -1334,6 +1335,82 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
                 "sections": [list(s) for s in sections],
                 "general": [list(s) for s in general],
                 "tabs": tabs}
+
+    # -- searching the help (PAD-2632): the Tips window, Find anything, and an agent's pad_help
+    def _help_sections(self):
+        """What the help search looks through: the tips of the tabs on screen, the general ones, the guide pages."""
+        from ..i18n import translator
+        from ...core import help_search
+        from ..help_content import GENERAL_CONTENT, sections_for
+        from ..tips_render import plain, render, slug
+        lang = self.ctx.store.get("shell", "lang") or "en"
+        mfr = getattr(self.window, "current_mfr", None)
+        tabs = []
+        for svc in self.window.tabs:
+            if getattr(svc, "_visible", False) and svc.key and svc.key not in [k for k, _l in tabs]:
+                tabs.append((svc.key, svc.label))
+        now = (lang, getattr(mfr, "key", ""), getattr(mfr, "current_era", ""), tuple(tabs))
+        kept = getattr(self, "_help_kept", None)
+        if kept and kept[0] == now and time.monotonic() - kept[1] < 120:
+            return kept[2]
+        tr = translator(lang)
+        out = []
+        for key, label, sections in [(k, lb, sections_for(k, mfr)) for k, lb in tabs] + [("", "General", GENERAL_CONTENT)]:
+            for title, body in sections:
+                text = plain(render(body))
+                row = {"key": "tip:%s:%s" % (key, slug(title)), "kind": "tip", "title": title, "place": label, "text": text,
+                       "tab": key, "anchor": slug(title), "shown": tr(title), "beside": tr(label)}
+                if lang != "en":            # found by the words on screen too
+                    row["local"] = plain(render(body, tr=tr))
+                    row["text"] = "\n".join([text, tr(title), row["local"]])
+                    row["english"] = text
+                out.append(row)
+        out += help_search.guide_sections()
+        self._help_kept = (now, time.monotonic(), out)
+        return out
+
+    @rpc(loop=False)
+    def help_search(self, query, limit=8):
+        """The parts of PAD's help that answer *query*, best first. Needs no AI and no network."""
+        from ...core import help_search
+        query = str(query or "")[:300]
+        out = []
+        for s in help_search.search(self._help_sections(), query, max(1, min(int(limit or 8), 30))):
+            out.append({"key": s["key"], "kind": s["kind"], "title": s.get("shown") or s["title"],
+                        "place": s.get("beside") or s["place"], "tab": s.get("tab", ""), "anchor": s.get("anchor", ""),
+                        "text": help_search.snippet(s.get("local") or s["text"], query)})
+        return out
+
+    @rpc(loop=False)
+    def help_read(self, key):
+        """One section of the guide, for the Tips window to show."""
+        from ...core import help_search
+        from ..getting_started import docs_url
+        from ..tips_render import render
+        s = next((s for s in help_search.guide_sections() if s["key"] == key), None)
+        if s is None:
+            return None
+        return {"key": key, "title": s["title"], "place": s["place"], "blocks": render(s["text"]),
+                "url": docs_url(key.partition(":")[2])}
+
+    def help_for_agent(self, query, limit=5):
+        """pad_help: the same search, with each part's words and where the user finds it."""
+        from ...core import help_search
+        from ..getting_started import docs_url
+        query = str(query or "")[:300]
+        out = []
+        for s in help_search.search(self._help_sections(), query, max(1, min(int(limit or 5), 10))):
+            row = {"heading": s["title"], "text": help_search.excerpt(s.get("english") or s["text"], query)}
+            if s["kind"] == "guide":
+                row.update(where="PAD's guide, page \"%s\"" % s["place"], link=docs_url(s["key"].partition(":")[2]))
+            else:
+                row["where"] = "Tips in PAD (the ? in the top bar), %s" % (
+                    "tab \"%s\"" % s["place"] if s["tab"] else "under General")
+            out.append(row)
+        if out:
+            return {"covered": True, "results": out}
+        return {"covered": False, "results": [], "next": "The help has nothing on this. Try once more with other words "
+                "for the same thing. If that finds nothing either, tell the user PAD's help does not cover it."}
 
     # ------------------------------------------------------------------
     # the disclaimer (webui/disclaimer_text.py)

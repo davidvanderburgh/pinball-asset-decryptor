@@ -7,6 +7,7 @@ import { Component } from "./vendor/preact-htm.js";
 import { useNs, useLog, useConnected, useEvent, state } from "./core/store.js";
 import { call, onCallError } from "./core/rpc.js";
 import { DialogHost, openDialog } from "./core/dialogs.js";
+import { askAgent } from "./core/ask_agent.js";
 import { dismissPageBoot } from "./core/pageboot.js";
 import { dur, enterPage, keepLeaving, EASE_OUT } from "./core/motion.js";
 import { applyTheme } from "./core/theme.js";
@@ -540,6 +541,8 @@ function findMenus(shell) {
       { label: "Showcase", onClick: () => call("shellx.games_open") },
       { label: "Getting started", onClick: () => call("shellx.getting_started_open") },
       ...(working ? [{ label: "Tips for this tab", onClick: () => openDialog("tips") }] : []),
+      { label: "Search the help", onClick: () => openDialog("tips", { find: true }) },
+      ...((state.agentpanel || {}).enabled ? [{ label: "Ask your agent", onClick: () => askAgent("") }] : []),
       { label: "Report a problem", onClick: () => openDialog("report") },
       { label: "Join our Discord", onClick: () => call("shellx.open_discord") },
       ...(sx.donations ? [{ label: "Donate to an animal shelter", onClick: () => openDialog("donations") }] : [])] },

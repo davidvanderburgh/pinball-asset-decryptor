@@ -71,6 +71,23 @@ The robot button in the top bar opens and closes the panel. The agent goes on
 while it is closed, and a dot on the button means it is waiting for an answer.
 The chat is still there the next time you open the app. **+** starts a new one.
 
+### Asking it for help
+
+Ask it how something is done, or why something went wrong. It looks in PAD's
+own guide and tips first and names the page it used. It can also see your
+project and the log, which a guide can't.
+
+- **Ask your agent** in the Tips window (the **?** in the top bar) hands over
+  what you typed in the search box.
+- **Ask why** on an error message asks about that error.
+- Not solved? **Take this to Discord**, below the chat, makes a short post:
+  your question, the PAD version, the game, the last error and what the agent
+  tried. File paths, your account name and private links are left out. Read
+  it, change what you like, and paste it yourself. PAD posts nothing.
+
+No agent? The search box in the Tips window finds the same help without one.
+**Find anything** (Ctrl+K) lists it too.
+
 You need the agent's own program on this PC and an account with its maker,
 whose prices and terms apply.
 
@@ -122,6 +139,7 @@ have picked an agent in the panel, **Ask in the agent panel** sends the request 
 | `pad_answer` | Answers a question the app asks (Yes / No, OK, a file) |
 | `pad_result` | Waits for a long action (an extract, a build) to finish |
 | `pad_state`, `pad_search` | Reads what a tab shows, or finds rows in its list ("advance tank" on the Video tab) |
+| `pad_help` | Searches PAD's guide and tips, so that the agent answers questions from them |
 | `pad_use_files` | Hands the next Browse... / Choose... the files to use, the way dropping files on the button does |
 | `pad_log` | The last lines of the log |
 

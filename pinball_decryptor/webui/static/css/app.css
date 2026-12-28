@@ -1153,6 +1153,7 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .find-name { flex: 0 1 auto; min-width: 35%; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find-more { flex: 1 1 0; min-width: 0; text-align: right; color: var(--ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find-row mark { background: none; color: var(--accent); font-weight: 600; }
+.find-none .btn { margin-left: 10px; }
 .find-none { border-top: 1px solid var(--line); padding: 18px 16px; color: var(--ink-3); }
 
 /* PAD-2337: Captions > Check the words */

@@ -102,7 +102,7 @@ def test_protocol_handshake_and_tool_list():
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         ["result"]["tools"]]
     assert names == ["pad_status", "pad_find_calls", "pad_call",
-                     "pad_answer", "pad_result", "pad_state", "pad_search",
+                     "pad_answer", "pad_result", "pad_state", "pad_search", "pad_help",
                      "pad_use_files", "pad_log"]
     assert srv.handle({"jsonrpc": "2.0", "id": 3, "method": "nope"})[
         "error"]["code"] == -32601

@@ -95,6 +95,18 @@ html.bp-700 .sx-row > .lbl { padding-top: 4px; }
 /* ------------------------------------------------------------- tips */
 .sx-tips { position: fixed; z-index: 45; top: 60px; right: 14px; bottom: 58px; width: min(780px, calc(100vw - 96px)); background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; min-height: 0; }
 .sx-tips > .hd { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); min-width: 0; }
+.sx-tips-find { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--line); }
+.sx-tips-find > .i { flex: none; color: var(--ink-3); }
+.sx-tips-find input { flex: 1 1 auto; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; outline: none; padding: 5px 0; }
+.sx-tips-find:focus-within { box-shadow: inset 0 -2px 0 var(--accent); }
+.sx-tips-hits { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 10px 12px 20px; display: flex; flex-direction: column; gap: 4px; }
+.sx-tips-hits.sx-tips-text { display: block; padding: 12px 20px 24px; }
+.sx-tips-hits > p { margin: 8px 4px; }
+.sx-tips-hit { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.sx-tips-hit:hover, .sx-tips-hit:focus-visible { background: var(--sel); }
+.sx-tips-hit > .small:last-child { color: var(--ink-2); }
+/* beside the agent panel, not over it */
+html.ap-open:not(.ap-over) .sx-tips { right: calc(var(--agent-w) + 14px); width: min(780px, calc(100vw - var(--agent-w) - 96px)); }
 .sx-tips-mark { width: 26px; height: 26px; border-radius: 50%; background: var(--ok-soft); color: var(--ok); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 26px; }
 .sx-tips-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
 .sx-toc { border-right: 1px solid var(--line); overflow-y: auto; padding: 8px 6px; display: flex; flex-direction: column; gap: 1px; background: var(--bg-2); border-bottom-left-radius: 12px; }

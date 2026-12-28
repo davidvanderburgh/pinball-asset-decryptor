@@ -3,19 +3,22 @@
 // The project's files and text are searched in Python (webui/finder.py). Tabs, menu actions and the settings whose names are
 // written in the page are matched here, in English and in the language on screen. Both are drawn together, when the answer
 // is in, so the list does not jump. `fold`, `rankOf` and the order of a group are the twins of webui/find_index.py's.
-import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, Icon, Spinner, cx, menuOpen } from "./ui.js";
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Icon, Spinner, cx, menuOpen } from "./ui.js";
 import { useNs, state } from "./store.js";
 import { call } from "./rpc.js";
 import { t } from "./i18n.js";
 import { goTo } from "./goto.js";
 import { openPlace } from "./subpages.js";
 import { placesNow } from "./find_places.js";
+import { askAgent, useAgentAsk } from "./ask_agent.js";
+import { openDialog } from "./dialogs.js";
 
 const PER_KIND = 8;
 // kind: [its heading, its icon]; the order kinds go in when none matches better
 const KINDS = {
   tab: ["Go to", "external"], setting: ["Settings", "gear"], action: ["Actions", "play"], audio: ["Sounds", "audio"],
   video: ["Videos", "video"], image: ["Images", "images"], text: ["Text", "text"],
+  help: ["Help", "help"],
 };
 const ORDER = Object.keys(KINDS);
 
@@ -107,11 +110,15 @@ function grouped(items, found, words, tabName) {
   return out.sort((a, b) => a.hits[0].rank - b.hits[0].rank || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
 }
 
+/** PAD-2632: the parts of the help that answer *q*, in the order the search gave them; always the last group. */
+const helpGroup = (rows, q, words = wordsOf(q).filter((w) => w.length > 2)) => ({ kind: "help", total: rows.length, hits: rows.map((r) => ({ kind: "help", key: r.key, tab: r.tab,
+  words, label: r.title, shown: r.title, beside: r.place, run: () => openDialog("tips", { hit: r, find: q }) })) });
+
 // ------------------------------------------------------------ the box
 const idOf = (h) => h.kind + "\n" + (h.tab || "") + "\n" + h.key;
 
 export function FindBox({ shell, menus, onClose }) {
-  const s = useNs("find");
+  const s = useNs("find"), canAsk = useAgentAsk();
   const [q, setQ] = useState("");
   const [rows, setRows] = useState(null);                  // the settings Python lists; null until the box is ready
   const [ans, setAns] = useState({ q: "", groups: [] });
@@ -135,7 +142,7 @@ export function FindBox({ shell, menus, onClose }) {
     back.current = null;                                   // the place gone to takes the keyboard, not the old one
     onClose();
     if (!h.own) {
-      if (working && h.kind !== "action") await call("find.leave");
+      if (working && h.kind !== "action" && h.kind !== "help") await call("find.leave");
       h.run();
     } else if (await call("find.go", h.kind, h.key)) window.dispatchEvent(new Event("pad-reveal"));
   };
@@ -145,12 +152,20 @@ export function FindBox({ shell, menus, onClose }) {
     const words = wordsOf(q), mine = ++asked.current;
     if (!words.length) { enter.current = false; setAns({ q, groups: [] }); return; }
     if (rows === null) return;
+    const helped = q.trim().length > 2 ? call("shellx.help_search", q, 5) : null;      // it goes last, so it may come later
     (working ? call("find.search", q) : Promise.resolve([])).then((found) => {
       if (mine !== asked.current) return;                  // a newer question is out
       const groups = grouped(items, found || [], words, (ns) => t(((shell.tabs || []).find((x) => x.ns === ns) || {}).label || ""));
-      setAns({ q, groups, words });
+      setAns({ q, groups, words, more: !!helped });
       const hit = enter.current && first(groups);          // nothing yet: Enter waits for the rest of the project
-      if (hit) { enter.current = false; go(hit); }
+      if (hit) { enter.current = false; go(hit); return; }
+      if (helped) helped.then((tips) => {
+        if (mine !== asked.current) return;
+        const all = tips && tips.length ? [...groups, helpGroup(tips, q)] : groups;
+        setAns({ q, groups: all, words });
+        const h = enter.current && !(state.find || {}).building && first(all);
+        if (h) { enter.current = false; go(h); }
+      });
     });
   }, [q, rows, items, s.built]);
 
@@ -184,7 +199,7 @@ export function FindBox({ shell, menus, onClose }) {
     <div class="modal find" role="dialog" aria-modal="true" aria-label="Find anything" onKeyDown=${onKey}>
       <div class="find-top"><${Icon} name="search" cls="lg" />
         <input ref=${input} class="find-in" type="text" value=${q} spellcheck=${false} autocomplete="off" maxlength="200"
-          placeholder="Find a sound, video, picture, line of text, setting or action" aria-label="Find anything" role="combobox"
+          placeholder="Find a sound, video, picture, line of text, setting, action or help" aria-label="Find anything" role="combobox"
           aria-expanded=${flat.length ? "true" : "false"} aria-controls="find-list" aria-activedescendant=${cur ? "find-" + flat.indexOf(cur) : undefined}
           onInput=${(e) => { enter.current = false; setSel(""); setQ(e.target.value); }} />
         ${s.building ? html`<span class="find-reading" role="status"><${Spinner} /><span>Still reading the project…</span></span>` : null}
@@ -197,10 +212,11 @@ export function FindBox({ shell, menus, onClose }) {
             class=${cx("find-row", h === cur && "on", h.disabled && "off")} aria-selected=${h === cur ? "true" : "false"} aria-disabled=${h.disabled ? "true" : undefined}
             onMouseMove=${(e) => (e.movementX || e.movementY) && h !== cur && setSel(idOf(h))} onMouseDown=${(e) => e.preventDefault()} onClick=${() => go(h)}>
             <${Icon} name=${KINDS[g.kind][1]} />
-            <span class="find-name notr"><${Marked} label=${h.shown} words=${ans.words} /></span>
-            <span class="find-more notr"><${Marked} label=${h.beside} words=${ans.words} /></span>
+            <span class="find-name notr"><${Marked} label=${h.shown} words=${h.words || ans.words} /></span>
+            <span class="find-more notr"><${Marked} label=${h.beside} words=${h.words || ans.words} /></span>
           </div>`)}</div>`)}
-      </div>` : q.trim() && !asking ? html`<div class="find-none">${s.building ? "Nothing found yet." : "Nothing matches that."}</div>` : null}
+      </div>` : q.trim() && !asking && !ans.more ? html`<div class="find-none">${s.building ? "Nothing found yet." : "Nothing matches that."}
+        ${canAsk && !s.building ? html`<${Button} size="sm" icon="robot" onClick=${() => { back.current = null; onClose(); askAgent(q.trim()); }}>Ask your agent<//>` : null}</div>` : null}
     </div>
   </div>`;
 }

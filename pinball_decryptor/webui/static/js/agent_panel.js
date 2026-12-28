@@ -2,11 +2,11 @@
 // The Python half is webui/tabs/agent_panel.py.  Everything an agent or a person wrote is drawn as text (never as
 // HTML) and marked notr, so that the page's translation leaves it alone.
 
-import { html, cx, tip, copyText, pageZoom, useEffect, useLayoutEffect, useRef, useState, Icon, Button, Note, Spinner } from "./core/ui.js";
+import { html, Modal, cx, tip, copyText, pageZoom, useEffect, useLayoutEffect, useRef, useState, Icon, Button, Note, Spinner } from "./core/ui.js";
 import { useNs, state } from "./core/store.js";
 import { call } from "./core/rpc.js";
 import { loadCss } from "./core/loadcss.js";
-import { openDialog } from "./core/dialogs.js";
+import { openDialog, registerDialog } from "./core/dialogs.js";
 
 loadCss("/static/css/tabs/agentpanel.css");
 
@@ -118,6 +118,7 @@ const PAD_TOOLS = {
   pad_search: (it) => (it.arg ? html`Searched PAD for: ${arg(it)}` : "Searched PAD"),
   pad_use_files: () => "Gave PAD files to use",
   pad_log: () => "Read PAD's log",
+  pad_help: (it) => (it.arg ? html`Searched PAD's help for: ${arg(it)}` : "Searched PAD's help"),
 };
 const TOOL_END = { err: "This did not work", gone: "This was not finished" };
 
@@ -166,6 +167,8 @@ function Pick({ a }) {
     <input type="radio" name="ap-agent" checked=${on === x.key} onChange=${() => setPick(x.key)} /><span class=${x.key === "other" ? "" : "notr"}>${x.label}</span></label>`;
   return html`<div class="ap-pick">
     <p>Chat with your own AI agent here. It can see what is open in PAD and make changes for you while you watch.</p>
+    ${a.kept ? html`<div class="ap-wait ap-kept"><span class="small muted">Your question goes along when you start:</span><span class="ap-wait-t notr">${a.kept}</span>
+      <${IconBtn} icon="x" label="Don't ask this" onClick=${() => call("agentpanel.drop_kept")} /></div>` : null}
     ${!(a.agents || []).length ? html`<${Spinner} />` : html`
       <div class="h3">${found.length ? "Agents on this PC" : "No agent was found on this PC"}</div>
       <div class="stack ap-choices" role="radiogroup" aria-label="Agent">${found.map(choice)}${choice({ key: "other", label: "Another agent" })}</div>
@@ -193,7 +196,7 @@ function Pick({ a }) {
 }
 
 // ------------------------------------------------------------------ the chat
-const IDEAS = ["What is open in PAD, and what can I do with it?", "Which sounds and videos did I change in this project?", "Make a light show: a slow blue wave across the playfield"];
+const IDEAS = ["How do I put my own song in a game?", "Why did my last build fail?", "Which sounds and videos did I change in this project?", "Make a light show: a slow blue wave across the playfield"];
 
 function useElapsed(since, on) {
   const [, tick] = useState(0);
@@ -213,6 +216,25 @@ function SignIn({ a }) {
     ${s.said ? html`<div class="small muted notr">${s.said}</div>` : null}
     <div class="row ap-again"><${Button} size="sm" kind="primary" onClick=${again}>Try again<//></div><//>`;
 }
+
+// "Take this to Discord": the words for a post, for the user to read and change. PAD posts nothing.
+function DiscordDialog({ close }) {
+  const [text, setText] = useState(null), box = useRef(null);
+  useEffect(() => { call("agentpanel.discord_post").then((t) => setText(t || "")); }, []);
+  const go = () => {
+    copyText(text);
+    call("shellx.open_discord");
+    close();
+  };
+  return html`<${Modal} title="Take this to Discord" icon="discord" onClose=${close} cls="ap-discord" footer=${html`
+      <${Button} onClick=${close}>Cancel<//>
+      <${Button} kind="primary" icon="copy" disabled=${!(text || "").trim()} onClick=${go}>Copy and open Discord<//>`}>
+    <p>Read this through and change what you like. Then paste it in the questions channel. PAD posts nothing itself.</p>
+    ${text === null ? html`<${Spinner} />` : html`<div class="field"><textarea ref=${box} rows="14" class="notr" aria-label="Your post" value=${text} onInput=${(e) => setText(e.target.value)}></textarea></div>`}
+    <p class="small muted">File paths, your account name and private links are left out. Everyone on the PAD Discord can read what you post.</p>
+  <//>`;
+}
+registerDialog("agent_discord", DiscordDialog);
 
 let draft = "";                        // kept while the panel is closed
 function Compose({ a, access }) {
@@ -264,6 +286,8 @@ function Chat({ a, access }) {
     </div>
     ${live ? html`<div class="ap-live small muted">${asks ? html`<${Icon} name="warn" /><span role="status">Waiting for your answer above</span>`
       : html`<${Spinner} /><span role="status">${a.status === "starting" ? "Starting the agent" : a.status === "stopping" ? "Stopping" : "Working"}</span><span class="notr">${took}</span>`}</div>` : null}
+    ${!live && items.some((x) => x.k === "user") ? html`<div class="ap-stuck small muted"><span>Not solved?</span>
+      <${Button} size="sm" kind="ghost" icon="discord" title="Makes a short post about this chat for you to read, change and paste in the PAD Discord" onClick=${() => openDialog("agent_discord")}>Take this to Discord<//></div>` : null}
     <${Compose} a=${a} access=${access} />`;
 }
 

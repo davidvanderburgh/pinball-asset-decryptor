@@ -64,6 +64,10 @@ would. Work like this:
 5. Files: call pad_use_files with the paths first, then the call that would
    open the Browse... / Choose... picker (video.choose, say); the picker
    takes those paths instead of showing.
+6. Questions about PAD (how do I, what does this do, why did this fail):
+   look in pad_help first, answer from what it says, and name the page or
+   tip it came from. When pad_help has nothing, say that PAD's help does not
+   cover it. Say what is your own guess. Never make up a button or setting.
 A tab's rows exist once it is open in PAD (ui.select_tab) and scanned.
 Opening a tab starts its scan by itself: wait while its state's "scanning"
 is true (pad_state with keys ["scanning"]). Calls are the window's buttons,
@@ -322,6 +326,14 @@ TOOLS = [
          "query": {"type": "string"},
          "key": {"type": "string", "description": "only this list"},
          "limit": {"type": "integer"}}, ["namespace", "query"])},
+    {"name": "pad_help",
+     "description": "Search PAD's own help (its guide and the tips of each "
+                    "tab) for how something is done, what a setting does or "
+                    "why something failed. Use it before answering any such "
+                    "question. Ask in English, in a few words, e.g. 'replace "
+                    "a song' or 'ubuntu failed to install'.",
+     "inputSchema": _obj({"query": {"type": "string"},
+                          "limit": {"type": "integer"}}, ["query"])},
     {"name": "pad_use_files",
      "description": "The next file or folder picker PAD opens (within 2 "
                     "minutes) takes these paths instead of showing; a "
@@ -407,6 +419,10 @@ class Server:
             return link.call("agent.search", [
                 a.get("namespace") or "", a.get("query") or "",
                 a.get("key") or "", int(a.get("limit") or 50)], timeout=30)
+        if name == "pad_help":
+            return link.call("agent.help", [a.get("query") or "",
+                                            int(a.get("limit") or 5)],
+                             timeout=30)
         if name == "pad_use_files":
             return link.call("agent.use_files", [a.get("paths") or []],
                              timeout=10)

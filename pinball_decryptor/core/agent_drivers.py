@@ -56,7 +56,7 @@ def tool_arg(tool, args):
     """What a PAD tool was called for, in one word: ``video.choose``."""
     if not isinstance(args, dict):
         return ""
-    key = {"pad_call": "method", "pad_state": "namespace", "pad_search": "query", "pad_find_calls": "query"}.get(tool)
+    key = {"pad_call": "method", "pad_state": "namespace", "pad_search": "query", "pad_help": "query", "pad_find_calls": "query"}.get(tool)
     return str(args.get(key) or "")[:120] if key else ""
 
 

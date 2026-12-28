@@ -359,6 +359,7 @@ class Net:
 
     def __init__(self):
         self.state, self.lines, self.copied = {}, [], []
+        self.mfr = None
         self.ctx = types.SimpleNamespace(loop=Loop(), bus=types.SimpleNamespace(
             publish=lambda what, **k: self.copied.append(k)), store=types.SimpleNamespace(get=lambda *a: "en"))
         self.window = types.SimpleNamespace(service=lambda name: None)

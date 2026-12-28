@@ -93,7 +93,7 @@ def test_the_runtime_is_unchanged_with_the_tick_off():
     assert re.search(r"#ifndef S1_SCOREFEED.*\n#define S1_SCOREFEED 0\n", src)
     out, depth = [], 0
     for line in src.splitlines():
-        if line.startswith("#if S1_SCOREFEED"):
+        if line.startswith(("#if S1_SCOREFEED", "#if S1_FEED_INITIALS")):       # the second only comes with the first
             depth = 1
         elif depth:
             depth += line.startswith("#if")

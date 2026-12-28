@@ -2072,7 +2072,11 @@ HELP_CONTENT = {
             "- **Relay:** an ESP32, an ESP8266, a Raspberry Pi or a PC. Two wires go to it from the adapter: "
             "TX to its RX, and GND to GND.\n"
             "- **In the app:** tick **Score feed**, type your server's address, then Write the card. Click **Save the "
-            "relay program...** and follow the README in the folder.\n\n"
+            "relay program...** and follow the README in the folder.\n"
+            "- **Initials:** tick **Ask players for their initials** and the display asks **Send scores?** after each "
+            "game. The flipper buttons pick Yes or No, and Start confirms. On Yes, each player types three "
+            "initials the same way. On No, nothing is sent. To stop it asking, set **SCORE FEED INITIALS** to No in "
+            "the operator menu's feature adjustments.\n\n"
             "Your server gets the same message a Spike 2 machine sends, after each game. It works on every Spike 1 game "
             "but KISS, which uses that port for its topper, and Transformers The Pin.",
         ]),

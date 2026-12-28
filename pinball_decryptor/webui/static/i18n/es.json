@@ -17421,5 +17421,17 @@
 "Find a sound, video, picture, line of text, setting, action or help": "Busque un sonido, vídeo, imagen, línea de texto, ajuste, acción o ayuda",
 "Ask, or paste a picture": "Pregunta o pega una imagen",
 "Pasted picture": "Imagen pegada",
-"Remove this picture": "Quitar esta imagen"
+"Remove this picture": "Quitar esta imagen",
+"Ask players for their initials": "Pedir las iniciales a los jugadores",
+"After each game the display asks \"Send scores?\". On Yes, each player types three initials with the flipper buttons and Start, and they are sent with their score. On No, nothing is sent. The operator menu's feature adjustments get a Yes / No row for it, SCORE FEED INITIALS (Yes by default). No: every game's scores are sent without asking.": "Después de cada partida, la pantalla pregunta \"Send scores?\". Con Yes, cada jugador escribe tres iniciales con los botones de los flippers y Start, y se envían con su puntuación. Con No, no se envía nada. En los feature adjustments del menú del operador aparece una fila Yes / No, SCORE FEED INITIALS (Yes por defecto). No: las puntuaciones de cada partida se envían sin preguntar.",
+"**Initials:** tick **Ask players for their initials** and the display asks **Send scores?** after each game. The flipper buttons pick Yes or No, and Start confirms. On Yes, each player types three initials the same way. On No, nothing is sent. To stop it asking, set **SCORE FEED INITIALS** to No in the operator menu's feature adjustments.": "**Iniciales:** marca **Pedir las iniciales a los jugadores** y la pantalla pregunta **Send scores?** después de cada partida. Los botones de los flippers eligen Yes o No, y Start confirma. Con Yes, cada jugador escribe tres iniciales de la misma manera. Con No, no se envía nada. Para que deje de preguntar, pon **SCORE FEED INITIALS** en No en los feature adjustments del menú del operador.",
+"Before it: one post per player": "Antes: un POST por jugador",
+"each player's initials, player 1 first, \"\" for a player who typed none. Left out when nobody typed any": "las iniciales de cada jugador, primero el jugador 1, \"\" si un jugador no escribió ninguna. No aparece si nadie escribió ninguna",
+"Each player finished their initials, player 1 first. The game's own report follows the last one.": "Cada jugador terminó sus iniciales, primero el jugador 1. El informe de la partida llega después del último.",
+"always \"player_score\": the game's own report has no event": "siempre \"player_score\": el informe de la partida no tiene event",
+"which player, 1 to 4": "qué jugador, de 1 a 4",
+"that player's final score": "la puntuación final de ese jugador",
+"up to three letters, digits or spaces, \"\" when they typed none": "hasta tres letras, cifras o espacios, \"\" si no escribió ninguna",
+"the same as in the game's own report": "lo mismo que en el informe de la partida",
+"games finished since the machine was switched on: 1, 2, 3...": "partidas terminadas desde que se encendió la máquina: 1, 2, 3..."
 }

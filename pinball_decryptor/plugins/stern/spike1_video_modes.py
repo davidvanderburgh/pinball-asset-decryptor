@@ -58,6 +58,21 @@ SHAKERS = ("_Z29shaker_request_per_adjustmentj", "_Z56shaker_motor_shake_if_adju
 #: PAD-2575, the score feed (tools/padvm/s1/s1_scorefeed.h): what it reads the scores with and sends them through
 FEED_NAMES = ("_Z28sys_player_get_total_playersv", "_Z26sys_score_get_player_scoreh", "time", "open", "write", "close",
               "tcsetattr", "ioctl", "__errno_location")
+#: PAD-2645, the players' initials asked for after a game (s1_initials.h): what it calls beside the hooks
+ASK_NAMES = ("_Z14sys_proc_sleepj", "_Z24sys_sound_effect_requestt", "hook_hstd_enter_initials_cursor_left_sound",
+             "hook_hstd_enter_initials_cursor_right_sound", "hook_hstd_enter_initials_enter_sound", "rename", "read",
+             "adjustment_table", "ADJUSTMENT_TABLE_DATA_ENTRY_COUNT", "switch_table_data", "switch_dedicated_table_data",
+             "_Z30adj_menu_de_child_proc_featurev")
+PANEL_HOOK = "_ZL23sys_display_exec_threadPv:__libc_write=pad_panel_write"
+#: the end-of-game step it waits in, a high score going in, and the operator menu's feature adjustments with one more row
+_ADJ_MENU = "_Z39sys_test_adj_menu_de_child_proc_genericPtttttt"
+ASK_HOOKS = ("_Z27sys_hstd_do_hstd_processingv=pad_hstd",
+             "_Z26sys_hstd_insert_high_scorePK10hs_table_sjPK11hse_table_shPKc=pad_hstd_insert",
+             "_Z30adj_menu_de_child_proc_featurev:%s=pad_adj_menu" % _ADJ_MENU,
+             _ADJ_MENU + ":_Z29sys_table_get_table_entry_ptrPK7table_sj=pad_adj_entry",
+             _ADJ_MENU + ":_Z24sys_adjustment_get_valuet=pad_adj_get",
+             _ADJ_MENU + ":_Z32sys_adjustment_get_default_valuet=pad_adj_default",
+             _ADJ_MENU + ":_Z24sys_adjustment_set_valueti=pad_adj_set")
 #: a program that opens the USB serial port itself (KISS, for its topper) can't share it
 FEED_PORT_TAKEN = b"/dev/ttyUSB"
 PADVM = os.path.join(_REPO, "tools", "padvm")
@@ -139,7 +154,36 @@ def variant(game_elf):
             "pause": PAUSE in names, "colour": LED_SENDER in names and LED_DATA in names,
             "quiet": all(h.split("=")[0] in names for h in QUIET_HOOKS),
             "feed": all(n in names for n in FEED_NAMES) and FEED_PORT_TAKEN not in raw,
+            "ask": _ask_row_type(raw, s1grow),
             "shaker": next((i for i, n in enumerate(SHAKERS, 1) if n in names), 0)}
+
+
+def _ask_row_type(raw, s1grow):
+    """PAD-2645: the type number this program gives a plain ON / OFF row of its operator menu, read from its ALLOW HIGH
+    SCORES row, or 0 when the program can't ask the players for their initials."""
+    names = s1grow.symbols(raw)
+    need = ASK_NAMES + tuple(n for h in ASK_HOOKS + (PANEL_HOOK,) for n in h.split("=")[0].split(":") if n != "__libc_write")
+    if any(n not in names for n in need):
+        return 0
+    segs = [p for p in s1grow.phdrs(raw) if p[1] == 1]
+
+    def at(addr, n):
+        for _at, _t, off, va, filesz in (p[:5] for p in segs):
+            if va <= addr and addr + n <= va + filesz:
+                return raw[off + addr - va:off + addr - va + n]
+        return b""
+
+    def word(addr):
+        b = at(addr, 4)
+        return int.from_bytes(b, "little") if len(b) == 4 else 0
+    rows, count = word(names["adjustment_table"]), word(names["ADJUSTMENT_TABLE_DATA_ENTRY_COUNT"])
+    if "adjustment_table_data" in names:
+        rows = names["adjustment_table_data"]
+    for i in range(min(count, 1000)):
+        text = word(word(rows + i * 32 + 24))               # each language's name, English first
+        if text and at(text, 18) == b"ALLOW HIGH SCORES\0":
+            return int.from_bytes(at(rows + i * 32 + 28, 2), "little")
+    return 0
 
 
 def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=None, rules=False, feed=None):
@@ -167,6 +211,8 @@ def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=Non
              "#define S1_QUIET %d" % int(bool((var or {}).get("quiet"))),
              "#define S1_SHAKER %d" % int((var or {}).get("shaker") or 0),
              "#define S1_SCOREFEED %d" % int(bool(feed)),
+             "#define S1_FEED_INITIALS %d" % int(bool((feed or {}).get("initials"))),
+             "#define S1_FEED_ROW_TYPE %d" % int((var or {}).get("ask") or 0),
              '#define S1_FEED_GAME "%s"' % _c_json((feed or {}).get("game")),
              '#define S1_FEED_PORT "%s"' % _c_json((feed or {}).get("port")),
              "#define S1_PACK " + (_c_bytes(pack) if pack else "{0}"),
@@ -249,7 +295,7 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
 
     PAD-2162: ``rules`` (core/padrules.py's ``data_h`` text) adds the custom modes; ``doc`` None leaves the video mode
     out, for a card with custom modes alone. PAD-2575: ``feed`` (``{"game", "port"}``, :func:`feed_names`) adds the
-    score feed, which needs neither, nor a switch map."""
+    score feed, which needs neither, nor a switch map; its ``"initials"`` (PAD-2645) asks the players first."""
     from ...core.video_mode import dots as DT
     from . import video_mode_build as VMB
     sys.path.insert(0, os.path.join(_REPO, "tools", "padvm"))
@@ -282,6 +328,9 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
     var = variant(game_elf)
     if feed and not var["feed"]:
         raise Spike1VideoModeError(NO_FEED)
+    asks = bool((feed or {}).get("initials"))
+    if asks and not var.get("ask"):
+        raise Spike1VideoModeError(NO_INITIALS)
     with open(os.path.join(work, "s1_data.h"), "w", encoding="utf-8", newline="\n") as f:
         f.write(data_header(slug, name, pack, blob, band_top, bands, pay, wire, var, rules=bool(rules), feed=feed))
     if rules:
@@ -310,6 +359,10 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
             hooks.extend(QUIET_HOOKS)
             if var.get("shaker"):
                 hooks.append(SHAKERS[var["shaker"] - 1] + "=pad_shaker")
+    if asks:
+        hooks.extend(ASK_HOOKS)
+        if PANEL_HOOK not in hooks:
+            hooks.append(PANEL_HOOK)
     try:                                                    # s1grow says what it cannot do by SystemExit
         s1grow.link(objs, game_elf, s1grow.base_for(game_elf, BASE), blob_elf, run=chain.ld,
                     gnu=chain.kind == "gcc", x=chain.x)
@@ -329,6 +382,9 @@ NO_WIRING = {"left": (-1, 0), "right": (-1, 0), "action": (-1, 0), "hold": (-1, 
 #: a game the score feed can't go on
 NO_FEED = ("The score feed can't go on this game: KISS uses the USB serial port for its topper, and Transformers The Pin "
            "has no such port. Untick Score feed on the Network tab to write the card.")
+#: a game program without the parts the players' initials need
+NO_INITIALS = ("This game can't ask the players for their initials. Untick \"Ask players for their initials\" on the "
+               "Network tab to write the card. The scores are still sent.")
 
 
 def feed_names(card_path):
@@ -374,6 +430,11 @@ def _index_name(card_path):
 def _feed_on(assets_dir):
     from . import spike1_score_feed
     return spike1_score_feed.wanted(assets_dir)
+
+
+def _asks(assets_dir):
+    from . import spike1_score_feed
+    return spike1_score_feed.initials_on(assets_dir)
 
 
 #: a video mode on Transformers The Pin
@@ -639,6 +700,8 @@ def plan(card_path, assets_dir):
         os.remove(tmp)
     if feed and not var["feed"]:
         raise Spike1VideoModeError(NO_FEED)
+    if feed and not var.get("ask") and _asks(assets_dir):
+        raise Spike1VideoModeError(NO_INITIALS)
     return {"slug": slug, "folder": md, "title": title, "modes": cm["label"] if cm else "", "what": _what(cm), "feed": feed}
 
 
@@ -660,7 +723,7 @@ def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None, 
     if source:
         stock = card_program(source)[2]                # the copy has the Text tab's edits in it
     doc, slug, md = None, "modes" if cm else "scorefeed", ""
-    feed = feed_names(source or card_path) if feed_on else None
+    feed = dict(feed_names(source or card_path), initials=_asks(assets_dir)) if feed_on else None
     if pm is not None:
         slug, md = pm
         try:

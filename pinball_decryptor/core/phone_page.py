@@ -234,7 +234,7 @@ class ScoreBoard:
         if not isinstance(doc, dict) or doc.get("source") != "PAD score feed":
             return False
         scores, event = _scores(doc.get("scores")), doc.get("event")
-        if event == "high_score":                           # initials put in after the game: nobody plays
+        if event in ("high_score", "player_score"):         # initials put in after the game: nobody plays
             return True
         if event is None and scores is None:
             return False

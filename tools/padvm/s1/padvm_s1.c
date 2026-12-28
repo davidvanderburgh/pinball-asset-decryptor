@@ -44,6 +44,9 @@
 #ifndef S1_SCOREFEED     /* PAD-2575: 1 when each game's scores go out of a USB serial adapter (s1_scorefeed.h) */
 #define S1_SCOREFEED 0
 #endif
+#ifndef S1_FEED_INITIALS /* PAD-2645: 1 when the players are asked for their initials first (s1_initials.h) */
+#define S1_FEED_INITIALS 0
+#endif
 
 /* ---- the game's own, by their C++ (or C library) names ---- */
 #if S1_PDI_PACK          /* WWE LE: no 4-plane packer of its own; show_buffers_pdi packs into g_display_packed */
@@ -389,6 +392,14 @@ static void tick(void)
  * of shades instead of the game's; the game's own buffers are never touched. */
 static uint8_t shades[VMD_W * VMD_H];
 
+#if S1_FEED_INITIALS
+extern int memcmp(const void *a, const void *b, unsigned n);
+#include "s1_initials.h"
+#define ASKING ini_up
+#else
+#define ASKING 0
+#endif
+
 #include "padrules_s1.h"          /* PAD-2162: custom modes */
 
 /* the DMD's 4 bit-planes of 128 x 32 (plane p: 512 bytes, a dot's bit 7 - x % 8 of byte x / 8 of its row), as the
@@ -407,7 +418,7 @@ void pad_show_pdi(unsigned a, unsigned b)
     static int ready;
     if (!ready) { ready = 1; if (S1_VIDEO) { load_set(); SAY("%s: %s ready in the game program (Spike 1)", S1_SLUG, S1_TITLE); } }
     s1h_tick();
-#if S1_SCOREFEED
+#if S1_SCOREFEED && !S1_FEED_INITIALS                     /* else the panel's thread sends: never two at it */
     feed_tick();
 #endif
     tick();
@@ -432,7 +443,7 @@ void pad_pack4(unsigned char *src, unsigned char *dst)
     static int ready;
     if (!ready) { ready = 1; if (S1_VIDEO) { load_set(); SAY("%s: %s ready in the game program (Spike 1)", S1_SLUG, S1_TITLE); } }
     s1h_tick();
-#if S1_SCOREFEED
+#if S1_SCOREFEED && !S1_FEED_INITIALS                     /* else the panel's thread sends: never two at it */
     feed_tick();
 #endif
     tick();
@@ -457,13 +468,26 @@ int pad_panel_write(int fd, const void *buf, unsigned n)
 {
     static uint8_t sh[VMD_W * VMD_H], out[4096];
     if (n < 2048 || n > sizeof out) return g_write(fd, buf, n);
-    if (!s1r_page(sh)) return g_write(fd, s1r_caption(buf, out, n) ? out : buf, n);       /* a callout's words */
+    int page = s1r_page(sh);
+#if S1_FEED_INITIALS
+    feed_tick();                     /* the game draws no new picture while the players are asked */
+    if (ini_page(sh)) page = 1;
+#endif
+    if (!page) return g_write(fd, s1r_caption(buf, out, n) ? out : buf, n);       /* a callout's words */
     memcpy(out, buf, n);
     own_pack4(sh, out);              /* not the game's packer: that one writes the game's stored picture whatever dst is */
     return g_write(fd, out, n);
 }
 
 /* a node board's switch bytes: the play's levels and presses, its buttons handed on open while it runs */
+/* What the game is to see in place of b. It goes into b itself: the caller, nodebus_get_input_state, hands its buffer to
+ * node_switch_setdata next, and that one is what starts a game or moves a lane (PAD-2645). */
+static void hand_on(unsigned char node, const unsigned char *b, const unsigned char *copy)
+{
+    memcpy((void *)b, copy, 8);
+    g_inputs(node, b);
+}
+
 void pad_update_inputs(unsigned char node, const unsigned char *b)
 {
     unsigned char copy[8];
@@ -476,6 +500,9 @@ void pad_update_inputs(unsigned char node, const unsigned char *b)
         int lane_was = closed(SW_HOLD);
         s1h_inputs(node, nodes[node], b, nodes_seen[node]);
         s1r_inputs(node, nodes[node], b, nodes_seen[node]);
+#if S1_FEED_INITIALS
+        int asked = ini_keeps(node, nodes[node], b, nodes_seen[node], copy);
+#endif
         memcpy(nodes[node], b, 8);
         nodes_seen[node] = 1;
         if (SW_HOLD.node == node && closed(SW_HOLD) != lane_was) {
@@ -492,10 +519,13 @@ void pad_update_inputs(unsigned char node, const unsigned char *b)
             memcpy(copy, b, 8);
             for (int i = 0; i < 64; i++)
                 if (owned(node, i) && !(copy[i >> 3] & (1u << (i & 7)))) { copy[i >> 3] |= (unsigned char)(1u << (i & 7)); kept++; }
-            g_inputs(node, copy);
+            hand_on(node, b, copy);
             return;
         }
-        if (s1r_keeps(node, b, copy)) { g_inputs(node, copy); return; }      /* PAD-2450: the settings page is open */
+#if S1_FEED_INITIALS
+        if (asked) { hand_on(node, b, copy); return; }
+#endif
+        if (s1r_keeps(node, b, copy)) { hand_on(node, b, copy); return; }      /* PAD-2450: the settings page is open */
     }
     g_inputs(node, b);
 }
@@ -517,7 +547,12 @@ void pad_game_end(void)
     if (playing) end_why = 3;
     s1r_event(EV_GAME_END);
 #if S1_SCOREFEED
-    feed_game_end();                                     /* after the modes' own points, before the match */
+    /* after the modes' own points, before the match */
+#if S1_FEED_INITIALS
+    if (!ini_game_end() && feed_keep()) feed_line(0);    /* its row Off: the report goes out as it is */
+#else
+    feed_game_end();
+#endif
 #endif
     g_game_end();
 }

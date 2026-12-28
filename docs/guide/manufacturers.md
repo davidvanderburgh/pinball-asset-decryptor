@@ -608,6 +608,9 @@ then work much as they do on Spike 2.
   of yours. The machine has no networking, so the scores leave by a USB
   serial adapter with an FT232R chip, and an ESP32, an ESP8266, a
   Raspberry Pi or a PC beside it posts them.
+- **Initials.** The score feed can ask "Send scores?" on the display after
+  each game, then each player's initials, and send them with the scores. An
+  operator menu row turns the asking off.
 - **Score feed limits.** PAD saves the program for that board, with the
   wiring. Not on KISS, whose topper uses the port, or Transformers The Pin.
 

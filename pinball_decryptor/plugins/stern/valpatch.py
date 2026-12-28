@@ -77,6 +77,7 @@ tamper detection; it can't un-set a flag another card already wrote.
 import hashlib
 import hmac
 import re
+import functools
 import struct
 
 _CRC32_POLY = 0xEDB88320
@@ -201,14 +202,27 @@ def sound_count_overlay(elf_bytes, log=None):
     return {off: _NOP}
 
 
+def _program(reader, fw_node):
+    """The game ELF's bytes at *fw_node*, read off the card once per reader: the
+    two edits below come one after the other, beside the card copy."""
+    kept = getattr(reader, "_program_kept", None)
+    if kept is None or kept[0] != fw_node:
+        kept = (fw_node, bytes(reader.read_file_bytes(fw_node)))
+        try:
+            reader._program_kept = kept
+        except AttributeError:
+            pass
+    return kept[1]
+
+
 def sound_count_writes(reader, fw_node, log=None):
     """``([(disk_offset, bytes)], {file_off: bytes})`` -- the in-place card
     writes of :func:`sound_count_overlay` for the game ELF at *fw_node*, and
     the same edit as a file overlay for whoever computes the ELF's ``.sidx``
     digest next (:func:`compute_writes`).  Never raises."""
     try:
-        elf = reader.read_file_bytes(fw_node)
-        overlay = sound_count_overlay(bytes(elf), log)
+        elf = _program(reader, fw_node)
+        overlay = sound_count_overlay(elf, log)
         writes = []
         for off, b in sorted(overlay.items()):
             for disk, n in reader.disk_ranges(fw_node, off, len(b)):
@@ -353,7 +367,13 @@ def _index_text(elf):
     """One pass over ``.text``: function entries (BL targets), how many times
     each is called, and every ``0xEDB88320`` immediate site.
 
-    Both locators share this, so a Write pays for it once."""
+    Both locators and the status after them share this, so a Write pays for it
+    once: the last program's is kept (nobody changes it)."""
+    return _index_text_of(bytes(elf))
+
+
+@functools.lru_cache(maxsize=1)
+def _index_text_of(elf):
     if elf[:4] != b"\x7fELF" or elf[4] != 1:
         return None
     ts = _text_section(elf)
@@ -596,7 +616,7 @@ def compute_writes(reader, log, fw_overlay=None):
         if not fw_ino:
             return [], None
         fw_node = reader.read_inode(fw_ino)
-        elf = bytearray(reader.read_file_bytes(fw_node))
+        elf = bytearray(_program(reader, fw_node))
         for _off, _b in (fw_overlay or {}).items():
             elf[_off:_off + len(_b)] = _b
         eoff = find_validation_exec(bytes(elf))

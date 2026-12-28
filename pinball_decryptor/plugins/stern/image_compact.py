@@ -275,9 +275,11 @@ def translate(layout, off):
 
 def write_layout(src_path, dst_path, layout, tail_writes, chunk=8 << 20):
     """Write the compacted file: the kept bytes, the region's windows, the directory
-    (*tail_writes* ``{offset: bytes}``, :func:`.spike2.masterdir.write_directory`'s)."""
+    (*tail_writes* ``{offset: bytes}``, :func:`.spike2.masterdir.write_directory`'s).
+
+    PAD-2595: the length is set last.  Set first, Windows took 2.1 s over the 1.7 GB of a
+    Godzilla card where writing it straight on takes 0.6 s."""
     with open(src_path, "rb") as fi, open(dst_path, "wb") as fo:
-        fo.truncate(layout.size)
         for a, d, n in layout.moves:
             fi.seek(a)
             fo.seek(d)
@@ -295,6 +297,7 @@ def write_layout(src_path, dst_path, layout, tail_writes, chunk=8 << 20):
         for off, data in sorted(tail_writes.items()):
             fo.seek(off)
             fo.write(data)
+        fo.truncate(layout.size)
 
 
 #: What may differ between a record's derived row before and after: where its body is.

@@ -27,7 +27,7 @@ from ...core import wsl_up as _wsl_up
 from ...plugins.jjp import remote_key
 from ...plugins.jjp.boot_steps import JjpBoot
 from .. import emulate_jjp_core as jjp
-from .. import compat
+from .. import compat, wslg_windows
 from ..emulate_jjp_common import RigTabMixin, rig_off
 from ..emulate_jjp_replay import JJPReplayMixin
 from .base import TabService, rpc
@@ -744,12 +744,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                     self._mark_wrong_key()
                 elif not self._start_over(rc, jjp.EXIT_TEXT.get(rc, "")):
                     pass                    # said, and marked on its step
-                elif jjp.rdp_client_running() is False:
-                    self._log("JJP: WSLg's window layer is not running (no "
-                              "msrdc.exe on this desktop), so the game's "
-                              "windows cannot appear and sound has nowhere to "
-                              "go. Press 'Fix stuck state' (it restarts WSL) "
-                              "and Start again.")
+                elif self._window_shown(jjp._RIG_WINDOW_RE) is False:
+                    self._log("JJP: %s Press “Fix stuck state” to restart WSL, "
+                              "then press Start again." % wslg_windows.NOT_SHOWN)
             except Exception as exc:                       # noqa: BLE001
                 self._start_broke(exc)
             finally:
@@ -1265,24 +1262,11 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self.set(fix_label="Resetting…", fix_enabled=False, fix_busy=True)
 
         def work():
-            try:
-                self._log("JJP: shutting WSL down to clear stuck state…")
-                out = subprocess.run(
-                    ["wsl.exe", "--shutdown"], stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT, timeout=120,
-                    creationflags=_rig.CREATE_FLAGS)
-                msg = out.stdout.decode("utf-8", "replace").strip()
-                if out.returncode == 0:
-                    self._log("JJP: WSL was shut down — frozen windows, stuck "
-                              "processes and orphaned devices are cleared. "
-                              "Press Start to run again.")
-                else:
-                    self._log("JJP: wsl --shutdown returned %d. %s"
-                              % (out.returncode, msg))
-            except Exception as exc:                       # noqa: BLE001
-                self._log("JJP: could not restart WSL: %s" % exc)
-            finally:
-                self._post(self._reset_done)
+            wslg_windows.shutdown_wsl(
+                self._log, "JJP: ", "shutting WSL down to clear stuck state…",
+                "WSL was shut down — frozen windows, stuck processes and orphaned devices are cleared. "
+                "Press Start to run again.")
+            self._post(self._reset_done)
 
         threading.Thread(target=work, daemon=True, name="pad-jjp-fix").start()
         return True

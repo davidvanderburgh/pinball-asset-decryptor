@@ -12,7 +12,7 @@ import os
 import pathlib
 import re
 
-from pinball_decryptor.webui import macbox, rig as _rig
+from pinball_decryptor.webui import macbox, rig as _rig, wslg_windows
 from ..core import rigslot, runtime
 from ..plugins.pinball2000 import chips, machine
 from .emulate_cgc_core import (  # noqa: F401 - the tab reads them here
@@ -45,6 +45,13 @@ EXIT_TEXT = {
        "online, then press Start again.",
     macbox.UNSEEN: macbox.UNSEEN_TEXT,
 }
+
+
+def window_title(info):
+    """The game's window as a pattern: QEMU names it after the game and the
+    number of its screen, and may add a word when it holds the keyboard."""
+    name = info.get("title_name") or ""
+    return re.compile(r"^QEMU \(%s-\d+\)" % re.escape(name)) if name else wslg_windows.ANY
 
 
 def platform_ok():

@@ -10,7 +10,7 @@ import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
-import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
+import { VolumeControl, StateChip, SeeInGame, introLines, WindowNote } from "./emulate_jjp_shared.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 
 export const css = true;
@@ -71,6 +71,7 @@ export default function EmulateAP() {
     <${VolumeControl} ns="emulate_ap" s=${s} title=${s.volume_tip} />`;
   return html`<div class="page emu-page">
     <${PageHead} title="Emulate" sub=${introLines(s.intro)} />
+    <${WindowNote} ns="emulate_ap" s=${s} />
     ${s.setup_msg ? html`<div class="stack emu-notices"><${Note} kind="warn"
       action=${s.setup_btn ? html`<${Button} guide="emu-setup" kind="primary" size="sm" disabled=${!s.setup_enabled}
         busy=${!s.setup_enabled} onClick=${() => call("emulate_ap.setup")}>${s.setup_label}<//>` : null}>${s.setup_msg}<//></div>` : null}

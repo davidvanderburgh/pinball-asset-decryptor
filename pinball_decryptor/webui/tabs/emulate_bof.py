@@ -586,6 +586,7 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
                 else:
                     self._split_say("up")
                     self._open_switches()
+                    self._tell_window(self._window_shown())
             except Exception as exc:                       # noqa: BLE001
                 self._start_broke(exc)
                 self._split_say("failed %s" % exc)

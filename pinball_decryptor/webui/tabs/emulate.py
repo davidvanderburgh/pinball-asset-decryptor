@@ -39,7 +39,7 @@ import threading
 import time
 
 from ...core import config, rigdata, runtime, sound_store, staging_work, timesync
-from .. import compat
+from .. import compat, wslg_windows
 from .. import emulate_rig as rig
 from ...core import boot_steps
 from ...plugins.stern.boot_steps import Spike2Boot, Spike3Boot
@@ -424,6 +424,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._up_seen = False           # PAD-2227: up since the last Start
         self._stop_asked = False        # PAD-2227: Stop pressed since then
         self._start_error = ""          # PAD-2227: a start that died, and why
+        self._window_asked = None       # PAD-2646: the run whose window was looked for
         self._last_info = None
         self._starting = False
         self._runtime_noted = False
@@ -4019,6 +4020,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                     if foot:
                         self._s3_foot = foot
                         self._post(self._paint_footer)
+                        if foot[0] == "run":
+                            self._post(self._look_for_window)
                         self._s3_label = (foot[2] if foot[0] != "run"
                                           else "Running (Spike 3, rig %s)" % slot)
                         self._post(self._set, "state", self._s3_label)
@@ -4684,6 +4687,23 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
 
         self._thread(run)
 
+    def _look_for_window(self):
+        """Once for each run this tab started: say so when the game is up and
+        Windows shows no window of it (PAD-2646)."""
+        proc = self._proc
+        if proc is None or proc is self._window_asked or not wslg_windows.can_look():
+            return
+        self._window_asked = proc
+
+        def run():
+            if wslg_windows.wait_shown(
+                    re.compile(r".* - Stern Spike \d emulator"),
+                    stop=lambda: self._stopping or self._stopped or self._proc is not proc) is False:
+                self._log("[emulate] %s Stop the emulator, press Restart WSL on this page, then start it again."
+                          % wslg_windows.NOT_SHOWN)
+
+        self._thread(run)
+
     def _setup_after_restart(self):
         self._paint_buttons()
         if self._stopped:
@@ -4930,6 +4950,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             st = info.get("state")
             if st in ("attract", "running"):
                 self._footer("run", None, st_label)
+                self._look_for_window()
             else:
                 # PAD-744: the steps inside Boot and Node boards (bootprog.py)
                 try:

@@ -28,6 +28,10 @@ Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers, Spooky,
 Chicago Gaming, Pedretti Gaming and Pinball 2000 are described with their
 manufacturers in [Supported manufacturers](manufacturers.md).
 
+On Windows, the tab checks that the game's window is on your desktop. If it
+is not, the tab says so and offers **Restart WSL…**, which closes everything
+running in WSL and starts it fresh. Your files and settings are untouched.
+
 ## Stern Spike 2
 
 Pick a card image and press **Start emulator**. The real game runs in its

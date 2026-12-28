@@ -18,7 +18,7 @@ from . import emulate_cgc_core as _cgc
 from .emulate_cgc_core import (  # noqa: F401 - the tab reads them here
     PHASES, POLL_FIRST_MS, POLL_IDLE_MS, POLL_MS, SETUP_BUSY, SETUP_LABEL,
     in_box, mem_text, parse_cache, playfield_script, setup_notice,
-    state_text)
+    state_text, window_title)
 
 _TOOLS = pathlib.Path(__file__).resolve().parents[2] / "tools"
 KINDS = ("pedretti",)

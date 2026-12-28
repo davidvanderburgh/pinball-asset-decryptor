@@ -3835,6 +3835,8 @@ HELP_CONTENT = {
             "The **Keys** card on the tab lists the picked game's own keys too."]),
         ("Good to know",
          "- **Volume** and **Mute** set the game's sound while it plays.\n"
+         "- If Windows does not show the game's window, the app starts the game once more by itself. If that does "
+         "not help, press **Restart WSL…**. It closes everything running in WSL.\n"
          "- **On a Mac** the game runs in a container (Docker or similar). **Game window** shows it "
          "in Screen Sharing. The password is `pinball`."),
     ],

@@ -470,8 +470,14 @@ static long long feed_online_count(const char *name);
 static int feed_online(void), feed_count_name_ok(const char *s);
 static volatile int co_game;                                  /* PAD-2137: (the co-op section, below the menu's) */
 static int co_show, co_installed, co_players;
+static int cd_valid;                                          /* PAD-2496: the ball in play has been launched */
 static long co_banner_until;
 static void co_frame(void), co_draw_screen(void), co_draw_banner(void);
+/* PAD-2496: awards, characters and the handicap's ball save (jjp_cards.c) */
+static void cd_cfg(const char *k, const char *v), cd_new_game(void), cd_count(int kind, int p, long long n), cd_game_end(int n, const long long *sc);
+static void aw_drop(void), cr_consider(int ig), cr_head(void), cr_take(void), cd_ball(int on), cd_save_tick(int ig), cd_install(void);
+static void cd_draw_award(float W, float H, void *ft, void *fl);
+static int cd_next(void), cr_wanted(void), cd_ability(int p), cd_scale(int n, int p, int count);
 static int nmj_on;                                            /* PAD-2467: the live score feed asks for the players' names (below) */
 static void nmj_frame(void), nmj_media(void);
 static void *nmj_font;                                        /* title.cfg's font_value: the names' font (none: the built-in one) */
@@ -1132,9 +1138,13 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         if (strcmp(m->file, "title.cfg")) lg("%s: stock_setting belongs in title.cfg (ignored)", m->file);
         else cc_stock_cfg(v);
     }
-    else if (!strcmp(k, "handicap") || !strcmp(k, "difficulty")) {   /* PAD-2130: rows of CUSTOM CODE */
+    else if (!strcmp(k, "handicap") || !strcmp(k, "difficulty") || !strcmp(k, "handicap_levels") || !strcmp(k, "handicap_ball_save")) {   /* PAD-2130: rows of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);
         else hc_cfg(k, v);
+    }
+    else if (!strcmp(k, "awards") || !strncmp(k, "character", 9)) {      /* PAD-2496 */
+        if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);
+        else cd_cfg(k, v);
     }
     else if (!strcmp(k, "coop")) {                             /* PAD-2137: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: coop belongs in title.cfg (ignored)", m->file);
@@ -5346,13 +5356,15 @@ static int running(pm_t *m)
 }
 /* Points through the game's scoring: Mode::score_and_total, or (the proc
  * engine) the call it makes itself. */
-static void mode_score(pm_t *m, long long pts)
+static long long mode_score(pm_t *m, long long pts)            /* what it paid: twice pts for a character's double points */
 {
+    if (cd_ability(m->run_player) == 3) pts *= 2;              /* PAD-2496: jjp_cards.c AB_POINTS, CR_POINTS */
     if (engine_proc) {
         unsigned long long got = score_up((unsigned long long)pts, 0);
         lg("\"%s\": the game scored %llu (score_add_to_player_up)", m->name, got);
     }
     else ((vull_t)vslot(m->mode, VT_SCORE))(m->mode, (unsigned long long)pts);
+    return pts;
 }
 static int any_ours_running(void) { for (int i = 0; i < npm; i++) if (running(&pms[i]) || pms[i].carried) return 1; return 0; }
 
@@ -5391,6 +5403,7 @@ static void start_mode(pm_t *m, int idx)
     m->secs = m->seconds;
     if (m->no_clock) lg("\"%s\" STARTED (no clock: %s ends it)", m->name, m->mb_last ? "the last ball's end" : "one ball left");
     else lg("\"%s\" STARTED for %d s", m->name, m->seconds);
+    cd_count(3, m->run_player, 1);               /* PAD-2496: AW_STARTED */
     m->gs_now = m->gs_key; m->at_hit = 0;
     m->duck_now = m->duck_key;                   /* PAD-1982: the form's music_duck, this run */        /* PAD-1971: the form's say over the game's sounds, this run */
     if (m->hold_key) hold_ball(m, 1, "its start");
@@ -6169,6 +6182,8 @@ static void starts_tick(const char *via, int force)
             break;
         }
     sel_consider(ig);             /* PAD-2493: the starts earned at this moment: a list to pick from */
+    cr_consider(ig);              /* PAD-2496: a player's character */
+    cd_save_tick(ig);
     sel_let_go();
     if (hold_wanted) award_sync();
     if (hold_wanted) fg_sync();               /* PAD-2445 */
@@ -6531,7 +6546,7 @@ JMAPI void jm_score(long long pts)
 {
     pm_t *m = jm("jm_score");
     if (!m || !running(m) || pts <= 0) return;
-    mode_score(m, pts);
+    pts = mode_score(m, pts);
     m->total += pts;
     lg("\"%s\" code scored %lld (mode total %lld)", m->name, pts, m->total);
 }
@@ -8092,7 +8107,7 @@ JMAPI long long jm_score_weapon(long long pts)
     if (!m || !running(m) || pts <= 0) return 0;
     long long pay = weapon_calc && in_game() ? (long long)weapon_calc((unsigned long long)pts) : pts;
     if (pay <= 0) pay = pts;
-    mode_score(m, pay);
+    pay = mode_score(m, pay);
     m->total += pay;
     lg("\"%s\" code scored %lld (%lld x weapon %.1f; mode total %lld)", m->name, pay, pts, (double)pay / (double)pts, m->total);
     return pay;
@@ -8164,18 +8179,16 @@ static void on_switch(int si)
         if (!taken && !m->paused && !m->want_end && scores) {
             long long value = sp >= 0 ? m->sp[sp].pts : m->points;
             long long pts = m->ladder_rising ? value * (m->hits + 1) : value;
-            mode_score(m, pts);
+            pts = mode_score(m, pts);
             m->total += pts; m->hits++;
             lg("\"%s\" shot %s: +%lld (hits %d, mode total %lld)", m->name, wsw[si].name, pts, m->hits, m->total);
             if (m->cm && m->cm->scored) CODE_CALL(m, scored, wsw[si].name);
             on_fire(m, 1, wsw[si].name);           /* PAD-2137: online shot */
             if (m->want_end) { /* its code ended it */ }
             else if (m->complete > 0 && m->hits >= m->complete) {
-                if (m->complete_points) {
-                    mode_score(m, m->complete_points);
-                    m->total += m->complete_points;
-                }
-                lg("\"%s\" COMPLETED (+%lld, mode total %lld)", m->name, m->complete_points, m->total);
+                long long paid = m->complete_points ? mode_score(m, m->complete_points) : 0;
+                m->total += paid;
+                lg("\"%s\" COMPLETED (+%lld, mode total %lld)", m->name, paid, m->total);
                 play(m->snd_complete ? m->snd_complete : m->snd_shot);
                 coil_fire(m, m->coil_complete, m->coil_complete_ms, "completion");
                 end_mode(m, "completion");
@@ -8282,6 +8295,8 @@ static void mode_finish(pm_t *m)
     const char *ow = m->end_why ? m->end_why : in_game() ? "time" : "ball end";   /* PAD-2137: online won / end */
     int won = !strcmp(ow, "completion") || !strcmp(ow, "end shot") || (!strcmp(ow, "time") && !m->nend && m->complete <= 0);
     if (won) on_fire(m, 2, NULL);
+    if (won) cd_count(2, m->run_player, 1);      /* PAD-2496: AW_WON, AW_MODE_POINTS */
+    cd_count(1, m->run_player, m->total);
     on_fire(m, 3, NULL);
     code_over(m, m->end_why ? m->end_why : in_game() ? "time" : "ball end");
     code14_over(m);                              /* PAD-2040: flippers, buttons and music back */
@@ -8340,6 +8355,7 @@ static void per_frame(void)
     int ig = st == ingame_state;
     if (ig && !was_ingame) {
         lg("ball in play");
+        cd_ball(1);                              /* PAD-2496 */
         /* modes running two seconds into a ball, before any of ours, are the
          * title's always-on modes (unless title.cfg named them) */
         if (!background_explicit) bg_snapshot_at = now_ms() + 2000;
@@ -8356,6 +8372,7 @@ static void per_frame(void)
         }
         multiball_seen = 0;
         lg("ball over");
+        cd_ball(0);                              /* PAD-2496 */
     }
     was_ingame = ig;
     code14_frame(ig);                            /* PAD-2040: always(), a drain, lamps lit while idle */
@@ -10756,6 +10773,26 @@ static int hc_on, hc_def[4];
 static int df_on, df_def = 2;
 static const char *const DF_NAMES[5] = { "Very Easy", "Easy", "Medium", "Hard", "Extra Hard" };
 static const int HC_TIME[7] = { 70, 80, 90, 100, 110, 120, 130 }, DF_TIME[5] = { 125, 110, 100, 90, 75 };
+static int hc_time[7] = { 70, 80, 90, 100, 110, 120, 130 };   /* PAD-2496: title.cfg handicap_levels, HC_TIME without it */
+static int hc_save[7];                                        /* PAD-2496: handicap_ball_save, seconds, may be minus */
+
+/* PAD-2496: "a b c d e f" for -3 -2 -1 +1 +2 +3 into t[7], level 0 kept: 1 = read, 0 = refused, t untouched */
+static int hc_six(const char *v, int lo, int hi, int *t)
+{
+    int n[6], got = 0;
+    while (*v) {
+        while (*v == ' ' || *v == '\t' || *v == ',') v++;
+        if (!*v) break;
+        const char *end = v + (*v == '-');             /* no strtol: the games' glibc lacks its C23 name */
+        while (*end >= '0' && *end <= '9') end++;
+        long long x = end - v > 5 ? hi + 1LL : num(v);
+        if (end == v + (*v == '-') || (*end && *end != ' ' && *end != '\t' && *end != ',') || got == 6 || x < lo || x > hi) return 0;
+        n[got++] = (int)x; v = end;
+    }
+    if (got != 6) return 0;
+    for (int i = 0; i < 6; i++) t[i < 3 ? i : i + 1] = n[i];
+    return 1;
+}
 
 static int hc_name(const char *v)
 {
@@ -10766,6 +10803,17 @@ static int hc_name(const char *v)
 
 static void hc_cfg(const char *k, const char *v)
 {
+    if (!strcmp(k, "handicap_levels")) {            /* PAD-2496 */
+        memcpy(hc_time, HC_TIME, sizeof hc_time);
+        if (*v && !hc_six(v, 25, 175, hc_time)) lg("title.cfg: handicap_levels = %s: want six percentages, 25 to 175; the usual ones used", v);
+        return;
+    }
+    if (!strcmp(k, "handicap_ball_save")) {
+        memset(hc_save, 0, sizeof hc_save);
+        if (*v && strcasecmp(v, "off") && strcasecmp(v, "no") && !hc_six(v, -30, 60, hc_save))
+            lg("title.cfg: handicap_ball_save = %s: want six numbers of seconds, -30 to 60; none used", v);
+        return;
+    }
     if (!strcmp(k, "difficulty")) {
         df_on = strcasecmp(v, "off") && strcasecmp(v, "no");
         int d = hc_name(v);
@@ -10828,7 +10876,7 @@ static int df_level(void)
 static int hc_scale(int n, int h, int d, int count)
 {
     if (n <= 0) return n;
-    long th = HC_TIME[h + 3], td = DF_TIME[d];
+    long th = hc_time[h + 3], td = DF_TIME[d];
     if (count) { th = 200 - th; td = 200 - td; }
     long r = ((long)n * th * td + 5000) / 10000;
     return r < 1 ? 1 : (int)r;
@@ -10844,8 +10892,9 @@ static int hc_player(void)
 
 static int hc_need(pm_t *m)
 {
-    if ((!hc_on && !df_on) || m->hc_off || m->start_count <= 1) return m->start_count;
-    return hc_scale(m->start_count, hc_level(hc_player()), df_level(), 1);
+    if (m->hc_off || m->start_count <= 1) return m->start_count;
+    int n = hc_on || df_on ? hc_scale(m->start_count, hc_level(hc_player()), df_level(), 1) : m->start_count;
+    return cd_scale(n, hc_player(), 1);          /* PAD-2496 */
 }
 
 /* ---- PAD-2137: co-op and teams on the game's own 2-4 player game ------------------------------------
@@ -11117,6 +11166,7 @@ static int co_hk_game_start(void *a)
     (void)a;
     pthread_mutex_lock(&mu);
     co_game = co_style();
+    cd_new_game();
     co_players = 1; memset(co_sc, 0, sizeof co_sc);
     co_in_game = 1; co_seen_play = 0; co_show = 0; co_pending = 0; co_banner_until = 0;
     co_hook_at = 0; co_att_st = -1;
@@ -11168,6 +11218,7 @@ static void co_game_end(void)
            n >= 4 ? ", 4" : "", co_res[2], co_res[1] == co_res[2] ? "a tie" : co_res[1] > co_res[2] ? "team 1 wins" : "team 2 wins");
     }
     co_pending = 1;
+    cd_game_end(n, co_sc);
 }
 
 /* The game's attract hook: its game is over.  Godfather calls it while its state is still the one before attract
@@ -11206,13 +11257,14 @@ static void co_frame(void)
     int att = co_att_st >= 0 ? co_att_st : attract_st;
     int attract = !co_in_game && att >= 0 && st == att && (attract_hooked || co_hook_at || !(ball_flag && ball_flag()))
                && !(ini_active && (ini_active() & 0xff));     /* the game's own initials go first */
-    if (!attract) { co_show = 0; return; }
+    if (!attract) { if (co_show) aw_drop(); co_show = 0; return; }
     if (phj_up) return;                        /* PAD-2466: a photo is up: after it */
     if (co_pending) {
         co_pending = 0; co_show = 1; co_show_until = t + 10000; co_next_rec = co_show_until + 40000;
         lg("co-op: the game's result on the screen");
     }
-    if (co_show && t >= co_show_until) co_show = 0;
+    if (co_show && t >= co_show_until) co_show = co_show != 2 && cd_next() ? 3 : 0;      /* PAD-2496: its awards */
+    if (co_show == 3 && t >= co_show_until) { co_show_until = t + 3500; co_next_rec = t + 40000; }
     if (!co_show && t >= co_next_rec) {
         co_next_rec = t + 48000;
         if (co_best[2] > 0 || co_best[3] > 0 || co_best[4] > 0) {
@@ -11258,7 +11310,8 @@ static void co_draw_screen(void)
         }
         gx_text_box(fl, grey, W * 0.10f, H * 0.84f, W * 0.8f, H * 0.06f,
                     co_res_size >= 4 ? "TEAM 1: PLAYERS 1 AND 3   TEAM 2: PLAYERS 2 AND 4" : "TEAM 1: PLAYERS 1 AND 3   TEAM 2: PLAYER 2");
-    } else {
+    } else if (co_show == 3) cd_draw_award(W, H, ft, fl);
+    else {
         gx_text_box(ft, gold, W * 0.05f, H * 0.10f, W * 0.9f, H * 0.14f, "CO-OP RECORDS");
         for (int k = 2; k <= 4; k++) {
             if (co_best[k] > 0) ts_commas(co_best[k], a, sizeof a); else snprintf(a, sizeof a, "---");
@@ -11314,6 +11367,7 @@ static void co_install(void)
     co_installed = 1;
     lg("co-op: Co-op Play on CUSTOM CODE (%s by default); now %s", CO_NAMES[co_def], CO_NAMES[co_style()]);
 }
+#include "jjp_cards.c"                    /* PAD-2496: awards, characters, the handicap's ball save */
 
 /* ---- PAD-2137: online co-op counts a mode adds to (PAD-1479's mode-file lines) ----------------------
  *   online = start <count> <n>            as the mode starts
@@ -11352,7 +11406,7 @@ static void on_fire(pm_t *m, int when, const char *sw)
     }
 }
 
-static void hc_apply(pm_t *m, int p)
+static void hc_levels(pm_t *m, int p)
 {
     m->seconds = m->b_seconds; m->complete = m->b_complete; m->mb_save = m->b_mb_save; m->ball_save = m->b_ball_save;
     if ((!hc_on && !df_on) || m->hc_off) return;
@@ -11365,6 +11419,18 @@ static void hc_apply(pm_t *m, int p)
     lg("\"%s\": player %d handicap %+d, difficulty %s: %d s (%d), shots to finish %d (%d), starts %d (%d), ball save %d s (%d), multiball save %d s (%d)",
        m->name, p, h, DF_NAMES[d], m->seconds, m->b_seconds, m->complete, m->b_complete, hc_need(m), m->start_count,
        m->ball_save, m->b_ball_save, m->mb_save, m->b_mb_save);
+}
+static void hc_apply(pm_t *m, int p)
+{
+    hc_levels(m, p);
+    int a = cd_ability(p);                       /* PAD-2496: and the player's character */
+    if (!a) return;
+    if (!m->hc_off) {
+        if (!m->no_clock) m->seconds = cd_scale(m->seconds, p, 0);
+        m->complete = cd_scale(m->complete, p, 1);
+    }
+    if (a == 4 && m->ball_save < 10) m->ball_save = 10;       /* AB_MODE_SAVE, CR_SAVE */
+    lg("\"%s\": player %d's character: %d s, shots to finish %d, ball save %d s", m->name, p, m->seconds, m->complete, m->ball_save);
 }
 
 /* title.cfg "stock_setting = <key> | <default>" (one of its values), or "<key> | off the card":
@@ -12016,6 +12082,7 @@ static void *installer(void *arg)
     fl_install();                 /* PAD-2437 */
     ch_install();                             /* PAD-1992: before the hooks and the wrapping */
     co_install();                             /* PAD-2137: co-op and teams */
+    cd_install();                             /* PAD-2496 */
     sv_install();                             /* PAD-2133: saved progress */
     cp_install();                             /* PAD-2131: prolonged competition */
     ip_install();                             /* PAD-2164: inactivity pauses timers */

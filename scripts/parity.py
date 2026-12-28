@@ -234,6 +234,18 @@ def _title_key(what):
     return probe
 
 
+def _coop_extra(what):
+    """PAD-2496: a title key the rules engine on Spike 1, Chicago Gaming and Pedretti refuses for all its games."""
+    def probe(mfr):
+        from pinball_decryptor.plugins import mode_forms, padrules_modes
+        if mfr.key == "stern" and mfr.current_era in ("spike2", "spike3"):  # parity: dispatch, plugins/stern/coop_play.py
+            return mode_forms.offered(mfr, what)
+        if any(getattr(mfr.capabilities, i["cap"], False) for i in padrules_modes.MAKERS.values()):
+            return False
+        return mode_forms.offered(mfr, what)
+    return probe
+
+
 def _holds_modes(mfr):
     """The game's own modes and multiballs wait while one of ours runs (PAD-2487)."""
     if mfr.key in ("stern", "jjp"):             # parity: dispatch, each has a runtime of its own that does it
@@ -516,7 +528,11 @@ CORE_ROWS = [
     ("Captions word by word", _core("captions")),  # PAD-2565 Stern Spike 2 and 3, PAD-2578 every runtime that has captions
     ("Captions", _core("captions")),             # PAD-2337 Stern Spike 2, PAD-2399 Spike 3, PAD-2489 the other makers and Spike 1
     ("Co-op play", _title_key("coop")),
+    ("Co-op awards", _coop_extra("awards")),                                    # PAD-2496
+    ("Co-op characters", _coop_extra("characters")),                            # PAD-2496
     ("Handicap", _title_key("handicap")),
+    ("Editable handicap levels", _title_key("handicap")),                       # PAD-2496: every runtime reads them
+    ("Handicap on the game's own ball save", _coop_extra("handicap")),          # PAD-2496
     ("Competition", _title_key("competition")),
     ("Saved progress", _cap("modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")),
     ("Write a mode in code", _mode_key("code")),         # PAD-2495: C on Stern, C++ on JJP, the game's own language elsewhere
@@ -621,6 +637,12 @@ CANT = [
     ("Remote buttons", {"Pedretti"},
      "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
      "press to the game (PAD-2373)"),
+    ("Co-op awards", {"CGC", "Pedretti", "Spike 1"},
+     "their games keep the screen once a game is over, so nothing can show the awards (PAD-2496)"),
+    ("Co-op characters", {"CGC", "Pedretti", "Spike 1"},
+     "our code there has no list on the screen for a player to pick from (PAD-2496)"),
+    ("Handicap on the game's own ball save", {"CGC", "Pedretti", "Spike 1"},
+     "our code there can't read the game's own ball save, so it can't make it longer or shorter (PAD-2496)"),
     ("Hold off the game's own modes", {"CGC", "Pedretti", "Spike 1"},
      "our modes there can't see the game's own modes, so they can't keep one from starting (PAD-2487)"),
     ("Room on the card checked before a build starts", {"AP", "PB", "Pedretti", "Spooky"},

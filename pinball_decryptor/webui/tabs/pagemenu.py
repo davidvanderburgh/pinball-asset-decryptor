@@ -37,6 +37,10 @@ class ServiceMenuPageTab(TitleTab):
         return self.put_option(key, value)
 
     @rpc
+    def set_options(self, values):
+        return self.put_options(values)
+
+    @rpc
     def refresh(self):
         self.publish()
         return True

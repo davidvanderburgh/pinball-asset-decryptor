@@ -545,6 +545,18 @@ public static class Glue {
     }
 
     public static void BallSaveOff(int secs) { }
+
+    // PAD-2496: the seconds left of the game's own ball save (0: none runs), and that time set (0 ends it)
+    static readonly System.Reflection.FieldInfo saveFrames = typeof(ballsaveMode).GetField("saveFrameCounter",
+        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+    public static double BallSaveLeft() {        // it counts 50 a second, its hidden grace on top
+        var b = G.ballsavemode;
+        return b == null || !b.standardSaveActive ? 0.0 : Math.Max(0.0, ((int)saveFrames.GetValue(b) - (int)G.lightGapGrace * 50) / 50.0);
+    }
+    public static void BallSaveSet(double secs) {
+        if (secs > 0) G.ballsavemode.start_standard_save(secs);
+        else if (G.ballsavemode.standardSaveActive) G.ballsavemode.disable_save();
+    }
 #else
     static Coil CoilOf(string c) {
         string t = PadRuntime.Tok(c);
@@ -587,6 +599,20 @@ public static class Glue {
     }
 
     public static void BallSaveOff(int secs) { if (G.ballsavemode.save_enabled) G.ballsavemode.disable_save(); }
+
+    // PAD-2496: the seconds left of the game's own ball save (0: none runs), and that time set (0 ends it)
+    static double saveOf;                        // the save's whole time; the game keeps no time left, so ours is counted
+    static float saveSince;
+    public static double BallSaveLeft() {
+        var b = G.ballsavemode;
+        if (b == null || !b.save_enabled || b.mb_save_enabled) { saveOf = 0.0; return 0.0; }
+        if (saveOf != b.time) { saveOf = b.time; saveSince = PadTime.Now; }
+        return Math.Max(0.0, saveOf - (PadTime.Now - saveSince));
+    }
+    public static void BallSaveSet(double secs) {
+        if (G.ballsavemode.save_enabled) G.ballsavemode.disable_save();
+        if (secs > 0) G.ballsavemode.enable_save(secs, 1);
+    }
 #endif
 
     // ---- balls and game modes (PAD-1424 start rules)

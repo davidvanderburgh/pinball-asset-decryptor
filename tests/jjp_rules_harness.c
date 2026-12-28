@@ -9,6 +9,9 @@
  *   newgame <mode>   a new game: - an ordinary one, practice, or a mode's challenge game
  *   gameend <ABC>    the game takes its scores: each table that is on asks for one set of initials a player
  *   attract          the game's attract hook
+ *   coop <players>   PAD-2496: a new game with that many players, title.cfg's co-op style
+ *   score <points>   the player up's score        launched        the ball is in play, past the shooter lane
+ *   saver <s>        the game's own ball save starts (its clock stands still)          over    the game's end
  *
  * Its procs are threads, one at a time, killed at a ball's end as the game's are.  Built -rdynamic: switches, lamps and
  * the flipper readers are found by name in this program. */
@@ -27,7 +30,16 @@ static int h_state(void) { return h_st; }
 static int h_player(void) { return h_p; }
 static int h_bip(void) { return h_st == 5 ? h_balls : 0; }
 static int h_exists(unsigned id) { for (int i = 0; i < 64; i++) if (procs[i].up && procs[i].id == id) return 1; return 0; }
-static unsigned long long h_score(unsigned long long p, int x) { (void)x; return p; }
+static volatile int h_n = 1, h_cs;
+static long long h_sc[9];
+static unsigned long long h_score(unsigned long long p, int x) { (void)x; h_sc[h_p] += (long long)p; return p; }
+static long long h_pscore(int p) { return p > 0 && p < 9 ? h_sc[p] : 0; }
+static int h_num(void) { return h_n; }
+static void h_req(int n, int cs) { if (cs > h_cs) h_cs = cs; lg("SAVER asked for %d ball(s), %d cs: %d cs", n, cs, h_cs); }
+static void h_add(int n, int cs) { (void)n; (void)cs; }
+static void h_kill(void) { h_cs = 0; lg("SAVER stopped"); }
+static int h_running(void) { return h_cs > 0; }
+static int h_left(void) { return h_cs; }
 static __thread int my_slot, my_gen;
 static void h_sleep(unsigned n)
 {
@@ -83,6 +95,7 @@ static void *h_loop(void *x)
         starts_tick("the harness", 0);
         pthread_mutex_lock(&mu);
         per_frame();
+        if (co_on) co_frame();
         pthread_mutex_unlock(&mu);
         pthread_mutex_unlock(&turn);
     }
@@ -128,6 +141,9 @@ int main(int argc, char **argv)
     load_modes();
     engine_proc = 1; installed = 1; rules_on = 1;
     hb_installed = 1; vm_nkvts = 1;
+    co_score = h_pscore; co_up = h_player; co_num = h_num; co_installed = co_on;
+    mb_request = h_req; mb_add = h_add; mb_kill_saver = h_kill; saver_running = h_running; saver_time = h_left;
+    cd_install();
     sel_install();
     for (int i = 0; i < npm; i++) if (pms[i].ts_places) ts_load(&pms[i]);
     pthread_t t;
@@ -150,6 +166,11 @@ int main(int argc, char **argv)
         else if (!strncmp(line, "balls", 5)) h_balls = n;
         else if (!strncmp(line, "newgame", 7)) { pthread_mutex_lock(&mu); h_newgame(w); pthread_mutex_unlock(&mu); }
         else if (!strncmp(line, "gameend", 7)) h_gameend(w);
+        else if (!strncmp(line, "coop", 4)) { h_n = n; h_p = 1; h_st = 4; memset(h_sc, 0, sizeof h_sc); co_hk_game_start(NULL); }
+        else if (!strncmp(line, "score", 5)) h_sc[h_p] = atoll(w);
+        else if (!strncmp(line, "launched", 8)) cd_hk_valid(NULL);
+        else if (!strncmp(line, "saver", 5)) h_cs = n * 100;
+        else if (!strncmp(line, "over", 4)) { h_st = 0; co_hk_attract(NULL); }
         else if (!strncmp(line, "attract", 7)) { h_st = 0; hk_attract(NULL); }
         else if (!strncmp(line, "game", 4)) { h_st = 4; for (int i = 0; i < npm; i++) if (pms[i].carried) pms[i].carry_end = "a new game"; }
         else if (!strncmp(line, "event", 5)) { for (int e = 0; e < NEVENTS; e++) if (!strcmp(EVENTS[e].word, w)) on_event(e); }

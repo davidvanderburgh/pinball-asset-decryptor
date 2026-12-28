@@ -379,15 +379,17 @@ def _uses(prog, va):
     return len(set(f for f, _ in uses)), writes, values
 
 
-def _beside(ref, tgt, name, anchor, anchor_va):
+def _beside(ref, tgt, name, anchor, anchor_va, regs=True):
     """A variable of *tgt* where the reference keeps it beside *anchor* (in_tilt: in_game - 2), checked: about as
     many functions use it and write it, with the same values, as in the reference (the newer compiler inlines
-    some, so not exactly as many)."""
+    some, so not exactly as many). Without *regs* only the numbers written have to match."""
     d = ref.sym[name][0] - ref.sym[anchor][0]
     if abs(d) > 16:
         raise Refused("%s is not beside %s in the reference" % (name, anchor))
     va = anchor_va + d
     (rf, rw, rv), (tf, tw, tv) = _uses(ref, ref.sym[name][0]), _uses(tgt, va)
+    if not regs:
+        rv, tv = [{x for x in s if x.isdigit()} for s in (rv, tv)]
     if rv != tv or abs(tw - rw) > max(1, rw // 4) or not (0.7 * rf <= tf <= 1.4 * rf):
         raise Refused("%s: at 0x%x the stripped program uses it in %d functions, %d writes of %s; the reference "
                       "%d, %d of %s" % (name, va, tf, tw, sorted(tv), rf, rw, sorted(rv)))
@@ -964,6 +966,7 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
             if s not in have:
                 raise Refused("%s: no %s in its symbols" % (label, s))
             addr[k] = have[s][0]
+        addr["players"] = have["num_players"][0]            # PAD-2496
         lookup = have["audio_lookup"][0]
         bps = have["scores"][1] // 4
         tabs = {n: (have[n][0], have[n][1] // 8) for n in ("names_of_switches", "names_of_lamps", "names_of_drives")}
@@ -987,6 +990,7 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
         for k, anchor in (("in_tilt", "in_game"), ("in_bonus", "in_game"), ("ball_up", "player_up"),
                           ("valid_playfield", "player_up")):
             addr[k] = _beside(r, prog, VARS[k], VARS[anchor], addr[anchor])
+        addr["players"] = _beside(r, prog, "num_players", "scores", addr["scores"], regs=False)       # PAD-2496
         tabs = {n: (_table_by_strings(r, prog, r.sym[n][0], r.sym[n][1] // 8, 8, n), r.sym[n][1] // 8)
                 for n in ("names_of_switches", "names_of_lamps", "names_of_drives")}
         set_mode = (addr["lamp_set"], _size(prog, addr["lamp_set"]))
@@ -1333,6 +1337,10 @@ def level_lines(modes, port, title=None):
         return []
     ids = port.get("switch_ids") or {}
     out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
+    if hc_on and t.get("handicap_levels"):                       # PAD-2496
+        out.append("shares " + " ".join("%d" % x for x in MJ.level_shares(t)))
+    if hc_on and any(MJ.level_saves(t)):
+        out.append("saves " + " ".join("%d" % x for x in MJ.level_saves(t)))
     if ids.get("left_button") is not None and ids.get("right_button") is not None:
         out.append("pbuttons %d %d" % (ids["left_button"], ids["right_button"]))
     return out
@@ -1343,7 +1351,16 @@ def coop_lines(modes):
     default, ``coop 2`` with Teams; nothing when it is off (pbmodes.h has no row then)."""
     t = modes[0] if modes else {}
     _p, (on, style) = ms().MJ.parse_coop(t.get("coop", ""))
-    return ["coop %d" % style] if on else []
+    if not on:
+        return []
+    out = ["coop %d" % style]
+    if str(t.get("awards") or "").strip():                      # PAD-2496: padcards.h reads the words as written
+        out.append("awards " + " ".join(str(t["awards"]).split()))
+    chars = ms().MJ.characters_of(t)
+    if chars:
+        out.append("characters on")
+        out += ["character " + " | ".join(c) for c in chars]
+    return out
 
 
 def comp_lines(modes, title=None):
@@ -1613,7 +1630,8 @@ def setting_rows(modes, title):
 def list_buttons(modes, port):
     """PAD-2493: the buttons the list of modes is driven with, when a mode is picked from one."""
     btn = pb().menu_buttons(port)
-    if None in btn or not any(ms().MJ.TIES.is_select(m) for m in modes):
+    chars = bool(coop_lines(modes)) and bool(ms().MJ.characters_of(modes[0]))    # PAD-2496: the list players pick from too
+    if None in btn or not (chars or any(ms().MJ.TIES.is_select(m) for m in modes)):
         return []
     return ["select_buttons %s" % " ".join(str(b) for b in btn)]
 

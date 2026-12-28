@@ -42,8 +42,17 @@ def checker():
 def form(key, label):
     """The title.cfg keys title *label* of maker *key* takes, in its Modes tab's order."""
     SM = store(key)
-    got = getattr(SM, "title_form", None)
-    return tuple(got(SM.load_port(label)) if got else SM.TITLE_FORM)
+    got, port = getattr(SM, "title_form", None), SM.load_port(label)
+    keys = tuple(got(port) if got else SM.TITLE_FORM)
+    from ..core import title_options
+    # PAD-2496: with an option go the lines it keeps besides its own, but the ones the title's runtime cannot do
+    out = _checker_not_here(port) if key != "jjp" else ()   # parity: dispatch, the JJP runtime does them all
+    return keys + tuple(p for p, k in title_options.PARTS.items() if k in keys and p not in out and p not in keys)
+
+
+def _checker_not_here(port):
+    from .spooky import custom_modes as SM
+    return SM.mk().keys_not_here(port)
 
 
 def quiet_volume(key, label):

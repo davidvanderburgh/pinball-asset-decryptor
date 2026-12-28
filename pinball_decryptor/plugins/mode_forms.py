@@ -6,7 +6,7 @@ import importlib
 from . import padrules_modes, proc_modes
 
 #: every key :func:`offered` is asked about
-KEYS = ("handicap", "difficulty", "coop", "competition", "practice")
+KEYS = ("handicap", "difficulty", "coop", "awards", "characters", "competition", "practice")
 
 
 def title_form(mfr):

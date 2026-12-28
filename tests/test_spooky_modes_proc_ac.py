@@ -174,7 +174,7 @@ def test_form_leaves_out_what_the_screen_cannot_show(sm):
     assert screen == ("panel", "title_color", "value_color", "timer_color",
                       "panel_at", "title_at", "value_at", "timer_at")
     assert sm.title_form(ac) == screen + ("lamp_color", "lamp_blink", "shot_lamp", "coil_holds",
-                                          "handicap", "difficulty", "coop", "competition", "practice", "idle_pause",
+                                          "handicap", "difficulty", "coop", "awards", "characters", "competition", "practice", "idle_pause",
                                           "colour_blind", "spoken_scores", "quiet_hours", "captions", "setting") + tuple(
                                               k for k in sm.TITLE_FORM if k.startswith("game_type_")
                                               and k not in sm.screen_keys_out(ac))   # PAD-2367, PAD-2130, PAD-2131, PAD-2132, PAD-2164, PAD-2138

@@ -31,6 +31,7 @@ PREBUILT = os.path.join(HERE, "prebuilt")
 HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "dp", "padrules_aaiw.c")
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
 TRACE_H = os.path.join(os.path.dirname(HOST_C), "aaiw_trace.h")
+CARDS_H = os.path.join(REPO, "tools", "jjp_emu", "padcards.h")          # PAD-2496
 WORDS_H = os.path.join(os.path.dirname(HOST_C), "aaiw_captions.h")
 SAID_H = os.path.join(REPO, "tools", "jjp_emu", "cap_words.h")          # PAD-2578
 QUIET_H = os.path.join(REPO, "tools", "padvm", "padquiet_sdl.h")
@@ -245,7 +246,7 @@ def load_port(label_or_path=LABEL):
 
 
 def runtime_files(port=None):
-    return (CORE_H, QUIET_H, HOST_C, TRACE_H, WORDS_H, SAID_H)
+    return (CORE_H, QUIET_H, HOST_C, TRACE_H, WORDS_H, SAID_H, CARDS_H)
 
 
 def title_h(port=None):
@@ -315,9 +316,23 @@ def data(mode_dir, port, none=False):
         raise Refused("the modes do not pass the check: " + "; ".join(problems[:6]))
     r = rules()
     try:
-        return r.data_blob(modes, r.checked_port(port), bits=64)
+        return r.data_blob(modes, r.checked_port(port), bits=64) + card_lines((modes[0].get("_title") if modes else None) or {})
     except r.RulesError as e:
         raise Refused(str(e)) from None
+
+
+def card_lines(title):
+    """PAD-2496: what padrules_aaiw.c ac_lines reads after the modes' data, or b"": the co-op awards, and what
+    each player's handicap (fixed at the build here) changes the game's own ball save by.  A library from before them stops at the end of the data."""
+    mj, out = ms().MJ, []
+    awards = mj.awards_of(title)
+    if awards:
+        out.append("awards " + ", ".join("%s: %s" % a[:2] for a in awards))
+    bad, handicap = mj.parse_handicap(title.get("handicap", ""))
+    saves = [] if bad else [mj.level_saves(title)[n + 3] for n in handicap[1]]
+    if any(saves):
+        out.append("saves " + " ".join(map(str, saves)))
+    return b"PRC1" + "\n".join(out).encode("ascii", "replace") + b"\0" if out else b""
 
 
 def _prebuilt(name):

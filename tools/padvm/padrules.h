@@ -134,6 +134,7 @@ struct pr_page {                        /* the settings page's rows (padpage.h),
                                          * their place 0-1 */
     int16_t left, right;                /* the flipper buttons, by the machine's own numbers */
     uint32_t takes;                     /* bit i: mode i takes the levels (no use_handicap = no) */
+    uint8_t share[7];                   /* PAD-2496: the time share of each handicap level, -3 to +3, percent */
 };
 
 /* ------------------------------------------------------------------ the state */
@@ -471,6 +472,10 @@ static int pr_lamp_state(int id)
 }
 
 /* ------------------------------------------------------------------ start and stop */
+#ifndef PR_HOST_CARDS                   /* PAD-2496: a host with co-op's awards counts the modes */
+static void prh_mode_started(void) {}
+static void prh_mode_won(void) {}
+#endif
 static void pr_stop(const char *why)
 {
     int i = PR.active;
@@ -483,6 +488,8 @@ static void pr_stop(const char *why)
     PR.st[PR.side][i].ended_at = prh_ms() ? prh_ms() : 1;
     if (*why != 'c')                    /* "complete" played its own sound */
         pr_sound(m->snd_end);
+    if (*why == 'c')
+        prh_mode_won();
     PR_SAY("[pad] %s ended (%s): %lu points from %u shots", m->name, why, (unsigned long)PR.total, PR.made);
     PR.active = PR_NONE;
 }
@@ -493,6 +500,7 @@ static void pr_start(int i, const char *how)
     struct pr_mst *s = &PR.st[PR.side = pr_side_of(prh_player())][i];
     uint32_t now = prh_ms(), secs = pr_seconds(i);
     PR.active = i;
+    prh_mode_started();
     PR.started = PR.play_ms = now;
     PR.ends_at = secs ? now + secs * 1000 : 0;
     PR.total = 0;

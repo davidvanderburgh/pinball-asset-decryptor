@@ -79,8 +79,8 @@ static int aw_ready;                     /* 1 the rules run, so the panel may be
 static uint32_t aw_now;                  /* the rules' clock: stands still while the machine does */
 
 static int aw_state(void) { return *(volatile int32_t *)AW_AT(AAIW_STATE); }
-static int aw_count(void) { int n = aw_game->count; return n >= 1 && n <= 4 ? n : 1; }
-static int aw_up(void) { int n = aw_game->up; return n >= 1 && n <= aw_count() ? n - 1 : 0; }    /* the game counts from 1 */
+static int aw_players(void) { int n = aw_game->count; return n >= 1 && n <= 4 ? n : 1; }
+static int aw_up(void) { int n = aw_game->up; return n >= 1 && n <= aw_players() ? n - 1 : 0; }    /* the game counts from 1 */
 static uint8_t *aw_me(void)
 {
     struct shared *at = aw_game->list.at;
@@ -277,7 +277,7 @@ static int aw_in_game, aw_live;          /* live: a ball in play */
 
 static uint32_t prh_ms(void) { return aw_now; }
 static int prh_player(void) { return aw_up(); }
-static int prh_players(void) { return aw_count(); }
+static int prh_players(void) { return aw_players(); }
 static int prh_ball(void) { return aw_live ? aw_game->ball : 0; }
 static int prh_balls(void)
 {
@@ -288,12 +288,14 @@ static int prh_balls(void)
 static uint64_t prh_score(void) { uint8_t *me = aw_me(); return me ? *(volatile uint64_t *)(void *)me : 0; }
 /* The points go in as the game's own do, without its multiplier.  The game draws the score only where it adds points of
  * its own, so that is asked for none; it keeps what it added last, which is put back. */
+static void ac_mode_points(uint32_t p);
 static void prh_award(uint32_t p)
 {
     uint8_t *me = aw_me();
     int32_t *last;
     int32_t was;
     if (!me) return;
+    ac_mode_points(p);
     aw_add(me, p, 1);
     if (!(last = *(int32_t **)(void *)(me + 0x20))) return;
     was = *last;
@@ -317,9 +319,11 @@ static void prh_sound(int id)
 {
     if (id >= 0 && id < (int)(sizeof aw_sounds / sizeof aw_sounds[0])) aw_sound(id);
 }
+static int aw_saved;                     /* the own ball save of this ball has been changed, or a mode started one */
 static int prh_ball_save(int s)                              /* the three calls the game itself makes */
 {
     if (!aw_live || s <= 0) return 0;
+    aw_saved = 1;
     aw_timer(AW_AT(AAIW_TIMERS), 0, s);
     aw_timer(AW_AT(AAIW_TIMERS), 1, s + 2);
     aw_save_on(AW_AT(AAIW_TROUGH), 1);
@@ -348,8 +352,91 @@ static int prh_clock(int *hh, int *mm)
 }
 static void prh_quiet_edge(int on) { (void)on; }             /* the board's writes and the sound read PQ.on themselves */
 
+/* Co-op's awards (PAD-2496) */
+#define PR_HOST_CARDS
+static void prh_mode_started(void);
+static void prh_mode_won(void);
+
 #include "padrules.h"
 #include "padquiet_sdl.h"
+
+static int aw_shared;                    /* the game being played is a co-op or teams game of two players or more */
+#define PADCARDS_GAME aw_shared
+#define PADCARDS_SAY PR_SAY
+#include "../../../tools/jjp_emu/padcards.h"
+
+static void ac_mode_points(uint32_t p) { cd_count(AW_MODE_POINTS, prh_player() + 1, p); }
+static void prh_mode_started(void) { cd_count(AW_STARTED, prh_player() + 1, 1); }
+static void prh_mode_won(void) { cd_count(AW_WON, prh_player() + 1, 1); }
+
+static int aw_saves[4];                  /* seconds each player's handicap changes the game's own ball save by */
+static long long aw_scores[5];           /* by player, 1 up, for the end of the game */
+static int aw_most;                      /* its players */
+static uint32_t aw_ball_at;
+
+/* title.cfg's lines mkaaiwmodes.py writes after the modes' data; a library from before them reads only the data */
+static void ac_lines(char *text)
+{
+    char *line, *rest = text;
+    while ((line = strsep(&rest, "\n"))) {
+        char *v = strchr(line, ' ');
+        int s[4];
+        if (!v) continue;
+        *v++ = 0;
+        if (!strcmp(line, "awards")) cd_cfg("awards", v);
+        else if (!strcmp(line, "saves") &&
+                 sscanf(v, "%d %d %d %d", s, s + 1, s + 2, s + 3) == 4)
+            memcpy(aw_saves, s, sizeof s);
+    }
+}
+
+/* The seconds left of one of the game's timers, rounded up; 0 when it has none.  They are a std::map<int, int> of
+ * milliseconds behind a mutex, both at the front of the object aw_timer is given. */
+static int ac_timer_left(int key)
+{
+    uint8_t *t = AW_AT(AAIW_TIMERS), *n;
+    int ms = 0, deep = 0;
+    pthread_mutex_lock((pthread_mutex_t *)(void *)t);
+    for (n = *(uint8_t **)(void *)(t + 0x38); n && deep++ < 32; ) {
+        int k = *(int32_t *)(void *)(n + 0x20);
+        if (k == key) { ms = *(int32_t *)(void *)(n + 0x28); break; }
+        n = *(uint8_t **)(void *)(n + (key < k ? 0x10 : 0x18));
+    }
+    pthread_mutex_unlock((pthread_mutex_t *)(void *)t);
+    return ms > 0 ? (ms + 999) / 1000 : 0;
+}
+
+static void ac_game_start(void) { cd_new_game(); memset(aw_scores, 0, sizeof aw_scores); }
+
+static void ac_ball_over(void) { cd_count(AW_BALL, prh_player() + 1, (aw_now - aw_ball_at) / 1000); }
+
+/* The game's own ball save: once a ball, when it runs; or, where the game gives none, started 2 s into the ball. */
+static void ac_save_tick(void)
+{
+    int up = prh_player(), add = aw_saves[up & 3], own, want;
+    if (!aw_live || aw_saved) return;
+    own = *(volatile uint8_t *)AW_AT(AAIW_TROUGH + 0x18) ? ac_timer_left(0) : 0;
+    if (!own && (int32_t)(aw_now - aw_ball_at) < 2000) return;
+    aw_saved = 1;
+    if (!add || (!own && add < 0)) return;
+    want = own + add > 0 ? own + add : 0;
+    aw_timer(AW_AT(AAIW_TIMERS), 0, want);
+    aw_timer(AW_AT(AAIW_TIMERS), 1, want ? want + 2 : 0);
+    aw_save_on(AW_AT(AAIW_TROUGH), want > 0);
+    PR_SAY("[pad] ball save: player %d's is %d s, the game's own %d s and %+d", up + 1, want, own, add);
+}
+
+/* each tick of a game: who shares it, and the scores while the game still has them */
+static void ac_game_tick(void)
+{
+    struct shared *at = aw_game->list.at;
+    long have = at ? aw_game->list.end - at : 0;
+    int n;
+    aw_most = aw_players();
+    aw_shared = aw_most >= 2 && prh_coop() != PR_COOP_OFF;
+    for (n = 1; n <= aw_players() && n < have; n++)
+        if (at[n].p && !((uintptr_t)at[n].p & 7)) aw_scores[n] = (long long)*(volatile uint64_t *)(void *)at[n].p;
+}
 
 /* ------------------------------------------------------------------ the modes' data -- */
 
@@ -381,6 +468,11 @@ static int aw_load_data(void)
              b.at <= t.data_len - b.len && b.at >= sizeof b && b.relocs <= (b.at - sizeof b) / 4;
     }
     close(fd);
+    if (ok && t.data_len - b.at - b.len > 4 && !memcmp(m + b.at + b.len, "PRC1", 4)) {
+        char *text = strndup((const char *)m + b.at + b.len + 4, (size_t)(t.data_len - b.at - b.len - 4));
+        if (text) ac_lines(text);
+        free(text);
+    }
     d = ok ? malloc(b.len) : 0;
     if (d) {
         memcpy(d, m + b.at, b.len);
@@ -419,7 +511,7 @@ static void aw_points(char *out, size_t size, uint32_t n)
 static void aw_screen(void)
 {
     static struct aw_panel p;
-    static uint32_t until, note;
+    static uint32_t until, note, card;
     static int showing;
     const char *title;
     char points[24];
@@ -436,6 +528,14 @@ static void aw_screen(void)
         aw_points(points, sizeof points, PR.total);       /* the last shot's points in it */
         snprintf(p.line, sizeof p.line, "TOTAL %s", points);
         until = (aw_now + AW_AFTER) | 1;
+    } else if (!aw_in_game && until && (int32_t)(aw_now - until) < 0) {      /* the last mode's total, a moment more */
+    } else if (card && !aw_in_game && (int32_t)(aw_now - card) < 0) {
+    } else if (!aw_in_game && cd_next()) {
+        snprintf(p.title, sizeof p.title, "%s", aw_q[aw_qi - 1].title);
+        snprintf(p.line, sizeof p.line, "%s    %s", aw_q[aw_qi - 1].who, aw_q[aw_qi - 1].count);
+        p.where = PR_PANEL_BOTTOM;
+        until = 0;
+        card = (aw_now + AW_MS) | 1;
     } else if (!aw_in_game && __atomic_exchange_n(&at_stick_told, 0, __ATOMIC_ACQ_REL)) {
         snprintf(p.title, sizeof p.title, "GAME RECORDINGS COPIED");
         snprintf(p.line, sizeof p.line, "You can take the USB stick out");
@@ -670,7 +770,7 @@ static void aw_trace(int st)
     at_tick(&g, aw_real);
 }
 
-static void aw_ball_over(void) { if (aw_live) { pr_ball_end(); aw_live = 0; } }
+static void aw_ball_over(void) { if (aw_live) { pr_ball_end(); ac_ball_over(); aw_live = 0; } }
 
 #ifdef AW_TRACE
 static void aw_dump(void)
@@ -707,6 +807,7 @@ static void aw_tick(void)
         for (n = 0; n < AW_NLAMP; n++) aw_lamp[n].own = aw_lamp[n].was = -1;
         aw_seed();
         pr_init(aw_data);
+        cd_ready(aw_data->coop);
         PR_SAY("%d custom modes ready in the game program (Dutch Pinball)", aw_data->count);
 #ifdef AW_TRACE
         aw_dump();
@@ -731,16 +832,20 @@ static void aw_tick(void)
     if (AW_IN_GAME(st) && !aw_in_game) {
         aw_in_game = 1; aw_live = 0;
         pr_game_start();
+        ac_game_start();
     } else if (!AW_IN_GAME(st) && aw_in_game) {
         aw_ball_over();
         aw_in_game = 0;
         pr_game_end();
+        if (aw_shared) cd_game_end(aw_most, aw_scores);
     }
     if (aw_in_game) {
-        if (st == AW_ST_TILT && aw_live) { pr_tilt(); aw_live = 0; }
+        ac_game_tick();
+        if (st == AW_ST_TILT && aw_live) { pr_tilt(); ac_ball_over(); aw_live = 0; }
         if (!in_play || (aw_live && (aw_game->ball != ball_was || aw_up() != up_was))) aw_ball_over();
         if (in_play && !aw_live) {
             aw_live = 1; ball_was = aw_game->ball; up_was = aw_up();
+            aw_saved = 0; aw_ball_at = aw_now;
             pr_ball_start();
         }
     }
@@ -753,6 +858,7 @@ static void aw_tick(void)
         aw_sw_was[n] = (uint8_t)c;
     }
     pr_tick();
+    if (aw_in_game) ac_save_tick();
     pq_tick();
     aw_screen();
     aw_lamps();

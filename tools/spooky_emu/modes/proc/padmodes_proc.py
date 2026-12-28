@@ -1497,6 +1497,7 @@ def join(game, mode_dir=None):
     load_settings(title, modes)                          # PAD-2367: the modes' own rows
     load_access(title, mode_dir or MODE_DIR)             # PAD-2138: before any row's save writes back
     load_coop(title)                                     # PAD-2137
+    load_cards(title)                                    # PAD-2496
     try:
         join_sounds(game, mode_dir or MODE_DIR)          # PAD-2134: music modes and sounds
     except Exception:
@@ -1676,6 +1677,7 @@ def install_stock(game, stock, base=None, score_on=None, entry=None):
 # tools/jjp_emu/mkjjpmodes.py level_scale is the reference; every runtime works it out the same way.
 HC_PLAYERS = 4
 HC_TIME = (70, 80, 90, 100, 110, 120, 130)               # -3 .. +3
+HC = {"time": HC_TIME, "save": (0,) * 7}                 # PAD-2496: title.cfg handicap_levels, handicap_ball_save
 DF_KEYS = ("very_easy", "easy", "medium", "hard", "extra_hard")
 DF_NAMES = ("Very Easy", "Easy", "Medium", "Hard", "Extra Hard")
 DF_TIME = (125, 110, 100, 90, 75)                         # Stern's DIFF_TIMER_PCT
@@ -1716,11 +1718,40 @@ def parse_difficulty(v):
     return None
 
 
+def parse_six(v, lo, hi, zero):
+    """PAD-2496: six numbers, for -3 -2 -1 +1 +2 +3 -> seven numbers with *zero* for level 0; None when unreadable."""
+    got = str(v or "").replace(",", " ").split()
+    try:
+        n = [int(x) for x in got]
+    except ValueError:
+        return None
+    if len(n) != 6 or min(n) < lo or max(n) > hi:
+        return None
+    return tuple(n[:3] + [zero] + n[3:])
+
+
+def load_shares(title):
+    """PAD-2496: the time shares and the ball save changes title.cfg gives the handicap levels."""
+    HC.update(time=HC_TIME, save=(0,) * 7)
+    v = str(title.get("handicap_levels", "") or "").strip()
+    if v:
+        got = parse_six(v, 25, 175, 100)
+        if got is None:
+            log("title.cfg handicap_levels = %s: want six percentages, 25 to 175; the usual ones" % v)
+        HC["time"] = got or HC_TIME
+    v = str(title.get("handicap_ball_save", "") or "").strip().lower()
+    if v not in ("", "off", "no"):
+        got = parse_six(v, -30, 60, 0)
+        if got is None:
+            log("title.cfg handicap_ball_save = %s: want six numbers of seconds, -30 to 60; none" % v)
+        HC["save"] = got or (0,) * 7
+
+
 def level_scale(n, h=0, d=DF_MEDIUM, count=False):
     """n seconds (or, with count, a count of shots) at handicap h and difficulty d; 0 stays 0, never below 1."""
     if n <= 0:
         return n
-    th, td = HC_TIME[h + 3], DF_TIME[d]
+    th, td = HC["time"][h + 3], DF_TIME[d]
     if count:
         th, td = 200 - th, 200 - td
     return max(1, (n * th * td + 5000) // 10000)
@@ -1743,6 +1774,7 @@ def settings_path(mode_dir):
 
 def load_levels(title, mode_dir):
     """The levels title.cfg asks for, then the operator's saved choices over them."""
+    load_shares(title)
     hc = parse_handicap(title.get("handicap", ""))
     if hc is None:
         log("title.cfg handicap = %s: not -3 to 3 for up to 4 players; no handicap" % title.get("handicap"))
@@ -3435,6 +3467,132 @@ def save_coop(why):
         log("co-op: records NOT saved to %s: %s" % (COOP["path"], e))
 
 
+# ---- PAD-2496: the awards that end a co-op or teams game, the characters its players pick, and a handicap level's
+# change to the game's own ball save.  tools/jjp_emu/mkjjpmodes.py has the words and sums (AWARDS, ABILITIES, award_won);
+# every runtime works them out the same way.  title.cfg: awards, characters, character1 .. character8, and
+# character_buttons (left, right, pick), which the build writes from the port.
+AW_WORDS = (("points", "MOST POINTS"), ("mode_points", "MOST CUSTOM MODE POINTS"), ("modes_won", "MOST MODES WON"),
+            ("modes_started", "MOST MODES STARTED"), ("longest_ball", "LONGEST BALL (SEC)"))
+AW_ON = ("points", "modes_won", "modes_started", "longest_ball")
+AW_SECONDS = 3.5
+CH_ABILITIES = ("none", "more_time", "fewer_shots", "double_points", "mode_save", "ball_save")
+CH_TIME, CH_COUNT, CH_POINTS, CH_SAVE, CH_SECONDS, CH_MAX = 125, 75, 2, 10, 20, 8
+CH_DEFAULT = (("THE CLOCK", "more_time", "Modes last longer"), ("THE ACE", "fewer_shots", "Modes need fewer shots"),
+              ("THE STAR", "double_points", "Modes score double"), ("THE GUARD", "ball_save", "Longer ball save"))
+CARDS = {"awards": [], "chars": [], "buttons": [], "pick": [-1] * 4, "queue": []}
+CARDS.update(("n_" + k, [0] * 4) for k in ("mode_points", "modes_won", "modes_started", "longest_ball"))
+
+
+def parse_awards(v):
+    """[(key, words)]; None when it cannot be read."""
+    w = " ".join(str(v or "").split())
+    if w.lower() in ("", "off", "no"):
+        return []
+    names = dict(AW_WORDS)
+    if w.lower() in ("on", "yes"):
+        return [(k, names[k]) for k in AW_ON]
+    out = []
+    for part in w.split(","):
+        k, _c, words = part.partition(":")
+        k, words = k.strip().lower(), words.strip().upper()
+        if k not in names:
+            return None
+        out.append((k, words[:27] or names[k]))
+    return out
+
+
+def parse_character(v):
+    """(name, ability, line), or None for none."""
+    got = [" ".join(x.split()) for x in str(v or "").split("|")] + ["", ""]
+    ability = got[1].lower() or "none"
+    return (got[0].upper(), ability, got[2]) if got[0] and ability in CH_ABILITIES else None
+
+
+def load_cards(title):
+    """The awards and characters title.cfg asks for: they need its Co-op Play row."""
+    aw, chars = parse_awards(title.get("awards", "")), []
+    if aw is None:
+        log("title.cfg awards = %s: not a list of awards; none" % title.get("awards"))
+    if str(title.get("characters", "") or "").strip().lower() in ("on", "yes"):
+        chars = [c for c in (parse_character(title.get("character%d" % n, "")) for n in range(1, CH_MAX + 1)) if c]
+        chars = chars or list(CH_DEFAULT)
+    on = COOP["on"]
+    CARDS.update(awards=(aw or []) if on else [], chars=chars if on else [])
+    cards_new()
+    if CARDS["awards"] or chars:
+        log("co-op: %d award(s), %d character(s)%s" % (len(CARDS["awards"]), len(CARDS["chars"]),
+                                                      "" if on else " - the co-op row is off, so none show"))
+
+
+def cards_new():
+    """A new game: nobody has picked, nothing is counted, no award waits to show."""
+    CARDS.update(pick=[-1] * 4, queue=[])
+    for k in ("mode_points", "modes_won", "modes_started", "longest_ball"):
+        CARDS["n_" + k] = [0] * 4
+
+
+def cards_count(key, p, n=1):
+    """n more of an award's count for player index p in a co-op or teams game (the longest ball: the longest)."""
+    if COOP["game"] and 0 <= p < 4:
+        c = CARDS["n_" + key]
+        c[p] = max(c[p], int(n)) if key == "longest_ball" else c[p] + int(n)
+
+
+def award_won(counts):
+    """(who, the count) of an award: PLAYER 2, PLAYERS 1+3, ALL PLAYERS; None when nobody has any."""
+    best = max(counts or [0])
+    if best <= 0:
+        return None
+    who = [i for i, n in enumerate(counts) if n == best]
+    return ("ALL PLAYERS" if len(who) == len(counts) else "PLAYER %d" % (who[0] + 1) if len(who) == 1
+            else "PLAYERS " + "+".join(str(i + 1) for i in who)), best, who
+
+
+def award_cards(scores, players):
+    """The game's awards, one (title, value, [lines]) a card, for pad_show; [] for one player."""
+    n, out = min(4, players), []
+    if not COOP["game"] or n < 2:
+        return out
+    for key, words in CARDS["awards"]:
+        got = award_won([to_int(str(s), 0) for s in list(scores)[:n]] if key == "points" else CARDS["n_" + key][:n])
+        if got is None:
+            log("co-op: award %s: nobody has any" % words)
+            continue
+        who, best, idx = got
+        ch = character_of(idx[0]) if len(idx) == 1 else None
+        log("co-op: award %s: %s with %d%s" % (words, who, best, " as %s" % ch[0] if ch else ""))
+        out.append((words, who, [commas(best)] + ([ch[0]] if ch else [])))
+    return out
+
+
+def character_of(p):
+    """Player index p's (name, ability, line) in this co-op or teams game, or None."""
+    i = CARDS["pick"][p] if COOP["game"] and 0 <= p < 4 else -1
+    return CARDS["chars"][i] if 0 <= i < len(CARDS["chars"]) else None
+
+
+def ability_of(p):
+    ch = character_of(p)
+    return ch[1] if ch else "none"
+
+
+def character_choices():
+    """The characters nobody has yet; all of them once each is taken."""
+    free = [i for i in range(len(CARDS["chars"])) if i not in CARDS["pick"]]
+    return free or list(range(len(CARDS["chars"])))
+
+
+def ability_scale(n, ability, count=False):
+    """A mode's seconds, or its shots with count, with a character's ability: rounded, at least 1, 0 stays 0."""
+    pct = (CH_COUNT if ability == "fewer_shots" else 100) if count else (CH_TIME if ability == "more_time" else 100)
+    return n if n <= 0 or pct == 100 else max(1, (n * pct + 50) // 100)
+
+
+def own_save_change(p):
+    """The seconds player index p's handicap level and character add to the game's own ball save (may be minus)."""
+    return HC["save"][level_of(p)[0] + 3] + (CH_SAVE if ability_of(p) == "ball_save" else 0)
+
+
 def coop_result(style, scores, players):
     """The game's end: (title, value, [lines]) to show in attract, or None (one player, or co-op off).  A co-op
     total that beats its team size's best is the new record (and saved)."""
@@ -3649,17 +3807,21 @@ def _page_class(base):
 
         def co_tick(self, now):
             """PAD-2137: a co-op or teams game's result, CO_RESULT seconds once the game is back in attract."""
-            if COOP.get("result") is not None and not _in_game(self.game) and not _entering_initials(self.game):
-                res, COOP["result"] = COOP["result"], None
-                self.co_until, self.co_drawn = now + CO_RESULT, res
-                log("co-op: in attract for %d s - %s, %s, %s" % (CO_RESULT, res[0], res[1], " / ".join(res[2])))
+            card = self.co_drawn is not None and now >= self.co_until and CARDS["queue"]      # PAD-2496: the next award
+            if (COOP.get("result") is not None or card) and not _in_game(self.game) and not _entering_initials(self.game):
+                if COOP.get("result") is not None:
+                    (res, COOP["result"]), secs = (COOP["result"], None), CO_RESULT
+                else:
+                    res, secs = CARDS["queue"].pop(0), AW_SECONDS
+                self.co_until, self.co_drawn = now + secs, res
+                log("co-op: in attract for %.3g s - %s, %s, %s" % (secs, res[0], res[1], " / ".join(res[2])))
                 try:
                     self.pad_show(res[0], res[1], [(t, 0xffd040 if k == 0 else 0xffffff)
                                                    for k, t in enumerate(res[2])])
                 except Exception:
                     log("co-op: drawing the result failed: %s" % traceback.format_exc())
             elif self.co_drawn is not None and (now >= self.co_until or _in_game(self.game)):
-                self.co_drawn = None
+                self.co_drawn, CARDS["queue"] = None, []
                 self.pad_clear()
 
         # ------------------------------------------------------------ our screens in attract
@@ -4598,7 +4760,7 @@ def _item(collection, name):
 
 
 #: switches that are not the playfield (valid_playfield is the ball's first playfield switch)
-NOT_PLAYFIELD = ("trough", "shooter", "plunge", "launch", "flipper", "start", "coin", "door", "tilt",
+NOT_PLAYFIELD = ("trough", "shooter", "plunge", "launch", "flipper", "eos", "start", "coin", "door", "tilt",
                  "slam", "outhole", "drain", "button", "service", "volume", "menu", "eject", "enter",
                  "exit", "up", "down")
 
@@ -4672,6 +4834,7 @@ def _runtime_class(base):
             self.unity_sent = 0.0
             super(PadRuntime, self).__init__(game=game, priority=PRIORITY, mode_type=base.Game)
             self.valid_seen = False
+            self.save_done, self.valid_at = False, 0.0                 # PAD-2496
             self.mb_since, self.mb_was = 0.0, False
             self.last_running = None
             self.all_running = None                                    # PAD-2367
@@ -4727,6 +4890,11 @@ def _runtime_class(base):
             mb = self.blocks.menu_buttons()
             for m in modes:
                 mb += [n for n in (m.get("select_buttons") or ()) if m.get("select") and n not in mb]
+            if CARDS["chars"]:                                             # PAD-2496
+                CARDS["buttons"] = switches(self.game, "title.cfg", "character_buttons", title.get("character_buttons", ""))
+                if len(CARDS["buttons"]) != 3:
+                    log("characters: no buttons to pick one with, so there are none")
+                mb += [n for n in CARDS["buttons"] if n not in mb]
             self.pad_keys = _keys_class(base)(self.game, self, vb, mb)
             log("switch handlers on %s" % (" ".join(seen) or "-"))
             self.holds = HO.Holds(self, title, _running_modes, log)      # PAD-2487
@@ -4793,6 +4961,7 @@ def _runtime_class(base):
                                                       if COMP["game"] else "Off: a standard game"))
             COOP["game"] = COOP["style"] if COOP["on"] and not COMP["game"] else 0   # PAD-2137: latched for the game
             self.co_cur, self.co_banner_until, self.co_sc, self.co_n = None, 0.0, [0, 0, 0, 0], 0
+            cards_new()                                                # PAD-2496
             if COOP["on"]:
                 log("co-op: game start - %s" % ("Co-op: the players are one team" if COOP["game"] == 1 else
                                                  "Teams: players 1 and 3 against 2 and 4" if COOP["game"] == 2 else
@@ -4820,6 +4989,8 @@ def _runtime_class(base):
             self.ball_live = True
             self.pad_ball_over = False
             g = self.game
+            self.save_done, self.save_ours, self.valid_at = False, False, 0.0       # PAD-2496: this ball's own ball save
+            self.ball_at = (_player_index(g), time.time())
             self.pr_last_ball()                                        # PAD-2132: a practice ball is the last
             IDLE["last"] = time.time()                                 # PAD-2164: a ball's clock starts at its start
             ball, of = to_int(str(getattr(g, "ball", 0)), 0), to_int(str(getattr(g, "balls_per_game", 0)), 0)
@@ -5093,7 +5264,69 @@ def _runtime_class(base):
         def evt_ball_saved(self):
             self.pad_event("ball_saved")
 
+        def pad_ball_over_cards(self):
+            """PAD-2496: the ball's length for the longest ball, and no character list left up."""
+            at, self.ball_at = self.__dict__.get("ball_at"), None
+            if at is not None:
+                cards_count("longest_ball", at[0], time.time() - at[1])
+
+        def pad_character(self, now):
+            """PAD-2496: a player of a co-op or teams game picks a character at their first ball, while it waits to be
+            launched. Launching it takes the one shown."""
+            p = _player_index(self.game)
+            mn = self.blocks.menu
+            if mn is not None and mn.get("chars"):
+                if self.valid_seen:
+                    log("characters: the ball is in play")
+                    self.blocks.menu_pick()
+                return
+            if (not CARDS["chars"] or not COOP["game"] or not 0 <= p < 4 or CARDS["pick"][p] >= 0 or mn is not None
+                    or self.valid_seen or len(CARDS["buttons"]) != 3 or not self.pad_playing() or self.pad_video is not None
+                    or any(m["running"] and not m["carried"] for m in self.pad_modes)):
+                return
+            if len(_all_scores(self.game)) < 2:             # a one-player game has none; the second player may still come
+                return
+            rows = character_choices()
+
+            def done(at):
+                CARDS["pick"][p] = rows[at]
+                name, ability, _line = CARDS["chars"][rows[at]]
+                log("characters: player %d is %s (%s)" % (p + 1, name, ability))
+
+            log("characters: player %d picks from %s" % (p + 1, ", ".join(CARDS["chars"][i][0] for i in rows)))
+            self.blocks.list_open(None, "", [CARDS["chars"][i][0] for i in rows], SELECT_RGB, CARDS["buttons"], CH_SECONDS,
+                                  False, done)
+            self.blocks.menu["chars"] = ["PLAYER %d: %s" % (p + 1, (CARDS["chars"][i][2] or "choose").upper()) for i in rows]
+            self.pad_draw()
+
+        def pad_own_save(self, now):
+            """PAD-2496: the game's own ball save longer or shorter by the player's level and character, once a ball:
+            when it runs; or, where the game gives none, started 2 s into the ball."""
+            if self.save_done or not self.pad_playing():
+                return
+            add = own_save_change(_player_index(self.game))
+            if not add or any(m["running"] and m.get("ball_save") for m in self.pad_modes):
+                self.save_done = not add and self.valid_seen
+                return
+            left = own_save_left(self.game)
+            if self.valid_seen and not self.valid_at:
+                self.valid_at = now
+            if left <= 0 and (add < 0 or not self.valid_at or now - self.valid_at < 2):
+                return
+            if self.blocks.menu is not None or not (self.valid_seen or left > 0):
+                return
+            if CARDS["chars"] and COOP["game"] and not self.valid_seen:
+                return                                      # a character still to be picked may change it
+            self.save_done = True
+            try:
+                own_save_set(self.game, max(0, left + add))
+                log("ball save: player %d's is %d s, the game's own %d s and %+d" % (
+                    _player_index(self.game) + 1, max(0, left + add), left, add))
+            except Exception:
+                log("ball save: %s" % traceback.format_exc())
+
         def evt_ball_ending(self, args=None):
+            self.pad_ball_over_cards()                  # PAD-2496
             self.pad_feed("ball_end")
             self.pad_trace_ball()
             self.blocks.ball_end()
@@ -5102,6 +5335,7 @@ def _runtime_class(base):
             self.ip_resume("the ball ended")            # PAD-2164
 
         def evt_tilt_ball_ending(self):
+            self.pad_ball_over_cards()                  # PAD-2496
             self.pad_feed("ball_end")
             self.pad_trace_ball()
             self.blocks.ball_end()
@@ -5189,6 +5423,7 @@ def _runtime_class(base):
             if COOP["game"]:
                 try:
                     COOP["result"] = coop_result(COOP["game"], self.co_sc[:self.co_n], self.co_n)
+                    CARDS["queue"] = award_cards(self.co_sc, self.co_n) if COOP["result"] is not None else []   # PAD-2496
                     if COOP["result"] is None:
                         log("co-op: game over - one player: no team result")
                 except Exception:
@@ -5752,6 +5987,7 @@ def _runtime_class(base):
                     log("%s: music mode %d: %s" % (m["name"], SND["mode"], ", ".join(
                         "%s %s" % kv for kv in sorted(m["by_now"].items()))))
             m["run_player"], m["run_at"] = _player_index(self.game), time.time()     # PAD-2293
+            cards_count("modes_started", m["run_player"])                  # PAD-2496
             log("%s: STARTED (%s)%s" % (m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends",
                                         (" for side %d, start %d this game" % (self.pad_side(), m["runs_game"]))
                                         if COOP["game"] else ""))
@@ -5792,8 +6028,9 @@ def _runtime_class(base):
             n = b.get("start_count", m["start_count"])
             if n <= 1 or m.get("hc_off"):
                 return n
-            h, d = level_of(_player_index(self.game))
-            return level_scale(n, h, d, True)
+            p = _player_index(self.game)
+            h, d = level_of(p)
+            return ability_scale(level_scale(n, h, d, True), ability_of(p), True)       # PAD-2496
 
         def pad_levels(self, m):
             """Scale m's clock, shots to finish and ball saves for the player up, from the values as written."""
@@ -5802,9 +6039,11 @@ def _runtime_class(base):
                 return
             for k in ("seconds", "complete", "ball_save", "mb_save"):
                 m[k] = b[k]
-            if not (LEVELS["hc_on"] or LEVELS["df_on"]) or m.get("hc_off"):
-                return
             p = _player_index(self.game)
+            ab = ability_of(p)                              # PAD-2496
+            if not (LEVELS["hc_on"] or LEVELS["df_on"]) or m.get("hc_off"):
+                self.pad_ability(m, ab)
+                return
             h, d = level_of(p)
             m["seconds"] = level_scale(b["seconds"], h, d)
             m["complete"] = level_scale(b["complete"], h, d, True)
@@ -5814,6 +6053,18 @@ def _runtime_class(base):
                 'ball save %d s (%d), multiball save %d s (%d)' % (
                     m["name"], p + 1, h, DF_NAMES[d], m["seconds"], b["seconds"], m["complete"], b["complete"],
                     self.pad_need(m), b["start_count"], m["ball_save"], b["ball_save"], m["mb_save"], b["mb_save"]))
+            self.pad_ability(m, ab)
+
+        def pad_ability(self, m, ab):
+            """PAD-2496: the player's character changes the mode that starts. use_handicap = no keeps its time and shots."""
+            if ab == "none":
+                return
+            if not m.get("hc_off"):
+                m["seconds"], m["complete"] = ability_scale(m["seconds"], ab), ability_scale(m["complete"], ab, True)
+            if ab == "mode_save":
+                m["ball_save"] = max(CH_SAVE, m["ball_save"])
+            log('"%s": %s (%s): %d s, shots to finish %d, ball save %d s' % (
+                m["name"], character_of(_player_index(self.game))[0], ab, m["seconds"], m["complete"], m["ball_save"]))
 
         # PAD-1675: what a video mode's play asks of the runtime
         def pad_award_points(self, points):
@@ -5908,6 +6159,8 @@ def _runtime_class(base):
                    (ow == "time ran out" and not m.get("end_shots") and m.get("complete", 0) <= 0))
             if won:
                 self.pad_online(m, "won")
+                cards_count("modes_won", m.get("run_player", 0))           # PAD-2496
+            cards_count("mode_points", m.get("run_player", 0), max(0, m["total"]))
             self.pad_online(m, "end")
             m["end_why"] = None
             if st_counts(m):                      # PAD-2367: the player's best run of the game
@@ -6040,6 +6293,8 @@ def _runtime_class(base):
                     self.pad_watch_voices()
                 self.pad_bot()
                 self.pad_rules(now)
+                self.pad_character(now)                     # PAD-2496
+                self.pad_own_save(now)
                 self.mix.sound_tick(now)                    # PAD-2367
                 self.mix.ball_tick(now, self.ball_live)
                 self.pr_tick(now)                           # PAD-2132
@@ -8353,6 +8608,39 @@ def _extra_balls(game):
         return -1
 
 
+def own_save_left(game):
+    """PAD-2496: the seconds left of the ball save that runs now, 0 for none."""
+    t = getattr(game, "trough", None)
+    if _timed_trough(t):
+        return max(0, int(getattr(t, "ball_save_time_remaining", 0) or 0))
+    bs = getattr(game, "ball_save", None)
+    try:
+        if bs is None or not bs.is_active():
+            return 0
+        return max(0, int(bs.time_remaining() if hasattr(bs, "time_remaining") else getattr(bs, "timer", 0)))
+    except Exception:
+        return 0
+
+
+def own_save_set(game, secs):
+    """PAD-2496: the ball save that runs now, or none, to secs seconds."""
+    t, bs = getattr(game, "trough", None), getattr(game, "ball_save", None)
+    if _timed_trough(t):
+        t.enable_ball_save(time=secs)
+    elif secs <= 0:
+        bs.disable()
+        if getattr(bs, "mode_begin", 0):
+            bs.mode_begin = 0
+    elif isinstance(getattr(bs, "timer", None), (int, float)) and bs.timer > 0:     # procgame's: its countdown runs on
+        bs.timer = secs
+        if getattr(bs, "mode_begin", 0):
+            bs.timer_hold = secs
+    elif hasattr(game, "enable_ball_saver"):
+        game.enable_ball_saver(num_balls_to_save=1, time=secs, now=True, allow_multiple_saves=False)
+    else:
+        bs.start(1, secs, True, False)
+
+
 def _timed_trough(t):
     """ApiLib's TroughController (PAD-2375): it serves, launches and times its own ball save.  procgame's Trough has an
     enable_ball_save too, but that one only sets a flag; its ball save is the game's enable_ball_saver."""
@@ -8386,6 +8674,8 @@ def pad_score(game):
 
 
 def pad_award(game, points):
+    if points > 0 and ability_of(_player_index(game)) == "double_points":      # PAD-2496
+        points *= CH_POINTS
     before = pad_score(game)
     game.score(points)
     return pad_score(game) - before
@@ -8569,8 +8859,9 @@ def over_boxes(menu, gauge, height):
         h = lh * (len(items) + 1) + 4
         y = max(0.0, (100 - h) / 2)
         c = (rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
-        box = [(20, y, 60, h, (0, 0, 0, 235), None), (22, y + 2, 48, lh, (255, 255, 255, 255), title),
-               (70, y + 2, 8, lh, c + (255,), "%d" % secs)]
+        x, w = (8, 84) if height < 200 and len(title) > 24 else (20, 60)     # PAD-2496: a character's line on that DMD
+        box = [(x, y, w, h, (0, 0, 0, 235), None), (x + 2, y + 2, w - 12, lh, (255, 255, 255, 255), title),
+               (x + w - 10, y + 2, 8, lh, c + (255,), "%d" % secs)]
         for i, (text, on) in enumerate(items):
             top = y + 2 + lh * (i + 1)
             if on:

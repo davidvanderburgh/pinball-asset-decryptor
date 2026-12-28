@@ -1,15 +1,15 @@
 
 Discarded input sections
 
- .reginfo       0x00000000       0x18 /tmp/ccWlcvI7.o
+ .reginfo       0x00000000       0x18 /tmp/ccuZjtzf.o
  .MIPS.abiflags
-                0x00000000       0x18 /tmp/ccWlcvI7.o
- .pdr           0x00000000     0x1aa0 /tmp/ccWlcvI7.o
- .comment       0x00000000       0x2c /tmp/ccWlcvI7.o
+                0x00000000       0x18 /tmp/ccuZjtzf.o
+ .pdr           0x00000000     0x1c40 /tmp/ccuZjtzf.o
+ .comment       0x00000000       0x2c /tmp/ccuZjtzf.o
  .note.GNU-stack
-                0x00000000        0x0 /tmp/ccWlcvI7.o
+                0x00000000        0x0 /tmp/ccuZjtzf.o
  .gnu.attributes
-                0x00000000       0x10 /tmp/ccWlcvI7.o
+                0x00000000       0x10 /tmp/ccuZjtzf.o
 
 Memory Configuration
 
@@ -47,64 +47,64 @@ Linker script and memory map
                 0xa0000290                        GAME_players = 0xa0000290
                 0xa0000957                        GAME_hold_status = 0xa0000957
                 0xa0000304                        GAME_cabinet = 0xa0000304
-LOAD /tmp/ccWlcvI7.o
+LOAD /tmp/ccuZjtzf.o
                 0x9d050000                        . = PAD_FLASH
 
 .head           0x9d050000       0x20
  *(.head)
- .head          0x9d050000       0x20 /tmp/ccWlcvI7.o
+ .head          0x9d050000       0x20 /tmp/ccuZjtzf.o
                 0x9d050000                PAD_HEAD
 
-.text           0x9d050020     0xe600
+.text           0x9d050020     0xf630
  *(.text.entry)
- .text.entry    0x9d050020     0x3098 /tmp/ccWlcvI7.o
+ .text.entry    0x9d050020     0x303c /tmp/ccuZjtzf.o
                 0x9d050020                pad_entry
  *(.text .text.*)
- *fill*         0x9d0530b8        0x8 
- .text          0x9d0530c0     0xb560 /tmp/ccWlcvI7.o
-                0x9d0530c0                pad_gate
-                0x9d05312c                pad_mode_read
-                0x9d053158                pc_setjmp
-                0x9d053190                pc_longjmp
-                0x9d0588c0                pad_link_send
-                0x9d059f30                pad_gate_ask
-                0x9d059fb0                pad_blk_at
-                0x9d05df5c                __sanitizer_cov_trace_pc
-                0x9d05dff4                __ubsan_handle_type_mismatch_v1_abort
-                0x9d05dffc                __ubsan_handle_divrem_overflow_abort
-                0x9d05e004                __ubsan_handle_out_of_bounds_abort
-                0x9d05e00c                __udivdi3
-                0x9d05e02c                __umoddi3
-                0x9d05e054                __divdi3
-                0x9d05e0e0                __moddi3
-                0x9d05e16c                __ashldi3
-                0x9d05e1ac                __lshrdi3
-                0x9d05e1ec                __ashrdi3
-                0x9d05e22c                memset
-                0x9d05e254                memcpy
-                0x9d05e284                memmove
-                0x9d05e2c8                memcmp
-                0x9d05e2f8                strlen
-                0x9d05e31c                strcmp
+ *fill*         0x9d05305c        0x4 
+ .text          0x9d053060     0xc5f0 /tmp/ccuZjtzf.o
+                0x9d053060                pad_gate
+                0x9d0530cc                pad_mode_read
+                0x9d0530f8                pc_setjmp
+                0x9d053130                pc_longjmp
+                0x9d058fcc                pad_link_send
+                0x9d05abe0                pad_gate_ask
+                0x9d05ac60                pad_blk_at
+                0x9d05ef88                __sanitizer_cov_trace_pc
+                0x9d05f020                __ubsan_handle_type_mismatch_v1_abort
+                0x9d05f028                __ubsan_handle_divrem_overflow_abort
+                0x9d05f030                __ubsan_handle_out_of_bounds_abort
+                0x9d05f038                __udivdi3
+                0x9d05f058                __umoddi3
+                0x9d05f080                __divdi3
+                0x9d05f10c                __moddi3
+                0x9d05f198                __ashldi3
+                0x9d05f1d8                __lshrdi3
+                0x9d05f218                __ashrdi3
+                0x9d05f258                memset
+                0x9d05f280                memcpy
+                0x9d05f2b0                memmove
+                0x9d05f2f4                memcmp
+                0x9d05f324                strlen
+                0x9d05f348                strcmp
 
-.rodata         0x9d05e620     0x1c60
+.rodata         0x9d05f650     0x1da0
  *(.rodata .rodata.*)
  .rodata.str1.4
-                0x9d05e620     0x1964 /tmp/ccWlcvI7.o
-                               0x19dc (size before relaxing)
- *fill*         0x9d05ff84        0xc 
- .rodata        0x9d05ff90      0x2f0 /tmp/ccWlcvI7.o
-                0x9d060234                pad_blk_layout
+                0x9d05f650     0x1aa4 /tmp/ccuZjtzf.o
+                               0x1b24 (size before relaxing)
+ *fill*         0x9d0610f4        0xc 
+ .rodata        0x9d061100      0x2f0 /tmp/ccuZjtzf.o
+                0x9d0613a4                pad_blk_layout
 
-.data           0x9d060280        0x0
+.data           0x9d0613f0        0x0
  *(.data .data.* .sdata .sdata.*)
- .data          0x9d060280        0x0 /tmp/ccWlcvI7.o
+ .data          0x9d0613f0        0x0 /tmp/ccuZjtzf.o
 
-.bss            0x9d060280        0x0
+.bss            0x9d0613f0        0x0
  *(.bss .bss.* .sbss .sbss.* COMMON)
- .bss           0x9d060280        0x0 /tmp/ccWlcvI7.o
-                0x9d060300                        . = ALIGN (0x100)
-                0x9d060300                        PAD_DATA = .
+ .bss           0x9d0613f0        0x0 /tmp/ccuZjtzf.o
+                0x9d061400                        . = ALIGN (0x100)
+                0x9d061400                        PAD_DATA = .
                 0xa0010000                        PAD_RUN = PAD_RAM_AT
                 0x00000001                        ASSERT ((SIZEOF (.data) == 0x0), padheck: no initialised variables (no start-up code runs them))
                 0x00000001                        ASSERT ((SIZEOF (.bss) == 0x0), padheck: every variable lives in struct run (PAD_RUN))
@@ -117,7 +117,7 @@ LOAD /tmp/ccWlcvI7.o
  *(.gnu.*)
  *(.note*)
  *(.eh_frame*)
-OUTPUT(/tmp/tmp.8wdPUojNP5/padheck_RZO_V026.elf elf32-tradlittlemips)
+OUTPUT(/tmp/tmp.zRkg7wZzJU/padheck_RZO_V026.elf elf32-tradlittlemips)
 
 .mdebug.abi32   0x00000000        0x0
- .mdebug.abi32  0x00000000        0x0 /tmp/ccWlcvI7.o
+ .mdebug.abi32  0x00000000        0x0 /tmp/ccuZjtzf.o

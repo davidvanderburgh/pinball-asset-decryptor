@@ -195,6 +195,9 @@ html.bp-1020 .vcm-grid.n2, html.bp-1020 .vcm-grid.n3, html.bp-1020 .vcm-grid.n4 
 .vid-sound-list { margin: 4px 0 2px; padding-left: 18px; }
 .vid-sound-list li { overflow-wrap: anywhere; }
 .vid-sound-list.maybe { list-style: circle; }
+/* PAD-2661: the clip's own sound */
+.vid-own { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.vid-own-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .vid-sound-play { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
   margin-right: 4px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: transparent;
   color: var(--ink-2); vertical-align: middle; cursor: pointer; }

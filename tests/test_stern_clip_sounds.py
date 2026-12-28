@@ -360,6 +360,47 @@ def test_a_clips_record_names_the_sound_played_with_it_and_a_flag_column_names_n
         "clipF": [(2, va(REC + 8))]}
 
 
+def _with_table(make):
+    """The synthetic program with a table at 0x1000 of eight clips, each record's words by *make*."""
+    raw, clip = program()
+    raw = bytearray(raw)
+    struct.pack_into("<4I", raw, REC, 0, 0, 0, 0)             # clipE's and clipF's own records
+    names = ["clipA", "clipB", "clipC", "clipE", "clipF", "lonely", "clipD", "fxOne"]
+    body = b"".join(make(k, clip[n]) for k, n in enumerate(names))
+    body += struct.pack("<I", 5)                              # what follows is no part of it
+    raw[0x1000:0x1000 + len(body)] = body
+    raw = bytes(raw)
+    prog = S.Program(raw)
+    return CS.records(prog, CM.clip_refs(prog, raw, CLIPS), COUNT)
+
+
+def test_a_scene_tables_own_numbering_is_no_sound_and_its_list_is_read():
+    """Dungeons and Dragons Pro's scene table: {number; four sounds; clip}. The number after a
+    clip's name belongs to the next scene (PAD-2661)."""
+    order = [3, 0, 5, 1, 7, 2, 6, 4]                                # its numbers are in no order
+    lists = [(4, 7, 9, 5), (6, 0, 0, 0), (0, 0, 0, 0), (8, 3, 0, 0), (2, 2, 0, 0), (9, 0, 0, 0),
+             (5, 0, 0, 0), (7, 8, 0, 0)]
+    got = _with_table(lambda k, name: struct.pack("<I4HI", order[k], *lists[k], name))
+    assert {c: [(r, place) for r, _va, place in v] for c, v in got.items()} == {
+        "clipA": [(4, 0), (7, 1), (9, 2), (5, 3)], "clipB": [(6, 0)],
+        "clipE": [(8, 0), (3, 1)], "clipF": [(2, 0)], "lonely": [(9, 0)],
+        "clipD": [(5, 0)], "fxOne": [(7, 0), (8, 1)]}
+
+
+def test_a_table_that_only_numbers_its_clips_names_no_sounds():
+    """Deadpool's jukebox is {number, clip}: there is no room for a sound (PAD-2661)."""
+    assert _with_table(lambda k, name: struct.pack("<II", k + 1, name)) == {}
+
+
+def test_a_column_of_sounds_is_still_one():
+    snds = [9, 4, 7, 5, 8, 6, 3, 9]
+    got = _with_table(lambda k, name: struct.pack("<II", name, snds[k]))
+    assert [v[0][0] for v in got.values()] == snds
+    assert not CS._serial([520 + k for k in range(20)])       # sounds in a row, high up
+    assert not CS._serial([1, 2, 3])                          # too few to tell
+    assert not CS._serial([1, 2, 2, 3, 4, 5])                 # two clips share one
+
+
 def test_the_nearest_clip_before_a_call_wins_over_a_nearer_one_after_it():
     places = [(0x100, "A"), (0x120, "B")]
     assert CS._nearest(0x114, places) == "A"

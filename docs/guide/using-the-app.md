@@ -583,8 +583,20 @@ selected clip, read from its program.
 
 - Each has a play button, and its name links to it on the **Audio** tab.
 - A clip with no sure sound lists the ones that *may* be its.
-- Not listed: a sound the game picks at random, or one in the clip's own
-  audio track.
+- Not listed: a sound the game picks at random.
+
+### Your clip's own sound (Spike 2 and Spike 3)
+
+The machine never plays the sound inside a clip's file. It plays one of the
+game's sounds next to it. Tick **Use my clips' own sound**, above the list, and
+PAD takes the sound out of each clip you replace and puts it on the Audio tab in
+place of that game sound. It is off by default.
+
+- For one clip only, use the button under its sounds.
+- If PAD can't tell which sound goes with a clip, press **Choose its sound…** and
+  pick it from the project's audio folder.
+- A game sound that other clips use too is left alone, unless you choose it.
+- A sound you replaced yourself on the Audio tab is never changed.
 
 ### A clip's song (other makers)
 

@@ -9,6 +9,7 @@ the title's custom modes, as ``scorefeed.cfg`` beside them, and the title's mode
     port Godfather 02.03                      the report's "port"
     live                                      the events while a game is played too
     off                                       kept, but not sent (the tick is off)
+    initials                                  PAD-2645: ask the players first (a maker whose runtime can)
 
 PAD-2137: with online co-op on (the Network tab's Online co-op, kept in ``onlinecoop.json`` beside it) the file
 posts to the campaign's server and names the campaign, as Stern's does (:func:`.stern.online_coop.cfg_lines`)::
@@ -60,7 +61,7 @@ class ModeFolderFeed:
         return os.path.join(self._cm().modes_root(), label, CFG_NAME)
 
     def read(self, label):
-        """``{"on", "url", "live"}`` from the file; off with no address when there is none."""
+        """``{"on", "url", "live"}`` from the file, and ``"initials"`` when it is ticked; off with no address when there is none."""
         out = {"on": False, "url": "", "live": False}
         try:
             with open(self.cfg_path(label), encoding="utf-8", errors="replace") as f:
@@ -72,14 +73,16 @@ class ModeFolderFeed:
             words = own[0]
             out["on"] = "off" not in words
             out["live"] = "live" in words
-            out["url"] = next((w for w in words if w not in ("off", "live", "-")), "")
+            if "initials" in words:
+                out["initials"] = True
+            out["url"] = next((w for w in words if w not in ("off", "live", "initials", "-")), "")
             return out
         out["on"] = "off" not in lines
         for ln in lines:
             if ln.startswith("feed "):
                 out["url"] = ln[5:].strip()
-            elif ln == "live":
-                out["live"] = True
+            elif ln in ("live", "initials"):
+                out[ln] = True
         return out
 
     def load(self, label):
@@ -92,6 +95,10 @@ class ModeFolderFeed:
     def live_on(self, label):
         """The "Also during the game" tick (kept while the feed itself is off)."""
         return bool(label) and self.read(label)["live"]
+
+    def initials_on(self, label):
+        """PAD-2645: the "Ask players for their initials" tick (kept while the feed itself is off)."""
+        return bool(label) and self.read(label).get("initials", False)
 
     def wanted(self, label):
         """The address the machine posts to: the campaign's server with online co-op on, else the owner's own
@@ -265,9 +272,9 @@ class ModeFolderFeed:
         port = self._cm().load_port(label) or {}
         return _JS.lines(_JS.pick(port.get("sounds"))) + _RL.cfg_lines(rec, self.light_moments(label))
 
-    def cfg_text(self, label, on, url, live):
-        """``scorefeed.cfg``: the address, the game's name and port for the reports, ``live``, ``off`` when
-        unticked."""
+    def cfg_text(self, label, on, url, live, initials=False):
+        """``scorefeed.cfg``: the address, the game's name and port for the reports, ``live``, ``initials``, ``off``
+        when unticked."""
         CM = self._cm()
         port = CM.load_port(label) or {}
         title = " ".join(CM.display_name(label, port).split())[:63]
@@ -275,7 +282,8 @@ class ModeFolderFeed:
         oc = self.online_wanted(label)
         if oc:                                          # PAD-2137: the campaign's server gets the reports alone
             from .stern import online_coop as OC
-            own = " ".join([url or "-"] + (["live"] if live else []) + ([] if on else ["off"]))
+            own = " ".join([url or "-"] + (["live"] if live else [])
+                           + (["initials"] if initials else []) + ([] if on else ["off"]))
             return ("# PAD-2137: online co-op - every game goes to the campaign's server (the Network tab's Online "
                     "co-op)\n# own %s\nfeed %s\ntitle %s\nport %s\n" % (own, oc["url"].strip(), title,
                                                                     (" ".join((game, ver)).strip())[:63])
@@ -284,19 +292,22 @@ class ModeFolderFeed:
         return ("# PAD-2101: each game's final scores, posted to the owner's own server (the Network tab's Score feed)\n"
                 + ("feed %s\n" % url if url else "") + "title %s\n" % title
                 + "port %s\n" % (" ".join((game, ver)).strip())[:63]
-                + ("live\n" if live else "") + ("" if on else "off\n")
+                + ("live\n" if live else "") + ("initials\n" if initials else "") + ("" if on else "off\n")
                 + "".join(ln + "\n" for ln in self.board_lines(label) + self.light_lines(label)))
 
-    def write(self, label, on, url, live):
+    def write(self, label, on, url, live, initials=None):
+        """Write the file (or take it away when it would say nothing); *initials* None keeps the tick there was."""
         path = self.cfg_path(label)
-        if not on and not url and not live and not self.online_wanted(label) \
+        if initials is None:
+            initials = self.initials_on(label)
+        if not on and not url and not live and not initials and not self.online_wanted(label) \
                 and not self.boards_load(label)["boards"] and not self.lights_wanted(label):
             if os.path.isfile(path):
                 os.remove(path)
             return
         self._cm().title_dir(label)                    # the folder, seeded as the Modes tab seeds it
         with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(self.cfg_text(label, on, url, live))
+            f.write(self.cfg_text(label, on, url, live, initials))
 
     def save(self, label, on, url=None):
         """Tick (or untick) it; *url* None keeps the address there was. Returns ``(on, url)`` as it was. The address
@@ -311,6 +322,12 @@ class ModeFolderFeed:
         r = self.read(label)
         self.write(label, r["on"], r["url"], bool(on))
         return r["live"]
+
+    def save_initials(self, label, on):
+        """PAD-2645: tick (or untick) "Ask players for their initials"; returns how it was."""
+        r = self.read(label)
+        self.write(label, r["on"], r["url"], r["live"], bool(on))
+        return r.get("initials", False)
 
 
 def refresh_boards(module, label):

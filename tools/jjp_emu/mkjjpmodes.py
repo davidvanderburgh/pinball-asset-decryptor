@@ -1231,6 +1231,25 @@ def idle_rows(title_cfg):
              "help": stock_help(IDLE_ROW[2], d)}]
 
 
+# ---- PAD-2645: the score feed asks the players for their initials -----------------------------------------------------
+# scorefeed.cfg `initials` (jjp_feed.c) adds the row; Off, the scores go without asking.
+#: jjp_initials.c ini_rows, word for word: key, label, help without its "<default> by default."
+INITIALS_ROW = ("scoreini", "Score Feed Initials", "Asks before sending scores, then for initials.")
+INITIALS_NAMES = ("Off", "On")
+
+
+def initials_rows(cfg_text):
+    """[{key, label, values, default, help}]: the Score Feed Initials row when *cfg_text* (scorefeed.cfg) posts
+    somewhere, asks for initials and names no online co-op campaign (its games are sent without asking)."""
+    lines = [ln.strip() for ln in (cfg_text or "").splitlines()]
+    if "initials" not in lines or "off" in lines or not any(ln.startswith("feed ") for ln in lines) \
+            or any(ln.startswith("online ") for ln in lines):
+        return []
+    d = INITIALS_NAMES[1]
+    return [{"key": INITIALS_ROW[0], "label": INITIALS_ROW[1], "values": list(INITIALS_NAMES), "default": d,
+             "help": stock_help(INITIALS_ROW[2], d)}]
+
+
 # ---- PAD-2488: quiet hours (Spike 2's, PAD-2339) ------------------------------------------------------------------
 # title.cfg `quiet_hours = on` or `<start> <end> [<volume>]` adds the row, Off by default. On, between the two times by
 # the machine's own clock the game plays no louder than <volume> (counted as the game's own volume setting counts) and

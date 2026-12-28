@@ -97,8 +97,7 @@ def test_network_tab_shows_it_for_jjp_without_a_project():
 
 
 def test_runtime_hash_covers_the_feed_source():
-    src = open(os.path.join(ROOT, "pinball_decryptor", "plugins", "jjp", "custom_modes.py"), encoding="utf-8").read()
-    assert '"jjp_feed.c"' in src
+    assert any(os.path.basename(p) == "jjp_feed.c" for p in CM.runtime_sources())
     jm = open(os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c"), encoding="utf-8").read()
     assert '#include "jjp_feed.c"' in jm and "feed_install(moddir);" in jm
     assert jm.index("feed_install(moddir);") < jm.index("if (!npm && !nst && !lsh && !pr_on && !ac_wanted()) { watch_only(); return NULL; }")  # PAD-2132: practice keeps the thread

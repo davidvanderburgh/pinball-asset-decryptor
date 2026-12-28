@@ -490,7 +490,7 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
         "What it's for", "Handicap per player", "Game difficulty", "Prolonged Competition", "Inactivity pauses timers",
         "Phone Wi-Fi QR codes", "Lamp colors"]   # PAD-1894, PAD-2609
     assert [t for t, _b in HD.sections_for("Network")] == [
-        "What it's for", "Score feed", "Score feed on Stern Spike 1", "Mode boards", "Room lights", "Remote access (SSH)", "Building and changing remote access",
+        "What it's for", "Score feed", "Initials with each score on Jersey Jack", "Score feed on Stern Spike 1", "Mode boards", "Room lights", "Remote access (SSH)", "Building and changing remote access",
         "Wi-Fi start-up", "5 GHz", "How fast Send to machine is"]                # PAD-1480: the Wi-Fi notes
 
 

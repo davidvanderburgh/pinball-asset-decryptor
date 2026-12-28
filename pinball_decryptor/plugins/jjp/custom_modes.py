@@ -1005,18 +1005,33 @@ _KEYSETUP_MARK = "PAD machine setup stick"        # keysetup.py (PAD-1936)
 _MACHINESTICK_MARK = "PAD one-stick machine kit"   # machinestick.py (PAD-1997)
 
 
+def runtime_sources():
+    """Every file the runtime is built from, in one order: jjpmodes.c and the video mode engine (PAD-1674) with all they
+    ``#include`` from the app, the mode code's API (PAD-1384) and the build script."""
+    tools = tools_dir()
+    eng = os.path.join(os.path.dirname(os.path.dirname(tools)), "pinball_decryptor", "core", "video_mode", "engine")
+    todo, seen = [os.path.join(tools, "jjpmodes.c"), os.path.join(eng, "vm_engine.c")], []
+    while todo:
+        src = os.path.normpath(todo.pop(0))
+        if src in seen:
+            continue
+        seen.append(src)
+        with open(src, "rb") as f:
+            names = re.findall(r'^[ \t]*#[ \t]*include[ \t]+"([^"]+)"', f.read().decode("utf-8", "replace"), flags=re.M)
+        for name in names:
+            todo += [p for p in (os.path.join(d, *name.split("/")) for d in (os.path.dirname(src), eng))
+                     if os.path.isfile(p)][:1]
+    return seen + [os.path.join(tools, "modes", "sdk", "jjp_mode.h"), os.path.join(tools, "buildmods.sh")]
+
+
 def runtime_path(iso):
-    """Where the runtime built from *iso* is kept: one per stock ISO and per jjpmodes.c, so a
+    """Where the runtime built from *iso* is kept: one per stock ISO and per :func:`runtime_sources`, so a
     changed runtime source or a different ISO builds again and nothing stale is installed."""
     import hashlib
     st = os.stat(iso)
     h = hashlib.sha256()
     h.update(("%s|%d|%d|" % (os.path.normcase(os.path.abspath(iso)), st.st_size, int(st.st_mtime))).encode())
-    eng = os.path.join(os.path.dirname(os.path.dirname(tools_dir())), "pinball_decryptor", "core", "video_mode", "engine")
-    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_rules.c", "jjp_cards.c", "padcards.h", "jjp_quiet.c", "jjp_captions.c", "cap_words.h", "jjp_feed.c", "jjp_room_lights.h", os.path.join("..", "spike2_emu", "modes", "sdk", "room_lights.h"), "jjp_buttons.c", "pad_buttons.h", "pad_names.h", "pad_photos.h", "jjp_photos.c", "pad_chat.h", "jjp_chat.c", "blk_rt.h", "blkshow.h", "mode_board.h", "padlayout.h", "buildmods.sh",
-                                                   os.path.join("modes", "sdk", "jjp_mode.h"))]   # PAD-1384: its API too
-    srcs += [os.path.join(eng, n) for n in ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c")]
-    for src in srcs:                   # PAD-1674: the video mode engine it links
+    for src in runtime_sources():
         with open(src, "rb") as f:
             h.update(f.read())
     stem = re.sub(r"\.iso$", "", os.path.basename(iso), flags=re.I)

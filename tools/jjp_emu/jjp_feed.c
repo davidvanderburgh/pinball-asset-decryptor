@@ -17,6 +17,7 @@
  *   title The Godfather 02.03              the report's game
  *   port Godfather 02.03                   the report's port
  *   live                                   the events while a game is played too
+ *   initials                               PAD-2645: the players are asked first, and send their initials (jjp_initials.c)
  *   off                                    the owner unticked it (the address is kept for the tick's return)
  *   board <what the app wrote>             a mode board this machine is on (PAD-2293, mode_board.h), up to 4: they
  *                                          are posted to with the feed off or without an address too
@@ -59,6 +60,9 @@ typedef struct { char body[FEED_BODY]; int report, board; unsigned number; } fee
 
 static struct {
     int armed, live, off;
+#ifdef FEED_ASKS
+    int initials;                           /* PAD-2645 */
+#endif
     int post;                       /* PAD-2293: there is a feed to post to (armed without it: mode boards only) */
     char url[256], host[96], path[160], title[64], port_name[64];
     unsigned port;
@@ -96,6 +100,16 @@ static int (*feed_ball_flag)(void);
 static int (*feed_balls_left)(void);    /* the player up's balls after this one: 0 on the last */
 /* what the start menu made the game: jjpmodes.c's game types (PAD-1512); the harness leaves it out */
 static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap);
+/* PAD-2645: jjp_initials.c, which holds a finished report till the players have answered.  The other makers' runtimes that
+ * build this file have no such screen */
+#ifdef FEED_ASKS
+static int ini_wanted(void);
+static void ini_wait(const char *body, unsigned number, int players, const long long *sc), ini_cancel(const char *why);
+#else
+#define ini_wanted() 0
+#define ini_wait(body, number, players, sc) ((void)0)
+#define ini_cancel(why) ((void)0)
+#endif
 
 /* ---- the address (tests lift these) --------------------------------------------------------------------------- */
 static int feed_parse_url(const char *u, char *host, unsigned hcap, unsigned *port, char *path, unsigned pcap)
@@ -162,6 +176,9 @@ static int feed_load(const char *dir)
         else if (!strncmp(line, "title ", 6)) feed_word(line + 6, feed.title, sizeof feed.title);
         else if (!strncmp(line, "port ", 5)) feed_word(line + 5, feed.port_name, sizeof feed.port_name);
         else if (!strncmp(line, "live", 4) && (line[4] == '\n' || line[4] == '\r' || !line[4])) feed.live = 1;
+#ifdef FEED_ASKS
+        else if (!strncmp(line, "initials", 8) && (line[8] == '\n' || line[8] == '\r' || !line[8])) feed.initials = 1;   /* PAD-2645 */
+#endif
         else if (!strncmp(line, "off", 3) && (line[3] == '\n' || line[3] == '\r' || !line[3])) feed.off = 1;
         else if (!strncmp(line, "online ", 7)) feed_word(line + 7, feed.campaign, sizeof feed.campaign);   /* PAD-2137 */
         else if (!strncmp(line, "team ", 5)) feed_word(line + 5, feed.team, sizeof feed.team);
@@ -643,10 +660,12 @@ static void feed_game_end(const char *how)
                                 feed.scores);
     if (n) n = feed_online_json(body, n, sizeof body, feed.campaign, feed.team, feed.machine, feed.key, feed.n_counts,
                                 (const char (*)[FEED_NAME_MAX])feed.count_name, feed.count_val);   /* PAD-2137 */
-    if (n) n = names_json(body, n, sizeof body, pl);          /* PAD-2467 */
+    int ask = n && ini_wanted();                              /* PAD-2645: the initials go in place of the names */
+    if (n && !ask) n = names_json(body, n, sizeof body, pl);  /* PAD-2467 */
     if (n) {
         if (feed.n_counts) lg("score feed: game %u online counts: %d", feed.games, feed.n_counts);
-        feed_push(body, 1, feed.games);
+        if (ask) ini_wait(body, feed.games, pl, feed.scores);
+        else feed_push(body, 1, feed.games);
     }
     else lg("score feed: game %u DROPPED - the report did not fit", feed.games);
     feed.in_game = 0;
@@ -658,6 +677,7 @@ static int feed_hk_game_start(void *a)
     (void)a;
     pthread_mutex_lock(&feed_mu);
     if (feed.in_game && feed.last_over) feed_game_end("a new game started after its last ball");
+    ini_cancel("a new game started");                            /* PAD-2645 */
     if (feed.in_game)
         lg("score feed: game %u started over before its end (Start held, or a new game with no attract between) - "
            "not reported", feed.games);
@@ -756,6 +776,7 @@ static int feed_hk_diag(void *a)
     pthread_mutex_lock(&feed_mu);
     if (feed.in_game) lg("score feed: game %u left for the service menu - not reported", feed.games);
     feed.in_game = 0; feed.player = 0;
+    ini_cancel("the service menu opened");                       /* PAD-2645 */
     pthread_mutex_unlock(&feed_mu);
     return 0;
 }

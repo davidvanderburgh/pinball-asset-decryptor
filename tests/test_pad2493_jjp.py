@@ -37,8 +37,7 @@ def test_the_shot_lamps_file(tmp_path, monkeypatch):
 
 def test_the_runtime_is_shipped_with_its_rules():
     from pinball_decryptor.plugins.jjp import custom_modes as CM
-    with open(CM.__file__, encoding="utf-8") as f:
-        assert '"jjp_rules.c"' in f.read()
+    assert any(os.path.basename(p) == "jjp_rules.c" for p in CM.runtime_sources())
     assert '#include "jjp_rules.c"' in _src("jjpmodes.c")
 
 

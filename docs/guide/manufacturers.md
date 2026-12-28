@@ -283,6 +283,10 @@ per scene.
   replace like any other asset.
 - **Emulate** runs the real game on this PC with the game's purple USB
   key: see [Emulate](emulate.md#jersey-jack-pinball).
+- **Score feed** (Network tab) sends each game's final scores to a server
+  of yours. It can ask "Send scores?" on the screen after each game, then
+  each player's initials, and send them with the scores. A service menu
+  row turns the asking off.
 - **Multi-boot:** two install ISOs of the same game code become one
   install stick with a boot menu. See [Multi-boot cards](multi-boot.md).
 

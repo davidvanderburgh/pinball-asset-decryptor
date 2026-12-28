@@ -200,7 +200,7 @@ def test_the_contract_shows_the_reports_only_when_asked():
 def test_the_network_tab_sets_it(tmp_path):
     from pinball_decryptor.webui.tabs import modes as M
     said, shown = [], []
-    tab = types.SimpleNamespace(_project_feed=lambda: F, project=lambda: str(tmp_path), _say=said.append,
+    tab = types.SimpleNamespace(_project_feed=lambda: F, _title_feed=lambda: None, project=lambda: str(tmp_path), _say=said.append,
                                 _publish_feed=shown.append)
     set_it = M.ModesTab.set_score_feed_initials
     set_it = getattr(set_it, "__wrapped__", set_it)

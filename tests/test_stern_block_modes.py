@@ -200,7 +200,7 @@ def test_words_cannot_break_out_of_a_string_or_a_comment():
 def test_a_shot_that_starts_the_mode_is_not_also_one_while_it_runs():
     src = BM.to_c(BM.starter("RAMP FRENZY", SHOTS), "ramp_frenzy")
     assert "was_on = run.on" in src
-    assert "(was_on && (shot & named))" in src
+    assert "(was_on && (shot & aimed))" in src
 
 
 # ---- the project -----------------------------------------------------------------------------------

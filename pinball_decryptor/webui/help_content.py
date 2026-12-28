@@ -2641,6 +2641,21 @@ HELP_CONTENT = {
          "quiet one opens with a white flash, and the lights fade up at the start and out at the end. Pick a "
          "style: **Punchy (rock)**, **Smooth** or **Colorful (party)**. It replaces the show's steps; change "
          "any of them after."),
+        ("Write a show with an AI",
+         "**Write with AI…** lets an AI chat, such as ChatGPT, Claude or Gemini, write the show from a request in "
+         "your own words. The app itself sends nothing: you copy a text to the AI and paste its answer back.\n\n"
+         "- Write what the show should do. Example: \"From 0:45 to 1:10, the chorus: red and pink, and turn the "
+         "speaker lights in a circle.\"\n"
+         "- **Copy for the AI** copies your request with the show as it is now, the song's name, beat and loud "
+         "parts, this game's lights and what each pattern does. Paste it into the AI chat.\n"
+         "- An AI agent on this PC, such as Claude Desktop, Claude Code or Cursor, can make the show in the app "
+         "itself. **Help me set it up…** connects one, step by step. Then **Copy the request for the agent** and "
+         "give it to the agent. There is nothing to paste back.\n"
+         "- Paste the AI's whole answer into the last box. **Replace this show** puts its steps in this show. **Add "
+         "as a new show** keeps this one and makes another for the same song.\n"
+         "- The app can't tell which part of a song is the chorus. Write its times for the best result.\n"
+         "- If the answer has a mistake, the app lists it. **Copy the problems** gives you a text to paste back to "
+         "the AI."),
         ("Insider Connected",
          "The shows change only the cabinet's lights, not the game or its scores: a card that carries only "
          "these shows stays on Insider Connected."),
@@ -5440,6 +5455,18 @@ PREVIEW_HELP = {
              "- Click a folder to fold its modes away. Its **...** button renames it, changes "
              "its modes or removes it. Removing a folder keeps its modes.\n"
              "- Folders only sort the list. The order the modes go on the card does not change."),
+            ("A mode from a sentence", [
+                "In **New mode > Blocks**, type what the mode should do and press **Write it**. You get a normal "
+                "Blocks mode, ready to change by hand.\n\n"
+                "- Say what starts it, what scores, how much and for how long: \"a 30 second hurry-up on the left "
+                "ramp worth 5 million\". English only.\n"
+                "- It can do points, hurry-ups, shots in order, ball saves, extra time, multiballs, words on screen, "
+                "light shows and the shaker, where the game has them.\n"
+                "- If a part cannot be done, it says which part and makes nothing. Change the sentence and try "
+                "again.\n"
+                "- Read the blocks before you put the mode on a card, and play it with **Try it**.\n"
+                "- The first time, it downloads the writer (about 4 GB, once). After that it works without the "
+                "internet, and your words never leave this PC. It needs 8 GB of memory."]),
             ("Modes made of blocks", [
                 "**New mode > Blocks** makes a small working mode on this card's "
                 "shots, built from blocks instead of the form or C.",
@@ -6444,8 +6471,8 @@ GENERAL_CONTENT = [
      "Write file name), which otherwise waits until PAD closes\n"
      "- **Logs**: the log history, this project's log, and whether the log "
      "shows previous sessions\n"
-     "- **AI agents**: let an AI agent (one that supports MCP) use PAD for you, "
-     "and the lines to connect it\n"
+     "- **AI agents**: let an AI agent on this PC use PAD for you. **Connect an agent…** sets it up step by "
+     "step\n"
      "- disk-space management, and clearing the downloaded voice models\n"
      "- the prerequisite tools: status, re-check, install\n"
      "- **View disclaimer…**, the first-launch disclaimer again"),

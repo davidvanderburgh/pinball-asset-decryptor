@@ -32,6 +32,11 @@ from . import __version__
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
+#: how often the app is told this server is there (PAD-2625: the app's Connect an AI agent window shows it), and how
+#: long after the agent's first message that starts: an agent only testing the server is gone again by then
+HELLO_EVERY_S = 8.0
+HELLO_AFTER_S = 3.0
+
 #: the longest a tool result may be, in characters, before it is cut (an
 #: agent's context is not the place for a whole scene tree)
 MAX_RESULT_CHARS = 60000
@@ -62,6 +67,19 @@ A tab's rows exist once it is open in PAD (ui.select_tab) and scanned.
 Opening a tab starts its scan by itself: wait while its state's "scanning"
 is true (pad_state with keys ["scanning"]). Calls are the window's buttons,
 so a Scan called while a scan runs cancels it, as a second click would.
+
+To make or change a light show on the Expression lights tab (ui.select_tab
+"lights"): pad_state "lights" lists the "shows"; i below is a show's place in
+that list, from 0. Make a show for a song first if there is none
+(pad_find_calls "lights").
+1. pad_call lights.ai_start [i], then read pad_state "lights" keys ["ai"]
+   until its "busy" is false: PAD listens to the song for its beats and loud
+   parts.
+2. pad_call lights.ai_brief [i, "what the user asked for"]: the text says what
+   lights and patterns there are and the JSON to write.
+3. pad_call lights.ai_apply [i, "<the JSON>", "replace"], or "new" to keep the
+   show there is and add one. If "ok" is false, correct what "problems" says
+   and call it again.
 """
 
 
@@ -293,6 +311,21 @@ class Server:
         self.pending = Pending()
         self.out = out or sys.stdout
         self._write_lock = threading.Lock()
+        self.client = ""                    # what the agent calls itself
+        self._sid = "%d-%x" % (os.getpid(), id(self))
+
+    # -- telling the app who is here (PAD-2625) ---------------------------
+    def hello(self, gone=False):
+        try:
+            self.link.call("agent.hello", [self.client, self._sid, gone], timeout=5)
+        except Exception:                               # noqa: BLE001
+            pass                    # PAD closed, access off, or an older PAD: said when a tool is called
+
+    def _hello_loop(self):
+        time.sleep(HELLO_AFTER_S)
+        while True:
+            self.hello()
+            time.sleep(HELLO_EVERY_S)
 
     # -- the tools ------------------------------------------------------
     def tool(self, name, a):
@@ -357,6 +390,8 @@ class Server:
         params = msg.get("params") or {}
         if method == "initialize":
             asked = params.get("protocolVersion")
+            who = params.get("clientInfo") or {}
+            self.client = str(who.get("name") or who.get("title") or "")
             return _ok(mid, {
                 "protocolVersion": asked if asked in PROTOCOLS
                 else PROTOCOLS[0],
@@ -392,6 +427,7 @@ class Server:
 
     def serve(self, stdin=None):
         stdin = stdin or sys.stdin
+        threading.Thread(target=self._hello_loop, daemon=True).start()
         for line in stdin:
             line = line.strip()
             if not line:
@@ -442,7 +478,9 @@ def main():
             stream.reconfigure(encoding="utf-8", newline="\n")
         except (AttributeError, ValueError):
             pass
-    Server().serve()
+    server = Server()
+    server.serve()
+    server.hello(gone=True)
 
 
 if __name__ == "__main__":

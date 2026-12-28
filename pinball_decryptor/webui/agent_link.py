@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 
 from ..core import config
@@ -48,7 +49,8 @@ def mcp_command():
     if getattr(sys, "frozen", False):
         # the Mac / Linux app bundle: its own binary runs the server
         # (installer/pyinstaller_entry.py)
-        return [exe, "--mcp"]
+        # (an AppImage runs from a folder that is another one next time)
+        return [os.environ.get("APPIMAGE") or exe, "--mcp"]
     if os.path.basename(exe).lower() == "pythonw.exe":
         console = os.path.join(os.path.dirname(exe), "python.exe")
         if os.path.isfile(console):
@@ -58,14 +60,41 @@ def mcp_command():
 
 def mcp_config_snippet():
     """The ``mcpServers`` entry to paste into an agent's MCP config."""
-    cmd = mcp_command()
-    entry = {"command": cmd[0], "args": cmd[1:]}
-    if not getattr(sys, "frozen", False):
-        # ``-m`` finds the package from here: the app's own folder
-        entry["cwd"] = os.path.dirname(os.path.dirname(os.path.dirname(
-            os.path.abspath(__file__))))
-    return json.dumps({"mcpServers": {"pinball-asset-decryptor": entry}},
-                      indent=2)
+    from . import agent_setup
+    return agent_setup.by_hand("other")["text"]
+
+
+# ----------------------------------------------------------------------
+# who is connected (PAD-2625)
+# ----------------------------------------------------------------------
+#: an agent's MCP server says hello this often (mcp.HELLO_EVERY_S); unheard for this long, it is gone
+GONE_AFTER_S = 25.0
+_seen = {}                      # the server's own id -> (the agent's name, when last heard)
+_seen_lock = threading.Lock()
+
+#: what agents call themselves, where that is not what their users call them
+AGENT_NAMES = {"claude-ai": "Claude Desktop", "claude-code": "Claude Code", "cursor-vscode": "Cursor",
+               "codex-mcp-client": "Codex"}
+
+
+def hello(name="", sid="", gone=False):
+    """An agent's MCP server is there, or (*gone*) is closing."""
+    name = " ".join(str(name or "").split())[:60]
+    with _seen_lock:
+        if gone:
+            _seen.pop(str(sid), None)
+        else:
+            _seen[str(sid)] = (AGENT_NAMES.get(name.lower(), name) or "An AI agent", time.monotonic())
+    return True
+
+
+def connected():
+    """The names of the agents connected now."""
+    now = time.monotonic()
+    with _seen_lock:
+        for sid in [k for k, (_n, at) in _seen.items() if now - at > GONE_AFTER_S]:
+            del _seen[sid]
+        return sorted({n for n, _at in _seen.values()})
 
 
 def write_link(ctx, port, version=""):
@@ -269,6 +298,7 @@ def register(ctx):
 
     reg.register("agent.search", search, on_loop=False)
     reg.register("agent.calls", calls, on_loop=False)
+    reg.register("agent.hello", hello, on_loop=False)
     reg.register("agent.use_files", use_files, on_loop=False)
     reg.register("agent.modals", modals, on_loop=False)
     reg.register("agent.state", state, on_loop=False)

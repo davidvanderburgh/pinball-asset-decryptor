@@ -68,7 +68,7 @@ class Sim:
         self.mode_hits = {}             # PAD-721: made while it runs, since it started
         self.timers = {}                # name -> due ms
         self.now = 0
-        self.running = False
+        self.running = self._ending = False
         self.lit = None                 # the shot the mode is lit at
         self.lit_shots = {}             # shot -> pattern, while the mode runs
         self.clock = 0                  # ms left on the mode's clock
@@ -153,7 +153,7 @@ class Sim:
     def _step_is(step, name, lit):
         if isinstance(step, list):
             return name in step[:BM.COMBO_ALTS_MAX]
-        return step == BM.COMBO_ANY or (step == BM.COMBO_LIT and name in lit) or step == name
+        return (step == BM.COMBO_ANY and not BM.is_cabinet(name)) or (step == BM.COMBO_LIT and name in lit) or step == name
 
     def combo_steps(self, hat):
         """A combo's shots made so far (combo_made_so_far in the C)."""
@@ -210,7 +210,8 @@ class Sim:
         for i, s in enumerate(self.scripts):
             h = s.get("hat") or {}
             if h.get("kind") == "shot" and h.get("shot") == name and self._when(h, was) \
-                    or h.get("kind") in ("any_shot", "switch") and self._when(h, was):   # PAD-675: a shot's switch too
+                    or h.get("kind") == "any_shot" and not BM.is_cabinet(name) and self._when(h, was) \
+                    or h.get("kind") == "switch" and self._when(h, was):   # PAD-675: a shot's switch too
                 self.run(s.get("do"))
             elif h.get("kind") == "combo" and i in fired:
                 self.events.append(("combo_made", i))
@@ -334,9 +335,11 @@ class Sim:
         self.ends += 1
         self.ended_how = how
         self.events.append(("end", how))
+        self._ending = True
         for s in self.scripts:
             if (s.get("hat") or {}).get("kind") == "mode_end":
                 self.run(s.get("do"))
+        self._ending = False
         self.combo_clear()                      # PAD-708
         self.lit_shots = {}
         self.balls = 1
@@ -366,7 +369,7 @@ class Sim:
             elif op == "place_pass":
                 pass                            # PAD-2005: the desk has no game modes to hand back to
             elif op in ("score", "score_weapon"):       # PAD-2579: a JJP weapon multiplies by 1 here
-                if self.running:
+                if self.running or self._ending:        # PAD-2607: what its end pays is in its total, as on the machine
                     self.points += self.val(b.get("points"))
                     self.scored += 1
                 self.events.append(("score", self.val(b.get("points"))))

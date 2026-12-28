@@ -6914,9 +6914,10 @@ def starts_on_sequence(spec):
 
 
 def playfield_shots(p):
-    """The title's shot names that are shots on the playfield: the cabinet buttons the port's
-    `switch` lines add (``switch_shots``) are left out."""
-    buttons = set(getattr(p, "switch_shots", ()) or ()) | set(getattr(p, "button_shots", ()) or ())   # PAD-1403
+    """The title's shot names that are shots on the playfield: the cabinet buttons are left out. A port's
+    `switch` lines are not all buttons (PAD-2607): on most titles they are the ramps, orbits and targets."""
+    buttons = {n for n in getattr(p, "switch_shots", ()) or () if n.lower().endswith("button")}
+    buttons |= set(getattr(p, "button_shots", ()) or ())                                              # PAD-1403
     return [n for n, _m in p.shots if n not in buttons]
 
 

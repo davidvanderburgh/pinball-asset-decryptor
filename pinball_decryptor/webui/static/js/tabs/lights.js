@@ -17,11 +17,13 @@
 // says what is on his - speaker lights, blade pixels a side - and they are this cabinet's lights: the game itself
 // lights them, with the shows made here (the card's addcab.cfg).
 
-import { html, Roll, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check, Chip, Note, Empty, Spinner, Modal,
+import { html, Roll, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, SearchSelect, Check, Chip, Note, Empty, Spinner, Modal,
          tip, cx, call, openMenu, mediaUrl } from "../core/ui.js";
 import { SkelBody } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { compileStep, showColours, gameColour, recColour, CX_REC, srcOf } from "./cabfx.js";
+
+const FIND_SONG = { search: "Search the songs", none: "No song matches" };
 
 export const css = true;
 
@@ -338,7 +340,7 @@ function StepCard({ s, show, sel, edit }) {
       <span class="row xl-inl"><${NumBox} value=${st.ms} min=${(lim.ms || [20])[0]} max=${(lim.ms || [0, 600000])[1]} title=${TIP.ms} onChange=${(v) => setK("ms", v)} /><span class="small muted">ms</span>
         <span class="small muted" ...${tip(TIP.blend)}>· blends in over</span><${NumBox} value=${st.blend || 0} min=${0} max=${st.ms} title=${TIP.blend} onChange=${(v) => setK("blend", v)} /><span class="small muted">ms</span></span>
       ${st.fx === "game" ? html`<span class="lbl" ...${tip(TIP.gameSong)}>Song</span>
-        <${Select} sm value=${String(st.req)} width=${260} title=${TIP.gameSong}
+        <${SearchSelect} value=${String(st.req)} width=${260} title=${TIP.gameSong} label="Song" ...${FIND_SONG}
           options=${stock.map((x) => ({ value: String(x.req), label: `${stockName(s, x)} (${secs(x.ms)})` }))}
           onChange=${(v) => setK("req", Number(v))} />
         <span class="lbl" ...${tip(TIP.gameSet)}>Show</span>
@@ -347,7 +349,7 @@ function StepCard({ s, show, sel, edit }) {
         <span class="lbl" ...${tip(TIP.gameFrom)}>Starts at</span>
         <span class="row xl-inl"><${NumBox} value=${st.from || 0} min=${0} max=${1200000} title=${TIP.gameFrom} onChange=${(v) => setK("from", v)} /><span class="small muted">ms into the game's show</span></span>` : null}
       ${st.fx === "rec" ? html`<span class="lbl" ...${tip(TIP.recName)}>Recording</span>
-        <${Select} sm value=${st.rec || ""} width=${260} title=${TIP.recName}
+        <${SearchSelect} value=${st.rec || ""} width=${260} title=${TIP.recName} label="Recording" search="Search the recordings" none="No recording matches"
           options=${recs.map((x) => ({ value: x.name, label: `${x.name} (${secs(x.seconds * 1000)})` }))}
           onChange=${(v) => setK("rec", v)} />
         <span class="lbl" ...${tip(TIP.recFrom)}>Starts at</span>
@@ -629,7 +631,7 @@ export default function LightsTab() {
           <span class="lbl" ...${tip(TIP.name)}>Name</span>
           <${Field} sm value=${show.name} title=${TIP.name} onCommit=${(v) => edit((d) => { d.name = String(v).slice(0, (s.limits || {}).name || 31); })} />
           <span class="lbl" ...${tip(TIP.song)}>Plays with</span>
-          <${Select} sm value=${show.slot == null ? "" : String(show.slot)} width=${320} title=${TIP.song}
+          <${SearchSelect} value=${show.slot == null ? "" : String(show.slot)} width=${320} title=${TIP.song} label="Plays with" ...${FIND_SONG}
             options=${[{ value: "", label: "(pick a song)" }, ...(s.songs || []).map((g) => ({ value: String(g.slot),
               label: `${g.name}${g.seconds ? ` (${secs(g.seconds * 1000)})` : ""}${g.replaced ? " - replaced: " + g.file : ""}` }))]}
             onChange=${(v) => edit((d) => { d.slot = v === "" ? null : Number(v); })} />

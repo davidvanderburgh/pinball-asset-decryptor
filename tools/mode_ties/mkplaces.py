@@ -6,11 +6,18 @@
     python mkplaces.py pb                               the Pinball Brothers titles, from HAND below
     python mkplaces.py jjp <game> <devices.json>        a running game's device dump (tools/jjp_emu/jjpdevices.py)
     python mkplaces.py spike3 <game> <tables dir>       what tools/spike3_emu/s3pf.py wrote for the card
+    python mkplaces.py proc <game> <file>               American Pinball / Dutch Pinball: the yaml or .layout out of the package
+    python mkplaces.py alice <lamp rows>                Alice's Adventures in Wonderland: "address name [ten numbers]" a line
+    python mkplaces.py wpc <game> <wpc-emu db .js>      Chicago Gaming's AFM, CC and MM: wpc-emu's lamp places
+    python mkplaces.py drawing <game>                   MB and TOTAN: drawings.py
+    python mkplaces.py funhouse <PinMAME fh.c>          Funhouse 2.0: its fh_lampPos
+    python mkplaces.py vpx <port label> <table.vpx> [<card>]   Spike 1: a VPX table's switches, and its lights by the card's boards
 
 {"from": where it was read, "size": [w, h] of the picture, "flippers": {side: {"pivot", "tip", "up"}}, "switches":
-{name: [x, y]}, "aim": {shot: the flipper that makes it, "" when no flipper the app knows does}}. The size is the one the
+{name: [x, y]}, "lamps": {name: [x, y], or a list of them for a lamp with several bulbs}, "aim": {shot: the flipper that makes it, "" when no flipper the app knows does}}. The size is the one the
 port's lamps are placed on (300 x 600 for JJP and PB, the drawing's own for Spike 3). core/shot_places.py reads them.
-Lamps are not here: the port places those. A Spike 2 title's flippers are in its route file (tools/spike2_emu/routes).
+Lamps are here only where the port has no places for them, or has them stretched to 300 x 600 (PAD-2369); the rest of the ports
+place their own. A Spike 2 title's flippers are in its route file (tools/spike2_emu/routes).
 """
 import collections
 import glob
@@ -60,18 +67,21 @@ def bat(side, pivot, length, tip=None):
             "up": ballpath.turned(pivot, tip, -sx * (ballpath.LOWER_SWING if low else ballpath.UPPER_SWING))}
 
 
-def write(game, came, size, flippers, switches=None, aim=None):
+def write(game, came, size, flippers, switches=None, aim=None, lamps=None):
     os.makedirs(OUT, exist_ok=True)
     data = collections.OrderedDict([("from", came), ("size", list(size)), ("flippers", flippers)])
     if switches:
         data["switches"] = collections.OrderedDict(sorted(switches.items()))
+    if lamps:
+        data["lamps"] = collections.OrderedDict(sorted(lamps.items()))
     if aim:
         data["aim"] = collections.OrderedDict(sorted(aim.items()))
     text = json.dumps(data, indent=1)
     text = re.sub(r"\[\s+([-\d.]+),\s+([-\d.]+)\s+\]", r"[\1, \2]", text)
     with open(os.path.join(OUT, game + ".json"), "w", encoding="utf-8", newline="\n") as f:
         f.write(text + "\n")
-    print("%s: flippers %s, %d switches, %d aimed" % (game, " ".join(flippers), len(switches or ()), len(aim or ())))
+    print("%s: flippers %s, %d switches, %d lamps, %d aimed" % (
+        game, " ".join(flippers), len(switches or ()), len(lamps or ()), len(aim or ())))
 
 
 def by_hand(game):
@@ -170,8 +180,260 @@ def spike3(game, tables):
         AC_DC if game == "ac_dc_remastered" else None)
 
 
+def port_of(folder, label):
+    """The port *label* (newest of its versions when there are several) under tools/*folder*."""
+    path = sorted(glob.glob(os.path.join(TOOLS, folder, "ports", label + "*.json")))[-1]
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def scaled(at, size, wide=300):
+    """(name -> place) and the size in a picture *wide* across, everything off the picture dropped."""
+    k = wide / float(size[0])
+
+    def one(p):
+        return [round(p[0] * k, 1), round(p[1] * k, 1)]
+    got = {}
+    for n, p in at.items():
+        spots = [one(q) for q in (p if isinstance(p, list) else [p]) if 0 < q[0] < size[0] and 0 < q[1] < size[1]]
+        if spots:
+            got[n] = spots if len(spots) > 1 else spots[0]
+    return got, (wide, int(round(size[1] * k)))
+
+
+def bats(pivots, length, size):
+    """Hand-set bats, scaled the same way."""
+    at, _ = scaled({s: tuple(p) for s, p in pivots.items()}, size)
+    return {s: bat(s, p, length * 300.0 / size[0]) for s, p in at.items()}
+
+
+def by_number(ids, at):
+    return {n: at[i] for n, i in ids.items() if i in at}
+
+
+def proc(game, path):
+    import drawings
+    sys.path.insert(0, os.path.join(TOOLS, "proc_modes"))
+    import lampplaces
+    port = port_of("proc_modes", game)
+    with open(path, encoding="utf-8", errors="replace") as f:
+        text = f.read().replace("\t", "    ")
+    import yaml
+    doc = yaml.load(text, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+
+    def read(want, *parts):          # a lamp and a switch may share a name, so each kind is read from its own part
+        one = {k: doc[k] for k in parts if doc.get(k)}
+        lampplaces.LAMP_SECTIONS = parts
+        got = lampplaces.places_in(os.path.basename(path), yaml.safe_dump(one))[0]
+        names = {n.lower(): n for n in want}
+        return {names[n.lower()]: tuple(p) for n, p in got.items() if n.lower() in names}
+    size, bat_at, off = drawings.PROC[game]
+    lamps = read(port["lamps"], "APLEDs", "PRLEDs", "PRLamps", "PRMatrixLamps", "lamp_locations")
+    switches = {n: (x + off[0], y + off[1])
+                for n, (x, y) in read(port["switches"], "PRSwitches", "APSwitches", "button_locations").items()}
+    flippers = {}
+    for side, (pivot, tip) in bat_at.items():
+        k = 300.0 / size[0]
+        flippers[side] = bat(side, [v * k for v in pivot], 62 * k, tip and [v * k for v in tip])
+    lamps, wide = scaled(lamps, size)
+    write(game, "%s in the game's package; flippers %s" % (
+        os.path.basename(path).split("~")[-1], "on its playfield picture" if game != "big_lebowski" else "set by hand"),
+        wide, flippers, scaled(switches, size)[0], None, lamps)
+
+
+def alice(rows):
+    import drawings
+    port = port_of("dp_emu/modes", "AAIW")
+    names = {re.sub(r"[^a-z0-9]+", "_", n.lower()).strip("_"): n for n in port["lamps"]}
+    lamps = {}
+    with open(rows, encoding="utf-8") as f:
+        for line in f:
+            m = re.match(r"\S+ (.+?) \[(.*)\]", line)
+            name = m and names.get(re.sub(r"[^a-z0-9]+", "_", m.group(1).lower()).strip("_"))
+            if name:
+                v = [int(x) if x.strip().lstrip("-").isdigit() else 0 for x in m.group(2).split(",")]
+                down, across = (v[4], v[5]) if v[4] > 100 else (v[2], v[3])
+                if (down, across) != (1854, 513):           # where the program puts a light it never places
+                    lamps[name] = (across, down)
+    lamps, size = scaled(lamps, drawings.ALICE_SIZE)
+    # each lock has a light on both sides of the playfield, and the plunger makes the skill shots: no path is drawn to those
+    aim = {n: "" for n in ("lock_1_opto", "lock_2_opto", "lock_3_opto", "skill_shot_opto", "skill_shot_rollover_insert")}
+    write("AAIW", "the lamp table in the game's program; flippers set by hand", size,
+          bats(*drawings.ALICE_BATS, drawings.ALICE_SIZE), None, aim, lamps)
+
+
+def line(pairs):
+    """v -> a * v + b through (from, to) pairs, by least squares."""
+    n = float(len(pairs))
+    mx, my = sum(p[0] for p in pairs) / n, sum(p[1] for p in pairs) / n
+    a = sum((x - mx) * (y - my) for x, y in pairs) / sum((x - mx) ** 2 for x, _y in pairs)
+    return lambda v: a * v + my - a * mx
+
+
+def wpc(game, js):
+    import drawings
+    with open(js, encoding="utf-8") as f:
+        text = f.read()
+    at = {}
+    for i, row in enumerate(re.findall(r"\[(\{.*?\})\]", text[text.index("lamps:"):], re.S)[:64]):
+        spots = [(int(x), int(y)) for x, y in re.findall(r"x:\s*(\d+),\s*y:\s*(\d+)", row)]
+        if any(any(p) for p in spots):
+            at[(i // 8 + 1) * 10 + i % 8 + 1] = [p for p in spots if any(p)]
+    if game.startswith("CC"):       # Left Return Quick Draw is 150 above its right twin there: a slip, so it gets no place
+        at.pop(46, None)
+    port = port_of("cgc_emu/modes", game)
+    came, switches = "wpc-emu's %s (MIT); flippers set by hand" % os.path.basename(js), {}
+    if game == "MM":
+        fx, fy = (line([(p[k], at[i][0][k]) for i, p in drawings.MM_LAMPS.items()]) for k in (0, 1))
+        switches = {i: (fx(x), fy(y)) for i, (x, y) in drawings.MM_SWITCHES.items()}
+        came += "; switches off the Switch Locations drawing in its manual, read by eye"
+    lamps, size = scaled(by_number(port["lamp_ids"], at), (200, 400))
+    write(game, came, size, bats(*drawings.WPC_BATS, (200, 400)),
+          scaled(by_number(port["switch_ids"], switches), (200, 400))[0], None, lamps)
+
+
+def drawing(game):
+    import drawings
+    d = getattr(drawings, game)
+    port = port_of("cgc_emu/modes" if game == "MB" else "pedretti_emu/modes", game)
+
+    def on(kind, p):
+        x0, y0, w = d[kind][0]
+        return ((p[0] - x0) * 300.0 / w, (p[1] - y0) * 300.0 / w)
+    got = {kind: scaled(by_number(port[ids], {
+        i: [on(kind, q) for q in p] if isinstance(p, list) else on(kind, p) for i, p in d[kind][1].items()}), d["size"])[0]
+        for kind, ids in (("lamps", "lamp_ids"), ("switches", "switch_ids"))}
+    kind, drawn = d["flippers"]
+    write(game, d["from"], d["size"], {s: bat(s, on(kind, p), 0, on(kind, t)) for s, (p, t) in drawn.items()},
+          got["switches"], None, got["lamps"])
+
+
+def funhouse(source):
+    import drawings
+    with open(source, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    body = re.sub(r"/\*.*?\*/|//[^\n]*", "", text[text.index("fh_lampPos"):], flags=re.S)
+    body = body[body.index("{", body.index("=")):body.index("};")]
+    port, at, i = port_of("pedretti_emu/modes", "FH2"), {}, 0
+    for n, spots in re.findall(r"\{\s*(\d+)\s*,\s*\{((?:\s*\{[^{}]*\}\s*,?)+)\}", body):
+        cells = re.findall(r"\{\s*(\d+)\s*,\s*(\d+)", spots)[:int(n)]
+        at[i] = [(int(c) - 0.5, (int(r) - 0.5) * 29 * 2 / 39.0) for r, c in cells]
+        i += 1
+    size, (pivots, length) = (29, 58), drawings.FH_BATS
+    lamps, wide = scaled(by_number(port["lamp_ids"], at), size)
+    write("FH2", "FunHouse's fh_lampPos in PinMAME; flippers set by hand", wide,
+          bats({s: (x - 0.5, (y - 0.5) * 29 * 2 / 39.0) for s, (x, y) in pivots.items()}, length, size), None, None, lamps)
+
+
+def table(path):
+    """{part's name in lower case: (kind, (x, y), its other records)} of a VPX table, and the table's size."""
+    import struct
+
+    import olefile
+    sys.path.insert(0, os.path.join(TOOLS, "spike2_emu", "vpx"))
+    import vpxfile
+    with olefile.OleFileIO(path) as o:
+        raw = o.openstream("GameStg/GameData").read()
+        size = [struct.unpack("<f", raw[i + 4:i + 8])[0] for i in (raw.find(b"RGHT"), raw.find(b"BOTM"))]
+        items = {}
+        for e in o.listdir():
+            if e[0] != "GameStg" or not e[1].startswith("GameItem"):
+                continue
+            d = o.openstream(e).read()
+            kind = struct.unpack("<I", d[:4])[0]
+            if not (kind <= 12 or 19 <= kind <= 24):
+                continue
+            rows, drag = {}, []
+            try:
+                for rec in vpxfile.item_records(d):
+                    tag = rec[0].decode("latin1") if isinstance(rec[0], bytes) else rec[0]
+                    p = d[rec[1][0]:rec[1][1]] if isinstance(rec[1], tuple) else rec[1]
+                    if tag == "VCEN":
+                        drag.append(struct.unpack("<ff", p[:8]))
+                    rows.setdefault(tag, p)
+            except (ValueError, IndexError, struct.error):
+                pass
+            if not rows.get("NAME"):
+                continue
+            c = rows.get("VCEN") or rows.get("VPOS")
+            at = struct.unpack("<ff", c[:8]) if c else (
+                tuple(sum(v) / len(drag) for v in zip(*drag)) if drag else None)
+            items[rows["NAME"][4:].decode("utf-16le", "replace").lower()] = (kind, at, rows)
+    return items, size
+
+
+def board_lights(card, port):
+    """{lamp: its LED's number in a Spike 1 card's own light table}."""
+    sys.path[:0] = [os.path.dirname(TOOLS), os.path.join(TOOLS, "spike1_emu")]
+    import s1elf
+    from pinball_decryptor.plugins.stern import spike1
+    from pinball_decryptor.plugins.stern.formats import spike1_linux_partitions
+    elf = s1elf._Elf(spike1.read_game_elf(card, spike1_linux_partitions(card)))
+    return {name: elf.read_u16(elf.read_u32(elf.syms["light_table_data"] + 8 * i)) for name, i in port["lamp_ids"].items()}
+
+
+def kiss_name(s):
+    """The port's name for a light as KISS's table notes name it: K(I)SS -> left_4_bank_target_2_lp."""
+    m = re.match(r"^(BONUS )?([A-Z]*)\(([A-Z])\)([A-Z]*)$", s)
+    if m:
+        word, i, letter = m.group(2) + m.group(3) + m.group(4), len(m.group(2)), m.group(3).lower()
+        if m.group(1):
+            return "bonus_%s_%s_lp" % (word.lower(), "s2" if (word, i) == ("KISS", 3) else letter)
+        if word == "DEMON":
+            return "demon_%s_lp" % letter
+        return "%s_4_bank_target_%d_lp" % ({"KISS": "left", "STAR": "center", "ARMY": "right"}[word], i + 1)
+    s = {"ROCK AGAIN": "SHOOT AGAIN", "LIGHT LOCK (LEFT)": "DEMON TARGET LEFT", "LIGHT LOCK (RIGHT)": "DEMON TARGET RIGHT",
+         "BACKSTAGE PASS (LEFT)": "BACKSTAGE PASS L", "BACKSTAGE PASS (RIGHT)": "BACKSTAGE PASS R"}.get(s, s)
+    s = re.sub(r"^(LEFT|RIGHT|BOTTOM) BUMPER$", r"\1 POP BUMPER", re.sub(r"^L\. ", "LEFT ", re.sub(r"^R\. ", "RIGHT ", s)))
+    return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_") + "_lp"
+
+
+def vpx(label, path, card=""):
+    import struct
+    port = port_of("padvm/s1", label)
+    game = port["game"]
+    with open(os.path.join(TOOLS, "spike2_emu", "vpx", game.lower() + ".shadow.json"), encoding="utf-8") as f:
+        shadow = json.load(f)
+    items, size = table(path)
+    ids = {v: n for n, v in port["switch_ids"].items()}
+    switches, lamps, flippers = {}, {}, {}
+    for part, key in (("switches", "id"), ("saucers", "switch")):
+        for obj, m in (shadow.get(part) or {}).items():
+            guess = isinstance(m, dict) and str(m.get("note", "")).startswith("GUESS")      # the notes' own word for it
+            name = ids.get(m.get(key)) if isinstance(m, dict) and not guess else None
+            spot = items.get(obj.lower(), (0, None))[1]
+            if name and spot:
+                switches.setdefault(name, spot)
+    if game == "KISS_LE":        # its table notes number two boards differently from the program, and name every light
+        for obj, m in sorted((shadow.get("lamps") or {}).items(), key=lambda v: (len(v[0]), v[0])):
+            spot = items.get(obj.lower(), (0, None))[1]
+            name = kiss_name(m["name"]) if isinstance(m, dict) and m.get("name") else ""
+            if spot and name in port["lamp_ids"]:
+                lamps.setdefault(name, spot)
+    elif card:
+        # The table's li<N> is the manual's LED N, three (one light) on from the program's: only then do the outlanes, the
+        # return lanes, both banks and the top lanes sit at their own switches, and its script calls li11 an outlane.
+        for name, led in board_lights(card, port).items():
+            spot = items.get("li%d" % (led + 3), (0, None))[1] if led else None
+            if spot:
+                lamps[name] = spot
+    k = 300.0 / size[0]
+    for name, (kind, at, rows) in items.items():
+        side = {"leftflipper": "left", "rightflipper": "right"}.get(name)
+        if kind == 1 and side:
+            start, end, length = (struct.unpack("<f", rows[t][:4])[0] for t in ("ANGS", "ANGE", "FLPR"))
+            pivot = [round(v * k, 1) for v in at]
+            tips = [ballpath.turned(pivot, [pivot[0], pivot[1] - length * k], a) for a in (start, end)]
+            flippers[side] = {"pivot": pivot, "tip": tips[0], "up": tips[1]}
+    lamps, wide = scaled(lamps, size)
+    aim = {n: "" for n in port["switches"] if n.startswith("up_")} if game == "GOT_LE" else None     # its upper playfield
+    for one in [game] + (["WN"] if game == "can_crusher" else []):         # Whoa Nellie is the same playfield
+        write(one, "the VPX table %s%s" % (os.path.basename(path)[:-4], "; its lights by name" if game == "KISS_LE" else "; its lights by the board numbers in the card's program" if card else ""),
+              wide, {s: flippers[s] for s in ("left", "right")}, scaled(switches, size)[0], aim, lamps)
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if not a or a[0] not in ("bof", "spooky", "pb", "jjp", "spike3"):
+    if not a or a[0] not in ("bof", "spooky", "pb", "jjp", "spike3", "proc", "alice", "wpc", "drawing", "funhouse", "vpx"):
         sys.exit(__doc__)
     globals()[a[0]](*a[1:])

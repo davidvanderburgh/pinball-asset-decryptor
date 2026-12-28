@@ -103,6 +103,9 @@ RESTORED_FILES_DIR = "Restored files"
 # "Cut clips" holds the parts of clips "Use part of a clip" saved (core.
 # clip_cut, PAD-2344): the user's own clips for the card's slots.
 CUT_CLIPS_DIR = "Cut clips"
+# "Recorded clips" holds what "Record a clip" filmed with a webcam or from the
+# screen (core.video_record, PAD-2602); a part of one is in "Cut clips".
+RECORDED_CLIPS_DIR = "Recorded clips"
 # "Cut outs" holds the pictures and clips "Cut out the subject" saved (core.
 # cutout, PAD-2462): the user's own files for the card's slots.
 CUTOUTS_DIR = "Cut outs"
@@ -121,7 +124,7 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
                             SPLIT_SONGS_DIR, MADE_PICTURES_DIR, CUT_SONGS_DIR,
-                            CUT_CLIPS_DIR, CUTOUTS_DIR, STILL_CLIPS_DIR, TIME_MACHINE_DIR,
+                            CUT_CLIPS_DIR, RECORDED_CLIPS_DIR, CUTOUTS_DIR, STILL_CLIPS_DIR, TIME_MACHINE_DIR,
                             RESTORED_FILES_DIR, MERGED_FILES_DIR, FROM_CARD_DIR}) | VCS_DIRS
 
 def pad_entries_at_root(source_dir, extra=()):

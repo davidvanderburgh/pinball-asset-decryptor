@@ -95,15 +95,24 @@ class ClipCutMixin:
         path = self._open_target(rel, "rep") or self._cc_ask(rel)
         if not path or rel not in self._by_rel:
             return False
+        return self._cc_start(rel, path)
+
+    def _cc_slot(self, rel):
+        """``((width, height), seconds, has see-through parts)`` of the slot *rel*'s own clip."""
         slot = pristine_slot(self._by_rel[rel], self._stock_path(rel))
         info = slot.info or video.detect_video_info(slot.abs_path)          # the scan may not have come to it yet
-        stock = float(getattr(info, "duration", 0) or 0)
         size = (int(info.width or 0), int(info.height or 0)) if info is not None else (0, 0)
+        return size, float(getattr(info, "duration", 0) or 0), bool(info is not None and info.has_alpha)
+
+    def _cc_start(self, rel, path, own="", note=""):
+        """Open the window on the clip *path*.  *own* is a recording made for it (PAD-2602): deleted if the window
+        closes without using it.  *note* is a sentence to show with it."""
+        size, stock, alpha = self._cc_slot(rel)
         self._cc = {"rel": rel, "project": self._cc_project(), "slot": size, "stock": stock, "n": 0, "source": "",
-                    "alpha": bool(info is not None and info.has_alpha), "saving": False}
+                    "alpha": alpha, "saving": False, "own": own}
         self.set(clip_cut={"rel": rel, "slot": os.path.splitext(os.path.basename(rel))[0], "stock": stock,
                            "sw": size[0], "sh": size[1], "fit": self._cc_fit(rel, stock), "busy": False, "error": "",
-                           "name": "", "clip": None, "saving": False, "pct": 0})
+                           "name": "", "clip": None, "saving": False, "pct": 0, "note": note})
         self._cc_read(path)
         return True
 
@@ -177,6 +186,8 @@ class ClipCutMixin:
                 if not path or not self._cc_there(cut):
                     self._cc_show(saving=False, error=why or "That clip is not in the list any more.")
                     return
+                if cut["own"] and vh.same_dir(cut["source"], cut["own"]):
+                    cut["own"] = ""                             # its part is used: kept, so that the part can be changed
                 self.clipcut_close()
                 self._cc_assign(cut["rel"], path)
             self.ctx.loop.post(_done)
@@ -192,7 +203,29 @@ class ClipCutMixin:
     @rpc
     def clipcut_close(self):
         """The window closed: whatever it was doing stops."""
-        if self._cc is not None:
-            self._cc = None
+        cut, self._cc = self._cc, None
+        if cut is not None:
             self.set(clip_cut=None)
+            if cut.get("own"):
+                self._cc_drop(cut["own"])
         return True
+
+    @staticmethod
+    def _cc_drop(path):
+        """Delete a recording nothing uses.  The page may still be reading it, so it is tried for a while."""
+        def gone():
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return False
+            return True
+
+        def _run():
+            for _ in range(60):
+                time.sleep(0.5)
+                if gone():
+                    return
+        if not gone():
+            threading.Thread(target=_run, daemon=True, name="pad-clip-cut-drop").start()

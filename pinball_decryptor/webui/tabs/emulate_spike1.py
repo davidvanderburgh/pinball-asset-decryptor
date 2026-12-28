@@ -29,7 +29,7 @@ from pinball_decryptor.webui import rig as _rig
 from pinball_decryptor.webui import runtime_prompt as _runtime_ui
 from ...plugins.stern.boot_steps import Spike1Boot
 from .. import emulate_spike1_core as s1
-from .. import compat
+from .. import compat, macbox
 from ..emulate_jjp_common import (RigTabMixin, audio_ctl_file, rig_off,
                                   windows_python)
 from ..emulate_jjp_spike1view import DisplayFeed, SwitchModel, ViewWindows
@@ -38,10 +38,9 @@ from ..save_slots import SaveSlotsMixin
 from .base import TabService, rpc
 
 
-INTRO = ("Run a Stern Spike 1 (DMD-era) game on this PC. The game is a static "
-         "ARM binary, so it runs under a patched emulator with a software "
-         "model of the machine's boards — this needs WSL and runs with root "
-         "there.\n"
+INTRO = ("Run a Stern Spike 1 (DMD-era) game on this computer. The game is made "
+         "for the machine's ARM processor, so it runs in an emulator with a "
+         "software model of the machine's boards.\n"
          "Pick a card image: the game is extracted from it once and kept, "
          "then boots and shows its attract on the dot-matrix display — which "
          "opens in its own window, alongside a switch/LED window you can "
@@ -77,8 +76,13 @@ PHASES = ("Extract", "Boot", "Node boards", "Ready")
 
 _MISSING_NOTE = ("The Spike 1 emulator rig is missing from tools/spike1_emu "
                  "— this checkout looks incomplete.")
-_WINDOWS_NOTE = ("The Spike 1 emulator runs through WSL, so this tab is "
-                 "Windows-only.")
+_WINDOWS_NOTE = ("The Spike 1 emulator runs on Windows and on a Mac. It does not "
+                 "run on a Linux computer.")
+#: what a Mac has none of: this PC's Linux, and the extras only it gives
+_NO_STATES_MAC = ("Save states work on Windows only. On a Mac the game can't be "
+                  "saved.")
+_CHECK_TIP_MAC = ("Checks that Docker answers and whether a game is running. The "
+                  "answer goes to the log.")
 _RUNNING_NOTE = ("The game is running and the boards registered — it boots "
                  "to its attract on the DMD, with the switch/LED window "
                  "beside it. Click a switch cell to inject it.")
@@ -118,12 +122,15 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         self._cache_rows = []
         #: the display and switch windows (Tk's Spike1Viewers)
         self._windows = ViewWindows(self.ctx, log_line=self._log)
-        win = sys.platform == "win32"
+        mac = s1.in_box()
+        win = s1.platform_ok() and not mac
         ok = s1.rig_available()
-        note = _MISSING_NOTE if not ok else ("" if win else _WINDOWS_NOTE)
+        note = _MISSING_NOTE if not ok else (
+            "" if s1.platform_ok() else _WINDOWS_NOTE)
         slots_ok = win and ok
-        self.set(intro=INTRO, tips=TIPS, platform=sys.platform, win=win,
-                 rig_ok=ok, go_label="Start emulator", go_enabled=ok and win,
+        self.set(intro=INTRO, tips=dict(TIPS, check=_CHECK_TIP_MAC) if mac else TIPS,
+                 platform=sys.platform, win=win,
+                 rig_ok=ok, go_label="Start emulator", go_enabled=self._go_allowed(),
                  busy=False, go_busy=False, reset_label="Restart WSL…",
                  reset_enabled=True, reset_busy=False,
                  # greyed only off Windows, as the Tk button was: with the
@@ -137,7 +144,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
                  up=False, slots=[], slots_enabled=slots_ok,
                  slots_sum=("The slots appear with the next status poll, or "
                             "press Refresh.") if slots_ok else
-                 "Slot management is available on Windows (WSL).",
+                 _NO_STATES_MAC if mac else "Save states work on Windows only.",
                  view_open=False, view_mode="dmd", view_popout=False,
                  sw=None, reveal=0,
                  cache={"open": False, "rows": [], "header": "",
@@ -149,7 +156,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
     # hooks
     # ------------------------------------------------------------------
     def _rig_ready(self):
-        return s1.rig_available() and sys.platform == "win32"
+        return s1.rig_available() and s1.platform_ok()
 
     def on_manufacturer(self, mfr):
         self._pad_sync()
@@ -205,7 +212,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         self.set(**kw)
 
     def _go_allowed(self):
-        return s1.rig_available() and sys.platform == "win32"
+        return s1.rig_available() and s1.platform_ok()
 
     @rpc
     def toggle(self):
@@ -238,6 +245,12 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         card = self.card_path()
         pad = getattr(self, "_pad_overlay", "") or ""
         self._pad_overlay = ""
+        if not card and s1.in_box():
+            # the card is read from this Mac at every start: no container is
+            # there to ask whether its game is unpacked already
+            compat.messagebox.showinfo(
+                "Emulate", "Pick a Spike 1 card image first.")
+            return
         if not card and self._info.get("game_ready") != "1":
             compat.messagebox.showinfo(
                 "Emulate",
@@ -263,6 +276,23 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
             # the extract phase ends when the game files land
             if "extracted" in line and "game files" in line:
                 self._extracting = False
+
+        def work_mac():
+            try:
+                self._log("Spike 1: " + macbox.FIRST_START)
+                env = ["PAD_AUDIO=1", "PAD_AUDIO_CTL=" + audio_ctl_file()]
+                env += rigslot.board_env() + rigslot.quiet_env()
+                if pad:
+                    self._log("Spike 1: with your custom modes (Modes tab, Try it): %s" % pad)
+                    env.append("S1_PAD_OVERLAY=" + pad)
+                rc = self._run_streaming(s1.rig_cmd("start.sh", card, env=env),
+                                         timeout=3600, on_line=on_line)
+                self._start_over(rc, s1.EXIT_TEXT.get(rc, ""))
+            except Exception as exc:                       # noqa: BLE001
+                self._start_broke(exc)
+            finally:
+                self._extracting = False
+                self._release()
 
         def work():
             try:
@@ -309,7 +339,8 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
                 self._extracting = False
                 self._release()
 
-        threading.Thread(target=work, daemon=True, name="pad-s1-start").start()
+        threading.Thread(target=work_mac if s1.in_box() else work,
+                         daemon=True, name="pad-s1-start").start()
 
     def _stop_async(self):
         if self._refuse_off():
@@ -360,21 +391,16 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         work = self._info.get("work")
         distro = self._info.get("distro")
         if work and distro:
-            path = s1.wsl_unc(distro, work.rstrip("/") + "/s1audio")
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    parts = f.read().split()
-                if len(parts) == 2 and all(p.isdigit() for p in parts):
-                    return parts[0], parts[1]
-            except (OSError, TypeError):
-                pass
+            parts = s1._RunDirIO(work, distro).read_text("s1audio").split()
+            if len(parts) == 2 and all(p.isdigit() for p in parts):
+                return parts[0], parts[1]
         return self.DEFAULT_AUDIO
 
     def _ensure_player(self):
         """Keep one Windows player alive while a run is up (relaunched with
         a 5 s backoff when it exits)."""
-        if sys.platform != "win32" or rig_off():
-            return
+        if s1.in_box() or not s1.platform_ok() or rig_off():
+            return                      # a Mac's player is rigbox.sh's
         p = self._player
         if p is not None and p.poll() is None:
             return
@@ -414,7 +440,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
     def fix_state(self):
         if self._busy:
             return False
-        if sys.platform != "win32":
+        if s1.in_box() or not s1.platform_ok():
             compat.messagebox.showinfo(
                 "Restart WSL",
                 "This recovery restarts WSL and only applies on Windows.")
@@ -484,8 +510,8 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
     @rpc
     def check_setup(self):
         """Read-only: print the rig's state to the log.  Never mutates."""
-        if sys.platform != "win32":
-            self.log("Spike 1: Check setup is available on Windows (WSL).")
+        if not s1.platform_ok():
+            self.log("Spike 1: " + _WINDOWS_NOTE)
             return False
         if self._refuse_off():
             return False
@@ -500,6 +526,12 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
                     out.stdout.decode("utf-8", "replace"))
             except Exception as exc:                       # noqa: BLE001
                 self._log("Spike 1: check failed: %s" % exc)
+                return
+
+            if s1.in_box():
+                state, hint = s1.state_text(info)
+                self._log("Spike 1: %s. %s" % (state, hint) if hint
+                          else "Spike 1: %s." % state)
                 return
 
             def yn(k):
@@ -627,7 +659,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
     def fix_setup(self):
         """Install what is missing, then say what is left - one button, no
         terminal.  The looking half is the rig's own prereqcheck.sh."""
-        if self._busy or sys.platform != "win32":
+        if self._busy or s1.in_box() or not s1.platform_ok():
             # greyed off Windows, as the Tk button was: on a Mac it would
             # install x86-64 Linux binaries for a rig that cannot run there.
             # An incomplete tools/spike1_emu does NOT grey it (Tk left it
@@ -665,7 +697,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
                     self._log("Spike 1: could not check the rig: %s" % exc)
             finally:
                 self._post(lambda: self.set(
-                    fix_enabled=sys.platform == "win32"))
+                    fix_enabled=s1.platform_ok() and not s1.in_box()))
 
         threading.Thread(target=work, daemon=True, name="pad-s1-setup").start()
         return True
@@ -792,11 +824,8 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
 
     @rpc
     def cache_open(self):
-        if sys.platform != "win32":
-            compat.messagebox.showinfo(
-                "Cache",
-                "The extracted-game cache lives in WSL, so it is managed on "
-                "Windows.")
+        if not s1.platform_ok():
+            compat.messagebox.showinfo("Cache", _WINDOWS_NOTE)
             return False
         self._cache_rows = []
         self._cache_state(open=True, rows=[], header="Reading…", busy=False)
@@ -882,7 +911,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
     # save states (webui/save_slots.py)
     # ------------------------------------------------------------------
     def _slots_ok(self):
-        return sys.platform == "win32" and s1.rig_available()
+        return s1.platform_ok() and not s1.in_box() and s1.rig_available()
 
     def _slots_cmd(self, *args):
         return s1.rig_cmd_root(*args)
@@ -915,7 +944,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         io = self._io
         if io is None or (io.run_dir_wsl, io.distro) != (work, distro):
             self._close_viewers()
-            io = self._io = s1._RunDirIO(work, distro)
+            io = self._io = s1.run_dir_io(work, distro)
             decode, alpha = self._load_decoders()
             self._feed = DisplayFeed(io, decode, alpha) if decode else None
             self._model = SwitchModel(
@@ -946,7 +975,9 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         if model is not None:
             model.close()
         self._feed = None
-        self._io = None
+        io, self._io = self._io, None
+        if io is not None:
+            io.close()
         self.set(view_open=False, sw=None)
 
     @rpc(loop=False)
@@ -1035,15 +1066,18 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
             self._log_tailer = None
 
     def _tail_event_logs(self, work, distro, stop):
+        io = s1.run_dir_io(work, distro)
+        try:
+            self._tail_events(io, stop)
+        finally:
+            io.close()
+
+    def _tail_events(self, io, stop):
         pos = {}
         while not stop.wait(1.0):
             for name, tag, keep in s1._EVENT_LOGS:
-                p = s1.wsl_unc(distro, work.rstrip("/") + "/" + name)
-                if not p:
-                    continue
-                try:
-                    size = os.path.getsize(p)
-                except OSError:
+                size = io.size(name)
+                if size is None:
                     continue
                 if name not in pos:
                     pos[name] = 0 if size <= s1._EVENT_REPLAY_MAX else size
@@ -1051,11 +1085,8 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
                     pos[name] = 0
                 if size == pos[name]:
                     continue
-                try:
-                    with open(p, "rb") as f:
-                        f.seek(pos[name])
-                        raw = f.read(256 * 1024)
-                except OSError:
+                raw = io.read(name, pos[name], 256 * 1024)
+                if raw is None:
                     continue
                 cut = raw.rfind(b"\n")
                 if cut < 0:
@@ -1084,16 +1115,18 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         # as the right kind rather than being replaced a poll later.
         if int(info.get("game_procs") or 0) > 0:
             work, distro = info.get("work"), info.get("distro")
-            io = self._io
+            io, own = self._io, None
             if work and distro and (io is None or (
                     io.run_dir_wsl, io.distro) != (work, distro)):
-                io = s1._RunDirIO(work, distro)
+                io = own = s1.run_dir_io(work, distro)
             if io is not None:
                 try:
                     info["_display"] = io.read_text("s1display")
                     info["_names"] = io.read_switch_names()
                 except Exception:                          # noqa: BLE001
                     pass
+            if own is not None:
+                own.close()
         return info
 
     def _patch_row(self, key, value):
@@ -1145,7 +1178,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
                 else "not yet"
         if self._last_up:
             tone = "ok" if info.get("nodes_registered") == "1" else "acc"
-        elif label in ("WSL not answering", "Setup needed"):
+        elif label in ("WSL not answering", "Docker not answering", "Setup needed"):
             tone = "warn"
         else:
             tone = ""
@@ -1161,7 +1194,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         # the note: the rig's own condition first, then the run
         if not s1.rig_available():
             kw.update(note=_MISSING_NOTE, note_kind="warn")
-        elif sys.platform != "win32":
+        elif not s1.platform_ok():
             kw.update(note=_WINDOWS_NOTE, note_kind="warn")
         elif self._last_up and info.get("nodes_registered") == "1":
             kw.update(note=_RUNNING_NOTE, note_kind="ok")
@@ -1202,7 +1235,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         self._windows.shutdown()
         self._close_viewers()
         self._stop_log_tail()
-        if rig_off() or not s1.rig_available() or sys.platform != "win32":
+        if rig_off() or not self._go_allowed():
             return
         # only the run this app started (PAD-253): quitting must not end a
         # session's run it merely saw on the rig

@@ -1,0 +1,93 @@
+{
+ "title": "Monster Bash",
+ "ties": {
+  "c_blue_tgt": [
+   "lamp_58"
+  ],
+  "center_loop": [
+   "lamp_57",
+   "lamp_85",
+   "lamp_86"
+  ],
+  "drac_standup_bot": [
+   "lamp_38"
+  ],
+  "drac_standup_top": [
+   "lamp_34"
+  ],
+  "frank_hit": [
+   "lamp_71",
+   "lamp_72",
+   "lamp_73",
+   "lamp_74",
+   "lamp_75",
+   "lamp_76"
+  ],
+  "l_blue_tgt": [
+   "lamp_32"
+  ],
+  "l_ramp_enter": [
+   "lamp_45",
+   "lamp_46",
+   "lamp_47",
+   "lamp_48"
+  ],
+  "l_ramp_exit": [
+   "lamp_45",
+   "lamp_46",
+   "lamp_47",
+   "lamp_48"
+  ],
+  "left_loop_hi": [
+   "lamp_77"
+  ],
+  "left_loop_lo": [
+   "lamp_77"
+  ],
+  "left_outlane": [
+   "lamp_42"
+  ],
+  "left_return": [
+   "lamp_41"
+  ],
+  "left_top_lane": [
+   "lamp_37"
+  ],
+  "middle_top_lane": [
+   "lamp_36"
+  ],
+  "r_blue_tgt": [
+   "lamp_44"
+  ],
+  "r_ramp_enter": [
+   "lamp_21",
+   "lamp_25",
+   "lamp_26",
+   "lamp_27"
+  ],
+  "r_ramp_exit": [
+   "lamp_21",
+   "lamp_25",
+   "lamp_26",
+   "lamp_27"
+  ],
+  "right_loop_hi": [
+   "lamp_28"
+  ],
+  "right_loop_lo": [
+   "lamp_28"
+  ],
+  "right_outlane": [
+   "lamp_67"
+  ],
+  "right_return": [
+   "lamp_23"
+  ],
+  "right_top_lane": [
+   "lamp_35"
+  ],
+  "tomb_treasure": [
+   "lamp_33"
+  ]
+ }
+}

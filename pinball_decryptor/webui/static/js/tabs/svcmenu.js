@@ -1259,7 +1259,8 @@ function MenuMap({ lay, onOpen }) {
 }
 
 // round 3 (David): "make it like the multi-boot menu too where it renders the REAL thing ... if it's not performant,
-// then add a check-box to toggle it and leave it off by default" - the game itself in the emulator, minutes a read
+// then add a check-box to toggle it and leave it off by default" - the game itself in the emulator. Its first read
+// starts the game, the next ones are seconds (PAD-2596)
 function Real({ s, page, pi, sel }) {
   return html`<div class="sm-real">
     <${Check} checked=${s.real_on} label="Show the real menu from the emulator" title=${s.real_note}
@@ -1268,7 +1269,7 @@ function Real({ s, page, pi, sel }) {
       <div class="row"><${Button} size="sm" icon="refresh" disabled=${s.real_busy || !page}
           onClick=${() => call("svcmenu.render", pi, sel)}>Read the real menu<//>
         <span class="small muted">${s.real_note}</span></div>
-      ${s.real_busy ? html`<div class="sm-wait"><${Spinner} /> Booting the game in the emulator (hidden) and walking its menu…</div>`
+      ${s.real_busy ? html`<div class="sm-wait"><${Spinner} /> Reading the page from the game. The first one waits for the game to start…</div>`
         : s.real_why ? html`<${Note} kind="warn">${s.real_why}<//>`
         : s.real_png ? html`<figure class="sm-real-fig"><img src=${mediaUrl(s.real_png)} alt=${"The game's own " + (s.real_for || "menu")} />
             <figcaption class="small muted">The game itself, in the emulator: ${s.real_for}</figcaption></figure>`

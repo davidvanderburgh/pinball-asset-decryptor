@@ -187,7 +187,7 @@ def main():
                 if not timed:
                     time.sleep(0.6)
                 for _ in range(2):
-                    if pg.locator(".vmt-tour").count():
+                    if pg.locator(".walk").count():
                         pg.keyboard.press("Escape")
                         time.sleep(0.3)
                 return dt

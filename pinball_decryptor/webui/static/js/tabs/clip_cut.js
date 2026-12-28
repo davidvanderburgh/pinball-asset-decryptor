@@ -232,6 +232,7 @@ export function ClipCutModal({ v, plays, proxyFormat }) {
       <${Button} kind="primary" title=${film ? T.filmUse : T.use} disabled=${!cut || busy} busy=${saving} onClick=${use}>${film ? "Use this part" : "Use in this slot"}<//>`}>
     <div class="row cut-song cc-name"><b>${v.name || ""}</b>${clip && !busy ? html`${film ? null : html`<span class="mono muted nw">${`${clip.w} × ${clip.h}`}</span>`}
       <span class="mono muted nw">${film ? hours(film) : showTime(clip.seconds)}</span>` : null}</div>
+    ${v.note ? html`<${Note} kind="warn">${v.note}<//>` : null}
     ${busy ? html`<div class="row vs-line"><${Spinner} /><span>${film ? "Reading the movie…" : "Reading the clip…"}</span></div>`
       : clip ? html`<div class=${cx(saving && "cc-busy")}><${Cutter} key=${clip.id} clip=${clip} v=${v} cut=${cut} setCut=${setCut}
           plays=${plays} proxyFormat=${proxyFormat} /></div>` : null}

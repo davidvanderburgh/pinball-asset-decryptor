@@ -5906,10 +5906,20 @@ class ModPipeline(DecryptionPipeline):
     #: The install stick is FAT32, whose files stop at 4 GB.
     _CARRIED_PART = 3584 * 1024 * 1024
 
+    def _carry_packed(self, room=None):
+        """The packed project for PAD, or None, made where the Linux tools can
+        read it: a Mac's container sees the worker's own folder and the
+        project's, never the Mac's temp folder (PAD-2644)."""
+        if not self.carry:
+            return None
+        if getattr(self.executor, "shares_host_tmp", False):
+            self.carry.root = self.executor.host_tmp_dir()
+        return self.carry.packed(room=room)
+
     def _carried_parts(self):
         """``[(path for the Linux tools, name in the ISO)]``: the project this
         build carries for PAD, in parts a FAT32 stick can hold."""
-        path = self.carry.packed() if self.carry else None
+        path = self._carry_packed()
         if not path:
             return []
         size, step = os.path.getsize(path), self._CARRIED_PART
@@ -7360,13 +7370,16 @@ class StandaloneModPipeline(ModPipeline):
             bsize = re.search(r"^Block size:\s*(\d+)", stats, re.M)
             if not (free and bsize):
                 raise CommandError("debugfs stats", 0, stats.strip()[:200])
-            path = self.carry.packed(room=max(
+            path = self._carry_packed(room=max(
                 0, int(free.group(1)) * int(bsize.group(1))
                 - self._CARRY_HEADROOM))
             if not path:
                 return
+            # debugfs on this computer itself takes the path as it is
+            src = (path if getattr(self, "_native_debugfs_path", None)
+                   else self.executor.to_exec_path(path))
             self._debugfs_run(
-                f'write "{self.executor.to_exec_path(path)}" "/{CARRIED}"',
+                f'write "{src}" "/{CARRIED}"',
                 writable=True, timeout=1800)
             said = self._debugfs_run(f'stat "/{CARRIED}"', timeout=30)
             size = re.search(r"Size:\s*(\d+)", said)

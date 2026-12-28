@@ -2,7 +2,7 @@
     python scripts/shot_pad2637.py <repo> <out_dir> before|after
 Serves <repo> on a scratch project of a Fallout LE 0.83 extract (PAD2637_PROJECT, its audio/ hard-linked, never
 written) whose card is read in place (PAD2637_CARD). music_cat03_0001 plays its own file in music mode 1, others in
-modes 2 and 3, and a second file in turn. The shots: the song picker open, and the show list.
+modes 2 (an MP3) and 3 (a FLAC), and a second file in turn (an M4A). The shots: the song picker open, and the show list.
 Needs Playwright (the user site-packages one) and the installed Edge.
 """
 import json
@@ -10,6 +10,7 @@ import math
 import os
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -58,10 +59,14 @@ def _project(repo, scratch):
     mus = os.path.join(scratch, "My music")
     os.makedirs(mus)
     files = {}
-    for name, secs, hz in (("New Vegas", 64, 220), ("Fallout 4", 71, 262), ("The TV show", 58, 330)):
-        files[name] = os.path.join(mus, name + ".wav")
-        _tune(files[name], secs, hz)
     sys.path.insert(0, repo)
+    from pinball_decryptor.core.audio import find_ffmpeg
+    for name, ext, secs, hz in (("New Vegas", ".mp3", 64, 220), ("Fallout 4", ".flac", 71, 262),
+                                ("The TV show", ".m4a", 58, 330)):
+        files[name] = os.path.join(mus, name + ext)
+        wav = os.path.join(scratch, "tune.wav")
+        _tune(wav, secs, hz)
+        subprocess.run([find_ffmpeg(), "-y", "-v", "error", "-i", wav, files[name]], check=True)
     from pinball_decryptor.core.extract_source import write_extract_source
     write_extract_source(dst, CARD)
     from pinball_decryptor.plugins.stern import cab_shows as CS
@@ -128,7 +133,7 @@ def main():
             time.sleep(1)
             page.keyboard.type("cat03_0001")
             time.sleep(1)
-            page.screenshot(path=shot("%s_lights-songs.png" % when))
+            page.screenshot(path=shot("%s_lights-songs-formats.png" % when))
             print("page errors:", errors, flush=True)
             browser.close()
     finally:

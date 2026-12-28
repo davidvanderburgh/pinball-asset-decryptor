@@ -79,3 +79,33 @@ def test_a_video_mode_writes_the_whole_key(name):
 def test_a_video_mode_may_name_a_48_character_value():
     schema = json.loads(pathlib.Path(VD.SCHEMA_PATH).read_text(encoding="utf-8"))
     assert schema["$defs"]["pays"]["properties"]["awards"]["items"]["properties"]["name"]["maxLength"] == BV.NAME_MAX
+
+
+def test_the_machines_store_keeps_both_long_names_apart(tmp_path):
+    """The runtime's own store (its C, lifted) takes every key a long name gives and finds each one's own value."""
+    from tests import test_pad1402_saved_progress as S
+    src = S.RUNTIME.read_text(encoding="utf-8")
+    size = int(re.search(r"#define SAVED_KEY_MAX\s+(\d+)", src).group(1))
+    assert size == BV.SAVED_KEY_LEN + 1
+    slug = "a_mode_with_quite_a_long_name"
+    keys = [BM.saved_key(slug, ONE), BM.saved_key(slug, TWO), BM.saved_key(slug, ONE, True), BM.saved_key(slug, TWO, True)]
+    code = r"""
+#include <stdio.h>
+#include <string.h>
+#define pm_snprintf snprintf
+#define SAVED_KEY_MAX %d
+#define SAVED_OWNER_MAX 40
+%s
+int main(void)
+{
+    static const char *const K[] = { %s };
+    static char b[1025];
+    long n = 0;
+    long long v;
+    unsigned i;
+    for (i = 0; i < 4; i++) { n = sv_put_in(b, n, 1024, "all", K[i], 5 + i); b[n > 0 ? n : 0] = 0; }
+    for (i = 0; i < 4; i++) printf("%%d %%lld\n", sv_key_ok(K[i]), sv_get_in(b, n, "all", K[i], &v) ? v : -1LL);
+    return 0;
+}
+""" % (size, "\n".join(S.R._lift(src, sig + "\n{") for sig in S.FNS), ", ".join('"%s"' % k for k in keys))
+    assert S.R._host_run(tmp_path, code).split("\n")[:4] == ["1 5", "1 6", "1 7", "1 8"]

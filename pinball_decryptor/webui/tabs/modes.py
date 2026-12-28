@@ -669,6 +669,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self.refresh_stock_modes()
         self.refresh_stock_remap()             # item 160: the counts-as table
         self.refresh_stock_rewrite()           # item 161: the rewrite rows
+        self._emu_call("fill_card")            # PAD-2673
 
     # -- hooks ------------------------------------------------------------
     def rail_needs(self):
@@ -764,6 +765,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             self._refresh_list()
             self.refresh_stock_modes()
         self._show_emu()
+        self._emu_call("fill_card")             # PAD-2673: an empty "Try it on" takes the project's card
         self._kick_ticker()
 
     def on_project(self, folder):

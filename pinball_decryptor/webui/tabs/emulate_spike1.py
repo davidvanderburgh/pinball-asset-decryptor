@@ -243,6 +243,12 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
 
     def _start_async(self):
         card = self.card_path()
+        if not card and (s1.in_box() or self._info.get("game_ready") != "1"):
+            # PAD-2673: a card already on the Extract tab is not asked for again
+            from ..emulate_tabs import extract_card
+            card = extract_card(self.window)
+            if card:
+                self.spike1_emulate_card_var.set(card)
         pad = getattr(self, "_pad_overlay", "") or ""
         self._pad_overlay = ""
         if not card and s1.in_box():

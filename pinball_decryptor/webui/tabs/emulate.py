@@ -611,6 +611,52 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
     def _card(self):
         return self.emulate_card_var.get().strip().strip('"')
 
+    # -- an empty box takes the project's card (PAD-2673) -----------------
+    def _default_card(self, assets):
+        """The card an empty box stands for: the one the project was extracted from, else the one on the
+        Extract tab.  "" when neither is on disk or is a card.  Stats files: a worker's job but for Start."""
+        from ...core.extract_source import read_extract_source
+        from ...plugins.stern.spike2_spk import is_package_name
+        from ..emulate_tabs import extract_card, tab_of
+        if tab_of(getattr(self.window, "current_mfr", None)) != self.ns:
+            return ""
+        source = str((read_extract_source(assets) or {}).get("input_path") or "")
+        for path in (source, extract_card(self.window)):
+            if path and os.path.isfile(path) and not is_package_name(path):
+                return os.path.normpath(path)
+        return ""
+
+    def fill_card(self):
+        """Put the project's card in an empty box, off the loop (this tab or Modes came forward)."""
+        if self._card():
+            return
+        self._bind_assets()
+        assets = self._assets()
+
+        def run():
+            path = self._default_card(assets)
+            if path:
+                self._post(apply, path)
+
+        def apply(path):
+            if not self._card() and self._assets() == assets:   # nothing picked, no other project opened, meanwhile
+                self.emulate_card_var.set(path)
+        self._thread(run)
+
+    def _fill_card_now(self):
+        """The same at Start, which reads the card at once."""
+        if self._card():
+            return
+        self._bind_assets()
+        path = self._default_card(self._assets())
+        if not path:
+            return
+        self.emulate_card_var.set(path)
+        from ...plugins.stern.spike3 import is_spike3_card
+        if is_spike3_card(path):    # parity: dispatch, a Spike 3 card starts on its own rig
+            # the pick-time probe has not answered yet
+            self._spike3_probed, self._spike3, self._spike3_why = self._card(), True, ""
+
     def _set(self, key, text):
         self._vals[key] = text
         extra = {}
@@ -716,6 +762,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             # the user came to the emulator: the setup notice is worth the
             # boot now (PAD-1457 put it off at app start)
             self._setup_check()
+        self.fill_card()
         if self._spike3_probed is None:
             self._spike3_kick()
         # the Stern ladder, then what the last poll said (Tk showed idle
@@ -3437,6 +3484,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             self._refuse_start("the emulator is already running: stop it "
                                "first, then try again.")
             return
+        self._fill_card_now()
         if self._backup and self._backup_probed == self._card():
             self._refuse_start(self._backup)
             return

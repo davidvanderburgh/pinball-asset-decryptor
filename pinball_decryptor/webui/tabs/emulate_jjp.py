@@ -681,6 +681,12 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     def _start_async(self):
         iso = self.iso_path()
         if not iso and self._info.get("image_mounted") != "1":
+            # PAD-2673: a card already on the Extract tab is not asked for again
+            from ..emulate_tabs import extract_card
+            iso = extract_card(self.window)
+            if iso:
+                self.jjp_emulate_iso_var.set(iso)
+        if not iso and self._info.get("image_mounted") != "1":
             compat.messagebox.showinfo(
                 "Emulate",
                 "Pick a JJP game ISO first.\n\nIt is mounted read only and run "

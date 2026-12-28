@@ -465,6 +465,25 @@ def _part_base(part):
     return part.base if hasattr(part, "find_spike_assets") else part[0]
 
 
+def _card_paths(reader):
+    """``{file's extent block (i_block): path}`` of every file on *reader*'s partition,
+    listed once per reader (nothing writes under one).
+
+    PAD-2595: a build asks right after it opens the card.  Its last step needs the list
+    too, and walking a stock card on a hard disk while the background copy reads the same
+    disk took 7 to 11 s."""
+    got = getattr(reader, "_paths_by_block", None)
+    if got is None:
+        got = {bytes(node["i_block"]): path.lstrip("/")
+               for path, _ino, node in reader.iter_regular_files(
+                   min_size=1, max_depth=20)}
+        try:
+            reader._paths_by_block = got
+        except AttributeError:
+            pass
+    return got
+
+
 def _locate(disk_f, partitions):
     """Find the Spike 2 game directory (the one holding ``image.bin``) and its
     firmware ELF across the card's ext partitions (largest first).  Returns
@@ -8608,9 +8627,7 @@ def _compute_sidx_writes(reader, disk_f, img_node, audio_patches, music_patches,
 
     # Map each file's unique extent block (i_block) -> manifest path so we can
     # resolve modified inodes to their records.
-    ipath = {bytes(node["i_block"]): path.lstrip("/")
-             for path, _ino, node in reader.iter_regular_files(
-                 min_size=1, max_depth=20)}
+    ipath = _card_paths(reader)
 
     modified = {}   # manifest path -> (hmac, md5) of the patched file
     resized = {}    # manifest path -> new byte length (non-size-neutral writes)
@@ -10435,6 +10452,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             _step("image_bin")
             gr_path, img_path, reader, fw_node, img_node = _extract_inputs_kept(
                 disk_f, parts, work, log, _read_prog)
+            _card_paths(reader)         # (before the card copy has the disk)
             try:
                 # PAD-1715: a table an earlier Write moved to image.bin's end goes back home
                 # first: this build appends records and rewrites the directory there
@@ -11548,6 +11566,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             # The firmware inode is kept: a longer program-text edit grows
             # the game ELF on a text-only write too.
             reader, fw_node, _img_node = _locate(disk_f, parts)
+            _card_paths(reader)         # (as above)
 
         # Radium edits patch the scene.radium inode in place; collect per-inode
         # file-relative overlays alongside the flat disk writes so the .sidx
@@ -12429,9 +12448,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         pad_left_writes = _drop_writes_in(pad_left_writes, reader, _node)
                         log("%s: this project's own edits of %s go on in the scene they are built "
                             "into." % (_who_hud, _rel), "info")
-                _ipath = {bytes(n["i_block"]): p.lstrip("/")
-                          for p, _i, n in reader.iter_regular_files(
-                              min_size=1, max_depth=20)}
+                _ipath = _card_paths(reader)
                 _touched = [_ipath.get(ib) for ib in radium_overlays]
                 _touched += [r for r, _s in radium_grow_jobs]
                 _bad = _MW.conflicts(mode_plan, [t for t in _touched if t])
@@ -12686,7 +12703,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 gr_path, img_path, patched_gr, _cave_rebuild, params, bank_plan, _cands,
                 _mode_swap_idx(mode_own_used) | _sm_hosts(sound_mode_used),
                 _mode_sids(mode_own_used, sound_mode_used, bank_plan),
-                None if grow_places is not None else audio_inplace, grow_work, log)
+                None if grow_places is not None else audio_inplace, grow_work, log,
+                reads=_greads)
             if _got is not None:
                 img_path, patched_gr = _got
                 if image_grow_job is None:
@@ -27271,10 +27289,11 @@ def _descriptor_sites(gr_path, img_path, log=None):
                 log("The game's descriptor resolver could not be located, so "
                     "no play table can be re-pointed on this build.", "info")
             return out
-        for sid in range(SN.sid_ceiling(img_path) + 1):
-            r = SN.resolve_descriptor(emu, resolver, buf, sid)
-            if r is not None:
-                found.append((sid,) + tuple(r))
+        with emu.narrow_calls():
+            for sid in range(SN.sid_ceiling(img_path) + 1):
+                r = SN.resolve_descriptor(emu, resolver, buf, sid)
+                if r is not None:
+                    found.append((sid,) + tuple(r))
     finally:
         emu.close()
     extents = _descriptor_extents([f[1] for f in found], SN.DESC_WINDOW)
@@ -28008,15 +28027,16 @@ def _whole_descriptors(gr_path, img_path):
         resolver, buf = SN._find_resolver(emu)
         if resolver is None:
             raise RuntimeError("the game's descriptor resolver could not be located")
-        for sid in range(SN.sid_ceiling(img_path) + 1):
-            got = SN.resolve_descriptor(emu, resolver, buf, sid)
-            if got is None:
-                continue
-            d = got[0]
-            ks = struct.unpack("<I", bytes(emu.mu.mem_read(buf, 4)))[0] - emu.VF2_VA
-            body = bytes(emu.mm[d:d + _WIDE_DESC])
-            vf2 = bytes(emu.mu.mem_read(emu.VF2_VA + ks, len(body)))
-            found.append((sid, d, bytes(a ^ b for a, b in zip(body, vf2))))
+        with emu.narrow_calls():
+            for sid in range(SN.sid_ceiling(img_path) + 1):
+                got = SN.resolve_descriptor(emu, resolver, buf, sid)
+                if got is None:
+                    continue
+                d = got[0]
+                ks = struct.unpack("<I", bytes(emu.mu.mem_read(buf, 4)))[0] - emu.VF2_VA
+                body = bytes(emu.mm[d:d + _WIDE_DESC])
+                vf2 = bytes(emu.mu.mem_read(emu.VF2_VA + ks, len(body)))
+                found.append((sid, d, bytes(a ^ b for a, b in zip(body, vf2))))
     finally:
         emu.close()
     ext = _descriptor_extents([o for _s, o, _d in found], _WIDE_DESC)
@@ -28579,7 +28599,7 @@ def _dead_keys(gr_path, img_path, params, plan, cands, keep, mode, log):
 
 
 def _compact_after_build(gr_path, img_path, patched_gr, cave, params, plan, cands, keep,
-                         mode, inplace, work, log):
+                         mode, inplace, work, log, reads=None):
     """PAD-880: take the bodies of the game's own records nothing plays any more out of
     the finished *img_path* (:mod:`.image_compact`).  Returns ``(image.bin, program)`` to put
     on the card whole, or ``None`` (the build as it was, with the reason logged).
@@ -28588,8 +28608,10 @@ def _compact_after_build(gr_path, img_path, patched_gr, cave, params, plan, cand
     image.bin in place (``None`` for one that staged its own copy): they are composed into a
     copy first, and the copy is the one returned.  *cave* ``(windows, bypass)`` is the blip-free cave's
     (:func:`_build_derive_redirect_cave`), rebuilt for the windows' new offsets;
-    *patched_gr* the program the input plays with."""
-    from . import image_compact as IC
+    *patched_gr* the program the input plays with.  *reads* are the offsets the derive of a
+    grown bank read, when this build has them; the card's kept map stands in for a build that
+    patches in place."""
+    from . import image_compact as IC, sidx
     try:
         dead = _dead_keys(gr_path, img_path, params, plan, cands, keep, mode, log)
     except Exception as e:                                  # noqa: BLE001
@@ -28640,7 +28662,12 @@ def _compact_after_build(gr_path, img_path, patched_gr, cave, params, plan, cand
     before = os.path.getsize(_lp(src))
     try:
         layout, fw = IC.compact(patched_gr or gr_path, src, dst, dead, log,
-                                firmware_for=firmware_for)
+                                firmware_for=firmware_for,
+                                # (the manifest takes these checksums: the file is known
+                                # by its identity, which the rename below leaves)
+                                written=lambda p: sidx.digests_file(_lp(p)),
+                                known=(IC.known_rows(params), reads if reads is not None
+                                       else _load_consumed(gr_path, img_path)))
     except Exception as e:                                  # noqa: BLE001
         log("image.bin keeps the replaced sounds' own records (%s); it is written as the "
             "build made it." % e, "warning")

@@ -2,7 +2,8 @@
 
 **The records** are in the settings store :mod:`.machine_settings` reads (``/data/nv/<title>/NVM/<generation>``):
 u16 count at 0x3c, 40 bytes each, ``SHA1(caption)[20] | u16 id | u16 index | u32 a | u32 b | u32 c | u16 check |
-u16 0``.  The check is the inverted sum of the bytes of a, b and c.  The menu prints a + b.
+u16 0``.  The check is the inverted sum of the bytes of a, b and c.  The menu prints a + b (the game adds b into a and
+c from time to time; c is never cleared with the menu's own reset).
 
 **Their names** are in the game program: a table of 28-byte rows ``fn | caption* | ram* | help* | u16 type, u16 id |
 u32 | u32 flags`` whose first row is "INVALID".  A row with id 0 has no record: the program works it out from others
@@ -31,6 +32,10 @@ _TOURNAMENT = "HIDDEN AUD for AU_TOTAL_TOURNAMENT_PLAYS"
 _BALL_TIME = "HIDDEN AUD for AU_BALL_TIME_VP"
 _GAME_TIME = "HIDDEN AUD for AU_GAME_TIME_VP"
 _SLOTS = ["COINS THROUGH %s SLOT" % s for s in ("LEFT", "RIGHT", "CENTER", "FOURTH", "FIFTH", "SIXTH")]
+#: a row type of 8 and up is a title's own.  These print a time: {(caption, type): how many of the count are a second};
+#: every other one prints the count
+_TIMES = {("TOP MAGNET ON", 8): 1000, ("SPINNING MAGNET ON", 8): 1000, ("SPINNING DISC ON", 8): 1000,     # Beatles
+          ("MECHSUIT MBALL TIME", 13): 1}                                                                 # Deadpool
 _REPLAYS = ["REPLAY %d AWARDS" % n for n in (1, 2, 3, 4)]
 
 #: the audits every Spike 2 title has, in the menu's order, for a machine whose title's own list is not read yet
@@ -214,7 +219,9 @@ def report(figures, table=None):
     for name, kind, hidden, computed in table:
         if hidden:
             continue
-        if not computed:
+        if (name, kind) in _TIMES:
+            rows.append({"name": name, "value": known.get(name, 0) // _TIMES[name, kind], "kind": HOURS})
+        elif not computed:
             rows.append({"name": name, "value": known.get(name, 0), "kind": kind})
         elif name in COMPUTED:
             rows.append({"name": name, "value": COMPUTED[name](known), "kind": kind})

@@ -109,6 +109,12 @@ def test_the_titles_own_list_is_read_from_its_program():
     assert SA.audit_table(b'no program') == []
 
 
+@pytest.mark.parametrize('name, kind, count', [('TOP MAGNET ON', 8, 3_725_900), ('MECHSUIT MBALL TIME', 13, 3725)])
+def test_a_titles_own_times_read_as_times(name, kind, count):
+    r = SA.report(_keyed({name: count}), [[name, kind, False, False]])['rows'][0]
+    assert MA.words(r['value'], r['kind']) == '1 h 2 min'
+
+
 # ---------------------------------------------------------------- the history
 def test_two_reads_a_week_apart_give_the_weeks_difference(home):
     MA.add(MID, 'godzilla_le', _keyed(_figures(100, secs=60, left=50)), T0)

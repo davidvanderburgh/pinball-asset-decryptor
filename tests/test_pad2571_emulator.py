@@ -13,6 +13,7 @@ import pytest
 from pinball_decryptor.plugins.pinball2000 import chips, machine
 from pinball_decryptor.plugins.pinball2000.boot_steps import Pinball2000Boot
 from pinball_decryptor.webui import emulate_pinball2000_core as core
+from pinball_decryptor.webui import macbox
 from tests.webui_harness import web_app
 
 NS = "emulate_pinball2000"
@@ -71,7 +72,7 @@ def test_the_shipped_rig_is_complete(monkeypatch):
 def test_every_exit_code_of_the_rig_has_its_words():
     said = re.search(r"# Exit: (.*?)\nset -u", _src("watch.sh"), re.S).group(1)
     codes = {int(n) for n in re.findall(r"\b(\d) ", said)} - {0, 2}
-    assert codes == set(core.EXIT_TEXT)
+    assert codes == set(core.EXIT_TEXT) - {macbox.UNSEEN}    # a Mac's box has one more
 
 
 def test_pad_carries_no_copy_of_the_emulator():
@@ -140,8 +141,8 @@ def test_the_keys_follow_the_picked_file_and_the_running_game(tmp_path, full, mo
         assert svc._open_switches({"switches_json": "x"}) is False
 
 
-def test_it_is_windows_only(monkeypatch):
-    for plat, ok in (("win32", True), ("darwin", False), ("linux", False)):
+def test_it_runs_on_windows_and_a_mac(monkeypatch):
+    for plat, ok in (("win32", True), ("darwin", True), ("linux", False)):
         monkeypatch.setattr(sys, "platform", plat)
         assert core.platform_ok() is ok
 

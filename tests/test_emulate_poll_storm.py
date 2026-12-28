@@ -47,6 +47,9 @@ class PollHarness:
         return self.visible
     _poll = EmulateTab._poll
 
+    def _menu_up(self):                 # PAD-2596: no real menu read
+        return False
+
     def _boot_poll_ms(self):            # PAD-2348: no start under way here
         return None
 

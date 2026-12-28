@@ -1,0 +1,116 @@
+{
+ "title": "Medieval Madness",
+ "ties": {
+  "castle_gate": [
+   "lamp_51",
+   "lamp_52"
+  ],
+  "castle_lock": [
+   "lamp_75",
+   "lamp_76",
+   "lamp_85"
+  ],
+  "catapult": [
+   "lamp_45",
+   "lamp_46",
+   "lamp_47",
+   "lamp_48"
+  ],
+  "catapult_target": [
+   "lamp_45",
+   "lamp_46",
+   "lamp_47",
+   "lamp_48"
+  ],
+  "l_ramp_enter": [
+   "lamp_64",
+   "lamp_65",
+   "lamp_66",
+   "lamp_67",
+   "lamp_68"
+  ],
+  "l_ramp_exit": [
+   "lamp_64",
+   "lamp_65",
+   "lamp_66",
+   "lamp_67",
+   "lamp_68"
+  ],
+  "l_troll_target": [
+   "lamp_57"
+  ],
+  "left_loop_hi": [
+   "lamp_41",
+   "lamp_42",
+   "lamp_43",
+   "lamp_44"
+  ],
+  "left_loop_lo": [
+   "lamp_41",
+   "lamp_42",
+   "lamp_43",
+   "lamp_44"
+  ],
+  "left_outlane": [
+   "lamp_84"
+  ],
+  "left_return": [
+   "lamp_83"
+  ],
+  "left_top_lane": [
+   "lamp_55"
+  ],
+  "r_ramp_enter": [
+   "lamp_14",
+   "lamp_15",
+   "lamp_16",
+   "lamp_17",
+   "lamp_18"
+  ],
+  "r_ramp_exit": [
+   "lamp_14",
+   "lamp_15",
+   "lamp_16",
+   "lamp_17",
+   "lamp_18"
+  ],
+  "r_troll_target": [
+   "lamp_58"
+  ],
+  "right_bank_bot": [
+   "lamp_13"
+  ],
+  "right_bank_mid": [
+   "lamp_12"
+  ],
+  "right_bank_top": [
+   "lamp_11"
+  ],
+  "right_eject": [
+   "lamp_31",
+   "lamp_32",
+   "lamp_33"
+  ],
+  "right_loop_hi": [
+   "lamp_21",
+   "lamp_22",
+   "lamp_23",
+   "lamp_24"
+  ],
+  "right_loop_lo": [
+   "lamp_21",
+   "lamp_22",
+   "lamp_23",
+   "lamp_24"
+  ],
+  "right_outlane": [
+   "lamp_81"
+  ],
+  "right_return": [
+   "lamp_82"
+  ],
+  "right_top_lane": [
+   "lamp_56"
+  ]
+ }
+}

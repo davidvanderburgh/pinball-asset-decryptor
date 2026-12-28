@@ -1,8 +1,8 @@
-# The container the AP, BoF, CGC, DP and PB emulators run in on a Mac (PAD-2501)
+# The container the AP, BoF, CGC, DP, PB, Pedretti, Pinball 2000 and Spike 1 emulators run in on a Mac (PAD-2501, PAD-2592)
 
 `rigbox.sh <rig> <script> [args]` runs one script of `tools/<rig>_emu` in a
-Linux container. Rigs: `ap`, `bof`, `cgc`, `cgcpf`, `dp`, `pb`, `pbio`. The
-tabs call it on darwin (`webui/macbox.py`); on Windows they still use WSL.
+Linux container. Rigs: `ap`, `bof`, `cgc`, `cgcpf`, `dp`, `p2k`,
+`pb`, `pbio`, `pedretti`, `spike1`. The tabs call it on darwin (`webui/macbox.py`); on Windows they still use WSL.
 Nothing in a rig's own scripts knows about it.
 
 ## How it is built
@@ -15,10 +15,10 @@ Nothing in a rig's own scripts knows about it.
   `pad-rig-<maker>-var` at `/var/tmp` (unpacked games, the games' Python,
   settings). Stop, Cancel and a failed start remove the container, never the
   volume.
-* **CPU type.** AP, BoF, DP and PB games are Intel programs, so their box is
-  `linux/amd64`. CGC's are 32-bit ARM, run by `qemu-arm`, so its box is the
-  Mac's own CPU type and nothing is translated twice. That one is tagged
-  `-own`.
+* **CPU type.** AP, BoF, DP and PB games and the Pinball 2000 emulator are
+  Intel programs, so their box is `linux/amd64`. CGC's, Pedretti's and Spike 1's
+  games are ARM, run by qemu, so their box is the Mac's own CPU type and nothing
+  is translated twice. That one is tagged `-own`.
 * **Mounted read only:** the app at `/pad/app` and each game file's folder at
   `/pad/files/<n>`. An app outside the home folder is first copied to
   `~/Library/Application Support/pinball_decryptor/rig_box`, because colima
@@ -35,9 +35,28 @@ Nothing in a rig's own scripts knows about it.
 | CGC | 5905 | 45982 |
 | DP | 5906 | 45983 |
 | PB | 5907 | 45984 |
+| Pedretti | 5908 | 45985 |
+| Pinball 2000 | 5909 | 45986 |
+| Spike 1 | 5910 (nothing on it) | 45987 |
 
 All on loopback; the VNC password is `pinball`. The sound is raw 16-bit stereo,
 played on the Mac with ffplay.
+
+## Spike 1
+
+* **Its emulator is in the image** (`/opt/spike1`: the patched qemu and the
+  device program), built by the first stage of the Dockerfile from
+  `tools/spike1_emu`. Those files count in the image's tag (`BOX_SRC`, and
+  `EXTRA` in `scripts/toolbox_image.py`).
+* **The engine's ARM handler is never changed.** It is one table for every
+  container, and the Spike 2 and CGC boxes use it. The game starts through the
+  patched qemu by name, and `patch_qemu_exec.py` makes whatever it starts do the
+  same (`S1_QEMU_SELF`).
+* **The boards are CUSE devices.** `cuse.sh` makes them reachable in the box;
+  a kernel without the module loaded gets a `modprobe`. None at all is exit 22.
+* **The app reads the display through `s1io.py`**, one process kept running over
+  `docker exec`. A new `docker exec` per frame would be too slow.
+* No save states: the box has no way to freeze this game.
 
 ## Trying it without a Mac
 

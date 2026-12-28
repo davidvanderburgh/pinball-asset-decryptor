@@ -26,6 +26,7 @@ Exit 3: not enough free space; 4: not a P-ROC game this knows (Total Nuclear
 Annihilation's key is not known), or damaged.
 """
 import argparse
+import filecmp
 import os
 import re
 import shutil
@@ -80,6 +81,17 @@ def decrypt(pkg, out_zip, key):
         if p.wait() != 0:
             sys.exit("prepare.py: openssl failed on %s" % pkg)
     os.truncate(out_zip, size)
+
+
+def same_tree(new, out):
+    """Does the finished build `out` hold just what `new` does?  (An edited
+    .pkg keeps its version, and so its build's name.)"""
+    def files(top):
+        return {os.path.relpath(os.path.join(d, n), top) for d, _dirs, names in os.walk(top) for n in names}
+    fresh = files(new)
+    if fresh != files(out) - {"src", "src_key", "title", "used"}:
+        return False
+    return not any(filecmp.cmpfiles(new, out, fresh, shallow=False)[1:])
 
 
 def src_key(pkg):
@@ -185,7 +197,8 @@ def main():
     if not a.name and os.path.isfile(os.path.join(tmp, "pad", "padmodes_proc.py")):
         name += "_padmodes"
     out = os.path.join(SPP_CACHE, name)
-    if os.path.exists(os.path.join(out, "title")) and not a.force:
+    # (the same version again, but another file: only the same contents are the same build)
+    if os.path.exists(os.path.join(out, "title")) and not a.force and same_tree(tmp, out):
         shutil.rmtree(tmp, ignore_errors=True)
         with open(os.path.join(out, "src_key"), "w") as f:
             f.write(key + "\n")

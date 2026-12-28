@@ -14361,7 +14361,8 @@ def _cab_sids_for_build(disk_f, parts, work, log, gr_path, img_path, shows):
             gr_path, img_path, _r, _fw, _img = _extract_inputs_kept(disk_f, parts, cwork, log)
         params = _params_for(gr_path, img_path, log, None)
         sites = _card_descriptor_sites(gr_path, img_path, log, card_key=_card_sites_key(disk_f, gr_path, img_path))
-        plays = _sound_id_plays(params, sites, _desc_key_mask(params, sites))
+        mask = _desc_key_mask(params, sites)
+        plays = _sound_id_plays(params, sites, mask)
     except Exception as e:                              # noqa: BLE001 - the shows go by name only; said
         log("Expression lights: the game's play tables could not be read (%s): no show starts with its song." % e,
             "warning")
@@ -14383,7 +14384,14 @@ def _cab_sids_for_build(disk_f, parts, work, log, gr_path, img_path, shows):
             banks = {}
         for bk in banks.values():
             plays.update(bk.keyed_plays())
-    return {slot: _CS.sids_for_slot(plays, slot) for slot in slots}
+    # PAD-2637: what a song's added files are told apart by: its own record's key, and the key a descriptor plays
+    keys = {p["idx"]: {bytes(p[k]) for k in ("findkey", "stock_findkey") if p.get(k)} for p in params
+            if p["idx"] in slots}
+
+    def play_key(desc, sid):
+        got = _own_payloads(desc)
+        return _play_key(got[0][1], sid, mask) if got else None
+    return _CS.SongIds({slot: _CS.sids_for_slot(plays, slot) for slot in slots}, keys, play_key)
 
 
 def _screen_times_for_build(disk_f, parts, assets_dir, video_edits, dest_is_device, log, cancel,

@@ -20,6 +20,7 @@ stays on Insider Connected (the runtime arms them before the score gate and neve
 import hashlib
 import json
 import os
+import re
 import threading
 
 from .base import TabService, rpc
@@ -46,6 +47,71 @@ PEAKS = 600
 LAYOUT_V = 2
 #: the cached game's own shows' version (PAD-1063)
 STOCK_V = 1
+
+
+#: PAD-2637: how long each file added to a song is, by its path, size and time (an MP3 takes a moment to ask)
+_secs_of = {}
+
+
+def _file_seconds(path):
+    from ...core import audio as _A
+    try:
+        key = (path, os.path.getsize(path), int(os.path.getmtime(path)))
+        if key not in _secs_of:
+            got = _A.detect_audio_info(path)
+            _secs_of[key] = got.duration if got is not None else 0.0
+        return _secs_of[key]
+    except Exception:                                   # noqa: BLE001 - a file that is gone or cannot be read
+        return 0.0
+
+
+def _added_name(ver, names):
+    """PAD-2637: what an added file is to its song, in words (*ver*: sound_modes.eq_key; *names*: the modes')."""
+    from ...plugins.stern import sound_modes as SM
+    m, _t, k = ver.lstrip("m").partition("t")
+    out = []
+    if m:
+        m = int(m)
+        out.append((names[m - 1].strip() if m <= len(names) else "") or SM.default_name(m))
+    if k:
+        out.append("file %s in turn" % k)
+    return ", ".join(out)
+
+
+def _added_songs(audio, files, names):
+    """PAD-2637: the songs the owner added to the game's (*files*: cab_shows.song_files), each a row of its own like
+    :func:`_songs`'s, ``ver`` saying which file of its slot it is."""
+    from ...plugins.stern import sound_modes as SM
+    rels = {SM.slot_key(s.rel_path): s.rel_path for s in list(getattr(audio, "_slots", ()) or ())} if files else {}
+    out = []
+    for slot, by in files.items():
+        if slot not in rels:
+            continue
+        name = os.path.splitext(os.path.basename(rels[slot]))[0]
+        for ver, path in by.items():
+            secs = _file_seconds(path) if os.path.isfile(path) else 0.0
+            if secs < SONG_MIN_SECONDS:
+                continue
+            base = os.path.basename(path)
+            stem, what = os.path.splitext(base)[0], _added_name(ver, names)
+            out.append({"id": "%d|%s" % (slot, ver), "slot": slot, "ver": ver, "rel": rels[slot],
+                        "name": "%s - %s" % (name, what if what.lower() == stem.lower() else "%s: %s" % (what, stem)),
+                        "seconds": round(secs, 3), "path": path, "replaced": False, "file": base})
+    return out
+
+
+def _with_added(songs, added):
+    """The songs with the added ones after the song each belongs to."""
+    out = [dict(s, id=str(s["slot"])) for s in songs] + added
+    out.sort(key=lambda r: (r["slot"] < 0, abs(r["slot"])))     # stable: a song first, its added files after it
+    return out
+
+
+def _song_id(show):
+    """The song list's ``id`` for *show*'s song ("" with none)."""
+    if show.get("slot") is None:
+        return ""
+    return "%d|%s" % (show["slot"], show["ver"]) if show.get("ver") else str(show["slot"])
 
 
 def _songs(audio, keep=(), seen=None, banks=False):
@@ -90,6 +156,19 @@ def _songs(audio, keep=(), seen=None, banks=False):
                     "replaced": bool(repl), "file": os.path.basename(repl) if repl else ""})
     out.sort(key=lambda r: (r["slot"] < 0, abs(r["slot"])))     # the idx songs, then the music banks' in order
     return out
+
+
+def _project_files(project):
+    """``(files, names)``: cab_shows.song_files of *project* and what its music modes are called."""
+    from ...core import staged_changes
+    from ...plugins.stern import cab_shows as CS
+    from ...plugins.stern import sound_modes as SM
+    files, names = CS.song_files(project), []
+    if files:
+        raw = staged_changes.load(project).get(SM.STAGED_KEY)
+        raw = raw.get("names") if isinstance(raw, dict) else None
+        names = [n if isinstance(n, str) else "" for n in raw] if isinstance(raw, list) else []
+    return files, names
 
 
 def _plain_songs(audio):
@@ -162,6 +241,7 @@ class LightsTab(TabService):
         self._shows = []
         self._read_id = 0
         self._songs_id = 0
+        self._files = {}                                # PAD-2637: cab_shows.song_files of the project
         from ...plugins.stern import cab_shows as CS
         self.set(project="", available=False, why="", reading=False, lights=[], songs=[], shows=[], intro=INTRO,
                  insider=INSIDER, running=False, peaks={}, problems=[], max=CS.SHOWS_MAX, making=False, auto_note="",
@@ -180,6 +260,25 @@ class LightsTab(TabService):
 
     def _page(self):
         return self.rail_label()
+
+    def _max(self):
+        """How many shows this title takes (a maker's player reads fewer than a Stern card's)."""
+        from ...plugins import maker_lights as ML
+        from ...plugins.stern import cab_shows as CS
+        return ML.SHOWS_MAX if self._maker() else CS.SHOWS_MAX
+
+    def _song_of(self, song_id):
+        """The song list's row for *song_id* (:func:`_song_id`), or None."""
+        return next((x for x in self.get("songs") or [] if (x.get("id") or str(x["slot"])) == song_id), None) \
+            if song_id else None
+
+    def _follow_files(self):
+        """PAD-2637: a show stays with the file it was made for when the Audio tab moves it to another place."""
+        from ...plugins.stern import cab_shows as CS
+        for i, s in enumerate(self._shows):
+            ver = CS.ver_now(s, self._files) if s.get("ver") else ""
+            if ver:
+                self._shows[i] = dict(s, ver=ver, file=os.path.basename(self._files[s["slot"]][ver]))
 
     def rail_needs(self):
         # PAD-2139: a JJP / Spooky / PB title's shows are kept with its modes, not in a project
@@ -341,24 +440,29 @@ class LightsTab(TabService):
             threading.Thread(target=mwork, daemon=True, name="lights-songs").start()
             return
         keep = {x.get("slot") for x in self.get("stock") or []} - {None}
+        project = self._project_folder()
         scanned = audio is not None and not getattr(audio, "_scanning", False)             and getattr(audio, "_scan_dir", "") == self._project_folder()
 
         def work():
             seen = set()
             try:
                 songs = _songs(audio, keep, seen, banks=True)     # PAD-1414: Spike 2 cards' too
+                files, names = _project_files(project)
+                songs = _with_added(songs, _added_songs(audio, files, names))
             except Exception:                           # noqa: BLE001 - a scan replaced under it: the next one's
                 return
             # PAD-1068: why a game's show has no song here, said on the page (not a bare "not one of its songs")
             missing = {} if not scanned else {
                 str(k): ("The project's audio folder has no file for idx%04d: extract the card's audio into this "
                          "project to hear it with the lights." % k) for k in keep if k not in seen}
-            self.ctx.loop.post(lambda: self._songs_done(sid, songs, missing))
+            self.ctx.loop.post(lambda: self._songs_done(sid, songs, missing, files))
         threading.Thread(target=work, daemon=True, name="lights-songs").start()
 
-    def _songs_done(self, sid, songs, missing=None):
+    def _songs_done(self, sid, songs, missing=None, files=None):
         if sid != self._songs_id:
             return
+        self._files = files or {}
+        self._follow_files()
         self.set(songs=songs, song_missing=missing or {})
         self._paint(songs)
 
@@ -384,6 +488,8 @@ class LightsTab(TabService):
             self._shows = CS.norm(staged_changes.load(folder).get(CS.STAGED_KEY))["shows"]
         except Exception:                               # noqa: BLE001 - an unreadable sidecar: none yet
             self._shows = []
+        self._files = _project_files(folder)[0]
+        self._follow_files()
         self._added = CS.load_added(folder)
         self.set(project=folder, reading=True)
 
@@ -432,8 +538,9 @@ class LightsTab(TabService):
         slots = {s["slot"] for s in (songs if songs is not None else self.get("songs") or [])}
         reqs = ({x["req"] for x in self.get("stock") or []} if self.get("stock") or self.get("stock_why")
                 else None)
-        self.set(shows=[dict(s, length=CS.length_ms(s)) for s in self._shows],
-                 problems=[CS.problems(s, slots if slots else None, reqs) + self._rec_problems(s) for s in self._shows],
+        files = None if self._maker() else self._files
+        self.set(shows=[dict(s, length=CS.length_ms(s)) for s in self._shows], max=self._max(),
+                 problems=[CS.problems(s, slots if slots else None, reqs, files) + self._rec_problems(s) for s in self._shows],
                  recs=self._recs())
 
     # -- PAD-1516: recordings of a game's own cabinet lights ----------------------------------------------------------
@@ -552,7 +659,7 @@ class LightsTab(TabService):
         from ...plugins.stern import cab_rec as CR
         from ...plugins.stern import cab_shows as CS
         r = CR.find(self._project, str(name)) if self._project else None
-        if r is None or len(self._shows) >= CS.SHOWS_MAX:
+        if r is None or len(self._shows) >= self._max():
             return -1
         mp = CR.source_map(r["places"], self.get("lights") or [])
         lanes = {L["lane"] for L, m in zip(self.get("lights") or [], mp) if m >= 0}
@@ -642,16 +749,24 @@ class LightsTab(TabService):
 
     @rpc
     def new_show(self, preset="blank", slot=None):
-        """A new show from a ready-made one (or blank), for the song in *slot* when given; returns its index."""
+        """A new show from a ready-made one (or blank), for the song in *slot* when given (or the song list's ``id`` of
+        one, a file added to a song too: PAD-2637); returns its index."""
         from ...plugins.stern import cab_shows as CS
-        if not self._project or len(self._shows) >= CS.SHOWS_MAX:
+        if not self._project or len(self._shows) >= self._max():
             return -1
         s = CS.norm_show(CS.preset(str(preset)))
-        if isinstance(slot, int) and not isinstance(slot, bool):     # PAD-1379: a music bank's song is below 0
-            s["slot"] = slot
-            song = next((x for x in self.get("songs") or [] if x["slot"] == slot), None)
-            if song:
-                s["name"] = song["name"].split(" - ")[-1][:CS.NAME_MAX] or s["name"]
+        song = self._song_of(slot) if isinstance(slot, str) else None
+        if song and song.get("ver"):
+            s.update(slot=song["slot"], ver=song["ver"], file=song["file"])
+            s["name"] = os.path.splitext(song["file"])[0][:CS.NAME_MAX].strip() or s["name"]
+        else:
+            if isinstance(slot, str) and re.match(r"^-?\d+$", slot):
+                slot = int(slot)
+            if isinstance(slot, int) and not isinstance(slot, bool):     # PAD-1379: a music bank's song is below 0
+                s["slot"] = slot
+                song = self._song_of(str(slot))
+                if song:
+                    s["name"] = song["name"].split(" - ")[-1][:CS.NAME_MAX] or s["name"]
         if self._maker():
             s = self._maker_norm(s)
             have = {x["lane"] for x in getattr(self, "_maker_lights", None) or []}
@@ -676,11 +791,11 @@ class LightsTab(TabService):
         from ...plugins.stern import cab_shows as CS
         req = int(req)
         got = next((x for x in self.get("stock") or [] if x["req"] == req), None)
-        if not self._project or got is None or len(self._shows) >= CS.SHOWS_MAX:
+        if not self._project or got is None or len(self._shows) >= self._max():
             return -1
         which = "remix" if which == "remix" else "original"
         ms = max(CS.STEP_MS_MIN, min(CS.STEP_MS_MAX, int(got["ms"])))
-        song = next((x for x in self.get("songs") or [] if x["slot"] == got.get("slot")), None)
+        song = self._song_of("" if got.get("slot") is None else str(got["slot"]))
         own = (song["name"].split(" - ")[-1] if song else "idx%04d" % got["slot"] if got.get("slot") is not None
                else "Song %d" % req)
         name = "%s (%s)" % (own, which)
@@ -758,7 +873,7 @@ class LightsTab(TabService):
             shows = [s for i, s in enumerate(shows) if i in idx]
         mine, prof = self._title_of(self._project), self._title_of(folder)
         same = bool(mine is not None and prof is not None and prof.key == mine.key)
-        copied, left = CS.copy_shows(shows, same, [x["name"] for x in self._shows], CS.SHOWS_MAX - len(self._shows),
+        copied, left = CS.copy_shows(shows, same, [x["name"] for x in self._shows], self._max() - len(self._shows),
                                      prof.label if prof is not None else "its game")
         from ...plugins.stern import cab_rec as CR
         for s in copied:                                # PAD-1516: a recording a show plays comes along with it
@@ -781,7 +896,7 @@ class LightsTab(TabService):
     def duplicate(self, i):
         from ...plugins.stern import cab_shows as CS
         i = int(i)
-        if not 0 <= i < len(self._shows) or len(self._shows) >= CS.SHOWS_MAX:
+        if not 0 <= i < len(self._shows) or len(self._shows) >= self._max():
             return -1
         s = CS.norm_show(json.loads(json.dumps(self._shows[i])))
         if self._maker():
@@ -816,9 +931,9 @@ class LightsTab(TabService):
 
     @rpc
     def song_peaks(self, slot):
-        """The waveform of the song in *slot* (its replacement's when it has one), for the timeline."""
-        slot = int(slot)
-        song = next((x for x in self.get("songs") or [] if x["slot"] == slot), None)
+        """The waveform of the song in *slot* (its replacement's when it has one; the song list's ``id``, so an added
+        song's too), for the timeline."""
+        song = self._song_of(str(slot))
         if not song or not song.get("path"):
             return False
         got = dict(self.get("peaks") or {})
@@ -827,7 +942,10 @@ class LightsTab(TabService):
             return True
 
         def work():
-            p = peaks(song["path"])
+            try:
+                p = peaks(_wav_for(song["path"]) if song.get("ver") else song["path"])
+            except Exception:                           # noqa: BLE001 - a file that cannot be read has no waveform
+                p = []
             self.ctx.loop.post(lambda: self._peaks_done(key, song["path"], p))
         threading.Thread(target=work, daemon=True, name="lights-peaks").start()
         return True
@@ -846,7 +964,7 @@ class LightsTab(TabService):
         if not 0 <= i < len(self._shows) or self.get("making"):
             return False
         show = self._shows[i]
-        song = next((x for x in self.get("songs") or [] if x["slot"] == show["slot"]), None)
+        song = self._song_of(_song_id(show))
         if not song:
             self.set(auto_note="Pick the show's song first: the show is made from it.")
             return False
@@ -910,7 +1028,7 @@ class LightsTab(TabService):
         if not 0 <= i < len(self._shows):
             return None, None
         show = self._shows[i]
-        return show, next((x for x in self.get("songs") or [] if show["slot"] is not None and x["slot"] == show["slot"]), None)
+        return show, self._song_of(_song_id(show))
 
     @staticmethod
     def _ai_key(song):
@@ -1048,8 +1166,8 @@ class LightsTab(TabService):
         no = lambda *p: {"ok": False, "i": -1, "notes": [], "problems": list(p)}    # noqa: E731
         if base is None or not self._project:
             return no("This show is no longer in the project.")
-        if how == "new" and len(self._shows) >= CS.SHOWS_MAX:
-            return no("There is room for %d shows and all are used. Delete one first." % CS.SHOWS_MAX)
+        if how == "new" and len(self._shows) >= self._max():
+            return no("There is room for %d shows and all are used. Delete one first." % self._max())
         i, mk = int(i), self._maker()
         fx, words, reqs, recs = None, CW.LANE_WORDS, None, None
         if mk:

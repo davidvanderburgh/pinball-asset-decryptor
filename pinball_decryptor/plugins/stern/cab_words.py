@@ -322,6 +322,7 @@ def read(text, base, song_ms=0, lanes=(0, 1), lane_words=LANE_WORDS, fx_keys=Non
     pats, probs, notes = _patterns(fx_keys), [], []
     out = {"name": str(src.get("name") or base.get("name") or "Show"), "slot": base.get("slot"),
            "loop": src["loop"] if isinstance(src.get("loop"), bool) else bool(base.get("loop"))}
+    out.update({k: base[k] for k in ("ver", "file") if base.get(k)})      # PAD-2637: which added file it is for
     if "song" in base:
         out["song"] = base["song"]
     given = 0

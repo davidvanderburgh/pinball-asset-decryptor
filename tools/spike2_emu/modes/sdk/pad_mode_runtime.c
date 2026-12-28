@@ -1980,6 +1980,7 @@ static int srv_worker(unsigned request);    /* PAD-1478, with the serve below */
 static volatile int cap_live;               /* PAD-2337: captions, with the drawing below */
 static void cap_worker(unsigned request);
 static void cap_heard(const unsigned char *key);
+static void cabs_heard(const unsigned char *key);
 static void srv_tick(void);
 static void on_sound_worker(pm_reg *r)
 {
@@ -1988,9 +1989,9 @@ static void on_sound_worker(pm_reg *r)
         sound_last = pm_ms() ? pm_ms() : 1;
     }
     if (cap_live) cap_worker(WORKER_REQ(r));     /* PAD-2337: the request a caption lasts as long as */
-    if (cabs_live) cabs_worker(WORKER_REQ(r));   /* PAD-1040: a song with an expression light show of the card's */
     if (att_live) att_worker(WORKER_REQ(r));     /* PAD-645: the game's own sound at an attract press */
     if (blist_live) blist_play(WORKER_REQ(r));
+    if (cabs_live) cabs_worker(WORKER_REQ(r));   /* PAD-1040: a song with an expression light show of the card's */
     if (srv_worker(WORKER_REQ(r))) r[0] = 0;     /* PAD-1478: the serve music's repeat is not passed on */
 }
 
@@ -2173,6 +2174,7 @@ static void on_sound_lookup(pm_reg *r)
     if (worker_log && r[1]) sound_key_say(LOOKUP_KEY(r));   /* PAD-1071 */
     sound_lookup_ours(r);
     if (cap_live && r[1]) cap_heard(LOOKUP_KEY(r));   /* PAD-2337: after the swaps, so the recording really played */
+    if (cabs_live && r[1]) cabs_heard(LOOKUP_KEY(r));   /* PAD-2637: the same, for an added song's light show */
 }
 
 /* the recording of ours that takes this lookup, if any */
@@ -3347,6 +3349,12 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  *   blades game <ms> <request> <set> <from> <blend>   a step playing the game's show of that song request (set 0
  *                                            ORIGINAL, 1 REMIX) from <from> ms into it, from the game's memory
  *
+ *   song <g> <sid>[,<sid>...]                PAD-2637: song g, which plays files of the owner's too
+ *   file <g> <show|-1> <mode> key <16 hex>   a file song g plays (music mode <mode>, 0 any), by its record's key, and
+ *   file <g> <show|-1> <mode> sid <id>       (a sound bank's) by its sound id: show <show> of the file's plays with it,
+ *                                            from 0; -1 = the song's own show, if it has one. `show 0 ...` is a show
+ *                                            only `file` lines start
+ *
  * The sound's requests are every request whose sound list names it (the request table, read once the game has it).
  * The sound worker tells the tick which request started; the show runs, each lane on its own, every cabinet light of a
  * lane with steps held on the top layer (a mode's own cabinet hold still covers it, and gives it back), until the
@@ -3363,7 +3371,7 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  * then, and on a port without the channel lines, its own clock from the request). No channel playing the request for
  * CAB_GONE_MS ends the show. */
 static int str_starts(const char *s, const char *prefix);   /* below */
-#define CABS_MAX     32
+#define CABS_MAX     128                      /* PAD-2637: 32 before the added songs had shows of their own */
 #define CAB_STEPS    128
 #define CABS_REQS    8192
 static const char *const CABS_FILES[] = { "/usr/local/padmode/cabshow.cfg", "/dump/cabshow.cfg" };
@@ -3390,6 +3398,26 @@ static int cab_spk_n[CAB_SPK_MAX], n_cab_spk, cab_src[N_CAB];
 #define CAB_REC_MAX  (8u << 20)
 static struct { const unsigned char *px; unsigned period, frames, lights; short map[N_CAB]; } cab_rec[CAB_RECS];
 static volatile unsigned cabs_pending;               /* the request the worker took last (0 = none since) */
+static volatile unsigned long cabs_pending_at;       /* PAD-2637: when (pm_ms) */
+/* PAD-2637: SHOWS FOR ADDED SONGS (`song`, `file`). A song can carry files of the owner's (a music mode's, the ones it
+ * plays in turn), all started by the same requests, so which file plays is known only once the game asks for it: the
+ * record key its lookup takes after every swap (on_sound_lookup), or the bank's sound id the worker put in the request's
+ * list (blist_play). Both leave a note; the tick picks the show. */
+#define CAB_SONGS    256
+#define CAB_VERS     2048
+#define CAB_NOTES    32
+#define CAB_WAIT_MS  300                             /* a request's file is named at once; no name by then: the last one */
+static struct { unsigned sid[CAB_SIDS]; int n_sid; } cab_song[CAB_SONGS];
+static struct cab_ver { short song, show; unsigned m, sid; unsigned char key[8]; } cab_ver[CAB_VERS];
+static int n_cab_ver, cab_ver_lost;
+static unsigned char cab_vreq[CABS_REQS];            /* 1 = the request starts a song with `file` lines */
+static unsigned char cab_last[CABS_REQS];            /* its file's show last time: 0 not known, 255 none, 1 + show */
+static struct { volatile unsigned long at; volatile int ver; } cab_note[CAB_NOTES];
+static volatile unsigned cab_noted;                  /* notes left since the start (the next goes at % CAB_NOTES) */
+static unsigned cab_read;                            /* notes the tick has taken */
+static struct { unsigned request; unsigned long at; } cab_wait, cab_cur;   /* a request with no file named yet; the last */
+static const unsigned *req_own_list(unsigned request, unsigned char *rec);   /* below, with the bank lists */
+static int key_hex(const char *p, unsigned char out[8]);
 static const struct pm_mode cab_owner = { "the card's expression light show", 0, 0, 0, 0, 0 };
 #define CAB_GONE_MS  250
 #define CAB_RATE     44100u
@@ -3632,14 +3660,14 @@ static void cabs_stop(const char *why)
     say("expression lights: show \"%s\" over (%s) after %lu ms", cabs[cab_run.show].name, why, pm_ms() - cab_run.t0);
 }
 
-static void cabs_start(int show, unsigned request)
+static void cabs_start_at(int show, unsigned request, unsigned long t0)
 {
     if (show < 0 || show >= n_cabs || !(can & PM_CAN_LAMPS) || !n_cab) return;
     if (cab_run.on) cabs_release();
     cab_run.on = 1;
     cab_run.show = show;
     cab_run.request = request;
-    cab_run.t0 = cab_run.last_t = pm_ms();
+    cab_run.t0 = cab_run.last_t = t0;
     cab_run.seen = cab_run.locked = 0;
     cab_run.first = cab_run.last = 0;
     if (cab_run.said < 60 && ++cab_run.said)
@@ -3648,17 +3676,124 @@ static void cabs_start(int show, unsigned request)
             request ? "with its sound" : "by name");
 }
 
-/* the sound worker's thread: only a note for the tick */
+static void cabs_start(int show, unsigned request)
+{
+    cabs_start_at(show, request, pm_ms());
+}
+
+/* PAD-2637: 1 = `request` starts song `g` (its own list, not the one the bank files stand in) */
+static int cab_req_plays(unsigned request, int g)
+{
+    pm_addr table = data("sound_requests");
+    const unsigned *ids;
+    unsigned i;
+    int j;
+    if (!table || !request || request >= CABS_REQS || !cab_vreq[request]) return 0;
+    ids = req_own_list(request, (unsigned char *)(unsigned long)(table + request * REQ_SIZE));
+    if (!ids) return 0;
+    for (i = 0; i < 64 && ids[i]; i++)
+        for (j = 0; j < cab_song[g].n_sid; j++)
+            if (ids[i] == cab_song[g].sid[j]) return 1;
+    return 0;
+}
+
+static void cab_note_ver(int v)
+{
+    unsigned n = cab_noted;
+    cab_note[n % CAB_NOTES].ver = v;
+    cab_note[n % CAB_NOTES].at = pm_ms();
+    __sync_synchronize();
+    cab_noted = n + 1;
+}
+
+/* the record a lookup took, after every swap: a song file's, noted for the tick */
+static void cabs_heard(const unsigned char *key)
+{
+    int v;
+    for (v = 0; v < n_cab_ver; v++)
+        if (!cab_ver[v].sid && key_is(key, cab_ver[v].key)) { cab_note_ver(v); return; }
+}
+
+/* the sound worker's thread, once the bank files stand in the request's list: only notes for the tick */
 static void cabs_worker(unsigned request)
 {
-    if (request && request < CABS_REQS && cab_of_req[request]) cabs_pending = request;
+    pm_addr table;
+    const unsigned *ids;
+    unsigned i;
+    int v;
+    if (!request || request >= CABS_REQS || (!cab_of_req[request] && !cab_vreq[request])) return;
+    cabs_pending_at = pm_ms();
+    __sync_synchronize();
+    cabs_pending = request;
+    if (!cab_vreq[request] || !(table = data("sound_requests"))) return;
+    ids = (const unsigned *)(unsigned long)REQ_LIST_V((unsigned char *)(unsigned long)(table + request * REQ_SIZE));
+    if (!ids || !maps_has((unsigned long)ids, 4, MAP_R)) return;
+    for (i = 0; i < 64 && ids[i]; i++)
+        for (v = 0; v < n_cab_ver; v++)
+            if (cab_ver[v].sid && cab_ver[v].sid == ids[i]) { cab_note_ver(v); return; }
+}
+
+/* the show of the file noted as `v`, played by `request`: 1 + show, 255 = none of its own, 0 = not that request's song.
+ * One file can be in several places (two music modes): the mode played now's first, then one in turn, then any. */
+static int cab_ver_show(int v, unsigned request)
+{
+    const struct cab_ver *a = &cab_ver[v], *best = 0;
+    unsigned m = sndm_mode();
+    int i, rank = 0;
+    for (i = 0; i < n_cab_ver; i++) {
+        const struct cab_ver *x = &cab_ver[i];
+        int at = x->m == m ? 3 : !x->m ? 2 : 1;
+        if (at <= rank || x->sid != a->sid || (!x->sid && !key_is(x->key, a->key))) continue;
+        if (!cab_req_plays(request, x->song)) continue;
+        best = x;
+        rank = at;
+    }
+    return !best ? 0 : best->show >= 0 ? best->show + 1 : 255;
+}
+
+/* `request` plays the file whose show is `got` (cab_ver_show): its show, else the song's own, else no show */
+static void cab_file_plays(unsigned request, int got, unsigned long at)
+{
+    int show = got && got != 255 ? got - 1 : (int)cab_of_req[request] - 1;
+    if (got) cab_last[request] = (unsigned char)got;
+    cab_cur.request = request;
+    cab_cur.at = at;
+    if (show >= 0) cabs_start_at(show, request, at);
+    else if (cab_run.on && cab_run.request == request) cabs_stop("the file playing now has no show");
+}
+
+/* every tick: the files noted since the last one */
+static void cab_files_tick(void)
+{
+    unsigned n = cab_noted;
+    __sync_synchronize();
+    if (cabs_pending) return;                        /* a request came in since: its file's note waits for it */
+    if (n - cab_read > CAB_NOTES) cab_read = n - CAB_NOTES;
+    for (; cab_read != n; cab_read++) {
+        int v = cab_note[cab_read % CAB_NOTES].ver, got;
+        unsigned long at = cab_note[cab_read % CAB_NOTES].at;
+        if (cab_wait.request) {
+            if (at < cab_wait.at || !(got = cab_ver_show(v, cab_wait.request))) continue;
+            cab_file_plays(cab_wait.request, got, cab_wait.at);
+            cab_wait.request = 0;
+            continue;
+        }
+        /* a song that goes round and moves on to its next file, with no request */
+        if (!cab_cur.request || !(got = cab_ver_show(v, cab_cur.request)) || got == cab_last[cab_cur.request]) continue;
+        if (cab_run.on ? cab_run.request != cab_cur.request : cab_voice_count(cab_cur.request) < 0) continue;
+        cab_file_plays(cab_cur.request, got, at);
+    }
+    if (cab_wait.request && pm_ms() - cab_wait.at > CAB_WAIT_MS) {
+        cab_file_plays(cab_wait.request, cab_last[cab_wait.request], cab_wait.at);
+        cab_wait.request = 0;
+    }
 }
 
 /* the requests that play each show's sound, once the game has its request table */
 static void cabs_requests(void)
 {
     pm_addr table = data("sound_requests"), count = data("sound_request_count");
-    unsigned n, r, i, hits = 0;
+    unsigned n, r, i, hits = 0, vhits = 0;
     int c;
     if (cabs_reqs_done) return;
     if (!table || !count || !maps_has(count, 4, MAP_R) || !(n = *(volatile const unsigned *)(unsigned long)count))
@@ -3666,14 +3801,18 @@ static void cabs_requests(void)
     cabs_reqs_done = 1;
     for (r = 1; r < n && r < CABS_REQS; r++) {
         unsigned char *rec = (unsigned char *)(unsigned long)(table + r * REQ_SIZE);
-        const unsigned *ids = (const unsigned *)(unsigned long)REQ_LIST_V(rec);
+        const unsigned *ids = req_own_list(r, rec);
         if (!ids || !maps_has((unsigned long)ids, 4, MAP_R)) continue;
-        for (i = 0; i < 64 && ids[i]; i++)
-            for (c = 0; c < n_cabs; c++) {
-                int j;
+        for (i = 0; i < 64 && ids[i]; i++) {
+            int j;
+            for (c = 0; c < n_cabs; c++)
                 for (j = 0; j < cabs[c].n_sid; j++)
                     if (ids[i] == cabs[c].sid[j] && !cab_of_req[r]) { cab_of_req[r] = (unsigned char)(c + 1); hits++; }
-            }
+            for (c = 0; n_cab_ver && c < CAB_SONGS && !cab_vreq[r]; c++)     /* PAD-2637 */
+                for (j = 0; j < cab_song[c].n_sid; j++)
+                    if (ids[i] == cab_song[c].sid[j]) cab_vreq[r] = 1;
+        }
+        vhits += cab_vreq[r];
     }
     for (c = 0; c < n_cabs; c++) {
         unsigned k = 0;
@@ -3683,7 +3822,10 @@ static void cabs_requests(void)
                 cabs[c].n_sid > 1 ? " and the others that start it" : "", k,
                 k ? "" : " - no request plays that sound on this build");
     }
-    cabs_live = hits > 0;
+    if (n_cab_ver)
+        say("expression lights: %d file(s) of the card's added songs can have a show of their own, started by %u "
+            "request(s)%s", n_cab_ver, vhits, vhits ? "" : " - no request plays those songs on this build");
+    cabs_live = hits + vhits > 0;
 }
 
 /* every tick: a show a song started, its lanes painted, its end */
@@ -3700,9 +3842,16 @@ static void cabs_tick(void)
     ticks++;
     if (!cabs_reqs_done && ticks % 30 == 1) cabs_requests();
     if ((pend = cabs_pending)) {
+        unsigned long at = cabs_pending_at;
         cabs_pending = 0;
-        cabs_start(cab_of_req[pend] - 1, pend);
+        cab_wait.request = cab_cur.request = 0;
+        if (cab_vreq[pend]) {                            /* PAD-2637: once the file it plays is known */
+            cab_wait.request = pend;
+            cab_wait.at = at;
+        } else
+            cabs_start(cab_of_req[pend] - 1, pend);
     }
+    if (n_cab_ver) cab_files_tick();
     if (!cab_run.on) return;
     c = &cabs[cab_run.show];
     if ((at = cab_song_ms()) < 0) {                      /* its song stopped */
@@ -3777,7 +3926,7 @@ static void cab_rec_load(unsigned r, unsigned per, unsigned fr, unsigned li, con
 /* cabshow.cfg, read before the gate; the lights' sides and lanes from their places */
 static void cabs_arm(void)
 {
-    static char raw[65536];
+    static char raw[1u << 21];                           /* PAD-2637: every show full of steps fits */
     long n = -1, i, start = 0;
     unsigned k;
     int c = -1;
@@ -3860,6 +4009,47 @@ static void cabs_arm(void)
             }
             continue;
         }
+        if (str_starts(s, "song ")) {                   /* PAD-2637: song <g> <sid>[,<sid>...] */
+            int ok1;
+            unsigned g, sid;
+            s += 5;
+            g = (unsigned)number(&s, &ok1);
+            if (!ok1 || g >= CAB_SONGS) { cab_ver_lost++; continue; }
+            while (*s == ' ') s++;
+            while (cab_song[g].n_sid < CAB_SIDS) {
+                sid = (unsigned)number(&s, &ok1);
+                if (!ok1) break;
+                if (sid) cab_song[g].sid[cab_song[g].n_sid++] = sid;
+                if (*s != ',') break;
+                s++;
+            }
+            continue;
+        }
+        if (str_starts(s, "file ")) {                   /* PAD-2637: file <g> <show|-1> <music mode> key <hex>|sid <id> */
+            int ok1, ok2, ok3, ok4 = 0, none;
+            unsigned g, x;
+            struct cab_ver *f = &cab_ver[n_cab_ver];
+            s += 5;
+            g = (unsigned)number(&s, &ok1);
+            while (*s == ' ') s++;
+            if ((none = *s == '-')) s++;
+            x = (unsigned)number(&s, &ok2);
+            f->m = (unsigned)number(&s, &ok3);
+            while (*s == ' ') s++;
+            if (!ok1 || !ok2 || !ok3 || g >= CAB_SONGS || n_cab_ver >= CAB_VERS - 1) { cab_ver_lost++; continue; }
+            f->sid = 0;
+            if (str_starts(s, "key ")) ok4 = key_hex(s + 4, f->key);
+            else if (str_starts(s, "sid ")) {
+                s += 4;
+                f->sid = (unsigned)number(&s, &ok4);
+                ok4 = ok4 && f->sid;
+            }
+            if (!ok4) { cab_ver_lost++; continue; }
+            f->song = (short)g;
+            f->show = (short)(none || x >= CABS_MAX ? -1 : (int)x);
+            n_cab_ver++;
+            continue;
+        }
         if (str_starts(s, "show ") && n_cabs < CABS_MAX) {
             int ok1 = 0, ok2 = 0;
             struct cab_show *x = &cabs[n_cabs];
@@ -3922,6 +4112,15 @@ static void cabs_arm(void)
         say("expression lights: no sound_worker on this port - the %d show(s) play by name only", n_cabs);
     say("expression lights: %d show(s) of the card's over %d cabinet light(s)%s", n_cabs, n_cab,
         cabs_only ? " (only)" : "");
+    for (i = 0; i < n_cab_ver; i++)
+        if (cab_ver[i].show >= n_cabs) cab_ver[i].show = -1;
+    if (cab_ver_lost)
+        say("expression lights: %d line(s) for added songs were not taken: those play their song's own show", cab_ver_lost);
+    if (n_cab_ver) {                                    /* PAD-2637: which file plays is heard at the game's lookup */
+        if (!lookup_hooked && fn("sound_lookup")) lookup_hooked = hook(fn("sound_lookup"), on_sound_lookup) != 0;
+        if (!lookup_hooked)
+            say("expression lights: no sound_lookup on this port - an added song plays its song's own show");
+    }
     if (cab_songs)
         say("expression lights: the game's own shows: %u song(s) at 0x%lx%s, %u pixel(s) a frame, %d speaker group(s)",
             cab_songs_rows, (unsigned long)cab_songs, cab_songs_ids ? " (64-bit rows)" : "", cab_songs_px, n_cab_spk);
@@ -41509,6 +41708,14 @@ static void blist_play(unsigned request)
     }
     e->which ^= 1;
     REQ_LIST_V(rec) = (pm_addr)(unsigned long)out;
+}
+
+/* PAD-2637: `request`'s own sid list: the game's, whatever blist_play has it point at (rec: its row) */
+static const unsigned *req_own_list(unsigned request, unsigned char *rec)
+{
+    if (request < BLIST_REQS && blist_of[request])
+        return (const unsigned *)(unsigned long)blist[blist_of[request] - 1].orig;
+    return (const unsigned *)(unsigned long)REQ_LIST_V(rec);
 }
 
 /* PAD-608: find every request whose sid list names a game id with a bank id, and hook the worker */

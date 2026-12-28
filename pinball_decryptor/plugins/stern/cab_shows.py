@@ -29,7 +29,7 @@ STAGED_KEY = "cab_shows"
 #: the runtime's file beside it on the card
 CFG_NAME = "cabshow.cfg"
 #: the runtime's limits (pad_mode_runtime.c CABS_MAX, CAB_STEPS, CAB_SIDS)
-SHOWS_MAX = 32
+SHOWS_MAX = 128
 STEPS_MAX = 128
 SIDS_MAX = 8
 NAME_MAX = 31
@@ -159,6 +159,134 @@ def norm_show(s):
     out = {"name": str(s.get("name") or "").strip()[:NAME_MAX] or "Show", "slot": slot, "loop": bool(s.get("loop"))}
     for lane in LANES:
         out[lane] = [norm_step(x) for x in (s.get(lane) if isinstance(s.get(lane), list) else [])][:STEPS_MAX]
+    ver = s.get("ver")
+    if slot is not None and isinstance(ver, str) and _VER_RE.match(ver):    # PAD-2637: a file added to the song
+        out["ver"] = ver
+        if isinstance(s.get("file"), str) and s["file"]:
+            out["file"] = s["file"]
+    return out
+
+
+# ---- PAD-2637: a show for a song the owner added ------------------------------------------------------------------
+#: which of a song's added files a show is for: sound_modes.eq_key ("2" music mode 2's file, "t3" the song's file 3 in
+#: turn, "m2t3" music mode 2's own file 3 in turn). A show without one is the song's own: it plays with the game's
+#: recording of the song, and with every added file that has no show of its own
+_VER_RE = re.compile(r"^(?:[2-9]|[1-9]\d+|t(?:[2-9]|[1-9]\d+)|m(?:[2-9]|[1-9]\d+)t(?:[2-9]|[1-9]\d+))$")
+NO_FILE = "Its song is no longer one of the songs you added in the Audio tab."
+
+
+def song_files(project):
+    """``{slot: {ver: file}}`` - the files the project adds to its songs (the Audio tab's music modes and sounds in
+    turn), each under its :func:`.sound_modes.eq_key`."""
+    from ...core import staged_changes
+    from . import sound_modes as SMo
+    if not project:
+        return {}
+    try:
+        modes = SMo.clean(staged_changes.load(project).get(SMo.STAGED_KEY))
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: none
+        return {}
+    out = {}
+
+    def put(rel, ver, path):
+        slot = SMo.slot_key(rel)
+        if slot is not None and path:
+            out.setdefault(slot, {})[ver] = str(path)
+    for rel, by in modes.slots.items():
+        for m, f in by.items():
+            put(rel, str(int(m)), f)
+    for rel, files in modes.turns.items():
+        for k, f in enumerate(files, 2):
+            put(rel, "t%d" % k, f)
+    for rel, by in modes.mode_turns.items():
+        for m, files in by.items():
+            for k, f in enumerate(files, 2):
+                put(rel, "m%dt%d" % (int(m), k), f)
+    return out
+
+
+def _base(path):
+    return re.split(r"[\\/]", str(path or ""))[-1]
+
+
+def ver_now(show, files):
+    """Which added file of its song *show* is for now (*files*: :func:`song_files`): its own place while the same file
+    is there, else where that file went (the songs in turn were put in another order), else its own place with
+    whatever file is there; None when the song has no such file any more. "" for a show of the song itself."""
+    ver = show.get("ver")
+    if not ver:
+        return ""
+    have = (files or {}).get(show["slot"]) or {}
+    name = show.get("file")
+    if name and _base(have.get(ver)) != name:
+        moved = [v for v in have if _base(have[v]) == name]
+        if moved:
+            return moved[0]
+    return ver if ver in have else None
+
+
+class SongIds(dict):
+    """``{slot: [sid, ...]}`` (:func:`sids_for_slot`), with what :func:`recordings` needs to know a song's added files
+    by: *keys* ``{slot: {record key, ...}}``, the song's own record, and *play_key* ``(descriptor, sid)`` -> the key
+    of the record it plays."""
+    def __init__(self, sids=(), keys=None, play_key=None):
+        super().__init__(sids)
+        self.keys = keys or {}
+        self.play_key = play_key
+
+
+def recordings(slot, sids_of, sounds):
+    """``[(ver, mode, "key" | "sid", id)]`` - what tells the runtime which recording of the song in *slot* plays, off
+    the card's own ``sounds.cfg`` (*sounds*, its text): the record key the game's lookup takes, or the sound id of a
+    file in a sound bank. *ver* "" is the game's own recording; *mode* the music mode it plays in, 0 any."""
+    from . import sound_modes as SMo
+    sids = set(sids_of.get(slot) or ())
+    own = {bytes(k) for k in (getattr(sids_of, "keys", None) or {}).get(slot) or ()}
+    play_key = getattr(sids_of, "play_key", None)
+    rows = [l.split("\t") for l in str(sounds or "").split("\n") if "\t" in l and not l.startswith("#")]
+    out, mode_keys = [], {}
+
+    def add(*row):
+        if row not in out:
+            out.append(row)
+    for r in rows:
+        try:
+            if r[0] == "mswap" and bytes.fromhex(r[2]) in own:
+                m, key = int(r[1]), bytes.fromhex(r[3])
+            elif r[0] == "sound" and int(r[2]) in sids and play_key:
+                m, key = int(r[1]), play_key(bytes.fromhex(r[3]), int(r[2]))
+            else:
+                continue
+        except (ValueError, IndexError):
+            continue
+        if key and key not in own:
+            mode_keys.setdefault(m, set()).add(key)
+            add(str(m), m, "key", key.hex())
+    turn_keys = own | {SMo.bank_turn_key(slot)}
+    for r in rows:
+        try:
+            if r[0] == "turn":
+                k, key, what = int(r[1]), bytes.fromhex(r[2]), ("key", bytes.fromhex(r[3]).hex())
+            elif r[0] == "tsid" and int(r[3]) in sids:
+                k, key, what = int(r[1]), bytes.fromhex(r[2]), ("sid", int(r[4]))
+            elif r[0] == "bsid" and int(r[2]) in sids:
+                add(str(int(r[1])), int(r[1]), "sid", int(r[3]))
+                continue
+            else:
+                continue
+        except (ValueError, IndexError):
+            continue
+        if key in turn_keys:
+            add("t%d" % k, 0, *what)
+        for m in sorted(set(mode_keys) | ({int(r[5])} if r[0] == "tsid" and len(r) > 5 and r[5].isdigit() else set())):
+            if key in mode_keys.get(m, ()) or key == SMo.mode_turn_key(slot, m):
+                add("m%dt%d" % (m, k), m, *what)
+    if out:
+        for key in sorted(own):
+            add("", 0, "key", key.hex())
+        if not own:                                     # its record is not known: its own sound ids say it plays
+            for sid in sorted(sids):
+                add("", 0, "sid", sid)
     return out
 
 
@@ -260,6 +388,8 @@ def copy_shows(shows, same_title, names, room, source_label="its game"):
             continue
         if not same_title:
             s["slot"] = None
+            s.pop("ver", None)
+            s.pop("file", None)
         base, n = s["name"], 2
         while s["name"] in taken:
             s["name"] = ("%s %d" % (base, n))[:NAME_MAX]
@@ -274,9 +404,9 @@ def length_ms(show):
     return max([sum(st["ms"] for st in show.get(lane) or []) for lane in LANES] + [0])
 
 
-def problems(show, slots=None, requests=None):
+def problems(show, slots=None, requests=None, files=None):
     """What stops a show playing as the user means it, in words (``slots``: the project's song slots, or None;
-    ``requests``: the song requests the game keeps shows for, or None when unknown)."""
+    ``requests``: the song requests the game keeps shows for, or None when unknown; *files*: :func:`song_files`)."""
     out = []
     if not show["blades"] and not show["speakers"]:
         out.append("It has no steps: the game's own show plays.")
@@ -284,6 +414,8 @@ def problems(show, slots=None, requests=None):
         out.append("It plays with no song: pick the song it goes with.")
     elif slots is not None and show["slot"] not in slots:
         out.append("Its song is not one of this project's sounds any more.")
+    elif files is not None and ver_now(show, files) is None:
+        out.append(NO_FILE)
     if uses_game(show) and requests is not None:
         if not requests:
             out.append("A step plays the game's own show, but this game keeps none the app can read: the card "
@@ -303,19 +435,24 @@ def _hex(c):
     return "0x" + c[1:].lower()
 
 
-def cfg_text(shows, sids_of, only, stock=None, recs=None):
+def cfg_text(shows, sids_of, only, stock=None, recs=None, sounds="", files=None):
     """``cabshow.cfg``: each show with a song this build plays (*sids_of*: ``{slot: [sid, ...]}``), its two lanes.
     *only*: the card carries no modes (the runtime arms the shows and nothing else). *stock*: the game's own shows on
     this build (:func:`.cab_stock.read`), for a step that plays one (``songs`` / ``songspk``: the runtime reads their
     frames from the game's memory); a show with such a step on a build without them is left out. PAD-1516 *recs*:
     ``{name: {file, period, frames, lights, map}}``, the recordings staged beside the file (``map``: each of this
-    cabinet's lights' source light in it, -1 none); a show playing one not there is left out. Returns (text,
-    [skipped names])."""
+    cabinet's lights' source light in it, -1 none); a show playing one not there is left out. PAD-2637: a show of a file
+    the owner added to its song (``ver``, resolved over *files*, :func:`song_files`) is a ``show 0`` that only the
+    ``file`` lines after the shows start, each naming a recording of the song by what *sounds* (the card's
+    ``sounds.cfg`` text) plays it by (:func:`recordings`); one whose file is not on the card is left out. Returns
+    (text, [skipped names])."""
     lines = ["# PAD-1040: the card's expression light shows (pad_mode_runtime.c \"SONG SHOWS\")"]
     if only:
         lines.append("only")
     reqs = {r["request"] for r in (stock or {}).get("rows", ())}
     keep, skipped = [], []
+    heard = {slot: recordings(slot, sids_of, sounds) for slot in {s["slot"] for s in shows if s.get("ver")}}
+    vers = {}                                           # {(slot, ver): its show's number on the card}
     for s in shows:
         sids = list(sids_of.get(s["slot"], ())) if s["slot"] is not None else []
         game_ok = all(st["req"] in reqs for lane in LANES for st in s[lane] if st["fx"] == GAME)
@@ -323,6 +460,12 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None):
         if not sids or not (s["blades"] or s["speakers"]) or not game_ok or not rec_ok:
             skipped.append(s["name"])
             continue
+        if s.get("ver"):
+            ver = (ver_now(s, files) if files is not None else s["ver"]) or ""
+            if not any(r[0] == ver for r in heard[s["slot"]] if r[0]):
+                skipped.append(s["name"])
+                continue
+            s = dict(s, ver=ver)
         keep.append((s, sids))
     if any(uses_game(s) for s, _sids in keep):
         lines.append("songs 0x%x %d %d" % (stock["table"], len(stock["rows"]), stock["pixels"])
@@ -335,11 +478,16 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None):
         x = recs[r]
         lines.append("rec %d %d %d %d %s" % (i, x["period"], x["frames"], x["lights"], x["file"]))
         lines.append("recmap %d %s" % (i, ",".join(str(int(m)) for m in x["map"])))
+    n_shows = 0
     for s, sids in keep:
         if any(r not in rec_ix for r in recs_of(s)):
             skipped.append(s["name"])
             continue
-        lines.append("show %s %d %s" % (",".join(str(x) for x in sids), 1 if s["loop"] else 0, s["name"]))
+        if s.get("ver"):
+            vers.setdefault((s["slot"], s["ver"]), n_shows)
+        n_shows += 1
+        lines.append("show %s %d %s" % ("0" if s.get("ver") else ",".join(str(x) for x in sids), 1 if s["loop"] else 0,
+                                        s["name"]))
         for lane in LANES:
             for st in s[lane]:
                 if st["fx"] == GAME:
@@ -352,6 +500,10 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None):
                     continue
                 lines.append("%s %s %d %s %s %d %d" % (lane, st["fx"], st["ms"], _hex(st["a"]), _hex(st["b"]),
                                                        st["rate"], st["blend"]))
+    for g, slot in enumerate(sorted({slot for slot, _v in vers})):
+        lines.append("song %d %s" % (g, ",".join(str(x) for x in sids_of[slot])))
+        for ver, m, kind, ident in heard[slot]:
+            lines.append("file %d %d %d %s %s" % (g, vers.get((slot, ver), -1), m, kind, ident))
     return "\n".join(lines) + "\n", skipped
 
 

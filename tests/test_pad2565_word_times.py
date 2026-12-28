@@ -110,7 +110,7 @@ def test_the_runtime_shows_each_word_when_it_is_said(tmp_path, monkeypatch):
     """The machine's own code: the words shown at a moment, the two lines they are on, and whole lines without times."""
     rt = _read(RUNTIME)
     head = [_lift(rt, h) for h in ("static int hexval(int c)", "static void str_copy(char *dst",
-                                   "static uint64_t number(const char **p", "static int key_hex(")]
+                                   "static uint64_t number(const char **p", "static int key_hex(const char *p, unsigned char out[8])\n{")]
     i = rt.index("struct cap_ent { unsigned char key[8];")
     data = rt[i:rt.index("static int cap_cmp(", i)]
     fns = [_lift(rt, h) for h in ("static int cap_cmp(", "static const struct cap_ent *cap_find(",

@@ -1,0 +1,140 @@
+"""PAD-2591: what a saved boot of a boxed game depends on.
+
+Barrels of Fun, Spooky, American Pinball, Pinball Brothers, Dutch Pinball and
+Pedretti games run in a container that criu can freeze (``tools/xbox_emu``).
+``tools/xbox_emu/boxwarm.py`` keeps the first attract screen after a full boot
+and starts from it after an edit, by the rule in :mod:`.warm_start`.  Which of
+a build's files a game has already read is not guessed: the files it opened
+while booting are watched, so one rule serves every maker:
+
+* a picture, sound or video the game has not opened yet is read when it is
+  needed, and a changed one simply takes its place;
+* any other file that differs is a boot;
+* so is any change to the settings and scores the game keeps.
+
+Pure functions and the standard library alone: the rig runs this with its own
+Python, the tests without a rig.
+"""
+
+import re
+
+from .warm_start import FROZEN, LATE
+
+#: maker -> its boxed rigs that can start from a saved boot.  Predator
+#: (Pinball Brothers' ``pb`` rig) is up 3 seconds sooner by booting.
+RIGS = {
+    "ap": ("ap",),
+    "bof": ("bof",),
+    "spooky": ("spooky",),
+    "pb": ("pbio",),
+    "dp": ("dp",),
+    "pedretti": ("pedretti",),
+}
+
+
+def offered(manufacturer):
+    """Can this maker's emulated games start from a saved boot?"""
+    return manufacturer in RIGS     # parity: the makers whose games run in the container
+
+
+# -- files ------------------------------------------------------------------
+_KINDS = {
+    "picture": "png jpg jpeg webp bmp gif tga dds ktx dmd cdmd ctex",
+    "sound": "wav ogg mp3 flac opus sample oggvorbisstr oggstr mp3str",
+    "video": "webm mp4 ogv mkv avi mov m4v mpg mpeg",
+}
+_WHAT = {ext: what for what, exts in _KINDS.items() for ext in exts.split()}
+
+
+def media(path):
+    """"picture", "sound", "video", or "" for a file that is none of them."""
+    return _WHAT.get(path.rsplit(".", 1)[-1].lower(), "") if "." in path else ""
+
+
+def what(path):
+    """What the owner calls the file."""
+    return media(path) or "game file"
+
+
+def kind(path, read, replaceable=True):
+    """LATE for media the game had not opened when its boot was saved, if the
+    rig can put another file in its place; FROZEN for everything else."""
+    return LATE if replaceable and not read and media(path) else FROZEN
+
+
+#: What the prepare scripts keep at the top of a build for themselves, naming
+#: the update it came from; Barrels of Fun's updates carry the check sums of
+#: their own files (``md5``).  All of them differ after every edit.
+_OURS = frozenset(("used", ".used", "src", "src_key", "source", "stamp", "md5", ".complete",
+                   ".pad_id", ".pad_source"))
+
+
+def ours(path):
+    return path in _OURS
+
+
+#: What a game writes among its settings that says nothing about them.
+_NOISE = re.compile(r"(?:^|/)(?:logs?|shader_cache|vulkan|\.cache|\.pulse|cache|tmp)(?:/|$)|\.(?:log|bak|tmp)(?:\.\d+)?$", re.I)
+
+
+#: Counts of games started and coins dropped, in files of their own.  Every
+#: game played moves them, and nothing on the screen depends on them: they are
+#: no reason to boot.  boxload.sh leaves the newest in place (the same words).
+_COUNTERS = re.compile(r"audit[^/]*$", re.I)
+
+
+def noise(path):
+    return bool(_NOISE.search(path) or _COUNTERS.search(path))
+
+
+def same_game(was, now):
+    """Are two sets of file names the same game's?"""
+    was, now = set(was), set(now)
+    return bool(was) and len(was & now) * 2 >= max(len(was), len(now))
+
+
+# -- run options ------------------------------------------------------------
+#: The variables box.sh takes for options of a run.
+OPTION = re.compile(r"^(?:PAD|BOF|SPK|SPP|AP|PB|PBIO|DP|PED|PROC)[A-Z]*_|^PADVM|^PADMODES")
+#: They change the window, the sound or whose run it is, not the game.
+_HARMLESS = re.compile(
+    r"^(?:PAD_(?:SLOT|LABEL|TICKET|VISIBLE|HIDDEN|AUDIO\w*|TITLE|PULSE\w*|BOARD\w*|WARM\w*|SAVES|GAMEKEYS|HOLDER|SESSION|ROOT"
+    r"|RIG_\w+|TEST_\w+)|BOF_KEYS|PROC_KEYS|\w+_KEYS|\w+_DISPLAY)$")
+#: A run made of more than the build: modes being tried, a replay, a clip, a
+#: machine's own settings, or anything from a Windows drive.  It neither uses nor leaves a saved boot.
+_SPECIAL = re.compile(
+    r"^PADMODES|^PADVM|_OVERLAY$|^PAD_MODS|_MODS$|REPLAY|CLIP|_SETTINGS$|_FRESH$|_HOME_DIR$|_MACHINE$|_GAME_DIR$")
+
+
+def options(environ):
+    """``(facts, special)``: the run options that shape a boot, and the name of
+    one that rules a saved boot out (or "")."""
+    out, special = {}, ""
+    for name in sorted(environ):
+        value = environ[name]
+        if not OPTION.search(name) or _HARMLESS.search(name) or not value:
+            continue
+        if _SPECIAL.search(name) or value.startswith("/mnt/") or re.search(r"/box\d+/in/", value):
+            if value != "0":
+                special = special or name
+            continue
+        out[name] = value
+    return out, special
+
+
+# -- presses ----------------------------------------------------------------
+#: rig -> (its log, what a press looks like in it).  The others leave a mark in
+#: the box (``pressed``) when a switch is asked for.
+PRESSES = {
+    "ap": ("rig.log", re.compile(r"\bsw: (?!drain|no switch|reset)\S+")),
+    "bof": ("hw/bofhw.log", re.compile(r"\bSW \d+ -> active \(ctl")),
+    "spooky": ("warden.log", re.compile(r"\bswitch \d+ .* on\b")),
+    "pbio": ("board.log", re.compile(r"\bswitch \d+ .* on\b")),
+}
+
+
+def presses(rig, text):
+    """The switch presses in a piece of the rig's log."""
+    if rig not in PRESSES:
+        return []
+    return [line for line in text.splitlines() if PRESSES[rig][1].search(line)]

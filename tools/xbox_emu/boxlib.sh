@@ -115,6 +115,15 @@ box_hook() {
 # (boxview.py shows it)
 box_fb() { [ -z "${PAD_BOX:-}" ] || { mkdir -p "$1/fbx" && echo "-fbdir $1/fbx"; }; }
 
+# box_godot: what a Godot game needs in a box (boxgodot.c): PACK_PRE goes into
+# LD_PRELOAD, PACK_ENV beside it
+box_godot() {
+    PACK_PRE= PACK_ENV=
+    [ -n "${PAD_BOX:-}" ] || return 0
+    PACK_PRE=$PAD_BOX/pad/tools/xbox_emu/boxgodot.so:
+    [ ! -f "$PAD_BOX/pack.log" ] || PACK_ENV=PADPACK_LOG=$PAD_BOX/pack.log
+}
+
 # box_wanted: is this start to be boxed?  PAD_SAVES=1 asks for it (the Emulate
 # tab's "Allow save states"); it needs criu and root.
 box_wanted() {

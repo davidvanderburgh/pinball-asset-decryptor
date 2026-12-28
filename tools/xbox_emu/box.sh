@@ -100,6 +100,11 @@ if [ "$R_RIG" = pbio ]; then            # Alien, ABBA, Queen: the machine's own 
     done < "$B/layers" > "$BOX/mounts"
 fi
 
+if [ "${PAD_WARM:-0}" = 1 ]; then         # (for the Godot games: boxgodot.c)
+    case "$R_RIG" in bof|spooky) truncate -s 8M "$BOX/pack.log"; chmod 666 "$BOX/pack.log"
+        printf '\1' | dd of="$BOX/pack.log" conv=notrunc status=none ;; esac
+fi
+
 mkfifo -m 666 "$BOX/audio.fifo"
 python3 "$XBOX_TOOLS/boxtool.py" alsa "$BOX/audio.fifo" "$BOX/asound.conf" || exit 1
 # (three SDLs without ALSA write the pipe themselves, at the game's own rate;

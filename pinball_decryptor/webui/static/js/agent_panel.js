@@ -158,8 +158,16 @@ function Pick({ a }) {
   const found = (a.agents || []).filter((x) => x.found), rest = (a.agents || []).filter((x) => !x.found && x.key !== "other");
   const [pick, setPick] = useState(""), [cmd, setCmd] = useState(a.command || "");
   const [looking, setLooking] = useState(false);
-  const look = () => { setLooking(true); call("agentpanel.look").finally(() => setLooking(false)); };
-  useEffect(look, []);
+  const [told, setTold] = useState(null);           // what the last look brought: the names of the agents it found
+  const look = (asked) => {
+    setLooking(true); setTold(null);
+    call("agentpanel.look").then((names) => asked && setTold(names || [])).finally(() => setLooking(false));
+  };
+  const point = () => {
+    setLooking(true); setTold(null);
+    call("agentpanel.point").then((r) => { if (r) { setPick(r.key); setTold(r.names); } }).finally(() => setLooking(false));
+  };
+  useEffect(() => { look(false); }, []);
   const on = pick || (found[0] || {}).key || "";
   const start = () => call("agentpanel.choose", on, cmd);
   const prog = (found.find((x) => x.key === on) || {}).path;
@@ -175,7 +183,12 @@ function Pick({ a }) {
       ${on === "other" ? html`<div class="stack ap-other"><label class="small" for="ap-cmd">The command that starts it. The agent has to support the Agent Client Protocol (ACP).</label>
         <div class="field mono"><input id="ap-cmd" type="text" spellcheck="false" autocomplete="off" placeholder="myagent --acp" value=${cmd} onInput=${(e) => setCmd(e.target.value)} /></div></div>` : null}
       <div class="row wrap"><${Button} kind="primary" disabled=${!on || (on === "other" && !cmd.trim())} onClick=${start}>Start chatting<//>
-        <${Button} kind="ghost" size="sm" disabled=${looking} onClick=${look}>Look again<//></div>
+        <${Button} kind="ghost" size="sm" disabled=${looking} onClick=${() => look(true)}>Look again<//>
+        <${Button} kind="ghost" size="sm" disabled=${looking} title="Is your agent not in the list? Pick the folder it is installed in and PAD looks there." onClick=${point}>Choose its folder…<//></div>
+      <div class="small" role="status">${looking ? html`<${Spinner} />` : !told ? null
+        : told.length ? html`<span>Found:</span> <span class="notr">${told.join(", ")}</span>`
+          : found.length ? "Looked again. Nothing new was found." : "Looked again. No agent was found."}</div>
+      ${a.hint ? html`<${Note} kind="warn">${a.hint}<//>` : null}
       <section class="ap-safe small" aria-label="Your account stays yours">
         <div class="h3"><${Icon} name="lock" /> <span>Your account stays yours</span></div>
         <ul>
@@ -210,7 +223,11 @@ function SignIn({ a }) {
   const again = () => call("agentpanel.retry");
   return html`<${Note} kind="warn">
     <b><span class="notr">${s.label}</span> needs you to sign in</b>
-    ${s.command ? html`<div>Open a terminal, run this command and sign in there. Then press Try again.</div>
+    ${s.app ? html`<div>Open the ChatGPT app and sign in there. Then press Try again.</div>` : null}
+    ${s.command ? html`<div>${s.app && s.powershell ? "If that does not help, open PowerShell, run this command and sign in there. Then press Try again."
+        : s.app ? "If that does not help, open a terminal, run this command and sign in there. Then press Try again."
+        : s.powershell ? "Open PowerShell, run this command and sign in there. Then press Try again."
+          : "Open a terminal, run this command and sign in there. Then press Try again."}</div>
       <div class="row ap-cmd"><code class="notr">${s.command}</code><${IconBtn} icon="copy" label="Copy the command" onClick=${() => copyText(s.command)} /></div>`
       : html`<div>Sign in to it the way its maker describes. Then press Try again.</div>`}
     ${s.said ? html`<div class="small muted notr">${s.said}</div>` : null}

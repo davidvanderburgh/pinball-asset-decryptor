@@ -60,8 +60,8 @@ export function VideoRecordModal({ v }) {
   return html`<${Modal} title=${`Record a clip: ${v.slot}`} icon="video" cls="vr-modal" xwide sticky onClose=${close}
     footer=${html`<span class="grow small muted">${v.stock ? `The original is ${showTime(v.stock)} long. ` : ""}${`A recording can be up to ${Math.round(v.longest / 60)} minutes long.`}</span>
       <${Button} onClick=${close}>Cancel<//>
-      ${taking ? html`<${Button} kind="primary" icon="stop" title=${v.phase === "rec" ? T.stop : T.back} onClick=${() => call("video.record_stop")}>Stop<//>`
-        : html`<${Button} kind="primary" icon=${none ? undefined : "video"} title=${none ? undefined : T.start} busy=${saving} disabled=${v.phase !== "live"}
+      ${taking ? html`<${Button} key="stop" kind="primary" icon="stop" title=${v.phase === "rec" ? T.stop : T.back} onClick=${() => call("video.record_stop")}>Stop<//>`
+        : html`<${Button} key="go" kind="primary" icon=${none ? undefined : "video"} title=${none ? undefined : T.start} busy=${saving} disabled=${v.phase !== "live"}
             onClick=${start}>${none ? (camera ? "No camera found" : "No screen to record") : "Record"}<//>`}`}>
     <div class="vs-body">
       <div class="row vs-line">

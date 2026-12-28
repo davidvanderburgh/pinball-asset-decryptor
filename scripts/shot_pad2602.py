@@ -111,6 +111,10 @@ def main():
             modal.get_by_text("Webcam", exact=True).first.click()
             page.wait_for_selector(".vr-pic img.vr-mirror", timeout=20000)
             time.sleep(1.5)
+            page.goto(url + ("&" if "?" in url else "?") + "motion=1")      # a driven page stands still otherwise
+            page.wait_for_function("window.__padReady === true", timeout=60000)
+            page.wait_for_selector(".vr-box", timeout=20000)
+            time.sleep(1.5)
             box = modal.bounding_box()
             clip = {"x": box["x"], "y": box["y"], "width": box["width"], "height": box["height"]}
             frames, t0 = [], time.time()
@@ -129,6 +133,7 @@ def main():
             shot("recording-in-cutter")
             page.locator(".cc-modal").get_by_role("button", name="Use in this slot").click()
             page.wait_for_selector("text=Recording (part).mp4", timeout=60000)
+            page.get_by_role("button", name="OK", exact=True).click(timeout=10000)
             time.sleep(2)
             shot("recording-in-list")
             from PIL import Image

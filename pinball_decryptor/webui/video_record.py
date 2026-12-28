@@ -33,11 +33,13 @@ class _Session:
         self.heard = None               # time.monotonic() of the microphone's first sound
         self.dir = ""
         self.take = 0
+        self._ending = threading.Lock()  # whoever comes second waits: the film is let go of when this returns
 
     def end_capture(self):
-        cap, self.capture = self.capture, None
-        if cap is not None:
-            cap.stop()
+        with self._ending:
+            cap, self.capture = self.capture, None
+            if cap is not None:
+                cap.stop()
 
     def end_mic(self):
         mic, self.mic = self.mic, None

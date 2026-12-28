@@ -3,6 +3,7 @@ custom mode, and keeping one. Rules, files and keys are ``plugins/mode_boards.py
 this publishes.
 """
 
+import datetime
 import os
 
 from .base import rpc
@@ -16,7 +17,9 @@ class BoardsCard:
 
     def _boards_at(self):
         """``(load, save, modes)`` for where the shown game's boards are kept (its mode folder, else the Stern
-        project), or None when there is neither."""
+        project), or None when there is neither. ``_boards_weekly`` says whether its machines know a challenge of the
+        week (PAD-2604)."""
+        self._boards_weekly = False
         modes = self.window.service('modes')
         try:
             tf = modes._title_feed() if modes is not None else None
@@ -31,6 +34,7 @@ class BoardsCard:
         if not project or not os.path.isdir(project):
             return None
         from ...plugins.stern import mode_boards as SB
+        self._boards_weekly = SB.weekly_here(project)       # parity: PAD-2604, the other runtimes have no weeks yet
         return (lambda: SB.load(project)), (lambda s: SB.save(project, s)), (lambda: SB.modes(project))
 
     def _publish_boards(self, note='', kind=''):
@@ -46,15 +50,29 @@ class BoardsCard:
                 b = MB.load_board(path)
                 own = dict(path=path, title=b['title'], mode=b['mode'], url=b['url'],
                            machines=[m['name'] for m in b['machines']], server=MB.server_command(path),
-                           others=[m['name'] for m in modes if m['rules'] and not m['why']
-                                   and m['rules'] not in b['rules']])
+                           others=MB.other_copies(b, modes))
+                if b.get('weekly'):
+                    turns = b['weekly']['modes']
+                    own.update(weeks=MB.turns(b['weekly'], n=len(turns)), names=[t['mode'] for t in turns])
             except MB.BoardError as e:
                 self._board_path = ''
                 note, kind = note or MB.said(e), kind or 'err'
         self.set(boards=dict(
-            joined=MB.public(at[0](), modes), own=own, note=note, kind=kind, max=MB.BOARDS_MAX, name_max=MB.NAME_MAX,
+            joined=MB.public(at[0](), modes, self._boards_weekly), own=own, weekly=self._weekly_form(modes), note=note, kind=kind, max=MB.BOARDS_MAX, name_max=MB.NAME_MAX,
             modes=[m['name'] for m in modes if m['rules'] and not m['why']],
             left_out=[dict(name=m['name'], why=m['why']) for m in modes if m['why']]))
+
+    def _weekly_form(self, modes):
+        """What the form for a board with a different mode each week needs, or None where the machines know no weeks."""
+        from ...core import weekly as W
+        from ...plugins import mode_boards as MB
+        if not self._boards_weekly:
+            return None
+        rows = [m for m in modes if m['rules'] and not m['why']]
+        return dict(modes=[m['name'] for m in rows if not m['week_why']],
+                    left_out=[dict(name=m['name'], why=m['week_why']) for m in rows if m['week_why']],
+                    min=MB.WEEK_MODES_MIN, max=MB.WEEK_MODES_MAX,
+                    monday=W.monday(W.week_of(datetime.date.today())).isoformat())
 
     def _boards_do(self, work):
         """Run *work* ``(load, save, modes)``: what it returns is said under the card, and so is why it could not."""
@@ -97,8 +115,10 @@ class BoardsCard:
 
         def work(load, save, modes):
             e = MB.read_invite(path)
+            if e.get('weekly') and not self._boards_weekly:
+                raise MB.BoardError(MB.WEEKLY_WHY)
             save(MB.join(load(), e))
-            why = next((b['why'] for b in MB.public(load(), modes()) if b['id'] == e['id']), '')
+            why = next((b['why'] for b in MB.public(load(), modes(), self._boards_weekly) if b['id'] == e['id']), '')
             if why:
                 return 'Joined the %s board, but no scores go to it yet. %s' % (e['title'], why)
             return 'Joined the %s board as %s.' % (e['title'], e['machine'])
@@ -121,6 +141,23 @@ class BoardsCard:
 
         def work(load, save, modes):
             b = MB.new_board(self._board_mode(modes, mode), url)
+            to = path or self._save_as('Save the board file', MB.default_file_name('board', b['title']))
+            if not to:
+                return None
+            MB.save_board(to, b)
+            self._board_path = to
+            return 'Board made. Invite each machine, then run the server.'
+        return self._boards_do(work)
+
+    @rpc
+    def boards_start_week(self, title, names, url, path=None):
+        """Make a board whose modes take turns, a week each, in the order of *names*."""
+        from ...plugins import mode_boards as MB
+
+        def work(load, save, modes):
+            if not self._boards_weekly:
+                raise MB.BoardError(MB.WEEKLY_WHY)
+            b = MB.new_weekly_board(title, [self._board_mode(modes, n) for n in names or ()], url)
             to = path or self._save_as('Save the board file', MB.default_file_name('board', b['title']))
             if not to:
                 return None

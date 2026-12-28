@@ -1719,8 +1719,8 @@ def pages_lines(e, entry_va):
 
 #: PAD-663: a build with no page function of that shape (Teenage Mutant Ninja Turtles: a bespoke page per category,
 #: its title in the scene) still lists HIGHEST SCORES on one page: `mov r0, #1 ; mov r1, rN ; bl <entry lookup>` in
-#: a loop over its rows, each row's title through the entry (+0x18, or its callback +0x10). Repeated with the category's
-#: list cut to its first entry, pointed at the mode's record, that page lists the mode's champion alone.
+#: a loop over its rows, each row's title through the entry (+0x18, or its callback +0x10). The runtime
+#: leaves that page alone (PAD-2604: its headings are fixed) and says so in its log.
 def list_page_lines(e, entry_va):
     """`site challenge_list_page` (the lowest such function; empty when none)."""
     found = _page_fns(e, entry_va, True)

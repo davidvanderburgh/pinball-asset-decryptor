@@ -177,9 +177,9 @@ def test_the_runtime_reads_each_turn_before_the_games_change_and_ends_with_the_g
     assert "coop_awards_begin();" in add
     tick = R._lift(src, "static void coop_tick(void)\n{")
     assert "chg_game_now() != coop_won_game" in tick             # gone from the attract mode when a game starts
-    # the pages: the awards first, then the modes' champions; an award's page needs no scores file
+    # the pages: the week's challenge (PAD-2604), the awards, then the modes' champions; an award's page needs no scores file
     names = R._lift(src, "static int chg_page_names(char names[][40], int cap)")
-    assert "coop_award_names(names, 0, cap)" in names
+    assert names.index("wk_page_names(names, 0, cap)") < names.index("coop_award_names(names, n, cap)")
     for sig in ("static void chg_page_wrap(void)", "static unsigned chg_pages_run(int k, pm_reg a0, pm_reg a1, "
                 "pm_reg a2, pm_reg a3,"):
         body = R._lift(src, sig)

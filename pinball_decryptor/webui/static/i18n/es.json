@@ -17269,7 +17269,6 @@
 "Another agent": "Otro agente",
 "Answered a question PAD asked": "Respondió a una pregunta de PAD",
 "Ask in the agent panel": "Pedir en el panel del agente",
-"Ask, or say what to change": "Pregunta o di qué cambiar",
 "Asked. The show changes here when the agent is done.": "Pedido. El show cambia aquí cuando el agente termine.",
 "Chat with the agent": "Chat con el agente",
 "Chat with your own AI agent here. It can see what is open in PAD and make changes for you while you watch.": "Chatea aquí con tu propio agente de IA. Ve lo que está abierto en PAD y puede hacer cambios por ti mientras miras.",
@@ -17368,5 +17367,8 @@
 "Why did my last build fail?": "¿Por qué ha fallado mi última compilación?",
 "Searched PAD's help for:": "Buscó en la ayuda de PAD:",
 "Searched PAD's help": "Buscó en la ayuda de PAD",
-"Find a sound, video, picture, line of text, setting, action or help": "Busque un sonido, vídeo, imagen, línea de texto, ajuste, acción o ayuda"
+"Find a sound, video, picture, line of text, setting, action or help": "Busque un sonido, vídeo, imagen, línea de texto, ajuste, acción o ayuda",
+"Ask, or paste a picture": "Pregunta o pega una imagen",
+"Pasted picture": "Imagen pegada",
+"Remove this picture": "Quitar esta imagen"
 }

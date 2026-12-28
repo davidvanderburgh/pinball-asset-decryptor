@@ -45,6 +45,10 @@ _OWN = re.compile(r"(?:mcp__%(s)s__|mcp[._]%(s)s[._]|%(s)s(?:__|[/.:]| - ))(pad_
                   r"|(pad_[a-z_]+) \(%(s)s MCP Server\)\Z" % {"s": re.escape(SERVER)})
 
 
+#: pasted pictures reach the drivers as base64 of this kind
+PICTURE = "image/jpeg"
+
+
 def own_tool(name):
     """The PAD tool *name* stands for ("pad_call"), or "" when it is anything else.  Matches the whole name, in the
     ways agents spell a server's tool: a command line that only mentions PAD is not one."""
@@ -262,7 +266,7 @@ class Driver:
     def on_message(self, msg):
         raise NotImplementedError
 
-    def send(self, text):
+    def send(self, text, pics=()):
         raise NotImplementedError
 
     def stop(self):
@@ -355,9 +359,12 @@ class ClaudeDriver(Driver):
         self._live, self._blocks, self._stopping = [], {}, False
         self.child.send({"type": "control_request", "request_id": "init", "request": {"subtype": "initialize"}})
 
-    def send(self, text):
+    def send(self, text, pics=()):
         self._stopping = False
-        self.child.send({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}})
+        content = [{"type": "image", "source": {"type": "base64", "media_type": PICTURE, "data": p}} for p in pics]
+        if text:
+            content.append({"type": "text", "text": text})
+        self.child.send({"type": "user", "message": {"role": "user", "content": content}})
 
     def stop(self):
         self._stopping = True
@@ -537,6 +544,7 @@ class AcpDriver(RpcDriver):
             self.emit("dead", text=_said(err))
             return
         caps = r.get("agentCapabilities") if isinstance(r.get("agentCapabilities"), dict) else {}
+        self._sees = bool((caps.get("promptCapabilities") or {}).get("image"))
         where = self._where = {"cwd": self.cwd, "mcpServers": [{
             "name": SERVER, "command": self.mcp["command"], "args": list(self.mcp["args"]),
             "env": [{"name": k, "value": v} for k, v in (self.mcp.get("env") or {}).items()]}]}
@@ -570,8 +578,14 @@ class AcpDriver(RpcDriver):
         else:
             self.emit("dead", text=_said(err))
 
-    def send(self, text):
-        blocks = [{"type": "text", "text": text}]
+    def send(self, text, pics=()):
+        blocks = [{"type": "image", "mimeType": PICTURE, "data": p} for p in pics if self._sees]
+        if pics and not self._sees:
+            self.emit("item", item={"id": self.new_id("n"), "k": "note",
+                                    "text": "This agent can't take pictures. It got your words only."})
+            text = (text + "\n\n(The user pasted a picture here, but this program can't pass pictures to you.)").strip()
+        if text:
+            blocks.append({"type": "text", "text": text})
         if not self._told and self.prompt:              # the protocol has no place for this but the first message
             blocks.insert(0, {"type": "text", "text": self.prompt})
         self._told, self.busy, self._textid = True, True, None
@@ -701,10 +715,12 @@ class CodexDriver(RpcDriver):
         self.session = str((r.get("thread") or {}).get("id") or self.session)
         self.emit("ready", session=self.session)
 
-    def send(self, text):
+    def send(self, text, pics=()):
         self.busy, self._turn, self._stop_asked = True, "", False
-        self.request("turn/start", {"threadId": self.session, "input": [{"type": "text", "text": text}]},
-                     self._turn_started)
+        given = [{"type": "image", "url": "data:%s;base64,%s" % (PICTURE, p)} for p in pics]
+        if text:
+            given.append({"type": "text", "text": text})
+        self.request("turn/start", {"threadId": self.session, "input": given}, self._turn_started)
 
     def _turn_started(self, r, err):
         if err:

@@ -11,13 +11,15 @@ starts it and speaks its protocol.  PAD keeps no keys.  The page half is ``stati
 * the last chat with each agent is kept there and goes on with the next message.
 """
 
+import base64
+import io
 import json
 import logging
 import os
 import shutil
 import time
 
-from ...core import agent_drivers, config
+from ...core import agent_drivers, config, problem_report
 from .. import agent_link, agent_setup, compat, shellx_common
 from ..rpc import RpcError, rpc
 from .base import TabService
@@ -30,6 +32,11 @@ STOP_WAIT_MS = 8000
 DELTA_MS = 50
 #: rows of a chat that are kept
 KEEP_ITEMS = 600
+#: pictures one message can carry, and how many pasted ones are kept in memory for messages still to come
+MAX_PICTURES = 8
+KEEP_PICTURES = 40
+#: the longest side of the small copy a chat keeps
+SMALL_SIDE = 360
 MAX_MESSAGE = 100000
 
 PROMPT = """\
@@ -67,8 +74,9 @@ class AgentPanel(TabService):
         self._session = ""
         self._ready = False
         self._pending = None                # a message the agent has not had yet
-        self._sent = ""                     # the one it is answering
+        self._sent = None                   # the one it is answering; both are (text, pictures)
         self._queue = []
+        self._pics = {}                     # a pasted picture's id -> (its bytes, the small copy's data: link)
         self._n = 0
         self._dirty = set()
         self._stop_timer = None
@@ -219,11 +227,17 @@ class AgentPanel(TabService):
 
     # -- the chat --------------------------------------------------------------------
     @rpc
-    def send(self, text):
-        """Say *text* to the agent. While it works, the message waits its turn."""
+    def send(self, text, pics=None):
+        """Say *text* to the agent, with the pictures *pics* (ids of ``paste``). While it works, the message waits its
+        turn."""
         text = str(text or "").strip()
-        if not text:
+        pics = [str(p) for p in pics or []]
+        if not text and not pics:
             return False
+        if len(pics) > MAX_PICTURES:
+            raise RpcError("A message can carry %d pictures. Send the others in the next one." % MAX_PICTURES)
+        if any(p not in self._pics for p in pics):
+            raise RpcError("A picture is no longer there. Remove it and paste it again.")
         if len(text) > MAX_MESSAGE:
             raise RpcError("That message is too long. Save it as a file and tell the agent where it is.")
         if not self.get("agent"):
@@ -232,21 +246,47 @@ class AgentPanel(TabService):
             raise RpcError("AI agents are not allowed to control PAD at the moment.")
         if self.get("status") in ("starting", "working", "stopping", "signin"):
             self._n += 1
-            self._queue.append({"id": "w%d-%d" % (self._gen, self._n), "text": text})
+            self._queue.append({"id": "w%d-%d" % (self._gen, self._n), "text": text, "pics": self._small(pics)})
             self.set(queue=list(self._queue))
             return True
-        self._say(text)
+        self._say(text, pics)
         return True
+
+    @rpc(loop=False)
+    def paste(self, data=""):
+        """A picture pasted in the message box: *data* is what the page read off the paste, base64; empty, the
+        clipboard is read here (some webviews hand the page no picture). ``{"id", "src"}`` for the box to show and
+        ``send`` to name, or ``None`` when there is no picture. The picture stays in memory; a chat keeps a small copy."""
+        try:
+            raw = problem_report.decode_pasted(data) if data else problem_report.clipboard_picture()
+            if not raw:
+                return None
+            pic, kind = problem_report.shrink_picture(raw)
+        except ValueError as e:
+            raise RpcError(str(e))
+        from PIL import Image
+        im, buf = Image.open(io.BytesIO(pic)), io.BytesIO()
+        im.thumbnail((SMALL_SIDE, SMALL_SIDE))
+        im.save(buf, "JPEG", quality=75)
+        src = "data:%s;base64,%s" % (kind, base64.b64encode(buf.getvalue()).decode("ascii"))
+        pid = "p" + os.urandom(6).hex()
+        self._pics[pid] = (pic, src)
+        for old in list(self._pics)[:-KEEP_PICTURES]:
+            self._pics.pop(old, None)
+        return {"id": pid, "src": src}
+
+    def _small(self, pics):
+        return [{"id": p, "src": self._pics[p][1]} for p in pics if p in self._pics]
 
     @rpc
     def unsend(self, mid):
-        """Take back a message that still waits; returns its text."""
+        """Take back a message that still waits; returns it."""
         for m in self._queue:
             if m["id"] == mid:
                 self._queue.remove(m)
                 self.set(queue=list(self._queue))
-                return m["text"]
-        return ""
+                return m
+        return None
 
     @rpc
     def stop(self):
@@ -316,20 +356,23 @@ class AgentPanel(TabService):
         """Start the agent again after an error or a sign-in, and give it what it did not get."""
         if self.get("status") not in ("error", "signin"):
             return False
-        text = self._pending or (self._sent if self.get("status") == "signin" else "")
+        message = self._pending or (self._sent if self.get("status") == "signin" else None)
         self._drop_driver()
         self.set(status="idle", error="", signin=None)
-        if text:
-            self._pending = text
+        if message:
+            self._pending = message
             self._start()
         else:
             self._next()
         return True
 
     # -- the agent -------------------------------------------------------------------
-    def _say(self, text):
-        self._add({"k": "user", "text": text, "at": int(time.time())})
-        self._pending = text
+    def _say(self, text, pics=()):
+        row = {"k": "user", "text": text, "at": int(time.time())}
+        if pics:
+            row["pics"] = [p["src"] for p in self._small(pics)]
+        self._add(row)
+        self._pending = (text, [self._pics[p][0] for p in pics if p in self._pics])
         self.set(error="", signin=None)
         if self._driver is not None and self._ready:
             self._hand_over()
@@ -337,11 +380,11 @@ class AgentPanel(TabService):
             self._start()
 
     def _hand_over(self):
-        text, self._pending = self._pending, None
-        self._sent = text
+        self._sent, self._pending = self._pending, None
+        text, pics = self._sent
         self._at = {}                       # an agent may use an id again in another turn
         self.set(status="working", since=int(time.time() * 1000))
-        self._driver.send(text)
+        self._driver.send(text, [base64.b64encode(p).decode("ascii") for p in pics])
 
     def _start(self):
         self._drop_driver()
@@ -449,7 +492,7 @@ class AgentPanel(TabService):
         if self._queue and self.get("status") == "idle":
             m = self._queue.pop(0)
             self.set(queue=list(self._queue))
-            self._say(m["text"])
+            self._say(m["text"], [p["id"] for p in m["pics"]])
 
     def _settle(self):
         """Nothing is running any more: no row may say it is."""
@@ -479,7 +522,7 @@ class AgentPanel(TabService):
 
     def _answered(self):
         """Has the agent said or done anything since the last message?"""
-        return bool(self._items) and self._items[-1]["k"] != "user"
+        return next((r["k"] for r in reversed(self._items) if r["k"] != "note"), "user") != "user"
 
     def _fail(self, text):
         self._drop_driver()
@@ -510,7 +553,7 @@ class AgentPanel(TabService):
         """End the agent's program; the chat stays."""
         self._drop_driver()
         self._settle()
-        self._pending, self._sent = None, ""
+        self._pending = self._sent = None
         if not keep_queue:
             self._queue = []
         self.set(status="idle", queue=list(self._queue), error="", signin=None)

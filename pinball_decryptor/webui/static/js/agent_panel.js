@@ -146,7 +146,7 @@ function Ask({ it }) {
 }
 
 function Row({ it }) {
-  if (it.k === "user") return html`<div class="ap-you notr">${it.text}</div>`;
+  if (it.k === "user") return html`<div class="ap-you notr">${(it.pics || []).length ? html`<div class="ap-pics">${it.pics.map((p, i) => html`<img key=${i} src=${p} alt="Pasted picture" />`)}</div>` : null}${it.text}</div>`;
   if (it.k === "tool") return html`<${Tool} it=${it} />`;
   if (it.k === "ask") return html`<${Ask} it=${it} />`;
   if (it.k === "note") return html`<${Note} kind="warn"><span class="notr">${it.text}</span><//>`;
@@ -236,9 +236,30 @@ function DiscordDialog({ close }) {
 }
 registerDialog("agent_discord", DiscordDialog);
 
-let draft = "";                        // kept while the panel is closed
+let draft = "", draftPics = [];        // kept while the panel is closed
 function Compose({ a, access }) {
   const [text, setText] = useState(draft), box = useRef(null);
+  const [pics, setPics] = useState(draftPics), [reading, setReading] = useState(0);
+  const hold = (change) => { draftPics = change(draftPics); setPics(draftPics); };
+  const take = async (data) => {
+    setReading((n) => n + 1);
+    const p = await call("agentpanel.paste", data);         // a toast says why when it is no picture
+    setReading((n) => n - 1);
+    if (p) hold((all) => [...all, p]);
+  };
+  const onPaste = (e) => {
+    const cd = e.clipboardData;
+    if (!cd || cd.getData("text/plain")) return;             // words go in as words, also when a picture of them comes along
+    const files = Array.from(cd.items || []).filter((it) => it.kind === "file" && /^image\//.test(it.type || ""))
+      .map((it) => it.getAsFile()).filter(Boolean);
+    if (!files.length) { take(""); return; }                 // some webviews hide the picture: PAD looks itself
+    e.preventDefault();
+    for (const f of files) {
+      const rd = new FileReader();
+      rd.onload = () => take(String(rd.result || ""));
+      rd.readAsDataURL(f);
+    }
+  };
   const busy = ["starting", "working", "stopping"].includes(a.status);
   const keep = (t) => { draft = t; setText(t); };
   useLayoutEffect(() => {
@@ -248,19 +269,22 @@ function Compose({ a, access }) {
   useEffect(() => { if (box.current) box.current.focus({ preventScroll: true }); }, []);
   const send = async () => {
     const t = text.trim();
-    if (!t || !access) return;
-    keep("");
-    if (!await call("agentpanel.send", t)) keep(t);          // not taken (a toast says why)
+    const mine = pics;
+    if (!t && !mine.length || !access || reading) return;
+    keep(""); hold(() => []);
+    if (!await call("agentpanel.send", t, mine.map((p) => p.id))) { keep(t); hold((all) => [...mine, ...all]); }   // not taken (a toast says why)
   };
-  const back = async (m) => { const t = await call("agentpanel.unsend", m.id); if (t) keep(text ? text + "\n" + t : t); if (box.current) box.current.focus(); };
+  const back = async (m) => { const was = await call("agentpanel.unsend", m.id); if (was) { if (was.text) keep(text ? text + "\n" + was.text : was.text); hold((all) => [...all, ...was.pics]); } if (box.current) box.current.focus(); };
   return html`<div class="ap-compose">
-    ${(a.queue || []).map((m) => html`<div class="ap-wait" key=${m.id}><span class="small muted">Next:</span><span class="ap-wait-t notr">${m.text}</span>
+    ${(a.queue || []).map((m) => html`<div class="ap-wait" key=${m.id}><span class="small muted">Next:</span>${(m.pics || []).map((p) => html`<img class="ap-wait-pic" key=${p.id} src=${p.src} alt="Pasted picture" />`)}<span class="ap-wait-t notr">${m.text}</span>
       <${IconBtn} icon="edit" label="Take this message back and change it" onClick=${() => back(m)} /></div>`)}
+    ${pics.length || reading ? html`<div class="ap-pics">${pics.map((p) => html`<span class="ap-pic" key=${p.id}><img src=${p.src} alt="Pasted picture" />
+      <${IconBtn} icon="x" label="Remove this picture" onClick=${() => hold((all) => all.filter((x) => x.id !== p.id))} /></span>`)}${reading ? html`<${Spinner} />` : null}</div>` : null}
     <div class="ap-box"><textarea ref=${box} rows="1" aria-label="Message to the agent" value=${text} disabled=${!access}
-        placeholder=${busy ? "Write the next message" : "Ask, or say what to change"} onInput=${(e) => keep(e.target.value)}
+        placeholder=${busy ? "Write the next message" : "Ask, or paste a picture"} onPaste=${onPaste} onInput=${(e) => keep(e.target.value)}
         onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }}></textarea>
       ${busy ? html`<${IconBtn} icon="stop" cls="ap-stop" label="Stop the agent" disabled=${a.status === "stopping"} onClick=${() => call("agentpanel.stop")} />` : null}
-      <${IconBtn} icon="right" cls="ap-send" label="Send" disabled=${!text.trim() || !access} onClick=${send} /></div>
+      <${IconBtn} icon="right" cls="ap-send" label="Send" disabled=${!text.trim() && !pics.length || !access || reading > 0} onClick=${send} /></div>
   </div>`;
 }
 

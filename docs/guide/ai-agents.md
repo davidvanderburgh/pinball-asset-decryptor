@@ -66,6 +66,10 @@ and write to it. Don't want it? **Hide the robot button** takes it away, and
 3. Write what you want. Enter sends, Shift+Enter starts a new line. A message
    you send while the agent works waits its turn. The square button stops the
    agent.
+4. Got a screenshot or a photo? Copy it and paste it in the message box
+   (Ctrl+V, or Cmd+V on a Mac). It shows above the box until you send it, up
+   to 8 to a message. An agent that can't take pictures gets your words only,
+   and the chat says so.
 
 The robot button in the top bar opens and closes the panel. The agent goes on
 while it is closed, and a dot on the button means it is waiting for an answer.
@@ -98,8 +102,8 @@ whose prices and terms apply.
   agent is not signed in, the panel shows the command to run in a terminal.
 - **It is your own copy that runs.** The panel shows the full path of the
   program it starts.
-- **What the agent is told goes to its maker.** That is what you write and what
-  the agent looks up in the app.
+- **What the agent is told goes to its maker.** That is what you write, the
+  pictures you paste and what the agent looks up in the app.
 - **The app's tools hide what is private.** An agent sees "(hidden from
   agents)" in place of the smart plug password, the Home Assistant token, the
   phone page's link, the phone alerts' topic and the online co-op key. A saved

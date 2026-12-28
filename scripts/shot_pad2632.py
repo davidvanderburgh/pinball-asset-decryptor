@@ -3,10 +3,12 @@
     python scripts/shot_pad2632.py <repo> <out_dir> after        (a real, signed-in Claude Code answers)
     python scripts/shot_pad2632.py <repo> <out_dir> after-more   (signed out, and a narrow window)
     python scripts/shot_pad2632.py <repo> <out_dir> after-help   (the help search, Ask why, Take this to Discord)
+    python scripts/shot_pad2632.py <repo> <out_dir> after-paste  (a pasted screenshot, answered by a real Claude Code)
     python scripts/shot_pad2632.py <repo> <out_dir> after-lights (a light show from its dialog; needs PAD2625_CARD)
 Serves <repo> on a scratch project of a few sounds borrowed from PAD2632_SOURCE (copied, never written).
 Needs Playwright (the user site-packages one), the installed Edge, and ffmpeg for the GIF.
 """
+import base64
 import json
 import os
 import shutil
@@ -363,7 +365,39 @@ def stop(proc):
         proc.kill()
 
 
-PHASES = {"after": after, "after-more": after_more, "after-lights": after_lights, "after-help": after_help, "before-help": before_help}
+PASTE = """async (url) => {
+  const blob = await (await fetch(url)).blob(), dt = new DataTransfer();
+  dt.items.add(new File([blob], "image.png", { type: "image/png" }));
+  document.querySelector(".ap-box textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+}"""
+
+
+def after_paste(p, repo, out, scratch, project):
+    """A screenshot pasted in the chat, and what a real Claude Code says about it. The page is handed the picture as a
+    paste would hand it, so that nobody's clipboard is touched."""
+    proc, url = serve(repo, scratch, project)
+    try:
+        browser, page = open_page(p, url)
+        shot = "data:image/png;base64," + base64.b64encode(page.screenshot()).decode()
+        page.evaluate("import('/static/js/core/rpc.js').then(async (m) => { for (const c of [['agentpanel.show', true], ['agentpanel.choose', 'claude_code'], ['agentpanel.let_in']]) await m.call(...c); })")
+        page.locator(".ap-box textarea:enabled").wait_for(timeout=15000)
+        page.evaluate(PASTE, shot)
+        page.locator(".ap-pic img").wait_for(timeout=10000)
+        page.locator(".ap-box textarea").fill("Which program is this a screenshot of, and which game is open in it?")
+        time.sleep(.5)
+        page.screenshot(path=os.path.join(out, "after_picture-pasted.png"))
+        page.keyboard.press("Enter")
+        time.sleep(1)
+        settle(page)
+        time.sleep(.5)
+        page.screenshot(path=os.path.join(out, "after_picture-answered.png"))
+        print(json.dumps([{k: str(v)[:400] for k, v in i.items() if k in ("k", "text", "tool")} for i in panel(page)["items"]]), page.errors)
+        browser.close()
+    finally:
+        stop(proc)
+
+
+PHASES = {"after-paste": after_paste, "after": after, "after-more": after_more, "after-lights": after_lights, "after-help": after_help, "before-help": before_help}
 
 
 def main():

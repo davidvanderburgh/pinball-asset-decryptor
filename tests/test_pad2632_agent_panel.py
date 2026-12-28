@@ -1,6 +1,8 @@
 """The agent panel (PAD-2632): PAD starts the user's own AI agent, talks to it in its protocol, and shows the chat.
 
 A stand-in agent (FAKE) speaks the three protocols; what it does is chosen by the message it gets."""
+import base64
+import io
 import json
 import os
 import subprocess
@@ -83,9 +85,11 @@ def done(stopped=False):
     else:
         rpc(id=prompt_id, result={"stopReason": "cancelled" if stopped else "end_turn"})
 
-def told(text):
+def told(blocks):
     global wait
+    text = blocks[-1].get("text", "")
     put("heard", text)
+    if len(blocks) > 1 or not text: put("blocks", blocks)
     if KIND == "claude":
         out({"type": "system", "subtype": "init", "session_id": SES})
     if text == "hello":
@@ -135,9 +139,9 @@ for line in sys.stdin:
         elif flag("signed-out"):
             signed_out()
         else:
-            told(m["message"]["content"][-1]["text"])
+            told(m["message"]["content"][-1:] if not flag("pics") else m["message"]["content"])
     elif meth == "initialize":
-        rpc(id=rid, result={"protocolVersion": 1, "agentCapabilities": {"loadSession": True}})
+        rpc(id=rid, result={"protocolVersion": 1, "agentCapabilities": {"loadSession": True, "promptCapabilities": {"image": not flag("blind")}}})
     elif meth == "account/read":
         signed_out(rid) if flag("signed-out") else rpc(id=rid, result={"requiresOpenaiAuth": True, "account": {"type": "chatgpt"}})
     elif meth in ("session/new", "thread/start"):
@@ -151,9 +155,9 @@ for line in sys.stdin:
             if KIND == "acp": update(sessionUpdate="agent_message_chunk", content={"type": "text", "text": "old words"})
             rpc(id=rid, result={"thread": {"id": SES}})
     elif meth == "session/prompt":
-        prompt_id = rid; told(p["prompt"][-1]["text"])
+        prompt_id = rid; told(p["prompt"][-1:] if not flag("pics") else p["prompt"])
     elif meth == "turn/start":
-        rpc(id=rid, result={"turn": {"id": "T"}}); told(p["input"][-1]["text"])
+        rpc(id=rid, result={"turn": {"id": "T"}}); told(p["input"][-1:] if not flag("pics") else p["input"])
     elif meth in ("session/cancel", "turn/interrupt"):
         if meth == "turn/interrupt": rpc(id=rid, result={})
         if wait != "hang hard": wait = None; done(True)
@@ -307,7 +311,7 @@ def test_stop_then_what_waited_goes_on(panel, fake):
     panel.say("not this")
     q = panel.s["queue"]
     assert [m["text"] for m in q] == ["next", "not this"]
-    assert panel.w.call("agentpanel.unsend", q[1]["id"]) == "not this"
+    assert panel.w.call("agentpanel.unsend", q[1]["id"])["text"] == "not this"
     assert panel.w.call("agentpanel.stop") is True
     until(lambda: panel.texts()[-1] == "You said next", "the waiting message")
     s = panel.wait("idle")
@@ -538,3 +542,90 @@ def test_the_link_is_for_this_user_only(tmp_path):
     from types import SimpleNamespace
     path = agent_link.write_link(SimpleNamespace(token="t"), 1, path=str(tmp_path / "link.json"))
     assert os.stat(path).st_mode & 0o077 == 0
+
+
+# -- pasted pictures ----------------------------------------------------------------------
+def picture(size=(900, 300), colour="red"):
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", size, colour).save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def opened(data):
+    from PIL import Image
+    return Image.open(io.BytesIO(base64.b64decode(data.split(",")[-1])))
+
+
+def handed(blocks):
+    """The pictures in a message, whichever protocol wrote it."""
+    out = []
+    for b in blocks:
+        if b["type"] == "image":
+            src = b.get("source") or {}
+            assert (src.get("media_type") or b.get("mimeType") or b["url"][5:15]) == "image/jpeg"
+            out.append(opened(src.get("data") or b.get("data") or b["url"]))
+    return out
+
+
+def test_a_pasted_picture_reaches_the_agent(panel, fake):
+    fake.flag("pics")
+    a = panel.w.call("agentpanel.paste", picture())
+    b = panel.w.call("agentpanel.paste", picture((50, 80), "blue"))
+    assert max(opened(a["src"]).size) == 360            # the box shows a small copy
+    assert panel.w.call("agentpanel.send", "what is this", [a["id"], b["id"]])
+    s = panel.wait("idle")
+    got = handed(fake.read("blocks")[0])
+    assert [i.size for i in got] == [(900, 300), (50, 80)]      # the agent gets the whole one
+    assert got[0].getpixel((5, 5))[0] > 200
+    row = next(i for i in s["items"] if i["k"] == "user")
+    assert row["pics"] == [a["src"], b["src"]] and row["text"] == "what is this"
+    kept = json.load(open(panel.w.window.service("agentpanel")._file(), encoding="utf-8"))
+    assert next(i for i in kept["items"] if i["k"] == "user")["pics"] == row["pics"]
+
+
+def test_a_picture_without_words(panel, fake):
+    fake.flag("pics")
+    a = panel.w.call("agentpanel.paste", picture())
+    assert panel.w.call("agentpanel.send", "", [a["id"]])
+    panel.wait("idle")
+    blocks = fake.read("blocks")[0]
+    assert len(handed(blocks)) == 1
+    assert all(b["text"] for b in blocks if b["type"] == "text")       # an empty text block is refused by some
+
+
+def test_a_waiting_message_keeps_its_picture(panel, fake):
+    fake.flag("pics")
+    a = panel.w.call("agentpanel.paste", picture())
+    panel.say("hang")
+    until(lambda: panel.texts() == ["Thinking"], "words")
+    panel.w.call("agentpanel.send", "first", [a["id"]])
+    panel.w.call("agentpanel.send", "second", [a["id"]])
+    back = panel.w.call("agentpanel.unsend", panel.s["queue"][1]["id"])
+    assert back["text"] == "second" and back["pics"] == [a]
+    panel.w.call("agentpanel.stop")
+    until(lambda: "You said first" in panel.texts(), "the waiting message")
+    assert len(handed(fake.read("blocks")[-1])) == 1
+
+
+def test_an_agent_that_takes_no_pictures_is_told(panel, fake):
+    if panel.kind != "acp":
+        pytest.skip("only this protocol lets an agent say so")
+    fake.flag("pics")
+    fake.flag("blind")
+    a = panel.w.call("agentpanel.paste", picture())
+    panel.w.call("agentpanel.send", "look", [a["id"]])
+    panel.wait("idle")
+    assert not handed(fake.read("blocks")[0]) and "can't pass pictures" in fake.read("heard")[0]
+    assert "can't take pictures" in panel.texts("note")[0]
+
+
+def test_what_is_not_a_picture_is_refused(panel, monkeypatch):
+    from pinball_decryptor.core import problem_report
+    with pytest.raises(Exception, match="not a picture"):
+        panel.w.call("agentpanel.paste", base64.b64encode(b"some words").decode())
+    monkeypatch.setattr(problem_report, "clipboard_picture", lambda: None)
+    assert panel.w.call("agentpanel.paste", "") is None
+    with pytest.raises(Exception, match="no longer there"):
+        panel.w.call("agentpanel.send", "look", ["p-gone"])
+    assert panel.s["items"] == [] and panel.s["status"] == "idle"

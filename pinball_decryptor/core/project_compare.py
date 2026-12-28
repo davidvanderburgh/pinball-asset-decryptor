@@ -591,6 +591,27 @@ class _Meter:
         return out
 
 
+#: Simon (2026-12-28): the ticks of a picture picked on the Images tab, by that tab's own words
+PICTURE_TICKS = (("image_keep_size", "Imported size"), ("image_place_own", "Placed full size"), ("image_sharpen", "Sharpen with AI"))
+
+
+def picture_ticks(sa, a, sb, b):
+    """``[(tick, on in (A), on in (B))]`` of what a picture picked in both projects is ticked for in one alone, where it
+    changes what a Write does."""
+    sides = ((sa, a), (sb, b))
+    if any(s.as_extracted or (s.picks.get(r) or {}).get("stock") or not (s.picks.get(r) or {}).get("path") for s, r in sides) \
+            or _font_of(a):
+        return []
+    from . import staged_changes
+    got = []
+    for s, rel in sides:
+        data = staged_changes.peek(str(s.folder)) or {}
+        keep, placed, sharp = (s.layout.key(rel) in (data.get(k) or ()) for k, _n in PICTURE_TICKS)
+        keep = keep and s.size(rel) != s.place_size(rel)
+        got.append((keep, keep and placed, sharp and not keep and s.size(rel) != s.place_size(rel)))
+    return [(name, x, y) for (_k, name), x, y in zip(PICTURE_TICKS, *got) if x != y]
+
+
 def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None, only=None):
     """``{"rows": [...], "same": n, "unread": n}``.  A row is ``{"id", "a", "b", "name", "what",
     "who", "far", "size_a", "size_b", "scenes"}`` (*a* / *b* None: only in the other), a font's
@@ -606,6 +627,7 @@ def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None, 
     jobs = [(a, b) for a, bs in pairs.items() if a not in sheets_a for b in bs if only is None or b in only]
     got = dict(zip(jobs, meter.map(lambda j: _apart(sa, j[0], sb, j[1]), jobs, "Comparing pictures")))
     off = {j: r for j, r in got.items() if r and r[0]}
+    ticks = {j: t for j, r in got.items() if r and not r[0] for t in [picture_ticks(sa, j[0], sb, j[1])] if t}
 
     (ref_a, exact_a), (ref_b, exact_b) = _refs(ref_a, ref_b)
 
@@ -631,6 +653,9 @@ def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None, 
         rows.append({"a": a, "b": b, "name": os.path.basename(a), "what": how, "who": who,
                      "far": far, "size_a": sa.size(a), "size_b": sb.size(b),
                      "scenes": [label_of(c) for c in used.get(a, ())]})
+    for (a, b), t in ticks.items():                      # the same picture, which a Write treats otherwise
+        rows.append({"a": a, "b": b, "name": os.path.basename(a), "what": "ticks", "who": "both", "far": 0.0, "ticks": t,
+                     "size_a": sa.size(a), "size_b": sb.size(b), "scenes": [label_of(c) for c in used.get(a, ())]})
     for (fa, fb), ls in fonts.items():
         whos = {x[3] for x in ls}
         rows.append({"a": ls[0][0], "b": ls[0][1], "name": _font_name(fa), "what": "font",
@@ -652,12 +677,12 @@ def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None, 
                          "size_a": side.size(rel) if key == "a" else None,
                          "size_b": side.size(rel) if key == "b" else None,
                          "scenes": [label_of(c) for c in by.get(rel, ())]})
-    order = {"picture": 0, "colors": 1, "only_a": 2, "only_b": 3, "font": 4}
+    order = {"picture": 0, "colors": 1, "ticks": 2, "only_a": 3, "only_b": 4, "font": 5}
     # what shows most on the screen first: how far apart, times how big
     rows.sort(key=lambda r: (order[r["what"]], -r["far"] * math.prod(r["size_a"] or (1, 1)), r["name"]))
     for i, r in enumerate(rows):
         r["id"] = "p%d" % i
-    return {"rows": rows, "same": sum(1 for r in got.values() if r and not r[0]),
+    return {"rows": rows, "same": sum(1 for r in got.values() if r and not r[0]) - len(ticks),
             "unread": sum(1 for r in got.values() if r is None)}
 
 
@@ -1430,6 +1455,8 @@ def what_words(row):
     if row["what"] == "font":
         n = len(row["letters"])
         return "%d letter%s" % (n, "" if n == 1 else "s")
+    if row["what"] == "ticks":
+        return ". ".join("%s: %s in A, %s in B" % (name, "on" if x else "off", "on" if y else "off") for name, x, y in row["ticks"])
     words = WHAT[row["what"]]
     if row["size_a"] and row["size_b"] and row["size_a"] != row["size_b"]:
         words += ", other size"

@@ -1198,7 +1198,8 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 - **Every maker:** pictures, text, videos, sounds, music modes, service menu, options and packs.
 - **Stern Spike 2 and Spike 3 only:** scenes and themes.
 - **Stern only:** modes. On other makers PAD keeps one set of modes for the game, so every project of it has the same ones.
-- **Options, layouts and modes:** one that is merged takes the place of the one in (A). The two are not mixed. Server addresses and passwords are never compared or copied.
+- **Options, layouts and modes:** one that is merged takes the place of the one in (A). The two are not mixed. Server addresses, passwords and PINs are never compared or copied.
+- **Ticks:** a picture, video or sound that is the same in both projects is still listed when its own ticks differ, such as Loop or Keep original size. A tick for every video or sound is listed but not merged. Change it on its tab.
 - **Videos and sounds:** a merge copies them into the folder **Merged files** in (A) and picks them on its tabs.
 - **Reference:** add an untouched extract of the original game to see who made each change.
 - **Merge into (A):** brings the ticked rows in as ordinary edits and lists what it could not match. The merged rows leave the list and move into project A.

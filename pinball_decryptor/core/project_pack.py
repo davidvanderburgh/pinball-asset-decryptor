@@ -36,7 +36,7 @@ FILES = "Pack files"
 SIDE_CAR = ".staged_changes.json"
 
 #: the project settings that say how a picture, a line or a theme looks
-LOOKS = ("image", "image_keep_size", "image_place_own", "image_color_slots", "image_color_profiles",
+LOOKS = ("image", "image_keep_size", "image_place_own", "image_sharpen", "image_color_slots", "image_color_profiles",
          "color_all_images", "asset_color_profile", "image_color_unlocked", "text_color_slots", "text_color_profiles",
          "text_color_unlocked", "color_locked_switches", "scene_variants", "video_color_slots", "video_color_profiles")
 #: the first letter of a row's id, by what it is a row of

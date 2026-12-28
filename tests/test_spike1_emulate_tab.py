@@ -347,7 +347,7 @@ def test_dead_keeper_is_named_not_masked():
 
 # ------------------------------------------------------------ app speaker --
 # item 87 follow-up (no-sound report): the APP owns the Windows player; the
-# rig's WSL side runs only fifo + relay (PAD_AUDIO_SINK=relay), because a
+# rig's WSL side runs only fifo + relay (PAD_AUDIO_SINK=app), because a
 # Windows exec from WSL rides an interop socket that dies with start.sh's
 # wsl.exe - the probe hung forever and a fresh app + fresh Start was silent.
 

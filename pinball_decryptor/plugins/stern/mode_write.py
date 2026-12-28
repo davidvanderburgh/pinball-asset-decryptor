@@ -1689,9 +1689,18 @@ def cabs_into(result, scratch, shows, sids_of, only, log=None, game_elf=None):
             if log:
                 log("Expression lights: the game's own shows could not be read (%s)." % e, "warning")
     recs = _cab_recs(result, scratch, shows, added, log)          # PAD-1516
-    text, skipped = CS.cfg_text(shows, sids_of, only, stock=stock, recs=recs)
+    sounds = ""                                         # PAD-2637: the added songs, as this card plays them
+    if getattr(result, "sounds_file", "") and any(s.get("ver") for s in shows):
+        with open(result.sounds_file, encoding="utf-8") as f:
+            sounds = f.read()
+    text, skipped = CS.cfg_text(shows, sids_of, only, stock=stock, recs=recs, sounds=sounds,
+                                files=CS.song_files(getattr(result, "project", "") or ""))
+    added_songs = {s["name"] for s in shows if s.get("ver")}
     for name in skipped:
-        if log:
+        if log and name in added_songs:
+            log("Expression lights: the show \"%s\" is left out: it has no steps, or the song you added for it is not "
+                "on this card. The song's own show plays, if it has one." % name, "warning")
+        elif log:
             log("Expression lights: the show \"%s\" is left out: it has no song this game plays, no steps, or a "
                 "step of the game's own show this card's program does not have." % name, "warning")
     if len(skipped) == len(shows):

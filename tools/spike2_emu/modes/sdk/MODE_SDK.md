@@ -8258,8 +8258,22 @@ the inserts (from index 256, up to 160): `pm_lamp_count` and every insert call s
     blades game <ms> <request> <set> <from> <blend>   a step that plays the game's own show of that song request
                                                (set 0 ORIGINAL, 1 REMIX) from <from> ms into it
 
-Up to 32 shows, 128 steps a lane, 8 sound ids a show. A lane with no steps leaves its lights to the game, one whose
+    song <g> <sid>[,<sid>...]                  PAD-2637: song g, one that plays files of the owner's too
+    file <g> <show|-1> <mode> key <16 hex>     a recording song g plays (in music mode <mode>, 0 any), by its record's
+                                               key, and the show (from 0) that plays with it; -1 = the song's own show
+    file <g> <show|-1> <mode> sid <id>         the same for a file in a sound bank, by its sound id
+
+Up to 128 shows (32 before PAD-2637), 128 steps a lane, 8 sound ids a show. A lane with no steps leaves its lights to the game, one whose
 steps ran out holds them dark.
+
+**A show for each added song (PAD-2637).** A song can play several files of the owner's: a music mode's, and the ones
+it plays in turn or at random. They all start from the song's own requests, so the request alone does not say which one
+plays. The runtime hears it where the choice is made: the record key the lookup takes after every swap, or the bank
+sound id put into the request's list. `song` / `file` lines map those to shows, and the Write makes them off the same
+`sounds.cfg` the card carries. A show only an added song uses is written `show 0 ...`, so no request starts it by
+itself. A file with no show of its own plays the song's own show. A looped song that moves on to its next file
+changes show with it. No name within 300 ms of the request: the show it had last time. A card with no such show has no
+`song` / `file` lines and its file is what it was before.
 
 **In step with the song, not a clock.** A show's time is where its song IS: the played-sample count of the voice of
 the channel playing its request (voice `+12`, `+24` on Spike 3, `value sound_voice_played`, 44,100 a second; the channel and voice layout

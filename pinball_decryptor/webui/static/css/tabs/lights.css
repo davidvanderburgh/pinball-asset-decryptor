@@ -11,7 +11,8 @@
 .xl-li { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 10px; border-radius: 8px;
   text-align: left; min-width: 0; flex-shrink: 0; }
 .xl-list .list.xl-stock { max-height: 260px; }      /* PAD-1063: the game's own, scrolled in their own box */
-.xl-li-name { font-weight: 600; max-width: 100%; }
+.xl-li-name { font-weight: 600; }
+.xl-li > .ellip { max-width: 100%; }
 .xl-li.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .xl-list-acts { margin-top: 10px; gap: 6px; flex-wrap: wrap; }
 

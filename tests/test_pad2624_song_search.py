@@ -14,7 +14,7 @@ def _read(*parts):
 def test_the_song_lists_have_a_search_box():
     src = _read("js", "tabs", "lights.js")
     picks = re.findall(r"<\$\{SearchSelect\}(.*?)onChange=", src, re.S)
-    for value in ("show.slot", "st.req", "st.rec"):
+    for value in ("songId(show)", "st.req", "st.rec"):
         assert any(value in p for p in picks), value
     assert "export function SearchSelect(" in _read("js", "core", "ui.js")
 

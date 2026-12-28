@@ -619,7 +619,23 @@ def cab_sids(reader, game_dir, game_raw, shows, log=None):
         return {}
     if named:
         plays = {sid: p for sid, p in plays.items() if sid in named}
-    return {slot: CS.sids_for_slot(plays, slot) for slot in slots}
+    keys = {}                                           # PAD-2637: each song's own record key, for its added files
+    try:
+        from . import spike3_write as W
+        views = {}
+        for slot in slots:
+            nn, rec = SMo.bank_of_key(slot) or (None, slot)
+            if nn not in views:
+                cont = img if nn is None else node("image-sc%02d.bin" % nn)
+                views[nn] = {r["idx"]: r["findkey"] for r in W.record_keys(W.read_container(reader, cont)[1].records)} \
+                    if cont is not None else {}
+            if rec in views[nn]:
+                keys[slot] = {views[nn][rec]}
+    except Exception as e:                              # noqa: BLE001 - those shows are left out; said by the plan
+        if log:
+            log("Expression lights: the songs' records could not be read (%s): a song you added plays its original's "
+                "show." % e, "warning")
+    return CS.SongIds({slot: CS.sids_for_slot(plays, slot) for slot in slots}, keys)
 
 
 def attract_wanted(project, real_card=True):

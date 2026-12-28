@@ -33,6 +33,8 @@ import zlib
 from .stern import cab_shows as CS
 
 FILE = "lights.show"
+#: the most shows a maker's player reads (tools/jjp_emu/lightshow.h LS_SHOWS); a Stern card takes more
+SHOWS_MAX = 32
 #: the most lights a title's shows paint (Elton John: 920)
 LIGHTS_MAX = 1024
 #: a row needs at least this many lamps to be a strip of cabinet lights (the single spots and flashers are not)
@@ -240,7 +242,7 @@ def text(lights, shows):
            "tab writes this file; the title's mode runtime reads it)"]
     for l in lights[:LIGHTS_MAX]:
         out.append("light %d %d %d %s" % (l["lane"], l["side"], l["u"], l["name"]))
-    for s in shows[:CS.SHOWS_MAX]:
+    for s in shows[:SHOWS_MAX]:
         out.append("show %d %s" % (1 if s.get("loop") else 0, s["name"]))
         if s.get("song"):
             out.append("song %s" % s["song"])

@@ -42,7 +42,7 @@ const TIP = {
   recFrom: "Where in the recording the step starts.",
   del: "Take this show out of the project.",
   name: "The show's name, for you (the log names it too).",
-  song: "The song this show plays with: the game starts the show whenever it plays this sound, from the song's start. A song you replaced plays here as you replaced it.",
+  song: "The song this show plays with: the game starts the show whenever it plays this sound, from the song's start. A song you replaced plays here as you replaced it. Songs you added in the Audio tab, for a music mode or to play in turn, are listed under the song they join, and each can have a show of its own. One without its own plays the original song's show.",
   loop: "When its steps are over before the song is, start them again. Off: the game's own lights come back after the last step.",
   play: "Play the show with its song, as the machine will.",
   stop: "Stop, back to the start.",
@@ -101,8 +101,11 @@ const secs = (ms) => {
 };
 const hexOf = (c) => "#" + (c >>> 0).toString(16).padStart(6, "0");
 const laneLen = (steps) => (steps || []).reduce((a, s) => a + (Number(s.ms) || 0), 0);
+// PAD-2637: a song's id in the list: its slot, and which added file of it ("3|m2t3")
+const songId = (x) => !x || x.slot == null ? "" : x.ver ? `${x.slot}|${x.ver}` : String(x.slot);
+const songOf = (s, x) => (songId(x) && (s.songs || []).find((y) => songId(y) === songId(x))) || null;
 const stockName = (s, x) => {
-  const g = x && (s.songs || []).find((y) => y.slot === x.slot);
+  const g = x && songOf(s, { slot: x.slot });
   if (g) return g.name;
   return !x ? "?" : x.slot != null ? `idx${String(x.slot).padStart(4, "0")}` : `Song ${x.req}`;   // the Audio tab's name
 };
@@ -493,8 +496,8 @@ export default function LightsTab() {
     if (draft && draft.si === si) await call("lights.save_show", si, draft.show);
     setDraft(null); setSel(null); clock.pause(); setAiOpen(true);
   };
-  const song = show && (s.songs || []).find((x) => x.slot === show.slot);
-  useEffect(() => { if (song) call("lights.song_peaks", song.slot); }, [song && song.slot, song && song.path]);
+  const song = show && songOf(s, show);
+  useEffect(() => { if (song) call("lights.song_peaks", songId(song)); }, [songId(song), song && song.path]);
   const songMs = song ? Math.round(song.seconds * 1000) : 0;
   const total = Math.max(1000, songMs, show ? Math.max(laneLen(show.blades), laneLen(show.speakers)) : 0);
   const src = song ? mediaUrl(song.path) : "";
@@ -551,7 +554,7 @@ export default function LightsTab() {
     call("lights.other_shows").catch(() => []).then((others) => openMenu(at, [
       ...(s.presets || []).map((p) => ({
         label: p.key === "blank" ? "Blank" : `From “${p.label}”`,
-        onClick: () => call("lights.new_show", p.key, show ? show.slot : null).then((i) => { if (i >= 0) setPick(i); }) })),
+        onClick: () => call("lights.new_show", p.key, show ? songId(show) || null : null).then((i) => { if (i >= 0) setPick(i); }) })),
       ...(s.maker ? [] : [{ sep: true }, fromOthers(others || [])])]));
   };
 
@@ -577,7 +580,7 @@ export default function LightsTab() {
       <${Card} title="Shows" cls="xl-list">
         <div class="list" role="listbox" aria-label=${s.maker ? "The game's light shows" : "The project's expression light shows"}>
           ${shows.map((x, i) => {
-            const sg = (s.songs || []).find((g) => g.slot === x.slot);
+            const sg = songOf(s, x);
             return html`<button type="button" key=${i} role="option" aria-selected=${i === si} class=${cx("li xl-li", i === si && "sel")}
               onClick=${() => { setPick(i); setStockPick(null); clock.stop(); }}>
               <span class="xl-li-name ellip">${x.name}</span>
@@ -639,7 +642,7 @@ export default function LightsTab() {
         </div>
         <${Note}>This is the game's own show, as the machine plays it with this song. It cannot be changed here: make it a show of yours to cut it, start it later, put it with another song or mix it with patterns of your own.<//>
         <div class="xl-tl">
-          <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[String(song.slot)] || {}).v} /></div>
+          <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[songId(song)] || {}).v} /></div>
           ${lanesOf(s).map(([k, lane]) => html`<div key=${k} class="xl-tl-row">
             <span class="xl-tl-lbl small">${laneWord(s, lane)}</span>
             <${Lane} s=${s} lane=${lane} steps=${show[k] || []} total=${total} sel=${null} t=${clock.t} onSel=${() => {}} onSeek=${clock.seek} />
@@ -660,10 +663,15 @@ export default function LightsTab() {
           <span class="lbl" ...${tip(TIP.name)}>Name</span>
           <${Field} sm value=${show.name} title=${TIP.name} onCommit=${(v) => edit((d) => { d.name = String(v).slice(0, (s.limits || {}).name || 31); })} />
           <span class="lbl" ...${tip(TIP.song)}>Plays with</span>
-          <${SearchSelect} value=${show.slot == null ? "" : String(show.slot)} width=${320} title=${TIP.song} label="Plays with" ...${FIND_SONG}
-            options=${[{ value: "", label: "(pick a song)" }, ...(s.songs || []).map((g) => ({ value: String(g.slot),
+          <${SearchSelect} value=${songId(show)} width=${320} title=${TIP.song} label="Plays with" ...${FIND_SONG}
+            options=${[{ value: "", label: "(pick a song)" }, ...(s.songs || []).map((g) => ({ value: songId(g),
               label: `${g.name}${g.seconds ? ` (${secs(g.seconds * 1000)})` : ""}${g.replaced ? " - replaced: " + g.file : ""}` }))]}
-            onChange=${(v) => edit((d) => { d.slot = v === "" ? null : Number(v); })} />
+            onChange=${(v) => edit((d) => {
+              const g = (s.songs || []).find((x) => songId(x) === v);
+              delete d.ver; delete d.file;
+              d.slot = v === "" ? null : g ? g.slot : parseInt(v, 10);
+              if (g && g.ver) { d.ver = g.ver; d.file = g.file; }
+            })} />
           <span class="lbl"></span>
           <span class="row xl-inl">
             <${Button} size="sm" kind="primary" icon="music" iconRight="down" disabled=${!song || s.making} title=${TIP.auto}
@@ -682,7 +690,7 @@ export default function LightsTab() {
         ${s.back && s.back.i === si && s.back.project === s.project ? html`<div class="row xl-inl"><${Button} size="sm" icon="undo" title=${TIP.back}
           onClick=${() => { clearTimeout(timer.current); setDraft(null); setSel(null); setAiNotes([]); call("lights.bring_back", si); }}>Bring back the old steps<//></div>` : null}
         <div class="xl-tl">
-          <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[String(song.slot)] || {}).v} /></div>
+          <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[songId(song)] || {}).v} /></div>
           ${lanesOf(s).map(([k, lane]) => html`<div key=${k} class="xl-tl-row">
             <span class="xl-tl-lbl small">${laneWord(s, lane)}</span>
             <${Lane} s=${s} lane=${lane} steps=${show[k] || []} total=${total} sel=${sel} t=${clock.t}

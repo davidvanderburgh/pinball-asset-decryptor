@@ -209,7 +209,7 @@ def test_each_makers_build_carries_the_shows():
                 ("tools", "pb_modes", "mkpbmodes.py")):
         src = _read(os.path.join(ROOT, *rel))
         assert 'LIGHTS_FILE = "lights.show"' in src, rel
-    assert CS.SHOWS_MAX == 32 and CS.STEPS_MAX == 128           # the players' LS_SHOWS / LS_STEPS
+    assert ML.SHOWS_MAX == 32 and CS.STEPS_MAX == 128           # the players' LS_SHOWS / LS_STEPS
 
 
 def test_proc_player_wraps_each_music_call_on_its_own(tmp_path):

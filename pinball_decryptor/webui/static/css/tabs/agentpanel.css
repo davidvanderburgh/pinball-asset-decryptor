@@ -63,3 +63,4 @@ html.ap-over .toasts { right: 18px; bottom: 90px; }
 .ap-choice input { accent-color: var(--accent); margin: 0; }
 .ap-other { gap: 5px; }
 .ap-cmd { gap: 6px; margin: 4px 0; }
+.ap-again { margin-top: 8px; }

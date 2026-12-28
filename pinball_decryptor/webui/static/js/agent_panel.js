@@ -199,7 +199,7 @@ function SignIn({ a }) {
       <div class="row ap-cmd"><code class="notr">${s.command}</code><${IconBtn} icon="copy" label="Copy the command" onClick=${() => copyText(s.command)} /></div>`
       : html`<div>Sign in to it the way its maker describes. Then press Try again.</div>`}
     ${s.said ? html`<div class="small muted notr">${s.said}</div>` : null}
-    <div class="row"><${Button} size="sm" kind="primary" onClick=${again}>Try again<//></div><//>`;
+    <div class="row ap-again"><${Button} size="sm" kind="primary" onClick=${again}>Try again<//></div><//>`;
 }
 
 let draft = "";                        // kept while the panel is closed

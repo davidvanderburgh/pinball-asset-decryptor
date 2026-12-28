@@ -163,6 +163,7 @@ static struct {
     char title[40], label[SEL_MAX][64];
     long opened, until;
     int held, pick, l_was, r_was, moved;
+    int chars;                               /* PAD-2496: the player who picks a character, 0 for the mode list */
 } sel;
 static int sel_ok;                           /* the flippers can be read and a pick button is there */
 static int sel_sw = -1;                      /* the switch that earned the last start */
@@ -287,17 +288,20 @@ static void sel_tick(int ig)
     if (!ig) { sel_close("the ball ended"); return; }
     if (any_ours_running()) { sel_close("another of your modes started"); return; }
     if (vmp_on_any()) { sel_close("a video mode plays"); return; }
+    if (sel.chars && cd_valid) { lg("characters: the ball is in play"); cr_take(); return; }      /* PAD-2496 */
     long t = now_ms();
     int l = btn_l ? btn_l() & 0xff : 0, r = btn_r ? btn_r() & 0xff : 0, was = sel.at;
     if (l && !sel.l_was) sel.at = (sel.at + sel.n - 1) % sel.n;
     if (r && !sel.r_was) sel.at = (sel.at + 1) % sel.n;
     sel.l_was = l; sel.r_was = r;
     if (sel.at != was) lg("mode list: on %s", sel.label[sel.at]);
+    if (sel.at != was && sel.chars) cr_head();
     if (sel.held && !(hb.on && hb.m == &sel_pm)) { sel.held = 0; fl_set(FL_PICK, 0, "the ball goes on"); }
     if (!__atomic_exchange_n(&sel.pick, 0, __ATOMIC_SEQ_CST)) {
         if (t < sel.until) return;
         lg("mode list: the menu's time ran out");
     }
+    if (sel.chars) { cr_take(); return; }
     pm_t *m = &pms[sel.row[sel.at]];
     lg("mode list: %s picked", m->name);
     for (int i = 0; i < sel.n; i++) {
@@ -316,6 +320,7 @@ static int sel_swallow(int si)
 {
     if (si != sel_start_si && si != sel_act_si) return 0;
     if (__atomic_load_n(&sel_open, __ATOMIC_SEQ_CST)) {
+        if (sel.chars && si == sel_start_si && sel_act_si >= 0) return 0;     /* PAD-2496: Start adds a player; Action picks */
         if (now_ms() - sel.opened > 150) {
             __atomic_store_n(&sel.pick, 1, __ATOMIC_SEQ_CST);
             sel_btn_si = si; sel_btn_until = now_ms() + 700;
@@ -330,7 +335,7 @@ static void sel_install(void)
 {
     int any = 0;
     for (int i = 0; i < npm; i++) any |= pms[i].select;
-    if (!any) return;
+    if (!any && !cr_wanted()) return;
     snprintf(sel_pm.name, sizeof sel_pm.name, "the mode list");
     if (!btn_l) btn_l = (int (*)(void))sym("_Z28jjpe_is_left_flipper_pressedv");
     if (!btn_r) btn_r = (int (*)(void))sym("_Z29jjpe_is_right_flipper_pressedv");
@@ -338,7 +343,7 @@ static void sel_install(void)
     if (sym("dswitch_action_button")) sel_act_si = sw_index("dswitch_action_button");
     sel_ok = btn_l && btn_r && (sel_start_si >= 0 || sel_act_si >= 0);
     if (!sel_ok) { lg("mode list: no flipper buttons or no Start button to read on this game: a start shot starts its mode at once"); return; }
-    hb_install();
+    if (any) hb_install();
     if (hb.act_si < 0) hb.act_si = sel_act_si;
     lg("mode list: the flippers move, %s%s%s picks", sel_start_si >= 0 ? "Start" : "", sel_start_si >= 0 && sel_act_si >= 0 ? " or " : "",
        sel_act_si >= 0 ? "Action" : "");
@@ -355,7 +360,8 @@ static void sel_draw(void)
     if (sel.n > n) snprintf(title, sizeof title, "%s (%d of %d)", sel.title, sel.at + 1, sel.n);
     else snprintf(title, sizeof title, "%s", sel.title);
     long left = (sel.until - now_ms() + 999) / 1000;
-    snprintf(hint, sizeof hint, "FLIPPERS TO CHOOSE - %s TO PLAY   %ld", sel_act_si >= 0 ? "ACTION" : "START", left > 0 ? left : 0);
+    snprintf(hint, sizeof hint, "FLIPPERS TO CHOOSE - %s TO %s   %ld", sel_act_si >= 0 ? "ACTION" : "START",
+             sel.chars ? "PICK" : "PLAY", left > 0 ? left : 0);
     void *ft = gtl.font_title && jfont ? jfont(gtl.font_title) : NULL;
     void *fi = gtl.font_item && jfont ? jfont(gtl.font_item) : NULL;
     void *fh = gtl.font_hint && jfont ? jfont(gtl.font_hint) : NULL;

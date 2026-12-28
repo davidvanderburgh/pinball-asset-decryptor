@@ -8,9 +8,13 @@ itself waited on WSL, and a start-up has no window yet to say so.
 So while the app builds itself (webui/host.build) this watches the clock:
 
 * After STALL_S without the app built, every thread's stack goes to a file in
-  the log folder (``faulthandler``, whose own thread writes it even if a call
-  into C holds the interpreter), and the app's part of it goes into the
+  the log folder, and the app's part of it goes into the
   session log: the next problem report then names the call that waited.
+  The watch writes the stacks itself, holding the interpreter, so no thread
+  moves meanwhile.  ``faulthandler`` reads them without holding it, and that
+  crashed the process when a thread was running just then (PAD-2620); it is
+  only the stand-in for a call into C that holds the interpreter so long that
+  the watch cannot run - and then no other thread runs either.
   A dump the app never got to log (it was ended first) is logged by the next
   start, from the file it left behind.
 * If WSL is not answering then either, a Yes/No box asks to restart WSL, and
@@ -27,11 +31,15 @@ import re
 import subprocess
 import sys
 import threading
+import traceback
 
 #: how long the app may take to build itself before it counts as stalled.  A
 #: cold start on a slow PC builds in a few seconds; Mike's waited 26 s to
 #: forever (PAD-1474)
 STALL_S = 20
+
+#: how much later faulthandler writes the stacks, if the watch could not
+HELD_S = 5
 
 #: after a No (or a restart that did not free the start), ask again this long
 #: later while the start is still stalled and WSL still not answering
@@ -169,6 +177,23 @@ def _short(path):
     return p.rsplit("/", 1)[-1]
 
 
+def stacks():
+    """Every thread's stack, innermost frame first, as ``faulthandler`` writes
+    them.  The main thread has no name there."""
+    names = {t.ident: t.name for t in threading.enumerate()
+             if t is not threading.main_thread()}
+    out = []
+    for ident, frame in sys._current_frames().items():
+        name = names.get(ident)
+        out.append("Thread 0x%016x%s (most recent call first):"
+                   % (ident, " [%s]" % name if name else ""))
+        for f, line in traceback.walk_stack(frame):
+            out.append('  File "%s", line %s in %s'
+                       % (f.f_code.co_filename, line, f.f_code.co_name))
+        out.append("")
+    return "\n".join(out)
+
+
 def summarize(text, max_lines=MAX_LOG_LINES):
     """The lines of a ``faulthandler`` dump worth a log: one per thread that
     is inside the app's code, naming the thread, then its innermost frames
@@ -208,6 +233,8 @@ class StartupWatch:
 
     *say* writes a line to the session log; the rest are seams for tests."""
 
+    held_s = HELD_S
+
     def __init__(self, log_dir, say, stall_s=STALL_S, ask_again_s=ASK_AGAIN_S,
                  stuck=wsl_stuck, ask=ask_restart, restart=restart_wsl,
                  close=close_ask):
@@ -236,8 +263,8 @@ class StartupWatch:
                 # a start that stalled and was ended before it logged this
                 os.replace(self.dump_path, self.left_path)
             self._fh = open(self.dump_path, "w", encoding="utf-8")
-            faulthandler.dump_traceback_later(self.stall_s, repeat=False,
-                                              file=self._fh, exit=False)
+            faulthandler.dump_traceback_later(self.stall_s + self.held_s,
+                                              repeat=False, file=self._fh, exit=False)
         except Exception:                               # noqa: BLE001
             self._fh = None
         threading.Thread(target=self._watch, name="pad-startup-watch",
@@ -270,8 +297,8 @@ class StartupWatch:
     def _watch(self):
         if self._done.wait(self.stall_s):
             return
+        self._dump()
         self.stalled = True
-        self._done.wait(0.5)                # faulthandler's write lands first
         self._log_stall()
         while not self._done.is_set():
             if not self.stuck():
@@ -297,6 +324,15 @@ class StartupWatch:
             if self._done.wait(self.ask_again_s):
                 return
 
+    def _dump(self):
+        try:
+            faulthandler.cancel_dump_traceback_later()
+            if self._fh is not None and not os.path.getsize(self.dump_path):
+                self._fh.write(stacks())
+                self._fh.flush()
+        except (OSError, ValueError):       # ValueError: done() closed it
+            pass
+
     def _log_stall(self):
         with self._log_lock:
             if self._logged:
@@ -308,11 +344,12 @@ class StartupWatch:
 
     def _log_dump(self, path, head):
         try:
-            if self._fh is not None and path == self.dump_path:
+            if (self._fh is not None and not self._fh.closed
+                    and path == self.dump_path):
                 self._fh.flush()
             with open(path, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
-        except OSError:
+        except (OSError, ValueError):       # ValueError: closed just now
             return False
         lines = summarize(text)
         if not lines:

@@ -20915,7 +20915,7 @@ def _grow_whole(image_or_device, part_offset, jobs, log, epoch=None,
     out of room, so what the caller says next points at making room, and
     ``stopped`` whenever they stopped.  *remove* and *rmdirs* (files and
     folders to take off the card first) need an *epoch*."""
-    from ...core import ext4_grow
+    from ...core import ext4_grow, not_written
     # The default 1800 s is generous for a handful of videos and thin for a
     # 1-2 GB sound bank on a slow disk (macOS writes it through debugfs).
     # Scale by the bytes actually being copied, and never go below the default.
@@ -20926,6 +20926,7 @@ def _grow_whole(image_or_device, part_offset, jobs, log, epoch=None,
         except OSError:
             pass
     timeout = max(1800, int(total / (2 << 20)) + 600)   # ~2 MB/s plus slack
+    not_written.forget(rel for rel, _src in jobs)
     try:
         if epoch is not None:
             return ext4_grow.grow_files_pinned(image_or_device, part_offset,
@@ -20940,6 +20941,7 @@ def _grow_whole(image_or_device, part_offset, jobs, log, epoch=None,
     except ext4_grow.Ext4GrowUnavailable as e:
         if report is not None:
             report["stopped"] = True
+        not_written.note(jobs, e)
         log("Could not write the full-size file(s): %s" % e, "warning")
         return 0
     except ext4_grow.Ext4GrowError as e:
@@ -20951,7 +20953,9 @@ def _grow_whole(image_or_device, part_offset, jobs, log, epoch=None,
             % (e, _bigger_card_hint(e, image_or_device, part_offset,
                                     hint_sizes)),
             "error")
-        return getattr(e, "grown", 0)
+        landed = getattr(e, "grown", 0)
+        not_written.note(jobs[landed:], e)
+        return landed
 
 
 def _bigger_card_hint(err, image, part_offset, sizes=None):
@@ -21036,16 +21040,21 @@ def _grow_boot_screen(image_or_device, grow_plan, log):
     boot = (grow_plan or {}).get("boot")
     if not boot or not boot.get("jobs"):
         return 0
-    from ...core import ext4_grow
+    from ...core import ext4_grow, not_written
+    jobs = [job[:2] for job in boot["jobs"]]
+    not_written.forget(rel for rel, _src in jobs)
     try:
         return ext4_grow.grow_files(image_or_device, boot["offset"],
                                     boot["jobs"], log=log)
     except ext4_grow.Ext4GrowUnavailable as e:
+        not_written.note(jobs, e)
         log("Could not write the boot screen: %s" % e, "warning")
         return 0
     except ext4_grow.Ext4GrowError as e:
         log("Writing the boot screen failed: %s" % e, "error")
-        return getattr(e, "grown", 0)
+        landed = getattr(e, "grown", 0)
+        not_written.note(jobs[landed:], e)
+        return landed
 
 
 def revert_assets(source_path, assets_dir, rels, log=None, progress=None,

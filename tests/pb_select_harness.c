@@ -6,6 +6,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef PB_CARDS                                                  /* tests/test_pad2496_pb.py: pbcards.h too */
+#define main select_main
+#endif
 
 #define PM_MAX 8
 #define PB_LIST PM_MAX
@@ -21,6 +24,7 @@ typedef struct {
     long score_seen[4];
     uint32_t saved_rgb[4], saved_leff[4], saved_leff_rgb[4];
     double t_end, one_since, hold_end, save_t0;
+    int hc_off, seconds, complete, start_count, ball_save, b_seconds, b_complete, b_start_count, b_ball_save;   /* PAD-2496 */
     pmr_t r;
 } pm_mode_t;
 static uint32_t lm[8], lc[8];
@@ -30,6 +34,8 @@ static struct { int on, running, seq, co_on, runs[PM_MAX]; } SH;
 static struct {
     pm_mode_t m[PM_MAX];
     int n, music_of, fast, *live_balls;
+    volatile uint8_t *player_up;
+    void (*save_add)(unsigned);
     __typeof__(SH) *sh;
     uint32_t *lamp_modes, *lamp_colors, *leff_modes, *leff_colors;
     void (*lamp_set)(unsigned, unsigned), (*sol_stop)(unsigned), *tm_running, *ball_save_mode;
@@ -38,7 +44,7 @@ static struct { int btn[3], menu_i, menu_k, menu_sel, menu_held; double menu_sec
 static struct { int n, mode[PB_MITEMS]; char item[PB_MITEMS][40], title[40]; } PB_L;
 static struct { int on, nkept; double sw_t; } PG;
 static struct { int hold_by; double hold_t; } PX = {.hold_by = -1};
-static struct { int open; } PL, PR;
+static struct { int open, hc_on, df_on, game; } PL, PR;
 static struct { int ok; } C;
 static pthread_mutex_t wr_mx = PTHREAD_MUTEX_INITIALIZER;
 static char L[8000];                                              /* what was said since the last look */
@@ -56,7 +62,8 @@ static int pm_in(const int *v, int n, int x) { while (n-- > 0) if (*v++ == x) re
 static uint32_t ac_orig(int t, int l) { (void)t; return lc[l]; }
 static void ac_put(int t, int l, uint32_t v) { (void)t; lc[l] = v; }
 static void pm_lamp_paint(pm_mode_t *m, int k, double now, int first) { (void)now; (void)first; lm[m->lamps[k]] = 4; lc[m->lamps[k]] = 0xff0000; }
-static uint8_t *pm_save_timer(void) { return NULL; }
+static uint8_t *save_at;
+static uint8_t *pm_save_timer(void) { return save_at && *save_at ? save_at : NULL; }
 static void px_end(int i) { (void)i; }
 static void px_apply(void) { }
 static void px_let_go(const char *why) { say("let go: %s", why); PG.on = 0; PX.hold_by = -1; }
@@ -73,6 +80,10 @@ static void sel_closed(int pick);
 static void pb_menu_close(int pick) { int was = PB.menu_i; PB.menu_i = -1; PB.menu_held = 0; if (was == PB_LIST) sel_closed(pick); }
 static int blocked = -1;
 static void pm_earned(int i, int up, const char *why, int picked);
+static struct { int game, players; long long sc[5]; } CO;          /* PAD-2496 */
+#define PADCARDS_SAY say
+#define PADCARDS_GAME CO.game
+#include "../jjp_emu/padcards.h"
 #include "pbselect.h"
 
 static void pm_earned(int i, int up, const char *why, int picked)

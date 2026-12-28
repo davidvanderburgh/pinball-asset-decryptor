@@ -92,7 +92,7 @@ def test_runtime_scale_matches_reference(tmp_path):
     if not gcc:
         pytest.skip("no gcc here (runs under WSL)")
     src = _c()
-    tables = re.search(r"static const int HC_TIME\[7\].*?;\n", src).group(0)
+    tables = "\n".join(re.findall(r"static (?:const )?int (?:HC_TIME|hc_time)\[7\] =.*?;", src)) + "\n"        # PAD-2496
     fn = re.search(r"static int hc_scale\(int n, int h, int d, int count\)\n\{.*?\n\}\n", src, re.S).group(0)
     prog = tmp_path / "s.c"
     prog.write_text("#include <stdio.h>\n" + tables + fn +
@@ -110,7 +110,7 @@ def test_runtime_applies_it_at_every_start():
     src = _c()
     start = re.search(r"static void start_mode\(pm_t \*m[^)]*\)\n\{\n(.*?)\n", src, re.S)
     assert start and "hc_apply(m, hc_player());" in start.group(1)
-    body = re.search(r"static void hc_apply\(pm_t \*m, int p\)\n\{.*?\n\}\n", src, re.S).group(0)
+    body = re.search(r"static void hc_levels\(pm_t \*m, int p\)\n\{.*?\n\}\n", src, re.S).group(0)
     for k in ("b_seconds", "b_complete", "b_ball_save", "b_mb_save", "no_clock", "hc_off", "120"):
         assert k in body, k
 

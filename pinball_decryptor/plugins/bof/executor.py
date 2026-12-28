@@ -9,7 +9,7 @@ import sys
 import threading
 from collections import deque
 
-from ...core import root_session, runtime
+from ...core import root_session, runtime, wsl_rescue
 
 # Prevent console windows from flashing when launched via pythonw.exe on Windows
 _CREATE_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
@@ -107,6 +107,16 @@ class WslExecutor(CommandExecutor):
         return runtime.wsl_head(root=True) + ["--", "bash", "-c"]
 
     def run(self, bash_cmd, timeout=120):
+        try:
+            return self._run_once(bash_cmd, timeout)
+        except CommandError as e:
+            # the Linux never started, so the command never ran: once WSL is
+            # going again it can simply be run (PAD-2594)
+            if not wsl_rescue.rescue_start(e.output):
+                raise
+        return self._run_once(bash_cmd, timeout)
+
+    def _run_once(self, bash_cmd, timeout):
         full_cmd = self._head() + [bash_cmd]
         try:
             result = subprocess.run(
@@ -188,7 +198,7 @@ class WslExecutor(CommandExecutor):
         if "'" in unc_src:
             raise CommandError("mount -t drvfs", -1,
                                f"Unsupported network share name: {unc_label}")
-        key = (server.lower(), share.lower())
+        key = (wsl_rescue.restarts, server.lower(), share.lower())
         with self._unc_lock:
             mount_point = self._unc_mounts.get(key)
             if mount_point is None:
@@ -253,12 +263,11 @@ class WslExecutor(CommandExecutor):
         return True, ""
 
     def check_available(self):
-        try:
-            self.run("echo ok", timeout=15)
+        from ...core.executor import wsl_start_error, wsl_unavailable_text
+        err = wsl_start_error(self)
+        if err is None:
             return True, "WSL2 available"
-        except Exception as e:
-            from ...core.executor import wsl_unavailable_text
-            return False, wsl_unavailable_text(e)
+        return False, wsl_unavailable_text(err)
 
 
 class NativeExecutor(CommandExecutor):

@@ -346,6 +346,16 @@ public static class Glue {
             b.ballsave_timer.refresh(0.0);
     }
 
+    // PAD-2496: the seconds left of the game's own ball save (0: none runs), and that time set (0 ends it)
+    public static double BallSaveLeft() {        // the game adds 4 s of hidden grace
+        var b = Base();
+        return b == null || b.ballsave_timer == null || b.ballsave_timer.isEnded() ? 0.0 : Math.Max(0.0, b.ballsave_timer.seconds_remaining() - 4.0);
+    }
+    public static void BallSaveSet(double secs) {
+        var b = Base();
+        if (b != null && b.ballsave_timer != null) b.ballsave_timer.refresh(secs > 0 ? secs + 4.0 : 0.0);
+    }
+
     // ---- the champions' photos (PAD-2466): the game's own high scores, the players' last scores, whether its attract
     // or its initials entry is up, the letters put in so far and the names it gives when none are
     public static readonly string[] HouseNames = { "SCOOBY", "FRED", "DAPHNE", "SHAGGY", "VELMA", "SD", "NR", "FJ", "VD", "DB" };

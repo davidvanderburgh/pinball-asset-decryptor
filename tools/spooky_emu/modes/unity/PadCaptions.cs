@@ -1,7 +1,7 @@
 // PadCaptions.cs - PAD-2489: the words of a callout on the screen while it plays, on Spooky's Unity games.  title.cfg
-// `captions = on [<size>] [<place>] [<color>] [<background>]` puts a Captions row (Off, On; Off by default) and a row for
+// `captions = on [<whole or by_word>] [<size>] [<place>] [<color>] [<background>]` puts a Captions row (Off, On; Off by default) and a row for
 // each part of the look on the settings page (tools/jjp_emu/mkjjpmodes.py CAPTIONS_ROW, CAPTION_PARTS).  The words are
-// captions.cfg's, beside title.cfg: `<sound file>\t<ms>\t<words>` a line.  A callout is seen the way sounds.cfg sees one
+// captions.cfg's, beside title.cfg: `<sound file>\t<ms>[,<when each word is said, ms>...]\t<words>` a line.  A callout is seen the way sounds.cfg sees one
 // (PadSounds.cs): a source that starts a clip whose name is a line's file name.  A clip played with PlayOneShot is not
 // seen (a handful in Scooby-Doo), and gets no words.
 using System;
@@ -18,11 +18,14 @@ namespace PadModes {
 public static class PadCaptions {
     public const string FileName = "captions.cfg";
     sealed class Part { public string Key, Label, Help; public string[] Values, Words; public int Default, At; }
-    sealed class Said { public float Secs; public string Words; }
+    sealed class Said { public float Secs; public string Words; public float[] Due; }   // Due: null when it is not known
     sealed class Seen { public AudioClip Clip; public bool Playing; public float Time; }
 
     static readonly string[] Names = { "Off", "On" };
+    const int WORDS = 0, SIZE = 1, PLACE = 2, COLOR = 3, BACK = 4;
     static readonly Part[] parts = {
+        new Part { Key = "capwords", Label = "Caption Word by Word", Help = "Off: the whole line at once.", Default = 1,
+            Values = new[] { "Off", "On" }, Words = new[] { "whole", "by_word" } },
         new Part { Key = "capsize", Label = "Caption Size", Help = "How big the words are.", Default = 1,
             Values = new[] { "Small", "Medium", "Large", "Extra Large" }, Words = new[] { "small", "medium", "large", "extra_large" } },
         new Part { Key = "capplace", Label = "Caption Place", Help = "Where the words show.", Default = 0,
@@ -82,13 +85,27 @@ public static class PadCaptions {
         return null;
     }
 
+    // PAD-2578: "<ms>,<t>,<t>..." -> when each of the words is said, or null: they show whole
+    static float[] Times(string field, string text) {
+        var f = field.Split(',');
+        var due = new float[f.Length - 1];
+        if (due.Length != text.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Length) return null;
+        for (int i = 0; i < due.Length; i++) {
+            int ms;
+            if (!int.TryParse(f[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out ms)) return null;
+            due[i] = ms / 1000f;
+            if (i > 0 && due[i] < due[i - 1]) return null;
+        }
+        return due;
+    }
+
     public static void Load(Dictionary<string, string> title, string modeDir) {
         string v = PadRuntime.Get(title, "captions", "off").Trim(), file = Path.Combine(modeDir, FileName);
         var look = Parse(v);
         On = false; at = 0; words.Clear(); paths.Clear();
         if (look == null) {
             if (v != "" && v.ToLowerInvariant() != "off" && v.ToLowerInvariant() != "no")
-                Loader.Log("title.cfg captions = " + v + ": want on, then a size, place, color or background; no captions");
+                Loader.Log("title.cfg captions = " + v + ": want on, then whole or by_word, a size, place, color or background; no captions");
             return;
         }
         for (int i = 0; i < parts.Length; i++) parts[i].At = look[i];
@@ -97,9 +114,9 @@ public static class PadCaptions {
                 var f = line.Split('\t');
                 int ms;
                 if (line.StartsWith("#") || f.Length < 3 || f[2].Trim() == "" ||
-                    !int.TryParse(f[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out ms)) continue;
+                    !int.TryParse(f[1].Split(',')[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out ms)) continue;
                 string key = Bare(f[0]);
-                words[key.Substring(key.LastIndexOf('/') + 1)] = paths[key] = new Said { Secs = ms / 1000f, Words = f[2].Trim() };
+                words[key.Substring(key.LastIndexOf('/') + 1)] = paths[key] = new Said { Secs = ms / 1000f, Words = f[2].Trim(), Due = Times(f[1].Trim(), f[2].Trim()) };
             }
         On = words.Count > 0;
         if (!On) Loader.Log("captions: no words in " + FileName + "; no captions");
@@ -178,7 +195,8 @@ public static class PadCaptions {
         if (at == 0 || now - heard > Quiet || now - since > say.Secs + Quiet) say = null;
     }
 
-    // ---- the words: two lines at a time, a longer text a page after another, each for its share of the letters
+    // ---- the words: two lines at a time, a longer text a page after another, as the first word of each is said, or each for
+    // its share of the letters
     static GameObject root;
     static RectTransform box;
     static Image back;
@@ -186,7 +204,16 @@ public static class PadCaptions {
     static readonly List<TMPro.TextMeshProUGUI> edges = new List<TMPro.TextMeshProUGUI>();
     static List<string> pages = new List<string>();
     static string set = "";
-    static int page = -1;
+    static int page = -1, shown;
+
+    static int Count(string s) { return s.Split(new[] { ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries).Length; }
+
+    // the letters of a page its first n words are
+    static int Upto(string s, int n) {
+        if (n <= 0) return 0;
+        for (int i = 0; i < s.Length; i++) if ((s[i] == ' ' || s[i] == '\n') && --n == 0) return i;
+        return s.Length;
+    }
 
     static TMPro.TextMeshProUGUI Text(string name, float dx, float dy) {
         var g = new GameObject(name);
@@ -239,11 +266,13 @@ public static class PadCaptions {
 
     static void Draw(float now) {
         bool want = say != null && !PadPage.IsOpen && !Practice.IsOpen;
+        int said = want && say.Due != null ? say.Due.Count(t => t <= now - since) : 1;
+        if (said == 0) want = false;                         // nothing said yet: no empty box
         if (!want) { if (root != null && root.activeSelf) root.SetActive(false); return; }
         if (root == null) Build();
         if (!root.activeSelf) root.SetActive(true);
         string look = Look();
-        float high = Lines[parts[0].At];
+        float high = Lines[parts[SIZE].At];
         if (look != set) {
             set = look; page = -1;
             TMPro.TMP_FontAsset font = PadPage.Style != null ? Port.Font(PadPage.Style.Get("font_timer", "")) : null;
@@ -254,22 +283,34 @@ public static class PadCaptions {
                 t.fontSize = tall > 1f ? 100f * high / tall : high * 0.85f;
                 t.color = Color.black;
             }
-            foreach (var t in edges) t.gameObject.SetActive(parts[3].At == 0);
-            ink.color = Panel.Colour(Colors[parts[2].At]);
-            back.color = new Color(0f, 0f, 0f, Backs[parts[3].At]);
+            foreach (var t in edges) t.gameObject.SetActive(parts[BACK].At == 0);
+            ink.color = Panel.Colour(Colors[parts[COLOR].At]);
+            back.color = new Color(0f, 0f, 0f, Backs[parts[BACK].At]);
         }
         if (page < 0) Cut(((RectTransform)root.transform).rect.width * Widest);
         int all = Math.Max(1, pages.Sum(p => p.Length)), upto = 0, n = 0;
         for (; n < pages.Count - 1; n++) {
+            if (say.Due != null) {
+                int k = Count(pages[n]);
+                if (said <= k) break;
+                said -= k;
+                continue;
+            }
             upto += pages[n].Length;
             if (now - since < say.Secs * upto / all) break;
         }
+        // the page is laid out whole and its words to come are left out of it, so none moves
+        int letters = say.Due != null && parts[WORDS].At == 1 ? Upto(pages[n], said) : 99999;
+        if (n == page && letters == shown) return;
+        shown = letters;
+        foreach (var t in edges) t.maxVisibleCharacters = letters;
+        ink.maxVisibleCharacters = letters;
         if (n == page) return;
         page = n;
         foreach (var t in edges) t.text = pages[n];
         ink.text = pages[n];
         var size = ink.GetPreferredValues(pages[n]);
-        bool top = parts[1].At == 1;
+        bool top = parts[PLACE].At == 1;
         box.anchorMin = box.anchorMax = box.pivot = new Vector2(0.5f, top ? 1f : 0f);
         box.anchoredPosition = new Vector2(0f, top ? -Edge : Edge);
         box.sizeDelta = new Vector2(size.x + 2 * PadX, size.y + 2 * PadY);

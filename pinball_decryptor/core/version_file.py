@@ -265,4 +265,5 @@ def port_jobs(mfr, project, paths, out_dir, workspace=""):
             folder = "%s (%d)" % (folder, len(taken) + 1)
         taken.add(os.path.normcase(folder))
         job["output"] = os.path.join(out_dir, folder, name)
+        job["own_folder"] = True        # the file's name has to stay, so another build gets another folder
     return jobs

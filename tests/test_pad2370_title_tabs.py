@@ -51,7 +51,7 @@ def test_every_title_offers_what_its_runtime_reads(MJ):
                 quiet = ["quiet_hours"] * (not label.startswith("transformers"))        # PAD-2545: no clock to set there
                 assert got == ["handicap", "difficulty", "coop", "idle_pause"] + quiet, label
             elif engine == "pinheck":
-                assert got == ["handicap", "difficulty", "coop"], label
+                assert got == ["handicap", "difficulty", "coop", "awards", "characters"], label
             elif engine in ("spike1", "cgc", "pedretti"):          # PAD-2513: the inserts only where the game has color ones
                 with open(os.path.join(TS.store(key).ports_dir(), label + ".json"), encoding="utf-8") as f:
                     rgb = bool(json.load(f).get("rgb_lamps"))

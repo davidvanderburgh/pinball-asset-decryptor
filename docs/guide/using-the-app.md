@@ -69,10 +69,10 @@ The **?** in the top bar opens the tips for the tab you are on.
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
   with or without that box.
-- **Build updates overnight** (off by default, Stern Spike 2) gets a newer
+- **Build updates overnight** (off by default) gets a newer
   build ready while you sleep. Leave PAD open: between 1:00 and 6:00 it
-  downloads the new code, moves your changes onto it and builds the card.
-  Your own card stays as it is, and nothing goes to the machine until you
+  downloads the new code, moves your changes onto it and builds the new card
+  or update file. Your own file stays as it is, and nothing goes to the machine until you
   press **Use this build**.
 - **Get 1.17** shows on a machine when newer code is out. It downloads the
   new version from the maker into a folder you pick, and a stopped download
@@ -768,6 +768,17 @@ on the game's own playfield picture, which was taken before the rings were
 fitted. **Ring map** in the toolbar hides or shows it. Which ring shows a
 given picture is decided by the game.
 
+### Handicap levels
+
+**Levels**, on the Play options tab's Handicap card, sets what each level from
+-3 to +3 does. It is there for Jersey Jack, Spooky, Pinball Brothers, Barrels of
+Fun, American Pinball and Dutch Pinball games.
+
+- One row is the time custom modes last.
+- The other adds seconds to the game's own ball save, or takes them off. Stern
+  Spike 1, Chicago Gaming and Pedretti games do not have it.
+- **Defaults** puts the app's own numbers back.
+
 ### Captions (Stern Spike 2 and 3)
 
 **Captions**, on the Play options tab, puts each callout's words on the game's
@@ -863,6 +874,8 @@ countdown running. The tab's **?** explains each control.
 
 - **Show a callout's words on the screen while it plays.** Transcribe the callouts on the Audio tab. Then tick Captions on the Play Options tab and put it on the machine. You don't need a custom mode.
 - **Pick the look.** Most games let you choose the size, place, color and background of the words. Spike 1 only has the place, and Alice Cooper has the place and the color.
+- **Word by Word.** Each word comes up as it is said (on by default). Off: the whole caption comes up at once. On Spike 1, Rob Zombie, Jetsons, Domino's and Alice's Adventures in Wonderland you choose this in the app, not at the machine.
+- **See it first.** Click Check the words and play a callout: its caption comes up as it will on the machine. PAD needs its word timer for this, a one-time download the window offers.
 - **Switch it on at the machine.** Set Captions to On on the machine's settings page (Off by default).
 - **No settings page?** Alice's Adventures in Wonderland and Spooky's Rob Zombie, Jetsons and Domino's show captions as soon as you tick them in the app.
 

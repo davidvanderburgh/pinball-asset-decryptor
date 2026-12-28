@@ -24,6 +24,7 @@ from ..core import shot_places as SP
 from ..plugins.pb import custom_modes as PM
 from . import emulate_pb_core as pbc
 from ..plugins import mode_sounds as MSND, title_store
+from ..plugins import mode_access as _MA
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
 from .modes_code import code   # PAD-2495
@@ -170,12 +171,12 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
                 "code": self._pb_file[:-5]}
 
     # ------------------------------------------------------------------ video modes (PAD-2037)
-    def _pb_access_words(self, label):
+    def _pb_access_words(self, label, log=None):
         """PAD-2138: the spoken scores' words into the title's mode folder when its title.cfg asks for them
         (plugins/mode_access.py), so the build carries them."""
         from ..plugins import mode_access as MA
         try:
-            return MA.sync(PM.title_dir(label), log=self.log, project=self.project(), title=(PM, label))
+            return MA.sync(PM.title_dir(label), log=log or self.log, project=self.project(), title=(PM, label))
         except Exception as e:                              # noqa: BLE001
             self.log("Pinball Brothers modes: the words for spoken scores and captions could not be made (%s)." % e, "warning")
             return 0
@@ -465,7 +466,7 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
             raise ValueError("Say where the new update goes first")
         if os.path.normcase(os.path.abspath(stock)) == os.path.normcase(os.path.abspath(out)):
             raise ValueError("The new update cannot replace the stock one")
-        self._pb_access_words(label)
+        self._pb_access_words(label, _MA.said_later)
         modes, problems = PM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
@@ -480,6 +481,7 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
         lines = self._pb_build["lines"]
         ok, msg = False, ""
         try:
+            self._pb_access_words(label, lambda t, *_a, **_k: lines.append(t))   # with when each word is said, which takes a while (PAD-2578)
             os.makedirs(os.path.dirname(out), exist_ok=True)
             PM.build(label, stock, out, log=lines.append)
             ok, msg = True, "Built %s (%d KB)." % (os.path.basename(out), os.path.getsize(out) // 1024)

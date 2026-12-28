@@ -3,11 +3,12 @@
  *
  * pinprog plays the callouts: Mix_LoadWAV_RW (pbsounds.h) tells which chunk is which file, Mix_PlayChannelTimed says it
  * starts, Mix_Playing when it is over.  The words go to vidprog through the shared memory, which draws them last.
- * captions.cfg, beside padmodes.cfg: "<the end of the game's path, lower case>\t<ms>\t<words>" a line (core/captions.py).
+ * captions.cfg, beside padmodes.cfg: "<the end of the game's path, lower case>\t<ms>[,<when each word is said>...]\t<words>" a line (core/captions.py).
  * The rows are the settings page's own kind (setrow, PAD-2367) with these ids; the look's are the shared grammar's. */
+#include "../jjp_emu/cap_words.h"           /* PAD-2578: word by word */
 #define CAP_QUIET 0.15                      /* the callout is over once its channel is quiet this long */
 #define CAP_LINES 64
-typedef struct { char *key, *words; int ms; } cap_line_t;
+typedef struct { char *key, *words, *due; int ms; } cap_line_t;
 typedef struct { void *chunk; int line; } cap_loaded_t;
 static struct {
     int loaded, n, nslot;                  /* the lines; slot: a hash of them, line + 1 */
@@ -66,8 +67,8 @@ static void cap_read(void)
             CAPS.l = more;
         }
         cap_line_t *l = &CAPS.l[CAPS.n];
-        l->key = strdup(ln); l->words = strdup(w); l->ms = atoi(ms);
-        if (!l->key || !l->words) break;
+        l->key = strdup(ln); l->words = strdup(w); l->ms = atoi(ms); l->due = strdup(ms);
+        if (!l->key || !l->words || !l->due) break;
         CAPS.n++;
     }
     free(ln);
@@ -148,6 +149,8 @@ static void cap_play(void *chunk, int ch)
     static const int dflt[4] = {1, 0, 0, 1};
     PM.sh->cc_on = 0;
     for (int i = 0; i < 4; i++) { int v = cap_row(id[i]); PM.sh->cc_look[i] = v < 0 ? dflt[i] : v; }
+    PM.sh->cc_by_word = cap_row("capwords") != 0;
+    PM.sh->cc_timed = cw_times(CAPS.l[line].due, CAPS.l[line].words, (unsigned *)PM.sh->cc_due);
     CAPS.now = line;
     CAPS.ch = ch;
     CAPS.t0 = CAPS.seen = now_s();
@@ -191,12 +194,12 @@ static int cap_width(void *font, const char *s)
     return w;
 }
 
-static void cap_text(SDL_Renderer *r, void *font, const char *s, pm_color_t c, int cx, int y, int edge)
+static void cap_text(SDL_Renderer *r, void *font, const char *s, pm_color_t c, int x, int y, int edge)
 {
     pm_surface_t *su = *s ? pt.Render(font, s, c) : NULL;
     if (!su) return;
     SDL_Texture *t = pt.FromSurface(r, su);
-    rect_t d = {cx - su->w / 2, y, su->w, su->h};
+    rect_t d = {x, y, su->w, su->h};
     pt.FreeSurface(su);
     if (!t) return;
     for (int i = 0; i < (edge ? 9 : 1); i++) {                    /* an edge: the text at each place about its own */
@@ -207,7 +210,7 @@ static void cap_text(SDL_Renderer *r, void *font, const char *s, pm_color_t c, i
     sdl.DestroyTexture(t);
 }
 
-/* the callout's words, two lines a page, a longer one's pages shared out by their letters */
+/* the callout's words, two lines a page: a longer one's turn as their first word is said, or are shared out by their letters */
 static void cap_draw(SDL_Renderer *r, int W, int H)
 {
     static const int px[4] = {36, 44, 60, 76}, step[4] = {43, 52, 71, 90};     /* on a 768 px high screen */
@@ -240,12 +243,15 @@ static void cap_draw(SDL_Renderer *r, int W, int H)
     }
     if (!n || !font || !letters) return;
     double at = (now_s() - PM.sh->cc_t0) * 1000, gone = 0;
-    int first = 0;
-    for (int i = 0; i + 2 < n; i += 2) {
+    int first = 0, said = 0, timed = PM.sh->cc_timed;
+    if (timed > 0 && timed <= CW_MAX) first = cw_page(line, n, (const unsigned *)PM.sh->cc_due, timed, at, &said);
+    else for (int i = 0; i + 2 < n; i += 2) {
         gone += (double)PM.sh->cc_ms * (strlen(line[i]) + strlen(line[i + 1])) / letters;
         if (at < gone) break;
         first = i + 2;
     }
+    if (timed <= 0 || !PM.sh->cc_by_word) said = 1 << 20;
+    if (!said) return;                                            /* nothing said yet: no empty box */
     int k = n - first < 2 ? n - first : 2, st = step[look[0]] * H / 768, wide = 0, pad = st / 4;
     for (int i = 0; i < k; i++) { int w = cap_width(font, line[first + i]); if (w > wide) wide = w; }
     int bh = k * st + 2 * pad, y = look[1] ? H * 4 / 100 : H - H * 4 / 100 - bh;
@@ -257,8 +263,13 @@ static void cap_draw(SDL_Renderer *r, int W, int H)
     }
     pm_color_t black = {0, 0, 0, 255};
     int edge = H / 360 > 2 ? H / 360 : 2;
-    for (int i = 0; i < k; i++) {
-        if (!look[3]) cap_text(r, font, line[first + i], black, W / 2, y + pad + i * st, edge);
-        cap_text(r, font, line[first + i], col[look[2]], W / 2, y + pad + i * st, 0);
+    for (int i = 0; i < k && said > 0; i++) {
+        char *l = line[first + i], *cut = l + cw_cut(l, said), was = *cut;
+        int x = (W - cap_width(font, l)) / 2;                     /* the whole line's place, so no word moves as others come */
+        said -= cw_words(l);
+        *cut = 0;
+        if (!look[3]) cap_text(r, font, l, black, x, y + pad + i * st, edge);
+        cap_text(r, font, l, col[look[2]], x, y + pad + i * st, 0);
+        *cut = was;
     }
 }

@@ -5,17 +5,18 @@
 # then the look's rows (Large, Top, Yellow, None).  The words are the sound files' own names, so each photo can be
 # checked against the file the log says is playing.
 set -u
+WHO=${PROOF_WHO:-PAD-2489}
 OUT=$1; ISO=$2; GAME=$3
 D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../tools/jjp_emu" && pwd)
-bash "$T/jjplock.sh" take PAD-2489 "captions on $(basename "$ISO" .iso)" || exit 75
+bash "$T/jjplock.sh" take "$WHO" "captions on $(basename "$ISO" .iso)" || exit 75
 mkdir -p "$OUT"; exec > >(tee "$OUT/jjp_run.txt") 2>&1; rm -f "$OUT"/cap*.png
 MODES=$OUT/modes; rm -rf "$MODES"; mkdir -p "$MODES"
-export PAD_LABEL=PAD-2489 PAD_HIDDEN=1 JJP_ISO=$ISO; unset PAD_AUDIO JJP_PULSE
+export PAD_LABEL=$WHO PAD_HIDDEN=1 JJP_ISO=$ISO; unset PAD_AUDIO JJP_PULSE
 . "$T/padpath.sh"
 say() { echo "[$(date +%T)] $*"; }
 JAIL=$(cd "$T" && python3 -c 'import jjpslot; print(jjpslot.jail())'); LOG=$JAIL/jjpe/temp/jjpmodes.log
 finish() { bash "$T/killgame.sh" > /dev/null 2>&1; hostname Eagle; cp -f "$LOG" "$OUT/jjpmodes.log" 2>/dev/null
-           bash "$T/jjplock.sh" release PAD-2489 > /dev/null 2>&1; say "cleaned up: game killed, lock released"; }
+           bash "$T/jjplock.sh" release "$WHO" > /dev/null 2>&1; say "cleaned up: game killed, lock released"; }
 trap finish EXIT
 bash "$T/mount.sh" "$ISO" > "$OUT/mount.log" 2>&1 || { say "MOUNT FAILED"; tail -n 5 "$OUT/mount.log"; exit 3; }
 rm -f "$OUT/jjpmodes.so"
@@ -42,7 +43,7 @@ shots() {         # shots <name> <how many> <seconds>: a photo as each new capti
     while [ $n -lt "$2" ] && [ "$(date +%s)" -lt $end ]; do
         now=$(shown); if [ "$now" -gt "$was" ]; then
             was=$now; sleep 0.4; n=$((n + 1)); grab "$OUT/$1$n.png"
-            say "    $1$n.png: $(grep 'captions: ' "$LOG" | tail -n 1 | cut -c1-150)"
+            say "    $1$n.png: $(date +%T.%1N) $(grep 'captions: ' "$LOG" | tail -n 1 | cut -c1-150)"
         fi; sleep 0.1; done; }
 grep "captions\|title.cfg" "$LOG" | sed 's/^/    /' | cut -c1-170 | head -8
 check "the row starts Off" "$(grep -q 'captions: the row is Off' "$LOG" && echo 1)"
@@ -51,8 +52,13 @@ row captions 1; sleep 1; check "the row is On" "$(grep -q 'captions: the row is 
 HITS=${HITS:-"switch_spinner_center switch_orbit_left_hi switch_target_jam switch_ramp_left_made switch_target_coma switch_lane_top_left"}
 keep() { { echo 'autodrain 0'; for _ in 1 2 3 4; do for s in $HITS; do echo "press $s"; echo 'sleep 2'; done; done; } > "$OUT/h.txt"
          (cd "$T" && python3 jjpdrive.py "$OUT/h.txt") > "$OUT/drive_hits.log" 2>&1; }
+if [ -n "${REC:-}" ]; then          # PAD-2578: a film of the game's screen (TIMED=1 gives each word a time)
+    ( nice ffmpeg -loglevel error -y -f x11grab -draw_mouse 0 -framerate 15 -i "${JJP_NESTED:-:1}" -t 60 -c:v libx264 -preset ultrafast -crf 16 "$OUT/rec.mp4" < /dev/null > "$OUT/rec.log" 2>&1 & )
+    echo "    rec from $(date +%T.%N | cut -c1-10)"
+fi
 keep & shots cap 5 60; wait %1 2>/dev/null
 check "captions showed" "$([ "$(shown)" -gt 0 ] && echo 1)"
+[ -n "${REC:-}" ] && { say "PROOF $VERDICT"; exit 0; }
 row capsize 2; row capplace 1; row capcolor 1; row capback 0
 keep & shots look 2 60; wait %1 2>/dev/null
 grep "captions" "$LOG" | sed 's/^/    /' | cut -c1-170 | tail -25

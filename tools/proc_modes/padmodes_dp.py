@@ -483,7 +483,7 @@ class DpWords(object):
     def fits(self, look):
         return lambda t: self.wide(t, look["size"]) <= self.size[0] * 0.94
 
-    def show(self, lines, look):
+    def show(self, lines, look, said=None):
         import dp
         import pygame
         CC, (W, H) = _pm().CC, self.size
@@ -494,7 +494,7 @@ class DpWords(object):
         out = pygame.Surface((W, H), pygame.SRCALPHA, 32)
         if CC.ALPHA[look["back"]]:
             out.fill((0, 0, 0, CC.ALPHA[look["back"]]), [x0, y0, w, h])
-        for i, t in enumerate(lines):
+        for i, t in enumerate(lines if said is None else said):     # each where its whole line goes: no word moves
             x, y = (W - wide[i]) // 2, y0 + self.GAP // 2 + 1 + (tall + 1) * i
             row = pygame.Surface((max(1, wide[i]), tall), pygame.SRCALPHA, 32)
             at = 0
@@ -1031,6 +1031,7 @@ def _join(main):
     pm.load_settings(title, modes)                  # PAD-2367: the modes' own rows
     pm.load_access(title, pm.MODE_DIR)              # PAD-2357: colour-blind inserts and spoken scores
     pm.load_coop(title)                             # PAD-2357: co-op and teams
+    pm.load_cards(title)                            # PAD-2496: its awards and characters
     pm.load_comp(title)                             # PAD-2357: competition
     pm.load_idle(title)                             # PAD-2164: the Inactivity Pauses Timers row, before the runtime
     pm.load_quiet(title)                            # PAD-2488: the Quiet Hours row

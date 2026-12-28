@@ -206,7 +206,7 @@ def test_every_spike1_title_gets_its_table(tmp_path):
         assert ids["l_flipper_button"] != ids["r_flipper_button"], t["label"]
         got = padrules.page_h([{"_title": {"handicap": "2 0 -1", "difficulty": "hard", "coop": "teams"}},
                             {"use_handicap": "no"}], port)
-        assert "{7, {2, 0, -1, 0, 3, 2, 0, 0, 0}, %d, %d, 0x1u}" % (ids["l_flipper_button"], ids["r_flipper_button"]) in got
+        assert "{7, {2, 0, -1, 0, 3, 2, 0, 0, 0}, %d, %d, 0x1u, {70, 80, 90, 100, 110, 120, 130}}" % (ids["l_flipper_button"], ids["r_flipper_button"]) in got
     assert "{0, {0, 0, 0, 0, 2, 0, 0, 0, 0}" in padrules.page_h([{"_title": {}}], port)
 
 

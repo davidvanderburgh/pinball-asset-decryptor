@@ -180,7 +180,8 @@ static struct {
 #define PB_LIST PM_MAX
 #define PB_LIST_RGB 0xffd24a
 static struct { char title[40], item[PB_MITEMS][40]; int n, mode[PB_MITEMS]; } PB_L;
-static void sel_closed(int pick);
+static void sel_closed(int pick), sel_moved(void);
+static long cd_pts(long v);                                       /* PAD-2496: pbcards.h */
 
 /* PAD-2495: a mode's own code, pbcode.h */
 struct pc_code;
@@ -679,6 +680,7 @@ static int pb_menu_key(int sw)
     else if (sw == PB.btn[1]) PB.menu_sel = (PB.menu_sel + 1) % n;
     else if (sw == PB.btn[2]) { pb_menu_close(1); return 1; }
     else return 0;
+    if (PB.menu_i == PB_LIST) sel_moved();                        /* PAD-2496 */
     pb_menu_share();
     return 1;
 }
@@ -698,7 +700,7 @@ static void pb_menu_tick(double now)
     PB.menu_last = now;
     int secs = (int)(PB.menu_dead - now + 0.999);
     if (secs != PB.menu_secs) { PB.menu_secs = secs < 0 ? 0 : secs; pb_menu_share(); }
-    if (now >= PB.menu_dead) { say("modes: %s: the menu's time ran out", m ? m->title : "mode list"); pb_menu_close(1); }
+    if (now >= PB.menu_dead) { say("modes: %s: the menu's time ran out", m ? m->title : "the list"); pb_menu_close(1); }
 }
 
 /* ------------------------------------------------------------------------------------------ the screen */
@@ -940,6 +942,7 @@ static void pb_stmt(pb_x *x, int ex)
     case PBW_SCORE: {
         long long v = pb_val(x);
         if (!ex || v <= 0) return;
+        v = cd_pts((long)v);                                      /* PAD-2496 */
         if (m->on) m->total += (long)v;
         pm_pay((long)v);
         if (pm_newest() >= 0) pm_panel(pm_newest());

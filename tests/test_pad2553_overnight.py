@@ -40,8 +40,8 @@ def test_the_night():
 @pytest.mark.parametrize("change, fits", [
     ({}, True), ({"multi": True, "project": ""}, True), ({"project": ""}, False), ({"project_missing": True}, False),
     ({"newer": ""}, False), ({"can_get": False}, False), ({"card_missing": True}, False), ({"patches": True}, False),
-    ({"update_why": "no"}, False), ({"mfr": "jjp"}, False), ({"spike3": True}, False), ({"spike1": True}, False),
-    ({"transfer": False}, False)])
+    ({"update_why": "no"}, False), ({"mfr": "jjp"}, True), ({"spike3": True}, True), ({"spike1": True}, True),
+    ({"mfr": "pedretti"}, False), ({"mfr": "pb", "patches": True, "multi": True}, True), ({"transfer": False}, False)])
 def test_which_machines(change, fits):
     assert rules.fits(row(**change)) is fits
     assert bool(rules.pick([row(**change)], rules.blank(), "n1")) is fits

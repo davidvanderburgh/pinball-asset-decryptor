@@ -142,6 +142,7 @@ static struct {
     char wwhy[PM_MAX][80];
     int from[PB_MITEMS], sw, up;                                  /* the open list's (its rows: PB_L) */
     char why[PB_MITEMS][80], told[80];
+    int chars;                                                    /* PAD-2496: the list is this player's characters */
 } SEL = {.wsw = -1, .sw = -1};
 enum { SEL_COUNT, SEL_ALL, SEL_SCORE };                           /* what has to be put back when nothing is picked */
 
@@ -241,6 +242,14 @@ static void sel_open(int live, int up)
 static void sel_closed(int pick)
 {
     int up = SEL.up, s = co_side(up) - 1;
+    if (SEL.chars) {                                              /* PAD-2496 */
+        const cr_t *c = &cr[PB_L.mode[PB.menu_sel]];
+        SEL.chars = 0;
+        if (!pick) return;
+        cr_pick[up] = PB_L.mode[PB.menu_sel];
+        say("characters: player %d is %s (%s)", up, c->name, AB_KEYS[c->ability]);
+        return;
+    }
     if (pick) {
         int row = PB.menu_sel, i = PB_L.mode[row];
         pm_mode_t *m = &PM.m[i];
@@ -265,6 +274,12 @@ static void sel_closed(int pick)
     if (PG.on && PX.hold_by == PB_LIST) px_let_go("the list is closed");
 }
 
+/* PAD-2496: another row is lit: the characters' heading says what that one does */
+static void sel_moved(void)
+{
+    if (SEL.chars) cr_title(PB_L.title, sizeof PB_L.title, SEL.chars, PB_L.mode[PB.menu_sel]);
+}
+
 /* the list comes down with nothing picked when its ball is over or another of ours has started */
 static void sel_tick(int g, int t, int live, int up)
 {
@@ -272,6 +287,6 @@ static void sel_tick(int g, int t, int live, int up)
     const char *why = !g ? "the game is over" : t ? "a tilt" : !live || up != SEL.up ? "the ball ended"
         : pm_any() ? "another of your modes started" : NULL;
     if (!why) return;
-    say("modes: mode list: closed, nothing picked (%s)", why);
+    say("modes: %s list: closed, nothing picked (%s)", SEL.chars ? "character" : "mode", why);
     pb_menu_close(0);
 }

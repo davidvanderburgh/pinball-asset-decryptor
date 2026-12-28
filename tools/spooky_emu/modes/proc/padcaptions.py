@@ -3,7 +3,7 @@
 
 title.cfg `captions = on [<size>] [<place>] [<color>] [<background>]` adds the Captions row (Off by default) and the rows
 of its look to the settings page (tools/jjp_emu/mkjjpmodes.py CAPTIONS_ROW, CAPTION_PARTS). captions.cfg, beside it, has
-a line a recording: `<path>\\t<ms>\\t<words>`, UTF-8, the path lower case with forward slashes. The path is the END of the
+a line a recording: `<path>\\t<ms>[,<when each word is said, ms>...]\\t<words>`, UTF-8, the path lower case with forward slashes. The path is the END of the
 file the game plays. This file finds the words, follows the sound and splits the words into pages; padmodes_proc.py and
 padmodes_dp.py hook the games' sound code to it and draw what it says. Python 2.7 and 3."""
 import io
@@ -14,7 +14,8 @@ CFG = "captions.cfg"
 NAMES = ("Off", "On")
 KEY, ROW = "captions", "Captions"
 #: part, key, label, the values shown, title.cfg's words for them, the one a plain `on` means
-PARTS = (("size", "capsize", "Caption Size", ("Small", "Medium", "Large", "Extra Large"),
+PARTS = (("words", "capwords", "Caption Word by Word", ("Off", "On"), ("whole", "by_word"), 1),
+         ("size", "capsize", "Caption Size", ("Small", "Medium", "Large", "Extra Large"),
           ("small", "medium", "large", "extra_large"), 1),
          ("place", "capplace", "Caption Place", ("Bottom", "Top"), ("bottom", "top"), 0),
          ("color", "capcolor", "Caption Color", ("White", "Yellow", "Cyan", "Green"),
@@ -44,15 +45,24 @@ def parse(v):
     return dict((p[0], look.get(p[0], p[5])) for p in PARTS)
 
 
+def times(field, words):
+    """PAD-2578: when each word is said, in seconds; () when that is not known or makes no sense: the words show whole."""
+    w = field.split(u",")
+    if len(w) - 1 != len(words.split()) or not all(x.isdigit() for x in w):
+        return ()
+    due = tuple(int(x) / 1000.0 for x in w[1:])
+    return due if list(due) == sorted(due) else ()
+
+
 def read(path):
-    """captions.cfg -> {path: (seconds, words)}; {} when there is none."""
+    """captions.cfg -> {path: (seconds, words, when each is said)}; {} when there is none."""
     out = {}
     try:
         with io.open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
                 w = line.rstrip("\r\n").split(u"\t")
-                if len(w) == 3 and w[0] and w[2].strip() and w[1].isdigit():
-                    out[w[0]] = (int(w[1]) / 1000.0, u" ".join(w[2].split()))
+                if len(w) == 3 and w[0] and w[2].strip() and w[1].split(u",")[0].isdigit():
+                    out[w[0]] = (int(w[1].split(u",")[0]) / 1000.0, u" ".join(w[2].split()), times(w[1], w[2]))
     except (IOError, OSError):
         pass
     return out
@@ -71,9 +81,16 @@ def wrap(words, fits):
     return lines + [cur] if cur else lines
 
 
-def pages(lines, secs):
-    """[(the one or two lines of a page, the second it is over)]: each page's time is its share of the letters."""
+def pages(lines, secs, due=()):
+    """[(the one or two lines of a page, the second it is over)]: over as the first word of the next is said, or with no
+    *due* at its share of the letters."""
     pg = [lines[i:i + 2] for i in range(0, len(lines), 2)]
+    if due:
+        out, n = [], 0
+        for p in pg:
+            n += sum(len(x.split()) for x in p)
+            out.append((p, due[n] if n < len(due) else secs))
+        return out
     total, done, out = float(sum(len(x) for x in lines) or 1), 0, []
     for p in pg:
         done += sum(len(x) for x in p)
@@ -81,14 +98,24 @@ def pages(lines, secs):
     return out
 
 
+def cut(lines, n):
+    """The first *n* words of *lines*, each still a line of its own ("" for one nothing of which is said yet)."""
+    out = []
+    for x in lines:
+        w = x.split()
+        out.append(u" ".join(w[:max(0, n)]))
+        n -= len(w)
+    return out
+
+
 class Captions(object):
     def __init__(self):
         self.on, self.row, self.parts, self.look, self.lines = False, 0, (), {}, {}
-        self.now = None                 # what shows: {words, secs, t0, live, seen, pages}
+        self.now = None                 # what shows: {words, secs, due, t0, live, seen, pages, shows}
         self.waiting = []               # callouts played and not heard yet: [t, [(live, entry)]]
 
     # ------------------------------------------------------------------------------- the option and its rows
-    def load(self, value, folder, parts=("size", "place", "color", "back")):
+    def load(self, value, folder, parts=("words", "size", "place", "color", "back")):
         """title.cfg's value and the folder's words. *parts*: the parts of the look this game can draw."""
         look = parse(value)
         self.lines = read(os.path.join(folder, CFG)) if look is not None else {}
@@ -130,7 +157,7 @@ class Captions(object):
 
     # ------------------------------------------------------------------------------- what plays
     def find(self, path):
-        """(seconds, words) of the game's sound at *path*: the end of the path is a line's, or None."""
+        """(seconds, words, when each is said) of the game's sound at *path*: the end of the path is a line's, or None."""
         if isinstance(path, bytes):
             path = path.decode("utf-8", "replace")
         path = path.replace(u"\\", u"/").lower()
@@ -147,7 +174,8 @@ class Captions(object):
         if not (self.on and self.row and entry):
             return
         now = time.time() if now is None else now
-        self.now = {"words": entry[1], "secs": entry[0], "t0": now, "live": live, "seen": now, "pages": None}
+        self.now = {"words": entry[1], "secs": entry[0], "t0": now, "live": live, "seen": now, "pages": None,
+                    "due": entry[2] if len(entry) > 2 else (), "shows": None}
 
     def played(self, takes, now=None):
         """The game was asked for a sound of several recordings, or one it may queue: the words show when one of them is
@@ -176,14 +204,23 @@ class Captions(object):
         return self.now
 
     def page(self, n, fits, now=None):
-        """The lines of the callout *n* that show now. *fits*(text): it goes on one line."""
+        """What of the callout *n* shows now: (the lines of its page, what is said of each); None before its first word.
+        The same object until that changes. *fits*(text): it goes on one line."""
         if n["pages"] is None:
-            n["pages"] = pages(wrap(n["words"], fits), n["secs"])
+            n["pages"] = pages(wrap(n["words"], fits), n["secs"], n["due"])
         at = (time.time() if now is None else now) - n["t0"]
-        for lines, end in n["pages"]:
-            if at < end:
-                return lines
-        return n["pages"][-1][0]
+        said = sum(1 for t in n["due"] if t <= at) if n["due"] else 1
+        if not said:
+            return None
+        by_word, before = n["due"] and self.look.get("words", 1), 0
+        for i, (lines, end) in enumerate(n["pages"]):
+            if at < end or i == len(n["pages"]) - 1:
+                break
+            before += sum(len(x.split()) for x in lines)
+        key = (i, said - before if by_word else -1)
+        if n["shows"] is None or n["shows"][0] != key:
+            n["shows"] = key, (lines, cut(lines, key[1]) if by_word else lines)
+        return n["shows"][1]
 
 
 C = Captions()

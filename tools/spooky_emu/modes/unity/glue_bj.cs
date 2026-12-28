@@ -314,6 +314,16 @@ public static class Glue {
 
     public static void BallSaveOff(int secs) { }       // the game's timed save runs out by itself
 
+    // PAD-2496: the seconds left of the game's own ball save (0: none runs), and that time set (0 ends it)
+    public static double BallSaveLeft() {
+        var l = Modes.Get<Logic_mode>();
+        return l == null || l.ballsave_timer == null || l.ballsave_timer.isEnded ? 0.0 : l.ballsave_timer.secondsRemaining;
+    }
+    public static void BallSaveSet(double secs) {
+        if (BallSaveLeft() > 0) Modes.Get<Logic_mode>().ballsave_timer.refresh(secs);
+        else if (secs > 0) BallSave((int)Math.Round(secs), 1);
+    }
+
     // ---- the champions' photos (PAD-2466): the game's own high scores, the players' last scores, whether its attract
     // or its initials entry is up, the letters put in so far and the names it gives when none are
     public static readonly string[] HouseNames = { "LYDIA", "OTHO", "ADAM", "BARB", "JUNO" };

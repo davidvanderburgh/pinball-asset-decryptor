@@ -4,12 +4,13 @@ Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago Gaming a
 import os
 
 from .base import rpc
+from ..caption_timer import CaptionTimerMixin
 from ..title_tab import TitleTab
 
 INTRO = "Ways to play that go on the machine with your custom modes. All are off until you tick them."
 
 
-class TitleOptionsTab(TitleTab):
+class TitleOptionsTab(CaptionTimerMixin, TitleTab):
     ns = "titleopts"
     key = "Play Options Title"
     label = "Play options"
@@ -18,7 +19,8 @@ class TitleOptionsTab(TitleTab):
 
     def __init__(self, window):
         super().__init__(window)
-        self.set(intro=INTRO, label="", options=[], error="")
+        self.set(intro=INTRO, label="", options=[], error="", cap_looks=self._cap_looks(), cap_look={})
+        self._cap_value = "on"
 
     # ---------------------------------------------------------------- PAD-2489: the words the captions show
     def project(self):
@@ -33,12 +35,28 @@ class TitleOptionsTab(TitleTab):
         from ...core import captions
         if not captions.on(cfg):
             return {"words": {}}
+        self._cap_value = str(cfg.get("captions") or "on")
+        self.set(cap_look=self._cap_picked())
         project = self.project()
         if not project:
             return {"words": {"why": "Open this game's project: the words come from its callouts."}}
         why = captions.refusal(project)
         n = 0 if why else len(captions.rows(project))
         return {"words": {"why": why, "said": "%s callout%s with words." % (format(n, ","), "" if n == 1 else "s")}}
+
+    def _cap_row(self, idx):
+        from ...core import captions
+        got = captions.rows(self.project()).get(idx)
+        return dict(got, rel=idx) if got else None
+
+    def _cap_picked(self):
+        from ...plugins import title_store
+        MJ = title_store.checker()
+        return dict(MJ.parse_captions(self._cap_value)[1] or MJ.parse_captions("on")[1])
+
+    def on_close(self):
+        self.caption_close()
+        super().on_close()
 
     @rpc
     def caption_words(self):
@@ -73,6 +91,10 @@ class TitleOptionsTab(TitleTab):
     @rpc
     def set_option(self, key, value=""):
         return self.put_option(key, value)
+
+    @rpc
+    def set_options(self, values):
+        return self.put_options(values)
 
     @rpc
     def refresh(self):

@@ -46,5 +46,5 @@ for d in "$MAN"/*.dll; do
 done
 rm -f "$OUT/PadModes.dll"
 mcs -nologo -target:library -nostdlib -noconfig $DEF -r:"$MAN/mscorlib.dll" $refs \
-    -out:"$OUT/PadModes.dll" "$HERE/PadModes.cs" "$HERE/PadBlocks.cs" "$HERE/PadCode.cs" "$HERE/PadVideo.cs" "$HERE/PadLights.cs" "$HERE/PadSounds.cs" "$HERE/PadThemes.cs" "$HERE/PadCalendar.cs" "$HERE/PadAccess.cs" "$HERE/PadMix.cs" "$HERE/PadStock.cs" "$HERE/PadRoom.cs" "$HERE/PadTypes.cs" "$HERE/PadHold.cs" "$HERE/PadQuiet.cs" "$HERE/PadCaptions.cs" "$HERE/PadChat.cs" "$HERE/$GLUE" "$HERE/$HOLD" 2>&1 | grep -v 'warning CS' || true
+    -out:"$OUT/PadModes.dll" "$HERE/PadModes.cs" "$HERE/PadBlocks.cs" "$HERE/PadCode.cs" "$HERE/PadVideo.cs" "$HERE/PadLights.cs" "$HERE/PadSounds.cs" "$HERE/PadThemes.cs" "$HERE/PadCalendar.cs" "$HERE/PadAccess.cs" "$HERE/PadMix.cs" "$HERE/PadStock.cs" "$HERE/PadRoom.cs" "$HERE/PadTypes.cs" "$HERE/PadHold.cs" "$HERE/PadQuiet.cs" "$HERE/PadCaptions.cs" "$HERE/PadCards.cs" "$HERE/PadChat.cs" "$HERE/$GLUE" "$HERE/$HOLD" 2>&1 | grep -v 'warning CS' || true
 ls -l "$OUT/padunity.so" "$OUT/padunity_dllmap.so" "$OUT/PadModes.dll"

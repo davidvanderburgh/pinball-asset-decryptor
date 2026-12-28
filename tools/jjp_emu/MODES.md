@@ -204,7 +204,7 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `hud_bar` | where the game's score bar is, for `hud` and `jm_hud` (PAD-1987): `<top> <part>`, the bar's top in % of the screen (50-99) and a part the game draws only while the bar is up (a name from a census, "The game's own screen" below). Godfather's is built in (`81 atlas_playerup`), and so is Guns N' Roses' (`70.5 atlas_playerup_score`). Without one the stage covers the bar |
 | `coil_holds` | `on` lets this title's modes hold coils (`coil_hold`). Off by default: a hold is a coil kept energised, so it is turned on per title once it has been watched on that machine. `mkjjpmodes.py check` names a `coil_hold` without it |
 | `quiet_hours` | `on` adds a Quiet Hours row, Off by default. `HH:MM HH:MM [volume]` sets the two times and how loud the machine may be between them, in the volume steps of its own menu. `on` alone is 22:00 to 08:00 at half the volume the machine is set to. Off by default (PAD-2488): "Quiet hours" below |
-| `captions` | `on` adds a Captions row, Off by default. While it is On, a callout's words are on the screen as it plays. After `on`, in any order: a size (`small`, `medium`, `large`, `extra_large`), a place (`bottom`, `top`), a color (`white`, `yellow`, `cyan`, `green`) and a background (`outline`, `see_through`, `solid`). `on` alone is medium, bottom, white, see-through. Off by default (PAD-2489): "Captions" below |
+| `captions` | `on` adds a Captions row, Off by default. While it is On, a callout's words are on the screen as it plays. After `on`, in any order: `whole` or `by_word` (each word as it is said, the default), a size (`small`, `medium`, `large`, `extra_large`), a place (`bottom`, `top`), a color (`white`, `yellow`, `cyan`, `green`) and a background (`outline`, `see_through`, `solid`). `on` alone is medium, bottom, white, see-through. Off by default (PAD-2489): "Captions" below |
 | `handicap` | `on` adds a Handicap row for each of 4 players to CUSTOM CODE, so each player can get easier or harder custom modes. `<p1> [p2 p3 p4]` (each -3 to 3) is on, with those levels to start with. Off by default (PAD-2130). The app's Play options and Service menu tabs set it too, with `difficulty`, `coop`, `competition`, `practice`, `idle_pause`, `quiet_hours`, `colour_blind`, `spoken_scores` (PAD-2370) and `captions` (PAD-2489) |
 | `difficulty` | `on` adds a Custom Mode Difficulty row (Very Easy to Extra Hard) to CUSTOM CODE, for every player. `very_easy`, `easy`, `medium`, `hard` or `extra_hard` is on, with that level to start with. Off by default (PAD-2130) |
 | `attract_item` | one of your own pictures, clips or text cards, shown full screen between the game's attract screens (PAD-2136). A line each, up to 16, played in order: `<file> [seconds]` for a picture (6 s by default) or a clip (to its end), or `text [seconds] <line>|<line>` (up to 6 lines). "Your photos, clips and text cards in attract" below |
@@ -427,8 +427,8 @@ logs why and shows no page, and its modes' `jm_setting` gives each row's default
 ## Handicap and difficulty (PAD-2130)
 
 The same idea as Stern's per-player handicap and GAME DIFFICULTY (plugins/stern/handicap.py),
-for our custom modes. They never change the game's own rules: only how long our modes run
-and how many shots they take.
+for our custom modes: how long our modes run and how many shots they take. Of the game's own rules
+only the ball save can change, and only with `handicap_ball_save` (PAD-2496).
 
 Turn them on in title.cfg:
 
@@ -471,6 +471,22 @@ Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% 
 Spooky, Pinball Brothers, Stern Spike 1, Chicago Gaming and Pedretti games have no operator menu for us
 to add rows to. They get a page of their own for the same rows (docs/plans/pad2130_handicap.md).
 
+The levels can be the owner's own (PAD-2496). Six numbers each, for -3 -2 -1 +1 +2 +3:
+
+```
+handicap_levels = 60 75 90 115 130 150     # each level's time share, 25 to 175 %
+handicap_ball_save = -6 -4 -2 2 4 8        # seconds on the game's own ball save, -30 to 60
+```
+
+- With no `handicap_levels` the table above holds. The count share is still 200% less the time share.
+- `handicap_ball_save` changes the game's own ball save once a ball, when it is first seen running:
+  the time left plus the level's seconds, never below 0. When none has run 2 s into the ball and the
+  level adds seconds, one that long starts. With no line the game's own ball save is left alone.
+- It is not on Stern Spike 1, Chicago Gaming and Pedretti: our code there cannot read the ball save.
+- The games' own mode timers and shot counts stay as they are on every one of these makers. They sit in
+  each game's own code, with nothing of theirs to call that changes them.
+- A pinHeck game and Alice in Wonderland have no settings page, so the levels are fixed at the build.
+
 ## Co-op and teams (PAD-2137)
 
 Stern's co-op play for our custom modes: the players of one 2 to 4 player game play as one team, or as
@@ -503,6 +519,57 @@ The log says it: `co-op: game start - Co-op: the players are one team`, `co-op: 
 `co-op: records saved ...`.
 
 Where it runs: JJP, Spooky's Unity, Godot, P-ROC and pinHeck titles, and Pinball Brothers.
+
+### Awards (PAD-2496)
+
+After the co-op or teams result, a card an award says who did best, 3.5 s each: the award's words, who
+(`PLAYER 2`, `PLAYERS 1+3`, `ALL PLAYERS`) and the count, with the character's name when one player won it.
+
+```
+awards = on                                        # points, modes_won, modes_started, longest_ball
+awards = points, modes_won: MODE MASTER            # these two, the second in your own words (27 characters)
+```
+
+| key | words | counts |
+|---|---|---|
+| `points` | MOST POINTS | the player's final score |
+| `mode_points` | MOST CUSTOM MODE POINTS | points from our modes |
+| `modes_won` | MOST MODES WON | our modes finished |
+| `modes_started` | MOST MODES STARTED | our modes started |
+| `longest_ball` | LONGEST BALL (SEC) | seconds, the longest of their balls |
+
+An award nobody scored in is left out, and a new game clears the cards still to come.
+
+### Characters (PAD-2496)
+
+```
+characters = on                                    # the four below
+character1 = THE CLOCK | more_time | Modes last longer
+character2 = THE ACE | fewer_shots | Modes need fewer shots
+character3 = THE STAR | double_points | Modes score double
+character4 = THE GUARD | ball_save | Longer ball save
+```
+
+`character1` to `character8` are a name (16 characters), an ability and a line (22 characters). At a player's
+first ball of a co-op or teams game the list opens (the one a mode's own menu uses): the flippers step, the
+pick button takes one. After 20 s, or when the ball is launched, the one shown is taken. One a teammate has is
+skipped. The pick holds for the whole game. The build writes `character_buttons` from the title's port.
+
+| ability | what it does while its player is up |
+|---|---|
+| `none` | only a name |
+| `more_time` | our modes last 125% |
+| `fewer_shots` | our modes take 75% of the shots |
+| `double_points` | our modes score double |
+| `mode_save` | at least 10 s of ball save as one of our modes starts |
+| `ball_save` | 10 s more on the game's own ball save |
+
+`use_handicap = no` keeps a mode's time and shots as written for a character too. Stern's own characters use
+Godzilla's rules for most of their powers, so these are abilities every runtime can give.
+
+Neither is there in a one-player, practice or competition game. Both need `coop`. Where they run: every runtime
+with co-op but Stern Spike 1, Chicago Gaming and Pedretti, whose games keep the screen once a game is over and
+give our code no list to pick from. Alice in Wonderland has the awards and no characters (it has no list either).
 
 ## Saved progress (PAD-2133)
 
@@ -634,7 +701,13 @@ Spike 1. `captions = on` in title.cfg turns it on, and `captions.cfg` beside it 
 
 `captions.cfg` is written by the app (`core/captions.py`) from the project's transcripts. It is UTF-8, sorted, with LF line
 ends. One line per recording: the sound's path as the game asks for it, in lower case with forward slashes, a tab, its
-length in ms, a tab, the words.
+length in ms, a tab, the words. After the length can come when each word is said, in ms from the start of the recording,
+one time for each word and none before the one in front of it: `2000,0,310,640` (PAD-2578). Any other number of times is
+no times, and the line shows whole.
+
+- **Word by word** (PAD-2578): a line is broken over the screen whole, so no word moves as the others come, and nothing is
+  up before the first one is said. A page turns as the first word of the next page is said. With the setting Off the
+  whole page comes up at once and still turns with the words. The C runtimes share `cap_words.h`.
 
 - A caption goes 150 ms after the voice stops, and never stays past the recording's length by more than that. The next
   callout replaces it. Long words turn over in pages of two lines.
@@ -642,11 +715,11 @@ length in ms, a tab, the words.
 
 Where the sound is seen, and what can be picked, per runtime:
 
-- JJP, Unity, Godot, the pyprocgame games, The Big Lebowski, Pinball Brothers: the game's own sound calls. All four
+- JJP, Unity, Godot, the pyprocgame games, The Big Lebowski, Pinball Brothers: the game's own sound calls. All five
   settings. A few of Scooby-Doo's lines are played in a way that can't be seen (`PlayOneShot`), and have no caption.
-- Alice Cooper: place and color. Spike 1: place, on the dot matrix.
+- Alice Cooper: word by word, place and color. Spike 1: place, on the dot matrix. Word by word is the app's choice there.
 - Alice's Adventures in Wonderland and the pinHeck games (Rob Zombie, Jetsons, Domino's): no settings page, so ticking it in
-  the app turns it on. The pinHeck display has no background to put behind the words, so they can cross the game's own art.
+  the app turns it on, and word by word is the app's choice. The pinHeck display has no background to put behind the words, so they can cross the game's own art.
 - Chicago Gaming, Pedretti: the runtime (`tools/padvm/padrules.h`) draws nothing on the display, so no captions.
 
 ## Quiet hours (PAD-2488)

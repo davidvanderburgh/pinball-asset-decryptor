@@ -10,10 +10,10 @@ from pinball_decryptor.plugins.stern import spike1_captions as SC
 from tests.test_pad2450_s1_page import CHANGE, NEXT, OPEN, SAVE, Rig, needs_gcc
 
 ON = "captions = on medium bottom white see_through\n"
-TABLE = ('#define S1_CAPTIONS 3\nstatic const struct { uint64_t off; uint32_t ms; const char *words; } S1_CAP[3] = {\n'
-         '    {0x1000ULL, 1000u, "HODOR"},\n'
-         '    {0x2000ULL, 3000u, "YOU KNOW NOTHING JON SNOW AND I AM ONLY HERE TO SAY SO AGAIN"},\n'
-         '    {0x100003000ULL, 0u, "FAR ALONG THE CARD"},\n};\n')
+TABLE = ('#define S1_CAPTIONS 3\nstatic const struct { uint64_t off; uint32_t ms; const char *words; const uint16_t *due; } S1_CAP[3] = {\n'
+         '    {0x1000ULL, 1000u, "HODOR", 0},\n'
+         '    {0x2000ULL, 3000u, "YOU KNOW NOTHING JON SNOW AND I AM ONLY HERE TO SAY SO AGAIN", 0},\n'
+         '    {0x100003000ULL, 0u, "FAR ALONG THE CARD", 0},\n};\n')
 
 
 def test_the_words_fit_the_displays_letters():
@@ -29,7 +29,7 @@ def _cfg(tmp_path, title, *rows):
 
 def test_the_words_are_read_only_when_captions_are_on(tmp_path):
     row = ("callouts/idx0021-t2.wav", 1500, "Hodor!")
-    assert SC.lines(_cfg(tmp_path, ON, row)) == {(21, 1): (1500, "HODOR!")}
+    assert SC.lines(_cfg(tmp_path, ON, row)) == {(21, 1): (1500, "HODOR!", ())}
     assert SC.lines(_cfg(tmp_path, "captions = off\n", row)) == {}
     assert SC.lines("") == {}
 
@@ -51,7 +51,7 @@ def test_the_table_quotes_the_words(tmp_path, monkeypatch):
     card.write_bytes(b"x")
     monkeypatch.setattr(SC, "_records", lambda c: [{"idx": 1, "tracks": [(0x1234, 1)]}])
     text = SC.table_c(d, str(card))
-    assert "#define S1_CAPTIONS 1\n" in text and '{0x1234ULL, 700u, "HE SAID \\"WHAT?\\?\\""}' in text
+    assert "#define S1_CAPTIONS 1\n" in text and '{0x1234ULL, 700u, "HE SAID \\"WHAT?\\?\\"", 0}' in text
 
 
 def _rig(tmp_path, monkeypatch, title=ON, modes=True):

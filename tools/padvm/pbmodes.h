@@ -189,6 +189,9 @@ typedef struct {
     volatile uint32_t cc_serial;                                  /* moves on each callout */
     volatile double cc_t0;
     char cc_words[1000];
+    /* PAD-2578, after the rest: when each of those words is said, ms after cc_t0 (cc_timed of them, 0: not known) */
+    volatile int32_t cc_by_word, cc_timed;
+    volatile uint32_t cc_due[200];                                /* cap_words.h CW_MAX */
     /* PAD-2580, after the rest too: the chat's vote (pb_chat.h): two of its panel, the one to show, whether it is up */
     char vote[2][512] __attribute__((aligned(8)));
     volatile int32_t vote_at, vote_up;
@@ -209,7 +212,7 @@ static struct {
     void (*sound)(unsigned);
     void (*sol)(unsigned);
     void (*lamp_set)(unsigned, unsigned);
-    volatile uint8_t *in_game, *in_tilt, *in_bonus, *player_up, *ball_up, *valid_playfield, *scores;
+    volatile uint8_t *in_game, *in_tilt, *in_bonus, *player_up, *players, *ball_up, *valid_playfield, *scores;
     volatile uint32_t *lamp_modes;
     /* PAD-2034, each 0 when the cfg has no place for it (that key then does nothing, and says so) */
     void (*ball_set)(unsigned);
@@ -333,6 +336,9 @@ static struct {
     int rec_read;
     double until;                                                 /* the co-op box goes at */
 } CO;
+#define PADCARDS_SAY say
+#define PADCARDS_GAME CO.game
+#include "../jjp_emu/padcards.h"                                  /* PAD-2496: awards and characters */
 
 /* PAD-2132: practice mode (title.cfg practice = on; core/practice.py has the numbers). In attract both flipper
  * buttons held 1.5 s open the practice menu: NORMAL GAME, each of our modes, then each of the game's own (prgame).
@@ -561,6 +567,8 @@ static void pbf_wav(void *chunk, const char *path), pbf_play(void *chunk);   /* 
 static int pbf_wanted(const char *dir);                           /* PAD-2120: the score feed (pb_feed.h) */
 static int pbl_wanted(const char *dir);                           /* PAD-2139: the light shows (pb_lights.h) */
 static void pbl_id(const char *v);
+static int pl_hc_time[7] = {70, 80, 90, 100, 110, 120, 130};     /* PAD-2496: the config's "shares" line */
+static int pl_hc_save[7];                                         /* "saves": seconds more at each ball, or fewer */
 static void pbl_load(void);
 static void pbl_tick(void);
 static void pb_feed_arm(const char *dir);
@@ -604,7 +612,7 @@ static void pm_init(void)
     unsigned long size = 0;
     unsigned long long hash = 0, thash = 0;
     unsigned long tsize = 0;
-    unsigned long a[32] = {0};
+    unsigned long a[40] = {0};
     /* the first 12 every mode needs; the rest (PAD-2034) only the keys that use them */
     static const char *names[] = {"score", "sound", "sol", "lamp_set", "in_game", "in_tilt", "in_bonus", "player_up",
                                   "ball_up", "valid_playfield", "scores", "lamp_modes",
@@ -612,7 +620,8 @@ static void pm_init(void)
                                   "sol_stop", "music_off", "music_on", "lamp_colors", "leff_modes", "leff_colors",
                                   "leff_start", "leff_stop", "tm_begin", "mb_start",   /* PAD-2038: these two */
                                   "game_balls", "extra_balls", "flip_off",   /* PAD-2132: practice's */
-                                  "timer_lock", NULL};                    /* PAD-2164: timer_lock_count */
+                                  "timer_lock",                           /* PAD-2164: timer_lock_count */
+                                  "players", NULL};                       /* PAD-2496: num_players, who joined */
     enum { PM_NEEDED = 12 };
     char *ln = NULL;                                              /* a Blocks mode's lines are long */
     size_t lcap = 0;
@@ -632,6 +641,11 @@ static void pm_init(void)
         else if (!strcmp(k, "font")) snprintf(PM.font, sizeof PM.font, "%s", v);
         else if (!strcmp(k, "levels"))                            /* PAD-2130: hc_on h1 h2 h3 h4 df_on df */
             sscanf(v, "%d %d %d %d %d %d %d", &PL.hc_on, &PL.hc[0], &PL.hc[1], &PL.hc[2], &PL.hc[3], &PL.df_on, &PL.df);
+        else if (!strcmp(k, "shares") || !strcmp(k, "saves")) {  /* PAD-2496: seven numbers, -3 .. +3 */
+            int n[7];
+            if (sscanf(v, "%d %d %d %d %d %d %d", &n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6]) == 7)
+                memcpy(k[1] == 'h' ? pl_hc_time : pl_hc_save, n, sizeof n);
+        }
         else if (!strcmp(k, "pbuttons")) sscanf(v, "%d %d", &PL.btn[0], &PL.btn[1]);
         else if (!strcmp(k, "select_buttons")) pb_buttons(v);     /* PAD-2493: left, right, pick */
         else if (!strcmp(k, "sndshot")) pbs_cfg(v);               /* PAD-2134 */
@@ -669,6 +683,7 @@ static void pm_init(void)
         else if (!strcmp(k, "pcount")) ml_set_secs(v);
         else if (!strcmp(k, "ptitle")) ml_copy(ml_title, sizeof ml_title, v, strlen(v));
         else if (!strcmp(k, "pnormal")) ml_copy(ml_normal, sizeof ml_normal, v, strlen(v));
+        else if (!strcmp(k, "awards") || !strcmp(k, "characters") || !strcmp(k, "character")) cd_cfg(k, v);   /* PAD-2496 */
         else if (!strcmp(k, "coop")) { PL.co_style = atoi(v) == 2 ? 2 : atoi(v) == 1 ? 1 : 0; PL.co = PL.co_style; }
         else if (!strcmp(k, "setrow")) ms_cfg(v);                 /* PAD-2367 */
         else if (!strcmp(k, "hud_at")) sscanf(v, "%d %d %d %d", &pm_hud_at[0], &pm_hud_at[1], &pm_hud_at[2], &pm_hud_at[3]);
@@ -858,6 +873,7 @@ static void pm_init(void)
         return;
     }
     if (role == 1 && pbn_wanted(d)) PM.files = 1;                 /* PAD-2467: our mixer channel, for the names */
+    if (cd_ready(PL.co_style)) say("co-op: %d award(s), %d character(s)", aw_n, cr_on ? cr_n : 0);     /* PAD-2496 */
     for (int i = 0; i < PM.n; i++) {                              /* PAD-2130: each start scales from these */
         pm_mode_t *b = &PM.m[i];
         b->b_seconds = b->seconds; b->b_complete = b->complete; b->b_ball_save = b->ball_save;
@@ -944,6 +960,7 @@ static void pm_init(void)
     PM.in_tilt = (volatile uint8_t *)AT(5);
     PM.in_bonus = (volatile uint8_t *)AT(6);
     PM.player_up = (volatile uint8_t *)AT(7);
+    PM.players = (volatile uint8_t *)AT(32);
     PM.ball_up = (volatile uint8_t *)AT(8);
     PM.valid_playfield = (volatile uint8_t *)AT(9);
     PM.scores = (volatile uint8_t *)AT(10);
@@ -1072,6 +1089,7 @@ static void co_box(double secs, const char *a, const char *b, const char *c)
 
 static void co_game_start(void)
 {
+    cd_new_game();
     PL.cp_game = PL.cp_on && PL.cp;                               /* PAD-2131: latched, as Co-op Play is */
     if (PL.cp_on)
         say("competition: game start - %s", PL.cp_game ? (PL.cp_flag && *PL.cp_flag ? "a competition game (the game's "
@@ -1131,17 +1149,26 @@ static void co_game_end(void)
         say("co-op: game over, teams: %s (%s)", a, b);
     }
     co_box(10, a, b, c);
+    cd_game_end(CO.players > 4 ? 4 : CO.players, CO.sc);          /* PAD-2496: the awards wait for it to go */
 }
 
 /* each pm_tick, after the score feed's (it reads CO.players for the report's game_type) */
 static void co_tick(int g, int up)
 {
     if (g && CO.game && up >= 1 && up <= 4) {
+        int in = PM.players ? *PM.players : 0;                    /* who joined, before their first ball */
+        if (in >= up && in <= 4 && in > CO.players) CO.players = in;
         if (up > CO.players) CO.players = up;
         for (int p = 1; p <= CO.players; p++) CO.sc[p] = pm_player_score(p);
     }
     if (!g && PM.last_in_game) co_game_end();
-    if (PM.sh && PM.sh->co_on && now_s() >= CO.until) { PM.sh->co_on = 0; PM.sh->seq++; }
+    if (PM.sh && PM.sh->co_on && now_s() >= CO.until) {
+        if (!g && cd_next()) {                                    /* PAD-2496 */
+            char c[48];
+            snprintf(c, sizeof c, "%s%s%s", aw_q[aw_qi - 1].count, aw_q[aw_qi - 1].name[0] ? "  " : "", aw_q[aw_qi - 1].name);
+            co_box(AW_MS / 1000.0, aw_q[aw_qi - 1].title, aw_q[aw_qi - 1].who, c);
+        } else { PM.sh->co_on = 0; PM.sh->seq++; }
+    }
 }
 
 /* PAD-2137: mode i's online lines for *when* (0 start, 1 shot on switch sw, 2 won, 3 end) */
@@ -1729,7 +1756,6 @@ static int pm_music_mode(void) { return PS.n >= 2 ? PS.mode : 1; }   /* PAD-2492
 /* ------------------------------------------------------- PAD-2130: handicap, difficulty and the operator's page */
 #define PL_HOLD 5.0
 #define PL_IDLE 20
-static const int pl_hc_time[7] = {70, 80, 90, 100, 110, 120, 130};
 static const int pl_df_time[5] = {125, 110, 100, 90, 75};
 static const char *const pl_df_name[5] = {"Very Easy", "Easy", "Medium", "Hard", "Extra Hard"};
 static const char *const pl_df_key[5] = {"very_easy", "easy", "medium", "hard", "extra_hard"};
@@ -1751,8 +1777,9 @@ static int pl_td(void) { return PL.df_on && !PL.cp_game ? pl_df_time[PL.df] : 10
 /* the hits mode m needs to start for the player up */
 static int pl_need(pm_mode_t *m, int up)
 {
-    if (m->hc_off || !(PL.hc_on || PL.df_on) || m->b_start_count <= 1) return m->start_count;
-    return pl_scale(m->b_start_count, 200 - pl_th(up), 200 - pl_td());
+    if (m->hc_off || m->b_start_count <= 1) return m->start_count;
+    int n = PL.hc_on || PL.df_on ? pl_scale(m->b_start_count, 200 - pl_th(up), 200 - pl_td()) : m->b_start_count;
+    return cd_scale(n, up, 1);                                    /* PAD-2496: the player's character */
 }
 
 /* mode m starting for the player up: its time, shots and saves by the levels */
@@ -2585,6 +2612,7 @@ static int pw_count(const pm_mode_t *m, int up)
 }
 
 #include "pbselect.h"                       /* PAD-2493: a mode that runs on after its ball, and the list */
+#include "pbcards.h"                        /* PAD-2496: characters, and the game's own ball save */
 
 static void pm_start(int i, const char *why)
 {
@@ -2592,6 +2620,8 @@ static void pm_start(int i, const char *why)
     int up = *PM.player_up;
     double now = now_s();
     pl_levels(m, up);                                             /* PAD-2130 */
+    cd_levels(m, up);                                             /* PAD-2496 */
+    cd_count(AW_STARTED, up, 1);
     m->on = 1; m->hits = 0; m->total = 0; m->ab_used = 0; m->mb_phase = 0;
     m->carried = m->one_ball = 0;                                 /* PAD-2493 */
     m->mb_seen = m->mb_told = m->pend = 0;                        /* PAD-2367 */
@@ -2677,7 +2707,7 @@ static void pm_end(int i, int result, const char *why)
         snprintf(w, sizeof w, "its custom mode ended: %s", why);
         rules_finish(w, 1);
         vm_done_mode = -1;                                        /* ended here: not again from pm_tick */
-        if (vm_done_pts > 0) { m->total += vm_done_pts; pm_pay(vm_done_pts); }   /* its total was up: it pays */
+        if (vm_done_pts > 0) { long p = cd_pts(vm_done_pts); m->total += p; pm_pay(p); }   /* its total was up: it pays */
         pm_vkick(m);
     }
     for (int j = 0; j < PM.n; j++)                                /* the modes inside it end first */
@@ -2701,6 +2731,8 @@ static void pm_end(int i, int result, const char *why)
         snprintf(w, sizeof w, "END (%s): %d shots, total %ld", why, m->hits, m->total);
         blk_bot_log((long long)(now * 1000), m->b->wkey, w);
     }
+    cd_count(AW_MODE_POINTS, m->run_up, m->total);                /* PAD-2496 */
+    if (won) cd_count(AW_WON, m->run_up, 1);
     feed_board_result(m->name, sizeof m->name, m->run_up, m->total, won, (long)((now - m->run_t0) * 1000.0),   /* PAD-2293 */
                       pl_hc(m->run_up) ? "the player has a handicap" : PL.df_on && !PL.cp_game && PL.df != 2
                       ? "Custom Mode Difficulty is not Medium" : CO.game && CO.players >= 2 ? "it is a co-op game" : NULL);
@@ -2766,6 +2798,7 @@ static void pm_shot(int i, int sw)
     long pts = 0;
     if (!pmr_value(&m->r, sw, pm_has(l, n, sw), m->points, m->hits + 1, &pts)) return;     /* PAD-2366 */
     m->hits++;
+    pts = cd_pts(pts);                                            /* PAD-2496 */
     m->total += pts;
     pm_pay(pts);
     if (m->r.nsp || m->r.rising) say("modes: %s: shot %d on switch %d pays %ld", m->title, m->hits, sw, pts);
@@ -2773,8 +2806,8 @@ static void pm_shot(int i, int sw)
     pb_anyshot(i);
     if (!m->on) return;                                           /* its blocks ended it */
     if (m->complete > 0 && m->hits >= m->complete) {
-        m->total += m->complete_points;
-        pm_pay(m->complete_points);
+        m->total += cd_pts(m->complete_points);
+        pm_pay(cd_pts(m->complete_points));
         pm_snd(m, PM_SND_COMPLETE);
         pm_coil(m->coil[2]);
         pm_end(i, 1, "complete");
@@ -3120,6 +3153,7 @@ static void pm_tick(void)
         pm_mode_t *m = i < PM.n ? &PM.m[i] : NULL;
         if (m && m->on) {
             if (won) pts += m->complete_points;
+            pts = cd_pts(pts);                                    /* PAD-2496 */
             m->vid_out = vm_done_out; m->vid_score = vm_done_score; m->vid_paid = pts;    /* PAD-2369 */
             if (m->b) m->b->vid_over = 1;
             m->total += pts;
@@ -3278,6 +3312,7 @@ static void pm_tick(void)
     pbn_tick();                                                    /* PAD-2467 */
     pbc_tick(g, up, bu);                                           /* PAD-2580 */
     pbp_tick(g);                                                  /* PAD-2466 */
+    cd_tick(live && !ball_end, up, pf, new_ball);                 /* PAD-2496 */
     co_tick(g, up);                                                /* PAD-2137 */
     /* PAD-2133: the game over ends a ball only when it reached play: Queen puts up a ball past the last (ball 6 of a
      * 5-ball game) as the game ends, and that one is never played */

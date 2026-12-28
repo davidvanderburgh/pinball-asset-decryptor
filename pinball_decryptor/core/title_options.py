@@ -16,6 +16,12 @@ OPTIONS = (
     {"key": "coop", "name": "Co-op play", "rows": "Co-op Play",
      "does": "Lets 2 to 4 players play one game as a team, or as two teams (players 1 and 3 against 2 and 4). They "
              "share custom mode progress, and the team's score shows at each ball."},
+    {"key": "awards", "name": "Co-op awards", "rows": "", "needs": "coop",
+     "does": "Shows who did best at the end of a co-op or team game, one award at a time: most points, most custom "
+             "modes finished, longest ball."},
+    {"key": "characters", "name": "Co-op characters", "rows": "", "needs": "coop",
+     "does": "Lets each player of a co-op or team game pick a character at their first ball. Each character has its "
+             "own ability, like longer custom modes or a longer ball save."},
     {"key": "competition", "name": "Prolonged Competition", "rows": "Prolonged Competition", "starts": "Off",
      "does": "Makes every game a fair competition game, with no handicap and no co-op. The operator turns it on at "
              "the machine, and it lasts until the machine is switched off."},
@@ -38,6 +44,9 @@ OPTIONS = (
      "does": "Shows the words of each callout on the machine's screen while it plays, for players who can't hear it."},
 )
 KEYS = tuple(o["key"] for o in OPTIONS)
+#: PAD-2496: the title.cfg lines an option keeps besides its own, each set the same way
+PARTS = dict({"handicap_levels": "handicap", "handicap_ball_save": "handicap"},
+             **{"character%d" % n: "characters" for n in range(1, 9)})
 #: what ticking an option's row writes
 TICKED = {"colour_blind": "red_green"}
 #: a title whose runtime has no settings page (pinHeck): the option is fixed when the update is made
@@ -64,7 +73,9 @@ def problem(MJ, key, value):
     """Why *value* is not one *key* takes, or "". The runtime's own reader decides."""
     parse = {"handicap": MJ.parse_handicap, "difficulty": MJ.parse_difficulty, "coop": MJ.parse_coop,
              "colour_blind": MJ.parse_colour_blind, "spoken_scores": MJ.parse_spoken,
-             "quiet_hours": MJ.parse_quiet, "captions": MJ.parse_captions}.get(key, MJ.parse_practice)
+             "quiet_hours": MJ.parse_quiet, "captions": MJ.parse_captions, "awards": MJ.parse_awards,
+             "handicap_levels": MJ.parse_handicap_levels, "handicap_ball_save": MJ.parse_handicap_ball_save,
+             }.get(key, MJ.parse_character if PARTS.get(key) == "characters" else MJ.parse_practice)
     return parse(value or "")[0] or ""
 
 
@@ -73,6 +84,38 @@ def is_on(MJ, key, value):
     if problem(MJ, key, value):
         return False
     return str(value or "").strip().lower() not in ("", "off", "no")
+
+
+def levels(MJ, form, title_cfg):
+    """What each handicap level does, as the rows of a grid (PAD-2496): ``[{key, name, unit, lo, hi, step, values,
+    stock}]``, six numbers a row for -3 to +3 without 0; the ball save row only on a title that has it."""
+    out = []
+    for key, name, unit, step, lim, got, stock in (
+            ("handicap_levels", "Custom mode time", "%", 5, MJ.HANDICAP_SHARE, MJ.level_shares, MJ.level_shares({})),
+            ("handicap_ball_save", "Game's own ball save", "s", 1, MJ.HANDICAP_SAVE, MJ.level_saves, (0,) * 7)):
+        if key in form:
+            v = list(got(title_cfg))
+            out.append({"key": key, "name": name, "unit": unit, "step": step, "lo": lim[0], "hi": lim[1],
+                        "values": v[:3] + v[4:], "stock": list(stock[:3] + stock[4:])})
+    return out
+
+
+def awards(MJ, value):
+    """Every award, ticked or not, with its words: ``[{key, words, on, stock, stock_on, counts}]``. An award that is
+    off shows the words it comes with."""
+    got = dict(MJ.parse_awards(value)[1] or MJ.parse_awards("on")[1])
+    return [{"key": k, "on": k in got, "words": got.get(k, words), "stock": words, "stock_on": on, "counts": counts}
+            for k, words, on, counts in MJ.AWARDS]
+
+
+def characters(MJ, title_cfg):
+    """What the Characters window shows: the ones the title has (or comes with), the abilities to pick from and the
+    longest name and line."""
+    got = MJ.characters_of(dict(title_cfg, characters="on", coop="on"))
+    return {"rows": [{"name": n, "ability": a, "line": x} for n, a, x in got],
+            "stock": [{"name": n, "ability": a, "line": x} for n, a, x in MJ.CHARACTERS],
+            "abilities": [{"value": k, "label": name, "does": does} for k, name, does in MJ.ABILITIES],
+            "max": MJ.MAX_CHARACTERS, "name_max": MJ.CHARACTER_NAME, "line_max": MJ.CHARACTER_LINE}
 
 
 def quiet(MJ, value, volume):
@@ -91,7 +134,7 @@ def caption_look(MJ, value, parts):
     ``[{part, name, choices: [{value, name}], at, stock}]``; the defaults for a value that is off."""
     look = MJ.parse_captions(value)[1] or MJ.parse_captions("on")[1]
     return [{"part": p, "name": row[1], "choices": [{"value": w, "name": n} for w, n in zip(row[4], row[3])],
-             "at": look[p], "stock": row[5]} for p, row in MJ.CAPTION_PARTS.items() if p in parts]
+             "at": look[p], "stock": row[5]} for p, row in MJ.CAPTION_PARTS.items() if p in parts or p + "_built" in parts]
 
 
 def offered(MJ, form, title_cfg, page=True, engine="", volume=None, zoned=False, captions=None):
@@ -114,22 +157,36 @@ def offered(MJ, form, title_cfg, page=True, engine="", volume=None, zoned=False,
             if zoned:
                 out[-1]["does"] = ZONED
             out[-1]["ticked"] = "%(start)s %(end)s %(volume)d" % q
+        if k == "handicap":
+            out[-1]["levels"] = levels(MJ, form, title_cfg)
+        if k == "awards":
+            out[-1]["awards"] = {"max": MJ.AWARD_WORDS, "rows": awards(MJ, v)}
+        if k == "characters":
+            out[-1]["characters"] = characters(MJ, title_cfg)
+        if o.get("needs"):                                  # it does nothing without that other option
+            out[-1]["needs"] = "" if is_on(MJ, o["needs"], title_cfg.get(o["needs"])) else o["needs"]
+        bad = [(p, problem(MJ, p, title_cfg.get(p))) for p in PARTS if PARTS[p] == k and p in form]
+        out[-1]["part_problem"] = next(("%s in title.cfg: %s" % b for b in bad if b[1]), "")
         if k == "captions":                                 # the parts of the look this game draws
             look = out[-1]["look"] = caption_look(MJ, v, captions)
             if page and look:
-                out[-1]["rows"] = ", ".join([o["rows"]] + [x["name"] for x in look])
+                out[-1]["rows"] = ", ".join([o["rows"]] + [x["name"] for x in look if x["part"] in captions])
     return out
 
 
 def put(MJ, form, title_cfg, key, value):
     """*title_cfg* with *key* set to *value* ("" = off). ValueError for a key the title does not take or a value the
     runtime refuses, so a bad one never reaches the file."""
-    if key not in KEYS or key not in form:
+    if (key not in KEYS and key not in PARTS) or key not in form:
         raise ValueError("this game does not take %s" % key)
     value = str(value or "").strip()
     bad = problem(MJ, key, value)
     if bad:
         raise ValueError("%s %s" % (key, bad))
     out = dict(title_cfg)
+    if key in PARTS:                                        # a level row the same as the app's is not kept
+        same = [r for r in levels(MJ, form, {key: value}) if r["key"] == key and r["values"] == r["stock"]]
+        out[key] = "" if same else value
+        return out
     out[key] = value if is_on(MJ, key, value) else ""
     return out

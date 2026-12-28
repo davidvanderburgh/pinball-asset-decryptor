@@ -1,9 +1,9 @@
 {
  "cgr_title.h": "b841487ba45fa2462e3e796e8fc454c20b926f59238d1e93a0fb37c3042043f4",
  "pad_video_modes.c": "98b7c750602d9cc00736e8e8eed8f74babd5c1db14cb2d8b3c752a9335eb0c38",
- "padpage.h": "920d605e1c0f1eb6fdf6a73ed0ad49a05d6de9bb8e62fb29c212de9ecdf2c7e0",
+ "padpage.h": "c91e4dfacdc917bd290735312c0e28c6a438b5d04c8a5e5ebb93b36f7fad670f",
  "padquiet_sdl.h": "760e456d3cccca2c49934052b356e6b0aa12eca6fdfbd6fa826f911182e51aae",
- "padrules.h": "41016c4960012c6510e145b5eef40ce51b53835975efa402009f5a0f26935e66",
+ "padrules.h": "883c48d0bc4170765467f3ab538eab055aa1b368cb4d524ea4220f6e8106270e",
  "padrules_page.h": "8e43827c9e3e4363af34c20c05325144ce379ef2141d9d431f12e1f90fc48bf9",
  "padrules_z5.c": "a431e44ca4419a57a13be7aade6ed35c8b3ddbc8cbf5209f743dbd316e2bb7d2",
  "totan_stub.c": "d9a9e6d36b4ed28399ed70cca0da719dc37609c2c530b13711c6c25d9dfb58a6",

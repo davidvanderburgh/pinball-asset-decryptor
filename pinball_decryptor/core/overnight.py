@@ -37,15 +37,19 @@ CLOSED = "PAD was closed before it was done."
 
 
 def offered(mfr):
-    """Whether *mfr*'s machines are updated overnight, in the era it is on."""
-    # parity: PAD-2553 ships on Stern Spike 2 first; the rules and the run here are for every maker
-    return mfr.key == "stern" and getattr(mfr, "current_era", "") == "spike2"
+    """Whether *mfr*'s machines are updated overnight, in the era it is on: PAD can download the maker's new code
+    (PAD-2446: Pedretti puts no file on a page) and move a project onto it."""
+    from . import maker_downloads
+    if not maker_downloads.offered(mfr.key):
+        return False
+    # parity: Stern's older games are ROM sets, and no new code comes out for them
+    return mfr.key != "stern" or getattr(mfr, "current_era", "") in ("spike1", "spike2", "spike3")
 
 
 def row_offered(row):
     """The same for one machine of My machines."""
-    # parity: PAD-2553 ships on Stern Spike 2 first; the rules and the run here are for every maker
-    return row.get("mfr") == "stern" and not row.get("spike3") and not row.get("spike1")
+    from . import maker_downloads
+    return maker_downloads.offered(row.get("mfr") or "")
 
 
 # ---- the option ---------------------------------------------------------------------------------------------
@@ -103,7 +107,10 @@ def fits(row):
     """Whether *row* of My machines has newer code that PAD can download and build by itself."""
     if not row_offered(row) or not row.get("newer") or not row.get("can_get") or not row.get("transfer"):
         return False
-    if row.get("card_missing") or row.get("patches") or row.get("update_why"):
+    if row.get("card_missing") or row.get("update_why"):
+        return False
+    # Pinball Brothers' updates hold only what changed: a multi-boot takes one as it is, a project can't move onto one
+    if row.get("patches") and not row.get("multi"):
         return False
     return bool(row.get("multi")) or bool(row.get("project") and not row.get("project_missing"))
 

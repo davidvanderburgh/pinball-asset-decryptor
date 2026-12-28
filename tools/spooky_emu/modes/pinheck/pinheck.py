@@ -49,12 +49,15 @@ BLOCKS_MAX = 32768
 #: (padheck.c's struct pad_levels); the blocks section comes after it
 LEVELS_MAGIC = 0x314C4850       # "PHL1"
 LEVEL_PLAYERS = 4
+#: PAD-2496: the co-op awards, the characters and the ball save changes (padheck.c's struct pad_cards), after the levels
+CARDS_MAGIC = 0x31524850       # "PHR1"
+CARDS_SIZE = 528
 #: PAD-2495: the modes' own code (padcode.c's struct pc_sec), after the sounds section and before the blocks; its
 #: variables live in the RAM between struct run and the blocks' memory
 CODE_MAGIC = 0x31434850         # "PHC1"
 CODE_FILE = 24
 CODE_ENTRY = 9 * 4 + 4 * 4 + CODE_FILE
-CODE_RAM = (0xA0010880, 0xA0012000)
+CODE_RAM = (0xA0010900, 0xA0012000)
 CODE_CALLS = ("start", "shot", "scored", "tick", "end", "idle", "always", "ball", "game_mode")
 #: what padcode.c has for the compiler and for a mode's own use
 CODE_HAS = ("__sanitizer_cov_trace_pc", "__ubsan_handle_type_mismatch_v1_abort", "__ubsan_handle_divrem_overflow_abort",
@@ -452,16 +455,35 @@ def level_rows(m, title):
     b = bases(m)
     if not (hc_on or df_on) or (m.get("use_handicap") or "yes").strip().lower() == "no":
         return [dict(b) for _p in range(LEVEL_PLAYERS)]
-    rows = []
+    rows, sh = [], J.level_shares(title)               # PAD-2496
     for p in range(LEVEL_PLAYERS):
         h, d = (hc[p] if hc_on else 0), (df if df_on else J.DIFFICULTY_MEDIUM)
-        rows.append(dict(seconds=min(J.level_scale(b["seconds"], h, d), 0xFFFF),
-                         complete=min(J.level_scale(b["complete"], h, d, True), 0xFFFF),
+        rows.append(dict(seconds=min(J.level_scale(b["seconds"], h, d, False, sh), 0xFFFF),
+                         complete=min(J.level_scale(b["complete"], h, d, True, sh), 0xFFFF),
                          start_count=b["start_count"] if b["start_count"] <= 1 else
-                         min(J.level_scale(b["start_count"], h, d, True), 0xFFFF),
-                         ball_save=min(120, J.level_scale(b["ball_save"], h, d)),
-                         mb_save=min(120, J.level_scale(b["mb_save"], h, d))))
+                         min(J.level_scale(b["start_count"], h, d, True, sh), 0xFFFF),
+                         ball_save=min(120, J.level_scale(b["ball_save"], h, d, False, sh)),
+                         mb_save=min(120, J.level_scale(b["mb_save"], h, d, False, sh))))
     return rows
+
+
+def pack_cards(modes, title):
+    """struct pad_cards (padheck.c), after the levels: empty when title.cfg asks for none of the co-op awards, the
+    characters and a change to the game's own ball save."""
+    J = _mj()
+    awards, chars = J.awards_of(title), J.characters_of(title)
+    hc_on, hc, _on, _df = levels_of(title)
+    saves = [J.level_saves(title)[h + 3] if hc_on else 0 for h in hc]
+    if not (awards or chars or any(saves)):
+        return b""
+    text = lambda s, n: str(s).upper().encode("ascii", "replace")[:n - 1].ljust(n, b"\0")  # noqa: E731
+    plain = sum(1 << i for i, m in enumerate(modes) if (m.get("use_handicap") or "yes").strip().lower() == "no")
+    out = struct.pack("<IIBB2x4b", CARDS_MAGIC, plain, len(awards), len(chars), *saves)
+    out += b"".join(struct.pack("<28sB3x", text(a[1], 28), J.AWARD_KEYS.index(a[0])) for a in awards).ljust(5 * 32, b"\0")
+    out += b"".join(struct.pack("<17s23sB3x", text(n, 17), text(line, 23), J.ABILITY_KEYS.index(ab))
+                    for n, ab, line in chars).ljust(8 * 44, b"\0")
+    assert len(out) == CARDS_SIZE
+    return out
 
 
 def pack_levels(modes, title):
@@ -736,7 +758,7 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=(), ca
         title = next((m["_title"] for m in modes if m.get("_title") is not None), {})
     snd = pack_sounds(sounds, port, title) if sounds else b""
     modes = in_music_mode(modes, music_mode(parse_sounds(sounds), title) if sounds else 1)
-    data = pack_data(modes, port, off) + pack_levels(modes, title) + snd
+    data = pack_data(modes, port, off) + pack_levels(modes, title) + pack_cards(modes, title) + snd
     data += b"\0" * (-len(data) % 4)
     words = pack_captions(captions, stem) if captions and not off else b""
     data += words
@@ -783,43 +805,69 @@ CAP_KEY = re.compile(r"(?:^|/)_f([0-9a-z])/(\1[0-9a-z]{2})\.wav$", re.I)
 TEXT_COLUMNS = 32               # letters a text line holds (AMH's text on Domino's and Rob Zombie: text_columns)
 
 
-def caption_lines(text, width):
-    """*text* as the display's letters in lines of up to *width*, a longer word cut."""
+def _letters(text):
+    """*text* as the display's words."""
     text = unicodedata.normalize("NFKD", (text or "").translate({0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"',
                                                                0x2013: "-", 0x2014: "-", 0x2026: "..."}))
-    lines = [""]
-    for w in screen_text("".join(c for c in text if not unicodedata.combining(c))).split():
+    return screen_text("".join(c for c in text if not unicodedata.combining(c))).split()
+
+
+def _timed_lines(words, width):
+    """[(display word, when it is said)] as [(line, [(its letters by then, when)])], lines of up to *width*, a longer
+    word cut."""
+    lines = [["", []]]
+    for w, t in words:
         while w:
-            room = width - len(lines[-1]) - bool(lines[-1])
-            if len(w) <= room:
-                lines[-1] += (" " if lines[-1] else "") + w
+            line = lines[-1]
+            if len(w) <= width - len(line[0]) - bool(line[0]):
+                line[0] += (" " if line[0] else "") + w
+                line[1].append((len(line[0]), t))
                 break
-            if lines[-1]:
-                lines.append("")
-            else:
-                lines[-1], w = w[:width - 1] + "-", w[width - 1:]
-                lines.append("")
-    return [x for x in lines if x]
+            if not line[0]:
+                line[0], w = w[:width - 1] + "-", w[width - 1:]
+                line[1].append((width, t))
+            lines.append(["", []])
+    return [(x, at) for x, at in lines if x]
+
+
+def caption_lines(text, width):
+    """*text* as the display's letters in lines of up to *width*, a longer word cut."""
+    return [x for x, _at in _timed_lines([(w, 0) for w in _letters(text)], width)]
+
+
+def _said(field, words):
+    """(ms, [(display word, when it is said)]) of captions.cfg's "<ms>[,<when>...]" (PAD-2578), or None for the ms when
+    it is no number, and for the whens when they are not known."""
+    f, words = [x.strip() for x in field.split(",")], words.split()
+    if not f[0].isdigit():
+        return None, []
+    due = [int(x) for x in f[1:] if x.isdigit()]
+    if len(due) != len(f) - 1 or len(due) != len(words) or due != sorted(due) or (due and due[-1] > 0xFFFF):
+        due = [None] * len(words)
+    return int(f[0]), [(x, t) for w, t in zip(words, due) for x in _letters(w)]
 
 
 def pack_captions(text, stem):
     """The section of the callouts' words (padcaptions.c) for captions.cfg's *text*, two lines a page and each page up
-    for its share of the callout; empty when no line is one of this game's sounds."""
+    till the next one's first word is said, or for its share of the callout; empty when no line is one of this game's sounds."""
     width = (H.HOOKS.get(stem) or {}).get("text_columns") or TEXT_COLUMNS
     got = {}
     for row in (text or "").splitlines():
         path, _t, rest = row.partition("\t")
         ms, _t, words = rest.partition("\t")
         m = CAP_KEY.search(path.replace("\\", "/"))
-        lines = caption_lines(words, width) if m and ms.strip().isdigit() else []
+        ms, said = _said(ms, words) if m else (None, [])
+        lines = _timed_lines(said, width) if ms is not None else []
         if not lines:
             continue
-        pages = [(lines[k:k + 2] + [""])[:2] for k in range(0, len(lines), 2)][:255]
-        total, seen, out = sum(len(a) + len(b) for a, b in pages), 0, b""
-        for a, b in pages:
+        pages = [(lines[k:k + 2] + [("", [])])[:2] for k in range(0, len(lines), 2)][:255]
+        total, seen, out = sum(len(a[0]) + len(b[0]) for a, b in pages), 0, b""
+        for k, ((a, at_a), (b, at_b)) in enumerate(pages):
             seen += len(a) + len(b)
-            end = min(0xFFFF, int(ms) * seen // total + (CAP_TAIL if seen == total else 0))
-            out += struct.pack("<H", end) + (a + "\0" + b + "\0").encode("ascii")
+            steps = [(t, n) for n, t in at_a + [(len(a) + n, t) for n, t in at_b] if t is not None]
+            end = ms + CAP_TAIL if k == len(pages) - 1 else pages[k + 1][0][1][0][1] if steps else ms * seen // total
+            out += struct.pack("<HB", min(0xFFFF, end), len(steps)) + b"".join(struct.pack("<HB", *s) for s in steps)
+            out += (a + "\0" + b + "\0").encode("ascii")
         got[m.group(2).upper()] = (len(pages), out)
     if not got:
         return b""

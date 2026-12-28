@@ -183,6 +183,8 @@ def proc(monkeypatch):
     monkeypatch.setattr(mod.AV, "dmd_of", lambda g: _Dmd)
     monkeypatch.setattr(mod.CHAT, "POLL", 0.03)
     monkeypatch.setattr(mod.CHAT, "TRY", 0.02)
+    for name in ("WAIT", "ADD_WAIT"):      # a test shortens these: put back after it, the module may be shared
+        monkeypatch.setattr(mod.CHAT, name, getattr(mod.CHAT, name))
     return mod
 
 

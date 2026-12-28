@@ -190,6 +190,22 @@ struct pad_levels {
 };
 typedef char pad_levels_is_804[sizeof(struct pad_levels) == 804 ? 1 : -1];
 
+/* PAD-2496: title.cfg's awards, characters and the handicap's change to the game's own ball save, worked out by the
+   build (pinheck.py pack_cards); only there when one of them is on, after the levels */
+#define CARDS_MAGIC 0x31524850u /* "PHR1" */
+enum { AW_SCORE, AW_MODE_POINTS, AW_WON, AW_STARTED, AW_BALL };
+enum { AB_NONE, AB_TIME, AB_SHOTS, AB_POINTS, AB_MODE_SAVE, AB_SAVE };
+struct pad_award { char words[28]; u8 kind, pad[3]; };
+struct pad_character { char name[17], line[23]; u8 ability, pad[3]; };
+struct pad_cards {
+    u32 magic, plain;           /* the modes with use_handicap = no, by bit */
+    u8 awards, chars, pad[2];
+    signed char saves[4];       /* seconds more or less for players 1..4, by their handicap */
+    struct pad_award award[5];
+    struct pad_character ch[8];
+};
+typedef char pad_cards_is_528[sizeof(struct pad_cards) == 528 ? 1 : -1];
+
 /* ------------------------------------------------------------------ our variables */
 #define SND_ENTS 48             /* PAD-2134: game sounds with a sound of the person's (pinheck.py SND_ENTS) */
 #define SEL_MAX 12              /* PAD-2493: modes on the list at most */
@@ -251,9 +267,20 @@ struct cap_run {
     const u8 *page;                 /* the page shown, of the pages left (0: none up) */
     const struct cap_ent *next;     /* the callout queued behind it */
     u32 at, sent;                   /* when the callout began; when the page was last drawn, 0 not yet */
-    u8 pages, line, pad[2];         /* line: the first line they are on + 1, 0 none */
+    u8 pages, line, shown, pad;     /* line: the first line they are on + 1, 0 none; shown: the page's letters up */
 };
 #define CAP (*(struct cap_run *)0xA0010840u)
+
+/* PAD-2496 (padcards.c), by player from 0: behind the callouts' words, before the modes' own variables */
+struct card_run {
+    u32 score[4], points[4], at;    /* the score, the modes' points; when the ball came in play, 0 not */
+    u16 longest[4];                 /* the longest ball, seconds */
+    u8 won[4], started[4], pick[4]; /* modes; the character's number from 1, 0 none */
+    u8 card, up, over, saved;       /* the awards shown; whose ball; it was in play; its save is done */
+    u8 list, pad[3];                /* the player the list is up for, 0: it is the list of modes */
+};
+#define CARDS (*(struct card_run *)0xA0010880u)
+typedef char card_run_fits[sizeof(struct card_run) <= 0x80 ? 1 : -1];
 
 #define RUN_MAGIC 0x32444150u   /* "PAD2" */
 extern struct run PAD_RUN;
@@ -327,11 +354,18 @@ static const struct pad_levels *levels(void)
     return D.magic == DATA_MAGIC && *(const u32 *)at == LV_MAGIC ? (const struct pad_levels *)at : 0;
 }
 
-/* where the callouts' words start (PAD-2489): after the levels and the sounds (PAD-2134) when there are any */
+/* the awards, characters and ball save changes (PAD-2496): after the levels, when there are any */
+static const struct pad_cards *cards(void)
+{
+    u32 at = after_data() + (levels() ? sizeof(struct pad_levels) : 0);
+    return D.magic == DATA_MAGIC && *(const u32 *)at == CARDS_MAGIC ? (const struct pad_cards *)at : 0;
+}
+
+/* where the callouts' words start (PAD-2489): after those and the sounds (PAD-2134) when there are any */
 #define CAP_MAGIC 0x31544850u   /* "PHT1" */
 static u32 cap_section(void)
 {
-    u32 at = after_data() + (levels() ? sizeof(struct pad_levels) : 0);
+    u32 at = after_data() + (levels() ? sizeof(struct pad_levels) : 0) + (cards() ? sizeof(struct pad_cards) : 0);
     return at + (D.magic == DATA_MAGIC && *(const u32 *)at == 0x31534850u /* "PHS1" */ ? ((const u32 *)at)[1] : 0);
 }
 
@@ -361,16 +395,43 @@ static const struct pad_lrow *lrow(int i)
     return l ? &l->row[i][player_up()] : 0;
 }
 
+/* PAD-2496: player q's (from 0) character in this co-op or teams game, or 0; what the player up's does */
+static const struct pad_character *character(int q)
+{
+    const struct pad_cards *c = cards();
+    return c && R.co && CARDS.pick[q] ? &c->ch[CARDS.pick[q] - 1] : 0;
+}
+
+static int ability(void)
+{
+    const struct pad_character *c = character(player_up());
+    return c ? c->ability : AB_NONE;
+}
+
+/* n at pct of a hundred for the ability ab, rounded, at least 1; not for a mode with use_handicap = no */
+static u32 cd_scale(int i, u32 n, int ab, u32 pct)
+{
+    if (!n || ability() != ab || (cards()->plain >> i & 1))
+        return n;
+    n = (n * pct + 50) / 100;
+    return n ? n : 1;
+}
+
 /* mode i's values for the player up (the file's with no levels) */
-static u32 m_seconds(int i) { const struct pad_lrow *r = lrow(i); return r ? r->seconds : D.mode[i].seconds; }
-static u32 m_complete(int i) { const struct pad_lrow *r = lrow(i); return r ? r->complete : D.mode[i].complete; }
-static u32 m_ball_save(int i) { const struct pad_lrow *r = lrow(i); return r ? r->ball_save : D.mode[i].ball_save; }
+static u32 m_seconds(int i) { const struct pad_lrow *r = lrow(i); return cd_scale(i, r ? r->seconds : D.mode[i].seconds, AB_TIME, 125); }
+static u32 m_complete(int i) { const struct pad_lrow *r = lrow(i); return cd_scale(i, r ? r->complete : D.mode[i].complete, AB_SHOTS, 75); }
+static u32 m_ball_save(int i)
+{
+    const struct pad_lrow *r = lrow(i);
+    u32 n = r ? r->ball_save : D.mode[i].ball_save;
+    return n < 10 && ability() == AB_MODE_SAVE ? 10 : n;
+}
 static u32 m_mb_save(int i) { const struct pad_lrow *r = lrow(i); return r ? r->mb_save : D.mode[i].mb_save; }
 static u32 m_need(int i)
 {
     const struct pad_lrow *r = lrow(i);
     u32 n = r ? r->start_count : D.mode[i].start_count;
-    return n ? n : 1;
+    return n > 1 ? cd_scale(i, n, AB_SHOTS, 75) : 1;
 }
 
 static char *put_was(char *p, const char *what, u32 v, const char *unit, u32 base)
@@ -1170,7 +1231,10 @@ static u32 score_now(void)
 static u32 award(u32 points)
 {
     u32 before = score_now();
+    if (ability() == AB_POINTS)                     /* PAD-2496 */
+        points *= 2;
     GAME_add_score(points, 0);
+    CARDS.points[player_up()] += score_now() - before;       /* PAD-2496 */
     return score_now() - before;
 }
 
@@ -1275,6 +1339,8 @@ static void co_turn(void)
     R.co_side = (u8)s;
 }
 
+#include "padcards.c"
+
 static void co_new_game(void)
 {
     int i;
@@ -1284,6 +1350,7 @@ static void co_new_game(void)
     R.co_show = 0;
     R.co_until = 0;
     R.co_a = R.co_b = 0;
+    cd_new_game();                                  /* PAD-2496 */
     for (i = 0; i < MAX_MODES; i++) {
         R.co_other[i].ended_at = 0;
         R.co_other[i].hits = 0;
@@ -1321,6 +1388,7 @@ static void co_game_end(u32 now)
 {
     int n = co_players();
     char b[120], *p;
+    cd_ball_end();                                  /* PAD-2496 */
     if (!R.co)
         return;
     if (n < 2) {
@@ -1361,13 +1429,17 @@ static int co_text(u32 now)
     char l[3][TEXT_MAX + 8], *p;
     int n = 2, k;
     u32 key = 0x2137;
-    if (!R.co_show || now >= R.co_until || (R.co_show == 1 && !R.live) || (R.co_show == 2 && R.active)) {
+    if (R.co_show > 1 && !R.active && now >= R.co_until && aw_next(now))
+        ;                                           /* PAD-2496: the result or an award made way for the next one */
+    if (!R.co_show || now >= R.co_until || (R.co_show == 1 && !R.live) || (R.co_show > 1 && R.active)) {
         if (R.co_show)
-            co_log(R.co_show == 1 ? "co-op: team score off the display" : "co-op: result off the display");
+            co_log(R.co_show == 3 ? "co-op: awards off the display" : R.co_show == 1 ? "co-op: team score off the display" : "co-op: result off the display");
         R.co_show = 0;
         return 0;
     }
-    if (R.co_show == 1 && R.co == 1) {
+    if (R.co_show == 3) {
+        n = aw_lines(l, now);
+    } else if (R.co_show == 1 && R.co == 1) {
         put_str(l[0], "TEAM SCORE", 12);
         put_score(l[1], co_total(1));
     } else if (R.co_show == 1) {
@@ -1407,8 +1479,16 @@ static int co_text(u32 now)
             key = key * 31 + (u8)*p;
     if (R.drawn_lines && (R.drawn_lines != 1 || R.drawn_to > 1))    /* PAD-2367: a mode's panel stood elsewhere */
         undraw();
+#ifdef TEXT_ABI_AMH
+    /* PAD-2496: after a game its own high scores come round on the same lines, and on the one under them */
+    if (R.drawn_lines == 1 && key == R.drawn_key && now - R.drawn_ms < (R.co_show > 1 ? 200 : 1000))
+        return 1;
+    if (R.co_show > 1)
+        text_line_clear(2);
+#else
     if (R.drawn_lines == 1 && key == R.drawn_key && now - R.drawn_ms < 1000)
         return 1;
+#endif
     R.drawn_key = key;
 #ifndef TEXT_ABI_AMH
     GAME_text_show(GAME_this, 3, 1);
@@ -1439,6 +1519,7 @@ static void start(int i, u32 now)
     R.m[i].combo_i = 0;
     R.m[i].once = 3;
     R.m[i].runs++;
+    CARDS.started[player_up()]++;                    /* PAD-2496 */
     R.m[i].at_done = 0;
     R.m[i].got[0] = R.m[i].got[1] = R.m[i].got[2] = 0;
     log_levels(i);                                  /* PAD-2130: the player up's levels */
@@ -1656,7 +1737,9 @@ static void shot(int i, int sw, u32 now, u32 value)
         return;
     }
     if (m_complete(i) && R.m[i].made >= m_complete(i)) {
-        u32 bonus = m->complete_points ? award(m->complete_points) : 0;
+        u32 bonus;
+        CARDS.won[player_up()]++;                    /* PAD-2496 */
+        bonus = m->complete_points ? award(m->complete_points) : 0;
         R.m[i].total += bonus;
         log3(i, "COMPLETED, bonus ", 1, bonus, 0);
         log3(i, "total ", 1, R.m[i].total, 0);
@@ -1759,6 +1842,8 @@ static void new_ball(void)
     }
     R.valid_done = 0;
     R.base = 0xFF;
+    cd_ball_end();                                  /* PAD-2496 */
+    CARDS.over = CARDS.saved = 0;
     blk_ball_start();
     R.ev_pending = EV_BALL_START | (GAME_ball == 1 ? EV_FIRST_BALL : 0) |
                    (GAME_ball + 1 == GAME_ball_limit && !GAME_extra_balls ? EV_LAST_BALL : 0);
@@ -1937,6 +2022,8 @@ static void init(u32 now)
         p[k] = 0;
     CAP.pages = CAP.line = 0;
     CAP.next = 0;
+    for (k = 0; k < sizeof CARDS; k++)
+        ((u8 *)&CARDS)[k] = 0;
     R.magic = RUN_MAGIC;
     R.shown = 0xFF;
     R.player = R.ball = 0xFF;
@@ -1967,6 +2054,7 @@ static void tick(void)
     }
     R.last_ms = now;
     track();
+    cr_consider(now);                               /* PAD-2496 */
     events(now);
     for (k = 0; k < 8; k++) {
         u8 cur = GAME_switch_ram[k], rose = cur & ~R.prev[k];
@@ -1998,6 +2086,7 @@ static void tick(void)
     }
     sel_consider(now);                              /* PAD-2493: earned by a score, not by a switch */
     sel_tick(now);
+    cd_tick(now);                                   /* PAD-2496 */
     launch_tick(now);
     blk_tick(now);
     hold_tick(now);

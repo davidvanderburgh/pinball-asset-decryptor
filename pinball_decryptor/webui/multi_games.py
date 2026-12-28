@@ -95,6 +95,14 @@ def updatable(mfr, path):
     return bool(be is not None and be.machine_update and cached(path, platform))
 
 
+def fixed(mfr, path):
+    """Whether *path* was read as a multi-boot My machines can't swap a new version into (PAD-2578)."""
+    platform = platform_of(mfr, path)
+    be = BACKENDS.get(platform)
+    # parity: dispatch, a Spike 2 and a Spike 3 card are updated by Stern's own steps, not by this flag
+    return bool(be is not None and platform not in ("stern", "s3") and not be.machine_update and cached(path, platform))
+
+
 def release(mfr, path, info):
     """*info* (the machine's ``release_info``) with the version of the games in the multi-boot *path* (PAD-2500).  The
     file's own version is no answer: it is the day the multi-boot was built, a number the menu's builder made up, or

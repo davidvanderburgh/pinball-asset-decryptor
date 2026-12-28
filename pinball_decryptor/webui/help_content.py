@@ -2272,7 +2272,8 @@ HELP_CONTENT = {
     "Play Options Title": [
         ("What it's for", [
             "Ways to play that go on the machine with your custom modes: handicaps, custom mode difficulty, co-op, "
-            "competition games, practice, timers that wait, quiet hours, color blind inserts, spoken scores and captions. Each "
+            "co-op awards and characters, competition games, practice, timers that wait, quiet hours, color blind inserts, "
+            "spoken scores and captions. Each "
             "game shows "
             "the ones it can do. All are off until you tick them.",
         ]),
@@ -2282,6 +2283,19 @@ HELP_CONTENT = {
             "On Stern Spike 1 and Chicago Gaming games a saved value lasts until you write the card again.",
             "Spooky's Rob Zombie, Jetsons and Domino's have no settings page. Their options stay as you set them here "
             "until you update the machine again.",
+        ]),
+        ("Handicap levels", [
+            "**Levels...** on the Handicap card sets what each level from -3 to +3 does: how long custom modes last, and "
+            "on most games how many seconds the game's own ball save gains or loses.",
+            "The game's own modes keep their own times and shots.",
+        ]),
+        ("Co-op awards and characters", [
+            "**Co-op awards** shows who did best when a co-op or team game ends. **Awards...** picks the awards and names "
+            "them.",
+            "**Co-op characters** lets each player pick a character at their first ball, with the flipper buttons. "
+            "**Characters...** changes their names and what each one does. A player who launches the ball first gets the "
+            "one shown.",
+            "Both need Co-op play ticked too. A one-player game has neither.",
         ]),
         ("Captions", [
             "Shows a callout's words on the game's screen while it plays. Off by default. You don't need a custom mode "

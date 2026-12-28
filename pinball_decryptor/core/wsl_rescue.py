@@ -17,13 +17,19 @@ So a failed start is read here first:
 
 The cure lives behind Install Missing, the button above the tabs on every
 manufacturer, so every message that names it names a button that is there.
+
+A run that hits a dead WSL does not have to end there (PAD-2594): the
+executors call :func:`rescue`, which asks the user, restarts WSL and lets the
+same run carry on.
 """
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 #: what Windows says when the VM never answered the distro start
@@ -118,8 +124,15 @@ def stuck_text(distro=None, err="") -> str:
 
 
 def broken_text(distro, err="") -> str:
-    """The sentence for the app's own Linux that answered with an error."""
+    """The sentence for a Linux that answered with an error: the app's own
+    (*distro*), or this PC's default one (None), which the app never offers
+    to reinstall."""
     why = first_line(err)
+    if not distro:
+        return ("this PC's own Linux in WSL did not start%s. %s to restart "
+                "WSL. If that does not help, restart Windows (Restart, not "
+                "Shut down)."
+                % (" (%s)" % why if why else "", INSTALL_MISSING))
     return ("%s, the Linux this app installed, did not start%s. %s: it "
             "restarts WSL, and offers to reinstall %s if that does not help."
             % (distro, " (%s)" % why if why else "", INSTALL_MISSING, distro))
@@ -151,6 +164,121 @@ def probe(distro=None, timeout=START_TIMEOUT):
     return ("stuck" if is_stuck(err) else "broken"), err
 
 
+#: Windows' own words for "there is no Linux to start"
+_NO_LINUX_MARKS = ("WSL_E_DEFAULT_DISTRO_NOT_FOUND", "WSL_E_DISTRO_NOT_FOUND")
+
+
+def restart_can_help(err="") -> bool:
+    """False when no restart can cure it: no wsl.exe, no Linux registered,
+    or the Windows features under WSL switched off."""
+    from . import prereqs, wsl_up
+    text = _clean(err)
+    if any(mark in text for mark in _NO_LINUX_MARKS):
+        return False
+    if shutil.which("wsl.exe") is None or wsl_up.registered_distros() == {}:
+        return False
+    return not prereqs.vm_platform_reason()
+
+
+#: the app's side of :func:`rescue`: ``ask(kind, distro, detail) -> bool``,
+#: ``active() -> bool`` (a run is on) and ``say(line)`` (its log)
+_asker = None
+_rescue_lock = threading.Lock()
+_given_up = False
+
+#: why the run on now goes on without WSL ("" = it does not)
+failed_in_run = ""
+
+#: how many times WSL was restarted from here.  What an executor remembers
+#: about the inside of the Linux (mounted network shares) is gone after one.
+restarts = 0
+
+
+def set_asker(ask, active=lambda: True, say=lambda line: None):
+    global _asker
+    _asker = (ask, active, say) if ask is not None else None
+
+
+def new_run():
+    """A run starts: a No in the last one does not count for it."""
+    global _given_up, failed_in_run
+    _given_up, failed_in_run = False, ""
+
+
+def restart_and_check(distro, say=lambda text: None, who="Install Missing"):
+    """Restart WSL and start *distro* again: ``(state, detail, restarted)``,
+    the first two as :func:`probe` gives them."""
+    from . import prereqs, runtime
+    restarted = restart_wsl(say=say, who=who)
+    runtime.invalidate()
+    prereqs._wsl_silent = None
+    prereqs._wsl_boot_wait_failed = False
+    state, detail = probe(distro, timeout=AFTER_RESTART_TIMEOUT)
+    if state == "ok":
+        remember_failure(False)
+    return state, detail, restarted
+
+
+def _give_up(detail):
+    """This run goes on without WSL: not asked again, and its end says why
+    (many card steps only say which tool failed)."""
+    global _given_up, failed_in_run
+    from .executor import wsl_unavailable_text
+    _given_up = True
+    failed_in_run = wsl_unavailable_text(detail)
+
+
+def rescue(err="") -> bool:
+    """A run's Linux did not start: try to get it going again, asking the
+    user before WSL is restarted (that stops everything in it).  True when
+    it starts now, so the run can carry on (PAD-2594).
+
+    Asked once a run.  Without an app, outside a run, or on the UI thread
+    (which would wait for its own answer) nothing is tried."""
+    from . import runtime
+    if _asker is None or runtime.ui_thread_check():
+        return False
+    ask, active, say = _asker
+    if not active() or not restart_can_help(err):
+        return False
+    with _rescue_lock:
+        if _given_up:
+            return False
+        distro = runtime.wsl_distro()
+        # a slow cold boot, or a fault that passed: nothing to ask
+        kind, detail = probe(distro)
+        if kind == "ok":
+            return True
+        if not restart_can_help(detail):
+            return False
+        why = (stuck_reason(detail) if kind == "stuck" else "") \
+            or first_line(detail)
+        if not ask(kind, distro, why):
+            _give_up(detail)
+            return False
+        say("Restarting WSL...")
+        state, detail, _done = restart_and_check(distro, say=say, who="WSL")
+        if state == "ok":
+            say("WSL restarted. Carrying on.")
+            return True
+        _give_up(detail)
+        say("WSL still does not start (%s). Restart Windows (Restart, not "
+            "Shut down), then try again." % (first_line(detail) or "no answer"))
+        return False
+
+
+#: Windows' codes for a Linux that never got as far as running the command
+_NEVER_STARTED = re.compile(r"\bWsl/(?:Service/)?Create(?:Instance|Vm)\b")
+
+
+def rescue_start(err="") -> bool:
+    """:func:`rescue`, for any command's failure: True only when *err* says
+    the Linux never started (so the command did not run) and it does now.
+    Another failure, a timeout too, may have done half its work and is never
+    run twice."""
+    return bool(_NEVER_STARTED.search(_clean(err))) and rescue(err)
+
+
 def _restart_service_elevated(run):
     """Restart WSL's service as administrator (Windows asks first, unless
     the account elevates without asking)."""
@@ -161,23 +289,26 @@ def _restart_service_elevated(run):
     return run(["powershell", "-NoProfile", "-Command", cmd], 90)
 
 
-def restart_wsl(say=lambda text: None):
+def restart_wsl(say=lambda text: None, who="Install Missing"):
     """Shut WSL down however it will go (startup_watch's ladder: shutdown,
     forced shutdown, ending its service), then, if none of those worked,
     restart its service as administrator.  True once one of them worked.
-    WSL starts again by itself on the next command."""
+    WSL starts again by itself on the next command.  *who* starts each log
+    line."""
+    global restarts
     from . import startup_watch
-    if startup_watch.restart_wsl(say=say, who="Install Missing"):
+    restarts += 1
+    if startup_watch.restart_wsl(say=say, who=who):
         return True
-    say("Install Missing: restarting WSL's service as administrator.")
+    say("%s: restarting WSL's service as administrator." % who)
     try:
         out = _restart_service_elevated(startup_watch._run)
     except (OSError, subprocess.SubprocessError) as e:
-        say("Install Missing: that did not run (%s)." % e)
+        say("%s: that did not run (%s)." % (who, e))
         return False
     if out.returncode == 0:
-        say("Install Missing: WSL's service restarted.")
+        say("%s: WSL's service restarted." % who)
         return True
-    say("Install Missing: WSL's service did not restart. Restarting Windows "
-        "clears it (use Restart, not Shut down).")
+    say("%s: WSL's service did not restart. Restarting Windows "
+        "clears it (use Restart, not Shut down)." % who)
     return False

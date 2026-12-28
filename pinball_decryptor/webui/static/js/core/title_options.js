@@ -132,6 +132,12 @@ export const IdlePause = (p) => html`<${OnOff} ...${p}
   title="Adds an Inactivity Pauses Timers row to the operator menu, On by default. On: when nobody hits a switch for 6 seconds, the game's timers and hurry-ups wait until the ball is played again." />`;
 export const SpokenScores = (p) => html`<${OnOff} ...${p}
   title="Says the player and their score at the end of each ball, in this computer's voice. Holding the left flipper for 2 seconds between games says the last scores again. Adds a Spoken Scores row to the operator menu, Off by default." />`;
+const EXTRA = {
+  awards: "Shows who did best at the end of a co-op or team game. Pick and name the awards on the Play options tab. Needs Co-op and teams.",
+  characters: "Lets each player of a co-op or team game pick a character with its own ability. Change them on the Play options tab. Needs Co-op and teams.",
+};
+export const CoopExtra = ({ k, value, put }) => html`<${Select} sm value=${isOn(said(value)) ? "on" : ""} title=${EXTRA[k]}
+  onChange=${put} options=${[OFF, { value: "on", label: "On" }]} />`;
 export function QuietHours({ value, put, quiet }) {
   const on = isOn(said(value));
   return html`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">

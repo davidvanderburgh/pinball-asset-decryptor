@@ -465,6 +465,7 @@ CORE_ROWS = [
                                                 # PAD-2357 BoF, AP, DP
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
+    ("Record a clip", _core("video_record")),    # PAD-2602 every maker with Replace Video
     ("Bring a picture to life", _core("still_clip")),   # PAD-2551 every maker with Replace Video
     ("Draft from a movie", _core("film_draft")),    # PAD-2468 every maker with Replace Video
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images

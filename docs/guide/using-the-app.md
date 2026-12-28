@@ -447,6 +447,13 @@ original has it.
   - Drag the box on the picture to choose what stays. It has the slot's shape, so there are no black bars. **Whole picture** crops nothing.
   - **In the slot** shows the result, and **Play the part** plays it.
   - The part is saved in the project's `Cut clips` folder. Your own file is not changed.
+- **Record a clip...** (right-click a video, or **Record...** above the replacement) films a replacement with your webcam, or records the screen.
+  - The outline on the picture is the slot's shape. **Record** counts down from 3, then records for up to 2 minutes.
+  - To record the screen, press **Record**, switch to what you want to show, then come back and press **Stop**.
+  - Pick a **Microphone** to record sound too. It is off by default.
+  - After **Stop**, **Use part of a clip** opens on the recording, so you can trim and crop it.
+  - The recording you use is saved in the project's `Recorded clips` folder. One you do not use is deleted. Recordings stay on this computer.
+  - A Linux desktop that runs Wayland does not let apps record the screen. The webcam works there.
 - **Bring a picture to life...** makes a moving clip from one picture, as long and as large as the clip it replaces. Choose or drop a picture on a row, or right-click a video.
   - Pick a move: **Zoom in**, **Zoom out**, **Pan**, **Depth** or **Still**. **In the slot** shows it as it will play.
   - **Depth** moves the subject more than what is behind it. The first time, PAD asks to download what finds the subject (about 224 MB). It then works on your PC.

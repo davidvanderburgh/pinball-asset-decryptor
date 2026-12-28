@@ -275,6 +275,8 @@ seconds:
   Restart to update swaps them.
 - **Linux**: the downloaded AppImage *is* the new version, so Restart to
   update starts it.
+- **A second PAD window** on Windows has to be closed first. PAD asks you to
+  save your work there, close it and press **Retry**.
 
 On Windows a small window with a pinball table playing itself stays on
 screen from the click until the new version's window opens, so the restart

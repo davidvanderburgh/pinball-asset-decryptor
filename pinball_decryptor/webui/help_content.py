@@ -5954,9 +5954,9 @@ JJP_MODES_HELP = [
         "reboots with the modes. The card shows these steps. The same card writes a "
         "stick that turns the modes off, back on, or takes them out.",
         "The first stick for a game builds the mode runtime from its stock install "
-        "ISO (pick it under Build) in the app's Linux as administrator: seconds, or "
-        "about 20 minutes the first time that ISO's game partition is unpacked. "
-        "After that every stick for that ISO is written in seconds.",
+        "ISO (pick it under Build) in the app's Linux as administrator. The first time, "
+        "that ISO's game is unpacked too, which takes a few minutes, or longer if the ISO "
+        "is on a slow drive. After that every stick for that ISO is written in seconds.",
         "A stick that already carries another hot fix is never written over.",
         "**Build** writes the game's stock install ISO again with your modes in it "
         "(it runs in the app's Linux as administrator, a few minutes). Install that "

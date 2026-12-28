@@ -698,7 +698,7 @@ class MachinesMixin:
         self._mach_save()
 
     def _machine_row(self, m, folders):
-        from ..core import code_watch, machine_kinds, machines, maker_downloads
+        from ..core import code_watch, machine_audits, machine_kinds, machines, maker_downloads
         from . import multi_games
         from .shellx_get import can_get
         info = self._release_info(m)
@@ -749,6 +749,9 @@ class MachinesMixin:
                "ready": self._ready_of(m)}
         # PAD-1632 (David: "I want this icon to be more informative ... if it's a multi-boot show it as such, or
         # if it's a single game, show its splash screen"): the games on the card, and a small picture of each
+        # PAD-2603: its plays, ball times and coins over time
+        # parity: a Spike 3 store's list is not read yet (core/machine_audits.py), and a Spike 1 has no network
+        row["report"] = machine_audits.offered(mfr) and not _is_spike3(card) and not _is_spike1(card)
         row["games"], row["art"] = _card_games(mfr, card) if not row["card_missing"] else ([], [])
         row.update(self._backup_fields(m))
         if info and code_watch.has_source(mfr):
@@ -1032,6 +1035,7 @@ class MachinesMixin:
     def _backup_passed(self):
         self._backing_up = False
         self._machines_refresh()
+        self._audits_changed()
 
     @rpc
     def machines_set_backup(self, auto=None, keep=None):
@@ -1099,12 +1103,13 @@ class MachinesMixin:
         self.window.append_log(text, kind)
         self.window.toast(text, kind, ms=9000)
         self._machines_refresh()
+        self._audits_changed()
 
     @rpc
     def machines_restore(self, mid, path):
         """Put a kept backup back on the row's machine: the game is held while its settings are swapped, every file
         checked, then the game starts again (core/machine_care.restore_settings)."""
-        from ..core import machine_care, remote_send
+        from ..core import machine_backups, machine_care, remote_send
         m, net = self._backup_target(mid, path)
         if net is None or not os.path.isfile(path or ""):
             return False
@@ -1128,6 +1133,7 @@ class MachinesMixin:
                 machine = remote_send.connect(net["address"])
                 try:
                     res = machine_care.restore_settings(machine, path)
+                    machine_backups.restored(machine, path)
                 finally:
                     machine.close()
                 text, kind = ("Put %s's settings, audits and high scores of %s back (%d files); its game started "

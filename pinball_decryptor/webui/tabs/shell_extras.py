@@ -33,6 +33,7 @@ from ... import __version__
 from ...core import session_log
 from .. import compat
 from ..picker_data import MFR_VISUALS, peek_text, tooltip_text
+from ..shellx_audits import AuditsMixin
 from ..shellx_cards import CardsMixin
 from ..shellx_card_tip import CardTipMixin
 from ..shellx_disk import DiskMixin
@@ -138,7 +139,7 @@ def _visuals():
     return dict(MFR_VISUALS)
 
 
-class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, GetMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin, TimeMachineMixin,
+class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsMixin, GetMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin, TimeMachineMixin,
                   DonationsMixin, ReportMixin, GettingStartedMixin, GamesMixin, TabService):
     ns = "shellx"
     key = ""
@@ -216,6 +217,7 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, GetMixi
         self._tm_init()
         self._team_init()
         self._machines_init()
+        self._audits_init()
         self._gs_init()
         self._games_init()
         self.set(update_state="", download=None, log_seed=None,

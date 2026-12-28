@@ -2238,7 +2238,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                                     filetypes=[('Settings backup', '*.zip'), ('All files', '*.*')])
         if not path:
             return False
-        from ...core import machine_care
+        from ...core import machine_backups, machine_care
         try:
             manifest, _raw = machine_care.read_backup(path)
         except machine_care.CareError as e:
@@ -2254,6 +2254,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
 
         def work(m):
             res = machine_care.restore_settings(m, path)
+            machine_backups.restored(m, path)
             return 'Put back %d settings files; the game has started again.' % res['files']
         return self._care('Restoring the settings', work)
 

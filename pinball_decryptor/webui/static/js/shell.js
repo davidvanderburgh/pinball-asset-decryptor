@@ -12,6 +12,7 @@ import { dur, enterPage, keepLeaving, EASE_OUT } from "./core/motion.js";
 import { applyTheme } from "./core/theme.js";
 import { places, glide } from "./core/listmove.js";
 import { MoveList } from "./core/movelist.js";
+import { loadCss } from "./core/loadcss.js";
 import { Light } from "./core/lamp.js";
 import { useRailMark } from "./core/railmark.js";
 import { tabLock } from "./core/locks.js";
@@ -35,6 +36,7 @@ import { ShellxOverlays } from "./shellx_dialogs.js";
 import "./shellx_history.js";
 import { CustomGames } from "./custom_games.js";
 import "./shellx_compare.js";   // Project > Compare projects
+import "./machine_report.js";   // My machines > Plays and coins report
 import "./shellx_reel.js";      // Retheme map > Share reel
 // The Build / flash dialog floats over any tab (Write, and Multi-boot's
 // Build / flash card...), so opening it no longer switches tabs.
@@ -129,16 +131,6 @@ export function onZoomWheel(e) {
 
 // ----------------------------------------------------------------- tabs
 const loaded = new Map();          // ns -> component | "error"
-const cssDone = new Map();         // href -> a promise: the sheet is in (or could not be read)
-function loadCss(href) {
-  if (cssDone.has(href)) return cssDone.get(href);
-  const l = document.createElement("link");
-  const done = new Promise((ok) => { l.onload = l.onerror = ok; });
-  cssDone.set(href, done);
-  l.rel = "stylesheet"; l.href = href;
-  document.head.appendChild(l);
-  return done;
-}
 loadCss("/static/css/tabs/shellx.css");
 function TabHost({ ns }) {
   const [, force] = useState(0);
@@ -1603,6 +1595,7 @@ function MachineRow({ r, on, remote, view, card, getting }) {
     { label: r.address ? "Remote access on the Network tab" : "Set up remote access…", icon: "globe", onClick: () => goMachine("network", r.address) },
     ...(r.address && MACH_HEALTH_MAKERS.includes(r.mfr) ? [{ label: "Machine health", icon: "wave", onClick: () => goMachine("health", r.address) }] : []),
     ...(r.address && r.announces === false ? [{ label: "Find it by itself…", icon: "globe", disabled: on !== true, onClick: () => call("shellx.machines_announce_on", r.address) }] : []),
+    ...(r.report ? [{ label: "Plays and coins report", icon: "list", onClick: () => openDialog("machine_report", { id: r.id }) }] : []),
     ...((r.backup_machines || []).length ? [{ sep: true },
       { label: "Back up settings now", icon: "save", onClick: () => call("shellx.machines_backup_now", r.id) },
       { label: "Restore settings from", icon: "undo", disabled: !(r.backups || []).length,

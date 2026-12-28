@@ -37,7 +37,7 @@ import zipfile
 
 from ...core import default_settings as DS
 from ...core import pad_temp
-from ...core.checksums import generate_checksums, md5_file, read_checksums
+from ...core.checksums import generate_checksums, modified_files, read_checksums
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.tar_utils import format_size
 from .formats import TOTAN_DISPLAY, totan_root
@@ -172,12 +172,8 @@ class TotanWritePipeline(BasePipeline):
             raise PipelineError("Scan",
                 f"No baseline checksums found in:\n  {self.assets_dir}\n\n"
                 f"Run the Extract tab first to create them.")
-        changed = []
-        for rel, md5 in baseline.items():
-            path = os.path.join(self.assets_dir, rel)
-            if os.path.isfile(path) and md5_file(path) != md5:
-                changed.append(rel.replace("\\", "/"))
-        return sorted(changed)
+        return sorted(rel.replace("\\", "/")
+                      for rel in modified_files(self.assets_dir, baseline))
 
     def _modes(self):
         """What the project adds to the game: ``(maker module, custom modes'

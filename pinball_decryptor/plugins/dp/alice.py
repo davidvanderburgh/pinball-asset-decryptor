@@ -14,7 +14,7 @@ import re
 import shutil
 import zipfile
 
-from ...core.checksums import md5_file, read_checksums
+from ...core.checksums import modified_files, read_checksums
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.tar_utils import format_size
 from .aaiw import KEPT
@@ -98,11 +98,10 @@ def changed_files(project):
         raise Refused("PAD has no list of this project's own files. Extract the disk image again first.")
     converted = set((read_build_meta(project) or {}).get(MOVIES) or ())
     changed, movies = {}, []
-    for rel, was in baseline.items():
+    for rel in modified_files(project, {rel: was for rel, was in baseline.items()
+                                        if rel.replace("\\", "/").split("/")[0] != OPT and not rel.startswith(".")}):
         rel = rel.replace("\\", "/")
         path = os.path.join(project, *rel.split("/"))
-        if rel.split("/")[0] == OPT or rel.startswith(".") or not os.path.isfile(path) or md5_file(path) == was:
-            continue
         if rel in converted:
             movies.append(rel)
         else:

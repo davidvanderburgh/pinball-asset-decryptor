@@ -4,7 +4,6 @@ These mirror the Spooky-specific decryption/encryption flow but are wired
 into the unified app's :class:`BasePipeline` contract.
 """
 
-import hashlib
 import json
 import os
 import shutil
@@ -1232,14 +1231,14 @@ class WritePipeline(_BasePipeline):
         return None
 
     def _scan_changes(self):
-        from ...core.checksums import pad_entries_at_root, read_checksums
+        from ...core.checksums import (modified_files, pad_entries_at_root,
+                                       read_checksums)
 
         baseline = read_checksums(self.assets_dir)
         # the app's own folders and sidecars, so the change list says what
         # ships (PAD-2124: the .orig/ stock snapshots listed as "Added")
         skip = pad_entries_at_root(self.assets_dir)
 
-        changed = []
         current = set()
         for root, dirs, files in os.walk(self.assets_dir):
             if os.path.normcase(root) == os.path.normcase(self.assets_dir):
@@ -1255,13 +1254,10 @@ class WritePipeline(_BasePipeline):
                 full = os.path.join(root, fname)
                 rel = os.path.relpath(full, self.assets_dir).replace("\\", "/")
                 current.add(rel)
-                if rel in baseline:
-                    h = hashlib.md5()
-                    with open(full, "rb") as fh:
-                        for chunk in iter(lambda: fh.read(65536), b""):
-                            h.update(chunk)
-                    if h.hexdigest() != baseline[rel]:
-                        changed.append(rel)
+
+        changed = modified_files(
+            self.assets_dir,
+            {rel: md5 for rel, md5 in baseline.items() if rel in current})
 
         # the replaced Unity clips' file is the app's own, rebuilt each Write
         added = [f for f in current if f not in baseline

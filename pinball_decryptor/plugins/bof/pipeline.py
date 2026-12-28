@@ -1,6 +1,5 @@
 """Decrypt and modify pipelines for BOF Asset Decryptor."""
 
-import hashlib
 import os
 import re
 import shlex
@@ -13,7 +12,7 @@ import time
 import zipfile
 
 from ...core import pad_temp, space_keeper
-from ...core.checksums import generate_checksums
+from ...core.checksums import generate_checksums, modified_files
 from ...core.extract_feed import HasFeed
 from .games import (
     GAME_DB, FUN_FILE_TO_GAME, DECRYPT_PHASES, MODIFY_PHASES,
@@ -637,14 +636,7 @@ def export_mod_pack(assets_folder, zip_path, log_cb=None, progress_cb=None):
 
     baseline = _read_baseline(assets_folder)
 
-    changed = []
-    for rel_path, orig_md5 in baseline.items():
-        abs_path = os.path.join(assets_folder, rel_path)
-        if not os.path.isfile(abs_path):
-            continue
-        current_md5 = _md5_file(abs_path)
-        if current_md5 != orig_md5:
-            changed.append(rel_path)
+    changed = modified_files(assets_folder, baseline)
 
     if not changed:
         raise ValueError("No modified files found. Modify some files first.")
@@ -673,14 +665,6 @@ def import_mod_pack(zip_path, assets_folder, log_cb=None, progress_cb=None):
             if progress_cb:
                 progress_cb(i + 1, len(names), name)
     return len(names)
-
-
-def _md5_file(path):
-    h = hashlib.md5()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def _read_baseline(folder):
@@ -2358,26 +2342,30 @@ class ModifyPipeline(_BasePipeline):
                         continue
                     all_files.append(os.path.join(root, fname))
 
-            for i, abs_path in enumerate(all_files):
-                # Respect Cancel between every file — MD5-hashing a
-                # 1.5 GB binary takes several seconds and the user
-                # shouldn't have to wait for that on a cancelled run.
-                self._check_cancel()
+            # Cancel is heard between files: MD5-hashing a 1.5 GB binary
+            # takes several seconds and the user shouldn't have to wait for
+            # the rest on a cancelled run.
+            modified = set(modified_files(
+                self.assets_dir,
+                {rel: baseline_md5[rel] for rel in
+                 ("pck/" + os.path.relpath(p, pck_dir).replace("\\", "/")
+                  for p in all_files) if baseline_md5.get(rel)},
+                progress=lambda done, n, _changed: self._bp(
+                    done, n, f"MD5-checking {done}/{n}...")
+                if done % 25 == 0 else None,
+                cancel=lambda: self._cancelled))
+            self._check_cancel()
+
+            for abs_path in all_files:
                 rel_from_pck = os.path.relpath(
                     abs_path, pck_dir).replace("\\", "/")
                 rel_from_assets = "pck/" + rel_from_pck
-                saved_md5 = baseline_md5.get(rel_from_assets)
-                if not saved_md5:
+                if not baseline_md5.get(rel_from_assets):
                     changed_pck.append(rel_from_pck)
                     continue
-                current_md5 = _md5_file(abs_path)
                 n_checked += 1
-                if current_md5 != saved_md5:
+                if rel_from_assets in modified:
                     changed_pck.append(rel_from_pck)
-                if (i + 1) % 25 == 0:
-                    self._bp(
-                        i + 1, len(all_files),
-                        f"MD5-checking {i+1}/{len(all_files)}...")
             self._log(
                 f"  MD5-compared {n_checked} file(s); "
                 f"{len(changed_pck)} changed since Extract.",

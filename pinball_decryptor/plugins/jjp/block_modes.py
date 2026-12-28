@@ -187,7 +187,7 @@ def normalize(program):
     vars_ = []
     seen = set()
     for v in p.get("vars") or []:
-        name = str((v or {}).get("name") or "").strip()[:24]
+        name = str((v or {}).get("name") or "").strip()[:BV.NAME_MAX]
         if not name or name.lower() in seen:
             continue
         seen.add(name.lower())
@@ -195,7 +195,7 @@ def normalize(program):
         if BV.given(v):                                  # PAD-2266: kept as typed: problems() says when it is no number
             vars_[-1]["start"] = v["start"]
     out["vars"] = vars_
-    timers = [{"name": str((t or {}).get("name") or "").strip()[:24]}
+    timers = [{"name": str((t or {}).get("name") or "").strip()[:BV.NAME_MAX]}
               for t in (p.get("timers") if isinstance(p.get("timers"), list) else [])[:MAX_TIMERS + 2] if isinstance(t, dict)]
     if timers:
         out["timers"] = timers
@@ -229,9 +229,8 @@ def start_line(vars_):
 
 def saved_key(slug, name):
     """PAD-2133: a saved variable's key in the machine's store, as Stern's (PAD-1402): ``<slug>:<name>``, letters,
-    digits and _ around the colon, 47 at most (padsaved.h's PS_KEY_MAX)."""
-    clean = lambda s: re.sub(r"[^a-z0-9]", "_", str(s or "").lower())          # noqa: E731
-    return ("%s:%s" % (clean(slug)[:22], clean(name)))[:47]
+    digits and _ around the colon, 47 at most (padsaved.h's PS_KEY_MAX; block_vars.saved_key)."""
+    return BV.saved_key(re.sub(r"[^a-z0-9]", "_", str(slug or "").lower())[:22], name)
 
 
 def saved_vars(program, slug):

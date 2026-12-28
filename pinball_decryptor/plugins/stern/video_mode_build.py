@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 
+from ...core import block_vars as BV
 from . import code_modes as CM
 from . import mode_project as MP
 
@@ -79,9 +80,9 @@ def is_generated_source(project, slug):
     return is_video(project, slug)
 
 
-def _c_text(s):
+def _c_text(s, cap=40):
     s = re.sub(r"[^ -~]", "?", str(s or ""))
-    return s.replace("\\", "/").replace('"', "'")[:40]
+    return s.replace("\\", "/").replace('"', "'")[:cap]
 
 
 def _c_bytes(name, data):
@@ -89,15 +90,15 @@ def _c_bytes(name, data):
     return "static const uint8_t %s[] __attribute__((aligned(4))) = {\n    %s\n};\n" % (name, ",\n    ".join(rows or ["0"]))
 
 
-def _c_names(name, words):
-    vals = ", ".join('"%s"' % _c_text(w) for w in words) or '""'
+def _c_names(name, words, cap=40):
+    vals = ", ".join('"%s"' % _c_text(w, cap) for w in words) or '""'
     return "static const char *const %s[%d] = { %s };\n" % (name, max(1, len(words)), vals)
 
 
 def shared_key(name):
     """PAD-1668: the card's saved-progress key a video mode's saved value is kept under: a blocks mode's shared saved
     variable of the same name (block_modes.saved_key(..., shared=True)) reads it."""
-    return ("shared:%s" % re.sub(r"[^a-z0-9]", "_", str(name or "").lower()))[:47]
+    return BV.saved_key("shared", name)
 
 
 def link_ident(slug):
@@ -145,7 +146,7 @@ def data_text(pack, sound_names, clip_cues, seed=SEED, pays=None, doc=None):
             + "#define VM_OP_WAIT_BANNER %d\n" % (1 if wait_banner(doc) else 0)
             + "#define VM_LV_CARRY %d\n#define VM_LV_MAX %d\n" % (carry, max(1, int(lv.get("max_level") or 1)))
             + "static const int32_t VM_PAYS[%d] = { %s };\n" % (max(1, len(words)), ", ".join(str(w) for w in words) or "0")
-            + _c_names("VM_PAY_NAMES", [shared_key(n) for n in names])
+            + _c_names("VM_PAY_NAMES", [shared_key(n) for n in names], BV.SAVED_KEY_LEN)
             + _c_names("VM_SOUND_NAMES", sound_names) + _c_names("VM_CLIP_CUES", clip_cues) + _c_bytes("VM_PACK", pack))
 
 

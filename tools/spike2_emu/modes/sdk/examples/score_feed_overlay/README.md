@@ -3,6 +3,8 @@
 A small server and a page that show your machine's game live: every player's score, who is up, the ball, and the
 multiballs, bonus and modes running. Use it as a Browser source in OBS for streaming, or open it on a second screen.
 
+This sample is for a server of your own. The app has both pages ready: **TV and stream** on the Network tab.
+
 ## What you need
 
 - The card built with **Score feed** on (the app's Network tab), **Also during the game** ticked, and the address

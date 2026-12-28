@@ -1992,6 +1992,10 @@ HELP_CONTENT = {
             "Play for points, everyone against everyone, for the best score on each machine, as a knockout, or as pin-golf: "
             "the fewest balls to reach each machine's target score. For pin-golf the score feed has to send during the game "
             "too, or you type the balls in.",
+            "- **TV and stream** gives you two pages with your machines' live scores, each with a link to copy. The scoreboard "
+            "is for a TV: the games being played, today's best scores and the champions. The overlay is for a stream: add its "
+            "link to OBS as a Browser source, and the scores, the player up, the ball and the running modes show over "
+            "your picture. A champion is the best score a game has sent to this computer.\n"
             "- **Twitch chat** lets the viewers of your stream vote on what happens next in the game. They type the number of "
             "a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your "
             "modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick "
@@ -2035,13 +2039,13 @@ HELP_CONTENT = {
             "and what your server should answer.\n\n"
             "**Also during the game** (under the address, off to start with) has the machine post each thing that "
             "happens while a game is played as well: the game's start, each ball's start and end, a change of "
-            "player, the scores once a second while they change, multiballs, bonus and modes starting and ending, "
+            "player, the scores within a second as they change, multiballs, bonus and modes starting and ending, "
             "a tilt, and the game's end. Each message carries every score, the player up and their ball, so a "
             "stream overlay or a second screen can show the game live. The machine never waits for your server: "
             "a message it does not take straight away is dropped, and the game plays on.\n\n"
-            "**Save the sample overlay...** saves a small server and a page that shows the live scores, the "
-            "player up, the ball and the modes running: run the server on the computer at your address, then add "
-            "its page to OBS as a Browser source or open it in a browser on a second screen. Its README says how.",
+            "**Save the sample overlay...** is for people who write their own server. It saves a small server and a page "
+            "to start from, and its README says how to run them. For a ready scoreboard and stream overlay, "
+            "turn on the **TV and stream** page.",
         ]),
         # PAD-2575
         ("Score feed on Stern Spike 1", [

@@ -410,3 +410,29 @@ def test_the_overlay_has_no_background_and_never_stops():
     assert re.search(r"html, body \{[^}]*background: transparent", _read("overlay.css"))
     assert "document.hidden" not in _read("overlay.js") + _read("live.js")
     assert "Can't reach" not in _read("overlay.js")
+
+
+# ------------------------------------------------------------------------------------------------ Try it
+def test_try_it_of_code_modes_alone_carries_the_feed(tmp_path, monkeypatch):
+    """A project of blocks or code modes only: its Try it makes no Write's set, and took the feed off with it."""
+    from pinball_decryptor.plugins.stern import mode_tryit as MT, mode_write as MW, score_feed as SF, title_reader as TR
+    project, stage = tmp_path / "project", tmp_path / "stage"
+    project.mkdir()
+    stage.mkdir()
+    prof = object()
+    monkeypatch.setattr(TR, "game_program", lambda card: ("godzilla_le", "1.17", b"\x7fELF"))
+    monkeypatch.setattr(SF, "project_title", lambda p, probe=False: prof)
+    plan = MW.ModePlan(project=str(project), profile=prof, port="", build=None)
+    monkeypatch.setattr(MW, "feed_plan", lambda p, elf, pr: plan)
+    wrote = []
+    monkeypatch.setattr(MW, "feed_into", lambda pl, elf, scratch, url, only, lights=None: (
+        wrote.append((elf, scratch, url, only)), pl.lines.append("score feed: on")))
+    assert MT.feed_into_stage(str(project), "card.raw", str(stage)) == [] and not wrote       # off: nothing
+    SF.save(str(project), True, "http://192.168.1.20:8765/scores")
+    assert MT.feed_into_stage(str(project), "card.raw", str(stage)) == ["score feed: on"]
+    assert wrote == [(b"\x7fELF", str(stage), "http://192.168.1.20:8765/scores", False)]
+
+    def no(*a):
+        raise MW.ModeWriteError("no port.")
+    monkeypatch.setattr(MW, "feed_plan", no)                                                  # said, never a stop
+    assert MT.feed_into_stage(str(project), "card.raw", str(stage)) == ["the score feed is left out of this run: no port"]

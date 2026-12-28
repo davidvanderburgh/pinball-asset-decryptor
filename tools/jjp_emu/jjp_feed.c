@@ -9,7 +9,7 @@
  *            "time":...,"players":n,"scores":[...],"insider":null}  once a game, at its end
  *   live    {"source":"PAD score feed","event":...,"seq":n,"game":...,"game_number":n,"ms":...,"time":...,
  *            "players":n,"player":p,"ball":b,"scores":[...]}: game_start, ball_start, player_change, score (at
- *            most once a second while scores change), ball_end, game_end
+ *            most twice a second while scores change), ball_end, game_end
  *
  * scorefeed.cfg, beside the modes (plugins/jjp/score_feed.py writes it in the title's mode folder):
  *
@@ -45,7 +45,7 @@
 #define FEED_RETRY_MS   10000
 #define FEED_LIVE_MS    1500        /* a live event's one try */
 #define FEED_LIVE_HOLD  5000        /* after a live event not taken */
-#define FEED_SCORE_MS   1000        /* a score event at most this often */
+#define FEED_SCORE_MS   500         /* a score event at most this often */
 #define FEED_QUEUE      32
 #define FEED_BODY       1536        /* PAD-2137: room for online co-op's fields */
 #define FEED_PLAYERS    4
@@ -559,7 +559,7 @@ static void feed_live(const char *event)
         feed_push(body, 0, feed.games);
     }
     memcpy(feed.sent_scores, feed.scores, sizeof feed.scores);
-    if (!strcmp(event, "score")) feed.score_ms = now_ms();   /* the once-a-second limit is the score events' own */
+    if (!strcmp(event, "score")) feed.score_ms = now_ms();   /* the limit (FEED_SCORE_MS) is the score events' own */
 }
 
 /* PAD-2293: the game is over (feed_mu): a post for each mode board whose mode was played in it, made whole now, so a
@@ -724,6 +724,22 @@ static int feed_hk_score(void *a)
     return 0;
 }
 
+/* PAD-2608: HookScore_ calls only as a score is made, so the last of a quick few, held back by FEED_SCORE_MS, would
+ * wait for the next one.  This sends it when its time is up, as the hook read it (no call into the game). */
+static void *feed_late(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        usleep(50000);
+        pthread_mutex_lock(&feed_mu);
+        if (feed.in_game && now_ms() - feed.score_ms >= FEED_SCORE_MS
+            && memcmp(feed.scores, feed.sent_scores, sizeof feed.scores))
+            feed_live("score");
+        pthread_mutex_unlock(&feed_mu);
+    }
+    return NULL;
+}
+
 static int feed_hk_attract(void *a)
 {
     (void)a;
@@ -793,6 +809,7 @@ static void feed_install(const char *dir)
     pthread_t t;
     if (pthread_create(&t, NULL, feed_thread, NULL) != 0) { lg("score feed: FAIL - no thread to post from"); return; }
     pthread_detach(t);
+    if (feed.live && pthread_create(&t, NULL, feed_late, NULL) == 0) pthread_detach(t);
     if (!attract) {
         feed.attract_state = feed_state_get ? feed_state_get() : -1;
         if (pthread_create(&t, NULL, feed_watch, NULL) == 0) pthread_detach(t);

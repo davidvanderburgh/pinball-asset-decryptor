@@ -6241,7 +6241,7 @@ func _feed_put(item: Array) -> void:
 
 
 func _feed_tick() -> void:
-	if feed_in_game and _feed_read() and feed_live and Time.get_ticks_msec() - feed_score_at >= 1000:
+	if feed_in_game and _feed_read() and feed_live and Time.get_ticks_msec() - feed_score_at >= 500:
 		_feed_live("score")
 	if nm_http != null:
 		nm_tick()      # PAD-2467

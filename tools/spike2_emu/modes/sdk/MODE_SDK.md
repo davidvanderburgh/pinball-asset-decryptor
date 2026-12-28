@@ -5395,8 +5395,8 @@ asked of the category's list:
 site  challenge_list_page   0x000301e8 0xe30b3afc 0xe30d16f0    # TMNT LE 1.59: HIGHEST SCORES' list page
 ```
 
-repeated with the category's list cut to its first entry, pointed at the mode's record, so it lists the mode's
-champion alone.
+The runtime shows no mode's champion on that page: its headings are fixed, so the champion would read as the machine's
+GRAND CHAMPION. The score is still kept.
 
 The wrapped page runs the game's own call first, noting (the entry lookup, logged on the same thread) which category
 it showed. After the call for the lowest category the attract mode shows (its cycle's first page, the grand

@@ -566,7 +566,7 @@ def test_the_champion_code_is_pointer_wide():
     assert "if (!PM_A64) chg_page_arm();" in arm and "    chg_pages_arm();" in arm
     assert "typedef unsigned (*chg_pages_fn)(pm_reg, pm_reg, pm_reg, pm_reg, pm_reg, pm_reg, pm_reg, pm_reg);" in src
     run = R._lift(src, "static unsigned chg_pages_run(int k, pm_reg a0, pm_reg a1, pm_reg a2, pm_reg a3,")
-    assert "ent[0] = (pm_addr)(unsigned long)chg_pages_rec;" in run and "pm_addr *ent, *list, list_was = 0;" in run
+    assert "ent[0] = (pm_addr)(unsigned long)chg_pages_rec;" in run and "pm_addr *ent;" in run
 
 
 CAT_MAIN = r"""

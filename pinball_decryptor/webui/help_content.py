@@ -2069,7 +2069,8 @@ HELP_CONTENT = {
             "**A challenge of the week** is a board with a different mode each week. Tick **A different mode each week** "
             "when you start the board, then add 2 to 12 modes in order. Each mode has to be a challenge of its own.\n\n"
             "- The start menu offers only the week's mode. It changes on Monday, by the machine's clock.\n"
-            "- Each week has its own scores. The attract screens show the week's leader and last week's winner.\n"
+            "- Each week has its own scores. The attract screens show the week's leader and last week's winner. "
+            "Some games have no screen for that. They show last week's winner on the start menu, when the name fits.\n"
             "- It works on Stern Spike 2 games.",
             "A run counts when the mode's rules are the same as the board's. Its name, pictures and sounds can differ. "
             "Runs with a handicap or a changed difficulty don't count, and neither do co-op, team and practice games.",

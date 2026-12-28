@@ -17834,8 +17834,10 @@ static void chg_page_arm(void)
  * of the mode's record and titled "<NAME> CHAMPION", and put back as each call returns. Outside the attract mode
  * (a game in play) nothing is repeated. A page cut short (a game starting) never returns: the tick puts the entry
  * back then, and the end-of-game wrap before anything else. */
-#define CHG_PAGES_SITES 5                       /* challenge_pages_0..3, and 4: challenge_list_page */
-#define CHG_LIST_PAGE 4
+#define CHG_PAGES_SITES 4                       /* challenge_pages_0..3 */
+/* PAD-2604: not the five-row list page of TMNT, Venom and D&D (site challenge_list_page). Its headings are in the scene,
+ * so a mode's champion read as the machine's GRAND CHAMPION over four rows of placeholder scores; and it reads every
+ * row's entry unlooked at, so the list cut to the mode's row stopped the game (TMNT LE 1.59, pc 0x1ca2c4). */
 typedef unsigned (*chg_pages_fn)(pm_reg, pm_reg, pm_reg, pm_reg, pm_reg, pm_reg, pm_reg, pm_reg);   /* PAD-1327: x0-x7 */
 static chg_pages_fn chg_pages_game[CHG_PAGES_SITES];
 static volatile long chg_pages_tid;              /* the thread inside a wrapped page call of the game's, 0: none */
@@ -17920,7 +17922,7 @@ static unsigned chg_pages_run(int k, pm_reg a0, pm_reg a1, pm_reg a2, pm_reg a3,
     static char names[CHG_PAGES_MAX][40];
     static int said, calls;
     unsigned ret;
-    pm_addr *ent, *list, list_was = 0;
+    pm_addr *ent;
     long n, me = syscall(SYS_GETTID);
     int cat, i, m, j;
     if (chg_pages_in || chg_pages_tid) return chg_pages_game[k](a0, a1, a2, a3, s0, s1, s2, s3);
@@ -17938,7 +17940,7 @@ static unsigned chg_pages_run(int k, pm_reg a0, pm_reg a1, pm_reg a2, pm_reg a3,
     }
     /* a category's first entry only (the GRAND CHAMPION's page, not HIGH SCORE #1's: Avengers calls one page per entry),
      * never while the end-of-game high scores run (a page function the game's end calls: the attract mode's only) */
-    if (pm_in_game() || chg_scores_running || (k != CHG_LIST_PAGE && chg_pages_n != 0)
+    if (pm_in_game() || chg_scores_running || chg_pages_n != 0
         || !chg_pages_follow(cat, chg_pages_count, &chg_pages_first)) return ret;
     n = pm_read_file(CHG_SCORES, b, sizeof b);
     if (n < 0) n = 0;                                            /* PAD-1028: a co-op game's awards need no file */
@@ -17969,10 +17971,7 @@ static unsigned chg_pages_run(int k, pm_reg a0, pm_reg a1, pm_reg a2, pm_reg a3,
         ent[6] = (pm_addr)(unsigned long)chg_pages_titles;
         chg_pages_in = 1;
         chg_pages_tid = me;                                      /* its reads are not a call of the game's */
-        /* a list page (TMNT's HIGHEST SCORES: five rows, each asked of the category's list) shows the one row */
-        list = k == CHG_LIST_PAGE ? chg_scores_one_entry(cat, &list_was) : 0;
         chg_pages_game[k](a0, a1, a2, a3, s0, s1, s2, s3);
-        if (list) *list = list_was;
         chg_pages_tid = 0;
         chg_pages_in = 0;
         chg_pages_back();
@@ -17982,16 +17981,14 @@ static unsigned chg_pages_run(int k, pm_reg a0, pm_reg a1, pm_reg a2, pm_reg a3,
 
 #define CHG_PAGES_WRAP(k) static unsigned chg_pages_wrap##k(pm_reg a0, pm_reg a1, pm_reg a2, pm_reg a3, \
     pm_reg s0, pm_reg s1, pm_reg s2, pm_reg s3) { return chg_pages_run(k, a0, a1, a2, a3, s0, s1, s2, s3); }
-CHG_PAGES_WRAP(0) CHG_PAGES_WRAP(1) CHG_PAGES_WRAP(2) CHG_PAGES_WRAP(3) CHG_PAGES_WRAP(4)
+CHG_PAGES_WRAP(0) CHG_PAGES_WRAP(1) CHG_PAGES_WRAP(2) CHG_PAGES_WRAP(3)
 static void *const chg_pages_wraps[CHG_PAGES_SITES] = {
     (void *)chg_pages_wrap0, (void *)chg_pages_wrap1, (void *)chg_pages_wrap2, (void *)chg_pages_wrap3,
-    (void *)chg_pages_wrap4,
 };
 
 static void chg_pages_key(char *key, unsigned cap, int k)
 {
-    if (k == CHG_LIST_PAGE) pm_snprintf(key, cap, "challenge_list_page");
-    else pm_snprintf(key, cap, "challenge_pages_%d", k);
+    pm_snprintf(key, cap, "challenge_pages_%d", k);
 }
 
 /* the tick: a page cut short (a game started while a mode's page ran: its process is gone) gives the entry back */
@@ -18019,7 +18016,11 @@ static void chg_pages_arm(void)
         chg_pages_key(key, sizeof key, k);
         n += site(key) != 0;
     }
-    if (!n) return;                                              /* a port without them: silent */
+    if (!n) {                                                    /* a port without them: silent */
+        if (site("challenge_list_page"))
+            say("challenge scores: this game's high score page has fixed headings - a mode's champion is kept, not shown");
+        return;
+    }
     if (!fn("challenge_score_entry") || !hook(fn("challenge_score_entry"), chg_lookup_seen)) {
         say("challenge scores: the entry lookup could not be hooked - a mode's champion is kept, not shown");
         return;
@@ -18078,6 +18079,7 @@ static void chg_scores_arm(void)
 {
     long check_at = pm_port_value("challenge_record_check_at", 88), score_at = pm_port_value("challenge_record_score_at", 72);
     long score_size = pm_port_value("challenge_record_score_size", 8);
+    if (chg_scores_on) return;     /* PAD-2604: once - a second go cannot wrap the pages again and lost the first one's */
     if (!site("challenge_scores") || !site("challenge_score_entry")) return;
     if (check_at + 2 > CHG_REC_SIZE || (score_size != 4 && score_size != 8) || score_at < 0 || score_at + score_size > check_at) {
         say("challenge scores: the port's record layout (check +%ld, score +%ld, %ld bytes) does not fit - left as the game's",
@@ -56894,7 +56896,7 @@ static void wk_arm(void)
     if (!chg_scores_on) chg_scores_arm();               /* the attract mode's champion pages */
     wk_kept();
     say("weekly challenge: on - %s", wk_has_pages() ? "the leader and last week's winner are on the attract mode's champion pages"
-        : "this build's champion pages are not known: last week's winner is named on the start menu");
+        : "this build has no champion page to use: last week's winner is named on the start menu");
 }
 
 /* 1 when own entry k (or the entry it is a version or a timed length of) takes turns on a board and it is not its week */
@@ -56909,7 +56911,8 @@ static int week_hides(int k)
 static int week_menu_is(int k, pm_addr name) { return wk.on && name == (pm_addr)(unsigned long)wk.menu[k]; }
 
 /* Entry k's words on the game's list menu: its name, and on a build with no champion page of ours last week's winner after
- * it when the two fit. */
+ * it, cut to what a start menu's line has room for (Bond's shows 28 letters across four fifths of the screen). */
+#define WK_MENU_MAX 34
 static const char *week_menu_name(int k)
 {
     const char *name = own_challenge[k].name;
@@ -56918,8 +56921,13 @@ static const char *week_menu_name(int k)
     if (!wk.on || !wk.week || wk_has_pages()) return name;
     for (b = 0; b < mb.n; b++)
         if (mb.w[b].n && mb.b[b].mode[0] && mb_same_name(mb.b[b].mode, own_key_of(k)) && (won = wk_top_of(b, wk.week - 1))) {
-            int n = pm_snprintf(wk.menu[k], sizeof wk.menu[k], "%s - LAST WEEK %s", name, won->who);
-            return n > 0 && (unsigned)n < sizeof wk.menu[k] ? wk.menu[k] : name;
+            int n = pm_snprintf(wk.menu[k], sizeof wk.menu[k], "%s - LAST WEEK ", name), at = n;
+            const char *c = won->who;
+            if (n <= 0 || n > WK_MENU_MAX - 4) return name;                  /* no room for a name one could tell */
+            while (n < WK_MENU_MAX && *c) wk.menu[k][n++] = *c++;
+            while (n > at && wk.menu[k][n - 1] == ' ') n--;
+            wk.menu[k][n] = 0;
+            return wk.menu[k];
         }
     return name;
 }

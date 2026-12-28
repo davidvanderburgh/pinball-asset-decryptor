@@ -62,8 +62,19 @@ def find_sidx(reader):
     PAD-1100: the primary image's own (``/spk/index`` at the partition root,
     never a compact multi-boot card's ``img1/spk/index``), and of several
     there the newest (:func:`.info.index_name`).
+
+    PAD-2595: that folder is looked in first.  The walk of the whole card, for one that keeps
+    its index lower down, reads the record of every file on it: 7 to 11 s of a build whose
+    stock card is on a hard disk and no longer in Windows' memory.
     """
     from .info import index_name, other_image_path
+    folder = getattr(reader, "folder_inode", lambda _path: None)("/spk/index")
+    if folder is not None:
+        here = {path[1:]: ("/spk/index" + path, node) for path, _ino, node
+                in reader.iter_regular_files(root_ino=folder, min_size=1, max_depth=0)
+                if path.endswith(".sidx")}
+        if here:
+            return here[index_name(here)]
     root, deeper = {}, None
     for path, ino, node in reader.iter_regular_files(min_size=1, max_depth=20):
         if not path.endswith(".sidx") or "/spk/index/" not in path \

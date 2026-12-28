@@ -324,7 +324,15 @@ def rows_differ(before, after, layout):
     return bad
 
 
-def compact(fw_path, src_path, dst_path, dead, log, firmware_for=None, samples=8):
+def _side_workers():
+    """How many threads work beside the caller's: one emulator each, as many as memory has
+    room for (one still runs every job, in turn)."""
+    from .spike2.parallel import emulator_commit, emulators_that_fit
+    return max(1, emulators_that_fit(emulator_commit(), 4) - 1)
+
+
+def compact(fw_path, src_path, dst_path, dead, log, firmware_for=None, samples=8,
+            written=None, known=None):
     """Compact *src_path* (a finished ``image.bin``) into *dst_path* without the bodies of
     the *dead* records, and check it.  Returns ``(layout, firmware)``.
 
@@ -335,77 +343,178 @@ def compact(fw_path, src_path, dst_path, dead, log, firmware_for=None, samples=8
     one: its derive is the machine's).  *firmware_for(layout)*, when given, returns the
     program the output is played with (a cave rebuilt for the new offsets); the check derives
     the output under it.  Raises :class:`CompactError` when the result is not the same card:
-    a record whose parameters moved, or a sound that decodes differently."""
+    a record whose parameters moved, or a sound that decodes differently.
+
+    *written(dst_path)*, when given, is called once the output's bytes are final, beside the
+    checks (the build's checksums of it).
+
+    PAD-2595: what does not wait for something else runs side by side, each on an emulator
+    of its own.  *known* ``(rows, reads)``, when given, is what the build already knows of
+    the input: its rows (:func:`known_rows`) and the file offsets the derive reads.  The
+    output is then laid out and written from it while the input is derived, and kept only
+    when that derive says the same of every body and every check holds; otherwise all of it
+    is done again from the input's own derive.  Every check is made either way."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from .spike2 import masterdir as MD
+
+    with open(src_path, "rb") as f:
+        head = f.read(0x100)
+    count = MD.header_geometry(head)[1]
+    tries = [None]
+    if known and known[1] is not None and set(known[0]) == set(range(count)):
+        tries.insert(0, known)
+    for k in tries:
+        try:
+            with ThreadPoolExecutor(_side_workers(), thread_name_prefix="compact") as pool:
+                # (leaving the block waits for what is still running, so no file is left
+                # open)
+                return _compact(fw_path, src_path, dst_path, dead, log, firmware_for,
+                                samples, written, pool, head, k)
+        except Exception as e:                                  # noqa: BLE001
+            if k is None:
+                raise
+            log("image.bin is laid out again from the game's own derive of it (%s)." % e,
+                "info")
+
+
+def known_rows(params):
+    """``{record: row}`` of a grown bank from the build's collapsed *params*
+    (:func:`.spike2.emulator.collapse_shadowed`): a grown sound's row is its appended
+    record's, and the record it retired has the stock key and length."""
+    out = {}
+    for r in params:
+        i = int(r["idx"])
+        if r.get("shadows") is None:
+            out[i] = r
+            continue
+        out[int(r["shadows"])] = r
+        out[i] = dict(r, findkey=r.get("stock_findkey"), length=r.get("stock_length") or 0)
+    return out
+
+
+def _sorted_offsets(reads):
+    import numpy as np
+    if not isinstance(reads, np.ndarray):
+        reads = np.fromiter(reads, dtype=np.int64, count=len(reads))
+    return np.sort(reads)
+
+
+def _bodies(by, d, dead, md_off, file_size):
+    """``(records, dead)``: ``{record: (body offset, body bytes)}`` of directory *d* with the
+    derive's rows *by*, and the numbers of the *dead* records whose body is their own."""
+    from .spike2.emulator import frame_bytes
+    if any(isinstance(k, bytes) for k in dead):
+        dead = {i for i, r in by.items() if bytes(r.get("findkey") or b"") in dead}
+    ends = sorted(int(d.body_off(i)) for i in range(d.count)) + [md_off]
+    records = {}
+    for i in range(d.count):
+        off = int(d.body_off(i))
+        size = frame_bytes(by[i]) * int(by[i]["length"])
+        nxt = ends[bisect.bisect_right(ends, off)] if off < ends[-1] else file_size
+        if off < md_off:
+            size = min(size, nxt - off)
+        records[i] = (off, size)
+    spans = sorted(records.values())
+    for (a, n), (b, _m) in zip(spans, spans[1:]):
+        if a + n > b and (a, n) != (b, _m):
+            raise CompactError(
+                "two records' bodies overlap (offsets %d and %d): this image.bin "
+                "was laid out by an earlier build" % (a, b))
+    # (a body another record shares stays: PAD-880 drops only a body of its own)
+    dead = {r for r in dead if r in records and not any(
+        j != r and records[j][0] < records[r][0] + records[r][1]
+        and records[r][0] < records[j][0] + records[j][1] for j in records)}
+    return records, dead
+
+
+def _picked(by, records, dead, gone, samples):
+    """The sounds that stay, decoded before and after: the shortest few and the first after
+    the first body that comes out."""
+    first_gone = min(records[r][0] for r in dead)
+    live = sorted((i for i in records if i not in gone and int(by[i]["length"]) > 4000),
+                  key=lambda i: records[i][0])
+    pick = [i for i in live if records[i][0] > first_gone][:samples // 2]
+    return pick + sorted(live, key=lambda i: by[i]["length"])[:samples - len(pick)]
+
+
+def _compact(fw_path, src_path, dst_path, dead, log, firmware_for, samples, written, pool,
+             head, known):
+    """One try of :func:`compact`.  (A job of *pool* waits only for jobs handed in before
+    it, so one worker is enough.)"""
     import numpy as np
 
     from . import engine as E
     from .spike2 import masterdir as MD
-    from .spike2.emulator import Spike2Emu, frame_bytes
+    from .spike2.emulator import Spike2Emu
 
-    with open(src_path, "rb") as f:
-        head = f.read(0x100)
     md_off, count = MD.header_geometry(head)
     file_size = os.path.getsize(src_path)
-    keys = Spike2Emu(fw_path, src_path)
-    try:
-        keys.boot()
-        d = MD.read_directory(src_path, keys)
-        slots, vf2 = fragment_slots(src_path, head, keys)
-        fields, tables = song_sequences(fw_path, src_path, md_off)
+    opened = []             # every emulator that outlives its job
+
+    def booted():
         emu = Spike2Emu(fw_path, src_path)
-        try:
-            emu.boot()
+        opened.append(emu)
+        emu.boot()
+        return emu
+
+    def directory():
+        emu = booted()
+        return (emu, MD.read_directory(src_path, emu)) + tuple(
+            fragment_slots(src_path, head, emu))
+
+    def derived():
+        """The input's own rows, and what their derive read when nothing else says."""
+        emu = booted()
+        reads = hh = None
+        if known is None:
             reads, hh = E._install_consumed_hook(emu)
-            rows = emu.derive_params()
+        rows = emu.derive_params()
+        if hh is not None:
             emu.mu.hook_del(hh)
-            by = {int(r["idx"]): r for r in rows}
-            if len(by) != d.count or set(by) != set(range(d.count)):
-                raise CompactError("the derive gave %d rows for %d records" % (len(by), d.count))
-            if any(isinstance(k, bytes) for k in dead):
-                dead = {i for i, r in by.items() if bytes(r.get("findkey") or b"") in dead}
-            reads = np.array(sorted(reads), dtype=np.int64)
-            ends = sorted(int(d.body_off(i)) for i in range(d.count)) + [md_off]
-            records = {}
-            for i in range(d.count):
-                off = int(d.body_off(i))
-                if off != int(by[i]["body_off"]):
-                    raise CompactError("record %d: the directory says %d, the derive %d"
-                                       % (i, off, by[i]["body_off"]))
-                size = frame_bytes(by[i]) * int(by[i]["length"])
-                nxt = ends[bisect.bisect_right(ends, off)] if off < ends[-1] else file_size
-                if off < md_off:
-                    size = min(size, nxt - off)
-                records[i] = (off, size)
-            spans = sorted(records.values())
-            for (a, n), (b, _m) in zip(spans, spans[1:]):
-                if a + n > b and (a, n) != (b, _m):
-                    raise CompactError(
-                        "two records' bodies overlap (offsets %d and %d): this image.bin "
-                        "was laid out by an earlier build" % (a, b))
-            # (a body another record shares stays: PAD-880 drops only a body of its own)
-            dead = {r for r in dead if r in records and not any(
-                j != r and records[j][0] < records[r][0] + records[r][1]
-                and records[r][0] < records[j][0] + records[j][1] for j in records)}
-            if not dead:
-                raise CompactError("every body that could come out shares its bytes")
-            windows = {r: windows_of(reads, *records[r]) for r in dead}
-            # PAD-1890: a fragment table moved past the directory goes back on after the
-            # new end, not where the old end was
-            moved = moved_table(src_path, head)
-            layout = plan_layout(file_size, md_off, MD.tail_len(count), records, dead,
-                                 windows, pinned=set(slots.values()),
-                                 cut=moved[0] if moved else None)
-            # the sounds that stay, decoded before: the shortest few and the first after
-            # the first body that comes out
-            first_gone = min(records[r][0] for r in dead)
-            live = sorted((i for i in records if i not in layout.gone
-                           and int(by[i]["length"]) > 4000),
-                          key=lambda i: records[i][0])
-            pick = [i for i in live if records[i][0] > first_gone][:samples // 2]
-            pick += sorted(live, key=lambda i: by[i]["length"])[:samples - len(pick)]
-            before = {i: emu.decode(by[i], max_secs=1.0) for i in pick}
-        finally:
-            emu.close()
+        return emu, rows, reads
+
+    def decoded(pick):
+        emu, rows, _reads = deriving.result()
+        by = {int(r["idx"]): r for r in rows}
+        return {i: emu.decode(by[i], max_secs=1.0) for i in pick}
+
+    opening = pool.submit(directory)
+    names = pool.submit(song_sequences, fw_path, src_path, md_off)
+    deriving = pool.submit(derived)
+    before_names = pool.submit(resolve_all, fw_path, src_path)
+    decoding = None
+
+    def input_bodies():
+        """``(rows by number, records, dead)`` as the input's own derive has them."""
+        by = {int(r["idx"]): r for r in deriving.result()[1]}
+        if len(by) != d.count or set(by) != set(range(d.count)):
+            raise CompactError("the derive gave %d rows for %d records" % (len(by), d.count))
+        for i in range(d.count):
+            if int(d.body_off(i)) != int(by[i]["body_off"]):
+                raise CompactError("record %d: the directory says %d, the derive %d"
+                                   % (i, d.body_off(i), by[i]["body_off"]))
+        return (by,) + _bodies(by, d, dead, md_off, file_size)
+
+    try:
+        keys, d, slots, vf2 = opening.result()
+        if known is None:
+            by, records, gone = input_bodies()
+            reads = deriving.result()[2]
+        else:
+            by, reads = known
+            records, gone = _bodies(by, d, dead, md_off, file_size)
+        if not gone:
+            raise CompactError("every body that could come out shares its bytes")
+        reads = _sorted_offsets(reads)
+        windows = {r: windows_of(reads, *records[r]) for r in gone}
+        # PAD-1890: a fragment table moved past the directory goes back on after the
+        # new end, not where the old end was
+        moved = moved_table(src_path, head)
+        layout = plan_layout(file_size, md_off, MD.tail_len(count), records, gone,
+                             windows, pinned=set(slots.values()),
+                             cut=moved[0] if moved else None)
+        pick = _picked(by, records, gone, layout.gone, samples)
         recs = bytearray(d.records)
         for i, off in layout.offsets.items():
             recs[i * MD.RECORD_SIZE:(i + 1) * MD.RECORD_SIZE] = MD.set_geometry(
@@ -420,22 +529,30 @@ def compact(fw_path, src_path, dst_path, dead, log, firmware_for=None, samples=8
         else:
             tail.update(slot_writes(head, slots, vf2, layout))
         with open(src_path, "rb") as f:
+            fields, tables = names.result()
             tail.update(sequence_writes(layout, fields, tables, lambda o, n: _read(f, o, n)))
-    finally:
-        keys.close()
-    write_layout(src_path, dst_path, layout, tail)
-    fw_out = firmware_for(layout) if firmware_for is not None else fw_path
-    emu = Spike2Emu(fw_out, dst_path)
-    try:
+        decoding = pool.submit(decoded, pick)
+        write_layout(src_path, dst_path, layout, tail)
+        summing = pool.submit(written, dst_path) if written is not None else None
+        fw_out = firmware_for(layout) if firmware_for is not None else fw_path
+        after_names = pool.submit(resolve_all, fw_out, dst_path)
+        emu = Spike2Emu(fw_out, dst_path)
+        opened.append(emu)
         emu.boot()
         rows2 = emu.derive_params()
+        if known is not None:
+            by, records1, gone1 = input_bodies()
+            if records1 != records or gone1 != gone or _picked(
+                    by, records, gone, layout.gone, samples) != pick:
+                raise CompactError("the derive has other bodies than the build kept")
+        rows = deriving.result()[1]
         bad = rows_differ(rows, rows2, layout)
         if bad:
             raise CompactError(
                 "%d record field(s) derive differently from the compacted image.bin "
                 "(first: record %s %s %r -> %r)" % ((len(bad),) + tuple(bad[0])))
         by2 = {int(r["idx"]): r for r in rows2}
-        for i, got in before.items():
+        for i, got in decoding.result().items():
             now = emu.decode(by2[i], max_secs=1.0)
             same = (got is None and now is None) or (
                 got is not None and now is not None
@@ -443,14 +560,22 @@ def compact(fw_path, src_path, dst_path, dead, log, firmware_for=None, samples=8
             if not same:
                 raise CompactError("idx %d decodes differently from the compacted image.bin"
                                    % i)
+        n = check_descriptors(src_path, layout, before_names.result(), after_names.result(),
+                              fields)
+        if summing is not None:
+            summing.result()
     finally:
-        emu.close()
-    n = check_descriptors(fw_path, src_path, fw_out, dst_path, layout, fields)
+        # (a job that boots an emulator after this would leave it open: wait for them)
+        for job in (opening, deriving, decoding):
+            if job is not None and not job.cancel():
+                job.exception()
+        for emu in opened:
+            emu.close()
     seqs = check_sequences(src_path, dst_path, layout, fields, tables, fw_out)
     log("image.bin without the bodies nothing plays: %d record(s) checked by a full derive, "
         "%d sound(s) decoded the same, %d sound id(s) resolved to the same descriptor and "
         "%d song sequence table(s) found where they moved."
-        % (len(rows2), len(before), n, seqs), "info")
+        % (len(rows2), len(pick), n, seqs), "info")
     return layout, fw_out
 
 
@@ -593,10 +718,11 @@ def read_descriptors(emu, path, md_off):
     if res is None:
         raise CompactError("the game's descriptor resolver could not be located")
     keys = {}
-    for sid in range(SN.sid_ceiling(path) + 1):
-        r = SN.resolve_descriptor(emu, res, buf, sid)
-        if r is not None:
-            keys[r[0]] = struct.unpack("<I", bytes(emu.mu.mem_read(buf, 4)))[0] - emu.VF2_VA
+    with emu.narrow_calls():
+        for sid in range(SN.sid_ceiling(path) + 1):
+            r = SN.resolve_descriptor(emu, res, buf, sid)
+            if r is not None:
+                keys[r[0]] = struct.unpack("<I", bytes(emu.mu.mem_read(buf, 4)))[0] - emu.VF2_VA
     order = sorted(keys)
     out = {}
     for off, nxt in zip(order, order[1:] + [md_off]):
@@ -654,34 +780,35 @@ def check_sequences(src_path, dst_path, layout, fields, tables, fw_out):
     return len(tables)
 
 
-def check_descriptors(fw_in, src_path, fw_out, dst_path, layout, fields=None):
-    """Every sound id resolved through the game's own resolver on both files: the same
+def resolve_all(fw, path):
+    """``{sound id: (descriptor offset, its bytes de-whitened)}`` of *path*, asked of the
+    game's own resolver in the program *fw*."""
+    from .spike2 import sfx_names as SN
+    from .spike2.emulator import Spike2Emu
+    emu = Spike2Emu(fw, path)
+    try:
+        emu.boot()
+        res, out = SN._find_resolver(emu)
+        if res is None:
+            raise CompactError("the game's descriptor resolver could not be located")
+        got = {}
+        with emu.narrow_calls():
+            for sid in range(SN.sid_ceiling(path)):
+                r = SN.resolve_descriptor(emu, res, out, sid)
+                if r is not None:
+                    got[sid] = (r[0], bytes(r[2]))
+        return got
+    finally:
+        emu.close()
+
+
+def check_descriptors(src_path, layout, a, b, fields=None):
+    """The input's (*a*) and the output's (*b*) sound ids (:func:`resolve_all`): the same
     descriptor bytes, where *layout* put them (but for the sequence offsets *fields*
     ``{file offset: table offset}``, which name the tables where they moved).  Returns how
     many resolved; raises :class:`CompactError` on the first that does not match."""
     import struct
 
-    from .spike2 import sfx_names as SN
-    from .spike2.emulator import Spike2Emu
-
-    def resolve_all(fw, path):
-        emu = Spike2Emu(fw, path)
-        try:
-            emu.boot()
-            res, out = SN._find_resolver(emu)
-            if res is None:
-                raise CompactError("the game's descriptor resolver could not be located")
-            got = {}
-            for sid in range(SN.sid_ceiling(path)):
-                r = SN.resolve_descriptor(emu, res, out, sid)
-                if r is not None:
-                    got[sid] = (r[0], bytes(r[2]))
-            return got
-        finally:
-            emu.close()
-
-    a = resolve_all(fw_in, src_path)
-    b = resolve_all(fw_out, dst_path)
     if set(a) != set(b):
         raise CompactError("%d sound id(s) resolve on one file and not the other"
                            % len(set(a) ^ set(b)))

@@ -18,6 +18,7 @@ only firmware-version coupling is the set of hardcoded addresses below (stable
 across games on the same Spike 2 build).
 """
 
+import contextlib
 import copy
 import mmap
 import os
@@ -1407,6 +1408,21 @@ class Spike2Emu:
         state = self._narrow_derive_begin(())
         try:
             return self._boot()
+        finally:
+            self._narrow_derive_end(state)
+
+    @contextlib.contextmanager
+    def narrow_calls(self):
+        """Runs many short calls (:meth:`call`) of the game's own code under narrow hooks
+        (PAD-2595), as :meth:`boot` runs: asking the resolver for every sound id
+        of a Godzilla card was 1.7 million Python calls under the global hook.
+        The hooks are as they were afterwards."""
+        if not self.narrow_boot():
+            yield self
+            return
+        state = self._narrow_derive_begin(())
+        try:
+            yield self
         finally:
             self._narrow_derive_end(state)
 

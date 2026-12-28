@@ -126,7 +126,7 @@ export default function EmulateSAM() {
   const blur = (e) => { if (!e.currentTarget.contains(e.relatedTarget)) { c("keys_release"); setLatchedSet({}); } };
 
   const footer = html`
-    <${Button} kind=${s.go_busy ? "" : running ? "danger" : "primary"} size="big" icon=${running ? "stop" : "play"}
+    <${Button} kind=${s.go_busy ? "" : running ? "danger" : "primary"} guide="emu-start" size="big" icon=${running ? "stop" : "play"}
       busy=${s.go_busy} disabled=${!s.go_enabled || (!running && !!s.note)} onClick=${() => c("toggle")}>${s.go_label || "Start game"}<//>
     <span class="emu-sp"></span>
     <${VolumeControl} ns=${NS} s=${s} title=${s.sound_tip} />`;
@@ -135,7 +135,7 @@ export default function EmulateSAM() {
     <${PageHead} title="Emulate" sub=${introLines(s.intro)} />
     <${Card} title="Game" extra=${html`<${StateChip} tone=${s.tone} label=${s.state_label} />`} footer=${footer}>
       <label class="small">Code file</label>
-      <${PathField} ns=${NS} k="file" value=${s.file} title=${s.file_tip} history=${hist}
+      <${PathField} guide="emu-card" ns=${NS} k="file" value=${s.file} title=${s.file_tip} history=${hist}
         placeholder="the game's code file (.bin)" onBrowse=${() => c("browse")} />
       ${s.hint ? html`<div class=${cx("emu-hint", s.tone === "warn" && "warn")}>${s.hint}</div>` : null}
     <//>

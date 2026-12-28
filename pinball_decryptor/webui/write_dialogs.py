@@ -14,9 +14,11 @@ device I/O happens here: drives come from ``core.drives`` (advertised sizes),
 and the writes run in the app's pipelines after the dialog has closed.
 """
 
+import dataclasses
 import os
 import sys
 import threading
+import time
 
 from . import compat
 from ..core.drives import stick_words
@@ -190,8 +192,17 @@ class FlashDialog:
                  publish=None, ask_open=None, ask_save=None,
                  build_size=None, build_size_hint="", build_refusal=None,
                  image_size_hint=None, original_size=None,
-                 original_path="", network_project="", opened_file=False):
+                 original_path="", network_project="", opened_file=False,
+                 window=None):
         self._host = host                  # the UI loop (post)
+        #: the main window, busy and logging while a card is tested (PAD-2605)
+        self._window = window
+        self.testing = False
+        self._test_stop = threading.Event()
+        self._test_pct = 0.0
+        self._test_step = ""
+        self._test_text = self._test_kind = self._test_blank = ""
+        self._tested = None         # (device path, verdict, real size if it is a fake) of the drive just tested
         #: (image path, its size, the card's size) -> what else the user can
         #: do when an image already built won't fit the card ("" for
         #: nothing), or None (Stern Spike 2: build it for the smaller 16 GB
@@ -366,6 +377,157 @@ class FlashDialog:
                     else action[0].upper() + action[1:])
         return "Start"
 
+    # ------------------------------------------------------------------
+    # Test this card (PAD-2605, core/card_test.py)
+    # ------------------------------------------------------------------
+    TEST_TIP = ("Checks that the %s holds as much as it says and how fast it writes. Erases everything on it.")
+
+    def _test_noun(self):
+        noun = "disk" if self.to_disk() else self.words["noun"]
+        return "card" if " or " in noun else noun       # CGC: "SD card or USB drive"
+
+    def _whole_write(self):
+        """The write about to start replaces everything: only then may the test erase it first."""
+        return bool(self.write and self.current_disk_mode() == "full" and (self.building or not self.menu))
+
+    def _clear_test(self):
+        self._test_text = self._test_kind = self._test_blank = ""
+        self._tested = None
+
+    def _card_bytes(self, card):
+        """The size of *card*: what the test found when the size it states is false, else what it states."""
+        if self._tested and self._tested[0] == card.device_path and self._tested[2]:
+            return self._tested[2]
+        return card.size_bytes
+
+    def test_state(self):
+        noun = self._test_noun()
+        return {"label": "Test this %s" % (noun if noun in ("disk", "USB stick") else "card"),
+                "tip": self.TEST_TIP % noun,
+                "enabled": bool(self.selected is not None and self._whole_write() and not self.testing),
+                "running": self.testing, "stopping": self.testing and self._test_stop.is_set(),
+                "pct": self._test_pct, "step": self._test_step,
+                "text": self._test_text, "kind": self._test_kind, "blank": self._test_blank}
+
+    def _on_it_now(self, card):
+        """``(what is on *card*, the warning when it is no pinball card)`` for a question that erases it."""
+        if self._tested and self._tested[0] == card.device_path:
+            return "nothing: you just tested it", (
+                "\n\n\u26a0 THE TEST SAYS NOT TO TRUST IT. Use another one."
+                if self._tested[1] in ("fake", "bad") else "")
+        # PAD-305: say what is ON the drive, and shout when it is not
+        # a pinball card, so a wrong pick is caught at the last step
+        from ..core import drives as _drives
+        try:
+            on_it = _drives.describe_contents(card)
+            is_card = _drives.holds_stern_boot(card)
+        except Exception:                               # noqa: BLE001
+            on_it, is_card = "", True
+        return on_it, (
+            "" if is_card or self.words["target_kind"] != "sd_card"
+            else "\n\n\u26a0 THIS DRIVE DOES NOT LOOK LIKE A "
+                 "PINBALL SD CARD: it has no Stern boot partition. "
+                 "Check it is not a USB stick or a backup drive "
+                 "before you go on.")
+
+    def test_card(self):
+        """Ask, then test the picked drive.  True when the test started."""
+        card, noun = self.selected, self._test_noun()
+        if self.testing or card is None or not self._whole_write():
+            return False
+        mb = compat.messagebox
+        if self._window is not None and self._window._running:
+            mb.showinfo("Busy", "Finish or cancel the current operation before testing a card.")
+            return False
+        if _holds_windows(card):
+            mb.showerror("Not this one", "This is the disk Windows runs from. It can't be tested.")
+            return False
+        on_it, alarm = self._on_it_now(card)
+        kept = ("\n\nThe machine's settings, audits and high scores on it are erased too. To keep them, flash "
+                "without testing." if self.keeping_data() else "")
+        if not mb.askyesno(
+                "Erase the %s and test it?" % noun,
+                "Testing erases everything on this %s. There is no undo.\n\n  Target: %s\n  On it now: %s%s%s\n\n"
+                "Erase it and run the test?" % (noun, card.display, on_it or "(could not tell)", alarm, kept),
+                icon="warning"):
+            return False
+        if self.closed or self.testing or self.selected is not card:
+            return False                                # the question was open for a while
+        self._clear_test()
+        self._test_stop.clear()
+        self.testing, self._test_pct, self._test_step = True, 0.0, "Starting"
+        if self._window is not None:
+            self._window.set_running(True, "write")
+            self._window._set_footer(run_label="Testing")
+            self._window.set_status("Testing the %s" % noun)
+        self.publish()
+        threading.Thread(target=self._test_worker, args=(card, noun), daemon=True).start()
+        return True
+
+    def _test_worker(self, card, noun):
+        from ..core import card_test
+        from ..core.elevated_flash import test_card_with_privileges
+        from ..core.rawdevice import FlashCancelled, FlashError
+        last = [0.0]
+
+        def _progress(done, total, text=""):
+            now = time.monotonic()
+            if done < total and now - last[0] < 0.1:
+                return
+            last[0] = now
+            self._host.post(self._test_tick, 100.0 * done / total if total else 0.0, text)
+
+        def _log(text, level="info"):
+            if self._window is not None:
+                self._host.post(self._window.append_log, text, level)
+
+        verdict, blank, real = "", False, None
+        try:
+            result = test_card_with_privileges(card.device_path, log=_log, progress=_progress,
+                                               cancel=self._test_stop.is_set)
+            verdict, blank = result["verdict"], bool(result.get("blank"))
+            real = result.get("real") if verdict == "fake" else None
+            text = card_test.result_text(result, noun)
+            kind = {"good": "ok", "slow": "warn"}.get(verdict, "err")
+        except FlashCancelled as e:
+            text, kind = str(e), "warn"
+        except FlashError as e:
+            text, kind = str(e), "err"
+        except Exception as e:                          # noqa: BLE001
+            text, kind = "The test failed: %s" % (str(e) or repr(e)), "err"
+        if not verdict:
+            _log(text, "warning" if kind == "warn" else "error")
+        self._host.post(self._test_done, card, verdict, text, kind,
+                        "The %s is now blank." % noun if blank else "", real)
+
+    def _test_tick(self, pct, step):
+        if not self.testing:
+            return
+        self._test_pct, self._test_step = pct, step
+        if self._window is not None:
+            self._window.set_progress(pct, 100)
+        self.publish()
+
+    def _test_done(self, card, verdict, text, kind, blank, real=None):
+        self.testing = False
+        self._test_text, self._test_kind, self._test_blank = text, kind, blank
+        if verdict:
+            self._tested = (card.device_path, verdict, real)
+            # what the drive list said was on it is gone
+            fresh = dataclasses.replace(card, mount_label="")
+            self.drives = [fresh if d is card else d for d in self.drives]
+            if self.selected is card:
+                self.selected = fresh
+        if self._window is not None:
+            self._window.set_running(False)
+            self._window.set_status("Ready")
+        self.publish()
+
+    def stop_test(self):
+        if self.testing:
+            self._test_stop.set()
+            self.publish()
+
     def _sync_sections(self, publish=True):
         if self.building:
             self.image_path = self.build_path
@@ -485,7 +647,7 @@ class FlashDialog:
         if building and self._build_size:
             img_size = self._build_size
         card = self.selected
-        card_size = card.size_bytes if card else None
+        card_size = self._card_bytes(card) if card else None
         if building and img_size is None:
             if self._original_size and self.words["size_class"]:
                 if card_size and self._original_size > card_size:
@@ -672,12 +834,13 @@ class FlashDialog:
             "full_enabled": bool(writing and not self.skipping_verify()),
             "target_label": self.words["target_label"],
             "drives": drives, "drive": sel, "drive_text": self.drive_text,
-            "drives_enabled": writing,
+            "drives_enabled": writing and not self.testing,
+            "test": self.test_state(),
             "readout": text, "readout_kind": kind,
             "safety": self.words["safety"] or "",
             "unc_note": unc, "admin_note": admin_note,
             "start_label": self.start_label(),
-            "start_enabled": bool(building or writing),
+            "start_enabled": bool((building or writing) and not self.testing),
         }
 
     def publish(self):
@@ -688,6 +851,9 @@ class FlashDialog:
     # the page's edits
     # ------------------------------------------------------------------
     def set(self, key, value):
+        if self.testing and key in ("drive", "target", "write", "disk_mode", "menu"):
+            self.publish()          # what the test is running on stays picked
+            return
         if key == "skip_verify":
             if self.verify_offered:
                 self.skip_verify = bool(value)
@@ -745,8 +911,11 @@ class FlashDialog:
                 idx = int(value)
             except (TypeError, ValueError):
                 idx = -1
-            self.selected = (self.drives[idx]
-                             if 0 <= idx < len(self.drives) else None)
+            picked = (self.drives[idx]
+                      if 0 <= idx < len(self.drives) else None)
+            if picked is not self.selected:
+                self._clear_test()
+            self.selected = picked
         self.publish()
 
     def _on_target_changed(self):
@@ -806,6 +975,9 @@ class FlashDialog:
     # drives
     # ------------------------------------------------------------------
     def refresh_drives(self):
+        if self.testing:
+            return
+        self._clear_test()
         self._enum_id += 1
         my_id = self._enum_id
         self.drives = []
@@ -874,6 +1046,8 @@ class FlashDialog:
     # ------------------------------------------------------------------
     def start(self):
         """Validate, confirm and hand off.  True when the dialog closed."""
+        if self.testing:
+            return False
         mb = compat.messagebox
         building = self.building
         writing = bool(self.write)
@@ -936,30 +1110,31 @@ class FlashDialog:
                         "you built earlier.\n\nFlash anyway?",
                         icon="warning"):
                     return False
-            if (not building and card.size_bytes and not self.to_disk()
-                    and self._image_bytes(img) > card.size_bytes):
+            card_size = self._card_bytes(card)
+            if (not building and card_size and not self.to_disk()
+                    and self._image_bytes(img) > card_size):
                 hint = self._image_hint(img, self._image_bytes(img),
-                                        card.size_bytes)
+                                        card_size)
                 mb.showerror(
                     "Image too big",
                     "The image (%s) is larger than the %s (%s). Use a "
                     "larger %s%s." % (_fmt_size(self._image_bytes(img)), noun,
-                                      _fmt_size(card.size_bytes), noun,
+                                      _fmt_size(card_size), noun,
                                       (", " + hint) if hint else ""))
                 return False
             # the same check for a build, when its size is known up front:
             # refused now, not after the build when the chained write is
-            if (building and self._build_size and card.size_bytes
+            if (building and self._build_size and card_size
                     and not self.to_disk()
-                    and self._build_size > card.size_bytes):
+                    and self._build_size > card_size):
                 mb.showerror(
                     "Image too big",
                     "The build will be %s, larger than the %s (%s). Use a "
                     "larger %s%s." % (_fmt_size(self._build_size), noun,
-                                      _fmt_size(card.size_bytes), noun,
+                                      _fmt_size(card_size), noun,
                                       (", " + self._build_hint(
-                                          card.size_bytes))
-                                      if self._build_hint(card.size_bytes)
+                                          card_size))
+                                      if self._build_hint(card_size)
                                       else ""))
                 return False
             flash_what = (os.path.basename(build_path)
@@ -1033,19 +1208,7 @@ class FlashDialog:
                         if building else
                         "This will ERASE the entire %s and %s." % (noun,
                                                                    verb))
-                # PAD-305: say what is ON the drive, and shout when it is not
-                # a pinball card, so a wrong pick is caught at the last step
-                from ..core import drives as _drives
-                try:
-                    on_it = _drives.describe_contents(card)
-                    is_card = _drives.holds_stern_boot(card)
-                except Exception:                       # noqa: BLE001
-                    on_it, is_card = "", True
-                alarm = ("" if is_card or self.words["target_kind"] != "sd_card"
-                         else "\n\n\u26a0 THIS DRIVE DOES NOT LOOK LIKE A "
-                              "PINBALL SD CARD: it has no Stern boot partition. "
-                              "Check it is not a USB stick or a backup drive "
-                              "before you go on.")
+                on_it, alarm = self._on_it_now(card)
                 if not mb.askyesno(
                         "Erase the %s and continue?" % noun,
                         "%s There is no undo.\n\n  Target: %s\n  On it now: "
@@ -1086,6 +1249,7 @@ class FlashDialog:
         return True
 
     def close(self):
+        self._test_stop.set()       # a test still running stops, blanks the card and lets the window go
         self.closed = True
         self._enum_id += 1
         self._publish(None)

@@ -387,7 +387,7 @@ function ImagesCard({ s, w, busy }) {
   // (core's Table stretches a last column given in plain px; this one stays
   // the width of its two buttons and the title takes the room)
   const acts = { key: "act", label: "", width: "minmax(46px,46px)", render: (r) => html`<span class="mb-acts">
-        <${Button} kind="ghost" size="xs" icon="edit" cls="mb-ic mb-go" title=${tips.edit} label="Edit" onClick=${(e) => act(e, r, "edit")} />
+        <${Button} kind="ghost" size="xs" icon="edit" cls="mb-ic mb-go" guide="mb-edit" title=${tips.edit} label="Edit" onClick=${(e) => act(e, r, "edit")} />
         <${Button} kind="ghost" size="xs" icon="x" cls="mb-ic mb-del" disabled=${locked} title=${tips.del} label="Remove" onClick=${(e) => act(e, r, "del")} />
       </span>` };
   const title = (r) => html`<b>${r.title}</b>${r.suffix ? html` <span class=${r.warn ? "warn-ink" : "dim"}>${r.suffix}</span>` : null}`;
@@ -429,7 +429,7 @@ function ImagesCard({ s, w, busy }) {
   const head = html`<span class="h2">Images on the ${nouns}</span>
     <span class="muted small mb-hint" ...${tip(w.list_tip)}>▲ ▼ reorder · the first is the primary the machine falls back to</span>
     <span class="sp"></span>
-    <${Button} kind="primary" size="sm" iconRight="down" disabled=${locked} onClick=${(e) => addMenu(e.currentTarget)}>${w.add_text || "Add image or random…"}<//>`;
+    <${Button} kind="primary" size="sm" iconRight="down" guide="mb-add" disabled=${locked} onClick=${(e) => addMenu(e.currentTarget)}>${w.add_text || "Add image or random…"}<//>`;
   const empty = html`<button type="button" class="mb-addrow" disabled=${locked} onClick=${(e) => addMenu(e.currentTarget)} ...${tip(w.list_tip)}>
     <${Icon} name="plus" /><span>${w.add_text || "Add image or random…"}</span></button>`;
   return html`<${Card} cls="mb-images" head=${head} bodyCls="flush mb-images-bd">
@@ -449,7 +449,7 @@ function CardCard({ s, w, busy }) {
   const mode = s.build_mode || "build";
   const onKey = (e) => { if (e.key === "Enter" && e.target && e.target.tagName === "INPUT") call("multiboot.path_enter", e.target.value); };
   const footer = html`
-    <${Button} kind=${mode === "build" ? "primary" : "danger solid"} size="big" icon=${mode === "build" ? "multiboot" : "stop"}
+    <${Button} kind=${mode === "build" ? "primary" : "danger solid"} size="big" guide="mb-build" icon=${mode === "build" ? "multiboot" : "stop"}
       disabled=${mode === "cancelling"} title=${mode === "build" ? w.build_tip : w.cancel_tip}
       onClick=${() => call("multiboot.build_flash")}>${mode === "build" ? (w.build_text || "Build / flash card…") : mode === "cancel" ? w.cancel_text : w.cancelling_text}<//>
     ${w.emulate === false ? null : html`<${Button} disabled=${busy} onClick=${() => call("multiboot.run_emulator")}>Run in emulator<//>`}
@@ -873,7 +873,7 @@ function BuildDialog({ s, w }) {
   const start = () => call("multiboot.build_start");
   // Return is Start (Tk relabels the _Modal's OK), live only with a tick on
   const onEnter = okOnEnter(() => { if (bf.write || bf.flash) start(); });
-  const footer = html`<${Button} kind="primary" disabled=${!(bf.write || bf.flash)} onClick=${start}>Start<//>
+  const footer = html`<${Button} kind="primary" guide="mb-start" disabled=${!(bf.write || bf.flash)} onClick=${start}>Start<//>
     <${Button} onClick=${cancel}>Cancel<//>`;
   return html`<${Modal} title="Build / flash card" onClose=${grabbed("mb-dlg-build", cancel)} cls="mb-dlg mb-dlg-build" footer=${footer}>
     <div class="stack mb-md" onKeyDown=${onEnter}>

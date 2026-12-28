@@ -1299,7 +1299,7 @@ export default function VideoTab() {
     const rel = info.rel;
     openMenu(at, [
       { label: "▶  Play original", onClick: () => playRow(rel, "orig") },
-      { label: "Choose replacement…", onClick: () => choose(rel) },
+      { label: "Choose replacement…", guide: "menu-choose", onClick: () => choose(rel) },
       info.cut && { label: "Use part of a clip…", onClick: () => cutClip(rel) },
       info.cut && { label: "Record a clip…", title: RECORD_TIP, onClick: () => record(rel) },
       info.still && { label: "Bring a picture to life…", title: STILL_TIP, onClick: () => bringToLife(rel) },
@@ -1540,7 +1540,7 @@ export default function VideoTab() {
     ${rep.path ? html`<span class="mono small nw ellip acc-ink" ...${tip(repLine
       ? { head: rep.path, lines: [repLine] } : rep.path)}>— ${rep.label}</span>` : null}
     <span class="grow"></span>
-    <${Button} drop size="sm" onClick=${() => currentRel && choose(currentRel)} disabled=${!currentRel}>Choose…<//>
+    <${Button} drop size="sm" guide="video-choose" onClick=${() => currentRel && choose(currentRel)} disabled=${!currentRel}>Choose…<//>
     ${pv.cut !== false ? html`<${Button} size="sm" title=${T.part} onClick=${() => currentRel && cutClip(currentRel)} disabled=${!currentRel}>Use part…<//>` : null}
     ${pv.cut !== false ? html`<${Button} size="sm" title=${RECORD_TIP} onClick=${() => currentRel && record(currentRel)} disabled=${!currentRel}>Record…<//>` : null}
     ${pv.still && pv.still_made ? html`<${Button} size="sm" title=${STILL_AGAIN_TIP} onClick=${() => currentRel && bringToLife(currentRel)} disabled=${!currentRel}>Change the move…<//>` : null}

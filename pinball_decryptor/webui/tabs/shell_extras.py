@@ -17,7 +17,8 @@ What the Tk ``MainWindow`` kept around the notebook, on the page:
 * the log drawer's extras (previous sessions above a cut line, Save As, the
   on-disk logs), the picker's cards and the prerequisites strip's facts;
 * My machines on the picker's home (``shellx_machines.py``, PAD-783);
-* the Getting started page (``shellx_getting_started.py``, PAD-813).
+* the Getting started page (``shellx_getting_started.py``, PAD-813) and its
+  Show me walks (``shellx_show_me.py``, PAD-2606).
 
 The page half is ``static/js/shell.js`` (menus, strip, picker, log drawer)
 and ``static/js/shellx_dialogs.js`` (the windows).
@@ -43,6 +44,7 @@ from ..shellx_netlook import NetLookMixin
 from ..shellx_donations import DonationsMixin
 from ..shellx_games import GamesMixin
 from ..shellx_getting_started import GettingStartedMixin
+from ..shellx_show_me import ShowMeMixin
 from ..shellx_compare import CompareMixin
 from ..shellx_projects import ProjectsMixin
 from ..shellx_reel import ReelMixin
@@ -139,7 +141,7 @@ def _visuals():
 
 
 class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, GetMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin, TimeMachineMixin,
-                  DonationsMixin, ReportMixin, GettingStartedMixin, GamesMixin, TabService):
+                  DonationsMixin, ReportMixin, GettingStartedMixin, ShowMeMixin, GamesMixin, TabService):
     ns = "shellx"
     key = ""
     label = ""

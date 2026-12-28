@@ -70,6 +70,7 @@ rc=$?
 # has stayed up through that.
 for _ in $(seq 1 8); do
     ap_game_alive || { echo "watch.sh: the game exited during start-up:" >&2; tail -15 "$AP_RIG/game.out" >&2; exit 8; }
+    box_warm && break       # (a boxed game with its boot behind it: xbox_emu)
     sleep 1
 done
 "$AP_PY3/bin/python3" "$HERE/apswitches.py" "$AP_RIG" "$BUILD" "${PAD_TITLE:-}" \

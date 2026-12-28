@@ -72,6 +72,11 @@ The **?** in the top bar opens the tips for the tab you are on.
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
   with or without that box.
+- **Power on and off:** put a machine on a smart plug (Home Assistant, Shelly or Tasmota) and its row gets an On / Off button.
+  Set it up with **Smart plug and schedule…** in the row's **More** menu. The phone page has the button too.
+- **Power schedule:** pick days and times, and the machine goes on and off by itself while PAD is open.
+  PAD never switches a machine off while it writes a card, or while it knows a game is being played: the schedule waits for the end.
+- **Add by name…** adds a machine PAD has no card for, of any age or maker, to switch its power.
 - **Build updates overnight** (off by default) gets a newer
   build ready while you sleep. Leave PAD open: between 1:00 and 6:00 it
   downloads the new code, moves your changes onto it and builds the new card

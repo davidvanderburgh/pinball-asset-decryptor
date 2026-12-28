@@ -521,6 +521,20 @@ class Ext4Reader:
         log, phys, cnt = runs[0]
         return self._read(phys * self.block_size, n)
 
+    def folder_inode(self, path):
+        """The inode number of the folder at *path* (``/spk/index``), or ``None``: read
+        straight down the path, where a walk reads every file's inode (PAD-2595)."""
+        ino = 2
+        for want in path.strip("/").split("/"):
+            try:
+                ino = next((child for name, child, _t in self._iter_dir(self.read_inode(ino))
+                            if name == want), None)
+                if ino is None or (self.read_inode(ino)["mode"] & S_IFMT) != S_IFDIR:
+                    return None
+            except Exception:                                   # noqa: BLE001
+                return None                 # (as the walk: what does not read is not there)
+        return ino
+
     def iter_regular_files(self, root_ino=2, max_depth=9, min_size=1):
         """Yield ``(path, inode_number, inode)`` for every regular file at/under
         ``root_ino`` (depth-bounded), so callers can sniff + extract assets."""

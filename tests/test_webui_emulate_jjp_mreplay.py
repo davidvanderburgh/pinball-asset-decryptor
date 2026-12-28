@@ -15,6 +15,12 @@ NS = "emulate_jjp"
 MOD = "pinball_decryptor.webui.emulate_jjp_replay"
 
 
+@pytest.fixture(autouse=True)
+def _on_windows(monkeypatch):
+    """These are about the tab on Windows, on every test machine (PAD-2592: elsewhere it says why not)."""
+    monkeypatch.setattr("pinball_decryptor.webui.emulate_jjp_core.platform_ok", lambda: True)
+
+
 def _wait(w, cond, timeout=15.0):
     end = time.time() + timeout
     while time.time() < end:

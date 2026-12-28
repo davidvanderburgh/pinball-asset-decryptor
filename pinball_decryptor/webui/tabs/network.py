@@ -2388,6 +2388,9 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
     def _direct_start(self, kind, what, work):
         if self.get('direct_busy') or self.get('running'):
             return False
+        power = getattr(self.window.service('shellx'), 'power', None)
+        if power is not None and power.going_off(self.get('address')):      # PAD-2601
+            return False
         loop = self.ctx.loop
         self.set(direct_busy=what, direct_for=kind, direct_note='Starting...', direct_kind='', direct_pct=None)
 

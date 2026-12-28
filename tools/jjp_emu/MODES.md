@@ -2499,7 +2499,7 @@ Changing a mode = edit the folder, write the stick again, apply it again.
 WSL) it builds it against that ISO's glibc first, which is also
 `mkjjpmodes.py runtime --iso <stock>.iso --out <file>.so` on its own: the ISO's
 root from the rig-shaped root cache (`/var/tmp/jjp_<label>/sda3.raw`, restored
-the first time, about 20 minutes from a Windows drive, with a progress line
+the first time, a minute or two from a healthy Windows drive, with a progress line
 every 2%), mounted read-only with no journal replay, `buildmods.sh` against its
 `/lib/x86_64-linux-gnu`. With neither, buildmods.sh's `/var/tmp/jjpmodes.so`.
 

@@ -67,9 +67,9 @@ def test_every_maker_shows_the_card_and_its_tick(saves, tmp_path, mfr):
         assert s["save_states"] and s["saves_tick"]
         assert svc.saves_var.get() is ticked
         assert svc.BOX_RIGS == rigs
-        assert svc._saves_env() == (["PAD_SAVES=1"] if ticked else [])
+        assert svc._saves_env() == (["PAD_SAVES=1", "PAD_WARM=1"] if ticked else [])
         svc.saves_var.set(not ticked)
-        assert svc._saves_env() == ([] if ticked else ["PAD_SAVES=1"])
+        assert svc._saves_env() == ([] if ticked else ["PAD_SAVES=1", "PAD_WARM=1"])
 
 
 @pytest.mark.parametrize("mfr", MAKERS)
@@ -254,7 +254,7 @@ def test_split_screens_win_over_save_states(saves, monkeypatch, tmp_path):
     with web_app(tmp_path, mfr="bof") as w:
         svc = _svc(w, "bof")
         svc.saves_var.set(True)
-        assert svc._run_saves_env([]) == ["PAD_SAVES=1"]
+        assert svc._run_saves_env([]) == ["PAD_SAVES=1", "PAD_WARM=1"]
         assert svc._run_saves_env(["PAD_BOF_SPLIT=1"]) == []
         svc._running, svc._boxed, svc._split_proc = (lambda: True), False, object()
         svc.slot_save()

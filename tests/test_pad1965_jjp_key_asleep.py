@@ -26,6 +26,12 @@ from tests.webui_harness import web_app
 NS = "emulate_jjp"
 
 
+@pytest.fixture(autouse=True)
+def _on_windows(monkeypatch):
+    """These are about the tab on Windows, on every test machine (PAD-2592: elsewhere it says why not)."""
+    monkeypatch.setattr("pinball_decryptor.webui.emulate_jjp_core.platform_ok", lambda: True)
+
+
 def _reply(*keys):
     return {"pad_keys": 1, "name": "chuwiwuwi", "port": 3240,
             "keys": [dict(zip(("busid", "game", "state", "user"), k))

@@ -1,0 +1,84 @@
+{
+ "title": "KISS LE",
+ "ties": {
+  "bottom_bumper": [
+   "bottom_pop_bumper_lp"
+  ],
+  "demon_eject": [
+   "demon_arrow_lp"
+  ],
+  "demon_entrance_opto": [
+   "demon_arrow_lp"
+  ],
+  "demon_lock_1_bot": [
+   "lock_lp"
+  ],
+  "demon_lock_2": [
+   "lock_lp"
+  ],
+  "demon_lock_3": [
+   "lock_lp"
+  ],
+  "k_i_ss": [
+   "left_4_bank_target_2_lp"
+  ],
+  "k_iss": [
+   "left_4_bank_target_1_lp"
+  ],
+  "ki_s_s": [
+   "left_4_bank_target_3_lp"
+  ],
+  "kis_s": [
+   "left_4_bank_target_4_lp"
+  ],
+  "left_bumper": [
+   "left_pop_bumper_lp"
+  ],
+  "left_outlane": [
+   "left_outlane_lp"
+  ],
+  "left_ramp_exit": [
+   "left_ramp_arrow_lp",
+   "left_ramp_army_lp"
+  ],
+  "left_return_lane_l": [
+   "left_return_lane_l_lp"
+  ],
+  "left_return_lane_r": [
+   "left_return_lane_r_lp"
+  ],
+  "light_lock_target_l": [
+   "demon_target_left_lp"
+  ],
+  "light_lock_target_r": [
+   "demon_target_right_lp"
+  ],
+  "r_ramp_exit": [
+   "right_ramp_arrow_lp"
+  ],
+  "right_bumper": [
+   "right_pop_bumper_lp"
+  ],
+  "s_t_ar": [
+   "center_4_bank_target_2_lp"
+  ],
+  "s_tar": [
+   "center_4_bank_target_1_lp"
+  ],
+  "st_a_r": [
+   "center_4_bank_target_3_lp"
+  ],
+  "sta_r": [
+   "center_4_bank_target_4_lp"
+  ],
+  "star_eject": [
+   "starchild_arrow_lp"
+  ],
+  "star_entrance_opto": [
+   "starchild_arrow_lp"
+  ],
+  "top_bumper": [
+   "top_pop_bumper_lp"
+  ]
+ }
+}

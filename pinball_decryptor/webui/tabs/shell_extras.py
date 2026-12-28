@@ -1453,6 +1453,7 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, GetMixi
 
     # ------------------------------------------------------------------
     def on_close(self):
+        self.power.close()
         st = self._relink
         if st is not None:
             st["cancel"] = True

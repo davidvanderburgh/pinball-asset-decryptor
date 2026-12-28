@@ -128,8 +128,8 @@ xattr -dr com.apple.quarantine "/Applications/Pinball Asset Decryptor.app"
 - **Spooky and JJP** Clonezilla extraction, which runs partclone and
   debugfs in a container.
 - **The Emulate tabs** (Stern, Spooky, American Pinball, Barrels of Fun,
-  Chicago Gaming, Dutch Pinball and Pinball Brothers), because the games are
-  Linux programs. The Stern tab's **Set up emulator…** button installs a
+  Chicago Gaming, Dutch Pinball, Pedretti, Pinball 2000 and Pinball Brothers),
+  because the games run in Linux. The Stern tab's **Set up emulator…** button installs a
   container engine with Homebrew or MacPorts for you.
 
 Docker Desktop, OrbStack, Rancher Desktop, Colima or Podman (with or without

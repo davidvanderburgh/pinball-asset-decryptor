@@ -70,6 +70,24 @@ def rig_dir():
     return os.environ.get("PAD_JJP_EMU_DIR") or DEFAULT_RIG_DIR
 
 
+def platform_ok():
+    """Windows only.  A function, so tests stub it rather than faking
+    ``sys.platform``."""
+    # parity: the game is locked to the purple USB security key, which a Mac's container engine can't
+    # reach, and its lock watches the program in a way an Intel program on Apple silicon doesn't get
+    return sys.platform == "win32"
+
+
+NOT_HERE_STATE = "Not on this computer"
+NOT_HERE = ("The JJP emulator runs on Windows only. The game needs its purple USB "
+            "security key, and an emulator on a Mac or a Linux computer can't "
+            "read it.")
+
+
+def can_run():
+    return rig_available() and platform_ok()
+
+
 def rig_available():
     """Is the rig actually present?  Checked by script, not by directory:
     a half-copied tools tree is the failure this catches."""
@@ -559,6 +577,8 @@ def state_text(info):
     "stopped", it is "no security key", and saying "stopped" would send them
     looking in the wrong place.
     """
+    if not platform_ok() and (info or {}).get("wsl") != "1":
+        return NOT_HERE_STATE, NOT_HERE
     if not info:
         return "Checking…", ""
     if info.get(_wsl_up.ASLEEP_KEY):

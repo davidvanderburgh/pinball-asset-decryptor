@@ -9,7 +9,7 @@
 # Spike 1 analog of the Spike 2 card cache (tools/spike2_emu/cardmount.sh): keyed
 # by the card's size+mtime (not its path), LRU-evicted with a free-space floor.
 #
-# Subcommands (WORK defaults to /home/<user>/s1emu):
+# Subcommands (WORK defaults to $S1_WORK, else /home/<user>/s1emu):
 #   cache.sh label  <card>                 -> the cache label for a card
 #   cache.sh stamp  <card>                 -> "<size> <mtime>" identity
 #   cache.sh entry  <card> [work]          -> the cache entry dir for a card
@@ -21,7 +21,7 @@
 set -u
 
 : "${S1_DESKTOP_USER:=$(getent passwd 1000 2>/dev/null | cut -d: -f1)}"
-DEF_WORK="/home/${S1_DESKTOP_USER:-david}/s1emu"
+DEF_WORK="${S1_WORK:-/home/${S1_DESKTOP_USER:-david}/s1emu}"
 
 cache_label() {
     local b; b=$(basename "$1")

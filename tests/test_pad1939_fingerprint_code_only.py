@@ -287,7 +287,8 @@ def test_the_carried_key_rebuilds_the_released_rule():
         assert len(bank) == 32 and len(me) == 32
         assert [r for r, _ in files] == [r for r in E._AUDIO_ENCODER_MODULES
                                          if r.startswith("spike2/")
-                                         and r != "spike2/batch.py"]    # PAD-2451, later
+                                         and r not in ("spike2/batch.py",       # PAD-2451, later
+                                                       "spike2/lanes.py")]     # PAD-2598
     E._chain_print[:] = []
     key, carried = E._audio_chain_fingerprints()
     E._chain_print[:] = []

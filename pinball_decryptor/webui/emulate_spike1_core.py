@@ -42,11 +42,16 @@ web Spike 1 Emulate tab (``webui/tabs/emulate_spike1.py``) and its viewer
 (``webui/emulate_jjp_spike1view.py``) are the panel and windows now.
 """
 
+import base64
+import json
 import os
 import pathlib
 import re
+import subprocess
+import threading
+import time
 
-from pinball_decryptor.webui import rig as _rig
+from pinball_decryptor.webui import macbox, rig as _rig
 from ..core import rigdata, runtime
 from ..plugins.stern.spike1_emulate import HardwareState, StateBlock, SwitchInput
 # The volume/mute control FILE and its load/store belong to the Spike 2 rig
@@ -82,6 +87,17 @@ def rig_available():
                for s in ("start.sh", "stop.sh", "status.sh"))
 
 
+def platform_ok():
+    """Windows, and a Mac in its container (``webui/macbox.py``, PAD-2592).
+    A function, so tests stub it rather than faking ``sys.platform``."""
+    return macbox.platform_ok()
+
+
+def in_box():
+    """Does the rig run in a Mac's container?"""
+    return macbox.in_box()
+
+
 #: WHICH LINUX THIS TAB TALKS TO.  The app can install a Linux of its own
 #: (core/runtime.py) - pinned, built by us, and holding the emulator already.
 #: When it is installed every command here runs in THAT distro; when it is not,
@@ -103,12 +119,16 @@ def _work_env(kw):
 
 
 def rig_cmd(*args, **kw):
+    if in_box():
+        return macbox.box_cmd(rig_dir(), *args, env=kw.get("env") or ())
     kw.setdefault("distro", rig_distro())
     kw["env"] = _work_env(kw)
     return _rig.rig_cmd(rig_dir(), *args, **kw)
 
 
 def rig_cmd_root(*args, **kw):
+    if in_box():
+        return rig_cmd(*args, **kw)
     kw.setdefault("distro", rig_distro())
     kw["env"] = _work_env(kw)
     return _rig.rig_cmd_root(rig_dir(), *args, **kw)
@@ -141,12 +161,14 @@ def _load_alpha():
 
 #: why ``start.sh`` ended, by its exit code
 EXIT_TEXT = {
-    1: "This PC's Linux system could not make the machine's devices.",
-    2: "The emulator could not be built on this PC. The log names what is missing.",
+    1: "The app's Linux could not make the machine's devices.",
+    2: "The emulator could not be built. The log names what is missing.",
     3: "The machine's boards could not be built. The log says why.",
     4: "No game is extracted yet. Pick a Spike 1 card image.",
     5: "The game could not be extracted from this card.",
     6: "The node boards did not come up. Press Stop, then Start.",
+    macbox.UNSEEN: macbox.UNSEEN_TEXT,
+    macbox.NOCUSE: macbox.NOCUSE_TEXT,
 }
 
 
@@ -161,6 +183,8 @@ def state_text(info):
     if info.get(_wsl_up.ASLEEP_KEY):
         return "Not running", _wsl_up.ASLEEP_HINT
     if info.get("wsl") != "1":
+        if in_box():
+            return macbox.NO_DOCKER
         return ("WSL not answering",
                 "The emulator is a Linux program and runs inside WSL.")
     if int(info.get("game_procs") or 0) > 0:
@@ -182,7 +206,8 @@ def state_text(info):
         return ("Setup needed",
                 "The ARM emulator has to be built once (a few minutes). Press "
                 "Start — the first run builds it, then launches the game.")
-    if info.get("game_ready") != "1":
+    # (a Mac's container is gone between runs, so nobody is there to ask)
+    if info.get("game_ready") != "1" and not in_box():
         return ("No game extracted",
                 "Pick a Spike 1 card image and press Start; the game is "
                 "extracted from it the first time.")
@@ -320,7 +345,8 @@ def wsl_unc(distro, wsl_path):
 
 
 class _RunDirIO:
-    """Reads/writes the emulator run-dir files over the WSL UNC path."""
+    """Reads/writes the emulator run-dir files over the WSL UNC path.  The
+    five file methods are all ``_BoxDirIO`` replaces."""
 
     def __init__(self, run_dir_wsl, distro):
         self.run_dir_wsl = run_dir_wsl
@@ -328,6 +354,27 @@ class _RunDirIO:
 
     def _unc(self, name):
         return wsl_unc(self.distro, self.run_dir_wsl.rstrip("/") + "/" + name)
+
+    # -- the files ------------------------------------------------------
+    def size(self, name):
+        """The file's length, or None when it is not there."""
+        p = self._unc(name)
+        try:
+            return os.path.getsize(p) if p else None
+        except OSError:
+            return None
+
+    def read(self, name, offset=0, n=None):
+        """Up to *n* bytes (all of it) from *offset*, or None."""
+        p = self._unc(name)
+        if not p:
+            return None
+        try:
+            with open(p, "rb") as f:
+                f.seek(offset)
+                return f.read() if n is None else f.read(n)
+        except OSError:
+            return None
 
     def tail_frame(self, name, frame_bytes):
         """The last whole *frame_bytes* block of a growing capture, or None."""
@@ -347,70 +394,55 @@ class _RunDirIO:
         except OSError:
             return None
 
+    def write(self, name, data, mode="wb"):
+        p = self._unc(name)
+        if not p:
+            return False
+        try:
+            with open(p, mode) as f:
+                f.write(data)
+            return True
+        except OSError:
+            return False
+
+    def append(self, name, data):
+        return self.write(name, data, "ab")
+
+    def close(self):
+        pass
+
+    # -- what is in them ------------------------------------------------
     def read_state(self):
         """The shared StateBlock -> HardwareState, or an empty one."""
         st = HardwareState()
-        p = self._unc("s1hw.state")
-        if not p:
-            return st
-        try:
-            with open(p, "rb") as f:
-                buf = f.read(StateBlock.SIZE)
-            StateBlock.unpack(buf, st)
-        except (OSError, ValueError):
-            pass
+        buf = self.read("s1hw.state", n=StateBlock.SIZE)
+        if buf:
+            try:
+                StateBlock.unpack(buf, st)
+            except ValueError:
+                pass
         return st
 
     def read_pad(self):
         """What a controller feels (nodebus.py's PadFeel): {"rules": {coil slot: switch slot}, "kicks": [[n, coil
         slot]]}, or None: the 2012 home models' responder has no such file."""
-        import json
-        p = self._unc("s1pad.json")
-        try:
-            with open(p, encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, ValueError, TypeError):
-            return None
+        return self.read_json("s1pad.json")
 
     def write_injected(self, closed_slots, seq):
-        p = self._unc("s1sw.input")
-        if not p:
-            return
-        try:
-            with open(p, "wb") as f:
-                f.write(SwitchInput.pack(closed_slots, seq))
-        except OSError:
-            pass
+        self.write("s1sw.input", SwitchInput.pack(closed_slots, seq))
 
     def append_ball_cmd(self, line):
         """Queue a one-shot for the s1ball.py ball-keeper daemon (coin / start /
         drain…): append a line to s1ball.cmd in the run dir.  Best-effort — if
         the daemon is not running the line is simply never consumed."""
-        p = self._unc("s1ball.cmd")
-        if not p:
-            return False
-        try:
-            with open(p, "a", encoding="ascii") as f:
-                f.write(line + "\n")
-            return True
-        except OSError:
-            return False
+        return self.append("s1ball.cmd", (line + "\n").encode("ascii"))
 
     def read_switch_names(self):
         """The title's ``{(node, index): name}`` switch map (s1switches.json —
         the curated map, or the live registry walk's).  ``{}`` if the file is
         missing/unreadable, so the window still works nameless."""
-        import json
-        p = self._unc("s1switches.json")
-        if not p:
-            return {}
-        try:
-            with open(p, "r", encoding="utf-8") as f:
-                raw = json.load(f)
-        except (OSError, ValueError):
-            return {}
         out = {}
-        for key, name in raw.items():
+        for key, name in (self.read_json("s1switches.json") or {}).items():
             try:
                 node_s, idx_s = key.split(",")
                 out[(int(node_s), int(idx_s))] = name
@@ -420,37 +452,126 @@ class _RunDirIO:
 
     def read_json(self, name):
         """A small JSON file of the run dir (e.g. ``s1font.json``), or None."""
-        import json
-        p = self._unc(name)
-        if not p:
-            return None
+        data = self.read(name)
         try:
-            with open(p, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, ValueError):
+            return None if data is None else json.loads(data.decode("utf-8"))
+        except ValueError:
             return None
 
     def read_text(self, name):
         """A small text file of the run dir (e.g. ``s1display``), stripped;
         ``""`` when absent."""
-        p = self._unc(name)
-        if not p:
-            return ""
         try:
-            with open(p, "r", encoding="utf-8") as f:
-                return f.read().strip()
-        except OSError:
+            return (self.read(name) or b"").decode("utf-8").strip()
+        except ValueError:
             return ""
 
     def read_ball_state(self):
         """The ball keeper's published state (s1ball.state JSON): trough
         count, ball-in-shooter, coin door.  ``{}`` when absent."""
-        import json
-        p = self._unc("s1ball.state")
-        if not p:
-            return {}
+        return self.read_json("s1ball.state") or {}
+
+
+class _BoxDirIO(_RunDirIO):
+    """The same files, in a Mac's container: one ``s1io.py`` is kept running in
+    there and asked over its stdin and stdout (PAD-2592).  It ends with the
+    container; the next question starts another, at most every
+    ``RETRY_S`` seconds."""
+
+    RETRY_S = 2.0
+    #: longer than this for an answer means a container engine that hangs
+    ANSWER_S = 5.0
+
+    def __init__(self, run_dir_wsl, distro):
+        super().__init__(run_dir_wsl, distro)
+        self._lock = threading.Lock()
+        self._proc = None
+        self._tried = None
+        self._closed = False
+
+    def _unc(self, name):
+        raise AssertionError("a container's files have no path here")
+
+    def _ask(self, op, name, **kw):
+        """(the number, the bytes) of ``s1io.py``'s answer; (-1, b"") when
+        there is nobody to ask."""
+        line = json.dumps(dict(kw, op=op, name=name)).encode("ascii") + b"\n"
+        with self._lock:
+            if self._closed:
+                return -1, b""
+            p = self._proc
+            if p is None or p.poll() is not None:
+                now = time.monotonic()
+                if self._tried is not None and now - self._tried < self.RETRY_S:
+                    return -1, b""
+                self._drop()
+                self._tried = now
+                try:
+                    p = self._proc = subprocess.Popen(
+                        rig_cmd("s1io.py"), stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                        creationflags=_rig.CREATE_FLAGS)
+                except OSError:
+                    return -1, b""
+            watch = threading.Timer(self.ANSWER_S, p.kill)
+            watch.daemon = True
+            watch.start()
+            try:
+                p.stdin.write(line)
+                p.stdin.flush()
+                number = int(p.stdout.readline())
+                if op not in ("read", "tail") or number <= 0:
+                    return number, b""
+                data = p.stdout.read(number)
+                if len(data) == number:
+                    return number, data
+            except (OSError, ValueError):       # it went away mid-answer
+                pass
+            finally:
+                watch.cancel()
+            self._drop()
+            return -1, b""
+
+    def _drop(self):
+        p, self._proc = self._proc, None
+        if p is None:
+            return
         try:
-            with open(p, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, ValueError):
-            return {}
+            p.kill()
+        except OSError:
+            pass
+        for pipe in (p.stdin, p.stdout):
+            try:
+                pipe.close()
+            except OSError:
+                pass
+        try:
+            p.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            self._drop()
+
+    def size(self, name):
+        n, _ = self._ask("size", name)
+        return None if n < 0 else n
+
+    def read(self, name, offset=0, n=None):
+        got, data = self._ask("read", name, offset=offset, n=n)
+        return None if got < 0 else data
+
+    def tail_frame(self, name, frame_bytes):
+        got, data = self._ask("tail", name, frame=frame_bytes)
+        return data if got > 0 else None
+
+    def write(self, name, data, mode="wb"):
+        op = "append" if mode == "ab" else "write"
+        return self._ask(op, name, data=base64.b64encode(data).decode("ascii"))[0] == 0
+
+
+def run_dir_io(work, distro):
+    """The run dir's files, wherever the rig runs."""
+    return (_BoxDirIO if in_box() else _RunDirIO)(work, distro)

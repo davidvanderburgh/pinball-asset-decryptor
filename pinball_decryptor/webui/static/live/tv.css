@@ -1,0 +1,52 @@
+/* PAD-2608: a phone gets one column that scrolls; from 900 px across everything fits the screen, tv.js picks the size
+   of the letters. The colours are League night's (static/night/night.css). */
+:root { color-scheme: dark; --bg: #15171a; --panel: #22262b; --line: #333940; --ink: #e9eae7; --dim: #a3a8ab;
+  --accent: #e8a33d; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; color: var(--ink);
+  font: 16px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+h1, h2, p, header { margin: 0; }
+h1, h2 { font-size: 1.1em; font-weight: 600; color: var(--dim); margin-bottom: .5em; }
+#note { background: var(--panel); border-left: 3px solid var(--accent); border-radius: 4px; padding: 10px 12px; margin-bottom: 12px; }
+#empty { max-width: 34em; margin: 34vh auto 0; text-align: center; color: var(--dim); font-size: 1.3em; }
+main.away { opacity: .5; }
+section { min-width: 0; margin-bottom: 18px; }
+article { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: .6em .8em; min-width: 0; }
+#cards, #today-list, #champions-list { display: grid; gap: .6em; align-content: start; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: .8em; margin-bottom: .25em; }
+header b, article > b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+header span { flex: none; color: var(--accent); font-weight: 600; }
+.line { display: flex; justify-content: space-between; align-items: baseline; gap: .7em; padding: .1em .4em; margin: 0 -.4em;
+  border-radius: 6px; transition: background-color .3s, color .3s; }
+.who { flex: 0 1 auto; min-width: 3.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.score { flex: none; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.up { background: #3b2e18; }
+.up .score, .first .score { color: var(--accent); }
+.modes { color: var(--accent); font-size: .75em; font-weight: 600; margin-top: .4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.idle { background: none; }
+.idle, .idle .score, .idle header span { color: var(--dim); font-weight: 500; }
+#cards .idle { font-size: .85em; }
+#side .line { justify-content: flex-start; }
+#side .score { margin-left: auto; }
+.place { width: 1em; flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
+#champions article { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .8em; }
+#champions .line { grid-column: 1 / -1; }
+.day { color: var(--dim); font-size: .8em; align-self: center; }
+
+@media (min-width: 900px) {
+  body { height: 100vh; display: flex; flex-direction: column; padding: 2.6vh 2vw; }
+  #note { font-size: min(1.5vw, 2.6vh); }
+  #empty { font-size: min(2.2vw, 4vh); }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 1.8vw; }
+  main.alone { grid-template-columns: minmax(0, 1fr); }
+  section { margin: 0; min-height: 0; overflow: hidden; }
+  h1, h2 { font-size: min(1.5vw, 2.7vh); }
+  #side { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2.4vh; }
+  #cards .idle { font-size: .62em; }
+  #side section { flex: none; }
+}
+@media (prefers-reduced-motion: reduce) { .line { transition: none; } }

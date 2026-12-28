@@ -599,6 +599,28 @@ for _key, _name, _url, _size, _sha, _version, _what in (
         sha256=_sha, size=_size, version=_version, what=_what, dest="",
         resume=True, url=_url))
 
+# PAD-2607: the model that turns a sentence into a mode's rules (core/mode_writer.py). CTranslate2, which the
+# app has for reading speech, runs it on the processor. One folder of four files.
+for _name, _size, _sha in (
+        ("model.bin", 4027735607,
+         "4307805dc2a0f2b7a10e2d514e4627db153924ad2d4a808dc9a3ea593c1d2083"),
+        ("tokenizer.json", 11422654,
+         "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"),
+        ("vocabulary.json", 3861154,
+         "bc2e9b64c2cacad6982f9fe1a13f947e145889d19119ad0ccd3f72e809cedd10"),
+        ("config.json", 147,
+         "3361b85af004d8990d67a351aded9c60c3ef30bcd386a809b0c1dd80f93198ef")):
+    register_host(Payload(
+        key="mode-writer-" + _name.split(".")[0],
+        filename="mode_writer_" + _name,
+        release_tag="Qwen3-4B-Instruct-2507 int8",
+        sha256=_sha, size=_size,
+        version="Qwen3-4B-Instruct-2507 int8 (Qwen, Apache-2.0)",
+        what="turns a sentence into the rules of a mode", dest="",
+        resume=True,
+        url=_HF + "jncraton/Qwen3-4B-Instruct-2507-ct2-int8/resolve/"
+        "ab26c167dd687295980bbfc9f6b696f455b794c4/" + _name))
+
 _ESRGAN = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
 
 # PAD-2290: the AI sharpening (core/sharpen.py), the makers' own portable build

@@ -1446,7 +1446,7 @@ def test_the_title_note_carries_the_ports_switch_line_words():
 def test_own_sounds_grey_where_no_carriers_were_measured(tmp_path, preview_on):
     """Review M1: on a title with no measured carriers (TMNT Pro 1.58, not the latest build) the
     start sound, shot sound and music are greyed with a plain reason, refused on the server, and
-    the Try it words drop the "about a minute" sentence; on Godzilla Premium/LE 1.16 (measured)
+    the Try it words drop the sentence about sound files; on Godzilla Premium/LE 1.16 (measured)
     they stay live. Item 163: Jaws carries them now, and The Beatles greys only the music (no
     spare music to carry it: PAD-479, a game limit)."""
     proj = _card_project(tmp_path / "tmnt", "turtles_pro-1_58_0.raw")
@@ -1454,7 +1454,7 @@ def test_own_sounds_grey_where_no_carriers_were_measured(tmp_path, preview_on):
         _project(w, proj)
         w.call("modes.new")
         st = w.state("modes")
-        assert st["dis"]["own_extra"] and st["own_extra_ok"] is False
+        assert st["dis"]["own_extra"] and st["dis"]["own_sound"] and st["own_any_ok"] is False
         why = st["reasons"]["own_extra"]
         assert why.startswith("Not on this game yet: ") and "TMNT Pro 1.58" in why
         assert "port" not in why
@@ -1466,7 +1466,7 @@ def test_own_sounds_grey_where_no_carriers_were_measured(tmp_path, preview_on):
         _project(w, proj)
         w.call("modes.new")
         st = w.state("modes")
-        assert not st["dis"]["own_extra"] and st["own_extra_ok"] is True
+        assert not st["dis"]["own_extra"] and st["own_any_ok"] is True
         # item 164: Jaws's inserts are proven and 26 of them are tied to its shots
         assert not st["dis"]["lit_shots"]
     proj = _card_project(tmp_path / "beatles", "beatles-1_29_0.raw")
@@ -1488,9 +1488,21 @@ def test_own_sounds_grey_where_no_carriers_were_measured(tmp_path, preview_on):
         _project(w, gz)
         w.call("modes.new")
         st = w.state("modes")
-        assert not st["dis"]["own_extra"] and st["own_extra_ok"] is True
+        assert not st["dis"]["own_extra"] and st["own_any_ok"] is True
         assert "own_extra" not in st["reasons"] and not st["dis"]["lit_shots"]
         assert not st["dis"]["show_order"]
+
+
+def test_the_sound_sentence_stays_where_only_the_end_sound_is_taken(tmp_path, monkeypatch):
+    """PAD-2597: Godzilla Pro 1.17 has no spare sounds for a mode's other calls, but plays its end sound."""
+    from pinball_decryptor.plugins.stern import mode_sounds as MS
+    monkeypatch.setattr(MS, "profile_carriers", lambda key: None)
+    proj = _card_project(tmp_path / "gz", "godzilla_pro-1_15_0.raw")
+    with web_app(tmp_path, mfr="stern") as w:
+        _project(w, proj)
+        w.call("modes.new")
+        st = w.state("modes")
+        assert st["dis"]["own_extra"] and not st["dis"]["own_sound"] and st["own_any_ok"] is True
 
 
 def test_the_show_page_is_one_sentence_where_nothing_on_it_works(tmp_path, preview_on):

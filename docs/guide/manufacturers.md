@@ -606,8 +606,8 @@ then work much as they do on Spike 2.
   any size that fits the card, and updates the card's validation record.
 - **Score feed** (Network tab) sends each game's final scores to a server
   of yours. The machine has no networking, so the scores leave by a USB
-  serial adapter with an FT232R chip, and an ESP32, a Raspberry Pi or a PC
-  beside it posts them.
+  serial adapter with an FT232R chip, and an ESP32, an ESP8266, a
+  Raspberry Pi or a PC beside it posts them.
 - **Score feed limits.** PAD saves the program for that board, with the
   wiring. Not on KISS, whose topper uses the port, or Transformers The Pin.
 
@@ -742,6 +742,8 @@ dumps, ready to burn.
 
 - **Length:** a new sound keeps the length of the one it replaces. Longer audio
   is cut, shorter audio ends in silence.
+- **Sounds that end early:** a few sounds in a game update say they are longer
+  than they are. Extract keeps them and fills the missing moment with silence.
 - **Checksums:** the two sums the game checks on each chip stay right.
 - **The flash:** a game update rewrites it, so sounds changed there are lost
   when you update the game. U109 and U110 are not touched by updates.
@@ -754,8 +756,12 @@ U100 to U107, U109, U110 and the 28F800. The zip Write made works too.
   [Encore](https://github.com/ThomazPom/Encore-Pinball2000) (about 3 MB) from
   its own page. PAD does not include it.
 - **Playing:** the keys are listed on the tab. A game controller works too.
-- **Game version:** the emulator plays the game that is in the chips. Updates
-  installed on your machine are not in them.
+- **Dump size:** U100 to U107 hold 8 MB each. A 4 MB dump is only the first
+  half: read the chip again as a 64 Mbit chip.
+- **Game version:** the emulator plays the game that is in the chips. To play a
+  game update, put its files (`pin2000_50069_0210_game.rom` and the others with
+  the same number) in the zip too. Each version keeps its own settings and
+  scores.
 - **Star Wars Episode I** ignores Start for a few seconds after a coin.
 
 ## Per-game lists

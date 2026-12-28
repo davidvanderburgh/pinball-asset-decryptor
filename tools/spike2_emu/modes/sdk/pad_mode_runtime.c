@@ -36091,7 +36091,7 @@ static void feed_type_sample(void)
  *   {"source":"PAD score feed","event":"ball_start","seq":12,"game":"Godzilla Premium/LE 1.16","game_number":3,
  *    "ms":81234,"time":1794326400,"players":2,"player":2,"ball":1,"scores":[123450,0]}
  * event is game_start, ball_start, ball_end, player_change, score (at most once a LIVE_SCORE_MS, while a score
- * changes), mode_start / mode_end (with "mode", its name, and "kind": "card" a mode of the card's own, "game" one of
+ * changes; and at once as a player joins, PAD-2608), mode_start / mode_end (with "mode", its name, and "kind": "card" a mode of the card's own, "game" one of
  * the game's own modes where the runtime follows their starts (a card with modes: the block hooks), "multiball" and
  * "bonus" off the game's event bus), tilt, jackpot (PAD-2465), or game_end (the final scores, the report that follows it). Every event
  * carries the whole state - how many play, who is up, that player's ball (the ball starts counted for that player this
@@ -36112,7 +36112,7 @@ static void feed_type_sample(void)
 #define LIVE_JSON_MAX   1472                    /* PAD-2467: with four names of 24 characters */
 #define LIVE_REQ_MAX    (LIVE_JSON_MAX + 384)
 #define LIVE_RING       64
-#define LIVE_SCORE_MS   1000ul
+#define LIVE_SCORE_MS   500ul                   /* PAD-2608: a page of the scores is never a second behind */
 #define LIVE_MODES_MS   100ul
 #define LIVE_TIMEOUT_MS 1500ul
 #define LIVE_BACKOFF_MS 5000ul
@@ -36223,6 +36223,7 @@ static struct {
     unsigned site_seen[LV_KINDS];
     uint64_t last[4];                           /* the scores the last event carried */
     unsigned long score_ms, modes_ms;
+    unsigned sent_players;                      /* PAD-2608: how many the last event of this game said play (0: none) */
     const struct pm_mode *ours[LIVE_OURS];      /* the card's own modes running, and the names they started under */
     char ours_name[LIVE_OURS][40];
     int n_ours;
@@ -36280,6 +36281,7 @@ static void live_emit_as(const char *event, const char *mode, const char *kind, 
         if (c >= 1 && c <= 4 && c > players) players = c;
     }
     e.players = players > 4 ? 4 : players;
+    lv.sent_players = e.players;
     e.player = p;
     e.ball = p >= 1 && p <= 4 ? lv.ball[p - 1] : 0;
     if (lv.ev_b) e.ball = lv.ev_b;                  /* the bus event's own (live_bus) */
@@ -36316,6 +36318,7 @@ static void live_game_end(const struct feed_report *r)
     live_ring(1);
     lv.ended = 1;
     live_emit_as("game_end", 0, 0, r->number, r->players ? r->players : 1, r->scores);
+    lv.sent_players = 0;
     say("score feed: live - game %u: %u event(s) posted, %u dropped; the live work on %lu ticks: %lu us a tick on "
         "average, at most %lu us, %lu tick(s) over 1 ms (two clock reads back to back took up to %lu us: the host's "
         "own pauses)", r->number, lv.posted - lv.game_posted, lv.q.dropped - lv.game_dropped, lv.ticks,
@@ -36465,6 +36468,10 @@ static void live_tick(int in_game)
     if (now - lv.modes_ms >= LIVE_MODES_MS) {
         lv.modes_ms = now;
         live_modes_check();
+    }
+    if (in_game && lv.count_at && lv.sent_players) {    /* PAD-2608: a player joined - said now, not with the next score */
+        unsigned c = *(volatile unsigned char *)(unsigned long)lv.count_at;
+        if (c <= 4 && c > lv.sent_players) live_emit("score", 0, 0);
     }
     if (in_game && now - lv.score_ms >= LIVE_SCORE_MS) {
         unsigned players = feed.max_player > 4 ? 4 : feed.max_player;

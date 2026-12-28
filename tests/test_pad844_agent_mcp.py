@@ -266,9 +266,7 @@ def test_settings_toggle_publishes_and_persists(tmp_path, monkeypatch):
                                    encoding="utf-8").read())
             assert link["port"] == w.ctx.server.port
             assert link["token"] == w.ctx.token
-            told = w.asked[-1]
-            assert told["title"] == "Let AI agents control PAD"
-            snippet = json.loads(told["detail"])
+            snippet = json.loads(agent_link.mcp_config_snippet())
             entry = snippet["mcpServers"]["pinball-asset-decryptor"]
             assert entry["args"] == ["-m", "pinball_decryptor.mcp"]
             settings = json.loads((tmp_path / "cfg" / "settings.json")

@@ -351,6 +351,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.cgc.video_modes" \
     --hidden-import "pinball_decryptor.core.video_mode.dots" \
     --hidden-import "pinball_decryptor.plugins.stern.blocks_sim" \
+    --hidden-import "pinball_decryptor.plugins.stern.mode_from_words" \
     --hidden-import "pinball_decryptor.plugins.stern.rules_sheet" \
     --hidden-import "pinball_decryptor.core.pdf_sheet" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_assets" \
@@ -470,6 +471,9 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.cab_rec" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_stock" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_auto" \
+    --hidden-import "pinball_decryptor.plugins.stern.cab_words" \
+    --hidden-import "pinball_decryptor.plugins.stern.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike2.lanes" \
     --hidden-import "pinball_decryptor.plugins.stern.dds" \
     --hidden-import "pinball_decryptor.plugins.stern.spine" \
     --hidden-import "pinball_decryptor.plugins.stern.spike2" \

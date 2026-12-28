@@ -4,13 +4,14 @@ A Spike 1 machine has no networking, so it cannot reach your server by itself. A
 of a USB serial adapter as one line of text. A small board or a computer listens to that line and posts it to your
 server.
 
-    machine USB port -> FT232R adapter -> ESP32, Raspberry Pi or PC -> your network -> your server
+    machine USB port -> FT232R adapter -> ESP32, ESP8266, Raspberry Pi or PC -> your network -> your server
 
 ## Parts
 
 - **A USB serial adapter with an FT232R chip**, set to 3.3 V. The machine only knows this chip and the FT2232.
   Adapters with a CP2102, CH340, PL2303 or FT231X do not work.
-- **One of these to listen:** an ESP32 board, a Raspberry Pi, or a PC with a second USB serial adapter (any chip).
+- **One of these to listen:** an ESP32 board, an ESP8266 board (NodeMCU, D1 mini, or another with an ESP-12F on it), a
+  Raspberry Pi, or a PC with a second USB serial adapter (any chip).
 
 A Wi-Fi stick or a USB network adapter in the machine does not work.
 
@@ -18,12 +19,12 @@ A Wi-Fi stick or a USB network adapter in the machine does not work.
 
 Switch the machine off first. Set the adapter to 3.3 V before you connect it: 5 V can damage the board.
 
-| FT232R adapter | ESP32 | Raspberry Pi | Second adapter on a PC |
-|---|---|---|---|
-| TX | GPIO 16 | GPIO 15 (pin 10) | RX |
-| GND | GND | GND (pin 6) | GND |
+| FT232R adapter | ESP32 | ESP8266 | Raspberry Pi | Second adapter on a PC |
+|---|---|---|---|---|
+| TX | GPIO 16 | GPIO 13 (marked D7) | GPIO 15 (pin 10) | RX |
+| GND | GND | GND | GND (pin 6) | GND |
 
-Connect nothing else. Power the ESP32 or the Pi from its own USB supply. Plug the adapter into one of the machine's
+Connect nothing else. Power the ESP32, the ESP8266 or the Pi from its own USB supply. Plug the adapter into one of the machine's
 USB ports.
 
 ## ESP32
@@ -35,6 +36,17 @@ USB ports.
 4. Save the file on the board as `main.py`, for example with Thonny. It starts whenever the board gets power.
 
 The Wi-Fi password is only in this file and on the board.
+
+## ESP8266
+
+Follow the ESP32 steps, with these differences:
+
+- `RX_PIN` is not used. The board always listens on GPIO 13 (D7).
+- Five seconds after the program starts, Thonny loses the board. To change the program later, press the board's reset
+  button, then Stop in Thonny within those five seconds.
+- The board's blue light shows how it goes. **Lit:** on the Wi-Fi, and nothing waits to be sent. **Blinking:** it is
+  not on the Wi-Fi, or your server has not taken a report yet.
+- A bare ESP-12F module needs a 3.3 V supply and a way to load MicroPython. A board with a USB plug has both.
 
 ## Raspberry Pi or PC
 
@@ -50,7 +62,7 @@ and tries every 10 seconds until your server takes them. A game ended by holding
 
 ## If no scores arrive
 
-The relay prints what it does. On an ESP32, Thonny shows it.
+The relay prints what it does. On an ESP32, Thonny shows it. An ESP8266 shows it with its blue light.
 
 - **Nothing after a game:** check the adapter's chip, that TX goes to the listening side's RX, and that both GNDs are
   connected.

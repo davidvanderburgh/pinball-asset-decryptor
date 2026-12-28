@@ -7994,7 +7994,7 @@ each thing that happens while a game is played, to the same address:
 | `game_start` | the bus's game_start |
 | `ball_start` | the bus's ball_start (after a `player_change` when the player up changed) |
 | `player_change` | the player-up byte changed in a game |
-| `score` | a score changed: at most once a second (LIVE_SCORE_MS), while scores change |
+| `score` | a score changed: at most twice a second (LIVE_SCORE_MS), while scores change; and at once as a player joins |
 | `mode_start` / `mode_end` | with `mode` (its name) and `kind`: `card` a mode of the card's own (the base and its layers, looked at ten times a second), `game` one of the game's own modes where the runtime follows their starts (`block_name_<n>`: a card with modes), `multiball` / `bonus` the port's events of those names, on the bus or a site (Godzilla's `mball_start`: through the runtime's event counters, events_arm, armed for this on a card of only the feed) |
 | `tilt` | the port's tilt event |
 | `ball_end` | the bus's ball_end |
@@ -8038,7 +8038,9 @@ the names are only spoken. mode.log's lines begin `names:`. Tests: `tests/test_p
 
 The sample overlay (`examples/score_feed_overlay/`: `overlay_server.py`, standard-library Python, takes the posts and
 serves `overlay.html`, a transparent page for an OBS Browser source that reads its `/state` four times a second) is
-what the Network tab's **Save the sample overlay...** copies out. Tests: `tests/test_pad1575_live_feed.py`.
+what the Network tab's **Save the sample overlay...** copies out. Tests: `tests/test_pad1575_live_feed.py`. It is for a
+server of your own: the app's **TV and stream** page (PAD-2608, `core/live_pages.py`) serves a ready scoreboard and
+overlay from the same posts.
 
 **Proof** (emulator, Godzilla LE 1.16, real speed, hidden and muted; the stub server is the sample overlay server on
 127.0.0.1): a card of the runtime with two rig instruments (a mode of ours started by a trigger file, the game's own

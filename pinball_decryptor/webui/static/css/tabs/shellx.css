@@ -881,3 +881,19 @@ html.bp-1100 .mrep-tiles { grid-template-columns: repeat(auto-fit, minmax(150px,
 .pw-time input { background: var(--panel-2); color: var(--ink); border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 8px; font: inherit; color-scheme: inherit; }
 .pw-notes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
 .pw-err { margin: 0; }
+
+/* PAD-2625: Connect an AI agent */
+.sx-ag p { margin: 0 0 14px; }
+.sx-ag-step { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.sx-ag-step.off { opacity: .45; }
+.sx-ag-n { flex: 0 0 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line-2); display: grid; place-items: center; font-weight: 600; }
+.sx-ag-n.done { border-color: var(--ok); color: var(--ok); }
+.sx-ag-b { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.sx-ag-b .h3 { margin: 2px 0 0; }
+.sx-ag-b .row { flex-wrap: wrap; }
+.sx-ag-b .note { align-self: stretch; }
+.sx-ag-hand { align-self: stretch; min-width: 0; }
+.sx-ag-hand pre { margin: 6px 0; padding: 10px; max-height: 190px; overflow: auto; background: var(--bg-2); border: 1px solid var(--line); border-radius: 6px; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sx-ag-wait { display: flex; align-items: center; gap: 8px; }
+.sx-ag-wait.ok { color: var(--ok); }
+.sx-ag-try { user-select: text; font-style: italic; }

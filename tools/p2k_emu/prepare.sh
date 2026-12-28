@@ -6,13 +6,15 @@
 #
 # The build is named after the zip or folder and keyed by the size and time of what is in it, so the same chips start
 # at once the next time.   <build>/<rfm|swe1>/   the chips (chipset.py)      <build>/game   which game it is
+#   <build>/<game>/update/<number>/, update.txt   the game update that was with them, and its version
 set -u
 . "$(dirname "$0")/p2kpath.sh"
 SRC=${1:-}
 [ -n "$SRC" ] && [ -e "$SRC" ] || { echo "usage: prepare.sh <chips.zip | folder>" >&2; exit 2; }
 
 name=$(basename "$SRC" .zip | tr -c 'A-Za-z0-9_\n-' '_')
-key=$(find "$SRC" -maxdepth 2 -type f -printf '%P %s %T@\n' | sort | md5sum | cut -c1-8)
+LAYOUT=2                        # goes up when chipset.py lays out something new, so an old build isn't used again
+key=$({ echo "$LAYOUT"; find "$SRC" -maxdepth 2 -type f -printf '%P %s %T@\n' | sort; } | md5sum | cut -c1-8)
 DEST=$P2K_CACHE/$name-$key
 if [ -f "$DEST/.complete" ]; then
     touch "$DEST/.complete"

@@ -8118,7 +8118,7 @@ def _photos_class(base):
 
 
 class Feed(object):
-    TRIES, GAP, WAIT, LIVE_WAIT, LIVE_HOLD, SCORE_GAP = 3, 10.0, 5.0, 1.5, 5.0, 1.0
+    TRIES, GAP, WAIT, LIVE_WAIT, LIVE_HOLD, SCORE_GAP = 3, 10.0, 5.0, 1.5, 5.0, 0.5
 
     def __init__(self, url, host, port, path, title, port_name, live):
         import threading
@@ -8175,7 +8175,7 @@ class Feed(object):
             self._live("ball_end")
 
     def tick(self, scores, players):
-        """Each tick in a game: the scores, and a live ``score`` event at most once a second while they change."""
+        """Each tick in a game: the scores, and a live ``score`` event at most twice a second while they change."""
         if self.in_game and self.read(scores, players) and self.live and time.time() - self.score_at >= self.SCORE_GAP:
             self._live("score")
 

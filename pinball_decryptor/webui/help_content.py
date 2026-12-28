@@ -2788,6 +2788,8 @@ HELP_CONTENT = {
             "- The dialog remembers your last ticks per manufacturer.",
             "- Writing a card again skips the parts it has checked before and that "
             "have not changed. Tick **Check the whole card** to read all of it.",
+            "**Test this card**, in the flash window, checks that a new card holds what "
+            "it says and how fast it writes. It erases the card, so run it before you flash.",
             {"note": "Flashing **erases the whole card**.", "kind": "warn"},
         ]),
         ("Code mods (CGC)", [

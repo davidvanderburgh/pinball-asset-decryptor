@@ -1002,7 +1002,7 @@ def cvd_preview():
 
 def card_cvd():
     """PAD-1589: the color-blind preset the run's own card has on now (its runtime writes dump/pad_cvd.now every 2 s
-    while it runs), 0 for none: then the game's lights come already recolored and the preview stands down."""
+    while it runs; 3: the project's own lamp colors, PAD-2609), 0 for none: then the game's lights come already recolored and the preview stands down."""
     path = os.path.join(padpath.dump() or "", "pad_cvd.now")
     try:
         if time.time() - os.path.getmtime(path) > 6:     # rewritten every 2 s while a run has it on

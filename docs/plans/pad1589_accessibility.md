@@ -189,3 +189,15 @@ display-list triple of its own over the modes' one, so a mode's picture and a ca
   spare setting for a row, so Write says so and leaves captions off the card; Try it still shows them, and the later
   builds (0.98 and 0.95) have room.
 * mode.log names only the first few captions unless the sound log is on (`soundlog.on`).
+
+## The project's own lamp colours (PAD-2609)
+
+A retheme's own map rides the same layer: `access.cfg` `colors <nine 0xrrggbb>` (core/lamp_colours.py), sidecar key
+`lamp_colours`. It is kept as what each of the game's colours changes by, blended round the wheel, so an unchanged colour
+comes back bit for bit and red can become white or a dark green (a hue map cannot). While a preset is on it works on the
+game's own colours and the map waits. Modes' own colours stay; a rule's light moved to another insert goes through the map.
+An insert with no blue light (Godzilla's BUILDING FIRE, and some on Iron Maiden, Rush, Metallica, Sword of Rage and The
+Mandalorian) keeps the game's colours: a blue pick would leave it dark. Measured on Godzilla LE 1.17 in the emulator
+(lamp_watch, red > teal, yellow > pink, white > amber): every value logged is `lamp_colours.remap`'s, and an insert the game
+lights shows the game's colour for one 18 ms tick at most before the layer covers it, as with the presets. The Action
+button keeps the game's colours, as with the presets.

@@ -465,6 +465,7 @@ CORE_ROWS = [
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
     ("Accessibility", _core("accessibility")),  # PAD-1589 Stern, PAD-1607 Spike 3, PAD-2138 JJP, Spooky, PB,
                                                 # PAD-2357 BoF, AP, DP
+    ("Lamp colors", _core("lamp_colours")),     # PAD-2609
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
     ("Record a clip", _core("video_record")),    # PAD-2602 every maker with Replace Video
@@ -732,6 +733,8 @@ CANT = [
     ("Accessibility", {"CGC"},
      "the inserts on these remakes light in one color each, so there is no color to swap, and modes there can't play "
      "a spoken score"),
+    ("Lamp colors", {"CGC"},
+     "the inserts on these remakes light in one color each, so there is no color to change (PAD-2609)"),
     ("Attract", {"CGC", "Pedretti", "Spike 1"},
      "a mode of ours only runs while a ball is in play there, so it can't add a screen between games"),
     ("Practice mode", {"CGC", "Pedretti", "Spike 1"},

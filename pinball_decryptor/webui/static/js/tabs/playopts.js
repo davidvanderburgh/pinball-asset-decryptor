@@ -18,6 +18,7 @@ import { HandicapLevelsDialog, CoopAwardsDialog, CoopCharsDialog } from "./modes
 import { CaptionWordsDialog } from "./caption_words.js";
 import { CaptionPic } from "./caption_pic.js";
 import { BattlePage } from "./battle_page.js";
+import { LampColours } from "./lamp_colours.js";
 
 // the co-op dialogs' styles are the Modes tab's (Simon, 2026-12-02: they moved here from it)
 if (!document.querySelector('link[href="/static/css/tabs/modes.css"]')) {
@@ -54,7 +55,7 @@ const SUB_DOES = {
 
 function Overview({ p, s, setLevels }) {
   const subs = p.subs || [];
-  const rest = s.comp_shown || s.idle_shown || s.wqr_shown || s.cvd_shown || s.spk_shown || s.cap_shown;
+  const rest = s.comp_shown || s.idle_shown || s.wqr_shown || s.lampc_shown || s.cvd_shown || s.spk_shown || s.cap_shown;
   return html`
     ${subs.length ? html`<${SubTiles} tab="playopts" subs=${subs} does=${SUB_DOES} />` : null}
     ${rest ? html`<div class="po-grid">
@@ -70,6 +71,7 @@ function Overview({ p, s, setLevels }) {
           onChange=${(v) => call("modes.set_wifi_qr", v)}>
         <${Said} text=${s.wqr_note} kind=${s.wqr_note_kind} />
       <//>` : null}
+      ${s.lampc_shown ? html`<${LampColours} s=${s} />` : null}
       ${s.cvd_shown ? html`<${Option} goto="colour_blind" title="Color-blind insert colors" on=${s.cvd_on} tip=${s.cvd_tip}
           onChange=${(v) => call("modes.set_colour_blind", v, s.cvd_preset)}>
         <div class="row po-presets" role="group" aria-label="Color-blind preset">
@@ -499,7 +501,7 @@ export default function PlayOptionsTab() {
   const p = useNs("playopts");
   const s = useNs("modes");
   const [levels, setLevels] = useState(false);
-  const any = s.hand_shown || s.diff_shown || s.comp_shown || s.idle_shown || s.wqr_shown || s.cvd_shown || s.spk_shown || s.cap_shown || (p.subs || []).length;
+  const any = s.hand_shown || s.diff_shown || s.comp_shown || s.idle_shown || s.wqr_shown || s.lampc_shown || s.cvd_shown || s.spk_shown || s.cap_shown || (p.subs || []).length;
   const sub = p.sub || "";
   const head = SUB_HEAD[sub];
   return html`<div class="page po-page">

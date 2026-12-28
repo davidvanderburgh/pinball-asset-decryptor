@@ -172,6 +172,30 @@ export function monoColour(c, lens) {
   return (at(16) | at(8) | at(0)) >>> 0;
 }
 
+// PAD-2609: an RGB insert's color c as the project's own lamp colors show it - core/lamp_colours.py remap, byte for byte
+// (`own`: {red: "#rrggbb"}, only the changed ones); tests/test_pad2609_lamp_colours.py holds the copies together
+export const LAMP_COLOURS = { red: 0xff0000, orange: 0xff6000, yellow: 0xffd000, green: 0x00ff00, cyan: 0x00ffff,
+  blue: 0x0000ff, purple: 0x8000ff, magenta: 0xff00ff, white: 0xffffff };
+const OWN_HUES = [0, 225, 489, 1200, 1800, 2400, 2701, 3000, 3600];
+export function ownRemap(c, own) {
+  const td = (a, q) => Math.trunc(a / q);
+  const game = Object.values(LAMP_COLOURS);
+  const to = Object.keys(LAMP_COLOURS).map((k, i) => (own && own[k] ? parseInt(own[k].slice(1), 16) : game[i]));
+  const r = (c >>> 16) & 255, g = (c >>> 8) & 255, b = c & 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = !d ? 0 : mx === r ? td(600 * (g - b), d) : mx === g ? td(600 * (b - r), d) + 1200 : td(600 * (r - g), d) + 2400;
+  h = ((h % 3600) + 3600) % 3600;
+  let i = 0, out = 0;
+  while (i < 7 && h >= OWN_HUES[i + 1]) i += 1;
+  const j = (i + 1) % 8;
+  for (const sh of [16, 8, 0]) {
+    const delta = (k) => ((to[k] >>> sh) & 255) - ((game[k] >>> sh) & 255);
+    const dh = delta(i) + td((delta(j) - delta(i)) * (h - OWN_HUES[i]), OWN_HUES[i + 1] - OWN_HUES[i]);
+    out |= Math.max(0, Math.min(255, ((c >>> sh) & 255) + td(d * dh + mn * delta(8), 255))) << sh;
+  }
+  return out >>> 0;
+}
+
 // PAD-1589: an RGB insert's color c as the color-blind preset shows it - accessibility.py remap, byte for byte (the
 // hue moved along the preset's map, the brightest and dimmest parts kept); tests/test_pad1589_accessibility.py holds
 // the copies together

@@ -250,7 +250,7 @@ if [ "$SCENES" != 0 ]; then
 fi
 # PAD-1589: access.cfg (colour-blind insert colours, spoken scores, captions) is a reason of its own too
 ACC=0
-[ -f "$S/access.cfg" ] && ACC=$(grep -c -E "^(cvd|spoken|captions)	" "$S/access.cfg" 2>/dev/null)
+[ -f "$S/access.cfg" ] && ACC=$(grep -c -E "^(cvd|colors|spoken|captions)	" "$S/access.cfg" 2>/dev/null)
 case "$ACC" in ''|*[!0-9]*) ACC=0 ;; esac
 if [ "$ACC" != 0 ]; then
     if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ]; then WHAT="accessibility"

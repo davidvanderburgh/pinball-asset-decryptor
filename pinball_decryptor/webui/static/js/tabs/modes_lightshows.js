@@ -102,7 +102,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 
 // ------------------------------------------------------------------ the picture, playing the show
 const fieldCache = {};
-function usePlayfield(slug, rpc) {
+export function usePlayfield(slug, rpc) {
   const key = (rpc || "") + "|" + slug;
   const [pf, setPf] = useState(fieldCache[key] || null);
   useEffect(() => {
@@ -116,6 +116,25 @@ function usePlayfield(slug, rpc) {
     return () => { live = false; };
   }, [key]);
   return pf;
+}
+
+// the playfield picture with every insert on it in the color `colourOf(insert, k)` gives (0 dark); the Play options tab's
+// lamp colors draw on it too (PAD-2609)
+export function FieldPicture({ pf, svgRef, cls, label, onClick, colourOf, children }) {
+  const ins = pf.inserts || [];
+  const w = pf.w || Math.max(300, ...ins.map((i) => i.x + 24));
+  const h = pf.h || Math.max(600, ...ins.map((i) => i.y + 40));
+  return html`<svg ref=${svgRef} class=${cx("pf-svg ls-svg", !pf.art && "pf-none", cls)}
+      viewBox=${`0 0 ${w} ${h}`} style=${{ aspectRatio: `${w} / ${h}` }} role="img" aria-label=${label} onClick=${onClick}>
+    ${pf.art ? html`<image class="pf-art" href=${pf.art} x="0" y="0" width=${w} height=${h} />`
+      : html`<rect class="pf-outline" x="3" y="3" width=${w - 6} height=${h - 6} rx="48" />`}
+    ${ins.map((i, k) => {
+      const c = colourOf(i, k);
+      return html`<circle key=${i.name + i.x} class=${cx("ls-ins", c && "lit")} cx=${i.x} cy=${i.y} r="6"
+        style=${c ? { fill: css(c), color: css(c) } : null} ...${tip({ head: i.name, lines: [i.shots.length ? "Shot: " + i.shots.join(", ") : "Not a shot's light"] })} />`;
+    })}
+    ${children}
+  </svg>`;
 }
 
 function Preview({ pf, show, light, t, onPick, picking, centre, look, lens, marked, cvd }) {
@@ -134,22 +153,17 @@ function Preview({ pf, show, light, t, onPick, picking, centre, look, lens, mark
     const r = svgRef.current.getBoundingClientRect();
     onPick(Math.round((e.clientX - r.left) * w / r.width), Math.round((e.clientY - r.top) * h / r.height));
   };
-  return html`<svg ref=${svgRef} class=${cx("pf-svg ls-svg", !pf.art && "pf-none", "ls-gi-" + gi, picking && "picking")}
-      viewBox=${`0 0 ${w} ${h}`} style=${{ aspectRatio: `${w} / ${h}` }} role="img" aria-label="The playfield, playing the show"
-      onClick=${click}>
-    ${pf.art ? html`<image class="pf-art" href=${pf.art} x="0" y="0" width=${w} height=${h} />`
-      : html`<rect class="pf-outline" x="3" y="3" width=${w - 6} height=${h - 6} rx="48" />`}
-    ${ins.map((i, k) => {
+  return html`<${FieldPicture} pf=${pf} svgRef=${svgRef} cls=${cx("ls-gi-" + gi, picking && "picking")}
+      label="The playfield, playing the show" onClick=${click} colourOf=${(i, k) => {
       let c = st ? fxBlend(st, at.prev, i.x, i.y, k, at.t, S) : 0;
       if (c && !i.mono && cvd) c = cvdRemap(c, cvd);      // PAD-1589: the color-blind preset's colors
       if (c && i.mono && look !== "rgb") c = monoColour(c, (lens || {})[i.name] || i.own);
-      return html`<circle key=${i.name + i.x} class=${cx("ls-ins", c && "lit")} cx=${i.x} cy=${i.y} r="6"
-        style=${c ? { fill: css(c), color: css(c) } : null} ...${tip({ head: i.name, lines: [i.shots.length ? "Shot: " + i.shots.join(", ") : "Not a shot's light"] })} />`;
-    })}
+      return c;
+    }}>
     ${marked ? ins.filter((i) => i.name === marked).map((i) => html`<circle key=${"m" + i.name + i.x} class="ls-mark" cx=${i.x} cy=${i.y} r="11" />`) : null}
     ${centre ? html`<g class="ls-centre" transform=${`translate(${centre[0]} ${centre[1]})`}>
       <circle r="11" /><line x1="-16" x2="16" y1="0" y2="0" /><line x1="0" x2="0" y1="-16" y2="16" /></g>` : null}
-  </svg>`;
+  <//>`;
 }
 
 // PAD-668: Real LEDs / All RGB, and the single-colour inserts' own colours - one table with the emulator's playfield

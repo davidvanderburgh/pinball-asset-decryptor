@@ -79,7 +79,7 @@ def pick_art(listing, game_dir):
 
 
 def insert_places(port_path):
-    """``[{name, shot (mask), x, y, mono}]`` of every port ``lamp`` line placed on the playfield picture (``at X,Y``,
+    """``[{name, shot (mask), x, y, mono, full}]`` of every port ``lamp`` line placed on the playfield picture (``at X,Y``,
     not 0,0), in the port's order. A missing port gives []."""
     from . import mode_project as MP
     out = []
@@ -101,7 +101,9 @@ def insert_places(port_path):
             continue
         name, ids, mask = lamp
         # PAD-668: one light id = a single-colour insert (it glows in its own colour, whatever a show asks)
-        out.append({"name": name, "shot": mask, "x": x, "y": y, "mono": sum(1 for i in ids if i) == 1})
+        out.append({"name": name, "shot": mask, "x": x, "y": y, "mono": sum(1 for i in ids if i) == 1,
+                    # PAD-2609: red, green and blue lights, so it can show any colour (some have no blue one)
+                    "full": sum(1 for i in ids if i) == 3})
     return out
 
 

@@ -812,7 +812,7 @@ LAYOUT = "service_menu"
 GAME_MODES = "stock_modes"
 #: the project's options -> what the app calls them
 OPTIONS = {
-    "coop_play": "Co-op and team play", "handicap": "Handicap", "difficulty": "Difficulty", "colour_blind": "Color blind",
+    "coop_play": "Co-op and team play", "handicap": "Handicap", "difficulty": "Difficulty", "colour_blind": "Color blind", "lamp_colours": "Lamp colors",
     "spoken_scores": "Spoken scores", "captions": "Captions", "prolonged_comp": "Prolonged competition",
     "game_history": "Game history", "boot_show": "Boot menu", "boot_timer": "Boot menu timer",
     "boot_flip": "Boot menu flipper", "editions": "Editions", "audio_profiles": "Audio profiles",

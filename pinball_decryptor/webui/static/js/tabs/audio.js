@@ -1294,7 +1294,7 @@ export default function AudioTab() {
     // (PAD-638: a header names a part of a submenu, "Mode 2 (Custom A): Orch.wav")
     const item = (it) => it.sep ? { sep: true } : it.header ? { header: it.header } : ({
       label: it.checked == null ? it.label : (it.checked ? "☑  " : "☐  ") + it.label,
-      icon: it.icon, kbd: it.kbd, disabled: it.disabled, title: it.title,
+      icon: it.icon, kbd: it.kbd, disabled: it.disabled, title: it.title, guide: it.action === "choose" ? "menu-choose" : undefined,
       submenu: it.submenu ? it.submenu.map(item) : undefined,
       onClick: it.action ? () => doAction(it.action, r.k, cur) : undefined });
     const have = new Map((s.rows || []).map((q) => [q.k, q.mk]));
@@ -1408,7 +1408,7 @@ export default function AudioTab() {
     : html`<div class="aud-empty"><span class="wrap">${s.empty || ""}</span></div>`;
 
   const repActions = html`
-    <${Button} drop size="sm" disabled=${!cur} onClick=${() => landing.land(selRel, call("audio.choose_selected"))}>Choose…<//>
+    <${Button} drop size="sm" guide="audio-choose" disabled=${!cur} onClick=${() => landing.land(selRel, call("audio.choose_selected"))}>Choose…<//>
     <${Button} size="sm" disabled=${!cur || !selRel} title=${T.voice}
       onClick=${async () => { const d = await call("audio.voice_open", selRel); if (d) { stopAll(); setVoice(d); } }}>Voice studio…<//>
     <${Button} size="sm" disabled=${!cur || !selRel} title=${T.part}

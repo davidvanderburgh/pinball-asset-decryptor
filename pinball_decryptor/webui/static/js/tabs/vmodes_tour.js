@@ -5,9 +5,10 @@
 // palette (Ctrl K). A place that is off the screen (the top bar runs past a narrow window) gets the card in the
 // middle instead of a spotlight on nothing.
 //
-// Keys: Right or Enter the next step, Left the one before, Esc skip.
+// core/walk.js draws it (PAD-2606). Keys: Right or Enter the next step, Left the one before, Esc skip.
 
-import { html, useEffect, useLayoutEffect, useState, Icon, cx } from "../core/ui.js";
+import { html, useEffect } from "../core/ui.js";
+import { Walk } from "../core/walk.js";
 
 export const TOUR_KEY = "pad.vmode.tour_seen";
 
@@ -44,64 +45,7 @@ export function tourSteps(starter) {
   ];
 }
 
-const PAD = 8;
-
 export function EditorTour({ root, starter, onClose }) {
-  const steps = tourSteps(starter);
-  const [i, setI] = useState(0);
-  const [box, setBox] = useState(null);
-  const step = steps[Math.min(i, steps.length - 1)];
-  const last = i >= steps.length - 1;
   useEffect(() => { markTourSeen(); }, []);
-  useLayoutEffect(() => {
-    const place = () => {
-      const el = step.at && root && root.querySelector(step.at);
-      if (!el) { setBox(null); return; }
-      const r = el.getBoundingClientRect();
-      // only what is on the screen: a place cut off by the window's edge is lit as far as it shows
-      const l = Math.max(0, r.left), t = Math.max(0, r.top);
-      const w = Math.min(window.innerWidth, r.right) - l, h = Math.min(window.innerHeight, r.bottom) - t;
-      setBox(w >= 12 && h >= 12 ? { l, t, w, h } : null);
-    };
-    place();
-    window.addEventListener("resize", place);
-    const soon = setTimeout(place, 200);               // a page still rising into place has landed by then (PAD-2294)
-    const t = setInterval(place, 400);                  // docks resize, folds and the timeline move under it
-    return () => { window.removeEventListener("resize", place); clearInterval(t); clearTimeout(soon); };
-  }, [i, root]);
-  useEffect(() => {
-    const kd = (ev) => {
-      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); onClose(); }
-      else if (ev.key === "ArrowRight" || ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); if (last) onClose(); else setI((n) => n + 1); }
-      else if (ev.key === "ArrowLeft") { ev.preventDefault(); ev.stopPropagation(); setI((n) => Math.max(0, n - 1)); }
-    };
-    window.addEventListener("keydown", kd, true);
-    return () => window.removeEventListener("keydown", kd, true);
-  }, [last, onClose]);
-  // the card: beside the place where there is room (right, left, below, above), else in the middle
-  const W = 340, H = 190, vw = window.innerWidth, vh = window.innerHeight;
-  let pos;
-  if (!box) pos = { left: (vw - W) / 2, top: (vh - H) / 2 };
-  else if (box.l + box.w + PAD + 16 + W < vw) pos = { left: box.l + box.w + PAD + 16, top: Math.min(Math.max(12, box.t), vh - H - 12) };
-  else if (box.l - PAD - 16 - W > 0) pos = { left: box.l - PAD - 16 - W, top: Math.min(Math.max(12, box.t), vh - H - 12) };
-  else if (box.t + box.h + PAD + 16 + H < vh) pos = { left: Math.min(Math.max(12, box.l), vw - W - 12), top: box.t + box.h + PAD + 16 };
-  else if (box.t - PAD - 16 - H > 0) pos = { left: Math.min(Math.max(12, box.l), vw - W - 12), top: box.t - PAD - 16 - H };
-  else pos = { left: (vw - W) / 2, top: (vh - H) / 2 };
-  return html`<div class="vmt-tour" role="dialog" aria-modal="true" aria-label="The editor's tour">
-    ${box ? html`<div class="vmt-spot" style=${{ left: box.l - PAD + "px", top: box.t - PAD + "px", width: box.w + 2 * PAD + "px", height: box.h + 2 * PAD + "px" }}></div>`
-      : html`<div class="vmt-dim"></div>`}
-    <div class="vmt-card" style=${{ left: pos.left + "px", top: pos.top + "px", width: W + "px" }}>
-      <div class="vmt-head"><span class="vmt-ic"><${Icon} name=${i === 0 ? "star" : "info"} /></span><b>${step.head}</b>
-        <span class="sp"></span><span class="mono small muted">${i + 1} / ${steps.length}</span></div>
-      <div class="vmt-say">${step.say}</div>
-      <div class="vmt-dots">${steps.map((_, n) => html`<span key=${n} class=${cx("vmt-dot", n === i && "on", n < i && "done")}></span>`)}</div>
-      <div class="vmt-foot">
-        ${last ? null : html`<button type="button" class="btn ghost sm" onClick=${onClose}>Skip the tour</button>`}
-        <span class="sp"></span>
-        ${i > 0 ? html`<button type="button" class="btn sm" onClick=${() => setI(i - 1)}>Back</button>` : null}
-        ${last ? html`<button type="button" class="btn primary sm" onClick=${onClose} autofocus>Done</button>`
-          : html`<button type="button" class="btn primary sm" onClick=${() => setI(i + 1)} autofocus>Next</button>`}
-      </div>
-    </div>
-  </div>`;
+  return html`<${Walk} root=${root} steps=${tourSteps(starter)} label="The editor's tour" onClose=${onClose} />`;
 }

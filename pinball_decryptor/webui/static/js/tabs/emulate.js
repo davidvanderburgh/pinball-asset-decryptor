@@ -29,7 +29,7 @@ function Headed({ text }) {
 
 function Notices({ s }) {
   const mac = s.platform === "darwin";
-  const setupBtn = s.setup_btn ? html`<${Button} kind="primary" size="sm" disabled=${!s.setup_enabled}
+  const setupBtn = s.setup_btn ? html`<${Button} kind="primary" size="sm" guide="emu-setup" disabled=${!s.setup_enabled}
       busy=${!s.setup_enabled} onClick=${() => call("emulate.setup_fix")}>${s.setup_label}<//>` : null;
   const dockerBtn = s.docker_btn ? html`<${Button} kind="primary" size="sm" disabled=${s.docker_enabled === false}
       onClick=${() => call("emulate.docker_fix")}>${s.docker_btn}<//>` : null;
@@ -108,7 +108,7 @@ function RunButton({ s }) {
   const b = s.run_btn || { label: "Start emulator", enabled: false, mode: "start" };
   const kind = b.mode === "stop" ? "danger" : b.mode === "cancel" ? "" : "primary";
   const icon = b.mode === "stop" ? "stop" : b.mode === "cancel" ? "x" : b.mode === "start" ? "play" : null;
-  const run = html`<${Button} kind=${kind} size="big" cls="emu-run" icon=${icon} busy=${b.mode === "busy"}
+  const run = html`<${Button} kind=${kind} size="big" cls="emu-run" guide="emu-start" icon=${icon} busy=${b.mode === "busy"}
     disabled=${!b.enabled} onClick=${() => call("emulate.toggle")}>${b.label}<//>`;
   // PAD-735: Stop and Start in one press - the whole game booted again
   if (b.mode !== "stop") return run;
@@ -192,7 +192,7 @@ function CardSource({ s }) {
       <div class="grow emu-path" ref=${pathRef}>
         <${Field} ns="emulate" k="card" value=${s.card} mono placeholder=${era3 ? "Pick a Spike 3 card image" : "Pick a Spike 2 card image"} title=${s.card || ""} />
       </div>
-      <${Button} drop onClick=${() => call("emulate.browse")}>Browse…<//>
+      <${Button} drop guide="emu-card" onClick=${() => call("emulate.browse")}>Browse…<//>
       <${Button} kind="ghost" onClick=${() => call("emulate.open_cache")}
         title="Shows and manages the card cache: the copies of each card on the WSL disk that later boots start from. Deleting frees the space now; the card re-copies on its next boot.">Cache…<//>
     </div>

@@ -203,13 +203,13 @@ export function FlashDialog({ f }) {
   const kindCls = f.readout_kind === "err" ? "err-ink" : f.readout_kind === "ok" ? "ok-ink" : "muted";
   const footer = html`
     <${Button} kind="danger" onClick=${() => call("write.flash_close")}>Cancel<//>
-    <${Button} kind="primary" disabled=${!f.start_enabled} onClick=${() => call("write.flash_start")}>${f.start_label}<//>`;
+    <${Button} kind="primary" guide="flash-start" disabled=${!f.start_enabled} onClick=${() => call("write.flash_start")}>${f.start_label}<//>`;
   return html`<div class="wr-modal-host" onMouseDownCapture=${keepOnBackdrop}><${Modal} title=${f.title} icon="sd" wide onClose=${close} footer=${footer} cls="wr-flash">
     <div class="stack" style="gap:2px">
       <div class="h2">${f.header}</div>
       <div class="small muted">${f.intro}</div>
     </div>
-    ${!f.handed_in ? html`<section class="wr-sec">
+    ${!f.handed_in ? html`<section class="wr-sec" data-guide="flash-build">
       <${Check} checked=${f.build} disabled=${!f.can_build} label="Build a fresh image from your modifications"
         onChange=${(v) => set("build", v)} />
       ${f.cannot_build_reason ? html`<div class="small muted wr-ind">${f.cannot_build_reason}</div>` : null}
@@ -219,10 +219,10 @@ export function FlashDialog({ f }) {
         <${Button} disabled=${!f.building} onClick=${() => call("write.flash_browse", "build")}>Browse…<//>
       </div>
     </section>` : null}
-    <section class="wr-sec">
+    <section class="wr-sec" data-guide="flash-write">
       ${!f.handed_in ? html`<${Check} checked=${f.write} label=${f.section} onChange=${(v) => set("write", v)} />` : null}
       <div class=${cx("stack", !f.handed_in && "wr-ind")} style="gap:8px">
-        <div class="wr-frow">
+        <div class="wr-frow" data-guide="flash-image">
           <span class="lbl">Image file:</span>
           <${Field} value=${f.image_path} mono cls="grow" disabled=${!f.image_enabled} ...${imagePath} />
           <${Button} drop disabled=${!f.image_enabled} onClick=${() => call("write.flash_browse", "image")}>Browse…<//>
@@ -269,7 +269,7 @@ export function FlashDialog({ f }) {
             onChange=${(v) => set("skip_verify", v)} />
           ${f.skip_verify_note ? html`<div class="small err-ink wr-ind">${f.skip_verify_note}</div>` : null}
         </div>` : null}
-        <div class="wr-frow">
+        <div class="wr-frow" data-guide="flash-drive">
           <span class="lbl">${f.target_label}</span>
           <${Select} value=${f.drive === null || f.drive === undefined ? "" : String(f.drive)} options=${driveOpts}
             cls="grow" disabled=${!f.drives_enabled || !drives.length} onChange=${(v) => set("drive", v === "" ? -1 : Number(v))} />

@@ -25,6 +25,9 @@ The **?** in the top bar opens the tips for the tab you are on.
   it in the emulator, moving mods to a new game version). **Getting started**
   in the top bar brings it back, and a tick on the page
   opens it at every start.
+- **Show me** on that page walks you through a job on the real screens. It
+  lights the control to press, waits for you, then moves on. **Leave** stops
+  it, and asks whether to keep what you picked.
 - **Find anything:** press Ctrl+K (Cmd+K on a Mac) or the magnifier at the
   top right. Type a few words to go to a sound, video, picture, text line,
   setting or action.

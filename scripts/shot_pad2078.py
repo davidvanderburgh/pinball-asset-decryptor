@@ -72,7 +72,9 @@ def main():
             api("ui.select_tab", "playopts")
             time.sleep(12)                                  # the title probe reads the card's index off the UI thread
             page.screenshot(path=os.path.join(out, "%s_playopts.png" % prefix))
-            if "--r20" in sys.argv:
+            if "--r21" in sys.argv:
+                r21(api, page, project, out, prefix)
+            elif "--r20" in sys.argv:
                 r20(api, page, project, out, prefix)
             elif "--r19" in sys.argv:
                 r19(api, page, project, out, prefix)
@@ -135,6 +137,33 @@ def main():
     finally:
         proc.terminate()
     print("shots in", out, "server log", os.path.join(scratch, "server.log"), flush=True)
+
+
+def r21(api, page, project, out, prefix):
+    """Round 21: the battle page's fight card with its victory settings; after, set through the page and read back."""
+    if prefix != "after":                            # the battle is not on in the "before" project: tick it
+        path = os.path.join(project, ".staged_changes.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"battle": {"on": True}}, f)
+    api("playopts.open_sub", "battle")
+    time.sleep(3)
+    if page.locator(".po-opt:has-text('Fighter size')").count() == 0:
+        page.locator("label.chk").first.click()
+        time.sleep(2)
+    fight = page.locator(".po-opt:has-text('Fighter size')").first
+    fight.scroll_into_view_if_needed()
+    page.locator("span.k:text-is('Fighter size')").first.evaluate("e => e.scrollIntoView({block: 'center'})")
+    time.sleep(1)
+    page.screenshot(path=os.path.join(out, "%s_r21_victory.png" % prefix))
+    if prefix != "after":
+        return
+    for label, v in (("Winner glows for", "3"), ("Building push speed", "50")):
+        box = page.locator("span.k:text-is('%s') + span input" % label).first
+        box.fill(v)
+        box.press("Enter")
+        time.sleep(1)
+    st = json.load(open(os.path.join(project, ".staged_changes.json"), encoding="utf-8"))["battle"]
+    print("staged:", st.get("win_wait"), st.get("win_speed"), flush=True)
 
 
 def r20(api, page, project, out, prefix):

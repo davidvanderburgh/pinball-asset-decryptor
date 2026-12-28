@@ -148,6 +148,13 @@ LOADING_DEFAULT = 2
 #: line and the mode keeps its old 8 s.
 VICTORY = (3, 30)
 VICTORY_DEFAULT = 8
+#: round 21 (DoomWalrus666: "timed in a way for all players to be ready to watch it"): the seconds the winner glows and
+#: shakes once the balls have drained, before the victory screen; how fast its building push plays, in percent. A card
+#: built before them has no "winwait" / "winspeed" line and the mode uses these defaults.
+WIN_WAIT = (0, 10)
+WIN_WAIT_DEFAULT = 2
+WIN_SPEED = (25, 200)
+WIN_SPEED_DEFAULT = 100
 #: round 15 ("Although I tried to make two different blue colors ... pre-selected colors ... that will all appear very
 #: distinct from each other on the playfield. 12 minimum please"): colours far apart in hue, at full strength, so two
 #: of them side by side on the inserts never look alike. The colour wheel stays for any other colour.
@@ -887,7 +894,7 @@ def defaults(game, port_text=""):
 
 #: round 19 (DoomWalrus666: "all the game elements can be set differently for tournament setup"): the fight numbers
 #: the Battle Tournament has a set of its own of (``tour_set``); the show (fighters, allies, fonts, music) is shared
-TOUR_KEYS = ("health", "damage", "power", "card", "victory", "rounds", "combo")
+TOUR_KEYS = ("health", "damage", "power", "card", "victory", "win_wait", "win_speed", "rounds", "combo")
 
 
 def tour_of(cfg):
@@ -949,6 +956,8 @@ def _clean(cfg):
         "size": _int(cfg.get("size"), SIZE[0], SIZE[1], SIZE_DEFAULT),
         "card": _int(cfg.get("card"), CARD[0], CARD[1], CARD_DEFAULT),
         "victory": _int(cfg.get("victory"), VICTORY[0], VICTORY[1], VICTORY_DEFAULT),
+        "win_wait": _int(cfg.get("win_wait"), WIN_WAIT[0], WIN_WAIT[1], WIN_WAIT_DEFAULT),
+        "win_speed": _int(cfg.get("win_speed"), WIN_SPEED[0], WIN_SPEED[1], WIN_SPEED_DEFAULT),
         "loading": clean_loading(cfg.get("loading")),
         "building": clean_building(cfg.get("building")),            # round 17
         "loading_secs": _int(cfg.get("loading_secs"), LOADING[0], LOADING[1], LOADING_DEFAULT),
@@ -1131,6 +1140,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     L.append("size %d" % cfg.get("size", SIZE_DEFAULT))           # round 10: the fighters' size, %
     L.append("card %d" % cfg.get("card", CARD_DEFAULT))           # round 14: seconds a round's card shows
     L.append("end %d" % cfg.get("victory", VICTORY_DEFAULT))       # round 15: seconds the victory screen stays up
+    L.append("winwait %d" % cfg.get("win_wait", WIN_WAIT_DEFAULT))       # round 21: seconds the winner glows before it
+    L.append("winspeed %d" % cfg.get("win_speed", WIN_SPEED_DEFAULT))    # round 21: its building push's speed, %
     if cfg.get("loading"):                                       # PAD-2200: the loading picture's least seconds
         L.append("loading %d" % cfg.get("loading_secs", LOADING_DEFAULT))
     L.append("outline %s" % dict((k, h) for k, _l, h in OUTLINES)[cfg["outline"]])   # round 16: the text's rim
@@ -1177,6 +1188,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
         L.append("tour numbers %d %d %d" % (t["health"], t["damage"], t["power"]))
         L.append("tour card %d" % t["card"])
         L.append("tour end %d" % t["victory"])
+        L.append("tour winwait %d" % t["win_wait"])
+        L.append("tour winspeed %d" % t["win_speed"])
         L.extend("tour " + x for x in _round_lines(t, shot_masks))
     snd = dict(((int(a[0]), int(a[1])), a[2] if len(a) > 2 else ally_cue(int(a[0]), int(a[1]))) for a in ally_sounds)
     for k, side in enumerate(cfg["allies"]):
@@ -1478,6 +1491,8 @@ def page_state(project, game, port_text):
         "size_min": SIZE[0], "size_max": SIZE[1],
         "card_min": CARD[0], "card_max": CARD[1],
         "victory_min": VICTORY[0], "victory_max": VICTORY[1],
+        "win_wait_min": WIN_WAIT[0], "win_wait_max": WIN_WAIT[1],
+        "win_speed_min": WIN_SPEED[0], "win_speed_max": WIN_SPEED[1],
         "loading_min": LOADING[0], "loading_max": LOADING[1],
         "colour_presets": [{"value": c, "label": n} for c, n in PRESET_COLOURS],
         "outlines": [{"value": k, "label": n} for k, n, _h in OUTLINES],

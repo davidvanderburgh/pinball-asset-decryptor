@@ -5427,7 +5427,7 @@ static void on_ball_end(void)
 
 - Once every mode's `.ball_end` has run, the runtime - inside the game's end-of-ball dispatch, on the game's own
   thread - sleeps a tick at a time (`site proc_sleep`, as the scoop's hold) for the longest time any mode asked
-  (10000 ms at most), then returns and the game's end of ball goes on exactly as before. The mode's tick runs
+  (10000 ms at most; 45000 ms for the mode that has the whole game), then returns and the game's end of ball goes on exactly as before. The mode's tick runs
   meanwhile on its own thread (Bond LE: dispatch thread 1, ticks another), so what it shows is drawn: the emulator
   shows the TOTAL under the bar and the mode's clip still playing through the hold.
 - `pm_ball_end_release()` (from a tick) lets it go early; `pm_ball_end_holding()` is 1 from the ask until the end
@@ -6739,6 +6739,11 @@ pass. Each enter calls `pm_input_reset()`.
 switch as the switch drain has it), 0 when none does, -1 where the port knows neither. A video mode that starts as the
 ball is served enters on the first step it reads 1: some games launch a served ball by themselves about half a second
 later (Rush, Godzilla), and from the enter on that launch is held.
+
+`pm_drain_all()` drains every ball and brings none back: the flippers go dead, the ball save ends, and the last
+ball's drain ends the ball. Use it when a mode is over with the ball. Its `.ball_end` can then hold the game's end of
+ball (`pm_ball_end_hold`) while it draws its ending. Don't use `pm_trough_hold` for that: with the last ball kept in the
+trough the game waits for a drain that has already been (Godzilla LE 1.17 waited 38 s before its match).
 
 `pm_trough_hold(1)` keeps drained balls in the trough, for the mode that has the whole game (`pm_own_game`). The
 game's drain is answered as handled, so a drain serves no ball and ends no ball, and a drain to one arms no ball save.

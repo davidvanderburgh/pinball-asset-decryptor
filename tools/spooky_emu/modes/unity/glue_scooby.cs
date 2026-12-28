@@ -486,5 +486,42 @@ public static class Glue {
         var g = Mode.machine.game;
         return g != null && g.mode_tags != null ? g.mode_tags : new List<string>();
     }
+    // ---- PAD-2580: what chat's vote needs from the game (PadChat.cs) ----
+    // the game's own scoring call: its multiplier is held at 1, it pays ten times what it is given (twice that while its
+    // flippers are reversed)
+    public static void ChatPoints(long points) {
+        var g = Mode.machine.game;
+        float x = g.score_multiplier;
+        g.score_multiplier = 1f;
+        try { g.score_points(false, points / (Warden.flippers_reversed ? 20 : 10), "base", "bonus"); }
+        finally { g.score_multiplier = x; }
+    }
+
+    public static bool ChatExtraOk() { return HasPlayers() && Mode.machine.settings.tournament_mode.current_value == 0; }
+    public static bool ChatExtra() {
+        Mode.player().extra_ball++;
+        Callouts.extra_ball_callout();
+        return true;
+    }
+
+    // the game's own reversed flippers (it pays every score twice while they are)
+    public static bool ChatCross(bool on, bool playing) {
+        if (on) {
+            if (Warden.flipper_state != Warden.Flipper_States.ENABLED || Warden.flippers_reversed) return false;
+            Warden.reverse_flippers();
+            return true;
+        }
+        if (Warden.flippers_reversed && Warden.flipper_state == Warden.Flipper_States.ENABLED) {
+            if (playing) Warden.enable_flippers(); else Warden.disable_flippers();
+        }
+        return true;
+    }
+
+    public static void ChatLights() { ChatLamps.Arm(); }
+    public static bool ChatLightsOk() { return ChatLamps.Armed; }
+    public static MethodInfo ChatSend() { return QuietSend(); }
+    public static void ChatPass(byte[] cmd) { Warden.warden_send(cmd); }
+    public static byte[] ChatBlack(byte lamp, bool over) { return new byte[] { 62, (byte)(over ? 173 : 171), lamp, 0, 0, 0 }; }
+    public static bool ChatDark(bool on) { return ChatLamps.Dark(on); }
 }
 }

@@ -409,6 +409,7 @@ public class PadRuntime {
             Dir = Path.Combine(Path.GetDirectoryName(typeof(Loader).Assembly.Location) ?? ".", "modes");
         PadButtons.Load(Dir);      // PAD-2373: the remote buttons, modes or none
         Feed.Make(Dir);            // PAD-2101: the score feed, modes or none
+        PadChat.Make();                  // PAD-2580: chat's vote, asked at the same address
         PadRoom.Make(Dir);         // PAD-2529: the room lights, with a feed or without
         Boards.Make(Dir);          // PAD-2293: the mode boards, with a feed or without
         Photos.Make();             // PAD-2466: the champions' photos, with a feed
@@ -1359,6 +1360,7 @@ public class PadRuntime {
     }
 
     internal bool Playing() { return ballLive && Glue.HasPlayers(); }
+    internal bool Tilted { get { return tTilted; } }      // PAD-2580
 
     public void OnSwitch(int sw) {
         if (!Playing()) return;
@@ -1545,6 +1547,7 @@ public class PadRuntime {
         if (Feed.On != null) Feed.On.Poll();           // PAD-2101: the scores, for the score feed
         if (PadRoom.On != null) try { PadRoom.Tick(); } catch (Exception e) { Loader.Log("room lights: " + e); PadRoom.On = null; }   // PAD-2529
         if (PlayerNames.On != null) try { PlayerNames.On.Tick(); } catch (Exception e) { Loader.Log("names: " + e); }   // PAD-2467
+        if (PadChat.On != null) try { PadChat.On.Tick(this); } catch (Exception e) { Loader.Log("chat: " + e); }   // PAD-2580
         if (Boards.On != null) Boards.On.Read();       // PAD-2293
         if (Photos.On != null) try { Photos.On.Tick(); } catch (Exception e) { Loader.Log("photos: " + e); Photos.On = null; }   // PAD-2466
         if (placeEarly.Count > 0 && now - placeEarlyAt > 2f) PlaceEarly(false);    // PAD-2042
@@ -3501,16 +3504,20 @@ public class Panel {
     static void Style(TMPro.TextMeshProUGUI t, string font, string rgba) {
         var f = Port.Font(font);
         if (f != null && t.font != f) t.font = f;
-        if (f == null && t.fontSharedMaterial != null) {          // the game tints its own (Evil Dead's is black, on our black page)
-            if (face == null) {
-                face = new Material(t.fontSharedMaterial);
-                if (face.HasProperty("_FaceColor")) face.SetColor("_FaceColor", Color.white);
-                if (face.HasProperty("_FaceTex")) face.SetTexture("_FaceTex", null);
-                if (face.HasProperty("_OutlineWidth")) face.SetFloat("_OutlineWidth", 0f);
-            }
-            t.fontSharedMaterial = face;
-        }
+        if (f == null) Plain(t);
         t.color = Colour(rgba);
+    }
+
+    // the game tints its own font (Evil Dead's is black, on our black page)
+    internal static void Plain(TMPro.TextMeshProUGUI t) {
+        if (t.fontSharedMaterial == null) return;
+        if (face == null) {
+            face = new Material(t.fontSharedMaterial);
+            if (face.HasProperty("_FaceColor")) face.SetColor("_FaceColor", Color.white);
+            if (face.HasProperty("_FaceTex")) face.SetTexture("_FaceTex", null);
+            if (face.HasProperty("_OutlineWidth")) face.SetFloat("_OutlineWidth", 0f);
+        }
+        t.fontSharedMaterial = face;
     }
 
     public static Color Colour(string hex) {
@@ -4046,6 +4053,9 @@ public class Feed {
     public string Title { get { return title; } }
     public int TcpPort { get { return tcpPort; } }
     public int Games { get { return games; } }
+    public bool IsLive { get { return live; } }               // PAD-2580: chat's vote
+    public bool InGame { get { return inGame; } }
+    public static Action<byte[]> Answers;                     // PAD-2580: gets each live event's answer, on this thread
     string challenge;
     long scoreAt = -ScoreGapMs, holdUntil;
     // PAD-2137: online co-op (scorefeed.cfg's online / team / machine / key lines) and this game's online counts
@@ -4150,6 +4160,16 @@ public class Feed {
             if (v > scores[pl]) { scores[pl] = v; return true; }
         } catch (Exception) { }
         return false;
+    }
+
+    // PAD-2580: chat took points: the score is lower on purpose (Read keeps the highest it saw)
+    public void Lowered() {
+        try {
+            int pl = Glue.Player();
+            if (!inGame || !Glue.HasPlayers() || pl < 0 || pl > 3) return;
+            scores[pl] = Glue.PlayerScore();
+            if (live) Live("score");
+        } catch (Exception) { }
     }
 
     // ------------------------------------------------------------------ what it posts
@@ -4318,9 +4338,12 @@ public class Feed {
                 var nm = PlayerNames.On;                       // PAD-2467
                 if (Ms() < holdUntil) { if (nm != null) nm.Answered(it[1], 0, null); continue; }
                 byte[] answer;
-                int code = Ask(host, tcpPort, path, it[2], LiveWaitMs, nm != null ? "X-PAD-Names: 1\r\n" : "", nm != null ? 1500 : 0,
-                               out answer, out why);
+                var chat = Answers;                            // PAD-2580
+                int code = Ask(host, tcpPort, path, it[2], LiveWaitMs,
+                               (nm != null ? "X-PAD-Names: 1\r\n" : "") + (chat != null ? "X-PAD-Chat: 1\r\n" : ""),
+                               nm != null || chat != null ? 1500 : 0, out answer, out why);
                 if (nm != null) nm.Answered(it[1], code, answer);
+                if (chat != null && code == 200) chat(answer);
                 if (code < 200 || code >= 300) {
                     holdUntil = Ms() + LiveHoldMs;
                     Loader.Log("score feed: a live event not taken - " + why + " (the next ones wait 5 s)");

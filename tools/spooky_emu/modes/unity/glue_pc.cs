@@ -872,5 +872,94 @@ public static class Glue {
 
     public static List<string> ScoreTags() { return new List<string>(); }
     public static List<string> ModeTags() { return new List<string>(); }
+    // ---- PAD-2580: what chat's vote needs from the game (PadChat.cs) ----
+    static readonly string[] ChatButtons = { "leftFlipper", "rightFlipper", "leftUpperFlipper", "rightUpperFlipper" };
+    public static void ChatLights() { ChatLamps.Arm(); }
+    public static bool ChatLightsOk() { return ChatLamps.Armed; }
+#if TCM
+    // its playfield multiplier is held at 1 for the call; the score's own number is an int
+    public static void ChatPoints(long points) {
+        var x = G.playfieldMultiplier;
+        G.playfieldMultiplier = 1;
+        try {
+            while (points != 0) {
+                int n = (int)Math.Max(-2000000000L, Math.Min(2000000000L, points));
+                G.addScore(n, 0.0, true);
+                points -= n;
+            }
+        } finally { G.playfieldMultiplier = x; }
+    }
+
+    public static bool ChatExtraOk() { return G.extra_balls_enabled && G.machinemode != null && Up() != null; }
+    public static bool ChatExtra() {
+        var p = Up();
+        int was = p.extra_balls;
+        p.extra_ball_lit++;                                      // getExtraBall takes a lit one
+        G.machinemode.getExtraBall(true);
+        return p.extra_balls > was;
+    }
+
+    // the left buttons work the right side's flippers and the other way round
+    public static bool ChatCross(bool on, bool playing) {
+        string io = pinAPI.getIOSystemName();
+        if (io != "warden" && io != "pinotaur") return false;
+        if (!on && io == "warden") { G.flippermode.disable_flippers(); if (playing) G.flippermode.enable_flippers(); return true; }
+        string[] high = { "leftflipperhigh", "rightflipperhigh", "upperflipper_left", "upperflipper_right" },
+                 low = { "leftflipperlow", "rightflipperlow", "upperflipper_left_low", "upperflipper_right_low" },
+                 eos = { "left_eos", "right_eos", "upper_left_eos", "upper_right_eos" };
+        if (io == "warden") Warden.disable_flippers(); else Pinotar.flipper_enable(0);
+        for (int i = 0; i < 4; i++) {
+            byte b = SwitchConfig.getSwitchNumber(ChatButtons[on ? i ^ 1 : i]), h = coilControl.getNumber(high[i]);
+            if (io == "warden") Warden.configure_flipper(b, h, coilControl.getNumber(low[i]), SwitchConfig.getSwitchNumber(eos[i]));
+            else Pinotar.attachFlipperButton(b, h);
+        }
+        if (io == "pinotaur" && playing) Pinotar.flipper_enable(1);
+        return true;
+    }
+
+    // the lamps are on the board pinAPI.RGBsystem names: 10 the Pinotaur, 20 the Warden
+    static bool LampsOnPinotaur() { return pinAPI.RGBsystem == 10; }
+    public static MethodInfo ChatSend() {
+        return LampsOnPinotaur() ? typeof(Pinotar).GetMethod("pinotar_send", new[] { typeof(byte[]) }) : QuietSend();
+    }
+    public static void ChatPass(byte[] cmd) { if (LampsOnPinotaur()) Pinotar.pinotar_send(cmd); else Warden.warden_send(cmd); }
+    public static byte[] ChatBlack(byte lamp, bool over) { return new byte[] { 62, (byte)(over ? 199 : 198), lamp, 1, 0, 0, 0 }; }
+    public static bool ChatDark(bool on) { return ChatLamps.Dark(on); }
+#else
+    public static void ChatPoints(long points) { G.Score(points, true); }
+
+    // with EXTRA BALLS set to OFF the game pays points for one
+    public static bool ChatExtraOk() {
+        return G.extraballmode != null && G.machine_standard != null && G.machine_standard.extra_balls != null
+               && Convert.ToString(G.machine_standard.extra_balls.value) != "OFF";
+    }
+    public static bool ChatExtra() {
+        int was = G.extraballmode.extraballs;
+        G.collect_extraball(true);
+        return G.extraballmode.extraballs > was;
+    }
+
+    // the board holds which button works which flipper: left lower, right lower, left upper, right upper
+    static readonly byte[] ChatBtn = { 81, 80, 83, 82 }, ChatCoil = { 19, 14, 0, 2 };
+    public static bool ChatCross(bool on, bool playing) {
+        Pinotar.flipper_enable(0);
+        for (int i = 0; i < 4; i++) {
+            byte coil = ChatCoil[on ? i ^ 1 : i];
+            if (coil == 2 && G.flippermode != null && !G.flippermode.upper_right_enabled) coil = 255;      // the game has it off
+            Pinotar.attachFlipperButton(ChatBtn[i], coil);
+        }
+        if (playing) Pinotar.flipper_enable(1);
+        return true;
+    }
+
+    public static MethodInfo ChatSend() { return QuietSend(); }
+    public static void ChatPass(byte[] cmd) { Pinotar.pinotar_send(cmd); }
+    public static byte[] ChatBlack(byte lamp, bool over) { return null; }       // the Warden board's
+    public static bool ChatDark(bool on) {
+        if (!ChatLamps.Dark(on)) return false;
+        if (!on) G.update_lamps();
+        return true;
+    }
+#endif
 }
 }

@@ -433,5 +433,40 @@ public static class Glue {
 
     public static List<string> ScoreTags() { return new List<string>(); }
     public static List<string> ModeTags() { return new List<string>(); }
+    // ---- PAD-2580: what chat's vote needs from the game (PadChat.cs) ----
+    public static void ChatPoints(long points) { hook.ScorePoints(points, null, 0); }
+
+    public static bool ChatExtraOk() { var p = Up(); return p != null && p.total_extra_balls_awarded < Settings.max_extra_balls; }
+    public static bool ChatExtra() {
+        var p = Up();
+        int was = p.extra_balls;
+        p.AwardExtraBall();
+        return p.extra_balls > was;
+    }
+
+    // each flipper on the other side's button; the one with a button of its own keeps it
+    public static bool ChatCross(bool on, bool playing) {
+        if (!on) { if (playing) Warden.enable_flippers(); return true; }
+        if (!Warden.flippers_are_enabled || Flippers.flippers.Count < 2) return false;
+        Warden.disable_flippers();
+        foreach (var f in Flippers.flippers)
+            f.Configure(f.button == global::Switches.LeftFlipperButton ? global::Switches.RightFlipperButton
+                        : f.button == global::Switches.RightFlipperButton ? global::Switches.LeftFlipperButton : null);
+        Warden.flippers_are_enabled = true;
+        return true;
+    }
+
+    // a black layer of ours over every one of the game's own
+    const float ChatLayer = 9003f;
+    public static void ChatLights() { }
+    public static bool ChatLightsOk() { return Lights.serialLEDs != null && Lights.serialLEDs.Count > 0; }
+    public static MethodInfo ChatSend() { return QuietSend(); }
+    public static void ChatPass(byte[] cmd) { Warden.warden_send(cmd); }
+    public static byte[] ChatBlack(byte lamp, bool over) { return null; }       // the layer does it
+    public static bool ChatDark(bool on) {
+        if (!ChatLightsOk()) return false;
+        foreach (var l in Lights.serialLEDs) if (l != null) { if (on) l.SetColor(Color.black, ChatLayer, 1f); else l.Off(ChatLayer); }
+        return true;
+    }
 }
 }

@@ -427,8 +427,8 @@ logs why and shows no page, and its modes' `jm_setting` gives each row's default
 ## Handicap and difficulty (PAD-2130)
 
 The same idea as Stern's per-player handicap and GAME DIFFICULTY (plugins/stern/handicap.py),
-for our custom modes. They never change the game's own rules: only how long our modes run
-and how many shots they take.
+for our custom modes: how long our modes run and how many shots they take. Of the game's own rules
+only the ball save can change, and only with `handicap_ball_save` (PAD-2496).
 
 Turn them on in title.cfg:
 
@@ -471,6 +471,22 @@ Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% 
 Spooky, Pinball Brothers, Stern Spike 1, Chicago Gaming and Pedretti games have no operator menu for us
 to add rows to. They get a page of their own for the same rows (docs/plans/pad2130_handicap.md).
 
+The levels can be the owner's own (PAD-2496). Six numbers each, for -3 -2 -1 +1 +2 +3:
+
+```
+handicap_levels = 60 75 90 115 130 150     # each level's time share, 25 to 175 %
+handicap_ball_save = -6 -4 -2 2 4 8        # seconds on the game's own ball save, -30 to 60
+```
+
+- With no `handicap_levels` the table above holds. The count share is still 200% less the time share.
+- `handicap_ball_save` changes the game's own ball save once a ball, when it is first seen running:
+  the time left plus the level's seconds, never below 0. When none has run 2 s into the ball and the
+  level adds seconds, one that long starts. With no line the game's own ball save is left alone.
+- It is not on Stern Spike 1, Chicago Gaming and Pedretti: our code there cannot read the ball save.
+- The games' own mode timers and shot counts stay as they are on every one of these makers. They sit in
+  each game's own code, with nothing of theirs to call that changes them.
+- A pinHeck game and Alice in Wonderland have no settings page, so the levels are fixed at the build.
+
 ## Co-op and teams (PAD-2137)
 
 Stern's co-op play for our custom modes: the players of one 2 to 4 player game play as one team, or as
@@ -503,6 +519,57 @@ The log says it: `co-op: game start - Co-op: the players are one team`, `co-op: 
 `co-op: records saved ...`.
 
 Where it runs: JJP, Spooky's Unity, Godot, P-ROC and pinHeck titles, and Pinball Brothers.
+
+### Awards (PAD-2496)
+
+After the co-op or teams result, a card an award says who did best, 3.5 s each: the award's words, who
+(`PLAYER 2`, `PLAYERS 1+3`, `ALL PLAYERS`) and the count, with the character's name when one player won it.
+
+```
+awards = on                                        # points, modes_won, modes_started, longest_ball
+awards = points, modes_won: MODE MASTER            # these two, the second in your own words (27 characters)
+```
+
+| key | words | counts |
+|---|---|---|
+| `points` | MOST POINTS | the player's final score |
+| `mode_points` | MOST CUSTOM MODE POINTS | points from our modes |
+| `modes_won` | MOST MODES WON | our modes finished |
+| `modes_started` | MOST MODES STARTED | our modes started |
+| `longest_ball` | LONGEST BALL (SEC) | seconds, the longest of their balls |
+
+An award nobody scored in is left out, and a new game clears the cards still to come.
+
+### Characters (PAD-2496)
+
+```
+characters = on                                    # the four below
+character1 = THE CLOCK | more_time | Modes last longer
+character2 = THE ACE | fewer_shots | Modes need fewer shots
+character3 = THE STAR | double_points | Modes score double
+character4 = THE GUARD | ball_save | Longer ball save
+```
+
+`character1` to `character8` are a name (16 characters), an ability and a line (22 characters). At a player's
+first ball of a co-op or teams game the list opens (the one a mode's own menu uses): the flippers step, the
+pick button takes one. After 20 s, or when the ball is launched, the one shown is taken. One a teammate has is
+skipped. The pick holds for the whole game. The build writes `character_buttons` from the title's port.
+
+| ability | what it does while its player is up |
+|---|---|
+| `none` | only a name |
+| `more_time` | our modes last 125% |
+| `fewer_shots` | our modes take 75% of the shots |
+| `double_points` | our modes score double |
+| `mode_save` | at least 10 s of ball save as one of our modes starts |
+| `ball_save` | 10 s more on the game's own ball save |
+
+`use_handicap = no` keeps a mode's time and shots as written for a character too. Stern's own characters use
+Godzilla's rules for most of their powers, so these are abilities every runtime can give.
+
+Neither is there in a one-player, practice or competition game. Both need `coop`. Where they run: every runtime
+with co-op but Stern Spike 1, Chicago Gaming and Pedretti, whose games keep the screen once a game is over and
+give our code no list to pick from. Alice in Wonderland has the awards and no characters (it has no list either).
 
 ## Saved progress (PAD-2133)
 

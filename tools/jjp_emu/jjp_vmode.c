@@ -871,7 +871,7 @@ static void vm_go(vmode_t *v)
     vmp.flippers_off = fl_set(FL_VIDEO, 1, "a video mode");
     vm_edges(1);
     if (vm_search_pause) vm_search_pause();
-    if (v->pay_start > 0) { mode_score(m, v->pay_start); m->total += v->pay_start; }
+    if (v->pay_start > 0) m->total += mode_score(m, v->pay_start);
     m->music = v->quiet_se;                   /* quiet until the engine's first music cue: a bed begins from quiet */
     if (update_music_fn) music_reconsider("a video mode began");
     lg("vm %s: begins - %s, seed %ld level %ld, %d phase(s), %d picture file(s); ball %s; flippers %s; third button %s; %s",
@@ -1205,7 +1205,7 @@ static void vm_tick(pm_t *m)
         const char *word = vme.outcome == 1 ? "won" : "lost";
         long long pts = (long long)vme.score * v->pay_scale;
         if (pts < v->pay_floor) pts = v->pay_floor;
-        if (pts > 0) { mode_score(m, pts); m->total += pts; }
+        if (pts > 0) { pts = mode_score(m, pts); m->total += pts; }
         vmp.paid = pts;
         lg("vm %s: pays %lld (%d x %lld%s)", v->slug, pts, (int)vme.score, v->pay_scale,
            pts == v->pay_floor && (long long)vme.score * v->pay_scale < v->pay_floor ? ", its floor" : "");

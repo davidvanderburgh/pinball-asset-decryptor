@@ -78,8 +78,8 @@ static int pg_key(int row) { for (int k = 0; k < PG_KEYS; k++) if (pg_on(k) && !
 /* mkjjpmodes.level_scale: seconds, or a count of shots, at a handicap level and a difficulty */
 static unsigned pg_scale(unsigned n, int hcap, int diff, int count, unsigned cap)
 {
-    static const unsigned char H[7] = {70, 80, 90, 100, 110, 120, 130}, D[5] = {125, 110, 100, 90, 75};
-    unsigned h = H[hcap + 3], d = D[diff], r;
+    static const unsigned char D[5] = {125, 110, 100, 90, 75};
+    unsigned h = PG_PAGE.share[hcap + 3], d = D[diff], r;
     if (!n) return 0;
     if (count) { h = 200 - h; d = 200 - d; }
     r = (unsigned)(((unsigned long long)n * h * d + 5000u) / 10000u);

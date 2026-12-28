@@ -206,6 +206,18 @@ public static class Glue {
 
     public static void BallSaveOff(int secs) { if (G.ballsavemode.standardSaveActive) G.ballsavemode.disable_saves(); }
 
+    // PAD-2496: the seconds left of the game's own ball save (0: none runs), and that time set (0 ends it)
+    static readonly System.Reflection.FieldInfo saveFrames = typeof(ballsaveMode).GetField("saveFrameCounter",
+        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+    public static double BallSaveLeft() {        // it counts 50 a second, its hidden grace on top
+        var b = G.ballsavemode;
+        return b == null || !b.standardSaveActive ? 0.0 : Math.Max(0.0, ((int)saveFrames.GetValue(b) - (int)G.lightGapGrace * 50) / 50.0);
+    }
+    public static void BallSaveSet(double secs) {
+        if (secs > 0) G.ballsavemode.start_standard_save(secs);
+        else if (G.ballsavemode.standardSaveActive) G.ballsavemode.disable_saves();
+    }
+
     // ---- balls and game modes (PAD-1424 start rules)
     static global::Player Up() {
         if (!HasPlayers()) return null;

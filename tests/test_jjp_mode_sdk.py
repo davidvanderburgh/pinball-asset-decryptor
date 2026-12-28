@@ -203,6 +203,8 @@ def test_every_key_the_runtime_reads_is_a_key_the_checker_knows():
     src = open(os.path.join(RIG, "jjpmodes.c"), encoding="utf-8").read()
     body = src[src.index("static void apply_kv("):src.index("static int load_file(")]
     runtime = set(re.findall(r'!strcmp\(k, "([a-z_]+)"\)', body))
+    if '!strncmp(k, "character", 9)' in body:            # PAD-2496: characters, and a row for each one
+        runtime |= {k for k in mm.TITLE_KEYS if k.startswith("character")}
     assert runtime == set(mm.KEYS) | set(mm.TITLE_KEYS)
 
 

@@ -768,6 +768,17 @@ on the game's own playfield picture, which was taken before the rings were
 fitted. **Ring map** in the toolbar hides or shows it. Which ring shows a
 given picture is decided by the game.
 
+### Handicap levels
+
+**Levels**, on the Play options tab's Handicap card, sets what each level from
+-3 to +3 does. It is there for Jersey Jack, Spooky, Pinball Brothers, Barrels of
+Fun, American Pinball and Dutch Pinball games.
+
+- One row is the time custom modes last.
+- The other adds seconds to the game's own ball save, or takes them off. Stern
+  Spike 1, Chicago Gaming and Pedretti games do not have it.
+- **Defaults** puts the app's own numbers back.
+
 ### Captions (Stern Spike 2 and 3)
 
 **Captions**, on the Play options tab, puts each callout's words on the game's

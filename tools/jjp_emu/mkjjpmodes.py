@@ -502,7 +502,10 @@ TITLE_KEYS = collections.OrderedDict([
     # PAD-2130: a handicap row per player, a difficulty row for every player (MODES.md "Handicap and difficulty")
     ("handicap", "handicap"), ("difficulty", "difficulty"),
     # PAD-2137: a Co-op Play row: Off, Co-op, Teams (MODES.md "Co-op and teams")
+    ("handicap_levels", "handicap_levels"), ("handicap_ball_save", "handicap_ball_save"),      # PAD-2496
     ("coop", "coop"),
+    ("awards", "awards"), ("characters", "characters"),                                        # PAD-2496
+]+[("character%d" % n, "character") for n in range(1, 9)]+[
     # PAD-2131: a Prolonged Competition row: Off / On, Off again at power on (MODES.md "Prolonged Competition")
     ("competition", "competition"),
     # PAD-2132: a player picks one mode on the attract menu and plays only it (MODES.md "Practice mode")
@@ -762,12 +765,57 @@ def parse_difficulty(v):
     return "must be on, off or one of %s" % ", ".join(DIFFICULTY_KEYS), None
 
 
-def level_scale(n, handicap=0, difficulty=DIFFICULTY_MEDIUM, count=False):
+# PAD-2496: the shares are the owner's to set, and a level can change the game's own ball save too
+#: the time shares a level may have, percent
+HANDICAP_SHARE = (25, 175)
+#: the seconds a level may add to the game's own ball save (minus takes them off)
+HANDICAP_SAVE = (-30, 60)
+
+
+def _six(v, lo, hi, what):
+    got = [x for x in re.split(r"[\s,]+", (v or "").strip()) if x]
+    if len(got) != 6 or not all(re.match(r"^[-+]?\d+$", x) for x in got):
+        return "must be six %s, for -3 -2 -1 +1 +2 +3" % what, None
+    n = [int(x) for x in got]
+    if any(x < lo or x > hi for x in n):
+        return "each is %d to %d" % (lo, hi), None
+    return None, n
+
+
+def parse_handicap_levels(v):
+    """title.cfg `handicap_levels = <-3> <-2> <-1> <+1> <+2> <+3>`, each level's time share in percent ->
+    (problem or None, the seven shares, level 0 always 100); empty = HANDICAP_TIME."""
+    if not (v or "").strip():
+        return None, HANDICAP_TIME
+    bad, n = _six(v, *HANDICAP_SHARE, "percentages")
+    return (bad, None) if bad else (None, tuple(n[:3] + [100] + n[3:]))
+
+
+def parse_handicap_ball_save(v):
+    """title.cfg `handicap_ball_save = <-3> <-2> <-1> <+1> <+2> <+3>`, the seconds each level adds to the game's own
+    ball save at each ball -> (problem or None, seven numbers, level 0 always 0); empty = the game's own."""
+    if (v or "").strip().lower() in ("", "off", "no"):
+        return None, (0,) * 7
+    bad, n = _six(v, *HANDICAP_SAVE, "numbers of seconds")
+    return (bad, None) if bad else (None, tuple(n[:3] + [0] + n[3:]))
+
+
+def level_shares(title_cfg):
+    """The seven time shares *title_cfg* (a dict) plays with: HANDICAP_TIME for a line the runtimes refuse."""
+    return parse_handicap_levels(title_cfg.get("handicap_levels", ""))[1] or HANDICAP_TIME
+
+
+def level_saves(title_cfg):
+    """The seven ball save changes *title_cfg* plays with: none for a line the runtimes refuse."""
+    return parse_handicap_ball_save(title_cfg.get("handicap_ball_save", ""))[1] or (0,) * 7
+
+
+def level_scale(n, handicap=0, difficulty=DIFFICULTY_MEDIUM, count=False, shares=HANDICAP_TIME):
     """*n* (seconds, or a count of shots with *count*) at a handicap level and a difficulty, as every runtime
-    works it out: integer shares, rounded, never below 1; 0 stays 0."""
+    works it out: integer shares, rounded, never below 1; 0 stays 0. *shares*: :func:`level_shares`."""
     if n <= 0:
         return n
-    th = HANDICAP_TIME[handicap + 3]
+    th = shares[handicap + 3]
     td = DIFFICULTY_TIME[difficulty]
     if count:
         th, td = 200 - th, 200 - td
@@ -832,6 +880,111 @@ def coop_rows(title_cfg):
     d = COOP_NAMES[got[1]]
     return [{"key": COOP_ROW[0], "label": COOP_ROW[1], "values": list(COOP_NAMES), "default": d,
              "help": stock_help(COOP_ROW[2], d)}]
+
+
+# ---- PAD-2496: the awards at the end of a co-op or teams game, and the characters its players pick -----------------
+# The same words and sums on every runtime: MODES.md "Awards" and "Characters". Both need the Co-op Play row and a
+# game of 2 or more players, and neither is there in a competition or a practice game.
+#: an award: its key, its words, whether `awards = on` has it, what it counts
+AWARDS = (("points", "MOST POINTS", True, "points scored on their balls"),
+          ("mode_points", "MOST CUSTOM MODE POINTS", False, "points from custom modes"),
+          ("modes_won", "MOST MODES WON", True, "custom modes finished"),
+          ("modes_started", "MOST MODES STARTED", True, "custom modes started"),
+          ("longest_ball", "LONGEST BALL (SEC)", True, "their longest ball, in seconds"))
+AWARD_KEYS = tuple(a[0] for a in AWARDS)
+AWARD_WORDS = 27                               # plugins/stern/coop_play.py MAX_WORDS
+AWARD_SECONDS = 3.5                            # how long each award's card shows
+#: what a character does, always on our modes and the ball save: its key, its name, what it does
+ABILITIES = (("none", "No ability", "just a name"),
+             ("more_time", "More time", "custom modes last 25% longer"),
+             ("fewer_shots", "Fewer shots", "custom modes take 25% fewer shots"),
+             ("double_points", "Double points", "custom modes score double"),
+             ("mode_save", "Mode ball save", "10 s ball save as a custom mode starts"),
+             ("ball_save", "Longer ball save", "10 s more ball save on each ball"))
+ABILITY_KEYS = tuple(a[0] for a in ABILITIES)
+ABILITY_TIME, ABILITY_COUNT, ABILITY_POINTS, ABILITY_SAVE = 125, 75, 2, 10
+MAX_CHARACTERS, CHARACTER_NAME, CHARACTER_LINE = 8, 16, 22      # "PLAYER 2: " + the line is a list's 32
+CHARACTER_SECONDS = 20                         # the pick waits this long, then takes the one shown
+#: the characters `characters = on` has with no character lines of its own
+CHARACTERS = (("THE CLOCK", "more_time", "Modes last longer"), ("THE ACE", "fewer_shots", "Modes need fewer shots"),
+              ("THE STAR", "double_points", "Modes score double"), ("THE GUARD", "ball_save", "Longer ball save"))
+
+
+def _plain(s, bad):
+    return all(" " <= c <= "~" and c not in bad for c in s)
+
+
+def parse_onoff(v):
+    return parse_practice(v)
+
+
+def parse_awards(v):
+    """title.cfg `awards = on | off | <key>[: words], ...` -> (problem or None, [(key, words)]); [] is off."""
+    w = " ".join((v or "").split())
+    if w.lower() in ("", "off", "no"):
+        return None, []
+    if w.lower() in ("on", "yes"):
+        return None, [(k, n) for k, n, on, _c in AWARDS if on]
+    out = []
+    for part in w.split(","):
+        k, _c, words = part.partition(":")
+        k, words = k.strip().lower(), words.strip().upper()
+        if k not in AWARD_KEYS:
+            return "%s is not an award: %s" % (k or "an empty name", ", ".join(AWARD_KEYS)), None
+        if k in [a for a, _w in out]:
+            return "%s is there twice" % k, None
+        if len(words) > AWARD_WORDS:
+            return "%s: %d characters at most" % (words, AWARD_WORDS), None
+        if not _plain(words, "|#:"):
+            return "%s: plain letters, digits and signs only, with no # and no |" % words, None
+        out.append((k, words or dict((a[0], a[1]) for a in AWARDS)[k]))
+    return None, out
+
+
+def parse_character(v):
+    """title.cfg `characterN = <name> | <ability> | <line>` -> (problem or None, (name, ability, line)); None for an
+    empty one."""
+    if not (v or "").strip():
+        return None, None
+    got = [" ".join(x.split()) for x in v.split("|")]
+    if len(got) > 3:
+        return "is a name, an ability and a line, with a | between them", None
+    name, ability, line = (got + ["", ""])[:3]
+    ability = ability.lower() or "none"
+    if not name or len(name) > CHARACTER_NAME:
+        return "a character's name is 1 to %d characters" % CHARACTER_NAME, None
+    if ability not in ABILITY_KEYS:
+        return "%s is not an ability: %s" % (ability, ", ".join(ABILITY_KEYS)), None
+    if len(line) > CHARACTER_LINE:
+        return "a character's line is %d characters at most" % CHARACTER_LINE, None
+    if not _plain(name + line, "#"):
+        return "plain letters, digits and signs only, with no #", None
+    return None, (name.upper(), ability, line)
+
+
+def characters_of(title_cfg):
+    """[(name, ability, line)] the players of a co-op or teams game pick from; [] = off, or a title with no co-op."""
+    if not parse_onoff(title_cfg.get("characters", ""))[1] or not parse_coop(title_cfg.get("coop", ""))[1][0]:
+        return []
+    got = [parse_character(title_cfg.get("character%d" % n, ""))[1] for n in range(1, MAX_CHARACTERS + 1)]
+    return [c for c in got if c] or list(CHARACTERS)
+
+
+def awards_of(title_cfg):
+    """[(key, words)] of the awards a co-op or teams game ends with; [] = off, or a title with no co-op."""
+    bad, got = parse_coop(title_cfg.get("coop", ""))
+    return [] if bad or not got[0] else parse_awards(title_cfg.get("awards", ""))[1] or []
+
+
+def award_won(counts):
+    """(the words for who, the count) of an award from each player's *counts*, player 1 first; None when nobody has
+    any. As every runtime says it: PLAYER 2, PLAYERS 1+3, ALL PLAYERS."""
+    best = max(counts or [0])
+    if best <= 0:
+        return None
+    who = [i + 1 for i, n in enumerate(counts) if n == best]
+    return ("ALL PLAYERS" if len(who) == len(counts) else "PLAYER %d" % who[0] if len(who) == 1
+            else "PLAYERS " + "+".join(map(str, who))), best
 
 
 # ---- PAD-2132: practice mode (one mode played as a whole game) --------------------------------------------------
@@ -1332,6 +1485,16 @@ def check_value(kind, v, port=None):
         return None if ATTRACT_EVERY[0] <= n <= ATTRACT_EVERY[1] else "must be %d to %d seconds" % ATTRACT_EVERY[:2]
     if kind == "handicap":
         return parse_handicap(v)[0]
+    if kind == "handicap_levels":                 # PAD-2496
+        return parse_handicap_levels(v)[0]
+    if kind == "handicap_ball_save":
+        return parse_handicap_ball_save(v)[0]
+    if kind == "awards":
+        return parse_awards(v)[0]
+    if kind == "characters":
+        return parse_onoff(v)[0]
+    if kind == "character":
+        return parse_character(v)[0]
     if kind == "difficulty":
         return parse_difficulty(v)[0]
     if kind == "coop":

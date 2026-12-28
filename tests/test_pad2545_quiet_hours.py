@@ -144,7 +144,7 @@ def test_alice_is_offered_it_in_this_computers_time_zone():
 def test_the_alice_library_checks_the_clock():
     """The host has to ask by itself: the engine does not do it from pr_tick."""
     with open(_alice().HOST_C, encoding="utf-8") as f:
-        assert "    pr_tick();\n    pq_tick();\n" in f.read().replace("\r\n", "\n")
+        assert "    pr_tick();\n    if (aw_in_game) ac_save_tick();\n    pq_tick();\n" in f.read().replace("\r\n", "\n")
 
 
 def test_alices_start_script_takes_the_zone_and_gives_it_back():

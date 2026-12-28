@@ -52,9 +52,10 @@ the app.
 
 ## The agent panel: the chat inside the app
 
-Tick **Settings** (the gear) > **AI agents** > **Agent panel** to chat with
-your agent beside the tabs, so you don't have to switch windows. It is off by
-default.
+Press the robot button in the top bar to chat with your agent beside the
+tabs, so you don't have to switch windows. No agent starts until you pick one
+and write to it. Don't want it? **Hide the robot button** takes it away, and
+**Settings** (the gear) > **AI agents** > **Agent panel** brings it back.
 
 1. Pick your agent. The panel lists the ones it finds on this PC: Claude
    Code, Codex (ChatGPT), Gemini CLI, GitHub Copilot CLI, OpenCode, Goose,
@@ -71,10 +72,29 @@ while it is closed, and a dot on the button means it is waiting for an answer.
 The chat is still there the next time you open the app. **+** starts a new one.
 
 You need the agent's own program on this PC and an account with its maker,
-whose prices and terms apply. The app holds no keys and never sees your
-password: when the agent is not signed in, the panel shows the command to run
-in a terminal. What you write and what the agent looks up in the app goes to
-the agent's maker.
+whose prices and terms apply.
+
+### Your account and your passwords
+
+- **You sign in inside the agent's own program.** The app never asks for your
+  password or key, and doesn't look for the ones the agent has saved. When the
+  agent is not signed in, the panel shows the command to run in a terminal.
+- **It is your own copy that runs.** The panel shows the full path of the
+  program it starts.
+- **What the agent is told goes to its maker.** That is what you write and what
+  the agent looks up in the app.
+- **The app's tools hide what is private.** An agent sees "(hidden from
+  agents)" in place of the smart plug password, the Home Assistant token, the
+  phone page's link, the phone alerts' topic and the online co-op key. A saved
+  password is only ever sent to the address you saved it for.
+- **Chats stay on this PC.** The app keeps the last chat with each agent.
+  **Agent and privacy** (the gear in the panel) has buttons to open that folder
+  and to delete the chats. The agent's own program may keep its own history.
+
+An agent is a program running as you. If you allow it to read files on this
+PC, it can read what you can, so read its question before you press **Allow**.
+You can check all of this: the app's code is public, and the panel's part is in
+`core/agent_drivers.py` and `webui/tabs/agent_panel.py`.
 
 The agent uses the app without asking each time. For anything else on the PC
 (running a command, changing a file) it follows your own settings for that
@@ -89,8 +109,8 @@ Desktop.
 
 **Write with AI…** on the Expression lights tab has **Copy the request for
 the agent** once an agent is connected. Give it to the agent and it writes
-the show in the app itself. There is nothing to paste back. With the agent
-panel switched on, **Ask in the agent panel** sends the request there.
+the show in the app itself. There is nothing to paste back. Once you
+have picked an agent in the panel, **Ask in the agent panel** sends the request there.
 
 ## What the agent gets
 

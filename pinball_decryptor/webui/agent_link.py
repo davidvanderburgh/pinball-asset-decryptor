@@ -107,6 +107,8 @@ def write_link(ctx, port, version="", path=None):
             "version": version, "written": time.time()}
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
+        if os.name != "nt":
+            os.fchmod(f.fileno(), 0o600)        # the token is for this user's programs only
         json.dump(body, f)
     os.replace(tmp, path)
     return path

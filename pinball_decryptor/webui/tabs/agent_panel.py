@@ -18,7 +18,7 @@ import shutil
 import time
 
 from ...core import agent_drivers, config
-from .. import agent_link, agent_setup
+from .. import agent_link, agent_setup, compat, shellx_common
 from ..rpc import RpcError, rpc
 from .base import TabService
 
@@ -69,7 +69,7 @@ class AgentPanel(TabService):
         self._stop_timer = None
         self._resuming = False
         self._run = panel_dir("run-%d" % os.getpid())
-        on = bool(self._pref("agent_panel", bool))
+        on = self._pref("agent_panel", bool) is not False       # the button is there until it is hidden; nothing runs
         agent = self._pref("agent_panel_agent", str) or ""
         if agent not in agent_setup.PANEL_AGENTS:
             agent = ""
@@ -90,6 +90,15 @@ class AgentPanel(TabService):
         else:
             self._halt()
         self.show(on)
+
+    @rpc
+    def hide_button(self):
+        """Take the robot button off the top bar (the gear's AI agents > Agent panel brings it back)."""
+        self.set_enabled(False)
+        sx = self.window.service("shellx")
+        if sx is not None:
+            sx.publish_settings_items()
+        return True
 
     @rpc
     def show(self, on=True):
@@ -219,6 +228,33 @@ class AgentPanel(TabService):
         self._session, self._items, self._at = "", [], {}
         self.set(items=[], error="", signin=None, status="idle")
         self._save()
+        return True
+
+    @rpc
+    def open_chats(self):
+        """Open the folder the chats are kept in."""
+        os.makedirs(panel_dir(), exist_ok=True)
+        shellx_common.reveal(panel_dir())
+        return True
+
+    @rpc
+    def delete_chats(self):
+        """Delete every chat PAD has kept."""
+        if not compat.messagebox.askyesno(
+                "Delete kept chats", "Delete the chats PAD has kept on this PC?\n\nThe agent's own program may keep its "
+                "own history. This does not delete that."):
+            return False
+        self._halt()
+        try:
+            for name in os.listdir(panel_dir()):
+                if name.startswith("last-"):
+                    os.remove(panel_dir(name))
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            raise RpcError("The chats could not be deleted (%s)." % e)
+        self._load()
+        self.toast("The kept chats are deleted.")
         return True
 
     @rpc
@@ -471,6 +507,8 @@ class AgentPanel(TabService):
             return
         try:
             os.makedirs(panel_dir(), exist_ok=True)
+            if os.name != "nt":
+                os.chmod(panel_dir(), 0o700)            # the chats are this user's alone
             tmp = self._file() + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"session": self._session, "command": self.get("command") if self.get("agent") == "other"

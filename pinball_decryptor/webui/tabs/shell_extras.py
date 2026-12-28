@@ -96,7 +96,8 @@ GITHUB_URL = "https://github.com/davidvanderburgh/pinball-asset-decryptor"
 #: ⚙ → Let AI agents control PAD (PAD-844)
 AGENT_PANEL_TIP = (
     "Adds a chat with your own AI agent (Claude Code, Codex, Gemini CLI and "
-    "others) to the right of the tabs. Off by default.")
+    "others) to the right of the tabs, and its robot button to the top bar. "
+    "On by default. No agent starts until you pick one and write to it.")
 AGENT_ACCESS_TIP = (
     "Lets an AI agent on this PC (one that supports MCP servers, such as "
     "Claude or Cursor) use PAD for you while PAD is open: find and change "

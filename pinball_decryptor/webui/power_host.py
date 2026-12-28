@@ -169,16 +169,28 @@ class PowerHost:
                 "token": "", "has_token": bool(self.store.ha["token"]), "rules": [dict(r) for r in one.get("rules") or []],
                 "awake": self.store.awake}
 
+    @staticmethod
+    def _same_place(now, saved, kind):
+        """A saved password or token goes to the address it was saved for, never to another one (PAD-2632: an agent can
+        make these calls too)."""
+        if machine_power.base(now, kind) != machine_power.base(saved, kind):
+            raise machine_power.PowerError("The address changed. Type the %s again." % ("token" if kind == "ha" else "password"))
+
     def _typed(self, form):
         """The plug as the dialog has it, with what is saved where a password was left alone."""
         saved = (self.store.machines.get(form.get("key")) or {}).get("plug") or {}
         kind = form.get("kind")
         if kind == "ha":
-            return {"kind": kind, "entity": form.get("entity") or "", "address": form.get("ha_address") or "",
-                    "token": (form.get("token") or "").strip() or self.store.ha["token"]}
+            token = (form.get("token") or "").strip()
+            if not token and self.store.ha["token"]:
+                self._same_place(form.get("ha_address"), self.store.ha["address"], kind)
+                token = self.store.ha["token"]
+            return {"kind": kind, "entity": form.get("entity") or "", "address": form.get("ha_address") or "", "token": token}
         password = form.get("password") or ""
         if not password and form.get("has_password") and saved.get("kind") == kind:
             password = saved.get("password") or ""
+            if password:
+                self._same_place(form.get("address"), saved.get("address"), kind)
         return {"kind": kind, "address": form.get("address") or "", "password": password, "outlet": form.get("outlet") or 1}
 
     def switches(self, form):
@@ -191,7 +203,7 @@ class PowerHost:
         """Read the plug as typed. Nothing is switched."""
         try:
             on = self.plugs.read(self._typed(form))
-        except machine_power.PowerError as e:
+        except (machine_power.PowerError, ValueError) as e:
             return {"ok": False, "text": str(e)}
         if on is None:
             return {"ok": False, "text": "Home Assistant knows this switch, but can't reach it right now."}

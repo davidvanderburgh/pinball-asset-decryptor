@@ -381,8 +381,10 @@ def panel_signin(key):
 def panel_agents():
     """The agents for the panel's list, the ones on this PC first."""
     path = _panel_path()
-    out = [{"key": k, "label": a["label"], "url": a["url"], "command": a["signin"],
-            "found": bool(a["program"] and shutil.which(a["program"], path=path))}
-           for k, a in PANEL_AGENTS.items()]
+    out = []
+    for k, a in PANEL_AGENTS.items():
+        exe = shutil.which(a["program"], path=path) if a["program"] else None
+        out.append({"key": k, "label": a["label"], "url": a["url"], "command": a["signin"], "found": bool(exe),
+                    "path": exe or ""})
     out.sort(key=lambda x: (x["key"] == "other", not x["found"]))
     return out

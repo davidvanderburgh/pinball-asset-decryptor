@@ -64,3 +64,7 @@ html.ap-over .toasts { right: 18px; bottom: 90px; }
 .ap-other { gap: 5px; }
 .ap-cmd { gap: 6px; margin: 4px 0; }
 .ap-again { margin-top: 8px; }
+.ap-safe { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.ap-safe .h3 { display: flex; align-items: center; gap: 6px; margin: 0; }
+.ap-safe ul { margin: 8px 0; padding-left: 18px; display: grid; gap: 5px; }
+.ap-safe code { overflow-wrap: anywhere; }

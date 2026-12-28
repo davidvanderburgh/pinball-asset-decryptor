@@ -221,24 +221,37 @@ def panel(request, tmp_path, monkeypatch, fake):
     monkeypatch.setattr(agent_setup, "panel_command", lambda key, command="": (request.param, [sys.executable, str(fake.path)]))
     monkeypatch.setattr(agent_link, "link_path", lambda: str(tmp_path / "agent.json"))
     with web_app(tmp_path) as w:
-        w.call("ui.settings_action", "toggle_agent_panel")
+        w.call("agentpanel.show", True)
         w.call("agentpanel.choose", "claude_code")
         p = Panel(w)
         p.kind = request.param
         yield p
 
 
-def test_off_until_switched_on_and_kept(tmp_path):
+def test_the_button_is_there_and_nothing_runs_until_asked(tmp_path):
     with web_app(tmp_path) as w:
         s = w.state("agentpanel")
-        assert not s["enabled"] and not s["open"]
-        w.call("ui.settings_action", "toggle_agent_panel")
-        assert w.state("agentpanel")["enabled"] and w.state("agentpanel")["open"]
+        assert s["enabled"] and not s["open"] and not s["agent"]
+        w.call("agentpanel.show", True)
+        assert w.state("agentpanel")["open"]
         assert w.window.service("shellx").agent_access_var.get() is False       # looking at the panel lets nobody in
-        kept = json.loads((tmp_path / "cfg" / "settings.json").read_text(encoding="utf-8"))
-        assert kept["agent_panel"] is True
+        assert w.window.service("agentpanel")._driver is None
+        assert not (tmp_path / "cfg" / "agent-panel").exists()
+
+
+def test_the_button_can_be_hidden_and_brought_back(tmp_path):
+    def ticked(w):
+        text = json.dumps(w.state("shell")["settings_items"])
+        i = text.index('"toggle_agent_panel"')
+        return '"checked": true' in text[i:i + 200]
+    settings = tmp_path / "cfg" / "settings.json"
+    with web_app(tmp_path) as w:
+        w.call("agentpanel.show", True)
+        w.call("agentpanel.hide_button")
+        assert not w.state("agentpanel")["enabled"] and not w.state("agentpanel")["open"] and not ticked(w)
+        assert json.loads(settings.read_text(encoding="utf-8"))["agent_panel"] is False
         w.call("ui.settings_action", "toggle_agent_panel")
-        assert not w.state("agentpanel")["enabled"] and not w.state("agentpanel")["open"]
+        assert w.state("agentpanel")["enabled"] and w.state("agentpanel")["open"] and ticked(w)
 
 
 def test_a_chat(panel, fake, monkeypatch):
@@ -396,8 +409,8 @@ def test_an_agent_cannot_reach_the_panels_own_calls(tmp_path):
     with web_app(tmp_path) as w:
         names = [c["name"] for c in agent_link.describe_calls(w.ctx.registry)]
         assert names and not any(n.startswith("agentpanel.") for n in names)
-        w.run(w.window.service("agentpanel").on_field, "enabled", True)
-        assert w.state("agentpanel")["enabled"] is False
+        w.run(w.window.service("agentpanel").on_field, "enabled", False)
+        assert w.state("agentpanel")["enabled"] is True
 
 
 @pytest.mark.parametrize("method", ["agentpanel.answer", " agentpanel.send"])
@@ -462,3 +475,66 @@ def test_a_typed_command(tmp_path):
     for bad in ("", '"open', "no-such-program-here --acp"):
         with pytest.raises(agent_setup.SetupError):
             agent_setup.split_command(bad)
+
+
+# -------------------------------------------------------------------------------- what is private stays private
+def _tool(server, name, **args):
+    got = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})
+    return got["result"]["content"][0]["text"], got["result"].get("isError")
+
+
+def test_an_agent_is_not_told_private_values(monkeypatch):
+    """The rows as the Network page has them, through the server an agent talks to."""
+    server = mcp.Server()
+    state = {"phone": {"on": True, "link": "http://10.0.0.2:8080/p#k=SECRETphone-1", "code": "SECRETqr", "address": "10.0.0.2"},
+             "alerts": {"on": True, "topic": "SECRETtopic", "code": "SECRETqr", "mine": "", "sent_kind": ""},
+             "online": {"campaign": "c", "team": "Red", "key": "SECRETjoin", "url": "https://x"},
+             "lights": [{"hook": "SECREThook", "entities": ["light.den"]}], "rows": [{"key": "idx0001", "code": "A1"}],
+             "log": "go to http://h/p#k=SECRETphone-1 or ntfy://ntfy.sh/SECRETtopic", "yaml": "webhook_id: SECRETid"}
+    monkeypatch.setattr(server.link, "call", lambda *a, **k: json.loads(json.dumps(state)))
+    text, bad = _tool(server, "pad_state", namespace="network")
+    assert not bad and "SECRET" not in text and mcp.HIDDEN in text
+    assert "10.0.0.2" in text and "idx0001" in text and "A1" in text and "light.den" in text
+    monkeypatch.setattr(server.link, "call", lambda *a, **k: pytest.fail("it was sent on"))
+    text, bad = _tool(server, "pad_call", method="network.online_set", args=[{"key": mcp.HIDDEN}])
+    assert bad and "hid a private value" in text
+
+
+def test_the_private_rows_are_named_as_the_app_publishes_them(tmp_path):
+    with web_app(tmp_path) as w:
+        net = w.window.service("network")
+        w.run(net.phone.publish)
+        shown = w.state("network")
+        assert {"link", "code"} <= set(shown["phone"])
+        assert {"topic", "code", "mine", "sent_kind"} <= set(shown["alerts"])
+
+
+def test_kept_chats_can_be_deleted(panel, monkeypatch):
+    from pinball_decryptor.webui import compat
+    panel.say("hello")
+    until(lambda: panel.s["status"] == "idle" and len(panel.s["items"]) > 1, "an answer")
+    folder = os.path.dirname(panel.w.window.service("agentpanel")._file())
+    kept = lambda: [n for n in os.listdir(folder) if n.startswith("last-")]  # noqa: E731
+    until(kept, "the kept chat")
+    monkeypatch.setattr(compat.messagebox, "askyesno", lambda *a, **k: False)
+    assert panel.w.call("agentpanel.delete_chats") is False and kept()
+    monkeypatch.setattr(compat.messagebox, "askyesno", lambda *a, **k: True)
+    assert panel.w.call("agentpanel.delete_chats") is True
+    assert not kept() and panel.s["items"] == [] and panel.s["agent"] == "claude_code"
+
+
+def test_pad_does_not_look_for_an_agents_keys():
+    root = os.path.dirname(mcp.__file__)
+    for folder, _dirs, names in os.walk(root):
+        for name in names:
+            if name.endswith(".py"):
+                with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+                assert not [k for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY") if k in text], name
+
+
+@pytest.mark.skipif(os.name == "nt", reason="file modes")
+def test_the_link_is_for_this_user_only(tmp_path):
+    from types import SimpleNamespace
+    path = agent_link.write_link(SimpleNamespace(token="t"), 1, path=str(tmp_path / "link.json"))
+    assert os.stat(path).st_mode & 0o077 == 0

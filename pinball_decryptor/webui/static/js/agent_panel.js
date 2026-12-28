@@ -161,6 +161,7 @@ function Pick({ a }) {
   useEffect(look, []);
   const on = pick || (found[0] || {}).key || "";
   const start = () => call("agentpanel.choose", on, cmd);
+  const prog = (found.find((x) => x.key === on) || {}).path;
   const choice = (x) => html`<label class=${cx("ap-choice", on === x.key && "on")} key=${x.key}>
     <input type="radio" name="ap-agent" checked=${on === x.key} onChange=${() => setPick(x.key)} /><span class=${x.key === "other" ? "" : "notr"}>${x.label}</span></label>`;
   return html`<div class="ap-pick">
@@ -172,11 +173,22 @@ function Pick({ a }) {
         <div class="field mono"><input id="ap-cmd" type="text" spellcheck="false" autocomplete="off" placeholder="myagent --acp" value=${cmd} onInput=${(e) => setCmd(e.target.value)} /></div></div>` : null}
       <div class="row wrap"><${Button} kind="primary" disabled=${!on || (on === "other" && !cmd.trim())} onClick=${start}>Start chatting<//>
         <${Button} kind="ghost" size="sm" disabled=${looking} onClick=${look}>Look again<//></div>
-      <p class="small muted">You use your own account with the agent, and its maker's prices and terms apply. PAD never sees your password or keys.
-        What you write, and what the agent looks up in PAD, goes to that maker.</p>
+      <section class="ap-safe small" aria-label="Your account stays yours">
+        <div class="h3"><${Icon} name="lock" /> <span>Your account stays yours</span></div>
+        <ul>
+          <li>You sign in inside the agent's own program. PAD never asks for your password or key.</li>
+          ${prog ? html`<li><span>PAD starts the copy that is already on this PC:</span> <code class="notr">${prog}</code></li>` : null}
+          <li>What you write, and what the agent looks up in PAD, goes to the agent's maker. Its prices and terms apply.</li>
+          <li>PAD's tools hide the passwords and private links you saved in PAD from the agent.</li>
+          <li>PAD keeps the last chat with each agent on this PC only.</li>
+        </ul>
+        <div class="row wrap"><${Button} size="sm" kind="ghost" onClick=${() => call("agentpanel.open_chats")}>Open the chat folder<//>
+          <${Button} size="sm" kind="ghost" onClick=${() => call("agentpanel.delete_chats")}>Delete kept chats…<//></div>
+      </section>
       <p class="small muted">Starting lets AI agents control PAD. The agent uses PAD without asking each time. For anything else on this PC it follows your own settings for that agent, and its questions show here.</p>
       ${rest.length ? html`<div class="h3">Others you can install</div>
         <ul class="ap-rest small">${rest.map((x) => html`<li key=${x.key}><a class="notr" href=${x.url} target="_blank" rel="noopener">${x.label}</a></li>`)}</ul>` : null}`}
+    <div><${Button} size="sm" kind="ghost" title="Takes the robot button off the top bar. The gear menu brings it back: AI agents, Agent panel." onClick=${() => call("agentpanel.hide_button")}>Hide the robot button<//></div>
   </div>`;
 }
 
@@ -265,7 +277,7 @@ export function AgentPanel({ onSize }) {
   return html`<${Split} /><aside class="ap" aria-label="Agent panel">
     <div class="ap-head"><${Icon} name="robot" /><b class=${who ? "notr" : ""}>${who || (a.agent ? "Another agent" : "Agent panel")}</b><span class="grow"></span>
       ${a.agent ? html`<${IconBtn} icon="plus" label="New chat" onClick=${() => call("agentpanel.new_chat")} disabled=${!(a.items || []).length} />
-        <${IconBtn} icon="gear" label="Use another agent" onClick=${() => call("agentpanel.leave")} />` : null}
+        <${IconBtn} icon="gear" label="Agent and privacy" onClick=${() => call("agentpanel.leave")} />` : null}
       <${IconBtn} icon="x" label="Close the agent panel" title="Closes the panel. The agent goes on with what it is doing." onClick=${() => call("agentpanel.show", false)} /></div>
     ${a.agent ? html`<${Chat} a=${a} access=${!!sx.agent_access} />` : html`<${Pick} a=${a} />`}
   </aside>`;
@@ -277,6 +289,6 @@ export function AgentBtn() {
   if (!a.enabled) return null;
   const asks = !a.open && (a.status === "signin" || (a.items || []).some((x) => x.k === "ask" && x.state === "open"));
   return html`<button type="button" class=${cx("btn ghost sm icon ap-btn", a.open && "on")} aria-pressed=${a.open ? "true" : "false"}
-    aria-label="Agent panel" ...${tip(asks ? "The agent is waiting for your answer." : "Opens or closes the chat with your AI agent.")}
+    aria-label="Agent panel" ...${tip(asks ? "The agent is waiting for your answer." : a.agent ? "Opens or closes the chat with your AI agent." : "Chat with your own AI agent inside PAD. Nothing starts until you pick one.")}
     onClick=${() => call("agentpanel.show", !a.open)}><${Icon} name="robot" />${asks ? html`<span class="ap-dot"></span>` : null}</button>`;
 }

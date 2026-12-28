@@ -22,6 +22,7 @@ and ``tools/call`` are needed.
 import itertools
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -86,6 +87,32 @@ that list, from 0. Make a show for a song first if there is none
 # ----------------------------------------------------------------------
 # reaching the app
 # ----------------------------------------------------------------------
+#: what an agent sees in place of a private value
+HIDDEN = "(hidden from agents)"
+_SECRET_TEXT = re.compile(r"(#k=|ntfy://[^/\s\"]+/|webhook_id:\s*\"?)[\w-]+")
+_SECRET_KEYS = {"password", "token"}
+#: names that are only private in one kind of row: the name -> others that row has
+_SECRET_WITH = {"topic": {"mine", "sent_kind"}, "code": {"sent_kind", "topic"}, "key": {"campaign", "team"},
+                "hook": {"entities"}}
+
+
+def without_secrets(value):
+    """*value* with the passwords, keys and private links in it hidden (PAD-2632): what an agent is told goes to its
+    maker. The QR code of a private link is one too."""
+    if isinstance(value, str):
+        return _SECRET_TEXT.sub(lambda m: m.group(1) + HIDDEN, value)
+    if isinstance(value, (list, tuple)):
+        return [without_secrets(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    phone = "#k=" in str(value.get("link") or "")
+    out = {}
+    for k, v in value.items():
+        secret = k in _SECRET_KEYS or (k == "code" and phone) or (k in _SECRET_WITH and _SECRET_WITH[k] <= set(value))
+        out[k] = HIDDEN if secret and v and isinstance(v, str) else without_secrets(v)
+    return out
+
+
 class AppNotReachable(Exception):
     """The app is not open, or agent access is off."""
 
@@ -346,6 +373,9 @@ class Server:
             if method.strip().startswith("agentpanel."):
                 raise CallFailed("The agent panel's own calls are for the "
                                  "person using PAD, not for an agent.")
+            if HIDDEN in json.dumps([a.get("args"), a.get("kwargs")], ensure_ascii=False):
+                raise CallFailed("PAD hid a private value from you, and it can't be sent back in its place. "
+                                 "Ask the person using PAD to do this step.")
             before = link.call("agent.modals", timeout=10) or []
             cid = self.pending.start(link, method, a.get("args") or [],
                                      a.get("kwargs") or {})
@@ -414,12 +444,12 @@ class Server:
             if name not in {t["name"] for t in TOOLS}:
                 return _err(mid, -32602, "Unknown tool: %s" % name)
             try:
-                result = self.tool(name, params.get("arguments") or {})
+                result = without_secrets(self.tool(name, params.get("arguments") or {}))
                 failed = isinstance(result, dict) and \
                     result.get("status") == "failed"
                 return _ok(mid, _content(result, failed))
             except (AppNotReachable, CallFailed) as e:
-                return _ok(mid, _content(str(e), True))
+                return _ok(mid, _content(without_secrets(str(e)), True))
             except Exception as e:                      # noqa: BLE001
                 return _ok(mid, _content("%s: %s" % (type(e).__name__, e),
                                          True))

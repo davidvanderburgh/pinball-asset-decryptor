@@ -190,8 +190,7 @@ class TwitchHost:
     def publish(self):
         view = self.rounds.view()
         game = view["game"] or next(reversed(self.kept["games"]), "")
-        can = self.rounds.can if view["game"] else self.kept["games"].get(game) or [
-            (do, name) for do, name in twitch_votes.EFFECTS.items()]
+        can = self.rounds.can if view["game"] else self.kept["games"].get(game) or twitch_votes.effects(self.net.mfr)
         ticks = self.kept["ticks"]
         offers = [dict(key=k, kind=do.split()[0], name=name, do=do, on=ticks.get(k, twitch_votes.on_at_first(do)))
                   for do, name in can for k in (twitch_votes.key_of(do, name),)]

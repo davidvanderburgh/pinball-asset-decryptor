@@ -629,6 +629,11 @@ CANT = [
     ("Direct card access", {"Spooky"},
      "Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update "
      "from a USB stick (PAD-2504)"),
+    ("Twitch chat votes", {"Pedretti"},
+     "their games have no Score feed, and that is what asks PAD for the vote (PAD-2580)"),
+    ("Twitch chat votes", {"Spike 1"},
+     "the machine has no network: its scores leave once, when the game ends, over a USB serial line that only sends, so "
+     "no vote can reach the game (PAD-2580)"),
     ("Machine health", {"Pedretti"},
      "PAD has no remote access to these machines, so nothing can follow a game on one"),
     ("Machine health", {"Spike 1"},

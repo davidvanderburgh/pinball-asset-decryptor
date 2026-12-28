@@ -986,12 +986,14 @@ card image with every change since the extract, from every session.
 - **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.
   Scores count up there, and each round's winner is shown big when the round is over.
   It has no key and can't change anything.
-- **Twitch chat** (Network tab, Stern Spike 2 and Spike 3) lets the viewers of your stream vote on what happens next in the game.
+- **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.
+  It works on every machine that sends its scores over the network. Stern Spike 1 and Pedretti machines can't take votes.
 - **Setting up Twitch chat:** type your channel's name and tick **Let chat vote**. No password is needed.
   Set the machine's score feed to this computer and to send during the game, then Write the card and keep PAD open while you play.
 - **What chat can pick:** your own modes, awards such as a ball save, and handicaps such as swapped flippers.
   Untick anything you don't want. The game's own modes and the extra ball are off by default.
+  PAD lists only what your game can do. A Chicago Gaming card needs at least one of your custom modes before chat can vote.
 - **When chat votes:** a vote opens by itself every 90 seconds, or when you press **Start a vote now**.
   You can change how long a vote stays open, the time between votes and the number of choices.
 - **Posting in your chat** is optional. Sign in to Twitch and PAD posts the choices and the winner in your chat.

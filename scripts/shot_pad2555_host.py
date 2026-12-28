@@ -48,9 +48,9 @@ class StandIn:
             time.sleep(0.2)
             if not self.host.on or self.there is None:
                 continue
-            doc = {"game": "godzilla_le-1.17", "player": 1, "ball": 1, "in_play": 1, "busy": 0}
+            doc = {"game": SPEC.get("game") or "godzilla_le-1.17", "player": 1, "ball": 1, "in_play": 1, "busy": 0}
             if want:
-                doc["can"] = CAN
+                doc["can"] = SPEC.get("can") or CAN
             if done:
                 doc["done"] = done
             out = self.host.asked("192.168.1.50", doc) or {}

@@ -37,9 +37,9 @@ def godzilla(tmp_path):
 
 @pytest.mark.parametrize("mfr,pages", [
     ("stern", ["feed", "lights", "wifi", "remote", "screen", "phone", "league", "twitch", "care"]),
-    ("jjp", ["lights", "remote", "screen", "phone", "league", "care"]), ("spooky", ["lights", "remote", "screen", "phone", "league", "care"]), ("bof", ["lights", "remote", "screen", "phone", "league", "care"]),
-    ("pb", ["lights", "remote", "screen", "phone", "league", "care"]), ("ap", ["lights", "remote", "screen", "phone", "league", "care"]), ("dp", ["lights", "remote", "screen", "phone", "league", "care"]),
-    ("cgc", ["lights", "remote", "screen", "phone", "league", "care"]), ("williams", [])])
+    ("jjp", ["lights", "remote", "screen", "phone", "league", "twitch", "care"]), ("spooky", ["lights", "remote", "screen", "phone", "league", "twitch", "care"]), ("bof", ["lights", "remote", "screen", "phone", "league", "twitch", "care"]),
+    ("pb", ["lights", "remote", "screen", "phone", "league", "twitch", "care"]), ("ap", ["lights", "remote", "screen", "phone", "league", "twitch", "care"]), ("dp", ["lights", "remote", "screen", "phone", "league", "twitch", "care"]),
+    ("cgc", ["lights", "remote", "screen", "phone", "league", "twitch", "care"]), ("williams", [])])
 def test_each_maker_lists_the_pages_it_has(tmp_path, mfr, pages):
     with web_app(tmp_path, mfr=mfr) as w:
         w.call("network.open_sub", "")

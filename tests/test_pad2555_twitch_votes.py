@@ -486,7 +486,7 @@ def host(tmp_path, monkeypatch):
 
     def make():
         page, said = {}, []
-        net = types.SimpleNamespace(ctx=types.SimpleNamespace(loop=Loop()), set=lambda **kw: page.update(kw),
+        net = types.SimpleNamespace(mfr=None, ctx=types.SimpleNamespace(loop=Loop()), set=lambda **kw: page.update(kw),
                                     log=lambda text, *a: said.append(text))
         phone = types.SimpleNamespace(trouble=lambda: "", on_or_off=lambda: None, shown=lambda: None)
         h = twitch_host.TwitchHost(net, phone)
@@ -621,13 +621,12 @@ def test_the_machine_asks_for_the_vote(served):
     assert post(s, "/chat", {"game": GAME}) == (200, {"id": 0, "state": "off"})
 
 
-def test_only_stern_spike_2_and_3_offer_it():
+def test_sterns_spike_2_and_3_offer_it():
     from types import SimpleNamespace
     from pinball_decryptor.core import registry
     registry.load_plugins()
     makers = {m.key: m for m in registry.all_manufacturers()}
     assert "stern" in makers and len(makers) > 5
-    assert not [key for key, m in makers.items() if key != "stern" and TV.offered(m)]
     stern = makers["stern"]
     assert {era: TV.offered(SimpleNamespace(key="stern", _era=era, capabilities=stern.capabilities))
             for era in ("spike1", "spike2", "spike3")} == {"spike1": False, "spike2": True, "spike3": True}

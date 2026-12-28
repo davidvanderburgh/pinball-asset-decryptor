@@ -16564,7 +16564,7 @@
 "Watch it play": "Verlo jugar",
 "What was left out…": "Lo que quedó fuera…",
 "{} {} is built and ready.": "{} {} está creada y lista.",
-"**Twitch chat** lets the viewers of your stream vote on what happens next in the game. They type the number of a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick **Let chat vote**. You choose what chat can pick. The machine needs its score feed set to this computer and sending during the game. Stern Spike {} and Spike {} only.": "El **chat de Twitch** deja que los espectadores de tu directo voten qué pasa a continuación en la partida. Escriben el número de una opción en tu chat. La votación sale en la pantalla de la máquina y lo que gana ocurre en la partida: empieza uno de tus modos, el jugador recibe un premio o el juego se complica un momento. Escribe el nombre de tu canal y marca **Dejar votar al chat**. Tú eliges qué puede escoger el chat. El envío de puntuaciones de la máquina debe apuntar a este ordenador y funcionar durante la partida. Solo Stern Spike {} y Spike {}.",
+"**Twitch chat** lets the viewers of your stream vote on what happens next in the game. They type the number of a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick **Let chat vote**. You choose what chat can pick. The machine needs its score feed set to this computer and sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike {} and Pedretti machines can't take votes.": "El **chat de Twitch** deja que los espectadores de tu directo voten qué pasa a continuación en la partida. Escriben el número de una opción en tu chat. La votación sale en la pantalla de la máquina y lo que gana ocurre en la partida: empieza uno de tus modos, el jugador recibe un premio o el juego se complica un momento. Escribe el nombre de tu canal y marca **Dejar votar al chat**. Tú eliges qué puede escoger el chat. El envío de puntuaciones de la máquina debe apuntar a este ordenador y funcionar durante la partida. Una tarjeta de Chicago Gaming necesita además al menos uno de tus modos propios. Las máquinas Stern Spike {} y Pedretti no admiten votaciones.",
 "A ball lost in the next {} seconds comes back.": "Una bola perdida en los próximos {} segundos vuelve.",
 "A card written by an older PAD has to be written again first.": "Una tarjeta escrita con un PAD anterior debe escribirse de nuevo antes.",
 "A game that chat changed keeps its scores off Insider Connected.": "Una partida que el chat ha cambiado no envía sus puntuaciones a Insider Connected.",
@@ -16655,5 +16655,6 @@
 "seconds, once no mode is running.": "segundos, cuando no haya ningún modo en marcha.",
 "where you are signed in to Twitch.": "donde tengas la sesión de Twitch iniciada.",
 "{} second ball save": "Salvabolas de {} segundos",
-"{}% more points": "{} % más puntos"
+"{}% more points": "{} % más puntos",
+"Chat can only vote on a card that has at least one of your custom modes.": "El chat solo puede votar si la tarjeta tiene al menos uno de tus modos propios."
 }

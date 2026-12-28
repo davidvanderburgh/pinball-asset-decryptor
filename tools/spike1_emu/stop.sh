@@ -78,12 +78,16 @@ sleep 1
 # which root gets "Permission denied" for - printed on the user's log, since
 # a trailing 2>/dev/null only takes effect after the > open (PAD-839).  The
 # braces put the redirect around the open.
+if [ "${S1_QEMU_SELF:-0}" = 1 ]; then       # never touched (emu_root.sh)
+  _bf="nothing else was changed."
+else
 [ -e "$BF/qemu-arm-pad" ] && { echo -1 > "$BF/qemu-arm-pad"; } 2>/dev/null
 if [ -e "$BF/qemu-arm" ]; then
   { echo 1 > "$BF/qemu-arm"; } 2>/dev/null
   _bf="stock qemu-arm binfmt restored."
 else
   _bf="ARM binfmt handler removed."
+fi
 fi
 
 [ -f "$HERE/../rigboard.sh" ] && { . "$HERE/../rigboard.sh"; rigboard_clear spike1 0; }

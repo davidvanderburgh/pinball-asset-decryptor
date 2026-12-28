@@ -16763,5 +16763,19 @@
 "Chat can only vote on a card that has at least one of your custom modes.": "El chat solo puede votar si la tarjeta tiene al menos uno de tus modos propios.",
 "Close the other PAD window": "Cierra la otra ventana de PAD",
 "PAD can't update while another PAD window is open.": "PAD no se puede actualizar mientras haya otra ventana de PAD abierta.",
-"Save your work there and close it, then press Retry.": "Guarda tu trabajo en ella, ciérrala y pulsa Reintentar."
+"Save your work there and close it, then press Retry.": "Guarda tu trabajo en ella, ciérrala y pulsa Reintentar.",
+"**On a Mac** the game runs in a container (Docker or similar). **Game window** shows it in Screen Sharing. The password is `pinball`.": "**En un Mac** el juego funciona en un contenedor (Docker o similar). **Ventana del juego** lo muestra en Compartir pantalla. La contraseña es `pinball`.",
+"Checks that Docker answers and whether a game is running. The answer goes to the log.": "Comprueba que Docker responde y si hay un juego en marcha. La respuesta va al registro.",
+"Game window": "Ventana del juego",
+"It runs on Windows, and on a Mac in a container (Docker Desktop or Colima). On a Mac there are no save states, and every start reads the card.": "Funciona en Windows, y en un Mac dentro de un contenedor (Docker Desktop o Colima). En un Mac no hay partidas guardadas y cada inicio lee la tarjeta.",
+"Not on this computer": "No en este ordenador",
+"Plays Revenge From Mars or Star Wars Episode I on this PC, with the sounds you put in its chips. It works on Windows and on a Mac.": "Juega a Revenge From Mars o Star Wars Episode I en este PC, con los sonidos que pusiste en sus chips. Funciona en Windows y en un Mac.",
+"Run a Stern Spike {} (DMD-era) game on this computer. The game is made for the machine's ARM processor, so it runs in an emulator with a software model of the machine's boards.": "Ejecuta un juego Stern Spike {} (de la época DMD) en este ordenador. El juego está hecho para el procesador ARM de la máquina, así que funciona en un emulador con un modelo por software de las placas de la máquina.",
+"Shows the running game in Screen Sharing.": "Muestra el juego en marcha en Compartir pantalla.",
+"The JJP emulator runs on Windows only. The game needs its purple USB security key, and an emulator on a Mac or a Linux computer can't read it.": "El emulador de JJP solo funciona en Windows. El juego necesita su llave de seguridad USB morada, y un emulador en un Mac o en un ordenador con Linux no puede leerla.",
+"The Pedretti Gaming emulator runs on Windows and on a Mac. It does not run on a Linux computer.": "El emulador de Pedretti Gaming funciona en Windows y en un Mac. No funciona en un ordenador con Linux.",
+"The Pinball {} emulator runs on Windows and on a Mac. It does not run on a Linux computer.": "El emulador de Pinball {} funciona en Windows y en un Mac. No funciona en un ordenador con Linux.",
+"The Spike {} emulator runs on Windows and on a Mac. It does not run on a Linux computer.": "El emulador de Spike {} funciona en Windows y en un Mac. No funciona en un ordenador con Linux.",
+"The emulator could not be downloaded. Check that this computer is online, then press Start again.": "No se pudo descargar el emulador. Comprueba que este ordenador tiene conexión a internet y pulsa Iniciar de nuevo.",
+"This Mac's container program can't make the devices a Spike {} machine has. Docker Desktop and colima can.": "El programa de contenedores de este Mac no puede crear los dispositivos que tiene una máquina Spike {}. Docker Desktop y colima sí pueden."
 }

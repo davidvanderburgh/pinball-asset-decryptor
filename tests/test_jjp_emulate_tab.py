@@ -27,6 +27,12 @@ from pinball_decryptor.webui.tabs.emulate_jjp import EmulateJJPTab
 
 # ---------------------------------------------------------------- plumbing --
 
+@pytest.fixture(autouse=True)
+def _on_windows(monkeypatch):
+    """These are about the tab on Windows, on every test machine (PAD-2592: elsewhere it says why not)."""
+    monkeypatch.setattr("pinball_decryptor.webui.emulate_jjp_core.platform_ok", lambda: True)
+
+
 def test_wsl_path_maps_drive_letters():
     assert _rig.wsl_path(r"c:\repo\tools\jjp_emu") == "/mnt/c/repo/tools/jjp_emu"
     assert _rig.wsl_path(r"D:\Pinball\x.iso") == "/mnt/d/Pinball/x.iso"

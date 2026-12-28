@@ -12,7 +12,7 @@ under way.
 |---|---|---|---|---|
 | Stern Spike 2 | Windows (WSL2), Linux, macOS (container) | a card image | Clickable playfield | Yes (on Linux, run as root) |
 | Stern Spike 3 | Windows (WSL2), Linux | a card image and your own OTP key | Clickable playfield | Yes |
-| Stern Spike 1 | Windows (WSL2) | a card image or Stern's update `.iso` | DMD window, switch and LED window | Yes |
+| Stern Spike 1 | Windows (WSL2), macOS (container) | a card image or Stern's update `.iso` | DMD window, switch and LED window | Windows only |
 | Stern SAM | Windows, Linux, macOS | the game's `.bin` and PinMAME | Display and switches on the tab | No |
 | Jersey Jack | Windows (WSL2) | the game ISO and its purple USB key | Switch matrix on the playfield photo | No |
 | Dutch Pinball | Windows (WSL2), macOS (container) | the disk image | Switch window | Windows only |
@@ -21,8 +21,8 @@ under way.
 | Spooky | Windows (WSL2), macOS (container) | the update file or zip | Clickable playfield | Windows only (DMD games: no) |
 | Pinball Brothers | Windows (WSL2), macOS (container) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | Windows only |
 | Chicago Gaming | Windows (WSL2), macOS (container) | the installer or card `.img` | Switch and lamp window | Windows only (Pulp Fiction: no) |
-| Pedretti Gaming (Tales of the Arabian Nights) | Windows (WSL2) | the game's `update.zip` | Switch and lamp lists | Windows only |
-| Pinball 2000 (Revenge From Mars, Star Wars Episode I) | Windows (WSL2) | a zip of all the machine's chips | The keyboard, in the game's window | No |
+| Pedretti Gaming (Tales of the Arabian Nights) | Windows (WSL2), macOS (container) | the game's `update.zip` | Switch and lamp lists | Windows only |
+| Pinball 2000 (Revenge From Mars, Star Wars Episode I) | Windows (WSL2), macOS (container) | a zip of all the machine's chips | The keyboard, in the game's window | No |
 
 Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers, Spooky,
 Chicago Gaming, Pedretti Gaming and Pinball 2000 are described with their
@@ -340,11 +340,14 @@ black, so restarting WSL won't help.
   Colima or Podman). Nothing has to be added to Docker's file sharing.
 - The first Start downloads the container (about 570 MB for Stern, 320 MB for
   Spooky, and one of about 590 MB shared by American Pinball, Barrels of Fun,
-  Dutch Pinball and Pinball Brothers; Chicago Gaming has its own of the same
-  size). It happens once, and an app update downloads only the parts that
+  Dutch Pinball, Pinball Brothers and Pinball 2000; Chicago Gaming, Pedretti and
+  Stern Spike 1 share another of the same size). It happens once, and an app update downloads only the parts that
   changed. If the download doesn't work, it is built on your Mac instead.
 - The picture opens in macOS **Screen Sharing** once the game is up (VNC
-  password `pinball`). Click a window there to give it the keyboard.
+  password `pinball`). Click a window there to give it the keyboard. Stern
+  Spike 1 is the exception: its display and switches are the app's own windows.
+- Stern Spike 1 reads the card at every start, so keep the file. It needs
+  Docker Desktop or Colima.
 - Sound plays through `ffplay`, part of the ffmpeg the app already needs.
   **Volume** and **Mute** work there too, live, as on Windows.
 - **Start Docker** starts the engine you have; **Get Docker…** opens the

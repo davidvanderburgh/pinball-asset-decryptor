@@ -3171,8 +3171,8 @@ HELP_CONTENT = {
             "of the machine's boards.",
         ]),
         ("Getting started", [
-            "This tab is Windows only: the emulator runs inside WSL as root (no "
-            "password needed on Windows).",
+            "It runs on Windows, and on a Mac in a container (Docker Desktop or Colima). "
+            "On a Mac there are no save states, and every start reads the card.",
             {"flow": [
                 {"icon": "sd", "title": "Pick", "text": "a Spike 1 card image"},
                 {"icon": "download", "title": "Start",
@@ -3762,7 +3762,7 @@ HELP_CONTENT = {
     "Emulate Pinball 2000": [
         ("What it runs",
          "Plays Revenge From Mars or Star Wars Episode I on this PC, with the sounds you put in its chips. "
-         "It works on Windows."),
+         "It works on Windows and on a Mac."),
         ("Getting started", [
             "Pick a zip with all the machine's chips: your own dumps, or the zip **Write** made from them. The file "
             "is only read.",
@@ -3781,7 +3781,9 @@ HELP_CONTENT = {
             "| Ctrl+Alt+G | let go of the mouse |\n\n"
             "The **Keys** card on the tab lists the picked game's own keys too."]),
         ("Good to know",
-         "- **Volume** and **Mute** set the game's sound while it plays."),
+         "- **Volume** and **Mute** set the game's sound while it plays.\n"
+         "- **On a Mac** the game runs in a container (Docker or similar). **Game window** shows it "
+         "in Screen Sharing. The password is `pinball`."),
     ],
     "Emulate Pedretti": [
         ("What it runs",
@@ -3801,6 +3803,8 @@ HELP_CONTENT = {
             "- The unpacked game is kept, so the same file starts quickly again. "
             "**Cache…** beside Browse… shows and deletes them.\n"
             "- An update you built plays with your changes in it.\n"
+            "- **On a Mac** the game runs in a container (Docker or similar) and opens "
+            "in Screen Sharing. The password is `pinball`.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [

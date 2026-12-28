@@ -24,7 +24,8 @@ manifest composed with the modes in it, a mode's own sounds in a grown ``image.b
 the count patch and the validator bypass in the game program, and the modes matched to the
 project's card (item 148). The set carries the project's other edits too, as the card
 would. A set already there is patched, not rebuilt (``write_overrides``' own update path);
-a set with a sound of a mode's own takes about a minute, most of it the sound bank.
+a changed sound of a mode's own rebuilds the sound bank (half a minute on Godzilla), unless
+the game is running: then it goes straight into the game (:mod:`.live_sounds`, PAD-2597).
 """
 from __future__ import annotations
 

@@ -131,8 +131,9 @@ class TryItMixin:
         "clips and own sounds, from the card itself) and starts the card in the Emulate tab "
         "with them. Then start a game: a "
         "mode starts on its shots, or at once with Start mode now. Edits you make while the "
-        "game runs reach it within a second. A mode's own sound costs about a minute "
-        "the first time it changes and is reused after that.")
+        "game runs reach it within a second. Change a mode's sound file while the game "
+        "runs and the game plays the new one a few seconds later. A longer sound needs "
+        "Try it again.")
 
     #: The states of one Try it, in order (the Tk tab's). ``idle`` before the first press;
     #: ``preflight`` from the press until the Emulate tab's worker picks the preparation up;

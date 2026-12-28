@@ -95,8 +95,8 @@ def keep(params, stock_params, used, level_refs, gains, loops, bodies, log=None)
             for idx in () if u.get("bank") is not None else u.get("idxs") or [u.get("idx")]:
                 p = by.get(idx)
                 off = p["body_off"] if p is not None and p.get("grown") else None
-                if off is not None and off not in bodies:
-                    off -= 4                     # some codecs are written from one word before the row's start
+                if off is not None:              # some codecs are written from a sample or two before the start
+                    off = next((off - d for d in range(0, 9, 2) if off - d in bodies), off)
                 body = bodies.get(off)
                 ref = level_refs.get(idx)
                 if body is None or isinstance(ref, str):
@@ -231,6 +231,8 @@ def encode(rec, sound, path, set_dir, log=None, most_ms=0):
             if most_ms and not sound["music"]:
                 room = min(room, -(-most_ms * 441 // 10))
             jobs.append((r, _fitted(sound, path, room, wav, np)))
+        # In this process, not the build's block workers: a call packs quicker without them, and a
+        # worker that never starts would hold up every sound after it.
         emu = Spike2Emu(program, bank)
         try:
             emu.boot()

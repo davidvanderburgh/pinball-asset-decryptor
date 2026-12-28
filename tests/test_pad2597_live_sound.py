@@ -63,12 +63,13 @@ def test_the_build_keeps_a_sound_and_load_checks_it_against_the_bank(tmp_path):
     assert LS.load(set_dir) is None
 
 
-def test_a_codec_that_starts_a_word_early_is_kept_where_it_was_written(tmp_path):
+@pytest.mark.parametrize("at", (98, 96))                 # both are met on real cards
+def test_a_codec_that_starts_early_is_kept_where_it_was_written(tmp_path, at):
     body = bytes(range(200)) * 4
-    set_dir = _set_with(tmp_path, body, at=96)
+    set_dir = _set_with(tmp_path, body, at=at)
     wav = _wav(tmp_path / "go.wav", 0.5)
-    assert _keep(set_dir, [{"slug": "m", "key": "music", "wav": wav, "idx": 7, "music": True}], {96: body})
-    assert LS.load(set_dir)["sounds"][0]["records"][0]["off"] == 96
+    assert _keep(set_dir, [{"slug": "m", "key": "music", "wav": wav, "idx": 7, "music": True}], {at: body})
+    assert LS.load(set_dir)["sounds"][0]["records"][0]["off"] == at
 
 
 def test_a_sound_in_a_bank_of_its_own_is_noticed_and_refused_in_words(tmp_path):
@@ -197,9 +198,11 @@ def test_nothing_is_written_when_no_game_has_the_bank(tmp_path):
     body = tmp_path / "b"
     body.write_bytes(b"n" * 2000)
     cmd = ["bash", str(RIG / "livesound.sh"), "gz/image.bin", "3000", "0", "1200", str(body)]
-    assert subprocess.run(cmd, env=env, capture_output=True).returncode == 3      # nothing staged
+    out = subprocess.run(cmd, env=env, capture_output=True, text=True)            # nothing staged
+    assert out.returncode == 3 and "no running game has" in out.stderr            # what the app waits on
     stage, _err = _overrides(src, env)
-    assert subprocess.run(cmd, env=env, capture_output=True).returncode == 3      # staged, not running
+    out = subprocess.run(cmd, env=env, capture_output=True, text=True)            # staged, not running
+    assert out.returncode == 3 and "no running game has" in out.stderr
     assert (stage / "gz" / "image.bin").read_bytes() == (src / "gz" / "image.bin").read_bytes()
     assert subprocess.run(cmd[:-1], env=env, capture_output=True).returncode == 2
 

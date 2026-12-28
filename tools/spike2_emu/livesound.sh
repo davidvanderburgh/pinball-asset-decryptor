@@ -23,7 +23,14 @@ shift
     || { echo "[live] usage: livesound.sh <card path> <offset> <skip> <played> <file> ..." >&2; exit 2; }
 case $REL in *..*) echo "[live] refusing $REL" >&2; exit 2 ;; esac
 DST=$STAGE/$REL
-[ -f "$DST" ] || { echo "[live] the running game has no changed $REL" >&2; exit 3; }
+# not laid out yet: the app waits on these words and asks again
+[ -f "$DST" ] || { echo "[live] no running game has a changed $REL yet" >&2; exit 3; }
+# a game still starting works its table of sounds out from the bank: new bytes under that would
+# move the rows of the sounds after them
+if [ "$(bash "$SELF/status.sh" 2>/dev/null </dev/null | sed -n 's/^state=//p' | head -1)" = booting ]; then
+    echo "[live] no running game has $REL open yet: it is still starting" >&2
+    exit 3
+fi
 while [ $# -gt 0 ]; do
     for n in "$1" "$2" "$3"; do
         case $n in ''|*[!0-9]*) echo "[live] bad number $n" >&2; exit 2 ;; esac

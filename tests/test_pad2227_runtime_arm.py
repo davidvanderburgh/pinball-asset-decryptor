@@ -32,6 +32,7 @@ CONF = (r":qemu-arm:M::\x7f\x45\x4c\x46\x01\x01\x01\x00\x00\x00\x00\x00\x00"
         r"\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:"
         r"/usr/libexec/qemu-binfmt/arm-binfmt-P:OPF")
 ARM = "magic 7f454c4601010100000000000000000002002800"
+INTEROP = "magic 4d5a"
 AARCH64 = "magic 7f454c460201010000000000000000000200b700"
 
 PAD_CONF = ("[user]\ndefault=pad\n\n[automount]\nenabled=true\n"
@@ -54,7 +55,12 @@ def _run(body, table=None, conf=PAD_CONF, systemd=False):
              'RIG=%s' % _bash_path(RIG)]
     if conf is not None:
         lines += ["cat > \"$W/wsl.conf\" <<'EOF'", conf.rstrip("\n"), "EOF"]
-    for name, (state, magic) in (table or {}).items():
+    table = dict(table or {})
+    # Every WSL that has not lost it (PAD-2636) carries this one.
+    table.setdefault("WSLInterop", ("enabled", INTEROP))
+    for name, (state, magic) in table.items():
+        if state is None:
+            continue
         lines.append('printf "%%s\\ninterpreter /x\\nflags: F\\n%%s\\n" %s %s'
                      ' > "$W/t/%s"' % (state, magic.replace(" ", "\\ "), name))
     if systemd:
@@ -228,6 +234,75 @@ def test_wsl_conf_boot_command_counts_as_set_up():
     assert re.search(r"_pad_in_runtime &&\s+grep -qs [^\n]*pad-binfmt-arm", check)
 
 
+# --- PAD-2636: WSL's own handler for Windows programs ----------------------
+
+INTEROP_LINE = ":WSLInterop:M::MZ::/init:PF"
+GONE = {"WSLInterop": (None, ""), "arm": ("enabled", ARM)}
+
+
+@needs_bash
+def test_a_dropped_interop_entry_is_put_back():
+    text = _run('bash "$RIG/runtimearm.sh" --check; echo "CHECK=$?"; '
+                'bash "$RIG/runtimearm.sh"; echo "RC=$?"', GONE)
+    assert "CHECK=1" in text and "RC=0" in text, text
+    assert "interop: restored" in text, text
+    assert _section(text, "register").strip() == INTEROP_LINE, text
+
+
+@needs_bash
+def test_a_disabled_interop_entry_is_switched_on_not_doubled():
+    text = _run('bash "$RIG/runtimearm.sh" --interop; echo "RC=$?"; '
+                'cat "$W/t/WSLInterop"',
+                {"WSLInterop": ("disabled", INTEROP), "arm": ("enabled", ARM)})
+    assert "interop: restored\nRC=0\n1\n" in text, text
+    assert _section(text, "register").strip() == "", text
+    # --interop is only that: no helper, no wsl.conf.
+    assert _section(text, "sbin").strip() == "", text
+    assert "systemd=true" in _section(text, "wsl.conf"), text
+
+
+@needs_bash
+def test_interop_that_works_or_was_switched_off_is_left_alone():
+    late = dict(GONE, **{"WSLInterop-late": ("enabled", INTEROP)})
+    off = "[automount]\nenabled=true\n[interop]\nEnabled = False\n"
+    for table, conf in ((late, PAD_CONF), (GONE, off)):
+        text = _run('bash "$RIG/runtimearm.sh" --interop; echo "RC=$?"',
+                    table, conf=conf)
+        assert "RC=0" in text and "interop:" not in text, text
+        assert _section(text, "register").strip() == "", text
+
+
+@needs_bash
+def test_the_repair_says_what_it_put_back():
+    text = _own_arm(True, "''", GONE)
+    assert "so PAD put it back." in text, text
+    assert "RC=0 REG=0" in text, text
+
+
+def test_root_is_reached_without_the_handler_that_is_missing():
+    """wsl.exe is a Windows program: with the entry gone the plain hop cannot
+    start it, so the repair would never reach root."""
+    eb = _text("ensurebuild.sh")
+    hop = eb[eb.index("_pad_as_root() {"):eb.index("pad_runtime_own_arm() {")]
+    assert hop.index("! pad_interop_on") < hop.index('/init "$w" "$w" -d')
+    check = _text("setupcheck.sh")
+    assert check.index("pad_runtime_own_arm 2>") < check.index("pad_interop_on &&")
+    assert 'echo "interopreg=' in check
+    with open(os.path.join(ROOT, "tools", "spike3_emu", "s3run.sh"),
+              encoding="utf-8") as fh:
+        s3 = fh.read()
+    assert s3.index("runtimearm.sh\" --interop") < s3.index("playaudio.sh\"")
+
+
+@needs_bash
+def test_the_run_log_does_not_blame_sounddevice_for_it():
+    text = _run('. "$RIG/padpath.sh"; pad_is_wsl() { return 0; }; '
+                'pad_no_winpython_why; pad_sounddevice_hint', GONE)
+    said = text.split("== register", 1)[0]
+    assert "cannot start Windows programs" in said and "wsl --update" in said
+    assert "sounddevice" not in said, said
+
+
 # --- the Emulate tab -------------------------------------------------------
 
 def test_the_tab_logs_what_the_setup_check_put_right():
@@ -237,6 +312,8 @@ def test_the_tab_logs_what_the_setup_check_put_right():
     lines = runtime_arm_lines({"armreg": "1", "armboot": "1"})
     assert len(lines) == 2 and "registered its own" in lines[0]
     assert all(line.startswith("[emulate] ") for line in lines)
+    lines = runtime_arm_lines({"interopreg": "1"})
+    assert len(lines) == 1 and "PAD put it back" in lines[0]
 
 
 def test_a_failed_start_says_why_in_plain_sentences():

@@ -101,6 +101,9 @@ Source: "{#ProjectDir}\pinball_decryptor\*"; DestDir: "{app}\pinball_decryptor";
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo"
 
+; The guide pages the help search reads (PAD-2632, core/help_search.py).
+Source: "{#ProjectDir}\docs\guide\*.md"; DestDir: "{app}\docs\guide"; Flags: ignoreversion
+
 ; --- Spike 3 LUKS2 verifier/decryptor -----------------------------------
 ; stern/spike3.py loads this repo tool by path at run time (_luks_otp(): four
 ; parents up from the plugin file, then tools\stern-spike-3\tools\luks_otp.py).  The

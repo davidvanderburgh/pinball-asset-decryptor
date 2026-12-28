@@ -589,6 +589,19 @@ pad_is_wsl() {
     grep -qi microsoft /proc/version 2>/dev/null
 }
 
+# CAN THIS WSL START A WINDOWS PROGRAM (PAD-2636). The kernel's WSLInterop entry
+# is the mechanism itself, so it is read rather than tried. The table is the
+# WSL VM's, shared by every distro, and another distro's boot can drop it. Off
+# WSL there is no boundary to cross, which counts as yes.
+pad_interop_on() {
+    local d=${PAD_BINFMT_DIR:-/proc/sys/fs/binfmt_misc} f
+    pad_is_wsl || return 0
+    for f in "$d/WSLInterop-late" "$d/WSLInterop"; do
+        [ -e "$f" ] && [ "$(head -1 "$f" 2>/dev/null)" = enabled ] && return 0
+    done
+    return 1
+}
+
 # ---- A CARD WITHOUT SYS_ADMIN (PAD-872) ------------------------------------
 #
 # cardmount.sh mounts the card with fuse2fs through the setuid fusermount3,
@@ -2188,6 +2201,13 @@ pad_win_pf_python_any() {
 # shells.
 pad_sounddevice_hint() {
     local py w d
+    # Every candidate is a Windows .exe: with none startable, nothing is known
+    # about sounddevice and installing it repairs nothing (PAD-2636).
+    if ! pad_interop_on; then
+        echo "Close the emulator and run this in a Windows terminal:"
+        echo "wsl --update"
+        return
+    fi
     py=$(pad_win_python_any)
     if [ -n "$py" ] && [ -n "${PAD_WINPYTHON:-}" ] \
        && [ "$py" = "$PAD_WINPYTHON" ]
@@ -2210,6 +2230,15 @@ pad_sounddevice_hint() {
     echo "this PC has no Windows Python. Install one from python.org"
     echo "(tick \"Add python.exe to PATH\"), then in a Windows terminal:"
     echo "python -m pip install --user sounddevice"
+}
+
+# Why no Windows Python answered, as one phrase for the run's log.
+pad_no_winpython_why() {
+    if pad_interop_on; then
+        echo "no Windows Python with sounddevice"
+    else
+        echo "this WSL cannot start Windows programs"
+    fi
 }
 
 # ---- AND STOPPING THAT PLAYER ---------------------------------------------

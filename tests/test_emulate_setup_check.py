@@ -119,6 +119,18 @@ def test_the_sound_advice_is_not_given_to_a_machine_that_cannot_take_it():
     assert "sounddevice" in setup_notice(facts(winaudio="0"), can_fix=True)
 
 
+def test_the_report_does_not_blame_a_python_it_could_not_start():
+    """PAD-2636: with interop off the report said PAD's own Python "has no
+    sounddevice", when WSL could not start that Python to ask it."""
+    lines = setup_report(facts(interop="0", winaudio="0", winpf="0",
+                               winpy=r"C:\PAD\python\python.exe",
+                               padpy=r"C:\PAD\python\python.exe"))
+    text = "\n".join(lines)
+    assert "sounddevice" not in text, text
+    assert "no Windows Python" not in text, text
+    assert text.count("not checked, because this WSL cannot start") == 2, text
+
+
 # --------------------------------------------------------------------------
 # ...without the button claiming them
 # --------------------------------------------------------------------------

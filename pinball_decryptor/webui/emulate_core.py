@@ -2764,7 +2764,13 @@ def setup_report(facts):
         ours = facts.get("padpy", "").strip()
         whose = (" (PAD's own)" if winpy and winpy.lower() == ours.lower()
                  else "")
-        if facts.get("winaudio") == "1":
+        # WITH INTEROP OFF NEITHER PYTHON WAS ASKED (PAD-2636): both probes run
+        # a Windows .exe, so their "0" is the line above again and says
+        # nothing about what is installed.
+        unasked = facts.get("interop") == "0"
+        if unasked:
+            said = "not checked, because this WSL cannot start Windows programs"
+        elif facts.get("winaudio") == "1":
             said = "found" + (" — %s%s" % (winpy, whose) if winpy else "")
         elif facts.get("winaudio") == "0":
             said = ("%s%s, but it has no sounddevice" % (winpy, whose) if winpy
@@ -2781,7 +2787,9 @@ def setup_report(facts):
         # he would have been asked to paste, had no line about it at all.
         pf = facts.get("pfpy", "").strip()
         pf_whose = " (PAD's own)" if same_windows_python(pf, ours) else ""
-        if facts.get("winpf") == "1":
+        if unasked:
+            said = "not checked, because this WSL cannot start Windows programs"
+        elif facts.get("winpf") == "1":
             said = "opens with " + (("%s%s" % (pf, pf_whose)) if pf
                                     else "a Windows Python")
         elif facts.get("winpf") == "0":

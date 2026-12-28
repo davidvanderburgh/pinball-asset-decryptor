@@ -5,6 +5,7 @@
 #                           register the handler when none is there
 #   runtimearm.sh --check   as anyone: exit 0 when nothing is due, 1 when
 #                           the run above would change something
+#   runtimearm.sh --interop as root: only the last part below
 #
 # WHY. The game is a 32-bit ARM program and runs through the kernel's binfmt
 # handler for it (qemu). On WSL that table belongs to the VM, is shared by
@@ -23,6 +24,13 @@
 #     /usr/local/sbin/pad-binfmt-arm, run by wsl.conf's [boot] command.
 # And the `systemd=true` an older rig wrote into this wsl.conf goes: there is
 # no systemd here to honour it (setupcheck.sh reported wslconf=0 under it).
+#
+# AND WSL's OWN ENTRY, WSLInterop (PAD-2636): the one that starts Windows
+# programs, which play the sound and open the playfield. It is in the same
+# shared table, so another distro's boot can drop it, and WSL does not put it
+# back. When it is gone this registers the line WSL itself uses. Not part of the
+# boot helper, so it never races WSL's own registration. A wsl.conf that says
+# [interop] enabled=false is somebody's choice and is left alone.
 #
 # Only for PAD-Runtime, the app's own distro (ensurebuild.sh decides that by
 # its /etc/pad-runtime.json). The user's own distros keep the consented
@@ -100,12 +108,53 @@ binfmt_due() {
     return 0
 }
 
+interop_refused() {
+    [ -f "$CONF" ] && tr -d '\r' < "$CONF" | awk '
+        { l = tolower($0); gsub(/[ \t]/, "", l) }
+        l ~ /^\[/ { on = (l == "[interop]"); next }
+        on && l ~ /^enabled=false/ { no = 1 }
+        END { exit !no }'
+}
+
+interop_on() {
+    local d=${PAD_BINFMT_DIR:-/proc/sys/fs/binfmt_misc} f
+    for f in "$d/WSLInterop-late" "$d/WSLInterop"; do
+        [ -f "$f" ] && [ "$(head -1 "$f")" = enabled ] && return 0
+    done
+    return 1
+}
+
+interop_due() {
+    [ -e "${PAD_BINFMT_DIR:-/proc/sys/fs/binfmt_misc}/status" ] || return 1
+    interop_on && return 1
+    interop_refused && return 1
+    return 0
+}
+
+# The braces put 2>/dev/null around the open, which is what fails without root.
+interop_restore() {
+    local d=${PAD_BINFMT_DIR:-/proc/sys/fs/binfmt_misc}
+    if [ -f "$d/WSLInterop" ]; then
+        { echo 1 > "$d/WSLInterop"; } 2>/dev/null
+    else
+        { echo ':WSLInterop:M::MZ::/init:PF' > "$d/register"; } 2>/dev/null
+    fi && { echo "interop: restored"; return 0; }
+    # Registered by someone else since the look above: that is what was wanted.
+    interop_on && return 0
+    echo "interop: failed"
+    return 1
+}
+
 if [ "${1:-}" = --check ]; then
-    binfmt_due || helper_due || conf_due || exit 0
+    binfmt_due || helper_due || conf_due || interop_due || exit 0
     exit 1
 fi
 
 rc=0
+if interop_due; then
+    interop_restore || rc=1
+fi
+[ "${1:-}" = --interop ] && exit $rc
 if helper_due; then
     if mkdir -p "$SBIN" && cp -f "$SRC" "$HELPER.new" &&
        chmod 755 "$HELPER.new" && mv -f "$HELPER.new" "$HELPER"; then

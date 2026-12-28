@@ -15,6 +15,7 @@ import { html, useEffect, useRef, useState, Modal, Button, Field, Select, Icon, 
 import { useNs, useEvent } from "./core/store.js";
 import { call } from "./core/rpc.js";
 import { registerDialog, openDialog } from "./core/dialogs.js";
+import { askAgent, useAgentAsk } from "./core/ask_agent.js";
 import { Dmd } from "./shellx_dmd.js";
 import { still } from "./core/motion.js";
 import { isTop, useWin } from "./shellx_win.js";
@@ -157,7 +158,7 @@ let tipsGo = null;
 // then "General".  Not modal, like Tk's: it floats beside the page and
 // follows the tab that is showing.  *tab* and *anchor* open it on a tab at a
 // section or heading (the Modes tab's "What a mode can and can't do").
-function TipsPanel({ close, tab, anchor }) {
+function TipsPanel({ close, tab, anchor, find, hit }) {
   const dup = useSingleton("tips", close);
   const shell = useNs("shell");
   const railTab = (shell.tabs || []).find((t) => t.ns === shell.tab);
@@ -166,13 +167,41 @@ function TipsPanel({ close, tab, anchor }) {
   const key = picked || (railTab && railTab.key) || "Extract";
   const [data, setData] = useState(null);
   const body = useRef(null);
+  // PAD-2632: searching the help. What is typed, what it found, and the guide section that is open.
+  const [q, setQ] = useState(typeof find === "string" ? find : ""), [hits, setHits] = useState(null), [page, setPage] = useState(null);
+  const box = useRef(null), asked = useRef(0), canAsk = useAgentAsk();
+  const [reading, setReading] = useState(!!hit);
+  useEffect(() => {
+    const mine = ++asked.current, words = q.trim();
+    if (words.length < 2) { setHits(null); return undefined; }
+    const wait = setTimeout(() => call("shellx.help_search", words, 12).then((r) => { if (mine === asked.current) setHits(r || []); }), 150);
+    return () => clearTimeout(wait);
+  }, [q, shell.lang]);
+  const openHit = (h) => {
+    setReading(true);
+    if (h.kind === "guide") { call("shellx.help_read", h.key).then((p) => { if (!p) return; setPage(p); if (body.current) body.current.scrollTop = 0; }); return; }
+    setPage(null);
+    if (h.tab) setPicked(h.tab);
+    setWant((h.tab ? "" : "general/") + h.anchor);
+  };
+  const toHits = () => { setPage(null); setReading(false); if (body.current) body.current.scrollTop = 0; };
+  const type = (v) => { setQ(v); setPage(null); setReading(false); };
+  const listing = !page && !reading && q.trim().length > 1;
+  useEffect(() => { if (hit) openHit(hit); else if (find && box.current) box.current.focus({ preventScroll: true }); }, []);
   const seenTab = useRef(shell.tab);
   useEffect(() => {
     if (shell.tab !== seenTab.current) { seenTab.current = shell.tab; setPicked(null); }
   }, [shell.tab]);
   useEffect(() => {
-    if (dup) { if (tipsGo && (tab || anchor)) tipsGo(tab, anchor); return undefined; }
-    const mine = (t, a) => { if (t) setPicked(t); if (a) setWant(a); };
+    if (dup) { if (tipsGo && (tab || anchor || find || hit)) tipsGo(tab, anchor, find, hit); return undefined; }
+    const mine = (t, a, f, h) => {
+      if (typeof f === "string") setQ(f);
+      if (h) { openHit(h); return; }
+      if (f) { if (box.current) box.current.focus(); return; }
+      setQ(""); setPage(null); setReading(false);
+      if (t) setPicked(t);
+      if (a) setWant(a);
+    };
     tipsGo = mine;
     return () => { if (tipsGo === mine) tipsGo = null; };
   }, []);
@@ -195,12 +224,12 @@ function TipsPanel({ close, tab, anchor }) {
   }, []);
   const scrollTo = (el) => { if (el && body.current) body.current.scrollTop = el.offsetTop - 8; };
   const jump = (id) => scrollTo(body.current && body.current.querySelector("#" + id));
-  const go = (a) => scrollTo(body.current && body.current.querySelector("#tipa-" + CSS.escape(a)));
+  const go = (a) => scrollTo(body.current && body.current.querySelector(a.startsWith("general/") ? "#tipg-" + CSS.escape(a.slice(8)) : "#tipa-" + CSS.escape(a)));
   useEffect(() => {
-    if (!want || !data || data.tab !== key) return;
+    if (!want || !data || data.tab !== key || listing || page) return;
     go(want);
     setWant(null);
-  }, [data, want]);
+  }, [data, want, listing, page]);
   if (dup) return null;
   const sections = (data && data.sections) || [];
   const general = (data && data.general) || [];
@@ -213,6 +242,24 @@ function TipsPanel({ close, tab, anchor }) {
         options=${tabs.map((t) => ({ value: t.key, label: t.label }))} onChange=${setPicked} />` : null}
       <${Button} kind="ghost" size="sm" icon="x" title="Close" onClick=${close} />
     </div>
+    <div class="sx-tips-find"><${Icon} name="search" />
+      <input ref=${box} type="text" value=${q} maxlength="200" spellcheck=${false} autocomplete="off" aria-label="Search the help" placeholder="Search the help, or ask a question"
+        onInput=${(e) => type(e.target.value)} onKeyDown=${(e) => {
+          if (e.key === "Escape" && q) { e.preventDefault(); type(""); }
+          else if (e.key === "Enter" && listing && hits && hits.length) openHit(hits[0]);
+        }} />
+      ${q && !listing ? html`<${Button} size="sm" kind="ghost" onClick=${toHits}>Back to the results<//>` : null}
+      ${canAsk ? html`<${Button} size="sm" icon="robot" title="Asks your own AI agent, in the panel beside the tabs. It looks in this help too, and can see your project."
+        onClick=${() => { close(); askAgent(q.trim()); }}>Ask your agent<//>` : null}</div>
+    ${listing ? html`<div class="sx-tips-hits" ref=${body}>
+      ${hits === null ? html`<div class="row"><${Spinner} /></div>`
+        : !hits.length ? html`<p class="muted">The help has nothing on that. Try other words.</p>
+          <div><${Button} size="sm" icon="discord" onClick=${() => call("shellx.open_discord")}>Ask on Discord<//></div>`
+        : hits.map((h) => html`<button type="button" class="sx-tips-hit" key=${h.key} onClick=${() => openHit(h)}>
+          <b class="notr">${h.title}</b><span class="small muted"><span>${h.kind === "guide" ? "Guide" : "Tips"}</span> · <span class="notr">${h.place}</span></span><span class="small notr">${h.text}</span></button>`)}
+    </div>` : page ? html`<div class="sx-tips-hits sx-tips-text" ref=${body}><div class="small muted notr">${page.place}</div><h3 class="notr">${page.title}</h3>
+      <section class="notr"><${Blocks} bs=${page.blocks} go=${(a) => openHit({ kind: "guide", key: page.key.split("#")[0] + "#" + a })} /></section>
+      <p class="small"><a href=${page.url} target="_blank" rel="noopener">Open this page of the guide</a></p></div>` : html`
     <div class="sx-tips-body">
       <nav class="sx-toc" aria-label="Sections">
         ${sections.map(([t], i) => html`<button type="button" onClick=${() => jump("tip-" + i)}>${t}</button>`)}
@@ -226,7 +273,7 @@ function TipsPanel({ close, tab, anchor }) {
         ${data ? html`<div class="sx-rule eyebrow">General</div>` : null}
         ${general.map(([t, b, a], i) => html`<section id=${"gen-" + i}><h3 id=${"tipg-" + a}>${t}</h3><${Blocks} bs=${b} go=${go} /></section>`)}
       </div>
-    </div>
+    </div>`}
   </aside>`;
 }
 registerDialog("tips", TipsPanel);

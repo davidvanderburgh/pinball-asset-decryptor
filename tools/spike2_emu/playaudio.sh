@@ -150,7 +150,7 @@ fi
 # lives under C:\Program Files, where pip cannot write without an elevated
 # terminal - it fails with WinError 5 and suggests this flag itself.
 if [ "$SINK" = win ] && [ -z "$WINPY" ]; then
-    echo "[play] PAD_AUDIO_SINK=win but no Windows Python with sounddevice." >&2
+    echo "[play] PAD_AUDIO_SINK=win but $(pad_no_winpython_why)." >&2
     pad_sounddevice_hint | sed 's/^/[play]   /' >&2
     exit 1
 fi
@@ -158,7 +158,7 @@ fi
 # say so, because this path is the known-bad one and a quiet downgrade is how
 # it goes unnoticed for weeks.
 if [ "$SINK" = pulse ] && is_wsl && [ "${PAD_AUDIO_SINK:-auto}" = auto ]; then
-    echo "[play] NOTE: no Windows Python with sounddevice, falling back to WSLg" >&2
+    echo "[play] NOTE: $(pad_no_winpython_why), falling back to WSLg" >&2
     echo "[play] audio, which is measurably damaged. Fix with:" >&2
     pad_sounddevice_hint | sed 's/^/[play]   /' >&2
 fi

@@ -50,11 +50,88 @@ lines the app shows, because they name your install's own paths.
 Untick **Let AI agents control PAD** to stop it: agents can no longer reach
 the app.
 
+## The agent panel: the chat inside the app
+
+Press the robot button in the top bar to chat with your agent beside the
+tabs, so you don't have to switch windows. No agent starts until you pick one
+and write to it. Don't want it? **Hide the robot button** takes it away, and
+**Settings** (the gear) > **AI agents** > **Agent panel** brings it back.
+
+1. Pick your agent. The panel lists the ones it finds on this PC: Claude
+   Code, Codex (ChatGPT), Gemini CLI, GitHub Copilot CLI, OpenCode, Goose,
+   Qwen Code and Cursor CLI. **Another agent** takes the command of any agent
+   that supports the Agent Client Protocol (ACP).
+2. Press **Start chatting**. This also ticks **Let AI agents control PAD**.
+   You don't need **Connect an agent…** for the panel.
+3. Write what you want. Enter sends, Shift+Enter starts a new line. A message
+   you send while the agent works waits its turn. The square button stops the
+   agent.
+4. Got a screenshot or a photo? Copy it and paste it in the message box
+   (Ctrl+V, or Cmd+V on a Mac). It shows above the box until you send it, up
+   to 8 to a message. An agent that can't take pictures gets your words only,
+   and the chat says so.
+
+The robot button in the top bar opens and closes the panel. The agent goes on
+while it is closed, and a dot on the button means it is waiting for an answer.
+The chat is still there the next time you open the app. **+** starts a new one.
+
+### Asking it for help
+
+Ask it how something is done, or why something went wrong. It looks in PAD's
+own guide and tips first and names the page it used. It can also see your
+project and the log, which a guide can't.
+
+- **Ask your agent** in the Tips window (the **?** in the top bar) hands over
+  what you typed in the search box.
+- **Ask why** on an error message asks about that error.
+- Not solved? **Take this to Discord**, below the chat, makes a short post:
+  your question, the PAD version, the game, the last error and what the agent
+  tried. File paths, your account name and private links are left out. Read
+  it, change what you like, and paste it yourself. PAD posts nothing.
+
+No agent? The search box in the Tips window finds the same help without one.
+**Find anything** (Ctrl+K) lists it too.
+
+You need the agent's own program on this PC and an account with its maker,
+whose prices and terms apply.
+
+### Your account and your passwords
+
+- **You sign in inside the agent's own program.** The app never asks for your
+  password or key, and doesn't look for the ones the agent has saved. When the
+  agent is not signed in, the panel shows the command to run in a terminal.
+- **It is your own copy that runs.** The panel shows the full path of the
+  program it starts.
+- **What the agent is told goes to its maker.** That is what you write, the
+  pictures you paste and what the agent looks up in the app.
+- **The app's tools hide what is private.** An agent sees "(hidden from
+  agents)" in place of the smart plug password, the Home Assistant token, the
+  phone page's link, the phone alerts' topic and the online co-op key. A saved
+  password is only ever sent to the address you saved it for.
+- **Chats stay on this PC.** The app keeps the last chat with each agent.
+  **Agent and privacy** (the gear in the panel) has buttons to open that folder
+  and to delete the chats. The agent's own program may keep its own history.
+
+An agent is a program running as you. If you allow it to read files on this
+PC, it can read what you can, so read its question before you press **Allow**.
+You can check all of this: the app's code is public, and the panel's part is in
+`core/agent_drivers.py` and `webui/tabs/agent_panel.py`.
+
+The agent uses the app without asking each time. For anything else on the PC
+(running a command, changing a file) it follows your own settings for that
+agent, and the panel shows its questions with **Allow** and **Don't allow**
+buttons. It starts in an empty folder of the app's own, not in your project.
+
+These are programs that run in a terminal. A chat app such as Claude Desktop
+or ChatGPT can't run in the panel. Use **Connect an agent…** for Claude
+Desktop.
+
 ## A light show from an agent
 
 **Write with AI…** on the Expression lights tab has **Copy the request for
 the agent** once an agent is connected. Give it to the agent and it writes
-the show in the app itself. There is nothing to paste back.
+the show in the app itself. There is nothing to paste back. Once you
+have picked an agent in the panel, **Ask in the agent panel** sends the request there.
 
 ## What the agent gets
 
@@ -66,6 +143,7 @@ the show in the app itself. There is nothing to paste back.
 | `pad_answer` | Answers a question the app asks (Yes / No, OK, a file) |
 | `pad_result` | Waits for a long action (an extract, a build) to finish |
 | `pad_state`, `pad_search` | Reads what a tab shows, or finds rows in its list ("advance tank" on the Video tab) |
+| `pad_help` | Searches PAD's guide and tips, so that the agent answers questions from them |
 | `pad_use_files` | Hands the next Browse... / Choose... the files to use, the way dropping files on the button does |
 | `pad_log` | The last lines of the log |
 

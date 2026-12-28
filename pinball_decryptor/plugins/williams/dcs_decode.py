@@ -16,8 +16,11 @@ PAD does not ship DCSExplorer (PAD-1606: antivirus programs flag it by
 mistake, so carrying it in every install and update made users switch
 their scanner off to update PAD).  On Windows the first DCS sound job
 downloads the upstream v1.1 release file, pinned by SHA-256 in
-:mod:`core.payloads`, into PAD's payload cache.  A copy in ``vendor/``
-or on PATH is used first if there is one.
+:mod:`core.payloads`, into PAD's payload cache.  Upstream has no Mac
+release, so the macOS app carries a copy that
+``installer/build_mac_dcsexplorer.sh`` builds from the same v1.1 source
+(PAD-2648; the Mac port is Kyle's, github.com/sowoky).  A copy in
+``vendor/`` or on PATH works on any system.
 
 Pre-DCS games (Funhouse, Fish Tales, White Water, T2, Addams Family
 — the ~1990-1992 YM2151-based WPC sound board) are NOT DCS.  Their
@@ -41,6 +44,7 @@ from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
 from ...core import payloads
+from ...core.executor import bundled_tool_dir
 
 
 # Suppress the console window that would otherwise flash on Windows
@@ -78,7 +82,18 @@ def missing_tool_message(tool: str) -> str:
                 f"time DCS sound is needed: it is the open-source DCS sound "
                 f"tool by mjrgh (github.com/mjrgh/DCSExplorer, release "
                 f"v1.1). " + _manual_hint(tool))
-    return (f"{tool} is not installed (PAD fetches it only on Windows); "
+    # parity: only the macOS app carries a copy; on Linux it comes from PATH
+    if sys.platform == "darwin":
+        if tool == "DCSEncoder":
+            return ("PAD has no DCSEncoder for the Mac, and it is needed to "
+                    "write changed DCS sounds back.")
+        if getattr(sys, "frozen", False):
+            return (f"{tool} is missing from this copy of PAD. Install PAD "
+                    f"again to put it back.")
+        return (f"{tool} is not installed. PAD's Mac app includes it; when "
+                f"running from source, build it with "
+                f"installer/build_mac_dcsexplorer.sh and put it on PATH.")
+    return (f"{tool} is not installed. PAD does not include it on Linux: "
             f"put it on PATH.")
 
 
@@ -144,8 +159,9 @@ def _fetch_allowed() -> bool:
 def _locate(tool: str, fetch: bool,
             log: Optional[Callable[[str], None]]) -> Optional[str]:
     """*tool*'s executable: a copy in ``vendor/`` (older installs, a
-    developer's checkout), then PAD's verified download, then PATH, and
-    last, if *fetch*, a fresh download of the pinned upstream file."""
+    developer's checkout), then PAD's verified download, then the copy inside
+    the macOS app, then PATH, and last, if *fetch*, a fresh download of the
+    pinned upstream file."""
     global _tool_problem
     exe = tool + ".exe" if sys.platform == "win32" else tool
     bundled = os.path.join(
@@ -157,6 +173,9 @@ def _locate(tool: str, fetch: bool,
     if (sys.platform == "win32" and os.path.isfile(cached)
             and payloads.verify(cached, payload)[0]):
         return cached
+    own = bundled_tool_dir("dcsexplorer", tool, "PAD_DCSEXPLORER_DIR")
+    if own:
+        return os.path.join(own, tool)
     for name in (tool, tool + ".exe", tool.lower()):
         found = shutil.which(name)
         if found:

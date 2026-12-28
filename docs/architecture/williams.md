@@ -91,7 +91,7 @@ Declared at [manufacturer.py:54](../../pinball_decryptor/plugins/williams/manufa
 - **ffmpeg** (`where="host"`, probe `ffmpeg -version`) — encodes DMD frame PNGs into MP4 videos. Required by both the static animation/browse render and the capture per-clip render. Install hints for winget/brew/apt.
 - **faster-whisper** (`where="host"`, probe `python:faster_whisper` — an in-process import check) — drives the Auto-transcribe checkbox. The ~75 MB `tiny.en` model downloads on first transcribe run and is cached in the user's HF cache.
 - **libpinmame** — *intentionally not listed* as a prereq. The GUI renders missing prereqs in red, and libpinmame is only needed for the optional capture path; the capture pipeline surfaces its own clean install hint when invoked without it ([manufacturer.py:73](../../pinball_decryptor/plugins/williams/manufacturer.py#L73), [pinmame_capture.py:1590](../../pinball_decryptor/plugins/williams/pinmame_capture.py#L1590)).
-- **DCSExplorer** — bundled (Windows binary in `vendor/`) or found on PATH; not surfaced as a host prereq ([dcs_decode.py:78](../../pinball_decryptor/plugins/williams/dcs_decode.py#L78)).
+- **DCSExplorer** — downloaded on first use on Windows, inside the app on macOS, or found on PATH; not surfaced as a host prereq ([dcs_decode.py:78](../../pinball_decryptor/plugins/williams/dcs_decode.py#L78)).
 
 ### Phase labels
 
@@ -247,11 +247,11 @@ Williams is registered **second-to-last** in the plugin load order, before `dp` 
 
 - **Extract-only, no repack.** `write=False`, no `make_write_pipeline`, no Replace-Audio. The user's MAME zip is the source of truth; nothing is written back. The card shows an `"EXTRACT ONLY"` badge.
 - **DCS-only audio & transcribe.** Pre-DCS YM2151 titles have no statically decodable audio; `audio_export_supported` hides the audio phase + transcribe controls for them, and the static pipeline renumbers its phases when audio is skipped. The `platform` string in `GAME_DB` is reference-only and does *not* gate DCS — the runtime DCSExplorer probe does.
-- **libpinmame licensing.** BSD-3-Clause, invoked as a shared library (no source bundled, no redistribution); MAME ROMs are never shipped ([pinmame_capture.py:17](../../pinball_decryptor/plugins/williams/pinmame_capture.py#L17)). DCSExplorer is likewise BSD-3-Clause (binary bundled in `vendor/`).
+- **libpinmame licensing.** BSD-3-Clause, invoked as a shared library (no source bundled, no redistribution); MAME ROMs are never shipped ([pinmame_capture.py:17](../../pinball_decryptor/plugins/williams/pinmame_capture.py#L17)). DCSExplorer is likewise BSD-3-Clause.
 - **Capture timing/overhead.** First-run NVRAM priming adds a ~20 s throwaway boot; the real capture defaults to 180 s; Start acceptance is detected heuristically by mechanism-solenoid firings; ctypes display/audio callbacks must never throw (they'd corrupt the C stack).
 - **Switch matrix is per-game.** Trough/shooter/eject/launch numbers differ wildly per title and are sourced from PinMAME's per-game sim source via `wpc_profiles.py`. A wrong seed wedges the ROM in ball-search. Cabinet keys must be driven via the keyboard `IsKeyPressed` layer, not raw switch sets, because WPC re-polls them each tick.
 - **Beta / actively tuned.** The capture pipeline + per-game scripts are still being tuned per title; the static path is the stable half ([manufacturer.py:25](../../pinball_decryptor/plugins/williams/manufacturer.py#L25)).
-- **Platform constraints.** The DCSExplorer binary is bundled only for Windows (other platforms must have it on PATH); libpinmame discovery covers Windows/macOS/Linux but the lib must be installed separately.
+- **Platform constraints.** Windows downloads the upstream v1.1 DCSExplorer on first use (PAD-1606). The macOS app carries one built from the same v1.1 source by [`build_mac_dcsexplorer.sh`](../../installer/build_mac_dcsexplorer.sh); the Mac port in [`tools/dcsexplorer_macos/shim`](../../tools/dcsexplorer_macos/shim) is by Kyle ([sowoky](https://github.com/sowoky)) (PAD-2648). On Linux it must be on PATH; libpinmame discovery covers Windows/macOS/Linux but the lib must be installed separately.
 - **Unimplemented WPC encodings** are skipped (tallied in `scenes.json`/`scan_summary.txt`), not fatal — a game can extract partially.
 
 ## Key files
@@ -269,7 +269,7 @@ Williams is registered **second-to-last** in the plugin load order, before `dp` 
 - [`pinmame_capture.py`](../../pinball_decryptor/plugins/williams/pinmame_capture.py) — libpinmame ctypes binding, capture session, switch seeding, gameplay simulation, NVRAM priming.
 - [`game_scripts.py`](../../pinball_decryptor/plugins/williams/game_scripts.py) — `GameScript`/`GameMoment`/`SwitchEvent`, generic + rich per-game factories, `run_script`, registry.
 - [`wpc_profiles.py`](../../pinball_decryptor/plugins/williams/wpc_profiles.py) — auto-generated per-game switch maps (from PinMAME sim source).
-- [`vendor/DCSExplorer.exe`](../../pinball_decryptor/plugins/williams/vendor/DCSExplorer.exe) + [`vendor/DCSExplorer-LICENSE.txt`](../../pinball_decryptor/plugins/williams/vendor/DCSExplorer-LICENSE.txt) — bundled BSD-3-Clause DCS decoder.
+- [`vendor/DCSExplorer-LICENSE.txt`](../../pinball_decryptor/plugins/williams/vendor/DCSExplorer-LICENSE.txt) — the BSD-3-Clause DCS decoder's license.
 - [`tests/test_williams_e2e.py`](../../tests/test_williams_e2e.py) — detect(), ROM-size validation, signature-scan on noise, `decode_00` byte-for-byte roundtrip, address conversion, ffmpeg-gated end-to-end.
 
 ## Related docs

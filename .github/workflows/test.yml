@@ -160,6 +160,14 @@ jobs:
           bash installer/build_mac_e2fsprogs.sh "$RUNNER_TEMP/e2fsprogs"
           echo "PAD_E2FSPROGS_DIR=$RUNNER_TEMP/e2fsprogs" >> "$GITHUB_ENV"
 
+      # The DCSExplorer the macOS app ships, built the way the DMG build does
+      # and run by tests/test_pad2648_mac_dcsexplorer.py (PAD-2648).
+      - name: Build the app's own DCSExplorer (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          bash installer/build_mac_dcsexplorer.sh "$RUNNER_TEMP/dcsexplorer"
+          echo "PAD_DCSEXPLORER_DIR=$RUNNER_TEMP/dcsexplorer" >> "$GITHUB_ENV"
+
       # The pinned aarch64 compiler's packages (tools/spike3_emu/xgcc.pins), kept
       # between runs.  The Spike 3 code-mode build test fetched all 41 MB of them
       # from the Ubuntu snapshot archive on every run: 180-300 s of one worker,

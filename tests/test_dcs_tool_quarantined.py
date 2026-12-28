@@ -100,6 +100,17 @@ def test_tool_problem_none_when_present(fresh_state, monkeypatch):
     assert dcs_decode.tool_problem() is None
 
 
+def _decodes_to_another_sound(monkeypatch):
+    """The ROMs hold other audio than the folder's WAV: a changed sound."""
+    def decode(cmd, timeout):
+        out = next(a for a in cmd if a.startswith("--extract-streams="))
+        base = os.path.dirname(out.split("=", 1)[1])
+        with open(os.path.join(base, "st_00001234.wav"), "wb") as f:
+            f.write(b"stock")
+    monkeypatch.setattr(cc_dcs, "_run", decode)
+    monkeypatch.setattr(cc_dcs, "_wav_pcm", lambda p: open(p, "rb").read())
+
+
 def _cc_tree(tmp_path):
     rom = tmp_path / "rom"
     rom.mkdir()
@@ -120,6 +131,7 @@ def test_cc_repack_refuses_out_loud_when_a_tool_is_gone(
     monkeypatch.setattr(dcs_decode, "_dcs_encoder_path",
                         "" if gone == "DCSEncoder" else "DCSEncoder.exe")
     rom, streams = _cc_tree(tmp_path)
+    _decodes_to_another_sound(monkeypatch)
     with pytest.raises(cc_dcs.DcsRepackError, match=f"{gone}.exe is not on this PC"):
         cc_dcs.repack(rom, streams, rom)
 

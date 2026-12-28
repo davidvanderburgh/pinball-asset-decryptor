@@ -30,6 +30,7 @@ def win(monkeypatch, tmp_path):
     a fake network serving *FAKE* as the pinned DCSExplorer.exe."""
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.delenv("PAD_NO_TOOL_DOWNLOAD", raising=False)
+    monkeypatch.delenv("PAD_DCSEXPLORER_DIR", raising=False)
     monkeypatch.setenv("PAD_PAYLOAD_DIR", str(tmp_path / "cache"))
     monkeypatch.setattr(dcs_decode, "_dcs_explorer_path", None)
     monkeypatch.setattr(dcs_decode, "_dcs_encoder_path", None)
@@ -149,6 +150,14 @@ def test_cc_repack_fetches_into_its_log(win, monkeypatch, tmp_path):
     streams.mkdir()
     (streams / "st_00001234.wav").write_bytes(b"RIFF")
     said = []
+
+    def decode(cmd, timeout):   # the ROMs hold other audio: a changed sound
+        out = next(a for a in cmd if a.startswith("--extract-streams="))
+        base = os.path.dirname(out.split("=", 1)[1])
+        with open(os.path.join(base, "st_00001234.wav"), "wb") as f:
+            f.write(b"stock")
+    monkeypatch.setattr(cc_dcs, "_run", decode)
+    monkeypatch.setattr(cc_dcs, "_wav_pcm", lambda p: open(p, "rb").read())
     # DCSEncoder's pin is the real one, so the fake bytes are refused:
     # the repack refuses out loud with the download's reason.
     with pytest.raises(cc_dcs.DcsRepackError,

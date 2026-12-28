@@ -170,4 +170,6 @@ shows it on first launch.
 ## License
 
 [MIT](LICENSE). Each upstream decryptor's reverse-engineering work is
-credited in its source project; this is the unification layer.
+credited in its source project; this is the unification layer. The Mac port
+of [DCSExplorer](https://github.com/mjrgh/DCSExplorer) that the macOS app
+carries is by Kyle ([sowoky](https://github.com/sowoky)).

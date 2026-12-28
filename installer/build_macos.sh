@@ -54,6 +54,12 @@ E2FS_DIR="$SCRIPT_DIR/build/e2fsprogs"
 rm -rf "$E2FS_DIR"
 bash "$SCRIPT_DIR/build_mac_e2fsprogs.sh" "$E2FS_DIR"
 
+# The decoder for DCS-era Williams sound ROMs and Cactus Canyon's: upstream has
+# no Mac build, so the app ships one built from its source (PAD-2648).
+DCSX_DIR="$SCRIPT_DIR/build/dcsexplorer"
+rm -rf "$DCSX_DIR"
+bash "$SCRIPT_DIR/build_mac_dcsexplorer.sh" "$DCSX_DIR"
+
 # The bundled and system FFmpeg builds can both lack the Chromaprint muxer.
 FPCALC_DIR="$SCRIPT_DIR/build/chromaprint"
 bash "$SCRIPT_DIR/fetch_mac_fpcalc.sh" "$FPCALC_DIR"
@@ -114,6 +120,10 @@ pyinstaller \
     --add-binary "$E2FS_DIR/dumpe2fs:e2fsprogs" \
     --add-binary "$E2FS_DIR/mke2fs:e2fsprogs" \
     --add-data "$E2FS_DIR/NOTICE:e2fsprogs" \
+    `# dcs_decode finds this one in <bundle>/dcsexplorer.` \
+    --add-binary "$DCSX_DIR/DCSExplorer:dcsexplorer" \
+    --add-data "$DCSX_DIR/LICENSE:dcsexplorer" \
+    --add-data "$DCSX_DIR/SOURCE:dcsexplorer" \
     --add-binary "$FPCALC_DIR/fpcalc:chromaprint" \
     --add-data "$FPCALC_DIR/LICENSE.md:chromaprint" \
     --add-data "$FPCALC_DIR/COPYING.LGPLv2.1:chromaprint" \
@@ -460,6 +470,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.mains_check" \
     --hidden-import "pinball_decryptor.plugins.stern.cabinet_model" \
     --hidden-import "pinball_decryptor.plugins.stern.port_derive" \
+    --hidden-import "pinball_decryptor.plugins.stern.lampbase" \
     --hidden-import "pinball_decryptor.plugins.stern.portgen" \
     --hidden-import "pinball_decryptor.plugins.stern.portshots" \
     --hidden-import "pinball_decryptor.plugins.stern.portchallenge" \
@@ -636,6 +647,14 @@ for t in debugfs e2fsck dumpe2fs mke2fs; do
 done
 env -i PATH=/usr/bin:/bin "$APP_PATH/Contents/Frameworks/e2fsprogs/debugfs" -V
 env -i PATH=/usr/bin:/bin "$APP_PATH/Contents/Frameworks/chromaprint/fpcalc" -version
+# The same for DCSExplorer: PyInstaller rewrites and signs what it bundles.
+# With no ROM named it prints its usage.
+DCSX_SAID="$(env -i PATH=/usr/bin:/bin "$APP_PATH/Contents/Frameworks/dcsexplorer/DCSExplorer" 2>&1 || true)"
+case "$DCSX_SAID" in
+    *"Usage: dcsexplorer"*) ;;
+    *) echo "ERROR: the bundled DCSExplorer does not run: $DCSX_SAID" >&2
+       exit 1 ;;
+esac
 
 # --- What macOS shows when the app first asks for the microphone ---------
 # Without this line macOS ends the app instead of asking (PAD-2284). Before signing: the signature covers Info.plist.

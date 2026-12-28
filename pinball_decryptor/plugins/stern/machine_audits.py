@@ -2,8 +2,9 @@
 
 **The records** are in the settings store :mod:`.machine_settings` reads (``/data/nv/<title>/NVM/<generation>``):
 u16 count at 0x3c, 40 bytes each, ``SHA1(caption)[20] | u16 id | u16 index | u32 a | u32 b | u32 c | u16 check |
-u16 0``.  The check is the inverted sum of the bytes of a, b and c.  The menu prints a + b (the game adds b into a and
-c from time to time; c is never cleared with the menu's own reset).
+u16 0``.  The check is the inverted sum of the bytes of a, b and c.  The menu prints a + b.  Its
+"Lifetime" figures, average score, power-ons and earnings (meter clicks at the country's rate) need more than this
+store holds.
 
 **Their names** are in the game program: a table of 28-byte rows ``fn | caption* | ram* | help* | u16 type, u16 id |
 u32 | u32 flags`` whose first row is "INVALID".  A row with id 0 has no record: the program works it out from others

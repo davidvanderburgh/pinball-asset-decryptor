@@ -159,6 +159,24 @@ def shots():
             and not re.search(r"shooter|trough|outlane|drain", n, re.I)][:10]
 
 
+def balls():
+    """How many balls the game believes it holds. WWE LE's trough has six switches for its four balls, and with six
+    in it the game kicks one after another out and never sees a ball end."""
+    n = keeper()["nballs"]
+    try:
+        import s1swmap
+        from s1elf import _Elf
+        game = os.path.join(WORK, "game")
+        exe = os.path.join(game, ".game_exe")
+        exe = os.path.join(game, open(exe).read().strip() if os.path.exists(exe) else "game")
+        with open(exe, "rb") as f:
+            at = _Elf(f.read()).syms["_ZL13balls_in_game"]
+        return min(n, s1swmap.Guest(s1swmap.game_pid(WORK)).u8(at) or n)
+    except Exception as e:                                            # an older game: every ball the trough can hold
+        say("ball count not read (%r)" % e)
+        return n
+
+
 def buttons():
     m = re.findall(r"left flipper (\S+), right flipper (\S+), start (\S+)", log())
     return m[-1] if m else None
@@ -171,11 +189,12 @@ def press(sw, secs="0.1"):
 
 def play(players):
     """A game to its end; where the picture was then."""
+    full = balls()
     starts, overs = log().count("a game starts"), log().count("the game is over")
     for _ in range(3):
         ball("coin", str(4 * players + 2))
         time.sleep(7 * players)
-        ball("trough", str(keeper()["nballs"]))                       # GOT's coin counter coil reads as a ball kick
+        ball("trough", str(full))                                    # GOT's coin counter coil reads as a ball kick
         time.sleep(3)
         ball("start")
         if until(lambda: log().count("a game starts") > starts, 25):
@@ -190,16 +209,16 @@ def play(players):
     while log().count("the game is over") == overs:
         if time.time() > end:
             raise SystemExit("the game did not end")
-        until(lambda: keeper()["balls"] < keeper()["nballs"], 12)
+        until(lambda: keeper()["balls"] < full, 12)
         if keeper()["in_shooter"]:
             ball("plunge")
         time.sleep(2)
-        for w in hit[turn % 3:][:5 + turn % 4 if turn < 4 else 2]:     # then only enough to count: WWE LE keeps the ball on
+        for w in hit[turn % 3:][:5 + turn % 4 if turn < 4 else 2]:     # then only enough to count
             ball("press", w, "0.15")
             time.sleep(0.3)
         time.sleep(1)
-        for _ in range(keeper()["nballs"]):
-            if keeper()["balls"] >= keeper()["nballs"]:
+        for _ in range(full):
+            if keeper()["balls"] >= full:
                 break
             ball("drain")
             time.sleep(0.5)
@@ -233,13 +252,15 @@ def type_in(text):
         at = LETTERS.index(c)
 
 
-def low():
-    """Every stored high score set to 1,000: {24 bytes, u64 score, u16 the inverse of the sum of those 32}."""
+def table(score):
+    """Every stored high score set to *score*: {24 bytes, u64 score, u16 the inverse of the sum of those 32}."""
     sys.path.insert(0, os.path.dirname(HERE))
     import s1grow
     import s1swmap
     with open(os.path.join(GROWN, "game"), "rb") as f:
-        at = s1grow.symbols(f.read())["hstd_entry_table_data"]
+        at = s1grow.symbols(f.read()).get("hstd_entry_table_data")
+    if not at:
+        return
     done = set()
     guest = s1swmap.Guest(s1swmap.game_pid(WORK))
     with open(guest.f.name, "r+b", buffering=0) as mem:
@@ -249,16 +270,15 @@ def low():
                 continue
             b = guest.read(p, 34)
             if any(b[:32]) and int.from_bytes(b[32:], "little") == ~sum(b[:32]) & 0xffff and int.from_bytes(b[24:32], "little"):
-                b = b[:24] + (1000).to_bytes(8, "little")
+                b = b[:24] + score.to_bytes(8, "little")
                 mem.seek(p + s1swmap.GUEST_BASE)
                 mem.write(b + (~sum(b) & 0xffff).to_bytes(2, "little"))
                 done.add(p)
-    check(len(done) > 3, "%d stored high scores lowered" % len(done))
+    say("%d stored high scores set to %d" % (len(done), score))
 
 
 def game(kind, players=1):
-    if kind == "high":
-        low()
+    table(1000 if kind == "high" else 900000000)                      # else nobody signs the game's own table
     sent, before, starts = len(reports()), log().count("asking whether"), None
     names = log().count(" is \"")
     at = play(players)

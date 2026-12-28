@@ -166,6 +166,14 @@ def test_pinball_2000_on_a_mac_shows_its_game_in_screen_sharing(mac, monkeypatch
     assert args[2] == "p2k" and "playfield" in args[3] and kw["shows"]
 
 
+def test_jersey_jacks_status_check_keeps_the_reason(monkeypatch):
+    monkeypatch.setattr(jjp, "platform_ok", lambda: False)
+    for info in (None, {}, {"wsl": "0"}):
+        assert jjp.state_text(info) == (jjp.NOT_HERE_STATE, jjp.NOT_HERE)
+    monkeypatch.setattr(jjp, "platform_ok", lambda: True)
+    assert jjp.state_text({})[0] == "Checking…"
+
+
 def test_jersey_jack_says_why_and_starts_nothing(monkeypatch, tmp_path):
     monkeypatch.setattr(jjp, "platform_ok", lambda: False)
     monkeypatch.setattr(jjp, "rig_available", lambda: True)

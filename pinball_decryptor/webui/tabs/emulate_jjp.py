@@ -197,7 +197,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                  go_label="Start", go_enabled=jjp.can_run(), busy=False, go_busy=False,
                  fix_label="Fix stuck state", fix_enabled=jjp.platform_ok(),
                  fix_busy=False,
-                 state_label="Checking…" if jjp.platform_ok() else "Not on this computer",
+                 state_label="Checking…" if jjp.platform_ok() else jjp.NOT_HERE_STATE,
                  state_hint="" if jjp.platform_ok() else jjp.NOT_HERE, tone="",
                  cells=[{"label": lbl, "key": k, "value": "—"}
                         for lbl, k in CELLS],

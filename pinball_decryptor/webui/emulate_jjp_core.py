@@ -78,6 +78,7 @@ def platform_ok():
     return sys.platform == "win32"
 
 
+NOT_HERE_STATE = "Not on this computer"
 NOT_HERE = ("The JJP emulator runs on Windows only. The game needs its purple USB "
             "security key, and an emulator on a Mac or a Linux computer can't "
             "read it.")
@@ -576,6 +577,8 @@ def state_text(info):
     "stopped", it is "no security key", and saying "stopped" would send them
     looking in the wrong place.
     """
+    if not platform_ok() and (info or {}).get("wsl") != "1":
+        return NOT_HERE_STATE, NOT_HERE
     if not info:
         return "Checking…", ""
     if info.get(_wsl_up.ASLEEP_KEY):

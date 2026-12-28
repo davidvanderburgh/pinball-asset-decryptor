@@ -1,6 +1,6 @@
 // PAD-2473: a number counts up to its new value (the scores and points of the League night and phone pages).
 //
-// This file imports nothing: those pages (static/night, static/phone) are served on their own and load it.
+// This file imports nothing: those pages (static/night, static/phone, static/live) are served on their own and load it.
 
 const STILL = matchMedia("(prefers-reduced-motion: reduce)");
 

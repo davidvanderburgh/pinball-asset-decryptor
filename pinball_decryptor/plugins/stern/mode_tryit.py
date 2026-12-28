@@ -291,6 +291,28 @@ def build_set(project, card, base=None, ffmpeg=None, log=None, progress=None, ca
                   code_object=bool(getattr(ws, "code_object", False)))
 
 
+def feed_into_stage(project, card, stage):
+    """PAD-2608: the project's score feed (and room lights) in *stage* for a run of code modes alone, whose set no Write
+    makes: ``scorefeed.cfg`` as Write's own step writes it. Returns the lines to say; never stops the run."""
+    from . import mode_write as MW
+    from . import room_lights as RL
+    from . import score_feed as SF
+    from .title_reader import game_program, TitleReadError
+    on, url = SF.load(project)
+    lights = RL.wanted(project)
+    if on and SF.url_problem(url):
+        on = False
+    if not on and not lights:
+        return []
+    try:
+        elf = game_program(card)[2]
+        plan = MW.feed_plan(project, elf, SF.project_title(project, probe=True))
+        MW.feed_into(plan, elf, stage, url if on else "", only=False, lights=lights)
+    except (MW.ModeWriteError, TitleReadError, OSError, ValueError, LookupError) as e:
+        return ["the score feed is left out of this run: %s" % str(e).rstrip(".")]
+    return list(plan.lines)
+
+
 def code_modes_with_assets(project):
     """``[(slug, CodeAssets)]`` of the project's CODE modes that carry assets of their own (a
     clip, a screen, music or calls, :mod:`.code_modes`): those go through Write's set like a form

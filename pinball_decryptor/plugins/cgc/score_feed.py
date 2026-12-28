@@ -24,7 +24,7 @@ TIP = ("After every game the machine sends the players' final scores to a server
        "high-score board on a TV, a spreadsheet, a home automation hub...). It is one JSON message a game, posted to "
        "the address you give. The game's own scoring is not touched. The machine needs a network cable.")
 LIVE_TIP = ("While a game is played, the machine also posts each thing that happens to the same address: the game's "
-            "start, each ball's start and end, a change of player, the scores (once a second while they change) and "
+            "start, each ball's start and end, a change of player, the scores (within a second as they change) and "
             "the game's end. Each carries the scores, who is up and their ball, so a stream overlay or a second "
             "screen shows the game live. The machine never waits for your server: what it does not take straight "
             "away is dropped. Off by default.")

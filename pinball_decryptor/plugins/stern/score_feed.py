@@ -352,7 +352,7 @@ def contract(url=""):
 #: the tick beside the Score feed's own, and what it does (the Network tab)
 LIVE_LABEL = "Also during the game"
 LIVE_TIP = ("While a game is played, the machine also posts each thing that happens to the same address: the game's "
-            "start, each ball's start and end, a change of player, the scores (once a second while they change), the "
+            "start, each ball's start and end, a change of player, the scores (within a second as they change), the "
             "start and end of multiballs, bonus and modes, a tilt and the game's end. Each carries every score, who is "
             "up and their ball, so a stream overlay or a second screen shows the game live. The machine never waits "
             "for your server: what it does not take straight away is dropped. Off to start with.")
@@ -362,7 +362,7 @@ LIVE_EVENTS = (
     ("game_start", "a game started (players is 1; it grows as players are added)"),
     ("ball_start", "a ball started for the player up (ball counts that player's balls this game)"),
     ("player_change", "the next player is up"),
-    ("score", "a score changed: sent at most once a second while scores change"),
+    ("score", "a score changed, or a player joined: sent at most twice a second while scores change"),
     ("mode_start", "a mode, multiball or bonus began: mode is its name, kind what it is"),
     ("mode_end", "it ended"),
     ("tilt", "the game was tilted"),
@@ -398,9 +398,8 @@ LIVE_ANSWER = ("Live events are posted one at a time, the same way, and never tr
                "read for the players' names, which PAD's own phone page sends; answer 204 when you have none.")
 #: the sample overlay the tab saves (tools/spike2_emu/modes/sdk/examples/score_feed_overlay)
 OVERLAY_FILES = ("overlay_server.py", "overlay.html", "README.md")
-OVERLAY_TIP = ("Saves a small server and an overlay page for OBS (a Browser source) or any browser on a second "
-               "screen. Run the server on the computer at your server's address: the page shows the live scores, the "
-               "player up, the ball and the modes running. README.md in the folder says how.")
+OVERLAY_TIP = ("Saves a small server and an overlay page to start your own from. README.md in the folder says how to run "
+               "them. The TV and stream page on the Network tab has a ready scoreboard and overlay.")
 
 
 def port_player(prof):

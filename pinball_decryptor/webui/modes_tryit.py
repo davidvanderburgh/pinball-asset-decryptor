@@ -900,6 +900,8 @@ class TryItMixin:
             shutil.copyfile(port, os.path.join(stage, MT.PORT_NAME))
         except OSError as e:
             return self._tryit_refuse("could not make the Try it folder %s: %s" % (stage, e))
+        for line in MT.feed_into_stage(project, card, stage):       # PAD-2608: a Write's own feed, here too
+            self._say("Try it: " + line)
         watch = self._watch_build(project, codes, stage)            # PAD-2338
         ok, out = (True, "") if watch else self._run(
             self.compile_cmd(os.path.join(stage, MT.OBJECT_NAME), [p for _s, p in codes]),

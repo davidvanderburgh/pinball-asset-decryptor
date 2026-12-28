@@ -188,7 +188,7 @@ export function ShowMe() {
   const next = v.next || (live.lost && !v.wait && !v.end && !ask);
   return html`<div class="walk live">
     ${lit ? html`<${Spot} box=${lit} cls=${ok && "ok"} />` : null}
-    <div class="walk-card" ref=${card} role="region" aria-label="Show me" style=${{ left: pos.left + "px", top: pos.top + "px", width: w + "px" }}>
+    <div class="walk-card" ref=${card} role="region" aria-label="Show me" data-step=${leaving ? "leaving" : v.id} style=${{ left: pos.left + "px", top: pos.top + "px", width: w + "px" }}>
       ${leaving ? html`<div class="walk-head"><span class="walk-ic"><${Icon} name="info" /></span><b>Keep what you picked?</b></div>
         <div class="walk-say" aria-live="polite">You picked something during this walk. Put it back, and it is as it was before.</div>
         <div class="walk-foot"><${Btn} kind="ghost" onClick=${() => setLeaving(false)}>Go on<//><span class="sp"></span>
@@ -197,13 +197,13 @@ export function ShowMe() {
             : html`<${Icon} name=${(ok || v.end) && !ask ? "check" : "play"} />`}</span>
           <b>${v.head}</b><span class="mono small muted">${i + " / " + n}</span></div>
         ${runner.note && !ask ? html`<div class="walk-note" aria-live="polite">${runner.note}</div>` : null}
-        <div class="walk-say" aria-live="polite">${ask ? "Answer the question on the screen, then the tour goes on."
+        <div class="walk-say" aria-live="polite">${ask ? "Answer the question on the screen, then the walk goes on."
           : away ? "This step is on another tab." : v.say}</div>
         <${Dots} i=${i - 1} n=${n} />
         <div class="walk-foot">
           ${v.end ? null : html`<${Btn} kind="ghost" onClick=${askLeave}>Leave<//>`}
           <span class="sp"></span>
-          ${there ? html`<${Btn} kind="primary" onClick=${() => call("ui.select_tab", v.tab)}><span>Go to </span><span>${there.title || there.label || ""}</span><//>`
+          ${there ? html`<${Btn} kind="primary" onClick=${() => call("ui.select_tab", v.tab)}>${`Go to ${there.label}`}<//>`
             : v.end ? html`${then ? html`<${Btn} onClick=${() => over(then)}>${then.title}<//>` : null}
                 <${Btn} kind="primary" onClick=${() => over()}>Done<//>`
             : next && !ok && !ask ? html`<${Btn} kind=${v.nextEnds ? "" : "primary"} onClick=${() => {

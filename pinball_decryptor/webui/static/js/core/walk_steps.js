@@ -26,7 +26,11 @@ const railOf = (S) => (ns(S, "shell").tabs || []).filter((t) => t.visible);
 const picked = (S, k) => (S.picked || {})[k] || 0;
 const lastRun = (S) => ns(S, "shell").last_run || { n: 0 };
 const running = (S, mode) => !!ns(S, "shell").running && (!mode || ns(S, "shell").run_mode === mode);
-const maker = (S) => (ns(S, "shell").mfr || {}).display || "";
+// "Spooky Pinball"; "Stern Pinball SAM" where a maker's eras differ in what they have
+const makerOf = (shell) => {
+  const m = shell.mfr || {}, eras = m.eras || [], era = eras.length > 1 && eras.find((e) => e.key === m.era);
+  return (m.display || "") + (era ? " " + era.label : "");
+};
 
 // The rail tab a task's tab is for the open maker, "" when it has none. Every maker's Emulate tab has its own name.
 export function tabFor(tab, tabs) {
@@ -42,7 +46,7 @@ export function canWalk(task, shell) {
   if (tabFor(task.tab, shell.tabs)) return { ok: true, why: "" };
   return { ok: false, why: noTab(shell) };
 }
-const noTab = (shell) => `${(shell.mfr || {}).display || ""} has no tab for this job.`;
+const noTab = (shell) => `${makerOf(shell)} has no tab for this job.`;
 
 const lockOf = (S, tab) => {
   const t = railOf(S).find((x) => x.ns === tab);
@@ -56,7 +60,7 @@ function chooseMaker(tab) {
     { id: "maker", at: [".picker .grid"], head: "Choose your manufacturer", say: "Click the maker of your game.",
       skip: (S) => ns(S, "shell").view === "mfr", done: (S) => ns(S, "shell").view === "mfr" && railOf(S).length > 0 },
     { id: "notab", at: [], head: "Not on this one", say: (S) => noTab(ns(S, "shell")), end: true,
-      skip: (S) => !!tabFor(tab, ns(S, "shell").tabs) },
+      skip: (S) => ns(S, "shell").view !== "mfr" || !!tabFor(tab, ns(S, "shell").tabs) },
   ];
 }
 
@@ -189,11 +193,11 @@ const build = [
 
 const flash = [
   { id: "noflash", tab: "write", at: ['[data-guide="write-primary"]'], head: "Not on this one", end: true,
-    say: (S) => `${maker(S)} games are updated with a file, not with an SD card image. Build and flash your card shows how to make it.`,
+    say: (S) => `There is no card image to flash for ${makerOf(ns(S, "shell"))} games. Build and flash your card shows how to put your changes on the machine.`,
     skip: (S) => !!ns(S, "write").flash },
   { ...build[0], say: "It opens a window that asks what to do. Nothing starts yet." },
-  { id: "write", tab: "write", at: ['[data-guide="flash-write"]'], head: "Tick Write an image", skip: (S) => !dlg(S), back: gone,
-    say: (S) => (dlg(S) && dlg(S).build ? "Tick this one, and take the tick off Build a fresh image." : "Tick this one."),
+  { id: "write", tab: "write", at: ['[data-guide="flash-write"]'], head: "Tick writing a card", skip: (S) => !dlg(S), back: gone,
+    say: (S) => (dlg(S) && dlg(S).build ? "Tick this one, and take the tick off building a fresh image." : "Tick this one."),
     done: (S) => !!dlg(S) && !!dlg(S).write && !dlg(S).build },
   { id: "image", tab: "write", at: ['[data-guide="flash-image"]'], head: "Pick the image", skip: (S) => !dlg(S), back: gone,
     say: (S) => (dlg(S) && dlg(S).image_path ? "One is picked already. Press Next to use it, or Browse… for another." : "Press Browse… and pick the card image."),
@@ -285,7 +289,7 @@ const WALKS = {
   images: () => [...chooseMaker("images"), ...extracting(same("images")), ...swap("images")],
   text: () => [...chooseMaker("text"), ...extracting(same("text")), ...changeText],
   build: () => [...chooseMaker("write"), ...extracting(same("write")), ...build],
-  flash: () => [...chooseMaker("write"), ...extracting(same("write")), ...flash],
+  flash: () => [...chooseMaker("write"), ...flash],
   multiboot: () => [...chooseMaker("multiboot"), ...multiboot],
   emulate: () => [...chooseMaker("emulate"), ...emulate],
   transfer: () => [...chooseMaker("modpack"), ...extracting(same("modpack")), ...transfer],

@@ -285,7 +285,7 @@ a.vid-sound-go:hover { color: var(--accent); }
 .vr-clip { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .vr-box { position: absolute; box-sizing: border-box; border: 2px solid rgba(255,255,255,.85); box-shadow: 0 0 0 4000px rgba(6,8,11,.5); }
 .vr-count { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: min(26vh, 220px); font-weight: 700;
-  line-height: 1; text-shadow: 0 4px 30px rgba(0,0,0,.7); pointer-events: none; animation: vr-count .35s ease-out; }
+  line-height: 1; text-shadow: 0 4px 30px rgba(0,0,0,.7); pointer-events: none; animation: vr-count var(--dur-slow) ease-out; }
 @keyframes vr-count { 0% { transform: scale(1.5); opacity: 0; } }
 .vr-clock { position: absolute; top: 12px; left: 12px; display: flex; gap: 8px; align-items: center; padding: 5px 11px; border-radius: 99px;
   background: rgba(6,8,11,.72); color: #fff; }

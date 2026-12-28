@@ -762,6 +762,25 @@ def game_in_play(machine):
     return int(game.group(1)), 0
 
 
+#: when the trace was last written, and when the machine started
+GAME_SEEN = 'echo "seen $(stat -c %%Y %s 2>/dev/null || echo 0) booted $(date +%%s) $(cut -d" " -f1 /proc/uptime)"'
+_GAME_SEEN = re.compile(r'seen (\d+) booted (\d+) ([\d.]+)')
+
+
+def playing_now(machine):
+    """PAD-2601: whether a game is being played: True, False, or None when the card can't tell. A trace nobody wrote
+    since the machine started may be from modes the card has no more, so its last word is not taken for a no."""
+    trace = _p(machine)['trace']
+    if not trace:
+        return None
+    if game_in_play(machine):
+        return True
+    got = _GAME_SEEN.search(_sh(machine, GAME_SEEN % trace, 30))
+    if not got:
+        return None
+    return False if int(got.group(1)) > int(got.group(2)) - float(got.group(3)) else None
+
+
 def wait_for_game_over(machine, said=None, skip=None, poll=None, cap=None, sleep=time.sleep, clock=time.monotonic):
     """Wait while a game is played on the machine. ``said(game, seconds)`` hears each look that finds one in play;
     ``skip()`` true stops the wait. ``'none'`` (no game was in play), ``'over'``, ``'skipped'`` or ``'timeout'``."""

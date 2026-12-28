@@ -19,7 +19,8 @@ s1_paths
 echo "wsl=1"
 echo "work=$S1_WORK"
 # the distro name lets the GUI reach the run-dir files over \\wsl.localhost\<d>\
-echo "distro=${WSL_DISTRO_NAME:-}"
+# (in a Mac's container there is none, and the app asks s1io.py instead)
+echo "distro=${WSL_DISTRO_NAME:-${S1_BOX:+box}}"
 
 # one-time setup present?
 [ -x "$S1_QEMU" ] && echo "qemu_built=1" || echo "qemu_built=0"

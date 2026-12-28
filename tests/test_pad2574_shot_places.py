@@ -23,13 +23,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAMES = {"Godfather": (50, True), "GunsNRoses": (55, True), "Wonka": (35, True),
          "queen": (30, True), "abba": (25, True), "alien": (20, True), "predator": (18, True),
          "halloween_78": (38, False), "ultraman": (38, False),
-         "bonjovi": (60, False), "dune": (50, False), "labyrinth": (40, False), "winchester": (55, False)}
+         "bonjovi": (60, False), "dune": (50, False), "labyrinth": (40, False), "winchester": (55, False),
+         # PAD-2593: American, Dutch, Chicago Gaming, Pedretti and Stern Spike 1
+         "bbq": (30, True), "galactic_tank_force": (45, True), "hot_wheels": (33, True), "houdini": (45, True),
+         "legends_of_valhalla": (28, True), "oktoberfest": (50, True), "big_lebowski": (45, True), "AAIW": (20, True),
+         "AFM": (25, True), "CC": (27, True), "CC117": (27, True), "MB": (37, True), "MM": (30, True), "FH2": (25, True),
+         "TOTAN": (33, True), "GOT_LE": (34, True), "KISS_LE": (30, True), "ghostbusters_le": (18, False),
+         "can_crusher": (15, False), "WN": (15, False), "primus": (15, False)}
 
 
 def _ports():
     """{game: (port file's name, port)} of every maker, the newest build of each."""
     got = {}
-    for folder in SP._PORTS.values():
+    for folder in sorted({f for folders in SP._PORTS.values() for f in folders}):
         for path in sorted(glob.glob(os.path.join(ROOT, "tools", *folder, "*.json"))):
             if not path.endswith(".live.json"):
                 with open(path, encoding="utf-8") as f:
@@ -89,7 +95,7 @@ def test_the_paths_come_from_the_flipper_across():
             assert got["from"] == up["right"], (game, n)
         elif to["x"] > f["w"] * 0.75:
             assert got["from"] == up["left"], (game, n)
-    assert min(drawn.values()) >= 15, drawn
+    assert all(n >= (15 if GAMES[g][0] >= 27 else 5) for g, n in drawn.items()), drawn
 
 
 @needs_node
@@ -142,4 +148,6 @@ def test_the_row_of_the_feature_table():
         return types.SimpleNamespace(key=key, _era=era)
     assert all(SP.offered(mfr(k)) for k in ("jjp", "pb", "spooky", "bof"))
     assert SP.offered(mfr("stern", "spike2")) and SP.offered(mfr("stern", "spike3"))
-    assert not SP.offered(mfr("stern", "spike1")) and not SP.offered(mfr("cgc")) and not SP.offered(mfr("ap"))
+    # PAD-2593: and on the rest whose modes pick shots; a maker or a Stern of an era with no modes has none
+    assert all(SP.offered(mfr(k)) for k in ("ap", "dp", "cgc", "pedretti")) and SP.offered(mfr("stern", "spike1"))
+    assert not SP.offered(mfr("stern", "sam")) and not SP.offered(mfr("stern", "whitestar")) and not SP.offered(mfr("williams"))

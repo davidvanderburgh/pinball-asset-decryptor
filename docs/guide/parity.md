@@ -62,7 +62,7 @@ The last row is how much of what could apply each platform has.
 | Remote buttons | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Score feed | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Mode boards | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| Shots light up on the playfield |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
+| Shots light up on the playfield | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Room lights | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Room on the card checked before a build starts | · |  | · |  | · |  |  | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Machine health | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
@@ -91,7 +91,7 @@ The last row is how much of what could apply each platform has.
 | Cut out a subject | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Pick while extracting | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
 | Go back to an earlier state | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
-| Emulator starts without a boot after an edit |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · | · |
+| Emulator starts without a boot after an edit | ✓ | ✓ | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Sharper picture in the emulator |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
 | Emulator boot shown as steps | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | ✓ | · |
 | Emulate a Showcase game | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
@@ -138,6 +138,7 @@ The last row is how much of what could apply each platform has.
 | Fast multi-boot build and update | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Own scores for a multi-boot game with custom modes | · |  | · | · | · | · |  | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | My machines | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
+| Power on and off (smart plug) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Get the maker's newer code | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Multi-boot games named on My machines | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Multi-boot updated from My machines | ✓ | ✓ | · |  | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
@@ -180,13 +181,13 @@ The last row is how much of what could apply each platform has.
 | The game's light shows in a mode |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
 | Shaker in a mode |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
 | Held coils in a mode | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| Emulate on a Mac | ✓ | ✓ |  | ✓ |  | ✓ |  |  | ✓ |  | ✓ | ✓ | ✓ |  | ✓ |  |  |  |
+| Emulate on a Mac | ✓ | ✓ | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
 | Emulator save states | ✓ | ✓ | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Rewind in the emulator |  |  | · |  | · |  | · |  |  | · |  |  | ✓ |  | · | · | · | · |
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 91% | 91% | 27% | 74% | 14% | 92% | 92% | 61% | 92% | 14% | 92% | 99% | 100% | 66% | 97% | 14% | 72% | 33% |
+| **Share of what applies** | 93% | 91% | 33% | 75% | 21% | 93% | 93% | 64% | 93% | 21% | 93% | 99% | 100% | 68% | 97% | 21% | 77% | 40% |
 
 Why a cell is · (can't apply there):
 
@@ -205,7 +206,10 @@ Why a cell is · (can't apply there):
 - **Best size for every clip**: it works out how much video memory a clip takes, and only the video chip in Spike 2 machines has been measured.
 - **Wi-Fi options**: they fix Spike 2's own system and its USB Wi-Fi drivers; no other machine has been measured.
 - **Game controller** (Capcom, DE, Sega, Whitestar, WPC): the app has no Emulate tab for these games, so there is nothing to play.
+- **Emulate on a Mac** (Capcom, DE, Sega, Whitestar, WPC): the app has no Emulate tab for these games, so there is nothing to run.
+- **Emulate on a Mac** (JJP): the games only run with their purple USB key, which Docker on a Mac can't reach, and their copy protection needs a debugger that Intel programs don't have on Apple silicon.
 - **Emulator save states** (JJP): the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live licence from its USB key, so a running game can't be frozen (PAD-2523).
+- **Emulator starts without a boot after an edit** (JJP): the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live licence from its USB key, so its boot can't be frozen and kept (PAD-2591).
 - **Rewind in the emulator** (JJP): the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be kept (PAD-2547).
 - **Remote buttons** (Pedretti): their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a press to the game (PAD-2373).
 - **Co-op awards** (CGC, Pedretti, Spike 1): their games keep the screen once a game is over, so nothing can show the awards (PAD-2496).

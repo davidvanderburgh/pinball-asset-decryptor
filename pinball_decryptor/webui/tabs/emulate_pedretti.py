@@ -30,7 +30,8 @@ class EmulatePedrettiTab(BoxSavesMixin, EmulateCGCTab):
              "leave out the Linux its program needs.")
     FILE_TIP = ("The game's update (.zip). It is only read: the emulator unpacks "
                 "it once, so the next start is quicker.")
-    NOT_HERE = "The Pedretti Gaming emulator runs on Windows only."
+    NOT_HERE = ("The Pedretti Gaming emulator runs on Windows and on a Mac. "
+                "It does not run on a Linux computer.")
     MISSING = ("The Pedretti Gaming emulator is missing from tools/pedretti_emu - "
                "this install looks incomplete.")
     PICK_FIRST = "Pick the game's update (.zip) first."
@@ -40,7 +41,7 @@ class EmulatePedrettiTab(BoxSavesMixin, EmulateCGCTab):
     # save states (webui/box_saves.py), not Chicago Gaming's own scripts
     SLOTS_LOG = "Pedretti"
     BOX_RIGS = "pedretti"
-    WARM_START = False
+    WARM_START = False          # Chicago Gaming's way; BoxSavesMixin._saves_env asks for this rig's
     _box_core = core
 
     def __init__(self, window):

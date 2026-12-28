@@ -41,6 +41,7 @@ if [ "${1:-}" = _in ]; then             # inside the new namespaces, before the 
 fi
 . "$(dirname "$0")/boxrigs.sh"
 box_rig "${1:-}" || exit 2
+GIVEN=("$@")
 RUN=$2; shift 2                         # the run_game.sh that called, under tools/
 . "$XBOX_TOOLS/../rigboard.sh"
 VISIBLE=0 AUDIO=0 ARGS=()
@@ -50,6 +51,7 @@ for a in "$@"; do
     esac
 done
 AUDIO=$(rigboard_audio "$VISIBLE" "$AUDIO")
+[ "$R_RIG" != pb ] || PAD_WARM=0        # Predator boots quicker than its 11 GB save loads (PAD-2591)
 
 [ "$R_RIG" != bof ] || ARGS+=(--detach)  # its run_game.sh stays with the game otherwise
 
@@ -66,6 +68,21 @@ T=$(cd "$XBOX_TOOLS/.." && pwd)
         tar -C "$BOX/pad/tools/$(dirname "$f")" -xf - --no-same-owner
 done) || { echo "box.sh: the emulator's scripts could not be copied" >&2; exit 1; }
 chmod -R a+rX "$BOX/pad"
+
+# PAD_WARM=1: from the state saved after the last boot, if the edit allows it
+export BOX BOX_SLOT R_ROOT R_RIGS R_CACHE R_SAVES
+warm() { python3 "$XBOX_TOOLS/boxwarm.py" "$1" "$R_RIG" "$RUN" ${ARGS[@]+"${ARGS[@]}"}; }
+if [ "${PAD_WARM:-0}" = 1 ] && [ -z "${BOX_NO_WARM:-}" ] && warm open; then
+    # (its files come back with it: what loaded needs of them is there by then)
+    if PAD_VISIBLE=$VISIBLE PAD_HIDDEN=$((1 - VISIBLE)) PAD_AUDIO=$AUDIO BOX_WARM=$R_SAVES/.boot$BOX_SLOT/state \
+        bash "$XBOX_TOOLS/boxload.sh" "$R_RIG"; then
+        (warm loaded < /dev/null > /dev/null 2>&1 &)
+        echo "This run can be saved."
+        exit 0
+    fi
+    echo "Booting: the saved boot would not load."
+    BOX_NO_WARM=1 exec bash "$0" "${GIVEN[@]}"
+fi
 
 # into the box: a path under tools/ is that of the copy, one on another drive a
 # copy of what it names
@@ -100,6 +117,17 @@ if [ "$R_RIG" = pbio ]; then            # Alien, ABBA, Queen: the machine's own 
     done < "$B/layers" > "$BOX/mounts"
 fi
 
+if [ "${PAD_WARM:-0}" = 1 ]; then         # (for the Godot games: boxgodot.c)
+    case "$R_RIG" in bof|spooky) truncate -s 8M "$BOX/pack.log"; chmod 666 "$BOX/pack.log"
+        printf '\1' | dd of="$BOX/pack.log" conv=notrunc status=none ;; esac
+    # what the game opens from here on is noted, and its boot kept (boxwarm.py)
+    warm watch < /dev/null > "$BOX/warm.log" 2>&1 & WATCH=$!
+    for _ in $(seq 1 600); do
+        [ ! -f "$BOX/watching" ] && kill -0 "$WATCH" 2>/dev/null || break
+        sleep 0.05
+    done
+fi
+
 mkfifo -m 666 "$BOX/audio.fifo"
 python3 "$XBOX_TOOLS/boxtool.py" alsa "$BOX/audio.fifo" "$BOX/asound.conf" || exit 1
 # (three SDLs without ALSA write the pipe themselves, at the game's own rate;
@@ -127,6 +155,11 @@ if [ "$RC" != 0 ]; then
     cat "$BOX/outer.log" >&2
     box_kill
     exit "$RC"
+fi
+# before anybody plays: a press made while it is being saved would be in it
+if [ -n "${WATCH:-}" ]; then
+    wait "$WATCH" && touch "$BOX/warm"
+    cat "$BOX/warm.log"
 fi
 NAME=$(box_name); NAME=${PAD_TITLE:-${NAME:-$(box_state title)}}
 rm -f "$BOX/starting"

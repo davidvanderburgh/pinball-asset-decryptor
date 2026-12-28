@@ -48,7 +48,8 @@ from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
 
 from . import locate as L
 from .elf import parse_elf
-from .emulator import DESC_BASE, MAX_RECORDS, PAGE, Spike2Emu, _R, _algn, _u32
+from .emulator import (DESC_BASE, MAX_RECORDS, PAGE, Spike2Emu, _R, _algn, _u32,
+                       kept_static, share_static)
 from unicorn import UC_PROT_EXEC, UC_PROT_READ
 
 
@@ -977,7 +978,10 @@ def extract_category_audio_parallel(game_real_path, image_path, sc_files, out_di
         again = []
         sizes = [_sz(t[4]) for t in tasks]
         all_bytes, done_bytes = sum(sizes), 0
-        with ctx.Pool(nworkers, maxtasksperchild=1) as pool:
+        # What the search above read off the game program goes with each process
+        # (PAD-2598): it took a second or more of every bank.
+        with ctx.Pool(nworkers, initializer=share_static,
+                      initargs=(kept_static(),), maxtasksperchild=1) as pool:
             for i, (n, t) in pool.imap_unordered(_bank_pool_indexed,
                                                  list(enumerate(tasks))):
                 task = tasks[i]

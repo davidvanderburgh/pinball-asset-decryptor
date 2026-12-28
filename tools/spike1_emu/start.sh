@@ -345,7 +345,14 @@ fi
 #     all live in playaudio.sh.  PAD_AUDIO=1 opts in (the GUI's Emulate tab
 #     sets it; scripted runs stay muted by default).  The volume/mute knob
 #     reaches padplay.py through PAD_AUDIO_CTL, forwarded by playaudio.sh.
-if [ "${PAD_AUDIO:-0}" = "1" ]; then
+if [ "${PAD_AUDIO:-0}" = "1" ] && [ "${S1_BOX:-0}" = 1 ]; then
+    # a Mac's container: into its sound server, as the other rigs there do
+    mkdir -p "$S1_WORK/spk"; echo "$S1_EMU_PID" > "$S1_WORK/spk/game.pid"
+    CGC_RATE="${S1_PCM_RATE:-44100}" setsid bash "$REPO/tools/cgc_emu/sound.sh" \
+        "$S1_AUDIO_FIFO" "$S1_WORK/spk" "Spike 1" "${PAD_AUDIO_CTL:-}" \
+        >"$S1_WORK/audio.log" 2>&1 < /dev/null &
+    log "Audio up."
+elif [ "${PAD_AUDIO:-0}" = "1" ]; then
     pkill -f "playaudio.sh $S1_AUDIO_FIFO" 2>/dev/null
     pkill -f "padrelay.py $S1_AUDIO_FIFO" 2>/dev/null
     # PAD_AUDIO_FMT_FIXED: this rig KNOWS its PCM format (s16, from the game

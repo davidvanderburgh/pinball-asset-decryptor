@@ -1,0 +1,92 @@
+{
+ "title": "Attack From Mars",
+ "ties": {
+  "c_motor_bank": [
+   "lamp_46"
+  ],
+  "c_ramp_enter": [
+   "lamp_28",
+   "lamp_42"
+  ],
+  "drop_target": [
+   "lamp_18"
+  ],
+  "l_motor_bank": [
+   "lamp_45"
+  ],
+  "l_ramp_enter": [
+   "lamp_24",
+   "lamp_25"
+  ],
+  "l_ramp_exit": [
+   "lamp_24",
+   "lamp_25"
+  ],
+  "left_loop_hi": [
+   "lamp_74",
+   "lamp_75"
+  ],
+  "left_loop_lo": [
+   "lamp_74",
+   "lamp_75"
+  ],
+  "left_outlane": [
+   "lamp_82"
+  ],
+  "left_return": [
+   "lamp_83"
+  ],
+  "left_top_lane": [
+   "lamp_43"
+  ],
+  "m_a_rtian_target": [
+   "lamp_77"
+  ],
+  "m_artian_target": [
+   "lamp_76"
+  ],
+  "ma_r_tian_target": [
+   "lamp_78"
+  ],
+  "mar_t_ian_target": [
+   "lamp_48"
+  ],
+  "mart_i_an_target": [
+   "lamp_68"
+  ],
+  "marti_a_n_target": [
+   "lamp_62"
+  ],
+  "martia_n_target": [
+   "lamp_61"
+  ],
+  "r_motor_bank": [
+   "lamp_47"
+  ],
+  "r_ramp_enter": [
+   "lamp_34",
+   "lamp_35"
+  ],
+  "r_ramp_exit": [
+   "lamp_34",
+   "lamp_35"
+  ],
+  "right_loop_hi": [
+   "lamp_41",
+   "lamp_66"
+  ],
+  "right_loop_lo": [
+   "lamp_41",
+   "lamp_66"
+  ],
+  "right_outlane": [
+   "lamp_85"
+  ],
+  "right_return": [
+   "lamp_84"
+  ],
+  "right_top_lane": [
+   "lamp_44"
+  ]
+ }
+}

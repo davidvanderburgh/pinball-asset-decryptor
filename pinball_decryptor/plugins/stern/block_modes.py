@@ -1374,8 +1374,8 @@ def starter(name, shots=()):
         ]})
 
 
-def new_blocks_mode(project, name, shots=(), example=None):
-    """A new blocks mode in ``modes/<slug>/``: its program (:func:`starter` on ``shots``), the C
+def new_blocks_mode(project, name, shots=(), example=None, program=None):
+    """A new blocks mode in ``modes/<slug>/``: its program (:func:`starter` on ``shots``, or ``program``), the C
     it makes and a default assets.json. Returns ``(slug, path of the C)``. Never overwrites a
     folder that exists."""
     from . import mode_tryit as MT
@@ -1386,7 +1386,7 @@ def new_blocks_mode(project, name, shots=(), example=None):
     if example == "ramps" and not shots:
         shots = [n for n, _m in MP.GODZILLA_PRO_1_15.shots]
     os.makedirs(MP.mode_folder(project, slug))
-    path = save(project, slug, starter(name, shots))
+    path = save(project, slug, dict(program, name=name) if program else starter(name, shots))
     return slug, path
 
 
@@ -2035,6 +2035,15 @@ def combo_ms(hat):
     except (TypeError, ValueError):
         secs = 3.0
     return int(round(max(COMBO_SECONDS_MIN, min(COMBO_SECONDS_MAX, secs)) * 1000))
+
+
+#: PAD-2607: a port's shots that are no shot at the playfield, by a word of the name (is_cabinet in the C)
+CABINET_WORDS = ("button", "Trough")
+
+
+def is_cabinet(name):
+    """Is this shot of the port's a flipper button or the trough? "Any shot" is none of them."""
+    return any(w in str(name) for w in CABINET_WORDS)
 
 
 def combo_steps(hat):
@@ -3587,7 +3596,7 @@ def to_c(program, slug, probes=False, timer=False):
                 if gate:
                     test = "(%s && %s)" % (gate, test)
             elif kind == "any_shot":
-                test = "(shot & named)"
+                test = "(shot & aimed)"
                 if gate:
                     test = "(%s && %s)" % (gate, test)
             elif kind == "switch":                       # PAD-675: the game's 0x1 dispatch, one a switch hit
@@ -3912,6 +3921,7 @@ def to_c(program, slug, probes=False, timer=False):
         nshots, ", ".join(_c_str(s) for s in g.shots) or "0"))
     L.append("UNUSED static uint64_t S[%d];                /* each shot's mask; 0 = this game has none */" % nshots)
     L.append("static uint64_t named;               /* every named shot */")
+    L.append("static uint64_t aimed;               /* PAD-2607: those on the playfield: what any shot means */")
     L.append("UNUSED static const char *const EVENT_NAMES[%d] = {%s};" % (
         nevents, ", ".join(_c_str(e) for e in g.events) or "0"))
     L.append("UNUSED static int E[%d];                     /* each event's id; -1 = this game has none */" % nevents)
@@ -4971,16 +4981,33 @@ def to_c(program, slug, probes=False, timer=False):
         L.append("}")
         L.append("")
     L.append("/* ---- the callbacks ---- */")
+    L.append("static int is_cabinet(const char *name)   /* PAD-2607: a flipper button or the trough is no shot */")
+    L.append("{")
+    L.append("    static const char *const word[2] = { %s };" % ", ".join('"%s"' % w for w in CABINET_WORDS))
+    L.append("    const char *a, *b;")
+    L.append("    int k;")
+    L.append("    for (; *name; name++)")
+    L.append("        for (k = 0; k < 2; k++) {")
+    L.append("            for (a = name, b = word[k]; *b && *a == *b; a++, b++)")
+    L.append("                ;")
+    L.append("            if (!*b) return 1;")
+    L.append("        }")
+    L.append("    return 0;")
+    L.append("}")
+    L.append("")
     L.append("static void on_init(void)")
     L.append("{")
     L.append("    int i;")
     L.append("    uint64_t mask;")
+    L.append("    const char *name;")
     L.append("    for (i = 0; i < %d; i++)" % len(g.shots))
     L.append("        S[i] = SHOT_NAMES[i] && SHOT_NAMES[i][0] ? pm_shot(SHOT_NAMES[i]) : 0;")
     L.append("    for (i = 0; i < %d; i++)" % len(g.events))
     L.append("        E[i] = EVENT_NAMES[i] && EVENT_NAMES[i][0] ? pm_event(EVENT_NAMES[i]) : -1;")
-    L.append("    for (i = 0; pm_shot_at(i, &mask); i++)")
+    L.append("    for (i = 0; (name = pm_shot_at(i, &mask)) != 0; i++) {")
     L.append("        named |= mask;")
+    L.append("        if (!is_cabinet(name)) aimed |= mask;")
+    L.append("    }")
     L.append('    pm_log("ready on %%s %%s: %%d shot(s) named by the blocks", pm_game(), pm_version(), %d);'
              % len(g.shots))
     for i, n in enumerate(g.starts):                # PAD-2266: where the variables start, before the first game too
@@ -5701,7 +5728,7 @@ static unsigned long combo_chain_at, combo_chain_ms;   /* when the last one was 
 static int combo_step_is(const int *step, uint64_t shot, uint64_t lit)
 {
     int a;
-    if (step[0] == -1) return (shot & named) != 0;
+    if (step[0] == -1) return (shot & aimed) != 0;
     if (step[0] == -2) return (shot & lit) != 0;
     for (a = 0; a < COMBO_ALTS && step[a] >= 0; a++)
         if (S[step[a]] && (shot & S[step[a]]) != 0) return 1;

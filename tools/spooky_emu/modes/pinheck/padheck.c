@@ -1479,8 +1479,16 @@ static int co_text(u32 now)
             key = key * 31 + (u8)*p;
     if (R.drawn_lines && (R.drawn_lines != 1 || R.drawn_to > 1))    /* PAD-2367: a mode's panel stood elsewhere */
         undraw();
+#ifdef TEXT_ABI_AMH
+    /* PAD-2496: after a game its own high scores come round on the same lines, and on the one under them */
+    if (R.drawn_lines == 1 && key == R.drawn_key && now - R.drawn_ms < (R.co_show > 1 ? 200 : 1000))
+        return 1;
+    if (R.co_show > 1)
+        text_line_clear(2);
+#else
     if (R.drawn_lines == 1 && key == R.drawn_key && now - R.drawn_ms < 1000)
         return 1;
+#endif
     R.drawn_key = key;
 #ifndef TEXT_ABI_AMH
     GAME_text_show(GAME_this, 3, 1);

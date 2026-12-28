@@ -767,28 +767,16 @@ on the game's own playfield picture, which was taken before the rings were
 fitted. **Ring map** in the toolbar hides or shows it. Which ring shows a
 given picture is decided by the game.
 
-### Handicap levels, co-op awards and characters
+### Handicap levels
 
-These are on the Play options tab for Jersey Jack, Spooky, Pinball Brothers,
-Barrels of Fun, American Pinball and Dutch Pinball games. All are off by
-default.
+**Levels**, on the Play options tab's Handicap card, sets what each level from
+-3 to +3 does. It is there for Jersey Jack, Spooky, Pinball Brothers, Barrels of
+Fun, American Pinball and Dutch Pinball games.
 
-**Levels**, on the Handicap card, sets what each level from -3 to +3 does. One
-row is the time custom modes last. The other adds seconds to the game's own ball
-save, or takes them off. **Defaults** puts the app's own numbers back. Stern
-Spike 1, Chicago Gaming and Pedretti games have the time row only.
-
-**Co-op awards** shows who did best when a co-op or team game ends: most points,
-most custom modes finished, longest ball. **Awards** picks which ones show and
-names them.
-
-**Co-op characters** lets each player pick a character at their first ball. The
-flipper buttons step through the list. Each character has an ability, such as
-longer custom modes, fewer shots, double points or a longer ball save.
-**Characters** changes the names and the abilities. Alice in Wonderland has the
-awards but no characters.
-
-The awards and the characters need **Co-op play** ticked too.
+- One row is the time custom modes last.
+- The other adds seconds to the game's own ball save, or takes them off. Stern
+  Spike 1, Chicago Gaming and Pedretti games do not have it.
+- **Defaults** puts the app's own numbers back.
 
 ### Captions (Stern Spike 2 and 3)
 

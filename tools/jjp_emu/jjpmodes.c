@@ -10783,8 +10783,10 @@ static int hc_six(const char *v, int lo, int hi, int *t)
     while (*v) {
         while (*v == ' ' || *v == '\t' || *v == ',') v++;
         if (!*v) break;
-        char *end; long x = strtol(v, &end, 10);
-        if (end == v || (*end && *end != ' ' && *end != '\t' && *end != ',') || got == 6 || x < lo || x > hi) return 0;
+        const char *end = v + (*v == '-');             /* no strtol: the games' glibc lacks its C23 name */
+        while (*end >= '0' && *end <= '9') end++;
+        long long x = end - v > 5 ? hi + 1LL : num(v);
+        if (end == v + (*v == '-') || (*end && *end != ' ' && *end != '\t' && *end != ',') || got == 6 || x < lo || x > hi) return 0;
         n[got++] = (int)x; v = end;
     }
     if (got != 6) return 0;

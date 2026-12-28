@@ -58,7 +58,7 @@ static void cr_consider(int ig)
 static int cd_hk_valid(void *a)
 {
     (void)a;
-    if (!pf_forcing && !cd_valid) { cd_valid_at = now_ms(); cd_valid = 1; }
+    if (!pf_forcing && !cd_valid) { cd_valid_at = now_ms(); cd_valid = 1; lg("co-op: the ball is on the playfield"); }
     return 0;
 }
 static void cd_ball(int on)
@@ -75,7 +75,7 @@ static void cd_save_tick(int ig)
     if (!ig || !cd_ball_at || cd_save_done || !ball_api() || ch_draining) return;
     int p = hc_player(), add = hc_save[hc_level(p) + 3] + (cd_ability(p) == AB_SAVE ? CR_SAVE : 0);
     if (!add) { if (cd_valid) cd_save_done = 1; return; }
-    if (sel_open || (cr_wanted() && cr_n && co_game && !cd_valid)) return;      /* the pick may change it */
+    if (sel_open || (cr_wanted() && cr_n && co_game && !cd_valid && cr_pick[p] < 0)) return;      /* the pick may change it */
     if (any_ours_running()) { cd_save_done = 1; return; }                       /* the saver may be ours */
     int cs = saver_now(), bip = balls_in_play();
     if (bip < 1 || (cs <= 0 && (add < 0 || !cd_valid || now_ms() - cd_valid_at < 2000))) return;

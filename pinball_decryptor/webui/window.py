@@ -943,6 +943,9 @@ class WebWindow:
     def end_card(self, ok):
         """The run is over: a finished card stays in view, whole, until the next run; one that failed or was canceled
         is taken away."""
+        # PAD-2606: how the run ended, for the page (a guided walk waiting on it)
+        last = self.ctx.store.get("shell", "last_run") or {}
+        self.ctx.store.set("shell", last_run={"n": int(last.get("n") or 0) + 1, "mode": self._run_mode, "ok": bool(ok)})
         card = self._footer().get("card")
         if card:
             self._set_footer(card=dict(card, phase="done") if ok else None)

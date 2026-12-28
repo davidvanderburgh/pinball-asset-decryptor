@@ -15,6 +15,8 @@ import { MoveList } from "./core/movelist.js";
 import { Light } from "./core/lamp.js";
 import { useRailMark } from "./core/railmark.js";
 import { tabLock } from "./core/locks.js";
+import { ShowMe, startShowMe } from "./core/walk.js";
+import { canWalk, tabFor } from "./core/walk_steps.js";
 import { setLanguage } from "./core/i18n.js";
 import { FindBox, useFindKey } from "./core/find.js";
 import { useNavHistory } from "./core/navhistory.js";
@@ -401,7 +403,7 @@ export function settingsMenuItems(shell) {
   if (lead.length && all[i] && all[i].sep) i++;
   const item = (it) => it.sep ? { sep: true }
     : it.header ? { header: it.header }
-    : it.submenu ? { label: it.prereq_summary ? summary : it.label, icon: it.icon, disabled: !!it.disabled,
+    : it.submenu ? { guide: it.prereq_summary ? "prereqs" : undefined, label: it.prereq_summary ? summary : it.label, icon: it.icon, disabled: !!it.disabled,
                      submenu: alignChecks(it.submenu.map(item)) }
     : ({ label: keepGaps(anyMissing && it.label_missing ? it.label_missing : it.label),
          // PAD-2229: the row a gear dot is about wears the same dot (red = the update, amber = disk space)
@@ -665,7 +667,7 @@ function Rail({ shell }) {
         const p = pages[t.ns] || {};
         const subs = !lock && p.subs || [];
         const onSub = subs.length && shell.tab === t.ns ? p.sub : "";
-        return html`<button type="button" class=${cx("item", shell.tab === t.ns && !onSub && "on", onSub && "has-child", lock && "locked")}
+        return html`<button type="button" data-ns=${t.ns} class=${cx("item", shell.tab === t.ns && !onSub && "on", onSub && "has-child", lock && "locked")}
           aria-current=${shell.tab === t.ns && !onSub ? "page" : undefined}
           onClick=${() => isPaged(t.ns) && !lock ? openPlace(t.ns, "") : call("ui.select_tab", t.ns)}
           ...${tip(lock ? t.label + ": " + lock.short : t.label, { open: lock ? lock.short : "" })}>
@@ -1892,8 +1894,8 @@ function GettingStarted({ shell }) {
   const [pick, setPick] = useState(() => (tasks[0] || {}).id);
   const cur = tasks.find((t) => t.id === pick) || tasks[0] || { steps: [] };
   const working = shell.view === "mfr";
-  const visible = new Set((shell.tabs || []).filter((t) => t.visible).map((t) => t.ns));
-  const canGo = working && visible.has(cur.tab);
+  const canGo = working && !!tabFor(cur.tab, shell.tabs);
+  const walk = canWalk(cur, shell);
   const vid = useRef(null);
   useEffect(() => { if (vid.current) vid.current.load(); }, [cur.id]);
   const close = () => call("shellx.getting_started_close");
@@ -1921,7 +1923,12 @@ function GettingStarted({ shell }) {
       <aside class="sx-gs-steps">
         <h2 class="h2">${cur.title}</h2>
         <ol>${(cur.steps || []).map((s, i) => html`<li><span class="n">${i + 1}</span><span>${s}</span></li>`)}</ol>
-        ${cur.tab ? html`<${Button} kind="primary" onClick=${() => call("shellx.getting_started_go", cur.id)}>${canGo ? cur.go : "Choose a manufacturer"}<//>` : null}
+        <div class="row wrap" style="gap:8px">
+          <${Button} kind="primary" icon="play" disabled=${!walk.ok} onClick=${() => startShowMe(cur)}
+            title=${walk.ok ? "Lights each control in turn and waits for you to use it." : ""}>Show me<//>
+          ${cur.tab ? html`<${Button} kind="ghost" onClick=${() => call("shellx.getting_started_go", cur.id)}>${canGo ? cur.go : "Choose a manufacturer"}<//>` : null}
+        </div>
+        ${walk.ok ? null : html`<p class="muted small" style="margin:0">${walk.why}</p>`}
       </aside>
     </div>
     <div class="sx-gs-tasks">
@@ -2084,6 +2091,7 @@ export function Shell() {
     <${WriteOverlays} />
     <${FontsWindow} />
     ${finding ? html`<${FindBox} shell=${shell} menus=${finding} onClose=${() => setFinding(null)} />` : null}
+    <${ShowMe} />
     <${DialogHost} />
   </div>`;
 }

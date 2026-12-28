@@ -63,7 +63,7 @@ export default function EmulateAP() {
   const stopish = up || !!s.starting;
   const goKind = s.go_busy ? "" : stopish ? "danger" : "primary";
   const footer = html`
-    <${Button} kind=${goKind} size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
+    <${Button} kind=${goKind} guide="emu-start" size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
       disabled=${!s.go_enabled} onClick=${() => call("emulate_ap.toggle")}>${s.go_label || "Start"}<//>
     ${up ? html`<${Button} icon="external" title=${s.switches_tip}
       onClick=${() => call("emulate_ap.switches")}>Playfield window<//>` : null}
@@ -72,14 +72,14 @@ export default function EmulateAP() {
   return html`<div class="page emu-page">
     <${PageHead} title="Emulate" sub=${introLines(s.intro)} />
     ${s.setup_msg ? html`<div class="stack emu-notices"><${Note} kind="warn"
-      action=${s.setup_btn ? html`<${Button} kind="primary" size="sm" disabled=${!s.setup_enabled}
+      action=${s.setup_btn ? html`<${Button} guide="emu-setup" kind="primary" size="sm" disabled=${!s.setup_enabled}
         busy=${!s.setup_enabled} onClick=${() => call("emulate_ap.setup")}>${s.setup_label}<//>` : null}>${s.setup_msg}<//></div>` : null}
     <div class="cols c75 emu-cols">
       <div class="stack emu-col">
         <${Card} title="Game" cls="emu-src"
           extra=${s.game ? html`<${Chip} kind="ok" dot>${s.game}<//>` : null} footer=${footer}>
           <label class="small">Game code (.pkg)</label>
-          <${PathField} ns="emulate_ap" k="pkg" value=${s.pkg} title=${s.pkg_tip} history=${hist}
+          <${PathField} guide="emu-card" ns="emulate_ap" k="pkg" value=${s.pkg} title=${s.pkg_tip} history=${hist}
             placeholder="lov-gamecode_25.08.27.pkg - or a build from Write" onBrowse=${() => call("emulate_ap.browse")}
             extra=${html`<${Button} kind="ghost" disabled=${!s.rig_ok} onClick=${() => call("emulate_ap.open_cache")}
               title="Shows and manages what the emulator keeps in the app's Linux: each game unpacked from its .pkg, and the one-time setup. Deleting frees the space now; it is unpacked (or downloaded) again on the next Start.">Cache…<//>`} />

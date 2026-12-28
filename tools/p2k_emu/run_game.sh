@@ -10,6 +10,8 @@
 #
 # The emulator has a mount and network namespace of its own: nothing goes out.  Beside it ballminder.py keeps the
 # balls and works the switches.  The machine's memory is $P2K_NV/<game>, which is kept: P2K_FRESH=1 starts over.
+# A game update in the build is installed on top of the chips.  It stays in that memory, so each update has its own
+# ($P2K_NV/<game>-<version>): a zip without one plays the game in its chips.
 set -u
 . "$(dirname "$0")/p2kpath.sh"
 BUILD= VISIBLE=0 AUDIO=0
@@ -35,6 +37,13 @@ QEMU=$(python3 "$P2K_TOOLS/encore.py" "$P2K_ROOT" | sed -n 's/^emulator=//p')
 GAME=$(cat "$BUILD/game")
 NAME=$(p2k_title "$GAME")     # read from the chips, so surer than the file name the app goes by
 NV=$P2K_ROOT/nv$P2K_SLOT/$GAME
+MACHINE=pinball2000,game=$GAME,roms-dir=$BUILD
+UPDATE=$(cat "$BUILD/$GAME/update.txt" 2>/dev/null)
+if [ -n "$UPDATE" ]; then
+    NV=$NV-$UPDATE
+    MACHINE+=,update=$(echo "$BUILD/$GAME/update"/*)
+fi
+MACHINE+=,savedata-dir=$NV
 
 bash "$P2K_TOOLS/killgame.sh" >/dev/null 2>&1
 rm -rf --one-file-system "$P2K_RIG"
@@ -88,7 +97,7 @@ setsid -f unshare -m -n --propagation private \
     P2K_DCS_SOUND_FLASH="$BUILD/$GAME/28f800.rom" P2K_LPT_DEVICE=emulated P2K_LPT_INPUT=physical \
     P2K_LPT_TRACE_FILE="$P2K_RIG/lpt" P2K_SWITCH_KEYMAP="$P2K_RIG/keys.yaml" P2K_SPEED_TARGET_PERCENT=100 \
     P2K_NO_AUTO_UPDATE=1 P2K_NO_UART_STDERR=1 \
-    "$QEMU" -name "$NAME" -M "pinball2000,game=$GAME,roms-dir=$BUILD,savedata-dir=$NV" -no-reboot -m 16 \
+    "$QEMU" -name "$NAME" -M "$MACHINE" -no-reboot -m 16 \
     -nic none -display sdl -rtc base=localtime \
     -serial unix:"$P2K_RIG/uart",server=on,wait=off -qmp unix:"$P2K_RIG/qmp",server=on,wait=off \
     -monitor unix:"$P2K_RIG/mon",server=on,wait=off \
@@ -110,5 +119,5 @@ python3 "$P2K_TOOLS/ballminder.py" --wait "$P2K_RIG" 180 || {
 sleep 6                         # "TESTING...": it tries its coils first, and takes no Start until that is done
 p2k_game_alive || fail "the emulator stopped while the game started"
 touch "$P2K_RIG/ready"
-echo "Ready: $(basename "$BUILD"), slot $P2K_SLOT"
+echo "Ready: $(basename "$BUILD")${UPDATE:+, game update $UPDATE}, slot $P2K_SLOT"
 rigboard_post p2k "$P2K_SLOT" "$(p2k_game_pid)" "$(basename "$BUILD")" "$NAME" "$VISIBLE" "$AUDIO"

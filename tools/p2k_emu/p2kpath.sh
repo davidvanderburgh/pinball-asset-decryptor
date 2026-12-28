@@ -5,7 +5,7 @@
 #   P2K_SLOT    rig slot (PAD_SLOT, default 0) - several rigs can run at once
 #   P2K_ROOT    /var/tmp/pad_p2k                everything the rig writes
 #   P2K_CACHE   $P2K_ROOT/cache/<build>         a chip set laid out (prepare.sh)
-#   P2K_NV      $P2K_ROOT/nv<slot>/<game>       the machine's own memory, kept: settings, audits, high scores
+#   P2K_NV      $P2K_ROOT/nv<slot>/<game>[-<update>]   the machine's own memory, kept: settings, audits, high scores
 #   P2K_RIG     $P2K_ROOT/rig<slot>             this run: sockets, pipes, logs, pids
 #   P2K_USER    the account the emulator runs as (never root)
 P2K_TOOLS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

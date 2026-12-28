@@ -18,6 +18,7 @@ the odd: :func:`replace` leaves both as they were.
 """
 
 import os
+import re
 import zipfile
 import zlib
 
@@ -185,7 +186,7 @@ def _files(path):
             for info in z.infolist():
                 if not info.is_dir():
                     yield info.filename, info.file_size, \
-                        lambda info=info: z.read(info)
+                        lambda info=info: _member(z, path, info)
         return
     folder = path if os.path.isdir(path) else os.path.dirname(path) or "."
     names = sorted(os.listdir(folder))
@@ -198,9 +199,40 @@ def _files(path):
             yield name, os.path.getsize(full), lambda f=full: _read(f)
 
 
+def _member(z, path, info):
+    """A file of the zip *z*, which may be closed again by now."""
+    if z.fp is not None:
+        return z.read(info)
+    with zipfile.ZipFile(path) as again:
+        return again.read(info.filename)
+
+
 def _read(path):
     with open(path, "rb") as f:
         return f.read()
+
+
+#: The number the maker's update files have in their names.
+UPDATE_NUMBERS = {"rfm": "50070", "swe1": "50069"}
+#: What an update needs to run: its four parts, by the end of their names.
+UPDATE_PARTS = ("bootdata", "im_flsh0", "game", "symbols")
+_UPDATE = re.compile(r"(50069|50070)_(\d{4})_([a-z0-9_]+)\.rom$", re.I)
+
+
+def game_update(path, game):
+    """``(version, {part: (file name, reader)})`` of the newest whole game
+    update for *game* in *path*, or None.  The version is as in the names
+    ("0210"); part ``sf`` is the sound flash that goes with it, if it is there.
+    """
+    found = {}
+    for name, _size, load in _files(path):
+        m = _UPDATE.search(os.path.basename(name))
+        if m and m.group(1) == UPDATE_NUMBERS[game]:
+            found.setdefault(m.group(2), {}).setdefault(
+                m.group(3).lower(), (name, load))
+    whole = [v for v, parts in found.items()
+             if all(p in parts for p in UPDATE_PARTS)]
+    return (max(whole), found[max(whole)]) if whole else None
 
 
 class ChipSet:
@@ -264,7 +296,25 @@ def read(path):
     if len(chips) > 1:
         raise ChipError("This holds the chips of both games. Put each game's "
                         "chips in a zip of their own.")
-    return ChipSet(*next(iter(chips.items())))
+    game, mine = next(iter(chips.items()))
+    if not (loose and mine.get(FLASH) and mine[FLASH].name
+            == os.path.basename(path)):
+        _flash_of_the_update(path, game, mine)
+    return ChipSet(game, mine)
+
+
+def _flash_of_the_update(path, game, mine):
+    """A game update brings its own sound flash: that one is played, not an
+    older one beside it."""
+    try:
+        update = game_update(path, game)
+        if update and "sf" in update[1] and FLASH in mine:
+            name, load = update[1]["sf"]
+            chip = identify(name, load())
+            if chip and chip.kind == FLASH and chip.game == game:
+                mine[FLASH] = chip
+    except (OSError, zipfile.BadZipFile, zlib.error, RuntimeError) as e:
+        raise ChipError("This file can't be read (%s)." % e)
 
 
 def replace(data, sound, pcm):

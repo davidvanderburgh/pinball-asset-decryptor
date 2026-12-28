@@ -98,6 +98,54 @@ def exists() -> bool:
     return os.path.isfile(disk_path())
 
 
+#: PAD-2642: the last try to attach the disk failed.  The file is still there,
+#: so :func:`exists` alone went on naming a path that was plain memory.
+_failed = False
+
+
+def ready() -> bool:
+    """Should the rigs be told to work on the disk?  Start, status and stop
+    all ask this, so a run and the questions about it name one place."""
+    return exists() and not _failed
+
+
+#: WSL's own code, which it prints in every language (the sentence beside it
+#: is translated).
+_HELD = "WSL_E_DISK_ALREADY_MOUNTED"
+
+#: PAD-2642: WSL can lose a disk's MOUNT and still hold the drive.  Then
+#: `wsl --mount` says it is mounted already and `wsl --unmount` fails too, so
+#: the drive, still there as /dev/sdX, is mounted here by hand.  Found by the
+#: label the app gave it, among drives mounted nowhere, and only when exactly
+#: one fits.  $1 label, $2 mountpoint.
+_MOUNT_HELD = r'''PATH=/usr/sbin:/sbin:$PATH
+mountpoint -q "$2" && { echo mounted; exit 0; }
+n=0; dev=
+for d in $(blkid -c /dev/null -t LABEL="$1" -o device); do
+    [ -n "$(lsblk -nro MOUNTPOINT "$d" | tr -d '[:space:]')" ] && continue
+    n=$((n+1)); dev=$d
+done
+[ "$n" = 1 ] || { echo "$n drives labelled $1 are waiting"; exit 1; }
+mkdir -p "$2" && mount -o discard "$dev" "$2" 2>&1 && mountpoint -q "$2" && echo mounted'''
+
+
+def _mount_held(distro, run, out, label, mount):
+    """Mount the drive WSL still holds, when that is why ``wsl --mount``
+    failed (*out*).  "" when it is mounted now, else why not."""
+    said = _text(out.stdout) + _text(out.stderr)
+    if _HELD not in said or not distro:
+        return said.strip() or "exit %d" % out.returncode
+    try:
+        got = run(["bash", "-c", _MOUNT_HELD, "mount", label, mount],
+                  timeout=120, distro=distro)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return "%s; %s" % (said.strip(), exc)
+    text = (_text(got.stdout) + _text(got.stderr)).strip()
+    if got.returncode == 0 and text.endswith("mounted"):
+        return ""
+    return "%s; %s" % (said.strip(), text or "exit %d" % got.returncode)
+
+
 # ---- the shared card store (PAD-651) -----------------------------------------
 #: A SECOND disk, made the same way, holding the Spike 2 card cache for every
 #: distro: `cardstore.ps1 create` (tools/spike2_emu) makes it, 400 GB
@@ -163,8 +211,12 @@ def attach_cards(distro: str, runner=None) -> None:
                    "--name", CARDS_MOUNT_NAME, "--type", fs] + MOUNT_OPTIONS)
         if out.returncode == 0:
             return
-        tried.append("%s: %s" % (fs, _text(out.stdout).strip()
-                                 or "exit %d" % out.returncode))
+        why = _mount_held(distro, run, out, "cards", CARDS_MOUNT)
+        if not why:
+            return
+        tried.append("%s: %s" % (fs, why))
+        if _HELD in why:
+            break               # WSL holds it: another type changes nothing
         # a failed mount leaves the disk attached: let it go before the next try
         run(["wsl.exe", "--unmount", cards_disk_path()])
     raise RuntimeError("could not attach the card store: %s" % "; ".join(tried))
@@ -243,17 +295,19 @@ def cache_disk_attached(distro: str, runner=None) -> bool:
     return out.returncode == 0 and "mounted" in _text(out.stdout)
 
 
-def attach_cache_disk(runner=None) -> None:
+def attach_cache_disk(runner=None, distro=None) -> None:
     run = runner or _run
     out = run(["wsl.exe", "--mount", "--vhd", cache_disk_path(),
                "--name", CACHE_DISK_MOUNT_NAME, "--type", "xfs"]
               + MOUNT_OPTIONS)
     if out.returncode != 0:
-        # a failed mount leaves the disk attached: let it go
-        run(["wsl.exe", "--unmount", cache_disk_path()])
-        raise RuntimeError(
-            "could not attach the card cache disk: %s"
-            % (_text(out.stdout).strip() or "exit %d" % out.returncode))
+        why = _mount_held(distro, run, out, "padcache", CACHE_DISK_MOUNT)
+        if not why:
+            return
+        if _HELD not in why:
+            # a failed mount leaves the disk attached: let it go
+            run(["wsl.exe", "--unmount", cache_disk_path()])
+        raise RuntimeError("could not attach the card cache disk: %s" % why)
 
 
 def ensure_cache_disk(distro: str, mkfs_argv, size_gb: int = 0, log=None,
@@ -287,7 +341,7 @@ def ensure_cache_disk(distro: str, mkfs_argv, size_gb: int = 0, log=None,
                 pass
             raise
     if not cache_disk_attached(distro, runner=runner):
-        attach_cache_disk(runner=runner)
+        attach_cache_disk(runner=runner, distro=distro)
     return CACHE_DISK_MOUNT
 
 
@@ -423,12 +477,16 @@ def attached(distro: str, runner=None) -> bool:
     correctly, leaving a user who has done nothing wrong unable to start the
     emulator until they restart WSL by hand (David's machine after a Windows
     reboot, 2026-09-10)."""
+    global _failed
     run = runner or _run
     try:
         out = run(["bash", "-c", _IS_MOUNTED], timeout=60, distro=distro)
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return out.returncode == 0 and "mounted" in _text(out.stdout)
+    if out.returncode == 0 and "mounted" in _text(out.stdout):
+        _failed = False
+        return True
+    return False
 
 
 def _devices(distro: str, runner) -> set:
@@ -497,13 +555,17 @@ def _format_new_disk(distro: str, runner=None, path=None, mkfs=None,
 
 def attach(distro: str, runner=None) -> None:
     """Attach by NAME, so the same path exists in every distro."""
+    global _failed
     run = runner or _run
     out = run(["wsl.exe", "--mount", "--vhd", disk_path(),
                "--name", MOUNT_NAME] + MOUNT_OPTIONS)
     if out.returncode != 0:
-        raise RuntimeError(
-            "could not attach the emulator's data disk: %s"
-            % (_text(out.stdout).strip() or "exit %d" % out.returncode))
+        why = _mount_held(distro, run, out, "PADDATA", MOUNT)
+        if why:
+            _failed = True
+            raise RuntimeError(
+                "could not attach the emulator's data disk: %s" % why)
+    _failed = False
 
 
 def ensure(distro: str, log=None, runner=None) -> Optional[str]:
@@ -515,15 +577,21 @@ def ensure(distro: str, log=None, runner=None) -> Optional[str]:
     next restart."""
     if sys.platform != "win32":
         return None
+    global _failed
     say = log or (lambda _m: None)
     run = runner or _run
-    if not exists():
-        say("Setting aside a disk for the emulator's work (extractions, "
-            "cards, save states)…")
-        create(runner=runner)
-        _format_new_disk(distro, runner=runner)
-    if not attached(distro, runner=runner):
-        attach(distro, runner=runner)
+    try:
+        if not exists():
+            say("Setting aside a disk for the emulator's work (extractions, "
+                "cards, save states)…")
+            create(runner=runner)
+            _format_new_disk(distro, runner=runner)
+        if not attached(distro, runner=runner):
+            attach(distro, runner=runner)
+    except Exception:
+        _failed = True
+        raise
+    _failed = False
     # The rigs run as the desktop user for everything they can, so the
     # directories they write into have to belong to that user - the mount
     # itself is root's.

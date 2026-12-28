@@ -1387,7 +1387,7 @@ def _rig_env():
     # command, so a Start, a Stop, a status poll and a save-state load all
     # reach the same rig, and every window that rig opens is titled with it.
     # Empty on an ordinary install.
-    return rigdata.rig_env("spike2", bool(d) and rigdata.exists()) \
+    return rigdata.rig_env("spike2", bool(d) and rigdata.ready()) \
         + rigslot.rig_env() + _board_env() + _host_drive_env() \
         + _kept_sounds_env()
 

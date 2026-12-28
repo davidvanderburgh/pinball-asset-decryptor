@@ -41,6 +41,13 @@ s1_ensure_cuse(){
 s1_ensure_cuse
 
 mkdir -p "$S1_WORK"
+# The app writes every key and button into this folder as the desktop user, and
+# this script is root: a folder made by the line above took no press (PAD-2642).
+s1_give_user(){
+    [ "$(id -u)" = 0 ] && [ -n "$S1_DESKTOP_USER" ] || return 0
+    chown "$S1_DESKTOP_USER": "$@" 2>/dev/null || true
+}
+s1_give_user "$S1_WORK"
 
 # 0. CAN THIS MACHINE BUILD WHAT IS ABOUT TO BE BUILT?  Asked before either
 #    build starts and only about the steps that will actually run, so a user
@@ -252,6 +259,10 @@ _nb=$(S1_WORK="$S1_WORK" bash "$HERE/s1own.sh" nodebus 2>/dev/null)
 pkill -KILL -f s1ball.py 2>/dev/null
 rm -f "$S1_WORK/spi0.cap" "$S1_WORK/ttyS4.cap" "$S1_WORK/ttyS4.slave" \
       "$S1_WORK/s1sw.input" "$S1_WORK/s1auto.input" "$S1_WORK/s1ball.cmd" "$S1_WORK/s1pad.json"
+# Made here for the app's user: loading a save state appends to it as root, and
+# a file root made first would take no key after that.
+: > "$S1_WORK/s1ball.cmd"
+s1_give_user "$S1_WORK/s1ball.cmd"
 # S1_NB_LOG: optional path for a per-request/response node-bus log (nodebus.py
 # argv[3]) — every REQ + the exact reply bytes, for debugging node registration.
 # S1_SW_AUTO: second SwitchInput bitmap (the s1ball.py ball-keeper daemon);

@@ -11,7 +11,9 @@ data corruption"), so deleting files inside one frees nothing at all.
 import os
 import pathlib
 import re
+import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -280,3 +282,119 @@ def test_an_xfs_card_store_mounts_as_xfs_and_a_moved_one_finds_its_type(monkeypa
     assert calls == [["wsl.exe", "--mount", "--vhd", str(f), "--name", "cards", "--type", "ext4", "--options", "discard"],
                      ["wsl.exe", "--unmount", str(f)],
                      ["wsl.exe", "--mount", "--vhd", str(f), "--name", "cards", "--type", "xfs", "--options", "discard"]]
+
+
+# ---- WSL holds a drive but lost its mount (PAD-2642) --------------------------
+HELD = (b"Das Volume ist bereits innerhalb von WSL2 bereitgestellt.\r\n"
+        b"Fehlercode: Wsl/Service/MountDisk/WSL_E_DISK_ALREADY_MOUNTED")
+
+
+@pytest.fixture
+def held(monkeypatch, tmp_path):
+    """Every disk's file is there, none is mounted, and `wsl --mount` says the
+    drive is mounted already.  ``state["answer"]`` is what the hand mount in
+    Linux comes back with."""
+    for var in ("PAD_DATA_DISK", "PAD_CARDS_DISK", "PAD_CACHE_DISK"):
+        f = tmp_path / (var + ".vhdx")
+        f.write_bytes(b"x")
+        monkeypatch.setenv(var, str(f))
+    monkeypatch.setattr(rigdata.sys, "platform", "win32")
+    monkeypatch.setattr(rigdata, "_failed", False)
+    state = {"calls": [], "wsl": _proc(1, HELD), "answer": _proc(0, b"mounted\n")}
+
+    def runner(args, timeout=300, distro=None):
+        state["calls"].append(list(args))
+        if args[:2] == ["wsl.exe", "--mount"]:
+            return state["wsl"]
+        if args[:3] == ["bash", "-c", rigdata._MOUNT_HELD]:
+            return state["answer"]
+        return _proc(0, b"")
+    state["run"] = runner
+    state["by_hand"] = lambda: [c[4:] for c in state["calls"]
+                                if c[:3] == ["bash", "-c", rigdata._MOUNT_HELD]]
+    return state
+
+
+def test_a_drive_wsl_still_holds_is_mounted_by_hand(held):
+    assert rigdata.ensure("PAD-Runtime", runner=held["run"]) == rigdata.MOUNT
+    assert held["by_hand"]() == [["PADDATA", rigdata.MOUNT]]
+    assert rigdata.ready()
+    assert not any("--unmount" in c for c in held["calls"])
+
+
+def test_the_card_store_and_the_card_cache_are_mounted_by_hand_too(held):
+    rigdata.attach_cards("PAD-Runtime", runner=held["run"])
+    rigdata.attach_cache_disk(runner=held["run"], distro="PAD-Runtime")
+    assert held["by_hand"]() == [["cards", rigdata.CARDS_MOUNT],
+                                 ["padcache", rigdata.CACHE_DISK_MOUNT]]
+    assert not any("--unmount" in c for c in held["calls"])
+
+
+def test_a_failed_attach_sends_both_rigs_into_the_runtime_until_one_works(held):
+    """The log says the emulator keeps its work inside the runtime instead, so
+    every command has to name that place, not the folder the disk is not on."""
+    from pinball_decryptor.webui import emulate_core, emulate_spike1_core as s1
+    held["answer"] = _proc(1, b"2 drives labelled PADDATA are waiting\n")
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(emulate_core.runtime, "distro_for", lambda rig: "PAD-Runtime")
+        assert s1._work_env({}) == ["S1_WORK=/mnt/wsl/paddata/spike1"]
+        with pytest.raises(RuntimeError, match="2 drives labelled"):
+            rigdata.ensure("PAD-Runtime", runner=held["run"])
+        assert rigdata.exists() and not rigdata.ready()
+        assert s1._work_env({}) == []
+        assert not [e for e in emulate_core._rig_env() if e.startswith("PAD_HOME=")]
+        held["wsl"] = _proc(0)
+        rigdata.ensure("PAD-Runtime", runner=held["run"])
+        assert s1._work_env({}) == ["S1_WORK=/mnt/wsl/paddata/spike1"]
+        assert "PAD_HOME=/mnt/wsl/paddata/spike2" in emulate_core._rig_env()
+    finally:
+        mp.undo()
+
+
+def test_any_other_mount_error_is_passed_on_as_it_was(held):
+    held["wsl"] = _proc(1, b"The disk is corrupt")
+    with pytest.raises(RuntimeError, match="data disk: The disk is corrupt$"):
+        rigdata.attach("PAD-Runtime", runner=held["run"])
+    assert held["by_hand"]() == []
+
+
+def _hand_mount(tmp_path, drives, mounted=()):
+    """Run the real script with stand-ins for the tools it asks."""
+    bash = shutil.which("bash")
+    if not bash or sys.platform == "win32":
+        pytest.skip("needs a Linux or Mac bash")
+    b = tmp_path / "bin"
+    b.mkdir()
+    done = tmp_path / "done"
+    for name, body in {
+            "blkid": "echo %s" % " ".join(drives),
+            "lsblk": 'case " %s " in *" $3 "*) echo /somewhere;; esac' % " ".join(mounted),
+            "mountpoint": '[ -f "%s" ]' % done,
+            "mount": 'echo "$3" > "%s"' % done}.items():
+        (b / name).write_text("#!/bin/sh\n%s\n" % body)
+        (b / name).chmod(0o755)
+    script = rigdata._MOUNT_HELD.replace("PATH=/usr/sbin:/sbin:$PATH", "")
+    p = subprocess.run([bash, "-c", script, "mount", "PADDATA", str(tmp_path / "m")],
+                       capture_output=True, text=True,
+                       env=dict(os.environ, PATH="%s:%s" % (b, os.environ["PATH"])))
+    return p.returncode, p.stdout.strip(), done.read_text().strip() if done.exists() else None
+
+
+def test_the_hand_mount_takes_the_one_drive_that_is_mounted_nowhere(tmp_path):
+    assert _hand_mount(tmp_path, ["/dev/sdf", "/dev/sdh"], ["/dev/sdf"]) == (0, "mounted", "/dev/sdh")
+
+
+def test_the_hand_mount_never_guesses_between_two_drives(tmp_path):
+    rc, said, dev = _hand_mount(tmp_path, ["/dev/sdf", "/dev/sdh"])
+    assert rc == 1 and said.startswith("2 drives") and dev is None
+
+
+def test_the_start_script_gives_the_run_folder_to_the_apps_user():
+    """It runs as root and the app writes the keys as the desktop user."""
+    sh = (REPO / "tools/spike1_emu/start.sh").read_text(encoding="utf-8")
+    made = sh.index('mkdir -p "$S1_WORK"\n')
+    gave = sh.index('\ns1_give_user "$S1_WORK"\n')
+    wiped = sh.index('"$S1_WORK/s1ball.cmd" "$S1_WORK/s1pad.json"')
+    cmd = sh.index('\n: > "$S1_WORK/s1ball.cmd"\ns1_give_user "$S1_WORK/s1ball.cmd"\n')
+    assert made < gave < wiped < cmd < sh.index("s1ball.py", cmd)

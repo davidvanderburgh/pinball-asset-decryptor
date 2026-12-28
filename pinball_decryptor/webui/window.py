@@ -122,6 +122,10 @@ class WebWindow:
         self._log_index = collections.defaultdict(dict)
         self._log_ids = itertools.count(1)
         self._log_line_run = 0
+        # PAD-2611: what fail_run needs to know of the run that is going
+        self._run_first_line = 0
+        self._last_pct = None               # the last place the bar stood in the step it is in
+        self._fails = itertools.count(1)
         self._keyed = {}                    # (run, key) -> line id
         self._pending_log = collections.deque(maxlen=LOG_KEEP)
         self._toast_ids = itertools.count(1)
@@ -256,7 +260,7 @@ class WebWindow:
             if ((prev_key in emu and svc.key not in emu)
                     or (prev_key == "Multi-boot" and svc.key != "Multi-boot")):
                 self._set_footer(pct=0, busy=False, index=-1,
-                                 status="Ready")
+                                 status="Ready", failed=None)
         if not self._running and self._borrowed_row is None:
             self._show_row_for_tab()
         for other in self.tabs:
@@ -787,8 +791,9 @@ class WebWindow:
                  "text": text, "level": level or "info"}
         if self.current_mfr is None:
             self._pending_log.append(entry)
-            return
+            return entry["id"]
         self._store_line(self.current_mfr.key, entry)
+        return entry["id"]
 
     def append_log_link(self, text, url):
         session_log.append("%s (%s)" % (text, url))
@@ -874,8 +879,10 @@ class WebWindow:
                          index=self._phase_index.get(mode, -1))
 
     def set_phase(self, index, mode="extract"):
-        self._phase_index[mode] = index
         f = self._footer()
+        if self._phase_index.get(mode) != index and f.get("step_no") is None:
+            self._last_pct = None           # without a plan each step runs its bar from 0 again
+        self._phase_index[mode] = index
         if f.get("mode") == mode:
             self._set_footer(index=index)
 
@@ -909,6 +916,7 @@ class WebWindow:
             # PLAN-progress-bar.md PR 4: tenths, so the bar's width moves while a long step creeps (the Heisei Extract
             # stood at a whole 57% for 21 s inside one music bank); the footer still shows whole percent
             pct = max(0.0, min(100.0, round(100.0 * current / total, 1)))
+            self._last_pct = pct
             self._set_footer(pct=pct, busy=False)
         else:
             pct = None
@@ -950,6 +958,33 @@ class WebWindow:
         if card:
             self._set_footer(card=dict(card, phase="done") if ok else None)
 
+    def fail_run(self, summary):
+        """PAD-2611: the run that is ending failed with *summary*: keep the step it was in, how far its bar was and the log
+        line that says why, for the page to show in red (static/js/shell.js ``failureOf``).  Called before
+        ``set_running(False)`` puts the tab's own steps back.  Stays until the next run, or until something else takes
+        the footer.  The log always gets a line with the whole *summary*, so the caller needn't add one."""
+        mode = self._borrowed_row or self._run_mode or self._footer().get("mode") or "extract"
+        self._show_failure(mode, summary, self._last_pct)
+
+    def _show_failure(self, mode, summary, pct):
+        phases = list(self._phases.get(mode) or ())
+        index = max(0, min(len(phases) - 1, int(self._phase_index.get(mode, -1))))
+        line = self._failing_line(str(summary or "").strip() or "Failed")
+        self._set_footer(failed={
+            "n": next(self._fails), "at": time.time(), "mfr": self.current_mfr.key if self.current_mfr else "",
+            "phases": phases, "index": index, "pct": pct, "line": line})
+
+    def _failing_line(self, summary):
+        """The id of this run's red log line that says *summary*; one is added when the run never logged it."""
+        words = " ".join(session_log.clean_line(summary).split())
+        lines = self._log[self.current_mfr.key] if self.current_mfr else self._pending_log
+        for entry in reversed(lines):
+            if entry["id"] < self._run_first_line:
+                break
+            if entry.get("level") == "error" and words in " ".join(entry["text"].split()):
+                return entry["id"]
+        return self.append_log(summary, "error")
+
     def set_task(self, busy, status=None):
         """A background step that is not a run (Transfer mods' comparisons
         and copy): the footer shows it working, with its own elapsed clock,
@@ -962,7 +997,7 @@ class WebWindow:
             if not f.get("task"):
                 # the check of the card that follows an Extract by itself must give the finished run its full bar back
                 self._bar_after_task = 100 if f.get("pct") == 100 and time.time() - self._run_ended < 5 else None
-            self._set_footer(task=True, busy=True, pct=None,
+            self._set_footer(task=True, busy=True, pct=None, failed=None,
                              started=time.time(),
                              status=str(status or "Working…"))
         else:
@@ -979,11 +1014,13 @@ class WebWindow:
         self._run_mode = mode if running else None
         if running:
             self._log_line_run += 1
+            self._run_first_line = next(self._log_ids)
+            self._last_pct = None
             self._start_time = time.time()
             self.ctx.store.set("shell", running=True, run_mode=mode,
                                cancelling=False, back_enabled=False)
             self._set_footer(status="Starting…", busy=True, pct=None,
-                             started=self._start_time, task=False, card=None,
+                             started=self._start_time, task=False, card=None, failed=None,
                              step_no=None, step_of=None, step_label="", step_pct=None)
         else:
             self._run_ended = time.time()
@@ -1072,7 +1109,7 @@ class WebWindow:
                 value = max(value, min(99, int(pct)))
             index = place if index is None else index
             self._phase_index["emulate"] = index
-            self._set_footer(mode="emulate",
+            self._set_footer(mode="emulate", failed=None,
                              phases=list(self._phases["emulate"]),
                              index=index, pct=value, busy=False)
         else:
@@ -1091,7 +1128,21 @@ class WebWindow:
         if f.get("mode") == "emulate":
             self._set_footer(phases=list(phases))
 
+    def multiboot_failed(self, status):
+        """PAD-2611: the Multi-boot tab's own run failed.  Its steps go back as they always did, and the one it was in
+        shows red like any other run's."""
+        f = self._footer()
+        at, pct = self._phase_index["multiboot"], f.get("pct") if f.get("mode") == "multiboot" else None
+        self.set_multiboot_phase(None, status=status)
+        if at < 0:
+            pct = None
+        self._phase_index["multiboot"] = at
+        self._show_failure("multiboot", status, pct)
+        self._phase_index["multiboot"] = -1
+
     def set_multiboot_phase(self, index, total=None, status=None):
+        if self._footer().get("failed"):
+            self._set_footer(failed=None)
         n = len(self._phases["multiboot"])
         if index is None:
             self._phase_index["multiboot"] = -1

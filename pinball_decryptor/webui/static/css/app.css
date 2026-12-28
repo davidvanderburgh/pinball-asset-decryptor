@@ -1165,3 +1165,37 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .cap-sec { width: 48px; text-align: right; font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
 .cap-why { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
 .cap-more { padding: 10px; text-align: center; }
+
+/* PAD-2606: a light on one place and a card beside it (core/walk.js): the video mode editor's tour, and Show me. */
+.walk { position: fixed; inset: 0; z-index: 400; pointer-events: auto; }
+.walk-dim { position: fixed; inset: 0; background: rgba(8, 10, 14, .62); }
+.walk-spot { position: fixed; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(8, 10, 14, .62), 0 0 0 2px var(--accent) inset; pointer-events: none;
+  transition: left var(--dur-slow) var(--ease-out), top var(--dur-slow) var(--ease-out), width var(--dur-slow) var(--ease-out), height var(--dur-slow) var(--ease-out); }
+.walk-card { position: fixed; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 10px; box-sizing: border-box;
+  max-width: calc(100% - 24px); background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 18px 50px rgba(0, 0, 0, .45); color: var(--ink);
+  transition: left var(--dur-slow) var(--ease-out), top var(--dur-slow) var(--ease-out); }
+.walk-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.walk-head b { flex: 1; }
+.walk-ic { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.walk-ic .icon { width: 14px; height: 14px; }
+.walk-ic.ok { color: var(--accent-ink); background: var(--ok); }
+.walk-say { font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.walk-note { font-size: 13px; line-height: 1.5; color: var(--ink); padding: 8px 10px; border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.walk-dots { display: flex; gap: 5px; }
+.walk-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
+.walk-dot.done { background: color-mix(in srgb, var(--accent) 55%, var(--line-2)); }
+.walk-dot.on { background: var(--accent); width: 16px; border-radius: 3px; }
+.walk-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.walk-foot .sp { flex: 1; }
+/* Show me: the page stays usable, so only the card takes clicks and the dim is light. Over a menu, under a toast. */
+.walk.live { z-index: 65; pointer-events: none; }
+.walk.live .walk-card { pointer-events: auto; }
+.walk.live .walk-spot { box-shadow: 0 0 0 9999px rgba(8, 10, 14, .3), 0 0 0 2px var(--accent); }
+.walk.live .walk-spot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 3px var(--accent);
+  animation: walk-ring 1.5s var(--ease-out) infinite; }
+.walk.live .walk-spot.ok { box-shadow: 0 0 0 9999px rgba(8, 10, 14, .3), 0 0 0 3px var(--ok); }
+.walk.live .walk-spot.ok::after { animation: none; opacity: 0; }
+@keyframes walk-ring { from { transform: none; opacity: .8; } to { transform: scale(1.06, 1.22); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .walk.live .walk-spot::after { animation: none; opacity: 0; } }

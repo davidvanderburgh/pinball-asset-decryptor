@@ -359,7 +359,7 @@ def test_the_game_loads_nothing_from_the_rigs_own_folder():
     assert 'cp "$BOF_SHIM" "$BOF_RIG/bofhwshim.so"' in src
     # PAD-1309: the boot menu's hold-EXIT library goes first when the card has one - also from the slot's folder
     # a video mode's runtime goes ahead of both, from the slot's folder too; a replay's clock is first of all (PAD-2376)
-    assert 'LD_PRELOAD="$CLOCK_PRE$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so"' in src
+    assert 'LD_PRELOAD="$PACK_PRE$CLOCK_PRE$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so"' in src
     assert 'VM_PRE="$BOF_RIG/padvm_fast.so:"' in src
     assert 'MENU_PRE="$BOF_RIG/padmenu.so:"' in src
 

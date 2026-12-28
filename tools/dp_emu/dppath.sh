@@ -85,5 +85,5 @@ if [ -f "$DP_TOOLS/../xbox_emu/boxlib.sh" ]; then
     . "$DP_TOOLS/../xbox_emu/boxlib.sh"
     box_hook "$DP_ROOT" "$DP_SLOT" "$@"
 else
-    box_up() { return 1; }; box_wanted() { return 1; }; box_kill() { :; }; box_fb() { :; }
+    box_up() { return 1; }; box_warm() { return 1; }; box_wanted() { return 1; }; box_kill() { :; }; box_fb() { :; }
 fi

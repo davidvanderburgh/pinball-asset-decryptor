@@ -236,7 +236,7 @@ function Editor({ s, editRef, apply }) {
         label="Apply to every scene with the same original text" />` : null}
       <span class="grow"></span>
       <${Button} icon="undo" disabled=${!on} onClick=${() => call("text.revert")}>Revert<//>
-      <${Button} kind="primary" disabled=${!on || s.budget_over || s.locked} onClick=${apply}>Apply<//>
+      <${Button} kind="primary" guide="text-apply" disabled=${!on || s.budget_over || s.locked} onClick=${apply}>Apply<//>
     </div>
     ${s.scene_note ? html`<div class="small muted text-scene-note">${s.scene_note}</div>` : null}
     <p class="muted small text-saved">${SAVED_NOTE}</p>

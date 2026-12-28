@@ -277,3 +277,22 @@ a.vid-sound-go:hover { color: var(--accent); }
 .sc-focus:hover, .sc-focus:focus-visible { border-color: var(--accent); }
 .sc-clear { background: repeating-conic-gradient(#555 0 25%, #333 0 50%) 0 0 / 16px 16px; }
 .sc-depth { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; width: 100%; }
+
+/* PAD-2602: Record a clip */
+.vr-pic { position: relative; align-self: center; background: #000; border-radius: 6px; overflow: hidden; }
+.vr-pic img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.vr-mirror { transform: scaleX(-1); }
+.vr-clip { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.vr-box { position: absolute; box-sizing: border-box; border: 2px solid rgba(255,255,255,.85); box-shadow: 0 0 0 4000px rgba(6,8,11,.5); }
+.vr-count { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: min(26vh, 220px); font-weight: 700;
+  line-height: 1; text-shadow: 0 4px 30px rgba(0,0,0,.7); pointer-events: none; animation: vr-count var(--dur-slow) ease-out; }
+@keyframes vr-count { 0% { transform: scale(1.5); opacity: 0; } }
+.vr-clock { position: absolute; top: 12px; left: 12px; display: flex; gap: 8px; align-items: center; padding: 5px 11px; border-radius: 99px;
+  background: rgba(6,8,11,.72); color: #fff; }
+.vr-clock i { width: 11px; height: 11px; border-radius: 50%; background: #ff3b3b; animation: vr-dot 1s ease-in-out infinite; }
+@keyframes vr-dot { 50% { opacity: .3; } }
+.vr-wait { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; gap: 8px; justify-content: center; align-items: center; color: #fff;
+  text-shadow: 0 1px 4px #000; }
+.vr-none { display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; text-align: center; min-height: 34vh;
+  padding: 20px; border: 1px dashed var(--line); border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { .vr-count, .vr-clock i { animation: none; } }

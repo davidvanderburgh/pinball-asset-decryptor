@@ -46,6 +46,9 @@ def _no_spike1_rig(tmp_path_factory, monkeypatch):
     run_dir = tmp_path_factory.mktemp("s1-run")
     monkeypatch.setattr(tkwin, "wsl_unc", lambda distro, p: str(
         run_dir / p.rstrip("/").split("/")[-1]) if distro else None)
+    # Windows, or a computer that can't: a Mac has its own tests (test_pad2592_mac_emulators.py)
+    monkeypatch.setattr(tkwin, "platform_ok", lambda: sys.platform == "win32")
+    monkeypatch.setattr(tkwin, "in_box", lambda: False)
 
 
 @pytest.fixture
@@ -80,9 +83,8 @@ def test_spike1_era_shows_the_tab(rig, tmp_path, no_procs):
             assert s["go_enabled"] and s["note"] == ""
         else:
             assert not s["go_enabled"] and not s["fix_enabled"]
-            assert "Windows-only" in s["note"]
-            assert s["slots_sum"] == \
-                "Slot management is available on Windows (WSL)."
+            assert "does not run on a Linux computer" in s["note"]
+            assert s["slots_sum"] == "Save states work on Windows only."
 
 
 def test_a_missing_rig_says_so(tmp_path, no_procs):

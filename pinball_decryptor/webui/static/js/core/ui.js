@@ -46,6 +46,8 @@ const P = {
   clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2",
   // PAD-1741: a replacement cut to the original's length
   scissors: "M6 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12",
+  // PAD-2601: a machine's smart plug
+  power: "M12 3v9M7.05 6.05a8 8 0 1 0 9.9 0",
   shuffle: "M3 7h3c3.5 0 4.5 2.5 6 5s2.5 5 6 5h3M3 17h3c1.6 0 2.6-.6 3.4-1.6M14.6 8.6C15.4 7.6 16.4 7 18 7h3M18 4l3 3-3 3M18 14l3 3-3 3",
   stop: "M7 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5",
@@ -426,12 +428,12 @@ function useWork(ref, onClick, work, busy, done) {
 }
 
 export function Button({ kind = "", size = "", icon, iconRight, onClick, disabled, title,
-                         children, busy, done, work, type = "button", cls = "", label, autoFocus, drop }) {
+                         children, busy, done, work, type = "button", cls = "", label, autoFocus, drop, guide }) {
   const ref = useRef(null);
   useEffect(() => { if (autoFocus && ref.current) ref.current.focus(); }, []);
   const [phase, click, style] = useWork(ref, onClick, work, busy, done);
   return html`<button type=${type} ref=${ref} class=${cx("btn", kind, size, !children && icon && "icon", cls, phase && "fx")}
-    data-drop=${drop ? "" : undefined} style=${style} aria-busy=${phase === "work" ? "true" : undefined}
+    data-drop=${drop ? "" : undefined} data-guide=${guide} style=${style} aria-busy=${phase === "work" ? "true" : undefined}
     disabled=${!!disabled} onClick=${click} aria-label=${label || (typeof title === "string" && !children ? title : undefined)}
     ...${tip(title)}>
     ${busy ? html`<span class="spin"></span>` : icon ? (typeof icon === "string" ? html`<${Icon} name=${icon} />` : icon) : null}
@@ -481,10 +483,10 @@ export function Field({ ns, k, value, onChange, onCommit, placeholder, mono, sm,
 
 // A path with Browse… (and an optional history dropdown of recent paths).
 export function PathField({ ns, k, value, onBrowse, browseLabel = "Browse…", placeholder,
-                            history, readOnly, disabled, onCommit, title, extra, bad }) {
+                            history, readOnly, disabled, onCommit, title, extra, bad, guide }) {
   const listId = history && history.length ? `hist-${ns}-${k}` : undefined;
   // a file dropped on the path or its Browse… answers Browse…'s picker (PAD-838)
-  return html`<div class="row" style="gap:8px" data-drop=${onBrowse && !disabled ? "" : undefined}>
+  return html`<div class="row" style="gap:8px" data-guide=${guide} data-drop=${onBrowse && !disabled ? "" : undefined}>
     <${Field} ns=${ns} k=${k} value=${value} mono readOnly=${readOnly} disabled=${disabled}
       placeholder=${placeholder} cls="grow" list=${listId} onCommit=${onCommit} title=${title} bad=${bad} />
     ${listId ? html`<datalist id=${listId}>${history.map((p) => html`<option value=${p} />`)}</datalist>` : null}
@@ -937,12 +939,12 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
     return html`<div class="menu" ref=${ref} role="menu" style="left:-9999px;top:0" onKeyDown=${onKey}>
       ${items.filter(Boolean).map((it) => it.sep ? html`<div class="msep"></div>`
         : it.header ? html`<div class="mh eyebrow">${it.header}</div>`
-        : it.submenu ? html`<button type="button" role="menuitem" aria-haspopup="true" class="mi" disabled=${!!it.disabled} ...${tip(it.title)}
+        : it.submenu ? html`<button type="button" role="menuitem" aria-haspopup="true" class="mi" data-guide=${it.guide} disabled=${!!it.disabled} ...${tip(it.title)}
             onMouseEnter=${(e) => openSub(e, it)} onClick=${(e) => openSub(e, it)}
             onKeyDown=${(e) => { if (e.key === "ArrowRight" || e.key === "Enter" || e.key === " ") { e.preventDefault(); const b = e.currentTarget; openSub(e, it);
               setTimeout(() => { const f = b.parentElement && b.parentElement.querySelector(".menu button:not(:disabled)"); if (f) f.focus(); }, 0); } }}>
             ${it.icon ? html`<${Icon} name=${it.icon} cls=${"mi-" + it.icon} />` : null}${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span>${it.label}</span><span class="k">▸</span></button>`
-        : html`<button type="button" role="menuitem" class="mi" disabled=${!!it.disabled} onMouseEnter=${() => setSub(null)}
+        : html`<button type="button" role="menuitem" class="mi" data-guide=${it.guide} disabled=${!!it.disabled} onMouseEnter=${() => setSub(null)}
             onClick=${() => { close(); it.onClick && it.onClick(); }} ...${tip(it.title)}>
             ${it.checked != null ? html`<span style="width:14px">${it.checked ? "✓" : ""}</span>` : null}${it.icon ? html`<${Icon} name=${it.icon} cls=${"mi-" + it.icon} />` : null}
             ${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span class=${it.raw ? "notr" : undefined}>${it.label}</span>${it.kbd ? html`<span class="k">${it.kbd}</span>` : null}</button>`)}
@@ -950,7 +952,7 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
           style=${`left:${Math.min(sub.left, window.innerWidth / pageZoom() - 240)}px;top:${Math.max(8, Math.min(sub.top, window.innerHeight / pageZoom() - 40 - 32 * sub.items.length))}px`}>
         ${sub.items.filter(Boolean).map((it) => it.sep ? html`<div class="msep"></div>`
           : it.header ? html`<div class="mh eyebrow">${it.header}</div>`
-          : html`<button type="button" role="menuitem" class="mi" disabled=${!!it.disabled}
+          : html`<button type="button" role="menuitem" class="mi" data-guide=${it.guide} disabled=${!!it.disabled}
               onClick=${() => { close(); it.onClick && it.onClick(); }} ...${tip(it.title)}>
               ${it.checked != null ? html`<span style="width:14px">${it.checked ? "✓" : ""}</span>` : null}${it.icon ? html`<${Icon} name=${it.icon} cls=${"mi-" + it.icon} />` : null}
               ${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span class=${it.raw ? "notr" : undefined}>${it.label}</span>${it.kbd ? html`<span class="k">${it.kbd}</span>` : null}</button>`)}

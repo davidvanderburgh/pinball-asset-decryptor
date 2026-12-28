@@ -11,9 +11,8 @@ import json
 import os
 import pathlib
 import re
-import sys
 
-from pinball_decryptor.webui import rig as _rig
+from pinball_decryptor.webui import macbox, rig as _rig
 from ..core import rigslot, runtime
 from ..plugins.pinball2000 import chips, machine
 from .emulate_cgc_core import (  # noqa: F401 - the tab reads them here
@@ -38,15 +37,15 @@ EXIT_TEXT = {
     5: "The chips could not be unpacked. The file may be cut short or damaged: "
        "try copying it again.",
     6: "The game did not reach attract mode.",
-    8: "The emulator could not be downloaded. Check that this PC is online, "
-       "then press Start again.",
+    8: "The emulator could not be downloaded. Check that this computer is "
+       "online, then press Start again.",
+    macbox.UNSEEN: macbox.UNSEEN_TEXT,
 }
 
 
 def platform_ok():
-    """Windows only so far: the emulator is a 64-bit PC Linux program, and the
-    Mac's container (tools/rigbox) has no rig for it."""
-    return sys.platform == "win32"
+    """Windows, and a Mac in its container (``webui/macbox.py``, PAD-2592)."""
+    return macbox.platform_ok()
 
 
 def supported_names():
@@ -120,10 +119,15 @@ def _rig_kw(kw):
 
 
 def rig_cmd(*args, **kw):
-    return _rig.rig_cmd(rig_dir(), *args, **_rig_kw(kw))
+    kw = _rig_kw(kw)
+    if in_box():
+        return macbox.box_cmd(rig_dir(), *args, env=kw["env"])
+    return _rig.rig_cmd(rig_dir(), *args, **kw)
 
 
 def rig_cmd_root(*args, **kw):
+    if in_box():
+        return rig_cmd(*args, **kw)
     return _rig.rig_cmd_root(rig_dir(), *args, **_rig_kw(kw))
 
 

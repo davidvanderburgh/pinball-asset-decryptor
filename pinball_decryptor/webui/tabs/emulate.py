@@ -45,6 +45,7 @@ from ...core import boot_steps
 from ...plugins.stern.boot_steps import Spike2Boot, Spike3Boot
 from ..boot_show import BootShowMixin
 from ..emulate_log import EmulateLogMixin
+from ..emulate_menushot import MenuShotMixin
 from ..emulate_modestart import EmulateModeStartMixin
 from ..hd_videos_ui import HdVideosMixin
 from ..gamepad_card import GamepadCardMixin
@@ -306,7 +307,7 @@ def _on_mac():
 
 
 class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, SeeInGameMixin,
-                 HdVideosMixin, GamepadCardMixin, TabService):
+                 HdVideosMixin, GamepadCardMixin, MenuShotMixin, TabService):
     ns = "emulate"
     key = "Emulate"
     label = "Emulate"
@@ -697,6 +698,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._bind_assets()
         self._overrides_paint()
         self._pad_sync()
+        self.menu_run_end()
 
     def rail_needs(self):
         # PAD-1090: a Spike 3 card is unusable without the user's OTP key
@@ -2640,6 +2642,9 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         if not os.path.isfile(path):
             self._hint("No such image: %s" % path)
             return None
+        return self._card_env(path)
+
+    def _card_env(self, path):
         env = ["PAD_CARD=%s" % rig.wsl_path(path)]
         if not self._topper_var.get():
             env.append("PAD_TOPPER=0")
@@ -3119,41 +3124,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             self._log("[emulate] " + message)
         self._post(lambda: self.set(ovr_hint=message, ovr_refused=True))
 
-    # -- PAD-1382: the Service menu tab's "Show the real menu" ----------------
-    def menu_shot(self, card, assets, steps, png, game=""):
-        """Boot *card* with the project's edits (the same override set a Start prepares and reuses), hidden and muted,
-        walk the operator menu by *steps* (switch numbers, ``w<s>`` waits; ``menushot.sh``) and write the frame shown
-        to *png*. Runs on the caller's worker thread; ``""`` when the picture is written, else why not. Refused while
-        this tab has a run up: the rig and the override set are the run's."""
-        if self._proc is not None or self._last_up or self._starting or self._preparing is not None \
-                or getattr(self, "_menushot", False):
-            return "The emulator is busy: stop it on the Emulate tab, then read the real menu again."
-        if no_rig() or not rig.rig_available():
-            return "This computer has no emulator set up yet (Emulate tab)."
-        self._menushot = True
-        try:
-            self.log("[emulate] Service menu: reading the game's real menu (a hidden, muted run)")
-            self._last_refusal = ""
-            if not self._rig_layer_up():         # as a Start: the rig's own layer before an install
-                return getattr(self, "_last_refusal", "") or "This rig could not be set up for the run."
-            env = self._prepare_overrides(card, assets)
-            if env is None:
-                return getattr(self, "_last_refusal", "") or                     "The project's edits could not be prepared for the emulator (see the log)."
-            env = list(env) + ["PAD_MENUSHOT_GAME=%s" % (game or "game"), "PAD_HIDDEN=1", "PAD_AUDIO=0",
-                               "PAD_PLAYFIELD=0"]
-            cmd = self._cmd("menushot.sh", rig.wsl_path(card), rig.wsl_path(png), *[str(s) for s in steps], env=env)
-            try:
-                r = self._run(cmd, capture_output=True, timeout=1800)
-                said = ((r.stdout or b"") + (r.stderr or b"")).decode("utf8", "replace")
-            except (OSError, subprocess.SubprocessError) as exc:
-                return "The emulator could not be run: %s" % exc
-            verdict = [ln for ln in said.splitlines() if "VERDICT" in ln]
-            if r.returncode == 0 and os.path.isfile(png) and os.path.getsize(png):
-                return ""
-            return "The emulator could not show the menu: %s" % ((verdict[-1] if verdict else said.strip()[-300:])
-                                                                   or "no answer")
-        finally:
-            self._menushot = False
+    def _no_rig(self):
+        return no_rig()             # MenuShotMixin's way to ask (emulate_menushot.py)
 
     # -- the launch API the Modes tab uses (item 127) ----------------------
     def prepare_refuse(self, reason, say=True):
@@ -3262,10 +3234,6 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                 self._repaint_preparing()
             return True
         if self._starting or self._stopping:
-            return False
-        if getattr(self, "_menushot", False) and not (self._last_up or self._launched()):
-            # PAD-1382: the Service menu tab is reading the real menu on this rig
-            self.log("[emulate] the Service menu tab is reading the game's real menu on this rig; Start when it is done")
             return False
         if self._last_up or self._launched():
             self.stop()
@@ -3441,6 +3409,12 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         if self._starting or self._stopping:
             self._refuse_start("the emulator is already starting or stopping")
             return
+        if self._menushot:
+            # PAD-1382: the Service menu tab is reading a page on this rig
+            # (a game only WAITING for the next page is ended below)
+            self._refuse_start("the Service menu tab is reading the game's "
+                               "real menu: Start when it is done")
+            return
         # PAD-2166: an earlier Start's refusal ("the preparation was canceled")
         # is old news once this one begins; one of this Start's own shows again
         if getattr(self, "_last_refusal", ""):
@@ -3553,6 +3527,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             self._paint_footer()
 
         def run():
+            self._menu_end()        # PAD-2596: the rig is this Start's now
             if not no_rig():
                 self._note_the_runtime_is_a_different_machine()
                 self._reattach_data_disk()
@@ -4724,6 +4699,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         all rigs, only the emulation window it spawns (if done) itself").
         Its own playfield window closes either way."""
         self._elog_win.shutdown()
+        # PAD-2596: the hidden game that waits for the Service menu tab
+        self._menu_end(wait=3 if self._menushot else 20)
         if not (self._launched() or self._started_here):
             self._close_playfield(grace=3)
             return
@@ -4806,6 +4783,9 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             self._schedule_poll()
             return
         self._poll_busy = True
+        # PAD-2596: the Service menu tab's hidden run is not a game this tab
+        # shows, and a status asked while it ran may arrive after it ended
+        menu_was_up = self._menu_up()
 
         def run():
             if self._rig_asleep():
@@ -4821,7 +4801,9 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                     text = out.stdout.decode("utf-8", "replace")
                 except Exception:                        # noqa: BLE001
                     text = ""
-                info = rig.parse_status(text)
+                info = rig.parse_status(
+                    "state=off\nprocs=0" if menu_was_up or self._menu_up()
+                    else text)
                 try:
                     rt = runtime.status()
                 except Exception:                        # noqa: BLE001

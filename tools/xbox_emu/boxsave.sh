@@ -9,6 +9,7 @@
 #   links          the hard links into the unpacked game (not copied)
 #   slot.tar.zst   criu's images, the run folders and the settings and scores
 # A save is made beside the old one and takes its place only once it is good.
+# BOX_RAW=<folder> (boxwarm.py): put the save there instead, not packed.
 # Exit: 0 saved, 1 it failed (the game plays on), 2 bad arguments, 3 this run
 # cannot be saved.
 set -u
@@ -19,6 +20,7 @@ case "$SLOT" in ""|*[!A-Za-z0-9_.-]*|.|..)
     echo "Bad save name '$SLOT': letters, digits, _ . - only"; exit 2 ;; esac
 [ "$(id -u)" = 0 ] || { echo "boxsave.sh: run as root" >&2; exit 2; }
 CRIU=$(box_criu) || { echo "This PC's runtime has no criu, which save states need."; exit 3; }
+exec 9> "$R_ROOT/boxsave$BOX_SLOT.lock"; flock 9     # one at a time
 INIT=$(box_pid)
 if [ -z "$INIT" ]; then
     [ "$(bash "$XBOX_TOOLS/../$R_DIR/status.sh" 2>/dev/null | sed -n 's/^running=//p')" = 1 ] &&
@@ -33,6 +35,7 @@ KEY=$(box_state title); BUILD=$(box_state build); NAME=$(box_name)
 TITLE=$(tr -c 'A-Za-z0-9_.\n-' _ <<< "$KEY")
 TOP=$R_SAVES/$TITLE
 DDIR=$TOP/$SLOT STAGE=$TOP/.new.$SLOT.$$
+[ -z "${BOX_RAW:-}" ] || { DDIR=$BOX_RAW TOP=$(dirname "$BOX_RAW") STAGE=$BOX_RAW.new.$$; }
 rm -rf "$STAGE"; mkdir -p "$STAGE/img" || exit 1
 MEM=0
 for p in $(box_procs); do
@@ -80,9 +83,16 @@ HAVE=(); for d in "${DIRS[@]}"; do [ -d "$d" ] && HAVE+=("$d"); done
 : > "$STAGE/links"
 while IFS= read -r c; do
     [ ! -d "$c" ] || python3 "$XBOX_TOOLS/boxtool.py" links "$c" "${HAVE[@]}" >> "$STAGE/links"
-done <<< "$R_CACHE"
+done <<< "$R_CACHE
+$R_SAVES/.boot$BOX_SLOT"
+# a Godot game's program that belongs to the saved boot (boxwarm.py), which the
+# next boot throws away: this save keeps it under a name of its own
+if [ -z "${BOX_RAW:-}" ] && grep -q "	$R_SAVES/.boot$BOX_SLOT/prog\$" "$STAGE/links"; then
+    ln "$R_SAVES/.boot$BOX_SLOT/prog" "$STAGE/prog" &&
+        sed -i "s,	$R_SAVES/.boot$BOX_SLOT/prog\$,	$DDIR/prog," "$STAGE/links"
+fi
 printf '%s\n' "${HAVE[@]#/}" > "$STAGE/dirs"
-for f in boxed mounts rc init.log asound.conf audio.rate; do [ ! -e "$BOX/$f" ] || echo "${BOX#/}/$f"; done >> "$STAGE/dirs"
+for f in boxed mounts rc init.log asound.conf audio.rate pack.log; do [ ! -e "$BOX/$f" ] || echo "${BOX#/}/$f"; done >> "$STAGE/dirs"
 cut -f1 "$STAGE/links" | sed 's,^/,,' > "$STAGE/skip"
 tar -C / --xattrs --xattrs-include="trusted.overlay.*" --anchored --no-wildcards -X "$STAGE/skip" -cf "$STAGE/files.tar" --warning=no-file-ignored \
     -T "$STAGE/dirs" 2> "$STAGE/tar.err" ||
@@ -97,6 +107,10 @@ rm -f "$STAGE/img/dump.log" "$STAGE/tar.err" "$STAGE/skip"
   echo "room $(du -sb "$STAGE" | cut -f1)"; } > "$STAGE/restore.env"
 { echo "label=$(tr '|\n' '  ' <<< "$LABEL" | sed 's/ *$//')"
   echo "title=$KEY"; echo "name=${NAME:-$KEY}"; echo "build=$BUILD"; echo "epoch=$(date +%s)"; } > "$STAGE/slot.meta"
+if [ -n "${BOX_RAW:-}" ]; then
+    rm -rf "$DDIR" && mv "$STAGE" "$DDIR" || { echo "The save could not be put in place."; exit 1; }
+    exit 0
+fi
 nice -n 10 tar -C "$STAGE" -cf - img files.tar | nice -n 10 zstd -3 -T0 -q -f -o "$STAGE/slot.tar.zst"
 [ "${PIPESTATUS[*]}" = "0 0" ] || { echo "The save could not be packed."; exit 1; }
 rm -rf "$STAGE/img" "$STAGE/files.tar"

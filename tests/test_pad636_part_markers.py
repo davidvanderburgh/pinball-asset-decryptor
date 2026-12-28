@@ -7,6 +7,7 @@ and ends at byte 28, where sid 471's descriptor starts, which plays its record b
 ``0b 00 04 00``. A longer replacement of 191's or 471's record used to be trimmed (no
 descriptor named it), and growing 471's moved sid 470's declared duration too."""
 
+import contextlib
 import struct
 
 import pytest
@@ -61,6 +62,9 @@ def lz_resolver(monkeypatch):
 
         def close(self):
             pass
+
+        def narrow_calls(self):
+            return contextlib.nullcontext(self)
 
     win = {191: D191, 470: D470, 471: D471}
     monkeypatch.setattr(EMU, "Spike2Emu", _Emu)

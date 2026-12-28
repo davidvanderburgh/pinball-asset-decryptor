@@ -41,7 +41,7 @@ class EmulatePedrettiTab(BoxSavesMixin, EmulateCGCTab):
     # save states (webui/box_saves.py), not Chicago Gaming's own scripts
     SLOTS_LOG = "Pedretti"
     BOX_RIGS = "pedretti"
-    WARM_START = False
+    WARM_START = False          # Chicago Gaming's way; BoxSavesMixin._saves_env asks for this rig's
     _box_core = core
 
     def __init__(self, window):

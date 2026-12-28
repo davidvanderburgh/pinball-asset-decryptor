@@ -231,7 +231,7 @@ def test_a_part_goes_in_the_slot_on_every_maker(tmp_path, monkeypatch, clip, mfr
         assert c["box"] == pytest.approx([.125, 0, .75, 1]) and not c["whole"]
         assert "handles" not in shown["error"]
         assert w.call("video.clipcut_use", 1.0, 3.0, [0.25, 0, .75, 1]) is True
-        _wait(w, lambda st: not st.get("clip_cut"))
+        _wait(w, lambda st: not st.get("clip_cut") and tab._assign.get(rel))
         path = tab._assign[rel]
         assert path == os.path.join(str(folder), "Cut clips", "My clip (part).mp4")
         assert w.state("video")["preview"]["cut"] is True

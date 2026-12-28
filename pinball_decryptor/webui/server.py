@@ -59,6 +59,11 @@ def content_type(path):
     return CONTENT_TYPES.get(ext, "application/octet-stream")
 
 _RANGE = re.compile(r"bytes=(\d*)-(\d*)")
+#: PAD-2638: a player on Chromium (the Windows window) asks for a file from here to its end, reads what it needs and leaves
+#: the answer open, for as long as it exists.  The window has six connections to this server and the event stream has one:
+#: five paused players, and no click reached the app any more.  Such a player is given this much and asks again for more,
+#: so its connection is free in between.  Small enough to be taken whole by a player that has stopped reading.
+MEDIA_PIECE = 512 * 1024
 
 
 def _keep(query):
@@ -377,6 +382,8 @@ class _Handler(BaseHTTPRequestHandler):
                     start = int(m.group(1))
                     if m.group(2):
                         end = min(int(m.group(2)), size - 1)
+                    elif not etag and "Chrome/" in (self.headers.get("User-Agent") or ""):
+                        end = min(start + MEDIA_PIECE, size) - 1
                 elif m.group(2):
                     start = max(0, size - int(m.group(2)))
                 if start > end or start >= size:

@@ -2848,6 +2848,8 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin
 
     def _assign_path(self, rel, path):
         """*path* is *rel*'s replacement from here on, whoever picked it: the as-is gate, the pick, its log line."""
+        if not self._read_first(rel, path):
+            return False
         if self._asis_for(rel):
             why = vh.noconv_conflict(self._by_rel.get(rel), rel, path,
                                      self._stock_path(rel))
@@ -2929,6 +2931,30 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin
         """How long the game's own clip in *rel* runs: its ``.orig/``
         snapshot once a build has staged over it, else the slot's probe."""
         return self._stock_secs(rel, probe=True) or 0.0
+
+    def _read_first(self, rel, path):
+        """PAD-2638: read what a pick needs to know of *path* and the stock clip on a thread of its own, with the loop
+        turning.  The answers are kept, so the questions below find them; asked on the loop, ffprobe held every tab
+        still until it was done (up to 30 s a file on a slow drive).  False when the project changed meanwhile."""
+        from ...core.video import detect_video_info
+        folder, stock = self._scan_dir, self._stock_path(rel)
+        done = threading.Event()
+
+        def work():
+            try:
+                for p in (path, stock):
+                    if p and os.path.isfile(p):
+                        detect_video_info(p)
+                        self._secs_of(p, probe=True)
+            except Exception:                           # noqa: BLE001 - asked again below, where it is handled
+                pass
+            finally:
+                done.set()
+
+        threading.Thread(target=work, daemon=True, name="video-pick").start()
+        with self._u_apart():
+            self.ctx.loop.pump_until(done)
+        return self._scan_dir == folder and rel in self._by_rel
 
     def _offer_loop(self, rel, path):
         """PAD-1226: a replacement shorter than the clip it replaces is

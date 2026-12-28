@@ -12,6 +12,7 @@ import { skelRows } from "../core/skeleton.js";
 import { useNs, useEvent, state } from "../core/store.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 import { still } from "../core/motion.js";
+import { letGo } from "../core/letgo.js";
 import { OriginalsWindow } from "./originals.js";
 import { VoiceModal } from "./voice.js";
 import { SongCutModal } from "./song_cut.js";
@@ -157,7 +158,8 @@ function syncPlayer(side, pane) {
   stopPlayer(p);
   p.path = pane.path || null;
   p.tried = false;
-  p.pendingPos = null;
+  p.pendingPos = p.left && p.left.path === p.path ? p.left.pos : null;
+  p.left = null;
   const a = elOf(p);
   if (p.path) { a.src = mediaUrl(p.path); a.load(); } else { a.removeAttribute("src"); try { a.load(); } catch (e) { /* empty */ } }
   notify(p);
@@ -190,6 +192,17 @@ function stopPlayer(p) {
   if (p.playing) { p.playing = false; notify(p); }
 }
 function stopAll() { for (const k of Object.keys(players)) stopPlayer(players[k]); }
+// PAD-2638: the players outlive this page, and each kept a connection of the window's six.  What was loaded is loaded
+// again, at the same place, when the tab comes back.
+function letGoAll() {
+  for (const p of Object.values(players)) {
+    if (!p.el || !p.path) continue;
+    p.left = { path: p.path, pos: p.el.currentTime || 0 };
+    p.path = null;
+    p.v = -1;
+    letGo(p.el);
+  }
+}
 function playingSide() {
   if (players.orig && players.orig.playing) return "orig";
   if (players.rep && players.rep.playing) return "rep";
@@ -1200,7 +1213,7 @@ export default function AudioTab() {
   // leaving the tab silences it (the Tk tab change did the same): Python's
   // select_tab stops every preview, but its "audio_stop" can land after this
   // page has unmounted, and the players outlive it
-  useEffect(() => () => stopAll(), []);
+  useEffect(() => () => { stopAll(); letGoAll(); }, []);
   useEffect(() => { if (s.song_cut) stopAll(); }, [!s.song_cut]);
 
   const select = (next) => {

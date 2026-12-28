@@ -725,7 +725,8 @@ def all_changed(folder, baseline=None, progress=None, cancel=None, quick=False):
     return out
 
 
-def modified_files(folder, baseline, plan=None, progress=None, cancel=None):
+def modified_files(folder, baseline, plan=None, progress=None, cancel=None,
+                   unreadable=None):
     """The rels of *baseline* (``{rel: md5}``) whose bytes under *folder* now
     differ, in baseline order: a Write's own change scan (PAD-2647).
 
@@ -739,6 +740,9 @@ def modified_files(folder, baseline, plan=None, progress=None, cancel=None):
     the first is.  *progress(done, to_read, changed)* follows the reading.
     With *cancel()* true the answer is cut short, so the caller checks for it;
     what was hashed until then is remembered.
+
+    *unreadable(path)* is asked for the content of a file that could not be
+    read: it tries longer and returns it, or raises its own error.
     """
     from . import hashcache
     cancel = cancel or (lambda: False)
@@ -762,9 +766,13 @@ def modified_files(folder, baseline, plan=None, progress=None, cancel=None):
     changed = sum(1 for rel, md5 in now.items() if md5 != baseline[rel])
     try:
         results = hash_files((abs_path for _rel, abs_path in todo), cancel)
-        for i, ((rel, _abs_path), result) in enumerate(zip(todo, results)):
+        for i, ((rel, abs_path), result) in enumerate(zip(todo, results)):
             if isinstance(result, OSError):
-                raise result
+                if not unreadable:
+                    raise result
+                st = os.stat(abs_path)
+                result = (st.st_size, st.st_mtime_ns,
+                          hashlib.md5(unreadable(abs_path)).hexdigest())
             hcache[rel] = list(result)
             now[rel] = result[2]
             changed += result[2] != baseline[rel]

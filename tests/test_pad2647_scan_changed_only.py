@@ -46,6 +46,7 @@ def _jjp(folder):
         assets_folder=str(folder), changed_files=None, cancelled=False, lines=[],
         on_progress=lambda *a: None)
     p.log = lambda msg, level="info": p.lines.append(msg)
+    p._project_bytes = p._hold_changed_files = lambda *a: None      # PAD-2672
     return p
 
 

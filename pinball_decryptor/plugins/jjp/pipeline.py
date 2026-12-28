@@ -1,6 +1,7 @@
 """Decryption pipeline - orchestrates the 7-phase decryption process."""
 
 import base64
+import glob
 import os
 import re
 import shlex
@@ -5213,6 +5214,62 @@ class ModPipeline(DecryptionPipeline):
             time.sleep(0.5)
         return True
 
+    # --- The project's changed files (PAD-2672) ---
+
+    _held = {}              # abs_win_path -> this run's own copy of it
+    _held_dir = None
+
+    def _project_bytes(self, path):
+        """The content of one of the project's files, from the copy held since
+        the scan when there is one."""
+        try:
+            return cloud_files.read_bytes(self._held.get(path, path), self.log,
+                                          lambda: self.cancelled)
+        except cloud_files.CloudFileError as e:
+            self._check_cancel()
+            raise PipelineError("Read", str(e)) from e
+
+    def _hold_changed_files(self):
+        """Copy the changed files out of the project while they can be read.
+
+        The files are used minutes later, after the game is unpacked, and a Mac
+        that is short of space can take a synced file off the disk by then: the
+        read answered "Operation timed out" and ended the whole build."""
+        # parity: only macOS takes a synced file's content off the disk by itself
+        if sys.platform != "darwin":
+            return
+        root = self.executor.host_tmp_dir()
+        for old in glob.glob(os.path.join(glob.escape(root), "pad_changed_*")):
+            shutil.rmtree(old, ignore_errors=True)      # a killed run's
+        self._held, self._held_dir = {}, None
+        if not self.changed_files:
+            return
+        try:
+            # a tenth of the free space: the unpacked game and the new image need the rest
+            room = shutil.disk_usage(root).free // 10
+            self._held_dir = tempfile.mkdtemp(prefix="pad_changed_", dir=root)
+        except OSError:
+            return                          # read from the project when needed
+        for i, (_rel, path) in enumerate(self.changed_files):
+            self._check_cancel()
+            content = self._project_bytes(path)
+            room -= len(content)
+            if room < 0:
+                return
+            copy = os.path.join(self._held_dir, f"{i:05d}")
+            try:
+                with open(copy, "wb") as f:
+                    f.write(content)
+            except OSError:
+                cloud_files.remove_file(copy)
+                return
+            self._held[path] = copy
+
+    def _drop_held_files(self):
+        if self._held_dir:
+            shutil.rmtree(self._held_dir, ignore_errors=True)
+        self._held, self._held_dir = {}, None
+
     # --- Phase 0: Scan ---
 
     def _phase_scan(self):
@@ -5290,7 +5347,8 @@ class ModPipeline(DecryptionPipeline):
         modified = modified_files(
             self.assets_folder, {rel: saved[rel] for rel in full_paths},
             plan=lambda to_read, n: self.log(_scan_plan(to_read, n), "info"),
-            progress=_progress, cancel=lambda: self.cancelled)
+            progress=_progress, cancel=lambda: self.cancelled,
+            unreadable=self._project_bytes)
         if self.cancelled:
             raise PipelineError("Scan", "Canceled by user.")
         self.on_progress(total, total, f"{len(modified)} changed")
@@ -5301,6 +5359,7 @@ class ModPipeline(DecryptionPipeline):
             self.log(f"  Modified: {rel_path}", "info")
             if hasattr(self, '_file_tree_cb'):
                 self._file_tree_cb(rel_path, "Modified")
+        self._hold_changed_files()
 
         if self.changed_files:
             self.log(
@@ -6222,6 +6281,7 @@ class ModPipeline(DecryptionPipeline):
     def _phase_cleanup(self):
         """Clean up mounts, build dir, and detach dongle."""
         self.log("Cleaning up...", "info")
+        self._drop_held_files()
 
         if self.mount_point:
             mp = self.mount_point
@@ -8391,8 +8451,7 @@ class StandaloneModPipeline(ModPipeline):
                 continue
 
             # Read replacement content
-            with open(win_path, 'rb') as f:
-                content = f.read()
+            content = self._project_bytes(win_path)
 
             # Auto-convert audio files if format/duration doesn't match
             lower = rel_path.lower()
@@ -8542,8 +8601,7 @@ class StandaloneModPipeline(ModPipeline):
             # Convert system/jjpe/gen1/Game/file -> /jjpe/gen1/Game/file
             fs_path = "/" + rel_path[len("system/"):]
 
-            with open(win_path, 'rb') as f:
-                content = f.read()
+            content = self._project_bytes(win_path)
 
             self.log(f"  System file: {fs_path} ({len(content)} bytes)", "info")
 
@@ -8650,8 +8708,7 @@ class StandaloneModPipeline(ModPipeline):
                     # Fallback for a spot-check with nothing recorded: the
                     # user's own file, before any of those resizes.  Only
                     # sound when the asset went in untouched.
-                    with open(win_path, 'rb') as fh:
-                        _replacement = fh.read()
+                    _replacement = self._project_bytes(win_path)
                     expected_content_md5 = _hl.md5(_replacement).hexdigest()
                     expected_content_len = len(_replacement)
 
@@ -8933,6 +8990,7 @@ class StandaloneModPipeline(ModPipeline):
     def _phase_cleanup_standalone(self):
         """Simplified cleanup - no daemon or USB."""
         self.log("Cleaning up...", "info")
+        self._drop_held_files()
 
         # mount_point is None when using debugfs (no mount to undo)
         if self.mount_point:
@@ -11286,8 +11344,7 @@ class DirectSSDModPipeline(StandaloneModPipeline):
                     continue
 
                 # Read replacement content
-                with open(win_path, 'rb') as f:
-                    content = f.read()
+                content = self._project_bytes(win_path)
 
                 # Auto-convert audio files if format/duration doesn't match
                 lower = rel_path.lower()
@@ -11660,8 +11717,7 @@ class DirectSSDModPipeline(StandaloneModPipeline):
                 fs_path = "/" + rel_path[len("system/"):]
                 dest_path = f"{mp}{fs_path}"
 
-                with open(win_path, 'rb') as f:
-                    content = f.read()
+                content = self._project_bytes(win_path)
 
                 self.log(f"  System file: {fs_path} ({len(content)} bytes)",
                          "info")
@@ -11744,7 +11800,9 @@ class DirectSSDModPipeline(StandaloneModPipeline):
         DirectSSDDecryptPipeline._diagnostic_dump_boot_partitions_windows)
     _mount_ssd_windows = DirectSSDDecryptPipeline._mount_ssd_windows
     _mount_ssd = DirectSSDDecryptPipeline._mount_ssd
-    _cleanup_ssd = DirectSSDDecryptPipeline._cleanup_ssd
+    def _cleanup_ssd(self):
+        self._drop_held_files()
+        DirectSSDDecryptPipeline._cleanup_ssd(self)
     _debugfs_run = DirectSSDDecryptPipeline._debugfs_run
     _debugfs_run_elevated = DirectSSDDecryptPipeline._debugfs_run_elevated
     _detect_game_via_debugfs = DirectSSDDecryptPipeline._detect_game_via_debugfs

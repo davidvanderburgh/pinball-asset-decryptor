@@ -83,7 +83,9 @@ def test_runtime_plays_an_item_on_the_attract_bank():
     assert "clip2_attract = !ait_video && ait_bank[0] == 'a';" in tick
     assert re.search(r"pm_clip_stop\(\);[^\n]*\n\s+clip2_attract = 0;", tick)
     play = src[src.index("static void ait_play(unsigned i)"):src.index("/* ---- PAD-1407")]
-    assert "scene_player_of(ait_bank)" in play
+    assert "void *pl = ait_player();" in play
+    player = src[src.index("static void *ait_player(void)"):src.index("static void ait_play(unsigned i)")]
+    assert "void *pl = scene_player_of(ait_bank);" in player       # PAD-2588: the bank by its id first, else the game's getter
 
 
 @pytest.mark.parametrize("game,table,count,stamp", [

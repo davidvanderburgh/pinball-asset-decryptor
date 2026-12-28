@@ -68,8 +68,9 @@ def test_stop_matches_the_speaker_where_start_puts_it():
 def test_playaudio_reaps_a_leftover_relay_on_its_port_before_listening():
     pa = _code(_read(S2, "playaudio.sh"))
     assert 'pat="padrelay\\.py [^ ]+ $1( |\\$)"' in pa
-    for sink in ('if [ "$SINK" = relay ]', 'if [ "$SINK" = win ]'):
+    for sink in ('if [ "$SINK" = app ]; then', 'if [ "$SINK" = win ]; then'):
         body = pa[pa.index(sink):]
+        body = body[:body.index("\nfi\n")]        # this sink's block only
         assert body.index('reap_port_relay "$PORT"') < body.index("padrelay.py")
 
 

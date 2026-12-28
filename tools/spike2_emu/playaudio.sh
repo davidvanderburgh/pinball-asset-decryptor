@@ -133,8 +133,8 @@ WINPY=""
 # script has started a relay or printed a word. Measured live 2026-08-31:
 # David's fresh app start, four wedged playaudio processes 151 s old, the
 # probe's python.exe never existing on the Windows side, and no sound. A
-# relay/pulse sink never execs a Windows binary, so it never probes.
-if [ "$SINK" != pulse ] && [ "$SINK" != relay ]; then
+# app/relay/pulse sink never execs a Windows binary, so it never probes.
+if [ "$SINK" != pulse ] && [ "$SINK" != relay ] && [ "$SINK" != app ]; then
     is_wsl && WINPY=$(find_winpython)
 fi
 if [ "$SINK" = auto ]; then
@@ -179,6 +179,26 @@ reap_port_relay() {
     pkill -KILL -f "$pat" 2>/dev/null
     sleep 0.2
 }
+
+# ---- app sink: PAD's own Windows player dials in -----------------------------
+# The Spike 1 tab starts padplay.py itself (see the probe note above), so all
+# this side does is listen: the relay, on the port that player connects to. The
+# player applies the volume, so the relay gets no volume file.
+#
+# NOT THE relay SINK BELOW. Spike 1 used to ask for that one, and when the Mac
+# stopped using a port (PAD-1109) its listener went, and every Spike 1 game on
+# Windows was silent with the app's player dialling a port nobody held
+# (PAD-2640).
+if [ "$SINK" = app ]; then
+    PORT=${PAD_AUDIO_PORT:-45997}
+    echo "[play] fifo $FIFO  ${RATE} Hz x ${CH} ch s16le -> PAD's own player (tcp/$PORT)"
+    reap_port_relay "$PORT"
+    python3 "$(dirname "$0")/padrelay.py" "$FIFO" "$PORT" &
+    SRV=$!
+    trap 'kill $HOLD $SRV 2>/dev/null; rm -f "$FIFO"' EXIT
+    wait $SRV
+    exit 0
+fi
 
 # ---- relay sink: the macOS CONTAINER ---------------------------------------
 # There is no audio server inside the box and VNC carries no sound, so the

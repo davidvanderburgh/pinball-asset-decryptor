@@ -1135,9 +1135,11 @@ function LogDrawer({ open, height, setHeight }) {
     if (["PageUp", "ArrowUp", "Home"].includes(e.key)) follow.current = false;
   };
   const onScroll = () => {
-    recordAnchor();
     const u = user.current;
-    if (!u.drag && performance.now() - u.at > 600) return;   // not the user: a trim, a line, a resize
+    const byUser = u.drag || performance.now() - u.at <= 600;
+    // parked at a failed run's line: that line stays the anchor, so it comes to the middle as the lines below it arrive
+    if (byUser || !parked.current.mine) recordAnchor();
+    if (!byUser) return;                                     // a trim, a line, a resize
     const el = ref.current;
     const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
     parked.current.mine = false;

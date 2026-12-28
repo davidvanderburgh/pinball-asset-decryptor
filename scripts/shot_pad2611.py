@@ -163,6 +163,7 @@ def main():
         time.sleep(0.6)
         return said[:120]
 
+    global LOOK
     LOOK = """() => { const s = (q) => { const e = document.querySelector(q); return e && getComputedStyle(e); };
       const line = document.querySelector('.logdrawer .line.failed'), box = document.querySelector('.logdrawer .lines');
       const r = line && line.getBoundingClientRect(), b = box.getBoundingClientRect();
@@ -170,6 +171,7 @@ def main():
       return { chips: [...document.querySelectorAll('.phase')].map((e) => e.textContent + ':' + e.className),
         chip: chip && chip.color, bar: bar && bar.backgroundColor, width: (document.querySelector('.pbar i') || {}).style.width,
         pct: document.querySelector('.lprog .pct').textContent, line: line && line.textContent.slice(0, 120),
+        middle: !!r && Math.abs((r.top + r.bottom - b.top - b.bottom) / 2) < 14,
         inView: !!r && r.top >= b.top && r.bottom <= b.bottom + 1, jump: !!document.querySelector('.logdrawer .jump'),
         moving: document.getAnimations().filter((a) => a.playState === 'running').length, still: document.documentElement.classList.contains('still') }; }"""
     try:
@@ -197,6 +199,7 @@ def main():
                     print(kind, json.dumps(look), flush=True)
                     print(kind, "followed the end, nothing red, in", sum(tail), "of", len(tail), "looks while running", flush=True)
                     assert when == "before" or (tail and all(tail[1:]))
+                    assert when == "before" or look["middle"] or not look["jump"]
                     tail.clear()
                     page.screenshot(path=os.path.join(out, "%s_%s-failed.png" % (when, kind)))
                 api("ui.set_theme", "light")
@@ -242,6 +245,9 @@ def _motion(page, out, fail, api, close):
     ended = time.time()
     while time.time() - ended < 3:
         frames.append((time.time(), page.screenshot(type="jpeg", quality=88)))
+    look = page.evaluate(LOOK)
+    print("motion", json.dumps({k: look[k] for k in ("line", "inView", "middle", "jump")}), flush=True)
+    assert look["middle"] and look["jump"]
     print("shakes with motion on:", page.evaluate("window.__shakes"), flush=True)
     close(page)
     ended = time.time()
@@ -251,8 +257,8 @@ def _motion(page, out, fail, api, close):
     top = page.locator(".statusbar").bounding_box()["y"] - 170
     ims = [Image.open(io.BytesIO(b)).convert("RGB") for _at, b in frames]
     ims = [im.crop((0, int(top), im.width, im.height)) for im in ims]
-    pal = ims[-1].quantize(96)                          # under Discord's 10 MB
-    ims = [im.quantize(palette=pal, dither=Image.Dither.NONE) for im in ims]
+    # each frame its own colors, undithered: true to the page (the orange step stays orange) and under Discord's 10 MB
+    ims = [im.quantize(256, dither=Image.Dither.NONE) for im in ims]
     ends = [at for at, _b in frames[1:]] + [frames[-1][0] + 1.0]
     path = os.path.join(out, "after_failed-step-motion.gif")
     ims[0].save(path, save_all=True, append_images=ims[1:], loop=0,

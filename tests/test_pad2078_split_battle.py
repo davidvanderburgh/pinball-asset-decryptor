@@ -1040,7 +1040,7 @@ def test_round14_victory_cover_waits_for_the_games_end_of_ball():
     src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
     eg = src[src.index("static int end_game("):]
     assert "b.wait_ball = 1;" in eg[:eg.index("\n}\n")]
-    assert "if (!pm_in_game() && !b.wait_ball && !more_balls()) { finish(\"the game ended\"); return; }" in _fn(src, "on_tick")   # PAD-2222: more_balls
+    assert "if (!pm_in_game() && !b.wait_ball && !pm_ball_end_holding() && !more_balls()) { finish(\"the game ended\"); return; }" in _fn(src, "on_tick")   # PAD-2222: more_balls
     be = _fn(src, "on_ball_end")
     assert be.index("b.ended && b.wait_ball") < be.index("b.ended) return;")
     assert be.count("b.wait_ball = 0;") == 3       # the game's end of ball; and both ends made from a ball end
@@ -1062,7 +1062,7 @@ def test_round15_victory_seconds():
     assert "\nend 15\n" in sb.cfg_text(sb.clean(cfg), _masks(_port("godzilla_le-1.16.port")))
     src = _mode_src()
     assert 'else if (s_eq(w, "end"))' in src and "END_SECS" not in src
-    assert _fn(src, "draw_count").count("END_MS") == 2 and "in_phase() >= END_MS" in _fn(src, "quit_tick")
+    assert "win_ms()" in _fn(src, "draw_count") and "in_phase() >= END_MS" in _fn(src, "quit_tick")
 
 
 def test_round15_preset_colours():
@@ -1238,7 +1238,8 @@ def test_round16_runtime_source():
     assert "if (!pm_gfx_begin()) return;\n    rim_left = RIM_QUADS;" in src
     i = src.index("static void ending(const char *why)\n{")
     fire, ending = _fn(src, "fire"), src[i:src.index("\n}\n", i)]
-    assert "fighter_sound(s, 0);" in fire and "fighter_sound(b.winner, 1);" in ending
+    assert "fighter_sound(s, 0);" in fire and "fighter_sound(b.winner, 1);" in _fn(src, "victory")
+    assert "phase(P_FINALE);" in ending                     # round 21: the calm end comes first
     assert "pa_call(&own," in _fn(src, "fighter_sound")
     sel = _fn(src, "draw_select")
     assert "text_box(f->does, 1090, 572, 420, 50, 19," in sel and "text_box(f->bio, 1090, 628, 420, 96, 20," in sel
@@ -1735,3 +1736,99 @@ def test_two_rig_presses_held_at_once_both_let_go(tmp_path):
             for bit in order:
                 m.node_bit(a if bit == 24 else b, 67, bit, False)
         assert p.read_bytes() == bytes(128)
+
+
+# ---- round 21 (DoomWalrus666): the calm end - the balls drain, the GI turns red, the winner glows, then the victory
+
+def _runtime_src():
+    return open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"), encoding="utf-8").read()
+
+
+def test_round21_finale_values_are_cleaned():
+    d = sb.clean({})
+    assert (d["win_wait"], d["win_speed"]) == (2, 100)
+    for key, (lo, hi) in (("win_wait", sb.WIN_WAIT), ("win_speed", sb.WIN_SPEED)):
+        assert sb.clean({key: -5})[key] == lo and sb.clean({key: 9999})[key] == hi
+        assert sb.clean({key: "x"})[key] == d[key]
+
+
+def test_round21_finale_values_reach_the_card():
+    cfg, masks = _gz_cfg(win_wait=3, win_speed=50)
+    txt = sb.cfg_text(cfg, masks)
+    assert "\nwinwait 3\n" in txt and "\nwinspeed 50\n" in txt
+    src = _mode_src()
+    assert 's_eq(w, "winwait")' in src and 's_eq(w, "winspeed")' in src
+    assert "win_wait" in sb.TOUR_KEYS and "win_speed" in sb.TOUR_KEYS       # the tournament has its own
+
+
+def test_round21_order_of_the_end():
+    """"balls drain ... winning character glows and vibrates for 1-2 seconds ... the victory sequence should begin"."""
+    src = _mode_src()
+    over = _fn(src, "round_end")
+    assert "pm_drain_all()" in over and "pm_trough_hold(1)" not in over.split("if (over)")[1]
+    step = _fn(src, "step_finale")
+    assert step.index("b.draining && !b.home") < step.index("b.fin_t0 = now_set()") < step.index("victory();")
+    assert "pm_gi_red(1)" in _fn(src, "gi_tick")
+    end = src[src.index("static void on_ball_end(void)\n{"):]
+    end = end[:end.index("\n}\n")]
+    assert "finale_left() + win_ms()" in end                # the game waits for both before its match
+
+
+def test_round21_the_glow_is_never_over_as_it_begins():
+    """The rig (AC/DC, Spike 3): the glow's start was kept as "now | 1", one ahead of now on every even ms, and the time
+    since it wrapped: the victory screen came in the same ms. A time kept as "set" is never ahead of the clock."""
+    src = _mode_src()
+    assert "| 1ul" not in src and "return t ? t : 1ul;" in _fn(src, "now_set")
+    assert "b.fin_t0 = now_set();" in _fn(src, "step_finale")
+
+
+def test_round21_both_flippers_skip_while_the_games_end_is_held():
+    """"should always be able to be skipped by pressing both flipper buttons" (the rig, Avengers: the presses were not
+    counted, for the game says it is out of play while its end of ball is held)."""
+    rt = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"), encoding="utf-8").read()
+    assert "pm_ball_end_holding() && og_has_it()" in _fn(rt, "in_hears")
+    assert "in_hears()" in _fn(rt, "btn_edge") and "playing = in_hears()" in _fn(rt, "in_tick")
+    end = _fn(_mode_src(), "ended_tick")
+    assert end.index("skip_pressed(in)") < end.index("pm_ball_end_release();")
+
+
+def test_round21_a_long_ending_fits_the_hold():
+    """The longest finale and victory the page allows, at the slowest push, is inside the runtime's own limit."""
+    limit = int(re.search(r"#define BALL_END_HOLD_OWN_MS (\d+)u", _runtime_src()).group(1))
+    longest = sb.WIN_WAIT[1] * 1000 + max(sb.VICTORY[1] * 1000, 4000 * 100 // sb.WIN_SPEED[0]) + 500
+    assert longest <= limit
+
+
+def test_round21_which_gi_turns_red(tmp_path):
+    from tests import test_spike2_mode_roster as R
+    src = _runtime_src()
+    code = "#include <stdio.h>\n" + "".join(R._lift(src, s) + "\n" for s in (
+        "static int ci_name_gi(const char *s)", "static int gi_red_word(const char *s, const char *w)",
+        "static int gi_red_kind(const char *name, int mono, int has_red)")) + r"""
+int main(void)
+{
+    printf("%d%d%d%d%d%d%d%d\n", gi_red_kind("LOWER PLAYFIELD GI-RED(X4)", 1, 0),
+           gi_red_kind("UPPER PLAYFIELD GI-WHT(X12)", 1, 0), gi_red_kind("GI", 0, 1), gi_red_kind("GI", 0, 0),
+           gi_red_kind("COIN DOOR GI", 1, 0), gi_red_kind("BACKBOX GI RED", 1, 0), gi_red_kind("TANK 1", 0, 1),
+           gi_red_kind("GI REDUCED", 1, 0));
+    return 0;
+}
+"""
+    assert R._host_run(tmp_path, code).strip() == "21210001"
+
+
+def test_round21_the_ball_save_is_found_in_the_serve_itself(tmp_path):
+    """Most ports do not name the save's record. Without it a knockout's drained balls were served back until the
+    round's save ran out. Its address is read from the serve's own words (Godzilla LE 1.17's here)."""
+    from tests import test_spike2_mode_roster as R
+    code = "#include <stdio.h>\n" + R._lift(
+        _runtime_src(), "static unsigned dto_record_in(const volatile unsigned *w, int n)") + r"""
+int main(void)
+{
+    unsigned gz[] = {0xe92d41f0, 0xe300e806, 0xe340e079, 0xe300c216, 0xe1dee0b0, 0xe24dd010, 0xe00cc00e, 0xe5dd7028,
+                     0xe35c0000, 0xe5dd802c, 0x13a04000, 0x1a000007, 0xe3085750, 0xe340507b, 0xe1d541b0, 0xe3540000};
+    printf("%x %x\n", dto_record_in(gz, 16), dto_record_in(gz, 14));
+    return 0;
+}
+"""
+    assert R._host_run(tmp_path, code).split() == ["7b8750", "0"]

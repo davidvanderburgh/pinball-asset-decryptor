@@ -116,6 +116,7 @@ static struct {
     unsigned size;                           /* round 10: the fighters' height on the fight screen, % of FIGHTER_H */
     unsigned card;                           /* round 14: seconds each round's card (its objectives) shows */
     unsigned end_s;                          /* round 15: seconds the victory screen (and BATTLE OVER) stays up */
+    unsigned win_wait, win_speed;            /* round 21: seconds the winner glows first; the victory's speed, percent */
     int load_s;                              /* PAD-2200: the loading picture's least seconds, -1 no loading picture */
     uint64_t side[2];
     char side_title[2][24];
@@ -140,13 +141,14 @@ static struct {
 /* round 19 (DoomWalrus666: "all the game elements can be set differently for tournament setup"): the numbers a fight
  * plays by, a set for the normal battle and one for the tournament ("tour <line>" lines in battle.cfg; with none, the
  * tournament plays by the normal set). cfg holds the fight's own set: on_pick loads it. */
-struct play { unsigned health, damage, power, card, end_s; struct round r[3];
+struct play { unsigned health, damage, power, card, end_s, win_wait, win_speed; struct round r[3];
               unsigned combo_on, combo_count, combo_first, combo_grow, combo_secs, combo_show, combo_heal;
               unsigned combo_intro, combo_pause; };
 static struct play play_norm, play_tour;
 static void play_save(struct play *p)
 {
     p->health = cfg.health; p->damage = cfg.damage; p->power = cfg.power; p->card = cfg.card; p->end_s = cfg.end_s;
+    p->win_wait = cfg.win_wait; p->win_speed = cfg.win_speed;
     __builtin_memcpy(p->r, cfg.r, sizeof p->r);
     p->combo_on = cfg.combo_on; p->combo_count = cfg.combo_count; p->combo_first = cfg.combo_first;
     p->combo_grow = cfg.combo_grow; p->combo_secs = cfg.combo_secs; p->combo_show = cfg.combo_show;
@@ -155,6 +157,7 @@ static void play_save(struct play *p)
 static void play_load(const struct play *p)
 {
     cfg.health = p->health; cfg.damage = p->damage; cfg.power = p->power; cfg.card = p->card; cfg.end_s = p->end_s;
+    cfg.win_wait = p->win_wait; cfg.win_speed = p->win_speed;
     __builtin_memcpy(cfg.r, p->r, sizeof cfg.r);
     cfg.combo_on = p->combo_on; cfg.combo_count = p->combo_count; cfg.combo_first = p->combo_first;
     cfg.combo_grow = p->combo_grow; cfg.combo_secs = p->combo_secs; cfg.combo_show = p->combo_show;
@@ -263,7 +266,7 @@ static void parse(void)
     char w[64];
     cfg.flipper[0] = 1u; cfg.flipper[1] = 2u;
     cfg.health = 100; cfg.damage = 5; cfg.power = 20; cfg.idle = 60; cfg.size = 200; cfg.card = 3;
-    cfg.end_s = 8;
+    cfg.end_s = 8; cfg.win_wait = 2; cfg.win_speed = 100;
     cfg.load_s = -1;
     cfg.outline = PM_RGB(255, 255, 255);
     int in_tour = 0, have_tour = 0;
@@ -295,6 +298,13 @@ static void parse(void)
             word(s, w, sizeof w); cfg.end_s = (unsigned)num(w);
             if (cfg.end_s < 3) cfg.end_s = 3;
             if (cfg.end_s > 60) cfg.end_s = 60;
+        } else if (s_eq(w, "winwait")) {   /* round 21: winwait <seconds> */
+            word(s, w, sizeof w); cfg.win_wait = (unsigned)num(w);
+            if (cfg.win_wait > 10) cfg.win_wait = 10;
+        } else if (s_eq(w, "winspeed")) {  /* round 21: winspeed <percent> */
+            word(s, w, sizeof w); cfg.win_speed = (unsigned)num(w);
+            if (cfg.win_speed < 25) cfg.win_speed = 25;
+            if (cfg.win_speed > 200) cfg.win_speed = 200;
         } else if (s_eq(w, "loading")) {   /* PAD-2200: loading <seconds> - the set's "loading" picture first */
             word(s, w, sizeof w); cfg.load_s = num(w);
             if (cfg.load_s < 0) cfg.load_s = 0;
@@ -531,7 +541,7 @@ static void parse(void)
 }
 
 /* ---- the fight's state ---------------------------------------------------------------------------------------- */
-enum { P_IDLE, P_WAIT, P_SELECT, P_PLACE, P_CLIPS, P_INTRO, P_READY, P_ROUND, P_COMBO, P_ENDING, P_QUIT,
+enum { P_IDLE, P_WAIT, P_SELECT, P_PLACE, P_CLIPS, P_INTRO, P_READY, P_ROUND, P_COMBO, P_FINALE, P_ENDING, P_QUIT,
        P_LOAD,                               /* PAD-2200: the loading picture, before the fighter select */
        P_ALLY };                             /* round 18: a player picks their ally, after their fighter(s) */
 static struct {
@@ -567,6 +577,8 @@ static struct {
     int cheer;                               /* the ending: the winner's blow (1), then its special (2) */
     unsigned long drain_t0;
     int winner;                              /* -1 a draw */
+    unsigned long fin_t0;                    /* round 21: the winner's own moment began (ms), 0 the balls still drain */
+    int ko, red;                             /* ... a health was at 0; the GI is ours, red */
     int held_end;                            /* the ending holds the game's end of ball */
     int sg;                                  /* screen game held */
     unsigned long sg_asked;
@@ -608,6 +620,9 @@ static int pic_al[2][NA];                /* round 18: the allies' pictures */
 static int menu_ok;                     /* PAD-2169: the start menu took the battle once (menu_sync may) */
 
 static unsigned long now_ms(void) { return pm_ms(); }
+/* now, for a time where 0 means "not set". Never ahead of now: "| 1" is by one on an even ms, and the time since it
+ * then wraps to weeks (the winner's glow was over as it began). */
+static unsigned long now_set(void) { unsigned long t = now_ms(); return t ? t : 1ul; }
 static unsigned long in_phase(void) { return now_ms() - b.t0; }
 static void phase(int p) { b.phase = p; b.t0 = now_ms(); }
 
@@ -709,7 +724,7 @@ static uint64_t shots_of(int s)
 static uint64_t lit_now;
 static int fx_dirty;                       /* round 15: light() changed the lamps; fx_tick paints its looks again */
 static int fx_logs;                        /* round 15: the first steps of each round are logged (the proof reads them) */
-static void lamps_off(void) { pm_lamp_release_all(); lit_now = 0; }
+static void lamps_off(void) { pm_lamp_release_all(); lit_now = 0; b.red = 0; }
 /* side s's lit shots now */
 static uint64_t lit_of(int s) { return b.until_all[s] > now_ms() ? shots_of(s) : b.lit[s]; }
 /* round 15: the looks the runtime has no pattern for, painted by the mode at each step (fx_tick) */
@@ -1125,7 +1140,8 @@ static unsigned serve_secs(unsigned secs)
 static void flips_tick(void)
 {
     static unsigned long last;
-    int want = !b.ended && (b.phase == P_READY || b.phase == P_COMBO || b.phase == P_ENDING || b.phase == P_QUIT);
+    int want = !b.ended && (b.phase == P_READY || b.phase == P_COMBO || b.phase == P_FINALE || b.phase == P_ENDING
+                             || b.phase == P_QUIT);
     /* a drain to one still running has them dead already (and refuses ours): its end gives them back as the ball
      * comes home, and the screen game takes them then */
     if (!want || (b.draining && !b.sg) || pm_flippers_off() || now_ms() - last < 500u) return;
@@ -1254,7 +1270,7 @@ static int tourney_round_over(void)
 
 static void round_end(void)
 {
-    int n = pm_balls_in_play(), over;
+    int n = pm_balls_in_play(), over, out = 0;
     clear_timed();
     lamps_off();
     b.draining = 1;
@@ -1268,7 +1284,13 @@ static void round_end(void)
         pm_log("battle: the combos come next - the ball %s", b.trough ? "waits in the trough"
                : "waits in the shooter lane (the trough hold was refused)");
     }
-    if (n >= 2 && pm_drain_to_one()) pm_log("battle: round %d over - %d balls drain to one", b.round + 1, n);
+    /* round 21 (DoomWalrus666: "The balls should all drain"): the fight is over, so none comes back to the lane */
+    if (over) {
+        out = pm_drain_all();
+        pm_log("battle: the fight is over - %s", out ? "every ball drains" : "the last ball comes to the shooter lane");
+    }
+    if (out) pm_gfx_cover(1, PM_RGB(6, 6, 14));
+    else if (n >= 2 && pm_drain_to_one()) pm_log("battle: round %d over - %d balls drain to one", b.round + 1, n);
     else {
         if (!b.trough) pm_ball_save(30);
         hold(1);                                   /* flippers dead; the served ball is held in the lane */
@@ -1390,6 +1412,14 @@ static void combo_over(void)
 /* round 10 (DoomWalrus666: "the final victory screen freezes with no way back"): the ending and the auto quit's
  * screen count down END_MS to the game's end; Action, or both flippers at once, skip the wait */
 #define END_MS (cfg.end_s * 1000u)           /* round 15: the owner's seconds (8 on a card before them) */
+/* round 21: the victory screen's count - the owner's seconds, but never so few that a slowed push is cut off */
+#define PUSH_MS 4000u                        /* the push's own length at 100 %: the blow, the fall, the special move */
+static unsigned long win_ms(void)
+{
+    unsigned long push = cfg.win_speed && cfg.win_speed < 100u ? PUSH_MS * 100u / cfg.win_speed : 0;
+    return END_MS > push ? END_MS : push;
+}
+static unsigned long push_ms(void) { return in_phase() * cfg.win_speed / 100u; }   /* the push's own clock */
 static int skip_pressed(const struct pm_input *in)
 {
     if (in->b[PM_BTN_ACTION].pressed) return 1;
@@ -1422,9 +1452,43 @@ static void ending(const char *why)
         pm_log("battle: player %d wins %llu points", b.winner + 1,
                (unsigned long long)pm_score_add(p ? p : 1u, pts));
     }
+    b.fin_t0 = 0;
+    b.ko = b.health[0] <= 0 || b.health[1] <= 0;
+    phase(P_FINALE);
+}
+
+/* round 21 (DoomWalrus666: "make sure that the victory screen is timed in a way for all players to be ready to watch
+ * it"): the flippers are dead and the GI red from the last hit; the balls drain under K.O.! / TIME'S UP!, then the
+ * winner glows and shakes for the owner's seconds, and only then the victory screen */
+static void victory(void)
+{
+    pm_log("battle: the victory screen (%lu s, the push at %u%%)", win_ms() / 1000u, cfg.win_speed);
     music(5);
     if (b.winner >= 0) fighter_sound(b.winner, 1);
     phase(P_ENDING);
+}
+static unsigned long finale_left(void)         /* the most the finale still takes, from a ball's end */
+{
+    unsigned long all = cfg.win_wait * 1000u, el = b.fin_t0 ? now_ms() - b.fin_t0 : 0;
+    return el < all ? all - el : 0;
+}
+static void step_finale(void)
+{
+    if (!b.fin_t0) {
+        if (b.draining && !b.home) return;         /* drain_tick gives up on a stuck ball after 25 s */
+        b.fin_t0 = now_set();
+        pm_log("battle: the balls are home - %s for %u s", b.winner < 0 ? "a draw" : "the winner glows", cfg.win_wait);
+    }
+    if (!finale_left()) victory();
+}
+/* the white GI off and the red on, from the last hit until the game has its lights back */
+static void gi_tick(void)
+{
+    int n;
+    if (b.red || !(b.phase == P_FINALE || b.phase == P_ENDING) || (b.ended && !pm_ball_end_holding())) return;
+    b.red = 1;
+    n = pm_gi_red(1);
+    pm_log("battle: the playfield turns red (%d light(s))", n);
 }
 
 /* round 6: the game ends the way its own challenges do - no end of ball bonus, no next ball: its high score entry,
@@ -1457,7 +1521,7 @@ static void finish(const char *why)
 {
     if (!running) return;
     running = 0;
-    reread_at = now_ms() | 1ul;
+    reread_at = now_set();
     clear_timed();
     lamps_off();
     hold(0);
@@ -1925,6 +1989,9 @@ static float special_shake(int s, unsigned long now, float z, int down)
     return down ? ((now / 45u) & 1u ? 4.0f : -4.0f) * z : ((now / 30u) & 1u ? 9.0f : -9.0f) * z;
 }
 
+/* round 21: the winner's own moment, after the balls are home and before the victory screen */
+static int glows(int s) { return b.phase == P_FINALE && b.fin_t0 && b.winner == s; }
+
 static void draw_fighter(int s)
 {
     int what = b.act[s];
@@ -1952,6 +2019,11 @@ static void draw_fighter(int s)
         } else tint = PM_RGB(255, 120, 110);
     }
     if (b.until_freeze[!s] > now) tint = PM_RGB(150, 210, 255);             /* frozen by the rival */
+    if (glows(s)) {                                /* round 21: it shakes, whatever its Shake box says */
+        x += ((now / 30u) & 1u ? 9.0f : -9.0f) * z;
+        y += ((now / 45u) & 1u ? 4.0f : -4.0f) * z;
+        sc += 0.04f * z * wave(now, 500);
+    } else if (glows(!s)) tint = PM_RGB(95, 95, 110);
     /* the ground: a shadow and the fighter's colour under its feet */
     box(fighter_x(s) - 120 * z, FEET - 6, 240 * z, 14, PM_RGB(0, 0, 0), 0.5f, 1);
     box(fighter_x(s) - 110 * z, FEET + 8, 220 * z, 5, f->rgb, 0.95f, 1.05f);
@@ -1962,6 +2034,15 @@ static void draw_fighter(int s)
               0.55f + 0.35f * wave(now, 500), 2.4f);
     if (b.until_double[s] > now || b.until_steal[s] > now || b.until_all[s] > now)
         spark(x, y - FIGHTER_H * sc / 2, 330 * sc, FIGHTER_H * sc + 30, 0, f->rgb, 0.18f + 0.1f * wave(now, 400), 1.9f);
+    if (glows(s)) {                                /* round 21: its light, pulsing behind it */
+        float p = 0.5f + 0.5f * wave(now, 500), gy = y - FIGHTER_H * sc / 2;
+        int j;
+        for (j = 0; j < 6; j++)
+            spark(x, gy, (760 + 120 * p) * z, 26 * z, (float)j * 30.0f + (float)(now % 9000u) / 25.0f, f->rgb,
+                  0.35f + 0.25f * p, 1.85f);
+        spark(x, gy, 420 * sc, FIGHTER_H * sc + 90, 0, f->rgb, 0.35f + 0.3f * p, 1.9f);
+        spark(x, gy, 280 * sc, FIGHTER_H * sc + 20, 0, PM_RGB(255, 255, 255), 0.15f + 0.25f * p, 1.95f);
+    }
     body(s, what, what == A_IDLE ? now - b.t0 : age, x, y, sc, turn, 1, tint, 2 + 0.1f * (float)s, 1.0f);
     /* the move's light: a hit's burst on the rival, the ability's flash and rings */
     if (what == A_HIT && k < 1) {
@@ -2060,6 +2141,8 @@ static void draw_hud(void)
     box(SW / 2 - 110, 6, 220, 118, PM_RGB(0, 0, 0), 0.65f, 5);
     if (b.phase == P_COMBO) {    /* between rounds: no round clock runs */
         text("COMBO", SW / 2, 44, 48, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 5.3f);
+    } else if (b.phase == P_FINALE) {            /* round 21 */
+        text(b.ko ? "K.O." : "TIME", SW / 2, 44, 48, PM_ALIGN_CENTER, PM_RGB(255, 80, 60), 1, 5.3f);
     } else {
         if (b.tourney) pm_snprintf(line, sizeof line, "ROUND %d  %d-%d", b.round + 1, b.wins[0], b.wins[1]);
         else pm_snprintf(line, sizeof line, "ROUND %d", b.round + 1);
@@ -2226,9 +2309,10 @@ static void draw_count(void)
 {
     char line[80];
     unsigned long el = in_phase();
-    unsigned left = el >= END_MS ? 0u : (unsigned)((END_MS - el + 999u) / 1000u);
+    unsigned long all = b.phase == P_ENDING ? win_ms() : END_MS;
+    unsigned left = el >= all ? 0u : (unsigned)((all - el + 999u) / 1000u);
     box(0, SH - 70, SW, 70, PM_RGB(0, 0, 0), 0.55f, 4);
-    if (b.ended) {
+    if (b.ended && !(b.phase == P_ENDING && pm_ball_end_holding())) {   /* round 21: held for the count: it shows */
         text("GAME OVER - BACK TO THE START MENU", 680, SH - 56, 34, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 5);
         return;
     }
@@ -2373,9 +2457,25 @@ static void draw_fire(float cx, float t, float ix, float iy, float lx, float ly)
     }
 }
 
+/* round 21: the last hit landed or the time ran out - the fight stands still while the balls drain, then the winner */
+static void draw_finale(void)
+{
+    char line[48];
+    float k = clamp01((float)in_phase() / 250.0f);
+    draw_stage(b.fin_t0 ? 0.55f : 0.25f);
+    draw_hud();
+    if (!b.fin_t0) {
+        otext(b.ko ? "K.O.!" : "TIME'S UP!", SW / 2, 230, 130 + 70 * (1 - k), PM_ALIGN_CENTER, PM_RGB(255, 60, 40), k, 6);
+        return;
+    }
+    if (b.winner < 0) { otext("A DRAW!", SW / 2, 170, 90, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 6); return; }
+    pm_snprintf(line, sizeof line, "%s WINS!", fig(b.winner)->name);
+    otext(line, SW / 2, 150, fit(line, 80, 1200, 30), PM_ALIGN_CENTER, fig(b.winner)->rgb, 1, 6);
+}
+
 static void draw_ending(void)
 {
-    float t = (float)in_phase() / 1000.0f, k = clamp01((t - 1.0f) / 1.5f);
+    float t = (float)push_ms() / 1000.0f, k = clamp01((t - 1.0f) / 1.5f);
     int w = b.winner < 0 ? 0 : b.winner, l = !w, i, j;
     char line[48];
     float bx = w ? 200 : SW - 420;                 /* the building, on the loser's side */
@@ -2462,6 +2562,7 @@ static void draw(void)
     case P_READY:  draw_ready(); break;
     case P_ROUND:  draw_stage(0); draw_hud(); break;
     case P_COMBO:  draw_combo(); break;
+    case P_FINALE: draw_finale(); break;      /* round 21 */
     case P_ENDING: draw_ending(); break;
     case P_QUIT:
         box(0, 0, SW, SH, PM_RGB(6, 6, 14), 1, 0);
@@ -2749,7 +2850,7 @@ static void step_ally(const struct pm_input *in)
  * game. Its clock waits while an intro video or the ending plays */
 static void idle_tick(const struct pm_input *in)
 {
-    if (!b.idle_secs || b.ended || b.phase == P_ENDING || b.phase == P_QUIT || b.phase == P_CLIPS || b.phase == P_LOAD
+    if (!b.idle_secs || b.ended || b.phase == P_FINALE || b.phase == P_ENDING || b.phase == P_QUIT || b.phase == P_CLIPS || b.phase == P_LOAD
         || in->b[PM_BTN_LEFT].down || in->b[PM_BTN_RIGHT].down || in->b[PM_BTN_LEFT].pressed
         || in->b[PM_BTN_RIGHT].pressed) {
         b.idle_t0 = now_ms();
@@ -2788,7 +2889,7 @@ static void quit_tick(const struct pm_input *in)
 static void ended_tick(const struct pm_input *in)
 {
     unsigned long el = now_ms() - b.ended_t0;
-    if (el > ENDED_MAX_MS) { finish("the game did not end"); return; }
+    if (el > ENDED_MAX_MS && !pm_ball_end_holding()) { finish("the game did not end"); return; }
     /* round 18: a drain to one's last ball ends the game from the game's own bus call (rig: Godzilla LE 1.17, the
      * tournament's 3-ball round) - no end of ball follows, so once the game is out and its balls are down, it is over */
     if (b.wait_ball && !pm_in_game() && el > 2000u && (pm_balls_in_play() == 0 || b.draining || b.home)) {
@@ -2796,6 +2897,7 @@ static void ended_tick(const struct pm_input *in)
         pm_log("battle: the game is over, %lu ms after the battle ended it (no end of ball came)", el);
         return;
     }
+    if (b.phase == P_FINALE || (b.phase == P_ENDING && in_phase() <= 1500u)) return;   /* round 21: not skipped yet */
     if (el > 1500u && skip_pressed(in)) {
         if (pm_ball_end_holding()) pm_ball_end_release();
         finish("a player skips the game's end");
@@ -3003,9 +3105,16 @@ static unsigned long gap_t0;
 static int more_balls(void)
 {
     if (!b.ended || pm_players() || !pm_player()) return 0;
-    if (!gap_t0) gap_t0 = now_ms() | 1ul;
+    if (!gap_t0) gap_t0 = now_set();
     if (now_ms() - gap_t0 < 3000u) return 1;
     return 0;
+}
+
+/* the winner's move on the victory screen, as slow or quick as the push */
+static void cheer(int what)
+{
+    act(b.winner, what);
+    b.act_ms[b.winner] = b.act_ms[b.winner] * 100u / (cfg.win_speed ? cfg.win_speed : 100u);
 }
 
 static void on_tick(void)
@@ -3028,7 +3137,8 @@ static void on_tick(void)
     }
     if (b.phase == P_WAIT) { begin_fight(); return; }
     if (!running) return;
-    if (!pm_in_game() && !b.wait_ball && !more_balls()) { finish("the game ended"); return; }
+    /* round 21: while we hold the game's end of ball it says no game already - the finale and the victory still play */
+    if (!pm_in_game() && !b.wait_ball && !pm_ball_end_holding() && !more_balls()) { finish("the game ended"); return; }
     if (pm_in_game()) gap_t0 = 0;
     in = pm_input();
     idle_tick(in);
@@ -3052,12 +3162,17 @@ static void on_tick(void)
         break;
     case P_ROUND:  step_round(in); break;
     case P_COMBO:  step_combo(in); break;
+    case P_FINALE:                                 /* round 21: not skipped, so both players look up */
+        step_finale();
+        if (b.ended) ended_tick(in);
+        break;
     case P_ENDING:
-        if (b.winner >= 0 && b.cheer == 0 && in_phase() > 1000u) { b.cheer = 1; act(b.winner, A_HIT); }
-        if (b.winner >= 0 && b.cheer == 1 && in_phase() > 2600u) { b.cheer = 2; act(b.winner, A_SPECIAL); }
-        if (!b.ended && (in_phase() >= END_MS || (in_phase() > 1500u && skip_pressed(in)))
-            && !end_game(in_phase() >= END_MS ? "the ending is over" : "a player skips the ending"))
+        if (b.winner >= 0 && b.cheer == 0 && push_ms() > 1000u) { b.cheer = 1; cheer(A_HIT); }
+        if (b.winner >= 0 && b.cheer == 1 && push_ms() > 2600u) { b.cheer = 2; cheer(A_SPECIAL); }
+        if (!b.ended && (in_phase() >= win_ms() || (in_phase() > 1500u && skip_pressed(in)))
+            && !end_game(in_phase() >= win_ms() ? "the ending is over" : "a player skips the ending"))
             finish("the ending is over");
+        if (b.ended && in_phase() >= win_ms() && pm_ball_end_holding()) pm_ball_end_release();   /* its match, now */
         if (b.ended) ended_tick(in);
         break;
     case P_QUIT:
@@ -3067,6 +3182,7 @@ static void on_tick(void)
     }
     drain_tick();
     fx_tick();
+    if (running) gi_tick();
     if (running) draw();
 }
 
@@ -3083,11 +3199,13 @@ static void on_ball_end(void)
         b.wait_ball = 0;                           /* round 14: this ball end is the game's end already */
         return;
     }
-    if (b.phase != P_ENDING) {
-        pm_ball_end_hold(END_MS + 500u); /* the ending plays before the game's own end of ball */
-        ending("the ball drained for good");
-    } else if (in_phase() < END_MS)
-        pm_ball_end_hold((unsigned)(END_MS + 500u - in_phase()));
+    if (b.phase != P_ENDING) {                     /* the finale and the victory play before the game's own end of ball */
+        if (b.phase != P_FINALE) ending("the ball drained for good");
+        b.draining = 0;
+        b.home = 1;
+        pm_ball_end_hold((unsigned)(finale_left() + win_ms() + 500u));
+    } else if (in_phase() < win_ms())
+        pm_ball_end_hold((unsigned)(win_ms() + 500u - in_phase()));
     end_game("the ball drained");                  /* round 6: from here, no bonus: the game is over */
     b.wait_ball = 0;                               /* round 14: this ball end is the game's end already */
 }

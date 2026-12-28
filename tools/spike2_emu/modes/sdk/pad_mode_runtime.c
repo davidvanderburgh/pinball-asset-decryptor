@@ -3090,7 +3090,7 @@ static void lamps_tick(void)
     int k, in, held = 0;
     if (!(can & PM_CAN_LAMPS) || !lamps_checked()) return;
     ticks++;
-    in = pm_in_game();
+    in = pm_in_game() || pm_ball_end_holding();   /* a held last ball: its mode still lights its ending */
     if (was_in && !in) {
         int n = 0;
         for (k = LAMP_FIRST; k < LAMP_END; k = LAMP_NEXT(k)) {
@@ -13659,6 +13659,8 @@ static void on_shot(pm_reg *r)
  * thread, draws the total; then returns, and the game's end of ball goes on exactly as before. Never on a tilted
  * ball (the port's `tilt` event counted since the last ball ended). The limit is the runtime's, not the mode's. */
 #define BALL_END_HOLD_MAX_MS 10000u
+#define BALL_END_HOLD_OWN_MS 45000u         /* PAD-2078 round 21: ... for the mode that has the whole game (pm_own_game) */
+static int og_has_it(void);
 
 static struct {
     unsigned ms;                            /* the longest any mode asked this ball end; 0 = none */
@@ -13686,7 +13688,8 @@ int pm_ball_end_hold(unsigned ms)
         say("ball end: %s asked to hold it - not on a tilted ball", current && current->name ? current->name : "a mode");
         return 0;
     }
-    if (ms > BALL_END_HOLD_MAX_MS) ms = BALL_END_HOLD_MAX_MS;
+    if (ms > BALL_END_HOLD_OWN_MS) ms = BALL_END_HOLD_OWN_MS;
+    if (ms > BALL_END_HOLD_MAX_MS && !og_has_it()) ms = BALL_END_HOLD_MAX_MS;
     if (ms > beh.ms) beh.ms = ms;
     beh.holding = 1;
     return 1;
@@ -22570,6 +22573,7 @@ static struct {
     int balls;
     char by[40];
     const struct pm_mode *mode;         /* PAD-733: the mode that asked (its block of the game's modes lasts through it) */
+    int out;                                /* PAD-2078 round 21: pm_drain_all - every ball, none served back */
 } dto;
 
 /* PAD-733: the game's modes a mode holds off stay held off through the drain to one ball it asked for as it ended -
@@ -22625,9 +22629,32 @@ static void dto_flippers(int on)
  * launched again (emulator, run dto_insave: 26 s of that before one ball was left). The framework's multiball record
  * (`data multiball_record`, Premium/LE 1.16 0x7d3930, Pro 1.16 0x7d74e4: the serve's own r5) keeps the save as a
  * countdown at +0 (ticks; the serve only ever raises it) and a grace span after it at +4 (0xbb); both 0 = no save */
-static void dto_save_off(void)
+/* PAD-2078 round 21: on a build whose port does not name the record, its address as the serve itself loads it
+ * (`site multiball_serve`: movw r5 / movt r5 / ldrh r4, [r5, #16] in its first words - Godzilla LE 1.17 0x3e311c).
+ * 0 = not read so. */
+static unsigned dto_record_in(const volatile unsigned *w, int n)
+{
+    int i;
+    for (i = 2; i + 2 < n; i++)
+        if ((w[i] & 0xFFF0F000u) == 0xE3005000u && (w[i + 1] & 0xFFF0F000u) == 0xE3405000u && w[i + 2] == 0xE1D541B0u)
+            return ((((w[i + 1] >> 4) & 0xF000u) | (w[i + 1] & 0x0FFFu)) << 16)
+                 | (((w[i] >> 4) & 0xF000u) | (w[i] & 0x0FFFu));
+    return 0;
+}
+
+static pm_addr dto_record(void)
 {
     pm_addr at = data("multiball_record");
+#if !PM_A64
+    pm_addr f = fn("multiball_serve");
+    if (!at && f && maps_has(f, 96, MAP_R | MAP_GAME)) at = dto_record_in((const volatile unsigned *)(unsigned long)f, 24);
+#endif
+    return at;
+}
+
+static void dto_save_off(void)
+{
+    pm_addr at = dto_record();
     volatile unsigned *r;
     if (!at || !maps_has(at, 8, MAP_R)) return;      /* the game's .bss: no file of its own (not MAP_GAME) */
     r = (volatile unsigned *)(unsigned long)at;
@@ -22647,6 +22674,42 @@ static void dto_done(const char *why, int back)
     say("drain to one: over after %lu ms (%s)%s", pm_ms() - dto.t0, why, back ? " - the flippers are back" : "");
 }
 
+/* PAD-2078 round 21 (DoomWalrus666: "The balls should all drain"): EVERY BALL DRAINS AND NONE COMES BACK. The
+ * flippers dead and the ball save ended as pm_drain_to_one has them, with no save armed for the last ball: its drain is
+ * the game's own, so the ball ends (the mode's .ball_end, where pm_ball_end_hold keeps the game waiting). A ball kept
+ * in the trough instead (pm_trough_hold) left the game waiting for a drain that had been: on the rig Godzilla LE 1.17
+ * sat 38 s before its match. A ball that never left the shooter lane, or that a save already serving put back there,
+ * ends it: that ball is the mode's to hold. */
+int pm_drain_all(void)
+{
+    int n;
+    if (!fn("flippers_off") || !fn("flippers_on")) {
+        say("drain them all: %s asked - this game's port has no flippers off/on: the balls play on",
+            current && current->name ? current->name : "a mode");
+        return 0;
+    }
+    if (!pm_in_game() || ball_tilted()) return 0;
+    if (dto.state && dto.out) return 1;            /* a drain to one still running becomes this one */
+    n = pm_balls_in_play();
+    if (n < 1) {
+        say("drain them all: no ball in play - nothing to drain");
+        return 0;
+    }
+    th_done("every ball drains");
+    pm_snprintf(dto.by, sizeof dto.by, "%s", current && current->name ? current->name : "a mode");
+    dto.mode = current;
+    dto.state = 2;
+    dto.out = 1;
+    dto.t0 = dto.armed_at = pm_ms();
+    dto.balls = n;
+    dto_flippers(0);
+    dto_save_off();
+    if (fn("ball_search_delay"))
+        ((void (*)(unsigned))(unsigned long)fn("ball_search_delay"))(45u);
+    say("drain them all: %s - the flippers are dead with %d ball(s) in play; the last one's drain ends the ball", dto.by, n);
+    return 1;
+}
+
 int pm_drain_to_one(void)
 {
     int n;
@@ -22660,6 +22723,7 @@ int pm_drain_to_one(void)
     }
     if (!pm_in_game() || ball_tilted()) return 0;
     if (dto.state) return 1;
+    dto.out = 0;
     n = pm_balls_in_play();
     if (n < 2) {
         say("drain to one: %d ball(s) in play - nothing to drain", n);
@@ -22689,6 +22753,11 @@ static void dto_tick(void)
     if (now - dto.t0 >= DTO_MAX_MS) { dto_done("its 30 s are up - the ball plays on as it is", 1); return; }
     dto_flippers(0);                    /* the game's own flipper update (a status change) does not bring them back */
     n = pm_balls_in_play();
+    if (dto.out) {                                 /* pm_drain_all: its end is the ball's own (dto_ball_end) */
+        if (n > 1 || pm_ball_in_shooter_lane() != 1) dto.armed_at = now;
+        else if (now - dto.armed_at >= DTO_SETTLE_MS) dto_done("the last ball waits in the shooter lane", 1);
+        return;
+    }
     if (dto.state == 1) {
         if (n > 1) return;
         dto.state = 2;
@@ -25011,13 +25080,17 @@ static void in_press_edge(unsigned id)
     in_last_flip = id;
 }
 
+/* the buttons are a mode's to read: in a game, and while the mode with the whole game holds its last ball's end (the game
+ * is out of play by then: the battle's victory screen, which both flippers skip) */
+static int in_hears(void) { return pm_in_game() != 0 || (pm_ball_end_holding() && og_has_it()); }
+
 /* the drain's thread: one edge of a watched button (level: the switch's level after this edge). Only while a game is
  * played at the edge itself: the press that starts a game (X-Men's Action button in attract) is not a shot of it. */
 static void btn_edge(unsigned id, unsigned level, unsigned polarity)
 {
     if (id >= N_SWITCH_IDS || !btn_watch[id]) return;
     if ((level & 1u) == ((polarity & 4u) ? 1u : 0u)) {
-        if (!(btn_down[id] = (unsigned char)(pm_in_game() != 0))) return;
+        if (!(btn_down[id] = (unsigned char)in_hears())) return;
         __sync_fetch_and_add(&btn_press_n[id], 1u);
         btn_press_at[id] = pm_ms() | 1u;
         in_press_edge(id);                   /* PAD-1656: the flippers alternated */
@@ -25178,7 +25251,7 @@ static void in_tick(void)
 {
     unsigned dp[PM_BTN_N], dr[PM_BTN_N], a;
     unsigned long pt[PM_BTN_N], rt[PM_BTN_N];
-    int lv[PM_BTN_N], kn[PM_BTN_N], k, playing = pm_in_game();
+    int lv[PM_BTN_N], kn[PM_BTN_N], k, playing = in_hears();
     for (k = 0; k < PM_BTN_N; k++) {
         unsigned id = in_id[k], p = id ? btn_press_n[id] : 0u, r = id ? btn_release_n[id] : 0u;
         kn[k] = n_in && id;
@@ -30963,6 +31036,50 @@ static void ci_gi_back(void)
     if (!ci_gi_n) return;
     lamp_release_list(ci_gi, ci_gi_n, "the co-op intro's GI");
     ci_gi_n = 0;
+}
+
+/* PAD-2078 round 21 (DoomWalrus666: "The playfield white GI turns off and the red GI turns on"): the playfield's GI red
+ * for the mode that asks (pad_mode.h pm_gi_red). What a light is, from its name and channels alone (tests lift it
+ * verbatim): 0 not the playfield's GI, 1 GI that cannot be red (held dark), 2 GI that can (red) */
+static int gi_red_word(const char *s, const char *w)     /* w in s, no letter either side */
+{
+    int i, j;
+    for (i = 0; s[i]; i++) {
+        for (j = 0; w[j] && s[i + j] == w[j]; j++) ;
+        if (!w[j] && (i == 0 || s[i - 1] < 'A' || s[i - 1] > 'Z') && (s[i + j] < 'A' || s[i + j] > 'Z')) return 1;
+    }
+    return 0;
+}
+static int gi_red_kind(const char *name, int mono, int has_red)
+{
+    if (!name || !ci_name_gi(name) || gi_red_word(name, "COIN") || gi_red_word(name, "BACKBOX")) return 0;
+    return (mono ? gi_red_word(name, "RED") : has_red) ? 2 : 1;
+}
+
+int pm_gi_red(int on)
+{
+    static signed char took[N_LAMPS];
+    int list[N_LAMPS], n = 0, k, red = 0, dark = 0, ins = 0, kind;
+    if (!(can & PM_CAN_LAMPS)) return 0;
+    if (!on) {
+        for (k = 0; k < n_lamps; k++) if (took[k]) { took[k] = 0; list[n++] = k; }
+        return lamp_release_list(list, n, "the red GI");
+    }
+    for (k = 0; k < n_lamps; k++) {
+        kind = gi_red_kind(lamps[k].name, lamps[k].mono, !lamps[k].mono && lamps[k].light[0]);
+        if (!kind || !lamp_paint(k, kind == 2 ? PM_RGB(255, 0, 0) : 0)) continue;
+        took[k] = 1;
+        if (kind == 2) red++; else dark++;
+    }
+    if (!red)                                      /* no red GI: the inserts that can be red make the playfield red */
+        for (k = 0; k < n_lamps; k++)
+            if (!lamps[k].mono && lamps[k].light[0] && !ci_name_gi(lamps[k].name) && lamp_paint(k, PM_RGB(255, 0, 0))) {
+                took[k] = 1;
+                ins++;
+            }
+    say("GI: red for %s - %d GI light(s) red, %d dark%s", current && current->name ? current->name : "a mode", red, dark,
+        red ? "" : ins ? "; none can be red, so the inserts are" : "; nothing here can be red");
+    return red + ins;
 }
 
 static void ci_show_start(void)

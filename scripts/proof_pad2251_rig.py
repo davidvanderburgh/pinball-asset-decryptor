@@ -8,6 +8,11 @@ walked to the preset's title and Start picks it; Start picks each player's fight
 switch the port names is pressed once (both sides score), then the ball is drained until the round is over; a combo
 phase is left to run out. Shots: attract, menu, select, place, intro, each round, the ending, after.
 Saved in <out>: result.json, mode.log, frames.
+
+--r21 ko=1,balls=3,wait=2,speed=100,skip=0,film=1,tour=0 (PAD-2078 round 21): the calm end. One lit hit knocks a side
+out in round 1 (ko=1), or three 12 s rounds run out (ko=0); the balls are drained during the finale, the ending filmed
+(film=1: slow motion, frames with their game times in film/), both flippers pressed once the victory screen is up
+(skip=1). The order of mode.log's lines and the GI lamps before, during and after are checked.
 """
 import json
 import os
@@ -26,6 +31,9 @@ TICKET = next((d for d in REPO.replace("\\", "/").split("/") if d.startswith("PA
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    modelog) cat',
     '    both)    python3 swpoke.py "$2" "$4" & python3 swpoke.py "$3" "$4"; wait ;;\n'
+    '    gi)      python3 ' + P.win_to_wsl(HERE) + '/pad2078_leds.py "$ROOT/dump/padled" 8 GI ;;\n'
+    '    speed)   python3 padspeed.py "$2" ;;\n'
+    '    film)    bash ' + P.win_to_wsl(HERE) + '/pad2078_film.sh "$ROOT" "$2" "$3" ;;\n'
     '    swlist)  cat "$(python3 -c \'import gameinfo; print(gameinfo.table("switch_list.txt"))\')" ;;\n'
     '    modelog) bash riglock.sh use %(slot)s ' + TICKET + ' battle proof >/dev/null 2>&1; cat')
 
@@ -88,6 +96,116 @@ def play_switches(text, by_name=False):
     return sorted(set(out), key=str)
 
 
+R21 = None
+if "--r21" in sys.argv:
+    R21 = dict(ko=1, balls=3, wait=2, speed=100, skip=0, film=1, tour=0)
+    R21.update((k, int(v)) for k, v in (x.split("=") for x in sys.argv[sys.argv.index("--r21") + 1].split(",") if x))
+SLOW = 0.25                                          # the film's game speed
+
+
+def r21_end(rig, find, wait, shot, say, result, sws, L, R, out):
+    """PAD-2078 round 21: the last hit or the time, the drain, the winner's moment, the victory, the game's end."""
+    import threading
+    checks = result["checks"] = []
+    result["round1"] = wait(r"battle: round 1 - ", 90)[0]
+    time.sleep(2)
+    for _ in range(3):
+        if "launched" in rig("plunge"):
+            break
+        time.sleep(2)
+    time.sleep(4)
+    gi = result["gi"] = {"round": rig("gi").splitlines()}
+    if R21["film"]:
+        say("slow:", rig("speed", SLOW).strip()[-80:])
+    films = []
+    if R21["film"] and R21["ko"]:
+        films.append(threading.Thread(target=rig, args=("film", P.win_to_wsl(os.path.join(out, "film")), 110),
+                                      kwargs={"timeout": 200, "tries": 1}))
+        films[0].start()
+    end = None
+    if R21["ko"]:
+        for sw in sws * 3:
+            rig("press", sw, 120)
+            end = find(r"battle: the end", 0.1)[0]
+            if end:
+                break
+            if R21["tour"] and not result.get("tour_home") and find(r"battle: round 1 goes to", 0.1)[0]:
+                for _ in range(30):                      # round 1's balls down, one back in the lane, then round 2
+                    rig("drain")
+                    result["tour_home"] = find(r"battle: the ball is home", 0.5)[0]
+                    if result["tour_home"]:
+                        break
+                wait(r"battle: round 2 - ", 60)
+                rig("plunge")
+                time.sleep(4)
+    else:
+        for rnd in (1, 2, 3):                        # nobody hits a thing; the drained ball starts the next round
+            t0 = time.time()
+            while time.time() - t0 < 90:
+                ln = find(r"battle: round %d over|battle: the end" % rnd, 1)[0]
+                if ln:
+                    break
+            if rnd < 3:
+                t0 = time.time()
+                while time.time() - t0 < 90 and not find(r"battle: round %d - \d+ s" % (rnd + 1), 1)[0]:
+                    rig("drain")
+                rig("plunge")
+        end = ln or wait(r"battle: the end", 60)[0]
+    result["end"] = end
+    checks.append(("the fight ended", bool(end)))
+    if not end:
+        return 1
+    if not R21["film"]:
+        shot("draining")
+    gi["finale"] = rig("gi").splitlines()
+    home = None
+    for _ in range(40):
+        rig("drain")
+        home = find(r"battle: the balls are home", 0.5)[0]
+        if home:
+            break
+    result["home"] = home
+    checks.append(("the balls drained first", bool(home)))
+    if not R21["film"]:
+        shot("winner")
+    result["victory"] = wait(r"battle: the victory screen", 90)[0]
+    checks.append(("then the victory screen", bool(result["victory"])))
+    gi["victory"] = rig("gi").splitlines()
+    if not R21["film"]:
+        shot("victory")
+    if R21["skip"]:
+        time.sleep(1.2)
+        rig("both", L, R, 200)
+        ln = result["over"] = wait(r"a player skips the (?:ending|game's end)", 10)[0]
+        checks.append(("both flippers skip it", bool(ln)))
+    for t in films:
+        t.join()
+    if R21["film"]:
+        rig("speed", 1)
+    result["over"] = (result.get("over") if "battle: over" in (result.get("over") or "") else None) or wait(r"battle: over", 150)[0]
+    checks.append(("the game is over", bool(result["over"]) and "did not end" not in result["over"]))
+    log = rig("modelog")
+    log = log[log.rfind("[pad] port "):]              # a Spike 3 slot keeps the runs before in the same file
+    at = {k: re.search(r"^\s*(\d+) .*battle: " + k, log, re.M) for k in ("the victory screen", "over")}
+    late = (int(at["over"].group(1)) - int(at["the victory screen"].group(1)) if all(at.values()) else 10 ** 6)
+    m = [re.search(r"^\s*(\d+) .*battle: " + k, log, re.M) for k in ("the balls are home", "the victory screen")]
+    checks.append(("the winner glows first", all(m) and int(m[1].group(1)) - int(m[0].group(1)) >= 1000 * R21["wait"] - 50))
+    # a ball the game's own save had put back in the lane has no drain to end on: the battle ends the game itself
+    lane = "the last ball waits in the shooter lane" in log
+    checks.append(("the match follows at once", late < 1000 * max(8, 400 / R21["speed"]) + 6000
+                   and (lane or "no end of ball came" not in log)))
+    time.sleep(6)
+    shot("after")
+    time.sleep(12)
+    shot("after_b")
+    gi["after"] = rig("gi").splitlines()
+    for k, v in gi.items():
+        say("  GI %-8s %s" % (k, "  ".join(v[1:9])))
+    for c in checks:
+        say("  %-26s %s" % (c[0], "ok" if c[1] else "FAILED"))
+    return 0 if all(c[1] for c in checks) else 1
+
+
 def main():
     out = os.path.abspath(sys.argv[1])
     slot = sys.argv[sys.argv.index("--slot") + 1] if "--slot" in sys.argv else ""
@@ -101,7 +219,8 @@ def main():
     sys.path.insert(0, REPO)
     say = P.say
     result = {"card": os.path.basename(card)}
-    rig = S3Rig(slot, out) if s3 else P.Rig(slot, out)
+    # parity: the app runs every Spike 3 card on that rig's slot 5; --slot is only the number the app is told
+    rig = S3Rig("5", out) if s3 else P.Rig(slot, out)
     scratch = P.rig_scratch.make("pad2251rig-")
     project = os.path.join(scratch, "Battle Extract")
     os.makedirs(os.path.join(project, "modes"))
@@ -116,7 +235,17 @@ def main():
     if "--r20" in sys.argv:                          # PAD-2078 round 20: one colour a player, helper text, the tournament
         d.update(simple_on=True, simple_colors=["#00ff00", "#ff4040"], helper_on=True,
                  helper=["SHOOT FOR GREEN SHOTS", "SHOOT FOR RED SHOTS"], tournament=True)
+    if R21:
+        d.update(damage=50, health=20 if R21["ko"] else 1000, win_wait=R21["wait"], win_speed=R21["speed"],
+                 tournament=bool(R21["tour"]))
+        d["combo"]["on"] = False
+        for r in d["rounds"]:
+            r.update(seconds=75 if R21["ko"] else 12, balls=R21["balls"], add_balls=0)
     SB.save(project, d)
+    if R21:
+        d = SB.load(project, game, port_text)
+        say("r21:", R21, {k: d[k] for k in ("health", "damage", "win_wait", "win_speed", "victory")},
+            [r["seconds"] for r in d["rounds"]])
     say("battle built:", BB.refresh(project, log=say), game)
     name = (d.get("title") or "SPLIT FLIPPER BATTLE").upper()
     result.update(game=game, title=name,
@@ -171,6 +300,8 @@ def main():
         api(url, "ui.pick_manufacturer", "stern")
         api(url, "ui.select_tab", "modes")
         time.sleep(3)
+        if s3:                                           # parity: this slot's log keeps the runs before: past them
+            rig.new_lines()
         api(url, "modes.tryit")
         t0, last, ts = time.time(), None, {}
         while time.time() - t0 < 3600:
@@ -187,11 +318,21 @@ def main():
         result["tryit"] = {"state": ts.get("state"), "reason": ts.get("reason")}
         if (ts.get("state") or "") != "live":
             return 2
-        result["listed"] = wait(r"battle: .+ on the Challenge list|battle: off", 300)[0]
-        if not result["listed"] or "Challenge list" not in result["listed"]:
+        # the first-run card copy can take minutes; a boot whose line is missing (Avengers, twice) still has its entry:
+        # the start menu below decides
+        result["listed"] = wait(r"battle: .+ on the Challenge list|battle: off|champion page 0 showed category 2", 900)[0]
+        if not result["listed"] or "battle: off" in result["listed"]:
             return 1
-        swl = rig("swlist")
-        b = buttons(swl, s3)
+        for _ in range(12):                              # a card's first run: the list is still being written
+            swl = rig("swlist")
+            b = buttons(swl, s3)
+            said = [m for m in (re.search(r"input: left flipper (\d+), right flipper (\d+)", ln) for ln in keep) if m]
+            if said and not s3 and (b["left"], b["right"]) != tuple(int(x) for x in said[-1].groups()):
+                time.sleep(5)                            # the list of the slot's last title: this one's is on its way
+                continue
+            if b["left"] and b["right"] and b["start"]:
+                break
+            time.sleep(5)
         sws = play_switches(swl, s3)
         result["buttons"], result["play_switches"] = b, sws
         say("buttons", b)
@@ -209,6 +350,7 @@ def main():
             time.sleep(0.6)
             shot("menu_idle%d" % (k + 1))
         shown, seen = None, set()
+        entry = "SPLIT FLIPPER" if R21 and R21["tour"] else name       # with a tournament, the folder of the two
         for k in range(60):
             rig("press", L, 150)
             time.sleep(1.2)
@@ -225,12 +367,16 @@ def main():
                     seen.add(shown)
                 elif re.search(r"challenge menu: .+ no longer picked", ln):
                     shown = None
-            if shown and shown.upper() == name:
+            if shown and shown.upper() == entry:
                 break
         result["menu_seen"] = sorted(seen)
         shot("menu")
-        if (shown or "").upper() != name:
+        if (shown or "").upper() != entry:
             return 1
+        if R21 and R21["tour"]:                          # the tournament: Action opens, a flipper moves, Action takes it
+            for sw in (b["action"], R, b["action"]):
+                rig("press", sw, 150)
+                time.sleep(1.2)
         rig("press", S, 200)
         result["picked"] = wait(r"battle: picked", 60)[0]
         result["begins"] = wait(r"battle: .+ begins", 120)[0]
@@ -239,10 +385,16 @@ def main():
         rig("press", R, 150)
         time.sleep(1)
         shot("select_p1_moved")
+        for _ in range(2 if R21 and R21["tour"] else 0):  # three fighters each, in order
+            rig("press", S, 150)
+            time.sleep(1.2)
         rig("press", S, 150)
         result["p1"] = wait(r"battle: player 1 picks", 40)[0]
         time.sleep(1.5)
         shot("select_p2")
+        for _ in range(2 if R21 and R21["tour"] else 0):
+            rig("press", S, 150)
+            time.sleep(1.2)
         rig("press", S, 150)
         result["p2"] = wait(r"battle: player 2 picks", 40)[0]
         time.sleep(1.5)
@@ -251,6 +403,9 @@ def main():
         result["place"] = wait(r"battle: the fight is at|battle: .*intro", 40)[0]
         time.sleep(3)
         shot("intro")
+        if R21:
+            rc = r21_end(rig, find, wait, shot, say, result, sws, L, R, out)
+            return rc
         done = False
         for rnd in (1, 2, 3):
             ln, m = find(r"battle: round %d - |battle: the end" % rnd, 240)

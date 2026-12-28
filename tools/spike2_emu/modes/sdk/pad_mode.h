@@ -268,6 +268,11 @@ int pm_lamp_all(unsigned rgb, int pattern, unsigned period_ms);      /* every in
 int pm_lamp_release(const char *names);
 int pm_lamp_release_shot(uint64_t shots);
 int pm_lamp_release_all(void);                             /* every insert THIS mode holds (its cabinet lights too) */
+/* PAD-2078 round 21: the playfield's GI red. pm_gi_red(1) holds every GI light of the playfield for your mode: red
+ * where it can be red (a red string, or a light with a red channel), dark where not; the coin door's and the backbox's
+ * stay the game's. On a title with no red GI, every insert with a red channel is held red instead. Returns how many
+ * lights went red. pm_gi_red(0), pm_lamp_release_all or the mode's end gives them back. */
+int pm_gi_red(int on);
 /* PAD-1040: the cabinet's EXPRESSION LIGHTS - the blades down the cabinet's sides and the backbox speaker lights
  * (Led Zeppelin, Rush, Foo Fighters...), the port's `cablamp` lines. They are lights of the game's own light table, held
  * on the mode's lamp layer exactly as inserts are, so a mode's cabinet light show covers the game's own while it runs.
@@ -674,6 +679,11 @@ int pm_extra_ball(void);
  * in play, no game in play, a tilt, or the port names no flippers off/on (`site flippers_off` / `flippers_on`) or no
  * multiball serve. */
 int pm_drain_to_one(void);
+/* PAD-2078 round 21: every ball drains and none comes back. The flippers go dead and the ball save ends, as with
+ * pm_drain_to_one, but the last ball is not served again: its drain ends the ball. For a mode that is over with the ball
+ * (its .ball_end may keep the game waiting: pm_ball_end_hold). A ball waiting in the shooter lane cannot drain: it stays
+ * there. 1 = they drain; 0 = no game, a tilt, no ball in play, or no flippers off/on here. A drain to one still running becomes this one. */
+int pm_drain_all(void);
 
 /* ---- the magnet (PAD-381; MODE_SDK.md "The magnet") ------------------------------------------
  * A grab with the playfield magnet, for `ms` milliseconds. You ask for a time and nothing else:
@@ -1178,7 +1188,7 @@ int pm_cfg_setting(const char *name, int fallback);
  * The game's own mini-wizards (James Bond) show their TOTAL when the ball drains in one, and the game's end of ball
  * (its bonus, the next ball, a challenge game's end) waits for it. Called from your .ball_end, pm_ball_end_hold
  * does the same for your mode: once every mode's .ball_end has run, the game's end of ball waits up to `ms` (the
- * longest any mode asked; 10000 at most), the game's own process sleeping a tick at a time as the scoop's hold does.
+ * longest any mode asked; 10000 at most, 45000 for the mode that has the whole game), the game's own process sleeping a tick at a time as the scoop's hold does.
  * Your tick goes on meanwhile, so the total you show then is drawn. The hold ends at its time, on
  * pm_ball_end_release (from your tick), or at once on a tilted ball. 1 = it will hold; 0 = not from .ball_end, a
  * tilted ball, or no PM_CAN_BALL_END_HOLD (the port's `site proc_sleep`). pm_ball_end_holding: 1 from the ask until

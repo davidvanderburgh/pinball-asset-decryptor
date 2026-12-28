@@ -300,6 +300,8 @@ def main():
         api(url, "ui.pick_manufacturer", "stern")
         api(url, "ui.select_tab", "modes")
         time.sleep(3)
+        if s3:                                           # parity: this slot's log keeps the runs before: past them
+            rig.new_lines()
         api(url, "modes.tryit")
         t0, last, ts = time.time(), None, {}
         while time.time() - t0 < 3600:

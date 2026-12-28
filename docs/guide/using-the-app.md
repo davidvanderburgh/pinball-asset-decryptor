@@ -1013,6 +1013,8 @@ card image with every change since the extract, from every session.
 - **Posting in your chat** is optional. Sign in to Twitch and PAD posts the choices and the winner in your chat.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
+- **Challenge of the week:** a mode board can have a different mode each week, on Stern Spike 2.
+  The machine offers the week's mode, and shows its leader and last week's winner between games.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
   The machine tells a WLED light directly, and any other light through Home Assistant.

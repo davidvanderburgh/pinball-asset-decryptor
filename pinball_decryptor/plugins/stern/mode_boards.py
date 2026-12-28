@@ -73,6 +73,20 @@ def _family(key):
     return "stern " + (MP.family_of_key(key) if key else "")
 
 
+def weekly_on(prof):
+    """Whether a card of *prof*'s title can have a challenge of the week. An unknown title is taken as Spike 2."""
+    from .accessibility import is_spike3
+    return prof is None or not is_spike3(prof)          # parity: PAD-2604, no Spike 3 port names its champion pages
+
+
+def weekly_here(project):
+    from . import mode_project as MP
+    try:
+        return weekly_on(MP.project_profile(project)[1])
+    except (OSError, ValueError):
+        return True
+
+
 def _week_why(p, own, any_challenge, how):
     """Why a mode cannot take turns in a challenge of the week, or ``""``: the start menu has to offer it. *own*: it adds
     a challenge of its own; *any_challenge*: it is one, in place of the game's own too, which is all it can be on a
@@ -151,8 +165,8 @@ def into_plan(result, game_elf, scratch):
     if why:
         result.lines.append("mode boards: left out: %s" % why)
         return
-    rows = modes(project)
-    for b, name, why in MB.matched(settings, rows, weekly=True):
+    rows, weekly = modes(project), weekly_on(result.profile)
+    for b, name, why in MB.matched(settings, rows, weekly):
         if why or not b.get("weekly"):
             result.lines.append("mode boards: %s" % (
                 "left out: %s" % why if why else "%s's best run of each game goes to %s" % (name, b["url"])))
@@ -162,7 +176,7 @@ def into_plan(result, game_elf, scratch):
             b["title"], len(turn), b["url"]))
         result.lines += ["mode boards: %s: no challenge in one of its weeks. %s" % (b["title"], w)
                          for _name, m, w in turn if not m]
-    lines = MB.cfg_lines(settings, rows, weekly=True)
+    lines = MB.cfg_lines(settings, rows, weekly)
     if not lines:
         return
     path = getattr(result, "scorefeed_file", "")

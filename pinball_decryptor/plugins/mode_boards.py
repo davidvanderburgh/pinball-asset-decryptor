@@ -342,7 +342,7 @@ def other_copies(board, modes):
     """The names of *modes* whose rules *board* does not take (:func:`add_rules` lets them in)."""
     if board.get("weekly"):
         sets = {x["mode"].lower(): x["rules"] for x in board["weekly"]["modes"]}
-        return [m["name"] for m in modes if m["rules"] and m["rules"] not in sets.get(m["name"].lower(), [m["rules"]])]
+        return [m["name"] for m in modes if m["rules"] and not m["why"] and m["rules"] not in sets.get(m["name"].lower(), [m["rules"]])]
     return [m["name"] for m in modes if m["rules"] and not m["why"] and m["rules"] not in board["rules"]]
 
 

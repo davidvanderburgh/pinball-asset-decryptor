@@ -63,3 +63,24 @@ needs no restart.
   Godot, Barrels of Fun); `PadModes.cs` (Spooky Unity).
 - Not offered: pinHeck, Chicago Gaming and Spike 1, which have no score feed.
 - Tests: `tests/test_pad2293_*.py`. Each maker's own runtime code posts to a real board server.
+
+## A challenge of the week (PAD-2604)
+
+A board whose modes take turns, a week each. The board file and the invite carry
+
+    "weekly": {"from": <week>, "modes": [{"mode": "...", "rules": ["<16 hex>", ...]}, ...]}      2 to 12 modes
+
+A week is the number of whole weeks since Monday 1969-12-29; it begins on Monday 00:00. The mode of week W is
+`modes[(W - from) % n]`. `core/weekly.py` and `mode_board.h` (`mb_week_of`, `mb_turn`) have the same sums, and
+`tests/test_pad2604_weekly.py` holds them together.
+
+- **Card:** `weekly <board>|<from>|<n>` and a `weekmode <board>|<turn>|<rules>|<mode>` per mode follow the board's line.
+- **Machine:** the start menu offers the week's mode and hides the set's others. The week turns between games. It goes by
+  the machine's own clock; the server's is used when that was never set or is over a day and a half off. With neither,
+  every mode is offered and none counts.
+- **Post:** as an ordinary one, with `"week"`. The server takes its own week, a day either side. 422: another week, 409:
+  the rules of another week's mode.
+- **`GET /board/<id>/week.txt`:** `PADWEEK1 <week>|<time>`, then `top <week>|<points>|<machine>|<mode>`. Machines read it
+  at boot, as the week turns, after their own post and every 10 minutes, and keep the last one in `/dump/pad_weekly`.
+- **Shown:** the week's leader and last week's winner, on the attract mode's champion pages. Eleven older builds have no
+  such page here: the winner's name follows the mode's on the start menu when it fits.

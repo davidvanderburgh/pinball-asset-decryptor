@@ -200,6 +200,19 @@ def test_live_events_then_the_report(harness, tmp_path):
 
 
 @needs_gcc
+def test_the_last_of_two_quick_scores_goes_out_without_a_third(harness, tmp_path):
+    """PAD-2608: the game calls the score hook only as a score is made, so one held back must be sent on its own."""
+    s = _Sink()
+    try:
+        rc, log = _run(harness, tmp_path, "feed %s\ntitle T\nport t 1\nlive\n" % s.url,
+                       "start\nball 1\nscore 1 500\nscorehook\nscore 1 800\nscorehook\nsleep 900\nattract\n")
+    finally:
+        s.close()
+    assert rc == 0, log
+    assert [g["scores"] for g in s.json() if g.get("event") == "score"] == [[500], [800]]
+
+
+@needs_gcc
 def test_scores_zeroed_at_attract_still_reported(harness, tmp_path):
     s = _Sink()
     try:

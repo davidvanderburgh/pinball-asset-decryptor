@@ -1,9 +1,10 @@
 """PAD-2575's pictures: the Network tab's Score feed page on a Spike 1 game (Ghostbusters).
 
-    python scripts/shot_pad2575.py <repo> <out-dir> [--prefix before]
+    python scripts/shot_pad2575.py <repo> <out-dir> [--prefix before] [--help-page]
 
 Before, Spike 1 had no Network tab, so that picture is the project's Extract page with the left menu. The project is a
-throwaway one that names the card and holds nothing of it."""
+throwaway one that names the card and holds nothing of it. ``--help-page`` takes the tab's Help at the
+Spike 1 section instead."""
 import json
 import os
 import site
@@ -47,7 +48,8 @@ def main():
         api("ui.set", "extract", "output", proj)
         api("ui.set", "write", "assets", proj)
         time.sleep(3)
-        if prefix == "before":
+        help_page = "--help-page" in sys.argv
+        if prefix == "before" and not help_page:
             api("ui.select_tab", "extract")
         else:
             api("network.open_sub", "feed")
@@ -65,6 +67,17 @@ def main():
             page.goto(url)
             page.wait_for_function("window.__padReady === true", timeout=60000)
             time.sleep(4)
+            if help_page:
+                page.locator(".topbar .sx-help").click()
+                time.sleep(2)
+                page.get_by_text("Score feed on Stern Spike 1", exact=True).last.click()
+                time.sleep(1)
+                page.get_by_text("Raspberry Pi or a PC").last.scroll_into_view_if_needed()
+                time.sleep(1)
+                page.screenshot(path=os.path.join(out, "%s_help-spike1-score-feed.png" % prefix))
+                print("page errors:", errors, flush=True)
+                browser.close()
+                return
             page.screenshot(path=os.path.join(out, "%s_network-spike1.png" % prefix))
             if prefix != "before":
                 page.click(".net-contract-hd")

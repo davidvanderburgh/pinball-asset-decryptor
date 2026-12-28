@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="%LANG%">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#15171a">
+<meta name="mobile-web-app-capable" content="yes">
+<title>PAD</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/live/tv.css">
+</head>
+<body>
+<p id="note" role="status" hidden></p>
+<p id="empty" role="status" hidden></p>
+<main id="main" hidden>
+  <section id="games"><h1 id="games-title"></h1><div id="cards"></div></section>
+  <div id="side">
+    <section id="today"><h2 id="today-title"></h2><div id="today-list"></div></section>
+    <section id="champions"><h2 id="champions-title"></h2><div id="champions-list"></div></section>
+  </div>
+</main>
+<script type="application/json" id="words">%WORDS%</script>
+<script type="module" src="/live/tv.js"></script>
+</body>
+</html>

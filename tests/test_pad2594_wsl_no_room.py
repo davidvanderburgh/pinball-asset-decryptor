@@ -242,6 +242,7 @@ def test_a_spike3_grow_carries_on_after_yes(pc, monkeypatch, tmp_path, answer):
     monkeypatch.setattr(ext4_grow, "create_executor", core_executor.WslExecutor, raising=False)
     monkeypatch.setattr(core_executor, "create_executor", core_executor.WslExecutor)
     monkeypatch.setattr(ext4_grow, "luks_userspace", lambda *a: False)     # as on Windows
+    monkeypatch.setattr(ext4_grow, "uses_debugfs", lambda *a: False)
     img, src = tmp_path / "card.raw", tmp_path / "a.asset"
     img.write_bytes(b"\0" * 4096)
     src.write_bytes(b"x" * 100)

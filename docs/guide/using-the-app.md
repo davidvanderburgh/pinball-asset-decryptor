@@ -406,6 +406,26 @@ channel). Together they have to stay under about 2,180 MB.
   as its loudness is the same in each.
 - For lots of video and audio, build for a bigger SD card on the Write tab.
 
+### A mode from a sentence (Stern Spike 2 and Spike 3)
+
+Type what a mode should do, such as "a 30 second hurry-up on the left ramp
+worth 5 million", and get a normal Blocks mode you can change by hand.
+
+- **Where:** **Modes > New mode > Blocks**, then **Write it**.
+- **What to say:** what starts it, what scores, how much and for how long.
+  English only.
+- **When it can't:** if the game has no such shot, or the blocks can't do a
+  part, it says which part and makes nothing.
+- **Check it:** read the blocks and play it with **Try it** before you put it
+  on a card.
+- The first time, PAD asks to download the writer (about 4 GB, once). It runs
+  on this PC's processor, needs 8 GB of memory, and your words never leave
+  the PC.
+
+The writer is [Qwen3-4B-Instruct](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)
+(Apache 2.0), run by [CTranslate2](https://github.com/OpenNMT/CTranslate2)
+(MIT).
+
 ### Sounds on shots in the game's modes (Stern Spike 2 and Spike 3)
 
 While one of the game's modes runs, a hit on a shot you pick plays a sound you pick: one of
@@ -1018,6 +1038,13 @@ card image with every change since the extract, from every session.
 - **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.
   Scores count up there, and each round's winner is shown big when the round is over.
   It has no key and can't change anything.
+- **TV and stream** (Network tab, machines with **Score feed**) gives you two pages with your machines' live scores.
+  Turn them on, press **Send scores here**, and copy the links. There is no file to save and no script to run.
+- **Scoreboard for a TV:** open its link in the browser of a TV, a tablet or a phone on your home network.
+  It shows the games being played, today's best scores and the champions.
+- **Overlay for a stream:** in OBS, add its link as a Browser source, 1280 wide and 300 high.
+  It shows the scores, the player up, the ball and the running modes on a see-through background, and nothing while nobody plays.
+- **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.
   It works on every machine that sends its scores over the network, so Stern Spike 1 and Pedretti machines can't take votes.

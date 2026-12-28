@@ -1,5 +1,6 @@
 """PAD-2575: the score feed on Stern Spike 1. The machine has no networking, so each game's scores leave by a USB serial
 adapter as the same JSON a Spike 2 machine posts, and a relay program posts them to the owner's server."""
+import ast
 import http.server
 import importlib.util
 import json
@@ -252,10 +253,50 @@ def test_the_relay_opens_an_esp32s_port_and_joins_the_wifi(relay_mod, monkeypatc
     monkeypatch.setitem(sys.modules, "network", types.SimpleNamespace(WLAN=WLAN, STA_IF=0))
     monkeypatch.setattr(relay_mod, "WIFI_NAME", "home")
     monkeypatch.setattr(relay_mod, "WIFI_PASSWORD", "pw")
-    read, online = relay_mod.open_esp32()
+    read, online, _light = relay_mod.open_esp32()
     assert read() == b"" and seen[0]["baudrate"] == 115200 and seen[0]["rx"] == relay_mod.RX_PIN
     assert online() is False and seen[1] == ("home", "pw")
     assert online() is True
+
+
+def test_the_relay_takes_an_esp8266s_one_port_from_the_console(relay_mod, monkeypatch):
+    seen, up = [], [False]
+
+    class Pin:
+        OUT = 1
+
+        def __init__(self, n, _mode=None):
+            self.n, self.v = n, 1
+
+        def value(self, *a):
+            if a:
+                self.v = a[0]
+                seen.append(("led", self.v))
+            return self.v
+
+    def uart(n, tx, rx, **kw):
+        seen.append(("uart", n, tx.n, rx.n, kw["baudrate"]))
+        return types.SimpleNamespace(read=lambda: None)
+    wlan = types.SimpleNamespace(active=lambda _x: None, isconnected=lambda: up[0], ifconfig=lambda: ("10.0.0.5",),
+                                 disconnect=lambda: None, connect=lambda *a: None)
+    monkeypatch.setitem(sys.modules, "machine", types.SimpleNamespace(UART=uart, Pin=Pin))
+    monkeypatch.setitem(sys.modules, "network", types.SimpleNamespace(WLAN=lambda _i: wlan, STA_IF=0))
+    monkeypatch.setattr(os, "dupterm", lambda *a: seen.append(("dupterm",) + a), raising=False)
+    monkeypatch.setattr(relay_mod.time, "sleep", lambda s: seen.append(("wait", s)))
+    read, online, light = relay_mod.open_esp8266()
+    assert seen == [("wait", 5), ("dupterm", None, 1), ("uart", 0, 15, 13, 115200)]
+    del seen[:]
+    assert read() == b"" and online() is False
+    for well in (False, False, True, True):
+        light(well)
+    assert seen == [("led", 0), ("led", 1), ("led", 0), ("led", 0)]          # blinks, then stays lit
+
+
+def test_the_relay_uses_nothing_an_esp8266s_micropython_leaves_out():
+    path = os.path.join(REPO, "pinball_decryptor", "resources", "score_relay", "score_relay.py")
+    with open(path, encoding="utf-8") as f:
+        names = {n.attr for n in ast.walk(ast.parse(f.read())) if isinstance(n, ast.Attribute)}
+    assert not names & {"partition", "rpartition", "splitlines", "center"}
 
 
 # ---- the app ---------------------------------------------------------------------------------------------------------

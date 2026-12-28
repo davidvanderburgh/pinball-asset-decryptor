@@ -17,6 +17,7 @@ Python, the tests without a rig.
 """
 
 import re
+import struct
 
 from .warm_start import FROZEN, LATE
 
@@ -85,6 +86,51 @@ _COUNTERS = re.compile(r"audit[^/]*$", re.I)
 
 def noise(path):
     return bool(_NOISE.search(path) or _COUNTERS.search(path))
+
+
+#: Pinball Brothers' Linux games keep everything in one ``<title>.nvr``: the
+#: blocks of it (by the program's own names) that move while the game is only
+#: switched on.  The rest is adjustments, scores, language, volume, coins.
+NVR_COUNTERS = (b"feature_audit_memory", b"system_timestamps", b"current_date", b"swh_history")
+#: a line of its table: number, alignment, address in the program, size, times written
+_NVR_LINE = struct.Struct("<IIQQQ")
+_NVR_BLOCK = 0x1000
+
+
+def symbols(elf, names):
+    """``{address: name}`` for these names of a 64-bit program."""
+    if elf[:5] != b"\x7fELF\2":
+        return {}
+    at, = struct.unpack_from("<Q", elf, 0x28)
+    each, count = struct.unpack_from("<HH", elf, 0x3a)
+    heads = [struct.unpack_from("<IIQQQQIIQQ", elf, at + i * each) for i in range(count)]
+    out = {}
+    for h in heads:
+        if h[1] != 2:                   # SHT_SYMTAB
+            continue
+        text = elf[heads[h[6]][4]:heads[h[6]][4] + heads[h[6]][5]]
+        want = {text.find(b"\0" + n + b"\0") + 1: n for n in names}
+        want.pop(0, None)
+        for name, _info, _other, _sec, value, _size in struct.iter_unpack("<IBBHQQ", elf[h[4]:h[4] + h[5]]):
+            if name in want:
+                out[value] = want[name]
+    return out
+
+
+def nvr_settings(data, counters):
+    """A ``.nvr`` without what counts by itself.  *counters*: the addresses
+    of NVR_COUNTERS in the program (none known: all of it counts)."""
+    if not counters:
+        return data
+    out = bytearray(data)
+    for at in range(0, _NVR_BLOCK, _NVR_LINE.size):
+        number, _align, address, size, _written = _NVR_LINE.unpack_from(data, at)
+        if not address or not 0 < size <= _NVR_BLOCK * 4:
+            break
+        out[at + 24:at + 32] = bytes(8)
+        if address in counters:
+            out[number * _NVR_BLOCK:number * _NVR_BLOCK + size] = bytes(size)
+    return bytes(out[:len(data)])
 
 
 def same_game(was, now):

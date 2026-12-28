@@ -87,7 +87,11 @@ for _ in 1 2 3 4 5 6 7 8; do
     bad=$(grep -a 'has bad size' "$L/img/restore.log" | tail -1)
     f=/$(sed -n 's/.*File \(.*\) has bad size.*/\1/p' <<< "$bad")
     want=$(sed -n 's/.*expect \([0-9]*\).*/\1/p' <<< "$bad")
-    case "$f" in /var/tmp/pad_*) ;; *) break ;; esac
+    case "$f" in /var/tmp/pad_*) ;; *)
+        # (a game with folders of its own names them its way: its program by its name)
+        f=$(cut -f1 "$D/links" | grep "/${f##*/}$" | while IFS= read -r n; do
+            [ "$(stat -c %s "$n" 2>/dev/null || echo 0)" -gt "${want:-0}" ] && { echo "$n"; break; }; done)
+        [ -n "$f" ] || break ;; esac
     # a game's own file, which more than this run uses: a Godot program that got
     # new pictures at its end since (boxwarm.py).  What was there is as it was.
     if [ -n "$want" ] && [ -f "$f" ] && { [ "$(stat -c %h "$f")" -gt 1 ] || [[ "$f" == */cache/* ]]; }; then

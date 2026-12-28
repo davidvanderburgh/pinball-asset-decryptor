@@ -400,6 +400,7 @@ class Rig:
         self.digests = Digests(self.root, self.folder)
         self.pack = self.pack_place = None
         self.appended = {}
+        self.nvr = None
         for place, path in self.build.at.items():
             if not box_warm.media(place) and os.path.getsize(path) > 100 << 20:
                 self.pack = Pack.read(path)
@@ -461,6 +462,22 @@ class Rig:
         return out
 
     # -- settings and scores -------------------------------------------------
+    def settings(self, path, data=None):
+        """The digest of a file that holds counters too (Pinball Brothers'
+        ``<title>.nvr``), else None."""
+        if not path.endswith(".nvr"):
+            return None
+        if self.nvr is None:
+            self.nvr = set()
+            for place, at in self.build.at.items():
+                if place.endswith("/pinprog"):
+                    with open(at, "rb") as f:
+                        self.nvr = set(box_warm.symbols(f.read(), box_warm.NVR_COUNTERS))
+        if data is None:
+            with open(path, "rb") as f:
+                data = f.read()
+        return _sha(box_warm.nvr_settings(data, self.nvr))
+
     def kept_now(self, folders):
         out = {}
         for folder in folders:
@@ -468,7 +485,7 @@ class Rig:
                 for n in names:
                     p = os.path.join(f, n)
                     if not box_warm.noise(os.path.relpath(p, folder)) and os.path.isfile(p) and not os.path.islink(p):
-                        out[p] = digest_file(p)
+                        out[p] = self.settings(p) or digest_file(p)
         return out
 
     def kept_saved(self, folders):
@@ -478,7 +495,8 @@ class Rig:
                 p = "/" + m.name
                 for folder in folders:
                     if m.isfile() and p.startswith(folder + "/") and not box_warm.noise(os.path.relpath(p, folder)):
-                        out[p] = _sha(t.extractfile(m).read())
+                        data = t.extractfile(m).read()
+                        out[p] = self.settings(p, data) or _sha(data)
         return out
 
     # -- a start ---------------------------------------------------------------

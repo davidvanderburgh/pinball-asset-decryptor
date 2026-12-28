@@ -26,6 +26,8 @@ box_pid() {                 # the box's first process, while it lives
 }
 box_up() { [ -z "${PAD_BOX:-}" ] && box_pid > /dev/null; }
 
+box_warm() { box_up && [ -f "$BOX/warm" ]; }    # its boot is behind it: kept, or loaded
+
 box_in() {                  # <command...>: run it inside the box.  Root.
     local i; i=$(box_pid) || return 1
     nsenter -t "$i" -m -u -p -n -i env PAD_BOX="$BOX" PAD_SLOT="$BOX_SLOT" "$@"

@@ -35,6 +35,17 @@ MIN_HOLD_S = 0.1
 ROOT = os.environ.get("DP_ROOT", "/var/tmp/pad_dp")
 
 
+def note_press():
+    """A boxed game's boot is kept only when nobody has played yet
+    (tools/xbox_emu/boxwarm.py): the rig's own start does not count."""
+    box = os.environ.get("PAD_BOX")
+    if box and not os.environ.get("PAD_BOX_BOOT"):
+        try:
+            open(os.path.join(box, "pressed"), "w").close()
+        except OSError:
+            pass
+
+
 class Ctl:
     def __init__(self, slot):
         self.rig = os.path.join(ROOT, "rig%s" % slot)
@@ -55,6 +66,8 @@ class Ctl:
     def send(self, line):
         """Write one command to the game's FIFO.  False if no game reads it
         (non-blocking: a plain open() would wait for a reader forever)."""
+        if line:
+            note_press()
         try:
             fd = os.open(os.path.join(self.rig, "input"), os.O_WRONLY | getattr(os, "O_NONBLOCK", 0))
         except OSError:

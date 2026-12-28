@@ -18,6 +18,7 @@ The choice of what goes on is the project's (:data:`LEVELS`); :class:`Carrier` m
 """
 import bisect
 import contextlib
+import glob
 import hashlib
 import io
 import json
@@ -568,6 +569,7 @@ class Carrier:
     def __init__(self, project, mfr, source="", log=None):
         self.project, self.mfr, self.source = project, mfr, source
         self.log = log or (lambda *a, **k: None)
+        self.root = None                                # the folder the bundle is made in (None: the temp folder)
         self._work = None
         self._made = {}
         self.said = {}                                  # the pipeline's own facts about the card, for the manifest
@@ -582,7 +584,11 @@ class Carrier:
         if lvl in self._made:
             return self._made[lvl]
         from . import title_modes as TM
-        self._work = self._work or pad_temp.mkdtemp(prefix="pad_project_")
+        if self._work is None:
+            if self.root:                               # not the temp folder, so nothing else clears a killed run's
+                for old in glob.glob(os.path.join(glob.escape(self.root), "pad_project_*")):
+                    shutil.rmtree(old, ignore_errors=True)
+            self._work = pad_temp.mkdtemp(prefix="pad_project_", dir=self.root)
         folder, to = os.path.join(self._work, lvl), where(self.mfr)
         quiet = lambda *a, **k: None                    # noqa: E731
         if lvl == "full":

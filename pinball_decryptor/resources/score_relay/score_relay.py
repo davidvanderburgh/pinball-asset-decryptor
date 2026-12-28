@@ -1,8 +1,8 @@
 """Score relay for the score feed on Stern Spike 1 machines.
 
 The machine sends one line of JSON after each game out of a USB serial adapter. This program listens to that line and
-posts it to your server. The same file runs on an ESP32 with MicroPython (save it there as main.py) and on a Raspberry
-Pi or a PC with Python 3. README.md, beside this file, has the parts and the wiring.
+posts it to your server. The same file runs on an ESP32 or an ESP8266 with MicroPython (save it there as main.py) and on
+a Raspberry Pi or a PC with Python 3. README.md, beside this file, has the parts and the wiring.
 """
 import json
 import socket
@@ -12,9 +12,11 @@ import time
 # ---- your settings ---------------------------------------------------------------------------------------------------
 URL = "http://192.168.1.50:8080/scores"     # your server's address
 
-# ESP32 only
+# ESP32 or ESP8266 only
 WIFI_NAME = ""
 WIFI_PASSWORD = ""
+
+# ESP32 only (an ESP8266 always listens on GPIO 13, marked D7)
 RX_PIN = 16                                 # the pin the adapter's TX goes to
 TX_PIN = 17                                 # not wired, but the board wants one named
 
@@ -42,9 +44,10 @@ def split_url(url):
     """``http://host:port/path`` as (host, port, path)."""
     if not url.startswith("http://"):
         raise ValueError("URL must start with http://")
-    host, slash, path = url[7:].partition("/")
-    host, colon, port = host.partition(":")
-    return host, int(port) if colon else 80, "/" + path
+    # split, not partition: an ESP8266's MicroPython has no partition
+    host, path = (url[7:].split("/", 1) + [""])[:2]
+    host, port = (host.split(":", 1) + ["80"])[:2]
+    return host, int(port), "/" + path
 
 
 def post(url, body):
@@ -80,7 +83,7 @@ class Relay:
     def take(self, data):
         self.buf += data
         while b"\n" in self.buf:
-            line, _nl, self.buf = self.buf.partition(b"\n")
+            line, self.buf = self.buf.split(b"\n", 1)
             line = line.strip()
             if not line:
                 continue
@@ -114,13 +117,11 @@ class Relay:
 
 
 # ---- the ports -------------------------------------------------------------------------------------------------------
-def open_esp32():
-    """``(read, before_post)`` of an ESP32."""
-    import machine
+def join_wifi():
+    """The function that keeps a board on the Wi-Fi; it returns True while the board is on it."""
     import network
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
-    uart = machine.UART(1, baudrate=BAUD, rx=RX_PIN, tx=TX_PIN, rxbuf=4 * LINE_MAX)
     said = [None, 0]
 
     def online():
@@ -138,19 +139,45 @@ def open_esp32():
             except OSError as e:
                 print("the Wi-Fi did not start:", e)
         return False
+    return online
 
-    return (lambda: uart.read() or b""), online
+
+def open_esp32():
+    """``(read, online, light)`` of an ESP32."""
+    import machine
+    online = join_wifi()
+    uart = machine.UART(1, baudrate=BAUD, rx=RX_PIN, tx=TX_PIN, rxbuf=4 * LINE_MAX)
+    return (lambda: uart.read() or b""), online, (lambda _well: None)
+
+
+def open_esp8266():
+    """``(read, online, light)`` of an ESP8266.
+
+    Its only port that can receive is the one its USB plug and Thonny use. The port moves to GPIO 13 here, away from the
+    board's own USB chip, so nothing printed after that is seen: the blue light says how it goes instead."""
+    import machine
+    import os
+    online = join_wifi()
+    print("Thonny loses the board in 5 seconds. Press Stop (Ctrl+C) now to keep it.")
+    time.sleep(5)
+    os.dupterm(None, 1)
+    uart = machine.UART(0, baudrate=BAUD, tx=machine.Pin(15), rx=machine.Pin(13), rxbuf=LINE_MAX)
+    led = machine.Pin(2, machine.Pin.OUT)
+
+    def light(well):
+        led.value(0 if well else 1 - led.value())       # 0 is lit
+    return (lambda: uart.read() or b""), online, light
 
 
 def open_computer():
-    """``(read, before_post)`` of a Raspberry Pi or a PC."""
+    """``(read, online, light)`` of a Raspberry Pi or a PC."""
     try:
         import serial
     except ImportError:
         serial = None
     if serial:
         port = serial.Serial(PORT, BAUD, timeout=0)
-        return (lambda: port.read(4096)), (lambda: True)
+        return (lambda: port.read(4096)), (lambda: True), (lambda _well: None)
     try:
         import os
         import termios
@@ -169,18 +196,25 @@ def open_computer():
             return os.read(fd, 4096)
         except BlockingIOError:
             return b""
-    return read, lambda: True
+    return read, (lambda: True), (lambda _well: None)
 
 
 def main():
     split_url(URL)
-    read, online = open_esp32() if sys.implementation.name == "micropython" else open_computer()
+    if sys.platform == "esp8266":
+        read, online, light = open_esp8266()
+    elif sys.implementation.name == "micropython":
+        read, online, light = open_esp32()
+    else:
+        read, online, light = open_computer()
     relay = Relay(URL)
     print("score relay ready, sending to", URL)
     while True:
         relay.take(read())
-        if online():
+        up = online()
+        if up:
             relay.step(time.time())
+        light(up and not relay.waiting)
         time.sleep(0.1)
 
 

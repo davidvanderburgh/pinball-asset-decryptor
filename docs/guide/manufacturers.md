@@ -606,8 +606,8 @@ then work much as they do on Spike 2.
   any size that fits the card, and updates the card's validation record.
 - **Score feed** (Network tab) sends each game's final scores to a server
   of yours. The machine has no networking, so the scores leave by a USB
-  serial adapter with an FT232R chip, and an ESP32, a Raspberry Pi or a PC
-  beside it posts them.
+  serial adapter with an FT232R chip, and an ESP32, an ESP8266, a
+  Raspberry Pi or a PC beside it posts them.
 - **Score feed limits.** PAD saves the program for that board, with the
   wiring. Not on KISS, whose topper uses the port, or Transformers The Pin.
 

@@ -615,6 +615,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
                     self._post(self._boot_clear)
                 elif self._start_over(rc, spk.EXIT_TEXT.get(rc, "")):
                     self._open_switches()
+                    self._tell_window(self._window_shown())
             except Exception as exc:                       # noqa: BLE001
                 self._start_broke(exc)
             finally:

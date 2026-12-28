@@ -18,7 +18,7 @@ import re
 
 from pinball_decryptor.core import rigslot, runtime
 from pinball_decryptor.plugins.cgc import formats
-from pinball_decryptor.webui import macbox, rig as _rig
+from pinball_decryptor.webui import macbox, rig as _rig, wslg_windows
 from ..core import wsl_up as _wsl_up
 
 #: The rigs ship next to this package; the two variables move them (tests).
@@ -165,6 +165,15 @@ def rig_available(kind=None):
             return False
     tools = os.path.dirname(rig_dir("cgc"))
     return all(os.path.isfile(os.path.join(tools, *p)) for p in _BORROWED)
+
+
+def window_title(info):
+    """The game's window (cgcview.py --title) as a pattern.  The app names it
+    after the picked file: the game without the maker its status adds, or the
+    maker alone when the file's name says nothing."""
+    name = info.get("title_name") or ""
+    return wslg_windows.title_re(name, re.sub(r" \(CGC\)$", "", name), "Chicago Gaming",
+                                 "Pedretti Gaming") if name else wslg_windows.ANY
 
 
 def platform_ok():

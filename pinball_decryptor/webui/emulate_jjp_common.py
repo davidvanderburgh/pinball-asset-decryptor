@@ -23,9 +23,11 @@ import time
 from pinball_decryptor.webui import rig as _rig
 from . import emulate_core as _stern_emulate
 from ..core import wsl_up as _wsl_up
+from . import compat, wslg_windows
 from .boot_show import BootShowMixin
 from .gamepad_card import GamepadCardMixin
 from .see_over_game import OverGameMixin
+from .tabs.base import rpc
 
 #: The footer ladder the web window starts with (the Stern rig's); a JJP or
 #: Spike 1 tab puts it back when its own manufacturer goes away, so the
@@ -109,6 +111,7 @@ class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
         #: left alone (PAD-253)
         self._started_here = False
         self._info = {}
+        self.set(window_note="", window_fixing=False)
         self._see_init()                 # PAD-2289: See it in the game (see_over_game.py)
         self._vol_quiet = False
         vol0, mute0 = load_audio_ctl()
@@ -230,6 +233,52 @@ class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
         self._post(self._boot_fail, why or "The start stopped early. The log says why.")
         return False
 
+    # -- the game's window on the Windows desktop (PAD-2646) ----------------
+    def _window_title(self, _info):
+        """What the game's window is called, as a pattern."""
+        return wslg_windows.ANY
+
+    def _window_shown(self, title=wslg_windows.ANY, secs=wslg_windows.WAIT_S):
+        """Is the game's window there, given *secs* to come up?  From a
+        worker.  None when that can't be asked, or the start was canceled."""
+        if not wslg_windows.can_look():
+            return None
+        return wslg_windows.wait_shown(
+            title, secs, stop=lambda: self._stopped or getattr(self, "_cancelling", False))
+
+    def _tell_window(self, shown):
+        """Put the warning with its Restart WSL button on the page, or take
+        it off.  From a worker."""
+        if shown is False:
+            self._log(self.LOG_PREFIX + wslg_windows.NOT_SHOWN + " Press Restart WSL on this page, then press "
+                      "Start again.")
+        self._post(lambda: self.set(window_note=wslg_windows.NOT_SHOWN if shown is False else ""))
+
+    @rpc
+    def restart_wsl(self):
+        """The warning's button: stop the game, then ``wsl --shutdown``."""
+        if self._busy or self._refuse_off() or not compat.messagebox.askyesno("Restart WSL", wslg_windows.CONFIRM):
+            return False
+        self._busy = True
+        self._started_here = False
+        self._set_go(enabled=False)
+        self.set(window_fixing=True)
+        core, _name, kw = self._pad_rig()
+
+        def work():
+            try:
+                subprocess.run(core.rig_cmd_root("stop.sh", **kw), stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=120, creationflags=_rig.CREATE_FLAGS)
+            except Exception as exc:                       # noqa: BLE001
+                self._log("%sstop failed: %s" % (self.LOG_PREFIX, exc))
+            ok = wslg_windows.shutdown_wsl(self._log, self.LOG_PREFIX, "restarting WSL…",
+                                           "WSL was restarted. Press Start to run the game again.")
+            self._post(lambda: self.set(window_fixing=False, **({"window_note": ""} if ok else {})))
+            self._release()
+
+        threading.Thread(target=work, daemon=True, name="pad-%s-wsl" % self.ns).start()
+        return True
+
     def _start_broke(self, exc):
         """The start's own worker fell over."""
         self._log("%sstart failed: %s" % (self.LOG_PREFIX, exc))
@@ -347,6 +396,9 @@ class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
             info = {}
             try:
                 info = self._read_status()
+                if (info.get("running") == "1" and info.get("visible", "1") == "1"
+                        and wslg_windows.can_look()):
+                    info["_window"] = wslg_windows.shown(self._window_title(info))
             except _wsl_up.Asleep:
                 # the rig's distro is down, so no game is up in it: said
                 # without the status call that would have booted it
@@ -364,6 +416,8 @@ class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
                 try:
                     self._boot_status(info)
                     self._apply(info)
+                    if self.get("window_note") and (not self._last_up or info.get("_window")):
+                        self.set(window_note="")
                     self._pad_sync()
                 finally:
                     # one bad reading must not end the polling for good

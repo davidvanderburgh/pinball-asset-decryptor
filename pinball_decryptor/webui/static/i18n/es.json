@@ -17421,5 +17421,10 @@
 "Find a sound, video, picture, line of text, setting, action or help": "Busque un sonido, vídeo, imagen, línea de texto, ajuste, acción o ayuda",
 "Ask, or paste a picture": "Pregunta o pega una imagen",
 "Pasted picture": "Imagen pegada",
-"Remove this picture": "Quitar esta imagen"
+"Remove this picture": "Quitar esta imagen",
+"The game is running, but Windows is not showing its window. The link that brings Linux windows to the Windows desktop is not working right now.": "El juego está en marcha, pero Windows no muestra su ventana. La conexión que lleva las ventanas de Linux al escritorio de Windows no funciona bien en este momento.",
+"Restart WSL so that Windows shows the game's window again?\n\nIt closes EVERYTHING running in WSL (other terminals too) and takes about 15 seconds. Your files and settings are untouched. Press Start afterwards.": "¿Reiniciar WSL para que Windows vuelva a mostrar la ventana del juego?\n\nCierra TODO lo que se ejecuta en WSL (también otros terminales) y tarda unos 15 segundos. Tus archivos y ajustes no se tocan. Después pulsa Iniciar.",
+"Closes everything running in WSL and starts it fresh. Your files and settings are untouched.": "Cierra todo lo que se ejecuta en WSL y lo inicia de nuevo. Tus archivos y ajustes no se tocan.",
+"Not showing": "No se muestra",
+"On the desktop": "En el escritorio"
 }

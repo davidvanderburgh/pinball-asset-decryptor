@@ -1526,7 +1526,8 @@ def pad_files(mode_dir, port, watch=None):
         if GH.offered(port):                           # PAD-2487: the game's own modes held off
             out.append(("pad_hold.gd", os.path.join(GODOT, "pad_hold.gd"), 0o644))
         if os.path.isfile(os.path.join(mode_dir, FEED_CFG)):      # PAD-2529: room lights, whose lines are in that file
-            out.append(("pad_lights.gd", os.path.join(GODOT, "pad_lights.gd"), 0o644))
+            out += [("pad_lights.gd", os.path.join(GODOT, "pad_lights.gd"), 0o644),
+                    ("pad_chat.gd", os.path.join(GODOT, "pad_chat.gd"), 0o644)]      # PAD-2580: chat's vote, asked at the feed's server
         if stock_files(mode_dir, port):                # PAD-2368: the game's own modes, changed
             out += [("pad_stock.gd", os.path.join(GODOT, "pad_stock.gd"), 0o644),
                     ("stock.json", json.dumps(stock_wraps(mode_dir, port), indent=1).encode("utf-8"), 0o644)]
@@ -1539,6 +1540,7 @@ def pad_files(mode_dir, port, watch=None):
                ("padhold_proc.py", os.path.join(PROC, "padhold_proc.py"), 0o644),       # PAD-2487: the game's modes held off
                ("padcode_proc.py", os.path.join(PROC, "padcode_proc.py"), 0o644),       # PAD-2495: a mode's own code
                ("padlights_proc.py", os.path.join(PROC, "padlights_proc.py"), 0o644),   # PAD-2529: room lights
+               ("padchat_proc.py", os.path.join(PROC, "padchat_proc.py"), 0o644),       # PAD-2580: the chat's vote
                ("padapiav.py", os.path.join(PROC, "padapiav.py"), 0o644),               # PAD-2375: apiav's screen
                ("padcaptions.py", os.path.join(PROC, "padcaptions.py"), 0o644),         # PAD-2489: a callout's words
                # PAD-1796: the health counts and crash record, the other makers' Python games' own

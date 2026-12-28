@@ -180,6 +180,21 @@ except (ImportError, ValueError):
             _spec = importlib.util.spec_from_file_location("padlights_proc", _pl)
             RL = importlib.util.module_from_spec(_spec)
             _spec.loader.exec_module(RL)
+try:                                    # PAD-2580: the vote in a streamer's chat (padchat_proc.py)
+    from . import padchat_proc as CHAT
+except (ImportError, ValueError):
+    try:
+        import padchat_proc as CHAT
+    except ImportError:
+        _pt = os.path.join(_HERE, "padchat_proc.py")
+        if sys.version_info[0] < 3:
+            import imp
+            CHAT = imp.load_source("padchat_proc", _pt)
+        else:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("padchat_proc", _pt)
+            CHAT = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(CHAT)
 MX.use(PV)
 PLACES = {"top": 0.04, "middle": 0.36, "bottom": 0.68}
 #: the priority of our mode: above every game mode that may stop a switch (the game's own go
@@ -1538,6 +1553,7 @@ def join(game, mode_dir=None):
         "beside %d game modes" % (len(modes), PRIORITY, known))
     if port:
         rt.write_port()
+    join_chat(rt, game, fd)                              # PAD-2580
     if page_wanted():
         try:
             _state["page"] = make_page(game)
@@ -4653,7 +4669,7 @@ def _runtime_class(base):
             self.voices = []            # [[key, sounds, asked at]] voices of ours not yet heard
             self.last_tick = None
             self.panel_key = None
-            self.unity_sent = 0.0
+            self.unity_sent = self.unity_again = 0.0
             super(PadRuntime, self).__init__(game=game, priority=PRIORITY, mode_type=base.Game)
             self.valid_seen = False
             self.mb_since, self.mb_was = 0.0, False
@@ -4697,6 +4713,7 @@ def _runtime_class(base):
             self.layer = None
             self.feed = [0, 0.0]            # PAD-2375: balls still to serve for the plunger, since
             self.pad_video = None           # PAD-1675: the video mode playing, if one is
+            self.pad_chat = None            # PAD-2580: join_chat
             self.end_clip = None            # PAD-2492: the clip after a mode, (mode, its layer, when it goes)
             # PAD-1675: while a video mode plays, its three buttons are its own: the game never sees them (Start
             # would add a player, a flipper button changes the game's lanes)
@@ -4764,6 +4781,7 @@ def _runtime_class(base):
             self.pad_stop_all("the game ended")
             if self.blocks is not None:
                 self.blocks.bot_game_over()                            # PAD-2579
+            self.pad_vote("game_end")                                  # PAD-2580: a game that ended with no word of it
             self.layer = None                       # PAD-2375: apiav keeps showing what no one takes away
 
         def evt_game_starting(self):
@@ -5105,11 +5123,23 @@ def _runtime_class(base):
                 nm.banner = None
                 log("names: %s" % traceback.format_exc())
 
+        def pad_vote(self, what=None):
+            """PAD-2580: the chat's vote: what the game does (game_start, ball_start, ball_end, game_end), or a tick."""
+            c = self.pad_chat
+            if c is None:
+                return
+            try:
+                c.tick() if what is None else c.event(what)
+            except Exception:
+                log("chat: %s" % traceback.format_exc())
+
         def pad_feed(self, what, player=0, ball=0):
             """PAD-2101: the score feed's view of the game (make_feed), when scorefeed.cfg asks for it."""
             fd, bd, rl = _state.get("feed"), _state.get("boards"), _state.get("room")
             if rl is not None and what in ("game_start", "game_end"):       # PAD-2529
                 (rl.game if what == "game_start" else rl.over)()
+            if what != "tick":
+                self.pad_vote(what)
             if fd is None and bd is None:
                 return
             try:
@@ -5269,15 +5299,21 @@ def _runtime_class(base):
             """What a blocks mode has over the screen: (its key, the layers), or (None, [])."""
             b = self.blocks
             menu, gauge, clip = b.menu_view(), b.gauge, self.block_clip
-            if menu is None and gauge is None and clip is None:
+            vote = self.pad_vote_layer()                    # PAD-2580
+            if menu is None and gauge is None and clip is None and vote is None:
                 return None, []
-            key = (menu, None if gauge is None else (gauge[0]["file"],) + gauge[1:], None if clip is None else id(clip[1]))
+            key = (menu, None if gauge is None else (gauge[0]["file"],) + gauge[1:], None if clip is None else id(clip[1]),
+                   None if vote is None else id(vote))
             if key == self.over_key:
                 return key, None
             layers = [] if clip is None else [clip[1]]
             for boxes in over_boxes(menu, gauge, _display_size(self.game)[1]):
                 layers.append(self.pad_boxes(boxes))
-            return key, layers
+            return key, layers + ([vote] if vote is not None else [])
+
+        def pad_vote_layer(self):
+            """The chat's vote, when it stands on the runtime's own layer (The Big Lebowski shows it over the display)."""
+            return self.pad_chat.glass.layer if self.pad_chat is not None else None
 
         def pad_boxes(self, boxes):
             return boxes_layer(self.game, boxes)
@@ -5809,6 +5845,14 @@ def _runtime_class(base):
         def pad_show_play(self, play):
             """The video mode *play* on the screen, or (None) nothing of one any more."""
             self.layer = play.layer if play is not None else None
+            vote = self.pad_vote_layer() if AV.on(self.game) is None else None        # its player has the clip to itself
+            if vote is not None and self.layer is not None:                           # PAD-2580
+                had = getattr(self, "pad_play_vote", None)
+                if had is None or had[0] is not self.layer or had[1] is not vote:
+                    W, H = _display_size(self.game)
+                    had = self.pad_play_vote = (self.layer, vote, self.pad_dmd().GroupedLayer(W, H, [self.layer, vote],
+                                                                                             opaque=False))
+                self.layer = had[2]
 
         def pad_register_file(self, m, name, music=False):
             snd = _sound(self.game)
@@ -6018,6 +6062,7 @@ def _runtime_class(base):
                 if _state.get("feed") is not None:
                     self.pad_feed("tick")
                     self.pad_names(now)                     # PAD-2467
+                    self.pad_vote()                         # PAD-2580
                 if _state.get("room") is not None:
                     _state["room"].balls(_balls_in_play(self.game))         # PAD-2529
                 if self.voices:
@@ -6057,6 +6102,10 @@ def _runtime_class(base):
                     for m in self.pad_modes:
                         if m.get("prog_until") and now >= m["prog_until"]:
                             m["prog_until"] = 0.0
+                if self.unity_again and now >= self.unity_again:
+                    self.unity_again = 0.0
+                    if not self.unity_sent:                                  # nothing was put up since
+                        unity_clear(unity_client(self.game))
                 if self.sel_want:                     # PAD-2493: earned by a score, an event or a mode of the game's
                     self.pad_select()
                 if not self.blocks.modes and (self.blocks.menu is not None or self.flips_off or self.over_key is not None):
@@ -6654,7 +6703,9 @@ def _runtime_class(base):
                 tcp = unity_client(self.game)
                 if tcp is not None and self.unity_sent:
                     unity_clear(tcp)
-                    self.unity_sent = 0.0
+                    # PAD-2580: the player takes a text down at the end of its frame, so one replaced and cleared within a
+                    # frame leaves its newer copy up.  Cleared again a little later.
+                    self.unity_sent, self.unity_again = 0.0, time.time() + 0.3
                 return
             secs = int(max(0.0, m["left"]) + 0.999) if m["seconds"] > 0 else -1
             scr = self.blocks.screen(m)
@@ -7814,6 +7865,7 @@ class Feed(object):
         self.t0 = time.time()
         self.queue = []
         self.names = Names(host, port) if live else None              # PAD-2467
+        self.chat = None                                              # PAD-2580 (join_chat)
         self.cv = threading.Condition()
         th = threading.Thread(target=self._run, name="pad-score-feed")
         th.daemon = True
@@ -7968,8 +8020,10 @@ class Feed(object):
                         self.names.forget("the app cannot be reached")
                     continue
                 st, why, got = http_ask(self.host, self.port, "POST", self.path, item[2].encode("utf-8"),
-                                        self.LIVE_WAIT, "X-PAD-Names: plain\r\n")
+                                        self.LIVE_WAIT, "X-PAD-Names: plain\r\nX-PAD-Chat: 1\r\n")
                 self.names.answered(item[1], st, got)
+                if self.chat is not None:
+                    self.chat.answered(st, got)
                 if not 200 <= st < 300:
                     self.hold_until = time.time() + self.LIVE_HOLD
                     log("score feed: a live event not taken - %s (the next ones wait 5 s)" % why)
@@ -7999,6 +8053,19 @@ def online_json(body, campaign, team, machine, key, counts):
             _json_str(campaign), _json_str(team), _json_str(machine), _json_str(key))
     out += ',"counts":{%s}' % ",".join("%s:%d" % (_json_str(k), v) for k, v in counts[:ONLINE_MAX])
     return out + "}"
+
+
+def join_chat(rt, game, fd, ops=None, glass=None):
+    """PAD-2580: the vote in a streamer's chat, asked for once the app says (in its answer to a live event) that it has
+    votes on.  Without a live feed, or when the game will not have it, the game plays as it is."""
+    try:
+        c = CHAT.join(rt, game, fd, globals(), log, ops, glass)
+        rt.pad_chat = c
+        if c is not None:
+            fd.chat = c
+    except Exception:
+        rt.pad_chat = None
+        log("chat: off - %s" % traceback.format_exc())
 
 
 def join_room(snd, mode_dir):

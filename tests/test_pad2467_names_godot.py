@@ -47,6 +47,7 @@ class FakeEv:
 var _Game := FakeGame.new()
 var _Ev := FakeEv.new()
 var dir := "."
+var here := "."
 var fonts := {}
 var pr_game = null
 var cp_game := false

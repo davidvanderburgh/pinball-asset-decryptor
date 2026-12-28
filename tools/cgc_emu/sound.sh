@@ -12,7 +12,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 exec 3<>"$1"
 CTL=(); [ -n "${4:-}" ] && CTL=(--ctl "$4")
 while :; do
-    python3 -u "$HERE/../pbio_emu/pbioaudio.py" --fifo "$1" --rig "$2" --name "$3" \
+    python3 -u "$HERE/../pbio_emu/pbioaudio.py" --fifo "$1" --rig "$2" --name "$3" ${CGC_RATE:+--rate "$CGC_RATE"} \
         --pulse "${CGC_PULSE:-unix:/mnt/wslg/PulseServer}" "${CTL[@]}" 3>&- && break
     p=$(cat "$2/game.pid" 2>/dev/null)
     [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null && break

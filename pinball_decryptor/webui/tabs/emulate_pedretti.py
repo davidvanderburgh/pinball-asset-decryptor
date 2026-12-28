@@ -30,7 +30,8 @@ class EmulatePedrettiTab(BoxSavesMixin, EmulateCGCTab):
              "leave out the Linux its program needs.")
     FILE_TIP = ("The game's update (.zip). It is only read: the emulator unpacks "
                 "it once, so the next start is quicker.")
-    NOT_HERE = "The Pedretti Gaming emulator runs on Windows only."
+    NOT_HERE = ("The Pedretti Gaming emulator runs on Windows and on a Mac. "
+                "It does not run on a Linux computer.")
     MISSING = ("The Pedretti Gaming emulator is missing from tools/pedretti_emu - "
                "this install looks incomplete.")
     PICK_FIRST = "Pick the game's update (.zip) first."

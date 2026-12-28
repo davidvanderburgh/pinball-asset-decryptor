@@ -19,13 +19,18 @@ sys.path.insert(0, REPO)
 from pinball_decryptor.webui import multiboot_docker as D  # noqa: E402
 
 #: the emulator containers: image name -> its docker folder.  Each script tags
-#: its image by a checksum of these two files.
+#: its image by a checksum of these two files, then its EXTRA ones in this order.
 BOXES = {
     "pad-spike2-emu": "tools/spike2_emu/docker",
     "pad-spooky-emu": "tools/spooky_emu/docker",
     "pad-rigs-emu": "tools/rigbox",
 }
 BOX_FILES = ("Dockerfile", "entrypoint.sh")
+#: what an image is built from beyond those (rigbox.sh's BOX_SRC)
+EXTRA = {
+    "pad-rigs-emu": tuple("tools/spike1_emu/" + f for f in (
+        "prereqs.sh", "build_qemu.sh", "patch_qemu.py", "patch_qemu_exec.py", "s1hwshim.c")),
+}
 NAMES = (D.REMOTE_NAME,) + tuple(BOXES)
 
 
@@ -42,12 +47,18 @@ def cksum(data):
     return crc ^ 0xFFFFFFFF
 
 
+def sources(name):
+    """Every file the emulator container *name* is built from, in order."""
+    return ([os.path.join(REPO, BOXES[name], f) for f in BOX_FILES]
+            + [os.path.join(REPO, f) for f in EXTRA.get(name, ())])
+
+
 def ref(name):
     if name == D.REMOTE_NAME:
         return D.remote_image()
     data = b""
-    for f in BOX_FILES:
-        with open(os.path.join(REPO, BOXES[name], f), "rb") as fh:
+    for path in sources(name):
+        with open(path, "rb") as fh:
             data += fh.read()
     registry = os.environ.get("PAD_TOOLBOX_REGISTRY") or D.REGISTRY
     return "%s/%s:c%d" % (registry, name, cksum(data))
@@ -59,8 +70,8 @@ def context(name, out):
         with open(os.path.join(out, "Dockerfile"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(D.DOCKERFILE)
         return
-    for f in BOX_FILES:
-        shutil.copyfile(os.path.join(REPO, BOXES[name], f), os.path.join(out, f))
+    for path in sources(name):
+        shutil.copyfile(path, os.path.join(out, os.path.basename(path)))
 
 
 def main(argv):

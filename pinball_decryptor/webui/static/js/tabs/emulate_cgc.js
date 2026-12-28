@@ -42,7 +42,7 @@ export function RigPage({ ns, fileKey, fileLabel, placeholder, cacheTitle }) {
     <${Button} kind=${goKind} size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
       disabled=${!s.go_enabled} onClick=${() => call(`${ns}.toggle`)}>${s.go_label || "Start"}<//>
     ${up && s.playfield !== false ? html`<${Button} icon="external" title=${s.switches_tip}
-      onClick=${() => call(`${ns}.switches`)}>Playfield window<//>` : null}
+      onClick=${() => call(`${ns}.switches`)}>${s.switches_label || "Playfield window"}<//>` : null}
     <span class="emu-sp"></span>
     <${VolumeControl} ns=${ns} s=${s} title=${s.volume_tip} />`;
   return html`<div class="page emu-page">

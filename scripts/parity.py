@@ -411,6 +411,10 @@ def _mac_emulator(mfr):
         from pinball_decryptor.webui import emulate_sam_core
         with mock.patch.object(sys, "platform", "darwin"):
             return emulate_sam_core.platform_ok()
+    if mfr.key == "stern" and mfr.current_era == "spike1":      # parity: dispatch, Spike 1 has a tab of its own
+        from pinball_decryptor.webui import emulate_spike1_core
+        with mock.patch.object(sys, "platform", "darwin"):
+            return emulate_spike1_core.platform_ok()
     if mfr.key == "stern":                      # parity: dispatch, Stern's tab sets up Docker on a Mac
         from pinball_decryptor.webui.tabs.emulate import EmulateTab
         return bool(mfr.capabilities.emulate) and hasattr(EmulateTab, "_setup_fix_darwin")
@@ -628,6 +632,10 @@ _READ_ONCE = ("a build packs the project's own files, or reads the original upda
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
     ("Game controller", ROM - {"SAM"}, "the app has no Emulate tab for these games, so there is nothing to play"),
+    ("Emulate on a Mac", ROM - {"SAM", "P2K"}, "the app has no Emulate tab for these games, so there is nothing to run"),
+    ("Emulate on a Mac", {"JJP"},
+     "the games only run with their purple USB key, which Docker on a Mac can't reach, and their copy protection "
+     "needs a debugger that Intel programs don't have on Apple silicon"),
     ("Emulator save states", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),

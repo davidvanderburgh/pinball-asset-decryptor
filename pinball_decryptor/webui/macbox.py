@@ -1,5 +1,6 @@
-"""The American Pinball, Barrels of Fun, Chicago Gaming, Dutch Pinball and
-Pinball Brothers emulators on a Mac (PAD-2501).
+"""The American Pinball, Barrels of Fun, Chicago Gaming, Dutch Pinball,
+Pinball Brothers (PAD-2501), Pedretti, Pinball 2000 and Stern Spike 1
+(PAD-2592) emulators on a Mac.
 
 On Windows these rigs run in the app's own Linux.  A Mac runs the same
 scripts in a Linux container, through ``tools/rigbox/rigbox.sh <rig> <script>
@@ -14,8 +15,8 @@ import sys
 
 from pinball_decryptor.webui import rig as _rig
 
-#: rigbox.sh's own exit code: the container engine cannot see the game file.
-#: 1-20 are the rigs'.
+#: rigbox.sh's own exit codes: the container engine cannot see the game file,
+#: and its Linux cannot make Spike 1's devices.  1-20 are the rigs'.
 UNSEEN = 21
 UNSEEN_TEXT = ("Docker cannot see the folder the game file is in. Move the "
                "file into your home folder (Downloads is fine), then press "
@@ -23,7 +24,12 @@ UNSEEN_TEXT = ("Docker cannot see the folder the game file is in. Move the "
 
 #: The screen of each maker's container: rigbox.sh's own table.  The password
 #: is there because Screen Sharing refuses a screen without one.
-VNC_PORTS = {"ap": 5903, "bof": 5904, "cgc": 5905, "dp": 5906, "pb": 5907}
+VNC_PORTS = {"ap": 5903, "bof": 5904, "cgc": 5905, "dp": 5906, "pb": 5907,
+             "pedretti": 5908, "p2k": 5909, "spike1": 5910}
+
+NOCUSE = 22
+NOCUSE_TEXT = ("This Mac's container program can't make the devices a Spike 1 "
+               "machine has. Docker Desktop and colima can.")
 
 NO_DOCKER = ("Docker not answering",
              "The game runs in a Linux container on this Mac.")
@@ -60,10 +66,10 @@ def box_cmd(rig_dir, script, *args, env=()):
             + [str(a) for a in args])
 
 
-def open_screen(log, name, maker, cmd):
+def open_screen(log, name, maker, cmd, shows="the game and its virtual playfield"):
     """Open the virtual playfield in the container (*cmd*: rig_cmd's
     ``playfield`` command, None when the game gave no switch table), then show
-    the container's screen in Screen Sharing.  *log* gets plain sentences
+    the container's screen in Screen Sharing.  *shows*: what is on it.  *log* gets plain sentences
     beginning with *name*."""
     if cmd:
         try:
@@ -76,15 +82,13 @@ def open_screen(log, name, maker, cmd):
         except Exception as exc:                           # noqa: BLE001
             log("%s: could not open the virtual playfield: %s" % (name, exc))
     else:
-        log("%s: the game is not running, so there is no virtual playfield "
-            "to open." % name)
+        log("%s: the game is not running, so there is no picture to open." % name)
         return False
     url = vnc_url(maker)
     try:
         subprocess.Popen(["open", url], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
-        log("%s: opening the game and its virtual playfield in Screen Sharing "
-            "(VNC password: pinball)." % name)
+        log("%s: opening %s in Screen Sharing (VNC password: pinball)." % (name, shows))
     except Exception as exc:                               # noqa: BLE001
         log("%s: open %s in Screen Sharing to see the game (%s)."
             % (name, url, exc))

@@ -2026,7 +2026,22 @@ def build_cfg(mode_dir, port, out_dir, watch=None):
             f.write("".join("lampid %d %s\n" % (n, name) for n, name in light_ids(shows, port)))
         f.write("".join(ln + "\n" for ln in sound_lines(mode_dir, port, modes, title)))   # PAD-2134
         f.write("".join(ln + "\n" for ln in stock_lines(mode_dir, port)))                 # PAD-2368
+        f.write("".join(ln + "\n" for ln in vote_lines(mode_dir, port, modes)))           # PAD-2580
     return p, modes
+
+
+def vote_lines(mode_dir, port, modes):
+    """PAD-2580: what tools/padvm/pb_chat.h needs for a chat's votes, with a live score feed in the folder: how many lamps
+    the game has, and its own modes (practice's ``prgame`` lines, when the menu has not written them)."""
+    feed = os.path.join(mode_dir, FEED_CFG)
+    if not os.path.isfile(feed):
+        return []
+    with open(feed, encoding="utf-8") as f:
+        if "live" not in f.read().split("\n"):
+            return []
+    ids = [int(v) for v in dict(port.get("lamp_ids") or {}).values()]
+    games = [] if practice_lines(modes, {}) else practice_lines([{"practice": "on"}], port)[1:]
+    return (["votelamps %d" % (max(ids) + 1)] if ids else []) + [ln for ln in games if ln.startswith("prgame ")]
 
 
 def stock_lines(mode_dir, port):

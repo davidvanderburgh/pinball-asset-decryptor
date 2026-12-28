@@ -189,6 +189,9 @@ typedef struct {
     volatile uint32_t cc_serial;                                  /* moves on each callout */
     volatile double cc_t0;
     char cc_words[1000];
+    /* PAD-2580, after the rest too: the chat's vote (pb_chat.h): two of its panel, the one to show, whether it is up */
+    char vote[2][512] __attribute__((aligned(8)));
+    volatile int32_t vote_at, vote_up;
 } pm_shared_t;
 
 typedef struct { int kind; uintptr_t ops; int was, claimed; } pm_gm_t;  /* kind 't' timed mode, 'm' multiball;
@@ -367,6 +370,7 @@ static struct {
 } PR = {.en = 1, .quit = PR_QUIT_DEFAULT};
 static void (*pr_flip_off)(void);
 static volatile uint8_t *pr_game_balls, *pr_extra_balls;
+static int pb_vote_lamps;                                         /* PAD-2580 */
 
 /* PAD-2367: the modes' own rows of the settings page (their setting lines, JJP's PAD-2019): cfg lines
    setrow <id>|<default>|<numeric>|<value,value...>|<label>|<help>, saved as "set.<id> = <place>" */
@@ -562,6 +566,7 @@ static void pbl_tick(void);
 static void pb_feed_arm(const char *dir);
 static int pbn_wanted(const char *dir);                           /* PAD-2467: the players' names (pb_names.h) */
 static void pbn_arm(const char *dir);
+static void pbc_arm(void);
 static int cap_row(const char *id);                                /* PAD-2489: pbcaptions.h */
 static int pbp_wanted(const char *dir), pbp_on;                   /* PAD-2466: a photo beside a high score (pb_photos.h) */
 static void pbp_find(const uint8_t *b, uint32_t n, uintptr_t bias), pbp_arm(void);
@@ -651,6 +656,7 @@ static void pm_init(void)
             AC.nl = nl < 0 ? 0 : nl > AC_LAMPS ? AC_LAMPS : nl;
             if (AC.spk_on) PM.files = 1;                          /* our mixer channel, for the words */
         }
+        else if (!strcmp(k, "votelamps")) pb_vote_lamps = atoi(v);     /* PAD-2580 */
         else if (!strcmp(k, "prgame") && PR.ng < PR_GAMES) {      /* PAD-2132: prgame t|m <hex> <NAME> */
             char kd[4] = ""; unsigned long x = 0; int o2 = 0;
             if (sscanf(v, "%3s %lx %n", kd, &x, &o2) >= 2 && (kd[0] == 't' || kd[0] == 'm') && x && o2) {
@@ -977,6 +983,7 @@ static void pm_init(void)
     own_arm(bias);                                                /* PAD-2368 */
     pbn_arm(d);
     pb_feed_arm(d);                                               /* PAD-2120: the score feed, when scorefeed.cfg asks */
+    pbc_arm();                                                    /* PAD-2580 */
     pbp_arm();                                                    /* PAD-2466 */
     pbl_load();                                                   /* PAD-2139: the light shows, when lights.show is here */
     say("modes: %d mode%s for this game (%s board)%s", PM.n, PM.n == 1 ? "" : "s", PM.fast ? "a FAST" : "PB's I/O",
@@ -997,6 +1004,7 @@ static long pm_player_score(int up)
 #include "pb_feed.h"                                              /* PAD-2120: the score feed */
 static void pbn_tick(void), pbn_draw(SDL_Renderer *r, int W, int H);   /* PAD-2467 */
 static void pbp_tick(int g);                                      /* PAD-2466 */
+static void pbc_tick(int g, int up, int bu), pbc_draw(SDL_Renderer *r, int W, int H);     /* PAD-2580 */
 #include "pb_lights.h"                                            /* PAD-2139: the light shows */
 
 static void pm_pay(long pts)
@@ -3268,6 +3276,7 @@ static void pm_tick(void)
     ac_tick(g, !ball_end ? 0 : now_end ? up : PM.last_up, now_end ? bu : PM.last_ball);   /* PAD-2138 */
     pb_feed_tick(g, t, bo, up, bu, pf);                            /* PAD-2120: the score feed */
     pbn_tick();                                                    /* PAD-2467 */
+    pbc_tick(g, up, bu);                                           /* PAD-2580 */
     pbp_tick(g);                                                  /* PAD-2466 */
     co_tick(g, up);                                                /* PAD-2137 */
     /* PAD-2133: the game over ends a ball only when it reached play: Queen puts up a ball past the last (ball 6 of a
@@ -3984,6 +3993,7 @@ static void pw_draw(SDL_Renderer *r, int W, int H)
 }
 
 #include "pb_names.h"                                             /* PAD-2467: the players' names */
+#include "pb_chat.h"                                              /* PAD-2580: the chat's vote */
 #include "pbcaptions.h"                                           /* PAD-2489: the callouts' words */
 #include "pb_photos.h"                                            /* PAD-2466: a photo beside a high score */
 
@@ -3993,7 +4003,7 @@ static int pm_drew;                                              /* PAD-2367: th
 static int pm_up(void)
 {
     return pm_drew || PM.sh->on || PM.sh->clip_on || PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on || PM.sh->board || PM.sh->nm_player
-        || PM.sh->gt_table || PM.sh->gt_ask || PM.sh->vend_mode || PM.sh->ch_a;
+        || PM.sh->gt_table || PM.sh->gt_ask || PM.sh->vend_mode || PM.sh->ch_a || pbc_up();
 }
 
 static void pm_draw(SDL_Renderer *r)
@@ -4013,7 +4023,7 @@ static void pm_draw(SDL_Renderer *r)
     if (pm_vid[PM_MAX].pipe && !PM.sh->clip_on) pm_video_stop(PM_MAX);
     int lines = PM.sh->clip_on;
     for (int k = 0; k < 8; k++) if (PM.sh->line[k].mode && PM.sh->line[k].s[0]) lines = 1;
-    if (PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on || PM.sh->nm_player) lines = 1;   /* PAD-2137: the co-op box */
+    if (PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on || PM.sh->nm_player || pbc_up()) lines = 1;   /* PAD-2137: the co-op box */
     int panel = PM.sh->on && PM.sh->panel != 3;
     if (panel && !PM.sh->panel && PM.sh->line[5].mode && PM.sh->line[5].s[0]) {   /* PAD-2495: an award is in the middle too: it goes first */
         int w = PM.sh->mode;
@@ -4107,6 +4117,7 @@ static void pm_draw(SDL_Renderer *r)
     }
     if (lines) pm_block_lines(r, W, H);
     pbn_draw(r, W, H);                                            /* PAD-2467 */
+    pbc_draw(r, W, H);                                            /* PAD-2580 */
     if (photo) pbp_draw(r, W, H, photo);                          /* PAD-2466 */
     if (PM.sh->cc_on) cap_draw(r, W, H);                           /* PAD-2489 */
     pt.SetDrawColor(r, c0, c1, c2, c3);

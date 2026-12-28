@@ -2628,10 +2628,11 @@ HELP_CONTENT = {
          "- Needs an image build, not a direct SD write."),
         # PAD-1063
         ("The game's own shows",
-         "Led Zeppelin and Rush have an expression light show of their own for each of their songs, two in fact: "
-         "the game plays the **Original** one, or the **Remix** with the operator's EXPRESSION LIGHTS MODE set to "
-         "REMIX SHOWS (ALL SHOWS picks either). They are listed under **The game's own**, below your shows.\n\n"
-         "- Press one to watch it on the cabinet with its song, Original or Remix, as the machine plays it.\n"
+         "Led Zeppelin, Rush, AC/DC Remastered and Fallout have expression light shows of their own for their "
+         "songs. They are listed under **The game's own**, below your shows. Fallout has one show for each of seven "
+         "songs. The other three have two for each song: the game plays the **Original** one, or the **Remix** with "
+         "the operator's EXPRESSION LIGHTS MODE set to REMIX SHOWS (ALL SHOWS picks either).\n\n"
+         "- Press one to watch it on the cabinet with its song, as the machine plays it.\n"
          "- **Make it a show of mine** makes a show of your own that starts as that one: a step of the game's show "
          "on each lane, for the same song. Change its song to put the game's show with a song you replaced, cut "
          "it with **Split at the playhead**, start a step later into the game's show (**Starts at**), or mix "

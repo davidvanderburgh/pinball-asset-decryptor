@@ -3345,6 +3345,10 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  *   songs <table> <rows> <pixels> <ids> <n>  PAD-2150: a 64-bit program's (AC/DC Remastered): rows of {u32 period,
  *                                            u32 frames, u64 ORIGINAL, u64 REMIX}, found through <n> entries of
  *                                            {u16 request, u16 0, s32 row} at <ids>; both moved by the load address
+ *   songreq <r>[,<r>...]                     PAD-2643: a 64-bit program's rows with no list of requests (Fallout):
+ *                                            the song request of each row of `songs`, in the rows' order; a row is
+ *                                            {u32 period, u32 frames, u64 0, u64 frames}, one set, and a frame of 144
+ *                                            pixels or more holds the outer strips too
  *   songspk <p,p,p,p> ...                    speaker n's colour: the average of those pixels (the game's own)
  *   blades game <ms> <request> <set> <from> <blend>   a step playing the game's show of that song request (set 0
  *                                            ORIGINAL, 1 REMIX) from <from> ms into it, from the game's memory
@@ -3389,6 +3393,10 @@ static int cab_side[N_CAB], cab_lane[N_CAB];         /* -1 left blade, 1 right, 
 #define CAB_SPK_PX   8
 static pm_addr cab_songs, cab_songs_ids;             /* PAD-2150: ids set = the 64-bit layout */
 static unsigned cab_songs_rows, cab_songs_px;
+#define CAB_REQ_MAX  64
+#define CAB_WIDE_PX  144                      /* PAD-2643: a frame of this many pixels holds the outer strips */
+static unsigned short cab_songs_req[CAB_REQ_MAX];    /* PAD-2643: each row's request (`songreq`) */
+static unsigned n_cab_songs_req;
 static unsigned short cab_spk[CAB_SPK_MAX][CAB_SPK_PX];
 static int cab_spk_n[CAB_SPK_MAX], n_cab_spk, cab_src[N_CAB];
 /* PAD-1516: recordings of a game's own cabinet lights (cab_rec.py: the emulator sampled them), each a file beside
@@ -3512,6 +3520,16 @@ static unsigned cab_game_colour(const struct cx_step *st, int k, unsigned t)
         per = *(const unsigned *)row;
         n = *(const unsigned *)(row + 4);
         frames = (unsigned long)*(const unsigned long long *)(row + (st->b ? 16 : 8));
+    } else if (n_cab_songs_req) {                    /* PAD-2643: the rows' requests by place, one set of shows */
+        for (r = 0; r < cab_songs_rows && r < n_cab_songs_req; r++)
+            if (cab_songs_req[r] == st->a) break;
+        if (r >= cab_songs_rows || r >= n_cab_songs_req) return 0;
+        row = (const unsigned char *)(unsigned long)(cab_songs + (pm_addr)game_base + r * 24u);
+        if (!maps_has((unsigned long)row, 24, MAP_R)) return 0;
+        per = *(const unsigned *)row;
+        n = *(const unsigned *)(row + 4);
+        frames = (unsigned long)*(const unsigned long long *)(row + 16);
+        if (!frames) return 0;
     } else {
         for (r = 0; r < cab_songs_rows; r++) {
             const unsigned char *x = (const unsigned char *)(unsigned long)(cab_songs + r * 20u);
@@ -3575,8 +3593,8 @@ static unsigned cab_blend(const struct cx_step *st, const struct cx_step *prev, 
 /* a cabinet light's place in the game's frames, by its name: "EXPRESSIVE LIGHTING [L |R ]n" pixel n - 1, "[LEFT
  * |RIGHT ]SPEAKER n" -2 - (n - 1), else -1. PAD-2150, a Spike 3 cabinet's: "CABINET L-IN UPPER n" (and LOWER, and
  * R-IN) pixel n - 1, "SPEAKER L n" -2 - (n - 1), "SPEAKER R n" -2 - (n_left + n - 1) (the left ring's count first);
- * the outer strips (CABINET L-OUT n) are in no frame */
-static int cab_src_of(const char *name, int n_left)
+ * the outer strips (CABINET L-OUT n) are in no frame, but for PAD-2643's *wide* one (Fallout): pixel n - 1 too */
+static int cab_src_of(const char *name, int n_left, int wide)
 {
     const char *s = name;
     int ok = 0;
@@ -3595,6 +3613,7 @@ static int cab_src_of(const char *name, int n_left)
         s += 14;
         n = (long)number(&s, &ok);
         if (!ok || *s) return -1;
+        if (wide) return n >= 1 && n <= CAB_WIDE_PX ? (int)n - 1 : -1;
         if (!right && n >= 97 && n <= 120) return (int)n - 97;
         if (right && n >= 121 && n <= 144) return 216 - (int)n;
         return -1;
@@ -3958,6 +3977,18 @@ static void cabs_arm(void)
             if (!ok1 || !ok2 || !ok3 || cab_songs_rows > 256 || cab_songs_px > 1024) cab_songs = 0;
             continue;
         }
+        if (str_starts(s, "songreq ")) {                /* PAD-2643 */
+            int ok = 1;
+            s += 8;
+            for (n_cab_songs_req = 0; n_cab_songs_req < CAB_REQ_MAX; n_cab_songs_req++) {
+                unsigned r = (unsigned)number(&s, &ok);
+                if (!ok) break;
+                cab_songs_req[n_cab_songs_req] = (unsigned short)r;
+                if (*s != ',') { n_cab_songs_req++; break; }
+                s++;
+            }
+            continue;
+        }
         if (str_starts(s, "songspk ")) {
             s += 8;
             for (n_cab_spk = 0; n_cab_spk < CAB_SPK_MAX && *s && *s != '\r' && *s != '#'; n_cab_spk++) {
@@ -4100,7 +4131,7 @@ static void cabs_arm(void)
         const struct lamp *x = &lamps[CAB0 + k];
         cab_lane[k] = x->y >= 0 && x->y < 140;          /* the backbox's speaker ring(s), above the blades */
         cab_side[k] = x->x < 0 ? 0 : x->x < 150 ? -1 : x->x > 150 ? 1 : 0;   /* a blade's or a speaker's side */
-        cab_src[k] = cab_src_of(x->name, (int)i);          /* PAD-1063 */
+        cab_src[k] = cab_src_of(x->name, (int)i, cab_songs_px >= CAB_WIDE_PX);     /* PAD-1063 */
     }
     if (!n_cabs) return;
     if (!n_cab) {
@@ -4123,7 +4154,7 @@ static void cabs_arm(void)
     }
     if (cab_songs)
         say("expression lights: the game's own shows: %u song(s) at 0x%lx%s, %u pixel(s) a frame, %d speaker group(s)",
-            cab_songs_rows, (unsigned long)cab_songs, cab_songs_ids ? " (64-bit rows)" : "", cab_songs_px, n_cab_spk);
+            cab_songs_rows, (unsigned long)cab_songs, cab_songs_ids || n_cab_songs_req ? " (64-bit rows)" : "", cab_songs_px, n_cab_spk);
 }
 
 

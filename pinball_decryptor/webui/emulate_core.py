@@ -1737,6 +1737,11 @@ def spike3_bot_cmd(slot):
     return _s3_argv("--bot", int(slot))
 
 
+def spike3_cabrec_cmd(slot, out, seconds, period, lights):
+    """Record the cabinet lights of the Spike 3 run on rig slot *slot* into *out* (cabrec.py, PAD-2643)."""
+    return _s3_argv("--cabrec", int(slot), out, seconds, period, lights)
+
+
 def spike3_load_cmd(slot, name):
     """Load save state *name* (a bare slot name: the run's own title's) into
     the Spike 3 run on rig slot *slot* (PAD-1147)."""

@@ -385,11 +385,11 @@ def _code_refs(prog, lo, hi):
     return out
 
 
-def _run_init64(prog, fn, table, n):
+def _run_init64(prog, fn, table, n, stores=None):
     """Run the constructor at *fn* (calls skipped, each returning 0, the relocations applied); the rows' (original,
-    remix) after, or None."""
+    remix) after, or None. *stores*: a list that takes every 2-byte store, (address, value) in order (PAD-2643)."""
     try:
-        from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE, UcError
+        from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UcError
         from unicorn.arm64_const import UC_ARM64_REG_SP, UC_ARM64_REG_LR, UC_ARM64_REG_PC, UC_ARM64_REG_X0
     except ImportError:
         return None
@@ -433,6 +433,9 @@ def _run_init64(prog, fn, table, n):
             uc.reg_write(UC_ARM64_REG_PC, addr + 4)
 
     mu.hook_add(UC_HOOK_CODE, on_code)
+    if stores is not None:
+        mu.hook_add(UC_HOOK_MEM_WRITE,
+                    lambda _uc, _acc, a, size, v, _u: stores.append((a, v & 0xFFFF)) if size == 2 else None)
     try:
         mu.emu_start(fn, stop)
     except UcError:
@@ -443,9 +446,15 @@ def _run_init64(prog, fn, table, n):
 
 def read_a64(raw):
     """A 64-bit program's song shows (*raw*: its bytes, or a :class:`.spike3_requests.Program`): :func:`read`'s
-    shape with ``"arch": "a64"`` and ``"ids"`` / ``"n_ids"`` (the request list), or None when it keeps none."""
+    shape with ``"arch": "a64"`` and ``"ids"`` / ``"n_ids"`` (AC/DC Remastered's request list) or ``"reqs"``
+    (Fallout's requests in row order, :func:`_read_rows_a64`), or None when it keeps none."""
     from .spike3_requests import Program
     prog = raw if isinstance(raw, Program) else Program(bytes(raw))
+    return _read_listed_a64(prog) or _read_rows_a64(prog)
+
+
+def _read_listed_a64(prog):
+    """AC/DC Remastered's layout: the rows found through the list of requests beside them."""
     table, rows = _find_table64(prog)
     if table is None:
         return None
@@ -480,6 +489,117 @@ def read_a64(raw):
                       "original": ptrs[r][0], "remix": ptrs[r][1]} for k, (req, r) in enumerate(pairs)]}
 
 
+# ---- PAD-2643: Fallout's ----
+#
+# Fallout keeps a show for each of seven songs, one set only (no Remix), in rows of 24 bytes ``{u32 period ms, u32
+# frames, u64 A, u64 B}`` (LE 0.82 and 0.83: 7 at 0x195aed8, 25 ms a frame) whose pointers the FILE carries, as
+# relocations. Its painter plays B when a row has it: a frame of 184 RGB pixels, cabinet light n being pixel n - 1 (the
+# outer strips 97..144 have pixels of their own) and pixels 144..183 the 40 speaker lights, in an order of their own
+# (_WIDE_SPK). A alone (LE 0.81's first
+# five rows) is a frame of the 144 cabinet pixels, each speaker pixel the average of two of them. The request each row
+# belongs to is in no list: a static constructor builds ``{u16 request, vector of rows}`` elements of 32 bytes from
+# immediates, one a row and in the rows' order, so it is run here and its stores are read.
+
+WIDE_PX = 184
+CAB_PX = 144
+REQ_STEP = 0x20
+#: the frame pixel of each speaker light, L 1..L 20 then R 1..R 20: a ring's outer twelve (1..12), then its inner
+#: eight (13..20), each run the other way round than the lights are numbered. Measured on the emulator (LE 0.83, the
+#: game's own painting; the song of request 0x67 lights every one apart).
+_WIDE_SPK = [144 + (9 - k) % 12 for k in range(12)] + [168 + (6 - k) % 8 for k in range(8)] + \
+            [156 + (9 - k) % 12 for k in range(12)] + [176 + (6 - k) % 8 for k in range(8)]
+#: the two cabinet pixels speaker pixel 144 + k averages in a frame of the cabinet's pixels alone (the painter's own sums)
+_NARROW_SPK = [(k, 47 - k) for k in range(20)] + [(95 + k, 48 - k) for k in range(20)]
+
+
+def _find_rows64(prog):
+    """``[(table va, [(period, frames, A, B)])]``: each run of three rows or more whose pointers are relocated and
+    whose frames lie in the file."""
+    def row(va):
+        o = prog.off(va)
+        if o is None or o + ROW64 > len(prog.raw):
+            return None
+        per, n = struct.unpack_from("<II", prog.raw, o)
+        a, b = prog.rel.get(va + 8, 0), prog.rel.get(va + 16, 0)
+        if not (10 <= per <= 100 and 100 <= n <= 300000 and (a or b)):
+            return None
+        for p, px in ((a, CAB_PX), (b, WIDE_PX)):
+            if p and (prog.off(p) is None or prog.off(p + n * px * 3 - 1) is None):
+                return None
+        return per, n, a, b
+
+    out, done = [], set()
+    for slot in sorted(prog.rel):
+        for va in (slot - 8, slot - 16):
+            if va in done:
+                continue
+            rows, at = [], va
+            while at not in done:
+                r = row(at)
+                if r is None:
+                    break
+                done.add(at)
+                rows.append(r)
+                at += ROW64
+            if len(rows) >= 3:
+                out.append((va, rows))
+    return out
+
+
+def _built_requests(prog, table, n):
+    """The song request of each of the *n* rows at *table*, off the constructor that builds the game's list of them:
+    its 2-byte stores, one every :data:`REQ_STEP` bytes; [] when they are not exactly one a row."""
+    ctors = sorted(set(_init_array(prog)))
+    fns = []
+    for ref in _code_refs(prog, table, table + n * ROW64):
+        fn = max((c for c in ctors if c <= ref), default=None)
+        if fn is not None and fn not in fns:
+            fns.append(fn)
+    for fn in fns:
+        stores = []
+        if _run_init64(prog, fn, table, n, stores) is None:
+            return []
+        put = {a: v for a, v in stores if v}
+        for a in sorted(put):
+            if a - REQ_STEP in put:
+                continue
+            got = []
+            while a in put:
+                got.append(put[a])
+                a += REQ_STEP
+            if len(got) == n and len(set(got)) == n:
+                return got
+    return []
+
+
+def _read_rows_a64(prog):
+    """Fallout's layout (above): :func:`read`'s shape with ``"reqs"``, the requests in row order; no Remix."""
+    for table, rows in _find_rows64(prog):
+        reqs = _built_requests(prog, table, len(rows))
+        if reqs:
+            return {"arch": "a64", "table": table, "reqs": reqs, "sets": ["original"], "pixels": WIDE_PX,
+                    "speakers": [[p] for p in _WIDE_SPK],
+                    "rows": [{"row": k, "request": req, "period": per, "frames": n, "original": b or a, "remix": 0,
+                              "narrow": not b} for k, (req, (per, n, a, b)) in enumerate(zip(reqs, rows))]}
+    return None
+
+
+def _widened(raw):
+    """Frames of the cabinet's pixels alone, with the speaker lights the painter works out put after them."""
+    out = bytearray()
+    for o in range(0, len(raw), CAB_PX * 3):
+        fr = raw[o:o + CAB_PX * 3]
+        out += fr
+        for i, j in _NARROW_SPK:
+            out += bytes((fr[3 * i + c] + fr[3 * j + c]) >> 1 for c in range(3))
+    return bytes(out)
+
+
+def sets_of(stock):
+    """The sets of shows the game has: Original and Remix, or Fallout's one."""
+    return list((stock or {}).get("sets") or SETS)
+
+
 def frames(elf, stock, row, which="original"):
     """The frames of *row*'s show in set *which*: bytes, ``frames * pixels * 3`` of them (R, G, B a pixel)."""
     from . import lampmap as _LM
@@ -488,7 +608,9 @@ def frames(elf, stock, row, which="original"):
     if stock.get("arch") == "a64":           # PAD-2150
         from .spike3_requests import Program
         prog = elf if isinstance(elf, Program) else Program(bytes(elf))
-        o = prog.off(r[which if which in SETS else "original"])
+        o = prog.off(r[which if which in sets_of(stock) else "original"])
+        if r.get("narrow"):                  # PAD-2643
+            return _widened(prog.raw[o:o + r["frames"] * CAB_PX * 3])
         return prog.raw[o:o + r["frames"] * stock["pixels"] * 3]
     if isinstance(elf, (bytes, bytearray, memoryview)):
         elf = _LM.Elf(elf)
@@ -594,8 +716,9 @@ def request_slots_a64(card, requests, log=None):
     return out
 
 
-def pixel_of(name):
-    """The frame pixel a cabinet light shows (blade n: n - 1), ``("speaker", n - 1)`` for a speaker light, or None."""
+def pixel_of(name, pixels=0):
+    """The frame pixel a cabinet light shows (blade n: n - 1), ``("speaker", n - 1)`` for a speaker light, or None.
+    *pixels*: a frame's (Fallout's 184 hold the outer strips too)."""
     from .lampmap import cabinet_role
     got = cabinet_role(name)
     if got is None:
@@ -606,7 +729,7 @@ def pixel_of(name):
         # PAD-2150: a Spike 3 cabinet's inner strips are the frame's pixels; its outer strips are in no frame, the
         # game copies inner pixels onto them (AC/DC Remastered's rig run: L-OUT 97..120 shows pixels 0..23, R-OUT
         # 121..144 pixels 95 down to 72), as the runtime's cab_src_of
-        if cabinet_strip(name) == "OUT":
+        if cabinet_strip(name) == "OUT" and pixels < CAB_PX:
             if side == "L" and 97 <= num <= 120:
                 return ("blade", num - 97)
             if side == "R" and 121 <= num <= 144:

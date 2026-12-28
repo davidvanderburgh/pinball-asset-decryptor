@@ -104,6 +104,8 @@ const laneLen = (steps) => (steps || []).reduce((a, s) => a + (Number(s.ms) || 0
 // PAD-2637: a song's id in the list: its slot, and which added file of it ("3|m2t3")
 const songId = (x) => !x || x.slot == null ? "" : x.ver ? `${x.slot}|${x.ver}` : String(x.slot);
 const songOf = (s, x) => (songId(x) && (s.songs || []).find((y) => songId(y) === songId(x))) || null;
+// PAD-2643: whether the game has two shows a song, Original and Remix (Fallout has one)
+const twoSets = (s) => ((s.stock_meta && s.stock_meta.sets) || ["original", "remix"]).length > 1;
 const stockName = (s, x) => {
   const g = x && songOf(s, { slot: x.slot });
   if (g) return g.name;
@@ -187,7 +189,7 @@ function Cabinet({ lights, show, t, meta, frames, recs, recFrames }) {
   const nLeft = lights.filter((l) => /^SPEAKER L /.test(l.name || "")).length;   // PAD-2150
   const game = (st, L, at, k) => (st.fx === CX_REC
     ? recColour(st, k, at, (recs || []).find((r) => r.name === st.rec), recFrames ? recFrames(st.rec) : null)
-    : gameColour(st, srcOf(L.name, nLeft), at, meta, frames(st.a, st.b ? "remix" : "original")));
+    : gameColour(st, srcOf(L.name, nLeft, meta ? meta.pixels : 0), at, meta, frames(st.a, st.b ? "remix" : "original")));
   const cols = showColours(lights, lanes, !!show.loop, Math.floor(t), game);
   const ring = lights.filter((l) => l.lane === 1);
   const blade = lights.filter((l) => l.lane === 0);
@@ -241,7 +243,7 @@ function Lane({ s, lane, steps, total, sel, onSel, onSeek, t }) {
       at += Number(st.ms) || 0;
       const g = st.fx === "game" || st.fx === "rec";
       const head = st.fx === "rec" ? `${i + 1}. the recording ${st.rec}`
-        : g ? `${i + 1}. the game's show: ${stockName(s, (s.stock || []).find((x) => x.req === st.req))} (${SET_WORD[st.set] || ""})`
+        : g ? `${i + 1}. the game's show: ${stockName(s, (s.stock || []).find((x) => x.req === st.req))}${twoSets(s) ? ` (${SET_WORD[st.set] || ""})` : ""}`
         : `${i + 1}. ${st.fx.replace(/_/g, " ")}`;
       return html`<button type="button" key=${i} class=${cx("xl-bar", g && "xl-bar-game", sel && sel.lane === lane && sel.i === i && "sel")}
         style=${{ left: `${left}%`, width: `${w}%`, background: g ? undefined : `linear-gradient(90deg, ${st.a}, ${st.b})` }}
@@ -349,9 +351,9 @@ function StepCard({ s, show, sel, edit }) {
         <${SearchSelect} value=${String(st.req)} width=${260} title=${TIP.gameSong} label="Song" ...${FIND_SONG}
           options=${stock.map((x) => ({ value: String(x.req), label: `${stockName(s, x)} (${secs(x.ms)})` }))}
           onChange=${(v) => setK("req", Number(v))} />
-        <span class="lbl" ...${tip(TIP.gameSet)}>Show</span>
+        ${twoSets(s) ? html`<span class="lbl" ...${tip(TIP.gameSet)}>Show</span>
         <${Select} sm value=${st.set || "original"} width=${140} title=${TIP.gameSet}
-          options=${[{ value: "original", label: "Original" }, { value: "remix", label: "Remix" }]} onChange=${(v) => setK("set", v)} />
+          options=${[{ value: "original", label: "Original" }, { value: "remix", label: "Remix" }]} onChange=${(v) => setK("set", v)} />` : null}
         <span class="lbl" ...${tip(TIP.gameFrom)}>Starts at</span>
         <span class="row xl-inl"><${NumBox} value=${st.from || 0} min=${0} max=${1200000} title=${TIP.gameFrom} onChange=${(v) => setK("from", v)} /><span class="small muted">ms into the game's show</span></span>` : null}
       ${st.fx === "rec" ? html`<span class="lbl" ...${tip(TIP.recName)}>Recording</span>
@@ -639,9 +641,9 @@ export default function LightsTab() {
       ${gameShow ? html`<${Card} title="The game's own show" cls="xl-edit">
         <div class="xl-grid">
           <span class="lbl">Song</span><span>${gameShow.name}${song ? "" : html` <span class="small muted">(not one of this project's songs)</span>`}</span>
-          <span class="lbl">Show</span>
+          ${twoSets(s) ? html`<span class="lbl">Show</span>
           <span class="row xl-inl">${["original", "remix"].map((k) => html`<${Button} key=${k} size="sm" kind=${stockPick.set === k ? "primary" : ""}
-            title=${TIP.stockSet[k]} onClick=${() => setStockPick({ req: stockPick.req, set: k })}>${SET_WORD[k]}<//>`)}</span>
+            title=${TIP.stockSet[k]} onClick=${() => setStockPick({ req: stockPick.req, set: k })}>${SET_WORD[k]}<//>`)}</span>` : null}
           <span class="lbl">Lasts</span><span>${secs(stockShow.ms)}</span>
           <span class="lbl"></span>
           <span class="row xl-inl"><${Button} size="sm" kind="primary" icon="plus" disabled=${shows.length >= s.max} title=${TIP.fromStock}

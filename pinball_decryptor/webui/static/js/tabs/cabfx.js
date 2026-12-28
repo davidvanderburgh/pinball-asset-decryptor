@@ -131,13 +131,15 @@ export function cxBlend(st, prev, side, u, k, t) {
 // speaker's group as -2 - (n - 1), -1 none
 // PAD-2150, a Spike 3 cabinet's (the runtime's cab_src_of): "CABINET L-IN UPPER n" (LOWER, R-IN) pixel n - 1,
 // "SPEAKER L n" speaker n, "SPEAKER R n" speaker nLeft + n (nLeft: the cabinet's SPEAKER L lights), the outer strips none
-export function srcOf(name, nLeft = 0) {
+// PAD-2643: a frame of 144 pixels or more (px: Fallout's 184) holds the outer strips too, light n being pixel n - 1
+export function srcOf(name, nLeft = 0, px = 0) {
   let m = /^EXPRESSI(?:VE|ON) LIGHTING (?:[LR] )?(\d+)$/.exec(name || "") || /^CABINET [LR]-IN (?:UPPER |LOWER )?(\d+)$/.exec(name || "");
   if (m) return Number(m[1]) >= 1 ? Number(m[1]) - 1 : -1;
   // PAD-2150: the outer strips copy inner pixels (the game's own show on AC/DC Remastered's rig run)
   m = /^CABINET ([LR])-OUT (\d+)$/.exec(name || "");
   if (m) {
     const n = Number(m[2]);
+    if (px >= 144) return n >= 1 && n <= 144 ? n - 1 : -1;
     if (m[1] === "L") return n >= 97 && n <= 120 ? n - 97 : -1;
     return n >= 121 && n <= 144 ? 216 - n : -1;
   }

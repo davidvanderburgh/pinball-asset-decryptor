@@ -10,7 +10,7 @@ down the left (new from a ready-made one or blank, duplicate, delete), a drawing
 PLAYING the show picked (its lights read off the card's game program, painted by the runtime's own arithmetic,
 static/js/tabs/cabfx.js) with the song it goes with playing under it, and on the right the show's song, its two lanes
 of steps on a timeline over the song's waveform, and the step picked. PAD-1063: under the project's shows, the game's
-own (Led Zeppelin's and Rush's, a show for each song, Original and Remix: :mod:`...plugins.stern.cab_stock`), played
+own (Led Zeppelin's, Rush's, AC/DC Remastered's and Fallout's, a show for each song: :mod:`...plugins.stern.cab_stock`), played
 here as the game plays them and made into a show of the project's in a press. Everything is the project's (``cab_shows`` in
 ``.staged_changes.json``, :mod:`...plugins.stern.cab_shows`); Write puts ``cabshow.cfg`` beside the mode runtime and
 the game plays each show whenever it plays its song. Not a part of the mode maker: a card carrying only these shows
@@ -46,7 +46,7 @@ PEAKS = 600
 #: the cached cabinet layout's version (2: the two speaker rings)
 LAYOUT_V = 2
 #: the cached game's own shows' version (PAD-1063)
-STOCK_V = 1
+STOCK_V = 3                                             # 3: Fallout's are read too (PAD-2643)
 
 
 #: PAD-2637: how long each file added to a song is, by its path, size and time (an MP3 takes a moment to ask)
@@ -528,6 +528,7 @@ class LightsTab(TabService):
             return
         self.set(stock_why="", stock=[dict(x) for x in stock["songs"]],
                  stock_meta={"pixels": stock["pixels"], "speakers": stock["speakers"],
+                             "sets": list(stock.get("sets") or ("original", "remix")),
                              "rows": {str(x["req"]): {"period": x["period"], "frames": x["frames"]}
                                       for x in stock["songs"]}})
         self._paint()
@@ -585,12 +586,13 @@ class LightsTab(TabService):
             return False
         seconds = max(5, min(CR.SECONDS_MAX, int(seconds or 60)))
         folder = self._project
+        s3 = getattr(emu, "_s3_slot", None)             # PAD-2643: the rig a Spike 3 run is on
         self.set(recording=True, rec_note="Recording the cabinet's lights for %d s..." % seconds)
 
         def work():
             note, made = "", None
             try:
-                made = self._record(folder, seconds)
+                made = self._record(folder, seconds, s3)
                 note = "Recorded \"%s\": %.0f s of %d light(s). Make a show of it to play it." % (
                     made["name"], made["seconds"], made["lights"])
             except CR.RecError as e:
@@ -603,7 +605,7 @@ class LightsTab(TabService):
         return True
 
     @staticmethod
-    def _record(folder, seconds):
+    def _record(folder, seconds, s3=None):
         import subprocess
         import tempfile
         from ...core import rigslot
@@ -617,17 +619,31 @@ class LightsTab(TabService):
         card = getattr(got, "image", "") if got is not None else ""
         if not card or not os.path.isfile(card):
             raise CR.RecError("the card this project was extracted from is not on this PC")
-        elf = LM.Elf(TR.game_program(card)[2], "the game program")
-        places = CS.layout(elf)
+        prof = CS.project_title(folder, probe=True)
+        # parity: dispatch, a Spike 3 program's lights are its port's, sampled on the Spike 3 rig (PAD-2643)
+        a64 = MP.card_arch(card) == "a64"
+        if a64:
+            port = MP.port_path(prof) if prof is not None else ""
+            places = CS.layout_from_port(MP.read_port(port)) if port and os.path.isfile(port) else []
+            chans = CR.channels_from_port(port, places) if places else []
+        else:
+            elf = LM.Elf(TR.game_program(card)[2], "the game program")
+            places = CS.layout(elf)
+            chans = CR.channels(elf) if places else []
         if not places:
             raise CR.RecError("this game has no cabinet lights of its own to record")
-        chans = CR.channels(elf)
-        prof = CS.project_title(folder, probe=True)
+        # parity: dispatch, a Spike 3 run is found by its rig slot
+        if a64 and not s3:
+            raise CR.RecError("the game in the emulator is not this project's: start its card with Run in emulator")
         fd, tmp = tempfile.mkstemp(prefix="pad_cabrec_", suffix=".bin")
         os.close(fd)
         try:
             env = ["PAD_SLOT=%d" % rigslot.slot()] if rigslot.slot() else []
-            cmd = EC.rig_cmd("cabrec.sh", EC._wsl_path(tmp), seconds, CR.PERIOD, CR.map_arg(chans), env=env)
+            # parity: dispatch, each era has its own rig
+            cmd = (EC.spike3_cabrec_cmd(s3, EC._wsl_path(tmp), seconds, CR.PERIOD, CR.map_arg(chans)) if a64 else
+                   EC.rig_cmd("cabrec.sh", EC._wsl_path(tmp), seconds, CR.PERIOD, CR.map_arg(chans), env=env))
+            if not cmd:
+                raise CR.RecError("this computer cannot run the Spike 3 emulator")
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=seconds + 120,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             last = ((r.stdout or "").strip().splitlines() or [""])[-1]
@@ -793,12 +809,13 @@ class LightsTab(TabService):
         got = next((x for x in self.get("stock") or [] if x["req"] == req), None)
         if not self._project or got is None or len(self._shows) >= self._max():
             return -1
-        which = "remix" if which == "remix" else "original"
+        sets = (self.get("stock_meta") or {}).get("sets") or ["original", "remix"]
+        which = "remix" if which == "remix" and "remix" in sets else "original"
         ms = max(CS.STEP_MS_MIN, min(CS.STEP_MS_MAX, int(got["ms"])))
         song = self._song_of("" if got.get("slot") is None else str(got["slot"]))
         own = (song["name"].split(" - ")[-1] if song else "idx%04d" % got["slot"] if got.get("slot") is not None
                else "Song %d" % req)
-        name = "%s (%s)" % (own, which)
+        name = "%s (%s)" % (own, which) if len(sets) > 1 else own      # PAD-2643: one set, nothing to tell apart
         s = CS.norm_show({"name": name[:CS.NAME_MAX], "slot": got.get("slot"), "loop": False,
                           "blades": [CS.game_step(req, ms, which)], "speakers": [CS.game_step(req, ms, which)]})
         names = {x["name"] for x in self._shows}
@@ -1185,6 +1202,8 @@ class LightsTab(TabService):
         if how != "new":
             show["name"] = base["name"]
         show = self._maker_norm(show) if mk else CS.norm_show(show)
+        if "remix" not in ((self.get("stock_meta") or {}).get("sets") or ["remix"]):
+            show = CW.one_set(show)
         if how == "new":
             names = {x["name"] for x in self._shows}
             root, n = show["name"], 2
@@ -1257,13 +1276,13 @@ def _card_key(card):
 
 
 #: the page's word for a game whose program keeps no shows of its own the app can read
-NO_STOCK = ("This game has no light shows of its own for these lights. Led Zeppelin, Rush and AC/DC Remastered "
-            "have them. To reuse what this game shows, run the card in the emulator and Record it.")
+NO_STOCK = ("This game has no light shows of its own for these lights. Led Zeppelin, Rush, AC/DC Remastered and "
+            "Fallout have them. To reuse what this game shows, run the card in the emulator and Record it.")
 
 
 def project_stock(project):
     """PAD-1063: ``(why, stock)``: the game's own shows of the card *project* was made from (:mod:`.cab_stock`):
-    ``{"pixels", "speakers", "songs": [{"req", "slot", "period", "frames", "ms", "files": {set: path}}]}``, every
+    ``{"pixels", "speakers", "sets", "songs": [{"req", "slot", "period", "frames", "ms", "files": {set: path}}]}``, every
     show's frames written beside the cache for the page's preview; ``(why, None)`` when it keeps none. Cached per
     card (reading it takes seconds: the song each request plays is off the card's sound tables)."""
     from ...plugins.stern import cab_stock as ST
@@ -1273,7 +1292,7 @@ def project_stock(project):
     card = getattr(got, "image", "") if got is not None else ""
     if not card or not os.path.isfile(card):
         return "", None
-    # PAD-2150: a Spike 3 program's are read too (cab_stock.read_a64: AC/DC Remastered keeps them), its songs placed
+    # PAD-2150: a Spike 3 program's are read too (cab_stock.read_a64: AC/DC Remastered and Fallout keep them), its songs placed
     # off the Spike 3 sound tables
     # parity: dispatch, a Spike 3 program has its own 64-bit reader
     a64 = MP.card_arch(card) == "a64"
@@ -1300,12 +1319,12 @@ def project_stock(project):
         for x in songs:
             x["slot"] = slots.get(x["req"])
             x["files"] = {}
-            for which in ST.SETS:
+            for which in ST.sets_of(found):
                 path = "%s-%d-%s.bin" % (base, x["req"], which)
                 with open(path, "wb") as f:
                     f.write(ST.frames(elf, found, row_of[x["req"]], which))
                 x["files"][which] = path
-        stock = {"pixels": found["pixels"], "speakers": found["speakers"], "songs": songs}
+        stock = {"pixels": found["pixels"], "speakers": found["speakers"], "sets": ST.sets_of(found), "songs": songs}
     try:
         with open(cache, "w", encoding="utf-8") as f:
             json.dump({"v": STOCK_V, "key": key, "stock": stock}, f)

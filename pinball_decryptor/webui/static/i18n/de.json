@@ -16756,5 +16756,8 @@
 "Uses the new build for this machine from now on and opens it on the Multi-boot tab.": "Verwendet ab jetzt die neue Version für diese Maschine und öffnet sie auf dem Tab „Multi-Boot“.",
 "Uses the new build for this machine from now on and sets the Write tab to it.": "Verwendet ab jetzt die neue Version für diese Maschine und stellt den Tab „Schreiben“ darauf ein.",
 "Nothing goes to the machine yet: you put it there the way you installed the last one.": "Es kommt noch nichts auf die Maschine: Sie spielen sie so auf wie die letzte.",
-"Chat can only vote on a card that has at least one of your custom modes.": "Der Chat kann nur abstimmen, wenn auf der Karte mindestens einer Ihrer eigenen Modi ist."
+"Chat can only vote on a card that has at least one of your custom modes.": "Der Chat kann nur abstimmen, wenn auf der Karte mindestens einer Ihrer eigenen Modi ist.",
+"Close the other PAD window": "Schließen Sie das andere PAD-Fenster",
+"PAD can't update while another PAD window is open.": "PAD kann nicht aktualisiert werden, solange ein anderes PAD-Fenster geöffnet ist.",
+"Save your work there and close it, then press Retry.": "Speichern Sie dort Ihre Arbeit, schließen Sie es und drücken Sie dann Wiederholen."
 }

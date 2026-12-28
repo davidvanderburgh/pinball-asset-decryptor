@@ -82,6 +82,7 @@ class _App:
     _launch_downloaded_installer = app_mod.App._launch_downloaded_installer
     _finish_appimage_update = app_mod.App._finish_appimage_update
     _close_for_update = app_mod.App._close_for_update
+    _other_windows_closed = app_mod.App._other_windows_closed
     _quit_key_server_for_update = app_mod.App._quit_key_server_for_update
 
     def _show_update_splash(self, version):

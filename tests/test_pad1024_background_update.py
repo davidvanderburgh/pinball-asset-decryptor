@@ -485,11 +485,15 @@ def test_swap_script_runs_alone_and_keeps_the_old_one_until_sure():
 
 
 def _swap_logs_done(logs, timeout=60):
-    end = time.time() + timeout
+    end, texts = time.time() + timeout, []
     done = ("swapped in", "swap not done", "already switching", "nothing to")
     while time.time() < end:
-        texts = [p.read_text(encoding="utf-8-sig") if p.exists() else ""
-                 for p in logs]
+        try:
+            texts = [p.read_text(encoding="utf-8-sig") if p.exists() else ""
+                     for p in logs]
+        except PermissionError:         # the helper is writing a line
+            time.sleep(0.05)
+            continue
         if all(any(d in t for d in done) for t in texts):
             return texts
         time.sleep(0.25)

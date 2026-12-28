@@ -8128,6 +8128,9 @@ class App:
 
     def _on_done(self, success, summary):
         self.window.end_card(success and not self._cancel_requested)
+        if not success and not self._cancel_requested:
+            # PAD-2611: before set_running(False) puts the steps back, and before any dialog waits for a click
+            self.window.fail_run(summary)
         if not success:
             try:
                 self._show_failed_prereqs(summary)
@@ -8170,7 +8173,6 @@ class App:
                     messagebox.showinfo("Card grown", summary)
                 else:
                     self.window.set_status("Grow failed")
-                    self.window.append_log(summary, "error")
                     messagebox.showerror("Grow the card", summary)
                 return
             if self._cancel_requested:
@@ -8184,7 +8186,6 @@ class App:
                 messagebox.showinfo("Sent to the machine", summary, milestone="Sent to the machine")
             else:
                 self.window.set_status("Send failed")
-                self.window.append_log(summary, "error")
                 pipe = self.pipeline
                 offer = getattr(pipe, "grow_offer", None)
                 if offer:
@@ -8222,7 +8223,6 @@ class App:
                             else "%s: done" % verb, summary)
                 else:
                     self.window.set_status("%s finished with problems" % verb)
-                    self.window.append_log(summary, "error")
                     messagebox.showwarning("%s finished with problems" % verb,
                                            summary)
             return
@@ -8278,7 +8278,6 @@ class App:
                 messagebox.showinfo("Card image saved", summary)
             else:
                 self.window.set_status("Failed")
-                self.window.append_log(summary, "error")
                 messagebox.showerror("Card Read Failed", summary)
             # Put the tab's own phase row back (this run swapped in its own).
             self.window._refresh_extract_phases()
@@ -8306,7 +8305,6 @@ class App:
                 self.window.append_log(summary, "success")
             else:
                 self.window.set_status("Failed")
-                self.window.append_log(summary, "error")
                 messagebox.showerror("Auto-name Failed", summary)
             return
 

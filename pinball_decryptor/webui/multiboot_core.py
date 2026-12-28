@@ -8391,14 +8391,18 @@ class MultibootPanel:
 
     #: PAD-2301: says a finished build in dots (MainWindow.milestone); a panel built on its own says nothing
     _milestone_fn = staticmethod(lambda text: None)
+    #: PAD-2611: a run of this tab's failed (window.py multiboot_failed); None: only its steps go back
+    _fail_fn = None
 
     def __init__(self, parent, log=None, theme_fn=None, badge_fn=None,
                  resize_fn=None, flash_fn=None, emulate_fn=None,
                  phase_fn=None, status_fn=None, platform="stern",
-                 milestone_fn=None):
+                 milestone_fn=None, fail_fn=None):
         self._parent = parent
         if milestone_fn is not None:
             self._milestone_fn = milestone_fn
+        if fail_fn is not None:
+            self._fail_fn = fail_fn
         #: WHICH PLATFORM the tab builds for (item 118): Stern's SD card or a
         #: JJP install ISO.  The app switches it with the manufacturer
         #: (:meth:`set_platform`); a panel built on its own is a Stern one.
@@ -15884,8 +15888,8 @@ class MultibootPanel:
             if rc == 0:
                 self._phase_fn(-1, status="Ready")
             else:
-                self._phase_fn(None,
-                               status="%s failed" % (failed or "the run"))
+                (self._fail_fn or (lambda status: self._phase_fn(None, status=status)))(
+                    "%s failed" % (failed or "the run"))
         except Exception:                               # noqa: BLE001
             pass
 

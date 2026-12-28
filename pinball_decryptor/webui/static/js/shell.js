@@ -9,7 +9,7 @@ import { call, onCallError } from "./core/rpc.js";
 import { DialogHost, openDialog } from "./core/dialogs.js";
 import { askAgent } from "./core/ask_agent.js";
 import { dismissPageBoot } from "./core/pageboot.js";
-import { dur, enterPage, keepLeaving, EASE_OUT } from "./core/motion.js";
+import { dur, enterPage, keepLeaving, still, EASE_OUT } from "./core/motion.js";
 import { applyTheme } from "./core/theme.js";
 import { places, glide } from "./core/listmove.js";
 import { MoveList } from "./core/movelist.js";
@@ -806,14 +806,37 @@ function Elapsed({ started }) {
   return html`<span class="mono muted">${fmtClock(Date.now() / 1000 - started)}</span>`;
 }
 
+// PAD-2611: the run that failed last, for the parts that show it red: {n, at, phases, index, pct, line} (window.py
+// fail_run).  Python drops it when the next run starts or something else takes the footer.
+function failureOf({ footer, running, mfr }) {
+  const bad = footer && footer.failed;
+  return bad && !running && bad.mfr === ((mfr && mfr.key) || "") ? bad : null;
+}
+
+// one short shake, once per failure and only as it happens: not again for a tab change or a page opened later
+let shaken = 0;
+function shake(el, bad) {
+  if (!el || bad.n === shaken || Date.now() / 1000 - bad.at > 5) return;
+  shaken = bad.n;
+  if (still()) return;
+  // the run's error dialog comes with it and would dim the page over the shake: it fades in just after (app.css .shaking)
+  const root = document.documentElement.classList;
+  root.add("shaking");
+  setTimeout(() => root.remove("shaking"), 1000);
+  el.animate([0, -5, 5, -4, 4, -2, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 360, easing: "ease-in-out" });
+}
+
 // PAD-2283: a running job writes the footer many times a second, so the parts that show it ask for the shell's state
 // themselves.  Handed the Shell's own object, their reads counted as the Shell's and each message redrew the whole page.
 function StatusBar() {
   const shell = useNs("shell");
   const f = shell.footer || {};
   const running = shell.running;
-  const phases = f.phases || [];
-  const idx = f.index ?? -1;
+  const bad = failureOf(shell);
+  const phases = (bad || f).phases || [];
+  const idx = bad ? bad.index : f.index ?? -1;
+  const badChip = useRef(null);
+  useLayoutEffect(() => { if (bad) shake(badChip.current, bad); }, [bad && bad.n]);
   // PAD-2301: a finished Extract (or Multi-boot card) says so in dots until someone has seen it, then the status is back
   const [mile, setMile] = useState(null);
   useEvent("milestone", (e) => setMile({ text: e.text, at: Date.now() }), []);
@@ -831,7 +854,8 @@ function StatusBar() {
     : html`<${Chip} kind="ok" dot>Ready<//>`;
   return html`<div class="statusbar" role="status">
     ${chip}
-    ${phases.length ? html`<div class="phases">${phases.map((p, i) => html`<span class=${cx("phase", i < idx && "done", i === idx && "now", idx >= phases.length && "done")}>${p}</span>`)}</div>` : null}
+    ${phases.length ? html`<div class="phases">${phases.map((p, i) => html`<span ref=${bad && i === idx ? badChip : null}
+      class=${cx("phase", i < idx && "done", i === idx && (bad ? "bad" : "now"), idx >= phases.length && "done")}>${p}</span>`)}</div>` : null}
     ${mile && !running ? html`<${DmdReveal} key=${mile.at} text=${mile.text} cls="dmd-bar" onDone=${() => setMile(null)} />` : null}
     <span class=${cx("status", mile && !running && "under-dmd")} title=${f.status}>${f.status}</span>
     ${running && !ownCancel ? html`<${Button} kind="danger" size="sm" disabled=${shell.cancelling}
@@ -875,22 +899,24 @@ function ProgressStrip() {
   const f = shell.footer || {};
   const running = !!shell.running;
   useTick(running);
-  const busy = !!f.busy;
+  const bad = failureOf(shell);                  // the bar stays where it stopped; no number when it had none
+  const busy = !!f.busy && !bad;
   const planned = f.step_no != null && f.step_of != null;
   // without a plan: the old per-step bar and its estimate (each step runs its bar from 0 again)
   const stepEta = useEta(busy ? null : planned ? f.step_pct : f.pct,
     planned ? "step:" + f.step_no : (f.mode || "") + ":" + (f.index ?? -1), running);
   const runEta = useEta(busy || !planned ? null : f.pct, "run:" + (f.started || 0), running);
   // the bar's width takes tenths (it moves while a long step creeps); the number stays whole, never rounded up to 100
-  const pct = f.pct == null ? null : Math.max(0, Math.min(100, f.pct));
+  const at = bad ? bad.pct : f.pct;
+  const pct = at == null ? null : Math.max(0, Math.min(100, at));
   const whole = pct == null ? null : Math.floor(pct);
   return html`<div class=${cx("lprog", planned && running && "planned")}>
     <div class="lprog-row" role="progressbar" aria-valuemin="0" aria-valuemax="100"
         aria-valuenow=${busy || pct == null ? undefined : whole} aria-label="Progress">
-      <div class=${cx("pbar", busy && "busy", running && !busy && "live")}>
+      <div class=${cx("pbar", busy && "busy", running && !busy && "live", bad && "bad")}>
         <i style=${busy ? "" : `width:${pct || 0}%`}></i>
       </div>
-      <span class="pct mono">${busy ? (running || f.task ? "working…" : "") : pct != null && (running || pct > 0) ? whole + "%" : ""}</span>
+      <span class=${cx("pct mono", bad && "bad")}>${busy ? (running || f.task ? "working…" : "") : pct != null && (running || bad || pct > 0) ? whole + "%" : ""}</span>
       ${planned && running && runEta != null
         ? html`<span class="eta mono" title="About this long left in the whole run, from its pace so far">ETA ${fmtClock(runEta)}</span>`
         : !planned && stepEta != null ? html`<span class="eta mono" title="About this long left in this step, from its pace so far">ETA ${fmtClock(stepEta)}</span>` : null}
@@ -990,13 +1016,14 @@ function openLogLink(url) { call("shellx.open_link", url); }
 // its lines changed, so a new line costs one small diff, not 4 000.
 class LogRows extends Component {
   shouldComponentUpdate(next) {
+    if (this.props.mark !== next.mark) return true;
     const a = this.props.lines, b = next.lines;
     if (a.length !== b.length) return true;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return true;
     return false;
   }
-  render({ lines }) {
-    return lines.map((l) => html`<div key=${l.id} data-id=${l.id} class=${cx("line", l.level, l.history && "history")}>
+  render({ lines, mark }) {
+    return lines.map((l) => html`<div key=${l.id} data-id=${l.id} class=${cx("line", l.level, l.history && "history", l.id === mark && "failed")}>
       <span class="t">${l.ts}</span>${l.url ? html`<a role="link" tabindex="0" title=${l.url} onClick=${() => openLogLink(l.url)}
         onKeyDown=${(e) => { if (e.key === "Enter") openLogLink(l.url); }}>${l.text}</a>` : l.text}</div>`);
   }
@@ -1025,6 +1052,10 @@ function LogDrawer({ open, height, setHeight }) {
   const user = useRef({ at: 0, drag: false });   // when the USER last moved the view
   const trim = useRef({ mfr: mfrKey, from: 0 });  // the first line id the pane shows
   const [showJump, setShowJump] = useState(false);
+  // PAD-2611: a failed run parks the pane at the line that says why, until the user moves it or the next run starts
+  const bad = failureOf(shellNs);
+  const mark = bad ? bad.line : null;
+  const parked = useRef({ n: 0, mine: false });
 
   if (trim.current.mfr !== mfrKey) trim.current = { mfr: mfrKey, from: 0 };
   let start = trim.current.from ? firstAtLeast(lines, trim.current.from) : 0;
@@ -1059,6 +1090,19 @@ function LogDrawer({ open, height, setHeight }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    if (shellNs.running && parked.current.mine) {
+      parked.current.mine = false;
+      follow.current = true;
+      setShowJump(false);
+    }
+    if (bad && parked.current.n !== bad.n) {
+      const row = el.querySelector('[data-id="' + mark + '"]');
+      if (row) {                                  // the line can come a moment after the footer's message
+        parked.current = { n: bad.n, mine: true };
+        follow.current = false;
+        anchor.current = { id: String(mark), off: Math.max(8, (el.clientHeight - row.offsetHeight) / 2) };
+      }
+    }
     if (follow.current) { el.scrollTop = el.scrollHeight; return; }
     const a = anchor.current;
     const row = a && el.querySelector('[data-id="' + a.id + '"]');
@@ -1066,6 +1110,7 @@ function LogDrawer({ open, height, setHeight }) {
       const want = row.offsetTop - a.off;
       if (Math.abs(el.scrollTop - want) > 1) el.scrollTop = want;
     }
+    if (parked.current.mine) setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight >= 8);
   });
   // a resize (the grip, the window) keeps a following pane at the end
   useEffect(() => {
@@ -1095,11 +1140,13 @@ function LogDrawer({ open, height, setHeight }) {
     if (!u.drag && performance.now() - u.at > 600) return;   // not the user: a trim, a line, a resize
     const el = ref.current;
     const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+    parked.current.mine = false;
     follow.current = atEnd;
     setShowJump(!atEnd);
   };
   const jump = () => {
     follow.current = true;
+    parked.current.mine = false;
     const el = ref.current;
     if (el) el.scrollTop = el.scrollHeight;
     setShowJump(false);
@@ -1131,7 +1178,7 @@ function LogDrawer({ open, height, setHeight }) {
       onMouseDown=${() => { user.current.drag = true; touched(); }} onTouchStart=${() => { user.current.drag = true; }}>
       ${seed ? html`<div class="sx-seed">${seed.lines.map((t, i) => html`<div key=${"h" + i} class="line history">${t}</div>`)}</div>
         <div class="line sx-cut">${seed.cut}</div>` : null}
-      ${chunks.map((c) => html`<${LogRows} key=${"c" + c.b} lines=${c.lines} />`)}
+      ${chunks.map((c) => html`<${LogRows} key=${"c" + c.b} lines=${c.lines} mark=${mark != null && Math.floor(mark / LOG_CHUNK) === c.b ? mark : null} />`)}
     </div>
     ${showJump ? html`<${Button} size="sm" cls="jump" onClick=${jump}>↓ Jump to latest<//>` : null}
   </div>`;

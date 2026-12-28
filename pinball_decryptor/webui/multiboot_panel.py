@@ -766,7 +766,7 @@ class WebMultibootPanel(_Base):
             flash_fn=svc.flash_card, emulate_fn=svc.run_card,
             phase_fn=win.set_multiboot_phase,
             status_fn=win.set_status, platform=platform,
-            milestone_fn=win.milestone)
+            milestone_fn=win.milestone, fail_fn=win.multiboot_failed)
         # the widgets whose presence switches a Tk code path on
         self._table = _WebTable(self)
         self._check_lbls = {k: _Null() for k, _l in mt.STATUS_CHECKS}

@@ -207,6 +207,12 @@ html.dragging-log, html.dragging-log * { cursor: ns-resize !important; user-sele
 .phase { font-family: var(--cond); font-size: 12.5px; font-weight: 500; padding: 2px 10px; border-radius: 12px; border: 1px solid var(--line-2); color: var(--ink-3); background: transparent; white-space: nowrap; }
 .phase.done { color: var(--ok); border-color: var(--ok); background: var(--ok-soft); }
 .phase.now { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+/* PAD-2611: the step a run failed in, its bar stopped where it was, and the log line that says why (shell.js failureOf) */
+.phase.bad { color: var(--err); border-color: var(--err); background: var(--err-soft); }
+.pbar.bad { box-shadow: inset 0 0 0 1px var(--err); }
+.pbar.bad i { background: var(--err); }
+.lprog .pct.bad { color: var(--err); }
+.logdrawer .line.failed { margin: 0 -16px; padding: 0 16px; background: var(--err-soft); box-shadow: inset 3px 0 0 var(--err); }
 
 /* --------------------------------------------------------------- controls */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--ink); font: inherit; font-family: var(--cond); font-weight: 500; font-size: 14.5px; cursor: pointer; text-decoration: none; white-space: nowrap; user-select: none; }
@@ -525,6 +531,7 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
 /* a window that floats over the page (motion.js FLOATS): it stands by left/top or by translate, so the pop's transform is free */
 .sx-float, .x-float, .vid-qwin, .org-win, .toolwin { animation: pop-in var(--dur-slow) var(--ease-out); }
 /* one dialog giving way to the next keeps the backdrop; the disclaimer is the first thing there is to see */
+html.shaking .scrim, html.shaking .scrim > .modal { animation-delay: .36s; animation-fill-mode: backwards; }   /* PAD-2611 */
 [data-swap], .scrim.sx-gate, .scrim.sx-gate > * { animation: none; }
 /* a picture that grows out of its thumbnail (core/morph.js) doesn't pop in too */
 .plg-big[data-morph] > figure { animation: none; }

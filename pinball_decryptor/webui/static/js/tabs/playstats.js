@@ -5,7 +5,8 @@ import { html, useState, useEffect, useRef, PageHead, Empty, Note, Field, Card, 
 import { useNs } from "../core/store.js";
 import { MoveList } from "../core/movelist.js";
 import { Roll } from "../core/roll.js";
-import { heightAt, useArrive, useBars, useFirst, useMorph } from "../core/chartmotion.js";
+import { useArrive, useBars, useFirst } from "../core/chartmotion.js";
+import { Trend } from "../core/trend.js";
 import { TabSkeleton } from "../core/skeleton.js";
 import { GameTimeline } from "./game_timeline.js";
 import { YearBanner, YearRecap } from "./playstats_year.js";
@@ -70,83 +71,7 @@ function Shots({ p }) {
   <//>`;
 }
 
-function useWidth(ref) {
-  const [w, setW] = useState(600);
-  useEffect(() => {
-    if (!ref.current) return undefined;
-    const o = new ResizeObserver((e) => setW(Math.max(240, Math.round(e[0].contentRect.width))));
-    o.observe(ref.current);
-    return () => o.disconnect();
-  }, []);
-  return w;
-}
-
-const TIME_STEPS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];     // seconds, as a clock is read
-
-function ticks(most, time) {
-  const raw = most / 4, p = 10 ** Math.floor(Math.log10(raw || 1));
-  const step = (time && TIME_STEPS.find((s) => s >= raw)) || [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw) || raw;
-  const out = [];
-  for (let v = 0; v <= most * 1.0001 + step * 0.999; v += step) out.push(v);
-  return out;
-}
-
-// One line per series over the games, oldest on the left. `rows`: the games; a series' `get` gives its value or null.
-function Trend({ title, rows, series, say, axis, time }) {
-  const box = useRef(null);
-  const w = useWidth(box);
-  const [at, setAt] = useState(-1);
-  const H = 190, L = 48, R = 12, T = 10, B = 26;
-  const used = series.filter((s) => rows.some((r) => s.get(r) != null));
-  const most = Math.max(1, ...used.flatMap((s) => rows.map((r) => s.get(r) || 0)));
-  const ys = ticks(most, time), top = ys[ys.length - 1];
-  const over = (i) => (rows.length < 2 ? .5 : i / (rows.length - 1));                       // 0 at the left, 1 at the right
-  const px = (f) => L + (w - L - R) * f, py = (f) => T + (H - T - B) * (1 - f);
-  const x = (i) => px(over(i)), y = (v) => py(v / top);
-  const seen = useArrive(box), first = useFirst();
-  const drawn = useMorph(Object.fromEntries(used.map((s) => [s.cls,
-    rows.map((g, i) => [over(i), s.get(g)]).filter((q) => q[1] != null).map(([f, v]) => [f, v / top])])), "--dur-slow", 2);
-  const near = (e) => {
-    const left = e.clientX - box.current.getBoundingClientRect().left;
-    return Math.min(rows.length - 1, Math.max(0, Math.round((left - L) / Math.max(1, w - L - R) * (rows.length - 1))));
-  };
-  const open = (i) => rows[i] && call("playstats.open_game", rows[i].file);
-  const key = (e) => {
-    if (e.key === "Enter" && at >= 0) open(at);
-    else if (e.key === "ArrowLeft") setAt(Math.max(0, (at < 0 ? rows.length : at) - 1));
-    else if (e.key === "ArrowRight") setAt(Math.min(rows.length - 1, at + 1));
-    else return;
-    e.preventDefault();
-  };
-  const r = rows[at];
-  return html`<div class="ps-trend">
-    <div class="ps-trend-hd"><h4>${title}</h4>
-      ${used.length > 1 ? html`<div class="ps-legend">${used.map((s) => html`<span><i class=${s.cls}></i>${s.name}</span>`)}</div>` : null}</div>
-    <div class=${cx("ps-plot", !seen && "ps-wait")} ref=${box} tabindex="0" role="img" aria-label=${title}
-      onPointerMove=${(e) => setAt(near(e))} onPointerLeave=${() => setAt(-1)} onBlur=${() => setAt(-1)}
-      onKeyDown=${key} onClick=${(e) => open(near(e))}>
-      <svg width=${w} height=${H} viewBox=${`0 0 ${w} ${H}`}>
-        ${ys.map((v) => html`<line class=${v ? "ps-grid" : "ps-base"} x1=${L} x2=${w - R} y1=${y(v)} y2=${y(v)} />
-          <text class="ps-tick" x=${L - 6} y=${y(v) + 4} text-anchor="end">${axis(v)}</text>`)}
-        ${rows.length ? html`<text class="ps-tick" x=${L} y=${H - 6}>${rows[0].when.slice(0, 10)}</text>` : null}
-        ${rows.length > 1 ? html`<text class="ps-tick" x=${w - R} y=${H - 6} text-anchor="end">${rows[rows.length - 1].when.slice(0, 10)}</text>` : null}
-        ${r ? html`<line class="ps-cross" x1=${x(at)} x2=${x(at)} y1=${T} y2=${H - B} />` : null}
-        ${used.map((s) => {
-          const line = drawn[s.cls], pts = rows.map((_, i) => i).filter((i) => s.get(rows[i]) != null), few = pts.length <= 40;
-          return html`<g key=${s.cls} class=${s.cls}>
-            <polyline class="ps-line" pathLength="1" points=${line.map(([f, v]) => `${px(f)},${py(v)}`).join(" ")} />
-            ${pts.filter((i) => few || i === at).map((i) => html`<circle key=${i} class=${few ? "ps-pt ps-in" : "ps-pt"}
-              style=${few ? `--at:${first(s.cls + i, over(i).toFixed(3))}` : null}
-              cx=${x(i)} cy=${py(heightAt(line, over(i)))} r=${i === at ? 5.5 : 4} />`)}</g>`;
-        })}
-      </svg>
-      ${r ? html`<div class=${cx("ps-say", x(at) > w / 2 && "left")} style=${`left:${x(at)}px`}>
-        <span>${r.when}</span>
-        ${used.filter((s) => s.get(r) != null).map((s) => html`<div><i class=${s.cls}></i><b>${say(s.get(r))}</b> ${used.length > 1 ? s.name : ""}</div>`)}
-      </div>` : null}
-    </div></div>`;
-}
-
+const openGame = (g) => call("playstats.open_game", g.file);
 const LENGTH = [{ cls: "ps-c1", name: "Game", get: (g) => g.seconds }];
 const BALL = [{ cls: "ps-c1", name: "Ball", get: (g) => g.ball_s }];
 const SEATS = [1, 2, 3, 4].map((n) => ({ cls: `ps-c${n}`, name: `Player ${n}`,
@@ -169,10 +94,10 @@ function Trends({ p }) {
   return html`<${Card} cls="ps-card" title="Game by game">
     ${rows.length ? html`
       <p class="small muted">Oldest game on the left. Click a game to see it switch by switch.</p>
-      <${Trend} title="Score" rows=${rows} series=${scoreLines(p)} say=${num} axis=${short} />
+      <${Trend} title="Score" rows=${rows} series=${scoreLines(p)} say=${num} axis=${short} onOpen=${openGame} />
       ${!p.player && p.players.length > 4 ? html`<p class="small muted">Shows the four players with the most games.</p>` : null}
-      <${Trend} title="Game length (minutes)" rows=${rows} series=${LENGTH} say=${long} axis=${mins} time />
-      <${Trend} title="Average ball (minutes)" rows=${rows} series=${BALL} say=${long} axis=${mins} time />`
+      <${Trend} title="Game length (minutes)" rows=${rows} series=${LENGTH} say=${long} axis=${mins} time onOpen=${openGame} />
+      <${Trend} title="Average ball (minutes)" rows=${rows} series=${BALL} say=${long} axis=${mins} time onOpen=${openGame} />`
       : html`<p class="muted">No game was played to its end yet.</p>`}
   <//>`;
 }

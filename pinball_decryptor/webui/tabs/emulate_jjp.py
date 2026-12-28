@@ -194,10 +194,11 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         ok = jjp.rig_available()
         self.set(intro=INTRO, iso_tip=ISO_TIP, model_tip=MODEL_TIP, fix_tip=FIX_TIP,
                  restart_tip=RESTART_TIP, volume_tip=VOLUME_TIP, platform=sys.platform, rig_ok=ok,
-                 go_label="Start", go_enabled=ok, busy=False, go_busy=False,
-                 fix_label="Fix stuck state", fix_enabled=True,
+                 go_label="Start", go_enabled=jjp.can_run(), busy=False, go_busy=False,
+                 fix_label="Fix stuck state", fix_enabled=jjp.platform_ok(),
                  fix_busy=False,
-                 state_label="Checking…", state_hint="", tone="",
+                 state_label="Checking…" if jjp.platform_ok() else jjp.NOT_HERE_STATE,
+                 state_hint="" if jjp.platform_ok() else jjp.NOT_HERE, tone="",
                  cells=[{"label": lbl, "key": k, "value": "—"}
                         for lbl, k in CELLS],
                  note=("The JJP emulator rig is missing from tools/jjp_emu — "
@@ -210,7 +211,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     # hooks
     # ------------------------------------------------------------------
     def _rig_ready(self):
-        return jjp.rig_available()
+        return jjp.can_run()
 
     def on_manufacturer(self, mfr):
         self._pad_sync()
@@ -552,6 +553,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
             return False
         if self._last_up:
             self._stop_async()
+        elif not jjp.platform_ok():
+            self.log("JJP: " + jjp.NOT_HERE)
+            return False
         else:
             self._start_async()
         return True
@@ -630,6 +634,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         stopped first, so a changed mode is tried at once."""
         path = (path or "").strip()
         if not path:
+            return False
+        if not jjp.platform_ok():
+            self._log("JJP: %s" % jjp.NOT_HERE)
             return False
         if self._busy:
             self._log("JJP: a start or stop is already running - wait for it, "
@@ -841,7 +848,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         def done():
             self._busy = False
             self._go_busy = False
-            self._set_go(enabled=jjp.rig_available())
+            self._set_go(enabled=jjp.can_run())
             self._poll_now()
         self._post(done)
 
@@ -1234,7 +1241,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     def _fix_state(self):
         if self._busy:
             return False
-        if sys.platform != "win32":
+        if not jjp.platform_ok():
             compat.messagebox.showinfo(
                 "Fix stuck state",
                 "This recovery restarts WSL and only applies on Windows.")
@@ -1282,7 +1289,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
 
     def _reset_done(self):
         self._busy = False
-        self._set_go(enabled=jjp.rig_available())
+        self._set_go(enabled=jjp.can_run())
         self.set(fix_label="Fix stuck state", fix_enabled=True, fix_busy=False)
         # the first status call boots WSL back up and confirms the clean
         # state, which is the feedback that the reset worked
@@ -1426,7 +1433,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                   game=(info.get("game") or "") if self._last_up else "")
         if not self._busy:
             kw["go_label"] = "Stop" if self._last_up else "Start"
-            kw["go_enabled"] = jjp.rig_available()
+            kw["go_enabled"] = jjp.can_run()
             self._footer_from_info()
         kw["busy"] = self._busy
         kw["go_busy"] = self._go_busy
@@ -1443,7 +1450,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         nested X server orphaned behind a control surface that is gone."""
         self._stopped = True
         self._cancel_poll()
-        if rig_off() or not jjp.rig_available() or sys.platform != "win32":
+        if rig_off() or not jjp.can_run():
             return
         # only the run this app started (PAD-253): quitting must not end a
         # session's run it merely saw on the rig

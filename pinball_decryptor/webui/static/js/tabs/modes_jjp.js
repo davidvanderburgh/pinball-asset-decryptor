@@ -23,7 +23,7 @@ import { NewScript, useModeProgram, keepFolds, useEd, Palette, Workspace, Variab
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
 import { CEditor, CodeView, EXT_LANG } from "./modes_script.js";
 import { LightShowsView } from "./modes_lightshows.js";
-import { PlayfieldView } from "./modes_playfield.js";
+import { PickShots, PlayfieldView } from "./modes_playfield.js";
 import { RuleCardsView, StoryView, ShotTableView, TimelineView, NodeGraphView } from "./modes_rules.js";
 import { ScriptView } from "./modes_script.js";
 import { usedShots, formOf } from "./modes_views.js";
@@ -109,7 +109,8 @@ const modeList = (v, names) => {
   if (s.includes(",") || (names || []).includes(s)) return s.split(",").map((x) => x.trim()).filter(Boolean);
   return words(s);
 };
-function NamePick({ k, value, names, multi, comma, sound, have, title, inherit, onSet }) {
+// field: the names are shots with places on the playfield, so they can be picked there too (PAD-2593)
+function NamePick({ k, value, names, multi, comma, sound, have, title, inherit, field, onSet }) {
   const [open, setOpen] = useState(false);
   const put = onSet || ((v) => set(k, v));          // a part of a longer key hands its value up (PAD-1376)
   const split = (v) => (comma ? modeList(v, names) : words(v));
@@ -128,6 +129,7 @@ function NamePick({ k, value, names, multi, comma, sound, have, title, inherit, 
       : inherit ? html`<span class="muted small" ...${tip("Set under Every mode of this game")}><span class="mono">${inherit}</span> (every mode)</span>`
       : html`<span class="muted small">none</span>`}
     <${Button} size="xs" cls="jjpm-pick-open" title=${title} onClick=${() => setOpen(true)}>${multi ? "Add…" : (list.length ? "Change…" : "Pick…")}<//>
+    ${field ? html`<${PickShots} value=${list} shots=${names || []} rpc=${R("blocks_playfield")} onPick=${pick} />` : null}
     ${open ? html`<${Picker} names=${names} value=${value} multi=${multi} split=${split} sound=${sound} have=${have}
       onPick=${pick} onClose=${() => setOpen(false)} />` : null}
   </div>`;
@@ -197,7 +199,7 @@ function BallCoil({ k, kind, value, j }) {
     const times = w.length > 1 && isNum(w[w.length - 1]) ? w[w.length - 1] : "";
     const sw = (times ? w.slice(0, -1) : w).join(" ");
     return html`<div class="row wrap jjpm-parts">
-      <${NamePick} k=${k} value=${sw} names=${names.switches} multi title="The game's switches"
+      <${NamePick} k=${k} value=${sw} names=${names.switches} multi field=${j.field_shots} title="The game's switches"
         onSet=${(v) => put(v ? line(v, times) : "")} />
       ${sw ? html`<span class="small muted">up to</span><${Num} value=${times} placeholder="1" min="1" max="6" width=${70} unit="times a run"
         onSet=${(v) => put(line(sw, v))} />` : null}
@@ -231,14 +233,14 @@ function BallCoil({ k, kind, value, j }) {
       ${coil && off ? html`<div class="small warn-ink">Off on this game until Every mode of this game sets Coil holds on this title to on (after watching it on the machine).</div>` : null}
     </div>`;
   }
-  if (kind === "hold_on") return html`<${HoldOn} k=${k} value=${value} names=${names} />`;
-  if (kind === "multiball_on") return html`<${MultiballOn} k=${k} value=${value} names=${names} />`;
+  if (kind === "hold_on") return html`<${HoldOn} k=${k} value=${value} names=${names} field=${j.field_shots} />`;
+  if (kind === "multiball_on") return html`<${MultiballOn} k=${k} value=${value} names=${names} field=${j.field_shots} />`;
   if (kind === "game_sounds") return html`<${GameSounds} k=${k} value=${value} />`;
   if (kind === "music_duck") return html`<${MusicDuck} k=${k} value=${value} />`;
   return null;
 }
 // multiball_on (PAD-1971): switches of its own, or code (its code serves the balls with jm_multiball)
-function MultiballOn({ k, value, names }) {
+function MultiballOn({ k, value, names, field }) {
   const [pickSw, setPickSw] = useState(false);
   const how = !value ? (pickSw ? "switches" : "") : (value === "code" ? "code" : "switches");
   const choose = (v) => {
@@ -250,7 +252,7 @@ function MultiballOn({ k, value, names }) {
     <${Select} sm value=${how} onChange=${choose}
       options=${[{ value: "", label: "(default: at the start)" }, { value: "switches", label: "when the ball hits a switch" },
                  { value: "code", label: "when its code says" }]} />
-    ${how === "switches" ? html`<${NamePick} k=${k} value=${value} names=${names.switches} multi title="The game's switches" />` : null}
+    ${how === "switches" ? html`<${NamePick} k=${k} value=${value} names=${names.switches} multi field=${field} title="The game's switches" />` : null}
   </div>`;
 }
 // game_sounds (PAD-1971): all | none | the channels heard; the mode's own sounds always play
@@ -282,7 +284,7 @@ function MusicDuck({ k, value }) {
   </div>`;
 }
 // coil_hold_on: shots | start | switches; "switches of its own" stays picked while none is chosen yet
-function HoldOn({ k, value, names }) {
+function HoldOn({ k, value, names, field }) {
   const [pickSw, setPickSw] = useState(false);
   const how = !value ? (pickSw ? "switches" : "") : (value === "shots" || value === "start" ? value : "switches");
   const choose = (v) => {
@@ -294,7 +296,7 @@ function HoldOn({ k, value, names }) {
     <${Select} sm value=${how} onChange=${choose}
       options=${[{ value: "", label: "(default: each scoring shot)" }, { value: "shots", label: "each scoring shot" },
                  { value: "start", label: "the mode's start" }, { value: "switches", label: "switches of its own" }]} />
-    ${how === "switches" ? html`<${NamePick} k=${k} value=${value} names=${names.switches} multi title="The game's switches" />` : null}
+    ${how === "switches" ? html`<${NamePick} k=${k} value=${value} names=${names.switches} multi field=${field} title="The game's switches" />` : null}
   </div>`;
 }
 const BALL_COIL = new Set(["multiball", "ball_save", "add_ball", "coil_pulse", "coil_hold", "hold_on", "multiball_on", "game_sounds", "music_duck"]);
@@ -359,7 +361,7 @@ function Row({ k, prefix = "", meta, value, j, have }) {
     if (!value && (j.music_modes || []).length < 2) return null;
     input = html`<${ByMode} k=${key} value=${value} j=${j} have=${have} />`;
   } else if (LINES[m.kind]) input = html`<${Lines} k=${key} kind=${m.kind} value=${value} />`;
-  else if (m.kind === "switches") input = html`<${NamePick} k=${key} value=${value} names=${names.switches} multi title="The game's switches" />`;
+  else if (m.kind === "switches") input = html`<${NamePick} k=${key} value=${value} names=${names.switches} multi field=${j.field_shots} title="The game's switches" />`;
   else if (m.kind === "lamps") input = html`<${NamePick} k=${key} value=${value} names=${names.lamps} multi title="The game's lamps (lp_) and lamp groups (ls_)" />`;
   else if (m.kind === "events") input = html`<${NamePick} k=${key} value=${value} names=${names.events || []} multi title="The game's own events (its hook lists)" />`;
   else if (m.kind === "after") input = html`<${NamePick} k=${key} value=${value} names=${names.after || []} multi title="The game's own modes (a global or a class), or any" />`;
@@ -941,7 +943,7 @@ function StickCard({ j }) {
     : "";
   const busy = k.busy;
   const note = install && k.iso && !k.runtime_ready
-    ? "The first stick for this ISO builds the mode runtime in the app's Linux as administrator: seconds, or about 20 minutes if this ISO's game partition has not been unpacked before (once per ISO)."
+    ? "The first stick for this ISO builds the mode runtime in the app's Linux as administrator. If this ISO's game has not been unpacked before, that takes a few minutes, or longer if the ISO is on a slow drive. Later sticks take seconds."
     : "";
   return html`<section class="card jjpm-stick">
     <div class="hd"><span class="h2">Write to USB stick</span><span class="muted small">no reinstall: the game's own Update USB hot fix installs the modes, scores and settings kept</span></div>

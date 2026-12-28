@@ -45,7 +45,7 @@ export default function EmulateBoF() {
   const stopish = up || !!s.starting;
   const goKind = s.go_busy ? "" : stopish ? "danger" : "primary";
   const footer = html`
-    <${Button} kind=${goKind} size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
+    <${Button} kind=${goKind} guide="emu-start" size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
       disabled=${!s.go_enabled} onClick=${() => call("emulate_bof.toggle")}>${s.go_label || "Start"}<//>
     ${up ? html`<${Button} kind="ghost" title=${s.switches_tip}
       onClick=${() => call("emulate_bof.switches")}>Switches window<//>` : null}
@@ -57,7 +57,7 @@ export default function EmulateBoF() {
       <div class="stack emu-col">
         <${Card} title="Game file" cls="emu-src"
           extra=${s.game ? html`<${Chip} kind="ok" dot>${s.game}<//>` : null} footer=${footer}>
-          <${PathField} ns="emulate_bof" k="fun" value=${s.fun} title=${s.fun_tip} history=${hist}
+          <${PathField} guide="emu-card" ns="emulate_bof" k="fun" value=${s.fun} title=${s.fun_tip} history=${hist}
             placeholder="dune.fun, winchester.fun, lab.fun - or a build from Write" onBrowse=${() => call("emulate_bof.browse")} />
           <span class="small muted">${s.fun_tip}</span>
         <//>

@@ -80,7 +80,9 @@ mapped yet) and those are left blank.
   reuses it), then `tools/spike2_emu/menushot.sh` boots hidden and muted, walks `service_menu.walk(rank, row)` and
   glshots the frame. Walk, measured on Godzilla LE 1.16: 25, 25, Adjustments (5th), Machine Settings (3rd), then the
   page by its place among categories 8-17 that have rows, in number order (Attract Mode 16 = 8th), then the row.
-  Refused while the Emulate tab has a run up; a Start waits while a read holds the rig.
+  Refused while the Emulate tab has a run up. Since PAD-2596 the game starts from the Emulate tab's saved boot when it
+  fits and waits in attract after a read (`menuwalk.py`, `webui/menu_run.py`), so the next page costs its walk alone:
+  4-10 s against 195 s. A Start ends the waiting game at once; so do an edit, unticking and 3 minutes without a read.
 
 ## Round 4: every project, every menu
 

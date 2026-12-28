@@ -61,6 +61,16 @@ main.away { opacity: .5; }
 #names-boxes input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #names-row { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
 
+.plug { display: flex; align-items: center; gap: 12px; }
+.plug + .plug { margin-top: 10px; }
+.plug .who { flex: 1; min-width: 0; max-width: none; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.plug .who small { display: block; color: var(--dim); font-size: 13px; font-weight: 400; }
+.onoff { display: grid; grid-template-columns: 1fr 1fr; flex: 0 0 150px; }
+.onoff button { min-height: 46px; }
+.onoff button:first-child { border-radius: 8px 0 0 8px; }
+.onoff button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
+.onoff button.now { background: var(--accent); border-color: var(--accent); color: #15171a; }
+
 #picture { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; margin-bottom: 10px; }
 #screen-note { margin-bottom: 10px; }
 button { appearance: none; width: 100%; min-height: 52px; border: 1px solid var(--line); border-radius: 8px;

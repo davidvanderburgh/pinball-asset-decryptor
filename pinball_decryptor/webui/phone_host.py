@@ -3,7 +3,7 @@ asks for. The Network tab owns one of these; its rpcs are thin calls into here. 
 the same server, the phone alerts (alerts_host.py) hear the scores from it and the chat votes (twitch_host.py) reach the
 machine through it; it runs while any of the four is on.
 
-The server's threads call :meth:`state`, :meth:`press`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
+The server's threads call :meth:`state`, :meth:`press`, :meth:`power`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
 :meth:`page_text`, :meth:`ticked`, :meth:`phone_on`, :meth:`alerts_on`, :meth:`type_names`, :meth:`names_for`, :meth:`voice`, :meth:`champions`,
 :meth:`champion_picture`, :meth:`photo_taken`, :meth:`photo_skipped` and the ``league_`` ones; everything else runs on the UI loop."""
 
@@ -411,10 +411,28 @@ class PhoneHost:
         return {"title": (game or {}).get("game") or snap["machine"] or say("Pinball machine"), "parts": snap["parts"],
                 "offers": [{"id": o["id"], "initials": o["initials"], "name": o["name"], "player": o["player"], "score": str(o["score"]),
                             "game": o["game"]} for o in self.offers.waiting()],
+                "power": self._power_state(),
                 "scores": game, "names": who, "buttons": [[name, say(label)] for name, label in snap["labels"]],
                 "buttons_words": [say(w) for w in snap["words"][:2]] + [snap["words"][2]],
                 "note": "" if snap["maker"] else say(NO_MAKER),
                 "night": night and {k: night[k] for k in ("state", "won", "winners")}}
+
+    # ---- power: every machine on a smart plug, whatever maker the app has open (PAD-2601, power_host.py)
+    def _power(self):
+        shell = self.net.window.service("shellx")
+        return getattr(shell, "power", None)
+
+    def _power_state(self):
+        power = self._power()
+        return power.for_phones() if power is not None else []
+
+    def power(self, one, on, sure=False):
+        """``(reason, ask)`` as :meth:`press`."""
+        power = self._power()
+        if power is None:
+            return self._translate()(SLOW), False
+        reason, ask = power.turn(one, on, sure=sure, who="phone")
+        return self._translate()(reason), ask
 
     def _ask(self, fn, undo):
         """*fn* on the UI loop. Given up after 5 s: then it doesn't run any more, or *undo(what it gave)* does."""

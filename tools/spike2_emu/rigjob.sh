@@ -166,7 +166,7 @@ job_wait_attract() {
             next=$((el + 20))
             job_guided_setup 0 && job_say "first boot: left Guided Setup by Save & Exit"
         fi
-        sleep 3
+        sleep 1
     done
 }
 

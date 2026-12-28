@@ -1,0 +1,86 @@
+{
+ "from": "FunHouse's fh_lampPos in PinMAME; flippers set by hand",
+ "size": [300, 600],
+ "flippers": {
+  "left": {
+   "pivot": [89.5, 523.1],
+   "tip": [121.6, 543.9],
+   "up": [124.7, 508.1]
+  },
+  "right": {
+   "pivot": [189.8, 523.1],
+   "tip": [157.7, 543.9],
+   "up": [154.6, 508.1]
+  }
+ },
+ "lamps": {
+  "clock_0_mins": [139.7, 269.2],
+  "clock_10_mins": [191.4, 330.8],
+  "clock_10_oclock": [98.3, 346.2],
+  "clock_11_o_clock": [119.0, 315.4],
+  "clock_12_o_clock": [139.7, 300.0],
+  "clock_15_mins": [191.4, 376.9],
+  "clock_1_o_clock": [160.3, 315.4],
+  "clock_20_mins": [191.4, 423.1],
+  "clock_25_mins": [170.7, 453.8],
+  "clock_2_o_clock": [181.0, 346.2],
+  "clock_30_mins": [139.7, 453.8],
+  "clock_35_mins": [108.6, 453.8],
+  "clock_3_o_clock": [181.0, 376.9],
+  "clock_40_mins": [87.9, 423.1],
+  "clock_45_mins": [87.9, 376.9],
+  "clock_4_o_clock": [181.0, 407.7],
+  "clock_50_mins": [87.9, 330.8],
+  "clock_55_mins": [108.6, 300.0],
+  "clock_5_mins": [170.7, 300.0],
+  "clock_5_o_clock": [160.3, 438.5],
+  "clock_6_o_clock": [139.7, 438.5],
+  "clock_7_o_clock": [119.0, 438.5],
+  "clock_8_o_clock": [98.3, 407.7],
+  "clock_9_o_clock": [98.3, 376.9],
+  "extra_ball_lamp": [160.3, 115.4],
+  "gangway_100_000": [108.6, 500.0],
+  "gangway_150_000": [129.3, 500.0],
+  "gangway_200_000": [150.0, 500.0],
+  "gangway_250_000": [170.7, 500.0],
+  "gangway_75_000": [87.9, 484.6],
+  "gangway_lights_extra_ball": [191.4, 484.6],
+  "lock": [170.7, 84.6],
+  "lower_jet_bumper": [243.1, 238.5],
+  "magic_mirror_arrow": [129.3, 161.5],
+  "million": [160.3, 161.5],
+  "million_plus": [77.6, 223.1],
+  "ramp_overhead_lamp": [56.9, 146.2],
+  "ramp_scores_250_000": [87.9, 176.9],
+  "ramp_steps_lamp": [98.3, 192.3],
+  "right_flipper_lanes": [
+   [253.4, 407.7],
+   [36.2, 407.7]
+  ],
+  "right_gangway_overhead_lamp": [222.4, 253.8],
+  "s_t_e_p_e": [98.3, 161.5],
+  "s_t_e_p_p": [191.4, 269.2],
+  "s_t_e_p_s": [46.6, 330.8],
+  "s_t_e_p_t": [67.2, 176.9],
+  "shoot_again": [139.7, 546.2],
+  "special_outlanes": [
+   [25.9, 407.7],
+   [263.8, 438.5]
+  ],
+  "start_button": [5.2, 592.3],
+  "steps_500_000": [25.9, 84.6],
+  "steps_lights_extra_ball": [25.9, 115.4],
+  "steps_lights_frenzy": [25.9, 146.2],
+  "steps_open": [25.9, 500.0],
+  "superdog_lamp": [
+   [170.7, 238.5],
+   [170.7, 223.1],
+   [170.7, 207.7]
+  ],
+  "trap_door_bonus": [139.7, 192.3],
+  "trap_door_frenzy": [108.6, 207.7],
+  "upper_jet_bumper": [212.1, 223.1],
+  "upper_left_gangway_lane": [25.9, 207.7],
+  "upper_right_jet_bumper": [243.1, 192.3]
+ }
+}

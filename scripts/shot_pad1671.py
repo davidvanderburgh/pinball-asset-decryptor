@@ -145,7 +145,7 @@ def main():
                 pg.wait_for_function("window.__vmEditor && window.__vmEditor.ready", timeout=30000)
                 time.sleep(0.8)
                 for _ in range(2):                      # the first-run tour, when it shows
-                    if pg.locator(".vmt-tour").count():
+                    if pg.locator(".walk").count():
                         pg.keyboard.press("Escape")
                         time.sleep(0.4)
 

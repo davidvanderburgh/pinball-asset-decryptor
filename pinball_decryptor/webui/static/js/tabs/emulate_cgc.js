@@ -39,23 +39,23 @@ export function RigPage({ ns, fileKey, fileLabel, placeholder, cacheTitle }) {
   const stopish = up || !!s.starting;
   const goKind = s.go_busy ? "" : stopish ? "danger" : "primary";
   const footer = html`
-    <${Button} kind=${goKind} size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
+    <${Button} kind=${goKind} guide="emu-start" size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
       disabled=${!s.go_enabled} onClick=${() => call(`${ns}.toggle`)}>${s.go_label || "Start"}<//>
     ${up && s.playfield !== false ? html`<${Button} icon="external" title=${s.switches_tip}
-      onClick=${() => call(`${ns}.switches`)}>Playfield window<//>` : null}
+      onClick=${() => call(`${ns}.switches`)}>${s.switches_label || "Playfield window"}<//>` : null}
     <span class="emu-sp"></span>
     <${VolumeControl} ns=${ns} s=${s} title=${s.volume_tip} />`;
   return html`<div class="page emu-page">
     <${PageHead} title="Emulate" sub=${introLines(s.intro)} />
     ${s.setup_msg ? html`<div class="stack emu-notices"><${Note} kind="warn"
-      action=${s.setup_btn ? html`<${Button} kind="primary" size="sm" disabled=${!s.setup_enabled}
+      action=${s.setup_btn ? html`<${Button} guide="emu-setup" kind="primary" size="sm" disabled=${!s.setup_enabled}
         busy=${!s.setup_enabled} onClick=${() => call(`${ns}.setup`)}>${s.setup_label}<//>` : null}>${s.setup_msg}<//></div>` : null}
     <div class="cols c75 emu-cols">
       <div class="stack emu-col">
         <${Card} title="Game" cls="emu-src"
           extra=${s.game ? html`<${Chip} kind="ok" dot>${s.game}<//>` : null} footer=${footer}>
           <label class="small">${fileLabel}</label>
-          <${PathField} ns=${ns} k="file" value=${s.file} title=${s.file_tip} history=${hist}
+          <${PathField} guide="emu-card" ns=${ns} k="file" value=${s.file} title=${s.file_tip} history=${hist}
             placeholder=${placeholder} onBrowse=${() => call(`${ns}.browse`)}
             extra=${html`<${Button} kind="ghost" disabled=${!s.rig_ok} onClick=${() => call(`${ns}.open_cache`)}
               title="Shows the games the emulator keeps unpacked in the app's Linux. Deleting one frees the space now, and it is unpacked again on its next Start.">Cache…<//>`} />

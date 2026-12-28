@@ -132,7 +132,7 @@ function PackCard({ s }) {
             <${Check} ns="modpack" k="pack_own_media" checked=${s.pack_own_media} title=${T.ownMediaTip} label="Leave out clips from movies and music" />
           </div>
         </div>
-        <${Button} kind="primary" icon="upload" title=${T.exportTip} onClick=${() => call("modpack.export_pack")}>Export Mod Pack…<//>
+        <${Button} kind="primary" icon="upload" guide="mp-export" title=${T.exportTip} onClick=${() => call("modpack.export_pack")}>Export Mod Pack…<//>
       </div>
       <div class="mp-action">
         <span class="ic"><${Icon} name="download" /></span>
@@ -140,7 +140,7 @@ function PackCard({ s }) {
           <span class="t">Import</span>
           <span class="small muted">${T.importTip}</span>
         </div>
-        <${Button} kind="primary" icon="download" title=${T.importTip} onClick=${() => call("modpack.import_pack")}>Import Mod Pack…<//>
+        <${Button} kind="primary" icon="download" guide="mp-import" title=${T.importTip} onClick=${() => call("modpack.import_pack")}>Import Mod Pack…<//>
       </div>
     </div>
   <//>`;
@@ -369,7 +369,7 @@ function PortRoute({ s }) {
         ver=${s.imgs_ver ? "version " + s.imgs_ver : ""}>
         <${Field} ns="modpack" k="port_imgs" value=${s.port_imgs} mono id="mp-port_imgs" cls="grow"
           placeholder=${W.imgsHold} title=${s.port_imgs || ""} />
-        <${Button} drop title=${W.imgsTip} onClick=${() => call("modpack.browse", "port_imgs")}>Browse…<//>
+        <${Button} drop guide="mp-imgs" title=${W.imgsTip} onClick=${() => call("modpack.browse", "port_imgs")}>Browse…<//>
       <//>
       <${PortRow} n="3" label="Build into folder:" tipText=${W.outTip}>
         <${Field} ns="modpack" k="port_out" value=${s.port_out} mono id="mp-port_out" cls="grow"
@@ -378,8 +378,8 @@ function PortRoute({ s }) {
       <//>
     </div>
     <div class="mp-arow">
-      <${Button} icon="search" title=${W.newsTip} disabled=${busy} onClick=${() => call("modpack.whats_new")}>What's new in this version?<//>
-      <${Button} kind="primary" icon="modpack" title=${W.portTip} disabled=${busy} onClick=${() => call("modpack.port")}>Port + build<//>
+      <${Button} icon="search" guide="mp-news" title=${W.newsTip} disabled=${busy} onClick=${() => call("modpack.whats_new")}>What's new in this version?<//>
+      <${Button} kind="primary" icon="modpack" guide="mp-port" title=${W.portTip} disabled=${busy} onClick=${() => call("modpack.port")}>Port + build<//>
     </div>
     <${Trips} s=${s} route="port" />
     ${(s.news || []).map((n) => html`<${NewsCard} key=${n.card} n=${n} />`)}

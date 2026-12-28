@@ -25,6 +25,9 @@ The **?** in the top bar opens the tips for the tab you are on.
   it in the emulator, moving mods to a new game version). **Getting started**
   in the top bar brings it back, and a tick on the page
   opens it at every start.
+- **Show me** on that page walks you through a job on the real screens. It
+  lights the control to press, waits for you, then moves on. **Leave** stops
+  it, and asks whether to keep what you picked.
 - **Find anything:** press Ctrl+K (Cmd+K on a Mac) or the magnifier at the
   top right. Type a few words to go to a sound, video, picture, text line,
   setting or action.
@@ -65,10 +68,17 @@ The **?** in the top bar opens the tips for the tab you are on.
   you own, with its card or file, its projects and the build it runs.
   Each row can open the project, extract, write, or change and rename the
   machine, or transfer its mods to a newer build.
+- **Plays and coins** (Spike 2): the row's **More** menu shows what the machine has counted, such as plays, ball times and coins, now and over time.
+  PAD reads the counts with each settings backup, or with **Read now**. This needs remote access, and the latest games can be missing until the machine saves them.
 - **Adding a machine:** add one by the card image it runs (a machine remote access found on
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
   with or without that box.
+- **Power on and off:** put a machine on a smart plug (Home Assistant, Shelly or Tasmota) and its row gets an On / Off button.
+  Set it up with **Smart plug and schedule…** in the row's **More** menu. The phone page has the button too.
+- **Power schedule:** pick days and times, and the machine goes on and off by itself while PAD is open.
+  PAD never switches a machine off while it writes a card, or while it knows a game is being played: the schedule waits for the end.
+- **Add by name…** adds a machine PAD has no card for, of any age or maker, to switch its power.
 - **Build updates overnight** (off by default) gets a newer
   build ready while you sleep. Leave PAD open: between 1:00 and 6:00 it
   downloads the new code, moves your changes onto it and builds the new card
@@ -459,6 +469,13 @@ original has it.
   - Drag the box on the picture to choose what stays. It has the slot's shape, so there are no black bars. **Whole picture** crops nothing.
   - **In the slot** shows the result, and **Play the part** plays it.
   - The part is saved in the project's `Cut clips` folder. Your own file is not changed.
+- **Record a clip...** (right-click a video, or **Record...** above the replacement) films a replacement with your webcam, or records the screen.
+  - The outline on the picture is the slot's shape. **Record** counts down from 3, then records for up to 2 minutes.
+  - To record the screen, press **Record**, switch to what you want to show, then come back and press **Stop**.
+  - Pick a **Microphone** to record sound too. It is off by default.
+  - After **Stop**, **Use part of a clip** opens on the recording, so you can trim and crop it.
+  - The recording you use is saved in the project's `Recorded clips` folder. One you do not use is deleted. Recordings stay on this computer.
+  - A Linux desktop that runs Wayland does not let apps record the screen. The webcam works there.
 - **Bring a picture to life...** makes a moving clip from one picture, as long and as large as the clip it replaces. Choose or drop a picture on a row, or right-click a video.
   - Pick a move: **Zoom in**, **Zoom out**, **Pan**, **Depth** or **Still**. **In the slot** shows it as it will play.
   - **Depth** moves the subject more than what is behind it. The first time, PAD asks to download what finds the subject (about 224 MB). It then works on your PC.
@@ -987,6 +1004,8 @@ card image with every change since the extract, from every session.
 - **Build / flash SD card…** (Stern Spike 2, CGC) builds a fresh image,
   flashes one onto an SD card, or both in one go. It remembers your last
   ticks. Flashing erases the whole card.
+- **Test this card** (in the flash window, every maker with Flash) checks that the card holds as much as it says and how fast it
+  writes, and tells you whether to use it. It erases the card, so run it on a new one before you flash.
 - **Card picture:** while a card is flashed or saved, a picture of it beside the progress bar fills in. It shows skipped parts and the check apart from the write.
 - **Card images in Windows:** a tip under the progress bar offers **Turn on**, which adds Compact, Move and Copy with PAD to a right-click on a card image. Close it to hide it for good.
 - **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed and the game restarts; any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
@@ -1033,6 +1052,8 @@ card image with every change since the extract, from every session.
 - **Posting in your chat** is optional. Sign in to Twitch and PAD posts the choices and the winner in your chat.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
+- **Challenge of the week:** a mode board can have a different mode each week, on Stern Spike 2.
+  The machine offers the week's mode, and shows its leader and last week's winner between games.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
   The machine tells a WLED light directly, and any other light through Home Assistant.

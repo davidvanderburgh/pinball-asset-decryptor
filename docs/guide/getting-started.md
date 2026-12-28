@@ -15,6 +15,9 @@ moving your mods to a new game version. It opens by itself the first time
 the app starts. To open it again, press **Getting started**
 in the top bar.
 
+**Rather be shown?** Press **Show me** on a job there. The app lights each
+control on your own game and files, and waits for you to press it.
+
 **What you need:**
 
 - The app, installed with its prerequisites ([Installing](install.md)).

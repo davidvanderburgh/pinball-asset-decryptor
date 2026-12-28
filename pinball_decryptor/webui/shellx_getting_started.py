@@ -47,10 +47,13 @@ class GettingStartedMixin:
         except Exception:                               # noqa: BLE001
             log.exception("save settings (getting started)")
 
-    def _gs_tabs(self):
-        """The rail tabs the open manufacturer has."""
-        rail = self.ctx.store.get("shell", "tabs") or []
-        return {t.get("ns") for t in rail if t.get("visible")}
+    def _gs_tab(self, tab):
+        """The rail tab *tab* is for the open manufacturer, or "".  Every
+        maker's Emulate tab has a name of its own (emulate_jjp, emulate_ap)."""
+        rail = [t.get("ns") for t in self.ctx.store.get("shell", "tabs") or [] if t.get("visible")]
+        if tab == "emulate":
+            return next((ns for ns in rail if ns == tab or str(ns).startswith("emulate_")), "")
+        return tab if tab in rail else ""
 
     def _gs_publish(self):
         settings = getattr(self.app, "_settings", None) or {}
@@ -133,8 +136,8 @@ class GettingStartedMixin:
         self._gs_open = False
         self._gs_publish()
         shell = self.ctx.store.get("shell", "view")
-        if (task is not None and task["tab"] and shell == "mfr"
-                and task["tab"] in self._gs_tabs()):
-            self.window.select_tab(task["tab"])
-            return task["tab"]
+        tab = self._gs_tab(task["tab"]) if task is not None and task["tab"] and shell == "mfr" else ""
+        if tab:
+            self.window.select_tab(tab)
+            return tab
         return ""

@@ -204,6 +204,8 @@ def test_windows_format_script_survives_stale_disk_view():
     # A partition that came up letterless still gets one assigned.
     assert "Add-PartitionAccessPath -AssignDriveLetter" in script
     assert "-DiskNumber 3" in script
+    # Clear-Disk refuses a stick with no partition table (PAD-2605).
+    assert "if ($disk.PartitionStyle -ne 'RAW') { Clear-Disk -Number 3" in script
 
 
 def test_windows_diskpart_fallback_script():

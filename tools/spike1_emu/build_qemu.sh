@@ -50,6 +50,8 @@ fi
 
 python3 "$HERE/patch_qemu.py" "qemu-$VER/linux-user/syscall.c"
 python3 "$HERE/patch_qemu.py" "qemu-$VER/linux-user/signal.c"
+# the Mac container's build only (tools/rigbox/Dockerfile)
+[ "${S1_QEMU_SELF:-0}" != 1 ] || python3 "$HERE/patch_qemu_exec.py" "qemu-$VER"
 
 cd "qemu-$VER"
 # --python: the interpreter that CAN make configure's private venv, which on a

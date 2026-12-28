@@ -4,7 +4,8 @@ Fun, Spooky, American Pinball, Pinball Brothers, Dutch Pinball and Pedretti.
 One set of scripts (``tools/xbox_emu``) serves all their rigs.  A game can be
 saved only when it was STARTED in a container of its own (``PAD_SAVES=1``),
 where the processor draws it, so the card has a tick box for that.  Its scripts
-and its status then need root (a save is another user's processes).
+and its status then need root (a save is another user's processes).  Such a start
+also keeps its boot, and the next one starts from it (PAD-2591).
 
 A tab gives ``BOX_RIGS``, ``SAVES_DEFAULT`` and ``_box_core``, puts
 ``_saves_env()`` in its start's environment, asks its status through
@@ -25,9 +26,10 @@ from ..core import rigslot
 STATES_TIP = ("A save state keeps the running game as it is, mid-ball too, and goes "
               "back to it whenever you like. The game's settings and high scores go "
               "back with it.")
-SAVES_TIP = ("Starts the game so that it can be saved. The processor then draws the "
-             "game instead of the graphics card, so a game with heavy 3D graphics "
-             "runs slower. Takes effect the next time the game starts.")
+SAVES_TIP = ("Starts the game so that it can be saved. Its next start skips the boot, also "
+             "after you change pictures, videos or sounds. The processor draws the game "
+             "instead of the graphics card, so a game with heavy 3D graphics runs slower. "
+             "Takes effect the next time the game starts.")
 NO_STATES_MAC = "Save states work on Windows only. On a Mac the game can't be saved."
 NOT_BOXED = ("This game can't be saved the way it was started. Tick Allow save "
              "states, then stop the game and start it again.")
@@ -62,7 +64,8 @@ class BoxSavesMixin(SaveSlotsMixin):
 
     # what a start and a status poll take from here ----------------------
     def _saves_env(self):
-        return ["PAD_SAVES=1"] if self._slots_ok() and self.saves_var.get() else []
+        # PAD_WARM: from the saved boot, when the edit allows it (PAD-2591, core/box_warm.py)
+        return ["PAD_SAVES=1", "PAD_WARM=1"] if self._slots_ok() and self.saves_var.get() else []
 
     def _box_status(self, **kw):
         """The rig's status.  As root on Windows: that is who can look into a

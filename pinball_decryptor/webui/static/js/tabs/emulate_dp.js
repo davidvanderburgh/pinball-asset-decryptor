@@ -23,7 +23,7 @@ export default function EmulateDP() {
   const stopish = up || !!s.starting;
   const goKind = s.go_busy ? "" : stopish ? "danger" : "primary";
   const footer = html`
-    <${Button} kind=${goKind} size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
+    <${Button} kind=${goKind} guide="emu-start" size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
       disabled=${!s.go_enabled} onClick=${() => call("emulate_dp.toggle")}>${s.go_label || "Start"}<//>
     ${up ? html`<${Button} kind="ghost" title=${s.switches_tip}
       onClick=${() => call("emulate_dp.switches")}>Switches window<//>` : null}
@@ -36,7 +36,7 @@ export default function EmulateDP() {
         <${Card} title="Game" cls="emu-src"
           extra=${s.game ? html`<${Chip} kind="ok" dot>${s.game}<//>` : null} footer=${footer}>
           <label class="small">Disk image</label>
-          <${PathField} ns="emulate_dp" k="img" value=${s.img} title=${s.img_tip}
+          <${PathField} guide="emu-card" ns="emulate_dp" k="img" value=${s.img} title=${s.img_tip}
             history=${hist.dp_emulate_img || []}
             placeholder="the machine's disk image (.img)" onBrowse=${() => call("emulate_dp.browse")} />
           <span class="small muted">${s.img_tip}</span>

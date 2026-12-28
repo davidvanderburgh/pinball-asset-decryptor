@@ -9,11 +9,14 @@ row under it. This page draws each page of the menu that carries one of ours, as
 operator will, and switches the rows on and off through the same actions the other tabs use."""
 
 import hashlib
+import json
 import os
 import tempfile
 import threading
+import time
 
 from ...core.one_look import one_look
+from .. import emulate_rig as rig
 from .base import TabService, rpc
 from ...plugins.stern import boot_flip as BF
 from ...plugins.stern import game_history as GH
@@ -26,9 +29,9 @@ from ...plugins.stern import split_battle as SB
 INTRO = ("The game's service menu as this card will show it at the machine: the rows the app adds, where the Write "
          "puts them, and what the operator sees. Click a row for its help.")
 #: the real menu: what ticking it does, and costs
-REAL_NOTE = ("Boots the game in the emulator, hidden and muted, with this project's edits, and shows the page as the "
-             "game itself draws it. A minute or more (longer the first time a card is used); the emulator must be "
-             "stopped.")
+REAL_NOTE = ("Shows the page as the game itself draws it, with this project's edits. The first page can take a minute or "
+             "more while the game starts, hidden and muted. The next pages take a few seconds. Stop the emulator "
+             "first if it is running.")
 
 
 #: each setting of ours, its name, and where it is switched when not here
@@ -218,7 +221,8 @@ class ServiceMenuTab(TabService):
     def __init__(self, window):
         super().__init__(window)
         self._read_id = 0
-        self._shots = {}                # (project, category, row) -> png: the real menu read this session
+        self._shots = {}                # (project, category, row) -> (what the project was, png): read this session
+        self._real_project = ""         # the project the last of them was read for
         self.set(intro=INTRO, project="", reading=False, why="", menu=None, settings=[],
                  real_on=False, real_busy=False, real_png="", real_why="", real_for="",
                  real_note=REAL_NOTE,
@@ -1034,12 +1038,27 @@ class ServiceMenuTab(TabService):
     @rpc
     def set_real(self, on):
         self.set(real_on=bool(on), real_why="")
+        if not on:
+            self._real_over()
         return True
+
+    def _real_over(self):
+        """The hidden game the Emulate tab keeps waiting for the next page is not needed any more."""
+        emulate = self.window.service("emulate")
+        if emulate is not None and hasattr(emulate, "menu_run_end"):
+            emulate.menu_run_end()
+
+    @staticmethod
+    def _real_stamp(project, menu):
+        """What a picture was read from: the menu as this tab has it, and the project's files."""
+        return (hashlib.sha1(json.dumps(menu, sort_keys=True, default=str).encode("utf-8")).hexdigest(),
+                rig.assets_fingerprint(project))
 
     @rpc
     def render(self, page_index, row):
-        """Read page *page_index*'s real look, row *row* picked, from the game itself in the emulator (minutes the first
-        time: the project's edits are prepared as Emulate prepares them, then a hidden, muted run walks the menu)."""
+        """Read page *page_index*'s real look, row *row* picked, from the game itself in the emulator. The first read
+        starts the game, hidden and muted, with the project's edits as Emulate prepares them; it then waits a while,
+        and the next reads are a few seconds each. A page read before is shown again while the project is the same."""
         from ...plugins.stern import mode_project as MP
         from ...plugins.stern import service_menu as SM
         project = self._project()
@@ -1057,9 +1076,6 @@ class ServiceMenuTab(TabService):
             self.set(real_why="The real menu can be read for the Machine Settings pages only.")
             return False
         key = (project, page["category"], int(row))
-        if key in self._shots and os.path.isfile(self._shots[key]):
-            self.set(real_png=self._shots[key], real_why="", real_for=page["name"])
-            return True
         got = MP.project_card(project)
         card = getattr(got, "image", "") if got is not None else ""
         emulate = self.window.service("emulate")
@@ -1068,22 +1084,36 @@ class ServiceMenuTab(TabService):
             return False
         folder = os.path.join(tempfile.gettempdir(), "spike2_svcmenu")
         os.makedirs(folder, exist_ok=True)
-        png = os.path.join(folder, "%s.png" % hashlib.sha1(repr(key).encode("utf-8")).hexdigest()[:16])
+        # a name of its own each time: the page would show the old picture again under the old one
+        png = os.path.join(folder, "%s-%d.png" % (hashlib.sha1(repr(key).encode("utf-8")).hexdigest()[:16],
+                                                  time.time() * 1000))
         steps = SM.walk(page["rank"], int(row), page.get("style", "list"), len(page["rows"]))
+        self._real_project = project
         self.set(real_busy=True, real_why="", real_png="")
 
         def work():
+            stamp, why, shown = None, "", png
             try:
-                why = emulate.menu_shot(card, project, steps, png, game=getattr(got, "game_dir", "") or "")
+                stamp = self._real_stamp(project, menu)
+                was, old = self._shots.get(key) or (None, "")
+                if was == stamp and os.path.isfile(old):
+                    shown = old
+                else:
+                    why = emulate.menu_shot(card, project, steps, png, game=getattr(got, "game_dir", "") or "")
+                    if old and os.path.isfile(old):
+                        os.remove(old)
+                    # preparing the edits writes notes of its own into the project: as it is now is what was read
+                    stamp = self._real_stamp(project, menu)
             except Exception as e:                      # noqa: BLE001 - said on the page
                 why = "The emulator could not show the menu: %s" % e
-            self.ctx.loop.post(lambda: self._real_done(key, png, why, page["name"]))
+            self.ctx.loop.post(lambda: self._real_done(key, stamp, shown, why, page["name"]))
         threading.Thread(target=work, daemon=True, name="svcmenu-real").start()
         return True
 
-    def _real_done(self, key, png, why, name):
+    def _real_done(self, key, stamp, png, why, name):
+        self._shots.pop(key, None)
         if not why:
-            self._shots[key] = png
+            self._shots[key] = (stamp, png)
         self.set(real_busy=False, real_why=why, real_png="" if why else png, real_for=name)
 
     @rpc
@@ -1096,6 +1126,9 @@ class ServiceMenuTab(TabService):
 
     # PAD-1546: behind another tab nothing is read, on_show reads it
     def on_project(self, folder):
+        if self._real_project and self._real_project != self._project():
+            self._real_project = ""
+            self._real_over()
         if self.shown():
             self.publish()
 

@@ -5395,8 +5395,8 @@ asked of the category's list:
 site  challenge_list_page   0x000301e8 0xe30b3afc 0xe30d16f0    # TMNT LE 1.59: HIGHEST SCORES' list page
 ```
 
-repeated with the category's list cut to its first entry, pointed at the mode's record, so it lists the mode's
-champion alone.
+The runtime shows no mode's champion on that page: its headings are fixed, so the champion would read as the machine's
+GRAND CHAMPION. The score is still kept.
 
 The wrapped page runs the game's own call first, noting (the entry lookup, logged on the same thread) which category
 it showed. After the call for the lowest category the attract mode shows (its cycle's first page, the grand
@@ -8057,6 +8057,10 @@ line to `scorefeed.cfg`; a mode file and a blocks mode need nothing more. A mode
 The name is the mode's own, as the app lists it. Each game's best run of each player is posted at the game's end, signed
 with the machine's key. A player with a handicap, a changed GAME DIFFICULTY, and a co-op or teams game are refused.
 mode.log's lines start with `mode boards:`.
+
+A board can be a challenge of the week (PAD-2604): its modes take turns, a week each, from Monday. The start menu offers
+the week's mode and hides the set's others, so each has to be a challenge of its own (`pm_challenge_add`). A mode needs
+nothing else for it. mode.log's lines start with `weekly challenge:`.
 
 ## Online co-op (PAD-1479)
 

@@ -210,14 +210,50 @@ function OnlineCoop({ n }) {
   <//>`;
 }
 
+// PAD-2604: a Monday as the board's lists say it, "Jan 4" (iso: YYYY-MM-DD, weeks: this many later)
+function monday(iso, weeks = 0) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d + 7 * weeks).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+// PAD-2604: a board whose modes take turns, a week each: its name, and the modes in order
+function WeeklyBoard({ w, url }) {
+  const [title, setTitle] = useState("");
+  const [names, setNames] = useState([]);
+  const [next, setNext] = useState("");
+  const set = names.filter((m) => w.modes.includes(m));
+  const left = w.modes.filter((m) => !set.includes(m));
+  const pick = left.includes(next) ? next : left[0] || "";
+  const up = (i) => setNames(set.map((m, k) => (k === i - 1 ? set[i] : k === i ? set[i - 1] : m)));
+  return html`
+    <div class="net-field"><span class="lbl">The board's name</span>
+      <${Field} value=${title} maxLength=${40} width=${260} placeholder="Friday league" onChange=${setTitle}
+        title="The name players see on the board's page" /></div>
+    <div class="net-field"><span class="lbl">Modes, a week each</span>
+      ${set.length ? html`<${MoveList} class="net-weeks">${set.map((m, i) => html`<div class="net-oc-row net-week" key=${m}>
+        <span class="small muted net-week-day">${i ? monday(w.monday, i) : "This week"}</span><span class="grow">${m}</span>
+        <${Button} size="sm" disabled=${!i} title="Plays this mode a week earlier" onClick=${() => up(i)}>Move up<//>
+        <${Button} size="sm" title="Takes this mode out of the set" onClick=${() => setNames(set.filter((x) => x !== m))}>Remove<//>
+      </div>`)}<//>` : null}
+      ${left.length && set.length < w.max ? html`<div class="net-oc-row">
+        <${Select} value=${pick} options=${left.map((m) => ({ value: m, label: m }))} onChange=${setNext} title="The mode to add to the set" />
+        <${Button} size="sm" title="Puts this mode after the others" onClick=${() => setNames([...set, pick])}>Add<//></div>` : null}
+      <span class="small muted">The mode changes every Monday. After the last one, the first comes round again.</span></div>
+    ${w.left_out.map((m) => html`<p class="small muted" key=${m.name}>${m.name}: ${m.why}</p>`)}
+    <div class="net-oc-row"><${Button} size="sm" disabled=${!url.trim() || !title.trim() || set.length < w.min}
+      onClick=${() => call("network.boards_start_week", title, set, url)}>Start a weekly board…<//></div>`;
+}
+
 // PAD-2293: score boards for shared custom modes (webui/tabs/network_boards.py). A machine's key never reaches the page.
 function ModeBoards({ n }) {
   const b = n.boards;
   const [mode, setMode] = useState("");
   const [url, setUrl] = useState("");
   const [who, setWho] = useState("");
+  const [week, setWeek] = useState(false);
   if (!b) return null;
   const own = b.own;
+  const weekly = week && !!b.weekly;
   const pick = b.modes.includes(mode) ? mode : b.modes[0] || "";
   const named = async (fn) => { if (await call(fn, who.trim())) setWho(""); };
   return html`<${Card} cls="net-opt goto-mode-boards" title="Mode boards">
@@ -225,6 +261,8 @@ function ModeBoards({ n }) {
       players' best run of the mode to the board. The board keeps each machine's best.</p>
     ${b.joined.length ? html`<${MoveList} class="net-boards">${b.joined.map((j) => html`<div class="net-oc-row net-board" key=${j.id}>
       <span class="grow"><b>${j.title}</b> <span class="small muted">as ${j.machine}, at <span class="mono">${j.url}</span></span>
+        ${j.weeks ? html`<br /><span class="small">This week: ${j.weeks[0].mode}. From ${monday(j.weeks[1].from)}: ${j.weeks[1].mode}.</span>` : null}
+        ${(j.missing || []).map((m) => html`<br /><span class="small err-ink">${m}</span>`)}
         ${j.why ? html`<br /><span class="small err-ink">${j.why}</span>` : null}</span>
       <${Button} size="sm" title="Stops posting to this board" onClick=${() => call("network.boards_leave", j.id)}>Leave<//>
     </div>`)}<//>` : null}
@@ -239,6 +277,9 @@ function ModeBoards({ n }) {
       ${own ? html`
         <div class="net-oc-row"><span class="grow"><b>${own.title}</b> <span class="small muted">at <span class="mono">${own.url}</span></span></span>
           <${Button} size="sm" onClick=${() => call("network.boards_close")}>Close<//></div>
+        ${own.weeks ? html`<div class="net-field"><span class="lbl">Modes, a week each</span>
+          ${own.weeks.map((t, i) => html`<div class="net-oc-row net-week" key=${t.from}>
+            <span class="small muted net-week-day">${i ? monday(t.from) : "This week"}</span><span class="grow">${t.mode}</span></div>`)}</div>` : null}
         ${own.machines.length ? own.machines.map((m) => html`<div class="net-oc-row" key=${m}><span class="grow">${m}</span>
           <${Button} size="sm" title="Takes this machine and its score off the board" onClick=${() => call("network.boards_remove", m)}>Remove<//></div>`)
           : html`<p class="small muted">No machines on it yet.</p>`}
@@ -249,9 +290,9 @@ function ModeBoards({ n }) {
               onClick=${() => named("network.boards_invite")}>Save an invite…<//>
             <${Button} size="sm" disabled=${!who.trim()} title="Puts the machine you build this project for on the board"
               onClick=${() => named("network.boards_join_own")}>Add my machine<//></div></div>
-        ${own.others.includes(own.mode) ? html`<div class="net-oc-row"><span class="small grow">Your copy of ${own.mode} differs from
+        ${(own.names || [own.mode]).filter((m) => own.others.includes(m)).map((m) => html`<div class="net-oc-row" key=${m}><span class="small grow">Your copy of ${m} differs from
           the board's.</span><${Button} size="sm" title="Use this when it is the same mode made for another model of the game"
-            onClick=${() => call("network.boards_allow", own.mode)}>Count my copy too<//></div>` : null}
+            onClick=${() => call("network.boards_allow", m)}>Count my copy too<//></div>`)}
         <p class="small">The board's server has to be running for scores to arrive. Run this on the computer at that
           address (Python 3.9 or newer, with PAD's code):</p>
         <pre class="mono net-pre">${own.server}</pre>
@@ -259,15 +300,19 @@ function ModeBoards({ n }) {
           can post as another machine. A machine's own owner could still send a made-up score. Remove any you don't believe.</p>`
       : html`
         ${b.modes.length ? html`
-          <div class="net-field"><span class="lbl">Mode</span>
-            <${Select} value=${pick} options=${b.modes.map((m) => ({ value: m, label: m }))} onChange=${setMode} title="The mode the board compares" /></div>
+          ${b.weekly ? html`<${Check} checked=${week} wrap label="A different mode each week"
+            title="Makes the board a challenge of the week. The start menu offers one of its modes each week, and every week has its own scores."
+            onChange=${setWeek} />` : null}
+          ${weekly ? null : html`<div class="net-field"><span class="lbl">Mode</span>
+            <${Select} value=${pick} options=${b.modes.map((m) => ({ value: m, label: m }))} onChange=${setMode} title="The mode the board compares" /></div>`}
           <div class="net-field"><span class="lbl">The board's address</span>
             <${Field} value=${url} mono placeholder="http://203.0.113.10:8091/" onChange=${setUrl}
               title="Where the board's server will run: http://, its IP address, its port. Names and https don't work." /></div>`
           : html`<p class="small muted">This game has no custom mode that can have a board yet.</p>`}
+        ${weekly && b.modes.length ? html`<${WeeklyBoard} w=${b.weekly} url=${url} />` : null}
         ${b.left_out.map((m) => html`<p class="small muted" key=${m.name}>${m.name}: ${m.why}</p>`)}
         <div class="net-oc-row">
-          ${b.modes.length ? html`<${Button} size="sm" disabled=${!url.trim()} onClick=${() => call("network.boards_start", pick, url)}>Start a board…<//>` : null}
+          ${b.modes.length && !weekly ? html`<${Button} size="sm" disabled=${!url.trim()} onClick=${() => call("network.boards_start", pick, url)}>Start a board…<//>` : null}
           <${Button} size="sm" onClick=${() => call("network.boards_open")}>Open a board file…<//>
         </div>`}
     <//>

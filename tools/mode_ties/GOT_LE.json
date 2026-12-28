@@ -1,0 +1,124 @@
+{
+ "title": "Game of Thrones LE",
+ "ties": {
+  "3_bank_drop_tgt_btm": [
+   "left_3_bank_bot"
+  ],
+  "3_bank_drop_tgt_mid": [
+   "left_3_bank_mid"
+  ],
+  "3_bank_drop_tgt_top": [
+   "left_3_bank_top"
+  ],
+  "bottom_bumper": [
+   "bottom_pop_bumper"
+  ],
+  "kickback": [
+   "kickback_lane_arrow_bot",
+   "kickback_lane_arrow_top",
+   "kickback_lane_sigil"
+  ],
+  "left_bumper": [
+   "left_pop_bumper"
+  ],
+  "left_loop": [
+   "left_loop_arrow",
+   "left_loop_sigil"
+  ],
+  "left_outlane": [
+   "left_outlane"
+  ],
+  "left_ramp_entrance": [
+   "left_ramp_arrow_bot",
+   "left_ramp_arrow_top",
+   "left_ramp_sigil"
+  ],
+  "left_ramp_exit": [
+   "left_ramp_arrow_bot",
+   "left_ramp_arrow_top",
+   "left_ramp_sigil"
+  ],
+  "left_return_lane": [
+   "left_return_lane"
+  ],
+  "left_top_lane": [
+   "left_top_lane"
+  ],
+  "right_2_bank_bottom": [
+   "right_2_bank_bot"
+  ],
+  "right_2_bank_top": [
+   "right_2_bank_top"
+  ],
+  "right_bumper": [
+   "right_pop_bumper"
+  ],
+  "right_loop": [
+   "right_loop_arrow_bot",
+   "right_loop_arrow_mid",
+   "right_loop_arrow_top",
+   "right_loop_sigil"
+  ],
+  "right_outlane": [
+   "right_outlane"
+  ],
+  "right_ramp_entrance": [
+   "right_ramp_arrow_bot",
+   "right_ramp_arrow_top",
+   "right_ramp_sigil"
+  ],
+  "right_ramp_exit": [
+   "right_ramp_arrow_bot",
+   "right_ramp_arrow_top",
+   "right_ramp_sigil"
+  ],
+  "right_return_lane": [
+   "right_return_lane"
+  ],
+  "right_top_lane": [
+   "right_top_lane"
+  ],
+  "single_drop": [
+   "battering_ram_1_top",
+   "battering_ram_2_mid",
+   "battering_ram_3_bot",
+   "battering_ram_arrow"
+  ],
+  "target_1": [
+   "standup_target_1_l"
+  ],
+  "target_2": [
+   "standup_target_2"
+  ],
+  "target_3": [
+   "standup_target_3"
+  ],
+  "target_4": [
+   "standup_target_4"
+  ],
+  "target_5": [
+   "standup_target_5_r"
+  ],
+  "throne": [
+   "iron_throne"
+  ],
+  "up_center_target": [
+   "u_p_center_target"
+  ],
+  "up_left_loop": [
+   "u_p_left_loop"
+  ],
+  "up_left_star_rollover": [
+   "u_p_left_rollover"
+  ],
+  "up_left_target": [
+   "u_p_left_target"
+  ],
+  "up_right_star_rollover": [
+   "u_p_right_rollover"
+  ],
+  "up_right_target": [
+   "u_p_right_target"
+  ]
+ }
+}

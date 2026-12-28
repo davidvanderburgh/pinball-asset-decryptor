@@ -5,7 +5,7 @@
 BOX=$1 RUN=$2; shift 2
 export PAD_BOX=$BOX PAD_HIDDEN=1 PAD_VISIBLE=0 PAD_AUDIO=0 PAD_GAMEKEYS=0 PAD_SAVES=0
 export PAD_BOARD=$BOX/board
-bash "$RUN" "$@"
+PAD_BOX_BOOT=1 bash "$RUN" "$@"
 echo $? > "$BOX/rc.new"; mv "$BOX/rc.new" "$BOX/rc"
 [ "$(cat "$BOX/rc")" = 0 ] || exit 1
 gone=0

@@ -177,9 +177,10 @@ def _time_machine(mfr):
 
 
 def _warm_start(mfr):
+    from pinball_decryptor.core import box_warm
     from pinball_decryptor.plugins.cgc import warm_start as cgc
     from pinball_decryptor.plugins.stern import warm_start as stern
-    return stern.offered(mfr) or cgc.offered(mfr)
+    return stern.offered(mfr) or cgc.offered(mfr) or box_warm.offered(mfr)
 
 
 def _race_best(mfr):
@@ -411,6 +412,10 @@ def _mac_emulator(mfr):
         from pinball_decryptor.webui import emulate_sam_core
         with mock.patch.object(sys, "platform", "darwin"):
             return emulate_sam_core.platform_ok()
+    if mfr.key == "stern" and mfr.current_era == "spike1":      # parity: dispatch, Spike 1 has a tab of its own
+        from pinball_decryptor.webui import emulate_spike1_core
+        with mock.patch.object(sys, "platform", "darwin"):
+            return emulate_spike1_core.platform_ok()
     if mfr.key == "stern":                      # parity: dispatch, Stern's tab sets up Docker on a Mac
         from pinball_decryptor.webui.tabs.emulate import EmulateTab
         return bool(mfr.capabilities.emulate) and hasattr(EmulateTab, "_setup_fix_darwin")
@@ -464,7 +469,7 @@ CORE_ROWS = [
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
-    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Spike 2, PAD-2381 Spike 3, PAD-2502 Spike 1 + CGC
+    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Spike 2, PAD-2381 Spike 3, PAD-2502 Spike 1 + CGC, PAD-2591 the PC-program makers
     ("Sharper picture in the emulator", lambda m: _on(m, "spike2", "spike3")),   # PAD-2526 Spike 2, PAD-2532 Spike 3
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
@@ -629,9 +634,16 @@ _READ_ONCE = ("a build packs the project's own files, or reads the original upda
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
     ("Game controller", ROM - {"SAM"}, "the app has no Emulate tab for these games, so there is nothing to play"),
+    ("Emulate on a Mac", ROM - {"SAM", "P2K"}, "the app has no Emulate tab for these games, so there is nothing to run"),
+    ("Emulate on a Mac", {"JJP"},
+     "the games only run with their purple USB key, which Docker on a Mac can't reach, and their copy protection "
+     "needs a debugger that Intel programs don't have on Apple silicon"),
     ("Emulator save states", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
+    ("Emulator starts without a boot after an edit", {"JJP"},
+     "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
+     "licence from its USB key, so its boot can't be frozen and kept (PAD-2591)"),
     ("Rewind in the emulator", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be "
      "kept (PAD-2547)"),

@@ -1,0 +1,35 @@
+{
+ "from": "the VPX table Primus(Stern 2018) 1.1",
+ "size": [300, 600],
+ "flippers": {
+  "left": {
+   "pivot": [92.5, 486.3],
+   "tip": [114.4, 499.4],
+   "up": [116.5, 477.6]
+  },
+  "right": {
+   "pivot": [181.3, 486.6],
+   "tip": [159.4, 499.7],
+   "up": [157.3, 477.9]
+  }
+ },
+ "switches": {
+  "bottom_left_bumper": [65.8, 241.4],
+  "bottom_right_bumper": [133.0, 242.2],
+  "center_drain_rollover": [137.4, 521.3],
+  "left_outlane": [17.1, 396.8],
+  "left_return_lane": [41.4, 411.1],
+  "left_slingshot": [61.8, 384.3],
+  "right_outlane": [257.3, 396.8],
+  "right_return_lane": [233.0, 411.1],
+  "right_slingshot": [210.6, 381.8],
+  "top_eject": [180.6, 209.0],
+  "top_lane_1_left": [17.3, 94.9],
+  "top_lane_2": [48.0, 94.7],
+  "top_lane_3": [78.9, 94.3],
+  "top_lane_4": [109.9, 94.6],
+  "top_left_bumper": [66.1, 175.4],
+  "top_pop_bumper_single": [163.0, 92.5],
+  "top_right_bumper": [133.3, 176.2]
+ }
+}

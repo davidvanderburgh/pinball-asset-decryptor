@@ -49,7 +49,7 @@ def test_the_other_makers_boxes_have_ports_of_their_own():
     ports = [_url_port(macbox.vnc_url(m)) for m in macbox.VNC_PORTS]
     others = {5900, _url_port(emulate.STERN_BOX_VNC_URL),
               _url_port(spooky.BOX_VNC_URL)}
-    assert len(set(ports)) == 5 and not others & set(ports)
+    assert len(set(ports)) == len(ports) == 8 and not others & set(ports)
 
 
 def test_the_app_opens_no_vnc_url_on_port_5900():

@@ -4,6 +4,7 @@ import { loadAll, connect, POLL, stopPolling } from "./core/store.js";
 import { Shell, applyZoom } from "./shell.js";
 import { dismissPageBoot } from "./core/pageboot.js";
 import { startMotion } from "./core/motion.js";
+import { startLetGo } from "./core/letgo.js";
 import { startTicks } from "./core/ticks.js";
 import { call } from "./core/rpc.js";
 
@@ -36,6 +37,7 @@ async function boot() {
   // index.html's bouncing ball stays over the page until the first screen
   // is drawn; the shell and its tab host send it away (core/pageboot.js)
   startMotion();
+  startLetGo();
   startTicks();
   render(html`<${Shell} />`, root);
   connect();

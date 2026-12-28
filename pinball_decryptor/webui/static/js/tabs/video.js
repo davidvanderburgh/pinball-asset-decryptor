@@ -12,6 +12,7 @@ import { rowMin } from "../core/colfit.js";
 import { skelRows } from "../core/skeleton.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { follow } from "../core/follow.js";
+import { letGo } from "../core/letgo.js";
 import { useNs } from "../core/store.js";
 import { openDialog } from "../core/dialogs.js";
 import { LookRow } from "../core/look.js";
@@ -126,7 +127,7 @@ function stopSound() {
 const songSync = { path: null, on: true };
 let songEl = null;
 function songStop() {
-  if (songEl) { songEl.pause(); songEl = null; }
+  if (songEl) { letGo(songEl); songEl = null; }
 }
 function songFollow(v, kind) {
   if (!v) return;

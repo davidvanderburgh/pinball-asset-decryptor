@@ -298,7 +298,7 @@ def test_a_picked_picture_becomes_the_slots_clip_on_every_maker(tmp_path, monkey
         assert os.path.isfile(shown["pic"]["path"]) and (shown["pic"]["w"], shown["pic"]["h"]) == (960, 540)
         kept = os.path.dirname(shown["pic"]["path"])
         assert w.call("video.still_use", dict(shown["spec"], move="pan", way="up")) is True
-        _wait(w, lambda st: not st.get("still_clip"))
+        _wait(w, lambda st: not st.get("still_clip") and tab._assign.get(rel))
         path = tab._assign[rel]
         assert path == os.path.join(str(folder), "Moving pictures", "Me (moving).mp4")
         got = _info(path)
@@ -361,7 +361,7 @@ def test_depth(tmp_path, monkeypatch, finder):
         d = _wait(w, lambda st: st["still_clip"]["depth"]["state"] == "ready")["still_clip"]["depth"]
         assert all(os.path.isfile(p) for p in d["pics"]) and cut_window._at_work["job"] is None
         assert w.call("video.still_use", spec) is True
-        _wait(w, lambda st: not st.get("still_clip"))
+        _wait(w, lambda st: not st.get("still_clip") and tab._assign.get(rel))
         assert still_clip.find(str(folder), tab._assign[rel])["still"]["move"] == "depth"
         monkeypatch.setattr(cutout, "download_size", lambda: 0)
         w.call("video.still_open", rel)                             # and again: the subject is found by itself

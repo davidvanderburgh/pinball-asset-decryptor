@@ -18,6 +18,7 @@ Store key (namespace ``video``):
   undo   {undo, redo}: what the next Undo / Redo would take back or do again ("" for nothing)
 """
 
+import contextlib
 import functools
 import os
 
@@ -43,13 +44,13 @@ def undoable(one, many=None):
         def wrapper(self, *a, **kw):
             if self._u_busy:
                 return fn(self, *a, **kw)
-            before = self._u_picks()
+            self._u_before = self._u_picks()
             self._u_busy = True
             try:
                 return fn(self, *a, **kw)
             finally:
                 self._u_busy = False
-                self._u_note(one, many, before)
+                self._u_note(one, many, self._u_before)
         return wrapper
     return deco
 
@@ -59,9 +60,21 @@ class UndoMixin:
 
     def _u_init(self):
         self._u_busy = False
+        self._u_before = None
         self._u_undo = []
         self._u_redo = []
         self.set(undo={"undo": "", "redo": ""})
+
+    @contextlib.contextmanager
+    def _u_apart(self):
+        """PAD-2638: a wait inside a change, before it has moved anything, with the loop turning: what is changed
+        meanwhile is a step of its own."""
+        busy, self._u_busy = self._u_busy, False
+        try:
+            yield
+        finally:
+            self._u_busy = busy
+            self._u_before = self._u_picks()
 
     def _u_reset(self):
         self._u_undo, self._u_redo = [], []

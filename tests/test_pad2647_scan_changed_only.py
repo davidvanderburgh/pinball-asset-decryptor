@@ -69,7 +69,7 @@ def test_jjp_first_write_reads_only_the_changed_file(tmp_path, reads):
     p = _scan(tmp_path)
     assert reads == ["s03.ogg"]
     assert [rel for rel, _ in p.changed_files] == ["edata/s03.ogg"]
-    assert any("Checking the other 1" in line for line in p.lines)
+    assert any("Checking 1 new or changed file. The other 19 were" in line for line in p.lines)
 
 
 def test_jjp_next_write_still_finds_an_older_change(tmp_path, reads):

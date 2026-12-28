@@ -12040,9 +12040,10 @@ def _scan_plan(to_read, total):
     """The change scan's log line: how many of the *total* files it reads."""
     if to_read == total:
         return f"Checking {total} files for changes..."
-    return (f"{total - to_read} of {total} files are untouched since the last "
-            f"check. Checking the other {to_read}..." if to_read else
-            f"All {total} files are untouched since the last check.")
+    if not to_read:
+        return f"All {total} files were already checked. Nothing new to read."
+    return (f"Checking {to_read} new or changed file{'s' if to_read > 1 else ''}. "
+            f"The other {total - to_read} were already checked.")
 
 
 def export_mod_pack(assets_folder, output_zip, log_cb=None, progress_cb=None):

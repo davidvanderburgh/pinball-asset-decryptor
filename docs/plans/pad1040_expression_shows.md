@@ -69,4 +69,6 @@ David (2026-11-07): "We should have an expression light show creator just like t
 - [x] Spike 3 (PAD-2150): AC/DC Remastered 0.87 keeps 21 song shows as 64-bit rows (`songs <table> <rows> <pixels>
       <ids> <n>`, the request ids in a list of their own); the tab lists and plays them and the runtime plays a `game`
       step from them. The outer strips are in no frame: the game copies inner pixels there (L-OUT 97..120 = pixels
-      0..23, R-OUT 121..144 = pixels 95 down to 72), proven on the rig. The other Spike 3 titles keep no shows.
+      0..23, R-OUT 121..144 = pixels 95 down to 72), proven on the rig. Fallout keeps seven shows in a shape of its
+      own (PAD-2643: `songs <table> 7 184` + `songreq`, the outer strips and speakers in the frame). The other Spike 3
+      titles keep no shows.

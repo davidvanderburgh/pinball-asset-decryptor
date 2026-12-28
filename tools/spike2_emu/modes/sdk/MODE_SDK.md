@@ -8254,6 +8254,8 @@ the inserts (from index 256, up to 160): `pm_lamp_count` and every insert call s
     blades <fx> <ms> <a> <b> <rate> <blend>    a step of the blades' lane (colours 0xRRGGBB)
     speakers <fx> <ms> <a> <b> <rate> <blend>  a step of the speaker lights' lane
     songs <table> <rows> <pixels>              PAD-1063: the game's own song shows (below)
+    songreq <r,r,...>                          PAD-2643: the song request of each row of songs, for a table whose
+                                               rows do not name theirs (Fallout; one show a song, 184 pixels a frame)
     songspk <p,p,p,p> <p,p,p,p> ...            speaker n's colour: the average of those blade pixels
     blades game <ms> <request> <set> <from> <blend>   a step that plays the game's own show of that song request
                                                (set 0 ORIGINAL, 1 REMIX) from <from> ms into it
@@ -8303,6 +8305,8 @@ groups from the show's own code, and writes `songs` / `songspk`; the runtime (`c
 out of the game's memory, every read checked against the process's maps, and a cabinet light finds its pixel by its
 port name. The game dims its own show with its brightness settings (90% as shipped) before it lights the lamps; a
 card's step plays the frames at their own values, as the other patterns. No other title of the 53 keeps such a table.
+On Spike 3, AC/DC Remastered 0.87 (PAD-2150) and Fallout LE 0.82 / 0.83 (PAD-2643) keep theirs in 64-bit rows; Fallout
+has one show a song, and its frames carry the outer strips and the speaker lights too.
 
 Emulator-proven (Led Zeppelin LE 1.22, C:/tmp/PAD-1063/verify_game.py): three snapshots of the game's own show
 during a game are its frames exactly at 90%, blades and speakers; a card's show on song request 70 stepping request

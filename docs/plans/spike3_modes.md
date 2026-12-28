@@ -1895,8 +1895,9 @@ shows: the song timing, the app's Spike 3 side and the family line above.
 
 ### The game's own light shows on Spike 3 (PAD-2150)
 
-Of the nine Spike 3 programs, only AC/DC Remastered 0.87 keeps song shows of its own; Fallout keeps operator colour
-settings only, the rest hardware and brightness rows, so `cab_stock.read` gives None for them and the tab says so.
+Of the nine Spike 3 programs, AC/DC Remastered 0.87 and Fallout keep song shows of their own (Fallout's, in another
+shape: PAD-2643, below). The rest keep hardware and brightness rows only, so `cab_stock.read` gives None for them and
+the tab says so.
 AC/DC's rows (aarch64 PIE): 22 rows of 24 bytes `{u32 period, u32 frames, u64 original, u64 remix}` at 0x89b2b8
 (row 0 empty, period 50 ms), the requests in a list of `{u16 request, u16 0, s32 row}` at 0x752390 (21 songs,
 requests 90..110), 96 RGB pixels a frame, the frame pointers filled by the static constructor (read under unicorn).
@@ -1911,6 +1912,24 @@ editor and `cab_stock.pixel_of` map them the same way. A card show of request 11
 after the request and handed back after 7996 ms; a show playing request 102's frames on song 101 matched them on 156
 of 156 samples, outer strips included. Setup: fresh AC/DC settings are not free play (COINS=4, ATTRACT_WAIT=90), and
 padled needs its own folder (`PAD_S3_PADLED`), as the dump folder is made after the bridge opens it.
+
+### Fallout's own light shows (PAD-2643)
+
+Fallout LE 0.83 and 0.82 keep one show for each of seven songs (no Original / Remix pair) at 0x195aed8: 7 rows of 24
+bytes `{u32 period 25 ms, u32 frames, u64 A, u64 B}`, the two pointers filled by relocations. The rows carry no
+request: a static constructor (0x411c70) builds the request-to-row map, so `cab_stock._built_requests` runs it under
+unicorn and reads its stores. Requests in row order: 0xC4, 0xC5, 0xC7, 0xC6, 0xC8, 0xC9, 0x67. The B frame is 184 RGB
+pixels: 0..143 the cabinet lights by their number, the outer strips (97..144) included, then the 40 speaker lights in
+an order of their own (`cab_stock._WIDE_SPK`, measured on the rig: each ring runs the other way round than its
+lights are numbered). LE 0.81 (table 0x18ba6b0) has only 144-pixel A frames for its first five rows, the speakers averaged from
+blade pixels; it has no port, so its shows are listed and played in the app but never written to a card.
+The runtime's lines are `songs <table> <rows> 184` and `songreq <r,r,...>` (the request of each row).
+
+Rig proof: `tools/spike3_emu/proofs/stockshowproof.sh`. In a game, with the song fired by hand
+and named as the game's current one, the game's own painter put frames of the read show on all 184 lights: every lit
+sample of 0xC5, 0xC6, 0xC7, 0xC8, 0xC9 and 0x67 matched exactly (240 samples each, 25 ms apart). A card's show that puts
+0xC5's from 30 s in with song 0xC4 matched 239 of 240. In attract the game does not paint these shows: it sparkles
+white, and names no song.
 
 ## Co-op and team games on the Spike 3 start menu (PAD-2002)
 

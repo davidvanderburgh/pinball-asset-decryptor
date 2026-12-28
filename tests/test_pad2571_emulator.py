@@ -63,6 +63,22 @@ def test_the_sound_chips_alone_can_not(full, tmp_path):
     assert not core.supported_file(str(tmp_path / "gone.zip")) and not core.supported_file("")
 
 
+def test_half_dumps_are_refused_with_the_reason(tmp_path, monkeypatch):
+    path = str(tmp_path / "swEP1.zip")
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for i in range(8):
+            z.writestr("sw1_u10%d.322" % i, bytes(0x400000))
+    assert core.kinds_to_try(path) == []
+    assert "U100-U107 are cut in half" in core.refusal(path)
+    monkeypatch.setattr(core, "can_run", lambda: True)
+    with web_app(tmp_path, mfr="pinball2000") as w:
+        svc = w.window.service(NS)
+        assert svc.file_path() == ""
+        # picked on Extract only: Start still says what is wrong with it
+        w.window.extract_input_var.set(path)
+        assert svc.file_path() == path
+
+
 # ---------------------------------------------------------------- the rig
 def test_the_shipped_rig_is_complete(monkeypatch):
     monkeypatch.delenv("PAD_P2K_EMU_DIR", raising=False)

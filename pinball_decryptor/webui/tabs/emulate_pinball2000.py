@@ -27,10 +27,11 @@ class EmulatePinball2000Tab(EmulateCGCTab):
     INTRO = ("Run Revenge From Mars or Star Wars Episode I on this PC, with the "
              "sounds you put in its chips.\n"
              "Pick a zip with all the machine's chips: your own dumps, or the zip "
-             "Write made from them. The first Start downloads the Encore emulator "
+             "Write made from them. A game update in the zip is played too. The first Start downloads the Encore emulator "
              "from its maker's page (about 3 MB).")
     FILE_TIP = ("A zip of all the machine's chips: U100 to U107, U109, U110 and the "
-                "28F800. It is only read, never changed.")
+                "28F800. Add the files of a game update to play that version. The zip is "
+                "only read, never changed.")
     VOLUME_TIP = ("The game's sound on this PC. Volume and Mute work while the game "
                   "plays.")
     NOT_HERE = ("The Pinball 2000 emulator runs on Windows and on a Mac. "
@@ -56,6 +57,13 @@ class EmulatePinball2000Tab(EmulateCGCTab):
         if core.in_box():
             self.set(playfield=True, switches_label="Game window",
                      switches_tip="Shows the running game in Screen Sharing.")
+
+    def file_path(self):
+        path = super().file_path()
+        if not path:
+            card = (self.window.extract_input_var.get() or "").strip()
+            path = card if self.core.nearly(card) else ""
+        return path
 
     def _open_switches(self, info=None):
         """The game's own window is all there is.  On a Mac it is on the

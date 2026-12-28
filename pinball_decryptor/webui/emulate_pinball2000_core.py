@@ -72,9 +72,15 @@ def kinds_to_try(path):
     return [kind] if kind else []
 
 
-def refusal(_path):
+def refusal(path):
     """Why a file can't be played, for one the rig is not given."""
-    return NOT_WHOLE
+    return machine.cut_text(path) or NOT_WHOLE
+
+
+def nearly(path):
+    """Is *path* a machine's chips with some of them cut short?  The tab takes
+    it over from Extract too, so that Start says what is wrong with it."""
+    return bool(path) and os.path.isfile(path) and bool(machine.cut_text(path))
 
 
 def note_for(_name):

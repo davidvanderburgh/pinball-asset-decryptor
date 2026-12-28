@@ -212,6 +212,7 @@ class VideoRecordMixin:
         self.set(record={**st, "phase": "ready", "mic": mic, "error": "", "count": vr.COUNT})
 
         def job(given_up):
+            opened = getattr(rec.capture, "opened", None)
             rec.end_capture()
             rec.end_mic()
             if mic is not None:
@@ -225,7 +226,7 @@ class VideoRecordMixin:
             rec.take += 1
             film = os.path.join(rec.dir, "take-%d.nut" % rec.take)
             try:
-                rec.capture, _id = vr.start(kind, which, rec.feed, film, given_up=given_up,
+                rec.capture, _id = vr.start(kind, which, rec.feed, film, given_up=given_up, again=opened,
                                             on_end=lambda: self._rec_ended(rec, kind))
             except vr.RecordError:
                 if given_up():

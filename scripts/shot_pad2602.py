@@ -126,14 +126,25 @@ def main():
             grab(0.5)
             ready.click()
             grab(8.5)
+            page.wait_for_function("(document.querySelector('.vr-modal')?.innerText || '').includes('0:07')", timeout=60000)
             shot("record-webcam-recording")
             modal.get_by_role("button", name="Stop").click()
             page.wait_for_selector(".cc-box", timeout=30000)
-            time.sleep(3)
+            page.evaluate("""() => new Promise((ok) => { const i = new Image(); i.onload = i.onerror = ok;
+                i.src = document.querySelector(".cc-cells i").style.backgroundImage.slice(5, -2); })""")     # its strip
+            time.sleep(1)
             shot("recording-in-cutter")
             page.locator(".cc-modal").get_by_role("button", name="Use in this slot").click()
-            page.wait_for_selector("text=Recording (part).mp4", timeout=60000)
-            page.get_by_role("button", name="OK", exact=True).click(timeout=10000)
+            for _ in range(120):                             # it may ask about a clip larger than the original
+                ok = page.get_by_role("button", name="OK", exact=True)
+                if ok.count():
+                    ok.first.click()
+                elif not page.locator(".cc-modal").count() and page.get_by_text("Recording (part).mp4").count():
+                    break
+                time.sleep(0.5)
+            else:
+                shot("stuck")
+                raise SystemExit("the clip did not reach the list")
             time.sleep(2)
             shot("recording-in-list")
             from PIL import Image

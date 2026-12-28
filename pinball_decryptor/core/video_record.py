@@ -499,9 +499,21 @@ class Capture:
                 pass
 
 
-def start(kind, which, feed, film="", on_first=None, on_end=None, given_up=lambda: False):
-    """A :class:`Capture` of the camera or screen *which*, with a picture already there: ``(capture, id)``."""
-    exe, ways, which = open_ways(kind, which)
+def start(kind, which, feed, film="", on_first=None, on_end=None, given_up=lambda: False, again=None):
+    """A :class:`Capture` of the camera or screen *which*, with a picture already there: ``(capture, id)``.  *again* is
+    the ``opened`` of one that worked a moment ago: that is tried first, without looking everything up."""
+    for known in (True, False) if again else (False,):
+        exe, ways, which = again if known else open_ways(kind, which)
+        cap, said = _first_that_opens(exe, ways, feed, film, on_first, on_end, given_up)
+        if cap is not None:
+            cap.opened = (exe, [cap.way], which)
+            return cap, which
+        if given_up():
+            break
+    raise RecordError(_wont_open(said) if kind == "camera" else "The screen could not be recorded.")
+
+
+def _first_that_opens(exe, ways, feed, film, on_first, on_end, given_up):
     said = ""
     for way in ways:
         if given_up():
@@ -511,12 +523,13 @@ def start(kind, which, feed, film="", on_first=None, on_end=None, given_up=lambd
         while not cap.wait_first(0.1) and not cap._seen.is_set() and time.monotonic() < end and not given_up():
             pass
         if cap.began is not None and not given_up():
-            return cap, which
+            cap.way = way
+            return cap, said
         cap.stop(wait=1.0)
         said = cap.said
         if _disk_full(said):
             raise RecordError("The disk is full. Free some space, then record again.")
-    raise RecordError(_wont_open(said) if kind == "camera" else "The screen could not be recorded.")
+    return None, said
 
 
 def _disk_full(said):

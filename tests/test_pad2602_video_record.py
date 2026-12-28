@@ -170,11 +170,12 @@ def test_the_countdown_is_cut_off_at_its_end(drawn, tmp_path):
     assert jpeg[:2] == b"\xff\xd8" and jpeg[-2:] == b"\xff\xd9" and feed.frame(seq, 5)[0] > seq
     time.sleep(vr.COUNT + 1.5)
     cap.stop()
+    whole = time.monotonic() - cap.began                                    # a busy PC takes longer to end it
     assert cap._proc.poll() is not None
     path = vr.finish(film, str(tmp_path / "p"))
     assert path == str(tmp_path / "p" / "Recorded clips" / "Recording.mp4")
     assert _red(path, 0) == pytest.approx(20 * vr.COUNT, abs=4)             # its first picture is the camera's of second 3
-    assert 1 <= clip_cut.read(path)["seconds"] <= 2.6
+    assert 1 <= clip_cut.read(path)["seconds"] <= whole - vr.COUNT + 0.9      # the drawn camera sends its first half second at once
     assert vr.finish(film, str(tmp_path / "p")).endswith("Recording 2.mp4")     # never over another
 
 
@@ -205,12 +206,21 @@ def test_the_sound_lies_where_it_was_heard(drawn, tmp_path, late):
     assert clip_cut.read(path)["seconds"] == pytest.approx(3, abs=0.1)      # the sound ended a second early
 
 
-def test_what_goes_wrong_is_said(drawn, tmp_path):
+def test_what_goes_wrong_is_said(drawn, tmp_path, monkeypatch):
     drawn["ways"] = [["-f", "lavfi", "-i", "nosuchfilter"], ["-f", "lavfi", "-i", "nosuchfilter"]]
     with pytest.raises(vr.RecordError, match="Close any other program|Check that no other"):
         vr.start("camera", "", vr.Feed())
     drawn["ways"] = [["-f", "lavfi", "-i", "nosuchfilter"], _drawn()]
-    vr.start("camera", "", vr.Feed())[0].stop()                             # the second way opens
+    cap = vr.start("camera", "", vr.Feed())[0]                              # the second way opens
+    cap.stop()
+    looked = []
+    look = vr.open_ways
+    monkeypatch.setattr(vr, "open_ways", lambda *a: looked.append(a) or look(*a))
+    vr.start("camera", "", vr.Feed(), again=cap.opened)[0].stop()           # recording does not look it all up again
+    assert not looked
+    exe, _ways, which = cap.opened
+    vr.start("camera", which, vr.Feed(), again=(exe, [["-i", str(tmp_path / "gone")]], which))[0].stop()
+    assert looked                                                           # unless that no longer opens
     drawn["camera"] = []
     with pytest.raises(vr.RecordError, match="No camera found"):
         vr.start("camera", "", vr.Feed())

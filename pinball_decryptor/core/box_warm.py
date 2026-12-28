@@ -84,8 +84,17 @@ _NOISE = re.compile(r"(?:^|/)(?:logs?|shader_cache|vulkan|\.cache|\.pulse|cache|
 _COUNTERS = re.compile(r"audit[^/]*$", re.I)
 
 
+#: The Arabian Nights rig lays the update's own files among the settings.
+_LAID_IN = re.compile(r"^(?:pp$|andata/)")
+
+#: A rig's sound bank the game holds whole in memory, in the format of
+#: ``plugins/cgc/warm_start.py``: a changed sound of the same length is written
+#: into the saved boot.
+BANKS = {"pedretti": "update/andata/usb.so"}
+
+
 def noise(path):
-    return bool(_NOISE.search(path) or _COUNTERS.search(path))
+    return bool(_NOISE.search(path) or _COUNTERS.search(path) or _LAID_IN.search(path))
 
 
 #: Pinball Brothers' Linux games keep everything in one ``<title>.nvr``: the

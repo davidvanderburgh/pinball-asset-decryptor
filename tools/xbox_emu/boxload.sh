@@ -120,6 +120,7 @@ if [ -n "${BOX_WARM:-}" ]; then
     # the build it plays now
     while IFS= read -r d; do
         [ ! -s "$D/build" ] || [ ! -f "$d/build" ] || cat "$D/build" > "$d/build"
+        [ ! -s "$D/build" ] || [ ! -f "$d/binary" ] || cat "$D/build" > "$d/binary"     # (Barrels of Fun)
     done <<< "$R_RIGS"
     touch "$BOX/warm"
     BOX_STATUS=

@@ -60,6 +60,7 @@ from pinball_decryptor.core import box_warm, warm_start                 # noqa: 
 VERSION = 1
 #: How long a loaded game must stay up before its save is trusted again.
 STAYS_UP_S = 4
+BANK_REL = "ccdata/usb.so"               # what plugins/cgc/warm_start.py calls such a bank
 #: The game is at rest when it has opened nothing new for this long.
 QUIET_S, SETTLE_S = 2.5, 40
 SAVE_TRIES = 2
@@ -378,6 +379,7 @@ class Rig:
         self.record = os.path.join(self.boot, "record.json")
         self.aside = os.path.join(self.boot, "record.loading")
         self.pin = os.path.join(self.boot, "prog")
+        self.bank_pin = os.path.join(self.boot, "bank")
         self.pool = concurrent.futures.ThreadPoolExecutor(min(6, os.cpu_count() or 2))
 
     def look(self):
@@ -442,6 +444,8 @@ class Rig:
             if os.path.islink(path):
                 return place, warm_start.File(k, 0, os.readlink(path), w, None)
             size = os.path.getsize(path)
+            if k == warm_start.SWAP:
+                return place, warm_start.File(*self.digests.get(path, "bank", lambda: self.bank_look(path)[0]))
             if k == warm_start.FROZEN:
                 return place, warm_start.File(k, size, self.digests.get(path, "sha", lambda: digest_file(path)), w, None)
             return place, warm_start.File(k, size, None, w, self.digests.get(path, "stamp", lambda: stamp_file(path, size)))
@@ -460,6 +464,30 @@ class Rig:
                 out["pack:" + name] = warm_start.File(
                     k, size, [sums[name], flags] if k == warm_start.FROZEN else flags, box_warm.what(name), sums[name])
         return out
+
+    # -- a sound bank the game holds in memory (Pedretti) ---------------------
+    def bank_look(self, path):
+        """``(File, {sound: how many of them})``."""
+        from pinball_decryptor.plugins.cgc import warm_start as cgc
+        got, keys = cgc.look(path, BANK_REL)
+        return got, dict(collections.Counter(keys))
+
+    def put_sounds(self, rec, place, new):
+        """Write the sounds that differ into the saved boot.  Words when it cannot be."""
+        from pinball_decryptor.core import criu_swap
+        from pinball_decryptor.plugins.cgc import warm_start as cgc
+        path, index = self.build.at[place], rec["index"]
+        try:
+            swaps = cgc.swaps(self.bank_pin, path, BANK_REL)
+            if swaps:
+                criu_swap.put(os.path.join(self.state, "img"), swaps, lambda old, n: index.get(cgc.key(old), 0) > n,
+                              lambda data: cgc.key(data) in index, what="sound", late=False)
+        except criu_swap.Refused as e:
+            return str(e)
+        os.unlink(self.bank_pin)
+        os.link(path, self.bank_pin)
+        rec["files"][place], rec["index"] = list(new), self.bank_look(path)[1]
+        return ""
 
     # -- settings and scores -------------------------------------------------
     def settings(self, path, data=None):
@@ -527,7 +555,7 @@ class Rig:
             say("  files: %s" % [k for k in sorted(set(was) | set(files)) if was.get(k) != files.get(k)][:8])
             say("  kept: %s" % [k for k in sorted(set(kept) | set(rec["store"])) if kept.get(k) != rec["store"].get(k)][:8])
         if got.load:
-            why = self.ready(rec, files)
+            why = self.ready(rec, files, got.swap)
             if why:
                 got = got._replace(load=False, reason=why)
         if not got.load:
@@ -536,7 +564,7 @@ class Rig:
         say("Starting from the saved boot: %s." % got.reason)
         return 0
 
-    def ready(self, rec, files):
+    def ready(self, rec, files, swap=()):
         """Make the saved boot one of this build; words when it cannot be."""
         links = []
         for run, place in rec["links"]:
@@ -570,6 +598,10 @@ class Rig:
                 return "there have been many edits since it was made"
         # from here on a failure must not leave a record behind
         os.replace(self.record, self.aside)
+        for place in swap:
+            why = self.put_sounds(rec, place, files[place])
+            if why:
+                return why
         if blob:
             self.append(rec, blob)
         self.patch(rec, patches)
@@ -578,7 +610,7 @@ class Rig:
         with open(os.path.join(self.state, "links"), "w", encoding="utf-8", errors="surrogateescape") as f:
             f.writelines("%s\t%s\n" % x for x in links + lower)
         with open(os.path.join(self.state, "build"), "w", encoding="utf-8") as f:
-            f.write("" if self.rig == "bof" else self.args[0] + "\n")
+            f.write(self.args[0] + "\n")
         return ""
 
     def entries(self, rec, files):
@@ -782,6 +814,9 @@ class Rig:
             places = find_entries(os.path.join(self.state, "img"), late)
             for n in p.at:
                 kinds["pack:" + n] = warm_start.LATE if n in places else warm_start.FROZEN
+        bank = box_warm.BANKS.get(self.rig)
+        if bank in kinds:
+            kinds[bank] = warm_start.SWAP
         files = self.files(kinds)
         self.digests.save()
         folders = ["/" + d for d in _text(os.path.join(self.state, "dirs")).splitlines()]
@@ -789,6 +824,9 @@ class Rig:
         store = self.kept_saved(folders)
         rec = warm_start.make_record(facts, files, {"store": _sha(json.dumps(sorted(store.items())).encode())})
         rec.update(kept=folders, store=store, links=links, build=env.get("build", ""))
+        if bank in kinds:
+            os.link(self.build.at[bank], self.bank_pin)
+            rec["index"] = self.bank_look(self.build.at[bank])[1]
         if self.overlay:
             rec["reads"] = [r for r in reads if r.startswith("game/")]
             rec["lower"] = [ln for ln in _text(os.path.join(self.folder, "layers")).splitlines() if ln]

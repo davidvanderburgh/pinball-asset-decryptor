@@ -33,9 +33,9 @@ RIGS = {
 }
 
 
-def offered(manufacturer):
+def offered(mfr):
     """Can this maker's emulated games start from a saved boot?"""
-    return manufacturer in RIGS     # parity: the makers whose games run in the container
+    return mfr.key in RIGS          # parity: the makers whose games run in the container
 
 
 # -- files ------------------------------------------------------------------

@@ -51,6 +51,7 @@ for a in "$@"; do
     esac
 done
 AUDIO=$(rigboard_audio "$VISIBLE" "$AUDIO")
+[ "$R_RIG" != pb ] || PAD_WARM=0        # Predator boots quicker than its 11 GB save loads (PAD-2591)
 
 [ "$R_RIG" != bof ] || ARGS+=(--detach)  # its run_game.sh stays with the game otherwise
 

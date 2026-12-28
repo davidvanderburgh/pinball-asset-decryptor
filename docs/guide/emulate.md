@@ -276,6 +276,16 @@ and Spooky games can be saved too, on Windows:
 - Spooky's older DMD games (Rob Zombie, Domino's and The Jetsons) can't be
   saved.
 
+**Faster starts after an edit.** With **Allow save states** ticked, a start of
+one of these games keeps its boot, and the next start skips it.
+
+- **Changed pictures, videos and sounds** usually load without a boot. Tales
+  of the Arabian Nights does this for sounds that keep their length.
+- **A changed game program, setting or anything the game reads while it
+  boots** needs a full boot. The log says why.
+- **Predator always boots.** That is quicker than loading its saved boot.
+- **The kept boot takes up to 6 GB.** Each new one replaces the last.
+
 ### Sound and windows
 
 - **Volume** and **Mute** set the emulator's sound on your PC, live, and

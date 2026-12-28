@@ -86,8 +86,9 @@ project and the log, which a guide can't.
 - **Ask why** on an error message asks about that error.
 - Not solved? **Take this to Discord**, below the chat, makes a short post:
   your question, the PAD version, the game, the last error and what the agent
-  tried. File paths, your account name and private links are left out. Read
-  it, change what you like, and paste it yourself. PAD posts nothing.
+  tried. File paths, your account name and private links are left out.
+- The Discord post is yours to send: read it, change what you like, and paste
+  it yourself. PAD posts nothing.
 
 No agent? The search box in the Tips window finds the same help without one.
 **Find anything** (Ctrl+K) lists it too.

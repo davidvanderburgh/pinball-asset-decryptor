@@ -50,6 +50,7 @@ def pc(monkeypatch, tmp_path):
         return pc.answer
 
     monkeypatch.setattr(wsl_rescue, "_MARK", str(tmp_path / "wsl-failed"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))    # never this PC's own .wslconfig
     monkeypatch.setattr(wsl_rescue, "_asker", None)
     monkeypatch.setattr(wsl_rescue, "probe", probe)
     monkeypatch.setattr(wsl_rescue.shutil, "which", lambda name: name)

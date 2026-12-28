@@ -190,14 +190,31 @@ def run_restart_text(stuck, distro=None, why="", extract=False):
 
 def restart_text(rows, stuck, distro=None, why="", offer_reinstall=True):
     """The question before ROUTE_RESTART.  *stuck*: WSL itself did not
-    start the Linux in time; else that Linux answered with an error.
+    start the Linux in time; else that Linux answered with an error.  When
+    *why* says Windows had no memory for WSL, Yes also means fewer cores.
     *distro*: the Linux the app uses (None = this PC's default)."""
     name = distro or "WSL's Linux"
     # rows: the red rows in the list; none when only an Extract failed
     waits = ("%s %s missing only because it did not start." % (
         _names(rows), "shows as" if len(rows) == 1 else "show as")
         if rows else "")
-    if stuck:
+    from . import wsl_rescue, wslconfig
+    if wsl_rescue.no_room(why):
+        what = ("Windows could not find enough memory in one piece to start "
+                "WSL (%s). %sNothing needs reinstalling."
+                % (why, waits + " " if waits else ""))
+        after = ""
+        cores = wslconfig.first_step()
+        if cores:
+            return ("%s\n\nRestart WSL with fewer processor cores now? It "
+                    "needs less memory then. The app sets it to %d, or fewer "
+                    "if that is not enough, in WSL's settings file (%s). This "
+                    "applies to everything you run in WSL.\n\n"
+                    "Everything running in WSL stops, including the emulators "
+                    "and any Linux windows of your own. Nothing is deleted. "
+                    "Windows may ask for administrator permission."
+                    % (what, cores, wslconfig.path()))
+    elif stuck:
         what = ("WSL is stuck: %s did not start (%s). %s" % (
             name, why or "no answer", waits + " " if waits else "")
             + "%s does not need reinstalling." % name)
